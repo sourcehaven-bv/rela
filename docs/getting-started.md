@@ -120,7 +120,7 @@ Navigate with arrow keys or `j`/`k`, press `?` for help.
 ## Next Steps
 
 - [CLI Reference](cli-reference.md) - All commands and options
-- [TUI Guide](tui-guide.md) - Master the interactive interface
+- [TUI Guide](tui.md) - Master the interactive interface
 - [Metamodel](metamodel.md) - Customize entity types and relations
 - [Concepts](concepts.md) - Understand architecture traceability
 
@@ -181,7 +181,7 @@ rela import entities.csv
 rela import --dry-run data.json
 ```
 
-See [Export Guide](export-guide.md#importing-data) for details on import formats.
+See [Export Guide](export.md#importing-data) for details on import formats.
 
 ### Generating Documentation
 

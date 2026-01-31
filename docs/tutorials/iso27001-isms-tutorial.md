@@ -964,7 +964,7 @@ Control ← affects ← Nonconformity → addressedBy → Corrective Action
 
 See also:
 
-- [Export Guide](../export-guide.md) - Generate reports and integrate with
+- [Export Guide](../export.md) - Generate reports and integrate with
   external tools
 - [Metamodel Reference](../metamodel.md) - Customize entity types and relations
 - [CLI Reference](../cli-reference.md) - Complete command documentation

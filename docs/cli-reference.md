@@ -884,7 +884,7 @@ Launch the interactive terminal UI.
 rela tui
 ```
 
-See [TUI Guide](tui-guide.md) for details.
+See [TUI Guide](tui.md) for details.
 
 ---
 

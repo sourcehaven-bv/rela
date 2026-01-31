@@ -61,17 +61,32 @@ go build -o rela ./cmd/rela
 
 ## Documentation
 
-| Document                                   | Description                                  |
-| ------------------------------------------ | -------------------------------------------- |
-| [Getting Started](docs/getting-started.md) | Installation, first project, core workflow   |
-| [CLI Reference](docs/cli-reference.md)     | Complete command reference                   |
-| [TUI Guide](docs/tui-guide.md)             | Interactive terminal interface               |
-| [Metamodel](docs/metamodel.md)             | Configure entity types and relations         |
-| [Views](docs/views.md)                     | Declarative views, CI integration            |
-| [Export Guide](docs/export-guide.md)       | Export, import, and data integration         |
-| [Best Practices](docs/best-practices.md)   | Maintenance tips and team workflows          |
-| [Concepts](docs/concepts.md)               | Architecture traceability fundamentals       |
-| [MCP Server](docs/mcp-server.md)           | AI assistant integration via MCP             |
+| Document | Description |
+| -------- | ----------- |
+| [Getting Started](docs/getting-started.md) | Installation, first project, core workflow |
+| [Concepts](docs/concepts.md) | Architecture traceability fundamentals |
+| [CLI Reference](docs/cli-reference.md) | Complete command reference |
+| [Metamodel Reference](docs/metamodel.md) | Configure entity types and relations |
+| [Views - Declarative Context Generation](docs/views.md) | Declarative views, CI integration |
+| [TUI Guide](docs/tui.md) | Interactive terminal interface |
+| [Export Guide](docs/export.md) | Export, import, and data integration |
+| [Best Practices](docs/best-practices.md) | Maintenance tips and team workflows |
+| [MCP Server](docs/mcp-server.md) | AI assistant integration via MCP |
+
+### Tutorials
+
+| Tutorial | Description |
+| -------- | ----------- |
+| [Tutorial: Hybrid Project Management with Rela](docs/tutorials/project-management-tutorial.md) | Build a hybrid project management system |
+| [Tutorial: Building an ISO 27001 ISMS with Rela](docs/tutorials/iso27001-isms-tutorial.md) | Build a complete Information Security Management System |
+
+### Scenarios
+
+| Scenario | Description |
+| -------- | ----------- |
+| [Scenario: Hybrid Project Management](docs/scenarios/project-management.md) | Hybrid project management documentation |
+| [Scenario: ISO 27001 Information Security Management System](docs/scenarios/iso27001-isms.md) | ISO 27001 Information Security Management System |
+| [Scenario: DevOps/SRE Runbooks & Infrastructure Operations](docs/scenarios/devops-runbooks.md) | DevOps/SRE runbooks and infrastructure operations |
 
 ## Project Structure
 
