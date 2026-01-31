@@ -22,3 +22,6 @@ tickets/
 other-ci.yml
 .agents/
 .ignored/
+
+# Icon generation temp files
+build/package/.icon-tmp/
