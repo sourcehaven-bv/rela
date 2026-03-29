@@ -20,7 +20,8 @@ BUG-FIX-*.md
 *-BUGFIXES.md
 test-tui*.sh
 other-ci.yml
-.agents/
+# AI coding agent (share commands, ignore local settings)
+.agents/settings.local.json
 .ignored/
 
 # Icon generation temp files
