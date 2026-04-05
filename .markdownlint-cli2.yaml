@@ -6,4 +6,5 @@ ignores:
   - docs/templates/**
   - .agents/**
   - .ignored/**
+  - "**/.ignored/**"
   - tickets/**
