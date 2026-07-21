@@ -3,8 +3,10 @@ id: TKT-VZB9O
 type: ticket
 title: Trim and split root AGENTS.md into nested instruction files
 kind: enhancement
-status: backlog
+status: wont-fix
 ---
+
+> **Closed by backlog sweep (2026-07-20):** substantively done — nested AGENTS.mds exist (frontend/, internal/dataentry/, internal/entitymanager/), the consumer-side-interfaces essay moved to docs/architecture/, the @managed block was trimmed, and root AGENTS.md dropped ~974 → 608 lines. The exact ~440-line target was aspirational; further trimming can ride future doc changes.
 
 ## Description
 
