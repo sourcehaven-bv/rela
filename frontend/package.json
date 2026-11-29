@@ -60,7 +60,7 @@
     "eslint": "^10.15.0",
     "eslint-config-prettier": "^10.1.8",
     "eslint-plugin-vue": "^10.12.1",
-    "fast-check": "^4.10.2",
+    "fast-check": "^4.11.0",
     "globals": "^17.13.0",
     "happy-dom": "^21.0.4",
     "jscpd": "^5.4.3",
@@ -72,7 +72,7 @@
     "typescript": "~6.0.3",
     "typescript-eslint": "^8.72.2",
     "vite": "^8.3.8",
-    "vitest": "^5.1.0",
+    "vitest": "^5.1.1",
     "vue-eslint-parser": "^10.4.2",
     "vue-tsc": "^3.3.14"
   },
