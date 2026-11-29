@@ -30,6 +30,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lock"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
@@ -57,6 +58,7 @@ type testConfig struct {
 	acl         acl.ACL
 	declarative *acl.Declarative
 	comments    *comments.Service
+	piles       piles.Store
 	channels    *appbuild.ChannelCollaborators
 	outputs     realtime.OutputWriter
 	triggers    []triggers.Rule
@@ -156,6 +158,13 @@ func WithACL(a acl.ACL) Option {
 // consumer through Services observe it.
 func WithComments(svc *comments.Service) Option {
 	return func(c *testConfig) { c.comments = svc }
+}
+
+// WithPileStore makes [appbuild.Services.Piles] run over ps, so a test can
+// seed piles that every build tag reads. Without it the bundle takes the
+// backend that assembly chooses for the store.
+func WithPileStore(ps piles.Store) Option {
+	return func(c *testConfig) { c.piles = ps }
 }
 
 // WithChannels makes the bundle offer a channel service over cs, with cfg
@@ -361,6 +370,7 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		Audit:         auditSink,
 		Comments:      cfg.comments,
 		Channels:      cfg.channels,
+		Piles:         cfg.piles,
 	})
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: assemble services: %v", err))

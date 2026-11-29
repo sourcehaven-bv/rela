@@ -1235,6 +1235,11 @@ type Collaborators struct {
 	// it names.
 	// Nil: accepted — no channel service, as without a channel store.
 	Channels *ChannelCollaborators
+
+	// Piles is the backend under [Services.Piles], so a test can seed the
+	// store the app reads on every build tag.
+	// Nil: accepted — the backend that assembly would choose for Store.
+	Piles piles.Store
 }
 
 // ChannelCollaborators are the inputs of the channel service a Services
@@ -1320,10 +1325,6 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 	if c.Declarative != nil && c.ACL != acl.ACL(c.Declarative) {
 		return nil, errors.New("appbuild.NewFromCollaborators: when Declarative is set, ACL must reference the same value")
 	}
-	var aclPolicy *acl.Policy
-	if c.Declarative != nil {
-		aclPolicy = c.Declarative.Policy()
-	}
 	visible, err := collaboratorVisibleSearcher(c)
 	if err != nil {
 		return nil, err
@@ -1367,11 +1368,12 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 		searchCloser:   c.SearchCloser,
 		acl:            c.ACL,
 		aclDeclarative: c.Declarative,
-		aclPolicy:      aclPolicy,
+		aclPolicy:      c.Declarative.Policy(),
 		audit:          c.Audit,
 		fieldReads:     fields.redactor,
 		comments:       c.Comments,
 		piles:          refs.piles,
+		pileStore:      refs.pileStore,
 		leases:         refs.leases,
 		leaseShared:    refs.leaseShared,
 		caldavAliases:  refs.aliases,
@@ -1396,6 +1398,7 @@ func newScriptHolders(s *Services) {
 // collaboratorRefs are the services [NewFromCollaborators] builds itself.
 type collaboratorRefs struct {
 	piles          *piles.Service
+	pileStore      piles.Store
 	aliases        *caldavalias.Service
 	leases         *lease.Service
 	leaseShared    leaseShared
@@ -1413,11 +1416,13 @@ func collaboratorRefHolders(
 	c Collaborators, redactor visibility.FieldRedactor, w worlds.Compiled,
 ) (collaboratorRefs, error) {
 	var refs collaboratorRefs
-	pileStore, err := pileBackend(c.FS, c.Paths, c.Store)
-	if err != nil {
-		return refs, fmt.Errorf("piles backend: %w", err)
+	var err error
+	if refs.pileStore = c.Piles; refs.pileStore == nil {
+		if refs.pileStore, err = pileBackend(c.FS, c.Paths, c.Store); err != nil {
+			return refs, fmt.Errorf("piles backend: %w", err)
+		}
 	}
-	if refs.piles, err = newPilesService(pileStore, c.Meta, c.Declarative, redactor, c.Store, w); err != nil {
+	if refs.piles, err = newPilesService(refs.pileStore, c.Meta, c.Declarative, redactor, c.Store, w); err != nil {
 		return refs, fmt.Errorf("piles: %w", err)
 	}
 	if _, refs.aliases, err = buildStateAndAliases(c.FS, c.Paths, c.StateKV); err != nil {

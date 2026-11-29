@@ -1253,6 +1253,9 @@ deps:
       # realtime config a channel test supplies (TKT-ZU7P13).
       - channels
       - realtime
+      # piles: only for WithPileStore, the piles backend a test seeds
+      # (BUG-M369RX5).
+      - piles
       - config
       - entity
       - entitymanager

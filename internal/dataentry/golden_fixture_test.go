@@ -110,7 +110,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	ctx := context.Background()
 
 	fsys, paths := goldenFilesystem(t)
-	seedGoldenPiles(ctx, t, paths)
+	pileStore := seedGoldenPiles(ctx, t, paths)
 	schemaYAML, err := fs.ReadFile(os.DirFS(goldenFixtureDir), "schema.yaml")
 	if err != nil {
 		t.Fatalf("read schema.yaml: %v", err)
@@ -142,6 +142,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 		appbuildtest.WithFS(fsys, paths),
 		appbuildtest.WithStore(calls),
 		appbuildtest.WithComments(commentSvc),
+		appbuildtest.WithPileStore(pileStore),
 		appbuildtest.WithTriggers(rules),
 	}
 	switch v.mode {
@@ -406,12 +407,12 @@ func seedGoldenComments(ctx context.Context, t *testing.T) comments.Store {
 	return st
 }
 
-// seedGoldenPiles writes one pile per fixture person into the project's
-// cache directory, where the services' piles backend reads them: each holds
-// a visible and a hidden ticket, with fixed ids and times. The owners are
-// person ids and logins both, so the recording shows which form a lookup
-// uses.
-func seedGoldenPiles(ctx context.Context, t *testing.T, paths *project.Context) {
+// seedGoldenPiles writes one pile per fixture person into a piles store in
+// the project's cache directory and returns it for the app to read, so every
+// build tag serves the same piles: each holds a visible and a hidden ticket,
+// with fixed ids and times. The owners are person ids and logins both, so the
+// recording shows which form a lookup uses.
+func seedGoldenPiles(ctx context.Context, t *testing.T, paths *project.Context) piles.Store {
 	t.Helper()
 	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), paths.CacheDir)
 	if err != nil {
@@ -438,6 +439,7 @@ func seedGoldenPiles(ctx context.Context, t *testing.T, paths *project.Context) 
 			t.Fatalf("seed pile for %s: %v", owner, cErr)
 		}
 	}
+	return st
 }
 
 // goldenVersions is the corpus version history: two versions of TKT-1, one
