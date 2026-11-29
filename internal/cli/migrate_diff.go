@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/git"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -94,7 +95,7 @@ func (c *MigrateDiffCmd) Run(ctx context.Context, svc *writeServices) error {
 // without the schema file yields an empty shape, so every type reads as added.
 // The load skips config-syntax validation: an old ref may predate it.
 func schemaShapeAtRef(ctx context.Context, schemaPath, ref string) (metamodel.ShapeProjection, error) {
-	tree, err := git.OpenTreeFS(ctx, filepath.Dir(schemaPath), ref)
+	tree, err := git.OpenTreeFS(ctx, filepath.Dir(schemaPath), ref, cmdexec.Environ())
 	if err != nil {
 		return metamodel.ShapeProjection{}, err
 	}

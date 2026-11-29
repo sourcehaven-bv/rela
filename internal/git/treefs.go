@@ -14,7 +14,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
@@ -39,19 +38,21 @@ type TreeFS struct {
 	root   string
 	ref    string
 	commit string
+	env    []string
 }
 
 // OpenTreeFS opens the git repository that contains dir and resolves ref,
 // which is any revision git understands (HEAD, a branch, a tag, a hash).
-func OpenTreeFS(ctx context.Context, dir, ref string) (*TreeFS, error) {
+// env is the environment every git process gets; the caller withholds secrets.
+func OpenTreeFS(ctx context.Context, dir, ref string, env []string) (*TreeFS, error) {
 	if ref == "" || strings.HasPrefix(ref, "-") {
 		return nil, fmt.Errorf("git: invalid ref %q", ref)
 	}
-	top, err := runGit(ctx, dir, "rev-parse", "--show-toplevel")
+	top, err := runGit(ctx, env, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, fmt.Errorf("git: %s is not in a git repository: %w", dir, err)
 	}
-	commit, err := runGit(ctx, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	commit, err := runGit(ctx, env, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
 	if err != nil {
 		return nil, fmt.Errorf("git: %q does not name a commit", ref)
 	}
@@ -59,14 +60,14 @@ func OpenTreeFS(ctx context.Context, dir, ref string) (*TreeFS, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &TreeFS{ctx: ctx, root: root, ref: ref, commit: strings.TrimSpace(string(commit))}, nil
+	return &TreeFS{ctx: ctx, env: env, root: root, ref: ref, commit: strings.TrimSpace(string(commit))}, nil
 }
 
-func runGit(parent context.Context, dir string, args ...string) ([]byte, error) {
+func runGit(parent context.Context, env []string, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, gitTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
-	cmd.Env = cmdexec.Environ()
+	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
 	out, err := cmd.Output()
@@ -115,7 +116,7 @@ func (t *TreeFS) ReadFile(p string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := runGit(t.ctx, t.root, "cat-file", "blob", t.commit+":"+tp)
+	out, err := runGit(t.ctx, t.env, t.root, "cat-file", "blob", t.commit+":"+tp)
 	if err != nil {
 		return nil, fmt.Errorf("git: read %s at %s: %w", tp, t.ref, err)
 	}
@@ -128,7 +129,7 @@ func (t *TreeFS) lookup(p string) (treePath string, size int64, err error) {
 	if terr != nil {
 		return "", 0, terr
 	}
-	out, err := runGit(t.ctx, t.root, "ls-tree", "-l", "-z", t.commit, "--", tp)
+	out, err := runGit(t.ctx, t.env, t.root, "ls-tree", "-l", "-z", t.commit, "--", tp)
 	if err != nil {
 		return "", 0, fmt.Errorf("git: list %s at %s: %w", tp, t.ref, err)
 	}

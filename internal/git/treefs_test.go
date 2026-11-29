@@ -63,7 +63,7 @@ func TestTreeFS(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tfs, err := OpenTreeFS(t.Context(), filepath.Join(root, "proj"), tc.ref)
+			tfs, err := OpenTreeFS(t.Context(), filepath.Join(root, "proj"), tc.ref, os.Environ())
 			if tc.openErr {
 				if err == nil {
 					t.Fatal("want open error")
@@ -90,7 +90,7 @@ func TestTreeFS(t *testing.T) {
 	}
 
 	t.Run("writes refused", func(t *testing.T) {
-		tfs, err := OpenTreeFS(t.Context(), root, "HEAD")
+		tfs, err := OpenTreeFS(t.Context(), root, "HEAD", os.Environ())
 		if err != nil {
 			t.Fatal(err)
 		}
@@ -103,7 +103,7 @@ func TestTreeFS(t *testing.T) {
 	})
 
 	t.Run("not a repo", func(t *testing.T) {
-		if _, err := OpenTreeFS(t.Context(), t.TempDir(), "HEAD"); err == nil {
+		if _, err := OpenTreeFS(t.Context(), t.TempDir(), "HEAD", os.Environ()); err == nil {
 			t.Fatal("want error")
 		}
 	})
