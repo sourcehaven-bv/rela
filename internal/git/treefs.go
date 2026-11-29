@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -22,6 +23,10 @@ const readOnlyMode os.FileMode = 0o444
 
 // errUnsupported is returned by the directory methods of [TreeFS].
 var errUnsupported = errors.New("git: tree filesystem supports file reads only")
+
+// validRef allows the characters of git revision syntax (names, ~N, ^N,
+// @{...}) and refuses a leading dash, so a ref cannot act as an option.
+var validRef = regexp.MustCompile(`^[A-Za-z0-9_./@{}~^][A-Za-z0-9_./@{}~^-]{0,254}$`)
 
 // gitTimeout bounds each git invocation.
 const gitTimeout = 30 * time.Second
@@ -45,14 +50,14 @@ type TreeFS struct {
 // which is any revision git understands (HEAD, a branch, a tag, a hash).
 // env is the environment every git process gets; the caller withholds secrets.
 func OpenTreeFS(ctx context.Context, dir, ref string, env []string) (*TreeFS, error) {
-	if ref == "" || strings.HasPrefix(ref, "-") {
+	if !validRef.MatchString(ref) {
 		return nil, fmt.Errorf("git: invalid ref %q", ref)
 	}
 	top, err := runGit(ctx, env, dir, "rev-parse", "--show-toplevel")
 	if err != nil {
 		return nil, fmt.Errorf("git: %s is not in a git repository: %w", dir, err)
 	}
-	commit, err := runGit(ctx, env, dir, "rev-parse", "--verify", "--quiet", ref+"^{commit}")
+	commit, err := runGit(ctx, env, dir, "rev-parse", "--verify", "--quiet", "--end-of-options", ref+"^{commit}")
 	if err != nil {
 		return nil, fmt.Errorf("git: %q does not name a commit", ref)
 	}

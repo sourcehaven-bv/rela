@@ -60,6 +60,8 @@ func TestTreeFS(t *testing.T) {
 		{name: "bad ref", ref: "no-such-branch", openErr: true},
 		{name: "empty ref", ref: "", openErr: true},
 		{name: "option-like ref", ref: "--output=/tmp/x", openErr: true},
+		{name: "space in ref", ref: "HEAD foo", openErr: true},
+		{name: "colon path ref", ref: "HEAD:secret", openErr: true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
