@@ -1252,7 +1252,7 @@ func (m *Manager) UpdateEntity(ctx context.Context, e *entity.Entity) (*entity.U
 	//
 	// Structural errors only: the deployment's mode applies to the state
 	// after on-update automation, which updateCore checks.
-	preErrs := metamodel.NewValidator(m.deps.Meta).ValidateEntity(e.ID, e.Type, e.Properties)
+	preErrs := withoutRowsShape(metamodel.NewValidator(m.deps.Meta).ValidateEntity(e.ID, e.Type, e.Properties))
 	if hard := structuralErrors(preErrs); len(hard) > 0 {
 		return nil, newValidationError(hard)
 	}
@@ -1733,7 +1733,7 @@ func (m *Manager) updateCore(
 	// post-automation state, because that is the state the write persists:
 	// an automation may fill a required property or break one.
 	metaValidator := metamodel.NewValidator(m.deps.Meta)
-	finalErrs := metaValidator.ValidateEntity(e.ID, e.Type, e.Properties)
+	finalErrs := rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties), oldEntity, e.Properties)
 	if hard := structuralErrors(finalErrs); len(hard) > 0 {
 		return nil, newValidationError(hard)
 	}
@@ -1747,7 +1747,8 @@ func (m *Manager) updateCore(
 	if ranAutomation {
 		if autoResult.HasWrites() {
 			// Properties changed — validate the post-automation state.
-			finalErrs = metaValidator.ValidateEntity(e.ID, e.Type, e.Properties)
+			finalErrs = rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties),
+				oldEntity, e.Properties)
 		}
 		result.AutomationWarnings = autoResult.Warnings
 		result.AutomationErrors = autoResult.Errors

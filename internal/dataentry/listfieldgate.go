@@ -171,6 +171,14 @@ func gateAppListQuery(
 	ctx context.Context, a *App, state *Schema, typeName string, query map[string][]string,
 ) (gatedListQuery, error) {
 	isRelationKey := relationFilterClassifier(state.Meta, state.Cfg, typeName)
+	if def, ok := state.Meta.GetEntityDef(typeName); ok {
+		for _, ref := range listQueryProperties(query, isRelationKey) {
+			if def.Properties[ref.property].Type == metamodel.PropertyTypeRows {
+				return gatedListQuery{}, fmt.Errorf("%w: %q is a rows property and cannot be filtered or sorted on",
+					errBadFilter, ref.property)
+			}
+		}
+	}
 	gated, err := gateListQuery(ctx, a.fieldResolver, isRelationKey, typeName, query)
 	if err != nil {
 		return gated, err

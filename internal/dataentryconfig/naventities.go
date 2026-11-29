@@ -189,10 +189,13 @@ func validateSortSpecs(context string, def *metamodel.EntityDef, specs []SortSpe
 				context, i, s.Direction))
 		}
 		if s.Property != "" && s.Property != "id" && s.Property != "modified" {
-			if _, ok := def.Properties[s.Property]; !ok {
+			if pd, ok := def.Properties[s.Property]; !ok {
 				errs = append(errs, fmt.Sprintf(
 					"%s: sort[%d] references unknown property %q",
 					context, i, s.Property))
+			} else if pd.Type == metamodel.PropertyTypeRows {
+				errs = append(errs, fmt.Sprintf(
+					"%s: sort[%d] names rows property %q, which has no order", context, i, s.Property))
 			}
 		}
 	}

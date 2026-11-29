@@ -194,6 +194,7 @@ var sectionFieldWidgetTypes = map[string][]string{
 	WidgetFile:        {metamodel.PropertyTypeFile},
 	WidgetExternalRef: {metamodel.PropertyTypeExternalRef},
 	WidgetURL:         {metamodel.PropertyTypeString},
+	WidgetRows:        {metamodel.PropertyTypeRows},
 }
 
 // widgetAcceptsProperty reports whether a widget can render a property, and if
@@ -1392,11 +1393,7 @@ func validateLists(cfg *Config, meta *metamodel.Metamodel) []string {
 					listID, i, f.Operator, joinMapKeys(validFilterOperators)))
 			}
 			if f.HasProperty() && entity.IsEntityPropertyKey(f.Property) {
-				if _, ok := entDef.Properties[f.Property]; !ok {
-					errs = append(errs, fmt.Sprintf(
-						"list %q: filter[%d] references unknown property %q",
-						listID, i, f.Property))
-				}
+				errs = append(errs, filterPropertyProblem(entDef, fmt.Sprintf("list %q: filter[%d]", listID, i), f.Property)...)
 			}
 		}
 
@@ -2649,11 +2646,7 @@ func validateKanbans(cfg *Config, meta *metamodel.Metamodel) []string {
 					kanbanID, i, f.Operator, joinMapKeys(validFilterOperators)))
 			}
 			if f.HasProperty() && entity.IsEntityPropertyKey(f.Property) {
-				if _, ok := entDef.Properties[f.Property]; !ok {
-					errs = append(errs, fmt.Sprintf(
-						"kanban %q: filters[%d] references unknown property %q",
-						kanbanID, i, f.Property))
-				}
+				errs = append(errs, filterPropertyProblem(entDef, fmt.Sprintf("kanban %q: filters[%d]", kanbanID, i), f.Property)...)
 			}
 		}
 
@@ -4019,4 +4012,17 @@ func refuseKanbanOnlyFields(prefix string, f KanbanCardField) []string {
 // shape, which [refuseKanbanOnlyFields] has already reported.
 func (f KanbanCardField) isRelatedProperty() bool {
 	return f.Relation != "" && f.Property != ""
+}
+
+// filterPropertyProblem checks that a config filter names a known property
+// that can be filtered: rows properties cannot (TKT-0VGEGH3).
+func filterPropertyProblem(def *metamodel.EntityDef, at, prop string) []string {
+	pd, ok := def.Properties[prop]
+	switch {
+	case !ok:
+		return []string{fmt.Sprintf("%s references unknown property %q", at, prop)}
+	case pd.Type == metamodel.PropertyTypeRows:
+		return []string{fmt.Sprintf("%s names rows property %q, which cannot be filtered", at, prop)}
+	}
+	return nil
 }

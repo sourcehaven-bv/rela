@@ -113,6 +113,10 @@ type RollupDef struct {
 	// BodyTasks is the count of a roll-up over the entity's own body:
 	// done, open or total.
 	BodyTasks string `yaml:"body_tasks,omitempty"`
+	// Rows names a rows property of the same entity (TKT-0VGEGH3); the
+	// roll-up then counts its rows or sums one of its fields, and declares
+	// no relation or record option.
+	Rows string `yaml:"rows,omitempty"`
 }
 
 // MaxRollupPath is the most relations a roll-up's via may name. Each hop is
@@ -187,6 +191,8 @@ func validateRollupShape(schemaName, propName string, pd PropertyDef, allowRollu
 	switch {
 	case r.BodyTasks != "":
 		errs = append(errs, validateBodyTasksRollupShape(at, r, pd)...)
+	case r.Rows != "":
+		errs = append(errs, validateRowsRollupShape(at, r)...)
 	case r.Records != "":
 		errs = append(errs, validateRecordsRollupShape(at, r)...)
 	case r.Window != "":
@@ -270,6 +276,29 @@ func validateRecordsRollupShape(at string, r *RollupDef) []string {
 	}
 	if _, err := ParseRetention(r.Window); err != nil {
 		errs = append(errs, fmt.Sprintf("%s: window: %s", at, err))
+	}
+	return errs
+}
+
+// validateRowsRollupShape checks a roll-up over a rows property of the same
+// entity: count or sum, and no relation or record option. Whether the rows
+// property and the summed field exist, and the types agree, is checked in
+// internal/rollup.
+func validateRowsRollupShape(at string, r *RollupDef) []string {
+	var errs []string
+	for _, c := range []struct {
+		set  bool
+		name string
+	}{
+		{len(r.Via) > 0, "via"}, {r.Type != "", "type"}, {len(r.Where) > 0, "where"},
+		{r.Records != "", "records"}, {r.Window != "", "window"},
+	} {
+		if c.set {
+			errs = append(errs, fmt.Sprintf("%s: rows cannot be combined with %s", at, c.name))
+		}
+	}
+	if fn, _, ok := r.Func(); ok && fn != RollupCount && fn != RollupSum {
+		errs = append(errs, at+": a roll-up over rows declares count or sum")
 	}
 	return errs
 }

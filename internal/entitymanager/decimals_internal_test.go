@@ -25,6 +25,13 @@ entities:
         list: true
       qty:
         type: integer
+      lines:
+        type: rows
+        rows:
+          max: 5
+          fields:
+            amount: {type: decimal}
+            note: {type: string}
 `))
 	if err != nil {
 		t.Fatalf("metamodel.Parse: %v", err)
@@ -40,6 +47,8 @@ entities:
 		{"text kept", map[string]any{"price": "12.50"}, map[string]any{"price": "12.50"}},
 		{"list", map[string]any{"rates": []any{0.1, "0.20"}}, map[string]any{"rates": []any{"0.1", "0.20"}}},
 		{"invalid left for validation", map[string]any{"price": true}, map[string]any{"price": true}},
+		{"rows cells", map[string]any{"lines": []any{map[string]any{"amount": 1.5, "note": "a"}}},
+			map[string]any{"lines": []any{map[string]any{"amount": "1.5", "note": "a"}}}},
 		{"other types untouched", map[string]any{"qty": 4.0}, map[string]any{"qty": 4.0}},
 	}
 	for _, tc := range tests {

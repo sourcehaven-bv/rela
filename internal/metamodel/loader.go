@@ -1306,6 +1306,7 @@ func validatePropertyDef(
 	errs = append(errs, validateScaleOption(schemaName, propName, propDef)...)
 	errs = append(errs, validateExternalRefOptions(schemaName, propName, propDef, allowComputed)...)
 	errs = append(errs, validatePropertyDisplay(schemaName, propName, propDef)...)
+	errs = append(errs, validateRowsOptions(schemaName, propName, propDef, m, allowComputed)...)
 	return errs
 }
 

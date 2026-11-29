@@ -954,9 +954,9 @@ type PropertySchema interface {
 
 // PropertyDef defines a property on an entity or relation. Each exported
 // field is one key of a property in schema.yaml, so a new option raises the
-// pin by one; `scale` (TKT-DTUAG3U) is the most recent.
+// pin by one; `rows` (TKT-0VGEGH3) is the most recent.
 //
-//plimsoll:max-fields=22
+//plimsoll:max-fields=23
 type PropertyDef struct {
 	Label       string            `yaml:"label,omitempty"`
 	Type        string            `yaml:"type"`
@@ -1049,6 +1049,10 @@ type PropertyDef struct {
 	// changes the stored value. A currency input stays a plain number; a link
 	// input is a URL field (TKT-0101IO4). Nil means the default rendering.
 	Display *PropertyDisplay `yaml:"display,omitempty"`
+
+	// Rows declares the row shape of a `type: rows` property (TKT-0VGEGH3).
+	// Nil: accepted — any other type; required on, and only valid on, rows.
+	Rows *RowsDef `yaml:"rows,omitempty" json:"Rows,omitempty"`
 }
 
 // PropertyDisplay is a property's display format. It is a map so that more
@@ -1552,7 +1556,7 @@ func IsBuiltinType(t string) bool {
 	switch t {
 	case PropertyTypeString, PropertyTypeDate, PropertyTypeDatetime, PropertyTypeInteger,
 		PropertyTypeDecimal, PropertyTypeBoolean, PropertyTypeEnum, PropertyTypeFile, PropertyTypeRrule,
-		PropertyTypeExternalRef:
+		PropertyTypeExternalRef, PropertyTypeRows:
 		return true
 	}
 	return false

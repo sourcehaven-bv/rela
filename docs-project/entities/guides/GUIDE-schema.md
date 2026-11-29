@@ -859,6 +859,7 @@ entities:
 | `enum`     | Inline enum with `values`                     | `=`, `!=`, `=~` (regex)             |
 | `file`     | File attachment (stored under `attachments/`) | N/A                                 |
 | `external_ref` | Link to the entity's counterpart in another system (see [External refs](#external-refs)) | N/A |
+| `rows`     | A short, ordered list of typed rows stored on the entity (see [Rows](#rows)) | N/A |
 | `<custom>` | Reference to a type defined in `types:`       | `=`, `!=`, `=~` (regex)             |
 
 ### Property Options
@@ -1096,6 +1097,7 @@ entities:
 | `sum`       | The exact total of an `integer` or `decimal` property; the roll-up has the same type          |
 | `latest_by` | With `pick`: the `pick` value of the entity with the latest `date` here                       |
 | `body_tasks` | `done`, `open` or `total`: the task lines in the entity's own body (see below). No other key |
+| `rows`      | A [rows](#rows) property of the entity itself, with `count` or `sum` (see below)              |
 
 Declare exactly one function. `pick` must have the roll-up's declared type.
 A roll-up cannot read another roll-up. It cannot be
@@ -1123,6 +1125,20 @@ saldo:
 The rows are as visible as their owner, so a hidden owner's rows never reach
 a value. A page of entities costs one record read per roll-up, whatever its
 size. An entity without rows has no value.
+
+**Over rows.** A roll-up can read a [rows](#rows) property of the entity
+itself. `rows` names the property; `count: true` counts the rows (the roll-up
+is `integer`), and `sum` names an `integer` or `decimal` field (the roll-up
+has the field's type). It cannot be combined with `via`, `type`, `where`,
+`records` or `window`. A sum over rows with no value in the field has no
+value. The roll-up has a value only where the reader may see both the roll-up
+and the rows property. A list cannot filter or sort on it.
+
+```yaml
+total_grams:
+  type: decimal
+  rollup: { rows: ingredients, sum: grams }
+```
 
 **Over the body's tasks.** A roll-up can count the task lines in the entity's
 own markdown body. `body_tasks` names the count: `done`, `open` or `total`.
@@ -1219,6 +1235,50 @@ on the surfaces above; Lua scripts and search still see the stored value.
 change to a related entity changes the roll-up without changing the `ETag`, so
 a `GET` on a type with roll-ups never answers `304 Not Modified`. `If-Match`
 keeps working.
+
+### Rows
+
+A `rows` property holds a short, ordered list of rows on the entity itself,
+such as the ingredients of a recipe. Each row is an object with the declared
+fields. Use it for lists that belong to one entity and are edited with it;
+use a [record type](records.md) for data that grows without bound.
+
+```yaml
+entities:
+  recipe:
+    properties:
+      title: { type: string }
+      ingredients:
+        type: rows
+        rows:
+          max: 50
+          fields:
+            item: { type: string, required: true }
+            grams: { type: decimal, scale: 1 }
+            unit: { type: enum, values: [g, ml, pcs] }
+```
+
+- `rows.max` is the most rows the value may hold, from 1 to 1000.
+- `rows.fields` declares 1 to 50 fields. A field follows the record field
+  rules: a scalar type or an enum, not a list, file, computed or roll-up. The
+  field name `key` is reserved.
+- A rows property takes only `label`, `description`, `required` and `rows`.
+  It is only valid on entity types, not on relations.
+
+A write is refused (`422`) when the value is not a list, holds more than
+`max` rows, or has a row that is not an object, an unknown field, or a list
+or object in a cell. A wrong cell value, such as an unknown enum value, is a
+warning like any other property value, and names the row: `Row 2: unit: ...`.
+A stored value that breaks the structure, such as a file edited by hand past
+`max`, does not block an update or patch that leaves the rows unchanged:
+that write succeeds with a warning. A write that changes the rows must fix
+them. Other writes, such as a copy or a trigger output, still refuse the
+value.
+
+In this version the data-entry app shows rows as a read-only table. Write
+them through the API, MCP or Lua. Rows cannot be filtered, sorted,
+grouped or searched, and cannot be set by an import map, a sync connector or
+an LLM action. Lowering `max` or removing a field needs a data migration.
 
 ### Integer ranges (`min` and `max`)
 

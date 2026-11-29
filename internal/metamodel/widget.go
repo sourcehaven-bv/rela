@@ -26,6 +26,8 @@ func ResolveWidgetFromType(m *Metamodel, propType string) string {
 		return "rrule"
 	case PropertyTypeExternalRef:
 		return "external-ref"
+	case PropertyTypeRows:
+		return "rows"
 	default:
 		if m == nil {
 			return "text"

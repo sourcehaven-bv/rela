@@ -485,6 +485,47 @@ func comparePropertyShape(r *ShapeReport, subject string, from, to PropertyShape
 			fmt.Sprintf("property %s computed expression changed: stored values must be recomputed", subject))
 	}
 	compareValueList(r, subject, from.Values, to.Values)
+	compareRowsShape(r, subject, from.Rows, to.Rows)
+}
+
+// compareRowsShape classifies a change to a rows property's row shape
+// (TKT-0VGEGH3). A removed field or a lower max leaves stored rows that no
+// longer conform, and v1 has no step that rewrites row fields, so both need a
+// migration; a changed field is compared like a property.
+func compareRowsShape(r *ShapeReport, subject string, from, to *RowsShape) {
+	if from == nil || to == nil {
+		return
+	}
+	if to.Max < from.Max {
+		r.add(TierMigration, "property_rows_max_lowered", subject,
+			fmt.Sprintf("property %s rows max lowered %d → %d: stored values may hold too many rows",
+				subject, from.Max, to.Max))
+	} else if to.Max > from.Max {
+		r.add(TierAdditive, "property_rows_max_raised", subject,
+			fmt.Sprintf("property %s rows max raised %d → %d", subject, from.Max, to.Max))
+	}
+	for _, name := range slices.Sorted(maps.Keys(from.Fields)) {
+		field := subject + ".rows." + name
+		toField, kept := to.Fields[name]
+		if !kept {
+			r.add(TierMigration, "property_rows_field_removed", field,
+				fmt.Sprintf("rows field %s removed: stored rows still hold it", field))
+			continue
+		}
+		comparePropertyShape(r, field, from.Fields[name], toField)
+	}
+	for _, name := range slices.Sorted(maps.Keys(to.Fields)) {
+		if _, had := from.Fields[name]; had {
+			continue
+		}
+		field := subject + ".rows." + name
+		if to.Fields[name].Required {
+			r.add(TierDrift, "property_rows_field_added_required", field,
+				fmt.Sprintf("required rows field %s added: stored rows without it get soft warnings", field))
+		} else {
+			r.add(TierAdditive, "property_rows_field_added", field, fmt.Sprintf("rows field %s added", field))
+		}
+	}
 }
 
 // compareValueList classifies an enum value-list change: additions widen,
@@ -597,6 +638,8 @@ var migrationDeltaKinds = []string{
 	"faces_removed",
 	"property_format_changed",
 	"property_list_changed",
+	"property_rows_field_removed",
+	"property_rows_max_lowered",
 	"property_system_changed",
 	"property_type_changed",
 	"relation_cardinality_tightened",

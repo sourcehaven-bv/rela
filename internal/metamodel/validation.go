@@ -519,6 +519,9 @@ func (v Validator) validatePropertyValue(propName string, propDef *PropertyDef, 
 		// (file exists, hash matches) are the attachment store's concern.
 		return validateFileValue(propName, propDef, val)
 
+	case PropertyTypeRows:
+		return v.validateRowsValue(propName, propDef, val)
+
 	case PropertyTypeExternalRef:
 		if _, err := ParseExternalRef(val); err != nil {
 			return &ValidationError{

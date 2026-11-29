@@ -10,5 +10,6 @@
   "rrule": ["rrule"],
   "file": ["file"],
   "external-ref": ["external_ref"],
-  "url": ["string"]
+  "url": ["string"],
+  "rows": ["rows"]
 }

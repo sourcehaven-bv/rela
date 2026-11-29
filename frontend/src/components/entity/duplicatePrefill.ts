@@ -41,6 +41,7 @@ interface OmittedProperty {
     | 'redacted'
     | 'file'
     | 'external-ref'
+    | 'rows'
     | 'state-machine'
     | 'not-configured'
     | 'untyped-peer'
@@ -91,6 +92,10 @@ export function buildDuplicatePrefill(
     }
     if (typeInfo?.properties?.[name]?.type === 'external_ref') {
       omitted.push({ property: name, reason: 'external-ref' })
+      continue
+    }
+    if (typeInfo?.properties?.[name]?.type === 'rows') {
+      omitted.push({ property: name, reason: 'rows' })
       continue
     }
     if (config && !carriesProperty(config, name)) {

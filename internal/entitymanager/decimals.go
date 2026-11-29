@@ -16,6 +16,12 @@ func storeDecimalsAsText(meta *metamodel.Metamodel, entityType string, props map
 		return
 	}
 	for name, pd := range def.Properties {
+		if pd.Type == metamodel.PropertyTypeRows {
+			if v, ok := props[name]; ok {
+				props[name] = metamodel.CanonicalRows(pd, v)
+			}
+			continue
+		}
 		if pd.Type != metamodel.PropertyTypeDecimal {
 			continue
 		}

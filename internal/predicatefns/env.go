@@ -43,7 +43,7 @@ func ScalarType(meta *metamodel.Metamodel, typeName string) (predicate.Type, boo
 	case "", metamodel.PropertyTypeString, metamodel.PropertyTypeEnum,
 		metamodel.PropertyTypeRrule:
 		return predicate.StringType, true
-	case metamodel.PropertyTypeFile, metamodel.PropertyTypeExternalRef:
+	case metamodel.PropertyTypeFile, metamodel.PropertyTypeExternalRef, metamodel.PropertyTypeRows:
 		// An external ref is a map; predicates cannot reach into it
 		// (TKT-SM20FG), so a reference to one fails at compile.
 		return nil, false

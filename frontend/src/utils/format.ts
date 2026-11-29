@@ -292,6 +292,10 @@ export function formatValue(value: unknown, type?: string, tz: string = browserT
     return parseExternalRef(value)?.id ?? '-'
   }
 
+  if (type === 'rows') {
+    return t('widgets.rows.count', { n: Array.isArray(value) ? value.length : 0 })
+  }
+
   if (type === 'rrule' && typeof value === 'string' && value) {
     try {
       // Handle both "FREQ=..." and "DTSTART:... RRULE:FREQ=..." formats
@@ -348,6 +352,9 @@ export function formatCellValue(
     }
     if (propDef?.type === 'external_ref') {
       return parseExternalRef(value)?.id ?? ''
+    }
+    if (propDef?.type === 'rows') {
+      return t('widgets.rows.count', { n: Array.isArray(value) ? value.length : 0 })
     }
     // A file value is a storage path; a cell shows the file's name.
     if (propDef?.type === 'file') {

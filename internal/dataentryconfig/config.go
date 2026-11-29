@@ -54,7 +54,8 @@ const (
 	// WidgetURL renders a string as a link in display mode and a URL input
 	// in edit mode (TKT-0101IO4). It is the default for a string property
 	// with `display: {link: true}`.
-	WidgetURL = "url"
+	WidgetURL  = "url"
+	WidgetRows = "rows"
 )
 
 // Direction represents the edge direction for relation columns and form relations.

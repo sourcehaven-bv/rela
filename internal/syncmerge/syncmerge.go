@@ -167,6 +167,8 @@ func fieldFor(m *metamodel.Metamodel, name string, pd *metamodel.PropertyDef) (F
 		f.Kind = KindExternalRef
 	case metamodel.PropertyTypeFile:
 		return f, fmt.Errorf("%w: field %q is a file property", ErrField, name)
+	case metamodel.PropertyTypeRows:
+		return f, fmt.Errorf("%w: field %q is a rows property", ErrField, name)
 	case metamodel.PropertyTypeEnum:
 		f.Kind, f.Values = KindEnum, pd.Values
 	default:

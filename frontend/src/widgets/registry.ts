@@ -21,6 +21,7 @@ import FileWidget from './FileWidget.vue'
 import FileCellWidget from './FileCellWidget.vue'
 import ImageCellWidget from './ImageCellWidget.vue'
 import ExternalRefWidget from './ExternalRefWidget.vue'
+import RowsWidget from './RowsWidget.vue'
 import UrlWidget from './UrlWidget.vue'
 
 // defaultWidgetFor reproduces FieldRenderer's historical dispatch order
@@ -37,6 +38,7 @@ export function defaultWidgetFor(propertyDef?: PropertyDef): string {
   if (propertyDef?.type === 'rrule') return 'rrule'
   if (propertyDef?.type === 'file') return 'file'
   if (propertyDef?.type === 'external_ref') return 'external-ref'
+  if (propertyDef?.type === 'rows') return 'rows'
   // The schema admits a link format only on a single-valued string without
   // values, so the list and values rules above never shadow it.
   if (propertyDef?.display?.link === true) return 'url'
@@ -172,6 +174,7 @@ export const WIDGET_REGISTRATIONS: ReadonlyArray<{
     component: ExternalRefWidget,
     supportedPropertyTypes: ['external_ref'],
   },
+  { name: 'rows', component: RowsWidget, supportedPropertyTypes: ['rows'] },
   { name: 'url', component: UrlWidget, supportedPropertyTypes: ['string'] },
 ]
 

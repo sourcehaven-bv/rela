@@ -90,7 +90,7 @@ func validateListGroupBy(
 	// A row with two values would belong to two sections. Showing it twice
 	// double-counts every section total; showing it once picks a section
 	// arbitrarily. Neither is a grouping.
-	if propDef.List {
+	if propDef.List || propDef.Type == metamodel.PropertyTypeRows {
 		errs = append(errs, fmt.Sprintf("%s: property %q is a list; grouping needs a single-valued property",
 			prefix, g.Property))
 	}

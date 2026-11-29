@@ -114,30 +114,17 @@ func (r *Rollups) Values(
 		slog.Warn("visibility: roll-ups left out", "type", entityType, "err", err)
 		return out
 	}
-	// bodies are the served rows' readable bodies, read once for every
-	// body_tasks column of the type.
-	var bodies map[entity.Ref]string
+	var reads ownReads
 	for _, col := range cols {
 		if want != nil && !want(col.Property) {
 			continue
 		}
-		shown, err := r.shownOn(ctx, own, entityType, col.Property, ids)
+		shown, err := r.columnShown(ctx, own, entityType, col, ids)
 		if err != nil {
 			slog.Warn("visibility: roll-up left out", "type", entityType, "property", col.Property, "err", err)
 			continue
 		}
-		var results map[string]store.RollupResult
-		switch {
-		case col.BodyTasks != "":
-			if bodies == nil {
-				bodies = readBodiesOrNone(ctx, r.st, entityType, rows)
-			}
-			results = bodyColumn(col, rows, bodies)
-		case col.Records != "":
-			results, err = r.recordColumn(ctx, col, ids)
-		default:
-			results, err = r.column(ctx, col, ids, world)
-		}
+		results, err := r.results(ctx, col, entityType, rows, ids, world, &reads)
 		if err != nil {
 			slog.Warn("visibility: roll-up left out", "type", entityType, "property", col.Property, "err", err)
 			continue
@@ -155,6 +142,58 @@ func (r *Rollups) Values(
 		}
 	}
 	return out
+}
+
+// ownReads are the served rows' readable bodies and stored entities, each
+// read once for every column of the type that needs it.
+type ownReads struct {
+	bodies map[entity.Ref]string
+	stored map[entity.Ref]*entity.Entity
+}
+
+// results computes one column for the served rows.
+func (r *Rollups) results(
+	ctx context.Context, col rollup.Column, entityType string, rows []entity.Ref, ids []string,
+	world store.WorldScope, reads *ownReads,
+) (map[string]store.RollupResult, error) {
+	switch {
+	case col.Rows != "":
+		if reads.stored == nil {
+			reads.stored = readStoredOrNone(ctx, r.st, entityType, rows)
+		}
+		return rowsColumn(col, rows, reads.stored), nil
+	case col.BodyTasks != "":
+		if reads.bodies == nil {
+			reads.bodies = readBodiesOrNone(ctx, r.st, entityType, rows)
+		}
+		return bodyColumn(col, rows, reads.bodies), nil
+	case col.Records != "":
+		return r.recordColumn(ctx, col, ids)
+	}
+	return r.column(ctx, col, ids, world)
+}
+
+// columnShown is the gate for one column: the roll-up property, and for a
+// rows roll-up also its source property, must be shown on the row.
+func (r *Rollups) columnShown(
+	ctx context.Context, own *search.FieldScope, entityType string, col rollup.Column, ids []string,
+) (func(store.EntityHeader) bool, error) {
+	shown, err := r.shownOn(ctx, own, entityType, col.Property, ids)
+	if err != nil || col.Rows == "" {
+		return shown, err
+	}
+	source, err := r.shownOn(ctx, own, entityType, col.Rows, ids)
+	if err != nil {
+		return nil, err
+	}
+	return bothShown(shown, source), nil
+}
+
+// bothShown holds where a and b both hold: a rows roll-up is shown only
+// where the reader may see the roll-up property and the rows it folds
+// (TKT-0VGEGH3).
+func bothShown(a, b func(store.EntityHeader) bool) func(store.EntityHeader) bool {
+	return func(h store.EntityHeader) bool { return a(h) && b(h) }
 }
 
 // shownOn is the test for "own shows prop on this row" over ids: one store
@@ -369,6 +408,65 @@ func bodyColumn(col rollup.Column, rows []entity.Ref, bodies map[entity.Ref]stri
 		}
 	}
 	return out
+}
+
+// readStoredOrNone reads the stored rows of the served entities, one store
+// call per distinct face, for the rows roll-ups. rows are already row-gated
+// by the caller, and the caller gates the source property per row, so the
+// stored value is read only where the reader may see it. A failed read leaves
+// the roll-ups out, never ungated.
+func readStoredOrNone(
+	ctx context.Context, st store.EntityLister, entityType string, rows []entity.Ref,
+) map[entity.Ref]*entity.Entity {
+	byFace := map[entity.Face][]string{}
+	var faces []entity.Face
+	for _, ref := range rows {
+		if _, known := byFace[ref.Face]; !known {
+			faces = append(faces, ref.Face)
+		}
+		byFace[ref.Face] = append(byFace[ref.Face], ref.ID)
+	}
+	out := make(map[entity.Ref]*entity.Entity, len(rows))
+	for _, face := range faces {
+		q := store.EntityQuery{IDs: byFace[face], Faces: store.AtFaces(face)}
+		for e, err := range st.ListEntities(ctx, q) {
+			if err != nil {
+				slog.Warn("visibility: rows roll-ups left out", "type", entityType, "err", err)
+				return map[entity.Ref]*entity.Entity{}
+			}
+			out[e.Ref()] = e
+		}
+	}
+	return out
+}
+
+// rowsColumn is one rows roll-up over the stored rows, keyed by id; the
+// first face of an id wins. A row whose source property is unreadable
+// (git-crypt) has no value.
+func rowsColumn(
+	col rollup.Column, rows []entity.Ref, stored map[entity.Ref]*entity.Entity,
+) map[string]store.RollupResult {
+	out := make(map[string]store.RollupResult, len(rows))
+	for _, ref := range rows {
+		e, ok := stored[ref]
+		if _, done := out[ref.ID]; done || !ok || fieldInaccessible(e, col.Rows) {
+			continue
+		}
+		if res, has := col.RowsResult(e.Properties[col.Rows]); has {
+			out[ref.ID] = res
+		}
+	}
+	return out
+}
+
+// fieldInaccessible reports whether e's property name is marked unreadable.
+func fieldInaccessible(e *entity.Entity, name string) bool {
+	for _, f := range e.Inaccessible {
+		if f.Name == name {
+			return true
+		}
+	}
+	return false
 }
 
 // bodyInaccessible reports whether e's body is marked unreadable.

@@ -396,6 +396,7 @@ var locked = map[File][]string{
 		"copies.**", "conversions.**", "task_item_conversions.**", "default_world", "worlds.**", "entities.*.faces.**",
 		"entities.*.properties.*.computed", "relations.*.properties.*.computed",
 		"entities.*.properties.*.rollup.**", "relations.*.properties.*.rollup.**",
+		"entities.*.properties.*.rows.**", "relations.*.properties.*.rows.**",
 		"relations.*.scope", "relations.*.owning", "relations.*.within", "relations.*.on_change",
 		"validations.[].faces.**",
 	},

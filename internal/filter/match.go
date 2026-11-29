@@ -11,8 +11,16 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/propmatch"
 )
 
+// ErrRowsNotFilterable is returned when a filter names a rows property
+// (TKT-0VGEGH3): its value is a list of objects, which no filter operator
+// compares.
+var ErrRowsNotFilterable = errors.New("rows properties cannot be filtered")
+
 // Match checks if a record's property matches a filter.
 func Match(rec Record, filter *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) (bool, error) {
+	if propDef != nil && propDef.Type == metamodel.PropertyTypeRows {
+		return false, fmt.Errorf("%w: %q is a rows property", ErrRowsNotFilterable, filter.Property)
+	}
 	val := rec.Properties[filter.Property]
 
 	// Handle list types (multi-select) - check if any element matches

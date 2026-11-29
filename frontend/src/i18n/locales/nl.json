@@ -539,6 +539,7 @@
         "redacted": "niet zichtbaar voor jou",
         "file": "bijgevoegd bestand",
         "externalRef": "koppeling naar een ander systeem",
+        "rows": "rijen van een tabel",
         "stateMachine": "begint bij de beginwaarde",
         "selfLoop": "verwijst naar het origineel; koppel de kopie opnieuw",
         "untypedPeer": "type van het gekoppelde item onbekend"
@@ -755,6 +756,10 @@
       "imageRemove": "Afbeelding verwijderen",
       "imageHint": "PNG, JPEG, GIF of WebP, maximaal 5 MB",
       "imageOnly": "Kies een PNG-, JPEG-, GIF- of WebP-afbeelding."
+    },
+    "rows": {
+      "readOnly": "Bewerk de rijen via de API, MCP of een script",
+      "count": "{n} rijen"
     },
     "externalRef": {
       "setBySystem": "Ingesteld door de synchronisatie met {system}",

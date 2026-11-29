@@ -823,6 +823,15 @@ type PropertyDef struct {
 	// (TKT-SVLQQ6) or a link (TKT-0101IO4). The SPA applies it wherever it
 	// renders the value. Omitted when unset.
 	Display *PropertyDisplay `json:"display,omitempty"`
+	// Rows is the row shape of a `rows` property (TKT-0VGEGH3): the most
+	// rows and the typed fields of a row. Omitted on other types.
+	Rows *RowsDef `json:"rows,omitempty"`
+}
+
+// RowsDef is the wire form of metamodel.RowsDef.
+type RowsDef struct {
+	Max    int                    `json:"max"`
+	Fields map[string]PropertyDef `json:"fields"`
 }
 
 // PropertyDisplay is the wire form of metamodel.PropertyDisplay.

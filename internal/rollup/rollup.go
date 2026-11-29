@@ -13,6 +13,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -64,6 +65,10 @@ type Column struct {
 	// (TKT-SQ8O0EQ): done, open or total. It is computed in Go from the
 	// body by [CountTasks]; the relation and record fields are then empty.
 	BodyTasks string
+	// Rows names the rows property of the same entity a roll-up over rows
+	// reads (TKT-0VGEGH3); Value is then the summed field, empty for count.
+	// It is computed in Go by [Column.RowsValue].
+	Rows string
 }
 
 // TaskCount picks the column's count from the task lines of body.
@@ -193,8 +198,8 @@ func compileColumn(
 		// The loader reports the shape; nothing more to check.
 		return Column{}, []string{at + " must declare exactly one function"}
 	}
-	if r.Records != "" {
-		return compileRecordsColumn(meta, typeName, name, pd, at)
+	if r.Records != "" || r.Rows != "" {
+		return compileOwnDataColumn(meta, typeName, name, fn, strings.TrimSpace(prop), pd, at)
 	}
 	switch fn {
 	case metamodel.RollupBodyTasks:
@@ -468,6 +473,99 @@ func (c Column) RecordQuery(owners []string, now time.Time) RecordQuery {
 		q.From, q.To = now.Add(-c.Window), now
 	}
 	return q
+}
+
+// compileOwnDataColumn compiles a roll-up over data the entity owns rather
+// than over related entities: its records or a rows property.
+func compileOwnDataColumn(
+	meta *metamodel.Metamodel, typeName, name string, fn metamodel.RollupFunc, field string,
+	pd metamodel.PropertyDef, at string,
+) (col Column, problems []string) {
+	if pd.Rollup.Records != "" {
+		return compileRecordsColumn(meta, typeName, name, pd, at)
+	}
+	return compileRowsColumn(meta, typeName, name, fn, field, pd, at)
+}
+
+// compileRowsColumn is a roll-up over a rows property of the same entity
+// (TKT-0VGEGH3): count of its rows, or the sum of an integer or decimal field
+// of the roll-up's own type.
+func compileRowsColumn(
+	meta *metamodel.Metamodel, typeName, name string, fn metamodel.RollupFunc, field string,
+	pd metamodel.PropertyDef, at string,
+) (col Column, problems []string) {
+	source := strings.TrimSpace(pd.Rollup.Rows)
+	col = Column{Property: name, Func: fn, Rows: source, Numeric: true}
+	def, _ := meta.GetEntityDef(typeName)
+	sp, ok := def.Properties[source]
+	if !ok || sp.Type != metamodel.PropertyTypeRows || sp.Rows == nil {
+		return col, []string{fmt.Sprintf("%s: rows %q is not a rows property of %s", at, source, typeName)}
+	}
+	switch fn {
+	case metamodel.RollupCount:
+		if pd.Type != metamodel.PropertyTypeInteger {
+			problems = append(problems, fmt.Sprintf("%s: count needs type integer, not %q", at, pd.Type))
+		}
+	case metamodel.RollupSum:
+		fd, has := sp.Rows.Fields[field]
+		switch {
+		case !has:
+			problems = append(problems, fmt.Sprintf("%s: sum %q is not a field of rows %q", at, field, source))
+		case fd.Type != metamodel.PropertyTypeInteger && fd.Type != metamodel.PropertyTypeDecimal:
+			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q; sum needs integer or decimal",
+				at, field, fd.Type))
+		case fd.Type != pd.Type:
+			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q but the roll-up has type %q",
+				at, field, fd.Type, pd.Type))
+		}
+		col.Value, col.Decimal = field, fd.Type == metamodel.PropertyTypeDecimal
+	default:
+		problems = append(problems, at+": a roll-up over rows declares count or sum")
+	}
+	return col, problems
+}
+
+// RowsValue computes a roll-up over rows from the stored rows value. An
+// integer sum skips fractional cells and has no value past int64. A sum
+// over no numeric cell has no value; a count always has one. Decimal cells
+// sum exactly, at the largest scale among them.
+func (c Column) RowsValue(val any) (any, bool) {
+	rows, _ := metamodel.RowsOf(val)
+	if c.Func == metamodel.RollupCount {
+		return int64(len(rows)), true
+	}
+	sum, scale, seen := new(big.Rat), 0, false
+	for _, row := range rows {
+		r, s, err := metamodel.ParseDecimal(row[c.Value])
+		if err != nil || (!c.Decimal && !r.IsInt()) {
+			continue
+		}
+		sum.Add(sum, r)
+		scale, seen = max(scale, s), true
+	}
+	if !seen {
+		return nil, false
+	}
+	if c.Decimal {
+		return sum.FloatString(scale), true
+	}
+	if !sum.Num().IsInt64() {
+		return nil, false
+	}
+	return sum.Num().Int64(), true
+}
+
+// RowsResult is [Column.RowsValue] as a store result, so a caller can feed
+// it to [Column.ValueOf]. ok is false when the roll-up has no value.
+func (c Column) RowsResult(val any) (res store.RollupResult, ok bool) {
+	v, ok := c.RowsValue(val)
+	if !ok {
+		return res, false
+	}
+	if n, isCount := v.(int64); isCount && c.Func == metamodel.RollupCount {
+		return store.RollupResult{Count: int(n)}, true
+	}
+	return store.RollupResult{Value: v}, true
 }
 
 // compileBodyTasksColumn is a roll-up over the entity's own body

@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"slices"
+	"sort"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -196,20 +197,22 @@ func FormatValue(v any) string {
 	case string:
 		return t
 	case []any:
+		sep := ", "
 		parts := make([]string, 0, len(t))
 		for _, e := range t {
+			if _, isRow := e.(map[string]any); isRow {
+				sep = "; "
+			}
 			parts = append(parts, FormatValue(e))
 		}
-		return strings.Join(parts, ", ")
+		return strings.Join(parts, sep)
 	case []string:
 		return strings.Join(t, ", ")
 	case map[string]any:
-		// An external ref exports as its id (TKT-SM20FG); no other property
-		// type stores an object.
 		if id, ok := metamodel.ExternalRefID(t); ok {
 			return id
 		}
-		return fmt.Sprintf("%v", t)
+		return formatObject(t)
 	default:
 		return fmt.Sprintf("%v", t)
 	}
@@ -229,4 +232,20 @@ var inlineEscaper = strings.NewReplacer(
 // surface must use this one implementation so a hardening lands everywhere.
 func EscapeInline(s string) string {
 	return inlineEscaper.Replace(s)
+}
+
+// formatObject renders an object, such as one row of a rows property
+// (TKT-0VGEGH3), as "field: value" pairs in field order. An external ref
+// exports as its id instead (TKT-SM20FG).
+func formatObject(m map[string]any) string {
+	keys := make([]string, 0, len(m))
+	for k := range m {
+		keys = append(keys, k)
+	}
+	sort.Strings(keys)
+	parts := make([]string, 0, len(keys))
+	for _, k := range keys {
+		parts = append(parts, k+": "+FormatValue(m[k]))
+	}
+	return strings.Join(parts, ", ")
 }

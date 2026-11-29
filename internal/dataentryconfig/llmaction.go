@@ -506,6 +506,8 @@ func llmUnsettable(pd metamodel.PropertyDef) string {
 		return "it is a file"
 	case pd.Type == metamodel.PropertyTypeExternalRef:
 		return "it is an external_ref"
+	case pd.Type == metamodel.PropertyTypeRows:
+		return "it is a rows property"
 	}
 	return ""
 }

@@ -161,6 +161,8 @@ func StringShaped(m *Metamodel, pd PropertyDef) bool {
 		// query scopes and derived-index inference all refuse it here
 		// (TKT-SM20FG D7). Its one store predicate is PropKeyEqual.
 		return false
+	case PropertyTypeRows:
+		return false
 	case PropertyTypeDecimal:
 		// Stored as text, but "9" < "10" and "12.5" == "12.50" only hold
 		// numerically, so a byte comparison in SQL would be wrong. Decimal

@@ -355,6 +355,8 @@ func comparePropValues(valI, valJ any, piI, piJ *propInfo, meta *metamodel.Metam
 }
 
 // compareByPropDef compares two values using the given property definition.
+// Rows have no order, so every pair compares false and the stable sort keeps
+// the input order.
 func compareByPropDef(valI, valJ any, propDef *metamodel.PropertyDef, enumIndex map[string]int) bool {
 	switch propDef.Type {
 	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
@@ -367,6 +369,8 @@ func compareByPropDef(valI, valJ any, propDef *metamodel.PropertyDef, enumIndex 
 		return compareBooleans(valI, valJ)
 	case metamodel.PropertyTypeEnum:
 		return compareEnums(valI, valJ, enumIndex)
+	case metamodel.PropertyTypeRows:
+		return false
 	default:
 		if enumIndex != nil {
 			return compareEnums(valI, valJ, enumIndex)

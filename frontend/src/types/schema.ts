@@ -180,6 +180,7 @@ export interface PropertyDef {
     | 'file'
     | 'rrule'
     | 'external_ref'
+    | 'rows'
   required?: boolean
   values?: string[]
   // Optional display labels keyed by enum value. Display-only: the stored/
@@ -202,6 +203,8 @@ export interface PropertyDef {
   system?: string
   // How the value renders for reading (TKT-SVLQQ6). Inputs stay plain.
   display?: PropertyDisplay
+  // For `rows` properties: the most rows and the typed fields of a row.
+  rows?: { max: number; fields: Record<string, PropertyDef> }
 }
 
 export interface RelationType {

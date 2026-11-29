@@ -320,6 +320,8 @@ func (em *EntityMapping) validate(m *Mapping, meta *metamodel.Metamodel) []strin
 			errs = append(errs, fmt.Sprintf("properties.%s: is computed and cannot be imported", name))
 		case pd.Type == metamodel.PropertyTypeFile:
 			errs = append(errs, fmt.Sprintf("properties.%s: file properties cannot be imported", name))
+		case pd.Type == metamodel.PropertyTypeRows:
+			errs = append(errs, fmt.Sprintf("properties.%s: rows properties cannot be imported", name))
 		}
 		if _, scoped := em.Scope[name]; scoped {
 			errs = append(errs, fmt.Sprintf("properties.%s: is also in scope", name))

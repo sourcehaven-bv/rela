@@ -212,6 +212,10 @@ func withQueriedRollups(
 			return nil, fmt.Errorf("%w: %q counts body tasks and cannot be filtered or sorted on",
 				errBadFilter, col.Property)
 		}
+		if col.Rows != "" && want[col.Property] {
+			return nil, fmt.Errorf("%w: %q folds the rows of %q and cannot be filtered or sorted on",
+				errBadFilter, col.Property, col.Rows)
+		}
 	}
 	if len(entities) == 0 {
 		return narrow(entities)

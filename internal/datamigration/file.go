@@ -169,6 +169,10 @@ var resolvingSteps = map[string][]string{
 	"relation_endpoint_narrowed":     {},
 	"relation_cardinality_tightened": {},
 	"relation_symmetry_changed":      {},
+	// Rows kinds (TKT-0VGEGH3) are answered by a lua step that trims rows or
+	// drops a field; only the operator knows which rows to keep.
+	"property_rows_field_removed": {},
+	"property_rows_max_lowered":   {},
 }
 
 // resolvingStep is a [Step] that can DISCHARGE a needs-migration delta.

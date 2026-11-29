@@ -71,6 +71,7 @@ describe('omitting widget: preserves the type-derived default', () => {
       def: { type: 'external_ref' } as PropertyDef,
       want: 'external-ref',
     },
+    { name: 'rows', def: { type: 'rows' } as PropertyDef, want: 'rows' },
     {
       name: 'enum values win over scalar type',
       def: { type: 'string', values: ['a', 'b'] } as PropertyDef,

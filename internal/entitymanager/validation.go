@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"context"
 	"fmt"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -68,6 +69,37 @@ func (d Deps) advisory() Deps {
 func structuralErrors(errs []*metamodel.ValidationError) []*metamodel.ValidationError {
 	hard, _ := partitionValidationErrors(ValidationAdvisory, errs)
 	return hard
+}
+
+// rowsShapeAsWarning turns a rows structure error on a property the write
+// leaves unchanged into a soft one, so a value that was hand-edited past its
+// bound does not block a write of another property (TKT-0VGEGH3). A write
+// that changes the rows value is still refused. Nil old: every error stays.
+func rowsShapeAsWarning(
+	errs []*metamodel.ValidationError, old *entity.Entity, props map[string]any,
+) []*metamodel.ValidationError {
+	if old == nil {
+		return errs
+	}
+	for i, err := range errs {
+		if err.Type != metamodel.ValidationErrorRowsShape {
+			continue
+		}
+		if reflect.DeepEqual(old.Properties[err.Property], props[err.Property]) {
+			soft := *err
+			soft.Type = metamodel.ValidationErrorInvalidValue
+			errs[i] = &soft
+		}
+	}
+	return errs
+}
+
+// withoutRowsShape drops rows structure errors from a pre-check that has no
+// stored entity yet; [rowsShapeAsWarning] judges them once it is read.
+func withoutRowsShape(errs []*metamodel.ValidationError) []*metamodel.ValidationError {
+	return slices.DeleteFunc(slices.Clone(errs), func(e *metamodel.ValidationError) bool {
+		return e.Type == metamodel.ValidationErrorRowsShape
+	})
 }
 
 // isHard reports whether err refuses a write under mode m.

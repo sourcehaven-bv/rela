@@ -90,6 +90,15 @@ type PropertyShape struct {
 	// one system, so moving a property to another system re-means every
 	// stored value: a needs-migration change.
 	System string `json:"system,omitempty"`
+	// Rows is the row shape of a rows property (TKT-0VGEGH3). A changed or
+	// removed field, or a lower max, re-means stored rows.
+	Rows *RowsShape `json:"rows,omitempty"`
+}
+
+// RowsShape is the data-shape projection of a [RowsDef].
+type RowsShape struct {
+	Max    int                      `json:"max"`
+	Fields map[string]PropertyShape `json:"fields"`
 }
 
 // RelationShape is the data-shape projection of one relation type.
@@ -177,6 +186,12 @@ func propertyShape(p PropertyDef) PropertyShape {
 	if len(p.Values) > 0 {
 		ps.Values = append([]string(nil), p.Values...)
 	}
+	if p.Rows != nil {
+		ps.Rows = &RowsShape{Max: p.Rows.Max, Fields: make(map[string]PropertyShape, len(p.Rows.Fields))}
+		for name, fd := range p.Rows.Fields {
+			ps.Rows.Fields[name] = propertyShape(fd)
+		}
+	}
 	return ps
 }
 
@@ -262,6 +277,11 @@ func hashPropertyShapes(h *projectionHasher, props map[string]PropertyShape) {
 		if ps.System != "" {
 			h.tag('R')
 			h.str(ps.System)
+		}
+		if ps.Rows != nil {
+			h.tag('W')
+			h.count(ps.Rows.Max)
+			hashPropertyShapes(h, ps.Rows.Fields)
 		}
 	}
 }

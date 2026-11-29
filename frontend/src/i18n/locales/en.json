@@ -539,6 +539,7 @@
         "redacted": "not visible to you",
         "file": "attached file",
         "externalRef": "link to another system",
+        "rows": "rows of a table",
         "stateMachine": "starts at its initial value",
         "selfLoop": "points at the original; re-link on the copy",
         "untypedPeer": "peer type unavailable"
@@ -755,6 +756,10 @@
       "imageRemove": "Remove image",
       "imageHint": "PNG, JPEG, GIF or WebP, up to 5 MB",
       "imageOnly": "Choose a PNG, JPEG, GIF or WebP image."
+    },
+    "rows": {
+      "readOnly": "Edit the rows through the API, MCP or a script",
+      "count": "{n} rows"
     },
     "externalRef": {
       "setBySystem": "Set by the {system} sync",

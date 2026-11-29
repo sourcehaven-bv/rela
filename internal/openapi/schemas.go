@@ -1,6 +1,7 @@
 package openapi
 
 import (
+	"fmt"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -166,6 +167,8 @@ func (g *Generator) propertyToSchema(prop metamodel.PropertyDef) *Schema {
 			Required: []string{"id"},
 			ReadOnly: true,
 		}
+	case metamodel.PropertyTypeRows:
+		base = g.rowsSchema(prop)
 	default:
 		// Check if it's a custom enum type
 		if ct, ok := g.meta.Types[prop.Type]; ok {
@@ -554,4 +557,21 @@ func (g *Generator) addCommonSchemas(spec *Spec) {
 
 	// Create relation request
 	spec.Components.Schemas["CreateRelationRequest"] = g.buildRelationRequestSchema()
+}
+
+// rowsSchema is the array of objects a rows property holds (TKT-0VGEGH3).
+func (g *Generator) rowsSchema(prop metamodel.PropertyDef) *Schema {
+	row := &Schema{Type: "object", Properties: map[string]*Schema{}}
+	if prop.Rows == nil {
+		return &Schema{Type: "array", Items: row}
+	}
+	for _, name := range prop.Rows.FieldNames() {
+		fd := prop.Rows.Fields[name]
+		row.Properties[name] = g.propertyToSchema(fd)
+		if fd.Required {
+			row.Required = append(row.Required, name)
+		}
+	}
+	return &Schema{Type: "array", Items: row,
+		Description: fmt.Sprintf("At most %d rows", prop.Rows.Max)}
 }

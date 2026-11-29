@@ -97,6 +97,12 @@ func toV1PropertyDef(meta *metamodel.Metamodel, propDef metamodel.PropertyDef) v
 		Scale:       propDef.Scale,
 		System:      propDef.System,
 	}
+	if r := propDef.Rows; r != nil {
+		pd.Rows = &v1.RowsDef{Max: r.Max, Fields: make(map[string]v1.PropertyDef, len(r.Fields))}
+		for name, fd := range r.Fields {
+			pd.Rows.Fields[name] = toV1PropertyDef(meta, fd)
+		}
+	}
 	if d := propDef.Display; d != nil {
 		pd.Display = &v1.PropertyDisplay{
 			Currency: d.Currency, Image: d.Image,
