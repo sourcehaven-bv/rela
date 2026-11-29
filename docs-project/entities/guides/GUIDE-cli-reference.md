@@ -1859,7 +1859,7 @@ Add to your CI pipeline to ensure project files are up-to-date:
 
 This will exit with code 1 if migrations are needed.
 
-### rela migrate status / gen / data / gc / baseline
+### rela migrate status / gen / diff / data / gc / baseline
 
 Operate the **data-migration** system: when `schema.yaml` changes shape
 (property renamed, type changed, enum values remapped), these commands
@@ -1869,6 +1869,8 @@ detect it, draft a migration, and transform the stored content. See the
 ```bash
 rela migrate status              # where does the data stand vs the live schema?
 rela migrate gen                 # draft migrations/<timestamp>-<slug>.yaml from the diff
+rela migrate diff                # list schema shape changes since HEAD
+rela migrate diff --ref develop --write  # ...since a ref, and draft the migration
 rela migrate data                # dry-run the pending migrations
 rela migrate data --apply        # execute them
 rela migrate baseline            # dry-run recording migrations as already applied

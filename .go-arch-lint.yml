@@ -664,6 +664,7 @@ deps:
       - remotesync
       - perfseed
       - fsimport
+      - git
       - pgstore
       - sqlitestore
       - predicate
@@ -2595,6 +2596,9 @@ deps:
       # stdlib exposes no portable advisory file lock.
       - xsys
   git:
+    mayDependOn:
+      - cmdexec
+      - storage
     canUse:
       - gogit
   output:
