@@ -116,8 +116,7 @@ identity across requests, so a membership change applies on the next
 request. Code below the edge reads the attached `Request`. If there is
 none, it fails closed: affordances deny every field and relation, and
 the visibility gate returns `acl.ErrNoIdentity`. The evaluator never
-walks membership itself; `TestEvaluatorDoesNotResolveIdentity` in
-`internal/acl` enforces this.
+walks membership itself.
 
 ## A worked acl.yaml
 
@@ -174,7 +173,7 @@ nothing.
 
 `membership_relation:` is optional. When omitted (or blank) the resolver walks
 `member-of`, so existing policies are unaffected. Only set it to a relation type
-your metamodel **actually defines** and uses for membership (e.g. `heeft_rol`):
+your schema **actually defines** and uses for membership (e.g. `heeft_rol`):
 the resolver walks exactly that relation, so if you name a type that doesn't
 exist — or one your data doesn't populate — the walk finds no edges and group
 roles silently never resolve. There's no separate "is this a real relation"
@@ -351,7 +350,7 @@ when it loads `acl.yaml`.
 
 A schema can declare an abstract type with variants, such as `task` with
 `isms.task` and `projects.task` (see
-[Namespaces and variants](metamodel.md#namespaces-and-variants)). In
+[Namespaces and variants](schema.md#namespaces-and-variants)). In
 `acl.yaml` the abstract name stands for all its variants. rela rewrites it
 when the policy loads, so `read: [task]` becomes
 `read: [isms.task, projects.task]`.
@@ -364,7 +363,7 @@ abstract name there fails the load.
 ## Scoping a grant to a content state
 
 If a type declares `faces:` (see the
-[Metamodel Reference](metamodel.md#content-states-and-worlds)), a grant may
+[Schema Reference](schema.md#content-states-and-worlds)), a grant may
 name one face, and a role may be granted the right to select a world:
 
 ```yaml
@@ -590,7 +589,7 @@ Rules and fallbacks:
 - **Both keys required.** With `principal_property` unset, behaviour is
   byte-for-byte identical to before — the raw string is used as-is.
 - **`principal_property` must be `unique: true`** on `user_entity_type`
-  in the metamodel (enforced at boot). A non-unique key admits duplicates,
+  in the schema (enforced at boot). A non-unique key admits duplicates,
   which makes resolution ambiguous. See GUIDE-acl-security for how the
   uniqueness constraint is enforced on writes.
 - **`user_entity_type` must be faceless** (enforced at boot). Two faces of
@@ -814,7 +813,7 @@ error rather than a merge rule to memorize.
 | `visible: {person: [name]}` | `redact: {person: [salary]}` |
 | `permissions: [history:read]` | `deny_permissions: [history:read]` |
 
-The difference is what happens to a property **added to the metamodel
+The difference is what happens to a property **added to the schema
 later**:
 
 - `visible:` is **closed-world**. It names the complete permitted set,
@@ -937,7 +936,7 @@ never change the exit code; `--no-classification` leaves them out. See
 - [GUIDE-acl-security] — hardening notes for operators: member-of
   trust boundary, why nil Subject panics, why malformed `acl.yaml`
   fails boot, and the full read/write table for face-scoped grants.
-- [GUIDE-metamodel] — declaring `faces:` and `worlds:`, which is what
+- [GUIDE-schema] — declaring `faces:` and `worlds:`, which is what
   makes a `type@face` grant meaningful in the first place.
 - [How To Publish Content with Faces and Worlds](content-states.md) — a
   complete setup, from the schema through the grants to the web app.

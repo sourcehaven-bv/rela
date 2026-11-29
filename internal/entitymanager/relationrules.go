@@ -34,7 +34,7 @@ import (
 // channel recorded in docs/acl-security.md.
 //
 // Which writes are checked, and why the others are not, is the table in
-// docs/metamodel.md ("Rules that read relations"). In short: an update of the
+// docs/schema.md ("Rules that read relations"). In short: an update of the
 // entity, and a create or delete of an edge it reads, at either end. Creates
 // are not checked, because a new entity has no edges until the request links
 // it. Entity deletes are not checked, because the entity whose rule would

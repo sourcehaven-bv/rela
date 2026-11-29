@@ -666,8 +666,7 @@ A face delete always removes the edges tailed at that face, whatever
 
 #### Validation warnings (multi-return)
 
-`rela.create_entity` and `rela.update_entity` return TWO values per
-[DEC-HWZHA](../tickets/entities/decisions/DEC-HWZHA.md): the
+`rela.create_entity` and `rela.update_entity` return TWO values: the
 entity table (always present on success) and an optional warnings
 table (`nil` when there are no warnings).
 
@@ -1008,7 +1007,7 @@ end
 
 A sync connector keeps an entity in step with its counterpart in another
 system, such as a Basecamp to-do. It links the two with an
-[`external_ref`](metamodel.md#external-refs) property declared `sync: true`,
+[`external_ref`](schema.md#external-refs) property declared `sync: true`,
 and remembers the state of its last sync as the version tag
 `sync/<system>`. Sync needs version history, so it runs on the SQLite and
 PostgreSQL builds only. On any other build `rela.find_by_external_ref` for a
@@ -2182,7 +2181,7 @@ UTC date and returns a date without a time.
 ### Document Mode
 
 When a data-entry document is configured with `script:` (see
-[Documents in the data-entry guide](GUIDE-data-entry.md#documents)), the
+[Documents in the data-entry guide](data-entry.md#documents)), the
 script runs in a specialized mode with extra context exposed:
 
 | Variable                 | Meaning |
@@ -2192,7 +2191,7 @@ script runs in a specialized mode with extra context exposed:
 | `rela.document.entry_id` | The address of the entity being rendered: its ID, or `ID@face` for a type that declares faces. Pass it to `rela.get_entity` to read that face. |
 
 **List renders** (a `lists.<id>.export_render` view export, see
-[Transforms](../../../docs/transforms.md#custom-per-list-rendering)) run in the
+[Transforms](transforms.md#custom-per-list-rendering)) run in the
 same document mode — `rela.mode` is `"document"` there too — with the row set
 added and `entry_id` **absent**, since a list has no entry entity:
 
@@ -2825,7 +2824,7 @@ Options (all optional):
   both. An id that is not well formed, such as an address with `@`,
   raises an error.
 - `types`: list of entity-type names to include. Unknown names raise
-  an error. Default: every entity type in the metamodel. With `ids`
+  an error. Default: every entity type in the schema. With `ids`
   or `content`, it filters the ids read.
 - `limit`: the most entities to read, at most 2000 (the default).
   Without `ids` or `content`, more readable entities than the limit
@@ -2963,7 +2962,7 @@ Two things to know:
 - **Names only, never values.** The withheld value is not reachable from
   `redacted`, from `properties`, or via `prop()`. Disclosing the *name* is
   intentional and matches the HTTP API's `_redacted` field: field-level ACL
-  hides property values, and the metamodel that declares property names is
+  hides property values, and the schema that declares property names is
   already served over `/api/v1/_schema`.
 - **`false` means "not withheld here", not "you are allowed to see it".**
   Whether field policy is evaluated at all depends on the runtime:
@@ -3231,7 +3230,7 @@ string with `s = s .. s` can use gigabytes of memory in under a second.
 Run rela with a memory limit (`GOMEMLIMIT`, a container limit) so a
 runaway script cannot exhaust the host. In tenant mode the memory is
 shared by every tenant, so one tenant's script can still exhaust it for
-all of them. This gap is tracked as BUG-88F0XLW.
+all of them. This is a known gap.
 
 API keys are never logged or included in error messages.
 
@@ -3280,8 +3279,8 @@ lua_run(path: "report.lua", args: ["2024-Q1"])
 
 ## Validation Rules
 
-Lua can be used in metamodel validation rules for complex business logic. See the
-[Lua Validation](metamodel.md#lua-validation) section in the Metamodel Reference for details.
+Lua can be used in schema validation rules for complex business logic. See the
+[Lua Validation](schema.md#lua-validation) section in the Schema Reference for details.
 
 ```yaml
 validations:

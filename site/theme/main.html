@@ -1,0 +1,54 @@
+{% extends "base.html" %}
+
+{% macro nav_item(item) %}
+  {% if item.is_section %}
+    <li class="nav-section{% if item.active %} active{% endif %}">
+      <details{% if item.active %} open{% endif %}>
+        <summary>{{ item.title }}</summary>
+        <ul>{% for child in item.children %}{{ nav_item(child) }}{% endfor %}</ul>
+      </details>
+    </li>
+  {% elif item.is_page %}
+    <li><a href="{{ item.url | url }}"{% if item.active %} class="current"{% endif %}>{{ item.title }}</a></li>
+  {% else %}
+    <li><a href="{{ item.url }}">{{ item.title }}</a></li>
+  {% endif %}
+{% endmacro %}
+
+{% block content %}
+<div class="layout">
+  <aside class="sidebar">
+    <ul class="nav">{% for item in nav %}{{ nav_item(item) }}{% endfor %}</ul>
+  </aside>
+
+  <main class="article">
+    {% if page.ancestors %}
+      <p class="crumbs">{% for a in page.ancestors | reverse %}{{ a.title }}{% if not loop.last %} / {% endif %}{% endfor %}</p>
+    {% endif %}
+    <article class="prose">{{ page.content }}</article>
+
+    <nav class="pager">
+      {% if page.previous_page %}
+        <a class="prev" href="{{ page.previous_page.url | url }}"><small>Previous</small>{{ page.previous_page.title }}</a>
+      {% else %}<span></span>{% endif %}
+      {% if page.next_page %}
+        <a class="next" href="{{ page.next_page.url | url }}"><small>Next</small>{{ page.next_page.title }}</a>
+      {% endif %}
+    </nav>
+  </main>
+
+  <aside class="toc">
+    {% if page.toc and page.toc.items %}
+      {% set top = page.toc.items[0].children if page.toc.items|length == 1 else page.toc.items %}
+      {% if top %}
+        <p class="toc-title">On this page</p>
+        <ul>
+          {% for h in top %}
+            <li><a href="{{ h.url }}">{{ h.title }}</a></li>
+          {% endfor %}
+        </ul>
+      {% endif %}
+    {% endif %}
+  </aside>
+</div>
+{% endblock %}

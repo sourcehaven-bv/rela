@@ -67,3 +67,5 @@ internal/dataentry/app_editor_dist/*
 !internal/dataentry/app_editor_dist/.gitkeep
 
 __pycache__/
+/build/site/
+/tutorials/*/project/.rela/

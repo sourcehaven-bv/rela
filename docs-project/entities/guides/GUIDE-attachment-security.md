@@ -22,7 +22,7 @@ Two layers do the work:
 This split mirrors how rela handles authentication: integration is pushed to a
 well-understood external boundary, keeping rela's core small. You bring the
 binary; rela drives it safely and records the policy declaratively in your
-metamodel.
+schema.
 
 > **Running a third-party parser on untrusted input is a real attack surface.**
 > Pin tool versions and keep them patched. ImageMagick in particular has a

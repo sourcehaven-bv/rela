@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}Not found · {{ config.site_name }}{% endblock %}
+{% block body_class %}landing{% endblock %}
+{% block content %}
+<section class="hero hero-small">
+  <h1>Page not found</h1>
+  <p class="lede">This page does not exist. Try the search, or start from the docs.</p>
+  <a class="btn btn-primary" href="{{ 'getting-started/' | url }}">Go to the docs</a>
+</section>
+{% endblock %}

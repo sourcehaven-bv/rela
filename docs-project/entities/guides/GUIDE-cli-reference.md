@@ -118,7 +118,7 @@ modes.
 
 In both modes, an error in the structure of the entity (an unknown type, or an
 ID with the wrong prefix) refuses the write, and a rule declared
-`enforce: write` refuses a write that breaks it (see the metamodel reference,
+`enforce: write` refuses a write that breaks it (see the schema reference,
 "Enforcing a rule on write").
 
 Strict mode checks the state that is stored:
@@ -315,7 +315,7 @@ rela list ticket --filter "entity.status == 'ready' and entity.priority > 3"
 rela list ticket --filter "entity.status == 'done' or entity.priority > 8"
 ```
 
-Comparisons are typed by the property's declared metamodel type (integers and
+Comparisons are typed by the property's declared schema type (integers and
 decimals compare numerically, dates instant-granularly). Host functions are
 available for pattern matching: `match(field, glob)`, `regex(field, re)`,
 `fuzzy(field, target)`, and `contains(list_field, value)`.
@@ -392,7 +392,7 @@ rela list ticket --filter "not related(entity, 'owned-by')"
 rela list feature --filter "related(entity, 'implementedBy', { status = 'open' })"
 ```
 
-See [Where `related(...)` works](metamodel.md#where-related-works) for the
+See [Where `related(...)` works](schema.md#where-related-works) for the
 path and constraint syntax.
 
 **`--where` (legacy, deprecated):**
@@ -851,7 +851,7 @@ every upload its own storage key; values written before tokens existed keep
 the shorter `attachments/<entity-id>/<property>/<filename>` form. The
 recorded path is a reference, not the location of the bytes on disk.
 A file-type property holds one attachment by default; set `max` above 1 on
-the property (see the metamodel reference) to allow several.
+the property (see the schema reference) to allow several.
 
 > **Note:** for a single-attachment property (`max: 1`), re-running `attach`
 > **replaces** the existing file. For a multi-attachment property (`max > 1`),
@@ -957,7 +957,7 @@ rela link <from> <relation> <to>
 - `relation` - Relation type name
 - `to` - Target entity ID
 
-Both entities must exist. The relation type is validated against the metamodel.
+Both entities must exist. The relation type is validated against the schema.
 
 **Templates:**
 
@@ -1367,9 +1367,9 @@ rela import data.txt --format json
 
 **Behavior Notes:**
 
-- **Validation**: All entities are validated against the metamodel before import
+- **Validation**: All entities are validated against the schema before import
 - **Default status**: If `status` is not provided, the schema's declared default is used. Without one,
-  `status` stays unset (see [Default status](metamodel.md#default-status))
+  `status` stays unset (see [Default status](schema.md#default-status))
 - **Duplicate handling**: Without `--update`, importing an existing entity ID fails
 - **Update mode**: `--update` does a full replacement, not a merge (existing properties not in the import file are removed)
 - **Relations**: Relations referencing entities not in the graph (and not in the import) will fail
@@ -1433,7 +1433,7 @@ duplicates; this surfaces ones that already exist (e.g. after adding
 `unique: true` to a property whose data already contains collisions, which
 the constraint does not clean retroactively).
 
-It also reports an [external ref](metamodel.md#external-refs) id held by
+It also reports an [external ref](schema.md#external-refs) id held by
 more than one entity in one face, across every type that declares the
 system.
 
@@ -1462,14 +1462,14 @@ rela analyze cardinality
 
 #### rela analyze validations
 
-Run custom validation rules defined in the metamodel.
+Run custom validation rules defined in the schema.
 
 ```bash
 rela analyze validations
 ```
 
 Validation rules check entity properties against custom conditions.
-See [Metamodel Reference - Custom Validation Rules](metamodel.md#custom-validation-rules) for details.
+See [Schema Reference - Custom Validation Rules](schema.md#custom-validation-rules) for details.
 A rule's `when_condition:` or `then_condition:` may use `related(...)`. Here
 every entity counts, including ones a role in `acl.yaml` may not read.
 
@@ -1532,7 +1532,7 @@ merged outside it.
 
 #### rela analyze properties
 
-Validate entity property values against the metamodel schema.
+Validate entity property values against the schema.
 
 ```bash
 rela analyze properties
@@ -1566,7 +1566,7 @@ Findings alone do not make the command fail; a checker that cannot run does.
 
 #### rela analyze schema
 
-Analyze metamodel schema usage to find unused or underused types.
+Analyze schema usage to find unused or underused types.
 
 ```bash
 rela analyze schema
@@ -1619,7 +1619,7 @@ Exposes rela's capabilities to AI coding agents and other MCP-compatible
 clients. The server runs on stdin/stdout using JSON-RPC and provides:
 
 - **21 tools** for entity/relation CRUD, graph tracing, analysis, and export
-- **3 resources** for reading entities, relations, and the metamodel by URI
+- **3 resources** for reading entities, relations, and the schema by URI
 - **4 prompts** for common AI-assisted workflows
 - **File watching** with automatic graph sync on changes
 
@@ -1645,18 +1645,6 @@ Setup with `.mcp.json` (for sharing via git):
 ```
 
 See [MCP Server Guide](mcp-server.md) for the full tool/resource/prompt reference.
-
----
-
-### rela tui
-
-Launch the interactive terminal UI.
-
-```bash
-rela tui
-```
-
-See [TUI Guide](tui.md) for details.
 
 ---
 
@@ -1699,7 +1687,7 @@ relations. They are stored in:
 
 #### rela template init
 
-Generate template files from the metamodel.
+Generate template files from the schema.
 
 ```bash
 rela template init [type...] [flags]
@@ -1717,7 +1705,7 @@ rela template init [type...] [flags]
 | `--relations` | Only generate relation templates |
 | `--force`     | Overwrite existing templates     |
 
-Without arguments, generates templates for all entity and relation types defined in the metamodel.
+Without arguments, generates templates for all entity and relation types defined in the schema.
 
 **Examples:**
 
@@ -1746,7 +1734,7 @@ rela template init requirement decision --force
 
 **Generated Template Format:**
 
-Entity templates include the properties that declare a default in the metamodel, with that value.
+Entity templates include the properties that declare a default in the schema, with that value.
 Properties without a declared default are left out:
 
 ```markdown
@@ -2039,23 +2027,23 @@ rela rename id auth-module identity-module --dry-run
 
 ### rela schema
 
-View the metamodel schema.
+View the schema.
 
 ```bash
 rela schema [command] [flags]
 ```
 
-Displays information about the loaded metamodel including entity types, relation types,
+Displays information about the loaded schema including entity types, relation types,
 and custom types.
 
 **Subcommands:**
 
 | Command     | Description                             |
 | ----------- | --------------------------------------- |
-| `overview`  | Show metamodel overview (default)       |
+| `overview`  | Show schema overview (default)       |
 | `entities`  | List all entity types with descriptions |
 | `relations` | List all relation types                 |
-| `types`     | List custom types defined in metamodel  |
+| `types`     | List custom types defined in schema  |
 | `entity`    | Show details for a specific entity type |
 | `relation`  | Show details for a specific relation    |
 
@@ -2063,7 +2051,7 @@ and custom types.
 
 | Flag            | Description                                   |
 | --------------- | --------------------------------------------- |
-| `--graphviz`    | Output metamodel as GraphViz DOT format       |
+| `--graphviz`    | Output schema as GraphViz DOT format       |
 | `--constraints` | Include cardinality constraints in DOT output |
 
 **Examples:**
@@ -2565,9 +2553,9 @@ such a secret, so a script cannot send the credential elsewhere:
 remote_credential.upstream: <token>
 ```
 
-rela issues no credentials of its own (DEC-QKLMMD4). The credential is
+rela issues no credentials of its own. The credential is
 whatever the identity edge in front of the remote accepts, such as a
-machine-client credential for Pratique or another OIDC proxy, sent in the
+machine-client credential for an OIDC identity proxy, sent in the
 header that proxy reads (`--auth-header`). The remote's `acl.yaml` decides
 what that identity reads. See the server security guide, "Sync clients and other
 machine clients".

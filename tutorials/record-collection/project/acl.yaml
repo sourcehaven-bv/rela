@@ -1,0 +1,17 @@
+description: >
+  One collector owns the catalogue. A guest may browse it but not change it.
+
+roles:
+  collector:
+    description: Owns the collection and may change everything.
+    read: ["*"]
+    create: ["*"]
+    update: ["*"]
+    delete: ["*"]
+  guest:
+    description: A friend who may browse the collection.
+    read: ["*"]
+
+assignments:
+  me@example.com: collector
+  friend@example.com: guest

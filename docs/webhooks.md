@@ -24,7 +24,7 @@ route is the better answer whenever it fits.
 
 **rela does not authenticate the sender.** There is no HMAC verifier, no shared
 secret and no per-endpoint token, and none is planned. The fronting proxy
-(Pratique, oauth2-proxy, or your ingress) terminates producer authentication and
+(oauth2-proxy or your ingress) terminates producer authentication and
 hands rela an ACL-bounded request.
 
 If you expose `/hooks/*` directly to the internet with no proxy, anyone who can
@@ -164,8 +164,8 @@ of times (8 attempts, with a short random pause between them) before answering
 | Concurrent creates, **no** `unique:` | Can duplicate under concurrent delivery. The vocabulary offers the safety; it does not mandate it. |
 | Concurrent `append_section`, one or several rela processes | Safe. Each append is a compare-and-swap on the entity's stored version; a delivery that loses re-reads and retries. |
 
-The append guarantee holds across processes that share one PostgreSQL database
-(TKT-WE0S2K), and `TestWebhookConflict_CrossProcessAppendsAllLand` pins it. A
+The append guarantee holds across processes that share one PostgreSQL database.
+A
 delivery answers `409` only when it loses the conflict retry budget, which
 takes sustained contention on one entity.
 
@@ -182,7 +182,7 @@ Interpolation reaches top-level scalars and nested objects
 | **Grafana 9+ (unified alerting)** | Not yet. Alertmanager-compatible payload, same reason. |
 | **Grafana <=8 (legacy)** | Not yet. `evalMatches[]`. |
 
-Array indexing and per-element iteration are tracked in TKT-ZEACWJ. Until then,
+Array indexing and per-element iteration are planned. Until then,
 an array-shaped producer needs a small transform in front of rela (any tool that
 flattens one alert per POST), or a Lua action.
 

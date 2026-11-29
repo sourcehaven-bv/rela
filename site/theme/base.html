@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>{% block title %}{% if page and page.title %}{{ page.title }} · {% endif %}{{ config.site_name }}{% endblock %}</title>
+  <meta name="description" content="{{ config.site_description }}">
+  <link rel="icon" href="{{ 'assets/img/favicon.svg' | url }}" type="image/svg+xml">
+  <link rel="stylesheet" href="{{ 'assets/css/rela.css' | url }}">
+  <script>var base_url = {{ base_url | tojson }};</script>
+</head>
+<body class="{% block body_class %}doc{% endblock %}">
+  <header class="topbar">
+    <div class="topbar-inner">
+      <a class="brand" href="{{ '.' | url }}">
+        <img src="{{ 'assets/img/logo.svg' | url }}" alt="" width="28" height="28">
+        <span>rela</span>
+      </a>
+      <nav class="topnav">
+        <a href="{{ 'getting-started/' | url }}">Docs</a>
+        <a href="{{ 'data-entry/api-reference/' | url }}">API</a>
+        <a href="{{ 'cli-reference/' | url }}">Reference</a>
+        <a href="{{ config.repo_url }}">GitHub</a>
+      </nav>
+      <div class="search">
+        <input id="mkdocs-search-query" type="search" placeholder="Search docs" autocomplete="off" aria-label="Search docs">
+        <div id="mkdocs-search-results" class="search-results"></div>
+      </div>
+      <button class="menu-toggle" aria-label="Menu" onclick="document.body.classList.toggle('nav-open')">☰</button>
+    </div>
+  </header>
+
+  {% block content %}{% endblock %}
+
+  <footer class="footer">
+    <div class="footer-inner">
+      <span>rela · by Sourcehaven</span>
+      <span><a href="{{ config.repo_url }}">Source</a> · <a href="{{ 'getting-started/' | url }}">Docs</a></span>
+    </div>
+  </footer>
+  <script src="{{ 'search/main.js' | url }}"></script>
+  <script src="{{ 'assets/js/rela.js' | url }}"></script>
+</body>
+</html>

@@ -1,0 +1,110 @@
+version: "1.0"
+description: "A catalogue of a vinyl record collection: artists, labels, releases and the copies on your shelf."
+
+types:
+  grade:
+    values: [M, NM, VG+, VG, G+, G, P]
+    descriptions:
+      M: Mint, never played
+      NM: Near mint
+      VG+: Very good plus, light signs of play
+      VG: Very good, audible surface noise
+      G+: Good plus
+      G: Good, plays through with noise
+      P: Poor
+  format:
+    values: [lp, ep, single, box-set]
+    default: lp
+  copy_status:
+    values: [owned, wanted, sold]
+    default: owned
+
+entities:
+  artist:
+    label: Artist
+    id_type: manual
+    display_property: name
+    properties:
+      name:
+        type: string
+        required: true
+      country:
+        type: string
+
+  label:
+    label: Label
+    id_type: manual
+    display_property: name
+    properties:
+      name:
+        type: string
+        required: true
+
+  release:
+    label: Release
+    id_prefix: "REL-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      year:
+        type: integer
+      format:
+        type: format
+
+  copy:
+    label: Copy
+    id_prefix: "COPY-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      status:
+        type: copy_status
+      condition:
+        type: grade
+      paid:
+        type: decimal
+      shelf:
+        type: string
+
+relations:
+  by:
+    label: by
+    from: [release]
+    to: [artist]
+    inverse: discography
+    min_outgoing: 1
+
+  released-on:
+    label: released on
+    from: [release]
+    to: [label]
+    inverse: catalogue
+    max_outgoing: 1
+
+  copy-of:
+    label: copy of
+    from: [copy]
+    to: [release]
+    inverse: copies
+    min_outgoing: 1
+    max_outgoing: 1
+
+  influenced-by:
+    label: influenced by
+    from: [artist]
+    to: [artist]
+    inverse: influenced
+
+validations:
+  - name: owned-copy-needs-grade
+    description: "A copy you own needs a condition grade"
+    entity_type: copy
+    when:
+      - "status=owned"
+    then:
+      - "condition!="
+    severity: warning

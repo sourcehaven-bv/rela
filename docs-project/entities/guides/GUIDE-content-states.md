@@ -39,7 +39,7 @@ To complete this guide, you will need:
 - A rela project with a `schema.yaml`, a `data-entry.yaml`, and an `acl.yaml`.
   The [Getting Started guide](getting-started.md) creates one.
 - Familiarity with entity types and relation types in `schema.yaml`. The
-  [Metamodel Reference](metamodel.md) covers both.
+  [Schema Reference](schema.md) covers both.
 - Familiarity with roles and grants in `acl.yaml`. The
   [ACL: Authorization Overview](acl-overview.md) explains how a grant is
   evaluated.
@@ -221,7 +221,7 @@ The following table summarizes the keys a world accepts:
 | `banner` | Optional text the web app shows at the top of every page in this world. Empty shows no announcement. |
 | `messages` | Optional. The web app's wording for what this world changes on a screen: `absent` (a detail page for an entity with no face here; placeholders `{face}`, `{world}`, `{title}`), `projection` (a list or board note; `{world}` only), `stand_in` (the badge on a row served a stand-in; `{face}`, `{world}`). An undeclared entry shows nothing. |
 | `on_absent` | Optional. `redirect: <world>` sends a reader who opens an entity with no face here to that world instead of showing the page. |
-| `primary_for` | Optional. Breaks a tie when two worlds lead with the same face for a type. See the Metamodel Reference. |
+| `primary_for` | Optional. Breaks a tie when two worlds lead with the same face for a type. See the Schema Reference. |
 | `create` | The face a create issued from this world lands in. A faced type has no default row, so a create from a world without this key is refused. Not derived from `select`: a world heading the ADOPTED face would otherwise publish by the act of creating. |
 | `label` | Optional. The world's name in the web app: the world switcher and `{world}` in `messages`. The key stays the address. |
 | `hidden` | Optional. `true` leaves the world out of the world switcher; `?world=` and the API still select it. Not allowed on the default world. |
@@ -952,7 +952,7 @@ Validation loads the schema, which compiles every world and every copy
 definition, so a face name that fails the grammar or a copy into a guarded
 face without a guard is reported here. Custom validation rules run against
 every face of an entity unless the rule is narrowed with a `faces:` key. The
-[Metamodel Reference](metamodel.md#faces--scoping-a-rule-to-content-states)
+[Schema Reference](schema.md#faces--scoping-a-rule-to-content-states)
 describes that key.
 
 Next, audit the access policy:
@@ -1195,6 +1195,6 @@ drafts, and publishing is one authorized action with its own audit record.
 From here, you can add a `review` face and a world that prefers it to preview
 pending changes, add translation copies between language faces, or scope
 validation rules and [triggers](flows.md#scoping-a-trigger-to-content-states) to particular faces. The
-[Metamodel Reference](metamodel.md#content-states-and-worlds) lists every key
+[Schema Reference](schema.md#content-states-and-worlds) lists every key
 these declarations accept, and the [ACL: Security Hardening](acl-security.md)
 guide covers the security reasoning behind world and face grants in depth.

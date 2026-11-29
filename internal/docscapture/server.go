@@ -219,6 +219,13 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("wire next actions: %w", err)
 	}
 
+	if err := app.SetViewConditions(dataentry.AdaptViewConditions(appbuild.ViewConditions)); err != nil {
+		svc.Close()
+		scratchCleanup()
+		_ = os.RemoveAll(tmp)
+		return nil, fmt.Errorf("wire view conditions: %w", err)
+	}
+
 	// Per-request resolver: map the role header to a principal assigned that role.
 	app.SetPrincipalResolver(func(r *http.Request) principal.Principal {
 		return assignee(r.Header.Get(roleHeader))

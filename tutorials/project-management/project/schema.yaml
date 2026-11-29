@@ -1,0 +1,455 @@
+version: "1.0"
+
+types:
+  status:
+    values: [draft, active, on_hold, completed, cancelled]
+    default: draft
+
+  priority:
+    values: [critical, high, medium, low]
+
+  work_status:
+    values: [backlog, ready, in_progress, review, done, blocked]
+    default: backlog
+
+  decision_status:
+    values: [proposed, evaluating, decided, superseded, reversed]
+    default: proposed
+
+  risk_status:
+    values: [identified, analyzing, mitigating, accepted, resolved, occurred]
+    default: identified
+
+  likelihood:
+    values: [almost_certain, likely, possible, unlikely, rare]
+
+  impact:
+    values: [severe, major, moderate, minor, negligible]
+
+entities:
+  goal:
+    label: Goal
+    aliases: [obj, okr]
+    id_prefixes: ["GOAL-", "OKR-"]
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      success_criteria:
+        type: string
+      target_date:
+        type: date
+      owner:
+        type: string
+      status:
+        type: status
+      priority:
+        type: priority
+
+  epic:
+    label: Epic
+    aliases: [ep]
+    id_prefix: "EPIC-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      target_release:
+        type: string
+      status:
+        type: status
+      priority:
+        type: priority
+
+  feature:
+    label: Feature
+    aliases: [feat]
+    id_prefix: "FEAT-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      acceptance_criteria:
+        type: string
+      status:
+        type: work_status
+      priority:
+        type: priority
+      estimate:
+        type: string
+
+  task:
+    label: Task
+    aliases: [tsk]
+    id_prefix: "TASK-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      assignee:
+        type: string
+      status:
+        type: work_status
+      estimate:
+        type: string
+      actual:
+        type: string
+
+  milestone:
+    label: Milestone
+    aliases: [ms]
+    id_prefix: "MS-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      target_date:
+        type: date
+      actual_date:
+        type: date
+      status:
+        type: status
+
+  bug:
+    label: Bug
+    aliases: [bug]
+    id_prefix: "BUG-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      severity:
+        type: enum
+        values: [blocker, critical, major, minor, trivial]
+      found_in:
+        type: string
+      assignee:
+        type: string
+      status:
+        type: work_status
+
+  decision:
+    label: Decision
+    aliases: [dec]
+    id_prefix: "DEC-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      context:
+        type: string
+      options_considered:
+        type: string
+      chosen_option:
+        type: string
+      rationale:
+        type: string
+      consequences:
+        type: string
+      decided_by:
+        type: string
+      decided_date:
+        type: date
+      status:
+        type: decision_status
+
+  risk:
+    label: Risk
+    aliases: [rsk]
+    id_prefix: "RISK-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      likelihood:
+        type: likelihood
+      impact:
+        type: impact
+      exposure:
+        type: priority
+      mitigation_strategy:
+        type: string
+      contingency_plan:
+        type: string
+      owner:
+        type: string
+      status:
+        type: risk_status
+
+  issue:
+    label: Issue
+    aliases: [iss]
+    id_prefix: "ISS-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      impact:
+        type: string
+      resolution:
+        type: string
+      owner:
+        type: string
+      status:
+        type: enum
+        values: [open, investigating, resolving, resolved, accepted]
+      raised_date:
+        type: date
+      resolved_date:
+        type: date
+
+  stakeholder:
+    label: Stakeholder
+    aliases: [stk]
+    id_prefix: "STK-"
+    id_type: sequential
+    properties:
+      name:
+        type: string
+        required: true
+      role:
+        type: string
+      organization:
+        type: string
+      influence:
+        type: enum
+        values: [high, medium, low]
+      interest:
+        type: enum
+        values: [high, medium, low]
+      communication_preference:
+        type: string
+      engagement_approach:
+        type: string
+
+  meeting:
+    label: Meeting
+    aliases: [mtg]
+    id_prefix: "MTG-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      date:
+        type: date
+      attendees:
+        type: string
+      meeting_type:
+        type: enum
+        values: [standup, planning, review, retrospective, steering, workshop, ad_hoc]
+
+  retrospective:
+    label: Retrospective
+    aliases: [retro]
+    id_prefix: "RETRO-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      date:
+        type: date
+      what_went_well:
+        type: string
+      what_needs_improvement:
+        type: string
+      team:
+        type: string
+
+  improvement:
+    label: Improvement
+    aliases: [imp]
+    id_prefix: "IMP-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      owner:
+        type: string
+      status:
+        type: work_status
+      expected_benefit:
+        type: string
+
+relations:
+  contributesTo:
+    label: contributes to
+    description: Lower-level items contribute to higher-level goals
+    from: [epic, feature]
+    to: [goal]
+    inverse: achievedThrough
+
+  partOfEpic:
+    label: part of epic
+    description: A feature belongs to an epic
+    from: [feature]
+    to: [epic]
+    inverse: contains
+
+  implementedBy:
+    label: implemented by
+    description: A feature is implemented by tasks
+    from: [feature]
+    to: [task]
+    inverse: implements
+
+  subtaskOf:
+    label: subtask of
+    description: A task is a subtask of another
+    from: [task]
+    to: [task]
+    inverse: hasSubtask
+
+  dependsOn:
+    label: depends on
+    description: Work depends on other work being completed
+    from: [task, feature, epic]
+    to: [task, feature]
+    inverse: dependencyOf
+
+  targetedFor:
+    label: targeted for
+    description: Work is targeted for a milestone
+    from: [feature, epic]
+    to: [milestone]
+    inverse: includes
+
+  fixes:
+    label: fixes
+    description: A task fixes a bug
+    from: [task]
+    to: [bug]
+    inverse: fixedBy
+
+  affects:
+    label: affects
+    description: A decision affects work items
+    from: [decision]
+    to: [feature, epic, task]
+    inverse: affectedBy
+
+  supersedes:
+    label: supersedes
+    description: A decision supersedes a previous decision
+    from: [decision]
+    to: [decision]
+    inverse: supersededBy
+
+  threatens:
+    label: threatens
+    description: A risk threatens a goal, epic, feature or milestone
+    from: [risk]
+    to: [goal, epic, feature, milestone]
+    inverse: threatenedBy
+
+  mitigatedBy:
+    label: mitigated by
+    description: A risk is mitigated by a task or decision
+    from: [risk]
+    to: [task, decision]
+    inverse: mitigates
+
+  becameIssue:
+    label: became issue
+    description: A risk materialized into an issue
+    from: [risk]
+    to: [issue]
+    inverse: originatedFrom
+
+  resolvedBy:
+    label: resolved by
+    description: An issue is resolved by a task or decision
+    from: [issue]
+    to: [task, decision]
+    inverse: resolves
+
+  blockedBy:
+    label: blocked by
+    description: Work is blocked by other work or issues
+    from: [task, feature, epic]
+    to: [task, feature, issue, risk]
+    inverse: blocks
+
+  ownedBy:
+    label: owned by
+    description: A goal or feature is owned by a stakeholder
+    from: [goal, feature, epic]
+    to: [stakeholder]
+    max_outgoing: 1
+    inverse: owns
+
+  interestedIn:
+    label: interested in
+    description: A stakeholder is interested in items
+    from: [stakeholder]
+    to: [goal, feature, milestone]
+    inverse: hasStakeholder
+
+  consulted:
+    label: consulted
+    description: A stakeholder was consulted for a decision
+    from: [decision]
+    to: [stakeholder]
+    inverse: consultedFor
+
+  decidedIn:
+    label: decided in
+    description: A decision was made in a meeting
+    from: [decision]
+    to: [meeting]
+    inverse: produced
+
+  attended:
+    label: attended
+    description: A stakeholder attended a meeting
+    from: [stakeholder]
+    to: [meeting]
+    inverse: attendedBy
+
+  discussed:
+    label: discussed
+    description: A meeting discussed items
+    from: [meeting]
+    to: [feature, risk, issue, decision]
+    inverse: discussedIn
+
+  produces:
+    label: produces
+    description: A retrospective produces improvements
+    from: [retrospective]
+    to: [improvement]
+    inverse: identifiedIn
+
+  improvesProcess:
+    label: improves process
+    description: An improvement enhances how we work
+    from: [improvement]
+    to: [goal]
+    inverse: improvedBy

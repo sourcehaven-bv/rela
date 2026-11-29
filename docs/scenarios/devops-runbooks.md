@@ -55,7 +55,7 @@ The key relationships:
 3. **Change Impact** - Before deploying, understand what operational docs need updating
 4. **SRE Metrics** - Track operational maturity: % services with runbooks, % alerts with procedures
 
-## Proposed Metamodel
+## Proposed Schema
 
 ```yaml
 version: "1.0"
@@ -472,7 +472,7 @@ Essential operational questions this enables:
 
 ## Integration Points
 
-This metamodel can integrate with:
+This schema can integrate with:
 
 - **Monitoring systems** - Import alerts from Prometheus/Datadog
 - **PagerDuty/Opsgenie** - Link alerts to incident management

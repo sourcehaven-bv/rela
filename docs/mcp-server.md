@@ -46,7 +46,7 @@ Project-scoped servers defined in `.mcp.json` require interactive approval on fi
 > - If both a local server and `.mcp.json` define `rela`, the local server takes priority.
 
 The server communicates over stdio using JSON-RPC. It automatically discovers the project root
-(by finding `schema.yaml`), loads the metamodel, and syncs the graph from markdown files.
+(by finding `schema.yaml`), loads the schema, and syncs the graph from markdown files.
 
 ## File Watching
 
@@ -62,7 +62,7 @@ after adding an entity type, extending an enum, adding a `to:` target on a relat
 or changing a validation rule: the next tool call sees the new schema, `create_entity`
 included.
 
-The reload rebuilds the whole metamodel-derived stack — the validator, the entity
+The reload rebuilds the whole schema-derived stack — the validator, the entity
 manager and its triggers, transitions and computed properties — not just the
 schema the read tools report. Refreshing only the read surfaces would leave writes
 validating against the old schema, which is harder to diagnose than no reload at all.
@@ -286,7 +286,7 @@ Without `type`, `schema` returns one short record per entity and relation type.
 With an entity type it returns that type's properties (with enum values
 resolved), the relations it takes part in, and its validation rules. With a
 relation type it returns that relation's endpoints, cardinality and properties.
-The full raw metamodel is the `rela://metamodel` resource.
+The full raw schema is the `rela://metamodel` resource.
 
 ### Pile Tools
 
@@ -836,7 +836,7 @@ Resources expose rela data as readable URIs.
 
 | URI | Description |
 |-----|-------------|
-| `rela://metamodel` | Full metamodel schema (JSON) |
+| `rela://metamodel` | Full schema (JSON) |
 | `rela://entity/{type}/{id}` | Single entity with properties and relations |
 | `rela://relation/{from}/{type}/{to}` | Single relation. `{from}` is `ID` for an identity edge or `ID@face` for an edge from that face |
 
@@ -860,7 +860,7 @@ relation types, then asks the LLM to suggest which relations should be created.
 
 ### summarize-project
 
-Generate a project overview. Returns entity/relation counts by type, metamodel overview,
+Generate a project overview. Returns entity/relation counts by type, schema overview,
 and analysis summary.
 
 **Arguments:** none

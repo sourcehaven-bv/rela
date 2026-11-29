@@ -29,7 +29,7 @@ different proxy is a script + config change, no rebuild.
 The reference action below targets [Pratique](https://github.com/sourcehaven-bv/pratique),
 whose operator API is HMAC-signed. A different proxy would use a different action.
 
-## 1. Add a `person` type to your metamodel
+## 1. Add a `person` type to your schema
 
 The action upserts a `person`, so the type must exist. Minimal shape:
 

@@ -1916,7 +1916,7 @@ this order. A `when` that calls `today()` is reported first, because no
 literal rules. Only when no property does are the service's rules
 checked, and the load reports the first one the `props` break; fix it
 and reload to see the next. The service
-checks the message again each time it posts, because the metamodel may
+checks the message again each time it posts, because the schema may
 have changed since the file loaded.
 
 A trigger's message has the author `system:realtime`. The API marks it
@@ -2618,8 +2618,8 @@ type.
 again when its entities change and the live list updates. A channel of the
 board's busy type, on a card of the board, also updates an open board
 within a tick when the server process moves its session, creates it,
-closes, reopens, archives or deletes it, with or without `outputs:`
-(TKT-W5ZSYJ). A message that moves no session, an edit, a removal or a
+closes, reopens, archives or deletes it, with or without `outputs:`.
+A message that moves no session, an edit, a removal or a
 typing signal does not. Only the first 100 cards are watched; a card past
 them updates on the next entity change or reload. The time in the state is
 computed in the browser and moves on each minute. How a move from another
@@ -3269,7 +3269,7 @@ their login, to someone else without erasing the old markers, the new
 holder sees the old markers: on which channels they can read the previous
 user had a marker, and how far that user read. They see no content they
 could not already read. Avoid reusing ids and logins. Erasing a reader's
-markers when the user is deleted is planned in TKT-6V8K8I.
+markers when the user is deleted is planned.
 
 ### Mentions and replies
 
@@ -3383,7 +3383,7 @@ not show. Removing the message removes its mention and reply rows.
 | The anchor entity is renamed | Kept, under the new id |
 | The channel is detached, or comes back | Kept, out of reach while detached |
 | The channel is deleted or purged | Erased |
-| The person's user entity is renamed | Kept under the old id, so the person loses the open mentions. Planned in TKT-6V8K8I |
+| The person's user entity is renamed | Kept under the old id, so the person loses the open mentions. A fix is planned |
 | The person's user entity is deleted | Kept, never shown to anyone else. A new user with the same id sees the author and channel of entries for channels they may read, never content |
 
 The file store keeps the rows in `mentions.json` in each channel's

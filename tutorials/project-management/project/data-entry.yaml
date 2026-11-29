@@ -1,0 +1,113 @@
+version: "1.0"
+app:
+  name: "Platform modernization"
+  description: "Goals, work, decisions and risks of one project"
+styles:
+  work_status:
+    backlog: gray
+    ready: blue
+    in_progress: purple
+    review: yellow
+    done: green
+    blocked: red
+  priority:
+    critical: red
+    high: orange
+    medium: yellow
+    low: green
+  risk_status:
+    identified: blue
+    analyzing: purple
+    mitigating: yellow
+    accepted: gray
+    resolved: green
+    occurred: red
+
+forms:
+  edit_task:
+    entity_type: task
+    title: "Task"
+    mode: edit
+    body: true
+    fields:
+      - { property: title }
+      - { property: description, widget: textarea }
+      - { property: status, span: 4 }
+      - { property: assignee, span: 4 }
+      - { property: estimate, span: 4 }
+    relations:
+      - { relation: implementedBy, direction: incoming, label: "Feature" }
+  edit_risk:
+    entity_type: risk
+    title: "Risk"
+    mode: edit
+    body: true
+    fields:
+      - { property: title }
+      - { property: description, widget: textarea }
+      - { property: likelihood, span: 4 }
+      - { property: impact, span: 4 }
+      - { property: exposure, span: 4 }
+      - { property: mitigation_strategy, widget: textarea }
+      - { property: owner, span: 6 }
+      - { property: status, span: 6 }
+    relations:
+      - { relation: threatens, direction: outgoing, widget: multi-select }
+
+lists:
+  goals:
+    entity_type: goal
+    title: "Goals"
+    columns:
+      - { property: title, label: "Goal", link: detail }
+      - { property: priority, label: "Priority" }
+      - { property: target_date, label: "Target" }
+      - { property: status, label: "Status" }
+  features:
+    entity_type: feature
+    title: "Features"
+    columns:
+      - { property: title, label: "Feature", link: detail }
+      - { property: priority, label: "Priority" }
+      - { property: estimate, label: "Estimate" }
+      - { property: status, label: "Status" }
+  risks:
+    entity_type: risk
+    title: "Risk register"
+    columns:
+      - { property: title, label: "Risk", link: detail }
+      - { property: likelihood, label: "Likelihood" }
+      - { property: impact, label: "Impact" }
+      - { property: exposure, label: "Exposure" }
+      - { property: status, label: "Status" }
+    edit_form: edit_risk
+
+kanbans:
+  task_board:
+    entity_type: task
+    title: "Task board"
+    column_property: status
+    columns:
+      - { value: ready, label: "Ready" }
+      - { value: in_progress, label: "In progress" }
+      - { value: review, label: "Review" }
+      - { value: done, label: "Done" }
+      - { value: blocked, label: "Blocked" }
+    card:
+      title: title
+      fields:
+        - property: assignee
+        - property: estimate
+    edit_form: edit_task
+
+navigation:
+  - group: "Plan"
+    items:
+      - { label: "Goals", list: goals }
+      - { label: "Features", list: features }
+  - group: "Work"
+    items:
+      - { label: "Task board", kanban: task_board }
+  - group: "Control"
+    items:
+      - { label: "Risk register", list: risks }

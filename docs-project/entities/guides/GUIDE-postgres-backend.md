@@ -139,7 +139,7 @@ another application, rela's tables sit alongside it.
 
 ## Derived schema (constraints and query indexes)
 
-Some things you declare in the metamodel are enforced not only in the
+Some things you declare in the schema are enforced not only in the
 application but by the **database itself** on the PostgreSQL backend. Today
 that means `unique: true` properties: for each one, rela maintains a partial
 unique index (named `rela_derived_uniq__…`) so a duplicate value is rejected
@@ -148,7 +148,7 @@ On the filesystem backend the same rule is enforced by an application-level
 check, which is race-free enough for a single process; the database index is
 what makes it safe for a multi-writer PostgreSQL deployment.
 
-These indexes are **derived from the metamodel, not from a migration**. rela
+These indexes are **derived from the schema, not from a migration**. rela
 reconciles them at every start: it compares what `schema.yaml` declares
 against the indexes actually present and creates the missing ones, dropping
 any it previously created for a rule you have since removed. This is
@@ -207,7 +207,7 @@ also drive it as an explicit step:
 
 ```bash
 rela db status              # also reports any derived-schema drift (always exit 0 for drift)
-rela db reconcile           # create/drop derived objects to match the metamodel
+rela db reconcile           # create/drop derived objects to match the schema
 rela db reconcile --dry-run # show what WOULD change; non-zero exit if anything would — a CI/pre-deploy gate
 ```
 
@@ -320,8 +320,8 @@ What you need to know to run it:
   processes" in the realtime guide. Like `rela_changed`, every session that
   LISTENs on the database receives these notifications, from every schema.
   If another tenant on the same database must not learn entity ids or
-  principal keys, give it its own database. TKT-147C19D tracks keeping
-  principal keys out of these notifications. The other direction holds too:
+  principal keys, give it its own database. Keeping principal keys out of these notifications
+  is planned. The other direction holds too:
   any session on the database can send a notification that names a schema,
   and its processes then recheck the channels it names. Every recheck is a
   normal read as each subscriber, so this costs load, never data.
@@ -350,8 +350,7 @@ What you need to know to run it:
 
 ### Write transactions
 
-The store exposes a write-transaction contract (`store.Store.Tx`,
-DEC-8UIL0). On PostgreSQL a `Tx` callback runs inside one real database
+The store exposes a write-transaction contract (`store.Store.Tx`). On PostgreSQL a `Tx` callback runs inside one real database
 transaction, serialized **across the processes sharing a schema** by a
 transaction-scoped advisory lock (its own key, distinct from the
 migration and version-sweep locks): every process serving that schema
@@ -603,7 +602,7 @@ operator's separate responsibility.
 
 ## Data migration (schema shape changes)
 
-Each schema (tenant) tracks the shape of the metamodel its DATA conforms to
+Each schema (tenant) tracks the shape of the schema its DATA conforms to
 in its own `migration_state` row, so tenants at different points migrate
 independently: `rela migrate data` resolves each store's own chain (see the
 [data-migration guide](data-migration.md)). Postgres-specific behavior:
@@ -796,11 +795,11 @@ database that serves tenants: one with `rela_control.tenants`, reached on
 `public` or on a tenant's schema. So forgetting the switch fails at start
 instead of serving every org from `public`.
 
-Anonymous requests reach no tenant. This includes requests that Pratique
-forwards on `upstream.anonymous_paths` with `X-Pratique-Anonymous: true`,
-because they carry no `org_id`. This is deliberate: every network deployment
-runs behind Pratique with a verified `org_id`, and public pages belong in
-Pratique or a separate publishing service, not in rela.
+Anonymous requests reach no tenant. This includes requests that the proxy
+forwards without signing in, such as public paths, because they carry no
+`org_id`. This is deliberate: every network deployment runs behind an OIDC
+identity proxy with a verified `org_id`, and public pages belong in the
+proxy or a separate publishing service, not in rela.
 
 The IdP webhook (`POST /webhooks/idp`) is routed by the `org_id` in its
 signed body. An event for an org this server does not host, or for one
@@ -936,7 +935,7 @@ refuses its config; a multi-tenant server reads them from the shared
 
 Sign in again is a full page navigation to the `login_url` of the 401 body,
 when it is a local path on the same site, and otherwise a reload of the page, which
-the edge sends to sign-in. pratique's edge answers an expired session's API
+the edge sends to sign-in. The edge should answer an expired session's API
 request with 401 and `{"error":"session_expired","login_url":"..."}`. An
 edge that redirects such a request to sign-in instead gives the browser a
 cross-origin redirect it will not follow; the web app then asks the status
@@ -974,7 +973,7 @@ an empty store and nothing is seeded into it.
 **Trust assumption.** Provisioning on a verified org means anyone who can
 mint an assertion, or a signed webhook, can make the server create
 schemas. That is acceptable only while one issuer is trusted, the audience
-is pinned (the webhook has its own), and Pratique sets `org_id` on every
+is pinned (the webhook has its own), and the proxy sets `org_id` on every
 verified assertion. So an org the server has not seen is new, not
 malicious. If a second issuer is ever trusted, turn provisioning off. This
 is why the default is `off`.
@@ -1000,7 +999,7 @@ may be the only create path; the IdP webhook is then optional.
 | `GET /api/v1/_tenants/<org_id>/usage` | Reads the tenant's users and storage. |
 
 **Authentication.** The server does not check the control plane's
-credentials itself. The edge in front of it (Pratique) does, and forwards
+credentials itself. The identity proxy in front of it does, and forwards
 an identity assertion in the usual header (`-jwt-header`), signed with the
 usual key (`-jwt-issuer`, `-jwt-jwks-url`, `-jwt-audience`). The API
 accepts an assertion only when:
@@ -1017,11 +1016,10 @@ reach no tenant's data. A missing or invalid assertion gets 401 with
 gets 403 `forbidden`. The operator's subject (`sub`) is written to the
 server log for every create, change and archive.
 
-In Pratique, register the control plane as an operator client of the hub
-(`oauth.operator_clients`, with the role), and list the tenant API under
-the edge's operator paths (`edge.operator.paths: ["/api/v1/_tenants/*"]`).
-The control plane gets a short-lived token from the hub with the
-`client_credentials` grant and calls the edge with it.
+The proxy must authenticate the control plane as an operator client, for
+example with the OAuth `client_credentials` grant. It must give that client
+the role, and accept operator credentials on `/api/v1/_tenants/*`. The
+control plane then calls the proxy with its short-lived token.
 
 **States.** A response about one tenant is JSON:
 

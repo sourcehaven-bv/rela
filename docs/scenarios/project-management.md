@@ -56,7 +56,7 @@ The critical relationships:
 3. **Retrospective Follow-through** - Improvement actions tracked to completion
 4. **Knowledge Preservation** - Project learnings survive team transitions
 
-## Proposed Metamodel
+## Proposed Schema
 
 ```yaml
 version: "1.0"
@@ -598,7 +598,7 @@ Questions project managers can answer:
 
 ## Workflow Integration
 
-This metamodel supports hybrid workflows:
+This schema supports hybrid workflows:
 
 - **Sprint planning**: Filter features by status, check dependencies
 - **Standup**: Show blocked items, highlight risks approaching

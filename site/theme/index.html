@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}rela · A schema-driven backend for typed data{% endblock %}
+{% block body_class %}landing{% endblock %}
+{% block content %}
+<section class="hero">
+  <p class="eyebrow">Open source · Go · single binary</p>
+  <h1>Write a schema.<br>Get a <span class="grad">backend</span>.</h1>
+  <p class="lede">
+    rela turns one YAML file into typed entities and relations, a REST API, a web app,
+    a CLI and an MCP server. Access control, validation, workflows and history come built in.
+    Start on plain markdown files in git. Move to SQLite or PostgreSQL when you need to.
+  </p>
+  <div class="cta">
+    <a class="btn btn-primary" href="{{ 'getting-started/' | url }}">Get started</a>
+    <a class="btn" href="{{ config.repo_url }}">View on GitHub</a>
+  </div>
+  <div class="hero-grid">
+    <pre class="hero-code"><code><span class="c"># schema.yaml</span>
+types:
+  <span class="k">task_status</span>: { values: [todo, doing, done] }
+entities:
+  <span class="k">project</span>:
+    properties:
+      name:   { type: string, required: true }
+  <span class="k">task</span>:
+    properties:
+      title:  { type: string, required: true }
+      status: { type: task_status }
+relations:
+  <span class="k">belongs-to</span>:
+    from: [task]
+    to: [project]</code></pre>
+    <pre class="hero-code"><code><span class="p">$</span> rela-server -project .   <span class="c"># :8080, no login locally</span>
+
+<span class="p">$</span> curl localhost:8080/api/v1/tasks/TASK-001
+{
+  "id": "TASK-001",
+  "type": "task",
+  "properties": {
+    "title": "Ship the beta",
+    "status": "doing"
+  },
+  "relations": { "belongs-to": … }
+}</code></pre>
+  </div>
+</section>
+
+<section>
+  <h2>Everything a data app needs, from one schema</h2>
+  <p class="sub">You describe the data. rela serves it, guards it and keeps its history.</p>
+  <div class="features">
+    <div class="card">
+      <div class="icon i1">◆</div>
+      <h3>Typed graph model</h3>
+      <p>Entity types, properties, enums and typed relations. IDs, two-way links, cardinality and validation rules are enforced on every write.</p>
+      <a href="{{ 'schema/' | url }}">Schema reference →</a>
+    </div>
+    <div class="card">
+      <div class="icon i2">{ }</div>
+      <h3>REST API</h3>
+      <p>Create, read, update and search every entity type over HTTP. Partial updates, leases and undo are part of the API.</p>
+      <a href="{{ 'data-entry/api-reference/' | url }}">API reference →</a>
+    </div>
+    <div class="card">
+      <div class="icon i3">▣</div>
+      <h3>Web app included</h3>
+      <p>Forms, lists, kanban boards, gantt charts and documents, configured in YAML. No front-end code needed.</p>
+      <a href="{{ 'data-entry/' | url }}">Data entry app →</a>
+    </div>
+    <div class="card">
+      <div class="icon i4">⛨</div>
+      <h3>Access control</h3>
+      <p>Roles, row-level gating and field-level redaction apply to the server's API and web app. Every change is written to an audit log.</p>
+      <a href="{{ 'acl-overview/' | url }}">Authorization →</a>
+    </div>
+    <div class="card">
+      <div class="icon i1">⇄</div>
+      <h3>Workflows and automation</h3>
+      <p>Status flows with triggers, scheduled tasks, webhooks, outbound mail and Lua scripts. Side effects run on a job queue.</p>
+      <a href="{{ 'flows/' | url }}">Flows →</a>
+    </div>
+    <div class="card">
+      <div class="icon i2">✦</div>
+      <h3>Built for AI agents</h3>
+      <p>The MCP server gives Claude and other agents typed, validated and access-checked tools for your data.</p>
+      <a href="{{ 'mcp-server/' | url }}">MCP server →</a>
+    </div>
+    <div class="card">
+      <div class="icon i3">↻</div>
+      <h3>Realtime and history</h3>
+      <p>Subscribe to changes, read the data as it stood on any date, and restore earlier versions.</p>
+      <a href="{{ 'realtime/' | url }}">Realtime channels →</a>
+    </div>
+    <div class="card">
+      <div class="icon i4">⌘</div>
+      <h3>CLI and desktop</h3>
+      <p>Script everything from the terminal, or run rela as a desktop app for one person on a laptop.</p>
+      <a href="{{ 'cli-reference/' | url }}">CLI reference →</a>
+    </div>
+    <div class="card">
+      <div class="icon i1">⎙</div>
+      <h3>Export and documents</h3>
+      <p>Render views to markdown, PDF or Word, and generate documentation straight from the graph.</p>
+      <a href="{{ 'export/' | url }}">Export →</a>
+    </div>
+  </div>
+</section>
+
+<section class="split">
+  <div>
+    <h2>Start on files. Grow to PostgreSQL.</h2>
+    <p>The same schema, API and access rules run on three storage backends. Your app code does not change with the backend.</p>
+    <a class="btn" href="{{ 'postgres-backend/' | url }}">Storage backends</a>
+  </div>
+  <div class="tiers">
+    <div class="tier"><h3>Markdown + git</h3><p>One file per entity. Diff it, review it in a pull request, back it up with git.</p></div>
+    <div class="tier"><h3>SQLite</h3><p>One embedded database file. No server, transactions and version history included.</p></div>
+    <div class="tier"><h3>PostgreSQL</h3><p>For networked, multi-user deployments, with full-text search and concurrent writes.</p></div>
+  </div>
+</section>
+
+<section class="split">
+  <div>
+    <h2>A graph, not just tables</h2>
+    <p>Relations are first-class and typed. Trace a path from one entity to another, find orphans and gaps, and query across links without writing joins.</p>
+    <ul class="ticks">
+      <li>Trace, path, orphan and coverage analysis</li>
+      <li>Roll-up properties computed over related entities</li>
+      <li>Filters and views that follow relations</li>
+    </ul>
+    <a class="btn" href="{{ 'concepts/' | url }}">Learn the concepts</a>
+  </div>
+  <pre class="graph"><code>PROJ-1  ◀──belongs-to──  TASK-1
+   │                        │
+ owned-by              assigned-to
+   ▼                        ▼
+TEAM-2  ◀───member-of───  PERSON-7</code></pre>
+</section>
+
+<section class="compare">
+  <h2>Is rela the right fit?</h2>
+  <p class="sub">There are good tools in this space. Here is an honest guide to choosing.</p>
+  <div class="features">
+    <div class="card">
+      <h3>Pick rela when</h3>
+      <ul class="ticks">
+        <li>Your data is a graph of typed links, and you want to check and query those links.</li>
+        <li>You want the data as plain files in git, with diffs and reviews, or on PostgreSQL later.</li>
+        <li>You need field-level access rules, an audit log and version history.</li>
+        <li>AI agents should work on the data through MCP.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h3>Pick PocketBase when</h3>
+      <p>You want a small, mature backend for an app with user sign-up, file storage and client SDKs out of the box. rela has no built-in user accounts: it expects an identity provider in front of it.</p>
+    </div>
+    <div class="card">
+      <h3>Pick Supabase when</h3>
+      <p>You want the full PostgreSQL toolbox, a hosted service, auth, storage and edge functions, and a large community. It is the more complete platform.</p>
+    </div>
+    <div class="card">
+      <h3>Pick Strapi or another CMS when</h3>
+      <p>Editors manage pages and media for a website. Their editing experience, media library and plugin ecosystems are far ahead of rela's.</p>
+    </div>
+  </div>
+</section>
+
+<section class="band dogfood">
+  <h2>We build rela with rela</h2>
+  <p class="sub">Our own tickets, bugs, design decisions and these docs live in rela projects. Every checklist and review gate in the repository is a rela flow.</p>
+</section>
+
+<section class="start">
+  <h2>Start in a minute</h2>
+  <pre><code><span class="p">$</span> rela init
+<span class="p">$</span> rela create task -P title="Ship the beta"
+<span class="p">$</span> echo 'app: { name: "Tracker" }' &gt; data-entry.yaml
+<span class="p">$</span> rela-server -project .   <span class="c"># web app and API on :8080</span></code></pre>
+  <div class="cta">
+    <a class="btn btn-primary" href="{{ 'getting-started/' | url }}">Read the guide</a>
+    <a class="btn" href="{{ 'tutorials/project-management-tutorial/' | url }}">Follow a tutorial</a>
+  </div>
+</section>
+{% endblock %}

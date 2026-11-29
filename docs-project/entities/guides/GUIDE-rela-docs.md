@@ -62,7 +62,7 @@ available without the `doc.` prefix.
 | `count{type}` | the number of seeded entities of a type (echo-friendly) |
 | `roles_matrix{type}` | a role × verb capability table from `acl.yaml` (omit `type` for every type) |
 | `worlds_matrix{}` | a role × world table: which worlds each role may ask for |
-| `description()` | the metamodel's top-level `description:` (echo-friendly) |
+| `description()` | the schema's top-level `description:` (echo-friendly) |
 | `shows{type, contains\|absent\|exactly}` | **asserts** which entities of a type exist (emits nothing) |
 | `refuses{who, op, type, face, because, unassigned}` / `permits{...}` | **asserts** an authorization outcome (emits nothing) |
 | `api{path, status, error, as, has, absent, identical_to}` | **asserts** an API contract against a real server |
@@ -90,7 +90,7 @@ project that declares no worlds, where the table would state nothing.
 `graph{}` has two grains, chosen by `from`:
 
 - `from = "<entity type>"` draws the **schema** neighbourhood — which
-  types connect to which — from the metamodel.
+  types connect to which — from the schema.
 - `from = "<seeded id>"` traverses the **seeded** instance graph.
 
 `depth` bounds the hops (default 2, capped at 5). `direction` is `"out"`
@@ -286,7 +286,7 @@ rela-docs build manual.md --out site/manual.md
 rela-docs build manual.md --strict   # fail if any island resolves to nothing
 ```
 
-The metamodel and `acl.yaml` come from the project (`--project` or the
+The schema and `acl.yaml` come from the project (`--project` or the
 current directory). The output is Markdown — pipe it through `pandoc`
 for PDF, or commit it beside hand-written chapters.
 

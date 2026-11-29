@@ -2,402 +2,225 @@
 
 # Concepts
 
-This document explains the core concepts behind traceability and
-how rela implements them.
+rela stores typed data as a graph. You describe the shape of your data in a
+schema. rela then checks every write against it and gives you tools to query,
+analyze and present the result. This page explains the four ideas everything
+else builds on: entities, relations, the schema and the graph.
 
-## What is Traceability?
+The examples use a small task tracker with projects, tasks and people. The
+same ideas apply to any domain.
 
-Traceability is the ability to track relationships between
-different levels of artifacts—from high-level requirements down to
-implementation components.
+## Entities
 
-```text
-Why?          What?           How?              Where?
-  │             │               │                  │
-  ▼             ▼               ▼                  ▼
-Requirement → Decision → Solution → Component
-```
+An entity is one record of a declared type, such as a project, a task or a
+person. Each entity has:
 
-Traceability answers questions like:
-
-- **Impact analysis**: "If this requirement changes, what else is affected?"
-- **Completeness**: "Is every requirement addressed by a design decision?"
-- **Rationale**: "Why does this component exist? What decision led to it?"
-
-## Core Entity Types
-
-### Requirements
-
-Requirements describe what the system must do. They can be:
-
-- **Functional** (FR): Features the system provides
-- **Non-functional** (NFR): Quality attributes like performance, security
+- an **id**, such as `TASK-001`;
+- a **type**, such as `task`;
+- **properties**, the typed fields the schema declares for that type;
+- an optional **body** of free markdown text.
 
 ```bash
-rela create requirement -P title="System must authenticate users via OAuth 2.0"
+rela create task -P title="Build the landing page" -P status=doing
+# ✓ Created task TASK-002
 ```
 
-### Decisions
-
-Decisions (also called Architecture Decision Records or ADRs) document
-significant choices made during design. They should explain:
-
-- The context and problem
-- The decision made
-- The rationale (why this option was chosen)
-- Consequences
+rela generates the id from the type's prefix, or you choose it yourself when
+the type uses manual ids:
 
 ```bash
-rela create decision -P title="Use JWT tokens for session management"
-```
-
-### Solutions
-
-Solutions describe how decisions are implemented at a design level. They bridge
-the gap between abstract decisions and concrete components.
-
-```bash
-rela create solution -P title="Auth service with Redis-backed token storage"
-```
-
-### Components
-
-Components are the concrete, deployable artifacts that realize solutions. These
-could be:
-
-- Microservices
-- Libraries
-- Containers
-- Infrastructure resources
-
-```bash
-rela create component -P title="auth-service Docker container"
+rela create person --id ada -P name="Ada Lovelace"
 ```
 
 ## Relations
 
-Relations create the traceability chain by connecting entities.
+A relation is a typed, directed link from one entity to another. The schema
+names each relation type and says which entity types it may connect.
 
-### Core Traceability Relations
+```bash
+rela link TASK-002 belongs-to PROJ-001
+rela link TASK-002 assigned-to ada
+rela link TASK-002 depends-on TASK-001
+```
+
+Every relation type can declare an inverse name. The link above reads
+`TASK-002 belongs-to PROJ-001` from the task and `PROJ-001 has-task TASK-002`
+from the project. You store it once and read it from both ends.
+
+A relation can carry its own properties and body, for example a weight or a
+note on why the link exists.
+
+## The schema
+
+The schema is the file `schema.yaml` at the root of a project. It declares:
+
+- the entity types and their properties;
+- custom value types, such as an enum of statuses;
+- the relation types, which entity types they connect, and how many links
+  each entity must or may have;
+- validation rules that run on every write.
+
+```yaml
+types:
+  task_status:
+    values: [todo, doing, done]
+    default: todo
+
+entities:
+  project:
+    id_prefix: "PROJ-"
+    id_type: sequential
+    properties:
+      name: { type: string, required: true }
+  task:
+    id_prefix: "TASK-"
+    id_type: sequential
+    properties:
+      title: { type: string, required: true }
+      status: { type: task_status }
+
+relations:
+  belongs-to:
+    from: [task]
+    to: [project]
+    inverse: has-task
+    min_outgoing: 1
+    max_outgoing: 1
+```
+
+Every way of writing data goes through the same schema checks: the CLI, the
+REST API, the web app, the MCP server, Lua scripts and scheduled tasks. See
+the [Schema Reference](schema.md) for every option.
+
+## The graph
+
+Entities and relations together form a graph. Because the links are typed,
+you can ask questions that cross them without writing joins.
+
+Find how two entities are connected:
+
+```bash
+rela trace path ada PROJ-001
+```
 
 ```text
-           addresses           implements          realizes
-Decision ──────────→ Requirement    Solution ──────────→ Decision    Component ──────────→ Solution
-         ←──────────              ←──────────            ←──────────
-         addressedBy              implementedBy          realizedBy
+ada (person)
+  │ assigned-to
+  ▼
+TASK-002 (task)
+  │ belongs-to
+  ▼
+PROJ-001 (project)
 ```
 
-| Relation     | Meaning                                        |
-| ------------ | ---------------------------------------------- |
-| `addresses`  | A decision addresses/responds to a requirement |
-| `implements` | A solution implements a decision               |
-| `realizes`   | A component realizes a solution                |
-| `dependsOn`  | An entity depends on another entity            |
-
-### Building a Trace
+Find everything that points at an entity, for example the tasks that depend
+on `TASK-001`:
 
 ```bash
-# Create the chain
-rela create requirement -P title="Users must be authenticated"
-rela create decision -P title="Implement OAuth 2.0 with PKCE"
-rela create solution -P title="Auth service using OpenID Connect"
-rela create component -P title="keycloak-deployment"
-
-# Link them
-rela link DEC-001 addresses REQ-001
-rela link SOL-001 implements DEC-001
-rela link COMP-001 realizes SOL-001
+rela trace to TASK-001
 ```
 
-### Tracing the Chain
-
-Forward (downstream): "What implements this requirement?"
-
-```bash
-rela trace from REQ-001
+```text
+TASK-001 Write the copy
+TASK-002 Build the landing page [depends-on]
 ```
 
-Backward (upstream): "Why does this component exist?"
+`rela trace from` follows the links outward from an entity. The same graph
+drives filtered views, roll-up properties computed over related entities,
+and exports.
 
-```bash
-rela trace to COMP-001
-```
+## Storage
 
-Find the path:
-
-```bash
-rela trace path REQ-001 COMP-001
-```
-
-## The Metamodel
-
-The metamodel is your project's schema. It defines:
-
-- What entity types exist
-- What properties each type has
-- What relations are allowed between types
-
-This is stored in `schema.yaml`. See [Metamodel Reference](metamodel.md) for
-details.
-
-## Audit Log
-
-Every write rela performs — through any entry point (CLI, MCP, the
-data-entry web app, the scheduler, the desktop app) — is recorded as
-an append-only JSONL line under `.rela/audit/YYYY-MM-DD.jsonl`. The
-log answers "what changed, when, and on whose behalf"; common
-questions a user might have:
-
-- **Who changed entity X today?** `jq 'select(.subject.id == "X")' .rela/audit/$(date -u +%Y-%m-%d).jsonl`
-- **What did the scheduler do this week?** `cat .rela/audit/*.jsonl | jq 'select(.principal.tool == "scheduler")'`
-- **What automation cascaded from my last edit?** Look for records with `triggered_by: "automation:<name>"` near your write.
-
-See [audit-log.md](audit-log.md) for the full record schema, the
-`Principal{user, tool}` contract, durability caveats, and operator
-concerns (retention, rotation).
-
-## Storage Format
-
-Entities are stored as Markdown files with YAML frontmatter:
+By default, each entity is a markdown file with YAML frontmatter, and each
+relation is a small file of its own:
 
 ```text
 entities/
-├── requirements/
-│   └── REQ-001.md
-├── decisions/
-│   └── DEC-001.md
-└── components/
-    └── COMP-001.md
+├── projects/PROJ-001.md
+├── tasks/TASK-001.md
+├── tasks/TASK-002.md
+└── persons/ada.md
+relations/
+├── TASK-002--belongs-to--PROJ-001.md
+└── TASK-002--assigned-to--ada.md
 ```
-
-Example entity file (`REQ-001.md`):
 
 ```markdown
 ---
-id: REQ-001
-type: requirement
-title: Users must be authenticated
-status: accepted
-priority: high
+id: TASK-002
+type: task
+title: Build the landing page
+status: doing
 ---
 
-All users must authenticate before accessing protected resources.
-
-## Acceptance Criteria
-
-- Users can log in with email/password
-- Users can use OAuth providers (Google, GitHub)
-- Sessions expire after 24 hours of inactivity
+Hero, feature grid and a short getting-started block.
 ```
 
-Relations are also stored as Markdown:
+These files are easy to read, review in a pull request and version with git.
+When you need several users writing at once, run the same project on
+[SQLite](sqlite-backend.md) or [PostgreSQL](postgres-backend.md). The
+schema, the API and the access rules stay the same.
+
+## Checking the data
+
+The schema says what the data should look like. The `analyze` commands report
+where it does not:
+
+```bash
+rela analyze cardinality   # entities with too few or too many links
+rela analyze properties    # missing or invalid property values
+rela analyze validations   # your own validation rules
+rela analyze orphans       # entities with no links at all
+rela analyze all           # every check, including duplicates and id gaps
+```
+
+Run them in CI to keep a shared project consistent.
+
+### Cardinality
+
+`min_outgoing`, `max_outgoing`, `min_incoming` and `max_incoming` on a
+relation type say how many links each entity must or may have. In the schema
+above, every task must belong to exactly one project. `rela analyze
+cardinality` reports a task that belongs to none:
 
 ```text
-relations/
-└── DEC-001--addresses--REQ-001.md
+⚠ TASK-003 must have at least 1 'belongs-to' relation(s), has 0
 ```
 
-This format is:
-
-- **Human-readable**: Easy to review in pull requests
-- **Version-controllable**: Works naturally with Git
-- **Portable**: No database required
-
-## Quality Analysis
-
-### Cardinality Constraints
-
-Cardinality constraints verify that entities have the required number of
-relations. Define constraints in your metamodel:
-
-```yaml
-relations:
-  addresses:
-    from: [decision]
-    to: [requirement]
-    min_incoming: 1 # Every requirement must be addressed by at least one decision
-```
-
-Check constraints with:
-
-```bash
-rela analyze cardinality
-```
-
-This checks all `min_outgoing`, `max_outgoing`, `min_incoming`, and `max_incoming`
-constraints defined on relations.
-
-The maximums are also enforced on write. A write that would give an entity
-more edges than `max_outgoing` or `max_incoming` allows is refused. This holds
-for the CLI, MCP, Lua scripts, the API, the web UI, CalDAV, triggers and
-copies. The API answers 422 `cardinality_exceeded` on an entity PATCH, on a
-POST of one relation, and on a relation restore from history.
-
-Only new edges are refused. Data that is already over a bound stays readable
-and editable, for example from a hand-edited file or a bound added later.
-`analyze cardinality` reports it.
-
-Some bulk paths do not check the bounds: `rela import` without `--mapping`,
-data migrations, and restoring a soft-deleted entity with its edges. Run `analyze cardinality`
-after them.
-
-To re-point a bounded relation, change it in one PATCH. Send the new edges as
-`"data": [...]`, or send the old ones in `remove` and the new ones in `add`.
-This works on either side: use the inverse name to change the edges from the
-target. The removed edges do not count against the bound. On Postgres and
-SQLite the change is one transaction, so a failure leaves the edges as they
-were. The file and memory stores do not roll back. They create the new edges
-before they remove the old ones, so a failure part way leaves an extra edge,
-which `analyze cardinality` reports, and never a missing one.
-
-A new edge whose types the relation does not allow is still written, with a
-warning. In a re-point, rela writes such an edge first and then makes the rest
-of the change. These are two steps, so this case is not atomic on any store:
-if the second step fails, the new edge stays as an extra edge.
-
-In CalDAV, moving a to-do to another collection works the same way when the
-membership relation allows one edge per to-do. Only a to-do put into a new
-collection moves. An edit of a to-do in a collection it has left does not move
-it back; the server refuses the membership and keeps the edit.
-
-### Orphan Detection
-
-Orphans are entities with no relations—they're disconnected from the
-architecture graph.
-
-```bash
-rela analyze orphans
-```
-
-Orphans might indicate:
-
-- Forgotten entities that should be linked
-- Outdated entities that should be deleted
-- Work in progress
-
-### ID Gap Analysis
-
-ID gaps find missing numbers in sequences:
-
-```bash
-rela analyze gaps
-```
-
-If you have REQ-001, REQ-002, REQ-004, this reports REQ-003 as missing. This
-could indicate:
-
-- Deleted entities
-- Numbering mistakes
-
-**Note:** Gap analysis only applies to entity types with `id_type: sequential`.
-Entity types with `short` (default) or `manual` IDs are excluded since they don't
-follow numeric sequences.
-
-### Duplicate Detection
-
-Finds entities with similar titles:
-
-```bash
-rela analyze duplicates
-```
-
-Duplicates might indicate:
-
-- Redundant requirements
-- Entities that should be consolidated
-
-### Cardinality Validation
-
-Cardinality constraints (defined in the metamodel) specify how many relations an
-entity should have:
-
-```bash
-rela analyze cardinality
-```
-
-For example, if the metamodel specifies `min_outgoing: 1` for `addresses`, every
-decision must address at least one requirement.
-
-## Best Practices
-
-### Start with Requirements
-
-Begin by documenting your requirements. These are the foundation of
-traceability.
-
-### Document Decisions as You Make Them
-
-Don't wait until the end. Document decisions when the context is fresh.
-
-### Use Meaningful IDs
-
-Configure ID patterns that make sense:
-
-- `FR-` for functional requirements
-- `NFR-` for non-functional requirements
-- `ADR-` for architecture decision records
-
-For some entity types like components or modules, consider using manual IDs
-(`id_type: manual` in metamodel) with descriptive names like `auth-service` or
-`payment-gateway` instead of auto-generated numbers.
-
-### Run Analysis Regularly
-
-Make `rela analyze all` part of your workflow:
-
-- Before releases
-- In CI pipelines
-- During architecture reviews
-
-### Keep It Updated
-
-Traceability is only valuable if it's current. When you:
-
-- Add a new component → link it to its solution
-- Change a requirement → update affected decisions
-- Remove a feature → cascade delete the trace
-
-### Version Control Everything
-
-The Markdown-based storage is designed for Git:
-
-- Review architecture changes in PRs
-- Track evolution over time
-- Collaborate with your team
-
-## Common Patterns
-
-### Requirement Decomposition
-
-Large requirements can be broken down:
-
-```text
-REQ-001 (Parent requirement)
-├── REQ-002 (Sub-requirement)
-├── REQ-003 (Sub-requirement)
-└── REQ-004 (Sub-requirement)
-```
-
-Use the `derivedFrom` relation (if configured in your metamodel).
-
-### Component Dependencies
-
-Track which components depend on others:
-
-```bash
-rela link COMP-002 dependsOn COMP-001
-```
-
-Useful for impact analysis when changing shared components.
-
-### Cross-Cutting Concerns
-
-Some decisions affect multiple requirements:
-
-```bash
-rela link DEC-001 addresses REQ-001
-rela link DEC-001 addresses REQ-002
-rela link DEC-001 addresses REQ-003
-```
-
-This is expected and shows how one design choice satisfies multiple needs.
+The maximums are also enforced on write: rela refuses a new link that would
+go over them. See [Cardinality constraints](schema.md#cardinality-constraints)
+for the details.
+
+### Orphans, gaps and duplicates
+
+- `rela analyze orphans` lists entities with no relations. They may be
+  forgotten, outdated or still in progress.
+- `rela analyze gaps` lists missing numbers in a sequence, such as `TASK-003`
+  between `TASK-002` and `TASK-004`. It only applies to types with
+  `id_type: sequential`.
+- `rela analyze duplicates` lists entities with similar titles that may need
+  to be merged.
+
+## Audit log
+
+Every write rela performs, through any entry point (CLI, MCP, the web app,
+the scheduler, the desktop app), is recorded as an append-only JSONL line
+under `.rela/audit/YYYY-MM-DD.jsonl`. The log answers what changed, when, and
+on whose behalf:
+
+- **Who changed entity X today?** `jq 'select(.subject.id == "X")' .rela/audit/$(date -u +%Y-%m-%d).jsonl`
+- **What did the scheduler do this week?** `cat .rela/audit/*.jsonl | jq 'select(.principal.tool == "scheduler")'`
+- **What automation followed my last edit?** Look for records with `triggered_by: "automation:<name>"` near your write.
+
+See [audit-log.md](audit-log.md) for the full record format, the
+`Principal{user, tool}` contract, durability caveats, and operator concerns
+such as retention and rotation.
+
+## Where to go next
+
+- [Getting Started](getting-started.md) builds the task tracker step by step.
+- [Schema Reference](schema.md) lists every schema option.
+- [Flows](flows.md) add statuses, transitions and triggers.
+- [Data Entry Web App](data-entry.md) puts forms, lists and boards on top of
+  the same schema.
+- [Best Practices](best-practices.md) covers modelling advice.

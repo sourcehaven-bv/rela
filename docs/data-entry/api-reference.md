@@ -1,15 +1,68 @@
-# Data-entry API: PATCH /api/v1/{plural}/{id}
+# Data entry API reference
 
-This document describes the unified PATCH endpoint for updating an entity's
-properties, content, and outgoing relations atomically in a single request.
+`rela-server` serves a REST API for every entity type in your schema. The web
+app uses the same API, so anything the app can do, a script can do too.
 
-The wire format borrows the JSON:API §9 resource-identifier shape at the
-relation-list level; per-edge data uses rela's existing `properties` /
-`properties_unset` / `content` upsert convention. The response is rela's
-flat top-level format augmented with an optional `warnings` array — we do
-NOT claim full JSON:API conformance.
+## Overview
 
-## Wire format
+The base path is `/api/v1`. Each entity type is a collection named by its
+plural, so the type `task` lives at `/api/v1/tasks`.
+
+| Request | What it does |
+| --- | --- |
+| `GET /api/v1/{plural}` | List entities of a type, with paging, sorting and filters |
+| `POST /api/v1/{plural}` | Create an entity |
+| `GET /api/v1/{plural}/{id}` | Read one entity with its properties and relations |
+| `PATCH /api/v1/{plural}/{id}` | Change properties, body and relations in one request |
+| `DELETE /api/v1/{plural}/{id}` | Delete an entity (answers 204) |
+| `GET /api/v1/_search?q=...` | Full-text and structured search across types |
+| `GET /api/v1/_schema` | The schema as JSON |
+| `GET /api/v1/_openapi.json` | An OpenAPI description of the project's API |
+| `GET /api/v1/_me` | Who the server thinks you are |
+| `GET /api/v1/_events` | Server-sent events for live changes |
+
+A short session:
+
+```bash
+curl -X POST localhost:8080/api/v1/tasks \
+  -H 'Content-Type: application/json' \
+  -d '{"properties": {"title": "Write the copy"}}'
+
+curl localhost:8080/api/v1/tasks/TASK-001
+
+curl -X DELETE localhost:8080/api/v1/tasks/TASK-001
+```
+
+**Authentication.** By default the server has no sign-in and trusts anyone on
+the machine. Behind an identity provider, every request carries a signed
+assertion, and the access rules in `acl.yaml` apply to every read and write.
+See [Server Security](../server-security.md).
+
+**Errors** are [problem details](https://www.rfc-editor.org/rfc/rfc9457)
+(`application/problem+json`). The `type` URL is the stable,
+machine-readable code:
+
+```json
+{"type": "https://rela.dev/errors/not_found", "title": "Entity not found",
+ "status": 404, "instance": "/api/v1/tasks/NOPE"}
+```
+
+**Client code.** Feed `_openapi.json` to a code generator, or call the API
+from the shell with [restish](../restish.md).
+
+The rest of this page covers the details: the PATCH format, list rows,
+validation, concurrency control and the affordance fields that tell a client
+which actions it may offer.
+
+## The PATCH request
+
+`PATCH /api/v1/{plural}/{id}` updates an entity's properties, content and
+outgoing relations atomically in a single request. The wire format borrows the
+JSON:API resource-identifier shape for relation lists. The response is rela's
+flat format plus an optional `warnings` array. It does not claim full JSON:API
+conformance.
+
+### Wire format
 
 ```http
 PATCH /api/v1/tickets/TKT-001
@@ -53,7 +106,7 @@ All top-level fields are optional. Field absence means "leave alone".
 markdown body: `content` is absent from collection rows. A list, kanban or
 dashboard renders titles and properties, and shipping every row's body made a
 100-row page half a megabyte and the dashboard's count cards tens of megabytes
-at 20k entities (TKT-1U8XYN). On the PostgreSQL backend the bodies never leave
+at 20k entities. On the PostgreSQL backend the bodies never leave
 the database — the server reads content-free headers for the whole pipeline
 (filter, sort, paginate) and loads bodies only for the rows it serves, only
 when asked.
@@ -75,7 +128,7 @@ is the reason the field is omitted rather than sent empty.
 
 A list row carries no `_fields` or `_redacted` by default; only per-entity
 responses do. `field_verdicts` names the properties whose verdicts each row
-should carry, comma-separated, at most 16 (TKT-M0AT73B):
+should carry, comma-separated, at most 16:
 
 ```text
 GET /api/v1/todos?field_verdicts=status,flagged
@@ -163,7 +216,7 @@ entities and one role check, whatever the number of rows. A list path in a
 [live subscription](#live-views) may carry `busy`. The server repeats it
 after an entity change, so the hash follows `_busy` too. It also repeats it
 when a channel of the busy type, on a row of the page, moves its session,
-is created, closed, reopened, archived or deleted (TKT-W5ZSYJ). A message
+is created, closed, reopened, archived or deleted. A message
 that moves no session, an edit, a removal or a typing signal does not
 repeat it. A move made in another process is caught by a periodic safety
 check, within about 12 seconds with the file channel store and 14 seconds
@@ -280,7 +333,7 @@ would be the same on every row.
 ## Moving an edge (`position`)
 
 On a relation whose outgoing side is
-[orderable](../metamodel.md#ordered-relations-orderable), the single-edge
+[orderable](../schema.md#ordered-relations-orderable), the single-edge
 route moves an edge among its source's other edges of that relation:
 
 ```text
@@ -460,7 +513,7 @@ Each entry in `data` or `add` is a resource identifier with these fields:
 
 | Field | Required? | Semantics |
 |---|---|---|
-| `type` | yes | Target entity type. **Soft check**: a mismatch surfaces a `target_type_mismatch` warning and writes the edge anyway (DEC-HWZHA). |
+| `type` | yes | Target entity type. **Soft check**: a mismatch surfaces a `target_type_mismatch` warning and writes the edge anyway. |
 | `id` | yes | Target entity ID. A target that does not exist, or that the caller cannot read, returns 422 `target_not_found` before anything is written. |
 | `meta` | optional | Per-edge properties. **Upsert** — keys merge into existing meta. **Soft check**: unknown keys against the relation's closed schema produce `unknown_meta_key` warnings, but persist. |
 | `meta_unset` | optional | Keys to clear after the merge. Mirrors `properties_unset` at the entity level. Non-string elements → 400 at unmarshal. |
@@ -493,14 +546,12 @@ name data the caller may not read.
 
 ## Validation policy
 
-Per [DEC-HWZHA](../../tickets/entities/decisions/DEC-HWZHA.md), validation
-findings split into three classes. [DEC-0D8UZX3](../../tickets/entities/decisions/DEC-0D8UZX3.md)
-moved the relation endpoint-type checks from the warnings class to the 422
-class.
+Validation findings split into three classes. Relation endpoint-type checks
+belong to the 422 class, not the warnings class.
 
 ### Hard 400 — request shape errors
 
-Detectable without consulting the metamodel.
+Detectable without consulting the schema.
 
 - Malformed JSON in body
 - Relation wrapper missing required `data` field (`{"tagged": {}}`)
@@ -529,7 +580,7 @@ The storage layer literally cannot persist this state.
 - An edge whose source type is not in the relation's `from` list
   (`source_type_not_allowed`) or whose target type is not in its `to` list
   (`target_type_not_allowed`). A relation's endpoint types are a hard
-  contract on every write surface (DEC-0D8UZX3), so this is not a storage
+  contract on every write surface, so this is not a storage
   impossibility either. The code names the end of the canonical edge whose
   type is wrong, whether the request used the canonical or the inverse
   name: a peer sent under an inverse name is the edge's source. The path
@@ -559,7 +610,7 @@ non-blockingly. Each warning is `{code, path, detail}` where:
 
 Warning codes:
 
-**Entity-level** (TKT-QETTR — soft conditions on the entity itself):
+**Entity-level** (soft conditions on the entity itself):
 
 | Code | When |
 |---|---|
@@ -567,7 +618,7 @@ Warning codes:
 | `property_type_mismatch` | Entity property value has the wrong primitive type (e.g. integer expected, string supplied) |
 | `property_value_invalid` | Entity property value is the right type but outside the declared constraint (enum value not allowlisted, malformed date, bad RRULE, regex mismatch) |
 
-**Relation-level** (TKT-6WLSW — soft conditions on a relation edge):
+**Relation-level** (soft conditions on a relation edge):
 
 | Code | When |
 |---|---|
@@ -636,7 +687,7 @@ the same hazard the legacy reconciler has today.
 ## Owned items (`_owner`)
 
 An entity reached through an `owning:` relation (see "Owned Items" in
-`docs/metamodel.md`) carries `_owner` on list rows, search hits and the
+`docs/schema.md`) carries `_owner` on list rows, search hits and the
 `_views` entry:
 
 ```json
@@ -693,7 +744,7 @@ token the server cannot use (malformed, from another server process, or from
 before a restart) yields a first frame of `refresh` with
 `{"reason":"resync"}`; the client must then re-fetch everything it shows.
 Tokens are encrypted, carry no authority, and do not reveal how many changes
-happened between them (TKT-3A1200).
+happened between them.
 
 Resume covers every change the server received from its store. Under extreme
 write bursts the store can drop change notifications; a change lost that way
@@ -702,7 +753,7 @@ is missed by live streams and by resume alike.
 ### Live views
 
 A client can ask the stream to tell it when a specific GET response changes
-for it (TKT-HJ5Z9Y). After each change, the server repeats every subscribed
+for it. After each change, the server repeats every subscribed
 GET as the subscribing user, through the same handlers and access checks as a
 real request, and compares a hash of the status and body with the previous
 one. When the hash moves, the stream sends `live:changed` with the client's
@@ -797,7 +848,7 @@ subscriptions whose baseline missed a change are checked in this round.
 
 ## Presence (`_presence`)
 
-Presence lists who else has an entity open (TKT-MHXH87).
+Presence lists who else has an entity open.
 
 ```http
 GET /api/v1/{plural}/{id}/_presence
@@ -863,11 +914,9 @@ caller by a `visible:` grant are left out of the hash. So a GET, the
 the same row, and a change to a hidden value does not change it. Hashing
 hidden values would let a caller test guesses for them offline.
 
-The precondition is re-checked by the store, atomically with the write
-(TKT-34XS2R). Previously the compare and the write were separate steps made
-safe only by a process-local write lock (removed in TKT-WE0S2K), so two
-`rela-server` processes against one PostgreSQL database could both pass the
-compare and the second could overwrite the first. A write that loses that race
+The precondition is re-checked by the store, atomically with the write. So
+two `rela-server` processes against one PostgreSQL database cannot both pass
+the compare and overwrite each other. A write that loses that race
 now returns 412 as well — the same status, and the same remedy for the client:
 re-read, re-apply, retry.
 
@@ -912,7 +961,7 @@ has its file's modification time.
 
 The ETag covers the whole entity, so a client that saves one field at a time
 would have every save refused after any unrelated edit. Per-field version
-tokens let the server refuse only a write whose own field changed (TKT-2VDVHF).
+tokens let the server refuse only a write whose own field changed.
 
 The single-entity GET, the PATCH response and a view's `entry` carry
 `_versions`: one opaque token per visible field.
@@ -1125,7 +1174,7 @@ every verb granted receives `_actions` with all values true.
 
 ### How the SPA consumes `_actions`
 
-Phase 2 (TKT-LFT2) ships the SPA consumers. Each write affordance
+The SPA consumes `_actions` as follows. Each write affordance
 (delete button, edit button, "+ New" button, drag-drop, Del-key
 handler) consults `entity._actions[verb]` and renders only when the
 verdict is anything other than explicit `false`. Concretely:
@@ -1147,7 +1196,7 @@ no Edit buttons, drag-drop disabled. Deferred phase-2 sites (Lua
 command buttons, settings / theme / git writes, relation add/remove
 inside form widgets, inline-edit buttons in related-entity cards)
 remain visible and 403 at the server on click; future phases gate
-them as new verbs land in the ACL primitive (see TKT-XZEY).
+them as new verbs land in the ACL primitive.
 
 A development-mode console warning fires once per request path when
 a whitelisted API response (`listEntities`, `getEntity`,
@@ -1159,15 +1208,9 @@ suppress it.
 **`_actions` is a UI hint, not authorization.** The server
 re-authorizes every write. A client that forges
 `_actions: {delete: true}` and issues DELETE still gets the same
-`403 *acl.ForbiddenError` the policy would have produced. This is
-asserted as an integration test:
-`internal/dataentry/affordances_contract_test.go` runs both halves
-of the contract (true → 2xx, false → 403) across `NopACL`,
-`ReadOnlyACL`, and `Declarative` policies. The single source of
-truth for the verb→`acl.WriteRequest` translation is the
-`translateVerb` function in `internal/dataentry/affordances.go`; a
-grep test forbids direct `acl.WriteRequest{Op:` construction
-anywhere else in the package.
+`403` the policy would have produced. The verdict in `_actions` and the
+server's write check use the same policy evaluation, so `true` means
+the write succeeds and `false` means it gets `403`.
 
 ### Additive evolution
 
@@ -1199,7 +1242,7 @@ that's expected and documents the scope.
   only atomic surface across entities is
   [`POST /api/v1/_batch`](#batch-create-_batch), and it only creates.
 
-## Affordances: `_fields` and `_relations` (TKT-G7N5)
+## Affordances: `_fields` and `_relations`
 
 Per-entity GET responses carry two affordance maps alongside the entity
 payload: `_fields` (field-level write / option verdicts) and `_relations`
@@ -1226,7 +1269,7 @@ set and `acl.yaml` declares field rules: a role `fields:`, `visible:`,
 (`visible:` / `redact:`). It also refuses them when a flow declares
 `outside_edits:`. The error names `RELA_AFFORDANCE_PROFILE`, the
 profile value, and says that acl.yaml declares field rules. Unset the
-variable to apply the policy (BUG-UO72G2). A Configure save is refused
+variable to apply the policy. A Configure save is refused
 for the same reason, and the running server keeps serving the old
 configuration. `rela-desktop` runs without an ACL, so the profiles keep
 working there.
@@ -1286,7 +1329,7 @@ may have been redacted *or* may simply have never been set — the two are
 byte-identical in the payload, and `_fields` is sparse so a plainly-writable
 field is absent from it by design. Consult `_redacted`; it is the only sound
 signal. (Reading absence as redaction is what made every unset property
-permanently unreachable in the edit form — BUG-MLT9DE. The SPA now renders a
+permanently unreachable in the edit form. The SPA now renders a
 configured field unless `_redacted` names it.)
 
 `_redacted` carries the same closed-world present/absent semantics as `_fields` /
@@ -1295,12 +1338,12 @@ per-entity responses, absent on list rows, which carry no write affordances.
 Names are sorted.
 
 Disclosure boundary: `_redacted` reveals property **names**, never **values**.
-This is not a new disclosure — the metamodel endpoint already serves the
+This is not a new disclosure — the schema endpoint already serves the
 declared property names per type, and `visible:` redaction is defined as
 hiding values only, making no claim to conceal which properties exist. Row-level
 ACL is unaffected: whether an *entity* exists remains a genuine secret, and
 `_redacted` only ever rides a response the caller was already authorized to
-read. See DEC-T0XIWQ.
+read.
 
 ### Write-side parity
 
@@ -1318,7 +1361,7 @@ receives 403:
 | `PATCH /entities/<type>/<id>/relations/<rel>/<peer>` with non-writable meta | `_relations.<rel>.fields.<meta>.writable` | `relation-affordance:meta-read-only:<rel>.<meta>` |
 | Unified `PATCH /entities/<type>/<id>` adding / removing edges or writing meta | as above | as above |
 
-Unknown fields (declared neither in the metamodel nor by the resolver)
+Unknown fields (declared neither in the schema nor by the resolver)
 return 403 with the SAME `field-affordance:hidden:<name>` shape as
 genuinely-hidden fields. This closes the side channel where an attacker
 could otherwise distinguish "hidden from me" from "doesn't exist."
@@ -1350,7 +1393,7 @@ read-only fields, independently of ACL policy. Their materialized value is
 returned for display with `_fields.<name>.writable: false`; the server derives
 the value after writable input has been accepted.
 
-### Create-mode affordances: dry-run (`?dry_run=true`) (TKT-3I5U)
+### Create-mode affordances: dry-run (`?dry_run=true`)
 
 The create form has no persisted entity to derive `_fields` from, and
 verdicts can depend on the candidate's field *values* (value-dependent
@@ -1367,8 +1410,8 @@ Content-Type: application/json
 The handler runs the same defaults + affordance evaluation the real
 create would, against the candidate (type + supplied properties, no
 persisted ID), and returns a normal per-entity response shape —
-`_fields`, `_relations`, stripped hidden `properties`, and DEC-HWZHA
-soft `warnings` — **without persisting anything and without an audit row**
+`_fields`, `_relations`, stripped hidden `properties`, and soft
+`warnings` — **without persisting anything and without an audit row**
 (it is a read-shaped operation).
 The response is `Cache-Control: no-store` with no ETag.
 
@@ -1392,11 +1435,11 @@ fields, omit hidden fields, and filter enum options, then commits only
 the visible + writable keys; the server fills hidden / read-only
 defaults itself (downstream of the gate).
 
-## Transition affordances: `_transitions` (TKT-3G93B8)
+## Transition affordances: `_transitions`
 
 A per-entity GET response also carries `_transitions` for every property whose
 type is an **enum state machine** (a `CustomType` with declared `transitions:` —
-see [the metamodel guide](../metamodel.md)). It is the resolved answer to "which
+see [the schema guide](../schema.md)). It is the resolved answer to "which
 moves can *this* principal make on *this* field of *this* entity right now",
 computed from the same evaluation the write path enforces (guard + `when:`
 precondition). The SPA renders a machine field as a status control offering only
@@ -1424,7 +1467,7 @@ Each entry is one declared out-edge from the field's current value:
 | Field | Meaning |
 |---|---|
 | `to` | Target value the move lands on. |
-| `label` | Optional display text for the **move** (the action, e.g. "Start progress"). Absent → the SPA falls back to the target value's display label, then the raw value. Authored via `label:` on the transition in the metamodel. |
+| `label` | Optional display text for the **move** (the action, e.g. "Start progress"). Absent → the SPA falls back to the target value's display label, then the raw value. Authored via `label:` on the transition in the schema. |
 | `guard` | ACL permission the move requires; absent when unguarded. |
 | `allowed` | `true` iff the principal holds the guard, the `when:` precondition holds, and the principal may write the field. |
 | `reason` | Why `allowed` is false: `guard`, `precondition`, or `read-only` (a `fields:` grant or a flow's `outside_edits:` makes the field read-only for this principal). Absent when allowed. Advisory (the control shows only allowed moves, so this feeds a tooltip/CLI, not the render gate). |
@@ -1436,7 +1479,7 @@ with an **empty list** (`"status": []`): the key's presence is what tells the SP
 "this is a state machine — render the status control (here, with no moves)"
 rather than a full enum select that would offer illegal targets. The map is
 **absent entirely** when the server wires no state machines (no policy /
-non-machine metamodel / older server), the same "feature not available" signal
+non-machine schema / older server), the same "feature not available" signal
 `_fields` uses via its own absence. Like every affordance map it is a **UI hint,
 never authorization**: the write path re-enforces the transition (guard 403,
 legality / precondition 422), so a stale verdict simply surfaces the existing
@@ -1445,7 +1488,7 @@ structured error (attempt-and-recover).
 ### Create is an entry, not a transition
 
 On the create form there is no prior state to move *from*, and a machine may only
-be entered at its initial value (see BUG-X1C7S). The create dry-run
+be entered at its initial value. The create dry-run
 (`?dry_run=true`) therefore **locks** every machine field: it pins the property to
 the machine's entry value, marks it `writable: false` in `_fields`, and omits it
 from `_transitions`. The SPA renders it read-only at the initial state; the
@@ -1453,7 +1496,7 @@ create-commit filter drops the (non-writable) key so the server applies the
 initial itself. A client cannot enter a machine at a non-initial state — the real
 create rejects it regardless of the hint.
 
-### View-section row entities (TKT-IHC7D)
+### View-section row entities
 
 Cards/list view sections (`display: properties | list | content | cards`)
 serve as a per-entity surface from the user's POV: each row is the
@@ -1474,7 +1517,7 @@ sparse semantics as `V1Entity._fields`:
 ```
 
 `_props` and `_fields` are hidden-property-stripped at the source: a
-property hidden by the metamodel + ACL never appears in either map. The
+property hidden by the schema + ACL never appears in either map. The
 two maps may diverge in one direction only — `_fields` can carry a key
 absent from `_props` when the property has no stored value but a
 non-default verdict (e.g. `writable: false` on an unset field). Table
@@ -1629,7 +1672,7 @@ should treat as opaque — use `_attachments` and the download endpoint
 instead.
 
 A `file` property can hold one attachment (the default) or several, when
-its metamodel `max` is set above 1 (see `docs/metamodel.md`).
+its schema `max` is set above 1 (see `docs/schema.md`).
 
 On an entity type with faces, `{id}` in every route below is an address,
 such as `POL-1@draft`. The bytes are stored once per entity and shared by
@@ -1806,7 +1849,7 @@ Deleting a whole face also removes the bytes no remaining face references.
 
 ## Piles (`/_piles`)
 
-A pile is a private, named list of entity references kept per user (TKT-K3RJLH).
+A pile is a private, named list of entity references kept per user.
 Piles live outside the graph: they have no entity type, no audit record and no
 versioning. Only the owner can read a pile. Scripts, automations and MCP tools
 may add to another user's pile, but cannot read it (see the Lua and MCP guides).
@@ -1923,7 +1966,7 @@ other fields. In a pile scope, `id` may be an `ID@face` address, and `prev` and
 ## Leases (`_lease`, `/_leases`)
 
 A lease is an advisory claim that says "this person or agent is working on this
-entity until this time" (TKT-4YPG4Q). Leases do not block writes. They tell
+entity until this time". Leases do not block writes. They tell
 other people and agents that someone is busy, so they can pick other work. The
 same leases are served over MCP (`claim_entity`, `renew_lease`,
 `release_lease`, `list_leases`).
@@ -2035,7 +2078,7 @@ nothing about other people's leases.
 ## Batch create (`/_batch`)
 
 `POST /api/v1/_batch` creates several entities and the relations between them
-in one store transaction (TKT-BO8CYG9, DEC-ODU65KR). Either everything is
+in one store transaction. Either everything is
 written, or nothing is. It only creates: it does not update or delete.
 
 ### Availability
@@ -2144,8 +2187,8 @@ no MCP tool for it.
 
 ## Reconcile (`/_reconcile`)
 
-`POST /api/v1/_reconcile` is the server side of rela-to-rela sync
-(TKT-VP02WHG, FEAT-CMVZQFI). A peer compares its copy with this server by
+`POST /api/v1/_reconcile` is the server side of rela-to-rela sync.
+A peer compares its copy with this server by
 range: it asks for the count and fingerprint of a range of elements, and
 lists the range only where the fingerprints differ. The endpoint only reads.
 
@@ -2249,7 +2292,7 @@ The route is in the OpenAPI spec.
 ## Remote sync (`/_remotes`)
 
 These routes show the remotes in `.rela/remotes.yaml` and let a person act on
-their conflict lists (TKT-0FMYPEZ). They do the same as `rela remote
+their conflict lists. They do the same as `rela remote
 conflicts`, `rela remote resolve` and `rela remote link`. They never start a
 sync: the next scheduled pull applies a decision.
 [Two-way sync](../remote-sync-two-way.md#the-conflict-list) explains the
@@ -2356,8 +2399,8 @@ an `audit-read` audit record.
 
 ## Manual list order: POST /api/v1/_list_order
 
-Moves one row of a list with `order: manual` in the caller's own order
-(TKT-AVNEX5T). See "Manual order" in the data-entry guide for the
+Moves one row of a list with `order: manual` in the caller's own order.
+See "Manual order" in the data-entry guide for the
 configuration.
 
 A list read shows the caller's order when it names the list in `list_id` and
@@ -2390,7 +2433,7 @@ judges the move against the stored order, so `manual_order=1` is optional.
 
 ## Assign: GET/POST /api/v1/_assign
 
-Applies a list or page `assign:` block (TKT-FGE5G3I). See "Moving items into
+Applies a list or page `assign:` block. See "Moving items into
 a list" in the data-entry guide for the configuration.
 
 `GET ?list=ID` or `GET ?page=ID&target=ID` answers the resolved block. The SPA

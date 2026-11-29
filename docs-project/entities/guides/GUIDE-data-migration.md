@@ -33,7 +33,7 @@ The projection has a content hash, used as a cheap "did anything change?"
 check. It is not an identity a migration is addressed by.
 
 The projection covers a content hash of the
-data-shape-relevant slice of the metamodel — entity properties (type,
+data-shape-relevant slice of the schema — entity properties (type,
 required, list, format, values, default, computed expression), named enum value lists, and
 relation types (endpoints, cardinality, symmetry, content flag, scope, relation
 properties). Everything else — labels, descriptions, colors, views, forms,
@@ -79,7 +79,7 @@ is that a server can serve with an unrecorded *additive* change, which by
 definition cannot invalidate stored content; the next `rela migrate` records
 it.
 
-A save from the in-app Configure space is the one exception (DEC-325POW). See
+A save from the in-app Configure space is the one exception. See
 [Migrations from the Configure space](#migrations-from-the-configure-space).
 
 **A store with no record.** With no migrations in the project, the live shape
@@ -668,7 +668,7 @@ file: commit it with the changed `schema.yaml` and `applied.json`.
 file, it records the current shape when that shape changed compatibly. This is
 the same adoption `rela migrate` performs. It amends the rule in
 [The compatibility gate](#the-compatibility-gate) that only the CLI writes the
-record (decision DEC-325POW). A Configure save is the only server-side writer.
+record. A Configure save is the only server-side writer.
 Starting a server still writes nothing.
 
 A save is refused while the record is not ready:

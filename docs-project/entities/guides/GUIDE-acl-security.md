@@ -154,7 +154,7 @@ principal can no longer read.
 The tolerance above holds only while the worst case is over-granting inside a
 trusted group. It stops holding when the same policy also grants read on a
 **non-default world**, which is the content-states feature described in the
-[Metamodel Reference](metamodel.md#content-states-and-worlds). There, an
+[Schema Reference](schema.md#content-states-and-worlds). There, an
 ungated membership relation is no longer a role-management weakness. It is a
 working mechanism for reading unpublished content, because a principal who can
 write one membership edge can assign themselves a role that reads the draft
@@ -320,8 +320,8 @@ from grants and from the faces the caller can read, and never from the faces
 the entity happens to store. A decision that read the stored faces would
 answer differently when a face hidden from the caller existed, and so reveal
 it. The error text names no face for the same reason. Two exceptions are
-known: a whole-entity delete still needs the grant on every face
-(TKT-Z47F27), and the records owner gate compares the stored faces with the
+known: a whole-entity delete still needs the grant on every face, and the
+records owner gate compares the stored faces with the
 readable ones (see "Records" and "What still leaks").
 
 **Renaming.** A rename changes the id of every face, hidden ones included. It
@@ -375,7 +375,7 @@ not-found response as for an entity that does not exist. Without the grant the
 answer is a `403` that names the type, whatever faces exist.
 
 **Converting a task item.** A
-[task-item conversion](metamodel.md#declaring-task-item-conversions) has no
+[task-item conversion](schema.md#declaring-task-item-conversions) has no
 grant of its own. It creates an entity and a relation, so it needs exactly what
 doing both by hand needs: `create` on the target type, the relation's `create`,
 and any relation `when:` rule. It also needs `update` on the source, because it
@@ -445,7 +445,7 @@ The audit reports severity-ranked findings across two tiers:
   `everyone` role) and dead/inert config (assignments or `confers`
   naming an undeclared role, a `requires_permission` no role grants,
   dead permissions, wildcard write sprawl).
-- **Metamodel cross-check** — grants, `membership_relation`,
+- **Schema cross-check** — grants, `membership_relation`,
   `role_relations`, `inherit_roles_through`, `user_entity_type`, field,
   and option references that the schema doesn't declare (silent drift).
   This includes the content-state grant forms: a `read: [world:X]` grant
@@ -506,9 +506,9 @@ not just a data-quality issue — two `persoon` records with the same
 Two layers keep that from happening:
 
 1. **The property must be declared `unique: true`** on the
-   `user_entity_type` in the metamodel. Boot fails if
+   `user_entity_type` in the schema. Boot fails if
    `principal_property` names a property that does not exist or is not
-   unique. `unique: true` is a general metamodel constraint: no two
+   unique. `unique: true` is a general schema constraint: no two
    entities of the same type may carry the same non-empty value for that
    property. It is enforced at write time — a create or update that would
    introduce a duplicate is rejected as a validation error (422). Empty
@@ -534,7 +534,7 @@ partial unique index for every `unique: true` property (see
 in the PostgreSQL backend guide), so a colliding write fails atomically in
 the database and surfaces as the same conflict the write path already
 reports. You do not add this index by hand — rela creates and maintains it
-from the metamodel. (If existing rows already contain duplicate values when
+from the schema. (If existing rows already contain duplicate values when
 you add `unique: true`, the index cannot be built; rela warns and leaves it
 unenforced until you clean up the duplicates — run `rela db reconcile
 --dry-run` to see what is blocking it.)
@@ -721,8 +721,8 @@ maps to a privileged role.
 
 **Revocation lags by one assertion lifetime.** rela re-checks nothing
 between requests: an assertion stays valid until its `exp`, so a role
-revoked in the IdP keeps working in rela until the token expires. With
-Pratique that window is **up to 9 minutes** (`AssertionTTL`). rela has
+revoked in the IdP keeps working in rela until the token expires. The
+window is the proxy's assertion lifetime, typically a few minutes. rela has
 no revocation channel — there is nothing to "push" a revocation to. If
 your incident response depends on cutting access faster than the token
 lifetime, you must restart or otherwise intervene at the proxy; do not
@@ -734,8 +734,7 @@ that opened it expires.
 
 A scheduler `for_each` child runs as a user but carries no assertion. The
 IdP webhook receiver (`POST /webhooks/idp`) can therefore store the IdP role
-names of a user, and the child then holds the rela roles they map to
-(TKT-IZL6NX8).
+names of a user, and the child then holds the rela roles they map to.
 
 - **Who writes.** Only the webhook receiver can store roles, after it
   verified the webhook signature. A delete or rename of the bound entity, and
@@ -825,15 +824,13 @@ by compiling restrictions into plain allowlists at LOAD time, keyed on a
 claim whose value set the operator enumerates. Org enforcement cannot
 work that way: the comparison is between a claim and a property of the
 entity being evaluated, which is a per-row predicate — the thing the
-read path deliberately does not have. A test
-(`TestAssertedRoles_OrgIsNotEvaluated`) pins the absence of enforcement
-so it cannot be mistaken for an omission, and fails the day a partial
-org check is added.
+read path deliberately does not have. The absence of org enforcement is
+deliberate, not an omission.
 
 **Tenant mode is the exception, and it works below the ACL.** When a
 postgres `rela-server` runs with tenant mode on (`-tenant-mode` or
 `RELA_TENANT_MODE=1`), the server routes each request by its verified
-`org_id` to that org's own store, a schema of its own (TKT-D6MF3SW). The
+`org_id` to that org's own store, a schema of its own. The
 ACL still does not evaluate `org_id`: a request reaches one tenant's store
 and no other, so the roles it holds apply inside that tenant only. A request without a verified org, or
 with an org that is not an active tenant in the control table
@@ -890,7 +887,7 @@ fails to restrict, and nobody files a bug about access they still have.
 - `A13-baseline-matches-nothing` — an empty `applies_to`.
 - `A12-scope-reopens-nothing` — a scope re-opening what no baseline
   closed (it appears to work, which is exactly the trap).
-- `B8` / `B9` — a ceiling naming an entity type or field the metamodel
+- `B8` / `B9` — a ceiling naming an entity type or field the schema
   does not declare. A typo in a *denial* is worse than in a grant: it
   silently fails to protect.
 - `A15-webhook-uncapped` — `data-entry.yaml` declares webhooks and no
@@ -968,8 +965,8 @@ The expansion never widens what a policy hides:
   entry written to keep a field from a role does keep it.
 
 A grant on the abstract name also covers a variant that a later include
-adds. Review `acl.yaml` when you add a variant. `TestAbstractACL_*` in
-`internal/affordances` pins these rules on the read path.
+adds. Review `acl.yaml` when you add a variant. These rules apply on the read
+path too.
 
 ## Fail-loud on malformed `acl.yaml`
 
@@ -1010,7 +1007,7 @@ browser "entities of type T changed, re-fetch your active views of T."
 The re-fetch goes through the already-gated REST endpoints, so the feed
 itself needs to carry almost nothing.
 
-**Per-type ACL gating (TKT-POT9GQ).** Each entity create/update/delete
+**Per-type ACL gating.** Each entity create/update/delete
 collapses to a single `entity:changed` frame carrying the entity
 **type only** — no id. `handleSSE` gates the type per-connection with
 `readGate.ReadQuery(type)`: a connection receives the frame only if its
@@ -1036,10 +1033,9 @@ timing** for types the principal can already read — which they could
 equally infer by polling the gated list endpoint's count. A
 fully-denied principal receives nothing for that type. (The richer
 per-id / opaque-cache-id and snapshot-versioned-ACL designs were
-considered and rejected as over-engineered for a staleness signal —
-see the TKT-POT9GQ design record and IDEA-CQMKMD.)
+considered and rejected as over-engineered for a staleness signal.)
 
-**Resume tokens carry no count (TKT-3A1200).** Frames carry an `id:`
+**Resume tokens carry no count.** Frames carry an `id:`
 resume token, and a reconnecting client receives one frame per readable
 type that changed since its token. The token is the position in an
 in-process change counter, encrypted with AES-GCM under a key made per
@@ -1057,7 +1053,7 @@ too. A token is not bound to a principal:
 it grants nothing, and every resumed change is gated for the principal of the
 new connection, whose read gate is built from current membership.
 
-**Live views reveal what polling the GET would (TKT-HJ5Z9Y).** A
+**Live views reveal what polling the GET would.** A
 `live:changed` frame is sent only when the subscribing principal's own
 response to a subscribed GET changed. The server finds that out by replaying
 the GET as that principal through the production handlers and the same
@@ -1071,16 +1067,15 @@ its time budget, frames the pairs it skipped without checking them, and any
 change starts a round. Under overload, a hidden write can therefore cause a
 frame for an unchanged response. That reveals at most that something was
 written in that 500 ms tick, never what or where. This holds only while a response is a pure function of the data
-the principal may read; `internal/dataentry/live_test.go` pins it for every
-subscribable shape, and a replay that is not byte-identical to the real GET
-fails `TestLive_ReplayMatchesGet`.
+the principal may read. For every subscribable shape, the replay is
+byte-identical to the real GET.
 
 The replay starts from the principal as the transport stamped it, before
 `principal_property` resolution, and is resolved again on every replay, so
 membership and access changes apply at once. The verified claims (roles,
 scopes, organization) are those from when the stream opened. Behind the JWT
-gate, the server ends the stream when the assertion that opened it expires
-(TKT-5I6REX), so those claims are used no longer than the token is valid. The
+gate, the server ends the stream when the assertion that opened it expires, so
+those claims are used no longer than the token is valid. The
 client reconnects, the proxy supplies a fresh assertion, and the stream resumes
 from its last event id; the SPA subscribes its live views again. Without the
 JWT gate (trusted header, desktop) there is no expiry, and a stream lasts until
@@ -1088,7 +1083,7 @@ it closes. Subscriptions are bound to the identity that opened
 the stream: another identity, or the same one with different claims, cannot
 change them.
 
-**The MCP `watch` tool follows the same rules (TKT-FMS8BS).** It replays
+**The MCP `watch` tool follows the same rules.** It replays
 `show_entity`, `list_entities` and `list_relations` as the caller through the
 gated reader, and reports only the indices of the caller's own targets whose
 result changed. Checks run on a fixed 500 ms clock. Each check opens a fresh
@@ -1114,7 +1109,7 @@ fan-out channel — putting audit attribution on it would leak the
 principal-to-entity topology to anyone connected. With per-type gating
 the feed now carries even less (just a type a connection may read).
 
-**Config-error frames go to every connection (TKT-IMBOK).** When a hot reload
+**Config-error frames go to every connection.** When a hot reload
 of `data-entry.yaml` fails its checks, the server keeps the previous config and
 sends a `config-error` frame to every connection. The frame is
 `{"file": "data-entry.yaml", "error": "<message>"}`. The message is the
@@ -1125,7 +1120,7 @@ cannot be read at all, the frame carries only a fixed "cannot read" message,
 and the details go to the server log.
 
 The frame is not gated per principal, and not limited to administrators. This
-is deliberate. The configuration is not a secret: the metamodel is served by
+is deliberate. The configuration is not a secret: the schema is served by
 `/api/v1/_schema` and the navigation config by `/api/v1/_config`, to every
 principal, and the files usually live in a repository. See "Sidebar menu
 structure is principal-independent" below, which records this decision. A
@@ -1137,9 +1132,8 @@ read only `data-entry.yaml`, the schema and the script files; they never read
 the store. The only values a message can quote are ones an operator wrote into
 `data-entry.yaml` itself, such as a literal in a `where:` filter.
 
-A regression test in `internal/dataentry/sse_audit_isolation_test.go`
-pins the audit invariant; `internal/dataentry/sse_acl_test.go` pins the
-per-type gating. Future work that adds new SSE event types must
+Regression tests cover the audit invariant and the per-type gating.
+Future work that adds new SSE event types must
 preserve both; a new audit-aware channel needs a separate broker with
 its own per-subscriber gating.
 
@@ -1162,13 +1156,13 @@ on the server, not the response body in the browser.
 Read-side enforcement landed in two PRs with deliberately different
 deny models:
 
-- **Per-entity responses** (TKT-VQGN): deny is shaped exactly like
+- **Per-entity responses**: deny is shaped exactly like
   not-found — a 404 indistinguishable from a nonexistent id.
-- **Aggregates** (TKT-VMD8): lists and pagination
+- **Aggregates**: lists and pagination
   metadata are shaped exactly like "the hidden entities don't exist" —
   filtered sets, filtered totals, no cardinality residue.
 
-### Per-entity responses (TKT-VQGN)
+### Per-entity responses
 
 ACL v1 gates every per-entity-response code path:
 
@@ -1185,7 +1179,7 @@ principal who can read the type but not write to that specific
 record. That 403 still carries `rule_kind` / `rule_id` for
 operator debugging.
 
-### Retired ids redirect only to a readable successor (TKT-2F1AUZ)
+### Retired ids redirect only to a readable successor
 
 A rename or a conversion retires the old id. A `GET` of
 `/api/v1/<type>/<id>` or `/api/v1/_views/<type>/<id>` that misses on a
@@ -1213,7 +1207,7 @@ webhooks, scheduled tasks, background trigger jobs and CalDAV.
   the caller cannot read fails as not found, before the write is
   authorized. A whole-entity delete or rename passes this check when the
   caller can read at least one face. A delete then needs the grant on
-  every face, so a hidden face can still change its answer (TKT-Z47F27).
+  every face, so a hidden face can still change its answer.
   A rename is authorized once for the whole entity from the caller's
   `rename:` grants, so a hidden face does not change its answer.
 - A relation create, update or delete fails as not found when the caller
@@ -1320,7 +1314,7 @@ someone with shell access to the project. Give such users access through
   surfaces (e.g. nested includes in a list response) MUST go through
   the same gate.
 
-### Lists and pagination (TKT-VMD8)
+### Lists and pagination
 
 Anything that enumerates entities of a type returns only the visible
 subset, with no leak surface revealing hidden cardinality. The list
@@ -1349,7 +1343,7 @@ exist after it.
   regression test pins the searcher at zero calls on the deny path.
   New work in the list pipeline must keep the scope resolution first.
 - **Search runs after ACL, on the filtered slice.** This ordering is
-  the contract the `/_search` gate (TKT-BA8BSX, below) generalized to
+  the contract the `/_search` gate (below) generalized to
   mixed-type search; a mock-asserted test pins
   GraphQuery-before-search on the list pipeline.
 - **No count from an unfiltered source.** Any new aggregate (badge,
@@ -1358,7 +1352,7 @@ exist after it.
 - **Update/delete grants imply read grants; create does not.** The policy
   loader rejects a role with `update: [x]` (or `delete: [x]`) but no covering
   `read` entry at boot (structured error naming the role and type) — you must
-  read a type to modify or remove it. **Create is exempt** (TKT-4LQMWP): a role
+  read a type to modify or remove it. **Create is exempt**: a role
   may `create: [x]` with no read of `x`, reading back only what it authored via
   a role-conferring relation (e.g. `created-by`). This lets a "submitter" create
   a type yet see only its own entities of that type, with the normal Create
@@ -1368,12 +1362,12 @@ exist after it.
   write and never confer writability by themselves, so they are intentionally
   outside the check.
 
-### Global search (`/_search`, TKT-BA8BSX)
+### Global search (`/_search`)
 
 The search view runs through `search.VisibleSearcher` — a seam that
 executes a free-text query restricted to a per-type visibility scope.
 The dataentry layer resolves the principal's `ReadQuery` verdict for
-every metamodel type into a scope map; the searcher guarantees no hit
+every schema type into a scope map; the searcher guarantees no hit
 outside that scope is ever yielded. The conformance suite
 (`storetest.RunVisibleSearchTests`) pins the contract for every
 implementation: any new searcher must pass it.
@@ -1383,8 +1377,8 @@ Key properties:
 - **Scope lookup is fail-closed.** Exact type entry → reserved `"*"`
   wildcard entry → deny. With no ACL configured the gate supplies
   `{"*": allow-all}`, so entities whose type is absent from the
-  metamodel stay searchable exactly as before ACL existed. Under a
-  policy, no wildcard is emitted — an off-metamodel type (removed
+  schema stay searchable exactly as before ACL existed. Under a
+  policy, no wildcard is emitted — an off-schema type (removed
   from `schema.yaml` while its files remain) is hidden from
   search rather than leaked.
 - **The result limit applies after visibility.** `/_search` returns
@@ -1430,9 +1424,8 @@ Key properties:
   central point where entity access is decided, and no field-level
   visibility to speak of — a "hidden" field is one the template
   happens not to render. Here the enforcement is structural
-  (`internal/dataentry/visiblereader.go` holds the store privately
-  and exposes only gated reads, precisely so gating cannot be
-  forgotten), and the timing edge is what remains after the hard
+  (the search handler has no access to the store except through gated
+  reads, precisely so gating cannot be forgotten), and the timing edge is what remains after the hard
   part is solved.
 - **Candidate-window caveat (bleve only).** The bleve backend caps
   candidate retrieval at 10000 hits; on the default build, "true
@@ -1486,7 +1479,7 @@ put the numbers in the log, not on the wire.
 
 ### Sidebar menu structure is principal-independent
 
-The sidebar's *structure* (groups, labels, links) reveals metamodel
+The sidebar's *structure* (groups, labels, links) reveals schema
 shape, not data shape. It is served identically to every principal
 **except** for entries an operator explicitly marks with a
 `permission:` (see GUIDE-data-entry, "Hiding entries a user cannot act
@@ -1496,7 +1489,7 @@ That exception is a **UX convenience and is not a confidentiality
 control** — the distinction matters, because the reasoning that once
 argued against per-principal menus still holds:
 
-- The metamodel is not a secret; it is served by `/api/v1/_schema`.
+- The schema is not a secret; it is served by `/api/v1/_schema`.
 - Neither is the navigation config: `/api/v1/_config` serves the whole
   tree, `permission:` values included, to every principal.
 - A hidden entry's target enforces exactly what it enforced before. Type
@@ -1507,7 +1500,7 @@ So `permission:` on a nav entry buys tidiness, not protection. Never
 reach for it in place of a read grant, and never assume an entry's
 absence means a principal cannot get at what it points to.
 
-**Entity lists in the sidebar keep this property** (TKT-PEKL8L). A
+**Entity lists in the sidebar keep this property**. A
 navigation `entities:` item lists entities as links, but the sidebar
 payload carries only its definition: the type, the query scope and the
 sort. The browser fetches the rows from the ordinary list endpoint,
@@ -1522,7 +1515,7 @@ UX filter, not concealment: `/api/v1/_config` still serves every space,
 and the lists and entities of a hidden space stay reachable by URL under
 the normal ACL. A space is an entry point, not a security boundary.
 
-**Dashboard cards work the same way** (TKT-53KICM). A `permission:` on a
+**Dashboard cards work the same way**. A `permission:` on a
 `dashboard.cards[]` entry omits that card from `/api/v1/_dashboard` for
 non-holders, on exactly the reasoning above: the card's query already runs
 through the ACL-scoped search path, so a principal who may read none of the
@@ -1544,7 +1537,7 @@ run, exactly as for a sidebar action, and the script's writes stay bounded by
 the caller's own ACL. The key reveals only a verdict about config, which is
 not secret; it carries no entity data.
 
-**A role from a role relation counts for the menu gates** (TKT-CBRLZWU). The
+**A role from a role relation counts for the menu gates**. The
 `permission:` of a navigation entry, page tab, space or dashboard card counts a
 role the principal holds globally, or through a `role_relations:` edge on any
 entity (with its `when:`, and narrowed by the client ceiling). This widens
@@ -1787,7 +1780,7 @@ are written.
 **Roles combine by union.** A field is visible when any role the principal
 holds on the row allows it. A role with a `visible:` block for the type
 allows what the block grants. A role without one allows every field when it
-reads the row's type and face, and nothing when it does not (BUG-Y5UF3K).
+reads the row's type and face, and nothing when it does not.
 The same rule holds for `fields:` and `options:` with `update` (or `create`
 on a create) as the verb. So a role conferred by an edge, such as a
 `watches` edge conferring `watcher`, never hides a field from a principal
@@ -1827,7 +1820,7 @@ into the ACL per hit.
 A hit is **dropped** when every field it matched is one the principal may
 not see. A hit that also matched a *visible* field, or the id or content
 (which are never property-gated), still surfaces, with the hidden property
-redacted from its body. A property the metamodel does not declare is never
+redacted from its body. A property the schema does not declare is never
 gated. The suite `storetest.RunFieldScopeSearchTests` pins this on every
 backend, including a comparison with the Go matcher on generated data.
 
@@ -1882,7 +1875,7 @@ read shape — the `/relations` map, the single-relation-type GET, and both the
 outgoing and incoming direction (an incoming edge resolves its grant against
 the true source, not the entity being viewed). It also runs on relation
 history (see below). The deny universe is the edge's actual
-meta keys, so a free-form key never declared in the metamodel is redacted
+meta keys, so a free-form key never declared in the schema is redacted
 too — a caller cannot smuggle a secret past the closed-world by using an
 undeclared property name. Relations have no display-title channel, so there
 is no `_title` fallback to worry about; the redaction is a straight
@@ -1893,7 +1886,7 @@ when it reads the source row's type and face.
 
 **The last-updated time goes only with a whole row.** A per-entity GET, a
 view entry and a relation GET carry `_updated`, the time the row last
-changed (TKT-8ZGAEC5). It is served only when nothing on the row is hidden
+changed. It is served only when nothing on the row is hidden
 from the caller: nothing in `_redacted` and no field withheld. A
 change to a hidden field moves the time too, so on a partly hidden row it
 would tell the caller when a field they cannot see changed. On a relation
@@ -1908,7 +1901,7 @@ is redacted for the caller.
 
 A role's `fields:` and `options:` grants limit which properties it may
 write. The data-entry API checks them on every create and update. MCP on
-`rela-server` and scheduled Lua tasks check them too (TKT-0XL8MF): their
+`rela-server` and scheduled Lua tasks check them too: their
 writes go through a field-gated handle of the entity manager. A refused write
 names the rule that fired, `field-affordance:hidden`,
 `field-affordance:read-only` or `field-affordance:enum-filtered`, and is
@@ -1996,7 +1989,7 @@ answered:
 - the entity is a historical version, such as one shown in the history view.
 
 A relation or property the path names that does not exist is a startup error.
-See [Where `related(...)` works](metamodel.md#where-related-works) for the
+See [Where `related(...)` works](schema.md#where-related-works) for the
 other surfaces and how each counts hidden entities.
 
 ## Leases
@@ -2044,7 +2037,7 @@ take them.
 ## Batch create
 
 `POST /api/v1/_batch` creates several entities and their relations in one
-store transaction (TKT-BO8CYG9, DEC-ODU65KR). It is served only on a store
+store transaction. It is served only on a store
 that rolls back (SQLite, PostgreSQL); other stores answer 501.
 
 - **Every operation is checked as the caller, before the transaction.** Each
@@ -2064,8 +2057,7 @@ that rolls back (SQLite, PostgreSQL); other stores answer 501.
 
 ## Records
 
-`/api/v1/_records` serves time-series and ledger rows owned by entities
-(TKT-J7Q9C4K, DEC-7B6DNZQ). Record types have no grants of their own.
+`/api/v1/_records` serves time-series and ledger rows owned by entities. Record types have no grants of their own.
 
 - **Rows follow their owner's row gate.** A caller reads an owner's rows
   only when it can read every stored face of the owner. Otherwise the owner
@@ -2081,13 +2073,13 @@ that rolls back (SQLite, PostgreSQL); other stores answer 501.
   200 or 201. An aggregate without an owner filter answers 200 and leaves
   the owner's rows out. This is listed under "What still leaks".
 - **Changing a row of a mutable type needs update on every face** of its
-  owner, the same as appending (TKT-ERO2X5G). A row whose owner the caller
+  owner, the same as appending. A row whose owner the caller
   cannot read answers 404 like a row that does not exist. The stored
   revision is compared only after both checks, so a 409 never confirms a
   hidden row. A change refused on a readable owner writes a `denied-write`
   audit line; a request on a hidden owner writes nothing.
 - **A captured figure is read by the owner's readers, not computed for
-  them.** A scheduler `capture:` task (TKT-6OYQO79) computes a dashboard
+  them.** A scheduler `capture:` task computes a dashboard
   card as its `run_as` and appends the figure to the owner. Every reader of
   the owner then reads a figure folded over rows that `run_as` can read, and
   that they may not. This is the operator's choice in `schedules.yaml`, the
@@ -2112,8 +2104,7 @@ that rolls back (SQLite, PostgreSQL); other stores answer 501.
 ## Reconcile
 
 `POST /api/v1/_reconcile` answers a sync peer with the count and fingerprint
-of a range of elements, or with the elements themselves (TKT-VP02WHG,
-FEAT-CMVZQFI). An element is a row's address and the hash of the caller's
+of a range of elements, or with the elements themselves. An element is a row's address and the hash of the caller's
 view of it. The peer is an authenticated principal; everything in its
 request body is untrusted.
 
@@ -2125,14 +2116,14 @@ request body is untrusted.
   is in no count, fingerprint or list, so a hidden row and a deleted row look
   the same. A row with a field the caller may not see is hashed from its
   redacted view, so a fingerprint is not an offline oracle for the hidden
-  value (BUG-J01V0Q). A relation counts only when the caller may read both
+  value. A relation counts only when the caller may read both
   ends and both are of the named types.
 - **A relation type whose meta the policy can hide is refused** with 422
   `relation_meta_gated`, for every principal. Its element would need the meta
   redaction of the source row, which ranges do not support yet. The error's
   `source.pointer` is `/ranges/<index>`, the index of the refused range, so a
   client can leave that type out and send the rest again (`rela reconcile
-  diff`, TKT-0Y566OJ).
+  diff`).
 - **Nothing is cached.** The answer is one principal's and is built fresh.
 - **The work is bounded.** Peer-chosen ranges are the cost attack surface. A
   row gate with a relation predicate costs the whole type per call. A token
@@ -2154,9 +2145,9 @@ request body is untrusted.
   same range may answer `too_large` and later `ok`; that is no leak.
 - **Peers may call it without a browser origin,** like the data routes. A
   request with a cookie keeps the same-origin check.
-- **A sync client is an ordinary principal** (DEC-QKLMMD4). rela issues no
+- **A sync client is an ordinary principal**. rela issues no
   credentials of its own. A machine client authenticates at the identity
-  edge like any user: to Pratique or another OIDC proxy, which forwards a
+  edge like any user: to an OIDC identity proxy, which forwards a
   verified JWT, or to the proxy that sets the principal header. What it
   reads comes from its roles in `acl.yaml`.
 - **The gate is keyed on the resolved principal,** as for any caller, so
@@ -2167,8 +2158,8 @@ request body is untrusted.
 
 ## Remote pulls (`remotes.yaml`)
 
-A pull copies rows from a source rela into this one (TKT-I8L1EQU). rela
-issues no credentials of its own (DEC-QKLMMD4). To the source, the pulling
+A pull copies rows from a source rela into this one. rela
+issues no credentials of its own. To the source, the pulling
 instance is an ordinary principal: it authenticates at the source's identity
 edge with whatever that edge accepts, such as a machine-client token from an
 OIDC proxy. The source's `acl.yaml` decides what it reads, and `visible:`
@@ -2274,7 +2265,7 @@ redacts its fields. This section is about the pulling side. See
 ### Pushes (`push: true`)
 
 A remote with `push: true` also sends local changes to the remote after each
-pull (TKT-UH2Q9MN, DEC-2NFLAHB).
+pull.
 
 - **No new credential and no new trust.** The push uses the pull's
   credential and writes through the remote's normal write API, as the same
@@ -2283,8 +2274,8 @@ pull (TKT-UH2Q9MN, DEC-2NFLAHB).
   hides rows the principal cannot read. A push cannot do anything that
   principal could not do with a REST client.
 - **The push reads through this project's read gate.** It reads the local
-  rows of the mapped types as the principal it runs as, as the pull does
-  (TKT-A6U657Q). A row that principal cannot read is not pushed and not
+  rows of the mapped types as the principal it runs as, as the pull does.
+  A row that principal cannot read is not pushed and not
   named in the report; a field withheld by `visible:` is not sent. Within
   that, the mapped `fields` of the rows that meet `share` leave the project.
   `share` reads the row only, so a related row's state cannot change what
@@ -2344,7 +2335,7 @@ pull (TKT-UH2Q9MN, DEC-2NFLAHB).
 
 ## Presence
 
-Presence shows who has an entity open (TKT-MHXH87). A client joins by
+Presence shows who has an entity open. A client joins by
 subscribing to `/api/v1/{plural}/{id}/_presence` on the live event stream;
 `GET` on that path lists the other viewers. The data lives in memory on one
 server process and is gone when the server restarts or reloads its
@@ -2389,7 +2380,7 @@ configuration.
 
 ## Realtime channel routes
 
-The channel routes under `/api/v1/{plural}/{id}/_channels` (TKT-ZU7P13)
+The channel routes under `/api/v1/{plural}/{id}/_channels`
 follow the row-level rule. The channel roles themselves are described in
 the realtime guide.
 
@@ -2422,8 +2413,8 @@ the realtime guide.
 
 ## The inbox
 
-The inbox (`GET /api/v1/_inbox`, MCP `list_inbox`, `rela channel inbox`,
-TKT-ZZ4PNX) lists the sessions that wait on the caller. It is an aggregate
+The inbox (`GET /api/v1/_inbox`, MCP `list_inbox`, `rela channel inbox`)
+lists the sessions that wait on the caller. It is an aggregate
 over many entities, so it follows the rule that gates before it folds.
 
 - **Gate and redact before counting.** The holder query reads only rows
@@ -2469,7 +2460,7 @@ over many entities, so it follows the rule that gates before it folds.
   one principal, for one replay round only. The key is the principal and
   the request, so it is never shared across principals or rounds.
 - **The summary is the gated first page.** `GET /api/v1/_inbox/summary`
-  (TKT-9YRRM5) answers the counts of the inbox's default first page and
+  answers the counts of the inbox's default first page and
   nothing else. It reads the same gated, redacted answer, so a hidden row
   changes none of its counts.
 - **Live frames follow the replay rule, on a fixed clock.** An inbox
@@ -2510,7 +2501,7 @@ over many entities, so it follows the rule that gates before it folds.
 
 ## Read markers
 
-A read marker records how far one reader has read one channel (TKT-2B2AIA).
+A read marker records how far one reader has read one channel.
 Unread counts are derived from it. The realtime guide describes both.
 
 - **Markers are private.** The store reads and writes markers only for the
@@ -2548,14 +2539,14 @@ Unread counts are derived from it. The realtime guide describes both.
   user sees that user's markers on the channels it can read: which
   channels the previous user read, and how far. Content stays gated. Do
   not reuse ids or logins without erasing the markers first; erasure on
-  user deletion is planned in TKT-6V8K8I.
+  user deletion is planned.
 - **Marks are rate limited apart from posts.** A client cannot flood the
   store with marks, and marks cannot use up the same user's posts.
 
 ## Mentions and replies
 
 A message can address a person or an agent by a mention, and a reply
-addresses the author of its parent (TKT-6RXAC0). rela stores one row per
+addresses the author of its parent. rela stores one row per
 addressed principal, and the inbox lists the unread ones. The realtime
 guide describes the syntax and the limits.
 
@@ -2667,8 +2658,7 @@ the key; this section covers what it means for `acl.yaml`.
   face gets 200 or 201. The answer therefore tells the caller that the owner
   has a face it cannot read. It shows nothing about that face's name or
   content. Rows belong to the whole family, so the gate must refuse them
-  when a face is hidden (`TestRecords_HiddenFaceHidesRows`,
-  `TestRecords_HiddenFaceRefusesAppend`).
+  when a face is hidden.
 - **Ledger group keys are unique per record type.** A posting whose key
   is already in use answers 409, even when the existing transaction belongs
   to owners the caller cannot read. A caller who may post can learn that a
@@ -2688,11 +2678,11 @@ the key; this section covers what it means for `acl.yaml`.
   authentication, so there is no principal to gate for; it runs with the
   operator's own file access. Unlike the CLI, it does not gate writes
   either (see "The `rela` CLI gates writes, not reads"). The **remote** MCP endpoint
-  (`rela-server -mcp`) is JWT-authenticated and gated (TKT-4QSZ8Y): entity
+  (`rela-server -mcp`) is JWT-authenticated and gated: entity
   and relation reads, `search_entities`, trace and resources all read
   through `GatedReads`. Search drops hits that matched only hidden
-  properties. The per-type entity and relation counts are gated too
-  (TKT-QZTROQ). This covers the schema tool, the schema resource, the
+  properties. The per-type entity and relation counts are gated too.
+  This covers the schema tool, the schema resource, the
   summary prompt and `analyze` with `check: schema`. An entity count is the
   length of the list the caller would get. A relation count includes only
   edges whose two ends the caller may read, at any face. So `analyze`
@@ -2700,10 +2690,10 @@ the key; this section covers what it means for `acl.yaml`.
   left out of the schema rather than shown as 0, and the summary prompt
   fails. The Lua tools are not offered there at all. These residuals
   remain on the remote endpoint:
-  - relation meta values are not field-redacted (TKT-0RBFN0), the same as
+  - relation meta values are not field-redacted, the same as
     on every other read path;
   - a write that collides with hidden data reveals that it collides, and
-    nothing more (BUG-1BXQDD). This one bit cannot be closed: the write
+    nothing more. This one bit cannot be closed: the write
     must be refused, and a refused write reads differently from one that
     succeeds. Every surface, the data-entry write path included, keeps the
     refusal to that bit. Three writes carry it:
@@ -2723,13 +2713,13 @@ the key; this section covers what it means for `acl.yaml`.
     report cover visible edges only; rename's count comes from the write
     path itself, so the CLI reports the same. So do the relation counts
     behind `analyze` with `check: cardinality` or `check: orphans`, and in
-    the data-entry analyze view (TKT-5LW875).
+    the data-entry analyze view.
   - an edge of an `owning:` relation that clashes with an owning edge to a
-    hidden entity is refused with `owning_rule` (TKT-QO14GB). That shows some
+    hidden entity is refused with `owning_rule`. That shows some
     hidden owning edge exists. The message is the same for all three clashes,
     so it does not say which one;
   - a write refused by an `enforce: write` validation that uses
-    `related(...)` (TKT-EBARYBI) counts edges to hidden entities too, so the
+    `related(...)` counts edges to hidden entities too, so the
     verdict is the same for every writer. The 422 names the rule and quotes
     its description, never an entity. It shows whether an end the caller can
     read has another edge the rule counts. On a relation create or delete
@@ -2740,7 +2730,7 @@ the key; this section covers what it means for `acl.yaml`.
     but not its id. Nothing is deleted.
   - a delete refused because a realtime channel of a type with
     `on_entity_delete: block` is attached fails with a 409 that names the
-    channel type (TKT-ZU7P13). That shows a channel of that type exists on
+    channel type. That shows a channel of that type exists on
     an entity the caller may delete, and nothing more. The type name is
     config, which is not a secret. The check runs after every refusal the
     delete itself would give, so a caller who may not delete never sees the
@@ -2762,14 +2752,14 @@ the key; this section covers what it means for `acl.yaml`.
   that duplicates a hidden property's value into the body (e.g. a rendered
   "summary" line) discloses it to any principal who may row-read the entity.
   Covering the body would be a new cross-path mechanism; it is deliberately
-  out of scope (RR-ATFNM1).
+  out of scope.
 
 For threat-modelling purposes today: per-entity GET, write, include,
 list, pagination, global-search and the SSE event stream are all read-gated
 (the SSE feed per-type, see above); `visible:` property/meta redaction applies
 to every data-entry HTTP read body; and `/_search` cannot be used as a
 hidden-field oracle. The remaining read-side gaps are
-relation meta (TKT-0RBFN0) and the markdown body (never field-redacted,
+relation meta and the markdown body (never field-redacted,
 by design — see above); within the data-entry server every property/meta
 read channel a browser or an API client can reach is tight.
 
@@ -2886,8 +2876,8 @@ closed-world** in history: every field not affirmatively granted visible by a
 globally-held role is hidden.
 
 A global role **without** a `visible:` block for the type is such an
-affirmative grant, of every field, when it reads the snapshot's type and face
-(BUG-Y5UF3K). That is what the same role shows on a live read, and it depends
+affirmative grant, of every field, when it reads the snapshot's type and face.
+That is what the same role shows on a live read, and it depends
 only on the reader's assignments, never on the subject's graph. History uses
 a subset of the reader's live roles and the union only grows with roles, so
 this rule never makes a historical version show a reader more than a live read
@@ -3141,7 +3131,7 @@ caller must also hold the global `history:read`:
 Any denial is the same 404 as a nonexistent relation. Restore uses the same
 gate.
 
-Relations DO support field-level (`visible:`) redaction (TKT-B1F5Q1) — on the
+Relations DO support field-level (`visible:`) redaction — on the
 live relation GET and in history. Relation history exposes exactly what a live
 relation read exposes, no more, and its history redaction is governed by the
 **current live world** against the **live source** (a deleted source serves no
@@ -3304,8 +3294,8 @@ conflicts.
 ## Remote sync page (`remote:sync`)
 
 `remote:sync` is a built-in global permission. It lets a principal use the
-Remotes page of the data-entry app and its routes under `/api/v1/_remotes`
-(TKT-0FMYPEZ): the status of each remote in `remotes.yaml`, its conflict
+Remotes page of the data-entry app and its routes under `/api/v1/_remotes`: the
+status of each remote in `remotes.yaml`, its conflict
 list, and the resolve, dismiss and link actions on that list. It is checked
 like `git:sync`: without an `acl.yaml` every principal holds it, and with
 `--read-only` nobody does.

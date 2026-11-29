@@ -15,7 +15,7 @@ explains pushes, conflict rules and the conflict list.
 rela issues no credentials of its own. To the source, the pulling instance
 is an ordinary principal. It authenticates where people do, at the source's
 identity edge: with a machine-client token from the OIDC proxy in front of
-the source (Pratique offers these), or through the trusted proxy that sets
+the source, or through the trusted proxy that sets
 the principal header. The source's `acl.yaml` then decides what that
 principal may read, and `visible:` redacts its fields, as for anyone else.
 
@@ -87,7 +87,7 @@ catalog`, or let the scheduler pull it every hour.
 | `every` | The schedule, as in `schedules.yaml`. At least `5m`. Without it the remote is pulled only by `rela remote pull`. |
 | `on_gone` | `detach` (the default) or `delete`. See [Rows the source drops](#rows-the-source-drops). |
 | `max_gone` | How many linked rows one run may detach or delete, in either direction. Default 10. It also caps the deletes of the last 24 hours. |
-| `send_deletes` | `true` sends a delete made here to the remote. Needs `push: true`. Default `false`. See [Deletes](GUIDE-remote-sync-two-way.md#deletes). |
+| `send_deletes` | `true` sends a delete made here to the remote. Needs `push: true`. Default `false`. See [Deletes](remote-sync-two-way.md#deletes). |
 | `max_rows` | The most rows in scope on either side. Default 100,000. |
 | `max_fetch` | The most rows one pull fetches. Default 10,000. The rest wait for the next pull. |
 | `max_bytes` | The most bytes one pull reads in fetched rows. Default 256 MiB. The rest wait for the next pull. |
@@ -172,7 +172,7 @@ a token that expired or was revoked.
   without `push`, a row that was there before the pull linked it, through
   its `ref`, is never deleted; it is detached. On a remote with `push`, a
   row edited here since the last sync follows the conflict rule instead;
-  see [Deletes](GUIDE-remote-sync-two-way.md#deletes).
+  see [Deletes](remote-sync-two-way.md#deletes).
 
 A run holds every detach and delete when more than `max_gone` linked rows
 are gone, or when a type the run linked rows of has no rows left on one

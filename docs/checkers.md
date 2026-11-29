@@ -2,7 +2,7 @@
 
 rela can run external prose checkers over entity bodies: spelling, grammar
 and style tools such as [Vale](https://vale.sh). You register a checker once
-in the metamodel. rela passes it the entity type, so the checker's own config
+in the schema. rela passes it the entity type, so the checker's own config
 can apply different rules per type.
 
 Findings are advisory. A save never runs a checker and never fails because of
@@ -42,7 +42,7 @@ When any checker is declared, every entity type name must match
 `^[A-Za-z0-9][A-Za-z0-9_-]*$`, because the name becomes the input directory
 and a glob in the checker's config. An entity id that is not a safe file name
 is written as `body.md`. A type that does not match fails the
-metamodel load.
+schema load.
 
 The command's binary must be on `PATH` where rela runs.
 

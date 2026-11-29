@@ -1,0 +1,147 @@
+version: "1.0"
+app:
+  name: "Crates"
+  description: "My vinyl record collection"
+styles:
+  copy_status:
+    owned: green
+    wanted: blue
+    sold: gray
+  grade:
+    M: green
+    NM: green
+    VG+: blue
+    VG: blue
+    G+: yellow
+    G: orange
+    P: red
+
+forms:
+  new_copy:
+    entity_type: copy
+    title: "New copy"
+    fields:
+      - { property: title, required: true }
+      - { property: status, span: 4 }
+      - { property: condition, span: 4 }
+      - { property: paid, span: 4 }
+      - { property: shelf, span: 4 }
+    relations:
+      - { relation: copy-of, direction: outgoing, required: true }
+  edit_copy:
+    entity_type: copy
+    title: "Copy"
+    mode: edit
+    body: true
+    fields:
+      - { property: title, required: true }
+      - { property: status, span: 4 }
+      - { property: condition, span: 4 }
+      - { property: paid, span: 4 }
+      - { property: shelf, span: 4 }
+    relations:
+      - { relation: copy-of, direction: outgoing, required: true }
+  edit_release:
+    entity_type: release
+    title: "Release"
+    mode: edit
+    body: true
+    fields:
+      - { property: title, required: true }
+      - { property: year, span: 6 }
+      - { property: format, span: 6 }
+    relations:
+      - { relation: by, direction: outgoing, required: true }
+      - { relation: released-on, direction: outgoing }
+  edit_artist:
+    entity_type: artist
+    title: "Artist"
+    mode: edit
+    body: true
+    fields:
+      - { property: name, required: true }
+      - { property: country }
+    relations:
+      - { relation: influenced-by, direction: outgoing, widget: multi-select }
+  edit_label:
+    entity_type: label
+    title: "Label"
+    mode: edit
+    fields:
+      - { property: name, required: true }
+
+lists:
+  shelf:
+    entity_type: copy
+    title: "On the shelf"
+    condition: "entity.status == 'owned'"
+    columns:
+      - { property: title, label: "Copy", link: detail }
+      - { relation: copy-of, label: "Release" }
+      - { property: condition, label: "Grade" }
+      - { property: paid, label: "Paid" }
+      - { property: shelf, label: "Shelf" }
+    sort: [{ property: shelf }]
+    create_form: new_copy
+    edit_form: edit_copy
+  wishlist:
+    entity_type: copy
+    title: "Wishlist"
+    condition: "entity.status == 'wanted'"
+    columns:
+      - { property: title, label: "Copy", link: detail }
+      - { relation: copy-of, label: "Release" }
+    create_form: new_copy
+    edit_form: edit_copy
+  releases:
+    entity_type: release
+    title: "Releases"
+    columns:
+      - { property: title, label: "Title", link: detail }
+      - { relation: by, label: "Artist" }
+      - { property: year, label: "Year" }
+      - { property: format, label: "Format" }
+    sort: [{ property: year }]
+    edit_form: edit_release
+  artists:
+    entity_type: artist
+    title: "Artists"
+    columns:
+      - { property: name, label: "Name", link: detail }
+      - { property: country, label: "Country" }
+    sort: [{ property: name }]
+    edit_form: edit_artist
+  labels:
+    entity_type: label
+    title: "Labels"
+    columns:
+      - { property: name, label: "Name", link: detail }
+    edit_form: edit_label
+
+kanbans:
+  copies:
+    entity_type: copy
+    title: "Copies by status"
+    column_property: status
+    columns:
+      - { value: wanted, label: "Wanted" }
+      - { value: owned, label: "Owned" }
+      - { value: sold, label: "Sold" }
+    card:
+      title: title
+      fields:
+        - property: condition
+        - property: shelf
+    edit_form: edit_copy
+
+navigation:
+  - group: "Collection"
+    items:
+      - { label: "On the shelf", list: shelf }
+      - { label: "Wishlist", list: wishlist }
+      - { label: "Copies by status", kanban: copies }
+  - group: "Catalogue"
+    items:
+      - { label: "Releases", list: releases }
+      - { label: "Artists", list: artists }
+      - { label: "Labels", list: labels }

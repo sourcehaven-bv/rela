@@ -80,7 +80,7 @@ rela create requirement -P title="JSON-based data import" --property "status=acc
 
 # Retire the old one and link them
 rela update REQ-042 --property "status=retired"
-rela link REQ-078 supersedes REQ-042  # If your metamodel supports this relation
+rela link REQ-078 supersedes REQ-042  # If your schema supports this relation
 ```
 
 ## Understanding ID Gaps

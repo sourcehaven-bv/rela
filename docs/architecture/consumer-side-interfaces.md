@@ -74,7 +74,7 @@ invoke one or two methods on it, declare those methods on the interface
 directly. Returning the wide type is a soft leak.
 
 ```go
-// Wrong: leaks the whole metamodel + store surface for two narrow uses.
+// Wrong: leaks the whole schema + store surface for two narrow uses.
 type Host interface {
     Meta() *metamodel.Metamodel  // only used for relation validation
     Store() store.Store          // only used for store.GetEntity(ctx, ref)
@@ -88,7 +88,7 @@ type Host interface {
 ```
 
 The payoff is concrete: `autocascade.Host` collapsed its arch-lint footprint
-from `[automation, metamodel, store]` to `[automation]` once `Meta()` and
+from `[automation, schema, store]` to `[automation]` once `Meta()` and
 `Store()` were replaced with the methods Runner actually invoked. The
 verification question is "where does the consumer call this?" — if the answer
 is "one place, one method," that's the method that belongs on the interface.

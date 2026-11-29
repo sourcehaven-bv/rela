@@ -131,7 +131,6 @@ a CalDAV client cannot be used to probe permissions; the HTTP API still answers
 href to serve back.
 
 The table above records behaviour observed against `403`, before that change.
-See `refusedWriteResponse` in `internal/dataentry/caldav_write.go`.
 
 **`500` is shown as success by both**, which is defensible — a to-do client
 treating a server error as transient and retrying is reasonable — but it means
@@ -282,7 +281,7 @@ always keep a faithful plain-text rendering in the property value.
 - Item model: "Thunderbird implements `VEVENT` events and `VTODO` tasks but not `VJOURNAL`" — <https://source-docs.thunderbird.net/en/latest/calendar/item_model.html>
 
 **Apple Reminders** — verified empirically twice: against a local Radicale
-(macOS 26.5.1, 2026-08-09) and against rela behind Pratique (2026-08-11).
+(macOS 26.5.1, 2026-08-09) and against rela behind an OIDC identity proxy (2026-08-11).
 Two-way VTODO sync, TLS mandatory, whole-VCALENDAR rewrite on PUT, bare-UUID
 UIDs. Its PUTs carry a plain `DESCRIPTION:some notes` with **no `ALTREP`
 parameter** (`PRODID:-//Apple Inc.//iOS 26.5.1//EN`), consistent with having no
@@ -290,7 +289,7 @@ formatting UI. Whether it would *preserve* an `ALTREP` that a server sent is a
 different question and remains untested — it would require seeding one and
 watching the round-trip.
 
-**Mozilla Thunderbird** — also verified against rela behind Pratique
+**Mozilla Thunderbird** — also verified against rela behind the same proxy
 (2026-08-11), corroborating the source reading: it emitted
 `DESCRIPTION;ALTREP="data:text/html,test%3Cbr%3E…%3Cb%3E%3Ci%3E%3Cu%3Emark…":test\n\nwith markup\n\n🙂`
 for a VTODO — inline `<b><i><u>` and `<br>`, with a faithful plain-text value

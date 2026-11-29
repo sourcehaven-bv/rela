@@ -188,9 +188,9 @@ Notes:
 - **Both row- and field-level policy apply.** An entity your identity cannot
   read stays invisible, and `visible:` field policy redacts hidden property
   values on the entities it does return — a scheduled task sees the same
-  redacted view a person with that identity sees in the UI. (Field redaction
-  on this path landed in TKT-0XL8MF; before that, row access was enforced but
-  every property of a readable entity came through.)
+  redacted view a person with that identity sees in the UI. (In older releases,
+  row access was enforced on this path but every property of a readable
+  entity came through.)
 - Writes are unaffected: they go through the normal ACL, exactly as before.
 
 #### Connector identities (`integration:`)
@@ -317,7 +317,7 @@ AI, mail, secrets, OAuth tokens and file writing are granted per task with a
 - **Output**: `rela.output()` (logged to stderr)
 - **File writing**: `rela.write_file()` (to the output directory)
 
-See the [Lua Scripting guide](GUIDE-lua-scripting.md) for the full API reference.
+See the [Lua Scripting guide](lua-scripting.md) for the full API reference.
 
 ## Missed Run Detection
 

@@ -735,8 +735,8 @@ entities:
 Without `display_property`, rela auto-derives one from
 `title` / `name` / `label` (then any required string property,
 alphabetical). That's brittle for non-English schemas — pin it
-explicitly. See [GUIDE-metamodel.md → Display
-name](metamodel.md#display-name) for the metamodel-side rules
+explicitly. See [GUIDE-schema.md → Display
+name](schema.md#display-name) for the schema-side rules
 (allowed types, validation diagnostics).
 
 Where the display name shows up in the data-entry app:
@@ -790,7 +790,7 @@ forms:
 
 | Field            | Type   | Description                                               |
 | ---------------- | ------ | --------------------------------------------------------- |
-| `entity_type`    | string | Entity type this form operates on (must exist in metamodel) |
+| `entity_type`    | string | Entity type this form operates on (must exist in schema) |
 | `title`          | string | Form heading                                              |
 | `description`    | string | Help text shown below the heading (Markdown)              |
 | `mode`           | string | `"edit"` for edit forms (omit for create forms)           |
@@ -804,7 +804,7 @@ Each entry in `fields:` configures one property input:
 
 | Field         | Type              | Description                                                    |
 | ------------- | ----------------- | -------------------------------------------------------------- |
-| `property`    | string            | Property name from the metamodel                               |
+| `property`    | string            | Property name from the schema                               |
 | `label`       | string            | Display label (defaults to property name)                      |
 | `placeholder` | string            | Placeholder text for empty inputs                              |
 | `help`        | string            | Help text shown below the field (Markdown)                     |
@@ -882,7 +882,7 @@ forms:
 > **Labels are authored, never derived.** When `label` is omitted the raw
 > property name is displayed — rela never converts `laatste_contact` into
 > `Laatste Contact`. Any such conversion would encode an English orthographic
-> convention (word splitting, capitalization) into a metamodel that is
+> convention (word splitting, capitalization) into a schema that is
 > deliberately language-neutral, and it is wrong for most languages. Write the
 > label you want, in your project's own language. The same rule applies to list
 > column headers, relation field labels, view-section fields, and Lua flow
@@ -1000,7 +1000,7 @@ Create, and the entity is saved with its file. Two details are worth knowing:
   again, since the form that held them is gone by then.
 
 A `file` property with `display: {image: true}` in `schema.yaml` is an image
-(see "Image" under Display formats in the metamodel guide). Its form control
+(see "Image" under Display formats in the schema guide). Its form control
 shows a larger preview with replace and remove actions and offers only image
 files, and the entity page shows the image as a preview. In a list, name the
 property as an ordinary column and it shows as a small thumbnail:
@@ -1093,7 +1093,7 @@ searchable pickers) always take the full row, so a narrow one would break them.
 | `datetime` | Date + time picker                               | Datetime properties            |
 | `checkbox` | Toggle checkbox                                  | Boolean properties             |
 
-When no widget is specified, the system auto-detects from the property's type in the metamodel:
+When no widget is specified, the system auto-detects from the property's type in the schema:
 enum types render as a `<select>`, booleans as checkboxes, dates as date pickers, `datetime`
 properties as date+time pickers, and everything else as text inputs.
 
@@ -1158,7 +1158,7 @@ instant, so this only affects hand-authored midnight values.
 ### ID Controls on Create Forms
 
 Create forms adapt to the entity type's `id_type` and `id_prefix` / `id_prefixes`
-configuration in the metamodel. The user-facing UI is generated automatically —
+configuration in the schema. The user-facing UI is generated automatically —
 no extra form configuration is required.
 
 - **Single-prefix types** (`id_prefix: "TKT-"`): no extra controls. The form
@@ -1184,7 +1184,7 @@ notes.
 The created entity's ID is named in a confirmation toast, since you are not
 taken to it.
 
-The reset is **clean**: every field goes back to its metamodel default, its
+The reset is **clean**: every field goes back to its schema default, its
 form-level `default`, and any `prop.*` / `rel.*` / `link_*` pre-fill in the URL
 (those survive because the action does not navigate, so the query string is
 unchanged). The body/content is always cleared.
@@ -1243,7 +1243,7 @@ Each entry in `relations:` configures a relation picker:
 
 | Field          | Type   | Description                                                    |
 | -------------- | ------ | -------------------------------------------------------------- |
-| `relation`     | string | Relation type name from the metamodel                          |
+| `relation`     | string | Relation type name from the schema                          |
 | `direction`    | string | `"outgoing"` or `"incoming"` — inferred when omitted; required for self-referencing relations (see below) |
 | `target_type`  | string | Entity type of the related entity                              |
 | `label`        | string | Display label                                                  |
@@ -1262,7 +1262,7 @@ Each entry in `relations:` configures a relation picker:
 | `cards`        | Card-based UI with inline property editing (auto-selected when relation has properties or content) |
 | `search`       | Type-ahead search field for large entity sets                |
 
-Widget is auto-detected based on metamodel: if the relation type has `properties` or `content: true` defined,
+Widget is auto-detected based on schema: if the relation type has `properties` or `content: true` defined,
 the UI uses `cards`. Otherwise, cardinality determines `select` vs `multi-select`.
 
 **Inline creation:** A `+ New <Type>` button appears in the relation widget when you need to link
@@ -1326,7 +1326,7 @@ The same rule applies to **every** surface that takes a `direction:`:
 > deliberately leaves self-referencing ones alone, and `rela validate` lists
 > those for you to decide.
 
-Relation types are directional in the metamodel: `implements` goes from `task` to `feature`.
+Relation types are directional in the schema: `implements` goes from `task` to `feature`.
 Often you want to show the *inbound* side on the opposite entity's form — on the feature form,
 "which tasks implement me?". Use `direction: incoming` to render a reverse widget:
 
@@ -1353,7 +1353,7 @@ When `direction: incoming` is set:
   offers one candidate per face you may write. A new link names that face (`POL-1@draft`).
   See [Content States](content-states.md#how-a-write-finds-its-face).
 - Grouped responses from `GET /api/v1/{plural}/{id}/relations` surface incoming edges under
-  the relation's `inverse:` name (see [metamodel.md](metamodel.md#inverse-relations)), e.g.
+  the relation's `inverse:` name (see [schema.md](schema.md#inverse-relations)), e.g.
   `blocks` → `blockedBy`.
 
 All form widgets (`select`, `multi-select`, `search`, `cards`) honor `direction: incoming`.
@@ -1368,7 +1368,7 @@ widgets — e.g. `"Blocked by"`.
 
 ### Relation Properties
 
-When a relation type has `properties` defined in the metamodel, the `cards` widget is automatically
+When a relation type has `properties` defined in the schema, the `cards` widget is automatically
 used and you can configure which properties are editable in the form:
 
 ```yaml
@@ -1377,7 +1377,7 @@ relations:
     direction: outgoing
     target_type: ticket
     label: "Blocks"
-    # widget: cards  (auto-selected because 'blocks' has properties in metamodel)
+    # widget: cards  (auto-selected because 'blocks' has properties in schema)
     properties:
       - property: reason
         label: "Block Reason"
@@ -1394,7 +1394,7 @@ relations:
 ### Help Modal
 
 Every form displays a help icon (?) next to the title. Clicking it opens a modal with
-documentation for the entity type, pulled from the metamodel:
+documentation for the entity type, pulled from the schema:
 
 - **Entity description**: The `description` field from the entity definition (supports markdown)
 - **Properties**: All properties with their types and descriptions
@@ -1404,7 +1404,7 @@ documentation for the entity type, pulled from the metamodel:
 Relations with minimum cardinality >= 1 are marked as "required" in the help modal, indicating
 that at least one relation of that type must be created.
 
-To populate the help modal, add descriptions to your metamodel:
+To populate the help modal, add descriptions to your schema:
 
 ```yaml
 entities:
@@ -2488,7 +2488,7 @@ caller can only select among views you have declared.
 A condition may use `related(...)` to filter on related entities, for example
 `related(entity, 'implementedBy', { status = 'open' })`. It answers each
 traversal once per page, and only entities the reader may see count. See
-[Where `related(...)` works](metamodel.md#where-related-works).
+[Where `related(...)` works](schema.md#where-related-works).
 
 A board takes `condition:` the same way. The board names itself with
 `?kanban_id=<id>` on its read, and the server applies the condition as it does
@@ -2528,7 +2528,7 @@ falls back to showing every row. Other lists keep their conditions.
 
 `condition:` is a Lua expression subset (the same language as a trigger's
 `when:` and next-action `condition:` — see
-[metamodel.md](metamodel.md)). `filters:` is the filter DSL. They sit next to
+[schema.md](schema.md)). `filters:` is the filter DSL. They sit next to
 each other in the same block and **three differences will bite you**:
 
 | | `filters:` | `condition:` |
@@ -2625,7 +2625,7 @@ scheduler `for_each`, validation `where:`, and the CLI `--filter` and
 
 `today()`, `now()`, `days_between()`, `date_add()`, `rrule_next()`, `match()`,
 `regex()`, `contains()`, `len()`. Signatures are in
-[metamodel.md](metamodel.md).
+[schema.md](schema.md).
 
 A condition is evaluated for the signed-in principal, so it may also use
 `current_user.id`, `is_current_user(entity.owner)` and
@@ -2638,7 +2638,7 @@ condition: "is_current_user(entity.assignee) or entity.assignee == nil"
 
 When the owner is a relation rather than a property, use `related()` with the
 relation's inverse id, as described under
-[Scoping by a relation](metamodel.md#scoping-by-a-relation-related):
+[Scoping by a relation](schema.md#scoping-by-a-relation-related):
 
 ```yaml
 condition: "related(entity, 'heeft_verantwoordelijke', { id = current_user.id })"
@@ -2666,7 +2666,7 @@ lists:
 ```
 
 The scopes themselves are declared per entity type — see
-[Query Scopes](metamodel.md#query-scopes) in the Metamodel Reference for the
+[Query Scopes](schema.md#query-scopes) in the Schema Reference for the
 expression language, the implicit `all`, and the rules about identity. Three
 things matter from this side:
 
@@ -2782,8 +2782,7 @@ Rules:
 - Operator suffixes (`[lte]`, `[gt]`, `[contains]`, `[in]`, …) follow the same
   names as the REST API operators. The full list is `eq`, `ne`, `contains`,
   `in`, `lt`, `lte`, `gt`, `gte` — see the ["Static Filters"](#static-filters)
-  section above and the `applyV1Filters` source in
-  `internal/dataentry/api_v1.go` for semantics.
+  section above for semantics.
 - Unknown operators (typos like `[equals]`) and malformed filter keys
   **reject the request with HTTP 400** (`invalid_filter`, naming the bad
   operator). The earlier skip-with-a-warning behavior still returned the
@@ -2851,7 +2850,7 @@ On the PostgreSQL backend a sorted list page is served straight from an index
 when the sort keys are string-shaped properties, including enum keys (see the
 PostgreSQL guide on derived list indexes).
 
-If no sort is configured, the list falls back to the entity type's `default_sort` from the metamodel,
+If no sort is configured, the list falls back to the entity type's `default_sort` from the schema,
 or sorts by ID ascending.
 
 The search bar also supports `sort:` clauses (see [Query Syntax](#query-syntax) below).
@@ -3265,7 +3264,7 @@ where: "type = function"     # Only function entities
 where: "type != component"   # Everything except components
 ```
 
-Regular properties use metamodel-aware matching:
+Regular properties use schema-aware matching:
 
 ```yaml
 where: "status = active"     # Match status property
@@ -3779,7 +3778,7 @@ list of label and value. Each entry takes:
 | `emphasis` | bool   | Optional. Marks the line that matters most, such as the total. |
 
 The values are not summed on the page. Use a `rollup:` property on the entry
-type when a total is computed from the rows (see the metamodel guide). After a
+type when a total is computed from the rows (see the schema guide). After a
 cell in a section with totals saves, the page reloads the view, so a roll-up
 shows its new value. A total the reader may not see, or one that is not set,
 is left out rather than shown as zero. `totals:` is valid on `display: table`
@@ -3847,7 +3846,7 @@ fields:
 
 `url` edits the value in a text input with the URL keyboard, and shows it as
 a link. It is the default for a string with `display: {link: true}` in
-`schema.yaml` (see the metamodel guide). Prefer that setting: it applies on
+`schema.yaml` (see the schema guide). Prefer that setting: it applies on
 every surface. `widget: url` applies only where a field override applies,
 which is a form or an inline-edit section (`render: input`).
 
@@ -3893,7 +3892,7 @@ smaller collections. **`list`** is the most compact.
 `related` shows each entity as one line: the title, then the section's
 `fields` as plain text at the end of the line. It suits records that belong to
 the entry, such as owned subtasks (see "Owned Items" in
-[metamodel.md](metamodel.md)).
+[schema.md](schema.md)).
 
 ```yaml
 views:
@@ -4117,7 +4116,7 @@ entity_views:
 ```
 
 A property outside the list is not blanked; it takes its normal default from
-the metamodel or the template. Omit the `duplicate:` block to carry everything;
+the schema or the template. Omit the `duplicate:` block to carry everything;
 an empty `properties:` list is refused at load, because omitting the block is
 already how a type opts out of narrowing.
 
@@ -4174,7 +4173,7 @@ configured conversion by name and cannot supply its own field or relation map.
 
 The conversion changes the entity type and id, while preserving comments,
 history lineage and aliases for old links. It reuses the rename history and
-reference rewriting behavior. See [conversion definitions](metamodel.md#declaring-entity-conversions)
+reference rewriting behavior. See [conversion definitions](schema.md#declaring-entity-conversions)
 for the operator mapping syntax and face limitations.
 
 After the preview passes, the form shows where each face's comments go. Comments
@@ -4476,7 +4475,7 @@ dashboard:
 
 - An enum axis shows every declared value, in declared order, even when no row
   has it.
-- An integer axis with a [declared range](metamodel.md#integer-ranges-min-and-max)
+- An integer axis with a [declared range](schema.md#integer-ranges-min-and-max)
   (`min:` and `max:` in the schema) shows every value in that range, even when
   no row has it. A range wider than 50 values is a configuration error.
 - An integer axis without a declared range shows every whole number from the
@@ -4515,7 +4514,7 @@ dashboard:
 
 ### Ratio cards (`display: ratio`)
 
-A ratio shows how many of the list's rows a [query scope](metamodel.md#query-scopes)
+A ratio shows how many of the list's rows a [query scope](schema.md#query-scopes)
 admits, as `matched / total (pct)`. `match:` names the scope on the list's
 entity type; `all` is refused, because it would always read 100%. Add
 `group_by:` to show the ratio for each value of a property.
@@ -4548,7 +4547,7 @@ dashboard:
   average shows at least two digits after the point.
 - `min` and `max` take an `integer`, `decimal`, `date` or `datetime`
   property, and pick the value the list's sort puts first or last.
-- The property can be a [roll-up](metamodel.md#roll-up-properties).
+- The property can be a [roll-up](schema.md#roll-up-properties).
 - A row without a value is left out. A row whose value is hidden from the
   viewer is left out too, and the card says that some values are hidden.
 
@@ -5033,7 +5032,7 @@ next_actions:
 
 That is the shape `query` alone cannot express: "how long has this been
 sitting?" needs date arithmetic, which needs the property's declared type from
-the metamodel, which the search syntax does not consult.
+the schema, which the search syntax does not consult.
 
 **Do not put an expression in `query`.** The two syntaxes overlap without
 erroring, so `query: "days_between(entity.due, today()) <= 7"` is not rejected
@@ -5059,7 +5058,7 @@ Rules worth knowing:
 - **Not available on a `count` source** — there is no entity to test.
 - **`related(...)` is allowed**, as in a list condition. It is answered once
   per source, and only entities the reader may see count. See
-  [Where `related(...)` works](metamodel.md#where-related-works).
+  [Where `related(...)` works](schema.md#where-related-works).
 - **Not available with free text in `query`** (`type:task urgent`). Free-text
   results are capped by relevance before the condition runs, so a condition
   matching only a hit past the cut would silently never fire. Select with
@@ -5067,7 +5066,7 @@ Rules worth knowing:
 
 The available functions are the ones triggers use: `days_between`,
 `date_add`, `rrule_next`, `today`, plus `match`, `regex`, `contains` and
-`len`. See [metamodel.md](metamodel.md) for their signatures.
+`len`. See [schema.md](schema.md) for their signatures.
 
 ##### Per-user sources: `current_user`
 
@@ -5099,7 +5098,7 @@ next_actions:
 - `related(entity, 'heeft_verantwoordelijke', { id = current_user.id })` — for
   ownership held in a **relation** rather than a property: true when the walk
   reaches the current user's entity. See
-  [Matching the current user](metamodel.md#matching-the-current-user).
+  [Matching the current user](schema.md#matching-the-current-user).
 
 `current_user.id` is the user **entity id** when your ACL policy declares a
 `user_entity_type` and the signed-in principal resolves to one of its
@@ -5621,7 +5620,7 @@ was already present in configs. Set `header` directly.
 
 ### Columns
 
-By default, columns are inferred from the enum values of `column_property` in the metamodel.
+By default, columns are inferred from the enum values of `column_property` in the schema.
 To customize column order or labels, define explicit columns:
 
 ```yaml
@@ -5761,7 +5760,7 @@ kanbans:
 With two cards worth 3500 and 8000, the column shows "Deals: 2" and
 "Totaal: € 11.500". The euro sign comes from the property, not from the
 board: `value` has `display: {currency: EUR}` in `schema.yaml` (see
-[Display formats](metamodel.md#display-formats)).
+[Display formats](schema.md#display-formats)).
 
 | Key        | Type   | Description |
 |------------|--------|-------------|
@@ -5824,7 +5823,7 @@ kanbans:
 | `value` | string | Enum value that maps to this swimlane            |
 | `label` | string | Display label (defaults to the raw enum value)    |
 
-Without explicit swimlanes, values are inferred from the metamodel. Entities whose swimlane
+Without explicit swimlanes, values are inferred from the schema. Entities whose swimlane
 property value is not in the list are hidden.
 
 #### Cell colours
@@ -5894,7 +5893,7 @@ Card fields use the same styling as lists — enum values are displayed with col
 A card field for a property with a display format, such as
 `display: {currency: EUR}`, shows the value in that format, such as
 "€ 3.500,00" in a Dutch browser. See
-[Display formats](metamodel.md#display-formats).
+[Display formats](schema.md#display-formats).
 
 #### Counts on cards
 
@@ -7365,7 +7364,7 @@ pages:
 
 ### Rows in relation order
 
-When a tab's relation is [orderable](metamodel.md#ordered-relations-orderable)
+When a tab's relation is [orderable](schema.md#ordered-relations-orderable)
 on the tab's side, the tab shows its rows in the order of the page entity's
 edges. An `outgoing` tab shows the entities the page entity links to, in
 `_order_out` order. An `incoming` tab shows the entities that link to the page
@@ -7693,10 +7692,10 @@ The menu takes its data from three places:
 
 ```yaml
 account:
-  sign_out: /pratique/auth/logout
-  account: /pratique/admin/account
-  switch_org: /pratique/auth/select-tenant
-  admin: { url: /pratique/admin/, role: org-admin }
+  sign_out: /auth/logout
+  account: /admin/account
+  switch_org: /auth/select-tenant
+  admin: { url: /admin/, role: org-admin }
   avatar_property: photo
 ```
 
@@ -7741,14 +7740,14 @@ who types the URL gets whatever the proxy allows.
 
 ### Examples
 
-Pratique, mounted under a prefix such as `/pratique`:
+An OIDC identity proxy that serves its own pages on the same site:
 
 ```yaml
 account:
-  sign_out: /pratique/auth/logout          # a GET confirmation page
-  account: /pratique/admin/account
-  switch_org: /pratique/auth/select-tenant
-  admin: { url: /pratique/admin/, role: org-admin }
+  sign_out: /auth/logout          # a GET confirmation page
+  account: /admin/account
+  switch_org: /auth/select-tenant
+  admin: { url: /admin/, role: org-admin }
 ```
 
 oauth2-proxy has a sign-out page and no account or org pages:
@@ -7802,8 +7801,8 @@ user making the request:
   "roles": ["editor"],
   "person": {"type": "person", "id": "PERS-ABC123", "title": "Ada Lovelace",
              "avatar": "/api/v1/persons/PERS-ABC123/_attachments/photo/ada.png"},
-  "links": {"sign_out": "/pratique/auth/logout", "account": "/pratique/admin/account",
-            "switch_org": "/pratique/auth/select-tenant", "admin": "/pratique/admin/"}
+  "links": {"sign_out": "/auth/logout", "account": "/admin/account",
+            "switch_org": "/auth/select-tenant", "admin": "/admin/"}
 }
 ```
 
@@ -8360,8 +8359,8 @@ deliberately, as above.
 - `capabilities:` is unaffected. A request-scoped action with no
   `capabilities:` block still gets no `http`, no `ai`, no secrets and no
   `write_file`.
-- Producer **authentication** is not rela's job. The proxy in front (oauth2-proxy,
-  Pratique) terminates it and hands rela an ACL-bounded request.
+- Producer **authentication** is not rela's job. The proxy in front (such as oauth2-proxy)
+  terminates it and hands rela an ACL-bounded request.
 - **Idempotency is the script's job.** rela offers no dedup key here. A producer
   that retries will invoke the script twice, and the quiet failure mode is a
   notification appended to an incident body twice — match on a stable field from
@@ -8581,10 +8580,10 @@ free-text value starts unticked. Applying one creates the entity and then the
 relation, as the user, so the user needs the create grant for the type.
 
 **What the model must answer.** rela derives a JSON schema from the outputs and
-the metamodel and asks the provider for an answer in that shape. An enum
+the schema and asks the provider for an answer in that shape. An enum
 property may only take its declared values, an integer must be in range, and a
 relation may only name a candidate. rela checks the answer itself as well,
-because not every provider enforces the schema, and applies the metamodel's
+because not every provider enforces the schema, and applies the schema's
 own value rules, such as a decimal's scale. An answer that breaks a rule is
 refused with an error that names the property, and no change from it is
 proposed.
@@ -8800,11 +8799,11 @@ list shortcut (edit); pick a key other than j, k, o, e, n, h, l
 ### Validation Rules
 
 - Action IDs must match `^[a-z0-9_-]{1,64}$`
-- `set` properties must exist in the entity type's metamodel
+- `set` properties must exist in the entity type's schema
 - `script` paths must end in `.lua` and be local paths (no `..` or absolute paths)
 - Keys must be unique within a list (no two actions on the same list can share a key)
 - `allow_acl_bypass` must be `write`, and needs `script`, `permission` and a non-empty `elevated_updates`
-- `elevated_updates` types and properties must exist in the metamodel; see
+- `elevated_updates` types and properties must exist in the schema; see
   [Elevated updates](#elevated-updates) for the property kinds it refuses
 - An `llm` action needs `permission`, a `prompt`, and `available_on` with exactly
   one entity type without faces; see [AI actions](#ai-actions-llm) for the
@@ -8899,7 +8898,7 @@ because that action would fail on every item.
 ### Declared piles
 
 The schema can declare piles that every user has, such as Favorites and
-Notifications (see Declared Piles in the metamodel guide). These piles differ
+Notifications (see Declared Piles in the schema guide). These piles differ
 from the ones users make:
 
 - They appear in the sidebar in a group of their own, above the Piles group,
@@ -9108,7 +9107,7 @@ in order: the field's own `label:`, the **relation type's label** from
 `- relation: belongs-to` renders "belongs to: Apollo" when the relation
 declares `label: belongs to`.
 
-Properties have no authored label in the metamodel, so `- property: assignee`
+Properties have no authored label in the schema, so `- property: assignee`
 renders "assignee: Alex". The UI does not title-case identifiers — labels are
 authored, never derived — so write `label: "Assignee"` if you want one.
 
@@ -9911,7 +9910,7 @@ overrides:
 
 The Settings page is accessible from the sidebar (gear icon at the bottom). It has three sections:
 
-**Property Defaults** — Set default values for any property defined in the metamodel. The widget
+**Property Defaults** — Set default values for any property defined in the schema. The widget
 type (text input, dropdown, date picker, etc.) matches the property's type. For enum/custom types,
 a dropdown shows the allowed values.
 
@@ -9941,7 +9940,7 @@ When creating a new entity, default values are resolved in this order (highest p
 1. **Entity-type override** from user defaults (e.g., ticket-specific override)
 2. **Global user default** (e.g., `assignee: alice`)
 3. **Form-level default** (from `data-entry.yaml`, e.g., `default: medium`)
-4. **Metamodel default** (from `schema.yaml` type definition)
+4. **Schema default** (from `schema.yaml` type definition)
 
 User defaults never override values explicitly set by the user in the form.
 
@@ -10268,7 +10267,7 @@ back on the document after submitting the form. See "Links in rendered
 documents" below.
 
 Both kinds carry an **Export as ...** entry in the header's more menu (the
-ellipsis button) when the metamodel registers any `transforms:`, converting the
+ellipsis button) when the schema registers any `transforms:`, converting the
 document's markdown to PDF/DOCX/etc. Export is gated exactly like the render — same checks, same order — so a
 document you may view is one you may export. Documents using a `command:` renderer are not
 exportable. See [View Export & Transforms](transforms.md#exporting-a-document).
@@ -10364,7 +10363,7 @@ Rules:
 - **No disk caching.** Command renders cache on the entry entity's hash, and
   there is no entry entity here. Use `rela.cache.memoize` inside the script.
 - **SSE live-reload re-renders on any entity change**, since the document
-  declares no dependencies. Until `rela.document.depends_on` lands (TKT-E1FO1),
+  declares no dependencies. Until `rela.document.depends_on` lands,
   the Refresh button is the reliable way to update a stale report.
 
 ### Gating a document
@@ -10580,7 +10579,7 @@ end
 ```
 
 Lua renders bypass the disk cache. In-process caching is available through
-`rela.cache` (see [Lua Scripting → Cache](GUIDE-lua-scripting.md#cache) for
+`rela.cache` (see [Lua Scripting → Cache](lua-scripting.md#cache) for
 the full API). Memoized work is shared across HTTP requests within the
 lifetime of the `rela-server` process. The cache namespace is the script
 path, not the document's config key — shared helper scripts intentionally
@@ -10692,7 +10691,7 @@ rela.url.form_edit("full_ticket", ticket)
 -- → "/form/full_ticket/TKT-001"
 
 -- Create a new ticket pre-filled with relations and properties. Relation
--- and property names are taken from the metamodel; the helper adds the
+-- and property names are taken from the schema; the helper adds the
 -- "rel." / "prop." prefixes the form expects.
 rela.url.form_create("create_ticket", {
   relations  = {parent = ticket.id, assignee = "actor-me"},
@@ -10728,7 +10727,7 @@ maps to a query-param convention the create form reads on mount:
 The form applies these defaults only on initial mount; the user can
 still edit or clear each field before submitting. Multiple values for
 the same relation accumulate (call `form_create` with a list-shaped
-value only if the metamodel permits multi-target for that relation).
+value only if the schema permits multi-target for that relation).
 
 ```lua
 -- A "+ Add sub-ticket" link that pre-selects the parent and puts the new
@@ -10740,7 +10739,7 @@ rela.url.form_create("create_ticket", {
 ```
 
 Defaults set via link query string are overlaid on top of the project's
-`.rela/user-defaults.yaml` and metamodel-level defaults; the order is
+`.rela/user-defaults.yaml` and schema-level defaults; the order is
 covered in the **User defaults** section earlier in this guide.
 
 ### Caching and live-reload
@@ -10753,11 +10752,11 @@ covered in the **User defaults** section earlier in this guide.
 - **SSE live-reload** refreshes a document when the entry entity changes.
   Multi-entity composition (a script that walks 20 related tickets) will
   only re-render when the **entry** entity changes, not the walked ones.
-  The refresh button in the UI is the escape hatch. A follow-up ticket
-  (TKT-E1FO1) tracks the fix for explicit dependency tracking.
+  The refresh button in the UI is the escape hatch. Explicit dependency
+  tracking is planned.
 - **Standalone documents** have no entry entity, so neither the disk cache nor
   entry-scoped reload applies. They are script-only (use `rela.cache.memoize`),
-  and the same TKT-E1FO1 limitation applies more broadly: a standalone report
+  and the same limitation applies more broadly: a standalone report
   is refreshed on demand.
 
 ### Security notes
@@ -11150,7 +11149,7 @@ promise-based, closed set of methods that forward to the REST API over the
 
 | Method | REST operation |
 |---|---|
-| `rela.schema()` / `rela.config()` | metamodel + data-entry config |
+| `rela.schema()` / `rela.config()` | schema + data-entry config |
 | `rela.list({type, params})` | list entities of a type |
 | `rela.get({type, id, params})` | fetch one entity |
 | `rela.search({query, type, page?})` | search; one page of at most 1000 rows, `meta.has_more` says a later `page` holds more |
@@ -11229,7 +11228,7 @@ review as any other code.
 If your schema declares faces and worlds, every read in the web app and the
 HTTP API happens in a **world**: a declared rule that picks one face of each
 entity, or leaves the entity out. The
-[Metamodel Reference](metamodel.md#content-states-and-worlds) lists the schema
+[Schema Reference](schema.md#content-states-and-worlds) lists the schema
 keys, and the guide
 [How To Publish Content with Faces and Worlds](content-states.md) walks through
 a complete setup. This section covers what the web app and the API do with a
@@ -11241,7 +11240,7 @@ A project that declares no worlds is unaffected by everything below.
 
 A request whose URL carries no `?world=` lands in the world named by the
 top-level `default_world:` key in `schema.yaml` (see
-[Metamodel](metamodel.md#the-default_world-key)):
+[Schema](schema.md#the-default_world-key)):
 
 ```yaml
 default_world: published
@@ -11281,7 +11280,7 @@ app:
 Any other value fails the load. Unknown keys in `app:` are ignored, so check
 the spelling. The switcher shows each world's `label:` from `schema.yaml` and
 leaves out worlds with `hidden: true` (see
-[Metamodel](metamodel.md#declaring-worlds)). Two or three visible worlds render as a row
+[Schema](schema.md#declaring-worlds)). Two or three visible worlds render as a row
 of links, more as a select. The setting is presentation only: it changes no
 read grant.
 
@@ -11576,7 +11575,7 @@ pair per face, saying where its comments and history go.
 ### Converting a task item
 
 The entity response carries `_task_item_conversions`: one offer per
-[task-item recipe](metamodel.md#declaring-task-item-conversions) declared for
+[task-item recipe](schema.md#declaring-task-item-conversions) declared for
 the entity's type, with `name`, `label`, the target type `to`, the `item` mode
 (`link` or `remove`), and whether the caller may run it (`allowed`, with a
 `reason` when not). The field is absent when the type has no recipes. The body

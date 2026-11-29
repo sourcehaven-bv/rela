@@ -36,20 +36,14 @@ served only to an authenticated caller, like every `/api/` path.
 
 A production rela-server sits behind an authenticating proxy that turns the
 caller's OAuth access token into the signed assertion rela verifies. The
-example uses Pratique, which accepts a bearer token on any path. The steps
-are the same for any proxy that does this.
+proxy must accept a bearer token on any path and act as an OAuth
+authorization server for restish. The example paths below are
+placeholders; use the ones your proxy documents.
 
-1. Register a client with the proxy. Pratique supports dynamic client
-   registration; the redirect URI must be the one restish listens on:
-
-   ```sh
-   curl -s https://rela.example/__pratique/oauth/register \
-     -H 'Content-Type: application/json' \
-     -d '{"client_name":"restish","redirect_uris":["http://localhost:8484/"]}'
-   ```
-
-   Keep the returned `client_id`. Sign in within an hour, or Pratique
-   discards the unclaimed registration.
+1. Register an OAuth client for restish with the proxy, through its admin
+   UI or dynamic client registration. The redirect URI must be the one
+   restish listens on, `http://localhost:8484/`. Keep the returned
+   `client_id`.
 
 2. Add the API to restish's configuration (`~/.config/restish/restish.json`
    on Linux; run `restish api edit` to open it):
@@ -64,8 +58,8 @@ are the same for any proxy that does this.
              "name": "oauth-authorization-code",
              "params": {
                "client_id": "dcr_…",
-               "authorize_url": "https://rela.example/__pratique/oauth/authorize",
-               "token_url": "https://rela.example/__pratique/oauth/token"
+               "authorize_url": "https://rela.example/oauth/authorize",
+               "token_url": "https://rela.example/oauth/token"
              }
            }
          }

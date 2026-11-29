@@ -1,8 +1,6 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
-
 # Tutorial: Hybrid Project Management with Rela
 
-This comprehensive tutorial walks you through implementing a complete project
+This tutorial walks you through implementing a complete project
 management documentation system using rela. You'll learn how to track goals,
 features, tasks, decisions, risks, and stakeholders with full traceability
 across all project artifacts.
@@ -24,7 +22,7 @@ system with:
 ## Prerequisites
 
 - rela installed (`go install github.com/Sourcehaven-BV/rela/cmd/rela@latest`)
-- Basic familiarity with rela concepts (see [Getting Started](../getting-started.md))
+- Basic familiarity with rela concepts (see [Concepts](../concepts.md))
 
 ## Part 1: Project Setup
 
@@ -36,13 +34,19 @@ cd my-project
 rela init
 ```
 
-### Create the Project Management Metamodel
+### Create the First Schema
 
-Replace the default `schema.yaml` with this project management configuration:
+The schema describes the kinds of things you track and how they connect.
+You start small and add types as the tutorial goes on. Each part shows the
+YAML to add.
+
+Replace the default `schema.yaml` with this first version. It defines four
+types: goals, epics, features and tasks. A goal is a business outcome. An
+epic is a large body of work. A feature is one deliverable inside an epic.
+A task is a piece of work that implements a feature.
 
 ```yaml
 version: "1.0"
-iri: "https://example.org/ontology/project#"
 
 types:
   status:
@@ -56,26 +60,12 @@ types:
     values: [backlog, ready, in_progress, review, done, blocked]
     default: backlog
 
-  risk_status:
-    values: [identified, analyzing, mitigating, accepted, resolved, occurred]
-    default: identified
-
-  likelihood:
-    values: [almost_certain, likely, possible, unlikely, rare]
-
-  impact:
-    values: [severe, major, moderate, minor, negligible]
-
-  decision_status:
-    values: [proposed, evaluating, decided, superseded, reversed]
-    default: proposed
-
 entities:
-  # Strategic Layer
   goal:
     label: Goal
     aliases: [obj, okr]
-    id_patterns: ["GOAL-", "OKR-"]
+    id_prefixes: ["GOAL-", "OKR-"]
+    id_type: sequential
     properties:
       title:
         type: string
@@ -85,7 +75,7 @@ entities:
       success_criteria:
         type: string
       target_date:
-        type: string
+        type: date
       owner:
         type: string
       status:
@@ -93,11 +83,11 @@ entities:
       priority:
         type: priority
 
-  # Planning Layer
   epic:
     label: Epic
     aliases: [ep]
-    id_patterns: ["EPIC-"]
+    id_prefix: "EPIC-"
+    id_type: sequential
     properties:
       title:
         type: string
@@ -114,7 +104,8 @@ entities:
   feature:
     label: Feature
     aliases: [feat]
-    id_patterns: ["FEAT-"]
+    id_prefix: "FEAT-"
+    id_type: sequential
     properties:
       title:
         type: string
@@ -130,26 +121,11 @@ entities:
       estimate:
         type: string
 
-  milestone:
-    label: Milestone
-    aliases: [ms]
-    id_patterns: ["MS-"]
-    properties:
-      title:
-        type: string
-        required: true
-      target_date:
-        type: string
-      actual_date:
-        type: string
-      status:
-        type: status
-
-  # Execution Layer
   task:
     label: Task
     aliases: [tsk]
-    id_patterns: ["TASK-"]
+    id_prefix: "TASK-"
+    id_type: sequential
     properties:
       title:
         type: string
@@ -165,180 +141,7 @@ entities:
       actual:
         type: string
 
-  bug:
-    label: Bug
-    aliases: [bug]
-    id_patterns: ["BUG-"]
-    properties:
-      title:
-        type: string
-        required: true
-      description:
-        type: string
-      severity:
-        type: enum
-        values: [blocker, critical, major, minor, trivial]
-      found_in:
-        type: string
-      assignee:
-        type: string
-      status:
-        type: work_status
-
-  # Decision Layer
-  decision:
-    label: Decision
-    aliases: [dec]
-    id_patterns: ["DEC-"]
-    properties:
-      title:
-        type: string
-        required: true
-      context:
-        type: string
-      options_considered:
-        type: string
-      chosen_option:
-        type: string
-      rationale:
-        type: string
-      consequences:
-        type: string
-      decided_by:
-        type: string
-      decided_date:
-        type: string
-      status:
-        type: decision_status
-
-  # Risk Layer
-  risk:
-    label: Risk
-    aliases: [rsk]
-    id_patterns: ["RISK-"]
-    properties:
-      title:
-        type: string
-        required: true
-      description:
-        type: string
-      likelihood:
-        type: likelihood
-      impact:
-        type: impact
-      exposure:
-        type: priority
-      mitigation_strategy:
-        type: string
-      contingency_plan:
-        type: string
-      owner:
-        type: string
-      status:
-        type: risk_status
-
-  issue:
-    label: Issue
-    aliases: [iss]
-    id_patterns: ["ISS-"]
-    properties:
-      title:
-        type: string
-        required: true
-      description:
-        type: string
-      impact:
-        type: string
-      resolution:
-        type: string
-      owner:
-        type: string
-      status:
-        type: enum
-        values: [open, investigating, resolving, resolved, accepted]
-      raised_date:
-        type: string
-      resolved_date:
-        type: string
-
-  # Stakeholder Layer
-  stakeholder:
-    label: Stakeholder
-    aliases: [stk]
-    id_patterns: ["STK-"]
-    properties:
-      name:
-        type: string
-        required: true
-      role:
-        type: string
-      organization:
-        type: string
-      influence:
-        type: enum
-        values: [high, medium, low]
-      interest:
-        type: enum
-        values: [high, medium, low]
-      communication_preference:
-        type: string
-      engagement_approach:
-        type: string
-
-  # Knowledge Layer
-  meeting:
-    label: Meeting
-    aliases: [mtg]
-    id_patterns: ["MTG-"]
-    properties:
-      title:
-        type: string
-        required: true
-      date:
-        type: string
-      attendees:
-        type: string
-      meeting_type:
-        type: enum
-        values:
-          [standup, planning, review, retrospective, steering, workshop, ad_hoc]
-
-  retrospective:
-    label: Retrospective
-    aliases: [retro]
-    id_patterns: ["RETRO-"]
-    properties:
-      title:
-        type: string
-        required: true
-      date:
-        type: string
-      what_went_well:
-        type: string
-      what_needs_improvement:
-        type: string
-      team:
-        type: string
-
-  improvement:
-    label: Improvement
-    aliases: [imp]
-    id_patterns: ["IMP-"]
-    properties:
-      title:
-        type: string
-        required: true
-      description:
-        type: string
-      owner:
-        type: string
-      status:
-        type: work_status
-      expected_benefit:
-        type: string
-
 relations:
-  # Goal decomposition
   contributesTo:
     label: contributes to
     description: Lower-level items contribute to higher-level goals
@@ -353,7 +156,6 @@ relations:
     to: [epic]
     inverse: contains
 
-  # Task relationships
   implementedBy:
     label: implemented by
     description: A feature is implemented by tasks
@@ -368,143 +170,57 @@ relations:
     to: [task]
     inverse: hasSubtask
 
-  fixes:
-    label: fixes
-    description: A task fixes a bug
-    from: [task]
-    to: [bug]
-    inverse: fixedBy
-
-  # Dependency relationships
-  blockedBy:
-    label: blocked by
-    description: Work is blocked by other work or issues
-    from: [task, feature, epic]
-    to: [task, feature, issue, risk]
-    inverse: blocks
-
   dependsOn:
     label: depends on
     description: Work depends on other work being completed
     from: [task, feature, epic]
     to: [task, feature]
     inverse: dependencyOf
-
-  # Milestone relationships
-  targetedFor:
-    label: targeted for
-    description: Work is targeted for a milestone
-    from: [feature, epic]
-    to: [milestone]
-    inverse: includes
-
-  # Decision relationships
-  affects:
-    label: affects
-    description: A decision affects work items
-    from: [decision]
-    to: [feature, epic, task]
-    inverse: affectedBy
-
-  decidedIn:
-    label: decided in
-    description: A decision was made in a meeting
-    from: [decision]
-    to: [meeting]
-    inverse: produced
-
-  supersedes:
-    label: supersedes
-    description: A decision supersedes a previous decision
-    from: [decision]
-    to: [decision]
-    inverse: supersededBy
-
-  # Risk relationships
-  threatens:
-    label: threatens
-    description: A risk threatens a goal, feature, or milestone
-    from: [risk]
-    to: [goal, feature, milestone]
-    inverse: threatenedBy
-
-  mitigatedBy:
-    label: mitigated by
-    description: A risk is mitigated by a task or decision
-    from: [risk]
-    to: [task, decision]
-    inverse: mitigates
-
-  becameIssue:
-    label: became issue
-    description: A risk materialized into an issue
-    from: [risk]
-    to: [issue]
-    inverse: originatedFrom
-
-  # Issue relationships
-  resolvedBy:
-    label: resolved by
-    description: An issue is resolved by a task or decision
-    from: [issue]
-    to: [task, decision]
-    inverse: resolves
-
-  # Stakeholder relationships
-  ownedBy:
-    label: owned by
-    description: A goal or feature is owned by a stakeholder
-    from: [goal, feature, epic]
-    to: [stakeholder]
-    max_incoming: 1
-    inverse: owns
-
-  interestedIn:
-    label: interested in
-    description: A stakeholder is interested in items
-    from: [stakeholder]
-    to: [goal, feature, milestone]
-    inverse: hasStakeholder
-
-  consulted:
-    label: consulted
-    description: A stakeholder was consulted for a decision
-    from: [decision]
-    to: [stakeholder]
-    inverse: consultedFor
-
-  # Meeting relationships
-  attended:
-    label: attended
-    description: A stakeholder attended a meeting
-    from: [stakeholder]
-    to: [meeting]
-    inverse: attendedBy
-
-  discussed:
-    label: discussed
-    description: A meeting discussed items
-    from: [meeting]
-    to: [feature, risk, issue, decision]
-    inverse: discussedIn
-
-  # Retrospective relationships
-  produces:
-    label: produces
-    description: A retrospective produces improvements
-    from: [retrospective]
-    to: [improvement]
-    inverse: identifiedIn
-
-  improvesProcess:
-    label: improves process
-    description: An improvement enhances how we work
-    from: [improvement]
-    to: [goal]
-    inverse: improvedBy
 ```
 
-Save this as `schema.yaml` in your project root.
+The `types:` section defines enums, which are fixed lists of values. A
+property such as `status: { type: work_status }` only accepts a value from
+that list. A `date` property only accepts a date in the ISO format
+`YYYY-MM-DD`, such as `2024-12-31`.
+
+In the finished schema, a feature connects to these types:
+
+```mermaid
+graph LR
+    n0["feature"]
+    n1["decision"]
+    n2["task"]
+    n3["issue"]
+    n4["risk"]
+    n5["epic"]
+    n6["goal"]
+    n7["meeting"]
+    n8["stakeholder"]
+    n9["milestone"]
+    n1 -->|"affects"| n0
+    n0 -->|"blockedBy"| n2
+    n0 -->|"blockedBy"| n0
+    n0 -->|"blockedBy"| n3
+    n0 -->|"blockedBy"| n4
+    n2 -->|"blockedBy"| n0
+    n5 -->|"blockedBy"| n0
+    n0 -->|"contributesTo"| n6
+    n0 -->|"dependsOn"| n2
+    n0 -->|"dependsOn"| n0
+    n2 -->|"dependsOn"| n0
+    n5 -->|"dependsOn"| n0
+    n7 -->|"discussed"| n0
+    n0 -->|"implementedBy"| n2
+    n8 -->|"interestedIn"| n0
+    n0 -->|"ownedBy"| n8
+    n0 -->|"partOfEpic"| n5
+    n0 -->|"targetedFor"| n9
+    n4 -->|"threatens"| n0
+```
+
+Tasks, features and epics share one workflow:
+
+`backlog` (default) · `ready` · `in_progress` · `review` · `done` · `blocked`
 
 ## Part 2: Setting Up Strategic Goals
 
@@ -523,7 +239,7 @@ This creates `entities/goals/GOAL-001.md`. Let's add more detail:
 rela update GOAL-001 \
   -P "description=Reduce churn and increase repeat purchases through improved user experience" \
   -P "success_criteria=Customer retention rate improves from 45% to 60% YoY" \
-  -P "target_date=2024-Q4" \
+  -P "target_date=2024-12-31" \
   -P "priority=critical" \
   -P "status=active"
 ```
@@ -535,7 +251,7 @@ rela create goal -P title="Reduce time-to-market by 30%"
 rela update GOAL-002 \
   -P "description=Accelerate feature delivery through improved tooling and processes" \
   -P "success_criteria=Average feature cycle time drops from 6 weeks to 4 weeks" \
-  -P "target_date=2024-Q3" \
+  -P "target_date=2024-09-30" \
   -P "priority=high" \
   -P "status=active"
 
@@ -543,7 +259,7 @@ rela create goal -P title="Achieve 99.9% platform uptime"
 rela update GOAL-003 \
   -P "description=Improve reliability to support business growth" \
   -P "success_criteria=Monthly uptime consistently exceeds 99.9%" \
-  -P "target_date=2024-Q2" \
+  -P "target_date=2024-06-30" \
   -P "priority=high" \
   -P "status=active"
 ```
@@ -554,13 +270,8 @@ rela update GOAL-003 \
 rela list goal
 ```
 
-Or use the interactive TUI:
-
-```bash
-rela tui
-```
-
-Navigate to Goals to see all strategic objectives.
+You can also browse them in the web app. See
+[Part 10](#part-10-using-the-web-app).
 
 ## Part 3: Creating the Planning Layer
 
@@ -615,7 +326,7 @@ rela update FEAT-001 \
 
 rela create feature -P title="Profile Management"
 rela update FEAT-002 \
-  -P "description=Users can update profile info, preferences, and communication settings" \
+  -P "description=Users can update profile info\, preferences\, and communication settings" \
   -P "estimate=8 points" \
   -P "priority=medium" \
   -P "status=backlog"
@@ -655,6 +366,41 @@ rela link FEAT-005 partOfEpic EPIC-003
 ```
 
 ### Create Milestones
+
+A milestone is a dated checkpoint. Add the milestone type and the `targetedFor` relation to `schema.yaml`.
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  milestone:
+    label: Milestone
+    aliases: [ms]
+    id_prefix: "MS-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      target_date:
+        type: date
+      actual_date:
+        type: date
+      status:
+        type: status
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  targetedFor:
+    label: targeted for
+    description: Work is targeted for a milestone
+    from: [feature, epic]
+    to: [milestone]
+    inverse: includes
+```
+
+Then create the milestones:
 
 ```bash
 rela create milestone -P title="Phase 1: Foundation"
@@ -762,6 +508,46 @@ rela link TASK-006 dependsOn TASK-005
 
 ### Track a Bug
 
+Add the bug type and the `fixes` relation to `schema.yaml`.
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  bug:
+    label: Bug
+    aliases: [bug]
+    id_prefix: "BUG-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      severity:
+        type: enum
+        values: [blocker, critical, major, minor, trivial]
+      found_in:
+        type: string
+      assignee:
+        type: string
+      status:
+        type: work_status
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  fixes:
+    label: fixes
+    description: A task fixes a bug
+    from: [task]
+    to: [bug]
+    inverse: fixedBy
+```
+
+Then record the bug and the task that fixes it:
+
 ```bash
 rela create bug -P title="Password reset emails marked as spam"
 rela update BUG-001 \
@@ -774,7 +560,7 @@ rela update BUG-001 \
 # Create a fix task
 rela create task -P title="Fix email deliverability issues"
 rela update TASK-007 \
-  -P "description=Configure SPF, DKIM, and DMARC records" \
+  -P "description=Configure SPF\, DKIM\, and DMARC records" \
   -P "assignee=alice@example.com" \
   -P "estimate=1 day" \
   -P "status=in_progress"
@@ -786,13 +572,73 @@ rela link TASK-007 fixes BUG-001
 
 ### Record an Architectural Decision
 
+A decision records a choice, why you made it and what it changes. Add the decision type and its relations to `schema.yaml`.
+
+Add this at the end of the `types:` section:
+
+```yaml
+  decision_status:
+    values: [proposed, evaluating, decided, superseded, reversed]
+    default: proposed
+```
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  decision:
+    label: Decision
+    aliases: [dec]
+    id_prefix: "DEC-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      context:
+        type: string
+      options_considered:
+        type: string
+      chosen_option:
+        type: string
+      rationale:
+        type: string
+      consequences:
+        type: string
+      decided_by:
+        type: string
+      decided_date:
+        type: date
+      status:
+        type: decision_status
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  affects:
+    label: affects
+    description: A decision affects work items
+    from: [decision]
+    to: [feature, epic, task]
+    inverse: affectedBy
+
+  supersedes:
+    label: supersedes
+    description: A decision supersedes a previous decision
+    from: [decision]
+    to: [decision]
+    inverse: supersededBy
+```
+
+Then record the decision:
+
 ```bash
 rela create decision -P title="Use GraphQL for Mobile API"
 rela update DEC-001 \
   -P "context=Mobile app needs efficient data fetching with bandwidth constraints" \
-  -P "options_considered=1. REST API, 2. GraphQL, 3. gRPC" \
+  -P "options_considered=1. REST API\, 2. GraphQL\, 3. gRPC" \
   -P "chosen_option=GraphQL" \
-  -P "rationale=Allows mobile to request exactly needed fields, reducing bandwidth by ~40%" \
+  -P "rationale=Allows mobile to request exactly needed fields\, reducing bandwidth by ~40%" \
   -P "consequences=Team needs GraphQL training; adds complexity to backend" \
   -P "decided_by=Architecture Team" \
   -P "decided_date=2024-01-15" \
@@ -806,27 +652,15 @@ rela link DEC-001 affects FEAT-004
 rela link DEC-001 affects EPIC-002
 ```
 
-### Record Decision in a Meeting
-
-```bash
-rela create meeting -P title="Architecture Review - Mobile API"
-rela update MTG-001 \
-  -P "date=2024-01-15" \
-  -P "attendees=Alice, Bob, Charlie, Diana" \
-  -P "meeting_type=workshop"
-
-rela link DEC-001 decidedIn MTG-001
-```
-
 ### Another Decision Example
 
 ```bash
 rela create decision -P title="Adopt Kubernetes for container orchestration"
 rela update DEC-002 \
   -P "context=Need container orchestration for microservices deployment" \
-  -P "options_considered=1. Docker Swarm, 2. Kubernetes, 3. ECS" \
+  -P "options_considered=1. Docker Swarm\, 2. Kubernetes\, 3. ECS" \
   -P "chosen_option=Kubernetes (EKS)" \
-  -P "rationale=Industry standard, strong ecosystem, team has experience" \
+  -P "rationale=Industry standard\, strong ecosystem\, team has experience" \
   -P "consequences=Higher infrastructure cost; need to manage cluster" \
   -P "decided_by=Platform Team" \
   -P "decided_date=2024-01-20" \
@@ -839,6 +673,120 @@ rela link DEC-002 affects EPIC-003
 ## Part 6: Risk Management
 
 ### Identify Risks
+
+A risk is something that may go wrong. An issue is a risk that did go wrong. Add
+both types and their relations to `schema.yaml`. The `blockedBy` relation is
+added here too, because work can be blocked by a risk or an issue.
+
+Add this at the end of the `types:` section:
+
+```yaml
+  risk_status:
+    values: [identified, analyzing, mitigating, accepted, resolved, occurred]
+    default: identified
+
+  likelihood:
+    values: [almost_certain, likely, possible, unlikely, rare]
+
+  impact:
+    values: [severe, major, moderate, minor, negligible]
+```
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  risk:
+    label: Risk
+    aliases: [rsk]
+    id_prefix: "RISK-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      likelihood:
+        type: likelihood
+      impact:
+        type: impact
+      exposure:
+        type: priority
+      mitigation_strategy:
+        type: string
+      contingency_plan:
+        type: string
+      owner:
+        type: string
+      status:
+        type: risk_status
+
+  issue:
+    label: Issue
+    aliases: [iss]
+    id_prefix: "ISS-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      impact:
+        type: string
+      resolution:
+        type: string
+      owner:
+        type: string
+      status:
+        type: enum
+        values: [open, investigating, resolving, resolved, accepted]
+      raised_date:
+        type: date
+      resolved_date:
+        type: date
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  threatens:
+    label: threatens
+    description: A risk threatens a goal, epic, feature or milestone
+    from: [risk]
+    to: [goal, epic, feature, milestone]
+    inverse: threatenedBy
+
+  mitigatedBy:
+    label: mitigated by
+    description: A risk is mitigated by a task or decision
+    from: [risk]
+    to: [task, decision]
+    inverse: mitigates
+
+  becameIssue:
+    label: became issue
+    description: A risk materialized into an issue
+    from: [risk]
+    to: [issue]
+    inverse: originatedFrom
+
+  resolvedBy:
+    label: resolved by
+    description: An issue is resolved by a task or decision
+    from: [issue]
+    to: [task, decision]
+    inverse: resolves
+
+  blockedBy:
+    label: blocked by
+    description: Work is blocked by other work or issues
+    from: [task, feature, epic]
+    to: [task, feature, issue, risk]
+    inverse: blocks
+```
+
+Then record the risks:
 
 ```bash
 rela create risk -P title="Third-party Payment Provider API Changes"
@@ -927,8 +875,105 @@ rela link ISS-001 resolvedBy TASK-009
 
 ### Define Stakeholders
 
+A stakeholder is a person with an interest in the project. A meeting is where
+decisions get made. Add both types and their relations to `schema.yaml`.
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  stakeholder:
+    label: Stakeholder
+    aliases: [stk]
+    id_prefix: "STK-"
+    id_type: sequential
+    properties:
+      name:
+        type: string
+        required: true
+      role:
+        type: string
+      organization:
+        type: string
+      influence:
+        type: enum
+        values: [high, medium, low]
+      interest:
+        type: enum
+        values: [high, medium, low]
+      communication_preference:
+        type: string
+      engagement_approach:
+        type: string
+
+  meeting:
+    label: Meeting
+    aliases: [mtg]
+    id_prefix: "MTG-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      date:
+        type: date
+      attendees:
+        type: string
+      meeting_type:
+        type: enum
+        values: [standup, planning, review, retrospective, steering, workshop, ad_hoc]
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  ownedBy:
+    label: owned by
+    description: A goal or feature is owned by a stakeholder
+    from: [goal, feature, epic]
+    to: [stakeholder]
+    max_outgoing: 1
+    inverse: owns
+
+  interestedIn:
+    label: interested in
+    description: A stakeholder is interested in items
+    from: [stakeholder]
+    to: [goal, feature, milestone]
+    inverse: hasStakeholder
+
+  consulted:
+    label: consulted
+    description: A stakeholder was consulted for a decision
+    from: [decision]
+    to: [stakeholder]
+    inverse: consultedFor
+
+  decidedIn:
+    label: decided in
+    description: A decision was made in a meeting
+    from: [decision]
+    to: [meeting]
+    inverse: produced
+
+  attended:
+    label: attended
+    description: A stakeholder attended a meeting
+    from: [stakeholder]
+    to: [meeting]
+    inverse: attendedBy
+
+  discussed:
+    label: discussed
+    description: A meeting discussed items
+    from: [meeting]
+    to: [feature, risk, issue, decision]
+    inverse: discussedIn
+```
+
+Then create the stakeholders:
+
 ```bash
-rela create stakeholder -P title="Sarah Johnson"
+rela create stakeholder -P name="Sarah Johnson"
 rela update STK-001 \
   -P "role=VP of Product" \
   -P "organization=Product Team" \
@@ -937,7 +982,7 @@ rela update STK-001 \
   -P "communication_preference=Weekly email summary + monthly steering" \
   -P "engagement_approach=Strategic updates; involve in major decisions"
 
-rela create stakeholder -P title="Mike Chen"
+rela create stakeholder -P name="Mike Chen"
 rela update STK-002 \
   -P "role=Engineering Director" \
   -P "organization=Engineering" \
@@ -946,7 +991,7 @@ rela update STK-002 \
   -P "communication_preference=Daily standups + team chat" \
   -P "engagement_approach=Technical deep-dives; involve in architecture"
 
-rela create stakeholder -P title="Lisa Park"
+rela create stakeholder -P name="Lisa Park"
 rela update STK-003 \
   -P "role=Customer Success Lead" \
   -P "organization=Customer Success" \
@@ -955,7 +1000,7 @@ rela update STK-003 \
   -P "communication_preference=Bi-weekly sync + feature demos" \
   -P "engagement_approach=Customer feedback channel; beta testing coordination"
 
-rela create stakeholder -P title="David Kim"
+rela create stakeholder -P name="David Kim"
 rela update STK-004 \
   -P "role=CFO" \
   -P "organization=Finance" \
@@ -985,6 +1030,20 @@ rela link DEC-001 consulted STK-002
 rela link DEC-002 consulted STK-002
 ```
 
+### Record a Meeting
+
+Record the meeting where the team decided on GraphQL, and link the decision to it:
+
+```bash
+rela create meeting -P title="Architecture Review - Mobile API"
+rela update MTG-001 \
+  -P "date=2024-01-15" \
+  -P "attendees=Alice\, Bob\, Charlie\, Diana" \
+  -P "meeting_type=workshop"
+
+rela link DEC-001 decidedIn MTG-001
+```
+
 ### Track Meeting Attendance
 
 ```bash
@@ -995,6 +1054,69 @@ rela link STK-002 attended MTG-001
 ## Part 8: Knowledge Management
 
 ### Record a Retrospective
+
+A retrospective looks back on a sprint. An improvement is a change that comes
+out of it. Add both types and their relations to `schema.yaml`.
+
+Add this at the end of the `entities:` section:
+
+```yaml
+  retrospective:
+    label: Retrospective
+    aliases: [retro]
+    id_prefix: "RETRO-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      date:
+        type: date
+      what_went_well:
+        type: string
+      what_needs_improvement:
+        type: string
+      team:
+        type: string
+
+  improvement:
+    label: Improvement
+    aliases: [imp]
+    id_prefix: "IMP-"
+    id_type: sequential
+    properties:
+      title:
+        type: string
+        required: true
+      description:
+        type: string
+      owner:
+        type: string
+      status:
+        type: work_status
+      expected_benefit:
+        type: string
+```
+
+Add this at the end of the `relations:` section:
+
+```yaml
+  produces:
+    label: produces
+    description: A retrospective produces improvements
+    from: [retrospective]
+    to: [improvement]
+    inverse: identifiedIn
+
+  improvesProcess:
+    label: improves process
+    description: An improvement enhances how we work
+    from: [improvement]
+    to: [goal]
+    inverse: improvedBy
+```
+
+Then record the retrospective:
 
 ```bash
 rela create retrospective -P title="Sprint 23 Retrospective"
@@ -1068,15 +1190,15 @@ rela trace path GOAL-001 TASK-001
 ### Find Blocked Items
 
 ```bash
-rela list task --filter "status=blocked"
-rela list feature --filter "status=blocked"
+rela list task --filter "entity.status == 'blocked'"
+rela list feature --filter "entity.status == 'blocked'"
 ```
 
 ### View Risk Exposure
 
 ```bash
-rela list risk --filter "exposure=high"
-rela list risk --filter "status=occurred"
+rela list risk --filter "entity.exposure == 'high'"
+rela list risk --filter "entity.status == 'occurred'"
 ```
 
 ### Generate Reports
@@ -1084,63 +1206,96 @@ rela list risk --filter "status=occurred"
 Export data for reporting:
 
 ```bash
-# Export all items as JSON
-rela export json --output project-data.json
+# Export everything, with relations, as JSON
+rela export --all --with-relations > project-data.json
 
-# Export as CSV for spreadsheets
-rela export csv --output project-data.csv
+# Export the tasks as CSV for a spreadsheet
+rela export task -f csv > tasks.csv
 
-# Generate dependency graph
-rela export dot --output dependencies.dot
-dot -Tpng dependencies.dot -o dependencies.png
+# Draw the graph (needs Graphviz)
+rela graph --file dependencies.png -f png
 ```
 
-## Part 10: Using the TUI
+## Part 10: Using the Web App
 
-The Terminal User Interface provides an interactive way to navigate your
-project:
+The command line is one way in. The same project also runs as a web app with
+lists, boards and forms. Download the tutorial's
+[data-entry.yaml](https://github.com/Sourcehaven-BV/rela/blob/develop/tutorials/project-management/project/data-entry.yaml)
+into your project folder; it configures them. Start the server in the project folder
+and open <http://localhost:8080>:
 
 ```bash
-rela tui
+rela-server -project .
 ```
 
-### Key Navigation
+<!-- markdownlint-disable MD013 -->
+<!-- markdownlint-enable MD013 -->
 
-- **Arrow keys**: Navigate lists
-- **Enter**: View details / select
-- **Tab**: Switch between panes
-- **c**: Create new entity
-- **l**: Create link from current entity
-- **d**: Delete current entity
-- **e**: Edit current entity
-- **s**: Search
-- **g**: View relationship graph
-- **?**: Help
+The screenshots below show the project as it stands after Part 9:
+3 goals, 5
+features, 9 tasks and
+3 risks.
 
-### TUI Workflows
+### The task board
 
-**Daily Standup:**
+The board groups tasks by status. Drag a card to change its status:
 
-1. Open TUI
-2. Navigate to Tasks
-3. Filter by `status=in_progress`
-4. Review each task, update status as needed
-5. Check for blocked items
+![The task board with a column per status](pm-task-board.png)
 
-**Sprint Planning:**
+### The risk register
 
-1. Navigate to Features
-2. Filter by `status=backlog`
-3. Review each feature
-4. Create tasks for features selected for sprint
-5. Link tasks to features
+![The risk register list](pm-risks.png)
 
-**Risk Review:**
+Open a risk to edit it. Likelihood, impact and status are choices from the
+enums in the schema, and the links to what the risk threatens are edited on
+the same form:
 
-1. Navigate to Risks
-2. Filter by `status=identified` or `exposure=high`
-3. Review each risk
-4. Update status or create mitigation tasks
+![The edit form of one risk](pm-risk-form.png)
+
+### How a goal connects to the work
+
+Everything that leads to the first goal, drawn from the data:
+
+```mermaid
+graph LR
+    n0["Increase customer retention by 15%"]
+    n1["Self-service Account Management"]
+    n2["Password Reset Flow"]
+    n3["STK-003"]
+    n4["Profile Management"]
+    n5["Order History Dashboard"]
+    n6["Mobile App Redesign"]
+    n7["Use GraphQL for Mobile API"]
+    n8["Mobile Checkout Redesign"]
+    n9["Third-party Payment Provider API Changes"]
+    n10["Mobile App Store Rejection"]
+    n11["STK-004"]
+    n0 -->|"contributesTo"| n1
+    n1 -->|"partOfEpic"| n2
+    n2 -->|"interestedIn"| n3
+    n1 -->|"partOfEpic"| n4
+    n1 -->|"partOfEpic"| n5
+    n0 -->|"contributesTo"| n6
+    n6 -->|"affects"| n7
+    n6 -->|"partOfEpic"| n8
+    n8 -->|"affects"| n7
+    n8 -->|"threatens"| n9
+    n6 -->|"threatens"| n10
+    n0 -->|"interestedIn"| n3
+    n0 -->|"interestedIn"| n11
+```
+
+### Who may change what
+
+The project's `acl.yaml` gives the team full access and stakeholders read
+access:
+
+| Type | Verb | stakeholder | team |
+|---|---|---|---|
+| `risk` | create |  | ✓ |
+| `risk` | read | ✓ | ✓ |
+| `risk` | update |  | ✓ |
+| `risk` | delete |  | ✓ |
 
 ## Best Practices
 
@@ -1169,7 +1324,7 @@ Before steering committees or planning sessions:
 
 ```bash
 rela analyze orphans
-rela list risk --filter "exposure=high"
+rela list risk --filter "entity.exposure == 'high'"
 rela trace from GOAL-001
 ```
 
@@ -1178,7 +1333,7 @@ rela trace from GOAL-001
 Non-technical stakeholders may prefer spreadsheets:
 
 ```bash
-rela export csv --output weekly-report.csv
+rela export risk -f csv > weekly-risks.csv
 ```
 
 ## Common Queries
@@ -1187,7 +1342,7 @@ rela export csv --output weekly-report.csv
 
 ```bash
 rela trace to MS-002
-rela list feature --filter "status=blocked"
+rela list feature --filter "entity.status == 'blocked'"
 ```
 
 **Who cares about this feature?**
@@ -1207,27 +1362,27 @@ rela show EPIC-002
 **What risks threaten our timeline?**
 
 ```bash
-rela list risk --filter "status!=resolved"
+rela list risk --filter "entity.status ~= 'resolved'"
 ```
 
 **What came out of the last retro?**
 
 ```bash
 rela show RETRO-001
-rela list improvement --filter "status!=done"
+rela list improvement --filter "entity.status ~= 'done'"
 ```
 
 ## Next Steps
 
 You now have a fully functional project management system. Consider:
 
-1. **Customize the metamodel** for your specific needs
+1. **Customize the schema** for your specific needs
 2. **Integrate with CI/CD** to auto-update task status
 3. **Set up regular analysis** as part of your workflow
 4. **Export data** to dashboards or reporting tools
 
 For more information, see:
 
-- [Metamodel Reference](../reference/metamodel.md)
-- [CLI Reference](../reference/cli.md)
-- [Analysis Commands](../reference/analysis.md)
+- [Schema Reference](../schema.md)
+- [CLI Reference](../cli-reference.md)
+- [Concepts: checking the data](../concepts.md#checking-the-data)

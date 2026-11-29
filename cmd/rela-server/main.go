@@ -111,7 +111,7 @@ func registerIdentityFlags(f *serverFlags) {
 		"HTTPS URL of the proxy's JWKS, used to verify the identity JWT's ES256 signature.")
 	flag.StringVar(&f.jwtHeader, "jwt-header", envOr("RELA_JWT_HEADER", "X-Auth-Assertion"),
 		"Request header carrying the signed identity JWT (a leading 'Bearer ' is stripped). "+
-			"Point it at whatever your proxy injects, e.g. X-Pratique-Assertion or Authorization.")
+			"Point it at whatever your proxy injects, e.g. Authorization.")
 	// Inbound-IdP webhook flags (env fallbacks $RELA_WEBHOOK_*). Enable POST
 	// /webhooks/idp: a signed-JWT callback that provisions a user via an action.
 	flag.StringVar(&f.webhookAudience, "webhook-audience", os.Getenv("RELA_WEBHOOK_AUDIENCE"),

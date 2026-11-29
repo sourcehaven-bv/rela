@@ -68,7 +68,7 @@ Two settings decide what a delete does, and both are off by default:
 
 - `on_gone: delete` follows a delete on the remote: the run deletes the
   linked row here. See [Rows the source
-  drops](GUIDE-remote-sync.md#rows-the-source-drops).
+  drops](remote-sync.md#rows-the-source-drops).
 - `send_deletes: true` sends a delete made here: the run deletes the linked
   row on the remote. It needs `push: true`.
 

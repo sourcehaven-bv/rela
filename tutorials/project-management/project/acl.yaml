@@ -1,0 +1,17 @@
+description: >
+  The project team edits everything. Stakeholders read.
+
+roles:
+  team:
+    description: Members of the project team.
+    read: ["*"]
+    create: ["*"]
+    update: ["*"]
+    delete: ["*"]
+  stakeholder:
+    description: People who follow the project but do not change it.
+    read: ["*"]
+
+assignments:
+  alice@example.com: team
+  sponsor@example.com: stakeholder

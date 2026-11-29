@@ -295,7 +295,7 @@ refused like any `system:` name. See [GUIDE-flows] "Runs".
 ### Verified JWT identity (`--jwt-*`)
 
 A third, **stronger** attribution source: a signed identity assertion
-(an ES256 JWT) from an OIDC identity proxy — Pratique, oauth2-proxy,
+(an ES256 JWT) from an OIDC identity proxy such as oauth2-proxy,
 Pomerium, Keycloak, and the like. Unlike `--principal-header`, this
 path does not *trust* that a proxy set a header; it **cryptographically
 verifies** the assertion, so a spoofed header without a valid signature
@@ -318,7 +318,7 @@ Enable it by setting all three (env fallbacks `$RELA_JWT_ISSUER` /
   fatal — identity never silently no-ops.
 - **`--jwt-header`** — the request header carrying the JWT (default
   `X-Auth-Assertion`; a leading `Bearer` prefix is stripped). Point it at
-  whatever your proxy injects, e.g. `X-Pratique-Assertion` or
+  whatever your proxy injects, e.g. a proxy-specific header or
   `Authorization`.
 
 The verified **subject (`sub`)** — a stable, opaque user id — becomes
@@ -438,12 +438,12 @@ defense.
 
 ### Sync clients and other machine clients
 
-rela issues no credentials of its own (DEC-QKLMMD4). A machine client, such
-as another rela that compares or copies this project's data
-(FEAT-CMVZQFI), authenticates at the identity edge like any user:
+rela issues no credentials of its own. A machine client, such
+as another rela that compares or copies this project's data,
+authenticates at the identity edge like any user:
 
 - **JWT mode:** the client authenticates to the OIDC proxy in front of
-  rela with a machine-client credential. Pratique offers these. The proxy
+  rela with a machine-client credential. The proxy
   forwards a signed assertion, and rela verifies it like any other, from
   the header `--jwt-header` names.
 - **Header mode:** the proxy that authenticates users also authenticates
@@ -722,17 +722,17 @@ mode also turns off or narrows each feature that is unsafe when tenants share
 one process and one project directory. Every restriction fails closed. The
 server logs each one once at startup.
 
-| Feature | In tenant mode | Pinned by |
-| --- | --- | --- |
-| Lua `http.*` | Strict address policy: only public addresses, plus the destinations in `-lua-http-allow`. Startup fails if the strict policy is not installed. | `TestTenantProfile`, `TestTenantProfile_ApplyFailsClosed`, `TestValidateTenantMode` |
-| `commands:` in `data-entry.yaml` | Off. `POST /api/command/...` answers 403 with code `commands_disabled_in_tenant_mode`. The UI offers no command buttons. | `TestCommandExecTenantModeRefused`, `TestBuildCommandAuthorizer_TenantMode`, `TestTenantMode_SaaSProfile` |
-| `/api/git/sync` | Off. Sync answers "git not configured" and the status reports git as unavailable. | `TestDisableGitSync`, `TestTenantMode_SaaSProfile` |
-| `.rela/secrets.yaml`, `.rela/ai.yaml` | Withheld unless `-tenant-shared-host-config` is set, also after a schema reload | `TestWithWithheldHostConfig`, `TestWithWithheldHostConfig_SurvivesReassembly`, `TestLoadContextOptions_Withheld`, `TestServices_RequestScriptsSeeWithheldHostConfig`, `TestNewWriterRuntime_RequireHostConfig`, `TestTenantMode_SaaSProfile` |
-| `.rela/mail.yaml` | Shared, with its SMTP password | `TestWithWithheldHostConfig` |
-| Remote MCP | Serves no Lua tool | `TestTenantMode_SaaSProfile`, `TestRemoteMCPDeps_UsesGatedHandles`, `TestNewServer_LuaToolsAreOptIn` |
-| Webhooks (`/hooks/...`) | A request without a verified assertion gets 401 | `TestTenantMode_SaaSProfile`, the "declarative hook without assertion" case in `internal/tenanthost` |
-| Scheduler | Not started by the server | `TestTenantScheduler_WritesOnlyIntoItsTenant` (the per-tenant CLI scheduler) |
-| CLI, CLI scheduler, stdio MCP | Same Lua HTTP policy and host config rules as the server | `TestApplyTenantProfile`, `TestTenantCLI_AppliesTheTenantProfile` |
+| Feature | In tenant mode |
+| --- | --- |
+| Lua `http.*` | Strict address policy: only public addresses, plus the destinations in `-lua-http-allow`. Startup fails if the strict policy is not installed. |
+| `commands:` in `data-entry.yaml` | Off. `POST /api/command/...` answers 403 with code `commands_disabled_in_tenant_mode`. The UI offers no command buttons. |
+| `/api/git/sync` | Off. Sync answers "git not configured" and the status reports git as unavailable. |
+| `.rela/secrets.yaml`, `.rela/ai.yaml` | Withheld unless `-tenant-shared-host-config` is set, also after a schema reload |
+| `.rela/mail.yaml` | Shared, with its SMTP password |
+| Remote MCP | Serves no Lua tool |
+| Webhooks (`/hooks/...`) | A request without a verified assertion gets 401 |
+| Scheduler | Not started by the server |
+| CLI, CLI scheduler, stdio MCP | Same Lua HTTP policy and host config rules as the server |
 
 ### Lua HTTP destinations
 
@@ -888,6 +888,14 @@ deployment should use one:
 
 Remote MCP (`-mcp`) requires the JWT form specifically — see above.
 
+To try the JWT form locally, or to see what a proxy must send, run the
+reference proxy in
+[examples/jwt-proxy/rela_jwt_proxy.py](https://github.com/Sourcehaven-BV/rela/blob/develop/examples/jwt-proxy/rela_jwt_proxy.py).
+It publishes a JWKS, signs an ES256 assertion with `iss`, `aud`, `sub`, `iat`
+and `exp` for every request, and forwards the request to rela in
+`X-Auth-Assertion`. It signs every request as one fixed user, so use it only
+for testing.
+
 ### Configured commands are remote-code-execution by design
 
 The `commands` section of `data-entry.yaml` lets you wire up arbitrary
@@ -970,9 +978,8 @@ Two related gaps, both deliberate and tracked:
 - **No RFC 9728 discovery from rela itself.** rela's 401 carries at most
   `WWW-Authenticate: Bearer` (when the assertion header is `Authorization`),
   never a `resource_metadata` parameter, so a client cannot discover the IdP
-  from rela. A proxy can add it: Pratique answers a request without
-  credentials with the metadata for each path listed in
-  `upstream.protected_resources`. Usability, not confidentiality.
+  from rela. A proxy can add it by answering a request without
+  credentials with the protected-resource metadata for that path. Usability, not confidentiality.
 - **`acl.Request` is not goroutine-safe.** One is attached per HTTP request
   and memoises global roles without synchronisation. Nothing in the current
   handler fans a JSON-RPC batch across goroutines, so this is latent rather

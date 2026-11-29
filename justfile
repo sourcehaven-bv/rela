@@ -691,6 +691,17 @@ docs-example: build-docs
         --out docs/examples/ticket-tracker-manual.md
     @echo "✓ Wrote docs/examples/ticket-tracker-manual.md (+ ticket-form.png)"
 
+# Regenerate the tutorials built with rela-docs (docs/tutorials/), with their
+# diagrams and screenshots. Opt-in like docs-example: it needs the rela-docs
+# binary and Chrome, and the PNGs are not byte-reproducible.
+docs-tutorials: build-docs
+    ./bin/rela-docs build tutorials/record-collection/manual.md \
+        --project tutorials/record-collection/project \
+        --out docs/tutorials/record-collection-tutorial.md
+    ./bin/rela-docs build tutorials/project-management/manual.md \
+        --project tutorials/project-management/project \
+        --out docs/tutorials/project-management-tutorial.md
+
 # Check that committed docs are up to date with entities
 docs-check: docs
     @echo "Checking docs are up to date..."
@@ -857,3 +868,15 @@ typecheck-frontend:
 # Lint Vue frontend
 lint-frontend:
     cd frontend && npm run lint && npm run lint:comments
+
+# Build the marketing site and docs (mkdocs, custom theme in site/theme) into build/site.
+site:
+    @test -x .ignored/venv/bin/pip || python3 -m venv .ignored/venv
+    @.ignored/venv/bin/pip install -q -r site/requirements.txt
+    .ignored/venv/bin/mkdocs build --strict -f site/mkdocs.yml
+
+# Serve the marketing site and docs with live reload on http://127.0.0.1:8765.
+site-serve:
+    @test -x .ignored/venv/bin/pip || python3 -m venv .ignored/venv
+    @.ignored/venv/bin/pip install -q -r site/requirements.txt
+    .ignored/venv/bin/mkdocs serve -f site/mkdocs.yml -a 127.0.0.1:8765

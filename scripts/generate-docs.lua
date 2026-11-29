@@ -46,60 +46,44 @@ local function generate_readme(output_path)
 
 # Rela
 
-A database layer on top of markdown. Define entities, link them together, and query their
-relationships—all stored as human-readable, version-controllable markdown files.
+A schema-driven backend for typed data. Write one YAML schema and get typed entities and
+relations, a REST API, a web app, a CLI and an MCP server. Access control, validation,
+workflows and history are built in. Data starts as plain markdown files in git, and the
+same project runs on SQLite or PostgreSQL when you need more.
 
-Rela is a schema-driven entity-graph platform. You define the shape of your domain in a
-YAML metamodel; rela gives you typed entities, typed relations between them, and a set of
-tools for querying, validating, analyzing, and presenting the resulting graph.
-
-Common domains:
-
-- **Architecture & design** — Link requirements to decisions to components
-- **Compliance & ISMS** — Connect controls to evidence and audit findings
-- **Risk management** — Trace risks through mitigations to controls
-- **Product development** — Map features to user stories to tasks
-- **Knowledge bases** — Relate concepts, documents, and references
-- **Project governance** — Track goals through milestones to deliverables
-- **Issue tracking** — Bugs, features, and tickets with their lifecycle
-
-Traceability is one use case, not the identity. Anything with typed entities and
-typed relations fits. Rela handles the rest: ID generation, bidirectional linking,
-orphan detection, coverage analysis, validation rules, and graph export.
+Anything with typed records and typed links fits: task and project trackers, content
+and knowledge bases, CRMs, inventories, internal tools and documentation. rela handles
+ID generation, two-way links, validation, access control, analysis and export.
 
 ## Quick Start
 
 ```bash
-# Initialize a project
+# Create a project
 rela init
 
-# Create entities
-rela create requirement -P title="System must support 1000 users"
-rela create decision -P title="Use PostgreSQL for persistence"
+# Describe your data in schema.yaml (see docs/getting-started.md), then:
+rela create project -P name="Website relaunch"
+rela create task -P title="Build the landing page"
+rela link TASK-001 belongs-to PROJ-001
 
-# Link them together
-rela link DEC-001 addresses REQ-001
-
-# View the relationship
-rela show REQ-001
-
-# Launch the interactive TUI
-rela tui
+# Look at it
+rela show TASK-001
+rela trace path TASK-001 PROJ-001
 
 # Work with a project in a different directory
-rela -p /path/to/project list
+rela --project=/path/to/project list
 export RELA_PROJECT=/path/to/project && rela list
 ```
 
 ## Features
 
-- **Entity Management** - Create, update, delete entities
-- **Relationship Tracing** - Link entities and trace dependencies
-- **Quality Analysis** - Find orphans, check coverage, detect gaps
-- **Graph Export** - Export to Graphviz DOT format
-- **Interactive TUI** - Full-featured terminal interface
-- **MCP Server** - Expose rela to AI assistants via Model Context Protocol
-- **Markdown Storage** - Human-readable, version-controllable files
+- **Typed graph model** - Entity types, properties, enums and typed relations, checked on every write
+- **REST API and web app** - Forms, lists, boards and documents configured in YAML
+- **Access control and audit** - Roles, row and field-level visibility, and an audit log of every write
+- **Workflows and automation** - Flows, triggers, scheduled tasks, webhooks, mail and Lua scripts
+- **MCP Server** - Give AI assistants typed, validated access via the Model Context Protocol
+- **Analysis and export** - Find orphans and gaps, trace paths, export views and graphs
+- **Storage choice** - Markdown files in git, SQLite or PostgreSQL
 
 ## Installation
 
@@ -171,8 +155,8 @@ After running `rela init`:
 your-project/
 ├── schema.yaml          # Entity types and relations config
 ├── entities/            # Markdown entity files (by type)
-│   ├── requirements/
-│   ├── decisions/
+│   ├── projects/
+│   ├── tasks/
 │   └── ...
 ├── relations/           # Markdown relation files
 ├── templates/           # Optional: templates for new entities/relations
@@ -180,14 +164,6 @@ your-project/
 │   └── relations/       # One template per relation type
 └── .rela/               # Cache (gitignored)
 ```
-
-## Core Traceability Chain
-
-```text
-Requirement ──addresses──> Decision ──implements──> Solution ──realizes──> Component
-```
-
-Use `rela analyze coverage` to check for gaps in this chain.
 
 ## License
 

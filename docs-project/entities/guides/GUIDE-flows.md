@@ -863,11 +863,11 @@ form shows why at the field:
 
 - A failed check of the property itself, such as a required value or an
   enum, shows at that property.
-- A [validation rule](metamodel.md#enforcing-a-rule-on-write-enforce-write) with `enforce: write` shows
+- A [validation rule](schema.md#enforcing-a-rule-on-write-enforce-write) with `enforce: write` shows
   its `description` at the first field of the form that the rule's `then`
   reads, or its `when` when `then` reads no property. A rule that reads
   no field of the form shows above the button.
-- A value that fails its type's [`pattern`](metamodel.md#regex-validations) is still written. The form shows
+- A value that fails its type's [`pattern`](schema.md#regex-validations) is still written. The form shows
   the pattern's `error` as a warning at the field. When the run moves on
   anyway, the panel says that some values have a warning. The answer of
   `_complete` lists these warnings in `warnings`, by field.
@@ -1054,8 +1054,7 @@ write is done. The same lock orders a rename against a run start.
 On the file backend there is no such lock, by decision: a run that starts
 between the check and the write does not stop that one write. Resolving a
 merge conflict, which exists only on the file backend, writes the file
-directly and has the same gap. This is an accepted risk, tracked in
-TKT-LU8PSKJ. Use PostgreSQL or SQLite where it matters.
+directly and has the same gap. This is an accepted risk. Use PostgreSQL or SQLite where it matters.
 
 **Stuck runs.** A run that cannot advance keeps its subject locked: a run
 that failed to store its working state, a run whose output keeps failing,
@@ -1179,7 +1178,7 @@ translation updates that translation, not its sibling.
 
 ### Triggers on a copy
 
-A [copy](metamodel.md#declaring-copies) runs the triggers of the face it
+A [copy](schema.md#declaring-copies) runs the triggers of the face it
 writes. When the copy creates the face, the `created` rules run. When it
 overwrites an existing face, the `updated` rules run, with the face as it was
 before the copy as the old state.
@@ -1272,12 +1271,12 @@ The functions include `today()`, `now()`, `days_between(a, b)`,
 `date_add(d, n, unit)`, `rrule_next(rule, after)`, and the string matchers
 `match`, `regex`, `fuzzy` and `contains`. An expression can choose a value
 with `c and x or y`; see
-[Choosing a value](metamodel.md#choosing-a-value-with-andor). A date literal
+[Choosing a value](schema.md#choosing-a-value-with-andor). A date literal
 in an expression is a string: `entity.due <= '2026-08-25'`.
 
 `when:` needs `entity:`, because rela compiles the expression against the
 properties of each named type. `related(...)` (see
-[Filtering on related entities](metamodel.md#filtering-on-related-entities))
+[Filtering on related entities](schema.md#filtering-on-related-entities))
 works in `when:`, but not on a `created` or `deleted` rule. On a create the
 relations are written after the entity, and on a delete they are gone. It
 counts every related entity, whoever made the write. If rela cannot answer a
@@ -1477,7 +1476,7 @@ triggers:
           to: { via: part-of, property: owner }
 ```
 
-This output puts the entity on a [declared pile](metamodel.md#declared-piles)
+This output puts the entity on a [declared pile](schema.md#declared-piles)
 of other users. The common case is to tell the owner of a project that
 someone completed one of its tasks.
 
@@ -1549,7 +1548,7 @@ or as an error with `severity: error`. The default is `warning`. A check
 reports; it does not refuse or undo the write. `message` is required and may
 hold placeholders. A clause that does not parse becomes a warning when the
 rule fires. To refuse a write, use a validation rule with `enforce: write`
-(see [Metamodel](metamodel.md#enforcing-a-rule-on-write-enforce-write)).
+(see [Schema](schema.md#enforcing-a-rule-on-write-enforce-write)).
 
 ### Background scripts
 
@@ -1889,8 +1888,8 @@ rela no longer reads `automations:` from `schema.yaml`. A schema that still
 declares them, in the root file or in an included file, does not load:
 
 ```text
-automations: are declared in flows.yaml under triggers: since this release
-(TKT-GWOBH2U); run 'rela migrate' to move them
+automations: are declared in flows.yaml under triggers: since this release;
+run 'rela migrate' to move them
 ```
 
 Run `rela migrate` (short for `rela migrate config`) to move them. It adds
@@ -1953,7 +1952,7 @@ diagram.
 
 `rela flow show` also lists the *headless flows*: the state machines that
 `transitions:` declares on an enum type in `schema.yaml` (see
-[Metamodel](metamodel.md#state-machines-transitions)). A headless flow has
+[Schema](schema.md#state-machines-transitions)). A headless flow has
 no runs; its state is the property itself. It is named `schema.` followed
 by the enum type's name, such as `schema.ticket-status`, and it lists the
 properties that use the type instead of a subject. `rela flow show
@@ -1962,4 +1961,4 @@ too. In JSON output, each flow has `kind`: `flow` for one from `flows.yaml`,
 `headless` for one from the schema.
 
 Names starting with `_` are reserved in `schema.yaml` for the types rela
-adds for flows. See [Metamodel](metamodel.md).
+adds for flows. See [Schema](schema.md).

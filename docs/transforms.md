@@ -2,7 +2,7 @@
 
 rela can convert any markdown-producing view — an entity, a list, a Lua document —
 into other formats (PDF, DOCX, ...) using external tools such as `pandoc`,
-`weasyprint`, or `typst`. You register a format **once** in the metamodel and it
+`weasyprint`, or `typst`. You register a format **once** in the schema and it
 becomes available everywhere a view can render markdown.
 
 ## Registering transforms
@@ -54,7 +54,7 @@ rela render TKT-001 --transform pdf --out ticket.pdf
 
 `render` uses the built-in entity renderer (title as H1, a property table, resolved
 relations, then the body) and pipes it through the named transform. It needs only
-the metamodel, so it works without the data-entry server.
+the schema, so it works without the data-entry server.
 
 ## Exporting from the data-entry app
 
@@ -415,13 +415,13 @@ untrusted content through the Linux tier.
   and relation groups / relation columns only ever show visible neighbors.
 - **Field-level redaction**: exports are field-redacted like every other
   read-out surface. The markdown handed to a converter is built from a
-  redacted copy of the entity (`internal/visibility`, DEC-ZBI39P): a property
+  redacted copy of the entity: a property
   hidden from the caller by a `visible:` policy appears in no exported cell,
   heading, or filename — a hidden display property falls back to the entity
   ID, including for visible neighbors whose titles are hidden.
 - **`export_render:` override scripts** run under the **caller's principal**
   (`rela.principal` reflects the requesting user, and the render is
-  attributable/cancellable), and since TKT-ZF2DTV their *own* reads are
+  attributable/cancellable), and their *own* reads are
   ACL-bound too: `rela.get_entity`, `rela.list_entities`, `rela.search`,
   `rela.get_relations` and the trace bindings all return the caller's view —
   hidden entities absent, hidden properties redacted. An override script

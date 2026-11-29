@@ -7,7 +7,7 @@ Create a `custom/` directory in your project:
 
 ```text
 your-project/
-├── metamodel.yaml
+├── schema.yaml
 ├── data-entry.yaml
 └── custom/
     ├── custom.css      ← optional, injected into the app shell
@@ -170,7 +170,7 @@ Do not confuse the two mechanisms:
 | Intended for | *Distributable* apps others install | *Your own* deployment |
 
 Custom apps are confined because an installable app is untrusted. `custom.js`
-is unconfined because you already control the metamodel, Lua scripts and ACL —
+is unconfined because you already control the schema, Lua scripts and ACL —
 there is no privilege boundary left to defend. **Never paste third-party code
 into `custom.js`** on the assumption that rela sandboxes it. It does not.
 

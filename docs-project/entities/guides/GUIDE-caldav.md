@@ -18,7 +18,7 @@ see [data-entry configuration](data-entry.md).
 ## Topology: rela owns no CalDAV-specific auth or transport
 
 ```text
-CalDAV client --TLS--> Pratique --X-Auth-Assertion--> rela
+CalDAV client --TLS--> identity proxy --X-Auth-Assertion--> rela
 ```
 
 rela's CalDAV endpoint is a JWT-gated route under `/api/`, mounted there
@@ -37,11 +37,11 @@ The two components split as follows.
 
 | Concern | Where | Why |
 |---|---|---|
-| TLS termination | Pratique | Terminated in-process (cert files or ACME) |
-| Authentication | Pratique | Its PAT class was designed for CalDAV clients |
-| Authorization / identity | rela | Verifies the ES256 assertion against Pratique's JWKS |
+| TLS termination | Proxy | Cert files or ACME |
+| Authentication | Proxy | Personal access tokens, sent by the client as Basic auth |
+| Authorization / identity | rela | Verifies the ES256 assertion against the proxy's JWKS |
 
-**Pratique consumed the Basic credential upstream.** By the time a request
+**The proxy consumes the Basic credential upstream.** By the time a request
 reaches rela there is no username or password on it at all — only a signed
 assertion in `X-Auth-Assertion`. rela never sees the token.
 
@@ -132,7 +132,7 @@ to nothing.
 
 `auto` derives the answer from the relation's own cardinality. If the relation
 declares `min_outgoing >= 1`, an entity with no memberships contradicts a
-constraint the operator already stated in the metamodel, so the collection's
+constraint the operator already stated in the schema, so the collection's
 `on_delete:` applies. Otherwise membership is optional by declaration, and the
 entity is kept with only its edge removed.
 
@@ -355,40 +355,21 @@ mysteriously reverting checkbox.
 delete (shown above: mark it cancelled, keeping the entity and its relations);
 omit it entirely and deletion is refused with 403.
 
-## 2. Configure Pratique
+## 2. Configure the identity proxy
 
-Enable the PAT class and give it a low-impact capability for to-do access:
+The proxy in front of rela must:
 
-```yaml
-tls:
-  cert_file: "/etc/pratique/cert.pem"
-  key_file: "/etc/pratique/key.pem"
-  # ...or ACME instead (mutually exclusive with cert_file/key_file):
-  # auto:
-  #   enabled: true
-  #   domains: ["rela.example.com"]
-  #   email: "ops@example.com"
-  #   storage_dir: /var/lib/pratique/certs   # MUST persist across restarts
-
-long_lived_tokens:
-  enabled: true
-  low_impact_capabilities:
-    - id: "todo:read"
-      label: "To-dos"
-      description: "Read and update your to-do items"
-  idle_expiry: 90d
-
-upstream:
-  target: "localhost:8899"      # rela-server
-  audience: "app://rela"
-```
-
-`idle_expiry` only expires tokens that go **unused** — a working calendar
-poller resets the clock on every request, so it never expires out from under a
-configured client.
-
-If you use ACME, `storage_dir` must be persistent and backed up: losing it
-forces re-issuance, which can hit Let's Encrypt's rate limits.
+- terminate TLS, with cert files or ACME. If you use ACME, keep its
+  certificate storage on persistent, backed-up disk. Losing it forces
+  re-issuance, which can hit Let's Encrypt's rate limits.
+- issue personal access tokens (PATs) that a CalDAV client can send as
+  the Basic auth password. Scope them to to-do access only.
+- expire only tokens that go unused. A working calendar client polls often,
+  so an idle expiry never cuts off a configured client.
+- authenticate each request, then forward it to rela-server with an ES256
+  assertion in `X-Auth-Assertion`, for the audience rela expects
+  (`app://rela` below).
+- publish its signing keys as a JWKS over https.
 
 ## 3. Run rela behind it
 
@@ -397,7 +378,7 @@ rela-server --project /srv/rela \
   --port 8899 --bind 0.0.0.0 \
   --jwt-issuer   https://rela.example.com \
   --jwt-audience app://rela \
-  --jwt-jwks-url https://rela.example.com/.well-known/pratique/jwks.json
+  --jwt-jwks-url https://rela.example.com/.well-known/jwks.json
 ```
 
 `--jwt-header` already defaults to `X-Auth-Assertion`, so it needs no flag.
@@ -411,9 +392,9 @@ reachable from outside the host.
 
 ## 4. Issue a credential
 
-PATs are minted in Pratique's web UI under **account → tokens**. There is
-deliberately no admin CLI: issuance requires an authenticated session, so an
-operator cannot mint a token on a user's behalf.
+The user mints a PAT in the proxy's web UI. Prefer a proxy where issuance
+requires the user's own authenticated session, so an operator cannot mint a
+token on a user's behalf.
 
 **The plaintext is shown once.** Copy it before closing the page.
 
@@ -498,7 +479,7 @@ entity was deleted, including deletions made while the server was stopped.
   Wails drives the router in-process — so there is no socket for a client to
   reach.
 - **rela performs no CalDAV-specific authentication or transport check.** The
-  TLS requirement is a property of the client↔Pratique hop, which rela cannot
+  TLS requirement is a property of the client↔proxy hop, which rela cannot
   observe; the JWT gate failing closed on a missing or invalid assertion is the
   actual protection.
 - **Single-writer alias state on the filesystem backend.** The CalDAV↔rela
@@ -520,6 +501,6 @@ entity was deleted, including deletions made while the server was stopped.
   a documented residual risk: the counter cannot be narrowed to a project
   without making deletion records remember which project a deleted entity
   belonged to, and a per-project counter would run backwards on deletion and
-  strand clients. See the `store.TypeWatermark` godoc for the full analysis. If
+  strand clients. If
   the mere fact of activity is sensitive between your tenants, give them
   separate entity types rather than separate collections over one type.
