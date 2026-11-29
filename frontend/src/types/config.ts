@@ -1381,6 +1381,7 @@ export interface NavigationEntry {
   calendar?: string
   search?: boolean
   settings?: boolean
+  analysis?: boolean
   action?: string
   /** Names a standalone document (one configured without an entity_type). */
   document?: string

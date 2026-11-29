@@ -1005,6 +1005,7 @@ const NAV_KINDS: { key: string; label: string; icon: string }[] = [
   { key: 'entities', label: 'Records', icon: 'file' },
   { key: 'search', label: 'Search', icon: 'search' },
   { key: 'settings', label: 'Settings', icon: 'settings' },
+  { key: 'analysis', label: 'Analysis', icon: 'warning' },
   { key: 'action', label: 'Action', icon: 'zap' },
 ]
 

@@ -2030,8 +2030,8 @@ func TestV1SidebarWithNavigation(t *testing.T) {
 				{Label: "Tickets", List: "tickets"},
 				{Label: "Kanban", Kanban: "board"},
 				{Label: "Dashboard", Dashboard: dataentryconfig.DefaultDashboard},
-				{Label: "Search", Search: true},
-				{Label: "Settings", Settings: true},
+				{Label: "Search", AppPages: dataentryconfig.AppPages{Search: true}},
+				{Label: "Settings", AppPages: dataentryconfig.AppPages{Settings: true}},
 			},
 		},
 		// Top-level item without group

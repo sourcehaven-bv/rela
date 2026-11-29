@@ -65,6 +65,7 @@ func navEntryDestinations(nav NavigationEntry) []string {
 		{"sankey", nav.Sankey != ""},
 		{"search", nav.Search},
 		{"settings", nav.Settings},
+		{"analysis", nav.Analysis},
 		{"action", nav.Action != ""},
 		{"document", nav.Document != ""},
 		{"page", nav.Page != ""},

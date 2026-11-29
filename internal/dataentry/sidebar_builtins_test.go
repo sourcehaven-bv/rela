@@ -222,3 +222,46 @@ func TestSidebarBuiltins_HiddenOnPhoneInSpace(t *testing.T) {
 	portal, _ := sidebarFor(gateCtxFor(principalCtx("alice"), t, d), t, app, "portal")
 	require.Equal(t, []dataentryconfig.BuiltinRow{dataentryconfig.BuiltinShortcuts}, portal.PhoneHiddenBuiltins)
 }
+
+// A row the navigation places is left out of the pinned band, and the entry
+// links to its page. A tree that places nothing keeps every pinned row.
+func TestSidebarBuiltins_PlacedInNavigation(t *testing.T) {
+	app := newTestAppV1(t)
+	installSpacesConfig(app, map[string]dataentryconfig.List{"all": {EntityType: "ticket"}}, nil,
+		[]dataentryconfig.Space{
+			{ID: "ops", Label: "Ops", Navigation: []dataentryconfig.NavigationEntry{
+				{Label: "All", List: "all"},
+				{Group: "Tools", Items: []dataentryconfig.NavigationEntry{
+					{Label: "Find", AppPages: dataentryconfig.AppPages{Search: true}}, {Label: "Checks", AppPages: dataentryconfig.AppPages{Analysis: true}, Permission: "admin:read"},
+				}},
+			}},
+			{ID: "plain", Label: "Plain", Navigation: []dataentryconfig.NavigationEntry{{Label: "All", List: "all"}}},
+		})
+	d := mustNewACL(t, gatedNavPolicy(), app.store)
+	setTestACL(t, app, d)
+	ctx := gateCtxFor(principalCtx("alice"), t, d)
+
+	resp, _ := sidebarFor(ctx, t, app, "ops")
+	require.Equal(t, []dataentryconfig.BuiltinRow{dataentryconfig.BuiltinSearch, dataentryconfig.BuiltinAnalysis},
+		resp.HiddenBuiltins)
+	require.Contains(t, sidebarHrefs(resp), "/search")
+	require.Contains(t, sidebarHrefs(resp), "/analyze")
+
+	bob, _ := sidebarFor(gateCtxFor(principalCtx("bob"), t, d), t, app, "ops")
+	require.Equal(t, resp.HiddenBuiltins, bob.HiddenBuiltins,
+		"a placed row stays out of the pinned band for a principal its entry's permission hides it from")
+	require.NotContains(t, sidebarHrefs(bob), "/analyze")
+
+	plain, _ := sidebarFor(ctx, t, app, "plain")
+	require.Nil(t, plain.HiddenBuiltins)
+}
+
+func sidebarHrefs(resp v1.SidebarResponse) []string {
+	var hrefs []string
+	for _, g := range resp.Navigation {
+		for _, it := range g.Items {
+			hrefs = append(hrefs, it.Href)
+		}
+	}
+	return hrefs
+}

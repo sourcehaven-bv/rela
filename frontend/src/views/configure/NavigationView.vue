@@ -80,6 +80,7 @@ const targetChoices = computed(() => [
     .filter((d) => d.name)
     .map((d) => ({ value: `dashboard:${d.name}`, label: `Dashboard: ${d.title}`, name: d.title })),
   { value: 'search:', label: 'Search', name: 'Search' },
+  { value: 'analysis:', label: 'Analysis', name: 'Analysis' },
 ])
 const targets = computed(() => targetChoices.value.map(({ value, label }) => ({ value, label })))
 const needsGroup = computed(() => target.value.startsWith('entities:'))

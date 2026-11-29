@@ -227,7 +227,7 @@ func TestSpaces_HomeDerivation(t *testing.T) {
 	app := newTestAppV1(t)
 	lists := map[string]dataentryconfig.List{"all": {EntityType: "ticket"}, "mine": {EntityType: "ticket"}}
 	installSpacesConfig(app, lists, nil, []dataentryconfig.Space{
-		{ID: "explicit", Label: "Explicit", Home: &dataentryconfig.NavigationEntry{Search: true},
+		{ID: "explicit", Label: "Explicit", Home: &dataentryconfig.NavigationEntry{AppPages: dataentryconfig.AppPages{Search: true}},
 			Navigation: []dataentryconfig.NavigationEntry{{Label: "All", List: "all"}}},
 		{ID: "derived", Label: "Derived", Navigation: []dataentryconfig.NavigationEntry{
 			{Label: "Run", Action: "run"},
