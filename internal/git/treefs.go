@@ -71,7 +71,8 @@ func OpenTreeFS(ctx context.Context, dir, ref string, env []string) (*TreeFS, er
 func runGit(parent context.Context, env []string, dir string, args ...string) ([]byte, error) {
 	ctx, cancel := context.WithTimeout(parent, gitTimeout)
 	defer cancel()
-	cmd := exec.CommandContext(ctx, "git", append([]string{"-C", dir}, args...)...)
+	cmd := exec.CommandContext(ctx, "git", args...)
+	cmd.Dir = dir
 	cmd.Env = env
 	var stderr bytes.Buffer
 	cmd.Stderr = &stderr
@@ -121,7 +122,7 @@ func (t *TreeFS) ReadFile(p string) ([]byte, error) {
 	if err != nil {
 		return nil, err
 	}
-	out, err := runGit(t.ctx, t.env, t.root, "cat-file", "blob", t.commit+":"+tp)
+	out, err := runGit(t.ctx, t.env, t.root, "cat-file", "blob", "--end-of-options", t.commit+":"+tp)
 	if err != nil {
 		return nil, fmt.Errorf("git: read %s at %s: %w", tp, t.ref, err)
 	}
