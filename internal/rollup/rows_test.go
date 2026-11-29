@@ -102,6 +102,12 @@ func TestCompile_RowsRejects(t *testing.T) {
 		{"field not numeric", [2]string{"sum: grams", "sum: item"}, "sum needs integer or decimal"},
 		{"type mismatch", [2]string{"total_pieces: {type: integer", "total_pieces: {type: decimal"},
 			"but the roll-up has type"},
+		{"with along", [2]string{"rows: lines, count", "rows: lines, along: part_of, count"},
+			"rows cannot be combined with along"},
+		{"with siblings_before", [2]string{"rows: lines, count", "rows: lines, siblings_before: part_of, count"},
+			"rows cannot be combined with siblings_before"},
+		{"with condition", [2]string{"rows: lines, count", "rows: lines, condition: {x: 'true'}, count"},
+			"rows cannot be combined with condition"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
