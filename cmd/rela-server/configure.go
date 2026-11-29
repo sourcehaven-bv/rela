@@ -8,7 +8,6 @@ import (
 	"log/slog"
 	"net/http"
 	"os"
-	"path/filepath"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -20,7 +19,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -29,10 +27,8 @@ import (
 // validateIdentityFlags does.
 func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identityMode, envUser string) error {
 	switch {
-	case !configEditingBackend:
-		// The sqlite store holds an exclusive lock a rebuild cannot take
-		// twice, and several postgres nodes would each switch on their own.
-		return errors.New("only the filesystem build supports it")
+	case configEditingRefusal != "":
+		return errors.New(configEditingRefusal)
 	case f.readOnly:
 		return errors.New("cannot be combined with --read-only")
 	case svc.ACLDeclarative() == nil:
@@ -59,7 +55,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	if err := validateConfigEditing(s.f, svc, s.mode, os.Getenv(dataentry.EnvDataEntryUserVar)); err != nil {
 		return nil, err
 	}
-	files, err := storage.NewRootedFS(svc.FS(), svc.Paths().Root)
+	files, err := appbuild.ConfigFilesFor(svc)
 	if err != nil {
 		return nil, err
 	}
@@ -167,7 +163,7 @@ func (h configureHost) policyFor(meta *metamodel.Metamodel) (*acl.Policy, error)
 	if svc.ACLPolicy() == nil {
 		return nil, nil //nolint:nilnil // no acl.yaml: there is no policy to check
 	}
-	data, err := svc.FS().ReadFile(filepath.Join(svc.Paths().Root, "acl.yaml"))
+	data, err := svc.Config().Load(context.Background(), "acl.yaml")
 	if err != nil {
 		return nil, err
 	}
@@ -257,18 +253,18 @@ func (h configureHost) Pause(ctx context.Context) (func(), error) { return h.s.p
 //
 //nolint:contextcheck // appbuild.Discover and dataentry.NewApp take no context to pass
 func (h configureHost) Prepare(context.Context) (configedit.Candidate, error) {
-	svc, err := discoverProject(h.s.f, appbuild.WithInMemorySearch())
+	svc, err := prepareServices(h.s)
 	if err != nil {
 		slog.Warn("configedit: the new configuration does not load", "error", err)
 		return nil, &configedit.ValidationError{Problems: []string{err.Error()}}
 	}
 	if svc.ACLDeclarative() == nil {
-		closeServices(svc)
+		releaseServices(svc)
 		return nil, &configedit.ValidationError{Problems: []string{"acl.yaml no longer loads"}}
 	}
 	g, err := h.s.build(svc)
 	if err != nil {
-		closeServices(svc)
+		releaseServices(svc)
 		var cve *dataentry.ConfigValidationError
 		if errors.As(err, &cve) {
 			return nil, &configedit.ValidationError{Problems: cve.Errors}
@@ -355,13 +351,7 @@ func (c *candidate) Activate() { c.s.activate(c.g) }
 // Discard releases a candidate that will not serve.
 func (c *candidate) Discard() {
 	c.g.app.StopWatching()
-	closeServices(c.g.svc)
-}
-
-func closeServices(svc *appbuild.Services) {
-	if err := svc.Close(); err != nil {
-		slog.Warn("closing unused services", "error", err)
-	}
+	releaseServices(c.g.svc)
 }
 
 // configFS views svc's project configuration as an fs.FS bound to ctx.

@@ -260,13 +260,16 @@ func discoverOptions(f *serverFlags) []appbuild.Option {
 	return opts
 }
 
-// discoverProject resolves the project dir and builds the services. A
-// Configure save calls it again, with [appbuild.WithInMemorySearch], to
-// build services over the new files while the old ones still serve.
+// discoverProject resolves the project dir and builds the services. On the
+// filesystem build a Configure save calls it again, with
+// [appbuild.WithInMemorySearch], to build services over the new files while
+// the old ones still serve. The SQLite and memory builds rebuild over the
+// open store in configure_shared.go instead.
 //
-// It refuses a schema that [appbuild.RequireSyncBackend] rejects. Startup
-// and the Configure rebuild both come through here, so a schema saved from
-// the browser cannot enable sync on a backend that refuses it at startup.
+// It refuses a schema that [appbuild.RequireSyncBackend] rejects. The
+// SQLite and memory rebuild runs the same check itself, so a schema saved
+// from the browser cannot enable sync on a backend that refuses it at
+// startup.
 func discoverProject(f *serverFlags, extra ...appbuild.Option) (*appbuild.Services, error) {
 	absDir, err := filepath.Abs(f.projectDir)
 	if err != nil {
@@ -923,4 +926,10 @@ func isLoopbackHost(host string) bool {
 		return ip.IsLoopback()
 	}
 	return false
+}
+
+func closeServices(svc *appbuild.Services) {
+	if err := svc.Close(); err != nil {
+		slog.Warn("closing unused services", "error", err)
+	}
 }

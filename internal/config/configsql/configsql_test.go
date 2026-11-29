@@ -278,3 +278,21 @@ func TestLoader_ListNonASCIIDirectory(t *testing.T) {
 		t.Fatalf("Dirs = %v, %v; want [sub]", dirs, err)
 	}
 }
+
+func TestLoader_Delete(t *testing.T) {
+	l, ctx := newLoader(t)
+	if err := l.Put(ctx, "schema.yaml", []byte("x")); err != nil {
+		t.Fatal(err)
+	}
+	for range 2 {
+		if err := l.Delete(ctx, "schema.yaml"); err != nil {
+			t.Fatalf("Delete: %v", err)
+		}
+	}
+	if _, err := l.Load(ctx, "schema.yaml"); !errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("Load after Delete = %v, want ErrNotExist", err)
+	}
+	if err := l.Delete(ctx, "../x"); err == nil {
+		t.Fatal("Delete accepted a traversal")
+	}
+}

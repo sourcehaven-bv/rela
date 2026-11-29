@@ -11,6 +11,8 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Sourcehaven-BV/rela/internal/config/configsql"
+
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/sqlitedb"
@@ -67,6 +69,10 @@ func New(cfg Config, opts ...Option) (*Services, error) {
 
 	cfg.projectConfig, err = layerProjectConfig(cfg.Paths.Root, db)
 	if err != nil {
+		_ = db.Close()
+		return nil, err
+	}
+	if cfg.configTable, err = configsql.New(db.DB()); err != nil { // coverage-ignore: unreachable: db.DB() is non-nil
 		_ = db.Close()
 		return nil, err
 	}

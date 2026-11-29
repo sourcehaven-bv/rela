@@ -11779,8 +11779,11 @@ The server refuses to start with `--config-editing` in these cases:
   `$RELA_DATAENTRY_USER`.
 - Its only identity source is `$RELA_DATAENTRY_USER` and it binds beyond
   loopback. That variable verifies nobody: every caller acts as that user.
-- It is the SQLite or PostgreSQL build. This version supports the filesystem
-  build only.
+- It is the PostgreSQL build. Several nodes share one database there, and a
+  save on one would change the schema under the others. The filesystem,
+  SQLite and memory builds support it. On SQLite a save writes each file
+  where it is read from: a file in the project directory stays there, and
+  anything else goes to the database.
 - The schema file is the legacy `metamodel.yaml`. Rename it to `schema.yaml`
   first; `rela migrate` does this.
 

@@ -122,10 +122,8 @@ func buildRefHolders(
 		h.flowStarts = newFlowCreateStarts(base.flows, st, h.flowRuns)
 		h.flowEvents = newFlowUpdateEvents(base.flows, st, h.flowRuns)
 	}
-	if h.recordStore = base.recordStore; h.recordStore == nil {
-		if h.recordStore, err = recordBackend(base.cfg.FS, base.cfg.Paths, st, overrides.recordStore); err != nil {
-			return refHolders{}, err
-		}
+	if h.recordStore, err = recordBackend(base.cfg.FS, base.cfg.Paths, st, overrides.recordStore); err != nil {
+		return refHolders{}, err
 	}
 	if h.records, err = newRecordsService(h.recordStore, base.meta, st, d, redactor, writes, base.worlds,
 		base.cfg.Audit); err != nil {

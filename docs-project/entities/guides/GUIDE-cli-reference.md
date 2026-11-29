@@ -2779,7 +2779,7 @@ The server refuses to start with `--config-editing` when any of these is true:
 - the project has no `acl.yaml`;
 - it has no identity source (`-jwt-*` flags, `--principal-header`, or
   `$RELA_DATAENTRY_USER`);
-- it is the SQLite or PostgreSQL build;
+- it is the PostgreSQL build;
 - the schema file is the legacy `metamodel.yaml`.
 
 ```bash

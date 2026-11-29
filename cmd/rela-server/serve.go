@@ -423,7 +423,5 @@ func (s *server) retire(old, next *generation) {
 	if n := old.inflight.Load(); n > 0 {
 		slog.Warn("closing the replaced configuration with requests still running", "requests", n)
 	}
-	if err := old.svc.Close(); err != nil && !errors.Is(err, context.Canceled) {
-		slog.Warn("closing the replaced configuration", "error", err)
-	}
+	releaseServices(old.svc)
 }

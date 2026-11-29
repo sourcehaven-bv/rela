@@ -204,16 +204,15 @@ func (f fileInfo) ModTime() time.Time { return f.modTime }
 func (f fileInfo) IsDir() bool        { return false }
 func (f fileInfo) Sys() any           { return nil }
 
-// readOnlyFileMode is the mode a stored file reports: it is never written
-// through a Loader.
+// readOnlyFileMode is the mode a stored file reports. Writes go through
+// [Loader.Put] and [Loader.Delete], not through the file handle.
 const readOnlyFileMode fs.FileMode = 0o444
 
 // Put stores content at name, replacing whatever was there.
 //
-// `rela db load` uses [Loader.Replace] instead. There is deliberately no
-// richer editing API: config is loaded as a set and dumped as a set, never
-// edited row by row — that is what keeps the files on disk the thing an
-// operator actually edits.
+// `rela db load` uses [Loader.Replace] to load the whole set. The Configure
+// editor writes single files with Put and removes them with [Loader.Delete],
+// for config that lives in the table rather than on disk.
 //
 // Put is on the same type as Load rather than split behind a second
 // interface: a caller that only reads config is handed a [config.Loader], and
@@ -229,6 +228,19 @@ func (l *Loader) Put(ctx context.Context, name string, content []byte) error {
 		name, content, time.Now().UTC().Format(timeFmt))
 	if err != nil {
 		return fmt.Errorf("configsql: write project file %q: %w", name, err)
+	}
+	return nil
+}
+
+// Delete removes the stored file name. A name that is not stored is not
+// an error. It backs the Configure editor, which puts back a file it added
+// when a save fails.
+func (l *Loader) Delete(ctx context.Context, name string) error {
+	if err := validatePath(name); err != nil {
+		return err
+	}
+	if _, err := l.db.ExecContext(ctx, `DELETE FROM project_files WHERE path = ?`, name); err != nil {
+		return fmt.Errorf("configsql: delete project file %q: %w", name, err)
 	}
 	return nil
 }

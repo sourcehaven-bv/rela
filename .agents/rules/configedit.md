@@ -52,9 +52,12 @@ paths:
   baseline matches is unrestricted by the ceiling.
 
   _A save replaces the server, it does not mutate it._ `cmd/rela-server`
-  builds a complete new generation (`appbuild.Discover` + the app) from the
-  written files, migrates it, swaps the root handler, and only then retires
-  the old one in the background (scheduler hand-over, bounded drain,
-  `svc.Close`). Do not make `App` fields swappable instead. dataentry takes
-  the Configure API as a plain `http.Handler` and must not import
+  builds a complete new generation from the written files, migrates it,
+  swaps the root handler, and only then retires the old one in the
+  background (scheduler hand-over, bounded drain, release). The filesystem
+  build rediscovers the project (`appbuild.Discover`) and closes the old
+  services; the sqlite and memory builds re-assemble over the open store
+  (`SharedBase.ForReassembly`) and only `CloseAssembly` the old one
+  (`configure_shared.go`, docs/architecture/configure-storage.md). Do not make `App` fields
+  swappable instead. dataentry takes the Configure API as a plain `http.Handler` and must not import
   `configedit` (arch-lint).

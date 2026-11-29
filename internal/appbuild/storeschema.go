@@ -19,8 +19,8 @@ type storeSchemaRefresher func(*metamodel.Metamodel) error
 //
 // Nil: rejected — svc is dereferenced.
 func RefreshStoreSchema(svc *Services) error {
-	if svc.storeSchema == nil {
+	if svc.overrides.storeSchema == nil {
 		return nil
 	}
-	return svc.storeSchema(svc.meta)
+	return svc.overrides.storeSchema(svc.meta)
 }

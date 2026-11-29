@@ -163,10 +163,13 @@ import (
 //plimsoll:max-exported-methods=32
 //plimsoll:max-methods=35
 type Services struct {
-	fs    storage.FS
-	paths *project.Context
-	meta  *metamodel.Metamodel
-	store store.Store
+	// overrides are the recipe's database handles this assembly was built
+	// with, handed on by [SharedBase.ForReassembly].
+	overrides backendOverrides
+	fs        storage.FS
+	paths     *project.Context
+	meta      *metamodel.Metamodel
+	store     store.Store
 	// worlds is the compiled world set, carried so a caller can build a
 	// world-bound read surface (WorldSurface). Tenant-independent and
 	// metamodel-derived, like meta — it is copied from the SharedBase
@@ -228,11 +231,6 @@ type Services struct {
 	// idpRoles stores the roles the IdP webhook asserted per subject (see
 	// [IDPRoles]). A re-assembly shares it.
 	idpRoles *idproles.Store
-	// storeSchema applies a reloaded metamodel to store (see
-	// [RefreshStoreSchema]). A re-assembly reuses it.
-	//
-	// Nil: accepted — a store that keeps any type needs none.
-	storeSchema storeSchemaRefresher
 	// channels is the realtime channel store (see [Channels]). Stateless
 	// over its backend, so every assembly builds its own.
 	channels channels.Store
@@ -2065,6 +2063,11 @@ type Config struct {
 	// [SharedBase] so a successor base built from [SharedBase.Config] — the
 	// schema hot-reload path — reads through the same source.
 	projectConfig config.Loader
+
+	// configTable is the database table the project's config may live in,
+	// set by the sqlite recipe beside projectConfig. Nil on every other
+	// build. [ConfigFilesFor] writes through it.
+	configTable configTable
 }
 
 // configLoader returns the loader project config is read through.
@@ -2315,6 +2318,12 @@ type SharedBase struct {
 	// store, so [assemble] skips the store-open-only steps. Set by
 	// [SharedBase.ForReassembly]; false for a base that will open its own store.
 	reassembly bool
+	// reassemblyOverrides are the predecessor's backend handles (migration
+	// record, state, comments, channels, flow runs, records, the store
+	// schema refresher), reused by a re-assembly so it reads the same
+	// backend. The file record backend serializes writers with an
+	// in-process mutex, so it must be shared too. Empty for a first assembly.
+	reassemblyOverrides backendOverrides
 	// attachLocker is the predecessor's attachment lock, reused by a
 	// re-assembly. Nil for a first assembly, which takes lock.For(store).
 	attachLocker lock.Locker
@@ -2324,10 +2333,6 @@ type SharedBase struct {
 	// leaseShared is the predecessor's lease backend and hub, reused for the
 	// same reason. Empty for a first assembly.
 	leaseShared leaseShared
-	// recordStore is the predecessor's record backend, reused for the same
-	// reason: the file backend serializes writers with an in-process mutex.
-	// Nil for a first assembly.
-	recordStore records.Store
 	// idpRoles is the predecessor's IdP role store, reused so the in-memory
 	// fallback survives a schema reload. Nil for a first assembly.
 	idpRoles *idproles.Store
@@ -2345,10 +2350,6 @@ type SharedBase struct {
 	// re-assembly, so one sink serves the whole reassembly chain. Nil
 	// otherwise; [withSQLAudit] then builds one on a database tier.
 	sqlAudit *sqlaudit.Sink
-	// storeSchema is the predecessor's store schema refresher, reused
-	// because a re-assembly runs against the same store. Nil for a first
-	// assembly, and for a store that needs none.
-	storeSchema storeSchemaRefresher
 	// validationMode is the deployment's validation policy, resolved once
 	// per base by [validationModeFor] so a bad value fails the boot.
 	validationMode entitymanager.ValidationMode
@@ -2399,7 +2400,6 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 	next.attachLocker = prev.attachLocker
 	next.pileStore = prev.pileStore
 	next.leaseShared = prev.leaseShared
-	next.recordStore = prev.recordStore
 	next.idpRoles = prev.idpRoles
 	next.realtimeLocal = prev.realtimeLocal
 	next.channelHints = prev.channelHints
@@ -2413,8 +2413,9 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 			next.opts.serverAI = prev.base.opts.serverAI
 		}
 	}
-	next.storeSchema = prev.storeSchema
 	next.sqlAudit = prev.sqlAudit
+	next.reassemblyOverrides = prev.overrides
+	next.reassemblyOverrides.recordStore = prev.recordStore
 	return &next
 }
 
@@ -2716,7 +2717,7 @@ func (b *SharedBase) Assemble(
 	st store.Store, searcher search.Searcher,
 	visible search.VisibleSearcher, searchCloser io.Closer,
 ) (*Services, error) {
-	return assemble(b, st, searcher, visible, searchCloser, backendOverrides{})
+	return assemble(b, st, searcher, visible, searchCloser, b.reassemblyOverrides)
 }
 
 // OpenAndAssemble opens this build's backend for dsn and assembles the base
@@ -3094,15 +3095,6 @@ type backendOverrides struct {
 	storeSchema storeSchemaRefresher
 }
 
-// storeSchemaFor returns the refresher an assembly carries: the
-// recipe's on a first assembly, the predecessor's on a re-assembly.
-func (o backendOverrides) storeSchemaFor(base *SharedBase) storeSchemaRefresher {
-	if o.storeSchema != nil {
-		return o.storeSchema
-	}
-	return base.storeSchema
-}
-
 // tracerAndTemplater builds the tracer over st, titling nodes in world, and
 // the project's templater.
 func tracerAndTemplater(
@@ -3284,7 +3276,7 @@ func assembleServices(
 	assembled := newServices(
 		base, st, background, searcher, visible, searchCloser, mgr, tr, val,
 		templater, cfgLoader, stateKV, migState, jobQueue, aliases, refs.comments, versions,
-		resolvedACL, aclDeclarative, fieldPol, schedState, overrides.storeSchemaFor(base),
+		resolvedACL, aclDeclarative, fieldPol, schedState, overrides,
 	)
 	assembled.tokens = buildTokens(context.Background(), base, st, backendKV, readDeps.Host, attachLocker)
 	return finishAssembly(assembled, attachLocker, autoJobs, autoEngine, refs, sweep)
@@ -3447,10 +3439,11 @@ func newServices(
 	templater templating.Templater, cfgLoader config.Loader, stateKV state.KV,
 	migState datamigration.StateStore, jobQueue jobs.Queue, aliases *caldavalias.Service, commentSvc *comments.Service,
 	versions store.VersionService, resolvedACL acl.ACL, aclDeclarative *acl.Declarative,
-	fields fieldPolicy, schedState schedulerstate.Store, storeSchema storeSchemaRefresher,
+	fields fieldPolicy, schedState schedulerstate.Store, overrides backendOverrides,
 ) *Services {
 	cfg := base.cfg
 	return &Services{
+		overrides:          overrides,
 		base:               base,
 		sqlAudit:           base.sqlAudit,
 		gcStop:             background.gcStop,
@@ -3488,7 +3481,6 @@ func newServices(
 		audit:              cfg.Audit,
 		fieldReads:         fields.redactor,
 		flowEdits:          fields.flowEdits,
-		storeSchema:        storeSchema,
 	}
 }
 
