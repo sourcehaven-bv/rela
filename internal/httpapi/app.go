@@ -481,7 +481,7 @@ type App struct {
 	// requires the loader to support it.
 	assets ProjectAssets
 	// editor is the <rela-editor> bundle NewRouter took from its UI.
-	editor atomic.Pointer[editorBundle]
+	editor editorSlot
 	kv     state.KV
 	acl    acl.ACL
 

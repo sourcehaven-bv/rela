@@ -4,6 +4,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"net/http"
+	"sync/atomic"
 )
 
 // editorBundle is the <rela-editor> Custom Element bundle and its stylesheet,
@@ -26,9 +27,14 @@ func newEditorBundle(js, css []byte) *editorBundle {
 	return &editorBundle{js: js, css: css, jsETag: weakETagFor(js), cssETag: weakETagFor(css)}
 }
 
-// editorAssets returns the bundle NewRouter stored, or an empty one.
-func (a *App) editorAssets() *editorBundle {
-	if b := a.editor.Load(); b != nil {
+// editorSlot holds the bundle the latest NewRouter took from its UI.
+type editorSlot struct{ p atomic.Pointer[editorBundle] }
+
+func (s *editorSlot) Store(b *editorBundle) { s.p.Store(b) }
+
+// Load returns the stored bundle, or an empty one.
+func (s *editorSlot) Load() *editorBundle {
+	if b := s.p.Load(); b != nil {
 		return b
 	}
 	return &editorBundle{}

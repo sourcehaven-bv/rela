@@ -113,7 +113,7 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if entry == appEditorEntry || entry == appEditorCSSEntry {
-		ed := a.editorAssets()
+		ed := a.editor.Load()
 		if entry == appEditorEntry {
 			serveCachedAsset(w, r, appContentTypes[".js"], ed.jsETag, ed.js)
 		} else {

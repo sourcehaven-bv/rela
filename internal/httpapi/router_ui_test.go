@@ -62,7 +62,7 @@ func TestRouter_UIOption(t *testing.T) {
 		if got := get(router, "/static/x").Body.String(); got != "static" {
 			t.Errorf("GET /static/x = %q, want the UI mount", got)
 		}
-		if ed := app.editorAssets(); string(ed.js) != "js" || string(ed.css) != "css" || ed.jsETag == "" {
+		if ed := app.editor.Load(); string(ed.js) != "js" || string(ed.css) != "css" || ed.jsETag == "" {
 			t.Errorf("editor bundle = %+v, want the UI's", ed)
 		}
 	})
