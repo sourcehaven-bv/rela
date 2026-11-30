@@ -12,7 +12,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -203,24 +203,24 @@ func (h *Host) serveTenantAPI(w http.ResponseWriter, r *http.Request, clean stri
 // authorizeTenantAPI verifies the request's assertion and checks that it
 // names an operator principal holding the tenant API's role. It answers
 // the refusal itself and reports whether the request may go on.
-func (h *Host) authorizeTenantAPI(w http.ResponseWriter, r *http.Request) (dataentry.AssertedIdentity, bool) {
+func (h *Host) authorizeTenantAPI(w http.ResponseWriter, r *http.Request) (httpapi.AssertedIdentity, bool) {
 	raw := stripBearer(r.Header.Get(h.cfg.HeaderName))
 	if raw == "" {
 		h.unauthenticated(w, r)
-		return dataentry.AssertedIdentity{}, false
+		return httpapi.AssertedIdentity{}, false
 	}
 	id, err := h.cfg.Verifier.VerifyAssertion(r.Context(), raw)
 	if err != nil {
 		// The reason stays in the log, as for any assertion.
 		slog.InfoContext(r.Context(), "tenant api: assertion rejected", "method", r.Method, "error", err)
 		h.unauthenticated(w, r)
-		return dataentry.AssertedIdentity{}, false
+		return httpapi.AssertedIdentity{}, false
 	}
 	if id.PrincipalType != operatorPrincipal || id.OrgID != "" || !slices.Contains(id.Roles, h.cfg.TenantAPI.Role) {
 		slog.WarnContext(r.Context(), "tenant api: principal may not manage tenants",
 			"subject", id.Subject, "principal_type", id.PrincipalType, "org_id", id.OrgID)
 		writeError(w, r, http.StatusForbidden, "forbidden", "This principal may not manage tenants")
-		return dataentry.AssertedIdentity{}, false
+		return httpapi.AssertedIdentity{}, false
 	}
 	return id, true
 }

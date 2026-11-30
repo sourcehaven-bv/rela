@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -158,7 +158,7 @@ func (h *Host) provisionLazily(w http.ResponseWriter, r *http.Request, orgID str
 // but not active is 200 with a body that says so.
 //
 // It relies on the trust assumption written at [provisioning].
-func (h *Host) provisionFromWebhook(w http.ResponseWriter, r *http.Request, claims dataentry.WebhookClaims) {
+func (h *Host) provisionFromWebhook(w http.ResponseWriter, r *http.Request, claims httpapi.WebhookClaims) {
 	if _, err := tenant.SchemaFor(claims.OrgID); err != nil {
 		// Acknowledged like any event for an org this server cannot host.
 		slog.Warn("tenant host: idp webhook org id cannot be a tenant", "id", claims.ID, "error", err)

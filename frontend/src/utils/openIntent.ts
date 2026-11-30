@@ -29,7 +29,7 @@ export function shouldDeferToBrowser(event: MouseEvent): boolean {
 // are willing to put in an `href`.
 //
 // Defence-in-depth, not threat mitigation (AGENTS.md asks which is meant):
-// `resolveLinkTarget` — both the Go copy in internal/dataentry/views_handler.go
+// `resolveLinkTarget` — both the Go copy in internal/httpapi/views_handler.go
 // and the TS mirror in EntityList.vue — is a closed allowlist over `detail` and
 // `document/*`, so a scheme-bearing value cannot reach here today. This exists
 // so that if that allowlist is ever loosened, the render layer does not

@@ -406,7 +406,7 @@ export async function listRecentlyModified(
  * user is navigating — a typed list or a search result today. It is sent to
  * `/_position` as a single URL-encoded JSON `scope` param. `filters` uses the
  * same flat bracket-format keys as filterStateToApiParams ("filter[status]")
- * so the wire format has one source of truth. See backend internal/dataentry/
+ * so the wire format has one source of truth. See backend internal/httpapi/
  * scope.go and issue #844.
  *
  * The list fields (sort, q, query_scope, the page tab, list_id) come from

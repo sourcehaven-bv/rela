@@ -73,7 +73,7 @@ func TestLeaseCLI_TwoProcesses(t *testing.T) {
 // Services and reads the lease through a second instance whose lease watcher
 // runs (AC3): the claim is readable there within 2 s, and gone within 2 s of
 // `rela lease release`. The HTTP `_lease` attach that serves this to a
-// browser is covered in internal/dataentry.
+// browser is covered in internal/httpapi.
 func TestLeaseCLI_VisibleToAnotherInstance(t *testing.T) {
 	const within = 2 * time.Second
 	root, ids := newLeaseProject(t)

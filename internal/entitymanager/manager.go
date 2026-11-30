@@ -216,7 +216,7 @@ func recordFieldDenial(ctx context.Context, m *Manager, e *entity.Entity, err er
 // interface: the wide EntityManager one was deleted in TKT-IVSJV6, and its
 // replacements are declared at each CONSUMER (lua.Mutator,
 // attachment.Stamper, mcp.EntityWriter, and the unexported ones in
-// internal/cli and internal/dataentry). Asserting against them here would
+// internal/cli and internal/httpapi). Asserting against them here would
 // re-import every consumer and reinstate the coupling the split removed;
 // each is checked where it is used, at its own wiring site.
 var _ autocascade.Mutator = (*Manager)(nil)
@@ -721,7 +721,7 @@ func New(d Deps) (*Manager, error) {
 //
 // The assertion is safe only because the implementation set is CLOSED — an
 // unrecognized type falls through to "no policy", i.e. open, whereas
-// internal/dataentry spells the same question as a switch that fails closed.
+// internal/httpapi spells the same question as a switch that fails closed.
 // A decorating implementation would split those two apart. That is guarded in
 // the acl package itself by TestACLImplementations_AreAClosedSet, which fails
 // on a new implementation and names the sites to update.

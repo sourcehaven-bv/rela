@@ -25,8 +25,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 )
@@ -111,7 +111,7 @@ func seedContext(ctx context.Context, svc *appbuild.Services, who principal.Prin
 // lets api{} gate CI unconditionally.
 func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA bool) (*project, error) {
 	if needSPA {
-		if err := dataentry.CheckEmbeddedSPA(); err != nil {
+		if err := httpapi.CheckEmbeddedSPA(); err != nil {
 			return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
 		}
 	}
@@ -178,14 +178,14 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("seed temp project: %w", serr)
 	}
 
-	app, err := dataentry.NewApp( //nolint:contextcheck // app construction is not request-scoped
+	app, err := httpapi.NewApp( //nolint:contextcheck // app construction is not request-scoped
 		svc.FS(), svc.Paths(), svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		dataentry.NopFieldVerdictResolver{},
+		httpapi.NopFieldVerdictResolver{},
 		svc.Audit(),
 		svc.State(),
 		// In-process render harness, no network listener: loopback-equivalent.
-		dataentry.UngatedCommandAuthorizer(),
+		httpapi.UngatedCommandAuthorizer(),
 		appbuild.CompiledWorlds(svc),
 	)
 	if err != nil {
@@ -198,7 +198,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	// temp App refuses every `?world=` as an undeclared world — correct for a
 	// deployment that never opted in, and exactly wrong for a screenshot of a
 	// world-scoped page, which is the thing a worlds manual most needs to show.
-	if err := dataentry.SetWorldNeighbors(app, svc.Store(), appbuild.RelationScopes(svc)); err != nil {
+	if err := httpapi.SetWorldNeighbors(app, svc.Store(), appbuild.RelationScopes(svc)); err != nil {
 		svc.Close()
 		scratchCleanup()
 		_ = os.RemoveAll(tmp)
@@ -219,7 +219,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("wire next actions: %w", err)
 	}
 
-	if err := app.SetViewConditions(dataentry.AdaptViewConditions(appbuild.ViewConditions)); err != nil {
+	if err := app.SetViewConditions(httpapi.AdaptViewConditions(appbuild.ViewConditions)); err != nil {
 		svc.Close()
 		scratchCleanup()
 		_ = os.RemoveAll(tmp)

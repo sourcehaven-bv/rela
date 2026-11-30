@@ -27,5 +27,5 @@ test.describe('Conflicts Page', () => {
 });
 
 /* Conflicts-API shape tests (response envelope, empty-list-for-clean-project)
- * belong in Go handler unit tests on internal/dataentry — they repeat work at a
+ * belong in Go handler unit tests on internal/httpapi — they repeat work at a
  * slower layer here. The Page tests above exercise the rendered surface. */

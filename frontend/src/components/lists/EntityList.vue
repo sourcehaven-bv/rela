@@ -414,7 +414,7 @@ const { filters, q: searchQuery, writeToQuery } = useUrlFilterSync({ staticFilte
 
 // The selected world (`?world=`). A list is one of only two surfaces the API
 // can serve under a non-default world — see worldCapablePath in
-// internal/dataentry/world.go.
+// internal/httpapi/world.go.
 const { world, isWorldBound, worldParam } = useWorld()
 
 // The world's projection note, in the operator's words (`messages.projection`)

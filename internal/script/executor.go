@@ -268,7 +268,7 @@ func (e *Engine) execute(ctx context.Context, code string, deps lua.WriteDeps, s
 }
 
 // CheckDocumentScriptExists verifies a document script can be loaded.
-// Used at config-load time (dataentry.NewApp) to fail fast when a
+// Used at config-load time (httpapi.NewApp) to fail fast when a
 // data-entry.yaml `documents:` entry points at a missing or malformed
 // script, instead of deferring the error to the first HTTP render.
 // Mirrors CheckActionScriptExists.

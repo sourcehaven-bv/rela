@@ -7,7 +7,7 @@ This file provides guidance to AI coding agents when working with code in this r
 ```bash
 # Development
 npm run dev                    # Start Vite dev server on :5173 (proxies /api to :8080)
-npm run build                  # Build to ../internal/dataentry/static/v2/
+npm run build                  # Build to ../internal/httpapi/static/v2/
 
 # Lint & Format
 npm run lint                   # Run ESLint
@@ -574,7 +574,7 @@ success and then corrupt the table. Those guards (`canAddRowBefore`,
 `<rela-editor>`, the Custom Element custom apps embed (TKT-D2JML7). It runs the
 same Milkdown editor behind a six-item public contract — `value`, `placeholder`,
 `readonly`, `input`, `change`, `focus()` — which is the swap seam and survived
-the EasyMDE → Milkdown move unchanged. See `internal/dataentry/AGENTS.md` for
+the EasyMDE → Milkdown move unchanged. See `internal/httpapi/AGENTS.md` for
 the serving side.
 
 **Share the editor's modules; do not mirror them.** The command catalogue, the
@@ -708,7 +708,7 @@ the arriving rows no longer contain, so a test that settles first cannot see
 this class of bug at all.
 
 The sandboxed app editor (`src/app-editor/`) deliberately stays on EasyMDE —
-see TKT-D2JML7 and the CSP note in `internal/dataentry/AGENTS.md`.
+see TKT-D2JML7 and the CSP note in `internal/httpapi/AGENTS.md`.
 
 ## Component library
 
@@ -728,7 +728,7 @@ tests; run them from `packages/rela-components` (`npm run storybook`,
 `npm run check`, `npm test`). rela's ESLint skips `packages/`.
 
 After changing a library colour or token, run `npm run gen:tokens` and copy
-`src/styles/tokens.css` to `internal/dataentry/apps_tokens.css`, or
+`src/styles/tokens.css` to `internal/httpapi/apps_tokens.css`, or
 `TestAppTokensCSSInSyncWithFrontend` fails.
 
 ## CSS Architecture
@@ -749,7 +749,7 @@ exists to end.
 
 | File | Holds | Contract |
 |------|-------|----------|
-| `src/styles/tokens.css` | **Colour only** | Copied byte-identically into the Go binary (`internal/dataentry/apps_tokens.css`) and served to custom apps as `_rela.css`. `TestAppTokensCSSInSyncWithFrontend` fails on drift. |
+| `src/styles/tokens.css` | **Colour only** | Copied byte-identically into the Go binary (`internal/httpapi/apps_tokens.css`) and served to custom apps as `_rela.css`. `TestAppTokensCSSInSyncWithFrontend` fails on drift. |
 | `src/styles/scales.css` | Spacing, radius, typography, elevation | Not in `_rela.css`, so an app author cannot rely on these — except the four `--font-size-*` steps noted below, which ARE a frozen contract. The `<rela-editor>` bundle concatenates this file for its own chrome, which is why the editor may use `--space-*` and `--radius-*` while an app's own markup may not. |
 
 Both are imported from `main.ts`. Keep them separate: `tokens.css` documents
@@ -800,7 +800,7 @@ ring colour passes against no CSS at all.
 
 **`--font-size-{sm,base,lg,xl}` is a frozen cross-boundary contract.** The same
 four names and values are declared in Go, in `appTypographyCSS`
-(`internal/dataentry/apps_css.go`), and served to every custom app — TKT-PF4E6S
+(`internal/httpapi/apps_css.go`), and served to every custom app — TKT-PF4E6S
 froze them. Changing one side without the other makes an app's typography drift
 from the host UI it renders inside.
 
@@ -877,7 +877,7 @@ a route view — a skin worked on the dashboard and silently died on a list view
 Rules:
 
 - **`:root` token blocks stay OUTSIDE the layer.** `wrapCss` splits them out.
-  `tokens.css` is byte-identical to `internal/dataentry/apps_tokens.css`, which
+  `tokens.css` is byte-identical to `internal/httpapi/apps_tokens.css`, which
   is served to custom apps in iframes as `_rela.css` — where there is no other
   rela CSS to layer against, so layering would merely demote the tokens beneath
   every unlayered rule an app author writes. `TestTokensCSSNeverLayered` pins

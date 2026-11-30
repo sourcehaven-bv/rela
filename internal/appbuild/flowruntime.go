@@ -290,7 +290,7 @@ func (g flowRenameGuard) CheckRename(ctx context.Context, id string) error {
 }
 
 // FlowEdits returns the flow edit ceiling of s, for the data-entry
-// resolver (see dataentry.ResolverFromServices). It is a package function
+// resolver (see httpapi.ResolverFromServices). It is a package function
 // rather than a method because [Services] is at its plimsoll cap.
 //
 // Nil: returned when no flow declares outside_edits.

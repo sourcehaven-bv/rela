@@ -38,7 +38,7 @@
 //
 // The one exception is the embedded SPA shell and its static assets, which a
 // browser needs before it can authenticate. They are served by
-// [dataentry.StaticShell], which returns only bytes compiled into the binary,
+// [httpapi.StaticShell], which returns only bytes compiled into the binary,
 // so a request routed there cannot read any tenant's data whatever its path.
 // Which paths go there decides only whether a request without a tenant sees
 // the shell or a 401; it is not a confidentiality boundary.
@@ -62,7 +62,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -72,7 +72,7 @@ const WebhookPath = "/webhooks/idp"
 
 // StatusPath answers the caller's own tenant status, for a client to poll
 // while its tenant is being created. It never names another org.
-const StatusPath = dataentry.TenantStatusPath
+const StatusPath = httpapi.TenantStatusPath
 
 // webhookMaxBody caps the webhook body read before verification, matching
 // the data-entry receiver's own cap.
@@ -81,12 +81,12 @@ const webhookMaxBody = 64 << 10
 // AssertionVerifier verifies an identity assertion. The production value is
 // the same adapter the data-entry JWT gate uses.
 type AssertionVerifier interface {
-	VerifyAssertion(ctx context.Context, raw string) (dataentry.AssertedIdentity, error)
+	VerifyAssertion(ctx context.Context, raw string) (httpapi.AssertedIdentity, error)
 }
 
 // WebhookVerifier verifies a signed IdP webhook body.
 type WebhookVerifier interface {
-	VerifyWebhook(ctx context.Context, raw string) (dataentry.WebhookClaims, error)
+	VerifyWebhook(ctx context.Context, raw string) (httpapi.WebhookClaims, error)
 }
 
 // Acquire leases the resident application of the tenant orgID names. It
@@ -104,7 +104,7 @@ type Config struct {
 	// Acquire leases a tenant's application. Required.
 	Acquire Acquire
 	// Static serves the tenant-free shell. Required; production passes
-	// [dataentry.StaticShell].
+	// [httpapi.StaticShell].
 	Static http.Handler
 	// Webhook verifies the IdP webhook body. Optional: nil leaves
 	// [WebhookPath] an ordinary path that needs an assertion.

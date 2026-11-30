@@ -29,7 +29,7 @@ var goldenSchemas = []string{
 	"tickets",
 	"docs-project",
 	"examples/basecamp",
-	"internal/dataentry/testdata/golden/fixture",
+	"internal/httpapi/testdata/golden/fixture",
 }
 
 // TestSchemaAutomations_Golden replays a matrix of events against every

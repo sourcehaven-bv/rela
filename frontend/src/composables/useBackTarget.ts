@@ -42,7 +42,7 @@ export interface BackTarget {
  * Unsafe `return_to` values (open-redirect payloads) are treated as
  * absent — the composable falls through to `?from=` or null. The same
  * `isSafeReturnPath` guard runs on the server (see
- * internal/dataentry/return_path.go) before the value ever reaches the
+ * internal/httpapi/return_path.go) before the value ever reaches the
  * client.
  */
 export function useBackTarget(): ComputedRef<BackTarget | null> {

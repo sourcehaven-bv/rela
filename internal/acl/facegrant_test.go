@@ -7,7 +7,7 @@ import (
 )
 
 // A read grant may name a content state (TKT-O7R2A1). These pin the grant
-// vocabulary; the end-to-end gating is pinned in internal/dataentry.
+// vocabulary; the end-to-end gating is pinned in internal/httpapi.
 func TestRoleReadFaces(t *testing.T) {
 	for _, tc := range []struct {
 		name      string
