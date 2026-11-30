@@ -269,7 +269,8 @@ func (r *Rollups) results(
 }
 
 // columnShown is the gate for one column: the roll-up property, and for a
-// rows roll-up also its source property, must be shown on the row.
+// rows roll-up also its source property and any scale property, must be
+// shown on the row.
 func (r *Rollups) columnShown(
 	ctx context.Context, own *search.FieldScope, entityType string, col rollup.Column, ids []string,
 ) (func(store.EntityHeader) bool, error) {
@@ -277,11 +278,17 @@ func (r *Rollups) columnShown(
 	if err != nil || col.Rows == "" {
 		return shown, err
 	}
-	source, err := r.shownOn(ctx, own, entityType, col.Rows, ids)
-	if err != nil {
-		return nil, err
+	for _, prop := range []string{col.Rows, col.Scale} {
+		if prop == "" {
+			continue
+		}
+		also, err := r.shownOn(ctx, own, entityType, prop, ids)
+		if err != nil {
+			return nil, err
+		}
+		shown = bothShown(shown, also)
 	}
-	return bothShown(shown, source), nil
+	return shown, nil
 }
 
 // bothShown holds where a and b both hold: a rows roll-up is shown only
@@ -544,10 +551,15 @@ func rowsColumn(
 	out := make(map[string]store.RollupResult, len(rows))
 	for _, ref := range rows {
 		e, ok := stored[ref]
-		if _, done := out[ref.ID]; done || !ok || fieldInaccessible(e, col.Rows) {
+		if _, done := out[ref.ID]; done || !ok || fieldInaccessible(e, col.Rows) ||
+			(col.Scale != "" && fieldInaccessible(e, col.Scale)) {
 			continue
 		}
-		if res, has := col.RowsResult(e.Properties[col.Rows]); has {
+		var scale any
+		if col.Scale != "" {
+			scale = e.Properties[col.Scale]
+		}
+		if res, has := col.RowsResult(e.Properties[col.Rows], scale); has {
 			out[ref.ID] = res
 		}
 	}

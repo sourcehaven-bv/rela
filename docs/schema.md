@@ -1135,6 +1135,22 @@ total_grams:
   rollup: { rows: ingredients, sum: grams }
 ```
 
+A sum over rows can weigh each row. `times` names one row field, or a list of
+up to three, that each row's sum field is multiplied by before the rows are
+added up. `scale` names a stored `integer` or `decimal` property of the same
+entity that the total is multiplied by. A row that lacks the sum field or a
+`times` field does not count. Without a `scale` value the roll-up has no
+value. The roll-up is `decimal` when any of these fields is `decimal`, and
+`integer` otherwise. Decimals multiply exactly. An `integer` total too large
+for a 64-bit integer has no value. The reader must also be able to see the
+`scale` property.
+
+```yaml
+cost:
+  type: decimal
+  rollup: { rows: ingredients, sum: price, times: quantity, scale: servings }
+```
+
 **Over the body's tasks.** A roll-up can count the task lines in the entity's
 own markdown body. `body_tasks` names the count: `done`, `open` or `total`.
 The property must be `integer`, and `body_tasks` cannot be combined with any
