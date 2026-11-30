@@ -21,8 +21,7 @@ assume one.
 2. **Bulk editing of entities.** Rows are the entities of a list, columns are
 properties, and each cell is one property value.
 
-A spike on branch `jv/matrix-editing-mode-1b80fd` built use case 1 (see
-TKT-GCDCD17).
+TKT-GCDCD17 built use case 1.
 
 ## Scope
 

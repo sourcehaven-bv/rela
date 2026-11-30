@@ -12,8 +12,8 @@ status: in-progress
 ## Description
 
 Add a week grid for entering hours (or any numeric value) over a mutable record
-type. Feature: FEAT-0K0CFPO. A spike on branch `jv/matrix-editing-mode-1b80fd`
-built and tried it on `examples/timesheet`.
+type. Feature: FEAT-0K0CFPO. A spike built and tried it first; this ticket
+finished it, with `examples/record-grid` as the demo.
 
 Config, in `data-entry.yaml`:
 
@@ -32,15 +32,16 @@ The grid shows one week with row and day totals. Typing in a cell appends,
 updates or deletes the one record behind it. A cell with several records is
 read-only. Enter, Tab and the arrow keys move; a pasted block fills cells.
 
-## What the spike built
+## What was built
 
-- `GET /_records/{type}/_rows?owner=…&from=…&to=…`: up to 100 owners and
+- `GET /_records/{type}/_batch?owner=…&from=…&to=…`: up to 100 owners and
 5000 rows, with a `truncated` flag. Owners the reader cannot see are skipped and
-look the same as missing ones (`internal/records/rows.go`).
+look the same as missing ones (`internal/records/ownerslist.go`). The store
+reads an owner set in one statement per page (`records.ListQuery.Owners`).
 - `grids:` config with load-time checks, and a `grid:` navigation kind.
 - `GridView.vue` and the pure helpers in `utils/recordGrid.ts`.
 
-## Findings to carry into the real build
+## Findings from the spike
 
 1. Enter followed by the blur saved a cell twice. The spike saves each cell
 one write at a time. Pin this with a test.
@@ -55,10 +56,10 @@ list query in every backend, and pin the cost with a budget test.
 
 ## Acceptance criteria
 
-- [ ] A threat model and a design review before the build.
-- [ ] `_rows` is one store query per page on every backend, with a budget
+- [x] A threat model and a design review before the build.
+- [x] `_batch` is one store query per page on every backend, with a budget
 test, and the hidden-owner case is pinned in the storetest suite.
-- [ ] Saves to one cell never overlap; a test types and blurs quickly.
-- [ ] A conflicting cell can show the other value.
-- [ ] Docs for `grids:` in the data-entry config reference.
-- [ ] An e2e test enters, edits, clears and pastes hours.
+- [x] Saves to one cell never overlap; a test types and blurs quickly.
+- [x] A conflicting cell can show the other value.
+- [x] Docs for `grids:` in the data-entry config reference.
+- [x] An e2e test enters, edits, clears and pastes hours.
