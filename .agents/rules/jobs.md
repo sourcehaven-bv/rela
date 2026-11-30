@@ -6,7 +6,7 @@ paths:
   - "internal/flowcfg/triggers/**"
   - "internal/entitymanager/**"
   - "internal/lua/**"
-  - "internal/dataentry/**"
+  - "internal/httpapi/**"
   - "internal/dataentryconfig/**"
   - "internal/appbuild/jobqueue_*.go"
 ---

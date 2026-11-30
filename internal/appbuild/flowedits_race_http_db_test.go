@@ -17,9 +17,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -50,17 +50,17 @@ func raceDataEntry(t *testing.T) (*appbuild.Services, http.Handler) {
 		append([]byte("app:\n  name: Race\n"), forms...), 0o600))
 	svc, _ := outsideEditsProjectIn(t, root, "scan")
 
-	resolver, err := dataentry.ResolverFromServices(svc, appbuild.FlowEdits(svc))
+	resolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	require.NoError(t, err)
-	app, err := dataentry.NewApp(
+	app, err := httpapi.NewApp(
 		svc.FS(), svc.Paths(), svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		resolver, svc.Audit(), svc.State(), dataentry.UngatedCommandAuthorizer(), appbuild.CompiledWorlds(svc),
+		resolver, svc.Audit(), svc.State(), httpapi.UngatedCommandAuthorizer(), appbuild.CompiledWorlds(svc),
 	)
 	require.NoError(t, err)
 	require.NoError(t, dataentrywire.Services(app, svc))
-	require.NoError(t, app.SetSecurityConfig(dataentry.SecurityConfig{BindAddress: raceHost}))
-	app.SetPrincipalResolver(dataentry.HeaderPrincipalResolver(raceUserHeader))
+	require.NoError(t, app.SetSecurityConfig(httpapi.SecurityConfig{BindAddress: raceHost}))
+	app.SetPrincipalResolver(httpapi.HeaderPrincipalResolver(raceUserHeader))
 	app.SetPrincipalHeader(raceUserHeader)
 	return svc, app.NewRouter()
 }

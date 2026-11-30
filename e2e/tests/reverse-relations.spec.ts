@@ -22,7 +22,7 @@ import { RelationCardsPage, FormPage } from '../pages';
 test.describe('Reverse relations', () => {
   // Backend-contract tests for the relations endpoints (response shape with
   // direction:incoming, grouping under the inverse name) live in Go:
-  // internal/dataentry/api_v1_test.go::TestV1GetRelationType_IncomingReturnsEdgeWithMeta
+  // internal/httpapi/api_v1_test.go::TestV1GetRelationType_IncomingReturnsEdgeWithMeta
   // and TestV1EntityRelations_GroupsIncomingUnderInverseName. The specs
   // below cover only what requires a real browser.
 

@@ -110,7 +110,7 @@ export const PRIORITY = {
 } as const;
 
 /** The metamodel analysis check types the backend emits (via runAnalysis()
- *  in internal/dataentry/analyze.go) and the SPA renders as check-cards at
+ *  in internal/httpapi/analyze.go) and the SPA renders as check-cards at
  *  /analyze. Order matters: Playwright's `toContainText([...])` matches
  *  array entries in sequence, and `expectCheckCardCount` asserts the count.
  *  Keep in lockstep with runAnalysis() and with CHECK_TYPES in
@@ -959,7 +959,7 @@ export const postgresTest = test.extend<
 });
 
 /** The message rela-server logs for a request over its --query-ceiling
- *  (internal/dataentry/requeststats.go, queryCeilingMsg). */
+ *  (internal/httpapi/requeststats.go, queryCeilingMsg). */
 const QUERY_CEILING_MSG = "request exceeded query ceiling";
 
 /** Fails the test when the server logged a request over its query ceiling.

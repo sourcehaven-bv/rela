@@ -53,7 +53,7 @@ so failing the load is the safe direction.
 `--where`/`When:`/`Then:` inputs are transpiled to predicate via
 `predicatefns.FromFilter` on load (`--where` is deprecated in favor of
 `--filter`). `filter.Match` still directly backs query-filtering in
-`internal/dataentry` (SPA view/feed `where:`), `internal/lua` (script queries),
+`internal/httpapi` (SPA view/feed `where:`), `internal/lua` (script queries),
 `internal/search/searchparser`, and `internal/cli/analyze.go` — these were
 **not** migrated (they filter result sets, they don't gate conditions). Don't
 describe filter as "removed" or "frozen"; it's the query-filter DSL, predicate

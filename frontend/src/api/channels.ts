@@ -28,7 +28,7 @@ import type {
  * `address` names the face (`ID@face`) on a type with faces, as in
  * usePresence. No request carries `?world=`: the address already names the
  * face, and the server answers a non-default world on these routes with 422
- * `world_unsupported` (worldCapablePath in internal/dataentry/world.go).
+ * `world_unsupported` (worldCapablePath in internal/httpapi/world.go).
  */
 
 /** What names one entity's channels. */

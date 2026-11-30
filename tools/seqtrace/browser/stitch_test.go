@@ -88,21 +88,21 @@ func TestFrames(t *testing.T) {
 
 func TestStitch(t *testing.T) {
 	server := &diagram.Diagram{
-		Participants: []string{"dataentry", "acl"},
-		Root: diagram.Step{From: "Caller", To: "dataentry", Fn: "(*App).handleV1GetEntity", Outcome: "status:404",
-			Children: []diagram.Step{{From: "dataentry", To: "acl", Fn: "(*Request).PermitsRead", Outcome: "false"}}},
+		Participants: []string{"httpapi", "acl"},
+		Root: diagram.Step{From: "Caller", To: "httpapi", Fn: "(*App).handleV1GetEntity", Outcome: "status:404",
+			Children: []diagram.Step{{From: "httpapi", To: "acl", Fn: "(*Request).PermitsRead", Outcome: "false"}}},
 	}
 	rec := Record{Span: "p-1", Method: "GET", Path: "/api/v1/tasks/TSK-0001"}
-	sc := Stitch("detail › opens a task", rec, Frames(stack, resolve), server, "internal/dataentry.(*App).handleV1GetEntity")
+	sc := Stitch("detail › opens a task", rec, Frames(stack, resolve), server, "internal/httpapi.(*App).handleV1GetEntity")
 
 	if sc.Name != "detail › opens a task: GET /api/v1/tasks/{id}" {
 		t.Errorf("Name = %q", sc.Name)
 	}
-	if got := strings.Join(sc.Diagram.Participants, ","); got != "web/components/entity,web/api,dataentry,acl" {
+	if got := strings.Join(sc.Diagram.Participants, ","); got != "web/components/entity,web/api,httpapi,acl" {
 		t.Errorf("Participants = %s", got)
 	}
 	// Caller -> component -> api (one participant for entities.ts and
-	// client.ts) -> dataentry over HTTP -> acl.
+	// client.ts) -> httpapi over HTTP -> acl.
 	var chain []string
 	for s := &sc.Diagram.Root; ; s = &s.Children[0] {
 		chain = append(chain, s.From+">"+s.To+":"+s.Fn+"/"+s.Via+"/"+s.Outcome)
@@ -112,8 +112,8 @@ func TestStitch(t *testing.T) {
 	}
 	want := "Caller>web/components/entity:EntityDetail.vue//," +
 		"web/components/entity>web/api:fetchEntity//," +
-		"web/api>dataentry:(*App).handleV1GetEntity/http/status:404," +
-		"dataentry>acl:(*Request).PermitsRead//false"
+		"web/api>httpapi:(*App).handleV1GetEntity/http/status:404," +
+		"httpapi>acl:(*Request).PermitsRead//false"
 	if got := strings.Join(chain, ","); got != want {
 		t.Errorf("chain =\n%s\nwant\n%s", got, want)
 	}

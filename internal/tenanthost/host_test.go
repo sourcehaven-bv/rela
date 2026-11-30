@@ -12,7 +12,7 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 	"github.com/Sourcehaven-BV/rela/internal/tenanthost"
 )
@@ -23,25 +23,25 @@ const header = "X-Auth-Assertion"
 // a subject with no org, and rejects everything else.
 type fakeVerifier struct{ calls atomic.Int64 }
 
-func (v *fakeVerifier) VerifyAssertion(_ context.Context, raw string) (dataentry.AssertedIdentity, error) {
+func (v *fakeVerifier) VerifyAssertion(_ context.Context, raw string) (httpapi.AssertedIdentity, error) {
 	v.calls.Add(1)
 	switch {
 	case raw == "tok-noorg":
-		return dataentry.AssertedIdentity{Subject: "alice"}, nil
+		return httpapi.AssertedIdentity{Subject: "alice"}, nil
 	case strings.HasPrefix(raw, "tok-"):
-		return dataentry.AssertedIdentity{Subject: "alice", OrgID: strings.TrimPrefix(raw, "tok-")}, nil
+		return httpapi.AssertedIdentity{Subject: "alice", OrgID: strings.TrimPrefix(raw, "tok-")}, nil
 	}
-	return dataentry.AssertedIdentity{}, errors.New("bad signature")
+	return httpapi.AssertedIdentity{}, errors.New("bad signature")
 }
 
 // fakeWebhook accepts "hook-<org>" bodies, with "hook-" meaning no org.
 type fakeWebhook struct{}
 
-func (fakeWebhook) VerifyWebhook(_ context.Context, raw string) (dataentry.WebhookClaims, error) {
+func (fakeWebhook) VerifyWebhook(_ context.Context, raw string) (httpapi.WebhookClaims, error) {
 	if !strings.HasPrefix(raw, "hook-") {
-		return dataentry.WebhookClaims{}, errors.New("bad signature")
+		return httpapi.WebhookClaims{}, errors.New("bad signature")
 	}
-	return dataentry.WebhookClaims{Event: "membership.created", OrgID: strings.TrimPrefix(raw, "hook-")}, nil
+	return httpapi.WebhookClaims{Event: "membership.created", OrgID: strings.TrimPrefix(raw, "hook-")}, nil
 }
 
 // registry is a fake tenant registry. Every tenant's handler writes its org
@@ -56,7 +56,7 @@ type registry struct {
 
 	mu       sync.Mutex
 	verifier tenanthost.AssertionVerifier
-	seen     []dataentry.AssertedIdentity
+	seen     []httpapi.AssertedIdentity
 }
 
 func (g *registry) acquire(_ context.Context, orgID string) (http.Handler, func(), error) {

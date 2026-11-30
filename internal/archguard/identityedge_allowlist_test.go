@@ -31,13 +31,13 @@ var identityEdgeAllowlist = map[string]allowed{
 		"transport (CLI, rela-docs, scheduler, stdio MCP) takes at wiring; identityBinderFor is its body"},
 	"internal/cli/classification_acl.go": {1, "acl audit: opens a Request for a synthetic " +
 		"principal per role to compute its static read view"},
-	"internal/dataentry/provision.go": {1, "lazy provisioning: binds the system provisioner " +
+	"internal/httpapi/provision.go": {1, "lazy provisioning: binds the system provisioner " +
 		"that creates the stub"},
-	"internal/dataentry/watcher.go": {1, "SSE stream: re-resolves membership for a long-lived " +
+	"internal/httpapi/watcher.go": {1, "SSE stream: re-resolves membership for a long-lived " +
 		"connection after a role-conferring relation change"},
-	"internal/dataentry/webhook.go": {1, "IdP webhook: outside /api/, so attachACLRequest does not " +
+	"internal/httpapi/webhook.go": {1, "IdP webhook: outside /api/, so attachACLRequest does not " +
 		"run; binds the receiver principal"},
-	"internal/dataentry/webhook_routes.go": {1, "operator webhook routes: outside /api/, so " +
+	"internal/httpapi/webhook_routes.go": {1, "operator webhook routes: outside /api/, so " +
 		"attachACLRequest does not run; binds the hook's principal"},
 	"internal/docs/assert_acl.go": {1, "docs build ACL assertion: binds the documented principal " +
 		"it asserts about"},
