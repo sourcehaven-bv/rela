@@ -246,7 +246,7 @@ test.describe('Search', () => {
 
 test.describe('Search (create → index → query integration)', () => {
   // Exercises the full create → bleve-index → query → render pipeline. The
-  // Go handler unit test in internal/dataentry/api_v1_test.go operates on a
+  // Go handler unit test in internal/httpapi/api_v1_test.go operates on a
   // pre-seeded graph, so it doesn't cover the observer wiring that feeds
   // the index after a real POST; this test does.
 

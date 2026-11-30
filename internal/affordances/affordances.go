@@ -4,7 +4,7 @@
 // allowed, and which relation operations are permitted, returning its
 // own verdict types ([FieldVerdicts], [RelationVerdicts]). The
 // data-entry layer adapts these into its FieldVerdictResolver wire
-// shape — this package does not import internal/dataentry, keeping the
+// shape — this package does not import internal/httpapi, keeping the
 // dependency edge one-way (dataentry → affordances).
 //
 // Each grant in the policy may carry a `when:` predicate (see

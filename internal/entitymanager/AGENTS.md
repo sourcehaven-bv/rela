@@ -140,7 +140,7 @@ for new code:
 ## Authorization (ACL)
 
 The ACL is a required collaborator via `Deps.ACL`; structured 403s surface
-in `internal/dataentry`. Three production implementations live in
+in `internal/httpapi`. Three production implementations live in
 `internal/acl`:
 
 - `NopACL` — allow-all; default when no `acl.yaml` is present.

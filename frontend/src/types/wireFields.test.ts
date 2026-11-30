@@ -3,17 +3,17 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { CHANNEL_WIRE_FIELDS, MESSAGE_OPS } from './channels'
 
-// The other half of TestChannelWireGolden (internal/dataentry): Go writes the
+// The other half of TestChannelWireGolden (internal/httpapi): Go writes the
 // JSON field set of each channel wire type, and this compares it with the
 // hand-kept key lists next to the TypeScript mirror. A field added, removed
 // or renamed on one side alone fails here.
-const FIXTURE = resolve(__dirname, '../../../internal/dataentry/testdata/channel_wire_fields.json')
+const FIXTURE = resolve(__dirname, '../../../internal/httpapi/testdata/channel_wire_fields.json')
 // Real answers of the handlers, written by the same Go test.
-const SAMPLES = resolve(__dirname, '../../../internal/dataentry/testdata/channel_wire.json')
+const SAMPLES = resolve(__dirname, '../../../internal/httpapi/testdata/channel_wire.json')
 // realtimecfg.MessageOpNames, written by the same Go test.
 const MESSAGE_OPS_FIXTURE = resolve(
   __dirname,
-  '../../../internal/dataentry/testdata/channel_message_ops.json'
+  '../../../internal/httpapi/testdata/channel_message_ops.json'
 )
 
 describe('message operation names agree with the server', () => {

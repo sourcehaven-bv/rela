@@ -1,3 +1,4 @@
+# Manual run: gh workflow run security-scan.yml --ref develop
 name: Scheduled security scan
 
 # Weekly secret scanning (gitleaks), SAST (semgrep) and SCA (osv-scanner).

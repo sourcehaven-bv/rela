@@ -36,7 +36,7 @@ import { mentionWorld } from './mentionWorld'
 import { rankMentions } from './rankMentions'
 
 // The server's maximum `limit` on /_search (maxSearchLimit in
-// internal/dataentry/api_v1.go). A larger value is answered with 400.
+// internal/httpapi/api_v1.go). A larger value is answered with 400.
 const MENTION_SEARCH_LIMIT = 100
 
 /** What the highlight currently sits on. Enter means different things per kind. */

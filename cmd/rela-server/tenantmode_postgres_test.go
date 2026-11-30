@@ -24,7 +24,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/store/pgstore"
@@ -58,12 +58,12 @@ assignments:
 // org. Everything else is rejected.
 type orgVerifier struct{}
 
-func (orgVerifier) VerifyAssertion(_ context.Context, raw string) (dataentry.AssertedIdentity, error) {
+func (orgVerifier) VerifyAssertion(_ context.Context, raw string) (httpapi.AssertedIdentity, error) {
 	org, ok := strings.CutPrefix(raw, "tok-")
 	if !ok {
-		return dataentry.AssertedIdentity{}, errors.New("bad signature")
+		return httpapi.AssertedIdentity{}, errors.New("bad signature")
 	}
-	return dataentry.AssertedIdentity{Subject: "ada", OrgID: org}, nil
+	return httpapi.AssertedIdentity{Subject: "ada", OrgID: org}, nil
 }
 
 // tenantDeployment is a tenant-mode deployment over a private database:
@@ -603,7 +603,7 @@ func TestTenantMode_SaaSProfile(t *testing.T) {
 		t.Cleanup(ts.Close)
 		client := mcpgo.NewClient(&mcpgo.Implementation{Name: "test", Version: "0"}, nil)
 		cs, err := client.Connect(t.Context(), &mcpgo.StreamableClientTransport{
-			Endpoint: ts.URL + dataentry.MCPPath, DisableStandaloneSSE: true,
+			Endpoint: ts.URL + httpapi.MCPPath, DisableStandaloneSSE: true,
 			HTTPClient: &http.Client{Transport: assertionTransport{token: "tok-org-a", host: th.addr}},
 		}, nil)
 		require.NoError(t, err)

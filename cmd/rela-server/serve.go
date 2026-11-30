@@ -15,8 +15,8 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/jwtauth"
 	"github.com/Sourcehaven-BV/rela/internal/scheduler"
 	"github.com/Sourcehaven-BV/rela/internal/tenanthost"
@@ -42,7 +42,7 @@ const frozenRetry = "5"
 // generation rather than mutating the running one.
 type generation struct {
 	svc     *appbuild.Services
-	app     *dataentry.App
+	app     *httpapi.App
 	handler http.Handler
 
 	// The scheduler is started by [server.startScheduler] and stopped by
@@ -84,7 +84,7 @@ type server struct {
 	// Nil in tenant mode, where each tenant has its own: rooms are keyed by
 	// entity type and id, so one relay would join two tenants' peers in one
 	// room.
-	collab *dataentry.CollabRelay
+	collab *httpapi.CollabRelay
 	// assertion is the verifier the JWT gate of every app uses, nil outside
 	// JWT identity. In tenant mode it reuses the host's verification
 	// (tenanthost.ReuseAssertion).
@@ -108,21 +108,21 @@ type server struct {
 func newServer(f *serverFlags, svc *appbuild.Services, accessLog *slog.Logger) (*server, error) {
 	// Identity sources are mutually exclusive — validate BEFORE building
 	// anything, so a conflicting config never reaches a running server.
-	mode, err := validateIdentityFlags(f, os.Getenv(dataentry.EnvDataEntryUserVar))
+	mode, err := validateIdentityFlags(f, os.Getenv(httpapi.EnvDataEntryUserVar))
 	if err != nil {
 		return nil, fmt.Errorf("invalid identity configuration: %w", err)
 	}
 	s := &server{
 		f: f, addr: net.JoinHostPort(f.bind, f.port), mode: mode, accessLog: accessLog,
-		collab: dataentry.NewCollabRelay(dataentry.EmbeddedBuildID()),
+		collab: httpapi.NewCollabRelay(httpapi.EmbeddedBuildID()),
 	}
 	// Startup only: the one rebuild path, a Configure save, requires acl.yaml
 	// and an identity source already (validateConfigEditing).
-	if warnUnidentifiedACL(mode, f, os.Getenv(dataentry.EnvDataEntryUserVar), svc.ACLDeclarative() != nil) {
+	if warnUnidentifiedACL(mode, f, os.Getenv(httpapi.EnvDataEntryUserVar), svc.ACLDeclarative() != nil) {
 		slog.Warn("acl.yaml is configured but no identity source is set: "+
 			"every /api/ request will be refused with 401 unauthenticated",
 			"fix", "configure --jwt-* (or --principal-header behind an authenticating proxy), "+
-				"or set $"+dataentry.EnvDataEntryUserVar+" for local use",
+				"or set $"+httpapi.EnvDataEntryUserVar+" for local use",
 			"docs", "docs/server-security.md")
 	}
 	// One verifier for the identity gate and the webhook receiver, so the
@@ -193,7 +193,7 @@ func mayWriteRecords(r *http.Request) bool {
 	case http.MethodGet, http.MethodHead, http.MethodOptions:
 		return false
 	}
-	return !strings.HasPrefix(r.URL.Path, dataentry.ConfigurePath)
+	return !strings.HasPrefix(r.URL.Path, httpapi.ConfigurePath)
 }
 
 func writeFrozen(w http.ResponseWriter) {
@@ -208,7 +208,7 @@ func writeFrozen(w http.ResponseWriter) {
 // refuses new record writes, waits for running ones, and stops g's scheduler
 // so no task writes while records migrate. resume undoes all of it.
 func (s *server) pause(ctx context.Context, g *generation) (resume func(), err error) {
-	resumeReload := dataentry.PauseConfigReload(g.app)
+	resumeReload := httpapi.PauseConfigReload(g.app)
 	g.frozen.Store(true)
 	deadline := time.Now().Add(writeWait)
 	for n := g.writes.Load(); n > 0; n = g.writes.Load() {
@@ -242,7 +242,7 @@ func (s *server) build(svc *appbuild.Services) (*generation, error) {
 		slog.Warn("file watcher not started", "error", err)
 	}
 	return &generation{svc: svc, app: app, handler: app.NewRouter(
-		dataentry.WithAccessLog(s.accessLog), dataentry.WithQueryCeiling(s.f.queryCeiling))}, nil
+		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))}, nil
 }
 
 // appIdentity is the verifiers one app's JWT gate and IdP webhook receiver
@@ -267,9 +267,9 @@ func (s *server) identity() appIdentity {
 // verifiers and the process's security and Configure settings, joined to the
 // co-editing relay.
 func (s *server) buildApp(
-	svc *appbuild.Services, relay *dataentry.CollabRelay, ident appIdentity,
-) (*dataentry.App, error) {
-	fieldResolver, err := dataentry.ResolverFromServices(svc, appbuild.FlowEdits(svc))
+	svc *appbuild.Services, relay *httpapi.CollabRelay, ident appIdentity,
+) (*httpapi.App, error) {
+	fieldResolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	if err != nil {
 		return nil, fmt.Errorf("build affordance resolver: %w", err)
 	}
@@ -277,7 +277,7 @@ func (s *server) buildApp(
 	if err != nil {
 		return nil, err
 	}
-	app, err := dataentry.NewApp(
+	app, err := httpapi.NewApp(
 		svc.FS(), svc.Paths(), svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
 		fieldResolver,
@@ -293,7 +293,7 @@ func (s *server) buildApp(
 	if err := dataentrywire.Services(app, svc); err != nil {
 		return nil, fmt.Errorf("wire the data-entry app: %w", err)
 	}
-	if err := app.SetSecurityConfig(dataentry.SecurityConfig{
+	if err := app.SetSecurityConfig(httpapi.SecurityConfig{
 		BindAddress:    s.addr,
 		AllowedOrigins: s.f.allowedOrigins,
 	}); err != nil {
@@ -316,14 +316,14 @@ func (s *server) buildApp(
 		return nil, fmt.Errorf("enable remote MCP: %w", err)
 	}
 	if s.configure != nil {
-		dataentry.SetConfigure(app, s.configure)
+		httpapi.SetConfigure(app, s.configure)
 	}
 	// A headless build has no co-editing client and no SPA build id to admit
 	// one by, so the relay route stays off and answers 404.
-	if dataentry.Headless {
+	if httpapi.Headless {
 		return app, nil
 	}
-	if err := dataentry.EnableCollab(app, relay); err != nil {
+	if err := httpapi.EnableCollab(app, relay); err != nil {
 		return nil, err
 	}
 	return app, nil
@@ -346,7 +346,7 @@ func (s *server) startScheduler(g *generation) {
 	}
 	// The generation's own app: its ACL policy is the binder's, and it stops
 	// with this scheduler (never the current generation's app).
-	cards, err := dataentry.CardFigures(g.app)
+	cards, err := httpapi.CardFigures(g.app)
 	if err != nil {
 		slog.Error("scheduler not started", "err", err)
 		return
@@ -397,7 +397,7 @@ func (s *server) activate(next *generation) {
 	s.mu.Unlock()
 
 	old.retired.Store(true)
-	dataentry.Retire(old.app)
+	httpapi.Retire(old.app)
 	go func() {
 		defer close(done)
 		if prev != nil {
