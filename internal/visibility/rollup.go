@@ -566,6 +566,12 @@ func rowsColumn(
 	return out
 }
 
+// rowsInaccessible reports whether the rows or scale property col reads
+// is unreadable on e.
+func rowsInaccessible(e *entity.Entity, col rollup.Column) bool {
+	return fieldInaccessible(e, col.Rows) || (col.Weight.Scale != "" && fieldInaccessible(e, col.Weight.Scale))
+}
+
 // fieldInaccessible reports whether e's property name is marked unreadable.
 func fieldInaccessible(e *entity.Entity, name string) bool {
 	for _, f := range e.Inaccessible {

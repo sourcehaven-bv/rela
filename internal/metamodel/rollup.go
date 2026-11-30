@@ -222,9 +222,7 @@ func validateRollupShape(schemaName, propName string, pd PropertyDef, allowRollu
 	if !allowRollup {
 		errs = append(errs, at+" is only supported on entity properties")
 	}
-	if r.Rows == "" && (len(r.Times) > 0 || r.Scale != "") {
-		errs = append(errs, at+": times and scale are only valid with rows")
-	}
+	errs = append(errs, validateRowsWeightPlacement(at, r)...)
 	switch {
 	case r.BodyTasks != "":
 		errs = append(errs, validateBodyTasksRollupShape(at, r, pd)...)
@@ -331,6 +329,15 @@ func validateRecordsRollupShape(at string, r *RollupDef) []string {
 		errs = append(errs, fmt.Sprintf("%s: window: %s", at, err))
 	}
 	return errs
+}
+
+// validateRowsWeightPlacement rejects times and scale on a roll-up that
+// does not read rows.
+func validateRowsWeightPlacement(at string, r *RollupDef) []string {
+	if r.Rows == "" && (len(r.Times) > 0 || r.Scale != "") {
+		return []string{at + ": times and scale are only valid with rows"}
+	}
+	return nil
 }
 
 // validateRowsRollupShape checks a roll-up over a rows property of the same
