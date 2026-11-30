@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/app"
 	"github.com/Sourcehaven-BV/rela/internal/search"
@@ -50,12 +51,13 @@ func newFS(cfg Config, opts ...Option) (*Services, error) {
 func openFSBackend(
 	ctx context.Context, base *SharedBase,
 ) (store.Store, storeSchemaRefresher, search.Searcher, io.Closer, error) {
-	idx := openSearchIndex(base)
+	openedAt := time.Now()
+	opened := openSearchIndex(base)
+	idx := opened.idx
 
 	factory := &app.FSFactory{FS: base.cfg.FS, Paths: base.cfg.Paths}
-	if idx != nil {
-		factory.AddObserver(idx)
-	}
+	tracker := newWriteTracker(opened)
+	factory.AddObserver(tracker)
 	st, refresh, err := factory.OpenStoreWithSchemaRefresh(base.meta)
 	// coverage-ignore-start: defensive: OpenStore only errors on a nil metamodel, NewRootedFS failure (non-empty root),
 	// or fsstore.New failure;
@@ -72,10 +74,19 @@ func openFSBackend(
 		return st, refresh, search.ErrSearcher(errors.New("search index not available")), noopCloser{}, nil
 	}
 	// coverage-ignore-end
-	if err := backfillBleve(ctx, idx, st); err != nil {
-		slog.Warn("appbuild: failed to index entities", "error", err)
+	backfillErr := backfillBleve(ctx, idx, st, opened.marker)
+	if backfillErr != nil {
+		slog.Warn("appbuild: failed to index entities", "error", backfillErr)
 	}
-	return st, refresh, search.New(st, idx), idx, nil
+	if !opened.persistent {
+		return st, refresh, search.New(st, idx), idx, nil
+	}
+	closer := &persistentIndex{
+		Index: idx, st: st, tracker: tracker, marker: opened.marker,
+		openedAt: openedAt, trusted: backfillErr == nil,
+		stopRels: tracker.watchRelations(st),
+	}
+	return st, refresh, search.New(st, idx), closer, nil
 }
 
 // noopCloser is returned when no closable search resource is held.
