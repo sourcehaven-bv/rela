@@ -681,11 +681,15 @@ are the ones a command-line client needs:
 - the entity and relation routes, `/api/v1/{plural}/...`, including
   attachments;
 - `/api/v1/_schema` and `/api/v1/_openapi.json`;
+- the event stream `/api/v1/_events` and its live subscriptions, the
+  caller's account `/api/v1/_me`, the inbox `/api/v1/_inbox`, and running
+  an action at `/api/v1/_action/{id}`;
+- the batch create, records, leases and reconcile routes;
 - the calendar feeds, CalDAV and remote MCP.
 
-So `curl` and [restish](restish.md) work on those paths without extra
-headers. Every other `/api` path, such as `_config` or `_search`, still needs
-an allowed `Origin`:
+So `curl`, [restish](restish.md) and the `@sourcehaven-bv/rela-client` TypeScript package
+work on those paths without extra headers. Every other `/api` path, such as
+`_config` or `_search`, still needs an allowed `Origin`:
 
 ```sh
 curl -H 'Origin: http://localhost:8080' http://localhost:8080/api/v1/_config

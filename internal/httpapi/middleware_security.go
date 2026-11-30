@@ -300,7 +300,34 @@ var nonBrowserExemptPrefixes = []string{
 	// NOTE: the /api/v1 data + schema routes are also non-browser exempt, but
 	// they can't be a static prefix ({plural} varies per type), so they're
 	// matched by isNonBrowserExemptV1Path (folded into isCSRFExempt) rather
-	// than listed here. Same conditioning applies.
+	// than listed here. Same conditioning applies. The whole-segment entries
+	// are in nonBrowserExemptSegments.
+}
+
+// nonBrowserExemptSegments are exempt like nonBrowserExemptPrefixes, but match
+// only the path itself or a sub-path, so `/api/v1/_me` does not also cover a
+// later `/api/v1/_mentions`.
+//
+// They are what a script client needs besides the data routes (TKT-FGUNTSW).
+// The reads are the event stream, the caller's account and the caller's
+// inbox: each answers only the caller's own read, which a cross-site page
+// cannot read back. Three are writes, each safe for the same reason the
+// data-route writes are:
+//   - POST /_action/{id} runs a detail or toolbar action through the same
+//     permission gate as the SPA's call;
+//   - PUT /_events/{conn}/subscriptions acts only on a connection the caller
+//     owns (any other is the unknown-connection 404);
+//   - POST /_me provisions the caller's own user stub, as the SPA's first
+//     load does.
+//
+// Like the batch and records entries they are exempt in every identity mode.
+// The no-cookie, no-Origin, no-Sec-Fetch shape is still required, so a
+// browser request keeps the same-origin check.
+var nonBrowserExemptSegments = []string{
+	"/api/v1/_action",
+	"/api/v1/_events",
+	"/api/v1/_me",
+	inboxPath,
 }
 
 // insensitivePathPrefixes carves exceptions OUT of the sensitive prefixes above.
@@ -369,6 +396,12 @@ func isCSRFExempt(r *http.Request) bool {
 	exemptPath := false
 	for _, p := range nonBrowserExemptPrefixes {
 		if strings.HasPrefix(r.URL.Path, p) {
+			exemptPath = true
+			break
+		}
+	}
+	for _, p := range nonBrowserExemptSegments {
+		if r.URL.Path == p || strings.HasPrefix(r.URL.Path, p+"/") {
 			exemptPath = true
 			break
 		}
