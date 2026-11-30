@@ -9,7 +9,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -316,7 +316,7 @@ func (s *StatusSync) revalidateNow(ctx context.Context, orgID string) {
 // answered 200 and not applied leaves the org's users their access.
 // cmd/rela-server refuses to start with the IdP webhook and without status
 // sync, so this answer means a wiring fault.
-func (h *Host) syncFromWebhook(w http.ResponseWriter, r *http.Request, claims dataentry.WebhookClaims) {
+func (h *Host) syncFromWebhook(w http.ResponseWriter, r *http.Request, claims httpapi.WebhookClaims) {
 	if h.cfg.StatusSync == nil {
 		slog.Error("tenant host: org status event received but status sync is not configured "+
 			"(-tenant-idp-org-api); asking the IdP to retry",

@@ -9,7 +9,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // RELA_AFFORDANCE_PROFILE=none|demo fails startup when acl.yaml declares
@@ -46,7 +46,7 @@ func TestNewServer_AffordanceProfileWithFieldRules(t *testing.T) {
 			t.Cleanup(func() { _ = svc.Close() })
 			srv, err := newServer(f, svc, nil)
 			if tc.refused {
-				require.ErrorIs(t, err, dataentry.ErrProfileOverridesFieldRules)
+				require.ErrorIs(t, err, httpapi.ErrProfileOverridesFieldRules)
 				require.Contains(t, err.Error(), "RELA_AFFORDANCE_PROFILE="+tc.profile)
 				return
 			}

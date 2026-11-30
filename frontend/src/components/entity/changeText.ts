@@ -40,7 +40,7 @@ export function opText(op: string): string {
  * integration shows by kind and name: the names are configuration, not data.
  * Any other `system:` principal, and a write with no known user, is "System".
  * `webhook:<event>` is the identity provider webhook's user
- * (`idpWebhookUserPrefix` in internal/dataentry/audit_handler.go).
+ * (`idpWebhookUserPrefix` in internal/httpapi/audit_handler.go).
  */
 export function actorText(c: ChangeRecord, titles: Record<string, string> = {}): string {
   return actorLabel(c.user, titles)

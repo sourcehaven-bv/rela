@@ -81,7 +81,7 @@ test.describe('git-crypt encrypted entities', () => {
   });
 
   // PATCH-rejection is verified server-side in
-  // internal/dataentry/inaccessible_test.go:TestV1UpdateEntity_RejectsInaccessible.
+  // internal/httpapi/inaccessible_test.go:TestV1UpdateEntity_RejectsInaccessible.
   // Per e2e/tests/AGENTS.md ("API-only assertions belong in Go") we do
   // not duplicate that here.
 

@@ -105,10 +105,10 @@ esac
 # The embedded SPA is irrelevant to scanning but its absence is a startup error,
 # so provide a stub when no real frontend build is present.
 STUB_SPA=""
-if [ ! -f "$REPO_ROOT/internal/dataentry/static/v2/index.html" ]; then
-  mkdir -p "$REPO_ROOT/internal/dataentry/static/v2"
-  printf '<!doctype html><title>stub</title>\n' > "$REPO_ROOT/internal/dataentry/static/v2/index.html"
-  STUB_SPA="$REPO_ROOT/internal/dataentry/static/v2"
+if [ ! -f "$REPO_ROOT/internal/httpapi/static/v2/index.html" ]; then
+  mkdir -p "$REPO_ROOT/internal/httpapi/static/v2"
+  printf '<!doctype html><title>stub</title>\n' > "$REPO_ROOT/internal/httpapi/static/v2/index.html"
+  STUB_SPA="$REPO_ROOT/internal/httpapi/static/v2"
   trap 'rm -rf "$WORK" "$STUB_SPA"' EXIT
 fi
 (cd "$REPO_ROOT" && GOOS=linux GOARCH="$GOARCH" CGO_ENABLED=0 go build -o "$WORK/rela-server" ./cmd/rela-server)

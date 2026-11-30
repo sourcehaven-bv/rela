@@ -70,6 +70,6 @@ test.describe('Analyze Page', () => {
 
 /* Analyze-API shape and invariant tests (returns-valid-data, required fields,
  * byCheck keys, error/warning counts) are better covered by Go unit tests on
- * internal/dataentry/api_v1.go (handleV1Analyze) — they'd only repeat work at a
+ * internal/httpapi/api_v1.go (handleV1Analyze) — they'd only repeat work at a
  * slower layer here. The e2e coverage above exercises the full rendered
  * surface via AnalyzePage, which is where this suite adds real value. */

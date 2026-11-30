@@ -61,7 +61,7 @@ version in `go.mod`, not this fork. Two checks keep the fork visible
 3. Set `UpstreamVersion` to the new release, in the same commit as the
    `go.mod` bump.
 4. Run `go test -race ./third_party/ygows/...` and the co-editing tests in
-   `internal/dataentry`.
+   `internal/httpapi`.
 
 ### Triaging an advisory
 

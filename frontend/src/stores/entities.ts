@@ -69,7 +69,7 @@ export const useEntitiesStore = defineStore('entities', () => {
   // The default world is spelled as the empty segment rather than the literal
   // "default" so that a key built for an unspecified world is byte-identical
   // to the pre-worlds key. `?world=default` is accepted by the API as an
-  // explicit way to name the default world (dataentry/world.go), so it
+  // explicit way to name the default world (httpapi/world.go), so it
   // normalizes to the same segment here — two spellings of one world must not
   // become two cache entries that can disagree.
   function worldKey(world?: string): string {

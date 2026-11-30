@@ -18,7 +18,7 @@ import (
 // with no error anywhere — so pin it against the built bundle. The file is
 // gitignored, so this skips when the frontend has not been built.
 func TestBuiltSPAHasBodyTag(t *testing.T) {
-	index := filepath.Join("..", "..", "internal", "dataentry", "static", "v2", "index.html")
+	index := filepath.Join("..", "..", "internal", "httpapi", "static", "v2", "index.html")
 	data, err := os.ReadFile(index)
 	if err != nil {
 		t.Skip("frontend not built: " + err.Error())

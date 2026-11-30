@@ -24,7 +24,7 @@ var parseRefGuard = guard{
 // operator-facing packages that read addresses from files and reports (the
 // ACL map, the importer and the docs assertions).
 var parseRefEdges = []string{
-	"internal/dataentry/", "internal/mcp/", "internal/lua/", "internal/cli/",
+	"internal/httpapi/", "internal/mcp/", "internal/lua/", "internal/cli/",
 	"internal/aclmap/", "internal/importer/", "internal/docs/",
 }
 
@@ -115,18 +115,18 @@ func TestParseRefGuard_ScansOnlyEdges(t *testing.T) {
 	root := t.TempDir()
 	const call = "func f() { _, _ = entity.ParseRef(s) }\n"
 	for rel, pkg := range map[string]string{
-		"internal/dataentry/h.go":      "dataentry",
-		"internal/dataentry/h_test.go": "dataentry",
-		"internal/cli/c.go":            "cli",
-		"internal/store/s.go":          "store",
-		"internal/audit/a.go":          "audit",
+		"internal/httpapi/h.go":      "httpapi",
+		"internal/httpapi/h_test.go": "httpapi",
+		"internal/cli/c.go":          "cli",
+		"internal/store/s.go":        "store",
+		"internal/audit/a.go":        "audit",
 	} {
 		if err := mkdirAllWrite(filepath.Join(root, filepath.FromSlash(rel)), "package "+pkg+"\n"+call); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got := edgeFindings(scanTree(t, root, []string{"internal"}, parseRefCalls))
-	if len(got) != 2 || len(got["internal/dataentry/h.go"]) != 1 || len(got["internal/cli/c.go"]) != 1 {
-		t.Fatalf("scan = %v, want one finding in each of internal/dataentry/h.go and internal/cli/c.go", got)
+	if len(got) != 2 || len(got["internal/httpapi/h.go"]) != 1 || len(got["internal/cli/c.go"]) != 1 {
+		t.Fatalf("scan = %v, want one finding in each of internal/httpapi/h.go and internal/cli/c.go", got)
 	}
 }

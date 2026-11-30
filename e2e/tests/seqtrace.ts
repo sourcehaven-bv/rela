@@ -32,7 +32,7 @@ export function seqtraceServerEnv(projectDir: string): Record<string, string> {
   fs.writeFileSync(`${base}.json`, JSON.stringify({ acl }));
   return {
     SEQTRACE_OUT: `${base}.jsonl`,
-    SEQTRACE_ROOT: "internal/dataentry\\.requestStats\\.",
+    SEQTRACE_ROOT: "internal/httpapi\\.requestStats\\.",
   };
 }
 

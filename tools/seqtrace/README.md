@@ -250,9 +250,9 @@ through them appears as a separate root.
 tags as `go build`.
 
 `just seqtrace-run PROJECT ROOT` sets `SEQTRACE_ROOT`, a regexp on
-`pkg.Func` such as `internal/dataentry.(*App).handleV1Search`. A call with no
+`pkg.Func` such as `internal/httpapi.(*App).handleV1Search`. A call with no
 parent starts a trace only if it matches. The default,
-`internal/dataentry\.requestStats\.`, matches the outermost HTTP middleware,
+`internal/httpapi\.requestStats\.`, matches the outermost HTTP middleware,
 so it records requests and skips startup and background loops. Use `.` to
 record everything.
 
