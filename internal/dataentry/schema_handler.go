@@ -520,6 +520,7 @@ func (h *schemaHandler) handleV1Config(w http.ResponseWriter, r *http.Request) {
 		Calendars:        resolveCalendarDirections(s, s.Cfg.Calendars),
 		Gantts:           s.Cfg.Gantts,
 		Sankeys:          s.Cfg.Sankeys,
+		Grids:            s.Cfg.Grids,
 		Dashboard:        s.Cfg.Dashboard,
 		Dashboards:       s.Cfg.Dashboards,
 		Actions:          s.Cfg.Actions,

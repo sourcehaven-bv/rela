@@ -256,3 +256,19 @@ func TestRecordsHandler_ChangeRow(t *testing.T) {
 		})
 	}
 }
+
+func TestRecordsHandler_Rows(t *testing.T) {
+	h := newRecordsHandlerT(t)
+	require.Equal(t, http.StatusCreated, serveRecords(h, http.MethodPost, recordsPath+"/posting", balancedT1).Code)
+
+	rec := serveRecords(h, http.MethodGet, recordsPath+"/posting/_rows?owner=ACC-1&owner=ACC-2&owner=HIDDEN"+
+		"&from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body records.RowsResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Records, 2)
+
+	require.Equal(t, http.StatusBadRequest, serveRecords(h, http.MethodGet, recordsPath+"/posting/_rows", "").Code)
+	require.Equal(t, http.StatusMethodNotAllowed,
+		serveRecords(h, http.MethodPost, recordsPath+"/posting/_rows?owner=ACC-1", "").Code)
+}

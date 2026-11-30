@@ -21,6 +21,7 @@ import type {
   GanttConfig,
   QuickEntryConfig,
   SankeyConfig,
+  GridConfig,
   KanbanConfig,
   DashboardResponse,
   NextActionBand,
@@ -83,6 +84,7 @@ export const useSchemaStore = defineStore('schema', () => {
   const gantts = ref<Map<string, GanttConfig>>(new Map())
   const quickEntry = ref<QuickEntryConfig>()
   const sankeys = ref<Map<string, SankeyConfig>>(new Map())
+  const grids = ref<Map<string, GridConfig>>(new Map())
   const documents = ref<Map<string, DocumentConfig>>(new Map())
   const apps = ref<Map<string, AppEntry>>(new Map())
   const actions = ref<Map<string, ActionConfig>>(new Map())
@@ -259,7 +261,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // inverse body key, so the backend's resolveDirection picks them up
   // as "path entity is target" writes.
   const getInverseName = computed(
-    () => (name: string) => relationTypes.value.get(name)?.inverse?.id,
+    () => (name: string) => relationTypes.value.get(name)?.inverse?.id
   )
   const getForm = computed(() => (id: string) => forms.value.get(id))
   const getList = computed(() => (id: string) => lists.value.get(id))
@@ -277,6 +279,7 @@ export const useSchemaStore = defineStore('schema', () => {
   const getCalendar = computed(() => (id: string) => calendars.value.get(id))
   const getGantt = computed(() => (id: string) => gantts.value.get(id))
   const getSankey = computed(() => (id: string) => sankeys.value.get(id))
+  const getGrid = computed(() => (id: string) => grids.value.get(id))
   const getAction = computed(() => (id: string) => actions.value.get(id))
 
   const entityTypeList = computed(() => Array.from(entityTypes.value.entries()))
@@ -299,7 +302,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // separate mechanisms that merely happen to both collapse by property name.)
   function labelsForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): Record<string, string> | undefined {
     return scanPropertyDefs(property, entityType, (def) => {
       if (!def) return undefined
@@ -320,7 +323,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // (TKT-R7H6G1).
   function enumValuesForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): string[] | undefined {
     return scanPropertyDefs(property, entityType, (def) => {
       if (!def) return undefined
@@ -332,7 +335,7 @@ export const useSchemaStore = defineStore('schema', () => {
 
   function movesForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): Record<string, string[]> | undefined {
     return scanPropertyDefs(property, entityType, (def) => {
       if (!def) return undefined
@@ -351,7 +354,7 @@ export const useSchemaStore = defineStore('schema', () => {
   function scanPropertyDefs<T>(
     property: string,
     entityType: string | EntityType | undefined,
-    fromDef: (def?: PropertyDef) => T | undefined,
+    fromDef: (def?: PropertyDef) => T | undefined
   ): T | undefined {
     if (entityType) {
       const et = typeof entityType === 'string' ? entityTypes.value.get(entityType) : entityType
@@ -376,10 +379,10 @@ export const useSchemaStore = defineStore('schema', () => {
   // property is an inline enum / built-in type.
   function customTypeNameForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): string | undefined {
     return scanPropertyDefs(property, entityType, (def) =>
-      def?.type && customTypes.value.has(def.type) ? def.type : undefined,
+      def?.type && customTypes.value.has(def.type) ? def.type : undefined
     )
   }
 
@@ -387,7 +390,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // display surface that has a property name but no def, such as a view row.
   function displayDefForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): PropertyDef | undefined {
     return scanPropertyDefs(property, entityType, (def) => (def?.display ? def : undefined))
   }
@@ -399,7 +402,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // link; any disagreement shows the URL.
   function linkTextForProperty(
     property: string,
-    entityType?: string | EntityType,
+    entityType?: string | EntityType
   ): string | undefined {
     const textOf = (def?: PropertyDef) => def?.display?.link_text?.trim() || undefined
     if (entityType) {
@@ -425,13 +428,10 @@ export const useSchemaStore = defineStore('schema', () => {
   // per property, so a type name would find the style but not the label.
   const stylesForProperty = computed(
     () =>
-      (
-        property: string,
-        entityType?: string | EntityType,
-      ): Record<string, string> | undefined => {
+      (property: string, entityType?: string | EntityType): Record<string, string> | undefined => {
         const typeName = customTypeNameForProperty(property, entityType)
         return (typeName ? styles.value[typeName] : undefined) ?? styles.value[property]
-      },
+      }
   )
 
   // Return the display label for an enum value, or undefined when no label is
@@ -439,14 +439,10 @@ export const useSchemaStore = defineStore('schema', () => {
   // stays the wire identity.
   const getEnumLabel = computed(
     () =>
-      (
-        value: string,
-        property?: string,
-        entityType?: string | EntityType,
-      ): string | undefined => {
+      (value: string, property?: string, entityType?: string | EntityType): string | undefined => {
         if (!property) return undefined
         return labelsForProperty(property, entityType)?.[value]
-      },
+      }
   )
 
   // Resolve the value→label map to feed an enum picker (select / multi-select /
@@ -461,7 +457,7 @@ export const useSchemaStore = defineStore('schema', () => {
       (
         propertyDef: PropertyDef | undefined,
         property: string,
-        entityType?: string | EntityType,
+        entityType?: string | EntityType
       ): Record<string, string> => {
         const inline = propertyDef?.labels
         if (inline && Object.keys(inline).length > 0) return inline
@@ -471,7 +467,7 @@ export const useSchemaStore = defineStore('schema', () => {
           if (label !== undefined) out[value] = label
         }
         return out
-      },
+      }
   )
 
   // Actions
@@ -548,6 +544,7 @@ export const useSchemaStore = defineStore('schema', () => {
       gantts.value = new Map(Object.entries(configData.gantts || {}))
       quickEntry.value = configData.app?.quick_entry
       sankeys.value = new Map(Object.entries(configData.sankeys || {}))
+      grids.value = new Map(Object.entries(configData.grids || {}))
       documents.value = new Map(Object.entries(configData.documents || {}))
       apps.value = new Map(Object.entries(configData.apps || {}))
       actions.value = new Map(Object.entries(configData.actions || {}))
@@ -635,9 +632,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // The inline-create form id for an entity type, or undefined when the
   // type is not offered (no form, or no create permission). Presence in
   // the map IS the affordance — see SidebarData.inline_create.
-  const inlineCreateFormFor = computed(
-    () => (entityType: string) => inlineCreate.value[entityType]
-  )
+  const inlineCreateFormFor = computed(() => (entityType: string) => inlineCreate.value[entityType])
 
   // The `duplicate:` block for an entity type, or undefined when the operator
   // declared none. Undefined means "carry every visible property" — absence is
@@ -664,6 +659,7 @@ export const useSchemaStore = defineStore('schema', () => {
     gantts,
     quickEntry,
     sankeys,
+    grids,
     documents,
     apps,
     actions,
@@ -713,6 +709,7 @@ export const useSchemaStore = defineStore('schema', () => {
     getCalendar,
     getGantt,
     getSankey,
+    getGrid,
     getAction,
     getEnumLabel,
     displayDefForProperty,
