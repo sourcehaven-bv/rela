@@ -1428,8 +1428,14 @@ that write succeeds with a warning. A write that changes the rows must fix
 them. Other writes, such as a copy or a trigger output, still refuse the
 value.
 
-In this version the data-entry app shows rows as a read-only table. Write
-them through the API, MCP or Lua. Rows cannot be filtered, sorted,
+A finding about one row carries a JSON pointer to it in the error `source`
+or warning `path`: `/properties/lines/1` for the second row, and
+`/properties/lines/1/unit` for one of its cells. The index starts at 0.
+
+The data-entry app edits rows as a table. Each cell uses the input of its
+field type. You can add a row up to `max`, remove a row and move a row up or
+down; the form saves the whole list. A finding shows at its row. Rows cannot
+be filtered, sorted,
 grouped or searched, and cannot be set by an import map, a sync connector or
 an LLM action. Lowering `max` or removing a field needs a data migration.
 

@@ -33,6 +33,8 @@ import { mergeProperty, mergeRelations, mergeText } from './autoSaveMerge'
 import { t } from '@/i18n'
 import { entityRef, refBareId, refFace } from '@/utils/entityRef'
 import { deepEqual } from '@/utils/deepEqual'
+import { rowIssuesByProperty } from '@/widgets/rowIssues'
+import type { RowIssue } from '@/widgets/types'
 
 // Sentinel for "unset this property" pending entries. Distinct from
 // undefined so we can tell apart "delete the key" from "set to
@@ -267,6 +269,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
   const pendingCount = ref(0)
   const fieldErrors = ref<Record<string, string>>({})
   const fieldWarnings = ref<Record<string, AutoSaveWarning>>({})
+  const rowIssues = ref<Record<string, RowIssue[]>>({})
   const contentError = ref<string | null>(null)
   const contentWarning = ref<AutoSaveWarning | null>(null)
   const relationWarnings = ref<Partial<Record<WidgetId, AutoSaveWarning>>>({})
@@ -623,6 +626,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
         }
         const response = result.response
         mergeServerResponse(response, result)
+        setRowIssues(keys, [])
         categorizeWarnings(response.warnings)
         const now = Date.now()
         let nextErrors: Record<string, string> | null = null
@@ -655,6 +659,16 @@ export function useAutoSave(opts: AutoSaveOptions) {
         }
         if (nextErrors) {
           fieldErrors.value = nextErrors
+          setRowIssues(
+            keys.filter((k) => nextErrors !== null && k in nextErrors),
+            err instanceof ApiError
+              ? err.validationErrors.map((e) => ({
+                  pointer: e.source?.pointer,
+                  message: e.detail || e.message || message,
+                  severity: 'error' as const,
+                }))
+              : []
+          )
           setStatus('error', message)
           opts.onError(message, {
             status: getErrorStatus(err),
@@ -1108,10 +1122,21 @@ export function useAutoSave(opts: AutoSaveOptions) {
   // categorizeWarnings consumes the server response's warnings and
   // routes each to the appropriate UI surface.
   function categorizeWarnings(warnings: AutoSaveWarning[] | undefined) {
+    dropRowWarnings()
     if (!warnings || warnings.length === 0) return
     for (const w of warnings) {
       const path = w.path ?? ''
       const propMatch = path.match(/^\/properties\/([^/]+)/)
+      const inRows = rowIssuesByProperty([
+        { pointer: path, message: w.detail ?? w.code, severity: 'warning' },
+      ])
+      for (const [prop, issues] of Object.entries(inRows)) {
+        rowIssues.value = {
+          ...rowIssues.value,
+          [prop]: [...(rowIssues.value[prop] ?? []), ...issues],
+        }
+      }
+      if (Object.keys(inRows).length > 0) continue
       if (propMatch) {
         fieldWarnings.value = { ...fieldWarnings.value, [propMatch[1]]: w }
         continue
@@ -1350,6 +1375,27 @@ export function useAutoSave(opts: AutoSaveOptions) {
       delete next[property]
       fieldErrors.value = next
     }
+    setRowIssues([property], [])
+  }
+
+  function dropRowWarnings() {
+    const next: Record<string, RowIssue[]> = {}
+    for (const [k, issues] of Object.entries(rowIssues.value)) {
+      const kept = issues.filter((x) => x.severity !== 'warning')
+      if (kept.length) next[k] = kept
+    }
+    rowIssues.value = next
+  }
+
+  function setRowIssues(keys: string[], findings: Parameters<typeof rowIssuesByProperty>[0]) {
+    const grouped = rowIssuesByProperty(findings)
+    if (!keys.some((k) => rowIssues.value[k] || grouped[k])) return
+    const next = { ...rowIssues.value }
+    for (const k of keys) {
+      if (grouped[k]) next[k] = grouped[k]
+      else delete next[k]
+    }
+    rowIssues.value = next
   }
 
   function revertContent() {
@@ -1438,6 +1484,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
     pendingCount: computed(() => pendingCount.value),
     fieldErrors: computed(() => fieldErrors.value),
     fieldWarnings: computed(() => fieldWarnings.value),
+    rowIssues: computed(() => rowIssues.value),
     contentError: computed(() => contentError.value),
     contentWarning: computed(() => contentWarning.value),
     relationWarnings: computed(() => relationWarnings.value),

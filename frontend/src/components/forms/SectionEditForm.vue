@@ -265,6 +265,7 @@ defineExpose({
             :entity-type="entityType"
             :entity-id="entityId"
             :error="autoSave.fieldErrors.value[row.field.property]"
+            :row-issues="autoSave.rowIssues.value[row.field.property]"
             @update="(v: unknown) => onFieldUpdate(row.field, v)"
             @attachment-changed="onAttachmentChanged?.()"
           />

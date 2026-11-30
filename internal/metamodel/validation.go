@@ -148,6 +148,23 @@ type ValidationError struct {
 	// rule name Message adds (BUG-53GP5F5).
 	Fields      []string
 	Description string
+	// Row and RowField are set for a finding in a rows value: the 1-based
+	// row and, for a cell finding, the field. Row is 0 otherwise.
+	Row      int
+	RowField string
+}
+
+// RowPointer returns the JSON pointer suffix of a rows finding below its
+// property, "/<index>[/<field>]" with a 0-based index, or "" when Row is 0.
+func (e *ValidationError) RowPointer() string {
+	if e.Row <= 0 {
+		return ""
+	}
+	out := "/" + strconv.Itoa(e.Row-1)
+	if e.RowField != "" {
+		out += "/" + strings.ReplaceAll(strings.ReplaceAll(e.RowField, "~", "~0"), "/", "~1")
+	}
+	return out
 }
 
 // Error implements the error interface.

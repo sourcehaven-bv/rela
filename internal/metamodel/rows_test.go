@@ -104,27 +104,28 @@ func TestRowsValue(t *testing.T) {
 		val  any
 		want metamodel.ValidationErrorType // "" means valid
 		msg  string
+		ptr  string
 	}{
-		{"valid", []any{row("item", "flour", "qty", "200", "unit", "g"), row("item", "egg", "qty", 2)}, "", ""},
-		{"empty list", []any{}, "", ""},
-		{"empty Lua table", map[string]any{}, "", ""},
-		{"exactly max", []any{row("item", "a"), row("item", "b"), row("item", "c")}, "", ""},
-		{"yaml date cell", []any{row("item", "a", "day", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))}, "", ""},
-		{"not a list", "flour, eggs", metamodel.ValidationErrorRowsShape, "list of rows"},
+		{"valid", []any{row("item", "flour", "qty", "200", "unit", "g"), row("item", "egg", "qty", 2)}, "", "", ""},
+		{"empty list", []any{}, "", "", ""},
+		{"empty Lua table", map[string]any{}, "", "", ""},
+		{"exactly max", []any{row("item", "a"), row("item", "b"), row("item", "c")}, "", "", ""},
+		{"yaml date cell", []any{row("item", "a", "day", time.Date(2026, 1, 2, 0, 0, 0, 0, time.UTC))}, "", "", ""},
+		{"not a list", "flour, eggs", metamodel.ValidationErrorRowsShape, "list of rows", ""},
 		{"over max", []any{row("item", "a"), row("item", "b"), row("item", "c"), row("item", "d")},
-			metamodel.ValidationErrorRowsShape, "at most 3"},
-		{"row not an object", []any{"flour"}, metamodel.ValidationErrorRowsShape, "Row 1 must be an object"},
+			metamodel.ValidationErrorRowsShape, "at most 3", ""},
+		{"row not an object", []any{"flour"}, metamodel.ValidationErrorRowsShape, "Row 1 must be an object", "/0"},
 		{"unknown field", []any{row("item", "a", "shade", "red")}, metamodel.ValidationErrorRowsShape,
-			"unknown field \"shade\""},
-		{"nested cell", []any{row("item", []any{"a"})}, metamodel.ValidationErrorRowsShape, "single value"},
+			"unknown field \"shade\"", "/0"},
+		{"nested cell", []any{row("item", []any{"a"})}, metamodel.ValidationErrorRowsShape, "single value", "/0/item"},
 		{"nested typed cell", []any{row("item", []map[string]any{{"a": 1}})}, metamodel.ValidationErrorRowsShape,
-			"single value"},
-		{"generic map row", []any{map[any]any{"item": "a"}}, "", ""},
-		{"non-string key row", []any{map[any]any{1: "a"}}, metamodel.ValidationErrorRowsShape, "Row 1 must be"},
-		{"missing required", []any{row("qty", "1")}, metamodel.ValidationErrorRequired, "Row 1: item is required"},
-		{"bad enum cell", []any{row("item", "a", "unit", "kg")}, metamodel.ValidationErrorInvalidValue, "Row 1: unit"},
+			"single value", "/0/item"},
+		{"generic map row", []any{map[any]any{"item": "a"}}, "", "", ""},
+		{"non-string key row", []any{map[any]any{1: "a"}}, metamodel.ValidationErrorRowsShape, "Row 1 must be", "/0"},
+		{"missing required", []any{row("qty", "1")}, metamodel.ValidationErrorRequired, "Row 1: item is required", "/0/item"},
+		{"bad enum cell", []any{row("item", "a", "unit", "kg")}, metamodel.ValidationErrorInvalidValue, "Row 1: unit", "/0/unit"},
 		{"bad decimal scale", []any{row("item", "a", "qty", "1.2345")}, metamodel.ValidationErrorInvalidValue,
-			"Row 1: qty"},
+			"Row 1: qty", "/0/qty"},
 	}
 	v := metamodel.NewValidator(m)
 	for _, tc := range tests {
@@ -141,6 +142,9 @@ func TestRowsValue(t *testing.T) {
 				errs[0].Property != "lines" {
 
 				t.Fatalf("errors = %+v, want one %s on lines containing %q", errs, tc.want, tc.msg)
+			}
+			if got := errs[0].RowPointer(); got != tc.ptr {
+				t.Fatalf("RowPointer = %q, want %q", got, tc.ptr)
 			}
 		})
 	}
@@ -216,5 +220,13 @@ func TestRowsShapeCompare(t *testing.T) {
 			}
 			t.Fatalf("deltas = %+v, want %s at tier %v", report.Deltas, tc.kind, tc.tier)
 		})
+	}
+}
+
+func TestRowPointerEscapes(t *testing.T) {
+	t.Parallel()
+	e := &metamodel.ValidationError{Row: 3, RowField: "a/b~c"}
+	if got := e.RowPointer(); got != "/2/a~1b~0c" {
+		t.Fatalf("RowPointer = %q", got)
 	}
 }

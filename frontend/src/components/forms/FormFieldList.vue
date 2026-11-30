@@ -21,6 +21,7 @@ import RelationPicker from './RelationPicker.vue'
 import type { RelationCardState } from './RelationCards.vue'
 import type { RelationPickerIncomingState } from './RelationPicker.vue'
 import { useSchemaStore } from '@/stores'
+import type { RowIssue } from '@/widgets/types'
 
 const props = defineProps<{
   fields: FormFieldOrRelation[]
@@ -29,6 +30,7 @@ const props = defineProps<{
   formData: Record<string, unknown>
   relations: Record<string, string[]>
   errors: Record<string, string>
+  rowIssues?: Record<string, RowIssue[]>
   relationAffordances: Record<string, RelationAffordance>
   attachments: Record<string, AttachmentInfo[]>
   // Create-mode staged files per `file` property (TKT-7K3BJF). Absent in
@@ -74,6 +76,7 @@ const emit = defineEmits<{
       :property-def="getPropertyDef(field.property)"
       :value="formData[field.property]"
       :error="errors[field.property]"
+      :row-issues="rowIssues?.[field.property]"
       :readonly="isFieldReadonly(field)"
       :option-verdicts="optionVerdictsFor(field)"
       :transition-options="transitionsFor(field)"

@@ -539,7 +539,6 @@
         "redacted": "not visible to you",
         "file": "attached file",
         "externalRef": "link to another system",
-        "rows": "rows of a table",
         "stateMachine": "starts at its initial value",
         "selfLoop": "points at the original; re-link on the copy",
         "untypedPeer": "peer type unavailable"
@@ -758,7 +757,13 @@
       "imageOnly": "Choose a PNG, JPEG, GIF or WebP image."
     },
     "rows": {
-      "readOnly": "Edit the rows through the API, MCP or a script",
+      "actions": "Row actions",
+      "cellLabel": "{field}, row {n}",
+      "moveUp": "Move row {n} up",
+      "moveDown": "Move row {n} down",
+      "remove": "Remove row {n}",
+      "add": "Add row",
+      "bound": "{n} of {max} rows",
       "count": "{n} rows"
     },
     "externalRef": {

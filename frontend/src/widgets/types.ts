@@ -1,5 +1,8 @@
 import type { Component } from 'vue'
 import type { PropertyDef, AttachmentInfo } from '@/types'
+import type { RowIssue } from './rowIssues'
+
+export type { RowIssue }
 
 // PropertyType mirrors PropertyDef['type'] from the metamodel schema.
 // Kept as a named alias so widget entries can declare which property
@@ -96,6 +99,9 @@ export interface WidgetProps<T = unknown> {
   // back through `update:staged-files`. Ignored in edit mode, where a pick
   // uploads immediately.
   stagedFiles?: File[]
+  // Server findings inside a `rows` value, each at its row. Only RowsWidget
+  // reads it.
+  rowIssues?: RowIssue[]
 }
 
 // WidgetRoutingHint is a lightweight description used by the view-side

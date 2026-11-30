@@ -121,7 +121,7 @@ func partitionValidationErrors(mode ValidationMode, errs []*metamodel.Validation
 		if !mode.isHard(err) {
 			warnings = append(warnings, entity.Warning{
 				Code:   warningCodeFor(err.Type),
-				Path:   propertyPointer(err.Property),
+				Path:   propertyPointer(err.Property) + err.RowPointer(),
 				Detail: err.Message,
 			})
 		} else {
