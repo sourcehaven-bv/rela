@@ -394,6 +394,14 @@ if entity.status == "done" and (entity.resolution or "") == "" then
 end
 ```
 
+### Keep hidden values hidden
+
+A hook sees every value of the entity, including properties that a
+`visible:` rule in `acl.yaml` hides from some readers. rela does not check
+where a hook writes them. A hook that copies a hidden value into a property
+those readers can see discloses it to them. Only write a hidden value into a
+property with the same `visible:` rule.
+
 ## Where to go next
 
 - [Flows](flows.md#triggers) lists every trigger key, output and placeholder.
