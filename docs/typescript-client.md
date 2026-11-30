@@ -12,8 +12,14 @@ turn it into a typed client:
 - [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) is a thin wrapper
   around `fetch` that checks each call against those types.
 
-There is no rela SDK package. The types come from your project, so they
-match your schema exactly, and you regenerate them when the schema changes.
+The types come from your project, so they match your schema exactly, and you
+regenerate them when the schema changes.
+
+rela also has a client package, `@sourcehaven-bv/rela-client`. It adds auth,
+typed errors, paging, the event stream and the `_actions` map on top of the
+same generated types. See its
+[README](https://github.com/sourcehaven-bv/rela/blob/develop/frontend/packages/rela-client/README.md).
+This guide uses openapi-fetch directly.
 
 ## Generate the types
 
@@ -213,7 +219,8 @@ const rela = createClient<paths>({
 
 The Origin allowlist keeps other websites out. A script that sends no
 `Origin`, no cookie and no `Sec-Fetch-Site` header may skip it on the entity
-and relation paths, `_schema` and `_openapi.json`. Other paths, such as
+and relation paths, `_schema`, `_openapi.json`, `_events`, `_me`, `_inbox`
+and `_action`. Other paths, such as
 `_search`, need an `Origin` header with an allowed origin. See
 [Calling the API from scripts](server-security.md#calling-the-api-from-curl-scripts-or-non-browser-clients).
 
