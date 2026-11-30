@@ -200,6 +200,6 @@ test.describe('Settings', () => {
 });
 
 /* Settings-API tests (GET/PUT shape and round-trip) belong in Go handler unit
- * tests on internal/dataentry/handlers_api.go (handleAPISettingsCRUD). They'd
+ * tests on internal/httpapi/handlers_api.go (handleAPISettingsCRUD). They'd
  * only repeat the handler's own persistence check at a slower layer here.
  * The Page tests above exercise the rendered Settings view end-to-end. */

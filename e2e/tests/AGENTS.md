@@ -49,7 +49,7 @@ typed helpers (`createEntity`, `getEntity`, `listRelations`, `updateEntity`,
 `getContent`) cover the seed-and-verify flows that UI tests legitimately
 need. If you reach for `rawRequest` in a spec, you are testing HTTP-shape
 behavior — that belongs in a Go integration test alongside the handler
-(`internal/dataentry/`), not in Playwright, where each assertion costs you
+(`internal/httpapi/`), not in Playwright, where each assertion costs you
 a browser launch.
 
 eslint rejects `api.rawRequest(...)` and `api['rawRequest'](...)` anywhere in
@@ -61,7 +61,7 @@ helper to the `api` fixture rather than reaching for `rawRequest`.
 ## Security canary lives in Go
 
 The Origin allowlist middleware is unit-tested in
-`internal/dataentry/middleware_security_test.go` and
+`internal/httpapi/middleware_security_test.go` and
 `router_security_test.go` (rejection of cross-origin writes, missing
 Origin/Referer, allowlist extra origin, same-origin happy path). Don't
 add an e2e equivalent — it's pure duplication at a slower layer.

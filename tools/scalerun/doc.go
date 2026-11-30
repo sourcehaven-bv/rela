@@ -16,6 +16,6 @@
 //
 // Server-Timing carries the statement count only when the server logs at
 // Debug (-verbose), because the count is an existence side channel for
-// ordinary clients (see requestStats in internal/dataentry). The driver
+// ordinary clients (see requestStats in internal/httpapi). The driver
 // therefore treats a missing header as an error rather than as zero.
 package scalerun

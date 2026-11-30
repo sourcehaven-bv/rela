@@ -78,7 +78,7 @@ var ErrNoCurrentUser = errors.New("predicatefns: no current user on this context
 // # Why a distinct type
 //
 // The string a principal carries is NOT stable across transports.
-// internal/dataentry rewrites principal.User to the resolved user-entity
+// internal/httpapi rewrites principal.User to the resolved user-entity
 // id on /api/ (access.Opener, through acl.IdentityResolver.Resolve),
 // while CLI, MCP, scheduler and desktop keep the raw identifier
 // (acl.IdentityResolver.ResolveDirect skips the lookup). A query condition

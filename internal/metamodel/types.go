@@ -673,7 +673,7 @@ type WorldDef struct {
 	//
 	// It is a SINGLE declared face, never a chain. `select:` may answer with
 	// a fallback, which is why a write never rides a world (see
-	// dataentry.attachWorld); this names one row directly, so that objection
+	// httpapi.attachWorld); this names one row directly, so that objection
 	// does not apply. Deriving the face from `select[0]` would be actively
 	// wrong: an ISMS world heading its ADOPTED face would then publish by
 	// the act of creating, which is the bug this key exists to avoid.
@@ -753,7 +753,7 @@ type WorldDef struct {
 	//
 	// It gates ONLY the announcement. A non-default world is read-only on
 	// this API regardless (a write names its face by id and never a world —
-	// see dataentry.attachWorld), so the read-only note and the way back to
+	// see httpapi.attachWorld), so the read-only note and the way back to
 	// the default face are properties of the request, not of the operator's
 	// configuration, and are not suppressible here. Hiding them would leave
 	// a reader on a page that silently refuses writes with no explanation
@@ -811,7 +811,7 @@ type WorldMessages struct {
 // ChromePlaceholders is the allowlist of `{placeholder}` names the web app
 // substitutes in [WorldMessages] and [FaceMessages] text, and in a copy's
 // `on_success.message`. The SPA holds the same list in
-// frontend/src/utils/worldText.ts; a test in internal/dataentry pins the two
+// frontend/src/utils/worldText.ts; a test in internal/httpapi pins the two
 // to each other, because a name added on one side only renders literally on
 // screen with no failure anywhere.
 var ChromePlaceholders = []string{"face", "world", "title"}

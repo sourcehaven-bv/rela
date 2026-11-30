@@ -526,12 +526,12 @@ func TestUnpagedReadAllowlist_RequestPathNamesItsTicket(t *testing.T) {
 		}
 	}
 	for _, key := range []string{
-		"internal/dataentry/actions_llm.go#actionOps.collectCandidates",
-		"internal/dataentry/commands.go#commandHandler.visibleListRows",
-		"internal/dataentry/feed_handler.go#feedEntitySource.listType",
-		"internal/dataentry/gantt_handler.go#newGanttHandler",
-		"internal/dataentry/helpers.go#visibleEntitiesOfType",
-		"internal/dataentry/list_pipeline.go#listPipeline.scanType",
+		"internal/httpapi/actions_llm.go#actionOps.collectCandidates",
+		"internal/httpapi/commands.go#commandHandler.visibleListRows",
+		"internal/httpapi/feed_handler.go#feedEntitySource.listType",
+		"internal/httpapi/gantt_handler.go#newGanttHandler",
+		"internal/httpapi/helpers.go#visibleEntitiesOfType",
+		"internal/httpapi/list_pipeline.go#listPipeline.scanType",
 	} {
 		e, ok := unpagedReadAllowlist[key]
 		if ok && e.category != requestPath {

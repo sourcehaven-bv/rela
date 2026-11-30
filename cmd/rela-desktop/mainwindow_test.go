@@ -7,7 +7,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 func TestMainWindowOptions(t *testing.T) {
@@ -120,7 +120,7 @@ func TestFocusedPath(t *testing.T) {
 		t.Errorf("no project: focusedPath = %q, want empty", got)
 	}
 
-	d.app = &dataentry.App{}
+	d.app = &httpapi.App{}
 	d.activePath = "/work/active.rela"
 	if got := m.focusedPath(); got != "" {
 		t.Errorf("no handler (Clone from Git running): focusedPath = %q, want empty", got)

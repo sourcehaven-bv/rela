@@ -213,7 +213,7 @@ func registerLLMActionJobs(
 // runs again. A run deletes its marker (see [runKey]) when it finishes, so
 // the redelivery finds none and ends without asking the model again or
 // creating its records a second time. A failed apply is never retried (see
-// [dataentry.LLMActionRunner.RunLLMAction]), so only a run that wrote
+// [httpapi.LLMActionRunner.RunLLMAction]), so only a run that wrote
 // nothing keeps its marker for the next attempt.
 func handleLLMActionJob(
 	ctx context.Context, job jobs.Job, h *llmActionHolder, ident llmIdentity, kv state.KV,

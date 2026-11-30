@@ -3,7 +3,7 @@
  * Hierarchical gantt over the server-folded containment tree.
  *
  * The server does the security-sensitive work (row-gating, field redaction,
- * roll-up, caps — see internal/dataentry/gantt_handler.go); this view is pure
+ * roll-up, caps — see internal/httpapi/gantt_handler.go); this view is pure
  * rendering plus navigation state. Two navigation modes coexist:
  *
  * - DRILL: clicking a bar re-roots the chart on that node and rescales the
@@ -74,7 +74,7 @@ const config = computed(() => schemaStore.getGantt(props.id))
 usePageTitle(() => config.value?.title || props.id)
 
 // Search and filters, in the URL as on a list. The server applies them before
-// the roll-up (see internal/dataentry/gantt_userquery.go), so every change is
+// the roll-up (see internal/httpapi/gantt_userquery.go), so every change is
 // a read. The sort is the other way round: the order of siblings is
 // presentation, so it is applied here to what was read.
 const {

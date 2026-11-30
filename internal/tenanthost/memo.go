@@ -4,7 +4,7 @@ import (
 	"context"
 	"errors"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // verifiedKey is the ctx key for the identity the host verified. Unexported,
@@ -15,10 +15,10 @@ type verifiedKey struct{}
 // raw token, so a reuse answers only for the exact token that was verified.
 type verified struct {
 	raw string
-	id  dataentry.AssertedIdentity
+	id  httpapi.AssertedIdentity
 }
 
-func withVerified(ctx context.Context, raw string, id dataentry.AssertedIdentity) context.Context {
+func withVerified(ctx context.Context, raw string, id httpapi.AssertedIdentity) context.Context {
 	return context.WithValue(ctx, verifiedKey{}, verified{raw: raw, id: id})
 }
 
@@ -40,7 +40,7 @@ func ReuseAssertion(v AssertionVerifier) AssertionVerifier {
 
 type reuse struct{ v AssertionVerifier }
 
-func (r reuse) VerifyAssertion(ctx context.Context, raw string) (dataentry.AssertedIdentity, error) {
+func (r reuse) VerifyAssertion(ctx context.Context, raw string) (httpapi.AssertedIdentity, error) {
 	if m, ok := ctx.Value(verifiedKey{}).(verified); ok && m.raw == raw {
 		return m.id, nil
 	}
@@ -68,13 +68,13 @@ type forOrg struct {
 	org string
 }
 
-func (f forOrg) VerifyAssertion(ctx context.Context, raw string) (dataentry.AssertedIdentity, error) {
+func (f forOrg) VerifyAssertion(ctx context.Context, raw string) (httpapi.AssertedIdentity, error) {
 	id, err := f.v.VerifyAssertion(ctx, raw)
 	if err != nil {
-		return dataentry.AssertedIdentity{}, err
+		return httpapi.AssertedIdentity{}, err
 	}
 	if id.OrgID != f.org {
-		return dataentry.AssertedIdentity{}, errOtherOrg
+		return httpapi.AssertedIdentity{}, errOtherOrg
 	}
 	return id, nil
 }
@@ -90,13 +90,13 @@ type webhookForOrg struct {
 	org string
 }
 
-func (f webhookForOrg) VerifyWebhook(ctx context.Context, raw string) (dataentry.WebhookClaims, error) {
+func (f webhookForOrg) VerifyWebhook(ctx context.Context, raw string) (httpapi.WebhookClaims, error) {
 	claims, err := f.v.VerifyWebhook(ctx, raw)
 	if err != nil {
-		return dataentry.WebhookClaims{}, err
+		return httpapi.WebhookClaims{}, err
 	}
 	if claims.OrgID != f.org {
-		return dataentry.WebhookClaims{}, errOtherOrg
+		return httpapi.WebhookClaims{}, errOtherOrg
 	}
 	return claims, nil
 }

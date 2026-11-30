@@ -3,7 +3,7 @@
  * Flow diagram over the server's gated nodes and links.
  *
  * The server does the security-sensitive work (row-gating, redaction, caps; see
- * internal/dataentry/sankey_handler.go). This view fetches the nodes, lays them
+ * internal/httpapi/sankey_handler.go). This view fetches the nodes, lays them
  * out with the pure functions in utils/sankeyLayout.ts and renders the result
  * with v-for. Hovering or focusing a node highlights every path through it.
  */

@@ -41,7 +41,7 @@ seqtrace-build tags="": build-frontend
     go build -tags={{tags}} -overlay .ignored/seqtrace/overlay.json -o .ignored/seqtrace/rela-server ./cmd/rela-server
 
 # Run the traced rela-server. The default root records HTTP requests only.
-seqtrace-run project root="internal/dataentry\\.requestStats\\.":
+seqtrace-run project root="internal/httpapi\\.requestStats\\.":
     SEQTRACE_OUT=.ignored/seqtrace/trace.jsonl SEQTRACE_ROOT='{{root}}' .ignored/seqtrace/rela-server -project {{project}}
 
 # Draw Mermaid sequence diagrams from the last trace (flags: see the README)
@@ -201,7 +201,7 @@ build-server-headless-sqlite:
 # Vet and test the headless tag, as the CI "Headless Server" job does.
 test-headless:
     go vet -tags headless $(go list ./... | grep -v -E '/cmd/rela-desktop$')
-    go test -tags headless -run 'Headless' ./internal/dataentry/
+    go test -tags headless -run 'Headless' ./internal/httpapi/
 
 # Build the headless PostgreSQL server (API + MCP, no web UI). Needs no frontend build.
 build-server-headless-postgres:
@@ -300,7 +300,7 @@ test-postgres:
     @echo "Running postgres-tagged tests (needs RELA_TEST_DATABASE_URL)..."
     go test -race -tags postgres ./internal/store/pgstore/... ./internal/jobs/...
     go test -race -tags postgres -run 'TestConcurrency_|TestFamilyDelete_|TestFamilyRename_' ./internal/entitymanager/
-    go test -race -tags postgres -run 'TestWebhookConflict' ./internal/dataentry/
+    go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
     go test -race -tags postgres ./internal/tenant/
 
 # Run the attachment scan tests against a REAL clamd (needs clamav-daemon
@@ -484,7 +484,7 @@ lint:
     {{golangci_lint}} --build-tags sqlite
     {{golangci_lint}} --build-tags postgres
     {{golangci_lint}} --build-tags memorybackend
-    {{golangci_lint}} --build-tags headless ./internal/dataentry/...
+    {{golangci_lint}} --build-tags headless ./internal/httpapi/...
 
 # Check for known vulnerabilities (govulncheck with OSV filter)
 govulncheck:

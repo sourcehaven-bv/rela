@@ -187,7 +187,7 @@ describe('EntityList row links (new-tab affordance)', () => {
 
   // The `cellLink` path is the one server-supplied string that can reach an
   // href. Its resolver (EntityList.resolveLinkTarget, mirroring the Go copy in
-  // internal/dataentry/views_handler.go) is a closed allowlist over `detail`
+  // internal/httpapi/views_handler.go) is a closed allowlist over `detail`
   // and `document/*`; anything else resolves to '' and must render no anchor.
   // Pinned on both sides because an href is a much sharper sink than the
   // router.push it replaced.

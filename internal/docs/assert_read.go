@@ -39,7 +39,7 @@ import (
 // this principal read this?" from `policy.Roles` would prove only that the
 // manual and the yaml agree, which stays true if the gate stops being
 // consulted. PolicyReader IS the read-out surface the app wires
-// (appbuild.go, dataentry/app.go), so a claim here fails if a grant widens OR
+// (appbuild.go, httpapi/app.go), so a claim here fails if a grant widens OR
 // if the gate is bypassed.
 //
 // # hidden{} is the load-bearing one
