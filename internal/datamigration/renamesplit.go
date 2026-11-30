@@ -156,19 +156,13 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 }
 
 // validateSplits checks the rename_entity_type steps of one file as a set and
-// marks the steps that take part in a split.
-//
-// Two orders are refused. A filtered rename of X after an unfiltered one can
-// match nothing, because the unfiltered step already moved every row. And a
-// filtered rename of X that no unfiltered rename of X follows leaves the rest
-// at X; when the to-schema no longer declares X, that rest is orphaned data,
-// which the GC sweep deletes after its grace period. A drop_entities does not
-// count as the closing step: a filter that selects too little would then
-// delete the rest at once, with no grace period.
-//
-// A where: after a rename_property or map_values of the same property is
-// refused too. A dry run writes nothing, so it would select on the old
-// values, while apply selects on the changed ones and moves another set.
+// marks the steps that take part in a split. It refuses three orders:
+//   - a filtered rename of X after an unfiltered one, which matches nothing;
+//   - a filtered rename of X with no unfiltered rename of X after it, when the
+//     to-schema drops X, because GC would delete the rest (drop_entities does
+//     not close a split: it would delete the rest at once);
+//   - a where: after a rename_property or map_values of that property, because
+//     the dry run selects on the old values and apply on the changed ones.
 func validateSplits(name string, f *File) error {
 	unfilteredAt := map[string]int{}
 	split := map[string]bool{}
