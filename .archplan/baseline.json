@@ -2954,6 +2954,30 @@
       "reason": "Design: entity properties are schema-driven, so map[string]any is the model. Node.defaults holds property defaults.",
       "at": "2026-11-28T12:30:00Z",
       "title": "1 type of rollup that other components use carries untyped data: Node.defaults (map[string]any)."
+    },
+    "concepts.data_clump-9e5128e51057": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields action, calendar, collapsed, dashboard, document, … and sort appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-4d69850e1ada": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-GCDCD17 added grids to both, which grew the shared fields.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
+    },
+    "types.fields-7da9445a7def": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "internal/apiwire/v1.Config has 25 fields."
+    },
+    "concepts.string_enum-ae4fab77e193": {
+      "state": "accepted",
+      "reason": "Debt: repeated string values; type them when the code is touched. Surfaced under this id on TKT-GCDCD17, which does not touch these sites.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "to_lower_case takes 4 string values in 2 components (utils, frontend): 'layer', 'img', 'svg', 'foreignobject'."
     }
   },
   "labels": {},
