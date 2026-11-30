@@ -18,6 +18,9 @@ theme:
 watch:
   - theme
 
+hooks:
+  - hooks/changelog.py
+
 plugins:
   - search
 
@@ -50,6 +53,7 @@ nav:
       - Getting started: getting-started.md
       - Concepts: concepts.md
       - Best practices: best-practices.md
+      - Changelog: changelog.md
   - Tutorials:
       - Vinyl record collection: tutorials/record-collection-tutorial.md
       - Project management: tutorials/project-management-tutorial.md
