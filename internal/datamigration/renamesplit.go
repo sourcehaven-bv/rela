@@ -182,14 +182,8 @@ func validateSplits(name string, f *File) error {
 		if !ok {
 			continue
 		}
-		for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
-			if at, seen := changedAt[s.From+"."+prop]; seen {
-				return fmt.Errorf(
-					"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
-						"changed that property, so apply would select other rows than the dry run; "+
-						"put the split first",
-					name, i+1, s.From, prop, at)
-			}
+		if err := checkWhereUnchanged(name, i+1, s, changedAt); err != nil {
+			return err
 		}
 		if !s.filtered() {
 			if _, seen := unfilteredAt[s.From]; !seen {
@@ -218,6 +212,21 @@ func validateSplits(name string, f *File) error {
 	for _, st := range f.Steps {
 		if s, ok := st.(*renameEntityTypeStep); ok && split[s.From] {
 			s.split = true
+		}
+	}
+	return nil
+}
+
+// checkWhereUnchanged refuses a where: on a property that changedAt records
+// as renamed or remapped by an earlier step.
+func checkWhereUnchanged(name string, step int, s *renameEntityTypeStep, changedAt map[string]int) error {
+	for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
+		if at, seen := changedAt[s.From+"."+prop]; seen {
+			return fmt.Errorf(
+				"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
+					"changed that property, so apply would select other rows than the dry run; "+
+					"put the split first",
+				name, step, s.From, prop, at)
 		}
 	}
 	return nil
