@@ -90,3 +90,31 @@ export function parsePaste(text: string): string[][] {
     .split('\n')
     .map((line) => line.split('\t'))
 }
+
+/**
+ * Runs the tasks of one key one after another, and tasks of different keys
+ * side by side. A grid cell commits on Enter and again on the blur that
+ * follows; run in parallel, both saves of a new cell would append.
+ */
+export function serialByKey(): (key: string, task: () => Promise<void>) => Promise<void> {
+  const tails = new Map<string, Promise<void>>()
+  return (key, task) => {
+    const next = (tails.get(key) ?? Promise.resolve()).then(task, task)
+    tails.set(key, next)
+    const forget = () => {
+      if (tails.get(key) === next) tails.delete(key)
+    }
+    next.then(forget, forget)
+    return next
+  }
+}
+
+/** Replaces the rows of `owner` on `date` with `fresh`. */
+export function spliceDay(
+  rows: RecordRow[],
+  owner: string,
+  date: string,
+  fresh: RecordRow[]
+): RecordRow[] {
+  return [...rows.filter((r) => r.owner !== owner || r.ts.slice(0, 10) !== date), ...fresh]
+}

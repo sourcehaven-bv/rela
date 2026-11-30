@@ -40,7 +40,7 @@ function recordsPath(type: string, rest = ''): string {
 }
 
 /** The rows of several owners in [from, to). Hidden owners give no rows. */
-export async function listRecordRows(
+export async function listRecordBatch(
   type: string,
   owners: string[],
   from: string,
@@ -51,7 +51,7 @@ export async function listRecordRows(
   for (const o of owners) params.append('owner', o)
   params.set('from', from)
   params.set('to', to)
-  return api.get(recordsPath(type, `/_rows?${params.toString()}`), undefined, signal)
+  return api.get(recordsPath(type, `/_batch?${params.toString()}`), undefined, signal)
 }
 
 /** Appends one row and returns it as stored. */

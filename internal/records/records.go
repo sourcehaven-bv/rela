@@ -147,6 +147,10 @@ type ListQuery struct {
 	// Owner selects one owner's rows. Empty selects every owner, which
 	// only the Service's ledger reads use together with Group.
 	Owner string
+	// Owners selects the rows of a set of owners, at most [MaxListOwners].
+	// The Service passes only owners the caller may read; a backend trusts
+	// the set. A query sets Owner or Owners, not both.
+	Owners []string
 	// Group selects the rows of one group.
 	Group string
 	// From and To bound TS to [From, To). Zero is unbounded.

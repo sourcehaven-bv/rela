@@ -303,16 +303,17 @@ func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, er
 	if err != nil {
 		return records.Page{}, err
 	}
+	if err := records.CheckOwners(q); err != nil {
+		return records.Page{}, err
+	}
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return records.Page{}, err
 	}
 	defer unlock()
-	owners := []string{q.Owner}
-	if q.Owner == "" {
-		if owners, err = s.owners(q.Type); err != nil {
-			return records.Page{}, err
-		}
+	owners, err := s.listOwners(q)
+	if err != nil {
+		return records.Page{}, err
 	}
 	var rows []records.Record
 	for _, o := range owners {
@@ -341,6 +342,18 @@ func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, er
 		page.Next = records.Cursor(rows[limit-1])
 	}
 	return page, nil
+}
+
+// listOwners returns the owners q reads: its one owner, its owner set
+// without repeats, or every owner of the type.
+func (s *Store) listOwners(q records.ListQuery) ([]string, error) {
+	switch {
+	case q.Owner != "":
+		return []string{q.Owner}, nil
+	case len(q.Owners) > 0:
+		return slices.Compact(slices.Sorted(slices.Values(q.Owners))), nil
+	}
+	return s.owners(q.Type)
 }
 
 // Owners implements [records.Store.Owners].

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { RecordRow } from '@/api/records'
 import {
   cellKey,
@@ -6,6 +6,8 @@ import {
   formatSum,
   parsePaste,
   planEdit,
+  serialByKey,
+  spliceDay,
   weekDays,
   weekStart,
 } from './recordGrid'
@@ -93,6 +95,53 @@ describe('formatSum and parsePaste', () => {
     expect(parsePaste('1\t2\r\n3\t4\n')).toEqual([
       ['1', '2'],
       ['3', '4'],
+    ])
+  })
+})
+
+describe('serialByKey', () => {
+  it('runs tasks of one key one after another, other keys alongside', async () => {
+    const run = serialByKey()
+    const log: string[] = []
+    let release: () => void = () => {}
+    const first = run('a', async () => {
+      log.push('a1 start')
+      await new Promise<void>((res) => (release = res))
+      log.push('a1 end')
+    })
+    const second = run('a', async () => {
+      log.push('a2')
+    })
+    const other = run('b', async () => {
+      log.push('b')
+    })
+    await other
+    expect(log).toEqual(['a1 start', 'b'])
+    release()
+    await Promise.all([first, second])
+    expect(log).toEqual(['a1 start', 'b', 'a1 end', 'a2'])
+  })
+
+  it('runs the next task after a failed one', async () => {
+    const run = serialByKey()
+    const failed = run('a', () => Promise.reject(new Error('x')))
+    const next = vi.fn(async () => {})
+    await expect(failed).rejects.toThrow('x')
+    await run('a', next)
+    expect(next).toHaveBeenCalledOnce()
+  })
+})
+
+describe('spliceDay', () => {
+  it('replaces only the rows of that owner on that day', () => {
+    const mine = row('1', '2026-11-23T00:00:00Z', '4')
+    const otherDay = row('2', '2026-11-24T00:00:00Z', '3')
+    const otherOwner = { ...row('3', '2026-11-23T00:00:00Z', '2'), owner: 'P' }
+    const fresh = row('1', '2026-11-23T00:00:00Z', '5')
+    expect(spliceDay([mine, otherDay, otherOwner], 'O', '2026-11-23', [fresh])).toEqual([
+      otherDay,
+      otherOwner,
+      fresh,
     ])
   })
 })

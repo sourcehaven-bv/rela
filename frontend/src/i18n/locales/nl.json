@@ -1782,6 +1782,8 @@
     "blocked": {
       "several": "Deze cel bevat meerdere regels; wijzig ze een voor een.",
       "invalid": "Typ een getal."
-    }
+    },
+    "conflict": "Iemand anders heeft deze cel gewijzigd in {value}. Enter slaat je eigen waarde op; Escape neemt die van de ander over.",
+    "theirs": "Nu: {value}"
   }
 }

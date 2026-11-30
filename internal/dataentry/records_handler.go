@@ -105,9 +105,9 @@ func (h *recordsHandler) handleV1Records(w http.ResponseWriter, r *http.Request)
 		if allowMethod(w, r, http.MethodGet) {
 			h.aggregate(w, r, parts[0])
 		}
-	case len(parts) == 2 && parts[1] == "_rows":
+	case len(parts) == 2 && parts[1] == "_batch":
 		if allowMethod(w, r, http.MethodGet) {
-			h.rows(w, r, parts[0])
+			h.batch(w, r, parts[0])
 		}
 	case len(parts) == 2 && parts[1] == "_transaction":
 		if allowMethod(w, r, http.MethodGet) {
@@ -149,15 +149,15 @@ func (h *recordsHandler) list(w http.ResponseWriter, r *http.Request, typ string
 	writeV1JSON(w, http.StatusOK, page)
 }
 
-// rows serves the rows of several owners in one read, for a record grid.
-func (h *recordsHandler) rows(w http.ResponseWriter, r *http.Request, typ string) {
+// batch serves the rows of several owners in one read, for a record grid.
+func (h *recordsHandler) batch(w http.ResponseWriter, r *http.Request, typ string) {
 	q := r.URL.Query()
 	from, to, err := parseRange(q.Get("from"), q.Get("to"))
 	if err != nil {
 		writeRecordsError(w, r, err)
 		return
 	}
-	res, err := h.svc.Rows(r.Context(), typ, q["owner"], from, to)
+	res, err := h.svc.ListOwners(r.Context(), typ, q["owner"], from, to)
 	if err != nil {
 		writeRecordsError(w, r, err)
 		return

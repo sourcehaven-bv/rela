@@ -1782,6 +1782,8 @@
     "blocked": {
       "several": "This cell holds several entries; change them one by one.",
       "invalid": "Type a number."
-    }
+    },
+    "conflict": "Someone else changed this cell to {value}. Enter saves your value over it; Escape takes theirs.",
+    "theirs": "Now: {value}"
   }
 }

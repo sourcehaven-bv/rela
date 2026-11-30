@@ -1,11 +1,13 @@
 <script setup lang="ts">
 /**
- * Spreadsheet-style editor over a mutable record type (SPIKE).
+ * Spreadsheet-style editor over a mutable record type.
  *
  * A column per day of a week, a row per owner or per value of `row_field`.
  * A cell sums the value field of its rows. Saving a cell appends a row, changes
  * its one row with the revision it read, or deletes it when cleared. A cell
- * with several rows is read-only. The server checks every write.
+ * with several rows is read-only. The server checks every write. A save that
+ * meets a newer revision (409) re-reads the cell and shows the other value:
+ * Enter saves the typed value over it, Escape takes it.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -16,7 +18,7 @@ import {
   getErrorMessage,
   getRecordTypes,
   listAllEntities,
-  listRecordRows,
+  listRecordBatch,
   updateRecord,
   type RecordRow,
   type RecordTypeInfo,
@@ -34,6 +36,8 @@ import {
   formatSum,
   parsePaste,
   planEdit,
+  serialByKey,
+  spliceDay,
   weekDays,
   weekStart,
   type GridCell,
@@ -59,7 +63,7 @@ const newRowKey = ref('')
 
 const drafts = ref<Record<string, string>>({})
 const cellState = ref<
-  Record<string, { status: 'saving' | 'error' | 'conflict'; message?: string }>
+  Record<string, { status: 'saving' | 'error' | 'conflict'; message?: string; theirs?: string }>
 >({})
 
 const days = computed(() => weekDays(monday.value))
@@ -95,7 +99,7 @@ async function loadRows() {
   const seq = ++loadSeq
   loading.value = true
   try {
-    const res = await listRecordRows(
+    const res = await listRecordBatch(
       cfg.records,
       ids,
       `${monday.value}T00:00:00Z`,
@@ -194,24 +198,28 @@ function replaceRow(next: RecordRow) {
   rows.value = rows.value.map((r) => (r.id === next.id ? next : r))
 }
 
-// Saves of one cell run one after another: a keyboard move commits, and the
-// blur that follows commits again, so two saves of a new cell would both
-// append.
-const cellSaves = new Map<string, Promise<void>>()
+const runSerial = serialByKey()
 
 function commit(rowKey: string, date: string): Promise<void> {
-  const k = cellKey(rowKey, date)
-  const next = (cellSaves.get(k) ?? Promise.resolve()).then(() => saveCell(rowKey, date))
-  cellSaves.set(k, next)
-  void next.finally(() => {
-    if (cellSaves.get(k) === next) cellSaves.delete(k)
-  })
-  return next
+  return runSerial(cellKey(rowKey, date), () => saveCell(rowKey, date))
 }
 
-const blockedText = {
-  several: () => t('grid.blocked.several'),
-  invalid: () => t('grid.blocked.invalid'),
+function cellOwner(rowKey: string): string {
+  return byRowField.value ? owner.value : rowKey
+}
+
+async function rereadCell(rowKey: string, date: string): Promise<string> {
+  const cfg = config.value
+  if (!cfg) return ''
+  const own = cellOwner(rowKey)
+  const res = await listRecordBatch(
+    cfg.records,
+    [own],
+    `${date}T00:00:00Z`,
+    `${addDays(date, 1)}T00:00:00Z`
+  )
+  rows.value = spliceDay(rows.value, own, date, res.records)
+  return formatSum(cellAt(rowKey, date)?.sum ?? 0, valueScale.value)
 }
 
 async function saveCell(rowKey: string, date: string) {
@@ -225,7 +233,7 @@ async function saveCell(rowKey: string, date: string) {
     return
   }
   if (plan.op === 'blocked') {
-    cellState.value[k] = { status: 'error', message: blockedText[plan.reason]() }
+    cellState.value[k] = { status: 'error', message: t(`grid.blocked.${plan.reason}`) }
     return
   }
   cellState.value[k] = { status: 'saving' }
@@ -234,7 +242,7 @@ async function saveCell(rowKey: string, date: string) {
       const fields: Record<string, unknown> = { [cfg.value]: plan.value }
       if (cfg.row_field && rowKey !== '') fields[cfg.row_field] = rowKey
       const created = await appendRecord(cfg.records, {
-        owner: byRowField.value ? owner.value : rowKey,
+        owner: cellOwner(rowKey),
         ts: `${date}T00:00:00Z`,
         fields,
       })
@@ -252,8 +260,20 @@ async function saveCell(rowKey: string, date: string) {
     if (drafts.value[k] === typed) delete drafts.value[k]
     delete cellState.value[k]
   } catch (e) {
-    const conflict = e instanceof ApiError && e.status === 409
-    cellState.value[k] = { status: conflict ? 'conflict' : 'error', message: getErrorMessage(e) }
+    if (!(e instanceof ApiError && e.status === 409)) {
+      cellState.value[k] = { status: 'error', message: getErrorMessage(e) }
+      return
+    }
+    try {
+      const theirs = (await rereadCell(rowKey, date)) || '0'
+      cellState.value[k] = {
+        status: 'conflict',
+        theirs,
+        message: t('grid.conflict', { value: theirs }),
+      }
+    } catch (e2) {
+      cellState.value[k] = { status: 'error', message: getErrorMessage(e2) }
+    }
   }
 }
 
@@ -392,6 +412,12 @@ function dayLabel(date: string): string {
               @paste="onPaste(r, c, $event)"
               @focus="($event.target as HTMLInputElement).select()"
             />
+            <span
+              v-if="cellState[cellKey(row.key, dt)]?.status === 'conflict'"
+              class="grid-theirs"
+              data-testid="grid-theirs"
+              >{{ t('grid.theirs', { value: cellState[cellKey(row.key, dt)]?.theirs }) }}</span
+            >
           </td>
           <td class="num total">{{ rowTotal(row.key) }}</td>
         </tr>
@@ -497,6 +523,12 @@ function dayLabel(date: string): string {
 .grid-table td.error,
 .grid-table td.conflict {
   box-shadow: inset 0 0 0 2px var(--rl-color-danger);
+}
+.grid-theirs {
+  display: block;
+  padding: 0 0.625rem 0.25rem;
+  font-size: 0.75rem;
+  color: var(--rl-color-danger);
 }
 .grid-empty {
   padding: 1rem;

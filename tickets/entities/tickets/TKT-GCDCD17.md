@@ -5,7 +5,8 @@ title: Week grid for hour entry over records
 kind: enhancement
 priority: medium
 effort: l
-status: backlog
+started: "2026-11-30"
+status: in-progress
 ---
 
 ## Description
