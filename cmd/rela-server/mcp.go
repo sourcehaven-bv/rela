@@ -6,8 +6,8 @@ import (
 	"strconv"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	relamcp "github.com/Sourcehaven-BV/rela/internal/mcp"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 )

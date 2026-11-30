@@ -16,8 +16,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 const cfgTask = `---

@@ -143,11 +143,11 @@ func TestScanTree_DirectReadsScopedToGatedSurfaces(t *testing.T) {
 	t.Parallel()
 	root := t.TempDir()
 	for rel, src := range map[string]string{
-		"internal/mcp/a.go":       "package mcp\nfunc f() { st.GetEntity(ctx, ref) }\n",
-		"internal/lua/b.go":       "package lua\nfunc f() { st.GetEntity(ctx, ref) }\n",
-		"internal/httpapi/c.go": "package dataentry\nvar q = store.EntityQuery{IDs: ids}\n",
-		"internal/cli/d.go":       "package cli\nfunc f() { st.GetEntity(ctx, ref) }\n",
-		"internal/mcp/a_test.go":  "package mcp\nfunc g() { st.GetEntity(ctx, ref) }\n",
+		"internal/mcp/a.go":      "package mcp\nfunc f() { st.GetEntity(ctx, ref) }\n",
+		"internal/lua/b.go":      "package lua\nfunc f() { st.GetEntity(ctx, ref) }\n",
+		"internal/httpapi/c.go":  "package dataentry\nvar q = store.EntityQuery{IDs: ids}\n",
+		"internal/cli/d.go":      "package cli\nfunc f() { st.GetEntity(ctx, ref) }\n",
+		"internal/mcp/a_test.go": "package mcp\nfunc g() { st.GetEntity(ctx, ref) }\n",
 	} {
 		if err := mkdirAllWrite(root+"/"+rel, src); err != nil {
 			t.Fatal(err)

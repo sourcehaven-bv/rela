@@ -132,8 +132,8 @@ func TestDefaultNameGuard_SkipsHomes(t *testing.T) {
 		"internal/metamodel/m.go":                "metamodel",
 		"internal/dataentryconfig/validate.go":   "dataentryconfig",
 		"internal/dataentryconfig/nextaction.go": "dataentryconfig",
-		"internal/httpapi/h.go":                "httpapi",
-		"internal/httpapi/h_test.go":           "httpapi",
+		"internal/httpapi/h.go":                  "httpapi",
+		"internal/httpapi/h_test.go":             "httpapi",
 	} {
 		if err := mkdirAllWrite(filepath.Join(root, filepath.FromSlash(rel)), "package "+pkg+"\n"+ref); err != nil {
 			t.Fatal(err)

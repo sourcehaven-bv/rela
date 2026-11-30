@@ -117,9 +117,9 @@ func TestParseRefGuard_ScansOnlyEdges(t *testing.T) {
 	for rel, pkg := range map[string]string{
 		"internal/httpapi/h.go":      "httpapi",
 		"internal/httpapi/h_test.go": "httpapi",
-		"internal/cli/c.go":            "cli",
-		"internal/store/s.go":          "store",
-		"internal/audit/a.go":          "audit",
+		"internal/cli/c.go":          "cli",
+		"internal/store/s.go":        "store",
+		"internal/audit/a.go":        "audit",
 	} {
 		if err := mkdirAllWrite(filepath.Join(root, filepath.FromSlash(rel)), "package "+pkg+"\n"+call); err != nil {
 			t.Fatal(err)

@@ -15,7 +15,7 @@ var unselectedGraphQueryAllowlist = map[string]allowed{
 		"selection onto a copy"},
 	"internal/appbuild/conditionlower.go": {6, "a lowered condition is a fragment (all six are \"no query\" " +
 		"returns); the caller merges it into a selected query"},
-	"internal/appbuild/queryscopes.go":    {1, "a \"no query\" return of the scope lowering"},
+	"internal/appbuild/queryscopes.go":  {1, "a \"no query\" return of the scope lowering"},
 	"internal/httpapi/gantt_handler.go": {1, "completed by stampScope before it runs"},
 	"internal/httpapi/listpushdown.go": {6, "one is completed by stampScope before it runs; two are " +
 		"\"no query\" returns of the view condition lowering and three of the relation filter lowering"},

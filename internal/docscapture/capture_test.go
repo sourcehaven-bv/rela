@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // requireBrowser skips the test when a browser or the built SPA is absent, so
