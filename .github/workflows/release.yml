@@ -138,7 +138,7 @@ jobs:
       # what ships, so dropping or reordering the build step fails the release
       # instead of silently republishing the BUG-2YZ575 regression.
       #
-      # Every binary that links internal/httpapi embeds the SPA, across BOTH
+      # Every binary that links internal/dataentry embeds the SPA, across BOTH
       # archives — rela-server-postgres lives in rela-postgres_*, which the
       # rela_* glob does not match. One linux/amd64 archive per pair is enough:
       # all platforms are built from the same embed source in this same job.
