@@ -173,22 +173,42 @@ nothing. It checks the tarball against that hash and publishes it through npm
 trusted publishing: GitHub's OIDC token, no stored npm token. npm adds a
 provenance statement that names the workflow run and commit.
 
-Setup, done once:
+Setup, done once, by an owner of the npm organization and a repository
+admin. npm `trust` needs npm 11.15 or later.
 
 1. Publish the package once by hand, at its placeholder version `0.1.0`,
    because npm only accepts a trusted publisher for a package that exists.
-   Sign in with `npm login` (two-factor authentication), then run
-   `npm ci` in `frontend`, and `npm run build` and `npm publish` in
-   `frontend/packages/rela-client`. Never publish a CalVer version by hand:
-   the workflow would skip it as already published.
-2. On npmjs.com, in the package settings under "Trusted publishing", add a
-   GitHub Actions publisher: organization `sourcehaven-bv`, repository
-   `rela`, workflow `release.yml`, environment `npm`.
-3. In the package settings under "Publishing access", choose "Require
-   two-factor authentication and disallow tokens".
-4. In the GitHub repository, create the environment `npm` and limit its
-   deployment refs to tags matching `v*`.
-5. Set the repository variable `NPM_PUBLISH` to `true`.
+   Never publish a CalVer version by hand: the workflow would skip it as
+   already published.
+
+   ```bash
+   npm login   # two-factor authentication
+   (cd frontend && npm ci)
+   cd frontend/packages/rela-client && npm run build && npm publish
+   ```
+
+2. Trust this workflow as publisher, and forbid token publishing:
+
+   ```bash
+   npm trust github @sourcehaven-bv/rela-client --repo sourcehaven-bv/rela \
+     --file release.yml --env npm --allow-publish
+   npm access set mfa=publish @sourcehaven-bv/rela-client
+   ```
+
+   `mfa=publish` is the package setting "Require two-factor authentication
+   and disallow tokens".
+
+3. Create the GitHub environment `npm`, limited to `v*` tags, and turn the
+   jobs on:
+
+   ```bash
+   gh api -X PUT repos/sourcehaven-bv/rela/environments/npm \
+     -F 'deployment_branch_policy[protected_branches]=false' \
+     -F 'deployment_branch_policy[custom_branch_policies]=true'
+   gh api -X POST repos/sourcehaven-bv/rela/environments/npm/deployment-branch-policies \
+     -f name='v*' -f type=tag
+   gh variable set NPM_PUBLISH --body true --repo sourcehaven-bv/rela
+   ```
 
 If `npm-publish` fails, use "Re-run failed jobs" on the same run. The tarball
 artifact is kept for 7 days. After that, use the re-run button on the
