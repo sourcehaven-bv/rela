@@ -211,3 +211,27 @@ func TestGenerate_ExternalRefStubs(t *testing.T) {
 		t.Errorf("system change draft lacks a TODO:\n%s", d.Content)
 	}
 }
+
+func TestGenerate_QuotesNamesInSteps(t *testing.T) {
+	tricky := "b, to: c}"
+	from := metamodel.ShapeProjection{Entities: map[string]metamodel.EntityShape{
+		"task": {Properties: map[string]metamodel.PropertyShape{"a": {Type: "string"}}},
+	}}
+	to := metamodel.ShapeProjection{Entities: map[string]metamodel.EntityShape{
+		"task": {Properties: map[string]metamodel.PropertyShape{tricky: {Type: "string"}}},
+	}}
+	d, err := Generate(from, to, "", testNow())
+	if err != nil {
+		t.Fatalf("generate: %v", err)
+	}
+	f, err := ParseFile(d.FileName, d.Content)
+	if err != nil {
+		t.Fatalf("parse: %v\n%s", err, d.Content)
+	}
+	if len(f.Steps) != 1 {
+		t.Fatalf("want one step, got %d:\n%s", len(f.Steps), d.Content)
+	}
+	if !strings.Contains(string(d.Content), `to: "b, to: c}"`) {
+		t.Fatalf("name not quoted:\n%s", d.Content)
+	}
+}
