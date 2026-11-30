@@ -18,14 +18,14 @@ import (
 )
 
 // maxThemeUploadBytes is the hard cap on the multipart request body for
-// theme imports. Generous envelope above ThemePackageMaxBytes mirrors
+// theme imports. Generous envelope above themePackageMaxBytes mirrors
 // maxLogoUploadBytes — keeps both upload paths in lockstep.
-const maxThemeUploadBytes = ThemePackageMaxBytes + 16*1024
+const maxThemeUploadBytes = themePackageMaxBytes + 16*1024
 
-// APIThemeImportResponse is the typed shape of POST /_theme/import.
-// Field names mirror the analogous fields in APISettingsData so the
+// apiThemeImportResponse is the typed shape of POST /_theme/import.
+// Field names mirror the analogous fields in apiSettingsData so the
 // frontend stays aligned with the rest of the JSON surface.
-type APIThemeImportResponse struct {
+type apiThemeImportResponse struct {
 	Palette dataentryconfig.PaletteConfig `json:"palette"`
 	LogoURL string                        `json:"logoUrl,omitempty"`
 }
@@ -73,7 +73,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxThemeUploadBytes)
-	if err := r.ParseMultipartForm(ThemePackageMaxBytes + 16*1024); err != nil {
+	if err := r.ParseMultipartForm(themePackageMaxBytes + 16*1024); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {
 			writeThemeTooLarge(w)
@@ -115,7 +115,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	httpapi.WriteJSON(w, APIThemeImportResponse{
+	httpapi.WriteJSON(w, apiThemeImportResponse{
 		Palette: pkg.Manifest.PaletteConfig,
 		LogoURL: logoURL,
 	})
@@ -229,6 +229,6 @@ func writeThemeTooLarge(w http.ResponseWriter) {
 	w.WriteHeader(http.StatusRequestEntityTooLarge)
 	_, _ = fmt.Fprintf(w,
 		`{"error":"theme package too large: max %d bytes","maxBytes":%d}`,
-		ThemePackageMaxBytes, ThemePackageMaxBytes,
+		themePackageMaxBytes, themePackageMaxBytes,
 	)
 }

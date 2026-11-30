@@ -54,7 +54,7 @@ func (h *appearanceAPI) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http.Req
 		httpapi.WriteJSONError(w, http.StatusNotFound, "no logo set")
 		return
 	}
-	ct := logoContentType(logoExt)
+	ct := httpapi.LogoContentType(logoExt)
 	if ct == "" {
 		httpapi.WriteJSONError(w, http.StatusInternalServerError, "logo has unknown extension")
 		return
@@ -111,7 +111,7 @@ func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Req
 	}
 
 	mime := sniffLogoMime(bytes)
-	ext := logoExtForMime(mime)
+	ext := httpapi.LogoExtForMime(mime)
 	if ext == "" {
 		httpapi.WriteJSONError(w, http.StatusBadRequest,
 			fmt.Sprintf("unsupported format: %s (accepted: image/png, image/jpeg, image/svg+xml, image/webp)", mime))
@@ -222,37 +222,4 @@ func writeLogoTooLarge(w http.ResponseWriter) {
 		"error":    fmt.Sprintf("logo too large: max %d bytes", httpapi.MaxUserLogoBytes),
 		"maxBytes": httpapi.MaxUserLogoBytes,
 	})
-}
-
-// logoContentType returns the response Content-Type for a stored logo.
-// Returns "" for unknown extensions so callers can decide whether to
-// serve the bytes (we choose not to — see handleAPIGetThemeLogo).
-func logoContentType(ext string) string {
-	switch ext {
-	case "png":
-		return "image/png"
-	case "jpeg":
-		return "image/jpeg"
-	case "svg":
-		return "image/svg+xml"
-	case "webp":
-		return "image/webp"
-	}
-	return ""
-}
-
-// logoExtForMime maps a sniffed mime type to the canonical extension we
-// persist. Returns "" for any mime not in the allowlist.
-func logoExtForMime(mime string) string {
-	switch mime {
-	case "image/png":
-		return "png"
-	case "image/jpeg":
-		return "jpeg"
-	case "image/svg+xml":
-		return "svg"
-	case "image/webp":
-		return "webp"
-	}
-	return ""
 }

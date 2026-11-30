@@ -230,7 +230,7 @@ func TestParseThemePackage_LogoTooLarge(t *testing.T) {
 
 func TestParseThemePackage_ZipBomb(t *testing.T) {
 	// A highly compressible entry the zip-bomb guard should reject.
-	hugePayload := make([]byte, ThemePackageMaxBytes+1)
+	hugePayload := make([]byte, themePackageMaxBytes+1)
 	var buf bytes.Buffer
 	w := zip.NewWriter(&buf)
 	mf, _ := w.Create("theme.yaml")
@@ -270,9 +270,9 @@ func TestParseThemePackage_RejectsDuplicateEntries(t *testing.T) {
 }
 
 func TestParseThemePackage_TotalTooLarge(t *testing.T) {
-	// Raw input larger than ThemePackageMaxBytes is rejected before
+	// Raw input larger than themePackageMaxBytes is rejected before
 	// zip parsing.
-	raw := make([]byte, ThemePackageMaxBytes+1)
+	raw := make([]byte, themePackageMaxBytes+1)
 	_, err := parseThemePackage(raw)
 	if !errors.Is(err, errZipUncompressed) {
 		t.Errorf("expected errZipUncompressed, got %v", err)

@@ -32,12 +32,12 @@ func propertyValues(prop metamodel.PropertyDef, meta *metamodel.Metamodel) []str
 	return nil
 }
 
-// APISettingsData contains all data needed for the settings page.
-type APISettingsData struct {
-	UserDefaults  APIUserDefaults                `json:"userDefaults"`
+// apiSettingsData contains all data needed for the settings page.
+type apiSettingsData struct {
+	UserDefaults  apiUserDefaults                `json:"userDefaults"`
 	UserPalette   *dataentryconfig.PaletteConfig `json:"userPalette,omitempty"`
-	AllProperties []APIPropertyDef               `json:"allProperties"`
-	AllRelations  []APIRelationDef               `json:"allRelations"`
+	AllProperties []apiPropertyDef               `json:"allProperties"`
+	AllRelations  []apiRelationDef               `json:"allRelations"`
 	EntityTypes   []string                       `json:"entityTypes"`
 	// LogoURL is the cache-busted URL of the user-uploaded sidebar logo,
 	// or nil when no logo is set. The SPA reads this on boot to render
@@ -45,33 +45,33 @@ type APISettingsData struct {
 	LogoURL *string `json:"logoUrl,omitempty"`
 }
 
-// APIUserDefaults is the JSON representation of user defaults.
-type APIUserDefaults struct {
+// apiUserDefaults is the JSON representation of user defaults.
+type apiUserDefaults struct {
 	Defaults         map[string]string    `json:"defaults"`
 	RelationDefaults map[string]string    `json:"relationDefaults"`
-	Overrides        []APIDefaultOverride `json:"overrides"`
+	Overrides        []apiDefaultOverride `json:"overrides"`
 }
 
-// APIDefaultOverride is the JSON representation of a default override.
-type APIDefaultOverride struct {
+// apiDefaultOverride is the JSON representation of a default override.
+type apiDefaultOverride struct {
 	Types            []string          `json:"types"`
 	Defaults         map[string]string `json:"defaults"`
 	RelationDefaults map[string]string `json:"relationDefaults"`
 }
 
-// APIPropertyDef describes a property for the settings page.
-type APIPropertyDef struct {
+// apiPropertyDef describes a property for the settings page.
+type apiPropertyDef struct {
 	Name   string   `json:"name"`
 	Type   string   `json:"type"`
 	Values []string `json:"values"`
 }
 
-// APIRelationDef describes a relation for the settings page.
+// apiRelationDef describes a relation for the settings page.
 //
 // It carries the target types, not the targets: the page picks a default
 // target through the search endpoint and reads the saved one by id, so a
 // settings load reads no entity rows (TKT-WJP6PBM).
-type APIRelationDef struct {
+type apiRelationDef struct {
 	Name  string `json:"name"`
 	Label string `json:"label"`
 	// TargetType is the first declared target type, kept for the label.
@@ -93,7 +93,7 @@ func (h *appearanceAPI) handleAPISettingsCRUD(w http.ResponseWriter, r *http.Req
 }
 
 // handleAPIGetSettings returns the settings data for the settings page. It
-// reads no entities; see [APIRelationDef].
+// reads no entities; see apiRelationDef.
 //
 //nolint:gocognit // assembles the settings response from many independent optional sources; each block guards a distinct setting, with no shared structure to factor out.
 func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Request) {
@@ -103,7 +103,7 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		ud = &dataentryconfig.UserDefaults{}
 	}
 
-	apiDefaults := APIUserDefaults{
+	apiDefaults := apiUserDefaults{
 		Defaults:         ud.Defaults,
 		RelationDefaults: ud.RelationDefaults,
 	}
@@ -114,7 +114,7 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		apiDefaults.RelationDefaults = make(map[string]string)
 	}
 	for _, o := range ud.Overrides {
-		apiOverride := APIDefaultOverride{
+		apiOverride := apiDefaultOverride{
 			Types:            o.Types,
 			Defaults:         o.Defaults,
 			RelationDefaults: o.RelationDefaults,
@@ -128,7 +128,7 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		apiDefaults.Overrides = append(apiDefaults.Overrides, apiOverride)
 	}
 
-	propMap := make(map[string]APIPropertyDef)
+	propMap := make(map[string]apiPropertyDef)
 	for _, entTypeName := range s.Meta.EntityTypes() {
 		entDef, ok := s.Meta.GetEntityDef(entTypeName)
 		if !ok {
@@ -136,7 +136,7 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		}
 		for propName, propDef := range entDef.Properties {
 			if _, exists := propMap[propName]; !exists {
-				propMap[propName] = APIPropertyDef{
+				propMap[propName] = apiPropertyDef{
 					Name:   propName,
 					Type:   propDef.Type,
 					Values: propertyValues(propDef, s.Meta),
@@ -157,18 +157,18 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 			}
 		}
 	}
-	allProperties := make([]APIPropertyDef, 0, len(propMap))
+	allProperties := make([]apiPropertyDef, 0, len(propMap))
 	for _, p := range propMap {
 		allProperties = append(allProperties, p)
 	}
 
-	allRelations := make([]APIRelationDef, 0)
+	allRelations := make([]apiRelationDef, 0)
 	for _, relName := range s.Meta.RelationTypes() {
 		relDef, ok := s.Meta.GetRelationDef(relName)
 		if !ok {
 			continue
 		}
-		rd := APIRelationDef{
+		rd := apiRelationDef{
 			Name:        relName,
 			Label:       relDef.Label,
 			TargetTypes: append([]string{}, relDef.To...),
@@ -179,7 +179,7 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		allRelations = append(allRelations, rd)
 	}
 
-	data := APISettingsData{
+	data := apiSettingsData{
 		UserDefaults:  apiDefaults,
 		UserPalette:   h.look.UserPalette(),
 		AllProperties: allProperties,
@@ -241,7 +241,7 @@ func (h *appearanceAPI) handleAPISaveSettings(w http.ResponseWriter, r *http.Req
 	if h.refuseSettingsEdit(w, r, "Saving the default values") {
 		return
 	}
-	var input APIUserDefaults
+	var input apiUserDefaults
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSettingsBody)).Decode(&input); err != nil {
 		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return

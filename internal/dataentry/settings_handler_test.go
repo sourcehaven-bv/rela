@@ -69,7 +69,7 @@ func TestSettings_RelationDefsCarryTargetTypesOnly(t *testing.T) {
 	if strings.Contains(rec.Body.String(), `"targets"`) {
 		t.Errorf("settings response lists targets: %s", rec.Body.String())
 	}
-	var data APISettingsData
+	var data apiSettingsData
 	if err := decodeJSON(rec.Body, &data); err != nil {
 		t.Fatalf("decode _settings: %v", err)
 	}

@@ -339,7 +339,7 @@ func TestSettings_ExposesLogoURL(t *testing.T) {
 	if sw.Code != http.StatusOK {
 		t.Fatalf("get settings: %d", sw.Code)
 	}
-	var data APISettingsData
+	var data apiSettingsData
 	if err := decodeJSON(sw.Body, &data); err != nil {
 		t.Fatalf("decode settings: %v", err)
 	}
