@@ -23,7 +23,7 @@ import (
 )
 
 // buildPolicyApp wires a real affordances.Resolver (compiled from the
-// given acl.yaml source) behind the dataentry policyResolver, sharing
+// given acl.yaml source) behind the httpapi policyResolver, sharing
 // the App's store as the relation lookup. This exercises the full
 // production chain end-to-end: acl.yaml → affordances.New →
 // policyResolver → wire shape / 403 / audit.

@@ -379,9 +379,9 @@ func EnvPrincipalResolver() PrincipalResolver {
 }
 
 // AssertedIdentity is the verified-assertion payload this package consumes. It
-// is dataentry's OWN type, not the verifier's: the wiring site adapts whatever
+// is httpapi's OWN type, not the verifier's: the wiring site adapts whatever
 // the concrete verifier returns into this shape (see the adapter in
-// cmd/rela-server), so dataentry never imports the verifier package and the
+// cmd/rela-server), so httpapi never imports the verifier package and the
 // verifier stays an arch-lint leaf.
 //
 // Subject is the only field callers may treat as required. The rest are absent

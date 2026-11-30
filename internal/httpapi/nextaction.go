@@ -59,7 +59,7 @@ func (h *nextActionHandler) candidates(
 // [nextaction.Matcher] whose compiled `condition:` can be partly lowered to
 // store predicates.
 //
-// Consumer-side (see docs/architecture/consumer-side-interfaces.md): dataentry
+// Consumer-side (see docs/architecture/consumer-side-interfaces.md): httpapi
 // declares the one method it needs and the composition root's matcher
 // (appbuild.NextActionMatchers) supplies it. The predicate engine that knows
 // how to do the lowering sits above this package, which is why the method
