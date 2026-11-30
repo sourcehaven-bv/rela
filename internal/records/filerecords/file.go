@@ -299,11 +299,11 @@ func (s *Store) Append(ctx context.Context, r records.AppendRequest) error {
 
 // List implements [records.Store.List].
 func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, error) {
-	micros, id, err := records.ParseCursor(q.After)
-	if err != nil {
+	if err := records.CheckOwners(q); err != nil {
 		return records.Page{}, err
 	}
-	if err = records.CheckOwners(q); err != nil {
+	micros, id, err := records.ParseCursor(q.After)
+	if err != nil {
 		return records.Page{}, err
 	}
 	unlock, err := s.lock(ctx)
