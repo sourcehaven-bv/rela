@@ -6,7 +6,8 @@ kind: enhancement
 priority: medium
 effort: l
 started: "2026-11-30"
-status: in-progress
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description

@@ -3,7 +3,8 @@ id: IMPL-9NR3TEZ
 type: implementation-checklist
 title: 'Implementation: Week grid for hour entry over records'
 started: "2026-11-30"
-status: in-progress
+completed: "2026-11-30"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
