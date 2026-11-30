@@ -83,10 +83,8 @@ func TestNoLabelDerivation(t *testing.T) {
 	root := findRepoRoot(t)
 
 	skipDirs := map[string]bool{
-		".git": true, "node_modules": true, "dist": true, "testdata": true,
-		// Nested agent worktrees hold OTHER branches' copies of the tree.
-		".agents": true,
-		"static":  true, "app_editor_dist": true, ".ignored": true,
+		"node_modules": true, "dist": true, "testdata": true,
+		"static": true, "app_editor_dist": true,
 		"coverage": true, "e2e-results": true,
 	}
 
@@ -95,7 +93,9 @@ func TestNoLabelDerivation(t *testing.T) {
 			return walkErr
 		}
 		if d.IsDir() {
-			if skipDirs[d.Name()] {
+			// Hidden directories (.git, local agent worktrees with OTHER
+			// branches' copies of the tree) are never scanned.
+			if skipDirs[d.Name()] || (path != root && strings.HasPrefix(d.Name(), ".")) {
 				return filepath.SkipDir
 			}
 			return nil

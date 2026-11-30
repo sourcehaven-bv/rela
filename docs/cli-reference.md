@@ -1617,15 +1617,10 @@ clients. The server runs on stdin/stdout using JSON-RPC and provides:
 - **4 prompts** for common AI-assisted workflows
 - **File watching** with automatic graph sync on changes
 
-**Client Configuration (MCP client):**
+**Client configuration:**
 
-Setup with your MCP client's `mcp add` command (recommended):
-
-```bash
-<mcp-client> mcp add rela -s local -- /path/to/rela mcp
-```
-
-Setup with `.mcp.json` (for sharing via git):
+Register `rela mcp` as a stdio server in your MCP client, for example with a
+project-level `.mcp.json` that you can share via git:
 
 ```json
 {

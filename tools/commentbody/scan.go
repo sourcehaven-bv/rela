@@ -25,8 +25,8 @@ type finding struct {
 var generatedMarker = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
 
 var skippedDirs = map[string]bool{
-	".git": true, ".agents": true, ".ignored": true, "node_modules": true,
-	"vendor": true, "frontend": true, "testdata": true, "third_party": true,
+	"node_modules": true, "vendor": true, "frontend": true,
+	"testdata": true, "third_party": true,
 }
 
 func scanTree(root string) (map[string][]finding, error) {
@@ -36,7 +36,9 @@ func scanTree(root string) (map[string][]finding, error) {
 			return err
 		}
 		if d.IsDir() {
-			if skippedDirs[d.Name()] && path != root {
+			// Hidden directories hold VCS data and local agent worktrees,
+			// which are other branches' copies of the tree.
+			if path != root && (skippedDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
 				return filepath.SkipDir
 			}
 			return nil
