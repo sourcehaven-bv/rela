@@ -5,7 +5,9 @@ title: 'Rows: reference fields and virtual relations'
 kind: enhancement
 priority: medium
 effort: l
-status: backlog
+started: "2026-11-30"
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description

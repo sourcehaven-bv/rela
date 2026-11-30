@@ -1052,7 +1052,7 @@ func prepareCreate(
 			return err
 		}
 	}
-	if err := checkRowRefs(ctx, m, &entity.Entity{Type: e.Type, Face: opts.Face, Properties: e.Properties},
+	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
 		nil); err != nil {
 		return err
 	}

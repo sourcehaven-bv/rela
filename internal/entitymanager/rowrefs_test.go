@@ -249,3 +249,30 @@ func (denyRelateACL) AuthorizeWrite(_ context.Context, req acl.WriteRequest) acl
 	}
 	return acl.Decision{Allow: true}
 }
+
+func TestRowRefs_CreateProbeNamesTheSource(t *testing.T) {
+	t.Parallel()
+	mgr, st := rowRefsManager(t, denyFromACL{from: "REC-7"})
+	_, err := mgr.CreateEntity(writer(), &entity.Entity{Type: "recipe",
+		Properties: map[string]any{"lines": lines("ING-1")}}, entity.CreateOptions{ID: "REC-7"})
+	var forbidden *acl.ForbiddenError
+	if !errors.As(err, &forbidden) {
+		t.Fatalf("create = %v, want forbidden", err)
+	}
+	if _, gerr := st.GetEntity(context.Background(), entity.Ref{ID: "REC-7"}); gerr == nil {
+		t.Fatal("refused create wrote the entity")
+	}
+}
+
+// denyFromACL refuses relation creates from one source id.
+type denyFromACL struct {
+	acl.NopACL
+	from string
+}
+
+func (d denyFromACL) AuthorizeWrite(_ context.Context, req acl.WriteRequest) acl.Decision {
+	if s, rel := req.Subject.(acl.RelationSubject); rel && s.FromID == d.from {
+		return acl.Decision{Reason: "no relate", RuleKind: "test", RuleID: "-"}
+	}
+	return acl.Decision{Allow: true}
+}
