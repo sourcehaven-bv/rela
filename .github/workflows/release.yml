@@ -1,4 +1,4 @@
-# Manual run: gh workflow run release.yml --ref develop
+# Manual run: gh workflow run release.yml --ref <tag>
 name: Release
 
 on:
