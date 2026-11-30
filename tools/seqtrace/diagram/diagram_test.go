@@ -8,8 +8,8 @@ import (
 	"unicode/utf8"
 )
 
-const trace = `{"e":"c","id":1,"g":1,"pkg":"internal/dataentry","fn":"handle","t":0}
-{"e":"c","id":2,"p":1,"g":1,"pkg":"internal/dataentry","fn":"helper","t":1000}
+const trace = `{"e":"c","id":1,"g":1,"pkg":"internal/httpapi","fn":"handle","t":0}
+{"e":"c","id":2,"p":1,"g":1,"pkg":"internal/httpapi","fn":"helper","t":1000}
 {"e":"c","id":3,"p":2,"g":1,"pkg":"internal/store","fn":"Get","t":2000,"a":["id=\"T-1\""]}
 {"e":"r","id":3,"t":3000,"rv":["*entity.Entity{ID:T-1}","nil"]}
 {"e":"c","id":4,"p":2,"g":1,"pkg":"internal/store","fn":"Get","t":4000,"a":["id=\"T-2\""]}
@@ -49,10 +49,10 @@ func TestRender(t *testing.T) {
 	for _, want := range []string{
 		"autonumber",
 		"participant store as store",
-		"loop 2 times\n        dataentry->>+store: Get\n        store-->>-dataentry: \n    end",
-		"dataentry->>+audit: Record",
-		"dataentry-)jobs: [go] run",
-		"dataentry-->>-Caller: ",
+		"loop 2 times\n        httpapi->>+store: Get\n        store-->>-httpapi: \n    end",
+		"httpapi->>+audit: Record",
+		"httpapi-)jobs: [go] run",
+		"httpapi-->>-Caller: ",
 	} {
 		if !strings.Contains(got, want) {
 			t.Errorf("missing %q in:\n%s", want, got)
@@ -61,7 +61,7 @@ func TestRender(t *testing.T) {
 	if strings.Contains(got, "entity") {
 		t.Errorf("collapsed package drawn:\n%s", got)
 	}
-	// Caller->dataentry, store Get (once, folded), audit Record, jobs run.
+	// Caller->httpapi, store Get (once, folded), audit Record, jobs run.
 	if arrows != 4 {
 		t.Errorf("arrows = %d, want 4", arrows)
 	}
@@ -77,7 +77,7 @@ func TestRenderKeep(t *testing.T) {
 		t.Fatal(err)
 	}
 	got := b.String()
-	if !strings.Contains(got, "dataentry->>+dataentry: helper") {
+	if !strings.Contains(got, "httpapi->>+httpapi: helper") {
 		t.Errorf("kept same-package call not drawn:\n%s", got)
 	}
 }
@@ -95,7 +95,7 @@ func TestRenderValues(t *testing.T) {
 	got := b.String()
 	for _, want := range []string{
 		// Differing values still fold, shown as "…".
-		"loop 2 times\n        dataentry->>+store: Get(…)\n        store-->>-dataentry: …\n    end",
+		"loop 2 times\n        httpapi->>+store: Get(…)\n        store-->>-httpapi: …\n    end",
 		`entity->>+audit: Record(op="#60;update#62;#59;")`,
 		"audit-->>-entity: err: disk full",
 	} {
@@ -114,7 +114,7 @@ func TestRenderValues(t *testing.T) {
 	if _, err := render(&b, roots[0], Options{Values: true}); err != nil {
 		t.Fatal(err)
 	}
-	if want := `store: Get(id="T-1")` + "\n        store-->>-dataentry: *entity.Entity{ID:T-1}\n"; !strings.Contains(b.String(), want) {
+	if want := `store: Get(id="T-1")` + "\n        store-->>-httpapi: *entity.Entity{ID:T-1}\n"; !strings.Contains(b.String(), want) {
 		t.Errorf("missing %q in:\n%s", want, b.String())
 	}
 }
@@ -137,14 +137,14 @@ func TestCapLabel(t *testing.T) {
 }
 
 func TestOutcome(t *testing.T) {
-	const refused = `{"e":"c","id":1,"g":1,"pkg":"internal/dataentry","fn":"handle","t":0}
+	const refused = `{"e":"c","id":1,"g":1,"pkg":"internal/httpapi","fn":"handle","t":0}
 {"e":"c","id":2,"p":1,"g":1,"pkg":"internal/acl","fn":"(*Request).PermitsRead","t":1}
 {"e":"r","id":2,"t":2,"rv":["false","nil"]}
 {"e":"c","id":3,"p":1,"g":1,"pkg":"internal/store","fn":"Get","t":3}
 {"e":"r","id":3,"t":4,"rv":["nil","err: not found"]}
 {"e":"c","id":4,"p":1,"g":1,"pkg":"internal/search","fn":"List","t":5}
 {"e":"r","id":4,"t":6,"rv":["[]string len=0","nil"]}
-{"e":"c","id":5,"p":1,"g":1,"pkg":"internal/dataentry","fn":"(*statsResponseWriter).WriteHeader","t":7,"a":["code=404"]}
+{"e":"c","id":5,"p":1,"g":1,"pkg":"internal/httpapi","fn":"(*statsResponseWriter).WriteHeader","t":7,"a":["code=404"]}
 {"e":"r","id":5,"t":8}
 {"e":"r","id":1,"t":9}`
 	roots, err := Read(strings.NewReader(refused))
@@ -177,7 +177,7 @@ func render(w *strings.Builder, root *Call, opt Options) (int, error) {
 // but never names the diagram, even under a handler nested in the first.
 func TestTitleSkipsHandlerClosures(t *testing.T) {
 	call := func(id, parent int, fn string) string {
-		return fmt.Sprintf(`{"e":"c","id":%d,"p":%d,"g":1,"pkg":"internal/dataentry","fn":%q,"t":%d}`, id, parent, fn, id)
+		return fmt.Sprintf(`{"e":"c","id":%d,"p":%d,"g":1,"pkg":"internal/httpapi","fn":%q,"t":%d}`, id, parent, fn, id)
 	}
 	tests := []struct {
 		name  string

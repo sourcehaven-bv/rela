@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 	"github.com/Sourcehaven-BV/rela/internal/tenanthost"
 )
@@ -31,16 +31,16 @@ const opToken = "op:" + apiRole
 //   - "user:<role>": a user principal with that role and no org.
 type opVerifier struct{ fakeVerifier }
 
-func (v *opVerifier) VerifyAssertion(ctx context.Context, raw string) (dataentry.AssertedIdentity, error) {
+func (v *opVerifier) VerifyAssertion(ctx context.Context, raw string) (httpapi.AssertedIdentity, error) {
 	if role, ok := strings.CutPrefix(raw, "op:"); ok {
-		return dataentry.AssertedIdentity{Subject: "harbourmaster", PrincipalType: "operator", Roles: []string{role}}, nil
+		return httpapi.AssertedIdentity{Subject: "harbourmaster", PrincipalType: "operator", Roles: []string{role}}, nil
 	}
 	if role, ok := strings.CutPrefix(raw, "op-org:"); ok {
-		return dataentry.AssertedIdentity{Subject: "harbourmaster", PrincipalType: "operator",
+		return httpapi.AssertedIdentity{Subject: "harbourmaster", PrincipalType: "operator",
 			Roles: []string{role}, OrgID: "org-a"}, nil
 	}
 	if role, ok := strings.CutPrefix(raw, "user:"); ok {
-		return dataentry.AssertedIdentity{Subject: "alice", PrincipalType: "user", Roles: []string{role}}, nil
+		return httpapi.AssertedIdentity{Subject: "alice", PrincipalType: "user", Roles: []string{role}}, nil
 	}
 	return v.fakeVerifier.VerifyAssertion(ctx, raw)
 }

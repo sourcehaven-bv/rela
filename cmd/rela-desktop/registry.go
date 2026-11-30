@@ -14,7 +14,7 @@ import (
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // Multi-project support.
@@ -51,7 +51,7 @@ type loadedProject struct {
 	id      string
 	root    string // absolute project directory
 	name    string // display name, from the metamodel
-	app     *dataentry.App
+	app     *httpapi.App
 	svc     *appbuild.Services
 	handler http.Handler
 
@@ -211,7 +211,7 @@ func splitProjectPath(p string) (id, rest string, ok bool) {
 // projectsPath is the desktop shell's own endpoint, served ahead of any
 // project's router.
 //
-// It lives here rather than in internal/dataentry because the registry is a
+// It lives here rather than in internal/httpapi because the registry is a
 // property of the shell: rela-server will answer the same question from its
 // own configuration, and dataentry has no business knowing how a host mounts
 // projects.

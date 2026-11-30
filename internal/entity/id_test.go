@@ -563,7 +563,7 @@ func TestValidateID(t *testing.T) {
 }
 
 // TestValidateID_RejectsReservedPrincipalSeparator pins a property that
-// internal/dataentry's reserved-principal guard (TKT-9PCL7D) silently depends
+// internal/httpapi's reserved-principal guard (TKT-9PCL7D) silently depends
 // on: an entity ID can never contain ':'.
 //
 // The dependency is indirect, which is exactly why it needs a test here. When

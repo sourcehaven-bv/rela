@@ -23,7 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 const mcpRealtime = `version: 1
@@ -78,7 +78,7 @@ func newTestIDP(t *testing.T) testIDP {
 // identity over a project with realtime.yaml.
 func mcpConfigServer(t *testing.T) (*server, string, testIDP) {
 	t.Helper()
-	t.Setenv(dataentry.EnvDataEntryUserVar, "")
+	t.Setenv(httpapi.EnvDataEntryUserVar, "")
 	idp := newTestIDP(t)
 	dir := newConfigProject(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "realtime.yaml"), []byte(mcpRealtime), 0o644))
@@ -121,7 +121,7 @@ func readRoom(t *testing.T, srv *server, idp testIDP, user string) (string, bool
 	ctx := context.Background()
 	client := mcpgo.NewClient(&mcpgo.Implementation{Name: "test", Version: "0"}, nil)
 	cs, err := client.Connect(ctx, &mcpgo.StreamableClientTransport{
-		Endpoint:             "http://" + srv.addr + dataentry.MCPPath,
+		Endpoint:             "http://" + srv.addr + httpapi.MCPPath,
 		HTTPClient:           &http.Client{Transport: handlerTransport{srv: srv, token: idp.mint(user)}},
 		DisableStandaloneSSE: true,
 	}, nil)
@@ -174,7 +174,7 @@ func TestConfigure_RemoteMCPChannelsFollowSave(t *testing.T) {
 	_, isErr = readRoom(t, srv, idp, "carol")
 	require.True(t, isErr, "an acl.yaml edit applied before any save")
 
-	rec := jwtCall(t, srv, idp, "ada", http.MethodGet, dataentry.ConfigurePath, nil)
+	rec := jwtCall(t, srv, idp, "ada", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var snap struct {
 		Version string          `json:"version"`
@@ -189,7 +189,7 @@ func TestConfigure_RemoteMCPChannelsFollowSave(t *testing.T) {
 	require.NoError(t, err)
 
 	first := srv.cur.Load()
-	rec = jwtCall(t, srv, idp, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec = jwtCall(t, srv, idp, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: snap.Version, Schema: raw})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.NotSame(t, first, srv.cur.Load(), "the save switched generations")

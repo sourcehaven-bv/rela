@@ -155,7 +155,7 @@ const targetTypes = computed(() => {
 // that label is lost.
 // An incoming picker shows edges pointing AT us, so the inverse label is the
 // correct one ("blocked by", not "blocks"). Mirrors the server-side resolution
-// in internal/dataentry/export.go relationDisplayLabel.
+// in internal/httpapi/export.go relationDisplayLabel.
 const label = computed(
   () =>
     props.field.label ||

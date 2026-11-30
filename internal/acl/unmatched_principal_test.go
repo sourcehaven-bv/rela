@@ -14,7 +14,7 @@ import (
 
 // unmatched_principal policy key (TKT-0C3II2). Covers Validate (AC5/AC6) and
 // the AuthorizeWrite reject/provision branch (AC1/AC2 unit level; the
-// multi-write-path integration lives in internal/dataentry).
+// multi-write-path integration lives in internal/httpapi).
 
 func TestUnmatchedPrincipal_ValidatesEnum(t *testing.T) {
 	t.Parallel()

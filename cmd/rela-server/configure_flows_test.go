@@ -12,7 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 const cfgFlows = `triggers:
@@ -27,7 +27,7 @@ const cfgFlows = `triggers:
 // fn and returns the draft.
 func flowsDraft(t *testing.T, srv *server, fn func(trigger *configedit.Map)) configedit.Draft {
 	t.Helper()
-	rec := call(t, srv, "ada", http.MethodGet, dataentry.ConfigurePath, nil)
+	rec := call(t, srv, "ada", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var snap struct {
 		Version string          `json:"version"`
@@ -63,7 +63,7 @@ func TestConfigure_FlowsTrigger(t *testing.T) {
 		tr.Set("outputs", append(outs.([]any), out))
 	})
 	for op, status := range map[string]int{"/preview": http.StatusOK, "/save": http.StatusUnprocessableEntity} {
-		rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+op, broken)
+		rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+op, broken)
 		require.Equal(t, status, rec.Code, rec.Body.String())
 		var res configedit.Result
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -77,7 +77,7 @@ func TestConfigure_FlowsTrigger(t *testing.T) {
 
 	first := srv.cur.Load()
 	valid := flowsDraft(t, srv, func(tr *configedit.Map) { tr.Set("description", "Open every new task") })
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save", valid)
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", valid)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	got, err = os.ReadFile(path)
 	require.NoError(t, err)
@@ -130,7 +130,7 @@ assignments:
 			path := filepath.Join(dir, "flows.yaml")
 			require.NoError(t, os.WriteFile(path, []byte(cfgFlows), 0o644))
 			d := flowsDraft(t, srv, tc.edit)
-			rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save", d)
+			rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", d)
 			got, err := os.ReadFile(path)
 			require.NoError(t, err)
 			if tc.want == "" {

@@ -15,7 +15,7 @@ import (
 // Each call scans the store directly, which is why the resolver is only ever
 // consulted per-entity rather than per-row of a list.
 //
-// This mirrors the adapter internal/dataentry has used since affordances
+// This mirrors the adapter internal/httpapi has used since affordances
 // landed; it lives here too so the appbuild-wired paths can build a resolver
 // without importing dataentry (TKT-0XL8MF).
 type storeRelationLookup struct {

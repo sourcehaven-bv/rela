@@ -74,7 +74,7 @@ func TestForegroundForReachesAA(t *testing.T) {
 // paints with, light and mirrored dark, and each shade's text color to the
 // one ForegroundFor chooses.
 func TestKitRampsMatchTokens(t *testing.T) {
-	css, err := os.ReadFile("../dataentry/apps_tokens.css")
+	css, err := os.ReadFile("../httpapi/apps_tokens.css")
 	require.NoError(t, err)
 	light, media, ok := strings.Cut(string(css), "@media (prefers-color-scheme: dark)")
 	require.True(t, ok, "apps_tokens.css has no prefers-color-scheme block")
@@ -278,7 +278,7 @@ styles:
 // TestRLDefaultTokensMatchTokensCSS pins the restated defaults to the palette
 // the SPA ships, so restating a key never paints a stale value.
 func TestRLDefaultTokensMatchTokensCSS(t *testing.T) {
-	css, err := os.ReadFile("../dataentry/apps_tokens.css")
+	css, err := os.ReadFile("../httpapi/apps_tokens.css")
 	require.NoError(t, err)
 	light, rest, ok := strings.Cut(string(css), "@media (prefers-color-scheme: dark)")
 	require.True(t, ok)

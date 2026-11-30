@@ -6,8 +6,8 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	relamcp "github.com/Sourcehaven-BV/rela/internal/mcp"
 	"github.com/Sourcehaven-BV/rela/internal/mcpwire"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -42,8 +42,8 @@ import (
 //
 // opts are added to the server's own options. rela-server passes
 // [relamcp.WithToolFilter] from the operator's `remote_mcp.tools`.
-func RemoteMCP(app *dataentry.App, svc *appbuild.Services, version string, opts ...relamcp.Option) error {
-	return app.SetRemoteMCP(func(host dataentry.MCPHost) (http.Handler, error) {
+func RemoteMCP(app *httpapi.App, svc *appbuild.Services, version string, opts ...relamcp.Option) error {
+	return app.SetRemoteMCP(func(host httpapi.MCPHost) (http.Handler, error) {
 		srv, err := RemoteMCPServer(svc, host, version, opts...)
 		if err != nil {
 			return nil, err
@@ -57,7 +57,7 @@ func RemoteMCP(app *dataentry.App, svc *appbuild.Services, version string, opts 
 // `scan:` or `max_attachment_bytes` applies to MCP uploads immediately), its
 // command runner, and the manager's attachment surface (stamp and lock). The snapshot is rebuilt per tool
 // call, which costs one struct allocation.
-func remoteAttachmentDeps(svc *appbuild.Services, host dataentry.MCPHost) relamcp.AttachmentDeps {
+func remoteAttachmentDeps(svc *appbuild.Services, host httpapi.MCPHost) relamcp.AttachmentDeps {
 	return relamcp.AttachmentDeps{
 		Snapshot: func() (relamcp.AttachmentSnapshot, error) {
 			meta, limit := host.AttachmentPolicy()
@@ -74,7 +74,7 @@ func remoteAttachmentDeps(svc *appbuild.Services, host dataentry.MCPHost) relamc
 // `initialize` response, with opts added to its own options. It does not
 // pass [relamcp.WithLuaTools]; see [RemoteMCP].
 func RemoteMCPServer(
-	svc *appbuild.Services, host dataentry.MCPHost, version string, opts ...relamcp.Option,
+	svc *appbuild.Services, host httpapi.MCPHost, version string, opts ...relamcp.Option,
 ) (*relamcp.Server, error) {
 	deps, err := RemoteMCPDeps(svc, host)
 	if err != nil {
@@ -100,7 +100,7 @@ func RemoteMCPServer(
 //
 // Nil: the host's world functions are rejected, because without them a
 // `world` argument could not be authorized.
-func RemoteMCPDeps(svc *appbuild.Services, host dataentry.MCPHost) (relamcp.Deps, error) {
+func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, error) {
 	if host.SelectWorld == nil || host.WorldReadable == nil || host.DefaultWorld == nil {
 		return relamcp.Deps{}, errors.New("remote MCP: the host's world functions are required")
 	}

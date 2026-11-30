@@ -24,7 +24,7 @@ import postcss, { type AtRule, type Rule } from 'postcss'
  *
  * 1. Top-level PALETTE rules are EXCLUDED — a rule whose body is nothing but
  *    custom-property declarations. They carry the design-token contract, which
- *    is byte-identical to `internal/dataentry/apps_tokens.css` and served to
+ *    is byte-identical to `internal/httpapi/apps_tokens.css` and served to
  *    custom-app iframes as `_rela.css`. Inside an app iframe there is no other
  *    rela CSS, so layering the tokens would not order them against anything —
  *    it would merely demote them beneath every unlayered rule the app author

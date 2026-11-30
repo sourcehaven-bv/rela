@@ -1934,7 +1934,7 @@ async function handleSubmit(mode: SubmitMode = 'navigate') {
     // Auto-linking from link_* params (a section or side-panel create button).
     //
     // `link_as` names the role of the NEW entity, which is the server's
-    // definition (internal/dataentry/sections.go) and the only one that lets a
+    // definition (internal/httpapi/sections.go) and the only one that lets a
     // caller express both directions:
     //
     //   link_as=to    new entity is the relation's TO: peer --relation--> new.

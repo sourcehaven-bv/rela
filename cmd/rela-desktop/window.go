@@ -15,7 +15,7 @@ import (
 // Multi-window support.
 //
 // Every window is a webview onto the SAME in-process http.Handler, so windows
-// need no cross-process coordination: internal/dataentry already broadcasts
+// need no cross-process coordination: internal/httpapi already broadcasts
 // store changes over SSE to every connected client, and each window is just
 // another client. Two windows on one project therefore stay in sync with no
 // extra machinery.

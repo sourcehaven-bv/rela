@@ -10,7 +10,7 @@
  * commits it as an atomic single-field change (the parent routes `update`
  * through the same field-save path any widget uses).
  *
- * No client-side ACL (dataentry/AGENTS.md): the options are exactly what the
+ * No client-side ACL (httpapi/AGENTS.md): the options are exactly what the
  * server said are allowed; this component never evaluates guards or predicates.
  * The write is re-enforced server-side (attempt-and-recover), so a stale verdict
  * simply surfaces the existing structured-error toast.

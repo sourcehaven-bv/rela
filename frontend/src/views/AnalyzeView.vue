@@ -16,7 +16,7 @@ const { t } = useI18n()
 const backTarget = useBackTarget()
 
 // Check type definitions with descriptions. Three-way contract:
-//   1. `runAnalysis()` in internal/dataentry/analyze.go produces sections
+//   1. `runAnalysis()` in internal/httpapi/analyze.go produces sections
 //      with these names, in this order.
 //   2. The keys below match those `section.Name` values exactly
 //      (`byCheck` is keyed by them).
