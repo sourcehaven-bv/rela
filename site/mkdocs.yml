@@ -2,6 +2,8 @@ site_name: rela
 site_description: A schema-driven entity graph on top of markdown.
 repo_url: https://github.com/sourcehaven-bv/rela
 edit_uri: ""
+hooks:
+  - hooks.py
 docs_dir: ../docs
 site_dir: ../build/site
 use_directory_urls: true

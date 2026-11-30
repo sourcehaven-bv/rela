@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/guides/GUIDE-data-entry.md. Do not edit directly. -->
 
 # Data Entry Web App
 

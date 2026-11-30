@@ -10,12 +10,18 @@
 -- For README.md, run with --output-dir=.. and pass "readme" as first argument:
 --   rela script generate-docs.lua --output-dir=.. readme
 
--- Generate a single doc page (guide, tutorial, or scenario)
+-- Directory under docs-project/entities/ that holds each type's files.
+local entity_dirs = { guide = "guides", tutorial = "tutorials", scenario = "scenarios" }
+
+-- Generate a single doc page (guide, tutorial, or scenario). The header names
+-- the source file; site/hooks.py reads it to build the "Edit this page" link.
 local function generate_doc_page(entity, output_path)
     local title = entity:prop("title", entity.id)
     local content = entity.content or ""
+    local dir = entity_dirs[entity.type] or error("no entity directory for type " .. entity.type .. " (" .. entity.id .. ")")
+    local source = "docs-project/entities/" .. dir .. "/" .. entity.id .. ".md"
 
-    local doc = "<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->\n\n"
+    local doc = "<!-- This file is auto-generated from " .. source .. ". Do not edit directly. -->\n\n"
     doc = doc .. "# " .. title .. "\n\n"
     doc = doc .. content
 

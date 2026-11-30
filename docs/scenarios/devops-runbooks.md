@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/scenarios/SCN-devops-runbooks.md. Do not edit directly. -->
 
 # Scenario: DevOps/SRE Runbooks & Infrastructure Operations
 
