@@ -139,29 +139,8 @@ func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val 
 	}
 	keys := make(map[string]bool, len(rows))
 	for i, row := range rows {
-		if row == nil {
-			return shape(i+1, "", "Row %d must be an object with text field names", i+1)
-		}
-		if raw, has := row[RowKeyField]; has {
-			k, isText := raw.(string)
-			if !isText || !ValidRowKey(k) {
-				return shape(i+1, RowKeyField, "Row %d key must be 1 to %d letters, digits, '-' or '_'", i+1, RowKeyMaxLen)
-			}
-			if keys[k] {
-				return shape(i+1, RowKeyField, "Row %d repeats key %q", i+1, k)
-			}
-			keys[k] = true
-		}
-		for _, name := range sortedKeys(row) {
-			if name == RowKeyField {
-				continue
-			}
-			if _, declared := propDef.Rows.Fields[name]; !declared {
-				return shape(i+1, "", "Row %d has an unknown field %q", i+1, name)
-			}
-			if !isScalarCell(row[name]) {
-				return shape(i+1, name, "Row %d field %q must be a single value", i+1, name)
-			}
+		if field, msg := rowShapeProblem(row, propDef.Rows, keys); msg != "" {
+			return shape(i+1, field, "Row %d %s", i+1, msg)
 		}
 	}
 	for i, row := range rows {
@@ -183,6 +162,47 @@ func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val 
 		}
 	}
 	return nil
+}
+
+// rowShapeProblem returns the field and the problem with one row's
+// structure, or "" when it has none.
+func rowShapeProblem(row map[string]any, def *RowsDef, keys map[string]bool) (field, msg string) {
+	if row == nil {
+		return "", "must be an object with text field names"
+	}
+	if msg := checkRowKey(row, keys); msg != "" {
+		return RowKeyField, msg
+	}
+	for _, name := range sortedKeys(row) {
+		if name == RowKeyField {
+			continue
+		}
+		if _, declared := def.Fields[name]; !declared {
+			return "", fmt.Sprintf("has an unknown field %q", name)
+		}
+		if !isScalarCell(row[name]) {
+			return name, fmt.Sprintf("field %q must be a single value", name)
+		}
+	}
+	return "", ""
+}
+
+// checkRowKey checks row's key cell, if any, against the keys seen so far
+// and records it. It returns what is wrong, or "".
+func checkRowKey(row map[string]any, seen map[string]bool) string {
+	raw, has := row[RowKeyField]
+	if !has {
+		return ""
+	}
+	k, isText := raw.(string)
+	if !isText || !ValidRowKey(k) {
+		return fmt.Sprintf("key must be 1 to %d letters, digits, '-' or '_'", RowKeyMaxLen)
+	}
+	if seen[k] {
+		return fmt.Sprintf("repeats key %q", k)
+	}
+	seen[k] = true
+	return ""
 }
 
 // RowsOf returns the rows of a rows value. A row that is not an object with

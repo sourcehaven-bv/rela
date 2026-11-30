@@ -1,6 +1,7 @@
 package entitymanager
 
 import (
+	"context"
 	"crypto/rand"
 	"encoding/base32"
 	"errors"
@@ -87,39 +88,45 @@ func applyRowOps(val any, ops []entity.RowOp) ([]any, error) {
 	return res, nil
 }
 
+func rowIndex(rows []map[string]any, key string) int {
+	return slices.IndexFunc(rows, func(r map[string]any) bool { return r[metamodel.RowKeyField] == key })
+}
+
+func insertRow(rows []map[string]any, op entity.RowOp) ([]map[string]any, error) {
+	row := make(map[string]any, len(op.Values)+1)
+	for k, v := range op.Values {
+		if v != nil {
+			row[k] = v
+		}
+	}
+	key := op.Key
+	for key == "" || (op.Key == "" && rowIndex(rows, key) >= 0) {
+		key = newRowKey()
+	}
+	if !metamodel.ValidRowKey(key) {
+		return nil, fmt.Errorf("key %q is not a valid row key", key)
+	}
+	if rowIndex(rows, key) >= 0 {
+		return nil, fmt.Errorf("key %q is already in use", key)
+	}
+	row[metamodel.RowKeyField] = key
+	pos := len(rows)
+	if op.Before != "" {
+		if pos = rowIndex(rows, op.Before); pos < 0 {
+			return nil, fmt.Errorf("no row has key %q", op.Before)
+		}
+	}
+	return slices.Insert(rows, pos, row), nil
+}
+
 func applyRowOp(rows []map[string]any, op entity.RowOp) ([]map[string]any, error) {
 	if _, has := op.Values[metamodel.RowKeyField]; has {
 		return nil, errors.New("values may not name the key cell; use the op's key")
 	}
-	at := func(key string) int {
-		return slices.IndexFunc(rows, func(r map[string]any) bool { return r[metamodel.RowKeyField] == key })
-	}
+	at := func(key string) int { return rowIndex(rows, key) }
 	switch op.Op {
 	case entity.RowInsert:
-		row := make(map[string]any, len(op.Values)+1)
-		for k, v := range op.Values {
-			if v != nil {
-				row[k] = v
-			}
-		}
-		key := op.Key
-		for key == "" || (op.Key == "" && at(key) >= 0) {
-			key = newRowKey()
-		}
-		if !metamodel.ValidRowKey(key) {
-			return nil, fmt.Errorf("key %q is not a valid row key", key)
-		}
-		if at(key) >= 0 {
-			return nil, fmt.Errorf("key %q is already in use", key)
-		}
-		row[metamodel.RowKeyField] = key
-		pos := len(rows)
-		if op.Before != "" {
-			if pos = at(op.Before); pos < 0 {
-				return nil, fmt.Errorf("no row has key %q", op.Before)
-			}
-		}
-		return slices.Insert(rows, pos, row), nil
+		return insertRow(rows, op)
 	case entity.RowUpdate:
 		i := at(op.Key)
 		if op.Key == "" || i < 0 {
@@ -214,6 +221,37 @@ func newRowKey() string {
 
 func hasNilRow(rows []map[string]any) bool {
 	return slices.ContainsFunc(rows, func(r map[string]any) bool { return r == nil })
+}
+
+// gatedRowOps resolves p's row ops against stored. A field-gated handle, or
+// a grant's write (recheck) whose caller judged field verdicts on its own
+// read, asks the field gate on stored before the ops resolve, so an error
+// cannot depend on a hidden value; a grant's write also asks on the result,
+// since an unpinned row-op patch may land on a later row than the caller
+// read. A field-gated handle judges the result with the rest of the patch.
+func (m *Manager) gatedRowOps(
+	ctx context.Context, stored *entity.Entity, p entity.Patch, recheck bool,
+) (entity.Patch, error) {
+	if len(p.Rows) == 0 {
+		return p, nil
+	}
+	grantPath := !fieldGated(m) && recheck && !m.bypassACL && !m.cascadeWrite
+	if fieldGated(m) || grantPath {
+		if err := checkFieldWrite(ctx, m, stored, storedRowProps(stored, p.Rows), nil); err != nil {
+			return p, err
+		}
+	}
+	names := slices.Collect(maps.Keys(p.Rows))
+	resolved, err := resolveRowOps(m.deps.Meta, stored, p)
+	if err != nil {
+		return p, err
+	}
+	if grantPath {
+		if err := checkFieldWrite(ctx, m, stored, resolvedRowProps(resolved.Properties, names), nil); err != nil {
+			return p, err
+		}
+	}
+	return resolved, nil
 }
 
 // resolvedRowProps picks the resolved values of the row properties out of

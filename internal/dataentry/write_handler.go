@@ -1042,8 +1042,8 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 			Rows:            req.Rows,
 			ExpectedVersion: string(store.VersionOf(entity)),
 		}
-		if rowsOnly(req.Properties, req.PropertiesUnset, req.Content, req.Rows) && req.Relations.Modern == nil &&
-			r.Header.Get("If-Match") == "" && req.Preconditions == nil {
+		if unpinnedRows(req.Properties, req.PropertiesUnset, req.Content, req.Rows,
+			req.Relations.Modern != nil || req.Preconditions != nil || r.Header.Get("If-Match") != "") {
 			patch.ExpectedVersion = ""
 		}
 		stateRef := entityPkg.FormatStateRef(entity.ID, entity.Face)
@@ -1915,10 +1915,13 @@ func withRowProps(props map[string]any, rows map[string][]entityPkg.RowOp, e *en
 	return out
 }
 
-// rowsOnly reports whether an update changes the entity only through row
-// ops. Such a patch is not pinned to the version the handler read: the
-// manager applies the ops to the row it writes, so concurrent edits of
-// different rows both land (TKT-U0M2FS1).
-func rowsOnly(props map[string]any, unset []string, content *string, rows map[string][]entityPkg.RowOp) bool {
-	return len(rows) > 0 && props == nil && len(unset) == 0 && content == nil
+// unpinnedRows reports whether an update changes the entity only through row
+// ops and carries no precondition, relations or If-Match (pinned). Such a
+// patch is not pinned to the version the handler read: the manager applies
+// the ops to the row it writes, and judges their field verdicts on it, so
+// concurrent edits of different rows both land (TKT-U0M2FS1).
+func unpinnedRows(
+	props map[string]any, unset []string, content *string, rows map[string][]entityPkg.RowOp, pinned bool,
+) bool {
+	return !pinned && len(rows) > 0 && props == nil && len(unset) == 0 && content == nil
 }

@@ -94,14 +94,17 @@ func TestRowOps(t *testing.T) {
 			Rows: map[string][]entity.RowOp{"lines": {{Op: entity.RowRemove, Key: "b"}}}}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			if _, err := mgr.PatchEntity(ctx, "TASK-1", tc.patch); !errors.Is(err, entitymanager.ErrRowOp) {
 				t.Fatalf("err = %v, want ErrRowOp", err)
 			}
 		})
 	}
-	if fmt.Sprint(itemsOf(t, mustGet(t, st, "TASK-1"))) != "[fig pear kiwi]" {
-		t.Errorf("a refused op changed the value")
-	}
+	t.Cleanup(func() {
+		if fmt.Sprint(itemsOf(t, mustGet(t, st, "TASK-1"))) != "[fig pear kiwi]" {
+			t.Errorf("a refused op changed the value")
+		}
+	})
 }
 
 func TestRowOps_MaxStillEnforced(t *testing.T) {

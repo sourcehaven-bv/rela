@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
-	"slices"
 	"strings"
 	"time"
 
@@ -1643,21 +1642,9 @@ func (m *Manager) patchEntityOnce(
 		}
 	}
 
-	gateRows := len(p.Rows) > 0 && (fieldGated(m) || (pre.recheck && !m.bypassACL && !m.cascadeWrite))
-	if gateRows {
-		if err := checkFieldWrite(ctx, m, stored, storedRowProps(stored, p.Rows), nil); err != nil {
-			return nil, err
-		}
-	}
-	rowNames := slices.Collect(maps.Keys(p.Rows))
-	p, rowErr := resolveRowOps(m.deps.Meta, stored, p)
+	p, rowErr := m.gatedRowOps(ctx, stored, p, pre.recheck)
 	if rowErr != nil {
 		return nil, rowErr
-	}
-	if gateRows && !fieldGated(m) {
-		if err := checkFieldWrite(ctx, m, stored, resolvedRowProps(p.Properties, rowNames), nil); err != nil {
-			return nil, err
-		}
 	}
 
 	// Field-level gate, after the row-level decision.

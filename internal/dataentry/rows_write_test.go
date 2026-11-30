@@ -122,6 +122,7 @@ func TestRowsPatchOps(t *testing.T) {
 	}
 	if len(body.Properties.Lines) != 1 || body.Properties.Lines[0]["key"] != "a" ||
 		body.Properties.Lines[0]["qty"] != float64(3) || body.Properties.Lines[0]["item"] != "x" {
+
 		t.Fatalf("lines = %v", body.Properties.Lines)
 	}
 	rec = patchRows(t, app, `{"rows":{"lines":[{"op":"remove","key":"nope"}]}}`)
