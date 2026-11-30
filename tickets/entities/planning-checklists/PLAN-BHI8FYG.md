@@ -100,7 +100,8 @@ it reveals nothing about hidden rows.
 endpoints, which check the owner's update grant and the type's permissions. The
 grid adds no write path.
 - Tampering: a stale write is refused by the revision check (409); the grid
-never retries silently.
+never retries silently. A cell in conflict saves only on an explicit Enter;
+leaving it any other way saves nothing.
 - Denial of service: at most 100 owners and 5000 rows per request, one
 statement per 1000-row page.
 - Spoofing/repudiation: unchanged; writes are audited by the records Service.

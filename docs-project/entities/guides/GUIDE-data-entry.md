@@ -9706,7 +9706,9 @@ you loaded the week, your save is refused. Before it fills an empty cell, the
 grid also reads that cell again; if someone has filled it in the meantime, it
 does not add a second row. In both cases the grid shows the other value under
 the cell and keeps what you typed. Press Enter to save your value over theirs,
-or Escape to keep theirs.
+or Escape to keep theirs. Leaving the cell in any other way, by clicking
+elsewhere, Tab or an arrow key, saves nothing; the cell stays in conflict until
+you choose.
 
 The grid does not refresh by itself when someone else changes the data;
 reload the page to see their changes.

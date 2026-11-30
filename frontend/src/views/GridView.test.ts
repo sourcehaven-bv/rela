@@ -100,8 +100,8 @@ describe('GridView saves', () => {
 })
 
 describe('GridView conflicts', () => {
-  async function conflicted() {
-    const wrapper = await mountGrid([hoursRow('r1', '4', 1)])
+  async function conflicted(people?: { id: string; name: string }[]) {
+    const wrapper = await mountGrid([hoursRow('r1', '4', 1)], people)
     api.updateRecord.mockRejectedValueOnce(conflict())
     api.listRecordBatch.mockResolvedValueOnce({ records: [hoursRow('r1', '5', 2)] })
     const cell = mondayCell(wrapper)
@@ -130,6 +130,19 @@ describe('GridView conflicts', () => {
     await flushPromises()
     expect(api.updateRecord).toHaveBeenLastCalledWith('hours', 'r1', 2, { hours: '6' })
     expect(wrapper.find('[data-testid="grid-theirs"]').exists()).toBe(false)
+  })
+
+  it('saves nothing when the cell is left by blur or arrow key', async () => {
+    const wrapper = await conflicted([
+      { id: 'P-1', name: 'Ann' },
+      { id: 'P-2', name: 'Bob' },
+    ])
+    await mondayCell(wrapper).trigger('keydown', { key: 'ArrowDown' })
+    await mondayCell(wrapper).trigger('blur')
+    await flushPromises()
+    expect(api.updateRecord).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('[data-testid="grid-theirs"]').text()).toContain('5')
+    expect((mondayCell(wrapper).element as HTMLInputElement).value).toBe('6')
   })
 
   it('takes the other value on Escape', async () => {

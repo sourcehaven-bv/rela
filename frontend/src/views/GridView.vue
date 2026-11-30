@@ -8,7 +8,8 @@
  * with several rows is read-only. The server checks every write. A save that
  * meets a newer revision (409), or an append into a cell that the server says
  * is no longer empty, re-reads the cell and shows the other value: Enter
- * saves the typed value over it, Escape takes it. Owners are shown 100 at a
+ * saves the typed value over it, Escape takes it, and leaving the cell any
+ * other way saves nothing. Owners are shown 100 at a
  * time, the batch read's cap. A truncated week is read-only.
  */
 import { computed, nextTick, ref, watch } from 'vue'
@@ -214,9 +215,9 @@ function replaceRow(next: RecordRow) {
 
 const runSerial = serialByKey()
 
-function commit(rowKey: string, date: string): Promise<void> {
+function commit(rowKey: string, date: string, overwrite = false): Promise<void> {
   const own = cellOwner(rowKey)
-  return runSerial(cellKey(rowKey, date), () => saveCell(rowKey, date, own))
+  return runSerial(cellKey(rowKey, date), () => saveCell(rowKey, date, own, overwrite))
 }
 
 function cellOwner(rowKey: string): string {
@@ -244,10 +245,12 @@ function markConflict(k: string, theirs: string) {
   }
 }
 
-async function saveCell(rowKey: string, date: string, own: string) {
+/** A cell in conflict saves only on an explicit Enter (`overwrite`). */
+async function saveCell(rowKey: string, date: string, own: string, overwrite: boolean) {
   const cfg = config.value
   const k = cellKey(rowKey, date)
   if (!cfg || truncated.value || !(k in drafts.value)) return
+  if (cellState.value[k]?.status === 'conflict' && !overwrite) return
   const typed = drafts.value[k]
   const plan = planEdit(cellAt(rowKey, date), typed)
   if (plan.op === 'none') {
@@ -332,7 +335,7 @@ function onKeydown(r: number, c: number, ev: KeyboardEvent) {
   const to = move[ev.key]
   if (!to) return
   ev.preventDefault()
-  void commit(gridRows.value[r].key, days.value[c])
+  void commit(gridRows.value[r].key, days.value[c], ev.key === 'Enter')
   focusCell(to[0], to[1])
 }
 
