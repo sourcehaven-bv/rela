@@ -5,7 +5,9 @@ title: Lua hook runtime mode for before-save hooks
 kind: enhancement
 priority: medium
 effort: m
-status: ready
+started: "2026-11-30"
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description

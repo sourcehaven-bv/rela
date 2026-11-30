@@ -10,6 +10,8 @@ type rawFile struct {
 	// Triggers belongs to internal/flowcfg/triggers, which decodes and
 	// checks it; it is declared here so the strict decode admits the key.
 	Triggers yaml.Node `yaml:"triggers"`
+	// Hooks belongs to internal/savehook, which decodes and checks it.
+	Hooks yaml.Node `yaml:"hooks"`
 }
 
 // rawFlow is one entry of `flows:`.

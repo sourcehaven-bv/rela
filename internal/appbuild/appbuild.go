@@ -68,6 +68,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/internal/savehook"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/kvstate"
 	"github.com/Sourcehaven-BV/rela/internal/scopes"
@@ -2315,6 +2316,8 @@ type SharedBase struct {
 	// triggers are the flows.yaml `triggers:` rules, nil when it declares none.
 	// Decoded here so an invalid rule fails the boot.
 	triggers []triggers.Rule
+	// hooks are the flows.yaml `hooks:`, nil when it declares none.
+	hooks *savehook.Set
 	// flowsPolicy is the acl.yaml policy flows compiled against (see
 	// [flowConfigPolicy]). The engine compiles older run versions against
 	// it too. Nil when the project has no acl.yaml.
@@ -2571,7 +2574,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	triggerRules, err := triggers.Parse(flowsData, meta)
+	triggerRules, hooks, err := loadTriggersAndHooks(flowsData, meta, aclPolicy, cfg.projectFiles())
 	if err != nil {
 		return nil, err
 	}
@@ -2633,7 +2636,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	return &SharedBase{
 		cfg: cfg, opts: o, acl: resolvedACL, aclPolicy: aclPolicy,
 		meta: meta, worlds: compiledWorlds, conns: conns, realtime: rt, flows: flows, flowsPolicy: flowsPolicy,
-		triggers: triggerRules, validationMode: mode, channelFiles: &channelFileRunners{},
+		triggers: triggerRules, hooks: hooks, validationMode: mode, channelFiles: &channelFileRunners{},
 	}, nil
 }
 
@@ -2834,6 +2837,7 @@ func buildEntityManager(
 			RenameGuard: flowRenameGuardFor(st, guard.flowRuns),
 			CreateHook:  guard.flowStarts.hook(),
 			UpdateHook:  guard.flowEvents.hook(),
+			Save:        saveHooksFor(base.hooks),
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),

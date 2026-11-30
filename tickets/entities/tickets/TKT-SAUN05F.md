@@ -5,7 +5,9 @@ title: 'hooks: key in flows.yaml with load checks'
 kind: enhancement
 priority: medium
 effort: s
-status: ready
+started: "2026-11-30"
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description

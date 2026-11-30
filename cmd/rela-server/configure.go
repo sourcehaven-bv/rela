@@ -131,6 +131,9 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 	if tErr := appbuild.CheckTriggerData(flows, meta, svc.Store()); tErr != nil {
 		problems = append(problems, tErr.Error())
 	}
+	if _, hErr := appbuild.CheckHookData(context.Background(), flows, meta, policy, svc.ProjectFiles()); hErr != nil {
+		problems = append(problems, hErr.Error())
+	}
 	// Flows name types, properties, roles, permissions and step forms. The
 	// editor cannot change flows, but a schema or data-entry.yaml change can
 	// break them. The error text starts with the file name.

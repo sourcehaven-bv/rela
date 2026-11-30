@@ -351,6 +351,63 @@ end
 
 Transport errors (e.g., terminal not interactive) also raise Lua errors.
 
+## Before-save hook mode
+
+A [before-save hook](flows.md#before-save-hooks) runs in a reduced mode of
+Lua. It is a pure function from the proposed values to new values, so it can
+run on every save without slowing rela down or reaching anything it should
+not.
+
+What a hook has:
+
+- the `string`, `table`, `math` and `coroutine` libraries, and the base
+  functions such as `tostring`, `tonumber`, `pairs` and `ipairs`;
+- `entity`, the proposed values, and `old_entity`, the stored values or
+  `nil` on a create;
+- `error(message)`, which refuses the save with that message;
+- the RE2 helpers `re.find` and `re.replace`.
+
+What a hook does not have:
+
+- the `rela` table, `http`, `mail`, `ai`, `crypto` and every other module;
+- `require`, `load`, `loadstring`, `dofile`, `loadfile`, `getfenv`,
+  `setfenv` and `collectgarbage`;
+- `io`, `os` and `debug`;
+- `string.find`, `string.match`, `string.gmatch` and `string.gsub`. Lua
+  patterns can take a very long time on some inputs; the RE2 helpers run in
+  linear time.
+
+### RE2 helpers
+
+- `re.find(s, pattern)` returns the whole match and then each capture group,
+  or `nil` when `pattern` does not match.
+- `re.replace(s, pattern, replacement)` replaces every match. `$1` in
+  `replacement` is the first capture group.
+
+`pattern` must be a string literal in the hook file, so rela compiles it
+once when it loads the hook. A pattern that is a variable or is built with
+`..` is refused at load time. Patterns use
+[RE2 syntax](https://github.com/google/re2/wiki/Syntax), not Lua patterns:
+write `\\.` in a Lua string for a literal dot.
+
+```lua
+local _, user, domain = re.find(entity.email, "^([^@]+)@(.+)$")
+entity.slug = re.replace(string.lower(entity.title), "[^a-z0-9]+", "-")
+```
+
+### Inputs, outputs and limits
+
+- Each value is a string, and a list is a table of strings. A boolean is
+  `"true"` or `"false"`, a date is in ISO form. File, external ref and rows
+  properties are not passed in, and a hook may not set them.
+- Assign `nil` to remove a value. A value you do not touch stays as it is.
+- Each call gets a fresh Lua state, so nothing a hook stores survives to the
+  next save.
+- A hook must finish within 20 ms. A value over 64 KiB is refused before the
+  hook runs, and so is a value the hook returns over 64 KiB. Memory a hook
+  uses while it runs is bounded only by the deadline.
+- A refusal message is cut to 500 characters, and line breaks are removed.
+
 ## API Reference
 
 ### Query Functions

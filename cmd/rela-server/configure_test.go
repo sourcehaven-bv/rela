@@ -517,3 +517,25 @@ func TestConfigure_DeprecatedDataEntry(t *testing.T) {
 	require.Equal(t, "data-entry.yaml: deprecated syntax: Convert link: true to link: detail in data-entry.yaml",
 		verr.Problems[0])
 }
+
+// TestConfigure_PrepareRefusesBrokenHook pins that a flows.yaml hook that does
+// not load stops the rebuild, so the previous generation keeps serving, and
+// that a hook that loads is accepted.
+func TestConfigure_PrepareRefusesBrokenHook(t *testing.T) {
+	srv, dir := configServer(t)
+	first := srv.cur.Load()
+	flows := "hooks:\n  task:\n    script: scripts/hooks/task.lua\n"
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "flows.yaml"), []byte(flows), 0o644))
+
+	cand, err := configureHost{s: srv}.Prepare(context.Background())
+	require.Nil(t, cand)
+	require.ErrorContains(t, err, "hooks.task")
+	require.Same(t, first, srv.cur.Load())
+
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "scripts", "hooks"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "scripts", "hooks", "task.lua"),
+		[]byte(`entity.title = string.lower(entity.title or "")`), 0o644))
+	cand, err = configureHost{s: srv}.Prepare(context.Background())
+	require.NoError(t, err)
+	require.NotNil(t, cand)
+}

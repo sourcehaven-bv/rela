@@ -723,9 +723,14 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 // A refusal by validation also lists each failure in `errors[]`, so a
 // client can show it at the field it names (DEC-OYV2AK): the property's
 // JSON pointer, or the empty pointer for a failure about the whole entity,
-// such as a write-enforced rule.
+// such as a write-enforced rule. A before-save hook that failed is not a
+// refusal: it is a generic 500, with the cause in the server log.
 func writeWriteRefused(w http.ResponseWriter, r *http.Request, err error) {
 	if writeConflictBlock(w, r, err) {
+		return
+	}
+	if errors.Is(err, entitymanager.ErrHookFailed) {
+		writeInternalError(w, r, "hook_failed", "Before-save hook failed", err)
 		return
 	}
 	invalid, ok := errors.AsType[*entitymanager.ValidationError](err)

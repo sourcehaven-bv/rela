@@ -402,6 +402,8 @@ var locked = map[File][]string{
 		"validations.[].faces.**",
 	},
 	FlowsFile: {
+		// Before-save hooks run Lua on every write of their type.
+		"hooks.**",
 		// Stateful flows name permissions, roles and a run_as principal.
 		"flows.**",
 		// Lua, what a script may reach, and the background job it starts.
@@ -520,7 +522,8 @@ var protective = map[File][]string{
 	},
 	// A script may stamp what acl.yaml decides access by; removing it
 	// would drop that stamp from every record written afterwards.
-	FlowsFile: {"triggers.*.outputs.[].script.**"},
+	// A before-save hook may refuse writes; removing it lifts that.
+	FlowsFile: {"triggers.*.outputs.[].script.**", "hooks.**"},
 }
 
 // A pin keeps the editable keys of an item that say what its locked keys

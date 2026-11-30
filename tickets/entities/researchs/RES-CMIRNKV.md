@@ -365,3 +365,15 @@ ms. What changes since the first draft:
 - Hook authors lose Lua patterns in exchange for RE2.
 
 Both are needed to keep the postgres lock and the deadline honest.
+
+### Implementation notes (TKT-ELLWKUM)
+
+Two points of Option C changed when it was built:
+
+- On a create, the hook runs after template defaults and the default status,
+  but before the id is minted. A batch or linked create mints its ids inside
+  the store transaction, and the hook must run outside it. The hook gets no id
+  on a create or an update; its inputs are property values only.
+- A hooked `UpdateEntity` (the whole-entity save) becomes a compare-and-swap
+  on the version the hook saw, like `PatchEntity`, instead of last-writer-wins.
+  The hook reruns once on a conflict; a second conflict is a 409.

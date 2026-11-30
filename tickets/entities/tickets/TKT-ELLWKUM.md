@@ -5,7 +5,9 @@ title: Run before-save hooks in the entitymanager write path
 kind: enhancement
 priority: medium
 effort: l
-status: ready
+started: "2026-11-30"
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description

@@ -5,7 +5,9 @@ title: Document before-save hooks
 kind: docs
 priority: medium
 effort: s
-status: ready
+started: "2026-11-30"
+completed: "2026-11-30"
+status: done
 ---
 
 ## Description
