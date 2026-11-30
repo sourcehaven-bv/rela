@@ -233,7 +233,10 @@ async function saveCell(rowKey: string, date: string) {
     return
   }
   if (plan.op === 'blocked') {
-    cellState.value[k] = { status: 'error', message: t(`grid.blocked.${plan.reason}`) }
+    cellState.value[k] = {
+      status: 'error',
+      message: t(plan.reason === 'several' ? 'grid.blocked.several' : 'grid.blocked.invalid'),
+    }
     return
   }
   cellState.value[k] = { status: 'saving' }

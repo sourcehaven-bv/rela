@@ -1,4 +1,4 @@
-# Hour keeping with record grids (spike). See README.md.
+# Hour keeping with record grids. See README.md.
 version: "1.0"
 entities:
   person:
@@ -19,14 +19,14 @@ entities:
       title: { type: string, required: true }
 
 records:
-  # Setup A: the owner is the person; the project is a field.
+  # The owner is the person; the project is a field.
   hours:
     owner: person
     mutable: true
     fields:
       hours: { type: decimal, scale: 2, required: true }
       project: { type: string }
-  # Setup C: the owner is one assignment of one person to one project.
+  # The owner is one assignment of one person to one project.
   assignment_hours:
     owner: assignment
     mutable: true

@@ -12,7 +12,7 @@ import (
 // per day of a week, one row per owner or per value of a record field. Each
 // cell sums Value over the rows of its owner, row value and day.
 //
-// SPIKE: the axes are fixed to days of a week.
+// The columns are the seven days of one week, as UTC dates.
 type Grid struct {
 	// Title is the heading. Defaults to the config key.
 	Title string `yaml:"title,omitempty" json:"title,omitempty"`
