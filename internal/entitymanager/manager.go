@@ -1642,6 +1642,16 @@ func (m *Manager) patchEntityOnce(
 		}
 	}
 
+	if fieldGated(m) && len(p.Rows) > 0 {
+		if err := checkFieldWrite(ctx, m, stored, storedRowProps(stored, p.Rows), nil); err != nil {
+			return nil, err
+		}
+	}
+	p, rowErr := resolveRowOps(m.deps.Meta, stored, p)
+	if rowErr != nil {
+		return nil, rowErr
+	}
+
 	// Field-level gate, after the row-level decision.
 	if fieldGated(m) {
 		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
@@ -1723,6 +1733,7 @@ func (m *Manager) updateCore(
 			e.ID, ErrTypeImmutable, oldEntity.Type, e.Type)
 	}
 	storeDecimalsAsText(m.deps.Meta, e.Type, e.Properties)
+	assignRowKeys(m.deps.Meta, e.Type, e.Properties, oldEntity)
 	if err := m.deps.Computed.Evaluate(ctx, e); err != nil {
 		return nil, err
 	}
@@ -1746,6 +1757,7 @@ func (m *Manager) updateCore(
 	}
 	if ranAutomation {
 		if autoResult.HasWrites() {
+			assignRowKeys(m.deps.Meta, e.Type, e.Properties, oldEntity)
 			// Properties changed — validate the post-automation state.
 			finalErrs = rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties),
 				oldEntity, e.Properties)

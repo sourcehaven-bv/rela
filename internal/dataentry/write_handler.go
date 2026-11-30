@@ -713,6 +713,10 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 			"Entity has been modified", "concurrent write detected")
 		return
 	}
+	if errors.Is(err, entitymanager.ErrRowOp) {
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "invalid_row_op", "Row operation cannot apply", err.Error())
+		return
+	}
 	writeWriteRefused(w, r, err)
 }
 
@@ -942,11 +946,12 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Properties      map[string]any    `json:"properties,omitempty"`
-		PropertiesUnset []string          `json:"properties_unset,omitempty"`
-		Content         *string           `json:"content,omitempty"`
-		Relations       v1.RelationsField `json:"relations"`
-		Preconditions   *v1.Preconditions `json:"preconditions,omitempty"`
+		Properties      map[string]any               `json:"properties,omitempty"`
+		PropertiesUnset []string                     `json:"properties_unset,omitempty"`
+		Content         *string                      `json:"content,omitempty"`
+		Rows            map[string][]entityPkg.RowOp `json:"rows,omitempty"`
+		Relations       v1.RelationsField            `json:"relations"`
+		Preconditions   *v1.Preconditions            `json:"preconditions,omitempty"`
 	}
 
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -960,7 +965,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	entityChanged := req.Properties != nil || len(req.PropertiesUnset) > 0 || req.Content != nil
+	entityChanged := req.Properties != nil || len(req.PropertiesUnset) > 0 || req.Content != nil || len(req.Rows) > 0
 	var grant entitymanager.UpdateGrant
 	if entityChanged {
 		g, err := h.manager.AuthorizeUpdate(r.Context(), entity)
@@ -980,7 +985,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	if denial := h.affordances.validateFieldWrite(
-		r.Context(), entity, req.Properties, req.PropertiesUnset,
+		r.Context(), entity, withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset,
 	); denial != nil {
 		h.denyAfford(r.Context(), w, entity, *denial)
 		return
@@ -993,7 +998,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	scope := preconditionScope{
-		props: req.Properties, unset: req.PropertiesUnset,
+		props: withRowProps(req.Properties, req.Rows, entity), unset: req.PropertiesUnset,
 		content: req.Content != nil, relations: req.Relations.Modern != nil,
 	}
 	if !h.checkPreconditions(w, r, req.Preconditions, scope, entity, plural) {
@@ -1034,7 +1039,12 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 			Properties:      req.Properties,
 			MetaUnset:       req.PropertiesUnset,
 			Content:         req.Content,
+			Rows:            req.Rows,
 			ExpectedVersion: string(store.VersionOf(entity)),
+		}
+		if rowsOnly(req.Properties, req.PropertiesUnset, req.Content, req.Rows) && req.Relations.Modern == nil &&
+			r.Header.Get("If-Match") == "" && req.Preconditions == nil {
+			patch.ExpectedVersion = ""
 		}
 		stateRef := entityPkg.FormatStateRef(entity.ID, entity.Face)
 		updateResult, err := patchJoined(r.Context(), h, grant, stateRef, patch, joined)
@@ -1888,4 +1898,27 @@ func (h *writeHandler) recordConflictResolveAudit(
 		AssertedBy:  audit.AssertedByFrom(ctx),
 		Summary:     "resolved git conflict in " + relPath,
 	})
+}
+
+// withRowProps returns props with every property named in rows added, at its
+// read value, so the field-write gate and preconditions judge a row op as a
+// write of its property. props itself is not changed.
+func withRowProps(props map[string]any, rows map[string][]entityPkg.RowOp, e *entityPkg.Entity) map[string]any {
+	if len(rows) == 0 {
+		return props
+	}
+	out := make(map[string]any, len(props)+len(rows))
+	maps.Copy(out, props)
+	for name := range rows {
+		out[name] = e.Properties[name]
+	}
+	return out
+}
+
+// rowsOnly reports whether an update changes the entity only through row
+// ops. Such a patch is not pinned to the version the handler read: the
+// manager applies the ops to the row it writes, so concurrent edits of
+// different rows both land (TKT-U0M2FS1).
+func rowsOnly(props map[string]any, unset []string, content *string, rows map[string][]entityPkg.RowOp) bool {
+	return len(rows) > 0 && props == nil && len(unset) == 0 && content == nil
 }

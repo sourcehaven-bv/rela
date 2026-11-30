@@ -273,6 +273,7 @@ func buildCandidateEntity(
 		}
 	}
 	storeDecimalsAsText(deps.Meta, e.Type, e.Properties)
+	assignRowKeys(deps.Meta, e.Type, e.Properties, nil)
 	if err := deps.Computed.Evaluate(ctx, e); err != nil {
 		return nil, nil, err
 	}
