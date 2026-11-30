@@ -31,10 +31,15 @@
 // covers every field keeps covering it when the principal also holds
 // a role with a narrower block. The visible, fields and options
 // dimensions, and relation meta visibility (with the source row's read
-// grant), are therefore monotonic in the role set. Relation create,
-// remove and meta writes are not yet: they count only roles that
-// declare a relation grant, so gaining such a role can still narrow
-// them (BUG-826XOX).
+// grant), are therefore monotonic in the role set.
+//
+// Relation writes follow the same union (BUG-826XOX). A global role that
+// declares no grant for a relation type gives create when it holds
+// create on the source, remove when it holds delete, and every meta key
+// when it holds update, on the faces the write gate asks about. A role
+// conferred on the row lifts nothing, because the relation write gate
+// counts global roles only. See relationLifts. A grant a role lists still
+// counts without that check (BUG-J788RRX).
 //
 // # Effective roles are entity-scoped
 //

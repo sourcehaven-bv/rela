@@ -733,18 +733,17 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 	}
 
 	acc := newRelationAccumulator()
-	// metaOpen[rt] lists the roles that may write every meta key of rt:
-	// a role whose passing grant for rt names no meta fields:. A role with
-	// no relations: block for the source type is in unrestricted.
-	metaOpen := map[string][]string{}
-	var unrestricted []string
+	lifts := relationLifts{
+		global: bc.globalRoles, listed: map[string]map[string]bool{}, metaOpen: map[roleRelation]bool{},
+	}
 	for _, role := range roles {
 		g := r.grants.typeGrants(role, e.Type)
 		if g == nil || !g.declaredRelations {
-			unrestricted = append(unrestricted, role)
 			continue
 		}
+		listed := map[string]bool{}
 		for _, rg := range g.relations {
+			listed[rg.relation] = true
 			var grantPassed bool
 			var metaPassed map[string]bool
 			if conditional {
@@ -755,21 +754,13 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 				metaPassed = unconditionalMetaResults(rg, grantPassed)
 			}
 			if grantPassed && len(rg.fields) == 0 {
-				metaOpen[rg.relation] = append(metaOpen[rg.relation], role)
+				lifts.metaOpen[roleRelation{role, rg.relation}] = true
 			}
 			acc.observe(role, rg, grantPassed, metaPassed)
 		}
+		lifts.listed[role] = listed
 	}
-	// Role union (BUG-Y5UF3K), as in fieldVerdicts: a role that may write
-	// every meta key of a relation type lifts what another role restricts,
-	// when it holds update on the source row. A grant whose when: fails,
-	// or a relations: block that does not list the type, lifts nothing.
-	holdsUpdate := bc.verbMemo(acl.VerbUpdate)
-	for rt := range acc.metaOptedIn {
-		if slices.ContainsFunc(metaOpen[rt], holdsUpdate) || slices.ContainsFunc(unrestricted, holdsUpdate) {
-			acc.allowAllMeta(rt)
-		}
-	}
+	lifts.apply(acc, relationVerbHolder(r.meta, bc, conditional))
 	out.Types = acc.verdicts(func(rt string) ([]string, []string) { return relationMetaFields(r.meta, rt) })
 	return out
 }
