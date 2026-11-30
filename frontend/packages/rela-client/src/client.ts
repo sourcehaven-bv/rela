@@ -64,7 +64,7 @@ export interface ClientOptions {
 
 /** Builds `/api/v1` + path under the base; a path may already start with `/api/v1`, as spec keys do. */
 function buildUrl(apiBase: URL, path: string, query?: Query, params?: Record<string, string>): URL {
-  path = path.replace(/\{([^}]+)\}/g, (_, name: string) => {
+  path = path.replace(/\{([^{}]+)\}/g, (_, name: string) => {
     const v = params?.[name]
     if (v === undefined) throw new TypeError(`missing path parameter ${name}`)
     if (v === '' || v === '.' || v === '..')
