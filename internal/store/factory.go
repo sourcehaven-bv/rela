@@ -4,7 +4,7 @@ import "github.com/Sourcehaven-BV/rela/internal/metamodel"
 
 // Factory constructs Store instances on demand.
 //
-// Callers (workspace, dataentry, ...) depend on a Factory rather than on
+// Callers (workspace, httpapi, ...) depend on a Factory rather than on
 // a concrete backend so the choice of backend (filesystem, in-memory,
 // remote, caching wrapper, ...) stays pluggable at the process
 // boundary.

@@ -80,7 +80,7 @@ func TestElement_HashIsContentHash(t *testing.T) {
 // removed, name in Redacted) hashes like a row where the field was never
 // set, so neither the value nor whether it is set shows. The per-reader
 // Inaccessible list does not count either. That any hidden value gives the
-// same view is the view builder's job, pinned by the dataentry ETag tests.
+// same view is the view builder's job, pinned by the httpapi ETag tests.
 func TestElement_RedactedFieldDoesNotChangeViewHash(t *testing.T) {
 	unset := ticket()
 

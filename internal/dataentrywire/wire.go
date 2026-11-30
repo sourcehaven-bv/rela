@@ -8,8 +8,8 @@
 // next actions were missing, and nothing said why. One function called by
 // every surface keeps them in step.
 //
-// It is a separate package because dataentry cannot import appbuild
-// (dataentry's tests import appbuild, so the import would close a cycle), and
+// It is a separate package because httpapi cannot import appbuild
+// (httpapi's tests import appbuild, so the import would close a cycle), and
 // this is where the two meet.
 package dataentrywire
 

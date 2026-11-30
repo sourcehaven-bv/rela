@@ -70,7 +70,7 @@ the stack like this:
 ```mermaid
 sequenceDiagram
     participant SPA as SPA / browser
-    participant Router as dataentry router
+    participant Router as httpapi router
     participant Mid as attachACLRequest
     participant EM as entitymanager.Manager
     participant D as Declarative.AuthorizeWrite

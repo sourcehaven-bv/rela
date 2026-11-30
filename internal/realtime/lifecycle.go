@@ -14,7 +14,7 @@ import (
 )
 
 // LifecycleDelete and [IsLifecycleOp] carry the lifecycle names across the
-// package boundary: the channel routes in dataentry may not import
+// package boundary: the channel routes in httpapi may not import
 // realtimecfg (see .go-arch-lint.yml), so they learn the names here.
 
 // LifecycleDelete names the delete operation, which leaves no channel to

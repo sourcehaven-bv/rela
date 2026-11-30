@@ -85,7 +85,7 @@ type AnchorDelete struct {
 	//
 	// A whole-family delete always sets it. That keeps the hidden-face
 	// property only because callers resolve a bare id through
-	// visibility.Resolver.WriteTarget before they delete: the dataentry
+	// visibility.Resolver.WriteTarget before they delete: the httpapi
 	// handler refuses a bare id on a faced type as face_required, so a
 	// family with a face the caller cannot read never reaches
 	// [Manager.DeleteEntity] from it. A surface that passed an unresolved
