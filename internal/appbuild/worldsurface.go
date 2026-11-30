@@ -43,7 +43,7 @@ func RelationScopes(svc *Services) worldreader.ScopeClassifier {
 //
 // The returned value satisfies a consumer-side lookup interface by having a
 // Lookup(name) (store.WorldScope, bool) method, so a consumer that may not
-// import internal/worlds (internal/dataentry, per arch-lint) can still
+// import internal/worlds (internal/httpapi, per arch-lint) can still
 // resolve a world NAME to its metamodel-free compiled scope.
 //
 // A package-level function rather than a Services method for the same reason

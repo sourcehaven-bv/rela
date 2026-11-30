@@ -14,7 +14,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
@@ -85,7 +85,7 @@ func renameNotes(t *testing.T, srv *server) configedit.Result {
 	}
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save", configedit.Draft{
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", configedit.Draft{
 		BaseVersion: version, Schema: raw,
 		Renames: []configedit.Rename{{EntityType: "task", From: "notes", To: "remarks"}},
 	})
@@ -124,7 +124,7 @@ func TestConfigureShared_SaveMigratesAndReloads(t *testing.T) {
 	taskProperties(t, schema).Set("due", mapOf("type", "date"))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, srv.cur.Load().svc.Meta().Entities["task"].Properties, "due")
@@ -138,7 +138,7 @@ func TestConfigureShared_StaleVersionConflicts(t *testing.T) {
 	taskProperties(t, schema).Set("due", mapOf("type", "date"))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.Equal(t, http.StatusConflict, rec.Code, rec.Body.String())
 }
@@ -150,7 +150,7 @@ func TestConfigureShared_RefusedSaveKeepsStoreOpen(t *testing.T) {
 	taskProperties(t, schema).Set("broken", mapOf("type", "no-such-type"))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.GreaterOrEqual(t, rec.Code, 400, rec.Body.String())
 	require.Same(t, first, srv.cur.Load())
@@ -162,13 +162,13 @@ func TestConfigureShared_RefusedSaveKeepsStoreOpen(t *testing.T) {
 
 func TestConfigureShared_GateUnchanged(t *testing.T) {
 	srv, _ := sharedConfigServer(t, diskProject(t))
-	rec := call(t, srv, "bob", http.MethodGet, dataentry.ConfigurePath, nil)
+	rec := call(t, srv, "bob", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 
 	version, schema := snapshotSchema(t, srv)
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec = call(t, srv, "bob", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec = call(t, srv, "bob", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.Equal(t, http.StatusForbidden, rec.Code, rec.Body.String())
 }

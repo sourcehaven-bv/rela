@@ -817,7 +817,7 @@ func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
 // production: rela-server binds 0.0.0.0 and the proxy in front of it connects
 // over 127.0.0.1, forwarding the public Host. The guard protects
 // unauthenticated local servers. This endpoint is only mounted behind the
-// verified-JWT gate (see dataentry.App.SetRemoteMCP), and a rebinding page
+// verified-JWT gate (see httpapi.App.SetRemoteMCP), and a rebinding page
 // cannot produce a signed assertion.
 func (s *Server) HTTPHandler() http.Handler {
 	h := mcpgo.NewStreamableHTTPHandler(

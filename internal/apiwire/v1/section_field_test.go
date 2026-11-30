@@ -10,7 +10,7 @@ import (
 // field.
 //
 // The struct's doc comment says the compiler keeps this in step with
-// dataentry.SectionFieldData, and for the Go-side SHAPE that is true: the
+// httpapi.SectionFieldData, and for the Go-side SHAPE that is true: the
 // direct struct conversion requires identical field names in identical order,
 // so a deleted or reordered field fails the build.
 //

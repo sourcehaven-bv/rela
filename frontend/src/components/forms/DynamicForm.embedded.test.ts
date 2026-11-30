@@ -439,7 +439,7 @@ describe('DynamicForm — embedded pre-link props', () => {
     // The direction that had no coverage, and was therefore inverted.
     //
     // `link_as` names the NEW entity's role (the server's definition, in
-    // internal/dataentry/sections.go). So `from` means new --relation--> peer,
+    // internal/httpapi/sections.go). So `from` means new --relation--> peer,
     // and the edge must be addressed from the new entity: the endpoint is
     // /{plural}/{from}/relations/{rel} with the TO in the body.
     //

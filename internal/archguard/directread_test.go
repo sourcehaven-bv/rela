@@ -9,7 +9,7 @@ import (
 
 // directReadRoots are the surfaces that must read single entities through
 // visibility.Resolver (design 8.5 of TKT-2528AB): the HTTP API, MCP and Lua.
-var directReadRoots = []string{"internal/dataentry", "internal/mcp", "internal/lua"}
+var directReadRoots = []string{"internal/httpapi", "internal/mcp", "internal/lua"}
 
 // directReadGuard is the 8.5 rule's failure vocabulary.
 var directReadGuard = guard{
@@ -145,7 +145,7 @@ func TestScanTree_DirectReadsScopedToGatedSurfaces(t *testing.T) {
 	for rel, src := range map[string]string{
 		"internal/mcp/a.go":       "package mcp\nfunc f() { st.GetEntity(ctx, ref) }\n",
 		"internal/lua/b.go":       "package lua\nfunc f() { st.GetEntity(ctx, ref) }\n",
-		"internal/dataentry/c.go": "package dataentry\nvar q = store.EntityQuery{IDs: ids}\n",
+		"internal/httpapi/c.go": "package dataentry\nvar q = store.EntityQuery{IDs: ids}\n",
 		"internal/cli/d.go":       "package cli\nfunc f() { st.GetEntity(ctx, ref) }\n",
 		"internal/mcp/a_test.go":  "package mcp\nfunc g() { st.GetEntity(ctx, ref) }\n",
 	} {

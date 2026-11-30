@@ -16,7 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
@@ -83,7 +83,7 @@ func TestConfigure_Gate(t *testing.T) {
 	for user, want := range map[string]int{
 		"bob": http.StatusForbidden, "": http.StatusUnauthorized, "ada": http.StatusOK,
 	} {
-		rec := call(t, srv, user, http.MethodGet, dataentry.ConfigurePath, nil)
+		rec := call(t, srv, user, http.MethodGet, httpapi.ConfigurePath, nil)
 		require.Equal(t, want, rec.Code, "user %q: %s", user, rec.Body.String())
 	}
 }
@@ -108,7 +108,7 @@ func TestConfigure_RenameSwitchesServer(t *testing.T) {
 		BaseVersion: version, Schema: raw,
 		Renames: []configedit.Rename{{EntityType: "task", From: "notes", To: "remarks"}},
 	}
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save", draft)
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", draft)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var res configedit.Result
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -137,7 +137,7 @@ func TestConfigure_RenameSwitchesServer(t *testing.T) {
 	taskProperties(t, schema).Set("due", mapOf("type", "date"))
 	raw, err = json.Marshal(schema)
 	require.NoError(t, err)
-	rec = call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec = call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.True(t, next.retired.Load())
@@ -203,7 +203,7 @@ func TestPause_HoldsRecordWrites(t *testing.T) {
 	resume, err := srv.pause(context.Background(), g)
 	require.NoError(t, err)
 	require.Equal(t, http.StatusServiceUnavailable, write())
-	require.Equal(t, http.StatusOK, call(t, srv, "ada", http.MethodGet, dataentry.ConfigurePath, nil).Code)
+	require.Equal(t, http.StatusOK, call(t, srv, "ada", http.MethodGet, httpapi.ConfigurePath, nil).Code)
 	resume()
 	require.NotEqual(t, http.StatusServiceUnavailable, write())
 
@@ -253,7 +253,7 @@ func TestConfigure_SwapUnderLoad(t *testing.T) {
 	taskProperties(t, schema).Set("due", mapOf("type", "date"))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	close(stop)
 	wg.Wait()
@@ -281,7 +281,7 @@ func TestConfigure_RemoveUsedOptionMigrates(t *testing.T) {
 		BaseVersion: version, Schema: raw, MigrationTitle: "Fold doing into done",
 		Values: []configedit.ValueMapping{{EntityType: "task", Property: "state", From: "doing", To: "done"}},
 	}
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save", draft)
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", draft)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var res configedit.Result
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
@@ -321,7 +321,7 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 	))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
-	rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+"/save",
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
 		configedit.Draft{BaseVersion: version, Schema: raw})
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 
@@ -378,7 +378,7 @@ func TestConfigure_PreviewCompilesExpressions(t *testing.T) {
 
 	// A preview answers 200 with the problems; a refused save answers 422.
 	for op, status := range map[string]int{"/preview": http.StatusOK, "/save": http.StatusUnprocessableEntity} {
-		rec := call(t, srv, "ada", http.MethodPost, dataentry.ConfigurePath+op, draft)
+		rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+op, draft)
 		require.Equal(t, status, rec.Code, rec.Body.String())
 		var res configedit.Result
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))

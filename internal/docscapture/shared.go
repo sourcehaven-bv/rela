@@ -6,7 +6,7 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 )
 
@@ -93,7 +93,7 @@ func (s *SharedProject) acquire(
 	}
 
 	if needSPA && !s.spaChecked {
-		if err := dataentry.CheckEmbeddedSPA(); err != nil {
+		if err := httpapi.CheckEmbeddedSPA(); err != nil {
 			return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
 		}
 		s.spaChecked = true

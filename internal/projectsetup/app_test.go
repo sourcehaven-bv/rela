@@ -77,7 +77,7 @@ func TestScaffoldApp_CreatesWiredUpApp(t *testing.T) {
 
 // TestScaffoldApp_NoInlineCodeOrStyles is the guard that keeps `rela apps new`
 // working out of the box. The app CSP carries no 'unsafe-inline'
-// (dataentry.appCSP), so an inline <script>, <style> or style="" attribute in
+// (httpapi.appCSP), so an inline <script>, <style> or style="" attribute in
 // the scaffold would be BLOCKED — the generated app would render unstyled and
 // do nothing, before the author writes a line of their own code. Nothing else
 // fails in that case: the files are written, the server serves them, and the

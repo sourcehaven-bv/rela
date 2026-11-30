@@ -132,16 +132,16 @@ func TestDefaultNameGuard_SkipsHomes(t *testing.T) {
 		"internal/metamodel/m.go":                "metamodel",
 		"internal/dataentryconfig/validate.go":   "dataentryconfig",
 		"internal/dataentryconfig/nextaction.go": "dataentryconfig",
-		"internal/dataentry/h.go":                "dataentry",
-		"internal/dataentry/h_test.go":           "dataentry",
+		"internal/httpapi/h.go":                "httpapi",
+		"internal/httpapi/h_test.go":           "httpapi",
 	} {
 		if err := mkdirAllWrite(filepath.Join(root, filepath.FromSlash(rel)), "package "+pkg+"\n"+ref); err != nil {
 			t.Fatal(err)
 		}
 	}
 	got := outsideHomes(scanTree(t, root, []string{"internal"}, defaultNameRefs))
-	if len(got) != 2 || len(got["internal/dataentry/h.go"]) != 1 || len(got["internal/dataentryconfig/nextaction.go"]) != 1 {
-		t.Fatalf("scan = %v, want one finding in each of internal/dataentry/h.go and "+
+	if len(got) != 2 || len(got["internal/httpapi/h.go"]) != 1 || len(got["internal/dataentryconfig/nextaction.go"]) != 1 {
+		t.Fatalf("scan = %v, want one finding in each of internal/httpapi/h.go and "+
 			"internal/dataentryconfig/nextaction.go", got)
 	}
 }

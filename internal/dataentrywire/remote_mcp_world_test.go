@@ -12,7 +12,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -147,10 +147,10 @@ func newWorldServices(t *testing.T) *appbuild.Services {
 
 // testHost is an MCP host whose world functions select only `current`, the
 // schema's one declared world.
-func testHost(t *testing.T, svc *appbuild.Services) dataentry.MCPHost {
+func testHost(t *testing.T, svc *appbuild.Services) httpapi.MCPHost {
 	t.Helper()
 	compiled := appbuild.CompiledWorlds(svc)
-	return dataentry.MCPHost{
+	return httpapi.MCPHost{
 		SelectWorld: func(_ context.Context, name string) (store.WorldScope, error) {
 			scope, ok := compiled.Lookup(name)
 			if !ok {
@@ -302,7 +302,7 @@ func TestRemoteMCPDeps_FaceRestrictedReaderGetsTheFaceTheyMayRead(t *testing.T) 
 
 func TestRemoteMCPDeps_RequiresTheHostWorldFunctions(t *testing.T) {
 	svc := newWorldServices(t)
-	if _, err := RemoteMCPDeps(svc, dataentry.MCPHost{}); err == nil {
+	if _, err := RemoteMCPDeps(svc, httpapi.MCPHost{}); err == nil {
 		t.Error("RemoteMCPDeps accepted a host with no world functions; a world argument could not be authorized")
 	}
 }
@@ -367,7 +367,7 @@ func TestRemoteMCPDeps_PassesTheHostComments(t *testing.T) {
 		t.Error("a host without comment operations must leave all three nil, or the tools register over nothing")
 	}
 
-	host.Comments = &dataentry.MCPComments{}
+	host.Comments = &httpapi.MCPComments{}
 	deps, err = RemoteMCPDeps(svc, host)
 	if err != nil {
 		t.Fatal(err)
@@ -391,7 +391,7 @@ func TestRemoteMCPDeps_PassesTheHostActions(t *testing.T) {
 		t.Error("a host without action operations must leave Actions nil, or the tools register over nothing")
 	}
 
-	host.Actions = &dataentry.MCPActions{}
+	host.Actions = &httpapi.MCPActions{}
 	deps, err = RemoteMCPDeps(svc, host)
 	if err != nil {
 		t.Fatal(err)

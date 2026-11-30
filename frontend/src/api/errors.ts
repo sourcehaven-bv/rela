@@ -275,7 +275,7 @@ export function getScriptError(err: unknown): ScriptError | null {
  * 404 is in the list because rela's read gate answers a denied entity with a
  * uniform not-found — whether an entity exists is itself a secret, so an
  * access-revoked render is deliberately indistinguishable from a deleted one
- * (see resolveAnchoredDocument in internal/dataentry/export_document.go, whose
+ * (see resolveAnchoredDocument in internal/httpapi/export_document.go, whose
  * comment mandates exactly this). 401/403 cover an expired session and a
  * refused config-declared capability.
  *

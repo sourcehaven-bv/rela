@@ -22,7 +22,7 @@ import (
 // This file is the acceptance evidence for TKT-34XS2R: the cross-process case
 // that `writeMu` structurally cannot address.
 //
-// The shape mirrors internal/dataentry/webhook_conflict_postgres_test.go
+// The shape mirrors internal/httpapi/webhook_conflict_postgres_test.go
 // (TestWebhookConflict_CrossProcessAppendsCanBeLost), which demonstrates an
 // append being SILENTLY LOST across two pgstore handles on one schema. Two
 // separate pools + two separate pgstore.New handles is the closest in-process

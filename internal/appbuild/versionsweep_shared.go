@@ -155,7 +155,7 @@ func sweepConfigFromEnv() store.SweepConfig {
 			// message is a constant and v travels as a structured ATTRIBUTE,
 			// which slog's handlers quote and escape — so an injected newline
 			// cannot forge a second record. That is the same invariant
-			// internal/dataentry pins in TestSlogTextHandlerEscapesNewlines.
+			// internal/httpapi pins in TestSlogTextHandlerEscapesNewlines.
 			//
 			// The value is worth echoing: this is an operator debugging their
 			// own typo'd RELA_VERSION_SWEEP_* setting, and a warning that
