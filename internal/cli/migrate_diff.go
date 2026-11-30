@@ -8,7 +8,9 @@ import (
 	iofs "io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"time"
+	"unicode"
 
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
@@ -108,7 +110,41 @@ func schemaShapeAtRef(ctx context.Context, schemaPath, ref string) (metamodel.Sh
 	if err != nil {
 		return metamodel.ShapeProjection{}, fmt.Errorf("load %s at %s: %w", filepath.Base(schemaPath), ref, err)
 	}
-	return metamodel.NewShapeProjection(m), nil
+	shape := metamodel.NewShapeProjection(m)
+	if err := checkShapeNames(shape); err != nil {
+		return metamodel.ShapeProjection{}, fmt.Errorf("schema at %s: %w", ref, err)
+	}
+	return shape, nil
+}
+
+// checkShapeNames refuses a ref schema whose names or enum values hold a
+// control character. The ref is not validated like the live schema, and a
+// line break in a name would become an extra step in a drafted migration.
+func checkShapeNames(p metamodel.ShapeProjection) error {
+	var names []string
+	for et, es := range p.Entities {
+		names = append(names, et)
+		names = append(names, es.Faces...)
+		for prop, ps := range es.Properties {
+			names = append(names, prop)
+			names = append(names, ps.Values...)
+		}
+	}
+	for rt, rs := range p.Relations {
+		names = append(names, rt)
+		names = append(names, rs.From...)
+		names = append(names, rs.To...)
+	}
+	for t, vals := range p.Types {
+		names = append(names, t)
+		names = append(names, vals...)
+	}
+	for _, n := range names {
+		if strings.ContainsFunc(n, unicode.IsControl) {
+			return fmt.Errorf("name %q contains a control character", n)
+		}
+	}
+	return nil
 }
 
 // recordedShapeWarning explains when the store's recorded shape is not the

@@ -154,3 +154,14 @@ func TestMigrateDiff_BadRef(t *testing.T) {
 		t.Fatal("want error for unknown ref")
 	}
 }
+
+func TestMigrateDiff_RefusesControlCharacterNames(t *testing.T) {
+	bad := "version: 1\nentities:\n  task:\n    label: Task\n    id_prefix: TSK-\n    properties:\n" +
+		"      \"x\\n  - drop_entities: {type: task}\": {type: string}\n"
+	svc, _ := diffTestServices(t, &bad, diffLiveMeta(map[string]metamodel.PropertyDef{"title": {Type: "string"}}))
+	cmd := MigrateDiffCmd{Ref: "HEAD", Write: true}
+	_, err := captureStdout(t, func() error { return cmd.Run(context.Background(), svc) })
+	if err == nil || !strings.Contains(err.Error(), "control character") {
+		t.Fatalf("want control character refusal, got %v", err)
+	}
+}

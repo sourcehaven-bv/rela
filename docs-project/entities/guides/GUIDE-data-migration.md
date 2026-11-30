@@ -664,7 +664,9 @@ It reads the old schema from git, not from the store, so it works before
 anything has been recorded and on a branch that has not run its migrations.
 `--write` drafts the same file as `gen`, with the ref's shape as
 `from_projection`; it does nothing for a purely additive change. A ref without
-a schema file counts as an empty schema.
+a schema file counts as an empty schema. The schema at the ref is not
+validated like the live one, so `diff` refuses it when a type, property,
+relation, face or enum name holds a control character such as a line break.
 
 `gen` and `diff` differ in what they compare against. `gen` starts from the
 shape the store has recorded, which is what `rela migrate data` resolves

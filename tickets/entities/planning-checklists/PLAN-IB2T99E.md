@@ -36,7 +36,7 @@ In: `rela migrate diff [--ref] [--write|--stdout] [-o json]`, git-tree reader, d
 **Research Doc:** N/A (reuses existing generator)
 
 **Existing Solutions:**
-Database schema-diff tools (idea source). Reuses `metamodel.CompareShapes` and `datamigration.Generate` (internal/datamigration/generate.go) and go-git, already a dependency (internal/git).
+Database schema-diff tools (idea source). Reuses `metamodel.CompareShapes` and `datamigration.Generate` (internal/datamigration/generate.go) and the git binary (internal/git/treefs.go). go-git was tried first and rejected: it refuses repositories with `extensions.worktreeConfig`, which git worktrees use.
 
 ## Approach
 
@@ -46,7 +46,7 @@ Database schema-diff tools (idea source). Reuses `metamodel.CompareShapes` and `
 - [x] Dependencies identified (packages, APIs, types)
 
 **Technical Approach:**
-`git.OpenTreeFS(dir, ref)` serves a commit's files as a read-only `storage.FS`. The CLI loads the ref's schema through `metamodel.LoadWithoutMigrationCheck` over it, compares shape projections with the live schema, prints by tier, and on `--write` calls `Generate(refShape, live)`. Warns when the store's recorded shape differs from the ref's. Alternative rejected: shelling out to `git show` (no includes support, exec of an external binary).
+`git.OpenTreeFS(dir, ref)` serves a commit's files as a read-only `storage.FS`. The CLI loads the ref's schema through `metamodel.LoadWithoutMigrationCheck` over it, compares shape projections with the live schema, prints by tier, and on `--write` calls `Generate(refShape, live)`. Warns when the store's recorded shape differs from the ref's. `OpenTreeFS` runs `git rev-parse`, `git ls-tree` and `git cat-file` with a fixed program name, no shell, the project directory as working directory and the environment from `cmdexec.Environ()`. Alternative rejected: go-git (refuses worktreeConfig repositories).
 
 **Files to modify:**
 internal/git/treefs.go, internal/cli/migrate_diff.go, internal/cli/migrate.go, kong.go, identity.go, .go-arch-lint.yml, docs guides.
@@ -59,7 +59,7 @@ internal/git/treefs.go, internal/cli/migrate_diff.go, internal/cli/migrate.go, k
 - [x] Error handling doesn't leak sensitive information
 
 **Input Sources & Validation:**
-Threat model: operator shell only. `--ref` goes to go-git ResolveRevision, never a shell; unknown ref is an error. Include paths at the ref are mapped into the tree; a path outside the worktree is not-exist, so the reader cannot reach host files. Output is schema names, which are not secret.
+Threat model: operator shell only. Inputs: (1) `--ref`: allowlisted to git revision characters with no leading dash, passed after `--end-of-options` to `git rev-parse --verify`; unknown ref is an error. (2) The project directory: used as the process working directory, never as an argument. (3) The schema at the ref, including its include paths, is UNTRUSTED (it can come from any branch): include paths are mapped into the tree and passed after `--` to `git ls-tree`, a path outside the worktree is not-exist, and any type, property, relation, face or enum name holding a control character is refused before a draft is generated, so a name cannot inject a step. Git runs with a 30 s timeout and the environment from `cmdexec.Environ()`, which withholds RELA_TOKEN_KEY and RELA_DATABASE_URL. Outputs: the printed diff (schema names, not secret) and one new draft file under migrations/, never overwritten. The store is only read (the recorded shape).
 
 **Security-Sensitive Operations:**
 One file write under migrations/, refusing to overwrite. No store writes; the tree reader refuses writes.
