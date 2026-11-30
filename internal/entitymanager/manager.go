@@ -1642,7 +1642,7 @@ func (m *Manager) patchEntityOnce(
 		}
 	}
 
-	p, rowErr := m.gatedRowOps(ctx, stored, p, pre.recheck)
+	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
 	if rowErr != nil {
 		return nil, rowErr
 	}

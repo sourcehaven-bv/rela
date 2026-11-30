@@ -229,8 +229,8 @@ func hasNilRow(rows []map[string]any) bool {
 // cannot depend on a hidden value; a grant's write also asks on the result,
 // since an unpinned row-op patch may land on a later row than the caller
 // read. A field-gated handle judges the result with the rest of the patch.
-func (m *Manager) gatedRowOps(
-	ctx context.Context, stored *entity.Entity, p entity.Patch, recheck bool,
+func gatedRowOps(
+	ctx context.Context, m *Manager, stored *entity.Entity, p entity.Patch, recheck bool,
 ) (entity.Patch, error) {
 	if len(p.Rows) == 0 {
 		return p, nil
