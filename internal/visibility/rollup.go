@@ -278,7 +278,7 @@ func (r *Rollups) columnShown(
 	if err != nil || col.Rows == "" {
 		return shown, err
 	}
-	for _, prop := range []string{col.Rows, col.Scale} {
+	for _, prop := range []string{col.Rows, col.Weight.Scale} {
 		if prop == "" {
 			continue
 		}
@@ -552,12 +552,12 @@ func rowsColumn(
 	for _, ref := range rows {
 		e, ok := stored[ref]
 		if _, done := out[ref.ID]; done || !ok || fieldInaccessible(e, col.Rows) ||
-			(col.Scale != "" && fieldInaccessible(e, col.Scale)) {
+			(col.Weight.Scale != "" && fieldInaccessible(e, col.Weight.Scale)) {
 			continue
 		}
 		var scale any
-		if col.Scale != "" {
-			scale = e.Properties[col.Scale]
+		if col.Weight.Scale != "" {
+			scale = e.Properties[col.Weight.Scale]
 		}
 		if res, has := col.RowsResult(e.Properties[col.Rows], scale); has {
 			out[ref.ID] = res

@@ -80,14 +80,20 @@ type Column struct {
 	// reads (TKT-0VGEGH3); Value is then the summed field, empty for count.
 	// It is computed in Go by [Column.RowsValue].
 	Rows string
-	// Times are the row fields a rows sum multiplies into each row, and
-	// Scale the property of the same entity it multiplies the total by
-	// (TKT-7N2PVBV). Both are empty for a plain sum.
-	Times []string
-	Scale string
+	// Weight is how a rows sum weighs its rows (TKT-7N2PVBV); zero for a
+	// plain sum.
+	Weight RowsWeight
 	// wholeCells are the integer fields of a decimal rows sum; a
 	// fractional value in one makes its row not count.
 	wholeCells map[string]bool
+}
+
+// RowsWeight holds the row fields a rows sum multiplies into each row
+// (Times) and the property of the same entity it multiplies the total by
+// (Scale).
+type RowsWeight struct {
+	Times []string
+	Scale string
 }
 
 // TaskCount picks the column's count from the task lines of body.
@@ -554,17 +560,17 @@ func compileRowsColumn(
 		}
 	case metamodel.RollupSum:
 		for _, t := range pd.Rollup.Times {
-			col.Times = append(col.Times, strings.TrimSpace(t))
+			col.Weight.Times = append(col.Weight.Times, strings.TrimSpace(t))
 		}
-		col.Scale = strings.TrimSpace(pd.Rollup.Scale)
-		decimal, more := rowsSumTypes(def, sp.Rows, field, col.Times, col.Scale, source, at)
+		col.Weight.Scale = strings.TrimSpace(pd.Rollup.Scale)
+		decimal, more := rowsSumTypes(def, sp.Rows, field, col.Weight.Times, col.Weight.Scale, source, at)
 		problems = append(problems, more...)
 		if len(more) == 0 && resultType(decimal) != pd.Type {
 			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q but the roll-up has type %q",
 				at, field, resultType(decimal), pd.Type))
 		}
 		col.Value, col.Decimal = field, decimal
-		col.wholeCells = integerFields(sp.Rows, append([]string{field}, col.Times...))
+		col.wholeCells = integerFields(sp.Rows, append([]string{field}, col.Weight.Times...))
 	default:
 		problems = append(problems, at+": a roll-up over rows declares count or sum")
 	}
@@ -638,7 +644,7 @@ func (c Column) RowsValue(val, scaleVal any) (any, bool) {
 		return int64(len(rows)), true
 	}
 	factor, fscale := big.NewRat(1, 1), 0
-	if c.Scale != "" {
+	if c.Weight.Scale != "" {
 		r, s, ok := c.number(scaleVal)
 		if !ok {
 			return nil, false
@@ -672,7 +678,7 @@ func (c Column) RowsValue(val, scaleVal any) (any, bool) {
 // the product. ok is false when a cell is missing or not a number.
 func (c Column) rowProduct(row map[string]any) (p *big.Rat, scale int, ok bool) {
 	p, scale, ok = c.cell(row, c.Value)
-	for _, t := range c.Times {
+	for _, t := range c.Weight.Times {
 		if !ok {
 			return nil, 0, false
 		}

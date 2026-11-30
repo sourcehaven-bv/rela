@@ -98,7 +98,7 @@ func TestRowsValue(t *testing.T) {
 func TestRowsValue_Weighted(t *testing.T) {
 	t.Parallel()
 	cols := rowsColumns(t, rowsRollupSchema)
-	if c := cols["scaled"]; len(c.Times) != 2 || c.Scale != "servings" || !c.Decimal {
+	if c := cols["scaled"]; len(c.Weight.Times) != 2 || c.Weight.Scale != "servings" || !c.Decimal {
 		t.Fatalf("scaled = %+v", c)
 	}
 	val := []any{
