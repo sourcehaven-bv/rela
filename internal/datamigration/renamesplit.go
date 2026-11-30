@@ -111,9 +111,9 @@ func (s *renameEntityTypeStep) validateFilter(from metamodel.ShapeProjection) er
 	return nil
 }
 
-// validateWhereProperty checks one where: key against the from-schema only:
-// the step reads the names rows carry before the file runs, so a property an
-// earlier rename_property in this file renamed goes by its old name.
+// validateWhereProperty checks one where: key against the from-schema only.
+// validateSplits refuses a rename_property or map_values of that property
+// before the step, so the names and values it checks are the ones it reads.
 func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, vals []string) error {
 	ps, ok := from.Entities[typ].Properties[prop]
 	if !ok {
@@ -165,13 +165,37 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 // which the GC sweep deletes after its grace period. A drop_entities does not
 // count as the closing step: a filter that selects too little would then
 // delete the rest at once, with no grace period.
+//
+// A where: after a rename_property or map_values of the same property is
+// refused too. A dry run writes nothing, so it would select on the old
+// values, while apply selects on the changed ones and moves another set.
 func validateSplits(name string, f *File) error {
 	unfilteredAt := map[string]int{}
 	split := map[string]bool{}
+	changedAt := map[string]int{}
 	for i, st := range f.Steps {
+		switch c := st.(type) {
+		case *renamePropertyStep:
+			if _, seen := changedAt[c.Entity+"."+c.From]; !seen {
+				changedAt[c.Entity+"."+c.From] = i + 1
+			}
+		case *mapValuesStep:
+			if _, seen := changedAt[c.Entity+"."+c.Property]; !seen {
+				changedAt[c.Entity+"."+c.Property] = i + 1
+			}
+		}
 		s, ok := st.(*renameEntityTypeStep)
 		if !ok {
 			continue
+		}
+		for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
+			if at, seen := changedAt[s.From+"."+prop]; seen {
+				return fmt.Errorf(
+					"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
+						"changed that property, so apply would select other rows than the dry run; "+
+						"put the split first",
+					name, i+1, s.From, prop, at)
+			}
 		}
 		if !s.filtered() {
 			if _, seen := unfilteredAt[s.From]; !seen {
