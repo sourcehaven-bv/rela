@@ -1,14 +1,14 @@
 ---
 id: RES-DGEH3TZ
 type: research
-title: 'Design @rela/client: TypeScript SDK with pluggable auth'
+title: 'Design @sourcehaven-bv/rela-client: TypeScript SDK with pluggable auth'
 summary: Thin fetch runtime with an AuthProvider interface; lives in frontend/packages/rela-client; Node realtime needs a server CSRF change
 status: done
 ---
 
 ## Problem
 
-Should rela ship a TypeScript SDK, `@rela/client`, and how? The user wants a
+Should rela ship a TypeScript SDK, `@sourcehaven-bv/rela-client`, and how? The user wants a
 real SDK only if auth is pluggable. The no-package route (openapi-typescript
 types plus plain fetch) is documented by a sibling session; this package builds
 on it.
@@ -52,7 +52,7 @@ problem+json and SSE, ugly API. Effort: M, high upkeep.
 ## Recommendation
 
 Option B in the monorepo at `frontend/packages/rela-client`, published as
-`@rela/client` from the release workflow, version-locked to the server's API
+`@sourcehaven-bv/rela-client` from the release workflow, version-locked to the server's API
 major. The wire contract (problem types, CSRF exemption, SSE format) changes
 with the server, so it must be tested in the same PR. Precondition: a server
 change to admit non-browser requests on `_events`, `_me`, `_inbox` and

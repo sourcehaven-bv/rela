@@ -1,7 +1,7 @@
 ---
 id: IMPL-5WSI927
 type: implementation-checklist
-title: 'Implementation: @rela/client TypeScript SDK with pluggable auth'
+title: 'Implementation: @sourcehaven-bv/rela-client TypeScript SDK with pluggable auth'
 started: "2026-11-30"
 completed: "2026-11-30"
 status: done

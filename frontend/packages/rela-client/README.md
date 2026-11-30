@@ -1,4 +1,4 @@
-# @rela/client
+# @sourcehaven-bv/rela-client
 
 A small TypeScript client for the rela REST API. It has no runtime
 dependencies and runs in browsers, Node 20+, Deno and Bun.
@@ -13,7 +13,7 @@ schema. So the package has two parts:
 ## Generate types
 
 ```bash
-npm install @rela/client
+npm install @sourcehaven-bv/rela-client
 npm install -D openapi-typescript
 npx rela-client gen --url https://rela.example.com --out src/rela-api.d.ts
 ```
@@ -29,7 +29,7 @@ Generate the types again after a schema change.
 ## Create a client
 
 ```ts
-import { createClient, cookieSession } from '@rela/client'
+import { createClient, cookieSession } from '@sourcehaven-bv/rela-client'
 import type { paths } from './rela-api'
 
 const rela = createClient<paths>({
@@ -63,7 +63,7 @@ adds no header and handles no token.
 it for scripts, servers and single-page apps that hold a token:
 
 ```ts
-import { assertionHeader, createClient } from '@rela/client'
+import { assertionHeader, createClient } from '@sourcehaven-bv/rela-client'
 
 const rela = createClient<paths>({
   baseUrl: 'https://rela.example.com',
@@ -146,7 +146,7 @@ whole problem document.
 ## Paging
 
 ```ts
-import { cursor, pages } from '@rela/client'
+import { cursor, pages } from '@sourcehaven-bv/rela-client'
 
 for await (const task of pages(rela, '/tasks', { per_page: 100 })) {
   console.log(task)
@@ -162,7 +162,7 @@ for await (const entry of cursor(rela, '/_inbox')) {
 ## Events
 
 ```ts
-import { events } from '@rela/client'
+import { events } from '@sourcehaven-bv/rela-client'
 
 const stop = new AbortController()
 for await (const ev of events(rela, { signal: stop.signal })) {
@@ -177,7 +177,7 @@ Use `subscribe(rela, conn, subscriptions)` to set live-view subscriptions.
 ## Actions
 
 ```ts
-import { actions } from '@rela/client'
+import { actions } from '@sourcehaven-bv/rela-client'
 
 const task = await rela.get('/api/v1/tasks/{id}', { params: { id: 'TASK-1' } })
 const a = actions(rela, task)

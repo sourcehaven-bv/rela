@@ -1,7 +1,7 @@
 ---
 id: DOCS-GFIFT8W
 type: docs-checklist
-title: 'Docs: @rela/client TypeScript SDK with pluggable auth'
+title: 'Docs: @sourcehaven-bv/rela-client TypeScript SDK with pluggable auth'
 status: done
 ---
 

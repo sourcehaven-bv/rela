@@ -1,7 +1,7 @@
 ---
 id: PLAN-UUX3P5U
 type: planning-checklist
-title: 'Planning: @rela/client TypeScript SDK with pluggable auth'
+title: 'Planning: @sourcehaven-bv/rela-client TypeScript SDK with pluggable auth'
 started: "2026-11-30"
 completed: "2026-11-30"
 status: done

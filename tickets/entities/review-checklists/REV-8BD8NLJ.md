@@ -1,7 +1,7 @@
 ---
 id: REV-8BD8NLJ
 type: review-checklist
-title: 'Review: @rela/client TypeScript SDK with pluggable auth'
+title: 'Review: @sourcehaven-bv/rela-client TypeScript SDK with pluggable auth'
 started: "2026-11-30"
 completed: "2026-11-30"
 status: done

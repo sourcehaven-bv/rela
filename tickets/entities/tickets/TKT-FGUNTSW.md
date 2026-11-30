@@ -1,7 +1,7 @@
 ---
 id: TKT-FGUNTSW
 type: ticket
-title: '@rela/client TypeScript SDK with pluggable auth'
+title: '@sourcehaven-bv/rela-client TypeScript SDK with pluggable auth'
 kind: enhancement
 priority: medium
 effort: l
@@ -12,7 +12,7 @@ status: done
 
 ## Description
 
-Ship `@rela/client`: a small hand-written TypeScript runtime plus per-project
+Ship `@sourcehaven-bv/rela-client`: a small hand-written TypeScript runtime plus per-project
 types generated from `/api/v1/_openapi.json`. Auth is pluggable. Research:
 RES-DGEH3TZ.
 

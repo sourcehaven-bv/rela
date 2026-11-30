@@ -687,7 +687,7 @@ are the ones a command-line client needs:
 - the batch create, records, leases and reconcile routes;
 - the calendar feeds, CalDAV and remote MCP.
 
-So `curl`, [restish](restish.md) and the `@rela/client` TypeScript package
+So `curl`, [restish](restish.md) and the `@sourcehaven-bv/rela-client` TypeScript package
 work on those paths without extra headers. Every other `/api` path, such as
 `_config` or `_search`, still needs an allowed `Origin`:
 

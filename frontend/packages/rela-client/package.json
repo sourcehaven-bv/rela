@@ -1,8 +1,11 @@
 {
-  "name": "@rela/client",
+  "name": "@sourcehaven-bv/rela-client",
   "version": "0.1.0",
   "description": "TypeScript client for the rela REST API with pluggable auth",
   "license": "AGPL-3.0-only",
+  "publishConfig": {
+    "access": "public"
+  },
   "type": "module",
   "files": [
     "dist",

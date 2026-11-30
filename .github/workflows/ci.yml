@@ -1488,7 +1488,7 @@ jobs:
           go vet -tags headless "${pkgs[@]}"
           go test -race -tags headless -run 'Headless' ./internal/httpapi/
 
-      # @rela/client against a real server (TKT-FGUNTSW): generate types from
+      # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
       # its spec, typecheck a typed client and run it as a script client.
       - name: Set up Node.js
         uses: actions/setup-node@v7
