@@ -559,10 +559,10 @@ func compileRowsColumn(
 			problems = append(problems, fmt.Sprintf("%s: count needs type integer, not %q", at, pd.Type))
 		}
 	case metamodel.RollupSum:
-		for _, t := range pd.Rollup.RowsWeight.Times {
+		for _, t := range pd.Rollup.Times {
 			col.Weight.Times = append(col.Weight.Times, strings.TrimSpace(t))
 		}
-		col.Weight.Scale = strings.TrimSpace(pd.Rollup.RowsWeight.Scale)
+		col.Weight.Scale = strings.TrimSpace(pd.Rollup.Scale)
 		decimal, more := rowsSumTypes(def, sp.Rows, field, col.Weight.Times, col.Weight.Scale, source, at)
 		problems = append(problems, more...)
 		if len(more) == 0 && resultType(decimal) != pd.Type {
