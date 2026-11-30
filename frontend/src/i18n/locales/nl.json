@@ -764,7 +764,15 @@
       "remove": "Rij {n} verwijderen",
       "add": "Rij toevoegen",
       "bound": "{n} van {max} rijen",
-      "count": "{n} rijen"
+      "count": "{n} rijen",
+      "malformed": {
+        "notList": "De opgeslagen waarde is geen lijst van rijen.",
+        "notObject": "Rij {n} is geen verzameling velden.",
+        "tooMany": "De opgeslagen waarde heeft meer dan {max} rijen.",
+        "unknownField": "Rij {n} heeft een onbekend veld \"{field}\".",
+        "nestedCell": "Rij {n}, veld \"{field}\" bevat meer dan één waarde."
+      },
+      "malformedKept": "Deze waarde kan hier niet worden bewerkt. Andere velden opslaan laat haar ongewijzigd; pas haar aan in het bronbestand."
     },
     "externalRef": {
       "setBySystem": "Ingesteld door de synchronisatie met {system}",
