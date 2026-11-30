@@ -88,6 +88,7 @@ func TestRowOps(t *testing.T) {
 		{"not a rows property", entity.Patch{Rows: map[string][]entity.RowOp{"title": {{Op: entity.RowRemove, Key: "b"}}}}},
 		{"also set", entity.Patch{Properties: map[string]any{"lines": []any{}},
 			Rows: map[string][]entity.RowOp{"lines": {{Op: entity.RowRemove, Key: "b"}}}}},
+		{"too many ops", entity.Patch{Rows: map[string][]entity.RowOp{"lines": tooManyOps()}}},
 		{"also unset", entity.Patch{MetaUnset: []string{"lines"},
 			Rows: map[string][]entity.RowOp{"lines": {{Op: entity.RowRemove, Key: "b"}}}}},
 	} {
@@ -200,4 +201,12 @@ func TestRowOps_ConcurrentDifferentRows(t *testing.T) {
 			t.Errorf("row %v lost its update", r["key"])
 		}
 	}
+}
+
+func tooManyOps() []entity.RowOp {
+	ops := make([]entity.RowOp, 2*metamodel.RowsMaxLimit+1)
+	for i := range ops {
+		ops[i] = entity.RowOp{Op: entity.RowRemove, Key: "x"}
+	}
+	return ops
 }
