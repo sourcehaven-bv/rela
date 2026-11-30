@@ -38,7 +38,8 @@ async function loadSpec() {
   const url = new URL(values.url)
   url.pathname = url.pathname.replace(/\/?$/, '/') + 'api/v1/_openapi.json'
   const headers = { Accept: 'application/json' }
-  const loopback = ['localhost', '[::1]'].includes(url.hostname) || url.hostname.startsWith('127.')
+  const loopback =
+    ['localhost', '[::1]'].includes(url.hostname) || /^127(\.\d{1,3}){3}$/.test(url.hostname)
   if (values['header-env'].length > 0 && url.protocol !== 'https:' && !loopback) {
     throw new Error('--header-env needs an https --url, so the token is not sent in clear text')
   }

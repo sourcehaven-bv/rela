@@ -83,8 +83,10 @@ function buildUrl(apiBase: URL, path: string, query?: Query, params?: Record<str
   return url
 }
 
+// URL normalizes IPv4 hosts, so only a dotted 127.x.x.x literal can match;
+// a DNS name such as 127.example.com does not.
 function isLoopback(host: string): boolean {
-  return host === 'localhost' || host === '[::1]' || /^127\./.test(host)
+  return host === 'localhost' || host === '[::1]' || /^127(\.\d{1,3}){3}$/.test(host)
 }
 
 function isHtml(contentType: string, text: string): boolean {

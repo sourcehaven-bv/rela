@@ -90,7 +90,7 @@ const auth = assertionHeader({
   getToken: async ({ force }) => {
     const user = force ? await oidc.signinSilent() : await oidc.getUser()
     if (!user) throw new Error('not signed in')
-    return user.id_token ?? user.access_token
+    return user.access_token
   },
 })
 ```

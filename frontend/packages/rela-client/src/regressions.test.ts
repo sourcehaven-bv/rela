@@ -42,6 +42,7 @@ describe('review regressions', () => {
   it('refuses http with a token outside loopback', () => {
     const auth = assertionHeader({ getToken: async () => 't' })
     expect(() => createClient({ baseUrl: 'http://r.example', auth })).toThrow()
+    expect(() => createClient({ baseUrl: 'http://127.example.com', auth })).toThrow()
     expect(() => createClient({ baseUrl: 'http://127.0.0.1:1', auth })).not.toThrow()
   })
   it('run rejects entity_id in input', async () => {
