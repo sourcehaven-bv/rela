@@ -551,8 +551,7 @@ func rowsColumn(
 	out := make(map[string]store.RollupResult, len(rows))
 	for _, ref := range rows {
 		e, ok := stored[ref]
-		if _, done := out[ref.ID]; done || !ok || fieldInaccessible(e, col.Rows) ||
-			(col.Weight.Scale != "" && fieldInaccessible(e, col.Weight.Scale)) {
+		if _, done := out[ref.ID]; done || !ok || rowsInaccessible(e, col) {
 			continue
 		}
 		var scale any
