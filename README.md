@@ -71,6 +71,7 @@ go build -o rela ./cmd/rela
 | [Data Entry Web App](docs/data-entry.md) | Config-driven web UI for entity management |
 | [Lua Scripting](docs/lua-scripting.md) | Programmable automation with embedded Lua |
 | [Encrypting a rela repo with git-crypt](docs/git-crypt.md) | Use git-crypt for confidentiality when pushing to untrusted git hosts |
+| [Hooks](docs/hooks.md) | Run code when something happens, with one tested recipe per event |
 | [Scheduled Tasks](docs/scheduled-tasks.md) | Run Lua scripts on recurring schedules |
 | [Audit Log](docs/audit-log.md) | Forensic log of every entity / relation write, as JSONL files or a hash-chained database table |
 | [Outbound Mail](docs/mail.md) | Configure outbound email — SMTP, branding, and what best-effort delivery means |

@@ -75,6 +75,7 @@ nav:
       - Realtime channels: realtime.md
       - Comments: comments.md
   - Automate:
+      - Hooks: hooks.md
       - Lua scripting: lua-scripting.md
       - Scheduled tasks: scheduled-tasks.md
       - Spelling and style checks: checkers.md
