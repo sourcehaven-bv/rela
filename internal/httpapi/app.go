@@ -360,7 +360,7 @@ type App struct {
 
 	// viewConditions resolves a list's or kanban's compiled `condition:`.
 	// Injected for the same reason the next-action condition compiler is: the
-	// compiler lives above this package, and arch-lint forbids dataentry importing
+	// compiler lives above this package, and arch-lint forbids httpapi importing
 	// conditionlint or predicate.
 	//
 	// Nil when no deployment wired it, which means every view behaves as it

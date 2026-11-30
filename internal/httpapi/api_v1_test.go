@@ -4805,7 +4805,7 @@ func TestV1Affordance_PatchReadOnlyField_Forbidden(t *testing.T) {
 // attributed to the request principal. The wire stream is uniform
 // with ACL denials (which the entitymanager emits the same op for),
 // so log readers see one stream for every denied write regardless of
-// whether the gate fired in the manager or in the dataentry handler.
+// whether the gate fired in the manager or in the httpapi handler.
 func TestV1Affordance_AffordanceDenial_EmitsAudit(t *testing.T) {
 	sink := audit.NewMemory()
 	app := buildAppWithACLAndAudit(t, acl.NopACL{}, sink)

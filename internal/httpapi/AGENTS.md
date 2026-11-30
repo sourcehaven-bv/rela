@@ -1,4 +1,4 @@
-# dataentry — rules for new code
+# httpapi — rules for new code
 
 The data-entry web app (Go API + Vue 3 SPA in `frontend/`). Two rule sets
 apply here: the write-validation policy, and the `_actions` affordance

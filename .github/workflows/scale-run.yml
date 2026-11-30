@@ -1,3 +1,4 @@
+# Manual run: gh workflow run scale-run.yml --ref develop
 # The postgres scale run (TKT-UHKZKOB), weekly.
 #
 # Seeds prototypes/perf/project into postgres at scale 1 (~20k entities) and

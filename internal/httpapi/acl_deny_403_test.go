@@ -34,7 +34,7 @@ import (
 //
 // # Why it can be wired now
 //
-// acl_write_test.go carries a note saying a dataentry-level visible-but-
+// acl_write_test.go carries a note saying a httpapi-level visible-but-
 // write-denied test "would require wiring the test entitymanager with the same
 // ACL, which newTestAppV1 does not do". That is no longer true: appbuildtest
 // has WithDeclarative, which wires the Declarative as both the write-authz ACL
