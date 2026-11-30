@@ -32,18 +32,18 @@ type rowRefMemo struct {
 // row-gated target type, so a dangling reference hides the value from such
 // readers until it is edited. History subjects are judged against the live
 // graph, the only one the gate can answer.
-func (r *PolicyResolver) hideUnreadableRowRefs(
-	ctx context.Context, req *acl.Request, e *entity.Entity, out *FieldVerdicts,
+func hideUnreadableRowRefs(
+	ctx context.Context, meta *metamodel.Metamodel, req *acl.Request, e *entity.Entity, out *FieldVerdicts,
 ) {
-	if r.meta == nil {
+	if meta == nil {
 		return
 	}
-	for _, ref := range r.meta.RowRefsOf(e.Type) {
+	for _, ref := range meta.RowRefsOf(e.Type) {
 		if visible, set := out.Visible[ref.Property]; set && !visible {
 			continue
 		}
 		ids := metamodel.RowRefTargets(e.Properties[ref.Property], ref.Fields)
-		if len(ids) == 0 || r.rowRefsReadable(ctx, req, ref.Target, ids) {
+		if len(ids) == 0 || rowRefsReadable(ctx, req, ref.Target, ids) {
 			continue
 		}
 		if out.Visible == nil {
@@ -57,7 +57,7 @@ func (r *PolicyResolver) hideUnreadableRowRefs(
 // rowRefsReadable reports whether req may read every id, from the primed
 // memo where it can and one gate call for the rest. A gate error is
 // unreadable: a read-ACL failure never widens what is shown.
-func (r *PolicyResolver) rowRefsReadable(ctx context.Context, req *acl.Request, typ string, ids []string) bool {
+func rowRefsReadable(ctx context.Context, req *acl.Request, typ string, ids []string) bool {
 	memo, _ := ctx.Value(rowRefMemoKey{}).(*rowRefMemo)
 	var missing []string
 	if memo != nil && memo.req == req {
@@ -103,8 +103,10 @@ func readableRefs(ctx context.Context, req *acl.Request, typ string, ids []strin
 
 // primeRowRefs answers the row ref reads of rows with one gate call per
 // target type and returns ctx carrying the answers.
-func (r *PolicyResolver) primeRowRefs(ctx context.Context, rows []*entity.Entity) context.Context {
-	if r.meta == nil || r.policy == nil {
+func primeRowRefs(
+	ctx context.Context, meta *metamodel.Metamodel, decl *acl.Declarative, rows []*entity.Entity,
+) context.Context {
+	if meta == nil || decl == nil {
 		return ctx
 	}
 	byType := map[string][]string{}
@@ -112,7 +114,7 @@ func (r *PolicyResolver) primeRowRefs(ctx context.Context, rows []*entity.Entity
 		if e == nil {
 			continue
 		}
-		for _, ref := range r.meta.RowRefsOf(e.Type) {
+		for _, ref := range meta.RowRefsOf(e.Type) {
 			for _, id := range metamodel.RowRefTargets(e.Properties[ref.Property], ref.Fields) {
 				if !slices.Contains(byType[ref.Target], id) {
 					byType[ref.Target] = append(byType[ref.Target], id)
@@ -123,7 +125,7 @@ func (r *PolicyResolver) primeRowRefs(ctx context.Context, rows []*entity.Entity
 	if len(byType) == 0 {
 		return ctx
 	}
-	req, err := r.declarative.RequestFrom(ctx)
+	req, err := decl.RequestFrom(ctx)
 	if err != nil {
 		return ctx
 	}

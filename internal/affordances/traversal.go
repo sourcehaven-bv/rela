@@ -66,7 +66,9 @@ type traversalMemoKey struct{}
 // Priming again on the returned ctx adds to the same memo, so a caller that
 // works in chunks primes each chunk. Rows the memo already holds are skipped.
 func (r *PolicyResolver) PrimeTraversals(ctx context.Context, rows []*entity.Entity) context.Context {
-	ctx = r.primeRowRefs(ctx, rows)
+	if r.policy != nil {
+		ctx = primeRowRefs(ctx, r.meta, r.declarative, rows)
+	}
 	if r.traversals == nil || len(r.traversalProgs) == 0 {
 		return ctx
 	}

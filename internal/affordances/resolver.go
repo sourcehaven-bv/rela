@@ -585,7 +585,7 @@ func (r *PolicyResolver) fieldVerdicts(ctx context.Context, e *entity.Entity, wr
 
 	out.Writable, out.Attribution = writable.deny(fieldUniverse, out.Attribution)
 	out.Visible, out.Attribution = visible.deny(fieldUniverse, out.Attribution)
-	r.hideUnreadableRowRefs(ctx, req, e, &out)
+	hideUnreadableRowRefs(ctx, r.meta, req, e, &out)
 	out.Options, out.Attribution = options.deny(enumValues, out.Attribution)
 	return out
 }

@@ -128,13 +128,6 @@ func rollupRefusal(
 // empty identity, and a related(...) condition on a faced type, which has
 // no zero-face row for the traversal to start from. The error is a missing or mismatched request; callers fail
 // closed.
-func (r *PolicyResolver) SearchFieldScope(ctx context.Context, entityType string) (*search.FieldScope, error) {
-	scope, err := r.visibleFieldScope(ctx, entityType)
-	if err != nil || r.policy == nil {
-		return scope, err
-	}
-	return gateRowRefs(r.meta, entityType, scope), nil
-}
 
 // gateRowRefs hides every rows property with refs from search on every row
 // (TKT-9KSM2MR). Whether such a value shows depends on reads of the
@@ -171,8 +164,14 @@ func gateRowRefs(meta *metamodel.Metamodel, entityType string, scope *search.Fie
 	return out
 }
 
-// visibleFieldScope is [PolicyResolver.SearchFieldScope] before row refs.
-func (r *PolicyResolver) visibleFieldScope(ctx context.Context, entityType string) (*search.FieldScope, error) {
+func (r *PolicyResolver) SearchFieldScope(
+	ctx context.Context, entityType string,
+) (scope *search.FieldScope, err error) {
+	defer func() {
+		if err == nil && r.policy != nil {
+			scope = gateRowRefs(r.meta, entityType, scope)
+		}
+	}()
 	if r.policy == nil {
 		return nil, nil //nolint:nilnil // nil scope is the documented "nothing hidden"
 	}
@@ -211,7 +210,7 @@ func (r *PolicyResolver) visibleFieldScope(ctx context.Context, entityType strin
 		grants = append(grants, openFieldGrant(entityType, universe, locals))
 	}
 
-	scope := &search.FieldScope{Gated: gatedFields(universe, ceiling)}
+	scope = &search.FieldScope{Gated: gatedFields(universe, ceiling)}
 	narrow := ceilingNarrower(ceiling)
 	for _, g := range grants {
 		if g.Fields = narrow(g.Fields); len(g.Fields) > 0 {
