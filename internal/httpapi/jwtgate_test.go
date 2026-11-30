@@ -18,7 +18,7 @@ import (
 // errStubKeysUnavailable stands in for jwtauth.ErrKeysUnavailable. The gate
 // classifies via an injected predicate rather than importing jwtauth, so the
 // test supplies its own sentinel — which is exactly the seam that keeps
-// dataentry independent of the verifier package.
+// httpapi independent of the verifier package.
 var errStubKeysUnavailable = errors.New("keys unavailable")
 
 // gateVerifier returns a fixed subject for a known token, and lets a test choose
@@ -418,7 +418,7 @@ func TestRequireVerifiedJWT_StampsAssertedClaims(t *testing.T) {
 //
 // (The 32-role count cap is enforced in jwtauth.VerifyAssertion, upstream of the
 // stub used here, so it is covered by internal/jwtauth; this guards the
-// dataentry-side per-element sanitization the gate applies.)
+// httpapi-side per-element sanitization the gate applies.)
 func TestRequireVerifiedJWT_SanitizesRolesThroughGate(t *testing.T) {
 	const header = "X-Auth-Assertion"
 	cfg := JWTGateConfig{

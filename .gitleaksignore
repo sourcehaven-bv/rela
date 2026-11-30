@@ -11,10 +11,10 @@ eeaa85620b6cd62802fa3e2ec1249afbf855948e:tickets/entities/docs-checklists/DOCS-E
 6a9d65c4de6ee7ea348998715508a6f0f2fdbbdd:docs/lua-scripting.md:generic-api-key:1102
 6a9d65c4de6ee7ea348998715508a6f0f2fdbbdd:docs-project/entities/guides/GUIDE-lua-scripting.md:generic-api-key:1108
 # Test fixture: fixed hex value in a test
-986f5ba603a9df56d473163133dd92999098ec7f:internal/httpapi/webhook_conflict_postgres_test.go:generic-api-key:181
+986f5ba603a9df56d473163133dd92999098ec7f:internal/dataentry/webhook_conflict_postgres_test.go:generic-api-key:181
 # Test fixture: attachment storage path
 6d43d38bf5892d5a0a655cf8590d720bcfb6243b:internal/workspace/attachment_filename_test.go:generic-api-key:65
 # Test fixture: the sample handshake nonce from RFC 6455
-f52410647cf44be1bd2dcffd6ef6e3760559eee1:internal/httpapi/collab_test.go:generic-api-key:369
+f52410647cf44be1bd2dcffd6ef6e3760559eee1:internal/dataentry/collab_test.go:generic-api-key:369
 # Test fixture: made-up hex hash of a queue job
 7baa6433c686ce2c301ec387a09082dccc004de2:internal/jobs/neoqcutover_test.go:generic-api-key:37
