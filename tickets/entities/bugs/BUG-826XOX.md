@@ -49,8 +49,11 @@ unchanged, so no principal gains a write the base gate refuses.
 (`computeRelationAffordances`), the relation write gate
 (`outgoingRelationVerdicts`, including the per-face intersection for
 identity-scoped relations from a faced source), the remotes gate and the LLM
-action path. MCP on rela-server and CalDAV are later consumers of the same
-verdicts and inherit whatever this computes.
+action path. The entitymanager relation meta gate
+(`WriteGate.CheckRelationMetaWrite`, called from `relation_meta_gate.go` for
+meta writes, order moves and renumbers) reads the same verdicts on every
+transport that writes through entitymanager, MCP on rela-server included.
+CalDAV is a later consumer and inherits whatever this computes.
 
 **Who gains.** A principal holding role A, which declares no grant for relation
 type R on the source type (no `relations:` block for the type, or a block that

@@ -15,11 +15,7 @@ It does not check that the role is global or that it holds the matching verb on
 the source. The relation write gate counts global roles only.
 
 So a role that cannot write an edge alone can still cancel another role's
-restriction. Example: global role A holds `create` on `ticket` and lists `cites`
-with `create: false`. Role W is conferred by a role relation, or holds read
-only, and lists `cites` with no `create:` key, so create defaults to true. W's
-grant makes `cites` creatable, and A's verb passes the gate. The principal
-creates the edge, although neither role allows it alone.
+restriction on that edge, which neither role allows on its own.
 
 BUG-826XOX applied the global-and-verb rule to roles that do not list the
 relation type (the lifts). This bug is the same rule for roles that do list it.
