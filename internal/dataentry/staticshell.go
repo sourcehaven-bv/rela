@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"context"
@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // StaticShell serves the embedded SPA shell and its static assets and nothing
@@ -24,8 +25,8 @@ import (
 // [CheckEmbeddedSPA] reports. A headless build serves a text pointer to the API
 // at `/` and 404 elsewhere.
 func StaticShell(boot ShellBoot) http.Handler {
-	if Headless {
-		return withSpecLink(headlessRoot())
+	if httpapi.Headless {
+		return httpapi.HeadlessRoot()
 	}
 	staticFS, err := fs.Sub(staticFiles, "static")
 	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with a literal path cannot fail

@@ -57,6 +57,9 @@ components:
 
   # Web / UI layer
   httpapi:        { in: internal/httpapi }
+  # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
+  # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
+  dataentry:        { in: internal/dataentry }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -529,6 +532,7 @@ deps:
       - config
       - configedit
       - httpapi
+      - dataentry
       - dataentrywire
       - datamigration
       - jwtauth
@@ -564,6 +568,7 @@ deps:
       # confinement opt-out) at startup, like the server and CLI.
       - cmdexec
       - httpapi
+      - dataentry
       - config
       - dataentrywire
       # fsimport.Report: the import dialog lists the problems it found.
@@ -729,6 +734,14 @@ deps:
     mayDependOn:
       - actionproposal
       - dataentryconfig
+  # dataentry: the web UI over the API. The edge is one-way: httpapi must
+  # never list dataentry, so the API builds and ships without the SPA.
+  dataentry:
+    mayDependOn:
+      - httpapi
+      - dataentryconfig
+      # project.CustomDir: where the operator's custom/ files live.
+      - project
   httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.
@@ -1712,6 +1725,7 @@ deps:
       # cmdexec: Environ for the `cp -r` fixture copy.
       - cmdexec
       - httpapi
+      - dataentry
       - docs
       - principal
       - script

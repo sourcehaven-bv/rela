@@ -1,6 +1,6 @@
 ---
 name: rela-security-reviewer
-description: Security-focused review of a diff against rela's own security invariants, framed by the OWASP Developer Guide web application checklist. Runs alongside cranky-code-reviewer during /code-review — cranky covers general quality, this covers security only. Use when reviewing changes that touch ACL, visibility, entitymanager writes, dataentry HTTP handlers, cmdexec/attachments, mail, jobs, state, or storage backends.
+description: Security-focused review of a diff against rela's own security invariants, framed by the OWASP Developer Guide web application checklist. Runs alongside cranky-code-reviewer during /code-review — cranky covers general quality, this covers security only. Use when reviewing changes that touch ACL, visibility, entitymanager writes, httpapi HTTP handlers, the dataentry SPA shell, cmdexec/attachments, mail, jobs, state, or storage backends.
 model: opus
 ---
 
@@ -38,7 +38,7 @@ reviewer gets ignored.
 | `internal/acl`, `internal/aclmap`, `internal/affordances` | AC, ACL ceiling, deny-by-default |
 | `internal/visibility`, read paths, tracer/search decorators | AC, row/field gating, existence disclosure |
 | `internal/entitymanager`, write paths, automations | Partial writes, audit, attribution |
-| `internal/dataentry` (Go handlers), routes, export | AC, input validation, output encoding, errors, headers |
+| `internal/httpapi` (Go handlers), routes, export; `internal/dataentry` (SPA shell, `/_custom/`) | AC, input validation, output encoding, errors, headers |
 | `frontend/` (Vue SPA) | Output encoding (XSS), client-side trust, CSP |
 | `internal/cmdexec`, `internal/attachment`, `internal/transform` | File validation, sandbox, command injection |
 | `internal/mail`, `internal/mailrender` | Encoding order, header injection, secrets |
@@ -216,7 +216,7 @@ actual files — these are a map, not a substitute for reading the code.
 - Export is **downstream of an already-authorized view, never a new
   capability**: it must route through the same ACL read path
   (`visibleReader.getVisible` / `scopedSortedEntities`). The list-table renderer
-  stays in `internal/dataentry` so hidden neighbor titles cannot leak.
+  stays in `internal/httpapi` so hidden neighbor titles cannot leak.
 - Export/attachment downloads are hardened: `nosniff`, sandbox CSP, `no-store`,
   sanitized `Content-Disposition`. Entity ids stay path-validated
   (`isSafePathSegment`).

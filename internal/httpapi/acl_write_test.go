@@ -101,7 +101,7 @@ func TestACLWrite_DeleteOnHiddenIs404(t *testing.T) {
 	}
 }
 
-// (Visible-but-write-denied → 403 IS now covered at the dataentry level, in
+// (Visible-but-write-denied → 403 IS now covered at the httpapi level, in
 // acl_deny_403_test.go — appbuildtest.WithDeclarative wires the test
 // entitymanager with the same ACL, which `newTestAppV1` still does not do but
 // no longer needs to. That test pins the structured 403 body (AC1.7,

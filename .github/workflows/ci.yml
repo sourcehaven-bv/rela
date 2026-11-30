@@ -449,7 +449,7 @@ jobs:
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/httpapi/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/...
 
   arch-lint:
     name: Architecture
@@ -1486,7 +1486,7 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/httpapi/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/
 
       # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
       # its spec, typecheck a typed client and run it as a script client.

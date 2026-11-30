@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"bytes"
@@ -13,6 +13,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 )
@@ -112,7 +113,7 @@ func TestOpenCustomEntry(t *testing.T) {
 		if _, err := openCustomEntry(context.Background(), rootfs.New(root), "data.avif"); err != nil {
 			t.Errorf("unknown extension must still serve: %v", err)
 		}
-		if got := appEntryContentType("data.avif"); got != "application/octet-stream" {
+		if got := httpapi.AppEntryContentType("data.avif"); got != "application/octet-stream" {
 			t.Errorf("content type = %q, want application/octet-stream", got)
 		}
 	})
@@ -179,8 +180,8 @@ func TestCustomEntryContentType(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			if got := appEntryContentType(tt.name); got != tt.want {
-				t.Errorf("appEntryContentType(%q) = %q, want %q", tt.name, got, tt.want)
+			if got := httpapi.AppEntryContentType(tt.name); got != tt.want {
+				t.Errorf("httpapi.AppEntryContentType(%q) = %q, want %q", tt.name, got, tt.want)
 			}
 		})
 	}
@@ -353,16 +354,13 @@ func TestHandleCustomAsset(t *testing.T) {
 
 // TestHandleCustomAsset_TraversalNeverEscapes is the security-critical case:
 // a secret outside the project root must be unreachable however the request
-// is spelled. Uses the real router so mux path-cleaning is exercised too.
+// is spelled. Goes through a ServeMux so its path-cleaning is exercised too.
 func TestHandleCustomAsset_TraversalNeverEscapes(t *testing.T) {
 	outside := t.TempDir()
 	if err := os.WriteFile(filepath.Join(outside, "secret.txt"), []byte("TOPSECRET"), 0o644); err != nil {
 		t.Fatal(err)
 	}
-	app := newHandlerTestApp(t)
-	app.paths.Root = t.TempDir()
-	app.broker = newEventBroker()
-	handler := app.NewRouter()
+	handler := testRouter(t, t.TempDir(), &httpapi.Config{})
 
 	for _, path := range []string{
 		customURLPrefix + "../secret.txt",
