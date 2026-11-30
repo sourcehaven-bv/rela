@@ -44,6 +44,11 @@ type Draft struct {
 func Generate(
 	current, live metamodel.ShapeProjection, description string, now time.Time,
 ) (*Draft, error) {
+	for _, p := range []metamodel.ShapeProjection{current, live} {
+		if err := CheckDraftNames(p); err != nil {
+			return nil, err
+		}
+	}
 	report := metamodel.CompareShapes(current, live)
 	if len(report.Deltas) == 0 {
 		return nil, nil //nolint:nilnil // nil draft = shapes identical, nothing to generate (documented)
@@ -242,7 +247,7 @@ func draftConvertStep(w *strings.Builder, d metamodel.ShapeDelta, live metamodel
 	if ps.Type == metamodel.PropertyTypeExternalRef {
 		draftExternalRefScript(w, prop)
 	}
-	fmt.Fprintf(w, "  # - lua: {entity: %s, script: migrations/%s-%s.lua}\n", owner, owner, prop)
+	fmt.Fprintf(w, "  # - lua: {entity: %s, script: %s}\n", flowYAML(owner), flowYAML("migrations/"+owner+"-"+prop+".lua"))
 }
 
 // draftExternalRefScript drafts the Lua for a string property that becomes
@@ -409,16 +414,16 @@ func draftCleanupComment(
 			return
 		}
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE the orphaned values now (otherwise GC removes them after the grace period)\n")
-		fmt.Fprintf(w, "  # - drop_property: {entity: %s, property: %s}\n", owner, prop)
+		fmt.Fprintf(w, "  # - drop_property: {entity: %s, property: %s}\n", flowYAML(owner), flowYAML(prop))
 	case "entity_type_removed":
 		if renamed[d.Subject] {
 			return
 		}
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE all %q entities now\n", d.Subject)
-		fmt.Fprintf(w, "  # - drop_entities: {type: %s}\n", d.Subject)
+		fmt.Fprintf(w, "  # - drop_entities: {type: %s}\n", flowYAML(d.Subject))
 	case "relation_type_removed":
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE all %q relations now\n", trimRelPrefix(d.Subject))
-		fmt.Fprintf(w, "  # - drop_relations: {type: %s}\n", trimRelPrefix(d.Subject))
+		fmt.Fprintf(w, "  # - drop_relations: {type: %s}\n", flowYAML(trimRelPrefix(d.Subject)))
 	case "required_property_added":
 		owner, prop, ok := splitPropertyKey(d.Subject)
 		if !ok || strings.HasPrefix(d.Subject, "rel:") {
@@ -429,7 +434,7 @@ func draftCleanupComment(
 			def = "CHANGEME"
 		}
 		fmt.Fprintf(w, "  # optional backfill for the new required property\n")
-		fmt.Fprintf(w, "  # - set_default: {entity: %s, property: %s, value: %s}\n", owner, prop, quoteYAML(def))
+		fmt.Fprintf(w, "  # - set_default: {entity: %s, property: %s, value: %s}\n", flowYAML(owner), flowYAML(prop), flowYAML(def))
 	}
 }
 
@@ -491,7 +496,7 @@ func marshalProjectionYAML(key string, p metamodel.ShapeProjection) (string, err
 }
 
 // plainName matches names that are safe unquoted in any YAML context.
-var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_.-]*$`)
+var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]*$`)
 
 // flowYAML renders a name for a flow mapping or block value: a plain
 // identifier as is, anything else double-quoted, so a comma, brace or colon

@@ -235,3 +235,14 @@ func TestGenerate_QuotesNamesInSteps(t *testing.T) {
 		t.Fatalf("name not quoted:\n%s", d.Content)
 	}
 }
+
+func TestGenerate_RefusesLineSeparatorNames(t *testing.T) {
+	for _, name := range []string{"a\u2028- drop_entities: {type: x}", "a\u2029b", "a\nb"} {
+		p := metamodel.ShapeProjection{Entities: map[string]metamodel.EntityShape{
+			"t": {Properties: map[string]metamodel.PropertyShape{name: {Type: "string"}}},
+		}}
+		if _, err := Generate(p, metamodel.ShapeProjection{}, "", time.Now()); err == nil {
+			t.Errorf("%q: want refusal", name)
+		}
+	}
+}
