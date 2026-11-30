@@ -3,6 +3,7 @@ package affordances
 import (
 	"context"
 	"log/slog"
+	"slices"
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -19,6 +20,7 @@ type rowRefMemoKey struct{}
 // rowRefMemo holds, per target type and id, whether the request may read
 // the entity. It lives on ctx for one operation, primed per page.
 type rowRefMemo struct {
+	req      *acl.Request
 	mu       sync.Mutex
 	readable map[string]map[string]bool
 }
@@ -58,7 +60,7 @@ func (r *PolicyResolver) hideUnreadableRowRefs(
 func (r *PolicyResolver) rowRefsReadable(ctx context.Context, req *acl.Request, typ string, ids []string) bool {
 	memo, _ := ctx.Value(rowRefMemoKey{}).(*rowRefMemo)
 	var missing []string
-	if memo != nil {
+	if memo != nil && memo.req == req {
 		memo.mu.Lock()
 		for _, id := range ids {
 			readable, known := memo.readable[typ][id]
@@ -111,8 +113,11 @@ func (r *PolicyResolver) primeRowRefs(ctx context.Context, rows []*entity.Entity
 			continue
 		}
 		for _, ref := range r.meta.RowRefsOf(e.Type) {
-			byType[ref.Target] = append(byType[ref.Target],
-				metamodel.RowRefTargets(e.Properties[ref.Property], ref.Fields)...)
+			for _, id := range metamodel.RowRefTargets(e.Properties[ref.Property], ref.Fields) {
+				if !slices.Contains(byType[ref.Target], id) {
+					byType[ref.Target] = append(byType[ref.Target], id)
+				}
+			}
 		}
 	}
 	if len(byType) == 0 {
@@ -123,8 +128,8 @@ func (r *PolicyResolver) primeRowRefs(ctx context.Context, rows []*entity.Entity
 		return ctx
 	}
 	memo, ok := ctx.Value(rowRefMemoKey{}).(*rowRefMemo)
-	if !ok {
-		memo = &rowRefMemo{readable: map[string]map[string]bool{}}
+	if !ok || memo.req != req {
+		memo = &rowRefMemo{req: req, readable: map[string]map[string]bool{}}
 		ctx = context.WithValue(ctx, rowRefMemoKey{}, memo)
 	}
 	for typ, ids := range byType {

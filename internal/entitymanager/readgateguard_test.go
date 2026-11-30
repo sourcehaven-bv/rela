@@ -48,6 +48,12 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 // call to the ACL, so every caller is checked in turn and a helper on this
 // list cannot hide an ungated caller.
 var callerGates = map[string]string{
+	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
+	"updateCore": "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
+	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
+		"updateCore, whose entry points gate the row first",
+	"checkRowRefs": "called from prepareCreate, which creates the row, and from updateCore, whose " +
+		"entry points gate the row first",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
 	"authorizeTag":      "VersionTags.prepare runs requireReadableRow on the row before calling it",
 	"authorizeRename": "RenameEntity runs requireReadableRow on the family before it calls " +

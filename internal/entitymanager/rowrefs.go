@@ -53,16 +53,11 @@ func missingFrom(ids, in []string) []string {
 	return out
 }
 
-// checkRowRefs refuses a write of e whose row refs the writer may not make.
-// old is the stored row, nil on create. The order is load-bearing:
-//
-//  1. A changed rows value whose stored refs include an existing entity the
-//     writer cannot read is refused. A reader who sees the value redacted
-//     must not erase what it cannot see.
-//  2. Every added id must name a readable entity of the ref's target type.
-//     A missing and a hidden id fail with the same message.
-//  3. Only then is the relation create asked of the ACL, so no relation
-//     rule runs against a target the writer cannot read.
+// checkRowRefs refuses a write of e whose row refs the writer may not make;
+// old is the stored row, nil on create. Read checks run first, so no ACL or
+// relation rule is asked about a target the writer cannot read: stored refs
+// ([refuseHiddenStoredRefs]), then added ids ([checkAddedRefs]), then the
+// edge creates and deletes the sync will make ([probeRowRefEdge]).
 func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
 	var before map[string]any
 	if old != nil {
@@ -82,14 +77,25 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 		}
 	}
 	for _, d := range deltas {
-		if len(d.add) == 0 {
-			continue
+		if len(d.add) > 0 {
+			if err := probeRowRefEdge(ctx, m, acl.OpCreate, d.ref.Relation, e); err != nil {
+				return err
+			}
 		}
-		if err := CheckRelate(ctx, m, d.ref.Relation, e.Type, e.Face); err != nil {
-			return err
+		if len(d.remove) > 0 {
+			if err := probeRowRefEdge(ctx, m, acl.OpDelete, d.ref.Relation, e); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
+}
+
+// probeRowRefEdge asks the ACL whether the writer may make op on an edge of
+// relType from e, without writing, so a refused edge stops the entity write.
+func probeRowRefEdge(ctx context.Context, m *Manager, op acl.Op, relType string, e *entity.Entity) error {
+	req := relationRequest(m.deps.Meta, op, relType, e.Type, e.ID, relationTail(m, relType, e.Face))
+	return m.authorizeAndAudit(withAffordanceProbe(ctx), req)
 }
 
 func refuseHiddenStoredRefs(ctx context.Context, m *Manager, gate faceReadGate, d rowRefDelta) error {
@@ -162,7 +168,7 @@ func rowRefInvalid(ref metamodel.RowRef, msg string) error {
 	return newValidationError([]*metamodel.ValidationError{{
 		Type:     metamodel.ValidationErrorInvalidValue,
 		Property: ref.Property,
-		Message:  fmt.Sprintf("%s: %s", ref.Property, msg),
+		Message:  msg,
 	}})
 }
 
@@ -183,9 +189,8 @@ func syncRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
 		tail := relationTail(m, d.ref.Relation, e.Face)
 		for _, id := range d.add {
 			key := entity.RelationKey{From: e.ID, FromFace: tail, Type: d.ref.Relation, To: id}
-			if _, err := m.CreateRelation(ctx, key, entity.RelationOptions{}); err != nil &&
-				!errors.Is(err, ErrRelationAlreadyExists) {
-
+			_, err := m.CreateRelation(ctx, key, entity.RelationOptions{})
+			if err != nil && !errors.Is(err, ErrRelationAlreadyExists) {
 				errs = append(errs, err)
 			}
 		}

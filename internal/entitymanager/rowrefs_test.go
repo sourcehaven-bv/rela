@@ -211,6 +211,35 @@ func TestRowRefs_EdgeCheckRunsAsWriter(t *testing.T) {
 	}
 }
 
+func TestRowRefs_RemovalNeedsDeletePermission(t *testing.T) {
+	t.Parallel()
+	mgr, st := rowRefsManager(t, denyUnrelateACL{})
+	ctx := writer()
+	res, err := mgr.CreateEntity(ctx, &entity.Entity{Type: "recipe",
+		Properties: map[string]any{"lines": lines("ING-1")}}, entity.CreateOptions{})
+	if err != nil {
+		t.Fatalf("create: %v", err)
+	}
+	_, err = mgr.PatchEntity(ctx, res.Entity.ID, entity.Patch{Properties: map[string]any{"lines": lines()}})
+	var forbidden *acl.ForbiddenError
+	if !errors.As(err, &forbidden) {
+		t.Fatalf("patch = %v, want forbidden", err)
+	}
+	if got := usesTargets(t, st, res.Entity.ID); !slices.Equal(got, []string{"ING-1"}) {
+		t.Fatalf("edges = %v", got)
+	}
+}
+
+// denyUnrelateACL refuses every relation delete and allows everything else.
+type denyUnrelateACL struct{ acl.NopACL }
+
+func (denyUnrelateACL) AuthorizeWrite(_ context.Context, req acl.WriteRequest) acl.Decision {
+	if _, rel := req.Subject.(acl.RelationSubject); rel && req.Op == acl.OpDelete {
+		return acl.Decision{Reason: "no unlink", RuleKind: "test", RuleID: "-"}
+	}
+	return acl.Decision{Allow: true}
+}
+
 // denyRelateACL refuses every relation create and allows everything else.
 type denyRelateACL struct{ acl.NopACL }
 
