@@ -38,7 +38,7 @@ func TestNewRouterStaticFiles(t *testing.T) {
 	app := newHandlerTestApp(t)
 	app.broker = newEventBroker()
 
-	handler := app.NewRouter()
+	handler := app.NewRouter(withStubUI())
 
 	// Request a known embedded static file (favicon is the only static file now)
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)
@@ -53,7 +53,7 @@ func TestNewRouterStaticFiles(t *testing.T) {
 func TestNewRouterStaticFilesNoCacheHeader(t *testing.T) {
 	app := newHandlerTestApp(t)
 	app.broker = newEventBroker()
-	handler := app.NewRouter()
+	handler := app.NewRouter(withStubUI())
 
 	// Static files should NOT have no-cache header (they bypass the middleware)
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)

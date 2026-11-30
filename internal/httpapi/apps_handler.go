@@ -112,12 +112,13 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 		_, _ = w.Write([]byte(appCSSSource(a.palette.Resolved())))
 		return
 	}
-	if entry == appEditorEntry {
-		serveCachedAsset(w, r, appContentTypes[".js"], appEditorJSETag(), appEditorSource())
-		return
-	}
-	if entry == appEditorCSSEntry {
-		serveCachedAsset(w, r, appContentTypes[".css"], appEditorCSSETag(), appEditorCSSSource())
+	if entry == appEditorEntry || entry == appEditorCSSEntry {
+		ed := a.editorAssets()
+		if entry == appEditorEntry {
+			serveCachedAsset(w, r, appContentTypes[".js"], ed.jsETag, ed.js)
+		} else {
+			serveCachedAsset(w, r, appContentTypes[".css"], ed.cssETag, ed.css)
+		}
 		return
 	}
 	if entry == "" {
@@ -142,7 +143,7 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.Set("Content-Type", appEntryContentType(entry))
+	h.Set("Content-Type", AppEntryContentType(entry))
 	_, _ = w.Write(body)
 }
 

@@ -83,7 +83,7 @@ func TestSecuredRouter_StaticFilesBypassOriginCheck(t *testing.T) {
 	// sensitive) so the SPA can still load resources via asset URLs that may
 	// pass through proxies or absolute origins.
 	app := newSecuredTestApp(t)
-	h := app.NewRouter()
+	h := app.NewRouter(withStubUI())
 
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)
 	r.Host = "127.0.0.1:8080"

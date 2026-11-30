@@ -108,9 +108,9 @@ else
 fi
 # The server refuses to start without the embedded SPA. The diagrams are about
 # the API, so a stub replaces a frontend build when the checkout has none.
-if [[ ! -f "$SRC/internal/httpapi/static/v2/index.html" ]]; then
-    mkdir -p "$SRC/internal/httpapi/static/v2"
-    echo '<!doctype html><title>rela (seqtrace stub)</title>' >"$SRC/internal/httpapi/static/v2/index.html"
+if [[ ! -f "$SRC/internal/dataentry/static/v2/index.html" ]]; then
+    mkdir -p "$SRC/internal/dataentry/static/v2"
+    echo '<!doctype html><title>rela (seqtrace stub)</title>' >"$SRC/internal/dataentry/static/v2/index.html"
 fi
 
 step "Building the instrumented server (postgres build)"

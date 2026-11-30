@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"crypto/sha256"
@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"strconv"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // serveAsset serves any file from the operator's custom/ directory at
@@ -27,7 +29,7 @@ func (c *customAssets) serveAsset(w http.ResponseWriter, r *http.Request) {
 	defer func() { _ = f.Close() }()
 
 	h := w.Header()
-	h.Set("Content-Type", appEntryContentType(entry))
+	h.Set("Content-Type", httpapi.AppEntryContentType(entry))
 	h.Set("X-Content-Type-Options", "nosniff")
 	h.Set("Cache-Control", "no-cache")
 	h.Set("ETag", customEntryETag(f.ModTime.UnixNano(), f.Size))

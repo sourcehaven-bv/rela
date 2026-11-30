@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"context"
@@ -7,6 +7,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"path"
+	"strconv"
 	"strings"
 	"time"
 
@@ -63,10 +64,10 @@ const (
 // spaIndexFile is the SPA shell within the embedded build output.
 const spaIndexFile = "index.html"
 
-// maxCustomFileBytes caps a single served customisation file. Shares the app
-// file cap: generous for a stylesheet or script, while bounding the memory a
+// maxCustomFileBytes caps a single served customisation file. The same cap as
+// an app file in httpapi: generous for a stylesheet or script, while bounding the memory a
 // pathological file can force us to buffer.
-const maxCustomFileBytes = maxAppFileBytes
+const maxCustomFileBytes = 4 * 1024 * 1024
 
 // errCustomAssetNotFound is the single error every failure collapses into.
 // Callers map it to a uniform 404 so a missing file, a directory, an oversize
@@ -102,14 +103,11 @@ func validCustomEntry(entry string) (string, bool) {
 	return rel, true
 }
 
-// projectAssets reads the operator's custom/ and apps/ files. Declared here,
-// at the consumer: config.Loader plus the optional [config.Stater] and
-// [config.DirLister] capabilities, which [NewApp] requires of its loader.
+// projectAssets reads the operator's custom/ files. Declared here, at the
+// consumer; [httpapi.UIHost.Files] satisfies it.
 type projectAssets interface {
-	Load(ctx context.Context, name string) ([]byte, error)
 	Open(ctx context.Context, name string) (fs.File, error)
 	Stat(ctx context.Context, name string) (fs.FileInfo, error)
-	Dirs(ctx context.Context, dir string) ([]string, error)
 }
 
 // openCustomEntry reads custom/{entry} through files.
@@ -168,7 +166,7 @@ func openCustomEntryFile(ctx context.Context, files projectAssets, entry string)
 	if info.Size() > maxCustomFileBytes {
 		_ = f.Close()
 		slog.Warn("custom asset exceeds size cap, not served",
-			"entry", rel, "max_bytes", maxCustomFileBytes)
+			"entry", strconv.Quote(rel), "max_bytes", maxCustomFileBytes)
 		return nil, errCustomAssetNotFound
 	}
 	at, ok := f.(io.ReaderAt)

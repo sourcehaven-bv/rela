@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -39,29 +37,6 @@ const envDataEntryUser = EnvDataEntryUserVar
 // defense-in-depth against a misconfigured proxy sending huge values.
 const principalUserMaxLen = 256
 
-// CheckEmbeddedSPA verifies that the embedded Vue SPA bundle is present and
-// usable. Production entry points (cmd/rela-server, cmd/rela-desktop) should
-// call this at startup so a missing or empty build fails loudly with a clear
-// message instead of silently serving a directory listing (the BUG-W144
-// regression class). Tests that construct routers via NewRouter do not need
-// to call this.
-//
-// It fails in a headless build too, which embeds no SPA by design: a caller
-// that serves the UI must not run headless. rela-server skips the check there.
-func CheckEmbeddedSPA() error {
-	spaFS, err := fs.Sub(staticFiles, "static/v2")
-	// coverage-ignore-start: defensive: fs.Sub on the compile-time embed.FS with the literal "static/v2" path cannot
-	// fail
-	if err != nil {
-		return fmt.Errorf("mount embedded SPA filesystem (static/v2): %w", err)
-	}
-	if _, err := fs.Stat(spaFS, spaIndexFile); err != nil {
-		// coverage-ignore-end
-		return fmt.Errorf("embedded SPA is missing index.html (run `just build-frontend`): %w", err)
-	}
-	return nil
-}
-
 // RouterOption configures [App.NewRouter].
 type RouterOption func(*routerConfig)
 
@@ -75,16 +50,34 @@ type routerConfig struct {
 	// is logged as a warning; zero is off. See warnQueryCeiling.
 	queryCeiling int64
 
-	// spaFS, when non-nil, replaces the embedded SPA build. Tests only: the
-	// CI Test job does not build the frontend, so without it `/` answers 404
-	// and a client that reads the discovery Link header only on a 2xx (as
-	// restish does) never sees it.
-	spaFS fs.FS
+	// ui, when non-nil, builds the web UI served next to the API. Without
+	// it the router is API-only and `/` answers [HeadlessRoot].
+	ui func(UIHost) UI
 }
 
-// withSPAFS serves fsys as the SPA build. See routerConfig.spaFS.
-func withSPAFS(fsys fs.FS) RouterOption {
-	return func(c *routerConfig) { c.spaFS = fsys }
+// UI is the web UI [App.NewRouter] serves next to the API. The
+// internal/dataentry package provides it; httpapi never imports that package.
+type UI interface {
+	// Mount registers the UI's own path prefixes on the outer mux, which
+	// sits outside the JWT gate and the ACL like `/` does.
+	Mount(mux *http.ServeMux)
+	// Root is the `/` catch-all. NewRouter adds the OpenAPI Link header.
+	Root() http.Handler
+	// EditorBundle is the <rela-editor> script and stylesheet served to
+	// custom apps; nil when the build has none.
+	EditorBundle() (js, css []byte)
+}
+
+// UIHost is what a [UI] may read from the App. Config is called per request,
+// because data-entry.yaml is reloadable.
+type UIHost struct {
+	Files  ProjectAssets
+	Config func() *Config
+}
+
+// WithUI serves the UI that build returns. See routerConfig.ui.
+func WithUI(build func(UIHost) UI) RouterOption {
+	return func(c *routerConfig) { c.ui = build }
 }
 
 // WithAccessLog sends the per-request access log to l; nil turns it off.
@@ -127,29 +120,6 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 	mux := http.NewServeMux()
 	a.logGitSync()
 
-	staticFS, err := fs.Sub(staticFiles, "static")
-	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with the literal "static" path cannot
-	// fail
-	if err != nil {
-		panic("failed to mount embedded static filesystem (static): " + err.Error())
-	}
-	// coverage-ignore-end
-	serveUI := !Headless || cfg.spaFS != nil
-	if serveUI {
-		mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
-	}
-
-	spaFS, err := fs.Sub(staticFiles, "static/v2")
-	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with the literal "static/v2" path
-	// cannot fail
-	if err != nil {
-		panic("failed to mount embedded SPA filesystem (static/v2): " + err.Error())
-	}
-	// coverage-ignore-end
-	if cfg.spaFS != nil {
-		spaFS = cfg.spaFS
-	}
-
 	mux.HandleFunc("/api/events", a.sse.handleSSE)
 	mux.HandleFunc("/api/v1/_events", a.sse.handleSSE)
 	mux.HandleFunc("GET "+CollabPathPrefix+"{type}/{id}", func(w http.ResponseWriter, r *http.Request) {
@@ -177,20 +147,13 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		admit: make(chan struct{}, webhookMaxInFlight),
 	})
 
-	shell, shellErr := fs.ReadFile(spaFS, spaIndexFile)
-	custom := newCustomAssets(a.assets, shell, func() bool {
-		return shellErr == nil && !a.State().Cfg.App.DisableCustomInjection
-	})
-	if serveUI {
-		mux.HandleFunc(customURLPrefix, custom.serveAsset)
-	}
-
 	root := headlessRoot()
-	if serveUI {
-		root = spaHandlerWithCustom(spaFS, custom, func() ShellBoot {
-			cfg := a.State().Cfg
-			return shellBootOf(cfg.App, cfg.Account)
-		})
+	a.editor.Store(&editorBundle{})
+	if cfg.ui != nil {
+		ui := cfg.ui(UIHost{Files: a.assets, Config: a.Cfg})
+		ui.Mount(mux)
+		root = ui.Root()
+		a.editor.Store(newEditorBundle(ui.EditorBundle()))
 	}
 	spa := withSpecLink(root)
 	if a.caldavAliases != nil {
@@ -686,6 +649,10 @@ func withSpecLink(next http.Handler) http.Handler {
 	})
 }
 
+// HeadlessRoot is what a server without a UI answers outside /api/:
+// [headlessRoot] with the OpenAPI Link header on `/`.
+func HeadlessRoot() http.Handler { return withSpecLink(headlessRoot()) }
+
 // headlessRootBody is what a headless build answers at `/`. It names only the
 // API paths, which every build serves, so it discloses nothing.
 const headlessRootBody = "rela-server (headless): REST API at /api/v1, OpenAPI at " + openAPISpecPath + "\n"
@@ -707,73 +674,6 @@ func headlessRoot() http.Handler {
 			return
 		}
 		_, _ = io.WriteString(w, headlessRootBody)
-	})
-}
-
-// spaHandlerWithCustom wraps spaHandler so a request resolving to the SPA
-// shell gets a variant referencing the operator's custom.css/custom.js. An
-// unreadable shell degrades to the plain SPA handler; real files pass through.
-//
-// The four shells are precomputed, and which one to serve is chosen per
-// request by an existence check, so adding custom.css needs no restart. boot
-// names the app and its language and is rewritten per request, because
-// data-entry.yaml is reloadable.
-func spaHandlerWithCustom(fsys fs.FS, custom *customAssets, boot func() ShellBoot) http.Handler {
-	return http.HandlerFunc(spaShell{fsys: fsys, custom: custom, boot: boot, fallback: spaHandler(fsys)}.handleShell)
-}
-
-// spaShell serves the SPA for [spaHandlerWithCustom]. A named handler, so a
-// trace of a request to the SPA names it.
-type spaShell struct {
-	fsys     fs.FS
-	custom   *customAssets
-	boot     func() ShellBoot
-	fallback http.Handler
-}
-
-//archplan:auth=none reason="the SPA shell and its static files load before login"
-func (s spaShell) handleShell(w http.ResponseWriter, r *http.Request) {
-	body := s.custom.shell(r.Context())
-	if body == nil || !servesSPAShell(s.fsys, r.URL.Path) {
-		s.fallback.ServeHTTP(w, r)
-		return
-	}
-	body = bootShell(body, s.boot())
-
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write(body)
-}
-
-// servesSPAShell reports whether a request path falls through to the SPA shell
-// rather than resolving to a real embedded file. Mirrors spaHandler's rule.
-func servesSPAShell(fsys fs.FS, urlPath string) bool {
-	if urlPath == "" || urlPath == "/" {
-		return true
-	}
-	_, err := fs.Stat(fsys, strings.TrimPrefix(urlPath, "/"))
-	return err != nil
-}
-
-// spaHandler wraps a filesystem and serves index.html for any path that doesn't
-// match an existing file. This enables client-side routing in SPAs.
-func spaHandler(fsys fs.FS) http.Handler {
-	fileServer := http.FileServer(http.FS(fsys))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		if path == "" || path == "/" {
-			path = "index.html"
-		}
-
-		if _, err := fs.Stat(fsys, strings.TrimPrefix(path, "/")); err != nil {
-			r.URL.Path = "/"
-		}
-
-		fileServer.ServeHTTP(w, r)
 	})
 }
 

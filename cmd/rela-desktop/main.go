@@ -30,6 +30,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/git"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
@@ -450,7 +451,7 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	if err != nil {
 		return d.failLoad(err)
 	}
-	handler := app.NewRouter()
+	handler := app.NewRouter(dataentry.RouterOptions()...)
 	opened, name := openedAs(projCtx, app.ProjectRoot(), app.ProjectName())
 
 	bind, err := appbuild.IdentityBinder(svc)
@@ -1075,7 +1076,7 @@ func main() {
 	cmdexec.ApplyHostEnv()
 
 	// Fail fast if the embedded SPA is missing (BUG-W144 class regression).
-	if err := httpapi.CheckEmbeddedSPA(); err != nil {
+	if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		slog.Error("embedded SPA check failed", "error", err)
 		os.Exit(1)
 	}

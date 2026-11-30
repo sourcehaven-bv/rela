@@ -479,7 +479,9 @@ type App struct {
 	cfgLoader    config.Loader
 	// assets is cfgLoader seen as the custom/ and apps/ reader; NewApp
 	// requires the loader to support it.
-	assets projectAssets
+	assets ProjectAssets
+	// editor is the <rela-editor> bundle NewRouter took from its UI.
+	editor atomic.Pointer[editorBundle]
 	kv     state.KV
 	acl    acl.ACL
 
@@ -1183,7 +1185,7 @@ func NewApp(
 	if templater == nil {
 		return nil, errors.New("httpapi.NewApp: templater is required (wire appbuild's Services.Templater())")
 	}
-	assets, ok := files.(projectAssets)
+	assets, ok := files.(ProjectAssets)
 	if !ok {
 		return nil, fmt.Errorf("httpapi.NewApp: files (%T) must support Stat and Dirs to serve custom/ and apps/", files)
 	}
