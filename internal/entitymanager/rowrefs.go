@@ -117,7 +117,7 @@ func refuseHiddenStoredRefs(ctx context.Context, m *Manager, gate faceReadGate, 
 		}
 		if !readable {
 			return &acl.ForbiddenError{Decision: acl.Decision{
-				Reason:   fmt.Sprintf("%s holds references you cannot read", d.ref.Property),
+				Reason:   d.ref.Property + " holds references you cannot read",
 				RuleKind: ruleKindRowRefs, RuleID: "-",
 			}}
 		}

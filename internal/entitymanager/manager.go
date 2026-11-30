@@ -1790,8 +1790,8 @@ func (m *Manager) updateCore(
 	// that can compare-and-write atomically. Empty expectedVersion yields the
 	// zero condition: an unconditional write, for a caller that owns the
 	// whole entity (UpdateEntity).
-	if err := checkRowRefs(ctx, m, e, oldEntity); err != nil {
-		return nil, err
+	if rerr := checkRowRefs(ctx, m, e, oldEntity); rerr != nil {
+		return nil, rerr
 	}
 	txCheck = chainTxChecks(txCheck, relationRuleCheck(m.deps, oldEntity, e))
 	ctx, op, txCheck, err := beginUpdate(ctx, m.deps, oldEntity, e, txCheck)

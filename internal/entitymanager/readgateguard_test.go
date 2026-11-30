@@ -49,7 +49,7 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 // list cannot hide an ungated caller.
 var callerGates = map[string]string{
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
-	"updateCore": "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
+	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
 	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
 		"updateCore, whose entry points gate the row first",
 	"checkRowRefs": "called from prepareCreate, which creates the row, and from updateCore, whose " +
