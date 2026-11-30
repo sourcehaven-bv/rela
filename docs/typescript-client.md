@@ -170,8 +170,10 @@ How a request proves who sends it depends on how the server is deployed.
 [Server security](server-security.md) describes the options.
 
 **Local server without sign-in.** The default server trusts everything on
-the machine and needs no sign-in header. A browser app on another origin, such as
-a Vite dev server, must be allowed with `--allowed-origin`.
+the machine and needs no sign-in header. rela sends no CORS headers, so a
+browser blocks a direct `fetch` from another origin. Serve the app from the
+same origin as rela, or proxy `/api` to rela, for example with the Vite dev
+server's `server.proxy` option.
 
 **Header from a proxy.** With `--principal-header`, the proxy in front of
 rela sets the header. A script that talks to such a server passes the
@@ -200,16 +202,10 @@ rela.use({
 
 **Session cookie in the browser.** A browser app behind an authenticating
 proxy usually holds the proxy's session cookie, and the proxy adds the
-assertion for it. On the same origin, `fetch` sends the cookie by itself.
-On another origin, add `credentials: "include"` and allow that origin with
-`--allowed-origin`:
-
-```ts
-const rela = createClient<paths>({
-  baseUrl: "https://rela.example",
-  credentials: "include",
-});
-```
+assertion for it. On the same origin, `fetch` sends the cookie by itself. rela does not
+handle CORS, so serve the app on the same origin as the API. If the app must
+run on another origin, the proxy in front of rela has to answer CORS
+requests, and that origin must also be allowed with `--allowed-origin`.
 
 The Origin allowlist keeps other websites out. A script that sends no
 `Origin`, no cookie and no `Sec-Fetch-Site` header may skip it on the entity
