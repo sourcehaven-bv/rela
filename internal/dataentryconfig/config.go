@@ -254,7 +254,7 @@ type EntityViewConfig struct {
 // produces a broken copy rather than a narrower one: `file` properties (their
 // bytes live under the SOURCE's id, so the value would be a dangling path) and
 // state-machine properties (a create is an entry, not a transition — see
-// applyCreateLock in internal/dataentry).
+// applyCreateLock in internal/httpapi).
 //
 // Nil: accepted — a nil *DuplicateConfig means "carry every visible property".
 type DuplicateConfig struct {
@@ -618,7 +618,7 @@ type AppConfig struct {
 	// schema.yaml: it changes no world, grant or default. Validated at load.
 	WorldSwitcher string `yaml:"world_switcher,omitempty" json:"world_switcher,omitempty"`
 	// MaxAttachmentBytes optionally overrides the product-wide default
-	// per-attachment upload cap (see dataentry.DefaultMaxAttachmentBytes).
+	// per-attachment upload cap (see httpapi.DefaultMaxAttachmentBytes).
 	// Zero or unset means use the default. Set this lower for
 	// semi-untrusted deployments. The store backends also enforce their
 	// own backstop guard independent of this value.
@@ -3294,7 +3294,7 @@ func (p CalDAVUnlinkPolicy) OrDefault() CalDAVUnlinkPolicy {
 }
 
 // dynamicNameSep joins a pattern key to its driver id in the URL segment
-// (`project_tasks--PRJ-1`). Mirrors internal/dataentry's feedUIDSep; duplicated
+// (`project_tasks--PRJ-1`). Mirrors internal/httpapi's feedUIDSep; duplicated
 // rather than imported because dataentryconfig must not depend on dataentry.
 const dynamicNameSep = "--"
 

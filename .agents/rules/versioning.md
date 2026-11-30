@@ -4,9 +4,9 @@ paths:
   - "internal/store/pgstore/**"
   - "internal/store/sqlitestore/**"
   - "internal/entitymanager/**"
-  - "internal/dataentry/history_*.go"
-  - "internal/dataentry/historyworld.go"
-  - "internal/dataentry/relation_history_handler.go"
+  - "internal/httpapi/history_*.go"
+  - "internal/httpapi/historyworld.go"
+  - "internal/httpapi/relation_history_handler.go"
   - "internal/cli/history*.go"
   - "internal/cli/relation_history.go"
 ---
@@ -87,7 +87,7 @@ paths:
   entity only _owns_ the UI placement, it is not the auth boundary (a TO-side
   oracle otherwise). Relation meta fields are redacted by a role's
   `relations:` `visible:` grants (`RelationFieldVerdicts`, applied in
-  `internal/dataentry`), never by a client ceiling; relation history exposes
+  `internal/httpapi`), never by a client ceiling; relation history exposes
   exactly what a live relation GET does. `RelationHistoryReader`/
   `RelationVersionWriter` are SEPARATE optional capabilities, type-asserted
   independently of the entity ones.

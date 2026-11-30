@@ -104,7 +104,7 @@ export interface Entity {
   // `{name:'default', via:'unscoped'}`. On list rows it is present under a
   // non-default world only. Absent on the
   // `_views` ENTRY — under `_views` only COLLECTION entities carry it
-  // (internal/dataentry/sections.go is the single call site), so a detail page
+  // (internal/httpapi/sections.go is the single call site), so a detail page
   // wanting entry provenance reads it from the entity GET.
   _world?: EntityWorld
   // The advisory claim on this entity, while someone holds one (TKT-4YPG4Q).
@@ -530,7 +530,7 @@ export interface BusyChannel {
  * The part of a list read that names which rows it shows and in what order.
  * A position scope (`ScopeDescriptor` in api/entities.ts) repeats it, so
  * prev/next walks the rows the list showed. The backend's `ListQuery` in
- * internal/dataentry/scope.go holds the same fields.
+ * internal/httpapi/scope.go holds the same fields.
  */
 export interface ListQueryScope {
   sort?: string
@@ -600,7 +600,7 @@ export interface ListParams extends ListQueryScope {
   // Absent means the default world. Note the backend refuses `world` combined
   // with `q` (422), and honors it only on `/{plural}`, `/{plural}/{id}`,
   // `/_views/{type}/{id}` and `/_history/{type}/{id}` — see
-  // internal/dataentry/world.go's worldCapablePath.
+  // internal/httpapi/world.go's worldCapablePath.
   world?: string
   /**
    * The relation context of the read: the rows are candidate SOURCES of an

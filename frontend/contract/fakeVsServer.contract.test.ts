@@ -507,7 +507,7 @@ describe('fake API against rela-server', () => {
             }
             // The server batches changes over a 200ms window and sends one
             // entity:changed per type per batch (sseFlushInterval in
-            // internal/dataentry/watcher.go), so the count depends on timing.
+            // internal/httpapi/watcher.go), so the count depends on timing.
             // The fake sends one per write, which is what the server sends for
             // writes more than a window apart. What must agree is which events
             // occur between two quiet points: none for a stretch without a

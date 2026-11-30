@@ -4,7 +4,7 @@
  * A world selects which FACE of each entity is served — and which entities
  * appear at all, since an entity with no face in a world is omitted entirely
  * (existence in a world IS the publication bit). See the design notes in
- * `internal/dataentry/world.go`.
+ * `internal/httpapi/world.go`.
  *
  * ## Why the URL, and why a query param
  *
@@ -96,7 +96,7 @@ export function useWorld(): UseWorld {
   // may not read it, they get that world's ordinary denial.
   //
   // The SERVER applies the same default (`attachWorld`/`resolveWorld` in
-  // internal/dataentry/world.go), so this is no longer the only thing
+  // internal/httpapi/world.go), so this is no longer the only thing
   // enforcing it — a bare `curl` now lands in the same world the browser
   // does. It used to be SPA-only, and that WAS the defect: a face-scoped
   // role read nothing from the raw API despite holding a valid grant.

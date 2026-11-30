@@ -11,8 +11,8 @@
 # skipped by the default build for exactly the same reason, so scoping the
 # guard to _test.go would leave half the rot uncovered.
 #
-# That is not hypothetical. internal/dataentry/e2e_test.go (tag `e2e`) stopped
-# compiling when dataentry.NewApp gained store.VersionService,
+# That is not hypothetical. internal/httpapi/e2e_test.go (tag `e2e`) stopped
+# compiling when httpapi.NewApp gained store.VersionService,
 # search.VisibleSearcher and state.KV, and sat broken until someone ran the vet
 # by hand.
 #

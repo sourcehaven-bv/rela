@@ -439,7 +439,7 @@ func logAutomationErrors(d Deps, entityID string, errs []string) {
 // way: Patch.Content is an ABSOLUTE replacement, so the appended body has to be
 // computed from some base, which makes it a read-modify-write and therefore the
 // one step that CAN lose a concurrent write.
-// TestWebhookConflict_BlindUpdateLosesAppends (internal/dataentry)
+// TestWebhookConflict_BlindUpdateLosesAppends (internal/httpapi)
 // demonstrates that loss against postgres, to document what is being avoided.
 //
 // The re-read is the base the append is computed from, and its version is the

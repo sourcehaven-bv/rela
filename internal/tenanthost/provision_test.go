@@ -16,7 +16,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 	"github.com/Sourcehaven-BV/rela/internal/tenanthost"
 	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
@@ -106,12 +106,12 @@ func (p *stubProvisioner) Provision(ctx context.Context, orgID string) error {
 // eventWebhook accepts "<event>|<org>" bodies.
 type eventWebhook struct{}
 
-func (eventWebhook) VerifyWebhook(_ context.Context, raw string) (dataentry.WebhookClaims, error) {
+func (eventWebhook) VerifyWebhook(_ context.Context, raw string) (httpapi.WebhookClaims, error) {
 	event, org, ok := strings.Cut(raw, "|")
 	if !ok {
-		return dataentry.WebhookClaims{}, errors.New("bad signature")
+		return httpapi.WebhookClaims{}, errors.New("bad signature")
 	}
-	return dataentry.WebhookClaims{Event: event, OrgID: org, ID: "jti-1"}, nil
+	return httpapi.WebhookClaims{Event: event, OrgID: org, ID: "jti-1"}, nil
 }
 
 func newProvHost(t *testing.T, c *controlTable, cfg tenanthost.ProvisionConfig) *tenanthost.Host {

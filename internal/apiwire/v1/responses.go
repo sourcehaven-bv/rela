@@ -1147,7 +1147,7 @@ type SidePanelSection struct {
 // rows honor it; the side-panel renderer does not implement inline edit today
 // and ignores it.
 //
-// Field order and types must stay in lockstep with dataentry.SectionFieldData:
+// Field order and types must stay in lockstep with httpapi.SectionFieldData:
 // the handlers convert between them with a direct struct conversion, so the
 // compiler is what keeps the wire surface and the internal DTO from drifting.
 type SectionField struct {

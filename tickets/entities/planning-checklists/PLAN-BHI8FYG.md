@@ -72,7 +72,7 @@ one request per owner, the cost finding 4 of the spike names.
 
 **Files to modify:** `internal/records/{records,rows}.go`,
 `internal/records/{sqlrecords,filerecords,recordstest}`,
-`internal/dataentry/records_handler.go`, `frontend/src/views/GridView.vue`,
+`internal/httpapi/records_handler.go`, `frontend/src/views/GridView.vue`,
 `frontend/src/utils/recordGrid.ts`, `docs-project` data-entry guide,
 `e2e/tests/record-grid.spec.ts` and a page object.
 

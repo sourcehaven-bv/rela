@@ -22,7 +22,7 @@ import (
 // actively misleading for two: the second backend's tests describe whatever it
 // happens to do, the first backend's describe whatever IT happens to do, and
 // nothing anywhere states what a caller may RELY on. The consumers
-// (internal/dataentry's history handlers) type-assert the interface and cannot
+// (internal/httpapi's history handlers) type-assert the interface and cannot
 // see which backend answered, so the contract has to be the thing under test.
 //
 // Extracted when sqlitestore became the second implementation (TKT-4NU9ZD),
