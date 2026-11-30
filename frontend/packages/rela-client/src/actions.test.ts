@@ -25,7 +25,7 @@ describe('actions', () => {
     await expect(a.offered[0].run()).resolves.toEqual({ message: 'done' })
     const [url, init] = fetchFn.mock.calls[0] as unknown as [URL, RequestInit]
     expect(url.pathname).toBe('/api/v1/_action/approve')
-    expect(init.body).toBe('{"entity_ids":["TKT-1"]}')
+    expect(init.body).toBe('{"entity_id":"TKT-1"}')
   })
   it('treats a missing map as all verbs allowed and nothing offered', () => {
     const c = createClient({ baseUrl: 'https://r.example', auth: cookieSession() })

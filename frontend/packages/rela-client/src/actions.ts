@@ -47,7 +47,7 @@ export function actions(client: Requester, response: object | undefined, address
               'POST',
               `/_action/${encodeURIComponent(id)}`,
               {
-                body: { ...input, ...(target ? { entity_ids: [target] } : {}) },
+                body: { ...input, ...(target ? { entity_id: target } : {}) },
               }
             )
           },
