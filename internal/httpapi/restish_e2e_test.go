@@ -26,8 +26,9 @@ import (
 // fails instead of passing vacuously.
 // stubUI stands in for the web UI, whose frontend build the CI Test job does
 // not run. Without it `/` answers the headless pointer, which restish also
-// accepts, but the stub keeps the test on the full-build path.
-type stubUI struct{}
+// accepts, but the stub keeps the test on the full-build path. It serves the
+// host's API routes, as the real UI does.
+type stubUI struct{ routes []APIRoute }
 
 func (stubUI) Mount(mux *http.ServeMux) {
 	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(fstest.MapFS{
@@ -39,9 +40,14 @@ func (stubUI) Root() http.Handler {
 		"index.html": {Data: []byte("<!doctype html><html><head></head><body></body></html>")},
 	})
 }
+func (u stubUI) MountAPI(mux *http.ServeMux) {
+	for _, r := range u.routes {
+		mux.Handle(r.Pattern, r.Handler)
+	}
+}
 func (stubUI) EditorBundle() (js, css []byte) { return nil, nil }
 
-func withStubUI() RouterOption { return WithUI(func(UIHost) UI { return stubUI{} }) }
+func withStubUI() RouterOption { return WithUI(func(h UIHost) UI { return stubUI{routes: h.Routes} }) }
 
 func TestRestish_DiscoversSpecAndRoundTripsAttachment(t *testing.T) {
 	bin, err := exec.LookPath("restish")

@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -456,7 +457,7 @@ func TestSidebarAndConfig_PrincipalIndependent(t *testing.T) {
 func decodeProblem(t *testing.T, rec *httptest.ResponseRecorder) map[string]any {
 	t.Helper()
 	var m map[string]any
-	if err := decodeJSON(rec.Body, &m); err != nil {
+	if err := json.NewDecoder(rec.Body).Decode(&m); err != nil {
 		t.Fatalf("decode problem body: %v", err)
 	}
 	return m

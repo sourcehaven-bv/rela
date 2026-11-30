@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"archive/zip"
@@ -11,6 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // ThemePackageMaxBytes caps the on-the-wire size of a `.relatheme`
@@ -141,11 +142,11 @@ func parseThemePackageImpl(raw []byte) (*ParsedThemePackage, error) {
 		if !ok {
 			return nil, errMissingLogo
 		}
-		logoBytes, err := readZipEntry(logoFile, MaxUserLogoBytes+1)
+		logoBytes, err := readZipEntry(logoFile, httpapi.MaxUserLogoBytes+1)
 		if err != nil {
 			return nil, fmt.Errorf("logo: %w", err)
 		}
-		if len(logoBytes) > MaxUserLogoBytes {
+		if len(logoBytes) > httpapi.MaxUserLogoBytes {
 			return nil, errLogoTooLarge
 		}
 		mime := sniffLogoMime(logoBytes)

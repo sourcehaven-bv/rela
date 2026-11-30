@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"archive/zip"
@@ -18,7 +18,7 @@ import (
 
 // uploadThemePackage is a test helper that POSTs a multipart body with
 // the given raw zip bytes to the import handler.
-func uploadThemePackage(t *testing.T, app *App, fieldName string, body []byte) *httptest.ResponseRecorder {
+func uploadThemePackage(t *testing.T, app *testApp, fieldName string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)

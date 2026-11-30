@@ -22,7 +22,7 @@ func testRouter(t *testing.T, root string, cfg *httpapi.Config) http.Handler {
 		"index.html":  {Data: []byte(testSPAShell)},
 		"favicon.svg": {Data: []byte("<svg/>")},
 	}
-	ui, err := newUI(httpapi.UIHost{Files: rootfs.New(root), Config: func() *httpapi.Config { return cfg }},
+	ui, err := newUI(testHost(t, rootfs.New(root), cfg),
 		fstest.MapFS{}, spa)
 	if err != nil {
 		t.Fatal(err)

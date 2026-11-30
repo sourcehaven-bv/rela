@@ -17,6 +17,8 @@ func (u *recordingUI) Root() http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) { _, _ = io.WriteString(w, "shell") })
 }
 
+func (u *recordingUI) MountAPI(*http.ServeMux) {}
+
 func (u *recordingUI) EditorBundle() (js, css []byte) { return []byte("js"), []byte("css") }
 
 // TestRouter_UIOption pins the UI seam: without WithUI the router is API-only
@@ -46,8 +48,8 @@ func TestRouter_UIOption(t *testing.T) {
 		app := newTestAppV1(t)
 		ui := &recordingUI{}
 		router := app.NewRouter(WithUI(func(h UIHost) UI { ui.host = h; return ui }))
-		if ui.host.Files == nil || ui.host.Config == nil || ui.host.Config() != app.Cfg() {
-			t.Fatalf("UIHost = %+v, want the app's files and config", ui.host)
+		if ui.host.Files == nil || ui.host.State == nil || ui.host.State().Cfg != app.Cfg() || len(ui.host.Routes) != 7 {
+			t.Fatalf("UIHost = %+v, want the app's files, state and routes", ui.host)
 		}
 		rec := get(router, "/")
 		if rec.Body.String() != "shell" {

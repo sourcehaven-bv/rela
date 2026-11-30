@@ -28,39 +28,6 @@ var allowedLogoExts = map[string]struct{}{
 	"webp": {},
 }
 
-// logoContentType returns the response Content-Type for a stored logo.
-// Returns "" for unknown extensions so callers can decide whether to
-// serve the bytes (we choose not to — see handleAPIGetThemeLogo).
-func logoContentType(ext string) string {
-	switch ext {
-	case "png":
-		return "image/png"
-	case "jpeg":
-		return "image/jpeg"
-	case "svg":
-		return "image/svg+xml"
-	case "webp":
-		return "image/webp"
-	}
-	return ""
-}
-
-// logoExtForMime maps a sniffed mime type to the canonical extension we
-// persist. Returns "" for any mime not in the allowlist.
-func logoExtForMime(mime string) string {
-	switch mime {
-	case "image/png":
-		return "png"
-	case "image/jpeg":
-		return "jpeg"
-	case "image/svg+xml":
-		return "svg"
-	case "image/webp":
-		return "webp"
-	}
-	return ""
-}
-
 // hashLogoBytes returns a short content hash used as a cache-busting
 // query parameter. 12 hex chars (48 bits) is far more than enough for a
 // per-workspace single-logo slot: a collision would mean a stale cached

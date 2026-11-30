@@ -61,6 +61,10 @@ type UI interface {
 	// Mount registers the UI's own path prefixes on the outer mux, which
 	// sits outside the JWT gate and the ACL like `/` does.
 	Mount(mux *http.ServeMux)
+	// MountAPI registers the API routes only the UI calls on the `/api/`
+	// mux, so they get the no-store header and live replay like every API
+	// route. A headless build mounts none of them.
+	MountAPI(mux *http.ServeMux)
 	// Root is the `/` catch-all. NewRouter adds the OpenAPI Link header.
 	Root() http.Handler
 	// EditorBundle is the <rela-editor> script and stylesheet served to
@@ -68,11 +72,16 @@ type UI interface {
 	EditorBundle() (js, css []byte)
 }
 
-// UIHost is what a [UI] may read from the App. Config is called per request,
-// because data-entry.yaml is reloadable.
+// UIHost is what a [UI] may use from the App. State is called per request,
+// because data-entry.yaml is reloadable. See uihost.go for the bundles.
 type UIHost struct {
-	Files  ProjectAssets
-	Config func() *Config
+	Files ProjectAssets
+	State func() *Schema
+	// Look and Edit read and save the shared look of the UI.
+	Look AppearanceReads
+	Edit AppearanceWrites
+	// Routes are the UI's API routes whose handlers httpapi builds.
+	Routes []APIRoute
 }
 
 // WithUI serves the UI that build returns. See routerConfig.ui.
@@ -126,6 +135,11 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		handleCollab(a.collab, w, r)
 	})
 
+	var ui UI
+	if cfg.ui != nil {
+		ui = cfg.ui(newUIHost(a))
+	}
+
 	inner := http.NewServeMux()
 
 	inner.HandleFunc("/api/help/", a.handleEntityHelp)
@@ -137,6 +151,9 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 	inner.HandleFunc("/api/v1/_events/", a.live.handlePut)
 
 	registerMCPRoute(inner, a.mcpHandler)
+	if ui != nil {
+		ui.MountAPI(inner)
+	}
 
 	mux.Handle("/api/", a.noCacheMiddleware(a.live.recordServed(inner)))
 
@@ -149,8 +166,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 
 	root := headlessRoot()
 	a.editor.Store(&editorBundle{})
-	if cfg.ui != nil {
-		ui := cfg.ui(UIHost{Files: a.assets, Config: a.Cfg})
+	if ui != nil {
 		ui.Mount(mux)
 		root = ui.Root()
 		a.editor.Store(newEditorBundle(ui.EditorBundle()))
@@ -178,7 +194,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		warnUnmatchedRejectWithoutJWTGate(d.Policy(), a.jwtGate != nil)
 	}
 	handler = responseGates(handler, a)
-	replay := liveReplayChain(a)
+	replay := liveReplayChain(a, ui)
 	a.live.replay.Store(&replay)
 	handler = stashReplayPrincipal(handler)
 	if a.jwtGate != nil {
@@ -704,13 +720,18 @@ func attachReadTime(next http.Handler) http.Handler {
 }
 
 // liveReplayChain is the handler a live-view replay runs through
-// (TKT-HJ5Z9Y): the v1 API routes on their own mux, so a replay cannot reach
-// the event stream, webhooks or the SPA, wrapped in responseGates. The
-// transport checks (host, origin, CSRF, request stats) are left out: they
-// judge the browser request, which the stream already passed, and do not
-// change a response body.
-func liveReplayChain(a *App) http.Handler {
+// (TKT-HJ5Z9Y): the v1 API routes and ui's API routes on their own mux, so
+// a replay cannot reach the event stream, webhooks or the SPA, wrapped in
+// responseGates. The transport checks (host, origin, CSRF, request stats)
+// are left out: they judge the browser request, which the stream already
+// passed, and do not change a response body.
+//
+// Nil: ui accepted — a headless router replays only the v1 routes.
+func liveReplayChain(a *App, ui UI) http.Handler {
 	api := http.NewServeMux()
 	a.registerAPIV1Routes(api)
+	if ui != nil {
+		ui.MountAPI(api)
+	}
 	return responseGates(api, a)
 }

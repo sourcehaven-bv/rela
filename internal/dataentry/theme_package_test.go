@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"archive/zip"
@@ -8,6 +8,8 @@ import (
 	"maps"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // minimalManifestYAML returns a valid theme.yaml body with optional
@@ -210,7 +212,7 @@ func TestParseThemePackage_LogoTooLarge(t *testing.T) {
 	// Use cryptographically random padding so DEFLATE can't compress
 	// it; otherwise the zip-bomb expansion-ratio guard fires before
 	// the logo-size guard. This test is about the per-asset cap.
-	tooBig := make([]byte, MaxUserLogoBytes+1)
+	tooBig := make([]byte, httpapi.MaxUserLogoBytes+1)
 	pngHeader := makeTinyPNG(t)
 	copy(tooBig, pngHeader)
 	if _, err := rand.Read(tooBig[len(pngHeader):]); err != nil {

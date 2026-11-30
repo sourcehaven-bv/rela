@@ -5,7 +5,6 @@
 package dataentry
 
 import (
-	"errors"
 	"fmt"
 	"io/fs"
 	"net/http"
@@ -45,13 +44,16 @@ func RouterOptions(opts ...httpapi.RouterOption) []httpapi.RouterOption {
 // UI serves the embedded SPA for one [httpapi.App]. It implements
 // [httpapi.UI].
 type UI struct {
-	static http.Handler
-	custom *customAssets
-	root   http.Handler
+	static     http.Handler
+	custom     *customAssets
+	root       http.Handler
+	appearance *appearanceAPI
+	routes     []httpapi.APIRoute
 }
 
-// New builds the UI over the embedded build. Nil: h.Files and h.Config are
-// rejected, because the shell reads both on every request.
+// New builds the UI over the embedded build. Nil: h.Files, h.State and
+// every func in h.Look and h.Edit are rejected, because a missing one would
+// fail on the first request; h.Routes may be empty.
 func New(h httpapi.UIHost) (*UI, error) {
 	staticFS, err := fs.Sub(staticFiles, "static")
 	// coverage-ignore-start: defensive: fs.Sub on the compile-time embed.FS with a literal path cannot fail
@@ -67,20 +69,22 @@ func New(h httpapi.UIHost) (*UI, error) {
 }
 
 func newUI(h httpapi.UIHost, staticFS, spaFS fs.FS) (*UI, error) {
-	if h.Files == nil || h.Config == nil {
-		return nil, errors.New("dataentry.New: UIHost.Files and UIHost.Config are required")
+	if err := checkHost(h); err != nil {
+		return nil, err
 	}
 	shell, shellErr := fs.ReadFile(spaFS, spaIndexFile)
 	custom := newCustomAssets(h.Files, shell, func() bool {
-		return shellErr == nil && !h.Config().App.DisableCustomInjection
+		return shellErr == nil && !h.State().Cfg.App.DisableCustomInjection
 	})
 	return &UI{
 		static: http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))),
 		custom: custom,
 		root: spaHandlerWithCustom(spaFS, custom, func() ShellBoot {
-			cfg := h.Config()
+			cfg := h.State().Cfg
 			return shellBootOf(cfg.App, cfg.Account)
 		}),
+		appearance: &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit},
+		routes:     h.Routes,
 	}, nil
 }
 
@@ -90,6 +94,19 @@ func (u *UI) Mount(mux *http.ServeMux) {
 	mux.HandleFunc(customURLPrefix, u.custom.serveAsset)
 }
 
+// MountAPI registers the API routes only the SPA calls on the router's
+// `/api/` mux. See [httpapi.UI.MountAPI].
+func (u *UI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_settings", u.appearance.handleAPISettingsCRUD)
+	mux.HandleFunc("/api/v1/_palette", u.appearance.handleAPIPaletteCRUD)
+	mux.HandleFunc("/api/v1/_theme/logo", u.appearance.handleAPIThemeLogo)
+	mux.HandleFunc("/api/v1/_theme/export", u.appearance.handleAPIThemeExport)
+	mux.HandleFunc("/api/v1/_theme/import", u.appearance.handleAPIThemeImport)
+	for _, r := range u.routes {
+		mux.Handle(r.Pattern, r.Handler)
+	}
+}
+
 // Root is the SPA catch-all: the shell for a client route, a file otherwise.
 func (u *UI) Root() http.Handler { return u.root }
 
@@ -97,6 +114,27 @@ func (u *UI) Root() http.Handler { return u.root }
 // when the build has none.
 func (u *UI) EditorBundle() (js, css []byte) {
 	return editorAsset("rela-editor.js"), editorAsset("rela-editor.css")
+}
+
+// checkHost reports the first field of h that [New] requires and h lacks.
+func checkHost(h httpapi.UIHost) error {
+	l, e := h.Look, h.Edit
+	for _, f := range []struct {
+		name    string
+		missing bool
+	}{
+		{"Files", h.Files == nil}, {"State", h.State == nil},
+		{"Look.Logo", l.Logo == nil}, {"Look.LogoURL", l.LogoURL == nil},
+		{"Look.UserPalette", l.UserPalette == nil}, {"Look.UserDefaults", l.UserDefaults == nil},
+		{"Edit.PermitsEdit", e.PermitsEdit == nil}, {"Edit.SaveLogo", e.SaveLogo == nil},
+		{"Edit.DeleteLogo", e.DeleteLogo == nil}, {"Edit.SavePalette", e.SavePalette == nil},
+		{"Edit.SaveDefaults", e.SaveDefaults == nil},
+	} {
+		if f.missing {
+			return fmt.Errorf("dataentry.New: UIHost.%s is required", f.name)
+		}
+	}
+	return nil
 }
 
 func editorAsset(name string) []byte {
