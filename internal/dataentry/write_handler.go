@@ -1042,10 +1042,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 			Rows:            req.Rows,
 			ExpectedVersion: string(store.VersionOf(entity)),
 		}
-		if unpinnedRows(req.Properties, req.PropertiesUnset, req.Content, req.Rows,
-			req.Relations.Modern != nil || req.Preconditions != nil || r.Header.Get("If-Match") != "") {
-			patch.ExpectedVersion = ""
-		}
+		patch.ExpectedVersion = rowsPatchVersion(r, patch, req.Relations.Modern != nil, req.Preconditions != nil)
 		stateRef := entityPkg.FormatStateRef(entity.ID, entity.Face)
 		updateResult, err := patchJoined(r.Context(), h, grant, stateRef, patch, joined)
 		if err != nil {
@@ -1913,6 +1910,16 @@ func withRowProps(props map[string]any, rows map[string][]entityPkg.RowOp, e *en
 		out[name] = e.Properties[name]
 	}
 	return out
+}
+
+// rowsPatchVersion returns the version patch is pinned to: none for an
+// [unpinnedRows] patch, else patch's own.
+func rowsPatchVersion(r *http.Request, patch entityPkg.Patch, relations, preconditions bool) string {
+	pinned := relations || preconditions || r.Header.Get("If-Match") != ""
+	if unpinnedRows(patch.Properties, patch.MetaUnset, patch.Content, patch.Rows, pinned) {
+		return ""
+	}
+	return patch.ExpectedVersion
 }
 
 // unpinnedRows reports whether an update changes the entity only through row
