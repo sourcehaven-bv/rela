@@ -204,7 +204,7 @@ your session id or `"$(hostname)-$$"`:
   `Request` rather than clearing a ctx flag. In tests, bind with
   `acltest.Bind`, `acltest.BindVerified` or `acltest.RequestFor`.
 - **Aggregates computed over the graph gate BEFORE they fold.** The gantt
-  endpoint (`internal/dataentry/gantt_handler.go`, TKT-MW28U5) pins the pattern:
+  endpoint (`internal/httpapi/gantt_handler.go`, TKT-MW28U5) pins the pattern:
   row-gate the node set, redact each entity ONCE, then run the roll-up fold,
   then compute caps/`truncated` — all on the filtered tree. The `_views`
   pipeline's traverse-raw-then-redact-on-the-way-out order is safe for flat
@@ -329,7 +329,7 @@ your session id or `"$(hostname)-$$"`:
   through `entitymanager.Manager`; do not write to `store.Store` directly from a
   write path.
 - **Data-entry API + `_actions` affordances + write-validation policy** →
-  `internal/dataentry/AGENTS.md`.
+  `internal/httpapi/AGENTS.md`.
 - **Vue SPA build/test/architecture** → `frontend/AGENTS.md`.
 - **E2E tests** → `e2e/tests/AGENTS.md`.
 
@@ -390,7 +390,7 @@ state. `entitymanager` is the "human intent" write path that runs automations
 and validation on top of the store.
 
 Write-path rules — validation policy (400/422/200-with-warnings), the audit log,
-and ACL — live in the nested files `internal/dataentry/AGENTS.md` and
+and ACL — live in the nested files `internal/httpapi/AGENTS.md` and
 `internal/entitymanager/AGENTS.md`.
 
 ### Packages
@@ -431,7 +431,7 @@ Subsystems (see each package's doc comment for details):
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `internal/cli`              | Cobra commands                                                                                             |
 | `internal/mcp`              | MCP server over stdio — tools, resources, prompts, watcher                                                 |
-| `internal/dataentry`        | Data entry web app (Go API + Vue 3 SPA in `frontend/`)                                                     |
+| `internal/httpapi`        | Data entry web app (Go API + Vue 3 SPA in `frontend/`)                                                     |
 | `internal/scheduler`        | Sequential Lua script scheduler (`rela scheduler`)                                                         |
 | `internal/lua`              | Lua runtime + bindings (`ReadDeps`, `WriteDeps`)                                                           |
 | `internal/script`           | Script execution helpers that wrap `lua` with project context                                              |

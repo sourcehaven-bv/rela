@@ -35,7 +35,7 @@ interface AbstractType {
   properties: Record<string, PropertyDef>
 }
 
-// WorldInfo mirrors v1.World. See internal/dataentry/schemaworlds.go.
+// WorldInfo mirrors v1.World. See internal/httpapi/schemaworlds.go.
 export interface WorldInfo {
   // The operator's display name for the world (`label:`). Absent means the
   // name is shown. The name stays the address (`?world=`).

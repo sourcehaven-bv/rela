@@ -11,7 +11,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/idporg"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 	"github.com/Sourcehaven-BV/rela/internal/tenanthost"
@@ -252,10 +252,10 @@ func TestBuildCommandAuthorizer_TenantMode(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if authz != dataentry.TenantModeCommandAuthorizer() {
+	if authz != httpapi.TenantModeCommandAuthorizer() {
 		t.Fatalf("authorizer = %T; want the tenant-mode one", authz)
 	}
-	if authz.Authorize(context.Background(), dataentry.CommandConfig{Script: "true"}) {
+	if authz.Authorize(context.Background(), httpapi.CommandConfig{Script: "true"}) {
 		t.Error("tenant mode authorized a command")
 	}
 }

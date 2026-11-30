@@ -102,7 +102,7 @@ var validSortDirections = map[string]bool{
 // DisplayNested is the section display mode that renders a two-level
 // parent→child tree.
 //
-// Exported because internal/dataentry matches on it when building the section,
+// Exported because internal/httpapi matches on it when building the section,
 // and one wire value should not be spelled twice across a package boundary.
 const DisplayNested = "nested"
 
@@ -1290,7 +1290,7 @@ func validateEntityViews(cfg *Config, meta *metamodel.Metamodel) []string {
 
 // validateExportRenderShape validates an `export_render:` script path's shape.
 // Shape only — whether the file exists on disk is checked at app construction,
-// which is where the project root is known (see dataentry.NewApp).
+// which is where the project root is known (see httpapi.NewApp).
 //
 // Shared by the list and view overrides so the two cannot fail differently:
 // before this, a typo'd list path failed here while the identical typo on a
@@ -2230,7 +2230,7 @@ func nestedOnlyKeyErr(viewID string, i int, key, display string) string {
 //     yields rows with no children at all — an empty tree, not an error.
 //   - `recursive: true` on the rule that collected the children. The recursive
 //     walk reports ids level by level without retaining which node each came
-//     from (see viewResult.Parents in internal/dataentry), so the section would
+//     from (see viewResult.Parents in internal/httpapi), so the section would
 //     render flat with every child under no parent.
 func validateNestedSection(
 	viewID string, i int, s ViewSection, view ViewConfig, collections map[string]string,

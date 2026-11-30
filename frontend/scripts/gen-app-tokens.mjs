@@ -2,7 +2,7 @@
 /**
  * Generates `src/styles/tokens.css` — the colour palette served to custom-app
  * iframes as `_rela.css`, and embedded byte-for-byte in the Go binary as
- * `internal/dataentry/apps_tokens.css`.
+ * `internal/httpapi/apps_tokens.css`.
  *
  * ## Why this is generated rather than written
  *
@@ -46,7 +46,7 @@ const HEADER = `/*
  * copied and why.
  *
  * This is the COLOUR contract served to custom-app iframes as \`_rela.css\`,
- * and embedded in the Go binary as \`internal/dataentry/apps_tokens.css\`
+ * and embedded in the Go binary as \`internal/httpapi/apps_tokens.css\`
  * (pinned byte-for-byte by \`TestAppTokensCSSInSyncWithFrontend\`). Spacing,
  * radius and typography are deliberately not here.
  */

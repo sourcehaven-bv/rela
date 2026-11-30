@@ -137,7 +137,7 @@ async function mountBoard(
 // proof that incoming card fields work; it assumes the ODHV2D wire contract.
 // The server side of that contract is pinned by the Go test
 // `TestListEndpoint_IncomingEdge_InverseKey_ODHV2DContract` in
-// internal/dataentry, which skips until ODHV2D lands.
+// internal/httpapi, which skips until ODHV2D lands.
 describe('KanbanView card relation fields (assumes TKT-ODHV2D wire contract)', () => {
   it('renders an outgoing relation target title resolved from included', async () => {
     const ticket = makeTicket('T-1')
