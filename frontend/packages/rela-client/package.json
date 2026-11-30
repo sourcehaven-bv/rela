@@ -1,0 +1,40 @@
+{
+  "name": "@rela/client",
+  "version": "0.1.0",
+  "description": "TypeScript client for the rela REST API with pluggable auth",
+  "license": "AGPL-3.0-only",
+  "type": "module",
+  "files": [
+    "dist",
+    "bin"
+  ],
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    }
+  },
+  "bin": {
+    "rela-client": "./bin/rela-client.mjs"
+  },
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "build": "rm -rf dist && tsc -p tsconfig.build.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run src",
+    "contract": "node bin/rela-client.mjs gen --url \"$RELA_CONTRACT_URL\" --out contract/rela-api.d.ts && tsc -p tsconfig.contract.json --noEmit && vitest run contract"
+  },
+  "peerDependencies": {
+    "openapi-typescript": "^7.0.0"
+  },
+  "peerDependenciesMeta": {
+    "openapi-typescript": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "openapi-typescript": "^7.13.0"
+  }
+}
