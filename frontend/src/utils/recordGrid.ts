@@ -7,6 +7,11 @@ export function weekStart(d: Date): string {
   return day.toISOString().slice(0, 10)
 }
 
+/** Today's calendar date where the user is, as a UTC midnight. */
+export function localToday(now = new Date()): Date {
+  return new Date(Date.UTC(now.getFullYear(), now.getMonth(), now.getDate()))
+}
+
 /** The date `n` days after `date`, both `YYYY-MM-DD`. */
 export function addDays(date: string, n: number): string {
   const d = new Date(`${date}T00:00:00Z`)

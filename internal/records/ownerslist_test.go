@@ -2,6 +2,7 @@ package records_test
 
 import (
 	"context"
+	"strconv"
 	"testing"
 	"time"
 
@@ -49,7 +50,11 @@ func TestListOwners_RefusesNoOrTooManyOwners(t *testing.T) {
 	ctx := context.Background()
 	_, err := s.ListOwners(ctx, "reading", nil, time.Time{}, time.Time{})
 	require.ErrorIs(t, err, records.ErrInvalid)
-	_, err = s.ListOwners(ctx, "reading", make([]string, records.MaxBatchOwners+1), time.Time{}, time.Time{})
+	many := make([]string, records.MaxBatchOwners+1)
+	for i := range many {
+		many[i] = "SITE-" + strconv.Itoa(i)
+	}
+	_, err = s.ListOwners(ctx, "reading", many, time.Time{}, time.Time{})
 	require.ErrorIs(t, err, records.ErrInvalid)
 }
 
@@ -91,7 +96,7 @@ func TestListOwners_OneStoreReadPerPageAndTruncates(t *testing.T) {
 			Fields: map[string]any{"kwh": "1"}})
 	}
 	for start := 0; start < len(in); start += records.MaxPage {
-		_, err := s.Append(ctx, "reading", in[start:min(start+records.MaxPage, len(in))])
+		_, err = s.Append(ctx, "reading", in[start:min(start+records.MaxPage, len(in))])
 		require.NoError(t, err)
 	}
 

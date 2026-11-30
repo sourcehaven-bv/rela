@@ -1774,7 +1774,7 @@
     "previousWeek": "Vorige week",
     "nextWeek": "Volgende week",
     "range": "{from} tot {to}",
-    "truncated": "Niet alle regels getoond",
+    "truncated": "Niet alle rijen getoond; het rooster is alleen-lezen",
     "noValue": "(geen)",
     "empty": "Nog niets te tonen.",
     "addRow": "Regel toevoegen",
@@ -1784,6 +1784,9 @@
       "invalid": "Typ een getal."
     },
     "conflict": "Iemand anders heeft deze cel gewijzigd in {value}. Enter slaat je eigen waarde op; Escape neemt die van de ander over.",
-    "theirs": "Nu: {value}"
+    "theirs": "Nu: {value}",
+    "previousOwners": "Vorige eigenaren",
+    "nextOwners": "Volgende eigenaren",
+    "ownerRange": "Eigenaren {from} tot {to} van {total}"
   }
 }

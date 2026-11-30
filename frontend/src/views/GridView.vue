@@ -6,8 +6,10 @@
  * A cell sums the value field of its rows. Saving a cell appends a row, changes
  * its one row with the revision it read, or deletes it when cleared. A cell
  * with several rows is read-only. The server checks every write. A save that
- * meets a newer revision (409) re-reads the cell and shows the other value:
- * Enter saves the typed value over it, Escape takes it.
+ * meets a newer revision (409), or an append into a cell that the server says
+ * is no longer empty, re-reads the cell and shows the other value: Enter
+ * saves the typed value over it, Escape takes it. Owners are shown 100 at a
+ * time, the batch read's cap. A truncated week is read-only.
  */
 import { computed, nextTick, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
@@ -34,6 +36,7 @@ import {
   cellKey,
   foldCells,
   formatSum,
+  localToday,
   parsePaste,
   planEdit,
   serialByKey,
@@ -44,6 +47,7 @@ import {
 } from '@/utils/recordGrid'
 
 const props = defineProps<{ id: string }>()
+const OWNER_PAGE = 100
 const { t } = useI18n()
 const schemaStore = useSchemaStore()
 
@@ -53,7 +57,8 @@ usePageTitle(() => config.value?.title || props.id)
 const recordType = ref<RecordTypeInfo | null>(null)
 const owners = ref<Entity[]>([])
 const owner = ref('')
-const monday = ref(weekStart(new Date()))
+const ownerPage = ref(0)
+const monday = ref(weekStart(localToday()))
 const rows = ref<RecordRow[]>([])
 const truncated = ref(false)
 const error = ref('')
@@ -67,6 +72,10 @@ const cellState = ref<
 >({})
 
 const days = computed(() => weekDays(monday.value))
+const pageOwners = computed(() =>
+  owners.value.slice(ownerPage.value * OWNER_PAGE, (ownerPage.value + 1) * OWNER_PAGE)
+)
+const ownerPages = computed(() => Math.ceil(owners.value.length / OWNER_PAGE))
 const byRowField = computed(() => !!config.value?.row_field)
 const rowField = computed(() => recordType.value?.fields?.[config.value?.row_field ?? ''])
 const valueScale = computed(() => recordType.value?.fields?.[config.value?.value ?? '']?.scale ?? 2)
@@ -75,6 +84,7 @@ async function loadSetup() {
   const cfg = config.value
   if (!cfg) return
   error.value = ''
+  ownerPage.value = 0
   try {
     const types = await getRecordTypes()
     recordType.value = types.find((x) => x.key === cfg.records) ?? null
@@ -91,7 +101,11 @@ async function loadSetup() {
 let loadSeq = 0
 async function loadRows() {
   const cfg = config.value
-  const ids = byRowField.value ? (owner.value ? [owner.value] : []) : owners.value.map((o) => o.id)
+  const ids = byRowField.value
+    ? owner.value
+      ? [owner.value]
+      : []
+    : pageOwners.value.map((o) => o.id)
   if (!cfg || ids.length === 0) {
     rows.value = []
     return
@@ -106,6 +120,7 @@ async function loadRows() {
       `${addDays(monday.value, 7)}T00:00:00Z`
     )
     if (seq !== loadSeq) return
+    error.value = ''
     rows.value = res.records
     truncated.value = !!res.truncated
     drafts.value = {}
@@ -122,7 +137,7 @@ watch(
   () => void loadSetup().then(loadRows),
   { immediate: true }
 )
-watch([monday, owner], () => {
+watch([monday, owner, ownerPage], () => {
   extraRowKeys.value = []
   void loadRows()
 })
@@ -143,7 +158,7 @@ interface GridRowDef {
 
 const gridRows = computed<GridRowDef[]>(() => {
   if (!byRowField.value)
-    return owners.value.map((o) => ({ key: o.id, label: entityDisplayTitle(o) }))
+    return pageOwners.value.map((o) => ({ key: o.id, label: entityDisplayTitle(o) }))
   const keys = new Set<string>(rowField.value?.values ?? [])
   for (const r of rows.value) {
     const k = rowKeyOf(r)
@@ -185,9 +200,8 @@ function dayTotal(date: string): string {
 }
 const grandTotal = computed(() =>
   formatSum(
-    rows.value.reduce(
-      (s, r) =>
-        rowKeyOf(r) === undefined ? s : s + Number(r.fields[config.value?.value ?? ''] ?? 0),
+    gridRows.value.reduce(
+      (s, r) => days.value.reduce((t2, dt) => t2 + (cellAt(r.key, dt)?.sum ?? 0), s),
       0
     ),
     valueScale.value
@@ -201,17 +215,17 @@ function replaceRow(next: RecordRow) {
 const runSerial = serialByKey()
 
 function commit(rowKey: string, date: string): Promise<void> {
-  return runSerial(cellKey(rowKey, date), () => saveCell(rowKey, date))
+  const own = cellOwner(rowKey)
+  return runSerial(cellKey(rowKey, date), () => saveCell(rowKey, date, own))
 }
 
 function cellOwner(rowKey: string): string {
   return byRowField.value ? owner.value : rowKey
 }
 
-async function rereadCell(rowKey: string, date: string): Promise<string> {
+async function rereadCell(rowKey: string, date: string, own: string): Promise<string> {
   const cfg = config.value
   if (!cfg) return ''
-  const own = cellOwner(rowKey)
   const res = await listRecordBatch(
     cfg.records,
     [own],
@@ -222,10 +236,18 @@ async function rereadCell(rowKey: string, date: string): Promise<string> {
   return formatSum(cellAt(rowKey, date)?.sum ?? 0, valueScale.value)
 }
 
-async function saveCell(rowKey: string, date: string) {
+function markConflict(k: string, theirs: string) {
+  cellState.value[k] = {
+    status: 'conflict',
+    theirs,
+    message: t('grid.conflict', { value: theirs }),
+  }
+}
+
+async function saveCell(rowKey: string, date: string, own: string) {
   const cfg = config.value
   const k = cellKey(rowKey, date)
-  if (!cfg || !(k in drafts.value)) return
+  if (!cfg || truncated.value || !(k in drafts.value)) return
   const typed = drafts.value[k]
   const plan = planEdit(cellAt(rowKey, date), typed)
   if (plan.op === 'none') {
@@ -242,10 +264,12 @@ async function saveCell(rowKey: string, date: string) {
   cellState.value[k] = { status: 'saving' }
   try {
     if (plan.op === 'append') {
+      const theirs = await rereadCell(rowKey, date, own)
+      if (cellAt(rowKey, date)?.rows.length) return markConflict(k, theirs)
       const fields: Record<string, unknown> = { [cfg.value]: plan.value }
       if (cfg.row_field && rowKey !== '') fields[cfg.row_field] = rowKey
       const created = await appendRecord(cfg.records, {
-        owner: cellOwner(rowKey),
+        owner: own,
         ts: `${date}T00:00:00Z`,
         fields,
       })
@@ -268,12 +292,7 @@ async function saveCell(rowKey: string, date: string) {
       return
     }
     try {
-      const theirs = (await rereadCell(rowKey, date)) || '0'
-      cellState.value[k] = {
-        status: 'conflict',
-        theirs,
-        message: t('grid.conflict', { value: theirs }),
-      }
+      markConflict(k, (await rereadCell(rowKey, date, own)) || '0')
     } catch (e2) {
       cellState.value[k] = { status: 'error', message: getErrorMessage(e2) }
     }
@@ -296,8 +315,8 @@ function focusCell(r: number, c: number) {
 
 function onKeydown(r: number, c: number, ev: KeyboardEvent) {
   const el = ev.target as HTMLInputElement
-  const atStart = el.selectionStart === 0 && el.selectionEnd === 0
-  const atEnd = el.selectionStart === el.value.length
+  const atStart = el.selectionStart === 0
+  const atEnd = el.selectionEnd === el.value.length
   const move: Record<string, [number, number] | undefined> = {
     ArrowUp: [r - 1, c],
     ArrowDown: [r + 1, c],
@@ -361,7 +380,7 @@ function dayLabel(date: string): string {
         <RlButton size="sm" @click="monday = addDays(monday, -7)">{{
           t('grid.previousWeek')
         }}</RlButton>
-        <RlButton size="sm" @click="monday = weekStart(new Date())">{{
+        <RlButton size="sm" @click="monday = weekStart(localToday())">{{
           t('grid.thisWeek')
         }}</RlButton>
         <RlButton size="sm" @click="monday = addDays(monday, 7)">{{ t('grid.nextWeek') }}</RlButton>
@@ -376,6 +395,21 @@ function dayLabel(date: string): string {
         </select>
       </label>
       <span v-if="truncated" class="grid-flag">{{ t('grid.truncated') }}</span>
+      <div v-if="!byRowField && ownerPages > 1" class="grid-week">
+        <RlButton size="sm" :disabled="ownerPage === 0" @click="ownerPage--">{{
+          t('grid.previousOwners')
+        }}</RlButton>
+        <span class="grid-range">{{
+          t('grid.ownerRange', {
+            from: ownerPage * OWNER_PAGE + 1,
+            to: ownerPage * OWNER_PAGE + pageOwners.length,
+            total: owners.length,
+          })
+        }}</span>
+        <RlButton size="sm" :disabled="ownerPage >= ownerPages - 1" @click="ownerPage++">{{
+          t('grid.nextOwners')
+        }}</RlButton>
+      </div>
     </div>
 
     <div v-if="!config" class="grid-error">{{ t('grid.unknown') }}</div>
@@ -405,7 +439,7 @@ function dayLabel(date: string): string {
               :data-r="r"
               :data-c="c"
               :value="shown(row.key, dt)"
-              :readonly="(cellAt(row.key, dt)?.rows.length ?? 0) > 1"
+              :readonly="truncated || (cellAt(row.key, dt)?.rows.length ?? 0) > 1"
               :title="cellTitle(row.key, dt)"
               :aria-label="`${row.label} ${dayLabel(dt)}`"
               inputmode="decimal"
@@ -447,99 +481,4 @@ function dayLabel(date: string): string {
   </div>
 </template>
 
-<style scoped>
-.grid-view {
-  padding: 1rem 1.25rem;
-}
-.grid-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.75rem 1.25rem;
-  margin-bottom: 0.75rem;
-}
-.grid-head h1 {
-  font-size: 1.25rem;
-  margin: 0;
-}
-.grid-week,
-.grid-owner {
-  display: flex;
-  align-items: center;
-  gap: 0.375rem;
-}
-.grid-range {
-  color: var(--rl-color-text-muted);
-}
-.grid-flag {
-  color: var(--rl-color-warning, var(--rl-color-text-muted));
-}
-.grid-error {
-  color: var(--rl-color-danger);
-  padding: 1rem;
-}
-.grid-table {
-  border-collapse: collapse;
-  font-variant-numeric: tabular-nums;
-}
-.grid-table th,
-.grid-table td {
-  border: 1px solid var(--rl-color-border);
-  padding: 0;
-}
-.grid-table th {
-  padding: 0.375rem 0.625rem;
-  text-align: left;
-  font-weight: 600;
-  white-space: nowrap;
-}
-.grid-table .num {
-  text-align: right;
-  min-width: 5.5rem;
-}
-.grid-table td.total {
-  padding: 0.375rem 0.625rem;
-  color: var(--rl-color-text-muted);
-  font-weight: 600;
-}
-.grid-table input {
-  width: 100%;
-  box-sizing: border-box;
-  border: 0;
-  padding: 0.375rem 0.625rem;
-  background: transparent;
-  color: inherit;
-  font: inherit;
-  text-align: right;
-}
-.grid-table input:focus {
-  outline: 2px solid var(--rl-color-primary);
-  outline-offset: -2px;
-}
-.grid-table input[readonly] {
-  color: var(--rl-color-text-muted);
-  cursor: not-allowed;
-}
-.grid-table td.saving {
-  opacity: 0.6;
-}
-.grid-table td.error,
-.grid-table td.conflict {
-  box-shadow: inset 0 0 0 2px var(--rl-color-danger);
-}
-.grid-theirs {
-  display: block;
-  padding: 0 0.625rem 0.25rem;
-  font-size: 0.75rem;
-  color: var(--rl-color-danger);
-}
-.grid-empty {
-  padding: 1rem;
-  color: var(--rl-color-text-muted);
-}
-.grid-add {
-  display: flex;
-  gap: 0.5rem;
-  margin-top: 0.75rem;
-}
-</style>
+<style scoped src="./GridView.css"></style>

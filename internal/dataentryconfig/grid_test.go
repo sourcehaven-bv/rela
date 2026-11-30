@@ -34,6 +34,18 @@ records:
       project: { type: string }
       kind: { type: enum, values: [work, leave] }
       day: { type: date }
+  teamed:
+    owner: person
+    mutable: true
+    fields:
+      hours: { type: decimal }
+      team: { type: string, required: true }
+  strict:
+    owner: person
+    mutable: true
+    fields:
+      hours: { type: decimal }
+      note: { type: string, required: true }
   log:
     owner: person
     fields:
@@ -50,6 +62,8 @@ func TestValidateGrids(t *testing.T) {
 		want   string
 	}{
 		{"valid", func(*Grid) {}, ""},
+		{"other required field", func(g *Grid) { g.Records = "strict" }, `requires field "note"`},
+		{"required row field", func(g *Grid) { g.Records, g.RowField = "teamed", "team" }, `row_field "team" is required`},
 		{"string row field", func(g *Grid) { g.RowField = "project" }, ""},
 		{"enum row field", func(g *Grid) { g.RowField = "kind" }, ""},
 		{"unknown record type", func(g *Grid) { g.Records = "nope" }, `unknown record type "nope"`},

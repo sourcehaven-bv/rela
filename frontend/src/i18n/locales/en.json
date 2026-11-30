@@ -1774,7 +1774,7 @@
     "previousWeek": "Previous week",
     "nextWeek": "Next week",
     "range": "{from} to {to}",
-    "truncated": "Not all rows shown",
+    "truncated": "Not all rows shown; the grid is read-only",
     "noValue": "(none)",
     "empty": "Nothing to show yet.",
     "addRow": "Add row",
@@ -1784,6 +1784,9 @@
       "invalid": "Type a number."
     },
     "conflict": "Someone else changed this cell to {value}. Enter saves your value over it; Escape takes theirs.",
-    "theirs": "Now: {value}"
+    "theirs": "Now: {value}",
+    "previousOwners": "Previous owners",
+    "nextOwners": "Next owners",
+    "ownerRange": "Owners {from} to {to} of {total}"
   }
 }

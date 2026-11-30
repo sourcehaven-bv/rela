@@ -27,7 +27,7 @@ function hoursRow(id: string, hours: string, revision: number): RecordRow {
   return { id, type: 'hours', owner: 'P-1', ts: `${MONDAY}T00:00:00Z`, revision, fields: { hours } }
 }
 
-async function mountGrid(stored: RecordRow[]) {
+async function mountGrid(stored: RecordRow[], people = [{ id: 'P-1', name: 'Ann' }]) {
   const schema = useSchemaStore()
   schema.grids.set('week', { records: 'hours', value: 'hours', owners: 'people' } as never)
   schema.lists.set('people', { entity: 'person', title: 'People', columns: [] } as never)
@@ -35,7 +35,12 @@ async function mountGrid(stored: RecordRow[]) {
     { key: 'hours', mutable: true, fields: { hours: { type: 'decimal', scale: 2 } } },
   ])
   api.listAllEntities.mockResolvedValue({
-    data: [{ id: 'P-1', type: 'person', properties: { name: 'Ann' }, relations: {} }],
+    data: people.map((p) => ({
+      id: p.id,
+      type: 'person',
+      properties: { name: p.name },
+      relations: {},
+    })),
   })
   api.listRecordBatch.mockResolvedValue({ records: stored })
   const wrapper = mount(GridView, {
@@ -132,5 +137,60 @@ describe('GridView conflicts', () => {
     await mondayCell(wrapper).trigger('keydown', { key: 'Escape' })
     expect((mondayCell(wrapper).element as HTMLInputElement).value).toBe('5')
     expect(wrapper.find('[data-testid="grid-theirs"]').exists()).toBe(false)
+  })
+})
+
+describe('GridView appends', () => {
+  it('does not append into a cell someone else filled since the load', async () => {
+    const wrapper = await mountGrid([])
+    api.listRecordBatch.mockResolvedValueOnce({ records: [hoursRow('r9', '8', 0)] })
+    const cell = mondayCell(wrapper)
+    await cell.setValue('8')
+    await cell.trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    expect(api.appendRecord).not.toHaveBeenCalled()
+    expect(wrapper.get('[data-testid="grid-theirs"]').text()).toContain('8')
+  })
+})
+
+describe('GridView loads', () => {
+  it('shows owners a hundred at a time, within the batch cap', async () => {
+    const people = Array.from({ length: 150 }, (_, i) => ({ id: `P-${i}`, name: `N${i}` }))
+    const wrapper = await mountGrid([], people)
+    expect(api.listRecordBatch.mock.lastCall?.[1]).toHaveLength(100)
+    expect(wrapper.findAll('tbody tr')).toHaveLength(100)
+    const next = wrapper.findAll('button').find((b) => b.text() === 'Next owners')
+    await next?.trigger('click')
+    await flushPromises()
+    expect(api.listRecordBatch.mock.lastCall?.[1]).toEqual(people.slice(100).map((p) => p.id))
+    expect(wrapper.findAll('tbody tr')).toHaveLength(50)
+  })
+
+  it('clears a failed load once a later one succeeds', async () => {
+    const wrapper = await mountGrid([])
+    api.listRecordBatch.mockRejectedValueOnce(new Error('bad gateway'))
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Next week')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('table').exists()).toBe(false)
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Previous week')
+      ?.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('table').exists()).toBe(true)
+  })
+
+  it('makes a truncated week read-only', async () => {
+    const wrapper = await mountGrid([])
+    api.listRecordBatch.mockResolvedValue({ records: [], truncated: true })
+    await wrapper
+      .findAll('button')
+      .find((b) => b.text() === 'Next week')
+      ?.trigger('click')
+    await flushPromises()
+    expect(mondayCell(wrapper).attributes('readonly')).toBeDefined()
   })
 })

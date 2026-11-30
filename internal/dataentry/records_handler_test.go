@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -269,6 +270,12 @@ func TestRecordsHandler_Batch(t *testing.T) {
 	require.Len(t, body.Records, 2)
 
 	require.Equal(t, http.StatusBadRequest, serveRecords(h, http.MethodGet, recordsPath+"/posting/_batch", "").Code)
+	var tooMany strings.Builder
+	for i := range records.MaxBatchOwners + 1 {
+		tooMany.WriteString("&owner=X" + strconv.Itoa(i))
+	}
+	require.Equal(t, http.StatusBadRequest,
+		serveRecords(h, http.MethodGet, recordsPath+"/posting/_batch?"+tooMany.String()[1:], "").Code)
 	require.Equal(t, http.StatusMethodNotAllowed,
 		serveRecords(h, http.MethodPost, recordsPath+"/posting/_batch?owner=ACC-1", "").Code)
 }

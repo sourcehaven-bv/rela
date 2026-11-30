@@ -58,6 +58,13 @@ func validateGrids(cfg *Config, meta *metamodel.Metamodel) []string {
 			p, ok := d.Fields[g.RowField]
 			if !ok || !isTextOrEnum(meta, p) {
 				bad("row_field %q is not a string or enum field of %s", g.RowField, g.Records)
+			} else if p.Required {
+				bad("row_field %q is required; a cell in the no-value row could not be saved", g.RowField)
+			}
+		}
+		for _, f := range slices.Sorted(maps.Keys(d.Fields)) {
+			if d.Fields[f].Required && f != g.Value && f != g.RowField {
+				bad("%s requires field %q, which a grid cell cannot fill", g.Records, f)
 			}
 		}
 	}

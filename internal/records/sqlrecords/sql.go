@@ -135,7 +135,7 @@ func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, er
 	if err != nil {
 		return records.Page{}, err
 	}
-	if err := records.CheckOwners(q); err != nil {
+	if err = records.CheckOwners(q); err != nil {
 		return records.Page{}, err
 	}
 	where := []string{"type = ?"}

@@ -9696,9 +9696,11 @@ You need to be able to change the owner, and the record type's
 ### When someone else changed a cell
 
 Each row carries a revision. When someone else changed or deleted a row after
-you loaded the week, your save is refused. The grid then reads that cell again,
-shows the other value under it, and keeps what you typed. Press Enter to save
-your value over theirs, or Escape to keep theirs.
+you loaded the week, your save is refused. Before it fills an empty cell, the
+grid also reads that cell again; if someone has filled it in the meantime, it
+does not add a second row. In both cases the grid shows the other value under
+the cell and keeps what you typed. Press Enter to save your value over theirs,
+or Escape to keep theirs.
 
 The grid does not refresh by itself when someone else changes the data;
 reload the page to see their changes.
@@ -9713,15 +9715,19 @@ reload the page to see their changes.
 | `owners` | string | A list whose entity type owns the record type. Required |
 | `row_field` | string | A string or enum field of the record type; see above |
 
-The configuration is checked when it loads. An unknown record type, list or
-field, a record type that is not mutable, or an owners list of another entity
-type is an error.
+The configuration is checked when it loads. These are errors: an unknown
+record type, list or field; a record type that is not mutable; an owners list
+of another entity type; and a required field other than `value`, since a cell
+could not fill it. A required `row_field` is an error too, because a cell in
+the row for no value could not be saved.
 
 ### Limits
 
 - Days are UTC dates. A row belongs to the day of its timestamp in UTC.
-- A week reads at most 100 owners and 5,000 rows. A grid with more shows a
-  warning that not all rows are shown.
+- Without `row_field`, the grid shows 100 owners at a time, with buttons to
+  page through the rest.
+- A week reads at most 5,000 rows. When it has more, the grid shows a warning
+  and is read-only, because a cell might hide rows it did not load.
 - Owners you cannot read are left out.
 
 ## Commands
