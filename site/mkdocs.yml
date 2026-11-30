@@ -2,6 +2,8 @@ site_name: rela
 site_description: A schema-driven entity graph on top of markdown.
 repo_url: https://github.com/sourcehaven-bv/rela
 edit_uri: ""
+hooks:
+  - hooks.py
 docs_dir: ../docs
 site_dir: ../build/site
 use_directory_urls: true
@@ -15,6 +17,9 @@ theme:
 
 watch:
   - theme
+
+hooks:
+  - hooks/changelog.py
 
 plugins:
   - search
@@ -48,6 +53,7 @@ nav:
       - Getting started: getting-started.md
       - Concepts: concepts.md
       - Best practices: best-practices.md
+      - Changelog: changelog.md
   - Tutorials:
       - Vinyl record collection: tutorials/record-collection-tutorial.md
       - Project management: tutorials/project-management-tutorial.md
@@ -68,10 +74,12 @@ nav:
       - MCP server: mcp-server.md
       - CLI reference: cli-reference.md
       - Call the API from the shell (restish): restish.md
+      - Typed TypeScript client: typescript-client.md
   - Collaborate:
       - Realtime channels: realtime.md
       - Comments: comments.md
   - Automate:
+      - Hooks: hooks.md
       - Lua scripting: lua-scripting.md
       - Scheduled tasks: scheduled-tasks.md
       - Spelling and style checks: checkers.md

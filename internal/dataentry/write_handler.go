@@ -769,7 +769,7 @@ func validationFieldErrors(invalid *entitymanager.ValidationError) []v1.FieldErr
 	for _, e := range invalid.Errors {
 		pointer := ""
 		if e.Property != "" {
-			pointer = "/properties/" + jsonPointerEscape(e.Property)
+			pointer = "/properties/" + jsonPointerEscape(e.Property) + e.RowPointer()
 		}
 		out = append(out, v1.FieldError{
 			Source:  v1.ErrorSource{Pointer: pointer},

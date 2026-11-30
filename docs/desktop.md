@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/guides/GUIDE-desktop.md. Do not edit directly. -->
 
 # Rela Desktop: Documents, Menus and Notifications
 

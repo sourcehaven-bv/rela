@@ -32,8 +32,8 @@ func TestNavEntryToSidebarItem_Icon(t *testing.T) {
 		{"kanban", dataentryconfig.NavigationEntry{Label: "K", Kanban: "k"}, "kanban"},
 		{"calendar", dataentryconfig.NavigationEntry{Label: "C", Calendar: "c"}, "calendar"},
 		{"dashboard", dataentryconfig.NavigationEntry{Label: "D", Dashboard: dataentryconfig.DefaultDashboard}, "dashboard"},
-		{"search", dataentryconfig.NavigationEntry{Label: "S", Search: true}, "search"},
-		{"settings", dataentryconfig.NavigationEntry{Label: "G", Settings: true}, "settings"},
+		{"search", dataentryconfig.NavigationEntry{Label: "S", AppPages: dataentryconfig.AppPages{Search: true}}, "search"},
+		{"settings", dataentryconfig.NavigationEntry{Label: "G", AppPages: dataentryconfig.AppPages{Settings: true}}, "settings"},
 		{"document", dataentryconfig.NavigationEntry{Label: "Doc", Document: "d"}, "document"},
 		// An action derives a glyph too, since TKT-EG33Y1. It used to derive
 		// none — harmless while icon: could only override, but `icon: none`
@@ -118,8 +118,8 @@ func TestDerivedIconsAreValidNames(t *testing.T) {
 		{Label: "K", Kanban: "k"},
 		{Label: "C", Calendar: "c"},
 		{Label: "D", Dashboard: dataentryconfig.DefaultDashboard},
-		{Label: "S", Search: true},
-		{Label: "G", Settings: true},
+		{Label: "S", AppPages: dataentryconfig.AppPages{Search: true}},
+		{Label: "G", AppPages: dataentryconfig.AppPages{Settings: true}},
 		{Label: "Doc", Document: "d"},
 		{Label: "A", Action: "a"},
 	}

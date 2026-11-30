@@ -1952,7 +1952,7 @@ func TestValidateNavigation_Permission(t *testing.T) {
 			// Kinds with no config object behind them can be gated too — that
 			// is the main reason the field lives on the entry.
 			name:    "permission on a settings entry is valid",
-			nav:     []NavigationEntry{{Label: "Settings", Settings: true, Permission: "admin:settings"}},
+			nav:     []NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, Permission: "admin:settings"}},
 			wantErr: "",
 		},
 		{
@@ -2017,7 +2017,7 @@ func TestValidateNavigation_Open(t *testing.T) {
 		},
 		{
 			"flyout on a non-list entry",
-			[]NavigationEntry{{Label: "Settings", Settings: true, Open: "flyout"}},
+			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, Open: "flyout"}},
 			`navigation "Settings": open: flyout is only supported on a list entry`,
 		},
 		{
@@ -3361,7 +3361,7 @@ func TestValidateNavigation_Status(t *testing.T) {
 		},
 		{
 			"on a non-list entry",
-			[]NavigationEntry{{Label: "Settings", Settings: true, Status: []NavStatusRule{rule("info", "x")}}},
+			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, Status: []NavStatusRule{rule("info", "x")}}},
 			`navigation "Settings": status is only supported on a list or page entry`,
 		},
 		{

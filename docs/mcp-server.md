@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/guides/GUIDE-mcp-server.md. Do not edit directly. -->
 
 # MCP Server
 
@@ -16,15 +16,9 @@ rela mcp
 
 ### MCP Client Setup
 
-**Option 1: the client's `mcp add` command (recommended)**
-
-```bash
-<mcp-client> mcp add rela -s local -- /path/to/rela mcp
-```
-
-This stores the server configuration privately per-user per-project in `the client's per-user configuration`.
-
-**Option 2: `.mcp.json` (for sharing via git)**
+Register rela with your MCP client as a stdio server whose command is `rela`
+with the argument `mcp`. Many clients read a project-level `.mcp.json`, which
+you can share via git:
 
 ```json
 {
@@ -37,13 +31,13 @@ This stores the server configuration privately per-user per-project in `the clie
 }
 ```
 
-Project-scoped servers defined in `.mcp.json` require interactive approval on first use.
+Clients usually ask for approval before they start a project-scoped server for
+the first time.
 
 > **Notes:**
 >
 > - The MCP client launches MCP servers with the project directory as cwd, so `rela mcp` finds
 >   `schema.yaml` automatically — no cwd configuration is needed (or supported).
-> - If both a local server and `.mcp.json` define `rela`, the local server takes priority.
 
 The server communicates over stdio using JSON-RPC. It automatically discovers the project root
 (by finding `schema.yaml`), loads the schema, and syncs the graph from markdown files.

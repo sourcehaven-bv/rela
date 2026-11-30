@@ -350,6 +350,7 @@ var editable = map[File][]string{
 		"nav.page",
 		"nav.pile",
 		"nav.query_scope",
+		"nav.analysis",
 		"nav.search",
 		"nav.settings",
 		"nav.sort.[].**",

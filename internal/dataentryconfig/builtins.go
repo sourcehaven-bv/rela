@@ -147,6 +147,7 @@ func validateBuiltins(b Builtins, name string) []string {
 // each space has its own sidebar, so its rows are configured on the space.
 func validateAllBuiltins(cfg *Config) []string {
 	errs := validateBuiltins(cfg.Builtins, "builtins")
+	errs = append(errs, validatePlacedBuiltins(cfg.Builtins, cfg.Navigation, "builtins")...)
 	if cfg.HasSpaces() && len(cfg.Builtins) > 0 {
 		errs = append(errs, "builtins and spaces are both set: move the top-level builtins into each space "+
 			"(with spaces:, each space has its own builtins:)")
@@ -157,6 +158,62 @@ func validateAllBuiltins(cfg *Config) []string {
 			name = fmt.Sprintf("spaces[%d].builtins", i)
 		}
 		errs = append(errs, validateBuiltins(sp.Builtins, name)...)
+		errs = append(errs, validatePlacedBuiltins(sp.Builtins, sp.Navigation, name)...)
+	}
+	return errs
+}
+
+// PlacedBuiltins returns the built-in rows that entries place in the
+// navigation, at the top level or in a group. The sidebar leaves a placed
+// row out of the pinned band, so it appears once, where the operator put it.
+// Only an entry whose one destination is the row places it.
+func PlacedBuiltins(entries []NavigationEntry) []BuiltinRow {
+	placed := map[string]bool{}
+	mark := func(n NavigationEntry) {
+		if kinds := navEntryDestinations(n); len(kinds) == 1 {
+			placed[kinds[0]] = true
+		}
+	}
+	for _, e := range entries {
+		mark(e)
+		for _, child := range e.Items {
+			mark(child)
+		}
+	}
+	var out []BuiltinRow
+	for _, row := range []BuiltinRow{BuiltinSearch, BuiltinAnalysis} {
+		if placed[string(row)] {
+			out = append(out, row)
+		}
+	}
+	return out
+}
+
+// validatePlacedBuiltins rejects a `builtins:` entry for a row the same
+// tree's navigation places, since that pinned row is never drawn, and a
+// search or analysis entry that also names another destination or a group.
+func validatePlacedBuiltins(b Builtins, nav []NavigationEntry, name string) []string {
+	var errs []string
+	check := func(n NavigationEntry, where string) {
+		kinds := navEntryDestinations(n)
+		if len(kinds) > 1 && (n.Search || n.Analysis) {
+			errs = append(errs, fmt.Sprintf("%s %q: search and analysis cannot be combined with %s",
+				where, n.Label+n.Group, strings.Join(kinds, ", ")))
+		}
+		for _, row := range []BuiltinRow{BuiltinSearch, BuiltinAnalysis} {
+			if _, ok := b[row]; ok && len(kinds) == 1 && kinds[0] == string(row) {
+				errs = append(errs, fmt.Sprintf("%s.%s: %s %q places this row, so it is not pinned and "+
+					"the builtins entry has no effect (remove it; set permission on the navigation entry "+
+					"to limit who sees it)", name, row, where, n.Label))
+			}
+		}
+	}
+	navName := strings.Replace(name, "builtins", "navigation", 1)
+	for i, e := range nav {
+		check(e, fmt.Sprintf("%s[%d]", navName, i))
+		for j, child := range e.Items {
+			check(child, fmt.Sprintf("%s[%d].items[%d]", navName, i, j))
+		}
 	}
 	return errs
 }

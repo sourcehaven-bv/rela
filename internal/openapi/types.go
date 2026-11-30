@@ -75,6 +75,8 @@ type Parameter struct {
 	In          string  `json:"in"` // "path", "query", "header", "cookie"
 	Description string  `json:"description,omitempty"`
 	Required    bool    `json:"required,omitempty"`
+	Style       string  `json:"style,omitempty"`
+	Explode     bool    `json:"explode,omitempty"`
 	Schema      *Schema `json:"schema,omitempty"`
 }
 

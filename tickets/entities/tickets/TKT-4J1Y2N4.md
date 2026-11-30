@@ -5,7 +5,9 @@ title: 'Rows: editable form widget'
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+started: "2026-11-29"
+completed: "2026-11-29"
+status: done
 ---
 
 ## Description

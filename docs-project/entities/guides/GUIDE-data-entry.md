@@ -6209,8 +6209,9 @@ navigation:
 | `graph`     | bool   | Link to the graph explorer                                     |
 | `document`  | string | Standalone document to open (see [Standalone documents](#standalone-documents)) |
 | `page`      | string | Page to open, with its views as tabs (see [Pages](#pages)) |
-| `search`    | bool   | Link to the search page                                        |
+| `search`    | bool   | Link to the search page; the pinned Search row is then left out |
 | `settings`  | bool   | Link to the settings page                                      |
+| `analysis`  | bool   | Link to the Analysis page; the pinned Analysis row is then left out (see [Built-in sidebar rows](#built-in-sidebar-rows-builtins)) |
 | `action`    | string | Action ID to trigger when clicked (renders as a sidebar button)|
 | `pile`      | string | Name of the user's own pile to open in the flyout (see [A pile in the sidebar](#a-pile-in-the-sidebar)) |
 | `entities`  | string | Entity type whose entities are listed as links; only inside a group (see [Entity lists in a group](#entity-lists-in-a-group)) |
@@ -7064,6 +7065,34 @@ The sidebar endpoint names the rows it leaves out for the current user in
 field is absent when every row is shown. It names the rows with
 `hidden_on_phone: true` in `phone_hidden_builtins`, and the browser leaves them
 out on a phone-sized screen. That field is absent when no row sets it.
+
+### Placing Search and Analysis in the navigation
+
+A navigation entry with `search: true` or `analysis: true` puts that page
+where you want it, at the top level or inside a group. The sidebar then leaves
+the pinned row out, so the page appears once:
+
+```yaml
+navigation:
+  - label: "Tickets"
+    list: tickets
+  - group: "Tools"
+    items:
+      - label: "Search"
+        search: true
+      - label: "Checks"
+        analysis: true
+        permission: admin:read
+```
+
+This applies per navigation: with [spaces](#spaces), a space that places
+Search loses only its own pinned row. A space home does not count as placing
+the row. A `builtins:` entry for a row the same navigation places fails to
+load, because the pinned row is never drawn. An entry that sets `search:` or
+`analysis:` next to another destination, or on a group, also fails to load. To limit who sees the placed
+entry, set `permission:` on it; users without the permission then find the
+page in neither place, though it stays reachable by its address and the `/`
+key still opens Search.
 
 ## Spaces
 

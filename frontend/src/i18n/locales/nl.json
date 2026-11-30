@@ -539,7 +539,6 @@
         "redacted": "niet zichtbaar voor jou",
         "file": "bijgevoegd bestand",
         "externalRef": "koppeling naar een ander systeem",
-        "rows": "rijen van een tabel",
         "stateMachine": "begint bij de beginwaarde",
         "selfLoop": "verwijst naar het origineel; koppel de kopie opnieuw",
         "untypedPeer": "type van het gekoppelde item onbekend"
@@ -758,7 +757,13 @@
       "imageOnly": "Kies een PNG-, JPEG-, GIF- of WebP-afbeelding."
     },
     "rows": {
-      "readOnly": "Bewerk de rijen via de API, MCP of een script",
+      "actions": "Rijacties",
+      "cellLabel": "{field}, rij {n}",
+      "moveUp": "Rij {n} omhoog",
+      "moveDown": "Rij {n} omlaag",
+      "remove": "Rij {n} verwijderen",
+      "add": "Rij toevoegen",
+      "bound": "{n} van {max} rijen",
       "count": "{n} rijen"
     },
     "externalRef": {

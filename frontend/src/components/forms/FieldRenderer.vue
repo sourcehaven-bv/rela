@@ -3,6 +3,7 @@ import { computed } from 'vue'
 import type { FormFieldOrRelation, PropertyDef, AttachmentInfo, TransitionOption } from '@/types'
 import { defaultRegistry, defaultWidgetFor } from '@/widgets/registry'
 import FieldShell from './FieldShell.vue'
+import type { RowIssue } from '@/widgets/types'
 import StatusControl from './StatusControl.vue'
 
 const props = defineProps<{
@@ -36,6 +37,8 @@ const props = defineProps<{
   // file-property create path supplies these.
   stagedFiles?: File[]
   max?: number
+  /** Findings inside a `rows` value, for RowsWidget. */
+  rowIssues?: RowIssue[]
 }>()
 
 const emit = defineEmits<{
@@ -118,6 +121,7 @@ const currentValue = computed(() => (props.value == null ? '' : String(props.val
         :attachments="attachments"
         :staged-files="stagedFiles"
         :max="max"
+        :row-issues="rowIssues"
         :entity-type="entityType"
         :entity-id="entityId"
         @update:model-value="emit('update', $event)"

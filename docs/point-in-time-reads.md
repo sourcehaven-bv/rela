@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/guides/GUIDE-point-in-time-reads.md. Do not edit directly. -->
 
 # How To Read the Data as It Stood on a Date
 

@@ -30,12 +30,12 @@ func TestNavEntryIcon(t *testing.T) {
 		},
 		{
 			"search keeps its derived icon",
-			dataentryconfig.NavigationEntry{Label: "Find", Search: true},
+			dataentryconfig.NavigationEntry{Label: "Find", AppPages: dataentryconfig.AppPages{Search: true}},
 			"search",
 		},
 		{
 			"search can be overridden too",
-			dataentryconfig.NavigationEntry{Label: "Find", Search: true, Icon: "clock"},
+			dataentryconfig.NavigationEntry{Label: "Find", AppPages: dataentryconfig.AppPages{Search: true}, Icon: "clock"},
 			"clock",
 		},
 		{

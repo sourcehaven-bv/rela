@@ -441,9 +441,7 @@ func withSchemaReadOnly(meta *metamodel.Metamodel, e *entityPkg.Entity, v FieldV
 		v.Writable = map[string]bool{}
 	}
 	for name, pd := range def.Properties {
-		if pd.Computed != "" || pd.Rollup != nil || pd.Type == metamodel.PropertyTypeExternalRef ||
-			pd.Type == metamodel.PropertyTypeRows {
-
+		if pd.Computed != "" || pd.Rollup != nil || pd.Type == metamodel.PropertyTypeExternalRef {
 			v.Writable[name] = false
 		}
 	}

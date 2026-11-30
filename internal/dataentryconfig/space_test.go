@@ -126,7 +126,7 @@ func TestValidateSpaces(t *testing.T) {
 		{
 			"space nav flyout on a non-list entry",
 			space(func(sp *Space) {
-				sp.Navigation = []NavigationEntry{{Label: "S", Search: true, Open: NavOpenFlyout}}
+				sp.Navigation = []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}, Open: NavOpenFlyout}}
 			}),
 			nil,
 			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry`,

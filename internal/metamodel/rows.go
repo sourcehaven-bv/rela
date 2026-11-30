@@ -97,30 +97,32 @@ func validateRowsOptions(schemaName, propName string, p PropertyDef, m *Metamode
 // stay soft. The row index and field go in the message, so Property stays the
 // property name.
 func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val any) *ValidationError {
-	shape := func(format string, args ...any) *ValidationError {
+	shape := func(row int, field, format string, args ...any) *ValidationError {
 		msg := fmt.Sprintf(format, args...)
-		return &ValidationError{Type: ValidationErrorRowsShape, Property: propName, Message: msg}
+		return &ValidationError{
+			Type: ValidationErrorRowsShape, Property: propName, Message: msg, Row: row, RowField: field,
+		}
 	}
 	if propDef.Rows == nil {
-		return shape("Property has no rows declaration")
+		return shape(0, "", "Property has no rows declaration")
 	}
 	rows, ok := RowsOf(val)
 	if !ok {
-		return shape("Must be a list of rows")
+		return shape(0, "", "Must be a list of rows")
 	}
 	if len(rows) > propDef.Rows.Max {
-		return shape("Too many rows (at most %d allowed)", propDef.Rows.Max)
+		return shape(0, "", "Too many rows (at most %d allowed)", propDef.Rows.Max)
 	}
 	for i, row := range rows {
 		if row == nil {
-			return shape("Row %d must be an object with text field names", i+1)
+			return shape(i+1, "", "Row %d must be an object with text field names", i+1)
 		}
 		for _, name := range sortedKeys(row) {
 			if _, declared := propDef.Rows.Fields[name]; !declared {
-				return shape("Row %d has an unknown field %q", i+1, name)
+				return shape(i+1, "", "Row %d has an unknown field %q", i+1, name)
 			}
 			if !isScalarCell(row[name]) {
-				return shape("Row %d field %q must be a single value", i+1, name)
+				return shape(i+1, name, "Row %d field %q must be a single value", i+1, name)
 			}
 		}
 	}
@@ -131,12 +133,13 @@ func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val 
 			if !present || IsEmptyValue(cell) {
 				if fd.Required {
 					return &ValidationError{Type: ValidationErrorRequired, Property: propName,
-						Message: fmt.Sprintf("Row %d: %s is required", i+1, name)}
+						Message: fmt.Sprintf("Row %d: %s is required", i+1, name), Row: i + 1, RowField: name}
 				}
 				continue
 			}
 			if err := v.validatePropertyValue(propName, &fd, canonicalCell(fd, cell)); err != nil {
 				err.Message = fmt.Sprintf("Row %d: %s: %s", i+1, name, err.Message)
+				err.Row, err.RowField = i+1, name
 				return err
 			}
 		}

@@ -13,6 +13,8 @@ import { planPrefillRouting } from './prefillRouting'
 import { dependentsOf, sameIds } from './scopedRelations'
 import { useSchemaStore, useEntitiesStore, useUIStore } from '@/stores'
 import { isCancelledFetch } from '@/api/errors'
+import { propertyOfPointer, rowIssuesByProperty } from '@/widgets/rowIssues'
+import type { RowIssue } from '@/widgets/types'
 import { readReturnTo } from '@/utils/returnPath'
 import { pageTabPath, readFromPage } from '@/utils/pageContext'
 import { useWorld } from '@/composables/useWorld'
@@ -321,6 +323,11 @@ const saveGeneration = ref(0) // Incremented after save to reset RelationCards
 const saving = ref(false)
 const dirty = ref(false)
 const errors = ref<Record<string, string>>({})
+const submitRowIssues = ref<Record<string, RowIssue[]>>({})
+const rowIssues = computed(() => ({
+  ...submitRowIssues.value,
+  ...(autoSave.value?.rowIssues ?? {}),
+}))
 // The relations as last loaded from the server: the baseline a scope change is
 // judged against (TKT-5GK80Q9).
 let savedRelations: Record<string, string[]> = {}
@@ -1287,6 +1294,7 @@ async function resetCreateForm() {
   resetConfirmedRelations({})
   content.value = ''
   errors.value = {}
+  submitRowIssues.value = {}
   userTouched.value = new Set()
   pickerTypes.value = {}
   stagedFiles.value = {}
@@ -2074,11 +2082,19 @@ async function handleSubmit(mode: SubmitMode = 'navigate') {
     // save completed, which is their choice.
     if (isCancelledFetch(err)) return
     const validationErrors = err instanceof ApiError ? err.validationErrors : []
+    submitRowIssues.value = rowIssuesByProperty(
+      validationErrors.map((e) => ({
+        pointer: e.source?.pointer,
+        message: e.detail || e.message || t('form.validation.invalid'),
+        severity: 'error' as const,
+      }))
+    )
     if (validationErrors.length > 0) {
       const next = { ...errors.value }
       for (const e of validationErrors) {
-        if (e.field) {
-          next[e.field] = e.message || e.detail || t('form.validation.invalid')
+        const field = e.field ?? propertyOfPointer(e.source?.pointer)
+        if (field && !submitRowIssues.value[field]) {
+          next[field] = e.message || e.detail || t('form.validation.invalid')
         }
       }
       errors.value = next
@@ -2258,6 +2274,10 @@ function updateField(property: string, value: unknown) {
     const next = { ...errors.value }
     delete next[property]
     errors.value = next
+  }
+  if (submitRowIssues.value[property]) {
+    const { [property]: _dropped, ...rest } = submitRowIssues.value
+    submitRowIssues.value = rest
   }
   checkDirty()
   // TKT-3I5U: in create mode, re-derive affordances from the staged
@@ -2959,6 +2979,7 @@ defineExpose({
               :form-data="formData"
               :relations="relations"
               :errors="errors"
+              :row-issues="rowIssues"
               :relation-affordances="relationAffordances"
               :attachments="attachments"
               :staged-files="stagedFiles"

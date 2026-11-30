@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/scenarios/SCN-project-management.md. Do not edit directly. -->
 
 # Scenario: Hybrid Project Management
 

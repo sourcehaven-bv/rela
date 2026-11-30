@@ -102,7 +102,7 @@ var spaChromeNames = map[string]string{
 // name them instead of repeating string literals, which is what makes the
 // rename a compile error on the Go side too.
 var DerivedNames = struct {
-	Dashboard, List, Kanban, Calendar, Gantt, Sankey, Search, Settings, Document, Action, Entity, Pile string
+	Dashboard, List, Kanban, Calendar, Gantt, Sankey, Search, Settings, Analysis, Document, Action, Entity, Pile string
 }{
 	Dashboard: "dashboard",
 	List:      "list",
@@ -112,6 +112,7 @@ var DerivedNames = struct {
 	Sankey:    "sankey",
 	Search:    "search",
 	Settings:  "settings",
+	Analysis:  "warning",
 	Document:  "document",
 	// An action entry historically derived NO glyph, which left `icon: none`
 	// on one with nothing to fall back to when the sidebar collapses and hides
@@ -145,7 +146,8 @@ func SPAExport(name string) string { return spaChromeNames[name] }
 func derivedList() []string {
 	d := DerivedNames
 	return []string{
-		d.Dashboard, d.List, d.Kanban, d.Calendar, d.Search, d.Settings, d.Document, d.Action, d.Entity, d.Pile,
+		d.Dashboard, d.List, d.Kanban, d.Calendar, d.Search, d.Settings, d.Analysis,
+		d.Document, d.Action, d.Entity, d.Pile,
 	}
 }
 

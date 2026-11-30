@@ -840,19 +840,16 @@ body:
             }
           },
           {
-            "name": "filter[property]",
+            "name": "filter",
             "in": "query",
-            "description": "Filter by property value (e.g., filter[status]=active)",
+            "description": "Filter by property value: filter[status]=active. With an operator (eq, ne, contains, in): filter[status][ne]=done",
+            "style": "deepObject",
+            "explode": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "filter[property][operator]",
-            "in": "query",
-            "description": "Filter with operator: eq, ne, contains, in",
-            "schema": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           },
           {
@@ -913,6 +910,16 @@ body:
                 "description": "Total number of entities",
                 "schema": {
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page, sort or filter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -1146,11 +1153,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "email",
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -1406,11 +1409,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "email",
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -1505,11 +1504,14 @@ body:
                       "title": {
                         "type": "string"
                       }
+                    }
+                  },
+                  "properties_unset": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
                     },
-                    "required": [
-                      "email",
-                      "title"
-                    ]
+                    "description": "Property names to remove from the entity"
                   },
                   "relations": {
                     "type": "object",
@@ -1717,11 +1719,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "email",
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -2050,11 +2048,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "email",
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -2926,19 +2920,16 @@ body:
             }
           },
           {
-            "name": "filter[property]",
+            "name": "filter",
             "in": "query",
-            "description": "Filter by property value (e.g., filter[status]=active)",
+            "description": "Filter by property value: filter[status]=active. With an operator (eq, ne, contains, in): filter[status][ne]=done",
+            "style": "deepObject",
+            "explode": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "filter[property][operator]",
-            "in": "query",
-            "description": "Filter with operator: eq, ne, contains, in",
-            "schema": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           },
           {
@@ -2999,6 +2990,16 @@ body:
                 "description": "Total number of entities",
                 "schema": {
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page, sort or filter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -3239,10 +3240,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -3502,10 +3500,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -3604,10 +3599,14 @@ body:
                       "title": {
                         "type": "string"
                       }
+                    }
+                  },
+                  "properties_unset": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
                     },
-                    "required": [
-                      "title"
-                    ]
+                    "description": "Property names to remove from the entity"
                   },
                   "relations": {
                     "type": "object",
@@ -3819,10 +3818,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -4155,10 +4151,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -4683,19 +4676,16 @@ body:
             }
           },
           {
-            "name": "filter[property]",
+            "name": "filter",
             "in": "query",
-            "description": "Filter by property value (e.g., filter[status]=active)",
+            "description": "Filter by property value: filter[status]=active. With an operator (eq, ne, contains, in): filter[status][ne]=done",
+            "style": "deepObject",
+            "explode": true,
             "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "filter[property][operator]",
-            "in": "query",
-            "description": "Filter with operator: eq, ne, contains, in",
-            "schema": {
-              "type": "string"
+              "type": "object",
+              "additionalProperties": {
+                "type": "string"
+              }
             }
           },
           {
@@ -4756,6 +4746,16 @@ body:
                 "description": "Total number of entities",
                 "schema": {
                   "type": "integer"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid page, sort or filter",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Error"
                 }
               }
             }
@@ -5048,10 +5048,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -5337,10 +5334,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -5465,10 +5459,14 @@ body:
                       "title": {
                         "type": "string"
                       }
+                    }
+                  },
+                  "properties_unset": {
+                    "type": "array",
+                    "items": {
+                      "type": "string"
                     },
-                    "required": [
-                      "title"
-                    ]
+                    "description": "Property names to remove from the entity"
                   },
                   "relations": {
                     "type": "object",
@@ -5706,10 +5704,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -6068,10 +6063,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",
@@ -6393,10 +6385,7 @@ body:
                         "title": {
                           "type": "string"
                         }
-                      },
-                      "required": [
-                        "title"
-                      ]
+                      }
                     },
                     "relations": {
                       "type": "object",

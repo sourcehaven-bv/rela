@@ -419,6 +419,59 @@ describe('useAutoSave', () => {
     expect(h.autoSave.fieldWarnings.value.status).toMatchObject({ code: 'property_value_invalid' })
   })
 
+  it('routes row pointers to rowIssues and clears them on the next save', async () => {
+    const h = makeHarness({ title: 'x' })
+    h.updateMock.mockRejectedValueOnce(
+      new ApiError('invalid', {
+        kind: 'http',
+        status: 422,
+        problem: {
+          type: 'validation_failed',
+          title: 'invalid',
+          status: 422,
+          errors: [
+            {
+              source: { pointer: '/properties/lines/1' },
+              code: 'invalid_rows',
+              detail: 'Row 2 bad',
+            },
+          ],
+        },
+        original: null,
+      })
+    )
+    h.autoSave.scheduleFieldSave('lines', [{}, { x: 1 }])
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.autoSave.rowIssues.value.lines).toEqual([
+      { row: 1, field: undefined, message: 'Row 2 bad', severity: 'error' },
+    ])
+
+    h.updateMock.mockResolvedValue({
+      id: 'TKT-001',
+      type: 'ticket',
+      properties: {},
+      warnings: [
+        {
+          code: 'property_required',
+          path: '/properties/lines/0/item',
+          detail: 'Row 1: item is required',
+        },
+      ],
+    } as Entity)
+    h.autoSave.scheduleFieldSave('lines', [{}])
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.autoSave.rowIssues.value.lines).toEqual([
+      { row: 0, field: 'item', message: 'Row 1: item is required', severity: 'warning' },
+    ])
+
+    h.autoSave.scheduleFieldSave('title', 'y')
+    await vi.advanceTimersByTimeAsync(150)
+    h.autoSave.scheduleFieldSave('title', 'z')
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.autoSave.rowIssues.value.lines).toHaveLength(1)
+    expect(h.autoSave.fieldWarnings.value.lines).toBeUndefined()
+  })
+
   it('warnings under /relations/<inverse-key> with direction:incoming map to canonical widget id', async () => {
     const warning: AutoSaveWarning = {
       code: 'unknown_meta_key',

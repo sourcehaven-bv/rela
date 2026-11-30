@@ -23,10 +23,24 @@ const ticketType = {
     status: { type: 'enum', values: ['open', 'closed'] },
     screenshot: { type: 'file' },
     jira: { type: 'external_ref', system: 'jira' },
+    lines: { type: 'rows', rows: { max: 3, fields: { item: { type: 'string' } } } },
   },
 } as unknown as EntityType
 
 describe('buildDuplicatePrefill', () => {
+  it('carries a rows value', () => {
+    const lines = [{ item: 'a' }, { item: 'b' }]
+    const p = buildDuplicatePrefill(
+      entity({ properties: { title: 'Original', lines } }),
+      ticketType,
+      {},
+      [],
+      undefined
+    )
+    expect(p.properties.lines).toEqual(lines)
+    expect(p.omitted.map((o) => o.property)).not.toContain('lines')
+  })
+
   // AC15: the failure mode that ruled out the URL transport. A list property
   // must arrive as an array, a number as a number, a boolean as a boolean.
   it('carries non-string property types with their values intact', () => {

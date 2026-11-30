@@ -1010,7 +1010,7 @@ type RelationProperty struct {
 // The plimsoll directive is the format-mirror exception documented on
 // [Config]: each exported field is one key of a list in data-entry.yaml.
 //
-//plimsoll:max-fields=24
+//plimsoll:max-fields=25
 type List struct {
 	EntityType  string `yaml:"entity_type" json:"entity"`
 	Title       string `yaml:"title" json:"title"`
@@ -1849,7 +1849,7 @@ func (f KanbanCardField) DisplayLabel() string {
 // [Config]: each exported field is one key of a navigation entry in
 // data-entry.yaml, so a new entry kind raises the pin by one.
 //
-//plimsoll:max-fields=24
+//plimsoll:max-fields=23
 type NavigationEntry struct {
 	// Direct item fields
 	Label     string       `yaml:"label,omitempty" json:"label,omitempty"`
@@ -1859,9 +1859,8 @@ type NavigationEntry struct {
 	Calendar  string       `yaml:"calendar,omitempty" json:"calendar,omitempty"`
 	Gantt     string       `yaml:"gantt,omitempty" json:"gantt,omitempty"`
 	Sankey    string       `yaml:"sankey,omitempty" json:"sankey,omitempty"`
-	Search    bool         `yaml:"search,omitempty" json:"search,omitempty"`
-	Settings  bool         `yaml:"settings,omitempty" json:"settings,omitempty"`
-	Action    string       `yaml:"action,omitempty" json:"action,omitempty"`
+	AppPages  `yaml:",inline"`
+	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Document names a STANDALONE document (one with no entity_type) under
 	// documents:. Entity-anchored documents cannot appear here — they need
 	// an entry id the sidebar has no way to supply. Enforced by
@@ -2307,7 +2306,7 @@ type DashboardConfig struct {
 // The plimsoll directive is the format-mirror exception documented on
 // [Config]: each exported field is one key of a card in data-entry.yaml.
 //
-//plimsoll:max-fields=24
+//plimsoll:max-fields=25
 type DashboardCard struct {
 	Title string `yaml:"title" json:"title"`
 	// List names a `lists:` entry. The card shows exactly the rows that list
@@ -3619,4 +3618,13 @@ func (c CalDAVCollection) ComponentOrDefault() string {
 		return CalDAVComponentTodo
 	}
 	return c.Component
+}
+
+// AppPages are the navigation entry kinds that link to one of rela's own
+// pages rather than to a configured view.
+type AppPages struct {
+	Search   bool `yaml:"search,omitempty" json:"search,omitempty"`
+	Settings bool `yaml:"settings,omitempty" json:"settings,omitempty"`
+	// Analysis links the entry to the Analysis page.
+	Analysis bool `yaml:"analysis,omitempty" json:"analysis,omitempty"`
 }

@@ -19,6 +19,7 @@
  */
 import { computed, ref, toRaw, type Component } from 'vue'
 import type { AttachmentInfo, PropertyDef, TransitionOption } from '@/types'
+import type { RowIssue } from '@/widgets/types'
 import RlInlineEdit from 'rela-components/components/common/RlInlineEdit.vue'
 import RlOptionSelect from 'rela-components/components/form/RlOptionSelect.vue'
 import RlMultiSelect from 'rela-components/components/form/RlMultiSelect.vue'
@@ -48,6 +49,8 @@ const props = defineProps<{
   entityType: string
   entityId: string
   error?: string
+  /** Findings inside a `rows` value, for RowsWidget. */
+  rowIssues?: RowIssue[]
   /** Right-aligned tabular figures, for a number in a table column. */
   numeric?: boolean
 }>()
@@ -172,6 +175,7 @@ function floatingPanels(): Element[] {
         :property-def="propertyDef"
         :attachments="attachments"
         :max="propertyDef?.max"
+        :row-issues="rowIssues"
       />
     </template>
 
@@ -252,6 +256,7 @@ function floatingPanels(): Element[] {
           :property-name="property"
           :property-def="propertyDef"
           :max="propertyDef?.max"
+          :row-issues="rowIssues"
         />
       </template>
       <template #edit>
@@ -267,6 +272,7 @@ function floatingPanels(): Element[] {
             :max="propertyDef?.max"
             :entity-type="entityType"
             :entity-id="entityId"
+            :row-issues="rowIssues"
             @update:model-value="(v: unknown) => (draft = v)"
           />
         </div>

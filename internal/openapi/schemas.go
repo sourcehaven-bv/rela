@@ -77,8 +77,7 @@ func (g *Generator) buildEntitySchema(typeName string, def metamodel.EntityDef) 
 	}
 
 	// Properties object
-	propSchema := g.buildPropertiesSchema(def)
-	props["properties"] = propSchema
+	props["properties"] = partialSchema(g.buildPropertiesSchema(def))
 
 	// Relations map (relation type -> array of target IDs)
 	props["relations"] = &Schema{
@@ -220,8 +219,7 @@ func (g *Generator) buildCreateEntitySchema(typeName string, def metamodel.Entit
 	}
 
 	// Properties (the inner properties object already has its own Required array)
-	propSchema := g.buildPropertiesSchema(def)
-	props["properties"] = propSchema
+	props["properties"] = g.buildPropertiesSchema(def)
 
 	// Content
 	props["content"] = &Schema{
@@ -244,8 +242,12 @@ func (g *Generator) buildUpdateEntitySchema(typeName string, def metamodel.Entit
 	props := make(map[string]*Schema)
 
 	// Properties (partial update)
-	propSchema := g.buildPropertiesSchema(def)
-	props["properties"] = propSchema
+	props["properties"] = partialSchema(g.buildPropertiesSchema(def))
+
+	props["properties_unset"] = &Schema{
+		Type: "array", Items: StringSchema(),
+		Description: "Property names to remove from the entity",
+	}
 
 	// Content
 	props["content"] = &Schema{
@@ -274,6 +276,26 @@ func (g *Generator) buildUpdateEntitySchema(typeName string, def metamodel.Entit
 		Description: "Request body for updating a " + def.Label + " (PATCH - partial update). See docs/data-entry/api-reference.md for the full contract.",
 		Properties:  props,
 	}
+}
+
+// partialSchema returns a copy of an object schema with no required
+// properties and no defaults. A PATCH names only what it changes, and a
+// response may lack a required property that visible: redaction hid.
+func partialSchema(full *Schema) *Schema {
+	partial := *full
+	partial.Required = nil
+	partial.Properties = make(map[string]*Schema, len(full.Properties))
+	for name, ps := range full.Properties {
+		p := *ps
+		p.Default = nil
+		if ps.Items != nil {
+			items := *ps.Items
+			items.Default = nil
+			p.Items = &items
+		}
+		partial.Properties[name] = &p
+	}
+	return &partial
 }
 
 // buildRelationRequestSchema builds the request body schema for creating a relation.

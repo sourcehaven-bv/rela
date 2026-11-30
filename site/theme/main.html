@@ -27,6 +27,10 @@
     {% endif %}
     <article class="prose">{{ page.content }}</article>
 
+    {% if page.edit_url %}
+      <p class="edit-link"><a href="{{ page.edit_url }}">Edit this page on GitHub</a></p>
+    {% endif %}
+
     <nav class="pager">
       {% if page.previous_page %}
         <a class="prev" href="{{ page.previous_page.url | url }}"><small>Previous</small>{{ page.previous_page.title }}</a>

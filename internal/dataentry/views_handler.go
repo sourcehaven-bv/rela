@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/access"
@@ -257,12 +258,12 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 			resp.Space = sp.ID
 			resp.Navigation = sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)
 			resp.Create = h.spaceCreate(ctx, sp)
-			resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, sp.Builtins)
+			resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, sp.Builtins, sp.Navigation)
 			resp.PhoneHiddenBuiltins = sp.Builtins.HiddenOnPhone()
 		}
 	} else {
 		resp.Navigation = sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, s.Cfg.Navigation, "")
-		resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, s.Cfg.Builtins)
+		resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, s.Cfg.Builtins, s.Cfg.Navigation)
 		resp.PhoneHiddenBuiltins = s.Cfg.Builtins.HiddenOnPhone()
 	}
 	h.setItemsCreate(ctx, resp.Navigation)
@@ -359,12 +360,20 @@ func sidebarNavigation(
 // hiddenBuiltins returns the built-in sidebar rows this principal does not
 // get. A row's `permission:` is the same UX filter as a navigation entry's
 // (permitsGatedUIElement): it tidies the sidebar and gates nothing behind it.
+// A row the navigation places is left out too, so it appears only there. Validation
+// already refuses a builtins: entry for a placed row; the dedupe is defensive.
 func hiddenBuiltins(
-	ctx context.Context, aclImpl acl.ACL, builtins dataentryconfig.Builtins,
+	ctx context.Context, aclImpl acl.ACL, builtins dataentryconfig.Builtins, nav []dataentryconfig.NavigationEntry,
 ) []dataentryconfig.BuiltinRow {
-	return builtins.Hidden(func(permission string) bool {
+	hidden := builtins.Hidden(func(permission string) bool {
 		return permitsGatedUIElement(ctx, aclImpl, permission)
 	})
+	for _, row := range dataentryconfig.PlacedBuiltins(nav) {
+		if !slices.Contains(hidden, row) {
+			hidden = append(hidden, row)
+		}
+	}
+	return hidden
 }
 
 // flowRunsPanelShown reports whether the principal gets the flow runs panel
@@ -768,6 +777,9 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	case entry.Settings:
 		item.Href = "/settings"
 		item.Icon = derived.Settings
+	case entry.Analysis:
+		item.Href = "/analyze"
+		item.Icon = derived.Analysis
 	case entry.Page != "":
 		item.Href = "/p/" + entry.Page
 	case entry.Document != "":

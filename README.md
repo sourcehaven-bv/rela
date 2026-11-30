@@ -7,6 +7,8 @@ relations, a REST API, a web app, a CLI and an MCP server. Access control, valid
 workflows and history are built in. Data starts as plain markdown files in git, and the
 same project runs on SQLite or PostgreSQL when you need more.
 
+Website and documentation: <https://sourcehaven-bv.github.io/rela/>
+
 Anything with typed records and typed links fits: task and project trackers, content
 and knowledge bases, CRMs, inventories, internal tools and documentation. rela handles
 ID generation, two-way links, validation, access control, analysis and export.
@@ -71,6 +73,7 @@ go build -o rela ./cmd/rela
 | [Data Entry Web App](docs/data-entry.md) | Config-driven web UI for entity management |
 | [Lua Scripting](docs/lua-scripting.md) | Programmable automation with embedded Lua |
 | [Encrypting a rela repo with git-crypt](docs/git-crypt.md) | Use git-crypt for confidentiality when pushing to untrusted git hosts |
+| [Hooks](docs/hooks.md) | Run code when something happens, with one tested recipe per event |
 | [Scheduled Tasks](docs/scheduled-tasks.md) | Run Lua scripts on recurring schedules |
 | [Audit Log](docs/audit-log.md) | Forensic log of every entity / relation write, as JSONL files or a hash-chained database table |
 | [Outbound Mail](docs/mail.md) | Configure outbound email — SMTP, branding, and what best-effort delivery means |
@@ -88,6 +91,7 @@ go build -o rela ./cmd/rela
 | [Comments: Annotating Entities, Fields and Text](docs/comments.md) | Enable commenting, control who may comment, and understand how anchors survive edits |
 | [Rela Desktop: Documents, Menus and Notifications](docs/desktop.md) | Open projects and single-file .rela documents in the desktop app, and send notifications with desktop.yaml |
 | [Driving rela-server from the command line with restish](docs/restish.md) | Call a remote rela-server from the command line, including file uploads, through its OpenAPI spec |
+| [A typed TypeScript client from the OpenAPI spec](docs/typescript-client.md) | Generate TypeScript types from a project's own OpenAPI spec and call rela-server with openapi-fetch |
 | [Realtime Channels (realtime.yaml)](docs/realtime.md) | Declare channel types, message types, roles, lifecycle, sessions and triggers in realtime.yaml, and how rela checks the file |
 | [Flows (flows.yaml)](docs/flows.md) | Declare multi-step processes and entity-change triggers in flows.yaml: states, events, timers, outputs, triggers, and how rela checks the file |
 | [Syncing with a remote](docs/remote-sync.md) | Pull entities and relations from another rela with remotes.yaml: credentials, mapping, schedules, rows the source drops, and the status page |

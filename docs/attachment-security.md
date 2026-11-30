@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/guides/GUIDE-attachment-security.md. Do not edit directly. -->
 
 # Attachment Security: Scanning, MIME Allowlist & Transforms
 

@@ -1,4 +1,4 @@
-<!-- This file is auto-generated from docs-project/entities/. Do not edit directly. -->
+<!-- This file is auto-generated from docs-project/entities/scenarios/SCN-course-curriculum.md. Do not edit directly. -->
 
 # Scenario: Course Curriculum
 

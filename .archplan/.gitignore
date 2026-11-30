@@ -12,3 +12,5 @@ model.archmodel.json
 vocab-cache.json
 # Per-command parts of the export list, merged into model.archmodel.json.
 parts/
+# Per-session agent state.
+agents/

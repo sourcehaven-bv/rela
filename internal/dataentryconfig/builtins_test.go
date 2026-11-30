@@ -198,3 +198,100 @@ builtins:
 		t.Errorf("builtins = %+v", cfg.Builtins)
 	}
 }
+
+func TestPlacedBuiltins(t *testing.T) {
+	cases := []struct {
+		name string
+		nav  []NavigationEntry
+		want []BuiltinRow
+	}{
+		{"none", []NavigationEntry{{Label: "L", List: "l"}}, nil},
+		{"top level search", []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}}}, []BuiltinRow{BuiltinSearch}},
+		{"analysis in a group", []NavigationEntry{{Group: "Tools", Items: []NavigationEntry{{Label: "A", AppPages: AppPages{Analysis: true}}}}},
+			[]BuiltinRow{BuiltinAnalysis}},
+		{"both", []NavigationEntry{{Label: "A", AppPages: AppPages{Analysis: true}}, {Label: "S", AppPages: AppPages{Search: true}}},
+			[]BuiltinRow{BuiltinSearch, BuiltinAnalysis}},
+		{"search beside a list does not place", []NavigationEntry{{Label: "T", List: "l", AppPages: AppPages{Search: true}}}, nil},
+		{"search on a group header does not place",
+			[]NavigationEntry{{Group: "G", AppPages: AppPages{Search: true}, Items: []NavigationEntry{{Label: "L", List: "l"}}}}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := PlacedBuiltins(tc.nav); !slices.Equal(got, tc.want) {
+				t.Errorf("got %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestValidatePlacedBuiltins(t *testing.T) {
+	meta := testMetamodel()
+	placed := []NavigationEntry{{Label: "Checks", AppPages: AppPages{Analysis: true}, Permission: "staff:use"}}
+	lists := map[string]List{"tickets": {EntityType: "ticket"}}
+	cases := []struct {
+		name     string
+		builtins Builtins
+		spaces   []Space
+		nav      []NavigationEntry
+		wantErr  string
+	}{
+		{"placed without a builtins entry", nil, nil, nil, ""},
+		{"placed and hidden", Builtins{BuiltinAnalysis: {Hidden: true}}, nil, nil,
+			`builtins.analysis: navigation[0] "Checks" places this row`},
+		{"placed and hidden on phone", Builtins{BuiltinAnalysis: {HiddenOnPhone: true}}, nil, nil,
+			"the builtins entry has no effect"},
+		{"other row configured", Builtins{BuiltinSearch: {Hidden: true}}, nil, nil, ""},
+		{"search beside a list", nil, nil, []NavigationEntry{{Label: "T", List: "tickets", AppPages: AppPages{Search: true}}},
+			`navigation[0] "T": search and analysis cannot be combined with list, search`},
+		{"analysis on a group header", nil, nil,
+			[]NavigationEntry{{Group: "G", AppPages: AppPages{Analysis: true}, Items: []NavigationEntry{{Label: "T", List: "tickets"}}}},
+			`navigation[0] "G": search and analysis cannot be combined with analysis, group`},
+		{"placed in a space", nil, []Space{{ID: "crm", Label: "CRM", Navigation: placed,
+			Builtins: Builtins{BuiltinAnalysis: {Permission: "p"}}}}, nil,
+			`spaces[crm].builtins.analysis: spaces[crm].navigation[0] "Checks" places this row`},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{Lists: lists, Builtins: tc.builtins, Spaces: tc.spaces}
+			if tc.spaces == nil {
+				cfg.Navigation = placed
+			}
+			if tc.nav != nil {
+				cfg.Navigation = tc.nav
+			}
+			err := ValidateConfig([]byte(`version: "1.0"`), cfg, meta)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("expected success, got error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("error %v does not contain %q", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+func TestNavAnalysis_ParseFromYAML(t *testing.T) {
+	data := []byte(`version: "1.0"
+navigation:
+  - group: Tools
+    items:
+      - {label: Checks, analysis: true, icon: clock, permission: admin:read}
+`)
+	var cfg Config
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if err := ValidateConfig(data, &cfg, testMetamodel()); err != nil {
+		t.Fatalf("expected success, got %v", err)
+	}
+	entry := cfg.Navigation[0].Items[0]
+	if !entry.Analysis || entry.Icon != "clock" || entry.Permission != "admin:read" {
+		t.Errorf("entry = %+v", entry)
+	}
+	if got := PlacedBuiltins(cfg.Navigation); !slices.Equal(got, []BuiltinRow{BuiltinAnalysis}) {
+		t.Errorf("PlacedBuiltins = %v", got)
+	}
+}
