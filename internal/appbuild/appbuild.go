@@ -1178,17 +1178,9 @@ func (g gatedGraphReader) CountRelations(ctx context.Context, q store.RelationQu
 // poking at unexported fields. Production callers go through [New] /
 // [Discover] instead.
 //
-// Every field is required. [NewFromCollaborators] validates them. The
-// production wiring builds a Services from a real filesystem, real
-// metamodel, real entity manager, etc.; test fixtures supply
-// in-memory equivalents (see `appbuildtest`). There is no production
-// code path that runs without a complete Services — making any of
-// these optional would force every downstream consumer to nil-check
-// what it depends on.
-//
-// The one nuance: SearchCloser may be nil when the search backend
-// does not own a closable resource (the error-Searcher placeholder
-// has nothing to close).
+// The fields from FS to Searcher and from EntityManager to Audit are
+// required, and [NewFromCollaborators] rejects a nil one. The other
+// fields are optional; each states its own Nil contract.
 type Collaborators struct {
 	FS       storage.FS
 	Paths    *project.Context
@@ -1222,7 +1214,8 @@ type Collaborators struct {
 	// (typically ACL == Declarative). The constructor enforces this.
 	Declarative *acl.Declarative
 
-	// SearchCloser may be nil — see type doc.
+	// SearchCloser closes the search backend.
+	// Nil: accepted; the backend owns no closable resource.
 	SearchCloser io.Closer
 
 	// Comments is the commentary service [Services.Comments] returns.
