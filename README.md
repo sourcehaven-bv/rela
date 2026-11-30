@@ -7,6 +7,8 @@ relations, a REST API, a web app, a CLI and an MCP server. Access control, valid
 workflows and history are built in. Data starts as plain markdown files in git, and the
 same project runs on SQLite or PostgreSQL when you need more.
 
+Website and documentation: <https://sourcehaven-bv.github.io/rela/>
+
 Anything with typed records and typed links fits: task and project trackers, content
 and knowledge bases, CRMs, inventories, internal tools and documentation. rela handles
 ID generation, two-way links, validation, access control, analysis and export.
