@@ -205,7 +205,7 @@ func copyDenialReason(err error) string {
 }
 
 // CopyAffordances adapts a [Manager] to the method-shaped copy surface a
-// consumer-side interface needs: `internal/dataentry` declares a narrow
+// consumer-side interface needs: `internal/httpapi` declares a narrow
 // interface at its call site, per the project's interfaces-at-the-consumer
 // rule, while [CopiesForSource] is a package function (see its doc for why).
 //

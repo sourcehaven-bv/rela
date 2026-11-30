@@ -383,7 +383,7 @@ const fallbackLang = "en"
 
 // newMarkdown builds the goldmark instance used for UNTRUSTED content.
 //
-// WithUnsafe is deliberately NOT set. internal/dataentry's converter sets it
+// WithUnsafe is deliberately NOT set. internal/httpapi's converter sets it
 // because its input is operator-authored schema prose; mail bodies carry entity
 // content, so raw HTML must not pass through. bluemonday runs afterwards
 // regardless — the two are belt and braces, not alternatives.

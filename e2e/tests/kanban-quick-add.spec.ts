@@ -5,7 +5,7 @@ import { KanbanPage } from '../pages';
 
 // A principal who may read bugs but not create them gets no quick-add input.
 // The create endpoint refuses such a create itself as well
-// (TestCreateEntity_DeniedCreateIs403BeforeEndpointType in internal/dataentry).
+// (TestCreateEntity_DeniedCreateIs403BeforeEndpointType in internal/httpapi).
 const READ_ONLY_BUGS_ACL = `roles:
   reader:
     create: [feature]

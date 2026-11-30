@@ -58,7 +58,7 @@ function serverBinary(): string {
   // Resolved here: the server runs in the temp project dir.
   if (fromEnv) return path.resolve(fromEnv)
   const bin = path.join(repoRoot, 'bin/rela-server-memory')
-  if (!fs.existsSync(path.join(repoRoot, 'internal/dataentry/static/v2/index.html'))) {
+  if (!fs.existsSync(path.join(repoRoot, 'internal/httpapi/static/v2/index.html'))) {
     throw new Error('contract: rela-server needs the SPA embedded; run `just build-frontend` first')
   }
   execFileSync('go', ['build', '-tags', 'memorybackend', '-o', bin, './cmd/rela-server'], {

@@ -20,7 +20,7 @@ var validGanttOnCycle = map[string]bool{"error": true, "prune": true, "mark": tr
 
 // Defaults applied at load so the wire value is never empty and the SPA does
 // not have to re-implement them. MaxDepth matches the view-traversal cap
-// (maxRecursionDepth in internal/dataentry) on purpose: the two walks bound
+// (maxRecursionDepth in internal/httpapi) on purpose: the two walks bound
 // the same graph, and different defaults would make one surface show subtrees
 // the other silently cannot reach.
 const (

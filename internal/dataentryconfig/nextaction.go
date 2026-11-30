@@ -271,7 +271,7 @@ type NextActionSource struct {
 	// caller's read gate, so a source naming a world cannot surface an entity
 	// this principal may not read. A principal holding no read grant for the
 	// named world contributes NO candidates from this source — see
-	// dataentry.nextActionSourceWorld for why that is a skip and not an error.
+	// httpapi.nextActionSourceWorld for why that is a skip and not an error.
 	SourceWorld string `yaml:"source_world,omitempty" json:"source_world,omitempty"`
 
 	// VisibleWorlds is an ALLOW LIST of worlds in which this suggestion may be

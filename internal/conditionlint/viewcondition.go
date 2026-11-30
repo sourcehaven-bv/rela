@@ -445,7 +445,7 @@ func compileWith(
 // compileListCondition is [compileOne] for a list's own `condition:`, which
 // may read the type's roll-ups: the list pipeline computes the ones it reads
 // for every candidate row first. A body_tasks roll-up is refused, because a
-// list reads no bodies (see withQueriedRollups in internal/dataentry).
+// list reads no bodies (see withQueriedRollups in internal/httpapi).
 func compileListCondition(
 	ev *predicatefns.Evaluator, meta *metamodel.Metamodel, key ViewConditionKey, entityType, condition string,
 	programs map[ViewConditionKey]*predicate.Program, problems *[]string,

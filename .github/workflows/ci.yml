@@ -114,7 +114,7 @@ jobs:
           echo "$RUNNER_TEMP/restish" >> "$GITHUB_PATH"
 
       # The race detector makes the slowest packages 6 to 11 times slower
-      # (internal/dataentry: 492 s with -race, 85 s without), and it set the
+      # (internal/httpapi: 492 s with -race, 85 s without), and it set the
       # length of every merge-queue run. So PRs and the merge queue run the
       # suite without it, plus the concurrency tests under -race in the next
       # step. A push to develop or main runs the whole suite under -race after
@@ -124,7 +124,7 @@ jobs:
       - name: Run tests
         # -shuffle=on randomizes test order to surface inter-test ordering
         # dependencies; the seed is printed on failure for reproduction.
-        # -timeout is per package: internal/dataentry takes about 10 minutes
+        # -timeout is per package: internal/httpapi takes about 10 minutes
         # under -race since its budget tests measure at two store sizes
         # (TKT-A6A97WV), past go test's 10-minute default.
         env:
@@ -444,12 +444,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: golangci-lint run --build-tags memorybackend ./...
 
-      # The headless tag only swaps the UI embeds in internal/dataentry, so the
+      # The headless tag only swaps the UI embeds in internal/httpapi, so the
       # run is scoped to that package. rela-desktop and rela-docs still build
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/dataentry/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/...
 
   arch-lint:
     name: Architecture
@@ -1285,7 +1285,7 @@ jobs:
       # still turns a MISSING DSN into a hard failure, which is the regression
       # that actually matters.
       #
-      # internal/cli and internal/dataentry are scoped with -run rather than run
+      # internal/cli and internal/httpapi are scoped with -run rather than run
       # whole. Both hold tests that shell out through internal/cmdexec, which
       # fails closed without a working sandbox — and bubblewrap cannot set up its
       # loopback device on this job's runner ("RTM_NEWADDR: Operation not
@@ -1303,7 +1303,7 @@ jobs:
       #   grep -rl '^//go:build postgres' --include='*.go' internal/ cmd/ \
       #     | xargs -n1 dirname | sort -u
       #
-      # internal/dataentry earns its place: store_bridge_postgres_test.go holds
+      # internal/httpapi earns its place: store_bridge_postgres_test.go holds
       # TestStoreEventBridgeCrossProcessSSE, the ONLY end-to-end proof that a
       # write in one process reaches another's SSE feed over LISTEN/NOTIFY —
       # TKT-WZYWM9's headline feature, and the path TKT-9TOEBH changed the wire
@@ -1315,7 +1315,7 @@ jobs:
           go test -race -tags postgres ./internal/appbuild/...
           go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
             ./internal/cli/
-          go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/dataentry/
+          go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
           go test -race -tags postgres ./internal/docscli/
           # Tenant isolation over one shared base (TKT-TNT9RS, TKT-5L5O0MZ).
           go test -race -tags postgres ./internal/tenant/
@@ -1323,7 +1323,7 @@ jobs:
           # manager's check-then-writes and webhook appends, raced within one
           # process and across two stores on one schema.
           go test -race -tags postgres -run 'TestConcurrency_' ./internal/entitymanager/
-          go test -race -tags postgres -run 'TestWebhookConflict' ./internal/dataentry/
+          go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
 
   postgres:
     name: Postgres Backend
@@ -1428,7 +1428,7 @@ jobs:
             ./internal/store/... \
             ./internal/sqlitedb/... \
             ./internal/appbuild/... \
-            ./internal/dataentry/... \
+            ./internal/httpapi/... \
             ./internal/desktopnotify/... \
             ./internal/cli/...
           # The manager's write-concurrency tests race goroutines on purpose
@@ -1482,7 +1482,7 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/dataentry/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/
 
   cross-compile:
     name: Cross-Compile (${{ matrix.goos }}/${{ matrix.tags || 'default' }})
@@ -2026,7 +2026,7 @@ jobs:
       # Build-tag-gated files are compiled by nothing else: `go build ./...`
       # skips _test.go entirely, and neither it nor `go test ./...` builds
       # files whose constraints the default tag set does not satisfy. So they
-      # rot silently — internal/dataentry/e2e_test.go did exactly that
+      # rot silently — internal/httpapi/e2e_test.go did exactly that
       # (TKT-1CH5AX). They need Postgres, a browser, or a human reading
       # narrated output, so CI compiles them rather than runs them. The tag
       # list is derived from the source, so a new tag is covered without

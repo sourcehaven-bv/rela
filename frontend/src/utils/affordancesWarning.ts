@@ -1,7 +1,7 @@
 // Helpers for the `_actions` affordance field.
 //
 // The data-entry server always emits `_actions` on entity / list
-// responses (see internal/dataentry/affordances.go). When a
+// responses (see internal/httpapi/affordances.go). When a
 // development build receives a response from a whitelisted endpoint
 // that omits the field, that's a server-side regression worth
 // flagging at the edge. Production builds emit no warnings — silent

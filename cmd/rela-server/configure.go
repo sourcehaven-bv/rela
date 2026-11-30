@@ -15,8 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -36,11 +36,11 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 		return errors.New("needs an acl.yaml that grants config:edit")
 	case !hasIdentitySource(mode, f, envUser):
 		return errors.New("needs an identity source (-jwt-*, -principal-header or $" +
-			dataentry.EnvDataEntryUserVar + ")")
+			httpapi.EnvDataEntryUserVar + ")")
 	case mode != identityJWT && f.principalHeader == "" && !isLoopbackHost(f.bind):
 		// $RELA_DATAENTRY_USER verifies nobody: every caller acts as that
 		// user. Beyond loopback that hands config:edit to the network.
-		return errors.New("$" + dataentry.EnvDataEntryUserVar +
+		return errors.New("$" + httpapi.EnvDataEntryUserVar +
 			" is not a verified identity; beyond loopback use -jwt-* or -principal-header")
 	case svc.Paths().SchemaIsLegacy:
 		return fmt.Errorf("the schema file is %s; rename it to %s first",
@@ -52,7 +52,7 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 // newConfigure builds the Configure API for s. It is built once, so its save
 // mutex serializes saves across every rebuild of the app.
 func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
-	if err := validateConfigEditing(s.f, svc, s.mode, os.Getenv(dataentry.EnvDataEntryUserVar)); err != nil {
+	if err := validateConfigEditing(s.f, svc, s.mode, os.Getenv(httpapi.EnvDataEntryUserVar)); err != nil {
 		return nil, err
 	}
 	files, err := appbuild.ConfigFilesFor(svc)
@@ -74,7 +74,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	slog.Warn("configuration editing is on: principals holding config:edit can change " +
 		"schema.yaml, data-entry.yaml and the flows.yaml triggers, and run data migrations from the browser")
-	return cs.Handler(dataentry.ConfigurePath), nil
+	return cs.Handler(httpapi.ConfigurePath), nil
 }
 
 // configureHost gives the Configure API what it needs from the running
@@ -101,7 +101,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		problems = append(problems, "schema.yaml: "+p)
 	}
 	if deErr := projectsetup.CheckDataEntry(dataEntry, meta); deErr != nil {
-		var cve *dataentry.ConfigValidationError
+		var cve *httpapi.ConfigValidationError
 		// Matches *migration.Error, which this package may not import.
 		var migErr interface{ Descriptions() []string }
 		switch {
@@ -251,7 +251,7 @@ func (h configureHost) Pause(ctx context.Context) (func(), error) { return h.s.p
 // files' fault as far as the user can act on them, so they come back as
 // problems.
 //
-//nolint:contextcheck // appbuild.Discover and dataentry.NewApp take no context to pass
+//nolint:contextcheck // appbuild.Discover and httpapi.NewApp take no context to pass
 func (h configureHost) Prepare(context.Context) (configedit.Candidate, error) {
 	svc, err := prepareServices(h.s)
 	if err != nil {
@@ -265,7 +265,7 @@ func (h configureHost) Prepare(context.Context) (configedit.Candidate, error) {
 	g, err := h.s.build(svc)
 	if err != nil {
 		releaseServices(svc)
-		var cve *dataentry.ConfigValidationError
+		var cve *httpapi.ConfigValidationError
 		if errors.As(err, &cve) {
 			return nil, &configedit.ValidationError{Problems: cve.Errors}
 		}

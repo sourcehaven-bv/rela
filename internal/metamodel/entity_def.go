@@ -266,7 +266,7 @@ func (e *EntityDef) GetPrimaryProperty() string {
 // DisplayProperties returns every property whose value backs the display
 // title, so callers can reason about the title's data sources — notably to
 // decide whether the title is unreadable when one of those properties is
-// access-controlled (see internal/dataentry mentions).
+// access-controlled (see internal/httpapi mentions).
 //
 //   - Templated display_property: all placeholder property names, in order.
 //   - Bare display_property or an autoderived primary: that single name.

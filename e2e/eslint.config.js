@@ -63,13 +63,13 @@ module.exports = tseslint.config(
           // legitimate seed and verification needs. rawRequest is the un-typed
           // escape hatch — reaching for it in spec code means you're testing
           // HTTP API shape, which belongs in a Go integration test under
-          // internal/dataentry/. Same scope as the `request.fetch` ban above:
+          // internal/httpapi/. Same scope as the `request.fetch` ban above:
           // anywhere in a spec, not just inside `test(...)` bodies. The
           // fixture itself is exempted via the `tests/fixtures.ts` relax block.
           selector:
             "CallExpression[callee.object.name='api'][callee.property.name='rawRequest']",
           message:
-            'Do not call api.rawRequest in spec code — that is HTTP-shape testing, which belongs in a Go integration test under internal/dataentry/. ' +
+            'Do not call api.rawRequest in spec code — that is HTTP-shape testing, which belongs in a Go integration test under internal/httpapi/. ' +
             'For UI tests use the typed api helpers (createEntity, getEntity, listRelations, updateEntity) for seed and verify.',
         },
         {
@@ -78,7 +78,7 @@ module.exports = tseslint.config(
           selector:
             "CallExpression[callee.object.name='api'][callee.computed=true][callee.property.value='rawRequest']",
           message:
-            "Do not call api['rawRequest'] in spec code — that is HTTP-shape testing, which belongs in a Go integration test under internal/dataentry/. " +
+            "Do not call api['rawRequest'] in spec code — that is HTTP-shape testing, which belongs in a Go integration test under internal/httpapi/. " +
             'For UI tests use the typed api helpers (createEntity, getEntity, listRelations, updateEntity) for seed and verify.',
         },
       ],
