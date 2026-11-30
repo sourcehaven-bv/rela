@@ -268,6 +268,9 @@ func TestRenameSplit_FacesMustAgree(t *testing.T) {
 func TestRenameSplit_ParseErrors(t *testing.T) {
 	keep := splitFrom()
 	keep.Entities["projecten.taak"] = keep.Entities["taak"]
+	renamedRel := splitTo()
+	renamedRel.Relations["evidence"] = renamedRel.Relations["bewijs"]
+	delete(renamedRel.Relations, "bewijs")
 	tests := []struct {
 		name  string
 		to    *metamodel.Metamodel
@@ -316,6 +319,9 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 		{"drop is not a catch-all", splitTo(),
 			"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n  - drop_entities: {type: taak}\n",
 			"orphaned"},
+		{"relation rename after split", renamedRel,
+			splitSteps + "  - rename_relation_type: {from: bewijs, to: evidence}\n",
+			"put the rename_relation_type steps before the split"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -329,6 +335,11 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 	t.Run("partial rename of a kept type needs no catch-all", func(t *testing.T) {
 		mustParse(t, testName("split"), mustFileYAML(t, splitFrom(), keep,
 			"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n"))
+	})
+
+	t.Run("relation rename before split", func(t *testing.T) {
+		mustParse(t, testName("split"), mustFileYAML(t, splitFrom(), renamedRel,
+			"  - rename_relation_type: {from: bewijs, to: evidence}\n"+splitSteps))
 	})
 }
 

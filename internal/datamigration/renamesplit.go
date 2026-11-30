@@ -158,7 +158,8 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 // validateSplits checks the rename_entity_type steps of one file as a set and
 // marks the steps that take part in a split.
 //
-// Two orders are refused. A filtered rename of X after an unfiltered one can
+// Two orders are refused, and so is a rename_relation_type after a split
+// (see checkEdges). A filtered rename of X after an unfiltered one can
 // match nothing, because the unfiltered step already moved every row. And a
 // filtered rename of X that no unfiltered rename of X follows leaves the rest
 // at X; when the to-schema no longer declares X, that rest is orphaned data,
@@ -197,9 +198,24 @@ func validateSplits(name string, f *File) error {
 				"unfiltered `rename_entity_type: {from: %s, to: ...}`",
 			name, typ, typ)
 	}
-	for _, st := range f.Steps {
-		if s, ok := st.(*renameEntityTypeStep); ok && split[s.From] {
-			s.split = true
+	splitAt := 0
+	for i, st := range f.Steps {
+		switch s := st.(type) {
+		case *renameEntityTypeStep:
+			if split[s.From] {
+				s.split = true
+				if splitAt == 0 {
+					splitAt = i + 1
+				}
+			}
+		case *renameRelationTypeStep:
+			if splitAt != 0 {
+				return fmt.Errorf(
+					"datamigration: %s: step %d (rename_relation_type) comes after step %d, which splits "+
+						"a type, so the split cannot check the relations of %q against the to-schema; put "+
+						"the rename_relation_type steps before the split",
+					name, i+1, splitAt, s.From)
+			}
 		}
 	}
 	return nil
@@ -346,8 +362,9 @@ func canonicalScalar(v any) (string, bool) {
 //
 // Only the moved end is checked. The other end may still be waiting for a
 // later step of the split, at a type the to-schema no longer declares. An
-// edge whose type the to-schema does not declare is left to the step that
-// renames or drops that type.
+// edge whose type the to-schema does not declare is skipped; validateSplits
+// refuses a rename_relation_type after a split, so a later step cannot give
+// such an edge a type the to-schema checks.
 func (s *renameEntityTypeStep) checkEdges(ctx context.Context, st store.Store, selected []string) error {
 	moved := make(map[string]bool, len(selected))
 	for _, id := range selected {
