@@ -3062,6 +3062,12 @@
       "reason": "Debt: wide types capped by plimsoll; decomposition tracked in TKT-N0IKN9.",
       "at": "2026-10-28T13:29:07Z",
       "title": "internal/httpapi.SectionData has 25 fields."
+    },
+    "security.zone_dependency-e71caf1ef278": {
+      "state": "accepted",
+      "reason": "Design: httpapi uses store directly; reads are gated by the visibility wrappers set up at wiring (DEC-ZBI39P).",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "httpapi (internet) depends on store (restricted), past the internal zone."
     }
   },
   "labels": {},
