@@ -1399,8 +1399,10 @@ PostgreSQL every roll-up statement runs with a 5 second `statement_timeout`.
 On SQLite one roll-up call stops after 5 seconds; a call computes the
 roll-up for up to 1,000 rows. When a timeout fires, the roll-up has no
 value for any row in that statement or call. A list or a count whose
-condition holds a roll-up runs under the same timeout. When it fires, the
-request fails with an error and returns no rows.
+condition holds a roll-up runs under the same timeout. When the store
+answers the condition and the timeout fires, the request fails with an
+error and returns no rows. When the condition is evaluated in Go, the rows
+without a value do not match: the request succeeds and leaves them out.
 
 Edges are read before they are gated, so the number of hidden rows near a
 row the reader can see affects how long the request takes, and whether a
