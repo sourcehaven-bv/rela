@@ -216,6 +216,17 @@ func hasNilRow(rows []map[string]any) bool {
 	return slices.ContainsFunc(rows, func(r map[string]any) bool { return r == nil })
 }
 
+// resolvedRowProps picks the resolved values of the row properties out of
+// props. A grant's caller judged its field verdicts on its own read; row ops
+// may land on a later row, so the manager judges them again on each attempt.
+func resolvedRowProps(props map[string]any, names []string) map[string]any {
+	out := make(map[string]any, len(names))
+	for _, n := range names {
+		out[n] = props[n]
+	}
+	return out
+}
+
 // storedRowProps names each property in rows at its stored value, so the
 // field gate can refuse a row op before its outcome depends on that value.
 func storedRowProps(stored *entity.Entity, rows map[string][]entity.RowOp) map[string]any {

@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
 func linesOf(t *testing.T, e *entity.Entity) []map[string]any {
@@ -209,4 +210,30 @@ func tooManyOps() []entity.RowOp {
 		ops[i] = entity.RowOp{Op: entity.RowRemove, Key: "x"}
 	}
 	return ops
+}
+
+// TestRowOps_GrantPathRechecksFieldGate pins that row ops written through an
+// UpdateGrant (the data-entry path, whose manager is not field-gated) are
+// judged by the field gate on the row each attempt reads, since such a patch
+// is not pinned to the version the handler checked.
+func TestRowOps_GrantPathRechecksFieldGate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	gate := &recordingGate{denied: map[string]bool{"lines": true}}
+	st := memstore.New()
+	mgr := newUngatedPatchManager(t, gate, st)
+	seedTask(t, st, "TASK-1", map[string]any{"title": "t", "lines": []any{map[string]any{"key": "a", "item": "x"}}}, "")
+	grant, err := mgr.AuthorizeUpdate(ctx, mustGet(t, st, "TASK-1"))
+	if err != nil {
+		t.Fatalf("AuthorizeUpdate: %v", err)
+	}
+	_, err = grant.PatchEntity(ctx, "TASK-1", entity.Patch{
+		Rows: map[string][]entity.RowOp{"lines": {{Op: entity.RowRemove, Key: "a"}}},
+	})
+	if err == nil {
+		t.Fatal("row op through a grant on a write-denied property was accepted")
+	}
+	if len(linesOf(t, mustGet(t, st, "TASK-1"))) != 1 {
+		t.Error("denied row op changed the value")
+	}
 }
