@@ -2963,7 +2963,7 @@
       "weight.structure": 859,
       "weight.layers": 0,
       "weight.vocabulary": 872,
-      "weight.types": 4020,
+      "weight.types": 4021,
       "weight.concepts": 7206,
       "weight.boundaries": 1435,
       "weight.data": 1298,
@@ -3398,6 +3398,17 @@
           "propagation_cost": [
             9.2,
             9.3
+          ]
+        }
+      },
+      {
+        "at": "2026-11-30T17:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-GCDCD17: the grids key makes the apiwire Config type 25 fields; it mirrors data-entry.yaml on purpose. weight.structure and weight.security keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4020,
+            4021
           ]
         }
       }
