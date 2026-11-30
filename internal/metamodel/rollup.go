@@ -117,13 +117,8 @@ type RollupDef struct {
 	// roll-up then counts its rows or sums one of its fields, and declares
 	// no relation or record option.
 	Rows string `yaml:"rows,omitempty"`
-	// Times names up to [MaxRowsTimes] distinct row fields a rows sum
-	// multiplies into each row before summing (TKT-7N2PVBV), such as qty
-	// for a sum of price. Only with rows and sum.
-	Times StringOrSlice `yaml:"times,omitempty"`
-	// Scale names a stored number property of the same entity a rows sum
-	// multiplies its total by once, such as servings. Only with rows and sum.
-	Scale string `yaml:"scale,omitempty"`
+	// RowsWeight weighs the rows of a rows sum (TKT-7N2PVBV).
+	RowsWeight RowsWeight `yaml:",inline"`
 
 	// Along is the walk of an inherited roll-up: segment relation names, a
 	// `*` suffix repeating a segment zero or more times. The roll-up folds
@@ -231,7 +226,7 @@ func validateRollupShape(schemaName, propName string, pd PropertyDef, allowRollu
 	if !allowRollup {
 		errs = append(errs, at+" is only supported on entity properties")
 	}
-	if r.Rows == "" && (len(r.Times) > 0 || r.Scale != "") {
+	if r.Rows == "" && (len(r.RowsWeight.Times) > 0 || r.RowsWeight.Scale != "") {
 		errs = append(errs, at+": times and scale are only valid with rows")
 	}
 	switch {
@@ -364,20 +359,30 @@ func validateRowsRollupShape(at string, r *RollupDef) []string {
 	if fn, _, ok := r.Func(); ok && fn != RollupCount && fn != RollupSum {
 		errs = append(errs, at+": a roll-up over rows declares count or sum")
 	}
-	if fn, _, ok := r.Func(); ok && fn != RollupSum && (len(r.Times) > 0 || r.Scale != "") {
+	if fn, _, ok := r.Func(); ok && fn != RollupSum && (len(r.RowsWeight.Times) > 0 || r.RowsWeight.Scale != "") {
 		errs = append(errs, at+": times and scale need sum")
 	}
-	if len(r.Times) > MaxRowsTimes {
-		errs = append(errs, fmt.Sprintf("%s: times names %d fields; at most %d", at, len(r.Times), MaxRowsTimes))
+	if len(r.RowsWeight.Times) > MaxRowsTimes {
+		errs = append(errs, fmt.Sprintf("%s: times names %d fields; at most %d", at, len(r.RowsWeight.Times), MaxRowsTimes))
 	}
 	seen := map[string]bool{}
-	for _, t := range r.Times {
+	for _, t := range r.RowsWeight.Times {
 		if t = strings.TrimSpace(t); seen[t] {
 			errs = append(errs, fmt.Sprintf("%s: times names %q twice", at, t))
 		}
 		seen[strings.TrimSpace(t)] = true
 	}
 	return errs
+}
+
+// RowsWeight holds the keys that weigh a rows sum. Only with rows and sum.
+type RowsWeight struct {
+	// Times names up to [MaxRowsTimes] distinct row fields multiplied into
+	// each row before summing, such as qty for a sum of price.
+	Times StringOrSlice `yaml:"times,omitempty"`
+	// Scale names a stored number property of the same entity the total is
+	// multiplied by once, such as servings.
+	Scale string `yaml:"scale,omitempty"`
 }
 
 // MaxRowsTimes bounds the times fields of a rows sum, so the scale of an
