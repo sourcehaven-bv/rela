@@ -53,7 +53,7 @@ follows the batch/records precedent (every identity mode, no-browser shape
 required) instead of requiring a verified JWT; the data routes are already
 exempt in every mode, so a JWT condition on these reads adds no protection.
 
-**Files to modify:** `internal/dataentry/middleware_security.go`, new test;
+**Files to modify:** `internal/httpapi/middleware_security.go`, new test;
 `frontend/packages/rela-client/**`; `frontend/package-lock.json`.
 
 ## Security Considerations
