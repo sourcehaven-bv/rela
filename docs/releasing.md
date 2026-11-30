@@ -112,7 +112,14 @@ push requires.
 
 If the app token is ever unavailable, `Release` also accepts a
 `workflow_dispatch`, so a tag can still be built and published manually from
-the Actions tab.
+the Actions tab. Pick the tag as the ref, not a branch:
+
+```bash
+gh workflow run release.yml --ref v26.12.0
+```
+
+GoReleaser and the desktop jobs need the tagged commit, and the npm jobs skip
+a run whose ref is not the released tag.
 
 ## Why a release can silently produce no assets
 
@@ -151,3 +158,46 @@ Each GoReleaser archive also has a CycloneDX JSON SBOM next to it, named
 `rela-postgres_<ver>_linux_amd64.tar.gz.cdx.json`). The `sbom` job in
 `release.yml` makes them with syft, at the version pinned there. The desktop
 installers have no SBOM.
+
+## npm package
+
+The `npm-pack` and `npm-publish` jobs publish the TypeScript client
+`@sourcehaven-bv/rela-client` (`frontend/packages/rela-client`) at the server
+version: tag `v26.12.0` publishes `26.12.0`. Prerelease tags are not
+published. The jobs run only when the repository variable `NPM_PUBLISH` is
+`true`.
+
+`npm-pack` installs, tests, builds and packs without any publish credential.
+It reports the tarball's sha256 as a job output. `npm-publish` installs
+nothing. It checks the tarball against that hash and publishes it through npm
+trusted publishing: GitHub's OIDC token, no stored npm token. npm adds a
+provenance statement that names the workflow run and commit.
+
+Setup, done once:
+
+1. Publish the package once by hand, at its placeholder version `0.1.0`,
+   because npm only accepts a trusted publisher for a package that exists.
+   Sign in with `npm login` (two-factor authentication), then run
+   `npm ci` in `frontend`, and `npm run build` and `npm publish` in
+   `frontend/packages/rela-client`. Never publish a CalVer version by hand:
+   the workflow would skip it as already published.
+2. On npmjs.com, in the package settings under "Trusted publishing", add a
+   GitHub Actions publisher: organization `sourcehaven-bv`, repository
+   `rela`, workflow `release.yml`, environment `npm`.
+3. In the package settings under "Publishing access", choose "Require
+   two-factor authentication and disallow tokens".
+4. In the GitHub repository, create the environment `npm` and limit its
+   deployment refs to tags matching `v*`.
+5. Set the repository variable `NPM_PUBLISH` to `true`.
+
+If `npm-publish` fails, use "Re-run failed jobs" on the same run. The tarball
+artifact is kept for 7 days. After that, use the re-run button on the
+`npm pack` job, which re-runs `npm publish` with it. Do not use "Re-run all
+jobs": that runs GoReleaser again. GitHub allows re-runs for 30 days. A version
+that is already on npm is skipped.
+
+To check a published version:
+
+```bash
+npm view @sourcehaven-bv/rela-client@26.12.0 dist.attestations
+```

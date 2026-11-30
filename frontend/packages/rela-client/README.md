@@ -201,6 +201,24 @@ provably not from a browser: no cookie, no `Origin`, no `Referer` and no
 open to such clients are listed in the server security guide, under
 "Calling the API from curl, scripts, or non-browser clients".
 
+## Versions and releases
+
+The package version is the rela server version. Release tag `v26.12.0`
+publishes `@sourcehaven-bv/rela-client@26.12.0`. Use the client version that
+matches your server. The `version` in `package.json` is a placeholder; the
+release workflow sets it from the tag.
+
+Each stable release tag publishes the package from
+`.github/workflows/release.yml`, with an npm provenance statement that links
+the tarball to the workflow run and commit. Prerelease tags such as
+`v26.12.0-alpha` are not published. In a project that depends on the
+package, `npm audit signatures` verifies the registry signature and provenance
+of every installed package, this one included:
+
+```bash
+npm audit signatures
+```
+
 ## Development
 
 ```bash
