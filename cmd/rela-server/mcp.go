@@ -6,8 +6,8 @@ import (
 	"strconv"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	relamcp "github.com/Sourcehaven-BV/rela/internal/mcp"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 )
@@ -166,7 +166,7 @@ func planRemoteMCP(f *serverFlags, paths *project.Context) (remoteMCPPlan, error
 	if !on {
 		if overruledBy != "" {
 			slog.Warn("remote MCP endpoint not served: a source turned it off",
-				"source", overruledBy, "path", dataentry.MCPPath)
+				"source", overruledBy, "path", httpapi.MCPPath)
 		}
 		return remoteMCPPlan{}, nil
 	}
@@ -185,7 +185,7 @@ func planRemoteMCP(f *serverFlags, paths *project.Context) (remoteMCPPlan, error
 // same shape as validateIdentityFlags. A failure here MUST stop startup: the
 // operator asked for MCP, and booting without it would serve a server that
 // silently lacks the feature they enabled.
-func wireRemoteMCP(app *dataentry.App, svc *appbuild.Services, f *serverFlags) error {
+func wireRemoteMCP(app *httpapi.App, svc *appbuild.Services, f *serverFlags) error {
 	var paths *project.Context
 	if svc != nil {
 		paths = svc.Paths()

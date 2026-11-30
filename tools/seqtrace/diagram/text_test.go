@@ -22,7 +22,7 @@ func TestRenderText(t *testing.T) {
 	if err := d.Text(&b); err != nil {
 		t.Fatal(err)
 	}
-	want := `dataentry handle
+	want := `httpapi handle
   2× store Get(…) -> …
   audit Record(op="<update>;") -> err: disk full
   ~go jobs run
@@ -37,7 +37,7 @@ func TestRenderText(t *testing.T) {
 		t.Errorf("Arrows = %d, want 4", got)
 	}
 	edges := d.Edges()
-	if edges["dataentry -> store"] != 2 || edges["dataentry -> jobs"] != 1 || edges["Caller -> dataentry"] != 1 {
+	if edges["httpapi -> store"] != 2 || edges["httpapi -> jobs"] != 1 || edges["Caller -> httpapi"] != 1 {
 		t.Errorf("Edges = %v", edges)
 	}
 }
@@ -59,7 +59,7 @@ func TestCompare(t *testing.T) {
 	// a new call to visibility.
 	head.Root.Children[0].Repeat = 3
 	head.Root.Children[1].Args = []string{`op="<delete>"`}
-	head.Root.Children = append(head.Root.Children, Step{From: "dataentry", To: "visibility", Fn: "Redact"})
+	head.Root.Children = append(head.Root.Children, Step{From: "httpapi", To: "visibility", Fn: "Redact"})
 
 	same := []Scenario{{Name: "same", Handler: "h", Diagram: buildTrace(t)}}
 	var b strings.Builder
@@ -73,8 +73,8 @@ func TestCompare(t *testing.T) {
 	got := b.String()
 	for _, want := range []string{
 		"## read: changed\n\ncross-package calls: 5 -> 7\n",
-		"+ dataentry -> visibility: 1 (new edge)\n",
-		"~ dataentry -> store: 2 -> 3\n",
+		"+ httpapi -> visibility: 1 (new edge)\n",
+		"~ httpapi -> store: 2 -> 3\n",
 		"-  2× store Get(…) -> …\n+  3× store Get(…) -> …\n",
 		"+  visibility Redact\n",
 		"## new #1: added (7 cross-package calls)",

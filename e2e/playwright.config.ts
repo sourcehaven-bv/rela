@@ -17,7 +17,7 @@ export default defineConfig({
   // schema), but the CPU is not, and document `command:` renderers fork a
   // bubblewrap sandbox per request through cmdexec, which FAILS CLOSED. Unlike
   // internal/transform, which bounds concurrent conversions at 4,
-  // internal/dataentry builds that runner per request with no
+  // internal/httpapi builds that runner per request with no
   // WithMaxConcurrent (TKT-LP4EE8) — so nothing caps the aggregate.
   //
   // Bound it there first, then raise this. Note `retries: 2` would mask

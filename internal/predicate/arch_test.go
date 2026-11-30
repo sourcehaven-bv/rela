@@ -19,7 +19,7 @@ func TestPackageImports(t *testing.T) {
 	}
 	forbidden := []string{
 		"github.com/Sourcehaven-BV/rela/internal/acl",
-		"github.com/Sourcehaven-BV/rela/internal/dataentry",
+		"github.com/Sourcehaven-BV/rela/internal/httpapi",
 		"github.com/Sourcehaven-BV/rela/internal/entitymanager",
 		"github.com/Sourcehaven-BV/rela/internal/store",
 		"github.com/Sourcehaven-BV/rela/internal/entity",

@@ -17,8 +17,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -72,7 +72,7 @@ lists:
 
 // newWiredApp builds the data-entry app over the project at root, wired the
 // way every surface wires it, with a desktop principal.
-func newWiredApp(t *testing.T, root string) *dataentry.App {
+func newWiredApp(t *testing.T, root string) *httpapi.App {
 	t.Helper()
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 	paths, err := project.At(root, fsys)
@@ -85,12 +85,12 @@ func newWiredApp(t *testing.T, root string) *dataentry.App {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })
 
-	resolver, err := dataentry.ResolverFromServices(svc, appbuild.FlowEdits(svc))
+	resolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	require.NoError(t, err)
-	app, err := dataentry.NewApp(
+	app, err := httpapi.NewApp(
 		fsys, paths, svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		resolver, svc.Audit(), svc.State(), dataentry.UngatedCommandAuthorizer(), appbuild.CompiledWorlds(svc),
+		resolver, svc.Audit(), svc.State(), httpapi.UngatedCommandAuthorizer(), appbuild.CompiledWorlds(svc),
 	)
 	require.NoError(t, err)
 	require.NoError(t, dataentrywire.Services(app, svc))

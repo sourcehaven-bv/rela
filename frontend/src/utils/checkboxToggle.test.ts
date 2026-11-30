@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import { toggleCheckboxInSource } from './checkboxToggle'
 
 // Mirrors what the Go side used to test (TestToggleCheckbox in
-// internal/dataentry/helpers_test.go) plus the additional bullet shapes
+// internal/httpapi/helpers_test.go) plus the additional bullet shapes
 // that marked v17's task-list extension accepts as interactive checkboxes:
 // `* [ ]`, `+ [ ]`, ordered `1. [ ]`. The toggler MUST accept the same
 // set as the renderer or clicks on those checkboxes throw `out of range`

@@ -8,7 +8,7 @@ import (
 
 // TestMatchList pins the list-matching contract directly. matchList is the
 // reference implementation the rest of the codebase is expected to agree with
-// (see internal/dataentry propertyElements, added for BUG-AMK38R), but it had
+// (see internal/httpapi propertyElements, added for BUG-AMK38R), but it had
 // no direct test — the bug it would have caught shipped in a second copy.
 func TestMatchList(t *testing.T) {
 	m := &metamodel.Metamodel{}

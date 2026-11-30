@@ -56,7 +56,7 @@ components:
   docscli:          { in: internal/docscli }
 
   # Web / UI layer
-  dataentry:        { in: internal/dataentry }
+  httpapi:        { in: internal/httpapi }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -232,7 +232,7 @@ components:
   reconclient:      { in: internal/reconclient }
   reconclientHTTP:  { in: internal/reconclient/httpremote }
   # The wire format of POST /api/v1/_reconcile, shared by the handler in
-  # dataentry and the client. A leaf with no deps entry, so a client needs
+  # httpapi and the client. A leaf with no deps entry, so a client needs
   # only the reconcile protocol and not the data-entry API contract.
   reconwire:        { in: internal/reconwire }
   frontmatter:      { in: internal/frontmatter }
@@ -393,7 +393,7 @@ vendors:
   huh:         { in: github.com/charmbracelet/huh }
   yaml:        { in: gopkg.in/yaml.v3 }
   gofakeit:    { in: github.com/brianvoe/gofakeit/v7 }
-  # CalDAV protocol surface (TKT-MF1CWZ). Granted ONLY to dataentry, which
+  # CalDAV protocol surface (TKT-MF1CWZ). Granted ONLY to httpapi, which
   # contains it in the caldav_* adapter files: calfeed stays the domain model
   # and *ical.Calendar must not escape that boundary.
   webdav:
@@ -402,7 +402,7 @@ vendors:
       - github.com/emersion/go-webdav/**
   goical:      { in: github.com/emersion/go-ical }
   # Yjs relay for shared body editing (TKT-CJL604). Granted ONLY to
-  # dataentry, which contains it in collab.go: the relay forwards opaque Yjs
+  # httpapi, which contains it in collab.go: the relay forwards opaque Yjs
   # updates and no ygo type crosses into another package.
   ygo:
     in:
@@ -512,12 +512,12 @@ deps:
     canUse:
       - kong
   # cmdServer is a composition root, so it may name both the transport
-  # (dataentry) and the protocol server it mounts inside it (mcp) — the same
+  # (httpapi) and the protocol server it mounts inside it (mcp) — the same
   # pairing `cli` already has for the stdio transport. Keeping the MCP wiring
-  # here is what lets `dataentry` take a plain http.Handler and stay off the
+  # here is what lets `httpapi` take a plain http.Handler and stay off the
   # go-sdk (TKT-BDG8U9). It names `lua` only to pair the gated Lua read
   # bundle with the entity manager for the remote MCP Lua tools (TKT-4QSZ8Y).
-  # It mounts the Configure API (configedit) the same way: dataentry takes a
+  # It mounts the Configure API (configedit) the same way: httpapi takes a
   # plain http.Handler, and this wiring supplies configedit's collaborators
   # (TKT-F5NGMG).
   cmdServer:
@@ -528,7 +528,7 @@ deps:
       - cmdexec
       - config
       - configedit
-      - dataentry
+      - httpapi
       - dataentrywire
       - datamigration
       - jwtauth
@@ -563,7 +563,7 @@ deps:
       # cmdexec: applies the host command settings (sandbox read paths,
       # confinement opt-out) at startup, like the server and CLI.
       - cmdexec
-      - dataentry
+      - httpapi
       - config
       - dataentrywire
       # fsimport.Report: the import dialog lists the problems it found.
@@ -719,17 +719,17 @@ deps:
 
   # Web / UI layer
   # apiwire is a leaf: it may use the domain types and the data-entry config
-  # types, but MUST NOT depend on dataentry (the contract can't depend on the
-  # server that serializes to it). No `dataentry` here is the whole point —
+  # types, but MUST NOT depend on httpapi (the contract can't depend on the
+  # server that serializes to it). No `httpapi` here is the whole point —
   # arch-lint fails if anyone adds that import.
   apiwire:
     # entity/errors are commonComponents (importable by all), so only the
-    # data-entry config types need listing. Critically: NO `dataentry` — the
+    # data-entry config types need listing. Critically: NO `httpapi` — the
     # contract must not depend on the server that serializes to it.
     mayDependOn:
       - actionproposal
       - dataentryconfig
-  dataentry:
+  httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.
       - mailbrand
@@ -742,7 +742,7 @@ deps:
       - mentions
       - rollup
       - rootfs
-      # The next-action engine and its per-user state. dataentry supplies the
+      # The next-action engine and its per-user state. httpapi supplies the
       # ACL-gated CandidateFunc; it does NOT choose a userstate backend —
       # that is a wiring-site decision, like the store backend.
       - nextaction
@@ -758,7 +758,7 @@ deps:
       - caldavalias
       - changefeed
       - canonical
-      # The commentary layer (TKT-FIO205). dataentry owns the HTTP surface and
+      # The commentary layer (TKT-FIO205). httpapi owns the HTTP surface and
       # the ACL gating; it does NOT choose a comment backend — like userstate
       # above, that is a wiring-site decision, so only the `comments` package
       # is granted here, never filecomments/memcomments.
@@ -797,7 +797,7 @@ deps:
       - lua
       # Declarative-webhook `append_section` splices a named section into an
       # entity body (TKT-1EM4KL). markdown is a near-leaf (it depends only on
-      # frontmatter) and dataentry already parses markdown with goldmark
+      # frontmatter) and httpapi already parses markdown with goldmark
       # directly, so this reuses the reviewed parser instead of hand-rolling a
       # second heading scanner here.
       - markdown
@@ -809,7 +809,7 @@ deps:
       - queryplan
       # Answers `related(...)` in validation rules and state-machine `when:`
       # (TKT-205V2N). Its API is funcs over acl and store types, so this edge
-      # does not hand dataentry the predicate engine; dataentry only picks the
+      # does not hand httpapi the predicate engine; httpapi only picks the
       # gate (the request gate for rules, the raw store for transitions).
       - relresolve
       # remotestatus: the remote routes speak its status values (settings,
@@ -1125,16 +1125,16 @@ deps:
       - kvschedstate
       - pgschedstate
       # Bridges conditionlint's next-action condition compiler to the seam
-      # dataentry declares, so the app never imports the predicate engine.
+      # httpapi declares, so the app never imports the predicate engine.
       # predicatefns + principal: the same bridge derives the query identity
       # (`current_user`) from the request principal and stamps it for the
-      # matcher, so dataentry never learns the predicate engine's identity
+      # matcher, so httpapi never learns the predicate engine's identity
       # type either.
       - conditionlint
       - predicatefns
       # queryscopes + predicate: the query-scope bridge (queryscopes.go)
-      # compiles `query_scopes:` and hands dataentry an opaque handle plus an
-      # evaluator, so dataentry never names *predicate.Program — the same
+      # compiles `query_scopes:` and hands httpapi an opaque handle plus an
+      # evaluator, so httpapi never names *predicate.Program — the same
       # arrangement as the next-action matchers above.
       - queryscopes
       - predicate
@@ -1227,13 +1227,13 @@ deps:
   # tenanthost is the front handler of a multi-tenant rela-server
   # (TKT-D6MF3SW): it verifies the assertion, routes by org through the
   # tenant registry and serves that tenant's data-entry router. It names
-  # dataentry for the verified-identity types and the static shell, and
+  # httpapi for the verified-identity types and the static shell, and
   # tenant for its sentinel error. The registry itself is reached through a
   # consumer-side func, wired in cmd/rela-server. It uses x/time/rate to cap
   # how many tenant creations start per minute (TKT-TNPRV8).
   tenanthost:
     mayDependOn:
-      - dataentry
+      - httpapi
       - tenant
     canUse:
       - xtimerate
@@ -1330,8 +1330,8 @@ deps:
       - metamodel
       - store
   # transform: view-export engine. Depends only on the safe-exec core (cmdexec)
-  # and the schema (metamodel). It must NEVER import dataentry: the ACL-coupled
-  # list renderer AND the Lua/command render override both live in dataentry and
+  # and the schema (metamodel). It must NEVER import httpapi: the ACL-coupled
+  # list renderer AND the Lua/command render override both live in httpapi and
   # are supplied to transform as Renderer implementations (see internal/transform).
   transform:
     mayDependOn:
@@ -1608,7 +1608,7 @@ deps:
       - sqliteexec
   jwtauth:
     # Leaf: verifies signed JWTs against a JWKS. No internal deps; only the JWT
-    # vendor libs. The dataentry resolver consumes it via a local interface.
+    # vendor libs. The httpapi resolver consumes it via a local interface.
     canUse:
       - jwtlib
   renametype:
@@ -1680,7 +1680,7 @@ deps:
       # audit: the remote routes require a workspace with an audit sink, so
       # resolve, dismiss and link are always recorded (TKT-0FMYPEZ).
       - audit
-      - dataentry
+      - httpapi
       # entitymanager: builds the Converter the remote MCP conversion
       # tools run over the field-gated manager.
       - entitymanager
@@ -1692,7 +1692,7 @@ deps:
       # from the shared channel service.
       - realtime
       # remotesync, scheduler: adapt the remote status, conflict list and
-      # its run-locked changes to dataentry's own types (TKT-0FMYPEZ).
+      # its run-locked changes to httpapi's own types (TKT-0FMYPEZ).
       - remotesync
       - remotestatus
       - scheduler
@@ -1711,7 +1711,7 @@ deps:
       - appbuild
       # cmdexec: Environ for the `cp -r` fixture copy.
       - cmdexec
-      - dataentry
+      - httpapi
       - docs
       - principal
       - script
@@ -1740,7 +1740,7 @@ deps:
   # configedit edits schema.yaml and data-entry.yaml for the Configure space
   # (TKT-F5NGMG). It knows files, the metamodel and the migration file format;
   # validation, counting, migration state and the rebuild come in through its
-  # own small interfaces, which the composition root implements. dataentry
+  # own small interfaces, which the composition root implements. httpapi
   # must not import it: it mounts configedit as a plain http.Handler.
   configedit:
     mayDependOn:
@@ -2216,7 +2216,7 @@ deps:
   # The run store's domain package: value types, limits, checks and the
   # Store contract. It knows no backend and no graph store. It authorizes
   # nothing, so only the flow runtime, the flow edit ceiling and the
-  # composition root may depend on it; dataentry, mcp, cli and openapi read
+  # composition root may depend on it; httpapi, mcp, cli and openapi read
   # runs through the _flow-run entity's row gate (TKT-BC5G8RP), never from
   # the store.
   flowrun:

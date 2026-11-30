@@ -9,7 +9,7 @@ import (
 func TestSpanRootsACL(t *testing.T) {
 	dir := t.TempDir()
 	trace := func(span string) string {
-		return `{"e":"c","id":1,"g":1,"pkg":"internal/dataentry","fn":"requestStats.func1","t":1,` +
+		return `{"e":"c","id":1,"g":1,"pkg":"internal/httpapi","fn":"requestStats.func1","t":1,` +
 			`"a":["w=*http.response","r=*http.Request{Span:` + span + `}"]}` + "\n" +
 			`{"e":"r","id":1,"t":2}` + "\n"
 	}

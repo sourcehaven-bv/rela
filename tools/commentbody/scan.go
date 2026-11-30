@@ -29,6 +29,13 @@ var skippedDirs = map[string]bool{
 	"testdata": true, "third_party": true,
 }
 
+// skipDir reports whether the walk skips a directory. Hidden directories hold
+// VCS data and local agent worktrees, which are other branches' copies of the
+// tree.
+func skipDir(name string) bool {
+	return skippedDirs[name] || strings.HasPrefix(name, ".")
+}
+
 func scanTree(root string) (map[string][]finding, error) {
 	result := map[string][]finding{}
 	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
@@ -36,9 +43,7 @@ func scanTree(root string) (map[string][]finding, error) {
 			return err
 		}
 		if d.IsDir() {
-			// Hidden directories hold VCS data and local agent worktrees,
-			// which are other branches' copies of the tree.
-			if path != root && (skippedDirs[d.Name()] || strings.HasPrefix(d.Name(), ".")) {
+			if path != root && skipDir(d.Name()) {
 				return filepath.SkipDir
 			}
 			return nil

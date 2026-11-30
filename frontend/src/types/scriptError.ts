@@ -1,5 +1,5 @@
 /**
- * Mirrors internal/dataentry/script_errors.go ScriptErrorEnvelope.
+ * Mirrors internal/httpapi/script_errors.go ScriptErrorEnvelope.
  *
  * Returned by every Lua surface (action, document, automation,
  * MCP lua_run/lua_eval) on failure. Caller-side branching in

@@ -1,3 +1,4 @@
+# Manual run: gh workflow run fuzz-sweep.yml --ref develop
 name: Fuzz Sweep
 
 # Weekly sweep over every fuzz target in the repo (the per-PR fuzz job

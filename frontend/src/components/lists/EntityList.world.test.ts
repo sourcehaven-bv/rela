@@ -14,7 +14,7 @@ import { REFUSAL, accessRefusal, resetAccessForTest } from '@/api/workspaceAcces
 // World-bound list surface (TKT-F2D5U5).
 //
 // A list is one of only TWO paths the API can serve under a non-default world
-// (worldCapablePath, internal/dataentry/world.go). These tests pin what the
+// (worldCapablePath, internal/httpapi/world.go). These tests pin what the
 // list sends and what it offers under a world.
 //
 // Ruling 10 note — every assertion here is either a NEGATIVE ("no q is sent",

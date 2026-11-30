@@ -15,12 +15,12 @@ var unselectedGraphQueryAllowlist = map[string]allowed{
 		"selection onto a copy"},
 	"internal/appbuild/conditionlower.go": {6, "a lowered condition is a fragment (all six are \"no query\" " +
 		"returns); the caller merges it into a selected query"},
-	"internal/appbuild/queryscopes.go":    {1, "a \"no query\" return of the scope lowering"},
-	"internal/dataentry/gantt_handler.go": {1, "completed by stampScope before it runs"},
-	"internal/dataentry/listpushdown.go": {6, "one is completed by stampScope before it runs; two are " +
+	"internal/appbuild/queryscopes.go":  {1, "a \"no query\" return of the scope lowering"},
+	"internal/httpapi/gantt_handler.go": {1, "completed by stampScope before it runs"},
+	"internal/httpapi/listpushdown.go": {6, "one is completed by stampScope before it runs; two are " +
 		"\"no query\" returns of the view condition lowering and three of the relation filter lowering"},
-	"internal/dataentry/queryscope.go": {1, "a \"no query\" return of the scope lowering"},
-	"internal/dataentry/scopedread.go": {1, "completed by stampScope before it runs"},
+	"internal/httpapi/queryscope.go": {1, "a \"no query\" return of the scope lowering"},
+	"internal/httpapi/scopedread.go": {1, "completed by stampScope before it runs"},
 	"internal/visibility/rollup.go": {3, "\"no query\" returns of Rollups.gate (deny and error); " +
 		"the query it returns sets Faces from the world"},
 }
@@ -33,6 +33,6 @@ var unselectedGraphQueryAllowlist = map[string]allowed{
 var trivialScopeAllowlist = map[string]allowed{
 	"internal/appbuild/appbuildtest/fixture.go": {1, "test fixture: compiles no worlds (appbuildtest may " +
 		"not import internal/worlds), so its reads serve the trivial default world"},
-	"internal/dataentry/world.go": {1, "defaultWorldHandle: the generated default world, for a " +
+	"internal/httpapi/world.go": {1, "defaultWorldHandle: the generated default world, for a " +
 		"context no request stamped and an App built without worlds"},
 }
