@@ -65,7 +65,7 @@ func TestRouterWalk_HeadlessServesNoUIRoutes(t *testing.T) {
 	app := newHandlerTestApp(t)
 	router := app.NewRouter()
 	for _, p := range []string{
-		"/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo",
+		"/api/v1/_config", "/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo",
 		"/api/v1/_theme/export", "/api/v1/_theme/import",
 		"/api/v1/" + sidebarRoute, "/api/v1/" + sidePanelRoute + "ticket/TKT-001",
 		"/api/v1/" + navStatusRoute, "/api/v1/" + navItemsRoute, "/api/v1/" + pageStatusRoute,
@@ -134,7 +134,6 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_schema/types/{type}", "/api/v1/_schema/types/ticket", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_schema/relations", "/api/v1/_schema/relations", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_schema/channels", "/api/v1/_schema/channels", http.StatusOK, ""},
-	{http.MethodGet, "/api/v1/_config", "/api/v1/_config", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_me", "/api/v1/_me", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_tenant", "/api/v1/_tenant", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_configure", "/api/v1/_configure", http.StatusNotFound, ""},
@@ -148,6 +147,7 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_next_action", "/api/v1/_next_action", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_git/status", "/api/v1/_git/status", 0, ""},
 	{http.MethodPost, "/api/v1/_git/sync", "/api/v1/_git/sync", 0, ""},
+	{http.MethodGet, "/api/v1/_config", "/api/v1/_config", 0, skipUIOwned},
 	{http.MethodGet, "/api/v1/_settings", "/api/v1/_settings", 0, skipUIOwned},
 	{http.MethodGet, "/api/v1/_palette", "/api/v1/_palette", 0, skipUIOwned},
 	{http.MethodGet, "/api/v1/_theme/logo", "/api/v1/_theme/logo", 0, skipUIOwned},

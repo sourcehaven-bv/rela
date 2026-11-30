@@ -468,15 +468,19 @@ func doRequest(t *testing.T, app *App, method, path string) *httptest.ResponseRe
 // uiRouter is app's router with the UI routes httpapi builds mounted, as the
 // full build mounts them. It serves no shell: a non-API path answers 404.
 func uiRouter(app *App) http.Handler {
-	return app.NewRouter(WithUI(func(h UIHost) UI { return routesUI{routes: h.Routes} }))
+	return app.NewRouter(WithUI(func(h UIHost) UI { return routesUI{host: h} }))
 }
 
-// routesUI is a UI that serves only the host's API routes.
-type routesUI struct{ routes []APIRoute }
+// routesUI is a UI that serves only the host's API routes and the API part
+// of `_config`.
+type routesUI struct{ host UIHost }
 
 func (routesUI) Mount(*http.ServeMux) {}
 func (u routesUI) MountAPI(mux *http.ServeMux) {
-	for _, r := range u.routes {
+	mux.HandleFunc("/api/v1/_config", func(w http.ResponseWriter, r *http.Request) {
+		writeV1JSON(w, http.StatusOK, u.host.Config(r, u.host.State()))
+	})
+	for _, r := range u.host.Routes {
 		mux.Handle(r.Pattern, r.Handler)
 	}
 }

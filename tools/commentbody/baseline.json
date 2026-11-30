@@ -292,7 +292,6 @@
   "internal/conflict/detect.go": 5,
   "internal/conflict/parse.go": 9,
   "internal/conflict/resolve.go": 14,
-  "internal/dataentryconfig/about.go": 1,
   "internal/dataentryconfig/account.go": 1,
   "internal/dataentryconfig/assign.go": 3,
   "internal/dataentryconfig/channels.go": 4,

@@ -156,7 +156,6 @@ func toV1CustomType(ct metamodel.CustomType) v1.CustomType {
 func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/_schema", a.schemaAPI.handleV1Schema)
 	mux.HandleFunc("/api/v1/_schema/", a.schemaAPI.handleV1SchemaRoutes)
-	mux.HandleFunc("/api/v1/_config", a.schemaAPI.handleV1Config)
 	configure := serveConfigure(a)
 	mux.HandleFunc(ConfigurePath, configure)
 	mux.HandleFunc(ConfigurePath+"/", configure)

@@ -188,34 +188,9 @@ type Config struct {
 	// [ChannelPresentation].
 	Channels map[string]ChannelPresentation `yaml:"channels,omitempty" json:"channels,omitempty"`
 
-	// QuickEntry names the form a quick capture opens (TKT-24L1H36). Nil:
-	// accepted, means no quick entry: the web shortcut does nothing and the
-	// desktop app registers no hotkey. See [QuickEntry].
-	QuickEntry *QuickEntry `yaml:"quick_entry,omitempty" json:"quick_entry,omitempty"`
-}
-
-// QuickEntry is the `quick_entry:` block: one create form, opened by a key
-// in the web app and by a global hotkey in the desktop app.
-type QuickEntry struct {
-	// Form is the form to open, a key of `forms:`.
-	Form string `yaml:"form" json:"form"`
-	// List optionally names a list whose `assign:` block fills the form's
-	// defaults, as for a row created in that list.
-	List string `yaml:"list,omitempty" json:"list,omitempty"`
-	// Shortcut is the desktop hotkey, for example "CmdOrCtrl+Shift+Space".
-	// Empty means [DefaultQuickEntryShortcut].
-	Shortcut string `yaml:"shortcut,omitempty" json:"shortcut,omitempty"`
-}
-
-// DefaultQuickEntryShortcut is the desktop hotkey when `shortcut:` is unset.
-const DefaultQuickEntryShortcut = "CmdOrCtrl+Shift+Space"
-
-// Accelerator is the desktop hotkey for this block.
-func (q *QuickEntry) Accelerator() string {
-	if q.Shortcut == "" {
-		return DefaultQuickEntryShortcut
-	}
-	return q.Shortcut
+	// QuickEntry is the `quick_entry:` block. The web UI owns its shape and
+	// checks; see [UISection].
+	QuickEntry UISection `yaml:"quick_entry,omitempty" json:"-"`
 }
 
 // EntityViewConfig declares UX bindings for a metamodel entity type. An
@@ -550,9 +525,9 @@ type AppConfig struct {
 	// Settings page cannot be read. A root-relative path or an https URL,
 	// validated at load like the account links. Empty shows the app name.
 	Logo string `yaml:"logo,omitempty" json:"logo,omitempty"`
-	// About adds a version and links to the About dialog, below the
-	// description. See [AboutConfig].
-	About AboutConfig `yaml:"about,omitempty" json:"about,omitzero"`
+	// About is `app.about:`, the version and links of the About dialog. The
+	// web UI owns its shape and checks; see [UISection].
+	About UISection `yaml:"about,omitempty" json:"-"`
 	// DefaultWorld names the world a request lands in when the URL carries no
 	// `?world=`. Empty (the default) means the default world — the raw stored
 	// faces, which is right for an authoring tool and wrong for a reader.

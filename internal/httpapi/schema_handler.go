@@ -203,7 +203,7 @@ func (h *schemaHandler) handleV1SchemaRoutes(w http.ResponseWriter, r *http.Requ
 }
 
 // resolveFormRelations returns a copy of rels with server-derived defaults
-// filled in, for the flat and wizard-step relation lists in handleV1Config.
+// filled in, for the flat and wizard-step relation lists in configWire.
 // An empty Widget becomes "cards" when the relation type has edge
 // properties or content. An absent `direction:` is inferred from the
 // metamodel here, not in the browser, because the SPA widgets test
@@ -453,29 +453,9 @@ func aboutDescription(s *Schema) string {
 	return ""
 }
 
-// aboutWire projects `app.about:`. Each link is re-checked with the load-time
-// rule, because a live config reload does not re-run validation; an invalid
-// link is dropped rather than served, as meLinks does.
-func aboutWire(a dataentryconfig.AboutConfig) *v1.AppAbout {
-	out := v1.AppAbout{Version: a.Version}
-	for _, l := range a.Links {
-		if strings.TrimSpace(l.Label) != "" && dataentryconfig.ValidAccountLink(l.URL) {
-			out.Links = append(out.Links, v1.AppAboutLink{Label: l.Label, URL: l.URL})
-		}
-	}
-	if out.Version == "" && len(out.Links) == 0 {
-		return nil
-	}
-	return &out
-}
-
-//archplan:auth=required reason="navigation config, served verbatim"
-func (h *schemaHandler) handleV1Config(w http.ResponseWriter, r *http.Request) {
-	if r.Method != http.MethodGet {
-		writeV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
-		return
-	}
-	s := h.schema()
+// configWire is the API part of `/api/v1/_config` for snapshot s. The UI
+// serves the route and adds the keys it owns. See [UIHost.Config].
+func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 	collab := h.collab()
 	forms := make(map[string]dataentryconfig.Form, len(s.Cfg.Forms))
 	for id, form := range s.Cfg.Forms {
@@ -492,13 +472,12 @@ func (h *schemaHandler) handleV1Config(w http.ResponseWriter, r *http.Request) {
 		forms[id] = f
 	}
 
-	config := v1.Config{
+	return v1.Config{
 		NextActionBands: s.Cfg.NextActionBands,
 		Piles:           pilesWire(s.Cfg.Piles),
 		App: v1.AppConfig{
 			Name:              s.Cfg.App.Name,
 			Description:       s.Cfg.App.Description,
-			QuickEntry:        s.Cfg.QuickEntry,
 			Language:          s.Cfg.App.Language,
 			Languages:         s.Cfg.App.Languages,
 			PlantUMLServerURL: s.Cfg.App.PlantUMLServerURL,
@@ -507,7 +486,6 @@ func (h *schemaHandler) handleV1Config(w http.ResponseWriter, r *http.Request) {
 			HistoryEnabled:    h.historyEnabled(),
 			CollabEnabled:     collab != nil,
 			CollabEpoch:       collabEpoch(collab),
-			About:             aboutWire(s.Cfg.App.About),
 		},
 		AboutDescription: aboutDescription(s),
 		Styles:           s.StyleMap,
@@ -531,8 +509,6 @@ func (h *schemaHandler) handleV1Config(w http.ResponseWriter, r *http.Request) {
 		Apps:             appsToV1(h.scanAppsOrLog(r.Context())),
 		Palette:          h.palette().Resolved(),
 	}
-
-	writeV1JSON(w, http.StatusOK, config)
 }
 
 // handleV1Templates returns templates for an entity type.

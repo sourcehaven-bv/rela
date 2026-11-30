@@ -48,11 +48,12 @@ type UI struct {
 	custom     *customAssets
 	root       http.Handler
 	appearance *appearanceAPI
+	config     configRoute
 	routes     []httpapi.APIRoute
 }
 
-// New builds the UI over the embedded build. Nil: h.Files, h.State and
-// every func in h.Look and h.Edit are rejected, because a missing one would
+// New builds the UI over the embedded build. Nil: h.Files, h.State,
+// h.Config and every func in h.Look and h.Edit are rejected, because a missing one would
 // fail on the first request; h.Routes may be empty.
 func New(h httpapi.UIHost) (*UI, error) {
 	staticFS, err := fs.Sub(staticFiles, "static")
@@ -84,6 +85,7 @@ func newUI(h httpapi.UIHost, staticFS, spaFS fs.FS) (*UI, error) {
 			return shellBootOf(cfg.App, cfg.Account)
 		}),
 		appearance: &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit},
+		config:     configRoute{state: h.State, apiCfg: h.Config},
 		routes:     h.Routes,
 	}, nil
 }
@@ -97,6 +99,7 @@ func (u *UI) Mount(mux *http.ServeMux) {
 // MountAPI registers the API routes only the SPA calls on the router's
 // `/api/` mux. See [httpapi.UI.MountAPI].
 func (u *UI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_config", u.config.serve)
 	mux.HandleFunc("/api/v1/_settings", u.appearance.handleAPISettingsCRUD)
 	mux.HandleFunc("/api/v1/_palette", u.appearance.handleAPIPaletteCRUD)
 	mux.HandleFunc("/api/v1/_theme/logo", u.appearance.handleAPIThemeLogo)
@@ -123,7 +126,7 @@ func checkHost(h httpapi.UIHost) error {
 		name    string
 		missing bool
 	}{
-		{"Files", h.Files == nil}, {"State", h.State == nil},
+		{"Files", h.Files == nil}, {"State", h.State == nil}, {"Config", h.Config == nil},
 		{"Look.Logo", l.Logo == nil}, {"Look.LogoURL", l.LogoURL == nil},
 		{"Look.UserPalette", l.UserPalette == nil}, {"Look.UserDefaults", l.UserDefaults == nil},
 		{"Edit.PermitsEdit", e.PermitsEdit == nil}, {"Edit.SaveLogo", e.SaveLogo == nil},

@@ -1,4 +1,4 @@
-package dataentryconfig
+package uiconfig
 
 import (
 	"fmt"
@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 )
 
 // quickEntryModifiers and the key rules in quickEntryKey are a subset of the
@@ -16,14 +18,13 @@ var quickEntryModifiers = map[string]bool{
 	"alt": true, "option": true, "optionoralt": true, "shift": true, "super": true,
 }
 
-// validateQuickEntry checks the `quick_entry:` block (TKT-24L1H36): the form
-// and list exist, the list has an `assign:` over the form's entity type, and
-// the shortcut is an accelerator the desktop app can register.
 // quickEntrySPAKey opens quick entry in the SPA (useKeyboardShortcuts.ts).
 const quickEntrySPAKey = "q"
 
-func validateQuickEntry(cfg *Config) []string {
-	q := cfg.QuickEntry
+// validateQuickEntry checks the `quick_entry:` block (TKT-24L1H36): the form
+// and list exist, the list has an `assign:` over the form's entity type, and
+// the shortcut is an accelerator the desktop app can register.
+func validateQuickEntry(q *QuickEntry, cfg *dataentryconfig.Config) []string {
 	if q == nil {
 		return nil
 	}
@@ -107,4 +108,28 @@ func quickEntryKey(k string) bool {
 		return n >= 1 && n <= 12
 	}
 	return false
+}
+
+// QuickEntry is the `quick_entry:` block: one create form, opened by a key
+// in the web app and by a global hotkey in the desktop app.
+type QuickEntry struct {
+	// Form is the form to open, a key of `forms:`.
+	Form string `yaml:"form"`
+	// List optionally names a list whose `assign:` block fills the form's
+	// defaults, as for a row created in that list.
+	List string `yaml:"list,omitempty"`
+	// Shortcut is the desktop hotkey, for example "CmdOrCtrl+Shift+Space".
+	// Empty means [DefaultQuickEntryShortcut].
+	Shortcut string `yaml:"shortcut,omitempty"`
+}
+
+// DefaultQuickEntryShortcut is the desktop hotkey when `shortcut:` is unset.
+const DefaultQuickEntryShortcut = "CmdOrCtrl+Shift+Space"
+
+// Accelerator is the desktop hotkey for this block.
+func (q *QuickEntry) Accelerator() string {
+	if q.Shortcut == "" {
+		return DefaultQuickEntryShortcut
+	}
+	return q.Shortcut
 }

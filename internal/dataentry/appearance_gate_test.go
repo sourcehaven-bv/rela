@@ -78,7 +78,7 @@ func TestUI_MountAPIRoutes(t *testing.T) {
 	api := http.NewServeMux()
 	ui.MountAPI(api)
 	want := append([]string{
-		"/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo",
+		"/api/v1/_config", "/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo",
 		"/api/v1/_theme/export", "/api/v1/_theme/import",
 	}, hostRoutes...)
 	for _, p := range want {
