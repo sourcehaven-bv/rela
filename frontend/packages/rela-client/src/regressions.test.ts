@@ -11,7 +11,11 @@ const json = (b: unknown, status = 200) =>
 
 describe('review regressions', () => {
   it('untyped client returns unknown', () => {
-    const c = createClient({ baseUrl: 'https://r.example', auth: cookieSession() })
+    const c = createClient({
+      baseUrl: 'https://r.example',
+      auth: cookieSession(),
+      fetch: vi.fn(async () => json({})) as never,
+    })
     expectTypeOf(c.get('/x')).resolves.toBeUnknown()
   })
   it('rejects dot path parameters', async () => {
