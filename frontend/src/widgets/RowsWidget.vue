@@ -30,6 +30,13 @@ const malformed = computed(() => rowsShapeProblem(props.modelValue, fieldDefs.va
 const rows = computed<Row[]>(() =>
   !malformed.value && Array.isArray(props.modelValue) ? (props.modelValue as Row[]) : []
 )
+const malformedKeys = {
+  notList: 'widgets.rows.malformed.notList',
+  notObject: 'widgets.rows.malformed.notObject',
+  tooMany: 'widgets.rows.malformed.tooMany',
+  unknownField: 'widgets.rows.malformed.unknownField',
+  nestedCell: 'widgets.rows.malformed.nestedCell',
+} as const
 const rawValue = computed(() => JSON.stringify(props.modelValue, null, 2))
 const editing = computed(() => props.mode === 'edit' && !props.disabled && !malformed.value)
 const atMax = computed(() => rows.value.length >= max.value)
@@ -107,7 +114,7 @@ function moveRow(i: number, to: number) {
     <template v-if="malformed">
       <p class="rows-issue rows-issue--error" role="alert">
         {{
-          t(`widgets.rows.malformed.${malformed.kind}`, {
+          t(malformedKeys[malformed.kind], {
             n: malformed.row,
             field: malformed.field,
             max,
