@@ -47,8 +47,10 @@ machine-readable code:
  "status": 404, "instance": "/api/v1/tasks/NOPE"}
 ```
 
-**Client code.** Feed `_openapi.json` to a code generator, or call the API
-from the shell with [restish](../restish.md).
+**Client code.** Generate a
+[typed TypeScript client](../typescript-client.md) from `_openapi.json`, feed
+it to another code generator, or call the API from the shell with
+[restish](../restish.md).
 
 The rest of this page covers the details: the PATCH format, list rows,
 validation, concurrency control and the affordance fields that tell a client

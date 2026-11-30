@@ -186,6 +186,7 @@ func (g *Generator) addEntityPaths(spec *Spec, typeName string, def metamodel.En
 						"Link":          {Description: "Pagination links (RFC 5988)", Schema: StringSchema()},
 					},
 				},
+				"400": {Description: "Invalid page, sort or filter", Content: problemContent()},
 			},
 		},
 		Post: &Operation{
@@ -562,11 +563,20 @@ func (g *Generator) listParameters() []Parameter {
 		{Name: "page", In: "query", Description: "Page number (default: 1)", Schema: IntegerSchema()},
 		{Name: "per_page", In: "query", Description: "Items per page (default: 25, max: 100)", Schema: IntegerSchema()},
 		{Name: "sort", In: "query", Description: "Sort fields (comma-separated, prefix with - for descending)", Schema: StringSchema()},
-		{Name: "filter[property]", In: "query", Description: "Filter by property value (e.g., filter[status]=active)", Schema: StringSchema()},
-		{Name: "filter[property][operator]", In: "query", Description: "Filter with operator: eq, ne, contains, in", Schema: StringSchema()},
+		filterParam,
 		{Name: "include_content", In: "query", Description: "Include each row's markdown body (default: false; collection rows are content-free)", Schema: BooleanSchema()},
 		relationContextParam, directionContextParam,
 	}
+}
+
+// filterParam is the `filter[property]=value` family as one deepObject
+// parameter, so a generated client takes `filter: {status: "open"}`. The
+// operator form `filter[property][operator]` is described, not typed.
+var filterParam = Parameter{
+	Name: "filter", In: "query", Style: "deepObject", Explode: true,
+	Description: "Filter by property value: filter[status]=active. " +
+		"With an operator (eq, ne, contains, in): filter[status][ne]=done",
+	Schema: &Schema{Type: "object", AdditionalProperties: StringSchema()},
 }
 
 // relationContextParam and directionContextParam are the relation context of

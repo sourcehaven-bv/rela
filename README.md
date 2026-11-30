@@ -88,6 +88,7 @@ go build -o rela ./cmd/rela
 | [Comments: Annotating Entities, Fields and Text](docs/comments.md) | Enable commenting, control who may comment, and understand how anchors survive edits |
 | [Rela Desktop: Documents, Menus and Notifications](docs/desktop.md) | Open projects and single-file .rela documents in the desktop app, and send notifications with desktop.yaml |
 | [Driving rela-server from the command line with restish](docs/restish.md) | Call a remote rela-server from the command line, including file uploads, through its OpenAPI spec |
+| [A typed TypeScript client from the OpenAPI spec](docs/typescript-client.md) | Generate TypeScript types from a project's own OpenAPI spec and call rela-server with openapi-fetch |
 | [Realtime Channels (realtime.yaml)](docs/realtime.md) | Declare channel types, message types, roles, lifecycle, sessions and triggers in realtime.yaml, and how rela checks the file |
 | [Flows (flows.yaml)](docs/flows.md) | Declare multi-step processes and entity-change triggers in flows.yaml: states, events, timers, outputs, triggers, and how rela checks the file |
 | [Syncing with a remote](docs/remote-sync.md) | Pull entities and relations from another rela with remotes.yaml: credentials, mapping, schedules, rows the source drops, and the status page |
