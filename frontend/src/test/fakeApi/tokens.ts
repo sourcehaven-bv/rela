@@ -1,4 +1,4 @@
-// Per-field version tokens, ported from internal/dataentry/fieldversions.go.
+// Per-field version tokens, ported from internal/httpapi/fieldversions.go.
 //
 // The fake issues the same tokens as the server, byte for byte, so the
 // contract test can compare `_versions` and 412 bodies exactly. A token is

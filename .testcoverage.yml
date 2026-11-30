@@ -138,7 +138,7 @@ override:
     threshold: 65
   - path: ^internal/importer$
     threshold: 65
-  - path: ^internal/dataentry$
+  - path: ^internal/httpapi$
     threshold: 55
   - path: ^internal/dataentryconfig$
     threshold: 70

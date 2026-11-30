@@ -1,3 +1,4 @@
+# Manual run: gh workflow run security.yml --ref develop
 # Go vulnerability scanning lives HERE, not on the PR path.
 #
 # ci.yml used to carry a `Vulnerability Check` job. It only scanned when a PR

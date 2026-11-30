@@ -94,7 +94,7 @@ export default defineConfig(({ mode, command }) => {
       __INTLIFY_PROD_DEVTOOLS__: 'false',
     },
     build: {
-      outDir: '../internal/dataentry/static/v2',
+      outDir: '../internal/httpapi/static/v2',
       emptyOutDir: true,
       sourcemap: seqtrace ? 'hidden' : false,
       minify: !seqtrace,

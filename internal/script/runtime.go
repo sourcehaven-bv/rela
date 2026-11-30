@@ -78,7 +78,7 @@ var errNoHostConfig = errors.New("lua context: no host config in tenant mode")
 // directory between tenants, so there a missing host config is a wiring bug
 // that would hand a tenant the operator's secrets; it is refused instead.
 // Every production caller sets Host (appbuild's Lua deps and the data-entry
-// App through dataentry.SetLuaHost), so the refusal only catches a new
+// App through httpapi.SetLuaHost), so the refusal only catches a new
 // surface that forgot it.
 func hostFor(deps lua.WriteDeps) (lua.HostConfig, error) {
 	if deps.Host != nil {

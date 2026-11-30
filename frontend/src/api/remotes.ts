@@ -2,7 +2,7 @@ import { api } from './client'
 
 /**
  * Typed client for the remote-sync routes under `/_remotes` (TKT-0FMYPEZ).
- * The shapes mirror `internal/dataentry/remotes_handler.go`.
+ * The shapes mirror `internal/httpapi/remotes_handler.go`.
  *
  * Every route needs the remote:sync permission and answers 403
  * `permission_required` without it. Each entry has passed the caller's row and

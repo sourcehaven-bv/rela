@@ -30,7 +30,7 @@
     {
       "name": "Web / UI layer",
       "components": [
-        "dataentry",
+        "httpapi",
         "dataentrywire",
         "desktop",
         "desktopnotify",

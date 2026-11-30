@@ -73,7 +73,7 @@ function parseCheckboxLine(line: string): CheckboxLine | null {
  * Flip the checkbox at the given 0-based index in a markdown string.
  * Throws if the index is out of range or no checkbox is found.
  *
- * Mirrors what `internal/dataentry/helpers.go:toggleCheckbox` used to do,
+ * Mirrors what `internal/httpapi/helpers.go:toggleCheckbox` used to do,
  * before the toggle path moved out of the legacy `/api/toggle-checkbox`
  * endpoint and into the PATCH-based reactive flow in EntityDetail.vue.
  */
