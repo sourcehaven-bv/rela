@@ -1829,26 +1829,7 @@ func (m *Manager) updateCore(
 	err = writeChecked(ctx, m.deps, e, e.ID, txCheck, write)
 	defer op.finish(ctx, m.deps, err)
 	if err != nil {
-		var invalid *ValidationError
-		if errors.As(err, &invalid) {
-			return nil, err
-		}
-		// A derived unique-property index can reject an update whose (possibly
-		// automation-set) value duplicates another entity's, even though the
-		// scan above passed under a concurrent writer. Surface it as the same
-		// 422 the scan produces (TKT-3Q0GP1); other errors pass through.
-		if ok, mapped := mapUniquePropertyConflict(err); ok {
-			return nil, mapped
-		}
-		// %w, and nothing more: a *store.VersionConflictError MUST stay
-		// recoverable by errors.As all the way up to whatever retry loop the
-		// caller wrote. RR-HI9QIU is the cautionary case — a translation that
-		// dropped the cause made a retry loop unreachable and turned 8 of 8
-		// concurrent losers into 500s, silently.
-		if len(hook.changed) > 0 && isVersionConflict(err) {
-			err = &hookedConflictError{err: err}
-		}
-		return nil, fmt.Errorf("write entity: %w", err)
+		return nil, updateWriteError(err, hook)
 	}
 	if joined != nil {
 		joined.committed = true
@@ -3828,4 +3809,29 @@ func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, exp
 func relTypeIsOrdered(meta *metamodel.Metamodel, relType string) bool {
 	def, ok := meta.Relations[relType]
 	return ok && (def.OutgoingOrderProperty() != "" || def.IncomingOrderProperty() != "")
+}
+
+// updateWriteError maps the error of an update's store write: a validation
+// or unique conflict as a refusal, anything else wrapped.
+func updateWriteError(err error, hook hookApplied) error {
+	var invalid *ValidationError
+	if errors.As(err, &invalid) {
+		return err
+	}
+	// A derived unique-property index can reject an update whose (possibly
+	// automation-set) value duplicates another entity's, even though the
+	// scan above passed under a concurrent writer. Surface it as the same
+	// 422 the scan produces (TKT-3Q0GP1); other errors pass through.
+	if ok, mapped := mapUniquePropertyConflict(err); ok {
+		return mapped
+	}
+	// %w, and nothing more: a *store.VersionConflictError MUST stay
+	// recoverable by errors.As all the way up to whatever retry loop the
+	// caller wrote. RR-HI9QIU is the cautionary case — a translation that
+	// dropped the cause made a retry loop unreachable and turned 8 of 8
+	// concurrent losers into 500s, silently.
+	if len(hook.changed) > 0 && isVersionConflict(err) {
+		err = &hookedConflictError{err: err}
+	}
+	return fmt.Errorf("write entity: %w", err)
 }
