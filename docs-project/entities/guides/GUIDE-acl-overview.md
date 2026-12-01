@@ -70,7 +70,7 @@ the stack like this:
 ```mermaid
 sequenceDiagram
     participant SPA as SPA / browser
-    participant Router as dataentry router
+    participant Router as httpapi router
     participant Mid as attachACLRequest
     participant EM as entitymanager.Manager
     participant D as Declarative.AuthorizeWrite
@@ -281,19 +281,20 @@ So gaining a role never removes a field. In the example above, a member of
 editor's `update: [ticket]` covers them all, and the triager's block cannot
 take that away. A member who is only a triager may write `status` alone.
 
-A relation grant's `fields:` list follows the same rule for the relation's
-meta fields. Once a role lists meta fields for a relation type, a meta field
-that no role grants is read-only. This includes a meta key the schema does not
-declare. Every meta field stays writable for a role that holds `update` on
-the source entity's type and either has no `relations:` block for it or has a
-grant for that relation type without a `fields:` list. A grant whose `when:`
-fails does not count. The order properties (`_order_out`, `_order_in`) are
-positions, not content: they stay writable unless a `fields:` list names them.
-Once a list names one, a position move needs that grant for the source of
-every edge it rewrites. On the incoming side that includes other sources'
-edges. When a later renumber would rewrite an edge whose source lacks the
-grant, the renumber is skipped.
-The rule applies to the data-entry API and to MCP on rela-server.
+A relation grant's `fields:` list follows the same rule for the relation's meta
+fields. Once a role lists meta fields for a relation type, a meta field that no
+role grants is read-only. This includes a meta key the schema does not declare.
+Every meta field stays writable for a global role that holds `update` on the
+source entity's type and either has no `relations:` block for it or has a grant
+for that relation type without a `fields:` list. A global role whose
+`relations:` block does not list the relation type counts too. A grant whose
+`when:` fails does not count, and neither does a role conferred on the row by a
+role relation. The order properties (`_order_out`, `_order_in`) are positions,
+not content: they stay writable unless a `fields:` list names them. Once a list
+names one, a position move needs that grant for the source of every edge it
+rewrites. On the incoming side that includes other sources' edges. When a later
+renumber would rewrite an edge whose source lacks the grant, the renumber is
+skipped. The rule applies to the data-entry API and to MCP on rela-server.
 
 ```yaml
 roles:
@@ -308,6 +309,39 @@ roles:
 
 > **Changed:** earlier versions left every meta field that no role named
 > writable. Add the meta fields a role may write to its `fields:` list.
+
+Creating and removing an edge follow the same union. A `relations:` block
+closes only the relation types it lists; unlike an entity `fields:` block, it
+leaves every other relation type open for that role. Once some role on the row
+lists a relation type, a global role that does not list it may still create
+such an edge when it holds `create` on the source entity's type, and remove
+one when it holds `delete`. These are the verbs the relation write check asks
+for. On a type with faces the role needs the verb on every face, as the write
+check does, except for a `scope: content` edge, which needs it on the source
+entity's own face. A role conferred on the row by a role relation does not count
+here, because that check counts global roles only. So gaining a role never
+takes away a relation write another role allowed.
+
+```yaml
+roles:
+  editor:
+    create: [ticket]
+    delete: [ticket]
+  triager:
+    update: [ticket]
+    relations:
+      ticket:
+        - relation: blocks
+          create: false   # a triager alone may not add blocks edges
+```
+
+A principal who is both `editor` and `triager` may add and remove `blocks`
+edges: the editor's grants cover them, and the triager's block cannot take
+that away.
+
+> **Changed:** earlier versions let the `triager` block above stop the editor
+> from adding `blocks` edges. They also let a role conferred on the row make a
+> meta field writable that a global role's `fields:` list left out.
 
 Face-qualified grants count only on their face: a role with
 `read: ["policy@published"]` and no `visible:` block shows every field of a

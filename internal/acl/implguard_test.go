@@ -51,10 +51,10 @@ var aclImplementation = regexp.MustCompile(
 //     standalone_document_handler.go — switch on NopACL/ReadOnlyACL
 //
 // Those two groups fail in OPPOSITE directions on a type they do not
-// recognize: the dataentry switches default to fail-closed, while an
+// recognize: the httpapi switches default to fail-closed, while an
 // is-Declarative assertion falls through to "no policy", i.e. open. A
 // decorating implementation — auditedACL{inner: declarative}, a multi-tenant
-// wrapper, a metrics shim — would therefore make dataentry hide a UI element
+// wrapper, a metrics shim — would therefore make httpapi hide a UI element
 // while entitymanager waves an ungated copy read through. That is the exact
 // forgotten-wiring-becomes-a-bypass shape (RR-X9NVHI) #1437 closed, one
 // wrapper later.

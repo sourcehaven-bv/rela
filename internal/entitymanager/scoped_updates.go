@@ -55,9 +55,12 @@ type UpdateScope map[string][]string
 //
 // On-update automations of the target's own type run inside the elevated
 // write: a `set` they make on the same entity is stored with it and is not
-// checked against the scope. A cascade the write triggers, such as
-// `create_entity` or `run_script`, runs with the caller's normal access,
-// because the manager dispatches it through a non-elevated handle.
+// checked against the scope. A trigger's `script` output the write starts
+// runs with the caller's normal access, or as `run_as` for a background
+// script. A script whose config sets `allow_acl_bypass:` can still use
+// `rela.bypass_acl`. A trigger's `create` and `relate` outputs are not
+// checked against the caller's role grants; only the refusal of managed
+// types and relations applies.
 //
 // Audit: the `acl-bypass` row and the update row name the real principal
 // and carry the source label as `triggered_by`.

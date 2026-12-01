@@ -2,12 +2,14 @@ package dataentryconfig
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
 	"strings"
 	"sync"
 
+	"github.com/Sourcehaven-BV/rela/internal/ingestspec"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
@@ -142,6 +144,7 @@ func validateWebhooks(cfg *Config, meta *metamodel.Metamodel) []string {
 		}
 		errs = append(errs, validateWebhookHeaders(id, hook)...)
 		errs = append(errs, validateWebhookRespond(id, hook)...)
+		errs = append(errs, validateWebhookMarkdown(id, hook)...)
 	}
 	return errs
 }
@@ -166,6 +169,69 @@ func validateWebhookHeaders(id string, hook Webhook) []string {
 	if hook.MaxBodyBytes > maxWebhookBodyCap {
 		errs = append(errs, fmt.Sprintf(
 			"webhooks: %q max_body_bytes %d exceeds the %d-byte ceiling", id, hook.MaxBodyBytes, maxWebhookBodyCap))
+	}
+	return errs
+}
+
+// validateWebhookMarkdown checks the markdown: list. A markdown value keeps
+// its line breaks only in create_if_missing.content, where the entity is
+// new. Anywhere else it would be flattened, and in append_section a
+// flattened "## heading" still starts the line and forges a sibling section,
+// so a reference there is refused rather than silently changed. A new body
+// with markdown headings plus an append_section step is refused for the same
+// reason, as for feed subscriptions.
+func validateWebhookMarkdown(id string, hook Webhook) []string {
+	if len(hook.Markdown) == 0 {
+		return nil
+	}
+	var errs []string
+	markdown := make(map[string]bool, len(hook.Markdown))
+	for _, ref := range hook.Markdown {
+		path, ok := strings.CutPrefix(ref, "body.")
+		if !ok || path == "" || strings.TrimSpace(ref) != ref {
+			errs = append(errs, fmt.Sprintf(
+				"webhooks: %q markdown entry %q must be a body reference such as body.text", id, ref))
+			continue
+		}
+		markdown[ref] = true
+	}
+	m := hook.Mapping()
+	bodyHasBlock := false
+	used := make(map[string]bool, len(markdown))
+	m.Templates(func(path, tmpl string) {
+		for _, ref := range ingestspec.TemplateRefs(tmpl) {
+			if !markdown[ref] {
+				continue
+			}
+			used[ref] = true
+			if path == "create_if_missing.content" {
+				bodyHasBlock = true
+				continue
+			}
+			errs = append(errs, fmt.Sprintf(
+				"webhooks: %q %s may not use markdown reference {{%s}}; "+
+					"markdown is allowed only in create_if_missing.content", id, path, ref))
+		}
+	})
+	if m.Find != nil {
+		for _, prop := range m.Find.Match {
+			if _, ok := m.Find.Values[prop]; !ok && markdown["body."+prop] {
+				errs = append(errs, fmt.Sprintf(
+					"webhooks: %q find.match %q reads markdown reference body.%s; "+
+						"markdown is allowed only in create_if_missing.content", id, prop, prop))
+			}
+		}
+	}
+	for _, ref := range slices.Sorted(maps.Keys(markdown)) {
+		if !used[ref] {
+			errs = append(errs, fmt.Sprintf(
+				"webhooks: %q markdown entry %q is used in no template", id, ref))
+		}
+	}
+	if bodyHasBlock && slices.ContainsFunc(m.Then, func(st ingestspec.Step) bool { return st.AppendSection != nil }) {
+		errs = append(errs, fmt.Sprintf(
+			"webhooks: %q uses a markdown reference in create_if_missing.content together with "+
+				"append_section; markdown headings could forge the section", id))
 	}
 	return errs
 }

@@ -1,6 +1,6 @@
 // Package dataentryconfig contains the configuration types and validation logic
 // for the data-entry web application. This package is separated from the main
-// dataentry package so that the CLI can import config/validation without pulling
+// httpapi package so that the CLI can import config/validation without pulling
 // in the full web application layer (the markdown renderer, templates, git, etc.).
 package dataentryconfig
 
@@ -556,7 +556,7 @@ type AppConfig struct {
 	//
 	// # Applied by the SERVER, for every client
 	//
-	// Enforced in dataentry's attachWorld/resolveWorld, so `curl` and the SPA
+	// Enforced in httpapi's attachWorld/resolveWorld, so `curl` and the SPA
 	// land in the same world for the same URL. This was SPA-only at first —
 	// serialized to `/_schema` and applied in useWorld.ts — and that was a
 	// defect: a face-scoped role read NOTHING from the raw API despite a
@@ -3282,7 +3282,7 @@ const dynamicNameSep = "--"
 //
 // # The composite URL segment is FORCED, not chosen
 //
-// The CalDAV library dataentry serves through classifies a resource by its
+// The CalDAV library httpapi serves through classifies a resource by its
 // DEPTH below the mount prefix (root / principal / home-set / calendar /
 // object), so `calendars/project_tasks/PROJ-1/` would be read as an OBJECT, not
 // a collection. The pattern key and the driver id must therefore share one path

@@ -962,7 +962,7 @@ deps:
       - attachment
       - audit
       # comments: the comment tools (TKT-QIQO1W) speak its View/AddInput/
-      # OpError types; the gates themselves stay in dataentry.
+      # OpError types; the gates themselves stay in httpapi.
       - comments
       - config
       - dataentryconfig

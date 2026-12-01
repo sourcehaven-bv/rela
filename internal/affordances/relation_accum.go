@@ -1,5 +1,10 @@
 package affordances
 
+import (
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+)
+
 // relationAccumulator unions relation grants across roles. A relation
 // type's verdict is sparse: it appears in the output only when it
 // deviates from the permissive default (creatable + removable + all
@@ -7,8 +12,10 @@ package affordances
 //
 // Closed-world for relations is per (role, type): a role that declares
 // relations: for the entity type makes the listed relation types
-// closed-world for that role's contribution. Cross-role union: a
-// relation operation is allowed if ANY role grants it.
+// closed-world for that role's contribution. Relation types the block
+// does not list stay open for that role. Cross-role union: a relation
+// operation is allowed if ANY role grants it, and a role that lists no
+// grant for the type contributes through relationLifts.
 type relationAccumulator struct {
 	// optedInTypes are relation types some role opted into (declared a
 	// grant for). Only these can be denied.
@@ -119,6 +126,16 @@ func (a *relationAccumulator) denyMeta(rt, field, role string) {
 	}
 }
 
+// allowCreate records a role that may create rt edges.
+func (a *relationAccumulator) allowCreate(rt string) {
+	a.creatable[rt] = true
+}
+
+// allowRemove records a role that may remove rt edges.
+func (a *relationAccumulator) allowRemove(rt string) {
+	a.removable[rt] = true
+}
+
 // allowAllMeta records a role that writes every meta key of rt.
 func (a *relationAccumulator) allowAllMeta(rt string) {
 	a.metaAll[rt] = true
@@ -190,4 +207,79 @@ func (a *relationAccumulator) verdicts(
 		}
 	}
 	return out
+}
+
+// relationLifts records, for one row, the roles that give a relation type
+// more than the grants folded into a relationAccumulator say. It is the
+// relation side of the role union (BUG-Y5UF3K, BUG-826XOX): a role that
+// declares no grant for a relation type gives what it gives when held alone,
+// which is every operation its verbs on the source allow.
+//
+// A global role lifts create on a relation type it does not list when it
+// holds create on the source, remove when it holds delete, and every meta key
+// when it holds update. It also lifts every meta key when it holds update and
+// its passing grant for the type names no meta fields. Only a global role
+// lifts, because the relation write gate (acl.Request.AuthorizeWrite) counts
+// global roles only: a role conferred on the source cannot write its edges
+// alone, so its lift must not cancel what another role restricts.
+type relationLifts struct {
+	// global is the principal's global role set. Every global role is among
+	// the row's roles, so listed holds an entry for each one with a block.
+	global map[string]bool
+	// listed maps a role with a relations: block for the source type to the
+	// relation types the block lists.
+	listed map[string]map[string]bool
+	// metaOpen holds every (role, relation type) whose passing grant names no
+	// meta fields.
+	metaOpen map[roleRelation]bool
+}
+
+// roleRelation names one role's grant for one relation type.
+type roleRelation struct {
+	role, relation string
+}
+
+// apply adds every lift to acc for the relation types some role opted in.
+// holds answers whether a role holds a verb on the source for edges of a
+// relation type.
+func (l relationLifts) apply(acc *relationAccumulator, holds func(role, rt string, verb acl.Verb) bool) {
+	for role := range l.global {
+		for rt := range acc.optedInTypes {
+			unlisted := !l.listed[role][rt]
+			if unlisted && holds(role, rt, acl.VerbCreate) {
+				acc.allowCreate(rt)
+			}
+			if unlisted && holds(role, rt, acl.VerbDelete) {
+				acc.allowRemove(rt)
+			}
+			metaOpen := acc.metaOptedIn[rt] && (unlisted || l.metaOpen[roleRelation{role, rt}])
+			if metaOpen && holds(role, rt, acl.VerbUpdate) {
+				acc.allowAllMeta(rt)
+			}
+		}
+	}
+}
+
+// relationVerbHolder answers whether a role holds a verb on the source of bc
+// for edges of a relation type. It asks what the relation write gate asks
+// (relationWriteSubject in entitymanager). An identity-scoped edge belongs to
+// the whole entity, so a role must hold the verb on every face the type
+// declares. A content-scoped edge belongs to one face: a conditional verdict
+// asks about the row's face. An unconditional verdict stands in for faces the
+// caller cannot read, so it asks about every declared face for both scopes.
+func relationVerbHolder(
+	meta *metamodel.Metamodel, bc *bindingContext, conditional bool,
+) func(role, rt string, verb acl.Verb) bool {
+	faces := metamodel.FacesOf(meta, bc.entity.Type)
+	return func(role, rt string, verb acl.Verb) bool {
+		if len(faces) == 0 || (conditional && metamodel.IsContentScoped(meta, rt)) {
+			return bc.roleHoldsVerb(role, verb)
+		}
+		for _, face := range faces {
+			if !bc.roleGrants.RoleGrantsVerbOnFace(role, verb, bc.entity.Type, face) {
+				return false
+			}
+		}
+		return true
+	}
 }

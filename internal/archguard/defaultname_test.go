@@ -20,7 +20,7 @@ var defaultNameGuard = guard{
 }
 
 // defaultNameIdents are the identifiers that spell the default world's name:
-// metamodel.DefaultWorldName, acl.DefaultWorldName and dataentry's private
+// metamodel.DefaultWorldName, acl.DefaultWorldName and httpapi's private
 // defaultWorldName.
 var defaultNameIdents = map[string]bool{
 	"DefaultWorldName": true,

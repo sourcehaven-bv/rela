@@ -111,7 +111,7 @@ type TransitionWiring struct {
 // with `related(...)` in `when:` answered from the raw store st. Boot, the
 // schema check, the transition wiring and `rela flow show` all go through it,
 // so they load the same machines. The data-entry affordance resolver compiles
-// its own copy with its own binder (see dataentry's affordances_stub.go).
+// its own copy with its own binder (see httpapi's affordances_stub.go).
 //
 // A `when:` related() reads the raw store on both sides: enforcement is a
 // write-path decision, and Performable must agree with it (TKT-205V2N).

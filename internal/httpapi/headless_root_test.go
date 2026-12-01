@@ -7,7 +7,8 @@ import (
 )
 
 // TestHeadlessRoot pins the root handler of a headless build: `/` points to
-// the API, every other path is 404. It runs in every build.// selects it is covered by TestHeadless_Router under the headless tag.
+// the API, every other path is 404. It runs in every build; the routing that
+// selects it is covered by TestHeadless_Router under the headless tag.
 func TestHeadlessRoot(t *testing.T) {
 	h := HeadlessRoot()
 	const link = `</api/v1/_openapi.json>; rel="service-desc"`
