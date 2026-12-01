@@ -12,9 +12,9 @@ import (
 	"strconv"
 	"strings"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // option is the router option that serves the web UI. A headless build has

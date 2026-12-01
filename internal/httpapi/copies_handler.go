@@ -9,9 +9,9 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // copyService is the copy capability this package needs, declared HERE at the

@@ -14,11 +14,11 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/changefeed"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/presence"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // Presence tests (TKT-MHXH87). The HTTP ones drive the full router with a

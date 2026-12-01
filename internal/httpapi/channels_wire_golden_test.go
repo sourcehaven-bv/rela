@@ -14,8 +14,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // The SPA mirrors the channel wire types by hand (frontend/src/types/

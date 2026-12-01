@@ -7,8 +7,8 @@ import (
 	"log/slog"
 	"net/http"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // viewKindPageDone keys a steps-page tab's compiled done_when in the

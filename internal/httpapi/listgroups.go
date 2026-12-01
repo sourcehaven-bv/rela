@@ -4,9 +4,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // viewKindListGroup is a computed group's `condition:` (TKT-QS024L0), keyed

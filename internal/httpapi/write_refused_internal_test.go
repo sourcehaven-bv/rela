@@ -9,9 +9,9 @@ import (
 	"reflect"
 	"testing"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // TestWriteWriteRefused_FieldErrors pins that a validation refusal lists

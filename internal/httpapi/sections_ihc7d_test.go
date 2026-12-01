@@ -15,8 +15,8 @@ import (
 	"reflect"
 	"testing"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 func TestCopyVisibleProperties_HiddenStripped(t *testing.T) {

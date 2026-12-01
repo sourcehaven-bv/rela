@@ -82,7 +82,7 @@
   "internal/analysis/relation_filename.go": 6,
   "internal/analysis/relation_order.go": 1,
   "internal/analysis/states.go": 9,
-  "internal/apiwire/v1/relations.go": 8,
+  "pkg/apiwire/v1/relations.go": 8,
   "internal/appbuild/aliasfanout.go": 1,
   "internal/appbuild/appbuild.go": 72,
   "internal/appbuild/appbuild_postgres.go": 4,

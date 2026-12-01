@@ -219,7 +219,7 @@ components:
   # API wire contract — the v1 data-entry API vocabulary. A pure leaf:
   # depends only on entity (+ dataentryconfig), NEVER on dataentry. Both the
   # data-entry server and a future native bridge consume it.
-  apiwire:          { in: internal/apiwire/** }
+  apiwire:          { in: pkg/apiwire/** }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
   scheduler:        { in: internal/scheduler }

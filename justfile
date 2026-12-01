@@ -560,7 +560,7 @@ vet:
 commentlint_version := "v0.3.1"
 comment-lint:
     @echo "==> commentlint (gate)"
-    go run github.com/sourcehaven-bv/commentlint@{{commentlint_version}} -rules commented-code,doclink ./internal ./cmd
+    go run github.com/sourcehaven-bv/commentlint@{{commentlint_version}} -rules commented-code,doclink ./internal ./cmd ./pkg
 
 # No comments inside function bodies and a cap on function doc length
 # (TKT-GL18KOA). Findings are held in tools/commentbody/baseline.json, which

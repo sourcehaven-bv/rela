@@ -4,8 +4,8 @@ import (
 	"context"
 	"log/slog"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // schemaWorlds builds the `worlds` block of `/api/v1/_schema`: every declared
