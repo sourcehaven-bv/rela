@@ -576,6 +576,8 @@ deps:
       - http2
   # cmdDesktop is the Wails shell: windows, menus, dialogs. The project
   # itself comes from pkg/relaapp; the SPA from dataentry.
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   cmdDesktop:
     mayDependOn:
       - dataentry
@@ -771,6 +773,8 @@ deps:
   # never list dataentry, so the API builds and ships without the SPA.
   # dataentry: the web UI over the API. It imports only rela's public
   # pkg/ packages, so it can move to its own repository (DEC-QN21QLD).
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   dataentry:
     mayDependOn:
       - dataentryuiconfig
@@ -1334,6 +1338,8 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   dataentryuiconfig:
     mayDependOn:
       - uiconf
