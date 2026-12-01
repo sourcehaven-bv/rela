@@ -1,0 +1,117 @@
+version: "1.0"
+app:
+  name: "Hours"
+  description: "Weekly timesheets with rows of hours"
+styles:
+  timesheet_status:
+    open: blue
+    submitted: yellow
+    approved: green
+
+forms:
+  timesheet:
+    entity_type: timesheet
+    title: "Timesheet"
+    fields:
+      - { property: title, label: "Title", required: true }
+      - { property: person, label: "Person", span: 4 }
+      - { property: week_start, label: "Week starting", span: 4 }
+      - { property: status, label: "Status", span: 4 }
+      # Rendered as an editable table: add, remove and reorder rows.
+      - { property: entries, label: "Entries" }
+    relations:
+      - { relation: for_project, label: "Project", target_type: project }
+  project:
+    entity_type: project
+    title: "Project"
+    body: true
+    fields:
+      - { property: title, label: "Title", required: true }
+      - { property: client, label: "Client", span: 6 }
+      - { property: budget_hours, label: "Budget (hours)", span: 6 }
+
+actions:
+  submit:
+    label: "Submit"
+    key: "s"
+    set: { status: submitted }
+  approve:
+    label: "Approve"
+    key: "a"
+    set: { status: approved }
+
+lists:
+  timesheets:
+    entity_type: timesheet
+    title: "Timesheets"
+    columns:
+      - { property: title, label: "Timesheet", link: detail }
+      - { property: person, label: "Person" }
+      - { property: week_start, label: "Week" }
+      - { relation: for_project, label: "Project" }
+      - { property: entry_count, label: "Entries" }
+      - { property: total_hours, label: "Hours" }
+      - { property: status, label: "Status" }
+    sort: [{ property: week_start, direction: desc }, { property: person }]
+    create_form: timesheet
+    edit_form: timesheet
+    actions: [submit, approve]
+  to_approve:
+    entity_type: timesheet
+    title: "To approve"
+    empty_message: "Nothing waiting for approval."
+    filters: [{ property: status, operator: "=", value: submitted }]
+    columns:
+      - { property: title, label: "Timesheet", link: detail }
+      - { property: person, label: "Person" }
+      - { relation: for_project, label: "Project" }
+      - { property: total_hours, label: "Hours" }
+    sort: [{ property: week_start }]
+    edit_form: timesheet
+    actions: [approve]
+  projects:
+    entity_type: project
+    title: "Projects"
+    columns:
+      - { property: title, label: "Project", link: detail }
+      - { property: client, label: "Client" }
+      - { property: budget_hours, label: "Budget (hours)" }
+    sort: [{ property: title }]
+    create_form: project
+    edit_form: project
+  project_timesheets:
+    entity_type: timesheet
+    title: "Timesheets"
+    columns:
+      - { property: title, label: "Timesheet", link: detail }
+      - { property: person, label: "Person" }
+      - { property: week_start, label: "Week" }
+      - { property: total_hours, label: "Hours" }
+      - { property: status, label: "Status" }
+    group_by: person
+    sort: [{ property: week_start, direction: desc }]
+    create_form: timesheet
+    edit_form: timesheet
+
+pages:
+  project:
+    entity_type: project
+    label: Project
+    tabs:
+      - { id: timesheets, label: "Timesheets", list: project_timesheets, scope: { relation: for_project, direction: incoming } }
+
+navigation:
+  - label: "Timesheets"
+    list: timesheets
+    icon: calendar
+  - label: "To approve"
+    list: to_approve
+    icon: inbox
+    status:
+      - { tone: info, label: "{count}" }
+  - group: "Projects"
+    items_from: { list: projects, page: project, create: true }
+  - group: "More"
+    items:
+      - { label: "All projects", list: projects }
+      - { label: "Search", search: true }
