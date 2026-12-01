@@ -7,6 +7,7 @@ import (
 	"go/parser"
 	"go/token"
 	"go/types"
+	"maps"
 	"strings"
 	"testing"
 )
@@ -69,9 +70,7 @@ var fixtureAllow = map[string]closureAllow{
 func checkFixture(t *testing.T, src string) []string {
 	t.Helper()
 	srcs := map[string]string{modulePath + "/pkg/fixture": src}
-	for k, v := range fixtureDeps {
-		srcs[k] = v
-	}
+	maps.Copy(srcs, fixtureDeps)
 	fset := token.NewFileSet()
 	imp := &fixtureImporter{fset: fset, srcs: srcs, done: map[string]*types.Package{},
 		std: importer.ForCompiler(fset, "source", nil)}

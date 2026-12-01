@@ -78,17 +78,16 @@ func TestPkgAPISnapshot(t *testing.T) {
 
 // pkgImporter returns an importer over the export data of pkg/... and its
 // dependencies, and the sorted import paths of the packages under pkg/.
-func pkgImporter(t *testing.T) (types.Importer, []string) {
+func pkgImporter(t *testing.T) (imp types.Importer, pkgs []string) {
 	t.Helper()
 	exports := exportData(t, modulePath+"/pkg/...")
-	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
+	imp = importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
 		f, ok := exports[path]
 		if !ok {
 			return nil, fmt.Errorf("no export data for %s", path)
 		}
 		return os.Open(f)
 	})
-	var pkgs []string
 	for p := range exports {
 		if strings.HasPrefix(p, modulePath+"/pkg/") {
 			pkgs = append(pkgs, p)

@@ -135,8 +135,7 @@ func (c *surfaceCheck) hit(h typeHit, root *types.Package) (violation string, de
 	if sig, ok := h.typ.(*types.Signature); ok && types.Identical(sig, c.binder) {
 		return "func(context.Context) (context.Context, error) is the identity binder shape", true
 	}
-	if iface, ok := h.typ.(*types.Interface); ok && iface.Empty() &&
-		(h.site == siteResult || h.site == siteField) && inPkgTree(h.owner, root) && !c.allowed(c.anys, h) {
+	if c.forbiddenAny(h, root) {
 		return "any in exported " + describeSite(h) + " hides what the value is", true
 	}
 	if h.field != nil && h.owner != nil && h.typ == h.field.Type() {
@@ -161,6 +160,16 @@ func (c *surfaceCheck) hit(h typeHit, root *types.Package) (violation string, de
 	}
 	c.reached[path] = true
 	return "", true
+}
+
+// forbiddenAny reports an any in an exported result or field under pkg/
+// that anyFieldAllowlist does not name.
+func (c *surfaceCheck) forbiddenAny(h typeHit, root *types.Package) bool {
+	iface, ok := h.typ.(*types.Interface)
+	if !ok || !iface.Empty() || (h.site != siteResult && h.site != siteField) {
+		return false
+	}
+	return inPkgTree(h.owner, root) && !c.allowed(c.anys, h)
 }
 
 // secretField reports a string field whose name says it holds a secret.
