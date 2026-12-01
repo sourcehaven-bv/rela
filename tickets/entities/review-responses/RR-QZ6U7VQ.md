@@ -4,6 +4,6 @@ type: review-response
 title: 'Code: PermSettingsEdit string copy'
 finding: 'uihost copied the permission string.'
 severity: nit
-resolution: 'Now const PermSettingsEdit = acl.PermSettingsEdit.'
+resolution: 'pkg/uihost declares its own string "settings:edit"; TestUIHost_PermSettingsEditMatchesACL pins it equal to acl.PermSettingsEdit.'
 status: addressed
 ---
