@@ -223,6 +223,10 @@ components:
   # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
   uihost:           { in: pkg/uihost }
   relaserver:       { in: pkg/relaserver }
+  # The local-app host (DEC-QN21QLD): opens a project for one local user.
+  relaapp:          { in: [pkg/relaapp, pkg/relaapp/**] }
+  # What pkg/relaapp opens a project with; only pkg/relaapp imports it.
+  localproject:     { in: internal/localproject }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -570,30 +574,43 @@ deps:
       - idporg
     canUse:
       - http2
+  # cmdDesktop is the Wails shell: windows, menus, dialogs. The project
+  # itself comes from pkg/relaapp; the SPA from dataentry.
   cmdDesktop:
     mayDependOn:
-      - acl
+      - dataentry
       # uiconfig.Of: the quick entry hotkey.
       - dataentryuiconfig
-      # ai, mail: the settings window checks ai.yaml and mail.yaml parse
-      # before storing them.
+      - relaapp
+      - uihost
+      - uiconf
+    canUse:
+      # The OS credential store for project secrets (see
+      # docs/architecture/desktop-documents.md).
+      - keyring
+      - wails
+  relaapp:
+    mayDependOn:
+      - cmdexec
+      - desktopnotify
+      - git
+      - localproject
+      - principal
+      - uihost
+      - uiconf
+  # localproject opens a project the way the desktop does: no read ACL,
+  # ungated commands, secrets in the keychain. A network host must never.
+  localproject:
+    mayDependOn:
+      - acl
       - ai
       - appbuild
       - audit
-      # cmdexec: applies the host command settings (sandbox read paths,
-      # confinement opt-out) at startup, like the server and CLI.
-      - cmdexec
-      - httpapi
-      - dataentry
-      - config
       - dataentrywire
-      # fsimport.Report: the import dialog lists the problems it found.
-      - fsimport
       - desktopnotify
-      - git
-      # hostconfig, secrets: the desktop's host config keeps secrets in the
-      # OS keychain and falls back to the .rela directory.
+      - fsimport
       - hostconfig
+      - httpapi
       - mail
       - metamodel
       - principal
@@ -601,17 +618,15 @@ deps:
       - scheduler
       - script
       - secrets
+      - sqlitedb
       - state
       - storage
       - store
-      # The keychain token store and the settings window's Connections
-      # section (TKT-01KZSO).
       - tokenstore
+      - uihost
+      - uiconf
     canUse:
-      # The OS credential store for project secrets (see
-      # docs/architecture/desktop-documents.md).
       - keyring
-      - wails
 
   desktopnotify:
     mayDependOn:

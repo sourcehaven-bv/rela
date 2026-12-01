@@ -1,0 +1,5 @@
+package github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir
+
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir.FindProjects(root string) []string
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir.InitProject(dir string) error
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir.IsProject(dir string) bool
