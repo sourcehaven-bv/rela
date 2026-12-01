@@ -1271,7 +1271,7 @@ func TestAttachWorld_DeniedWorldRefusedLikePermitted(t *testing.T) {
 			serve := func(granted bool) *httptest.ResponseRecorder {
 				app := appForWorldGrant(t, granted)
 				rec := httptest.NewRecorder()
-				app.NewRouter().ServeHTTP(rec,
+				uiRouter(app).ServeHTTP(rec,
 					httptest.NewRequest(http.MethodGet, path, http.NoBody))
 				return rec
 			}

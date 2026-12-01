@@ -112,7 +112,7 @@ func asOfCapablePath(path string) bool {
 	if isWorldCapableViewPath(trimmed) {
 		return true
 	}
-	if trimmed == "_dashboard/card" {
+	if trimmed == dashboardCardRoute {
 		return true
 	}
 	if trimmed == "_search" {

@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"archive/zip"
@@ -11,13 +11,14 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
-// ThemePackageMaxBytes caps the on-the-wire size of a `.relatheme`
+// themePackageMaxBytes caps the on-the-wire size of a `.relatheme`
 // upload. The manifest is at most a couple of KB; a logo is ≤256 KiB.
 // 5 MiB leaves generous headroom while bounding the worst-case memory
 // pressure a single import can impose.
-const ThemePackageMaxBytes = 5 << 20
+const themePackageMaxBytes = 5 << 20
 
 // themePackageMaxExpansion bounds the ratio of declared uncompressed
 // size to actual zip size. Defends against zip-bomb entries that look
@@ -35,20 +36,20 @@ const themeManifestEntry = "theme.yaml"
 // `logo:` field.
 const themeLogoPrefix = "logo."
 
-// ImportedThemeAsset carries the bytes + sniffed extension of a logo
-// extracted from a theme package. ImportedThemeAsset is nil when the
+// importedThemeAsset carries the bytes + sniffed extension of a logo
+// extracted from a theme package. importedThemeAsset is nil when the
 // package contained no logo (or didn't reference one).
-type ImportedThemeAsset struct {
+type importedThemeAsset struct {
 	Bytes []byte
 	Ext   string
 }
 
-// ParsedThemePackage is the typed result of parsing a `.relatheme`
+// parsedThemePackage is the typed result of parsing a `.relatheme`
 // upload. Manifest is always populated on success; Logo is non-nil only
 // when the manifest referenced a logo and the bytes passed validation.
-type ParsedThemePackage struct {
+type parsedThemePackage struct {
 	Manifest *dataentryconfig.ThemeManifest
-	Logo     *ImportedThemeAsset
+	Logo     *importedThemeAsset
 }
 
 // Sentinel errors for parseThemePackage. Callers translate these into
@@ -77,7 +78,7 @@ var (
 // duplicate a top-level key. ThemeManifest's reflection sanity-check
 // in package init catches that at startup, but the recover here means
 // a future regression surfaces as a 400 rather than a process crash.
-func parseThemePackage(raw []byte) (pkg *ParsedThemePackage, err error) {
+func parseThemePackage(raw []byte) (pkg *parsedThemePackage, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			pkg = nil
@@ -87,8 +88,8 @@ func parseThemePackage(raw []byte) (pkg *ParsedThemePackage, err error) {
 	return parseThemePackageImpl(raw)
 }
 
-func parseThemePackageImpl(raw []byte) (*ParsedThemePackage, error) {
-	if len(raw) > ThemePackageMaxBytes {
+func parseThemePackageImpl(raw []byte) (*parsedThemePackage, error) {
+	if len(raw) > themePackageMaxBytes {
 		return nil, errZipUncompressed
 	}
 
@@ -121,7 +122,7 @@ func parseThemePackageImpl(raw []byte) (*ParsedThemePackage, error) {
 		return nil, errMissingManifest
 	}
 
-	manifestBytes, mErr := readZipEntry(manifestFile, ThemePackageMaxBytes)
+	manifestBytes, mErr := readZipEntry(manifestFile, themePackageMaxBytes)
 	if mErr != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidManifest, mErr)
 	}
@@ -134,26 +135,26 @@ func parseThemePackageImpl(raw []byte) (*ParsedThemePackage, error) {
 		return nil, fmt.Errorf("%w: %w", errInvalidManifest, err)
 	}
 
-	out := &ParsedThemePackage{Manifest: &manifest}
+	out := &parsedThemePackage{Manifest: &manifest}
 
 	if manifest.Logo != "" {
 		logoFile, ok := entries[manifest.Logo]
 		if !ok {
 			return nil, errMissingLogo
 		}
-		logoBytes, err := readZipEntry(logoFile, MaxUserLogoBytes+1)
+		logoBytes, err := readZipEntry(logoFile, httpapi.MaxUserLogoBytes+1)
 		if err != nil {
 			return nil, fmt.Errorf("logo: %w", err)
 		}
-		if len(logoBytes) > MaxUserLogoBytes {
+		if len(logoBytes) > httpapi.MaxUserLogoBytes {
 			return nil, errLogoTooLarge
 		}
 		mime := sniffLogoMime(logoBytes)
-		ext := logoExtForMime(mime)
+		ext := httpapi.LogoExtForMime(mime)
 		if ext == "" {
 			return nil, fmt.Errorf("logo: unsupported format %q (accepted: image/png, image/jpeg, image/svg+xml, image/webp)", mime)
 		}
-		out.Logo = &ImportedThemeAsset{Bytes: logoBytes, Ext: ext}
+		out.Logo = &importedThemeAsset{Bytes: logoBytes, Ext: ext}
 	}
 
 	return out, nil
@@ -168,8 +169,8 @@ func checkZipExpansion(zr *zip.Reader, compressedTotal int64) error {
 	const maxRatioInput = (1 << 63) / themePackageMaxExpansion
 	var total uint64
 	for _, f := range zr.File {
-		if f.UncompressedSize64 > ThemePackageMaxBytes ||
-			total > ThemePackageMaxBytes-f.UncompressedSize64 {
+		if f.UncompressedSize64 > themePackageMaxBytes ||
+			total > themePackageMaxBytes-f.UncompressedSize64 {
 
 			return errZipUncompressed
 		}

@@ -165,8 +165,9 @@ type appEntityWriter interface {
 // selection cost ONE method rather than four.
 //
 // The theme/settings/palette cluster (12 methods — /_theme/logo CRUD, the
-// /_theme export/import pair, and the /_settings + /_palette CRUD) moved to
-// appearanceHandler (TKT-8AJ1PM, 104 → 92).
+// /_theme export/import pair, and the /_settings + /_palette CRUD) left App
+// for a handler type (TKT-8AJ1PM, 104 → 92); those handlers now live in
+// internal/dataentry (TKT-9A12WUZ).
 //
 // The search-query pipeline (5 methods — executeQuery and its free-text
 // branch, the list `?q=` id-set helper, and the sort / property-filter passes
@@ -456,10 +457,6 @@ type App struct {
 	// section building, and the /_views, /_sidepanel, /_sidebar endpoints
 	// (TKT-R68TV8). This surface never mutates.
 	views *viewsHandler
-	// appearance owns the theme/settings/palette surface: /_theme/logo,
-	// /_theme/export, /_theme/import, /_settings, /_palette (TKT-8AJ1PM).
-	// Pure glue over the self-synchronized logo/palette/settings services.
-	appearance *appearanceHandler
 	// queries owns the search-query pipeline: executeQuery (shared by
 	// /_search, the `_position` search scope and the next-action engine),
 	// the list endpoint's `?q=` id-set helper, and the sort / property-filter
@@ -1354,8 +1351,6 @@ func NewApp(
 	app.logo = logo
 
 	app.views = newViewsHandler(app, st, logo)
-
-	app.appearance = newAppearanceHandler(app)
 
 	app.queries = newQueryService(app)
 

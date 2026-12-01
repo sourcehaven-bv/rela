@@ -28,10 +28,20 @@ var allowedLogoExts = map[string]struct{}{
 	"webp": {},
 }
 
-// logoContentType returns the response Content-Type for a stored logo.
+// hashLogoBytes returns a short content hash used as a cache-busting
+// query parameter. 12 hex chars (48 bits) is far more than enough for a
+// per-workspace single-logo slot: a collision would mean a stale cached
+// image gets served until the cache expires (not a no-op), but the
+// probability of that on a single-logo workspace is effectively zero.
+func hashLogoBytes(b []byte) string {
+	sum := sha256.Sum256(b)
+	return hex.EncodeToString(sum[:6])
+}
+
+// LogoContentType returns the response Content-Type for a stored logo.
 // Returns "" for unknown extensions so callers can decide whether to
-// serve the bytes (we choose not to — see handleAPIGetThemeLogo).
-func logoContentType(ext string) string {
+// serve the bytes (we choose not to — see the logo GET handler in internal/dataentry).
+func LogoContentType(ext string) string {
 	switch ext {
 	case "png":
 		return "image/png"
@@ -45,9 +55,9 @@ func logoContentType(ext string) string {
 	return ""
 }
 
-// logoExtForMime maps a sniffed mime type to the canonical extension we
+// LogoExtForMime maps a sniffed mime type to the canonical extension we
 // persist. Returns "" for any mime not in the allowlist.
-func logoExtForMime(mime string) string {
+func LogoExtForMime(mime string) string {
 	switch mime {
 	case "image/png":
 		return "png"
@@ -59,14 +69,4 @@ func logoExtForMime(mime string) string {
 		return "webp"
 	}
 	return ""
-}
-
-// hashLogoBytes returns a short content hash used as a cache-busting
-// query parameter. 12 hex chars (48 bits) is far more than enough for a
-// per-workspace single-logo slot: a collision would mean a stale cached
-// image gets served until the cache expires (not a no-op), but the
-// probability of that on a single-logo workspace is effectively zero.
-func hashLogoBytes(b []byte) string {
-	sum := sha256.Sum256(b)
-	return hex.EncodeToString(sum[:6])
 }

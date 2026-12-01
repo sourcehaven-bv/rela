@@ -9,6 +9,7 @@ import (
 	"mime"
 	"net/http"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"sync"
 	"time"
@@ -761,3 +762,6 @@ func safeAttachmentFilename(name string) string {
 	}
 	return cleanStem + "." + cleanExt
 }
+
+// unsafeFilenameRe matches the runs a download filename replaces with "_".
+var unsafeFilenameRe = regexp.MustCompile(`[^A-Za-z0-9_-]+`)

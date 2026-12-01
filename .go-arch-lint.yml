@@ -742,6 +742,11 @@ deps:
       - dataentryconfig
       # project.CustomDir: where the operator's custom/ files live.
       - project
+      # acl.PermSettingsEdit names the permission a refused settings save
+      # needs (TKT-9A12WUZ); the check itself is httpapi's.
+      - acl
+      # The settings page lists the schema's types, properties and relations.
+      - metamodel
   httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.

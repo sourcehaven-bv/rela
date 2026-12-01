@@ -305,13 +305,13 @@ func worldCapablePath(path string) bool {
 	if trimmed == "_search" || trimmed == "_position" {
 		return true
 	}
-	if trimmed == "_page_status" {
+	if trimmed == pageStatusRoute {
 		return true
 	}
 	if isWorldCapablePilesPath(trimmed) {
 		return true
 	}
-	if trimmed == "_dashboard/card" {
+	if trimmed == dashboardCardRoute {
 		return true
 	}
 	if isGanttPath(trimmed) || isSankeyPath(trimmed) {

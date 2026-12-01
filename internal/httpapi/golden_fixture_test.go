@@ -19,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/comments/memcomments"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
@@ -195,7 +196,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	}
 
 	g := &goldenApp{
-		app: app, router: app.NewRouter(),
+		app: app, router: app.NewRouter(dataentry.RouterOptions()...),
 		calls: calls, breadth: breadth, bodies: bodies, versions: versions,
 		builtFrom: builtFrom,
 	}

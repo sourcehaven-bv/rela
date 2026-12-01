@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"bytes"
@@ -12,6 +12,8 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // makeTinyPNG returns a small valid PNG so http.DetectContentType
@@ -60,7 +62,7 @@ func hostileSVGBytes() []byte {
 
 // uploadLogo is a test helper that POSTs a multipart body to the logo
 // PUT handler and returns the recorder.
-func uploadLogo(t *testing.T, app *App, fieldName string, body []byte) *httptest.ResponseRecorder {
+func uploadLogo(t *testing.T, app *testApp, fieldName string, body []byte) *httptest.ResponseRecorder {
 	t.Helper()
 	var buf bytes.Buffer
 	mw := multipart.NewWriter(&buf)
@@ -217,7 +219,7 @@ func TestThemeLogo_AcceptedFormats(t *testing.T) {
 func TestThemeLogo_TooLarge(t *testing.T) {
 	app := newHandlerTestApp(t)
 	// PNG header followed by enough padding to exceed the limit.
-	tooBig := make([]byte, MaxUserLogoBytes+512)
+	tooBig := make([]byte, httpapi.MaxUserLogoBytes+512)
 	copy(tooBig, makeTinyPNG(t))
 	w := uploadLogo(t, app, "logo", tooBig)
 	if w.Code != http.StatusRequestEntityTooLarge {
@@ -233,7 +235,7 @@ func TestThemeLogo_ExactlyAtLimit(t *testing.T) {
 	// PNG header padded out with a custom chunk to reach exactly the
 	// limit. The chunk-vs-chunk consistency doesn't matter — only
 	// http.DetectContentType behavior on the prefix.
-	atLimit := make([]byte, MaxUserLogoBytes)
+	atLimit := make([]byte, httpapi.MaxUserLogoBytes)
 	copy(atLimit, makeTinyPNG(t))
 	w := uploadLogo(t, app, "logo", atLimit)
 	if w.Code != http.StatusOK {
@@ -337,7 +339,7 @@ func TestSettings_ExposesLogoURL(t *testing.T) {
 	if sw.Code != http.StatusOK {
 		t.Fatalf("get settings: %d", sw.Code)
 	}
-	var data APISettingsData
+	var data apiSettingsData
 	if err := decodeJSON(sw.Body, &data); err != nil {
 		t.Fatalf("decode settings: %v", err)
 	}

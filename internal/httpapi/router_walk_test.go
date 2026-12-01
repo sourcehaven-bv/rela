@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"strings"
 	"testing"
 )
@@ -57,6 +58,29 @@ func TestRouterWalk_AllAPIRoutesReachHandlers(t *testing.T) {
 	}
 }
 
+// TestRouterWalk_HeadlessServesNoUIRoutes pins that a router without a UI
+// does not serve the API routes only the UI calls: each answers the stdlib
+// 404 of an unregistered path (TKT-9A12WUZ).
+func TestRouterWalk_HeadlessServesNoUIRoutes(t *testing.T) {
+	app := newHandlerTestApp(t)
+	router := app.NewRouter()
+	for _, p := range []string{
+		"/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo",
+		"/api/v1/_theme/export", "/api/v1/_theme/import",
+		"/api/v1/" + sidebarRoute, "/api/v1/" + sidePanelRoute + "ticket/TKT-001",
+		"/api/v1/" + navStatusRoute, "/api/v1/" + navItemsRoute, "/api/v1/" + pageStatusRoute,
+		"/api/v1/" + dashboardRoute, "/api/v1/" + dashboardCardRoute,
+	} {
+		for _, method := range []string{http.MethodGet, http.MethodPut, http.MethodPost, http.MethodDelete} {
+			w := httptest.NewRecorder()
+			router.ServeHTTP(w, httptest.NewRequest(method, p, http.NoBody))
+			if !isStdlibNotFound(w.Code, w.Body.String()) {
+				t.Errorf("headless %s %s = %d %.100s, want the stdlib 404", method, p, w.Code, w.Body.String())
+			}
+		}
+	}
+}
+
 // routerWalkProbe is one route probe of [TestRouterWalk_AllAPIRoutesReachHandlers].
 type routerWalkProbe struct {
 	method string
@@ -82,6 +106,7 @@ const (
 		"cannot tell from an unregistered route; the POST probe covers the registration"
 	skipMCP = "the walk fixture has no JWT gate, so the remote MCP route is not mounted; " +
 		"TestMCPActions_ThroughTheRemoteMount and the golden corpus cover it"
+	skipUIOwned = "internal/dataentry serves this route; TestUI_MountAPIRoutes and the golden corpus cover it"
 )
 
 // routerWalkProbes lists a probe for each route pattern the API serves. The
@@ -123,11 +148,11 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_next_action", "/api/v1/_next_action", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_git/status", "/api/v1/_git/status", 0, ""},
 	{http.MethodPost, "/api/v1/_git/sync", "/api/v1/_git/sync", 0, ""},
-	{http.MethodGet, "/api/v1/_settings", "/api/v1/_settings", 0, ""},
-	{http.MethodGet, "/api/v1/_palette", "/api/v1/_palette", 0, ""},
-	{http.MethodGet, "/api/v1/_theme/logo", "/api/v1/_theme/logo", 0, ""},
-	{http.MethodGet, "/api/v1/_theme/export", "/api/v1/_theme/export", 0, ""},
-	{http.MethodPost, "/api/v1/_theme/import", "/api/v1/_theme/import", 0, ""},
+	{http.MethodGet, "/api/v1/_settings", "/api/v1/_settings", 0, skipUIOwned},
+	{http.MethodGet, "/api/v1/_palette", "/api/v1/_palette", 0, skipUIOwned},
+	{http.MethodGet, "/api/v1/_theme/logo", "/api/v1/_theme/logo", 0, skipUIOwned},
+	{http.MethodGet, "/api/v1/_theme/export", "/api/v1/_theme/export", 0, skipUIOwned},
+	{http.MethodPost, "/api/v1/_theme/import", "/api/v1/_theme/import", 0, skipUIOwned},
 	{http.MethodGet, "/api/v1/_sidepanel/{form}/{id}", "/api/v1/_sidepanel/ticket/TKT-001", 0, ""},
 	{http.MethodGet, "/api/v1/_sidebar", "/api/v1/_sidebar", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_nav_status", "/api/v1/_nav_status", http.StatusOK, ""},

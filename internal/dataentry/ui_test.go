@@ -19,11 +19,31 @@ func TestRouterOptions_AddsUI(t *testing.T) {
 }
 
 func TestNew_RejectsMissingHost(t *testing.T) {
-	cfg := func() *httpapi.Config { return &httpapi.Config{} }
-	for _, h := range []httpapi.UIHost{{Config: cfg}, {Files: rootfs.New(t.TempDir())}} {
-		if _, err := New(h); err == nil {
-			t.Errorf("New(%+v) = nil error, want rejection", h)
-		}
+	full := func() httpapi.UIHost { return testHost(t, rootfs.New(t.TempDir()), &httpapi.Config{}) }
+	cases := []struct {
+		name string
+		drop func(h *httpapi.UIHost)
+	}{
+		{"files", func(h *httpapi.UIHost) { h.Files = nil }},
+		{"state", func(h *httpapi.UIHost) { h.State = nil }},
+		{"logo", func(h *httpapi.UIHost) { h.Look.Logo = nil }},
+		{"logo url", func(h *httpapi.UIHost) { h.Look.LogoURL = nil }},
+		{"user palette", func(h *httpapi.UIHost) { h.Look.UserPalette = nil }},
+		{"user defaults", func(h *httpapi.UIHost) { h.Look.UserDefaults = nil }},
+		{"permits edit", func(h *httpapi.UIHost) { h.Edit.PermitsEdit = nil }},
+		{"save logo", func(h *httpapi.UIHost) { h.Edit.SaveLogo = nil }},
+		{"delete logo", func(h *httpapi.UIHost) { h.Edit.DeleteLogo = nil }},
+		{"save palette", func(h *httpapi.UIHost) { h.Edit.SavePalette = nil }},
+		{"save defaults", func(h *httpapi.UIHost) { h.Edit.SaveDefaults = nil }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := full()
+			tc.drop(&h)
+			if _, err := New(h); err == nil {
+				t.Errorf("New without %s = nil error, want rejection", tc.name)
+			}
+		})
 	}
 }
 
@@ -33,7 +53,7 @@ func TestUI_MountsStaticAndCustom(t *testing.T) {
 	root := t.TempDir()
 	writeCustom(t, root, "logo.svg", "<svg/>")
 	cfg := &httpapi.Config{}
-	ui, err := newUI(httpapi.UIHost{Files: rootfs.New(root), Config: func() *httpapi.Config { return cfg }},
+	ui, err := newUI(testHost(t, rootfs.New(root), cfg),
 		fstest.MapFS{"favicon.svg": {Data: []byte("fav")}},
 		fstest.MapFS{"index.html": {Data: []byte(testSPAShell)}})
 	if err != nil {

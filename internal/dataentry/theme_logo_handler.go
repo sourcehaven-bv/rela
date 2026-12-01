@@ -1,4 +1,4 @@
-package httpapi
+package dataentry
 
 import (
 	"encoding/json"
@@ -7,23 +7,25 @@ import (
 	"io"
 	"net/http"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // maxLogoUploadBytes is the hard cap on the multipart request body. It
-// is intentionally larger than MaxUserLogoBytes by a generous headroom
+// is intentionally larger than httpapi.MaxUserLogoBytes by a generous headroom
 // so a logo right at the size cap can still arrive with its multipart
 // envelope (boundary lines, Content-Disposition with long UTF-8
 // filenames, extra form fields). The precise content check happens
 // after parsing, on the file bytes alone — this constant just bounds
 // the worst-case memory pressure of a single request.
-const maxLogoUploadBytes = MaxUserLogoBytes + 16*1024
+const maxLogoUploadBytes = httpapi.MaxUserLogoBytes + 16*1024
 
 // handleAPIThemeLogo routes /api/v1/_theme/logo by HTTP method. The logo is
 // shared by every principal, so changing or removing it needs
-// the settings:edit permission (see [appearanceHandler.refuseSettingsEdit]).
+// the settings:edit permission (see [appearanceAPI.refuseSettingsEdit]).
 //
 //archplan:auth=authz
-func (h *appearanceHandler) handleAPIThemeLogo(w http.ResponseWriter, r *http.Request) {
+func (h *appearanceAPI) handleAPIThemeLogo(w http.ResponseWriter, r *http.Request) {
 	switch r.Method {
 	case http.MethodGet:
 		h.handleAPIGetThemeLogo(w, r)
@@ -38,7 +40,7 @@ func (h *appearanceHandler) handleAPIThemeLogo(w http.ResponseWriter, r *http.Re
 		}
 		h.handleAPIDeleteThemeLogo(w, r)
 	default:
-		writeJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -46,15 +48,15 @@ func (h *appearanceHandler) handleAPIThemeLogo(w http.ResponseWriter, r *http.Re
 // include CSP sandbox + nosniff + immutable cache headers so user-supplied
 // SVG can't be coerced into a script-execution context, even on direct
 // navigation, and so cache-busting works via the URL alone.
-func (h *appearanceHandler) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http.Request) {
-	logoBytes, logoExt, _ := h.logo.Get()
+func (h *appearanceAPI) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http.Request) {
+	logoBytes, logoExt := h.look.Logo()
 	if logoExt == "" || len(logoBytes) == 0 {
-		writeJSONError(w, http.StatusNotFound, "no logo set")
+		httpapi.WriteJSONError(w, http.StatusNotFound, "no logo set")
 		return
 	}
-	ct := logoContentType(logoExt)
+	ct := httpapi.LogoContentType(logoExt)
 	if ct == "" {
-		writeJSONError(w, http.StatusInternalServerError, "logo has unknown extension")
+		httpapi.WriteJSONError(w, http.StatusInternalServerError, "logo has unknown extension")
 		return
 	}
 	hdr := w.Header()
@@ -69,7 +71,7 @@ func (h *appearanceHandler) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http
 // handleAPIPutThemeLogo accepts a multipart upload, validates it, and persists
 // the bytes + extension via the self-synchronized logo store, which publishes
 // the new bytes atomically for concurrent readers.
-func (h *appearanceHandler) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Request) {
+func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoUploadBytes)
 
 	if err := r.ParseMultipartForm(maxLogoUploadBytes); err != nil {
@@ -78,13 +80,13 @@ func (h *appearanceHandler) handleAPIPutThemeLogo(w http.ResponseWriter, r *http
 			writeLogoTooLarge(w)
 			return
 		}
-		writeJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
+		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
 		return
 	}
 
 	file, _, err := r.FormFile("logo")
 	if err != nil {
-		writeJSONError(w, http.StatusBadRequest, `missing form field "logo"`)
+		httpapi.WriteJSONError(w, http.StatusBadRequest, `missing form field "logo"`)
 		return
 	}
 	defer func() { _ = file.Close() }()
@@ -96,34 +98,35 @@ func (h *appearanceHandler) handleAPIPutThemeLogo(w http.ResponseWriter, r *http
 			writeLogoTooLarge(w)
 			return
 		}
-		writeJSONError(w, http.StatusBadRequest, "failed to read logo: "+err.Error())
+		httpapi.WriteJSONError(w, http.StatusBadRequest, "failed to read logo: "+err.Error())
 		return
 	}
-	if len(bytes) > MaxUserLogoBytes {
+	if len(bytes) > httpapi.MaxUserLogoBytes {
 		writeLogoTooLarge(w)
 		return
 	}
 	if len(bytes) == 0 {
-		writeJSONError(w, http.StatusBadRequest, "empty logo")
+		httpapi.WriteJSONError(w, http.StatusBadRequest, "empty logo")
 		return
 	}
 
 	mime := sniffLogoMime(bytes)
-	ext := logoExtForMime(mime)
+	ext := httpapi.LogoExtForMime(mime)
 	if ext == "" {
-		writeJSONError(w, http.StatusBadRequest,
+		httpapi.WriteJSONError(w, http.StatusBadRequest,
 			fmt.Sprintf("unsupported format: %s (accepted: image/png, image/jpeg, image/svg+xml, image/webp)", mime))
 		return
 	}
 
-	if err := h.logo.Save(r.Context(), bytes, ext); err != nil {
-		writeInternalJSONError(w, r, "failed to save logo", err)
+	url, err := h.edit.SaveLogo(r.Context(), bytes, ext)
+	if err != nil {
+		h.writeSaveError(w, r, "Changing the logo", "failed to save logo", err)
 		return
 	}
 
-	writeJSON(w, map[string]any{
+	httpapi.WriteJSON(w, map[string]any{
 		"ok":      true,
-		"logoUrl": logoURLForHash(hashLogoBytes(bytes)),
+		"logoUrl": url,
 	})
 }
 
@@ -131,9 +134,9 @@ func (h *appearanceHandler) handleAPIPutThemeLogo(w http.ResponseWriter, r *http
 // logo is set the call still succeeds (the on-disk Delete is itself
 // idempotent), so callers that don't track current logo state can just
 // hit the endpoint.
-func (h *appearanceHandler) handleAPIDeleteThemeLogo(w http.ResponseWriter, r *http.Request) {
-	if err := h.logo.Delete(r.Context()); err != nil {
-		writeInternalJSONError(w, r, "failed to delete logo", err)
+func (h *appearanceAPI) handleAPIDeleteThemeLogo(w http.ResponseWriter, r *http.Request) {
+	if err := h.edit.DeleteLogo(r.Context()); err != nil {
+		h.writeSaveError(w, r, "Removing the logo", "failed to delete logo", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -209,12 +212,6 @@ func looksLikeSVG(b []byte) bool {
 	}
 }
 
-// logoURLForHash returns the public URL for the current logo, including
-// the cache-busting query parameter.
-func logoURLForHash(hash string) string {
-	return "/api/v1/_theme/logo?v=" + hash
-}
-
 // writeLogoTooLarge sends a structured 413 carrying the server-side
 // limit so the SPA can render an accurate error message without
 // duplicating the constant.
@@ -222,7 +219,7 @@ func writeLogoTooLarge(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusRequestEntityTooLarge)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error":    fmt.Sprintf("logo too large: max %d bytes", MaxUserLogoBytes),
-		"maxBytes": MaxUserLogoBytes,
+		"error":    fmt.Sprintf("logo too large: max %d bytes", httpapi.MaxUserLogoBytes),
+		"maxBytes": httpapi.MaxUserLogoBytes,
 	})
 }
