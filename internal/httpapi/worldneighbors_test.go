@@ -8,12 +8,12 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/worldreader"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // metaScopes classifies relation types from the test metamodel, mirroring

@@ -8,10 +8,10 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // The surfaces that judge their own condition per item each fail closed for

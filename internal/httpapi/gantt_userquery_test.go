@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // seedSearchTree seeds a root project with two child projects and an epic:

@@ -13,11 +13,11 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // reconcilePath is POST /api/v1/_reconcile (TKT-VP02WHG), the server side of

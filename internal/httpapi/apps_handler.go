@@ -6,8 +6,8 @@ import (
 	"regexp"
 	"strings"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // appCSP returns the path-scoped Content-Security-Policy for an app, which is

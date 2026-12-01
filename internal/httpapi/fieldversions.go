@@ -8,8 +8,8 @@ import (
 	"slices"
 	"strings"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // Per-field version tokens (TKT-2VDVHF).

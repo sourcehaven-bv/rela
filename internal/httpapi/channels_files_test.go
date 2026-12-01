@@ -11,9 +11,9 @@ import (
 	"strings"
 	"testing"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/realtimelimits"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // filesRealtime is channelTestRealtime with a shots channel whose photo

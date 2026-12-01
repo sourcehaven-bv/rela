@@ -3,8 +3,8 @@ package httpapi
 import (
 	"fmt"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // resolveDirection maps a PATCH body key to its canonical relation type and

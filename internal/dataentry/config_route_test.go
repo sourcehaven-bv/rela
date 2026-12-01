@@ -10,9 +10,9 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 func configFrom(t *testing.T, doc string) *httpapi.Config {
