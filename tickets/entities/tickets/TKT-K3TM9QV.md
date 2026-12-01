@@ -6,7 +6,7 @@ kind: docs
 priority: high
 effort: s
 tags: security
-status: ready
+status: done
 ---
 
 ## Description
