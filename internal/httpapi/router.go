@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
@@ -706,12 +707,26 @@ func headlessRoot() http.Handler {
 // liveReplayChain both call it, so a live-view replay passes the same gates
 // as the GET it stands for.
 func responseGates(h http.Handler, a *App) http.Handler {
+	h = attachRowRefEdgeGate(h, a)
 	h = attachAsOf(h, a)
 	h = attachWorld(h, a)
 	if d, ok := a.acl.(*acl.Declarative); ok && d != nil {
 		h = attachACLRequest(h, d, a.jwtGate != nil)
 	}
 	return attachReadTime(h)
+}
+
+// attachRowRefEdgeGate attaches the relation affordance gate of a hand-made
+// relation write, so a rows cell cannot add or remove an edge a relation
+// PATCH would refuse (TKT-9KSM2MR).
+func attachRowRefEdgeGate(next http.Handler, a *App) http.Handler {
+	gate := copyEdgeGate{
+		affordances: func() affordanceService { return a.affordances },
+		visible:     a.visibleReader,
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(entitymanager.WithRowRefEdgeGate(r.Context(), gate)))
+	})
 }
 
 // attachReadTime stamps the request's read time on its context (see
