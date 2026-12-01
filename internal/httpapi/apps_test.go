@@ -737,6 +737,7 @@ func withTestEditorAssets(t *testing.T, app *App) http.Handler {
 type editorUI struct{ js, css string }
 
 func (editorUI) Mount(*http.ServeMux)             {}
+func (editorUI) MountAPI(*http.ServeMux)          {}
 func (editorUI) Root() http.Handler               { return http.NotFoundHandler() }
 func (u editorUI) EditorBundle() (js, css []byte) { return []byte(u.js), []byte(u.css) }
 

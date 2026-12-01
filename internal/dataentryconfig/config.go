@@ -1,6 +1,6 @@
 // Package dataentryconfig contains the configuration types and validation logic
 // for the data-entry web application. This package is separated from the main
-// dataentry package so that the CLI can import config/validation without pulling
+// httpapi package so that the CLI can import config/validation without pulling
 // in the full web application layer (the markdown renderer, templates, git, etc.).
 package dataentryconfig
 
@@ -115,7 +115,7 @@ func (d Direction) IsIncoming() bool {
 // (TKT-91BK6F), `header_buttons` (TKT-31822PN) and `list_buttons`
 // (TKT-UP0AYVN) are the most recent.
 //
-//plimsoll:max-fields=34
+//plimsoll:max-fields=35
 type Config struct {
 	Version     string                       `yaml:"version"`
 	App         AppConfig                    `yaml:"app"`
@@ -130,6 +130,7 @@ type Config struct {
 	Calendars   map[string]Calendar          `yaml:"calendars,omitempty" json:"calendars,omitempty"`
 	Gantts      map[string]Gantt             `yaml:"gantts,omitempty" json:"gantts,omitempty"`
 	Sankeys     map[string]Sankey            `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid              `yaml:"grids,omitempty" json:"grids,omitempty"`
 	Documents   map[string]DocumentConfig    `yaml:"documents,omitempty"`
 	Feeds       map[string]Feed              `yaml:"feeds,omitempty" json:"feeds,omitempty"`
 	CalDAV      CalDAVConfig                 `yaml:"caldav,omitempty" json:"caldav,omitzero"`
@@ -581,7 +582,7 @@ type AppConfig struct {
 	//
 	// # Applied by the SERVER, for every client
 	//
-	// Enforced in dataentry's attachWorld/resolveWorld, so `curl` and the SPA
+	// Enforced in httpapi's attachWorld/resolveWorld, so `curl` and the SPA
 	// land in the same world for the same URL. This was SPA-only at first —
 	// serialized to `/_schema` and applied in useWorld.ts — and that was a
 	// defect: a face-scoped role read NOTHING from the raw API despite a
@@ -1849,7 +1850,7 @@ func (f KanbanCardField) DisplayLabel() string {
 // [Config]: each exported field is one key of a navigation entry in
 // data-entry.yaml, so a new entry kind raises the pin by one.
 //
-//plimsoll:max-fields=23
+//plimsoll:max-fields=24
 type NavigationEntry struct {
 	// Direct item fields
 	Label     string       `yaml:"label,omitempty" json:"label,omitempty"`
@@ -1859,6 +1860,7 @@ type NavigationEntry struct {
 	Calendar  string       `yaml:"calendar,omitempty" json:"calendar,omitempty"`
 	Gantt     string       `yaml:"gantt,omitempty" json:"gantt,omitempty"`
 	Sankey    string       `yaml:"sankey,omitempty" json:"sankey,omitempty"`
+	Grid      string       `yaml:"grid,omitempty" json:"grid,omitempty"`
 	AppPages  `yaml:",inline"`
 	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Document names a STANDALONE document (one with no entity_type) under
@@ -3307,7 +3309,7 @@ const dynamicNameSep = "--"
 //
 // # The composite URL segment is FORCED, not chosen
 //
-// The CalDAV library dataentry serves through classifies a resource by its
+// The CalDAV library httpapi serves through classifies a resource by its
 // DEPTH below the mount prefix (root / principal / home-set / calendar /
 // object), so `calendars/project_tasks/PROJ-1/` would be read as an OBJECT, not
 // a collection. The pattern key and the driver id must therefore share one path

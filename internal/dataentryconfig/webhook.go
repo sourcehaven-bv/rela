@@ -44,6 +44,13 @@ type Webhook struct {
 	// a delivery id.
 	Headers []string `yaml:"headers,omitempty" json:"headers,omitempty"`
 
+	// Markdown lists body references, such as "body.body_text", whose value
+	// is markdown. Such a value keeps its line breaks in
+	// create_if_missing.content and is flattened everywhere else; the
+	// validator refuses it in any other template. Empty: every value is
+	// flattened to one line.
+	Markdown []string `yaml:"markdown,omitempty" json:"markdown,omitempty"`
+
 	// MaxBodyBytes overrides the default inbound body cap for this hook.
 	// Zero ⇒ DefaultWebhookMaxBodyBytes.
 	MaxBodyBytes int64 `yaml:"max_body_bytes,omitempty" json:"max_body_bytes,omitempty"`

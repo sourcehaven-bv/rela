@@ -28,7 +28,7 @@ const AssignTarget = "target"
 // entity. Any other relation value is an entity id.
 //
 // A value expression is compiled at load by conditionlint, beside the list
-// conditions, and evaluated through the seam dataentry declares.
+// conditions, and evaluated through the seam httpapi declares.
 //
 // The values come from config, never from a request, and every write goes
 // through the caller's own update and relation checks.

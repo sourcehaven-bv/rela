@@ -86,7 +86,7 @@ func TestRelationMeta_FieldsGrantIsAnAllowlist(t *testing.T) {
 
 // TestWriteGate_RelationMetaFollowsTheAllowlist pins the gate the field-gated
 // entity manager (MCP) asks: it refuses the meta keys the verdict above
-// leaves read-only, with the same rule id dataentry serves.
+// leaves read-only, with the same rule id httpapi serves.
 func TestWriteGate_RelationMetaFollowsTheAllowlist(t *testing.T) {
 	t.Parallel()
 	w := newUnionWorld(t, metaWritePolicy)

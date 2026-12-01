@@ -33,6 +33,7 @@ var validTopLevelKeys = map[string]bool{
 	"calendars":    true,
 	"gantts":       true,
 	"sankeys":      true,
+	"grids":        true,
 	"documents":    true,
 	"feeds":        true,
 	"caldav":       true,
@@ -564,6 +565,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, validateCalendars(cfg, meta)...)
 	errs = append(errs, validateGantts(cfg, meta)...)
 	errs = append(errs, validateSankeys(cfg, meta)...)
+	errs = append(errs, validateGrids(cfg, meta)...)
 	errs = append(errs, validateDashboard(cfg, meta)...)
 	errs = append(errs, validateCommands(cfg, meta)...)
 	errs = append(errs, validateActions(cfg, meta)...)
@@ -736,32 +738,7 @@ func validateNavEntry(nav NavigationEntry, cfg *Config) []string {
 // entity page has an anchor to give an entity-anchored document or an entity
 // dashboard; validateAnchoredScope checks that tab's view instead.
 func navTargetErrors(nav NavigationEntry, cfg *Config, anchorType string) []string {
-	var errs []string
-	if nav.List != "" {
-		if _, ok := cfg.Lists[nav.List]; !ok {
-			errs = append(errs, fmt.Sprintf("references unknown list %q", nav.List))
-		}
-	}
-	if nav.Kanban != "" {
-		if _, ok := cfg.Kanbans[nav.Kanban]; !ok {
-			errs = append(errs, fmt.Sprintf("references unknown kanban %q", nav.Kanban))
-		}
-	}
-	if nav.Calendar != "" {
-		if _, ok := cfg.Calendars[nav.Calendar]; !ok {
-			errs = append(errs, fmt.Sprintf("references unknown calendar %q", nav.Calendar))
-		}
-	}
-	if nav.Gantt != "" {
-		if _, ok := cfg.Gantts[nav.Gantt]; !ok {
-			errs = append(errs, fmt.Sprintf("references unknown gantt %q", nav.Gantt))
-		}
-	}
-	if nav.Sankey != "" {
-		if _, ok := cfg.Sankeys[nav.Sankey]; !ok {
-			errs = append(errs, fmt.Sprintf("references unknown sankey %q", nav.Sankey))
-		}
-	}
+	errs := unknownNavRefs(nav, cfg)
 	if e := dashboardRefError(nav.Dashboard, cfg); e != "" {
 		errs = append(errs, e)
 	} else if d, ok := cfg.Dashboards[string(nav.Dashboard)]; ok && d.IsEntityDashboard() && anchorType == "" {
@@ -3529,8 +3506,8 @@ func isLoopbackHost(host string) bool {
 // into an export request (/_documents/{document}/_export), and is therefore a
 // name no document may take.
 //
-// It is declared HERE rather than imported from dataentry because dataentry
-// imports this package, so the dependency cannot run the other way. dataentry's
+// It is declared HERE rather than imported from httpapi because httpapi
+// imports this package, so the dependency cannot run the other way. httpapi's
 // exportSegment is an alias of this constant, so renaming one is a compile
 // error in the other; TestExportSegmentPremise asserts the two agree.
 const ReservedExportSegment = "_export"
@@ -4025,4 +4002,28 @@ func filterPropertyProblem(def *metamodel.EntityDef, at, prop string) []string {
 		return []string{fmt.Sprintf("%s names rows property %q, which cannot be filtered", at, prop)}
 	}
 	return nil
+}
+
+// unknownNavRefs reports the list, kanban, calendar, gantt, grid and sankey
+// names of nav that the config does not declare.
+func unknownNavRefs(nav NavigationEntry, cfg *Config) []string {
+	var errs []string
+	check := func(kind, name string, known bool) {
+		if name != "" && !known {
+			errs = append(errs, fmt.Sprintf("references unknown %s %q", kind, name))
+		}
+	}
+	_, ok := cfg.Lists[nav.List]
+	check("list", nav.List, ok)
+	_, ok = cfg.Kanbans[nav.Kanban]
+	check("kanban", nav.Kanban, ok)
+	_, ok = cfg.Calendars[nav.Calendar]
+	check("calendar", nav.Calendar, ok)
+	_, ok = cfg.Gantts[nav.Gantt]
+	check("gantt", nav.Gantt, ok)
+	_, ok = cfg.Grids[nav.Grid]
+	check("grid", nav.Grid, ok)
+	_, ok = cfg.Sankeys[nav.Sankey]
+	check("sankey", nav.Sankey, ok)
+	return errs
 }

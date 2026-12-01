@@ -172,16 +172,6 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/_next_action", a.nextActions.handleV1NextAction)
 	mux.HandleFunc("/api/v1/_git/status", a.gitAPI.handleGitStatus)
 	mux.HandleFunc("/api/v1/_git/sync", a.gitAPI.handleGitSync)
-	registerAppearanceRoutes(mux, a)
-	mux.HandleFunc("/api/v1/_sidepanel/", a.views.handleV1SidePanel)
-	mux.HandleFunc("/api/v1/_sidebar", a.views.handleV1Sidebar)
-	mux.HandleFunc("/api/v1/_nav_status", func(w http.ResponseWriter, r *http.Request) { handleV1NavStatus(a, w, r) })
-	mux.HandleFunc("/api/v1/_nav_items", func(w http.ResponseWriter, r *http.Request) { handleV1NavItems(a, w, r) })
-	mux.HandleFunc("/api/v1/_page_status", func(w http.ResponseWriter, r *http.Request) { handleV1PageStatus(a, w, r) })
-	mux.HandleFunc("/api/v1/_dashboard", a.views.handleV1Dashboard)
-	mux.HandleFunc("/api/v1/_dashboard/card", func(w http.ResponseWriter, r *http.Request) {
-		handleV1DashboardCard(a, w, r)
-	})
 	mux.HandleFunc("/api/v1/_conflicts", a.conflictsAPI.handleV1Conflicts)
 	mux.HandleFunc("/api/v1/_conflicts/", a.conflictsAPI.handleV1ConflictRoutes)
 	mux.HandleFunc("/api/v1/_documents/", a.handleV1Documents)
@@ -239,15 +229,6 @@ func registerWriteActionRoutes(mux *http.ServeMux, a *App) {
 	mux.HandleFunc("/api/v1/_action/", a.write.handleV1Action)
 	mux.HandleFunc(listOrderPath, func(w http.ResponseWriter, r *http.Request) { handleV1ListOrder(a, w, r) })
 	mux.HandleFunc(assignPath, func(w http.ResponseWriter, r *http.Request) { handleV1Assign(a, w, r) })
-}
-
-// registerAppearanceRoutes registers the settings, palette and theme routes.
-func registerAppearanceRoutes(mux *http.ServeMux, a *App) {
-	mux.HandleFunc("/api/v1/_settings", a.appearance.handleAPISettingsCRUD)
-	mux.HandleFunc("/api/v1/_palette", a.appearance.handleAPIPaletteCRUD)
-	mux.HandleFunc("/api/v1/_theme/logo", a.appearance.handleAPIThemeLogo)
-	mux.HandleFunc("/api/v1/_theme/export", a.appearance.handleAPIThemeExport)
-	mux.HandleFunc("/api/v1/_theme/import", a.appearance.handleAPIThemeImport)
 }
 
 // Path-segment counts for the dynamic route dispatcher below. A

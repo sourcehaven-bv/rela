@@ -641,6 +641,16 @@ func TestLLMAction_Candidates(t *testing.T) {
 			want:   []string{"CON-1", "CON-3", "CMP-1"},
 		},
 		{
+			name:   "or condition is applied",
+			relate: dataentryconfig.LLMRelateOutput{Relation: "affects", Candidates: "entity.title == 'Sessions' or entity.title == 'Invoices'"},
+			want:   []string{"CON-1", "CON-2"},
+		},
+		{
+			name:   "not condition is applied",
+			relate: dataentryconfig.LLMRelateOutput{Relation: "affects", Candidates: "not (entity.area == 'auth')"},
+			want:   []string{"CON-2"},
+		},
+		{
 			name:   "subject is never a candidate",
 			relate: dataentryconfig.LLMRelateOutput{Relation: "blocks"},
 			want:   []string{"TKT-2", "TKT-3"},

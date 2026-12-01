@@ -64,6 +64,10 @@ type RowsDef struct {
 	// rules: a scalar built-in or an enum, not a list, computed, rollup or
 	// unique.
 	Fields map[string]PropertyDef `yaml:"fields" json:"fields"`
+	// Refs maps a string field to a relation type: its cells hold entity
+	// ids, and the entity manager keeps one edge of that type from the
+	// owner to each distinct id (TKT-9KSM2MR). See rowrefs.go.
+	Refs map[string]string `yaml:"refs,omitempty" json:"refs,omitempty"`
 }
 
 // FieldNames returns the declared field names, sorted.

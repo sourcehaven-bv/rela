@@ -390,7 +390,7 @@ func TestFeature_UC12_MCPScopeIntersection(t *testing.T) {
 //
 // Scenario. A role grants read on every entity type via wildcard.
 // Per-entity Visible probes for that role must short-circuit to true
-// without invoking a GraphQuery — the dataentry per-entity GET gate
+// without invoking a GraphQuery — the httpapi per-entity GET gate
 // (TKT-VQGN) relies on this.
 func TestFeature_PermitsRead_AllowAll(t *testing.T) {
 	w := NewWorld().
@@ -413,7 +413,7 @@ assignments:
 //
 // Scenario. A principal with no role grants. Every per-entity Visible
 // probe must return false without invoking a GraphQuery — the
-// dataentry write-path 404 gate (TKT-VQGN) relies on this.
+// httpapi write-path 404 gate (TKT-VQGN) relies on this.
 func TestFeature_PermitsRead_DenyAll(t *testing.T) {
 	w := NewWorld().
 		Policy(`

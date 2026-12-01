@@ -1052,6 +1052,10 @@ func prepareCreate(
 			return err
 		}
 	}
+	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
+		nil); err != nil {
+		return err
+	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
 		return err
 	}
@@ -1110,6 +1114,9 @@ func createFollowUps(
 	ctx context.Context, m *Manager, result *entity.CreateResult, skipAutomation bool,
 ) (*entity.CreateResult, error) {
 	created := result.Entity
+	if err := syncRowRefs(ctx, m, created, nil); err != nil {
+		result.AutomationErrors = append(result.AutomationErrors, err.Error())
+	}
 	runAutomation := m.deps.Automations != nil && !skipAutomation
 	if !runAutomation {
 		return result, nil
@@ -1790,6 +1797,9 @@ func (m *Manager) updateCore(
 	// that can compare-and-write atomically. Empty expectedVersion yields the
 	// zero condition: an unconditional write, for a caller that owns the
 	// whole entity (UpdateEntity).
+	if rerr := checkRowRefs(ctx, m, e, oldEntity); rerr != nil {
+		return nil, rerr
+	}
 	txCheck = chainTxChecks(txCheck, relationRuleCheck(m.deps, oldEntity, e))
 	ctx, op, txCheck, err := beginUpdate(ctx, m.deps, oldEntity, e, txCheck)
 	if err != nil {
@@ -1829,6 +1839,9 @@ func (m *Manager) updateCore(
 	}
 	if joined != nil {
 		joined.committed = true
+	}
+	if err := syncRowRefs(ctx, m, e, oldEntity); err != nil {
+		result.AutomationErrors = append(result.AutomationErrors, err.Error())
 	}
 
 	if !ranAutomation {
@@ -3632,7 +3645,7 @@ func (m *Manager) UpdateRelation(
 	}
 
 	// Reject non-finite numeric values on managed order properties.
-	// HTTP wire validators already cover the dataentry path; this is
+	// HTTP wire validators already cover the httpapi path; this is
 	// the engine-level backstop for MCP/Lua/CLI write paths.
 	relDef, hasDef := m.deps.Meta.Relations[relType]
 	if opts.Position != nil {

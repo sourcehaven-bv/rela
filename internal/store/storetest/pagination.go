@@ -14,7 +14,7 @@ import (
 
 // RunPaginationTests runs conformance tests for ListEntitiesPage and
 // ListRelationsPage. These verify the cursor contract, limit semantics,
-// and the interaction with query filters — properties the dataentry
+// and the interaction with query filters — properties the httpapi
 // handlers (and any other paginating caller) depend on.
 func RunPaginationTests(t *testing.T, f Factory) {
 	t.Run("EntitiesFullPageWhenLimitZero", func(t *testing.T) {

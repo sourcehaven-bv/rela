@@ -179,3 +179,9 @@ func (s *logoStore) remove(ctx context.Context) error {
 	}
 	return nil
 }
+
+// logoURLForHash returns the public URL for the current logo, including
+// the cache-busting query parameter.
+func logoURLForHash(hash string) string {
+	return "/api/v1/_theme/logo?v=" + hash
+}

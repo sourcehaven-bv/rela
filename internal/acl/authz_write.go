@@ -13,7 +13,7 @@ import (
 //   - primary-source attribution surfaced in the Decision
 //
 // A nil Subject is a programmer error: every production caller in
-// entitymanager / dataentry populates Subject, and tests use
+// entitymanager / httpapi populates Subject, and tests use
 // EntitySubject{} / RelationSubject{} explicitly. The legacy
 // "fall through to global-roles-only" path that briefly existed
 // during the v0→v1 migration was removed (RR-X1TE) because it could

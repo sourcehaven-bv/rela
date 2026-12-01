@@ -934,3 +934,39 @@ func TestWebhookRoutes_FindFace(t *testing.T) {
 		t.Errorf("created %s has no published face: %v", created.EntityID, err)
 	}
 }
+
+func TestWebhookRoutes_MarkdownKeepsLinesInNewContent(t *testing.T) {
+	app := newHookTestApp(t, map[string]dataentryconfig.Webhook{
+		"mail": {
+			Markdown: []string{"body.text"},
+			CreateIfMissing: &dataentryconfig.WebhookCreate{
+				Type:       "ticket",
+				Properties: map[string]string{"title": "{{body.subject}}", "status": "open"},
+				Content:    "{{body.text}}\n\n{{body.footer}}",
+			},
+		},
+	})
+
+	payload := `{"subject":"News\nletter","text":"---\nstatus: closed\n---\n# Hello\n\npara\u0000 one\n- item","footer":"a\nb"}`
+	rec := postHook(t, app, "mail", payload)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d (%s)", rec.Code, rec.Body.String())
+	}
+	tickets := listTickets(t, app)
+	if len(tickets) != 1 {
+		t.Fatalf("got %d entities, want 1", len(tickets))
+	}
+	if got := tickets[0].Properties["status"]; got != "open" {
+		t.Errorf("status = %v; a body fence must not set properties", got)
+	}
+	if got := tickets[0].Properties["title"]; got != "News letter" {
+		t.Errorf("title = %q, want flattened", got)
+	}
+	body := tickets[0].Content
+	if !strings.Contains(body, "# Hello\n\npara one\n- item") {
+		t.Errorf("markdown value lost its lines or kept NUL: %q", body)
+	}
+	if !strings.Contains(body, "a b") {
+		t.Errorf("non-markdown value not flattened: %q", body)
+	}
+}

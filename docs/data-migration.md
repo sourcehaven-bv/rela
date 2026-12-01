@@ -246,7 +246,8 @@ When it runs, each step of a split:
 - checks the relations of every entity it moves. When the to-schema does not
   allow the new type at that end of a relation, the step fails before it
   writes anything and lists the relations. This applies to the unfiltered
-  rest of a split as well.
+  rest of a split as well. A `rename_relation_type` must therefore come
+  before the split; a file that puts one after it is refused.
 - lists every id it selected in its notes. A step with `ids:` or `where:`
   that matches nothing notes that; the unfiltered rest adds no note. Matching
   nothing is not an error: a re-run finds nothing left to move.
