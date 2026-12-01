@@ -329,30 +329,14 @@ func TestLocalProject_Setup(t *testing.T) {
 	again := open(t, root)
 	require.False(t, again.NeedsSetup())
 	assert.Equal(t, "Notes", again.Name())
-	_, ok := again.QuickEntry()
-	assert.False(t, ok, "a project without quick_entry has no hotkey")
+	assert.NotNil(t, again.UIConfig())
 }
 
-func TestLocalProject_QuickEntry(t *testing.T) {
-	root := newProject(t, false)
-	_, ok := open(t, root).QuickEntry()
-	assert.False(t, ok, "a project that needs setup has no hotkey")
-
-	root = newProject(t, false)
-	writeFile(t, root, "data-entry.yaml", `app:
-  name: Test
-forms:
-  new_doc:
-    entity_type: doc
-    fields:
-      - property: title
-quick_entry:
-  form: new_doc
-  shortcut: CmdOrCtrl+Shift+K
-`)
-	accel, ok := open(t, root).QuickEntry()
-	require.True(t, ok)
-	assert.Equal(t, "CmdOrCtrl+Shift+K", accel)
+func TestLocalProject_UIConfig(t *testing.T) {
+	assert.Nil(t, open(t, newProject(t, false)).UIConfig(), "a project that needs setup has no configuration")
+	cfg := open(t, newProject(t, true)).UIConfig()
+	require.NotNil(t, cfg)
+	assert.Equal(t, "Test", cfg.App.Name)
 }
 
 func TestOpenLocal_Refuses(t *testing.T) {

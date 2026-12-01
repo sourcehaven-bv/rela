@@ -7,6 +7,9 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
+
+	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // Quick entry popup size (TKT-24L1H36): one create form, no sidebar.
@@ -158,10 +161,23 @@ func syncQuickEntry(d *Desktop) {
 		if active != nil {
 			// why: a save may only reach the project that owned the shortcut.
 			route = joinBase("/p/"+projectID(active.Opened())+"/", quickEntryRoute)
-			accel, _ = active.QuickEntry()
+			accel = quickEntryAccel(active.Opened(), active.UIConfig())
 		}
 		return accel, route
 	})
+}
+
+// quickEntryAccel is the hotkey of the quick entry form cfg declares, or ""
+// when it declares none.
+func quickEntryAccel(project string, cfg *uiconf.Config) string {
+	ui, err := uiconfig.Of(cfg)
+	if err != nil {
+		slog.Warn("quick entry: reading the UI configuration", "project", project, "error", err)
+	}
+	if ui.QuickEntry == nil {
+		return ""
+	}
+	return ui.QuickEntry.Accelerator()
 }
 
 // newQuickEntryHotkey wires the hotkey to the Wails runtime.

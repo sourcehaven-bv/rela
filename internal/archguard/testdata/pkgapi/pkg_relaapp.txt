@@ -19,13 +19,13 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p *github.co
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).NeedsSetup() bool
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Notices(ctx context.Context, sink github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Opened() string
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).QuickEntry() (accel string, ok bool)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Root() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Schema() github.com/Sourcehaven-BV/rela/pkg/uihost.SchemaSummary
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Settings(ctx context.Context) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Spaces(ctx context.Context) ([]github.com/Sourcehaven-BV/rela/pkg/relaapp.Space, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Start(ctx context.Context) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Stop()
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).UIConfig() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).WriteSetup(ctx context.Context, appName string) error
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}

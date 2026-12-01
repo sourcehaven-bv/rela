@@ -1,9 +1,15 @@
 package main
 
 import (
+	"context"
 	"errors"
 	"sync"
 	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 type fakeRegistrar struct {
@@ -164,4 +170,26 @@ func (quietPopup) Close() {}
 
 func fixed(accel string) func() (string, string) {
 	return func() (string, string) { return accel, "/p/x/quick?popup=1" }
+}
+
+func TestQuickEntryAccel(t *testing.T) {
+	assert.Empty(t, quickEntryAccel("p", nil), "a project that needs setup has no hotkey")
+	assert.Empty(t, quickEntryAccel("p", openTestProject(t).UIConfig()), "a project without quick_entry has no hotkey")
+
+	root := t.TempDir()
+	writeTestFile(t, root, "schema.yaml", testSchema)
+	writeTestFile(t, root, "data-entry.yaml", testDataEntry+`forms:
+  new_doc:
+    entity_type: doc
+    fields:
+      - property: title
+quick_entry:
+  form: new_doc
+  shortcut: CmdOrCtrl+Shift+K
+`)
+	require.NoError(t, relaapp.PrepareProcess())
+	lp, err := relaapp.OpenLocal(context.Background(), root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = lp.Close() })
+	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.UIConfig()))
 }
