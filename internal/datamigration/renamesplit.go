@@ -210,6 +210,12 @@ func validateSplits(name string, f *File) error {
 				"unfiltered `rename_entity_type: {from: %s, to: ...}`",
 			name, typ, typ)
 	}
+	return markSplit(name, f, split)
+}
+
+// markSplit marks the split rename steps and refuses a rename_relation_type
+// after the first of them.
+func markSplit(name string, f *File, split map[string]bool) error {
 	splitAt := 0
 	for i, st := range f.Steps {
 		switch s := st.(type) {
