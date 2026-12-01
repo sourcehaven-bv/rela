@@ -3101,7 +3101,7 @@
       "weight.structure": 859,
       "weight.layers": 0,
       "weight.vocabulary": 873,
-      "weight.types": 4036,
+      "weight.types": 4044,
       "weight.concepts": 7235,
       "weight.boundaries": 1435,
       "weight.data": 1298,
@@ -3584,6 +3584,17 @@
           "weight.types": [
             4021,
             4036
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T18:00:00Z",
+        "change": "loosen",
+        "reason": "Merge of develop: develop's accepted apiwire/realtime synonym findings plus this branch's config split add 8 to weight.types. No new findings.",
+        "metrics": {
+          "weight.types": [
+            4036,
+            4044
           ]
         }
       }
