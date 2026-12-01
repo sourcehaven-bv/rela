@@ -111,6 +111,7 @@ func newUIHost(a *App) UIHost {
 			},
 		},
 		Routes: uiRoutes(a),
+		Config: a.schemaAPI.configWire,
 	}
 }
 

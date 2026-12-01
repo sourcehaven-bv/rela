@@ -189,6 +189,12 @@ Two kinds, discriminated by `DocumentConfig.IsStandalone()` (empty
   are `data-entry.yaml` keys — see "The configuration is not a secret; the data
   is" in the root AGENTS.md), and an opaque denial is unsupportable at scale.
   The uniform 404 is for **entity ids**, where existence genuinely is secret.
+- **`/_config` is a UI route** (TKT-YW5N8WQ). `internal/dataentry` serves
+  it: httpapi builds the API part through `UIHost.Config`, and the UI adds the
+  keys it owns (`quick_entry`, `app.about`), which `internal/dataentry/uiconfig`
+  parses and checks. A headless build answers 404. A new key only the SPA
+  reads belongs in uiconfig, with its raw block kept as a
+  `dataentryconfig.UISection`.
 - **Do NOT filter `/_config` per principal.** It serves the navigation tree
   verbatim ("The configuration is not a secret; the data is"); an earlier draft
   of TKT-M1AX6P filtered it and that was reverted — don't reintroduce it. The

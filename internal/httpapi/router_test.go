@@ -19,7 +19,8 @@ func TestNewRouterRegistersAPIRoutes(t *testing.T) {
 		wantStatus int
 	}{
 		{"/api/v1/_schema", http.StatusOK},
-		{"/api/v1/_config", http.StatusOK},
+		// _config is a UI route (TKT-YW5N8WQ): a router without a UI has none.
+		{"/api/v1/_config", http.StatusNotFound},
 	}
 
 	for _, tt := range tests {

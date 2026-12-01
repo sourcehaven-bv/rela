@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
@@ -83,6 +84,10 @@ type UIHost struct {
 	Edit AppearanceWrites
 	// Routes are the UI's API routes whose handlers httpapi builds.
 	Routes []APIRoute
+	// Config returns the API part of `/api/v1/_config` for snapshot s, the
+	// one the UI loaded for request r. The UI adds the keys it owns. Nil:
+	// rejected by the UI, which serves `_config` with it.
+	Config func(r *http.Request, s *Schema) v1.Config
 }
 
 // WithUI serves the UI that build returns. See routerConfig.ui.

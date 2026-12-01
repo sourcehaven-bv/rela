@@ -26,6 +26,7 @@ func TestNew_RejectsMissingHost(t *testing.T) {
 	}{
 		{"files", func(h *httpapi.UIHost) { h.Files = nil }},
 		{"state", func(h *httpapi.UIHost) { h.State = nil }},
+		{"config", func(h *httpapi.UIHost) { h.Config = nil }},
 		{"logo", func(h *httpapi.UIHost) { h.Look.Logo = nil }},
 		{"logo url", func(h *httpapi.UIHost) { h.Look.LogoURL = nil }},
 		{"user palette", func(h *httpapi.UIHost) { h.Look.UserPalette = nil }},

@@ -5,9 +5,11 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"net/http"
 	"sync"
 	"testing"
 
+	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -141,6 +143,9 @@ func (a *testApp) host(state func() *httpapi.Schema) httpapi.UIHost {
 	}
 	return httpapi.UIHost{
 		State: state,
+		Config: func(*http.Request, *httpapi.Schema) v1.Config {
+			return v1.Config{App: v1.AppConfig{Name: "api part"}}
+		},
 		Look: httpapi.AppearanceReads{
 			Logo: func() ([]byte, string) {
 				b, ext, _ := a.logo.Get()
