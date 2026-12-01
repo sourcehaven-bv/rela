@@ -677,7 +677,7 @@ func (s *Service) List(ctx context.Context, typ, owner string, q ListQuery) (Pag
 	if err := s.readableOwner(ctx, owner); err != nil {
 		return Page{}, err
 	}
-	q.Type, q.Owner, q.Group = typ, owner, ""
+	q.Type, q.Owner, q.Owners, q.Group = typ, owner, nil, ""
 	page, err := s.store.List(ctx, q)
 	if page.Records == nil {
 		page.Records = []Record{}

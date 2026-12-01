@@ -119,6 +119,12 @@ const routes: RouteRecordRaw[] = [
     props: true,
   },
   {
+    path: '/grid/:id',
+    name: 'grid',
+    component: () => import('@/views/GridView.vue'),
+    props: true,
+  },
+  {
     path: '/sankey/:id',
     name: 'sankey',
     component: () => import('@/views/SankeyView.vue'),
