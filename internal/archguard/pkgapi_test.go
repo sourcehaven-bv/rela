@@ -32,24 +32,7 @@ const pkgAPIGolden = "testdata/pkgapi"
 // PKGAPI_UPDATE=1 to rewrite the golden files after a deliberate change.
 func TestPkgAPISnapshot(t *testing.T) {
 	t.Parallel()
-	exports := exportData(t, modulePath+"/pkg/...")
-	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
-		f, ok := exports[path]
-		if !ok {
-			return nil, fmt.Errorf("no export data for %s", path)
-		}
-		return os.Open(f)
-	})
-	var pkgs []string
-	for p := range exports {
-		if strings.HasPrefix(p, modulePath+"/pkg/") {
-			pkgs = append(pkgs, p)
-		}
-	}
-	sort.Strings(pkgs)
-	if len(pkgs) == 0 {
-		t.Fatal("no packages under pkg/")
-	}
+	imp, pkgs := pkgImporter(t)
 	update := os.Getenv("PKGAPI_UPDATE") == "1"
 	want := map[string]bool{}
 	for _, path := range pkgs {
@@ -91,6 +74,31 @@ func TestPkgAPISnapshot(t *testing.T) {
 			t.Errorf("%s: snapshot of a package that no longer exists; delete it", e.Name())
 		}
 	}
+}
+
+// pkgImporter returns an importer over the export data of pkg/... and its
+// dependencies, and the sorted import paths of the packages under pkg/.
+func pkgImporter(t *testing.T) (types.Importer, []string) {
+	t.Helper()
+	exports := exportData(t, modulePath+"/pkg/...")
+	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
+		f, ok := exports[path]
+		if !ok {
+			return nil, fmt.Errorf("no export data for %s", path)
+		}
+		return os.Open(f)
+	})
+	var pkgs []string
+	for p := range exports {
+		if strings.HasPrefix(p, modulePath+"/pkg/") {
+			pkgs = append(pkgs, p)
+		}
+	}
+	sort.Strings(pkgs)
+	if len(pkgs) == 0 {
+		t.Fatal("no packages under pkg/")
+	}
+	return imp, pkgs
 }
 
 // writeGolden writes one snapshot file.

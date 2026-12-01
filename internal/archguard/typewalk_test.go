@@ -15,8 +15,8 @@ const (
 )
 
 // typeHit is one type a [typeWalker] reaches. Owner is the named type
-// whose definition holds the type, or nil at the root object. Field is
-// set when the type is the type of that struct field.
+// whose definition holds the type, or nil at the root object. Field is the
+// struct field whose type is, or directly contains, the type.
 type typeHit struct {
 	typ   types.Type
 	site  typeSite
@@ -29,7 +29,8 @@ type typeHit struct {
 // receivers and type parameters, exported and embedded struct fields,
 // interface methods, embedded interfaces and union terms, and the
 // constraints of type parameters. Visit returns false to stop the walk
-// from descending into the hit. Each named type is expanded once.
+// from descending into the hit. Each named type is expanded once; the
+// type arguments of each instance are visited every time.
 type typeWalker struct {
 	visit func(typeHit) bool
 	seen  map[*types.TypeName]bool
@@ -52,25 +53,25 @@ func (w *typeWalker) walkField(t types.Type, site typeSite, owner *types.TypeNam
 	}
 	switch t := t.(type) {
 	case *types.Alias:
-		w.walkAlias(t, site)
+		w.walkAlias(t, site, owner, fld)
 	case *types.Named:
-		w.walkNamed(t, site)
+		w.walkNamed(t, site, ownerOf(t.Obj(), owner))
 	case *types.TypeParam:
 		if !w.seen[t.Obj()] {
 			w.seen[t.Obj()] = true
 			w.walk(t.Constraint(), siteOther, owner)
 		}
 	case *types.Pointer:
-		w.walk(t.Elem(), site, owner)
+		w.walkField(t.Elem(), site, owner, fld)
 	case *types.Slice:
-		w.walk(t.Elem(), site, owner)
+		w.walkField(t.Elem(), site, owner, fld)
 	case *types.Array:
-		w.walk(t.Elem(), site, owner)
+		w.walkField(t.Elem(), site, owner, fld)
 	case *types.Map:
-		w.walk(t.Key(), site, owner)
-		w.walk(t.Elem(), site, owner)
+		w.walkField(t.Key(), site, owner, fld)
+		w.walkField(t.Elem(), site, owner, fld)
 	case *types.Chan:
-		w.walk(t.Elem(), site, owner)
+		w.walkField(t.Elem(), site, owner, fld)
 	case *types.Signature:
 		w.walkSignature(t, owner)
 	case *types.Tuple:
@@ -92,37 +93,52 @@ func (w *typeWalker) walkField(t types.Type, site typeSite, owner *types.TypeNam
 	}
 }
 
-// walkAlias expands an alias once: its type parameters and arguments, then
-// the type it resolves to.
-func (w *typeWalker) walkAlias(t *types.Alias, site typeSite) {
-	if w.seen[t.Obj()] {
-		return
-	}
-	w.seen[t.Obj()] = true
-	w.walkTypeParams(t.TypeParams(), t.Obj())
+// walkAlias visits the type arguments of an alias, then expands the alias
+// once: its type parameters and the type it resolves to. A predeclared alias such as any stays part of
+// the field and owner that hold it, and is expanded every time.
+func (w *typeWalker) walkAlias(t *types.Alias, site typeSite, outer *types.TypeName, fld *types.Var) {
+	owner := ownerOf(t.Obj(), outer)
 	for arg := range t.TypeArgs().Types() {
-		w.walk(arg, siteOther, t.Obj())
+		w.walk(arg, siteOther, owner)
 	}
-	w.walk(types.Unalias(t), site, t.Obj())
+	if owner != outer {
+		if w.seen[t.Obj()] {
+			return
+		}
+		w.seen[t.Obj()] = true
+		fld = nil
+	}
+	w.walkTypeParams(t.TypeParams(), owner)
+	w.walkField(types.Unalias(t), site, owner, fld)
 }
 
-// walkNamed expands a named type once: its type parameters and arguments,
-// its underlying type and its exported methods.
-func (w *typeWalker) walkNamed(t *types.Named, site typeSite) {
+// walkNamed visits the type arguments of a named type, then expands it
+// once: its type parameters, underlying type and exported methods. Each
+// instance has its own arguments, so they are visited every time.
+func (w *typeWalker) walkNamed(t *types.Named, site typeSite, owner *types.TypeName) {
+	for arg := range t.TypeArgs().Types() {
+		w.walk(arg, siteOther, owner)
+	}
 	if w.seen[t.Obj()] {
 		return
 	}
 	w.seen[t.Obj()] = true
-	w.walkTypeParams(t.Origin().TypeParams(), t.Obj())
-	for arg := range t.TypeArgs().Types() {
-		w.walk(arg, siteOther, t.Obj())
-	}
-	w.walk(t.Underlying(), site, t.Obj())
+	w.walkTypeParams(t.Origin().TypeParams(), owner)
+	w.walk(t.Underlying(), site, owner)
 	for m := range t.Methods() {
 		if m.Exported() {
-			w.walk(m.Type(), siteOther, t.Obj())
+			w.walk(m.Type(), siteOther, owner)
 		}
 	}
+}
+
+// ownerOf is tn as the owner of what its definition holds, or outer for a
+// predeclared type such as any or error, which belongs to no package.
+func ownerOf(tn, outer *types.TypeName) *types.TypeName {
+	if tn.Pkg() == nil {
+		return outer
+	}
+	return tn
 }
 
 // walkSignature visits a named receiver, type parameters, parameters and results
