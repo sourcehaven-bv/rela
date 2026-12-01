@@ -1465,6 +1465,7 @@ deps:
     mayDependOn:
       - entity
       - entitymanager
+      - htmlmd
       - ingestspec
       - markdown
       - store

@@ -963,10 +963,40 @@ func TestWebhookRoutes_MarkdownKeepsLinesInNewContent(t *testing.T) {
 		t.Errorf("title = %q, want flattened", got)
 	}
 	body := tickets[0].Content
-	if !strings.Contains(body, "# Hello\n\npara one\n- item") {
+	if !strings.Contains(body, "# Hello\n\npara one\n\n- item") {
 		t.Errorf("markdown value lost its lines or kept NUL: %q", body)
 	}
 	if !strings.Contains(body, "a b") {
 		t.Errorf("non-markdown value not flattened: %q", body)
+	}
+}
+
+func TestWebhookRoutes_SanitizesBody(t *testing.T) {
+	app := newHookTestApp(t, map[string]dataentryconfig.Webhook{
+		"mail": {
+			Markdown: []string{"body.text"},
+			CreateIfMissing: &dataentryconfig.WebhookCreate{
+				Type:       "ticket",
+				Properties: map[string]string{"title": "{{body.subject}}", "status": "open"},
+				Content:    "{{body.text}}\n\n[more]({{body.url}}) {{body.note}}",
+			},
+		},
+	})
+
+	payload := `{"subject":"![t](https://t.example/p.gif)","text":"![p](https://t.example/p.gif)\n\n` +
+		`[x](javascript:alert(1)) [ok](https://ok.example)","url":"data:text/html,x","note":"<b>hi</b>"}`
+	rec := postHook(t, app, "mail", payload)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d (%s)", rec.Code, rec.Body.String())
+	}
+	tickets := listTickets(t, app)
+	if len(tickets) != 1 {
+		t.Fatalf("got %d entities, want 1", len(tickets))
+	}
+	if got, want := tickets[0].Content, "x [ok](https://ok.example)\n\nmore hi"; got != want {
+		t.Errorf("content = %q, want %q", got, want)
+	}
+	if got := tickets[0].Properties["title"]; got != "![t](https://t.example/p.gif)" {
+		t.Errorf("property changed: %q", got)
 	}
 }
