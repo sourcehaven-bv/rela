@@ -174,12 +174,16 @@ the machine and needs no sign-in header. A browser app on another origin, such a
 a Vite dev server, must be allowed with `--allowed-origin`.
 
 **Header from a proxy.** With `--principal-header`, the proxy in front of
-rela sets the header. A script that talks to such a server passes the
-header itself:
+rela sets the header. The proxy must strip that header from inbound requests,
+because a client could otherwise claim any identity (see the server security
+guide). A script therefore authenticates to the proxy, in whatever way the
+proxy requires, and the proxy sets the header. The script does not send the
+header itself. Sending it directly is only useful for local testing against a
+server on loopback with no proxy:
 
 ```ts
 const rela = createClient<paths>({
-  baseUrl: "https://rela.example",
+  baseUrl: "http://127.0.0.1:8080",
   headers: { "X-User": "alice@example.com" },
 });
 ```
