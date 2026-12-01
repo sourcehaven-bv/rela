@@ -2,7 +2,7 @@
 id: TKT-DG68Y7I
 type: ticket
 title: Add pkg/relaapp for the desktop host
-kind: enhancement
+kind: chore
 priority: medium
 effort: l
 started: "2026-12-01"
