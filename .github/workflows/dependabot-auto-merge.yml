@@ -1,10 +1,10 @@
 name: Dependabot Auto-Merge
 
-# Approves and enables auto-merge on Dependabot PRs for patch and minor
-# updates only, so they merge once CI is green without a human review. The
-# GitHub App's approval satisfies the ruleset's one required approval. The
-# cooldown in dependabot.yml is the supply-chain soak. Majors get no approval
-# or auto-merge and are reviewed and merged by hand.
+# Approves and enables auto-merge on every Dependabot PR, so it merges once
+# CI is green without a human review. The GitHub App's approval satisfies the
+# ruleset's one required approval. The controls are the cooldown and SHA
+# pinning in dependabot.yml, CI and the dependency scan; the human gate is
+# the production rollout, not this merge.
 #
 # pull_request_target runs this file from the base branch, so a PR cannot
 # change it. It never checks out or runs PR code.
@@ -23,14 +23,7 @@ jobs:
     runs-on: ubuntu-latest
     if: github.event.pull_request.user.login == 'dependabot[bot]'
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
-        with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
-
       - name: Generate app token
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
