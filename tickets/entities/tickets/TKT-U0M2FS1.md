@@ -81,7 +81,7 @@ the caller may write.
 - **Existence oracle.** Ops resolve after the read gate and the row ACL, so
 a hidden entity still gets the uniform 404 before any row-op error.
 - **Resource use.** Ops per request are capped at `RowsMaxLimit`*2; the
-result is still bounded by `max`, and the body limit applies.
+result is still bounded by `max`, and the PATCH body is capped at 8 MiB (`maxPatchBodyBytes`).
 - **Key injection.** Keys are restricted to `[A-Za-z0-9_-]{1,64}`, so a key
 cannot carry markup or path characters into exports or the UI.
 - **Lost updates.** Covered by the CAS retry above, and on postgres by the

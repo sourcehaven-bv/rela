@@ -154,9 +154,9 @@ func applyRowOp(rows []map[string]any, op entity.RowOp) ([]map[string]any, error
 // keyRows gives each row without a key a fresh one. A row whose key cell is
 // present but malformed is left for validation to refuse.
 func keyRows(rows []map[string]any) {
-	used := make(map[any]bool, len(rows))
+	used := make(map[string]bool, len(rows))
 	for _, r := range rows {
-		if k, has := r[metamodel.RowKeyField]; has {
+		if k, ok := r[metamodel.RowKeyField].(string); ok {
 			used[k] = true
 		}
 	}

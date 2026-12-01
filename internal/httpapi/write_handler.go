@@ -105,6 +105,9 @@ type grantedManager struct{ *entitymanager.Manager }
 
 // PatchGranted writes through the grant. The grant names its own manager,
 // which in production is the embedded one.
+// maxPatchBodyBytes caps an entity PATCH body before it is decoded.
+const maxPatchBodyBytes = 8 << 20
+
 func (grantedManager) PatchGranted(
 	ctx context.Context, grant entitymanager.UpdateGrant, id string, patch entityPkg.Patch,
 ) (*entityPkg.UpdateResult, error) {
@@ -954,6 +957,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		Preconditions   *v1.Preconditions            `json:"preconditions,omitempty"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxPatchBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var werr *v1.WireError
 		if errors.As(err, &werr) {

@@ -240,3 +240,16 @@ func TestRowOps_GrantPathRechecksFieldGate(t *testing.T) {
 		t.Error("denied row op changed the value")
 	}
 }
+
+func TestRowKeys_UnhashableKeyRefused(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	mgr, st := newPatchManager(t, nil)
+	seedTask(t, st, "TASK-1", map[string]any{"title": "t"}, "")
+	_, err := mgr.PatchEntity(ctx, "TASK-1", entity.Patch{Properties: map[string]any{
+		"lines": []any{map[string]any{"key": []any{}}, map[string]any{"item": "a"}},
+	}})
+	if err == nil {
+		t.Fatal("a row with a list key was accepted")
+	}
+}
