@@ -3078,7 +3078,7 @@
       "weight.layers": 0,
       "weight.vocabulary": 873,
       "weight.types": 4020,
-      "weight.concepts": 7220,
+      "weight.concepts": 7221,
       "weight.boundaries": 1435,
       "weight.data": 1298,
       "weight.security": 2064,
@@ -3527,6 +3527,17 @@
           "propagation_cost": [
             9.2,
             9.3
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T12:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-U0M2FS1: RowOp.Values (map[string]any) adds a fifth entity type to the accepted concepts.untyped_bag-bded4dfb5394; no new finding. Row op values are cells of a schema-declared rows property, typed by the schema rather than in Go.",
+        "metrics": {
+          "weight.concepts": [
+            7220,
+            7221
           ]
         }
       }
