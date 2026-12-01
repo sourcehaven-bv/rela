@@ -1,4 +1,4 @@
-package main
+package localproject
 
 import (
 	"context"
@@ -58,21 +58,18 @@ const (
 // read with rela.secret(), and part of a keychain account name.
 var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
-// keychain is the part of the OS credential store the desktop uses.
-type keychain interface {
+// Keychain is the part of the OS credential store the desktop uses. Get and
+// Delete return an error matching [ErrKeychainNotFound] for a missing item.
+// Implementations must not log their arguments: user names carry secret
+// names, and Set carries the secret.
+type Keychain interface {
 	Get(service, user string) (string, error)
 	Set(service, user, password string) error
 	Delete(service, user string) error
 }
 
-// osKeychain is the real credential store, through go-keyring.
-type osKeychain struct{}
-
-func (osKeychain) Get(service, user string) (string, error) { return keyring.Get(service, user) }
-func (osKeychain) Set(service, user, password string) error {
-	return keyring.Set(service, user, password)
-}
-func (osKeychain) Delete(service, user string) error { return keyring.Delete(service, user) }
+// ErrKeychainNotFound is the error a [Keychain] returns for a missing item.
+var ErrKeychainNotFound = keyring.ErrNotFound
 
 // keychainSecrets reads and writes each project's secrets in the keychain.
 //
@@ -91,7 +88,7 @@ func (osKeychain) Delete(service, user string) error { return keyring.Delete(ser
 // every automation, and each keychain read starts a process on macOS. Only
 // this type writes the items, so the cache is invalidated where they change.
 type keychainSecrets struct {
-	kc    keychain
+	kc    Keychain
 	mu    sync.Mutex
 	cache map[string]*keychainEntry // document id → entry
 }
@@ -116,7 +113,7 @@ func placeKey(place string) string {
 // newKeychainSecrets returns a store over kc.
 //
 // Nil: kc is rejected.
-func newKeychainSecrets(kc keychain) (*keychainSecrets, error) {
+func newKeychainSecrets(kc Keychain) (*keychainSecrets, error) {
 	if kc == nil {
 		return nil, errors.New("keychain secrets: nil keychain")
 	}

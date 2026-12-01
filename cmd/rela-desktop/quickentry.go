@@ -155,12 +155,12 @@ func syncQuickEntry(d *Desktop) {
 	}
 	d.quick.sync(func() (accel, route string) {
 		d.mu.RLock()
-		app := d.app
+		active := d.active
 		d.mu.RUnlock()
-		if app != nil {
+		if active != nil {
 			// why: a save may only reach the project that owned the shortcut.
-			route = joinBase("/p/"+projectID(app.ProjectRoot())+"/", quickEntryRoute)
-			ui, err := uiconfig.Of(app.Cfg())
+			route = joinBase("/p/"+projectID(active.Opened())+"/", quickEntryRoute)
+			ui, err := uiconfig.Of(active.UIConfig())
 			if err != nil {
 				slog.Warn("quick entry: reading the UI configuration", "error", err)
 			}

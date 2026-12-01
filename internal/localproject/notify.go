@@ -1,31 +1,22 @@
-package main
+package localproject
 
 import (
 	"context"
 	"errors"
 	"log/slog"
-	"net/url"
-	"strconv"
 	"strings"
-	"sync"
 	"time"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-	"github.com/wailsapp/wails/v3/pkg/services/dock"
-	"github.com/wailsapp/wails/v3/pkg/services/notifications"
-
-	"github.com/Sourcehaven-BV/rela/internal/config"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/desktopnotify"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/state"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// Native notifications and the Dock badge, driven by a project's
-// desktop.yaml (see internal/desktopnotify for the file and its rules).
-//
-// Each open project runs one projectNotifier. The Dock has one badge for the
-// whole app, so it shows the sum over open projects.
+// Notifications and a badge count, driven by a project's desktop.yaml (see
+// internal/desktopnotify for the file and its rules). Each open project runs
+// one projectNotifier; the desktop delivers what it reports.
 
 const (
 	// notifyInterval re-evaluates with no write at all, because a condition
@@ -38,14 +29,6 @@ const (
 	// drops some; a dropped event only delays the next evaluation.
 	notifyFeedBuffer = 64
 )
-
-// notifierServices is what startNotifier takes from a project's services.
-type notifierServices interface {
-	State() state.KV
-	ProjectFiles() config.Loader
-	Meta() *metamodel.Metamodel
-	Store() store.Store
-}
 
 // changeFeed is the part of the store a notifier listens to.
 type changeFeed interface {
@@ -111,7 +94,7 @@ func (n *projectNotifier) run(ctx context.Context) {
 			return
 		case _, ok := <-events:
 			if !ok {
-				events = nil // the store closed its feed; keep the interval
+				events = nil
 				continue
 			}
 			settle.Reset(n.debounce)
@@ -124,7 +107,8 @@ func (n *projectNotifier) run(ctx context.Context) {
 }
 
 // evaluate loads desktop.yaml afresh, so an edit applies on the next run
-// without reopening the project.
+// without reopening the project. Matches the tracker records are delivered
+// even when saving its state fails, since they will not be offered again.
 func (n *projectNotifier) evaluate(ctx context.Context) {
 	cfg, err := desktopnotify.Load(ctx, n.files, n.meta())
 	if err != nil {
@@ -153,8 +137,6 @@ func (n *projectNotifier) evaluate(ctx context.Context) {
 		}
 	}
 
-	// Update returns what it recorded even when it also fails, and those
-	// will not be offered again, so they are delivered either way.
 	fresh, err := n.tracker.Update(ctx, res)
 	if err != nil {
 		slog.Warn("desktop notifications: state not saved", "project", n.projectID, "error", err)
@@ -170,153 +152,39 @@ func (n *projectNotifier) evaluate(ctx context.Context) {
 	n.badge(n.projectID, count)
 }
 
-// notifyHub is the app-wide side: the OS services, and the badge counts of
-// every open project.
-type notifyHub struct {
-	notes *notifications.NotificationService
-	dock  *dock.DockService
-
-	authOnce sync.Once
-	allowed  bool
-
-	mu     sync.Mutex
-	counts map[string]int
-	shown  int
-}
-
-func newNotifyHub() *notifyHub {
-	return &notifyHub{
-		notes:  notifications.New(),
-		dock:   dock.New(),
-		counts: map[string]int{},
-	}
-}
-
-// services are registered with the application at startup.
-func (h *notifyHub) services() []application.Service {
-	return []application.Service{application.NewService(h.notes), application.NewService(h.dock)}
-}
-
-// deliver shows one notification. The first one asks the user for
-// permission; a refusal or an unbundled binary turns delivery off quietly.
-// coverage-ignore-func: requires the OS notification center
-func (h *notifyHub) deliver(projectID string, m desktopnotify.Match) {
-	h.authOnce.Do(func() {
-		ok, err := h.notes.RequestNotificationAuthorization()
-		if err != nil {
-			slog.Info("desktop notifications unavailable", "error", err)
-		}
-		h.allowed = ok && err == nil
-	})
-	if !h.allowed {
-		return
-	}
-	err := h.notes.SendNotification(notifications.NotificationOptions{
-		ID:    projectID + "/" + m.RuleID + "/" + m.EntityID,
-		Title: m.Title,
-		Body:  m.Body,
-		Data:  map[string]any{"project": projectID, "type": m.EntityType, "id": m.EntityID},
-	})
+// RunNotifier evaluates desktop.yaml for the project until ctx ends. It
+// reads entities as the desktop principal through the visibility gate, so
+// a row that principal may not read gives no notice and no badge. A
+// notifier that cannot be built is logged and sends nothing.
+func (p *Project) RunNotifier(ctx context.Context, deliver func(desktopnotify.Match), badge func(count int)) error {
+	bind, err := appbuild.IdentityBinder(p.svc)
 	if err != nil {
-		slog.Warn("could not send notification", "error", err)
+		return err
 	}
-}
-
-// setBadge records one project's count and shows the total on the Dock.
-// coverage-ignore-func: requires the Dock
-func (h *notifyHub) setBadge(projectID string, count int) {
-	h.mu.Lock()
-	defer h.mu.Unlock()
-	if count > 0 {
-		h.counts[projectID] = count
-	} else {
-		delete(h.counts, projectID)
-	}
-	total := 0
-	for _, c := range h.counts {
-		total += c
-	}
-	if total == h.shown {
-		return
-	}
-	h.shown = total
-	var err error
-	if total == 0 {
-		err = h.dock.RemoveBadge()
-	} else {
-		err = h.dock.SetBadge(strconv.Itoa(total))
-	}
+	ctx, err = bind(principal.With(ctx, Principal()))
 	if err != nil {
-		slog.Debug("could not update the Dock badge", "error", err)
+		return err
 	}
-}
-
-// notificationTarget is the project and entity page a clicked notification
-// opens.
-func notificationTarget(data map[string]any) (projectID, path string, ok bool) {
-	projectID, _ = data["project"].(string)
-	typ, _ := data["type"].(string)
-	id, _ := data["id"].(string)
-	if projectID == "" || typ == "" || id == "" {
-		return "", "", false
-	}
-	return projectID, "/entity/" + url.PathEscape(typ) + "/" + url.PathEscape(id), true
-}
-
-// onNotificationClicked opens the entity a notification is about: in the
-// main window when it shows that project, else in a window of its own.
-// coverage-ignore-func: requires the OS notification center
-func (d *Desktop) onNotificationClicked(result notifications.NotificationResult) {
-	if result.Error != nil {
-		return
-	}
-	projectID, path, ok := notificationTarget(result.Response.UserInfo)
-	if !ok {
-		return
-	}
-	// A closed main window has no page to navigate, so the target then opens
-	// in a window of its own like any other.
-	if active := d.registry.activeProject(); active != nil && active.id == projectID {
-		if win := d.main.live(d.wails); win != nil {
-			win.Show()
-			win.Focus()
-			win.ExecJS(shellCommandJS(shellCommand{Command: "navigate", Arg: path}))
-			return
-		}
-	}
-	if errMsg := d.OpenWindow(path, "", projectPrefix+projectID+"/"); errMsg != "" {
-		slog.Warn("could not open notification target", "error", errMsg)
-	}
-}
-
-// startNotifier runs desktop.yaml for a freshly loaded project until ctx,
-// the project's lifetime, ends. A project the notifier cannot be built for
-// still opens; it just sends nothing. world is the world entities are read in.
-func (d *Desktop) startNotifier(
-	ctx context.Context, projectID string, svc notifierServices, world store.WorldScope,
-) {
-	if d.notify == nil {
-		return // no OS services (tests)
-	}
-	tracker, err := desktopnotify.NewTracker(svc.State())
+	tracker, err := desktopnotify.NewTracker(p.svc.State())
 	if err != nil {
-		slog.Warn("desktop notifications disabled", "project", projectID, "error", err)
-		return
+		slog.Warn("desktop notifications disabled", "project", p.opened, "error", err)
+		return nil
 	}
 	n, err := newProjectNotifier(projectNotifier{
-		projectID: projectID,
-		files:     svc.ProjectFiles(),
-		meta:      svc.Meta,
-		entities:  svc.Store(),
-		world:     world,
-		feed:      svc.Store(),
+		projectID: p.opened,
+		files:     p.svc.ProjectFiles(),
+		meta:      p.svc.Meta,
+		entities:  appbuild.GatedGraphQuery(p.svc),
+		world:     appbuild.CompiledWorlds(p.svc).DefaultWorld(),
+		feed:      p.svc.Store(),
 		tracker:   tracker,
-		deliver:   d.notify.deliver,
-		badge:     d.notify.setBadge,
+		deliver:   func(_ string, m desktopnotify.Match) { deliver(m) },
+		badge:     func(_ string, count int) { badge(count) },
 	})
 	if err != nil {
-		slog.Warn("desktop notifications disabled", "project", projectID, "error", err)
-		return
+		slog.Warn("desktop notifications disabled", "project", p.opened, "error", err)
+		return nil
 	}
-	go n.run(ctx)
+	n.run(ctx)
+	return nil
 }

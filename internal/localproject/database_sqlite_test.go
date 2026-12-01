@@ -1,12 +1,9 @@
 //go:build sqlite
 
-package main
+package localproject
 
 import (
 	"context"
-	"encoding/json"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -20,40 +17,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
-const testSchema = `version: "1.0"
-entities:
-  doc:
-    label: Document
-    id_prefix: DOC
-    id_type: sequential
-    properties:
-      title:
-        type: string
-        required: true
-`
-
-const testDataEntry = `app:
-  name: Test
-`
-
-func writeTestFile(t *testing.T, root, rel, content string) {
-	t.Helper()
-	path := filepath.Join(root, rel)
-	require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
-	require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
-}
-
-// newTestDesktop returns a Desktop whose preferences are written under a
-// temporary home, so loading a project does not touch the user's own.
-func newTestDesktop(t *testing.T) *Desktop {
-	t.Helper()
-	t.Setenv("HOME", t.TempDir())
-	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
-	d := &Desktop{prefs: &Preferences{}, registry: newProjectRegistry()}
-	t.Cleanup(d.releaseLoadedProject)
-	return d
-}
-
 // A project whose config lives only in its database is recognized, opens
 // without the setup prompt, and round-trips its config and data through the
 // import and export actions.
@@ -64,7 +27,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	writeTestFile(t, src, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 
 	root := t.TempDir()
-	require.False(t, isRelaProject(root), "an empty directory is not a project")
+	require.False(t, IsProject(root), "an empty directory is not a project")
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 	require.NoError(t, os.Mkdir(filepath.Join(root, project.CacheDir), 0o755))
 	paths, err := project.Discover(root, fsys)
@@ -72,32 +35,37 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	_, err = appbuild.LoadProjectConfig(context.Background(), fsys, paths, src,
 		appbuild.ConfigImportOptions{Audit: audit.Nop{}})
 	require.NoError(t, err)
-	require.True(t, isRelaProject(root), "a directory holding only rela.db is a project")
+	require.True(t, IsProject(root), "a directory holding only rela.db is a project")
 
-	d := newTestDesktop(t)
-	require.Empty(t, d.loadProject(root, false), "data-entry.yaml comes from the database")
-	require.False(t, d.NeedsSetup())
+	p, err := Open(root, nil)
+	require.NoError(t, err)
+	require.False(t, p.NeedsSetup(), "data-entry.yaml comes from the database")
+	_, err = RunDatabaseOp(context.Background(), ExportConfigOp, root, t.TempDir())
+	require.ErrorIs(t, err, ErrInUse, "the open project holds the database")
+	require.NoError(t, p.Close())
 
-	summary, err := d.withProjectReleased(importData(src))
+	ctx := context.Background()
+	summary, err := RunDatabaseOp(ctx, ImportDataOp, root, src)
 	require.NoError(t, err)
 	assert.Contains(t, summary, "1 entities")
-	require.NotNil(t, d.app, "the project is open again after the import")
 
 	out := t.TempDir()
-	_, err = d.withProjectReleased(exportConfig(out))
+	_, err = RunDatabaseOp(ctx, ExportConfigOp, root, out)
 	require.NoError(t, err)
-	_, err = d.withProjectReleased(exportData(out))
+	_, err = RunDatabaseOp(ctx, ExportDataOp, root, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
 	assert.FileExists(t, filepath.Join(out, "data-entry.yaml"))
 	assert.FileExists(t, filepath.Join(out, "entities", "docs", "DOC-1.md"))
 
-	_, err = d.withProjectReleased(exportConfig(out))
+	_, err = RunDatabaseOp(ctx, ExportConfigOp, root, out)
 	require.Error(t, err, "exporting over existing files is refused")
-	require.NotNil(t, d.app, "a failed export still reopens the project")
 
-	_, err = d.withProjectReleased(importConfig(out))
+	_, err = RunDatabaseOp(ctx, ImportConfigOp, root, out)
 	require.NoError(t, err)
+	_, err = RunDatabaseOp(ctx, DatabaseOp(99), root, out)
+	require.Error(t, err)
+	openTest(t, root)
 }
 
 // A project whose schema lives only in its database, with no
@@ -115,85 +83,10 @@ func TestDatabaseProject_SetupFromDatabaseSchema(t *testing.T) {
 		appbuild.ConfigImportOptions{Audit: audit.Nop{}})
 	require.NoError(t, err)
 
-	d := newTestDesktop(t)
-	require.Equal(t, "needs_setup", d.loadProject(root, false))
-	info := d.GetSetupInfo()
-	require.NotContains(t, info, "error")
-	assert.Equal(t, []string{"doc"}, info["entity_types"])
-	require.Empty(t, d.GenerateDataEntryConfig("Test"))
-	require.NotNil(t, d.app)
-}
-
-// A load that fails after the services opened releases the database, so
-// fixing the cause and opening again works.
-func TestDatabaseProject_FailedLoadReleasesTheDatabase(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", "app: [\n")
-	d := newTestDesktop(t)
-	require.NotEmpty(t, d.loadProject(root, false))
-
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
-	require.Empty(t, d.loadProject(root, false), "the failed load must not keep the database locked")
-}
-
-// The desktop wires the same services onto the app as the server: a list's
-// condition: narrows its rows instead of failing as "not compiled".
-func TestDesktop_ListConditionApplies(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry+`lists:
-  first_only:
-    entity_type: doc
-    condition: "entity.title == 'First'"
-`)
-	writeTestFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
-	writeTestFile(t, root, "entities/docs/DOC-2.md", "---\nid: DOC-2\ntype: doc\ntitle: Second\n---\n")
-	d := newTestDesktop(t)
-	require.Empty(t, d.loadProject(root, false))
-
-	rec := httptest.NewRecorder()
-	d.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/docs?list_id=first_only", http.NoBody))
-	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	var resp struct {
-		Data []struct{ ID string } `json:"data"`
-	}
-	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
-	require.Len(t, resp.Data, 1, rec.Body.String())
-	assert.Equal(t, "DOC-1", resp.Data[0].ID)
-}
-
-// An acl.yaml does not restrict the desktop user: a project with one that
-// grants nothing still opens and serves its API, even with no OS user name
-// to attribute requests to, which the ACL would refuse.
-func TestDesktop_IgnoresACL(t *testing.T) {
-	t.Setenv("USER", "")
-	t.Setenv("RELA_DATAENTRY_USER", "")
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
-	writeTestFile(t, root, "acl.yaml", "roles:\n  nobody: {}\n")
-	d := newTestDesktop(t)
-	require.Empty(t, d.loadProject(root, false))
-
-	rec := httptest.NewRecorder()
-	d.handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_schema", http.NoBody))
-	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-}
-
-// A project with a schema but no data-entry.yaml anywhere still asks for
-// setup.
-func TestDatabaseProject_NeedsSetupWithoutDataEntry(t *testing.T) {
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	d := newTestDesktop(t)
-	require.Equal(t, "needs_setup", d.loadProject(root, false))
-	require.True(t, d.NeedsSetup())
-	require.Nil(t, d.app)
-}
-
-func TestWithProjectReleased_NoProject(t *testing.T) {
-	d := newTestDesktop(t)
-	_, err := d.withProjectReleased(exportConfig(t.TempDir()))
-	require.Error(t, err)
+	p, err := Open(root, nil)
+	require.NoError(t, err)
+	require.True(t, p.NeedsSetup())
+	assert.Equal(t, []string{"doc"}, p.Schema().EntityTypes)
+	require.NoError(t, p.WriteSetup(context.Background(), "Test"))
+	require.False(t, openTest(t, root).NeedsSetup())
 }

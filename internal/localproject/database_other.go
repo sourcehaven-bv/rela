@@ -1,39 +1,44 @@
 //go:build !sqlite
 
-package main
+package localproject
 
 import (
 	"context"
 	"errors"
 
-	"github.com/wailsapp/wails/v3/pkg/application"
-
 	"github.com/Sourcehaven-BV/rela/internal/project"
 )
+
+// errNeedsSQLite refuses what only the sqlite build can do.
+var errNeedsSQLite = errors.New("rela documents need the sqlite build")
+
+// DocumentsSupported reports false: only the sqlite build opens documents.
+func DocumentsSupported() bool { return false }
 
 // hasProjectDatabase reports false: only the sqlite build keeps a project in
 // a database.
 func hasProjectDatabase(string) bool { return false }
 
-// addDatabaseMenu adds nothing: only the sqlite build has a project database.
-func (m *menuBar) addDatabaseMenu(*application.Menu) {}
-
-// isRelaDocument reports false: a document is a database, which only the
+// IsDocument reports false: a document is a database, which only the
 // sqlite build opens.
-func isRelaDocument(string) bool { return false }
+func IsDocument(string) bool { return false }
 
-// documentName is never asked for outside the sqlite build.
-func documentName(path string) string { return path }
+// DocumentName is never asked for outside the sqlite build.
+func DocumentName(path string) string { return path }
 
 // documentContext refuses: only the sqlite build opens documents.
-func documentContext(string) (*project.Context, error) {
-	return nil, errors.New("rela documents need the sqlite build")
-}
+func documentContext(string) (*project.Context, error) { return nil, errNeedsSQLite }
 
 // storeDocumentConfig refuses: only the sqlite build opens documents.
-func storeDocumentConfig(context.Context, string, string, []byte) error {
-	return errors.New("rela documents need the sqlite build")
+func storeDocumentConfig(context.Context, string, string, []byte) error { return errNeedsSQLite }
+
+// NewDocumentFromTemplate refuses: only the sqlite build creates documents.
+func NewDocumentFromTemplate(context.Context, string, string) error { return errNeedsSQLite }
+
+// RunDatabaseOp refuses: only the sqlite build has a project database.
+func RunDatabaseOp(context.Context, DatabaseOp, string, string) (string, error) {
+	return "", errNeedsSQLite
 }
 
-// addDocumentMenu adds nothing: only the sqlite build creates documents.
-func (m *menuBar) addDocumentMenu(*application.Menu) {}
+// inUse returns err: without sqlite no store holds an exclusive lock.
+func inUse(err error) error { return err }

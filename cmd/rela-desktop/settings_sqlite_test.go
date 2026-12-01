@@ -3,15 +3,12 @@
 package main
 
 import (
-	"context"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
 )
 
 // Secrets go to the keychain and the AI and mail settings into the project's
@@ -23,14 +20,12 @@ func TestProjectSettings_OpenProject(t *testing.T) {
 
 	d := newTestDesktop(t)
 	kc := newFakeKeychain()
-	store, err := newKeychainSecrets(kc)
-	require.NoError(t, err)
-	d.keychain = store
+	d.keychain = kc
 	require.Empty(t, d.loadProject(root, false))
 	approve := true
 	s, err := newProjectSettings(d, func(_, _, _ string) bool { return approve })
 	require.NoError(t, err)
-	s.windows.add("settings-1", projectID(d.app.ProjectRoot()))
+	s.windows.add("settings-1", projectID(d.active.Opened()))
 	ctx := fromWindow("settings-1")
 
 	require.Empty(t, s.SetSecret(ctx, "ai_api_key", "sk-test"))
@@ -43,12 +38,12 @@ func TestProjectSettings_OpenProject(t *testing.T) {
 	}
 
 	ai := "base_url: http://localhost:1/v1\nmodel: m\n"
-	require.Empty(t, s.SaveFile(ctx, hostconfig.AIFile, ai))
-	assert.NotEmpty(t, s.SaveFile(ctx, hostconfig.AIFile, "model: m\n"), "an invalid ai.yaml is refused")
+	require.Empty(t, s.SaveFile(ctx, "ai.yaml", ai))
+	assert.NotEmpty(t, s.SaveFile(ctx, "ai.yaml", "model: m\n"), "an invalid ai.yaml is refused")
 	assert.NotEmpty(t, s.SaveFile(ctx, "secrets.yaml", "x: y\n"))
-	require.Empty(t, s.SaveFile(ctx, hostconfig.MailFile, "transport: memory\nfrom: rela@example.com\n"))
+	require.Empty(t, s.SaveFile(ctx, "mail.yaml", "transport: memory\nfrom: rela@example.com\n"))
 
-	_, err = os.Stat(filepath.Join(root, ".rela", hostconfig.AIFile))
+	_, err = os.Stat(filepath.Join(root, ".rela", "ai.yaml"))
 	assert.True(t, os.IsNotExist(err), "settings are not written to .rela")
 
 	require.Empty(t, d.loadProject(root, false))
@@ -57,17 +52,13 @@ func TestProjectSettings_OpenProject(t *testing.T) {
 	assert.Contains(t, view.Mail, "transport: memory")
 	assert.Equal(t, []string{"ai_api_key"}, view.Secrets)
 
-	data, err := d.svc.State().Get(context.Background(), hostFileKeyPrefix+hostconfig.AIFile)
-	require.NoError(t, err)
-	assert.Equal(t, ai, string(data))
-
 	assert.False(t, view.Untrusted)
 
 	// A copy carries the document id, so its scripts wait for approval.
 	copied := t.TempDir()
 	require.NoError(t, os.CopyFS(copied, os.DirFS(root)))
 	require.Empty(t, d.loadProject(copied, false))
-	s.windows.add("settings-1", projectID(d.app.ProjectRoot()))
+	s.windows.add("settings-1", projectID(d.active.Opened()))
 	view = s.Load(ctx)
 	assert.True(t, view.Untrusted, "a copy at another place must not read the secrets unasked")
 	assert.NotEmpty(t, s.SetSecret(ctx, "other", "v"), "adding a secret does not approve the existing ones")
@@ -81,7 +72,7 @@ func TestProjectSettings_OpenProject(t *testing.T) {
 
 	require.Empty(t, s.DeleteSecret(ctx, "ai_api_key"))
 	assert.Empty(t, s.Load(ctx).Secrets)
-	require.Empty(t, s.SaveFile(ctx, hostconfig.AIFile, ""))
+	require.Empty(t, s.SaveFile(ctx, "ai.yaml", ""))
 	assert.Empty(t, s.Load(ctx).AI)
 }
 
@@ -94,21 +85,19 @@ func TestProjectSettings_EditsTheNamedProject(t *testing.T) {
 		writeTestFile(t, root, "data-entry.yaml", testDataEntry)
 	}
 	d := newTestDesktop(t)
-	store, err := newKeychainSecrets(newFakeKeychain())
-	require.NoError(t, err)
-	d.keychain = store
+	d.keychain = newFakeKeychain()
 	require.Empty(t, d.loadProject(first, false))
-	firstID := projectID(d.app.ProjectRoot())
+	firstID := projectID(d.active.Opened())
 	require.Empty(t, d.loadProject(second, true))
 	s, err := newProjectSettings(d, nil)
 	require.NoError(t, err)
 	s.windows.add("settings-first", firstID)
-	s.windows.add("settings-second", projectID(d.app.ProjectRoot()))
+	s.windows.add("settings-second", projectID(d.active.Opened()))
 	firstWin := fromWindow("settings-first")
 
-	require.Empty(t, s.SaveFile(firstWin, hostconfig.AIFile, "base_url: http://localhost:1/v1\nmodel: m\n"))
+	require.Empty(t, s.SaveFile(firstWin, "ai.yaml", "base_url: http://localhost:1/v1\nmodel: m\n"))
 	assert.NotEmpty(t, s.Load(firstWin).AI)
 	assert.Empty(t, s.Load(fromWindow("settings-second")).AI, "the active project is untouched")
-	assert.Contains(t, s.SaveFile(firstWin, hostconfig.MailFile, "transport: memory\nfrom: rela@example.com\n"),
+	assert.Contains(t, s.SaveFile(firstWin, "mail.yaml", "transport: memory\nfrom: rela@example.com\n"),
 		"Reopen", "only the active project can be reopened from here")
 }

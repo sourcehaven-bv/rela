@@ -1,6 +1,6 @@
 //go:build sqlite
 
-package main
+package localproject
 
 import (
 	"context"
@@ -12,8 +12,6 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-
-	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -52,9 +50,9 @@ var documentsRoot = func() (string, error) {
 	return filepath.Join(dir, "Rela Desktop", "documents"), nil
 }
 
-// isRelaDocument reports whether path is a rela document: a regular file
+// IsDocument reports whether path is a rela document: a regular file
 // named *.rela. A *.rela directory is a project bundle, handled as a folder.
-func isRelaDocument(path string) bool {
+func IsDocument(path string) bool {
 	if !strings.EqualFold(filepath.Ext(path), documentExt) {
 		return false
 	}
@@ -62,8 +60,8 @@ func isRelaDocument(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
-// documentName is the name a document shows: its file name without .rela.
-func documentName(path string) string {
+// DocumentName is the name a document shows: its file name without .rela.
+func DocumentName(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
@@ -94,10 +92,10 @@ func documentContext(path string) (*project.Context, error) {
 	return paths, nil
 }
 
-// newDocumentFromTemplate creates a document at dest from the project in
+// NewDocumentFromTemplate creates a document at dest from the project in
 // templateDir: its config, and its markdown data when it has any. dest must
 // not exist. A failed creation removes what it wrote.
-func newDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err error) {
+func NewDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err error) {
 	if _, statErr := os.Lstat(dest); statErr == nil {
 		return fmt.Errorf("%s already exists; choose a new name", filepath.Base(dest))
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
@@ -157,46 +155,4 @@ func removeDatabaseFiles(path string) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(path + suffix)
 	}
-}
-
-// addDocumentMenu adds File > New from Template.
-func (m *menuBar) addDocumentMenu(file *application.Menu) {
-	d := m.d
-	file.Add("New from Template…").SetAccelerator("CmdOrCtrl+shift+n").OnClick(func(*application.Context) {
-		go d.newFromTemplate()
-	})
-}
-
-// newFromTemplate asks for a template folder and where to save, creates the
-// document and opens it.
-// coverage-ignore-func: requires Wails dialogs
-func (d *Desktop) newFromTemplate() {
-	if d.wails == nil {
-		return
-	}
-	dir, err := d.pickDirectory("Choose a template: a folder with schema.yaml and the other config files", "")
-	if err != nil || dir == "" {
-		return
-	}
-	dest, err := d.wails.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
-		Title:                "New Rela Document",
-		Filename:             filepath.Base(dir) + documentExt,
-		CanCreateDirectories: true,
-		Filters:              []application.FileFilter{{DisplayName: "Rela document", Pattern: "*" + documentExt}},
-	}).PromptForSingleSelection()
-	if err != nil || dest == "" {
-		return
-	}
-	if !strings.EqualFold(filepath.Ext(dest), documentExt) {
-		dest += documentExt
-	}
-	if err := newDocumentFromTemplate(context.Background(), dir, dest); err != nil {
-		d.errorDialog("Could not create the document", err.Error())
-		return
-	}
-	if errMsg := d.LoadProject(dest); errMsg != "" {
-		d.errorDialog("Failed to open the document", errMsg)
-		return
-	}
-	d.reloadWindow()
 }

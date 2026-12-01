@@ -118,10 +118,10 @@ func safeRoute(path string) (string, error) {
 // is open. Safe to call with no project loaded.
 func (d *Desktop) projectTitle() string {
 	d.mu.RLock()
-	app := d.app
+	active := d.active
 	d.mu.RUnlock()
-	if app != nil {
-		return app.ProjectName()
+	if active != nil {
+		return active.Name()
 	}
 	return "Rela Desktop"
 }

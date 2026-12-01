@@ -1,6 +1,6 @@
 //go:build sqlite
 
-package main
+package localproject
 
 import (
 	"context"
@@ -34,14 +34,14 @@ func TestIsRelaDocument(t *testing.T) {
 	other := filepath.Join(dir, "notes.txt")
 	require.NoError(t, os.WriteFile(other, nil, 0o600))
 
-	assert.True(t, isRelaDocument(file))
+	assert.True(t, IsDocument(file))
 	upper := filepath.Join(dir, "Upper.RELA")
 	require.NoError(t, os.WriteFile(upper, nil, 0o600))
-	assert.True(t, isRelaDocument(upper), "the extension is matched without regard to case")
-	assert.False(t, isRelaDocument(bundle), "a .rela folder is a project folder, not a document")
-	assert.False(t, isRelaDocument(other))
-	assert.False(t, isRelaDocument(filepath.Join(dir, "missing.rela")))
-	assert.Equal(t, "Budget", documentName(file))
+	assert.True(t, IsDocument(upper), "the extension is matched without regard to case")
+	assert.False(t, IsDocument(bundle), "a .rela folder is a project folder, not a document")
+	assert.False(t, IsDocument(other))
+	assert.False(t, IsDocument(filepath.Join(dir, "missing.rela")))
+	assert.Equal(t, "Budget", DocumentName(file))
 }
 
 func TestDocumentContext(t *testing.T) {
@@ -79,27 +79,27 @@ func TestNewDocumentFromTemplate(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "schema.yaml", "not: [a schema")
 	dest := filepath.Join(dir, "Budget.rela")
-	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
-	require.True(t, isRelaDocument(dest))
+	require.NoError(t, NewDocumentFromTemplate(context.Background(), tmpl, dest))
+	require.True(t, IsDocument(dest))
 	require.NoError(t, os.RemoveAll(tmpl))
 
-	d := newTestDesktop(t)
-	require.Empty(t, d.loadProject(dest, false))
-	assert.Equal(t, dest, d.activePath)
-	assert.Equal(t, dest, d.prefs.RecentProjects[0].Path, "Open Recent reopens the file")
-	assert.Equal(t, "Budget", d.prefs.RecentProjects[0].Name)
-	got, err := d.svc.Store().GetEntity(context.Background(), entity.Ref{ID: "DOC-1"})
+	p, err := Open(dest, nil)
+	require.NoError(t, err)
+	want, err := filepath.EvalSymlinks(dest)
+	require.NoError(t, err)
+	assert.Equal(t, want, p.Opened())
+	assert.Equal(t, "Budget", p.Name())
+	got, err := p.svc.Store().GetEntity(context.Background(), entity.Ref{ID: "DOC-1"})
 	require.NoError(t, err)
 	assert.Equal(t, "First", got.Properties["title"])
+	require.NoError(t, p.Close())
 
-	// The database actions work on the document, not its workspace.
 	out := t.TempDir()
-	_, err = d.withProjectReleased(exportConfig(out))
+	_, err = RunDatabaseOp(context.Background(), ExportConfigOp, dest, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
-	assert.Equal(t, dest, d.activePath)
 
-	err = newDocumentFromTemplate(context.Background(), out, dest)
+	err = NewDocumentFromTemplate(context.Background(), out, dest)
 	require.ErrorContains(t, err, "already exists")
 }
 
@@ -110,14 +110,14 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	noSchema := t.TempDir()
 	writeTestFile(t, noSchema, "data-entry.yaml", testDataEntry)
 	dest := filepath.Join(dir, "A.rela")
-	require.ErrorContains(t, newDocumentFromTemplate(context.Background(), noSchema, dest), "no schema.yaml")
+	require.ErrorContains(t, NewDocumentFromTemplate(context.Background(), noSchema, dest), "no schema.yaml")
 	assert.NoFileExists(t, dest)
 
 	badData := t.TempDir()
 	writeTestFile(t, badData, "schema.yaml", testSchema)
 	writeTestFile(t, badData, "entities/docs/DOC-1.md", "---\nid: [DOC-1\n---\n")
 	dest = filepath.Join(dir, "B.rela")
-	require.Error(t, newDocumentFromTemplate(context.Background(), badData, dest))
+	require.Error(t, NewDocumentFromTemplate(context.Background(), badData, dest))
 	assert.NoFileExists(t, dest, "a failed creation leaves no half-made document")
 }
 
@@ -129,11 +129,14 @@ func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	writeTestFile(t, tmpl, "schema.yaml", testSchema)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "Notes.rela")
-	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
+	require.NoError(t, NewDocumentFromTemplate(context.Background(), tmpl, dest))
 
-	d := newTestDesktop(t)
-	require.Equal(t, "needs_setup", d.loadProject(dest, false))
-	require.Empty(t, d.GenerateDataEntryConfig("Notes"))
-	require.NotNil(t, d.app)
+	p, err := Open(dest, nil)
+	require.NoError(t, err)
+	require.True(t, p.NeedsSetup())
+	require.NoError(t, p.WriteSetup(context.Background(), "Notes"))
+	reopened := openTest(t, dest)
+	require.False(t, reopened.NeedsSetup())
+	assert.Equal(t, "Notes", reopened.Name())
 	assert.NoFileExists(t, filepath.Join(dir, "data-entry.yaml"))
 }
