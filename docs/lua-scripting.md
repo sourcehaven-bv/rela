@@ -367,8 +367,8 @@ What a hook does not have:
 - `require`, `load`, `loadstring`, `dofile`, `loadfile`, `getfenv`,
   `setfenv` and `collectgarbage`;
 - `io`, `os` and `debug`;
-- `string.find`, `string.match`, `string.gmatch` and `string.gsub`. Lua
-  patterns can take a very long time on some inputs; the RE2 helpers run in
+- `string.find`, `string.match`, `string.gmatch`, `string.gfind` and
+  `string.gsub`. Lua patterns can take a very long time on some inputs; the RE2 helpers run in
   linear time.
 
 ### RE2 helpers

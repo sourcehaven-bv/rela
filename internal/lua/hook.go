@@ -34,7 +34,7 @@ var hookRemovedGlobals = []string{"getfenv", "setfenv", "collectgarbage", "requi
 
 // hookRemovedStringFuncs are the Lua pattern functions. Each runs as one Go
 // call that ignores the deadline and can backtrack on a crafted value.
-var hookRemovedStringFuncs = []string{"find", "match", "gmatch", "gsub"}
+var hookRemovedStringFuncs = []string{"find", "match", "gmatch", "gfind", "gsub"}
 
 // HookProgram is a compiled before-save hook: the chunk and the RE2
 // patterns its re.find and re.replace calls name. It holds no Lua state, so

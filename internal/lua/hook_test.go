@@ -86,7 +86,7 @@ string.leaked2 = true
 func TestHook_RemovedFunctionsAreNil(t *testing.T) {
 	names := []string{
 		"getfenv", "setfenv", "collectgarbage", "require", "load", "loadstring", "dofile", "loadfile",
-		"string.find", "string.match", "string.gmatch", "string.gsub", "io", "os", "debug",
+		"string.find", "string.match", "string.gmatch", "string.gfind", "string.gsub", "io", "os", "debug",
 	}
 	for _, name := range names {
 		t.Run(name, func(t *testing.T) {
