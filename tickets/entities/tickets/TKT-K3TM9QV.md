@@ -37,6 +37,8 @@ in `docs/threat-model.md` of that repository.
 | `POST /_kanbans/{name}/move` | TKT-VPN5X52 | write |
 | `POST /_kanbans/{name}/group` | TKT-VPN5X52 | write |
 | `GET /_forms/{name}` | TKT-9EOEN5G, TKT-Y7ORJ3L | read |
+| list response with `group_by` groups | TKT-EMX2CI0 | read |
+| server-side `required_when` on writes | TKT-EF95BAC | write |
 
 All four sit behind the existing session or token authentication of the HTTP
 API. Anonymous access is out of scope. Native and TUI clients use the same
@@ -58,6 +60,7 @@ disclosure, D denial of service, E elevation of privilege.
 | K5 | I: related card values show fields or relations of entities the reader cannot read. | SR-3 |
 | K6 | I: a pagination cursor or a per-column total reveals hidden cards. | SR-1, SR-4 |
 | K7 | I: allowed moves reveal the targets of hidden relations. | SR-5 |
+| K9 | I: the reader's `filter[...]`, search term or `sort` names a hidden field. The set of returned cards or their order then reveals the hidden value. | SR-13 |
 | K8 | D: a board with many columns, lanes and cards exhausts memory or CPU. | SR-9 |
 
 ### Kanban write
@@ -69,6 +72,20 @@ disclosure, D denial of service, E elevation of privilege.
 | M3 | T: a group intent fails halfway and leaves partial writes. | SR-7 |
 | M4 | S: a cross-site request triggers a move or group. | SR-8 |
 | M5 | R: a move cannot be traced to its author. | SR-8 |
+
+### List groups
+
+| ID | Threat | Requirement |
+| --- | --- | --- |
+| L1 | I: a group `count` or a date bucket includes hidden rows, or groups on a hidden field value. | SR-1, SR-2 |
+| L2 | I: an empty enum group or bucket is shown or left out depending on hidden rows. | SR-1 |
+| L3 | I: the reader's filter, search or sort on a hidden field reveals its value through the groups. | SR-13 |
+
+### Form write
+
+| ID | Threat | Requirement |
+| --- | --- | --- |
+| W1 | T: a client skips `required_when` by naming no form in its write, or by naming another form. | SR-14 |
 
 ### Form read
 
@@ -124,6 +141,16 @@ disclosure, D denial of service, E elevation of privilege.
     values. Conditions on hidden fields are evaluated on the server.
 12. **SR-12 No shared caching.** Responses carry `Cache-Control: private,
     no-store` or the header the other v1 endpoints use.
+13. **SR-13 Reader filters see only visible fields.** The reader's `filter[...]`,
+    search term and `sort` on the kanban and list endpoints may use only fields
+    the reader can see. They go through the same field check as the list
+    pipeline (`internal/httpapi/listfieldgate.go`). A filter or sort on a
+    hidden field is refused with the same error as an unknown field.
+14. **SR-14 `required_when` does not depend on the client.** The server checks
+    `required_when` on every create and update of the type, also when the
+    request names no form. Naming a form can add checks, never remove them.
+    When forms for one type disagree, the check fails closed: the field is
+    required if any applicable form requires it.
 
 ## Verification
 
