@@ -258,9 +258,10 @@ When it runs, each step of a split:
 - in a dry run, leaves out the ids an earlier step of the split selected, so
   every count is what the step would do on apply.
 
-Two things to keep in mind when you write the file. `where:` reads property
-names as they are before the file runs, so put the split before any
-`rename_property` on the old type. And a later step that names the old type,
+Two things to keep in mind when you write the file. Put the split before
+any `rename_property` or `map_values` of a property its `where:` names; the
+file is refused otherwise, because apply would select other rows than the
+dry run. And a later step that names the old type,
 such as `map_values` or `set_default`, sees only the entities the split left
 there.
 
