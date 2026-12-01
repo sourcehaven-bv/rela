@@ -10,7 +10,7 @@ import (
 // editorBundle is the <rela-editor> Custom Element bundle and its stylesheet,
 // served at the reserved per-app paths _rela-editor.js / _rela-editor.css (see
 // apps.go and apps_handler.go). TKT-5F9V56. The web UI supplies the bytes
-// through [UI.EditorBundle]; an API-only router has none.
+// through [uihost.UI.EditorBundle]; an API-only router has none.
 //
 // The stylesheet is a file rather than inlined into the bundle: the app CSP
 // has no 'unsafe-inline', so a <style> element injected at runtime is blocked.

@@ -8,21 +8,20 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 const testSPAShell = "<!doctype html><html lang=\"en\"><head><title>rela</title></head><body></body></html>"
 
 // testRouter serves a UI over a stub SPA build and the project at root the
 // way NewRouter mounts it: Mount on the outer mux, Root at `/`.
-func testRouter(t *testing.T, root string, cfg *httpapi.Config) http.Handler {
+func testRouter(t *testing.T, root string, cfg *uiconf.Config) http.Handler {
 	t.Helper()
 	spa := fstest.MapFS{
 		"index.html":  {Data: []byte(testSPAShell)},
 		"favicon.svg": {Data: []byte("<svg/>")},
 	}
-	ui, err := newUI(testHost(t, rootfs.New(root), cfg),
+	ui, err := newUI(testHost(t, customFS(root), cfg),
 		fstest.MapFS{}, spa)
 	if err != nil {
 		t.Fatal(err)
@@ -58,7 +57,7 @@ func TestSPAShellInjection(t *testing.T) {
 			for _, f := range tt.files {
 				writeCustom(t, root, f, "/* x */")
 			}
-			cfg := &httpapi.Config{}
+			cfg := &uiconf.Config{}
 			cfg.App.Name = "Tracker"
 			cfg.App.DisableCustomInjection = tt.disabled
 
@@ -103,7 +102,7 @@ func TestSPAShellInjection_ClientRouteAlsoInjected(t *testing.T) {
 	writeCustom(t, root, customCSSFile, "/* x */")
 
 	rec := httptest.NewRecorder()
-	testRouter(t, root, &httpapi.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/list/tickets", http.NoBody))
+	testRouter(t, root, &uiconf.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/list/tickets", http.NoBody))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -120,7 +119,7 @@ func TestSPAAssetsNotInjected(t *testing.T) {
 	writeCustom(t, root, customCSSFile, "/* x */")
 
 	rec := httptest.NewRecorder()
-	testRouter(t, root, &httpapi.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.svg", http.NoBody))
+	testRouter(t, root, &uiconf.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.svg", http.NoBody))
 
 	if strings.Contains(rec.Body.String(), customCSSTag) {
 		t.Error("a real asset response was rewritten; only the SPA shell may be injected")

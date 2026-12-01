@@ -16,7 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
-	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // EnvDataEntryUserVar is the local-dev escape hatch: if this env var is
@@ -54,44 +54,19 @@ type routerConfig struct {
 
 	// ui, when non-nil, builds the web UI served next to the API. Without
 	// it the router is API-only and `/` answers [HeadlessRoot].
-	ui func(UIHost) UI
+	ui uihost.Builder
 }
 
-// UI is the web UI [App.NewRouter] serves next to the API. The
-// internal/dataentry package provides it; httpapi never imports that package.
-type UI interface {
-	// Mount registers the UI's own path prefixes on the outer mux, which
-	// sits outside the JWT gate and the ACL like `/` does.
-	Mount(mux *http.ServeMux)
-	// MountAPI registers the API routes only the UI calls on the `/api/`
-	// mux, so they get the no-store header and live replay like every API
-	// route. A headless build mounts none of them.
-	MountAPI(mux *http.ServeMux)
-	// Root is the `/` catch-all. NewRouter adds the OpenAPI Link header.
-	Root() http.Handler
-	// EditorBundle is the <rela-editor> script and stylesheet served to
-	// custom apps; nil when the build has none.
-	EditorBundle() (js, css []byte)
-}
+// UI and UIHost are the web UI contract of [uihost]. The internal/dataentry
+// package provides the UI; httpapi never imports that package.
+type (
+	UI     = uihost.UI
+	UIHost = uihost.Host
+)
 
-// UIHost is what a [UI] may use from the App. State is called per request,
-// because data-entry.yaml is reloadable. See uihost.go for the bundles.
-type UIHost struct {
-	Files ProjectAssets
-	State func() *Schema
-	// Look and Edit read and save the shared look of the UI.
-	Look AppearanceReads
-	Edit AppearanceWrites
-	// Routes are the UI's API routes whose handlers httpapi builds.
-	Routes []APIRoute
-	// Config returns the API part of `/api/v1/_config` for snapshot s, the
-	// one the UI loaded for request r. The UI adds the keys it owns. Nil:
-	// rejected by the UI, which serves `_config` with it.
-	Config func(r *http.Request, s *Schema) v1.Config
-}
-
-// WithUI serves the UI that build returns. See routerConfig.ui.
-func WithUI(build func(UIHost) UI) RouterOption {
+// WithUI serves the UI that build returns. A nil build serves none. See
+// routerConfig.ui.
+func WithUI(build uihost.Builder) RouterOption {
 	return func(c *routerConfig) { c.ui = build }
 }
 

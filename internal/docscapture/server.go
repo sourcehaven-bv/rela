@@ -236,7 +236,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		dir: tmp, svc: svc, scratchCleanup: scratchCleanup,
 		assignee: assignee, byRole: roles, seeded: len(seed),
 	}
-	p.server = httptest.NewServer(app.NewRouter(dataentry.RouterOptions()...))
+	p.server = httptest.NewServer(app.NewRouter(httpapi.WithUI(dataentry.Builder())))
 	return p, nil
 }
 

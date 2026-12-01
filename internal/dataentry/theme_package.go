@@ -10,8 +10,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // themePackageMaxBytes caps the on-the-wire size of a `.relatheme`
@@ -48,7 +48,7 @@ type importedThemeAsset struct {
 // upload. Manifest is always populated on success; Logo is non-nil only
 // when the manifest referenced a logo and the bytes passed validation.
 type parsedThemePackage struct {
-	Manifest *dataentryconfig.ThemeManifest
+	Manifest *uiconf.ThemeManifest
 	Logo     *importedThemeAsset
 }
 
@@ -127,11 +127,11 @@ func parseThemePackageImpl(raw []byte) (*parsedThemePackage, error) {
 		return nil, fmt.Errorf("%w: %w", errInvalidManifest, mErr)
 	}
 
-	var manifest dataentryconfig.ThemeManifest
+	var manifest uiconf.ThemeManifest
 	if err := yaml.Unmarshal(manifestBytes, &manifest); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidManifest, err)
 	}
-	if err := dataentryconfig.ValidateThemeManifest(&manifest); err != nil {
+	if err := uiconf.ValidateThemeManifest(&manifest); err != nil {
 		return nil, fmt.Errorf("%w: %w", errInvalidManifest, err)
 	}
 
@@ -142,15 +142,15 @@ func parseThemePackageImpl(raw []byte) (*parsedThemePackage, error) {
 		if !ok {
 			return nil, errMissingLogo
 		}
-		logoBytes, err := readZipEntry(logoFile, httpapi.MaxUserLogoBytes+1)
+		logoBytes, err := readZipEntry(logoFile, uihost.MaxUserLogoBytes+1)
 		if err != nil {
 			return nil, fmt.Errorf("logo: %w", err)
 		}
-		if len(logoBytes) > httpapi.MaxUserLogoBytes {
+		if len(logoBytes) > uihost.MaxUserLogoBytes {
 			return nil, errLogoTooLarge
 		}
 		mime := sniffLogoMime(logoBytes)
-		ext := httpapi.LogoExtForMime(mime)
+		ext := uihost.LogoExtForMime(mime)
 		if ext == "" {
 			return nil, fmt.Errorf("logo: unsupported format %q (accepted: image/png, image/jpeg, image/svg+xml, image/webp)", mime)
 		}

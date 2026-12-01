@@ -221,6 +221,9 @@ components:
   # depends only on entity (+ dataentryconfig), NEVER on dataentry. Both the
   # data-entry server and a future native bridge consume it.
   apiwire:          { in: pkg/apiwire/** }
+  # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
+  uihost:           { in: pkg/uihost }
+  uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
   scheduler:        { in: internal/scheduler }
@@ -746,20 +749,24 @@ deps:
       - dataentryconfig
   # dataentry: the web UI over the API. The edge is one-way: httpapi must
   # never list dataentry, so the API builds and ships without the SPA.
+  # dataentry: the web UI over the API. It imports only rela's public
+  # pkg/ packages, so it can move to its own repository (DEC-QN21QLD).
   dataentry:
     mayDependOn:
-      - httpapi
-      - dataentryconfig
       - dataentryuiconfig
-      # v1.Config: `_config` adds the UI keys to the API part.
       - apiwire
-      # project.CustomDir: where the operator's custom/ files live.
-      - project
-      # acl.PermSettingsEdit names the permission a refused settings save
-      # needs (TKT-9A12WUZ); the check itself is httpapi's.
-      - acl
-      # The settings page lists the schema's types, properties and relations.
-      - metamodel
+      - uihost
+      - uiconf
+  # uihost: the UI contract. It never lists httpapi or acl: the server
+  # depends on the contract, not the other way round.
+  uihost:
+    mayDependOn:
+      - apiwire
+      - uiconf
+  # uiconf: aliases of the data-entry.yaml types the UI reads.
+  uiconf:
+    mayDependOn:
+      - dataentryconfig
   httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.
@@ -782,6 +789,7 @@ deps:
       - acl
       - affordances
       - apiwire
+      - uihost
       - reconwire
       - attachment
       - audit
@@ -1310,7 +1318,7 @@ deps:
       - visibility
   dataentryuiconfig:
     mayDependOn:
-      - dataentryconfig
+      - uiconf
   projectsetup:
     mayDependOn:
       - conditionlint

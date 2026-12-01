@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 func TestAppCSP_PathScopedNoEgress(t *testing.T) {
@@ -131,7 +132,7 @@ func TestAppEntryContentType(t *testing.T) {
 		"noext":     "application/octet-stream",
 	}
 	for entry, want := range cases {
-		if got := AppEntryContentType(entry); got != want {
+		if got := uihost.AppEntryContentType(entry); got != want {
 			t.Errorf("AppEntryContentType(%q) = %q, want %q", entry, got, want)
 		}
 	}

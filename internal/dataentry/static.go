@@ -14,3 +14,7 @@ var staticFiles embed.FS
 //
 //go:embed all:app_editor_dist
 var appEditorDist embed.FS
+
+// Headless reports whether this binary was built with the `headless` tag,
+// which compiles in no UI.
+const Headless = false

@@ -10,8 +10,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-
-	"github.com/Sourcehaven-BV/rela/internal/project"
 )
 
 // Operator customisation hooks (TKT-3DBK6I, TKT-IWMETE).
@@ -104,7 +102,7 @@ func validCustomEntry(entry string) (string, bool) {
 }
 
 // projectAssets reads the operator's custom/ files. Declared here, at the
-// consumer; [httpapi.UIHost.Files] satisfies it.
+// consumer; [uihost.Host.Files] satisfies it.
 type projectAssets interface {
 	Open(ctx context.Context, name string) (fs.File, error)
 	Stat(ctx context.Context, name string) (fs.FileInfo, error)
@@ -154,7 +152,7 @@ func openCustomEntryFile(ctx context.Context, files projectAssets, entry string)
 	if !ok {
 		return nil, errCustomAssetNotFound
 	}
-	f, err := files.Open(ctx, project.CustomDir+"/"+rel)
+	f, err := files.Open(ctx, rel)
 	if err != nil {
 		return nil, errCustomAssetNotFound
 	}
@@ -196,7 +194,7 @@ func customAssetExists(ctx context.Context, files projectAssets, entry string) b
 	if !ok {
 		return false
 	}
-	info, err := files.Stat(ctx, project.CustomDir+"/"+rel)
+	info, err := files.Stat(ctx, rel)
 	return err == nil && !info.IsDir() && info.Size() <= maxCustomFileBytes
 }
 

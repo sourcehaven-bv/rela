@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // AboutConfig is `app.about:` in data-entry.yaml: what the About dialog in
@@ -40,14 +40,14 @@ var (
 
 // validateAbout checks `app.about:`: every link has a label and a URL that
 // is a path on this host or an https URL
-// ([dataentryconfig.ValidAccountLink]).
+// ([uiconf.ValidAccountLink]).
 func validateAbout(a AboutConfig) []string {
 	var errs []string
 	for i, l := range a.Links {
 		if strings.TrimSpace(l.Label) == "" {
 			errs = append(errs, fmt.Sprintf("app.about.links[%d]: label is required", i))
 		}
-		if !dataentryconfig.ValidAccountLink(l.URL) {
+		if !uiconf.ValidAccountLink(l.URL) {
 			errs = append(errs, fmt.Sprintf("app.about.links[%d].url: %q must be a path starting with / "+
 				"or an https:// URL", i, l.URL))
 		}
@@ -62,7 +62,7 @@ func validateAbout(a AboutConfig) []string {
 func (a AboutConfig) ServedLinks() []AboutLink {
 	var out []AboutLink
 	for _, l := range a.Links {
-		if strings.TrimSpace(l.Label) != "" && dataentryconfig.ValidAccountLink(l.URL) {
+		if strings.TrimSpace(l.Label) != "" && uiconf.ValidAccountLink(l.URL) {
 			out = append(out, l)
 		}
 	}

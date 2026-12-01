@@ -9,8 +9,8 @@ import (
 	"testing/fstest"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // TestAppearanceWrites_RefusedWithoutPermission pins that every write route
@@ -65,10 +65,10 @@ func TestAppearanceWrites_RefusedWithoutPermission(t *testing.T) {
 // TestUI_MountAPIRoutes pins the API routes MountAPI serves, including the
 // host's routes, and that Mount registers nothing under /api/.
 func TestUI_MountAPIRoutes(t *testing.T) {
-	h := testHost(t, rootfs.New(t.TempDir()), &httpapi.Config{})
+	h := testHost(t, customFS(t.TempDir()), &uiconf.Config{})
 	hostRoutes := []string{"/api/v1/_sidebar", "/api/v1/_dashboard/card"}
 	for _, p := range hostRoutes {
-		h.Routes = append(h.Routes, httpapi.APIRoute{Pattern: p, Handler: http.NotFoundHandler()})
+		h.Routes = append(h.Routes, uihost.APIRoute{Pattern: p, Handler: http.NotFoundHandler()})
 	}
 	ui, err := newUI(h, fstest.MapFS{}, fstest.MapFS{"index.html": {Data: []byte(testSPAShell)}})
 	if err != nil {
@@ -103,7 +103,7 @@ func TestAppearanceWrites_SaveErrors(t *testing.T) {
 		err  error
 		want int
 	}{
-		{"host refuses", httpapi.ErrSettingsEditForbidden, http.StatusForbidden},
+		{"host refuses", uihost.ErrSettingsEditForbidden, http.StatusForbidden},
 		{"store fails", errors.New("disk on fire"), http.StatusInternalServerError},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

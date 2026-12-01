@@ -27,6 +27,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // --- API v1 Types ---
@@ -1283,18 +1284,7 @@ func writeV1JSON(w http.ResponseWriter, status int, data any) {
 }
 
 func writeV1Error(w http.ResponseWriter, r *http.Request, status int, errType, title, detail string) {
-	w.Header().Set("Content-Type", "application/problem+json")
-	w.WriteHeader(status)
-
-	err := v1.Error{
-		Type:     "https://rela.dev/errors/" + errType,
-		Title:    title,
-		Status:   status,
-		Detail:   detail,
-		Instance: r.URL.Path,
-	}
-
-	_ = json.NewEncoder(w).Encode(err)
+	uihost.WriteV1Error(w, r, status, errType, title, detail)
 }
 
 // --- Side Panel API ---

@@ -10,3 +10,7 @@ var (
 	staticFiles   embed.FS
 	appEditorDist embed.FS
 )
+
+// Headless reports whether this binary was built with the `headless` tag,
+// which compiles in no UI.
+const Headless = true

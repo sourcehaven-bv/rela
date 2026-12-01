@@ -454,7 +454,7 @@ func aboutDescription(s *Schema) string {
 }
 
 // configWire is the API part of `/api/v1/_config` for snapshot s. The UI
-// serves the route and adds the keys it owns. See [UIHost.Config].
+// serves the route and adds the keys it owns. See [uihost.Snapshot.APIConfig].
 func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 	collab := h.collab()
 	forms := make(map[string]dataentryconfig.Form, len(s.Cfg.Forms))

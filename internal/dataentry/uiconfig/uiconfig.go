@@ -1,8 +1,8 @@
 // Package uiconfig reads the keys of data-entry.yaml that only the web UI
 // uses: `quick_entry:` and `app.about:`. The API config package keeps them
-// as raw [dataentryconfig.UISection] blocks; this package gives them their
+// as raw [uiconf.UISection] blocks; this package gives them their
 // shape and their checks, and registers those checks with
-// [dataentryconfig.RegisterUIValidator] so the one validation entry point
+// [uiconf.RegisterUIValidator] so the one validation entry point
 // still covers every key.
 package uiconfig
 
@@ -11,11 +11,11 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 func init() {
-	dataentryconfig.RegisterUIValidator(validate)
+	uiconf.RegisterUIValidator(validate)
 }
 
 // Config is the UI part of one data-entry.yaml.
@@ -27,8 +27,8 @@ type Config struct {
 
 // Of decodes the UI sections of cfg. The sections passed validation when
 // cfg loaded, so an error here means cfg was built without
-// [dataentryconfig.ValidateConfig].
-func Of(cfg *dataentryconfig.Config) (Config, error) {
+// [uiconf.ValidateConfig].
+func Of(cfg *uiconf.Config) (Config, error) {
 	var out Config
 	if cfg == nil {
 		return out, nil
@@ -46,8 +46,8 @@ func Of(cfg *dataentryconfig.Config) (Config, error) {
 	return out, nil
 }
 
-// validate is the [dataentryconfig.UIValidator] of this package.
-func validate(data []byte, cfg *dataentryconfig.Config) []string {
+// validate is the [uiconf.UIValidator] of this package.
+func validate(data []byte, cfg *uiconf.Config) []string {
 	ui, err := Of(cfg)
 	if err != nil {
 		return []string{err.Error()}
@@ -69,6 +69,6 @@ func aboutUnknownKeys(data []byte) []string {
 	if err := yaml.Unmarshal(data, &raw); err != nil {
 		return nil
 	}
-	errs := dataentryconfig.UnknownKeysIn("app.about", raw.App.About, aboutKeys)
-	return append(errs, dataentryconfig.UnknownKeysInList("app.about.links", raw.App.About["links"], aboutLinkKeys)...)
+	errs := uiconf.UnknownKeysIn("app.about", raw.App.About, aboutKeys)
+	return append(errs, uiconf.UnknownKeysInList("app.about.links", raw.App.About["links"], aboutLinkKeys)...)
 }

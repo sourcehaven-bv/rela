@@ -2,12 +2,18 @@ package httpapi
 
 import (
 	"context"
-	"errors"
-	"fmt"
+	"io/fs"
+	"maps"
 	"net/http"
+	"slices"
+	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/project"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // The names under /api/v1/ of the routes only the UI calls whose handlers
@@ -22,47 +28,13 @@ const (
 	dashboardCardRoute = "_dashboard/card"
 )
 
-// APIRoute is one API route of the UI whose handler httpapi builds. These
-// handlers run on the list pipeline that /api/v1/{plural} also uses, or
-// share its filters, so their code stays here; the UI decides whether the
-// route is served.
-type APIRoute struct {
-	Pattern string
-	Handler http.Handler
-}
-
-// AppearanceReads reads the shared look of the UI: the uploaded logo, the
-// user palette and the create-form defaults. Every field is set by
-// NewRouter.
-type AppearanceReads struct {
-	// Logo returns the logo bytes and extension; ext is "" when none is set.
-	Logo         func() (b []byte, ext string)
-	LogoURL      func() *string
-	UserPalette  func() *PaletteConfig
-	UserDefaults func() *UserDefaults
-}
-
-// AppearanceWrites saves the shared look of the UI. The look is one value
-// for every principal, so each save refuses with [ErrSettingsEditForbidden]
-// unless PermitsEdit allows the principal on ctx. A handler checks
-// PermitsEdit first to refuse before it reads the body. Every field is set
-// by NewRouter.
-type AppearanceWrites struct {
-	PermitsEdit func(ctx context.Context) bool
-	// SaveLogo returns the URL of the logo it saved.
-	SaveLogo     func(ctx context.Context, b []byte, ext string) (url string, err error)
-	DeleteLogo   func(ctx context.Context) error
-	SavePalette  func(ctx context.Context, p *PaletteConfig) error
-	SaveDefaults func(ctx context.Context, ud *UserDefaults) error
-}
-
-// ErrSettingsEditForbidden is the error of a save in [AppearanceWrites] by
-// a principal without [acl.PermSettingsEdit], or on a read-only instance.
-var ErrSettingsEditForbidden = errors.New("saving the settings needs the " + acl.PermSettingsEdit + " permission")
-
-// ErrLogoTooLarge is the error of [AppearanceWrites.SaveLogo] for more than
-// [MaxUserLogoBytes].
-var ErrLogoTooLarge = fmt.Errorf("logo exceeds %d bytes", MaxUserLogoBytes)
+// The UI contract lives in [uihost]; these aliases keep httpapi's own
+// names for it.
+type (
+	APIRoute         = uihost.APIRoute
+	AppearanceReads  = uihost.AppearanceReads
+	AppearanceWrites = uihost.AppearanceWrites
+)
 
 // newUIHost builds the [UIHost] of a. The closures read a's collaborators
 // per call, because tests swap the ACL after construction.
@@ -70,13 +42,13 @@ func newUIHost(a *App) UIHost {
 	edit := func(ctx context.Context) bool { return permitsSettingsEdit(ctx, a.acl) }
 	guard := func(ctx context.Context, save func() error) error {
 		if !edit(ctx) {
-			return ErrSettingsEditForbidden
+			return uihost.ErrSettingsEditForbidden
 		}
 		return save()
 	}
 	return UIHost{
-		Files: a.assets,
-		State: a.State,
+		Files: customFiles{a.assets},
+		State: func() uihost.Snapshot { return uiSnapshot(a, a.State()) },
 		Look: AppearanceReads{
 			Logo: func() ([]byte, string) {
 				b, ext, _ := a.logo.Get()
@@ -90,8 +62,8 @@ func newUIHost(a *App) UIHost {
 			PermitsEdit: edit,
 			SaveLogo: func(ctx context.Context, b []byte, ext string) (string, error) {
 				err := guard(ctx, func() error {
-					if len(b) > MaxUserLogoBytes {
-						return ErrLogoTooLarge
+					if len(b) > uihost.MaxUserLogoBytes {
+						return uihost.ErrLogoTooLarge
 					}
 					return a.logo.Save(ctx, b, ext)
 				})
@@ -110,8 +82,8 @@ func newUIHost(a *App) UIHost {
 				return guard(ctx, func() error { return a.settings.Save(ctx, ud) })
 			},
 		},
-		Routes: uiRoutes(a),
-		Config: a.schemaAPI.configWire,
+		Routes:        uiRoutes(a),
+		InternalError: writeInternalJSONError,
 	}
 }
 
@@ -137,4 +109,99 @@ func uiRoutes(a *App) []APIRoute {
 // can_edit_settings so the page leaves out the controls a save would refuse.
 func permitsSettingsEdit(ctx context.Context, impl acl.ACL) bool {
 	return access.ModeOf(impl).PermitsProjectWrite(ctx, readGateFromContext(ctx), acl.PermSettingsEdit)
+}
+
+// uiSnapshot is the [uihost.Snapshot] of s.
+func uiSnapshot(a *App, s *Schema) uihost.Snapshot {
+	return uihost.Snapshot{
+		Config:    s.Cfg,
+		Schema:    func() uihost.SchemaSummary { return schemaSummary(s.Meta) },
+		APIConfig: func(r *http.Request) v1.Config { return a.schemaAPI.configWire(r, s) },
+	}
+}
+
+// schemaSummary lists meta's entity types, its properties merged by name
+// with their allowed values, and its relation types, each sorted by name.
+func schemaSummary(meta *metamodel.Metamodel) uihost.SchemaSummary {
+	out := uihost.SchemaSummary{
+		EntityTypes: slices.Sorted(slices.Values(meta.EntityTypes())),
+		Relations:   []uihost.RelationSummary{},
+	}
+	index := map[string]int{}
+	for _, typeName := range out.EntityTypes {
+		def, ok := meta.GetEntityDef(typeName)
+		if !ok {
+			continue
+		}
+		for _, name := range slices.Sorted(maps.Keys(def.Properties)) {
+			prop := def.Properties[name]
+			i, seen := index[name]
+			if !seen {
+				index[name] = len(out.Properties)
+				out.Properties = append(out.Properties, uihost.PropertySummary{Name: name, Type: prop.Type})
+				i = index[name]
+			}
+			p := &out.Properties[i]
+			for _, v := range allowedValues(prop, meta) {
+				if !slices.Contains(p.Values, v) {
+					p.Values = append(p.Values, v)
+				}
+			}
+		}
+	}
+	slices.SortFunc(out.Properties, func(a, b uihost.PropertySummary) int { return strings.Compare(a.Name, b.Name) })
+	for _, name := range slices.Sorted(slices.Values(meta.RelationTypes())) {
+		def, ok := meta.GetRelationDef(name)
+		if !ok {
+			continue
+		}
+		out.Relations = append(out.Relations, uihost.RelationSummary{
+			Name: name, Label: def.Label, TargetTypes: slices.Clone(def.To),
+		})
+	}
+	return out
+}
+
+// allowedValues returns the allowed values of prop: its own, else those of
+// its custom type.
+func allowedValues(prop metamodel.PropertyDef, meta *metamodel.Metamodel) []string {
+	if len(prop.Values) > 0 {
+		return prop.Values
+	}
+	if ct, ok := meta.Types[prop.Type]; ok {
+		return ct.Values
+	}
+	return nil
+}
+
+// customFiles roots [ProjectAssets] at custom/ for [uihost.ProjectFiles].
+// It refuses, before the read, a name that is not an [fs.ValidPath] or that
+// has a segment starting with a dot, so a UI cannot serve custom/.env.
+type customFiles struct{ files ProjectAssets }
+
+func (c customFiles) Open(ctx context.Context, name string) (fs.File, error) {
+	if !servableCustomName(name) {
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+	}
+	return c.files.Open(ctx, project.CustomDir+"/"+name)
+}
+
+func (c customFiles) Stat(ctx context.Context, name string) (fs.FileInfo, error) {
+	if !servableCustomName(name) {
+		return nil, &fs.PathError{Op: "stat", Path: name, Err: fs.ErrInvalid}
+	}
+	return c.files.Stat(ctx, project.CustomDir+"/"+name)
+}
+
+// servableCustomName reports whether name may be read from custom/.
+func servableCustomName(name string) bool {
+	if !fs.ValidPath(name) || name == "." {
+		return false
+	}
+	for seg := range strings.SplitSeq(name, "/") {
+		if strings.HasPrefix(seg, ".") {
+			return false
+		}
+	}
+	return true
 }

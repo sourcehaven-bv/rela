@@ -242,8 +242,8 @@ func (s *server) build(svc *appbuild.Services) (*generation, error) {
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("file watcher not started", "error", err)
 	}
-	return &generation{svc: svc, app: app, handler: app.NewRouter(dataentry.RouterOptions(
-		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))...)}, nil
+	return &generation{svc: svc, app: app, handler: app.NewRouter(httpapi.WithUI(dataentry.Builder()),
+		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))}, nil
 }
 
 // appIdentity is the verifiers one app's JWT gate and IdP webhook receiver

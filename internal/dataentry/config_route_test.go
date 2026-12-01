@@ -11,28 +11,27 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-func configFrom(t *testing.T, doc string) *httpapi.Config {
+func configFrom(t *testing.T, doc string) *uiconf.Config {
 	t.Helper()
-	var cfg httpapi.Config
+	var cfg uiconf.Config
 	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
 		t.Fatal(err)
 	}
 	return &cfg
 }
 
-func serveConfig(t *testing.T, cfg *httpapi.Config, method string) *httptest.ResponseRecorder {
+func serveConfig(t *testing.T, cfg *uiconf.Config, method string) *httptest.ResponseRecorder {
 	t.Helper()
 	c := configRoute{
-		state: func() *httpapi.Schema { return &httpapi.Schema{Cfg: cfg} },
-		apiCfg: func(_ *http.Request, s *httpapi.Schema) v1.Config {
-			if s.Cfg != cfg {
-				t.Error("apiCfg got another snapshot than the route loaded")
-			}
-			return v1.Config{App: v1.AppConfig{Name: "api part"}}
+		state: func() uihost.Snapshot {
+			return uihost.Snapshot{Config: cfg, APIConfig: func(*http.Request) v1.Config {
+				return v1.Config{App: v1.AppConfig{Name: "api part"}}
+			}}
 		},
 	}
 	w := httptest.NewRecorder()

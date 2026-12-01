@@ -196,7 +196,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	}
 
 	g := &goldenApp{
-		app: app, router: app.NewRouter(dataentry.RouterOptions()...),
+		app: app, router: app.NewRouter(httpapi.WithUI(dataentry.Builder())),
 		calls: calls, breadth: breadth, bodies: bodies, versions: versions,
 		builtFrom: builtFrom,
 	}

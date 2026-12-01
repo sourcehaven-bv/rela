@@ -1,7 +1,7 @@
 // Package dataentry is the data-entry web UI: the embedded Vue SPA, its
 // shell, the operator's custom/ CSS and JS, and the <rela-editor> bundle for
-// custom apps. It plugs into [httpapi.App.NewRouter] through [RouterOptions]; httpapi
-// never imports it, so an API-only server builds without it.
+// custom apps. It plugs into rela's router through [Builder] and imports only
+// rela's public packages, so an API-only server builds without it.
 package dataentry
 
 import (
@@ -13,52 +13,42 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
-// option is the router option that serves the web UI. A headless build has
-// no UI, so it returns nil.
-func option() httpapi.RouterOption {
-	if httpapi.Headless {
+// Builder returns the [uihost.Builder] of the web UI, or nil in a headless
+// build, which has no UI.
+func Builder() uihost.Builder {
+	if Headless {
 		return nil
 	}
-	return httpapi.WithUI(func(h httpapi.UIHost) httpapi.UI {
+	return func(h uihost.Host) uihost.UI {
 		ui, err := New(h)
-		// coverage-ignore-start: panic-invariant: NewRouter always passes Files and Config
+		// coverage-ignore-start: panic-invariant: the server sets every Host field
 		if err != nil {
 			panic(err)
 		}
 		// coverage-ignore-end
 		return ui
-	})
-}
-
-// RouterOptions appends the option that serves the web UI to opts, so it
-// replaces any WithUI the caller passed. A headless build has no UI and
-// returns opts unchanged.
-func RouterOptions(opts ...httpapi.RouterOption) []httpapi.RouterOption {
-	if o := option(); o != nil {
-		opts = append(opts, o)
 	}
-	return opts
 }
 
-// UI serves the embedded SPA for one [httpapi.App]. It implements
-// [httpapi.UI].
+// UI serves the embedded SPA for one server. It implements
+// [uihost.UI].
 type UI struct {
 	static     http.Handler
 	custom     *customAssets
 	root       http.Handler
 	appearance *appearanceAPI
 	config     configRoute
-	routes     []httpapi.APIRoute
+	routes     []uihost.APIRoute
 }
 
 // New builds the UI over the embedded build. Nil: h.Files, h.State,
-// h.Config and every func in h.Look and h.Edit are rejected, because a missing one would
+// h.InternalError and every func in h.Look and h.Edit are rejected, because a missing one would
 // fail on the first request; h.Routes may be empty.
-func New(h httpapi.UIHost) (*UI, error) {
+func New(h uihost.Host) (*UI, error) {
 	staticFS, err := fs.Sub(staticFiles, "static")
 	// coverage-ignore-start: defensive: fs.Sub on the compile-time embed.FS with a literal path cannot fail
 	if err != nil {
@@ -72,23 +62,23 @@ func New(h httpapi.UIHost) (*UI, error) {
 	return newUI(h, staticFS, spaFS)
 }
 
-func newUI(h httpapi.UIHost, staticFS, spaFS fs.FS) (*UI, error) {
+func newUI(h uihost.Host, staticFS, spaFS fs.FS) (*UI, error) {
 	if err := checkHost(h); err != nil {
 		return nil, err
 	}
 	shell, shellErr := fs.ReadFile(spaFS, spaIndexFile)
 	custom := newCustomAssets(h.Files, shell, func() bool {
-		return shellErr == nil && !h.State().Cfg.App.DisableCustomInjection
+		return shellErr == nil && !h.State().Config.App.DisableCustomInjection
 	})
 	return &UI{
 		static: http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))),
 		custom: custom,
 		root: spaHandlerWithCustom(spaFS, custom, func() ShellBoot {
-			cfg := h.State().Cfg
+			cfg := h.State().Config
 			return shellBootOf(cfg.App, cfg.Account)
 		}),
-		appearance: &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit},
-		config:     configRoute{state: h.State, apiCfg: h.Config},
+		appearance: &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit, internalError: h.InternalError},
+		config:     configRoute{state: h.State},
 		routes:     h.Routes,
 	}, nil
 }
@@ -100,7 +90,7 @@ func (u *UI) Mount(mux *http.ServeMux) {
 }
 
 // MountAPI registers the API routes only the SPA calls on the router's
-// `/api/` mux. See [httpapi.UI.MountAPI].
+// `/api/` mux. See [uihost.UI.MountAPI].
 func (u *UI) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/_config", u.config.serve)
 	mux.HandleFunc("/api/v1/_settings", u.appearance.handleAPISettingsCRUD)
@@ -123,13 +113,13 @@ func (u *UI) EditorBundle() (js, css []byte) {
 }
 
 // checkHost reports the first field of h that [New] requires and h lacks.
-func checkHost(h httpapi.UIHost) error {
+func checkHost(h uihost.Host) error {
 	l, e := h.Look, h.Edit
 	for _, f := range []struct {
 		name    string
 		missing bool
 	}{
-		{"Files", h.Files == nil}, {"State", h.State == nil}, {"Config", h.Config == nil},
+		{"Files", h.Files == nil}, {"State", h.State == nil}, {"InternalError", h.InternalError == nil},
 		{"Look.Logo", l.Logo == nil}, {"Look.LogoURL", l.LogoURL == nil},
 		{"Look.UserPalette", l.UserPalette == nil}, {"Look.UserDefaults", l.UserDefaults == nil},
 		{"Edit.PermitsEdit", e.PermitsEdit == nil}, {"Edit.SaveLogo", e.SaveLogo == nil},
@@ -137,7 +127,7 @@ func checkHost(h httpapi.UIHost) error {
 		{"Edit.SaveDefaults", e.SaveDefaults == nil},
 	} {
 		if f.missing {
-			return fmt.Errorf("dataentry.New: UIHost.%s is required", f.name)
+			return fmt.Errorf("dataentry.New: Host.%s is required", f.name)
 		}
 	}
 	return nil
@@ -253,30 +243,29 @@ func spaHandler(fsys fs.FS) http.Handler {
 // a UI route: only the SPA calls it, and a headless build answers 404. The
 // API part comes from httpapi; the keys the UI owns come from uiconfig.
 type configRoute struct {
-	state  func() *httpapi.Schema
-	apiCfg func(r *http.Request, s *httpapi.Schema) v1.Config
+	state func() uihost.Snapshot
 }
 
 //archplan:auth=required reason="navigation config, served verbatim"
 func (c configRoute) serve(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		httpapi.WriteV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
+		uihost.WriteV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 		return
 	}
 	s := c.state()
-	ui, err := uiconfig.Of(s.Cfg)
+	ui, err := uiconfig.Of(s.Config)
 	if err != nil {
 		slog.Error("dataentry: reading the UI configuration", "err", err)
-		httpapi.WriteV1Error(w, r, http.StatusInternalServerError, "internal_error", "Internal server error", "")
+		uihost.WriteV1Error(w, r, http.StatusInternalServerError, "internal_error", "Internal server error", "")
 		return
 	}
-	out := c.apiCfg(r, s)
+	out := s.APIConfig(r)
 	out.App.About = aboutWire(ui.About)
 	if q := ui.QuickEntry; q != nil {
 		out.App.QuickEntry = &v1.QuickEntry{Form: q.Form, List: q.List, Shortcut: q.Shortcut}
 	}
 	w.Header().Set("Cache-Control", "no-cache, no-store, must-revalidate")
-	httpapi.WriteJSON(w, out)
+	uihost.WriteJSON(w, out)
 }
 
 // aboutWire projects `app.about:` and leaves out a link that fails the
