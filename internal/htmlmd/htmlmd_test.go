@@ -151,4 +151,7 @@ func TestFromHTML_AngleBracketsStayReadable(t *testing.T) {
 	if h != "<p>x &lt; y &gt; z</p>" {
 		t.Errorf("renders as %q", h)
 	}
+	if md, _, _ := FromHTML("<p>&amp;lt;</p>"); md != "&lt;" {
+		t.Errorf("literal &lt; text: got %q, want it to read as <", md)
+	}
 }

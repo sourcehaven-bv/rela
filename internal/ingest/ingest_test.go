@@ -127,8 +127,12 @@ func (w *world) deps() Deps {
 
 type mapSource map[string]string
 
-// SanitizeBody is set when the source holds the key "sanitize".
-func (m mapSource) SanitizeBody() bool { _, ok := m["sanitize"]; return ok }
+func (mapSource) SanitizeBody() bool { return false }
+
+// sanitizingSource is a mapSource whose bodies are sanitized, like a webhook.
+type sanitizingSource struct{ mapSource }
+
+func (sanitizingSource) SanitizeBody() bool { return true }
 
 func (m mapSource) Resolve(ref string) string          { return m[ref] }
 func (m mapSource) DefaultMatchRef(prop string) string { return "body." + prop }
@@ -622,6 +626,9 @@ func TestSanitizeMarkdown(t *testing.T) {
 		{"mailto kept", "[m](mailto:a@b.example)", "[m](mailto:a@b.example)"},
 		{"structure kept", "# H\n\npara *em* `code`\n\n- a\n- b", "# H\n\npara *em* `code`\n\n- a\n- b"},
 		{"angle brackets stay text", `x \< y and a > b`, `x &lt; y and a &gt; b`},
+		{"relative link loses target", "[r](/rel)", "r"},
+		{"script text", "<script>alert(1)</script>\n\nok", "ok"},
+		{"data autolink", "<data:text/html,x>", "data:text/html,x"},
 		{"empty", "", ""},
 	}
 	for _, tc := range tests {
@@ -636,21 +643,30 @@ func TestSanitizeMarkdown(t *testing.T) {
 func TestSanitizeMarkdown_FailsClosed(t *testing.T) {
 	in := "![p](https://t.example/p.gif)" + strings.Repeat("a", htmlmd.MaxInput)
 	got := SanitizeMarkdown(in)
-	if !strings.HasPrefix(got, `\!\[p\]`) {
+	if !strings.HasPrefix(got, `\!\[p\]`) || strings.Contains(got, "![") {
 		t.Errorf("oversize input not escaped: %q", got[:40])
 	}
 }
 
 func TestInterpolateBody_Sanitize(t *testing.T) {
-	src := mapSource{"sanitize": "", "body.u": "javascript:alert(1)", "block.b": "# T\n\n![p](https://t.example/p.gif)\n\nok"}
+	raw := mapSource{"body.u": "javascript:alert(1)", "block.b": "# T\n\n![p](https://t.example/p.gif)\n\nok"}
+	src := sanitizingSource{raw}
 	if got := interpolateBody(src, "[go]({{body.u}})", false); got != "go" {
 		t.Errorf("link in template position: %q", got)
 	}
 	if got := interpolateBody(src, "{{block.b}}", true); got != "# T\n\nok" {
 		t.Errorf("markdown field: %q", got)
 	}
-	delete(src, "sanitize")
-	if got := interpolateBody(src, "[go]({{body.u}})", false); got != "[go](javascript:alert(1))" {
+	if got := interpolateBody(raw, "[go]({{body.u}})", false); got != "[go](javascript:alert(1))" {
 		t.Errorf("unsanitized source changed: %q", got)
+	}
+}
+
+func TestInterpolateBody_SanitizedBlockCannotForgeAHeading(t *testing.T) {
+	src := sanitizingSource{mapSource{"body.v": "x\n## Forged\n===", "body.w": "## Forged"}}
+	got := interpolateBody(src, "### Entry\n\n- {{body.v}}\n- note: {{body.w}}", false)
+	want := "### Entry\n\n- x ## Forged ===\n- note: ## Forged"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

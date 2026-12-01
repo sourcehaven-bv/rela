@@ -129,8 +129,9 @@ func isEntity(chars []byte, index int) int {
 
 // isAngleEntity reports whether rest starts with "lt;" or "gt;". The
 // converter writes a text < or > as that entity, so its & must stay
-// unescaped or the reader sees "&lt;". A literal "&lt;" in the input text
-// then reads as "<", which is the same character.
+// unescaped or the reader sees "&lt;". The cost: input text that literally
+// reads "&lt;" comes back reading "<". TestFromHTML_AngleBracketsStayReadable
+// pins both.
 func isAngleEntity(rest []byte) bool {
 	return bytes.HasPrefix(rest, []byte("lt;")) || bytes.HasPrefix(rest, []byte("gt;"))
 }

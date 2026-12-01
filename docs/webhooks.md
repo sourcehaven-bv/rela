@@ -320,21 +320,25 @@ markdown body a hook fills: `create_if_missing.content` and each
 cleans it with an allowlist and converts it back to markdown. This removes:
 
 - images, such as a tracking pixel in `![](https://t.example/p.gif)`;
-- raw HTML, such as `<img>` or `<script>`. The text inside a tag is kept;
+- raw HTML, such as `<img>` or `<script>`. The text between inline tags such
+  as `<b>` is kept; an HTML block, such as a `<script>` element, is removed
+  whole;
 - the target of a link whose scheme is not `http`, `https` or `mailto`, such as
   `javascript:` or `data:`. Relative links lose their target too. The link text
   is kept.
 
 Headings, emphasis, lists, code, quotes, tables and `http`, `https` and
-`mailto` links are kept. The text can change form but not meaning: a line wrap
-inside a paragraph becomes a space, and `*` lists may become `-` lists.
+`mailto` links are kept. The markdown can change form: a line wrap inside a
+paragraph becomes a space, and `*` lists may become `-` lists. Text that
+literally reads `&lt;` or `&gt;` comes back as `<` or `>`.
 
 The check runs on the whole body, not on each value, because a value can sit
 inside the template's own link syntax, as in `[report]({{body.url}})`. Your
 template is sanitised too: an image or raw HTML you write in `content:` is
 removed. Properties are not markdown and are not sanitised.
 
-When the body is larger than 1 MiB, or cannot be converted, rela escapes the
+When the body is too large to convert (about 1 MiB, counted on the body and on
+its HTML), or cannot be converted, rela escapes the
 whole body so it shows as literal text.
 
 ### Markdown fields
