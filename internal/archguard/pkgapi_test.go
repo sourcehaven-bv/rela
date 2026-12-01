@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -76,11 +77,14 @@ func TestPkgAPISnapshot(t *testing.T) {
 	}
 }
 
-// pkgImporter returns an importer over the export data of pkg/... and its
+// pkgImporter returns a new importer over the export data of pkg/... and its
 // dependencies, and the sorted import paths of the packages under pkg/.
 func pkgImporter(t *testing.T) (imp types.Importer, pkgs []string) {
 	t.Helper()
-	exports := exportData(t, modulePath+"/pkg/...")
+	exports, err := pkgExports()
+	if err != nil {
+		t.Fatal(err)
+	}
 	imp = importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
 		f, ok := exports[path]
 		if !ok {
@@ -111,21 +115,27 @@ func writeGolden(t *testing.T, path, content string) {
 	}
 }
 
+// pkgExports is the export data of pkg/... and its dependencies, built
+// once for every test that reads it.
+var pkgExports = sync.OnceValues(func() (map[string]string, error) {
+	return exportData(modulePath + "/pkg/...")
+})
+
 // exportData builds pattern and its dependencies and returns the export
 // data file of each package by import path. The go command must be the
 // toolchain that built the test, or go/types cannot read the export data.
 // GOFLAGS is cleared, so the snapshot does not depend on a job's build tags.
-func exportData(t *testing.T, pattern string) map[string]string {
-	t.Helper()
+func exportData(pattern string) (map[string]string, error) {
 	env := append(os.Environ(), "GOFLAGS=")
 	ver := exec.Command("go", "env", "GOVERSION")
 	ver.Env = env
 	v, err := ver.Output()
 	if err != nil {
-		t.Fatalf("go env GOVERSION: %v", err)
+		return nil, fmt.Errorf("go env GOVERSION: %w", err)
 	}
 	if got := strings.TrimSpace(string(v)); got != runtime.Version() {
-		t.Fatalf("go on PATH is %s but the test was built with %s; run the test with the same toolchain", got, runtime.Version())
+		return nil, fmt.Errorf("go on PATH is %s but the test was built with %s; run the test with "+
+			"the same toolchain", got, runtime.Version())
 	}
 	cmd := exec.Command("go", "list", "-export", "-deps", "-f", "{{.ImportPath}} {{.Export}}", pattern)
 	cmd.Dir = repoRoot
@@ -134,9 +144,9 @@ func exportData(t *testing.T, pattern string) map[string]string {
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			t.Fatalf("go list -export: %v\n%s", err, exitErr.Stderr)
+			return nil, fmt.Errorf("go list -export: %w\n%s", err, exitErr.Stderr)
 		}
-		t.Fatalf("go list -export: %v", err)
+		return nil, fmt.Errorf("go list -export: %w", err)
 	}
 	m := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -146,7 +156,7 @@ func exportData(t *testing.T, pattern string) map[string]string {
 			m[path] = file
 		}
 	}
-	return m
+	return m, nil
 }
 
 // describeAPI lists the exported objects of pkg, then the definition of

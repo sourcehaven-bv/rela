@@ -16,35 +16,30 @@ import (
 // Identity travels on ctx only after rela binds it at its own edge, so no
 // pkg option takes a function that binds it.
 
-// closureAllow is one internal package the pkg/ surface may reach, and
-// why. Types, when set, limits it to those type names.
+// closureAllow is one internal package the pkg/ surface may reach, why,
+// and the names of the types in it that it may reach.
 type closureAllow struct {
 	reason string
 	types  []string
 }
 
-// pkgClosureAllowlist pins every internal package whose named types the
-// exported surface of pkg/ reaches, through any path. Stdlib and
-// third-party types are always allowed. It may only shrink.
-var pkgClosureAllowlist = map[string]closureAllow{
-	modulePath + "/internal/entity": {reason: "entity.Warning, a value type in write responses"},
-	modulePath + "/internal/metamodel": {reason: "the schema, which is not a secret and is " +
-		"served to every client"},
-	modulePath + "/internal/dataentryconfig": {reason: "data-entry.yaml behind uihost/uiconf.Config; " +
-		"configuration, not a collaborator"},
-	modulePath + "/internal/actionproposal": {reason: "proposal value types in apiwire responses"},
-	modulePath + "/internal/ingestspec":     {reason: "ingest spec values in data-entry.yaml"},
-	modulePath + "/internal/git": {reason: "the git: section of data-entry.yaml",
-		types: []string{"Config"}},
-}
-
-// secretFieldAllowlist pins exported string fields of the closure whose
-// name says they hold a secret, by package path, type and field. It may
-// only shrink.
+// secretFieldAllowlist pins exported fields of the closure whose name says
+// they hold a secret and whose type holds text, by package path, type and
+// field. It may only shrink.
 var secretFieldAllowlist = map[string]string{
 	modulePath + "/internal/git.Config.Token": "TKT-SSI1H7W: the git token still lives in " +
 		"data-entry.yaml; moving it to the secret store removes this entry",
+	modulePath + "/pkg/relaapp.SettingsView.Secrets":     secretNames,
+	modulePath + "/pkg/relaapp.SettingsView.FileSecrets": secretNames,
+	modulePath + "/internal/metamodel.Capabilities.Secrets": "the names of the secrets a script " +
+		"may read, declared in the schema, never their values",
+	modulePath + "/internal/metamodel.Capabilities.Tokens": "the names of the tokens a script " +
+		"may use, declared in the schema, never their values",
 }
+
+// secretNames is why a settings field may say secret: it lists the names
+// of secrets, never their values.
+const secretNames = "the names of the project's secrets for a settings screen, never their values"
 
 // anyFieldAllowlist pins exported fields under pkg/ that hold any, by
 // package path, type and field. It may only shrink.
@@ -74,34 +69,26 @@ const jsonValues = "JSON wire values whose type the schema or the client decides
 // secretWords mark a field name as one that holds a secret.
 var secretWords = []string{"token", "secret", "password", "passwd", "credential", "apikey"}
 
-// surfaceCheck checks the exported surface of pkg packages against an
-// allowlist. Reached records the allowlisted packages the walk reached.
+// surfaceCheck checks the exported surface of pkg packages against its
+// allowlists. Used records every allowlist entry the walk relied on.
 type surfaceCheck struct {
-	binder  *types.Signature
+	ctx     types.Type
 	allow   map[string]closureAllow
 	secrets map[string]string
 	anys    map[string]string
-	reached map[string]bool
 	used    map[string]bool
 }
 
-// newSurfaceCheck builds a check whose binder shape uses ctx as
-// context.Context.
+// newSurfaceCheck builds a check that treats ctx as context.Context.
 func newSurfaceCheck(ctx types.Type, allow map[string]closureAllow, secrets, anys map[string]string) *surfaceCheck {
-	errType := types.Universe.Lookup("error").Type()
-	binder := types.NewSignatureType(nil, nil, nil,
-		types.NewTuple(types.NewParam(0, nil, "", ctx)),
-		types.NewTuple(types.NewParam(0, nil, "", ctx), types.NewParam(0, nil, "", errType)), false)
-	return &surfaceCheck{
-		binder: binder, allow: allow, secrets: secrets, anys: anys,
-		reached: map[string]bool{}, used: map[string]bool{},
-	}
+	return &surfaceCheck{ctx: ctx, allow: allow, secrets: secrets, anys: anys, used: map[string]bool{}}
 }
 
 // check returns a violation for every forbidden type the exported surface
 // of pkg reaches.
 func (c *surfaceCheck) check(pkg *types.Package) []string {
 	var out []string
+	said := map[string]bool{}
 	var root types.Object
 	w := newTypeWalker(func(h typeHit) bool {
 		where := pkg.Path() + "." + root.Name()
@@ -109,7 +96,8 @@ func (c *surfaceCheck) check(pkg *types.Package) []string {
 			where = typeNameString(h.owner) + " via " + where
 		}
 		v, descend := c.hit(h, pkg)
-		if v != "" {
+		if v != "" && !said[where+v] {
+			said[where+v] = true
 			out = append(out, where+": "+v)
 		}
 		return descend
@@ -132,8 +120,8 @@ func (c *surfaceCheck) check(pkg *types.Package) []string {
 // hit judges one reached type: the violation it is, if any, and whether
 // the walk descends into it.
 func (c *surfaceCheck) hit(h typeHit, root *types.Package) (violation string, descend bool) {
-	if sig, ok := h.typ.(*types.Signature); ok && types.Identical(sig, c.binder) {
-		return "func(context.Context) (context.Context, error) is the identity binder shape", true
+	if sig, ok := h.typ.(*types.Signature); ok && c.binds(sig) {
+		return "a func from context.Context to context.Context can bind an identity", true
 	}
 	if c.forbiddenAny(h, root) {
 		return "any in exported " + describeSite(h) + " hides what the value is", true
@@ -154,37 +142,80 @@ func (c *surfaceCheck) hit(h typeHit, root *types.Package) (violation string, de
 	case isStdlib(path) || !within(path, modulePath):
 		return "", false
 	}
-	allow, ok := c.allow[path]
-	if !ok || (allow.types != nil && !slices.Contains(allow.types, tn.Name())) {
+	if !slices.Contains(c.allow[path].types, tn.Name()) {
 		return "reaches " + typeNameString(tn) + ", which is not in pkgClosureAllowlist", false
 	}
-	c.reached[path] = true
+	c.used[typeNameString(tn)] = true
 	return "", true
 }
 
-// forbiddenAny reports an any in an exported result or field under pkg/
-// that anyFieldAllowlist does not name.
+// binds reports whether sig takes a context.Context and returns one, the
+// shape of a function that could attach an identity to ctx.
+func (c *surfaceCheck) binds(sig *types.Signature) bool {
+	has := func(tup *types.Tuple) bool {
+		for v := range tup.Variables() {
+			if types.Identical(v.Type(), c.ctx) {
+				return true
+			}
+		}
+		return false
+	}
+	return has(sig.Params()) && has(sig.Results())
+}
+
+// forbiddenAny reports an empty interface, or a named type over one, in an
+// exported result or field under pkg/ that anyFieldAllowlist does not
+// name. The named case is judged at every use, since the walker expands a
+// named type only once.
 func (c *surfaceCheck) forbiddenAny(h typeHit, root *types.Package) bool {
-	iface, ok := h.typ.(*types.Interface)
-	if !ok || !iface.Empty() || (h.site != siteResult && h.site != siteField) {
+	if h.site != siteResult && h.site != siteField {
+		return false
+	}
+	iface, ok := types.Unalias(h.typ).Underlying().(*types.Interface)
+	if !ok || !iface.Empty() {
 		return false
 	}
 	return inPkgTree(h.owner, root) && !c.allowed(c.anys, h)
 }
 
-// secretField reports a string field whose name says it holds a secret.
+// secretField reports a field whose name says it holds a secret and whose
+// type holds text: a string or []byte, or a pointer or container of one.
 func (c *surfaceCheck) secretField(h typeHit) string {
 	name := strings.ToLower(h.field.Name())
 	if !slices.ContainsFunc(secretWords, func(w string) bool { return strings.Contains(name, w) }) {
 		return ""
 	}
-	if !types.Identical(h.field.Type().Underlying(), types.Typ[types.String]) {
+	if !holdsText(h.field.Type()) {
 		return ""
 	}
 	if c.allowed(c.secrets, h) {
 		return ""
 	}
 	return "field " + fieldKey(h) + " holds a secret, which is not in secretFieldAllowlist"
+}
+
+// holdsText reports whether t is a string or []byte, or a pointer, slice,
+// array or map whose elements are.
+func holdsText(t types.Type) bool {
+	for {
+		switch u := t.Underlying().(type) {
+		case *types.Basic:
+			return u.Info()&types.IsString != 0
+		case *types.Slice:
+			if b, ok := u.Elem().Underlying().(*types.Basic); ok && b.Kind() == types.Byte {
+				return true
+			}
+			t = u.Elem()
+		case *types.Pointer:
+			t = u.Elem()
+		case *types.Array:
+			t = u.Elem()
+		case *types.Map:
+			t = u.Elem()
+		default:
+			return false
+		}
+	}
 }
 
 // allowed reports whether the field of h is in list, and records its use.
@@ -238,17 +269,23 @@ func TestPkgSignaturesNameNoCollaborators(t *testing.T) {
 		}
 	}
 	for _, path := range sortedKeys(pkgClosureAllowlist) {
-		if pkgClosureAllowlist[path].reason == "" {
+		allow := pkgClosureAllowlist[path]
+		if allow.reason == "" {
 			t.Errorf("%s: pkgClosureAllowlist entry has no reason", path)
 		}
-		if !c.reached[path] {
-			t.Errorf("%s: pkg/ no longer reaches it; remove it from pkgClosureAllowlist", path)
+		for _, name := range allow.types {
+			if !c.used[path+"."+name] {
+				t.Errorf("%s.%s: pkg/ no longer reaches it; remove it from pkgClosureAllowlist", path, name)
+			}
 		}
 	}
 	for name, list := range map[string]map[string]string{
 		"secretFieldAllowlist": secretFieldAllowlist, "anyFieldAllowlist": anyFieldAllowlist,
 	} {
 		for _, key := range sortedKeys(list) {
+			if list[key] == "" {
+				t.Errorf("%s: %s entry has no reason", key, name)
+			}
 			if !c.used[key] {
 				t.Errorf("%s: pkg/ no longer reaches it; remove it from %s", key, name)
 			}

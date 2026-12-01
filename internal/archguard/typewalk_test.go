@@ -48,7 +48,11 @@ func (w *typeWalker) walk(t types.Type, site typeSite, owner *types.TypeName) {
 
 // walkField is walk for the type of struct field fld.
 func (w *typeWalker) walkField(t types.Type, site typeSite, owner *types.TypeName, fld *types.Var) {
-	if t == nil || !w.visit(typeHit{typ: t, site: site, owner: owner, field: fld}) {
+	if t == nil {
+		return
+	}
+	w.walkTypeArgs(t, owner)
+	if !w.visit(typeHit{typ: t, site: site, owner: owner, field: fld}) {
 		return
 	}
 	switch t := t.(type) {
@@ -93,14 +97,11 @@ func (w *typeWalker) walkField(t types.Type, site typeSite, owner *types.TypeNam
 	}
 }
 
-// walkAlias visits the type arguments of an alias, then expands the alias
-// once: its type parameters and the type it resolves to. A predeclared alias such as any stays part of
-// the field and owner that hold it, and is expanded every time.
+// walkAlias expands an alias once: its type parameters and the type it
+// resolves to. A predeclared alias such as any stays part of the field
+// and owner that hold it, and is expanded every time.
 func (w *typeWalker) walkAlias(t *types.Alias, site typeSite, outer *types.TypeName, fld *types.Var) {
 	owner := ownerOf(t.Obj(), outer)
-	for arg := range t.TypeArgs().Types() {
-		w.walk(arg, siteOther, owner)
-	}
 	if owner != outer {
 		if w.seen[t.Obj()] {
 			return
@@ -112,13 +113,9 @@ func (w *typeWalker) walkAlias(t *types.Alias, site typeSite, outer *types.TypeN
 	w.walkField(types.Unalias(t), site, owner, fld)
 }
 
-// walkNamed visits the type arguments of a named type, then expands it
-// once: its type parameters, underlying type and exported methods. Each
-// instance has its own arguments, so they are visited every time.
+// walkNamed expands a named type once: its type parameters, underlying
+// type and exported methods.
 func (w *typeWalker) walkNamed(t *types.Named, site typeSite, owner *types.TypeName) {
-	for arg := range t.TypeArgs().Types() {
-		w.walk(arg, siteOther, owner)
-	}
 	if w.seen[t.Obj()] {
 		return
 	}
@@ -161,6 +158,23 @@ func (w *typeWalker) walkInterface(t *types.Interface, site typeSite, owner *typ
 	}
 	for e := range t.EmbeddedTypes() {
 		w.walk(e, site, owner)
+	}
+}
+
+// walkTypeArgs visits the type arguments of an instance of a generic named
+// type or alias. They belong to the site that names the instance, so they
+// are visited every time, even when the walk does not expand the generic
+// type itself, as for a standard library type.
+func (w *typeWalker) walkTypeArgs(t types.Type, owner *types.TypeName) {
+	var args *types.TypeList
+	switch t := t.(type) {
+	case *types.Alias:
+		args = t.TypeArgs()
+	case *types.Named:
+		args = t.TypeArgs()
+	}
+	for arg := range args.Types() {
+		w.walk(arg, siteOther, owner)
 	}
 }
 

@@ -3,6 +3,7 @@ package archguard
 import (
 	"os"
 	"os/exec"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -19,16 +20,27 @@ var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop"}
 // uiModulePkg is the import path of the UI module's own package tree.
 const uiModulePkg = modulePath + "/internal/dataentry"
 
+// importExemption is one test file's exempt imports and why.
+type importExemption struct {
+	reason  string
+	imports []string
+}
+
 // uiTestImportExemptions are UI module test files that still import rela
-// internals. It may only shrink.
-var uiTestImportExemptions = map[string]string{
-	"internal/dataentry/appearance_gate_test.go": "phase 6: names acl.PermSettingsEdit",
-	"internal/dataentry/appearance_host_test.go": "phase 6: reads assets through rootfs",
-	"internal/dataentry/custom_test.go":          "phase 6: names project.CustomDir",
-	"internal/dataentry/uiconfig/quickentry_test.go": "phase 6: builds a dataentryconfig.Config " +
-		"literal",
-	"internal/dataentry/uiconfig/uiconfig_test.go": "phase 6: loads a metamodel fixture to " +
-		"validate against",
+// internals, with the exact imports exempted. It may only shrink.
+var uiTestImportExemptions = map[string]importExemption{
+	"internal/dataentry/appearance_gate_test.go": {"phase 6: names acl.PermSettingsEdit",
+		[]string{modulePath + "/internal/acl"}},
+	"internal/dataentry/appearance_host_test.go": {"phase 6: reads assets through rootfs and " +
+		"builds dataentryconfig values",
+		[]string{modulePath + "/internal/dataentryconfig", modulePath + "/internal/rootfs"}},
+	"internal/dataentry/custom_test.go": {"phase 6: names project.CustomDir",
+		[]string{modulePath + "/internal/project"}},
+	"internal/dataentry/uiconfig/quickentry_test.go": {"phase 6: builds a dataentryconfig.Config literal",
+		[]string{modulePath + "/internal/dataentryconfig"}},
+	"internal/dataentry/uiconfig/uiconfig_test.go": {"phase 6: validates a dataentryconfig file " +
+		"against a metamodel fixture",
+		[]string{modulePath + "/internal/dataentryconfig", modulePath + "/internal/metamodel"}},
 }
 
 // uiImportAllowed reports whether a UI module file may import path.
@@ -50,8 +62,9 @@ func TestUIModuleImportsOnlyPkg(t *testing.T) {
 				if uiImportAllowed(imp) {
 					continue
 				}
-				if _, ok := uiTestImportExemptions[file]; ok && strings.HasSuffix(file, "_test.go") {
-					exempted[file] = true
+				ex := uiTestImportExemptions[file]
+				if strings.HasSuffix(file, "_test.go") && slices.Contains(ex.imports, imp) {
+					exempted[file+" "+imp] = true
 					continue
 				}
 				t.Errorf("%s imports %s: the UI module may import rela only through pkg/", file, imp)
@@ -61,9 +74,14 @@ func TestUIModuleImportsOnlyPkg(t *testing.T) {
 	if files == 0 {
 		t.Fatalf("no Go files under %v", uiModuleRoots)
 	}
-	for file := range uiTestImportExemptions {
-		if !exempted[file] {
-			t.Errorf("%s no longer imports rela internals; remove it from uiTestImportExemptions", file)
+	for file, ex := range uiTestImportExemptions {
+		if ex.reason == "" {
+			t.Errorf("%s: uiTestImportExemptions entry has no reason", file)
+		}
+		for _, imp := range ex.imports {
+			if !exempted[file+" "+imp] {
+				t.Errorf("%s no longer imports %s; remove it from uiTestImportExemptions", file, imp)
+			}
 		}
 	}
 	for file, imports := range importsOf(t, "pkg") {
@@ -93,7 +111,7 @@ func TestPkgDepsExcludeUIModule(t *testing.T) {
 		cmd.Env = append(os.Environ(), "GOFLAGS=")
 		out, err := cmd.Output()
 		if err != nil {
-			t.Fatalf("go list -deps (tags %q): %v", tags, err)
+			t.Fatalf("go list -deps (tags %q): %v; every tag set in pkgDepTagSets must build", tags, err)
 		}
 		deps := strings.Fields(string(out))
 		if len(deps) == 0 {

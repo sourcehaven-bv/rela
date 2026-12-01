@@ -3,7 +3,6 @@ package archguard
 import (
 	"fmt"
 	"go/ast"
-	"go/importer"
 	"go/parser"
 	"go/token"
 	"go/types"
@@ -12,13 +11,11 @@ import (
 	"testing"
 )
 
-// fixtureImporter type-checks fixture packages from source. Paths it has
-// no source for come from the standard library.
+// fixtureImporter type-checks fixture packages from source.
 type fixtureImporter struct {
 	fset *token.FileSet
 	srcs map[string]string
 	done map[string]*types.Package
-	std  types.Importer
 }
 
 // Import type-checks path from its fixture source, once.
@@ -28,7 +25,7 @@ func (f *fixtureImporter) Import(path string) (*types.Package, error) {
 	}
 	src, ok := f.srcs[path]
 	if !ok {
-		return f.std.Import(path)
+		return nil, fmt.Errorf("no fixture source for %s", path)
 	}
 	file, err := parser.ParseFile(f.fset, path+".go", src, 0)
 	if err != nil {
@@ -43,9 +40,20 @@ func (f *fixtureImporter) Import(path string) (*types.Package, error) {
 	return p, nil
 }
 
-// fixtureDeps are the internal packages every fixture may import: a
-// forbidden store and an allowlisted entity package that reaches it.
+// fixtureDeps are the packages every fixture may import: a forbidden
+// store, an allowlisted entity package that reaches it, and small stand-ins
+// for the standard library packages the fixtures name, so no subtest
+// type-checks the real ones.
 var fixtureDeps = map[string]string{
+	"context": `package context
+type Context interface{ Done() <-chan struct{} }
+`,
+	"iter": `package iter
+type Seq[V any] func(yield func(V) bool)
+`,
+	"sync/atomic": `package atomic
+type Pointer[T any] struct{ v *T }
+`,
 	modulePath + "/internal/store": `package store
 type Store interface{ Get(id string) (string, error) }
 type Reader interface{ Count() int }
@@ -62,7 +70,7 @@ type Leaky struct{ S store.Store }
 
 // fixtureAllow allowlists the fixture's entity package.
 var fixtureAllow = map[string]closureAllow{
-	modulePath + "/internal/entity": {reason: "fixture value types"},
+	modulePath + "/internal/entity": {reason: "fixture value types", types: []string{"Clean", "Leaky"}},
 }
 
 // checkFixture type-checks src as a package under pkg/ and returns the
@@ -72,8 +80,7 @@ func checkFixture(t *testing.T, src string) []string {
 	srcs := map[string]string{modulePath + "/pkg/fixture": src}
 	maps.Copy(srcs, fixtureDeps)
 	fset := token.NewFileSet()
-	imp := &fixtureImporter{fset: fset, srcs: srcs, done: map[string]*types.Package{},
-		std: importer.ForCompiler(fset, "source", nil)}
+	imp := &fixtureImporter{fset: fset, srcs: srcs, done: map[string]*types.Package{}}
 	pkg, err := imp.Import(modulePath + "/pkg/fixture")
 	if err != nil {
 		t.Fatal(err)
@@ -90,9 +97,9 @@ func checkFixture(t *testing.T, src string) []string {
 // each fixture hides a forbidden type behind one route and must fail.
 func TestPkgSurfaceFixtures(t *testing.T) {
 	t.Parallel()
-	const head = "package fixture\nimport (\n\t\"context\"\n\t\"github.com/Sourcehaven-BV/rela/internal/store\"\n" +
+	const head = "package fixture\nimport (\n\t\"context\"\n\t\"iter\"\n\t\"sync/atomic\"\n\t\"github.com/Sourcehaven-BV/rela/internal/store\"\n" +
 		"\t\"github.com/Sourcehaven-BV/rela/internal/entity\"\n)\nvar _ context.Context\n" +
-		"var _ store.ID\nvar _ entity.Clean\n"
+		"var _ store.ID\nvar _ entity.Clean\nvar _ iter.Seq[int]\nvar _ atomic.Pointer[int]\n"
 	tests := []struct {
 		name string
 		src  string
@@ -114,10 +121,19 @@ func TestPkgSurfaceFixtures(t *testing.T) {
 			"internal/store.Store"},
 		{"through an allowed package", "func L() entity.Leaky { return entity.Leaky{} }\n", "internal/store.Store"},
 		{"identity binder", "func WithBinder(b func(context.Context) (context.Context, error)) {}\n",
-			"identity binder"},
+			"bind an identity"},
 		{"named identity binder", "type Binder func(ctx context.Context) (context.Context, error)\n",
-			"identity binder"},
+			"bind an identity"},
+		{"binder variant", "func Wrap(ctx context.Context, n string) (context.Context, func()) " +
+			"{ return ctx, nil }\n", "bind an identity"},
+		{"stdlib generic result", "func All() iter.Seq[store.Store] { return nil }\n", "internal/store.Store"},
+		{"stdlib generic field", "type S struct{ P atomic.Pointer[store.Store] }\n", "internal/store.Store"},
 		{"any result", "func R() any { return nil }\n", "any in exported result"},
+		{"named any after a param", "type AnyVal any\nfunc Take(v AnyVal) {}\nfunc Get() AnyVal { return nil }\n",
+			"any in exported result"},
+		{"secret byte field", "type S struct{ Password []byte }\n", "holds a secret"},
+		{"secret pointer field", "type S struct{ Secret *string }\n", "holds a secret"},
+		{"secret map field", "type S struct{ Tokens map[string]string }\n", "holds a secret"},
 		{"any field", "type S struct{ V map[string]any }\n", "any in exported field"},
 		{"secret field", "type S struct{ APIToken string }\n", "holds a secret"},
 	}
