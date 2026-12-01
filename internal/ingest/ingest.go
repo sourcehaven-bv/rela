@@ -71,6 +71,12 @@ type Source interface {
 	DefaultMatchRef(prop string) string
 	// Kind reports how a markdown body treats the value of ref.
 	Kind(ref string) ValueKind
+	// SanitizeBody reports whether every markdown body this source fills is
+	// passed through [SanitizeMarkdown] after interpolation. A webhook sets
+	// it: any caller of the hook can choose its values, and a value placed
+	// inside the template's own link syntax is out of reach of a per-value
+	// check.
+	SanitizeBody() bool
 }
 
 // ValueKind is how a value is written into a markdown body: the content of a
@@ -263,6 +269,14 @@ func interpolate(src Source, tmpl string) string {
 // for the content of a new entity, the one body where a [ValueMarkdown]
 // value keeps its line breaks.
 func interpolateBody(src Source, tmpl string, keepLines bool) string {
+	body := expandBody(src, tmpl, keepLines)
+	if src.SanitizeBody() {
+		return SanitizeMarkdown(body)
+	}
+	return body
+}
+
+func expandBody(src Source, tmpl string, keepLines bool) string {
 	return interpolateWith(tmpl, func(ref string) string {
 		value := src.Resolve(ref)
 		switch src.Kind(ref) {
