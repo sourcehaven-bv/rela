@@ -6,6 +6,7 @@ package gitclone
 import (
 	"context"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"strings"
 
@@ -60,9 +61,15 @@ type Result struct {
 }
 
 // Clone clones opts.URL into a folder named after the repository inside
-// opts.BaseDir, with the stored GitHub token when there is one. kc may be
-// nil, which clones without a token.
-func Clone(_ context.Context, kc Keychain, opts Options) (Result, error) {
+// opts.BaseDir. The stored GitHub token is sent only to github.com; any
+// other host is cloned without it. kc may be nil, which clones without a
+// token. The token is not written into the clone.
+func Clone(ctx context.Context, kc Keychain, opts Options) (Result, error) {
+	return clone(ctx, kc, opts, nil)
+}
+
+// clone is [Clone] with extra trusted certificates, for tests.
+func clone(ctx context.Context, kc Keychain, opts Options, caBundle []byte) (Result, error) {
 	if !ValidURL(opts.URL) {
 		return Result{}, errors.New("invalid repository URL; use HTTPS, as in https://github.com/user/repo")
 	}
@@ -74,17 +81,29 @@ func Clone(_ context.Context, kc Keychain, opts Options) (Result, error) {
 		return Result{}, errors.New("no clone folder chosen")
 	}
 	var token string
-	if kc != nil {
+	if kc != nil && isGitHub(opts.URL) {
 		var err error
 		if token, err = localproject.GitHubToken(kc); err != nil {
 			return Result{}, err
 		}
 	}
 	dir := filepath.Join(opts.BaseDir, name)
-	if err := git.Clone(git.CloneOptions{URL: opts.URL, Path: dir, BaseDir: opts.BaseDir, Token: token}); err != nil {
+	err := git.CloneContext(ctx, git.CloneOptions{
+		URL: opts.URL, Path: dir, BaseDir: opts.BaseDir, Token: token, CABundle: caBundle,
+	})
+	if err != nil {
 		return Result{}, err
 	}
 	return Result{Dir: dir, Projects: contained(dir, localproject.FindProjects(dir))}, nil
+}
+
+// isGitHub reports whether rawURL's host, without port, is github.com.
+func isGitHub(rawURL string) bool {
+	u, err := url.Parse(rawURL)
+	if err != nil {
+		return false
+	}
+	return strings.EqualFold(u.Hostname(), "github.com")
 }
 
 // contained keeps the paths that lie inside dir.

@@ -1,7 +1,7 @@
 package github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone
 
 func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ClearToken(kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain) error
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Clone(_ context.Context, kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain, opts github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Options) (github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Result, error)
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Clone(ctx context.Context, kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain, opts github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Options) (github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Result, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.DeviceCode struct{UserCode string; VerificationURL string; deviceCode string; interval int}
 var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrAccessDenied error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrExpiredToken error
