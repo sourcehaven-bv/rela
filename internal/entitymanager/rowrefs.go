@@ -87,15 +87,68 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 				return err
 			}
 		}
+		if err := checkRowRefEdgeGate(ctx, e, old, d); err != nil {
+			return err
+		}
 	}
 	return nil
 }
 
+// RowRefEdgeGate is the relation affordance gate of a transport that has
+// one. A row ref write may not add or remove an edge the caller could not
+// add or remove by hand through that transport.
+type RowRefEdgeGate interface {
+	RelationCreatable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
+	RelationRemovable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
+}
+
+type rowRefEdgeGateKey struct{}
+
+// WithRowRefEdgeGate returns ctx carrying gate for the row ref writes of the
+// operation. A transport attaches it once per request.
+func WithRowRefEdgeGate(ctx context.Context, gate RowRefEdgeGate) context.Context {
+	return context.WithValue(ctx, rowRefEdgeGateKey{}, gate)
+}
+
+func checkRowRefEdgeGate(ctx context.Context, e, old *entity.Entity, d rowRefDelta) error {
+	gate, _ := ctx.Value(rowRefEdgeGateKey{}).(RowRefEdgeGate)
+	if gate == nil {
+		return nil
+	}
+	if len(d.add) > 0 {
+		ok, err := gate.RelationCreatable(ctx, e, d.ref.Relation)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return rowRefEdgeDenied(d.ref, "create")
+		}
+	}
+	if len(d.remove) > 0 && old != nil {
+		ok, err := gate.RelationRemovable(ctx, old, d.ref.Relation)
+		if err != nil {
+			return err
+		}
+		if !ok {
+			return rowRefEdgeDenied(d.ref, "remove")
+		}
+	}
+	return nil
+}
+
+func rowRefEdgeDenied(ref metamodel.RowRef, op string) error {
+	return &acl.ForbiddenError{Decision: acl.Decision{
+		Reason:   "you may not " + op + " " + ref.Relation + " relations through " + ref.Property,
+		RuleKind: ruleKindRowRefs, RuleID: "-",
+	}}
+}
+
 // probeRowRefEdge asks the ACL whether the writer may make op on an edge of
-// relType from e, without writing, so a refused edge stops the entity write.
+// relType from e before the entity write, so a refused edge stops it. A
+// refusal is audited as a denied write.
 func probeRowRefEdge(ctx context.Context, m *Manager, op acl.Op, relType string, e *entity.Entity) error {
 	req := relationRequest(m.deps.Meta, op, relType, e.Type, e.ID, relationTail(m, relType, e.Face))
-	return m.authorizeAndAudit(withAffordanceProbe(ctx), req)
+	return m.authorizeAndAudit(ctx, req)
 }
 
 func refuseHiddenStoredRefs(ctx context.Context, m *Manager, gate faceReadGate, d rowRefDelta) error {

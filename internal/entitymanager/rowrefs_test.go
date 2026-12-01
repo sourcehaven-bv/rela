@@ -276,3 +276,41 @@ func (d denyFromACL) AuthorizeWrite(_ context.Context, req acl.WriteRequest) acl
 	}
 	return acl.Decision{Allow: true}
 }
+
+func TestRowRefs_TransportEdgeGate(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name           string
+		create, remove bool
+		before, after  []string
+		wantDenied     bool
+	}{
+		{"create refused", false, true, nil, []string{"ING-1"}, true},
+		{"remove refused", true, false, []string{"ING-1"}, nil, true},
+		{"both allowed", true, true, []string{"ING-1"}, []string{"ING-2"}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			mgr, st := rowRefsManager(t, acl.NopACL{})
+			rec := entity.New("REC-1", "recipe")
+			rec.Properties["lines"] = lines(tc.before...)
+			seedHidden(t, st, []*entity.Entity{rec}, nil)
+			ctx := entitymanager.WithRowRefEdgeGate(writer(), edgeGate{tc.create, tc.remove})
+			_, err := mgr.PatchEntity(ctx, "REC-1", entity.Patch{Properties: map[string]any{"lines": lines(tc.after...)}})
+			var forbidden *acl.ForbiddenError
+			if got := errors.As(err, &forbidden); got != tc.wantDenied {
+				t.Fatalf("patch = %v, want denied %v", err, tc.wantDenied)
+			}
+		})
+	}
+}
+
+type edgeGate struct{ create, remove bool }
+
+func (g edgeGate) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
+	return g.create, nil
+}
+
+func (g edgeGate) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
+	return g.remove, nil
+}

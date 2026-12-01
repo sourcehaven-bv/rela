@@ -142,7 +142,7 @@ page for rows.
 | T2 Content/existence leak on read: a reader sees the id of a hidden target in a cell | Whole rows property redacted when any ref is unreadable, through field verdicts (all read paths, history included). The `[redacted]` marker is the accepted one-bit channel. |
 | T3 Clobber: a reader with a redacted property saves the form and erases hidden refs | A writer who cannot read a stored ref target cannot change that property; PatchEntity leaves unnamed properties alone. |
 | T4 Edges and cells disagree after a hand edit | Accepted: edges are ordinary relations under the relation ACL; a cell is the author's statement, an edge the graph fact. |
-| T5 Privilege bypass via sync: the sync creates edges the writer may not create | Sync writes run as the ctx principal through the normal relation ACL; `CheckRelate` refuses before the entity write. |
+| T5 Privilege bypass via sync: the sync creates edges the writer may not create | Sync writes run as the ctx principal through the normal relation ACL, probed before the entity write and audited on refusal. Data-entry also attaches its relation affordance gate (create and remove), so a rows cell cannot make an edge a relation PATCH would refuse. |
 | T6 Edge leak through trace/related | Edges are ordinary relations; the tracer decorator and gated `related(...)` already hide edges to hidden endpoints. |
 | T7 Search oracle on ids in cells | Rows values are not indexed (`search.IndexText` folds string properties only), and `SearchFieldScope` gates the property so hits never carry it. |
 | T9 TOCTOU between check and sync | Accepted: an edge to a target that became hidden is gated at read on both endpoints. |
