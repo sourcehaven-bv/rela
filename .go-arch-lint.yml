@@ -579,8 +579,6 @@ deps:
   cmdDesktop:
     mayDependOn:
       - dataentry
-      # uiconfig.Of: the quick entry hotkey.
-      - dataentryuiconfig
       - relaapp
       - uihost
       - uiconf
@@ -592,6 +590,8 @@ deps:
   relaapp:
     mayDependOn:
       - cmdexec
+      # uiconfig.Of: the quick entry hotkey.
+      - dataentryuiconfig
       - desktopnotify
       - git
       - localproject

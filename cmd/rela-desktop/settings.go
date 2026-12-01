@@ -217,7 +217,7 @@ func (s *ProjectSettings) Load(ctx context.Context) settingsView {
 func (s *ProjectSettings) SetSecret(ctx context.Context, name, value string) string {
 	t, err := s.target(ctx)
 	if err == nil {
-		err = t.settings.SetSecret(ctx, name, value)
+		err = t.settings.SetSecret(name, value)
 	}
 	return errText(err)
 }
@@ -261,7 +261,7 @@ func (s *ProjectSettings) TrustSecrets(ctx context.Context) string {
 	if s.confirm == nil || !s.confirm("Allow Secrets", msg, "Allow") {
 		return errTrustDeclined.Error()
 	}
-	return errText(t.settings.TrustSecrets(ctx))
+	return errText(t.settings.TrustSecrets())
 }
 
 // DeleteSecret removes a secret from the keychain. It returns "" or an
@@ -269,7 +269,7 @@ func (s *ProjectSettings) TrustSecrets(ctx context.Context) string {
 func (s *ProjectSettings) DeleteSecret(ctx context.Context, name string) string {
 	t, err := s.target(ctx)
 	if err == nil {
-		err = t.settings.DeleteSecret(ctx, name)
+		err = t.settings.DeleteSecret(name)
 	}
 	return errText(err)
 }

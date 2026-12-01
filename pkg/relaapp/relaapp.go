@@ -4,9 +4,11 @@
 // notifications. It never serves a network listener: its handler refuses a
 // request that arrives through a net/http server.
 //
-// The project runs without the read ACL, as the user who owns the files,
-// with commands ungated and secrets in the OS keychain. The networked host
-// is pkg/relaserver.
+// Requests run as the desktop user: $RELA_DATAENTRY_USER when set, else
+// the system user. Commands run ungated, because the host is the user's
+// own machine. The project's acl.yaml, if any, still applies to that user,
+// and notices are row-gated for that user. Secrets live in the OS keychain.
+// The networked host is pkg/relaserver.
 package relaapp
 
 import (
@@ -37,6 +39,11 @@ var (
 	ErrInUse = localproject.ErrInUse
 	// ErrKeychainNotFound is what a [Keychain] returns for a missing item.
 	ErrKeychainNotFound = localproject.ErrKeychainNotFound
+	// ErrDrainTimeout is returned by [LocalProject.Close] and
+	// [LocalProject.WriteSetup] when requests are still running after the
+	// drain timeout. The project is then left open rather than closed
+	// under them.
+	ErrDrainTimeout = errors.New("relaapp: requests still running")
 )
 
 // Keychain stores the project's secrets and connector tokens. rela picks
@@ -59,6 +66,10 @@ var (
 // RELA_RUN_AS in the environment, which would let a local launch act as
 // another principal, and sets up the environment external commands run
 // in. Call it once at startup; later calls return the first result.
+//
+// RELA_DATAENTRY_USER stays allowed. It names the local user requests run
+// as, and whoever sets it is the same OS account that owns the project
+// files, so it grants nothing that account lacks.
 func PrepareProcess() error {
 	prepareOnce.Do(func() {
 		if errPrepare = principal.RefuseRunAsEnv(os.LookupEnv); errPrepare != nil {

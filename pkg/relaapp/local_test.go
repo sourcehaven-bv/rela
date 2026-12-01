@@ -11,6 +11,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -134,6 +135,23 @@ func TestLocalProject_ConcurrentCloseStartStop(t *testing.T) {
 	require.NoError(t, err)
 	ctx := context.Background()
 
+	entered := make(chan struct{})
+	slow := &localHandler{l: l, next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		close(entered)
+		<-r.Context().Done()
+	})}
+	slowDone := make(chan struct{})
+	go func() {
+		defer close(slowDone)
+		slow.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+	}()
+	<-entered
+
+	sink := &badgeSink{first: make(chan struct{})}
+	noticesDone := make(chan error, 1)
+	go func() { noticesDone <- l.Notices(ctx, sink) }()
+	<-sink.first
+
 	var wg sync.WaitGroup
 	for range 8 {
 		wg.Go(func() {
@@ -151,6 +169,19 @@ func TestLocalProject_ConcurrentCloseStartStop(t *testing.T) {
 	wg.Go(func() { assert.NoError(t, l.Close()) })
 	wg.Wait()
 
+	select {
+	case <-slowDone:
+	default:
+		t.Fatal("Close returned while a request was still running")
+	}
+	select {
+	case noticesErr := <-noticesDone:
+		require.NoError(t, noticesErr)
+	default:
+		t.Fatal("Close returned while notices were still running")
+	}
+	assert.Equal(t, 0, sink.last(), "the badge is cleared when notices stop")
+
 	require.NoError(t, l.Close(), "Close is idempotent")
 	require.ErrorIs(t, l.Start(ctx), ErrClosed)
 	_, err = l.Handler(testUI())
@@ -161,6 +192,115 @@ func TestLocalProject_ConcurrentCloseStartStop(t *testing.T) {
 	rec := httptest.NewRecorder()
 	h.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_schema", http.NoBody))
 	assert.Equal(t, http.StatusServiceUnavailable, rec.Code)
+}
+
+// badgeSink records the last badge and signals the first.
+type badgeSink struct {
+	mu    sync.Mutex
+	n     int
+	seen  bool
+	first chan struct{}
+}
+
+func (*badgeSink) Notify(Notice) {}
+
+func (b *badgeSink) Badge(n int) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	b.n = n
+	if !b.seen {
+		b.seen = true
+		close(b.first)
+	}
+}
+
+func (b *badgeSink) last() int {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.n
+}
+
+// Close waits for a request that honors its context, and leaves the
+// project open with ErrDrainTimeout when one ignores it. WriteSetup does
+// the same and writes nothing.
+func TestLocalProject_DrainTimeout(t *testing.T) {
+	old := drainTimeout
+	drainTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { drainTimeout = old })
+
+	for _, tc := range []struct {
+		name      string
+		honorsCtx bool
+		setup     bool
+	}{
+		{"close, request honors ctx", true, false},
+		{"close, request ignores ctx", false, false},
+		{"setup, request honors ctx", true, true},
+		{"setup, request ignores ctx", false, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			root := newProject(t, !tc.setup)
+			l := open(t, root)
+			unblock := make(chan struct{})
+			entered := make(chan struct{})
+			h := &localHandler{l: l, next: http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+				close(entered)
+				if tc.honorsCtx {
+					<-r.Context().Done()
+				} else {
+					<-unblock
+				}
+			})}
+			done := make(chan struct{})
+			go func() {
+				defer close(done)
+				h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+			}()
+			<-entered
+
+			var err error
+			if tc.setup {
+				err = l.WriteSetup(context.Background(), "Notes")
+			} else {
+				err = l.Close()
+			}
+			if tc.honorsCtx {
+				require.NoError(t, err)
+			} else {
+				require.ErrorIs(t, err, ErrDrainTimeout)
+			}
+			if tc.setup {
+				_, statErr := os.Stat(filepath.Join(root, "data-entry.yaml"))
+				assert.Equal(t, tc.honorsCtx, statErr == nil, "setup is written only after the drain")
+			}
+			close(unblock)
+			<-done
+		})
+	}
+}
+
+// Start after its context ended starts the background work again.
+func TestLocalProject_StartAfterContextEnded(t *testing.T) {
+	l := open(t, newProject(t, true))
+	ctx, cancel := context.WithCancel(context.Background())
+	require.NoError(t, l.Start(ctx))
+	l.mu.Lock()
+	first := l.bgDone
+	l.mu.Unlock()
+	cancel()
+	<-first
+
+	require.NoError(t, l.Start(context.Background()))
+	l.mu.Lock()
+	second := l.bgDone
+	l.mu.Unlock()
+	require.NotNil(t, second)
+	select {
+	case <-second:
+		t.Fatal("the restarted background work ended at once")
+	default:
+	}
+	l.Stop()
 }
 
 type nopSink struct{}
@@ -189,7 +329,30 @@ func TestLocalProject_Setup(t *testing.T) {
 	again := open(t, root)
 	require.False(t, again.NeedsSetup())
 	assert.Equal(t, "Notes", again.Name())
-	require.NotNil(t, again.UIConfig())
+	_, ok := again.QuickEntry()
+	assert.False(t, ok, "a project without quick_entry has no hotkey")
+}
+
+func TestLocalProject_QuickEntry(t *testing.T) {
+	root := newProject(t, false)
+	_, ok := open(t, root).QuickEntry()
+	assert.False(t, ok, "a project that needs setup has no hotkey")
+
+	root = newProject(t, false)
+	writeFile(t, root, "data-entry.yaml", `app:
+  name: Test
+forms:
+  new_doc:
+    entity_type: doc
+    fields:
+      - property: title
+quick_entry:
+  form: new_doc
+  shortcut: CmdOrCtrl+Shift+K
+`)
+	accel, ok := open(t, root).QuickEntry()
+	require.True(t, ok)
+	assert.Equal(t, "CmdOrCtrl+Shift+K", accel)
 }
 
 func TestOpenLocal_Refuses(t *testing.T) {
@@ -218,7 +381,7 @@ func TestSettingsView_JSONHoldsNoSecret(t *testing.T) {
 	ctx := context.Background()
 	s, err := l.Settings(ctx)
 	require.NoError(t, err)
-	require.NoError(t, s.SetSecret(ctx, "API_KEY", secret))
+	require.NoError(t, s.SetSecret("API_KEY", secret))
 
 	view, err := s.View(ctx)
 	require.NoError(t, err)
@@ -227,11 +390,11 @@ func TestSettingsView_JSONHoldsNoSecret(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotContains(t, string(data), secret)
 
-	require.NoError(t, s.DeleteSecret(ctx, "API_KEY"))
+	require.NoError(t, s.DeleteSecret("API_KEY"))
 	require.NoError(t, l.Close())
 	_, err = s.View(ctx)
 	require.ErrorIs(t, err, ErrClosed)
-	require.ErrorIs(t, s.SetSecret(ctx, "X", "y"), ErrClosed)
+	require.ErrorIs(t, s.SetSecret("X", "y"), ErrClosed)
 }
 
 func TestSettings_SaveFile(t *testing.T) {
@@ -265,7 +428,7 @@ func TestOpenLocal_SymlinkedCopyIsUntrusted(t *testing.T) {
 	l := open(t, root, WithKeychain(kc))
 	s, err := l.Settings(ctx)
 	require.NoError(t, err)
-	require.NoError(t, s.SetSecret(ctx, "API_KEY", "v"))
+	require.NoError(t, s.SetSecret("API_KEY", "v"))
 	require.NoError(t, l.Close())
 
 	links := t.TempDir()

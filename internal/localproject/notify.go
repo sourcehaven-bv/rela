@@ -3,6 +3,7 @@ package localproject
 import (
 	"context"
 	"errors"
+	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -155,7 +156,7 @@ func (n *projectNotifier) evaluate(ctx context.Context) {
 // RunNotifier evaluates desktop.yaml for the project until ctx ends. It
 // reads entities as the desktop principal through the visibility gate, so
 // a row that principal may not read gives no notice and no badge. A
-// notifier that cannot be built is logged and sends nothing.
+// notifier that cannot be built returns its error.
 func (p *Project) RunNotifier(ctx context.Context, deliver func(desktopnotify.Match), badge func(count int)) error {
 	bind, err := appbuild.IdentityBinder(p.svc)
 	if err != nil {
@@ -167,8 +168,7 @@ func (p *Project) RunNotifier(ctx context.Context, deliver func(desktopnotify.Ma
 	}
 	tracker, err := desktopnotify.NewTracker(p.svc.State())
 	if err != nil {
-		slog.Warn("desktop notifications disabled", "project", p.opened, "error", err)
-		return nil
+		return fmt.Errorf("desktop notifications: %w", err)
 	}
 	n, err := newProjectNotifier(projectNotifier{
 		projectID: p.opened,
@@ -182,8 +182,7 @@ func (p *Project) RunNotifier(ctx context.Context, deliver func(desktopnotify.Ma
 		badge:     func(_ string, count int) { badge(count) },
 	})
 	if err != nil {
-		slog.Warn("desktop notifications disabled", "project", p.opened, "error", err)
-		return nil
+		return fmt.Errorf("desktop notifications: %w", err)
 	}
 	n.run(ctx)
 	return nil

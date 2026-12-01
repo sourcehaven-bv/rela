@@ -38,10 +38,21 @@ type Settings struct {
 
 // SettingsView is what a settings screen shows: names and states, never
 // secret values.
-type SettingsView = localproject.View
+type SettingsView struct {
+	Secrets          []string     `json:"secrets"`
+	FileSecrets      []string     `json:"file_secrets"`
+	AI               string       `json:"ai"`
+	Mail             string       `json:"mail"`
+	Untrusted        bool         `json:"untrusted"`
+	Connections      []Connection `json:"connections"`
+	ConnectionsError string       `json:"connections_error,omitempty"`
+}
 
 // Connection is one declared connection and the state of its token.
-type Connection = localproject.Connection
+type Connection struct {
+	Name  string `json:"name"`
+	State string `json:"state"`
+}
 
 // Settings returns the project's settings. It fails with [ErrNoKeychain]
 // on a project opened without [WithKeychain].
@@ -66,22 +77,31 @@ func (s *Settings) View(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, err
 	}
 	defer release()
-	return s.s.View(ctx)
+	v, err := s.s.View(ctx)
+	out := SettingsView{
+		Secrets: v.Secrets, FileSecrets: v.FileSecrets, AI: v.AI, Mail: v.Mail,
+		Untrusted: v.Untrusted, ConnectionsError: v.ConnectionsError,
+		Connections: make([]Connection, len(v.Connections)),
+	}
+	for i, c := range v.Connections {
+		out.Connections[i] = Connection{Name: c.Name, State: c.State}
+	}
+	return out, err
 }
 
 // SetSecret stores a secret in the keychain.
-func (s *Settings) SetSecret(_ context.Context, name, value string) error {
+func (s *Settings) SetSecret(name, value string) error {
 	return s.do(func() error { return s.s.SetSecret(name, value) })
 }
 
 // DeleteSecret removes a secret from the keychain.
-func (s *Settings) DeleteSecret(_ context.Context, name string) error {
+func (s *Settings) DeleteSecret(name string) error {
 	return s.do(func() error { return s.s.DeleteSecret(name) })
 }
 
 // TrustSecrets lets the project's current place read the keychain secrets
 // stored for it elsewhere, as after a move or copy. Ask the user first.
-func (s *Settings) TrustSecrets(_ context.Context) error {
+func (s *Settings) TrustSecrets() error {
 	return s.do(s.s.TrustSecrets)
 }
 

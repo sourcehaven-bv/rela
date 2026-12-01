@@ -2,8 +2,9 @@ package github.com/Sourcehaven-BV/rela/pkg/relaapp
 
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.AISettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.CommandEnv() []string
-type github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection = github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection struct{Name string "json:\"name\""; State string "json:\"state\""}
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrClosed error
+var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrDrainTimeout error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrInUse error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrKeychainNotFound error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNeedsSetup error
@@ -18,13 +19,13 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p *github.co
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).NeedsSetup() bool
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Notices(ctx context.Context, sink github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Opened() string
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).QuickEntry() (accel string, ok bool)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Root() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Schema() github.com/Sourcehaven-BV/rela/pkg/uihost.SchemaSummary
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Settings(ctx context.Context) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Spaces(ctx context.Context) ([]github.com/Sourcehaven-BV/rela/pkg/relaapp.Space, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Start(ctx context.Context) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Stop()
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).UIConfig() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).WriteSetup(ctx context.Context, appName string) error
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}
@@ -32,15 +33,15 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink interface{Badge(count
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.OpenLocal(_ context.Context, path string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject, error)
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.PrepareProcess() error
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject; s *github.com/Sourcehaven-BV/rela/internal/localproject.Settings}
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteSecret(_ context.Context, name string) error
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteSecret(name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteToken(ctx context.Context, name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SaveFile(ctx context.Context, file github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile, content string) (reopen bool, err error)
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SetSecret(_ context.Context, name string, value string) error
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SetSecret(name string, value string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SetToken(ctx context.Context, name string, input string) error
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).TrustSecrets(_ context.Context) error
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).TrustSecrets() error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).View(ctx context.Context) (github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile int
-type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView = github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView struct{Secrets []string "json:\"secrets\""; FileSecrets []string "json:\"file_secrets\""; AI string "json:\"ai\""; Mail string "json:\"mail\""; Untrusted bool "json:\"untrusted\""; Connections []github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection "json:\"connections\""; ConnectionsError string "json:\"connections_error,omitempty\""}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Space struct{ID string; Label string}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.WithKeychain(kc github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain) github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption
 
@@ -313,8 +314,6 @@ type github.com/Sourcehaven-BV/rela/internal/ingestspec.Mapping struct{Find *git
 	func (github.com/Sourcehaven-BV/rela/internal/ingestspec.Mapping).Templates(visit func(path string, tmpl string))
 	func (github.com/Sourcehaven-BV/rela/internal/ingestspec.Mapping).Validate(meta *github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel) []string
 type github.com/Sourcehaven-BV/rela/internal/ingestspec.Step struct{AppendSection *github.com/Sourcehaven-BV/rela/internal/ingestspec.AppendSection "yaml:\"append_section,omitempty\" json:\"append_section,omitempty\""; Set map[string]string "yaml:\"set,omitempty\" json:\"set,omitempty\""}
-type github.com/Sourcehaven-BV/rela/internal/localproject.Connection struct{Name string "json:\"name\""; State string "json:\"state\""}
-type github.com/Sourcehaven-BV/rela/internal/localproject.View struct{Secrets []string "json:\"secrets\""; FileSecrets []string "json:\"file_secrets\""; AI string "json:\"ai\""; Mail string "json:\"mail\""; Untrusted bool "json:\"untrusted\""; Connections []github.com/Sourcehaven-BV/rela/internal/localproject.Connection "json:\"connections\""; ConnectionsError string "json:\"connections_error,omitempty\""}
 type github.com/Sourcehaven-BV/rela/internal/metamodel.ACLBypass string
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.ACLBypass).AllowsRead() bool
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.ACLBypass).AllowsWrite() bool

@@ -8,14 +8,15 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/internal/desktopnotify"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
-	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// drainTimeout bounds how long Close waits for requests in flight.
-const drainTimeout = 5 * time.Second
+// drainTimeout bounds how long Close and WriteSetup wait for requests in
+// flight. Tests shorten it.
+var drainTimeout = 5 * time.Second
 
 // LocalOption configures [OpenLocal].
 type LocalOption func(*localOptions)
@@ -101,9 +102,23 @@ func (l *LocalProject) NeedsSetup() bool { return l.p.NeedsSetup() }
 // Schema summarizes the project's schema, for a setup screen.
 func (l *LocalProject) Schema() uihost.SchemaSummary { return l.p.Schema() }
 
-// UIConfig is the loaded data-entry.yaml; nil while the project needs
-// setup.
-func (l *LocalProject) UIConfig() *uiconf.Config { return l.p.UIConfig() }
+// QuickEntry is the desktop hotkey of the project's quick entry form, and
+// whether the project declares one. It is false while the project needs
+// setup or its data-entry.yaml cannot be read.
+func (l *LocalProject) QuickEntry() (accel string, ok bool) {
+	cfg := l.p.UIConfig()
+	if cfg == nil {
+		return "", false
+	}
+	ui, err := uiconfig.Of(cfg)
+	if err != nil {
+		slog.Warn("quick entry: reading the UI configuration", "project", l.p.Opened(), "error", err)
+	}
+	if ui.QuickEntry == nil {
+		return "", false
+	}
+	return ui.QuickEntry.Accelerator(), true
+}
 
 // enter admits one operation unless the project is closed. The caller runs
 // the returned release when the operation ends; Close waits for it.
@@ -190,7 +205,8 @@ func (h *localHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 // Start starts the background work: the scheduler, lease watcher, realtime
 // and flow workers, and the channel follower. It runs until ctx ends,
-// [LocalProject.Stop] or Close. Starting a running project does nothing.
+// [LocalProject.Stop] or Close. Starting a running project does nothing;
+// starting one whose earlier ctx ended starts it again.
 func (l *LocalProject) Start(ctx context.Context) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
@@ -201,7 +217,13 @@ func (l *LocalProject) Start(ctx context.Context) error {
 		return ErrNeedsSetup
 	}
 	if l.bgDone != nil {
-		return nil
+		select {
+		case <-l.bgDone:
+			l.bgStop()
+			l.bgStop, l.bgDone = nil, nil
+		default:
+			return nil
+		}
 	}
 	runCtx, cancel := context.WithCancel(ctx)
 	unlink := context.AfterFunc(l.base, cancel) //nolint:contextcheck // also stops when the project closes
@@ -284,7 +306,8 @@ func (l *LocalProject) Notices(ctx context.Context, sink NoticeSink) error {
 // WriteSetup writes a data-entry.yaml generated from the schema, named
 // appName: into the document, or into the project folder. The project is
 // spent afterwards: every call returns [ErrClosed], and the caller opens
-// the project again.
+// the project again. It returns [ErrDrainTimeout], writing nothing, when
+// requests outlive the drain timeout.
 func (l *LocalProject) WriteSetup(ctx context.Context, appName string) error {
 	l.mu.Lock()
 	if l.closed {
@@ -298,13 +321,17 @@ func (l *LocalProject) WriteSetup(ctx context.Context, appName string) error {
 	l.closed, l.spent = true, true
 	l.mu.Unlock()
 	l.cancel()
-	l.inflight.Wait()
+	if !waitTimeout(&l.inflight, drainTimeout) {
+		return ErrDrainTimeout
+	}
 	return l.p.WriteSetup(ctx, appName)
 }
 
 // Close stops the background work and the notices, waits a bounded time
-// for requests in flight, and closes the project. Later calls return the
-// first result.
+// for requests in flight, and closes the project. When requests outlive
+// the wait it leaves the project open and returns [ErrDrainTimeout]: a
+// leak is safer than closing services under a running request. Later calls
+// return the first result.
 func (l *LocalProject) Close() error {
 	l.closeOnce.Do(func() {
 		l.mu.Lock()
@@ -315,7 +342,9 @@ func (l *LocalProject) Close() error {
 		l.Stop()
 		l.tasks.Wait()
 		if !waitTimeout(&l.inflight, drainTimeout) {
-			slog.Warn("relaapp: requests still running at close", "project", l.p.Opened())
+			slog.Warn("relaapp: requests still running at close; project left open", "project", l.p.Opened())
+			l.closeErr = ErrDrainTimeout
+			return
 		}
 		if !spent {
 			l.closeErr = l.p.Close()

@@ -42,21 +42,20 @@ type Settings struct {
 }
 
 // View is what the settings window shows: names and states, never values.
-// It is the wire shape of relaapp.SettingsView.
 type View struct {
-	Secrets          []string     `json:"secrets"`
-	FileSecrets      []string     `json:"file_secrets"`
-	AI               string       `json:"ai"`
-	Mail             string       `json:"mail"`
-	Untrusted        bool         `json:"untrusted"`
-	Connections      []Connection `json:"connections"`
-	ConnectionsError string       `json:"connections_error,omitempty"`
+	Secrets          []string
+	FileSecrets      []string
+	AI               string
+	Mail             string
+	Untrusted        bool
+	Connections      []Connection
+	ConnectionsError string
 }
 
 // Connection is one connections.yaml entry and the state of its token.
 type Connection struct {
-	Name  string `json:"name"`
-	State string `json:"state"`
+	Name  string
+	State string
 }
 
 // Settings returns the settings of the project.
