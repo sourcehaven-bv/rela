@@ -13,7 +13,7 @@ import (
 )
 
 // PolicyReader is the policy-enforcing [Reader]: row-gate first, then
-// field-redact a copy. Semantics are hoisted from dataentry's
+// field-redact a copy. Semantics are hoisted from httpapi's
 // visibleReader/copyVisibleProperties (TKT-N26KLB). Its single-entity read
 // is the [Resolver] it holds, built from the same gate and redactor, so the
 // list half and the single-entity half cannot disagree about policy.

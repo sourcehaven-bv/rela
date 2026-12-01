@@ -1,4 +1,4 @@
-# dataentry — rules for new code
+# httpapi — rules for new code
 
 The data-entry web app (Go API + Vue 3 SPA in `frontend/`). Two rule sets
 apply here: the write-validation policy, and the `_actions` affordance
@@ -189,6 +189,12 @@ Two kinds, discriminated by `DocumentConfig.IsStandalone()` (empty
   are `data-entry.yaml` keys — see "The configuration is not a secret; the data
   is" in the root AGENTS.md), and an opaque denial is unsupportable at scale.
   The uniform 404 is for **entity ids**, where existence genuinely is secret.
+- **`/_config` is a UI route** (TKT-YW5N8WQ). `internal/dataentry` serves
+  it: httpapi builds the API part through `UIHost.Config`, and the UI adds the
+  keys it owns (`quick_entry`, `app.about`), which `internal/dataentry/uiconfig`
+  parses and checks. A headless build answers 404. A new key only the SPA
+  reads belongs in uiconfig, with its raw block kept as a
+  `dataentryconfig.UISection`.
 - **Do NOT filter `/_config` per principal.** It serves the navigation tree
   verbatim ("The configuration is not a secret; the data is"); an earlier draft
   of TKT-M1AX6P filtered it and that was reverted — don't reintroduce it. The
@@ -290,11 +296,12 @@ User-authored apps served in a sandboxed iframe. An app is a **folder**
   `whenReady`/`isReady` to `appSDKMethods` — they're local SDK helpers, not host
   calls.
 - **Optional markdown editor: `<rela-editor>` from the reserved
-  `/_apps/<id>/_rela-editor.js`** (`appEditorSource()`), with its stylesheet at
-  `/_apps/<id>/_rela-editor.css` (`appEditorCSSSource()`). A FILE, not an inline
+  `/_apps/<id>/_rela-editor.js`**, with its stylesheet at
+  `/_apps/<id>/_rela-editor.css`. The bytes come from `UI.EditorBundle`
+  (`WithUI`); an API-only router answers 404. A FILE, not an inline
   `<style>`: the app CSP has no `'unsafe-inline'`, so an injected style element
   is blocked outright and the editor renders completely unstyled. Both are
-  embedded from `app_editor_dist/` — a **build artifact** produced by
+  embedded from `internal/dataentry/app_editor_dist/` — a **build artifact** produced by
   `frontend/vite.editor.config.ts` (`npm run build` runs it), gitignored like
   `static/v2`, with a committed `.gitkeep` so the glob embed compiles on a clean
   checkout; `TestAppEditorBundleEmbedded` skips when unbuilt and asserts the
@@ -349,7 +356,9 @@ User-authored apps served in a sandboxed iframe. An app is a **folder**
 
 The operator's `custom/` project directory, served at `/_custom/<path>`.
 `custom.css` / `custom.js` there are referenced from the SPA shell; every other
-file (fonts, logos, images) is served as-is. Rules for new code:
+file (fonts, logos, images) is served as-is. The code lives in
+`internal/dataentry` (`custom.go`), which mounts it through `WithUI`. Rules for
+new code:
 
 - **The SPA shell rewrite is the ONE server-side HTML rewrite in this codebase,
   and it is deliberately scoped to rela's own shell.** The `apps/` rule below

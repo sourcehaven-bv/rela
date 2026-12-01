@@ -1,7 +1,6 @@
-// Package dataentry provides a config-driven data entry web application
-// built on top of rela's metamodel system. It reads a data-entry.yaml config
-// file alongside a rela project and serves an interactive UI for CRUD operations
-// on entities stored as markdown files.
+// Package httpapi is rela's HTTP API (/api/v1, events, remote MCP), driven
+// by the metamodel and a project's data-entry.yaml. The data-entry web UI
+// lives in internal/dataentry and plugs in through [WithUI].
 //
 // Configuration types and validation logic live in the dataentryconfig package
 // so that the CLI can validate configs without importing the full web layer.

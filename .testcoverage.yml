@@ -140,6 +140,10 @@ override:
     threshold: 65
   - path: ^internal/httpapi$
     threshold: 55
+  - path: ^internal/dataentry$
+    threshold: 80
+  - path: ^internal/dataentry/uiconfig$
+    threshold: 85 # the UI keys of data-entry.yaml: decode, checks, served links
   - path: ^internal/dataentryconfig$
     threshold: 70
   - path: ^internal/ingest$

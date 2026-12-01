@@ -22,7 +22,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
 )
 
-// storeWatcher is the optional capability dataentry needs from a
+// storeWatcher is the optional capability httpapi needs from a
 // store to drive live-reload of entity/relation files. fsstore
 // satisfies it; in-memory backends don't. Defined here at the
 // consumer per AGENTS.md "interfaces at the call site".

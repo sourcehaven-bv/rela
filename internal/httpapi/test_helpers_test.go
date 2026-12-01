@@ -235,9 +235,6 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 	// a nil closure that panicked on the first request through the view
 	// surface. Sharing the constructor makes that class of drift unavailable.
 	app.views = newViewsHandler(app, svc.Store(), app.logo)
-	// appearanceHandler mirrors production wiring (see NewApp): built after
-	// the logo/palette/settings services and viewReader it captures.
-	app.appearance = newAppearanceHandler(app)
 	// queryService mirrors production wiring (see NewApp). Its searcher and
 	// affordance handles are closures, so the rebinds tests perform after this
 	// point (rebindVisibleSearcher, app.affordances = ...) are picked up.
@@ -464,9 +461,31 @@ func doRequest(t *testing.T, app *App, method, path string) *httptest.ResponseRe
 	t.Helper()
 	r := httptest.NewRequest(method, path, http.NoBody)
 	w := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(w, r)
+	uiRouter(app).ServeHTTP(w, r)
 	return w
 }
+
+// uiRouter is app's router with the UI routes httpapi builds mounted, as the
+// full build mounts them. It serves no shell: a non-API path answers 404.
+func uiRouter(app *App) http.Handler {
+	return app.NewRouter(WithUI(func(h UIHost) UI { return routesUI{host: h} }))
+}
+
+// routesUI is a UI that serves only the host's API routes and the API part
+// of `_config`.
+type routesUI struct{ host UIHost }
+
+func (routesUI) Mount(*http.ServeMux) {}
+func (u routesUI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_config", func(w http.ResponseWriter, r *http.Request) {
+		writeV1JSON(w, http.StatusOK, u.host.Config(r, u.host.State()))
+	})
+	for _, r := range u.host.Routes {
+		mux.Handle(r.Pattern, r.Handler)
+	}
+}
+func (routesUI) Root() http.Handler             { return http.NotFoundHandler() }
+func (routesUI) EditorBundle() (js, css []byte) { return nil, nil }
 
 // testFeed returns an unstarted change feed, as NewApp builds one.
 // testLiveHub is the live-view hub NewApp would build for app.

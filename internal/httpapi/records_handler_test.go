@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -255,4 +256,26 @@ func TestRecordsHandler_ChangeRow(t *testing.T) {
 			require.Equal(t, tc.want, rec.Code, rec.Body.String())
 		})
 	}
+}
+
+func TestRecordsHandler_Batch(t *testing.T) {
+	h := newRecordsHandlerT(t)
+	require.Equal(t, http.StatusCreated, serveRecords(h, http.MethodPost, recordsPath+"/posting", balancedT1).Code)
+
+	rec := serveRecords(h, http.MethodGet, recordsPath+"/posting/_batch?owner=ACC-1&owner=ACC-2&owner=HIDDEN"+
+		"&from=2026-03-01T00:00:00Z&to=2026-03-02T00:00:00Z", "")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	var body records.BatchResult
+	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &body))
+	require.Len(t, body.Records, 2)
+
+	require.Equal(t, http.StatusBadRequest, serveRecords(h, http.MethodGet, recordsPath+"/posting/_batch", "").Code)
+	var tooMany strings.Builder
+	for i := range records.MaxBatchOwners + 1 {
+		tooMany.WriteString("&owner=X" + strconv.Itoa(i))
+	}
+	require.Equal(t, http.StatusBadRequest,
+		serveRecords(h, http.MethodGet, recordsPath+"/posting/_batch?"+tooMany.String()[1:], "").Code)
+	require.Equal(t, http.StatusMethodNotAllowed,
+		serveRecords(h, http.MethodPost, recordsPath+"/posting/_batch?owner=ACC-1", "").Code)
 }

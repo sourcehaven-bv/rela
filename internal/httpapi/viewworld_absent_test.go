@@ -95,7 +95,7 @@ func viewRecord(t *testing.T, app *App, path string) *httptest.ResponseRecorder 
 	t.Helper()
 	req := httptest.NewRequest(http.MethodGet, path, http.NoBody)
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, req)
+	uiRouter(app).ServeHTTP(rec, req)
 	return rec
 }
 

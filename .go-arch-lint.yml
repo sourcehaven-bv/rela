@@ -57,6 +57,12 @@ components:
 
   # Web / UI layer
   httpapi:        { in: internal/httpapi }
+  # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
+  # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
+  dataentry:        { in: internal/dataentry }
+  # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
+  # registers their check with dataentryconfig; httpapi never imports it.
+  dataentryuiconfig: { in: internal/dataentry/uiconfig }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -530,6 +536,7 @@ deps:
       - config
       - configedit
       - httpapi
+      - dataentry
       - dataentrywire
       - datamigration
       - jwtauth
@@ -556,6 +563,8 @@ deps:
   cmdDesktop:
     mayDependOn:
       - acl
+      # uiconfig.Of: the quick entry hotkey.
+      - dataentryuiconfig
       # ai, mail: the settings window checks ai.yaml and mail.yaml parse
       # before storing them.
       - ai
@@ -565,6 +574,7 @@ deps:
       # confinement opt-out) at startup, like the server and CLI.
       - cmdexec
       - httpapi
+      - dataentry
       - config
       - dataentrywire
       # fsimport.Report: the import dialog lists the problems it found.
@@ -608,6 +618,8 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
+      - dataentryuiconfig
       - acl
       # `rela flow validate` lists the flows.yaml hooks: problems.
       - savehook
@@ -732,6 +744,22 @@ deps:
     mayDependOn:
       - actionproposal
       - dataentryconfig
+  # dataentry: the web UI over the API. The edge is one-way: httpapi must
+  # never list dataentry, so the API builds and ships without the SPA.
+  dataentry:
+    mayDependOn:
+      - httpapi
+      - dataentryconfig
+      - dataentryuiconfig
+      # v1.Config: `_config` adds the UI keys to the API part.
+      - apiwire
+      # project.CustomDir: where the operator's custom/ files live.
+      - project
+      # acl.PermSettingsEdit names the permission a refused settings save
+      # needs (TKT-9A12WUZ); the check itself is httpapi's.
+      - acl
+      # The settings page lists the schema's types, properties and relations.
+      - metamodel
   httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.
@@ -937,7 +965,7 @@ deps:
       - attachment
       - audit
       # comments: the comment tools (TKT-QIQO1W) speak its View/AddInput/
-      # OpError types; the gates themselves stay in dataentry.
+      # OpError types; the gates themselves stay in httpapi.
       - comments
       - config
       - dataentryconfig
@@ -1280,6 +1308,9 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
+  dataentryuiconfig:
+    mayDependOn:
+      - dataentryconfig
   projectsetup:
     mayDependOn:
       - conditionlint
@@ -1717,6 +1748,7 @@ deps:
       # cmdexec: Environ for the `cp -r` fixture copy.
       - cmdexec
       - httpapi
+      - dataentry
       - docs
       - principal
       - script

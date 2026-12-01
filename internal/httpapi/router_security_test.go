@@ -34,7 +34,7 @@ func sendSameOrigin(t *testing.T, h http.Handler, method, path string) *httptest
 
 func TestSecuredRouter_RejectsCrossOriginAPI(t *testing.T) {
 	app := newSecuredTestApp(t)
-	h := app.NewRouter()
+	h := uiRouter(app)
 
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/_config", http.NoBody)
 	r.Host = "127.0.0.1:8080"
@@ -52,7 +52,7 @@ func TestSecuredRouter_RejectsCrossOriginAPI(t *testing.T) {
 
 func TestSecuredRouter_RejectsHostSpoof(t *testing.T) {
 	app := newSecuredTestApp(t)
-	h := app.NewRouter()
+	h := uiRouter(app)
 
 	r := httptest.NewRequest(http.MethodGet, "/api/v1/_config", http.NoBody)
 	r.Host = "evil.example"
@@ -70,7 +70,7 @@ func TestSecuredRouter_RejectsHostSpoof(t *testing.T) {
 
 func TestSecuredRouter_AllowsSameOriginAPI(t *testing.T) {
 	app := newSecuredTestApp(t)
-	h := app.NewRouter()
+	h := uiRouter(app)
 
 	w := sendSameOrigin(t, h, http.MethodGet, "/api/v1/_config")
 	if w.Code != http.StatusOK {
@@ -83,7 +83,7 @@ func TestSecuredRouter_StaticFilesBypassOriginCheck(t *testing.T) {
 	// sensitive) so the SPA can still load resources via asset URLs that may
 	// pass through proxies or absolute origins.
 	app := newSecuredTestApp(t)
-	h := app.NewRouter()
+	h := app.NewRouter(withStubUI())
 
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)
 	r.Host = "127.0.0.1:8080"

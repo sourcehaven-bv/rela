@@ -3,6 +3,7 @@ package httpapi
 import (
 	"bytes"
 	"context"
+	"net/http"
 	"net/http/httptest"
 	"os"
 	"os/exec"
@@ -23,11 +24,30 @@ import (
 // Skipped when restish is not installed, except in CI, which sets
 // RELA_TEST_RESTISH=1 after installing a pinned release so a missing binary
 // fails instead of passing vacuously.
-// stubSPA stands in for the frontend build, which the CI Test job does not
-// produce. restish reads the root's Link header only on a 2xx, and production
-// refuses to start without the build (CheckEmbeddedSPA), so a root that
-// answers 200 is the real precondition.
-var stubSPA = fstest.MapFS{"index.html": {Data: []byte("<!doctype html><html><head></head><body></body></html>")}}
+// stubUI stands in for the web UI, whose frontend build the CI Test job does
+// not run. Without it `/` answers the headless pointer, which restish also
+// accepts, but the stub keeps the test on the full-build path. It serves the
+// host's API routes, as the real UI does.
+type stubUI struct{ routes []APIRoute }
+
+func (stubUI) Mount(mux *http.ServeMux) {
+	mux.Handle("/static/", http.StripPrefix("/static/", http.FileServerFS(fstest.MapFS{
+		"favicon.svg": {Data: []byte("<svg/>")},
+	})))
+}
+func (stubUI) Root() http.Handler {
+	return http.FileServerFS(fstest.MapFS{
+		"index.html": {Data: []byte("<!doctype html><html><head></head><body></body></html>")},
+	})
+}
+func (u stubUI) MountAPI(mux *http.ServeMux) {
+	for _, r := range u.routes {
+		mux.Handle(r.Pattern, r.Handler)
+	}
+}
+func (stubUI) EditorBundle() (js, css []byte) { return nil, nil }
+
+func withStubUI() RouterOption { return WithUI(func(h UIHost) UI { return stubUI{routes: h.Routes} }) }
 
 func TestRestish_DiscoversSpecAndRoundTripsAttachment(t *testing.T) {
 	bin, err := exec.LookPath("restish")
@@ -40,7 +60,7 @@ func TestRestish_DiscoversSpecAndRoundTripsAttachment(t *testing.T) {
 
 	app := newTestAppV1(t)
 	seedEntity(app, &entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "T1"}})
-	srv := httptest.NewServer(app.NewRouter(withSPAFS(stubSPA)))
+	srv := httptest.NewServer(app.NewRouter(withStubUI()))
 	t.Cleanup(srv.Close)
 
 	// Keep restish's config and spec cache out of the developer's home.

@@ -92,7 +92,7 @@ type appInfo struct {
 // id that contains an index.html. It reads each index.html to extract
 // metadata, so the returned list is populated for the sidebar. A missing apps/
 // directory yields an empty list, not an error.
-func scanApps(ctx context.Context, files projectAssets) ([]appInfo, error) {
+func scanApps(ctx context.Context, files ProjectAssets) ([]appInfo, error) {
 	ids, err := files.Dirs(ctx, appsDir)
 	if err != nil {
 		return nil, fmt.Errorf("cannot list %s directory", appsDir)
@@ -120,7 +120,7 @@ func scanApps(ctx context.Context, files projectAssets) ([]appInfo, error) {
 }
 
 // appExists reports whether apps/<id>/index.html exists (id pre-validated).
-func appExists(ctx context.Context, files projectAssets, id string) bool {
+func appExists(ctx context.Context, files ProjectAssets, id string) bool {
 	_, err := openAppEntry(ctx, files, id, appIndexFile)
 	return err == nil
 }
@@ -131,7 +131,7 @@ func appExists(ctx context.Context, files projectAssets, id string) bool {
 // os.Root, so a symlink in one app cannot reach another app or the project.
 // Returns the bytes, or an error for missing/oversize/escaping entries; the
 // size is checked before reading.
-func openAppEntry(ctx context.Context, files projectAssets, id, entry string) ([]byte, error) {
+func openAppEntry(ctx context.Context, files ProjectAssets, id, entry string) ([]byte, error) {
 	if id == "" || !dataentryconfig.ValidAppID(id) {
 		return nil, fmt.Errorf("invalid app id: %q", id)
 	}
@@ -197,11 +197,11 @@ var appContentTypes = map[string]string{
 	".map":   "application/json",
 }
 
-// appEntryContentType returns the Content-Type for an app entry by extension,
+// AppEntryContentType returns the Content-Type for an app or custom/ entry by extension,
 // from a fixed allow-map (deterministic across deploys). Unknown extensions get
 // application/octet-stream — the browser won't execute or render them, which is
 // the safe default under nosniff.
-func appEntryContentType(entry string) string {
+func AppEntryContentType(entry string) string {
 	if ct, ok := appContentTypes[strings.ToLower(path.Ext(entry))]; ok {
 		return ct
 	}
@@ -285,4 +285,15 @@ func findFirstElementByAtom(n *nethtml.Node, a atom.Atom) *nethtml.Node {
 		}
 	}
 	return nil
+}
+
+// ProjectAssets reads the operator's custom/ and apps/ files. Declared here,
+// at the consumer: config.Loader plus the optional [config.Stater] and
+// [config.DirLister] capabilities, which [NewApp] requires of its loader.
+// Exported because [UIHost] hands it to the web UI.
+type ProjectAssets interface {
+	Load(ctx context.Context, name string) ([]byte, error)
+	Open(ctx context.Context, name string) (fs.File, error)
+	Stat(ctx context.Context, name string) (fs.FileInfo, error)
+	Dirs(ctx context.Context, dir string) ([]string, error)
 }

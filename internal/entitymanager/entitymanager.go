@@ -25,7 +25,7 @@
 // to say so in its own interface. attachment.Stamper (1) is the exception:
 // the file-property write it needs is held by [Attachments], not *Manager.
 //
-// A composition root that DISTRIBUTES the manager to sub-handlers (dataentry's
+// A composition root that DISTRIBUTES the manager to sub-handlers (httpapi's
 // NewApp) takes the concrete *Manager rather than a narrowed value, so each
 // handler narrows at its own field. Otherwise the root would have to hold the
 // union of every child's needs — the same "wide because it is a distributor"

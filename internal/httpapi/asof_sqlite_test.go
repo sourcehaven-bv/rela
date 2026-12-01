@@ -68,7 +68,7 @@ func getAsOf(t *testing.T, app *App, method, path string, at time.Time) *httptes
 	t.Helper()
 	target := path + "?" + url.Values{AsOfParam: {at.Format(time.RFC3339Nano)}}.Encode()
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(method, target, http.NoBody))
+	uiRouter(app).ServeHTTP(rec, httptest.NewRequest(method, target, http.NoBody))
 	return rec
 }
 
@@ -92,7 +92,7 @@ func TestAsOf_SQLite_ListReadsTheInstant(t *testing.T) {
 
 	// Without the instant the list is today's.
 	live := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/tickets", http.NoBody))
+	uiRouter(app).ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/tickets", http.NoBody))
 	require.Equal(t, http.StatusOK, live.Code)
 	require.Contains(t, live.Body.String(), "TKT-2")
 	require.Contains(t, live.Body.String(), "New")
@@ -141,7 +141,7 @@ func TestAsOf_SQLite_SearchReadsTheInstant(t *testing.T) {
 		t.Helper()
 		target := "/api/v1/_search?" + url.Values{"q": {q}, AsOfParam: {at.Format(time.RFC3339Nano)}}.Encode()
 		rec := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		return rec.Body.String()
 	}
@@ -150,7 +150,7 @@ func TestAsOf_SQLite_SearchReadsTheInstant(t *testing.T) {
 	require.NotContains(t, search("later"), "TKT-2", "TKT-2 did not exist at the instant")
 
 	live := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/_search?q=new", http.NoBody))
+	uiRouter(app).ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/_search?q=new", http.NoBody))
 	require.Contains(t, live.Body.String(), "TKT-1", "today the title is New")
 }
 
@@ -188,7 +188,7 @@ print("GUARD: " .. tostring(ok) .. " " .. tostring(err))
 		OpenAPIGen: s.OpenAPIGen})
 
 	live := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/_documents/raw/TKT-1", http.NoBody))
+	uiRouter(app).ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/_documents/raw/TKT-1", http.NoBody))
 	if live.Code == http.StatusOK {
 		require.Contains(t, live.Body.String(), "New")
 	}
@@ -223,7 +223,7 @@ func TestAsOf_SQLite_DashboardCardCountsTheInstant(t *testing.T) {
 	count := func(path string) int {
 		t.Helper()
 		rec := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		var v struct {
 			Total int `json:"total"`
@@ -279,14 +279,14 @@ assignments:
 	asAlice := func(path string) *httptest.ResponseRecorder {
 		target := path + "?" + url.Values{AsOfParam: {at.Format(time.RFC3339Nano)}}.Encode()
 		rec := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 		return rec
 	}
 
 	search := func() *httptest.ResponseRecorder {
 		target := "/api/v1/_search?" + url.Values{"q": {"Owned"}, AsOfParam: {at.Format(time.RFC3339Nano)}}.Encode()
 		rec := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 		return rec
 	}
 
@@ -342,7 +342,7 @@ func TestAsOf_SQLite_RelationConditionedFieldFailsClosed(t *testing.T) {
 	t.Setenv(envDataEntryUser, "alice")
 	get := func(path string, q url.Values) *httptest.ResponseRecorder {
 		rec := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?"+q.Encode(), http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path+"?"+q.Encode(), http.NoBody))
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		return rec
 	}
@@ -381,7 +381,7 @@ func TestAsOf_SQLite_NeedsHistoryRead(t *testing.T) {
 	for _, path := range []string{"/api/v1/tickets", "/api/v1/tickets/TKT-1", "/api/v1/_search"} {
 		rec := httptest.NewRecorder()
 		target := path + "?" + url.Values{AsOfParam: {time.Now().Format(time.RFC3339Nano)}}.Encode()
-		app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
+		uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 		require.Equal(t, http.StatusForbidden, rec.Code, path)
 		require.Contains(t, rec.Body.String(), "history:read", path)
 	}
@@ -405,7 +405,7 @@ func TestAsOf_SQLite_NoLeasesInThePast(t *testing.T) {
 	installLeases(app, heldLeases{})
 
 	live := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/tickets/TKT-1", http.NoBody))
+	uiRouter(app).ServeHTTP(live, httptest.NewRequest(http.MethodGet, "/api/v1/tickets/TKT-1", http.NoBody))
 	require.Equal(t, http.StatusOK, live.Code, live.Body.String())
 	require.Contains(t, live.Body.String(), `"_lease"`, "a live read shows the lease")
 
@@ -448,7 +448,7 @@ func TestAsOf_SQLite_GanttDrillFollowsThePastHierarchy(t *testing.T) {
 
 	target := "/api/v1/_gantts/plan?" + url.Values{"root": {"PRJ-A"}, AsOfParam: {at.Format(time.RFC3339Nano)}}.Encode()
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
+	uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, target, http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Contains(t, rec.Body.String(), "PRJ-B", "contained at the instant")
 	require.NotContains(t, rec.Body.String(), "PRJ-C", "moved in since")

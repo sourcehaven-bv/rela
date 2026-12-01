@@ -63,3 +63,35 @@ func TestAggregateQueryBudget(t *testing.T) {
 		require.EqualValues(t, 1, cdb.queries.Load(), "field %q", field)
 	}
 }
+
+// TestOwnerSetQueryBudget pins the cost of a batch read: one statement per
+// page, however many owners the set names.
+func TestOwnerSetQueryBudget(t *testing.T) {
+	ctx := context.Background()
+	db, err := sqlitedb.Open(ctx, sqlitedb.Options{Path: filepath.Join(t.TempDir(), "rela.db")})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	h, err := sqliteexec.New(db.DB())
+	require.NoError(t, err)
+	cdb := &countingDB{DB: h}
+	s, err := sqlrecords.New(cdb, "test")
+	require.NoError(t, err)
+
+	var rows []records.Record
+	var owners []string
+	for i := range 100 {
+		owner := "O" + strconv.Itoa(i)
+		owners = append(owners, owner)
+		for j := range 3 {
+			rows = append(rows, recordstest.Row(owner+"-"+strconv.Itoa(j), "meter", owner,
+				time.Duration(j)*time.Hour, nil))
+		}
+	}
+	require.NoError(t, s.Append(ctx, records.AppendRequest{Records: rows}))
+
+	cdb.queries.Store(0)
+	page, err := s.List(ctx, records.ListQuery{Type: "meter", Owners: owners, Limit: records.MaxPage})
+	require.NoError(t, err)
+	require.Len(t, page.Records, 300)
+	require.EqualValues(t, 1, cdb.queries.Load())
+}

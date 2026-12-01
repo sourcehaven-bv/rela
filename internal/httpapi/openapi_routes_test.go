@@ -223,7 +223,7 @@ func TestOpenAPI_SpecNamesTheJWTHeader(t *testing.T) {
 // root (TKT-XO9LQB): restish given only the origin follows it to the spec,
 // and reads it only from a 2xx. Other routes and methods do not carry it.
 func TestOpenAPI_RootLinksToSpec(t *testing.T) {
-	router := newTestAppV1(t).NewRouter(withSPAFS(stubSPA))
+	router := newTestAppV1(t).NewRouter(withStubUI())
 	const link = `</api/v1/_openapi.json>; rel="service-desc"`
 	for _, tc := range []struct {
 		method, path, want string

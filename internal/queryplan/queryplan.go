@@ -307,7 +307,7 @@ func listShapes(cfg *dataentryconfig.Config, meta *metamodel.Metamodel) []dataen
 // staticQuery is one operator-declared query and, for a next-action source,
 // the condition that is pushed down beside it at runtime. The two are ANDed
 // by the store, so they share ONE composite index — the same shape the
-// runtime pushdown (dataentry's executeQuery with the condition prefilters
+// runtime pushdown (httpapi's executeQuery with the condition prefilters
 // appended) actually probes.
 type staticQuery struct{ query, condition string }
 

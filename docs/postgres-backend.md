@@ -31,6 +31,10 @@ MCP endpoint, and nothing else:
 - Custom apps no longer get the built-in editor, so `_rela-editor.js` and
   `_rela-editor.css` answer 404.
 - Co-editing is off, and operator assets under `/_custom/` are not served.
+- The API routes only the web UI calls answer 404: `_sidebar`, `_sidepanel/`,
+  `_nav_status`, `_nav_items`, `_page_status`, `_dashboard`,
+  `_dashboard/card`, `_settings`, `_palette` and `_theme/` (logo, export and
+  import). The OpenAPI document does not list them.
 
 Use it when clients reach rela only through the API or MCP, or when you host
 a UI elsewhere. It ships in its own archive,

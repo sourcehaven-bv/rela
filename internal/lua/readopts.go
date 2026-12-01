@@ -29,7 +29,7 @@ import (
 // trips. Do not "harmonize" the two without re-deriving why.
 //
 // A var, not a const, so tests can lower it without seeding thousands of rows
-// (same rationale as dataentry's listExportCap).
+// (same rationale as httpapi's listExportCap).
 var maxReadLimit = 2000
 
 // initialRowCapacity pre-sizes a read binding's result slice. Capped well

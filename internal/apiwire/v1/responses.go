@@ -913,7 +913,7 @@ type CustomType struct {
 // It mirrors the top-level keys of data-entry.yaml, so a new key raises the
 // pin by one; `sankeys` and `builtins` (TKT-JEAR2UA) are the most recent.
 //
-//plimsoll:max-fields=24
+//plimsoll:max-fields=25
 type Config struct {
 	App AppConfig `json:"app"`
 	// AboutDescription is the deployment description shown by the SPA's global
@@ -936,6 +936,7 @@ type Config struct {
 	Calendars   map[string]dataentryconfig.Calendar            `json:"calendars,omitempty"`
 	Gantts      map[string]dataentryconfig.Gantt               `json:"gantts,omitempty"`
 	Sankeys     map[string]dataentryconfig.Sankey              `json:"sankeys,omitempty"`
+	Grids       map[string]dataentryconfig.Grid                `json:"grids,omitempty"`
 	Dashboard   *dataentryconfig.DashboardConfig               `json:"dashboard,omitempty"`
 	Dashboards  map[string]dataentryconfig.DashboardConfig     `json:"dashboards,omitempty"`
 	Actions     map[string]dataentryconfig.Action              `json:"actions,omitempty"`
@@ -1043,7 +1044,15 @@ type AppConfig struct {
 	// QuickEntry is the top-level data-entry.yaml `quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
 	// not one view, and it keeps Config at its field pin.
-	QuickEntry *dataentryconfig.QuickEntry `json:"quick_entry,omitempty"`
+	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`
+}
+
+// QuickEntry is [AppConfig.QuickEntry]: the form a quick capture opens, an
+// optional list whose `assign:` fills its defaults, and the desktop hotkey.
+type QuickEntry struct {
+	Form     string `json:"form"`
+	List     string `json:"list,omitempty"`
+	Shortcut string `json:"shortcut,omitempty"`
 }
 
 // AppAbout is [AppConfig.About].

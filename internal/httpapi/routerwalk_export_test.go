@@ -1,10 +1,10 @@
 package httpapi
 
-// This file exports test internals to package dataentry_test, the way an
+// This file exports test internals to package httpapi_test, the way an
 // export_test.go would; that name is taken by the export endpoint tests.
 
 // RouterWalkRoute is a route of the router walk, exported for the golden
-// corpus in package dataentry_test, whose coverage guard keys on it.
+// corpus in package httpapi_test, whose coverage guard keys on it.
 type RouterWalkRoute struct {
 	Method, Route, Path string
 	// Unwalked says why the router walk skips the route, or is empty.

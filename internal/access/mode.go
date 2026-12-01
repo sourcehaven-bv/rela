@@ -14,7 +14,7 @@ import (
 //
 // The archguard ACL-mode guard covers type checks on acl.NopACL and
 // acl.ReadOnlyACL only. Assertions on *acl.Declarative that ask "is a policy
-// configured?" remain in dataentry, entitymanager and the watcher; they move
+// configured?" remain in httpapi, entitymanager and the watcher; they move
 // behind Mode in a later step of TKT-WFS778, and the guard widens then.
 //
 // The modes are unexported on purpose: a caller asks a Mode method, and

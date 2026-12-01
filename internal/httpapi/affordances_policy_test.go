@@ -23,7 +23,7 @@ import (
 )
 
 // buildPolicyApp wires a real affordances.Resolver (compiled from the
-// given acl.yaml source) behind the dataentry policyResolver, sharing
+// given acl.yaml source) behind the httpapi policyResolver, sharing
 // the App's store as the relation lookup. This exercises the full
 // production chain end-to-end: acl.yaml → affordances.New →
 // policyResolver → wire shape / 403 / audit.
@@ -264,5 +264,70 @@ assignments:
 	}
 	if got.RelationAffordances != nil && len(*got.RelationAffordances) != 0 {
 		t.Errorf("expected no relation affordances, got %+v", *got.RelationAffordances)
+	}
+}
+
+// BUG-826XOX end to end: a restricting relations: block does not take away
+// an edge create that another global role allows. everyone holds create on
+// ticket and lists no grant for depends_on, so alice may still create one.
+// everyone holds no delete, so the triager's remove: false still holds.
+func TestPolicyResolver_RelationCreate_UnionLiftsRestriction(t *testing.T) {
+	const aclYAML = `
+roles:
+  everyone:
+    read: [ticket]
+    create: [ticket]
+  triager:
+    read: [ticket]
+    update: [ticket]
+    delete: [ticket]
+    relations:
+      ticket:
+        - relation: depends_on
+          create: false
+          remove: false
+assignments:
+  alice: triager
+`
+	app := buildPolicyApp(t, aclYAML, nil)
+	for _, id := range []string{"TKT-001", "TKT-002"} {
+		seedEntity(app, &entity.Entity{
+			ID: id, Type: "ticket", Properties: map[string]any{"title": id, "status": "open"},
+		})
+	}
+
+	got := getAs(t, app, "alice", "TKT-001")
+	if got.RelationAffordances == nil {
+		t.Fatal("RelationAffordances nil")
+	}
+	dep := (*got.RelationAffordances)["depends_on"]
+	if dep.Creatable != nil && !*dep.Creatable {
+		t.Errorf("depends_on.creatable: got *false, want allowed (nil or *true)")
+	}
+	if dep.Removable == nil || *dep.Removable {
+		t.Errorf("depends_on.removable: got %v, want *false", dep.Removable)
+	}
+
+	req := httptest.NewRequest(http.MethodPost,
+		"/api/v1/tickets/TKT-001/relations/depends_on",
+		strings.NewReader(`{"id":"TKT-002"}`))
+	req = req.WithContext(acltest.Bind(principal.With(req.Context(),
+		principal.Principal{User: "alice", Tool: principal.ToolDataEntry}), t, app.acl))
+	rec := httptest.NewRecorder()
+	app.write.handleV1CreateRelation(rec, req, "ticket", "TKT-001", "depends_on")
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("create POST: got %d, want 201; body=%s", rec.Code, rec.Body.String())
+	}
+
+	del := httptest.NewRequest(http.MethodDelete, "/api/v1/tickets/TKT-001/relations/depends_on/TKT-002", http.NoBody)
+	del = del.WithContext(acltest.Bind(principal.With(del.Context(),
+		principal.Principal{User: "alice", Tool: principal.ToolDataEntry}), t, app.acl))
+	rec = httptest.NewRecorder()
+	app.write.handleV1DeleteRelation(rec, del, "ticket", "TKT-001", "depends_on", "TKT-002")
+	if rec.Code != http.StatusForbidden {
+		t.Fatalf("DELETE: got %d, want 403; body=%s", rec.Code, rec.Body.String())
+	}
+	if !strings.Contains(rec.Body.String(), "relation-affordance:not-removable:depends_on") {
+		t.Errorf("body must carry the not-removable rule_id, got: %s", rec.Body.String())
 	}
 }

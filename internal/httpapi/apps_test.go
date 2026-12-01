@@ -131,8 +131,8 @@ func TestAppEntryContentType(t *testing.T) {
 		"noext":     "application/octet-stream",
 	}
 	for entry, want := range cases {
-		if got := appEntryContentType(entry); got != want {
-			t.Errorf("appEntryContentType(%q) = %q, want %q", entry, got, want)
+		if got := AppEntryContentType(entry); got != want {
+			t.Errorf("AppEntryContentType(%q) = %q, want %q", entry, got, want)
 		}
 	}
 }
@@ -546,8 +546,8 @@ func TestHandleV1App(t *testing.T) {
 	})
 
 	t.Run("serves the reserved _rela-editor.js bundle", func(t *testing.T) {
-		withTestEditorAssets(t)
-		w := doRequest(t, app, http.MethodGet, "/api/v1/_apps/demo/_rela-editor.js")
+		ed := withTestEditorAssets(t, app)
+		w := getWith(t, ed, "/api/v1/_apps/demo/_rela-editor.js")
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
 		}
@@ -574,8 +574,8 @@ func TestHandleV1App(t *testing.T) {
 	// so the asset, the reserved path and the CORS exception cannot creep back
 	// in together unnoticed.
 	t.Run("no longer serves a webfont at the old reserved path", func(t *testing.T) {
-		withTestEditorAssets(t)
-		w := doRequest(t, app, http.MethodGet, "/api/v1/_apps/demo/_rela-editor.woff2")
+		ed := withTestEditorAssets(t, app)
+		w := getWith(t, ed, "/api/v1/_apps/demo/_rela-editor.woff2")
 		if w.Code != http.StatusNotFound {
 			t.Errorf("status = %d, want 404 (the editor ships no font)", w.Code)
 		}
@@ -585,8 +585,8 @@ func TestHandleV1App(t *testing.T) {
 	})
 
 	t.Run("serves the reserved _rela-editor.css stylesheet", func(t *testing.T) {
-		withTestEditorAssets(t)
-		w := doRequest(t, app, http.MethodGet, "/api/v1/_apps/demo/_rela-editor.css")
+		ed := withTestEditorAssets(t, app)
+		w := getWith(t, ed, "/api/v1/_apps/demo/_rela-editor.css")
 		if w.Code != http.StatusOK {
 			t.Fatalf("status = %d, want 200", w.Code)
 		}
@@ -613,9 +613,9 @@ func TestHandleV1App(t *testing.T) {
 	})
 
 	t.Run("editor assets carry an ETag and 304 on If-None-Match", func(t *testing.T) {
-		withTestEditorAssets(t)
+		ed := withTestEditorAssets(t, app)
 		for _, entry := range []string{"_rela-editor.js", "_rela-editor.css"} {
-			w := doRequest(t, app, http.MethodGet, "/api/v1/_apps/demo/"+entry)
+			w := getWith(t, ed, "/api/v1/_apps/demo/"+entry)
 			etag := w.Header().Get("ETag")
 			if etag == "" {
 				t.Fatalf("%s: missing ETag (caching not applied)", entry)
@@ -639,17 +639,17 @@ func TestHandleV1App(t *testing.T) {
 	})
 
 	t.Run("an app cannot shadow _rela-editor.js / .css with its own files", func(t *testing.T) {
-		withTestEditorAssets(t)
+		ed := withTestEditorAssets(t, app)
 		writeApp(t, root, "shadowed", map[string]string{
 			"index.html":       "<html></html>",
 			"_rela-editor.js":  "EVIL",
 			"_rela-editor.css": "EVIL",
 		})
-		js := doRequest(t, app, http.MethodGet, "/api/v1/_apps/shadowed/_rela-editor.js")
+		js := getWith(t, ed, "/api/v1/_apps/shadowed/_rela-editor.js")
 		if js.Code != http.StatusOK || strings.Contains(js.Body.String(), "EVIL") {
 			t.Errorf("reserved _rela-editor.js must serve the real bundle: %.40s", js.Body.String())
 		}
-		css := doRequest(t, app, http.MethodGet, "/api/v1/_apps/shadowed/_rela-editor.css")
+		css := getWith(t, ed, "/api/v1/_apps/shadowed/_rela-editor.css")
 		if css.Code != http.StatusOK || strings.Contains(css.Body.String(), "EVIL") {
 			t.Errorf("reserved _rela-editor.css must serve the real stylesheet, not the app file")
 		}
@@ -718,43 +718,40 @@ func TestHandleV1App(t *testing.T) {
 	})
 }
 
-// editorBundleBuilt reports whether the editor bundle has been built+embedded.
-// Like the SPA's static/v2, the editor dist is a gitignored build artifact, and
-// the CI `go test ./...` job runs WITHOUT building the frontend — so tests that
-// need the real bytes must skip when it's absent rather than fail. The
-// production/release build always runs the frontend build first.
-func editorBundleBuilt() bool { return len(appEditorSource()) > 0 }
-
-// withTestEditorAssets swaps the editor bundle/stylesheet source vars with fixed
-// test bytes for the duration of a test, restoring them after. This lets the
+// withTestEditorAssets returns app's router with a UI whose editor bundle and
+// stylesheet are fixed test bytes. This lets the
 // serving path (content-type, caching, shadowing) be exercised in CI even when
 // the frontend build hasn't run (the `go test ./...` job doesn't build it) —
 // closing the coverage hole where the reserved-entry branches would otherwise
 // only run on a developer's machine. The fake JS deliberately contains the
 // "rela-editor" marker and the reserved stylesheet path so the same assertions
 // hold.
-func withTestEditorAssets(t *testing.T) {
+func withTestEditorAssets(t *testing.T, app *App) http.Handler {
 	t.Helper()
 	const fakeJS = `(function(){customElements.define('rela-editor',class extends HTMLElement{});` +
 		`var h='` + appEditorCSSEntry + `';})();`
 	const fakeCSS = `.rela-editor-shell{position:relative}`
-	origJS, origCSS := appEditorSource, appEditorCSSSource
-	appEditorSource = func() []byte { return []byte(fakeJS) }
-	appEditorCSSSource = func() []byte { return []byte(fakeCSS) }
-	t.Cleanup(func() {
-		appEditorSource, appEditorCSSSource = origJS, origCSS
-	})
+	return app.NewRouter(WithUI(func(UIHost) UI { return editorUI{js: fakeJS, css: fakeCSS} }))
+}
+
+type editorUI struct{ js, css string }
+
+func (editorUI) Mount(*http.ServeMux)             {}
+func (editorUI) MountAPI(*http.ServeMux)          {}
+func (editorUI) Root() http.Handler               { return http.NotFoundHandler() }
+func (u editorUI) EditorBundle() (js, css []byte) { return []byte(u.js), []byte(u.css) }
+
+func getWith(t *testing.T, h http.Handler, path string) *httptest.ResponseRecorder {
+	t.Helper()
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+	return w
 }
 
 // TestAppEditorAssets_NotEmbedded404 pins that an app asking for an editor
 // asset the binary does not embed (a headless build, or a checkout without the
 // frontend build) gets a 404, not an empty 200 it would run as a no-op.
 func TestAppEditorAssets_NotEmbedded404(t *testing.T) {
-	origJS, origCSS := appEditorSource, appEditorCSSSource
-	appEditorSource = func() []byte { return nil }
-	appEditorCSSSource = func() []byte { return nil }
-	t.Cleanup(func() { appEditorSource, appEditorCSSSource = origJS, origCSS })
-
 	app := newHandlerTestApp(t)
 	root := t.TempDir()
 	writeApp(t, root, "demo", map[string]string{
@@ -768,35 +765,6 @@ func TestAppEditorAssets_NotEmbedded404(t *testing.T) {
 		if w.Code != http.StatusNotFound {
 			t.Errorf("%s: status = %d, want 404", entry, w.Code)
 		}
-	}
-}
-
-// TestAppEditorBundleEmbedded verifies the editor bundle + font, WHEN BUILT,
-// define the custom element and reference the same-path font. It skips on a
-// clean checkout where the frontend build hasn't run (see editorBundleBuilt).
-func TestAppEditorBundleEmbedded(t *testing.T) {
-	if !editorBundleBuilt() {
-		t.Skip("editor bundle not built (run: cd frontend && npx vite build --config vite.editor.config.ts)")
-	}
-	js := appEditorSource()
-	if !strings.Contains(string(js), "rela-editor") {
-		t.Error("editor bundle does not define the rela-editor custom element")
-	}
-	// The bundle LINKS its stylesheet rather than inlining it: an injected
-	// <style> is blocked by the app CSP (no 'unsafe-inline') and the editor
-	// renders unstyled. Assert the reference so a build that reverts to
-	// inlining fails here rather than silently shipping a broken editor.
-	if !strings.Contains(string(js), appEditorCSSEntry) {
-		t.Errorf("editor bundle must reference the reserved stylesheet path %q", appEditorCSSEntry)
-	}
-	css := appEditorCSSSource()
-	if len(css) == 0 {
-		t.Fatal("editor stylesheet not embedded")
-	}
-	// The editor ships no webfont, so nothing may reintroduce an @font-face
-	// pointing at an asset that is no longer built or served.
-	if strings.Contains(string(css), "@font-face") {
-		t.Error("editor stylesheet must not declare an @font-face: the toolbar glyphs are inline SVG")
 	}
 }
 
