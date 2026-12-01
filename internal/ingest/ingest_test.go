@@ -7,11 +7,11 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/markdown"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/htmlmd"
 	"github.com/Sourcehaven-BV/rela/internal/ingestspec"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -620,7 +620,8 @@ func TestSanitizeMarkdown(t *testing.T) {
 	tests := []struct{ name, in, want string }{
 		{"image dropped", "![x](https://t.example/p.gif) hi", "hi"},
 		{"javascript link keeps text", "[a](javascript:alert(1)) [b](https://ok.example)", "a [b](https://ok.example)"},
-		{"data link via reference", "[r][1]\n\n[1]: data:text/html,x", "r"},
+		{"data link via reference", "[1]: data:text/html,x\n[r][1]", "r"},
+		{"reference across a blank line stays text", "[r][1]\n\n[1]: data:text/html,x", `\[r]\[1]`},
 		{"raw html dropped", "<img src=x> <b>bold</b> text", "bold text"},
 		{"autolink other scheme", "<javascript:x>", "javascript:x"},
 		{"mailto kept", "[m](mailto:a@b.example)", "[m](mailto:a@b.example)"},
@@ -641,10 +642,40 @@ func TestSanitizeMarkdown(t *testing.T) {
 }
 
 func TestSanitizeMarkdown_FailsClosed(t *testing.T) {
-	in := "![p](https://t.example/p.gif)" + strings.Repeat("a", htmlmd.MaxInput)
-	got := SanitizeMarkdown(in)
-	if !strings.HasPrefix(got, `\!\[p\]`) || strings.Contains(got, "![") {
-		t.Errorf("oversize input not escaped: %q", got[:40])
+	tests := []struct{ name, in string }{
+		{"body over limit", "![p](https://t.example/p.gif)" + strings.Repeat("a", MaxSanitizeBody)},
+		{"chunk over limit", "ok\n\n![p](https://t.example/p.gif)" + strings.Repeat("a", MaxSanitizeChunk)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := SanitizeMarkdown(tc.in)
+			if !strings.Contains(got, `\!\[p\]`) || strings.Contains(got, "![") {
+				t.Errorf("oversize input not escaped: %q", got[:60])
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_HostileInputIsBounded(t *testing.T) {
+	for _, p := range []string{"[", "![", "> ", "*a_ ", "<"} {
+		t.Run(p, func(t *testing.T) {
+			chunk := strings.Repeat(p, MaxSanitizeChunk/len(p))
+			n := MaxSanitizeBody / (len(chunk) + 2)
+			in := strings.Repeat(chunk+"\n\n", n)
+			start := time.Now()
+			SanitizeMarkdown(in)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("%d bytes of %q took %v", len(in), p, d)
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_Chunks(t *testing.T) {
+	in := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b\n\n![p](https://t.example/p.gif)"
+	want := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b"
+	if got := SanitizeMarkdown(in); got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }
 

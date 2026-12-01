@@ -27,6 +27,7 @@ raw HTML and links whose scheme is not http, https or mailto.
 - Actor: any service account or caller authorised for a `/hooks/*` route, or a compromised producer.
 - Threats: tracking pixel via `![](https://evil/p.gif)`; phishing via `[x](javascript:...)` or `data:` links; raw HTML smuggled past a future renderer change; heading forgery (already handled by flattening and #106 validation).
 - Controls: server-side sanitiser on every webhook value that reaches a markdown body (`ValueRaw` and `markdown:`), fail closed by escaping when the sanitiser errors (oversize input, no fixed point). Properties are unchanged: they are not markdown.
+- Availability: goldmark's link parsing is quadratic (a 32 KiB run of `[` took about 1.2 s), and a request timeout does not stop it. The sanitiser converts blocks split at blank lines, escapes a block over 4 KiB and a body over 32 KiB, so the worst case is about 0.2 s per delivery. TestSanitizeMarkdown_HostileInputIsBounded pins the bound.
 - Residual: http(s) links remain (a producer may send links on purpose); bare URLs still autolink.
 
 ## Decision on ValueRaw
