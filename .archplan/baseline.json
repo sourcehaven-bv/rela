@@ -3069,7 +3069,6 @@
       "at": "2026-10-28T13:29:06Z",
       "title": "httpapi (internet) depends on store (restricted), past the internal zone."
     },
-<<<<<<< HEAD
     "types.synonyms-2886b606a93a": {
       "state": "accepted",
       "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
@@ -3345,8 +3344,7 @@
       "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
       "at": "2026-10-28T13:29:07Z",
       "title": "SectionLinkInfo (httpapi) and ViewLinkInfo (apiwire) share most of their fields."
-||||||| 232fc4082
-=======
+    },
     "concepts.data_clump-9e5128e51057": {
       "state": "accepted",
       "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
@@ -3370,7 +3368,6 @@
       "reason": "Debt: repeated string values; type them when the code is touched. Surfaced under this id on TKT-GCDCD17, which does not touch these sites.",
       "at": "2026-11-30T17:30:00Z",
       "title": "to_lower_case takes 4 string values in 2 components (utils, frontend): 'layer', 'img', 'svg', 'foreignobject'."
->>>>>>> origin/jv/dataentry-config-split
     }
   },
   "labels": {},
