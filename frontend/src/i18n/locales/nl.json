@@ -1763,5 +1763,30 @@
     "saved": "Opgeslagen",
     "notConfigured": "Snel invoeren is niet ingesteld.",
     "noDefaults": "De standaardwaarden van de lijst konden niet worden geladen. Het nieuwe item staat misschien niet in de lijst."
+  },
+  "grid": {
+    "unknown": "Dit raster is niet ingesteld.",
+    "unknownList": "De lijst met eigenaren {list} is niet ingesteld.",
+    "notMutable": "Het recordtype van dit raster kan niet worden gewijzigd.",
+    "owner": "Eigenaar",
+    "total": "Totaal",
+    "thisWeek": "Deze week",
+    "previousWeek": "Vorige week",
+    "nextWeek": "Volgende week",
+    "range": "{from} tot {to}",
+    "truncated": "Niet alle rijen getoond; het rooster is alleen-lezen",
+    "noValue": "(geen)",
+    "empty": "Nog niets te tonen.",
+    "addRow": "Regel toevoegen",
+    "addRowPlaceholder": "Nieuwe {field}",
+    "blocked": {
+      "several": "Deze cel bevat meerdere regels; wijzig ze een voor een.",
+      "invalid": "Typ een getal."
+    },
+    "conflict": "Iemand anders heeft deze cel gewijzigd in {value}. Enter slaat je eigen waarde op; Escape neemt die van de ander over.",
+    "theirs": "Nu: {value}",
+    "previousOwners": "Vorige eigenaren",
+    "nextOwners": "Volgende eigenaren",
+    "ownerRange": "Eigenaren {from} tot {to} van {total}"
   }
 }

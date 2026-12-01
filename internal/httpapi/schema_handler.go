@@ -498,6 +498,7 @@ func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 		Calendars:        resolveCalendarDirections(s, s.Cfg.Calendars),
 		Gantts:           s.Cfg.Gantts,
 		Sankeys:          s.Cfg.Sankeys,
+		Grids:            s.Cfg.Grids,
 		Dashboard:        s.Cfg.Dashboard,
 		Dashboards:       s.Cfg.Dashboards,
 		Actions:          s.Cfg.Actions,
