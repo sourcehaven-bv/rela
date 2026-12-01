@@ -444,8 +444,8 @@ jobs:
         if: ${{ !cancelled() }}
         run: golangci-lint run --build-tags memorybackend ./...
 
-      # The headless tag only swaps the UI embeds in internal/httpapi, so the
-      # run is scoped to that package. rela-desktop and rela-docs still build
+      # The headless tag swaps the UI embeds in internal/dataentry and the UI
+      # routes in internal/httpapi, so the run is scoped to those packages. rela-desktop and rela-docs still build
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
