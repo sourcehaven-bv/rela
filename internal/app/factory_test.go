@@ -165,7 +165,7 @@ func TestFSFactoryOpenStoreReturnsIndependentStores(t *testing.T) {
 }
 
 // storeWatcher is the watcher capability the production wiring
-// (dataentry, mcp) type-asserts on the opened store. Declared here at
+// (httpapi, mcp) type-asserts on the opened store. Declared here at
 // the consumer, like those sites do.
 type storeWatcher interface {
 	StartWatching() error

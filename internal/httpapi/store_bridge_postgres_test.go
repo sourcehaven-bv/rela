@@ -56,7 +56,7 @@ func TestStoreEventBridgeCrossProcessSSE(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = a.Close(); _ = aPoolCloser.Close() })
 
-	// The "server B" side: a second pgstore wired into a httpapi App's bridge.
+	// The "server B" side: a second pgstore wired into an httpapi App's bridge.
 	bPool, bPoolCloser, err := pgstore.NewPool(ctx, dsn)
 	require.NoError(t, err)
 	bStore, _, err := pgstore.Open(ctx, bPool, dsn)

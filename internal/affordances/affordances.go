@@ -5,7 +5,7 @@
 // own verdict types ([FieldVerdicts], [RelationVerdicts]). The
 // data-entry layer adapts these into its FieldVerdictResolver wire
 // shape — this package does not import internal/httpapi, keeping the
-// dependency edge one-way (dataentry → affordances).
+// dependency edge one-way (httpapi → affordances).
 //
 // Each grant in the policy may carry a `when:` predicate (see
 // internal/predicate). Predicates are compiled once at construction;

@@ -4,7 +4,7 @@ package archguard
 // (see directReads). It may only shrink: PR 3 and PR 5 of TKT-2528AB remove
 // entries until only write-prep reads remain.
 //
-// Most dataentry entries are id-batch reads for a collection page
+// Most httpapi entries are id-batch reads for a collection page
 // (TKT-1U8XYN): they load the rows or headers first and gate the batch
 // afterwards, because a resolver call per row is the per-row lookup that
 // ticket removed. They leave the list when the resolver gains a batch form.

@@ -51,7 +51,7 @@ func TestFSLoader_Load_MissingFileIsNotExist(t *testing.T) {
 		t.Fatal("expected error for missing file")
 	}
 	// The Loader contract promises an os.IsNotExist-compatible error so
-	// consumers (dataentry, mcp) can treat absence as "no config".
+	// consumers (httpapi, mcp) can treat absence as "no config".
 	if !os.IsNotExist(err) {
 		t.Errorf("error %v is not os.IsNotExist-compatible", err)
 	}

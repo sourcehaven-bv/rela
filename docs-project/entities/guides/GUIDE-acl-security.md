@@ -995,7 +995,7 @@ silently deny) both lose information:
   problem; the operator wastes time tweaking the policy.
 
 The panic surfaces the bug at the call site, where it can be fixed,
-on the first request that hits it. The dataentry call sites are
+on the first request that hits it. The httpapi call sites are
 exhaustively tested for Subject population so this never reaches
 production traffic.
 
@@ -1423,7 +1423,7 @@ so a gate that read it would be circular.
 
 The search view runs through `search.VisibleSearcher` — a seam that
 executes a free-text query restricted to a per-type visibility scope.
-The dataentry layer resolves the principal's `ReadQuery` verdict for
+The httpapi layer resolves the principal's `ReadQuery` verdict for
 every schema type into a scope map; the searcher guarantees no hit
 outside that scope is ever yielded. The conformance suite
 (`storetest.RunVisibleSearchTests`) pins the contract for every

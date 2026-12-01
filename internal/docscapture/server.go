@@ -207,7 +207,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	}
 
 	// Next-action wiring, on the same terms as cmd/rela-server (main.go).
-	// Both are composition-root duties the dataentry package deliberately
+	// Both are composition-root duties the httpapi package deliberately
 	// does not perform for itself, and BOTH are load-bearing here: without
 	// the user-state backend `/api/v1/_next_action` reports "not configured"
 	// and answers a null suggestion to every request, so a manual figure of

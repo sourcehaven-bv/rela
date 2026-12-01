@@ -70,7 +70,7 @@ func newCeilingWorld(t *testing.T, policyYAML string) ceilingWorld {
 	return ceilingWorld{resolver: resolver, decl: decl, person: p}
 }
 
-// ctxFor builds a request context the way the dataentry middleware does:
+// ctxFor builds a request context the way the httpapi middleware does:
 // a principal carrying verified claims, PLUS the acl.Request attached to ctx.
 // The ceiling is read from that Request — a context with only a principal has
 // no ceiling, which is why the middleware ordering is load-bearing.

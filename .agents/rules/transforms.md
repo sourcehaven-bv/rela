@@ -25,7 +25,7 @@ security-reviewed exec pattern `internal/attachment` uses). Rules for new code:
   `internal/transform`** — it needs the ACL neighbor-visibility gate
   (`visibleRelationIDs`) so hidden neighbor titles never leak into an export.
   `internal/transform` must NOT import `internal/httpapi`; the built-in
-  single-entity renderer lives in `transform`, and `dataentry` supplies the list
+  single-entity renderer lives in `transform`, and `httpapi` supplies the list
   renderer as a `transform.Renderer`.
 - **The per-type render override (`views.<type>.export_render`) renders through
   `documentService.RenderMarkdown`** — the same Lua document machinery, reached

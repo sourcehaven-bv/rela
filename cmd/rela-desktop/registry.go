@@ -213,7 +213,7 @@ func splitProjectPath(p string) (id, rest string, ok bool) {
 //
 // It lives here rather than in internal/httpapi because the registry is a
 // property of the shell: rela-server will answer the same question from its
-// own configuration, and dataentry has no business knowing how a host mounts
+// own configuration, and httpapi has no business knowing how a host mounts
 // projects.
 const projectsPath = "/api/v1/_projects"
 

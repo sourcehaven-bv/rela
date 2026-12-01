@@ -3625,7 +3625,7 @@ func (m *Manager) UpdateRelation(
 	}
 
 	// Reject non-finite numeric values on managed order properties.
-	// HTTP wire validators already cover the dataentry path; this is
+	// HTTP wire validators already cover the httpapi path; this is
 	// the engine-level backstop for MCP/Lua/CLI write paths.
 	relDef, hasDef := m.deps.Meta.Relations[relType]
 	if opts.Position != nil {
