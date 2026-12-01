@@ -313,6 +313,35 @@ as markdown. The producer is authenticated by the proxy and may send markdown on
 purpose. [Feed subscriptions](feed-subscriptions.md), whose source is untrusted,
 escape their text values instead.
 
+### Markdown fields
+
+A field whose value is a whole markdown document, such as a mail body converted
+to markdown, is unreadable on one line. List it under `markdown:` to keep its
+line breaks:
+
+```yaml
+webhooks:
+  nieuws-mail:
+    markdown: [body.body_text]
+    create_if_missing:
+      type: nieuwsbericht
+      properties:
+        title: "{{body.subject}}"
+      content: "{{body.body_text}}"
+```
+
+A `markdown:` reference keeps its line breaks **only in
+`create_if_missing.content`**. The entity is new there, so its headings cannot
+forge a sibling of an existing section. NUL bytes are removed. The value is not
+escaped; rela renders markdown without raw HTML.
+
+The load fails when a `markdown:` reference is used anywhere else: a
+`create_if_missing:` property, `find.values`, a `find.match` key that reads the
+body field of the same name, a `set:` value or `append_section` content. It
+also fails when a hook uses a `markdown:` reference in `create_if_missing.content`
+and has an `append_section` step, because the new body's headings could forge
+the section the step appends to. Each entry must be a `body.<path>` reference.
+
 The shape you write in `content:` is not touched. It is your document; a heading
 level that collides with the surrounding structure is yours to get wrong, the
 same as any other line you put in a template.

@@ -199,6 +199,88 @@ func TestValidateWebhooks(t *testing.T) {
 				Headers:         []string{"X-Delivery-Id"},
 			}},
 		},
+		{
+			name: "markdown in create content is valid",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				CreateIfMissing: &WebhookCreate{
+					Type: "incident", Properties: map[string]string{"title": "{{body.subject}}"},
+					Content: "{{body.text}}",
+				},
+			}},
+		},
+		{
+			name: "markdown entry must be a body reference",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"query.text"},
+				CreateIfMissing: &WebhookCreate{
+					Type: "incident", Properties: map[string]string{"title": "x"},
+				},
+			}},
+			wantErr: `markdown entry "query.text" must be a body reference`,
+		},
+		{
+			name: "markdown in a property is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				CreateIfMissing: &WebhookCreate{
+					Type: "incident", Properties: map[string]string{"title": "{{body.text}}"},
+				},
+			}},
+			wantErr: "create_if_missing.properties.title may not use markdown reference {{body.text}}",
+		},
+		{
+			name: "markdown in find.values is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				Find: &WebhookFind{
+					Type: "incident", Match: []string{"host"}, Values: map[string]string{"host": "{{body.text}}"},
+				},
+			}},
+			wantErr: "find.values.host may not use markdown reference",
+		},
+		{
+			name: "markdown as a default find.match reference is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.host"},
+				Find:     &WebhookFind{Type: "incident", Match: []string{"host"}},
+			}},
+			wantErr: `find.match "host" reads markdown reference body.host`,
+		},
+		{
+			name: "markdown in append_section is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				Find:     &WebhookFind{Type: "incident", Match: []string{"host"}},
+				Then: []WebhookStep{{
+					AppendSection: &WebhookAppendSection{Section: "Log", Content: "- {{body.text}}"},
+				}},
+			}},
+			wantErr: "then[0].append_section.content may not use markdown reference",
+		},
+		{
+			name: "markdown in a set step is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				Find:     &WebhookFind{Type: "incident", Match: []string{"host"}},
+				Then:     []WebhookStep{{Set: map[string]string{"title": "{{body.text}}"}}},
+			}},
+			wantErr: "then[0].set.title may not use markdown reference",
+		},
+		{
+			name: "markdown create content with append_section is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text"},
+				Find:     &WebhookFind{Type: "incident", Match: []string{"host"}},
+				CreateIfMissing: &WebhookCreate{
+					Properties: map[string]string{"title": "{{body.host}}"}, Content: "{{body.text}}",
+				},
+				Then: []WebhookStep{{
+					AppendSection: &WebhookAppendSection{Section: "Log", Content: "- {{body.state}}"},
+				}},
+			}},
+			wantErr: "markdown headings could forge the section",
+		},
 	}
 
 	for _, tc := range tests {

@@ -249,7 +249,9 @@ type webhookPayload struct {
 	body    map[string]any
 	query   url.Values
 	headers map[string]string
-	now     time.Time
+	// markdown holds the hook's markdown: references.
+	markdown map[string]bool
+	now      time.Time
 }
 
 // readWebhookPayload reads and parses the request within the hook's body cap.
@@ -273,10 +275,11 @@ func readWebhookPayload(r *http.Request, hook dataentryconfig.Webhook) (webhookP
 	}
 
 	p := webhookPayload{
-		body:    map[string]any{},
-		query:   r.URL.Query(),
-		headers: extractAllowedHeaders(r, hook.Headers),
-		now:     time.Now().UTC(),
+		body:     map[string]any{},
+		query:    r.URL.Query(),
+		headers:  extractAllowedHeaders(r, hook.Headers),
+		markdown: markdownRefs(hook.Markdown),
+		now:      time.Now().UTC(),
 	}
 
 	contentType := r.Header.Get("Content-Type")
@@ -326,9 +329,25 @@ func (p webhookPayload) DefaultMatchRef(prop string) string {
 	return "body." + prop
 }
 
-// Kind implements ingest.Source. Every webhook value is raw: the producer is
-// authenticated by the fronting proxy and may send markdown on purpose.
-func (webhookPayload) Kind(string) ingest.ValueKind { return ingest.ValueRaw }
+// Kind implements ingest.Source. A reference the hook lists under markdown:
+// is markdown, which keeps its line breaks in create_if_missing.content.
+// Every other value is raw: the producer is authenticated by the fronting
+// proxy and may send markdown on purpose, flattened to one line.
+func (p webhookPayload) Kind(ref string) ingest.ValueKind {
+	if p.markdown[ref] {
+		return ingest.ValueMarkdown
+	}
+	return ingest.ValueRaw
+}
+
+// markdownRefs turns a hook's markdown: list into a set.
+func markdownRefs(refs []string) map[string]bool {
+	out := make(map[string]bool, len(refs))
+	for _, ref := range refs {
+		out[ref] = true
+	}
+	return out
+}
 
 // Resolve implements ingest.Source: it looks up one {{...}} reference, returning
 // "" when absent. It supports {{body.<path>}}, {{query.<name>}},
