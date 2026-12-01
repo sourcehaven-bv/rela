@@ -1,0 +1,34 @@
+# Hour keeping with record grids. See README.md.
+version: "1.0"
+entities:
+  person:
+    label: Person
+    plural: people
+    id_prefix: "P-"
+    id_type: manual
+    display: name
+    properties:
+      name: { type: string, required: true }
+  assignment:
+    label: Assignment
+    plural: assignments
+    id_prefix: "AS-"
+    id_type: manual
+    display: title
+    properties:
+      title: { type: string, required: true }
+
+records:
+  # The owner is the person; the project is a field.
+  hours:
+    owner: person
+    mutable: true
+    fields:
+      hours: { type: decimal, scale: 2, required: true }
+      project: { type: string }
+  # The owner is one assignment of one person to one project.
+  assignment_hours:
+    owner: assignment
+    mutable: true
+    fields:
+      hours: { type: decimal, scale: 2, required: true }

@@ -1,0 +1,39 @@
+version: "1.0"
+app:
+  name: "Timesheet"
+  description: "Hour keeping with record grids"
+
+lists:
+  people:
+    entity_type: person
+    title: "People"
+    columns:
+      - { property: name, label: "Name", link: detail }
+  assignments:
+    entity_type: assignment
+    title: "Assignments"
+    columns:
+      - { property: title, label: "Title", link: detail }
+
+grids:
+  my_week:
+    title: "My week (per person, rows by project)"
+    records: hours
+    value: hours
+    owners: people
+    row_field: project
+  assignment_week:
+    title: "Assignments (rows by owner)"
+    records: assignment_hours
+    value: hours
+    owners: assignments
+
+navigation:
+  - label: "My week"
+    grid: my_week
+  - label: "Assignments"
+    grid: assignment_week
+  - label: "People"
+    list: people
+  - label: "Assignment list"
+    list: assignments

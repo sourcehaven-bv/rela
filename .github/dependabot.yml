@@ -35,9 +35,8 @@ updates:
     directory: /
     schedule:
       interval: daily
-    # No cooldown for trusted-org Actions (actions/*, dependabot/*, github/*)
-    # is enforced in the auto-merge workflow; third-party Actions still go
-    # through cooldown here as an extra layer.
+    # actions/*, dependabot/* and github/* skip the cooldown (exclude below);
+    # other Actions wait 7 days.
     cooldown:
       default-days: 7
       exclude:

@@ -913,7 +913,7 @@ type CustomType struct {
 // It mirrors the top-level keys of data-entry.yaml, so a new key raises the
 // pin by one; `sankeys` and `builtins` (TKT-JEAR2UA) are the most recent.
 //
-//plimsoll:max-fields=24
+//plimsoll:max-fields=25
 type Config struct {
 	App AppConfig `json:"app"`
 	// AboutDescription is the deployment description shown by the SPA's global
@@ -936,6 +936,7 @@ type Config struct {
 	Calendars   map[string]dataentryconfig.Calendar            `json:"calendars,omitempty"`
 	Gantts      map[string]dataentryconfig.Gantt               `json:"gantts,omitempty"`
 	Sankeys     map[string]dataentryconfig.Sankey              `json:"sankeys,omitempty"`
+	Grids       map[string]dataentryconfig.Grid                `json:"grids,omitempty"`
 	Dashboard   *dataentryconfig.DashboardConfig               `json:"dashboard,omitempty"`
 	Dashboards  map[string]dataentryconfig.DashboardConfig     `json:"dashboards,omitempty"`
 	Actions     map[string]dataentryconfig.Action              `json:"actions,omitempty"`

@@ -3344,6 +3344,36 @@
       "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
       "at": "2026-10-28T13:29:07Z",
       "title": "SectionLinkInfo (httpapi) and ViewLinkInfo (apiwire) share most of their fields."
+    },
+    "concepts.data_clump-9e5128e51057": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields action, calendar, collapsed, dashboard, document, … and sort appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-4d69850e1ada": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-GCDCD17 added grids to both, which grew the shared fields.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
+    },
+    "types.fields-7da9445a7def": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "internal/apiwire/v1.Config has 25 fields."
+    },
+    "concepts.string_enum-ae4fab77e193": {
+      "state": "accepted",
+      "reason": "Debt: repeated string values; type them when the code is touched. Surfaced under this id on TKT-GCDCD17, which does not touch these sites.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "to_lower_case takes 4 string values in 2 components (utils, frontend): 'layer', 'img', 'svg', 'foreignobject'."
+    },
+    "types.fields-6297a7361354": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids. Moved to pkg/apiwire by TKT-6VRU16Q.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "pkg/apiwire/v1.Config has 25 fields."
     }
   },
   "labels": {},
@@ -3353,7 +3383,7 @@
       "weight.structure": 859,
       "weight.layers": 0,
       "weight.vocabulary": 873,
-      "weight.types": 4020,
+      "weight.types": 4044,
       "weight.concepts": 7235,
       "weight.boundaries": 1435,
       "weight.data": 1298,
@@ -3814,6 +3844,39 @@
           "propagation_cost": [
             9.2,
             9.3
+          ]
+        }
+      },
+      {
+        "at": "2026-11-30T17:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-GCDCD17: the grids key makes the apiwire Config type 25 fields; it mirrors data-entry.yaml on purpose. weight.structure and weight.security keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4020,
+            4021
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T06:00:00Z",
+        "change": "loosen",
+        "reason": "Merge of develop: its accepted apiwire/realtime synonym findings add 15 to weight.types. No new findings. Other metrics keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4021,
+            4036
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T18:00:00Z",
+        "change": "loosen",
+        "reason": "Merge of develop: develop's accepted apiwire/realtime synonym findings plus this branch's config split add 8 to weight.types. No new findings.",
+        "metrics": {
+          "weight.types": [
+            4036,
+            4044
           ]
         }
       }

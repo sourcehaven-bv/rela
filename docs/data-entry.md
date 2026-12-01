@@ -6205,6 +6205,7 @@ navigation:
 | `page`      | string | Page to open, with its views as tabs (see [Pages](#pages)) |
 | `search`    | bool   | Link to the search page; the pinned Search row is then left out |
 | `settings`  | bool   | Link to the settings page                                      |
+| `grid`      | string | Record grid to open (see [Grids](#grids)) |
 | `analysis`  | bool   | Link to the Analysis page; the pinned Analysis row is then left out (see [Built-in sidebar rows](#built-in-sidebar-rows-builtins)) |
 | `action`    | string | Action ID to trigger when clicked (renders as a sidebar button)|
 | `pile`      | string | Name of the user's own pile to open in the flyout (see [A pile in the sidebar](#a-pile-in-the-sidebar)) |
@@ -8464,7 +8465,8 @@ an action. It has these limits:
   its `set` output writes is stored with the update and is not checked
   against `elevated_updates:`. A trigger's `script` output the update
   starts runs with the caller's normal access, or as `run_as` for a
-  background script. A trigger's `create` and `relate` outputs are not
+  background script, unless the trigger's script sets its own
+  `allow_acl_bypass`. The action's elevation does not carry over to it. A trigger's `create` and `relate` outputs are not
   checked against the caller's role grants; only the refusal of managed
   types and relations still applies.
 - A transition guard still checks the caller's permission. To keep a field
@@ -9647,6 +9649,89 @@ Pip options:
 - Node height follows the ribbon count; a weight from a property is not
   supported yet.
 - The page does not refresh by itself when the data changes; reload it.
+
+## Grids
+
+A grid is a spreadsheet-style editor for a
+[mutable record type](records.md#changing-rows), such as hours. It shows one
+week, a column per day, with totals per row and per day. Each cell sums one
+numeric field of the rows behind it.
+
+```yaml
+grids:
+  my_week:
+    title: "My week"
+    records: hours       # a record type with mutable: true
+    value: hours         # an integer or decimal field of that type
+    owners: people       # a list of the record type's owner entities
+    row_field: project   # optional
+navigation:
+  - label: "My week"
+    grid: my_week
+```
+
+The grid has two layouts:
+
+- Without `row_field`, it has a row per owner in the `owners` list.
+- With `row_field`, it shows one owner at a time, picked above the grid, and a
+  row per value of that field. For an enum field the rows are its values. For
+  a string field the rows are the values already used that week, and
+  **Add row** adds one.
+
+### Entering values
+
+- Type a number in a cell. A comma works as the decimal mark.
+- Enter, Tab and the arrow keys move between cells and save the cell you
+  leave. Escape drops what you typed.
+- Paste a block copied from a spreadsheet; it fills the cells from the one
+  you paste into, rightwards and down. Cells outside the grid are skipped.
+- Typing in an empty cell appends a row. Changing a cell changes its one row.
+  Clearing a cell, or typing 0, deletes its row.
+- A cell with more than one row is read-only, because one number cannot say
+  which row to change. Change those rows on the owner's page.
+
+Each save goes through the same checks as any other change to a record row.
+You need to be able to change the owner, and the record type's
+`permissions:` apply.
+
+### When someone else changed a cell
+
+Each row carries a revision. When someone else changed or deleted a row after
+you loaded the week, your save is refused. Before it fills an empty cell, the
+grid also reads that cell again; if someone has filled it in the meantime, it
+does not add a second row. In both cases the grid shows the other value under
+the cell and keeps what you typed. Press Enter to save your value over theirs,
+or Escape to keep theirs. Leaving the cell in any other way, by clicking
+elsewhere, Tab or an arrow key, saves nothing; the cell stays in conflict until
+you choose.
+
+The grid does not refresh by itself when someone else changes the data;
+reload the page to see their changes.
+
+### Grid fields
+
+| Field | Type | Description |
+| --- | --- | --- |
+| `title` | string | Heading above the grid (default: the config key) |
+| `records` | string | A record type with `mutable: true`. Required |
+| `value` | string | An integer or decimal field of the record type; each cell sums it. Required |
+| `owners` | string | A list whose entity type owns the record type. Required |
+| `row_field` | string | A string or enum field of the record type; see above |
+
+The configuration is checked when it loads. These are errors: an unknown
+record type, list or field; a record type that is not mutable; an owners list
+of another entity type; and a required field other than `value`, since a cell
+could not fill it. A required `row_field` is an error too, because a cell in
+the row for no value could not be saved.
+
+### Limits
+
+- Days are UTC dates. A row belongs to the day of its timestamp in UTC.
+- Without `row_field`, the grid shows 100 owners at a time, with buttons to
+  page through the rest.
+- A week reads at most 5,000 rows. When it has more, the grid shows a warning
+  and is read-only, because a cell might hide rows it did not load.
+- Owners you cannot read are left out.
 
 ## Commands
 
