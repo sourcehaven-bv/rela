@@ -94,12 +94,17 @@ attacks through.
 Static assets (`/static/`, the SPA shell) are exempt — they leak no project
 data and need to remain fetchable cross-origin in some setups.
 
-### 4. SSE endpoints are same-origin only
+### 4. SSE endpoints are same-origin for browsers
 
 `/api/events` and `/api/v1/_events` no longer reflect the request `Origin`
 back as `Access-Control-Allow-Origin` (which previously let any website
-subscribe to your live project events). They are protected by the same
-Origin allowlist as the rest of `/api`.
+subscribe to your live project events). A browser request to either path
+must pass the same Origin allowlist as the rest of `/api`.
+
+`/api/v1/_events` also admits a non-browser client that sends no `Origin`,
+no `Referer`, no cookie and no `Sec-Fetch-Site` header. See
+[Calling the API from curl, scripts, or non-browser clients](#calling-the-api-from-curl-scripts-or-non-browser-clients)
+for the full list of exempt paths.
 
 ### 5. Command output is downloaded by token, not by path
 
