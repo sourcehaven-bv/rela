@@ -125,6 +125,10 @@ const (
 	// HARD and raised by the entitymanager write path. Property names the
 	// scoped relation, so a form can show the failure at that field.
 	ValidationErrorScope ValidationErrorType = "scope"
+	// ValidationErrorHook reports a write a before-save hook refused with
+	// error(msg) (RES-CMIRNKV). It is HARD and raised by the entitymanager
+	// write path. Message is the operator's text and may quote a value.
+	ValidationErrorHook ValidationErrorType = "hook"
 )
 
 // ValidationError represents a structured validation error with field information.
