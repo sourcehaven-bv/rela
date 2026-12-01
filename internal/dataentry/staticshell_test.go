@@ -1,9 +1,6 @@
 package dataentry
 
 import (
-	"context"
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -156,27 +153,27 @@ func TestBootShellHandler(t *testing.T) {
 	}
 }
 
-// TestLoadShellBoot treats a missing data-entry.yaml as no boot values and
-// passes other read errors on.
-func TestLoadShellBoot(t *testing.T) {
-	load := func(data []byte, err error) func(context.Context, string) ([]byte, error) {
-		return func(_ context.Context, name string) ([]byte, error) {
-			if name != "data-entry.yaml" {
-				t.Errorf("read %q, want data-entry.yaml", name)
+// TestTenantShell serves a shell for a named app, no file and a broken
+// file alike: a file it cannot parse leaves the shell as built.
+func TestTenantShell(t *testing.T) {
+	if Headless {
+		t.Skip("no shell in a headless build")
+	}
+	for name, data := range map[string][]byte{
+		"named":  []byte("app:\n  name: Sourcehaven\n"),
+		"none":   nil,
+		"broken": []byte("app: [\n"),
+	} {
+		t.Run(name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			TenantShell(data).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+			if w.Code != http.StatusOK {
+				t.Fatalf("GET / = %d", w.Code)
 			}
-			return data, err
-		}
-	}
-	got, err := LoadShellBoot(t.Context(), load([]byte("app:\n  name: N\n"), nil))
-	if err != nil || got != (ShellBoot{AppName: "N"}) {
-		t.Errorf("file: %+v, %v", got, err)
-	}
-	got, err = LoadShellBoot(t.Context(), load(nil, fs.ErrNotExist))
-	if err != nil || got != (ShellBoot{}) {
-		t.Errorf("missing: %+v, %v", got, err)
-	}
-	if _, err = LoadShellBoot(t.Context(), load(nil, errors.New("boom"))); err == nil {
-		t.Error("read error: want an error")
+			if name == "named" && !strings.Contains(w.Body.String(), "Sourcehaven") {
+				t.Error("the shell does not name the app")
+			}
+		})
 	}
 }
 

@@ -395,7 +395,7 @@ and ACL — live in the nested files `internal/httpapi/AGENTS.md` and
 
 ### Packages
 
-Entry points: `cmd/rela`, `cmd/rela-server`, `cmd/rela-desktop`.
+Entry points: `cmd/rela`, `cmd/rela-server` (a thin main over `pkg/relaserver`), `cmd/rela-desktop`.
 
 Domain and storage:
 

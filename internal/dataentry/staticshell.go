@@ -1,10 +1,9 @@
 package dataentry
 
 import (
-	"context"
-	"errors"
 	"html"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -140,18 +139,20 @@ func shellLink(s string) string {
 	return s
 }
 
-// LoadShellBoot reads a [ShellBoot] from data-entry.yaml through load, a
-// project config loader's Load. A project without the file has the zero
-// value and no error.
-func LoadShellBoot(ctx context.Context, load func(context.Context, string) ([]byte, error)) (ShellBoot, error) {
-	data, err := load(ctx, uiconf.ConfigFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ShellBoot{}, nil
+// TenantShell is the page tenant mode serves before a tenant is chosen:
+// [StaticShell] with the app name and language from dataEntryYAML, the
+// shared data-entry.yaml. A file it cannot parse leaves the shell as built
+// and is logged; nil means the project has none.
+func TenantShell(dataEntryYAML []byte) http.Handler {
+	if dataEntryYAML == nil {
+		return StaticShell(ShellBoot{})
 	}
+	boot, err := ShellBootFrom(dataEntryYAML)
 	if err != nil {
-		return ShellBoot{}, err
+		slog.Warn("tenant mode: shell reads no app name", "error", err)
+		boot = ShellBoot{}
 	}
-	return ShellBootFrom(data)
+	return StaticShell(boot)
 }
 
 // languageTag is a loose BCP 47 shape: letters and digits in hyphenated

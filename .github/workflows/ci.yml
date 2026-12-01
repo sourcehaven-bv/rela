@@ -449,7 +449,7 @@ jobs:
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/...
 
   arch-lint:
     name: Architecture
@@ -1046,6 +1046,9 @@ jobs:
           forbid 'modernc.org/sqlite' -tags postgres ./cmd/rela
           echo "the sqlite build must NOT link pgx:"
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela-server
+          echo "the headless server and pkg/relaserver must NOT link the web UI:"
+          forbid 'rela/internal/dataentry$' -tags headless ./cmd/rela-server
+          forbid 'rela/internal/dataentry$' ./pkg/relaserver
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela
           echo "the sqlite build DOES link bleve and the sqlite driver (it uses both):"
           go list -deps -tags sqlite ./cmd/rela-server | grep 'blevesearch/bleve' >/dev/null
@@ -1486,7 +1489,7 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/ ./pkg/relaserver/
 
       # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
       # its spec, typecheck a typed client and run it as a script client.

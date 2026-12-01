@@ -1,13 +1,13 @@
 ---
 paths:
   - "internal/configedit/**"
-  - "cmd/rela-server/**"
+  - "pkg/relaserver/**"
 ---
 
 # Configure space
 
 - **Configure space** (TKT-F5NGMG, `internal/configedit`, mounted by
-  `cmd/rela-server`). Two rules carry its safety.
+  `pkg/relaserver`). Two rules carry its safety.
 
   _The allowlist is per key and default-locked._ `editable` lists what the
   browser may create or change; everything else is refused with 422, and
@@ -29,7 +29,7 @@ paths:
   read. A trigger output reads and writes as a cascade without per-record
   ACL checks, so every save that changes `flows.yaml` or `schema.yaml` asks
   the `TriggerChecker` (`appbuild.CheckTriggerACL`, wired in
-  `cmd/rela-server/configure.go`) to judge the triggers against the parsed
+  `pkg/relaserver/configure.go`) to judge the triggers against the parsed
   `acl.yaml` and the editor's own rights. It refuses scripts, template
   variants, `if_exists: replace`, fixed `relate.to` targets, reads of fields the policy hides, created records
   read more widely than their source, writes the policy decides access by
@@ -51,7 +51,7 @@ paths:
   `principal_type` other than empty or `user`, because a client type no
   baseline matches is unrestricted by the ceiling.
 
-  _A save replaces the server, it does not mutate it._ `cmd/rela-server`
+  _A save replaces the server, it does not mutate it._ `pkg/relaserver`
   builds a complete new generation from the written files, migrates it,
   swaps the root handler, and only then retires the old one in the
   background (scheduler hand-over, bounded drain, release). The filesystem
