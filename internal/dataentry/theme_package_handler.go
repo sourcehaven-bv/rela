@@ -13,8 +13,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // maxThemeUploadBytes is the hard cap on the multipart request body for
@@ -26,8 +26,8 @@ const maxThemeUploadBytes = themePackageMaxBytes + 16*1024
 // Field names mirror the analogous fields in apiSettingsData so the
 // frontend stays aligned with the rest of the JSON surface.
 type apiThemeImportResponse struct {
-	Palette dataentryconfig.PaletteConfig `json:"palette"`
-	LogoURL string                        `json:"logoUrl,omitempty"`
+	Palette uiconf.PaletteConfig `json:"palette"`
+	LogoURL string               `json:"logoUrl,omitempty"`
 }
 
 // handleAPIThemeExport returns the user's current palette + logo
@@ -37,14 +37,14 @@ type apiThemeImportResponse struct {
 //archplan:auth=required
 func (h *appearanceAPI) handleAPIThemeExport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodGet {
-		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		uihost.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	logoBytes, logoExt := h.look.Logo()
 	manifest := buildExportManifest(h.state(), h.look.UserPalette(), logoExt)
 	zipBytes, err := buildThemeZip(manifest, logoBytes, logoExt)
 	if err != nil {
-		httpapi.WriteInternalJSONError(w, r, "failed to build theme package", err)
+		h.internalError(w, r, "failed to build theme package", err)
 		return
 	}
 	filename := safeThemeFilename(manifest.Name) + ".relatheme"
@@ -65,7 +65,7 @@ func (h *appearanceAPI) handleAPIThemeExport(w http.ResponseWriter, r *http.Requ
 //archplan:auth=authz
 func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
-		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		uihost.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 		return
 	}
 	if h.refuseSettingsEdit(w, r, "Importing a theme") {
@@ -79,12 +79,12 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 			writeThemeTooLarge(w)
 			return
 		}
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
 		return
 	}
 	file, _, err := r.FormFile("file")
 	if err != nil {
-		httpapi.WriteJSONError(w, http.StatusBadRequest, `missing form field "file"`)
+		uihost.WriteJSONError(w, http.StatusBadRequest, `missing form field "file"`)
 		return
 	}
 	defer func() { _ = file.Close() }()
@@ -96,7 +96,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 			writeThemeTooLarge(w)
 			return
 		}
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "failed to read upload: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "failed to read upload: "+err.Error())
 		return
 	}
 
@@ -115,7 +115,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 		}
 	}
 
-	httpapi.WriteJSON(w, apiThemeImportResponse{
+	uihost.WriteJSON(w, apiThemeImportResponse{
 		Palette: pkg.Manifest.PaletteConfig,
 		LogoURL: logoURL,
 	})
@@ -125,9 +125,9 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 // drawing the palette from user state when available and falling back
 // to the project palette otherwise.
 func buildExportManifest(
-	s *httpapi.Schema, userPalette *dataentryconfig.PaletteConfig, logoExt string) *dataentryconfig.ThemeManifest {
-	m := &dataentryconfig.ThemeManifest{
-		Name:    s.Cfg.App.Name,
+	s uihost.Snapshot, userPalette *uiconf.PaletteConfig, logoExt string) *uiconf.ThemeManifest {
+	m := &uiconf.ThemeManifest{
+		Name:    s.Config.App.Name,
 		Version: "1.0.0",
 	}
 	if m.Name == "" {
@@ -137,8 +137,8 @@ func buildExportManifest(
 	switch {
 	case userPalette != nil:
 		m.PaletteConfig = *userPalette
-	case s.Cfg.Palette != nil:
-		m.PaletteConfig = *s.Cfg.Palette
+	case s.Config.Palette != nil:
+		m.PaletteConfig = *s.Config.Palette
 	}
 
 	if logoExt != "" {
@@ -150,7 +150,7 @@ func buildExportManifest(
 // buildThemeZip writes a `.relatheme` archive into a buffer. The
 // manifest is required; logo bytes are written under `logo.<ext>` only
 // when both are present.
-func buildThemeZip(manifest *dataentryconfig.ThemeManifest, logoBytes []byte, logoExt string) ([]byte, error) {
+func buildThemeZip(manifest *uiconf.ThemeManifest, logoBytes []byte, logoExt string) ([]byte, error) {
 	manifestYAML, err := yaml.Marshal(manifest)
 	if err != nil {
 		return nil, fmt.Errorf("marshal manifest: %w", err)
@@ -208,17 +208,17 @@ func writeThemeImportError(w http.ResponseWriter, err error) {
 	case errors.Is(err, errLogoTooLarge),
 		errors.Is(err, errZipUncompressed),
 		errors.Is(err, errZipBomb):
-		httpapi.WriteJSONError(w, http.StatusRequestEntityTooLarge, err.Error())
+		uihost.WriteJSONError(w, http.StatusRequestEntityTooLarge, err.Error())
 	case errors.Is(err, errNotAZip),
 		errors.Is(err, errMissingManifest),
 		errors.Is(err, errInvalidManifest),
 		errors.Is(err, errMissingLogo),
 		errors.Is(err, errZipPathTraversal),
 		errors.Is(err, errDuplicateEntry):
-		httpapi.WriteJSONError(w, http.StatusBadRequest, err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, err.Error())
 	default:
 		slog.Warn("theme import: unmapped parse error", "err", err)
-		httpapi.WriteJSONError(w, http.StatusBadRequest, err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, err.Error())
 	}
 }
 

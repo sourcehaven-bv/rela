@@ -7,7 +7,7 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // quickEntryModifiers and the key rules in quickEntryKey are a subset of the
@@ -24,7 +24,7 @@ const quickEntrySPAKey = "q"
 // validateQuickEntry checks the `quick_entry:` block (TKT-24L1H36): the form
 // and list exist, the list has an `assign:` over the form's entity type, and
 // the shortcut is an accelerator the desktop app can register.
-func validateQuickEntry(q *QuickEntry, cfg *dataentryconfig.Config) []string {
+func validateQuickEntry(q *QuickEntry, cfg *uiconf.Config) []string {
 	if q == nil {
 		return nil
 	}

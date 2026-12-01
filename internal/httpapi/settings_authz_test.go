@@ -9,6 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/aclstore"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // settingsEditModes are the ACL modes the settings:edit gate distinguishes.
@@ -95,7 +96,7 @@ func TestAppearanceWrites_Gate(t *testing.T) {
 				require.Equal(t, !tc.refused, edit.PermitsEdit(ctx))
 				err := s.save(ctx, edit)
 				if tc.refused {
-					require.ErrorIs(t, err, ErrSettingsEditForbidden)
+					require.ErrorIs(t, err, uihost.ErrSettingsEditForbidden)
 				} else {
 					require.NoError(t, err)
 				}
@@ -108,8 +109,8 @@ func TestAppearanceWrites_Gate(t *testing.T) {
 // TestAppearanceWrites_LogoTooLarge pins the size cap SaveLogo enforces.
 func TestAppearanceWrites_LogoTooLarge(t *testing.T) {
 	app, ctx := newSettingsEditApp(t, "none", false)
-	_, err := newUIHost(app).Edit.SaveLogo(ctx, make([]byte, MaxUserLogoBytes+1), "png")
-	require.ErrorIs(t, err, ErrLogoTooLarge)
+	_, err := newUIHost(app).Edit.SaveLogo(ctx, make([]byte, uihost.MaxUserLogoBytes+1), "png")
+	require.ErrorIs(t, err, uihost.ErrLogoTooLarge)
 	_, ext, _ := app.logo.Get()
 	require.Empty(t, ext)
 }

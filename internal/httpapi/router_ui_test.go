@@ -1,10 +1,15 @@
 package httpapi
 
 import (
+	"fmt"
 	"io"
 	"net/http"
 	"net/http/httptest"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
 
 type recordingUI struct{ host UIHost }
@@ -48,7 +53,7 @@ func TestRouter_UIOption(t *testing.T) {
 		app := newTestAppV1(t)
 		ui := &recordingUI{}
 		router := app.NewRouter(WithUI(func(h UIHost) UI { ui.host = h; return ui }))
-		if ui.host.Files == nil || ui.host.State == nil || ui.host.State().Cfg != app.Cfg() || len(ui.host.Routes) != 7 {
+		if ui.host.Files == nil || ui.host.State == nil || ui.host.State().Config != app.Cfg() || ui.host.InternalError == nil || len(ui.host.Routes) != 7 {
 			t.Fatalf("UIHost = %+v, want the app's files, state and routes", ui.host)
 		}
 		rec := get(router, "/")
@@ -68,4 +73,50 @@ func TestRouter_UIOption(t *testing.T) {
 			t.Errorf("editor bundle = %+v, want the UI's", ed)
 		}
 	})
+}
+
+// probeUI mounts one API route that reports what the ACL lets its caller
+// read.
+type probeUI struct{ recordingUI }
+
+func (*probeUI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_probe", func(w http.ResponseWriter, r *http.Request) {
+		gate := readGateFromContext(r.Context())
+		tkt, _ := gate.PermitsRead(r.Context(), "ticket", "TKT-001")
+		doc, _ := gate.PermitsRead(r.Context(), "document", "DOC-001")
+		_, _ = fmt.Fprintf(w, "ticket=%t document=%t", tkt, doc)
+	})
+}
+
+// TestRouter_UIAPIRouteRunsBehindACL pins that a route the UI mounts with
+// MountAPI runs behind identity binding and the ACL request, like every
+// /api/ route, so a UI handler cannot read past the caller's grants.
+func TestRouter_UIAPIRouteRunsBehindACL(t *testing.T) {
+	app := newTestAppV1(t)
+	seedEntity(app, &entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "t"}})
+	seedEntity(app, &entity.Entity{ID: "DOC-001", Type: "document", Properties: map[string]any{"title": "d"}})
+	setTestACL(t, app, mustNewACL(t, &acl.Policy{
+		Roles:       map[string]acl.RoleDef{"viewer": {Read: []string{"ticket"}}},
+		Assignments: map[string]string{"alice": "viewer"},
+	}, app.store))
+	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
+		return principal.Principal{User: "alice", Tool: principal.ToolDataEntry}
+	})
+	router := app.NewRouter(WithUI(func(UIHost) UI { return &probeUI{} }))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_probe", http.NoBody))
+	if got := rec.Body.String(); got != "ticket=true document=false" {
+		t.Errorf("UI API route saw %q, want alice's grants: ticket=true document=false", got)
+	}
+}
+
+// TestRouter_NilUIBuilderIsHeadless pins that WithUI(nil), what a headless
+// build's dataentry.Builder returns, serves no UI.
+func TestRouter_NilUIBuilderIsHeadless(t *testing.T) {
+	app := newTestAppV1(t)
+	rec := httptest.NewRecorder()
+	app.NewRouter(WithUI(nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/x", http.NoBody))
+	if rec.Code != http.StatusNotFound {
+		t.Errorf("GET /static/x with a nil UI = %d, want 404", rec.Code)
+	}
 }

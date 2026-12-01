@@ -8,17 +8,17 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // maxLogoUploadBytes is the hard cap on the multipart request body. It
-// is intentionally larger than httpapi.MaxUserLogoBytes by a generous headroom
+// is intentionally larger than uihost.MaxUserLogoBytes by a generous headroom
 // so a logo right at the size cap can still arrive with its multipart
 // envelope (boundary lines, Content-Disposition with long UTF-8
 // filenames, extra form fields). The precise content check happens
 // after parsing, on the file bytes alone — this constant just bounds
 // the worst-case memory pressure of a single request.
-const maxLogoUploadBytes = httpapi.MaxUserLogoBytes + 16*1024
+const maxLogoUploadBytes = uihost.MaxUserLogoBytes + 16*1024
 
 // handleAPIThemeLogo routes /api/v1/_theme/logo by HTTP method. The logo is
 // shared by every principal, so changing or removing it needs
@@ -40,7 +40,7 @@ func (h *appearanceAPI) handleAPIThemeLogo(w http.ResponseWriter, r *http.Reques
 		}
 		h.handleAPIDeleteThemeLogo(w, r)
 	default:
-		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		uihost.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -51,12 +51,12 @@ func (h *appearanceAPI) handleAPIThemeLogo(w http.ResponseWriter, r *http.Reques
 func (h *appearanceAPI) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http.Request) {
 	logoBytes, logoExt := h.look.Logo()
 	if logoExt == "" || len(logoBytes) == 0 {
-		httpapi.WriteJSONError(w, http.StatusNotFound, "no logo set")
+		uihost.WriteJSONError(w, http.StatusNotFound, "no logo set")
 		return
 	}
-	ct := httpapi.LogoContentType(logoExt)
+	ct := uihost.LogoContentType(logoExt)
 	if ct == "" {
-		httpapi.WriteJSONError(w, http.StatusInternalServerError, "logo has unknown extension")
+		uihost.WriteJSONError(w, http.StatusInternalServerError, "logo has unknown extension")
 		return
 	}
 	hdr := w.Header()
@@ -80,13 +80,13 @@ func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Req
 			writeLogoTooLarge(w)
 			return
 		}
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "invalid multipart body: "+err.Error())
 		return
 	}
 
 	file, _, err := r.FormFile("logo")
 	if err != nil {
-		httpapi.WriteJSONError(w, http.StatusBadRequest, `missing form field "logo"`)
+		uihost.WriteJSONError(w, http.StatusBadRequest, `missing form field "logo"`)
 		return
 	}
 	defer func() { _ = file.Close() }()
@@ -98,22 +98,22 @@ func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Req
 			writeLogoTooLarge(w)
 			return
 		}
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "failed to read logo: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "failed to read logo: "+err.Error())
 		return
 	}
-	if len(bytes) > httpapi.MaxUserLogoBytes {
+	if len(bytes) > uihost.MaxUserLogoBytes {
 		writeLogoTooLarge(w)
 		return
 	}
 	if len(bytes) == 0 {
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "empty logo")
+		uihost.WriteJSONError(w, http.StatusBadRequest, "empty logo")
 		return
 	}
 
 	mime := sniffLogoMime(bytes)
-	ext := httpapi.LogoExtForMime(mime)
+	ext := uihost.LogoExtForMime(mime)
 	if ext == "" {
-		httpapi.WriteJSONError(w, http.StatusBadRequest,
+		uihost.WriteJSONError(w, http.StatusBadRequest,
 			fmt.Sprintf("unsupported format: %s (accepted: image/png, image/jpeg, image/svg+xml, image/webp)", mime))
 		return
 	}
@@ -124,7 +124,7 @@ func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	httpapi.WriteJSON(w, map[string]any{
+	uihost.WriteJSON(w, map[string]any{
 		"ok":      true,
 		"logoUrl": url,
 	})
@@ -219,7 +219,7 @@ func writeLogoTooLarge(w http.ResponseWriter) {
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(http.StatusRequestEntityTooLarge)
 	_ = json.NewEncoder(w).Encode(map[string]any{
-		"error":    fmt.Sprintf("logo too large: max %d bytes", httpapi.MaxUserLogoBytes),
-		"maxBytes": httpapi.MaxUserLogoBytes,
+		"error":    fmt.Sprintf("logo too large: max %d bytes", uihost.MaxUserLogoBytes),
+		"maxBytes": uihost.MaxUserLogoBytes,
 	})
 }

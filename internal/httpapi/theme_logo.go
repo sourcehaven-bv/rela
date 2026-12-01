@@ -12,10 +12,6 @@ import (
 const (
 	userLogoFile    = "theme/logo"
 	userLogoExtFile = "theme/logo.ext"
-
-	// MaxUserLogoBytes caps user-uploaded logos. Sidebar logos render at
-	// ~28px tall; 256 KiB is generous for that display size.
-	MaxUserLogoBytes = 256 << 10
 )
 
 // allowedLogoExts is the canonical extension set we persist. The PUT
@@ -36,37 +32,4 @@ var allowedLogoExts = map[string]struct{}{
 func hashLogoBytes(b []byte) string {
 	sum := sha256.Sum256(b)
 	return hex.EncodeToString(sum[:6])
-}
-
-// LogoContentType returns the response Content-Type for a stored logo.
-// Returns "" for unknown extensions so callers can decide whether to
-// serve the bytes (we choose not to — see the logo GET handler in internal/dataentry).
-func LogoContentType(ext string) string {
-	switch ext {
-	case "png":
-		return "image/png"
-	case "jpeg":
-		return "image/jpeg"
-	case "svg":
-		return "image/svg+xml"
-	case "webp":
-		return "image/webp"
-	}
-	return ""
-}
-
-// LogoExtForMime maps a sniffed mime type to the canonical extension we
-// persist. Returns "" for any mime not in the allowlist.
-func LogoExtForMime(mime string) string {
-	switch mime {
-	case "image/png":
-		return "png"
-	case "image/jpeg":
-		return "jpeg"
-	case "image/svg+xml":
-		return "svg"
-	case "image/webp":
-		return "webp"
-	}
-	return ""
 }

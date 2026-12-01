@@ -5,40 +5,27 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // appearanceAPI serves the settings, palette and theme routes over the
 // App's shared look. It reads no entities: the settings page picks
 // relation-default targets through the search endpoint (TKT-WJP6PBM).
 type appearanceAPI struct {
-	state func() *httpapi.Schema
-	look  httpapi.AppearanceReads
-	edit  httpapi.AppearanceWrites
-}
-
-// propertyValues returns the allowed values of a property: its own, else
-// those of its custom type.
-func propertyValues(prop metamodel.PropertyDef, meta *metamodel.Metamodel) []string {
-	if len(prop.Values) > 0 {
-		return prop.Values
-	}
-	if ct, ok := meta.Types[prop.Type]; ok {
-		return ct.Values
-	}
-	return nil
+	state         func() uihost.Snapshot
+	internalError func(w http.ResponseWriter, r *http.Request, message string, err error)
+	look          uihost.AppearanceReads
+	edit          uihost.AppearanceWrites
 }
 
 // apiSettingsData contains all data needed for the settings page.
 type apiSettingsData struct {
-	UserDefaults  apiUserDefaults                `json:"userDefaults"`
-	UserPalette   *dataentryconfig.PaletteConfig `json:"userPalette,omitempty"`
-	AllProperties []apiPropertyDef               `json:"allProperties"`
-	AllRelations  []apiRelationDef               `json:"allRelations"`
-	EntityTypes   []string                       `json:"entityTypes"`
+	UserDefaults  apiUserDefaults       `json:"userDefaults"`
+	UserPalette   *uiconf.PaletteConfig `json:"userPalette,omitempty"`
+	AllProperties []apiPropertyDef      `json:"allProperties"`
+	AllRelations  []apiRelationDef      `json:"allRelations"`
+	EntityTypes   []string              `json:"entityTypes"`
 	// LogoURL is the cache-busted URL of the user-uploaded sidebar logo,
 	// or nil when no logo is set. The SPA reads this on boot to render
 	// the sidebar branding.
@@ -88,19 +75,17 @@ func (h *appearanceAPI) handleAPISettingsCRUD(w http.ResponseWriter, r *http.Req
 	case http.MethodPut, http.MethodPost:
 		h.handleAPISaveSettings(w, r)
 	default:
-		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		uihost.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
 // handleAPIGetSettings returns the settings data for the settings page. It
 // reads no entities; see apiRelationDef.
-//
-//nolint:gocognit // assembles the settings response from many independent optional sources; each block guards a distinct setting, with no shared structure to factor out.
 func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Request) {
 	s := h.state()
 	ud := h.look.UserDefaults()
 	if ud == nil {
-		ud = &dataentryconfig.UserDefaults{}
+		ud = &uiconf.UserDefaults{}
 	}
 
 	apiDefaults := apiUserDefaults{
@@ -128,53 +113,16 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		apiDefaults.Overrides = append(apiDefaults.Overrides, apiOverride)
 	}
 
-	propMap := make(map[string]apiPropertyDef)
-	for _, entTypeName := range s.Meta.EntityTypes() {
-		entDef, ok := s.Meta.GetEntityDef(entTypeName)
-		if !ok {
-			continue
-		}
-		for propName, propDef := range entDef.Properties {
-			if _, exists := propMap[propName]; !exists {
-				propMap[propName] = apiPropertyDef{
-					Name:   propName,
-					Type:   propDef.Type,
-					Values: propertyValues(propDef, s.Meta),
-				}
-			} else {
-				existing := propMap[propName]
-				seen := make(map[string]bool)
-				for _, v := range existing.Values {
-					seen[v] = true
-				}
-				for _, v := range propertyValues(propDef, s.Meta) {
-					if !seen[v] {
-						existing.Values = append(existing.Values, v)
-						seen[v] = true
-					}
-				}
-				propMap[propName] = existing
-			}
-		}
+	sum := s.Schema()
+	allProperties := make([]apiPropertyDef, 0, len(sum.Properties))
+	for _, p := range sum.Properties {
+		allProperties = append(allProperties, apiPropertyDef{Name: p.Name, Type: p.Type, Values: p.Values})
 	}
-	allProperties := make([]apiPropertyDef, 0, len(propMap))
-	for _, p := range propMap {
-		allProperties = append(allProperties, p)
-	}
-
-	allRelations := make([]apiRelationDef, 0)
-	for _, relName := range s.Meta.RelationTypes() {
-		relDef, ok := s.Meta.GetRelationDef(relName)
-		if !ok {
-			continue
-		}
-		rd := apiRelationDef{
-			Name:        relName,
-			Label:       relDef.Label,
-			TargetTypes: append([]string{}, relDef.To...),
-		}
-		if len(relDef.To) > 0 {
-			rd.TargetType = relDef.To[0]
+	allRelations := make([]apiRelationDef, 0, len(sum.Relations))
+	for _, rel := range sum.Relations {
+		rd := apiRelationDef{Name: rel.Name, Label: rel.Label, TargetTypes: append([]string{}, rel.TargetTypes...)}
+		if len(rel.TargetTypes) > 0 {
+			rd.TargetType = rel.TargetTypes[0]
 		}
 		allRelations = append(allRelations, rd)
 	}
@@ -184,21 +132,21 @@ func (h *appearanceAPI) handleAPIGetSettings(w http.ResponseWriter, _ *http.Requ
 		UserPalette:   h.look.UserPalette(),
 		AllProperties: allProperties,
 		AllRelations:  allRelations,
-		EntityTypes:   s.Meta.EntityTypes(),
+		EntityTypes:   sum.EntityTypes,
 		LogoURL:       h.look.LogoURL(),
 	}
 
-	httpapi.WriteJSON(w, data)
+	uihost.WriteJSON(w, data)
 }
 
 // refuseSettingsEdit answers 403 and returns true when the request's
 // principal may not save the settings page. Everything that page saves (the
 // create-form defaults, the palette, the logo, an imported theme) is one
 // value shared by every principal, so under a policy a save needs
-// [acl.PermSettingsEdit], and a read-only instance never saves. The 403 names
+// [uihost.PermSettingsEdit], and a read-only instance never saves. The 403 names
 // the permission, and action says what was refused, for example "Saving the
 // palette". Call it before the body is read. The save itself refuses too
-// ([httpapi.ErrSettingsEditForbidden]).
+// ([uihost.ErrSettingsEditForbidden]).
 //
 //archplan:guard=authz reason="checks the settings:edit permission; read-only refuses"
 func (h *appearanceAPI) refuseSettingsEdit(w http.ResponseWriter, r *http.Request, action string) bool {
@@ -213,27 +161,27 @@ func (h *appearanceAPI) refuseSettingsEdit(w http.ResponseWriter, r *http.Reques
 // principal, 413 for a logo over the cap, 500 otherwise.
 func (h *appearanceAPI) writeSaveError(w http.ResponseWriter, r *http.Request, action, message string, err error) {
 	switch {
-	case errors.Is(err, httpapi.ErrSettingsEditForbidden):
+	case errors.Is(err, uihost.ErrSettingsEditForbidden):
 		writeEditForbidden(w, r, action)
 		return
-	case errors.Is(err, httpapi.ErrLogoTooLarge):
+	case errors.Is(err, uihost.ErrLogoTooLarge):
 		writeLogoTooLarge(w)
 		return
 	}
-	httpapi.WriteInternalJSONError(w, r, message, err)
+	h.internalError(w, r, message, err)
 }
 
 // maxSettingsBody caps the JSON body of a settings or palette save.
 const maxSettingsBody = 1 << 20
 
 func writeEditForbidden(w http.ResponseWriter, r *http.Request, action string) {
-	httpapi.WriteV1Error(w, r, http.StatusForbidden, "forbidden", "Forbidden",
-		action+" needs the "+acl.PermSettingsEdit+" permission.")
+	uihost.WriteV1Error(w, r, http.StatusForbidden, "forbidden", "Forbidden",
+		action+" needs the "+uihost.PermSettingsEdit+" permission.")
 }
 
 // handleAPISaveSettings saves the user defaults from JSON input. The
 // settingsService persists and republishes atomically so concurrent readers
-// see a coherent snapshot. A caller without [acl.PermSettingsEdit] gets a 403
+// see a coherent snapshot. A caller without [uihost.PermSettingsEdit] gets a 403
 // (see refuseSettingsEdit).
 //
 //archplan:auth=authz
@@ -243,16 +191,16 @@ func (h *appearanceAPI) handleAPISaveSettings(w http.ResponseWriter, r *http.Req
 	}
 	var input apiUserDefaults
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSettingsBody)).Decode(&input); err != nil {
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 
-	ud := dataentryconfig.UserDefaults{
+	ud := uiconf.UserDefaults{
 		Defaults:         input.Defaults,
 		RelationDefaults: input.RelationDefaults,
 	}
 	for _, o := range input.Overrides {
-		ud.Overrides = append(ud.Overrides, dataentryconfig.DefaultOverride{
+		ud.Overrides = append(ud.Overrides, uiconf.DefaultOverride{
 			Types:            o.Types,
 			Defaults:         o.Defaults,
 			RelationDefaults: o.RelationDefaults,
@@ -264,7 +212,7 @@ func (h *appearanceAPI) handleAPISaveSettings(w http.ResponseWriter, r *http.Req
 		return
 	}
 
-	httpapi.WriteJSON(w, map[string]bool{"ok": true})
+	uihost.WriteJSON(w, map[string]bool{"ok": true})
 }
 
 // handleAPIPaletteCRUD routes /api/v1/_palette requests based on HTTP method.
@@ -275,7 +223,7 @@ func (h *appearanceAPI) handleAPIPaletteCRUD(w http.ResponseWriter, r *http.Requ
 	case http.MethodPut, http.MethodPost:
 		h.handleAPISavePalette(w, r)
 	default:
-		httpapi.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
+		uihost.WriteJSONError(w, http.StatusMethodNotAllowed, "method not allowed")
 	}
 }
 
@@ -283,33 +231,33 @@ func (h *appearanceAPI) handleAPIPaletteCRUD(w http.ResponseWriter, r *http.Requ
 func (h *appearanceAPI) handleAPIGetPalette(w http.ResponseWriter, _ *http.Request) {
 	p := h.look.UserPalette()
 	if p == nil {
-		p = &dataentryconfig.PaletteConfig{}
+		p = &uiconf.PaletteConfig{}
 	}
-	httpapi.WriteJSON(w, p)
+	uihost.WriteJSON(w, p)
 }
 
 // handleAPISavePalette validates and saves the user palette. A caller
-// without [acl.PermSettingsEdit] gets a 403.
+// without [uihost.PermSettingsEdit] gets a 403.
 //
 //archplan:auth=authz
 func (h *appearanceAPI) handleAPISavePalette(w http.ResponseWriter, r *http.Request) {
 	if h.refuseSettingsEdit(w, r, "Saving the palette") {
 		return
 	}
-	var input dataentryconfig.PaletteConfig
+	var input uiconf.PaletteConfig
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, maxSettingsBody)).Decode(&input); err != nil {
-		httpapi.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
+		uihost.WriteJSONError(w, http.StatusBadRequest, "invalid JSON: "+err.Error())
 		return
 	}
 
 	if err := h.edit.SavePalette(r.Context(), &input); err != nil {
-		if errors.Is(err, httpapi.ErrInvalidPalette) {
-			httpapi.WriteJSONError(w, http.StatusBadRequest, err.Error())
+		if errors.Is(err, uihost.ErrInvalidPalette) {
+			uihost.WriteJSONError(w, http.StatusBadRequest, err.Error())
 			return
 		}
 		h.writeSaveError(w, r, "Saving the palette", "failed to save palette", err)
 		return
 	}
 
-	httpapi.WriteJSON(w, map[string]bool{"ok": true})
+	uihost.WriteJSON(w, map[string]bool{"ok": true})
 }

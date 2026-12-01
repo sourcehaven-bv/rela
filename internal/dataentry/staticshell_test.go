@@ -9,8 +9,6 @@ import (
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 )
 
 // TestStaticShell_ServesOnlyEmbeddedBytes pins that the tenant-free shell
@@ -189,7 +187,7 @@ func TestLoadShellBoot(t *testing.T) {
 func TestSPAHandlerWithCustom_WritesBootPerRequest(t *testing.T) {
 	t.Parallel()
 	fsys := fstest.MapFS{"index.html": {Data: []byte(testShell)}, "app.js": {Data: []byte("js")}}
-	custom := newCustomAssets(rootfs.New(t.TempDir()), []byte(testShell), func() bool { return true })
+	custom := newCustomAssets(customFS(t.TempDir()), []byte(testShell), func() bool { return true })
 	boot := ShellBoot{AppName: "Workspace", Language: "en"}
 	h := spaHandlerWithCustom(fsys, custom, func() ShellBoot { return boot })
 

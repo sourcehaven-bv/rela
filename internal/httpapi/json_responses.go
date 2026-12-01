@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // --- JSON API types ---
@@ -68,17 +69,11 @@ type APIIssue struct {
 }
 
 // writeJSON writes a JSON response with 200 OK status.
-func writeJSON(w http.ResponseWriter, data any) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusOK)
-	_ = json.NewEncoder(w).Encode(data)
-}
+func writeJSON(w http.ResponseWriter, data any) { uihost.WriteJSON(w, data) }
 
 // writeJSONError writes a JSON error response.
 func writeJSONError(w http.ResponseWriter, status int, message string) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(status)
-	_ = json.NewEncoder(w).Encode(map[string]string{"error": message})
+	uihost.WriteJSONError(w, status, message)
 }
 
 // writeForbiddenIfACLDenied checks whether err is an ACL deny and, if so,
@@ -128,24 +123,4 @@ func writeIdentityFaultDeny(w http.ResponseWriter, r *http.Request, fe *acl.Forb
 		return true
 	}
 	return false
-}
-
-// WriteV1Error writes the problem+json error every /api/v1 route answers.
-func WriteV1Error(w http.ResponseWriter, r *http.Request, status int, errType, title, detail string) {
-	writeV1Error(w, r, status, errType, title, detail)
-}
-
-// WriteJSON writes data as a 200 JSON response.
-func WriteJSON(w http.ResponseWriter, data any) { writeJSON(w, data) }
-
-// WriteJSONError writes the plain {"error": message} body the settings and
-// theme routes answer with.
-func WriteJSONError(w http.ResponseWriter, status int, message string) {
-	writeJSONError(w, status, message)
-}
-
-// WriteInternalJSONError answers a 500 in the {"error": message} shape. The
-// cause goes to the log, never to the client.
-func WriteInternalJSONError(w http.ResponseWriter, r *http.Request, message string, err error) {
-	writeInternalJSONError(w, r, message, err)
 }

@@ -5,50 +5,17 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"net/http"
 	"sync"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
-
-const testSchemaYAML = `version: "1"
-entities:
-  ticket:
-    label: Ticket
-    id_prefix: TKT
-    properties:
-      title:
-        type: string
-        required: true
-      status:
-        type: enum
-        values: [open, closed]
-  feature:
-    label: Feature
-    id_prefix: FEAT
-    properties:
-      title:
-        type: string
-  epic:
-    label: Epic
-    id_prefix: EPIC
-    properties:
-      title:
-        type: string
-relations:
-  implements:
-    label: implements
-    from: [ticket]
-    to: [feature]
-  tracked-by:
-    label: tracked by
-    from: [ticket]
-    to: [epic, ticket]
-`
 
 // fakeLogo stands in for the logo store httpapi wires into AppearanceReads.
 type fakeLogo struct {
@@ -85,18 +52,18 @@ func (l *fakeLogo) set(b []byte, ext string) {
 // fakePalette stands in for the palette service; it validates like it.
 type fakePalette struct {
 	mu   sync.Mutex
-	user *dataentryconfig.PaletteConfig
+	user *uiconf.PaletteConfig
 }
 
-func (p *fakePalette) UserPalette() *dataentryconfig.PaletteConfig {
+func (p *fakePalette) UserPalette() *uiconf.PaletteConfig {
 	p.mu.Lock()
 	defer p.mu.Unlock()
 	return p.user
 }
 
-func (p *fakePalette) save(in *dataentryconfig.PaletteConfig) error {
+func (p *fakePalette) save(in *uiconf.PaletteConfig) error {
 	if err := dataentryconfig.ValidatePalette(in); err != nil {
-		return fmt.Errorf("%w: %w", httpapi.ErrInvalidPalette, err)
+		return fmt.Errorf("%w: %w", uihost.ErrInvalidPalette, err)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -109,7 +76,7 @@ type testApp struct {
 	appearance *appearanceAPI
 	logo       *fakeLogo
 	palette    *fakePalette
-	defaults   *dataentryconfig.UserDefaults
+	defaults   *uiconf.UserDefaults
 	permits    bool
 	saves      int
 	// saveErr, when set, is what every save returns after the permission
@@ -119,21 +86,31 @@ type testApp struct {
 
 func newHandlerTestApp(t *testing.T) *testApp {
 	t.Helper()
-	meta, err := metamodel.Parse([]byte(testSchemaYAML))
-	if err != nil {
-		t.Fatalf("parse schema: %v", err)
-	}
-	s := &httpapi.Schema{Cfg: &httpapi.Config{}, Meta: meta}
+	s := uihost.Snapshot{Config: &uiconf.Config{}, Schema: func() uihost.SchemaSummary { return testSchemaSummary }}
 	app := &testApp{logo: &fakeLogo{}, palette: &fakePalette{}, permits: true}
-	h := app.host(func() *httpapi.Schema { return s })
-	app.appearance = &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit}
+	h := app.host(func() uihost.Snapshot { return s })
+	app.appearance = &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit, internalError: h.InternalError}
 	return app
 }
 
-func (a *testApp) host(state func() *httpapi.Schema) httpapi.UIHost {
+// testSchemaSummary is the summary of a schema with ticket, feature and
+// epic types and the implements and tracked-by relations.
+var testSchemaSummary = uihost.SchemaSummary{
+	EntityTypes: []string{"epic", "feature", "ticket"},
+	Properties: []uihost.PropertySummary{
+		{Name: "title", Type: "string"},
+		{Name: "status", Type: "enum", Values: []string{"open", "closed"}},
+	},
+	Relations: []uihost.RelationSummary{
+		{Name: "implements", Label: "implements", TargetTypes: []string{"feature"}},
+		{Name: "tracked-by", Label: "tracked by", TargetTypes: []string{"epic", "ticket"}},
+	},
+}
+
+func (a *testApp) host(state func() uihost.Snapshot) uihost.Host {
 	guard := func(save func() error) error {
 		if !a.permits {
-			return httpapi.ErrSettingsEditForbidden
+			return uihost.ErrSettingsEditForbidden
 		}
 		a.saves++
 		if a.saveErr != nil {
@@ -141,26 +118,34 @@ func (a *testApp) host(state func() *httpapi.Schema) httpapi.UIHost {
 		}
 		return save()
 	}
-	return httpapi.UIHost{
-		State: state,
-		Config: func(*http.Request, *httpapi.Schema) v1.Config {
-			return v1.Config{App: v1.AppConfig{Name: "api part"}}
+	return uihost.Host{
+		State: func() uihost.Snapshot {
+			s := state()
+			if s.APIConfig == nil {
+				s.APIConfig = func(*http.Request) v1.Config {
+					return v1.Config{App: v1.AppConfig{Name: "api part"}}
+				}
+			}
+			return s
 		},
-		Look: httpapi.AppearanceReads{
+		InternalError: func(w http.ResponseWriter, _ *http.Request, message string, _ error) {
+			uihost.WriteJSONError(w, http.StatusInternalServerError, message)
+		},
+		Look: uihost.AppearanceReads{
 			Logo: func() ([]byte, string) {
 				b, ext, _ := a.logo.Get()
 				return b, ext
 			},
 			LogoURL:      a.logo.URL,
 			UserPalette:  a.palette.UserPalette,
-			UserDefaults: func() *dataentryconfig.UserDefaults { return a.defaults },
+			UserDefaults: func() *uiconf.UserDefaults { return a.defaults },
 		},
-		Edit: httpapi.AppearanceWrites{
+		Edit: uihost.AppearanceWrites{
 			PermitsEdit: func(context.Context) bool { return a.permits },
 			SaveLogo: func(_ context.Context, b []byte, ext string) (string, error) {
 				err := guard(func() error {
-					if len(b) > httpapi.MaxUserLogoBytes {
-						return httpapi.ErrLogoTooLarge
+					if len(b) > uihost.MaxUserLogoBytes {
+						return uihost.ErrLogoTooLarge
 					}
 					a.logo.set(b, ext)
 					return nil
@@ -173,21 +158,35 @@ func (a *testApp) host(state func() *httpapi.Schema) httpapi.UIHost {
 			DeleteLogo: func(context.Context) error {
 				return guard(func() error { a.logo.set(nil, ""); return nil })
 			},
-			SavePalette: func(_ context.Context, p *dataentryconfig.PaletteConfig) error {
+			SavePalette: func(_ context.Context, p *uiconf.PaletteConfig) error {
 				return guard(func() error { return a.palette.save(p) })
 			},
-			SaveDefaults: func(_ context.Context, ud *dataentryconfig.UserDefaults) error {
+			SaveDefaults: func(_ context.Context, ud *uiconf.UserDefaults) error {
 				return guard(func() error { a.defaults = ud; return nil })
 			},
 		},
 	}
 }
 
-// testHost returns a complete UIHost over files whose config is cfg.
-func testHost(t *testing.T, files httpapi.ProjectAssets, cfg *httpapi.Config) httpapi.UIHost {
+// testHost returns a complete Host over files whose config is cfg.
+func testHost(t *testing.T, files projectAssets, cfg *uiconf.Config) uihost.Host {
 	t.Helper()
 	app := &testApp{logo: &fakeLogo{}, palette: &fakePalette{}, permits: true}
-	h := app.host(func() *httpapi.Schema { return &httpapi.Schema{Cfg: cfg} })
+	h := app.host(func() uihost.Snapshot { return uihost.Snapshot{Config: cfg} })
 	h.Files = files
 	return h
+}
+
+// customFS reads root/custom/ like the server's Host.Files, without its
+// name checks, so the dataentry tests pin dataentry's own refusals.
+func customFS(root string) projectAssets { return customDir{rootfs.New(root)} }
+
+type customDir struct{ d *rootfs.Dir }
+
+func (c customDir) Open(ctx context.Context, name string) (fs.File, error) {
+	return c.d.Open(ctx, "custom/"+name)
+}
+
+func (c customDir) Stat(ctx context.Context, name string) (fs.FileInfo, error) {
+	return c.d.Stat(ctx, "custom/"+name)
 }

@@ -478,7 +478,7 @@ type routesUI struct{ host UIHost }
 func (routesUI) Mount(*http.ServeMux) {}
 func (u routesUI) MountAPI(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/_config", func(w http.ResponseWriter, r *http.Request) {
-		writeV1JSON(w, http.StatusOK, u.host.Config(r, u.host.State()))
+		writeV1JSON(w, http.StatusOK, u.host.State().APIConfig(r))
 	})
 	for _, r := range u.host.Routes {
 		mux.Handle(r.Pattern, r.Handler)

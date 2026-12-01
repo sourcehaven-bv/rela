@@ -451,7 +451,7 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	if err != nil {
 		return d.failLoad(err)
 	}
-	handler := app.NewRouter(dataentry.RouterOptions()...)
+	handler := app.NewRouter(httpapi.WithUI(dataentry.Builder()))
 	opened, name := openedAs(projCtx, app.ProjectRoot(), app.ProjectName())
 
 	bind, err := appbuild.IdentityBinder(svc)

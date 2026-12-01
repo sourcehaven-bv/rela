@@ -13,7 +13,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // makeTinyPNG returns a small valid PNG so http.DetectContentType
@@ -219,7 +219,7 @@ func TestThemeLogo_AcceptedFormats(t *testing.T) {
 func TestThemeLogo_TooLarge(t *testing.T) {
 	app := newHandlerTestApp(t)
 	// PNG header followed by enough padding to exceed the limit.
-	tooBig := make([]byte, httpapi.MaxUserLogoBytes+512)
+	tooBig := make([]byte, uihost.MaxUserLogoBytes+512)
 	copy(tooBig, makeTinyPNG(t))
 	w := uploadLogo(t, app, "logo", tooBig)
 	if w.Code != http.StatusRequestEntityTooLarge {
@@ -235,7 +235,7 @@ func TestThemeLogo_ExactlyAtLimit(t *testing.T) {
 	// PNG header padded out with a custom chunk to reach exactly the
 	// limit. The chunk-vs-chunk consistency doesn't matter — only
 	// http.DetectContentType behavior on the prefix.
-	atLimit := make([]byte, httpapi.MaxUserLogoBytes)
+	atLimit := make([]byte, uihost.MaxUserLogoBytes)
 	copy(atLimit, makeTinyPNG(t))
 	w := uploadLogo(t, app, "logo", atLimit)
 	if w.Code != http.StatusOK {

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // appCSP returns the path-scoped Content-Security-Policy for an app, which is
@@ -115,9 +116,9 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 	if entry == appEditorEntry || entry == appEditorCSSEntry {
 		ed := a.editor.Load()
 		if entry == appEditorEntry {
-			serveCachedAsset(w, r, appContentTypes[".js"], ed.jsETag, ed.js)
+			serveCachedAsset(w, r, uihost.AppEntryContentType(".js"), ed.jsETag, ed.js)
 		} else {
-			serveCachedAsset(w, r, appContentTypes[".css"], ed.cssETag, ed.css)
+			serveCachedAsset(w, r, uihost.AppEntryContentType(".css"), ed.cssETag, ed.css)
 		}
 		return
 	}
@@ -143,7 +144,7 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
-	h.Set("Content-Type", AppEntryContentType(entry))
+	h.Set("Content-Type", uihost.AppEntryContentType(entry))
 	_, _ = w.Write(body)
 }
 

@@ -3,8 +3,6 @@
 package dataentry
 
 import (
-	"net/http"
-	"net/http/httptest"
 	"testing"
 )
 
@@ -20,21 +18,13 @@ func TestHeadless_NoEmbeddedUI(t *testing.T) {
 	if b, _ := (&UI{}).EditorBundle(); b != nil {
 		t.Errorf("editor bundle embedded (%d bytes), want none", len(b))
 	}
-	for path, want := range map[string]int{
-		"/":                    http.StatusOK,
-		"/static/favicon.svg":  http.StatusNotFound,
-		"/assets/index-abc.js": http.StatusNotFound,
-	} {
-		rec := httptest.NewRecorder()
-		StaticShell(ShellBoot{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
-		if rec.Code != want {
-			t.Errorf("StaticShell %s = %d, want %d", path, rec.Code, want)
-		}
+	if h := StaticShell(ShellBoot{}); h != nil {
+		t.Error("StaticShell() != nil in a headless build, want nil")
 	}
 }
 
-func TestHeadless_RouterOptionsAddsNoUI(t *testing.T) {
-	if got := len(RouterOptions()); got != 0 {
-		t.Fatalf("RouterOptions() = %d options in a headless build, want 0", got)
+func TestHeadless_BuilderIsNil(t *testing.T) {
+	if Builder() != nil {
+		t.Fatal("Builder() != nil in a headless build, want nil")
 	}
 }

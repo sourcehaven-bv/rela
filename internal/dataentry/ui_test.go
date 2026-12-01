@@ -8,34 +8,34 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-func TestRouterOptions_AddsUI(t *testing.T) {
-	if got := len(RouterOptions(httpapi.WithQueryCeiling(1))); got != 2 {
-		t.Fatalf("RouterOptions = %d options, want the caller's plus the UI", got)
+func TestBuilder_ServesUI(t *testing.T) {
+	if Builder() == nil {
+		t.Fatal("Builder() = nil, want the UI in a build with one")
 	}
 }
 
 func TestNew_RejectsMissingHost(t *testing.T) {
-	full := func() httpapi.UIHost { return testHost(t, rootfs.New(t.TempDir()), &httpapi.Config{}) }
+	full := func() uihost.Host { return testHost(t, customFS(t.TempDir()), &uiconf.Config{}) }
 	cases := []struct {
 		name string
-		drop func(h *httpapi.UIHost)
+		drop func(h *uihost.Host)
 	}{
-		{"files", func(h *httpapi.UIHost) { h.Files = nil }},
-		{"state", func(h *httpapi.UIHost) { h.State = nil }},
-		{"config", func(h *httpapi.UIHost) { h.Config = nil }},
-		{"logo", func(h *httpapi.UIHost) { h.Look.Logo = nil }},
-		{"logo url", func(h *httpapi.UIHost) { h.Look.LogoURL = nil }},
-		{"user palette", func(h *httpapi.UIHost) { h.Look.UserPalette = nil }},
-		{"user defaults", func(h *httpapi.UIHost) { h.Look.UserDefaults = nil }},
-		{"permits edit", func(h *httpapi.UIHost) { h.Edit.PermitsEdit = nil }},
-		{"save logo", func(h *httpapi.UIHost) { h.Edit.SaveLogo = nil }},
-		{"delete logo", func(h *httpapi.UIHost) { h.Edit.DeleteLogo = nil }},
-		{"save palette", func(h *httpapi.UIHost) { h.Edit.SavePalette = nil }},
-		{"save defaults", func(h *httpapi.UIHost) { h.Edit.SaveDefaults = nil }},
+		{"files", func(h *uihost.Host) { h.Files = nil }},
+		{"state", func(h *uihost.Host) { h.State = nil }},
+		{"internal error", func(h *uihost.Host) { h.InternalError = nil }},
+		{"logo", func(h *uihost.Host) { h.Look.Logo = nil }},
+		{"logo url", func(h *uihost.Host) { h.Look.LogoURL = nil }},
+		{"user palette", func(h *uihost.Host) { h.Look.UserPalette = nil }},
+		{"user defaults", func(h *uihost.Host) { h.Look.UserDefaults = nil }},
+		{"permits edit", func(h *uihost.Host) { h.Edit.PermitsEdit = nil }},
+		{"save logo", func(h *uihost.Host) { h.Edit.SaveLogo = nil }},
+		{"delete logo", func(h *uihost.Host) { h.Edit.DeleteLogo = nil }},
+		{"save palette", func(h *uihost.Host) { h.Edit.SavePalette = nil }},
+		{"save defaults", func(h *uihost.Host) { h.Edit.SaveDefaults = nil }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -53,8 +53,8 @@ func TestNew_RejectsMissingHost(t *testing.T) {
 func TestUI_MountsStaticAndCustom(t *testing.T) {
 	root := t.TempDir()
 	writeCustom(t, root, "logo.svg", "<svg/>")
-	cfg := &httpapi.Config{}
-	ui, err := newUI(testHost(t, rootfs.New(root), cfg),
+	cfg := &uiconf.Config{}
+	ui, err := newUI(testHost(t, customFS(root), cfg),
 		fstest.MapFS{"favicon.svg": {Data: []byte("fav")}},
 		fstest.MapFS{"index.html": {Data: []byte(testSPAShell)}})
 	if err != nil {

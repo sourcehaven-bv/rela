@@ -13,7 +13,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // uploadThemePackage is a test helper that POSTs a multipart body with
@@ -97,7 +97,7 @@ func TestThemeExport_PaletteOnly(t *testing.T) {
 		}
 	}
 
-	var manifest dataentryconfig.ThemeManifest
+	var manifest uiconf.ThemeManifest
 	if err := yaml.Unmarshal(entries["theme.yaml"], &manifest); err != nil {
 		t.Fatalf("manifest unmarshal: %v", err)
 	}
@@ -132,7 +132,7 @@ func TestThemeExport_WithLogo(t *testing.T) {
 		t.Error("logo bytes do not round-trip")
 	}
 
-	var manifest dataentryconfig.ThemeManifest
+	var manifest uiconf.ThemeManifest
 	if err := yaml.Unmarshal(entries["theme.yaml"], &manifest); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
@@ -174,8 +174,8 @@ func TestThemeImport_RoundTrip(t *testing.T) {
 	}
 
 	var resp struct {
-		Palette dataentryconfig.PaletteConfig `json:"palette"`
-		LogoURL string                        `json:"logoUrl"`
+		Palette uiconf.PaletteConfig `json:"palette"`
+		LogoURL string               `json:"logoUrl"`
 	}
 	if err := json.NewDecoder(imW.Body).Decode(&resp); err != nil {
 		t.Fatalf("decode resp: %v", err)

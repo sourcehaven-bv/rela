@@ -22,7 +22,7 @@ import (
 // pattern the AppState-decomposition arc pushes every peripheral service
 // toward).
 //
-// Bytes live in-memory (≤256 KiB, MaxUserLogoBytes) so GET /_theme/logo
+// Bytes live in-memory (at most [uihost.MaxUserLogoBytes]) so GET /_theme/logo
 // doesn't hit disk on every request.
 type logoStore struct {
 	kv state.KV

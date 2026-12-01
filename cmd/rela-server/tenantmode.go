@@ -546,8 +546,8 @@ func (s *server) openTenant(t tenant.Tenant, opened *tenant.Opened) (*tenantResi
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("tenant: file watcher not started", "org_id", t.OrgID, "schema", t.Schema, "error", err)
 	}
-	handler := app.NewRouter(dataentry.RouterOptions(
-		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))...)
+	handler := app.NewRouter(httpapi.WithUI(dataentry.Builder()),
+		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))
 
 	// The scheduler is not started per tenant (TKT-M3SHYE0). The workers
 	// below serve live features of the app and read only this tenant's
@@ -749,7 +749,7 @@ func (s *server) tenantHost(
 	hcfg := tenanthost.Config{
 		Verifier:   verifier,
 		HeaderName: s.f.jwtHeader,
-		Static:     dataentry.StaticShell(shellBoot(base)),
+		Static:     staticShell(shellBoot(base)),
 		Provision:  limits.provision,
 		TenantAPI:  limits.tenantAPI.config(registry.RevalidateOrg),
 		Acquire: func(ctx context.Context, orgID string) (http.Handler, func(), error) {
@@ -838,3 +838,17 @@ func runTenantMode(f *serverFlags, accessLog *slog.Logger) int {
 }
 
 // coverage-ignore-end
+
+// staticShell is the tenant-free handler: the embedded SPA shell, or in a
+// headless build the text pointer to the API.
+func staticShell(boot dataentry.ShellBoot) http.Handler {
+	return shellOrHeadless(dataentry.StaticShell(boot))
+}
+
+// shellOrHeadless returns shell, or [httpapi.HeadlessRoot] when it is nil.
+func shellOrHeadless(shell http.Handler) http.Handler {
+	if shell != nil {
+		return shell
+	}
+	return httpapi.HeadlessRoot()
+}
