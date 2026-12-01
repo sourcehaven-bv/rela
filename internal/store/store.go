@@ -686,7 +686,7 @@ type AttachmentManager interface {
 // A SEPARATE TYPE, not an [entity.Entity] with Content left empty, and that
 // is the whole point (TKT-1ESTYJ). A half-populated Entity satisfies every
 // interface an Entity satisfies and lies to all of them: hand one to
-// dataentry's computeEntityETag, which hashes e.Content, and it returns a
+// httpapi's computeEntityETag, which hashes e.Content, and it returns a
 // well-formed ETag for the wrong bytes — silently breaking conditional
 // requests and caching. There are hundreds of `.Content` reads across the
 // tree; a bool flag on [EntityQuery] would make every one of them a latent

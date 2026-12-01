@@ -85,7 +85,7 @@ func TestBackfillBleve_IndexesEveryEntityAcrossChunkBoundaries(t *testing.T) {
 			}
 			t.Cleanup(func() { _ = idx.Close() })
 
-			if err := backfillBleve(context.Background(), idx, st); err != nil {
+			if err := backfillBleve(context.Background(), idx, st, ""); err != nil {
 				t.Fatalf("backfillBleve: %v", err)
 			}
 
@@ -118,7 +118,7 @@ func TestBackfillBleve_ReportsListErrorsAndIndexesTheRest(t *testing.T) {
 	// boundary, so the failure lands inside a chunk rather than between two.
 	st := &erroringLister{Store: backing, failAt: backfillChunkSize / 2}
 
-	err = backfillBleve(context.Background(), idx, st)
+	err = backfillBleve(context.Background(), idx, st, "")
 	if err == nil {
 		t.Fatal("expected an error describing the failed list entries")
 	}
@@ -270,7 +270,7 @@ func TestIndexIsCurrent(t *testing.T) {
 			}
 
 			st := &fixedMtimeStore{Store: backing, mtime: tc.storeTime, err: tc.storeErr}
-			if got := indexIsCurrent(context.Background(), idx, st); got != tc.want {
+			if got := indexIsCurrent(context.Background(), idx, st, ""); got != tc.want {
 				t.Errorf("indexIsCurrent = %v, want %v", got, tc.want)
 			}
 		})
@@ -293,7 +293,7 @@ func TestBackfillBleve_NoWatermarkAfterFailedBackfill(t *testing.T) {
 	}
 	t.Cleanup(func() { _ = idx.Close() })
 
-	if backfillErr := backfillBleve(context.Background(), idx, st); backfillErr == nil {
+	if backfillErr := backfillBleve(context.Background(), idx, st, ""); backfillErr == nil {
 		t.Fatal("expected the list error to be reported")
 	}
 

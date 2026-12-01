@@ -209,7 +209,7 @@ Packages with unreached statements or directives, worst absolute gap first.
 ## Path to a real floor
 
 1. **Measure all legs.** Run `just reachability` with `RUN_E2E=1` and
-   `RELA_TEST_DATABASE_URL` set. pgstore, dataentry and rela-server are all
+   `RELA_TEST_DATABASE_URL` set. pgstore, httpapi and rela-server are all
    understated until then; a threshold set against today's partial number would
    encode the measurement gap as if it were a code property.
 2. **Then re-classify.** What remains unreached after a full-leg run is the

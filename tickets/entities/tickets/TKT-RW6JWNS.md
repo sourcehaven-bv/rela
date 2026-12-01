@@ -23,8 +23,10 @@ non-test code imports no rela internal package except `pkg/**`.
 only `pkg/**`, the standard library and third-party modules.
 - `Host.Files` is rooted at the project's `custom/` directory; a traversal
 test refuses `..` and absolute paths.
-- A UI API route reached without a bound principal is refused as no-identity.
+- A UI API route (MountAPI) reached without a bound principal is refused with 401 and its handler does not run (`TestRouter_UIAPIRouteRefusedWithoutIdentity`).
+- UI asset routes (Mount: `/static/`, `/_custom/`) are outside the JWT gate and the ACL; only the Host allowlist applies. They serve the SPA and operator files from `custom/`, never entity data, as before the move.
+- `Host.Files` refuses a symlink out of the project (`TestCustomFiles_RefusesEscapingSymlink`).
 - `SchemaSummary` carries what the settings page reads; a test pins it.
-- Internal 500s from the UI go through rela's error writer (identity faults
+- Internal 500s from the UI go through `Host.InternalError`, rela's writer (identity faults
 stay 401, detail stays in the log).
 - The API snapshot covers both new packages.

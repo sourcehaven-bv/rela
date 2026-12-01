@@ -46,7 +46,7 @@ type UI struct {
 }
 
 // New builds the UI over the embedded build. Nil: h.Files, h.State,
-// h.Config and every func in h.Look and h.Edit are rejected, because a missing one would
+// h.InternalError and every func in h.Look and h.Edit are rejected, because a missing one would
 // fail on the first request; h.Routes may be empty.
 func New(h uihost.Host) (*UI, error) {
 	staticFS, err := fs.Sub(staticFiles, "static")

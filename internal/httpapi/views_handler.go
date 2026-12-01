@@ -765,6 +765,9 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	case entry.Sankey != "":
 		item.Href = "/sankey/" + entry.Sankey
 		item.Icon = derived.Sankey
+	case entry.Grid != "":
+		item.Href = "/grid/" + entry.Grid
+		item.Icon = "table"
 	case entry.Dashboard.IsDefault():
 		item.Href = "/"
 		item.Icon = derived.Dashboard

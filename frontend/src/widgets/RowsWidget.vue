@@ -6,12 +6,16 @@
 // Server findings arrive as `rowIssues` and show at their row. Once the user
 // changes the list they no longer match its rows, so edit mode hides them
 // until the next save reports again.
+//
+// A stored value that breaks the declaration (a hand-edited file) shows
+// read-only with the reason, and the widget never emits, so a save keeps it.
 import { computed, ref, watch } from 'vue'
 import { useI18n } from 'vue-i18n'
 import type { PropertyDef } from '@/types'
 import type { RowIssue, WidgetProps } from './types'
 import RlButton from 'rela-components/components/common/RlButton.vue'
 import { defaultRegistry } from './registry'
+import { rowsShapeProblem } from './rowIssues'
 
 type Row = Record<string, unknown>
 
@@ -22,14 +26,19 @@ const { t } = useI18n()
 const fieldDefs = computed<Record<string, PropertyDef>>(() => props.propertyDef?.rows?.fields ?? {})
 const fields = computed(() => Object.keys(fieldDefs.value).sort())
 const max = computed(() => props.propertyDef?.rows?.max ?? Infinity)
+const malformed = computed(() => rowsShapeProblem(props.modelValue, fieldDefs.value, max.value))
 const rows = computed<Row[]>(() =>
-  Array.isArray(props.modelValue)
-    ? props.modelValue.map((r) =>
-        typeof r === 'object' && r !== null && !Array.isArray(r) ? (r as Row) : {}
-      )
-    : []
+  !malformed.value && Array.isArray(props.modelValue) ? (props.modelValue as Row[]) : []
 )
-const editing = computed(() => props.mode === 'edit' && !props.disabled)
+const malformedKeys = {
+  notList: 'widgets.rows.malformed.notList',
+  notObject: 'widgets.rows.malformed.notObject',
+  tooMany: 'widgets.rows.malformed.tooMany',
+  unknownField: 'widgets.rows.malformed.unknownField',
+  nestedCell: 'widgets.rows.malformed.nestedCell',
+} as const
+const rawValue = computed(() => JSON.stringify(props.modelValue, null, 2))
+const editing = computed(() => props.mode === 'edit' && !props.disabled && !malformed.value)
 const atMax = computed(() => rows.value.length >= max.value)
 const changed = ref(false)
 watch(
@@ -102,7 +111,20 @@ function moveRow(i: number, to: number) {
 
 <template>
   <div :id="editing ? undefined : id" class="rows-widget" :aria-describedby="describedBy">
-    <table v-if="rows.length > 0">
+    <template v-if="malformed">
+      <p class="rows-issue rows-issue--error" role="alert">
+        {{
+          t(malformedKeys[malformed.kind], {
+            n: malformed.row,
+            field: malformed.field,
+            max,
+          })
+        }}
+        {{ t('widgets.rows.malformedKept') }}
+      </p>
+      <pre class="rows-raw">{{ rawValue }}</pre>
+    </template>
+    <table v-else-if="rows.length > 0">
       <thead>
         <tr>
           <th v-for="f in fields" :key="f" scope="col">{{ label(f) }}</th>
@@ -223,6 +245,11 @@ function moveRow(i: number, to: number) {
 }
 .rows-bound {
   color: var(--rl-color-text-subtle, inherit);
+  font-size: var(--font-size-sm, 0.875em);
+}
+.rows-raw {
+  margin: var(--space-2xs, 0.25rem) 0 0;
+  white-space: pre-wrap;
   font-size: var(--font-size-sm, 0.875em);
 }
 .rows-sr-only {
