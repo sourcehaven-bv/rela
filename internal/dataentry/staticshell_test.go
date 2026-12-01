@@ -153,25 +153,21 @@ func TestBootShellHandler(t *testing.T) {
 	}
 }
 
-// TestTenantShell serves a shell for a named app, no file and a broken
+// TestTenantShellBoot reads the boot for a named app, no file and a broken
 // file alike: a file it cannot parse leaves the shell as built.
-func TestTenantShell(t *testing.T) {
-	if Headless {
-		t.Skip("no shell in a headless build")
-	}
-	for name, data := range map[string][]byte{
-		"named":  []byte("app:\n  name: Sourcehaven\n"),
-		"none":   nil,
-		"broken": []byte("app: [\n"),
+func TestTenantShellBoot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"named", []byte("app:\n  name: Sourcehaven\n"), "Sourcehaven"},
+		{"none", nil, ""},
+		{"broken", []byte("app: [\n"), ""},
 	} {
-		t.Run(name, func(t *testing.T) {
-			w := httptest.NewRecorder()
-			TenantShell(data).ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
-			if w.Code != http.StatusOK {
-				t.Fatalf("GET / = %d", w.Code)
-			}
-			if name == "named" && !strings.Contains(w.Body.String(), "Sourcehaven") {
-				t.Error("the shell does not name the app")
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tenantShellBoot(tc.data).AppName; got != tc.want {
+				t.Errorf("AppName = %q, want %q", got, tc.want)
 			}
 		})
 	}
