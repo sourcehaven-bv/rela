@@ -12,9 +12,9 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// policyResolver adapts an [affordances.Resolver] to the dataentry
+// policyResolver adapts an [affordances.Resolver] to the httpapi
 // [FieldVerdictResolver] interface. The affordances package returns
-// its own verdict types (it does not import dataentry, keeping the
+// its own verdict types (it does not import httpapi, keeping the
 // dependency one-way); this adapter maps them onto the wire-shape
 // verdict types the serializer consumes. Deny attribution rides on
 // the verdict itself — the write path reads it from the freshly
@@ -83,7 +83,7 @@ func (p *policyResolver) SearchFieldScope(ctx context.Context, entityType string
 }
 
 // relationVerdictsWire wraps the resolver's relation verdicts, which
-// dataentry uses as they are; only the map is copied.
+// httpapi uses as they are; only the map is copied.
 func relationVerdictsWire(v affordances.RelationVerdicts) RelationVerdicts {
 	if len(v.Types) == 0 {
 		return RelationVerdicts{}
@@ -136,7 +136,7 @@ func (p *policyResolver) EntryValues(entityType string) map[string]string {
 // invoked once per per-entity GET (the App captures appState.Load() at
 // the top of each handler).
 // NOTE: internal/appbuild/relationlookup.go holds a deliberate copy of this
-// adapter (appbuild cannot import dataentry). The two are behaviourally
+// adapter (appbuild cannot import httpapi). The two are behaviourally
 // identical and both feed affordance `when:` predicates — fix bugs in BOTH or
 // the two surfaces will disagree about who may see what.
 type storeRelationLookup struct {

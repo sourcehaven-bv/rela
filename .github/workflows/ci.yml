@@ -449,7 +449,7 @@ jobs:
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/httpapi/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/...
 
   arch-lint:
     name: Architecture
@@ -709,6 +709,10 @@ jobs:
       - name: Component library tests
         working-directory: frontend/packages/rela-components
         run: npm test
+
+      - name: Client package checks
+        working-directory: frontend/packages/rela-client
+        run: npm run typecheck && npm test && npm run build
 
       - name: Work tree clean after build
         # Whole-repo tripwire: fails when any step of this job modified
@@ -1482,7 +1486,30 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/httpapi/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/
+
+      # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
+      # its spec, typecheck a typed client and run it as a script client.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Client contract
+        run: |
+          set -euo pipefail
+          go build -tags headless -o "$RUNNER_TEMP/rela-server" ./cmd/rela-server
+          cp -R examples/todo-app "$RUNNER_TEMP/ctproj"
+          (cd frontend && npm ci)
+          "$RUNNER_TEMP/rela-server" -project "$RUNNER_TEMP/ctproj" -bind 127.0.0.1 -port 18765 \
+            > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema && break; sleep 1; done
+          curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          RELA_CONTRACT_URL=http://127.0.0.1:18765 npm --prefix frontend/packages/rela-client run contract
 
   cross-compile:
     name: Cross-Compile (${{ matrix.goos }}/${{ matrix.tags || 'default' }})

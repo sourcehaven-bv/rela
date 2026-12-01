@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// readGate is the dataentry-package consumer-side interface for ACL
+// readGate is the httpapi-package consumer-side interface for ACL
 // read decisions. Centralizing the surface here means every read
 // chokepoint (per-entity GET, ?include= filter, write-path 404 parity,
 // and future list / sidebar / _position consumers) calls the same

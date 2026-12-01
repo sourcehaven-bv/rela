@@ -37,7 +37,7 @@ var errWebhookActionElevated = errors.New(
 	"dataentry: configured webhook action has allow_acl_bypass, which the webhook does not grant")
 
 // WebhookClaims is the verified subset of an inbound webhook the receiver acts
-// on. It mirrors jwtauth.WebhookClaims but is declared HERE so the dataentry
+// on. It mirrors jwtauth.WebhookClaims but is declared HERE so the httpapi
 // package needn't import jwtauth (the inward-pointing layering rule — the same
 // reason the JWT gate takes a local assertionVerifier interface). The wiring
 // layer, which may import both, adapts the concrete verifier to this shape.

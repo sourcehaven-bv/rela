@@ -62,7 +62,7 @@ records:
 | `retention` | How long rows are kept, such as `90d` or `24h`. Without it, rows are kept for ever. A ledger cannot have a retention. |
 | `ledger` | Makes the type a double-entry ledger. See below. |
 | `mutable` | Lets a row be changed or deleted. See "Changing rows" below. A ledger cannot be mutable. |
-| `permissions` | Optional `read` and `append` permission names. A caller needs the permission and the usual owner access. `read` covers list, aggregate, roll-ups and ledger transactions. `append` covers append. Reversing a transaction, and changing or deleting a row, needs both. A role grants the permission in `acl.yaml`; it is held globally. |
+| `permissions` | Optional `read` and `append` permission names. A caller needs the permission and the usual owner access. `read` covers list, aggregate, roll-ups and ledger transactions. `append` covers append. Reversing a transaction, and changing or deleting a row, needs each of the two that the type declares. A role grants the permission in `acl.yaml`; it is held globally. |
 
 A record type cannot share its key with an entity type. The field names
 `id`, `type`, `owner`, `ts`, `recorded_at`, `recorded_by`, `group`,
@@ -90,8 +90,8 @@ A row of a mutable type can be changed or deleted. You need the same owner
 access as for appending: you may update every face of the owner. A row has
 no owner of its own beyond its entity, so anyone who may append to an owner
 may also change any of its rows. When the type declares `permissions`, you
-also need both the `read` and the `append` permission; `append` alone lets
-you append but not change or delete. When rows need per-person rights, give
+also need each of `read` and `append` that the type declares; when it
+declares both, `append` alone lets you append but not change or delete. When rows need per-person rights, give
 each person their own owner entity.
 
 A change can set new field values and a new `ts`. The owner of a row never
@@ -106,9 +106,9 @@ the same row cannot overwrite each other unnoticed.
 A changed row records who changed it (`updated_by`) and when
 (`updated_at`). Every change and delete also writes a line to the audit log
 (`update-record` and `delete-record`). The line names who changed which
-fields, but not the values: earlier values are not kept. A change refused
-because you may read the owner but not update it writes a `denied-write`
-line.
+fields, but not the values: earlier values are not kept. A change or delete refused
+because you may read the owner but not update it, or because you lack a
+required permission, writes a `denied-write` line.
 
 When a field is removed from the schema, a change drops it from the row.
 
@@ -143,8 +143,9 @@ Each row stores who appended it (`recorded_by`) and when
 audit log, however many rows it holds. The line names the record type, the
 row count, the first and last row id, the owners and, for a ledger, the
 transactions. A reversal writes the same line, starting with the
-transaction it reverses. An append refused because you may read an owner
-but not update it writes a `denied-write` line that names the owner. No
+transaction it reverses. An append or reversal refused because you may read an owner
+but not update it, or because you lack a required permission, writes a
+`denied-write` line that names the owner. No
 other refusal writes a line: not a hidden owner, and not an invalid row, an
 unbalanced or reused transaction or a closed period. Changes and deletes of mutable
 rows are audited, as described above.

@@ -271,6 +271,13 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 	renamedRel := splitTo()
 	renamedRel.Relations["evidence"] = renamedRel.Relations["bewijs"]
 	delete(renamedRel.Relations, "bewijs")
+	renamed := splitFrom()
+	renamed.Entities["projecten.taak"] = renamed.Entities["taak"]
+	renamedTaak := renamed.Entities["taak"]
+	renamedTaak.Properties = maps.Clone(renamedTaak.Properties)
+	renamedTaak.Properties["kind"] = renamedTaak.Properties["soort"]
+	delete(renamedTaak.Properties, "soort")
+	renamed.Entities["taak"] = renamedTaak
 	tests := []struct {
 		name  string
 		to    *metamodel.Metamodel
@@ -322,6 +329,14 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 		{"relation rename after split", renamedRel,
 			splitSteps + "  - rename_relation_type: {from: bewijs, to: evidence}\n",
 			"put the rename_relation_type steps before the split"},
+		{"where after rename_property", renamed,
+			"  - rename_property: {entity: taak, from: soort, to: kind}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after map_values", keep,
+			"  - map_values: {entity: taak, property: soort, mapping: {audit: onderhoud}}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

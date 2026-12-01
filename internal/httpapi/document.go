@@ -441,7 +441,7 @@ func (s *documentService) renderCommand(ctx context.Context, entryID string, cfg
 // renderer sees deterministic input.
 //
 // This builds the frontmatter with yaml directly rather than reusing
-// internal/markdown: dataentry must not depend on that package (arch-lint), and
+// internal/markdown: httpapi must not depend on that package (arch-lint), and
 // what a renderer needs is the frontmatter contract, not the store's exact
 // byte-for-byte formatting.
 func renderEntityMarkdown(e *entity.Entity) (string, error) {
