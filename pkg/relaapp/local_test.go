@@ -329,14 +329,12 @@ func TestLocalProject_Setup(t *testing.T) {
 	again := open(t, root)
 	require.False(t, again.NeedsSetup())
 	assert.Equal(t, "Notes", again.Name())
-	assert.NotNil(t, again.UIConfig())
+	assert.True(t, again.QuickEntrySection().IsZero(), "a project without quick_entry has no block")
 }
 
-func TestLocalProject_UIConfig(t *testing.T) {
-	assert.Nil(t, open(t, newProject(t, false)).UIConfig(), "a project that needs setup has no configuration")
-	cfg := open(t, newProject(t, true)).UIConfig()
-	require.NotNil(t, cfg)
-	assert.Equal(t, "Test", cfg.App.Name)
+func TestLocalProject_QuickEntrySection(t *testing.T) {
+	assert.True(t, open(t, newProject(t, false)).QuickEntrySection().IsZero(), "a project that needs setup has no block")
+	assert.True(t, open(t, newProject(t, true)).QuickEntrySection().IsZero(), "a project without quick_entry has no block")
 }
 
 func TestOpenLocal_Refuses(t *testing.T) {

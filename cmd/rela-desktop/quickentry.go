@@ -161,23 +161,24 @@ func syncQuickEntry(d *Desktop) {
 		if active != nil {
 			// why: a save may only reach the project that owned the shortcut.
 			route = joinBase("/p/"+projectID(active.Opened())+"/", quickEntryRoute)
-			accel = quickEntryAccel(active.Opened(), active.UIConfig())
+			accel = quickEntryAccel(active.Opened(), active.QuickEntrySection())
 		}
 		return accel, route
 	})
 }
 
-// quickEntryAccel is the hotkey of the quick entry form cfg declares, or ""
-// when it declares none.
-func quickEntryAccel(project string, cfg *uiconf.Config) string {
-	ui, err := uiconfig.Of(cfg)
-	if err != nil {
-		slog.Warn("quick entry: reading the UI configuration", "project", project, "error", err)
-	}
-	if ui.QuickEntry == nil {
+// quickEntryAccel is the hotkey of the quick entry block sec, or "" when
+// the project declares none.
+func quickEntryAccel(project string, sec uiconf.UISection) string {
+	if sec.IsZero() {
 		return ""
 	}
-	return ui.QuickEntry.Accelerator()
+	var q uiconfig.QuickEntry
+	if err := sec.Decode(&q); err != nil {
+		slog.Warn("quick entry: reading quick_entry", "project", project, "error", err)
+		return ""
+	}
+	return q.Accelerator()
 }
 
 // newQuickEntryHotkey wires the hotkey to the Wails runtime.

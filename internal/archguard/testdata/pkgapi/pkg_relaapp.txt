@@ -19,13 +19,13 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p *github.co
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).NeedsSetup() bool
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Notices(ctx context.Context, sink github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Opened() string
+	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).QuickEntrySection() github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Root() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Schema() github.com/Sourcehaven-BV/rela/pkg/uihost.SchemaSummary
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Settings(ctx context.Context) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Spaces(ctx context.Context) ([]github.com/Sourcehaven-BV/rela/pkg/relaapp.Space, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Start(ctx context.Context) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Stop()
-	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).UIConfig() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).WriteSetup(ctx context.Context, appName string) error
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}
@@ -485,6 +485,7 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost.Snapshot struct{Config *github.co
 type github.com/Sourcehaven-BV/rela/pkg/uihost.UI interface{EditorBundle() (js []byte, css []byte); Mount(mux *net/http.ServeMux); MountAPI(mux *net/http.ServeMux); Root() net/http.Handler}
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig
+type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UserDefaults = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UserDefaults
 type gopkg.in/yaml.v3.Kind uint32
 type gopkg.in/yaml.v3.Node struct{Kind gopkg.in/yaml.v3.Kind; Style gopkg.in/yaml.v3.Style; Tag string; Value string; Anchor string; Alias *gopkg.in/yaml.v3.Node; Content []*gopkg.in/yaml.v3.Node; HeadComment string; LineComment string; FootComment string; Line int; Column int}

@@ -173,8 +173,7 @@ func fixed(accel string) func() (string, string) {
 }
 
 func TestQuickEntryAccel(t *testing.T) {
-	assert.Empty(t, quickEntryAccel("p", nil), "a project that needs setup has no hotkey")
-	assert.Empty(t, quickEntryAccel("p", openTestProject(t).UIConfig()), "a project without quick_entry has no hotkey")
+	assert.Empty(t, quickEntryAccel("p", openTestProject(t).QuickEntrySection()), "a project without quick_entry has no hotkey")
 
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
@@ -191,5 +190,5 @@ quick_entry:
 	lp, err := relaapp.OpenLocal(context.Background(), root)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lp.Close() })
-	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.UIConfig()))
+	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.QuickEntrySection()))
 }
