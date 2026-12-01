@@ -6,7 +6,7 @@
 // would not guess:
 //
 //   - A missing key must fail with an error satisfying [os.IsNotExist].
-//     internal/dataentry's document cache distinguishes "no cached render" from
+//     internal/httpapi's document cache distinguishes "no cached render" from
 //     "the cache is broken" by exactly this; a backend returning a bare
 //     "not found" error would turn every cache miss into a hard failure.
 //   - Deleting a missing key must SUCCEED. logoStore.Delete documents itself as

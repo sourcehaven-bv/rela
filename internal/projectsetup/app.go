@@ -25,7 +25,7 @@ type ScaffoldAppResult struct {
 // It writes THREE files — index.html, app.css, app.js — rather than one
 // self-contained page. The app CSP has no 'unsafe-inline', so an inline
 // <style> or <script> in a scaffolded app would be silently dead on arrival
-// (see dataentry.appCSP). Separate files are what actually runs.
+// (see httpapi.appCSP). Separate files are what actually runs.
 func ScaffoldApp(startDir, id string) (*ScaffoldAppResult, error) {
 	// coverage-ignore-start: main-or-wiring: constructs the real OS filesystem and delegates to ScaffoldAppWithFS,
 	// which is the tested seam

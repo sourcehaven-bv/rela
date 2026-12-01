@@ -95,7 +95,7 @@ var spaChromeNames = map[string]string{
 //
 // A separate set from spaChromeNames because the coupling runs the other way
 // and breaks differently. These names are chosen in Go
-// (dataentry.navEntryToSidebarItem) and only ever RESOLVED in the SPA, so a
+// (httpapi.navEntryToSidebarItem) and only ever RESOLVED in the SPA, so a
 // rename cannot be caught by a TypeScript import: the handler would keep
 // emitting the old string, `resolveIcon` would miss, and every entry of that
 // kind would quietly render the fallback glyph. Exported so the handler can

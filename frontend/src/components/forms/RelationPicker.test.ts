@@ -540,7 +540,7 @@ describe('RelationPicker label resolution', () => {
 
 // An incoming picker shows edges pointing AT us, so the INVERSE label is the
 // correct display text — "blocked by", not "blocks". The server already
-// resolves this way (internal/dataentry/export.go relationDisplayLabel); the
+// resolves this way (internal/httpapi/export.go relationDisplayLabel); the
 // SPA did not, so an unlabelled incoming picker showed the outgoing label.
 describe('RelationPicker incoming label resolution', () => {
   beforeEach(() => {

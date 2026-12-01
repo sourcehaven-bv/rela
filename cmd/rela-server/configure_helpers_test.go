@@ -13,7 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 const cfgSchema = `version: "1.0"
@@ -88,7 +88,7 @@ func call(t *testing.T, srv *server, user, method, path string, body any) *httpt
 // schema tree.
 func snapshotSchema(t *testing.T, srv *server) (string, *configedit.Map) {
 	t.Helper()
-	rec := call(t, srv, "ada", http.MethodGet, dataentry.ConfigurePath, nil)
+	rec := call(t, srv, "ada", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	var snap struct {
 		Version string          `json:"version"`

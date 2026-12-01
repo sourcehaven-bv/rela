@@ -47,7 +47,7 @@ var aclImplementation = regexp.MustCompile(
 //     gate when the ACL is *Declarative (#1437)
 //   - internal/appbuild BuildTransitionWiring — sets the fail-closed posture of
 //     the transition guard and both copy gates
-//   - internal/dataentry views_handler.go, commands.go,
+//   - internal/httpapi views_handler.go, commands.go,
 //     standalone_document_handler.go — switch on NopACL/ReadOnlyACL
 //
 // Those two groups fail in OPPOSITE directions on a type they do not
@@ -99,7 +99,7 @@ func TestACLImplementations_AreAClosedSet(t *testing.T) {
 			t.Errorf("new ACL implementation %q in %s.\n\n"+
 				"Several packages answer \"is a real policy active?\" by asserting on "+
 				"*acl.Declarative, and they fail OPEN on a type they do not recognize "+
-				"while internal/dataentry's switches fail closed. Read this test's doc "+
+				"while internal/httpapi's switches fail closed. Read this test's doc "+
 				"comment, update the sites it lists, then add %q to "+
 				"knownACLImplementations with a one-line reason.",
 				impl, file, impl)

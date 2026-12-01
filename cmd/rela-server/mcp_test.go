@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 )
 
@@ -26,7 +26,7 @@ func TestWireRemoteMCP_DisabledIsANoop(t *testing.T) {
 }
 
 // AC #6 at the wiring layer: -mcp without the JWT identity flags must stop
-// startup. The refusal itself lives in dataentry.SetRemoteMCP (and is tested
+// startup. The refusal itself lives in httpapi.SetRemoteMCP (and is tested
 // there); this pins that rela-server actually surfaces it rather than logging
 // and continuing, which would serve a CSRF-exempt endpoint with no
 // authentication.
@@ -46,9 +46,9 @@ func TestWireRemoteMCP_WithoutJWTGateIsRefused(t *testing.T) {
 // newBareApp builds the minimum App that SetRemoteMCP can be called against.
 // It needs no store or metamodel: the JWT-gate check runs before the factory,
 // which is exactly what these tests exercise.
-func newBareApp(t *testing.T) *dataentry.App {
+func newBareApp(t *testing.T) *httpapi.App {
 	t.Helper()
-	return &dataentry.App{}
+	return &httpapi.App{}
 }
 
 // TestResolveRemoteMCP covers every combination of the three sources: the

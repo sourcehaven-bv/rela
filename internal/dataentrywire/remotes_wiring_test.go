@@ -10,8 +10,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/remotestatus"
 	"github.com/Sourcehaven-BV/rela/internal/remotesync"
 	"github.com/Sourcehaven-BV/rela/internal/scheduler"
@@ -29,10 +29,10 @@ func TestRemoteError(t *testing.T) {
 	for _, tc := range []struct {
 		in, want error
 	}{
-		{fmt.Errorf("x: %w", scheduler.ErrNoRemote), dataentry.ErrRemoteUnknown},
-		{fmt.Errorf("x: %w", remotesync.ErrNoConflict), dataentry.ErrRemoteNoEntry},
-		{fmt.Errorf("x: %w", scheduler.ErrRemoteBusy), dataentry.ErrRemoteBusy},
-		{fmt.Errorf("x: %w", remotesync.ErrRefused), dataentry.ErrRemoteRefused},
+		{fmt.Errorf("x: %w", scheduler.ErrNoRemote), httpapi.ErrRemoteUnknown},
+		{fmt.Errorf("x: %w", remotesync.ErrNoConflict), httpapi.ErrRemoteNoEntry},
+		{fmt.Errorf("x: %w", scheduler.ErrRemoteBusy), httpapi.ErrRemoteBusy},
+		{fmt.Errorf("x: %w", remotesync.ErrRefused), httpapi.ErrRemoteRefused},
 	} {
 		got := remoteError(tc.in)
 		require.ErrorIs(t, got, tc.want)

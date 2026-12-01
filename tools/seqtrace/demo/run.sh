@@ -287,7 +287,7 @@ fi
 rm -f "$WORK/trace.jsonl" "$WORK/names.txt"
 RELA_DATABASE_URL="$DSN" \
     SEQTRACE_OUT="$WORK/trace.jsonl" \
-    SEQTRACE_ROOT='internal/dataentry\.requestStats\.' \
+    SEQTRACE_ROOT='internal/httpapi\.requestStats\.' \
     "$WORK/rela-server" -project "$WORK/project" -port "$HTTP_PORT" \
     -principal-header X-Forwarded-User >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!

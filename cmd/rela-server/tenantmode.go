@@ -18,6 +18,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/idporg"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -204,8 +205,8 @@ func logTenantProfile(t tenantFlags, p lua.HTTPPolicy) {
 // once per process, how many configured commands and whether git sync
 // tenant mode turned off. Every tenant shares one configuration, so one
 // line describes them all.
-func (s *server) noteTenantRestrictions(app *dataentry.App) {
-	gitWasOn := dataentry.DisableGitSync(app)
+func (s *server) noteTenantRestrictions(app *httpapi.App) {
+	gitWasOn := httpapi.DisableGitSync(app)
 	s.tenantNotice.Do(func() {
 		if n := len(app.Cfg().Commands); n > 0 || gitWasOn {
 			slog.Warn("tenant mode: data-entry.yaml features are turned off",
@@ -480,9 +481,9 @@ func (a idpSuspensionAdapter) ResumeForIDP(ctx context.Context, orgID string) (b
 type tenantResident struct {
 	t       tenant.Tenant
 	opened  *tenant.Opened
-	app     *dataentry.App
+	app     *httpapi.App
 	handler http.Handler
-	relay   *dataentry.CollabRelay
+	relay   *httpapi.CollabRelay
 	stop    context.CancelFunc
 	done    <-chan struct{}
 
@@ -493,7 +494,7 @@ type tenantResident struct {
 
 // Revoke ends the app's live-update and co-editing streams when the tenant
 // stops being served, so the requests holding it finish and it can close.
-func (r *tenantResident) Revoke() { r.retire.Do(func() { dataentry.Retire(r.app) }) }
+func (r *tenantResident) Revoke() { r.retire.Do(func() { httpapi.Retire(r.app) }) }
 
 // Close tears the tenant down in dependency order: end the app's streams
 // and watchers, stop the workers that read the services, close the
@@ -516,7 +517,7 @@ func (r *tenantResident) Close() error {
 // of opened: on an error opened is closed.
 func (s *server) openTenant(t tenant.Tenant, opened *tenant.Opened) (*tenantResident, error) {
 	svc := opened.Services
-	relay := dataentry.NewCollabRelay(dataentry.EmbeddedBuildID())
+	relay := httpapi.NewCollabRelay(dataentry.EmbeddedBuildID())
 	// The tenant's own verifiers accept only its own org. The host already
 	// routes by the verified org; this keeps a tenant app from acting for
 	// another org whatever reached it.
@@ -545,7 +546,8 @@ func (s *server) openTenant(t tenant.Tenant, opened *tenant.Opened) (*tenantResi
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("tenant: file watcher not started", "org_id", t.OrgID, "schema", t.Schema, "error", err)
 	}
-	handler := app.NewRouter(dataentry.WithAccessLog(s.accessLog), dataentry.WithQueryCeiling(s.f.queryCeiling))
+	handler := app.NewRouter(dataentry.RouterOptions(
+		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))...)
 
 	// The scheduler is not started per tenant (TKT-M3SHYE0). The workers
 	// below serve live features of the app and read only this tenant's
@@ -625,7 +627,7 @@ func (th *tenantHost) revalidate(ctx context.Context, interval time.Duration) {
 // table in the database $RELA_DATABASE_URL names; the DSN is read from the
 // environment only.
 func newTenantHost(f *serverFlags, accessLog *slog.Logger) (*tenantHost, error) {
-	mode, err := validateTenantMode(f, os.Getenv(dataentry.EnvDataEntryUserVar), tenant.Supported)
+	mode, err := validateTenantMode(f, os.Getenv(httpapi.EnvDataEntryUserVar), tenant.Supported)
 	if err != nil {
 		return nil, err
 	}
@@ -737,7 +739,7 @@ func (s *server) tenantHost(
 		if oerr != nil {
 			return nil, oerr
 		}
-		//nolint:contextcheck // the tenant outlives the request that opened it; dataentry.NewApp takes no context
+		//nolint:contextcheck // the tenant outlives the request that opened it; httpapi.NewApp takes no context
 		return s.openTenant(t, opened)
 	}, limits.resident, tenant.WithMaxOpen(limits.open))
 	if err != nil {

@@ -7,7 +7,7 @@
  * instant applies to the whole page, and a read that missed it would mix
  * today's rows into a past state without anyone noticing.
  *
- * Two rules follow from the server's contract (`internal/dataentry/asof.go`):
+ * Two rules follow from the server's contract (`internal/httpapi/asof.go`):
  *
  * - Every read of the data carries it (see `carriesAsOf`). The server
  *   answers it at the instant or refuses it; it never answers for today.

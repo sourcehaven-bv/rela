@@ -8464,7 +8464,8 @@ an action. It has these limits:
   its `set` output writes is stored with the update and is not checked
   against `elevated_updates:`. A trigger's `script` output the update
   starts runs with the caller's normal access, or as `run_as` for a
-  background script. A trigger's `create` and `relate` outputs are not
+  background script, unless the trigger's script sets its own
+  `allow_acl_bypass`. The action's elevation does not carry over to it. A trigger's `create` and `relate` outputs are not
   checked against the caller's role grants; only the refusal of managed
   types and relations still applies.
 - A transition guard still checks the caller's permission. To keep a field

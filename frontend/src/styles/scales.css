@@ -14,7 +14,7 @@
  *
  * --font-size-* IS A FROZEN CROSS-BOUNDARY CONTRACT
  * The four names --font-size-{sm,base,lg,xl} and their values are ALSO defined
- * in Go, in appTypographyCSS (internal/dataentry/apps_css.go), and served to
+ * in Go, in appTypographyCSS (internal/httpapi/apps_css.go), and served to
  * every custom app. TKT-PF4E6S froze them. The values below are deliberately
  * identical to that block. If you change one, change both, or an app's
  * typography silently drifts from the host UI it is embedded in.

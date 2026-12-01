@@ -156,7 +156,7 @@ linters:
         # is either argv-array (no shell) or a shell snippet that comes from
         # the operator-authored data-entry.yaml rather than request input.
         # The reviewed exceptions carry narrow, per-line `#nosec G702`
-        # comments naming their trust boundary — see internal/dataentry
+        # comments naming their trust boundary — see internal/httpapi
         # commands.go and document.go. Keep it enabled: it is what catches a
         # new exec site that splices request data into a shell.
         #
@@ -178,7 +178,7 @@ linters:
         # Remaining G705 sites carry a narrow #nosec with the reason.
         #
         # G706 (log injection) is ENABLED — it is enforced everywhere except
-        # internal/dataentry, which is excluded by path below with a pinned
+        # internal/httpapi, which is excluded by path below with a pinned
         # structural invariant. See that exclusion for the rationale.
       config:
         global:
@@ -317,7 +317,7 @@ linters:
           - gosec
         path: internal/perfseed/
         text: G404
-      # G706 (log injection) in internal/dataentry: false positives.
+      # G706 (log injection) in internal/httpapi: false positives.
       #
       # gosec's taint analysis treats slog.Info/Warn/Error/Debug as a sink and
       # flags any request-derived value reaching one, without distinguishing the
@@ -327,7 +327,7 @@ linters:
       #
       #   1. Every slog message in the package is a compile-time constant —
       #      user data travels only as a key/value attribute. Enforced by
-      #      TestSlogMessagesAreConstant (internal/dataentry/loginjection_test.go),
+      #      TestSlogMessagesAreConstant (internal/httpapi/loginjection_test.go),
       #      which fails the build on a dynamic message.
       #   2. Attribute values are escaped by slog.NewTextHandler, installed at
       #      every entry point (internal/cli/kong.go, cmd/rela-server,
@@ -341,9 +341,9 @@ linters:
       # If either test fails, fix the log call — do not widen this exclusion.
       - linters:
           - gosec
-        path: internal/dataentry/
+        path: internal/httpapi/
         text: G706
-      # contextcheck in internal/dataentry write handlers: false positives from
+      # contextcheck in internal/httpapi write handlers: false positives from
       # the provision re-stamp seam (TKT-ANUJDS).
       #
       # The write handlers re-stamp the request context via withProvision:
@@ -369,14 +369,14 @@ linters:
       # the specific withProvision handlers so the rest of those files stays checked.
       - linters:
           - contextcheck
-        path: internal/dataentry/(write_handler|softdelete_handler|actions|attachment_handler|handlers_attachment)\.go
+        path: internal/httpapi/(write_handler|softdelete_handler|actions|attachment_handler|handlers_attachment)\.go
       - linters:
           - contextcheck
-        path: internal/dataentry/(api_v1|acl_write_test|handlers_attachment_write_test|handlers_attachment_raw_test)\.go
+        path: internal/httpapi/(api_v1|acl_write_test|handlers_attachment_write_test|handlers_attachment_raw_test)\.go
         text: handleV1(CreateEntity|UpdateEntity|DeleteEntity|RestoreEntity|CreateRelation|UpdateRelation|DeleteRelation|CloneEntity|Action|ConflictResolve|PutAttachment|DeleteAttachment)
       - linters:
           - contextcheck
-        path: internal/dataentry/comments_handler\.go
+        path: internal/httpapi/comments_handler\.go
         text: commentAccept
       # contextcheck in internal/realtime: the same derivation seam. Every
       # channel operation opens one realtime.Access through AccessSource.For,

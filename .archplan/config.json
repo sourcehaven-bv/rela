@@ -30,6 +30,7 @@
     {
       "name": "Web / UI layer",
       "components": [
+        "httpapi",
         "dataentry",
         "dataentrywire",
         "desktop",

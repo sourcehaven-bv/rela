@@ -16,7 +16,7 @@ import (
 )
 
 // QueryScopes compiles the metamodel's `query_scopes:` and adapts them to the
-// seam internal/dataentry declares.
+// seam internal/httpapi declares.
 //
 // Lives at the composition root for the reason [NextActionMatchers] does: the
 // condition engine sits above the data-entry app, so dataentry takes a seam
@@ -26,10 +26,10 @@ import (
 // both reload at runtime — a resolver captured at boot would keep applying a
 // scope the operator has since edited.
 //
-// Returns a STRUCTURAL match for dataentry.QueryScopeResolver rather than the
-// named interface: internal/dataentry's tests import this package, so naming
+// Returns a STRUCTURAL match for httpapi.QueryScopeResolver rather than the
+// named interface: internal/httpapi's tests import this package, so naming
 // its types here would close an import cycle (arch-lint forbids the edge).
-// The composition root adapts it — see dataentry.AdaptQueryScopes.
+// The composition root adapts it — see httpapi.AdaptQueryScopes.
 // cfg is unused today and kept because the seam's shape is the contract: the
 // same signature serves NextActionMatchers, which does read the config, and a
 // resolver that later needs it (a per-view override, say) must not change

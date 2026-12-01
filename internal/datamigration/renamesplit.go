@@ -111,9 +111,9 @@ func (s *renameEntityTypeStep) validateFilter(from metamodel.ShapeProjection) er
 	return nil
 }
 
-// validateWhereProperty checks one where: key against the from-schema only:
-// the step reads the names rows carry before the file runs, so a property an
-// earlier rename_property in this file renamed goes by its old name.
+// validateWhereProperty checks one where: key against the from-schema only.
+// validateSplits refuses a rename_property or map_values of that property
+// before the step, so the names and values it checks are the ones it reads.
 func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, vals []string) error {
 	ps, ok := from.Entities[typ].Properties[prop]
 	if !ok {
@@ -156,22 +156,34 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 }
 
 // validateSplits checks the rename_entity_type steps of one file as a set and
-// marks the steps that take part in a split.
-//
-// Two orders are refused. A filtered rename of X after an unfiltered one can
-// match nothing, because the unfiltered step already moved every row. And a
-// filtered rename of X that no unfiltered rename of X follows leaves the rest
-// at X; when the to-schema no longer declares X, that rest is orphaned data,
-// which the GC sweep deletes after its grace period. A drop_entities does not
-// count as the closing step: a filter that selects too little would then
-// delete the rest at once, with no grace period.
+// marks the steps that take part in a split. It refuses three orders:
+//   - a filtered rename of X after an unfiltered one, which matches nothing;
+//   - a filtered rename of X with no unfiltered rename of X after it, when the
+//     to-schema drops X, because GC would delete the rest (drop_entities does
+//     not close a split: it would delete the rest at once);
+//   - a where: after a rename_property or map_values of that property, because
+//     the dry run selects on the old values and apply on the changed ones.
 func validateSplits(name string, f *File) error {
 	unfilteredAt := map[string]int{}
 	split := map[string]bool{}
+	changedAt := map[string]int{}
 	for i, st := range f.Steps {
+		switch c := st.(type) {
+		case *renamePropertyStep:
+			if _, seen := changedAt[c.Entity+"."+c.From]; !seen {
+				changedAt[c.Entity+"."+c.From] = i + 1
+			}
+		case *mapValuesStep:
+			if _, seen := changedAt[c.Entity+"."+c.Property]; !seen {
+				changedAt[c.Entity+"."+c.Property] = i + 1
+			}
+		}
 		s, ok := st.(*renameEntityTypeStep)
 		if !ok {
 			continue
+		}
+		if err := checkWhereUnchanged(name, i+1, s, changedAt); err != nil {
+			return err
 		}
 		if !s.filtered() {
 			if _, seen := unfilteredAt[s.From]; !seen {
@@ -200,6 +212,21 @@ func validateSplits(name string, f *File) error {
 	for _, st := range f.Steps {
 		if s, ok := st.(*renameEntityTypeStep); ok && split[s.From] {
 			s.split = true
+		}
+	}
+	return nil
+}
+
+// checkWhereUnchanged refuses a where: on a property that changedAt records
+// as renamed or remapped by an earlier step.
+func checkWhereUnchanged(name string, step int, s *renameEntityTypeStep, changedAt map[string]int) error {
+	for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
+		if at, seen := changedAt[s.From+"."+prop]; seen {
+			return fmt.Errorf(
+				"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
+					"changed that property, so apply would select other rows than the dry run; "+
+					"put the split first",
+				name, step, s.From, prop, at)
 		}
 	}
 	return nil

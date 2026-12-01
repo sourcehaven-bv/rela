@@ -33,6 +33,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/git"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -103,7 +104,7 @@ type Desktop struct {
 	// still track the active one; they are the "no project loaded" path and
 	// the welcome page's view of the world.
 	registry         *projectRegistry
-	app              *dataentry.App
+	app              *httpapi.App
 	svc              *appbuild.Services // per-project services; closed on next LoadProject
 	handler          http.Handler
 	loadErr          string
@@ -433,7 +434,7 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	// disk: a project may carry it in its database. Checked after the
 	// services open because that loader is theirs; the schema is kept for
 	// setup for the same reason.
-	_, cfgErr := svc.ProjectFiles().Load(context.Background(), dataentry.ConfigFile)
+	_, cfgErr := svc.ProjectFiles().Load(context.Background(), httpapi.ConfigFile)
 	if errors.Is(cfgErr, fs.ErrNotExist) {
 		d.mu.Lock()
 		d.pendingSetupDir = dir
@@ -450,14 +451,14 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	if err != nil {
 		return d.failLoad(err)
 	}
-	handler := app.NewRouter()
+	handler := app.NewRouter(dataentry.RouterOptions()...)
 	opened, name := openedAs(projCtx, app.ProjectRoot(), app.ProjectName())
 
 	bind, err := appbuild.IdentityBinder(svc)
 	if err != nil {
 		return d.failLoad(err)
 	}
-	cards, err := dataentry.CardFigures(app)
+	cards, err := httpapi.CardFigures(app)
 	if err != nil {
 		return d.failLoad(err)
 	}
@@ -567,9 +568,9 @@ func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	var err error
 	if isRelaDocument(dir) {
 		// A document carries its config; a file beside it would not travel.
-		err = storeDocumentConfig(context.Background(), dir, dataentry.ConfigFile, config)
+		err = storeDocumentConfig(context.Background(), dir, httpapi.ConfigFile, config)
 	} else {
-		err = os.WriteFile(filepath.Join(dir, dataentry.ConfigFile), config, 0o644)
+		err = os.WriteFile(filepath.Join(dir, httpapi.ConfigFile), config, 0o644)
 	}
 	if err != nil {
 		return fmt.Sprintf("Failed to write config: %v", err)
@@ -1384,9 +1385,9 @@ func appendMapEntry(m *yaml.Node, key string, value any) {
 // The server's default stamps "unknown", which is right for a web server
 // whose process owner is not its users, but here the process owner IS the
 // only user. $RELA_DATAENTRY_USER still wins.
-func desktopPrincipalResolver() dataentry.PrincipalResolver {
-	return dataentry.ChainResolvers(
-		dataentry.EnvPrincipalResolver(),
+func desktopPrincipalResolver() httpapi.PrincipalResolver {
+	return httpapi.ChainResolvers(
+		httpapi.EnvPrincipalResolver(),
 		func(*http.Request) principal.Principal {
 			return principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
 		},
@@ -1394,12 +1395,12 @@ func desktopPrincipalResolver() dataentry.PrincipalResolver {
 }
 
 // newDesktopApp builds the data-entry app for svc, wired for the desktop.
-func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Services) (*dataentry.App, error) {
-	fieldResolver, err := dataentry.ResolverFromServices(svc, appbuild.FlowEdits(svc))
+func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Services) (*httpapi.App, error) {
+	fieldResolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	if err != nil {
 		return nil, err
 	}
-	app, err := dataentry.NewApp(
+	app, err := httpapi.NewApp(
 		fsys, projCtx, svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
 		fieldResolver,
@@ -1407,7 +1408,7 @@ func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Serv
 		svc.State(),
 		// Wails asset server, no network listener: the server host IS the
 		// user's machine, so commands run ungated like any local desktop app.
-		dataentry.UngatedCommandAuthorizer(),
+		httpapi.UngatedCommandAuthorizer(),
 		appbuild.CompiledWorlds(svc),
 	)
 	if err != nil {

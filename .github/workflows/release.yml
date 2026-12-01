@@ -1,3 +1,4 @@
+# Manual run: gh workflow run release.yml --ref develop
 name: Release
 
 on:
@@ -49,7 +50,7 @@ jobs:
         run: bwrap --unshare-all --ro-bind / / /bin/true
 
       - name: Run tests
-        # -timeout 20m as in ci.yml: internal/dataentry takes about 10 minutes
+        # -timeout 20m as in ci.yml: internal/httpapi takes about 10 minutes
         # under -race, past go test's default, which failed v26.11.6 to v26.11.8.
         run: go test -v -race -timeout 20m ./...
 
@@ -137,7 +138,7 @@ jobs:
       # what ships, so dropping or reordering the build step fails the release
       # instead of silently republishing the BUG-2YZ575 regression.
       #
-      # Every binary that links internal/dataentry embeds the SPA, across BOTH
+      # Every binary that links internal/httpapi embeds the SPA, across BOTH
       # archives — rela-server-postgres lives in rela-postgres_*, which the
       # rela_* glob does not match. One linux/amd64 archive per pair is enough:
       # all platforms are built from the same embed source in this same job.

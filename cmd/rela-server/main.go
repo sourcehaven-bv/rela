@@ -26,6 +26,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/jwtauth"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -57,7 +58,7 @@ type serverFlags struct {
 	// sandboxReadPaths holds the operator's read paths per cmdexec.Purpose.
 	sandboxReadPaths map[cmdexec.Purpose]*string
 	// remoteMCP is the -mcp flag's say on serving the MCP endpoint over
-	// HTTP at dataentry.MCPPath, and remoteMCPEnv the raw $RELA_MCP.
+	// HTTP at httpapi.MCPPath, and remoteMCPEnv the raw $RELA_MCP.
 	// wireRemoteMCP combines both with `remote_mcp.enabled` in
 	// .rela/config.yaml. Off by default; requires the JWT identity flags
 	// below (dataentry refuses to enable it otherwise — the endpoint is
@@ -136,7 +137,7 @@ func parseFlags() *serverFlags {
 	flag.StringVar(&f.accessLog, "access-log", "",
 		"Log one line per request: =stderr, or =syslog (tag "+accessLogTag+"). Fields: method, path and query "+
 			"(as shapes: ids and data masked), status, wall_ms, queries, db_ms. Independent of --verbose/--quiet; unlike --verbose it logs no SQL.")
-	flag.Int64Var(&f.queryCeiling, "query-ceiling", dataentry.DefaultQueryCeiling,
+	flag.Int64Var(&f.queryCeiling, "query-ceiling", httpapi.DefaultQueryCeiling,
 		"Log a warning for a GET request that runs more than this many database statements, naming the "+
 			"statement it repeated most. 0 turns it off. Only database backends count statements.")
 	flag.StringVar(&f.debugPprof, "debug-pprof", "",
@@ -377,7 +378,7 @@ func validateIdentityFlags(f *serverFlags, envUser string) (identityMode, error)
 		return identityHeader, fmt.Errorf("$%s cannot be set with -jwt-*: it would "+
 			"override the cryptographically verified subject. Unset it, or run "+
 			"without JWT identity. See docs/server-security.md",
-			dataentry.EnvDataEntryUserVar)
+			httpapi.EnvDataEntryUserVar)
 	}
 	if f.jwtHeader == "" {
 		// An empty header name reads every assertion as absent, so the server
@@ -413,7 +414,7 @@ func warnUnidentifiedACL(mode identityMode, f *serverFlags, envUser string, hasA
 // coverage-ignore-start: main-or-wiring: wiring that installs the identity source on the app; the
 // pure decision it acts on (validateIdentityFlags) is tested separately
 func wirePrincipalResolvers(
-	app *dataentry.App, f *serverFlags, verifier tenanthost.AssertionVerifier, mode identityMode,
+	app *httpapi.App, f *serverFlags, verifier tenanthost.AssertionVerifier, mode identityMode,
 ) error {
 	if mode == identityJWT {
 		if verifier == nil {
@@ -423,7 +424,7 @@ func wirePrincipalResolvers(
 			// non-nil interface — panics on the first request instead of here.
 			return errors.New("jwt identity selected but no verifier was built")
 		}
-		if err := app.SetJWTGate(dataentry.JWTGateConfig{
+		if err := app.SetJWTGate(httpapi.JWTGateConfig{
 			Verifier:   verifier,
 			HeaderName: f.jwtHeader,
 			// Injected as a predicate so dataentry needn't import jwtauth.
@@ -439,9 +440,9 @@ func wirePrincipalResolvers(
 		return nil
 	}
 
-	app.SetPrincipalResolver(dataentry.ChainResolvers(
-		dataentry.EnvPrincipalResolver(),
-		dataentry.HeaderPrincipalResolver(f.principalHeader),
+	app.SetPrincipalResolver(httpapi.ChainResolvers(
+		httpapi.EnvPrincipalResolver(),
+		httpapi.HeaderPrincipalResolver(f.principalHeader),
 	))
 	app.SetPrincipalHeader(f.principalHeader)
 	return nil
@@ -512,7 +513,7 @@ func buildWebhookVerifier(f *serverFlags, idv *jwtauth.Verifier) (*jwtauth.Webho
 
 // assertionVerifierAdapter bridges the concrete jwtauth.Verifier to the
 // dataentry JWT gate's expected shape, translating jwtauth.AssertionClaims into
-// dataentry.AssertedIdentity. Like webhookVerifierAdapter it lives in the wiring
+// httpapi.AssertedIdentity. Like webhookVerifierAdapter it lives in the wiring
 // layer — the one place allowed to import both packages — so dataentry needn't
 // depend on jwtauth (the inward-pointing layering rule).
 //
@@ -528,10 +529,10 @@ type assertionVerifierAdapter struct{ v *jwtauth.Verifier }
 
 func (a assertionVerifierAdapter) VerifyAssertion(
 	ctx context.Context, raw string,
-) (dataentry.AssertedIdentity, error) {
+) (httpapi.AssertedIdentity, error) {
 	c, err := a.v.VerifyAssertion(ctx, raw)
 	if err != nil {
-		return dataentry.AssertedIdentity{}, err
+		return httpapi.AssertedIdentity{}, err
 	}
 	return assertedIdentity(c), nil
 }
@@ -541,8 +542,8 @@ func (a assertionVerifierAdapter) VerifyAssertion(
 // assertedIdentity copies every verified claim into the gate's shape. It is
 // split from the adapter so a test can check that no field is forgotten
 // without a live JWKS.
-func assertedIdentity(c jwtauth.AssertionClaims) dataentry.AssertedIdentity {
-	return dataentry.AssertedIdentity{
+func assertedIdentity(c jwtauth.AssertionClaims) httpapi.AssertedIdentity {
+	return httpapi.AssertedIdentity{
 		Subject:       c.Subject,
 		OrgID:         c.OrgID,
 		OrgSlug:       c.OrgSlug,
@@ -557,17 +558,17 @@ func assertedIdentity(c jwtauth.AssertionClaims) dataentry.AssertedIdentity {
 
 // webhookVerifierAdapter bridges the concrete jwtauth.WebhookVerifier to the
 // dataentry receiver's expected shape, translating jwtauth.WebhookClaims into
-// dataentry.WebhookClaims. This adapter lives in the wiring layer — the one place
+// httpapi.WebhookClaims. This adapter lives in the wiring layer — the one place
 // allowed to import both packages — so dataentry needn't depend on jwtauth (the
 // inward-pointing layering rule, mirroring the JWTPrincipalResolver seam).
 type webhookVerifierAdapter struct{ v *jwtauth.WebhookVerifier }
 
-func (a webhookVerifierAdapter) VerifyWebhook(ctx context.Context, raw string) (dataentry.WebhookClaims, error) {
+func (a webhookVerifierAdapter) VerifyWebhook(ctx context.Context, raw string) (httpapi.WebhookClaims, error) {
 	c, err := a.v.VerifyWebhook(ctx, raw)
 	if err != nil {
-		return dataentry.WebhookClaims{}, err
+		return httpapi.WebhookClaims{}, err
 	}
-	return dataentry.WebhookClaims{Event: c.Event, UserID: c.UserID, OrgID: c.OrgID, ID: c.ID}, nil
+	return httpapi.WebhookClaims{Event: c.Event, UserID: c.UserID, OrgID: c.OrgID, ID: c.ID}, nil
 }
 
 // coverage-ignore-func: main function - entry point
@@ -588,7 +589,7 @@ func main() {
 	}
 	accessLog := openAccessLog(f.accessLog)
 
-	if dataentry.Headless {
+	if httpapi.Headless {
 		slog.Info("headless build: serving the API and MCP without the web UI")
 	} else if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		slog.Error("embedded SPA check failed", "error", err)
@@ -631,7 +632,7 @@ func main() {
 
 	srv, err := newServer(f, svc, accessLog)
 	if err != nil {
-		var configErr *dataentry.ConfigValidationError
+		var configErr *httpapi.ConfigValidationError
 		if errors.As(err, &configErr) {
 			fmt.Fprintln(os.Stderr, "Configuration validation failed:")
 			for _, e := range configErr.Errors {
@@ -658,11 +659,11 @@ func main() {
 				"See docs/server-security.md.",
 				"bind", f.bind, "header", f.principalHeader)
 		}
-		if strings.TrimSpace(os.Getenv(dataentry.EnvDataEntryUserVar)) != "" {
+		if strings.TrimSpace(os.Getenv(httpapi.EnvDataEntryUserVar)) != "" {
 			// The 401 unauthenticated hint offers the env var for local
 			// use (TKT-QR1VTP). Beyond loopback it makes every caller that
 			// one user, so say so here too.
-			slog.Warn("$"+dataentry.EnvDataEntryUserVar+" set on non-loopback bind: "+
+			slog.Warn("$"+httpapi.EnvDataEntryUserVar+" set on non-loopback bind: "+
 				"every client that reaches this server acts as that user. "+
 				"Use --jwt-* instead. See docs/server-security.md.",
 				"bind", f.bind)
@@ -774,7 +775,7 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 // The interface itself is unexported there (it is a dataentry-internal seam),
 // so this alias is how main names the value it threads into NewApp.
 type commandAuthorizer = interface {
-	Authorize(ctx context.Context, cmd dataentry.CommandConfig) bool
+	Authorize(ctx context.Context, cmd httpapi.CommandConfig) bool
 }
 
 // buildCommandAuthorizer picks the command-exec authorizer once, from the
@@ -785,12 +786,12 @@ func buildCommandAuthorizer(f *serverFlags, svc *appbuild.Services) (commandAuth
 	// Tenant mode turns commands off: they run with sh -c in the one
 	// project root every tenant shares (TKT-3RWQ1PK).
 	if f.tenant.enabled {
-		return dataentry.TenantModeCommandAuthorizer(), nil
+		return httpapi.TenantModeCommandAuthorizer(), nil
 	}
-	authz, err := dataentry.SelectCommandAuthorizer(
+	authz, err := httpapi.SelectCommandAuthorizer(
 		svc.ACL(), svc.ACLDeclarative(),
-		dataentry.CommandBind{Loopback: isLoopbackHost(f.bind), AllowUnauthenticated: f.allowUnauthCommands},
-		dataentry.CommandAuthNotifier{
+		httpapi.CommandBind{Loopback: isLoopbackHost(f.bind), AllowUnauthenticated: f.allowUnauthCommands},
+		httpapi.CommandAuthNotifier{
 			OnOverride: func() { warnUnauthenticatedCommands(f.bind) },
 			OnRefuse:   func() { warnCommandsRefused(f.bind) },
 		})
