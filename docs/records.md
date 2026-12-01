@@ -100,9 +100,9 @@ the same row cannot overwrite each other unnoticed.
 A changed row records who changed it (`updated_by`) and when
 (`updated_at`). Every change and delete also writes a line to the audit log
 (`update-record` and `delete-record`). The line names who changed which
-fields, but not the values: earlier values are not kept. A change refused
-because you may read the owner but not update it writes a `denied-write`
-line.
+fields, but not the values: earlier values are not kept. A change or delete refused
+because you may read the owner but not update it, or because you lack a
+required permission, writes a `denied-write` line.
 
 When a field is removed from the schema, a change drops it from the row.
 
@@ -137,8 +137,9 @@ Each row stores who appended it (`recorded_by`) and when
 audit log, however many rows it holds. The line names the record type, the
 row count, the first and last row id, the owners and, for a ledger, the
 transactions. A reversal writes the same line, starting with the
-transaction it reverses. An append refused because you may read an owner
-but not update it writes a `denied-write` line that names the owner. No
+transaction it reverses. An append or reversal refused because you may read an owner
+but not update it, or because you lack a required permission, writes a
+`denied-write` line that names the owner. No
 other refusal writes a line: not a hidden owner, and not an invalid row, an
 unbalanced or reused transaction or a closed period. Changes and deletes of mutable
 rows are audited, as described above.
@@ -175,6 +176,7 @@ in it.
 | `GET /api/v1/_records/{type}?owner=ID&from=&to=&after=&limit=` | One page of an owner's rows, oldest first. `after` is the cursor from the previous page. |
 | `POST /api/v1/_records/{type}` | Append rows: `{"rows": [{"owner": "MTR-1", "ts": "2026-01-05T10:00:00Z", "fields": {"kwh": "1.25"}}]}`. |
 | `GET /api/v1/_records/{type}/_aggregate?owner=ID&field=kwh&bucket=day` | Count, sum, minimum, maximum, average and latest value per time bucket. `bucket` is `hour`, `day`, `week` or `month`. Repeat `owner` to fold several owners, or leave it out to fold every owner you can read. `per_owner=true` keeps owners apart. |
+| `GET /api/v1/_records/{type}/_batch?owner=A&owner=B&from=&to=` | The rows of up to 100 owners in one read, oldest first, at most 5,000 rows. `truncated` is `true` when the cap cut the result. An owner you cannot read gives no rows, the same as an owner that does not exist. The [record grid](data-entry.md#grids) uses it. |
 | `GET /api/v1/_records/{type}/_transaction?group=KEY` | The rows of one ledger transaction. |
 | `POST /api/v1/_records/{type}/_reverse` | Reverse a transaction: `{"group": "KEY"}`. |
 | `PATCH /api/v1/_records/{type}/{id}` | Change a row of a mutable type: `{"revision": 0, "ts": "2026-01-05T00:00:00Z", "fields": {"hours": "7.5"}}`. `revision` is required; `ts` is optional. Answers the changed row. |

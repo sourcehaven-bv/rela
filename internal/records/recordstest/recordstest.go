@@ -50,6 +50,8 @@ func RunAll(t *testing.T, newStore Factory) {
 		{"Drop", testDrop},
 		{"Expire", testExpire},
 		{"BadCursor", testBadCursor},
+		{"OwnerSet", testOwnerSet},
+		{"OwnerSetRejectsBoth", testOwnerSetRejectsBoth},
 		{"AggregateMatchesGeneric", testAggregateMatchesGeneric},
 	}
 	for _, tc := range tests {
@@ -156,6 +158,36 @@ func testFilters(t *testing.T, s records.Store) {
 		Type: "m", From: T0.Add(time.Hour), To: T0.Add(3 * time.Hour)})), "From is inclusive, To exclusive")
 	require.Equal(t, []string{"g1"}, ids(listAll(t, s, records.ListQuery{Type: "m", Group: "tx-1"})))
 	require.Empty(t, listAll(t, s, records.ListQuery{Type: "none"}))
+}
+
+// testOwnerSet pins [records.ListQuery.Owners]: the rows of the named
+// owners only, in (TS, ID) order across owners, paged by the same cursor. An
+// owner outside the set never shows, which is how the Service keeps a hidden
+// owner's rows out of a batch read.
+func testOwnerSet(t *testing.T, s records.Store) {
+	t.Helper()
+	appendRows(t, s,
+		Row("a", "m", "O1", 0, nil),
+		Row("b", "m", "HIDDEN", time.Hour, nil),
+		Row("c", "m", "O2", time.Hour, nil),
+		Row("d", "m", "O1", 2*time.Hour, nil),
+		Row("e", "m", "O2", 3*time.Hour, nil),
+		Row("x", "other", "O1", time.Hour, nil),
+	)
+	q := records.ListQuery{Type: "m", Owners: []string{"O2", "O1", "O1", "NONE"}, Limit: 2}
+	require.Equal(t, []string{"a", "c", "d", "e"}, ids(listAll(t, s, q)))
+	q.From, q.To = T0.Add(time.Hour), T0.Add(3*time.Hour)
+	require.Equal(t, []string{"c", "d"}, ids(listAll(t, s, q)))
+	require.Empty(t, listAll(t, s, records.ListQuery{Type: "m", Owners: []string{"NONE"}}))
+}
+
+func testOwnerSetRejectsBoth(t *testing.T, s records.Store) {
+	t.Helper()
+	_, err := s.List(context.Background(), records.ListQuery{Type: "m", Owner: "O1", Owners: []string{"O2"}})
+	require.ErrorIs(t, err, records.ErrInvalid)
+	_, err = s.List(context.Background(), records.ListQuery{
+		Type: "m", Owners: make([]string, records.MaxListOwners+1)})
+	require.ErrorIs(t, err, records.ErrInvalid)
 }
 
 func testOwners(t *testing.T, s records.Store) {

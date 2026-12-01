@@ -11,7 +11,7 @@ package archguard
 // stays, or is a read that moves to entity.ParseAddress (TKT-7IZHP0 PR 5b).
 // Each entry names which.
 var parseRefAllowlist = map[string]allowed{
-	// dataentry
+	// httpapi
 	"internal/httpapi/piles_handler.go": {2, "pile item addresses: remove matches them against the " +
 		"refs already on the pile and resolves nothing; add parses, then sends a bare id of a faced " +
 		"type through visibility.Resolver.WriteTarget. Stays"},

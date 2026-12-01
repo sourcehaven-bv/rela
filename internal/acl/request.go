@@ -154,7 +154,7 @@ func (r *Request) AuthorizeWrite(ctx context.Context, req WriteRequest) Decision
 }
 
 // ReadQuery composes a ReadQueryResult for list-style reads. The
-// dataentry handler consumes this and either runs an unfiltered list
+// httpapi handler consumes this and either runs an unfiltered list
 // (AllowAll), returns empty (DenyAll), or runs the composed
 // store.GraphQuery.
 //

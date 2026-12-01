@@ -8,7 +8,7 @@ import (
 )
 
 // TestCapabilityRegistrationStaysGated is a source-level guard, in the spirit
-// of dataentry's TestNoStrayWriteRequestConstruction: it fails if a capability
+// of httpapi's TestNoStrayWriteRequestConstruction: it fails if a capability
 // binding is ever registered outside its `if r.caps...` gate (TKT-YH52OM).
 //
 // Why a grep guard rather than only behavioral tests: the behavioral tests

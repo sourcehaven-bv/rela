@@ -131,6 +131,9 @@ func scan(r sqlexec.Rows) (records.Record, error) {
 
 // List implements [records.Store.List].
 func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, error) {
+	if err := records.CheckOwners(q); err != nil {
+		return records.Page{}, err
+	}
 	micros, id, err := records.ParseCursor(q.After)
 	if err != nil {
 		return records.Page{}, err
@@ -139,6 +142,12 @@ func (s *Store) List(ctx context.Context, q records.ListQuery) (records.Page, er
 	args := []any{q.Type}
 	if q.Owner != "" {
 		where, args = append(where, "owner = ?"), append(args, q.Owner)
+	}
+	if len(q.Owners) > 0 {
+		where = append(where, "owner IN ("+strings.TrimSuffix(strings.Repeat("?, ", len(q.Owners)), ", ")+")")
+		for _, o := range q.Owners {
+			args = append(args, o)
+		}
 	}
 	if q.Group != "" {
 		where, args = append(where, "grp = ?"), append(args, q.Group)

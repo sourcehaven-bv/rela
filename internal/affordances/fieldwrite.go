@@ -13,7 +13,7 @@ import (
 )
 
 // FieldWriteRule names why a property write was refused. The values are a
-// wire contract: dataentry serves them as the 403 `rule_id` prefix.
+// wire contract: httpapi serves them as the 403 `rule_id` prefix.
 type FieldWriteRule string
 
 const (
@@ -47,7 +47,7 @@ func (d *FieldWriteError) Error() string {
 	return d.RuleID() + ": " + d.Reason
 }
 
-// AuditSummary is the denied-write audit summary, in the format dataentry
+// AuditSummary is the denied-write audit summary, in the format httpapi
 // records for the same refusal. It carries the attribution the wire omits.
 func (d *FieldWriteError) AuditSummary() string {
 	s := fmt.Sprintf("denied: %s (rule_kind=affordance rule_id=%s)", d.Reason, d.RuleID())

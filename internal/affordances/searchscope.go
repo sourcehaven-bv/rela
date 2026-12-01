@@ -128,7 +128,50 @@ func rollupRefusal(
 // empty identity, and a related(...) condition on a faced type, which has
 // no zero-face row for the traversal to start from. The error is a missing or mismatched request; callers fail
 // closed.
-func (r *PolicyResolver) SearchFieldScope(ctx context.Context, entityType string) (*search.FieldScope, error) {
+
+// gateRowRefs hides every rows property with refs from search on every row
+// (TKT-9KSM2MR). Whether such a value shows depends on reads of the
+// entities it names, which no store query here can answer, so search never
+// shows it. Rows values are not indexed, so no match is lost.
+func gateRowRefs(meta *metamodel.Metamodel, entityType string, scope *search.FieldScope) *search.FieldScope {
+	if meta == nil {
+		return scope
+	}
+	var props []string
+	for _, ref := range meta.RowRefsOf(entityType) {
+		if !slices.Contains(props, ref.Property) {
+			props = append(props, ref.Property)
+		}
+	}
+	if len(props) == 0 {
+		return scope
+	}
+	if scope == nil {
+		return &search.FieldScope{Gated: props}
+	}
+	out := &search.FieldScope{Gated: slices.Clone(scope.Gated)}
+	for _, p := range props {
+		if !slices.Contains(out.Gated, p) {
+			out.Gated = append(out.Gated, p)
+		}
+	}
+	for _, g := range scope.Grants {
+		g.Fields = slices.DeleteFunc(slices.Clone(g.Fields), func(f string) bool { return slices.Contains(props, f) })
+		if len(g.Fields) > 0 {
+			out.Grants = append(out.Grants, g)
+		}
+	}
+	return out
+}
+
+func (r *PolicyResolver) SearchFieldScope(
+	ctx context.Context, entityType string,
+) (scope *search.FieldScope, err error) {
+	defer func() {
+		if err == nil && r.policy != nil {
+			scope = gateRowRefs(r.meta, entityType, scope)
+		}
+	}()
 	if r.policy == nil {
 		return nil, nil //nolint:nilnil // nil scope is the documented "nothing hidden"
 	}
@@ -167,7 +210,7 @@ func (r *PolicyResolver) SearchFieldScope(ctx context.Context, entityType string
 		grants = append(grants, openFieldGrant(entityType, universe, locals))
 	}
 
-	scope := &search.FieldScope{Gated: gatedFields(universe, ceiling)}
+	scope = &search.FieldScope{Gated: gatedFields(universe, ceiling)}
 	narrow := ceilingNarrower(ceiling)
 	for _, g := range grants {
 		if g.Fields = narrow(g.Fields); len(g.Fields) > 0 {

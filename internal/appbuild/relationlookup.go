@@ -17,7 +17,7 @@ import (
 //
 // This mirrors the adapter internal/httpapi has used since affordances
 // landed; it lives here too so the appbuild-wired paths can build a resolver
-// without importing dataentry (TKT-0XL8MF).
+// without importing httpapi (TKT-0XL8MF).
 type storeRelationLookup struct {
 	st store.Store
 }

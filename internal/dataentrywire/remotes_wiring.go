@@ -79,7 +79,7 @@ func exact(key httpapi.RemoteEntryKey) remotesync.Target {
 	return remotesync.Target{Local: key.Local, Field: key.Field, Exact: true, Fields: key.Fields}
 }
 
-// remoteError maps the scheduler's and remotesync's errors to dataentry's.
+// remoteError maps the scheduler's and remotesync's errors to httpapi's.
 // A refusal's text stays in the error for the log; the route answers with
 // its own words.
 func remoteError(err error) error {
@@ -118,7 +118,7 @@ func remoteStatus(st scheduler.RemoteStatus) httpapi.RemoteStatus {
 	return out
 }
 
-// remoteRow is the dataentry row of a local entity or relation. A relation
+// remoteRow is the httpapi row of a local entity or relation. A relation
 // key that does not parse names no row anyone can read, so it is left out.
 func remoteRow(kind, typ, local string) (httpapi.RemoteRow, bool) {
 	row := httpapi.RemoteRow{Kind: kind, Type: typ, Local: local}

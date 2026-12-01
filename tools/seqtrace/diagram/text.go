@@ -9,7 +9,7 @@ import (
 
 // Text writes d as an indented call tree, one line per call:
 //
-//	dataentry handleV1GetEntity(r=*http.Request)
+//	httpapi handleV1GetEntity(r=*http.Request)
 //	  acl (*Request).PermitsRead(entityType="task") -> true
 //	  2× store/pgstore (*Store).ListRelations(…) -> …
 //	  ~go jobs run
