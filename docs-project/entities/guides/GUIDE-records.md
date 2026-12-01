@@ -182,6 +182,7 @@ in it.
 | `GET /api/v1/_records/{type}?owner=ID&from=&to=&after=&limit=` | One page of an owner's rows, oldest first. `after` is the cursor from the previous page. |
 | `POST /api/v1/_records/{type}` | Append rows: `{"rows": [{"owner": "MTR-1", "ts": "2026-01-05T10:00:00Z", "fields": {"kwh": "1.25"}}]}`. |
 | `GET /api/v1/_records/{type}/_aggregate?owner=ID&field=kwh&bucket=day` | Count, sum, minimum, maximum, average and latest value per time bucket. `bucket` is `hour`, `day`, `week` or `month`. Repeat `owner` to fold several owners, or leave it out to fold every owner you can read. `per_owner=true` keeps owners apart. |
+| `GET /api/v1/_records/{type}/_batch?owner=A&owner=B&from=&to=` | The rows of up to 100 owners in one read, oldest first, at most 5,000 rows. `truncated` is `true` when the cap cut the result. An owner you cannot read gives no rows, the same as an owner that does not exist. The [record grid](data-entry.md#grids) uses it. |
 | `GET /api/v1/_records/{type}/_transaction?group=KEY` | The rows of one ledger transaction. |
 | `POST /api/v1/_records/{type}/_reverse` | Reverse a transaction: `{"group": "KEY"}`. |
 | `PATCH /api/v1/_records/{type}/{id}` | Change a row of a mutable type: `{"revision": 0, "ts": "2026-01-05T00:00:00Z", "fields": {"hours": "7.5"}}`. `revision` is required; `ts` is optional. Answers the changed row. |

@@ -19,6 +19,7 @@ import type {
   EntityViewConfig,
   CalendarConfig,
   GanttConfig,
+  GridConfig,
   QuickEntryConfig,
   SankeyConfig,
   KanbanConfig,
@@ -83,6 +84,7 @@ export const useSchemaStore = defineStore('schema', () => {
   const gantts = ref<Map<string, GanttConfig>>(new Map())
   const quickEntry = ref<QuickEntryConfig>()
   const sankeys = ref<Map<string, SankeyConfig>>(new Map())
+  const grids = ref<Map<string, GridConfig>>(new Map())
   const documents = ref<Map<string, DocumentConfig>>(new Map())
   const apps = ref<Map<string, AppEntry>>(new Map())
   const actions = ref<Map<string, ActionConfig>>(new Map())
@@ -277,6 +279,7 @@ export const useSchemaStore = defineStore('schema', () => {
   const getCalendar = computed(() => (id: string) => calendars.value.get(id))
   const getGantt = computed(() => (id: string) => gantts.value.get(id))
   const getSankey = computed(() => (id: string) => sankeys.value.get(id))
+  const getGrid = computed(() => (id: string) => grids.value.get(id))
   const getAction = computed(() => (id: string) => actions.value.get(id))
 
   const entityTypeList = computed(() => Array.from(entityTypes.value.entries()))
@@ -548,6 +551,7 @@ export const useSchemaStore = defineStore('schema', () => {
       gantts.value = new Map(Object.entries(configData.gantts || {}))
       quickEntry.value = configData.app?.quick_entry
       sankeys.value = new Map(Object.entries(configData.sankeys || {}))
+      grids.value = new Map(Object.entries(configData.grids || {}))
       documents.value = new Map(Object.entries(configData.documents || {}))
       apps.value = new Map(Object.entries(configData.apps || {}))
       actions.value = new Map(Object.entries(configData.actions || {}))
@@ -664,6 +668,7 @@ export const useSchemaStore = defineStore('schema', () => {
     gantts,
     quickEntry,
     sankeys,
+    grids,
     documents,
     apps,
     actions,
@@ -713,6 +718,7 @@ export const useSchemaStore = defineStore('schema', () => {
     getCalendar,
     getGantt,
     getSankey,
+    getGrid,
     getAction,
     getEnumLabel,
     displayDefForProperty,

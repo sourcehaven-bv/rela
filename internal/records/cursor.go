@@ -71,3 +71,19 @@ func Micros(t time.Time) int64 { return t.UnixMicro() }
 
 // FromMicros is the inverse of [Micros], in UTC.
 func FromMicros(v int64) time.Time { return time.UnixMicro(v).UTC() }
+
+// MaxListOwners bounds [ListQuery.Owners], under the parameter limit of the
+// SQL backends.
+const MaxListOwners = 500
+
+// CheckOwners rejects a query that sets both Owner and Owners, or more than
+// [MaxListOwners] owners.
+func CheckOwners(q ListQuery) error {
+	if q.Owner != "" && len(q.Owners) > 0 {
+		return fmt.Errorf("%w: a list query sets owner or owners, not both", ErrInvalid)
+	}
+	if len(q.Owners) > MaxListOwners {
+		return fmt.Errorf("%w: at most %d owners", ErrInvalid, MaxListOwners)
+	}
+	return nil
+}
