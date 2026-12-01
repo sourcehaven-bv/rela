@@ -671,6 +671,35 @@ func TestSanitizeMarkdown_HostileInputIsBounded(t *testing.T) {
 	}
 }
 
+func TestSanitizeMarkdown_WideTablesAreBounded(t *testing.T) {
+	tests := []struct{ name, chunk string }{
+		{"wide header over short rows", "|" + strings.Repeat("a|", 900) + "\n|" + strings.Repeat("-|", 900) + "\n" +
+			strings.Repeat("x\n", 100)},
+		{"wide header alone", "|" + strings.Repeat("a|", 1000) + "\n|" + strings.Repeat("-|", 1000)},
+		{"many narrow rows", "|a|b|\n|-|-|\n" + strings.Repeat("|x|y|\n", 600)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := strings.Repeat(tc.chunk+"\n\n", MaxSanitizeBody/(len(tc.chunk)+2))
+			start := time.Now()
+			out := SanitizeMarkdown(in)
+			if d := time.Since(start); d > 5*time.Second {
+				t.Errorf("%d bytes took %v", len(in), d)
+			}
+			if len(out) > 2*len(in) {
+				t.Errorf("%d bytes in, %d out", len(in), len(out))
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_SmallTableKept(t *testing.T) {
+	in := "| a | b |\n|---|---|\n| 1 | 2 |"
+	if got := SanitizeMarkdown(in); got != in {
+		t.Errorf("got %q", got)
+	}
+}
+
 func TestSanitizeMarkdown_Chunks(t *testing.T) {
 	in := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b\n\n![p](https://t.example/p.gif)"
 	want := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b"

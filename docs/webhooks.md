@@ -341,7 +341,10 @@ Sanitising works on blocks, the parts of the body between blank lines. Its
 cost grows faster than the size of a block, so rela limits it:
 
 - a body over 32 KiB is escaped whole, so it shows as literal text;
-- a block over 4 KiB, or one that cannot be converted, is escaped on its own.
+- a block is escaped on its own when it is over 4 KiB, when it may hold more
+  than 4096 table cells (its widest line's `|` count times its line count),
+  when it cannot be converted, or when its converted form is more than twice
+  its size.
 
 A reference definition, such as `[1]: https://example.org`, only applies to a
 link in the same block. A link that uses a definition from another block shows

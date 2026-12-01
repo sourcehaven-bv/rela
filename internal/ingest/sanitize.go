@@ -16,6 +16,12 @@ const MaxSanitizeChunk = 4 << 10
 // call to MaxSanitizeBody/MaxSanitizeChunk chunk conversions.
 const MaxSanitizeBody = 32 << 10
 
+// MaxSanitizeCells bounds the table cells in one chunk, estimated as its
+// widest line's "|" count times its line count. A GFM table pads every row
+// to the header's width, so a wide header over many short rows costs and
+// outputs far more than its size suggests.
+const MaxSanitizeCells = 4096
+
 // SanitizeMarkdown returns md without images, raw HTML and links whose
 // scheme is not http, https or mailto. md is split at blank lines and each
 // chunk is rendered to HTML, sanitized with the htmlmd allowlist and
@@ -24,8 +30,9 @@ const MaxSanitizeBody = 32 << 10
 // reference definition, and never adds markup.
 //
 // It fails closed: a body over [MaxSanitizeBody] is escaped whole with
-// [EscapeMarkdown], and a chunk over [MaxSanitizeChunk] or one htmlmd
-// refuses is escaped on its own.
+// [EscapeMarkdown]. A chunk is escaped on its own when it is over
+// [MaxSanitizeChunk] or [MaxSanitizeCells], when htmlmd refuses it, or when
+// its output is more than twice its size.
 func SanitizeMarkdown(md string) string {
 	if len(md) > MaxSanitizeBody {
 		return EscapeMarkdown(md)
@@ -41,7 +48,7 @@ func SanitizeMarkdown(md string) string {
 }
 
 func sanitizeChunk(md string) string {
-	if len(md) > MaxSanitizeChunk {
+	if len(md) > MaxSanitizeChunk || tableCells(md) > MaxSanitizeCells {
 		return EscapeMarkdown(strings.TrimSpace(md))
 	}
 	h, _, err := htmlmd.ToHTML(md)
@@ -49,10 +56,21 @@ func sanitizeChunk(md string) string {
 		return EscapeMarkdown(strings.TrimSpace(md))
 	}
 	out, _, err := htmlmd.FromHTML(h)
-	if err != nil {
+	if err != nil || len(out) > 2*len(md) {
 		return EscapeMarkdown(strings.TrimSpace(md))
 	}
 	return out
+}
+
+// tableCells estimates the table cells in md: the widest line's "|" count
+// times the number of lines.
+func tableCells(md string) int {
+	lines, widest := 0, 0
+	for line := range strings.SplitSeq(md, "\n") {
+		lines++
+		widest = max(widest, strings.Count(line, "|"))
+	}
+	return lines * widest
 }
 
 // splitBlocks splits md at blank lines that lie outside a fenced code
