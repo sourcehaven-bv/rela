@@ -2,11 +2,11 @@
 id: TKT-K3TM9QV
 type: ticket
 title: Threat model and security requirements for server-resolved views
-kind: task
+kind: docs
 priority: high
 effort: s
 tags: security
-status: done
+status: ready
 ---
 
 ## Description
