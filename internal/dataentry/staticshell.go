@@ -144,15 +144,21 @@ func shellLink(s string) string {
 // shared data-entry.yaml. A file it cannot parse leaves the shell as built
 // and is logged; nil means the project has none.
 func TenantShell(dataEntryYAML []byte) http.Handler {
+	return StaticShell(tenantShellBoot(dataEntryYAML))
+}
+
+// tenantShellBoot reads the shell boot from data-entry.yaml bytes. Missing or
+// unreadable bytes give an empty boot.
+func tenantShellBoot(dataEntryYAML []byte) ShellBoot {
 	if dataEntryYAML == nil {
-		return StaticShell(ShellBoot{})
+		return ShellBoot{}
 	}
 	boot, err := ShellBootFrom(dataEntryYAML)
 	if err != nil {
 		slog.Warn("tenant mode: shell reads no app name", "error", err)
-		boot = ShellBoot{}
+		return ShellBoot{}
 	}
-	return StaticShell(boot)
+	return boot
 }
 
 // languageTag is a loose BCP 47 shape: letters and digits in hyphenated
