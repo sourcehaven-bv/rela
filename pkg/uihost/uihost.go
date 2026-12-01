@@ -11,14 +11,12 @@ import (
 	"io/fs"
 	"net/http"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
-
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // PermSettingsEdit is the permission that saving the shared look needs.
-const PermSettingsEdit = acl.PermSettingsEdit
+const PermSettingsEdit = "settings:edit"
 
 // UI is a web UI the server serves next to its API.
 type UI interface {

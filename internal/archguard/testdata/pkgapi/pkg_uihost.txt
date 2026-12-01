@@ -9,7 +9,7 @@ var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrInvalidPalette error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrLogoTooLarge error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrSettingsEditForbidden error
 type github.com/Sourcehaven-BV/rela/pkg/uihost.Host struct{Files github.com/Sourcehaven-BV/rela/pkg/uihost.ProjectFiles; State func() github.com/Sourcehaven-BV/rela/pkg/uihost.Snapshot; Look github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceReads; Edit github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceWrites; Routes []github.com/Sourcehaven-BV/rela/pkg/uihost.APIRoute; InternalError func(w net/http.ResponseWriter, r *net/http.Request, message string, err error)}
-func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoContentType(ext string) string
+func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoContentType(logoExt string) string
 func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoExtForMime(mime string) string
 const github.com/Sourcehaven-BV/rela/pkg/uihost.MaxUserLogoBytes untyped int
 const github.com/Sourcehaven-BV/rela/pkg/uihost.PermSettingsEdit untyped string

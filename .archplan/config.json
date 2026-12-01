@@ -37,7 +37,8 @@
         "desktopnotify",
         "docs",
         "docscapture",
-        "mcpwire"
+        "mcpwire",
+        "dataentryuiconfig"
       ]
     },
     {
@@ -122,6 +123,8 @@
         "tracer",
         "transform",
         "transitions",
+        "uiconf",
+        "uihost",
         "validation",
         "validationgraph",
         "validator",

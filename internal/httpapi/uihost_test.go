@@ -8,9 +8,16 @@ import (
 	"testing"
 	"testing/fstest"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
+
+func TestUIHost_PermSettingsEditMatchesACL(t *testing.T) {
+	if uihost.PermSettingsEdit != acl.PermSettingsEdit {
+		t.Errorf("uihost.PermSettingsEdit = %q, acl.PermSettingsEdit = %q", uihost.PermSettingsEdit, acl.PermSettingsEdit)
+	}
+}
 
 // mapAssets serves a fstest.MapFS as ProjectAssets and records every name read.
 type mapAssets struct {

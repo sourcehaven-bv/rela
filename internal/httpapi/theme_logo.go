@@ -14,16 +14,6 @@ const (
 	userLogoExtFile = "theme/logo.ext"
 )
 
-// allowedLogoExts is the canonical extension set we persist. The PUT
-// handler maps sniffed mime types into one of these; no other value is
-// ever written.
-var allowedLogoExts = map[string]struct{}{
-	"png":  {},
-	"jpeg": {},
-	"svg":  {},
-	"webp": {},
-}
-
 // hashLogoBytes returns a short content hash used as a cache-busting
 // query parameter. 12 hex chars (48 bits) is far more than enough for a
 // per-workspace single-logo slot: a collision would mean a stale cached

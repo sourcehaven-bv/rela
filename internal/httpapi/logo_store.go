@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/state"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // logoStore owns the user-uploaded sidebar logo end to end: the persisted
@@ -141,7 +142,7 @@ func (s *logoStore) load() ([]byte, string, error) {
 	}
 
 	ext := string(extBytes)
-	if _, ok := allowedLogoExts[ext]; !ok {
+	if uihost.LogoContentType(ext) == "" {
 		return nil, "", nil
 	}
 
@@ -153,7 +154,7 @@ func (s *logoStore) persist(ctx context.Context, bytes []byte, ext string) error
 	if s.kv == nil {
 		return errors.New("kv not configured")
 	}
-	if _, ok := allowedLogoExts[ext]; !ok {
+	if uihost.LogoContentType(ext) == "" {
 		return fmt.Errorf("invalid logo extension %q", ext)
 	}
 	if err := s.kv.Put(ctx, userLogoFile, bytes); err != nil {

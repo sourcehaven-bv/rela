@@ -10,8 +10,8 @@ const MaxUserLogoBytes = 256 << 10
 
 // LogoContentType returns the Content-Type for a stored logo extension, or
 // "" for an extension outside the allowlist.
-func LogoContentType(ext string) string {
-	switch ext {
+func LogoContentType(logoExt string) string {
+	switch logoExt {
 	case "png":
 		return "image/png"
 	case "jpeg":
