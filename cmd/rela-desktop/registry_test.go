@@ -274,3 +274,37 @@ func TestServeProjects(t *testing.T) {
 		assert.JSONEq(t, "[]", rec.Body.String(), "null would break a .map() in the switcher")
 	})
 }
+
+// The main window holds one window reference, moved to the project it
+// shows; holding the same project twice counts once.
+func TestMainWindowHold(t *testing.T) {
+	r := newProjectRegistry()
+	r.add(&loadedProject{id: "a"})
+	r.add(&loadedProject{id: "b"})
+	var m mainWindows
+
+	m.hold(r, "a")
+	m.hold(r, "a")
+	assert.Equal(t, 1, r.get("a").windows)
+
+	m.hold(r, "b")
+	assert.Equal(t, 0, r.get("a").windows)
+	assert.Equal(t, 1, r.get("b").windows)
+
+	r.windowOpened("b")
+	r.windowClosed("b")
+	assert.Equal(t, 1, r.get("b").windows, "a secondary window comes and goes")
+}
+
+// Closing the last window stops the project's background work, and a new
+// window starts it again.
+func TestRegistryWindowStartsAndStops(t *testing.T) {
+	lp := openTestProject(t)
+	r := newProjectRegistry()
+	r.add(&loadedProject{id: "a", lp: lp})
+	r.windowOpened("a")
+	r.windowClosed("a")
+	r.windowOpened("a")
+	assert.Equal(t, 1, r.get("a").windows)
+	r.windowClosed("a")
+}

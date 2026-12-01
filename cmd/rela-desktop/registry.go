@@ -2,6 +2,7 @@ package main
 
 import (
 	"cmp"
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -52,10 +53,11 @@ type loadedProject struct {
 	lp      *relaapp.LocalProject
 	handler http.Handler
 
-	// windows counts open windows showing this project. The scheduler runs
-	// only while this is > 0: a schedule exists to run unattended, but running
-	// it for a project the user has closed is background work (mail, HTTP, AI)
-	// they did not ask for.
+	// windows counts open windows showing this project. A project starts
+	// its background work when loaded; closing its last window stops it, and
+	// opening a window on it again starts it. A schedule exists to run
+	// unattended, but running it for a project the user has closed is
+	// background work (mail, HTTP, AI) they did not ask for.
 	windows int
 }
 
@@ -159,12 +161,40 @@ func (r *projectRegistry) all() []*loadedProject {
 	return out
 }
 
-// retainWindow records that a window is showing this project.
-func (r *projectRegistry) retainWindow(id string) {
+// retainWindow records that a window is showing this project and reports
+// whether it is the only one.
+func (r *projectRegistry) retainWindow(id string) (first bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if p := r.projects[id]; p != nil {
-		p.windows++
+	p := r.projects[id]
+	if p == nil {
+		return false
+	}
+	p.windows++
+	return p.windows == 1
+}
+
+// windowOpened records a window on project id and starts the project's
+// background work when it is the first.
+func (r *projectRegistry) windowOpened(id string) {
+	if !r.retainWindow(id) {
+		return
+	}
+	if p := r.get(id); p != nil && p.lp != nil {
+		if err := p.lp.Start(context.Background()); err != nil {
+			slog.Warn("starting background work", "project", p.root, "error", err)
+		}
+	}
+}
+
+// windowClosed drops a window on project id and stops the project's
+// background work when it was the last.
+func (r *projectRegistry) windowClosed(id string) {
+	if !r.releaseWindow(id) {
+		return
+	}
+	if p := r.get(id); p != nil && p.lp != nil {
+		p.lp.Stop()
 	}
 }
 

@@ -402,6 +402,9 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	// same directory can focus this project rather than loading a second copy.
 	d.registry.add(&loadedProject{id: id, root: opened, name: name, lp: lp, handler: handler})
 	d.notify.startNotices(id, lp)
+	if !keepExisting {
+		d.main.hold(d.registry, id)
+	}
 
 	if win := d.main.live(d.wails); win != nil {
 		win.SetTitle(name)
