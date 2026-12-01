@@ -151,13 +151,15 @@ func describeAPI(pkg *types.Package) string {
 	reached := map[*types.TypeName]bool{}
 	var queue []*types.TypeName
 	visit := func(t types.Type) {
-		walkNamed(t, map[types.Type]bool{}, func(tn *types.TypeName) {
-			if tn.Pkg() == nil || tn.Pkg() == pkg || isStdlib(tn.Pkg().Path()) || reached[tn] {
-				return
+		newTypeWalker(func(h typeHit) bool {
+			tn := namedObj(h.typ)
+			if tn == nil || tn.Pkg() == nil || tn.Pkg() == pkg || isStdlib(tn.Pkg().Path()) || reached[tn] {
+				return true
 			}
 			reached[tn] = true
 			queue = append(queue, tn)
-		})
+			return true
+		}).walk(t, siteOther, nil)
 	}
 	fmt.Fprintf(&b, "package %s\n\n", pkg.Path())
 	for _, name := range scope.Names() {
@@ -217,58 +219,6 @@ func describeObject(obj types.Object, qual types.Qualifier) string {
 		}
 	}
 	return b.String()
-}
-
-// walkNamed calls f for every named type t refers to.
-func walkNamed(t types.Type, seen map[types.Type]bool, f func(*types.TypeName)) {
-	if t == nil || seen[t] {
-		return
-	}
-	seen[t] = true
-	switch t := t.(type) {
-	case *types.Alias:
-		f(t.Obj())
-		walkNamed(types.Unalias(t), seen, f)
-	case *types.Named:
-		f(t.Obj())
-		for arg := range t.TypeArgs().Types() {
-			walkNamed(arg, seen, f)
-		}
-		walkNamed(t.Underlying(), seen, f)
-		for m := range t.Methods() {
-			if m.Exported() {
-				walkNamed(m.Type(), seen, f)
-			}
-		}
-	case *types.Pointer:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Slice:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Array:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Map:
-		walkNamed(t.Key(), seen, f)
-		walkNamed(t.Elem(), seen, f)
-	case *types.Chan:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Signature:
-		walkNamed(t.Params(), seen, f)
-		walkNamed(t.Results(), seen, f)
-	case *types.Tuple:
-		for v := range t.Variables() {
-			walkNamed(v.Type(), seen, f)
-		}
-	case *types.Struct:
-		for fld := range t.Fields() {
-			if fld.Exported() || fld.Embedded() {
-				walkNamed(fld.Type(), seen, f)
-			}
-		}
-	case *types.Interface:
-		for m := range t.Methods() {
-			walkNamed(m.Type(), seen, f)
-		}
-	}
 }
 
 // firstDiff shows the first differing line of want and got.
