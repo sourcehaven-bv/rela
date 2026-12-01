@@ -274,3 +274,9 @@ func storedRowProps(stored *entity.Entity, rows map[string][]entity.RowOp) map[s
 	}
 	return out
 }
+
+// normalizeStoredProps stores decimals as text and keys changed rows values.
+func normalizeStoredProps(meta *metamodel.Metamodel, entityType string, props map[string]any, old *entity.Entity) {
+	storeDecimalsAsText(meta, entityType, props)
+	assignRowKeys(meta, entityType, props, old)
+}
