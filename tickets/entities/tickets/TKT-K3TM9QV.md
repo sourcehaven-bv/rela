@@ -143,9 +143,11 @@ disclosure, D denial of service, E elevation of privilege.
     no-store` or the header the other v1 endpoints use.
 13. **SR-13 Reader filters see only visible fields.** The reader's `filter[...]`,
     search term and `sort` on the kanban and list endpoints may use only fields
-    the reader can see. They go through the same field check as the list
-    pipeline (`internal/httpapi/listfieldgate.go`). A filter or sort on a
-    hidden field is refused with the same error as an unknown field.
+    the reader can see. `filter[...]` and `sort` go through the same field check as the list
+    pipeline (`internal/httpapi/listfieldgate.go`); the search term uses the
+    field-scoped search (`visibility.SearchScoped`). A filter or sort on a
+    hidden field is refused with 400 `property_not_visible`, as in the list
+    pipeline; the refusal does not depend on the rows.
 14. **SR-14 `required_when` does not depend on the client.** The server checks
     `required_when` on every create and update of the type, also when the
     request names no form. Naming a form can add checks, never remove them.
