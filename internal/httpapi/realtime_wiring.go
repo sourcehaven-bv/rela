@@ -11,7 +11,7 @@ import (
 )
 
 // realtimeFile is the realtime configuration file this app watches. The
-// name is spelled here rather than imported: dataentry needs only to
+// name is spelled here rather than imported: httpapi needs only to
 // subscribe to it and report on it, never to parse it.
 const realtimeFile = "realtime.yaml"
 

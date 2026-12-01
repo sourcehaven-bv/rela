@@ -201,7 +201,7 @@ build-server-headless-sqlite:
 # Vet and test the headless tag, as the CI "Headless Server" job does.
 test-headless:
     go vet -tags headless $(go list ./... | grep -v -E '/cmd/rela-desktop$')
-    go test -tags headless -run 'Headless' ./internal/httpapi/
+    go test -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/
 
 # Build the headless PostgreSQL server (API + MCP, no web UI). Needs no frontend build.
 build-server-headless-postgres:
@@ -484,7 +484,7 @@ lint:
     {{golangci_lint}} --build-tags sqlite
     {{golangci_lint}} --build-tags postgres
     {{golangci_lint}} --build-tags memorybackend
-    {{golangci_lint}} --build-tags headless ./internal/httpapi/...
+    {{golangci_lint}} --build-tags headless ./internal/httpapi/... ./internal/dataentry/...
 
 # Check for known vulnerabilities (govulncheck with OSV filter)
 govulncheck:

@@ -8,13 +8,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
-// ctxRowGate adapts the dataentry per-request read gate to
+// ctxRowGate adapts the httpapi per-request read gate to
 // [visibility.RowGate]. Each call resolves the gate FROM CTX
 // (readGateFromContext), so the wrapper inherits exactly the per-request
 // nop/acl selection attachACLRequest sets up: under no ACL policy the nop
 // gate permits everything (byte-parity), and under a policy the
 // ctx-attached acl.Request provides the amortized per-request scope
-// (RR-JJYW / RR-MXKD2O — dataentry already binds one Request per request,
+// (RR-JJYW / RR-MXKD2O — httpapi already binds one Request per request,
 // so no separate Bind call is needed here).
 type ctxRowGate struct{}
 
@@ -46,7 +46,7 @@ func (ctxRowGate) ReadableFaces(ctx context.Context, entityType string) (visibil
 	return visibility.FaceSetOf(readGateFromContext(ctx).ReadQuery(ctx, entityType)), nil
 }
 
-// affRedactor adapts the dataentry affordance service to
+// affRedactor adapts the httpapi affordance service to
 // [visibility.FieldRedactor]. The aff closure (not a captured value)
 // keeps test builders free to swap App.affordances after construction.
 // Under the Nop resolver hiddenProperties returns nil — nothing hidden —

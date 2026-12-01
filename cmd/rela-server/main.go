@@ -25,6 +25,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/jwtauth"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -590,7 +591,7 @@ func main() {
 
 	if httpapi.Headless {
 		slog.Info("headless build: serving the API and MCP without the web UI")
-	} else if err := httpapi.CheckEmbeddedSPA(); err != nil {
+	} else if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		slog.Error("embedded SPA check failed", "error", err)
 		os.Exit(1)
 	}

@@ -45,7 +45,7 @@ type schemaHandler struct {
 	// palette resolves the served palette.
 	palette func() *paletteService
 	// assets reads the project's apps/ directory.
-	assets func() projectAssets
+	assets func() ProjectAssets
 	// templater loads the entity templates for /_templates. Nil in tests
 	// that never serve that route.
 	templater templating.Templater
@@ -66,7 +66,7 @@ func newSchemaHandler(app *App, templater templating.Templater) *schemaHandler {
 		historyEnabled: func() bool { return app.versions != nil },
 		collab:         func() *collabHandler { return app.collab },
 		palette:        func() *paletteService { return app.palette },
-		assets:         func() projectAssets { return app.assets },
+		assets:         func() ProjectAssets { return app.assets },
 		templater:      templater,
 		viewConditions: func() ViewConditionFunc { return app.viewConditions },
 	}

@@ -85,7 +85,7 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
 
       # rela-server embeds the Vue SPA via //go:embed from the gitignored
-      # internal/httpapi/static/v2/. Without this build the embed resolves to
+      # internal/dataentry/static/v2/. Without this build the embed resolves to
       # an empty tree and the binary exits at startup with "embedded SPA is
       # missing index.html" (BUG-2YZ575) — while the Go build stays green.
       # Same step as release.yml; the guards below are why it can't be dropped.
@@ -98,10 +98,10 @@ jobs:
       - name: Verify SPA build output
         run: |
           ./scripts/check-embedded-spa-test.sh
-          ./scripts/check-embedded-spa.sh tree internal/httpapi/static/v2
+          ./scripts/check-embedded-spa.sh tree internal/dataentry/static/v2
           # app_editor_dist keeps a committed .gitkeep, so its embed glob always
           # matches and a missing bundle is not even a build error.
-          test -s internal/httpapi/app_editor_dist/rela-editor.js \
+          test -s internal/dataentry/app_editor_dist/rela-editor.js \
             || { echo "FAIL: app editor bundle missing or empty" >&2; exit 1; }
 
       # Version carries the source commit so a staging host can be traced back
@@ -153,7 +153,7 @@ jobs:
           dir=$(mktemp -d)
           tar xzf "$archive" -C "$dir" rela-server-postgres
           ./scripts/check-embedded-spa.sh binary "$dir/rela-server-postgres" \
-            internal/httpapi/static/v2
+            internal/dataentry/static/v2
           rm -rf "$dir"
           echo "Packaged binary embeds the SPA: $(basename "$archive")"
 

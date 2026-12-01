@@ -7,7 +7,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"net"
 	"net/http"
 	"regexp"
@@ -148,7 +147,7 @@ func collabStampUser(user string) func(map[string]any) map[string]any {
 }
 
 // NewCollabRelay builds the relay. build is the SPA build id the server
-// embeds (see [EmbeddedBuildID]); a client on another build is refused.
+// embeds, which the wiring passes; a client on another build is refused.
 // An empty build skips the check, as in development.
 func NewCollabRelay(build string) *CollabRelay {
 	c := &CollabRelay{
@@ -245,16 +244,6 @@ func (c *CollabRelay) release(user string) {
 // process calls this after it.
 func (c *CollabRelay) Shutdown(ctx context.Context) error {
 	return c.srv.Shutdown(ctx)
-}
-
-// EmbeddedBuildID returns the build id the SPA build wrote next to its
-// bundle, or "" when the bundle has none (a development tree).
-func EmbeddedBuildID() string {
-	b, err := fs.ReadFile(staticFiles, "static/v2/build-id.txt")
-	if err != nil {
-		return ""
-	}
-	return strings.TrimSpace(string(b))
 }
 
 // EnableCollab admits a's requests to relay. A package function because
