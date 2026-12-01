@@ -1,0 +1,61 @@
+# Hour tracking on weekly timesheets. See README.md.
+version: "1.0"
+types:
+  timesheet_status:
+    values: [open, submitted, approved]
+    default: open
+    initial: open
+    transitions:
+      - { from: open, to: submitted, label: Submit }
+      - { from: submitted, to: approved, label: Approve }
+      - { from: submitted, to: open, label: Reopen }
+entities:
+  project:
+    label: Project
+    plural: projects
+    id_prefix: "PRJ-"
+    id_type: short
+    display: title
+    properties:
+      title: { type: string, required: true }
+      client: { label: "Client", type: string }
+      budget_hours: { label: "Budget (hours)", type: decimal, scale: 2 }
+  timesheet:
+    label: Timesheet
+    plural: timesheets
+    id_prefix: "TS-"
+    id_type: short
+    display: title
+    properties:
+      title: { type: string, required: true }
+      person: { label: "Person", type: string, required: true }
+      week_start: { label: "Week starting", type: date, required: true }
+      status: { label: "Status", type: timesheet_status }
+      # One row per block of work. The rows live on the timesheet itself.
+      entries:
+        type: rows
+        label: Entries
+        rows:
+          max: 100
+          fields:
+            date: { type: date, required: true }
+            activity:
+              type: enum
+              values: [development, meeting, review, support, admin]
+            hours: { type: decimal, scale: 2, required: true }
+            note: { type: string }
+      total_hours:
+        label: Total hours
+        type: decimal
+        rollup: { rows: entries, sum: hours }
+      entry_count:
+        label: Entry count
+        type: integer
+        rollup: { rows: entries, count: true }
+relations:
+  for_project:
+    label: for project
+    inverse: timesheets
+    from: [timesheet]
+    to: [project]
+    max_outgoing: 1
