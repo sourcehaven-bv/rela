@@ -2,10 +2,10 @@
 # Guards against shipping a binary whose embedded Vue SPA is empty
 # (BUG-2YZ575, and BUG-W144 before it).
 #
-# The failure is silent by construction: internal/httpapi/static/v2/ is
+# The failure is silent by construction: internal/dataentry/static/v2/ is
 # gitignored, so a checkout without a frontend build embeds a tree with no
 # index.html — and the Go build stays green, so the release publishes a dead
-# UI. internal/httpapi/app_editor_dist/ is worse: a committed .gitkeep means
+# UI. internal/dataentry/app_editor_dist/ is worse: a committed .gitkeep means
 # the embed glob ALWAYS matches, so a missing editor bundle is not even a
 # build error.
 #

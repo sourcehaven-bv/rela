@@ -38,7 +38,7 @@
 //
 // The one exception is the embedded SPA shell and its static assets, which a
 // browser needs before it can authenticate. They are served by
-// [httpapi.StaticShell], which returns only bytes compiled into the binary,
+// [dataentry.StaticShell], which returns only bytes compiled into the binary,
 // so a request routed there cannot read any tenant's data whatever its path.
 // Which paths go there decides only whether a request without a tenant sees
 // the shell or a 401; it is not a confidentiality boundary.
@@ -104,7 +104,7 @@ type Config struct {
 	// Acquire leases a tenant's application. Required.
 	Acquire Acquire
 	// Static serves the tenant-free shell. Required; production passes
-	// [httpapi.StaticShell].
+	// [dataentry.StaticShell].
 	Static http.Handler
 	// Webhook verifies the IdP webhook body. Optional: nil leaves
 	// [WebhookPath] an ordinary path that needs an assertion.

@@ -178,8 +178,8 @@ func TestChromeStyle_TargetsShippedClasses(t *testing.T) {
 
 func embeddedCSS(t *testing.T) string {
 	t.Helper()
-	// The directory internal/httpapi embeds; the build fails without it.
-	assets := os.DirFS(filepath.Join("..", "..", "internal", "httpapi", "static"))
+	// The directory internal/dataentry embeds; the build fails without it.
+	assets := os.DirFS(filepath.Join("..", "..", "internal", "dataentry", "static"))
 	var b strings.Builder
 	err := fs.WalkDir(assets, ".", func(p string, de fs.DirEntry, err error) error {
 		if err != nil || de.IsDir() || !strings.HasSuffix(p, ".css") {

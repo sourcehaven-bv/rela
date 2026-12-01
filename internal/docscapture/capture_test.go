@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
 // requireBrowser skips the test when a browser or the built SPA is absent, so
@@ -20,7 +20,7 @@ func requireBrowser(t *testing.T) {
 	if _, ok := hasChrome(); !ok {
 		t.Skip("no Chrome/Chromium browser available")
 	}
-	if err := httpapi.CheckEmbeddedSPA(); err != nil {
+	if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		t.Skip("data-entry SPA not built (run just build-frontend)")
 	}
 }

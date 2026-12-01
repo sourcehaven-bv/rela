@@ -16,10 +16,10 @@ import (
 // ViewConditionMatcher evaluates one view's compiled `condition:` against a
 // candidate row.
 //
-// Consumer-side (see docs/architecture/consumer-side-interfaces.md): dataentry
+// Consumer-side (see docs/architecture/consumer-side-interfaces.md): httpapi
 // declares the one method it needs and the composition root supplies the
 // implementation, because the predicate engine that compiles and evaluates the
-// expression sits above this package — arch-lint forbids dataentry importing
+// expression sits above this package — arch-lint forbids httpapi importing
 // `conditionlint` or `predicate`, the same reason next actions reach their
 // compiled conditions through [ConditionPrefilterer].
 //
@@ -146,7 +146,7 @@ func viewConditionFor(lookup ViewConditionLookup, kind, id string) ViewCondition
 // AdaptViewConditions converts a compiler that returns a STRUCTURALLY
 // identical matcher under its own name into a [ViewConditionFunc].
 //
-// The composition root cannot name this package's types — dataentry's own
+// The composition root cannot name this package's types — httpapi's own
 // tests import appbuild, so doing so would close an import cycle — and while
 // Go assigns the two INTERFACES freely, it will not assign the function types
 // wrapping them. This adapter is that one conversion, kept here (where both

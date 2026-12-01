@@ -7,7 +7,7 @@ This file provides guidance to AI coding agents when working with code in this r
 ```bash
 # Development
 npm run dev                    # Start Vite dev server on :5173 (proxies /api to :8080)
-npm run build                  # Build to ../internal/httpapi/static/v2/
+npm run build                  # Build to ../internal/dataentry/static/v2/
 
 # Lint & Format
 npm run lint                   # Run ESLint

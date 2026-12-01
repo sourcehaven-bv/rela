@@ -245,7 +245,7 @@ func queryScopeParam(query map[string][]string) (string, error) {
 // package declares.
 //
 // Generic over the concrete type because internal/appbuild cannot name
-// [QueryScopeResolver] — dataentry's own tests import appbuild, so the edge
+// [QueryScopeResolver] — httpapi's own tests import appbuild, so the edge
 // would close a cycle (arch-lint forbids it). The constraint restates the
 // interface structurally, so a root that satisfies the shape satisfies the
 // seam without either package importing the other's types.
