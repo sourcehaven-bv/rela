@@ -253,8 +253,9 @@ When it runs, each step of a split:
   allow the new type at that end of a relation, the step fails before it
   writes anything and lists the relations. This applies to the unfiltered
   rest of a split as well.
-- lists every id it selected in its notes, or notes that it matched nothing. Matching nothing
-  is not an error: a re-run finds nothing left to move.
+- lists every id it selected in its notes. A step with `ids:` or `where:`
+  that matches nothing notes that; the unfiltered rest adds no note. Matching
+  nothing is not an error: a re-run finds nothing left to move.
 - in a dry run, leaves out the ids an earlier step of the split selected, so
   every count is what the step would do on apply.
 
