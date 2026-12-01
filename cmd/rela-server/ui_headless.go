@@ -12,4 +12,4 @@ import (
 // uiOptions serves no UI: a headless build is API-only.
 //
 // coverage-ignore-func: main function - entry point
-func uiOptions() ([]relaserver.Option, int) { return nil, 0 }
+func uiOptions() (opts []relaserver.Option, code int) { return nil, 0 }

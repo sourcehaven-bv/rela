@@ -67,7 +67,7 @@ func newSyslogAccessLogger(w io.Writer) *slog.Logger {
 // httpapi.WithAccessLog treats nil as off.
 func openAccessLog(dest string) (*slog.Logger, error) {
 	if dest == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // the access log is off, and not an error
 	}
 	return newAccessLogger(dest)
 }

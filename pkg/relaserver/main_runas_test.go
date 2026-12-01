@@ -3,6 +3,8 @@ package relaserver
 import (
 	"context"
 	"net/http"
+	"os"
+	"os/exec"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -12,15 +14,34 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
+// serverMainEnv, when set to 1, makes TestServerMainSubprocess run Main.
+const serverMainEnv = "RELA_SERVER_TEST_MAIN"
+
+// TestServerMainSubprocess runs Main for TestServer_RefusesRunAsEnv, in a
+// process of its own because Main sets process-wide state.
+func TestServerMainSubprocess(t *testing.T) {
+	if os.Getenv(serverMainEnv) != "1" {
+		t.Skip("run by TestServer_RefusesRunAsEnv")
+	}
+	os.Exit(Main(context.Background(), []string{"rela-server", "-project", t.TempDir()}))
+}
+
 // TestServer_RefusesRunAsEnv pins that rela-server exits non-zero at startup
 // when RELA_RUN_AS is set, before it opens the project.
 func TestServer_RefusesRunAsEnv(t *testing.T) {
-	t.Setenv(principal.RunAsEnv, "system:ci")
-	assert.Equal(t, 1, Main(context.Background(), []string{"rela-server", "-project", t.TempDir()}))
+	cmd := exec.Command(os.Args[0], "-test.run=^TestServerMainSubprocess$")
+	cmd.Env = append(os.Environ(), serverMainEnv+"=1", principal.RunAsEnv+"=system:ci")
+	got, err := cmd.CombinedOutput()
+	var exit *exec.ExitError
+	require.ErrorAs(t, err, &exit, string(got))
+	assert.Equal(t, 1, exit.ExitCode())
+	assert.Contains(t, string(got), principal.RunAsEnv)
+	assert.Contains(t, string(got), "refusing to start")
 }
 
 // TestMain_UsageErrors pins the exit codes of -h, an unknown flag, a stray
-// argument and a refused option.
+// argument and a refused option. Each returns before Main sets any
+// process-wide state, so it runs in this process.
 func TestMain_UsageErrors(t *testing.T) {
 	ctx := context.Background()
 	assert.Equal(t, 0, Main(ctx, []string{"rela-server", "-h"}))

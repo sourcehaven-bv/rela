@@ -484,7 +484,7 @@ lint:
     {{golangci_lint}} --build-tags sqlite
     {{golangci_lint}} --build-tags postgres
     {{golangci_lint}} --build-tags memorybackend
-    {{golangci_lint}} --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/...
+    {{golangci_lint}} --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/... ./cmd/rela-server/...
 
 # Check for known vulnerabilities (govulncheck with OSV filter)
 govulncheck:

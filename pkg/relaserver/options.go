@@ -32,6 +32,8 @@ type uiOptions struct {
 
 // WithUI serves the web UI that b builds next to /api/v1. Every UI route
 // mounts inside rela's router, behind the same identity chain as the API.
+// Co-editing needs [WithCollab] as well; in tenant mode the page before a
+// tenant is chosen needs [WithTenantShell], else it is the API pointer.
 // Nil: rejected — Main exits 2.
 func WithUI(b uihost.Builder) Option {
 	return func(o *uiOptions) { o.ui, o.uiSet = b, true }

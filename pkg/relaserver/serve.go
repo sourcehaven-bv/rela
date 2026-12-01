@@ -141,11 +141,11 @@ func newServer(ctx context.Context, f *serverFlags, svc *appbuild.Services, acce
 			return nil, fmt.Errorf("--config-editing: %w", err)
 		}
 	}
-	g, err := s.build(svc)
+	g, err := s.build(svc) //nolint:contextcheck // build takes no ctx; Configure rebuilds outside any caller ctx
 	if err != nil {
 		return nil, err
 	}
-	s.startScheduler(g)
+	s.startScheduler(g) //nolint:contextcheck // workers live as long as the generation, which retire cancels
 	s.cur.Store(g)
 	return s, nil
 }

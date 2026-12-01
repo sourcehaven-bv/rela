@@ -449,7 +449,7 @@ jobs:
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/... ./cmd/rela-server/...
 
   arch-lint:
     name: Architecture

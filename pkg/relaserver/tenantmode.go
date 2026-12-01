@@ -663,7 +663,8 @@ func newTenantHost(ctx context.Context, f *serverFlags, accessLog *slog.Logger) 
 		_ = resolver.Close()
 		return nil, err
 	}
-	base, err := appbuild.DiscoverSharedBase(absDir, script.NewEngine(), discoverOptions(f)...)
+	base, err := appbuild.DiscoverSharedBase( //nolint:contextcheck // discovery takes no ctx; it reads local files only
+		absDir, script.NewEngine(), discoverOptions(f)...)
 	if err != nil {
 		_ = resolver.Close()
 		return nil, fmt.Errorf("load the shared configuration: %w", err)
@@ -701,7 +702,8 @@ func newTenantHost(ctx context.Context, f *serverFlags, accessLog *slog.Logger) 
 		}
 		opts.idpWriter = idpSuspensionAdapter{w: writer, log: lifecycle}
 	}
-	th, err := s.tenantHost(base, resolver, opts, adapter)
+	th, err := s.tenantHost(base, //nolint:contextcheck // the host outlives startup; Shutdown stops it
+		resolver, opts, adapter)
 	if err != nil {
 		_ = resolver.Close()
 		return nil, err

@@ -91,7 +91,7 @@ type serverFlags struct {
 }
 
 // coverage-ignore-func: flag wiring — exercised at startup, not in tests
-// coverage-ignore-start: main-or-wiring: flag/DI startup wiring using the global flag.CommandLine and process env,
+// coverage-ignore-start: main-or-wiring: flag/DI startup wiring on Main's flag set and the process env,
 // exercised only at process
 // start
 // registerIdentityFlags registers the JWT identity and inbound-IdP webhook
@@ -120,8 +120,8 @@ func registerIdentityFlags(flag *goflag.FlagSet, f *serverFlags) {
 			"receives event/user_id/org_id as params and provisions the user.")
 }
 
-func parseFlags(args []string) (*serverFlags, int) {
-	f := &serverFlags{}
+func parseFlags(args []string) (f *serverFlags, code int) {
+	f = &serverFlags{}
 	flag := goflag.NewFlagSet(args[0], goflag.ContinueOnError)
 	flag.StringVar(&f.projectDir, "project", ".", "Path to the rela project directory")
 	flag.StringVar(&f.port, "port", "8080", "HTTP port to listen on")
@@ -150,33 +150,7 @@ func parseFlags(args []string) (*serverFlags, int) {
 		"Refuse all writes. Useful for demos, maintenance windows, "+
 			"observe-only deployments, and post-incident forensic mode. "+
 			"Also enabled by RELA_READ_ONLY=1.")
-	flag.BoolVar(&f.unconfinedCommand, "unconfined-commands", os.Getenv(cmdexec.EnvUnconfinedCommands) == "1",
-		"Run external scan/transform/export commands UNCONFINED (no sandbox). "+
-			"Only for hosts that cannot sandbox (no bubblewrap / a kernel without "+
-			"unprivileged user namespaces / a locked-down container) or that isolate "+
-			"at another layer. Without this, such a host refuses to run those "+
-			"commands. Accepts running third-party parsers on untrusted input "+
-			"unconfined — see docs/transforms.md. Also enabled by "+
-			"RELA_UNCONFINED_COMMANDS=1.")
-	f.sandboxReadPaths = map[cmdexec.Purpose]*string{
-		cmdexec.PurposeTransform: flag.String("sandbox-transform-read-paths",
-			os.Getenv(cmdexec.EnvSandboxTransformReadPaths),
-			"Host paths that sandboxed transform commands (export transforms, attachment "+
-				"transform steps, document commands) may read, separated by ':' like PATH. "+
-				"Commands always get the binary and library directories (/usr, /bin, /sbin, "+
-				"/lib*); anything else a converter needs (e.g. /etc/paperspecs and "+
-				"/var/lib/texmf for xelatex) must be listed here. These commands parse "+
-				"untrusted content: listed files are readable and unix sockets connectable, "+
-				"so list single files, never a daemon socket. Defaults to "+
-				"$"+cmdexec.EnvSandboxTransformReadPaths+". See docs/transforms.md."),
-		cmdexec.PurposeScan: flag.String("sandbox-scan-read-paths",
-			os.Getenv(cmdexec.EnvSandboxScanReadPaths),
-			"Host paths that sandboxed attachment scan commands may read, separated by "+
-				"':' like PATH, on top of /usr, /bin, /sbin and /lib*. For clamdscan: the "+
-				"clamd socket file and clamd.conf. List the socket file, never /run or "+
-				"/var/run. Defaults to $"+cmdexec.EnvSandboxScanReadPaths+
-				". See docs/attachment-security.md."),
-	}
+	registerCommandFlags(flag, f)
 	f.remoteMCPEnv = os.Getenv(remoteMCPEnv)
 	flag.Var(toggleFlag{&f.remoteMCP}, "mcp",
 		"Serve the Model Context Protocol endpoint over HTTP at /api/v1/_mcp, "+
@@ -465,7 +439,7 @@ func wirePrincipalResolvers(
 // verifier construction is covered by jwtauth's own tests
 func buildIdentityVerifier(ctx context.Context, f *serverFlags) (*jwtauth.Verifier, error) {
 	if f.jwtIssuer == "" || f.jwtAudience == "" || f.jwtJWKSURL == "" {
-		return nil, nil
+		return nil, nil //nolint:nilnil // JWT identity is off: no verifier, and not an error
 	}
 	v, err := jwtauth.New(ctx, jwtauth.Config{
 		Issuer:   f.jwtIssuer,
@@ -573,7 +547,8 @@ func (a webhookVerifierAdapter) VerifyWebhook(ctx context.Context, raw string) (
 }
 
 // Main runs rela-server with args in the shape of [os.Args] and returns the
-// process exit code: 0 after a clean shutdown or -h, 1 when startup or
+// process exit code. args[1] == "tenant" runs the tenant admin command;
+// anywhere else "tenant" is a stray argument. Exit codes: 0 after a clean shutdown or -h, 1 when startup or
 // serving fails, 2 for a usage error or a refused option. It serves until
 // ctx ends or a SIGINT or SIGTERM arrives, then shuts down gracefully.
 //
@@ -601,7 +576,7 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 	f.ui = ui
 
 	configureLogging(f.verbose, f.quiet)
-	if err := principal.RefuseRunAsEnv(os.LookupEnv); err != nil {
+	if err = principal.RefuseRunAsEnv(os.LookupEnv); err != nil {
 		slog.Error("refusing to start", "error", err)
 		return 1
 	}
@@ -622,14 +597,14 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 
 	// -tenant-mode (or RELA_TENANT_MODE=1) turns tenant mode on; without it
 	// the server runs one store, and refuses a tenant deployment.
-	if err := refuseTenantOnlyFlags(f.tenant); err != nil {
+	if err = refuseTenantOnlyFlags(f.tenant); err != nil {
 		slog.Error("refusing to start", "error", err)
 		return 1
 	}
 	if f.tenant.enabled {
 		return runTenantMode(ctx, f, accessLog)
 	}
-	if err := refuseTenantDeployment(ctx, f.projectDir, os.Getenv); err != nil {
+	if err = refuseTenantDeployment(ctx, f.projectDir, os.Getenv); err != nil {
 		slog.Error("refusing to start", "error", err)
 		return 1
 	}
@@ -639,7 +614,7 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 	// Close() *is* required in long-running hosts that switch projects (see
 	// rela-desktop); this is the daemon-lifetime case. A Configure save closes
 	// the services it replaces.
-	svc, err := discoverProject(f)
+	svc, err := discoverProject(f) //nolint:contextcheck // discovery takes no ctx; it reads local files only
 	if err != nil {
 		slog.Error("failed to initialize project services", "error", err)
 		return 1
@@ -650,58 +625,13 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 
 	srv, err := newServer(ctx, f, svc, accessLog)
 	if err != nil {
-		var configErr *httpapi.ConfigValidationError
-		if errors.As(err, &configErr) {
-			fmt.Fprintln(os.Stderr, "Configuration validation failed:")
-			for _, e := range configErr.Errors {
-				fmt.Fprintf(os.Stderr, "  - %s\n", e)
-			}
-			return 1
-		}
-		slog.Error("failed to initialize", "error", err)
+		reportInitError(err)
 		return 1
 	}
 	httpSrv := newHTTPServer(srv.addr, srv)
 
-	if !isLoopbackHost(f.bind) {
-		slog.Warn("rela-server bound beyond loopback; see docs/server-security.md for threat model",
-			"bind", f.bind)
-		if f.principalHeader != "" {
-			// The combination — exposed bind + header-trusted principal —
-			// is exactly the deployment the security doc warns against.
-			// Log a second time so an operator scanning startup output
-			// sees the explicit hazard, not just the generic bind warning.
-			slog.Warn("--principal-header set on non-loopback bind: "+
-				"audit attribution trusts an HTTP header from the network; "+
-				"only safe if a reverse proxy strips + replaces the header. "+
-				"See docs/server-security.md.",
-				"bind", f.bind, "header", f.principalHeader)
-		}
-		if strings.TrimSpace(os.Getenv(httpapi.EnvDataEntryUserVar)) != "" {
-			// The 401 unauthenticated hint offers the env var for local
-			// use (TKT-QR1VTP). Beyond loopback it makes every caller that
-			// one user, so say so here too.
-			slog.Warn("$"+httpapi.EnvDataEntryUserVar+" set on non-loopback bind: "+
-				"every client that reaches this server acts as that user. "+
-				"Use --jwt-* instead. See docs/server-security.md.",
-				"bind", f.bind)
-		}
-		if shouldWarnNoACL(svc.ACL(), f.readOnly) {
-			// Non-loopback bind without `acl.yaml` and without
-			// `--read-only` means anyone reaching this server can write.
-			// The Origin / Host hardening from FEAT-ESLP still blocks
-			// browser-driven cross-origin writes, but a direct API call
-			// from inside the network is unauthenticated by design.
-			// Operators serving multi-user need either `acl.yaml` or a
-			// reverse proxy that enforces access; the warning surfaces
-			// the gap at startup rather than at first-incident time.
-			slog.Warn("rela-server bound beyond loopback without acl.yaml: "+
-				"every reachable client can write. Add an acl.yaml at the project "+
-				"root or pass --read-only. See docs/server-security.md.",
-				"bind", f.bind)
-		}
-	}
-	if err := startPprofIfRequested(f.debugPprof); err != nil {
+	warnExposedBind(f, svc)
+	if err = startPprofIfRequested(f.debugPprof); err != nil {
 		slog.Error("pprof startup failed", "error", err)
 		return 1
 	}
@@ -954,5 +884,93 @@ func isLoopbackHost(host string) bool {
 func closeServices(svc *appbuild.Services) {
 	if err := svc.Close(); err != nil {
 		slog.Warn("closing unused services", "error", err)
+	}
+}
+
+// warnExposedBind logs the startup hazards of a bind beyond loopback.
+func warnExposedBind(f *serverFlags, svc *appbuild.Services) {
+	if isLoopbackHost(f.bind) {
+		return
+	}
+	slog.Warn("rela-server bound beyond loopback; see docs/server-security.md for threat model",
+		"bind", f.bind)
+	if f.principalHeader != "" {
+		// The combination — exposed bind + header-trusted principal —
+		// is exactly the deployment the security doc warns against.
+		// Log a second time so an operator scanning startup output
+		// sees the explicit hazard, not just the generic bind warning.
+		slog.Warn("--principal-header set on non-loopback bind: "+
+			"audit attribution trusts an HTTP header from the network; "+
+			"only safe if a reverse proxy strips + replaces the header. "+
+			"See docs/server-security.md.",
+			"bind", f.bind, "header", f.principalHeader)
+	}
+	if strings.TrimSpace(os.Getenv(httpapi.EnvDataEntryUserVar)) != "" {
+		// The 401 unauthenticated hint offers the env var for local
+		// use (TKT-QR1VTP). Beyond loopback it makes every caller that
+		// one user, so say so here too.
+		slog.Warn("$"+httpapi.EnvDataEntryUserVar+" set on non-loopback bind: "+
+			"every client that reaches this server acts as that user. "+
+			"Use --jwt-* instead. See docs/server-security.md.",
+			"bind", f.bind)
+	}
+	if shouldWarnNoACL(svc.ACL(), f.readOnly) {
+		// Non-loopback bind without `acl.yaml` and without
+		// `--read-only` means anyone reaching this server can write.
+		// The Origin / Host hardening from FEAT-ESLP still blocks
+		// browser-driven cross-origin writes, but a direct API call
+		// from inside the network is unauthenticated by design.
+		// Operators serving multi-user need either `acl.yaml` or a
+		// reverse proxy that enforces access; the warning surfaces
+		// the gap at startup rather than at first-incident time.
+		slog.Warn("rela-server bound beyond loopback without acl.yaml: "+
+			"every reachable client can write. Add an acl.yaml at the project "+
+			"root or pass --read-only. See docs/server-security.md.",
+			"bind", f.bind)
+	}
+}
+
+// reportInitError prints a configuration validation failure as a list, and
+// logs any other startup error.
+func reportInitError(err error) {
+	var configErr *httpapi.ConfigValidationError
+	if errors.As(err, &configErr) {
+		fmt.Fprintln(os.Stderr, "Configuration validation failed:")
+		for _, e := range configErr.Errors {
+			fmt.Fprintf(os.Stderr, "  - %s\n", e)
+		}
+		return
+	}
+	slog.Error("failed to initialize", "error", err)
+}
+
+// registerCommandFlags registers the external-command confinement flags.
+func registerCommandFlags(flag *goflag.FlagSet, f *serverFlags) {
+	flag.BoolVar(&f.unconfinedCommand, "unconfined-commands", os.Getenv(cmdexec.EnvUnconfinedCommands) == "1",
+		"Run external scan/transform/export commands UNCONFINED (no sandbox). "+
+			"Only for hosts that cannot sandbox (no bubblewrap / a kernel without "+
+			"unprivileged user namespaces / a locked-down container) or that isolate "+
+			"at another layer. Without this, such a host refuses to run those "+
+			"commands. Accepts running third-party parsers on untrusted input "+
+			"unconfined — see docs/transforms.md. Also enabled by "+
+			"RELA_UNCONFINED_COMMANDS=1.")
+	f.sandboxReadPaths = map[cmdexec.Purpose]*string{
+		cmdexec.PurposeTransform: flag.String("sandbox-transform-read-paths",
+			os.Getenv(cmdexec.EnvSandboxTransformReadPaths),
+			"Host paths that sandboxed transform commands (export transforms, attachment "+
+				"transform steps, document commands) may read, separated by ':' like PATH. "+
+				"Commands always get the binary and library directories (/usr, /bin, /sbin, "+
+				"/lib*); anything else a converter needs (e.g. /etc/paperspecs and "+
+				"/var/lib/texmf for xelatex) must be listed here. These commands parse "+
+				"untrusted content: listed files are readable and unix sockets connectable, "+
+				"so list single files, never a daemon socket. Defaults to "+
+				"$"+cmdexec.EnvSandboxTransformReadPaths+". See docs/transforms.md."),
+		cmdexec.PurposeScan: flag.String("sandbox-scan-read-paths",
+			os.Getenv(cmdexec.EnvSandboxScanReadPaths),
+			"Host paths that sandboxed attachment scan commands may read, separated by "+
+				"':' like PATH, on top of /usr, /bin, /sbin and /lib*. For clamdscan: the "+
+				"clamd socket file and clamd.conf. List the socket file, never /run or "+
+				"/var/run. Defaults to $"+cmdexec.EnvSandboxScanReadPaths+
+				". See docs/attachment-security.md."),
 	}
 }

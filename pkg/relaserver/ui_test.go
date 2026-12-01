@@ -91,3 +91,13 @@ func localGet(path string) *http.Request {
 	r.Header.Set("Origin", "http://127.0.0.1:8080")
 	return r
 }
+
+// TestServer_WithUIWithoutCollab pins that WithUI alone leaves co-editing
+// off: the relay has no build id to admit clients by.
+func TestServer_WithUIWithoutCollab(t *testing.T) {
+	build := func(uihost.Host) uihost.UI { return stubUI{} }
+	srv := uiServer(t, WithUI(build))
+	rec := httptest.NewRecorder()
+	srv.ServeHTTP(rec, localGet(httpapi.CollabPathPrefix+"note/N-1"))
+	assert.Equal(t, http.StatusNotFound, rec.Code)
+}
