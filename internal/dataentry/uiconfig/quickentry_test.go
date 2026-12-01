@@ -1,20 +1,19 @@
-package dataentryconfig
+package uiconfig
 
 import (
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 )
 
 func TestValidateQuickEntry(t *testing.T) {
-	base := func(q *QuickEntry) *Config {
-		return &Config{
-			Forms: map[string]Form{"new_todo": {EntityType: "todo"}, "new_note": {EntityType: "note"}},
-			Lists: map[string]List{
-				"inbox": {EntityType: "todo", Assign: &Assign{}},
-				"all":   {EntityType: "todo"},
-			},
-			QuickEntry: q,
-		}
+	cfg := &dataentryconfig.Config{
+		Forms: map[string]dataentryconfig.Form{"new_todo": {EntityType: "todo"}, "new_note": {EntityType: "note"}},
+		Lists: map[string]dataentryconfig.List{
+			"inbox": {EntityType: "todo", Assign: &dataentryconfig.Assign{}},
+			"all":   {EntityType: "todo"},
+		},
 	}
 	cases := []struct {
 		name string
@@ -44,7 +43,7 @@ func TestValidateQuickEntry(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			errs := validateQuickEntry(base(tc.q))
+			errs := validateQuickEntry(tc.q, cfg)
 			if tc.want == "" {
 				if len(errs) != 0 {
 					t.Fatalf("want no errors, got %v", errs)
@@ -59,15 +58,14 @@ func TestValidateQuickEntry(t *testing.T) {
 }
 
 func TestValidateQuickEntry_ActionKeyQ(t *testing.T) {
-	cfg := &Config{
-		Forms:   map[string]Form{"new_todo": {EntityType: "todo"}},
-		Actions: map[string]Action{"quit": {Key: "q"}, "shifted": {Key: "Q"}, "other": {Key: "x"}},
+	cfg := &dataentryconfig.Config{
+		Forms:   map[string]dataentryconfig.Form{"new_todo": {EntityType: "todo"}},
+		Actions: map[string]dataentryconfig.Action{"quit": {Key: "q"}, "shifted": {Key: "Q"}, "other": {Key: "x"}},
 	}
-	if errs := validateQuickEntry(cfg); len(errs) != 0 {
+	if errs := validateQuickEntry(nil, cfg); len(errs) != 0 {
 		t.Fatalf("without quick_entry, key q is free: %v", errs)
 	}
-	cfg.QuickEntry = &QuickEntry{Form: "new_todo"}
-	errs := validateQuickEntry(cfg)
+	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, cfg)
 	if len(errs) != 1 || !strings.Contains(errs[0], `"quit" declares key "q"`) {
 		t.Fatalf("got %v", errs)
 	}

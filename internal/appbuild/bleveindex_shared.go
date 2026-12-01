@@ -37,19 +37,31 @@ const searchIndexDir = "search"
 // keeps scorch's persister/merger running, without which per-write
 // segments accumulate for the life of the process. The in-memory fallback
 // reinstates that growth, so it is a degraded mode, not an equivalent one.
-func openSearchIndex(base *SharedBase) *bleveindex.Index {
-	if !base.opts.memorySearch && base.cfg.Paths != nil && base.cfg.Paths.CacheDir != "" {
-		path := filepath.Join(base.cfg.Paths.CacheDir, searchIndexDir)
-		idx, err := bleveindex.New(path)
-		if err == nil {
-			return idx
-		}
-		// Most likely another rela process already holds this project's
-		// index. Falling back keeps this process fully functional.
-		slog.Warn("appbuild: on-disk search index unavailable, using in-memory index",
-			"path", path, "error", err)
+// The result names the stale marker next to the on-disk index ("" without
+// a cache dir) and whether the on-disk index was opened.
+func openSearchIndex(base *SharedBase) openedIndex {
+	if base.opts.memorySearch || base.cfg.Paths == nil || base.cfg.Paths.CacheDir == "" {
+		return openedIndex{idx: newMemIndex()}
 	}
+	path := filepath.Join(base.cfg.Paths.CacheDir, searchIndexDir)
+	marker := filepath.Join(base.cfg.Paths.CacheDir, staleMarkerFile)
+	idx, err := bleveindex.New(path)
+	if err == nil {
+		return openedIndex{idx: idx, marker: marker, persistent: true}
+	}
+	slog.Warn("appbuild: on-disk search index unavailable, using in-memory index",
+		"path", path, "error", err)
+	return openedIndex{idx: newMemIndex(), marker: marker}
+}
 
+// openedIndex is the result of [openSearchIndex].
+type openedIndex struct {
+	idx        *bleveindex.Index
+	marker     string
+	persistent bool
+}
+
+func newMemIndex() *bleveindex.Index {
 	idx, err := bleveindex.NewMem()
 	if err != nil {
 		slog.Warn("appbuild: search index unavailable", "error", err)
@@ -72,8 +84,8 @@ const backfillChunkSize = 100
 //
 // A persistent index that already covers the store's newest mutation is
 // left alone — see [indexIsCurrent].
-func backfillBleve(ctx context.Context, idx *bleveindex.Index, st store.Store) error {
-	if indexIsCurrent(ctx, idx, st) {
+func backfillBleve(ctx context.Context, idx *bleveindex.Index, st store.Store, staleMarker string) error {
+	if indexIsCurrent(ctx, idx, st, staleMarker) {
 		slog.Debug("appbuild: search index is current, skipping backfill")
 		return nil
 	}
@@ -181,12 +193,13 @@ func backfillBleveInto(ctx context.Context, idx entityBatchIndexer, st store.Sto
 // is why the watermark is stamped explicitly.
 //
 // This is a startup optimization, so it fails closed: any error, a missing
-// or zero watermark, or an empty index means "reindex". A stale index that
+// or zero watermark, a stale marker touched since the watermark (a
+// process wrote without the index lock), or an empty index means "reindex". A stale index that
 // wrongly claimed to be current would serve wrong results indefinitely,
 // whereas a needless reindex only costs time.
-func indexIsCurrent(ctx context.Context, idx *bleveindex.Index, st store.Store) bool {
+func indexIsCurrent(ctx context.Context, idx *bleveindex.Index, st store.Store, staleMarker string) bool {
 	indexed, err := idx.Watermark(backfillWatermarkKey)
-	if err != nil || indexed.IsZero() {
+	if err != nil || indexed.IsZero() || staleMarkerAfter(staleMarker, indexed) {
 		return false
 	}
 	stored, err := st.LastModified(ctx)

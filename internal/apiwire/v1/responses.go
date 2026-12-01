@@ -1044,7 +1044,15 @@ type AppConfig struct {
 	// QuickEntry is the top-level data-entry.yaml `quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
 	// not one view, and it keeps Config at its field pin.
-	QuickEntry *dataentryconfig.QuickEntry `json:"quick_entry,omitempty"`
+	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`
+}
+
+// QuickEntry is [AppConfig.QuickEntry]: the form a quick capture opens, an
+// optional list whose `assign:` fills its defaults, and the desktop hotkey.
+type QuickEntry struct {
+	Form     string `json:"form"`
+	List     string `json:"list,omitempty"`
+	Shortcut string `json:"shortcut,omitempty"`
 }
 
 // AppAbout is [AppConfig.About].

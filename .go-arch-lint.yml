@@ -60,6 +60,9 @@ components:
   # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
   # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
   dataentry:        { in: internal/dataentry }
+  # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
+  # registers their check with dataentryconfig; httpapi never imports it.
+  dataentryuiconfig: { in: internal/dataentry/uiconfig }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -559,6 +562,8 @@ deps:
   cmdDesktop:
     mayDependOn:
       - acl
+      # uiconfig.Of: the quick entry hotkey.
+      - dataentryuiconfig
       # ai, mail: the settings window checks ai.yaml and mail.yaml parse
       # before storing them.
       - ai
@@ -612,6 +617,8 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
+      - dataentryuiconfig
       - acl
       - aclstore
       # rela audit verify/prune/import on the database log (TKT-USQBMG6).
@@ -740,6 +747,9 @@ deps:
     mayDependOn:
       - httpapi
       - dataentryconfig
+      - dataentryuiconfig
+      # v1.Config: `_config` adds the UI keys to the API part.
+      - apiwire
       # project.CustomDir: where the operator's custom/ files live.
       - project
       # acl.PermSettingsEdit names the permission a refused settings save
@@ -1293,6 +1303,9 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
+  dataentryuiconfig:
+    mayDependOn:
+      - dataentryconfig
   projectsetup:
     mayDependOn:
       - conditionlint

@@ -548,7 +548,6 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 
 	// Phase 1: Structural validation (unknown keys)
 	errs = append(errs, checkUnknownKeys(data)...)
-	errs = append(errs, aboutUnknownKeys(data)...)
 
 	// Phase 2: Semantic validation (cross-references, types, etc.)
 	errs = append(errs, validateNavigation(cfg)...)
@@ -570,7 +569,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, validateCommands(cfg, meta)...)
 	errs = append(errs, validateActions(cfg, meta)...)
 	errs = append(errs, validateAssigns(cfg, meta)...)
-	errs = append(errs, validateQuickEntry(cfg)...)
+	errs = append(errs, validateUISections(data, cfg)...)
 	errs = append(errs, validateWebhooks(cfg, meta)...)
 	errs = append(errs, validateApp(cfg, meta)...)
 	errs = append(errs, validateDocuments(cfg)...)
@@ -3331,7 +3330,6 @@ func validateApp(cfg *Config, meta *metamodel.Metamodel) []string {
 	errs = append(errs, validateAppLanguage(cfg.App.Language)...)
 	errs = append(errs, validateAppLanguages(cfg.App.Languages, cfg.App.Language)...)
 	errs = append(errs, validateWorldSwitcher(cfg.App.WorldSwitcher)...)
-	errs = append(errs, validateAbout(cfg.App.About)...)
 	if logo := cfg.App.Logo; logo != "" {
 		if err := validAccountLink(logo); err != nil {
 			errs = append(errs, fmt.Sprintf("app.logo: %q %v", logo, err))
