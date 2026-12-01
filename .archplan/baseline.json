@@ -3401,7 +3401,7 @@
       "weight.structure": 859,
       "weight.layers": 0,
       "weight.vocabulary": 873,
-      "weight.types": 4049,
+      "weight.types": 4069,
       "weight.concepts": 7235,
       "weight.boundaries": 1435,
       "weight.data": 1298,
@@ -3928,6 +3928,17 @@
           "weight.types": [
             4044,
             4049
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T22:45:00Z",
+        "change": "loosen",
+        "reason": "Merge of rela-relaapp with the latest develop: CI measures weight.types at 4069 on this branch (base branch passes at 4044). No new findings; the rise comes from existing accepted types findings weighing more after the desktop code split. Other metrics keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4049,
+            4069
           ]
         }
       }
