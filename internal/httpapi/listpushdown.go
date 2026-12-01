@@ -19,7 +19,7 @@ import (
 //
 // The list pipeline's general shape — load the whole type, filter, sort and
 // slice in Go — exists because some of its inputs cannot be expressed to
-// the store: free-text search, relation filters, typed comparisons. Most
+// the store: free-text search, relation filters by title, typed comparisons. Most
 // requests carry none of those: the SPA's default list is "this type,
 // maybe an equality filter, sorted by one property, page N". For that shape
 // the store can do the filtering, ordering and paging itself, so a page
