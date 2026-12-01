@@ -91,7 +91,7 @@ var deniedExtensions = map[string]bool{
 // Go's builtin table carries only .docx/.xlsx/.pptx/.apk/.zip/.pdf, so on a
 // distroless or scratch image .odt/.ods/.odp/.odg/.epub resolve to nothing at
 // all and a type-keyed set would silently stop matching them. Same reasoning as
-// dataentry's appContentTypes: a deploy box's registry can both omit and
+// httpapi's appContentTypes: a deploy box's registry can both omit and
 // override entries, so anything load-bearing is decided in rela's own source.
 //
 // This is an allowlist rather than a blanket "tolerate any claim over

@@ -19,7 +19,7 @@ import (
 // seam internal/httpapi declares.
 //
 // Lives at the composition root for the reason [NextActionMatchers] does: the
-// condition engine sits above the data-entry app, so dataentry takes a seam
+// condition engine sits above the data-entry app, so httpapi takes a seam
 // and this bridges the two.
 //
 // Takes config + metamodel rather than returning a prebuilt resolver because
@@ -62,7 +62,7 @@ func queryScopes(
 	return &QueryScopeResolver{compiled: compiled, meta: meta, eval: eval}, nil
 }
 
-// QueryScopeResolver adapts scopes.Compiled to dataentry's seam.
+// QueryScopeResolver adapts scopes.Compiled to httpapi's seam.
 type QueryScopeResolver struct {
 	compiled scopes.Compiled
 	meta     *metamodel.Metamodel

@@ -105,6 +105,10 @@ func (h *recordsHandler) handleV1Records(w http.ResponseWriter, r *http.Request)
 		if allowMethod(w, r, http.MethodGet) {
 			h.aggregate(w, r, parts[0])
 		}
+	case len(parts) == 2 && parts[1] == "_batch":
+		if allowMethod(w, r, http.MethodGet) {
+			h.batch(w, r, parts[0])
+		}
 	case len(parts) == 2 && parts[1] == "_transaction":
 		if allowMethod(w, r, http.MethodGet) {
 			rows, err := h.svc.Transaction(r.Context(), parts[0], r.URL.Query().Get("group"))
@@ -143,6 +147,22 @@ func (h *recordsHandler) list(w http.ResponseWriter, r *http.Request, typ string
 		return
 	}
 	writeV1JSON(w, http.StatusOK, page)
+}
+
+// batch serves the rows of several owners in one read, for a record grid.
+func (h *recordsHandler) batch(w http.ResponseWriter, r *http.Request, typ string) {
+	q := r.URL.Query()
+	from, to, err := parseRange(q.Get("from"), q.Get("to"))
+	if err != nil {
+		writeRecordsError(w, r, err)
+		return
+	}
+	res, err := h.svc.ListOwners(r.Context(), typ, q["owner"], from, to)
+	if err != nil {
+		writeRecordsError(w, r, err)
+		return
+	}
+	writeV1JSON(w, http.StatusOK, res)
 }
 
 // recordRow is one row of an append body.

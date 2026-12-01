@@ -44,6 +44,7 @@ export interface Config {
   calendars?: Record<string, CalendarConfig>
   gantts?: Record<string, GanttConfig>
   sankeys?: Record<string, SankeyConfig>
+  grids?: Record<string, GridConfig>
   dashboard?: DashboardConfig
   /** Named dashboards (TKT-5LQNLY), reached at `/dashboard/<name>`. */
   dashboards?: Record<string, DashboardConfig>
@@ -973,6 +974,18 @@ interface GanttSourceConfig {
   where?: string[]
   label?: string
   color?: CalendarColor
+}
+
+/** GridConfig declares a spreadsheet-style editor over a mutable record
+ * type: a column per day of a week, a row per owner or per value of
+ * `row_field`. */
+export interface GridConfig {
+  title?: string
+  records: string
+  value: string
+  /** A list whose entities own the rows. */
+  owners: string
+  row_field?: string
 }
 
 /** SankeyConfig declares a flow diagram: one column per entity type (or group

@@ -9,7 +9,7 @@ package archguard
 // HTTP surface to worlds.Compiled (D2, `?world=default` refused beside
 // declared worlds); PR 6 moves the ACL grant rule. Each entry names which.
 var defaultNameAllowlist = map[string]allowed{
-	// dataentry: HTTP world selection, PR 5b.
+	// httpapi: HTTP world selection, PR 5b.
 	"internal/httpapi/world.go": {4, "effectiveDefaultWorld with no schema loaded, " +
 		"defaultWorldScope's lookup for a WorldLookup without DefaultWorld, and provenance " +
 		"on an unstamped context"},

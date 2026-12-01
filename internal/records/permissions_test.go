@@ -83,7 +83,7 @@ func TestPermissions_AppendNarrowsOwnerRule(t *testing.T) {
 	require.NoError(t, err)
 }
 
-func TestPermissions_ReadGatesListAndAggregate(t *testing.T) {
+func TestPermissions_ReadGatesListAggregateAndListOwners(t *testing.T) {
 	ctx := context.Background()
 	s := newPermService(t, heldPerms{"gated:append": true})
 	_, err := s.Append(ctx, "gated", []records.Input{{Owner: "SITE-1", Fields: map[string]any{"kwh": "1"}}})
@@ -91,6 +91,8 @@ func TestPermissions_ReadGatesListAndAggregate(t *testing.T) {
 	_, err = s.List(ctx, "gated", "SITE-1", records.ListQuery{})
 	require.ErrorIs(t, err, records.ErrForbidden)
 	_, err = s.Aggregate(ctx, records.AggregateQuery{Type: "gated", Owners: []string{"SITE-1"}})
+	require.ErrorIs(t, err, records.ErrForbidden)
+	_, err = s.ListOwners(ctx, "gated", []string{"SITE-1"}, time.Time{}, time.Time{})
 	require.ErrorIs(t, err, records.ErrForbidden)
 }
 

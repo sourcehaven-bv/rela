@@ -18,17 +18,17 @@ status: done
 **Scope:** In: `type: rows` with a `rows: {max, fields}` block on entity
 properties; load-time checks; write-time validation of each row; refusal of rows
 properties wherever a scalar is assumed (unique, computed, filters, sort,
-group_by, list columns, conditions, relation properties); `rollup: {rows:
-<prop>, count|sum}`; `rows` in the v1 PropertyDef wire type; docs. Out
-(follow-ups): search folding (needs IndexText, MatchText, bleve and a
-search_text backfill together), form widget, reference fields and virtual
-relations, row keys and row patch operations, row filters, weighted roll-ups.
+group_by, conditions, relation properties); `rollup: {rows: <prop>, count|sum}`;
+`rows` in the v1 PropertyDef wire type; docs. Out (follow-ups): search folding
+(needs IndexText, MatchText, bleve and a search_text backfill together), form
+widget, reference fields and virtual relations, row keys and row patch
+operations, row filters, weighted roll-ups.
 
 **Acceptance Criteria:**
 <!-- Each criterion must have a concrete test scenario -->
 1. A schema with a valid rows property loads; `max` missing, `max` > 1000, no fields, a reserved or invalid field name, or a non-scalar field type fails to load with a message naming the path. Test: metamodel loader table test.
 2. A write with valid rows passes; a non-list, a non-map row, an unknown field, a missing required field, a bad cell type, or more than `max` rows is reported. Test: validation table test; entitymanager create test.
-3. A rows property used in a filter, sort, group_by, list column, unique or relation property fails config/schema load. Test: loader and dataentryconfig tests.
+3. A rows property used in a filter, sort, group_by, unique or relation property fails config/schema load. Test: loader and dataentryconfig tests.
 4. `rollup: {rows: lines, count: true}` and `{rows: lines, sum: qty}` compute from the entity; a reader for whom the source property is hidden gets no value. Test: visibility rollup test.
 5. A rows value round-trips through fsstore markdown and memstore unchanged. Test: storetest-style round trip.
 
@@ -63,9 +63,9 @@ rows on relations, with unique/list/computed/default/required-with-default, and
 in StringShaped. Validation: `case PropertyTypeRows` walks rows, reuses
 validatePropertyValue per cell, soft InvalidType/InvalidValue errors as for
 other types. Rollup: `RollupDef.Rows string` + count/sum, compiled like
-body_tasks, computed from the stored row and gated per row on the reader's field scope. dataentryconfig: reject
-rows properties in filters/sort/group_by/columns. Wire: `Rows` on
-v1.PropertyDef.
+body_tasks, computed from the stored row and gated per row on the reader's field
+scope. dataentryconfig: reject rows properties in filters/sort/group_by; a list
+column shows the row count. Wire: `Rows` on v1.PropertyDef.
 
 **Files to modify:**
 internal/metamodel/{types.go,loader.go,validation.go,rollup.go,metamodel.go,rows.go(new)},
@@ -87,13 +87,13 @@ declared field; unknown field, wrong type, too many rows are validation errors;
 text checked for NUL/UTF-8 by storeutil.
 
 **Security-Sensitive Operations:** Reads of rows values follow the owner ACL and
-`visible:` on the whole property. The rows roll-up reads the stored row and shows a
-value only where the reader may see both the roll-up and its rows property
-(columnShown), so a hidden property yields no value. Threat model: rows values
-follow the owner ACL and `visible:`; rows are read-only in the SPA and cannot
-be filtered, sorted or grouped on, so no per-row oracle exists; the schema
-bounds max to 1000 rows and 50 fields, and structure errors refuse the write;
-search over row text is deferred to TKT-7JP7SGJ.
+`visible:` on the whole property. The rows roll-up reads the stored row and
+shows a value only where the reader may see both the roll-up and its rows
+property (columnShown), so a hidden property yields no value. Threat model: rows
+values follow the owner ACL and `visible:`; rows are read-only in the SPA and
+cannot be filtered, sorted or grouped on, so no per-row oracle exists; the
+schema bounds max to 1000 rows and 50 fields, and structure errors refuse the
+write; search over row text is deferred to TKT-7JP7SGJ.
 
 ## Test Plan
 

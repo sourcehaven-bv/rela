@@ -185,10 +185,11 @@ var editable = map[File][]string{
 		// Detail views, calendars and timelines choose which properties and
 		// relations a page shows. The data behind them stays ACL-gated, and
 		// their markdown headers are sanitized when shown. A view's
-		// export_render runs Lua and stays locked.
+		// export_render runs Lua and stays locked. A grid writes records through the
+		// gated records endpoints, so its config grants no write.
 		"views.*.title", "views.*.entry.**", "views.*.traverse.**", "views.*.sections.**",
 		"entity_views.**", "detail_view", "lists.*.detail_view", "duplicate.**",
-		"forms.*.side_panel.**", "calendars.**", "gantts.**", "sankeys.**",
+		"forms.*.side_panel.**", "calendars.**", "gantts.**", "sankeys.**", "grids.**",
 		"app.name",
 		"app.description",
 		"app.language",
@@ -339,6 +340,7 @@ var editable = map[File][]string{
 		"nav.document",
 		"nav.entities",
 		"nav.gantt",
+		"nav.grid",
 		"nav.sankey",
 		"nav.group",
 		"nav.icon",

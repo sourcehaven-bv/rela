@@ -313,6 +313,44 @@ as markdown. The producer is authenticated by the proxy and may send markdown on
 purpose. [Feed subscriptions](feed-subscriptions.md), whose source is untrusted,
 escape their text values instead.
 
+### Markdown fields
+
+A field whose value is a whole markdown document, such as a mail body converted
+to markdown, is unreadable on one line. List it under `markdown:` to keep its
+line breaks:
+
+```yaml
+webhooks:
+  nieuws-mail:
+    markdown: [body.body_text]
+    create_if_missing:
+      type: nieuwsbericht
+      properties:
+        title: "{{body.subject}}"
+      content: "{{body.body_text}}"
+```
+
+A `markdown:` reference keeps its line breaks **only in
+`create_if_missing.content`**. The entity is new there, so its headings cannot
+forge a sibling of an existing section. NUL bytes are removed. Like every
+webhook value, it is not escaped; rela renders markdown without raw HTML.
+
+The load fails when a `markdown:` reference is used anywhere else: a
+`create_if_missing:` property, `find.values`, a `find.match` key that reads the
+body field of the same name, a `set:` value or `append_section` content.
+
+The load also fails when markdown content is combined with an `append_section`
+step. The new body's headings could forge the section the step appends to.
+
+Each entry must be a `body.<path>` reference that some template uses. A listed
+entry that no template uses fails the load, so a typo is caught. The value
+must be a string; an object or array is written as one line of JSON.
+
+The `append_section` check covers one hook only. If another hook, a feed, a
+trigger or a script later appends a section to an entity this hook created,
+it may land in a heading the producer wrote. Do not append to the type such a
+hook creates unless you accept that.
+
 The shape you write in `content:` is not touched. It is your document; a heading
 level that collides with the surrounding structure is yours to get wrong, the
 same as any other line you put in a template.

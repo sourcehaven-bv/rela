@@ -764,7 +764,15 @@
       "remove": "Remove row {n}",
       "add": "Add row",
       "bound": "{n} of {max} rows",
-      "count": "{n} rows"
+      "count": "{n} rows",
+      "malformed": {
+        "notList": "The stored value is not a list of rows.",
+        "notObject": "Row {n} is not a set of fields.",
+        "tooMany": "The stored value has more than {max} rows.",
+        "unknownField": "Row {n} has an unknown field \"{field}\".",
+        "nestedCell": "Row {n}, field \"{field}\" holds more than a single value."
+      },
+      "malformedKept": "This value cannot be edited here. Saving other fields leaves it unchanged; fix it in the source file."
     },
     "externalRef": {
       "setBySystem": "Set by the {system} sync",
@@ -1763,5 +1771,30 @@
     "saved": "Saved",
     "notConfigured": "Quick entry is not configured.",
     "noDefaults": "The list defaults could not be loaded. The new item may not appear in the list."
+  },
+  "grid": {
+    "unknown": "This grid is not configured.",
+    "unknownList": "The owners list {list} is not configured.",
+    "notMutable": "The record type of this grid is not mutable.",
+    "owner": "Owner",
+    "total": "Total",
+    "thisWeek": "This week",
+    "previousWeek": "Previous week",
+    "nextWeek": "Next week",
+    "range": "{from} to {to}",
+    "truncated": "Not all rows shown; the grid is read-only",
+    "noValue": "(none)",
+    "empty": "Nothing to show yet.",
+    "addRow": "Add row",
+    "addRowPlaceholder": "New {field}",
+    "blocked": {
+      "several": "This cell holds several entries; change them one by one.",
+      "invalid": "Type a number."
+    },
+    "conflict": "Someone else changed this cell to {value}. Enter saves your value over it; Escape takes theirs.",
+    "theirs": "Now: {value}",
+    "previousOwners": "Previous owners",
+    "nextOwners": "Next owners",
+    "ownerRange": "Owners {from} to {to} of {total}"
   }
 }

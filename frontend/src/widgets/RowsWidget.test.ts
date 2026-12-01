@@ -115,3 +115,20 @@ describe('RowsWidget (display)', () => {
     expect(w.text()).toContain('bad qty')
   })
 })
+
+describe('RowsWidget (malformed stored value)', () => {
+  it.each([
+    ['not a list', 'flour, eggs', 'not a list of rows'],
+    ['a non-object row', [{ item: 'a' }, 'b'], 'Row 2 is not a set of fields'],
+    ['more than max rows', [{}, {}, {}, {}], 'more than 3 rows'],
+    ['an unknown field', [{ item: 'a', shade: 'red' }], 'unknown field "shade"'],
+    ['a nested cell', [{ item: ['a'] }], 'field "item" holds more than a single value'],
+  ])('shows %s read-only and never emits', (_, value, message) => {
+    const w = edit(value)
+    expect(w.text()).toContain(message)
+    expect(w.find('pre').text()).toBe(JSON.stringify(value, null, 2))
+    expect(w.find('table').exists()).toBe(false)
+    expect(w.findAll('button')).toHaveLength(0)
+    expect(w.emitted('update:modelValue')).toBeUndefined()
+  })
+})
