@@ -2,6 +2,7 @@ package dataentryconfig
 
 import (
 	"fmt"
+	"maps"
 	"net/http"
 	"regexp"
 	"slices"
@@ -187,7 +188,7 @@ func validateWebhookMarkdown(id string, hook Webhook) []string {
 	markdown := make(map[string]bool, len(hook.Markdown))
 	for _, ref := range hook.Markdown {
 		path, ok := strings.CutPrefix(ref, "body.")
-		if !ok || path == "" {
+		if !ok || path == "" || strings.TrimSpace(ref) != ref {
 			errs = append(errs, fmt.Sprintf(
 				"webhooks: %q markdown entry %q must be a body reference such as body.text", id, ref))
 			continue
@@ -196,11 +197,13 @@ func validateWebhookMarkdown(id string, hook Webhook) []string {
 	}
 	m := hook.Mapping()
 	bodyHasBlock := false
+	used := make(map[string]bool, len(markdown))
 	m.Templates(func(path, tmpl string) {
 		for _, ref := range ingestspec.TemplateRefs(tmpl) {
 			if !markdown[ref] {
 				continue
 			}
+			used[ref] = true
 			if path == "create_if_missing.content" {
 				bodyHasBlock = true
 				continue
@@ -217,6 +220,12 @@ func validateWebhookMarkdown(id string, hook Webhook) []string {
 					"webhooks: %q find.match %q reads markdown reference body.%s; "+
 						"markdown is allowed only in create_if_missing.content", id, prop, prop))
 			}
+		}
+	}
+	for _, ref := range slices.Sorted(maps.Keys(markdown)) {
+		if !used[ref] {
+			errs = append(errs, fmt.Sprintf(
+				"webhooks: %q markdown entry %q is used in no template", id, ref))
 		}
 	}
 	if bodyHasBlock && slices.ContainsFunc(m.Then, func(st ingestspec.Step) bool { return st.AppendSection != nil }) {

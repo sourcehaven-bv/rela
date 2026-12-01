@@ -220,6 +220,26 @@ func TestValidateWebhooks(t *testing.T) {
 			wantErr: `markdown entry "query.text" must be a body reference`,
 		},
 		{
+			name: "markdown entry used in no template is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.bodytext"},
+				CreateIfMissing: &WebhookCreate{
+					Type: "incident", Properties: map[string]string{"title": "x"}, Content: "{{body.body_text}}",
+				},
+			}},
+			wantErr: `markdown entry "body.bodytext" is used in no template`,
+		},
+		{
+			name: "markdown entry with surrounding space is refused",
+			hooks: map[string]Webhook{"mail": {
+				Markdown: []string{"body.text "},
+				CreateIfMissing: &WebhookCreate{
+					Type: "incident", Properties: map[string]string{"title": "x"},
+				},
+			}},
+			wantErr: `markdown entry "body.text " must be a body reference`,
+		},
+		{
 			name: "markdown in a property is refused",
 			hooks: map[string]Webhook{"mail": {
 				Markdown: []string{"body.text"},

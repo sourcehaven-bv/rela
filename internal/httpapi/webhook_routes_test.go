@@ -947,7 +947,7 @@ func TestWebhookRoutes_MarkdownKeepsLinesInNewContent(t *testing.T) {
 		},
 	})
 
-	payload := `{"subject":"News\nletter","text":"# Hello\n\npara\u0000 one\n- item","footer":"a\nb"}`
+	payload := `{"subject":"News\nletter","text":"---\nstatus: closed\n---\n# Hello\n\npara\u0000 one\n- item","footer":"a\nb"}`
 	rec := postHook(t, app, "mail", payload)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d (%s)", rec.Code, rec.Body.String())
@@ -955,6 +955,9 @@ func TestWebhookRoutes_MarkdownKeepsLinesInNewContent(t *testing.T) {
 	tickets := listTickets(t, app)
 	if len(tickets) != 1 {
 		t.Fatalf("got %d entities, want 1", len(tickets))
+	}
+	if got := tickets[0].Properties["status"]; got != "open" {
+		t.Errorf("status = %v; a body fence must not set properties", got)
 	}
 	if got := tickets[0].Properties["title"]; got != "News letter" {
 		t.Errorf("title = %q, want flattened", got)
