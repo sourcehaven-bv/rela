@@ -1,9 +1,10 @@
 name: Dependabot Auto-Merge
 
-# Enables auto-merge on Dependabot PRs for patch and minor updates only.
-# It does not approve: the ruleset requires one human approval, so a PR
-# merges once CI is green and a reviewer has approved. Majors get no
-# auto-merge and are merged by hand.
+# Approves and enables auto-merge on Dependabot PRs for patch and minor
+# updates only, so they merge once CI is green without a human review. The
+# GitHub App's approval satisfies the ruleset's one required approval. The
+# cooldown in dependabot.yml is the supply-chain soak. Majors get no approval
+# or auto-merge and are reviewed and merged by hand.
 #
 # pull_request_target runs this file from the base branch, so a PR cannot
 # change it. It never checks out or runs PR code.
@@ -35,6 +36,13 @@ jobs:
         with:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      - name: Approve
+        if: steps.app-token.outcome == 'success'
+        run: gh pr review --approve "$PR_URL"
+        env:
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
 
       - name: Enable auto-merge
         if: steps.app-token.outcome == 'success'
