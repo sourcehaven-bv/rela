@@ -10,10 +10,10 @@ import (
 	"strings"
 	"time"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 const (

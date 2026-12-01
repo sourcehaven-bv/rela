@@ -11,10 +11,10 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // stubCopyService stands in for the manager. It records what it was asked so

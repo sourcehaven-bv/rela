@@ -10,9 +10,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // wireRealViewConditions supplies the production compiler, so this exercises

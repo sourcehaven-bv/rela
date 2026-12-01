@@ -16,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/savehook"
 )
 
 // FlowValidateCmd is `rela flow validate`: load flows.yaml as the server
@@ -32,20 +33,52 @@ type FlowShowCmd struct {
 // schema and acl.yaml, as boot does. It returns nil without an error when
 // the project has no flows.yaml.
 func loadProjectFlows(ctx context.Context, svc *readServices) (*flowcfg.Compiled, error) {
-	var policy *acl.Policy
+	policy, err := loadFlowsPolicy(ctx, svc)
+	if err != nil {
+		return nil, err
+	}
+	return appbuild.LoadFlows(ctx, svc.Config, svc.Meta, policy)
+}
+
+// loadFlowsPolicy reads and checks the project's acl.yaml, or returns nil
+// when it has none.
+func loadFlowsPolicy(ctx context.Context, svc *readServices) (*acl.Policy, error) {
 	data, err := svc.Config.Load(ctx, "acl.yaml")
 	switch {
 	case err == nil:
-		if policy, err = acl.ParsePolicy(data, "acl.yaml"); err != nil {
-			return nil, fmt.Errorf("acl.yaml: %w", err)
+		policy, pErr := acl.ParsePolicy(data, "acl.yaml")
+		if pErr != nil {
+			return nil, fmt.Errorf("acl.yaml: %w", pErr)
 		}
-		if err = appbuild.ValidateACLPolicy(policy, svc.Meta); err != nil {
-			return nil, fmt.Errorf("acl.yaml invalid for this project: %w", err)
+		if vErr := appbuild.ValidateACLPolicy(policy, svc.Meta); vErr != nil {
+			return nil, fmt.Errorf("acl.yaml invalid for this project: %w", vErr)
 		}
+		return policy, nil
 	case !stderrors.Is(err, fs.ErrNotExist) && !os.IsNotExist(err):
 		return nil, fmt.Errorf("read acl.yaml: %w", err)
 	}
-	return appbuild.LoadFlows(ctx, svc.Config, svc.Meta, policy)
+	return nil, nil //nolint:nilnil // no acl.yaml: there is no policy
+}
+
+// checkProjectHooks reports the flows.yaml `hooks:` problems and warnings,
+// as the server boot checks them.
+func checkProjectHooks(ctx context.Context, svc *readServices) error {
+	policy, err := loadFlowsPolicy(ctx, svc)
+	if err != nil {
+		return err
+	}
+	warnings, err := appbuild.CheckHooks(ctx, svc.Config, svc.Meta, policy, svc.Config)
+	for _, w := range warnings {
+		out.WriteWarning("%s", w)
+	}
+	var hookErr *savehook.Error
+	if stderrors.As(err, &hookErr) {
+		for _, p := range hookErr.Problems {
+			out.WriteError("hooks: %s", p)
+		}
+		return fmt.Errorf("%s: hooks do not load", flowcfg.FileName)
+	}
+	return err
 }
 
 // loadHeadlessFlows compiles the transitions of the project's schema into
@@ -110,6 +143,9 @@ func (c *FlowValidateCmd) validateFile(ctx context.Context, svc *readServices) e
 	if checkErr := appbuild.CheckTriggers(ctx, svc.Config, svc.Meta, svc.Store); checkErr != nil {
 		out.WriteError("%s", checkErr)
 		return fmt.Errorf("%s: triggers do not load", flowcfg.FileName)
+	}
+	if hookErr := checkProjectHooks(ctx, svc); hookErr != nil {
+		return hookErr
 	}
 	rules, err := appbuild.LoadTriggers(ctx, svc.Config, svc.Meta)
 	if err != nil { // coverage-ignore: defensive: CheckTriggers just loaded the same file

@@ -164,7 +164,7 @@ Packages with unreached statements or directives, worst absolute gap first.
 | `internal/perfseed` | 329 | 311 | 94.5% | 18 | 0 |
 | `internal/autocascade` | 116 | 99 | 85.3% | 17 | 2 |
 | `internal/ai` | 314 | 298 | 94.9% | 16 | 4 |
-| `internal/apiwire/v1` | 91 | 75 | 82.4% | 16 | 8 |
+| `pkg/apiwire/v1` | 91 | 75 | 82.4% | 16 | 8 |
 | `internal/entity` | 217 | 201 | 92.6% | 16 | 2 |
 | `internal/jobs/jobstest` | 303 | 287 | 94.7% | 16 | 0 |
 | `internal/statemachine` | 200 | 184 | 92.0% | 16 | 9 |

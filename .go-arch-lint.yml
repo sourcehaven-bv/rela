@@ -171,6 +171,7 @@ components:
   # flows.yaml loader (TKT-XHANLJU): declared processes compiled onto the
   # engine, checked against the schema and acl.yaml.
   flowcfg:          { in: internal/flowcfg }
+  savehook:         { in: internal/savehook }
   # The flow run store (TKT-PV9R0GK): execution state of each run, keyed
   # by run id, on the KV (fs, memory, desktop), pg and sqlite.
   flowrun:          { in: internal/flowrun }
@@ -219,7 +220,7 @@ components:
   # API wire contract — the v1 data-entry API vocabulary. A pure leaf:
   # depends only on entity (+ dataentryconfig), NEVER on dataentry. Both the
   # data-entry server and a future native bridge consume it.
-  apiwire:          { in: internal/apiwire/** }
+  apiwire:          { in: pkg/apiwire/** }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
   scheduler:        { in: internal/scheduler }
@@ -620,6 +621,8 @@ deps:
       # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
       - dataentryuiconfig
       - acl
+      # `rela flow validate` lists the flows.yaml hooks: problems.
+      - savehook
       - aclstore
       # rela audit verify/prune/import on the database log (TKT-USQBMG6).
       - sqlaudit
@@ -1028,6 +1031,8 @@ deps:
   # any tag, so both backends' deps must be allow-listed here.
   appbuild:
     mayDependOn:
+      # flows.yaml `hooks:`, wired into the entitymanager (RES-CMIRNKV).
+      - savehook
       # The flow runtime and its run store backends (TKT-9IT3LN8).
       - flow
       - flowedits
@@ -1958,6 +1963,15 @@ deps:
       - metamodel
       - predicate
       - predicatefns
+  # Before-save hooks (RES-CMIRNKV): the `hooks:` key of flows.yaml, run in
+  # the hook mode of internal/lua. entitymanager does not import it: it
+  # declares the interface it calls, and appbuild wires the Set in.
+  savehook:
+    mayDependOn:
+      - acl
+      - entity
+      - lua
+      - metamodel
   # Write-enforced validation rules (TKT-5CESLHD): predicate only, never lua.
   writerule:
     mayDependOn:

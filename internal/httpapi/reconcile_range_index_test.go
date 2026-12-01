@@ -8,7 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // TestReconcile_PlanErrorNamesRange: a planning error about one range

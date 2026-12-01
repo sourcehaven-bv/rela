@@ -9,9 +9,9 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // A list scope's list_id (TKT-M07C97Y) applies the list's condition, so a

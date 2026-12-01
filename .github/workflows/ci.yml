@@ -578,7 +578,7 @@ jobs:
       # Gate: clean today, so a regression fails the build. Rules are promoted
       # here from the advisory step once their backlog reaches zero.
       - name: Check comments (gate)
-        run: commentlint -rules commented-code,doclink ./internal ./cmd
+        run: commentlint -rules commented-code,doclink ./internal ./cmd ./pkg
 
       # Gate: no comments in function bodies, capped function docs, against a
       # baseline that may only shrink (tools/commentbody, TKT-GL18KOA).

@@ -1,0 +1,164 @@
+---
+id: DEC-QN21QLD
+type: decision
+title: Public pkg/ surface for the data-entry module
+context: The data-entry SPA and desktop move to their own repository and cannot import rela internals.
+consequences: Five pkg packages; four stacked PRs; arch-lint pins the data-entry module to pkg/**.
+date: "2026-12-01"
+status: accepted
+---
+
+## Decision
+
+Rela offers the data-entry module a public Go surface of five packages under
+`pkg/`. The data-entry module (`internal/dataentry`,
+`internal/dataentry/uiconfig`, `cmd/rela-desktop`, and later the UI-enabled
+server) imports only these, the standard library and third-party modules.
+
+| Package | Contents | Built from |
+| --- | --- | --- |
+| `pkg/apiwire/v1` | JSON wire DTOs of `/api/v1` (`Entity`, `Config`, `AppConfig`, `QuickEntry`, ...). | `internal/apiwire/v1`, moved verbatim. |
+| `pkg/uihost` | The UI seam: `UI` interface, `Host` struct, `Option` (`WithUI`), `APIRoute`, `Appearance` reads and writes, `Snapshot` (config plus a `SchemaSummary` DTO of type, property and relation names and enum values), `WriteJSON`, `WriteError`, limits, sentinel errors, `ProjectFiles` (consumer-side, Open and Stat only). | The types now in `internal/httpapi/router.go`, `uihost.go`, the JSON writers, and the settings type list now built from `*metamodel.Metamodel` in dataentry. |
+| `pkg/uihost/uiconf` | data-entry.yaml data the UI reads: `Config`, `AppConfig`, `AccountConfig`, `PaletteConfig`, `UserDefaults`, `ThemeManifest`, the UI validator registration and its helpers, account and theme validators, limits. | `internal/dataentryconfig`, as type aliases and wrapper functions. |
+| `pkg/relaapp` | `Open(ctx, dir, ...Option) (*Project, error)` for a networked server, and `OpenLocal(ctx, dir, ...LocalOption) (*LocalProject, error)` for an in-process single-user host. `Project`: `Handler(ui ...uihost.Option) (http.Handler, error)`, `Start(ctx) <-chan struct{}`, `NeedsSetup() bool`, `Schema() uihost.SchemaSummary`, `Root()`, `Name()`, `Close() error`. `LocalProject` adds `Notices(ctx, func(Notice))` and `Settings() *Settings`. | `appbuild`, `httpapi`, `dataentrywire`, `scheduler`, `desktopnotify`, the desktop wiring in `cmd/rela-desktop/main.go`. |
+| `pkg/relaapp/document` | sqlite document and database actions on a closed project: `Create`, `ImportConfig`, `ExportConfig`, `ImportData`, `ExportData`, each returning a `Report` DTO and taking the exclusive lock itself. | `appbuild` document helpers, `fsimport`. |
+| `pkg/relaserver` | `Main(ctx, args []string, ...Option) int` with `WithUI(uihost.Builder)`. | `cmd/rela-server` (its `package main` becomes a thin caller). |
+
+Desktop-only delivery (OS notifications, badges, windows, menus) moves with
+`cmd/rela-desktop`. Rule evaluation for notifications stays in rela:
+`internal/desktopnotify` runs as the bound principal over the visibility reader
+inside `LocalProject.Notices`, and its `state.KV` tracker stays internal.
+`Notice` carries the project path, the rule name and a title the principal may
+read. `hostconfig`, `secrets`, `tokenstore`, `ai` and `mail` stay in rela; the
+desktop reaches them through `LocalProject.Settings()`, whose methods take and
+return DTOs, never return a secret value (only set or unset), and validate
+inside rela. The keychain enters as a consumer-side interface,
+`relaapp.Keychain{Get, Set, Delete}` over byte blobs; rela adapts it to
+`tokenstore`.
+
+`Project`, `LocalProject`, `Settings` and the `document` package are separate
+types so that no one type accretes the desktop's needs (plimsoll: 20 exported
+methods, 20 fields).
+
+### Rules for the surface
+
+- Consumer-side interfaces: each `pkg` package declares the one-to-three method interfaces it takes
+(`uihost.ProjectFiles`); rela's implementations satisfy them.
+- No service locator: `relaapp.Project` exposes behaviour (serve, run, close), not collaborators. It
+never returns a store, entity manager, ACL, searcher or `*httpapi.App`.
+- No leaked internal types in signatures, except the data aliases listed below. Returned values are
+DTOs.
+- Constructors reject nil: `relaapp.Open` and `OpenLocal` reject an empty dir; `Handler` returns
+an error for a nil UI builder; option funcs that take a collaborator reject nil.
+- An archguard test forbids exported `pkg/**` signatures from naming `store`, `entitymanager`,
+`acl`, `visibility`, `search`, `tracer` or `httpapi` types, so no getter can
+hand out a collaborator later.
+- A golden API snapshot (`go doc -all` per `pkg` package) is checked in CI from PR 1, so a change to
+an alias target shows up as a public API change.
+- Capture state once: `Host.State` returns one `Snapshot` per request, as today.
+
+### Security boundary
+
+The data-entry module is linked in, so it is trusted code. The facade guards
+against mistakes and keeps the security wiring in one place; it does not defend
+against a hostile linked module.
+
+- Identity binding stays in rela. `Handler` builds the router with the principal resolver, JWT gate
+and ACL request that rela wires; `Start` passes `appbuild.IdentityBinder` to the
+scheduler. No option accepts a binder, an `acl.ACL`, a reader, a store or an
+allow-all capability.
+- Every UI route (`UI.Mount`, `UI.MountAPI`, `Host.Routes`) is registered inside the router rela
+builds, behind the same principal stamping, JWT gate and ACL request as
+`/api/v1`. A test proves that a UI API route reached without a principal is
+refused as no-identity.
+- Local behaviour is structural, not an option on a networked server. Ungated commands and the
+local fallback principal (`principal.SystemUser()`, tool desktop;
+`$RELA_DATAENTRY_USER` keeps precedence) exist only on `OpenLocal`. `OpenLocal`
+takes no JWT, principal-header or tenant settings, so no network identity source
+can coexist with the fallback. `relaserver` never calls `OpenLocal`, pinned by
+an archguard test. The desktop serves the handler in-process through the Wails
+asset server, as today.
+- Settings (host config, secrets, tokens, AI, mail test) exist only on `LocalProject`, never return
+a secret value, and are never mounted on an HTTP route by rela.
+- The UI receives the `Host` it gets today. Appearance writes keep the `settings.edit` check inside
+the closures rela builds. `Host.Files` stays confined to the project's `custom/`
+directory and theme assets through the rooted filesystem; `.rela/` is not
+reachable. PR 2 adds traversal and escaping-symlink tests.
+- `uihost.WriteError` maps an error it does not know to a generic 500 and logs the detail.
+- `uihost.SchemaSummary` carries metamodel names and enum values only. Per AGENTS.md the
+configuration is not a secret, so the DTO needs no per-principal filtering.
+
+### Data aliases in phase 5
+
+Aliases: `apiwire/v1.Warning = entity.Warning`, the `apiwire/v1` types that name
+`dataentryconfig` and `actionproposal` structs, and in `pkg/uihost/uiconf`
+`Config`, `AppConfig`, `AccountConfig`, `PaletteConfig`, `UserDefaults`,
+`DefaultOverride`, `ThemeManifest`, `UISection` from `dataentryconfig`. `uiconf`
+also exports `RegisterUIValidator`, `UnknownKeysIn`, `UnknownKeysInList`,
+`ValidAccountLink`, `ValidContactEmail`, `ValidateThemeManifest`, the account
+limits and `ConfigFile`; `uihost` exports `PermSettingsEdit` and `CustomDir`. An
+alias is legal across modules and keeps one definition, so the YAML parser and
+the UI cannot drift. These aliases are pure data (exported fields, no methods
+that reach a store). Phase 6 may replace them with owned types; doing so is a
+breaking change and follows the policy below.
+
+### Compatibility policy
+
+- `pkg/` follows the module's semver. Until rela 1.0 a minor release may break `pkg/`, and the
+release notes list every break under "Go API".
+- Stable: exported identifiers of `pkg/apiwire/v1` (they mirror `/api/v1`, which only grows),
+`uihost.UI`, `uihost.Host` field set (fields are only added), `relaapp.Open` and
+the `Project` methods. Options are added, never changed.
+- Not stable: anything named `Experimental*`, and alias targets' unexported behaviour.
+- rela-server's flags and environment variables are the contract of the binary, versioned with
+it. `relaserver.Main` forwards them and adds no Go-level contract beyond its
+options.
+- The data-entry repo pins a rela version in `go.mod`; a rela PR that changes `pkg/` runs the
+data-entry build in CI once the repo exists (phase 6).
+
+### Placement after the split
+
+- rela ships `rela-server` headless (API only, `-tags headless` today becomes the default) with
+tenant mode and `tenanthost`, because tenant mode is server infrastructure, not
+UI. Tenant mode gets its static shell, shell boot and collab build id from the
+`UI` the caller passes, so the UI repo supplies them. Headless is the absence of
+`WithUI`; the `Headless` build-tag global goes away in PR 3.
+- The data-entry repo ships `rela-desktop` and a `rela-server` with UI: `main` calls
+`relaserver.Main(ctx, os.Args, relaserver.WithUI(dataentry.Build))`.
+- `internal/docscapture` renders SPA screenshots for docs, so it moves with the SPA in phase 6;
+`rela-docs` drops its capture subcommand then, and the data-entry repo gains it.
+Until then it keeps importing `internal/dataentry`.
+- `frontend/` moves with the SPA; `pkg/apiwire/v1` remains the source of the TypeScript types.
+
+## Context
+
+See the linked research: the data-entry module imports 28 rela internal packages
+today, almost all from `cmd/rela-desktop`, whose project wiring repeats
+rela-server's.
+
+## Consequences
+
+- Four stacked PRs: (1) `pkg/apiwire/v1` move plus the API snapshot; (2) `pkg/uihost` and
+`pkg/uihost/uiconf`, httpapi and dataentry switched, with `httpapi.UIHost`, `UI`
+and `APIRoute` kept as aliases of the `uihost` types so rela-server builds
+unchanged; (3) `pkg/relaapp` and `pkg/relaserver`, mains switched; (4) an
+arch-lint rule and archguard test that pin the data-entry module to `pkg/**`.
+- httpapi imports `pkg/uihost` (rela internals may depend on `pkg`; `pkg` may depend on internals;
+the data-entry module may not depend on internals).
+- New coverage floors for each `pkg` package.
+- Phase 6 does the go.work module split in-repo, then the repository extraction.
+
+## Threat model
+
+| Threat | Mitigation |
+| --- | --- |
+| A consumer builds an app without identity binding or with an allow-all reader. | The facade exposes no collaborator; binding and readers are wired inside `relaapp`; an archguard test forbids collaborator types in `pkg` signatures. |
+| A UI-registered route runs without identity. | UI routes mount inside rela's router behind the same chain as `/api/v1`; a test pins the no-identity refusal. |
+| Ungated commands or the local fallback principal reach a networked server. | Both exist only on `OpenLocal`, which takes no network identity settings; `relaserver` never calls it (archguard). |
+| Host settings expose secrets over HTTP. | Settings live on `LocalProject` only, return no secret values, and rela mounts no route for them. |
+| UI writes bypass `settings.edit`. | Writes go through the `Host.Edit` closures rela builds; the UI gets no store. |
+| The UI reads `.rela/` through `Host.Files`. | `Files` is rooted at the UI asset directories; traversal and symlink tests. |
+| Notifications leak hidden entities. | Rules run as the bound principal over the visibility reader inside rela. |
+| A public error writer leaks internals. | `WriteError` maps unknown errors to a generic 500. |
+| Schema DTO discloses data. | It carries metamodel names only, already served by `/api/v1/_schema`. |
+| Alias drift changes the public API unnoticed. | The `pkg` API snapshot test fails on any change. |

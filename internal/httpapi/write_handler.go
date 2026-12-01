@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/conflict"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
@@ -23,6 +22,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // entityMutator is the write surface the data-entry write handlers call. See
@@ -730,9 +730,14 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 // A refusal by validation also lists each failure in `errors[]`, so a
 // client can show it at the field it names (DEC-OYV2AK): the property's
 // JSON pointer, or the empty pointer for a failure about the whole entity,
-// such as a write-enforced rule.
+// such as a write-enforced rule. A before-save hook that failed is not a
+// refusal: it is a generic 500, with the cause in the server log.
 func writeWriteRefused(w http.ResponseWriter, r *http.Request, err error) {
 	if writeConflictBlock(w, r, err) {
+		return
+	}
+	if errors.Is(err, entitymanager.ErrHookFailed) {
+		writeInternalError(w, r, "hook_failed", "Before-save hook failed", err)
 		return
 	}
 	invalid, ok := errors.AsType[*entitymanager.ValidationError](err)

@@ -10,9 +10,9 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // fakeTransitionResolver is a FieldVerdictResolver that ALSO implements

@@ -12,8 +12,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/reconclient"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 func mustBearer(t *testing.T, v string) Authenticator {

@@ -764,7 +764,15 @@
       "remove": "Remove row {n}",
       "add": "Add row",
       "bound": "{n} of {max} rows",
-      "count": "{n} rows"
+      "count": "{n} rows",
+      "malformed": {
+        "notList": "The stored value is not a list of rows.",
+        "notObject": "Row {n} is not a set of fields.",
+        "tooMany": "The stored value has more than {max} rows.",
+        "unknownField": "Row {n} has an unknown field \"{field}\".",
+        "nestedCell": "Row {n}, field \"{field}\" holds more than a single value."
+      },
+      "malformedKept": "This value cannot be edited here. Saving other fields leaves it unchanged; fix it in the source file."
     },
     "externalRef": {
       "setBySystem": "Set by the {system} sync",
