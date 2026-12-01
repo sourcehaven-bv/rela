@@ -10,7 +10,7 @@ import (
 // soft-validation Warning struct. The types live in `entity` rather
 // than `entitymanager` because they're consumed by code that has no
 // reason to import the entitymanager package — autocascade scripts,
-// dataentry handlers, mcp tools, lua bindings, cli helpers — and
+// httpapi handlers, mcp tools, lua bindings, cli helpers — and
 // keeping them here keeps the write-API vocabulary in a layer every
 // component can already see.
 

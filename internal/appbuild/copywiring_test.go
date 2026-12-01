@@ -56,7 +56,7 @@ copies:
 // # Why no existing test caught it
 //
 // Every entitymanager copy test constructs `Deps` by hand and sets the guard;
-// every dataentry handler test uses a stub service. Nothing crossed the seam
+// every httpapi handler test uses a stub service. Nothing crossed the seam
 // between the HTTP surface and a REALLY-WIRED manager, which is exactly where
 // the defect lived. This test crosses it.
 //

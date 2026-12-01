@@ -18,11 +18,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// nextActionMatcher adapts one compiled condition to the two seams dataentry
+// nextActionMatcher adapts one compiled condition to the two seams httpapi
 // declares: [nextaction.Matcher] (the authoritative per-candidate pass) and
 // httpapi.ConditionPrefilterer (the store-side pre-filter). appbuild cannot
-// name the latter — dataentry's tests import appbuild, so the edge would
-// cycle — which is why dataentry's own test suite asserts the adapter
+// name the latter — httpapi's tests import appbuild, so the edge would
+// cycle — which is why httpapi's own test suite asserts the adapter
 // satisfies it (TestNextAction_CurrentUserConditionEndToEnd).
 //
 // Neither method derives an identity. Both read the [predicatefns.QueryIdentity]
@@ -114,7 +114,7 @@ func (w nextActionMatcher) Prefilters(ctx context.Context, meta *metamodel.Metam
 // request also carries a principal, the two must AGREE. A stamp naming a
 // different user than the principal means two layers disagree about who is
 // calling, and silently preferring either would evaluate every condition for
-// the wrong person with no signal — the hazard dataentry's attachACLRequest
+// the wrong person with no signal — the hazard httpapi's attachACLRequest
 // refuses for an ACL request whose principal disagrees with ctx. That is
 // [nextaction.ErrIdentityConflict], a refusal of the whole request, distinct
 // from the per-source [nextaction.ErrIdentityRequired] an unauthenticated
@@ -177,7 +177,7 @@ func queryIdentityFor(ctx context.Context) (predicatefns.QueryIdentity, bool) {
 //
 // Lives at the composition root for the same reason the userstate backend
 // does: the condition/policy engine sits above the data-entry app, so
-// dataentry takes a seam and this bridges the two.
+// httpapi takes a seam and this bridges the two.
 //
 // Takes config + metamodel rather than returning a prebuilt lookup because
 // both reload at runtime — a lookup captured at boot would keep evaluating a

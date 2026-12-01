@@ -66,7 +66,7 @@
   "internal/affordances/historical.go": 1,
   "internal/affordances/hostfuncs.go": 1,
   "internal/affordances/relation_accum.go": 3,
-  "internal/affordances/resolver.go": 25,
+  "internal/affordances/resolver.go": 23,
   "internal/affordances/searchscope.go": 6,
   "internal/affordances/static.go": 1,
   "internal/affordances/traversal.go": 3,

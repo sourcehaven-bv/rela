@@ -86,11 +86,12 @@ const (
 	// source that forgets a reference fails safe.
 	ValueText ValueKind = iota
 	// ValueRaw is inserted as it is, flattened to one line. A webhook value
-	// is raw: its producer is authenticated by the proxy and may send
-	// markdown on purpose.
+	// is raw unless the hook lists it under markdown: its producer is
+	// authenticated by the proxy and may send markdown on purpose.
 	ValueRaw
-	// ValueMarkdown is markdown the source has already made safe, such as
-	// feed HTML converted by htmlmd. It is never escaped, and it keeps its
+	// ValueMarkdown is markdown the source vouches for: feed HTML converted
+	// by htmlmd, or a webhook field the operator lists under markdown:,
+	// whose producer the proxy authenticates. It is never escaped, and it keeps its
 	// line breaks in create_if_missing.content only: the entity is new, so
 	// there is no section structure for it to forge a sibling of.
 	ValueMarkdown

@@ -190,7 +190,7 @@ func AnalyzeConflict(cf *ConflictedFile) *Info {
 // isRelationFile reports whether path names a relation file, stored as
 // FROM--type--TO.md. Only the file name counts: a "--" in a directory name
 // must not turn an entity file into a relation. Callers that know the
-// project layout also check the directory (see dataentry identifyConflict).
+// project layout also check the directory (see httpapi identifyConflict).
 func isRelationFile(path string) bool {
 	base := strings.TrimSuffix(filepath.Base(path), ".md")
 	parts := strings.Split(base, "--")

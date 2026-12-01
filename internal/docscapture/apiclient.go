@@ -16,7 +16,7 @@ import (
 // a seeded temp project and issues real HTTP requests against it.
 //
 // It lives here rather than in internal/docs for the same reason the Capturer
-// does — it pulls in dataentry + appbuild, which the core doc language must not
+// does — it pulls in httpapi + appbuild, which the core doc language must not
 // carry. Unlike the Capturer it needs NO browser and no built frontend, so a
 // manual using only api{} assertions runs anywhere the Go tests do.
 //

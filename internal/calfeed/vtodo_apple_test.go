@@ -122,7 +122,7 @@ func TestApple_ClientCreatedTodoIsBareUUID(t *testing.T) {
 	}
 }
 
-// feedUIDSepForTest mirrors the "--" separator the dataentry feed UID scheme
+// feedUIDSepForTest mirrors the "--" separator the httpapi feed UID scheme
 // uses. Duplicated as a literal rather than imported: calfeed is a leaf package
 // and must not depend on dataentry.
 const feedUIDSepForTest = "--"

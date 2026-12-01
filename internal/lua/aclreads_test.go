@@ -60,7 +60,7 @@ func aclWorldMeta() *metamodel.Metamodel {
 }
 
 // newACLWorld seeds the graph and returns write deps whose reads are
-// ACL-bound, exactly as appbuild/dataentry wire them in production.
+// ACL-bound, exactly as appbuild/httpapi wire them in production.
 func newACLWorld(t *testing.T) (store.Store, lua.WriteDeps, *acl.Declarative) {
 	t.Helper()
 	return newACLWorldOn(t, memstore.New())

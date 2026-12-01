@@ -211,3 +211,22 @@ func entityDef(meta *metamodel.Metamodel, typeName string) (*metamodel.EntityDef
 	}
 	return meta.GetEntityDef(typeName)
 }
+
+// TemplateRefs returns the trimmed references in tmpl, in the same way
+// ingest.Interpolate finds them.
+func TemplateRefs(tmpl string) []string {
+	var out []string
+	rest := tmpl
+	for {
+		_, after, found := strings.Cut(rest, "{{")
+		if !found {
+			return out
+		}
+		ref, remainder, closed := strings.Cut(after, "}}")
+		if !closed {
+			return out
+		}
+		out = append(out, strings.TrimSpace(ref))
+		rest = remainder
+	}
+}

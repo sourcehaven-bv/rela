@@ -1248,7 +1248,9 @@ that would hold more than 50,000 rows the reader may read, or read more than
 entity. A roll-up statement on PostgreSQL, and a roll-up call on SQLite,
 also stops after 5 seconds. The timeout covers every entity in that
 statement or call, so the roll-up then has no value for any of them. A list
-or count that filters on a roll-up fails with an error instead. See the
+or count whose filter the store answers fails with an error instead. In any
+other list or count, the rows without a value do not match and are left
+out. See the
 access guide for what these bounds reveal.
 
 **Earlier siblings (`siblings_before:`).** A `siblings_before:` roll-up looks

@@ -3527,8 +3527,8 @@ func isLoopbackHost(host string) bool {
 // into an export request (/_documents/{document}/_export), and is therefore a
 // name no document may take.
 //
-// It is declared HERE rather than imported from dataentry because dataentry
-// imports this package, so the dependency cannot run the other way. dataentry's
+// It is declared HERE rather than imported from httpapi because httpapi
+// imports this package, so the dependency cannot run the other way. httpapi's
 // exportSegment is an alias of this constant, so renaming one is a compile
 // error in the other; TestExportSegmentPremise asserts the two agree.
 const ReservedExportSegment = "_export"
