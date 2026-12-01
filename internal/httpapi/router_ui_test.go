@@ -5,6 +5,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -118,5 +119,36 @@ func TestRouter_NilUIBuilderIsHeadless(t *testing.T) {
 	app.NewRouter(WithUI(nil)).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/static/x", http.NoBody))
 	if rec.Code != http.StatusNotFound {
 		t.Errorf("GET /static/x with a nil UI = %d, want 404", rec.Code)
+	}
+}
+
+// refusalUI mounts one API route that records whether it ran.
+type refusalUI struct {
+	recordingUI
+	called *bool
+}
+
+func (u *refusalUI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_probe", func(http.ResponseWriter, *http.Request) { *u.called = true })
+}
+
+// TestRouter_UIAPIRouteRefusedWithoutIdentity pins that a route the UI mounts
+// with MountAPI is refused as unauthenticated when no principal is named, and
+// its handler never runs.
+func TestRouter_UIAPIRouteRefusedWithoutIdentity(t *testing.T) {
+	app := newTestAppV1(t)
+	setTestACL(t, app, mustNewACL(t, &acl.Policy{}, app.store))
+	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
+		return principal.Principal{Tool: principal.ToolDataEntry}
+	})
+	called := false
+	router := app.NewRouter(WithUI(func(UIHost) UI { return &refusalUI{called: &called} }))
+	rec := httptest.NewRecorder()
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_probe", http.NoBody))
+	if rec.Code != http.StatusUnauthorized || !strings.Contains(rec.Body.String(), "unauthenticated") {
+		t.Errorf("UI API route without identity = %d %s, want 401 unauthenticated", rec.Code, rec.Body)
+	}
+	if called {
+		t.Error("the UI handler ran without an identity")
 	}
 }

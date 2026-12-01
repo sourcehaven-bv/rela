@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"io/fs"
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 	"testing/fstest"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
@@ -120,5 +123,32 @@ relations:
 		!slices.Equal(got.Relations[0].TargetTypes, []string{"feature", "ticket"}) {
 
 		t.Errorf("Relations = %+v", got.Relations)
+	}
+}
+
+// TestCustomFiles_RefusesEscapingSymlink pins that Host.Files over the real
+// rooted project filesystem refuses a custom/ entry that is a symlink out of
+// the project, for both Open and Stat.
+func TestCustomFiles_RefusesEscapingSymlink(t *testing.T) {
+	outside := t.TempDir()
+	secret := filepath.Join(outside, "secret.css")
+	if err := os.WriteFile(secret, []byte("TOPSECRET"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	root := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(root, "custom"), 0o750); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Symlink(secret, filepath.Join(root, "custom", "leak.css")); err != nil {
+		t.Skipf("symlinks unavailable: %v", err)
+	}
+	files := customFiles{rootfs.New(root)}
+	ctx := context.Background()
+	if f, err := files.Open(ctx, "leak.css"); err == nil {
+		_ = f.Close()
+		t.Error("Open followed a symlink out of the project")
+	}
+	if _, err := files.Stat(ctx, "leak.css"); err == nil {
+		t.Error("Stat followed a symlink out of the project")
 	}
 }

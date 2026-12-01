@@ -20,9 +20,12 @@ const PermSettingsEdit = "settings:edit"
 
 // UI is a web UI the server serves next to its API.
 type UI interface {
-	// Mount registers the UI's own path prefixes on the outer mux. That mux
-	// sits outside the JWT gate and the ACL, like `/` does, so a handler
-	// mounted here serves no project data.
+	// Mount registers the UI's own path prefixes (such as /static/ and
+	// /_custom/) on the outer mux. Those routes are not behind the JWT gate
+	// or the ACL; only /api/ routes are. The Host allowlist (on a loopback
+	// bind) still applies, the Origin check does not. So a handler mounted
+	// here must serve only public assets and operator config, never entity
+	// data, as `/` did before the UI moved out of httpapi.
 	Mount(mux *http.ServeMux)
 	// MountAPI registers the API routes only the UI calls on the /api/ mux,
 	// behind the same identity binding, ACL request and no-store header as
