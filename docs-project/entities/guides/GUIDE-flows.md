@@ -1934,6 +1934,123 @@ The error names the file, the automation and the key.
 The Configure space edits the moved triggers in `flows.yaml`. See
 [Configure space](data-entry.md#configure-space).
 
+## Before-save hooks
+
+A before-save hook is a Lua file that runs on an entity just before rela
+saves it. It can change the proposed values, or refuse the save with a
+message. Use it to clean up input, such as lower-casing an e-mail address, or
+to build one value from others, such as a slug from a title.
+
+Declare at most one hook per entity type under `hooks:`:
+
+```yaml
+# flows.yaml
+hooks:
+  person:
+    script: scripts/hooks/person.lua
+    description: Lower-case the e-mail address
+```
+
+- `script:` is required. It names a `.lua` file under `scripts/`.
+- `description:` is optional.
+
+```lua
+-- scripts/hooks/person.lua
+if entity.email then
+  entity.email = string.lower(entity.email)
+end
+if entity.email and not re.find(entity.email, "@example\\.nl$") then
+  error("use an @example.nl address")
+end
+```
+
+The hook runs in the hook mode of Lua. It has no `rela` functions and no
+capabilities, so it cannot read other entities or reach outside systems. See
+[Before-save hook mode](lua-scripting.md#before-save-hook-mode) for what a hook
+can use.
+
+### What a hook sees and returns
+
+- `entity` holds the proposed values, keyed by property name.
+- `old_entity` holds the stored values on an update, and is `nil` on a create.
+- Every value is a string, and a list is a table of strings. File, external
+  ref and rows properties are left out.
+- The entity id is not passed in.
+
+To change a value, assign it: `entity.title = "..."`. To remove a value,
+assign `nil`. A hook may also return a table, which then replaces `entity`.
+rela compares the result with the input and writes only what changed. A
+integer or boolean property is converted back from its string.
+
+To refuse the save, call `error("message")`. The caller gets a 422 with that
+message, as a validation error of type `hook`. rela keeps the first 500
+characters and removes line breaks. Any other failure, such as a Lua error or
+a hook that runs past its 20 ms deadline, is a 500. The caller gets no
+details; the server log has them.
+
+### When a hook runs
+
+A hook runs on every create and update a caller makes: the data-entry API,
+`rela create` and `rela update`, MCP tools, batch creates, and scripts that
+write. Its change is part of that save, so it is in the same audit record.
+The record lists the caller's changes, then the hook's, as
+`updated: status; hook:hooks/person.lua: email`.
+
+The order on a save is:
+
+1. The caller's values, on a create merged with the template and the default
+   status.
+2. The before-save hook.
+3. Computed properties, then validation.
+4. Trigger `set` outputs, then validation of the result.
+5. State machine transitions and `unique:` checks, then the write.
+
+So validation and `unique:` see the hook's change. A trigger `set` output
+runs after the hook, and the hook does not see its value.
+
+A hook does not run on:
+
+- writes made by a trigger's outputs (a cascade). These are rela's own
+  follow-up writes, and a hook on them could loop;
+- copying an entity, converting its type, restoring a deleted entity and
+  recreating it. These carry stored values that already passed a hook;
+- an attachment upload, which only changes a file property.
+
+On an update rela runs the hook again if another writer changed the entity
+while the hook ran. If the entity changes a second time, the save fails with
+a 409 conflict.
+
+### Hook load checks
+
+rela checks `hooks:` when it loads the project, in `rela validate`, in
+`rela flow validate` and in the review step of the
+[Configure space](data-entry.md#configure-space). A hook with a problem stops
+the load, and a running server keeps its previous configuration. rela
+refuses:
+
+- an unknown key, and `capabilities:` or `allow_acl_bypass:`;
+- a missing `script:`, or one that is not a `.lua` file under `scripts/`;
+- a file that cannot be read or does not compile;
+- a `re.find` or `re.replace` whose pattern is not a string literal, or not
+  a valid RE2 pattern;
+- an unknown entity type, a type rela manages itself (names that start with
+  `_`), an abstract type, and a second hook for one type.
+
+`hooks:` cannot be changed from the Configure space.
+
+rela warns, without refusing, when a hook may set a property that a role's
+`fields:` block in `acl.yaml` does not let it write. The hook's change is not
+checked against the caller's field rules.
+
+### Security notes
+
+- A hook sees every value of the entity, including values the caller may not
+  read. If the hook copies such a value into one the caller can read, or
+  quotes it in a refusal message, the caller sees it. Write hooks with that in
+  mind.
+- The memory a hook uses while it runs is bounded only by its 20 ms
+  deadline. The 64 KiB cap applies to the values going in and out.
+
 ## Checking the file
 
 ```bash

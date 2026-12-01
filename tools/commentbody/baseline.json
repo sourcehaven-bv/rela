@@ -379,7 +379,7 @@
   "internal/entitymanager/copy_apply.go": 11,
   "internal/entitymanager/copy_automation.go": 2,
   "internal/entitymanager/copylist.go": 6,
-  "internal/entitymanager/core.go": 15,
+  "internal/entitymanager/core.go": 14,
   "internal/entitymanager/errors.go": 1,
   "internal/entitymanager/joinedreplace.go": 1,
   "internal/entitymanager/linked.go": 7,
