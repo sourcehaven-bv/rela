@@ -17,7 +17,7 @@ import (
 // may write the named meta keys of the relation at key, and records a
 // refusal as a denied write. The gate judges the edge's source row: the
 // tail's row, or every row of the source when the edge belongs to the whole
-// entity (an implicit tail on a faced source), as dataentry does
+// entity (an implicit tail on a faced source), as httpapi does
 // (BUG-O8QP7GX). Only a [FieldGated] handle runs it.
 //
 // A plain function: Manager is at its method cap.

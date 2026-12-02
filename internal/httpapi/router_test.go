@@ -19,7 +19,8 @@ func TestNewRouterRegistersAPIRoutes(t *testing.T) {
 		wantStatus int
 	}{
 		{"/api/v1/_schema", http.StatusOK},
-		{"/api/v1/_config", http.StatusOK},
+		// _config is a UI route (TKT-YW5N8WQ): a router without a UI has none.
+		{"/api/v1/_config", http.StatusNotFound},
 	}
 
 	for _, tt := range tests {
@@ -38,7 +39,7 @@ func TestNewRouterStaticFiles(t *testing.T) {
 	app := newHandlerTestApp(t)
 	app.broker = newEventBroker()
 
-	handler := app.NewRouter()
+	handler := app.NewRouter(withStubUI())
 
 	// Request a known embedded static file (favicon is the only static file now)
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)
@@ -53,7 +54,7 @@ func TestNewRouterStaticFiles(t *testing.T) {
 func TestNewRouterStaticFilesNoCacheHeader(t *testing.T) {
 	app := newHandlerTestApp(t)
 	app.broker = newEventBroker()
-	handler := app.NewRouter()
+	handler := app.NewRouter(withStubUI())
 
 	// Static files should NOT have no-cache header (they bypass the middleware)
 	r := httptest.NewRequest(http.MethodGet, "/static/favicon.svg", http.NoBody)

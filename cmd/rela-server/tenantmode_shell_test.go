@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 )
 
@@ -16,10 +16,10 @@ func TestShellBoot(t *testing.T) {
 	cases := []struct {
 		name      string
 		dataEntry string
-		want      httpapi.ShellBoot
+		want      dataentry.ShellBoot
 	}{
-		{"named", "app:\n  name: Sourcehaven\n  language: en\n", httpapi.ShellBoot{AppName: "Sourcehaven", Language: "en"}},
-		{"no file", "", httpapi.ShellBoot{}},
+		{"named", "app:\n  name: Sourcehaven\n  language: en\n", dataentry.ShellBoot{AppName: "Sourcehaven", Language: "en"}},
+		{"no file", "", dataentry.ShellBoot{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

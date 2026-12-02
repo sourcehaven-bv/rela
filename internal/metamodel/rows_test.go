@@ -124,6 +124,15 @@ func TestRowsValue(t *testing.T) {
 		{"non-string key row", []any{map[any]any{1: "a"}}, metamodel.ValidationErrorRowsShape, "Row 1 must be", "/0"},
 		{"missing required", []any{row("qty", "1")}, metamodel.ValidationErrorRequired, "Row 1: item is required", "/0/item"},
 		{"bad enum cell", []any{row("item", "a", "unit", "kg")}, metamodel.ValidationErrorInvalidValue, "Row 1: unit", "/0/unit"},
+		{"keyed rows", []any{row("key", "a-1", "item", "a"), row("key", "B_2", "item", "b")}, "", "", ""},
+		{"duplicate key", []any{row("key", "a", "item", "a"), row("key", "a", "item", "b")},
+			metamodel.ValidationErrorRowsShape, "repeats key", "/1/key"},
+		{"empty key", []any{row("key", "", "item", "a")}, metamodel.ValidationErrorRowsShape, "key must be", "/0/key"},
+		{"key with markup", []any{row("key", "<b>", "item", "a")}, metamodel.ValidationErrorRowsShape,
+			"key must be", "/0/key"},
+		{"numeric key", []any{row("key", 1, "item", "a")}, metamodel.ValidationErrorRowsShape, "key must be", "/0/key"},
+		{"too long key", []any{row("key", strings.Repeat("k", 65), "item", "a")}, metamodel.ValidationErrorRowsShape,
+			"key must be", "/0/key"},
 		{"bad decimal scale", []any{row("item", "a", "qty", "1.2345")}, metamodel.ValidationErrorInvalidValue,
 			"Row 1: qty", "/0/qty"},
 	}
@@ -228,5 +237,89 @@ func TestRowPointerEscapes(t *testing.T) {
 	e := &metamodel.ValidationError{Row: 3, RowField: "a/b~c"}
 	if got := e.RowPointer(); got != "/2/a~1b~0c" {
 		t.Fatalf("RowPointer = %q", got)
+	}
+}
+
+func TestRowRefsSchema(t *testing.T) {
+	t.Parallel()
+	const base = `version: "1.0"
+entities:
+  recipe:
+    label: Recipe
+    id_prefix: "REC-"
+    properties:
+      lines:
+        type: rows
+        rows:
+          max: 3
+          fields:
+            item: {type: string}
+            qty: {type: integer}
+          refs:
+            REFS
+      other:
+        type: rows
+        rows:
+          max: 3
+          fields:
+            item: {type: string}
+          refs: {item: uses}
+  ingredient:
+    label: Ingredient
+    id_prefix: "ING-"
+    properties: {name: {type: string}}
+  tool:
+    label: Tool
+    id_prefix: "T-"
+    properties: {name: {type: string}}
+relations:
+  uses:
+    from: [recipe]
+    to: [ingredient]
+  multi:
+    from: [recipe]
+    to: [ingredient, tool]
+  back:
+    from: [ingredient]
+    to: [recipe]
+  owns:
+    from: [recipe]
+    to: [ingredient]
+    owning: true
+`
+	tests := []struct {
+		name, refs, want string
+	}{
+		{"loads", "{item: uses}", "already derived by recipe.lines"},
+		{"unknown field", "{nope: uses}", "not a declared field"},
+		{"non-string field", "{qty: uses}", "must have type string"},
+		{"unknown relation", "{item: nope}", "unknown relation"},
+		{"wrong from", "{item: back}", "does not lead from"},
+		{"several targets", "{item: multi}", "exactly one entity type"},
+		{"owning", "{item: owns}", "must be a plain edge"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := metamodel.Parse([]byte(strings.Replace(base, "REFS", tc.refs, 1)))
+			if err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want %q", err, tc.want)
+			}
+		})
+	}
+	ok := strings.Replace(strings.Replace(base, "REFS", "{item: uses}", 1), "refs: {item: uses}", "", 1)
+	m, err := metamodel.Parse([]byte(ok))
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	refs := m.RowRefsOf("recipe")
+	if len(refs) != 1 || refs[0].Property != "lines" || refs[0].Target != "ingredient" || refs[0].Relation != "uses" {
+		t.Fatalf("RowRefsOf = %+v", refs)
+	}
+	got := metamodel.RowRefTargets(
+		[]any{map[string]any{"item": "A"}, map[string]any{"item": "A"}, map[string]any{"item": ""},
+			map[string]any{"item": 3}, map[string]any{"item": "B"}}, []string{"item"})
+	if strings.Join(got, ",") != "A,B" {
+		t.Fatalf("RowRefTargets = %v", got)
 	}
 }

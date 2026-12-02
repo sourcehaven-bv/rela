@@ -57,6 +57,12 @@ components:
 
   # Web / UI layer
   httpapi:        { in: internal/httpapi }
+  # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
+  # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
+  dataentry:        { in: internal/dataentry }
+  # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
+  # registers their check with dataentryconfig; httpapi never imports it.
+  dataentryuiconfig: { in: internal/dataentry/uiconfig }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -165,6 +171,7 @@ components:
   # flows.yaml loader (TKT-XHANLJU): declared processes compiled onto the
   # engine, checked against the schema and acl.yaml.
   flowcfg:          { in: internal/flowcfg }
+  savehook:         { in: internal/savehook }
   # The flow run store (TKT-PV9R0GK): execution state of each run, keyed
   # by run id, on the KV (fs, memory, desktop), pg and sqlite.
   flowrun:          { in: internal/flowrun }
@@ -213,7 +220,10 @@ components:
   # API wire contract — the v1 data-entry API vocabulary. A pure leaf:
   # depends only on entity (+ dataentryconfig), NEVER on dataentry. Both the
   # data-entry server and a future native bridge consume it.
-  apiwire:          { in: internal/apiwire/** }
+  apiwire:          { in: pkg/apiwire/** }
+  # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
+  uihost:           { in: pkg/uihost }
+  uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
   scheduler:        { in: internal/scheduler }
@@ -529,6 +539,7 @@ deps:
       - config
       - configedit
       - httpapi
+      - dataentry
       - dataentrywire
       - datamigration
       - jwtauth
@@ -555,6 +566,8 @@ deps:
   cmdDesktop:
     mayDependOn:
       - acl
+      # uiconfig.Of: the quick entry hotkey.
+      - dataentryuiconfig
       # ai, mail: the settings window checks ai.yaml and mail.yaml parse
       # before storing them.
       - ai
@@ -564,6 +577,7 @@ deps:
       # confinement opt-out) at startup, like the server and CLI.
       - cmdexec
       - httpapi
+      - dataentry
       - config
       - dataentrywire
       # fsimport.Report: the import dialog lists the problems it found.
@@ -607,7 +621,11 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
+      - dataentryuiconfig
       - acl
+      # `rela flow validate` lists the flows.yaml hooks: problems.
+      - savehook
       - aclstore
       # rela audit verify/prune/import on the database log (TKT-USQBMG6).
       - sqlaudit
@@ -729,6 +747,26 @@ deps:
     mayDependOn:
       - actionproposal
       - dataentryconfig
+  # dataentry: the web UI over the API. The edge is one-way: httpapi must
+  # never list dataentry, so the API builds and ships without the SPA.
+  # dataentry: the web UI over the API. It imports only rela's public
+  # pkg/ packages, so it can move to its own repository (DEC-QN21QLD).
+  dataentry:
+    mayDependOn:
+      - dataentryuiconfig
+      - apiwire
+      - uihost
+      - uiconf
+  # uihost: the UI contract. It never lists httpapi or acl: the server
+  # depends on the contract, not the other way round.
+  uihost:
+    mayDependOn:
+      - apiwire
+      - uiconf
+  # uiconf: aliases of the data-entry.yaml types the UI reads.
+  uiconf:
+    mayDependOn:
+      - dataentryconfig
   httpapi:
     mayDependOn:
       # mailbrand.Source: the app's look for mail.render in action scripts.
@@ -751,6 +789,7 @@ deps:
       - acl
       - affordances
       - apiwire
+      - uihost
       - reconwire
       - attachment
       - audit
@@ -934,7 +973,7 @@ deps:
       - attachment
       - audit
       # comments: the comment tools (TKT-QIQO1W) speak its View/AddInput/
-      # OpError types; the gates themselves stay in dataentry.
+      # OpError types; the gates themselves stay in httpapi.
       - comments
       - config
       - dataentryconfig
@@ -1000,6 +1039,8 @@ deps:
   # any tag, so both backends' deps must be allow-listed here.
   appbuild:
     mayDependOn:
+      # flows.yaml `hooks:`, wired into the entitymanager (RES-CMIRNKV).
+      - savehook
       # The flow runtime and its run store backends (TKT-9IT3LN8).
       - flow
       - flowedits
@@ -1275,6 +1316,9 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
+  dataentryuiconfig:
+    mayDependOn:
+      - uiconf
   projectsetup:
     mayDependOn:
       - conditionlint
@@ -1421,6 +1465,7 @@ deps:
     mayDependOn:
       - entity
       - entitymanager
+      - htmlmd
       - ingestspec
       - markdown
       - store
@@ -1712,6 +1757,7 @@ deps:
       # cmdexec: Environ for the `cp -r` fixture copy.
       - cmdexec
       - httpapi
+      - dataentry
       - docs
       - principal
       - script
@@ -1926,6 +1972,15 @@ deps:
       - metamodel
       - predicate
       - predicatefns
+  # Before-save hooks (RES-CMIRNKV): the `hooks:` key of flows.yaml, run in
+  # the hook mode of internal/lua. entitymanager does not import it: it
+  # declares the interface it calls, and appbuild wires the Set in.
+  savehook:
+    mayDependOn:
+      - acl
+      - entity
+      - lua
+      - metamodel
   # Write-enforced validation rules (TKT-5CESLHD): predicate only, never lua.
   writerule:
     mayDependOn:

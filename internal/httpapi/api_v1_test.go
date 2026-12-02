@@ -16,7 +16,6 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -25,6 +24,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 func TestV1SchemaEndpoint(t *testing.T) {
@@ -4805,7 +4805,7 @@ func TestV1Affordance_PatchReadOnlyField_Forbidden(t *testing.T) {
 // attributed to the request principal. The wire stream is uniform
 // with ACL denials (which the entitymanager emits the same op for),
 // so log readers see one stream for every denied write regardless of
-// whether the gate fired in the manager or in the dataentry handler.
+// whether the gate fired in the manager or in the httpapi handler.
 func TestV1Affordance_AffordanceDenial_EmitsAudit(t *testing.T) {
 	sink := audit.NewMemory()
 	app := buildAppWithACLAndAudit(t, acl.NopACL{}, sink)

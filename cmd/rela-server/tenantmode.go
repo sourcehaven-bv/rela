@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/idporg"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
@@ -516,7 +517,7 @@ func (r *tenantResident) Close() error {
 // of opened: on an error opened is closed.
 func (s *server) openTenant(t tenant.Tenant, opened *tenant.Opened) (*tenantResident, error) {
 	svc := opened.Services
-	relay := httpapi.NewCollabRelay(httpapi.EmbeddedBuildID())
+	relay := httpapi.NewCollabRelay(dataentry.EmbeddedBuildID())
 	// The tenant's own verifiers accept only its own org. The host already
 	// routes by the verified org; this keeps a tenant app from acting for
 	// another org whatever reached it.
@@ -545,7 +546,8 @@ func (s *server) openTenant(t tenant.Tenant, opened *tenant.Opened) (*tenantResi
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("tenant: file watcher not started", "org_id", t.OrgID, "schema", t.Schema, "error", err)
 	}
-	handler := app.NewRouter(httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))
+	handler := app.NewRouter(httpapi.WithUI(dataentry.Builder()),
+		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))
 
 	// The scheduler is not started per tenant (TKT-M3SHYE0). The workers
 	// below serve live features of the app and read only this tenant's
@@ -712,11 +714,11 @@ func newTenantHost(f *serverFlags, accessLog *slog.Logger) (*tenantHost, error) 
 // shellBoot reads the app name and language the tenant-free shell shows
 // from the shared data-entry.yaml. An unreadable file leaves the shell as
 // built: the tenants' own config load reports a broken file.
-func shellBoot(base *appbuild.SharedBase) httpapi.ShellBoot {
-	boot, err := httpapi.LoadShellBoot(context.Background(), base.ProjectConfig().Load)
+func shellBoot(base *appbuild.SharedBase) dataentry.ShellBoot {
+	boot, err := dataentry.LoadShellBoot(context.Background(), base.ProjectConfig().Load)
 	if err != nil {
 		slog.Warn("tenant mode: shell reads no app name", "error", err)
-		return httpapi.ShellBoot{}
+		return dataentry.ShellBoot{}
 	}
 	return boot
 }
@@ -747,7 +749,7 @@ func (s *server) tenantHost(
 	hcfg := tenanthost.Config{
 		Verifier:   verifier,
 		HeaderName: s.f.jwtHeader,
-		Static:     httpapi.StaticShell(shellBoot(base)),
+		Static:     staticShell(shellBoot(base)),
 		Provision:  limits.provision,
 		TenantAPI:  limits.tenantAPI.config(registry.RevalidateOrg),
 		Acquire: func(ctx context.Context, orgID string) (http.Handler, func(), error) {
@@ -836,3 +838,17 @@ func runTenantMode(f *serverFlags, accessLog *slog.Logger) int {
 }
 
 // coverage-ignore-end
+
+// staticShell is the tenant-free handler: the embedded SPA shell, or in a
+// headless build the text pointer to the API.
+func staticShell(boot dataentry.ShellBoot) http.Handler {
+	return shellOrHeadless(dataentry.StaticShell(boot))
+}
+
+// shellOrHeadless returns shell, or [httpapi.HeadlessRoot] when it is nil.
+func shellOrHeadless(shell http.Handler) http.Handler {
+	if shell != nil {
+		return shell
+	}
+	return httpapi.HeadlessRoot()
+}

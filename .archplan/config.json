@@ -31,12 +31,14 @@
       "name": "Web / UI layer",
       "components": [
         "httpapi",
+        "dataentry",
         "dataentrywire",
         "desktop",
         "desktopnotify",
         "docs",
         "docscapture",
-        "mcpwire"
+        "mcpwire",
+        "dataentryuiconfig"
       ]
     },
     {
@@ -121,6 +123,8 @@
         "tracer",
         "transform",
         "transitions",
+        "uiconf",
+        "uihost",
         "validation",
         "validationgraph",
         "validator",

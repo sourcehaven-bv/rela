@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"os"
 	"sync"
@@ -11,12 +10,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/state"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
-
-// errInvalidPalette wraps a validation failure from [paletteService.Save] so
-// the HTTP handler can map it to 400 (client error) while a persistence
-// failure maps to 500. errors.Is against this sentinel is the seam.
-var errInvalidPalette = errors.New("invalid palette")
 
 // paletteService owns the theme palette: the user's raw override
 // (`.rela/palette.yaml`, edited via the settings UI) AND the resolved palette
@@ -72,7 +67,7 @@ func (s *paletteService) Resolved() *ResolvedPalette {
 // The on-disk write happens first; the cache advances only on success.
 func (s *paletteService) Save(ctx context.Context, cfgPalette, input *PaletteConfig) error {
 	if err := dataentryconfig.ValidatePalette(input); err != nil {
-		return fmt.Errorf("%w: %w", errInvalidPalette, err)
+		return fmt.Errorf("%w: %w", uihost.ErrInvalidPalette, err)
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()

@@ -25,6 +25,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/jwtauth"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -60,7 +61,7 @@ type serverFlags struct {
 	// HTTP at httpapi.MCPPath, and remoteMCPEnv the raw $RELA_MCP.
 	// wireRemoteMCP combines both with `remote_mcp.enabled` in
 	// .rela/config.yaml. Off by default; requires the JWT identity flags
-	// below (dataentry refuses to enable it otherwise — the endpoint is
+	// below (httpapi refuses to enable it otherwise — the endpoint is
 	// CSRF-exempt, and that is only sound while rela verifies a bearer token
 	// itself).
 	remoteMCP    toggle
@@ -426,7 +427,7 @@ func wirePrincipalResolvers(
 		if err := app.SetJWTGate(httpapi.JWTGateConfig{
 			Verifier:   verifier,
 			HeaderName: f.jwtHeader,
-			// Injected as a predicate so dataentry needn't import jwtauth.
+			// Injected as a predicate so httpapi needn't import jwtauth.
 			KeysUnavailable: func(err error) bool {
 				return errors.Is(err, jwtauth.ErrKeysUnavailable)
 			},
@@ -511,9 +512,9 @@ func buildWebhookVerifier(f *serverFlags, idv *jwtauth.Verifier) (*jwtauth.Webho
 }
 
 // assertionVerifierAdapter bridges the concrete jwtauth.Verifier to the
-// dataentry JWT gate's expected shape, translating jwtauth.AssertionClaims into
+// httpapi JWT gate's expected shape, translating jwtauth.AssertionClaims into
 // httpapi.AssertedIdentity. Like webhookVerifierAdapter it lives in the wiring
-// layer — the one place allowed to import both packages — so dataentry needn't
+// layer — the one place allowed to import both packages — so httpapi needn't
 // depend on jwtauth (the inward-pointing layering rule).
 //
 // The gate consumes VerifyAssertion (not VerifySubject) so the assertion's
@@ -556,9 +557,9 @@ func assertedIdentity(c jwtauth.AssertionClaims) httpapi.AssertedIdentity {
 }
 
 // webhookVerifierAdapter bridges the concrete jwtauth.WebhookVerifier to the
-// dataentry receiver's expected shape, translating jwtauth.WebhookClaims into
+// httpapi receiver's expected shape, translating jwtauth.WebhookClaims into
 // httpapi.WebhookClaims. This adapter lives in the wiring layer — the one place
-// allowed to import both packages — so dataentry needn't depend on jwtauth (the
+// allowed to import both packages — so httpapi needn't depend on jwtauth (the
 // inward-pointing layering rule, mirroring the JWTPrincipalResolver seam).
 type webhookVerifierAdapter struct{ v *jwtauth.WebhookVerifier }
 
@@ -590,7 +591,7 @@ func main() {
 
 	if httpapi.Headless {
 		slog.Info("headless build: serving the API and MCP without the web UI")
-	} else if err := httpapi.CheckEmbeddedSPA(); err != nil {
+	} else if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		slog.Error("embedded SPA check failed", "error", err)
 		os.Exit(1)
 	}
@@ -770,8 +771,8 @@ func newHTTPServer(addr string, handler http.Handler) *http.Server {
 	}
 }
 
-// commandAuthorizer aliases the authorizer the dataentry package hands back.
-// The interface itself is unexported there (it is a dataentry-internal seam),
+// commandAuthorizer aliases the authorizer the httpapi package hands back.
+// The interface itself is unexported there (it is an httpapi-internal seam),
 // so this alias is how main names the value it threads into NewApp.
 type commandAuthorizer = interface {
 	Authorize(ctx context.Context, cmd httpapi.CommandConfig) bool

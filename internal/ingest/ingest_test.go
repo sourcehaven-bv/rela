@@ -7,6 +7,7 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/markdown"
 
@@ -125,6 +126,13 @@ func (w *world) deps() Deps {
 }
 
 type mapSource map[string]string
+
+func (mapSource) SanitizeBody() bool { return false }
+
+// sanitizingSource is a mapSource whose bodies are sanitized, like a webhook.
+type sanitizingSource struct{ mapSource }
+
+func (sanitizingSource) SanitizeBody() bool { return true }
 
 func (m mapSource) Resolve(ref string) string          { return m[ref] }
 func (m mapSource) DefaultMatchRef(prop string) string { return "body." + prop }
@@ -605,5 +613,173 @@ func TestRun_TextCannotForgeASetextHeading(t *testing.T) {
 		if !strings.HasSuffix(strings.TrimSpace(content), "later") {
 			t.Errorf("title %q: content = %q, want later appended last in Log", title, content)
 		}
+	}
+}
+
+func TestSanitizeMarkdown(t *testing.T) {
+	tests := []struct{ name, in, want string }{
+		{"image dropped", "![x](https://t.example/p.gif) hi", "hi"},
+		{"javascript link keeps text", "[a](javascript:alert(1)) [b](https://ok.example)", "a [b](https://ok.example)"},
+		{"data link via reference", "[1]: data:text/html,x\n[r][1]", "r"},
+		{"reference across a blank line stays text", "[r][1]\n\n[1]: data:text/html,x", `\[r]\[1]`},
+		{"raw html dropped", "<img src=x> <b>bold</b> text", "bold text"},
+		{"autolink other scheme", "<javascript:x>", "javascript:x"},
+		{"mailto kept", "[m](mailto:a@b.example)", "[m](mailto:a@b.example)"},
+		{"structure kept", "# H\n\npara *em* `code`\n\n- a\n- b", "# H\n\npara *em* `code`\n\n- a\n- b"},
+		{"angle brackets stay text", `x \< y and a > b`, `x &lt; y and a &gt; b`},
+		{"relative link loses target", "[r](/rel)", "r"},
+		{"script text", "<script>alert(1)</script>\n\nok", "ok"},
+		{"data autolink", "<data:text/html,x>", "data:text/html,x"},
+		{"empty", "", ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := SanitizeMarkdown(tc.in); got != tc.want {
+				t.Errorf("SanitizeMarkdown(%q) = %q, want %q", tc.in, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_FailsClosed(t *testing.T) {
+	tests := []struct{ name, in string }{
+		{"body over limit", "![p](https://t.example/p.gif)" + strings.Repeat("a", MaxSanitizeBody)},
+		{"chunk over limit", "ok\n\n![p](https://t.example/p.gif)" + strings.Repeat("a", MaxSanitizeChunk)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := SanitizeMarkdown(tc.in)
+			if !strings.Contains(got, `\!\[p\]`) || strings.Contains(got, "![") {
+				t.Errorf("oversize input not escaped: %q", got[:60])
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_HostileInputIsBounded(t *testing.T) {
+	for _, p := range []string{"[", "![", "> ", "*a_ ", "<", "- "} {
+		t.Run(p, func(t *testing.T) {
+			chunk := strings.Repeat(p, MaxSanitizeChunk/len(p))
+			n := MaxSanitizeBody / (len(chunk) + 2)
+			in := strings.Repeat(chunk+"\n\n", n)
+			start := time.Now()
+			SanitizeMarkdown(in)
+			if d := time.Since(start); d > sanitizeTimeLimit {
+				t.Errorf("%d bytes of %q took %v", len(in), p, d)
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_ManyChunksAreBounded(t *testing.T) {
+	in := strings.Repeat("a\n\n", MaxSanitizeBody/3)
+	start := time.Now()
+	out := SanitizeMarkdown(in)
+	if d := time.Since(start); d > sanitizeTimeLimit {
+		t.Errorf("%d chunks took %v", MaxSanitizeBody/3, d)
+	}
+	if got := strings.Count(out, "a"); got != MaxSanitizeBody/3 {
+		t.Errorf("kept %d of %d chunks", got, MaxSanitizeBody/3)
+	}
+}
+
+func TestSanitizeMarkdown_QuotedTablesCount(t *testing.T) {
+	for _, prefix := range []string{"> ", "- ", "> > ", "1. "} {
+		t.Run(prefix, func(t *testing.T) {
+			table := prefix + "|" + strings.Repeat("a|", 300) + "\n" + prefix + "|" + strings.Repeat("-|", 300) + "\n" +
+				strings.Repeat(prefix+"x\n", 20)
+			if tableCells(table) <= MaxSanitizeCells {
+				t.Errorf("%q table counted %d cells", prefix, tableCells(table))
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_PipesOutsideTablesAreFree(t *testing.T) {
+	code := "```\n" + strings.Repeat("a | b | c | d | e | f | g | h | i | j\n", 100) + "```"
+	table := "| a | b |\n|---|---|\n| 1 | 2 |"
+	in := code + "\n\n" + code + "\n\n" + table
+	if got := SanitizeMarkdown(in); !strings.HasSuffix(got, table) {
+		t.Errorf("table after code blocks escaped: %q", got[max(0, len(got)-80):])
+	}
+}
+
+func TestSanitizeMarkdown_WideTablesAreBounded(t *testing.T) {
+	tests := []struct{ name, chunk string }{
+		{"wide header over short rows", "|" + strings.Repeat("a|", 900) + "\n|" + strings.Repeat("-|", 900) + "\n" +
+			strings.Repeat("x\n", 100)},
+		{"wide header alone", "|" + strings.Repeat("a|", 1000) + "\n|" + strings.Repeat("-|", 1000)},
+		{"many narrow rows", "|a|b|\n|-|-|\n" + strings.Repeat("|x|y|\n", 600)},
+		{"many small tables", "|" + strings.Repeat("a|", 20) + "\n|" + strings.Repeat("-|", 20) + "\n" +
+			strings.Repeat("|"+strings.Repeat("x|", 20)+"\n", 6)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			in := strings.Repeat(tc.chunk+"\n\n", MaxSanitizeBody/(len(tc.chunk)+2))
+			start := time.Now()
+			out := SanitizeMarkdown(in)
+			if d := time.Since(start); d > sanitizeTimeLimit {
+				t.Errorf("%d bytes took %v", len(in), d)
+			}
+			if len(out) > 2*len(in) {
+				t.Errorf("%d bytes in, %d out", len(in), len(out))
+			}
+		})
+	}
+}
+
+func TestSanitizeMarkdown_SmallTableKept(t *testing.T) {
+	in := "| a | b |\n|---|---|\n| 1 | 2 |"
+	if got := SanitizeMarkdown(in); got != in {
+		t.Errorf("got %q", got)
+	}
+}
+
+func TestSanitizeMarkdown_CellBudgetIsPerBody(t *testing.T) {
+	table := "|a|b|\n|-|-|\n" + strings.Repeat("|x|y|\n", 330)
+	n := tableCells(table)
+	kept := MaxSanitizeCells / n
+	if kept < 2 || len(table) > MaxSanitizeChunk {
+		t.Fatalf("fixture has %d cells in %d bytes", n, len(table))
+	}
+	got := strings.Split(SanitizeMarkdown(strings.Repeat(table+"\n\n", kept+1)), "\n\n")
+	if len(got) != kept+1 {
+		t.Fatalf("got %d blocks, want %d", len(got), kept+1)
+	}
+	for i, b := range got {
+		if escaped := b == EscapeMarkdown(strings.TrimSpace(table)); escaped != (i == kept) {
+			t.Errorf("table %d: escaped=%v", i, escaped)
+		}
+	}
+}
+
+func TestSanitizeMarkdown_Chunks(t *testing.T) {
+	in := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b\n\n![p](https://t.example/p.gif)"
+	want := "para\n\n```\ncode\n\n![x](https://t.example/p.gif)\n```\n\n- a\n\n- b"
+	if got := SanitizeMarkdown(in); got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+}
+
+func TestInterpolateBody_Sanitize(t *testing.T) {
+	raw := mapSource{"body.u": "javascript:alert(1)", "block.b": "# T\n\n![p](https://t.example/p.gif)\n\nok"}
+	src := sanitizingSource{raw}
+	if got := interpolateBody(src, "[go]({{body.u}})", false); got != "go" {
+		t.Errorf("link in template position: %q", got)
+	}
+	if got := interpolateBody(src, "{{block.b}}", true); got != "# T\n\nok" {
+		t.Errorf("markdown field: %q", got)
+	}
+	if got := interpolateBody(raw, "[go]({{body.u}})", false); got != "[go](javascript:alert(1))" {
+		t.Errorf("unsanitized source changed: %q", got)
+	}
+}
+
+func TestInterpolateBody_SanitizedBlockCannotForgeAHeading(t *testing.T) {
+	src := sanitizingSource{mapSource{"body.v": "x\n## Forged\n===", "body.w": "## Forged"}}
+	got := interpolateBody(src, "### Entry\n\n- {{body.v}}\n- note: {{body.w}}", false)
+	want := "### Entry\n\n- x ## Forged ===\n- note: ## Forged"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
 	}
 }

@@ -47,6 +47,9 @@ type createCoreOpts struct {
 	// ([emitWrite]). Each caller supplies its own, since a cascade's record
 	// differs from a direct create's. Required by [createCore].
 	record func(ctx context.Context, st store.Store, e *entity.Entity) error
+	// hookPatch is what the before-save hook changed, set by [hookCreate]
+	// outside the store transaction. Nil when no hook ran.
+	hookPatch *entity.Patch
 }
 
 // errCreateUnaudited is a createCore call without a record func: a create
@@ -241,38 +244,14 @@ func buildCandidateEntity(
 	}
 
 	e := entity.New(entityID, entityType)
-	e.Face = opts.Face
-
-	tmpl, err := templating.EntityTemplateFor(ctx, deps.Templater, deps.Meta, entityType, opts.TemplateVariant)
-	if err != nil {
-		return nil, nil, fmt.Errorf("load template: %w", err)
-	}
-	if opts.TemplateVariant != "" && tmpl == nil {
-		return nil, nil, fmt.Errorf("template variant %q not found for entity type %s", opts.TemplateVariant, entityType)
-	}
-	if tmpl != nil {
-		e.Properties, e.Content = templating.ApplyEntity(e.Properties, e.Content, tmpl)
-	}
-
-	maps.Copy(e.Properties, opts.Properties)
-	if err := rejectComputedPresent(deps, entityType, e.Properties); err != nil {
+	if err := proposeCreate(ctx, deps, entityDef, e, opts); err != nil {
 		return nil, nil, err
 	}
-
-	if opts.Content != "" {
-		e.Content = opts.Content
-	}
-
-	if e.GetString("status") == "" {
-		// Only a declared default fills an empty status. Without one, an
-		// explicit "" is dropped rather than stored (BUG-ZD4PIN).
-		if status := entityDef.GetDefaultStatus(deps.Meta); status != "" {
-			e.SetString("status", status)
-		} else if v, ok := e.Properties["status"]; ok && v == "" {
-			delete(e.Properties, "status")
-		}
+	if opts.hookPatch != nil {
+		opts.hookPatch.Apply(e)
 	}
 	storeDecimalsAsText(deps.Meta, e.Type, e.Properties)
+	assignRowKeys(deps.Meta, e.Type, e.Properties, nil)
 	if err := deps.Computed.Evaluate(ctx, e); err != nil {
 		return nil, nil, err
 	}
@@ -786,4 +765,44 @@ func (m *Manager) getEntityByRef(ctx context.Context, ref string) (*entity.Entit
 		return nil, fmt.Errorf("%w: %s", store.ErrNotFound, ref)
 	}
 	return m.deps.Store.GetEntity(ctx, entity.Ref{ID: r.ID, Face: r.Face})
+}
+
+// proposeCreate fills e with the values a create of opts stores before
+// computed properties and validation: the template, the caller's values, the
+// content and the default status. Only a declared default fills an empty
+// status; without one, an explicit "" is dropped (BUG-ZD4PIN).
+func proposeCreate(
+	ctx context.Context, deps Deps, entityDef *metamodel.EntityDef, e *entity.Entity, opts createCoreOpts,
+) error {
+	entityType := e.Type
+	e.Face = opts.Face
+
+	tmpl, err := templating.EntityTemplateFor(ctx, deps.Templater, deps.Meta, entityType, opts.TemplateVariant)
+	if err != nil {
+		return fmt.Errorf("load template: %w", err)
+	}
+	if opts.TemplateVariant != "" && tmpl == nil {
+		return fmt.Errorf("template variant %q not found for entity type %s", opts.TemplateVariant, entityType)
+	}
+	if tmpl != nil {
+		e.Properties, e.Content = templating.ApplyEntity(e.Properties, e.Content, tmpl)
+	}
+
+	maps.Copy(e.Properties, opts.Properties)
+	if err := rejectComputedPresent(deps, entityType, e.Properties); err != nil {
+		return err
+	}
+
+	if opts.Content != "" {
+		e.Content = opts.Content
+	}
+
+	if e.GetString("status") == "" {
+		if status := entityDef.GetDefaultStatus(deps.Meta); status != "" {
+			e.SetString("status", status)
+		} else if v, ok := e.Properties["status"]; ok && v == "" {
+			delete(e.Properties, "status")
+		}
+	}
+	return nil
 }

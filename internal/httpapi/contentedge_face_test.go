@@ -89,7 +89,7 @@ func routedBody(t *testing.T, app *App, path string) map[string]any {
 func routedJSON(t *testing.T, app *App, path string) any {
 	t.Helper()
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
+	uiRouter(app).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, path, http.NoBody))
 	if rec.Code != http.StatusOK {
 		t.Fatalf("GET %s = %d %s", path, rec.Code, rec.Body)
 	}

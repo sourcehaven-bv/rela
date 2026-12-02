@@ -51,6 +51,14 @@ func reportFlowsValidation(ctx context.Context, result *projectsetup.ValidateRes
 		fmt.Printf("  ⚠ %s: flows skipped, acl.yaml does not validate\n", flowcfg.FileName)
 		return hasErrors || triggersBad
 	}
+	if hookWarnings, hookErr := appbuild.CheckHooks(ctx, loader, result.Metamodel, policy, loader); hookErr != nil {
+		fmt.Printf("  ✗ %v\n", hookErr)
+		triggersBad = true
+	} else {
+		for _, w := range hookWarnings {
+			fmt.Printf("  ⚠ %s: hooks: %s\n", flowcfg.FileName, w)
+		}
+	}
 	flows, err := appbuild.LoadFlows(ctx, loader, result.Metamodel, policy)
 	var loadErr *flowcfg.Error
 	switch {

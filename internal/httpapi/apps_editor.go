@@ -3,52 +3,42 @@ package httpapi
 import (
 	"crypto/sha256"
 	"encoding/hex"
-	"io/fs"
 	"net/http"
+	"sync/atomic"
 )
 
-// The <rela-editor> Custom Element bundle and its stylesheet, built by the
-// standalone editor build (frontend/vite.editor.config.ts) into
-// frontend → ../internal/httpapi/app_editor_dist and embedded in static.go. Served at
-// the reserved per-app paths _rela-editor.js / _rela-editor.css (see apps.go
-// and apps_handler.go). TKT-5F9V56.
+// editorBundle is the <rela-editor> Custom Element bundle and its stylesheet,
+// served at the reserved per-app paths _rela-editor.js / _rela-editor.css (see
+// apps.go and apps_handler.go). TKT-5F9V56. The web UI supplies the bytes
+// through [uihost.UI.EditorBundle]; an API-only router has none.
 //
-// There is no third asset: the editor (Milkdown, TKT-D2JML7) draws its toolbar
-// with inline SVG and ships no webfont. The EasyMDE build it replaced served a
-// Font Awesome woff2 at _rela-editor.woff2, which needed a CORS header because
-// a sandboxed iframe has an opaque origin. That path is gone.
-func appEditorAsset(name string) []byte {
-	b, err := fs.ReadFile(appEditorDist, "app_editor_dist/"+name)
-	if err != nil {
-		return nil
-	}
-	return b
+// The stylesheet is a file rather than inlined into the bundle: the app CSP
+// has no 'unsafe-inline', so a <style> element injected at runtime is blocked.
+//
+// The ETags are content hashes, a stable validator for bytes that are
+// immutable for the process lifetime: a new build changes the ETag, so a stale
+// asset is never served across deploys.
+type editorBundle struct {
+	js, css         []byte
+	jsETag, cssETag string
 }
 
-// appEditorSource / appEditorCSSSource are package-level VARS (not funcs) so
-// tests can inject a fake bundle and exercise the serving path even when the
-// frontend build hasn't run (the CI `go test ./...` job doesn't build the
-// frontend — see withTestEditorAssets in apps_test.go). Production code never
-// reassigns them.
-var (
-	// appEditorSource returns the <rela-editor> IIFE bundle served at
-	// /api/v1/_apps/<id>/_rela-editor.js.
-	appEditorSource = func() []byte { return appEditorAsset("rela-editor.js") }
-	// appEditorCSSSource returns the editor stylesheet served at
-	// /api/v1/_apps/<id>/_rela-editor.css. Served as a FILE rather than inlined
-	// into the bundle: the app CSP has no 'unsafe-inline', so a <style> element
-	// injected at runtime is blocked and the editor renders unstyled.
-	appEditorCSSSource = func() []byte { return appEditorAsset("rela-editor.css") }
-)
+func newEditorBundle(js, css []byte) *editorBundle {
+	return &editorBundle{js: js, css: css, jsETag: weakETagFor(js), cssETag: weakETagFor(css)}
+}
 
-// ETags for the editor assets, computed lazily from the current bytes so a
-// test that swaps the source vars gets a matching ETag. The assets are
-// immutable for the process lifetime (embedded at build time), so a content
-// hash is a stable strong validator: a new build → new bytes → new ETag, which
-// can't serve a stale asset across deploys (unlike `immutable` max-age on an
-// unversioned URL). Empty when the asset isn't built.
-func appEditorJSETag() string  { return weakETagFor(appEditorSource()) }
-func appEditorCSSETag() string { return weakETagFor(appEditorCSSSource()) }
+// editorSlot holds the bundle the latest NewRouter took from its UI.
+type editorSlot struct{ p atomic.Pointer[editorBundle] }
+
+func (s *editorSlot) Store(b *editorBundle) { s.p.Store(b) }
+
+// Load returns the stored bundle, or an empty one.
+func (s *editorSlot) Load() *editorBundle {
+	if b := s.p.Load(); b != nil {
+		return b
+	}
+	return &editorBundle{}
+}
 
 func weakETagFor(b []byte) string {
 	if len(b) == 0 {

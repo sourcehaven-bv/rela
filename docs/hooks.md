@@ -15,6 +15,7 @@ The recipes after it are complete and can be copied into a project.
 | A property changes to a value | A trigger with `property:` and `becomes:` | `flows.yaml`, see [Trigger events](flows.md#trigger-events) |
 | An entity is deleted | A trigger with `deleted: true` and a background script | `flows.yaml`, see [Running a script when an entity is deleted](flows.md#running-a-script-when-an-entity-is-deleted) |
 | A relation is added or removed | A trigger with `relation_created:` or `relation_removed:` | `flows.yaml`, see [Triggers on a relation](flows.md#triggers-on-a-relation) |
+| A value must be cleaned up before the save, or the save refused with a message | A before-save hook | `flows.yaml` `hooks:`, see [Before-save hooks](flows.md#before-save-hooks) |
 | A write must be refused | A validation rule with `enforce: write` | `schema.yaml`, see [Enforcing a rule on write](schema.md#enforcing-a-rule-on-write-enforce-write) |
 | A value must follow from other values | A `computed:` property | `schema.yaml`, see [Computed properties](schema.md#computed-properties) |
 | A user clicks a button | An action, on a detail page or a list toolbar | `data-entry.yaml` and `actions/`, see [Actions](data-entry.md#actions) |
@@ -34,9 +35,10 @@ identity, not as the user who saved. With an `acl.yaml`, give that identity a
 role that can read what the script reads. Without one, the job cannot read the
 entity and ends with a warning in the log.
 
-Lua does not run before a save to change or refuse it. To refuse a write, use
-a validation rule with `enforce: write`. To fill in a value as part of the
-same write, use a trigger's `set` output or a computed property.
+A before-save hook is the one piece of Lua that runs before a save. It can
+change the proposed values or refuse the save, but it cannot read other
+entities or reach outside systems. A trigger's `set` output, a computed
+property and a validation rule with `enforce: write` need no Lua at all.
 
 ## Recipes
 
@@ -340,6 +342,65 @@ triggers:
 The rule fires for the relation's source, the ticket that is blocked. The
 `set` is part of the relation write, so the writer needs permission to update
 that ticket. Deleting or renaming a ticket does not fire these rules.
+
+### Clean up an e-mail address before the save
+
+Lower-case the address and strip spaces, on every create and update.
+
+```yaml
+# flows.yaml
+hooks:
+  person:
+    script: scripts/hooks/person.lua
+```
+
+```lua
+-- scripts/hooks/person.lua
+if entity.email then
+  entity.email = string.lower(re.replace(entity.email, "\\s+", ""))
+end
+```
+
+### Build a slug from a title
+
+Fill in `slug` from the title when the ticket has none. Add
+`slug: { type: string }` to `ticket` in the schema first.
+
+```yaml
+# flows.yaml
+hooks:
+  ticket:
+    script: scripts/hooks/ticket.lua
+```
+
+```lua
+-- scripts/hooks/ticket.lua
+if entity.slug == nil and entity.title then
+  local slug = re.replace(string.lower(entity.title), "[^a-z0-9]+", "-")
+  entity.slug = re.replace(slug, "^-|-$", "")
+end
+```
+
+### Refuse a save with a message
+
+Refuse to close a ticket without a resolution. The caller gets a 422 with the
+message. A type has one hook, so put this in the same file as the slug
+recipe when you use both.
+
+```lua
+-- scripts/hooks/ticket.lua
+if entity.status == "done" and (entity.resolution or "") == "" then
+  error("a done ticket needs a resolution")
+end
+```
+
+### Keep hidden values hidden
+
+A hook sees every value of the entity, including properties that a
+`visible:` rule in `acl.yaml` hides from some readers. rela does not check
+where a hook writes them. A hook that copies a hidden value into a property
+those readers can see discloses it to them. Only write a hidden value into a
+property with the same `visible:` rule.
 
 ## Where to go next
 

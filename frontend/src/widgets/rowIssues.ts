@@ -51,3 +51,38 @@ export function rowIssuesByProperty(
   }
   return out
 }
+
+export interface RowsShapeProblem {
+  kind: 'notList' | 'notObject' | 'tooMany' | 'unknownField' | 'nestedCell'
+  row?: number
+  field?: string
+}
+
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v)
+
+/**
+ * The first way a stored rows value breaks its declaration, mirroring the
+ * server's shape check, or null when it fits. `row` is 1-based. Null,
+ * undefined and an empty object (a cleared Lua table) count as an empty list.
+ */
+export function rowsShapeProblem(
+  value: unknown,
+  fields: Record<string, unknown>,
+  max: number
+): RowsShapeProblem | null {
+  if (value === null || value === undefined) return null
+  if (isObject(value) && Object.keys(value).length === 0) return null
+  if (!Array.isArray(value)) return { kind: 'notList' }
+  if (value.length > max) return { kind: 'tooMany' }
+  for (const [i, row] of value.entries()) {
+    if (!isObject(row)) return { kind: 'notObject', row: i + 1 }
+    for (const [name, cell] of Object.entries(row)) {
+      if (!Object.prototype.hasOwnProperty.call(fields, name))
+        return { kind: 'unknownField', row: i + 1, field: name }
+      if (typeof cell === 'object' && cell !== null)
+        return { kind: 'nestedCell', row: i + 1, field: name }
+    }
+  }
+  return null
+}

@@ -63,6 +63,7 @@ func navEntryDestinations(nav NavigationEntry) []string {
 		{"calendar", nav.Calendar != ""},
 		{"gantt", nav.Gantt != ""},
 		{"sankey", nav.Sankey != ""},
+		{"grid", nav.Grid != ""},
 		{"search", nav.Search},
 		{"settings", nav.Settings},
 		{"analysis", nav.Analysis},

@@ -7,11 +7,12 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"reflect"
+	"strings"
 	"testing"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // TestWriteWriteRefused_FieldErrors pins that a validation refusal lists
@@ -69,5 +70,24 @@ func TestWriteWriteRefused_FieldErrors(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+// TestWriteWriteRefused_Hook pins the two outcomes of a before-save hook:
+// a refusal is a 422 with its message, a failure a 500 without details.
+func TestWriteWriteRefused_Hook(t *testing.T) {
+	refusal := &entitymanager.ValidationError{Errors: []*metamodel.ValidationError{
+		{Type: metamodel.ValidationErrorHook, Message: "use a company address"},
+	}}
+	rec := httptest.NewRecorder()
+	writeWriteRefused(rec, httptest.NewRequest(http.MethodPost, "/api/v1/people", http.NoBody), refusal)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "use a company address") {
+		t.Errorf("refusal: %d %s", rec.Code, rec.Body.String())
+	}
+	failed := fmt.Errorf("%w for person: lua line 3", entitymanager.ErrHookFailed)
+	rec = httptest.NewRecorder()
+	writeWriteRefused(rec, httptest.NewRequest(http.MethodPost, "/api/v1/people", http.NoBody), failed)
+	if rec.Code != http.StatusInternalServerError || strings.Contains(rec.Body.String(), "line 3") {
+		t.Errorf("failure: %d %s", rec.Code, rec.Body.String())
 	}
 }

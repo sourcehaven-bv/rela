@@ -5,11 +5,11 @@ import (
 	"log/slog"
 	"slices"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	mentionspkg "github.com/Sourcehaven-BV/rela/internal/mentions"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // collectMentions returns the mentions in the markdown blobs that the principal

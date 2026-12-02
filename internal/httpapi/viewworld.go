@@ -7,9 +7,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // viewWorld is the world a view executes in, passed EXPLICITLY to

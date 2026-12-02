@@ -316,6 +316,37 @@ func TestValidateEntityPages(t *testing.T) {
 		{"ambiguous direction", map[string]Page{"tk": {PageHeader: PageHeader{Label: "T", EntityType: "ticket"}, Tabs: []PageTab{
 			{ID: "a", Label: "A", List: "tickets", Scope: &PageTabScope{Relation: "blocks"}},
 		}}}, nil, "pages[tk].tabs[a]: scope needs an explicit `direction:`"},
+		{"detail tab", page(func(p *Page) {
+			p.Tabs = append(p.Tabs, PageTab{ID: "detail", Label: "Detail", Detail: true, Scope: root})
+		}), nil, ""},
+		{"detail page", page(func(p *Page) {
+			p.ReplacesDetail = true
+			p.Tabs = append(p.Tabs, PageTab{ID: "detail", Label: "Detail", Detail: true, Scope: root})
+		}), nil, ""},
+		{"detail tab without root", page(func(p *Page) {
+			p.Tabs = append(p.Tabs, PageTab{ID: "detail", Label: "Detail", Detail: true})
+		}), nil, "pages[cat].tabs[detail]: a detail tab needs scope: root"},
+		{"detail tab with another view", page(func(p *Page) {
+			p.Tabs[0].Detail = true
+		}), nil, "pages[cat].tabs[table]: names more than one view"},
+		{"two detail tabs", page(func(p *Page) {
+			p.Tabs = append(p.Tabs,
+				PageTab{ID: "d1", Label: "D1", Detail: true, Scope: root},
+				PageTab{ID: "d2", Label: "D2", Detail: true, Scope: root})
+		}), nil, "pages[cat]: more than one detail tab"},
+		{"detail tab on a plain page", map[string]Page{"t": {PageHeader: PageHeader{Label: "T"}, Tabs: []PageTab{
+			{ID: "a", Label: "A", Detail: true},
+		}}}, nil, "pages[t].tabs[a]: detail needs entity_type on the page"},
+		{"replaces_detail without a detail tab", page(func(p *Page) { p.ReplacesDetail = true }), nil,
+			"pages[cat]: replaces_detail needs a tab with detail: true"},
+		{"two detail pages for one type", func() map[string]Page {
+			pages := page(func(p *Page) {
+				p.ReplacesDetail = true
+				p.Tabs = append(p.Tabs, PageTab{ID: "detail", Label: "Detail", Detail: true, Scope: root})
+			})
+			pages["cat2"] = pages["cat"]
+			return pages
+		}(), nil, `pages[cat2]: entity_type "category" already has a detail page (pages[cat])`},
 		{"entity document tab", page(func(p *Page) {
 			p.Tabs = append(p.Tabs, PageTab{ID: "doc", Label: "Doc", Document: "cat_report", Scope: root})
 		}), nil, ""},
@@ -354,7 +385,7 @@ func TestValidateEntityPages(t *testing.T) {
 			p.Tabs = append(p.Tabs, PageTab{ID: "cal", Label: "Cal", Calendar: "due", Scope: root})
 		}), func(c *Config) {
 			c.Calendars = map[string]Calendar{"due": {}}
-		}, "pages[cat].tabs[cal]: an entity page can only show list, kanban, gantt, document and dashboard tabs"},
+		}, "pages[cat].tabs[cal]: an entity page can only show list, kanban, gantt, document, dashboard and detail tabs"},
 		{"nav entry names an entity dashboard", page(nil), func(c *Config) {
 			c.Navigation = []NavigationEntry{{Label: "H", Dashboard: "cat_home"}}
 		}, `dashboard "cat_home" has entity_type "category" so it cannot be a navigation entry`},

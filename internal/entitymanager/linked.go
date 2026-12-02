@@ -168,6 +168,9 @@ type linkedCreate struct {
 	written  *entity.Relation
 	// scope is the out-of-scope edges the edge's write clears.
 	scope scopeClears
+	// args are the entity's createCore options, with any before-save hook
+	// already run, outside the transaction.
+	args createCoreOpts
 }
 
 // prepareLinkedCreate runs the checks that need no transaction: the
@@ -184,7 +187,10 @@ func prepareLinkedCreate(ctx context.Context, m *Manager, lc LinkedCreate) (*lin
 	if err := prepareCreate(ctx, m, e, lc.Options, authored); err != nil {
 		return nil, err
 	}
-	t := &linkedCreate{m: m, lc: lc, out: &LinkedResult{}}
+	t := &linkedCreate{m: m, lc: lc, out: &LinkedResult{}, args: createCoreArgs(m, e, lc.Options)}
+	if err := hookCreate(ctx, m, e.Type, &t.args); err != nil {
+		return nil, err
+	}
 	if lc.RelateType != "" {
 		var err error
 		if t.key, t.rel, err = prepareLinkedRelation(ctx, m, lc); err != nil {
@@ -211,7 +217,7 @@ func (t *linkedCreate) run(txCtx context.Context, view store.Store) error {
 	}
 	deps := t.m.deps
 	deps.Store = view
-	c, w, err := createCore(txCtx, deps, t.lc.Entity.Type, createCoreArgs(t.m, t.lc.Entity, t.lc.Options))
+	c, w, err := createCore(txCtx, deps, t.lc.Entity.Type, t.args)
 	if err != nil {
 		if isCreateHookError(err) {
 			// The row is written: on a store that cannot roll back it stays.

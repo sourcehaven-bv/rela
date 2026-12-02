@@ -7,12 +7,12 @@ import (
 	"net/http"
 	"strings"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/tracer"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // WorldParam is the query parameter that selects a world on the read API:
@@ -305,13 +305,13 @@ func worldCapablePath(path string) bool {
 	if trimmed == "_search" || trimmed == "_position" {
 		return true
 	}
-	if trimmed == "_page_status" {
+	if trimmed == pageStatusRoute {
 		return true
 	}
 	if isWorldCapablePilesPath(trimmed) {
 		return true
 	}
-	if trimmed == "_dashboard/card" {
+	if trimmed == dashboardCardRoute {
 		return true
 	}
 	if isGanttPath(trimmed) || isSankeyPath(trimmed) {

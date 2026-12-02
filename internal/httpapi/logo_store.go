@@ -8,6 +8,7 @@ import (
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/state"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // logoStore owns the user-uploaded sidebar logo end to end: the persisted
@@ -22,7 +23,7 @@ import (
 // pattern the AppState-decomposition arc pushes every peripheral service
 // toward).
 //
-// Bytes live in-memory (≤256 KiB, MaxUserLogoBytes) so GET /_theme/logo
+// Bytes live in-memory (at most [uihost.MaxUserLogoBytes]) so GET /_theme/logo
 // doesn't hit disk on every request.
 type logoStore struct {
 	kv state.KV
@@ -141,7 +142,7 @@ func (s *logoStore) load() ([]byte, string, error) {
 	}
 
 	ext := string(extBytes)
-	if _, ok := allowedLogoExts[ext]; !ok {
+	if uihost.LogoContentType(ext) == "" {
 		return nil, "", nil
 	}
 
@@ -153,7 +154,7 @@ func (s *logoStore) persist(ctx context.Context, bytes []byte, ext string) error
 	if s.kv == nil {
 		return errors.New("kv not configured")
 	}
-	if _, ok := allowedLogoExts[ext]; !ok {
+	if uihost.LogoContentType(ext) == "" {
 		return fmt.Errorf("invalid logo extension %q", ext)
 	}
 	if err := s.kv.Put(ctx, userLogoFile, bytes); err != nil {
@@ -178,4 +179,10 @@ func (s *logoStore) remove(ctx context.Context) error {
 		return fmt.Errorf("delete %s: %w", userLogoExtFile, err)
 	}
 	return nil
+}
+
+// logoURLForHash returns the public URL for the current logo, including
+// the cache-busting query parameter.
+func logoURLForHash(hash string) string {
+	return "/api/v1/_theme/logo?v=" + hash
 }

@@ -207,6 +207,9 @@ type batchCreate struct {
 	created  []*entity.Entity
 	warnings [][]entity.Warning
 	written  []*entity.Relation
+	// args are the entities' createCore options, with any before-save hook
+	// already run, outside the transaction.
+	args []createCoreOpts
 }
 
 // prepareBatch checks the shape of b and runs every check that needs no
@@ -215,13 +218,19 @@ func prepareBatch(ctx context.Context, m *Manager, b Batch) (*batchCreate, error
 	if err := checkBatchShape(b); err != nil {
 		return nil, err
 	}
+	args := make([]createCoreOpts, len(b.Entities))
 	for i, be := range b.Entities {
 		if err := prepareCreate(ctx, m, be.Entity, be.Options, be.Entity.Properties); err != nil {
 			return nil, &BatchOpError{Kind: BatchOpEntity, Index: i, Err: err}
 		}
+		args[i] = createCoreArgs(m, be.Entity, be.Options)
+		if err := hookCreate(ctx, m, be.Entity.Type, &args[i]); err != nil {
+			return nil, &BatchOpError{Kind: BatchOpEntity, Index: i, Err: err}
+		}
 	}
 	t := &batchCreate{
-		m: m, b: b,
+		args: args,
+		m:    m, b: b,
 		keys:     make([]entity.RelationKey, len(b.Relations)),
 		rels:     make([]*entity.Relation, len(b.Relations)),
 		created:  make([]*entity.Entity, len(b.Entities)),
@@ -336,7 +345,7 @@ func (t *batchCreate) run(txCtx context.Context, view store.Store) error {
 	deps := t.m.deps
 	deps.Store = view
 	for i, be := range t.b.Entities {
-		c, w, err := createCore(txCtx, deps, be.Entity.Type, createCoreArgs(t.m, be.Entity, be.Options))
+		c, w, err := createCore(txCtx, deps, be.Entity.Type, t.args[i])
 		if err != nil {
 			if isCreateHookError(err) {
 				// The row is written: on a store that cannot roll back it

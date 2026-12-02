@@ -59,5 +59,5 @@ paths:
   services; the sqlite and memory builds re-assemble over the open store
   (`SharedBase.ForReassembly`) and only `CloseAssembly` the old one
   (`configure_shared.go`, docs/architecture/configure-storage.md). Do not make `App` fields
-  swappable instead. dataentry takes the Configure API as a plain `http.Handler` and must not import
+  swappable instead. httpapi takes the Configure API as a plain `http.Handler` and must not import
   `configedit` (arch-lint).

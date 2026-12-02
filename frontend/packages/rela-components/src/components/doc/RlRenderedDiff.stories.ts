@@ -90,3 +90,44 @@ export const UnsafeHtmlIsEscaped: Story = {
     after: 'Hello <img src=x onerror=alert(1)> [x](javascript:alert(1))',
   },
 }
+export const ListAndTableEdits: Story = {
+  args: {
+    before: `## Steps
+
+1. Open the settings page
+2. Choose the project
+3. Find the person in the [member list](/e/page/members)
+4. Change their role to Editor
+5. Ask them to reload the page
+
+- [ ] Write the migration
+- [ ] Update the docs
+- Backend
+  - Validate the input
+
+| Level | Response time |
+| ----- | ------------- |
+| High  | 4 hours       |
+| Low   | 3 days        |
+`,
+    after: `## Steps to follow
+
+1. Open the settings page
+2. Choose the project
+3. Use the search box at the top
+4. Find the person in the [member list](/e/page/members)
+5. Change their role to Maintainer
+
+- [x] Write the migration
+- [ ] Update the user docs
+- Backend
+  - Validate and normalise the input
+
+| Level  | Response time |
+| ------ | ------------- |
+| High   | 2 hours       |
+| Medium | 1 day         |
+| Low    | 3 days        |
+`,
+  },
+}

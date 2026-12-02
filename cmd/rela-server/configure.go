@@ -131,6 +131,9 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 	if tErr := appbuild.CheckTriggerData(flows, meta, svc.Store()); tErr != nil {
 		problems = append(problems, tErr.Error())
 	}
+	if _, hErr := appbuild.CheckHookData(context.Background(), flows, meta, policy, svc.ProjectFiles()); hErr != nil {
+		problems = append(problems, hErr.Error())
+	}
 	// Flows name types, properties, roles, permissions and step forms. The
 	// editor cannot change flows, but a schema or data-entry.yaml change can
 	// break them. The error text starts with the file name.
@@ -247,11 +250,12 @@ func (h configureHost) Adopt(ctx context.Context, current *metamodel.Metamodel) 
 // Pause holds the serving generation still; see server.pause.
 func (h configureHost) Pause(ctx context.Context) (func(), error) { return h.s.pause(ctx, h.current()) }
 
-// Prepare builds a complete server over the files on disk. Failures are the
-// files' fault as far as the user can act on them, so they come back as
-// problems.
+// Prepare builds a complete server over the configuration as it now reads:
+// the files on disk, or on SQLite also the project_files table. Failures are
+// the configuration's fault as far as the user can act on them, so they come
+// back as problems.
 //
-//nolint:contextcheck // appbuild.Discover and httpapi.NewApp take no context to pass
+//nolint:contextcheck // prepareServices and httpapi.NewApp take no context to pass
 func (h configureHost) Prepare(context.Context) (configedit.Candidate, error) {
 	svc, err := prepareServices(h.s)
 	if err != nil {

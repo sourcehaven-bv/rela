@@ -3,9 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
-	"fmt"
 	"io"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
@@ -15,8 +13,10 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // EnvDataEntryUserVar is the local-dev escape hatch: if this env var is
@@ -39,29 +39,6 @@ const envDataEntryUser = EnvDataEntryUserVar
 // defense-in-depth against a misconfigured proxy sending huge values.
 const principalUserMaxLen = 256
 
-// CheckEmbeddedSPA verifies that the embedded Vue SPA bundle is present and
-// usable. Production entry points (cmd/rela-server, cmd/rela-desktop) should
-// call this at startup so a missing or empty build fails loudly with a clear
-// message instead of silently serving a directory listing (the BUG-W144
-// regression class). Tests that construct routers via NewRouter do not need
-// to call this.
-//
-// It fails in a headless build too, which embeds no SPA by design: a caller
-// that serves the UI must not run headless. rela-server skips the check there.
-func CheckEmbeddedSPA() error {
-	spaFS, err := fs.Sub(staticFiles, "static/v2")
-	// coverage-ignore-start: defensive: fs.Sub on the compile-time embed.FS with the literal "static/v2" path cannot
-	// fail
-	if err != nil {
-		return fmt.Errorf("mount embedded SPA filesystem (static/v2): %w", err)
-	}
-	if _, err := fs.Stat(spaFS, spaIndexFile); err != nil {
-		// coverage-ignore-end
-		return fmt.Errorf("embedded SPA is missing index.html (run `just build-frontend`): %w", err)
-	}
-	return nil
-}
-
 // RouterOption configures [App.NewRouter].
 type RouterOption func(*routerConfig)
 
@@ -75,16 +52,22 @@ type routerConfig struct {
 	// is logged as a warning; zero is off. See warnQueryCeiling.
 	queryCeiling int64
 
-	// spaFS, when non-nil, replaces the embedded SPA build. Tests only: the
-	// CI Test job does not build the frontend, so without it `/` answers 404
-	// and a client that reads the discovery Link header only on a 2xx (as
-	// restish does) never sees it.
-	spaFS fs.FS
+	// ui, when non-nil, builds the web UI served next to the API. Without
+	// it the router is API-only and `/` answers [HeadlessRoot].
+	ui uihost.Builder
 }
 
-// withSPAFS serves fsys as the SPA build. See routerConfig.spaFS.
-func withSPAFS(fsys fs.FS) RouterOption {
-	return func(c *routerConfig) { c.spaFS = fsys }
+// UI and UIHost are the web UI contract of [uihost]. The internal/dataentry
+// package provides the UI; httpapi never imports that package.
+type (
+	UI     = uihost.UI
+	UIHost = uihost.Host
+)
+
+// WithUI serves the UI that build returns. A nil build serves none. See
+// routerConfig.ui.
+func WithUI(build uihost.Builder) RouterOption {
+	return func(c *routerConfig) { c.ui = build }
 }
 
 // WithAccessLog sends the per-request access log to l; nil turns it off.
@@ -127,34 +110,16 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 	mux := http.NewServeMux()
 	a.logGitSync()
 
-	staticFS, err := fs.Sub(staticFiles, "static")
-	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with the literal "static" path cannot
-	// fail
-	if err != nil {
-		panic("failed to mount embedded static filesystem (static): " + err.Error())
-	}
-	// coverage-ignore-end
-	serveUI := !Headless || cfg.spaFS != nil
-	if serveUI {
-		mux.Handle("/static/", http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))))
-	}
-
-	spaFS, err := fs.Sub(staticFiles, "static/v2")
-	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with the literal "static/v2" path
-	// cannot fail
-	if err != nil {
-		panic("failed to mount embedded SPA filesystem (static/v2): " + err.Error())
-	}
-	// coverage-ignore-end
-	if cfg.spaFS != nil {
-		spaFS = cfg.spaFS
-	}
-
 	mux.HandleFunc("/api/events", a.sse.handleSSE)
 	mux.HandleFunc("/api/v1/_events", a.sse.handleSSE)
 	mux.HandleFunc("GET "+CollabPathPrefix+"{type}/{id}", func(w http.ResponseWriter, r *http.Request) {
 		handleCollab(a.collab, w, r)
 	})
+
+	var ui UI
+	if cfg.ui != nil {
+		ui = cfg.ui(newUIHost(a))
+	}
 
 	inner := http.NewServeMux()
 
@@ -167,6 +132,9 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 	inner.HandleFunc("/api/v1/_events/", a.live.handlePut)
 
 	registerMCPRoute(inner, a.mcpHandler)
+	if ui != nil {
+		ui.MountAPI(inner)
+	}
 
 	mux.Handle("/api/", a.noCacheMiddleware(a.live.recordServed(inner)))
 
@@ -177,20 +145,12 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		admit: make(chan struct{}, webhookMaxInFlight),
 	})
 
-	shell, shellErr := fs.ReadFile(spaFS, spaIndexFile)
-	custom := newCustomAssets(a.assets, shell, func() bool {
-		return shellErr == nil && !a.State().Cfg.App.DisableCustomInjection
-	})
-	if serveUI {
-		mux.HandleFunc(customURLPrefix, custom.serveAsset)
-	}
-
 	root := headlessRoot()
-	if serveUI {
-		root = spaHandlerWithCustom(spaFS, custom, func() ShellBoot {
-			cfg := a.State().Cfg
-			return shellBootOf(cfg.App, cfg.Account)
-		})
+	a.editor.Store(&editorBundle{})
+	if ui != nil {
+		ui.Mount(mux)
+		root = ui.Root()
+		a.editor.Store(newEditorBundle(ui.EditorBundle()))
 	}
 	spa := withSpecLink(root)
 	if a.caldavAliases != nil {
@@ -215,7 +175,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		warnUnmatchedRejectWithoutJWTGate(d.Policy(), a.jwtGate != nil)
 	}
 	handler = responseGates(handler, a)
-	replay := liveReplayChain(a)
+	replay := liveReplayChain(a, ui)
 	a.live.replay.Store(&replay)
 	handler = stashReplayPrincipal(handler)
 	if a.jwtGate != nil {
@@ -416,9 +376,9 @@ func EnvPrincipalResolver() PrincipalResolver {
 }
 
 // AssertedIdentity is the verified-assertion payload this package consumes. It
-// is dataentry's OWN type, not the verifier's: the wiring site adapts whatever
+// is httpapi's OWN type, not the verifier's: the wiring site adapts whatever
 // the concrete verifier returns into this shape (see the adapter in
-// cmd/rela-server), so dataentry never imports the verifier package and the
+// cmd/rela-server), so httpapi never imports the verifier package and the
 // verifier stays an arch-lint leaf.
 //
 // Subject is the only field callers may treat as required. The rest are absent
@@ -686,6 +646,10 @@ func withSpecLink(next http.Handler) http.Handler {
 	})
 }
 
+// HeadlessRoot is what a server without a UI answers outside /api/:
+// [headlessRoot] with the OpenAPI Link header on `/`.
+func HeadlessRoot() http.Handler { return withSpecLink(headlessRoot()) }
+
 // headlessRootBody is what a headless build answers at `/`. It names only the
 // API paths, which every build serves, so it discloses nothing.
 const headlessRootBody = "rela-server (headless): REST API at /api/v1, OpenAPI at " + openAPISpecPath + "\n"
@@ -710,73 +674,6 @@ func headlessRoot() http.Handler {
 	})
 }
 
-// spaHandlerWithCustom wraps spaHandler so a request resolving to the SPA
-// shell gets a variant referencing the operator's custom.css/custom.js. An
-// unreadable shell degrades to the plain SPA handler; real files pass through.
-//
-// The four shells are precomputed, and which one to serve is chosen per
-// request by an existence check, so adding custom.css needs no restart. boot
-// names the app and its language and is rewritten per request, because
-// data-entry.yaml is reloadable.
-func spaHandlerWithCustom(fsys fs.FS, custom *customAssets, boot func() ShellBoot) http.Handler {
-	return http.HandlerFunc(spaShell{fsys: fsys, custom: custom, boot: boot, fallback: spaHandler(fsys)}.handleShell)
-}
-
-// spaShell serves the SPA for [spaHandlerWithCustom]. A named handler, so a
-// trace of a request to the SPA names it.
-type spaShell struct {
-	fsys     fs.FS
-	custom   *customAssets
-	boot     func() ShellBoot
-	fallback http.Handler
-}
-
-//archplan:auth=none reason="the SPA shell and its static files load before login"
-func (s spaShell) handleShell(w http.ResponseWriter, r *http.Request) {
-	body := s.custom.shell(r.Context())
-	if body == nil || !servesSPAShell(s.fsys, r.URL.Path) {
-		s.fallback.ServeHTTP(w, r)
-		return
-	}
-	body = bootShell(body, s.boot())
-
-	h := w.Header()
-	h.Set("Content-Type", "text/html; charset=utf-8")
-	h.Set("Content-Length", strconv.Itoa(len(body)))
-	if r.Method == http.MethodHead {
-		return
-	}
-	_, _ = w.Write(body)
-}
-
-// servesSPAShell reports whether a request path falls through to the SPA shell
-// rather than resolving to a real embedded file. Mirrors spaHandler's rule.
-func servesSPAShell(fsys fs.FS, urlPath string) bool {
-	if urlPath == "" || urlPath == "/" {
-		return true
-	}
-	_, err := fs.Stat(fsys, strings.TrimPrefix(urlPath, "/"))
-	return err != nil
-}
-
-// spaHandler wraps a filesystem and serves index.html for any path that doesn't
-// match an existing file. This enables client-side routing in SPAs.
-func spaHandler(fsys fs.FS) http.Handler {
-	fileServer := http.FileServer(http.FS(fsys))
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		path := r.URL.Path
-		if path == "" || path == "/" {
-			path = "index.html"
-		}
-
-		if _, err := fs.Stat(fsys, strings.TrimPrefix(path, "/")); err != nil {
-			r.URL.Path = "/"
-		}
-
-		fileServer.ServeHTTP(w, r)
-	})
-}
-
 // responseGates wraps h in the middleware that decides what a GET returns:
 // attachACLRequest outermost, then attachWorld, then attachAsOf, so at
 // request time the ACL request exists before the world check reads it, and
@@ -785,12 +682,26 @@ func spaHandler(fsys fs.FS) http.Handler {
 // liveReplayChain both call it, so a live-view replay passes the same gates
 // as the GET it stands for.
 func responseGates(h http.Handler, a *App) http.Handler {
+	h = attachRowRefEdgeGate(h, a)
 	h = attachAsOf(h, a)
 	h = attachWorld(h, a)
 	if d, ok := a.acl.(*acl.Declarative); ok && d != nil {
 		h = attachACLRequest(h, d, a.jwtGate != nil)
 	}
 	return attachReadTime(h)
+}
+
+// attachRowRefEdgeGate attaches the relation affordance gate of a hand-made
+// relation write, so a rows cell cannot add or remove an edge a relation
+// PATCH would refuse (TKT-9KSM2MR).
+func attachRowRefEdgeGate(next http.Handler, a *App) http.Handler {
+	gate := copyEdgeGate{
+		affordances: func() affordanceService { return a.affordances },
+		visible:     a.visibleReader,
+	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(entitymanager.WithRowRefEdgeGate(r.Context(), gate)))
+	})
 }
 
 // attachReadTime stamps the request's read time on its context (see
@@ -804,13 +715,18 @@ func attachReadTime(next http.Handler) http.Handler {
 }
 
 // liveReplayChain is the handler a live-view replay runs through
-// (TKT-HJ5Z9Y): the v1 API routes on their own mux, so a replay cannot reach
-// the event stream, webhooks or the SPA, wrapped in responseGates. The
-// transport checks (host, origin, CSRF, request stats) are left out: they
-// judge the browser request, which the stream already passed, and do not
-// change a response body.
-func liveReplayChain(a *App) http.Handler {
+// (TKT-HJ5Z9Y): the v1 API routes and ui's API routes on their own mux, so
+// a replay cannot reach the event stream, webhooks or the SPA, wrapped in
+// responseGates. The transport checks (host, origin, CSRF, request stats)
+// are left out: they judge the browser request, which the stream already
+// passed, and do not change a response body.
+//
+// Nil: ui accepted — a headless router replays only the v1 routes.
+func liveReplayChain(a *App, ui UI) http.Handler {
 	api := http.NewServeMux()
 	a.registerAPIV1Routes(api)
+	if ui != nil {
+		ui.MountAPI(api)
+	}
 	return responseGates(api, a)
 }

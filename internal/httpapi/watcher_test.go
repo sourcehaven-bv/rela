@@ -265,7 +265,7 @@ func TestEventBrokerConcurrency(t *testing.T) {
 // production: a config-path event triggers reloadConfig. Other
 // event paths are ignored — entity/relation changes are reconciled by
 // the store's own observer chain (see [App.StartWatching]), not via a
-// dataentry-level callback.
+// httpapi-level callback.
 func (a *App) simulateReload(events []fswatch.Event) {
 	configPath := a.paths.Root + "/" + ConfigFile
 	for _, e := range events {
