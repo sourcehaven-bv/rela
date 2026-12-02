@@ -17,7 +17,7 @@ paths:
   - "internal/dataentryconfig/nextaction.go"
   - "internal/cli/db*.go"
   - "internal/cli/kong.go"
-  - "cmd/rela-server/main.go"
+  - "pkg/relaserver/main.go"
 ---
 
 # Storage backends
