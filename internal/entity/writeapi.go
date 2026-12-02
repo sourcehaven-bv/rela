@@ -254,6 +254,37 @@ type Patch struct {
 	// WriteExternalRefs permits changing `external_ref` properties; see
 	// [CreateOptions.WriteExternalRefs].
 	WriteExternalRefs bool
+
+	// Rows changes single rows of rows properties, keyed by property name
+	// (TKT-U0M2FS1). The manager applies the ops, in order, to the value it
+	// reads for each attempt, so two patches that change different rows
+	// both land. A property named here may not also be named in Properties
+	// or MetaUnset.
+	Rows map[string][]RowOp
+}
+
+// RowOpKind names what a [RowOp] does.
+type RowOpKind string
+
+// The row operations.
+const (
+	// RowInsert adds Values as a new row before the row keyed Before, or at
+	// the end when Before is empty. Key is optional; the manager picks one.
+	RowInsert RowOpKind = "insert"
+	// RowUpdate merges Values into the row keyed Key. A nil value removes
+	// the cell; cells not named are kept.
+	RowUpdate RowOpKind = "update"
+	// RowRemove drops the row keyed Key.
+	RowRemove RowOpKind = "remove"
+)
+
+// RowOp is one change to one row of a rows property. Values never names the
+// reserved `key` cell; Key names the row.
+type RowOp struct {
+	Op     RowOpKind      `json:"op"`
+	Key    string         `json:"key,omitempty"`
+	Before string         `json:"before,omitempty"`
+	Values map[string]any `json:"values,omitempty"`
 }
 
 // IsEmpty reports whether the patch would change nothing: no property
@@ -261,7 +292,7 @@ type Patch struct {
 // no-op patch specially (skipping the write entirely) can check this
 // before dispatching.
 func (p Patch) IsEmpty() bool {
-	return len(p.Properties) == 0 && len(p.MetaUnset) == 0 && p.Content == nil
+	return len(p.Properties) == 0 && len(p.MetaUnset) == 0 && p.Content == nil && len(p.Rows) == 0
 }
 
 // Apply merges the patch into e, mutating it in place. Order is

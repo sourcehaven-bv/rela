@@ -309,9 +309,49 @@ of the section it was appended to, so every later delivery would land above it
 and the document would silently reshape itself.
 
 A value is not otherwise escaped: `**bold**` or a link in `{{body.note}}` renders
-as markdown. The producer is authenticated by the proxy and may send markdown on
-purpose. [Feed subscriptions](feed-subscriptions.md), whose source is untrusted,
-escape their text values instead.
+as markdown. The producer may send markdown on purpose. [Feed
+subscriptions](feed-subscriptions.md) escape their text values instead.
+
+### Sanitising
+
+Any caller that may reach the hook chooses its values, so rela sanitises every
+markdown body a hook fills: `create_if_missing.content` and each
+`append_section` block. After interpolation, rela renders the body to HTML,
+cleans it with an allowlist and converts it back to markdown. This removes:
+
+- images, such as a tracking pixel in `![](https://t.example/p.gif)`;
+- raw HTML, such as `<img>` or `<script>`. The text between inline tags such
+  as `<b>` is kept; an HTML block, such as a `<script>` element, is removed
+  whole;
+- the target of a link whose scheme is not `http`, `https` or `mailto`, such as
+  `javascript:` or `data:`. Relative links lose their target too. The link text
+  is kept.
+
+Headings, emphasis, lists, code, quotes, tables and `http`, `https` and
+`mailto` links are kept. The markdown can change form: a line wrap inside a
+paragraph becomes a space, and `*` lists may become `-` lists. Text that
+literally reads `&lt;` or `&gt;` comes back as `<` or `>`.
+
+The check runs on the whole body, not on each value, because a value can sit
+inside the template's own link syntax, as in `[report]({{body.url}})`. Your
+template is sanitised too: an image or raw HTML you write in `content:` is
+removed. Properties are not markdown and are not sanitised.
+
+Sanitising works on blocks, the parts of the body between blank lines. Its
+cost grows faster than the size of a block, so rela limits it:
+
+- a body over 32 KiB is escaped whole, so it shows as literal text;
+- a block is escaped on its own when it is over 4 KiB, when it cannot be
+  converted, or when its converted form is more than twice its size;
+- only the first 512 blocks are converted; the rest are escaped;
+- a body may hold at most 4096 table cells. A block with a line that holds
+  both `|` and `-` counts as its widest line's `|` count times its line
+  count, even inside a quote or list; other blocks count zero. A block that would go over this
+  limit is escaped.
+
+A reference definition, such as `[1]: https://example.org`, only applies to a
+link in the same block. A link that uses a definition from another block shows
+as literal text.
 
 ### Markdown fields
 
@@ -333,7 +373,8 @@ webhooks:
 A `markdown:` reference keeps its line breaks **only in
 `create_if_missing.content`**. The entity is new there, so its headings cannot
 forge a sibling of an existing section. NUL bytes are removed. Like every
-webhook value, it is not escaped; rela renders markdown without raw HTML.
+webhook value, it is not escaped, but it is [sanitised](#sanitising) with the
+rest of the body.
 
 The load fails when a `markdown:` reference is used anywhere else: a
 `create_if_missing:` property, `find.values`, a `find.match` key that reads the
@@ -351,7 +392,8 @@ trigger or a script later appends a section to an entity this hook created,
 it may land in a heading the producer wrote. Do not append to the type such a
 hook creates unless you accept that.
 
-The shape you write in `content:` is not touched. It is your document; a heading
+Apart from [sanitising](#sanitising), the shape you write in `content:` is not
+touched. It is your document; a heading
 level that collides with the surrounding structure is yours to get wrong, the
 same as any other line you put in a template.
 

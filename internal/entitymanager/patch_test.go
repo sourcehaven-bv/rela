@@ -40,6 +40,15 @@ entities:
         type: string
       notes:
         type: string
+      lines:
+        type: rows
+        rows:
+          max: 5
+          fields:
+            item:
+              type: string
+            qty:
+              type: integer
 relations:
   blocks:
     label: Blocks
