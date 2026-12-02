@@ -218,10 +218,10 @@ run on another origin, the proxy in front of rela has to answer CORS
 requests, and that origin must also be allowed with `--allowed-origin`.
 
 The Origin allowlist keeps other websites out. A script that sends no
-`Origin`, no cookie and no `Sec-Fetch-Site` header may skip it on the entity
-and relation paths, `_schema`, `_openapi.json`, `_events`, `_me`, `_inbox`
-and `_action`. Other paths, such as
-`_search`, need an `Origin` header with an allowed origin. See
+`Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site` header may skip it
+on some paths only, such as the entity and relation paths, `_schema` and
+`_events`. Other paths, such as `_search`, need an `Origin` header with an
+allowed origin. The full list of paths is in
 [Calling the API from scripts](server-security.md#calling-the-api-from-curl-scripts-or-non-browser-clients).
 
 ## Keep the types current
