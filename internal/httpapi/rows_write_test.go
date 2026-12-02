@@ -102,3 +102,43 @@ func TestRowsPatchPointers(t *testing.T) {
 		})
 	}
 }
+
+func TestRowsPatchOps(t *testing.T) {
+	app := newRowsTestApp(t)
+	if rec := patchRows(t, app, `{"rows":{"lines":[{"op":"insert","key":"a","values":{"item":"x"}}]}}`); rec.Code != http.StatusOK {
+		t.Fatalf("insert: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := patchRows(t, app, `{"rows":{"lines":[{"op":"update","key":"a","values":{"qty":3}}]}}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("update: %d %s", rec.Code, rec.Body.String())
+	}
+	var body struct {
+		Properties struct {
+			Lines []map[string]any `json:"lines"`
+		} `json:"properties"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatal(err)
+	}
+	if len(body.Properties.Lines) != 1 || body.Properties.Lines[0]["key"] != "a" ||
+		body.Properties.Lines[0]["qty"] != float64(3) || body.Properties.Lines[0]["item"] != "x" {
+
+		t.Fatalf("lines = %v", body.Properties.Lines)
+	}
+	rec = patchRows(t, app, `{"rows":{"lines":[{"op":"remove","key":"nope"}]}}`)
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "invalid_row_op") {
+		t.Fatalf("missing key: %d %s", rec.Code, rec.Body.String())
+	}
+}
+
+func TestRowsPatchOpsIfMatchStale(t *testing.T) {
+	app := newRowsTestApp(t)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/orders/ORD-1",
+		strings.NewReader(`{"rows":{"lines":[{"op":"insert","values":{"item":"x"}}]}}`))
+	req.Header.Set("If-Match", `"stale"`)
+	rec := httptest.NewRecorder()
+	app.write.handleV1UpdateEntity(rec, req, "order", "orders", "ORD-1")
+	if rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("stale If-Match on a rows-only patch: %d %s", rec.Code, rec.Body.String())
+	}
+}

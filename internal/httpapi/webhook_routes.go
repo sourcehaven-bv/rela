@@ -340,6 +340,10 @@ func (p webhookPayload) Kind(ref string) ingest.ValueKind {
 	return ingest.ValueRaw
 }
 
+// SanitizeBody implements ingest.Source. Any caller of the hook chooses its
+// values, so every body it fills is sanitized after interpolation.
+func (webhookPayload) SanitizeBody() bool { return true }
+
 // markdownRefs turns a hook's markdown: list into a set.
 func markdownRefs(refs []string) map[string]bool {
 	out := make(map[string]bool, len(refs))

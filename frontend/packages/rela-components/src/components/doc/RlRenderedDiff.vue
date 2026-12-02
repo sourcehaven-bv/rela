@@ -123,6 +123,7 @@ function step(delta: number) {
   opacity: 0.85;
 }
 .rl-rd__block[data-op='change'] {
+  border-left-color: var(--rl-color-status-amber, #e0a100);
   background: color-mix(in srgb, var(--rl-color-status-amber, #e0a100) 9%, transparent);
 }
 .rl-rd__block--current {
@@ -176,6 +177,34 @@ function step(delta: number) {
   text-decoration: line-through;
   border-radius: 2px;
   padding: 0 2px;
+}
+.rl-rd__block :deep(li[data-op]),
+.rl-rd__block :deep(tr[data-op]) {
+  border-radius: var(--rl-radius-sm, 4px);
+}
+.rl-rd__block :deep(li[data-op='add']),
+.rl-rd__block :deep(tr[data-op='add']) {
+  background: var(--rl-color-success-bg, #e8f8ee);
+}
+.rl-rd__block :deep(li[data-op='del']),
+.rl-rd__block :deep(tr[data-op='del']) {
+  background: var(--rl-color-danger-bg, #fdecec);
+  text-decoration: line-through;
+}
+.rl-rd__block :deep(li:has(> input[type='checkbox'])),
+.rl-rd__block :deep(li:has(> ins > input[type='checkbox'])),
+.rl-rd__block :deep(li:has(> del > input[type='checkbox'])) {
+  list-style: none;
+}
+.rl-rd__block :deep([data-moved])::after,
+.rl-rd__block :deep(.rl-rd__moved)::after {
+  content: '⇅';
+  margin-left: var(--rl-space-1, 4px);
+  color: var(--rl-color-text-muted, #6b7280);
+}
+.rl-rd__block :deep(.rl-rd__fmt) {
+  text-decoration: underline dotted var(--rl-color-status-amber, #e0a100) 2px;
+  text-underline-offset: 3px;
 }
 .rl-rd__fold {
   display: block;

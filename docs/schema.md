@@ -1426,7 +1426,7 @@ entities:
 - `rows.max` is the most rows the value may hold, from 1 to 1000.
 - `rows.fields` declares 1 to 50 fields. A field follows the record field
   rules: a scalar type or an enum, not a list, file, computed or roll-up. The
-  field name `key` is reserved.
+  field name `key` is reserved for the row key.
 - A rows property takes only `label`, `description`, `required` and `rows`.
   It is only valid on entity types, not on relations.
 
@@ -1443,6 +1443,42 @@ value.
 A finding about one row carries a JSON pointer to it in the error `source`
 or warning `path`: `/properties/lines/1` for the second row, and
 `/properties/lines/1/unit` for one of its cells. The index starts at 0.
+
+#### Row keys and row operations
+
+Each row can carry a `key`: 1 to 64 letters, digits, `-` or `_`, unique within
+the value. A write that changes a rows value gives every row without a key a
+new one, so a row keeps its key when other rows are added, moved or removed. A
+value that a write leaves unchanged keeps its rows as stored. A bad or repeated
+key is refused like any other structure error.
+
+A `PATCH` can change single rows instead of sending the whole list. Name the
+property under `rows` and give a list of operations, applied in order:
+
+```json
+{"rows": {"lines": [
+  {"op": "insert", "values": {"item": "flour", "qty": 200}},
+  {"op": "insert", "key": "eggs", "before": "r4k2...", "values": {"item": "egg"}},
+  {"op": "update", "key": "eggs", "values": {"qty": 2, "unit": null}},
+  {"op": "remove", "key": "r7m1..."}
+]}}
+```
+
+- `insert` adds a row at the end, or before the row keyed `before`. `key` is
+  optional.
+- `update` changes the named cells of the row keyed `key`; `null` clears a
+  cell. Other cells stay as they are.
+- `remove` drops the row keyed `key`.
+- `values` never names `key`. A property named under `rows` cannot also be
+  set or unset in the same request.
+
+The operations apply to the value stored when the write lands, so two people
+who change different rows at the same time both keep their change. Two updates
+of the same row keep the last value of each cell. An operation on a key that
+no row has, for example one another writer just removed, is refused with
+`422 invalid_row_op`; read the entity again and retry. Add `If-Match` to
+refuse the write when anything changed since you read it. The result must
+still pass every rule above, including `max`.
 
 The data-entry app edits rows as a table. Each cell uses the input of its
 field type. You can add a row up to `max`, remove a row and move a row up or
