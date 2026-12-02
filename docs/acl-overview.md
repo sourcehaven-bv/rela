@@ -282,10 +282,12 @@ Every meta field stays writable for a global role that holds `update` on the
 source entity's type and either has no `relations:` block for it or has a grant
 for that relation type without a `fields:` list. A global role whose
 `relations:` block does not list the relation type counts too. A grant whose
-`when:` fails does not count, and neither does a role conferred on the row by a
-role relation. The order properties (`_order_out`, `_order_in`) are positions,
-not content: they stay writable unless a `fields:` list names them. Once a list
-names one, a position move needs that grant for the source of every edge it
+`when:` fails does not count. A role conferred on the row by a role relation
+does not count when it names no grant for the relation type; its own passing
+grant still counts, including the meta fields it lists (BUG-J788RRX). The
+order properties (`_order_out`, `_order_in`) are positions, not content:
+they stay writable unless a `fields:` list names them. Once a list names one,
+a position move needs that grant for the source of every edge it
 rewrites. On the incoming side that includes other sources' edges. When a later
 renumber would rewrite an edge whose source lacks the grant, the renumber is
 skipped. The rule applies to the data-entry API and to MCP on rela-server.
@@ -331,11 +333,15 @@ roles:
 
 A principal who is both `editor` and `triager` may add and remove `blocks`
 edges: the editor's grants cover them, and the triager's block cannot take
-that away.
+that away. The rule that a role conferred on the row does not count applies
+only to a conferred role that names no grant for the relation type. A
+conferred role whose own grant for the type passes still counts for create,
+remove and the meta fields it lists (BUG-J788RRX).
 
 > **Changed:** earlier versions let the `triager` block above stop the editor
-> from adding `blocks` edges. They also let a role conferred on the row make a
-> meta field writable that a global role's `fields:` list left out.
+> from adding `blocks` edges. They also let a role conferred on the row that
+> names no grant for the relation type make a meta field writable that a
+> global role's `fields:` list left out.
 
 Face-qualified grants count only on their face: a role with
 `read: ["policy@published"]` and no `visible:` block shows every field of a
