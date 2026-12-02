@@ -574,6 +574,7 @@ func PurgeSoftDeleted(ctx context.Context, m *Manager, cutoff time.Time) (int, e
 			errs = append(errs, fmt.Errorf("purge %s: %w", me.ID, gErr))
 			continue
 		}
+		lineage := preDeleteLineage(ctx, m, me.ID, false)
 		var res *store.DeleteResult
 		pErr := auditTx(ctx, m.deps, false, func(txCtx context.Context, st store.Store) error {
 			view, ok := st.(store.SoftDeleteProvider)
@@ -603,7 +604,7 @@ func PurgeSoftDeleted(ctx context.Context, m *Manager, cutoff time.Time) (int, e
 			continue
 		}
 		purged++
-		recordPurge(purgeContext(ctx, me.DeletedBy), m, me.ID, res)
+		recordPurge(purgeContext(ctx, me.DeletedBy), m, me.ID, res, lineage)
 	}
 	return purged, errors.Join(errs...)
 }
@@ -619,7 +620,9 @@ func auditPurge(ctx context.Context, m *Manager, st store.Store, res *store.Dele
 
 // recordPurge writes the delete versions and alias notice for one purged
 // family. Its audit record was written with the purge ([auditPurge]).
-func recordPurge(ctx context.Context, m *Manager, id string, res *store.DeleteResult) {
+func recordPurge(
+	ctx context.Context, m *Manager, id string, res *store.DeleteResult, lineage map[entity.RelationKey]int64,
+) {
 	if len(res.DeletedEntities) == 0 {
 		return
 	}
@@ -631,7 +634,7 @@ func recordPurge(ctx context.Context, m *Manager, id string, res *store.DeleteRe
 	notifyPurged(ctx, m.deps.AliasRewriter, id)
 	cascadeTB := "cascade:delete-entity:" + id
 	for _, rel := range res.DeletedRelations {
-		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", cascadeTB)
+		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
 	}
 }
 

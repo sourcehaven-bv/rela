@@ -295,7 +295,9 @@ func auditOwnedDeletes(ctx context.Context, m *Manager, tx store.Store, owner st
 // recordOwnedDeletes writes the versions of owned entities deleted with
 // owner and notifies the aliases, after the transaction committed. The
 // versions carry the owner-delete label, as the audit records do.
-func recordOwnedDeletes(ctx context.Context, m *Manager, owner string, owned []ownedDeletion) {
+func recordOwnedDeletes(
+	ctx context.Context, m *Manager, owner string, owned []ownedDeletion, lineage map[entity.RelationKey]int64,
+) {
 	tb := ownerDeleteTrigger(owner)
 	ownedCtx := audit.WithTriggeredBy(ctx, tb)
 	// An edge between two owned entities is in both captures.
@@ -310,7 +312,7 @@ func recordOwnedDeletes(ctx context.Context, m *Manager, owner string, owned []o
 		for _, rel := range append(append([]*entity.Relation{}, o.capture.incoming...), o.capture.outgoing...) {
 			if k := relationKey(rel); !versioned[k] {
 				versioned[k] = true
-				m.recordRelationVersion(ownedCtx, store.VersionOpDelete, rel, 0, "", "", tb)
+				m.recordRelationVersion(ownedCtx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", tb)
 			}
 		}
 		m.notifyAliasesOfDelete(ctx, o.id)
