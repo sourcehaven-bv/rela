@@ -286,8 +286,8 @@ for that relation type without a `fields:` list. A global role whose
 does not count when it names no grant for the relation type; its own passing
 grant still counts, including the meta fields it lists (BUG-J788RRX). The
 order properties (`_order_out`, `_order_in`) are positions, not content:
-they stay writable unless a `fields:` list names them. Once a list names one, a position move needs that grant for the source of every
-edge it
+they stay writable unless a `fields:` list names them. Once a list names one,
+a position move needs that grant for the source of every edge it
 rewrites. On the incoming side that includes other sources' edges. When a later
 renumber would rewrite an edge whose source lacks the grant, the renumber is
 skipped. The rule applies to the data-entry API and to MCP on rela-server.
