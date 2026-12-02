@@ -1,6 +1,7 @@
 package ingest
 
 import (
+	"regexp"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/htmlmd"
@@ -16,10 +17,17 @@ const MaxSanitizeChunk = 4 << 10
 // call to MaxSanitizeBody/MaxSanitizeChunk chunk conversions.
 const MaxSanitizeBody = 32 << 10
 
-// MaxSanitizeCells bounds the table cells in one chunk, estimated as its
-// widest line's "|" count times its line count. A GFM table pads every row
-// to the header's width, so a wide header over many short rows costs and
-// outputs far more than its size suggests.
+// MaxSanitizeChunks is the most chunks [SanitizeMarkdown] converts in one
+// body. Each conversion has a fixed cost, so thousands of one-line chunks
+// cost more than one large chunk; the chunks after this many are escaped.
+const MaxSanitizeChunks = 512
+
+// MaxSanitizeCells bounds the estimated table cells in one body, summed over
+// its converted chunks. A chunk with a GFM delimiter row is estimated as its
+// widest line's "|" count times its line count; one without holds no table
+// and counts zero. A GFM table pads every row to the header's width, so a wide
+// header over many short rows costs and outputs far more than its size
+// suggests. A chunk that would take the sum over the limit is escaped.
 const MaxSanitizeCells = 4096
 
 // SanitizeMarkdown returns md without images, raw HTML and links whose
@@ -31,15 +39,23 @@ const MaxSanitizeCells = 4096
 //
 // It fails closed: a body over [MaxSanitizeBody] is escaped whole with
 // [EscapeMarkdown]. A chunk is escaped on its own when it is over
-// [MaxSanitizeChunk] or [MaxSanitizeCells], when htmlmd refuses it, or when
-// its output is more than twice its size.
+// [MaxSanitizeChunk], when it comes after [MaxSanitizeChunks] others or would
+// take the body over [MaxSanitizeCells],
+// when htmlmd refuses it, or when its output is more than twice its size.
 func SanitizeMarkdown(md string) string {
 	if len(md) > MaxSanitizeBody {
 		return EscapeMarkdown(md)
 	}
 	chunks := splitBlocks(md)
 	out := make([]string, 0, len(chunks))
-	for _, c := range chunks {
+	cells := 0
+	for i, c := range chunks {
+		n := tableCells(c)
+		if i >= MaxSanitizeChunks || cells+n > MaxSanitizeCells {
+			out = append(out, EscapeMarkdown(strings.TrimSpace(c)))
+			continue
+		}
+		cells += n
 		if s := sanitizeChunk(c); s != "" {
 			out = append(out, s)
 		}
@@ -48,7 +64,7 @@ func SanitizeMarkdown(md string) string {
 }
 
 func sanitizeChunk(md string) string {
-	if len(md) > MaxSanitizeChunk || tableCells(md) > MaxSanitizeCells {
+	if len(md) > MaxSanitizeChunk {
 		return EscapeMarkdown(strings.TrimSpace(md))
 	}
 	h, _, err := htmlmd.ToHTML(md)
@@ -62,9 +78,15 @@ func sanitizeChunk(md string) string {
 	return out
 }
 
-// tableCells estimates the table cells in md: the widest line's "|" count
-// times the number of lines.
+// delimiterRow matches a GFM table delimiter row, such as "|---|:-:|".
+var delimiterRow = regexp.MustCompile(`(?m)^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
+
+// tableCells estimates the table cells in md: zero without a delimiter row,
+// else the widest line's "|" count times the number of lines.
 func tableCells(md string) int {
+	if !delimiterRow.MatchString(md) {
+		return 0
+	}
 	lines, widest := 0, 0
 	for line := range strings.SplitSeq(md, "\n") {
 		lines++

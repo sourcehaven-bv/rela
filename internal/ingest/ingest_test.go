@@ -657,17 +657,38 @@ func TestSanitizeMarkdown_FailsClosed(t *testing.T) {
 }
 
 func TestSanitizeMarkdown_HostileInputIsBounded(t *testing.T) {
-	for _, p := range []string{"[", "![", "> ", "*a_ ", "<"} {
+	for _, p := range []string{"[", "![", "> ", "*a_ ", "<", "- "} {
 		t.Run(p, func(t *testing.T) {
 			chunk := strings.Repeat(p, MaxSanitizeChunk/len(p))
 			n := MaxSanitizeBody / (len(chunk) + 2)
 			in := strings.Repeat(chunk+"\n\n", n)
 			start := time.Now()
 			SanitizeMarkdown(in)
-			if d := time.Since(start); d > 5*time.Second {
+			if d := time.Since(start); d > sanitizeTimeLimit {
 				t.Errorf("%d bytes of %q took %v", len(in), p, d)
 			}
 		})
+	}
+}
+
+func TestSanitizeMarkdown_ManyChunksAreBounded(t *testing.T) {
+	in := strings.Repeat("a\n\n", MaxSanitizeBody/3)
+	start := time.Now()
+	out := SanitizeMarkdown(in)
+	if d := time.Since(start); d > sanitizeTimeLimit {
+		t.Errorf("%d chunks took %v", MaxSanitizeBody/3, d)
+	}
+	if got := strings.Count(out, "a"); got != MaxSanitizeBody/3 {
+		t.Errorf("kept %d of %d chunks", got, MaxSanitizeBody/3)
+	}
+}
+
+func TestSanitizeMarkdown_PipesOutsideTablesAreFree(t *testing.T) {
+	code := "```\n" + strings.Repeat("a | b | c | d | e | f | g | h | i | j\n", 100) + "```"
+	table := "| a | b |\n|---|---|\n| 1 | 2 |"
+	in := code + "\n\n" + code + "\n\n" + table
+	if got := SanitizeMarkdown(in); !strings.HasSuffix(got, table) {
+		t.Errorf("table after code blocks escaped: %q", got[max(0, len(got)-80):])
 	}
 }
 
@@ -677,13 +698,15 @@ func TestSanitizeMarkdown_WideTablesAreBounded(t *testing.T) {
 			strings.Repeat("x\n", 100)},
 		{"wide header alone", "|" + strings.Repeat("a|", 1000) + "\n|" + strings.Repeat("-|", 1000)},
 		{"many narrow rows", "|a|b|\n|-|-|\n" + strings.Repeat("|x|y|\n", 600)},
+		{"many small tables", "|" + strings.Repeat("a|", 20) + "\n|" + strings.Repeat("-|", 20) + "\n" +
+			strings.Repeat("|"+strings.Repeat("x|", 20)+"\n", 6)},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			in := strings.Repeat(tc.chunk+"\n\n", MaxSanitizeBody/(len(tc.chunk)+2))
 			start := time.Now()
 			out := SanitizeMarkdown(in)
-			if d := time.Since(start); d > 5*time.Second {
+			if d := time.Since(start); d > sanitizeTimeLimit {
 				t.Errorf("%d bytes took %v", len(in), d)
 			}
 			if len(out) > 2*len(in) {
@@ -697,6 +720,24 @@ func TestSanitizeMarkdown_SmallTableKept(t *testing.T) {
 	in := "| a | b |\n|---|---|\n| 1 | 2 |"
 	if got := SanitizeMarkdown(in); got != in {
 		t.Errorf("got %q", got)
+	}
+}
+
+func TestSanitizeMarkdown_CellBudgetIsPerBody(t *testing.T) {
+	table := "|a|b|\n|-|-|\n" + strings.Repeat("|x|y|\n", 330)
+	n := tableCells(table)
+	kept := MaxSanitizeCells / n
+	if kept < 2 || len(table) > MaxSanitizeChunk {
+		t.Fatalf("fixture has %d cells in %d bytes", n, len(table))
+	}
+	got := strings.Split(SanitizeMarkdown(strings.Repeat(table+"\n\n", kept+1)), "\n\n")
+	if len(got) != kept+1 {
+		t.Fatalf("got %d blocks, want %d", len(got), kept+1)
+	}
+	for i, b := range got {
+		if escaped := b == EscapeMarkdown(strings.TrimSpace(table)); escaped != (i == kept) {
+			t.Errorf("table %d: escaped=%v", i, escaped)
+		}
 	}
 }
 
