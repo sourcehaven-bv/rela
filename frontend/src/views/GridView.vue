@@ -69,7 +69,15 @@ const newRowKey = ref('')
 
 const drafts = ref<Record<string, string>>({})
 const cellState = ref<
-  Record<string, { status: 'saving' | 'error' | 'conflict'; message?: string; theirs?: string }>
+  Record<
+    string,
+    {
+      status: 'saving' | 'error' | 'conflict'
+      message?: string
+      theirs?: string
+      conflicted?: boolean
+    }
+  >
 >({})
 
 const days = computed(() => weekDays(monday.value))
@@ -245,12 +253,17 @@ function markConflict(k: string, theirs: string) {
   }
 }
 
-/** A cell in conflict saves only on an explicit Enter (`overwrite`). */
+/**
+ * A cell in conflict saves only on an explicit Enter (`overwrite`), until a
+ * save succeeds: a failed Enter keeps the cell marked `conflicted`.
+ */
 async function saveCell(rowKey: string, date: string, own: string, overwrite: boolean) {
   const cfg = config.value
   const k = cellKey(rowKey, date)
   if (!cfg || truncated.value || !(k in drafts.value)) return
-  if (cellState.value[k]?.status === 'conflict' && !overwrite) return
+  const prev = cellState.value[k]
+  const conflicted = prev?.status === 'conflict' || !!prev?.conflicted
+  if (conflicted && !overwrite) return
   const typed = drafts.value[k]
   const plan = planEdit(cellAt(rowKey, date), typed)
   if (plan.op === 'none') {
@@ -261,10 +274,11 @@ async function saveCell(rowKey: string, date: string, own: string, overwrite: bo
     cellState.value[k] = {
       status: 'error',
       message: t(plan.reason === 'several' ? 'grid.blocked.several' : 'grid.blocked.invalid'),
+      conflicted,
     }
     return
   }
-  cellState.value[k] = { status: 'saving' }
+  cellState.value[k] = { status: 'saving', conflicted }
   try {
     if (plan.op === 'append') {
       const theirs = await rereadCell(rowKey, date, own)
@@ -291,13 +305,13 @@ async function saveCell(rowKey: string, date: string, own: string, overwrite: bo
     delete cellState.value[k]
   } catch (e) {
     if (!(e instanceof ApiError && e.status === 409)) {
-      cellState.value[k] = { status: 'error', message: getErrorMessage(e) }
+      cellState.value[k] = { status: 'error', message: getErrorMessage(e), conflicted }
       return
     }
     try {
       markConflict(k, (await rereadCell(rowKey, date, own)) || '0')
     } catch (e2) {
-      cellState.value[k] = { status: 'error', message: getErrorMessage(e2) }
+      cellState.value[k] = { status: 'error', message: getErrorMessage(e2), conflicted }
     }
   }
 }
