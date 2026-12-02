@@ -5,7 +5,9 @@ title: Auto-approve Dependabot PRs
 kind: chore
 priority: medium
 effort: xs
-status: ready
+started: "2026-12-02"
+completed: "2026-12-02"
+status: done
 ---
 
 ## Description
