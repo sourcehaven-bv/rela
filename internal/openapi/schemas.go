@@ -249,6 +249,10 @@ func (g *Generator) buildUpdateEntitySchema(typeName string, def metamodel.Entit
 		Description: "Property names to remove from the entity",
 	}
 
+	if rows := rowOpsSchema(def); rows != nil {
+		props["rows"] = rows
+	}
+
 	// Content
 	props["content"] = &Schema{
 		Type:        "string",
@@ -587,6 +591,8 @@ func (g *Generator) rowsSchema(prop metamodel.PropertyDef) *Schema {
 	if prop.Rows == nil {
 		return &Schema{Type: "array", Items: row}
 	}
+	row.Properties[metamodel.RowKeyField] = &Schema{Type: "string",
+		Description: "Stable row key: 1 to 64 of A-Z, a-z, 0-9, - and _; assigned when absent"}
 	for _, name := range prop.Rows.FieldNames() {
 		fd := prop.Rows.Fields[name]
 		row.Properties[name] = g.propertyToSchema(fd)
@@ -596,4 +602,30 @@ func (g *Generator) rowsSchema(prop metamodel.PropertyDef) *Schema {
 	}
 	return &Schema{Type: "array", Items: row,
 		Description: fmt.Sprintf("At most %d rows", prop.Rows.Max)}
+}
+
+// rowOpsSchema describes the `rows` member of an update: row operations per
+// rows property (TKT-U0M2FS1). It is nil when the type has no rows property.
+func rowOpsSchema(def metamodel.EntityDef) *Schema {
+	op := &Schema{
+		Type: "object",
+		Properties: map[string]*Schema{
+			"op":     {Type: "string", Enum: []string{"insert", "update", "remove"}},
+			"key":    {Type: "string"},
+			"before": {Type: "string", Description: "insert: the key of the row to insert before"},
+			"values": {Type: "object", Description: "insert/update: cell values; null clears a cell; never names key"},
+		},
+		Required: []string{"op"},
+	}
+	out := &Schema{Type: "object", Properties: map[string]*Schema{},
+		Description: "Row operations per rows property, applied in order to the stored value"}
+	for name, pd := range def.Properties {
+		if pd.Type == metamodel.PropertyTypeRows {
+			out.Properties[name] = ArraySchema(op)
+		}
+	}
+	if len(out.Properties) == 0 {
+		return nil
+	}
+	return out
 }
