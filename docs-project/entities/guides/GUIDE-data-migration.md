@@ -261,8 +261,10 @@ When it runs, each step of a split:
   every count is what the step would do on apply.
 
 Two things to keep in mind when you write the file. Put the split before
-any `rename_property` or `map_values` of a property its `where:` names; the
-file is refused otherwise, because apply would select other rows than the
+any step that may change a property its `where:` names: `rename_property`
+(from or to it), `map_values`, `set_default`, `drop_property`, `convert`, a
+`lua` or `recompute_computed` step on the type, or an unfiltered
+`rename_entity_type` into it. The file is refused otherwise, because apply would select other rows than the
 dry run. And a later step that names the old type,
 such as `map_values` or `set_default`, sees only the entities the split left
 there.
