@@ -28,9 +28,33 @@ const RowsMaxLimit = 1000
 // RowsFieldLimit is the most fields a rows property may declare.
 const RowsFieldLimit = 50
 
-// rowsReservedFields are field names kept for later row features: `key` for
-// stable row keys.
-var rowsReservedFields = []string{"key"}
+// RowKeyField is the reserved cell that holds a row's stable key
+// (TKT-U0M2FS1). It is never declared in `rows.fields`, so it is not a cell
+// for roll-ups, filters or the form grid. A key is optional on a stored row;
+// the write path gives a keyless row one when it changes the value.
+const RowKeyField = "key"
+
+// RowKeyMaxLen is the longest row key.
+const RowKeyMaxLen = 64
+
+// rowsReservedFields are field names a rows declaration may not use.
+var rowsReservedFields = []string{RowKeyField}
+
+// ValidRowKey reports whether k is a well-formed row key: 1 to
+// [RowKeyMaxLen] characters from [A-Za-z0-9_-]. It is an allowlist, so a key
+// cannot carry markup or path characters into exports or the UI.
+func ValidRowKey(k string) bool {
+	if k == "" || len(k) > RowKeyMaxLen {
+		return false
+	}
+	for _, c := range k {
+		ok := c == '_' || c == '-' || (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9')
+		if !ok {
+			return false
+		}
+	}
+	return true
+}
 
 // RowsDef is the `rows:` block of a property of type rows.
 type RowsDef struct {
@@ -117,17 +141,10 @@ func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val 
 	if len(rows) > propDef.Rows.Max {
 		return shape(0, "", "Too many rows (at most %d allowed)", propDef.Rows.Max)
 	}
+	keys := make(map[string]bool, len(rows))
 	for i, row := range rows {
-		if row == nil {
-			return shape(i+1, "", "Row %d must be an object with text field names", i+1)
-		}
-		for _, name := range sortedKeys(row) {
-			if _, declared := propDef.Rows.Fields[name]; !declared {
-				return shape(i+1, "", "Row %d has an unknown field %q", i+1, name)
-			}
-			if !isScalarCell(row[name]) {
-				return shape(i+1, name, "Row %d field %q must be a single value", i+1, name)
-			}
+		if field, msg := rowShapeProblem(row, propDef.Rows, keys); msg != "" {
+			return shape(i+1, field, "Row %d %s", i+1, msg)
 		}
 	}
 	for i, row := range rows {
@@ -149,6 +166,47 @@ func (v Validator) validateRowsValue(propName string, propDef *PropertyDef, val 
 		}
 	}
 	return nil
+}
+
+// rowShapeProblem returns the field and the problem with one row's
+// structure, or "" when it has none.
+func rowShapeProblem(row map[string]any, def *RowsDef, keys map[string]bool) (field, msg string) {
+	if row == nil {
+		return "", "must be an object with text field names"
+	}
+	if msg := checkRowKey(row, keys); msg != "" {
+		return RowKeyField, msg
+	}
+	for _, name := range sortedKeys(row) {
+		if name == RowKeyField {
+			continue
+		}
+		if _, declared := def.Fields[name]; !declared {
+			return "", fmt.Sprintf("has an unknown field %q", name)
+		}
+		if !isScalarCell(row[name]) {
+			return name, fmt.Sprintf("field %q must be a single value", name)
+		}
+	}
+	return "", ""
+}
+
+// checkRowKey checks row's key cell, if any, against the keys seen so far
+// and records it. It returns what is wrong, or "".
+func checkRowKey(row map[string]any, seen map[string]bool) string {
+	raw, has := row[RowKeyField]
+	if !has {
+		return ""
+	}
+	k, isText := raw.(string)
+	if !isText || !ValidRowKey(k) {
+		return fmt.Sprintf("key must be 1 to %d letters, digits, '-' or '_'", RowKeyMaxLen)
+	}
+	if seen[k] {
+		return fmt.Sprintf("repeats key %q", k)
+	}
+	seen[k] = true
+	return ""
 }
 
 // RowsOf returns the rows of a rows value. A row that is not an object with
