@@ -20,7 +20,7 @@ server) imports only these, the standard library and third-party modules.
 | `pkg/apiwire/v1` | JSON wire DTOs of `/api/v1` (`Entity`, `Config`, `AppConfig`, `QuickEntry`, ...). | `internal/apiwire/v1`, moved verbatim. |
 | `pkg/uihost` | The UI seam: `UI` interface, `Host` struct, `Builder`, `APIRoute`, `Appearance` reads and writes, `Snapshot` (config plus a `SchemaSummary` DTO of type, property and relation names and enum values), `WriteJSON`, `WriteJSONError`, `WriteV1Error`, limits, sentinel errors, `ProjectFiles` (consumer-side, Open and Stat only). | The types now in `internal/httpapi/router.go`, `uihost.go`, the JSON writers, and the settings type list now built from `*metamodel.Metamodel` in dataentry. |
 | `pkg/uihost/uiconf` | data-entry.yaml data the UI reads: `Config`, `AppConfig`, `AccountConfig`, `PaletteConfig`, `UserDefaults`, `ThemeManifest`, the UI validator registration and its helpers, account and theme validators, limits. | `internal/dataentryconfig`, as type aliases and wrapper functions. |
-| `pkg/relaapp` | `Open(ctx, dir, ...Option) (*Project, error)` for a networked server, and `OpenLocal(ctx, dir, ...LocalOption) (*LocalProject, error)` for an in-process single-user host. `Project`: `Handler(ui ...uihost.Option) (http.Handler, error)`, `Start(ctx) <-chan struct{}`, `NeedsSetup() bool`, `Schema() uihost.SchemaSummary`, `Root()`, `Name()`, `Close() error`. `LocalProject` adds `Notices(ctx, func(Notice))` and `Settings() *Settings`. | `appbuild`, `httpapi`, `dataentrywire`, `scheduler`, `desktopnotify`, the desktop wiring in `cmd/rela-desktop/main.go`. |
+| `pkg/relaapp` | `Open(ctx, dir, ...Option) (*Project, error)` for a networked server, and `OpenLocal(ctx, dir, ...LocalOption) (*LocalProject, error)` for an in-process single-user host. `Project`: `Handler(ui uihost.Builder) (http.Handler, error)`, `Start(ctx) <-chan struct{}`, `NeedsSetup() bool`, `Schema() uihost.SchemaSummary`, `Root()`, `Name()`, `Close() error`. `LocalProject` adds `Notices(ctx, func(Notice))` and `Settings() *Settings`. | `appbuild`, `httpapi`, `dataentrywire`, `scheduler`, `desktopnotify`, the desktop wiring in `cmd/rela-desktop/main.go`. |
 | `pkg/relaapp/document` | sqlite document and database actions on a closed project: `Create`, `ImportConfig`, `ExportConfig`, `ImportData`, `ExportData`, each returning a `Report` DTO and taking the exclusive lock itself. | `appbuild` document helpers, `fsimport`. |
 | `pkg/relaserver` | `Main(ctx, args []string, ...Option) int` with `WithUI(uihost.Builder)`. | `cmd/rela-server` (its `package main` becomes a thin caller). |
 
@@ -75,12 +75,12 @@ without a principal is refused with 401 and its handler never runs;
 - UI asset routes (`UI.Mount`: `/static/` and `/_custom/`) and the `/` shell sit on the outer mux.
 They are NOT behind the JWT gate or the ACL; the JWT gate and the ACL request
 cover `/api/` paths only. The Host allowlist (DNS-rebinding guard, on a loopback
-bind) still applies to them; the Origin check does not, because it covers `/api/`
-only. This is acceptable because they serve no entity data: `/static/` is the
-built SPA, and `/_custom/` serves operator files from `custom/`, which are
-configuration and not a secret (AGENTS.md). `/_custom/` refuses names with a dot
-segment and reads through the rooted filesystem. This is the same exposure as
-before the UI moved out of httpapi.
+bind) still applies to them; the Origin check does not, because it covers
+`/api/` only. This is acceptable because they serve no entity data: `/static/`
+is the built SPA, and `/_custom/` serves operator files from `custom/`, which
+are configuration and not a secret (AGENTS.md). `/_custom/` refuses names with a
+dot segment and reads through the rooted filesystem. This is the same exposure
+as before the UI moved out of httpapi.
 - Local behaviour is structural, not an option on a networked server. Ungated commands and the
 local fallback principal (`principal.SystemUser()`, tool desktop;
 `$RELA_DATAENTRY_USER` keeps precedence) exist only on `OpenLocal`. `OpenLocal`
@@ -94,7 +94,8 @@ a secret value, and are never mounted on an HTTP route by rela.
 the closures rela builds. `Host.Files` stays confined to the project's `custom/`
 directory and theme assets through the rooted filesystem; `.rela/` is not
 reachable. `TestCustomFiles_RootedAtCustom` refuses traversal, absolute and dot
-names; `TestCustomFiles_RefusesEscapingSymlink` refuses a symlink out of the project.
+names; `TestCustomFiles_RefusesEscapingSymlink` refuses a symlink out of the
+project.
 - `Host.InternalError` (rela's writer) answers a 500 with a fixed message; the cause goes to the server log, never to the client. Identity faults stay 401 through rela's ACL middleware.
 - `uihost.SchemaSummary` carries metamodel names and enum values only. Per AGENTS.md the
 configuration is not a secret, so the DTO needs no per-principal filtering.
@@ -107,7 +108,8 @@ Aliases: `apiwire/v1.Warning = entity.Warning`, the `apiwire/v1` types that name
 `DefaultOverride`, `ThemeManifest`, `UISection` from `dataentryconfig`. `uiconf`
 also exports `RegisterUIValidator`, `UnknownKeysIn`, `UnknownKeysInList`,
 `ValidAccountLink`, `ValidContactEmail`, `ValidateThemeManifest`, the account
-limits and `ConfigFile`; `uihost` exports `PermSettingsEdit` (its own string, pinned to `acl.PermSettingsEdit` by `TestUIHost_PermSettingsEditMatchesACL`). An
+limits and `ConfigFile`; `uihost` exports `PermSettingsEdit` (its own string,
+pinned to `acl.PermSettingsEdit` by `TestUIHost_PermSettingsEditMatchesACL`). An
 alias is legal across modules and keeps one definition, so the YAML parser and
 the UI cannot drift. These aliases are pure data (exported fields, no methods
 that reach a store). Phase 6 may replace them with owned types; doing so is a
