@@ -16,10 +16,17 @@ const MaxSanitizeChunk = 4 << 10
 // call to MaxSanitizeBody/MaxSanitizeChunk chunk conversions.
 const MaxSanitizeBody = 32 << 10
 
-// MaxSanitizeCells bounds the table cells in one chunk, estimated as its
-// widest line's "|" count times its line count. A GFM table pads every row
-// to the header's width, so a wide header over many short rows costs and
-// outputs far more than its size suggests.
+// MaxSanitizeChunks is the most chunks [SanitizeMarkdown] converts in one
+// body. Each conversion has a fixed cost, so thousands of one-line chunks
+// cost more than one large chunk; the chunks after this many are escaped.
+const MaxSanitizeChunks = 512
+
+// MaxSanitizeCells bounds the estimated table cells in one body, summed over
+// its converted chunks. A chunk with a line holding both "|" and "-" is
+// estimated as its widest line's "|" count times its line count; any other
+// chunk holds no table and counts zero. A GFM table pads every row to the header's width, so a wide
+// header over many short rows costs and outputs far more than its size
+// suggests. A chunk that would take the sum over the limit is escaped.
 const MaxSanitizeCells = 4096
 
 // SanitizeMarkdown returns md without images, raw HTML and links whose
@@ -29,17 +36,22 @@ const MaxSanitizeCells = 4096
 // Splitting can only lose structure that spans a blank line, such as a
 // reference definition, and never adds markup.
 //
-// It fails closed: a body over [MaxSanitizeBody] is escaped whole with
-// [EscapeMarkdown]. A chunk is escaped on its own when it is over
-// [MaxSanitizeChunk] or [MaxSanitizeCells], when htmlmd refuses it, or when
-// its output is more than twice its size.
+// It fails closed with [EscapeMarkdown]: on a body over [MaxSanitizeBody], or
+// on a chunk past the Max* limits, refused by htmlmd, or that doubles in size.
 func SanitizeMarkdown(md string) string {
 	if len(md) > MaxSanitizeBody {
 		return EscapeMarkdown(md)
 	}
 	chunks := splitBlocks(md)
 	out := make([]string, 0, len(chunks))
-	for _, c := range chunks {
+	cells := 0
+	for i, c := range chunks {
+		n := tableCells(c)
+		if i >= MaxSanitizeChunks || cells+n > MaxSanitizeCells {
+			out = append(out, EscapeMarkdown(strings.TrimSpace(c)))
+			continue
+		}
+		cells += n
 		if s := sanitizeChunk(c); s != "" {
 			out = append(out, s)
 		}
@@ -48,7 +60,7 @@ func SanitizeMarkdown(md string) string {
 }
 
 func sanitizeChunk(md string) string {
-	if len(md) > MaxSanitizeChunk || tableCells(md) > MaxSanitizeCells {
+	if len(md) > MaxSanitizeChunk {
 		return EscapeMarkdown(strings.TrimSpace(md))
 	}
 	h, _, err := htmlmd.ToHTML(md)
@@ -62,9 +74,14 @@ func sanitizeChunk(md string) string {
 	return out
 }
 
-// tableCells estimates the table cells in md: the widest line's "|" count
-// times the number of lines.
+// tableCells estimates the table cells in md: zero when no line holds both
+// "|" and "-", so no line can be a delimiter row, else the widest line's "|"
+// count times the number of lines. The test ignores container markers on
+// purpose: a table inside a quote or list item still counts.
 func tableCells(md string) int {
+	if !mayHoldTable(md) {
+		return 0
+	}
 	lines, widest := 0, 0
 	for line := range strings.SplitSeq(md, "\n") {
 		lines++
@@ -75,6 +92,15 @@ func tableCells(md string) int {
 
 // splitBlocks splits md at blank lines that lie outside a fenced code
 // block, so a fence with blank lines inside stays one chunk.
+func mayHoldTable(md string) bool {
+	for line := range strings.SplitSeq(md, "\n") {
+		if strings.Contains(line, "|") && strings.Contains(line, "-") {
+			return true
+		}
+	}
+	return false
+}
+
 func splitBlocks(md string) []string {
 	var chunks []string
 	var cur []string
