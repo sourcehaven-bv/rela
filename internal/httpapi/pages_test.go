@@ -165,3 +165,21 @@ func TestPages_SidebarCarriesStepsModeAndPrompt(t *testing.T) {
 	}, resp.Pages["workshop"])
 	require.Empty(t, resp.Pages["plain"].Mode, "the default mode is left off the wire")
 }
+
+// A detail tab is served as view "detail" with a root scope, and the page
+// says it replaces the type's detail screen (TKT-PUIG4HD).
+func TestPages_SidebarCarriesDetailTab(t *testing.T) {
+	app := newTestAppV1(t)
+	header := dataentryconfig.PageHeader{Label: "Ticket", EntityType: "ticket", ReplacesDetail: true}
+	installPagesConfig(app, nil, map[string]dataentryconfig.Page{
+		"ticket": {PageHeader: header, Tabs: []dataentryconfig.PageTab{
+			{ID: "detail", Label: "Detail", Detail: true, Scope: &dataentryconfig.PageTabScope{Root: true}},
+		}},
+	}, nil)
+
+	resp, _ := sidebarFor(principalCtx("alice"), t, app, "")
+	require.Equal(t, v1.SidebarPage{
+		PageHeader: header,
+		Tabs:       []v1.SidebarPageTab{{ID: "detail", Label: "Detail", View: "detail", Scope: "root"}},
+	}, resp.Pages["ticket"])
+}
