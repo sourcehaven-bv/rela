@@ -606,6 +606,8 @@ func pageTabView(tab dataentryconfig.PageTab) (kind, target string) {
 		return "gantt", tab.Gantt
 	case tab.Document != "":
 		return "document", tab.Document
+	case tab.Detail:
+		return "detail", ""
 	default:
 		return "dashboard", tab.Dashboard.Name()
 	}

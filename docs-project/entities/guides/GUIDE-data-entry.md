@@ -7377,7 +7377,36 @@ Every tab of an entity page needs a `scope:`:
 - A `dashboard:` tab takes `scope: root`. It names an
   [entity dashboard](#entity-dashboards), whose `entity_type:` must be the
   page's type. Each card counts only the rows the entity reaches.
+- A `detail: true` tab takes `scope: root`. It shows the entity in its type's
+  detail view, the same screen as `/entity/<type>/<id>`, with its actions.
+  A page has at most one detail tab.
 - An entity page cannot show a calendar or the default dashboard.
+
+#### The detail screen as a page
+
+Set `replaces_detail: true` on an entity page with a detail tab to make it the
+type's detail screen. Every link to an entity of that type then opens the
+page on its detail tab: links in tables, cards and search, and the "Open full
+page" link of the side panel. The URL's query goes along, so a world and the
+list a user came from are kept. Add `?plain=1` to `/entity/<type>/<id>` to see
+the plain screen.
+
+One page per entity type may set `replaces_detail`. A user who may not see the
+detail tab (its `permission:`) gets the plain screen.
+
+A cluster, for example, shows its details and a board of its comments:
+
+```yaml
+pages:
+  cluster:
+    entity_type: cluster
+    label: Cluster
+    replaces_detail: true
+    tabs:
+      - { id: detail, label: Details, detail: true, scope: root }
+      - { id: comments, label: Comments, kanban: cluster_comments,
+          scope: { relation: valt-onder, direction: incoming } }
+```
 
 A DPIA page, for example, can walk from the report to its figures:
 
