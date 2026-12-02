@@ -78,13 +78,18 @@ type PageHeader struct {
 	// Badge names a property of EntityType whose value the header shows as
 	// a pill beside the anchor's title. Only on an entity page.
 	Badge string `yaml:"badge,omitempty" json:"badge,omitempty"`
+	// ReplacesDetail makes this page its type's detail page: the SPA opens
+	// its detail tab for every link to an entity of the type, instead of
+	// `/entity/<type>/<id>` (TKT-PUIG4HD). Needs a detail tab. At most one
+	// page per entity type sets it.
+	ReplacesDetail bool `yaml:"replaces_detail,omitempty" json:"replaces_detail,omitempty"`
 }
 
 // PageTab is one tab of a [Page]: a navigation destination with an id for
 // the URL, `/p/<page>/<tab>`.
 //
-// Exactly one of List, Kanban, Calendar, Gantt, Dashboard and Document is
-// set. Enforced by validatePages.
+// Exactly one of List, Kanban, Calendar, Gantt, Dashboard, Document and
+// Detail is set. Enforced by validatePages.
 type PageTab struct {
 	// ID names the tab in the URL. It must match [urlSegmentPattern] and be
 	// unique within the page.
@@ -105,6 +110,12 @@ type PageTab struct {
 	Dashboard DashboardRef `yaml:"dashboard,omitempty" json:"dashboard,omitempty"`
 	// Document names a standalone document, as on a navigation entry.
 	Document string `yaml:"document,omitempty" json:"document,omitempty"`
+	// Detail shows the page's anchor in its type's detail view, the screen
+	// `/entity/<type>/<id>` shows (TKT-PUIG4HD). Only on an entity page, with
+	// `scope: root`, at most one per page. Such a
+	// page can replace the type's detail screen (see
+	// [PageHeader.ReplacesDetail]).
+	Detail bool `yaml:"detail,omitempty" json:"detail,omitempty"`
 
 	// Prompt is the question a step puts to the room, shown large above the
 	// view. Only on a page with mode: steps. Plain text, at most
@@ -220,6 +231,8 @@ func (p Page) Tab(id string) (PageTab, bool) {
 
 // Destination returns the tab as a navigation entry, so the checks and
 // conversions written for a navigation destination apply to a tab unchanged.
+// A detail tab has no navigation destination: it names no view, and only an
+// entity page, which is never a navigation entry, may hold one.
 func (t PageTab) Destination() NavigationEntry {
 	return NavigationEntry{
 		Label:      t.Label,
@@ -239,6 +252,7 @@ func (t PageTab) destinationCount() int {
 	n := 0
 	for _, set := range []bool{
 		t.List != "", t.Kanban != "", t.Calendar != "", t.Gantt != "", t.Dashboard.IsSet(), t.Document != "",
+		t.Detail,
 	} {
 		if set {
 			n++
@@ -252,7 +266,7 @@ func (t PageTab) destinationCount() int {
 var urlSegmentPattern = spaceIDPattern
 
 // pageTabDestinations names the keys a tab may set, for error messages.
-const pageTabDestinations = "list, kanban, calendar, gantt, dashboard or document"
+const pageTabDestinations = "list, kanban, calendar, gantt, dashboard, document or detail"
 
 // NavEntryList returns the list whose rows a navigation entry's `status:`
 // rules count: the entry's own list, or for a `page:` entry the list of the
@@ -298,6 +312,7 @@ func validatePages(cfg *Config, meta *metamodel.Metamodel) []string {
 			errs = append(errs, validatePageTabScope(cfg, meta, name, page, i, tab)...)
 		}
 	}
+	errs = append(errs, validateDetailPages(cfg)...)
 	return errs
 }
 
@@ -439,12 +454,56 @@ func validatePageTabScope(
 		return validateRootScope(cfg, meta, name, page.EntityType, tab)
 	case tab.Document != "" || tab.Dashboard.IsSet():
 		return validateAnchoredScope(cfg, name, page.EntityType, tab)
+	case tab.Detail:
+		if tab.Scope == nil || !tab.Scope.Root {
+			return []string{name + ": a detail tab needs scope: root (it shows the page's entity)"}
+		}
+		return nil
 	case tab.destinationCount() == 0:
 		return nil // reported by validatePageTab
 	default:
-		return []string{name + ": an entity page can only show list, kanban, gantt, document and " +
-			"dashboard tabs (a calendar cannot be scoped to the page's entity)"}
+		return []string{name + ": an entity page can only show list, kanban, gantt, document, " +
+			"dashboard and detail tabs (a calendar cannot be scoped to the page's entity)"}
 	}
+}
+
+// validateDetailPages checks detail tabs and replaces_detail. A detail tab
+// needs an entity page and a page has at most one. A detail page needs a
+// detail tab to open, and an entity type has at most one, because every link
+// to an entity of the type opens it.
+func validateDetailPages(cfg *Config) []string {
+	var errs []string
+	owner := map[string]string{}
+	for _, id := range slices.Sorted(maps.Keys(cfg.Pages)) {
+		page := cfg.Pages[id]
+		name := fmt.Sprintf("pages[%s]", id)
+		n := 0
+		for i, tab := range page.Tabs {
+			if !tab.Detail {
+				continue
+			}
+			n++
+			if !page.IsEntityPage() {
+				errs = append(errs, pageTabName(name, i, tab)+": detail needs entity_type on the page")
+			}
+		}
+		if n > 1 {
+			errs = append(errs, name+": more than one detail tab")
+		}
+		switch {
+		case !page.ReplacesDetail:
+		case !page.IsEntityPage():
+			errs = append(errs, name+": replaces_detail needs entity_type")
+		case n == 0:
+			errs = append(errs, name+": replaces_detail needs a tab with detail: true")
+		case owner[page.EntityType] != "":
+			errs = append(errs, fmt.Sprintf("%s: entity_type %q already has a detail page (pages[%s])",
+				name, page.EntityType, owner[page.EntityType]))
+		default:
+			owner[page.EntityType] = id
+		}
+	}
+	return errs
 }
 
 // validateAnchoredScope checks a document or dashboard tab of an entity page.

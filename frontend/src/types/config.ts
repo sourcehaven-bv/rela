@@ -1603,6 +1603,7 @@ export interface PageConfig {
     /** `true` for the default dashboard, or the name of one under `dashboards:`. */
     dashboard?: boolean | string
     document?: string
+    detail?: boolean
     scope?: { root?: boolean; relation?: string; direction?: 'outgoing' | 'incoming' }
   }>
 }
@@ -1611,7 +1612,14 @@ export interface PageConfig {
 type PageMode = 'tabs' | 'steps'
 
 /** The kind of view a page tab shows; the route name of its standalone view. */
-export type PageTabView = 'list' | 'kanban' | 'calendar' | 'gantt' | 'document' | 'dashboard'
+export type PageTabView =
+  | 'list'
+  | 'kanban'
+  | 'calendar'
+  | 'gantt'
+  | 'document'
+  | 'dashboard'
+  | 'detail'
 
 /** One tab of a page that this principal may see. */
 export interface SidebarPageTab {
@@ -1672,6 +1680,11 @@ export interface SidebarPage {
   entity_type?: string
   /** The entity's property the header shows as a pill beside its title. */
   badge?: string
+  /**
+   * The page replaces its type's detail screen: the entity route opens its
+   * `detail` tab instead (TKT-PUIG4HD).
+   */
+  replaces_detail?: boolean
   /** `steps` on a page that draws its tabs as numbered steps; absent for a tab bar. */
   mode?: 'steps'
   tabs: SidebarPageTab[]
