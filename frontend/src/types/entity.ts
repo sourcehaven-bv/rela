@@ -204,7 +204,7 @@ export interface TransitionOption {
 
 // EntityWorld is the provenance of a resolved face: which world was asked
 // for, which coordinate was served, and WHICH RULE chose it. Mirrors
-// v1.EntityWorld (internal/apiwire/v1/responses.go).
+// v1.EntityWorld (pkg/apiwire/v1/responses.go).
 //
 // `via` is the load-bearing field, and the reason this type exists rather
 // than a bare world name. Under a world with `otherwise: default`, "the

@@ -25,6 +25,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -111,7 +112,7 @@ func seedContext(ctx context.Context, svc *appbuild.Services, who principal.Prin
 // lets api{} gate CI unconditionally.
 func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA bool) (*project, error) {
 	if needSPA {
-		if err := httpapi.CheckEmbeddedSPA(); err != nil {
+		if err := dataentry.CheckEmbeddedSPA(); err != nil {
 			return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
 		}
 	}
@@ -206,7 +207,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	}
 
 	// Next-action wiring, on the same terms as cmd/rela-server (main.go).
-	// Both are composition-root duties the dataentry package deliberately
+	// Both are composition-root duties the httpapi package deliberately
 	// does not perform for itself, and BOTH are load-bearing here: without
 	// the user-state backend `/api/v1/_next_action` reports "not configured"
 	// and answers a null suggestion to every request, so a manual figure of
@@ -235,7 +236,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		dir: tmp, svc: svc, scratchCleanup: scratchCleanup,
 		assignee: assignee, byRole: roles, seeded: len(seed),
 	}
-	p.server = httptest.NewServer(app.NewRouter())
+	p.server = httptest.NewServer(app.NewRouter(httpapi.WithUI(dataentry.Builder())))
 	return p, nil
 }
 

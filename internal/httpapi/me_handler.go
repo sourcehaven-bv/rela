@@ -10,12 +10,12 @@ import (
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // personGetter is the gated single-entity read the account endpoint needs.
@@ -77,7 +77,7 @@ func handleV1Me(a *App, w http.ResponseWriter, r *http.Request) {
 	me.Provisionable = provisionable(ctx, d)
 	me.CanConfigure = a.configure != nil && mayConfigure(a, r)
 	me.CanRemoteSync = a.remotes != nil && permitsRemoteSync(a.acl, r)
-	me.CanEditSettings = permitsSettingsEdit(a.acl, r)
+	me.CanEditSettings = permitsSettingsEdit(r.Context(), a.acl)
 	writeV1JSON(w, http.StatusOK, me)
 }
 

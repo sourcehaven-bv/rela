@@ -71,6 +71,11 @@ type Source interface {
 	DefaultMatchRef(prop string) string
 	// Kind reports how a markdown body treats the value of ref.
 	Kind(ref string) ValueKind
+	// SanitizeBody reports whether every markdown body this source fills is
+	// passed through [SanitizeMarkdown] after interpolation. The whole body
+	// is checked because a value inside the template's own link syntax is
+	// out of reach of a per-value check.
+	SanitizeBody() bool
 }
 
 // ValueKind is how a value is written into a markdown body: the content of a
@@ -86,11 +91,12 @@ const (
 	// source that forgets a reference fails safe.
 	ValueText ValueKind = iota
 	// ValueRaw is inserted as it is, flattened to one line. A webhook value
-	// is raw: its producer is authenticated by the proxy and may send
-	// markdown on purpose.
+	// is raw unless the hook lists it under markdown: its producer is
+	// authenticated by the proxy and may send markdown on purpose.
 	ValueRaw
-	// ValueMarkdown is markdown the source has already made safe, such as
-	// feed HTML converted by htmlmd. It is never escaped, and it keeps its
+	// ValueMarkdown is markdown the source vouches for: feed HTML converted
+	// by htmlmd, or a webhook field the operator lists under markdown:,
+	// whose producer the proxy authenticates. It is never escaped, and it keeps its
 	// line breaks in create_if_missing.content only: the entity is new, so
 	// there is no section structure for it to forge a sibling of.
 	ValueMarkdown
@@ -262,6 +268,15 @@ func interpolate(src Source, tmpl string) string {
 // for the content of a new entity, the one body where a [ValueMarkdown]
 // value keeps its line breaks.
 func interpolateBody(src Source, tmpl string, keepLines bool) string {
+	body := expandBody(src, tmpl, keepLines)
+	if src.SanitizeBody() {
+		return SanitizeMarkdown(body)
+	}
+	return body
+}
+
+// expandBody interpolates tmpl, treating each value by its [ValueKind].
+func expandBody(src Source, tmpl string, keepLines bool) string {
 	return interpolateWith(tmpl, func(ref string) string {
 		value := src.Resolve(ref)
 		switch src.Kind(ref) {

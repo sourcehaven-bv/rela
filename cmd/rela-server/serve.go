@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/jwtauth"
@@ -114,7 +115,7 @@ func newServer(f *serverFlags, svc *appbuild.Services, accessLog *slog.Logger) (
 	}
 	s := &server{
 		f: f, addr: net.JoinHostPort(f.bind, f.port), mode: mode, accessLog: accessLog,
-		collab: httpapi.NewCollabRelay(httpapi.EmbeddedBuildID()),
+		collab: httpapi.NewCollabRelay(dataentry.EmbeddedBuildID()),
 	}
 	// Startup only: the one rebuild path, a Configure save, requires acl.yaml
 	// and an identity source already (validateConfigEditing).
@@ -241,7 +242,7 @@ func (s *server) build(svc *appbuild.Services) (*generation, error) {
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("file watcher not started", "error", err)
 	}
-	return &generation{svc: svc, app: app, handler: app.NewRouter(
+	return &generation{svc: svc, app: app, handler: app.NewRouter(httpapi.WithUI(dataentry.Builder()),
 		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))}, nil
 }
 

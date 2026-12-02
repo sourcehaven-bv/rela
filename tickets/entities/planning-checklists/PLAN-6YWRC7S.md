@@ -21,7 +21,7 @@ docs/ or docs-project/, a CHANGELOG file in the repo.
 
 **Acceptance Criteria:**
 1. The Pages build renders /changelog/ with one section per published release, newest first (CI step greps for a release heading).
-2. The site rebuilds when the Release workflow completes or a release is published.
+2. The site rebuilds when the Release workflow completes.
 3. `mkdocs build --strict` passes with and without release data.
 
 ## Research

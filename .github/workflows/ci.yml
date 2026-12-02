@@ -444,12 +444,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: golangci-lint run --build-tags memorybackend ./...
 
-      # The headless tag only swaps the UI embeds in internal/httpapi, so the
-      # run is scoped to that package. rela-desktop and rela-docs still build
+      # The headless tag swaps the UI embeds in internal/dataentry and the UI
+      # routes in internal/httpapi, so the run is scoped to those packages. rela-desktop and rela-docs still build
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/httpapi/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/...
 
   arch-lint:
     name: Architecture
@@ -578,7 +578,7 @@ jobs:
       # Gate: clean today, so a regression fails the build. Rules are promoted
       # here from the advisory step once their backlog reaches zero.
       - name: Check comments (gate)
-        run: commentlint -rules commented-code,doclink ./internal ./cmd
+        run: commentlint -rules commented-code,doclink ./internal ./cmd ./pkg
 
       # Gate: no comments in function bodies, capped function docs, against a
       # baseline that may only shrink (tools/commentbody, TKT-GL18KOA).
@@ -587,9 +587,11 @@ jobs:
 
       - name: Check baselines did not grow
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
-          go run ./tools/commentbody -against "origin/${{ github.base_ref }}"
+          git fetch --depth=1 origin "$BASE_REF"
+          go run ./tools/commentbody -against "origin/$BASE_REF"
 
       # Advisory: real findings with a backlog being worked down. Visible in
       # the log, never red — see .commentlint.yml for why each rule is here.
@@ -1486,7 +1488,7 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/httpapi/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/
 
       # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
       # its spec, typecheck a typed client and run it as a script client.

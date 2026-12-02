@@ -170,3 +170,24 @@ func TestGrew(t *testing.T) {
 		})
 	}
 }
+
+func TestFollowRenames(t *testing.T) {
+	renames := parseRenames("R100\tinternal/a/x.go\tpkg/a/x.go\nM\tother.go\n")
+	tests := []struct {
+		name    string
+		current map[string]int
+		want    int
+	}{
+		{name: "moved file keeps its count", current: map[string]int{"pkg/a/x.go": 3}, want: 0},
+		{name: "moved file that grew", current: map[string]int{"pkg/a/x.go": 4}, want: 1},
+		{name: "new file", current: map[string]int{"pkg/a/y.go": 1}, want: 1},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			old := followRenames(map[string]int{"internal/a/x.go": 3}, renames)
+			if got := grew(old, tc.current); len(got) != tc.want {
+				t.Errorf("grew = %v, want %d problems", got, tc.want)
+			}
+		})
+	}
+}

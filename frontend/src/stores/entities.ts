@@ -192,7 +192,7 @@ export const useEntitiesStore = defineStore('entities', () => {
       //
       // A row is also a PARTIAL entity: the list shape omits _fields,
       // _relations, _redacted and _attachments (see the v1.Entity subset in
-      // internal/apiwire). That was true before worlds and is unchanged here.
+      // pkg/apiwire). That was true before worlds and is unchanged here.
       for (const entity of response.data) {
         cache.value.set(cacheKey(type, entity.id, params?.world), {
           entity,

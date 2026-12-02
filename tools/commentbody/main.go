@@ -5,9 +5,11 @@ import (
 	"encoding/json"
 	"flag"
 	"fmt"
+	"maps"
 	"os"
 	"os/exec"
 	"slices"
+	"strings"
 )
 
 const baselinePath = "tools/commentbody/baseline.json"
@@ -149,11 +151,54 @@ func growthAgainst(ref, path string) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
+	renames, err := renamedSince(ref)
+	if err != nil {
+		return nil, err
+	}
 	var problems []string
-	for _, p := range grew(old, current) {
+	for _, p := range grew(followRenames(old, renames), current) {
 		problems = append(problems, path+": "+p)
 	}
 	return problems, nil
+}
+
+// renamedSince maps each file git sees as renamed between ref and the working
+// tree to its old path.
+func renamedSince(ref string) (map[string]string, error) {
+	out, err := exec.CommandContext(context.Background(), "git", "diff", "--find-renames", "--name-status",
+		"--diff-filter=R", ref).Output()
+	if err != nil {
+		return nil, fmt.Errorf("git diff --find-renames %s: %w", ref, err)
+	}
+	return parseRenames(string(out)), nil
+}
+
+// parseRenames reads `git diff --name-status` lines of the form
+// "R<score>\told\tnew" into a new-to-old map.
+func parseRenames(out string) map[string]string {
+	renames := map[string]string{}
+	for line := range strings.SplitSeq(out, "\n") {
+		fields := strings.Split(line, "\t")
+		if len(fields) == 3 && strings.HasPrefix(fields[0], "R") {
+			renames[fields[2]] = fields[1]
+		}
+	}
+	return renames
+}
+
+// followRenames returns old with each renamed file's count also under its
+// new path, so moving a file is not read as a new baseline entry.
+func followRenames(old map[string]int, renames map[string]string) map[string]int {
+	out := make(map[string]int, len(old))
+	maps.Copy(out, old)
+	for newPath, oldPath := range renames {
+		if n, ok := old[oldPath]; ok {
+			if _, exists := out[newPath]; !exists {
+				out[newPath] = n
+			}
+		}
+	}
+	return out
 }
 
 func introducedBy(ref, path string) bool {

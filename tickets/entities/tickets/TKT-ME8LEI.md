@@ -5,7 +5,9 @@ title: Migrate the data-entry SPA onto the rela-components library
 kind: refactor
 priority: medium
 effort: xl
-status: backlog
+started: "2026-11-27"
+completed: "2026-11-27"
+status: done
 ---
 
 ## Description

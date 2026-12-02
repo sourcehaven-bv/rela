@@ -4,6 +4,7 @@
 package archguard
 
 import (
+	"errors"
 	"fmt"
 	"go/ast"
 	"go/parser"
@@ -21,7 +22,7 @@ import (
 const repoRoot = "../.."
 
 // scannedRoots are the trees whose non-test Go files a tree-wide guard reads.
-var scannedRoots = []string{"internal", "cmd"}
+var scannedRoots = []string{"internal", "cmd", "pkg"}
 
 // skippedDirs are directory base names never descended into. testdata holds
 // fixtures, not code; node_modules is the SPA's dependency tree.
@@ -51,7 +52,8 @@ type allowed struct {
 type matcher func(fset *token.FileSet, file *ast.File) []token.Position
 
 // scanTree returns match's findings per repo-relative file under the given
-// roots, for every non-test file with at least one.
+// roots, for every non-test file with at least one. A missing root has no
+// findings, so a synthetic tree in a test may leave out pkg.
 func scanTree(t *testing.T, root string, roots []string, match matcher) map[string][]token.Position {
 	t.Helper()
 	got := map[string][]token.Position{}
@@ -88,7 +90,7 @@ func scanTree(t *testing.T, root string, roots []string, match matcher) map[stri
 			}
 			return nil
 		})
-		if err != nil {
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			t.Fatalf("scan %s: %v", sub, err)
 		}
 	}

@@ -1,8 +1,8 @@
 package entitymanager
 
 // TxHooks are the optional collaborators that run inside the store
-// transaction of a write, where no post-commit hook can act. Each is nil
-// when nothing needs it.
+// transaction of a write, where no post-commit hook can act, and Save, which
+// runs before the transaction opens. Each is nil when nothing needs it.
 type TxHooks struct {
 	// RenameGuard refuses a rename that state kept outside the graph under
 	// the old id forbids (see [RenameGuard]).
@@ -23,4 +23,10 @@ type TxHooks struct {
 	// Nil: accepted — nothing watches updates, as a build without flows
 	// has.
 	UpdateHook UpdateHook
+
+	// Save runs the flows.yaml before-save hooks, before the transaction
+	// opens: a hook may take up to its deadline (see [SaveHooks]).
+	//
+	// Nil: accepted — no hooks, as a project without `hooks:` has.
+	Save SaveHooks
 }

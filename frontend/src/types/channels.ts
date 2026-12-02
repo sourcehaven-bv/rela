@@ -1,6 +1,6 @@
 /**
  * The channel wire types (TKT-91BK6F), mirrored by hand from
- * internal/apiwire/v1/channels.go. CHANNEL_WIRE_FIELDS below lists the JSON
+ * pkg/apiwire/v1/channels.go. CHANNEL_WIRE_FIELDS below lists the JSON
  * keys of each type. Each list is checked against its interface at compile
  * time (wireKeys), and wireFields.test.ts compares the lists with the field
  * sets the Go test TestChannelWireGolden writes. A field added or renamed in

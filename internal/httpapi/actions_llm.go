@@ -364,14 +364,18 @@ func (o actionOps) collectCandidates(
 	rqr := readGateFromContext(ctx).ReadQuery(ctx, target)
 	if m == nil {
 		var noCondition store.GraphQuery
-		return o.collectLoweredCandidates(ctx, s, subjectID, target, rqr, noCondition, r, existing, cands)
+		full, _, err := o.collectLoweredCandidates(ctx, s, subjectID, target, rqr, noCondition, r, existing, cands)
+		return full, err
 	}
 	frag, empty, lowered := lowerViewCondition(ctx, m, o.h.affordances.resolver(), target)
 	switch {
 	case lowered && empty:
 		return false, nil
 	case lowered:
-		return o.collectLoweredCandidates(ctx, s, subjectID, target, rqr, frag, r, existing, cands)
+		full, ok, err := o.collectLoweredCandidates(ctx, s, subjectID, target, rqr, frag, r, existing, cands)
+		if ok || err != nil {
+			return full, err
+		}
 	}
 	req := scopeRequest{Type: target, Faces: rqr.Faces}
 	q, errClass, withheld, err := scopedQuery(ctx, rqr, req)
@@ -405,23 +409,30 @@ func (o actionOps) collectCandidates(
 // condition that lowers exactly (lowerViewCondition), or for no condition
 // (an empty frag). The store applies the condition, so the read is one
 // bounded page of the rows still needed, plus one to skip the subject and
-// one to tell a full list from a truncated one. Every
+// one to tell a full list from a truncated one. ok=false means the
+// combined Where is over the store's limits and nothing was read: take
+// the Go path, which answers the same rows. Every
 // field the condition reads is visible to the caller on every row, so the
 // store judges the same value the Go path would judge on the redacted row.
 func (o actionOps) collectLoweredCandidates(
 	ctx context.Context, s *Schema, subjectID, target string, rqr acl.ReadQueryResult, frag store.GraphQuery,
 	r dataentryconfig.LLMRelateOutput, existing map[string]bool, cands *llmtask.Candidates,
-) (bool, error) {
+) (full, ok bool, err error) {
 	q, errClass, withheld, err := scopedQuery(ctx, rqr, scopeRequest{Type: target, Faces: rqr.Faces})
 	if withheld || err != nil {
-		return false, err
+		return false, true, err
 	}
+	where := store.AndWhere(q.Where, frag.Where)
+	if !whereFits(where) {
+		return false, false, nil
+	}
+	q.Where = where
 	q.Props = append(q.Props, frag.Props...)
 	q.Related = append(append([]store.DirectedRelation(nil), q.Related...), frag.Related...)
 	q.Limit = r.EffectiveLimit() - len(cands.Items) + 2
 	headers, err := collectHeaders(ctx, Services{Store: o.h.store}, q, errClass)
 	if err != nil {
-		return false, fmt.Errorf("llm action: read %s candidates: %w", q.EntityType, err)
+		return false, true, fmt.Errorf("llm action: read %s candidates: %w", q.EntityType, err)
 	}
 	raw := make([]*entityPkg.Entity, 0, len(headers))
 	for _, h := range headers {
@@ -434,13 +445,13 @@ func (o actionOps) collectLoweredCandidates(
 	for _, e := range raw {
 		if len(cands.Items) == r.EffectiveLimit() {
 			cands.Truncated = true
-			return true, nil
+			return true, true, nil
 		}
 		item := llmtask.NewItem(s.Meta, visibility.Redact(pctx, red, e), r.Fields)
 		item.Related = existing[e.ID]
 		cands.Items = append(cands.Items, item)
 	}
-	return false, nil
+	return false, true, nil
 }
 
 // matchCandidates returns the rows of page that pass m. A nil m admits
@@ -537,4 +548,10 @@ func llmExistingTargets(ctx context.Context, deps lua.WriteDeps, subjectID, rela
 		out[rel.To] = true
 	}
 	return out, nil
+}
+
+// whereFits reports whether w is within the store's limits
+// ([store.ValidateCond]). A nil w always fits.
+func whereFits(w *store.Cond) bool {
+	return w == nil || store.ValidateCond(*w) == nil
 }

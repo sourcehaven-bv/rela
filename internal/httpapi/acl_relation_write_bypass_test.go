@@ -20,7 +20,7 @@ import (
 //
 // Pre-fix, the EntityManager ran the peer-existence check before the ACL
 // check, so a missing peer returned a soft "entity not found" (not a
-// *acl.ForbiddenError); the dataentry reconciler then fell back to a DIRECT,
+// *acl.ForbiddenError); the httpapi reconciler then fell back to a DIRECT,
 // UNGATED store write. Result: 200 + a persisted edge with no audit — a full
 // ACL bypass. This test fails against that code and passes after the fix.
 //

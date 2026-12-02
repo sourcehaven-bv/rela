@@ -3,8 +3,8 @@ package httpapi
 import (
 	"net/http"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // channelDescriber describes the channel types in force.

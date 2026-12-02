@@ -16,9 +16,9 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // collabPolicy: alice reads and updates tickets, bob only reads them, and
@@ -236,7 +236,7 @@ func TestCollab_ConfigReportsRelay(t *testing.T) {
 		r.Host = "127.0.0.1:8080"
 		r.Header.Set("Origin", "http://127.0.0.1:8080")
 		w := httptest.NewRecorder()
-		app.NewRouter().ServeHTTP(w, r)
+		uiRouter(app).ServeHTTP(w, r)
 		require.Equal(t, http.StatusOK, w.Code, w.Body.String())
 		var cfg v1.Config
 		require.NoError(t, json.Unmarshal(w.Body.Bytes(), &cfg))

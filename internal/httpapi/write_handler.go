@@ -11,7 +11,6 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/conflict"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
@@ -23,6 +22,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // entityMutator is the write surface the data-entry write handlers call. See
@@ -105,6 +105,9 @@ type grantedManager struct{ *entitymanager.Manager }
 
 // PatchGranted writes through the grant. The grant names its own manager,
 // which in production is the embedded one.
+// maxPatchBodyBytes caps an entity PATCH body before it is decoded.
+const maxPatchBodyBytes = 8 << 20
+
 func (grantedManager) PatchGranted(
 	ctx context.Context, grant entitymanager.UpdateGrant, id string, patch entityPkg.Patch,
 ) (*entityPkg.UpdateResult, error) {
@@ -713,6 +716,10 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 			"Entity has been modified", "concurrent write detected")
 		return
 	}
+	if errors.Is(err, entitymanager.ErrRowOp) {
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "invalid_row_op", "Row operation cannot apply", err.Error())
+		return
+	}
 	writeWriteRefused(w, r, err)
 }
 
@@ -723,9 +730,14 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 // A refusal by validation also lists each failure in `errors[]`, so a
 // client can show it at the field it names (DEC-OYV2AK): the property's
 // JSON pointer, or the empty pointer for a failure about the whole entity,
-// such as a write-enforced rule.
+// such as a write-enforced rule. A before-save hook that failed is not a
+// refusal: it is a generic 500, with the cause in the server log.
 func writeWriteRefused(w http.ResponseWriter, r *http.Request, err error) {
 	if writeConflictBlock(w, r, err) {
+		return
+	}
+	if errors.Is(err, entitymanager.ErrHookFailed) {
+		writeInternalError(w, r, "hook_failed", "Before-save hook failed", err)
 		return
 	}
 	invalid, ok := errors.AsType[*entitymanager.ValidationError](err)
@@ -942,13 +954,15 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	var req struct {
-		Properties      map[string]any    `json:"properties,omitempty"`
-		PropertiesUnset []string          `json:"properties_unset,omitempty"`
-		Content         *string           `json:"content,omitempty"`
-		Relations       v1.RelationsField `json:"relations"`
-		Preconditions   *v1.Preconditions `json:"preconditions,omitempty"`
+		Properties      map[string]any               `json:"properties,omitempty"`
+		PropertiesUnset []string                     `json:"properties_unset,omitempty"`
+		Content         *string                      `json:"content,omitempty"`
+		Rows            map[string][]entityPkg.RowOp `json:"rows,omitempty"`
+		Relations       v1.RelationsField            `json:"relations"`
+		Preconditions   *v1.Preconditions            `json:"preconditions,omitempty"`
 	}
 
+	r.Body = http.MaxBytesReader(w, r.Body, maxPatchBodyBytes)
 	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 		var werr *v1.WireError
 		if errors.As(err, &werr) {
@@ -960,7 +974,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	entityChanged := req.Properties != nil || len(req.PropertiesUnset) > 0 || req.Content != nil
+	entityChanged := req.Properties != nil || len(req.PropertiesUnset) > 0 || req.Content != nil || len(req.Rows) > 0
 	var grant entitymanager.UpdateGrant
 	if entityChanged {
 		g, err := h.manager.AuthorizeUpdate(r.Context(), entity)
@@ -980,7 +994,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	if denial := h.affordances.validateFieldWrite(
-		r.Context(), entity, req.Properties, req.PropertiesUnset,
+		r.Context(), entity, withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset,
 	); denial != nil {
 		h.denyAfford(r.Context(), w, entity, *denial)
 		return
@@ -993,7 +1007,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	}
 
 	scope := preconditionScope{
-		props: req.Properties, unset: req.PropertiesUnset,
+		props: withRowProps(req.Properties, req.Rows, entity), unset: req.PropertiesUnset,
 		content: req.Content != nil, relations: req.Relations.Modern != nil,
 	}
 	if !h.checkPreconditions(w, r, req.Preconditions, scope, entity, plural) {
@@ -1034,8 +1048,10 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 			Properties:      req.Properties,
 			MetaUnset:       req.PropertiesUnset,
 			Content:         req.Content,
+			Rows:            req.Rows,
 			ExpectedVersion: string(store.VersionOf(entity)),
 		}
+		patch.ExpectedVersion = rowsPatchVersion(r, patch, req.Relations.Modern != nil, req.Preconditions != nil)
 		stateRef := entityPkg.FormatStateRef(entity.ID, entity.Face)
 		updateResult, err := patchJoined(r.Context(), h, grant, stateRef, patch, joined)
 		if err != nil {
@@ -1888,4 +1904,40 @@ func (h *writeHandler) recordConflictResolveAudit(
 		AssertedBy:  audit.AssertedByFrom(ctx),
 		Summary:     "resolved git conflict in " + relPath,
 	})
+}
+
+// withRowProps returns props with every property named in rows added, at its
+// read value, so the field-write gate and preconditions judge a row op as a
+// write of its property. props itself is not changed.
+func withRowProps(props map[string]any, rows map[string][]entityPkg.RowOp, e *entityPkg.Entity) map[string]any {
+	if len(rows) == 0 {
+		return props
+	}
+	out := make(map[string]any, len(props)+len(rows))
+	maps.Copy(out, props)
+	for name := range rows {
+		out[name] = e.Properties[name]
+	}
+	return out
+}
+
+// rowsPatchVersion returns the version patch is pinned to: none for an
+// [unpinnedRows] patch, else patch's own.
+func rowsPatchVersion(r *http.Request, patch entityPkg.Patch, relations, preconditions bool) string {
+	pinned := relations || preconditions || r.Header.Get("If-Match") != ""
+	if unpinnedRows(patch.Properties, patch.MetaUnset, patch.Content, patch.Rows, pinned) {
+		return ""
+	}
+	return patch.ExpectedVersion
+}
+
+// unpinnedRows reports whether an update changes the entity only through row
+// ops and carries no precondition, relations or If-Match (pinned). Such a
+// patch is not pinned to the version the handler read: the manager applies
+// the ops to the row it writes, and judges their field verdicts on it, so
+// concurrent edits of different rows both land (TKT-U0M2FS1).
+func unpinnedRows(
+	props map[string]any, unset []string, content *string, rows map[string][]entityPkg.RowOp, pinned bool,
+) bool {
+	return !pinned && len(rows) > 0 && props == nil && len(unset) == 0 && content == nil
 }

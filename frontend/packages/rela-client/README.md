@@ -197,7 +197,7 @@ every call again.
 
 rela refuses API calls without an `Origin` header, unless the request is
 provably not from a browser: no cookie, no `Origin`, no `Referer` and no
-`Sec-Fetch-*` header. A Node or Deno client sends none of these. The routes
+`Sec-Fetch-Site` header. A Node or Deno client sends none of these. The routes
 open to such clients are listed in the server security guide, under
 "Calling the API from curl, scripts, or non-browser clients".
 

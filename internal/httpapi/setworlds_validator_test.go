@@ -11,7 +11,7 @@ import (
 )
 
 // defaultWorldStub is a WorldLookup that names the schema's default world,
-// as worlds.Compiled does. dataentry may not import worlds.
+// as worlds.Compiled does. httpapi may not import worlds.
 type defaultWorldStub struct{ scope store.WorldScope }
 
 func (s defaultWorldStub) Lookup(string) (store.WorldScope, bool) { return s.scope, true }

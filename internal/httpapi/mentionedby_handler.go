@@ -4,8 +4,8 @@ import (
 	"net/http"
 	"strconv"
 
-	v1 "github.com/Sourcehaven-BV/rela/internal/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // Page sizes of GET /api/v1/{plural}/{id}/mentioned-by.

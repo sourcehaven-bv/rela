@@ -13,5 +13,6 @@ status: done
 ## Description
 
 Add a changelog page to the mkdocs site in site/, generated during the Pages
-build from the GitHub releases. Redeploy the site when a release is published.
-Keep mkdocs build --strict passing and the site free of third-party scripts.
+build from the GitHub releases. Redeploy the site when the Release workflow
+completes. Keep mkdocs build --strict passing and the site free of third-party
+scripts.
