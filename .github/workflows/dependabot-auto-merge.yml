@@ -3,8 +3,9 @@ name: Dependabot Auto-Merge
 # Approves and enables auto-merge on every Dependabot PR, so it merges once
 # CI is green without a human review. The GitHub App's approval satisfies the
 # ruleset's one required approval. The controls are the cooldown and SHA
-# pinning in dependabot.yml, CI and the dependency scan; the human gate is
-# the production rollout, not this merge.
+# pinning in dependabot.yml, CI and the vulnerability scan below; the human
+# gate is the production rollout, not this merge. PROCEDURE-ojo4 1.1 in
+# Atlas sets these conditions.
 #
 # pull_request_target runs this file from the base branch, so a PR cannot
 # change it. It never checks out or runs PR code.
@@ -25,6 +26,16 @@ jobs:
     # to a Dependabot branch.
     if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
     steps:
+      # The approval requires a clean vulnerability scan (PROCEDURE-ojo4
+      # 1.1). This compares the manifests through the API; it does not check
+      # out or run PR code.
+      - name: Dependency vulnerability scan
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha }}
+          fail-on-severity: low
+
       - name: Generate app token
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
