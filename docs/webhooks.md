@@ -344,9 +344,9 @@ cost grows faster than the size of a block, so rela limits it:
 - a block is escaped on its own when it is over 4 KiB, when it cannot be
   converted, or when its converted form is more than twice its size;
 - only the first 512 blocks are converted; the rest are escaped;
-- a body may hold at most 4096 table cells. A block with a table delimiter
-  row, such as `|---|---|`, counts as its widest line's `|` count times its
-  line count; other blocks count zero. A block that would go over this
+- a body may hold at most 4096 table cells. A block with a line that holds
+  both `|` and `-` counts as its widest line's `|` count times its line
+  count, even inside a quote or list; other blocks count zero. A block that would go over this
   limit is escaped.
 
 A reference definition, such as `[1]: https://example.org`, only applies to a

@@ -683,6 +683,18 @@ func TestSanitizeMarkdown_ManyChunksAreBounded(t *testing.T) {
 	}
 }
 
+func TestSanitizeMarkdown_QuotedTablesCount(t *testing.T) {
+	for _, prefix := range []string{"> ", "- ", "> > ", "1. "} {
+		t.Run(prefix, func(t *testing.T) {
+			table := prefix + "|" + strings.Repeat("a|", 300) + "\n" + prefix + "|" + strings.Repeat("-|", 300) + "\n" +
+				strings.Repeat(prefix+"x\n", 20)
+			if tableCells(table) <= MaxSanitizeCells {
+				t.Errorf("%q table counted %d cells", prefix, tableCells(table))
+			}
+		})
+	}
+}
+
 func TestSanitizeMarkdown_PipesOutsideTablesAreFree(t *testing.T) {
 	code := "```\n" + strings.Repeat("a | b | c | d | e | f | g | h | i | j\n", 100) + "```"
 	table := "| a | b |\n|---|---|\n| 1 | 2 |"

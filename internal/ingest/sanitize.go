@@ -1,7 +1,6 @@
 package ingest
 
 import (
-	"regexp"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/htmlmd"
@@ -23,9 +22,9 @@ const MaxSanitizeBody = 32 << 10
 const MaxSanitizeChunks = 512
 
 // MaxSanitizeCells bounds the estimated table cells in one body, summed over
-// its converted chunks. A chunk with a GFM delimiter row is estimated as its
-// widest line's "|" count times its line count; one without holds no table
-// and counts zero. A GFM table pads every row to the header's width, so a wide
+// its converted chunks. A chunk with a line holding both "|" and "-" is
+// estimated as its widest line's "|" count times its line count; any other
+// chunk holds no table and counts zero. A GFM table pads every row to the header's width, so a wide
 // header over many short rows costs and outputs far more than its size
 // suggests. A chunk that would take the sum over the limit is escaped.
 const MaxSanitizeCells = 4096
@@ -37,11 +36,8 @@ const MaxSanitizeCells = 4096
 // Splitting can only lose structure that spans a blank line, such as a
 // reference definition, and never adds markup.
 //
-// It fails closed: a body over [MaxSanitizeBody] is escaped whole with
-// [EscapeMarkdown]. A chunk is escaped on its own when it is over
-// [MaxSanitizeChunk], when it comes after [MaxSanitizeChunks] others or would
-// take the body over [MaxSanitizeCells],
-// when htmlmd refuses it, or when its output is more than twice its size.
+// It fails closed with [EscapeMarkdown]: on a body over [MaxSanitizeBody], or
+// on a chunk past the Max* limits, refused by htmlmd, or that doubles in size.
 func SanitizeMarkdown(md string) string {
 	if len(md) > MaxSanitizeBody {
 		return EscapeMarkdown(md)
@@ -78,13 +74,12 @@ func sanitizeChunk(md string) string {
 	return out
 }
 
-// delimiterRow matches a GFM table delimiter row, such as "|---|:-:|".
-var delimiterRow = regexp.MustCompile(`(?m)^\s*\|?\s*:?-+:?\s*(\|\s*:?-+:?\s*)*\|?\s*$`)
-
-// tableCells estimates the table cells in md: zero without a delimiter row,
-// else the widest line's "|" count times the number of lines.
+// tableCells estimates the table cells in md: zero when no line holds both
+// "|" and "-", so no line can be a delimiter row, else the widest line's "|"
+// count times the number of lines. The test ignores container markers on
+// purpose: a table inside a quote or list item still counts.
 func tableCells(md string) int {
-	if !delimiterRow.MatchString(md) {
+	if !mayHoldTable(md) {
 		return 0
 	}
 	lines, widest := 0, 0
@@ -97,6 +92,15 @@ func tableCells(md string) int {
 
 // splitBlocks splits md at blank lines that lie outside a fenced code
 // block, so a fence with blank lines inside stays one chunk.
+func mayHoldTable(md string) bool {
+	for line := range strings.SplitSeq(md, "\n") {
+		if strings.Contains(line, "|") && strings.Contains(line, "-") {
+			return true
+		}
+	}
+	return false
+}
+
 func splitBlocks(md string) []string {
 	var chunks []string
 	var cur []string
