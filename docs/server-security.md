@@ -76,9 +76,12 @@ headers — the hallmark of a DNS rebinding attack — are rejected with `403`.
 
 ### 3. Origin allowlist on sensitive endpoints
 
-Every request to `/api/...` must carry an `Origin` header (or `Referer`
-fallback) matching the server's own origin. Requests from other origins are
-rejected with `403`.
+Every browser request to `/api/...` must carry an `Origin` header (or
+`Referer` fallback) matching the server's own origin. Requests from other
+origins are rejected with `403`. A non-browser client on a set of exempt
+paths may omit these headers; see
+[Calling the API from curl, scripts, or non-browser clients](#calling-the-api-from-curl-scripts-or-non-browser-clients)
+for the list.
 
 The check applies on **every** HTTP method, including `GET`. This is
 important: some endpoints (notably `/api/command/...`) are state-changing
