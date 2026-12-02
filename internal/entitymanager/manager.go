@@ -2254,6 +2254,7 @@ func deleteFamily(
 	// its own pool connection — so a capture emitted inside would commit even
 	// when the delete rolls back, leaving history asserting a delete that
 	// never happened.
+	lineage := preDeleteLineage(ctx, m, id, cascade)
 	var (
 		res      *store.DeleteResult
 		captured *cascadeCapture
@@ -2319,10 +2320,10 @@ func deleteFamily(
 	if captured != nil {
 		cascadeTB := "cascade:delete-entity:" + id
 		for _, rel := range captured.incoming {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", cascadeTB)
+			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
 		}
 		for _, rel := range captured.outgoing {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", cascadeTB)
+			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
 		}
 	}
 
@@ -2331,7 +2332,7 @@ func deleteFamily(
 		DeletedRelations: res.DeletedRelations,
 	}
 	if captured != nil {
-		recordOwnedDeletes(ctx, m, id, captured.owned)
+		recordOwnedDeletes(ctx, m, id, captured.owned, lineage)
 		for _, o := range captured.owned {
 			out.DeletedEntities = append(out.DeletedEntities, o.res.DeletedEntities...)
 			out.DeletedRelations = append(out.DeletedRelations, o.res.DeletedRelations...)
@@ -2769,6 +2770,48 @@ func (m *Manager) recordPartialCascade(
 	}
 }
 
+// preDeleteLineage reads the lineage ids of the relations incident to id,
+// and with owned also to the entities id owns, before a delete's Tx. The
+// versions are written after commit, when the rows are gone and the store
+// can no longer resolve a lineage from the key. It reads outside the Tx
+// because the recorder uses its own connection. An edge added in between
+// gets 0, and the store resolves it as before. A failed read is logged and
+// yields no ids: history bookkeeping never blocks a delete.
+func preDeleteLineage(ctx context.Context, m *Manager, id string, owned bool) map[entity.RelationKey]int64 {
+	if _, ok := m.deps.RelationVersionRecorder.(RelationLineageReader); !ok {
+		return nil
+	}
+	ids, err := readPreDeleteLineage(ctx, m, id, owned)
+	if err != nil {
+		slog.Warn("relation_version.lineage_read_failed", "id", id, "error", err)
+		return nil
+	}
+	return ids
+}
+
+// readPreDeleteLineage is preDeleteLineage with its error.
+func readPreDeleteLineage(
+	ctx context.Context, m *Manager, id string, owned bool,
+) (map[entity.RelationKey]int64, error) {
+	var keys []entity.RelationKey
+	ids := []string{id}
+	for i := 0; i < len(ids); i++ {
+		for _, dir := range []store.Direction{store.DirectionIncoming, store.DirectionOutgoing} {
+			rels, err := collectIncidentRelations(ctx, m.deps.Store, ids[i], dir)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rels {
+				keys = append(keys, r.Identity())
+			}
+			if owned && i == 0 && dir == store.DirectionOutgoing {
+				ids = append(ids, ownedChildIDs(m.deps.Meta, id, rels)...)
+			}
+		}
+	}
+	return lineageIDs(ctx, m.deps.RelationVersionRecorder, keys)
+}
+
 // relationKey is the (from, type, to) identity of a relation, used to pair a
 // store-reported deletion with its pre-delete snapshot.
 func relationKey(r *entity.Relation) string {
@@ -2859,6 +2902,7 @@ func deleteFace(
 	if err != nil {
 		return nil, err
 	}
+	lineage := preDeleteLineage(ctx, m, id, false)
 	var (
 		res                *store.DeleteResult
 		lastFace           bool
@@ -2924,7 +2968,7 @@ func deleteFace(
 	}
 	ref := entity.FormatStateRef(id, face)
 	for _, rel := range res.DeletedRelations {
-		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", "cascade:delete-face:"+ref)
+		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", "cascade:delete-face:"+ref)
 	}
 
 	// The face's references are gone; bytes no remaining face references
