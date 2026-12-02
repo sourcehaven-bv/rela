@@ -682,7 +682,8 @@ as cross-origin and rejects them with `403 forbidden` and reason
 attacker has set `Referrer-Policy: no-referrer` to strip both headers.
 
 A few paths are exempt for a client that is provably not a browser: one that
-sends no `Origin`, no cookie and no `Sec-Fetch-Site` header. Every current
+sends no `Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site`
+header. Every current
 browser sends `Sec-Fetch-Site`, and script cannot remove it. The exempt paths
 are the ones a command-line client needs:
 
