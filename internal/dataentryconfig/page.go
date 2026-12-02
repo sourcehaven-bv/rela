@@ -231,6 +231,8 @@ func (p Page) Tab(id string) (PageTab, bool) {
 
 // Destination returns the tab as a navigation entry, so the checks and
 // conversions written for a navigation destination apply to a tab unchanged.
+// A detail tab has no navigation destination: it names no view, and only an
+// entity page, which is never a navigation entry, may hold one.
 func (t PageTab) Destination() NavigationEntry {
 	return NavigationEntry{
 		Label:      t.Label,

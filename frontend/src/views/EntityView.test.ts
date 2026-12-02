@@ -73,6 +73,18 @@ describe('EntityView', () => {
     expect(replaceMock).not.toHaveBeenCalled()
   })
 
+  it('waits for the sidebar, then falls back to the plain screen', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = await mountView()
+      expect(wrapper.find('.stub-detail').exists()).toBe(false)
+      await vi.advanceTimersByTimeAsync(1500)
+      expect(wrapper.find('.stub-detail').exists()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('shows the plain screen with ?plain=1', async () => {
     usePageStore().set({ cl: clusterPage() })
     routeState.query = { plain: '1' }
