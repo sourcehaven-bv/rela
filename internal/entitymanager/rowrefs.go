@@ -230,8 +230,8 @@ func rowRefInvalid(ref metamodel.RowRef, msg string) error {
 // longer holds. The writes go through [Manager.CreateRelation] and
 // [Manager.DeleteRelation], so they are authorized and audited like any
 // relation write. They are not in the entity's transaction; an edge that
-// already exists or is already gone is not an error, so a retry repairs a
-// partial sync.
+// already exists or is already gone is not an error. Re-saving the same value
+// does not repair a partial sync: the deltas compare stored values, not edges.
 func syncRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
 	var before map[string]any
 	if old != nil {

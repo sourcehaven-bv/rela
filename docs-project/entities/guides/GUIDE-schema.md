@@ -1536,8 +1536,9 @@ relations like any other.
   still unlink or delete a referenced entity by hand. The cell then keeps the
   old id.
 - The relations are written after the entity. If a relation write fails, the
-  entity is saved and the failure is reported; saving the cell again repairs
-  it.
+  entity is saved and the failure is reported. Saving the cell again does not
+  repair it, because the stored value already holds the id. Clear the cell,
+  save, and fill it in again, or fix the relation by hand.
 - A reader who cannot read one of the referenced entities sees the whole
   property as redacted. Search never shows a rows property with refs.
 - You cannot change such a property while it holds an id of an entity you
