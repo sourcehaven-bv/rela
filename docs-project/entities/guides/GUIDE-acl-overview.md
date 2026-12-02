@@ -321,8 +321,13 @@ one when it holds `delete`. These are the verbs the relation write check asks
 for. On a type with faces the role needs the verb on every face, as the write
 check does, except for a `scope: content` edge, which needs it on the source
 entity's own face. A role conferred on the row by a role relation does not count
-here, because that check counts global roles only. So gaining a role never
-takes away a relation write another role allowed.
+here, because that check counts global roles only. So gaining a role usually
+does not take away a relation write another role allowed. There are two known
+exceptions. A role that may write a relation type only through a
+`relation_grants:` permission does not count in this union, so another role's
+restricting `relations:` block still narrows it (BUG-AW2HFB5). For meta fields,
+a grant whose `when:` fails and that names no `fields:` leaves meta writable for
+that role alone, but does not count in the union (BUG-RFQ83LV).
 
 ```yaml
 roles:
