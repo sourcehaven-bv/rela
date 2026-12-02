@@ -330,7 +330,9 @@ cleans it with an allowlist and converts it back to markdown. This removes:
 Headings, emphasis, lists, code, quotes, tables and `http`, `https` and
 `mailto` links are kept. The markdown can change form: a line wrap inside a
 paragraph becomes a space, and `*` lists may become `-` lists. Text that
-literally reads `&lt;` or `&gt;` comes back as `<` or `>`.
+literally reads `&lt;` or `&gt;` comes back as `<` or `>`. A code fence loses
+its language, so a `mermaid` fence becomes a plain code block without a
+diagram or syntax highlighting.
 
 The check runs on the whole body, not on each value, because a value can sit
 inside the template's own link syntax, as in `[report]({{body.url}})`. Your
