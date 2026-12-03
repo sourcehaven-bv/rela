@@ -79,7 +79,7 @@ func (p *APIError) Error() string {
 	return fmt.Sprintf("rela answered %d %s", p.Status, p.Code)
 }
 
-// AsProblem returns the [APIError] in err's chain, or nil.
+// AsAPIError returns the [APIError] in err's chain, or nil.
 func AsAPIError(err error) *APIError {
 	var p *APIError
 	if errors.As(err, &p) {
