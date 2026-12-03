@@ -214,6 +214,15 @@ type liveSub struct {
 	left     string
 	recheck  bool
 	served   servedState
+	// delta marks a list subscription in delta mode (see live_delta.go).
+	// latest is the replay a frame is owed for, needReset says that frame
+	// must be a reset, and refetch that the next frame is live:changed.
+	// sent is the stream goroutine's own; nothing else touches it.
+	delta     bool
+	latest    *liveRows
+	needReset bool
+	refetch   bool
+	sent      *liveSent
 }
 
 // liveTarget is a subscription a PUT asks for.
@@ -223,6 +232,7 @@ type liveTarget struct {
 	channel    bool
 	inbox      bool
 	busy       string
+	delta      bool
 }
 
 // keyedSub is a subscription with its key.
@@ -276,21 +286,36 @@ func (h *liveHub) unregister(c *liveConn) {
 	h.mu.Unlock()
 }
 
-// takeChanged returns the keys whose response changed since the last call,
-// sorted, and clears them.
 // wake is signaled when a subscription changed; takeChanged reads which.
 func (c *liveConn) wake() <-chan struct{} { return c.notify }
 
-func (c *liveConn) takeChanged() []string {
+// takeChanged returns one frame per key whose response changed since the
+// last call, sorted by key, and clears them. A delta frame carries the rows
+// the subscription is owed and hands them over. A delta key marked with no
+// rows owed gets live:changed, and its next rows arrive as a reset.
+func (c *liveConn) takeChanged() []liveFrame {
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	keys := make([]string, 0, len(c.changed))
+	frames := make([]liveFrame, 0, len(c.changed))
 	for k := range c.changed {
-		keys = append(keys, k)
+		s := c.subs[k]
+		switch {
+		case s == nil || !s.delta || s.refetch:
+			if s != nil {
+				s.refetch = false
+			}
+			frames = append(frames, liveFrame{key: k})
+		case s.latest != nil:
+			frames = append(frames, liveFrame{key: k, sub: s, rows: s.latest, reset: s.needReset})
+			s.latest, s.needReset = nil, false
+		default:
+			s.needReset = true
+			frames = append(frames, liveFrame{key: k})
+		}
 	}
 	clear(c.changed)
-	slices.Sort(keys)
-	return keys
+	slices.SortFunc(frames, func(a, b liveFrame) int { return strings.Compare(a.key, b.key) })
+	return frames
 }
 
 // markChanged records key as changed and wakes the stream. Callers hold c.mu.
@@ -308,6 +333,7 @@ type liveSubscriptionRequest struct {
 	Subscriptions []struct {
 		Key  string `json:"key"`
 		Path string `json:"path"`
+		Mode string `json:"mode,omitempty"`
 	} `json:"subscriptions"`
 }
 
@@ -371,9 +397,14 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 			writeV1Error(w, r, http.StatusBadRequest, "invalid_path", err.Error(), at+".path")
 			return
 		}
+		delta, err := liveDeltaMode(s.Mode, lp)
+		if err != nil {
+			writeV1Error(w, r, http.StatusBadRequest, "invalid_mode", err.Error(), at+".mode")
+			return
+		}
 		next[s.Key] = liveTarget{
 			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(),
+			busy: lp.busyType(), delta: delta,
 		}
 	}
 	added, ok := h.replace(c, next)
@@ -411,12 +442,12 @@ func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keye
 	defer c.mu.Unlock()
 	subs := make(map[string]*liveSub, len(next))
 	for key, target := range next {
-		if old := c.subs[key]; old != nil && old.url == target.url {
+		if old := c.subs[key]; old != nil && old.url == target.url && old.delta == target.delta {
 			subs[key] = old
 		} else {
 			s := &liveSub{
 				url: target.url, presenceID: target.presenceID, channel: target.channel, inbox: target.inbox,
-				busy: target.busy, syncing: true,
+				busy: target.busy, syncing: true, delta: target.delta, needReset: target.delta,
 			}
 			subs[key] = s
 			added = append(added, keyedSub{key: key, sub: s})
@@ -457,7 +488,7 @@ func (h *liveHub) baseline(ctx context.Context, c *liveConn, added []keyedSub) b
 			}
 			wg.Go(func() {
 				defer func() { <-h.slots }()
-				results[i] = replayHash(ctx, *hp, c.owner, ks.sub.url)
+				results[i] = replayHash(ctx, *hp, c.owner, ks.sub.url, ks.sub.delta)
 			})
 		}
 		wg.Wait()
@@ -470,6 +501,9 @@ func (h *liveHub) baseline(ctx context.Context, c *liveConn, added []keyedSub) b
 		s := ks.sub
 		s.syncing = false
 		if results[i].ok {
+			if s.delta && current && c.subs[ks.key] == s {
+				commitDeltaLocked(c, ks.key, s, results[i])
+			}
 			s.hash = results[i].hash
 		} else {
 			all = false
@@ -708,6 +742,11 @@ type replayPair struct {
 	res   replayResult
 }
 
+// keepBody reports whether a subscription of p needs the replay body.
+func (p *replayPair) keepBody() bool {
+	return slices.ContainsFunc(p.subs, func(r subRef) bool { return r.sub.delta })
+}
+
 type subRef struct {
 	conn *liveConn
 	key  string
@@ -794,7 +833,7 @@ func (h *liveHub) replayRound(ctx context.Context, changed bool, only *roundFilt
 		}
 		wg.Go(func() {
 			defer func() { <-h.slots }()
-			p.res = replayHash(ctx, *hp, p.owner, p.url)
+			p.res = replayHash(ctx, *hp, p.owner, p.url, p.keepBody())
 		})
 	}
 	wg.Wait()
@@ -827,7 +866,11 @@ func (h *liveHub) commitRound(pairs []*replayPair, gen uint64) {
 			current := h.conns[ref.conn.id] == ref.conn
 			ref.conn.mu.Lock()
 			if s := ref.conn.subs[ref.key]; current && s == ref.sub {
-				if p.res.ok {
+				switch {
+				case p.res.ok && s.delta:
+					commitDeltaLocked(ref.conn, ref.key, s, p.res)
+					s.hash = p.res.hash
+				case p.res.ok:
 					served := s.servedMoved(p.res.hash, gen)
 					if s.hash != p.res.hash || served {
 						ref.conn.markChanged(ref.key)
@@ -922,7 +965,8 @@ func (h *liveHub) collects(
 // subscription keeps its baseline and goes into pending, so a later replay
 // frames if its response moved. A presence subscription keeps its join as it
 // was; revocation is checked when the skipped replay runs, within
-// ceil(n/liveRoundCap) ticks.
+// ceil(n/liveRoundCap) ticks. A delta subscription is not told either: a
+// refetch would not update its rows, which arrive when that replay runs.
 func (h *liveHub) fallback(pairs []*replayPair, kind roundKind) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
@@ -931,7 +975,7 @@ func (h *liveHub) fallback(pairs []*replayPair, kind roundKind) {
 			current := h.conns[ref.conn.id] == ref.conn
 			ref.conn.mu.Lock()
 			if s := ref.conn.subs[ref.key]; current && s == ref.sub {
-				quiet := s.inbox || kind == topicRound && (s.busy != "" || ref.dueOnly)
+				quiet := s.inbox || s.delta || kind == topicRound && (s.busy != "" || ref.dueOnly)
 				if !quiet {
 					ref.conn.markChanged(ref.key)
 				}
@@ -969,6 +1013,7 @@ type replayResult struct {
 	reader channels.Reader // the reader that route recorded with the topic
 	inbox  *inboxWake      // the wake set an inbox route recorded, see live_inbox.go
 	busy   *busyWake       // the wake a busy list read recorded, see live_busy.go
+	rows   *liveRows       // the parsed list, when kept for a delta subscription
 }
 
 // presenceJoin returns the face to join and who joins it, for a presence
@@ -982,11 +1027,12 @@ func (r replayResult) presenceJoin(wantID string) (face string, who presence.Ide
 }
 
 // replayHash runs a GET of url as p through handler and hashes the status
-// and body. Headers are not hashed. The result is not ok when the replay did
+// and body. Headers are not hashed. With keepBody it also parses the body
+// for delta subscriptions; rows is nil when a 200 cannot be diffed. The result is not ok when the replay did
 // not finish, so the caller keeps the old hash. Each call carries its own
 // presence probe.
 func replayHash(
-	ctx context.Context, handler http.Handler, p principal.Principal, url string,
+	ctx context.Context, handler http.Handler, p principal.Principal, url string, keepBody bool,
 ) (res replayResult) {
 	defer func() {
 		// why: net/http recovers a handler panic, but a replay runs on a worker
@@ -1006,6 +1052,11 @@ func replayHash(
 		return replayResult{}
 	}
 	hw := &hashWriter{h: sha256.New(), header: http.Header{}}
+	var body *bodyCapture
+	if keepBody {
+		body = &bodyCapture{}
+		hw.tee = body
+	}
 	handler.ServeHTTP(hw, req)
 	if err := ctx.Err(); err != nil {
 		slog.Warn("live: replay did not finish", "err", err)
@@ -1015,10 +1066,14 @@ func replayHash(
 	if status == 0 {
 		status = http.StatusOK
 	}
-	return replayResult{
+	res = replayResult{
 		hash: liveHash(status, hw.h), status: status, ok: true, probe: *probe, topic: topic.topic,
 		reader: topic.reader, inbox: topic.inbox, busy: topic.busy,
 	}
+	if body != nil {
+		res.rows = body.rows(status)
+	}
+	return res
 }
 
 // hashWriter is a ResponseWriter that keeps only a hash of the body.
@@ -1026,6 +1081,7 @@ type hashWriter struct {
 	h      hash.Hash
 	header http.Header
 	status int
+	tee    *bodyCapture // nil unless a delta subscription needs the body
 }
 
 func (w *hashWriter) Header() http.Header { return w.header }
@@ -1039,6 +1095,9 @@ func (w *hashWriter) WriteHeader(status int) {
 func (w *hashWriter) Write(b []byte) (int, error) {
 	if w.status == 0 {
 		w.status = http.StatusOK
+	}
+	if w.tee != nil {
+		_, _ = w.tee.Write(b)
 	}
 	return w.h.Write(b)
 }
