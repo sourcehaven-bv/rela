@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"net/http"
 	"strings"
@@ -1393,7 +1394,7 @@ func (h *writeHandler) handleV1CreateRelation(
 
 	from, to := resolveRelationEndpoints(entity.ID, peer.ID, req.Direction)
 
-	_, err := h.manager.CreateRelation(r.Context(),
+	rel, err := h.manager.CreateRelation(r.Context(),
 		entityPkg.RelationKey{From: from, FromFace: newTail, Type: relType, To: to},
 		entityPkg.RelationOptions{Properties: req.Meta},
 	)
@@ -1411,7 +1412,51 @@ func (h *writeHandler) handleV1CreateRelation(
 		return
 	}
 
-	w.WriteHeader(http.StatusCreated)
+	writeRelationCreated(w, r, h, entity, rel, req.Meta, req.Direction == string(DirectionIncoming))
+}
+
+// writeRelationCreated answers a created edge with 201, the caller's view of
+// its meta, the soft meta warnings, and the path entity's relations token for
+// a PATCH's preconditions.relations. Meta is judged on the edge's source row:
+// src for an outgoing edge, the peer for an incoming one. Only an outgoing
+// edge gets an ETag: the incoming PATCH hashes against another row. The token
+// is read after the write, as in the PATCH response, and covers src's outgoing
+// edges. A failed read logs and omits it, so a client does not retry a create
+// that succeeded. A function, not a method, to keep writeHandler under its
+// plimsoll line.
+func writeRelationCreated(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, src *entityPkg.Entity, rel *entityPkg.Relation,
+	meta map[string]any, incoming bool,
+) {
+	ctx := r.Context()
+	mm := h.schema().Meta
+	out := v1.RelationCreated{From: rel.From, Type: rel.Type, To: rel.To}
+	var visibleMeta map[string]any
+	peerID := rel.To
+	if incoming {
+		peerID = rel.From
+		visibleMeta = h.affordances.visibleRelationMetaIncoming(ctx,
+			entityPkg.Ref{ID: rel.From, Face: rel.FromFace}, rel.Type, rel.Properties)
+	} else {
+		view, etag := relationView(ctx, h.affordances, src, rel)
+		visibleMeta = view.Properties
+		w.Header().Set("ETag", etag)
+	}
+	if len(visibleMeta) > 0 {
+		out.Meta = visibleMeta
+	}
+	if relDef, ok := mm.Relations[rel.Type]; ok && len(meta) > 0 {
+		out.Warnings = h.collectEdgeWarnings(rel.Type, &relDef,
+			v1.ResourceIdentifier{ID: peerID, Meta: meta}, "", "", incoming)
+	}
+	versions, err := h.currentVersions(ctx, src, pluralOf(mm)(src.Type))
+	if err != nil {
+		slog.ErrorContext(ctx, "relation created; relations token read failed",
+			"from", rel.From, "type", rel.Type, "to", rel.To, "error", err)
+	} else {
+		out.RelationsVersion = versions.Relations
+	}
+	writeV1JSON(w, http.StatusCreated, out)
 }
 
 // writeCardinalityIfExceeded answers a create the relation's max_outgoing or

@@ -984,6 +984,17 @@ write, so an edit that lands between the check and the write is a 412 too.
 The PATCH response is redacted like the GET and carries the new `ETag`.
 Without `If-Match` the update is unconditional.
 
+`POST /api/v1/{plural}/{id}/relations/{rel}` answers 201 with the new
+edge (`from`, `type`, `to`, and `meta` as the caller sees it). An
+outgoing create also answers the edge's `ETag`, which the relation PATCH
+and DELETE take as `If-Match`.
+Meta keys the relation does not declare, or values of the wrong type, are
+stored and reported in `warnings` with `code` and a `path` of
+`/meta/<key>`. `relations_version` is the path entity's
+`_versions.relations` after the write, for a following entity PATCH's
+`preconditions.relations`. It covers the entity's outgoing edges, so an
+incoming create leaves it unchanged. It is absent if it could not be read.
+
 ### DELETE
 
 `DELETE` on an entity or on a single relation honors `If-Match` too, with
