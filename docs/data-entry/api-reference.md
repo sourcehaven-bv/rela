@@ -890,6 +890,14 @@ data: {"key":"todo","rows":[{...}],"remove":["/api/v1/tickets/TKT-1"],"order":["
 - A list whose response is larger than 1 MiB, or whose rows cannot be told
   apart, gets `live:changed` instead: re-fetch it. The next list the server
   can compare arrives as a reset.
+- A grouped list (`group_by`, `per_group`) works in both modes. `order`
+  runs through the groups in group order, and `head.meta.groups` holds each
+  group's key, total and first ids whenever a total or a group's ids
+  change. Split `order` into groups by the length of each group's `ids`:
+  the ids are bare entity ids, while `order` names rows by `_self`. With
+  `per_group=0` the frames carry only the head. A large board can pass the
+  1 MiB limit; ask for fewer `fields` or a smaller
+  `per_group` to keep delta frames. `cursor` with `group_by` is a 400.
 
 A frame carries only what the GET of that path returns to you. `remove`
 names only rows this stream sent you, so an entity you cannot read never
