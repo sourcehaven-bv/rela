@@ -261,8 +261,10 @@ When it runs, each step of a split:
   every count is what the step would do on apply.
 
 Two things to keep in mind when you write the file. Put the split before
-any `rename_property` or `map_values` of a property its `where:` names; the
-file is refused otherwise, because apply would select other rows than the
+any step that may change a property its `where:` names: `rename_property`
+(from or to it), `map_values`, `set_default`, `drop_property`, `convert`, a
+`lua` or `recompute_computed` step on the type, or an unfiltered
+`rename_entity_type` into it. The file is refused otherwise, because apply would select other rows than the
 dry run. And a later step that names the old type,
 such as `map_values` or `set_default`, sees only the entities the split left
 there.
@@ -648,6 +650,33 @@ triggers, and ACL — the trust boundary is your shell, exactly like
 counts, never content. On PostgreSQL, migrated content appears in
 the version history attributed to the operator with the `data-migration`
 tool, and destructive steps capture pre-delete snapshots synchronously.
+
+## Reviewing a change before you commit it
+
+`rela migrate diff` compares `schema.yaml` (with its includes) as committed at
+a git ref with the working tree, and lists every added, removed and changed
+entity type, property, relation type and named enum, grouped by tier:
+
+```bash
+rela migrate diff                         # against HEAD
+rela migrate diff --ref develop           # against a branch, tag or commit
+rela migrate diff --ref develop --write   # also draft the migration
+rela migrate diff --stdout                # print the draft instead
+rela -o json migrate diff                 # machine-readable list
+```
+
+It reads the old schema from git, not from the store, so it works before
+anything has been recorded and on a branch that has not run its migrations.
+`--write` drafts the same file as `gen`, with the ref's shape as
+`from_projection`; it does nothing for a purely additive change. A ref without
+a schema file counts as an empty schema. The schema at the ref is not
+validated like the live one, so `diff` refuses it when a type, property,
+relation, face or enum name holds a control character such as a line break.
+
+`gen` and `diff` differ in what they compare against. `gen` starts from the
+shape the store has recorded, which is what `rela migrate data` resolves
+against. `diff` starts from a commit. When the two differ, `diff` says so;
+prefer `gen` when you want the migration for this store.
 
 ## Migrations from the Configure space
 

@@ -483,6 +483,21 @@ export interface ListMeta {
   relation_order?: RelationOrder
   /** The rows are in the reader's own manual order (TKT-AVNEX5T). */
   manual_order?: boolean
+  /**
+   * Set on a grouped read (`group_by`, TKT-DHT6IZS): each group's total and
+   * the ids of its first rows, in group order. `total` is then the sum of
+   * the group totals.
+   */
+  groups?: ListGroup[]
+  /** More groups matched than a grouped read returns. */
+  groups_truncated?: boolean
+}
+
+/** One group of a grouped list read. A null key value is the group of rows without the property. */
+export interface ListGroup {
+  key: Record<string, string | null>
+  total: number
+  ids: string[]
 }
 
 /**
@@ -668,8 +683,9 @@ export interface SidePanelSection {
 // echo back, nothing else.
 export interface FieldVersions {
   properties: Record<string, string>
-  content: string
-  // Absent on a view's entry.
+  // Absent on a list row served without its body.
+  content?: string
+  // Absent on a view's entry and a list row.
   relations?: string
 }
 

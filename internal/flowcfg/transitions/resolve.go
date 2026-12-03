@@ -48,11 +48,9 @@ const (
 // terminal state (no declared out-edges from its current value), or on an
 // empty/nil Transitions.
 //
-// This is a BOUNDED read: it evaluates only the out-edges of ONE field on ONE
-// entity (O(out-edges)), not a per-row scan across a result set. That is why
-// evaluating the `when:` predicate here is consistent with the
-// no-predicate-on-reads rule, whose concern is unbounded/hot list paths — see
-// internal/entitymanager/AGENTS.md.
+// One call evaluates only the out-edges of ONE field on ONE entity. A list
+// path calls it once per row, so it must prime the page first
+// ([Transitions.PrimeTraversals]); then a row costs no store query.
 func (s *Transitions) Performable(
 	ctx context.Context, e *entity.Entity, prop string, guard PermissionGuard, lookup GraphLookup,
 ) []TransitionVerdict {
@@ -78,7 +76,14 @@ func (s *Transitions) Performable(
 			whens = append(whens, b.when)
 		}
 	}
-	traversal := s.bindTraversals(ctx, e, whens)
+	row, _ := s.primed(ctx, e)
+	traversal := row.traversal
+	if !row.hasTraversal {
+		traversal = s.bindTraversals(ctx, e, whens)
+	}
+	if row.hasCounts {
+		lookup = primedCounts(row.counts)
+	}
 
 	var out []TransitionVerdict
 	for _, b := range m.exits[from] {

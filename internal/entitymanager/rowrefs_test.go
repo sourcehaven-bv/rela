@@ -52,6 +52,11 @@ relations:
 
 func rowRefsManager(t *testing.T, a acl.ACL) (*entitymanager.Manager, store.Store) {
 	t.Helper()
+	return rowRefsManagerAudit(t, a, audit.Nop{})
+}
+
+func rowRefsManagerAudit(t *testing.T, a acl.ACL, sink audit.Audit) (*entitymanager.Manager, store.Store) {
+	t.Helper()
 	meta, err := metamodel.Parse([]byte(rowRefsSchema))
 	if err != nil {
 		t.Fatalf("parse: %v", err)
@@ -65,7 +70,7 @@ func rowRefsManager(t *testing.T, a acl.ACL) (*entitymanager.Manager, store.Stor
 	}, nil)
 	mgr, err := entitymanager.New(entitymanager.Deps{
 		Store: st, Meta: meta, Templater: nopTemplater{},
-		Audit: audit.Nop{}, ACL: a,
+		Audit: sink, ACL: a,
 		Transitions:    transitions.NoTransitions(),
 		FieldGate:      entitymanager.AllowAllFieldGate{},
 		AnchorGuard:    entitymanager.NopAnchorGuard{},
@@ -153,7 +158,8 @@ func TestRowRefs_UnchangedCellKeepsHandEditedEdges(t *testing.T) {
 
 func TestRowRefs_AddedRefMustBeReadableTarget(t *testing.T) {
 	t.Parallel()
-	mgr, st := rowRefsManager(t, hideOneACL{hidden: "ING-9"})
+	sink := audit.NewMemory()
+	mgr, st := rowRefsManagerAudit(t, hideOneACL{hidden: "ING-9"}, sink)
 	ctx := writer()
 	create := func(ref string) error {
 		_, err := mgr.CreateEntity(ctx, &entity.Entity{Type: "recipe",
@@ -178,7 +184,8 @@ func TestRowRefs_AddedRefMustBeReadableTarget(t *testing.T) {
 
 func TestRowRefs_HiddenStoredRefBlocksChange(t *testing.T) {
 	t.Parallel()
-	mgr, st := rowRefsManager(t, hideOneACL{hidden: "ING-9"})
+	sink := audit.NewMemory()
+	mgr, st := rowRefsManagerAudit(t, hideOneACL{hidden: "ING-9"}, sink)
 	ctx := writer()
 	rec := entity.New("REC-1", "recipe")
 	rec.Properties["lines"] = lines("ING-1", "ING-9")
@@ -190,6 +197,9 @@ func TestRowRefs_HiddenStoredRefBlocksChange(t *testing.T) {
 	var forbidden *acl.ForbiddenError
 	if !errors.As(err, &forbidden) {
 		t.Fatalf("patch over a hidden ref = %v, want forbidden", err)
+	}
+	if n := countDenied(sink); n != 1 {
+		t.Fatalf("denied-write records = %d, want 1", n)
 	}
 	if _, err := mgr.PatchEntity(ctx, res.Entity.ID, entity.Patch{
 		Properties: map[string]any{"name": "ok"}}); err != nil {
@@ -291,7 +301,8 @@ func TestRowRefs_TransportEdgeGate(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			mgr, st := rowRefsManager(t, acl.NopACL{})
+			sink := audit.NewMemory()
+			mgr, st := rowRefsManagerAudit(t, acl.NopACL{}, sink)
 			rec := entity.New("REC-1", "recipe")
 			rec.Properties["lines"] = lines(tc.before...)
 			seedHidden(t, st, []*entity.Entity{rec}, nil)
@@ -300,6 +311,9 @@ func TestRowRefs_TransportEdgeGate(t *testing.T) {
 			var forbidden *acl.ForbiddenError
 			if got := errors.As(err, &forbidden); got != tc.wantDenied {
 				t.Fatalf("patch = %v, want denied %v", err, tc.wantDenied)
+			}
+			if got := countDenied(sink) == 1; got != tc.wantDenied {
+				t.Fatalf("denied-write recorded = %v, want %v", got, tc.wantDenied)
 			}
 		})
 	}
@@ -313,4 +327,14 @@ func (g edgeGate) RelationCreatable(context.Context, *entity.Entity, string) (bo
 
 func (g edgeGate) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
 	return g.remove, nil
+}
+
+func countDenied(sink *audit.Memory) int {
+	n := 0
+	for _, r := range sink.Records() {
+		if r.Op == audit.OpDeniedWrite {
+			n++
+		}
+	}
+	return n
 }

@@ -185,7 +185,10 @@ How a request proves who sends it depends on how the server is deployed.
 the machine and needs no sign-in header. rela sends no CORS headers, so a
 browser blocks a direct `fetch` from another origin. Serve the app from the
 same origin as rela, or proxy `/api` to rela, for example with the Vite dev
-server's `server.proxy` option.
+server's `server.proxy` option. A proxy keeps the browser's `Origin` header,
+so start rela with `--allowed-origin` set to the dev server's origin, for
+example `--allowed-origin http://localhost:5173`. Set `changeOrigin: true` on
+the proxy so the `Host` header names rela and passes its host check.
 
 **Header from a proxy.** With `--principal-header`, the proxy in front of
 rela sets the header. The proxy must strip that header from inbound requests,
@@ -224,10 +227,10 @@ run on another origin, the proxy in front of rela has to answer CORS
 requests, and that origin must also be allowed with `--allowed-origin`.
 
 The Origin allowlist keeps other websites out. A script that sends no
-`Origin`, no cookie and no `Sec-Fetch-Site` header may skip it on the entity
-and relation paths, `_schema`, `_openapi.json`, `_events`, `_me`, `_inbox`
-and `_action`. Other paths, such as
-`_search`, need an `Origin` header with an allowed origin. See
+`Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site` header may skip it
+on some paths only, such as the entity and relation paths, `_schema` and
+`_events`. Other paths, such as `_search`, need an `Origin` header with an
+allowed origin. The full list of paths is in
 [Calling the API from scripts](server-security.md#calling-the-api-from-curl-scripts-or-non-browser-clients).
 
 ## Keep the types current

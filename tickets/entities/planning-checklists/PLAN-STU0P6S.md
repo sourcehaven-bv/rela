@@ -171,7 +171,7 @@ removed; whole property cleared; dangling ref to a deleted target is kept on
 save and does not block it; no ACL (Nop) redacts nothing.
 
 **Negative Tests:** add ref to hidden id and to missing id give equal errors;
-direct relation write refused; writer without relation create permission refused
+writer without relation create permission refused
 before the entity changes.
 
 ## Risk Assessment

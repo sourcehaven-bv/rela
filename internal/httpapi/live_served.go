@@ -106,7 +106,7 @@ func (h *liveHub) servedTargets(r *http.Request) []subRef {
 	for _, c := range conns {
 		c.mu.Lock()
 		for key, s := range c.subs {
-			if s.url == url {
+			if s.url == url && !s.delta {
 				refs = append(refs, subRef{conn: c, key: key, sub: s})
 			}
 		}

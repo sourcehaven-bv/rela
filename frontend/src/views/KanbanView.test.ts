@@ -553,6 +553,35 @@ describe('KanbanView empty columns', () => {
     wrapper.unmount()
   })
 
+  it('sends the row token of each moved property as a precondition', async () => {
+    const ticket = makeTicket('T-1')
+    ticket.properties.team = 'alpha'
+    ticket._versions = { properties: { status: 'tok-status', title: 'tok-title' } }
+    const wrapper = await mountBoard(
+      [],
+      [ticket],
+      {},
+      {
+        columns: [
+          { value: 'todo', label: 'Todo' },
+          { value: 'done', label: 'Done' },
+        ],
+      }
+    )
+
+    const board = wrapper.findComponent({ name: 'RlBoard' })
+    const [todo, done] = board.props('sections') as { items: unknown[] }[]
+    board.vm.$emit('move', { item: todo.items[0], to: done })
+    await flushPromises()
+
+    const [, , payload] = updateEntityMock.mock.calls[0]
+    expect(payload).toEqual({
+      properties: { status: 'done' },
+      preconditions: { properties: { status: 'tok-status' } },
+    })
+    wrapper.unmount()
+  })
+
   it('writes both the column and the lane when a swimlane move changes both', async () => {
     const ticket = makeTicket('T-1')
     ticket.properties.team = 'alpha'

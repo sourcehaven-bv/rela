@@ -112,8 +112,8 @@ func (s *renameEntityTypeStep) validateFilter(from metamodel.ShapeProjection) er
 }
 
 // validateWhereProperty checks one where: key against the from-schema only.
-// validateSplits refuses a rename_property or map_values of that property
-// before the step, so the names and values it checks are the ones it reads.
+// validateSplits refuses any step that may change that property before the
+// step, so the names and values it checks are the ones it reads.
 func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, vals []string) error {
 	ps, ok := from.Entities[typ].Properties[prop]
 	if !ok {
@@ -161,22 +161,18 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 //   - a filtered rename of X with no unfiltered rename of X after it, when the
 //     to-schema drops X, because GC would delete the rest (drop_entities does
 //     not close a split: it would delete the rest at once);
-//   - a where: after a rename_property or map_values of that property, because
-//     the dry run selects on the old values and apply on the changed ones;
+//   - a where: after a step that may change that property or the rows of
+//     that type (see changedKeys), because the dry run selects on the old
+//     values and apply on the changed ones;
 //   - a rename_relation_type after a split (see checkEdges).
 func validateSplits(name string, f *File) error {
 	unfilteredAt := map[string]int{}
 	split := map[string]bool{}
 	changedAt := map[string]int{}
 	for i, st := range f.Steps {
-		switch c := st.(type) {
-		case *renamePropertyStep:
-			if _, seen := changedAt[c.Entity+"."+c.From]; !seen {
-				changedAt[c.Entity+"."+c.From] = i + 1
-			}
-		case *mapValuesStep:
-			if _, seen := changedAt[c.Entity+"."+c.Property]; !seen {
-				changedAt[c.Entity+"."+c.Property] = i + 1
+		for _, key := range changedKeys(st) {
+			if _, seen := changedAt[key]; !seen {
+				changedAt[key] = i + 1
 			}
 		}
 		s, ok := st.(*renameEntityTypeStep)
@@ -239,11 +235,46 @@ func markSplit(name string, f *File, split map[string]bool) error {
 	return nil
 }
 
+// changedKeys names what a step may change, as "type.property" keys or
+// "type.*" for every property of a type. A dry run writes nothing, so a
+// later where: selecting on one of these would see other values than apply.
+func changedKeys(st Step) []string {
+	switch c := st.(type) {
+	case *renamePropertyStep:
+		return []string{c.Entity + "." + c.From, c.Entity + "." + c.To}
+	case *mapValuesStep:
+		return []string{c.Entity + "." + c.Property}
+	case *setDefaultStep:
+		return []string{c.Entity + "." + c.Property}
+	case *dropPropertyStep:
+		return []string{c.Entity + "." + c.Property}
+	case *convertStep:
+		return []string{c.Entity + "." + c.Property}
+	case *recomputeComputedStep:
+		return []string{c.Entity + ".*"}
+	case *luaStep:
+		return []string{c.Entity + ".*"}
+	case *renameEntityTypeStep:
+		if c.filtered() {
+			return nil
+		}
+		return []string{c.To + ".*"}
+	}
+	return nil
+}
+
 // checkWhereUnchanged refuses a where: on a property that changedAt records
-// as renamed or remapped by an earlier step.
+// as possibly changed by an earlier step.
 func checkWhereUnchanged(name string, step int, s *renameEntityTypeStep, changedAt map[string]int) error {
 	for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
-		if at, seen := changedAt[s.From+"."+prop]; seen {
+		at, seen := changedAt[s.From+"."+prop]
+		if !seen {
+			at, seen = changedAt[s.From+".*"]
+		}
+		if !seen {
+			at, seen = changedAt["*.*"]
+		}
+		if seen {
 			return fmt.Errorf(
 				"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
 					"changed that property, so apply would select other rows than the dry run; "+

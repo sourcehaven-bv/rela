@@ -1259,8 +1259,9 @@ entity. A roll-up statement on PostgreSQL, and a roll-up call on SQLite,
 also stops after 5 seconds. The timeout covers every entity in that
 statement or call, so the roll-up then has no value for any of them. A list
 or count whose filter the store answers fails with an error instead. In any
-other list or count, the rows without a value do not match and are left
-out. See the
+other list or count, the rows without a value do not match a condition on
+the roll-up and are left out. A URL filter for an empty value
+(`filter[<rollup>]=`) is the exception: it keeps those rows. See the
 access guide for what these bounds reveal.
 
 **Earlier siblings (`siblings_before:`).** A `siblings_before:` roll-up looks
@@ -1530,8 +1531,9 @@ relations like any other.
   still unlink or delete a referenced entity by hand. The cell then keeps the
   old id.
 - The relations are written after the entity. If a relation write fails, the
-  entity is saved and the failure is reported; saving the cell again repairs
-  it.
+  entity is saved and the failure is reported. Saving the cell again does not
+  repair it, because the stored value already holds the id. Clear the cell,
+  save, and fill it in again, or fix the relation by hand.
 - A reader who cannot read one of the referenced entities sees the whole
   property as redacted. Search never shows a rows property with refs.
 - You cannot change such a property while it holds an id of an entity you

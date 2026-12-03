@@ -1064,6 +1064,13 @@ written in that 500 ms tick, never what or where. This holds only while a respon
 the principal may read. For every subscribable shape, the replay is
 byte-identical to the real GET.
 
+A list in delta mode (TKT-IA8DA1T) sends the rows of that replay rather
+than a key alone. Each row is the redacted row the GET returns, so a hidden
+field neither appears nor changes a row's hash. A `remove` names only rows
+the same stream sent earlier, so an entity the principal cannot read never
+appears in a frame, even when it changes or leaves the list. A delta list
+gets no unchecked frame under overload; it is checked on the next tick.
+
 The replay starts from the principal as the transport stamped it, before
 `principal_property` resolution, and is resolved again on every replay, so
 membership and access changes apply at once. The verified claims (roles,
@@ -2079,8 +2086,8 @@ take them.
   log never records request bodies.
 - **Scripts and agents may call the lease routes without a browser origin.**
   `/api/v1/_leases` (renew, release, list) is exempt from the same-origin
-  check for a request with no cookie, no `Origin` and no `Sec-Fetch-*`
-  header, as the data routes and the claim route are. A cross-site page
+  check for a request with no cookie, no `Origin`, no `Referer` and no
+  `Sec-Fetch-Site` header, as the data routes and the claim route are. A cross-site page
   gains nothing from it: renew and release act only on the lease named by
   the secret lease id in the body, and the list returns only the caller's
   own leases, which a cross-site page cannot read. A request with a cookie

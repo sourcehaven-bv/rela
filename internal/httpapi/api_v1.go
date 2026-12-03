@@ -646,6 +646,8 @@ func writeListPipelineError(w http.ResponseWriter, r *http.Request, err error) {
 			"err", err, "path", r.URL.Path, "method", r.Method)
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_filter",
 			"Invalid filter parameter", err.Error())
+	case errors.Is(err, errBadGroup):
+		writeV1Error(w, r, http.StatusBadRequest, "invalid_group", "Invalid group parameter", err.Error())
 	case errors.Is(err, errPropertyNotVisible):
 		problem := v1.Error{
 			Type:     "https://rela.dev/errors/property_not_visible",

@@ -41,7 +41,7 @@ import (
 // readout (Reset, Cost, Reads, Calls, String). The count moves with
 // store.Store rather than with this type.
 //
-//plimsoll:max-exported-methods=28
+//plimsoll:max-exported-methods=29
 type Counting struct {
 	store.Store
 
@@ -279,6 +279,31 @@ func (c *Counting) CountMatched(ctx context.Context, q store.GraphQuery) (int, e
 	c.hit("CountMatched")
 	return store.CountMatched(ctx, c.Store, q)
 }
+
+// GraphGroupHeaders forwards to the wrapped store's grouped read, counted
+// as one read of the rows it returns. A store without one runs the generic
+// fallback through this decorator, so each of the fallback's own reads is
+// counted.
+func (c *Counting) GraphGroupHeaders(
+	ctx context.Context, q store.GraphQuery, spec store.GroupSpec,
+) (store.GroupPage, error) {
+	gp, ok := c.Store.(store.GroupPager)
+	if !ok {
+		return store.GraphGroupHeaders(ctx, groupFallback{c}, q, spec)
+	}
+	c.hit("GraphGroupHeaders")
+	page, err := gp.GraphGroupHeaders(ctx, q, spec)
+	n := 0
+	for _, g := range page.Groups {
+		n += len(g.Rows)
+	}
+	c.addRowsOK("GraphGroupHeaders", n, err)
+	return page, err
+}
+
+// groupFallback hides [Counting.GraphGroupHeaders] from the generic grouped
+// read, so the fallback reads through the counted [Counting] methods.
+type groupFallback struct{ store.GraphQueryer }
 
 // Rollup forwards to the wrapped store's native roll-up, counted as one
 // read. A store without one runs the generic fallback through this

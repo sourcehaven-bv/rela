@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -98,17 +99,23 @@ func relationsToken(id, typeName string, rels map[string][]string) string {
 // It must run after the serializer has stripped hidden properties and set
 // Redacted.
 func fieldVersionsOf(out *v1.Entity, meta *metamodel.Metamodel) *v1.FieldVersions {
+	var redacted []string
+	if out.Redacted != nil {
+		redacted = *out.Redacted
+	}
+	return versionsHiding(out, meta, redacted)
+}
+
+// versionsHiding computes the tokens for out, giving no token to a property
+// named in hidden.
+func versionsHiding(out *v1.Entity, meta *metamodel.Metamodel, hidden []string) *v1.FieldVersions {
 	props := make(map[string]string, len(out.Properties))
 	for k, v := range out.Properties {
 		props[k] = fieldToken(out.ID, out.Type, k, v, true)
 	}
 	if def, ok := meta.Entities[out.Type]; ok {
-		var redacted []string
-		if out.Redacted != nil {
-			redacted = *out.Redacted
-		}
 		for k := range def.Properties {
-			if _, set := props[k]; set || slices.Contains(redacted, k) {
+			if _, set := props[k]; set || slices.Contains(hidden, k) {
 				continue
 			}
 			props[k] = fieldToken(out.ID, out.Type, k, nil, false)
@@ -119,6 +126,22 @@ func fieldVersionsOf(out *v1.Entity, meta *metamodel.Metamodel) *v1.FieldVersion
 		Content:    fieldToken(out.ID, out.Type, contentTokenField, out.Content, true),
 		Relations:  relationsToken(out.ID, out.Type, out.Relations),
 	}
+}
+
+// rowVersionsOf computes the tokens for a list row. A row's edges are not the
+// set a PATCH checks, so it has no relations token, and a row served without
+// its body has no content token: an empty one would claim the body was seen.
+// hidden holds every property redacted for the reader, because a row's
+// Redacted is unset unless the request names field_verdicts.
+func rowVersionsOf(
+	out *v1.Entity, meta *metamodel.Metamodel, hidden map[string]struct{}, withContent bool,
+) *v1.FieldVersions {
+	v := versionsHiding(out, meta, slices.Sorted(maps.Keys(hidden)))
+	v.Relations = ""
+	if !withContent {
+		v.Content = ""
+	}
+	return v
 }
 
 // preconditionConflicts compares a PATCH's preconditions against the current

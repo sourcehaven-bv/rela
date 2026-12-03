@@ -90,8 +90,6 @@ func tableCells(md string) int {
 	return lines * widest
 }
 
-// splitBlocks splits md at blank lines that lie outside a fenced code
-// block, so a fence with blank lines inside stays one chunk.
 func mayHoldTable(md string) bool {
 	for line := range strings.SplitSeq(md, "\n") {
 		if strings.Contains(line, "|") && strings.Contains(line, "-") {
@@ -101,6 +99,8 @@ func mayHoldTable(md string) bool {
 	return false
 }
 
+// splitBlocks splits md at blank lines that lie outside a fenced code
+// block, so a fence with blank lines inside stays one chunk.
 func splitBlocks(md string) []string {
 	var chunks []string
 	var cur []string

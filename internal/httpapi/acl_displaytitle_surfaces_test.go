@@ -10,8 +10,8 @@ import (
 
 // These tests pin the non-view DisplayTitle surfaces of BUG-R9EHKV
 // (mentions here, analyze in acl_analyze_test.go). The third, the settings
-// relation-target picker, no longer reads entities (TKT-WJP6PBM); see
-// settings_budget_test.go. Each fetched a target entity raw from the store and
+// relation-target picker, no longer reads entities (TKT-WJP6PBM).
+// Each fetched a target entity raw from the store and
 // titled it via DisplayTitle against raw properties, leaking a hidden display
 // value (and, for the ungated ones, unreadable entities entirely). The fix
 // routes each through the read gate + redactor (visibility.Reader).

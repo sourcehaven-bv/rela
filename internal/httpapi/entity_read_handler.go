@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"strconv"
 	"strings"
 
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
@@ -155,27 +156,55 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 	}
 }
 
+// wireListRows serializes a list's rows with their edges, row fields,
+// versions and world provenance.
+//
 //archplan:auth=required
+func (h *entityReadHandler) wireListRows(
+	ctx context.Context, state *Schema, plural string, query map[string][]string, withContent bool,
+	entities []*entityPkg.Entity, outgoing, incoming [][]*entityPkg.Relation, visibleNeighbors map[string]bool,
+) []v1.Entity {
+	data := make([]v1.Entity, 0, len(entities))
+	pageCtx, rowFields := primeRowFields(ctx, h.fields(), entities, query)
+	aff := h.affordances()
+	for i, e := range entities {
+		v1Entity := h.serializer().forWireRelated(
+			pageCtx, e, outgoing[i], incoming[i], visibleNeighbors, state.Meta, plural)
+		attachRowFields(pageCtx, aff, e, &v1Entity, rowFields)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, aff.hiddenProperties(pageCtx, e), withContent)
+		if !worldScopeFrom(ctx).IsTrivial() {
+			v1Entity.World = worldProvenance(ctx, e)
+		}
+		data = append(data, v1Entity)
+	}
+	return data
+}
+
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	query, state := r.URL.Query(), h.schema()
+	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
 	}
-	entities, total, ordering, err := h.lists().listPage(r.Context(), typeName, query, page, perPage)
+	grouped, err := h.listRows(r.Context(), state, typeName, query, page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
+	entities, total, ordering := grouped.rows, grouped.total, grouped.ordering
+	if grouped.groups != nil {
+		perPage = grouped.perPage
+	}
 	end := (page-1)*perPage + len(entities)
-	linkable, ok := servedLinkable(w, r, h.affordances(), entities, relCtx)
+	linkable, ok := servedLinkable(w, r, aff, entities, relCtx)
 	if !ok {
 		return
 	}
 
-	if wantContent(query) {
+	withContent := wantContent(query)
+	if withContent {
 		if cErr := loadRowContent(r.Context(), h.services().Store, entities); cErr != nil {
 			writeListPipelineError(w, r, fmt.Errorf("%w: %w", errListLoad, cErr))
 			return
@@ -183,7 +212,6 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	}
 
 	includes := query.Get("include")
-	wantIncludes := includes != ""
 
 	outgoingByRow, incomingByRow, visibleNeighbors, werr := servedFacePageEdges(
 		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), entities)
@@ -192,25 +220,11 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	data := make([]v1.Entity, 0, len(entities))
+	data := h.wireListRows(r.Context(), state, plural, query, withContent,
+		entities, outgoingByRow, incomingByRow, visibleNeighbors)
 	var included map[string]v1.Entity
-	pageCtx, rowFields := primeRowFields(r.Context(), h.fields(), entities, query)
-	for i, e := range entities {
-		v1Entity := h.serializer().forWireRelated(
-			pageCtx, e,
-			outgoingByRow[i],
-			incomingByRow[i],
-			visibleNeighbors,
-			state.Meta, plural,
-		)
-		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
-		if !worldScopeFrom(r.Context()).IsTrivial() {
-			v1Entity.World = worldProvenance(r.Context(), e)
-		}
-		data = append(data, v1Entity)
-	}
 
-	if wantIncludes {
+	if includes != "" {
 		included = h.resolveV1Includes(r.Context(), entities, includes)
 	}
 
@@ -222,14 +236,20 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		Data: data,
 		Meta: v1.ListMeta{
 			Total: total, Page: page, PerPage: perPage, HasMore: end < total,
-			RelationOrder: ordering.wire(),
-			ManualOrder:   ordering == nil && manualOrderApplies(r.Context(), h.lists(), state, query),
+			RelationOrder:   ordering.wire(),
+			ManualOrder:     ordering == nil && manualOrderApplies(r.Context(), h.lists(), state, query),
+			Groups:          grouped.groups,
+			GroupsTruncated: grouped.truncated,
 		},
 		Actions: addToolbarActions(r.Context(), state.Cfg, typeName,
 			h.affordances().computeCollectionActions(r.Context(), typeName)),
 	}
 
-	setListHeaders(w, r, page, perPage, total, plural)
+	if grouped.groups != nil {
+		w.Header().Set("X-Total-Count", strconv.Itoa(total))
+	} else {
+		setListHeaders(w, r, page, perPage, total, plural)
+	}
 
 	if linkable != nil {
 		writeV1JSON(w, http.StatusOK, v1.LinkListResponse{
@@ -911,4 +931,38 @@ func (h *entityReadHandler) markIncomingFace(
 	}
 	_, denial := h.affordances().relationOpDenial(ctx, sources, edge.Type, RelationOpRemove)
 	row["editable"] = denial == nil
+}
+
+// listResult is what the list handler serves: a page, or a grouped read's
+// rows with its groups. perPage is a grouped read's per_group.
+type listResult struct {
+	perPage   int
+	rows      []*entityPkg.Entity
+	total     int
+	ordering  *relationOrdering
+	groups    []v1.ListGroup
+	truncated bool
+}
+
+// listRows reads the rows of a list request: a page, or every group's first
+// rows when the request names `group_by`. A grouped read reports the sum of
+// its group totals as total, so has_more says some group lists fewer rows
+// than it holds.
+func (h *entityReadHandler) listRows(
+	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
+) (listResult, error) {
+	spec, grouped, err := groupSpecFor(state.Meta, typeName, query)
+	if err != nil {
+		return listResult{}, err
+	}
+	if !grouped {
+		rows, total, ordering, pageErr := h.lists().listPage(ctx, typeName, query, page, perPage)
+		return listResult{rows: rows, total: total, ordering: ordering}, pageErr
+	}
+	gp, rows, err := h.lists().listGroups(ctx, typeName, query, spec)
+	if err != nil {
+		return listResult{}, err
+	}
+	groups, total := groupsWire(gp, spec)
+	return listResult{rows: rows, total: total, groups: groups, truncated: gp.Truncated, perPage: spec.PerGroup}, nil
 }

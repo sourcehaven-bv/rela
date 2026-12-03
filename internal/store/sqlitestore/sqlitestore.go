@@ -157,8 +157,11 @@ func parseTime(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano
 // store.HeaderPager capability. It shares the free function queryEntityPage
 // with ListEntitiesPage.
 //
-//plimsoll:max-methods=61
-//plimsoll:max-exported-methods=43
+// +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
+// store.GroupPager capability.
+//
+//plimsoll:max-methods=62
+//plimsoll:max-exported-methods=44
 type Store struct {
 	db *sql.DB
 

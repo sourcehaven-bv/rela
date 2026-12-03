@@ -200,7 +200,7 @@ func sortedKeys(m map[string]bool) []string {
 }
 
 // TestViewTraversalIsSourceGated is the prevention measure for BUG-9Z20WH
-// (httpapi-readout-visibility-gate).
+// (dataentry-readout-visibility-gate).
 //
 // The view traversal must drop an entity the principal cannot read at TWO
 // points, and the tripwire guards both because they close different halves of

@@ -278,6 +278,31 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 	renamedTaak.Properties["kind"] = renamedTaak.Properties["soort"]
 	delete(renamedTaak.Properties, "soort")
 	renamed.Entities["taak"] = renamedTaak
+	withTaak := func(edit func(map[string]metamodel.PropertyDef)) *metamodel.Metamodel {
+		m := splitFrom()
+		m.Entities["projecten.taak"] = m.Entities["taak"]
+		taak := m.Entities["taak"]
+		taak.Properties = maps.Clone(taak.Properties)
+		edit(taak.Properties)
+		m.Entities["taak"] = taak
+		return m
+	}
+	dropped := withTaak(func(p map[string]metamodel.PropertyDef) { delete(p, "klaar") })
+	converted := withTaak(func(p map[string]metamodel.PropertyDef) { p["prio"] = metamodel.PropertyDef{Type: "string"} })
+	renamedTo := withTaak(func(p map[string]metamodel.PropertyDef) {
+		p["naam"] = p["title"]
+		delete(p, "title")
+	})
+	computed := withTaak(func(p map[string]metamodel.PropertyDef) {
+		p["dubbel"] = metamodel.PropertyDef{Type: "integer", Computed: "entity.prio * 2"}
+	})
+	merged := splitFrom()
+	merged.Entities["projecten.taak"] = merged.Entities["taak"]
+	delete(merged.Entities, "person")
+	merged.Relations = map[string]metamodel.RelationDef{
+		"bewijs": {From: []string{"taak"}, To: []string{"taak"}},
+		"ziet":   {From: []string{"taak"}, To: []string{"taak"}},
+	}
 	tests := []struct {
 		name  string
 		to    *metamodel.Metamodel
@@ -335,6 +360,38 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 			"already changed that property"},
 		{"where after map_values", keep,
 			"  - map_values: {entity: taak, property: soort, mapping: {audit: onderhoud}}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after set_default", keep,
+			"  - set_default: {entity: taak, property: soort, value: audit}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after drop_property", dropped,
+			"  - drop_property: {entity: taak, property: klaar}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {klaar: true}}\n",
+			"already changed that property"},
+		{"where after rename_property into it", renamedTo,
+			"  - rename_property: {entity: taak, from: title, to: naam}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {title: x}}\n",
+			"already changed that property"},
+		{"where after convert", converted,
+			"  - convert: {entity: taak, property: prio, to_type: string}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {prio: 1}}\n",
+			"already changed that property"},
+		{"where after lua", keep,
+			"  - lua: {entity: taak, script: migrations/t.lua}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after lua on every type", keep,
+			"  - lua: {entity: '*', script: migrations/t.lua}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after recompute_computed", computed,
+			"  - recompute_computed: {entity: taak}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after unfiltered rename into the type", merged,
+			"  - rename_entity_type: {from: person, to: taak}\n" +
 				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
 			"already changed that property"},
 	}

@@ -3,6 +3,7 @@ package transitions
 import (
 	"context"
 	"errors"
+	"maps"
 	"strings"
 	"testing"
 
@@ -169,5 +170,38 @@ func TestEnforceUpdate_NoRelatedNoBind(t *testing.T) {
 		ent("S-1", "snapshot", "approved"), inertGuard{}, nil)
 	if b.binds != 0 {
 		t.Fatalf("binds = %d, want 0", b.binds)
+	}
+}
+
+// A primed page binds once; Performable then reads the memo per row, and
+// EnforceUpdate ignores it.
+func TestPrimeTraversals_OneBindPerPage(t *testing.T) {
+	b := &stubBinder{answer: map[string]bool{"T-1": true}}
+	set, err := CompileTransitions(relatedMeta(true), WithTransitionTraversals(b))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rows := []*entity.Entity{ent("T-1", "ticket", "open"), ent("T-2", "ticket", "open"), ent("T-3", "task", "open")}
+	ctx := set.PrimeTraversals(context.Background(), rows, nil)
+	if b.binds != 2 {
+		t.Fatalf("binds after prime = %d, want one per type", b.binds)
+	}
+	for _, e := range rows {
+		vs := set.Performable(ctx, e, "status", inertGuard{}, nil)
+		got := map[string]bool{}
+		for _, v := range vs {
+			got[v.To] = v.Allowed
+		}
+		owned := e.ID == "T-1"
+		if want := map[string]bool{"done": owned, "dropped": !owned}; !maps.Equal(got, want) {
+			t.Errorf("%s: verdicts %v, want %v", e.ID, got, want)
+		}
+	}
+	if b.binds != 2 {
+		t.Fatalf("binds after Performable = %d, want no per-row bind", b.binds)
+	}
+	_ = set.EnforceUpdate(ctx, ent("T-1", "ticket", "open"), ent("T-1", "ticket", "done"), inertGuard{}, nil)
+	if b.binds != 3 {
+		t.Fatalf("binds after EnforceUpdate = %d, want a live bind", b.binds)
 	}
 }

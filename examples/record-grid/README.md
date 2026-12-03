@@ -7,7 +7,7 @@ Hour keeping with two `grids:` over mutable record types:
 - **Assignments**: `assignment_hours` rows are owned by an assignment. The
   grid shows a row per assignment.
 
-Hours here are records: append-only rows owned by an entity, which a grid
+Hours here are records: mutable rows owned by an entity, which a grid
 edits a cell at a time. See the data-entry guide, section Grids.
 
 Run it with `just dev examples/record-grid`.

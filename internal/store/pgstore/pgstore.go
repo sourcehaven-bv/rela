@@ -178,8 +178,11 @@ type DBTX interface {
 // +1 exported / +1 method (TKT-6KLUT3U): ReadsAtInstant, the
 // store.InstantReader marker of point-in-time reads (instant.go).
 //
-//plimsoll:max-exported-methods=51
-//plimsoll:max-methods=61
+// +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
+// store.GroupPager capability.
+//
+//plimsoll:max-exported-methods=52
+//plimsoll:max-methods=62
 type Store struct {
 	db           DBTX
 	searchTitles SearchTitles
