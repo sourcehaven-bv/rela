@@ -1,6 +1,18 @@
 {
   "version": 1,
   "findings": {
+    "concepts.string_enum-7c2823341b63": {
+      "state": "accepted",
+      "reason": "Design: the kanban page maps the config's cell tone names to vocab tones; halyarduipages reads the config over the wire and cannot import dataentryconfig's tone set (TKT-CYNUPG1).",
+      "at": "2026-12-03T22:30:00Z",
+      "title": "color takes 9 string values in 3 components (halyarduipages, remotes, web/configure): 'success', 'warning', 'info', 'new', …."
+    },
+    "boundaries.misplaced_file-97146fa4616c": {
+      "state": "accepted",
+      "reason": "Design: halyardui/source is the read and write client the pages use; its links go to its one consumer by design (TKT-CYNUPG1).",
+      "at": "2026-12-03T22:30:00Z",
+      "title": "source/source.go in halyarduisource has most of its links to halyarduipages (weighted links: 3.1 to halyarduipages, 0.0 to halyarduisource)."
+    },
     "concepts.missing_operation-d60f02f07da6": {
       "state": "accepted",
       "reason": "By design: one reader per backend for the same store contract (Go walk, PostgreSQL SQL, SQLite SQL). The shared plan and aggregation already live in store (PlanElementRange, RangeSumFromAggregates); a single store operation cannot run backend SQL.",
