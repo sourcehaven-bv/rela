@@ -375,7 +375,7 @@ func TestKanban_Add(t *testing.T) {
 	f = plainBoard()
 	_ = submitBoard(t, f, kanbanCfg(false), &halyard.Submit{Action: "add", Subject: "lane:",
 		Values: map[string]any{"title": "x"}})
-	if len(f.creates) != 1 || f.creates[0].Properties["status"] != nil {
+	if len(f.creates) != 1 || f.creates[0].Properties["status"] != "" {
 		t.Errorf("create in Other = %+v", f.creates)
 	}
 	f = plainBoard()

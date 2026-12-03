@@ -743,7 +743,7 @@ func (bs boardSubmit) add(ctx context.Context, s *halyard.Submit) (*halyard.Outc
 		return Refused(halyard.Problem{Code: halyard.CodeInvalid, Path: "/fields/title", Subject: s.Subject,
 			Detail: "A title is required."}), nil
 	}
-	props := map[string]any{b.spec.titleOr(b.def): title}
+	props := map[string]string{b.spec.titleOr(b.def): title}
 	if v := b.spec.columns[l.col].value; v != otherValue {
 		props[b.spec.column] = v
 	}

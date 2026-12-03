@@ -155,7 +155,7 @@ func (s *Source) List(ctx context.Context, plural string, q url.Values, rd Read)
 
 // Create is a new entity's properties.
 type Create struct {
-	Properties map[string]any
+	Properties map[string]string
 	Read       Read
 }
 
@@ -163,7 +163,7 @@ type Create struct {
 // warnings.
 func (s *Source) CreateEntity(ctx context.Context, plural string, c Create) (*v1.Entity, error) {
 	body := struct {
-		Properties map[string]any `json:"properties"`
+		Properties map[string]string `json:"properties"`
 	}{Properties: c.Properties}
 	var out v1.Entity
 	if err := s.do(ctx, http.MethodPost, ListPath(plural, nil, c.Read), body, &out); err != nil {
