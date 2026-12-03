@@ -54,7 +54,7 @@ func TestQueryBudget_ListPageACLRelatedWhenIsSizeIndependent(t *testing.T) {
 		detail = counting.String()
 	}
 	if counts[0] != counts[1] || counts[1] != 1 {
-		t.Fatalf("MatchingIDs = %d at 10 rows, %d at 50; want 1 at both (%s)", counts[0], counts[1], detail)
+		t.Fatalf("MatchingFaces = %d at 10 rows, %d at 50; want 1 at both (%s)", counts[0], counts[1], detail)
 	}
 	storetest.AssertScaleFree(t, func(pad int) (storetest.Cost, string) {
 		counting := run(10, pad)
@@ -93,7 +93,7 @@ func TestQueryBudget_GetEntityACLRelatedWhenBindsOnce(t *testing.T) {
 	}
 	base := get("entity.title == 'x'")
 	if n := get("related(entity, 'implements', { title = 'Feature 1' })"); n != base+1 {
-		t.Fatalf("MatchingIDs = %d, want %d (baseline %d plus one traversal)", n, base+1, base)
+		t.Fatalf("MatchingFaces = %d, want %d (baseline %d plus one traversal)", n, base+1, base)
 	}
 }
 

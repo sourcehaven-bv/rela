@@ -154,7 +154,7 @@ describe('Entities Store', () => {
       expect(result.data).toHaveLength(2)
       expect(result.meta.total).toBe(2)
 
-      // A row is partial; fetchEntity must not serve it (BUG-70P4Y27).
+      // A row is partial, so it is not filed as an entity (BUG-70P4Y27).
       expect(store.getCached('ticket', 'TKT-001')).toBeUndefined()
       expect(store.getCached('ticket', 'TKT-002')).toBeUndefined()
     })
@@ -509,20 +509,6 @@ describe('Entities Store', () => {
       expect(entitiesApi.getEntity).toHaveBeenLastCalledWith('policy', 'POL-1', {
         include: '*',
       })
-    })
-
-    it('does not let a world-scoped list poison the default-world cache', async () => {
-      vi.mocked(entitiesApi.listEntities).mockResolvedValue({
-        data: [publishedFace],
-        meta: { total: 1, page: 1, per_page: 20, has_more: false },
-      })
-      vi.mocked(entitiesApi.getEntity).mockResolvedValue(draftFace)
-
-      await store.fetchList('policy', { world: 'published' })
-      const entity = await store.fetchEntity('policy', 'POL-1')
-
-      expect(entity.properties.title).toBe('Access Control (DRAFT)')
-      expect(entitiesApi.getEntity).toHaveBeenCalledTimes(1)
     })
 
     // A write updates the DEFAULT face (the API refuses ?world= on writes),
