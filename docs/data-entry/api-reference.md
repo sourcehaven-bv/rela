@@ -143,6 +143,11 @@ them from one batch of verdicts, never one query per row. A list with toggle
 columns asks for their properties. The map is a UI hint; a write is authorized
 again.
 
+A named property that is a state machine also gives each row `_transitions` for
+that property, in the same shape as on a per-entity response. A board asks for
+its column property this way to learn, per card, which columns the reader may
+move it to. The page evaluates `when:` traversals in one batch per entity type.
+
 A toggle also needs to know whether the state machine of an enum allows the
 move. `GET /api/v1/_schema` serves each custom type that declares
 `transitions:` with `moves`, the declared edges as value → target values.
