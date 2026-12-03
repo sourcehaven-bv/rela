@@ -84,6 +84,8 @@ func newUIHost(a *App) UIHost {
 			},
 		},
 		Routes:        uiRoutes(a),
+		API:           newUILoopback(a),
+		Watch:         liveWatch{hub: a.live, broker: a.broker}.watch,
 		InternalError: writeInternalJSONError,
 	}
 }

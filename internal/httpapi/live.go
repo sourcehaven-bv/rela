@@ -337,11 +337,14 @@ func (c *liveConn) markChanged(key string) {
 // --- PUT /api/v1/_events/{conn}/subscriptions ---
 
 type liveSubscriptionRequest struct {
-	Subscriptions []struct {
-		Key  string `json:"key"`
-		Path string `json:"path"`
-		Mode string `json:"mode,omitempty"`
-	} `json:"subscriptions"`
+	Subscriptions []liveSubscription `json:"subscriptions"`
+}
+
+// liveSubscription is one subscription a PUT or liveWatch.watch asks for.
+type liveSubscription struct {
+	Key  string `json:"key"`
+	Path string `json:"path"`
+	Mode string `json:"mode,omitempty"`
 }
 
 // liveTargetError is a PUT body refusal: its code, title and the field it
@@ -351,6 +354,10 @@ type liveTargetError struct{ code, title, at string }
 // liveTargets checks each subscription of req and returns the targets by
 // key, or the first refusal.
 func liveTargets(req liveSubscriptionRequest, meta *metamodel.Metamodel) (map[string]liveTarget, *liveTargetError) {
+	if len(req.Subscriptions) > liveMaxPerConn {
+		return nil, &liveTargetError{"too_many_subscriptions",
+			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions"}
+	}
 	next := make(map[string]liveTarget, len(req.Subscriptions))
 	gantts := 0
 	for i, s := range req.Subscriptions {
@@ -422,11 +429,6 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_body", "Invalid subscription body", err.Error())
 		return
 	}
-	if len(req.Subscriptions) > liveMaxPerConn {
-		writeV1Error(w, r, http.StatusBadRequest, "too_many_subscriptions",
-			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions")
-		return
-	}
 	next, perr := liveTargets(req, h.meta())
 	if perr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, perr.code, perr.title, perr.at)
@@ -444,17 +446,25 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncBaseline(r.Context(), c, added)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// syncBaseline takes the baselines of added on a context detached from
+// parent's values and cancelled with it, so a replay resolves identity from
+// the stashed principal alone. When a replay did not finish it asks the
+// worker for a round.
+func (h *liveHub) syncBaseline(parent context.Context, c *liveConn, added []keyedSub) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	defer context.AfterFunc(r.Context(), cancel)()
-	//nolint:contextcheck // detached on purpose, see above; cancelled with r
+	defer context.AfterFunc(parent, cancel)()
+	//nolint:contextcheck // detached on purpose, see above; cancelled with parent
 	if !h.baseline(ctx, c, added) {
 		select {
 		case h.kick <- struct{}{}:
 		default:
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
 }
 
 // liveCap names the identity cap a replace would exceed; "" is none.

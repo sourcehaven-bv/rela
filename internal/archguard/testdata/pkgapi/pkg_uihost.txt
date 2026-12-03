@@ -1,5 +1,6 @@
 package github.com/Sourcehaven-BV/rela/pkg/uihost
 
+const github.com/Sourcehaven-BV/rela/pkg/uihost.APIEdgeMaxAge time.Duration
 type github.com/Sourcehaven-BV/rela/pkg/uihost.APIRoute struct{Pattern string; Handler net/http.Handler}
 func github.com/Sourcehaven-BV/rela/pkg/uihost.AppEntryContentType(entry string) string
 type github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceReads struct{Logo func() (b []byte, ext string); LogoURL func() *string; UserPalette func() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig; UserDefaults func() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UserDefaults}
@@ -8,7 +9,11 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost.Builder func(github.com/Sourcehav
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrInvalidPalette error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrLogoTooLarge error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrSettingsEditForbidden error
-type github.com/Sourcehaven-BV/rela/pkg/uihost.Host struct{Files github.com/Sourcehaven-BV/rela/pkg/uihost.ProjectFiles; State func() github.com/Sourcehaven-BV/rela/pkg/uihost.Snapshot; Look github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceReads; Edit github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceWrites; Routes []github.com/Sourcehaven-BV/rela/pkg/uihost.APIRoute; InternalError func(w net/http.ResponseWriter, r *net/http.Request, message string, err error)}
+var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchConfigChanged error
+var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchExpired error
+var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchRefused error
+type github.com/Sourcehaven-BV/rela/pkg/uihost.Host struct{Files github.com/Sourcehaven-BV/rela/pkg/uihost.ProjectFiles; State func() github.com/Sourcehaven-BV/rela/pkg/uihost.Snapshot; Look github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceReads; Edit github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceWrites; Routes []github.com/Sourcehaven-BV/rela/pkg/uihost.APIRoute; API net/http.RoundTripper; Watch func(ctx context.Context, subs []github.com/Sourcehaven-BV/rela/pkg/uihost.LiveSub, round func(ctx context.Context, keys []string)) error; InternalError func(w net/http.ResponseWriter, r *net/http.Request, message string, err error)}
+type github.com/Sourcehaven-BV/rela/pkg/uihost.LiveSub struct{Key string; Path string}
 func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoContentType(logoExt string) string
 func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoExtForMime(mime string) string
 const github.com/Sourcehaven-BV/rela/pkg/uihost.MaxUserLogoBytes untyped int

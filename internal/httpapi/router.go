@@ -136,7 +136,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 		ui.MountAPI(inner)
 	}
 
-	mux.Handle("/api/", a.noCacheMiddleware(a.live.recordServed(inner)))
+	mux.Handle("/api/", a.noCacheMiddleware(a.live.recordServed(markAPIEdge(inner))))
 
 	a.registerWebhookRoutes(mux)
 

@@ -48,8 +48,8 @@ func newLiveEnv(t *testing.T, setup func(app *App)) *liveEnv {
 	return newLiveEnvFor(t, newTestAppV1(t), setup)
 }
 
-// newLiveEnvFor is newLiveEnv over app.
-func newLiveEnvFor(tb testing.TB, app *App, setup func(app *App)) *liveEnv {
+// newLiveEnvFor is newLiveEnv over app, with the router built with opts.
+func newLiveEnvFor(tb testing.TB, app *App, setup func(app *App), opts ...RouterOption) *liveEnv {
 	tb.Helper()
 	app.broker = newEventBroker()
 	app.sse.timing = sseTimings{flush: 10 * time.Millisecond, ping: time.Hour}
@@ -70,7 +70,7 @@ func newLiveEnvFor(tb testing.TB, app *App, setup func(app *App)) *liveEnv {
 		}
 		return principal.Principal{User: user, Tool: principal.ToolDataEntry}
 	})
-	srv := httptest.NewServer(app.NewRouter())
+	srv := httptest.NewServer(app.NewRouter(opts...))
 	tb.Cleanup(srv.Close)
 	app.sse.startStoreEventBridge()
 	tb.Cleanup(app.StopWatching)
