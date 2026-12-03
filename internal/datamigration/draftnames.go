@@ -13,7 +13,7 @@ import (
 // drafted migration writes these into steps and comments, and YAML reads
 // each of those characters as a line break, so one could start a new step.
 // Computed expressions and defaults are not checked: the draft only writes
-// them through %q, which escapes them.
+// them through flowYAML, which escapes every YAML line break.
 func CheckDraftNames(p metamodel.ShapeProjection) error {
 	var names []string
 	for et, es := range p.Entities {

@@ -500,7 +500,8 @@ var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]*$`)
 
 // flowYAML renders a name for a flow mapping or block value: a plain
 // identifier as is, anything else double-quoted, so a comma, brace or colon
-// in a name cannot change the step's structure.
+// in a name cannot change the step's structure. YAML reads NEL, LS and PS
+// as line breaks and json.Marshal leaves NEL raw, so all three are escaped.
 func flowYAML(s string) string {
 	if plainName.MatchString(s) {
 		return s
@@ -509,8 +510,10 @@ func flowYAML(s string) string {
 	if err != nil {
 		return quoteYAML(s)
 	}
-	return string(b)
+	return yamlBreakEscaper.Replace(string(b))
 }
+
+var yamlBreakEscaper = strings.NewReplacer("\u0085", `\u0085`, "\u2028", `\u2028`, "\u2029", `\u2029`)
 
 // quoteYAML renders a scalar safely for the hand-built parts of the draft.
 func quoteYAML(s string) string {
