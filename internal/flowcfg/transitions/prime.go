@@ -3,6 +3,7 @@ package transitions
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"slices"
 	"sync"
 
@@ -66,46 +67,53 @@ func (s *Transitions) PrimeTraversals(
 		ctx = context.WithValue(ctx, key, memo)
 	}
 	for typ, ids := range idsByType {
-		traversing, counting := s.typeWhens(typ)
-		answers := map[string]primedRow{}
-		if len(traversing) > 0 && s.traversals != nil {
-			bound, err := s.traversals.Bind(ctx, typ, ids, traversing...)
-			if err != nil {
-				slog.WarnContext(ctx, "transitions: priming related() failed", "type", typ, "err", err)
-			}
-			for _, id := range ids {
-				row := answers[id]
-				row.hasTraversal = true
-				if err != nil {
-					row.traversal = edgeTraversal{err: err}
-				} else {
-					row.traversal = edgeTraversal{fn: bound(id)}
-				}
-				answers[id] = row
-			}
-		}
-		if counting && batch != nil {
-			counts, err := batch.OutgoingCountsBatch(ctx, ids)
-			if err != nil {
-				slog.WarnContext(ctx, "transitions: priming edge counts failed", "type", typ, "err", err)
-			} else {
-				for _, id := range ids {
-					row := answers[id]
-					row.counts, row.hasCounts = counts[id], true
-					answers[id] = row
-				}
-			}
-		}
+		answers := s.primeType(ctx, typ, ids, batch)
 		memo.mu.Lock()
 		if memo.rows[typ] == nil {
 			memo.rows[typ] = map[string]primedRow{}
 		}
-		for id, row := range answers {
-			memo.rows[typ][id] = row
-		}
+		maps.Copy(memo.rows[typ], answers)
 		memo.mu.Unlock()
 	}
 	return ctx
+}
+
+// primeType answers one type's page of ids: its `related(...)` with one
+// bind, and its edge counts with one batch query when batch is set.
+func (s *Transitions) primeType(
+	ctx context.Context, typ string, ids []string, batch BatchGraphLookup,
+) map[string]primedRow {
+	answers := make(map[string]primedRow, len(ids))
+	traversing, counting := s.typeWhens(typ)
+	if len(traversing) > 0 && s.traversals != nil {
+		bound, err := s.traversals.Bind(ctx, typ, ids, traversing...)
+		if err != nil {
+			slog.WarnContext(ctx, "transitions: priming related() failed", "type", typ, "err", err)
+		}
+		for _, id := range ids {
+			row := answers[id]
+			row.hasTraversal = true
+			row.traversal = edgeTraversal{err: err}
+			if err == nil {
+				row.traversal = edgeTraversal{fn: bound(id)}
+			}
+			answers[id] = row
+		}
+	}
+	if !counting || batch == nil {
+		return answers
+	}
+	counts, err := batch.OutgoingCountsBatch(ctx, ids)
+	if err != nil {
+		slog.WarnContext(ctx, "transitions: priming edge counts failed", "type", typ, "err", err)
+		return answers
+	}
+	for _, id := range ids {
+		row := answers[id]
+		row.counts, row.hasCounts = counts[id], true
+		answers[id] = row
+	}
+	return answers
 }
 
 // typeWhens returns the traversing `when:`s of the machines on entityType,

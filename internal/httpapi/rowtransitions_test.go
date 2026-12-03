@@ -44,7 +44,7 @@ type rowTransitionsCase struct {
 
 func runRowTransitions(
 	t *testing.T, n, pad int, tc rowTransitionsCase,
-) (*storetest.Counting, map[string]map[string]v1.Transition) {
+) (counting *storetest.Counting, moves map[string]map[string]v1.Transition) {
 	t.Helper()
 	app, counting, _, ctx := newBudgetAppPadded(t, n, pad, memstore.New(), machineBudgetMeta())
 	visible := []acl.FieldGrant{{Field: "title"}}
@@ -74,7 +74,7 @@ func runRowTransitions(
 	if rec.Code != http.StatusOK || len(resp.Data) < 10 {
 		t.Fatalf("list: %d, %d rows", rec.Code, len(resp.Data))
 	}
-	moves := map[string]map[string]v1.Transition{}
+	moves = map[string]map[string]v1.Transition{}
 	for _, row := range resp.Data {
 		if row.Transitions == nil {
 			continue
