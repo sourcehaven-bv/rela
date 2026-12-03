@@ -479,7 +479,7 @@ func TestPresence_ReplayMatchesGet(t *testing.T) {
 		if code != wantCode {
 			t.Fatalf("GET %s = %d, want %d", path, code, wantCode)
 		}
-		res := replayHash(context.Background(), handler, p, path)
+		res := replayHash(context.Background(), handler, p, path, false)
 		if want := hashOf(code, body); !res.ok || res.hash != want {
 			t.Fatalf("%s: replay hash %q, GET hash %q", path, res.hash, want)
 		}
@@ -744,7 +744,7 @@ func TestLiveHub_FallbackKeepsTheJoin(t *testing.T) {
 	if got := h.presence.TakeChanged(h.now()); len(got) != 0 {
 		t.Fatalf("changed after a fallback = %v, want none", got)
 	}
-	if got := c.takeChanged(); !slices.Equal(got, []string{"p"}) {
+	if got := frameKeys(c.takeChanged()); !slices.Equal(got, []string{"p"}) {
 		t.Fatalf("framed = %v, want [p]", got)
 	}
 }
