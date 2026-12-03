@@ -456,8 +456,8 @@ func TestLiveDelta_ReplaceKeepsOrResets(t *testing.T) {
 	h := newLiveHub(nil)
 	c := h.register(principal.Principal{User: "alice", Tool: principal.ToolDataEntry})
 	target := liveTarget{url: "/api/v1/tickets", delta: true}
-	added, ok := h.replace(c, map[string]liveTarget{"k": target})
-	if !ok || len(added) != 1 || !added[0].sub.needReset {
+	added, refused := h.replace(c, map[string]liveTarget{"k": target})
+	if refused != "" || len(added) != 1 || !added[0].sub.needReset {
 		t.Fatalf("added = %+v", added)
 	}
 	first := added[0].sub
