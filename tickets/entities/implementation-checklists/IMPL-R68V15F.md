@@ -63,3 +63,39 @@ that at info level.
 - [x] No security issues introduced: reads and writes only through Host.API; no store access; archguard pins pkg-only imports
 - [x] No silent failures (errors logged AND returned)
 - [x] No debug code left behind
+
+**Web shell evidence (commits baa05bf95, f75e9d2f9):**
+
+- `internal/halyardui/web`: Vite app whose `App.vue` renders `HalyardApp`
+against `/api/halyard` with `caps()` from the renderer registry. Each page gets
+one `PageSession`: one stream, frames applied with `applyFrame`, block `v`
+tokens sent as `preconditions`.
+- Origin: the fetch wrapper sets `Origin` and `referrerPolicy: same-origin`.
+Browsers drop a script-set Origin and send none on same-origin GETs, so rela's
+check passes on the Referer. In the browser run the log had no `security blocked
+request` line.
+- `dist/` is built in CI and gitignored, like `internal/dataentry/static/v2`;
+only `dist/.gitkeep` is tracked so the `go:embed` compiles. `Root` serves the
+shell at `/` and hashed files under `/assets/`; without a build it serves a
+notice.
+- `npm ci`, `npm run typecheck`, `npm run test:run` (3 tests: Origin and caps
+on every call, one stream applies a patch frame, preconditions from `v`) and
+`npm run build`: pass. `go build ./...` and `go test ./internal/halyardui/...`
+(adds `TestWebRoot`): ok. `golangci-lint` on `internal/halyardui` and
+`cmd/rela-halyard`: 0 issues. `just arch-lint`, `just comment-body`: clean.
+- Manual: `RELA_DATAENTRY_USER=tester rela-halyard` on a copy of `tickets/`,
+opened in the built-in browser. The shell nav loads; the TKT-RZFRO6B entity page
+renders; the stream status goes to `live`; a PATCH through
+`/api/v1/tickets/TKT-RZFRO6B` updated priority on the page without a page
+refetch; a "Set priority" form submit was stored. A node probe over the same
+client showed `preconditions: {priority: ...}` on a submit and a `stale` refusal
+for a wrong token.
+- Dependencies: `@sourcehaven/halyard` v0.1.1 and
+`@sourcehaven/halyard-components` v0.1.2 from git. With these a 204 stream ends
+the watch without a reconnect. `npm ci` also passes with SSH disabled (the
+lockfile's git+ssh URLs fall back to HTTPS). After the bump, typecheck, tests
+and build pass again and the browser run shows the entity page and `live`.
+- Gap: a stream at the current position sends no bytes until the first frame
+or the 15 s heartbeat, so the client shows `connecting` for up to 15 s before
+`live`. The fix is a flush of the headers on open in the Halyard server, not in
+the web client.
