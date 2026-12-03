@@ -53,7 +53,7 @@ an error for a nil UI builder; option funcs that take a collaborator reject nil.
 - An archguard test forbids exported `pkg/**` signatures from naming `store`, `entitymanager`,
 `acl`, `visibility`, `search`, `tracer` or `httpapi` types, so no getter can
 hand out a collaborator later.
-- A golden API snapshot (`go doc -all` per `pkg` package) is checked in CI from PR 1, so a change to
+- A golden API snapshot (built with `go/types` from `go list -export` data per `pkg` package, including reachable named types) is checked in CI from PR 1, so a change to
 an alias target shows up as a public API change.
 - Capture state once: `Host.State` returns one `Snapshot` per request, as today.
 
