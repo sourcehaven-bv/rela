@@ -1,22 +1,14 @@
-package localproject
+package keychainhost
 
 import (
-	"bytes"
 	"context"
 	"errors"
-	"fmt"
-	"io"
 	"maps"
 	"slices"
 	"strings"
 	"time"
 
-	"gopkg.in/yaml.v3"
-
-	"github.com/Sourcehaven-BV/rela/internal/ai"
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
-	"github.com/Sourcehaven-BV/rela/internal/mail"
 	"github.com/Sourcehaven-BV/rela/internal/secrets"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
 )
@@ -34,11 +26,12 @@ var ErrNoKeychain = errors.New("the keychain is not available")
 // mail settings (in the project's state). No method returns a secret or
 // token value.
 type Settings struct {
-	host *desktopHost
+	host *Host
 	// tokens manages the project's connector tokens; nil with tokensErr
 	// saying why when it has none.
 	tokens    *tokenstore.Broker
 	tokensErr error
+	check     FileChecker
 }
 
 // Connection is one connections.yaml entry and the state of its token.
@@ -47,18 +40,20 @@ type Connection struct {
 	State string
 }
 
-// Settings returns the settings of the project.
-func (p *Project) Settings(ctx context.Context) (*Settings, error) {
-	if p.secrets == nil {
-		return nil, ErrNoKeychain
+// FileChecker checks that the content of a host config file parses as it
+// would be parsed on use.
+type FileChecker func(name string, content []byte) error
+
+// NewSettings returns the settings over host. tokens manages the project's
+// connector tokens; when it is nil, tokensErr says why the project has
+// none. check runs before [Settings.SaveFile] stores a file.
+//
+// Nil: host and check are rejected; tokens is accepted with tokensErr.
+func NewSettings(host *Host, tokens *tokenstore.Broker, tokensErr error, check FileChecker) (*Settings, error) {
+	if host == nil || check == nil {
+		return nil, errors.New("localproject: nil host or file checker")
 	}
-	host, err := newDesktopHost(ctx, p.paths.CacheDir, p.svc.State(), p.secrets)
-	if err != nil {
-		return nil, err
-	}
-	s := &Settings{host: host}
-	s.tokens, s.tokensErr = appbuild.Tokens(p.svc)
-	return s, nil
+	return &Settings{host: host, tokens: tokens, tokensErr: tokensErr, check: check}, nil
 }
 
 // KeychainSecrets lists the names of the project's keychain secrets,
@@ -169,7 +164,7 @@ func (s *Settings) SaveFile(ctx context.Context, name, content string) (reopen b
 	key := hostFileKeyPrefix + name
 	if strings.TrimSpace(content) == "" {
 		err = s.host.kv.Delete(ctx, key)
-	} else if err = checkHostFile(name, []byte(content)); err == nil {
+	} else if err = s.check(name, []byte(content)); err == nil {
 		err = s.host.kv.Put(ctx, key, []byte(content))
 	}
 	if err != nil {
@@ -178,27 +173,9 @@ func (s *Settings) SaveFile(ctx context.Context, name, content string) (reopen b
 	return name == hostconfig.MailFile, nil
 }
 
-// checkHostFile parses content as the named file would be parsed on use.
-// ai.yaml is decoded strictly, so a key typed in as api_key is refused
-// rather than stored in the document, where it would travel with the file.
-func checkHostFile(name string, content []byte) error {
-	if name == hostconfig.AIFile {
-		dec := yaml.NewDecoder(bytes.NewReader(content))
-		dec.KnownFields(true)
-		var cfg ai.Config
-		if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-			return fmt.Errorf("%s: %w (put the API key in the secret %s)", name, err, ai.SecretKey)
-		}
-		_, err := ai.ParseConfig(content, name)
-		return err
-	}
-	_, err := mail.ParseConfig(content, name)
-	return err
-}
-
 // hostFileText returns a host config file's content, or "" when absent or
 // unreadable.
-func hostFileText(host *desktopHost, name string) string {
+func hostFileText(host *Host, name string) string {
 	data, err := host.File(name)
 	if err != nil {
 		return ""

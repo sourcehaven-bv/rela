@@ -1,6 +1,7 @@
 package github.com/Sourcehaven-BV/rela/pkg/relaapp
 
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.AISettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend interface{Close() error; Handler(ui github.com/Sourcehaven-BV/rela/pkg/uihost.Builder) net/http.Handler; Name() string; NeedsSetup() bool; Opened() string; Root() string; RunNotifier(ctx context.Context, notify func(github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice), badge func(count int)) error; Schema() github.com/Sourcehaven-BV/rela/pkg/uihost.SchemaSummary; Settings(ctx context.Context) (github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsBackend, error); Spaces(ctx context.Context) []github.com/Sourcehaven-BV/rela/pkg/relaapp.Space; StartBackground(ctx context.Context) (<-chan struct{}, error); UIConfig() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config; WriteSetup(ctx context.Context, appName string) error}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.CommandEnv() []string
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection struct{Name string "json:\"name\""; State string "json:\"state\""}
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrClosed error
@@ -12,7 +13,7 @@ var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNoKeychain error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNotPrepared error
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain interface{Delete(service string, user string) error; Get(service string, user string) (string, error); Set(service string, user string, secret string) error}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption func(*github.com/Sourcehaven-BV/rela/pkg/relaapp.localOptions)
-type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p *github.com/Sourcehaven-BV/rela/internal/localproject.Project; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Close() error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Handler(ui github.com/Sourcehaven-BV/rela/pkg/uihost.Builder) (net/http.Handler, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Name() string
@@ -30,9 +31,10 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p *github.co
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink interface{Badge(count int); Notify(github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice)}
-func github.com/Sourcehaven-BV/rela/pkg/relaapp.OpenLocal(_ context.Context, path string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject, error)
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.OpenLocal(_ context.Context, opener github.com/Sourcehaven-BV/rela/pkg/relaapp.Opener, path string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject, error)
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.Opener interface{Open(path string, kc github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain) (github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend, error)}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.PrepareProcess() error
-type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject; s *github.com/Sourcehaven-BV/rela/internal/localproject.Settings}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject; s github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsBackend}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteSecret(name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteToken(ctx context.Context, name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SaveFile(ctx context.Context, file github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile, content string) (reopen bool, err error)
@@ -40,6 +42,7 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/So
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).SetToken(ctx context.Context, name string, input string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).TrustSecrets() error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).View(ctx context.Context) (github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView, error)
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsBackend interface{Connections(ctx context.Context) ([]github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection, string); DeleteSecret(name string) error; DeleteToken(ctx context.Context, name string) error; FileSecrets() ([]string, error); FileText(name string) string; KeychainSecrets() ([]string, error); SaveFile(ctx context.Context, name string, content string) (reopen bool, err error); SetSecret(name string, value string) error; SetToken(ctx context.Context, name string, input string) error; TrustSecrets() error; Untrusted() bool}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile int
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView struct{Secrets []string "json:\"secrets\""; FileSecrets []string "json:\"file_secrets\""; AI string "json:\"ai\""; Mail string "json:\"mail\""; Untrusted bool "json:\"untrusted\""; Connections []github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection "json:\"connections\""; ConnectionsError string "json:\"connections_error,omitempty\""}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Space struct{ID string; Label string}

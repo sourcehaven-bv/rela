@@ -3,17 +3,13 @@
 package localproject
 
 import (
-	"context"
 	"crypto/sha256"
 	"encoding/hex"
-	"errors"
 	"fmt"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
@@ -65,10 +61,10 @@ func DocumentName(path string) string {
 	return strings.TrimSuffix(filepath.Base(path), filepath.Ext(path))
 }
 
-// documentContext returns the project context for the document at path,
+// DocumentContext returns the project context for the document at path,
 // creating its workspace. The file itself need not exist yet, which is what
 // lets New from Template create one.
-func documentContext(path string) (*project.Context, error) {
+func DocumentContext(path string) (*project.Context, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
 		return nil, err
@@ -92,66 +88,15 @@ func documentContext(path string) (*project.Context, error) {
 	return paths, nil
 }
 
-// NewDocumentFromTemplate creates a document at dest from the project in
-// templateDir: its config, and its markdown data when it has any. dest must
-// not exist. A failed creation removes what it wrote.
-func NewDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err error) {
-	if _, statErr := os.Lstat(dest); statErr == nil {
-		return fmt.Errorf("%s already exists; choose a new name", filepath.Base(dest))
-	} else if !errors.Is(statErr, fs.ErrNotExist) {
-		return statErr
-	}
-	paths, err := documentContext(dest)
-	if err != nil {
-		return err
-	}
-	fsys := storage.NewSafeFS(storage.NewOsFS())
-
-	// Collected before the file exists, so a bad template creates nothing.
-	files, err := appbuild.CollectProjectConfig(fsys, templateDir)
-	if err != nil {
-		return err
-	}
-	if _, ok := files["schema.yaml"]; !ok {
-		return fmt.Errorf("%s has no schema.yaml to start from", templateDir)
-	}
-
-	defer func() {
-		if err != nil {
-			removeDatabaseFiles(dest)
-		}
-	}()
-	if hasMarkdownData(templateDir) {
-		rep, importErr := appbuild.ImportMarkdownData(ctx, fsys, paths, templateDir,
-			appbuild.DataImportOptions{Audit: desktopAudit})
-		if importErr != nil {
-			err = importError(rep, importErr)
-			return err
-		}
-	}
-	_, err = appbuild.StoreProjectConfig(ctx, paths, files,
-		appbuild.ConfigImportOptions{Source: templateDir, Audit: desktopAudit})
-	return err
-}
-
-// storeDocumentConfig stores one config file inside the document at path.
-func storeDocumentConfig(ctx context.Context, path, name string, content []byte) error {
-	paths, err := documentContext(path)
-	if err != nil {
-		return err
-	}
-	return appbuild.PutProjectConfigFile(ctx, paths, name, content)
-}
-
-// hasMarkdownData reports whether dir holds entities to import.
-func hasMarkdownData(dir string) bool {
+// HasMarkdownData reports whether dir holds entities to import.
+func HasMarkdownData(dir string) bool {
 	info, err := os.Stat(filepath.Join(dir, "entities"))
 	return err == nil && info.IsDir()
 }
 
-// removeDatabaseFiles deletes a database this process just created, with
+// RemoveDatabaseFiles deletes a database this process just created, with
 // SQLite's companion files.
-func removeDatabaseFiles(path string) {
+func RemoveDatabaseFiles(path string) {
 	for _, suffix := range []string{"", "-wal", "-shm"} {
 		_ = os.Remove(path + suffix)
 	}

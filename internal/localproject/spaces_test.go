@@ -23,7 +23,7 @@ func (failingLoader) Load(context.Context, string) ([]byte, error) { return nil,
 func TestProjectSpaces(t *testing.T) {
 	tests := []struct {
 		name   string
-		loader configLoader
+		loader ConfigLoader
 		want   []Space
 	}{
 		{name: "no loader", loader: nil},
@@ -38,7 +38,7 @@ func TestProjectSpaces(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got := spaces(context.Background(), tc.loader)
+			got := Spaces(context.Background(), tc.loader)
 			if len(got) != len(tc.want) {
 				t.Fatalf("spaces = %+v; want %+v", got, tc.want)
 			}

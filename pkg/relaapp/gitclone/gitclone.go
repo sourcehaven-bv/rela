@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/git"
+	"github.com/Sourcehaven-BV/rela/internal/keychainhost"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 )
 
@@ -24,7 +25,7 @@ type Keychain interface {
 }
 
 // ErrKeychainNotFound is what a [Keychain] returns for a missing item.
-var ErrKeychainNotFound = localproject.ErrKeychainNotFound
+var ErrKeychainNotFound = keychainhost.ErrNotFound
 
 // The device flow ends with one of these when the user does not sign in.
 var (
@@ -83,7 +84,7 @@ func clone(ctx context.Context, kc Keychain, opts Options, caBundle []byte) (Res
 	var token string
 	if kc != nil && isGitHub(opts.URL) {
 		var err error
-		if token, err = localproject.GitHubToken(kc); err != nil {
+		if token, err = keychainhost.GitHubToken(kc); err != nil {
 			return Result{}, err
 		}
 	}
@@ -157,7 +158,7 @@ func WaitDeviceFlow(ctx context.Context, kc Keychain, clientID string, code Devi
 	if err != nil {
 		return err
 	}
-	return localproject.SetGitHubToken(kc, tok.AccessToken)
+	return keychainhost.SetGitHubToken(kc, tok.AccessToken)
 }
 
 // HasToken reports whether kc holds a GitHub token.
@@ -165,7 +166,7 @@ func HasToken(kc Keychain) bool {
 	if kc == nil {
 		return false
 	}
-	tok, err := localproject.GitHubToken(kc)
+	tok, err := keychainhost.GitHubToken(kc)
 	return err == nil && tok != ""
 }
 
@@ -174,7 +175,7 @@ func ClearToken(kc Keychain) error {
 	if kc == nil {
 		return ErrNoKeychain
 	}
-	return localproject.ClearGitHubToken(kc)
+	return keychainhost.ClearGitHubToken(kc)
 }
 
 // MigrateToken moves a token kept elsewhere into kc, for a caller that
@@ -186,5 +187,5 @@ func MigrateToken(kc Keychain, token string) error {
 	if token == "" {
 		return nil
 	}
-	return localproject.SetGitHubToken(kc, token)
+	return keychainhost.SetGitHubToken(kc, token)
 }

@@ -34,7 +34,7 @@ var localOnlyGuard = guard{
 // localOnlyAllowlist pins the references to the local-only httpapi helpers
 // outside internal/httpapi. It may only shrink.
 var localOnlyAllowlist = map[string]allowed{
-	"internal/localproject/project.go": {2, "the local-app wiring itself: desktop principal resolver " +
+	"cmd/rela-desktop/backend.go": {2, "the desktop composition root wiring the local app: desktop principal resolver " +
 		"and ungated commands for the one local user"},
 	"pkg/relaserver/main.go": {1, "$RELA_DATAENTRY_USER for a server without JWT; the server's ACL " +
 		"still gates the principal it names"},
@@ -123,13 +123,17 @@ func TestRelaserverNeverOpensLocal(t *testing.T) {
 	}
 }
 
-// Only pkg/relaapp and its subpackages import internal/localproject, so
-// every local open goes through the facade and its network guard.
+// Only pkg/relaapp, its subpackages and the desktop composition root import
+// internal/localproject. The desktop supplies the backend to
+// relaapp.OpenLocal, so every local project is still served through the
+// facade and its network guard.
 func TestOnlyRelaappImportsLocalproject(t *testing.T) {
 	t.Parallel()
 	for _, root := range scannedRoots {
 		for file, imports := range importsOf(t, root) {
-			if strings.HasPrefix(file, "pkg/relaapp/") || strings.HasPrefix(file, "internal/localproject/") {
+			if strings.HasPrefix(file, "pkg/relaapp/") || strings.HasPrefix(file, "internal/localproject/") ||
+				strings.HasPrefix(file, "cmd/rela-desktop/") {
+
 				continue
 			}
 			for _, imp := range imports {

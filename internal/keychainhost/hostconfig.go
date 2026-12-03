@@ -1,4 +1,9 @@
-package localproject
+// Package keychainhost is the host config of a project opened for one
+// local user: its secrets and connector tokens in the OS keychain, its AI
+// and mail settings in the project's state, and the settings that edit
+// them. It needs no project services; the desktop's composition root
+// passes a [Host] to appbuild.
+package keychainhost
 
 import (
 	"context"
@@ -17,8 +22,6 @@ import (
 
 	"github.com/zalando/go-keyring"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
 	"github.com/Sourcehaven-BV/rela/internal/secrets"
 	"github.com/Sourcehaven-BV/rela/internal/state"
@@ -59,7 +62,7 @@ const (
 var secretNamePattern = regexp.MustCompile(`^[A-Za-z0-9_.-]{1,64}$`)
 
 // Keychain is the part of the OS credential store the desktop uses. Get and
-// Delete return an error matching [ErrKeychainNotFound] for a missing item.
+// Delete return an error matching [ErrNotFound] for a missing item.
 // Implementations must not log their arguments: user names carry secret
 // names, and Set carries the secret.
 type Keychain interface {
@@ -68,10 +71,10 @@ type Keychain interface {
 	Delete(service, user string) error
 }
 
-// ErrKeychainNotFound is the error a [Keychain] returns for a missing item.
-var ErrKeychainNotFound = keyring.ErrNotFound
+// ErrNotFound is the error a [Keychain] returns for a missing item.
+var ErrNotFound = keyring.ErrNotFound
 
-// keychainSecrets reads and writes each project's secrets in the keychain.
+// Secrets reads and writes each project's secrets in the keychain.
 //
 // One item holds one secret, under the account "<document id>/<name>",
 // because the platforms limit an item's size. A further item under the bare
@@ -87,7 +90,7 @@ var ErrKeychainNotFound = keyring.ErrNotFound
 // Entries are cached per document after the first read: a script runs on
 // every automation, and each keychain read starts a process on macOS. Only
 // this type writes the items, so the cache is invalidated where they change.
-type keychainSecrets struct {
+type Secrets struct {
 	kc    Keychain
 	mu    sync.Mutex
 	cache map[string]*keychainEntry // document id → entry
@@ -110,20 +113,20 @@ func placeKey(place string) string {
 	return hex.EncodeToString(sum[:8])
 }
 
-// newKeychainSecrets returns a store over kc.
+// NewSecrets returns a store over kc.
 //
 // Nil: kc is rejected.
-func newKeychainSecrets(kc Keychain) (*keychainSecrets, error) {
+func NewSecrets(kc Keychain) (*Secrets, error) {
 	if kc == nil {
 		return nil, errors.New("keychain secrets: nil keychain")
 	}
-	return &keychainSecrets{kc: kc, cache: map[string]*keychainEntry{}}, nil
+	return &Secrets{kc: kc, cache: map[string]*keychainEntry{}}, nil
 }
 
 // all returns every secret of a document; an empty map when it has none.
 // It does not check the place: callers that release secrets to scripts use
-// [keychainSecrets.forPlace].
-func (k *keychainSecrets) all(docID string) (map[string]string, error) {
+// forPlace.
+func (k *Secrets) all(docID string) (map[string]string, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e, err := k.entry(docID)
@@ -135,7 +138,7 @@ func (k *keychainSecrets) all(docID string) (map[string]string, error) {
 
 // forPlace returns a document's secrets when place may read them. A
 // document with no secrets has nothing to withhold, so trusted is then true.
-func (k *keychainSecrets) forPlace(docID, place string) (values map[string]string, trusted bool, err error) {
+func (k *Secrets) forPlace(docID, place string) (values map[string]string, trusted bool, err error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e, err := k.entry(docID)
@@ -149,7 +152,7 @@ func (k *keychainSecrets) forPlace(docID, place string) (values map[string]strin
 }
 
 // trust lets place read a document's secrets.
-func (k *keychainSecrets) trust(docID, place string) error {
+func (k *Secrets) trust(docID, place string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e, err := k.entry(docID)
@@ -168,7 +171,7 @@ var errNotTrusted = errors.New("allow this document to use its existing secrets 
 // user setting a secret for a project trusts that project. At a place that
 // may not read the secrets already stored, it is refused, because adding one
 // would approve them all without the user being asked.
-func (k *keychainSecrets) set(docID, place, name, value string) error {
+func (k *Secrets) set(docID, place, name, value string) error {
 	if !secretNamePattern.MatchString(name) {
 		return fmt.Errorf("a secret name uses only letters, digits, '.', '_' and '-' (at most 64): %q", name)
 	}
@@ -177,7 +180,7 @@ func (k *keychainSecrets) set(docID, place, name, value string) error {
 
 // put is set without the name check. The token store uses it for its
 // `token/` items, whose names a secret name cannot take.
-func (k *keychainSecrets) put(docID, place, name, value string) error {
+func (k *Secrets) put(docID, place, name, value string) error {
 	if value == "" {
 		return errors.New("a secret needs a value")
 	}
@@ -215,7 +218,7 @@ func (k *keychainSecrets) put(docID, place, name, value string) error {
 // remove deletes one secret and drops it from the index. Like set, it is
 // refused at a place that may not read the secrets: a copy carrying the ID
 // must not delete the original's credentials.
-func (k *keychainSecrets) remove(docID, place, name string) error {
+func (k *Secrets) remove(docID, place, name string) error {
 	k.mu.Lock()
 	defer k.mu.Unlock()
 	e, err := k.entry(docID)
@@ -246,7 +249,7 @@ func withPlace(places []string, place string) []string {
 
 // entry reads a document's index and secret values, through the cache.
 // Callers hold mu and must not change the result.
-func (k *keychainSecrets) entry(docID string) (*keychainEntry, error) {
+func (k *Secrets) entry(docID string) (*keychainEntry, error) {
 	if e, ok := k.cache[docID]; ok {
 		return e, nil
 	}
@@ -278,7 +281,7 @@ func (k *keychainSecrets) entry(docID string) (*keychainEntry, error) {
 
 // writeIndex replaces a document's index item, removing it when it lists no
 // secrets. Callers hold mu.
-func (k *keychainSecrets) writeIndex(docID string, names, places []string) error {
+func (k *Secrets) writeIndex(docID string, names, places []string) error {
 	if len(names) == 0 {
 		if err := k.kc.Delete(keychainService, docID); err != nil && !errors.Is(err, keyring.ErrNotFound) {
 			return fmt.Errorf("update the secret list in the keychain: %w", err)
@@ -321,24 +324,24 @@ func documentID(ctx context.Context, kv state.KV) (string, error) {
 	return id, nil
 }
 
-// desktopHost is a project's host config on the desktop. It implements
+// Host is a project's host config on the desktop. It implements
 // lua.HostConfig and mail.Source.
-type desktopHost struct {
+type Host struct {
 	// ctx is the context state reads use. HostConfig.File takes none, because
 	// the .rela implementation reads files; storing the opening context keeps
 	// its values without inventing a context.Background per read.
 	ctx     context.Context //nolint:containedctx // HostConfig.File has no ctx parameter
 	dir     hostconfig.Dir
 	kv      state.KV
-	secrets *keychainSecrets
+	secrets *Secrets
 	docID   string
 }
 
-// newDesktopHost returns the host config for the project whose .rela
+// NewHost returns the host config for the project whose .rela
 // directory is relaDir and whose state is kv.
 //
 // Nil: kv and kc are rejected.
-func newDesktopHost(ctx context.Context, relaDir string, kv state.KV, kc *keychainSecrets) (*desktopHost, error) {
+func NewHost(ctx context.Context, relaDir string, kv state.KV, kc *Secrets) (*Host, error) {
 	if kv == nil || kc == nil {
 		return nil, errors.New("desktop host config: nil state or keychain")
 	}
@@ -346,7 +349,7 @@ func newDesktopHost(ctx context.Context, relaDir string, kv state.KV, kc *keycha
 	if err != nil {
 		return nil, err
 	}
-	return &desktopHost{
+	return &Host{
 		ctx: context.WithoutCancel(ctx), dir: hostconfig.Dir(relaDir), kv: kv, secrets: kc, docID: id,
 	}, nil
 }
@@ -354,8 +357,8 @@ func newDesktopHost(ctx context.Context, relaDir string, kv state.KV, kc *keycha
 // Secrets returns the file's secrets for scriptPath with the keychain's on
 // top. The keychain holds only global secrets: per-script overrides stay a
 // secrets.yaml feature. Keychain secrets are left out until this place may
-// read them (see keychainSecrets).
-func (h *desktopHost) Secrets(scriptPath string) (map[string]string, error) {
+// read them (see Secrets).
+func (h *Host) Secrets(scriptPath string) (map[string]string, error) {
 	out, err := h.dir.Secrets(scriptPath)
 	if err != nil && !errors.Is(err, secrets.ErrNotFound) {
 		return nil, err
@@ -376,7 +379,7 @@ func (h *desktopHost) Secrets(scriptPath string) (map[string]string, error) {
 
 // File returns ai.yaml or mail.yaml from the project's state, else from the
 // .rela directory.
-func (h *desktopHost) File(name string) ([]byte, error) {
+func (h *Host) File(name string) ([]byte, error) {
 	if err := hostconfig.CheckName(name); err != nil {
 		return nil, err
 	}
@@ -391,25 +394,4 @@ func (h *desktopHost) File(name string) ([]byte, error) {
 }
 
 // Path is the project's .rela directory.
-func (h *desktopHost) Path() string { return h.dir.Path() }
-
-// projectOptions are the appbuild options a desktop project opens with.
-//
-// No ACL: the desktop user owns the machine and the project files, so an
-// acl.yaml could not restrict them anyway, and its roles are written for a
-// server's users. It still applies when the project is served. Secrets come
-// from the keychain when there is one.
-func projectOptions(relaDir string, kc *keychainSecrets) []appbuild.Option {
-	// The app stays open, so background automation actions use the queue.
-	opts := []appbuild.Option{appbuild.WithACL(acl.NopACL{}), appbuild.WithBackgroundAutomationJobs()}
-	if kc != nil {
-		opts = append(opts,
-			appbuild.WithHostConfig(func(kv state.KV) (appbuild.HostConfig, error) {
-				return newDesktopHost(context.Background(), relaDir, kv, kc)
-			}),
-			// Connector tokens go in the keychain too, beside the secrets
-			// (TKT-01KZSO).
-			appbuild.WithTokenStore(newKeychainTokens))
-	}
-	return opts
-}
+func (h *Host) Path() string { return h.dir.Path() }

@@ -12,21 +12,16 @@ type Space struct {
 	Label string `yaml:"label"`
 }
 
-// configLoader reads one of a project's config files.
-type configLoader interface {
+// ConfigLoader reads one of a project's config files.
+type ConfigLoader interface {
 	Load(ctx context.Context, name string) ([]byte, error)
 }
 
-// Spaces reads the spaces declared in the project's data-entry.yaml.
-func (p *Project) Spaces(ctx context.Context) []Space {
-	return spaces(ctx, p.svc.ProjectFiles())
-}
-
-// spaces reads the spaces declared in data-entry.yaml. A project with no
+// Spaces reads the spaces declared in data-entry.yaml. A project with no
 // file, no spaces or an unreadable file gets none: the menu is a shortcut,
 // and the SPA reports config errors itself. Spaces without an id are left
 // out.
-func spaces(ctx context.Context, files configLoader) []Space {
+func Spaces(ctx context.Context, files ConfigLoader) []Space {
 	if files == nil {
 		return nil
 	}

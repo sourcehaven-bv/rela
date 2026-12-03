@@ -18,6 +18,7 @@ import (
 	"sync/atomic"
 
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/internal/keychainhost"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
@@ -33,12 +34,12 @@ var (
 	ErrNotPrepared = errors.New("relaapp: PrepareProcess did not run")
 	// ErrNoKeychain is returned by [LocalProject.Settings] on a project
 	// opened without [WithKeychain].
-	ErrNoKeychain = localproject.ErrNoKeychain
+	ErrNoKeychain = keychainhost.ErrNoKeychain
 	// ErrInUse is returned when another window or process holds the
 	// project's database.
 	ErrInUse = localproject.ErrInUse
 	// ErrKeychainNotFound is what a [Keychain] returns for a missing item.
-	ErrKeychainNotFound = localproject.ErrKeychainNotFound
+	ErrKeychainNotFound = keychainhost.ErrNotFound
 	// ErrDrainTimeout is returned by [LocalProject.Close] and
 	// [LocalProject.WriteSetup] when requests are still running after the
 	// drain timeout. The project is then left open rather than closed

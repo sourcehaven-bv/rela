@@ -1,12 +1,6 @@
 package github.com/Sourcehaven-BV/rela/pkg/relaapp/document
 
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Create(ctx context.Context, templateDir string, dest string) error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ErrInUse error
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ExportConfig(ctx context.Context, opened string, dir string) (github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Report, error)
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ExportData(ctx context.Context, opened string, dir string) (github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Report, error)
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ImportConfig(ctx context.Context, opened string, dir string) (github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Report, error)
-func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ImportData(ctx context.Context, opened string, dir string) (github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Report, error)
 func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.IsDocument(path string) bool
 func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Name(path string) string
-type github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Report struct{Summary string}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Supported() bool
