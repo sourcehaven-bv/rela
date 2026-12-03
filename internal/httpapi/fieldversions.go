@@ -5,6 +5,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 
@@ -130,10 +131,12 @@ func versionsHiding(out *v1.Entity, meta *metamodel.Metamodel, hidden []string) 
 // rowVersionsOf computes the tokens for a list row. A row's edges are not the
 // set a PATCH checks, so it has no relations token, and a row served without
 // its body has no content token: an empty one would claim the body was seen.
-// hidden lists every property redacted for the reader, because a row's
+// hidden holds every property redacted for the reader, because a row's
 // Redacted is unset unless the request names field_verdicts.
-func rowVersionsOf(out *v1.Entity, meta *metamodel.Metamodel, hidden []string, withContent bool) *v1.FieldVersions {
-	v := versionsHiding(out, meta, hidden)
+func rowVersionsOf(
+	out *v1.Entity, meta *metamodel.Metamodel, hidden map[string]struct{}, withContent bool,
+) *v1.FieldVersions {
+	v := versionsHiding(out, meta, slices.Sorted(maps.Keys(hidden)))
 	v.Relations = ""
 	if !withContent {
 		v.Content = ""
