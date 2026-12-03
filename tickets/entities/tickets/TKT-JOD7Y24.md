@@ -5,7 +5,9 @@ title: List rows carry per-field _versions
 kind: enhancement
 priority: medium
 effort: s
-status: backlog
+started: "2026-12-03"
+completed: "2026-12-03"
+status: done
 ---
 
 ## Description
