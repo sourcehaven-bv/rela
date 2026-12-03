@@ -22,7 +22,6 @@ func TestForbiddenMappersHandleIdentityFaults(t *testing.T) {
 	needle := regexp.MustCompile(`var \w+ \*acl\.ForbiddenError|AsType\[\*acl\.ForbiddenError\]`)
 	handlers := []string{"writeIdentityFaultDeny(", "writeForbiddenIfACLDenied(", "failACLDenied("}
 	exempt := map[string]string{
-		"settings_handlers.go": "defines writeIdentityFaultDeny and writeForbiddenIfACLDenied",
 		"caldav_write.go": "CalDAV answers WebDAV statuses on its own edge; a denied create is " +
 			"the uniform not-found there, which a 401 would not improve",
 		"attach_render.go": "turns a refusal into a Lua script's error message, not an HTTP " +
