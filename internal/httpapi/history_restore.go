@@ -77,7 +77,7 @@ func restoreOntoLive(a *App,
 	}
 
 	if denial := a.affordances.validateFieldWrite(ctx, live, setKeys, unsetKeys); denial != nil {
-		a.denyAffordance(ctx, w, live, *denial)
+		a.denyAffordance(ctx, w, r, live, *denial)
 		return
 	}
 
@@ -117,7 +117,7 @@ func restoreRecreate(a *App,
 	target.Properties = entitymanager.CarryFileValues(a.Meta(), snap.Type, snap.Properties, nil)
 
 	if denial := a.affordances.validateCreateFieldWrite(ctx, target, target.Properties); denial != nil {
-		a.denyAffordance(ctx, w, target, *denial)
+		a.denyAffordance(ctx, w, r, target, *denial)
 		return
 	}
 
@@ -134,7 +134,7 @@ func restoreRecreate(a *App,
 // write path's 422, as on every other entity write.
 func writeRestoreWriteError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
-	case writeForbiddenIfACLDenied(w, r, err), writeFieldWriteRefused(w, err):
+	case writeForbiddenIfACLDenied(w, r, err), writeFieldWriteRefused(w, r, err):
 	case errors.Is(err, entitymanager.ErrEntityAlreadyExists),
 		errors.Is(err, entitymanager.ErrEntityNotFound),
 		errors.Is(err, store.ErrNotFound):

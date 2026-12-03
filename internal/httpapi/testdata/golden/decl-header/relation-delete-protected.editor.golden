@@ -7,8 +7,11 @@ bodies: GraphQuery=0/1 ListEntities=1/1 ListEntityHeaders=0/2
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "relation \"implements\" is not removable",
-  "rule_id": "relation-affordance:not-removable:implements",
-  "rule_kind": "affordance"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "relation \"implements\" is not removable",
+  "instance": "/api/v1/tickets/TKT-1/relations/implements/POL-1",
+  "rule_kind": "affordance",
+  "rule_id": "relation-affordance:not-removable:implements"
 }

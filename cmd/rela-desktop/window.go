@@ -10,6 +10,7 @@ import (
 	"sync/atomic"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
+	"github.com/wailsapp/wails/v3/pkg/events"
 )
 
 // Multi-window support.
@@ -83,7 +84,14 @@ func (d *Desktop) OpenWindow(path, title string, base ...string) string {
 			Height: defaultSecondaryHeight,
 			Mac:    macWindow(),
 		})
-		d.menu.trackWindow(win, projectOfBase(route))
+		id := projectOfBase(route)
+		d.menu.trackWindow(win, id)
+		if id != "" {
+			d.registry.windowOpened(id)
+			win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
+				d.registry.windowClosed(id)
+			})
+		}
 		// Secondary windows are deliberately NOT persisted: only the main
 		// window's geometry is restored, so a stack of detail windows does
 		// not reopen on next launch.
@@ -118,10 +126,10 @@ func safeRoute(path string) (string, error) {
 // is open. Safe to call with no project loaded.
 func (d *Desktop) projectTitle() string {
 	d.mu.RLock()
-	app := d.app
+	active := d.active
 	d.mu.RUnlock()
-	if app != nil {
-		return app.ProjectName()
+	if active != nil {
+		return active.Name()
 	}
 	return "Rela Desktop"
 }

@@ -14,6 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // The names under /api/v1/ of the routes only the UI calls whose handlers
@@ -116,10 +117,18 @@ func permitsSettingsEdit(ctx context.Context, impl acl.ACL) bool {
 // uiSnapshot is the [uihost.Snapshot] of s.
 func uiSnapshot(a *App, s *Schema) uihost.Snapshot {
 	return uihost.Snapshot{
-		Config:    s.Cfg,
+		Config:    uiConfigOf(s.Cfg),
 		Schema:    func() uihost.SchemaSummary { return schemaSummary(s.Meta) },
 		APIConfig: func(r *http.Request) v1.Config { return a.schemaAPI.configWire(r, s) },
 	}
+}
+
+// uiConfigOf is cfg as a web UI sees it; nil when cfg is.
+func uiConfigOf(cfg *Config) *uiconf.Config {
+	if cfg == nil {
+		return nil
+	}
+	return uiconf.New(cfg)
 }
 
 // schemaSummary lists meta's entity types, its properties merged by name
@@ -207,3 +216,7 @@ func servableCustomName(name string) bool {
 	}
 	return true
 }
+
+// SchemaSummaryOf is the [uihost.SchemaSummary] of meta, for a host that
+// shows the schema before the app is built.
+func SchemaSummaryOf(meta *metamodel.Metamodel) uihost.SchemaSummary { return schemaSummary(meta) }

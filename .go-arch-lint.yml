@@ -224,6 +224,14 @@ components:
   # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
   uihost:           { in: pkg/uihost }
   relaserver:       { in: pkg/relaserver }
+  # The local-app host (DEC-QN21QLD): opens a project for one local user.
+  relaapp:          { in: [pkg/relaapp, pkg/relaapp/**] }
+  # The desktop's composition root for a project, behind relaapp.Opener.
+  localbackend:     { in: pkg/localbackend }
+  # What pkg/relaapp opens a project with; only pkg/relaapp imports it.
+  localproject:     { in: internal/localproject }
+  # The keychain host config, secrets and settings of a local project.
+  keychainhost:     { in: internal/keychainhost }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -571,48 +579,80 @@ deps:
       - idporg
     canUse:
       - http2
+  # cmdDesktop is the Wails shell: windows, menus, dialogs. It is also the
+  # composition root of a project: it builds the services and the data-entry
+  # app that pkg/relaapp runs, so pkg/relaapp and localproject reach none of
+  # them. The SPA comes from dataentry.
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   cmdDesktop:
     mayDependOn:
-      - acl
+      - dataentry
       # uiconfig.Of: the quick entry hotkey.
       - dataentryuiconfig
-      # ai, mail: the settings window checks ai.yaml and mail.yaml parse
-      # before storing them.
-      - ai
-      - appbuild
-      - audit
-      # cmdexec: applies the host command settings (sandbox read paths,
-      # confinement opt-out) at startup, like the server and CLI.
-      - cmdexec
-      - httpapi
-      - dataentry
-      - config
-      - dataentrywire
-      # fsimport.Report: the import dialog lists the problems it found.
-      - fsimport
-      - desktopnotify
-      - git
-      # hostconfig, secrets: the desktop's host config keeps secrets in the
-      # OS keychain and falls back to the .rela directory.
-      - hostconfig
-      - mail
-      - metamodel
-      - principal
-      - project
-      - scheduler
-      - script
-      - secrets
-      - state
-      - storage
-      - store
-      # The keychain token store and the settings window's Connections
-      # section (TKT-01KZSO).
-      - tokenstore
+      - localbackend
+      - relaapp
+      - uiconf
     canUse:
       # The OS credential store for project secrets (see
       # docs/architecture/desktop-documents.md).
       - keyring
       - wails
+  localbackend:
+    mayDependOn:
+      - acl
+      # ai, mail: settings check ai.yaml and mail.yaml parse before storing
+      # them.
+      - ai
+      - appbuild
+      - audit
+      - dataentrywire
+      - desktopnotify
+      - fsimport
+      - hostconfig
+      - httpapi
+      - keychainhost
+      - localproject
+      - mail
+      - principal
+      - project
+      - relaapp
+      - scheduler
+      - script
+      - state
+      - storage
+      - store
+      - tokenstore
+      - uihost
+      - uiconf
+  relaapp:
+    mayDependOn:
+      - cmdexec
+      - git
+      - keychainhost
+      - localproject
+      - principal
+      - uihost
+      - uiconf
+  # localproject holds the service-free parts of opening a project the way
+  # the desktop does. A network host must never open a project this way.
+  localproject:
+    mayDependOn:
+      - desktopnotify
+      - metamodel
+      - principal
+      - project
+      - sqlitedb
+      - storage
+      - store
+  keychainhost:
+    mayDependOn:
+      - hostconfig
+      - secrets
+      - state
+      - tokenstore
+    canUse:
+      - keyring
 
   desktopnotify:
     mayDependOn:
@@ -760,6 +800,8 @@ deps:
   # never list dataentry, so the API builds and ships without the SPA.
   # dataentry: the web UI over the API. It imports only rela's public
   # pkg/ packages, so it can move to its own repository (DEC-QN21QLD).
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   dataentry:
     mayDependOn:
       - dataentryuiconfig
@@ -799,6 +841,7 @@ deps:
       - affordances
       - apiwire
       - uihost
+      - uiconf
       - reconwire
       - attachment
       - audit
@@ -1325,6 +1368,8 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
+  # UI module: list only pkg/ components and dataentry's own packages.
+  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   dataentryuiconfig:
     mayDependOn:
       - uiconf

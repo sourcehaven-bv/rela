@@ -2704,6 +2704,44 @@ repository, not secrets. Repeating the parameter
 (`?query_scope=all&query_scope=archief`) is also refused rather than silently
 taking the first, since the request asked two different things.
 
+#### Grouped reads over the API
+
+A board needs the count and the first rows of every column and swimlane. The
+list API answers that in one request with `group_by`:
+
+```http
+GET /api/v1/tickets?group_by=status&per_group=10
+GET /api/v1/tickets?group_by=status,priority&per_group=0
+```
+
+- `group_by` names one to three properties, separated by commas. Each must be
+  a declared, string-shaped property of the type. A roll-up is refused.
+- `per_group` is how many rows each group returns, from 0 to 100. The default
+  is 25. Use 0 to get the counts only.
+- `page` and `per_page` are refused. To page inside one group, filter on its
+  key instead, for example `?filter[status]=open&page=2`.
+- Filters, search, `query_scope` and `sort` apply as on a normal list.
+
+Groups come in the property's order: declared enum values first, other values
+after them, and rows without the property last. At most 200 groups are
+returned. The response lists the rows of every group in `data` and describes
+the groups in `meta`. When `groups_truncated` is true, `meta.total` counts only
+the returned groups:
+
+```json
+"meta": {
+  "groups": [
+    {"key": {"status": "open"}, "total": 42, "ids": ["TKT-1", "TKT-2"]},
+    {"key": {"status": null}, "total": 3, "ids": ["TKT-9"]}
+  ],
+  "groups_truncated": false
+}
+```
+
+A `null` key value is the group of rows without the property. Counts include
+only rows the caller may read. A `group_by` property that is hidden from the
+caller on any row is a `400`, like a filter on that property.
+
 ### Filter Controls
 
 Interactive filters, opened from a **Filters** drop-down in the page header. The
@@ -3137,6 +3175,32 @@ views:
             label: "Status"
         empty_message: "No blocked tickets"
 ```
+
+#### Selecting a view over the API
+
+`GET /api/v1/_views/{type}/{id}` runs the type's view, or a default built from
+the schema when the type has none. A client can name the view with `?view=`:
+
+```http
+GET /api/v1/_views/ticket/TKT-1?view=ticket_report
+```
+
+The entry is checked against the ACL the same way with or without `view`. The
+request is refused in these cases:
+
+- A name that is not under `views:` is a `404` with code `view_not_found`.
+- A view whose `entry.type` is another type is a `400` with code
+  `view_type_mismatch`.
+- An empty or repeated `view` parameter is a `400` with code `invalid_view`.
+
+The error names the view, because view names are configuration in your
+repository, not secrets. These checks run before the entry is read, so they
+give the same answer for a hidden, a missing and a visible entity.
+A live subscription to a view path keeps its `view` parameter.
+
+The schema allows one view per entity type, so `view` names the view the
+request would get anyway. A client uses it to fail clearly when the
+configuration no longer has the view it expects.
 
 ### View Fields
 

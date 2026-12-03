@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 func testMeta(t *testing.T) *metamodel.Metamodel {
@@ -74,7 +75,7 @@ func TestOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Of(cfg)
+	got, err := Of(uiconf.New(cfg))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -88,7 +89,7 @@ func TestOf(t *testing.T) {
 	if got, err := Of(nil); err != nil || got.QuickEntry != nil {
 		t.Fatalf("Of(nil) = %+v, %v", got, err)
 	}
-	if got, err := Of(&dataentryconfig.Config{}); err != nil || got.QuickEntry != nil || len(got.About.Links) != 0 {
+	if got, err := Of(uiconf.New(&dataentryconfig.Config{})); err != nil || got.QuickEntry != nil || len(got.About.Links) != 0 {
 		t.Fatalf("Of(empty) = %+v, %v", got, err)
 	}
 }
@@ -98,11 +99,11 @@ func TestOf_DecodeError(t *testing.T) {
 	if err := yaml.Unmarshal([]byte("quick_entry: [a]\napp: {about: [b]}\n"), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := Of(&cfg); err == nil || !strings.Contains(err.Error(), "quick_entry") {
+	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "quick_entry") {
 		t.Fatalf("err = %v", err)
 	}
 	cfg.QuickEntry = dataentryconfig.UISection{}
-	if _, err := Of(&cfg); err == nil || !strings.Contains(err.Error(), "app.about") {
+	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "app.about") {
 		t.Fatalf("err = %v", err)
 	}
 }

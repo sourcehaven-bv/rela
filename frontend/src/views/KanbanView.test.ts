@@ -549,7 +549,7 @@ describe('KanbanView empty columns', () => {
 
     expect(updateEntityMock).toHaveBeenCalledTimes(1)
     const [, , payload] = updateEntityMock.mock.calls[0]
-    expect(payload).toMatchObject({ properties: { status: 'done' } })
+    expect(payload).toEqual({ properties: { status: 'done' } })
     wrapper.unmount()
   })
 

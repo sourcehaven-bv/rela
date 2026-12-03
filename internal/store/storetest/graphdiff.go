@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/rand/v2"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -189,7 +190,53 @@ func diffGraphQuery(c context.Context, ref, s store.Store, q store.GraphQuery, i
 	if len(gotFaces) != len(wantFaces) {
 		return fmt.Sprintf("MatchingFaces: naive %d ids, store %d ids", len(wantFaces), len(gotFaces))
 	}
+	if inWorld {
+		return diffGroupQuery(c, ref, s, q)
+	}
 	return ""
+}
+
+// diffGroupQuery compares s's grouped read of q with the naive rows split by
+// [store.GroupRows]. The group keys are q's first sort keys, or title, so
+// the generators' random streams stay unchanged.
+func diffGroupQuery(c context.Context, ref, s store.Store, q store.GraphQuery) string {
+	q.Limit, q.Offset = 0, 0
+	spec := store.GroupSpec{By: []store.OrderSpec{{Property: "title"}}, PerGroup: 2, MaxGroups: 3}
+	if len(q.OrderBy) > 0 {
+		n := min(2, len(q.OrderBy))
+		spec.By, q.OrderBy = q.OrderBy[:n], q.OrderBy[n:]
+	}
+	ordered := q
+	ordered.OrderBy = store.GroupOrder(q, spec)
+	var rows []store.EntityHeader
+	for e, err := range graphquerynaive.Run(c, ref, ordered) {
+		if err != nil {
+			return "naive grouped Run: " + err.Error()
+		}
+		rows = append(rows, store.HeaderOf(e))
+	}
+	want := groupSummary(store.GroupRows(rows, spec))
+	page, err := store.GraphGroupHeaders(c, s, q, spec)
+	if err != nil {
+		return "GraphGroupHeaders: " + err.Error()
+	}
+	if got := groupSummary(page); want != got {
+		return fmt.Sprintf("GraphGroupHeaders by %+v: naive %s, store %s", spec.By, want, got)
+	}
+	return ""
+}
+
+func groupSummary(p store.GroupPage) string {
+	var sb strings.Builder
+	for _, g := range p.Groups {
+		fmt.Fprintf(&sb, "%v=%d[", g.Key, g.Total)
+		for _, h := range g.Rows {
+			sb.WriteString(h.ID + "@" + h.Face.String() + " ")
+		}
+		sb.WriteString("] ")
+	}
+	fmt.Fprintf(&sb, "truncated=%v", p.Truncated)
+	return sb.String()
 }
 
 func drainEntities(seq func(func(*entity.Entity, error) bool)) ([]*entity.Entity, error) {

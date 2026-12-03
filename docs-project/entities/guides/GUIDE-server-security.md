@@ -603,7 +603,7 @@ defense** in the server threat model.
 ### What the ACL covers
 
 - ✅ Write authz at every `Manager.{Create,Update,Delete}{Entity,Relation}` + `RenameEntity`.
-- ✅ HTTP 403 with structured `{error, rule_kind, rule_id, reason}` body.
+- ✅ HTTP 403 with a problem+json body with `detail`, `rule_kind` and `rule_id`.
 - ✅ Audit log records every deny as `denied-write` (see [GUIDE-audit-log]).
 - ✅ Data-entry SPA hides entity-CRUD write controls based on the
   per-resource `_actions` verdict map — read-only mode produces a

@@ -11,7 +11,8 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"gopkg.in/yaml.v3"
+
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 // The menu bar.
@@ -32,12 +33,6 @@ const helpURL = "https://github.com/Sourcehaven-BV/rela/tree/develop/docs"
 // maxSpaceShortcuts is how many spaces get ⌘1…⌘9.
 const maxSpaceShortcuts = 9
 
-// menuSpace is the part of a space the Go menu shows.
-type menuSpace struct {
-	ID    string `yaml:"id"`
-	Label string `yaml:"label"`
-}
-
 // menuBar builds the menu bar and tracks which project's window is in
 // front. It holds the Desktop because nearly every item acts on it.
 type menuBar struct {
@@ -46,36 +41,9 @@ type menuBar struct {
 	focused atomic.Pointer[string]
 }
 
-// configLoader reads one of a project's config files. appbuild.Services'
-// ProjectFiles satisfies it.
-type configLoader interface {
-	Load(ctx context.Context, name string) ([]byte, error)
-}
-
-// projectSpaces reads the spaces declared in the project's data-entry.yaml.
-// A project with no file, no spaces or an unreadable file gets no space
-// items: the menu is a shortcut, and the SPA reports config errors itself.
-func projectSpaces(ctx context.Context, files configLoader) []menuSpace {
-	if files == nil {
-		return nil
-	}
-	data, err := files.Load(ctx, "data-entry.yaml")
-	if err != nil {
-		return nil
-	}
-	var cfg struct {
-		Spaces []menuSpace `yaml:"spaces"`
-	}
-	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil
-	}
-	out := cfg.Spaces[:0]
-	for _, s := range cfg.Spaces {
-		if s.ID != "" {
-			out = append(out, s)
-		}
-	}
-	return out
+// spaceLister lists a project's spaces; [relaapp.LocalProject] is one.
+type spaceLister interface {
+	Spaces(ctx context.Context) ([]relaapp.Space, error)
 }
 
 // projectOfBase returns the project id a window route is mounted under, or ""
@@ -100,21 +68,32 @@ func (m *menuBar) trackWindow(win *application.WebviewWindow, projectID string) 
 	trackFullscreen(win)
 }
 
-// focusedFiles is the config loader of the project in the focused window, or
-// nil when no project is open.
-func (m *menuBar) focusedFiles() configLoader {
+// focusedSpaces lists the spaces of the project in the focused window. A
+// project with no spaces, or none open, gets no space items: the menu is a
+// shortcut, and the SPA reports config errors itself.
+func (m *menuBar) focusedSpaces(ctx context.Context) []relaapp.Space {
 	d := m.d
+	var src spaceLister
 	if id := m.focused.Load(); id != nil && *id != "" {
-		if p := d.registry.get(*id); p != nil && p.svc != nil {
-			return p.svc.ProjectFiles()
+		if p := d.registry.get(*id); p != nil {
+			src = p.lp
 		}
 	}
-	d.mu.RLock()
-	defer d.mu.RUnlock()
-	if d.svc == nil {
+	if src == nil {
+		d.mu.RLock()
+		if d.active != nil {
+			src = d.active
+		}
+		d.mu.RUnlock()
+	}
+	if src == nil {
 		return nil
 	}
-	return d.svc.ProjectFiles()
+	spaces, err := src.Spaces(ctx)
+	if err != nil {
+		return nil
+	}
+	return spaces
 }
 
 // command returns a menu callback that sends a shell command to the focused
@@ -257,11 +236,11 @@ func (m *menuBar) focusedPath() string {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
 	// Clone from Git drops the handler to show the welcome page but keeps
-	// the app, so a nil handler also means no project is shown.
-	if d.app == nil || d.handler == nil {
+	// the project, so a nil handler also means no project is shown.
+	if d.active == nil || d.handler == nil {
 		return ""
 	}
-	return d.activePath
+	return d.active.Opened()
 }
 
 func (m *menuBar) addRecentMenu(file *application.Menu) {
@@ -321,7 +300,7 @@ func (m *menuBar) addGoMenu(menu *application.Menu) {
 	goMenu.AddSeparator()
 	goMenu.Add("Command Palette…").SetAccelerator("CmdOrCtrl+k").OnClick(m.command("palette", ""))
 
-	spaces := projectSpaces(context.Background(), m.focusedFiles())
+	spaces := m.focusedSpaces(context.Background())
 	if len(spaces) < 2 {
 		return // one space is the whole app; there is nothing to switch to
 	}
@@ -335,7 +314,7 @@ func (m *menuBar) addGoMenu(menu *application.Menu) {
 }
 
 // spaceLabel is the menu text for a space, falling back to its id.
-func spaceLabel(s menuSpace) string {
+func spaceLabel(s relaapp.Space) string {
 	if l := strings.TrimSpace(s.Label); l != "" {
 		return l
 	}

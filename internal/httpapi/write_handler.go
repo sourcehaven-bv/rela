@@ -258,7 +258,8 @@ type writeHandler struct {
 
 	// Shared App helpers (also used by the read path — stay on App).
 	denyAfford func(
-		ctx context.Context, w http.ResponseWriter, target *entityPkg.Entity, denial AffordanceDenialError,
+		ctx context.Context, w http.ResponseWriter, r *http.Request,
+		target *entityPkg.Entity, denial AffordanceDenialError,
 	)
 	computeETag func(ctx context.Context, e *entityPkg.Entity) string
 	// faceEdges is the App's gated face-edge read: the outgoing edges of the
@@ -425,7 +426,7 @@ func (h *writeHandler) relationGateOK(
 	}
 	var denial *AffordanceDenialError
 	if errors.As(err, &denial) {
-		h.denyAfford(r.Context(), w, subject, *denial)
+		h.denyAfford(r.Context(), w, r, subject, *denial)
 		return false
 	}
 	var structural *structuralError
@@ -536,7 +537,7 @@ func (h *writeHandler) handleV1CreateEntity(w http.ResponseWriter, r *http.Reque
 
 	candidate := &entityPkg.Entity{Type: typeName, Face: createOpts.Face, Properties: req.Properties}
 	if denial := h.affordances.validateCreateFieldWrite(r.Context(), candidate, req.Properties); denial != nil {
-		h.denyAfford(r.Context(), w, candidate, *denial)
+		h.denyAfford(r.Context(), w, r, candidate, *denial)
 		return
 	}
 
@@ -702,7 +703,7 @@ func (h *writeHandler) handleV1DryRunCreate(w http.ResponseWriter, r *http.Reque
 // never on the message, because the manager wraps the store error
 // (RR-HI9QIU).
 func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, err) {
+	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 		return
 	}
 	var conflict *store.VersionConflictError
@@ -996,7 +997,7 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 	if denial := h.affordances.validateFieldWrite(
 		r.Context(), entity, withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset,
 	); denial != nil {
-		h.denyAfford(r.Context(), w, entity, *denial)
+		h.denyAfford(r.Context(), w, r, entity, *denial)
 		return
 	}
 	if req.Relations.Modern != nil {
@@ -1382,12 +1383,12 @@ func (h *writeHandler) handleV1CreateRelation(
 	}
 	source, denial := h.affordances.relationOpDenial(r.Context(), sources, relType, RelationOpCreate)
 	if denial != nil {
-		h.denyAfford(r.Context(), w, source, *denial)
+		h.denyAfford(r.Context(), w, r, source, *denial)
 		return
 	}
 	source, denial = h.affordances.relationMetaDenial(r.Context(), sources, relType, req.Meta, nil)
 	if denial != nil {
-		h.denyAfford(r.Context(), w, source, *denial)
+		h.denyAfford(r.Context(), w, r, source, *denial)
 		return
 	}
 
@@ -1483,7 +1484,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 	if source, denial := h.affordances.relationMetaDenial(r.Context(), sources, relType, req.Meta, nil); denial != nil {
-		h.denyAfford(r.Context(), w, source, *denial)
+		h.denyAfford(r.Context(), w, r, source, *denial)
 		return
 	}
 
@@ -1624,7 +1625,7 @@ func (h *writeHandler) handleV1DeleteRelation(
 	}
 	source, denial := h.affordances.relationOpDenial(r.Context(), sources, relType, RelationOpRemove)
 	if denial != nil {
-		h.denyAfford(r.Context(), w, source, *denial)
+		h.denyAfford(r.Context(), w, r, source, *denial)
 		return
 	}
 
@@ -1794,7 +1795,7 @@ func (h *writeHandler) handleV1ConflictResolve(w http.ResponseWriter, r *http.Re
 		writeGateError(w, r, err)
 		return
 	case denial != nil:
-		h.denyAfford(r.Context(), w, subject, *denial)
+		h.denyAfford(r.Context(), w, r, subject, *denial)
 		return
 	}
 	if err := conflict.ValidateResolved(resolvedEntity, st.Meta); err != nil {

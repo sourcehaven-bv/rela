@@ -325,6 +325,9 @@ func listQueryProperties(query map[string][]string, isRelationKey func(string) b
 		}
 		out = append(out, listQueryProperty{property: spec.Property, use: "sort"})
 	}
+	for _, property := range groupByNames(query) {
+		out = append(out, listQueryProperty{property: property, use: "group by"})
+	}
 	return out
 }
 

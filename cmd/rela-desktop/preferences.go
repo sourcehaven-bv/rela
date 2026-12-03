@@ -52,13 +52,20 @@ func (w WindowState) Valid() bool {
 type Preferences struct {
 	LastProject    string          `json:"last_project,omitempty"`
 	RecentProjects []RecentProject `json:"recent_projects"`
-	GitHubToken    string          `json:"github_token,omitempty"`
-	CloneDir       string          `json:"clone_dir,omitempty"` // default directory for cloning
-	Window         WindowState     `json:"window,omitzero"`
+	// LegacyGitHubToken is where versions before the keychain kept the
+	// GitHub token. It is only read, to move the token into the keychain.
+	LegacyGitHubToken string      `json:"github_token,omitempty"`
+	CloneDir          string      `json:"clone_dir,omitempty"` // default directory for cloning
+	Window            WindowState `json:"window,omitzero"`
 }
+
+// prefsFileMode keeps the preferences readable by the user only: older
+// versions kept the GitHub token in them.
+const prefsFileMode = 0o600
 
 // loadPreferences reads preferences from the user's config directory.
 // It returns empty preferences (not an error) if the file does not exist.
+// It narrows an existing file to [prefsFileMode].
 func loadPreferences() (*Preferences, error) {
 	path, err := preferencesPath()
 	if err != nil {
@@ -71,6 +78,9 @@ func loadPreferences() (*Preferences, error) {
 			return &Preferences{}, nil
 		}
 		return nil, readErr
+	}
+	if chmodErr := os.Chmod(path, prefsFileMode); chmodErr != nil {
+		return nil, chmodErr
 	}
 
 	var prefs Preferences
@@ -96,7 +106,10 @@ func (p *Preferences) Save() error {
 	if err != nil {
 		return err
 	}
-	return os.WriteFile(path, data, 0o644)
+	if err := os.WriteFile(path, data, prefsFileMode); err != nil {
+		return err
+	}
+	return os.Chmod(path, prefsFileMode)
 }
 
 // AddRecentProject adds or updates a project in the recent list and sets it as

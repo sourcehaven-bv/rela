@@ -347,11 +347,9 @@ func (h *batchHandler) denyAfford(
 	op *v1.ErrorOperation,
 ) {
 	recordAffordanceDenial(r.Context(), h.audit(), target, denial)
-	writeBatchV1(w, http.StatusForbidden, v1.Error{
-		Type: "https://rela.dev/errors/forbidden", Title: "Forbidden", Status: http.StatusForbidden,
-		Detail: denial.Reason, Instance: r.URL.Path, Operation: op,
-		RuleKind: "affordance", RuleID: denial.RuleID(),
-	})
+	problem := forbiddenProblem(r, "affordance", denial.RuleID(), denial.Reason)
+	problem.Operation = op
+	writeBatchV1(w, http.StatusForbidden, problem)
 }
 
 // writeBatchError answers a failed [entitymanager.CreateBatch] with the
@@ -435,11 +433,9 @@ func writeBatchForbidden(w http.ResponseWriter, r *http.Request, err error, op *
 	if writeIdentityFaultDeny(w, r, fe) {
 		return true
 	}
-	writeBatchV1(w, http.StatusForbidden, v1.Error{
-		Type: "https://rela.dev/errors/forbidden", Title: "Forbidden", Status: http.StatusForbidden,
-		Detail: fe.Decision.Reason, Instance: r.URL.Path, Operation: op,
-		RuleKind: fe.Decision.RuleKind, RuleID: fe.Decision.RuleID,
-	})
+	problem := forbiddenProblem(r, fe.Decision.RuleKind, fe.Decision.RuleID, fe.Decision.Reason)
+	problem.Operation = op
+	writeBatchV1(w, http.StatusForbidden, problem)
 	return true
 }
 

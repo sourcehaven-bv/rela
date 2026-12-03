@@ -210,3 +210,20 @@ the data-entry module may not depend on internals).
 | Alias drift changes the public API unnoticed. | The `pkg` API snapshot test fails on any change. |
 | A `Mount` handler or stored context reads data through `Host.API` or `Host.Watch`. | Both refuse a context without a fresh `/api/` edge mark; see the amendment. |
 | A long-lived `Host.Watch` keeps a revoked role or an expired credential. | Each round resolves identity again; the watch ends at credential expiry. |
+
+## Amendment: pkg/relaapp as built (TKT-DG68Y7I)
+
+The local half of PR 3 differs from the plan above in these ways:
+
+- There is no `relaapp.Open` yet. Only `OpenLocal` exists; rela-server keeps `pkg/relaserver`.
+- `Keychain` stores strings (`Get`, `Set`, `Delete`), not bytes, because the OS keychain stores strings.
+- `NoticeSink` has two methods, `Notify` and `Badge`, so the desktop can keep its dock badge.
+- Three subpackages were added: `document` (the `.rela` document and its database import and export), `gitclone` (clone and the GitHub device flow) and `localdir` (finding and creating folder projects). They keep the desktop off rela internals.
+- Notices run through the visibility gate (`appbuild.GatedGraphQuery`) as the bound desktop principal, so a hidden row gives no notice.
+- `LocalProject.UIConfig` replaces the planned quick-entry accessor, because the quick-entry parser lives in `internal/dataentry/uiconfig`, which the desktop may import.
+- The document operations take no `Keychain`; they touch no secrets.
+- `gitclone.Clone` takes a ctx it does not use yet, because go-git's `Clone` takes none.
+- The desktop keeps the old preferences field for the GitHub token as a read-only legacy field. It moves the token to the keychain once and then clears it.
+- A project that needs setup is closed after the check, and reopened for `WriteSetup`.
+- `SettingsView` and `Connection` are aliases of internal types, so the public API names an internal type. The pkg API snapshot pins its fields.
+- The internal code lives in `internal/localproject`. Only `pkg/relaapp/**` may import it (archguard).
