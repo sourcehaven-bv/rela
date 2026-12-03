@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 func TestValidateQuickEntry(t *testing.T) {
@@ -43,7 +44,7 @@ func TestValidateQuickEntry(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			errs := validateQuickEntry(tc.q, cfg)
+			errs := validateQuickEntry(tc.q, uiconf.New(cfg))
 			if tc.want == "" {
 				if len(errs) != 0 {
 					t.Fatalf("want no errors, got %v", errs)
@@ -62,10 +63,10 @@ func TestValidateQuickEntry_ActionKeyQ(t *testing.T) {
 		Forms:   map[string]dataentryconfig.Form{"new_todo": {EntityType: "todo"}},
 		Actions: map[string]dataentryconfig.Action{"quit": {Key: "q"}, "shifted": {Key: "Q"}, "other": {Key: "x"}},
 	}
-	if errs := validateQuickEntry(nil, cfg); len(errs) != 0 {
+	if errs := validateQuickEntry(nil, uiconf.New(cfg)); len(errs) != 0 {
 		t.Fatalf("without quick_entry, key q is free: %v", errs)
 	}
-	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, cfg)
+	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, uiconf.New(cfg))
 	if len(errs) != 1 || !strings.Contains(errs[0], `"quit" declares key "q"`) {
 		t.Fatalf("got %v", errs)
 	}

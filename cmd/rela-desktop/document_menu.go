@@ -9,6 +9,7 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
+	"github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp/document"
 )
 
@@ -50,7 +51,7 @@ func (m *menuBar) newFromTemplate() {
 	if !strings.EqualFold(filepath.Ext(dest), documentExt) {
 		dest += documentExt
 	}
-	if err := newDocumentFromTemplate(context.Background(), dir, dest); err != nil {
+	if err := localbackend.NewDocument(context.Background(), dir, dest); err != nil {
 		d.errorDialog("Could not create the document", err.Error())
 		return
 	}
@@ -93,15 +94,15 @@ func (m *menuBar) addDatabaseMenu(fileMenu *application.Menu) {
 	}
 	sub := fileMenu.AddSubmenu("Project Database")
 	sub.Add("Import Config from Folder...").OnClick(m.databaseMenuAction(
-		"Import Config", "Choose the folder holding schema.yaml and the other config files", importConfigOp))
+		"Import Config", "Choose the folder holding schema.yaml and the other config files", localbackend.ImportConfig))
 	sub.Add("Export Config to Folder...").OnClick(m.databaseMenuAction(
-		"Export Config", "Choose an empty folder for the config files", exportConfigOp))
+		"Export Config", "Choose an empty folder for the config files", localbackend.ExportConfig))
 	sub.AddSeparator()
 	sub.Add("Import Markdown Data from Folder...").OnClick(m.databaseMenuAction(
 		"Import Data", "Choose the markdown project to import entities, relations and attachments from",
-		importDataOp))
+		localbackend.ImportData))
 	sub.Add("Export Data as Markdown to Folder...").OnClick(m.databaseMenuAction(
-		"Export Data", "Choose a folder without entities/, relations/ or attachments/", exportDataOp))
+		"Export Data", "Choose a folder without entities/, relations/ or attachments/", localbackend.ExportData))
 	fileMenu.AddSeparator()
 }
 

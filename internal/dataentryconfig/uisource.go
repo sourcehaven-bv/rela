@@ -1,0 +1,43 @@
+package dataentryconfig
+
+import "maps"
+
+// The methods in this file are what pkg/uihost/uiconf reads through its
+// Source interface, so a web UI outside rela sees these parts of the file
+// and not the whole Config.
+
+// AppSection is the `app:` block.
+func (c *Config) AppSection() AppConfig { return c.App }
+
+// AccountSection is the `account:` block. Nil: when the file has none.
+func (c *Config) AccountSection() *AccountConfig { return c.Account }
+
+// PaletteSection is the `palette:` block. Nil: when the file has none.
+func (c *Config) PaletteSection() *PaletteConfig { return c.Palette }
+
+// QuickEntrySection is the raw `quick_entry:` block.
+func (c *Config) QuickEntrySection() UISection { return c.QuickEntry }
+
+// FormEntityType is the entity type the named form creates, and whether the
+// form exists.
+func (c *Config) FormEntityType(name string) (entityType string, ok bool) {
+	f, ok := c.Forms[name]
+	return f.EntityType, ok
+}
+
+// ListAssign is the entity type of the named list, whether it has an
+// `assign:` block, and whether the list exists.
+func (c *Config) ListAssign(name string) (entityType string, hasAssign, ok bool) {
+	l, ok := c.Lists[name]
+	return l.EntityType, l.Assign != nil, ok
+}
+
+// ActionKeys maps each action id to its keyboard key; an action without a
+// key maps to "".
+func (c *Config) ActionKeys() map[string]string {
+	out := make(map[string]string, len(c.Actions))
+	for id, a := range maps.All(c.Actions) {
+		out[id] = a.Key
+	}
+	return out
+}

@@ -3,6 +3,7 @@
 package main
 
 import (
+	"sync"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
@@ -20,4 +21,39 @@ func newTestDesktop(t *testing.T) *Desktop {
 	d := &Desktop{prefs: &Preferences{}, registry: newProjectRegistry()}
 	t.Cleanup(d.releaseLoadedProject)
 	return d
+}
+
+// fakeKeychain is an in-memory keychain.
+type fakeKeychain struct {
+	mu    sync.Mutex
+	items map[string]string
+}
+
+func newFakeKeychain() *fakeKeychain { return &fakeKeychain{items: map[string]string{}} }
+
+func (f *fakeKeychain) Get(service, user string) (string, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	v, ok := f.items[service+"|"+user]
+	if !ok {
+		return "", relaapp.ErrKeychainNotFound
+	}
+	return v, nil
+}
+
+func (f *fakeKeychain) Set(service, user, secret string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.items[service+"|"+user] = secret
+	return nil
+}
+
+func (f *fakeKeychain) Delete(service, user string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if _, ok := f.items[service+"|"+user]; !ok {
+		return relaapp.ErrKeychainNotFound
+	}
+	delete(f.items, service+"|"+user)
+	return nil
 }

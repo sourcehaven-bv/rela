@@ -1,4 +1,4 @@
-package main
+package localbackend
 
 import (
 	"context"
@@ -77,7 +77,7 @@ func waitBadge(t *testing.T, r *recorder) int {
 }
 
 // openTest opens root as a local project and closes it with the test.
-func openTest(t *testing.T, root string) *LocalBackend {
+func openTest(t *testing.T, root string) *backend {
 	t.Helper()
 	p, err := openBackend(root, nil)
 	require.NoError(t, err)
@@ -177,7 +177,7 @@ func TestRunNotifier_HiddenRowGivesNoNotice(t *testing.T) {
 				appbuild.WithBackgroundAutomationJobs())
 			require.NoError(t, err)
 			t.Cleanup(func() { _ = svc.Close() })
-			p := &LocalBackend{opened: root, fsys: fsys, paths: paths, svc: svc}
+			p := &backend{opened: root, fsys: fsys, paths: paths, svc: svc}
 			ctx := context.Background()
 			create := func(id string) {
 				e := &entity.Entity{ID: id, Type: "taak", Properties: map[string]any{"title": id, "status": "open"}}

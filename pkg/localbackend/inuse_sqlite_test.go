@@ -1,6 +1,6 @@
 //go:build sqlite
 
-package main
+package localbackend
 
 import (
 	"context"
@@ -18,16 +18,16 @@ import (
 func TestOpenLocal_InUse(t *testing.T) {
 	ctx := context.Background()
 	dest := t.TempDir() + "/Notes.rela"
-	require.NoError(t, newDocumentFromTemplate(ctx, newProject(t, true), dest))
+	require.NoError(t, NewDocument(ctx, newProject(t, true), dest))
 
 	l := openLocal(t, dest)
-	_, err := relaapp.OpenLocal(ctx, LocalOpener{}, dest)
+	_, err := relaapp.OpenLocal(ctx, Opener{}, dest)
 	require.ErrorIs(t, err, relaapp.ErrInUse)
-	_, err = exportConfigOp(ctx, l.Opened(), t.TempDir())
+	_, err = ExportConfig(ctx, l.Opened(), t.TempDir())
 	require.ErrorIs(t, err, localproject.ErrInUse)
 
 	require.NoError(t, l.Close())
-	summary, err := exportConfigOp(ctx, l.Opened(), t.TempDir())
+	summary, err := ExportConfig(ctx, l.Opened(), t.TempDir())
 	require.NoError(t, err)
 	assert.NotEmpty(t, summary)
 }

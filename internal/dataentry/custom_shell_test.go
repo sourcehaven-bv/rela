@@ -1,6 +1,7 @@
 package dataentry
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -57,9 +58,7 @@ func TestSPAShellInjection(t *testing.T) {
 			for _, f := range tt.files {
 				writeCustom(t, root, f, "/* x */")
 			}
-			cfg := &uiconf.Config{}
-			cfg.App.Name = "Tracker"
-			cfg.App.DisableCustomInjection = tt.disabled
+			cfg := configFrom(t, fmt.Sprintf("app:\n  name: Tracker\n  disable_custom_injection: %t\n", tt.disabled))
 
 			rec := httptest.NewRecorder()
 			testRouter(t, root, cfg).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
@@ -78,7 +77,7 @@ func TestSPAShellInjection(t *testing.T) {
 
 			// The strongest form of "no injection". The router still applies
 			// the boot rewrite (title, lang, metas), so compare against that.
-			stock := bootShell([]byte(testSPAShell), shellBootOf(cfg.App, cfg.Account))
+			stock := bootShell([]byte(testSPAShell), shellBootOf(cfg.App(), cfg.Account()))
 			if !tt.wantCSS && !tt.wantJS && body != string(stock) {
 				t.Errorf("shell differs from the embedded original with no injection expected")
 			}

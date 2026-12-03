@@ -8,9 +8,9 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // drainTimeout bounds how long Close and WriteSetup wait for requests in
@@ -107,22 +107,11 @@ func (l *LocalProject) NeedsSetup() bool { return l.p.NeedsSetup() }
 // Schema summarizes the project's schema, for a setup screen.
 func (l *LocalProject) Schema() uihost.SchemaSummary { return l.p.Schema() }
 
-// QuickEntry is the desktop hotkey of the project's quick entry form, and
-// whether the project declares one. It is false while the project needs
-// setup or its data-entry.yaml cannot be read.
-func (l *LocalProject) QuickEntry() (accel string, ok bool) {
-	cfg := l.p.UIConfig()
-	if cfg == nil {
-		return "", false
-	}
-	ui, err := uiconfig.Of(cfg)
-	if err != nil {
-		slog.Warn("quick entry: reading the UI configuration", "project", l.p.Opened(), "error", err)
-	}
-	if ui.QuickEntry == nil {
-		return "", false
-	}
-	return ui.QuickEntry.Accelerator(), true
+// QuickEntrySection is the raw `quick_entry:` block of data-entry.yaml,
+// for the desktop to decode. It is zero while the project needs setup or
+// declares no quick entry. The block is never changed after it loads.
+func (l *LocalProject) QuickEntrySection() uiconf.UISection {
+	return l.p.UIConfig().QuickEntry()
 }
 
 // enter admits one operation unless the project is closed. The caller runs

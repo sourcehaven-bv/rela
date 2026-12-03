@@ -127,7 +127,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 func buildExportManifest(
 	s uihost.Snapshot, userPalette *uiconf.PaletteConfig, logoExt string) *uiconf.ThemeManifest {
 	m := &uiconf.ThemeManifest{
-		Name:    s.Config.App.Name,
+		Name:    s.Config.App().Name,
 		Version: "1.0.0",
 	}
 	if m.Name == "" {
@@ -137,8 +137,8 @@ func buildExportManifest(
 	switch {
 	case userPalette != nil:
 		m.PaletteConfig = *userPalette
-	case s.Config.Palette != nil:
-		m.PaletteConfig = *s.Config.Palette
+	case s.Config.Palette() != nil:
+		m.PaletteConfig = *s.Config.Palette()
 	}
 
 	if logoExt != "" {

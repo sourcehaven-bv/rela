@@ -1,6 +1,6 @@
 //go:build sqlite
 
-package main
+package localbackend
 
 import (
 	"context"
@@ -18,11 +18,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
-// newDocumentFromTemplate creates a document at dest from the project in
+// NewDocument creates a document at dest from the project in
 // templateDir: its config, and its markdown data when it has any. dest must
 // not exist. The template is read before the file exists, so a bad
 // template creates nothing; a failed creation removes what it wrote.
-func newDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err error) {
+func NewDocument(ctx context.Context, templateDir, dest string) (err error) {
 	if _, statErr := os.Lstat(dest); statErr == nil {
 		return fmt.Errorf("%s already exists; choose a new name", filepath.Base(dest))
 	} else if !errors.Is(statErr, fs.ErrNotExist) {
@@ -87,19 +87,19 @@ func runDatabaseOp(ctx context.Context, build func(dir string) databaseOp, path,
 
 // The database actions of the File menu, each run against the closed
 // project opened from path.
-func importConfigOp(ctx context.Context, path, dir string) (string, error) {
+func ImportConfig(ctx context.Context, path, dir string) (string, error) {
 	return runDatabaseOp(ctx, importConfig, path, dir)
 }
 
-func exportConfigOp(ctx context.Context, path, dir string) (string, error) {
+func ExportConfig(ctx context.Context, path, dir string) (string, error) {
 	return runDatabaseOp(ctx, exportConfig, path, dir)
 }
 
-func importDataOp(ctx context.Context, path, dir string) (string, error) {
+func ImportData(ctx context.Context, path, dir string) (string, error) {
 	return runDatabaseOp(ctx, importData, path, dir)
 }
 
-func exportDataOp(ctx context.Context, path, dir string) (string, error) {
+func ExportData(ctx context.Context, path, dir string) (string, error) {
 	return runDatabaseOp(ctx, exportData, path, dir)
 }
 

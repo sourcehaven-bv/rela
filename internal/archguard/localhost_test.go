@@ -19,6 +19,7 @@ import (
 const (
 	relaappPath      = "github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	localprojectPath = "github.com/Sourcehaven-BV/rela/internal/localproject"
+	localbackendPath = "github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	httpapiPath      = "github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -34,7 +35,7 @@ var localOnlyGuard = guard{
 // localOnlyAllowlist pins the references to the local-only httpapi helpers
 // outside internal/httpapi. It may only shrink.
 var localOnlyAllowlist = map[string]allowed{
-	"cmd/rela-desktop/backend.go": {2, "the desktop composition root wiring the local app: desktop principal resolver " +
+	"pkg/localbackend/backend.go": {2, "the desktop composition root wiring the local app: desktop principal resolver " +
 		"and ungated commands for the one local user"},
 	"pkg/relaserver/main.go": {1, "$RELA_DATAENTRY_USER for a server without JWT; the server's ACL " +
 		"still gates the principal it names"},
@@ -116,7 +117,7 @@ func TestRelaserverNeverOpensLocal(t *testing.T) {
 	t.Parallel()
 	for file, imports := range importsOf(t, "pkg/relaserver") {
 		for _, imp := range imports {
-			if within(imp, relaappPath) || within(imp, localprojectPath) {
+			if within(imp, relaappPath) || within(imp, localprojectPath) || within(imp, localbackendPath) {
 				t.Errorf("%s imports %s: the network server must not open a project as a local app", file, imp)
 			}
 		}
@@ -132,7 +133,7 @@ func TestOnlyRelaappImportsLocalproject(t *testing.T) {
 	for _, root := range scannedRoots {
 		for file, imports := range importsOf(t, root) {
 			if strings.HasPrefix(file, "pkg/relaapp/") || strings.HasPrefix(file, "internal/localproject/") ||
-				strings.HasPrefix(file, "cmd/rela-desktop/") {
+				strings.HasPrefix(file, "pkg/localbackend/") {
 
 				continue
 			}

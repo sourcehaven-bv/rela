@@ -1,4 +1,4 @@
-package main
+package localbackend
 
 import (
 	"context"
@@ -17,26 +17,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
-
-// newProject writes a project that is set up, or not, and returns its root.
-func newProject(t *testing.T, setUp bool) string {
-	t.Helper()
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	if setUp {
-		writeTestFile(t, root, "data-entry.yaml", testDataEntry)
-	}
-	return root
-}
-
-func openLocal(t *testing.T, root string, opts ...relaapp.LocalOption) *relaapp.LocalProject {
-	t.Helper()
-	require.NoError(t, relaapp.PrepareProcess())
-	l, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, root, opts...)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = l.Close() })
-	return l
-}
 
 type stubUI struct{}
 
@@ -99,30 +79,12 @@ func TestLocalProject_Setup(t *testing.T) {
 	again := openLocal(t, root)
 	require.False(t, again.NeedsSetup())
 	assert.Equal(t, "Notes", again.Name())
-	_, ok := again.QuickEntry()
-	assert.False(t, ok, "a project without quick_entry has no hotkey")
+	assert.True(t, again.QuickEntrySection().IsZero(), "a project without quick_entry has no block")
 }
 
-func TestLocalProject_QuickEntry(t *testing.T) {
-	root := newProject(t, false)
-	_, ok := openLocal(t, root).QuickEntry()
-	assert.False(t, ok, "a project that needs setup has no hotkey")
-
-	root = newProject(t, false)
-	writeTestFile(t, root, "data-entry.yaml", `app:
-  name: Test
-forms:
-  new_doc:
-    entity_type: doc
-    fields:
-      - property: title
-quick_entry:
-  form: new_doc
-  shortcut: CmdOrCtrl+Shift+K
-`)
-	accel, ok := openLocal(t, root).QuickEntry()
-	require.True(t, ok)
-	assert.Equal(t, "CmdOrCtrl+Shift+K", accel)
+func TestLocalProject_QuickEntrySection(t *testing.T) {
+	assert.True(t, openLocal(t, newProject(t, false)).QuickEntrySection().IsZero(), "a project that needs setup has no block")
+	assert.True(t, openLocal(t, newProject(t, true)).QuickEntrySection().IsZero(), "a project without quick_entry has no block")
 }
 
 func TestSettings_RefusedWithoutKeychain(t *testing.T) {
