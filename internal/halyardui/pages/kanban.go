@@ -3,6 +3,7 @@ package pages
 import (
 	"context"
 	"fmt"
+	"maps"
 	"net/url"
 	"regexp"
 	"slices"
@@ -19,12 +20,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
-// KanbanReader is what a board build reads besides the [Reader].
+// KanbanReader is what a board build reads besides the [Reader]. The build
+// finds it on the Reader by type assertion, so Readers without list support
+// still serve the other routes.
 type KanbanReader interface {
 	List(ctx context.Context, plural string, q url.Values, rd source.Read) (*v1.ListResponse, error)
 }
 
-// KanbanWriter is what a board submit writes besides the [Writer].
+// KanbanWriter is what a board submit writes besides the [Writer], found
+// the same way.
 type KanbanWriter interface {
 	CreateEntity(ctx context.Context, plural string, c source.Create) (*v1.Entity, error)
 }
@@ -63,7 +67,6 @@ type boardSpec struct {
 	titleProp            string
 	note, quickAdd       bool
 	fields               []boardField
-	countSummary         bool
 	colRequired, swimReq bool
 	unsupported          string
 }
@@ -104,11 +107,6 @@ func kanbanSpec(cfg *v1.Config, id string) (boardSpec, bool) {
 		}
 		s.fields = append(s.fields, boardField{property: f.Property, relation: f.Relation, label: f.Label,
 			count: f.Display == "count", comments: f.Comments})
-	}
-	for _, sum := range k.ColumnSummary {
-		if sum.Function == "count" {
-			s.countSummary = true
-		}
 	}
 	switch {
 	case k.ColumnsFrom != nil:
@@ -251,6 +249,15 @@ func boardQuery(spec boardSpec, page url.Values, perLane int) url.Values {
 	return q
 }
 
+// titleOr is the property a quick add writes the title to: the card's
+// title property, else the type's primary property.
+func (s boardSpec) titleOr(def v1.EntityType) string {
+	if s.titleProp != "" {
+		return s.titleProp
+	}
+	return def.Primary
+}
+
 func (s boardSpec) hasComments() bool {
 	return slices.ContainsFunc(s.fields, func(f boardField) bool { return f.comments })
 }
@@ -264,6 +271,8 @@ type lane struct {
 }
 
 // board is a board build: the lanes, the rows and what each row may do.
+// partial is set when rela returned fewer groups than matched, so a lane
+// without a group has an unknown count rather than none.
 type board struct {
 	spec    boardSpec
 	def     v1.EntityType
@@ -277,10 +286,9 @@ type board struct {
 	drops   map[string][]string
 	create  bool
 	page    *halyard.Page
-	// partial is set when rela returned fewer groups than matched, so a
-	// lane without a group has an unknown count rather than none.
 	partial bool
 	seen    map[*lane]bool
+	classes map[string]string
 }
 
 func newBoard(spec boardSpec, def v1.EntityType, res *v1.ListResponse, t Target, perLane int) *board {
@@ -288,8 +296,8 @@ func newBoard(spec boardSpec, def v1.EntityType, res *v1.ListResponse, t Target,
 		spec: spec, def: def, res: res, target: t, perLane: perLane,
 		byValue: map[[2]string]*lane{}, rows: map[string]*v1.Entity{},
 		tokens: map[string]map[string]string{}, drops: map[string][]string{},
-		create:  res.Actions["create"] && spec.quickAdd && t.Read.AsOf == "",
-		partial: res.Meta.GroupsTruncated, seen: map[*lane]bool{},
+		create:  res.Actions["create"] && spec.quickAdd && t.Read.AsOf == "" && spec.titleOr(def) != "",
+		partial: res.Meta.GroupsTruncated, seen: map[*lane]bool{}, classes: map[string]string{},
 	}
 	swims := spec.swims
 	if spec.swim == "" {
@@ -307,10 +315,7 @@ func newBoard(spec boardSpec, def v1.EntityType, res *v1.ListResponse, t Target,
 		byID[res.Data[i].ID] = &res.Data[i]
 	}
 	for _, g := range res.Meta.Groups {
-		l := b.byValue[[2]string{keyOf(g.Key, spec.column), keyOf(g.Key, spec.swim)}]
-		if l == nil {
-			continue
-		}
+		l := b.laneFor(keyOf(g.Key, spec.column), keyOf(g.Key, spec.swim))
 		l.total += g.Total
 		b.seen[l] = true
 		for _, id := range g.IDs {
@@ -325,6 +330,19 @@ func newBoard(spec boardSpec, def v1.EntityType, res *v1.ListResponse, t Target,
 
 // laneID names a lane by its values, so an id names the same cell after a
 // config change.
+// laneFor is the lane of a group's values. A value without a lane of its
+// own, such as one left out of `columns:`, falls into the Other lane, so
+// every row rela returns is on the board.
+func (b *board) laneFor(col, swim string) *lane {
+	if b.spec.swim != "" && !slices.ContainsFunc(b.spec.swims, func(v laneValue) bool { return v.value == swim }) {
+		swim = otherValue
+	}
+	if l := b.byValue[[2]string{col, swim}]; l != nil {
+		return l
+	}
+	return b.byValue[[2]string{otherValue, swim}]
+}
+
 func laneID(swim bool, swimValue, colValue string) string {
 	if swim {
 		return "lane:" + url.QueryEscape(swimValue) + ":" + url.QueryEscape(colValue)
@@ -364,19 +382,13 @@ func (b *board) draw() {
 			}}
 			root.Children = append(root.Children, parent)
 		}
-		total := int64(0)
 		for _, cv := range b.spec.columns {
 			l := b.byValue[[2]string{cv.value, sv.value}]
-			if c := b.count(l); c < 0 || total < 0 {
-				total = -1
-			} else {
-				total += c
-			}
 			more = more || l.total > len(l.rows)
 			parent.Children = append(parent.Children, b.laneNode(l, cv, sv))
 		}
 		if parent.Markup != nil {
-			parent.Markup.Props = vocab.GroupV1{Count: total, Tone: vocab.ToneNeutral}.Encode()
+			parent.Markup.Props = vocab.GroupV1{Count: -1, Tone: vocab.ToneNeutral}.Encode()
 		}
 	}
 	p.Blocks, p.Markup = halyard.Flatten(root)
@@ -392,7 +404,8 @@ func (b *board) laneNode(l *lane, cv, sv laneValue) *halyard.Node {
 		Props: vocab.LaneV1{Count: b.count(l), Tone: vocab.ToneNeutral}.Encode(),
 	}
 	if c, ok := b.spec.cells[cv.value][sv.value]; ok && b.spec.swim != "" {
-		m.Decor = []halyard.Decoration{{Name: vocab.TypeShadeV1, Props: vocab.ShadeV1{Tone: cellTone(c.color)}.Encode()}}
+		shade := vocab.ShadeV1{Tone: cellTone(c.color)}
+		m.Decor = []halyard.Decoration{{Name: vocab.TypeShadeV1, Props: shade.Encode()}}
 		if c.label != "" {
 			m.Label += " (" + c.label + ")"
 		}
@@ -455,7 +468,7 @@ func (b *board) card(e *v1.Entity, l *lane) *halyard.Block {
 	}
 	drops := b.dropsOf(e, l)
 	b.drops[e.ID] = drops
-	block.Class = classID(b.page, halyard.Class{Drop: drops})
+	block.Class = b.classFor(drops)
 	return block
 }
 
@@ -561,19 +574,19 @@ func allowedSet(e *v1.Entity, prop string) func(string) bool {
 	return func(string) bool { return true }
 }
 
-// classID returns the id of class c on p, adding it when new.
-func classID(p *halyard.Page, c halyard.Class) string {
-	if len(c.Drop) == 0 && len(c.Actions) == 0 && len(c.Edit) == 0 {
+// classFor returns the id of the page class whose drops are drops, adding
+// the class when new. No drops is no class.
+func (b *board) classFor(drops []string) string {
+	if len(drops) == 0 {
 		return ""
 	}
-	key := strings.Join(c.Drop, "|")
-	for id, have := range p.Classes {
-		if strings.Join(have.Drop, "|") == key {
-			return id
-		}
+	key := strings.Join(drops, "\x00")
+	if id, ok := b.classes[key]; ok {
+		return id
 	}
-	id := "c" + strconv.Itoa(len(p.Classes)+1)
-	p.Classes[id] = c
+	id := "c" + strconv.Itoa(len(b.classes)+1)
+	b.classes[key] = id
+	b.page.Classes[id] = halyard.Class{Drop: drops}
 	return id
 }
 
@@ -613,9 +626,7 @@ func (b *board) moreAction(more bool) {
 		return
 	}
 	q := url.Values{}
-	for k, vs := range b.target.Query {
-		q[k] = vs
-	}
+	maps.Copy(q, b.target.Query)
 	q.Set("per_group", strconv.Itoa(min(b.perLane*2, limit)))
 	b.page.Actions = append(b.page.Actions, halyard.Action{
 		ID: "more", Label: "Show more", Key: "+", To: EntryPath("kanban", b.spec.id) + "?" + q.Encode(),
@@ -641,8 +652,7 @@ func (bs boardSubmit) submit(ctx context.Context, a *halyard.Action, s *halyard.
 	case "add":
 		return bs.add(ctx, s)
 	}
-	return Refused(halyard.Problem{Code: halyard.CodeUnknownAction, Subject: s.Subject,
-		Detail: "This action is not available."}), nil
+	return nil, fmt.Errorf("pages: board has no handler for action %q", a.ID)
 }
 
 func (bs boardSubmit) laneByID(id string) *lane {
@@ -699,7 +709,9 @@ func nullable(v string) any {
 // preconditions are the tokens s sent for the properties written. A
 // property the build saw a token for that s does not send is refused as
 // stale, so a client cannot skip the check.
-func preconditions(seen map[string]string, props map[string]any, s *halyard.Submit) (map[string]string, *halyard.Outcome) {
+func preconditions(
+	seen map[string]string, props map[string]any, s *halyard.Submit,
+) (map[string]string, *halyard.Outcome) {
 	pre := map[string]string{}
 	for name := range props {
 		t, sent := s.Preconditions[name]
@@ -727,11 +739,7 @@ func (bs boardSubmit) add(ctx context.Context, s *halyard.Submit) (*halyard.Outc
 		return Refused(halyard.Problem{Code: halyard.CodeInvalid, Path: "/fields/title", Subject: s.Subject,
 			Detail: "A title is required."}), nil
 	}
-	titleProp := b.spec.titleProp
-	if titleProp == "" {
-		titleProp = b.def.Primary
-	}
-	props := map[string]any{titleProp: title}
+	props := map[string]any{b.spec.titleOr(b.def): title}
 	if v := b.spec.columns[l.col].value; v != otherValue {
 		props[b.spec.column] = v
 	}

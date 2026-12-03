@@ -180,7 +180,7 @@ func TestKanban_Lanes(t *testing.T) {
 	}{
 		{"lane:todo", "To do", 7, 2},
 		{"lane:doing", "doing", 0, 0},
-		{"lane:", "Other", 3, 1},
+		{"lane:", "Other", 7, 1},
 	}
 	for _, tc := range tests {
 		m := markupByID(b.Page, tc.lane)

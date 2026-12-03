@@ -135,8 +135,9 @@ func (s *Source) PatchEntity(ctx context.Context, plural, id string, p Patch) (*
 // ListPath is the GET path of the collection of the type whose plural is
 // plural, with the list parameters q and the read selection rd.
 func ListPath(plural string, q url.Values, rd Read) string {
-	all := rd.query()
+	all := url.Values{}
 	maps.Copy(all, q)
+	maps.Copy(all, rd.query())
 	return pathWith(apiBase+url.PathEscape(plural), all)
 }
 
