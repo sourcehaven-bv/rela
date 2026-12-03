@@ -175,10 +175,10 @@ func (p *backend) Name() string {
 func (p *backend) Schema() uihost.SchemaSummary { return httpapi.SchemaSummaryOf(p.svc.Meta()) }
 
 func (p *backend) UIConfig() *uiconf.Config {
-	if p.app == nil {
+	if p.app == nil || p.app.Cfg() == nil {
 		return nil
 	}
-	return p.app.UIConfig()
+	return uiconf.New(p.app.Cfg())
 }
 
 func (p *backend) Spaces(ctx context.Context) []relaapp.Space {

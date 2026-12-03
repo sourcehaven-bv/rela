@@ -129,9 +129,6 @@ func uiConfigOf(cfg *Config) *uiconf.Config {
 	return uiconf.New(cfg)
 }
 
-// UIConfig is the current data-entry.yaml as a web UI sees it.
-func (a *App) UIConfig() *uiconf.Config { return uiConfigOf(a.Cfg()) }
-
 // schemaSummary lists meta's entity types, its properties merged by name
 // with their allowed values, and its relation types, each sorted by name.
 func schemaSummary(meta *metamodel.Metamodel) uihost.SchemaSummary {
