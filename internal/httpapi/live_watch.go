@@ -9,6 +9,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
+// liveWatch serves [uihost.Host.Watch] from the app's live hub and event
+// broker. It is its own type so the watch logic does not widen App.
+type liveWatch struct {
+	hub    *liveHub
+	broker *eventBroker
+}
+
 // watch is [uihost.Host.Watch]. It registers a live connection for the
 // principal stashed on ctx, as an /api/v1/_events stream does, with subs
 // checked like a subscription PUT. Each changed round calls round with a
@@ -18,7 +25,7 @@ import (
 // identity again for every round. The first round, with every key, runs
 // once the baseline is taken, so a write between the caller's own first
 // read and the baseline is not lost.
-func (a *App) watch(ctx context.Context, subs []uihost.LiveSub, round func(context.Context, []string)) error {
+func (w liveWatch) watch(ctx context.Context, subs []uihost.LiveSub, round func(context.Context, []string)) error {
 	if round == nil {
 		return errWatchNilRound
 	}
@@ -40,14 +47,14 @@ func (a *App) watch(ctx context.Context, subs []uihost.LiveSub, round func(conte
 	for i, s := range subs {
 		reqs[i] = liveSubRequest{key: s.Key, path: s.Path}
 	}
-	hub := a.live
+	hub := w.hub
 	next, bad := liveTargets(hub.meta(), reqs)
 	if bad != nil {
 		return fmt.Errorf("%w: %s at %s: %s", uihost.ErrWatchRefused, bad.code, bad.at, bad.title)
 	}
 
-	events := a.broker.subscribe()
-	defer a.broker.unsubscribe(events)
+	events := w.broker.subscribe()
+	defer w.broker.unsubscribe(events)
 	c := hub.register(owner)
 	defer hub.unregister(c)
 	added, ok := hub.replace(c, next)
@@ -112,7 +119,7 @@ func endOnConfigChange(live context.Context, events <-chan sseEvent, stop contex
 	}
 }
 
-// watchEnd is what App.watch returns once live ended: nil when the
+// watchEnd is what liveWatch.watch returns once live ended: nil when the
 // caller's ctx ended, otherwise why live ended.
 func watchEnd(ctx, live context.Context) error {
 	select {
@@ -138,6 +145,6 @@ func runWatchRound(
 	if hasExpiry {
 		ctx = withCredentialExpiry(ctx, expiry)
 	}
-	//nolint:contextcheck // detached on purpose, see App.watch; cancelled with parent
+	//nolint:contextcheck // detached on purpose, see liveWatch.watch; cancelled with parent
 	round(withAPIEdge(ctx, nowFunc(), false), keys)
 }

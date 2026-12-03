@@ -411,7 +411,7 @@ func (h *liveHub) syncBaseline(parent context.Context, c *liveConn, added []keye
 	}
 }
 
-// liveSubRequest is one subscription a PUT or App.watch asks for.
+// liveSubRequest is one subscription a PUT or liveWatch.watch asks for.
 type liveSubRequest struct{ key, path, mode string }
 
 // liveSubError says why a subscription set was refused; at names the

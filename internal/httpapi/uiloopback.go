@@ -198,7 +198,7 @@ func (w *loopbackRecorder) response(req *http.Request) *http.Response {
 	}
 }
 
-// errWatchNoEdge and the other refusals of App.watch wrap
+// errWatchNoEdge and the other refusals of liveWatch.watch wrap
 // [uihost.ErrWatchRefused].
 var (
 	errWatchNoEdge      = fmt.Errorf("%w: the context did not pass the API identity edge", uihost.ErrWatchRefused)

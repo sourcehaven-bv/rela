@@ -57,11 +57,11 @@ reasons.
 
 Skip this section for bugs and internal refactors.
 
-- [x] ~~Docs-checklist created and linked via `has-docs`~~ (N/A: internal Go seam; godoc on pkg/uihost and the DEC-QN21QLD amendment carry it)
+- [x] Docs-checklist created and linked via `has-docs` (DOCS-54TJRUK)
 - [x] ~~User-facing documentation updated~~ (N/A: no user-facing change)
-- [x] ~~Docs-checklist marked as done~~ (N/A: no docs-checklist, see above)
+- [x] Docs-checklist marked as done
 
-**Docs Checklist:** none (internal seam).
+**Docs Checklist:** DOCS-54TJRUK.
 
 ## Final Checks
 
