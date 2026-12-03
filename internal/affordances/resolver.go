@@ -947,10 +947,8 @@ func (r *PolicyResolver) applyRelationVisible(
 // disagree with what a write would accept.
 //
 // Returns an empty map when no machines are wired, e is nil, or e's type has no
-// state-machine property. This is a bounded per-entity read (only e's machine
-// fields and their out-edges are evaluated), which is why running the `when:`
-// predicate here is consistent with the no-predicate-on-reads rule — see
-// internal/entitymanager/AGENTS.md.
+// state-machine property. A list path calls it per row only on a ctx from
+// [PrimeTransitions], so the page costs no query per row.
 func (r *PolicyResolver) TransitionVerdicts(
 	ctx context.Context, e *entity.Entity,
 ) map[string][]transitions.TransitionVerdict {
@@ -976,6 +974,20 @@ func (r *PolicyResolver) TransitionVerdicts(
 		out[prop] = vs
 	}
 	return out
+}
+
+// PrimeTransitions answers the graph reads of every transition `when:` on the
+// rows' types for a whole page, so [PolicyResolver.TransitionVerdicts] on the
+// returned ctx makes no store query per row. Without machines it returns ctx
+// unchanged.
+//
+// A function rather than a method: [PolicyResolver] is at its plimsoll
+// method load line.
+func PrimeTransitions(ctx context.Context, r *PolicyResolver, rows []*entity.Entity) context.Context {
+	if r.machines == nil {
+		return ctx
+	}
+	return r.machines.PrimeTraversals(ctx, rows, r.lookup)
 }
 
 // transitionGuard adapts the resolver's ACL into the subject-aware

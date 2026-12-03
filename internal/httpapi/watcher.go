@@ -496,7 +496,7 @@ func (c *sseConn) frame(name, id, data string) error {
 // signal that some changed, and their keys.
 type liveFrames interface {
 	wake() <-chan struct{}
-	takeChanged() []string
+	takeChanged() []liveFrame
 }
 
 // changeSource is what a stream needs from its change-feed subscription.
@@ -582,12 +582,16 @@ func (h *sseHandler) runSSELoop(
 	}
 }
 
-// writeLiveChanged writes one live:changed frame per key. The key is the
-// client's own label for a subscription, so the frame carries no data.
-func writeLiveChanged(conn *sseConn, keys []string) error {
-	for _, key := range keys {
-		data, _ := json.Marshal(map[string]string{"key": key})
-		if err := conn.frame("live:changed", "", string(data)); err != nil {
+// writeLiveChanged writes the frames of one drain: live:changed, whose key
+// is the client's own label and carries no data, or live:delta with the rows
+// of a delta subscription (see live_delta.go).
+func writeLiveChanged(conn *sseConn, frames []liveFrame) error {
+	for _, f := range frames {
+		event, data := encodeLiveFrame(f)
+		if event == "" {
+			continue
+		}
+		if err := conn.frame(event, "", string(data)); err != nil {
 			return err
 		}
 	}

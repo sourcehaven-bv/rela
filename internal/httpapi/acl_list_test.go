@@ -150,7 +150,7 @@ func TestACLList_PaginationLeakSurfaces(t *testing.T) {
 	// The hidden total (10) must not be derivable from any surface:
 	// not the body, not a header. "1" alone is fine; the literal "10"
 	// anywhere is the leak.
-	if strings.Contains(rec.Body.String(), "10") {
+	if strings.Contains(withoutVersionTokens(t, rec.Body.Bytes()), "10") {
 		t.Errorf("body mentions the hidden total 10: %s", rec.Body)
 	}
 	for name, vals := range rec.Header() {
@@ -546,4 +546,25 @@ func (s failingListStore) ListEntityHeaders(context.Context, store.EntityQuery) 
 	return func(yield func(store.EntityHeader, error) bool) {
 		yield(store.EntityHeader{}, errors.New("synthetic list failure"))
 	}
+}
+
+// withoutVersionTokens re-encodes a list body without its rows' _versions,
+// whose hex tokens can contain any digit pair by chance.
+func withoutVersionTokens(t *testing.T, body []byte) string {
+	t.Helper()
+	var resp map[string]any
+	if err := json.Unmarshal(body, &resp); err != nil {
+		t.Fatalf("decode: %v", err)
+	}
+	rows, _ := resp["data"].([]any)
+	for _, row := range rows {
+		if m, ok := row.(map[string]any); ok {
+			delete(m, "_versions")
+		}
+	}
+	out, err := json.Marshal(resp)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(out)
 }

@@ -5,7 +5,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"path/filepath"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
@@ -207,19 +206,11 @@ func (c *MigrateGenCmd) Run(ctx context.Context, svc *writeServices) error {
 		fmt.Print(string(draft.Content))
 		return nil
 	}
-	dir := filepath.Join(svc.Paths.Root, datamigration.MigrationsDir)
-	if err := svc.FS.MkdirAll(dir, 0o755); err != nil {
+	written, err := writeDraft(svc, draft)
+	if err != nil {
 		return err
 	}
-	target := filepath.Join(dir, draft.FileName)
-	if _, err := svc.FS.Stat(target); err == nil {
-		return fmt.Errorf("refusing to overwrite existing %s", target)
-	}
-	if err := svc.FS.WriteFile(target, draft.Content, 0o644); err != nil {
-		return err
-	}
-	fmt.Printf("wrote %s — REVIEW the GUESS/TODO annotations, then run `rela migrate data`\n",
-		filepath.Join(datamigration.MigrationsDir, draft.FileName))
+	fmt.Printf("wrote %s — REVIEW the GUESS/TODO annotations, then run `rela migrate data`\n", written)
 	return nil
 }
 

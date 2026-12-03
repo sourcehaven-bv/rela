@@ -143,6 +143,11 @@ them from one batch of verdicts, never one query per row. A list with toggle
 columns asks for their properties. The map is a UI hint; a write is authorized
 again.
 
+A named property that is a state machine also gives each row `_transitions` for
+that property, in the same shape as on a per-entity response. A board asks for
+its column property this way to learn, per card, which columns the reader may
+move it to. The page evaluates `when:` traversals in one batch per entity type.
+
 A toggle also needs to know whether the state machine of an enum allows the
 move. `GET /api/v1/_schema` serves each custom type that declares
 `transitions:` with `moves`, the declared edges as value → target values.
@@ -837,6 +842,52 @@ a later tick instead:
 - A pair that a round that is not a full re-check checks only because an
   earlier round skipped it gets none. It already had its frame when it was
   first skipped.
+- A list in delta mode gets none. It is checked on the next tick.
+
+### Delta mode for lists
+
+A list subscription can carry `"mode": "delta"`. The stream then sends the
+rows themselves, so the client keeps the list without re-fetching it. The
+default mode is `"notify"`. Delta mode on any other path is a 400
+`invalid_mode`.
+
+```json
+{"subscriptions": [
+  {"key": "todo", "path": "/api/v1/tickets?filter[status]=todo", "mode": "delta"}
+]}
+```
+
+A delta subscription gets `live:delta` frames:
+
+```text
+event: live:delta
+data: {"key":"todo","reset":true,"status":200,"rows":[{...},{...}],"order":["/api/v1/tickets/TKT-1","/api/v1/tickets/TKT-2"],"head":{"meta":{...}}}
+
+event: live:delta
+data: {"key":"todo","rows":[{...}],"remove":["/api/v1/tickets/TKT-1"],"order":["/api/v1/tickets/TKT-2","/api/v1/tickets/TKT-3"]}
+```
+
+- A row is named by its `_self` address, which carries the face on a type
+  with faces, or by its `id` when the row has no `_self`.
+- `reset: true` means: replace every row with `rows`, in `order`. The first
+  frame after the PUT is a reset. A later PUT that keeps the same key, path
+  and mode keeps the subscription and sends no reset; to get a fresh reset,
+  use a new key. `status` is the list's status on a reset. A reset of an
+  empty page, or with a status other than 200, has no `rows` and no
+  `order`.
+- Without `reset`, `rows` holds the rows that are new or changed, `remove`
+  the rows the stream sent before that left the list, `order` all row
+  addresses in order when the order changed, and `head` the response
+  without `data` (`meta`, `_actions`, `included`) when it changed. The keys
+  of `head` may be in another order than in the GET.
+- Several changes before the client reads the stream arrive as one frame.
+- A list whose response is larger than 1 MiB, or whose rows cannot be told
+  apart, gets `live:changed` instead: re-fetch it. The next list the server
+  can compare arrives as a reset.
+
+A frame carries only what the GET of that path returns to you. `remove`
+names only rows this stream sent you, so an entity you cannot read never
+appears in a frame.
 
 A change can land while a PUT takes its baseline. The round skips that
 subscription, and checks it on the first tick after the PUT stored the
@@ -965,8 +1016,10 @@ The ETag covers the whole entity, so a client that saves one field at a time
 would have every save refused after any unrelated edit. Per-field version
 tokens let the server refuse only a write whose own field changed.
 
-The single-entity GET, the PATCH response and a view's `entry` carry
-`_versions`: one opaque token per visible field.
+The single-entity GET, the PATCH response, a view's `entry` and each row of
+a list response carry `_versions`: one opaque token per visible field. A
+board can send a row's token with a drag, so the move is refused if another
+user changed that field after the board was loaded.
 
 ```json
 "_versions": {
@@ -979,10 +1032,11 @@ The single-entity GET, the PATCH response and a view's `entry` carry
 - `properties` has a token for every property on the wire and for every
   declared property that is unset. A redacted property has no token, because
   a token of a hidden value would let a caller test guesses against it.
-- `content` covers the body.
+- `content` covers the body. A list row has a `content` token only when it
+  was requested with `include_content=true`.
 - `relations` covers the entity's visible outgoing edges as one set, because a
-  PATCH replaces relation lists rather than single edges. A view's `entry` has
-  no `relations` token. Incoming edges have no token, so a PATCH that
+  PATCH replaces relation lists rather than single edges. A view's `entry` and
+  a list row have no `relations` token. Incoming edges have no token, so a PATCH that
   replaces an incoming list is not guarded.
 
 Tokens are opaque. Compare them for equality and send them back; do not parse

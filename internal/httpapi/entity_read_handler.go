@@ -156,12 +156,12 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 	}
 }
 
-// wireListRows serializes a list's rows with their edges, row fields and
-// world provenance.
+// wireListRows serializes a list's rows with their edges, row fields,
+// versions and world provenance.
 //
 //archplan:auth=required
 func (h *entityReadHandler) wireListRows(
-	ctx context.Context, state *Schema, plural string, query map[string][]string,
+	ctx context.Context, state *Schema, plural string, query map[string][]string, withContent bool,
 	entities []*entityPkg.Entity, outgoing, incoming [][]*entityPkg.Relation, visibleNeighbors map[string]bool,
 ) []v1.Entity {
 	data := make([]v1.Entity, 0, len(entities))
@@ -170,6 +170,7 @@ func (h *entityReadHandler) wireListRows(
 		v1Entity := h.serializer().forWireRelated(
 			pageCtx, e, outgoing[i], incoming[i], visibleNeighbors, state.Meta, plural)
 		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, withContent)
 		if !worldScopeFrom(ctx).IsTrivial() {
 			v1Entity.World = worldProvenance(ctx, e)
 		}
@@ -201,7 +202,8 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if wantContent(query) {
+	withContent := wantContent(query)
+	if withContent {
 		if cErr := loadRowContent(r.Context(), h.services().Store, entities); cErr != nil {
 			writeListPipelineError(w, r, fmt.Errorf("%w: %w", errListLoad, cErr))
 			return
@@ -209,7 +211,6 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	}
 
 	includes := query.Get("include")
-	wantIncludes := includes != ""
 
 	outgoingByRow, incomingByRow, visibleNeighbors, werr := servedFacePageEdges(
 		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), entities)
@@ -218,10 +219,11 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	data := h.wireListRows(r.Context(), state, plural, query, entities, outgoingByRow, incomingByRow, visibleNeighbors)
+	data := h.wireListRows(r.Context(), state, plural, query, withContent,
+		entities, outgoingByRow, incomingByRow, visibleNeighbors)
 	var included map[string]v1.Entity
 
-	if wantIncludes {
+	if includes != "" {
 		included = h.resolveV1Includes(r.Context(), entities, includes)
 	}
 

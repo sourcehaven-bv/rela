@@ -70,7 +70,7 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 	gate := faceGateOf(m)
 	for _, d := range deltas {
 		if err := refuseHiddenStoredRefs(ctx, m, gate, d); err != nil {
-			return err
+			return auditRowRefDenial(ctx, m, acl.OpUpdate, d, e, err)
 		}
 		if err := checkAddedRefs(ctx, m, gate, d); err != nil {
 			return err
@@ -87,7 +87,7 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 				return err
 			}
 		}
-		if err := checkRowRefEdgeGate(ctx, e, old, d); err != nil {
+		if err := checkRowRefEdgeGate(ctx, m, e, old, d); err != nil {
 			return err
 		}
 	}
@@ -110,7 +110,7 @@ func WithRowRefEdgeGate(ctx context.Context, gate RowRefEdgeGate) context.Contex
 	return context.WithValue(ctx, rowRefEdgeGateKey{}, gate)
 }
 
-func checkRowRefEdgeGate(ctx context.Context, e, old *entity.Entity, d rowRefDelta) error {
+func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity, d rowRefDelta) error {
 	gate, _ := ctx.Value(rowRefEdgeGateKey{}).(RowRefEdgeGate)
 	if gate == nil {
 		return nil
@@ -121,7 +121,7 @@ func checkRowRefEdgeGate(ctx context.Context, e, old *entity.Entity, d rowRefDel
 			return err
 		}
 		if !ok {
-			return rowRefEdgeDenied(d.ref, "create")
+			return auditRowRefDenial(ctx, m, acl.OpCreate, d, e, rowRefEdgeDenied(d.ref, "create"))
 		}
 	}
 	if len(d.remove) > 0 && old != nil {
@@ -130,10 +130,21 @@ func checkRowRefEdgeGate(ctx context.Context, e, old *entity.Entity, d rowRefDel
 			return err
 		}
 		if !ok {
-			return rowRefEdgeDenied(d.ref, "remove")
+			return auditRowRefDenial(ctx, m, acl.OpDelete, d, e, rowRefEdgeDenied(d.ref, "remove"))
 		}
 	}
 	return nil
+}
+
+// auditRowRefDenial records a refusal err of a row ref write as a
+// denied write on the edge of d, and returns err.
+func auditRowRefDenial(ctx context.Context, m *Manager, op acl.Op, d rowRefDelta, e *entity.Entity, err error) error {
+	var fe *acl.ForbiddenError
+	if errors.As(err, &fe) {
+		req := relationRequest(m.deps.Meta, op, d.ref.Relation, e.Type, e.ID, relationTail(m, d.ref.Relation, e.Face))
+		m.deps.Audit.Record(deniedWriteRecord(ctx, fe.Decision, req))
+	}
+	return err
 }
 
 func rowRefEdgeDenied(ref metamodel.RowRef, op string) error {

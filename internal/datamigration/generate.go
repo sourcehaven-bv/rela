@@ -2,7 +2,9 @@ package datamigration
 
 import (
 	"bytes"
+	"encoding/json"
 	"fmt"
+	"regexp"
 	"slices"
 	"strings"
 	"time"
@@ -42,6 +44,11 @@ type Draft struct {
 func Generate(
 	current, live metamodel.ShapeProjection, description string, now time.Time,
 ) (*Draft, error) {
+	for _, p := range []metamodel.ShapeProjection{current, live} {
+		if err := CheckDraftNames(p); err != nil {
+			return nil, err
+		}
+	}
 	report := metamodel.CompareShapes(current, live)
 	if len(report.Deltas) == 0 {
 		return nil, nil //nolint:nilnil // nil draft = shapes identical, nothing to generate (documented)
@@ -146,7 +153,7 @@ func draftActiveStep(
 			return // relation property renames: lua territory in v1
 		}
 		fmt.Fprintf(w, "  # GUESS — confirm this is a rename, not an unrelated remove+add\n")
-		fmt.Fprintf(w, "  - rename_property: {entity: %s, from: %s, to: %s}\n", owner, oldProp, newProp)
+		fmt.Fprintf(w, "  - rename_property: {entity: %s, from: %s, to: %s}\n", flowYAML(owner), flowYAML(oldProp), flowYAML(newProp))
 	case "possible_entity_type_rename":
 		// A rename keeps each row's FACE, so a destination declaring a
 		// different face set would strand every row on one the new type does
@@ -165,16 +172,16 @@ func draftActiveStep(
 				d.Counterpart, strings.Join(orphaned, ", "), d.Subject)
 			fmt.Fprintf(w, "  #        Move those rows first (rename_face / migrate_face),\n")
 			fmt.Fprintf(w, "  #        then uncomment this step.\n")
-			fmt.Fprintf(w, "  # - rename_entity_type: {from: %s, to: %s}\n", d.Counterpart, d.Subject)
+			fmt.Fprintf(w, "  # - rename_entity_type: {from: %s, to: %s}\n", flowYAML(d.Counterpart), flowYAML(d.Subject))
 			return
 		}
 		fmt.Fprintf(w, "  # GUESS — confirm this is a rename, not an unrelated remove+add\n")
-		fmt.Fprintf(w, "  - rename_entity_type: {from: %s, to: %s}\n", d.Counterpart, d.Subject)
+		fmt.Fprintf(w, "  - rename_entity_type: {from: %s, to: %s}\n", flowYAML(d.Counterpart), flowYAML(d.Subject))
 	case "enum_values_replaced":
 		for _, target := range enumTargets(d.Subject, live) {
 			fmt.Fprintf(w, "  # TODO — map each removed value to its replacement\n")
 			fmt.Fprintf(w, "  - map_values:\n      entity: %s\n      property: %s\n      mapping:\n",
-				target.entity, target.property)
+				flowYAML(target.entity), flowYAML(target.property))
 			for i, removedVal := range d.Removed {
 				guess := "CHANGEME"
 				if i < len(d.Added) {
@@ -200,11 +207,11 @@ func draftActiveStep(
 		}
 		recomputed[owner] = true
 		fmt.Fprintf(w, "  # recompute the entity's computed-property graph in dependency order\n")
-		fmt.Fprintf(w, "  - recompute_computed: {entity: %s}\n", owner)
+		fmt.Fprintf(w, "  - recompute_computed: {entity: %s}\n", flowYAML(owner))
 	case "relation_endpoints_swapped":
 		relType := strings.TrimPrefix(d.Subject, "rel:")
 		fmt.Fprintf(w, "  # reverse every stored edge of %s to match the swapped endpoints\n", relType)
-		fmt.Fprintf(w, "  - reverse_relation: {type: %s}\n", relType)
+		fmt.Fprintf(w, "  - reverse_relation: {type: %s}\n", flowYAML(relType))
 		if warn := cardinalityNotSwapped(relType, current, live); warn != "" {
 			fmt.Fprintf(w, "  # WARNING — %s\n", warn)
 		}
@@ -233,14 +240,14 @@ func draftConvertStep(w *strings.Builder, d metamodel.ShapeDelta, live metamodel
 	}
 	if isCoercible(ps.Type) {
 		fmt.Fprintf(w, "  # GUESS — verify the coercion handles your stored values\n")
-		fmt.Fprintf(w, "  - convert: {entity: %s, property: %s, to_type: %s}\n", owner, prop, ps.Type)
+		fmt.Fprintf(w, "  - convert: {entity: %s, property: %s, to_type: %s}\n", flowYAML(owner), flowYAML(prop), flowYAML(ps.Type))
 		return
 	}
 	fmt.Fprintf(w, "  # TODO — no built-in coercion to %q: write migrations/%s-%s.lua\n", ps.Type, owner, prop)
 	if ps.Type == metamodel.PropertyTypeExternalRef {
 		draftExternalRefScript(w, prop)
 	}
-	fmt.Fprintf(w, "  # - lua: {entity: %s, script: migrations/%s-%s.lua}\n", owner, owner, prop)
+	fmt.Fprintf(w, "  # - lua: {entity: %s, script: %s}\n", flowYAML(owner), flowYAML("migrations/"+owner+"-"+prop+".lua"))
 }
 
 // draftExternalRefScript drafts the Lua for a string property that becomes
@@ -331,7 +338,7 @@ func draftFaceStep(w *strings.Builder, d metamodel.ShapeDelta, current, live met
 		fmt.Fprintf(w, "  #        below with one whose values say which face each row became, and map\n")
 		fmt.Fprintf(w, "  #        each of its values to one of: %s\n", strings.Join(es.Faces, ", "))
 		fmt.Fprintf(w, "  - migrate_face:\n      entity: %s\n      property: %s\n      mapping:\n",
-			typeName, placeholderValue)
+			flowYAML(typeName), placeholderValue)
 		fmt.Fprintf(w, "        %s: %s\n", placeholderValue, placeholderValue)
 		return
 	}
@@ -345,7 +352,8 @@ func draftFaceStep(w *strings.Builder, d metamodel.ShapeDelta, current, live met
 		fmt.Fprintf(w, "  #        nothing to do with content state. Key this on a different property if so.\n")
 	}
 	fmt.Fprintf(w, "  #        Keep this step BEFORE any drop_property of %s — it reads those values.\n", prop)
-	fmt.Fprintf(w, "  - migrate_face:\n      entity: %s\n      property: %s\n      mapping:\n", typeName, prop)
+	fmt.Fprintf(w, "  - migrate_face:\n      entity: %s\n      property: %s\n      mapping:\n",
+		flowYAML(typeName), flowYAML(prop))
 	for _, v := range values {
 		fmt.Fprintf(w, "        %s: %s\n", quoteYAML(v), placeholderValue)
 	}
@@ -406,16 +414,16 @@ func draftCleanupComment(
 			return
 		}
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE the orphaned values now (otherwise GC removes them after the grace period)\n")
-		fmt.Fprintf(w, "  # - drop_property: {entity: %s, property: %s}\n", owner, prop)
+		fmt.Fprintf(w, "  # - drop_property: {entity: %s, property: %s}\n", flowYAML(owner), flowYAML(prop))
 	case "entity_type_removed":
 		if renamed[d.Subject] {
 			return
 		}
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE all %q entities now\n", d.Subject)
-		fmt.Fprintf(w, "  # - drop_entities: {type: %s}\n", d.Subject)
+		fmt.Fprintf(w, "  # - drop_entities: {type: %s}\n", flowYAML(d.Subject))
 	case "relation_type_removed":
 		fmt.Fprintf(w, "  # optional cleanup — uncomment to DELETE all %q relations now\n", trimRelPrefix(d.Subject))
-		fmt.Fprintf(w, "  # - drop_relations: {type: %s}\n", trimRelPrefix(d.Subject))
+		fmt.Fprintf(w, "  # - drop_relations: {type: %s}\n", flowYAML(trimRelPrefix(d.Subject)))
 	case "required_property_added":
 		owner, prop, ok := splitPropertyKey(d.Subject)
 		if !ok || strings.HasPrefix(d.Subject, "rel:") {
@@ -426,7 +434,7 @@ func draftCleanupComment(
 			def = "CHANGEME"
 		}
 		fmt.Fprintf(w, "  # optional backfill for the new required property\n")
-		fmt.Fprintf(w, "  # - set_default: {entity: %s, property: %s, value: %s}\n", owner, prop, quoteYAML(def))
+		fmt.Fprintf(w, "  # - set_default: {entity: %s, property: %s, value: %s}\n", flowYAML(owner), flowYAML(prop), flowYAML(def))
 	}
 }
 
@@ -486,6 +494,26 @@ func marshalProjectionYAML(key string, p metamodel.ShapeProjection) (string, err
 	}
 	return b.String(), nil
 }
+
+// plainName matches names that are safe unquoted in any YAML context.
+var plainName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9_./-]*$`)
+
+// flowYAML renders a name for a flow mapping or block value: a plain
+// identifier as is, anything else double-quoted, so a comma, brace or colon
+// in a name cannot change the step's structure. YAML reads NEL, LS and PS
+// as line breaks and json.Marshal leaves NEL raw, so all three are escaped.
+func flowYAML(s string) string {
+	if plainName.MatchString(s) {
+		return s
+	}
+	b, err := json.Marshal(s)
+	if err != nil {
+		return quoteYAML(s)
+	}
+	return yamlBreakEscaper.Replace(string(b))
+}
+
+var yamlBreakEscaper = strings.NewReplacer("\u0085", `\u0085`, "\u2028", `\u2028`, "\u2029", `\u2029`)
 
 // quoteYAML renders a scalar safely for the hand-built parts of the draft.
 func quoteYAML(s string) string {

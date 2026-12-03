@@ -252,8 +252,8 @@ type EditState struct {
 	// answers 412 when they differ. Tokens exist only for fields the caller
 	// can read: a redacted property has no token, because a token of a hidden
 	// value would let a caller test guesses against it. Present on the
-	// single-entity GET and PATCH responses and on a view's entry, nil
-	// elsewhere.
+	// single-entity GET and PATCH responses, on a view's entry and on list
+	// rows (TKT-JOD7Y24), nil elsewhere.
 	Versions *FieldVersions `json:"_versions,omitempty"`
 	// TaskItemConversions lists the recipes that turn a task item in this
 	// entity's body into a new linked entity. Allowed is advisory; the
@@ -266,10 +266,11 @@ type EditState struct {
 // opaque: clients compare it for equality and echo it back, nothing else.
 type FieldVersions struct {
 	Properties map[string]string `json:"properties"`
-	Content    string            `json:"content"`
+	// Content is empty on a list row served without its body.
+	Content string `json:"content,omitempty"`
 	// Relations covers the entity's visible outgoing edges on its face as one
 	// set, because a PATCH replaces relation lists rather than single edges.
-	// Empty on a view's entry, whose edges are not the set a PATCH checks.
+	// Empty on a view's entry and a list row, whose edges are not the set a PATCH checks.
 	Relations string `json:"relations,omitempty"`
 }
 

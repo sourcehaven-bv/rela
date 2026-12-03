@@ -42,6 +42,19 @@ body:
         "rename": false,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "budget": "5b54b9ce",
+          "closed_on": "d0157d88",
+          "due": "c1ee3c4c",
+          "note": "de45c27d",
+          "screenshot": "d886cf2d",
+          "secret": "876e2e6a",
+          "start": "b514b118",
+          "status": "38959bb8",
+          "title": "b6e0b3e0"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "",
@@ -76,6 +89,19 @@ body:
         "rename": false,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "budget": "418cac17",
+          "closed_on": "950dec75",
+          "due": "d016cd43",
+          "note": "97007d5c",
+          "screenshot": "bd93bb95",
+          "secret": "98f6927b",
+          "start": "65e19ffe",
+          "status": "bda3e634",
+          "title": "fc5b20b1"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "",
@@ -105,6 +131,19 @@ body:
         "delete": false,
         "rename": false,
         "update": false
+      },
+      "_versions": {
+        "properties": {
+          "budget": "e8ee49d0",
+          "closed_on": "a4a6effe",
+          "due": "663732fb",
+          "note": "1aa78464",
+          "screenshot": "b6751a8e",
+          "secret": "dfbe2a6a",
+          "start": "a09f1ac5",
+          "status": "46e441a3",
+          "title": "f2955e70"
+        }
       },
       "_world": {
         "name": "published",
@@ -139,6 +178,19 @@ body:
         "rename": false,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "budget": "c6b48a0d",
+          "closed_on": "fac7a217",
+          "due": "bf50d62b",
+          "note": "fe5ad481",
+          "screenshot": "39e94aa8",
+          "secret": "e2905b9a",
+          "start": "141ef927",
+          "status": "a3440a61",
+          "title": "aa48dd6f"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "",
@@ -168,6 +220,19 @@ body:
         "rename": false,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "budget": "687ef8b4",
+          "closed_on": "899679c1",
+          "due": "990ed3c3",
+          "note": "65f8e151",
+          "screenshot": "e96a88c9",
+          "secret": "56b9d04a",
+          "start": "928a37be",
+          "status": "59eefb1b",
+          "title": "4f749136"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "",
@@ -189,6 +254,19 @@ body:
         "delete": false,
         "rename": false,
         "update": false
+      },
+      "_versions": {
+        "properties": {
+          "budget": "732d178c",
+          "closed_on": "3b61ad82",
+          "due": "7a1d7fdf",
+          "note": "731d8cea",
+          "screenshot": "94bc0a4d",
+          "secret": "2247ce49",
+          "start": "907244bf",
+          "status": "b4ff662c",
+          "title": "c247f9c9"
+        }
       },
       "_world": {
         "name": "published",

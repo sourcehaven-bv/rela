@@ -16,7 +16,8 @@ import (
 // A list column that writes in place (a toggle) needs to know, per row,
 // whether the property is writable and which values its transitions allow.
 // `?field_verdicts=a,b` asks for exactly that: each row carries `_fields` and
-// `_redacted` restricted to the named properties. The verdicts come from the
+// `_redacted` restricted to the named properties, and `_transitions` for
+// each named state-machine property (TKT-NW8022P). The verdicts come from the
 // page's primed resolver, so the page costs no query per row.
 
 // rowFieldsParam names the properties whose verdicts each row should carry.
@@ -47,7 +48,8 @@ func wantRowFields(query map[string][]string) []string {
 	return names
 }
 
-// attachRowFields writes the row's `_fields` and `_redacted` for names. ctx
+// attachRowFields writes the row's `_fields`, `_redacted` and
+// `_transitions` for names. ctx
 // must carry the page's primed verdicts ([primeVerdicts]).
 func attachRowFields(
 	ctx context.Context, svc affordanceService, e *entityPkg.Entity, wire *v1.Entity, names []string,
@@ -71,17 +73,38 @@ func attachRowFields(
 	}
 	wire.FieldAffordances = &fields
 	wire.Redacted = &redacted
+	machineMoves := svc.computeTransitions(ctx, e, verdicts)
+	transitions := make(map[string][]v1.Transition, len(names))
+	for _, n := range names {
+		if ts, ok := machineMoves[n]; ok {
+			transitions[n] = ts
+		}
+	}
+	if len(transitions) > 0 {
+		wire.Transitions = &transitions
+	}
+}
+
+// transitionPrimer is the OPTIONAL capability of a [FieldVerdictResolver]
+// whose state machines have `when:`s that read the graph: it answers them
+// for a whole page at once. Only the policy-backed resolver has it.
+type transitionPrimer interface {
+	PrimeTransitions(ctx context.Context, rows []*entityPkg.Entity) context.Context
 }
 
 // primeRowFields primes the page's field verdicts and, when the request
-// names field_verdicts, its flow runs, so every row's _fields comes from
-// one batch.
+// names field_verdicts, its flow runs and transition `when:` reads, so every
+// row's _fields and _transitions come from one batch. The returned ctx is
+// for rendering this page's rows only.
 func primeRowFields(
 	ctx context.Context, res FieldVerdictResolver, rows []*entityPkg.Entity, query url.Values,
 ) (pageCtx context.Context, names []string) {
 	pageCtx, names = primeVerdicts(ctx, res, rows), wantRowFields(query)
 	if len(names) > 0 {
 		pageCtx = primeFlowRuns(pageCtx, res, rows)
+		if p, ok := res.(transitionPrimer); ok {
+			pageCtx = p.PrimeTransitions(pageCtx, rows)
+		}
 	}
 	return pageCtx, names
 }

@@ -75,7 +75,7 @@ func TestLiveHub_RoundCapFallsBack(t *testing.T) {
 	if subHash(c, last) == "old" {
 		t.Fatal("the rotated round did not replay the subscription past the cap")
 	}
-	got := c.takeChanged()
+	got := frameKeys(c.takeChanged())
 	if len(got) != 2 || !slices.Contains(got, last) {
 		t.Fatalf("changed = %v, want %s and the newly cut one", got, last)
 	}
@@ -105,7 +105,7 @@ func TestLiveHub_FallbackLeavesPending(t *testing.T) {
 	if got := replays.Load(); got != 1 {
 		t.Fatalf("pending round replays = %d, want 1", got)
 	}
-	if got := c.takeChanged(); len(got) != 1 || got[0] != last {
+	if got := frameKeys(c.takeChanged()); len(got) != 1 || got[0] != last {
 		t.Fatalf("changed = %v, want [%s]", got, last)
 	}
 	if h.hasPending() {
@@ -162,7 +162,7 @@ func TestLiveHub_BaselineBeforeAnswer(t *testing.T) {
 	}
 	fail.Store(false)
 	h.round(context.Background(), false)
-	if got := c.takeChanged(); len(got) != 1 || got[0] != "late" {
+	if got := frameKeys(c.takeChanged()); len(got) != 1 || got[0] != "late" {
 		t.Fatalf("changed = %v, want [late]", got)
 	}
 }
@@ -213,7 +213,7 @@ func TestReplayHash_StatusAndBodyOnly(t *testing.T) {
 	}
 	hash := func(h http.Handler) string {
 		t.Helper()
-		res := replayHash(context.Background(), h, p, "/api/v1/tickets")
+		res := replayHash(context.Background(), h, p, "/api/v1/tickets", false)
 		got := res.hash
 		if !res.ok {
 			t.Fatal("replay did not finish")
