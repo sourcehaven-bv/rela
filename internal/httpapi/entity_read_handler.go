@@ -157,7 +157,7 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 
 //archplan:auth=required
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	query, state := r.URL.Query(), h.schema()
+	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {
@@ -170,7 +170,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 	end := (page-1)*perPage + len(entities)
-	linkable, ok := servedLinkable(w, r, h.affordances(), entities, relCtx)
+	linkable, ok := servedLinkable(w, r, aff, entities, relCtx)
 	if !ok {
 		return
 	}
@@ -203,8 +203,8 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 			visibleNeighbors,
 			state.Meta, plural,
 		)
-		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
-		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, withContent)
+		attachRowFields(pageCtx, aff, e, &v1Entity, rowFields)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, aff.hiddenProperties(pageCtx, e), withContent)
 		if !worldScopeFrom(r.Context()).IsTrivial() {
 			v1Entity.World = worldProvenance(r.Context(), e)
 		}

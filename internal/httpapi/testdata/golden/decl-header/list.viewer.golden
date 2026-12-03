@@ -42,7 +42,6 @@ body:
       },
       "_versions": {
         "properties": {
-          "budget": "14e66106",
           "closed_on": "d0157d88",
           "due": "c1ee3c4c",
           "note": "de45c27d",
@@ -85,12 +84,8 @@ body:
       },
       "_versions": {
         "properties": {
-          "budget": "5c92ddf3",
           "closed_on": "950dec75",
-          "due": "12708164",
-          "note": "1f90f3ec",
           "screenshot": "bd93bb95",
-          "secret": "c00f1a9f",
           "start": "65e19ffe",
           "status": "bda3e634",
           "title": "fc5b20b1"
@@ -126,10 +121,8 @@ body:
       },
       "_versions": {
         "properties": {
-          "budget": "bca79617",
           "closed_on": "a4a6effe",
           "due": "663732fb",
-          "note": "539c8b8d",
           "screenshot": "b6751a8e",
           "secret": "dfbe2a6a",
           "start": "a09f1ac5",

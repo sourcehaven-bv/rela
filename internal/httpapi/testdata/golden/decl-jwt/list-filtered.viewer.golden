@@ -34,10 +34,8 @@ body:
       },
       "_versions": {
         "properties": {
-          "budget": "bca79617",
           "closed_on": "a4a6effe",
           "due": "663732fb",
-          "note": "539c8b8d",
           "screenshot": "b6751a8e",
           "secret": "dfbe2a6a",
           "start": "a09f1ac5",
@@ -83,7 +81,6 @@ body:
       },
       "_versions": {
         "properties": {
-          "budget": "14e66106",
           "closed_on": "d0157d88",
           "due": "c1ee3c4c",
           "note": "de45c27d",
