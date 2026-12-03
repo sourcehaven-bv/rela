@@ -261,7 +261,8 @@ func TestHalyard_SubmitOutcomes(t *testing.T) {
 		t.Fatalf("submit with a stale token = %+v, want refused stale on /fields/title", out)
 	}
 
-	out = set("/entity/ticket/TKT-2", "status", "done", "")
+	p2 := decodePage(t, halyardPage(router, "/entity/ticket/TKT-2", "", nil))
+	out = set("/entity/ticket/TKT-2", "status", "done", p2.Blocks[0].V["status"])
 	if out.Outcome != halyard.Stored || len(out.Warnings) == 0 {
 		t.Fatalf("submit on a ticket without a title = %+v, want stored with a warning", out)
 	}
@@ -273,6 +274,43 @@ func TestHalyard_SubmitOutcomes(t *testing.T) {
 		out.Refused[0].Code != halyard.CodeUnknownAction {
 
 		t.Errorf("submit of an action not on the page = %+v, want unknown_action", out)
+	}
+}
+
+// A submit on a field whose version the page carried is refused as stale
+// when it lacks the token, and nothing is written.
+func TestHalyard_SubmitWithoutTokenIsStale(t *testing.T) {
+	app := newTestAppV1(t)
+	seedEntity(app, ticket1("one"))
+	router, _ := halyardRouter(app)
+	if p := decodePage(t, halyardPage(router, "/entity/ticket/TKT-1", "", nil)); p.Blocks[0].V["title"] == "" {
+		t.Fatalf("entity block has no version token for title: %+v", p.Blocks[0])
+	}
+	out := decodeOutcome(t, halyardSubmit(t, router, halyard.Submit{Path: "/entity/ticket/TKT-1", Action: "set:title",
+		Subject: "entity", Field: "title", Values: map[string]any{"value": "two"}}, nil))
+	if out.Outcome != halyard.Refused || out.Refused[0].Code != halyard.CodeStale || out.Refused[0].Path != "/fields/title" {
+		t.Fatalf("submit without the token = %+v, want refused stale on /fields/title", out)
+	}
+	got, err := app.store.GetEntity(t.Context(), entity.Ref{ID: "TKT-1", Face: ""})
+	if err != nil || got.Properties["title"] != "one" {
+		t.Fatalf("TKT-1 = %+v %v, want the title unchanged", got, err)
+	}
+}
+
+// A page offers set: only for string-valued properties, because the
+// action submits the text as typed: an integer keeps its type.
+func TestHalyard_NoSetForTypedProperties(t *testing.T) {
+	app := newTestAppV1(t)
+	seedEntity(app, &entity.Entity{ID: "TKT-1", Type: "ticket", Properties: map[string]any{"title": "t", "points": 3}})
+	router, _ := halyardRouter(app)
+	p := decodePage(t, halyardPage(router, "/entity/ticket/TKT-1", "", nil))
+	if got := p.Classes["entity"].Edit; !slices.Equal(got, []string{"title"}) {
+		t.Fatalf("editable fields = %v, want title only", got)
+	}
+	out := decodeOutcome(t, halyardSubmit(t, router, halyard.Submit{Path: "/entity/ticket/TKT-1", Action: "set:points",
+		Subject: "entity", Field: "points", Values: map[string]any{"value": "4"}}, nil))
+	if out.Outcome != halyard.Refused || out.Refused[0].Code != halyard.CodeUnknownAction {
+		t.Fatalf("submit on an integer = %+v, want unknown_action", out)
 	}
 }
 
@@ -292,6 +330,32 @@ func TestHalyard_ReadOnlyUserCannotWrite(t *testing.T) {
 	}
 	got, err := app.store.GetEntity(t.Context(), entity.Ref{ID: "TKT-001", Face: ""})
 	if err != nil || got.Properties["title"] != "t" {
+		t.Fatalf("TKT-001 = %+v %v, want the title unchanged", got, err)
+	}
+}
+
+// A browser submit from another origin is refused with 403 before the
+// provider runs, and nothing is written.
+func TestHalyard_CrossOriginSubmitIsForbidden(t *testing.T) {
+	app := newSecuredTestApp(t)
+	router, _ := halyardRouter(app)
+	for name, origin := range map[string]string{"cross-origin": "https://evil.example", "no origin": ""} {
+		req := httptest.NewRequest(http.MethodPost, halyardui.Prefix+"/submit", strings.NewReader(
+			`{"path":"/entity/ticket/TKT-001","action":"set:title","subject":"entity","field":"title","values":{"value":"x"}}`))
+		req.Host = "127.0.0.1:8080"
+		req.Header.Set("Content-Type", "application/json")
+		req.Header.Set("Cookie", "session=abc")
+		if origin != "" {
+			req.Header.Set("Origin", origin)
+		}
+		rec := httptest.NewRecorder()
+		router.ServeHTTP(rec, req)
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), "origin") {
+			t.Errorf("%s submit = %d %s, want 403", name, rec.Code, rec.Body)
+		}
+	}
+	got, err := app.store.GetEntity(t.Context(), entity.Ref{ID: "TKT-001", Face: ""})
+	if err != nil || got.Properties["title"] == "x" {
 		t.Fatalf("TKT-001 = %+v %v, want the title unchanged", got, err)
 	}
 }
@@ -337,8 +401,10 @@ func TestHalyard_AuditToolIsHalyard(t *testing.T) {
 				}
 			}
 			router, _ := halyardRouter(app)
+			p := decodePage(t, halyardPage(router, "/entity/ticket/TKT-001", "", tc.hdr))
 			out := decodeOutcome(t, halyardSubmit(t, router, halyard.Submit{Path: "/entity/ticket/TKT-001",
-				Action: "set:title", Subject: "entity", Field: "title", Values: map[string]any{"value": "new"}}, tc.hdr))
+				Action: "set:title", Subject: "entity", Field: "title", Values: map[string]any{"value": "new"},
+				Preconditions: map[string]string{"title": p.Blocks[0].V["title"]}}, tc.hdr))
 			if out.Outcome != halyard.Stored {
 				t.Fatalf("submit = %+v, want stored", out)
 			}

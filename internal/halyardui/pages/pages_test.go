@@ -25,7 +25,14 @@ type fakeRela struct {
 }
 
 func (f *fakeRela) Schema(context.Context) (*v1.Schema, error) {
-	return &v1.Schema{Entities: map[string]v1.EntityType{"ticket": {Plural: "tickets"}}}, nil
+	return &v1.Schema{
+		Entities: map[string]v1.EntityType{"ticket": {Plural: "tickets", Properties: map[string]v1.PropertyDef{
+			"title": {Type: "string"}, "points": {Type: "integer"}, "secret": {Type: "string"},
+			"state": {Type: "enum"}, "level": {Type: "level"}, "tags": {Type: "string", List: true},
+			"done": {Type: "boolean"}, "due": {Type: "date"},
+		}}},
+		Types: map[string]v1.CustomType{"level": {Values: []string{"low", "high"}}},
+	}, nil
 }
 
 func (f *fakeRela) Entity(_ context.Context, plural, id string, rd source.Read) (*v1.Entity, error) {
@@ -51,8 +58,9 @@ func ticket(update bool) *v1.Entity {
 	no := false
 	return &v1.Entity{
 		ID: "TKT-1", Type: "ticket", Title: "One",
-		Properties: map[string]any{"title": "One", "points": 3, "secret": "s"},
-		Actions:    map[string]bool{"update": update},
+		Properties: map[string]any{"title": "One", "points": 3, "secret": "s", "state": "open", "level": "low",
+			"tags": []string{"a"}, "done": true, "due": "2026-01-01", "extra": "x"},
+		Actions: map[string]bool{"update": update},
 		EditState: v1.EditState{
 			FieldAffordances: &map[string]v1.FieldAffordance{"secret": {Writable: &no}},
 			Versions:         &v1.FieldVersions{Properties: map[string]string{"title": "v1", "points": "v2"}},
@@ -215,10 +223,11 @@ func TestEntityPage(t *testing.T) {
 	}
 	b := build("/entity/ticket/TKT-1?world=w")
 	p := b.Page
-	if got := p.Classes["entity"].Edit; !slices.Equal(got, []string{"points", "title"}) {
-		t.Errorf("editable fields = %v, want points and title, not the unwritable secret", got)
+	if got := p.Classes["entity"].Edit; !slices.Equal(got, []string{"level", "state", "title"}) {
+		t.Errorf("editable fields = %v, want the string, enum and custom type ones: not the unwritable secret, "+
+			"the number, bool, date, list or undeclared ones", got)
 	}
-	if len(p.Actions) != 2 || p.Blocks[0].V["title"] != "v1" || r.lastRead.World != "w" {
+	if len(p.Actions) != 3 || p.Blocks[0].V["title"] != "v1" || r.lastRead.World != "w" {
 		t.Errorf("page = %+v, read %+v", p, r.lastRead)
 	}
 	if len(b.Live) != 1 || b.Live[0].Path != "/api/v1/tickets/TKT-1?world=w" {
@@ -249,7 +258,7 @@ func TestSubmitEntity(t *testing.T) {
 	}
 	submit := func(s halyard.Submit) *halyard.Outcome {
 		t.Helper()
-		out, err := router.Submit(context.Background(), nil, tg, built.Page, &s)
+		out, err := Submit(context.Background(), built, &s)
 		if err != nil {
 			t.Fatalf("Submit = %v", err)
 		}
@@ -271,36 +280,41 @@ func TestSubmitEntity(t *testing.T) {
 
 		t.Errorf("Submit without a value = %+v, want invalid", out)
 	}
-	if out := submit(halyard.Submit{Action: "set:secret", Subject: "entity", Field: "secret",
-		Values: map[string]any{"value": "x"}}); out.Refused[0].Code != halyard.CodeUnknownAction {
-		t.Errorf("Submit on an unwritable field = %+v, want unknown_action", out)
+	for name, pre := range map[string]map[string]string{"no token": nil, "empty token": {"title": ""}} {
+		out := submit(halyard.Submit{Action: "set:title", Subject: "entity", Field: "title",
+			Values: map[string]any{"value": "x"}, Preconditions: pre})
+		if out.Outcome != halyard.Refused || out.Refused[0].Code != halyard.CodeStale || out.Refused[0].Path != "/fields/title" {
+			t.Errorf("Submit with %s on a field the page versioned = %+v, want stale on /fields/title", name, out)
+		}
+	}
+	if out := submit(halyard.Submit{Action: "set:state", Subject: "entity", Field: "state",
+		Values: map[string]any{"value": "closed"}}); out.Outcome != halyard.Stored {
+		t.Errorf("Submit without a token on a field the page did not version = %+v, want stored", out)
+	}
+	for _, field := range []string{"secret", "points"} {
+		if out := submit(halyard.Submit{Action: "set:" + field, Subject: "entity", Field: field,
+			Values: map[string]any{"value": "x"}}); out.Refused[0].Code != halyard.CodeUnknownAction {
+			t.Errorf("Submit on %s = %+v, want unknown_action", field, out)
+		}
 	}
 	r.patchErr = &source.APIError{Status: http.StatusPreconditionFailed}
 	if out := submit(halyard.Submit{Action: "set:title", Subject: "entity", Field: "title",
-		Values: map[string]any{"value": "x"}}); out.Refused[0].Code != halyard.CodeStale {
+		Values: map[string]any{"value": "x"}, Preconditions: map[string]string{"title": "v0"}}); out.Refused[0].Code != halyard.CodeStale {
 		t.Errorf("Submit on a 412 = %+v, want stale", out)
 	}
-	if len(r.patches) != 2 {
-		t.Errorf("patches = %d, want 2: refusals before the write send none", len(r.patches))
+	if len(r.patches) != 3 {
+		t.Errorf("patches = %d, want 3: refusals before the write send none", len(r.patches))
 	}
 }
 
-func TestRouter_SubmitWithoutHandler(t *testing.T) {
-	r := &fakeRela{entity: ticket(true)}
+func TestSubmit_PageWithoutHandler(t *testing.T) {
 	page := stubPage("x", "list")
 	page.Actions = []halyard.Action{{ID: "go", Submit: true}}
-	router, _ := NewWith(r, r, []Route{{Pattern: "x", Build: func(context.Context, Input) (Built, error) {
-		return Built{Page: page}, nil
-	}}})
-	tg, _ := ParseTarget("/x")
-	out, err := router.Submit(context.Background(), nil, tg, page, &halyard.Submit{Action: "go"})
+	out, err := Submit(context.Background(), Built{Page: page}, &halyard.Submit{Action: "go"})
 	if err != nil || out.Refused[0].Code != halyard.CodeUnknownAction {
-		t.Fatalf("Submit on a route without Submit = %+v %v", out, err)
+		t.Fatalf("Submit on a page without Submit = %+v %v", out, err)
 	}
-	tg, _ = ParseTarget("/y")
-	if _, err := router.Submit(context.Background(), nil, tg, page, &halyard.Submit{Action: "go"}); !errors.Is(err, server.ErrNotFound) {
-		t.Errorf("Submit on an unknown path = %v", err)
-	}
+	r := &fakeRela{entity: ticket(true)}
 	if _, err := NewWith(nil, r, nil); err == nil {
 		t.Error("NewWith(nil reader) = nil error")
 	}

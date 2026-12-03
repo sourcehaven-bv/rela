@@ -40,7 +40,7 @@ func Routes() []Route {
 		configStub("p/{id}", "tabs", func(c *v1.Config, id string) (string, bool) { return titled(c.Pages, id) }),
 		configStub("p/{id}/...", "tabs", func(c *v1.Config, id string) (string, bool) { return titled(c.Pages, id) }),
 		configStub("search", "search", func(*v1.Config, string) (string, bool) { return "Search", true }),
-		{Pattern: "entity/{type}/{id}", Build: buildEntity, Submit: submitEntity},
+		{Pattern: "entity/{type}/{id}", Build: buildEntity},
 	}
 }
 
@@ -85,38 +85,37 @@ func configStub(pattern, lens string, lookup func(*v1.Config, string) (string, b
 const entityBlock = "entity"
 
 func buildEntity(ctx context.Context, in Input) (Built, error) {
-	plural, err := pluralOf(ctx, in)
-	if err != nil {
-		return Built{}, err
-	}
-	id := in.Args["id"]
-	e, err := in.Reads.Entity(ctx, plural, id, in.Target.Read)
+	schema, err := in.Reads.Schema(ctx)
 	if err != nil {
 		return Built{}, ReadError(err)
 	}
-	live := in.Target.Read.AsOf == ""
-	built := Built{Page: entityPage(e, live)}
-	if live {
-		built.Live = []uihost.LiveSub{{Key: entityBlock, Path: source.EntityPath(plural, id, in.Target.Read)}}
-	}
-	return built, nil
-}
-
-func pluralOf(ctx context.Context, in Input) (string, error) {
-	schema, err := in.Reads.Schema(ctx)
-	if err != nil {
-		return "", ReadError(err)
-	}
 	def, ok := schema.Entities[in.Args["type"]]
 	if !ok || def.Plural == "" {
-		return "", server.ErrNotFound
+		return Built{}, server.ErrNotFound
 	}
-	return def.Plural, nil
+	id := in.Args["id"]
+	e, err := in.Reads.Entity(ctx, def.Plural, id, in.Target.Read)
+	if err != nil {
+		return Built{}, ReadError(err)
+	}
+	if in.Target.Read.AsOf != "" {
+		return Built{Page: entityPage(e, func(string) bool { return false })}, nil
+	}
+	editable := func(name string) bool { return writable(e, name) && settable(schema, def, name) }
+	sub := entitySubmit{writes: in.Writes, plural: def.Plural, id: id, world: in.Target.Read.World}
+	if e.Versions != nil {
+		sub.tokens = e.Versions.Properties
+	}
+	return Built{
+		Page:   entityPage(e, editable),
+		Live:   []uihost.LiveSub{{Key: entityBlock, Path: source.EntityPath(def.Plural, id, in.Target.Read)}},
+		Submit: sub.submit,
+	}, nil
 }
 
-// entityPage draws e as one entry under a section. When editable, each
-// field rela lets the user write gets a field action.
-func entityPage(e *v1.Entity, editable bool) *halyard.Page {
+// entityPage draws e as one entry under a section. Each field editable
+// reports true for gets a field action.
+func entityPage(e *v1.Entity, editable func(name string) bool) *halyard.Page {
 	title := e.Title
 	if title == "" {
 		title = e.ID
@@ -126,7 +125,7 @@ func entityPage(e *v1.Entity, editable bool) *halyard.Page {
 	var edit []string
 	for _, name := range names {
 		f := baseline.Field{Label: name, Value: valueText(e.Properties[name])}
-		if editable && writable(e, name) {
+		if editable(name) {
 			f.Field = name
 			edit = append(edit, name)
 		}
@@ -162,6 +161,22 @@ func writable(e *v1.Entity, name string) bool {
 	return !ok || f.Writable == nil || *f.Writable
 }
 
+// settable reports whether a set: action may write name of def: a single
+// string, enum or custom type value. The action submits the text as typed,
+// so a property of another type would be stored as a string.
+func settable(schema *v1.Schema, def v1.EntityType, name string) bool {
+	prop, ok := def.Properties[name]
+	if !ok || prop.List {
+		return false
+	}
+	switch prop.Type {
+	case "string", "enum":
+		return true
+	}
+	_, custom := schema.Types[prop.Type]
+	return custom
+}
+
 func setAction(name, value string) halyard.Action {
 	return halyard.Action{
 		ID: "set:" + name, Label: "Set " + name,
@@ -169,6 +184,42 @@ func setAction(name, value string) halyard.Action {
 		Touches: []string{name}, Optimistic: "set", Submit: true,
 		Form: []halyard.Input{{Name: "value", Label: name, Type: "text", Value: value}},
 	}
+}
+
+// entitySubmit performs the set: actions of one built entity page, with
+// the plural and the version tokens the build read.
+type entitySubmit struct {
+	writes Writer
+	plural string
+	id     string
+	world  string
+	tokens map[string]string
+}
+
+func (es entitySubmit) submit(ctx context.Context, a *halyard.Action, s *halyard.Submit) (*halyard.Outcome, error) {
+	value, ok := s.Values["value"]
+	if a.Scope.Level != halyard.LevelField || !ok {
+		return Refused(halyard.Problem{Code: halyard.CodeInvalid, Subject: s.Subject, Detail: "A value is required."}), nil
+	}
+	pre := map[string]string{}
+	for _, f := range a.Touches {
+		t, sent := s.Preconditions[f]
+		if es.tokens[f] != "" && (!sent || t == "") {
+			return Refused(halyard.Problem{Code: halyard.CodeStale, Path: "/fields/" + f, Subject: s.Subject,
+				Detail: "The submit lacks the version you saw. Reload the page and try again."}), nil
+		}
+		if sent {
+			pre[f] = t
+		}
+	}
+	e, err := es.writes.PatchEntity(ctx, es.plural, es.id, source.Patch{
+		Properties: map[string]any{a.Scope.Field: value}, Preconditions: pre,
+		Read: source.Read{World: es.world},
+	})
+	if err != nil {
+		return WriteOutcome(s.Subject, err)
+	}
+	return Stored(s.Subject, e.Warnings), nil
 }
 
 func valueText(v any) string {
@@ -183,30 +234,4 @@ func valueText(v any) string {
 		return ""
 	}
 	return string(b)
-}
-
-func submitEntity(ctx context.Context, in Input, _ *halyard.Page, a *halyard.Action,
-	s *halyard.Submit) (*halyard.Outcome, error) {
-	value, ok := s.Values["value"]
-	if a.Scope.Level != halyard.LevelField || !ok {
-		return Refused(halyard.Problem{Code: halyard.CodeInvalid, Subject: s.Subject, Detail: "A value is required."}), nil
-	}
-	plural, err := pluralOf(ctx, in)
-	if err != nil {
-		return nil, err
-	}
-	pre := map[string]string{}
-	for _, f := range a.Touches {
-		if t, ok := s.Preconditions[f]; ok {
-			pre[f] = t
-		}
-	}
-	e, err := in.Writes.PatchEntity(ctx, plural, in.Args["id"], source.Patch{
-		Properties: map[string]any{a.Scope.Field: value}, Preconditions: pre,
-		Read: source.Read{World: in.Target.Read.World},
-	})
-	if err != nil {
-		return WriteOutcome(s.Subject, err)
-	}
-	return Stored(s.Subject, e.Warnings), nil
 }

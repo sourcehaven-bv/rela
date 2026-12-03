@@ -31,10 +31,14 @@ type Writer interface {
 	PatchEntity(ctx context.Context, plural, id string, p source.Patch) (*v1.Entity, error)
 }
 
-// Built is a page and the GETs under /api/v1 whose changes change it.
+// Built is a page, the GETs under /api/v1 whose changes change it, and
+// what performs its actions.
 type Built struct {
 	Page *halyard.Page
 	Live []uihost.LiveSub
+	// Submit performs an action of Page, with what the build read. Nil for
+	// a page without actions.
+	Submit SubmitFunc
 }
 
 // maxPathBytes caps a Halyard path.
@@ -104,9 +108,8 @@ type Input struct {
 	Args map[string]string
 }
 
-// SubmitFunc performs action a of a submit on page p.
-type SubmitFunc func(ctx context.Context, in Input, p *halyard.Page, a *halyard.Action,
-	s *halyard.Submit) (*halyard.Outcome, error)
+// SubmitFunc performs action a of submit s on the page it was built with.
+type SubmitFunc func(ctx context.Context, a *halyard.Action, s *halyard.Submit) (*halyard.Outcome, error)
 
 // Route is one entry of the route table.
 type Route struct {
@@ -114,8 +117,6 @@ type Route struct {
 	// matches any segment; a last segment "..." matches one or more.
 	Pattern string
 	Build   func(ctx context.Context, in Input) (Built, error)
-	// Submit is nil for a route without actions.
-	Submit SubmitFunc
 }
 
 // Router dispatches Halyard paths to routes.
@@ -181,21 +182,17 @@ func (r *Router) Build(ctx context.Context, cfg *v1.Config, t Target) (Built, er
 	return route.Build(ctx, in)
 }
 
-// Submit performs s against page p, which was just built from t for the
-// same user. An action not on p is refused with unknown_action.
-func (r *Router) Submit(ctx context.Context, cfg *v1.Config, t Target, p *halyard.Page,
-	s *halyard.Submit) (*halyard.Outcome, error) {
-	route, in, ok := r.match(cfg, t)
-	if !ok {
-		return nil, server.ErrNotFound
-	}
-	a, refusal := server.Check(p, s)
+// Submit performs s against b, which was just built for the same user from
+// the path s names. An action not on b's page is refused with
+// unknown_action.
+func Submit(ctx context.Context, b Built, s *halyard.Submit) (*halyard.Outcome, error) {
+	a, refusal := server.Check(b.Page, s)
 	if refusal != nil {
 		return Refused(*refusal), nil
 	}
-	if route.Submit == nil {
+	if b.Submit == nil {
 		return Refused(halyard.Problem{Code: halyard.CodeUnknownAction, Subject: s.Subject,
 			Detail: "This action is not available."}), nil
 	}
-	return route.Submit(ctx, in, p, a, s)
+	return b.Submit(ctx, a, s)
 }

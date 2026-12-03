@@ -130,7 +130,7 @@ func (p *provider) Submit(ctx context.Context, s *halyard.Submit, caps manifest.
 	if err := finish(built.Page, s.Path, caps); err != nil {
 		return nil, err
 	}
-	return p.router.Submit(ctx, cfg, t, built.Page, s)
+	return pages.Submit(ctx, built, s)
 }
 
 func gone(subject string, err error) *halyard.Outcome {
