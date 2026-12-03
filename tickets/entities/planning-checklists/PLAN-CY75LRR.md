@@ -152,7 +152,9 @@ operator's config (not secret, AGENTS.md).
 | XSS through entity text | Halyard props are data; clients render text, never HTML. |
 | Terminal escape injection (TUI) | Fixed in halyard-components (`sanitize`, fail closed). |
 | Placeholder path traversal in action `to` | Fixed in core (dot segments unfillable, strict escaping). |
-| Stream exhaustion | `Host.Watch` applies the hub caps (16/stream, 64/identity); a per-server stream cap; write deadlines on every frame. |
+| Stream exhaustion | 8 open streams per principal (`Host.StreamKey`) and 1024 per server as a backstop; over the cap answers 429. `Host.Watch` applies the hub caps (16/stream, 64/identity). Write deadlines on every frame. |
+| Anonymous traffic exhausts shared resources | Callers with no user share one stream key, so all of them together hold at most 8 streams. Their watch is refused with `ErrWatchAnonymous`, so their stream answers 204 and holds no slot or store read. Caps are per server instance: N instances allow N x 8 per principal, each bounded by its own store pool. A slow store slows only the page rebuilds of the streams it serves: wakes coalesce into one pending signal per stream, and a frame that misses its write deadline ends the stream. |
+| Web shell file serving (`/`) | Serves only the embedded `dist` through `http.FS`; no path from the request reaches the disk. The client sends Origin and a same-origin Referer on every call, and the server's same-origin check decides. |
 | Long-lived stream keeps stale identity or expired credential | Fresh `Request` per round; stream ends at `credentialExpiry`. |
 | Outer-mux handler reads data through the loopback | `requireAPIEdge` marker (S0); `Mount` registers no data route. |
 | Cross-principal wake reveals a hidden write | Position derived only from the gated page; an unchanged page sends no frame. A submit's hub notify wakes streams that only return their parked page. |
@@ -203,9 +205,8 @@ reload.
 **Risks:**
 - The live bridge depends on halyard's stream calling `Page` before `Topics`
 with one context: pinned by the router-level stream test.
-- No per-identity stream cap in halyard v0.1.0 and no principal in
-`uihost`: bounded by the Watch identity caps for pages with live subs and by the
-per-server cap; a per-identity cap is a follow-up.
+- Stream slots: bounded per principal by `Host.StreamKey` (8) and per server
+(1024); anonymous callers share one key and get 204 for live streams.
 
 Effort: l.
 

@@ -141,3 +141,10 @@ updates:
           - "patch"
     commit-message:
       prefix: "deps(e2e)"
+  - package-ecosystem: npm
+    directory: /internal/halyardui/web
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
