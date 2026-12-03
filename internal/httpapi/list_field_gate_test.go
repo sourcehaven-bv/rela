@@ -81,6 +81,8 @@ var hiddenFieldQueries = []struct{ name, query string }{
 	{"sort-desc", "sort=-status"},
 	{"sort-secondary", "sort=title,status"},
 	{"filter-and-sort", "filter[title]=Alpha&sort=status"},
+	{"group-by", "group_by=status"},
+	{"group-by-second", "group_by=title,status"},
 }
 
 // TestListFieldGate_HiddenPropertyRejected pins MEAS-LIST-FILTER-SORT-GATED
