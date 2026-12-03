@@ -7,9 +7,12 @@ priority: medium
 why1: The review saw hiddenProperties called per row and read it as a lookup per row
 why2: The call runs on the page ctx that primeVerdicts primed, so its related() reads hit the per-page batch
 why3: No test tied the row tokens to the list budget, so the cost was not visible from the code
+why4: The priming happens in primeRowFields, away from the call, so a reader of the loop cannot see it
+why5: Per-page cost is guarded by budget tests per path, and a new per-row call is only safe once a test covers it
 prevention: The list budget test now asserts the token of a hidden field is omitted, pinning the token path to one traversal per page
 started: "2026-12-03"
-status: review
+completed: "2026-12-03"
+status: done
 ---
 
 Since #214 the list handler calls `aff.hiddenProperties` once per row to omit
