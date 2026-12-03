@@ -28,11 +28,12 @@ const (
 	liveChannel                           // /api/v1/{plural}/{id}/_channels/{type}[/{name}]
 	liveInbox                             // /api/v1/_inbox
 	liveInboxSummary                      // /api/v1/_inbox/summary
+	liveGantt                             // /api/v1/_gantts/{name}
 )
 
 // livePath is a subscription path parsed into checked parts. The replay URL
 // is rebuilt from these parts by [livePath.String], never taken from the
-// client, so a subscription can only ever reach the eight read handlers.
+// client, so a subscription can only ever reach the nine read handlers.
 type livePath struct {
 	shape  liveShape
 	plural string // entity, list and presence
@@ -40,6 +41,7 @@ type livePath struct {
 	id     string // entity, view, presence and channel
 	chtype string // channel: the channel type
 	name   string // channel: the channel name, empty for cardinality one
+	gantt  string // gantt: the configured gantt's name
 	query  url.Values
 }
 
@@ -68,6 +70,10 @@ var (
 	// it would add nothing the first page does not show. The summary takes
 	// no key.
 	liveInboxKeys = keySet("limit", "kinds")
+	// liveGanttKeys are the keys the gantt route reads, plus filter[...].
+	// q is safe here, unlike on a list: the gantt matches it in Go over the
+	// gated, redacted rows (applyGanttUserQuery).
+	liveGanttKeys = keySet("root", "q", "world")
 	liveListKeys  = keySet(
 		"page", "per_page", "cursor", "sort", "fields", "field_verdicts", "include", "comment_counts", "busy",
 		"world", "list_id", "kanban_id", "query_scope", "scope_page", "scope_tab", "anchor",
@@ -118,6 +124,13 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 	if err != nil {
 		return livePath{}, err
 	}
+	if lp.shape == liveGantt {
+		lp.query, err = liveGanttQuery(query, allowed)
+		if err != nil {
+			return livePath{}, err
+		}
+		return lp, nil
+	}
 	if lp.isInbox() {
 		lp.query, err = liveInboxQuery(query, allowed)
 		if err != nil {
@@ -143,6 +156,11 @@ func liveShapeOf(segs []string, meta *metamodel.Metamodel) (livePath, map[string
 		return livePath{shape: liveInbox}, liveInboxKeys, nil
 	case len(segs) == 2 && segs[0] == "_inbox" && segs[1] == "summary":
 		return livePath{shape: liveInboxSummary}, nil, nil
+	case len(segs) == 2 && segs[0] == "_gantts":
+		if !isSafePathSegment(segs[1]) {
+			return livePath{}, nil, fmt.Errorf("%w: invalid gantt name", errLivePath)
+		}
+		return livePath{shape: liveGantt, gantt: segs[1]}, liveGanttKeys, nil
 	case len(segs) == 3 && segs[0] == "_views":
 		if !isSafePathSegment(segs[1]) || !meta.HasEntityType(segs[1]) {
 			return livePath{}, nil, fmt.Errorf("%w: unknown view entity type", errLivePath)
@@ -176,7 +194,7 @@ func liveShapeOf(segs []string, meta *metamodel.Metamodel) (livePath, map[string
 		}
 		return livePath{shape: liveEntity, plural: segs[0], id: segs[1]}, liveEntityKeys, nil
 	default:
-		return livePath{}, nil, fmt.Errorf("%w: not an entity, list, view, presence, channel or inbox", errLivePath)
+		return livePath{}, nil, fmt.Errorf("%w: not an entity, list, view, presence, channel, inbox or gantt", errLivePath)
 	}
 }
 
@@ -210,6 +228,37 @@ func liveInboxQuery(query url.Values, allowed map[string]bool) (url.Values, erro
 		}
 		slices.Sort(kinds)
 		out.Set("kinds", strings.Join(slices.Compact(kinds), ","))
+	}
+	return out, nil
+}
+
+// liveGanttQuery checks the query of a gantt path and returns it in
+// canonical form. Each key appears at most once, an empty value is dropped
+// as the route ignores it, and root must be an entity address. Equal
+// requests therefore rebuild one URL and share one replay. The trim and the
+// drop mirror parseGanttUserQuery.
+func liveGanttQuery(query url.Values, allowed map[string]bool) (url.Values, error) {
+	out := url.Values{}
+	for k, vs := range query {
+		if !allowed[k] && !liveFilterKey.MatchString(k) {
+			return nil, fmt.Errorf("%w: query parameter %q is not accepted", errLivePath, k)
+		}
+		if len(vs) != 1 {
+			return nil, fmt.Errorf("%w: query parameter %q is repeated", errLivePath, k)
+		}
+		v := vs[0]
+		if k == "q" {
+			v = strings.TrimSpace(v)
+		}
+		if v == "" {
+			continue
+		}
+		if k == "root" {
+			if err := checkLiveID(v); err != nil {
+				return nil, fmt.Errorf("%w: root must be an entity id", errLivePath)
+			}
+		}
+		out.Set(k, v)
 	}
 	return out, nil
 }
@@ -308,6 +357,8 @@ func (lp livePath) String() string {
 		p = inboxPath
 	case liveInboxSummary:
 		p = inboxSummaryPath
+	case liveGantt:
+		p = "/api/v1/_gantts/" + url.PathEscape(lp.gantt)
 	case liveChannels, liveChannel:
 		p = "/api/v1/" + url.PathEscape(lp.plural) + "/" + url.PathEscape(lp.id) + "/" + channelsSegment
 		if lp.chtype != "" {

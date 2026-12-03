@@ -30,6 +30,11 @@ func TestParseLivePath(t *testing.T) {
 		{"inbox kinds deduplicated", "/api/v1/_inbox?kinds=waiting,mention,waiting",
 			"/api/v1/_inbox?kinds=mention%2Cwaiting"},
 		{"inbox summary", "/api/v1/_inbox/summary", "/api/v1/_inbox/summary"},
+		{"gantt", "/api/v1/_gantts/plan", "/api/v1/_gantts/plan"},
+		{"gantt with every key", "/api/v1/_gantts/plan?root=PRJ-1&q=%20x%20&world=main&filter[status][ne]=done",
+			"/api/v1/_gantts/plan?filter%5Bstatus%5D%5Bne%5D=done&q=x&root=PRJ-1&world=main"},
+		{"gantt drops empty values", "/api/v1/_gantts/plan?q=&filter[status]=&root=",
+			"/api/v1/_gantts/plan"},
 		{"channel list", "/api/v1/tickets/TKT-1/_channels", "/api/v1/tickets/TKT-1/_channels"},
 		{"channel list by state", "/api/v1/tickets/TKT-1/_channels?state=open&world=main",
 			"/api/v1/tickets/TKT-1/_channels?state=open&world=main"},
@@ -127,6 +132,13 @@ func TestParseLivePath(t *testing.T) {
 		{"inbox summary with query", "/api/v1/_inbox/summary?limit=1"},
 		{"inbox other", "/api/v1/_inbox/other"},
 		{"inbox too deep", "/api/v1/_inbox/summary/x"},
+		{"gantt index", "/api/v1/_gantts"},
+		{"gantt too deep", "/api/v1/_gantts/plan/x"},
+		{"gantt dot name", "/api/v1/_gantts/.plan"},
+		{"gantt unknown key", "/api/v1/_gantts/plan?as_of=2026-01-01"},
+		{"gantt root not an id", "/api/v1/_gantts/plan?root=_export"},
+		{"gantt repeated root", "/api/v1/_gantts/plan?root=PRJ-1&root=PRJ-2"},
+		{"gantt malformed filter", "/api/v1/_gantts/plan?filter[st atus]=x"},
 	}
 	for _, tc := range rejected {
 		t.Run("rejects "+tc.name, func(t *testing.T) {

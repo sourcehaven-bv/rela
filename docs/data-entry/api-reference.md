@@ -787,7 +787,7 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
 
 - `key` is the client's label: 1 to 64 characters of letters, digits and
   `_ : . -`, unique within the request.
-- `path` is one of six GETs: an entity
+- `path` is one of these GETs: an entity
   (`/api/v1/{plural}/{id}`, query `include`, `fields`, `world`), a list
   (`/api/v1/{plural}`, the list query parameters including `filter[...]`),
   a view (`/api/v1/_views/{type}/{id}`, query `world`), an entity's
@@ -796,7 +796,13 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   (`/api/v1/_inbox/summary`, no query; it answers the inbox's counts for a
   badge). Each waiting entry of the inbox carries its waiting `message`,
   `session.cause`, `session.transitions`, `actions` and `last_seq`; the
-  summary carries none of them. The realtime guide describes the fields. Any other path or query parameter
+  summary carries none of them. The realtime guide describes the fields.
+  A gantt (`/api/v1/_gantts/{name}`, query `root`, `q`, `filter[...]` and
+  `world`, each at most once) is also accepted. A stream holds at most 2
+  gantt subscriptions and an identity at most 4 (all anonymous callers
+  together count as one identity), because a gantt replay
+  loads every row of its types. An unknown gantt name replays to the
+  route's 404. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime
