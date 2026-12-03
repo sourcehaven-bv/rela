@@ -204,7 +204,8 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 			state.Meta, plural,
 		)
 		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
-		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, withContent)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta,
+			redactedPropertyNames(h.affordances().fieldVerdicts(pageCtx, e)), withContent)
 		if !worldScopeFrom(r.Context()).IsTrivial() {
 			v1Entity.World = worldProvenance(r.Context(), e)
 		}

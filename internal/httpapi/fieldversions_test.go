@@ -677,3 +677,33 @@ func TestV1ListEntities_RowVersions(t *testing.T) {
 		t.Fatalf("stale row token: got %d, want 412: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestV1ListEntities_RowVersionsOmitRedacted pins issue #211: a list row
+// requested without field_verdicts gives no token to a property redacted for
+// the reader, set or not.
+func TestV1ListEntities_RowVersionsOmitRedacted(t *testing.T) {
+	app := newTestAppV1(t)
+	setTestResolver(t, app, fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"title": false}}})
+	seedEntity(app, &entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"status": "open"}})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tickets", http.NoBody)
+	rec := httptest.NewRecorder()
+	app.entities.handleV1ListEntities(rec, req, "ticket", "tickets")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp v1.ListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].Versions == nil {
+		t.Fatalf("row carries no _versions: %s", rec.Body.String())
+	}
+	props := resp.Data[0].Versions.Properties
+	if _, ok := props["title"]; ok {
+		t.Errorf("redacted title has a token: %v", props)
+	}
+	if _, ok := props["status"]; !ok {
+		t.Errorf("visible status has no token: %v", props)
+	}
+}
