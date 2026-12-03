@@ -62,7 +62,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/tenant"
 )
 
@@ -72,7 +72,7 @@ const WebhookPath = "/webhooks/idp"
 
 // StatusPath answers the caller's own tenant status, for a client to poll
 // while its tenant is being created. It never names another org.
-const StatusPath = dataentry.TenantStatusPath
+const StatusPath = httpapi.TenantStatusPath
 
 // webhookMaxBody caps the webhook body read before verification, matching
 // the data-entry receiver's own cap.
@@ -81,12 +81,12 @@ const webhookMaxBody = 64 << 10
 // AssertionVerifier verifies an identity assertion. The production value is
 // the same adapter the data-entry JWT gate uses.
 type AssertionVerifier interface {
-	VerifyAssertion(ctx context.Context, raw string) (dataentry.AssertedIdentity, error)
+	VerifyAssertion(ctx context.Context, raw string) (httpapi.AssertedIdentity, error)
 }
 
 // WebhookVerifier verifies a signed IdP webhook body.
 type WebhookVerifier interface {
-	VerifyWebhook(ctx context.Context, raw string) (dataentry.WebhookClaims, error)
+	VerifyWebhook(ctx context.Context, raw string) (httpapi.WebhookClaims, error)
 }
 
 // Acquire leases the resident application of the tenant orgID names. It

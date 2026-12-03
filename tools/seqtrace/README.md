@@ -30,7 +30,7 @@ one line per call. It is a fraction of the size of the diagram, so it suits
 agents and diffs:
 
 ```text
-dataentry (*writeHandler).handleV1UpdateEntity(w=*http.response, r=*http.Request)
+httpapi (*writeHandler).handleV1UpdateEntity(w=*http.response, r=*http.Request)
   acl (*Declarative).ResolvePrincipal(rawUser="bob@perf.example") -> "PERS-00002"
     store/pgstore (*Store).GraphQueryHeaders(q=store.GraphQuery) -> func
   2× store/pgstore (*Store).ListRelations(…) -> …
@@ -111,7 +111,7 @@ For each scenario that changed it shows:
 - the number of cross-package calls before and after; calls inside one
   package and calls into collapsed packages are not counted;
 - the calls between each pair of packages that appeared, disappeared or
-  changed in number, for example `+ dataentry -> store/pgstore: 1 (new
+  changed in number, for example `+ httpapi -> store/pgstore: 1 (new
 edge)`;
 - a diff of the call trees.
 
@@ -120,7 +120,7 @@ argument values. Seeded IDs are stable, but values such as timestamps are
 not. Run `seqtrace diff -values BASE HEAD` to include values.
 
 Use it to check that a change moved a request flow as intended. A new edge
-from `dataentry` straight to a store, for example, may be a path around the
+from `httpapi` straight to a store, for example, may be a path around the
 `visibility` read wrappers.
 
 The demo uses header identity, not JWT. JWT identity needs the proxy's key
@@ -136,7 +136,7 @@ store:
 web main.ts
   web/stores Proxy.load
     web/api getSchema
-      ~http dataentry (*App).handleV1Schema(w=*http.response, r=*http.Request{Span:grgjxo-1})
+      ~http httpapi (*App).handleV1Schema(w=*http.response, r=*http.Request{Span:grgjxo-1})
         worlds Compiled.Lookup(name="default") -> store.WorldScope, true
         ...
 ```
@@ -250,9 +250,9 @@ through them appears as a separate root.
 tags as `go build`.
 
 `just seqtrace-run PROJECT ROOT` sets `SEQTRACE_ROOT`, a regexp on
-`pkg.Func` such as `internal/dataentry.(*App).handleV1Search`. A call with no
+`pkg.Func` such as `internal/httpapi.(*App).handleV1Search`. A call with no
 parent starts a trace only if it matches. The default,
-`internal/dataentry\.requestStats\.`, matches the outermost HTTP middleware,
+`internal/httpapi\.requestStats\.`, matches the outermost HTTP middleware,
 so it records requests and skips startup and background loops. Use `.` to
 record everything.
 

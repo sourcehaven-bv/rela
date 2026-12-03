@@ -77,7 +77,7 @@ func scoped(ctx context.Context, t *testing.T, scope func(context.Context) (cont
 }
 
 // TestNextActionMatchers_PrefiltersAndMatchShareTheIdentity is the contract
-// dataentry builds on: the identity is stamped ONCE per request by the scope
+// httpapi builds on: the identity is stamped ONCE per request by the scope
 // binder, and whatever the pre-filter pushes to the store is what the
 // authoritative pass compares against.
 func TestNextActionMatchers_PrefiltersAndMatchShareTheIdentity(t *testing.T) {

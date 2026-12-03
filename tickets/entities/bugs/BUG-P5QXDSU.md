@@ -7,6 +7,10 @@ priority: high
 effort: m
 why1: Startup backfill reindexes every entity because indexIsCurrent sees store.LastModified after the watermark.
 why2: The previous command's write updated the index through the observer but did not advance the backfill watermark.
+why3: 'The watermark design only covered the backfill: a process holding the index lock was treated as a reader of the watermark, never a writer of it.'
+why4: Commands are short-lived and each one is the next startup, so the cost lands on every write-then-command sequence; tests measured one startup at a time.
+why5: No test exercised two consecutive processes over one on-disk index.
+prevention: The lock holder advances the watermark on a clean close when its own writes are the newest change and no unlocked process wrote (stale marker). Unit tests pin each refusal case.
 status: backlog
 ---
 

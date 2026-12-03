@@ -2954,6 +2954,438 @@
       "reason": "Design: entity properties are schema-driven, so map[string]any is the model. Node.defaults holds property defaults.",
       "at": "2026-11-28T12:30:00Z",
       "title": "1 type of rollup that other components use carries untyped data: Node.defaults (map[string]any)."
+    },
+    "types.synonyms-ae866dd8d766": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "AssertedIdentity (httpapi), AssertionClaims (jwtauth) and Claims (principal) share most of their fields."
+    },
+    "types.synonyms-0d8bb997c1b5": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "ViewSectionCreate (apiwire) and SectionCreateInfo (httpapi) share most of their fields."
+    },
+    "types.synonyms-b30b3c640464": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "ViewEntity (apiwire) and SectionEntityData (httpapi) share most of their fields."
+    },
+    "types.synonyms-c442fd914fc6": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionField (apiwire) and SectionFieldData (httpapi) share most of their fields."
+    },
+    "types.synonyms-28d061843944": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewRow (apiwire) and SectionRowData (httpapi) share most of their fields."
+    },
+    "types.synonyms-f92bbf5a6b19": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewCell (apiwire) and SectionColumnData (httpapi) share most of their fields."
+    },
+    "types.synonyms-91ba11ae30d9": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewGroup (apiwire) and GroupData (httpapi) share most of their fields."
+    },
+    "concepts.state_flags-4e32fb905ad7": {
+      "state": "accepted",
+      "reason": "Debt: low value per finding.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionData in httpapi keeps its state in 3 boolean flags (IsGrouped, IsEmpty, HasContent)."
+    },
+    "boundaries.misplaced_file-3741cd868c30": {
+      "state": "accepted",
+      "reason": "Design: policyResolver is the dataentry adapter onto affordances, so its links point there; TKT-XI7IDBS adds one delegating method (PrimeFlowRuns).",
+      "at": "2026-11-11T08:00:00Z",
+      "title": "httpapi/affordances_policy.go in httpapi has most of its links to affordances (weighted links: 3.2 to affordances, 0.2 to httpapi)."
+    },
+    "types.synonyms-faa96ff9e22a": {
+      "state": "accepted",
+      "reason": "Debt: a real duplicate type; merge the two when the code is touched.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "FieldVerdicts (affordances) and FieldVerdicts (httpapi) share most of their fields."
+    },
+    "types.synonyms-4a16cf2d5302": {
+      "state": "accepted",
+      "reason": "Debt: a real duplicate type; merge the two when the code is touched.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "FieldWriteError (affordances) and AffordanceDenialError (httpapi) share most of their fields."
+    },
+    "types.synonyms-c52c273ceb32": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewAddInfo (apiwire) and SectionAddInfo (httpapi) share most of their fields."
+    },
+    "types.synonyms-7499259cdafa": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewLinkInfo (apiwire) and SectionLinkInfo (httpapi) share most of their fields."
+    },
+    "types.synonyms-5f6391fc76e8": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ViewSectionCreateTarget (apiwire) and SectionCreateTarget (httpapi) share most of their fields."
+    },
+    "types.synonyms-913fa00ed29e": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "Status (git) and GitStatusResponse (httpapi) share most of their fields."
+    },
+    "types.fields-e9a00ebe96c3": {
+      "state": "accepted",
+      "reason": "Debt: wide types capped by plimsoll; decomposition tracked in TKT-N0IKN9.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "internal/httpapi.App has 88 fields."
+    },
+    "boundaries.misplaced_file-2b39e868582c": {
+      "state": "accepted",
+      "reason": "Debt: move candidate for later.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "httpapi/channels_wire.go in httpapi has most of its links to realtime (weighted links: 3.5 to realtime, 0.5 to httpapi)."
+    },
+    "types.fields-c16daeaebb83": {
+      "state": "accepted",
+      "reason": "Debt: wide types capped by plimsoll; decomposition tracked in TKT-N0IKN9.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "internal/httpapi.SectionData has 25 fields."
+    },
+    "security.zone_dependency-e71caf1ef278": {
+      "state": "accepted",
+      "reason": "Design: httpapi uses store directly; reads are gated by the visibility wrappers set up at wiring (DEC-ZBI39P).",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "httpapi (internet) depends on store (restricted), past the internal zone."
+    },
+    "types.synonyms-2886b606a93a": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "MessageView (realtime) and Message (apiwire) share most of their fields."
+    },
+    "types.synonyms-7b51cb7a50a5": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "SessionView (realtime) and ChannelSession (apiwire) share most of their fields."
+    },
+    "types.synonyms-35eadd912275": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "ChannelView (realtime) and Channel (apiwire) share most of their fields."
+    },
+    "types.synonyms-5840933eaee6": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "ConversionPreview (entitymanager) and ConversionPreview (apiwire) share most of their fields."
+    },
+    "types.synonyms-63b20001e984": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "InboxSession (realtime) and InboxSession (apiwire) share most of their fields."
+    },
+    "types.synonyms-d0720a8d9598": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-29T18:00:00Z",
+      "title": "BusyView (realtime) and BusyChannel (apiwire) share most of their fields."
+    },
+    "types.synonyms-09126f7ced6f": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "InboxChannel (realtime) and InboxChannel (apiwire) share most of their fields."
+    },
+    "types.synonyms-95a917782288": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "SessionReminderView (realtime) and ChannelSessionReminder (apiwire) share most of their fields."
+    },
+    "types.synonyms-01c9070faeb6": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "SessionTimerView (realtime) and ChannelSessionTimer (apiwire) share most of their fields."
+    },
+    "types.synonyms-ff7f9dc18406": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "RelationDef (metamodel) and RelationType (apiwire) share most of their fields."
+    },
+    "types.synonyms-090a6e6e3f13": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "EphemeralView (realtime) and EphemeralMessage (apiwire) share most of their fields."
+    },
+    "types.synonyms-f77d951cdc94": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "TypeChannels (realtime) and ChannelTypeList (apiwire) share most of their fields."
+    },
+    "types.synonyms-a1a773a8e9e4": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "InboxEntry (realtime) and InboxEntry (apiwire) share most of their fields."
+    },
+    "types.synonyms-aec704ee7bce": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "TransitionVerdict (transitions) and Transition (apiwire) share most of their fields."
+    },
+    "types.synonyms-e5ae60ad204f": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "Removal (channels), RemovedView (realtime) and MessageRemoval (apiwire) share most of their fields."
+    },
+    "types.synonyms-4ae853313b61": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "ActionView (realtime) and MessageAction (apiwire) share most of their fields."
+    },
+    "types.synonyms-9c27d703323e": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "SectionCreateInfo (httpapi) and ViewSectionCreate (apiwire) share most of their fields."
+    },
+    "types.synonyms-b4c48dbed7d2": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "PropertyDiff (conflict) and PropertyDiff (apiwire) share most of their fields."
+    },
+    "types.synonyms-4690ec704cf7": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "WorldDef (metamodel) and World (apiwire) share most of their fields."
+    },
+    "types.synonyms-2c4f063804bb": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "Addressed (channels), InboxMention (realtime) and InboxMention (apiwire) share most of their fields."
+    },
+    "types.synonyms-ceddb74d37fa": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "SectionEntityData (httpapi) and ViewEntity (apiwire) share most of their fields."
+    },
+    "types.synonyms-4c238406ef1e": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "HeadView (realtime) and ChannelHead (apiwire) share most of their fields."
+    },
+    "types.synonyms-97bc1bbde319": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "OutputResult (channels), OutputResultView (realtime) and ChannelMessageOutputResult (apiwire) share most of their fields."
+    },
+    "types.synonyms-c4f6cf1566d3": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ConversionOffer (entitymanager) and ConversionOffer (apiwire) share most of their fields."
+    },
+    "types.synonyms-e1f6182d0930": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "InboxView (realtime) and Inbox (apiwire) share most of their fields."
+    },
+    "types.synonyms-92228ee4ed8c": {
+      "state": "accepted",
+      "reason": "Design: ChannelPropertySchema is the wire form of realtime.PropertyDescription, as Message mirrors MessageView; Fields was added to both (TKT-GR1MXL5).",
+      "at": "2026-11-13T10:30:00Z",
+      "title": "PropertyDescription (realtime) and ChannelPropertySchema (apiwire) share most of their fields."
+    },
+    "types.synonyms-f070c8188ba8": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "ChannelTypeView (realtime) and ChannelTypeSchema (apiwire) share most of their fields."
+    },
+    "types.synonyms-a25d6a5bac58": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "CopyOffer (entitymanager) and CopyOffer (apiwire) share most of their fields."
+    },
+    "types.synonyms-ff5ea50a6662": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "MessageTypeDescription (realtime) and ChannelMessageTypeSchema (apiwire) share most of their fields."
+    },
+    "types.synonyms-21fc6bd1f667": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionFieldData (httpapi) and SectionField (apiwire) share most of their fields."
+    },
+    "types.synonyms-71125be56023": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "TaskItemOffer (entitymanager) and TaskItemConversionOffer (apiwire) share most of their fields."
+    },
+    "types.synonyms-a92c82acbcd8": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "Affordances (realtime) and ChannelActions (apiwire) share most of their fields."
+    },
+    "types.synonyms-a4f5d2da1951": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionRowData (httpapi) and ViewRow (apiwire) share most of their fields."
+    },
+    "types.synonyms-8e632f854d18": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionColumnData (httpapi) and ViewCell (apiwire) share most of their fields."
+    },
+    "types.synonyms-2d829b94ac04": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SessionTransitionView (realtime) and ChannelSessionTransition (apiwire) share most of their fields."
+    },
+    "types.synonyms-4307b5cf13a4": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, realtimecfg) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-29T15:00:00Z",
+      "title": "ChoicesDescription (realtime), Choices (realtimecfg) and ChannelChoicesSchema (apiwire) share most of their fields."
+    },
+    "types.synonyms-a2f67e5d28cf": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "InboxUnread (realtime) and InboxUnread (apiwire) share most of their fields."
+    },
+    "types.synonyms-fa7506152399": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "Template (templating) and Template (apiwire) share most of their fields."
+    },
+    "types.synonyms-c2ec06026c01": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "GroupData (httpapi) and ViewGroup (apiwire) share most of their fields."
+    },
+    "types.synonyms-be2e75c97bc0": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T15:00:00Z",
+      "title": "InboxSummary (realtime) and InboxSummary (apiwire) share most of their fields."
+    },
+    "types.synonyms-4a43fe99d05a": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SessionStateDescription (realtime) and ChannelSessionStateSchema (apiwire) share most of their fields."
+    },
+    "types.synonyms-94752f446d78": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "AuthorView (realtime) and ChannelAuthor (apiwire) share most of their fields."
+    },
+    "types.synonyms-b8b06302a6b2": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs mirror domain types on purpose, as the rule against leaking storage types asks. apiwire.MessageFile is the HTTP shape of channels.File.",
+      "at": "2026-11-11T09:00:00Z",
+      "title": "File (channels) and MessageFile (apiwire) share most of their fields."
+    },
+    "types.synonyms-f74e3d124962": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionAddInfo (httpapi) and ViewAddInfo (apiwire) share most of their fields."
+    },
+    "types.synonyms-6a8ae46f170a": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionCreateTarget (httpapi) and ViewSectionCreateTarget (apiwire) share most of their fields."
+    },
+    "types.synonyms-e36c34ce9c19": {
+      "state": "accepted",
+      "reason": "Design: wire DTOs (apiwire, realtime, channels) mirror domain types on purpose, as the rule against leaking storage types asks.",
+      "at": "2026-10-28T13:29:07Z",
+      "title": "SectionLinkInfo (httpapi) and ViewLinkInfo (apiwire) share most of their fields."
+    },
+    "boundaries.misplaced_file-06636893269e": {
+      "state": "accepted",
+      "reason": "By design: tenantcmd.go is the operator command edge for the tenant subcommand; the work lives in tenant, so most links point there.",
+      "at": "2026-12-01T11:00:00Z",
+      "title": "relaserver/tenantcmd.go in relaserver has most of its links to tenant (weighted links: 3.0 to tenant, 0.1 to relaserver)."
+    },
+    "boundaries.unrelated_parts-4711bab46927": {
+      "state": "accepted",
+      "reason": "Debt: split candidate for later (carried over from cmdServer).",
+      "at": "2026-12-01T11:00:00Z",
+      "title": "relaserver holds 2 groups of files that neither refer to each other."
+    },
+    "concepts.data_clump-9e5128e51057": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields action, calendar, collapsed, dashboard, document, … and sort appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-4d69850e1ada": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-GCDCD17 added grids to both, which grew the shared fields.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
+    },
+    "types.fields-7da9445a7def": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "internal/apiwire/v1.Config has 25 fields."
+    },
+    "concepts.string_enum-ae4fab77e193": {
+      "state": "accepted",
+      "reason": "Debt: repeated string values; type them when the code is touched. Surfaced under this id on TKT-GCDCD17, which does not touch these sites.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "to_lower_case takes 4 string values in 2 components (utils, frontend): 'layer', 'img', 'svg', 'foreignobject'."
+    },
+    "types.fields-6297a7361354": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids. Moved to pkg/apiwire by TKT-6VRU16Q.",
+      "at": "2026-11-30T17:30:00Z",
+      "title": "pkg/apiwire/v1.Config has 25 fields."
     }
   },
   "labels": {},
@@ -2962,9 +3394,9 @@
       "weight.profile": 49,
       "weight.structure": 859,
       "weight.layers": 0,
-      "weight.vocabulary": 872,
-      "weight.types": 4020,
-      "weight.concepts": 7206,
+      "weight.vocabulary": 873,
+      "weight.types": 4044,
+      "weight.concepts": 7236,
       "weight.boundaries": 1435,
       "weight.data": 1298,
       "weight.security": 2064,
@@ -2976,6 +3408,32 @@
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
     "log": [
+      {
+        "at": "2026-11-30T23:30:00Z",
+        "change": "loosen",
+        "reason": "TKT-YW5N8WQ: dataentry now serves /api/v1/_config and builds its v1 wire types, so apiwire gains a user and its existing accepted concepts findings weigh more; no new finding",
+        "metrics": {
+          "weight.concepts": [
+            7220,
+            7235
+          ]
+        }
+      },
+      {
+        "at": "2026-11-30T17:30:00Z",
+        "change": "loosen",
+        "reason": "TKT-IWE50Q0: the new dataentry component adds one to the weight of each existing accepted concepts and vocabulary finding; no new finding",
+        "metrics": {
+          "weight.vocabulary": [
+            872,
+            873
+          ],
+          "weight.concepts": [
+            7206,
+            7220
+          ]
+        }
+      },
       {
         "at": "2026-11-17T00:00:00Z",
         "change": "loosen",
@@ -3398,6 +3856,50 @@
           "propagation_cost": [
             9.2,
             9.3
+          ]
+        }
+      },
+      {
+        "at": "2026-11-30T17:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-GCDCD17: the grids key makes the apiwire Config type 25 fields; it mirrors data-entry.yaml on purpose. weight.structure and weight.security keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4020,
+            4021
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T06:00:00Z",
+        "change": "loosen",
+        "reason": "Merge of develop: its accepted apiwire/realtime synonym findings add 15 to weight.types. No new findings. Other metrics keep the traced values.",
+        "metrics": {
+          "weight.types": [
+            4021,
+            4036
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T18:00:00Z",
+        "change": "loosen",
+        "reason": "Merge of develop: develop's accepted apiwire/realtime synonym findings plus this branch's config split add 8 to weight.types. No new findings.",
+        "metrics": {
+          "weight.types": [
+            4036,
+            4044
+          ]
+        }
+      },
+      {
+        "at": "2026-12-01T12:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-U0M2FS1: RowOp.Values (map[string]any) adds a fifth entity type to the accepted concepts.untyped_bag-bded4dfb5394; no new finding. Row op values are cells of a schema-declared rows property, typed by the schema rather than in Go.",
+        "metrics": {
+          "weight.concepts": [
+            7235,
+            7236
           ]
         }
       }

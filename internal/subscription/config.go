@@ -258,7 +258,7 @@ func (s Subscription) validateRefs() []string {
 	var errs []string
 	bodyHasBlock := false
 	s.Templates(func(path, tmpl string) {
-		for _, ref := range templateRefs(tmpl) {
+		for _, ref := range ingestspec.TemplateRefs(tmpl) {
 			kind, known := refs[ref]
 			if !known {
 				errs = append(errs, fmt.Sprintf("%s uses unknown reference {{%s}}", path, ref))
@@ -289,25 +289,6 @@ func (s Subscription) validateRefs() []string {
 			"append_section; feed headings could forge the section")
 	}
 	return errs
-}
-
-// templateRefs returns the trimmed references in tmpl, in the same way
-// ingest.Interpolate finds them.
-func templateRefs(tmpl string) []string {
-	var out []string
-	rest := tmpl
-	for {
-		_, after, found := strings.Cut(rest, "{{")
-		if !found {
-			return out
-		}
-		ref, remainder, closed := strings.Cut(after, "}}")
-		if !closed {
-			return out
-		}
-		out = append(out, strings.TrimSpace(ref))
-		rest = remainder
-	}
 }
 
 func isRef(ref string) bool {

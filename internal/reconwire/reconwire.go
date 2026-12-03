@@ -1,6 +1,6 @@
 // Package reconwire is the wire format of POST /api/v1/_reconcile
 // (FEAT-CMVZQFI): the request a peer sends and the answer it gets. The
-// server handler in dataentry and the client in reconclient share it, so a
+// server handler in httpapi and the client in reconclient share it, so a
 // client needs only the reconcile protocol, not the data-entry API contract
 // in apiwire. Problems are RFC 9457 bodies like every other API error.
 package reconwire

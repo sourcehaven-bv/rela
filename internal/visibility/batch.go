@@ -141,7 +141,8 @@ func (r *Resolver) ResolveIDsErr(ctx context.Context, w World, ids []string) (ma
 // ResolveIDsStrict is [Resolver.ResolveIDsErr] that also returns a gate
 // error, so a caller can answer any fault as a failed request instead of
 // reading the type's ids as unserved. As with [Resolver.ReadableTypes], the
-// caller must not answer per id: a fault then tells no id from another.
+// caller must not answer per id. A failed header read then tells no id from
+// another. A gate error can only occur for an id the header read found.
 func (r *Resolver) ResolveIDsStrict(
 	ctx context.Context, w World, ids []string,
 ) (map[string]store.EntityHeader, error) {
@@ -184,9 +185,10 @@ func (r *Resolver) resolveIDs(
 // cost, but serves, primes and redacts nothing.
 //
 // Unlike [Resolver.ResolveHeaders], a failed header read or a gate error is
-// returned, and the result is nil. That is safe where the caller answers
-// every fault as a failed request (a 500, not a per-id answer), which then
-// says nothing about which id exists.
+// returned, and the result is nil. The caller must answer every fault as a
+// failed request (a 500, not a per-id answer). A failed header read then says
+// nothing about which id exists. A gate error runs only for stored ids, so it
+// can only occur when at least one id exists.
 func (r *Resolver) ReadableTypes(ctx context.Context, ids []string) (map[string]string, error) {
 	faces, err := r.scanHeaders(ctx, distinctIDs(ids), func(_ string, err error) error { return err })
 	if err != nil {

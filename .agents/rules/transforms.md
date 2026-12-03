@@ -3,8 +3,8 @@ paths:
   - "internal/transform/**"
   - "internal/cmdexec/**"
   - "internal/attachment/**"
-  - "internal/dataentry/export*.go"
-  - "internal/dataentry/document.go"
+  - "internal/httpapi/export*.go"
+  - "internal/httpapi/document.go"
   - "internal/cli/render.go"
 ---
 
@@ -17,15 +17,15 @@ array, no shell, temp-file `{in}`/`{out}`, timeout, output cap — the same
 security-reviewed exec pattern `internal/attachment` uses). Rules for new code:
 
 - **Export is downstream of an already-authorized view, never a new
-  capability.** Entity/list export in `internal/dataentry` routes through the
+  capability.** Entity/list export in `internal/httpapi` routes through the
   SAME ACL read path as the view (`visibleReader.getVisible` /
   `scopedSortedEntities`); a request may only choose a registered transform
   _name_, never a command/flag/path.
-- **The list-table renderer lives in `internal/dataentry`, not
+- **The list-table renderer lives in `internal/httpapi`, not
   `internal/transform`** — it needs the ACL neighbor-visibility gate
   (`visibleRelationIDs`) so hidden neighbor titles never leak into an export.
-  `internal/transform` must NOT import `internal/dataentry`; the built-in
-  single-entity renderer lives in `transform`, and `dataentry` supplies the list
+  `internal/transform` must NOT import `internal/httpapi`; the built-in
+  single-entity renderer lives in `transform`, and `httpapi` supplies the list
   renderer as a `transform.Renderer`.
 - **The per-type render override (`views.<type>.export_render`) renders through
   `documentService.RenderMarkdown`** — the same Lua document machinery, reached

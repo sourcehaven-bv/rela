@@ -989,7 +989,7 @@ silently deny) both lose information:
   problem; the operator wastes time tweaking the policy.
 
 The panic surfaces the bug at the call site, where it can be fixed,
-on the first request that hits it. The dataentry call sites are
+on the first request that hits it. The httpapi call sites are
 exhaustively tested for Subject population so this never reaches
 production traffic.
 
@@ -1399,8 +1399,10 @@ PostgreSQL every roll-up statement runs with a 5 second `statement_timeout`.
 On SQLite one roll-up call stops after 5 seconds; a call computes the
 roll-up for up to 1,000 rows. When a timeout fires, the roll-up has no
 value for any row in that statement or call. A list or a count whose
-condition holds a roll-up runs under the same timeout. When it fires, the
-request fails with an error and returns no rows.
+condition holds a roll-up runs under the same timeout. When the store
+answers the condition and the timeout fires, the request fails with an
+error and returns no rows. When the condition is evaluated in Go, the rows
+without a value do not match: the request succeeds and leaves them out.
 
 Edges are read before they are gated, so the number of hidden rows near a
 row the reader can see affects how long the request takes, and whether a
@@ -1415,7 +1417,7 @@ so a gate that read it would be circular.
 
 The search view runs through `search.VisibleSearcher` — a seam that
 executes a free-text query restricted to a per-type visibility scope.
-The dataentry layer resolves the principal's `ReadQuery` verdict for
+The httpapi layer resolves the principal's `ReadQuery` verdict for
 every schema type into a scope map; the searcher guarantees no hit
 outside that scope is ever yielded. The conformance suite
 (`storetest.RunVisibleSearchTests`) pins the contract for every
@@ -1787,7 +1789,8 @@ which row is written:
   output on the same entity is stored with the elevated update and is not
   checked against `elevated_updates:`. A trigger's `script` output the
   write starts runs with the caller's normal access, or as `run_as` for a
-  background script. A trigger's `create` and `relate` outputs are not
+  background script, unless the trigger's script sets its own
+  `allow_acl_bypass`. The action's elevation does not carry over to it. A trigger's `create` and `relate` outputs are not
   checked against the caller's role grants; only the refusal of managed
   types and relations still applies.
 
@@ -2076,8 +2079,8 @@ take them.
   log never records request bodies.
 - **Scripts and agents may call the lease routes without a browser origin.**
   `/api/v1/_leases` (renew, release, list) is exempt from the same-origin
-  check for a request with no cookie, no `Origin` and no `Sec-Fetch-*`
-  header, as the data routes and the claim route are. A cross-site page
+  check for a request with no cookie, no `Origin`, no `Referer` and no
+  `Sec-Fetch-Site` header, as the data routes and the claim route are. A cross-site page
   gains nothing from it: renew and release act only on the lease named by
   the secret lease id in the body, and the list returns only the caller's
   own leases, which a cross-site page cannot read. A request with a cookie

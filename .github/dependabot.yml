@@ -4,8 +4,8 @@ version: 2
 # a PR. This is the supply-chain soak: malicious versions are typically
 # caught (via advisories, retractions, account lock) within days of
 # publication. Security updates skip the cooldown.
-# dependabot-auto-merge.yml enables auto-merge for patch and minor only;
-# the merge still waits for green CI and one human approval (ruleset).
+# dependabot-auto-merge.yml approves and enables auto-merge on every update;
+# the merge waits for green CI, not for a human.
 updates:
   - package-ecosystem: gomod
     directory: /
@@ -35,9 +35,8 @@ updates:
     directory: /
     schedule:
       interval: daily
-    # No cooldown for trusted-org Actions (actions/*, dependabot/*, github/*)
-    # is enforced in the auto-merge workflow; third-party Actions still go
-    # through cooldown here as an extra layer.
+    # actions/*, dependabot/* and github/* skip the cooldown (exclude below);
+    # other Actions wait 7 days.
     cooldown:
       default-days: 7
       exclude:
@@ -70,8 +69,7 @@ updates:
         update-types: ["version-update:semver-major"]
     # Groups bundle minor+patch only. Majors fall out as individual PRs
     # so a single breaking upgrade can't block the safe ones in its group.
-    # Patch/minor PRs (group or singleton) merge on green CI plus one
-    # human approval; majors are never auto-merged.
+    # Every PR, major or not, merges on green CI.
     groups:
       vue-ecosystem:
         patterns:

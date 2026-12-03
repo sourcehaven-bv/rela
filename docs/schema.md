@@ -1135,6 +1135,22 @@ total_grams:
   rollup: { rows: ingredients, sum: grams }
 ```
 
+A sum over rows can weigh each row. `times` names one row field, or a list of
+up to three, that each row's sum field is multiplied by before the rows are
+added up. `scale` names a stored `integer` or `decimal` property of the same
+entity that the total is multiplied by. A row that lacks the sum field or a
+`times` field does not count. Without a `scale` value the roll-up has no
+value. The roll-up is `decimal` when any of these fields is `decimal`, and
+`integer` otherwise. Decimals multiply exactly. An `integer` total too large
+for a 64-bit integer has no value. The reader must also be able to see the
+`scale` property.
+
+```yaml
+cost:
+  type: decimal
+  rollup: { rows: ingredients, sum: price, times: quantity, scale: servings }
+```
+
 **Over the body's tasks.** A roll-up can count the task lines in the entity's
 own markdown body. `body_tasks` names the count: `done`, `open` or `total`.
 The property must be `integer`, and `body_tasks` cannot be combined with any
@@ -1242,7 +1258,10 @@ that would hold more than 50,000 rows the reader may read, or read more than
 entity. A roll-up statement on PostgreSQL, and a roll-up call on SQLite,
 also stops after 5 seconds. The timeout covers every entity in that
 statement or call, so the roll-up then has no value for any of them. A list
-or count that filters on a roll-up fails with an error instead. See the
+or count whose filter the store answers fails with an error instead. In any
+other list or count, the rows without a value do not match a condition on
+the roll-up and are left out. A URL filter for an empty value
+(`filter[<rollup>]=`) is the exception: it keeps those rows. See the
 access guide for what these bounds reveal.
 
 **Earlier siblings (`siblings_before:`).** A `siblings_before:` roll-up looks
@@ -1408,7 +1427,7 @@ entities:
 - `rows.max` is the most rows the value may hold, from 1 to 1000.
 - `rows.fields` declares 1 to 50 fields. A field follows the record field
   rules: a scalar type or an enum, not a list, file, computed or roll-up. The
-  field name `key` is reserved.
+  field name `key` is reserved for the row key.
 - A rows property takes only `label`, `description`, `required` and `rows`.
   It is only valid on entity types, not on relations.
 
@@ -1426,12 +1445,100 @@ A finding about one row carries a JSON pointer to it in the error `source`
 or warning `path`: `/properties/lines/1` for the second row, and
 `/properties/lines/1/unit` for one of its cells. The index starts at 0.
 
+#### Row keys and row operations
+
+Each row can carry a `key`: 1 to 64 letters, digits, `-` or `_`, unique within
+the value. A write that changes a rows value gives every row without a key a
+new one, so a row keeps its key when other rows are added, moved or removed. A
+value that a write leaves unchanged keeps its rows as stored. A bad or repeated
+key is refused like any other structure error.
+
+A `PATCH` can change single rows instead of sending the whole list. Name the
+property under `rows` and give a list of operations, applied in order:
+
+```json
+{"rows": {"lines": [
+  {"op": "insert", "values": {"item": "flour", "qty": 200}},
+  {"op": "insert", "key": "eggs", "before": "r4k2...", "values": {"item": "egg"}},
+  {"op": "update", "key": "eggs", "values": {"qty": 2, "unit": null}},
+  {"op": "remove", "key": "r7m1..."}
+]}}
+```
+
+- `insert` adds a row at the end, or before the row keyed `before`. `key` is
+  optional.
+- `update` changes the named cells of the row keyed `key`; `null` clears a
+  cell. Other cells stay as they are.
+- `remove` drops the row keyed `key`.
+- `values` never names `key`. A property named under `rows` cannot also be
+  set or unset in the same request.
+
+The operations apply to the value stored when the write lands, so two people
+who change different rows at the same time both keep their change. Two updates
+of the same row keep the last value of each cell. An operation on a key that
+no row has, for example one another writer just removed, is refused with
+`422 invalid_row_op`; read the entity again and retry. Add `If-Match` to
+refuse the write when anything changed since you read it. The result must
+still pass every rule above, including `max`.
+
 The data-entry app edits rows as a table. Each cell uses the input of its
 field type. You can add a row up to `max`, remove a row and move a row up or
 down; the form saves the whole list. A finding shows at its row. Rows cannot
 be filtered, sorted,
 grouped or searched, and cannot be set by an import map, a sync connector or
 an LLM action. Lowering `max` or removing a field needs a data migration.
+
+#### Reference fields (`refs`)
+
+A row field can point to another entity. Declare the field as a `string` and
+name a relation type for it in `rows.refs`:
+
+```yaml
+relations:
+  uses:
+    from: [recipe]
+    to: [ingredient]
+
+entities:
+  recipe:
+    properties:
+      ingredients:
+        type: rows
+        rows:
+          max: 50
+          fields:
+            item: { type: string }
+            grams: { type: decimal, scale: 1 }
+          refs:
+            item: uses
+```
+
+A cell of a ref field holds the id of the entity it points to. For every
+distinct id in the property, rela keeps one `uses` relation from the recipe
+to that entity. Trace, `related(...)`, backlinks and roll-ups follow these
+relations like any other.
+
+- The relation must lead from the owner type to exactly one entity type. It
+  must be a plain edge: not symmetric, owning, scoped (`within`), content
+  scoped, orderable, and without an inverse or properties.
+- Only one rows property may name a relation type. Several fields of that
+  property may name the same one.
+- When a write adds an id, the id must name an entity of the target type that
+  you can read. A missing id and an id you cannot read give the same error.
+  You also need permission to create the relation.
+- A write that removes the last cell holding an id deletes its relation. A
+  write that leaves a cell unchanged does not touch its relation, so you can
+  still unlink or delete a referenced entity by hand. The cell then keeps the
+  old id.
+- The relations are written after the entity. If a relation write fails, the
+  entity is saved and the failure is reported. Saving the cell again does not
+  repair it, because the stored value already holds the id. Clear the cell,
+  save, and fill it in again, or fix the relation by hand.
+- A reader who cannot read one of the referenced entities sees the whole
+  property as redacted. Search never shows a rows property with refs.
+- You cannot change such a property while it holds an id of an entity you
+  cannot read.
+- A batch create cannot reference an entity created in the same batch.
 
 ### Integer ranges (`min` and `max`)
 

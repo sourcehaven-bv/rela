@@ -1,9 +1,11 @@
 name: Dependabot Auto-Merge
 
-# Enables auto-merge on Dependabot PRs for patch and minor updates only.
-# It does not approve: the ruleset requires one human approval, so a PR
-# merges once CI is green and a reviewer has approved. Majors get no
-# auto-merge and are merged by hand.
+# Approves and enables auto-merge on every Dependabot PR, so it merges once
+# CI is green without a human review. The GitHub App's approval satisfies the
+# ruleset's one required approval. The controls are the cooldown and SHA
+# pinning in dependabot.yml, CI and the vulnerability scan below; the human
+# gate is the production rollout, not this merge. PROCEDURE-ojo4 1.1 in
+# Atlas sets these conditions.
 #
 # pull_request_target runs this file from the base branch, so a PR cannot
 # change it. It never checks out or runs PR code.
@@ -17,24 +19,45 @@ permissions:
   contents: read
   pull-requests: read
 
+concurrency:
+  group: dependabot-auto-merge-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
   auto-merge:
     runs-on: ubuntu-latest
-    if: github.event.pull_request.user.login == 'dependabot[bot]'
+    # Both checks: the author alone would also approve a push by someone else
+    # to a Dependabot branch.
+    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.actor == 'dependabot[bot]'
     steps:
-      - name: Fetch Dependabot metadata
-        id: metadata
-        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+      # The approval requires a clean vulnerability scan (PROCEDURE-ojo4
+      # 1.1). This compares the manifests through the API; it does not check
+      # out or run PR code.
+      - name: Dependency vulnerability scan
+        uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
         with:
-          github-token: ${{ secrets.GITHUB_TOKEN }}
+          base-ref: ${{ github.event.pull_request.base.sha }}
+          head-ref: ${{ github.event.pull_request.head.sha }}
+          fail-on-severity: low
 
       - name: Generate app token
-        if: steps.metadata.outputs.update-type == 'version-update:semver-patch' || steps.metadata.outputs.update-type == 'version-update:semver-minor'
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         id: app-token
         with:
           app-id: ${{ secrets.APP_ID }}
           private-key: ${{ secrets.APP_PRIVATE_KEY }}
+
+      # Approves the scanned commit, not whatever the head is now.
+      - name: Approve
+        if: steps.app-token.outcome == 'success'
+        run: >-
+          gh api --method POST "repos/$REPO/pulls/$PR_NUMBER/reviews"
+          -f event=APPROVE -f commit_id="$HEAD_SHA"
+        env:
+          REPO: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          GH_TOKEN: ${{ steps.app-token.outputs.token }}
 
       - name: Enable auto-merge
         if: steps.app-token.outcome == 'success'

@@ -15,7 +15,7 @@
 //   - lua.Cache: an implementation detail of *script.Engine. Callers
 //     that need it ask the engine via [Services.ScriptEngine].
 //   - File watching: each domain owns its own watch story
-//     (fsstore self-watches; dataentry subscribes to data-entry.yaml).
+//     (fsstore self-watches; httpapi subscribes to data-entry.yaml).
 //     [Services] has no watcher methods.
 package appbuild
 
@@ -68,6 +68,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/internal/savehook"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/kvstate"
 	"github.com/Sourcehaven-BV/rela/internal/scopes"
@@ -477,7 +478,7 @@ func (s *Services) ACLPolicy() *acl.Policy { return s.aclPolicy }
 func (s *Services) ACLDeclarative() *acl.Declarative { return s.aclDeclarative }
 
 // Audit returns the audit sink wired into entitymanager. Exposed so
-// dataentry handlers can emit `denied-write` rows for short-circuit
+// httpapi handlers can emit `denied-write` rows for short-circuit
 // rejections (affordance gates) that never reach the manager.
 func (s *Services) Audit() audit.Audit { return s.audit }
 
@@ -834,7 +835,7 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 // SCOPE: field redaction covers entity properties only. Relation meta is NOT
 // redacted here — [gatedGraphReader.GetRelation] returns the raw edge once both
 // endpoints pass the row gate, and relation-level
-// `visible:` grants (acl.RelationGrant.Visible, honored on the dataentry wire
+// `visible:` grants (acl.RelationGrant.Visible, honored on the httpapi wire
 // via affordances.RelationFieldVerdicts) are not consulted. Relations are gated
 // at the ROW level on both endpoints; their properties are not. Do not read the
 // paragraph above as covering them. Tracked as TKT-0RBFN0 (IB-review #1 on
@@ -1178,17 +1179,9 @@ func (g gatedGraphReader) CountRelations(ctx context.Context, q store.RelationQu
 // poking at unexported fields. Production callers go through [New] /
 // [Discover] instead.
 //
-// Every field is required. [NewFromCollaborators] validates them. The
-// production wiring builds a Services from a real filesystem, real
-// metamodel, real entity manager, etc.; test fixtures supply
-// in-memory equivalents (see `appbuildtest`). There is no production
-// code path that runs without a complete Services — making any of
-// these optional would force every downstream consumer to nil-check
-// what it depends on.
-//
-// The one nuance: SearchCloser may be nil when the search backend
-// does not own a closable resource (the error-Searcher placeholder
-// has nothing to close).
+// The fields from FS to Searcher and from EntityManager to Audit are
+// required, and [NewFromCollaborators] rejects a nil one. The other
+// fields are optional; each states its own Nil contract.
 type Collaborators struct {
 	FS       storage.FS
 	Paths    *project.Context
@@ -1215,14 +1208,15 @@ type Collaborators struct {
 	// the affordance resolver path then composes against the same
 	// resolver the write path uses (RR-FGJR). When nil — typical when
 	// ACL is [acl.NopACL] or [acl.ReadOnlyACL] —
-	// [Services.ACLDeclarative] returns nil and the dataentry
+	// [Services.ACLDeclarative] returns nil and the httpapi
 	// resolver selector falls through to [NopFieldVerdictResolver].
 	//
 	// If you set Declarative, ACL must reference the same value
 	// (typically ACL == Declarative). The constructor enforces this.
 	Declarative *acl.Declarative
 
-	// SearchCloser may be nil — see type doc.
+	// SearchCloser closes the search backend.
+	// Nil: accepted; the backend owns no closable resource.
 	SearchCloser io.Closer
 
 	// Comments is the commentary service [Services.Comments] returns.
@@ -2315,6 +2309,8 @@ type SharedBase struct {
 	// triggers are the flows.yaml `triggers:` rules, nil when it declares none.
 	// Decoded here so an invalid rule fails the boot.
 	triggers []triggers.Rule
+	// hooks are the flows.yaml `hooks:`, nil when it declares none.
+	hooks *savehook.Set
 	// flowsPolicy is the acl.yaml policy flows compiled against (see
 	// [flowConfigPolicy]). The engine compiles older run versions against
 	// it too. Nil when the project has no acl.yaml.
@@ -2571,7 +2567,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	if err != nil {
 		return nil, err
 	}
-	triggerRules, err := triggers.Parse(flowsData, meta)
+	triggerRules, hooks, err := loadTriggersAndHooks(flowsData, meta, aclPolicy, cfg.projectFiles())
 	if err != nil {
 		return nil, err
 	}
@@ -2591,7 +2587,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	// data-entry wiring means every entry point pays the check, so `rela
 	// validate` cannot report clean on a schema rela-server would refuse.
 	//
-	// The result is discarded — dataentry compiles its own, from a metamodel
+	// The result is discarded — httpapi compiles its own, from a metamodel
 	// that reloads at runtime (see appbuild.QueryScopes). This call is the
 	// gate, not the supply.
 	compiledScopes, err := scopes.Compile(meta)
@@ -2633,7 +2629,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	return &SharedBase{
 		cfg: cfg, opts: o, acl: resolvedACL, aclPolicy: aclPolicy,
 		meta: meta, worlds: compiledWorlds, conns: conns, realtime: rt, flows: flows, flowsPolicy: flowsPolicy,
-		triggers: triggerRules, validationMode: mode, channelFiles: &channelFileRunners{},
+		triggers: triggerRules, hooks: hooks, validationMode: mode, channelFiles: &channelFileRunners{},
 	}, nil
 }
 
@@ -2834,6 +2830,7 @@ func buildEntityManager(
 			RenameGuard: flowRenameGuardFor(st, guard.flowRuns),
 			CreateHook:  guard.flowStarts.hook(),
 			UpdateHook:  guard.flowEvents.hook(),
+			Save:        saveHooksFor(base.hooks),
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),

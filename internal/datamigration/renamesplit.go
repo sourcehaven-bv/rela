@@ -111,9 +111,9 @@ func (s *renameEntityTypeStep) validateFilter(from metamodel.ShapeProjection) er
 	return nil
 }
 
-// validateWhereProperty checks one where: key against the from-schema only:
-// the step reads the names rows carry before the file runs, so a property an
-// earlier rename_property in this file renamed goes by its old name.
+// validateWhereProperty checks one where: key against the from-schema only.
+// validateSplits refuses any step that may change that property before the
+// step, so the names and values it checks are the ones it reads.
 func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, vals []string) error {
 	ps, ok := from.Entities[typ].Properties[prop]
 	if !ok {
@@ -156,22 +156,31 @@ func validateWhereProperty(from metamodel.ShapeProjection, typ, prop string, val
 }
 
 // validateSplits checks the rename_entity_type steps of one file as a set and
-// marks the steps that take part in a split.
-//
-// Two orders are refused. A filtered rename of X after an unfiltered one can
-// match nothing, because the unfiltered step already moved every row. And a
-// filtered rename of X that no unfiltered rename of X follows leaves the rest
-// at X; when the to-schema no longer declares X, that rest is orphaned data,
-// which the GC sweep deletes after its grace period. A drop_entities does not
-// count as the closing step: a filter that selects too little would then
-// delete the rest at once, with no grace period.
+// marks the steps that take part in a split. It refuses four orders:
+//   - a filtered rename of X after an unfiltered one, which matches nothing;
+//   - a filtered rename of X with no unfiltered rename of X after it, when the
+//     to-schema drops X, because GC would delete the rest (drop_entities does
+//     not close a split: it would delete the rest at once);
+//   - a where: after a step that may change that property or the rows of
+//     that type (see changedKeys), because the dry run selects on the old
+//     values and apply on the changed ones;
+//   - a rename_relation_type after a split (see checkEdges).
 func validateSplits(name string, f *File) error {
 	unfilteredAt := map[string]int{}
 	split := map[string]bool{}
+	changedAt := map[string]int{}
 	for i, st := range f.Steps {
+		for _, key := range changedKeys(st) {
+			if _, seen := changedAt[key]; !seen {
+				changedAt[key] = i + 1
+			}
+		}
 		s, ok := st.(*renameEntityTypeStep)
 		if !ok {
 			continue
+		}
+		if err := checkWhereUnchanged(name, i+1, s, changedAt); err != nil {
+			return err
 		}
 		if !s.filtered() {
 			if _, seen := unfilteredAt[s.From]; !seen {
@@ -197,9 +206,80 @@ func validateSplits(name string, f *File) error {
 				"unfiltered `rename_entity_type: {from: %s, to: ...}`",
 			name, typ, typ)
 	}
-	for _, st := range f.Steps {
-		if s, ok := st.(*renameEntityTypeStep); ok && split[s.From] {
-			s.split = true
+	return markSplit(name, f, split)
+}
+
+// markSplit marks the split rename steps and refuses a rename_relation_type
+// after the first of them.
+func markSplit(name string, f *File, split map[string]bool) error {
+	splitAt := 0
+	for i, st := range f.Steps {
+		switch s := st.(type) {
+		case *renameEntityTypeStep:
+			if split[s.From] {
+				s.split = true
+				if splitAt == 0 {
+					splitAt = i + 1
+				}
+			}
+		case *renameRelationTypeStep:
+			if splitAt != 0 {
+				return fmt.Errorf(
+					"datamigration: %s: step %d (rename_relation_type) comes after step %d, which splits "+
+						"a type, so the split cannot check the relations of %q against the to-schema; put "+
+						"the rename_relation_type steps before the split",
+					name, i+1, splitAt, s.From)
+			}
+		}
+	}
+	return nil
+}
+
+// changedKeys names what a step may change, as "type.property" keys or
+// "type.*" for every property of a type. A dry run writes nothing, so a
+// later where: selecting on one of these would see other values than apply.
+func changedKeys(st Step) []string {
+	switch c := st.(type) {
+	case *renamePropertyStep:
+		return []string{c.Entity + "." + c.From, c.Entity + "." + c.To}
+	case *mapValuesStep:
+		return []string{c.Entity + "." + c.Property}
+	case *setDefaultStep:
+		return []string{c.Entity + "." + c.Property}
+	case *dropPropertyStep:
+		return []string{c.Entity + "." + c.Property}
+	case *convertStep:
+		return []string{c.Entity + "." + c.Property}
+	case *recomputeComputedStep:
+		return []string{c.Entity + ".*"}
+	case *luaStep:
+		return []string{c.Entity + ".*"}
+	case *renameEntityTypeStep:
+		if c.filtered() {
+			return nil
+		}
+		return []string{c.To + ".*"}
+	}
+	return nil
+}
+
+// checkWhereUnchanged refuses a where: on a property that changedAt records
+// as possibly changed by an earlier step.
+func checkWhereUnchanged(name string, step int, s *renameEntityTypeStep, changedAt map[string]int) error {
+	for _, prop := range slices.Sorted(maps.Keys(s.Where)) {
+		at, seen := changedAt[s.From+"."+prop]
+		if !seen {
+			at, seen = changedAt[s.From+".*"]
+		}
+		if !seen {
+			at, seen = changedAt["*.*"]
+		}
+		if seen {
+			return fmt.Errorf(
+				"datamigration: %s: step %d (rename_entity_type) selects on %s.%s, but step %d already "+
+					"changed that property, so apply would select other rows than the dry run; "+
+					"put the split first",
+				name, step, s.From, prop, at)
 		}
 	}
 	return nil
@@ -346,8 +426,9 @@ func canonicalScalar(v any) (string, bool) {
 //
 // Only the moved end is checked. The other end may still be waiting for a
 // later step of the split, at a type the to-schema no longer declares. An
-// edge whose type the to-schema does not declare is left to the step that
-// renames or drops that type.
+// edge whose type the to-schema does not declare is skipped; validateSplits
+// refuses a rename_relation_type after a split, so a later step cannot give
+// such an edge a type the to-schema checks.
 func (s *renameEntityTypeStep) checkEdges(ctx context.Context, st store.Store, selected []string) error {
 	moved := make(map[string]bool, len(selected))
 	for _, id := range selected {

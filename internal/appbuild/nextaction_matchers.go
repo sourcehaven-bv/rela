@@ -18,11 +18,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// nextActionMatcher adapts one compiled condition to the two seams dataentry
+// nextActionMatcher adapts one compiled condition to the two seams httpapi
 // declares: [nextaction.Matcher] (the authoritative per-candidate pass) and
-// dataentry.ConditionPrefilterer (the store-side pre-filter). appbuild cannot
-// name the latter — dataentry's tests import appbuild, so the edge would
-// cycle — which is why dataentry's own test suite asserts the adapter
+// httpapi.ConditionPrefilterer (the store-side pre-filter). appbuild cannot
+// name the latter — httpapi's tests import appbuild, so the edge would
+// cycle — which is why httpapi's own test suite asserts the adapter
 // satisfies it (TestNextAction_CurrentUserConditionEndToEnd).
 //
 // Neither method derives an identity. Both read the [predicatefns.QueryIdentity]
@@ -108,13 +108,13 @@ func (w nextActionMatcher) Prefilters(ctx context.Context, meta *metamodel.Metam
 
 // nextActionRequestScope stamps the query identity on ctx once per
 // next-action resolve. It is the ONE place the identity is derived for this
-// surface (dataentry.NextActionRequestScope).
+// surface (httpapi.NextActionRequestScope).
 //
 // A boundary-stamped identity already on ctx is honored — but when the
 // request also carries a principal, the two must AGREE. A stamp naming a
 // different user than the principal means two layers disagree about who is
 // calling, and silently preferring either would evaluate every condition for
-// the wrong person with no signal — the hazard dataentry's attachACLRequest
+// the wrong person with no signal — the hazard httpapi's attachACLRequest
 // refuses for an ACL request whose principal disagrees with ctx. That is
 // [nextaction.ErrIdentityConflict], a refusal of the whole request, distinct
 // from the per-source [nextaction.ErrIdentityRequired] an unauthenticated
@@ -173,17 +173,17 @@ func queryIdentityFor(ctx context.Context) (predicatefns.QueryIdentity, bool) {
 }
 
 // NextActionMatchers compiles the `condition:` of every next-action source,
-// adapting conditionlint's compiler to the seam internal/dataentry declares.
+// adapting conditionlint's compiler to the seam internal/httpapi declares.
 //
 // Lives at the composition root for the same reason the userstate backend
 // does: the condition/policy engine sits above the data-entry app, so
-// dataentry takes a seam and this bridges the two.
+// httpapi takes a seam and this bridges the two.
 //
 // Takes config + metamodel rather than returning a prebuilt lookup because
 // both reload at runtime — a lookup captured at boot would keep evaluating a
 // condition the operator has since edited.
 //
-// The second result is the per-request scope binder (dataentry.NextActionRequestScope):
+// The second result is the per-request scope binder (httpapi.NextActionRequestScope):
 // the handler applies it to the request ctx once, before resolving, and every
 // matcher then reads the identity it stamped. Returned alongside the lookup
 // because the two are one contract — matchers compiled here evaluate only

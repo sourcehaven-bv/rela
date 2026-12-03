@@ -10,14 +10,14 @@ paths:
   - "internal/queryplan/**"
   - "internal/config/**"
   - "internal/rootfs/**"
-  - "internal/dataentry/listpushdown.go"
-  - "internal/dataentry/settings_service.go"
-  - "internal/dataentry/logo_store.go"
-  - "internal/dataentry/palette_service.go"
+  - "internal/httpapi/listpushdown.go"
+  - "internal/httpapi/settings_service.go"
+  - "internal/httpapi/logo_store.go"
+  - "internal/httpapi/palette_service.go"
   - "internal/dataentryconfig/nextaction.go"
   - "internal/cli/db*.go"
   - "internal/cli/kong.go"
-  - "cmd/rela-server/main.go"
+  - "pkg/relaserver/main.go"
 ---
 
 # Storage backends

@@ -27,6 +27,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 )
@@ -178,14 +179,14 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("seed temp project: %w", serr)
 	}
 
-	app, err := dataentry.NewApp( //nolint:contextcheck // app construction is not request-scoped
+	app, err := httpapi.NewApp( //nolint:contextcheck // app construction is not request-scoped
 		svc.FS(), svc.Paths(), svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
 		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		dataentry.NopFieldVerdictResolver{},
+		httpapi.NopFieldVerdictResolver{},
 		svc.Audit(),
 		svc.State(),
 		// In-process render harness, no network listener: loopback-equivalent.
-		dataentry.UngatedCommandAuthorizer(),
+		httpapi.UngatedCommandAuthorizer(),
 		appbuild.CompiledWorlds(svc),
 	)
 	if err != nil {
@@ -198,7 +199,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	// temp App refuses every `?world=` as an undeclared world — correct for a
 	// deployment that never opted in, and exactly wrong for a screenshot of a
 	// world-scoped page, which is the thing a worlds manual most needs to show.
-	if err := dataentry.SetWorldNeighbors(app, svc.Store(), appbuild.RelationScopes(svc)); err != nil {
+	if err := httpapi.SetWorldNeighbors(app, svc.Store(), appbuild.RelationScopes(svc)); err != nil {
 		svc.Close()
 		scratchCleanup()
 		_ = os.RemoveAll(tmp)
@@ -206,7 +207,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	}
 
 	// Next-action wiring, on the same terms as cmd/rela-server (main.go).
-	// Both are composition-root duties the dataentry package deliberately
+	// Both are composition-root duties the httpapi package deliberately
 	// does not perform for itself, and BOTH are load-bearing here: without
 	// the user-state backend `/api/v1/_next_action` reports "not configured"
 	// and answers a null suggestion to every request, so a manual figure of
@@ -219,7 +220,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("wire next actions: %w", err)
 	}
 
-	if err := app.SetViewConditions(dataentry.AdaptViewConditions(appbuild.ViewConditions)); err != nil {
+	if err := app.SetViewConditions(httpapi.AdaptViewConditions(appbuild.ViewConditions)); err != nil {
 		svc.Close()
 		scratchCleanup()
 		_ = os.RemoveAll(tmp)
@@ -235,7 +236,7 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		dir: tmp, svc: svc, scratchCleanup: scratchCleanup,
 		assignee: assignee, byRole: roles, seeded: len(seed),
 	}
-	p.server = httptest.NewServer(app.NewRouter())
+	p.server = httptest.NewServer(app.NewRouter(httpapi.WithUI(dataentry.Builder())))
 	return p, nil
 }
 

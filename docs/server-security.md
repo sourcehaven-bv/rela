@@ -76,9 +76,12 @@ headers — the hallmark of a DNS rebinding attack — are rejected with `403`.
 
 ### 3. Origin allowlist on sensitive endpoints
 
-Every request to `/api/...` must carry an `Origin` header (or `Referer`
-fallback) matching the server's own origin. Requests from other origins are
-rejected with `403`.
+Every browser request to `/api/...` must carry an `Origin` header (or
+`Referer` fallback) matching the server's own origin. Requests from other
+origins are rejected with `403`. A non-browser client on a set of exempt
+paths may omit these headers; see
+[Calling the API from curl, scripts, or non-browser clients](#calling-the-api-from-curl-scripts-or-non-browser-clients)
+for the list.
 
 The check applies on **every** HTTP method, including `GET`. This is
 important: some endpoints (notably `/api/command/...`) are state-changing
@@ -88,12 +91,17 @@ attacks through.
 Static assets (`/static/`, the SPA shell) are exempt — they leak no project
 data and need to remain fetchable cross-origin in some setups.
 
-### 4. SSE endpoints are same-origin only
+### 4. SSE endpoints are same-origin for browsers
 
 `/api/events` and `/api/v1/_events` no longer reflect the request `Origin`
 back as `Access-Control-Allow-Origin` (which previously let any website
-subscribe to your live project events). They are protected by the same
-Origin allowlist as the rest of `/api`.
+subscribe to your live project events). A browser request to either path
+must pass the same Origin allowlist as the rest of `/api`.
+
+`/api/v1/_events` also admits a non-browser client that sends no `Origin`,
+no `Referer`, no cookie and no `Sec-Fetch-Site` header. See
+[Calling the API from curl, scripts, or non-browser clients](#calling-the-api-from-curl-scripts-or-non-browser-clients)
+for the full list of exempt paths.
 
 ### 5. Command output is downloaded by token, not by path
 
@@ -668,18 +676,23 @@ as cross-origin and rejects them with `403 forbidden` and reason
 attacker has set `Referrer-Policy: no-referrer` to strip both headers.
 
 A few paths are exempt for a client that is provably not a browser: one that
-sends no `Origin`, no cookie and no `Sec-Fetch-Site` header. Every current
+sends no `Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site`
+header. Every current
 browser sends `Sec-Fetch-Site`, and script cannot remove it. The exempt paths
 are the ones a command-line client needs:
 
 - the entity and relation routes, `/api/v1/{plural}/...`, including
   attachments;
 - `/api/v1/_schema` and `/api/v1/_openapi.json`;
+- the event stream `/api/v1/_events` and its live subscriptions, the
+  caller's account `/api/v1/_me`, the inbox `/api/v1/_inbox`, and running
+  an action at `/api/v1/_action/{id}`;
+- the batch create, records, leases and reconcile routes;
 - the calendar feeds, CalDAV and remote MCP.
 
-So `curl` and [restish](restish.md) work on those paths without extra
-headers. Every other `/api` path, such as `_config` or `_search`, still needs
-an allowed `Origin`:
+So `curl`, [restish](restish.md) and the `@sourcehaven-bv/rela-client` TypeScript package
+work on those paths without extra headers. Every other `/api` path, such as
+`_config` or `_search`, still needs an allowed `Origin`:
 
 ```sh
 curl -H 'Origin: http://localhost:8080' http://localhost:8080/api/v1/_config

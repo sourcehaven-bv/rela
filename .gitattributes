@@ -4,6 +4,7 @@
 # invalidating what they exist to prove.
 *.ics -text
 
-# Golden wire-parity recordings (internal/dataentry/testdata/golden) are compared
+# Golden wire-parity recordings (internal/httpapi/testdata/golden) are compared
 # byte for byte, and the feed recordings carry iCalendar CRLF line endings.
 *.golden -text
+internal/archguard/testdata/pkgapi/*.txt -text

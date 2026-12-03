@@ -1,0 +1,76 @@
+package httpapi
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"net/http"
+	"sync/atomic"
+)
+
+// editorBundle is the <rela-editor> Custom Element bundle and its stylesheet,
+// served at the reserved per-app paths _rela-editor.js / _rela-editor.css (see
+// apps.go and apps_handler.go). TKT-5F9V56. The web UI supplies the bytes
+// through [uihost.UI.EditorBundle]; an API-only router has none.
+//
+// The stylesheet is a file rather than inlined into the bundle: the app CSP
+// has no 'unsafe-inline', so a <style> element injected at runtime is blocked.
+//
+// The ETags are content hashes, a stable validator for bytes that are
+// immutable for the process lifetime: a new build changes the ETag, so a stale
+// asset is never served across deploys.
+type editorBundle struct {
+	js, css         []byte
+	jsETag, cssETag string
+}
+
+func newEditorBundle(js, css []byte) *editorBundle {
+	return &editorBundle{js: js, css: css, jsETag: weakETagFor(js), cssETag: weakETagFor(css)}
+}
+
+// editorSlot holds the bundle the latest NewRouter took from its UI.
+type editorSlot struct{ p atomic.Pointer[editorBundle] }
+
+func (s *editorSlot) Store(b *editorBundle) { s.p.Store(b) }
+
+// Load returns the stored bundle, or an empty one.
+func (s *editorSlot) Load() *editorBundle {
+	if b := s.p.Load(); b != nil {
+		return b
+	}
+	return &editorBundle{}
+}
+
+func weakETagFor(b []byte) string {
+	if len(b) == 0 {
+		return ""
+	}
+	sum := sha256.Sum256(b)
+	return `"` + hex.EncodeToString(sum[:16]) + `"`
+}
+
+// serveCachedAsset writes body with an ETag + must-revalidate caching so an app
+// iframe (which reloads on navigation / host remounts) revalidates with a cheap
+// 304 instead of re-transferring the full bundle every time, while still picking
+// up a new build immediately (the ETag changes with the bytes). Returns true if
+// it handled a 304 (caller should stop).
+//
+// An asset that is not embedded (a headless build, or a checkout without the
+// frontend build) answers 404 rather than an empty 200, so an app that loads
+// the editor fails visibly.
+func serveCachedAsset(w http.ResponseWriter, r *http.Request, contentType, etag string, body []byte) {
+	if len(body) == 0 {
+		http.NotFound(w, r)
+		return
+	}
+	h := w.Header()
+	h.Set("Content-Type", contentType)
+	if etag != "" {
+		h.Set("ETag", etag)
+		h.Set("Cache-Control", "public, max-age=0, must-revalidate")
+		if r.Header.Get("If-None-Match") == etag {
+			w.WriteHeader(http.StatusNotModified)
+			return
+		}
+	}
+	_, _ = w.Write(body)
+}

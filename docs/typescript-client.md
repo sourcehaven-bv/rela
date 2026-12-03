@@ -12,8 +12,14 @@ turn it into a typed client:
 - [openapi-fetch](https://openapi-ts.dev/openapi-fetch/) is a thin wrapper
   around `fetch` that checks each call against those types.
 
-There is no rela SDK package. The types come from your project, so they
-match your schema exactly, and you regenerate them when the schema changes.
+The types come from your project, so they match your schema exactly, and you
+regenerate them when the schema changes.
+
+rela also has a client package, `@sourcehaven-bv/rela-client`. It adds auth,
+typed errors, paging, the event stream and the `_actions` map on top of the
+same generated types. See its
+[README](https://github.com/sourcehaven-bv/rela/blob/develop/frontend/packages/rela-client/README.md).
+This guide uses openapi-fetch directly.
 
 ## Generate the types
 
@@ -170,16 +176,25 @@ How a request proves who sends it depends on how the server is deployed.
 [Server security](server-security.md) describes the options.
 
 **Local server without sign-in.** The default server trusts everything on
-the machine and needs no sign-in header. A browser app on another origin, such as
-a Vite dev server, must be allowed with `--allowed-origin`.
+the machine and needs no sign-in header. rela sends no CORS headers, so a
+browser blocks a direct `fetch` from another origin. Serve the app from the
+same origin as rela, or proxy `/api` to rela, for example with the Vite dev
+server's `server.proxy` option. A proxy keeps the browser's `Origin` header,
+so start rela with `--allowed-origin` set to the dev server's origin, for
+example `--allowed-origin http://localhost:5173`. Set `changeOrigin: true` on
+the proxy so the `Host` header names rela and passes its host check.
 
 **Header from a proxy.** With `--principal-header`, the proxy in front of
-rela sets the header. A script that talks to such a server passes the
-header itself:
+rela sets the header. The proxy must strip that header from inbound requests,
+because a client could otherwise claim any identity (see the server security
+guide). A script therefore authenticates to the proxy, in whatever way the
+proxy requires, and the proxy sets the header. The script does not send the
+header itself. Sending it directly is only useful for local testing against a
+server on loopback with no proxy:
 
 ```ts
 const rela = createClient<paths>({
-  baseUrl: "https://rela.example",
+  baseUrl: "http://127.0.0.1:8080",
   headers: { "X-User": "alice@example.com" },
 });
 ```
@@ -200,21 +215,16 @@ rela.use({
 
 **Session cookie in the browser.** A browser app behind an authenticating
 proxy usually holds the proxy's session cookie, and the proxy adds the
-assertion for it. On the same origin, `fetch` sends the cookie by itself.
-On another origin, add `credentials: "include"` and allow that origin with
-`--allowed-origin`:
-
-```ts
-const rela = createClient<paths>({
-  baseUrl: "https://rela.example",
-  credentials: "include",
-});
-```
+assertion for it. On the same origin, `fetch` sends the cookie by itself. rela does not
+handle CORS, so serve the app on the same origin as the API. If the app must
+run on another origin, the proxy in front of rela has to answer CORS
+requests, and that origin must also be allowed with `--allowed-origin`.
 
 The Origin allowlist keeps other websites out. A script that sends no
-`Origin`, no cookie and no `Sec-Fetch-Site` header may skip it on the entity
-and relation paths, `_schema` and `_openapi.json`. Other paths, such as
-`_search`, need an `Origin` header with an allowed origin. See
+`Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site` header may skip it
+on some paths only, such as the entity and relation paths, `_schema` and
+`_events`. Other paths, such as `_search`, need an `Origin` header with an
+allowed origin. The full list of paths is in
 [Calling the API from scripts](server-security.md#calling-the-api-from-curl-scripts-or-non-browser-clients).
 
 ## Keep the types current

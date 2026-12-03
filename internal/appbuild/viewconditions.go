@@ -16,26 +16,26 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
-// ViewConditionMatcher restates the method set internal/dataentry
-// declares, WITHOUT importing it: dataentry's own tests import appbuild, so
+// ViewConditionMatcher restates the method set internal/httpapi
+// declares, WITHOUT importing it: httpapi's own tests import appbuild, so
 // naming its types here would close an import cycle. NextActionMatchers
 // avoids the same cycle by returning nextaction.Matcher — a type from a third
 // package both sides see — but view conditions have no such package, so the
 // structural type is restated. Go's structural interfaces make the two
 // identical at the call site; a drift would be a compile error at the
 // SetViewConditions call in cmd/, which is where they meet. The optional
-// EntityType and Lower methods are not part of it: dataentry type-asserts
+// EntityType and Lower methods are not part of it: httpapi type-asserts
 // them, so a drift there only turns the store pushdown off. The pushdown
-// differential and budget tests in internal/dataentry catch that.
+// differential and budget tests in internal/httpapi catch that.
 type ViewConditionMatcher interface {
 	MatchPage(ctx context.Context, rows []*entity.Entity, gate relresolve.Gate, match relresolve.Match) ([]bool, error)
 }
 
 // ViewConditions compiles the `condition:` of every list and kanban, adapting
-// conditionlint's compiler to the seam internal/dataentry declares.
+// conditionlint's compiler to the seam internal/httpapi declares.
 //
 // Lives at the composition root for the same reason [NextActionMatchers]
-// does: the condition engine sits above the data-entry app, so dataentry
+// does: the condition engine sits above the data-entry app, so httpapi
 // takes a seam and this bridges the two.
 //
 // Takes config + metamodel rather than returning a prebuilt lookup because
@@ -153,7 +153,7 @@ func bindPage(
 }
 
 // AssignExpr evaluates a list or page `assign:` value expression
-// (TKT-FGE5G3I), bridging conditionlint to the seam internal/dataentry
+// (TKT-FGE5G3I), bridging conditionlint to the seam internal/httpapi
 // declares, as [ViewConditions] does for list conditions.
 func AssignExpr(
 	ctx context.Context, meta *metamodel.Metamodel, def *metamodel.PropertyDef, expr string, now time.Time,

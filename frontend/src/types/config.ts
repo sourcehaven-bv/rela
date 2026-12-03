@@ -44,6 +44,7 @@ export interface Config {
   calendars?: Record<string, CalendarConfig>
   gantts?: Record<string, GanttConfig>
   sankeys?: Record<string, SankeyConfig>
+  grids?: Record<string, GridConfig>
   dashboard?: DashboardConfig
   /** Named dashboards (TKT-5LQNLY), reached at `/dashboard/<name>`. */
   dashboards?: Record<string, DashboardConfig>
@@ -975,6 +976,18 @@ interface GanttSourceConfig {
   color?: CalendarColor
 }
 
+/** GridConfig declares a spreadsheet-style editor over a mutable record
+ * type: a column per day of a week, a row per owner or per value of
+ * `row_field`. */
+export interface GridConfig {
+  title?: string
+  records: string
+  value: string
+  /** A list whose entities own the rows. */
+  owners: string
+  row_field?: string
+}
+
 /** SankeyConfig declares a flow diagram: one column per entity type (or group
  * of types), with the relations between neighbouring columns drawn as ribbons.
  * Server-normalized: `title` and `max_nodes` always arrive filled. */
@@ -1590,6 +1603,7 @@ export interface PageConfig {
     /** `true` for the default dashboard, or the name of one under `dashboards:`. */
     dashboard?: boolean | string
     document?: string
+    detail?: boolean
     scope?: { root?: boolean; relation?: string; direction?: 'outgoing' | 'incoming' }
   }>
 }
@@ -1598,7 +1612,14 @@ export interface PageConfig {
 type PageMode = 'tabs' | 'steps'
 
 /** The kind of view a page tab shows; the route name of its standalone view. */
-export type PageTabView = 'list' | 'kanban' | 'calendar' | 'gantt' | 'document' | 'dashboard'
+export type PageTabView =
+  | 'list'
+  | 'kanban'
+  | 'calendar'
+  | 'gantt'
+  | 'document'
+  | 'dashboard'
+  | 'detail'
 
 /** One tab of a page that this principal may see. */
 export interface SidebarPageTab {
@@ -1659,6 +1680,11 @@ export interface SidebarPage {
   entity_type?: string
   /** The entity's property the header shows as a pill beside its title. */
   badge?: string
+  /**
+   * The page replaces its type's detail screen: the entity route opens its
+   * `detail` tab instead (TKT-PUIG4HD).
+   */
+  replaces_detail?: boolean
   /** `steps` on a page that draws its tabs as numbered steps; absent for a tab bar. */
   mode?: 'steps'
   tabs: SidebarPageTab[]

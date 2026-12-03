@@ -79,39 +79,39 @@ var unpagedReadAllowlist = map[string]unpagedRead{
 		"`rela renumber`: densifies the order values of every edge of a relation type"},
 
 	// dataentry.
-	"internal/dataentry/analyze.go#analyzeService.analyzeDuplicates": {1, batchJob,
+	"internal/httpapi/analyze.go#analyzeService.analyzeDuplicates": {1, batchJob,
 		"/_analyze duplicates report: compares the titles of every entity"},
-	"internal/dataentry/analyze.go#analyzeService.analyzeGaps": {1, batchJob,
+	"internal/httpapi/analyze.go#analyzeService.analyzeGaps": {1, batchJob,
 		"/_analyze gaps report: reads every id to find holes in the numbering"},
-	"internal/dataentry/analyze.go#analyzeService.analyzeProperties": {1, batchJob,
+	"internal/httpapi/analyze.go#analyzeService.analyzeProperties": {1, batchJob,
 		"/_analyze properties report: validates every face row"},
-	"internal/dataentry/gantt_handler.go#ganttHandler.collectGanttRound": {1, bounded,
+	"internal/httpapi/gantt_handler.go#ganttHandler.collectGanttRound": {1, bounded,
 		"gantt closure round: a GraphQuery for the descendants of the frontier, so it reads the subtree " +
 			"the chart shows, not the type"},
 	// The whole-type scans behind scanHeaders (scopedread.go): each caller
 	// carries its own entry (TKT-C5H506O). scopedHeaders itself only reads
 	// by ids or one window.
-	"internal/dataentry/actions_llm.go#actionOps.collectCandidates": {1, requestPath,
+	"internal/httpapi/actions_llm.go#actionOps.collectCandidates": {1, requestPath,
 		"llm action candidates for a candidates: condition that does not lower: every readable header of the " +
 			"target type, judged in Go page by page; TKT-08JN7C3 lowers ordered comparisons"},
-	"internal/dataentry/commands.go#commandHandler.visibleListRows": {1, requestPath,
+	"internal/httpapi/commands.go#commandHandler.visibleListRows": {1, requestPath,
 		"list-context command payload: every readable row of the list type, then the list filters in Go; " +
 			"TKT-F69VAYJ bounds it"},
-	"internal/dataentry/feed_handler.go#feedEntitySource.listType": {1, requestPath,
+	"internal/httpapi/feed_handler.go#feedEntitySource.listType": {1, requestPath,
 		"calendar feed, CalDAV static collections and the CalDAV driver list: every readable row of the " +
 			"source type, then where: in Go; TKT-SMUO8CS pushes where: into the store"},
-	"internal/dataentry/gantt_handler.go#newGanttHandler": {1, requestPath,
+	"internal/httpapi/gantt_handler.go#newGanttHandler": {1, requestPath,
 		"gantt and sankey AllowAll arm: every readable row of a source type, for where: and the roll-ups " +
 			"past the node cap; TKT-DIDCQS6 bounds it"},
-	"internal/dataentry/helpers.go#visibleEntitiesOfType": {1, requestPath,
+	"internal/httpapi/helpers.go#visibleEntitiesOfType": {1, requestPath,
 		"structured search Go path (executeQuery: /_search, dashboard, next action) for the shapes " +
 			"planSearch declines, read once per page served, and the tail of firstNByTypes; " +
 			"TKT-PSBGQLY pushes those shapes into the store"},
-	"internal/dataentry/list_pipeline.go#listPipeline.scanType": {1, requestPath,
+	"internal/httpapi/list_pipeline.go#listPipeline.scanType": {1, requestPath,
 		"list Go path for requests planListPushdown declines and that name no ids, shared by _position, " +
 			"export, nav status, next action and the gantt scoped arm; TKT-5SXPBL1 pushes those shapes " +
 			"into the store"},
-	"internal/dataentry/listpushdown.go#listPlan.run": {1, bounded,
+	"internal/httpapi/listpushdown.go#listPlan.run": {1, bounded,
 		"list pushdown page: the plan's GraphQuery carries Limit = perPage and Offset (planListPushdown); " +
 			"the matcher cannot see a field set in another function"},
 	// datamigration: migrations rewrite whole types.

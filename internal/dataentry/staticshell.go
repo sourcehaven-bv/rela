@@ -1,10 +1,9 @@
 package dataentry
 
 import (
-	"context"
-	"errors"
 	"html"
 	"io/fs"
+	"log/slog"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -13,7 +12,7 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // StaticShell serves the embedded SPA shell and its static assets and nothing
@@ -21,11 +20,10 @@ import (
 // is compiled in, so it reads no store or project file and cannot disclose
 // tenant data; the `custom/` injection is left out for that reason. boot is read
 // once at startup. It panics only without the embedded SPA filesystem, which
-// [CheckEmbeddedSPA] reports. A headless build serves a text pointer to the API
-// at `/` and 404 elsewhere.
+// [CheckEmbeddedSPA] reports. A headless build returns nil.
 func StaticShell(boot ShellBoot) http.Handler {
 	if Headless {
-		return withSpecLink(headlessRoot())
+		return nil
 	}
 	staticFS, err := fs.Sub(staticFiles, "static")
 	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with a literal path cannot fail
@@ -83,8 +81,8 @@ type ShellBoot struct {
 // full config load reports it.
 func ShellBootFrom(data []byte) (ShellBoot, error) {
 	var doc struct {
-		App     dataentryconfig.AppConfig      `yaml:"app"`
-		Account *dataentryconfig.AccountConfig `yaml:"account"`
+		App     uiconf.AppConfig      `yaml:"app"`
+		Account *uiconf.AccountConfig `yaml:"account"`
 	}
 	if err := yaml.Unmarshal(data, &doc); err != nil {
 		return ShellBoot{}, err
@@ -95,7 +93,7 @@ func ShellBootFrom(data []byte) (ShellBoot, error) {
 // shellBootOf is the [ShellBoot] for an `app:` and an `account:` block.
 // A language that is not a plain BCP 47 tag and a link that is not a valid
 // account link are dropped.
-func shellBootOf(app dataentryconfig.AppConfig, acc *dataentryconfig.AccountConfig) ShellBoot {
+func shellBootOf(app uiconf.AppConfig, acc *uiconf.AccountConfig) ShellBoot {
 	b := ShellBoot{AppName: strings.TrimSpace(app.Name), Logo: shellLink(app.Logo)}
 	if lang := strings.TrimSpace(app.Language); languageTag.MatchString(lang) {
 		b.Language = lang
@@ -110,10 +108,10 @@ func shellBootOf(app dataentryconfig.AppConfig, acc *dataentryconfig.AccountConf
 	if acc != nil {
 		b.SignOut = shellLink(acc.SignOut)
 		b.Account = shellLink(acc.Account)
-		if c := strings.TrimSpace(acc.Contact); len([]rune(c)) <= dataentryconfig.MaxAccountContactRunes {
+		if c := strings.TrimSpace(acc.Contact); len([]rune(c)) <= uiconf.MaxAccountContactRunes {
 			b.Contact = c
 		}
-		if e := strings.TrimSpace(acc.ContactEmail); dataentryconfig.ValidContactEmail(e) {
+		if e := strings.TrimSpace(acc.ContactEmail); uiconf.ValidContactEmail(e) {
 			b.ContactEmail = e
 		}
 		b.SuspendedText = shellText(acc.SuspendedText)
@@ -126,7 +124,7 @@ func shellBootOf(app dataentryconfig.AppConfig, acc *dataentryconfig.AccountConf
 // shellText is s trimmed, or empty when it is longer than a page text may be.
 func shellText(s string) string {
 	s = strings.TrimSpace(s)
-	if len([]rune(s)) > dataentryconfig.MaxAccountPageTextRunes {
+	if len([]rune(s)) > uiconf.MaxAccountPageTextRunes {
 		return ""
 	}
 	return s
@@ -135,24 +133,32 @@ func shellText(s string) string {
 // shellLink is s when it is a valid account link, else empty.
 func shellLink(s string) string {
 	s = strings.TrimSpace(s)
-	if s == "" || !dataentryconfig.ValidAccountLink(s) {
+	if s == "" || !uiconf.ValidAccountLink(s) {
 		return ""
 	}
 	return s
 }
 
-// LoadShellBoot reads a [ShellBoot] from data-entry.yaml through load, a
-// project config loader's Load. A project without the file has the zero
-// value and no error.
-func LoadShellBoot(ctx context.Context, load func(context.Context, string) ([]byte, error)) (ShellBoot, error) {
-	data, err := load(ctx, dataentryconfig.ConfigFile)
-	if errors.Is(err, fs.ErrNotExist) {
-		return ShellBoot{}, nil
+// TenantShell is the page tenant mode serves before a tenant is chosen:
+// [StaticShell] with the app name and language from dataEntryYAML, the
+// shared data-entry.yaml. A file it cannot parse leaves the shell as built
+// and is logged; nil means the project has none.
+func TenantShell(dataEntryYAML []byte) http.Handler {
+	return StaticShell(tenantShellBoot(dataEntryYAML))
+}
+
+// tenantShellBoot reads the shell boot from data-entry.yaml bytes. Missing or
+// unreadable bytes give an empty boot.
+func tenantShellBoot(dataEntryYAML []byte) ShellBoot {
+	if dataEntryYAML == nil {
+		return ShellBoot{}
 	}
+	boot, err := ShellBootFrom(dataEntryYAML)
 	if err != nil {
-		return ShellBoot{}, err
+		slog.Warn("tenant mode: shell reads no app name", "error", err)
+		return ShellBoot{}
 	}
-	return ShellBootFrom(data)
+	return boot
 }
 
 // languageTag is a loose BCP 47 shape: letters and digits in hyphenated

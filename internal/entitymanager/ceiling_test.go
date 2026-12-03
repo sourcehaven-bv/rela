@@ -19,10 +19,10 @@ import (
 // Client attenuation at the WRITE gate (TKT-IAC8TX).
 //
 // manager.go:334 is the single chokepoint every write passes through, so this
-// is where a ceiling either stops a write or does not. The dataentry-level
+// is where a ceiling either stops a write or does not. The httpapi-level
 // equivalent cannot be written today: newTestAppV1 does not wire its
 // entitymanager with the same ACL as the router (see the note in
-// internal/dataentry/acl_write_test.go), so a dataentry test would exercise a
+// internal/httpapi/acl_write_test.go), so an httpapi test would exercise a
 // NopACL manager and pass regardless.
 
 const ceilingPolicy = `

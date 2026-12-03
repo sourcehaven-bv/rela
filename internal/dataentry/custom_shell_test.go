@@ -1,72 +1,42 @@
 package dataentry
 
 import (
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
+	"testing/fstest"
 
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// TestTokensCSSNeverLayered pins DECISION 1 of TKT-3DBK6I: the `:root` token
-// declarations must NEVER be wrapped in `@layer`, on either side of the
-// SPA/app boundary.
-//
-// tokens.css is served into two different cascade environments: the SPA
-// (alongside the rest of rela's CSS, which IS layered) and custom-app iframes
-// as `_rela.css` (where there is no other rela CSS at all). Layering it would
-// not order the tokens against anything inside an iframe — it would merely
-// demote them beneath every unlayered rule the app author writes, weakening
-// the contract in exactly the place it exists to serve.
-//
-// TestAppTokensCSSInSyncWithFrontend asserts the two copies are byte-identical;
-// this asserts that neither is layered, so "identical" also means "behaves
-// identically". Without this, wrapping the SPA copy at build time would leave
-// that test green while silently voiding its guarantee.
-func TestTokensCSSNeverLayered(t *testing.T) {
-	frontend, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "styles", "tokens.css"))
+const testSPAShell = "<!doctype html><html lang=\"en\"><head><title>rela</title></head><body></body></html>"
+
+// testRouter serves a UI over a stub SPA build and the project at root the
+// way NewRouter mounts it: Mount on the outer mux, Root at `/`.
+func testRouter(t *testing.T, root string, cfg *uiconf.Config) http.Handler {
+	t.Helper()
+	spa := fstest.MapFS{
+		"index.html":  {Data: []byte(testSPAShell)},
+		"favicon.svg": {Data: []byte("<svg/>")},
+	}
+	ui, err := newUI(testHost(t, customFS(root), cfg),
+		fstest.MapFS{}, spa)
 	if err != nil {
-		t.Fatalf("read frontend tokens.css: %v", err)
+		t.Fatal(err)
 	}
-	for _, tc := range []struct{ name, css string }{
-		{"frontend/src/styles/tokens.css", string(frontend)},
-		{"internal/dataentry/apps_tokens.css", appTokensCSS},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			if strings.Contains(tc.css, "@layer") {
-				t.Errorf("%s contains @layer — token declarations must stay unlayered "+
-					"so they behave identically in the SPA and in custom-app iframes "+
-					"(see TKT-3DBK6I DECISION 1 / RR-XOTMPN)", tc.name)
-			}
-		})
-	}
+	mux := http.NewServeMux()
+	ui.Mount(mux)
+	mux.Handle("/", ui.Root())
+	return mux
 }
 
-// embeddedSPAShell reads the embedded index.html. Tests skip when the SPA is
-// not built (matching TestAppEditorBundleEmbedded's convention).
-func embeddedSPAShell() ([]byte, error) {
-	spaFS, err := fs.Sub(staticFiles, "static/v2")
-	if err != nil {
-		return nil, err
-	}
-	return fs.ReadFile(spaFS, spaIndexFile)
-}
-
-// TestSPAShellInjection exercises the real router: a stock deployment's shell
-// must be byte-identical to the embedded one after the boot rewrite, and an injected shell must carry
+// TestSPAShellInjection exercises the mounted UI: a stock deployment's shell
+// must be byte-identical to the built one after the boot rewrite, and an injected shell must carry
 // a correct Content-Length (http.FileServer's headers describe the ORIGINAL
 // bytes, which we no longer serve).
 func TestSPAShellInjection(t *testing.T) {
-	embedded, err := embeddedSPAShell()
-	if err != nil {
-		t.Skipf("embedded SPA not built: %v", err)
-	}
-
 	tests := []struct {
 		name     string
 		files    []string
@@ -83,20 +53,16 @@ func TestSPAShellInjection(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			app := newHandlerTestApp(t)
-			app.broker = newEventBroker()
 			root := t.TempDir()
-			app.paths.Root = root
-			app.assets = rootfs.New(root)
 			for _, f := range tt.files {
 				writeCustom(t, root, f, "/* x */")
 			}
-			if tt.disabled {
-				app.State().Cfg.App.DisableCustomInjection = true
-			}
+			cfg := &uiconf.Config{}
+			cfg.App.Name = "Tracker"
+			cfg.App.DisableCustomInjection = tt.disabled
 
 			rec := httptest.NewRecorder()
-			app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
+			testRouter(t, root, cfg).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/", http.NoBody))
 
 			if rec.Code != http.StatusOK {
 				t.Fatalf("status = %d, want 200", rec.Code)
@@ -112,8 +78,7 @@ func TestSPAShellInjection(t *testing.T) {
 
 			// The strongest form of "no injection". The router still applies
 			// the boot rewrite (title, lang, metas), so compare against that.
-			cfg := app.State().Cfg
-			stock := bootShell(embedded, shellBootOf(cfg.App, cfg.Account))
+			stock := bootShell([]byte(testSPAShell), shellBootOf(cfg.App, cfg.Account))
 			if !tt.wantCSS && !tt.wantJS && body != string(stock) {
 				t.Errorf("shell differs from the embedded original with no injection expected")
 			}
@@ -133,18 +98,11 @@ func TestSPAShellInjection(t *testing.T) {
 // Without this, a customisation would apply on the dashboard but vanish on a
 // hard refresh of any other route.
 func TestSPAShellInjection_ClientRouteAlsoInjected(t *testing.T) {
-	if _, err := embeddedSPAShell(); err != nil {
-		t.Skipf("embedded SPA not built: %v", err)
-	}
-	app := newHandlerTestApp(t)
-	app.broker = newEventBroker()
 	root := t.TempDir()
-	app.paths.Root = root
-	app.assets = rootfs.New(root)
 	writeCustom(t, root, customCSSFile, "/* x */")
 
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/list/tickets", http.NoBody))
+	testRouter(t, root, &uiconf.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/list/tickets", http.NoBody))
 
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200", rec.Code)
@@ -157,18 +115,11 @@ func TestSPAShellInjection_ClientRouteAlsoInjected(t *testing.T) {
 // TestSPAAssetsNotInjected pins that real embedded assets are delegated
 // untouched — only the shell is rewritten.
 func TestSPAAssetsNotInjected(t *testing.T) {
-	if _, err := embeddedSPAShell(); err != nil {
-		t.Skipf("embedded SPA not built: %v", err)
-	}
-	app := newHandlerTestApp(t)
-	app.broker = newEventBroker()
 	root := t.TempDir()
-	app.paths.Root = root
-	app.assets = rootfs.New(root)
 	writeCustom(t, root, customCSSFile, "/* x */")
 
 	rec := httptest.NewRecorder()
-	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.svg", http.NoBody))
+	testRouter(t, root, &uiconf.Config{}).ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/favicon.svg", http.NoBody))
 
 	if strings.Contains(rec.Body.String(), customCSSTag) {
 		t.Error("a real asset response was rewritten; only the SPA shell may be injected")

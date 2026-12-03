@@ -114,7 +114,7 @@ jobs:
           echo "$RUNNER_TEMP/restish" >> "$GITHUB_PATH"
 
       # The race detector makes the slowest packages 6 to 11 times slower
-      # (internal/dataentry: 492 s with -race, 85 s without), and it set the
+      # (internal/httpapi: 492 s with -race, 85 s without), and it set the
       # length of every merge-queue run. So PRs and the merge queue run the
       # suite without it, plus the concurrency tests under -race in the next
       # step. A push to develop or main runs the whole suite under -race after
@@ -124,7 +124,7 @@ jobs:
       - name: Run tests
         # -shuffle=on randomizes test order to surface inter-test ordering
         # dependencies; the seed is printed on failure for reproduction.
-        # -timeout is per package: internal/dataentry takes about 10 minutes
+        # -timeout is per package: internal/httpapi takes about 10 minutes
         # under -race since its budget tests measure at two store sizes
         # (TKT-A6A97WV), past go test's 10-minute default.
         env:
@@ -444,12 +444,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: golangci-lint run --build-tags memorybackend ./...
 
-      # The headless tag only swaps the UI embeds in internal/dataentry, so the
-      # run is scoped to that package. rela-desktop and rela-docs still build
+      # The headless tag swaps the UI embeds in internal/dataentry and the UI
+      # routes in internal/httpapi, so the run is scoped to those packages. rela-desktop and rela-docs still build
       # under the tag but refuse the missing UI at runtime (CheckEmbeddedSPA).
       - name: Run golangci-lint (headless)
         if: ${{ !cancelled() }}
-        run: golangci-lint run --build-tags headless ./internal/dataentry/...
+        run: golangci-lint run --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/... ./cmd/rela-server/...
 
   arch-lint:
     name: Architecture
@@ -578,7 +578,7 @@ jobs:
       # Gate: clean today, so a regression fails the build. Rules are promoted
       # here from the advisory step once their backlog reaches zero.
       - name: Check comments (gate)
-        run: commentlint -rules commented-code,doclink ./internal ./cmd
+        run: commentlint -rules commented-code,doclink ./internal ./cmd ./pkg
 
       # Gate: no comments in function bodies, capped function docs, against a
       # baseline that may only shrink (tools/commentbody, TKT-GL18KOA).
@@ -587,9 +587,11 @@ jobs:
 
       - name: Check baselines did not grow
         if: github.event_name == 'pull_request'
+        env:
+          BASE_REF: ${{ github.base_ref }}
         run: |
-          git fetch --depth=1 origin "${{ github.base_ref }}"
-          go run ./tools/commentbody -against "origin/${{ github.base_ref }}"
+          git fetch --depth=1 origin "$BASE_REF"
+          go run ./tools/commentbody -against "origin/$BASE_REF"
 
       # Advisory: real findings with a backlog being worked down. Visible in
       # the log, never red — see .commentlint.yml for why each rule is here.
@@ -709,6 +711,10 @@ jobs:
       - name: Component library tests
         working-directory: frontend/packages/rela-components
         run: npm test
+
+      - name: Client package checks
+        working-directory: frontend/packages/rela-client
+        run: npm run typecheck && npm test && npm run build
 
       - name: Work tree clean after build
         # Whole-repo tripwire: fails when any step of this job modified
@@ -1042,6 +1048,9 @@ jobs:
           forbid 'modernc.org/sqlite' -tags postgres ./cmd/rela
           echo "the sqlite build must NOT link pgx:"
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela-server
+          echo "the headless server and pkg/relaserver must NOT link the web UI:"
+          forbid 'rela/internal/dataentry$' -tags headless ./cmd/rela-server
+          forbid 'rela/internal/dataentry$' ./pkg/relaserver
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela
           echo "the sqlite build DOES link bleve and the sqlite driver (it uses both):"
           go list -deps -tags sqlite ./cmd/rela-server | grep 'blevesearch/bleve' >/dev/null
@@ -1285,7 +1294,7 @@ jobs:
       # still turns a MISSING DSN into a hard failure, which is the regression
       # that actually matters.
       #
-      # internal/cli and internal/dataentry are scoped with -run rather than run
+      # internal/cli and internal/httpapi are scoped with -run rather than run
       # whole. Both hold tests that shell out through internal/cmdexec, which
       # fails closed without a working sandbox — and bubblewrap cannot set up its
       # loopback device on this job's runner ("RTM_NEWADDR: Operation not
@@ -1303,7 +1312,7 @@ jobs:
       #   grep -rl '^//go:build postgres' --include='*.go' internal/ cmd/ \
       #     | xargs -n1 dirname | sort -u
       #
-      # internal/dataentry earns its place: store_bridge_postgres_test.go holds
+      # internal/httpapi earns its place: store_bridge_postgres_test.go holds
       # TestStoreEventBridgeCrossProcessSSE, the ONLY end-to-end proof that a
       # write in one process reaches another's SSE feed over LISTEN/NOTIFY —
       # TKT-WZYWM9's headline feature, and the path TKT-9TOEBH changed the wire
@@ -1315,7 +1324,7 @@ jobs:
           go test -race -tags postgres ./internal/appbuild/...
           go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
             ./internal/cli/
-          go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/dataentry/
+          go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
           go test -race -tags postgres ./internal/docscli/
           # Tenant isolation over one shared base (TKT-TNT9RS, TKT-5L5O0MZ).
           go test -race -tags postgres ./internal/tenant/
@@ -1323,7 +1332,7 @@ jobs:
           # manager's check-then-writes and webhook appends, raced within one
           # process and across two stores on one schema.
           go test -race -tags postgres -run 'TestConcurrency_' ./internal/entitymanager/
-          go test -race -tags postgres -run 'TestWebhookConflict' ./internal/dataentry/
+          go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
 
   postgres:
     name: Postgres Backend
@@ -1428,7 +1437,7 @@ jobs:
             ./internal/store/... \
             ./internal/sqlitedb/... \
             ./internal/appbuild/... \
-            ./internal/dataentry/... \
+            ./internal/httpapi/... \
             ./internal/desktopnotify/... \
             ./internal/cli/...
           # The manager's write-concurrency tests race goroutines on purpose
@@ -1482,7 +1491,30 @@ jobs:
           set -euo pipefail
           mapfile -t pkgs < <(go list ./... | grep -v -E '/cmd/rela-desktop$')
           go vet -tags headless "${pkgs[@]}"
-          go test -race -tags headless -run 'Headless' ./internal/dataentry/
+          go test -race -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/ ./pkg/relaserver/
+
+      # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
+      # its spec, typecheck a typed client and run it as a script client.
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Client contract
+        run: |
+          set -euo pipefail
+          go build -tags headless -o "$RUNNER_TEMP/rela-server" ./cmd/rela-server
+          cp -R examples/todo-app "$RUNNER_TEMP/ctproj"
+          (cd frontend && npm ci)
+          "$RUNNER_TEMP/rela-server" -project "$RUNNER_TEMP/ctproj" -bind 127.0.0.1 -port 18765 \
+            > "$RUNNER_TEMP/server.log" 2>&1 &
+          server=$!
+          trap 'kill "$server" 2>/dev/null || true' EXIT
+          for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema && break; sleep 1; done
+          curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema || { cat "$RUNNER_TEMP/server.log"; exit 1; }
+          RELA_CONTRACT_URL=http://127.0.0.1:18765 npm --prefix frontend/packages/rela-client run contract
 
   cross-compile:
     name: Cross-Compile (${{ matrix.goos }}/${{ matrix.tags || 'default' }})
@@ -2026,7 +2058,7 @@ jobs:
       # Build-tag-gated files are compiled by nothing else: `go build ./...`
       # skips _test.go entirely, and neither it nor `go test ./...` builds
       # files whose constraints the default tag set does not satisfy. So they
-      # rot silently — internal/dataentry/e2e_test.go did exactly that
+      # rot silently — internal/httpapi/e2e_test.go did exactly that
       # (TKT-1CH5AX). They need Postgres, a browser, or a human reading
       # narrated output, so CI compiles them rather than runs them. The tag
       # list is derived from the source, so a new tag is covered without

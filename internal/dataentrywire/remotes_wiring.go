@@ -9,13 +9,13 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/remotesync"
 	"github.com/Sourcehaven-BV/rela/internal/scheduler"
 )
 
 // remotes adapts the scheduler's remote functions to
-// [dataentry.RemoteService]. It holds no state: every call reads remotes.yaml,
+// [httpapi.RemoteService]. It holds no state: every call reads remotes.yaml,
 // the run state, the ledgers and the conflict lists afresh.
 type remotes struct {
 	ws     auditedWorkspace
@@ -41,45 +41,45 @@ func newRemotes(ws auditedWorkspace, logger *slog.Logger) (*remotes, error) {
 	return &remotes{ws: ws, logger: logger}, nil
 }
 
-// Remotes implements [dataentry.RemoteService].
-func (r *remotes) Remotes(ctx context.Context) ([]dataentry.RemoteStatus, error) {
+// Remotes implements [httpapi.RemoteService].
+func (r *remotes) Remotes(ctx context.Context) ([]httpapi.RemoteStatus, error) {
 	list, err := scheduler.RemoteStatuses(ctx, r.ws)
 	if err != nil {
 		return nil, err
 	}
-	out := make([]dataentry.RemoteStatus, len(list))
+	out := make([]httpapi.RemoteStatus, len(list))
 	for i, st := range list {
 		out[i] = remoteStatus(st)
 	}
 	return out, nil
 }
 
-// Resolve implements [dataentry.RemoteService]. It names the entry exactly,
+// Resolve implements [httpapi.RemoteService]. It names the entry exactly,
 // so it settles no other entry of the row than the one the caller was
 // gated on.
-func (r *remotes) Resolve(ctx context.Context, name string, key dataentry.RemoteEntryKey, take string) (int, error) {
+func (r *remotes) Resolve(ctx context.Context, name string, key httpapi.RemoteEntryKey, take string) (int, error) {
 	n, err := scheduler.ResolveRemoteEntry(ctx, r.ws, name, exact(key), take, r.logger)
 	return n, remoteError(err)
 }
 
-// Dismiss implements [dataentry.RemoteService], naming the entry exactly.
-func (r *remotes) Dismiss(ctx context.Context, name string, key dataentry.RemoteEntryKey) (int, error) {
+// Dismiss implements [httpapi.RemoteService], naming the entry exactly.
+func (r *remotes) Dismiss(ctx context.Context, name string, key httpapi.RemoteEntryKey) (int, error) {
 	n, err := scheduler.DismissRemote(ctx, r.ws, name, exact(key), r.logger)
 	return n, remoteError(err)
 }
 
-// Link implements [dataentry.RemoteService].
-func (r *remotes) Link(ctx context.Context, name string, key dataentry.RemoteEntryKey, address string) error {
+// Link implements [httpapi.RemoteService].
+func (r *remotes) Link(ctx context.Context, name string, key httpapi.RemoteEntryKey, address string) error {
 	return remoteError(scheduler.LinkRemote(ctx, r.ws, name, exact(key), address, r.logger))
 }
 
 // exact names the one entry key names, with the fields the handler checked
 // on it.
-func exact(key dataentry.RemoteEntryKey) remotesync.Target {
+func exact(key httpapi.RemoteEntryKey) remotesync.Target {
 	return remotesync.Target{Local: key.Local, Field: key.Field, Exact: true, Fields: key.Fields}
 }
 
-// remoteError maps the scheduler's and remotesync's errors to dataentry's.
+// remoteError maps the scheduler's and remotesync's errors to httpapi's.
 // A refusal's text stays in the error for the log; the route answers with
 // its own words.
 func remoteError(err error) error {
@@ -87,22 +87,22 @@ func remoteError(err error) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, scheduler.ErrNoRemote):
-		return fmt.Errorf("%w: %w", dataentry.ErrRemoteUnknown, err)
+		return fmt.Errorf("%w: %w", httpapi.ErrRemoteUnknown, err)
 	case errors.Is(err, remotesync.ErrNoConflict):
-		return fmt.Errorf("%w: %w", dataentry.ErrRemoteNoEntry, err)
+		return fmt.Errorf("%w: %w", httpapi.ErrRemoteNoEntry, err)
 	case errors.Is(err, scheduler.ErrRemoteBusy):
-		return fmt.Errorf("%w: %w", dataentry.ErrRemoteBusy, err)
+		return fmt.Errorf("%w: %w", httpapi.ErrRemoteBusy, err)
 	case errors.Is(err, remotesync.ErrRefused):
-		return fmt.Errorf("%w: %w", dataentry.ErrRemoteRefused, err)
+		return fmt.Errorf("%w: %w", httpapi.ErrRemoteRefused, err)
 	}
 	return err
 }
 
-func remoteStatus(st scheduler.RemoteStatus) dataentry.RemoteStatus {
-	out := dataentry.RemoteStatus{
+func remoteStatus(st scheduler.RemoteStatus) httpapi.RemoteStatus {
+	out := httpapi.RemoteStatus{
 		Remote:     st.Remote,
-		LinkedRows: make([]dataentry.RemoteRow, 0, len(st.Linked)),
-		Entries:    make([]dataentry.RemoteEntry, 0, len(st.Conflicts)),
+		LinkedRows: make([]httpapi.RemoteRow, 0, len(st.Linked)),
+		Entries:    make([]httpapi.RemoteEntry, 0, len(st.Conflicts)),
 	}
 	for _, l := range st.Linked {
 		row, ok := remoteRow(l.Kind, l.Type, l.Local)
@@ -118,16 +118,16 @@ func remoteStatus(st scheduler.RemoteStatus) dataentry.RemoteStatus {
 	return out
 }
 
-// remoteRow is the dataentry row of a local entity or relation. A relation
+// remoteRow is the httpapi row of a local entity or relation. A relation
 // key that does not parse names no row anyone can read, so it is left out.
-func remoteRow(kind, typ, local string) (dataentry.RemoteRow, bool) {
-	row := dataentry.RemoteRow{Kind: kind, Type: typ, Local: local}
+func remoteRow(kind, typ, local string) (httpapi.RemoteRow, bool) {
+	row := httpapi.RemoteRow{Kind: kind, Type: typ, Local: local}
 	if kind != remotesync.KindRelation {
 		return row, true
 	}
 	key, ok := (&remotesync.Conflict{Kind: kind, Local: local}).RelationKey()
 	if !ok {
-		return dataentry.RemoteRow{}, false
+		return httpapi.RemoteRow{}, false
 	}
 	row.Relation = key
 	return row, true
@@ -136,12 +136,12 @@ func remoteRow(kind, typ, local string) (dataentry.RemoteRow, bool) {
 // remoteEntry is c without its Detail, which quotes the remote. An entry
 // written before Cause existed gets its cause from the reason and its
 // status from the leading number of its Detail.
-func remoteEntry(c *remotesync.Conflict) (dataentry.RemoteEntry, bool) {
+func remoteEntry(c *remotesync.Conflict) (httpapi.RemoteEntry, bool) {
 	row, ok := remoteRow(c.Kind, c.Type, c.Local)
 	if !ok {
-		return dataentry.RemoteEntry{}, false
+		return httpapi.RemoteEntry{}, false
 	}
-	e := dataentry.RemoteEntry{
+	e := httpapi.RemoteEntry{
 		RemoteRow: row, Address: c.Address, Field: c.Field, RemoteField: c.RemoteField,
 		Fields: c.RefusedLocalFields(), Reason: c.Reason, Cause: c.Cause, Status: c.Status, Rule: c.Rule,
 		Fallback: c.Fallback, Since: c.Since, Seen: c.Seen, RemoteValue: c.RemoteValue,

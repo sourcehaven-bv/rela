@@ -85,7 +85,7 @@ Each dismissal was checked against the merged profile:
    not reality. Its suite is gated behind the `postgres` build tag and a live
    database. Re-run with `RELA_TEST_DATABASE_URL` set before drawing any
    conclusion about this package.
-2. **`internal/dataentry` (82.9%) and `cmd/rela-server` (10.0%)** are understated
+2. **`internal/httpapi` (82.9%) and `cmd/rela-server` (10.0%)** are understated
    for the same reason: their HTTP surface is driven by the e2e leg, which was
    not run here. Set `RUN_E2E=1`.
 3. **`cmd/rela-desktop` (34.9%)** needs the live Wails runtime; much of the
@@ -103,7 +103,7 @@ Packages with unreached statements or directives, worst absolute gap first.
 | --- | ---: | ---: | ---: | ---: | ---: |
 | `internal/store/pgstore` | 2715 | 185 | 6.8% | 2530 | 3 |
 | `internal/cli` | 3577 | 1382 | 38.6% | 2195 | 36 |
-| `internal/dataentry` | 10084 | 8357 | 82.9% | 1727 | 21 |
+| `internal/httpapi` | 10084 | 8357 | 82.9% | 1727 | 21 |
 | `internal/lua` | 3913 | 3408 | 87.1% | 505 | 4 |
 | `cmd/rela-desktop` | 691 | 241 | 34.9% | 450 | 20 |
 | `internal/datamigration` | 1444 | 1012 | 70.1% | 432 | 0 |
@@ -164,7 +164,7 @@ Packages with unreached statements or directives, worst absolute gap first.
 | `internal/perfseed` | 329 | 311 | 94.5% | 18 | 0 |
 | `internal/autocascade` | 116 | 99 | 85.3% | 17 | 2 |
 | `internal/ai` | 314 | 298 | 94.9% | 16 | 4 |
-| `internal/apiwire/v1` | 91 | 75 | 82.4% | 16 | 8 |
+| `pkg/apiwire/v1` | 91 | 75 | 82.4% | 16 | 8 |
 | `internal/entity` | 217 | 201 | 92.6% | 16 | 2 |
 | `internal/jobs/jobstest` | 303 | 287 | 94.7% | 16 | 0 |
 | `internal/statemachine` | 200 | 184 | 92.0% | 16 | 9 |
@@ -209,7 +209,7 @@ Packages with unreached statements or directives, worst absolute gap first.
 ## Path to a real floor
 
 1. **Measure all legs.** Run `just reachability` with `RUN_E2E=1` and
-   `RELA_TEST_DATABASE_URL` set. pgstore, dataentry and rela-server are all
+   `RELA_TEST_DATABASE_URL` set. pgstore, httpapi and rela-server are all
    understated until then; a threshold set against today's partial number would
    encode the measurement gap as if it were a code property.
 2. **Then re-classify.** What remains unreached after a full-leg run is the

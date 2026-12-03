@@ -135,3 +135,23 @@ func TestRoundTripStable(t *testing.T) {
 		})
 	}
 }
+
+func TestFromHTML_AngleBracketsStayReadable(t *testing.T) {
+	md, _, err := FromHTML("<p>x &lt; y &gt; z</p>")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if md != "x &lt; y &gt; z" {
+		t.Errorf("got %q", md)
+	}
+	h, _, err := ToHTML(md)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if h != "<p>x &lt; y &gt; z</p>" {
+		t.Errorf("renders as %q", h)
+	}
+	if md, _, _ := FromHTML("<p>&amp;lt;</p>"); md != "&lt;" {
+		t.Errorf("literal &lt; text: got %q, want it to read as <", md)
+	}
+}

@@ -105,7 +105,7 @@ func newConverter() *converter.Converter {
 // an & that starts an entity-like run (&name; or &#123;). chars holds escape
 // placeholders before other escapable characters, such as '#'.
 func isEntity(chars []byte, index int) int {
-	if chars[index] != '&' {
+	if chars[index] != '&' || isAngleEntity(chars[index+1:]) {
 		return -1
 	}
 	n := 0
@@ -125,6 +125,15 @@ func isEntity(chars []byte, index int) int {
 		}
 	}
 	return -1
+}
+
+// isAngleEntity reports whether rest starts with "lt;" or "gt;". The
+// converter writes a text < or > as that entity, so its & must stay
+// unescaped or the reader sees "&lt;". The cost: input text that literally
+// reads "&lt;" comes back reading "<". TestFromHTML_AngleBracketsStayReadable
+// pins both.
+func isAngleEntity(rest []byte) bool {
+	return bytes.HasPrefix(rest, []byte("lt;")) || bytes.HasPrefix(rest, []byte("gt;"))
 }
 
 // goldmark without html.WithUnsafe: raw HTML in the markdown is not passed

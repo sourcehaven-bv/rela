@@ -71,6 +71,10 @@ func (s *itemSource) DefaultMatchRef(prop string) string {
 	return "item." + prop
 }
 
+// SanitizeBody is false: a feed escapes its text values and converts its
+// HTML through htmlmd per value, so the template keeps its own markup.
+func (s *itemSource) SanitizeBody() bool { return false }
+
 // Kind reports how a markdown body treats ref; see refs.
 func (s *itemSource) Kind(ref string) ingest.ValueKind {
 	return refs[ref]

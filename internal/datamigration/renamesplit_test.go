@@ -268,6 +268,41 @@ func TestRenameSplit_FacesMustAgree(t *testing.T) {
 func TestRenameSplit_ParseErrors(t *testing.T) {
 	keep := splitFrom()
 	keep.Entities["projecten.taak"] = keep.Entities["taak"]
+	renamedRel := splitTo()
+	renamedRel.Relations["evidence"] = renamedRel.Relations["bewijs"]
+	delete(renamedRel.Relations, "bewijs")
+	renamed := splitFrom()
+	renamed.Entities["projecten.taak"] = renamed.Entities["taak"]
+	renamedTaak := renamed.Entities["taak"]
+	renamedTaak.Properties = maps.Clone(renamedTaak.Properties)
+	renamedTaak.Properties["kind"] = renamedTaak.Properties["soort"]
+	delete(renamedTaak.Properties, "soort")
+	renamed.Entities["taak"] = renamedTaak
+	withTaak := func(edit func(map[string]metamodel.PropertyDef)) *metamodel.Metamodel {
+		m := splitFrom()
+		m.Entities["projecten.taak"] = m.Entities["taak"]
+		taak := m.Entities["taak"]
+		taak.Properties = maps.Clone(taak.Properties)
+		edit(taak.Properties)
+		m.Entities["taak"] = taak
+		return m
+	}
+	dropped := withTaak(func(p map[string]metamodel.PropertyDef) { delete(p, "klaar") })
+	converted := withTaak(func(p map[string]metamodel.PropertyDef) { p["prio"] = metamodel.PropertyDef{Type: "string"} })
+	renamedTo := withTaak(func(p map[string]metamodel.PropertyDef) {
+		p["naam"] = p["title"]
+		delete(p, "title")
+	})
+	computed := withTaak(func(p map[string]metamodel.PropertyDef) {
+		p["dubbel"] = metamodel.PropertyDef{Type: "integer", Computed: "entity.prio * 2"}
+	})
+	merged := splitFrom()
+	merged.Entities["projecten.taak"] = merged.Entities["taak"]
+	delete(merged.Entities, "person")
+	merged.Relations = map[string]metamodel.RelationDef{
+		"bewijs": {From: []string{"taak"}, To: []string{"taak"}},
+		"ziet":   {From: []string{"taak"}, To: []string{"taak"}},
+	}
 	tests := []struct {
 		name  string
 		to    *metamodel.Metamodel
@@ -316,6 +351,49 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 		{"drop is not a catch-all", splitTo(),
 			"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n  - drop_entities: {type: taak}\n",
 			"orphaned"},
+		{"relation rename after split", renamedRel,
+			splitSteps + "  - rename_relation_type: {from: bewijs, to: evidence}\n",
+			"put the rename_relation_type steps before the split"},
+		{"where after rename_property", renamed,
+			"  - rename_property: {entity: taak, from: soort, to: kind}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after map_values", keep,
+			"  - map_values: {entity: taak, property: soort, mapping: {audit: onderhoud}}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after set_default", keep,
+			"  - set_default: {entity: taak, property: soort, value: audit}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after drop_property", dropped,
+			"  - drop_property: {entity: taak, property: klaar}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {klaar: true}}\n",
+			"already changed that property"},
+		{"where after rename_property into it", renamedTo,
+			"  - rename_property: {entity: taak, from: title, to: naam}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {title: x}}\n",
+			"already changed that property"},
+		{"where after convert", converted,
+			"  - convert: {entity: taak, property: prio, to_type: string}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {prio: 1}}\n",
+			"already changed that property"},
+		{"where after lua", keep,
+			"  - lua: {entity: taak, script: migrations/t.lua}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after lua on every type", keep,
+			"  - lua: {entity: '*', script: migrations/t.lua}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after recompute_computed", computed,
+			"  - recompute_computed: {entity: taak}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
+		{"where after unfiltered rename into the type", merged,
+			"  - rename_entity_type: {from: person, to: taak}\n" +
+				"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n",
+			"already changed that property"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -329,6 +407,11 @@ func TestRenameSplit_ParseErrors(t *testing.T) {
 	t.Run("partial rename of a kept type needs no catch-all", func(t *testing.T) {
 		mustParse(t, testName("split"), mustFileYAML(t, splitFrom(), keep,
 			"  - rename_entity_type: {from: taak, to: projecten.taak, where: {soort: audit}}\n"))
+	})
+
+	t.Run("relation rename before split", func(t *testing.T) {
+		mustParse(t, testName("split"), mustFileYAML(t, splitFrom(), renamedRel,
+			"  - rename_relation_type: {from: bewijs, to: evidence}\n"+splitSteps))
 	})
 }
 

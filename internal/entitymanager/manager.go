@@ -216,7 +216,7 @@ func recordFieldDenial(ctx context.Context, m *Manager, e *entity.Entity, err er
 // interface: the wide EntityManager one was deleted in TKT-IVSJV6, and its
 // replacements are declared at each CONSUMER (lua.Mutator,
 // attachment.Stamper, mcp.EntityWriter, and the unexported ones in
-// internal/cli and internal/dataentry). Asserting against them here would
+// internal/cli and internal/httpapi). Asserting against them here would
 // re-import every consumer and reinstate the coupling the split removed;
 // each is checked where it is used, at its own wiring site.
 var _ autocascade.Mutator = (*Manager)(nil)
@@ -721,7 +721,7 @@ func New(d Deps) (*Manager, error) {
 //
 // The assertion is safe only because the implementation set is CLOSED — an
 // unrecognized type falls through to "no policy", i.e. open, whereas
-// internal/dataentry spells the same question as a switch that fails closed.
+// internal/httpapi spells the same question as a switch that fails closed.
 // A decorating implementation would split those two apart. That is guarded in
 // the acl package itself by TestACLImplementations_AreAClosedSet, which fails
 // on a new implementation and names the sites to update.
@@ -981,11 +981,15 @@ func (m *Manager) CreateEntity(
 	if err := prepareCreate(ctx, m, e, opts, e.Properties); err != nil {
 		return nil, err
 	}
+	args := createCoreArgs(m, e, opts)
+	if err := hookCreate(ctx, m, e.Type, &args); err != nil {
+		return nil, err
+	}
 	opCtx, op, err := beginCreate(ctx, m.deps, e.Type)
 	if err != nil {
 		return nil, err
 	}
-	created, warnings, err := createCore(opCtx, m.deps, e.Type, createCoreArgs(m, e, opts))
+	created, warnings, err := createCore(opCtx, m.deps, e.Type, args)
 	if err != nil {
 		kept := created != nil && !store.TxRollsBack(m.deps.Store) &&
 			finishKept(ctx, m, created, warnings, opts.SkipAutomation)
@@ -1052,6 +1056,10 @@ func prepareCreate(
 			return err
 		}
 	}
+	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
+		nil); err != nil {
+		return err
+	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
 		return err
 	}
@@ -1097,8 +1105,13 @@ func recordCreate(ctx context.Context, m *Manager, created *entity.Entity) {
 
 // auditCreate is the createCoreOpts.record of a create through the manager.
 func auditCreate(m *Manager) func(context.Context, store.Store, *entity.Entity) error {
+	return auditCreateSummary(m, "created")
+}
+
+// auditCreateSummary is [auditCreate] with its own summary.
+func auditCreateSummary(m *Manager, summary string) func(context.Context, store.Store, *entity.Entity) error {
 	return func(ctx context.Context, st store.Store, e *entity.Entity) error {
-		return m.recordEntityAudit(ctx, st, audit.OpCreateEntity, e, "created")
+		return m.recordEntityAudit(ctx, st, audit.OpCreateEntity, e, summary)
 	}
 }
 
@@ -1110,6 +1123,9 @@ func createFollowUps(
 	ctx context.Context, m *Manager, result *entity.CreateResult, skipAutomation bool,
 ) (*entity.CreateResult, error) {
 	created := result.Entity
+	if err := syncRowRefs(ctx, m, created, nil); err != nil {
+		result.AutomationErrors = append(result.AutomationErrors, err.Error())
+	}
 	runAutomation := m.deps.Automations != nil && !skipAutomation
 	if !runAutomation {
 		return result, nil
@@ -1252,8 +1268,9 @@ func (m *Manager) UpdateEntity(ctx context.Context, e *entity.Entity) (*entity.U
 	//
 	// Structural errors only: the deployment's mode applies to the state
 	// after on-update automation, which updateCore checks.
+	hooked := m.deps.TxHooks.Save != nil && !m.cascadeWrite && m.deps.TxHooks.Save.Has(e.Type)
 	preErrs := withoutRowsShape(metamodel.NewValidator(m.deps.Meta).ValidateEntity(e.ID, e.Type, e.Properties))
-	if hard := structuralErrors(preErrs); len(hard) > 0 {
+	if hard := structuralErrors(preErrs); len(hard) > 0 && !hooked {
 		return nil, newValidationError(hard)
 	}
 
@@ -1294,14 +1311,14 @@ func (m *Manager) UpdateEntity(ctx context.Context, e *entity.Entity) (*entity.U
 	if err := rejectExternalRefChanges(m.deps.Meta, oldEntity, e, false); err != nil {
 		return nil, err
 	}
-	if len(metamodel.FileProperties(m.deps.Meta, e.Type)) > 0 {
+	if hooked || len(metamodel.FileProperties(m.deps.Meta, e.Type)) > 0 {
 		return updateKeepingFileValues(ctx, m, e, oldEntity)
 	}
 
 	// Unconditional: UpdateEntity is the whole-entity save, whose caller owns
 	// every field. A caller wanting compare-and-swap uses PatchEntity with
 	// entity.Patch.ExpectedVersion.
-	return m.updateCore(ctx, e, oldEntity, "", nil)
+	return m.updateCore(ctx, e, oldEntity, "", nil, false)
 }
 
 // updateKeepingFileValues is the write half of [Manager.UpdateEntity] for a
@@ -1317,8 +1334,10 @@ func updateKeepingFileValues(
 	ctx context.Context, m *Manager, e, old *entity.Entity,
 ) (*entity.UpdateResult, error) {
 	first := true
+	orig := e.Clone()
 	return patchWithRetry(ctx, true, func(bool) (*entity.UpdateResult, error) {
 		if !first {
+			*e = *orig.Clone()
 			fresh, err := m.deps.Store.GetEntity(ctx, entity.Ref{ID: e.ID, Face: e.Face})
 			if err != nil {
 				if errors.Is(err, store.ErrNotFound) {
@@ -1333,7 +1352,7 @@ func updateKeepingFileValues(
 		}
 		first = false
 		pinStoredFileValues(m.deps.Meta, old, e, "")
-		return m.updateCore(ctx, e, old, string(store.VersionOf(old)), nil)
+		return m.updateCore(ctx, e, old, string(store.VersionOf(old)), nil, true)
 	})
 }
 
@@ -1559,7 +1578,7 @@ func patchWithRetry(
 ) (*entity.UpdateResult, error) {
 	for attempt := 1; ; attempt++ {
 		res, err := once(pinToRead)
-		if pinToRead && isVersionConflict(err) && attempt < casRetryAttempts {
+		if pinToRead && isVersionConflict(err) && attempt < retryLimit(err) {
 			if berr := casBackoff(ctx, attempt); berr != nil {
 				return nil, berr
 			}
@@ -1642,6 +1661,11 @@ func (m *Manager) patchEntityOnce(
 		}
 	}
 
+	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
+	if rowErr != nil {
+		return nil, rowErr
+	}
+
 	// Field-level gate, after the row-level decision.
 	if fieldGated(m) {
 		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
@@ -1681,7 +1705,7 @@ func (m *Manager) patchEntityOnce(
 			}
 		}
 	}
-	res, err := m.updateCore(ctx, updated, stored, expected, txCheck)
+	res, err := m.updateCore(ctx, updated, stored, expected, txCheck, fileProp == "")
 	if refused != nil {
 		_ = recordFieldDenial(ctx, m, stored, refused)
 	}
@@ -1712,6 +1736,7 @@ func (m *Manager) patchEntityOnce(
 // set, runs inside the write's transaction (see [writeChecked]).
 func (m *Manager) updateCore(
 	ctx context.Context, e, oldEntity *entity.Entity, expectedVersion string, txCheck func(context.Context) error,
+	runHook bool,
 ) (*entity.UpdateResult, error) {
 	// Type is immutable on update, on EVERY path:
 	// the store checks a non-default face's type against its family but not
@@ -1722,7 +1747,11 @@ func (m *Manager) updateCore(
 		return nil, fmt.Errorf("entitymanager: %s: %w (stored %q, body %q)",
 			e.ID, ErrTypeImmutable, oldEntity.Type, e.Type)
 	}
-	storeDecimalsAsText(m.deps.Meta, e.Type, e.Properties)
+	pre, hook, hookErr := hookFirst(ctx, m, e, oldEntity, runHook)
+	if hookErr != nil {
+		return nil, hookErr
+	}
+	normalizeStoredProps(m.deps.Meta, e.Type, e.Properties, oldEntity)
 	if err := m.deps.Computed.Evaluate(ctx, e); err != nil {
 		return nil, err
 	}
@@ -1746,6 +1775,7 @@ func (m *Manager) updateCore(
 	}
 	if ranAutomation {
 		if autoResult.HasWrites() {
+			assignRowKeys(m.deps.Meta, e.Type, e.Properties, oldEntity)
 			// Properties changed — validate the post-automation state.
 			finalErrs = rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties),
 				oldEntity, e.Properties)
@@ -1783,12 +1813,15 @@ func (m *Manager) updateCore(
 	// that can compare-and-write atomically. Empty expectedVersion yields the
 	// zero condition: an unconditional write, for a caller that owns the
 	// whole entity (UpdateEntity).
+	if rerr := checkRowRefs(ctx, m, e, oldEntity); rerr != nil {
+		return nil, rerr
+	}
 	txCheck = chainTxChecks(txCheck, relationRuleCheck(m.deps, oldEntity, e))
 	ctx, op, txCheck, err := beginUpdate(ctx, m.deps, oldEntity, e, txCheck)
 	if err != nil {
 		return nil, err
 	}
-	summary := updateEntitySummary(oldEntity, e)
+	summary := updateSummary(oldEntity, e, pre, hook)
 	write := updateWrite(m, e, oldEntity, expectedVersion, summary)
 	// A replace joined to this update (PatchWithRelations) is checked and
 	// written in the same transaction.
@@ -1802,26 +1835,13 @@ func (m *Manager) updateCore(
 	err = writeChecked(ctx, m.deps, e, e.ID, txCheck, write)
 	defer op.finish(ctx, m.deps, err)
 	if err != nil {
-		var invalid *ValidationError
-		if errors.As(err, &invalid) {
-			return nil, err
-		}
-		// A derived unique-property index can reject an update whose (possibly
-		// automation-set) value duplicates another entity's, even though the
-		// scan above passed under a concurrent writer. Surface it as the same
-		// 422 the scan produces (TKT-3Q0GP1); other errors pass through.
-		if ok, mapped := mapUniquePropertyConflict(err); ok {
-			return nil, mapped
-		}
-		// %w, and nothing more: a *store.VersionConflictError MUST stay
-		// recoverable by errors.As all the way up to whatever retry loop the
-		// caller wrote. RR-HI9QIU is the cautionary case — a translation that
-		// dropped the cause made a retry loop unreachable and turned 8 of 8
-		// concurrent losers into 500s, silently.
-		return nil, fmt.Errorf("write entity: %w", err)
+		return nil, updateWriteError(err, hook)
 	}
 	if joined != nil {
 		joined.committed = true
+	}
+	if err := syncRowRefs(ctx, m, e, oldEntity); err != nil {
+		result.AutomationErrors = append(result.AutomationErrors, err.Error())
 	}
 
 	if !ranAutomation {
@@ -2234,6 +2254,7 @@ func deleteFamily(
 	// its own pool connection — so a capture emitted inside would commit even
 	// when the delete rolls back, leaving history asserting a delete that
 	// never happened.
+	lineage := preDeleteLineage(ctx, m, id, cascade)
 	var (
 		res      *store.DeleteResult
 		captured *cascadeCapture
@@ -2299,10 +2320,10 @@ func deleteFamily(
 	if captured != nil {
 		cascadeTB := "cascade:delete-entity:" + id
 		for _, rel := range captured.incoming {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", cascadeTB)
+			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
 		}
 		for _, rel := range captured.outgoing {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", cascadeTB)
+			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
 		}
 	}
 
@@ -2311,7 +2332,7 @@ func deleteFamily(
 		DeletedRelations: res.DeletedRelations,
 	}
 	if captured != nil {
-		recordOwnedDeletes(ctx, m, id, captured.owned)
+		recordOwnedDeletes(ctx, m, id, captured.owned, lineage)
 		for _, o := range captured.owned {
 			out.DeletedEntities = append(out.DeletedEntities, o.res.DeletedEntities...)
 			out.DeletedRelations = append(out.DeletedRelations, o.res.DeletedRelations...)
@@ -2749,6 +2770,48 @@ func (m *Manager) recordPartialCascade(
 	}
 }
 
+// preDeleteLineage reads the lineage ids of the relations incident to id,
+// and with owned also to the entities id owns, before a delete's Tx. The
+// versions are written after commit, when the rows are gone and the store
+// can no longer resolve a lineage from the key. It reads outside the Tx
+// because the recorder uses its own connection. An edge added in between
+// gets 0, and the store resolves it as before. A failed read is logged and
+// yields no ids: history bookkeeping never blocks a delete.
+func preDeleteLineage(ctx context.Context, m *Manager, id string, owned bool) map[entity.RelationKey]int64 {
+	if _, ok := m.deps.RelationVersionRecorder.(RelationLineageReader); !ok {
+		return nil
+	}
+	ids, err := readPreDeleteLineage(ctx, m, id, owned)
+	if err != nil {
+		slog.Warn("relation_version.lineage_read_failed", "id", id, "error", err)
+		return nil
+	}
+	return ids
+}
+
+// readPreDeleteLineage is preDeleteLineage with its error.
+func readPreDeleteLineage(
+	ctx context.Context, m *Manager, id string, owned bool,
+) (map[entity.RelationKey]int64, error) {
+	var keys []entity.RelationKey
+	ids := []string{id}
+	for i := 0; i < len(ids); i++ {
+		for _, dir := range []store.Direction{store.DirectionIncoming, store.DirectionOutgoing} {
+			rels, err := collectIncidentRelations(ctx, m.deps.Store, ids[i], dir)
+			if err != nil {
+				return nil, err
+			}
+			for _, r := range rels {
+				keys = append(keys, r.Identity())
+			}
+			if owned && i == 0 && dir == store.DirectionOutgoing {
+				ids = append(ids, ownedChildIDs(m.deps.Meta, id, rels)...)
+			}
+		}
+	}
+	return lineageIDs(ctx, m.deps.RelationVersionRecorder, keys)
+}
+
 // relationKey is the (from, type, to) identity of a relation, used to pair a
 // store-reported deletion with its pre-delete snapshot.
 func relationKey(r *entity.Relation) string {
@@ -2839,6 +2902,7 @@ func deleteFace(
 	if err != nil {
 		return nil, err
 	}
+	lineage := preDeleteLineage(ctx, m, id, false)
 	var (
 		res                *store.DeleteResult
 		lastFace           bool
@@ -2904,7 +2968,7 @@ func deleteFace(
 	}
 	ref := entity.FormatStateRef(id, face)
 	for _, rel := range res.DeletedRelations {
-		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, 0, "", "", "cascade:delete-face:"+ref)
+		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", "cascade:delete-face:"+ref)
 	}
 
 	// The face's references are gone; bytes no remaining face references
@@ -3625,7 +3689,7 @@ func (m *Manager) UpdateRelation(
 	}
 
 	// Reject non-finite numeric values on managed order properties.
-	// HTTP wire validators already cover the dataentry path; this is
+	// HTTP wire validators already cover the httpapi path; this is
 	// the engine-level backstop for MCP/Lua/CLI write paths.
 	relDef, hasDef := m.deps.Meta.Relations[relType]
 	if opts.Position != nil {
@@ -3795,4 +3859,29 @@ func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, exp
 func relTypeIsOrdered(meta *metamodel.Metamodel, relType string) bool {
 	def, ok := meta.Relations[relType]
 	return ok && (def.OutgoingOrderProperty() != "" || def.IncomingOrderProperty() != "")
+}
+
+// updateWriteError maps the error of an update's store write: a validation
+// or unique conflict as a refusal, anything else wrapped.
+func updateWriteError(err error, hook hookApplied) error {
+	var invalid *ValidationError
+	if errors.As(err, &invalid) {
+		return err
+	}
+	// A derived unique-property index can reject an update whose (possibly
+	// automation-set) value duplicates another entity's, even though the
+	// scan above passed under a concurrent writer. Surface it as the same
+	// 422 the scan produces (TKT-3Q0GP1); other errors pass through.
+	if ok, mapped := mapUniquePropertyConflict(err); ok {
+		return mapped
+	}
+	// %w, and nothing more: a *store.VersionConflictError MUST stay
+	// recoverable by errors.As all the way up to whatever retry loop the
+	// caller wrote. RR-HI9QIU is the cautionary case — a translation that
+	// dropped the cause made a retry loop unreachable and turned 8 of 8
+	// concurrent losers into 500s, silently.
+	if len(hook.changed) > 0 && isVersionConflict(err) {
+		err = &hookedConflictError{err: err}
+	}
+	return fmt.Errorf("write entity: %w", err)
 }

@@ -25,6 +25,9 @@ entities:
           max: 10
           fields:
             grams: {type: integer}
+            qty: {type: integer}
+      servings: {type: integer}
+      weighted: {type: integer, rollup: {rows: lines, sum: grams, times: qty, scale: servings}}
       line_count: {type: integer, rollup: {rows: lines, count: true}}
       total: {type: integer, rollup: {rows: lines, sum: grams}}
 `
@@ -44,7 +47,8 @@ func TestRollups_Rows(t *testing.T) {
 	}
 	st := memstore.New()
 	e := entity.New("REC-1", "recipe")
-	e.Properties["lines"] = []any{map[string]any{"grams": 200}, map[string]any{"grams": 50}}
+	e.Properties["lines"] = []any{map[string]any{"grams": 200, "qty": 2}, map[string]any{"grams": 50, "qty": 1}}
+	e.Properties["servings"] = 3
 	if err := st.CreateEntity(ctx, e); err != nil {
 		t.Fatal(err)
 	}
@@ -53,8 +57,9 @@ func TestRollups_Rows(t *testing.T) {
 		fields visibility.FieldScoper
 		want   string
 	}{
-		{"all visible", visibility.NopRedactor{}, "map[line_count:2 total:250]"},
-		{"roll-up hidden", gatedFields{"total"}, "map[line_count:2]"},
+		{"all visible", visibility.NopRedactor{}, "map[line_count:2 total:250 weighted:1350]"},
+		{"roll-up hidden", gatedFields{"total"}, "map[line_count:2 weighted:1350]"},
+		{"scale hidden", gatedFields{"servings"}, "map[line_count:2 total:250]"},
 		{"source hidden", gatedFields{"lines"}, "map[]"},
 	}
 	for _, tc := range cases {

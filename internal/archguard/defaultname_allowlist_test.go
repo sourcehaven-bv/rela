@@ -9,17 +9,17 @@ package archguard
 // HTTP surface to worlds.Compiled (D2, `?world=default` refused beside
 // declared worlds); PR 6 moves the ACL grant rule. Each entry names which.
 var defaultNameAllowlist = map[string]allowed{
-	// dataentry: HTTP world selection, PR 5b.
-	"internal/dataentry/world.go": {4, "effectiveDefaultWorld with no schema loaded, " +
+	// httpapi: HTTP world selection, PR 5b.
+	"internal/httpapi/world.go": {4, "effectiveDefaultWorld with no schema loaded, " +
 		"defaultWorldScope's lookup for a WorldLookup without DefaultWorld, and provenance " +
 		"on an unstamped context"},
 	"internal/acl/policy.go": {1, "Policy.DefaultWorld before ValidateAgainstMetamodel " +
 		"has supplied the schema's"},
-	"internal/dataentry/entityref.go": {1, "an entity link's world name defaults to \"default\". " +
+	"internal/httpapi/entityref.go": {1, "an entity link's world name defaults to \"default\". " +
 		"PR 5b"},
-	"internal/dataentry/nextaction_handler.go": {1, "the browsing world of a next-action request. " +
+	"internal/httpapi/nextaction_handler.go": {1, "the browsing world of a next-action request. " +
 		"PR 5b"},
-	"internal/dataentry/write_handler.go": {1, "create body `world: \"default\"`; becomes 400 " +
+	"internal/httpapi/write_handler.go": {1, "create body `world: \"default\"`; becomes 400 " +
 		"unknown_world beside declared worlds (design 10.5). PR 5b"},
 
 	// dataentryconfig: runtime matching, not validation.

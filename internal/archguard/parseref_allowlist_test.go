@@ -11,27 +11,27 @@ package archguard
 // stays, or is a read that moves to entity.ParseAddress (TKT-7IZHP0 PR 5b).
 // Each entry names which.
 var parseRefAllowlist = map[string]allowed{
-	// dataentry
-	"internal/dataentry/piles_handler.go": {2, "pile item addresses: remove matches them against the " +
+	// httpapi
+	"internal/httpapi/piles_handler.go": {2, "pile item addresses: remove matches them against the " +
 		"refs already on the pile and resolves nothing; add parses, then sends a bare id of a faced " +
 		"type through visibility.Resolver.WriteTarget. Stays"},
-	"internal/dataentry/scope.go": {1, "pile scope position: matches the address against the pile's " +
+	"internal/httpapi/scope.go": {1, "pile scope position: matches the address against the pile's " +
 		"resolved rows, a bare id at its first row. Stays"},
-	"internal/dataentry/comments_handler.go": {1, "comment route id segment; the thread keys on the " +
+	"internal/httpapi/comments_handler.go": {1, "comment route id segment; the thread keys on the " +
 		"parsed Ref. Read: PR 5b"},
-	"internal/dataentry/history_handler.go": {1, "history route id segment; history is per face row. " +
+	"internal/httpapi/history_handler.go": {1, "history route id segment; history is per face row. " +
 		"Read: PR 5b"},
-	"internal/dataentry/relation_history_handler.go": {1, "relation history FROM segment names the tail " +
+	"internal/httpapi/relation_history_handler.go": {1, "relation history FROM segment names the tail " +
 		"of a stored relation key, a serialized coordinate; stays or moves with PR 2's tail grammar"},
-	"internal/dataentry/views_handler.go": {1, "view route id segment: bare id for the row gate, face " +
+	"internal/httpapi/views_handler.go": {1, "view route id segment: bare id for the row gate, face " +
 		"for the engine. Read: PR 5b"},
-	"internal/dataentry/entityref.go": {1, "isExplicitAddress only asks whether a face is named, which " +
+	"internal/httpapi/entityref.go": {1, "isExplicitAddress only asks whether a face is named, which " +
 		"is Address.Named. Read: PR 5b"},
-	"internal/dataentry/relation_read_handler.go": {1, "relation read FROM address; a bare id takes the " +
+	"internal/httpapi/relation_read_handler.go": {1, "relation read FROM address; a bare id takes the " +
 		"identity-tail path. Read: PR 5b"},
-	"internal/dataentry/views.go":         {2, "executeView and executeViewWhole parse the entry id. Read: PR 5b"},
-	"internal/dataentry/visiblereader.go": {1, "untypedAddress, the untyped read by address. Read: PR 5b"},
-	"internal/dataentry/export_document.go": {1, "document export id segment, also the reserved-segment " +
+	"internal/httpapi/views.go":         {2, "executeView and executeViewWhole parse the entry id. Read: PR 5b"},
+	"internal/httpapi/visiblereader.go": {1, "untypedAddress, the untyped read by address. Read: PR 5b"},
+	"internal/httpapi/export_document.go": {1, "document export id segment, also the reserved-segment " +
 		"refusal. Read: PR 5b"},
 
 	// mcp

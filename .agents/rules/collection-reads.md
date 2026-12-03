@@ -1,6 +1,6 @@
 ---
 paths:
-  - "internal/dataentry/**"
+  - "internal/httpapi/**"
   - "internal/store/**"
   - "internal/queryplan/**"
   - "internal/search/**"

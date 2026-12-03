@@ -47,14 +47,14 @@ var aclImplementation = regexp.MustCompile(
 //     gate when the ACL is *Declarative (#1437)
 //   - internal/appbuild BuildTransitionWiring — sets the fail-closed posture of
 //     the transition guard and both copy gates
-//   - internal/dataentry views_handler.go, commands.go,
+//   - internal/httpapi views_handler.go, commands.go,
 //     standalone_document_handler.go — switch on NopACL/ReadOnlyACL
 //
 // Those two groups fail in OPPOSITE directions on a type they do not
-// recognize: the dataentry switches default to fail-closed, while an
+// recognize: the httpapi switches default to fail-closed, while an
 // is-Declarative assertion falls through to "no policy", i.e. open. A
 // decorating implementation — auditedACL{inner: declarative}, a multi-tenant
-// wrapper, a metrics shim — would therefore make dataentry hide a UI element
+// wrapper, a metrics shim — would therefore make httpapi hide a UI element
 // while entitymanager waves an ungated copy read through. That is the exact
 // forgotten-wiring-becomes-a-bypass shape (RR-X9NVHI) #1437 closed, one
 // wrapper later.
@@ -99,7 +99,7 @@ func TestACLImplementations_AreAClosedSet(t *testing.T) {
 			t.Errorf("new ACL implementation %q in %s.\n\n"+
 				"Several packages answer \"is a real policy active?\" by asserting on "+
 				"*acl.Declarative, and they fail OPEN on a type they do not recognize "+
-				"while internal/dataentry's switches fail closed. Read this test's doc "+
+				"while internal/httpapi's switches fail closed. Read this test's doc "+
 				"comment, update the sites it lists, then add %q to "+
 				"knownACLImplementations with a one-line reason.",
 				impl, file, impl)

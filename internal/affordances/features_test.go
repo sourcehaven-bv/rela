@@ -468,8 +468,8 @@ inherit_roles_through:
 
 // storeRelationLookup adapts a store.Store to the
 // affordances.RelationLookup interface. Same shape as the production
-// adapter in internal/dataentry; duplicated for tests since the
-// dataentry adapter is package-private. A follow-up will consolidate
+// adapter in internal/httpapi; duplicated for tests since the
+// httpapi adapter is package-private. A follow-up will consolidate
 // RelationLookup and acl.Graph (only OutgoingCounts differs).
 type storeRelationLookup struct{ st store.Store }
 

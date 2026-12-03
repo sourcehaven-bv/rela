@@ -1,6 +1,6 @@
 // Package dataentryconfig contains the configuration types and validation logic
 // for the data-entry web application. This package is separated from the main
-// dataentry package so that the CLI can import config/validation without pulling
+// httpapi package so that the CLI can import config/validation without pulling
 // in the full web application layer (the markdown renderer, templates, git, etc.).
 package dataentryconfig
 
@@ -115,7 +115,7 @@ func (d Direction) IsIncoming() bool {
 // (TKT-91BK6F), `header_buttons` (TKT-31822PN) and `list_buttons`
 // (TKT-UP0AYVN) are the most recent.
 //
-//plimsoll:max-fields=34
+//plimsoll:max-fields=35
 type Config struct {
 	Version     string                       `yaml:"version"`
 	App         AppConfig                    `yaml:"app"`
@@ -130,6 +130,7 @@ type Config struct {
 	Calendars   map[string]Calendar          `yaml:"calendars,omitempty" json:"calendars,omitempty"`
 	Gantts      map[string]Gantt             `yaml:"gantts,omitempty" json:"gantts,omitempty"`
 	Sankeys     map[string]Sankey            `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid              `yaml:"grids,omitempty" json:"grids,omitempty"`
 	Documents   map[string]DocumentConfig    `yaml:"documents,omitempty"`
 	Feeds       map[string]Feed              `yaml:"feeds,omitempty" json:"feeds,omitempty"`
 	CalDAV      CalDAVConfig                 `yaml:"caldav,omitempty" json:"caldav,omitzero"`
@@ -188,34 +189,9 @@ type Config struct {
 	// [ChannelPresentation].
 	Channels map[string]ChannelPresentation `yaml:"channels,omitempty" json:"channels,omitempty"`
 
-	// QuickEntry names the form a quick capture opens (TKT-24L1H36). Nil:
-	// accepted, means no quick entry: the web shortcut does nothing and the
-	// desktop app registers no hotkey. See [QuickEntry].
-	QuickEntry *QuickEntry `yaml:"quick_entry,omitempty" json:"quick_entry,omitempty"`
-}
-
-// QuickEntry is the `quick_entry:` block: one create form, opened by a key
-// in the web app and by a global hotkey in the desktop app.
-type QuickEntry struct {
-	// Form is the form to open, a key of `forms:`.
-	Form string `yaml:"form" json:"form"`
-	// List optionally names a list whose `assign:` block fills the form's
-	// defaults, as for a row created in that list.
-	List string `yaml:"list,omitempty" json:"list,omitempty"`
-	// Shortcut is the desktop hotkey, for example "CmdOrCtrl+Shift+Space".
-	// Empty means [DefaultQuickEntryShortcut].
-	Shortcut string `yaml:"shortcut,omitempty" json:"shortcut,omitempty"`
-}
-
-// DefaultQuickEntryShortcut is the desktop hotkey when `shortcut:` is unset.
-const DefaultQuickEntryShortcut = "CmdOrCtrl+Shift+Space"
-
-// Accelerator is the desktop hotkey for this block.
-func (q *QuickEntry) Accelerator() string {
-	if q.Shortcut == "" {
-		return DefaultQuickEntryShortcut
-	}
-	return q.Shortcut
+	// QuickEntry is the `quick_entry:` block. The web UI owns its shape and
+	// checks; see [UISection].
+	QuickEntry UISection `yaml:"quick_entry,omitempty" json:"-"`
 }
 
 // EntityViewConfig declares UX bindings for a metamodel entity type. An
@@ -253,7 +229,7 @@ type EntityViewConfig struct {
 // produces a broken copy rather than a narrower one: `file` properties (their
 // bytes live under the SOURCE's id, so the value would be a dangling path) and
 // state-machine properties (a create is an entry, not a transition — see
-// applyCreateLock in internal/dataentry).
+// applyCreateLock in internal/httpapi).
 //
 // Nil: accepted — a nil *DuplicateConfig means "carry every visible property".
 type DuplicateConfig struct {
@@ -550,9 +526,9 @@ type AppConfig struct {
 	// Settings page cannot be read. A root-relative path or an https URL,
 	// validated at load like the account links. Empty shows the app name.
 	Logo string `yaml:"logo,omitempty" json:"logo,omitempty"`
-	// About adds a version and links to the About dialog, below the
-	// description. See [AboutConfig].
-	About AboutConfig `yaml:"about,omitempty" json:"about,omitzero"`
+	// About is `app.about:`, the version and links of the About dialog. The
+	// web UI owns its shape and checks; see [UISection].
+	About UISection `yaml:"about,omitempty" json:"-"`
 	// DefaultWorld names the world a request lands in when the URL carries no
 	// `?world=`. Empty (the default) means the default world — the raw stored
 	// faces, which is right for an authoring tool and wrong for a reader.
@@ -581,7 +557,7 @@ type AppConfig struct {
 	//
 	// # Applied by the SERVER, for every client
 	//
-	// Enforced in dataentry's attachWorld/resolveWorld, so `curl` and the SPA
+	// Enforced in httpapi's attachWorld/resolveWorld, so `curl` and the SPA
 	// land in the same world for the same URL. This was SPA-only at first —
 	// serialized to `/_schema` and applied in useWorld.ts — and that was a
 	// defect: a face-scoped role read NOTHING from the raw API despite a
@@ -617,7 +593,7 @@ type AppConfig struct {
 	// schema.yaml: it changes no world, grant or default. Validated at load.
 	WorldSwitcher string `yaml:"world_switcher,omitempty" json:"world_switcher,omitempty"`
 	// MaxAttachmentBytes optionally overrides the product-wide default
-	// per-attachment upload cap (see dataentry.DefaultMaxAttachmentBytes).
+	// per-attachment upload cap (see httpapi.DefaultMaxAttachmentBytes).
 	// Zero or unset means use the default. Set this lower for
 	// semi-untrusted deployments. The store backends also enforce their
 	// own backstop guard independent of this value.
@@ -1849,7 +1825,7 @@ func (f KanbanCardField) DisplayLabel() string {
 // [Config]: each exported field is one key of a navigation entry in
 // data-entry.yaml, so a new entry kind raises the pin by one.
 //
-//plimsoll:max-fields=23
+//plimsoll:max-fields=24
 type NavigationEntry struct {
 	// Direct item fields
 	Label     string       `yaml:"label,omitempty" json:"label,omitempty"`
@@ -1859,6 +1835,7 @@ type NavigationEntry struct {
 	Calendar  string       `yaml:"calendar,omitempty" json:"calendar,omitempty"`
 	Gantt     string       `yaml:"gantt,omitempty" json:"gantt,omitempty"`
 	Sankey    string       `yaml:"sankey,omitempty" json:"sankey,omitempty"`
+	Grid      string       `yaml:"grid,omitempty" json:"grid,omitempty"`
 	AppPages  `yaml:",inline"`
 	Action    string `yaml:"action,omitempty" json:"action,omitempty"`
 	// Document names a STANDALONE document (one with no entity_type) under
@@ -3292,7 +3269,7 @@ func (p CalDAVUnlinkPolicy) OrDefault() CalDAVUnlinkPolicy {
 }
 
 // dynamicNameSep joins a pattern key to its driver id in the URL segment
-// (`project_tasks--PRJ-1`). Mirrors internal/dataentry's feedUIDSep; duplicated
+// (`project_tasks--PRJ-1`). Mirrors internal/httpapi's feedUIDSep; duplicated
 // rather than imported because dataentryconfig must not depend on dataentry.
 const dynamicNameSep = "--"
 
@@ -3307,7 +3284,7 @@ const dynamicNameSep = "--"
 //
 // # The composite URL segment is FORCED, not chosen
 //
-// The CalDAV library dataentry serves through classifies a resource by its
+// The CalDAV library httpapi serves through classifies a resource by its
 // DEPTH below the mount prefix (root / principal / home-set / calendar /
 // object), so `calendars/project_tasks/PROJ-1/` would be read as an OBJECT, not
 // a collection. The pattern key and the driver id must therefore share one path

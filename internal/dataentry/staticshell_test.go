@@ -1,16 +1,11 @@
 package dataentry
 
 import (
-	"context"
-	"errors"
-	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 	"testing/fstest"
-
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 )
 
 // TestStaticShell_ServesOnlyEmbeddedBytes pins that the tenant-free shell
@@ -158,27 +153,23 @@ func TestBootShellHandler(t *testing.T) {
 	}
 }
 
-// TestLoadShellBoot treats a missing data-entry.yaml as no boot values and
-// passes other read errors on.
-func TestLoadShellBoot(t *testing.T) {
-	load := func(data []byte, err error) func(context.Context, string) ([]byte, error) {
-		return func(_ context.Context, name string) ([]byte, error) {
-			if name != "data-entry.yaml" {
-				t.Errorf("read %q, want data-entry.yaml", name)
+// TestTenantShellBoot reads the boot for a named app, no file and a broken
+// file alike: a file it cannot parse leaves the shell as built.
+func TestTenantShellBoot(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		data []byte
+		want string
+	}{
+		{"named", []byte("app:\n  name: Sourcehaven\n"), "Sourcehaven"},
+		{"none", nil, ""},
+		{"broken", []byte("app: [\n"), ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := tenantShellBoot(tc.data).AppName; got != tc.want {
+				t.Errorf("AppName = %q, want %q", got, tc.want)
 			}
-			return data, err
-		}
-	}
-	got, err := LoadShellBoot(t.Context(), load([]byte("app:\n  name: N\n"), nil))
-	if err != nil || got != (ShellBoot{AppName: "N"}) {
-		t.Errorf("file: %+v, %v", got, err)
-	}
-	got, err = LoadShellBoot(t.Context(), load(nil, fs.ErrNotExist))
-	if err != nil || got != (ShellBoot{}) {
-		t.Errorf("missing: %+v, %v", got, err)
-	}
-	if _, err = LoadShellBoot(t.Context(), load(nil, errors.New("boom"))); err == nil {
-		t.Error("read error: want an error")
+		})
 	}
 }
 
@@ -189,7 +180,7 @@ func TestLoadShellBoot(t *testing.T) {
 func TestSPAHandlerWithCustom_WritesBootPerRequest(t *testing.T) {
 	t.Parallel()
 	fsys := fstest.MapFS{"index.html": {Data: []byte(testShell)}, "app.js": {Data: []byte("js")}}
-	custom := newCustomAssets(rootfs.New(t.TempDir()), []byte(testShell), func() bool { return true })
+	custom := newCustomAssets(customFS(t.TempDir()), []byte(testShell), func() bool { return true })
 	boot := ShellBoot{AppName: "Workspace", Language: "en"}
 	h := spaHandlerWithCustom(fsys, custom, func() ShellBoot { return boot })
 

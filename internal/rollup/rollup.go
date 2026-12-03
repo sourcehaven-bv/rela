@@ -80,6 +80,20 @@ type Column struct {
 	// reads (TKT-0VGEGH3); Value is then the summed field, empty for count.
 	// It is computed in Go by [Column.RowsValue].
 	Rows string
+	// Weight is how a rows sum weighs its rows (TKT-7N2PVBV); zero for a
+	// plain sum.
+	Weight RowsWeight
+	// wholeCells are the integer fields of a decimal rows sum; a
+	// fractional value in one makes its row not count.
+	wholeCells map[string]bool
+}
+
+// RowsWeight holds the row fields a rows sum multiplies into each row
+// (Times) and the property of the same entity it multiplies the total by
+// (Scale).
+type RowsWeight struct {
+	Times []string
+	Scale string
 }
 
 // TaskCount picks the column's count from the task lines of body.
@@ -545,45 +559,112 @@ func compileRowsColumn(
 			problems = append(problems, fmt.Sprintf("%s: count needs type integer, not %q", at, pd.Type))
 		}
 	case metamodel.RollupSum:
-		fd, has := sp.Rows.Fields[field]
-		switch {
-		case !has:
-			problems = append(problems, fmt.Sprintf("%s: sum %q is not a field of rows %q", at, field, source))
-		case fd.Type != metamodel.PropertyTypeInteger && fd.Type != metamodel.PropertyTypeDecimal:
-			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q; sum needs integer or decimal",
-				at, field, fd.Type))
-		case fd.Type != pd.Type:
-			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q but the roll-up has type %q",
-				at, field, fd.Type, pd.Type))
+		for _, t := range pd.Rollup.Times {
+			col.Weight.Times = append(col.Weight.Times, strings.TrimSpace(t))
 		}
-		col.Value, col.Decimal = field, fd.Type == metamodel.PropertyTypeDecimal
+		col.Weight.Scale = strings.TrimSpace(pd.Rollup.Scale)
+		decimal, more := rowsSumTypes(def, sp.Rows, field, col.Weight.Times, col.Weight.Scale, source, at)
+		problems = append(problems, more...)
+		if len(more) == 0 && resultType(decimal) != pd.Type {
+			problems = append(problems, fmt.Sprintf("%s: sum %q has type %q but the roll-up has type %q",
+				at, field, resultType(decimal), pd.Type))
+		}
+		col.Value, col.Decimal = field, decimal
+		col.wholeCells = integerFields(sp.Rows, append([]string{field}, col.Weight.Times...))
 	default:
 		problems = append(problems, at+": a roll-up over rows declares count or sum")
 	}
 	return col, problems
 }
 
-// RowsValue computes a roll-up over rows from the stored rows value. An
+// rowsSumTypes checks the summed field, the times fields and the scale
+// property of a rows sum, and reports whether any of them is decimal.
+func rowsSumTypes(
+	def *metamodel.EntityDef, rows *metamodel.RowsDef, field string, times []string, scale, source, at string,
+) (decimal bool, problems []string) {
+	check := func(role, name string, fd metamodel.PropertyDef, has bool, of string) {
+		switch {
+		case !has:
+			problems = append(problems, fmt.Sprintf("%s: %s %q is not a %s", at, role, name, of))
+		case fd.Type != metamodel.PropertyTypeInteger && fd.Type != metamodel.PropertyTypeDecimal:
+			problems = append(problems, fmt.Sprintf("%s: %s %q has type %q; %s needs integer or decimal",
+				at, role, name, fd.Type, role))
+		default:
+			decimal = decimal || fd.Type == metamodel.PropertyTypeDecimal
+		}
+	}
+	of := fmt.Sprintf("field of rows %q", source)
+	fd, has := rows.Fields[field]
+	check("sum", field, fd, has, of)
+	for _, t := range times {
+		fd, has := rows.Fields[t]
+		check("times", t, fd, has, of)
+	}
+	if scale != "" {
+		sp, has := def.Properties[scale]
+		if has && (sp.Rollup != nil || sp.Computed != "") {
+			problems = append(problems, fmt.Sprintf("%s: scale %q is a roll-up or computed; scale needs a stored property",
+				at, scale))
+		} else {
+			check("scale", scale, sp, has, "property of the entity")
+		}
+	}
+	return decimal, problems
+}
+
+// integerFields are the names among fields that rows declares integer.
+func integerFields(rows *metamodel.RowsDef, fields []string) map[string]bool {
+	out := map[string]bool{}
+	for _, f := range fields {
+		if rows.Fields[f].Type == metamodel.PropertyTypeInteger {
+			out[f] = true
+		}
+	}
+	return out
+}
+
+// resultType is the type a rows sum must declare.
+func resultType(decimal bool) string {
+	if decimal {
+		return metamodel.PropertyTypeDecimal
+	}
+	return metamodel.PropertyTypeInteger
+}
+
+// RowsValue computes a roll-up over rows from the stored rows value and,
+// for a scaled sum, the stored scale value. Each row contributes the
+// product of its sum and times cells; a row missing one is skipped. An
 // integer sum skips fractional cells and has no value past int64. A sum
-// over no numeric cell has no value; a count always has one. Decimal cells
-// sum exactly, at the largest scale among them.
-func (c Column) RowsValue(val any) (any, bool) {
+// over no counted row, or with no scale value, has no value; a count always
+// has one. Decimals multiply and sum exactly, printed at the largest
+// product scale.
+func (c Column) RowsValue(val, scaleVal any) (any, bool) {
 	rows, _ := metamodel.RowsOf(val)
 	if c.Func == metamodel.RollupCount {
 		return int64(len(rows)), true
 	}
+	factor, fscale := big.NewRat(1, 1), 0
+	if c.Weight.Scale != "" {
+		r, s, ok := c.number(scaleVal)
+		if !ok {
+			return nil, false
+		}
+		factor, fscale = r, s
+	}
 	sum, scale, seen := new(big.Rat), 0, false
 	for _, row := range rows {
-		r, s, err := metamodel.ParseDecimal(row[c.Value])
-		if err != nil || (!c.Decimal && !r.IsInt()) {
+		p, s, ok := c.rowProduct(row)
+		if !ok {
 			continue
 		}
-		sum.Add(sum, r)
+		sum.Add(sum, p)
 		scale, seen = max(scale, s), true
 	}
 	if !seen {
 		return nil, false
 	}
+	sum.Mul(sum, factor)
+	scale += fscale
 	if c.Decimal {
 		return sum.FloatString(scale), true
 	}
@@ -593,10 +674,49 @@ func (c Column) RowsValue(val any) (any, bool) {
 	return sum.Num().Int64(), true
 }
 
+// rowProduct is one row's sum cell times its times cells, and the scale of
+// the product. ok is false when a cell is missing or not a number.
+func (c Column) rowProduct(row map[string]any) (p *big.Rat, scale int, ok bool) {
+	p, scale, ok = c.cell(row, c.Value)
+	for _, t := range c.Weight.Times {
+		if !ok {
+			return nil, 0, false
+		}
+		var r *big.Rat
+		var s int
+		r, s, ok = c.cell(row, t)
+		if ok {
+			p.Mul(p, r)
+			scale += s
+		}
+	}
+	return p, scale, ok
+}
+
+// cell parses the named cell of row; an integer field takes whole numbers
+// only.
+func (c Column) cell(row map[string]any, name string) (*big.Rat, int, bool) {
+	r, s, ok := c.number(row[name])
+	if !ok || (c.wholeCells[name] && !r.IsInt()) {
+		return nil, 0, false
+	}
+	return r, s, true
+}
+
+// number parses one cell or the scale value; an integer roll-up takes
+// whole numbers only.
+func (c Column) number(v any) (*big.Rat, int, bool) {
+	r, s, err := metamodel.ParseDecimal(v)
+	if err != nil || (!c.Decimal && !r.IsInt()) {
+		return nil, 0, false
+	}
+	return new(big.Rat).Set(r), s, true
+}
+
 // RowsResult is [Column.RowsValue] as a store result, so a caller can feed
 // it to [Column.ValueOf]. ok is false when the roll-up has no value.
-func (c Column) RowsResult(val any) (res store.RollupResult, ok bool) {
-	v, ok := c.RowsValue(val)
+func (c Column) RowsResult(val, scaleVal any) (res store.RollupResult, ok bool) {
+	v, ok := c.RowsValue(val, scaleVal)
 	if !ok {
 		return res, false
 	}
