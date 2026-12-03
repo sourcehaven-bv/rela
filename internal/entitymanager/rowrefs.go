@@ -70,7 +70,7 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 	gate := faceGateOf(m)
 	for _, d := range deltas {
 		if err := refuseHiddenStoredRefs(ctx, m, gate, d); err != nil {
-			return m.auditRowRefDenial(ctx, acl.OpUpdate, d, e, err)
+			return auditRowRefDenial(ctx, m, acl.OpUpdate, d, e, err)
 		}
 		if err := checkAddedRefs(ctx, m, gate, d); err != nil {
 			return err
@@ -121,7 +121,7 @@ func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity,
 			return err
 		}
 		if !ok {
-			return m.auditRowRefDenial(ctx, acl.OpCreate, d, e, rowRefEdgeDenied(d.ref, "create"))
+			return auditRowRefDenial(ctx, m, acl.OpCreate, d, e, rowRefEdgeDenied(d.ref, "create"))
 		}
 	}
 	if len(d.remove) > 0 && old != nil {
@@ -130,7 +130,7 @@ func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity,
 			return err
 		}
 		if !ok {
-			return m.auditRowRefDenial(ctx, acl.OpDelete, d, e, rowRefEdgeDenied(d.ref, "remove"))
+			return auditRowRefDenial(ctx, m, acl.OpDelete, d, e, rowRefEdgeDenied(d.ref, "remove"))
 		}
 	}
 	return nil
@@ -138,7 +138,7 @@ func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity,
 
 // auditRowRefDenial records a refusal err of a row ref write as a
 // denied write on the edge of d, and returns err.
-func (m *Manager) auditRowRefDenial(ctx context.Context, op acl.Op, d rowRefDelta, e *entity.Entity, err error) error {
+func auditRowRefDenial(ctx context.Context, m *Manager, op acl.Op, d rowRefDelta, e *entity.Entity, err error) error {
 	var fe *acl.ForbiddenError
 	if errors.As(err, &fe) {
 		req := relationRequest(m.deps.Meta, op, d.ref.Relation, e.Type, e.ID, relationTail(m, d.ref.Relation, e.Face))
