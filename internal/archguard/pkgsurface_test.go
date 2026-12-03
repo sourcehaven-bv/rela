@@ -52,6 +52,7 @@ var anyFieldAllowlist = map[string]string{
 	apiwireV1 + ".EphemeralMessage.Props":     jsonValues,
 	apiwireV1 + ".Message.Props":              jsonValues,
 	apiwireV1 + ".PostMessageRequest.Props":   jsonValues,
+	apiwireV1 + ".RelationCreated.Meta":       jsonValues,
 	apiwireV1 + ".ResourceIdentifier.Meta":    jsonValues,
 	apiwireV1 + ".Template.Properties":        jsonValues,
 	apiwireV1 + ".ViewEntity.Props":           jsonValues,
