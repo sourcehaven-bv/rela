@@ -759,19 +759,39 @@ const { mutateAsync: moveCard } = useMutation({
 
 /**
  * moveRelationCard re-points the card's column edge. A list row has no
- * relations token, so it reads the card first: a stored edge that differs
- * from the one the board showed is refused as changed elsewhere, and the
- * read's token guards the gap until the write.
+ * relations token, so it reads the card first, in the board's world: a stored
+ * edge that differs from the one the board showed is refused as a conflict,
+ * and the read's token guards the gap until the write. A move waits for the
+ * card's previous move, whose optimistic edge the next read must already see.
  */
 async function moveRelationCard(
   type: string,
   entity: Entity,
   relation: NonNullable<MoveCardVars['relation']>
 ): Promise<Entity> {
+  const previous = pendingMoves.get(entity.id)
+  const run = (previous ?? Promise.resolve())
+    .catch(() => undefined)
+    .then(() => writeRelationMove(type, entity, relation))
+  pendingMoves.set(entity.id, run)
+  try {
+    return await run
+  } finally {
+    if (pendingMoves.get(entity.id) === run) pendingMoves.delete(entity.id)
+  }
+}
+
+const pendingMoves = new Map<string, Promise<unknown>>()
+
+async function writeRelationMove(
+  type: string,
+  entity: Entity,
+  relation: NonNullable<MoveCardVars['relation']>
+): Promise<Entity> {
   const ref = entityRef(entity)
-  const current = await getEntity(type, ref)
+  const current = await getEntity(type, ref, worldParam.value ? { world: worldParam.value } : undefined)
   if (!sameTargets(current.relations?.[relation.name], entity.relations?.[relation.name])) {
-    throw new Error(t('errors.preconditionFailed'))
+    throw new Error(t('kanban.moveConflict'))
   }
   const token = current._versions?.relations
   return entitiesStore.update(type, ref, {

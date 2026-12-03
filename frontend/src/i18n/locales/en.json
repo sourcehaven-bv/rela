@@ -1379,6 +1379,7 @@
     "boardLabelDefault": "Kanban board",
     "moveFailed": "Failed to move card",
     "moveForbidden": "You may not move this card to another column",
+    "moveConflict": "This card was moved elsewhere. The board now shows its current column.",
     "truncated": "Showing {shown} of {total} items — the board is incomplete.",
     "loading": "Loading board...",
     "pile": "Not grouped yet",

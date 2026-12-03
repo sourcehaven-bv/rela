@@ -7,6 +7,7 @@ import KanbanView from './KanbanView.vue'
 import RlBoard from 'rela-components/components/board/RlBoard.vue'
 import type { Section } from 'rela-components/types'
 import { useSchemaStore } from '@/stores/schema'
+import { useUIStore } from '@/stores/ui'
 import { _setEntityPluralForTest } from '@/api/entities'
 import { withPageHeader } from '@/composables/pageHeaderTestHost'
 import { STYLE_PALETTE, styleStatusColor } from '@/utils/styleColors'
@@ -193,6 +194,21 @@ describe('KanbanView with columns_from', () => {
 
     expect(getEntityMock).toHaveBeenCalledTimes(1)
     expect(updateEntityMock).not.toHaveBeenCalled()
+    expect(useUIStore().toasts.map((toast) => toast.message)).toContain(
+      'This card was moved elsewhere. The board now shows its current column.'
+    )
+  })
+
+  it('sends no relations precondition when the read carries no token', async () => {
+    getEntityMock.mockResolvedValue({ ...task })
+    const wrapper = await mountBoard()
+    const [from, to] = [sections(wrapper)[0], sections(wrapper)[1]]
+    board(wrapper).vm.$emit('move', { item: from.items[0], to })
+    await flushPromises()
+
+    expect(updateEntityMock.mock.calls[0][2]).toEqual({
+      relations: { heeft_status: { data: [{ type: 'status', id: 'ST-2' }] } },
+    })
   })
 
   it('colours each column from the target style_from value', async () => {
