@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -126,6 +127,42 @@ func (s *Source) PatchEntity(ctx context.Context, plural, id string, p Patch) (*
 	}
 	var out v1.Entity
 	if err := s.do(ctx, http.MethodPatch, EntityPath(plural, id, p.Read), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListPath is the GET path of the collection of the type whose plural is
+// plural, with the list parameters q and the read selection rd.
+func ListPath(plural string, q url.Values, rd Read) string {
+	all := rd.query()
+	maps.Copy(all, q)
+	return pathWith(apiBase+url.PathEscape(plural), all)
+}
+
+// List reads one page, or one grouped read, of a collection.
+func (s *Source) List(ctx context.Context, plural string, q url.Values, rd Read) (*v1.ListResponse, error) {
+	var out v1.ListResponse
+	if err := s.do(ctx, http.MethodGet, ListPath(plural, q, rd), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Create is a new entity's properties.
+type Create struct {
+	Properties map[string]any
+	Read       Read
+}
+
+// CreateEntity creates an entity and returns it as stored, with rela's
+// warnings.
+func (s *Source) CreateEntity(ctx context.Context, plural string, c Create) (*v1.Entity, error) {
+	body := struct {
+		Properties map[string]any `json:"properties"`
+	}{Properties: c.Properties}
+	var out v1.Entity
+	if err := s.do(ctx, http.MethodPost, ListPath(plural, nil, c.Read), body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil

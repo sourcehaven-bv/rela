@@ -21,7 +21,7 @@ import (
 func Routes() []Route {
 	return []Route{
 		configStub("list/{id}", "list", func(c *v1.Config, id string) (string, bool) { return titled(c.Lists, id) }),
-		configStub("kanban/{id}", "board", func(c *v1.Config, id string) (string, bool) { return titled(c.Kanbans, id) }),
+		{Pattern: "kanban/{id}", Build: buildKanban},
 		configStub("gantt/{id}", "timeline", func(c *v1.Config, id string) (string, bool) { return titled(c.Gantts, id) }),
 		configStub("calendar/{id}", "timeline",
 			func(c *v1.Config, id string) (string, bool) { return titled(c.Calendars, id) }),
