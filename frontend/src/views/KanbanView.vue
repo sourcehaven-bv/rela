@@ -731,9 +731,10 @@ const { mutateAsync: moveCard } = useMutation({
     // To the card's ADDRESS, face included — see utils/entityRef. Through the
     // entities store so the edit form, which reads its cache, sees the move
     // without waiting for the SSE invalidation.
+    const pre = rowPreconditions(entity, updates)
     return entitiesStore.update(config.entity, entityRef(entity), {
       properties: updates,
-      preconditions: { properties: rowPreconditions(entity, updates) },
+      ...(Object.keys(pre).length ? { preconditions: { properties: pre } } : {}),
     })
   },
   onMutate({ entity, updates, relation }: MoveCardVars) {
