@@ -166,11 +166,12 @@ func (h *entityReadHandler) wireListRows(
 ) []v1.Entity {
 	data := make([]v1.Entity, 0, len(entities))
 	pageCtx, rowFields := primeRowFields(ctx, h.fields(), entities, query)
+	aff := h.affordances()
 	for i, e := range entities {
 		v1Entity := h.serializer().forWireRelated(
 			pageCtx, e, outgoing[i], incoming[i], visibleNeighbors, state.Meta, plural)
-		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
-		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, withContent)
+		attachRowFields(pageCtx, aff, e, &v1Entity, rowFields)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, aff.hiddenProperties(pageCtx, e), withContent)
 		if !worldScopeFrom(ctx).IsTrivial() {
 			v1Entity.World = worldProvenance(ctx, e)
 		}
@@ -180,7 +181,7 @@ func (h *entityReadHandler) wireListRows(
 }
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	query, state := r.URL.Query(), h.schema()
+	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {
@@ -197,7 +198,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		perPage = grouped.perPage
 	}
 	end := (page-1)*perPage + len(entities)
-	linkable, ok := servedLinkable(w, r, h.affordances(), entities, relCtx)
+	linkable, ok := servedLinkable(w, r, aff, entities, relCtx)
 	if !ok {
 		return
 	}
