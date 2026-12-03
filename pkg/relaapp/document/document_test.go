@@ -14,7 +14,10 @@ func TestDocument_NonDocuments(t *testing.T) {
 }
 
 func TestDocument_SupportedAndName(t *testing.T) {
-	assert.Equal(t, Supported(), Supported())
-	name := Name(filepath.Join("dir", "plan.rela"))
-	assert.Contains(t, []string{"plan", filepath.Join("dir", "plan.rela")}, name)
+	path := filepath.Join("dir", "plan.rela")
+	want := path
+	if Supported() {
+		want = "plan"
+	}
+	assert.Equal(t, want, Name(path))
 }
