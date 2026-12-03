@@ -274,6 +274,21 @@ type FieldVersions struct {
 	Relations string `json:"relations,omitempty"`
 }
 
+// RelationCreated answers a per-edge relation POST. Meta is the caller's view
+// of the edge's meta. Warnings name the soft meta conditions at /meta/<key>.
+// RelationsVersion is the path entity's _versions.relations after the write,
+// for a following PATCH's preconditions.relations. It covers outgoing edges,
+// so an incoming create leaves it unchanged, and it is empty when it could not
+// be read. An outgoing edge's own ETag is in the ETag header.
+type RelationCreated struct {
+	From             string         `json:"from"`
+	Type             string         `json:"type"`
+	To               string         `json:"to"`
+	Meta             map[string]any `json:"meta,omitempty"`
+	Warnings         []Warning      `json:"warnings,omitempty"`
+	RelationsVersion string         `json:"relations_version,omitempty"`
+}
+
 // Preconditions names, per field a PATCH writes, the version token the client
 // based its edit on. A field the PATCH does not write may not appear. Absent
 // fields are unchecked, so a PATCH without preconditions behaves as before.
