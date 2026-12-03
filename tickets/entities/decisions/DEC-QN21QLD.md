@@ -100,6 +100,39 @@ project.
 - `uihost.SchemaSummary` carries metamodel names and enum values only. Per AGENTS.md the
 configuration is not a secret, so the DTO needs no per-principal filtering.
 
+### Amendment: edge-bound reads (TKT-DL479UE, 2026-12-03)
+
+`Host` may carry a capability that reads project data, if it refuses every
+caller that did not pass rela's `/api/` identity edge. It still carries no
+reader, store or ACL. Two fields do this:
+
+- `Host.API` is an in-process `http.RoundTripper` over the `/api/v1` routes and
+rela's UI routes (`_sidebar`, `_dashboard`, ...). It never serves a UI's own
+`MountAPI` routes or `_events`. The `/api/` subtree marks each request's
+context with the time it passed the JWT gate, the principal stamp and the ACL
+request. `Host.API` answers 401 `api_edge_required`, before any handler runs,
+when the mark is missing, older than `uihost.APIEdgeMaxAge` (one minute), or
+the credential on the context has expired. So a `Mount` handler, a background
+context or a long-lived stream context cannot read through it. The mark also
+records whether the edge request was a write; a write through `Host.API` from a
+context whose edge request was a read answers 405 `api_edge_read_only`, so a
+GET handler or a watch round cannot write as the user. It reuses the bound ACL
+request and resolves no identity of its own. Answers are buffered with a 32
+MiB cap; a handler panic is an error, not a crash.
+- `Host.Watch` runs a live subscription for the principal of an edge-marked
+context, with the same path allowlist and caps as `PUT
+/api/v1/_events/{conn}/subscriptions` (16 per stream, 64 per principal across
+streams). Each round's context is built like a live replay's: the stashed
+principal, a fresh edge mark, no bound request. So identity is resolved again
+per round and a membership change applies on the next round. The first round,
+with every key, runs once the baseline is taken. A round ends at the credential
+expiry. Watch returns nil at the caller's context end, `ErrWatchExpired` at
+credential expiry and `ErrWatchConfigChanged` on a config change.
+
+Tests: `TestUILoopback_RefusesOuterMuxCallers` (header, JWT and open-ACL modes),
+`TestUILoopback_ServesCallerGrants`, `TestWatch_RoundsResolveIdentityAfresh`,
+`TestWatch_Refusals`.
+
 ### Data aliases in phase 5
 
 Aliases: `apiwire/v1.Warning = entity.Warning`, the `apiwire/v1` types that name
@@ -175,3 +208,5 @@ the data-entry module may not depend on internals).
 | A public error writer leaks internals. | UI 500s go through `Host.InternalError`, which logs the cause and sends a fixed message. `WriteJSONError` and `WriteV1Error` write only the text the caller passes. |
 | Schema DTO discloses data. | It carries metamodel names only, already served by `/api/v1/_schema`. |
 | Alias drift changes the public API unnoticed. | The `pkg` API snapshot test fails on any change. |
+| A `Mount` handler or stored context reads data through `Host.API` or `Host.Watch`. | Both refuse a context without a fresh `/api/` edge mark; see the amendment. |
+| A long-lived `Host.Watch` keeps a revoked role or an expired credential. | Each round resolves identity again; the watch ends at credential expiry. |

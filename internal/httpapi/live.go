@@ -374,38 +374,14 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_body", "Invalid subscription body", err.Error())
 		return
 	}
-	if len(req.Subscriptions) > liveMaxPerConn {
-		writeV1Error(w, r, http.StatusBadRequest, "too_many_subscriptions",
-			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions")
-		return
-	}
-	meta := h.meta()
-	next := make(map[string]liveTarget, len(req.Subscriptions))
+	reqs := make([]liveSubRequest, len(req.Subscriptions))
 	for i, s := range req.Subscriptions {
-		at := fmt.Sprintf("subscriptions[%d]", i)
-		if !liveKeyPattern.MatchString(s.Key) {
-			writeV1Error(w, r, http.StatusBadRequest, "invalid_key",
-				"A key is 1-64 characters of letters, digits and _ : . -", at+".key")
-			return
-		}
-		if _, dup := next[s.Key]; dup {
-			writeV1Error(w, r, http.StatusBadRequest, "duplicate_key", "Duplicate key "+s.Key, at+".key")
-			return
-		}
-		lp, err := parseLivePath(s.Path, meta)
-		if err != nil {
-			writeV1Error(w, r, http.StatusBadRequest, "invalid_path", err.Error(), at+".path")
-			return
-		}
-		delta, err := liveDeltaMode(s.Mode, lp)
-		if err != nil {
-			writeV1Error(w, r, http.StatusBadRequest, "invalid_mode", err.Error(), at+".mode")
-			return
-		}
-		next[s.Key] = liveTarget{
-			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(), delta: delta,
-		}
+		reqs[i] = liveSubRequest{key: s.Key, path: s.Path, mode: s.Mode}
+	}
+	next, bad := liveTargets(h.meta(), reqs)
+	if bad != nil {
+		writeV1Error(w, r, http.StatusBadRequest, bad.code, bad.title, bad.at)
+		return
 	}
 	added, ok := h.replace(c, next)
 	if !ok {
@@ -414,17 +390,64 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	h.syncBaseline(r.Context(), c, added)
+	w.WriteHeader(http.StatusNoContent)
+}
+
+// syncBaseline takes the baselines of added on a context detached from
+// parent's values and cancelled with it, so a replay resolves identity from
+// the stashed principal alone. When a replay did not finish it asks the
+// worker for a round.
+func (h *liveHub) syncBaseline(parent context.Context, c *liveConn, added []keyedSub) {
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
-	defer context.AfterFunc(r.Context(), cancel)()
-	//nolint:contextcheck // detached on purpose, see above; cancelled with r
+	defer context.AfterFunc(parent, cancel)()
+	//nolint:contextcheck // detached on purpose, see above; cancelled with parent
 	if !h.baseline(ctx, c, added) {
 		select {
 		case h.kick <- struct{}{}:
 		default:
 		}
 	}
-	w.WriteHeader(http.StatusNoContent)
+}
+
+// liveSubRequest is one subscription a PUT or App.watch asks for.
+type liveSubRequest struct{ key, path, mode string }
+
+// liveSubError says why a subscription set was refused; at names the
+// offending member as the PUT body spells it.
+type liveSubError struct{ code, title, at string }
+
+// liveTargets checks reqs against the key pattern, the path allowlist and
+// the per-stream cap, and returns them by key.
+func liveTargets(meta *metamodel.Metamodel, reqs []liveSubRequest) (map[string]liveTarget, *liveSubError) {
+	if len(reqs) > liveMaxPerConn {
+		return nil, &liveSubError{"too_many_subscriptions",
+			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions"}
+	}
+	next := make(map[string]liveTarget, len(reqs))
+	for i, s := range reqs {
+		at := fmt.Sprintf("subscriptions[%d]", i)
+		if !liveKeyPattern.MatchString(s.key) {
+			return nil, &liveSubError{"invalid_key", "A key is 1-64 characters of letters, digits and _ : . -", at + ".key"}
+		}
+		if _, dup := next[s.key]; dup {
+			return nil, &liveSubError{"duplicate_key", "Duplicate key " + s.key, at + ".key"}
+		}
+		lp, err := parseLivePath(s.path, meta)
+		if err != nil {
+			return nil, &liveSubError{"invalid_path", err.Error(), at + ".path"}
+		}
+		delta, err := liveDeltaMode(s.mode, lp)
+		if err != nil {
+			return nil, &liveSubError{"invalid_mode", err.Error(), at + ".mode"}
+		}
+		next[s.key] = liveTarget{
+			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
+			busy: lp.busyType(), delta: delta,
+		}
+	}
+	return next, nil
 }
 
 // replace sets c's subscriptions to next and returns the ones that need a

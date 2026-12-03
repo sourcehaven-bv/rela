@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"time"
 
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
@@ -44,7 +45,8 @@ type Builder func(Host) UI
 // Host is what a [UI] may use from the server. Every func field is set;
 // Routes may be empty. Host carries no entity, search or tracer reader:
 // handlers on the outer mux run outside the ACL and must stay unable to
-// read project data.
+// read project data. API and Watch read project data only for a request
+// that passed the server's /api/ identity edge, and refuse any other.
 type Host struct {
 	// Files reads the operator's custom/ directory. Names are relative to it.
 	Files ProjectFiles
@@ -56,6 +58,24 @@ type Host struct {
 	Edit AppearanceWrites
 	// Routes are UI API routes whose handlers the server builds.
 	Routes []APIRoute
+	// API serves /api/v1 and the server's UI routes in process, for the
+	// identity the request's context carries from the /api/ edge. It
+	// refuses with 401 a context that did not pass that edge, passed it
+	// more than [APIEdgeMaxAge] ago or carries an expired credential, and
+	// with 405 a write from a context whose edge request was a read; no
+	// handler runs. It never serves a UI's own MountAPI routes or the
+	// event stream.
+	API http.RoundTripper
+	// Watch streams live changes to subs for the principal on ctx, which
+	// must come from a request that passed the /api/ edge less than
+	// [APIEdgeMaxAge] ago. It calls round once with every key when the
+	// baseline is taken, then with the keys whose answers changed. Each
+	// round gets a read-only context that carries the principal's identity
+	// afresh, for use with API, and ends at the credential's expiry. Watch
+	// returns nil when ctx ends, [ErrWatchExpired] when the credential
+	// expires and [ErrWatchConfigChanged] when the configuration changes; a
+	// refusal to start wraps [ErrWatchRefused].
+	Watch func(ctx context.Context, subs []LiveSub, round func(ctx context.Context, keys []string)) error
 	// InternalError answers a 500. The cause goes to the server log, never
 	// to the client.
 	InternalError func(w http.ResponseWriter, r *http.Request, message string, err error)
@@ -93,6 +113,28 @@ type RelationSummary struct {
 	Label       string
 	TargetTypes []string
 }
+
+// APIEdgeMaxAge is how long after a request passed the /api/ edge its
+// context may still call [Host.API]. A long-lived stream calls API with the
+// contexts [Host.Watch] hands to round, never with its own.
+const APIEdgeMaxAge = time.Minute
+
+// LiveSub is one live subscription of [Host.Watch]: a key the round names
+// and the GET path under /api/v1 it watches, as PUT
+// /api/v1/_events/{conn}/subscriptions takes them.
+type LiveSub struct {
+	Key  string
+	Path string
+}
+
+// Errors of [Host.Watch]. After ErrWatchConfigChanged a UI may watch again
+// with subscriptions for the new configuration; after ErrWatchExpired it
+// needs a new credential.
+var (
+	ErrWatchRefused       = errors.New("live watch refused")
+	ErrWatchExpired       = errors.New("live watch: the credential expired")
+	ErrWatchConfigChanged = errors.New("live watch: the configuration changed")
+)
 
 // ProjectFiles reads the operator's custom/ files. Names use forward
 // slashes; the server rejects any name that leaves the directory or has a
