@@ -668,8 +668,9 @@ export interface SidePanelSection {
 // echo back, nothing else.
 export interface FieldVersions {
   properties: Record<string, string>
-  content: string
-  // Absent on a view's entry.
+  // Absent on a list row served without its body.
+  content?: string
+  // Absent on a view's entry and a list row.
   relations?: string
 }
 

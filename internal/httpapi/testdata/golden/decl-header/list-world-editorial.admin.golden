@@ -30,6 +30,12 @@ body:
         "rename": true,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "stage": "98530fcb",
+          "title": "04619f2f"
+        }
+      },
       "_world": {
         "name": "editorial",
         "face": "draft",
@@ -55,6 +61,12 @@ body:
         "delete": false,
         "rename": true,
         "update": false
+      },
+      "_versions": {
+        "properties": {
+          "stage": "194461df",
+          "title": "03d47fa2"
+        }
       },
       "_world": {
         "name": "editorial",

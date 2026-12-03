@@ -175,7 +175,8 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if wantContent(query) {
+	withContent := wantContent(query)
+	if withContent {
 		if cErr := loadRowContent(r.Context(), h.services().Store, entities); cErr != nil {
 			writeListPipelineError(w, r, fmt.Errorf("%w: %w", errListLoad, cErr))
 			return
@@ -183,7 +184,6 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	}
 
 	includes := query.Get("include")
-	wantIncludes := includes != ""
 
 	outgoingByRow, incomingByRow, visibleNeighbors, werr := servedFacePageEdges(
 		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), entities)
@@ -204,13 +204,14 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 			state.Meta, plural,
 		)
 		attachRowFields(pageCtx, h.affordances(), e, &v1Entity, rowFields)
+		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, withContent)
 		if !worldScopeFrom(r.Context()).IsTrivial() {
 			v1Entity.World = worldProvenance(r.Context(), e)
 		}
 		data = append(data, v1Entity)
 	}
 
-	if wantIncludes {
+	if includes != "" {
 		included = h.resolveV1Includes(r.Context(), entities, includes)
 	}
 

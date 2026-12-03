@@ -616,3 +616,64 @@ func TestV1UpdateEntity_OtherChannelDoesNotCollide(t *testing.T) {
 		t.Fatalf("content PATCH after a property save: got %d: %s", rec.Code, rec.Body.String())
 	}
 }
+
+// TestV1ListEntities_RowVersions pins TKT-JOD7Y24: a list row carries the
+// GET's property tokens, no relations token, and a content token only when
+// the row carries its body; a PATCH echoing a row token conflicts once
+// another writer changed that field.
+func TestV1ListEntities_RowVersions(t *testing.T) {
+	app := newTestAppV1(t)
+	seedEntity(app, &entity.Entity{
+		ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "T", "status": "open"}, Content: "body\n",
+	})
+	get := getVersions(t, app, "TKT-001").Versions
+
+	list := func(query string) *v1.FieldVersions {
+		t.Helper()
+		req := httptest.NewRequest(http.MethodGet, "/api/v1/tickets"+query, http.NoBody)
+		rec := httptest.NewRecorder()
+		app.entities.handleV1ListEntities(rec, req, "ticket", "tickets")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+		}
+		var resp v1.ListResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		if len(resp.Data) != 1 || resp.Data[0].Versions == nil {
+			t.Fatalf("row carries no _versions: %s", rec.Body.String())
+		}
+		return resp.Data[0].Versions
+	}
+
+	tests := []struct {
+		name, query, wantContent string
+	}{
+		{"headers only", "", ""},
+		{"with content", "?include_content=true", get.Content},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got := list(tc.query)
+			if got.Properties["status"] != get.Properties["status"] {
+				t.Errorf("status token %q, GET %q", got.Properties["status"], get.Properties["status"])
+			}
+			if got.Content != tc.wantContent {
+				t.Errorf("content token %q, want %q", got.Content, tc.wantContent)
+			}
+			if got.Relations != "" {
+				t.Errorf("row must carry no relations token, got %q", got.Relations)
+			}
+		})
+	}
+
+	tok := list("").Properties["status"]
+	if rec := patchJSON(app, "TKT-001", `{"properties":{"status":"done"}}`); rec.Code != http.StatusOK {
+		t.Fatalf("other writer: %d %s", rec.Code, rec.Body.String())
+	}
+	rec := patchJSON(app, "TKT-001",
+		`{"properties":{"status":"closed"},"preconditions":{"properties":{"status":"`+tok+`"}}}`)
+	if rec.Code != http.StatusPreconditionFailed {
+		t.Fatalf("stale row token: got %d, want 412: %s", rec.Code, rec.Body.String())
+	}
+}

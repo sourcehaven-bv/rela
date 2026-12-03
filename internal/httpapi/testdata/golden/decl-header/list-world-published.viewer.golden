@@ -29,6 +29,12 @@ body:
         "rename": false,
         "update": false
       },
+      "_versions": {
+        "properties": {
+          "stage": "63a6a032",
+          "title": "9665f693"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "published",
