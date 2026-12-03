@@ -735,7 +735,10 @@ const { mutateAsync: moveCard } = useMutation({
     // To the card's ADDRESS, face included — see utils/entityRef. Through the
     // entities store so the edit form, which reads its cache, sees the move
     // without waiting for the SSE invalidation.
-    return entitiesStore.update(config.entity, entityRef(entity), { properties: updates })
+    return entitiesStore.update(config.entity, entityRef(entity), {
+      properties: updates,
+      preconditions: { properties: rowPreconditions(entity, updates) },
+    })
   },
   onMutate({ entity, updates, relation }: MoveCardVars) {
     return beginOptimistic(
@@ -756,6 +759,20 @@ const { mutateAsync: moveCard } = useMutation({
     await settleOptimistic(queryCache, context)
   },
 })
+
+/**
+ * rowPreconditions names, per moved property, the token of the value the
+ * board showed, so a move over another user's change gets a 412 instead of
+ * overwriting it. A row without a token is sent unguarded.
+ */
+function rowPreconditions(entity: Entity, updates: Record<string, string>): Record<string, string> {
+  const out: Record<string, string> = {}
+  for (const prop of Object.keys(updates)) {
+    const token = entity._versions?.properties?.[prop]
+    if (token) out[prop] = token
+  }
+  return out
+}
 
 function getCardTitle(entity: Entity): string {
   if (!kanbanConfig.value) return entity.id
