@@ -34,7 +34,7 @@
     "@milkdown/kit": "7.22.3",
     "@milkdown/plugin-collab": "7.22.3",
     "@pinia/colada": "^1.4.9",
-    "axios": "^1.20.0",
+    "axios": "^1.21.1",
     "dompurify": "^3.5.0",
     "lucide-vue-next": "^1.0.0",
     "marked": "^18.2.0",
