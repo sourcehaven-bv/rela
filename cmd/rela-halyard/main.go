@@ -1,5 +1,5 @@
 // rela-halyard runs rela's HTTP server with the Halyard UI: the Halyard API
-// at /api/halyard/ next to rela's own API. The web client ships separately.
+// at /api/halyard/ next to rela's own API, and its embedded web client at /.
 //
 // Usage:
 //

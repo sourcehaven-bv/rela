@@ -44,7 +44,8 @@ func Builder() uihost.Builder {
 
 // UI is the Halyard UI for one server. It implements [uihost.UI].
 type UI struct {
-	api http.Handler
+	api  http.Handler
+	root http.Handler
 }
 
 // New builds the UI over h. Nil: h.API, h.Watch and h.State are rejected,
@@ -70,10 +71,13 @@ func New(h uihost.Host) (*UI, error) {
 	if err != nil {
 		return nil, err
 	}
-	return &UI{api: guard(http.StripPrefix(Prefix, binding), newStreamLimit(maxStreams), 2*heartbeat)}, nil
+	return &UI{
+		api:  guard(http.StripPrefix(Prefix, binding), newStreamLimit(maxStreams), 2*heartbeat),
+		root: webRoot(distFS()),
+	}, nil
 }
 
-// Mount registers nothing: the web client ships separately.
+// Mount registers nothing: [UI.Root] serves the web client.
 func (u *UI) Mount(*http.ServeMux) {}
 
 // MountAPI registers the Halyard binding on the router's /api/ mux.
@@ -81,17 +85,8 @@ func (u *UI) MountAPI(mux *http.ServeMux) {
 	mux.Handle(Prefix+"/", u.api)
 }
 
-// Root answers a short notice: the web client is not part of this build.
-func (u *UI) Root() http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path != "/" {
-			http.NotFound(w, r)
-			return
-		}
-		w.Header().Set("Content-Type", "text/plain; charset=utf-8")
-		_, _ = w.Write([]byte("rela Halyard UI: the Halyard API is at " + Prefix + "/. The web client ships separately.\n"))
-	})
-}
+// Root serves the embedded web client; see webRoot.
+func (u *UI) Root() http.Handler { return u.root }
 
 // EditorBundle returns nil: the Halyard UI has no <rela-editor> bundle.
 func (u *UI) EditorBundle() (js, css []byte) { return nil, nil }

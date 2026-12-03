@@ -67,6 +67,10 @@ prototypes/data-entry/remote.git/
 internal/dataentry/app_editor_dist/*
 !internal/dataentry/app_editor_dist/.gitkeep
 
+# Halyard web client build; rebuilt by just build-halyard-web
+internal/halyardui/web/dist/*
+!internal/halyardui/web/dist/.gitkeep
+
 __pycache__/
 /build/site/
 /tutorials/*/project/.rela/
