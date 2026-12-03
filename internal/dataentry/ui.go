@@ -68,14 +68,14 @@ func newUI(h uihost.Host, staticFS, spaFS fs.FS) (*UI, error) {
 	}
 	shell, shellErr := fs.ReadFile(spaFS, spaIndexFile)
 	custom := newCustomAssets(h.Files, shell, func() bool {
-		return shellErr == nil && !h.State().Config.App.DisableCustomInjection
+		return shellErr == nil && !h.State().Config.App().DisableCustomInjection
 	})
 	return &UI{
 		static: http.StripPrefix("/static/", http.FileServer(http.FS(staticFS))),
 		custom: custom,
 		root: spaHandlerWithCustom(spaFS, custom, func() ShellBoot {
 			cfg := h.State().Config
-			return shellBootOf(cfg.App, cfg.Account)
+			return shellBootOf(cfg.App(), cfg.Account())
 		}),
 		appearance: &appearanceAPI{state: h.State, look: h.Look, edit: h.Edit, internalError: h.InternalError},
 		config:     configRoute{state: h.State},

@@ -16,6 +16,7 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"testing"
 )
 
@@ -32,24 +33,7 @@ const pkgAPIGolden = "testdata/pkgapi"
 // PKGAPI_UPDATE=1 to rewrite the golden files after a deliberate change.
 func TestPkgAPISnapshot(t *testing.T) {
 	t.Parallel()
-	exports := exportData(t, modulePath+"/pkg/...")
-	imp := importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
-		f, ok := exports[path]
-		if !ok {
-			return nil, fmt.Errorf("no export data for %s", path)
-		}
-		return os.Open(f)
-	})
-	var pkgs []string
-	for p := range exports {
-		if strings.HasPrefix(p, modulePath+"/pkg/") {
-			pkgs = append(pkgs, p)
-		}
-	}
-	sort.Strings(pkgs)
-	if len(pkgs) == 0 {
-		t.Fatal("no packages under pkg/")
-	}
+	imp, pkgs := pkgImporter(t)
 	update := os.Getenv("PKGAPI_UPDATE") == "1"
 	want := map[string]bool{}
 	for _, path := range pkgs {
@@ -93,6 +77,33 @@ func TestPkgAPISnapshot(t *testing.T) {
 	}
 }
 
+// pkgImporter returns a new importer over the export data of pkg/... and its
+// dependencies, and the sorted import paths of the packages under pkg/.
+func pkgImporter(t *testing.T) (imp types.Importer, pkgs []string) {
+	t.Helper()
+	exports, err := pkgExports()
+	if err != nil {
+		t.Fatal(err)
+	}
+	imp = importer.ForCompiler(token.NewFileSet(), "gc", func(path string) (io.ReadCloser, error) {
+		f, ok := exports[path]
+		if !ok {
+			return nil, fmt.Errorf("no export data for %s", path)
+		}
+		return os.Open(f)
+	})
+	for p := range exports {
+		if strings.HasPrefix(p, modulePath+"/pkg/") {
+			pkgs = append(pkgs, p)
+		}
+	}
+	sort.Strings(pkgs)
+	if len(pkgs) == 0 {
+		t.Fatal("no packages under pkg/")
+	}
+	return imp, pkgs
+}
+
 // writeGolden writes one snapshot file.
 func writeGolden(t *testing.T, path, content string) {
 	t.Helper()
@@ -104,21 +115,27 @@ func writeGolden(t *testing.T, path, content string) {
 	}
 }
 
+// pkgExports is the export data of pkg/... and its dependencies, built
+// once for every test that reads it.
+var pkgExports = sync.OnceValues(func() (map[string]string, error) {
+	return exportData(modulePath + "/pkg/...")
+})
+
 // exportData builds pattern and its dependencies and returns the export
 // data file of each package by import path. The go command must be the
 // toolchain that built the test, or go/types cannot read the export data.
 // GOFLAGS is cleared, so the snapshot does not depend on a job's build tags.
-func exportData(t *testing.T, pattern string) map[string]string {
-	t.Helper()
+func exportData(pattern string) (map[string]string, error) {
 	env := append(os.Environ(), "GOFLAGS=")
 	ver := exec.Command("go", "env", "GOVERSION")
 	ver.Env = env
 	v, err := ver.Output()
 	if err != nil {
-		t.Fatalf("go env GOVERSION: %v", err)
+		return nil, fmt.Errorf("go env GOVERSION: %w", err)
 	}
 	if got := strings.TrimSpace(string(v)); got != runtime.Version() {
-		t.Fatalf("go on PATH is %s but the test was built with %s; run the test with the same toolchain", got, runtime.Version())
+		return nil, fmt.Errorf("go on PATH is %s but the test was built with %s; run the test with "+
+			"the same toolchain", got, runtime.Version())
 	}
 	cmd := exec.Command("go", "list", "-export", "-deps", "-f", "{{.ImportPath}} {{.Export}}", pattern)
 	cmd.Dir = repoRoot
@@ -127,9 +144,9 @@ func exportData(t *testing.T, pattern string) map[string]string {
 	if err != nil {
 		var exitErr *exec.ExitError
 		if errors.As(err, &exitErr) {
-			t.Fatalf("go list -export: %v\n%s", err, exitErr.Stderr)
+			return nil, fmt.Errorf("go list -export: %w\n%s", err, exitErr.Stderr)
 		}
-		t.Fatalf("go list -export: %v", err)
+		return nil, fmt.Errorf("go list -export: %w", err)
 	}
 	m := map[string]string{}
 	sc := bufio.NewScanner(bytes.NewReader(out))
@@ -139,7 +156,7 @@ func exportData(t *testing.T, pattern string) map[string]string {
 			m[path] = file
 		}
 	}
-	return m
+	return m, nil
 }
 
 // describeAPI lists the exported objects of pkg, then the definition of
@@ -151,13 +168,15 @@ func describeAPI(pkg *types.Package) string {
 	reached := map[*types.TypeName]bool{}
 	var queue []*types.TypeName
 	visit := func(t types.Type) {
-		walkNamed(t, map[types.Type]bool{}, func(tn *types.TypeName) {
-			if tn.Pkg() == nil || tn.Pkg() == pkg || isStdlib(tn.Pkg().Path()) || reached[tn] {
-				return
+		newTypeWalker(func(h typeHit) bool {
+			tn := namedObj(h.typ)
+			if tn == nil || tn.Pkg() == nil || tn.Pkg() == pkg || isStdlib(tn.Pkg().Path()) || reached[tn] {
+				return true
 			}
 			reached[tn] = true
 			queue = append(queue, tn)
-		})
+			return true
+		}).walk(t, siteOther, nil)
 	}
 	fmt.Fprintf(&b, "package %s\n\n", pkg.Path())
 	for _, name := range scope.Names() {
@@ -217,58 +236,6 @@ func describeObject(obj types.Object, qual types.Qualifier) string {
 		}
 	}
 	return b.String()
-}
-
-// walkNamed calls f for every named type t refers to.
-func walkNamed(t types.Type, seen map[types.Type]bool, f func(*types.TypeName)) {
-	if t == nil || seen[t] {
-		return
-	}
-	seen[t] = true
-	switch t := t.(type) {
-	case *types.Alias:
-		f(t.Obj())
-		walkNamed(types.Unalias(t), seen, f)
-	case *types.Named:
-		f(t.Obj())
-		for arg := range t.TypeArgs().Types() {
-			walkNamed(arg, seen, f)
-		}
-		walkNamed(t.Underlying(), seen, f)
-		for m := range t.Methods() {
-			if m.Exported() {
-				walkNamed(m.Type(), seen, f)
-			}
-		}
-	case *types.Pointer:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Slice:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Array:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Map:
-		walkNamed(t.Key(), seen, f)
-		walkNamed(t.Elem(), seen, f)
-	case *types.Chan:
-		walkNamed(t.Elem(), seen, f)
-	case *types.Signature:
-		walkNamed(t.Params(), seen, f)
-		walkNamed(t.Results(), seen, f)
-	case *types.Tuple:
-		for v := range t.Variables() {
-			walkNamed(v.Type(), seen, f)
-		}
-	case *types.Struct:
-		for fld := range t.Fields() {
-			if fld.Exported() || fld.Embedded() {
-				walkNamed(fld.Type(), seen, f)
-			}
-		}
-	case *types.Interface:
-		for m := range t.Methods() {
-			walkNamed(m.Type(), seen, f)
-		}
-	}
 }
 
 // firstDiff shows the first differing line of want and got.

@@ -1379,6 +1379,7 @@
     "boardLabelDefault": "Kanbanbord",
     "moveFailed": "De kaart kon niet worden verplaatst",
     "moveForbidden": "Je mag deze kaart niet naar een andere kolom verplaatsen",
+    "moveConflict": "Deze kaart is elders verplaatst. Het bord toont nu de huidige kolom.",
     "truncated": "{shown} van {total} items getoond. Het bord is onvolledig.",
     "loading": "Bord laden…",
     "pile": "Nog niet gegroepeerd",

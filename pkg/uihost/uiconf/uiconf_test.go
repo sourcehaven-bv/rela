@@ -1,6 +1,10 @@
 package uiconf
 
-import "testing"
+import (
+	"testing"
+
+	"gopkg.in/yaml.v3"
+)
 
 func TestWrappers(t *testing.T) {
 	if !ValidAccountLink("https://example.org") || ValidAccountLink("javascript:alert(1)") {
@@ -19,4 +23,65 @@ func TestWrappers(t *testing.T) {
 		t.Error("ValidateThemeManifest(empty) = nil, want an error")
 	}
 	RegisterUIValidator(func([]byte, *Config) []string { return nil })
+}
+
+func TestConfigReadsSections(t *testing.T) {
+	doc := `app:
+  name: Tracker
+account:
+  contact_email: a@example.org
+palette:
+  primary: "#112233"
+quick_entry:
+  form: new_todo
+forms:
+  new_todo:
+    entity_type: todo
+lists:
+  todos:
+    entity_type: todo
+    assign:
+      status: open
+actions:
+  done:
+    key: d
+`
+	var cfg Config
+	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if cfg.App().Name != "Tracker" || cfg.Account() == nil || cfg.Palette() == nil {
+		t.Errorf("sections = %+v %+v %+v, want app, account and palette", cfg.App(), cfg.Account(), cfg.Palette())
+	}
+	if cfg.QuickEntry().IsZero() {
+		t.Error("QuickEntry() is empty, want the quick_entry block")
+	}
+	if et, ok := cfg.FormEntityType("new_todo"); !ok || et != "todo" {
+		t.Errorf("FormEntityType = %q %v, want todo true", et, ok)
+	}
+	if et, assign, ok := cfg.ListAssign("todos"); !ok || !assign || et != "todo" {
+		t.Errorf("ListAssign = %q %v %v, want todo true true", et, assign, ok)
+	}
+	if got := cfg.ActionKeys()["done"]; got != "d" {
+		t.Errorf("ActionKeys()[done] = %q, want d", got)
+	}
+	if err := yaml.Unmarshal([]byte("app: [1"), &cfg); err == nil {
+		t.Error("Unmarshal of bad YAML = nil, want an error")
+	}
+}
+
+func TestZeroConfig(t *testing.T) {
+	for _, cfg := range []*Config{nil, {}, New(nil)} {
+		if cfg.App().Name != "" || cfg.Account() != nil || cfg.Palette() != nil || !cfg.QuickEntry().IsZero() ||
+			cfg.ActionKeys() != nil {
+
+			t.Errorf("%v: want empty sections", cfg)
+		}
+		if _, ok := cfg.FormEntityType("x"); ok {
+			t.Error("FormEntityType on zero Config reports a form")
+		}
+		if _, _, ok := cfg.ListAssign("x"); ok {
+			t.Error("ListAssign on zero Config reports a list")
+		}
+	}
 }

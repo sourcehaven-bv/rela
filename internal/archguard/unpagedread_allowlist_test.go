@@ -124,6 +124,11 @@ var unpagedReadAllowlist = map[string]unpagedRead{
 	"internal/datamigration/steps.go#collectRelations":      {1, batchJob, "relation steps: collect every edge of the step's type"},
 	"internal/datamigration/steps.go#renameFaceStep.Run":    {1, batchJob, "rename-face step: scans the type for rows at the old face"},
 
+	"internal/appbuild/gatedgraphquery.go#filteredGraphQuery.GraphQuery": {1, batchJob,
+		"desktop notification poll through the ACL gate: runs the poll's query unlimited and filters it in pages"},
+	"internal/appbuild/gatedgraphquery.go#filteredGraphQuery.GraphCount": {1, batchJob,
+		"desktop notification badge through the ACL gate: counts the readable rows of the poll's query"},
+
 	"internal/desktopnotify/evaluate.go#evaluation.scan": {1, requestPath,
 		"desktop notification poll, only for a condition queryplan.LowerCondition does not lower, which is " +
 			"mainly a date compared with today(): reads the headers of the type that pass the conjuncts that " +

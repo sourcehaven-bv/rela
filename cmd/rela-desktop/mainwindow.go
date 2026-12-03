@@ -34,6 +34,23 @@ type mainWindows struct {
 	// until it is removed, but it shows nothing any more, so it counts as
 	// gone.
 	closing atomic.Pointer[application.WebviewWindow]
+	// project is the id of the project the main window holds a window
+	// reference on, or "".
+	project atomic.Pointer[string]
+}
+
+// hold makes the main window's window reference point at project id.
+func (m *mainWindows) hold(r *projectRegistry, id string) {
+	old := m.project.Swap(&id)
+	if old != nil && *old == id {
+		return
+	}
+	if old != nil && *old != "" {
+		r.windowClosed(*old)
+	}
+	if id != "" {
+		r.windowOpened(id)
+	}
 }
 
 // live returns the main window, or nil when it is closed or closing.
@@ -119,6 +136,9 @@ func (d *Desktop) newMainWindow(title string) *application.WebviewWindow {
 	win.RegisterHook(events.Common.WindowClosing, func(*application.WindowEvent) {
 		saveWindowState(d.prefs, win)
 		d.main.closing.Store(win)
+		if old := d.main.project.Swap(nil); old != nil && *old != "" {
+			d.registry.windowClosed(*old)
+		}
 	})
 	return win
 }
@@ -134,6 +154,9 @@ func (d *Desktop) showMainWindow() {
 	win := d.main.live(d.wails)
 	if win == nil {
 		win = d.newMainWindow(d.projectTitle())
+		if p := d.registry.activeProject(); p != nil {
+			d.main.hold(d.registry, p.id)
+		}
 	}
 	d.main.mu.Unlock()
 	win.Show()

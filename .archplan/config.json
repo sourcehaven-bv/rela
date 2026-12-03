@@ -18,6 +18,8 @@
         "cmdDocs",
         "cmdGenIcons",
         "cmdServer",
+        "localbackend",
+        "relaapp",
         "relaserver"
       ]
     },
@@ -38,6 +40,8 @@
         "desktopnotify",
         "docs",
         "docscapture",
+        "keychainhost",
+        "localproject",
         "mcpwire",
         "dataentryuiconfig"
       ]

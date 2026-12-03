@@ -20,6 +20,7 @@ func TestParseLivePath(t *testing.T) {
 		{"list with busy", "/api/v1/tickets?busy=run", "/api/v1/tickets?busy=run"},
 		{"list with filter op", "/api/v1/tickets?filter[status][ne]=done", "/api/v1/tickets?filter%5Bstatus%5D%5Bne%5D=done"},
 		{"view", "/api/v1/_views/ticket/TKT-1", "/api/v1/_views/ticket/TKT-1"},
+		{"named view", "/api/v1/_views/ticket/TKT-1?view=ticket_detail", "/api/v1/_views/ticket/TKT-1?view=ticket_detail"},
 		{"presence", "/api/v1/tickets/TKT-1/_presence", "/api/v1/tickets/TKT-1/_presence"},
 		{"presence with face and world", "/api/v1/tickets/TKT-1@draft/_presence?world=main",
 			"/api/v1/tickets/TKT-1@draft/_presence?world=main"},

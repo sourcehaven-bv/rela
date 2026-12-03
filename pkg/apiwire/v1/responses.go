@@ -512,6 +512,22 @@ type ListMeta struct {
 	// ManualOrder says the rows are in the caller's own order of a list
 	// with `order: manual` (TKT-AVNEX5T), so the reader may drag them.
 	ManualOrder bool `json:"manual_order,omitempty"`
+	// Groups is set on a grouped read (`group_by`): one entry per group in
+	// group order, each with its total and the ids of its first rows, which
+	// Data holds in the same order. Total is then the sum of the group
+	// totals, and HasMore says that some group has more rows than it lists.
+	Groups []ListGroup `json:"groups,omitempty"`
+	// GroupsTruncated says more groups matched than a grouped read returns;
+	// Total then leaves out the rows of the groups it does not return.
+	GroupsTruncated bool `json:"groups_truncated,omitempty"`
+}
+
+// ListGroup is one group of a grouped list read. Key maps each `group_by`
+// property to the group's value, null for rows without the property.
+type ListGroup struct {
+	Key   map[string]*string `json:"key"`
+	Total int                `json:"total"`
+	IDs   []string           `json:"ids"`
 }
 
 // RelationOrder says that a collection lists the peers of one anchor's

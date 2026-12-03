@@ -33,14 +33,14 @@ func Of(cfg *uiconf.Config) (Config, error) {
 	if cfg == nil {
 		return out, nil
 	}
-	if !cfg.QuickEntry.IsZero() {
+	if qe := cfg.QuickEntry(); !qe.IsZero() {
 		var q QuickEntry
-		if err := cfg.QuickEntry.Decode(&q); err != nil {
+		if err := qe.Decode(&q); err != nil {
 			return Config{}, fmt.Errorf("quick_entry: %w", err)
 		}
 		out.QuickEntry = &q
 	}
-	if err := cfg.App.About.Decode(&out.About); err != nil {
+	if err := cfg.App().About.Decode(&out.About); err != nil {
 		return Config{}, fmt.Errorf("app.about: %w", err)
 	}
 	return out, nil
