@@ -2719,7 +2719,8 @@ GET /api/v1/tickets?group_by=status,priority&per_group=0
 Groups come in the property's order: declared enum values first, other values
 after them, and rows without the property last. At most 200 groups are
 returned. The response lists the rows of every group in `data` and describes
-the groups in `meta`:
+the groups in `meta`. When `groups_truncated` is true, `meta.total` counts only
+the returned groups:
 
 ```json
 "meta": {
