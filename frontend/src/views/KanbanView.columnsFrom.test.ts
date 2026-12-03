@@ -18,9 +18,11 @@ import type { Entity, ListResponse } from '@/types'
 
 const listAllEntitiesMock = vi.fn()
 const updateEntityMock = vi.fn()
+const getEntityMock = vi.fn()
 vi.mock('@/api', async (orig) => ({
   ...(await orig<typeof import('@/api')>()),
   listAllEntities: (...args: unknown[]) => listAllEntitiesMock(...args),
+  getEntity: (...args: unknown[]) => getEntityMock(...args),
 }))
 vi.mock('@/api/entities', async (orig) => ({
   ...(await orig<typeof import('@/api/entities')>()),
@@ -111,6 +113,8 @@ beforeEach(() => {
   listAllEntitiesMock.mockReset()
   updateEntityMock.mockReset()
   updateEntityMock.mockResolvedValue({ ...task, relations: { heeft_status: ['ST-2'] } })
+  getEntityMock.mockReset()
+  getEntityMock.mockResolvedValue({ ...task, _versions: { properties: {}, relations: 'tok-rel' } })
 })
 
 afterEach(() => {
@@ -172,7 +176,23 @@ describe('KanbanView with columns_from', () => {
     const body = updateEntityMock.mock.calls[0][2]
     expect(body).toEqual({
       relations: { heeft_status: { data: [{ type: 'status', id: 'ST-2' }] } },
+      preconditions: { relations: 'tok-rel' },
     })
+  })
+
+  it('refuses a move when the stored edge changed since the board loaded', async () => {
+    getEntityMock.mockResolvedValue({
+      ...task,
+      relations: { heeft_status: ['ST-3'] },
+      _versions: { properties: {}, relations: 'tok-other' },
+    })
+    const wrapper = await mountBoard()
+    const [from, to] = [sections(wrapper)[0], sections(wrapper)[1]]
+    board(wrapper).vm.$emit('move', { item: from.items[0], to })
+    await flushPromises()
+
+    expect(getEntityMock).toHaveBeenCalledTimes(1)
+    expect(updateEntityMock).not.toHaveBeenCalled()
   })
 
   it('colours each column from the target style_from value', async () => {

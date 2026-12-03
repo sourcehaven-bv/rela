@@ -4,7 +4,7 @@ import { accessRefusal } from '@/api/workspaceAccess'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { useQuery, useMutation, useQueryCache } from '@pinia/colada'
 import { useEntitiesStore, useSchemaStore, useUIStore } from '@/stores'
-import { listAllEntities, getErrorMessage } from '@/api'
+import { listAllEntities, getEntity, getErrorMessage } from '@/api'
 import { entityKeys } from '@/queries/entities'
 import { liveListPath } from '@/api/live'
 import { useLiveSubscription } from '@/composables/useLiveSubscription'
@@ -727,11 +727,7 @@ const { mutateAsync: moveCard } = useMutation({
     if (!config) throw new Error(`unknown kanban view: ${props.id}`)
     // A full linkage (`data`) replaces the edge set in one PATCH, so the card
     // leaves its old column as it enters the new one.
-    if (relation) {
-      return entitiesStore.update(config.entity, entityRef(entity), {
-        relations: { [relation.name]: { data: [relation.target] } },
-      })
-    }
+    if (relation) return moveRelationCard(config.entity, entity, relation)
     // To the card's ADDRESS, face included — see utils/entityRef. Through the
     // entities store so the edit form, which reads its cache, sees the move
     // without waiting for the SSE invalidation.
@@ -759,6 +755,35 @@ const { mutateAsync: moveCard } = useMutation({
     await settleOptimistic(queryCache, context)
   },
 })
+
+/**
+ * moveRelationCard re-points the card's column edge. A list row has no
+ * relations token, so it reads the card first: a stored edge that differs
+ * from the one the board showed is refused as changed elsewhere, and the
+ * read's token guards the gap until the write.
+ */
+async function moveRelationCard(
+  type: string,
+  entity: Entity,
+  relation: NonNullable<MoveCardVars['relation']>
+): Promise<Entity> {
+  const ref = entityRef(entity)
+  const current = await getEntity(type, ref)
+  if (!sameTargets(current.relations?.[relation.name], entity.relations?.[relation.name])) {
+    throw new Error(t('errors.preconditionFailed'))
+  }
+  const token = current._versions?.relations
+  return entitiesStore.update(type, ref, {
+    relations: { [relation.name]: { data: [relation.target] } },
+    ...(token ? { preconditions: { relations: token } } : {}),
+  })
+}
+
+function sameTargets(a: string[] | undefined, b: string[] | undefined): boolean {
+  const x = [...(a ?? [])].sort()
+  const y = [...(b ?? [])].sort()
+  return x.length === y.length && x.every((id, i) => id === y[i])
+}
 
 /**
  * rowPreconditions names, per moved property, the token of the value the
