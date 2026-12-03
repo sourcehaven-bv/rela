@@ -18,3 +18,7 @@ Add `_versions` to collection rows, computed from the wire projection: property
 tokens, a content token only when the row carries content, no relations token.
 No extra store reads. Clients echo a token in the existing `preconditions`; a
 mismatch is the existing 412.
+
+The kanban sends the row token of each moved property on a column or lane move.
+The gantt keeps its own guard: it compares the stored date with the one it
+showed before it writes.
