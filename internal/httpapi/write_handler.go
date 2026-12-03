@@ -258,7 +258,8 @@ type writeHandler struct {
 
 	// Shared App helpers (also used by the read path — stay on App).
 	denyAfford func(
-		ctx context.Context, w http.ResponseWriter, r *http.Request, target *entityPkg.Entity, denial AffordanceDenialError,
+		ctx context.Context, w http.ResponseWriter, r *http.Request,
+		target *entityPkg.Entity, denial AffordanceDenialError,
 	)
 	computeETag func(ctx context.Context, e *entityPkg.Entity) string
 	// faceEdges is the App's gated face-edge read: the outgoing edges of the
