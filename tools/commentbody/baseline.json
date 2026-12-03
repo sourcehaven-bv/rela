@@ -475,7 +475,6 @@
   "internal/lease/service.go": 2,
   "internal/lease/wake.go": 2,
   "internal/llmtask/llmtask.go": 7,
-  "internal/localproject/document_sqlite.go": 1,
   "internal/lock/lock.go": 1,
   "internal/lock/locktest/locktest.go": 7,
   "internal/lock/memlock.go": 5,

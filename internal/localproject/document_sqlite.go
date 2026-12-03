@@ -63,7 +63,8 @@ func DocumentName(path string) string {
 
 // DocumentContext returns the project context for the document at path,
 // creating its workspace. The file itself need not exist yet, which is what
-// lets New from Template create one.
+// lets New from Template create one. The workspace is keyed by the
+// document's path, so reopening a document finds its secrets and index again.
 func DocumentContext(path string) (*project.Context, error) {
 	abs, err := filepath.Abs(path)
 	if err != nil {
@@ -73,8 +74,6 @@ func DocumentContext(path string) (*project.Context, error) {
 	if err != nil {
 		return nil, fmt.Errorf("locate document workspaces: %w", err)
 	}
-	// Keyed by the document's path, so reopening a document finds its
-	// secrets and index again.
 	sum := sha256.Sum256([]byte(abs))
 	ws := filepath.Join(root, hex.EncodeToString(sum[:8]))
 	if err := os.MkdirAll(filepath.Join(ws, project.CacheDir), workspaceMode); err != nil {
