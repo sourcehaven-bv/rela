@@ -636,7 +636,7 @@ func TestLiveHub_StaleReplayJoinsNothing(t *testing.T) {
 				go func() { defer close(done); start() }()
 				<-entered
 				if strings.HasPrefix(tc.name, "PUT") {
-					if _, ok := h.replace(c, map[string]liveTarget{}); !ok {
+					if _, refused := h.replace(c, map[string]liveTarget{}); refused != "" {
 						t.Error("replace refused")
 					}
 				} else {

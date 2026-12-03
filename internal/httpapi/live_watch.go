@@ -43,12 +43,12 @@ func (w liveWatch) watch(ctx context.Context, subs []uihost.LiveSub, round func(
 	if _, fresh := freshAPIEdge(ctx); !fresh {
 		return errWatchNoEdge
 	}
-	reqs := make([]liveSubRequest, len(subs))
+	req := liveSubscriptionRequest{Subscriptions: make([]liveSubscription, len(subs))}
 	for i, s := range subs {
-		reqs[i] = liveSubRequest{key: s.Key, path: s.Path}
+		req.Subscriptions[i] = liveSubscription{Key: s.Key, Path: s.Path}
 	}
 	hub := w.hub
-	next, bad := liveTargets(hub.meta(), reqs)
+	next, bad := liveTargets(req, hub.meta())
 	if bad != nil {
 		return fmt.Errorf("%w: %s at %s: %s", uihost.ErrWatchRefused, bad.code, bad.at, bad.title)
 	}
@@ -57,10 +57,14 @@ func (w liveWatch) watch(ctx context.Context, subs []uihost.LiveSub, round func(
 	defer w.broker.unsubscribe(events)
 	c := hub.register(owner)
 	defer hub.unregister(c)
-	added, ok := hub.replace(c, next)
-	if !ok {
+	added, refused := hub.replace(c, next)
+	switch refused {
+	case liveCapTotal:
 		return fmt.Errorf("%w: too_many_subscriptions: at most %d across the principal's streams",
 			uihost.ErrWatchRefused, liveMaxPerIdentity)
+	case liveCapGantts:
+		return fmt.Errorf("%w: too_many_gantts: at most %d across the principal's streams",
+			uihost.ErrWatchRefused, liveMaxGanttPerIdentity)
 	}
 	hub.syncBaseline(ctx, c, added)
 

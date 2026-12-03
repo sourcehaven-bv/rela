@@ -50,7 +50,12 @@ const (
 	liveRoundBudget    = 10 * time.Second // no replay starts later in a round; the rest fall back
 	liveMaxPerConn     = 16
 	liveMaxPerIdentity = 64
-	liveMaxBody        = 16 << 10
+	// liveMaxGanttPerConn and liveMaxGanttPerIdentity bound gantt
+	// subscriptions, whose replay loads every row of the gantt's types
+	// rather than one page.
+	liveMaxGanttPerConn     = 2
+	liveMaxGanttPerIdentity = 4
+	liveMaxBody             = 16 << 10
 )
 
 // liveKeyPattern is the client label allowlist for a subscription key.
@@ -196,6 +201,7 @@ type liveSub struct {
 	channel    bool   // livePath.isChannel
 	inbox      bool   // livePath.isInbox
 	busy       string // livePath.busyType
+	gantt      bool   // a gantt path, counted against the gantt caps
 	// wake is what an inbox subscription's last 200 reported it listens
 	// to; nil until then, and after a refusal (see live_inbox.go).
 	wake *inboxWake
@@ -233,6 +239,7 @@ type liveTarget struct {
 	inbox      bool
 	busy       string
 	delta      bool
+	gantt      bool
 }
 
 // keyedSub is a subscription with its key.
@@ -330,11 +337,59 @@ func (c *liveConn) markChanged(key string) {
 // --- PUT /api/v1/_events/{conn}/subscriptions ---
 
 type liveSubscriptionRequest struct {
-	Subscriptions []struct {
-		Key  string `json:"key"`
-		Path string `json:"path"`
-		Mode string `json:"mode,omitempty"`
-	} `json:"subscriptions"`
+	Subscriptions []liveSubscription `json:"subscriptions"`
+}
+
+// liveSubscription is one subscription a PUT or liveWatch.watch asks for.
+type liveSubscription struct {
+	Key  string `json:"key"`
+	Path string `json:"path"`
+	Mode string `json:"mode,omitempty"`
+}
+
+// liveTargetError is a PUT body refusal: its code, title and the field it
+// names. Each is a 400.
+type liveTargetError struct{ code, title, at string }
+
+// liveTargets checks each subscription of req and returns the targets by
+// key, or the first refusal.
+func liveTargets(req liveSubscriptionRequest, meta *metamodel.Metamodel) (map[string]liveTarget, *liveTargetError) {
+	if len(req.Subscriptions) > liveMaxPerConn {
+		return nil, &liveTargetError{"too_many_subscriptions",
+			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions"}
+	}
+	next := make(map[string]liveTarget, len(req.Subscriptions))
+	gantts := 0
+	for i, s := range req.Subscriptions {
+		at := fmt.Sprintf("subscriptions[%d]", i)
+		if !liveKeyPattern.MatchString(s.Key) {
+			return nil, &liveTargetError{"invalid_key",
+				"A key is 1-64 characters of letters, digits and _ : . -", at + ".key"}
+		}
+		if _, dup := next[s.Key]; dup {
+			return nil, &liveTargetError{"duplicate_key", "Duplicate key " + s.Key, at + ".key"}
+		}
+		lp, err := parseLivePath(s.Path, meta)
+		if err != nil {
+			return nil, &liveTargetError{"invalid_path", err.Error(), at + ".path"}
+		}
+		delta, err := liveDeltaMode(s.Mode, lp)
+		if err != nil {
+			return nil, &liveTargetError{"invalid_mode", err.Error(), at + ".mode"}
+		}
+		if lp.shape == liveGantt {
+			gantts++
+			if gantts > liveMaxGanttPerConn {
+				return nil, &liveTargetError{"too_many_gantts",
+					fmt.Sprintf("At most %d gantt subscriptions per stream", liveMaxGanttPerConn), at + ".path"}
+			}
+		}
+		next[s.Key] = liveTarget{
+			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
+			busy: lp.busyType(), delta: delta, gantt: lp.shape == liveGantt,
+		}
+	}
+	return next, nil
 }
 
 // handlePut replaces a stream's subscription set.
@@ -374,19 +429,20 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_body", "Invalid subscription body", err.Error())
 		return
 	}
-	reqs := make([]liveSubRequest, len(req.Subscriptions))
-	for i, s := range req.Subscriptions {
-		reqs[i] = liveSubRequest{key: s.Key, path: s.Path, mode: s.Mode}
-	}
-	next, bad := liveTargets(h.meta(), reqs)
-	if bad != nil {
-		writeV1Error(w, r, http.StatusBadRequest, bad.code, bad.title, bad.at)
+	next, perr := liveTargets(req, h.meta())
+	if perr != nil {
+		writeV1Error(w, r, http.StatusBadRequest, perr.code, perr.title, perr.at)
 		return
 	}
-	added, ok := h.replace(c, next)
-	if !ok {
+	added, refused := h.replace(c, next)
+	switch refused {
+	case liveCapTotal:
 		writeV1Error(w, r, http.StatusTooManyRequests, "too_many_subscriptions",
 			fmt.Sprintf("At most %d subscriptions across your streams", liveMaxPerIdentity), "subscriptions")
+		return
+	case liveCapGantts:
+		writeV1Error(w, r, http.StatusTooManyRequests, "too_many_gantts",
+			fmt.Sprintf("At most %d gantt subscriptions across your streams", liveMaxGanttPerIdentity), "subscriptions")
 		return
 	}
 
@@ -411,55 +467,29 @@ func (h *liveHub) syncBaseline(parent context.Context, c *liveConn, added []keye
 	}
 }
 
-// liveSubRequest is one subscription a PUT or liveWatch.watch asks for.
-type liveSubRequest struct{ key, path, mode string }
+// liveCap names the identity cap a replace would exceed; "" is none.
+type liveCap string
 
-// liveSubError says why a subscription set was refused; at names the
-// offending member as the PUT body spells it.
-type liveSubError struct{ code, title, at string }
-
-// liveTargets checks reqs against the key pattern, the path allowlist and
-// the per-stream cap, and returns them by key.
-func liveTargets(meta *metamodel.Metamodel, reqs []liveSubRequest) (map[string]liveTarget, *liveSubError) {
-	if len(reqs) > liveMaxPerConn {
-		return nil, &liveSubError{"too_many_subscriptions",
-			fmt.Sprintf("At most %d subscriptions per stream", liveMaxPerConn), "subscriptions"}
-	}
-	next := make(map[string]liveTarget, len(reqs))
-	for i, s := range reqs {
-		at := fmt.Sprintf("subscriptions[%d]", i)
-		if !liveKeyPattern.MatchString(s.key) {
-			return nil, &liveSubError{"invalid_key", "A key is 1-64 characters of letters, digits and _ : . -", at + ".key"}
-		}
-		if _, dup := next[s.key]; dup {
-			return nil, &liveSubError{"duplicate_key", "Duplicate key " + s.key, at + ".key"}
-		}
-		lp, err := parseLivePath(s.path, meta)
-		if err != nil {
-			return nil, &liveSubError{"invalid_path", err.Error(), at + ".path"}
-		}
-		delta, err := liveDeltaMode(s.mode, lp)
-		if err != nil {
-			return nil, &liveSubError{"invalid_mode", err.Error(), at + ".mode"}
-		}
-		next[s.key] = liveTarget{
-			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(), delta: delta,
-		}
-	}
-	return next, nil
-}
+const (
+	liveCapTotal  liveCap = "total"
+	liveCapGantts liveCap = "gantts"
+)
 
 // replace sets c's subscriptions to next and returns the ones that need a
-// baseline. It reports false, changing nothing, when c's identity would hold
-// more than liveMaxPerIdentity. Unauthenticated callers all share one
-// identity, so the cap does not apply to them. A dropped or changed
-// subscription leaves its presence with grace.
-func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keyedSub, ok bool) {
+// baseline. It changes nothing and names the cap when c's identity would
+// hold more than liveMaxPerIdentity subscriptions or liveMaxGanttPerIdentity
+// gantts. Unauthenticated callers share one identity, so the total cap does
+// not apply to them; the gantt cap does, and bounds them all together. A
+// dropped or changed subscription leaves its presence with grace.
+func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keyedSub, refused liveCap) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
-	if c.owner.User != principal.Unknown && h.identityTotalLocked(c, len(next)) > liveMaxPerIdentity {
-		return nil, false
+	total, gantts := h.identityTotalLocked(c, next)
+	if c.owner.User != principal.Unknown && total > liveMaxPerIdentity {
+		return nil, liveCapTotal
+	}
+	if gantts > liveMaxGanttPerIdentity {
+		return nil, liveCapGantts
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
@@ -470,7 +500,7 @@ func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keye
 		} else {
 			s := &liveSub{
 				url: target.url, presenceID: target.presenceID, channel: target.channel, inbox: target.inbox,
-				busy: target.busy, syncing: true, delta: target.delta, needReset: target.delta,
+				busy: target.busy, syncing: true, delta: target.delta, needReset: target.delta, gantt: target.gantt,
 			}
 			subs[key] = s
 			added = append(added, keyedSub{key: key, sub: s})
@@ -488,7 +518,7 @@ func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keye
 			delete(c.changed, key)
 		}
 	}
-	return added, true
+	return added, ""
 }
 
 // baseline takes the baseline of each added subscription of c before the PUT
@@ -589,19 +619,30 @@ func (h *liveHub) applyPresenceLocked(c *liveConn, key string, s *liveSub, res r
 	leave()
 }
 
-// identityTotalLocked is how many subscriptions c's owner would hold across
-// all streams if c held n. Callers hold h.mu.
-func (h *liveHub) identityTotalLocked(c *liveConn, n int) int {
-	total := n
+// identityTotalLocked is how many subscriptions, and how many of them
+// gantts, c's owner would hold across all streams if c held next. Callers
+// hold h.mu.
+func (h *liveHub) identityTotalLocked(c *liveConn, next map[string]liveTarget) (total, gantts int) {
+	total = len(next)
+	for _, t := range next {
+		if t.gantt {
+			gantts++
+		}
+	}
 	for _, other := range h.conns {
 		if other == c || !other.owner.SameIdentity(c.owner) {
 			continue
 		}
 		other.mu.Lock()
 		total += len(other.subs)
+		for _, s := range other.subs {
+			if s.gantt {
+				gantts++
+			}
+		}
 		other.mu.Unlock()
 	}
-	return total
+	return total, gantts
 }
 
 // --- worker ---
