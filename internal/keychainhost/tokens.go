@@ -1,4 +1,4 @@
-package localproject
+package keychainhost
 
 import (
 	"context"
@@ -9,7 +9,6 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
 )
 
@@ -21,7 +20,7 @@ import (
 // because each platform caps an item's size and a provider's tokens can
 // each approach it.
 //
-// They go through keychainSecrets, so they get its place check: a document
+// They go through Secrets, so they get its place check: a document
 // that only carries this document's ID cannot read or replace them. A
 // secret name cannot contain '/', so no secret can collide with them, and
 // they are kept out of the secrets scripts read and the settings list.
@@ -35,16 +34,17 @@ var errTokensNotTrusted = fmt.Errorf("connector tokens are not trusted at this l
 
 // keychainTokens is a tokenstore.Store over one document's keychain items.
 type keychainTokens struct {
-	kc    *keychainSecrets
+	kc    *Secrets
 	docID string
 	place string
 }
 
-// newKeychainTokens is the [appbuild.WithTokenStore] source: it stores the
-// tokens of the project whose host config is host.
-func newKeychainTokens(host appbuild.HostConfig) (tokenstore.Store, error) {
-	h, ok := host.(*desktopHost)
-	if !ok || h == nil {
+// NewTokens stores the connector tokens of the project whose host
+// config is h.
+//
+// Nil: h is rejected.
+func NewTokens(h *Host) (tokenstore.Store, error) {
+	if h == nil {
 		return nil, errors.New("desktop tokens: the project has no keychain host config")
 	}
 	return &keychainTokens{kc: h.secrets, docID: h.docID, place: h.Path()}, nil

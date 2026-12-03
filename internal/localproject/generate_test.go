@@ -87,7 +87,7 @@ func TestGenerateDataEntryConfig(t *testing.T) {
 		},
 	}
 
-	cfg := decodeConfig(t, generateDataEntryConfig("Test App", meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig("Test App", meta))
 
 	app := cfg["app"].(map[string]any)
 	assert.Equal(t, "Test App", app["name"])
@@ -128,7 +128,7 @@ func TestGenerateDataEntryConfig_EmptyMetamodel(t *testing.T) {
 		Entities: map[string]metamodel.EntityDef{},
 	}
 
-	cfg := decodeConfig(t, generateDataEntryConfig("Empty App", meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig("Empty App", meta))
 	app := cfg["app"].(map[string]any)
 	assert.Equal(t, "Empty App", app["name"])
 	assert.Contains(t, cfg, "forms")
@@ -148,7 +148,7 @@ func TestGenerateDataEntryConfig_KebabCaseEntityType(t *testing.T) {
 		},
 	}
 
-	cfg := decodeConfig(t, generateDataEntryConfig("Test App", meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig("Test App", meta))
 
 	forms := cfg["forms"].(map[string]any)
 	testCase := forms["test_case"].(map[string]any) // hyphen -> underscore for the key
@@ -183,7 +183,7 @@ func TestGenerateDataEntryConfig_NoDerivedFieldLabels(t *testing.T) {
 		},
 	}
 
-	raw := generateDataEntryConfig("Test App", meta)
+	raw := GenerateDataEntryConfig("Test App", meta)
 	assert.NotContains(t, raw, "Due Date",
 		"scaffolder must not emit a title-cased label for due_date")
 
@@ -214,7 +214,7 @@ func TestGenerateDataEntryConfig_FallsBackToTypeNameWithoutLabel(t *testing.T) {
 		},
 	}
 
-	cfg := decodeConfig(t, generateDataEntryConfig("Test App", meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig("Test App", meta))
 
 	assert.Equal(t, "ticket", cfg["forms"].(map[string]any)["ticket"].(map[string]any)["title"])
 	assert.Equal(t, "tickets", cfg["lists"].(map[string]any)["tickets"].(map[string]any)["title"])
@@ -236,7 +236,7 @@ func TestGenerateDataEntryConfig_MaxColumns(t *testing.T) {
 		},
 	}
 
-	cfg := decodeConfig(t, generateDataEntryConfig("Test App", meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig("Test App", meta))
 	entitys := cfg["lists"].(map[string]any)["entitys"].(map[string]any)
 	columns := entitys["columns"].([]any)
 	assert.Len(t, columns, 4, "lists should cap at 4 columns")
@@ -261,7 +261,7 @@ func TestGenerateDataEntryConfig_YAMLSpecialChars(t *testing.T) {
 	}
 
 	appName := `App with "quotes" and \backslash`
-	cfg := decodeConfig(t, generateDataEntryConfig(appName, meta))
+	cfg := decodeConfig(t, GenerateDataEntryConfig(appName, meta))
 
 	// Round-tripping proves the YAML parsed; spot-check that values survived
 	// unmangled.

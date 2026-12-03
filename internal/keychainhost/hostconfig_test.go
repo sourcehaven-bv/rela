@@ -1,4 +1,4 @@
-package localproject
+package keychainhost
 
 import (
 	"context"
@@ -15,7 +15,6 @@ import (
 	"github.com/stretchr/testify/require"
 	"github.com/zalando/go-keyring"
 
-	"github.com/Sourcehaven-BV/rela/internal/ai"
 	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
 	"github.com/Sourcehaven-BV/rela/internal/secrets"
 )
@@ -94,9 +93,9 @@ func (k *memKV) Delete(_ context.Context, key string) error {
 	return nil
 }
 
-func TestKeychainSecrets(t *testing.T) {
+func TestSecrets(t *testing.T) {
 	kc := newFakeKeychain()
-	store, newErr := newKeychainSecrets(kc)
+	store, newErr := NewSecrets(kc)
 	require.NoError(t, newErr)
 
 	t.Run("set, read and remove", func(t *testing.T) {
@@ -162,7 +161,7 @@ func TestKeychainSecrets(t *testing.T) {
 		assert.Error(t, err)
 	})
 
-	_, newErr = newKeychainSecrets(nil)
+	_, newErr = NewSecrets(nil)
 	require.Error(t, newErr)
 }
 
@@ -183,9 +182,9 @@ func TestDesktopHost(t *testing.T) {
 	ctx := context.Background()
 	relaDir := t.TempDir()
 	kv := newMemKV()
-	store, setupErr := newKeychainSecrets(newFakeKeychain())
+	store, setupErr := NewSecrets(newFakeKeychain())
 	require.NoError(t, setupErr)
-	host, setupErr := newDesktopHost(ctx, relaDir, kv, store)
+	host, setupErr := NewHost(ctx, relaDir, kv, store)
 	require.NoError(t, setupErr)
 
 	t.Run("no secrets anywhere is ErrNotFound", func(t *testing.T) {
@@ -227,7 +226,7 @@ func TestDesktopHost(t *testing.T) {
 	})
 
 	t.Run("another place reads the secrets only once trusted", func(t *testing.T) {
-		moved, err := newDesktopHost(ctx, t.TempDir(), kv, store)
+		moved, err := NewHost(ctx, t.TempDir(), kv, store)
 		require.NoError(t, err)
 		_, err = moved.Secrets("")
 		require.ErrorIs(t, err, secrets.ErrNotFound, "a copy carrying the id must not read the keychain")
@@ -242,9 +241,9 @@ func TestDesktopHost(t *testing.T) {
 		assert.Equal(t, "kc", got["token"])
 	})
 
-	_, setupErr = newDesktopHost(ctx, relaDir, nil, store)
+	_, setupErr = NewHost(ctx, relaDir, nil, store)
 	require.Error(t, setupErr)
-	_, setupErr = newDesktopHost(ctx, relaDir, kv, nil)
+	_, setupErr = NewHost(ctx, relaDir, kv, nil)
 	require.Error(t, setupErr)
 	assert.Equal(t, relaDir, host.Path())
 }
@@ -271,24 +270,11 @@ func TestWithPlace_Bounded(t *testing.T) {
 	assert.Len(t, withPlace(places, strconv.Itoa(maxPlaces+4)), maxPlaces, "a known place is not added twice")
 }
 
-func TestCheckHostFile(t *testing.T) {
-	require.NoError(t, checkHostFile(hostconfig.AIFile, []byte("base_url: http://localhost:1\nmodel: m\n")))
-	require.Error(t, checkHostFile(hostconfig.AIFile, []byte("model: m\n")))
-	require.NoError(t, checkHostFile(hostconfig.MailFile, []byte("transport: memory\nfrom: rela@example.com\n")))
-	require.Error(t, checkHostFile(hostconfig.MailFile, []byte("transport: carrier-pigeon\n")))
-}
-
-func TestKeychainSecrets_SetRollsBackWhenIndexFails(t *testing.T) {
+func TestSecrets_SetRollsBackWhenIndexFails(t *testing.T) {
 	kc := newFakeKeychain()
 	kc.failSet = "doc3"
-	store, err := newKeychainSecrets(kc)
+	store, err := NewSecrets(kc)
 	require.NoError(t, err)
 	require.Error(t, store.set("doc3", "here", "token", "v"))
 	assert.NotContains(t, kc.items, keychainService+"|doc3/token", "an unlisted item would be unreachable")
-}
-
-func TestCheckHostFile_RefusesKeyInAIConfig(t *testing.T) {
-	err := checkHostFile(hostconfig.AIFile, []byte("base_url: http://localhost:1/v1\nmodel: m\napi_key: sk-x\n"))
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), ai.SecretKey)
 }

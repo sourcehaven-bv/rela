@@ -187,7 +187,7 @@ quick_entry:
   shortcut: CmdOrCtrl+Shift+K
 `)
 	require.NoError(t, relaapp.PrepareProcess())
-	lp, err := relaapp.OpenLocal(context.Background(), root)
+	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, root)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lp.Close() })
 	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.QuickEntrySection()))

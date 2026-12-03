@@ -50,7 +50,7 @@ func (m *menuBar) newFromTemplate() {
 	if !strings.EqualFold(filepath.Ext(dest), documentExt) {
 		dest += documentExt
 	}
-	if err := document.Create(context.Background(), dir, dest); err != nil {
+	if err := newDocumentFromTemplate(context.Background(), dir, dest); err != nil {
 		d.errorDialog("Could not create the document", err.Error())
 		return
 	}
@@ -61,14 +61,14 @@ func (m *menuBar) newFromTemplate() {
 	d.reloadWindow()
 }
 
-// databaseOp is one import or export against a project's database, named
+// databaseAction is one import or export against a project's database, named
 // by the path it was opened from.
-type databaseOp func(ctx context.Context, opened, dir string) (document.Report, error)
+type databaseAction func(ctx context.Context, opened, dir string) (summary string, err error)
 
 // withProjectReleased runs op on dir with the active project closed, then
 // opens it again. The database admits one handle at a time, so the
 // project must let go of it first; reopening also picks up what op changed.
-func (m *menuBar) withProjectReleased(op databaseOp, dir string) (string, error) {
+func (m *menuBar) withProjectReleased(op databaseAction, dir string) (string, error) {
 	d := m.d
 	d.mu.RLock()
 	active := d.active
@@ -78,11 +78,11 @@ func (m *menuBar) withProjectReleased(op databaseOp, dir string) (string, error)
 	}
 	opened := active.Opened()
 	d.releaseLoadedProject()
-	rep, opErr := op(context.Background(), opened, dir)
+	summary, opErr := op(context.Background(), opened, dir)
 	if errMsg := d.loadProject(opened, false); errMsg != "" {
 		opErr = errors.Join(opErr, fmt.Errorf("reopening the project failed: %s", errMsg))
 	}
-	return rep.Summary, opErr
+	return summary, opErr
 }
 
 // addDatabaseMenu adds the import and export items for the project
@@ -93,15 +93,15 @@ func (m *menuBar) addDatabaseMenu(fileMenu *application.Menu) {
 	}
 	sub := fileMenu.AddSubmenu("Project Database")
 	sub.Add("Import Config from Folder...").OnClick(m.databaseMenuAction(
-		"Import Config", "Choose the folder holding schema.yaml and the other config files", document.ImportConfig))
+		"Import Config", "Choose the folder holding schema.yaml and the other config files", importConfigOp))
 	sub.Add("Export Config to Folder...").OnClick(m.databaseMenuAction(
-		"Export Config", "Choose an empty folder for the config files", document.ExportConfig))
+		"Export Config", "Choose an empty folder for the config files", exportConfigOp))
 	sub.AddSeparator()
 	sub.Add("Import Markdown Data from Folder...").OnClick(m.databaseMenuAction(
 		"Import Data", "Choose the markdown project to import entities, relations and attachments from",
-		document.ImportData))
+		importDataOp))
 	sub.Add("Export Data as Markdown to Folder...").OnClick(m.databaseMenuAction(
-		"Export Data", "Choose a folder without entities/, relations/ or attachments/", document.ExportData))
+		"Export Data", "Choose a folder without entities/, relations/ or attachments/", exportDataOp))
 	fileMenu.AddSeparator()
 }
 
@@ -112,7 +112,7 @@ func (m *menuBar) addDatabaseMenu(fileMenu *application.Menu) {
 // which need not be the focused window's; the confirmation names it so the
 // user cannot replace another project's config by accident.
 // coverage-ignore-func: menu callback - requires Wails runtime
-func (m *menuBar) databaseMenuAction(title, prompt string, op databaseOp) func(*application.Context) {
+func (m *menuBar) databaseMenuAction(title, prompt string, op databaseAction) func(*application.Context) {
 	d := m.d
 	return func(*application.Context) {
 		d.mu.RLock()
@@ -138,7 +138,7 @@ func (m *menuBar) databaseMenuAction(title, prompt string, op databaseOp) func(*
 // runDatabaseAction is the part of a database menu action after the user
 // confirmed the project.
 // coverage-ignore-func: menu callback - requires Wails runtime
-func (m *menuBar) runDatabaseAction(title, prompt string, op databaseOp) {
+func (m *menuBar) runDatabaseAction(title, prompt string, op databaseAction) {
 	d := m.d
 	dir, err := d.wails.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
 		Title:                prompt,

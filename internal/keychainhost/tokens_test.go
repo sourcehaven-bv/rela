@@ -1,4 +1,4 @@
-package localproject
+package keychainhost
 
 import (
 	"context"
@@ -13,11 +13,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore/tokenstoretest"
 )
 
-func newTestKeychainTokens(tb testing.TB, kc *keychainSecrets, kv *memKV, relaDir string) (*desktopHost, tokenstore.Store) {
+func newTestKeychainTokens(tb testing.TB, kc *Secrets, kv *memKV, relaDir string) (*Host, tokenstore.Store) {
 	tb.Helper()
-	host, err := newDesktopHost(context.Background(), relaDir, kv, kc)
+	host, err := NewHost(context.Background(), relaDir, kv, kc)
 	require.NoError(tb, err)
-	st, err := newKeychainTokens(host)
+	st, err := NewTokens(host)
 	require.NoError(tb, err)
 	return host, st
 }
@@ -25,7 +25,7 @@ func newTestKeychainTokens(tb testing.TB, kc *keychainSecrets, kv *memKV, relaDi
 func TestKeychainTokens_Conformance(t *testing.T) {
 	tokenstoretest.RunAll(t, func(tb testing.TB) tokenstore.Store {
 		tb.Helper()
-		kc, err := newKeychainSecrets(newFakeKeychain())
+		kc, err := NewSecrets(newFakeKeychain())
 		require.NoError(tb, err)
 		_, st := newTestKeychainTokens(tb, kc, newMemKV(), tb.TempDir())
 		return st
@@ -36,7 +36,7 @@ func TestKeychainTokens_Conformance(t *testing.T) {
 // replace or delete its tokens, and the token items never reach a script.
 func TestKeychainTokens_PlaceCheck(t *testing.T) {
 	ctx := context.Background()
-	kc, err := newKeychainSecrets(newFakeKeychain())
+	kc, err := NewSecrets(newFakeKeychain())
 	require.NoError(t, err)
 	kv := newMemKV()
 	host, st := newTestKeychainTokens(t, kc, kv, t.TempDir())
@@ -63,7 +63,7 @@ func TestKeychainTokens_PlaceCheck(t *testing.T) {
 
 func TestKeychainTokens_DamagedState(t *testing.T) {
 	ctx := context.Background()
-	kc, err := newKeychainSecrets(newFakeKeychain())
+	kc, err := NewSecrets(newFakeKeychain())
 	require.NoError(t, err)
 	host, st := newTestKeychainTokens(t, kc, newMemKV(), t.TempDir())
 	require.NoError(t, st.Put(ctx, "crm", tokenstore.Token{Refresh: "R"}))
@@ -71,6 +71,6 @@ func TestKeychainTokens_DamagedState(t *testing.T) {
 	_, err = st.Get(ctx, "crm")
 	require.ErrorIs(t, err, tokenstore.ErrCorrupt)
 
-	_, err = newKeychainTokens(nil)
+	_, err = NewTokens(nil)
 	require.Error(t, err)
 }

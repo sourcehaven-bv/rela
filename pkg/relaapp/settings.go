@@ -4,7 +4,7 @@ import (
 	"context"
 	"fmt"
 
-	"github.com/Sourcehaven-BV/rela/internal/localproject"
+	"github.com/Sourcehaven-BV/rela/internal/keychainhost"
 )
 
 // SettingsFile names a settings file [Settings.SaveFile] may write.
@@ -21,9 +21,9 @@ const (
 func (f SettingsFile) name() string {
 	switch f {
 	case AISettings:
-		return localproject.AIFile
+		return keychainhost.AIFile
 	case MailSettings:
-		return localproject.MailFile
+		return keychainhost.MailFile
 	}
 	return ""
 }
@@ -33,7 +33,7 @@ func (f SettingsFile) name() string {
 // returns [ErrClosed] once the project closed.
 type Settings struct {
 	l *LocalProject
-	s *localproject.Settings
+	s SettingsBackend
 }
 
 // SettingsView is what a settings screen shows: names and states, never
@@ -85,15 +85,10 @@ func (s *Settings) View(ctx context.Context) (SettingsView, error) {
 	if out.FileSecrets, err = s.s.FileSecrets(); err != nil && firstErr == nil {
 		firstErr = err
 	}
-	out.AI = s.s.FileText(localproject.AIFile)
-	out.Mail = s.s.FileText(localproject.MailFile)
+	out.AI = s.s.FileText(keychainhost.AIFile)
+	out.Mail = s.s.FileText(keychainhost.MailFile)
 	out.Untrusted = s.s.Untrusted()
-	rows, connErr := s.s.Connections(ctx)
-	out.ConnectionsError = connErr
-	out.Connections = make([]Connection, len(rows))
-	for i, c := range rows {
-		out.Connections[i] = Connection{Name: c.Name, State: c.State}
-	}
+	out.Connections, out.ConnectionsError = s.s.Connections(ctx)
 	return out, firstErr
 }
 

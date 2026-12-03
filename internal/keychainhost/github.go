@@ -1,4 +1,4 @@
-package localproject
+package keychainhost
 
 import (
 	"errors"
@@ -12,7 +12,7 @@ const githubTokenUser = "github-token"
 // GitHubToken returns the stored GitHub token, or "" when there is none.
 func GitHubToken(kc Keychain) (string, error) {
 	tok, err := kc.Get(keychainService, githubTokenUser)
-	if errors.Is(err, ErrKeychainNotFound) {
+	if errors.Is(err, ErrNotFound) {
 		return "", nil
 	}
 	return tok, err
@@ -28,7 +28,7 @@ func SetGitHubToken(kc Keychain, token string) error {
 
 // ClearGitHubToken removes the GitHub token; a missing token is no error.
 func ClearGitHubToken(kc Keychain) error {
-	if err := kc.Delete(keychainService, githubTokenUser); err != nil && !errors.Is(err, ErrKeychainNotFound) {
+	if err := kc.Delete(keychainService, githubTokenUser); err != nil && !errors.Is(err, ErrNotFound) {
 		return err
 	}
 	return nil

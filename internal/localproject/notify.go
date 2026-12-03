@@ -8,10 +8,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/desktopnotify"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -31,8 +29,8 @@ const (
 	notifyFeedBuffer = 64
 )
 
-// changeFeed is the part of the store a notifier listens to.
-type changeFeed interface {
+// ChangeFeed is the part of the store a notifier listens to.
+type ChangeFeed interface {
 	Subscribe(bufSize int) (events <-chan store.Event, cancel func())
 }
 
@@ -44,7 +42,7 @@ type projectNotifier struct {
 	meta      func() *metamodel.Metamodel
 	entities  store.GraphQueryer
 	world     store.WorldScope // the world entities are read in
-	feed      changeFeed
+	feed      ChangeFeed
 	tracker   *desktopnotify.Tracker
 
 	deliver func(projectID string, m desktopnotify.Match)
@@ -153,31 +151,38 @@ func (n *projectNotifier) evaluate(ctx context.Context) {
 	n.badge(n.projectID, count)
 }
 
-// RunNotifier evaluates desktop.yaml for the project until ctx ends. It
-// reads entities as the desktop principal through the visibility gate, so
-// a row that principal may not read gives no notice and no badge. A
-// notifier that cannot be built returns its error.
-func (p *Project) RunNotifier(ctx context.Context, deliver func(desktopnotify.Match), badge func(count int)) error {
-	bind, err := appbuild.IdentityBinder(p.svc)
-	if err != nil {
-		return err
-	}
-	ctx, err = bind(principal.With(ctx, Principal()))
-	if err != nil {
-		return err
-	}
-	tracker, err := desktopnotify.NewTracker(p.svc.State())
-	if err != nil {
-		return fmt.Errorf("desktop notifications: %w", err)
+// NotifierConfig is what [RunNotifier] reads a project with.
+type NotifierConfig struct {
+	// ProjectID names the project in logs.
+	ProjectID string
+	Files     desktopnotify.ConfigLoader
+	Meta      func() *metamodel.Metamodel
+	// Entities reads rows through the visibility gate, so a row the bound
+	// principal may not read gives no notice and no badge.
+	Entities store.GraphQueryer
+	World    store.WorldScope
+	Feed     ChangeFeed
+	Tracker  *desktopnotify.Tracker
+	Deliver  func(desktopnotify.Match)
+	Badge    func(count int)
+}
+
+// RunNotifier evaluates desktop.yaml for a project until ctx ends, as the
+// principal bound on ctx. A notifier that cannot be built returns its
+// error.
+func RunNotifier(ctx context.Context, cfg NotifierConfig) error {
+	deliver, badge := cfg.Deliver, cfg.Badge
+	if deliver == nil || badge == nil {
+		return errors.New("desktop notifications: deliver and badge callbacks are required")
 	}
 	n, err := newProjectNotifier(projectNotifier{
-		projectID: p.opened,
-		files:     p.svc.ProjectFiles(),
-		meta:      p.svc.Meta,
-		entities:  appbuild.GatedGraphQuery(p.svc),
-		world:     appbuild.CompiledWorlds(p.svc).DefaultWorld(),
-		feed:      p.svc.Store(),
-		tracker:   tracker,
+		projectID: cfg.ProjectID,
+		files:     cfg.Files,
+		meta:      cfg.Meta,
+		entities:  cfg.Entities,
+		world:     cfg.World,
+		feed:      cfg.Feed,
+		tracker:   cfg.Tracker,
 		deliver:   func(_ string, m desktopnotify.Match) { deliver(m) },
 		badge:     func(_ string, count int) { badge(count) },
 	})

@@ -228,6 +228,8 @@ components:
   relaapp:          { in: [pkg/relaapp, pkg/relaapp/**] }
   # What pkg/relaapp opens a project with; only pkg/relaapp imports it.
   localproject:     { in: internal/localproject }
+  # The keychain host config, secrets and settings of a local project.
+  keychainhost:     { in: internal/keychainhost }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -575,16 +577,42 @@ deps:
       - idporg
     canUse:
       - http2
-  # cmdDesktop is the Wails shell: windows, menus, dialogs. The project
-  # itself comes from pkg/relaapp; the SPA from dataentry.
+  # cmdDesktop is the Wails shell: windows, menus, dialogs. It is also the
+  # composition root of a project: it builds the services and the data-entry
+  # app that pkg/relaapp runs, so pkg/relaapp and localproject reach none of
+  # them. The SPA comes from dataentry.
   # UI module: list only pkg/ components and dataentry's own packages.
   # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
   cmdDesktop:
     mayDependOn:
+      - acl
+      # ai, mail: the settings window checks ai.yaml and mail.yaml parse
+      # before storing them.
+      - ai
+      - appbuild
+      - audit
       - dataentry
       # uiconfig.Of: the quick entry hotkey.
       - dataentryuiconfig
+      - dataentrywire
+      - desktopnotify
+      # fsimport.Report: the import dialog lists the problems it found.
+      - fsimport
+      - hostconfig
+      - httpapi
+      - keychainhost
+      - localproject
+      - mail
+      - principal
+      - project
       - relaapp
+      - scheduler
+      - script
+      - state
+      - storage
+      # store: the notifier reads rows through appbuild's gated graph query.
+      - store
+      - tokenstore
       - uihost
       - uiconf
     canUse:
@@ -595,39 +623,29 @@ deps:
   relaapp:
     mayDependOn:
       - cmdexec
-      - desktopnotify
       - git
+      - keychainhost
       - localproject
       - principal
       - uihost
       - uiconf
-  # localproject opens a project the way the desktop does: no read ACL,
-  # ungated commands, secrets in the keychain. A network host must never.
+  # localproject holds the service-free parts of opening a project the way
+  # the desktop does. A network host must never open a project this way.
   localproject:
     mayDependOn:
-      - acl
-      - ai
-      - appbuild
-      - audit
-      - dataentrywire
       - desktopnotify
-      - fsimport
-      - hostconfig
-      - httpapi
-      - mail
       - metamodel
       - principal
       - project
-      - scheduler
-      - script
-      - secrets
       - sqlitedb
-      - state
       - storage
       - store
+  keychainhost:
+    mayDependOn:
+      - hostconfig
+      - secrets
+      - state
       - tokenstore
-      - uihost
-      - uiconf
     canUse:
       - keyring
 

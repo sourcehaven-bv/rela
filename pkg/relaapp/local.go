@@ -8,7 +8,6 @@ import (
 	"sync"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/desktopnotify"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
@@ -38,7 +37,7 @@ func WithKeychain(kc Keychain) LocalOption {
 // LocalProject is one project opened by [OpenLocal]. It is safe for
 // concurrent use. Close it when done.
 type LocalProject struct {
-	p      *localproject.Project
+	p      Backend
 	base   context.Context //nolint:containedctx // the project's lifetime; Close cancels everything under it
 	cancel context.CancelFunc
 
@@ -55,13 +54,19 @@ type LocalProject struct {
 	closeErr  error
 }
 
-// OpenLocal opens the project at path, a folder or a .rela document. The
-// path is made absolute with its symlinks resolved; [LocalProject.Opened]
-// returns that form. It fails with [ErrInUse] when another process holds
-// the project, and with [ErrNotPrepared] before [PrepareProcess].
-func OpenLocal(_ context.Context, path string, opts ...LocalOption) (*LocalProject, error) {
+// OpenLocal opens the project at path, a folder or a .rela document, with
+// opener. The path is made absolute with its symlinks resolved;
+// [LocalProject.Opened] returns that form. It fails with [ErrInUse] when
+// another process holds the project, and with [ErrNotPrepared] before
+// [PrepareProcess].
+//
+// Nil: opener is rejected.
+func OpenLocal(_ context.Context, opener Opener, path string, opts ...LocalOption) (*LocalProject, error) {
 	if !prepared.Load() {
 		return nil, ErrNotPrepared
+	}
+	if opener == nil {
+		return nil, errors.New("relaapp: nil opener")
 	}
 	if path == "" {
 		return nil, errors.New("relaapp: empty path")
@@ -73,11 +78,11 @@ func OpenLocal(_ context.Context, path string, opts ...LocalOption) (*LocalProje
 	if o.keychainSet && o.keychain == nil {
 		return nil, errors.New("relaapp: nil keychain")
 	}
-	var kc localproject.Keychain
-	if o.keychain != nil {
-		kc = o.keychain
+	canonical, err := localproject.CanonicalPath(path)
+	if err != nil {
+		return nil, err
 	}
-	p, err := localproject.Open(path, kc) //nolint:contextcheck // opening reads local files and takes no ctx
+	p, err := opener.Open(canonical, o.keychain)
 	if err != nil {
 		return nil, err
 	}
@@ -132,12 +137,7 @@ func (l *LocalProject) Spaces(ctx context.Context) ([]Space, error) {
 		return nil, err
 	}
 	defer release()
-	in := l.p.Spaces(ctx)
-	out := make([]Space, len(in))
-	for i, s := range in {
-		out[i] = Space{ID: s.ID, Label: s.Label}
-	}
-	return out, nil
+	return l.p.Spaces(ctx), nil
 }
 
 // Space is one space declared in data-entry.yaml.
@@ -287,13 +287,7 @@ func (l *LocalProject) Notices(ctx context.Context, sink NoticeSink) error {
 	defer cancel()
 	stop := context.AfterFunc(l.base, cancel) //nolint:contextcheck // also stops when the project closes
 	defer stop()
-	return l.p.RunNotifier(runCtx,
-		func(m desktopnotify.Match) {
-			sink.Notify(Notice{
-				Rule: m.RuleID, EntityID: m.EntityID, EntityType: m.EntityType, Title: m.Title, Body: m.Body,
-			})
-		},
-		sink.Badge)
+	return l.p.RunNotifier(runCtx, sink.Notify, sink.Badge)
 }
 
 // WriteSetup writes a data-entry.yaml generated from the schema, named

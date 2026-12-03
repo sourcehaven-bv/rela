@@ -365,7 +365,7 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	if !keepExisting {
 		d.releaseLoadedProject()
 	}
-	lp, err := relaapp.OpenLocal(context.Background(), dir, d.openOptions()...)
+	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
 	if err != nil {
 		return d.failLoad(err)
 	}
@@ -452,7 +452,7 @@ func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	if dir == "" {
 		return "No project pending setup"
 	}
-	lp, err := relaapp.OpenLocal(context.Background(), dir, d.openOptions()...)
+	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
 	if err != nil {
 		return fmt.Sprintf("Failed to write config: %v", err)
 	}

@@ -1,0 +1,188 @@
+//go:build sqlite
+
+package main
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/localproject"
+	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/storage"
+)
+
+// useTestDocumentsRoot keeps document workspaces under a temporary home.
+func useTestDocumentsRoot(t *testing.T) {
+	t.Helper()
+	t.Setenv("HOME", t.TempDir())
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+}
+
+// localproject recognizes a folder project by the database file appbuild
+// opens; the two names must agree.
+func TestDatabaseFileName_MatchesAppbuild(t *testing.T) {
+	root := t.TempDir()
+	writeTestFile(t, root, "schema.yaml", testSchema)
+	paths, err := project.Discover(root, storage.NewSafeFS(storage.NewOsFS()))
+	require.NoError(t, err)
+	assert.Equal(t, filepath.Join(paths.CacheDir, localproject.DatabaseFileName), appbuild.DatabasePath(paths))
+
+	useTestDocumentsRoot(t)
+	doc := filepath.Join(t.TempDir(), "A.rela")
+	pc, err := localproject.DocumentContext(doc)
+	require.NoError(t, err)
+	assert.Equal(t, doc, appbuild.DatabasePath(pc), "the document is the database")
+}
+
+// A project whose config lives only in its database is recognized, opens
+// without the setup prompt, and round-trips its config and data through the
+// import and export actions.
+func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
+	src := t.TempDir()
+	writeTestFile(t, src, "schema.yaml", testSchema)
+	writeTestFile(t, src, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, src, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
+
+	root := t.TempDir()
+	require.False(t, localproject.IsProject(root), "an empty directory is not a project")
+	fsys := storage.NewSafeFS(storage.NewOsFS())
+	require.NoError(t, os.Mkdir(filepath.Join(root, project.CacheDir), 0o755))
+	paths, err := project.Discover(root, fsys)
+	require.NoError(t, err)
+	_, err = appbuild.LoadProjectConfig(context.Background(), fsys, paths, src,
+		appbuild.ConfigImportOptions{Audit: audit.Nop{}})
+	require.NoError(t, err)
+	require.True(t, localproject.IsProject(root), "a directory holding only rela.db is a project")
+
+	p, err := openBackend(root, nil)
+	require.NoError(t, err)
+	require.False(t, p.NeedsSetup(), "data-entry.yaml comes from the database")
+	_, err = exportConfigOp(context.Background(), root, t.TempDir())
+	require.ErrorIs(t, err, localproject.ErrInUse, "the open project holds the database")
+	require.NoError(t, p.Close())
+
+	ctx := context.Background()
+	summary, err := importDataOp(ctx, root, src)
+	require.NoError(t, err)
+	assert.Contains(t, summary, "1 entities")
+
+	out := t.TempDir()
+	_, err = exportConfigOp(ctx, root, out)
+	require.NoError(t, err)
+	_, err = exportDataOp(ctx, root, out)
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
+	assert.FileExists(t, filepath.Join(out, "data-entry.yaml"))
+	assert.FileExists(t, filepath.Join(out, "entities", "docs", "DOC-1.md"))
+
+	_, err = exportConfigOp(ctx, root, out)
+	require.Error(t, err, "exporting over existing files is refused")
+
+	_, err = importConfigOp(ctx, root, out)
+	require.NoError(t, err)
+	openTest(t, root)
+}
+
+// A project whose schema lives only in its database, with no
+// data-entry.yaml, can still be set up: setup reads the schema the services
+// loaded, not the disk.
+func TestDatabaseProject_SetupFromDatabaseSchema(t *testing.T) {
+	src := t.TempDir()
+	writeTestFile(t, src, "schema.yaml", testSchema)
+	root := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(root, project.CacheDir), 0o755))
+	fsys := storage.NewSafeFS(storage.NewOsFS())
+	paths, err := project.Discover(root, fsys)
+	require.NoError(t, err)
+	_, err = appbuild.LoadProjectConfig(context.Background(), fsys, paths, src,
+		appbuild.ConfigImportOptions{Audit: audit.Nop{}})
+	require.NoError(t, err)
+
+	p, err := openBackend(root, nil)
+	require.NoError(t, err)
+	require.True(t, p.NeedsSetup())
+	assert.Equal(t, []string{"doc"}, p.Schema().EntityTypes)
+	require.NoError(t, p.WriteSetup(context.Background(), "Test"))
+	require.False(t, openTest(t, root).NeedsSetup())
+}
+
+// A document made from a template carries its config and data, opens
+// without the template folder, and is not shadowed by a schema.yaml that
+// happens to sit beside it.
+func TestNewDocumentFromTemplate(t *testing.T) {
+	useTestDocumentsRoot(t)
+	tmpl := t.TempDir()
+	writeTestFile(t, tmpl, "schema.yaml", testSchema)
+	writeTestFile(t, tmpl, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, tmpl, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
+
+	dir := t.TempDir()
+	writeTestFile(t, dir, "schema.yaml", "not: [a schema")
+	dest := filepath.Join(dir, "Budget.rela")
+	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
+	require.True(t, localproject.IsDocument(dest))
+	require.NoError(t, os.RemoveAll(tmpl))
+
+	p, err := openBackend(dest, nil)
+	require.NoError(t, err)
+	assert.Equal(t, dest, p.Opened())
+	assert.Equal(t, "Budget", p.Name())
+	got, err := p.svc.Store().GetEntity(context.Background(), entity.Ref{ID: "DOC-1"})
+	require.NoError(t, err)
+	assert.Equal(t, "First", got.Properties["title"])
+	require.NoError(t, p.Close())
+
+	out := t.TempDir()
+	_, err = exportConfigOp(context.Background(), dest, out)
+	require.NoError(t, err)
+	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
+
+	err = newDocumentFromTemplate(context.Background(), out, dest)
+	require.ErrorContains(t, err, "already exists")
+}
+
+func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
+	useTestDocumentsRoot(t)
+	dir := t.TempDir()
+
+	noSchema := t.TempDir()
+	writeTestFile(t, noSchema, "data-entry.yaml", testDataEntry)
+	dest := filepath.Join(dir, "A.rela")
+	require.ErrorContains(t, newDocumentFromTemplate(context.Background(), noSchema, dest), "no schema.yaml")
+	assert.NoFileExists(t, dest)
+
+	badData := t.TempDir()
+	writeTestFile(t, badData, "schema.yaml", testSchema)
+	writeTestFile(t, badData, "entities/docs/DOC-1.md", "---\nid: [DOC-1\n---\n")
+	dest = filepath.Join(dir, "B.rela")
+	require.Error(t, newDocumentFromTemplate(context.Background(), badData, dest))
+	assert.NoFileExists(t, dest, "a failed creation leaves no half-made document")
+}
+
+// A document with no data-entry.yaml is set up inside the document, so the
+// generated config travels with it.
+func TestDocument_SetupStoresConfigInside(t *testing.T) {
+	useTestDocumentsRoot(t)
+	tmpl := t.TempDir()
+	writeTestFile(t, tmpl, "schema.yaml", testSchema)
+	dir := t.TempDir()
+	dest := filepath.Join(dir, "Notes.rela")
+	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
+
+	p, err := openBackend(dest, nil)
+	require.NoError(t, err)
+	require.True(t, p.NeedsSetup())
+	require.NoError(t, p.WriteSetup(context.Background(), "Notes"))
+	reopened := openTest(t, dest)
+	require.False(t, reopened.NeedsSetup())
+	assert.Equal(t, "Notes", reopened.Name())
+	assert.NoFileExists(t, filepath.Join(dir, "data-entry.yaml"))
+}
