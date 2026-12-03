@@ -29,7 +29,7 @@ func validateQuickEntry(q *QuickEntry, cfg *uiconf.Config) []string {
 		return nil
 	}
 	var errs []string
-	form, ok := cfg.Forms[q.Form]
+	formType, ok := cfg.FormEntityType(q.Form)
 	switch {
 	case q.Form == "":
 		errs = append(errs, "quick_entry: form is required")
@@ -37,23 +37,24 @@ func validateQuickEntry(q *QuickEntry, cfg *uiconf.Config) []string {
 		errs = append(errs, fmt.Sprintf("quick_entry: references unknown form %q", q.Form))
 	}
 	if q.List != "" {
-		list, found := cfg.Lists[q.List]
+		listType, hasAssign, found := cfg.ListAssign(q.List)
 		switch {
 		case !found:
 			errs = append(errs, fmt.Sprintf("quick_entry: references unknown list %q", q.List))
-		case list.Assign == nil:
+		case !hasAssign:
 			errs = append(errs, fmt.Sprintf("quick_entry: list %q has no assign: block to take defaults from", q.List))
-		case ok && list.EntityType != form.EntityType:
+		case ok && listType != formType:
 			errs = append(errs, fmt.Sprintf(
 				"quick_entry: list %q is over %q but form %q creates %q",
-				q.List, list.EntityType, q.Form, form.EntityType))
+				q.List, listType, q.Form, formType))
 		}
 	}
-	for _, id := range slices.Sorted(maps.Keys(cfg.Actions)) {
-		if cfg.Actions[id].Key == quickEntrySPAKey {
+	keys := cfg.ActionKeys()
+	for _, id := range slices.Sorted(maps.Keys(keys)) {
+		if keys[id] == quickEntrySPAKey {
 			errs = append(errs, fmt.Sprintf(
 				"actions: %q declares key %q, which opens quick entry while quick_entry is set; pick another key",
-				id, cfg.Actions[id].Key))
+				id, keys[id]))
 		}
 	}
 	if q.Shortcut != "" {

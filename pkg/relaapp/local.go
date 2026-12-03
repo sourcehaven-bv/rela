@@ -111,11 +111,7 @@ func (l *LocalProject) Schema() uihost.SchemaSummary { return l.p.Schema() }
 // for the desktop to decode. It is zero while the project needs setup or
 // declares no quick entry. The block is never changed after it loads.
 func (l *LocalProject) QuickEntrySection() uiconf.UISection {
-	cfg := l.p.UIConfig()
-	if cfg == nil {
-		return uiconf.UISection{}
-	}
-	return cfg.QuickEntry
+	return l.p.UIConfig().QuickEntry()
 }
 
 // enter admits one operation unless the project is closed. The caller runs

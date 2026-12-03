@@ -178,7 +178,7 @@ func (p *backend) UIConfig() *uiconf.Config {
 	if p.app == nil {
 		return nil
 	}
-	return p.app.Cfg()
+	return p.app.UIConfig()
 }
 
 func (p *backend) Spaces(ctx context.Context) []relaapp.Space {

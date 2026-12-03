@@ -27,8 +27,6 @@ type closureAllow struct {
 // they hold a secret and whose type holds text, by package path, type and
 // field. It may only shrink.
 var secretFieldAllowlist = map[string]string{
-	modulePath + "/internal/git.Config.Token": "TKT-SSI1H7W: the git token still lives in " +
-		"data-entry.yaml; moving it to the secret store removes this entry",
 	modulePath + "/pkg/relaapp.SettingsView.Secrets":     secretNames,
 	modulePath + "/pkg/relaapp.SettingsView.FileSecrets": secretNames,
 	modulePath + "/internal/metamodel.Capabilities.Secrets": "the names of the secrets a script " +

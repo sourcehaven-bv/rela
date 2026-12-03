@@ -840,6 +840,7 @@ deps:
       - affordances
       - apiwire
       - uihost
+      - uiconf
       - reconwire
       - attachment
       - audit

@@ -54,7 +54,7 @@ func TestRouter_UIOption(t *testing.T) {
 		app := newTestAppV1(t)
 		ui := &recordingUI{}
 		router := app.NewRouter(WithUI(func(h UIHost) UI { ui.host = h; return ui }))
-		if ui.host.Files == nil || ui.host.State == nil || ui.host.State().Config != app.Cfg() || ui.host.InternalError == nil || len(ui.host.Routes) != 7 {
+		if ui.host.Files == nil || ui.host.State == nil || ui.host.State().Config.App().Name != app.Cfg().App.Name || ui.host.InternalError == nil || len(ui.host.Routes) != 7 {
 			t.Fatalf("UIHost = %+v, want the app's files, state and routes", ui.host)
 		}
 		rec := get(router, "/")
