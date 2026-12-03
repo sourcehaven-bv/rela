@@ -138,8 +138,9 @@ audit log, however many rows it holds. The line names the record type, the
 row count, the first and last row id, the owners and, for a ledger, the
 transactions. A reversal writes the same line, starting with the
 transaction it reverses. An append or reversal refused because you may read an owner
-but not update it, or because you lack a required permission, writes a
-`denied-write` line that names the owner. No
+but not update it writes a `denied-write` line that names the owner. One
+refused because you lack a required permission writes a `denied-write` line
+that names no owner. No
 other refusal writes a line: not a hidden owner, and not an invalid row, an
 unbalanced or reused transaction or a closed period. Changes and deletes of mutable
 rows are audited, as described above.

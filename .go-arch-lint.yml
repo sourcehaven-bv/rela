@@ -223,6 +223,7 @@ components:
   apiwire:          { in: pkg/apiwire/** }
   # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
   uihost:           { in: pkg/uihost }
+  relaserver:       { in: pkg/relaserver }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -521,8 +522,14 @@ deps:
       - tenant
     canUse:
       - kong
-  # cmdServer is a composition root, so it may name both the transport
-  # (httpapi) and the protocol server it mounts inside it (mcp) — the same
+  # cmdServer only chooses the UI: the program is pkg/relaserver.
+  cmdServer:
+    mayDependOn:
+      - dataentry
+      - dataentryuiconfig
+      - relaserver
+  # relaserver (the rela-server program) is a composition root, so it may
+  # name both the transport (httpapi) and the protocol server it mounts inside it (mcp) — the same
   # pairing `cli` already has for the stdio transport. Keeping the MCP wiring
   # here is what lets `httpapi` take a plain http.Handler and stay off the
   # go-sdk (TKT-BDG8U9). It names `lua` only to pair the gated Lua read
@@ -530,7 +537,7 @@ deps:
   # It mounts the Configure API (configedit) the same way: httpapi takes a
   # plain http.Handler, and this wiring supplies configedit's collaborators
   # (TKT-F5NGMG).
-  cmdServer:
+  relaserver:
     mayDependOn:
       - acl
       - appbuild
@@ -539,7 +546,8 @@ deps:
       - config
       - configedit
       - httpapi
-      - dataentry
+      - uiconf
+      - uihost
       - dataentrywire
       - datamigration
       - jwtauth

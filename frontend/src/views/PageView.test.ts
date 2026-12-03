@@ -67,6 +67,7 @@ const topicPage: SidebarPage = {
     { id: 'tijdlijn', label: 'Tijdlijn', view: 'gantt', target: 'portfolio', scope: 'root' },
     { id: 'rapport', label: 'Rapport', view: 'document', target: 'topic_rapport', scope: 'root' },
     { id: 'stand', label: 'Stand', view: 'dashboard', target: 'topic_stand', scope: 'root' },
+    { id: 'detail', label: 'Detail', view: 'detail', scope: 'root' },
   ],
 }
 
@@ -151,6 +152,12 @@ describe('PageView on an entity page', () => {
     expect(viewProps(doc, 'DocumentView')).toEqual({ name: 'topic_rapport', entityId: 'TOP-1' })
     const dash = await mountPage({ page: 'topic', entity: 'TOP-1', tab: 'stand' })
     expect(viewProps(dash, 'DashboardView')).toEqual({ name: 'topic_stand', anchor: 'TOP-1' })
+  })
+
+  it('shows the anchor in its detail view on a detail tab', async () => {
+    getEntityMock.mockResolvedValue({ id: 'TOP-1', type: 'topic', _title: 'T', properties: {} })
+    const wrapper = await mountPage({ page: 'topic', entity: 'TOP-1', tab: 'detail' })
+    expect(viewProps(wrapper, 'EntityDetail')).toEqual({ entityType: 'topic', entityId: 'TOP-1' })
   })
 
   it('publishes the tab on screen for the Create menu, and clears it on leave', async () => {

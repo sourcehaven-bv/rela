@@ -2085,8 +2085,8 @@ take them.
   log never records request bodies.
 - **Scripts and agents may call the lease routes without a browser origin.**
   `/api/v1/_leases` (renew, release, list) is exempt from the same-origin
-  check for a request with no cookie, no `Origin` and no `Sec-Fetch-*`
-  header, as the data routes and the claim route are. A cross-site page
+  check for a request with no cookie, no `Origin`, no `Referer` and no
+  `Sec-Fetch-Site` header, as the data routes and the claim route are. A cross-site page
   gains nothing from it: renew and release act only on the lease named by
   the secret lease id in the body, and the list returns only the caller's
   own leases, which a cross-site page cannot read. A request with a cookie

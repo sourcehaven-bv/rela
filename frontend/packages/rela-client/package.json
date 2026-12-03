@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "description": "TypeScript client for the rela REST API with pluggable auth",
   "license": "AGPL-3.0-only",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sourcehaven-bv/rela.git",
+    "directory": "frontend/packages/rela-client"
+  },
   "publishConfig": {
     "access": "public"
   },

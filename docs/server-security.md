@@ -76,9 +76,12 @@ headers — the hallmark of a DNS rebinding attack — are rejected with `403`.
 
 ### 3. Origin allowlist on sensitive endpoints
 
-Every request to `/api/...` must carry an `Origin` header (or `Referer`
-fallback) matching the server's own origin. Requests from other origins are
-rejected with `403`.
+Every browser request to `/api/...` must carry an `Origin` header (or
+`Referer` fallback) matching the server's own origin. Requests from other
+origins are rejected with `403`. A non-browser client on a set of exempt
+paths may omit these headers; see
+[Calling the API from curl, scripts, or non-browser clients](#calling-the-api-from-curl-scripts-or-non-browser-clients)
+for the list.
 
 The check applies on **every** HTTP method, including `GET`. This is
 important: some endpoints (notably `/api/command/...`) are state-changing
@@ -673,7 +676,8 @@ as cross-origin and rejects them with `403 forbidden` and reason
 attacker has set `Referrer-Policy: no-referrer` to strip both headers.
 
 A few paths are exempt for a client that is provably not a browser: one that
-sends no `Origin`, no cookie and no `Sec-Fetch-Site` header. Every current
+sends no `Origin`, no `Referer`, no cookie and no `Sec-Fetch-Site`
+header. Every current
 browser sends `Sec-Fetch-Site`, and script cannot remove it. The exempt paths
 are the ones a command-line client needs:
 

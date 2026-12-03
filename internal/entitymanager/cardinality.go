@@ -154,9 +154,9 @@ func (e *RelationCreateError) Unwrap() error { return e.Err }
 
 // RelationLineageReader is an optional capability of a
 // [RelationVersionRecorder]: the surrogate lineage id of a live edge, or 0
-// when the edge is not live. [Manager.ReplaceRelations] reads it before its
-// Tx, because a version written after the row is gone can no longer resolve
-// the edge's own lineage from the key.
+// when the edge is not live. [Manager.ReplaceRelations] and the deletes read
+// it before their Tx, because a version written after the row is gone can no
+// longer resolve the edge's own lineage from the key.
 type RelationLineageReader interface {
 	RelationRecordID(ctx context.Context, k entity.RelationKey) (int64, error)
 }
@@ -436,7 +436,7 @@ func lineageIDs(
 	for _, k := range removes {
 		id, err := r.RelationRecordID(ctx, k)
 		if err != nil {
-			return nil, fmt.Errorf("replace relations: read lineage of %s: %w", k, err)
+			return nil, fmt.Errorf("read relation lineage of %s: %w", k, err)
 		}
 		ids[k] = id
 	}
