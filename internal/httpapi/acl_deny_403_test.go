@@ -6,6 +6,8 @@ import (
 	"net/http"
 	"testing"
 
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -98,13 +100,17 @@ func TestHandler_ACLDeny_Returns403Structured(t *testing.T) {
 
 	// The structured body is the contract. Decoding rather than substring
 	// matching so a body that merely CONTAINS the words still fails.
-	var got map[string]string
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+	if ct := rec.Header().Get("Content-Type"); ct != "application/problem+json" {
+		t.Errorf("Content-Type: want application/problem+json, got %q", ct)
+	}
+	var problem v1.Error
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
 		t.Fatalf("403 body is not JSON: %v (body=%s)", err, rec.Body)
 	}
-	if got["error"] != "forbidden" {
-		t.Errorf(`body["error"]: want "forbidden", got %q`, got["error"])
+	if problem.Type != "https://rela.dev/errors/forbidden" || problem.Status != http.StatusForbidden {
+		t.Errorf("problem type/status: got %q/%d (body=%s)", problem.Type, problem.Status, rec.Body)
 	}
+	got := map[string]string{"rule_kind": problem.RuleKind, "rule_id": problem.RuleID, "detail": problem.Detail}
 	// rule_kind is asserted by VALUE, not merely non-empty: the whole point of
 	// AC1.7 is telling the operator which gate fired, and a mutation emitting
 	// a constant like "unknown" would satisfy a non-empty check while saying
@@ -117,7 +123,7 @@ func TestHandler_ACLDeny_Returns403Structured(t *testing.T) {
 	// acl.Decision.Reason is documented as never carrying raw policy data, so
 	// pinning its exact wording would invite widening it later to make a test
 	// pass — the opposite of what that doc promises.
-	for _, key := range []string{"rule_id", "reason"} {
+	for _, key := range []string{"rule_id", "detail"} {
 		if got[key] == "" {
 			t.Errorf("body[%q] is empty; AC1.7 requires it so an operator can tell which rule fired (body=%s)",
 				key, rec.Body)

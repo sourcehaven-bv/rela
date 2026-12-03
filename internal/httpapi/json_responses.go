@@ -6,6 +6,7 @@ import (
 	"net/http"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
@@ -77,8 +78,7 @@ func writeJSONError(w http.ResponseWriter, status int, message string) {
 }
 
 // writeForbiddenIfACLDenied checks whether err is an ACL deny and, if so,
-// emits the structured 403 body `{error, rule_kind, rule_id, reason}`
-// (TKT-GN5LN). Returns true when the response has been written.
+// answers 403 with [writeForbiddenProblem]. Returns true when the response has been written.
 // Every handler that calls a manager write must call this before its generic
 // 500 path. A deny that no rule decided is not a 403; see
 // [writeIdentityFaultDeny].
@@ -90,15 +90,27 @@ func writeForbiddenIfACLDenied(w http.ResponseWriter, r *http.Request, err error
 	if writeIdentityFaultDeny(w, r, fe) {
 		return true
 	}
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error":     "forbidden",
-		"rule_kind": fe.Decision.RuleKind,
-		"rule_id":   fe.Decision.RuleID,
-		"reason":    fe.Decision.Reason,
-	})
+	writeForbiddenProblem(w, r, fe.Decision.RuleKind, fe.Decision.RuleID, fe.Decision.Reason)
 	return true
+}
+
+// writeForbiddenProblem answers 403 as a problem document of type
+// forbidden. The reason is the detail; rule_kind and rule_id name the
+// config-declared rule that refused. Config is not secret, so naming the
+// rule is allowed. An entity the caller may not read is answered with the
+// uniform 404 before any rule runs, so no caller reaches this for it.
+func writeForbiddenProblem(w http.ResponseWriter, r *http.Request, ruleKind, ruleID, reason string) {
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusForbidden)
+	_ = json.NewEncoder(w).Encode(forbiddenProblem(r, ruleKind, ruleID, reason))
+}
+
+// forbiddenProblem is the problem document of a 403 forbidden.
+func forbiddenProblem(r *http.Request, ruleKind, ruleID, reason string) v1.Error {
+	return v1.Error{
+		Type: "https://rela.dev/errors/forbidden", Title: "Forbidden", Status: http.StatusForbidden,
+		Detail: reason, Instance: r.URL.Path, RuleKind: ruleKind, RuleID: ruleID,
+	}
 }
 
 // writeIdentityFaultDeny answers a deny that no rule decided, and reports

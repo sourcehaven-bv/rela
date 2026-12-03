@@ -89,7 +89,7 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 	order := map[string]any{prop: 0.0}
 	source, denial := h.affordances.relationMetaDenial(r.Context(), sources, req.key.Type, order, nil)
 	if denial != nil {
-		h.denyAfford(r.Context(), w, source, *denial)
+		h.denyAfford(r.Context(), w, r, source, *denial)
 		return
 	}
 	pos.Among = make([]entityPkg.RelationKey, 0, len(siblings))

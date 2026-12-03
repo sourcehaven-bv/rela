@@ -7,8 +7,11 @@ bodies: GetEntity=0/1 GraphQuery=0/1
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "field \"note\" is not writable",
-  "rule_id": "field-affordance:read-only:note",
-  "rule_kind": "affordance"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "field \"note\" is not writable",
+  "instance": "/api/v1/tickets/TKT-3",
+  "rule_kind": "affordance",
+  "rule_id": "field-affordance:read-only:note"
 }

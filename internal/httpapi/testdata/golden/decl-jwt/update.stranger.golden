@@ -7,8 +7,11 @@ bodies: GetEntity=0/1 GraphQuery=0/1
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "verified principal resolves to no user entity; writes are rejected",
-  "rule_id": "reject",
-  "rule_kind": "unmatched-principal"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "verified principal resolves to no user entity; writes are rejected",
+  "instance": "/api/v1/tickets/TKT-3",
+  "rule_kind": "unmatched-principal",
+  "rule_id": "reject"
 }

@@ -39,6 +39,10 @@ export interface ProblemDetail {
   // Set on a 500 conversion_incomplete (TKT-3IBLIP): the entity that was
   // created before a later step failed.
   entity_id?: string
+  // Set on a 403 forbidden: the kind of gate that refused (acl,
+  // affordance, ...) and the id of the config-declared rule.
+  rule_kind?: string
+  rule_id?: string
 }
 
 export interface ValidationError {

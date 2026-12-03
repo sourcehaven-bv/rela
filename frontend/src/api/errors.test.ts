@@ -1,5 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { AxiosError, AxiosHeaders, type AxiosResponse, type InternalAxiosRequestConfig } from 'axios'
+import {
+  AxiosError,
+  AxiosHeaders,
+  type AxiosResponse,
+  type InternalAxiosRequestConfig,
+} from 'axios'
 import {
   ApiError,
   normalizeApiError,
@@ -47,6 +52,22 @@ describe('normalizeApiError', () => {
     expect(err.message).toBe("relation 'blocks' rejects type 'concept'")
     expect(err.problem).toEqual(problem)
     expect(err.validationErrors).toEqual([{ field: 'status', message: 'unknown value' }])
+  })
+
+  it('reads an ACL or affordance 403 as a problem document', () => {
+    const problem = {
+      type: 'https://rela.dev/errors/forbidden',
+      title: 'Forbidden',
+      status: 403,
+      detail: 'field "kind" is not writable',
+      rule_kind: 'affordance',
+      rule_id: 'field-affordance:read-only:kind',
+    }
+    const err = normalizeApiError(axiosErrorWith(problem, 403))
+    expect(err.status).toBe(403)
+    expect(err.code).toBe('forbidden')
+    expect(err.message).toBe('field "kind" is not writable')
+    expect(err.problem?.rule_id).toBe('field-affordance:read-only:kind')
   })
 
   it('explains a same-origin refusal instead of "Request failed (403)"', () => {
@@ -139,25 +160,25 @@ describe('getErrorMessage', () => {
   })
 })
 
-  // rela's writeV1Error passes a JSON POINTER in `detail` to name the field a
-  // refusal is about, putting the sentence in `title`. Preferring `detail`
-  // unconditionally rendered a toast reading just "/world".
-  it('shows the title when detail is a JSON pointer, not the pointer', () => {
-    const err = normalizeApiError({
-      isAxiosError: true,
-      response: {
+// rela's writeV1Error passes a JSON POINTER in `detail` to name the field a
+// refusal is about, putting the sentence in `title`. Preferring `detail`
+// unconditionally rendered a toast reading just "/world".
+it('shows the title when detail is a JSON pointer, not the pointer', () => {
+  const err = normalizeApiError({
+    isAxiosError: true,
+    response: {
+      status: 422,
+      data: {
+        type: 'https://rela.dev/errors/validation_failed',
+        title: 'world "default" declares no `create:` face',
+        detail: '/world',
         status: 422,
-        data: {
-          type: 'https://rela.dev/errors/validation_failed',
-          title: 'world "default" declares no `create:` face',
-          detail: '/world',
-          status: 422,
-        },
       },
-    } as never)
-    expect(err.message).toBe('world "default" declares no `create:` face')
-    expect(err.message).not.toBe('/world')
-  })
+    },
+  } as never)
+  expect(err.message).toBe('world "default" declares no `create:` face')
+  expect(err.message).not.toBe('/world')
+})
 
 describe('getScriptError', () => {
   it('unwraps the envelope from a normalized ApiError', () => {
@@ -200,7 +221,7 @@ describe('shouldDropHeldContent', () => {
     ['422 validation', 422],
     ['500 server error', 500],
     ['503 unavailable', 503],
-  ])('is false for %s — the content is still the principal\'s to see', (_name, status) => {
+  ])("is false for %s — the content is still the principal's to see", (_name, status) => {
     expect(shouldDropHeldContent(normalizeApiError(problemAt(status)))).toBe(false)
   })
 
@@ -209,9 +230,9 @@ describe('shouldDropHeldContent', () => {
   })
 
   it('is false for a cancellation', () => {
-    expect(shouldDropHeldContent(normalizeApiError(axiosErrorWith(undefined, 0, 'ERR_CANCELED')))).toBe(
-      false
-    )
+    expect(
+      shouldDropHeldContent(normalizeApiError(axiosErrorWith(undefined, 0, 'ERR_CANCELED')))
+    ).toBe(false)
   })
 
   it('is false for a non-ApiError rejection', () => {
@@ -300,7 +321,9 @@ describe('getErrorMessage in the interface language (TKT-ZL1QAO)', () => {
 
 describe('getErrorMessage keeps server text where a code has no fixed meaning', () => {
   const withCode = (code: string, title: string, status: number) =>
-    normalizeApiError(axiosErrorWith({ type: `https://rela.dev/errors/${code}`, title, status }, status))
+    normalizeApiError(
+      axiosErrorWith({ type: `https://rela.dev/errors/${code}`, title, status }, status)
+    )
 
   it.each([
     ['forbidden', 'Missing permission: export', 403],

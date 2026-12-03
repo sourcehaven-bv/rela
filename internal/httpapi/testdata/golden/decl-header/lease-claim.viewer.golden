@@ -7,8 +7,11 @@ bodies: GraphQuery=0/1 ListEntityHeaders=0/3
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "no role grants update on type \"ticket\"",
-  "rule_id": "-",
-  "rule_kind": "role-grant"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "no role grants update on type \"ticket\"",
+  "instance": "/api/v1/tickets/TKT-1/_lease",
+  "rule_kind": "role-grant",
+  "rule_id": "-"
 }

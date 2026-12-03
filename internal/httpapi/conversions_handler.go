@@ -220,9 +220,9 @@ func writeEntityMakingError(w http.ResponseWriter, r *http.Request, err error, k
 		if writeIdentityFaultDeny(w, r, forbidden) {
 			return
 		}
-		writeV1Error(w, r, http.StatusForbidden, "forbidden", "Not permitted", forbidden.Decision.Reason)
+		writeForbiddenProblem(w, r, forbidden.Decision.RuleKind, forbidden.Decision.RuleID, forbidden.Decision.Reason)
 	case errors.As(err, &fieldDenied):
-		writeV1Error(w, r, http.StatusForbidden, "forbidden", "Not permitted", fieldDenied.Error())
+		writeAffordanceDenialError(w, r, *fieldWriteDenial(fieldDenied))
 	case errors.Is(err, entitymanager.ErrEntityNotFound):
 		writeV1Error(w, r, http.StatusNotFound, "not_found", entityNotFoundTitle, "")
 	case errors.Is(err, kind.sourceChanged):

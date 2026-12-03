@@ -101,7 +101,7 @@ sequenceDiagram
     D-->>EM: Decision{Allow=false, RuleKind="role-grant",<br/>RuleID="triager", Reason="...", Attributions=[...]}
     EM->>Aud: denied-write row<br/>(Subject.ID, full Attributions)
     EM-->>Router: *ForbiddenError
-    Router-->>SPA: 403 {rule_kind, rule_id, reason}<br/>(attribution omitted)
+    Router-->>SPA: 403 problem+json {detail, rule_kind, rule_id}<br/>(attribution omitted)
 ```
 
 The single `Request` is what makes the per-list response viable: a
@@ -944,7 +944,11 @@ A `403` from a write looks like this on the wire:
 
 ```json
 {
-  "error": "forbidden: role 'reader' does not grant write on 'ticket'",
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "role 'reader' does not grant write on 'ticket'",
+  "instance": "/api/v1/tickets/TKT-1",
   "rule_kind": "role-grant",
   "rule_id": "reader"
 }
