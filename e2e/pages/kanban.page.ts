@@ -139,13 +139,16 @@ export class KanbanPage extends BasePage {
   /** Move a card with the board's keyboard path: pick it up, arrow to the
    *  target column, drop. Waits for the resulting PATCH response. */
   async moveCardByKeyboard(cardTitle: string, targetColumnName: string) {
-    const titles = await this.columns.locator('.rl-section-heading').allInnerTexts();
     const card = this.cards.filter({ hasText: cardTitle });
+    await expect(card).toBeVisible();
+    await expect(this.getColumn(targetColumnName)).toHaveCount(1);
+    const titles = await this.columns.locator('.rl-section-heading').allInnerTexts();
     const from = await this.columns.evaluateAll(
       (cols, el) => cols.findIndex((c) => c.contains(el)),
       await card.elementHandle(),
     );
     const to = titles.findIndex((t) => t.includes(targetColumnName));
+    if (from === -1 || to === -1) throw new Error(`card or column not found: from=${from} to=${to}`);
     const patchPromise = this.page.waitForResponse(
       r => /\/api\/v1\/[^/]+\/[^/]+$/.test(r.url()) && r.request().method() === 'PATCH',
     );
