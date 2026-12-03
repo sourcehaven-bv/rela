@@ -65,7 +65,9 @@ type Patch struct {
 	Properties map[string]string
 	// Preconditions maps a property name to the version token the user saw.
 	Preconditions map[string]string
-	Read          Read
+	// Unset names the properties to remove.
+	Unset []string
+	Read  Read
 }
 
 // APIError is a refusal from rela: the status and the problem+json body.
@@ -119,9 +121,10 @@ func (s *Source) Entity(ctx context.Context, plural, id string, rd Read) (*v1.En
 // stored, with rela's warnings.
 func (s *Source) PatchEntity(ctx context.Context, plural, id string, p Patch) (*v1.Entity, error) {
 	body := struct {
-		Properties    map[string]string `json:"properties,omitempty"`
-		Preconditions *v1.Preconditions `json:"preconditions,omitempty"`
-	}{Properties: p.Properties}
+		Properties      map[string]string `json:"properties,omitempty"`
+		PropertiesUnset []string          `json:"properties_unset,omitempty"`
+		Preconditions   *v1.Preconditions `json:"preconditions,omitempty"`
+	}{Properties: p.Properties, PropertiesUnset: p.Unset}
 	if len(p.Preconditions) > 0 {
 		body.Preconditions = &v1.Preconditions{Properties: p.Preconditions}
 	}

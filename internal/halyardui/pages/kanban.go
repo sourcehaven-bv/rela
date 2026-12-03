@@ -672,13 +672,13 @@ func (bs boardSubmit) move(ctx context.Context, s *halyard.Submit) (*halyard.Out
 			Detail: "This card cannot move to that lane."}), nil
 	}
 	swims := b.swimValues()
-	props := map[string]any{}
+	props := map[string]string{}
 	if v := b.spec.columns[to.col].value; valueText(e.Properties[b.spec.column]) != v {
-		props[b.spec.column] = nullable(v)
+		props[b.spec.column] = v
 	}
 	if b.spec.swim != "" {
 		if v := swims[to.swim].value; valueText(e.Properties[b.spec.swim]) != v {
-			props[b.spec.swim] = nullable(v)
+			props[b.spec.swim] = v
 		}
 	}
 	if len(props) == 0 {
@@ -688,29 +688,33 @@ func (bs boardSubmit) move(ctx context.Context, s *halyard.Submit) (*halyard.Out
 	if refused != nil {
 		return refused, nil
 	}
-	got, err := bs.writes.PatchEntity(ctx, bs.plural, s.Subject, source.Patch{
+	got, err := bs.writes.PatchEntity(ctx, bs.plural, s.Subject, splitUnset(source.Patch{
 		Properties: props, Preconditions: pre, Read: source.Read{World: b.target.Read.World},
-	})
+	}))
 	if err != nil {
 		return WriteOutcome(s.Subject, err)
 	}
 	return Stored(s.Subject, got.Warnings), nil
 }
 
-// nullable is v, or nil for the Other lane's empty value, which unsets
-// the property.
-func nullable(v string) any {
-	if v == otherValue {
-		return nil
+// splitUnset moves the properties set to the Other lane's empty value
+// from p.Properties to p.Unset, so the move removes them.
+func splitUnset(p source.Patch) source.Patch {
+	for name, v := range p.Properties {
+		if v == otherValue {
+			p.Unset = append(p.Unset, name)
+			delete(p.Properties, name)
+		}
 	}
-	return v
+	slices.Sort(p.Unset)
+	return p
 }
 
 // preconditions are the tokens s sent for the properties written. A
 // property the build saw a token for that s does not send is refused as
 // stale, so a client cannot skip the check.
 func preconditions(
-	seen map[string]string, props map[string]any, s *halyard.Submit,
+	seen map[string]string, props map[string]string, s *halyard.Submit,
 ) (map[string]string, *halyard.Outcome) {
 	pre := map[string]string{}
 	for name := range props {

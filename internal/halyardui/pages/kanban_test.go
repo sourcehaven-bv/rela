@@ -308,10 +308,10 @@ func TestKanban_Move(t *testing.T) {
 		pre      map[string]string
 		patchErr error
 		code     string
-		props    map[string]any
+		props    map[string]string
 	}{
 		{name: "allowed", subject: "T1", target: "lane:doing", pre: map[string]string{"status": "vs-T1"},
-			props: map[string]any{"status": "doing"}},
+			props: map[string]string{"status": "doing"}},
 		{name: "transition denied", subject: "T1", target: "lane:done", code: halyard.CodeUnknownAction},
 		{name: "no update", subject: "T2", target: "lane:doing", code: halyard.CodeUnknownAction},
 		{name: "required to other", subject: "T1", target: "lane:", code: halyard.CodeUnknownAction},
@@ -440,5 +440,12 @@ func TestKanban_StubsAndErrors(t *testing.T) {
 	r, _ = New(f, f)
 	if _, err := r.Build(context.Background(), kanbanCfg(false), tgt); !errors.Is(err, server.ErrNotFound) {
 		t.Errorf("refused grouped read: %v", err)
+	}
+}
+
+func TestSplitUnset(t *testing.T) {
+	p := splitUnset(source.Patch{Properties: map[string]string{"status": "doing", "prio": "", "area": ""}})
+	if len(p.Properties) != 1 || p.Properties["status"] != "doing" || !slices.Equal(p.Unset, []string{"area", "prio"}) {
+		t.Errorf("patch %+v", p)
 	}
 }
