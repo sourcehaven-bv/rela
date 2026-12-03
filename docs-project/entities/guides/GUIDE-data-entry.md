@@ -3176,6 +3176,32 @@ views:
         empty_message: "No blocked tickets"
 ```
 
+#### Selecting a view over the API
+
+`GET /api/v1/_views/{type}/{id}` runs the type's view, or a default built from
+the schema when the type has none. A client can name the view with `?view=`:
+
+```http
+GET /api/v1/_views/ticket/TKT-1?view=ticket_report
+```
+
+The entry is checked against the ACL the same way with or without `view`. The
+request is refused in these cases:
+
+- A name that is not under `views:` is a `404` with code `view_not_found`.
+- A view whose `entry.type` is another type is a `400` with code
+  `view_type_mismatch`.
+- An empty or repeated `view` parameter is a `400` with code `invalid_view`.
+
+The error names the view, because view names are configuration in your
+repository, not secrets. These checks run before the entry is read, so they
+give the same answer for a hidden, a missing and a visible entity.
+A live subscription to a view path keeps its `view` parameter.
+
+The schema allows one view per entity type, so `view` names the view the
+request would get anyway. A client uses it to fail clearly when the
+configuration no longer has the view it expects.
+
 ### View Fields
 
 | Field      | Type   | Description                                    |

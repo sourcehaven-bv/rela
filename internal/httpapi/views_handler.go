@@ -821,13 +821,11 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 // handleV1Views handles GET /api/v1/_views/{entityType}/{entityId}.
 // Returns JSON with executed view data including entry and sections.
 //
-// View configs are looked up by entry.type. When no explicit ViewConfig
-// is registered for entityType, a default is synthesized from the
-// metamodel (see buildDefaultViewConfig) and executed through the same
-// pipeline so the response shape is identical.
-//
-// The entry is row-gated before the view runs, so a hidden id is the same
-// 404 as a missing one; the traversal is gated in loadViewEntities.
+// The view is the one ?view= names, else the type's configured view, else a
+// default synthesized from the metamodel; see selectView. It is chosen from
+// config alone, before the entry is row-gated, so a hidden id is the same 404
+// as a missing one whatever the view. The traversal is gated in
+// loadViewEntities.
 //
 //archplan:auth=required
 func (h *viewsHandler) handleV1Views(w http.ResponseWriter, r *http.Request) {
@@ -857,17 +855,14 @@ func (h *viewsHandler) handleV1Views(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	if !gateViewEntry(w, r, h.viewReader, entityType, ref.ID) {
+	viewCfg, viewErr := selectView(s.Cfg.Views, s.Meta, entityType, r.URL.Query())
+	if viewErr != nil {
+		writeSelectViewError(w, r, viewErr)
 		return
 	}
 
-	viewCfg, ok := findViewByEntityType(s.Cfg.Views, entityType)
-	if !ok {
-		viewCfg, ok = buildDefaultViewConfig(s.Meta, entityType)
-		if !ok {
-			writeV1Error(w, r, http.StatusNotFound, "entity_type_not_found", "Entity type not found", entityType)
-			return
-		}
+	if !gateViewEntry(w, r, h.viewReader, entityType, ref.ID) {
+		return
 	}
 
 	result, err := h.executeViewRef(r.Context(), viewCfg, ref,

@@ -55,7 +55,7 @@ type livePath struct {
 // timed signal. The MCP watch tool refuses search_entities for the same reason.
 var (
 	liveEntityKeys = keySet("include", "fields", "world")
-	liveViewKeys   = keySet("world")
+	liveViewKeys   = keySet("world", "view")
 	// livePresenceKeys, liveChannelsKeys and liveChannelKeys accept `world`
 	// only as the default world's name: attachWorld refuses any other world
 	// on these routes with world_unsupported, since the address names the
