@@ -121,6 +121,18 @@ func fieldVersionsOf(out *v1.Entity, meta *metamodel.Metamodel) *v1.FieldVersion
 	}
 }
 
+// rowVersionsOf computes the tokens for a list row. A row's edges are not the
+// set a PATCH checks, so it has no relations token, and a row served without
+// its body has no content token: an empty one would claim the body was seen.
+func rowVersionsOf(out *v1.Entity, meta *metamodel.Metamodel, withContent bool) *v1.FieldVersions {
+	v := fieldVersionsOf(out, meta)
+	v.Relations = ""
+	if !withContent {
+		v.Content = ""
+	}
+	return v
+}
+
 // preconditionConflicts compares a PATCH's preconditions against the current
 // tokens. A property the current projection has no token for is absent (the
 // write already passed validateFieldWrite, so it is not hidden), and is

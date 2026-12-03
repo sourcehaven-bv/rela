@@ -38,6 +38,19 @@ body:
         "rename": false,
         "update": true
       },
+      "_versions": {
+        "properties": {
+          "budget": "418cac17",
+          "closed_on": "950dec75",
+          "due": "d016cd43",
+          "note": "97007d5c",
+          "screenshot": "bd93bb95",
+          "secret": "98f6927b",
+          "start": "65e19ffe",
+          "status": "bda3e634",
+          "title": "fc5b20b1"
+        }
+      },
       "_world": {
         "name": "published",
         "face": "",

@@ -238,6 +238,7 @@ export class FakeServer {
         ...this.header(e),
         properties: structuredClone(e.properties),
         _actions: ENTITY_ACTIONS,
+        _versions: this.rowVersions(e),
       })),
       meta: { total: rows.length, page, per_page: perPage, has_more: page * perPage < rows.length },
       _actions: COLLECTION_ACTIONS,
@@ -493,6 +494,13 @@ export class FakeServer {
       e.content,
       Object.keys(this.def(e.type).properties)
     )
+  }
+
+  // A list row is served without its body or edges, so it has neither a
+  // content nor a relations token.
+  private rowVersions(e: StoredEntity): Pick<FieldVersions, 'properties'> {
+    const { content: _content, relations: _relations, ...rest } = this.versions(e)
+    return rest
   }
 
   private header(e: StoredEntity) {
