@@ -707,3 +707,49 @@ func TestV1ListEntities_RowVersionsOmitRedacted(t *testing.T) {
 		t.Errorf("visible status has no token: %v", props)
 	}
 }
+
+// TestV1ListEntities_FacedRowVersionsMatchGet pins that a row a world serves
+// at a non-default face carries the tokens of that face's GET, so a board
+// can PATCH the face with them (TKT-JOD7Y24 review).
+func TestV1ListEntities_FacedRowVersionsMatchGet(t *testing.T) {
+	app := newTestAppV1(t)
+	published := entity.Face("published")
+	seedEntity(app, &entity.Entity{
+		ID: "TKT-100", Type: "ticket", Properties: map[string]any{"title": "T", "status": "open"},
+	})
+	if err := app.store.CreateEntity(context.Background(), &entity.Entity{
+		ID: "TKT-100", Type: "ticket", Face: published,
+		Properties: map[string]any{"title": "T", "status": "done"},
+	}); err != nil {
+		t.Fatalf("seed published face: %v", err)
+	}
+	scope := store.NewWorldScope(map[string]store.TypeResolution{
+		"ticket": {Chain: []entity.Face{published}, Fallback: store.FallbackExclude},
+	})
+	ctx := withWorld(context.Background(), worldHandle{name: "published", scope: scope})
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/tickets", http.NoBody).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	app.entities.handleV1ListEntities(rec, req, "ticket", "tickets")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("list: %d %s", rec.Code, rec.Body.String())
+	}
+	var resp v1.ListResponse
+	if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+		t.Fatal(err)
+	}
+	if len(resp.Data) != 1 || resp.Data[0].Versions == nil {
+		t.Fatalf("want one row with _versions: %s", rec.Body.String())
+	}
+	row := resp.Data[0].Versions.Properties["status"]
+
+	addr := entity.FormatStateRef("TKT-100", published)
+	if got := getVersions(t, app, addr).Versions.Properties["status"]; got != row {
+		t.Fatalf("row token %q differs from the face GET %q", row, got)
+	}
+	patch := patchJSON(app, addr,
+		`{"properties":{"status":"closed"},"preconditions":{"properties":{"status":"`+row+`"}}}`)
+	if patch.Code != http.StatusOK {
+		t.Fatalf("PATCH with the row token: %d %s", patch.Code, patch.Body.String())
+	}
+}
