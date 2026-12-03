@@ -36,7 +36,7 @@ completed: "2026-12-03"
 - AC2: `TestUILoopback_RefusesOuterMuxCallers` (header, JWT and open-ACL modes; Mount handler and background context both 401 `api_edge_required`); `TestRequireAPIEdge` shows the handler below never runs.
 - AC3: `TestUILoopback_RefusesStaleMark`, `TestRequireAPIEdge/stale_mark`.
 - AC4: `TestUILoopback_Routes` (`_events`, the UI's own route, `/static/`, `/api/halyard/x` 404; `_sidebar` 200).
-- AC5: `TestUILoopback_BodyCap`; `TestUILoopback_CancelledContext`.
+- AC5: `TestUILoopback_BodyCap`; `TestUILoopback_PanicAndCancel`.
 - AC6: `TestWatch_Refusals` (no edge, no or unknown principal, expired, bad path, bad key, duplicate key, over 16), `TestWatch_RefusesOverIdentityCap` (64 across streams).
 - AC7: `TestWatch_RoundsResolveIdentityAfresh` (a write gives a round with the key and a 200; removing the member-of relation gives a round whose API read is 404).
 - AC8: `TestWatch_EndsWithContext` (hub connection removed), `TestWatch_EndsOnConfigChange`, `TestWatch_EndsAtCredentialExpiry`.
