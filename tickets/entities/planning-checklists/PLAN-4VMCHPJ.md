@@ -88,7 +88,7 @@ if generated.
 - T1 Count as existence oracle: a group total that counts hidden rows reveals entities. Mitigation: the grouped query IS the principal's compiled read query (same as listpushdown), so rows are gated before they are counted; the Go path groups the already gated set. Test AC3.
 - T2 Value disclosure through placement: grouping by a field redacted on some rows would reveal the hidden value by the group a card sits in. Mitigation: gateListQuery refuses a group_by property not visible on every row (400, like sort). Test AC4.
 - T3 Group key from a hidden row: keys come only from served rows, and a group with no visible row does not exist (no declared-but-empty groups are synthesised from data). Empty enum columns are the client's to draw from the schema.
-- T4 Resource exhaustion: MaxGroups (200) and PerGroup (100) bound the rows returned to 20,000 headers worst case; the scan cost equals today's count query. Group count above the cap sets `groups_truncated`.
+- T4 Resource exhaustion: MaxGroups (200) and PerGroup (100) bound each factor, and groupedRowBudget caps their product at 1,000 rows; the scan cost equals today's count query. Group count above the cap sets `groups_truncated`.
 - T5 Faced types and worlds: InWorld only, the same world scope and FaceIn as the list path.
 
 ## Test Plan
