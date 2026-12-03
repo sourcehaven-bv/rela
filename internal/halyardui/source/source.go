@@ -57,9 +57,11 @@ func (r Read) query() url.Values {
 	return q
 }
 
-// Patch is a partial update of one entity's properties.
+// Patch is a partial update of one entity's properties. Properties holds
+// text values only: a page offers edits only for string, enum and custom
+// type properties, whose stored value is the text itself.
 type Patch struct {
-	Properties map[string]any
+	Properties map[string]string
 	// Preconditions maps a property name to the version token the user saw.
 	Preconditions map[string]string
 	Read          Read
@@ -116,7 +118,7 @@ func (s *Source) Entity(ctx context.Context, plural, id string, rd Read) (*v1.En
 // stored, with rela's warnings.
 func (s *Source) PatchEntity(ctx context.Context, plural, id string, p Patch) (*v1.Entity, error) {
 	body := struct {
-		Properties    map[string]any    `json:"properties,omitempty"`
+		Properties    map[string]string `json:"properties,omitempty"`
 		Preconditions *v1.Preconditions `json:"preconditions,omitempty"`
 	}{Properties: p.Properties}
 	if len(p.Preconditions) > 0 {

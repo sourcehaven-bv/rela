@@ -197,7 +197,7 @@ type entitySubmit struct {
 }
 
 func (es entitySubmit) submit(ctx context.Context, a *halyard.Action, s *halyard.Submit) (*halyard.Outcome, error) {
-	value, ok := s.Values["value"]
+	value, ok := s.Values["value"].(string)
 	if a.Scope.Level != halyard.LevelField || !ok {
 		return Refused(halyard.Problem{Code: halyard.CodeInvalid, Subject: s.Subject, Detail: "A value is required."}), nil
 	}
@@ -213,7 +213,7 @@ func (es entitySubmit) submit(ctx context.Context, a *halyard.Action, s *halyard
 		}
 	}
 	e, err := es.writes.PatchEntity(ctx, es.plural, es.id, source.Patch{
-		Properties: map[string]any{a.Scope.Field: value}, Preconditions: pre,
+		Properties: map[string]string{a.Scope.Field: value}, Preconditions: pre,
 		Read: source.Read{World: es.world},
 	})
 	if err != nil {

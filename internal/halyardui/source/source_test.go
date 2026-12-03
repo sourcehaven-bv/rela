@@ -65,7 +65,7 @@ func TestPatchEntity_Body(t *testing.T) {
 	rt := &recorder{status: http.StatusOK, body: `{"id":"TKT-1","warnings":[{"code":"c","path":"/properties/title"}]}`}
 	s, _ := New(rt)
 	e, err := s.PatchEntity(context.Background(), "tickets", "TKT-1", Patch{
-		Properties: map[string]any{"title": "x"}, Preconditions: map[string]string{"title": "v1"},
+		Properties: map[string]string{"title": "x"}, Preconditions: map[string]string{"title": "v1"},
 		Read: Read{World: "w"},
 	})
 	if err != nil || len(e.Warnings) != 1 {

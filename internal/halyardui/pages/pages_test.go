@@ -264,6 +264,10 @@ func TestSubmitEntity(t *testing.T) {
 		}
 		return out
 	}
+	if out := submit(halyard.Submit{Path: "/entity/ticket/TKT-1", Action: "set:title", Subject: "entity",
+		Field: "title", Values: map[string]any{"value": 3.0}, Preconditions: map[string]string{"title": "v1"}}); out.Outcome != halyard.Refused || len(r.patches) != 0 {
+		t.Fatalf("non-text value: Submit = %+v, patches %d, want refused and no write", out, len(r.patches))
+	}
 	out := submit(halyard.Submit{Path: "/entity/ticket/TKT-1", Action: "set:title", Subject: "entity", Field: "title",
 		Values: map[string]any{"value": "Two"}, Preconditions: map[string]string{"title": "v1", "points": "v2"}})
 	if out.Outcome != halyard.Stored || len(out.Warnings) != 1 || out.Warnings[0].Path != "/fields/title" {
