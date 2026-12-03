@@ -166,7 +166,7 @@ func TestHalyard_WriteWithoutEdgeIsRefused(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	_, err = src.PatchEntity(context.Background(), "tickets", "TKT-1", source.Patch{Properties: map[string]any{"title": "after"}})
+	_, err = src.PatchEntity(context.Background(), "tickets", "TKT-1", source.Patch{Properties: map[string]string{"title": "after"}})
 	if p := source.AsAPIError(err); p == nil || p.Status != http.StatusUnauthorized {
 		t.Fatalf("PatchEntity without an edge = %v, want a 401 problem", err)
 	}
