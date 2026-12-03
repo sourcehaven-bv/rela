@@ -41,17 +41,6 @@ type Settings struct {
 	tokensErr error
 }
 
-// View is what the settings window shows: names and states, never values.
-type View struct {
-	Secrets          []string
-	FileSecrets      []string
-	AI               string
-	Mail             string
-	Untrusted        bool
-	Connections      []Connection
-	ConnectionsError string
-}
-
 // Connection is one connections.yaml entry and the state of its token.
 type Connection struct {
 	Name  string
@@ -72,29 +61,37 @@ func (p *Project) Settings(ctx context.Context) (*Settings, error) {
 	return s, nil
 }
 
-// View returns the project's settings. The error is the first part that
-// could not be read; the view holds the rest.
-func (s *Settings) View(ctx context.Context) (View, error) {
-	host := s.host
-	var view View
-	var firstErr error
-	fromKeychain, err := host.secrets.all(host.docID)
+// KeychainSecrets lists the names of the project's keychain secrets,
+// without the connector token items.
+func (s *Settings) KeychainSecrets() ([]string, error) {
+	fromKeychain, err := s.host.secrets.all(s.host.docID)
+	return slices.Sorted(maps.Keys(withoutTokenItems(fromKeychain))), err
+}
+
+// Untrusted says the keychain secrets were stored for the project's
+// document ID at another place, as after a move or copy.
+func (s *Settings) Untrusted() bool {
+	_, trusted, err := s.host.secrets.forPlace(s.host.docID, s.host.Path())
+	return err == nil && !trusted
+}
+
+// FileSecrets lists the names of the secrets in the project's secrets
+// file; none when it has no such file.
+func (s *Settings) FileSecrets() ([]string, error) {
+	fromFile, err := s.host.dir.Secrets("")
+	if errors.Is(err, secrets.ErrNotFound) {
+		return nil, nil
+	}
 	if err != nil {
-		firstErr = err
+		return nil, err
 	}
-	view.Secrets = slices.Sorted(maps.Keys(withoutTokenItems(fromKeychain)))
-	view.Connections, view.ConnectionsError = s.connectionRows(ctx)
-	if _, trusted, err := host.secrets.forPlace(host.docID, host.Path()); err == nil {
-		view.Untrusted = !trusted
-	}
-	if fromFile, err := host.dir.Secrets(""); err == nil {
-		view.FileSecrets = slices.Sorted(maps.Keys(fromFile))
-	} else if !errors.Is(err, secrets.ErrNotFound) && firstErr == nil {
-		firstErr = err
-	}
-	view.AI = hostFileText(host, hostconfig.AIFile)
-	view.Mail = hostFileText(host, hostconfig.MailFile)
-	return view, firstErr
+	return slices.Sorted(maps.Keys(fromFile)), nil
+}
+
+// FileText is the stored content of the named host config file, such as
+// [AIFile].
+func (s *Settings) FileText(name string) string {
+	return hostFileText(s.host, name)
 }
 
 // SetSecret stores a secret in the keychain.
@@ -113,8 +110,9 @@ func (s *Settings) TrustSecrets() error {
 	return s.host.secrets.trust(s.host.docID, s.host.Path())
 }
 
-// connectionRows lists the declared connections with their token state.
-func (s *Settings) connectionRows(ctx context.Context) (rows []Connection, errMsg string) {
+// Connections lists the declared connections with their token state, or
+// says why the project has none.
+func (s *Settings) Connections(ctx context.Context) (rows []Connection, errMsg string) {
 	if s.tokens == nil {
 		return nil, errText(s.tokensErr)
 	}

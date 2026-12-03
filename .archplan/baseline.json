@@ -3357,12 +3357,6 @@
       "at": "2026-12-01T11:00:00Z",
       "title": "relaserver holds 2 groups of files that neither refer to each other."
     },
-    "types.synonyms-6be4cb32b0fb": {
-      "state": "accepted",
-      "reason": "Design: facade DTO mirrors the internal view on purpose",
-      "at": "2026-12-01T14:00:00Z",
-      "title": "View (localproject) and SettingsView (relaapp) share most of their fields."
-    },
     "concepts.data_clump-9e5128e51057": {
       "state": "accepted",
       "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
@@ -3401,7 +3395,7 @@
       "weight.structure": 859,
       "weight.layers": 0,
       "weight.vocabulary": 873,
-      "weight.types": 4069,
+      "weight.types": 4044,
       "weight.concepts": 7236,
       "weight.boundaries": 1435,
       "weight.data": 1298,
@@ -3414,17 +3408,6 @@
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
     "log": [
-      {
-        "at": "2026-12-01T14:00:00Z",
-        "change": "loosen",
-        "reason": "TKT-DG68Y7I: relaapp.SettingsView is a facade DTO that mirrors localproject.View on purpose, so the public API names no internal type; its accepted synonyms finding weighs 5",
-        "metrics": {
-          "weight.types": [
-            4020,
-            4025
-          ]
-        }
-      },
       {
         "at": "2026-12-01T12:45:00Z",
         "change": "loosen",
@@ -3928,28 +3911,6 @@
           "weight.concepts": [
             7235,
             7236
-          ]
-        }
-      },
-      {
-        "at": "2026-12-01T20:00:00Z",
-        "change": "loosen",
-        "reason": "Merge of rela-relaapp: its develop merge raised weight.types by 24 (4020 to 4044) and this branch's accepted localproject/relaapp synonym finding adds 5. No new findings.",
-        "metrics": {
-          "weight.types": [
-            4044,
-            4049
-          ]
-        }
-      },
-      {
-        "at": "2026-12-01T22:45:00Z",
-        "change": "loosen",
-        "reason": "Merge of rela-relaapp with the latest develop: CI measures weight.types at 4069 on this branch (base branch passes at 4044). No new findings; the rise comes from existing accepted types findings weighing more after the desktop code split. Other metrics keep the traced values.",
-        "metrics": {
-          "weight.types": [
-            4049,
-            4069
           ]
         }
       }
