@@ -14,7 +14,8 @@ import (
 
 // An ACL `visible:` grant whose `when:` uses related() is answered once per
 // page, not once per row (TKT-205V2N): the reads prime the grant traversals
-// before they redact the rows.
+// before they redact the rows and omit the hidden fields' row tokens
+// (BUG-L3NOZPV).
 func TestQueryBudget_ListPageACLRelatedWhenIsSizeIndependent(t *testing.T) {
 	run := func(n, pad int) *storetest.Counting {
 		app, counting, _, ctx := newBudgetAppPadded(t, n, pad, memstore.New(), budgetMeta())
@@ -109,8 +110,15 @@ func assertStatusVerdict(t *testing.T, row v1.Entity) {
 		t.Fatal(err)
 	}
 	_, shown := row.Properties["status"]
-	if want := i%5 == 0; shown != want {
+	want := i%5 == 0
+	if shown != want {
 		t.Errorf("%s: status shown = %v, want %v", row.ID, shown, want)
+	}
+	if row.Versions == nil {
+		t.Fatalf("%s: no _versions", row.ID)
+	}
+	if _, tok := row.Versions.Properties["status"]; tok != want {
+		t.Errorf("%s: status token = %v, want %v", row.ID, tok, want)
 	}
 }
 
