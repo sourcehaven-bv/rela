@@ -965,8 +965,10 @@ The ETag covers the whole entity, so a client that saves one field at a time
 would have every save refused after any unrelated edit. Per-field version
 tokens let the server refuse only a write whose own field changed.
 
-The single-entity GET, the PATCH response and a view's `entry` carry
-`_versions`: one opaque token per visible field.
+The single-entity GET, the PATCH response, a view's `entry` and each row of
+a list response carry `_versions`: one opaque token per visible field. A
+board can send a row's token with a drag, so the move is refused if another
+user changed that field after the board was loaded.
 
 ```json
 "_versions": {
@@ -979,10 +981,11 @@ The single-entity GET, the PATCH response and a view's `entry` carry
 - `properties` has a token for every property on the wire and for every
   declared property that is unset. A redacted property has no token, because
   a token of a hidden value would let a caller test guesses against it.
-- `content` covers the body.
+- `content` covers the body. A list row has a `content` token only when it
+  was requested with `include_content=true`.
 - `relations` covers the entity's visible outgoing edges as one set, because a
-  PATCH replaces relation lists rather than single edges. A view's `entry` has
-  no `relations` token. Incoming edges have no token, so a PATCH that
+  PATCH replaces relation lists rather than single edges. A view's `entry` and
+  a list row have no `relations` token. Incoming edges have no token, so a PATCH that
   replaces an incoming list is not guarded.
 
 Tokens are opaque. Compare them for equality and send them back; do not parse
