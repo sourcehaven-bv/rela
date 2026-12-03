@@ -98,7 +98,9 @@ const (
 	// by htmlmd, or a webhook field the operator lists under markdown:,
 	// whose producer the proxy authenticates. It is never escaped, and it keeps its
 	// line breaks in create_if_missing.content only: the entity is new, so
-	// there is no section structure for it to forge a sibling of.
+	// there is no section structure for it to forge a sibling of. A webhook
+	// value is not made safe on its own: the whole body is sanitized after
+	// interpolation (see [Source.SanitizeBody]).
 	ValueMarkdown
 )
 
