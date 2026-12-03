@@ -20,7 +20,8 @@ import (
 
 // newDocumentFromTemplate creates a document at dest from the project in
 // templateDir: its config, and its markdown data when it has any. dest must
-// not exist. A failed creation removes what it wrote.
+// not exist. The template is read before the file exists, so a bad
+// template creates nothing; a failed creation removes what it wrote.
 func newDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err error) {
 	if _, statErr := os.Lstat(dest); statErr == nil {
 		return fmt.Errorf("%s already exists; choose a new name", filepath.Base(dest))
@@ -33,7 +34,6 @@ func newDocumentFromTemplate(ctx context.Context, templateDir, dest string) (err
 	}
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 
-	// Collected before the file exists, so a bad template creates nothing.
 	files, err := appbuild.CollectProjectConfig(fsys, templateDir)
 	if err != nil {
 		return err

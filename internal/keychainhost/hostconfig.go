@@ -179,7 +179,9 @@ func (k *Secrets) set(docID, place, name, value string) error {
 }
 
 // put is set without the name check. The token store uses it for its
-// `token/` items, whose names a secret name cannot take.
+// `token/` items, whose names a secret name cannot take. When the index
+// cannot be written it deletes a new item again, since an unlisted item
+// could be neither shown nor removed.
 func (k *Secrets) put(docID, place, name, value string) error {
 	if value == "" {
 		return errors.New("a secret needs a value")
@@ -207,7 +209,6 @@ func (k *Secrets) put(docID, place, name, value string) error {
 	}
 	if err := k.writeIndex(docID, names, withPlace(e.Places, place)); err != nil {
 		if isNew {
-			// Unlisted, the item could be neither shown nor removed.
 			_ = k.kc.Delete(keychainService, docID+"/"+name)
 		}
 		return err
@@ -248,7 +249,8 @@ func withPlace(places []string, place string) []string {
 }
 
 // entry reads a document's index and secret values, through the cache.
-// Callers hold mu and must not change the result.
+// Callers hold mu and must not change the result. An indexed item that is
+// gone was removed by hand and is skipped: the index is only a list.
 func (k *Secrets) entry(docID string) (*keychainEntry, error) {
 	if e, ok := k.cache[docID]; ok {
 		return e, nil
@@ -268,7 +270,7 @@ func (k *Secrets) entry(docID string) (*keychainEntry, error) {
 	for _, name := range e.Names {
 		v, err := k.kc.Get(keychainService, docID+"/"+name)
 		if errors.Is(err, keyring.ErrNotFound) {
-			continue // removed by hand; the index is only a list
+			continue
 		}
 		if err != nil {
 			return nil, fmt.Errorf("read secret %s from the keychain: %w", name, err)
