@@ -7,8 +7,11 @@ bodies: GetEntity=0/2 GraphQuery=0/1
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "transition guard denied: status \"open\"→\"closed\" requires permission \"close-ticket\"",
-  "rule_id": "close-ticket",
-  "rule_kind": "transition-guard"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "transition guard denied: status \"open\"→\"closed\" requires permission \"close-ticket\"",
+  "instance": "/api/v1/tickets/TKT-3",
+  "rule_kind": "transition-guard",
+  "rule_id": "close-ticket"
 }

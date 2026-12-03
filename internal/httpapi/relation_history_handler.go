@@ -417,7 +417,7 @@ func restoreAffordanceOK(
 	changed := props
 	if live == nil {
 		if src, denial := a.affordances.relationOpDenial(ctx, sources, key.Type, RelationOpCreate); denial != nil {
-			a.denyAffordance(ctx, w, src, *denial)
+			a.denyAffordance(ctx, w, r, src, *denial)
 			return false
 		}
 	} else {
@@ -429,7 +429,7 @@ func restoreAffordanceOK(
 		}
 	}
 	if src, denial := a.affordances.relationMetaDenial(ctx, sources, key.Type, changed, nil); denial != nil {
-		a.denyAffordance(ctx, w, src, *denial)
+		a.denyAffordance(ctx, w, r, src, *denial)
 		return false
 	}
 	return true

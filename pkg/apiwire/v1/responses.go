@@ -1102,7 +1102,7 @@ type Error struct {
 	// Operation names the operation of a POST /api/v1/_batch request the
 	// error is about. Absent for an error about the request as a whole.
 	Operation *ErrorOperation `json:"operation,omitempty"`
-	// RuleKind and RuleID are set on a 403 of a batch request: the kind of
+	// RuleKind and RuleID are set on a 403 forbidden: the kind of
 	// gate that refused (acl, affordance, ...) and the rule's id.
 	RuleKind string `json:"rule_kind,omitempty"`
 	RuleID   string `json:"rule_id,omitempty"`

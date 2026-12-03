@@ -7,8 +7,11 @@ bodies: GetEntity=1/1 GraphQuery=0/1
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "option \"archived\" is not allowed for field \"status\"",
-  "rule_id": "field-affordance:enum-filtered:status=archived",
-  "rule_kind": "affordance"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "option \"archived\" is not allowed for field \"status\"",
+  "instance": "/api/v1/tickets/TKT-2",
+  "rule_kind": "affordance",
+  "rule_id": "field-affordance:enum-filtered:status=archived"
 }

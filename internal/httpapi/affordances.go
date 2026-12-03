@@ -3,7 +3,6 @@ package httpapi
 import (
 	"cmp"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -558,21 +557,13 @@ func fieldWriteDenial(d *affordances.FieldWriteError) *AffordanceDenialError {
 	}
 }
 
-// writeAffordanceDenialError renders an AffordanceDenialError as a 403
-// response. The wire shape mirrors writeForbiddenIfACLDenied (the
-// ACL helper) so SPA error-handling can treat the two uniformly.
+// writeAffordanceDenialError renders an AffordanceDenialError as the 403
+// problem document [writeForbiddenProblem] writes for an ACL deny.
 //
 // Prefer App.denyAffordance when handler context is available — it
 // emits the audit row in addition to writing the response.
-func writeAffordanceDenialError(w http.ResponseWriter, denial AffordanceDenialError) {
-	w.Header().Set("Content-Type", "application/json")
-	w.WriteHeader(http.StatusForbidden)
-	_ = json.NewEncoder(w).Encode(map[string]string{
-		"error":     "forbidden",
-		"rule_kind": "affordance",
-		"rule_id":   denial.RuleID(),
-		"reason":    denial.Reason,
-	})
+func writeAffordanceDenialError(w http.ResponseWriter, r *http.Request, denial AffordanceDenialError) {
+	writeForbiddenProblem(w, r, "affordance", denial.RuleID(), denial.Reason)
 }
 
 // writeFieldWriteRefused answers a field write the manager refused inside
@@ -580,12 +571,12 @@ func writeAffordanceDenialError(w http.ResponseWriter, denial AffordanceDenialEr
 // started on the row in between (TKT-XI7IDBS). The answer is the 403 the
 // handler's own check gives. The manager has recorded the denied-write
 // audit row, so this records none. It reports whether it wrote a response.
-func writeFieldWriteRefused(w http.ResponseWriter, err error) bool {
+func writeFieldWriteRefused(w http.ResponseWriter, r *http.Request, err error) bool {
 	d, ok := errors.AsType[*affordances.FieldWriteError](err)
 	if !ok {
 		return false
 	}
-	writeAffordanceDenialError(w, *fieldWriteDenial(d))
+	writeAffordanceDenialError(w, r, *fieldWriteDenial(d))
 	return true
 }
 
@@ -598,10 +589,10 @@ func writeFieldWriteRefused(w http.ResponseWriter, err error) bool {
 // audit Subject so log readers can attribute the denial. Nil is
 // tolerated (subject left empty); callers always have it in practice.
 func (a *App) denyAffordance(
-	ctx context.Context, w http.ResponseWriter, target *entityPkg.Entity, denial AffordanceDenialError,
+	ctx context.Context, w http.ResponseWriter, r *http.Request, target *entityPkg.Entity, denial AffordanceDenialError,
 ) {
 	recordAffordanceDenial(ctx, a.auditSink, target, denial)
-	writeAffordanceDenialError(w, denial)
+	writeAffordanceDenialError(w, r, denial)
 }
 
 // recordAffordanceDenial records the `denied-write` audit row of

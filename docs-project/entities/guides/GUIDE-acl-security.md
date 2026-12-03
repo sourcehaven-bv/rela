@@ -681,7 +681,7 @@ Load-bearing details:
   subject becomes ambiguous until an operator merges them.
 - **The 403 discloses only that the identity is unmatched.** Like every
   ACL denial on the data-entry write path, the body carries a
-  `rule_kind`/`reason` (here, `unmatched-principal` — "verified principal
+  `rule_kind`/`rule_id` and a `detail` (here, `unmatched-principal` — "verified principal
   resolves to no user entity") so the SPA's affordance contract stays
   uniform. It does **not** reveal anything the caller doesn't already
   know: an unmatched principal knows it has no entity. It does not
@@ -1147,7 +1147,7 @@ its own per-subscriber gating.
 ## Deny response shape
 
 A 403 from a denied write carries `rule_kind`, `rule_id`, and a
-human-readable `reason`. It does NOT carry the principal's
+human-readable reason in `detail` (a problem+json body). It does NOT carry the principal's
 attribution chain. This is by design:
 
 - The wire body is what the *requester* sees. Telling them which

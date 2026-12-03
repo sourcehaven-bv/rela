@@ -1422,16 +1422,24 @@ return 403 with the SAME `field-affordance:hidden:<name>` shape as
 genuinely-hidden fields. This closes the side channel where an attacker
 could otherwise distinguish "hidden from me" from "doesn't exist."
 
-The 403 body shape is the same as for ACL denials:
+The 403 is the same problem document (`application/problem+json`) as for
+ACL denials. `detail` gives the reason, and `rule_kind` and `rule_id` name
+the rule that refused:
 
 ```json
 {
-  "error": "forbidden",
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "field \"kind\" is not writable",
+  "instance": "/api/v1/things/THING-1",
   "rule_kind": "affordance",
-  "rule_id": "field-affordance:read-only:kind",
-  "reason": "field \"kind\" is not writable"
+  "rule_id": "field-affordance:read-only:kind"
 }
 ```
+
+An entity the caller may not read is still answered with the uniform `404`,
+never a `403`.
 
 Audit log entries for these 403s use the existing `denied-write` op with
 the `reason` field prefixed `affordance:<rule>:<path>` (vs `acl:` for true

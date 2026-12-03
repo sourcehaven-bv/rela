@@ -7,8 +7,11 @@ bodies: GetEntity=0/1 ListEntities=0/1
 versions: 
 body:
 {
-  "error": "forbidden",
-  "reason": "this rela instance is configured read-only",
-  "rule_id": "read-only-acl",
-  "rule_kind": "read-only"
+  "type": "https://rela.dev/errors/forbidden",
+  "title": "Forbidden",
+  "status": 403,
+  "detail": "this rela instance is configured read-only",
+  "instance": "/api/v1/tickets/TKT-6",
+  "rule_kind": "read-only",
+  "rule_id": "read-only-acl"
 }
