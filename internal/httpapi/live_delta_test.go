@@ -181,6 +181,13 @@ func TestLiveDelta_ResetThenChanges(t *testing.T) {
 // PRJ-42, and only their titles; PRJ-9's rows are hidden.
 func aclProjectRows(t *testing.T) func(app *App) {
 	t.Helper()
+	return aclProjectRowsGrant(t, map[string][]acl.FieldGrant{"ticket": {{Field: "title"}}})
+}
+
+// aclProjectRowsGrant is aclProjectRows with visible as the role's field
+// grants; nil shows every field.
+func aclProjectRowsGrant(t *testing.T, visible map[string][]acl.FieldGrant) func(app *App) {
+	t.Helper()
 	return func(app *App) {
 		seedEntity(app, &entity.Entity{ID: "alice", Type: "person", Properties: map[string]any{"title": "Alice"}})
 		seedEntity(app, &entity.Entity{ID: "PRJ-42", Type: "project", Properties: map[string]any{"title": "Granted"}})
@@ -193,7 +200,7 @@ func aclProjectRows(t *testing.T) func(app *App) {
 		d := mustNewACL(t, &acl.Policy{
 			Roles: map[string]acl.RoleDef{"editor": {
 				Read:    []string{"ticket", "feature"},
-				Visible: map[string][]acl.FieldGrant{"ticket": {{Field: "title"}}},
+				Visible: visible,
 			}},
 			RoleRelations:       map[string]acl.RoleRelationDef{"editor-of": {Confers: "editor"}},
 			InheritRolesThrough: []string{"belongs-to"},

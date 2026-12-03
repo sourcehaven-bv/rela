@@ -77,7 +77,7 @@ var (
 	liveListKeys  = keySet(
 		"page", "per_page", "cursor", "sort", "fields", "field_verdicts", "include", "comment_counts", "busy",
 		"world", "list_id", "kanban_id", "query_scope", "scope_page", "scope_tab", "anchor",
-		"relation", "direction",
+		"relation", "direction", "group_by", "per_group",
 	)
 	// liveFilterKey matches the list filter parameters, filter[prop] and
 	// filter[prop][op]. The list handler validates the property and operator.
@@ -143,6 +143,9 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 		if !allowed[k] && (lp.shape != liveList || !liveFilterKey.MatchString(k)) {
 			return livePath{}, fmt.Errorf("%w: query parameter %q is not accepted", errLivePath, k)
 		}
+	}
+	if query.Has(groupByParam) && query.Has("cursor") {
+		return livePath{}, fmt.Errorf("%w: cursor with group_by; page a group with an eq filter", errLivePath)
 	}
 	lp.query = query
 	return lp, nil
