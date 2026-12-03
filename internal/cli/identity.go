@@ -230,7 +230,7 @@ var identityWrites = map[string]bool{
 	"channel action": true, "migrate data": true, "migrate gc": true, "migrate adopt-face": true, "migrate baseline": true,
 	"db load": true, "db import-fs": true, "remote pull": true, "remote resolve": true, "remote link": true,
 
-	"migrate status": false, "migrate gen": false, "show": false, "list": false,
+	"migrate status": false, "migrate gen": false, "migrate diff": false, "show": false, "list": false,
 	"trace from": false, "trace to": false, "trace path": false, "graph": false, "export": false,
 	"render": false, "template init": false, "schema overview": false, "schema entities": false,
 	"schema relations": false, "schema types": false, "schema entity": false, "schema relation": false,

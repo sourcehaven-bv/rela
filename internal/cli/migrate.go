@@ -20,6 +20,7 @@ type MigrateCmd struct {
 	Config    MigrateConfigCmd    `cmd:"" default:"withargs" help:"Migrate project config files to current syntax (default)."`
 	Status    MigrateStatusCmd    `cmd:"" help:"Show the data-schema migration status."`
 	Gen       MigrateGenCmd       `cmd:"" help:"Draft a data migration from the schema shape diff."`
+	Diff      MigrateDiffCmd      `cmd:"" help:"Diff the schema shape against a git ref and optionally draft a migration."`
 	Data      MigrateDataCmd      `cmd:"" help:"Run pending data migrations (dry-run by default)."`
 	Gc        MigrateGCCmd        `cmd:"" name:"gc" help:"Garbage-collect schema-orphaned data (dry-run by default)."`
 	AdoptFace MigrateAdoptFaceCmd `cmd:"" name:"adopt-face" help:"Adopt stranded bare rows onto a face (dry-run by default)."`
