@@ -12,6 +12,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"maps"
 	"net/http"
 	"net/url"
 	"strings"
@@ -64,7 +65,9 @@ type Patch struct {
 	Properties map[string]string
 	// Preconditions maps a property name to the version token the user saw.
 	Preconditions map[string]string
-	Read          Read
+	// Unset names the properties to remove.
+	Unset []string
+	Read  Read
 }
 
 // APIError is a refusal from rela: the status and the problem+json body.
@@ -118,14 +121,52 @@ func (s *Source) Entity(ctx context.Context, plural, id string, rd Read) (*v1.En
 // stored, with rela's warnings.
 func (s *Source) PatchEntity(ctx context.Context, plural, id string, p Patch) (*v1.Entity, error) {
 	body := struct {
-		Properties    map[string]string `json:"properties,omitempty"`
-		Preconditions *v1.Preconditions `json:"preconditions,omitempty"`
-	}{Properties: p.Properties}
+		Properties      map[string]string `json:"properties,omitempty"`
+		PropertiesUnset []string          `json:"properties_unset,omitempty"`
+		Preconditions   *v1.Preconditions `json:"preconditions,omitempty"`
+	}{Properties: p.Properties, PropertiesUnset: p.Unset}
 	if len(p.Preconditions) > 0 {
 		body.Preconditions = &v1.Preconditions{Properties: p.Preconditions}
 	}
 	var out v1.Entity
 	if err := s.do(ctx, http.MethodPatch, EntityPath(plural, id, p.Read), body, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// ListPath is the GET path of the collection of the type whose plural is
+// plural, with the list parameters q and the read selection rd.
+func ListPath(plural string, q url.Values, rd Read) string {
+	all := url.Values{}
+	maps.Copy(all, q)
+	maps.Copy(all, rd.query())
+	return pathWith(apiBase+url.PathEscape(plural), all)
+}
+
+// List reads one page, or one grouped read, of a collection.
+func (s *Source) List(ctx context.Context, plural string, q url.Values, rd Read) (*v1.ListResponse, error) {
+	var out v1.ListResponse
+	if err := s.do(ctx, http.MethodGet, ListPath(plural, q, rd), nil, &out); err != nil {
+		return nil, err
+	}
+	return &out, nil
+}
+
+// Create is a new entity's properties.
+type Create struct {
+	Properties map[string]string
+	Read       Read
+}
+
+// CreateEntity creates an entity and returns it as stored, with rela's
+// warnings.
+func (s *Source) CreateEntity(ctx context.Context, plural string, c Create) (*v1.Entity, error) {
+	body := struct {
+		Properties map[string]string `json:"properties"`
+	}{Properties: c.Properties}
+	var out v1.Entity
+	if err := s.do(ctx, http.MethodPost, ListPath(plural, nil, c.Read), body, &out); err != nil {
 		return nil, err
 	}
 	return &out, nil
