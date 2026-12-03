@@ -26,16 +26,25 @@ import (
 const MCPPath = "/api/v1/_mcp"
 
 // toolForPath returns the audit Tool for the surface a request arrived on:
-// [principal.ToolMCP] for the remote MCP endpoint and its prefix, else
-// [principal.ToolDataEntry]. The Tool must be decided before the
+// [principal.ToolMCP] for the remote MCP endpoint and its prefix,
+// [principal.ToolHalyard] for the Halyard UI, else [principal.ToolDataEntry]. The Tool must be decided before the
 // [principal.VerifiedFrom] projection, which cannot be changed afterwards
 // without dropping the asserted roles.
 func toolForPath(p string) string {
 	if p == MCPPath || strings.HasPrefix(p, MCPPath+"/") {
 		return principal.ToolMCP
 	}
+	if isHalyardPath(p) {
+		return principal.ToolHalyard
+	}
 	return principal.ToolDataEntry
 }
+
+// HalyardPrefix is where the Halyard UI serves its API; requests under it
+// are attributed to [principal.ToolHalyard].
+const HalyardPrefix = "/api/halyard"
+
+func isHalyardPath(p string) bool { return strings.HasPrefix(p, HalyardPrefix+"/") }
 
 // MCPHandlerFactory builds the MCP HTTP handler.
 //

@@ -28,6 +28,12 @@ build-server: build-frontend
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server ./cmd/rela-server
 
+# Build rela-halyard: rela's server with the Halyard UI API (no web client)
+build-halyard:
+    @echo "Building rela-halyard..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-halyard ./cmd/rela-halyard
+
 # Build rela-server embedding the E2E (development-mode) frontend, so
 # DEV-guarded test hooks are available to the E2E suite (issue #890).
 build-server-e2e: build-frontend-e2e
