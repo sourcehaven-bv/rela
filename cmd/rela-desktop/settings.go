@@ -1,28 +1,16 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
-	"io"
-	"maps"
 	"net/http"
-	"slices"
-	"strings"
 	"sync"
-	"time"
-
-	"github.com/Sourcehaven-BV/rela/internal/ai"
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
-	"github.com/Sourcehaven-BV/rela/internal/mail"
-	"github.com/Sourcehaven-BV/rela/internal/secrets"
-	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"gopkg.in/yaml.v3"
+
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 // settingsPath is the route of the project settings window.
@@ -37,7 +25,7 @@ type settingsView struct {
 	AI          string   `json:"ai"`
 	Mail        string   `json:"mail"`
 	// Untrusted is set when the keychain holds secrets for this document's
-	// ID that this place may not read yet (see keychainSecrets).
+	// ID that this place may not read yet.
 	Untrusted bool `json:"untrusted"`
 	// Connections lists the connections.yaml entries and whether each has
 	// a token. Token values never come back to a page either.
@@ -135,12 +123,12 @@ func (s *ProjectSettings) open(id string) string {
 	}
 	if id == "" {
 		d.mu.RLock()
-		app := d.app
+		active := d.active
 		d.mu.RUnlock()
-		if app == nil {
+		if active == nil {
 			return errNoProject.Error()
 		}
-		id = projectID(app.ProjectRoot())
+		id = projectID(active.Opened())
 	}
 	name := fmt.Sprintf("settings-%d", windowSeq.Add(1))
 	s.windows.add(name, id)
@@ -160,14 +148,18 @@ func (s *ProjectSettings) open(id string) string {
 	return ""
 }
 
+// settingsSource is the part of a project the settings use.
+type settingsSource interface {
+	Settings(ctx context.Context) (*relaapp.Settings, error)
+	Name() string
+	Opened() string
+}
+
 // settingsTarget is the project a settings call edits.
 type settingsTarget struct {
-	host *desktopHost
-	name string
-	// tokens manages the project's connector tokens; nil with tokensErr
-	// saying why when it has none.
-	tokens    *tokenstore.Broker
-	tokensErr error
+	settings *relaapp.Settings
+	name     string
+	opened   string
 	// active is set when the project is the one at the bare root, the only
 	// one SaveFile can reopen.
 	active bool
@@ -185,22 +177,22 @@ func (s *ProjectSettings) target(ctx context.Context) (settingsTarget, error) {
 	}
 	d := s.d
 	p := d.registry.get(id)
-	if p == nil || p.svc == nil || p.app == nil || p.svc.Paths() == nil {
+	if p == nil || p.lp == nil {
 		return settingsTarget{}, errors.New("that project is no longer open")
 	}
-	if d.keychain == nil {
-		return settingsTarget{}, errors.New("the keychain is not available")
-	}
-	host, err := newDesktopHost(ctx, p.svc.Paths().CacheDir, p.svc.State(), d.keychain)
+	d.mu.RLock()
+	active := d.active == p.lp
+	d.mu.RUnlock()
+	return s.targetOf(ctx, p.lp, active)
+}
+
+// targetOf opens the settings of src.
+func (s *ProjectSettings) targetOf(ctx context.Context, src settingsSource, active bool) (settingsTarget, error) {
+	settings, err := src.Settings(ctx)
 	if err != nil {
 		return settingsTarget{}, err
 	}
-	d.mu.RLock()
-	active := d.app == p.app
-	d.mu.RUnlock()
-	t := settingsTarget{host: host, name: p.app.ProjectName(), active: active}
-	t.tokens, t.tokensErr = appbuild.Tokens(p.svc)
-	return t, nil
+	return settingsTarget{settings: settings, name: src.Name(), opened: src.Opened(), active: active}, nil
 }
 
 // Load returns a project's settings.
@@ -209,24 +201,15 @@ func (s *ProjectSettings) Load(ctx context.Context) settingsView {
 	if err != nil {
 		return settingsView{Error: err.Error()}
 	}
-	host := t.host
-	view := settingsView{Project: t.name}
-	fromKeychain, err := host.secrets.all(host.docID)
-	if err != nil {
-		view.Error = err.Error()
+	v, err := t.settings.View(ctx)
+	view := settingsView{
+		Project: t.name, Secrets: v.Secrets, FileSecrets: v.FileSecrets, AI: v.AI, Mail: v.Mail,
+		Untrusted: v.Untrusted, ConnectionsError: v.ConnectionsError, Error: errText(err),
+		Connections: make([]connectionView, len(v.Connections)),
 	}
-	view.Secrets = slices.Sorted(maps.Keys(withoutTokenItems(fromKeychain)))
-	view.Connections, view.ConnectionsError = connectionRows(ctx, t)
-	if _, trusted, err := host.secrets.forPlace(host.docID, host.Path()); err == nil {
-		view.Untrusted = !trusted
+	for i, c := range v.Connections {
+		view.Connections[i] = connectionView{Name: c.Name, State: c.State}
 	}
-	if fromFile, err := host.dir.Secrets(""); err == nil {
-		view.FileSecrets = slices.Sorted(maps.Keys(fromFile))
-	} else if !errors.Is(err, secrets.ErrNotFound) && view.Error == "" {
-		view.Error = err.Error()
-	}
-	view.AI = hostFileText(host, hostconfig.AIFile)
-	view.Mail = hostFileText(host, hostconfig.MailFile)
 	return view
 }
 
@@ -234,36 +217,9 @@ func (s *ProjectSettings) Load(ctx context.Context) settingsView {
 func (s *ProjectSettings) SetSecret(ctx context.Context, name, value string) string {
 	t, err := s.target(ctx)
 	if err == nil {
-		err = t.host.secrets.set(t.host.docID, t.host.Path(), strings.TrimSpace(name), value)
+		err = t.settings.SetSecret(name, value)
 	}
 	return errText(err)
-}
-
-// connectionRows lists the declared connections with their token state.
-func connectionRows(ctx context.Context, t settingsTarget) (rows []connectionView, errMsg string) {
-	if t.tokens == nil {
-		return nil, errText(t.tokensErr)
-	}
-	names := slices.Sorted(maps.Keys(t.tokens.Connections()))
-	rows = make([]connectionView, 0, len(names))
-	for _, n := range names {
-		st, err := t.tokens.Status(ctx, string(n))
-		row := connectionView{Name: string(n)}
-		switch {
-		case err != nil:
-			row.State = err.Error()
-		case st.Err != nil:
-			row.State = "Cannot read the token: " + st.Err.Error()
-		case !st.Stored:
-			row.State = "No token"
-		case !st.NeedsConsentAt.IsZero():
-			row.State = "Needs consent: run the consent flow and paste the new token"
-		default:
-			row.State = "Connected"
-		}
-		rows = append(rows, row)
-	}
-	return rows, ""
 }
 
 // SetToken stores a connection's token: the refresh token, or the
@@ -271,15 +227,8 @@ func connectionRows(ctx context.Context, t settingsTarget) (rows []connectionVie
 // "" or an error message.
 func (s *ProjectSettings) SetToken(ctx context.Context, name, input string) string {
 	t, err := s.target(ctx)
-	if err != nil {
-		return err.Error()
-	}
-	if t.tokens == nil {
-		return errText(t.tokensErr)
-	}
-	tok, err := tokenstore.ParseInput([]byte(input), time.Now())
 	if err == nil {
-		err = t.tokens.Set(ctx, name, tok)
+		err = t.settings.SetToken(ctx, name, input)
 	}
 	return errText(err)
 }
@@ -288,13 +237,10 @@ func (s *ProjectSettings) SetToken(ctx context.Context, name, input string) stri
 // message.
 func (s *ProjectSettings) DeleteToken(ctx context.Context, name string) string {
 	t, err := s.target(ctx)
-	if err != nil {
-		return err.Error()
+	if err == nil {
+		err = t.settings.DeleteToken(ctx, name)
 	}
-	if t.tokens == nil {
-		return errText(t.tokensErr)
-	}
-	return errText(t.tokens.Delete(ctx, name))
+	return errText(err)
 }
 
 // errTrustDeclined is returned when the user does not approve.
@@ -315,7 +261,7 @@ func (s *ProjectSettings) TrustSecrets(ctx context.Context) string {
 	if s.confirm == nil || !s.confirm("Allow Secrets", msg, "Allow") {
 		return errTrustDeclined.Error()
 	}
-	return errText(t.host.secrets.trust(t.host.docID, t.host.Path()))
+	return errText(t.settings.TrustSecrets())
 }
 
 // DeleteSecret removes a secret from the keychain. It returns "" or an
@@ -323,9 +269,15 @@ func (s *ProjectSettings) TrustSecrets(ctx context.Context) string {
 func (s *ProjectSettings) DeleteSecret(ctx context.Context, name string) string {
 	t, err := s.target(ctx)
 	if err == nil {
-		err = t.host.secrets.remove(t.host.docID, t.host.Path(), name)
+		err = t.settings.DeleteSecret(name)
 	}
 	return errText(err)
+}
+
+// settingsFiles are the files the settings page may save, by name.
+var settingsFiles = map[string]relaapp.SettingsFile{
+	"ai.yaml":   relaapp.AISettings,
+	"mail.yaml": relaapp.MailSettings,
 }
 
 // SaveFile stores ai.yaml or mail.yaml in the project's state after checking
@@ -337,60 +289,25 @@ func (s *ProjectSettings) SaveFile(ctx context.Context, name, content string) st
 	if err != nil {
 		return err.Error()
 	}
-	host := t.host
-	if err = hostconfig.CheckName(name); err != nil {
-		return err.Error()
+	file, ok := settingsFiles[name]
+	if !ok {
+		return fmt.Sprintf("%q is not a settings file", name)
 	}
-	key := hostFileKeyPrefix + name
-	if strings.TrimSpace(content) == "" {
-		err = host.kv.Delete(ctx, key)
-	} else if err = checkHostFile(name, []byte(content)); err == nil {
-		err = host.kv.Put(ctx, key, []byte(content))
-	}
+	reopen, err := t.settings.SaveFile(ctx, file, content)
 	if err != nil {
 		return err.Error()
 	}
-	if name == hostconfig.MailFile {
-		if !t.active {
-			return "Saved. Reopen the project to use the new mail settings."
-		}
-		s.d.mu.RLock()
-		path := s.d.activePath
-		s.d.mu.RUnlock()
-		//nolint:contextcheck // the reopened project outlives this call, so it must not inherit its context
-		if msg := s.d.loadProject(path, false); msg != "" && msg != "needs_setup" {
-			return "Saved, but reopening the project failed: " + msg
-		}
-	}
-	return ""
-}
-
-// checkHostFile parses content as the named file would be parsed on use.
-func checkHostFile(name string, content []byte) error {
-	if name == hostconfig.AIFile {
-		// Strict, so a key typed in as api_key is refused rather than stored
-		// in the document, where it would travel with the file.
-		dec := yaml.NewDecoder(bytes.NewReader(content))
-		dec.KnownFields(true)
-		var cfg ai.Config
-		if err := dec.Decode(&cfg); err != nil && !errors.Is(err, io.EOF) {
-			return fmt.Errorf("%s: %w (put the API key in the secret %s)", name, err, ai.SecretKey)
-		}
-		_, err := ai.ParseConfig(content, name)
-		return err
-	}
-	_, err := mail.ParseConfig(content, name)
-	return err
-}
-
-// hostFileText returns a host config file's content, or "" when absent or
-// unreadable.
-func hostFileText(host *desktopHost, name string) string {
-	data, err := host.File(name)
-	if err != nil {
+	if !reopen {
 		return ""
 	}
-	return string(data)
+	if !t.active {
+		return "Saved. Reopen the project to use the new mail settings."
+	}
+	//nolint:contextcheck // the reopened project outlives this call, so it must not inherit its context
+	if msg := s.d.loadProject(t.opened, false); msg != "" && msg != "needs_setup" {
+		return "Saved, but reopening the project failed: " + msg
+	}
+	return ""
 }
 
 // errText is err's message, or "" for nil.

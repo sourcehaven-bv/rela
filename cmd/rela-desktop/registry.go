@@ -13,8 +13,7 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 // Multi-project support.
@@ -45,24 +44,20 @@ func projectID(absPath string) string {
 	return hex.EncodeToString(sum[:])[:projectIDLen]
 }
 
-// loadedProject is one open project: its services, its HTTP handler, and the
-// lifecycle handles needed to shut it down independently of its siblings.
+// loadedProject is one open project and its HTTP handler. Each closes on
+// its own, so closing one cannot stop another's background work.
 type loadedProject struct {
 	id      string
-	root    string // absolute project directory
-	name    string // display name, from the metamodel
-	app     *httpapi.App
-	svc     *appbuild.Services
+	root    string // what the project was opened from: its folder or .rela file
+	name    string // display name
+	lp      *relaapp.LocalProject
 	handler http.Handler
 
-	// stopScheduler cancels this project's background scheduler. Held per
-	// project so closing one project's last window cannot stop another's.
-	stopScheduler context.CancelFunc
-
-	// windows counts open windows showing this project. The scheduler runs
-	// only while this is > 0: a schedule exists to run unattended, but running
-	// it for a project the user has closed is background work (mail, HTTP, AI)
-	// they did not ask for.
+	// windows counts open windows showing this project. A project starts
+	// its background work when loaded; closing its last window stops it, and
+	// opening a window on it again starts it. A schedule exists to run
+	// unattended, but running it for a project the user has closed is
+	// background work (mail, HTTP, AI) they did not ask for.
 	windows int
 }
 
@@ -94,8 +89,14 @@ func (r *projectRegistry) get(id string) *loadedProject {
 // byRoot returns the project loaded from this directory, or nil. Used to
 // decide whether an Open Project request should focus an existing window
 // rather than load a second copy of the same directory.
-func (r *projectRegistry) byRoot(absPath string) *loadedProject {
-	return r.get(projectID(absPath))
+func (r *projectRegistry) byRoot(path string) *loadedProject {
+	if resolved, err := filepath.EvalSymlinks(path); err == nil {
+		path = resolved
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		path = abs
+	}
+	return r.get(projectID(path))
 }
 
 // activeProject returns the project served at the bare root, or nil.
@@ -160,12 +161,40 @@ func (r *projectRegistry) all() []*loadedProject {
 	return out
 }
 
-// retainWindow records that a window is showing this project.
-func (r *projectRegistry) retainWindow(id string) {
+// retainWindow records that a window is showing this project and reports
+// whether it is the only one.
+func (r *projectRegistry) retainWindow(id string) (first bool) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	if p := r.projects[id]; p != nil {
-		p.windows++
+	p := r.projects[id]
+	if p == nil {
+		return false
+	}
+	p.windows++
+	return p.windows == 1
+}
+
+// windowOpened records a window on project id and starts the project's
+// background work when it is the first.
+func (r *projectRegistry) windowOpened(id string) {
+	if !r.retainWindow(id) {
+		return
+	}
+	if p := r.get(id); p != nil && p.lp != nil {
+		if err := p.lp.Start(context.Background()); err != nil {
+			slog.Warn("starting background work", "project", p.root, "error", err)
+		}
+	}
+}
+
+// windowClosed drops a window on project id and stops the project's
+// background work when it was the last.
+func (r *projectRegistry) windowClosed(id string) {
+	if !r.releaseWindow(id) {
+		return
+	}
+	if p := r.get(id); p != nil && p.lp != nil {
+		p.lp.Stop()
 	}
 }
 

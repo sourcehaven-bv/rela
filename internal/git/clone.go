@@ -1,6 +1,7 @@
 package git
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/url"
@@ -36,11 +37,23 @@ type CloneOptions struct {
 	// plaintext OAuth token into <Path>/.git/credentials, so a traversal both
 	// clones outside the chosen directory and drops a credential there.
 	BaseDir string
+
+	// StoreCredentials writes Token in plaintext to <Path>/.git/credentials
+	// for later git commands. Leave it off unless those need it.
+	StoreCredentials bool
+
+	// CABundle adds trusted certificates, for a server with its own CA.
+	CABundle []byte
 }
 
 // Clone clones a git repository to the specified path.
 // For private repositories, set Token from OAuth device flow.
 func Clone(opts CloneOptions) error {
+	return CloneContext(context.Background(), opts)
+}
+
+// CloneContext is [Clone] that stops when ctx ends.
+func CloneContext(ctx context.Context, opts CloneOptions) error {
 	if opts.URL == "" {
 		return errors.New("repository URL is required")
 	}
@@ -71,6 +84,7 @@ func Clone(opts CloneOptions) error {
 	cloneOpts := &git.CloneOptions{
 		URL:          opts.URL,
 		SingleBranch: true,
+		CABundle:     opts.CABundle,
 	}
 
 	// Set branch if specified
@@ -91,13 +105,13 @@ func Clone(opts CloneOptions) error {
 	}
 
 	// Clone the repository
-	repo, err := git.PlainClone(opts.Path, false, cloneOpts)
+	repo, err := git.PlainCloneContext(ctx, opts.Path, false, cloneOpts)
 	if err != nil {
 		return fmt.Errorf("clone: %w", err)
 	}
 
 	// Store credentials for future operations if token was provided
-	if opts.Token != "" {
+	if opts.Token != "" && opts.StoreCredentials {
 		_ = storeCredentials(repo, opts.Path, opts.URL, opts.Username, opts.Token)
 	}
 

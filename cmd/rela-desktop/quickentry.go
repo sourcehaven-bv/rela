@@ -7,8 +7,6 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-
-	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 )
 
 // Quick entry popup size (TKT-24L1H36): one create form, no sidebar.
@@ -155,18 +153,12 @@ func syncQuickEntry(d *Desktop) {
 	}
 	d.quick.sync(func() (accel, route string) {
 		d.mu.RLock()
-		app := d.app
+		active := d.active
 		d.mu.RUnlock()
-		if app != nil {
+		if active != nil {
 			// why: a save may only reach the project that owned the shortcut.
-			route = joinBase("/p/"+projectID(app.ProjectRoot())+"/", quickEntryRoute)
-			ui, err := uiconfig.Of(app.Cfg())
-			if err != nil {
-				slog.Warn("quick entry: reading the UI configuration", "error", err)
-			}
-			if ui.QuickEntry != nil {
-				accel = ui.QuickEntry.Accelerator()
-			}
+			route = joinBase("/p/"+projectID(active.Opened())+"/", quickEntryRoute)
+			accel, _ = active.QuickEntry()
 		}
 		return accel, route
 	})

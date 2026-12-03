@@ -11,13 +11,11 @@ import (
 	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"log/slog"
 	"net/http"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
-	"slices"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -25,21 +23,11 @@ import (
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
-	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
-	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
-	"github.com/Sourcehaven-BV/rela/internal/git"
-	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/principal"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/scheduler"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir"
 )
 
 // Default window geometry, used when there is no saved state.
@@ -83,12 +71,6 @@ var Version = "dev"
 // For development, use a test client ID.
 const GitHubClientID = "" // Set via build flags or environment
 
-// desktopAudit is the audit sink of every project the desktop opens: none.
-// The audit log answers "who changed what" for the operators of a shared
-// server; on the desktop there is one user, and the version history in the
-// database already answers it. The CLI and rela-server keep their sinks.
-var desktopAudit audit.Audit = audit.Nop{}
-
 // Desktop is the backend bound to the Wails frontend.
 // It manages project lifecycle: opening a directory picker, loading a project,
 // and persisting recent projects in user preferences.
@@ -103,35 +85,22 @@ type Desktop struct {
 	// registry holds every loaded project. The single-project fields below
 	// still track the active one; they are the "no project loaded" path and
 	// the welcome page's view of the world.
-	registry         *projectRegistry
-	app              *httpapi.App
-	svc              *appbuild.Services // per-project services; closed on next LoadProject
-	handler          http.Handler
-	loadErr          string
-	prefs            *Preferences
-	cloneAuth        *cloneAuthState
-	lastCloneDir     string               // tracks the most recent clone for project selection
-	pendingSetupDir  string               // project dir awaiting data-entry.yaml setup
-	pendingSetupMeta *metamodel.Metamodel // schema of the project pending setup
-	pendingProject   string               // project to load once the instance lock is held
-	keychain         *keychainSecrets     // project secrets; nil reads them from .rela only
-	activePath       string               // what the active project was opened from: a folder or a .rela file
-	menuReady        atomic.Bool          // true once the native menu exists (post-Run)
-	menu             *menuBar             // the menu bar; nil until main builds it
-	settings         *ProjectSettings     // the Project Settings service; nil until main builds it
-	notify           *notifyHub           // notifications and Dock badge; nil in tests
-	quick            *quickEntryHotkey    // the quick entry shortcut; nil until main builds it
-	stopScheduler    context.CancelFunc
-	leasesDone       <-chan struct{} // closed once the scheduler and lease watcher stopped; nil when none runs
-}
-
-// cloneAuthState tracks an in-progress OAuth device flow.
-type cloneAuthState struct {
-	deviceCode string
-	userCode   string
-	verifyURL  string
-	expiresIn  int
-	interval   int
+	registry          *projectRegistry
+	active            *relaapp.LocalProject // the active project; nil when none is loaded
+	handler           http.Handler
+	loadErr           string
+	prefs             *Preferences
+	cloneAuth         *gitclone.DeviceCode
+	lastCloneDir      string   // tracks the most recent clone for project selection
+	pendingSetupDir   string   // project awaiting data-entry.yaml setup
+	pendingSetupTypes []string // entity types of the project pending setup
+	pendingProject    string   // project to load once the instance lock is held
+	keychain          relaapp.Keychain
+	menuReady         atomic.Bool       // true once the native menu exists (post-Run)
+	menu              *menuBar          // the menu bar; nil until main builds it
+	settings          *ProjectSettings  // the Project Settings service; nil until main builds it
+	notify            *notifyHub        // notifications and Dock badge; nil in tests
+	quick             *quickEntryHotkey // the quick entry shortcut; nil until main builds it
 }
 
 // ServiceName identifies this service to the Wails v3 runtime.
@@ -143,10 +112,7 @@ func (d *Desktop) ServiceName() string { return "rela-desktop" }
 //
 //nolint:unparam // signature is fixed by Wails' ServiceStartup interface
 func (d *Desktop) ServiceStartup(ctx context.Context, _ application.ServiceOptions) error {
-	d.ctx = principal.With(ctx, principal.Principal{
-		User: principal.SystemUser(),
-		Tool: principal.ToolDesktop,
-	})
+	d.ctx = ctx
 
 	// Deferred from main so a redundant second instance never opens the store.
 	// The menu is not live yet (see refreshMenu), so any refresh triggered by
@@ -358,32 +324,18 @@ func (d *Desktop) failLoad(err error) string {
 // is holding a store the caller believes it replaced.
 func (d *Desktop) releaseLoadedProject() {
 	d.mu.Lock()
-	if d.app != nil {
+	prev := d.active
+	if prev != nil {
 		// Drop it from the registry too, or /p/<id>/ keeps routing to a
 		// handler whose store is about to close.
-		d.registry.remove(projectID(d.app.ProjectRoot()))
+		d.registry.remove(projectID(prev.Opened()))
 	}
-	prevSvc := d.svc
-	prevStopScheduler := d.stopScheduler
-	prevLeasesDone := d.leasesDone
-	d.svc = nil
-	d.app = nil
+	d.active = nil
 	d.handler = nil
-	d.stopScheduler = nil
-	d.leasesDone = nil
 	d.mu.Unlock()
 	syncQuickEntry(d)
-
-	// Scheduler and lease watcher first, so no in-flight tick or poll lands
-	// on a closing store.
-	if prevStopScheduler != nil {
-		prevStopScheduler()
-	}
-	if prevLeasesDone != nil {
-		<-prevLeasesDone
-	}
-	if prevSvc != nil {
-		_ = prevSvc.Close()
+	if prev != nil {
+		_ = prev.Close()
 	}
 }
 
@@ -393,127 +345,73 @@ func (d *Desktop) LoadProject(dir string) string {
 	return d.loadProject(dir, false)
 }
 
+// openOptions are the options every project opens with.
+func (d *Desktop) openOptions() []relaapp.LocalOption {
+	if d.keychain == nil {
+		return nil
+	}
+	return []relaapp.LocalOption{relaapp.WithKeychain(d.keychain)}
+}
+
 // loadProject opens dir. When keepExisting is set the currently-loaded project
 // is left running, which is what opening a second window needs; otherwise it
-// is released first — the ordering that matters, see releaseLoadedProject.
+// is released first: the ordering that matters, see releaseLoadedProject.
 func (d *Desktop) loadProject(dir string, keepExisting bool) string {
-	fsys, projCtx, err := discoverProject(dir)
-	if err != nil {
-		return d.failLoad(err)
+	if !localdir.IsProject(dir) {
+		if _, err := os.Stat(dir); err != nil {
+			return d.failLoad(err)
+		}
 	}
-
-	// Opening a project in a NEW window must not close the one already open;
-	// replacing the current project must. Both share the load below.
 	if !keepExisting {
 		d.releaseLoadedProject()
 	}
-
-	svc, svcErr := appbuild.New(appbuild.Config{
-		FS:           fsys,
-		Paths:        projCtx,
-		ScriptEngine: script.NewEngine(),
-		Audit:        desktopAudit,
-	}, projectOptions(projCtx.CacheDir, d.keychain)...)
-	if svcErr != nil {
-		return d.failLoad(svcErr)
+	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
+	if err != nil {
+		return d.failLoad(err)
 	}
-	// Closed on every path that does not hand svc to the registry. On the
-	// sqlite build an open svc holds the database's exclusive lock, and a
-	// leaked one would refuse every later open of this project.
-	handedOff := false
-	defer func() {
-		if !handedOff {
-			_ = svc.Close()
-		}
-	}()
-	if syncErr := appbuild.RequireSyncBackend(svc); syncErr != nil {
-		return d.failLoad(syncErr)
-	}
-
-	// data-entry.yaml is read through the project's loader, not looked up on
-	// disk: a project may carry it in its database. Checked after the
-	// services open because that loader is theirs; the schema is kept for
-	// setup for the same reason.
-	_, cfgErr := svc.ProjectFiles().Load(context.Background(), httpapi.ConfigFile)
-	if errors.Is(cfgErr, fs.ErrNotExist) {
+	if lp.NeedsSetup() {
 		d.mu.Lock()
-		d.pendingSetupDir = dir
-		d.pendingSetupMeta = svc.Meta()
+		d.pendingSetupDir = lp.Opened()
+		d.pendingSetupTypes = lp.Schema().EntityTypes
 		d.loadErr = ""
 		d.mu.Unlock()
+		_ = lp.Close()
 		return "needs_setup"
 	}
-	if cfgErr != nil {
-		return d.failLoad(cfgErr)
+	handler, err := lp.Handler(dataentry.Builder())
+	if err == nil {
+		err = lp.Start(context.Background())
 	}
-
-	app, err := newDesktopApp(fsys, projCtx, svc)
 	if err != nil {
+		_ = lp.Close()
 		return d.failLoad(err)
 	}
-	handler := app.NewRouter(httpapi.WithUI(dataentry.Builder()))
-	opened, name := openedAs(projCtx, app.ProjectRoot(), app.ProjectName())
-
-	bind, err := appbuild.IdentityBinder(svc)
-	if err != nil {
-		return d.failLoad(err)
-	}
-	cards, err := httpapi.CardFigures(app)
-	if err != nil {
-		return d.failLoad(err)
-	}
-
-	// Start background scheduler for the new project.
-	schedCtx, schedCancel := context.WithCancel(context.Background())
+	opened, name := lp.Opened(), lp.Name()
+	id := projectID(opened)
 
 	d.mu.Lock()
-	// The previous project's scheduler and services were already stopped and
-	// closed above, before the new store was opened — see the comment there.
-	d.svc = svc
-	d.app = app
+	d.active = lp
 	d.handler = handler
-	d.activePath = opened
 	d.loadErr = ""
 	d.pendingSetupDir = ""
-	d.pendingSetupMeta = nil
-	d.stopScheduler = schedCancel
-	d.leasesDone = startBackground(schedCtx, svc, bind, cards)
+	d.pendingSetupTypes = nil
 	d.mu.Unlock()
-	handedOff = true
 	syncQuickEntry(d)
 
 	// Register it so /p/<id>/ can reach it, and so a later Open Project on the
 	// same directory can focus this project rather than loading a second copy.
-	d.registry.add(&loadedProject{
-		id:            projectID(app.ProjectRoot()),
-		root:          opened,
-		name:          name,
-		app:           app,
-		svc:           svc,
-		handler:       handler,
-		stopScheduler: schedCancel,
-	})
-
-	d.startNotifier(schedCtx, projectID(app.ProjectRoot()), svc, appbuild.CompiledWorlds(svc).DefaultWorld())
+	d.registry.add(&loadedProject{id: id, root: opened, name: name, lp: lp, handler: handler})
+	d.notify.startNotices(id, lp)
+	if !keepExisting {
+		d.main.hold(d.registry, id)
+	}
 
 	if win := d.main.live(d.wails); win != nil {
 		win.SetTitle(name)
 	}
-
 	rememberRecent(d.prefs, opened, name)
 	d.refreshMenu()
-
 	return ""
-}
-
-// openedAs is the path and name a project is known by: for a document, its
-// file rather than its private workspace. That is what Open Recent reopens
-// and what the title shows.
-func openedAs(paths *project.Context, root, name string) (opened, shown string) {
-	if paths.DatabaseFile != "" {
-		return paths.DatabaseFile, documentName(paths.DatabaseFile)
-	}
-	return root, name
 }
 
 // rememberRecent puts a successfully opened project at the top of Open
@@ -536,52 +434,38 @@ func (d *Desktop) NeedsSetup() bool {
 func (d *Desktop) GetSetupInfo() map[string]any {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
-
-	meta := d.pendingSetupMeta
-	if meta == nil {
+	if d.pendingSetupDir == "" {
 		return map[string]any{"error": "No project pending setup"}
 	}
-
-	entityTypes := make([]string, 0, len(meta.Entities))
-	for name := range meta.Entities {
-		entityTypes = append(entityTypes, name)
-	}
-
 	return map[string]any{
 		"path":         d.pendingSetupDir,
-		"entity_types": entityTypes,
+		"entity_types": append([]string{}, d.pendingSetupTypes...),
 	}
 }
 
-// GenerateDataEntryConfig creates a data-entry.yaml from the metamodel.
+// GenerateDataEntryConfig writes a data-entry.yaml generated from the
+// schema of the project pending setup, then loads it.
 func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	d.mu.Lock()
-	meta := d.pendingSetupMeta
 	dir := d.pendingSetupDir
 	d.mu.Unlock()
-
-	if meta == nil {
+	if dir == "" {
 		return "No project pending setup"
 	}
-
-	config := []byte(generateDataEntryConfig(appName, meta))
-	var err error
-	if isRelaDocument(dir) {
-		// A document carries its config; a file beside it would not travel.
-		err = storeDocumentConfig(context.Background(), dir, httpapi.ConfigFile, config)
-	} else {
-		err = os.WriteFile(filepath.Join(dir, httpapi.ConfigFile), config, 0o644)
-	}
+	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
 	if err != nil {
 		return fmt.Sprintf("Failed to write config: %v", err)
 	}
+	if err := lp.WriteSetup(context.Background(), appName); err != nil {
+		_ = lp.Close()
+		return fmt.Sprintf("Failed to write config: %v", err)
+	}
+	_ = lp.Close()
 
-	// Now load the project
 	d.mu.Lock()
 	d.pendingSetupDir = ""
-	d.pendingSetupMeta = nil
+	d.pendingSetupTypes = nil
 	d.mu.Unlock()
-
 	return d.LoadProject(dir)
 }
 
@@ -628,83 +512,42 @@ func (d *Desktop) PickCloneDirectory() string {
 // CloneProject clones a git repository and scans for rela projects.
 // Returns a JSON response with status and any discovered projects.
 func (d *Desktop) CloneProject(repoURL, baseDir string) map[string]any {
-	if !git.IsValidRepoURL(repoURL) {
-		return map[string]any{"error": "Invalid repository URL. Use HTTPS format: https://github.com/user/repo"}
-	}
-
-	// Use saved token if available
-	token := d.prefs.GitHubToken
-
-	// Determine target directory
-	repoName := git.ExtractRepoName(repoURL)
-	if repoName == "" {
-		return map[string]any{"error": "Could not determine repository name from URL"}
-	}
 	if baseDir == "" {
 		baseDir = d.GetDefaultCloneDir()
 	}
 	if baseDir == "" {
 		return map[string]any{"error": "Could not determine a clone directory. Choose one explicitly."}
 	}
-	targetDir := filepath.Join(baseDir, repoName)
-
-	// repoName is the URL's last path segment, so a hostile URL can make it
-	// ".." — BaseDir makes Clone reject a targetDir that escapes baseDir.
-	// coverage-ignore-start: os-fs-event: git.Clone performs real network I/O against a remote repo
-	// with no injectable
-	// transport here; the success path and downstream project handling are only reachable after an actual clone
-	err := git.Clone(git.CloneOptions{
-		URL:     repoURL,
-		Path:    targetDir,
-		BaseDir: baseDir,
-		Token:   token,
-	})
+	// coverage-ignore-start: os-fs-event: gitclone.Clone performs real network I/O against a remote repo
+	// with no injectable transport; the success path is only reachable after an actual clone
+	res, err := gitclone.Clone(context.Background(), d.keychain, gitclone.Options{URL: repoURL, BaseDir: baseDir})
 	if err != nil {
 		return map[string]any{"error": fmt.Sprintf("Clone failed: %v", err)}
 	}
 
-	// Cached only AFTER Clone validates containment (TKT-S2SFTG). Caching
-	// before meant a REJECTED traversal still left the escaping path in app
-	// state, where InitRelaProject would later MkdirAll it — so containment
-	// stopped the clone and the poisoned value walked around it.
+	// Cached only after Clone checked containment (TKT-S2SFTG).
 	d.mu.Lock()
-	d.lastCloneDir = targetDir
+	d.lastCloneDir = res.Dir
 	d.mu.Unlock()
 
-	// Scan for rela projects (directories containing a schema file)
-	projects := scanForRelaProjects(targetDir)
-
-	if len(projects) == 0 {
-		return map[string]any{
-			"status":    "no_projects",
-			"clone_dir": targetDir,
-		}
-	}
-
-	if len(projects) == 1 {
-		// Single project found - open it directly
-		if errMsg := d.LoadProject(projects[0]); errMsg != "" {
+	switch len(res.Projects) {
+	case 0:
+		return map[string]any{"status": "no_projects", "clone_dir": res.Dir}
+	case 1:
+		if errMsg := d.LoadProject(res.Projects[0]); errMsg != "" {
 			return map[string]any{"error": errMsg}
 		}
 		return map[string]any{"status": "opened"}
 	}
-
-	// Multiple projects found - return list for user to pick
-	// Convert to relative paths for display
-	relPaths := make([]string, len(projects))
-	for i, p := range projects {
-		rel, _ := filepath.Rel(targetDir, p)
+	relPaths := make([]string, len(res.Projects))
+	for i, p := range res.Projects {
+		rel, _ := filepath.Rel(res.Dir, p)
 		if rel == "." {
 			rel = "(root)"
 		}
 		relPaths[i] = rel
 	}
-
-	return map[string]any{
-		"status":    "multiple",
-		"projects":  relPaths,
-		"clone_dir": targetDir,
-	}
+	return map[string]any{"status": "multiple", "projects": relPaths, "clone_dir": res.Dir}
 	// coverage-ignore-end
 }
 
@@ -744,162 +587,86 @@ func (d *Desktop) InitRelaProject(subfolder string) string {
 		}
 	}
 
-	// Refuse if a schema already exists under EITHER name — writing a default
-	// one next to an operator's real (legacy-named) schema would leave the
-	// project loading the empty default, since discovery prefers the new name.
-	if existing, _, found := project.SchemaFileAt(projectDir, storage.NewSafeFS(storage.NewOsFS())); found {
-		return fmt.Sprintf("Directory is already a rela project (%s exists)", filepath.Base(existing))
+	if localdir.IsProject(projectDir) {
+		return "Directory is already a rela project"
 	}
-
-	// Create minimal schema.yaml
-	schemaPath := filepath.Join(projectDir, project.SchemaFile)
-	minimalSchema := `# Rela Project Configuration
-# See https://github.com/Sourcehaven-BV/rela for documentation
-
-entity_types: {}
-relation_types: {}
-`
-	if err := os.WriteFile(schemaPath, []byte(minimalSchema), 0o644); err != nil {
-		return fmt.Sprintf("Failed to create %s: %v", project.SchemaFile, err)
+	if err := localdir.InitProject(projectDir); err != nil {
+		return err.Error()
 	}
-
-	// Create entities directory
-	entitiesDir := filepath.Join(projectDir, "entities")
-	if err := os.MkdirAll(entitiesDir, 0o755); err != nil {
-		return fmt.Sprintf("Failed to create entities directory: %v", err)
-	}
-
 	return d.LoadProject(projectDir)
-}
-
-// scanForRelaProjects recursively finds directories containing a schema file.
-func scanForRelaProjects(root string) []string {
-	var projects []string
-	_ = filepath.Walk(root, func(path string, info os.FileInfo, walkErr error) error {
-		if walkErr != nil || info == nil {
-			return filepath.SkipDir
-		}
-		// Skip hidden directories and common non-project dirs
-		if info.IsDir() {
-			name := info.Name()
-			if strings.HasPrefix(name, ".") || name == "node_modules" || name == "vendor" {
-				return filepath.SkipDir
-			}
-			return nil
-		}
-		// Match the legacy name too, so pre-rename projects keep showing up in
-		// the picker. Only the new name appends when both are present,
-		// otherwise such a directory would be listed twice.
-		switch info.Name() {
-		case project.SchemaFile:
-			projects = append(projects, filepath.Dir(path))
-		case project.LegacySchemaFile:
-			dir := filepath.Dir(path)
-			if _, err := os.Stat(filepath.Join(dir, project.SchemaFile)); err != nil {
-				projects = append(projects, dir)
-			}
-		}
-		return nil
-	})
-	return projects
 }
 
 // StartGitHubAuth initiates the GitHub OAuth device flow.
 // Returns the user code and verification URL, or an error string.
 func (d *Desktop) StartGitHubAuth() map[string]string {
-	clientID := GitHubClientID
-	if clientID == "" {
-		clientID = os.Getenv("RELA_GITHUB_CLIENT_ID")
-	}
+	clientID := githubClientID()
 	if clientID == "" {
 		return map[string]string{"error": "GitHub OAuth not configured. Set RELA_GITHUB_CLIENT_ID environment variable."}
 	}
 
-	// coverage-ignore-start: os-fs-event: RequestDeviceCode makes a live HTTPS request to the hardcoded
-	// github.com/login/device/code endpoint (no
-	// injectable base URL); unreachable without real network
-	oauth := git.NewOAuth(git.OAuthConfig{ClientID: clientID})
-	resp, err := oauth.RequestDeviceCode(context.Background())
+	// coverage-ignore-start: os-fs-event: StartDeviceFlow makes a live HTTPS request to github.com;
+	// unreachable without real network
+	code, err := gitclone.StartDeviceFlow(context.Background(), clientID)
 	if err != nil {
 		return map[string]string{"error": fmt.Sprintf("Failed to start auth: %v", err)}
 	}
-
 	d.mu.Lock()
-	d.cloneAuth = &cloneAuthState{
-		deviceCode: resp.DeviceCode,
-		userCode:   resp.UserCode,
-		verifyURL:  resp.VerificationURI,
-		expiresIn:  resp.ExpiresIn,
-		interval:   resp.Interval,
-	}
+	d.cloneAuth = &code
 	d.mu.Unlock()
-
-	return map[string]string{
-		"user_code":        resp.UserCode,
-		"verification_url": resp.VerificationURI,
-	}
+	return map[string]string{"user_code": code.UserCode, "verification_url": code.VerificationURL}
 	// coverage-ignore-end
 }
 
-// CompleteGitHubAuth waits for the user to authorize and stores the token.
-// Returns empty string on success, error message on failure.
+// githubClientID is the OAuth app client ID: the build's, else
+// $RELA_GITHUB_CLIENT_ID.
+func githubClientID() string {
+	if GitHubClientID != "" {
+		return GitHubClientID
+	}
+	return os.Getenv("RELA_GITHUB_CLIENT_ID")
+}
+
+// CompleteGitHubAuth waits for the user to authorize and stores the token in
+// the keychain. Returns empty string on success, error message on failure.
 func (d *Desktop) CompleteGitHubAuth() string {
 	d.mu.RLock()
 	auth := d.cloneAuth
 	d.mu.RUnlock()
-
 	if auth == nil {
 		return "No auth in progress. Call StartGitHubAuth first."
 	}
 
-	// coverage-ignore-start: os-fs-event: WaitForAuthorization polls the hardcoded github.com/login/oauth/access_token
-	// endpoint (no injectable
-	// base URL) until the user authorizes; unreachable without real network and human interaction
-	clientID := GitHubClientID
-	if clientID == "" {
-		clientID = os.Getenv("RELA_GITHUB_CLIENT_ID")
-	}
-
-	oauth := git.NewOAuth(git.OAuthConfig{ClientID: clientID})
-
+	// coverage-ignore-start: os-fs-event: WaitDeviceFlow polls github.com until the user authorizes;
+	// unreachable without real network and human interaction
 	const authTimeout = 5 * time.Minute
 	ctx, cancel := context.WithTimeout(context.Background(), authTimeout)
 	defer cancel()
-
-	token, err := oauth.WaitForAuthorization(ctx, auth.deviceCode, auth.interval)
-	if err != nil {
-		if errors.Is(err, git.ErrAccessDenied) {
-			return "Authorization denied by user"
-		}
-		if errors.Is(err, git.ErrExpiredToken) {
-			return "Authorization expired. Please try again."
-		}
+	err := gitclone.WaitDeviceFlow(ctx, d.keychain, githubClientID(), *auth)
+	switch {
+	case errors.Is(err, gitclone.ErrAccessDenied):
+		return "Authorization denied by user"
+	case errors.Is(err, gitclone.ErrExpiredToken):
+		return "Authorization expired. Please try again."
+	case err != nil:
 		return fmt.Sprintf("Authorization failed: %v", err)
 	}
-
-	// Store token
-	d.prefs.GitHubToken = token.AccessToken
-	if err := d.prefs.Save(); err != nil {
-		slog.Warn("could not save token", "error", err)
-	}
-
 	d.mu.Lock()
 	d.cloneAuth = nil
 	d.mu.Unlock()
-
 	return ""
 	// coverage-ignore-end
 }
 
 // HasGitHubToken returns true if a GitHub token is stored.
 func (d *Desktop) HasGitHubToken() bool {
-	return d.prefs.GitHubToken != ""
+	return gitclone.HasToken(d.keychain)
 }
 
 // ClearGitHubToken removes the stored GitHub token.
 func (d *Desktop) ClearGitHubToken() {
-	d.prefs.GitHubToken = ""
-	_ = d.prefs.Save()
+	if err := gitclone.ClearToken(d.keychain); err != nil {
+		slog.Warn("could not remove the GitHub token", "error", err)
+	}
 }
 
 // ServeHTTP dispatches to the loaded app router or the welcome page.
@@ -1045,17 +812,6 @@ func (d *Desktop) refreshMenu() {
 	// coverage-ignore-end
 }
 
-// refuseRunAsEnv exits when RELA_RUN_AS is set: the desktop acts as the
-// desktop user, and the variable is for the local CLI only.
-//
-// coverage-ignore-func: exits the process; the check itself is principal.RefuseRunAsEnv, tested there
-func refuseRunAsEnv() {
-	if err := principal.RefuseRunAsEnv(os.LookupEnv); err != nil {
-		slog.Error("refusing to start", "error", err)
-		os.Exit(1)
-	}
-}
-
 // coverage-ignore-func: main function - entry point
 // coverage-ignore-start: main-or-wiring: process entry point — flag parsing, DI wiring, and wails.Run event loop;
 // exercised only at real
@@ -1067,13 +823,12 @@ func main() {
 	flag.Parse()
 
 	configureLogging(*verbose, *quiet)
-	refuseRunAsEnv()
-	// Host-level command settings (RELA_UNCONFINED_COMMANDS,
-	// RELA_SANDBOX_TRANSFORM_READ_PATHS, RELA_SANDBOX_SCAN_READ_PATHS), applied before any project builds its
-	// export/attachment runners. Without them a sandboxed converter sees only
-	// the system directories. Read from the environment, like the CLI; a desktop
-	// launched from a GUI gets them from the session environment.
-	cmdexec.ApplyHostEnv()
+	// Refuses RELA_RUN_AS and applies the host command settings before any
+	// project builds its export and attachment runners.
+	if err := relaapp.PrepareProcess(); err != nil {
+		slog.Error("refusing to start", "error", err)
+		os.Exit(1)
+	}
 
 	// Fail fast if the embedded SPA is missing (BUG-W144 class regression).
 	if err := dataentry.CheckEmbeddedSPA(); err != nil {
@@ -1090,12 +845,8 @@ func main() {
 
 	d := &Desktop{prefs: prefs, registry: newProjectRegistry(), notify: newNotifyHub()}
 	d.menu = &menuBar{d: d}
-	kc, err := newKeychainSecrets(osKeychain{})
-	if err != nil {
-		slog.Error("could not start", "error", err)
-		os.Exit(1)
-	}
-	d.keychain = kc
+	d.keychain = osKeychain{}
+	migrateGitHubToken(prefs, d.keychain)
 	downloads, err := newDownloads(Downloads{
 		handler: d,
 		baseCtx: func() context.Context { return d.ctx },
@@ -1232,219 +983,5 @@ func projectRootOf(path string) string {
 	return path
 }
 
-// isRelaProject checks if the directory looks like a rela project: it has a
-// schema file under either name, or a project database that may carry the
-// schema itself.
-func isRelaProject(dir string) bool {
-	_, _, found := project.SchemaFileAt(dir, storage.NewSafeFS(storage.NewOsFS()))
-	return found || hasProjectDatabase(dir) || isRelaDocument(dir)
-}
-
-// discoverProject returns the filesystem and project context for the
-// project rooted at projectDir.
-func discoverProject(projectDir string) (storage.FS, *project.Context, error) {
-	if isRelaDocument(projectDir) {
-		paths, err := documentContext(projectDir)
-		if err != nil {
-			return nil, nil, err
-		}
-		return storage.NewSafeFS(storage.NewOsFS()), paths, nil
-	}
-	absDir, err := filepath.Abs(projectDir)
-	if err != nil {
-		return nil, nil, err
-	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	projCtx, err := project.Discover(absDir, fs)
-	if err != nil {
-		return nil, nil, fmt.Errorf("discovering project: %w", err)
-	}
-	// The desktop app opens projects without going through appbuild.Discover,
-	// so it needs its own call for the notice to reach desktop-only operators.
-	project.WarnIfLegacySchema(projCtx)
-	return fs, projCtx, nil
-}
-
-// generateDataEntryConfig creates a minimal data-entry.yaml from the metamodel.
-// Builds a typed structure and marshals via yaml.v3 so every string value is
-// correctly escaped regardless of the characters a user's metamodel contains.
-func generateDataEntryConfig(appName string, meta *metamodel.Metamodel) string {
-	entityTypes := make([]string, 0, len(meta.Entities))
-	for name := range meta.Entities {
-		entityTypes = append(entityTypes, name)
-	}
-	slices.Sort(entityTypes)
-
-	forms := yaml.Node{Kind: yaml.MappingNode}
-	lists := yaml.Node{Kind: yaml.MappingNode}
-	navigation := yaml.Node{Kind: yaml.SequenceNode}
-
-	const maxColumns = 4
-	for _, typeName := range entityTypes {
-		entDef := meta.Entities[typeName]
-		formID := strings.ReplaceAll(typeName, "-", "_")
-		listID := formID + "s"
-
-		propNames := make([]string, 0, len(entDef.Properties))
-		for name := range entDef.Properties {
-			propNames = append(propNames, name)
-		}
-		slices.Sort(propNames)
-
-		// No generated field/column labels: a label is authored, never derived
-		// (DEC-6C1NAA). Emitting titleCase(property) here would bake an English
-		// orthographic guess into every new project's config. An unlabelled
-		// field renders its raw property name until the user writes a label in
-		// their own language. Titles and nav DO get a label because entDef.Label
-		// is a required, user-authored metamodel field — not a derivation. The
-		// loader enforces that it is set, but this generator can also be handed
-		// an in-memory metamodel, so fall back to the raw type name rather than
-		// emitting an empty title (or a bare "s" for the plural).
-		typeLabel := entDef.Label
-		if typeLabel == "" {
-			typeLabel = typeName
-		}
-		typeLabelPlural := entDef.LabelPlural
-		if typeLabelPlural == "" {
-			typeLabelPlural = typeLabel + "s"
-		}
-
-		fields := make([]map[string]string, 0, len(propNames))
-		for _, propName := range propNames {
-			fields = append(fields, map[string]string{"property": propName})
-		}
-		appendMapEntry(&forms, formID, map[string]any{
-			"entity_type": typeName,
-			"title":       typeLabel,
-			"fields":      fields,
-		})
-
-		columns := make([]map[string]string, 0, maxColumns)
-		for i, propName := range propNames {
-			if i >= maxColumns {
-				break
-			}
-			columns = append(columns, map[string]string{"property": propName})
-		}
-		appendMapEntry(&lists, listID, map[string]any{
-			"entity_type": typeName,
-			"title":       typeLabelPlural,
-			"columns":     columns,
-			"create_form": formID,
-			"edit_form":   formID,
-		})
-
-		navItem := yaml.Node{Kind: yaml.MappingNode}
-		appendMapEntry(&navItem, "label", typeLabelPlural)
-		appendMapEntry(&navItem, "list", listID)
-		navigation.Content = append(navigation.Content, &navItem)
-	}
-
-	root := yaml.Node{Kind: yaml.MappingNode}
-	appendMapEntry(&root, "version", "1")
-	appendMapEntry(&root, "app", map[string]any{
-		"name":        appName,
-		"description": "Generated data entry configuration",
-	})
-	root.Content = append(root.Content,
-		&yaml.Node{Kind: yaml.ScalarNode, Value: "forms"}, &forms,
-		&yaml.Node{Kind: yaml.ScalarNode, Value: "lists"}, &lists,
-		&yaml.Node{Kind: yaml.ScalarNode, Value: "navigation"}, &navigation,
-	)
-
-	out, err := yaml.Marshal(&root)
-	if err != nil {
-		// coverage-ignore-start: defensive: yaml.Marshal cannot fail on this locally-built node graph of
-		// scalar/mapping/sequence nodes
-		// yaml.Marshal on a manually-built node graph shouldn't fail; surface
-		// as a comment so the generated file is still valid YAML.
-		return fmt.Sprintf("# failed to generate config: %v\n", err)
-		// coverage-ignore-end
-	}
-	return string(out)
-}
-
-// appendMapEntry adds a key/value pair to a yaml MappingNode. Value may be any
-// Go value yaml.Marshal accepts (string, map, slice, etc.) or a pre-built
-// *yaml.Node.
-func appendMapEntry(m *yaml.Node, key string, value any) {
-	keyNode := &yaml.Node{Kind: yaml.ScalarNode, Value: key}
-	var valNode *yaml.Node
-	if n, ok := value.(*yaml.Node); ok {
-		valNode = n
-	} else {
-		valNode = &yaml.Node{}
-		_ = valNode.Encode(value)
-	}
-	m.Content = append(m.Content, keyNode, valNode)
-}
-
-// desktopPrincipalResolver attributes every request to the logged-in OS user,
-// so the audit log names who made an edit.
-//
-// The server's default stamps "unknown", which is right for a web server
-// whose process owner is not its users, but here the process owner IS the
-// only user. $RELA_DATAENTRY_USER still wins.
-func desktopPrincipalResolver() httpapi.PrincipalResolver {
-	return httpapi.ChainResolvers(
-		httpapi.EnvPrincipalResolver(),
-		func(*http.Request) principal.Principal {
-			return principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
-		},
-	)
-}
-
-// newDesktopApp builds the data-entry app for svc, wired for the desktop.
-func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Services) (*httpapi.App, error) {
-	fieldResolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
-	if err != nil {
-		return nil, err
-	}
-	app, err := httpapi.NewApp(
-		fsys, projCtx, svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
-		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		fieldResolver,
-		svc.Audit(),
-		svc.State(),
-		// Wails asset server, no network listener: the server host IS the
-		// user's machine, so commands run ungated like any local desktop app.
-		httpapi.UngatedCommandAuthorizer(),
-		appbuild.CompiledWorlds(svc),
-	)
-	if err != nil {
-		return nil, err
-	}
-	if err := dataentrywire.Services(app, svc); err != nil {
-		return nil, err
-	}
-	app.SetPrincipalResolver(desktopPrincipalResolver())
-	return app, nil
-}
-
-// startBackground starts svc's scheduler, lease watcher, realtime worker,
-// flow worker and channel hint follower.
-// All stop with ctx; the returned channel closes once all have, and is
-// awaited before svc closes.
-//
-// cards computes the dashboard card figures of capture tasks, from the app
-// built over the same svc.
-func startBackground(
-	ctx context.Context, svc *appbuild.Services, bind func(context.Context) (context.Context, error),
-	cards scheduler.CardEvaluator,
-) <-chan struct{} {
-	sched := scheduler.StartBackground(ctx, svc.Scheduler(), bind, slog.Default(), scheduler.WithCards(cards))
-	leases := appbuild.WatchLeases(ctx, svc)
-	worker := appbuild.RunRealtimeWorker(ctx, svc)
-	flows := appbuild.RunFlowWorker(ctx, svc)
-	follower := appbuild.FollowChannels(ctx, svc)
-	done := make(chan struct{})
-	go func() {
-		defer close(done)
-		<-sched
-		<-leases
-		<-worker
-		<-flows
-		<-follower
-	}()
-	return done
-}
+// isRelaProject checks if path is a rela project folder or document.
+func isRelaProject(path string) bool { return localdir.IsProject(path) }

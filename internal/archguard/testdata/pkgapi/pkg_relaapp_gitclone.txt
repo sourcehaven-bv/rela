@@ -1,0 +1,18 @@
+package github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone
+
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ClearToken(kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain) error
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Clone(ctx context.Context, kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain, opts github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Options) (github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Result, error)
+type github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.DeviceCode struct{UserCode string; VerificationURL string; deviceCode string; interval int}
+var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrAccessDenied error
+var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrExpiredToken error
+var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrKeychainNotFound error
+var github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ErrNoKeychain error
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.HasToken(kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain) bool
+type github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain interface{Delete(service string, user string) error; Get(service string, user string) (string, error); Set(service string, user string, secret string) error}
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.MigrateToken(kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain, token string) error
+type github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Options struct{URL string; BaseDir string}
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.RepoName(url string) string
+type github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Result struct{Dir string; Projects []string}
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.StartDeviceFlow(ctx context.Context, clientID string) (github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.DeviceCode, error)
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.ValidURL(url string) bool
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.WaitDeviceFlow(ctx context.Context, kc github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.Keychain, clientID string, code github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone.DeviceCode) error

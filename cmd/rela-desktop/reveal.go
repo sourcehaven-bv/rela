@@ -9,7 +9,7 @@ import (
 	"os/exec"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 // revealTimeout bounds the call to open(1), which returns as soon as Finder
@@ -38,7 +38,7 @@ func revealInFinder(path string) error {
 	ctx, cancel := context.WithTimeout(context.Background(), revealTimeout)
 	defer cancel()
 	cmd := exec.CommandContext(ctx, "/usr/bin/open", revealArgs(path)...)
-	cmd.Env = cmdexec.Environ()
+	cmd.Env = relaapp.CommandEnv()
 	out, err := cmd.CombinedOutput()
 	if err != nil && len(out) > 0 {
 		return errors.New(string(out))

@@ -205,3 +205,7 @@ func servableCustomName(name string) bool {
 	}
 	return true
 }
+
+// SchemaSummaryOf is the [uihost.SchemaSummary] of meta, for a host that
+// shows the schema before the app is built.
+func SchemaSummaryOf(meta *metamodel.Metamodel) uihost.SchemaSummary { return schemaSummary(meta) }

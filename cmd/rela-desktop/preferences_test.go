@@ -301,3 +301,46 @@ func TestWindowStateAbsentFromOlderFile(t *testing.T) {
 		t.Error("absent window state should not be valid")
 	}
 }
+
+// The preferences file is readable by the user only, also when an older
+// version wrote it world-readable.
+func TestPreferencesFileMode(t *testing.T) {
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(home, ".config"))
+	path, err := preferencesPath()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	writePrefsFile(t, path, &Preferences{})
+	if err = os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+
+	prefs, err := loadPreferences()
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertMode(t, path)
+	if err := os.Chmod(path, 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := prefs.Save(); err != nil {
+		t.Fatal(err)
+	}
+	assertMode(t, path)
+}
+
+func assertMode(t *testing.T, path string) {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := info.Mode().Perm(); got != prefsFileMode {
+		t.Errorf("mode = %o, want %o", got, prefsFileMode)
+	}
+}

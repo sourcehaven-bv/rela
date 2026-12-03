@@ -1,0 +1,6 @@
+package github.com/Sourcehaven-BV/rela/pkg/relaapp/document
+
+var github.com/Sourcehaven-BV/rela/pkg/relaapp/document.ErrInUse error
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.IsDocument(path string) bool
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Name(path string) string
+func github.com/Sourcehaven-BV/rela/pkg/relaapp/document.Supported() bool
