@@ -1,4 +1,4 @@
-package main
+package localbackend
 
 import (
 	"context"
@@ -17,26 +17,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
-
-// newProject writes a project that is set up, or not, and returns its root.
-func newProject(t *testing.T, setUp bool) string {
-	t.Helper()
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	if setUp {
-		writeTestFile(t, root, "data-entry.yaml", testDataEntry)
-	}
-	return root
-}
-
-func openLocal(t *testing.T, root string, opts ...relaapp.LocalOption) *relaapp.LocalProject {
-	t.Helper()
-	require.NoError(t, relaapp.PrepareProcess())
-	l, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, root, opts...)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = l.Close() })
-	return l
-}
 
 type stubUI struct{}
 

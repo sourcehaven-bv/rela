@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
@@ -187,7 +188,7 @@ quick_entry:
   shortcut: CmdOrCtrl+Shift+K
 `)
 	require.NoError(t, relaapp.PrepareProcess())
-	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, root)
+	lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, root)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = lp.Close() })
 	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.QuickEntrySection()))

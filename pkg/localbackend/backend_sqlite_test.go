@@ -1,6 +1,6 @@
 //go:build sqlite
 
-package main
+package localbackend
 
 import (
 	"context"
@@ -65,28 +65,28 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	p, err := openBackend(root, nil)
 	require.NoError(t, err)
 	require.False(t, p.NeedsSetup(), "data-entry.yaml comes from the database")
-	_, err = exportConfigOp(context.Background(), root, t.TempDir())
+	_, err = ExportConfig(context.Background(), root, t.TempDir())
 	require.ErrorIs(t, err, localproject.ErrInUse, "the open project holds the database")
 	require.NoError(t, p.Close())
 
 	ctx := context.Background()
-	summary, err := importDataOp(ctx, root, src)
+	summary, err := ImportData(ctx, root, src)
 	require.NoError(t, err)
 	assert.Contains(t, summary, "1 entities")
 
 	out := t.TempDir()
-	_, err = exportConfigOp(ctx, root, out)
+	_, err = ExportConfig(ctx, root, out)
 	require.NoError(t, err)
-	_, err = exportDataOp(ctx, root, out)
+	_, err = ExportData(ctx, root, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
 	assert.FileExists(t, filepath.Join(out, "data-entry.yaml"))
 	assert.FileExists(t, filepath.Join(out, "entities", "docs", "DOC-1.md"))
 
-	_, err = exportConfigOp(ctx, root, out)
+	_, err = ExportConfig(ctx, root, out)
 	require.Error(t, err, "exporting over existing files is refused")
 
-	_, err = importConfigOp(ctx, root, out)
+	_, err = ImportConfig(ctx, root, out)
 	require.NoError(t, err)
 	openTest(t, root)
 }
@@ -127,7 +127,7 @@ func TestNewDocumentFromTemplate(t *testing.T) {
 	dir := t.TempDir()
 	writeTestFile(t, dir, "schema.yaml", "not: [a schema")
 	dest := filepath.Join(dir, "Budget.rela")
-	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
+	require.NoError(t, NewDocument(context.Background(), tmpl, dest))
 	require.True(t, localproject.IsDocument(dest))
 	require.NoError(t, os.RemoveAll(tmpl))
 
@@ -141,11 +141,11 @@ func TestNewDocumentFromTemplate(t *testing.T) {
 	require.NoError(t, p.Close())
 
 	out := t.TempDir()
-	_, err = exportConfigOp(context.Background(), dest, out)
+	_, err = ExportConfig(context.Background(), dest, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
 
-	err = newDocumentFromTemplate(context.Background(), out, dest)
+	err = NewDocument(context.Background(), out, dest)
 	require.ErrorContains(t, err, "already exists")
 }
 
@@ -156,14 +156,14 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	noSchema := t.TempDir()
 	writeTestFile(t, noSchema, "data-entry.yaml", testDataEntry)
 	dest := filepath.Join(dir, "A.rela")
-	require.ErrorContains(t, newDocumentFromTemplate(context.Background(), noSchema, dest), "no schema.yaml")
+	require.ErrorContains(t, NewDocument(context.Background(), noSchema, dest), "no schema.yaml")
 	assert.NoFileExists(t, dest)
 
 	badData := t.TempDir()
 	writeTestFile(t, badData, "schema.yaml", testSchema)
 	writeTestFile(t, badData, "entities/docs/DOC-1.md", "---\nid: [DOC-1\n---\n")
 	dest = filepath.Join(dir, "B.rela")
-	require.Error(t, newDocumentFromTemplate(context.Background(), badData, dest))
+	require.Error(t, NewDocument(context.Background(), badData, dest))
 	assert.NoFileExists(t, dest, "a failed creation leaves no half-made document")
 }
 
@@ -175,7 +175,7 @@ func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	writeTestFile(t, tmpl, "schema.yaml", testSchema)
 	dir := t.TempDir()
 	dest := filepath.Join(dir, "Notes.rela")
-	require.NoError(t, newDocumentFromTemplate(context.Background(), tmpl, dest))
+	require.NoError(t, NewDocument(context.Background(), tmpl, dest))
 
 	p, err := openBackend(dest, nil)
 	require.NoError(t, err)

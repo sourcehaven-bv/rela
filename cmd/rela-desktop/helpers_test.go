@@ -4,9 +4,9 @@ import (
 	"context"
 	"os"
 	"path/filepath"
-	"sync"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
@@ -19,7 +19,7 @@ func openTestProject(t *testing.T) *relaapp.LocalProject {
 	if err := relaapp.PrepareProcess(); err != nil {
 		t.Fatal(err)
 	}
-	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, root)
+	lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, root)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -41,39 +41,4 @@ func writeTestFile(t *testing.T, root, rel, content string) {
 	if err := os.WriteFile(path, []byte(content), 0o600); err != nil {
 		t.Fatal(err)
 	}
-}
-
-// fakeKeychain is an in-memory keychain.
-type fakeKeychain struct {
-	mu    sync.Mutex
-	items map[string]string
-}
-
-func newFakeKeychain() *fakeKeychain { return &fakeKeychain{items: map[string]string{}} }
-
-func (f *fakeKeychain) Get(service, user string) (string, error) {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	v, ok := f.items[service+"|"+user]
-	if !ok {
-		return "", relaapp.ErrKeychainNotFound
-	}
-	return v, nil
-}
-
-func (f *fakeKeychain) Set(service, user, secret string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	f.items[service+"|"+user] = secret
-	return nil
-}
-
-func (f *fakeKeychain) Delete(service, user string) error {
-	f.mu.Lock()
-	defer f.mu.Unlock()
-	if _, ok := f.items[service+"|"+user]; !ok {
-		return relaapp.ErrKeychainNotFound
-	}
-	delete(f.items, service+"|"+user)
-	return nil
 }

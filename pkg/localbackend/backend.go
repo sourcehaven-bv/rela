@@ -1,4 +1,9 @@
-package main
+// Package localbackend is the desktop's composition root for a project: it
+// builds the services and the data-entry app that pkg/relaapp runs, over the
+// service-free parts in internal/localproject. It serves one local user with
+// no read ACL and ungated commands, so only a desktop host may use it; a
+// network server must never open a project this way.
+package localbackend
 
 import (
 	"bytes"
@@ -37,32 +42,28 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// The desktop's composition root for a project: it builds the services and
-// the data-entry app that pkg/relaapp runs, over the service-free parts in
-// internal/localproject.
-
 // desktopAudit is the audit sink of every project the desktop opens: none.
 // The audit log answers "who changed what" for the operators of a shared
 // server; on the desktop there is one user, and the version history in the
 // database already answers it. The CLI and rela-server keep their sinks.
 var desktopAudit audit.Audit = audit.Nop{}
 
-// LocalOpener is the [relaapp.Opener] of the desktop.
-type LocalOpener struct{}
+// Opener is the [relaapp.Opener] of the desktop.
+type Opener struct{}
 
-var _ relaapp.Opener = LocalOpener{}
+var _ relaapp.Opener = Opener{}
 
 // Open opens the project at path, a canonical folder or .rela document.
 //
 // Nil: kc is accepted; secrets are then read from .rela only and the
 // project has no settings.
-func (LocalOpener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
+func (Opener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
 	return openBackend(path, kc)
 }
 
-// LocalBackend is one opened project: its services, and its data-entry
+// backend is one opened project: its services, and its data-entry
 // app unless the project still needs a data-entry.yaml.
-type LocalBackend struct {
+type backend struct {
 	opened  string
 	fsys    storage.FS
 	paths   *project.Context
@@ -72,7 +73,7 @@ type LocalBackend struct {
 }
 
 // openBackend opens the project at path with kc holding its secrets.
-func openBackend(path string, kc keychainhost.Keychain) (*LocalBackend, error) {
+func openBackend(path string, kc keychainhost.Keychain) (*backend, error) {
 	if path == "" {
 		return nil, errors.New("open project: empty path")
 	}
@@ -95,7 +96,7 @@ func openBackend(path string, kc keychainhost.Keychain) (*LocalBackend, error) {
 	if err != nil {
 		return nil, localproject.InUse(err)
 	}
-	p := &LocalBackend{opened: path, fsys: fsys, paths: paths, svc: svc, secrets: secrets}
+	p := &backend{opened: path, fsys: fsys, paths: paths, svc: svc, secrets: secrets}
 	if err := p.build(); err != nil {
 		_ = svc.Close()
 		return nil, err
@@ -134,7 +135,7 @@ func keychainTokens(host appbuild.HostConfig) (tokenstore.Store, error) {
 // build checks the backend and builds the app, unless data-entry.yaml is
 // missing. data-entry.yaml is read through the project's loader, not looked
 // up on disk: a project may carry it in its database.
-func (p *LocalBackend) build() error {
+func (p *backend) build() error {
 	if err := appbuild.RequireSyncBackend(p.svc); err != nil {
 		return err
 	}
@@ -153,15 +154,15 @@ func (p *LocalBackend) build() error {
 	return nil
 }
 
-func (p *LocalBackend) NeedsSetup() bool { return p.app == nil }
+func (p *backend) NeedsSetup() bool { return p.app == nil }
 
-func (p *LocalBackend) Root() string { return p.paths.Root }
+func (p *backend) Root() string { return p.paths.Root }
 
-func (p *LocalBackend) Opened() string { return p.opened }
+func (p *backend) Opened() string { return p.opened }
 
 // Name is a document's file name, else the app name from data-entry.yaml,
 // else the folder name.
-func (p *LocalBackend) Name() string {
+func (p *backend) Name() string {
 	switch {
 	case p.paths.DatabaseFile != "":
 		return localproject.DocumentName(p.paths.DatabaseFile)
@@ -171,16 +172,16 @@ func (p *LocalBackend) Name() string {
 	return filepath.Base(p.paths.Root)
 }
 
-func (p *LocalBackend) Schema() uihost.SchemaSummary { return httpapi.SchemaSummaryOf(p.svc.Meta()) }
+func (p *backend) Schema() uihost.SchemaSummary { return httpapi.SchemaSummaryOf(p.svc.Meta()) }
 
-func (p *LocalBackend) UIConfig() *uiconf.Config {
+func (p *backend) UIConfig() *uiconf.Config {
 	if p.app == nil {
 		return nil
 	}
 	return p.app.Cfg()
 }
 
-func (p *LocalBackend) Spaces(ctx context.Context) []relaapp.Space {
+func (p *backend) Spaces(ctx context.Context) []relaapp.Space {
 	in := localproject.Spaces(ctx, p.svc.ProjectFiles())
 	out := make([]relaapp.Space, len(in))
 	for i, s := range in {
@@ -189,15 +190,15 @@ func (p *LocalBackend) Spaces(ctx context.Context) []relaapp.Space {
 	return out
 }
 
-func (p *LocalBackend) Handler(ui uihost.Builder) http.Handler {
+func (p *backend) Handler(ui uihost.Builder) http.Handler {
 	return p.app.NewRouter(httpapi.WithUI(ui))
 }
 
-func (p *LocalBackend) Close() error { return p.svc.Close() }
+func (p *backend) Close() error { return p.svc.Close() }
 
 // WriteSetup closes the project and writes a data-entry.yaml generated from
 // its schema: inside the document, or into the project root.
-func (p *LocalBackend) WriteSetup(ctx context.Context, appName string) error {
+func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	config := []byte(localproject.GenerateDataEntryConfig(appName, p.svc.Meta()))
 	if err := p.svc.Close(); err != nil {
 		return err
@@ -211,7 +212,7 @@ func (p *LocalBackend) WriteSetup(ctx context.Context, appName string) error {
 // StartBackground starts the scheduler, lease watcher, realtime worker,
 // flow worker and channel hint follower. All stop with ctx; the returned
 // channel closes once all have, and is awaited before the services close.
-func (p *LocalBackend) StartBackground(ctx context.Context) (<-chan struct{}, error) {
+func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) {
 	bind, err := appbuild.IdentityBinder(p.svc)
 	if err != nil {
 		return nil, err
@@ -226,7 +227,7 @@ func (p *LocalBackend) StartBackground(ctx context.Context) (<-chan struct{}, er
 // RunNotifier evaluates desktop.yaml for the project until ctx ends. It
 // reads entities as the desktop principal through the visibility gate, so
 // a row that principal may not read gives no notice and no badge.
-func (p *LocalBackend) RunNotifier(ctx context.Context, notify func(relaapp.Notice), badge func(int)) error {
+func (p *backend) RunNotifier(ctx context.Context, notify func(relaapp.Notice), badge func(int)) error {
 	bind, err := appbuild.IdentityBinder(p.svc)
 	if err != nil {
 		return err
@@ -257,7 +258,7 @@ func (p *LocalBackend) RunNotifier(ctx context.Context, notify func(relaapp.Noti
 }
 
 // Settings returns the settings of the project.
-func (p *LocalBackend) Settings(ctx context.Context) (relaapp.SettingsBackend, error) {
+func (p *backend) Settings(ctx context.Context) (relaapp.SettingsBackend, error) {
 	if p.secrets == nil {
 		return nil, keychainhost.ErrNoKeychain
 	}
@@ -270,13 +271,13 @@ func (p *LocalBackend) Settings(ctx context.Context) (relaapp.SettingsBackend, e
 	if err != nil {
 		return nil, err
 	}
-	return LocalSettings{s}, nil
+	return settings{s}, nil
 }
 
-// LocalSettings is [keychainhost.Settings] as a [relaapp.SettingsBackend].
-type LocalSettings struct{ *keychainhost.Settings }
+// settings is [keychainhost.Settings] as a [relaapp.SettingsBackend].
+type settings struct{ *keychainhost.Settings }
 
-func (s LocalSettings) Connections(ctx context.Context) (conns []relaapp.Connection, reason string) {
+func (s settings) Connections(ctx context.Context) (conns []relaapp.Connection, reason string) {
 	rows, msg := s.Settings.Connections(ctx)
 	out := make([]relaapp.Connection, len(rows))
 	for i, c := range rows {

@@ -25,6 +25,7 @@ import (
 	"github.com/wailsapp/wails/v3/pkg/events"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp/gitclone"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp/localdir"
@@ -365,7 +366,7 @@ func (d *Desktop) loadProject(dir string, keepExisting bool) string {
 	if !keepExisting {
 		d.releaseLoadedProject()
 	}
-	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
+	lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, dir, d.openOptions()...)
 	if err != nil {
 		return d.failLoad(err)
 	}
@@ -452,7 +453,7 @@ func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	if dir == "" {
 		return "No project pending setup"
 	}
-	lp, err := relaapp.OpenLocal(context.Background(), LocalOpener{}, dir, d.openOptions()...)
+	lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, dir, d.openOptions()...)
 	if err != nil {
 		return fmt.Sprintf("Failed to write config: %v", err)
 	}
