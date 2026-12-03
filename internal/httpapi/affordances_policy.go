@@ -31,7 +31,7 @@ func (p *policyResolver) PrimeTraversals(ctx context.Context, rows []*entityPkg.
 
 // PrimeTransitions implements [transitionPrimer].
 func (p *policyResolver) PrimeTransitions(ctx context.Context, rows []*entityPkg.Entity) context.Context {
-	return p.inner.PrimeTransitions(ctx, rows)
+	return affordances.PrimeTransitions(ctx, p.inner, rows)
 }
 
 // PrimeFlowRuns implements [flowRunPrimer].

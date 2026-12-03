@@ -948,7 +948,7 @@ func (r *PolicyResolver) applyRelationVisible(
 //
 // Returns an empty map when no machines are wired, e is nil, or e's type has no
 // state-machine property. A list path calls it per row only on a ctx from
-// [PolicyResolver.PrimeTransitions], so the page costs no query per row.
+// [PrimeTransitions], so the page costs no query per row.
 func (r *PolicyResolver) TransitionVerdicts(
 	ctx context.Context, e *entity.Entity,
 ) map[string][]transitions.TransitionVerdict {
@@ -980,7 +980,10 @@ func (r *PolicyResolver) TransitionVerdicts(
 // rows' types for a whole page, so [PolicyResolver.TransitionVerdicts] on the
 // returned ctx makes no store query per row. Without machines it returns ctx
 // unchanged.
-func (r *PolicyResolver) PrimeTransitions(ctx context.Context, rows []*entity.Entity) context.Context {
+//
+// A function rather than a method: [PolicyResolver] is at its plimsoll
+// method load line.
+func PrimeTransitions(ctx context.Context, r *PolicyResolver, rows []*entity.Entity) context.Context {
 	if r.machines == nil {
 		return ctx
 	}
