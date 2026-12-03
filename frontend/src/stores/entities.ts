@@ -183,22 +183,9 @@ export const useEntitiesStore = defineStore('entities', () => {
         timestamp: Date.now(),
       })
 
-      // Also cache individual entities, under THIS request's world. A list
-      // read under `?world=published` returns published faces, so filing them
-      // under the default-world key would hand a later default-world
-      // fetchEntity the published body — a cache poisoning with a wider blast
-      // radius than the detail path, because merely visiting a list is enough
-      // to trigger it.
-      //
-      // A row is also a PARTIAL entity: the list shape omits _fields,
-      // _relations, _redacted and _attachments (see the v1.Entity subset in
-      // pkg/apiwire). That was true before worlds and is unchanged here.
-      for (const entity of response.data) {
-        cache.value.set(cacheKey(type, entity.id, params?.world), {
-          entity,
-          timestamp: Date.now(),
-        })
-      }
+      // Rows are not filed in the per-entity cache: a row is a partial entity
+      // (no body, edges or content token), and a form opened from it could
+      // save over the stored body unguarded (BUG-70P4Y27).
 
       return { data: response.data, meta: response.meta, included: response.included, _actions: response._actions }
     } finally {

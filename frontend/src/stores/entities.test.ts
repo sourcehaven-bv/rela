@@ -120,6 +120,22 @@ describe('Entities Store', () => {
   })
 
   describe('fetchList', () => {
+    it('does not let fetchEntity serve a listed row (BUG-70P4Y27)', async () => {
+      const row = { id: 'TKT-001', type: 'ticket', properties: { title: 'Row' }, relations: {} }
+      const full = { ...row, content: 'stored body', _versions: { properties: {}, content: 'c1' } }
+      vi.mocked(entitiesApi.listEntities).mockResolvedValue({
+        data: [row],
+        meta: { total: 1, page: 1, per_page: 20, has_more: false },
+      })
+      vi.mocked(entitiesApi.getEntity).mockResolvedValue(full as Entity)
+
+      await store.fetchList('ticket')
+      const entity = await store.fetchEntity('ticket', 'TKT-001')
+
+      expect(entity.content).toBe(full.content)
+      expect(entitiesApi.getEntity).toHaveBeenCalledTimes(1)
+    })
+
     const mockResponse = {
       data: [
         { id: 'TKT-001', type: 'ticket', properties: { title: 'First' }, relations: {} },
@@ -128,7 +144,7 @@ describe('Entities Store', () => {
       meta: { total: 2, page: 1, per_page: 20, has_more: false },
     }
 
-    it('fetches list and caches entities', async () => {
+    it('fetches list without filing rows as entities', async () => {
       vi.mocked(entitiesApi.listEntities).mockResolvedValue(mockResponse)
 
       const result = await store.fetchList('ticket')
@@ -138,9 +154,9 @@ describe('Entities Store', () => {
       expect(result.data).toHaveLength(2)
       expect(result.meta.total).toBe(2)
 
-      // Individual entities should be cached
-      expect(store.getCached('ticket', 'TKT-001')).toBeDefined()
-      expect(store.getCached('ticket', 'TKT-002')).toBeDefined()
+      // A row is partial, so it is not filed as an entity (BUG-70P4Y27).
+      expect(store.getCached('ticket', 'TKT-001')).toBeUndefined()
+      expect(store.getCached('ticket', 'TKT-002')).toBeUndefined()
     })
 
     it('uses list cache on subsequent requests', async () => {
@@ -182,8 +198,7 @@ describe('Entities Store', () => {
       expect(vi.mocked(entitiesApi.listAllEntities).mock.calls[0][0]).toBe('ticket')
       expect(entitiesApi.listEntities).not.toHaveBeenCalled()
       expect(result.data).toHaveLength(2)
-      // Rows are cached individually on this path too, same as fetchList.
-      expect(store.getCached('ticket', 'TKT-001')).toBeDefined()
+      expect(store.getCached('ticket', 'TKT-001')).toBeUndefined()
     })
 
     it('does not serve a single-page cache entry to an all-pages caller', async () => {
@@ -308,12 +323,9 @@ describe('Entities Store', () => {
 
   describe('invalidateAll', () => {
     it('clears all caches', async () => {
-      vi.mocked(entitiesApi.listEntities).mockResolvedValue({
-        data: [{ id: 'TKT-001', type: 'ticket', properties: {}, relations: {} }],
-        meta: { total: 1, page: 1, per_page: 20, has_more: false },
-      })
+      vi.mocked(entitiesApi.getEntity).mockResolvedValue({ id: 'TKT-001', type: 'ticket', properties: {}, relations: {} })
 
-      await store.fetchList('ticket')
+      await store.fetchEntity('ticket', 'TKT-001')
       expect(store.getCached('ticket', 'TKT-001')).toBeDefined()
 
       store.invalidateAll()
@@ -497,39 +509,6 @@ describe('Entities Store', () => {
       expect(entitiesApi.getEntity).toHaveBeenLastCalledWith('policy', 'POL-1', {
         include: '*',
       })
-    })
-
-    // Hazard 2, the widest blast radius: merely LISTING a world poisons the
-    // per-entity cache. Mutation: drop the `params?.world` argument in
-    // fetchList's row-caching loop — the default-world fetchEntity then hits
-    // the published row and returns the published title without any network
-    // call, so both assertions die.
-    it('does not let a world-scoped list poison the default-world cache', async () => {
-      vi.mocked(entitiesApi.listEntities).mockResolvedValue({
-        data: [publishedFace],
-        meta: { total: 1, page: 1, per_page: 20, has_more: false },
-      })
-      vi.mocked(entitiesApi.getEntity).mockResolvedValue(draftFace)
-
-      await store.fetchList('policy', { world: 'published' })
-      const entity = await store.fetchEntity('policy', 'POL-1')
-
-      expect(entity.properties.title).toBe('Access Control (DRAFT)')
-      expect(entitiesApi.getEntity).toHaveBeenCalledTimes(1)
-    })
-
-    // The positive half of the same seam: a world-scoped list SHOULD prime the
-    // cache for its own world, or it has merely been disabled.
-    it('primes the per-world cache from a world-scoped list', async () => {
-      vi.mocked(entitiesApi.listEntities).mockResolvedValue({
-        data: [publishedFace],
-        meta: { total: 1, page: 1, per_page: 20, has_more: false },
-      })
-
-      await store.fetchList('policy', { world: 'published' })
-
-      expect(store.getCached('policy', 'POL-1', 'published')).toBeDefined()
-      expect(store.getCached('policy', 'POL-1')).toBeUndefined()
     })
 
     // A write updates the DEFAULT face (the API refuses ?world= on writes),
