@@ -41,5 +41,5 @@ wrote a version for the relation.
 
 ## Fix
 
-Read the lineage ids of the incident relations inside the delete transaction,
-before the store delete, and pass them to the version capture.
+Read the lineage ids of the incident relations before the delete transaction
+opens, and pass them to the version capture.
