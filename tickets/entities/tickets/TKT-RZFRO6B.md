@@ -6,7 +6,8 @@ kind: enhancement
 priority: high
 effort: l
 started: "2026-12-03"
-status: review
+completed: "2026-12-03"
+status: done
 ---
 
 ## Description
