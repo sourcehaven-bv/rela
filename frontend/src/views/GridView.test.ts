@@ -145,6 +145,17 @@ describe('GridView conflicts', () => {
     expect((mondayCell(wrapper).element as HTMLInputElement).value).toBe('6')
   })
 
+  it('still saves nothing on blur after a failed Enter', async () => {
+    const wrapper = await conflicted()
+    await mondayCell(wrapper).setValue('abc')
+    await mondayCell(wrapper).trigger('keydown', { key: 'Enter' })
+    await flushPromises()
+    await mondayCell(wrapper).setValue('7')
+    await mondayCell(wrapper).trigger('blur')
+    await flushPromises()
+    expect(api.updateRecord).toHaveBeenCalledTimes(1)
+  })
+
   it('takes the other value on Escape', async () => {
     const wrapper = await conflicted()
     await mondayCell(wrapper).trigger('keydown', { key: 'Escape' })
