@@ -22,13 +22,13 @@ type liveBridge struct {
 	hub   *server.Hub
 }
 
-var errSubsChanged = errors.New("halyardui: the page's live subscriptions changed")
+var errSubsChanged = fmt.Errorf("%w: the page's live subscriptions changed", server.ErrReload)
 
 // run watches subs until ctx ends. Each round rebuilds the page with the
 // round's context, parks it in s and wakes the stream, which then diffs it
 // against the page it sent. started gets nil after the first round, or the
 // error of a watch that ends before it. A watch that ends with an error
-// parks it, so the stream sends a reload frame.
+// parks it, so the stream sends a reload frame; see watchEnded.
 func (b liveBridge) run(ctx context.Context, s *slot, subs []uihost.LiveSub,
 	build func(context.Context) (pages.Built, error), started chan<- error) {
 	first := true
@@ -52,9 +52,19 @@ func (b liveBridge) run(ctx context.Context, s *slot, subs []uihost.LiveSub,
 		return
 	}
 	if err != nil {
-		s.park(nil, fmt.Errorf("halyardui: live watch ended: %w", err))
+		s.park(nil, watchEnded(err))
 		b.hub.Notify(s.topic)
 	}
+}
+
+// watchEnded is the error a stream ends on after its watch ended with err.
+// An expired credential or a changed configuration is a normal end, so it
+// is [server.ErrReload], which the binding answers with a quiet reload.
+func watchEnded(err error) error {
+	if errors.Is(err, uihost.ErrWatchExpired) || errors.Is(err, uihost.ErrWatchConfigChanged) {
+		return fmt.Errorf("%w: %w", server.ErrReload, err)
+	}
+	return fmt.Errorf("halyardui: live watch ended: %w", err)
 }
 
 // slot is the live state of one stream. The stream's goroutine reads it
@@ -90,10 +100,12 @@ func (s *slot) start(caps manifest.Caps, subs []uihost.LiveSub, page *halyard.Pa
 	s.started, s.caps, s.subs, s.last = true, caps, subs, page
 }
 
-func (s *slot) watchArgs() ([]uihost.LiveSub, manifest.Caps) {
+// watchArgs returns what the first build left for the watch; ok is false
+// before it.
+func (s *slot) watchArgs() (subs []uihost.LiveSub, caps manifest.Caps, ok bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return s.subs, s.caps
+	return s.subs, s.caps, s.started
 }
 
 // next returns the parked page or error, else the last page sent. ok is

@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"errors"
-	"log/slog"
 	"net/http"
 
 	halyard "github.com/vloothuis-lieuwes/halyard/go"
@@ -143,27 +142,36 @@ func gone(subject string, err error) *halyard.Outcome {
 	return out
 }
 
+// errNoSlot is the error of Topics for a stream without a built slot.
+var errNoSlot = errors.New("halyardui: Topics without a built stream slot")
+
 // Topics starts the live bridge for the stream in ctx and returns the
-// stream's own topic. It waits for the first round. A refused watch, as for
-// a principal without a name, leaves the stream open without live updates;
-// any other failure fails the stream before it opens.
+// stream's own topic. It waits for the first round, which picks up a write
+// made since the first build; the binding checks the slot again once it
+// subscribed. A page with nothing live, or a watch refused because no user
+// is named, is [server.ErrStatic], so the stream ends. Any other refusal
+// or failure fails the stream.
 func (p *provider) Topics(ctx context.Context, path string) ([]string, error) {
 	s := slotFrom(ctx)
 	if s == nil {
-		return nil, nil
+		return nil, errNoSlot
 	}
-	subs, caps := s.watchArgs()
+	subs, caps, ok := s.watchArgs()
+	if !ok {
+		return nil, errNoSlot
+	}
 	if len(subs) == 0 {
-		return []string{s.topic}, nil
+		return nil, server.ErrStatic
 	}
 	started := make(chan error, 1)
 	build := func(rctx context.Context) (pages.Built, error) { return p.build(rctx, path, caps) }
 	go p.live.run(ctx, s, subs, build, started)
 	select {
 	case err := <-started:
-		if errors.Is(err, uihost.ErrWatchRefused) {
-			slog.InfoContext(ctx, "halyardui: stream without live updates", "path", path, "err", err)
-		} else if err != nil {
+		if errors.Is(err, uihost.ErrWatchAnonymous) {
+			return nil, server.ErrStatic
+		}
+		if err != nil {
 			return nil, err
 		}
 	case <-ctx.Done():

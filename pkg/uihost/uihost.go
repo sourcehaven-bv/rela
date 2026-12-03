@@ -74,8 +74,15 @@ type Host struct {
 	// afresh, for use with API, and ends at the credential's expiry. Watch
 	// returns nil when ctx ends, [ErrWatchExpired] when the credential
 	// expires and [ErrWatchConfigChanged] when the configuration changes; a
-	// refusal to start wraps [ErrWatchRefused].
+	// refusal to start wraps [ErrWatchRefused], and is [ErrWatchAnonymous]
+	// when ctx names no user.
 	Watch func(ctx context.Context, subs []LiveSub, round func(ctx context.Context, keys []string)) error
+	// StreamKey returns a key for the principal the request's context
+	// carries from the /api/ edge, equal for every request of that
+	// principal, so a UI can cap the streams one principal holds open.
+	// Every caller without a named user shares one key. It returns an error
+	// for a context that did not pass the edge.
+	StreamKey func(ctx context.Context) (string, error)
 	// InternalError answers a 500. The cause goes to the server log, never
 	// to the client.
 	InternalError func(w http.ResponseWriter, r *http.Request, message string, err error)
@@ -127,11 +134,12 @@ type LiveSub struct {
 	Path string
 }
 
-// Errors of [Host.Watch]. After ErrWatchConfigChanged a UI may watch again
-// with subscriptions for the new configuration; after ErrWatchExpired it
-// needs a new credential.
+// Errors of [Host.Watch]. ErrWatchAnonymous wraps ErrWatchRefused. After
+// ErrWatchConfigChanged a UI may watch again with subscriptions for the new
+// configuration; after ErrWatchExpired it needs a new credential.
 var (
 	ErrWatchRefused       = errors.New("live watch refused")
+	ErrWatchAnonymous     = fmt.Errorf("%w: no named principal", ErrWatchRefused)
 	ErrWatchExpired       = errors.New("live watch: the credential expired")
 	ErrWatchConfigChanged = errors.New("live watch: the configuration changed")
 )

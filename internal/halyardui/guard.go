@@ -1,43 +1,62 @@
 package halyardui
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"mime"
 	"net/http"
-	"strings"
-	"sync/atomic"
+	"sync"
 	"time"
 
 	halyard "github.com/vloothuis-lieuwes/halyard/go"
 )
 
-// guard wraps the Halyard binding. A submit must be application/json, so a
-// cross-site form cannot send one without a preflight. A stream counts
-// against limit, gets a live slot on its context and a write deadline of
-// deadline on every write, so a client that stops reading frees its
+// guard wraps the Halyard binding and strips [Prefix] for it. It routes with
+// the binding's own method and path patterns, so it guards exactly the
+// requests the binding serves as a submit or a stream. A submit must be
+// application/json, so a cross-site form cannot send one without a
+// preflight. A stream counts against limits under the key streamKey gives
+// for its principal, gets a live slot on its context and a write deadline
+// of deadline on every write, so a client that stops reading frees its
 // goroutine.
-func guard(next http.Handler, limit *streamLimit, deadline time.Duration) http.Handler {
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		switch strings.TrimPrefix(r.URL.Path, Prefix) {
-		case "/submit":
-			if r.Method == http.MethodPost && !isJSON(r.Header.Get("Content-Type")) {
-				writeProblem(w, http.StatusUnsupportedMediaType, "A submit must be application/json.")
-				return
-			}
-		case "/stream":
-			if !limit.acquire() {
-				writeProblem(w, http.StatusServiceUnavailable, "Too many open streams.")
-				return
-			}
-			defer limit.release()
-			r = r.WithContext(withSlot(r.Context(), newSlot()))
-			if _, ok := w.(http.Flusher); ok {
-				w = &deadlineWriter{ResponseWriter: w, rc: http.NewResponseController(w), d: deadline}
-			}
+func guard(next http.Handler, limits *streamLimits, streamKey func(context.Context) (string, error),
+	deadline time.Duration) http.Handler {
+	mux := http.NewServeMux()
+	mux.Handle("POST /submit", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if !isJSON(r.Header.Get("Content-Type")) {
+			writeProblem(w, http.StatusUnsupportedMediaType, "A submit must be application/json.")
+			return
 		}
 		next.ServeHTTP(w, r)
-	})
+	}))
+	mux.Handle("GET /stream", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		key, err := streamKey(r.Context())
+		if err != nil {
+			writeProblem(w, http.StatusUnauthorized, "A stream needs a signed-in request.")
+			return
+		}
+		release, status := limits.acquire(key)
+		if status != http.StatusOK {
+			writeProblem(w, status, limitDetail(status))
+			return
+		}
+		defer release()
+		r = r.WithContext(withSlot(r.Context(), newSlot()))
+		if _, ok := w.(http.Flusher); ok {
+			w = &deadlineWriter{ResponseWriter: w, rc: http.NewResponseController(w), d: deadline}
+		}
+		next.ServeHTTP(w, r)
+	}))
+	mux.Handle("/", next)
+	return http.StripPrefix(Prefix, mux)
+}
+
+func limitDetail(status int) string {
+	if status == http.StatusTooManyRequests {
+		return "You have too many open streams. Close a page you do not use and try again."
+	}
+	return "Too many open streams."
 }
 
 func isJSON(contentType string) bool {
@@ -47,31 +66,64 @@ func isJSON(contentType string) bool {
 
 func writeProblem(w http.ResponseWriter, status int, detail string) {
 	code := halyard.CodeInvalid
-	if status == http.StatusServiceUnavailable {
+	switch status {
+	case http.StatusServiceUnavailable, http.StatusTooManyRequests:
 		code = halyard.CodeUnavailable
+	case http.StatusUnauthorized:
+		code = halyard.CodeForbidden
 	}
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
 	w.WriteHeader(status)
 	_ = json.NewEncoder(w).Encode(halyard.Problem{Code: code, Detail: detail})
 }
 
-// streamLimit counts open streams against a cap.
-type streamLimit struct {
-	open atomic.Int64
-	max  int64
+// streamLimits counts open streams against a cap per key and a cap for all
+// keys together.
+type streamLimits struct {
+	perKey, total int
+
+	mu    sync.Mutex
+	open  int
+	byKey map[string]int
 }
 
-func newStreamLimit(n int64) *streamLimit { return &streamLimit{max: n} }
+func newStreamLimits(perKey, total int) *streamLimits {
+	return &streamLimits{perKey: perKey, total: total, byKey: map[string]int{}}
+}
 
-func (l *streamLimit) acquire() bool {
-	if l.open.Add(1) > l.max {
-		l.open.Add(-1)
-		return false
+// acquire takes a slot for key. It returns 200 and the func that frees the
+// slot, 429 when key holds perKey streams, or 503 when all keys together
+// hold total.
+func (l *streamLimits) acquire(key string) (release func(), status int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	switch {
+	case l.byKey[key] >= l.perKey:
+		return nil, http.StatusTooManyRequests
+	case l.open >= l.total:
+		return nil, http.StatusServiceUnavailable
 	}
-	return true
+	l.open++
+	l.byKey[key]++
+	var once sync.Once
+	return func() { once.Do(func() { l.release(key) }) }, http.StatusOK
 }
 
-func (l *streamLimit) release() { l.open.Add(-1) }
+func (l *streamLimits) release(key string) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	l.open--
+	l.byKey[key]--
+	if l.byKey[key] <= 0 {
+		delete(l.byKey, key)
+	}
+}
+
+func (l *streamLimits) counts(key string) (open, forKey int) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.open, l.byKey[key]
+}
 
 // deadlineWriter sets a write deadline before every write.
 type deadlineWriter struct {

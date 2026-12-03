@@ -26,8 +26,14 @@ const Prefix = "/api/halyard"
 // heartbeat is the interval of a stream's SSE comments.
 const heartbeat = 15 * time.Second
 
-// maxStreams caps the streams one server holds open at once.
+// maxStreams is the global backstop: it caps the streams one server holds
+// open at once, shared by all principals.
 const maxStreams = 1024
+
+// maxStreamsPerPrincipal caps the streams one principal holds open at once,
+// so one principal cannot take every slot of [maxStreams]. All callers
+// without a named user share one principal's cap.
+const maxStreamsPerPrincipal = 8
 
 // Builder returns the [uihost.Builder] of the Halyard UI.
 func Builder() uihost.Builder {
@@ -48,11 +54,11 @@ type UI struct {
 	root http.Handler
 }
 
-// New builds the UI over h. Nil: h.API, h.Watch and h.State are rejected,
-// because the first page would fail without them.
+// New builds the UI over h. Nil: h.API, h.Watch, h.State and h.StreamKey
+// are rejected, because the first page or stream would fail without them.
 func New(h uihost.Host) (*UI, error) {
-	if h.API == nil || h.Watch == nil || h.State == nil {
-		return nil, errors.New("halyardui.New: Host.API, Host.Watch and Host.State are required")
+	if h.API == nil || h.Watch == nil || h.State == nil || h.StreamKey == nil {
+		return nil, errors.New("halyardui.New: Host.API, Host.Watch, Host.State and Host.StreamKey are required")
 	}
 	src, err := source.New(h.API)
 	if err != nil {
@@ -72,7 +78,7 @@ func New(h uihost.Host) (*UI, error) {
 		return nil, err
 	}
 	return &UI{
-		api:  guard(http.StripPrefix(Prefix, binding), newStreamLimit(maxStreams), 2*heartbeat),
+		api:  guard(binding, newStreamLimits(maxStreamsPerPrincipal, maxStreams), h.StreamKey, 2*heartbeat),
 		root: webRoot(distFS()),
 	}, nil
 }

@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"maps"
 	"net/http"
 	"net/http/httptest"
@@ -471,6 +472,64 @@ func TestHalyard_StreamFrameAfterWrite(t *testing.T) {
 	if entryTitle(t, page) != "two" || f.Position == first.Position {
 		t.Fatalf("after the write the page = %+v, want title two at a new position", page)
 	}
+}
+
+// A stream with nothing to watch ends with 204: a page without live data,
+// and an entity page for a caller without a named user. The fs backend
+// cannot read as_of; TestTopics_WatchStart covers that case.
+func TestHalyard_StaticStreamsEnd(t *testing.T) {
+	env := newLiveEnvFor(t, newTestAppV1(t), func(app *App) { seedEntity(app, ticket1("one")) },
+		WithUI(halyardui.Builder()))
+	for name, tc := range map[string]struct {
+		path string
+		hdr  http.Header
+	}{
+		"stub":      {"/search", as("alice")},
+		"anonymous": {"/entity/ticket/TKT-1", nil},
+	} {
+		res := getStream(t, env.srv, tc.path, tc.hdr)
+		_ = res.Body.Close()
+		if res.StatusCode != http.StatusNoContent {
+			t.Errorf("%s stream = %d, want 204", name, res.StatusCode)
+		}
+	}
+}
+
+// One principal holds at most eight streams; another principal still gets
+// one, and the ninth of the first is a 429 with a problem body.
+func TestHalyard_StreamCapPerPrincipal(t *testing.T) {
+	env := newLiveEnvFor(t, newTestAppV1(t), func(app *App) { seedEntity(app, ticket1("one")) },
+		WithUI(halyardui.Builder()))
+	path := halyardui.Prefix + "/stream?path=" + url.QueryEscape("/entity/ticket/TKT-1")
+	for range 8 {
+		if f := nextHalyardFrame(t, openStream(t, env.srv, path, as("alice"))); f.Page == nil {
+			t.Fatalf("first frame = %+v, want a page", f)
+		}
+	}
+	res := getStream(t, env.srv, "/entity/ticket/TKT-1", as("alice"))
+	body, _ := io.ReadAll(res.Body)
+	_ = res.Body.Close()
+	if res.StatusCode != http.StatusTooManyRequests || !strings.Contains(string(body), halyard.CodeUnavailable) {
+		t.Fatalf("ninth stream of alice = %d %s, want 429 with a problem", res.StatusCode, body)
+	}
+	if f := nextHalyardFrame(t, openStream(t, env.srv, path, as("bob"))); f.Page == nil {
+		t.Fatalf("bob's first frame = %+v, want a page", f)
+	}
+}
+
+func getStream(t *testing.T, srv *httptest.Server, path string, hdr http.Header) *http.Response {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet,
+		srv.URL+halyardui.Prefix+"/stream?path="+url.QueryEscape(path), http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	maps.Copy(req.Header, hdr)
+	res, err := srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return res
 }
 
 func nextHalyardFrame(t *testing.T, c *sseClient) *halyard.Frame {
