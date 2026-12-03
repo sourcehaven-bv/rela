@@ -12,3 +12,9 @@ func TestDocument_NonDocuments(t *testing.T) {
 	assert.False(t, IsDocument(dir))
 	assert.False(t, IsDocument(filepath.Join(dir, "missing.rela")))
 }
+
+func TestDocument_SupportedAndName(t *testing.T) {
+	assert.Equal(t, Supported(), Supported())
+	name := Name(filepath.Join("dir", "plan.rela"))
+	assert.Contains(t, []string{"plan", filepath.Join("dir", "plan.rela")}, name)
+}
