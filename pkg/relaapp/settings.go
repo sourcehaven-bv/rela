@@ -77,16 +77,24 @@ func (s *Settings) View(ctx context.Context) (SettingsView, error) {
 		return SettingsView{}, err
 	}
 	defer release()
-	v, err := s.s.View(ctx)
-	out := SettingsView{
-		Secrets: v.Secrets, FileSecrets: v.FileSecrets, AI: v.AI, Mail: v.Mail,
-		Untrusted: v.Untrusted, ConnectionsError: v.ConnectionsError,
-		Connections: make([]Connection, len(v.Connections)),
+	var out SettingsView
+	var firstErr error
+	if out.Secrets, err = s.s.KeychainSecrets(); err != nil {
+		firstErr = err
 	}
-	for i, c := range v.Connections {
+	if out.FileSecrets, err = s.s.FileSecrets(); err != nil && firstErr == nil {
+		firstErr = err
+	}
+	out.AI = s.s.FileText(localproject.AIFile)
+	out.Mail = s.s.FileText(localproject.MailFile)
+	out.Untrusted = s.s.Untrusted()
+	rows, connErr := s.s.Connections(ctx)
+	out.ConnectionsError = connErr
+	out.Connections = make([]Connection, len(rows))
+	for i, c := range rows {
 		out.Connections[i] = Connection{Name: c.Name, State: c.State}
 	}
-	return out, err
+	return out, firstErr
 }
 
 // SetSecret stores a secret in the keychain.
