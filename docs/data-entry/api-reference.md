@@ -293,7 +293,8 @@ Two options serve a kanban board as the web app draws it:
   key, as a row without a link has. A relation key cannot be combined with
   other keys.
 
-`count` comes from the group totals and costs nothing extra. Any other
+At most 8 summaries, each named once. `count` comes from the group totals and
+costs nothing extra when the store can answer the grouped read. Any other
 summary, and a relation key, read every row of the list, so they cost more
 than a plain grouped read.
 
@@ -923,7 +924,8 @@ data: {"key":"todo","rows":[{...}],"remove":["/api/v1/tickets/TKT-1"],"order":["
   the ids are bare entity ids, while `order` names rows by `_self`. With
   `per_group=0` the frames carry only the head. A large board can pass the
   1 MiB limit; ask for fewer `fields` or a smaller
-  `per_group` to keep delta frames. `cursor` with `group_by` is a 400.
+  `per_group` to keep delta frames. `cursor` with `group_by` is a 400, and
+  so is `summary`: a live grouped list carries no summaries.
 
 A frame carries only what the GET of that path returns to you. `remove`
 names only rows this stream sent you, so an entity you cannot read never

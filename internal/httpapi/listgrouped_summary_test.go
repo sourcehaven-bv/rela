@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -97,6 +98,9 @@ func TestListGroups_RefusesInvalidSummaries(t *testing.T) {
 		"summary=count", "group_by=status&summary=", "group_by=status&summary=sum",
 		"group_by=status&summary=sum:title", "group_by=status&summary=count:estimate",
 		"group_by=status&summary=median:estimate", "group_by=status&summary=count,,sum:estimate",
+		"group_by=status&summary=sum:estimate,sum:estimate",
+		"group_by=status&summary=count,sum:estimate,avg:estimate,min:estimate,max:estimate," +
+			"count,sum:estimate,avg:estimate,min:estimate",
 	} {
 		t.Run(q, func(t *testing.T) {
 			_, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", q)
@@ -118,6 +122,11 @@ func relationGroupApp(t *testing.T, policy *acl.Policy) (*App, *acl.Declarative)
 	meta.Relations["in_sprint"] = metamodel.RelationDef{Label: "in sprint", From: []string{"ticket"},
 		To: []string{"sprint"}, MaxOutgoing: &one}
 	meta.Relations["tags"] = metamodel.RelationDef{Label: "tags", From: []string{"ticket"}, To: []string{"sprint"}}
+	two := 2
+	meta.Relations["pair"] = metamodel.RelationDef{Label: "pair", From: []string{"ticket"}, To: []string{"sprint"},
+		MaxOutgoing: &two}
+	meta.Relations["sprint_of"] = metamodel.RelationDef{Label: "sprint of", From: []string{"sprint"},
+		To: []string{"ticket"}, MaxOutgoing: &one}
 	seedEntity(app, &entity.Entity{ID: "S1", Type: "sprint", Properties: map[string]any{"title": "One"}})
 	seedEntity(app, &entity.Entity{ID: "S2", Type: "sprint", Properties: map[string]any{"title": "Two"}})
 	seedRelation(app, entity.NewRelation("TKT-001", "in_sprint", "S2"))
@@ -157,8 +166,66 @@ func TestListGroups_RefusesManyValuedOrMixedRelationKeys(t *testing.T) {
 		Roles:       map[string]acl.RoleDef{"viewer": {Read: []string{"*"}}},
 		Assignments: map[string]string{"alice": "viewer"},
 	})
-	for _, q := range []string{"group_by=tags", "group_by=status,in_sprint"} {
+	for _, q := range []string{
+		"group_by=tags", "group_by=pair", "group_by=sprint_of", "group_by=status,in_sprint", "group_by=in_sprint,status",
+	} {
 		_, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", q)
 		require.Equal(t, http.StatusBadRequest, rec.Code, q)
 	}
+}
+
+// A real policy whose `visible:` grant hides `points` on one ticket: the
+// visible values are summed, the hidden one is left out, and the summary
+// says partial; a group with no hidden value is not partial.
+func TestListGroups_SummaryFoldsOutValuesAPolicyHides(t *testing.T) {
+	const aclYAML = `
+roles:
+  viewer:
+    read: [ticket]
+    visible:
+      ticket:
+        - field: points
+          when: "entity.title == 'shown'"
+        - field: title
+        - field: status
+assignments:
+  alice: viewer
+`
+	app, d := buildFieldPolicyApp(t, aclYAML)
+	for id, p := range map[string]map[string]any{
+		"TKT-1": {"title": "shown", "status": "open", "points": 2},
+		"TKT-2": {"title": "shown", "status": "open", "points": 3},
+		"TKT-3": {"title": "secret", "status": "open", "points": 5},
+		"TKT-4": {"title": "shown", "status": "done", "points": 1},
+	} {
+		seedEntity(app, &entity.Entity{ID: id, Type: "ticket", Properties: p})
+	}
+	resp, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets",
+		"group_by=status&per_group=0&summary=count,sum:points")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	got := summariesOf(resp.Meta.Groups, "status")
+	require.Equal(t, []v1.GroupSummary{
+		{Function: "count", Value: "3"},
+		{Function: "sum", Property: "points", Value: "5", Partial: true},
+	}, got["open"])
+	require.Equal(t, []v1.GroupSummary{
+		{Function: "count", Value: "1"},
+		{Function: "sum", Property: "points", Value: "1"},
+	}, got["done"])
+}
+
+// Group keys with separators in their values never collide.
+func TestGroupKeyText_DoesNotCollide(t *testing.T) {
+	a := []store.GroupValue{{Value: "a\x001b", Present: true}, {Value: "c", Present: true}}
+	b := []store.GroupValue{{Value: "a", Present: true}, {Value: "b\x001c", Present: true}}
+	require.NotEqual(t, groupKeyText(a), groupKeyText(b))
+	require.NotEqual(t, groupKeyText([]store.GroupValue{{}}), groupKeyText([]store.GroupValue{{Present: true}}))
+}
+
+// summaryText writes floats in plain decimal.
+func TestSummaryText_PlainDecimal(t *testing.T) {
+	require.Equal(t, "1000000000000000000000", summaryText(1e21))
+	require.Equal(t, "14.5", summaryText(14.5))
+	require.Empty(t, summaryText(nil))
+	require.Equal(t, "7", summaryText(int64(7)))
 }

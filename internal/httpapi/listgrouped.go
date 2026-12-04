@@ -32,10 +32,13 @@ import (
 // in the group without a key.
 
 const (
-	groupByParam    = "group_by"
-	perGroupParam   = "per_group"
-	summaryParam    = "summary"
-	defaultPerGroup = 25
+	groupByParam  = "group_by"
+	perGroupParam = "per_group"
+	summaryParam  = "summary"
+	// maxGroupSummaries caps the summaries of one grouped read: each folds
+	// every row of every group.
+	maxGroupSummaries = 8
+	defaultPerGroup   = 25
 	// groupedRowBudget caps the rows one grouped read serves, so per_group
 	// and the group count cannot multiply into a very large response.
 	groupedRowBudget = 1000
@@ -158,7 +161,10 @@ func groupKeys(
 		switch {
 		case name == "" || slices.Contains(names[:i], name):
 			return groupRequest{}, fmt.Errorf("%w: empty or repeated group_by property", errBadGroup)
-		case !declared && len(names) == 1 && groupRelation(meta, typeName, name):
+		case !declared && groupRelation(meta, typeName, name):
+			if len(names) > 1 {
+				return groupRequest{}, fmt.Errorf("%w: a relation key cannot be combined with other keys", errBadGroup)
+			}
 			req.relation = name
 		case !declared || slices.Contains(rollups, name) || !queryplan.StringShaped(meta, pd):
 			return groupRequest{}, fmt.Errorf(
@@ -192,6 +198,14 @@ func groupSummariesFor(
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", errBadGroup, err)
 	}
+	if len(sums) > maxGroupSummaries {
+		return nil, fmt.Errorf("%w: at most %d summaries", errBadGroup, maxGroupSummaries)
+	}
+	for i, sm := range sums {
+		if slices.Contains(sums[:i], sm) {
+			return nil, fmt.Errorf("%w: summary %s:%s is repeated", errBadGroup, sm.Function, sm.Property)
+		}
+	}
 	if problems := dataentryconfig.SummaryProblems(summaryParam, sums, typeName, def); len(problems) > 0 {
 		return nil, fmt.Errorf("%w: %s", errBadGroup, strings.Join(problems, "; "))
 	}
@@ -212,9 +226,8 @@ type groupedRows struct {
 // and any that needs every row of a group ([groupRequest.needsEveryRow]),
 // groups the Go pipeline's full, gated, sorted set.
 func (p *listPipeline) listGroups(
-	ctx context.Context, typeName string, query map[string][]string, req groupRequest,
+	ctx context.Context, state *Schema, typeName string, query map[string][]string, req groupRequest,
 ) (groupedRows, error) {
-	state := p.schema()
 	gated, err := p.gate(ctx, state, typeName, query)
 	if err != nil {
 		return groupedRows{}, err
@@ -238,7 +251,9 @@ func (p *listPipeline) listGroups(
 		if gerr != nil {
 			return groupedRows{}, fmt.Errorf("%w: %w", plan.errClass, gerr)
 		}
-		return groupedRows{page: page, rows: groupEntities(page, nil), summaries: countSummaries(page, req.summaries)}, nil
+		return groupedRows{
+			page: page, rows: groupEntities(page, nil), summaries: countSummaries(page, req.summaries),
+		}, nil
 	}
 	all, ordering, err := p.scopedSortedEntitiesScoped(ctx, typeName, gated, n.scope)
 	if err != nil {
@@ -265,7 +280,9 @@ func (p *listPipeline) listGroups(
 	out := groupedRows{page: store.GroupRows(headers, req.spec)}
 	out.rows = groupEntities(out.page, byRef)
 	if len(req.summaries) > 0 {
-		out.summaries = p.groupSummaries(ctx, state.Meta, typeName, all, headers, out.page, req)
+		if out.summaries, err = p.groupSummaries(ctx, state.Meta, typeName, all, headers, out.page, req); err != nil {
+			return groupedRows{}, err
+		}
 	}
 	return out, nil
 }
@@ -311,7 +328,7 @@ func (p *listPipeline) relationGroupTargets(
 	if len(targetIDs) == 0 {
 		return map[string]string{}, nil
 	}
-	served, err := p.visible().servedIDsErr(ctx, targetIDs)
+	served, err := p.visible().servedIDsStrict(ctx, targetIDs)
 	if err != nil {
 		return nil, fmt.Errorf("%w: group by relation %q: %w", errListLoad, relation, err)
 	}
@@ -330,10 +347,10 @@ func (p *listPipeline) relationGroupTargets(
 func (p *listPipeline) groupSummaries(
 	ctx context.Context, meta *metamodel.Metamodel, typeName string, raw []*entityPkg.Entity,
 	headers []store.EntityHeader, page store.GroupPage, req groupRequest,
-) [][]v1.GroupSummary {
+) ([][]v1.GroupSummary, error) {
 	def, ok := meta.GetEntityDef(typeName)
 	if !ok {
-		return nil
+		return nil, fmt.Errorf("%w: summaries of unknown type %q", errListLoad, typeName)
 	}
 	props := make([]string, 0, len(req.summaries))
 	for _, sm := range req.summaries {
@@ -359,26 +376,37 @@ func (p *listPipeline) groupSummaries(
 			}
 			var v any
 			v, sums[si].Partial = foldSummary(sm.Function, meta, def, sm.Property, in)
-			if v != nil {
-				sums[si].Value = fmt.Sprint(v)
-			}
+			sums[si].Value = summaryText(v)
 		}
 		out[gi] = sums
 	}
-	return out
+	return out, nil
 }
 
-// groupKeyText is a group key as one map key.
+// summaryText writes a folded summary value as wire text: a float in plain
+// decimal, never exponent form, nil as "".
+func summaryText(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return ""
+	case float64:
+		return strconv.FormatFloat(x, 'f', -1, 64)
+	}
+	return fmt.Sprint(v)
+}
+
+// groupKeyText is a group key as one map key. Each value is prefixed with
+// its length, so no two keys write the same text.
 func groupKeyText(key []store.GroupValue) string {
 	var b strings.Builder
 	for _, v := range key {
-		if v.Present {
-			b.WriteString("1")
-			b.WriteString(v.Value)
-		} else {
-			b.WriteString("0")
+		if !v.Present {
+			b.WriteString("-;")
+			continue
 		}
-		b.WriteByte(0)
+		b.WriteString(strconv.Itoa(len(v.Value)))
+		b.WriteByte(':')
+		b.WriteString(v.Value)
 	}
 	return b.String()
 }

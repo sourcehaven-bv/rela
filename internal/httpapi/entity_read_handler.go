@@ -959,7 +959,7 @@ func (h *entityReadHandler) listRows(
 		rows, total, ordering, pageErr := h.lists().listPage(ctx, typeName, query, page, perPage)
 		return listResult{rows: rows, total: total, ordering: ordering}, pageErr
 	}
-	res, err := h.lists().listGroups(ctx, typeName, query, req)
+	res, err := h.lists().listGroups(ctx, state, typeName, query, req)
 	if err != nil {
 		return listResult{}, err
 	}
