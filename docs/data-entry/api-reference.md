@@ -271,6 +271,32 @@ GET /api/v1/_search?q=type:ticket,feature sort:modified:desc&limit=8
 
 The editor's `@` mention menu uses this form to list recently modified entities.
 
+## Grouped list reads (`group_by`)
+
+`GET /api/v1/{plural}?group_by=status,priority&per_group=30` reads a board in
+one request. `meta.groups` holds one entry per group in group order: its
+`key`, its `total`, and the `ids` of its first `per_group` rows (default 25,
+at most 100), which `data` holds in the same order. Totals count only rows
+you may read, and a group key must be visible to you on every row.
+
+Two options serve a kanban board as the web app draws it:
+
+- `summary=count,sum:amount` adds one entry per summary to each group's
+  `summaries`, in the order asked: `function`, `property` and `value`. The
+  functions and property types are those of a board's `column_summary:`. A
+  summary covers every row of the group, not only the listed ones. A value
+  hidden from you by `visible:` is left out, and that summary says
+  `partial: true`.
+- `group_by=<relation>` groups by a single-valued outgoing relation
+  (`max_outgoing: 1`), as a `columns_from` board does. The key is the id of
+  the target a row links to. A row whose target you cannot read has a null
+  key, as a row without a link has. A relation key cannot be combined with
+  other keys.
+
+`count` comes from the group totals and costs nothing extra. Any other
+summary, and a relation key, read every row of the list, so they cost more
+than a plain grouped read.
+
 ## Reading a past instant (`as_of`)
 
 A read can name an instant with `?as_of=`, an RFC 3339 timestamp with an

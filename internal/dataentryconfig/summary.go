@@ -101,3 +101,26 @@ func validateSummary(at string, s Summary, entityType string, entDef *metamodel.
 	}
 	return nil
 }
+
+// SummaryProblems is [validateSummaries] for a caller outside config load,
+// such as the grouped list read that takes summaries as a query parameter.
+// It returns one message per problem; none means every summary is valid.
+func SummaryProblems(at string, summaries []Summary, entityType string, entDef *metamodel.EntityDef) []string {
+	return validateSummaries(at, summaries, entityType, entDef)
+}
+
+// ParseSummaries reads summaries written as `function[:property]`, separated
+// by commas, such as "count,sum:amount". It checks only the shape; validate
+// the result with [SummaryProblems].
+func ParseSummaries(raw string) ([]Summary, error) {
+	var out []Summary
+	for part := range strings.SplitSeq(raw, ",") {
+		part = strings.TrimSpace(part)
+		if part == "" {
+			return nil, fmt.Errorf("empty summary in %q", raw)
+		}
+		fn, prop, _ := strings.Cut(part, ":")
+		out = append(out, Summary{Function: SummaryFunction(fn), Property: prop})
+	}
+	return out, nil
+}
