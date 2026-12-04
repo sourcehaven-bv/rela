@@ -2,11 +2,11 @@ package httpapi
 
 import (
 	"context"
-	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -42,8 +42,8 @@ const (
 	analyzeCacheEntries = 64
 )
 
-// analyzeKey is one cache entry's key. policy is compared as a map key: a
-// policy reload installs a new *acl.Declarative. A policy value that cannot
+// analyzeKey is one cache entry's key. policy is compared as a map key, so
+// an App built with another policy never matches. A policy value that cannot
 // be compared is not cached, so a lookup never panics.
 type analyzeKey struct {
 	schema *Schema
@@ -76,6 +76,9 @@ type analyzeCache struct {
 	mu       sync.Mutex
 	entries  map[analyzeKey]analyzeEntry
 	inFlight map[analyzeKey]*analyzeRun
+	// waiting counts the misses waiting for a run in flight, so a test can
+	// tell that followers wait rather than find a kept result.
+	waiting atomic.Int32
 }
 
 func newAnalyzeCache(feed func() *changefeed.Bus, policy func() acl.ACL) *analyzeCache {
@@ -88,7 +91,8 @@ func newAnalyzeCache(feed func() *changefeed.Bus, policy func() acl.ACL) *analyz
 // get returns the cached result for the request on ctx, or runs compute and
 // keeps its result. compute runs uncached when the key cannot be built. A
 // miss waits for a run of the same key already in flight; when that run's
-// request ends first, the miss runs compute itself.
+// request ends first, one waiter becomes the next run. A waiter whose own
+// request ends gets an empty result, which its handler cannot send anyway.
 //
 // Nil: accepted. A nil cache runs compute every time.
 func (c *analyzeCache) get(
@@ -101,40 +105,58 @@ func (c *analyzeCache) get(
 	if !ok {
 		return compute(ctx)
 	}
-	c.mu.Lock()
-	if e, hit := c.entries[key]; hit && c.now().Sub(e.at) < analyzeCacheTTL {
+	for {
+		c.mu.Lock()
+		if e, hit := c.entries[key]; hit {
+			if c.now().Sub(e.at) < analyzeCacheTTL {
+				c.mu.Unlock()
+				return e.result
+			}
+			delete(c.entries, key)
+		}
+		run, busy := c.inFlight[key]
+		if !busy {
+			break
+		}
 		c.mu.Unlock()
-		return e.result
-	}
-	if run, busy := c.inFlight[key]; busy {
-		c.mu.Unlock()
+		c.waiting.Add(1)
 		select {
 		case <-run.done:
+			c.waiting.Add(-1)
 			if run.ok {
 				return run.res
 			}
 		case <-ctx.Done():
+			c.waiting.Add(-1)
+			return AnalysisResult{}
 		}
-		return compute(ctx)
 	}
 	run := &analyzeRun{done: make(chan struct{})}
 	c.inFlight[key] = run
 	c.mu.Unlock()
-	defer close(run.done)
+	defer func() {
+		c.mu.Lock()
+		delete(c.inFlight, key)
+		if run.ok {
+			c.keep(key, run.res)
+		}
+		c.mu.Unlock()
+		close(run.done)
+	}()
 	run.res = compute(ctx)
 	run.ok = ctx.Err() == nil
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	delete(c.inFlight, key)
-	if run.ok {
-		c.keep(key, run.res)
-	}
 	return run.res
 }
 
-// keep stores res under key, dropping the oldest entry when the cache is
-// full. Called with c.mu held.
+// keep stores res under key. It first drops expired entries, then the
+// oldest entry when the cache is still full. Called with c.mu held.
 func (c *analyzeCache) keep(key analyzeKey, res AnalysisResult) {
+	now := c.now()
+	for k, e := range c.entries {
+		if now.Sub(e.at) >= analyzeCacheTTL {
+			delete(c.entries, k)
+		}
+	}
 	if _, present := c.entries[key]; !present && len(c.entries) >= analyzeCacheEntries {
 		var oldest analyzeKey
 		var at time.Time
@@ -146,7 +168,7 @@ func (c *analyzeCache) keep(key analyzeKey, res AnalysisResult) {
 		}
 		delete(c.entries, oldest)
 	}
-	c.entries[key] = analyzeEntry{result: res, at: c.now()}
+	c.entries[key] = analyzeEntry{result: res, at: now}
 }
 
 // key builds the cache key of the request on ctx; ok is false when the
@@ -191,16 +213,18 @@ func readerKey(ctx context.Context, policy acl.ACL) (string, bool) {
 		slices.Sort(members)
 		unmatched = req.UnmatchedVerified()
 	}
-	who, err := json.Marshal(p)
-	if err != nil {
-		return "", false
-	}
-	w := worldFromContext(ctx)
+	return readerKeyOf(p, members, unmatched, worldFromContext(ctx), requestReadTime(ctx)), true
+}
+
+// readerKeyOf joins the reader's inputs of the read gate into one key: the
+// principal with its claims, its sorted membership closure, the
+// unmatched-verified flag, the world and the UTC day of the read time.
+func readerKeyOf(p principal.Principal, members []string, unmatched bool, w worldHandle, at time.Time) string {
 	parts := []string{
-		string(who), strings.Join(members, "\x1f"), boolText(unmatched),
-		w.name, boolText(w.denied), requestReadTime(ctx).UTC().Format(time.DateOnly),
+		p.ShareKey(), strings.Join(members, "\x1f"), boolText(unmatched),
+		w.name, boolText(w.denied), at.UTC().Format(time.DateOnly),
 	}
-	return strings.Join(parts, "\x1e"), true
+	return strings.Join(parts, "\x1e")
 }
 
 func boolText(b bool) string {

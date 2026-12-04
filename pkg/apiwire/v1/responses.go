@@ -1745,7 +1745,7 @@ type DocumentResponse struct {
 	// Markdown is the composed document as Markdown, set only when the
 	// request asked for `format=markdown`. Its links are as the renderer
 	// wrote them; `return_to` is not applied. Like HTML it is not sanitized
-	// and may hold raw HTML.
+	// and may hold raw HTML. An empty Markdown leaves the key out.
 	Markdown  string   `json:"markdown,omitempty"`
 	Cached    bool     `json:"cached"`
 	EntityIDs []string `json:"entity_ids"` // IDs of entities involved in this document (for SSE filtering)

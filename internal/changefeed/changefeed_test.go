@@ -334,3 +334,31 @@ func TestBus_HeadCountsWhileStarted(t *testing.T) {
 		t.Fatal("a closed Bus is not counting")
 	}
 }
+
+func TestBus_HeadStopsCountingWhenTheSourceCloses(t *testing.T) {
+	b, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan store.Event)
+	if err := b.Start(closingSource{ch}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	close(ch)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, counting := b.Head(); !counting {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("Head still counts after the source closed its channel")
+}
+
+// closingSource is a change source whose channel the test closes.
+type closingSource struct{ ch chan store.Event }
+
+func (s closingSource) Subscribe(int) (events <-chan store.Event, stop func()) {
+	return s.ch, func() {}
+}

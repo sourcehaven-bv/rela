@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -17,7 +18,9 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/script"
+	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // facedDocumentApp is facedApp with documents whose Lua script prints the
@@ -247,4 +250,56 @@ func requireCmdexecSandbox(t *testing.T) {
 	if err != nil {
 		t.Skipf("command execution unavailable on this host: %v", err)
 	}
+}
+
+// A command render keeps its Markdown beside its HTML: a repeat Markdown
+// read is served from the cache, and an HTML cached without its Markdown
+// (as before the Markdown was kept) is rendered again for a Markdown read.
+func TestAnchoredDocument_CachedMarkdown(t *testing.T) {
+	requireCmdexecSandbox(t)
+	app, d := facedDocumentApp(t)
+	kv := &keyRecordingKV{KV: app.documents.state}
+	app.documents.state = kv
+	read := func(path string) v1.DocumentResponse {
+		t.Helper()
+		rec := getDocumentAs(t, app, d, "bob", path)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s = %d (%s)", path, rec.Code, rec.Body)
+		}
+		var resp v1.DocumentResponse
+		if err := json.Unmarshal(rec.Body.Bytes(), &resp); err != nil {
+			t.Fatal(err)
+		}
+		return resp
+	}
+	first := read("policy_cmd/POL-1@draft?format=markdown")
+	if first.Cached || !strings.Contains(first.Markdown, "DRAFT TEXT") || first.HTML != "" {
+		t.Fatalf("first Markdown read = %+v, want a fresh render with the draft text", first)
+	}
+	again := read("policy_cmd/POL-1@draft?format=markdown")
+	if !again.Cached || again.Markdown != first.Markdown {
+		t.Fatalf("repeat Markdown read = %+v, want the cached Markdown", again)
+	}
+	for _, k := range kv.puts {
+		if strings.HasSuffix(k, ".md") {
+			if err := kv.Delete(t.Context(), k); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	rerendered := read("policy_cmd/POL-1@draft?format=markdown")
+	if rerendered.Cached || rerendered.Markdown != first.Markdown {
+		t.Fatalf("Markdown read without a kept Markdown = %+v, want a fresh render", rerendered)
+	}
+}
+
+// keyRecordingKV records the keys written through it.
+type keyRecordingKV struct {
+	state.KV
+	puts []string
+}
+
+func (k *keyRecordingKV) Put(ctx context.Context, key string, data []byte) error {
+	k.puts = append(k.puts, key)
+	return k.KV.Put(ctx, key, data)
 }

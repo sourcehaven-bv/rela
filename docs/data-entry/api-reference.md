@@ -304,17 +304,18 @@ The guide `docs/point-in-time-reads.md` covers the behaviour in full.
 
 `GET /api/v1/_analyze` runs the validation checks over every entity you may
 read. A run is kept per reader and per state of the project, so a repeated
-read is fast, and readers that ask at once while no run is kept share one
-run. Any entity or relation change, a config reload or a new ACL policy
-starts a new run, and a kept run expires after one minute. A read of a past
+read is fast, and requests from one reader that arrive at once share one
+run. A change is reflected once the server has seen it, and at the latest
+after one minute; a config reload or a restart with a new ACL policy starts
+a new run. A read of a past
 instant (`as_of`) always runs. A run is never shared between readers,
 because its issues show only what that reader may read.
 
 ## Documents as Markdown
 
 `GET /api/v1/_documents/{name}` and `GET /api/v1/_documents/{name}/{id}`
-answer `{"html": ...}`. With `format=markdown` they answer
-`{"markdown": ...}` instead: the Markdown the renderer composed, before it
+answer the rendered HTML in `html`. With `format=markdown`, `markdown` is set
+and `html` is empty: the Markdown the renderer composed, before it
 became HTML. Its links are as the renderer wrote them; `return_to` applies to
 HTML only. Any other `format` is a `400 invalid_format`. Neither form is
 sanitized: the Markdown may hold raw HTML, so sanitize what you render.

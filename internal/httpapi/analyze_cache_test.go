@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -11,6 +12,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/changefeed"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/readtime"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -104,7 +107,8 @@ func TestAnalyzeCache_DoesNotCacheWithoutAGateOrAFeed(t *testing.T) {
 	require.True(t, ran)
 }
 
-// Concurrent misses on one key share one run.
+// Concurrent misses on one key share one run: every follower is seen
+// waiting for the leader's blocked run before it is released.
 func TestAnalyzeCache_ConcurrentMissesShareOneRun(t *testing.T) {
 	f := newAnalyzeCacheFixture(t)
 	ctx := f.as(t, "alice")
@@ -122,20 +126,111 @@ func TestAnalyzeCache_ConcurrentMissesShareOneRun(t *testing.T) {
 	results := make(chan AnalysisResult, readers)
 	go func() { results <- f.cache.get(ctx, f.schema, compute) }()
 	<-started
+	var followers sync.WaitGroup
 	for range readers - 1 {
-		go func() { results <- f.cache.get(ctx, f.schema, compute) }()
+		followers.Go(func() { results <- f.cache.get(ctx, f.schema, compute) })
 	}
-	require.Eventually(t, func() bool {
-		f.cache.mu.Lock()
-		defer f.cache.mu.Unlock()
-		return len(f.cache.inFlight) == 1
-	}, time.Second, time.Millisecond)
-	time.Sleep(20 * time.Millisecond)
+	require.Eventually(t, func() bool { return f.cache.waiting.Load() == readers-1 }, time.Second, time.Millisecond,
+		"every follower waits for the run in flight")
 	close(release)
+	followers.Wait()
 	for range readers {
 		require.Equal(t, 7, (<-results).ErrorCount)
 	}
 	require.Equal(t, int32(1), runs.Load())
+}
+
+// A panic in compute leaves no in-flight entry behind: the next read runs
+// and its result is kept.
+func TestAnalyzeCache_PanicLeavesNoRunInFlight(t *testing.T) {
+	f := newAnalyzeCacheFixture(t)
+	ctx := f.as(t, "alice")
+	func() {
+		defer func() { _ = recover() }()
+		f.cache.get(ctx, f.schema, func(context.Context) AnalysisResult { panic("boom") })
+	}()
+	f.cache.mu.Lock()
+	require.Empty(t, f.cache.inFlight)
+	f.cache.mu.Unlock()
+	require.True(t, f.run(ctx, t))
+	require.False(t, f.run(ctx, t), "the run after the panic is kept")
+}
+
+// A waiter whose leader's request ended becomes the next run, so a
+// cancelled leader does not send every waiter to an uncached run.
+func TestAnalyzeCache_WaiterTakesOverFromACancelledRun(t *testing.T) {
+	f := newAnalyzeCacheFixture(t)
+	leaderCtx, cancel := context.WithCancel(f.as(t, "alice"))
+	release := make(chan struct{})
+	started := make(chan struct{})
+	go f.cache.get(leaderCtx, f.schema, func(context.Context) AnalysisResult {
+		close(started)
+		<-release
+		cancel()
+		return AnalysisResult{ErrorCount: 1}
+	})
+	<-started
+	var runs atomic.Int32
+	done := make(chan AnalysisResult, 1)
+	go func() {
+		done <- f.cache.get(f.as(t, "alice"), f.schema, func(context.Context) AnalysisResult {
+			runs.Add(1)
+			return AnalysisResult{ErrorCount: 3}
+		})
+	}()
+	close(release)
+	require.Equal(t, 3, (<-done).ErrorCount)
+	require.Equal(t, int32(1), runs.Load())
+	require.False(t, f.run(f.as(t, "alice"), t), "the waiter's run is kept")
+}
+
+// Every input of the read gate is in the key: changing one, with the rest
+// fixed, gives another key.
+func TestAnalyzeCache_KeyCoversEveryReadGateInput(t *testing.T) {
+	f := newAnalyzeCacheFixture(t)
+	day := time.Date(2026, 12, 4, 10, 0, 0, 0, time.UTC)
+	base := func() context.Context { return readtime.With(f.as(t, "alice"), day) }
+	baseKey, ok := f.cache.key(base(), f.schema)
+	require.True(t, ok)
+	other := *f.schema
+	for _, tc := range []struct {
+		name   string
+		ctx    func() context.Context
+		schema *Schema
+	}{
+		{"another user", func() context.Context { return readtime.With(f.as(t, "bob"), day) }, f.schema},
+		{"another claim", func() context.Context {
+			p := principal.Principal{User: "alice", Tool: principal.ToolDataEntry}.WithEmail("a@example.test")
+			return readtime.With(gateCtxFor(principal.With(context.Background(), p), t, f.policy), day)
+		}, f.schema},
+		{"another world", func() context.Context { return withWorld(base(), worldHandle{name: "draft"}) }, f.schema},
+		{"a denied world", func() context.Context { return withWorld(base(), worldHandle{denied: true}) }, f.schema},
+		{"another day", func() context.Context { return readtime.With(f.as(t, "alice"), day.AddDate(0, 0, 1)) }, f.schema},
+		{"another schema snapshot", base, &other},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			k, ok := f.cache.key(tc.ctx(), tc.schema)
+			require.True(t, ok)
+			require.False(t, sameKey(baseKey, k), "the key did not change")
+		})
+	}
+	t.Run("another policy", func(t *testing.T) {
+		app := newTestAppV1(t)
+		d := mustNewACL(t, &acl.Policy{
+			Roles:       map[string]acl.RoleDef{"viewer": {Read: []string{"ticket"}}},
+			Assignments: map[string]string{"alice": "viewer"},
+		}, app.store)
+		f.cache.policy = func() acl.ACL { return d }
+		k, ok := f.cache.key(readtime.With(gateCtxFor(principalCtx("alice"), t, d), day), f.schema)
+		require.True(t, ok)
+		require.False(t, sameKey(baseKey, k), "the key did not change")
+	})
+	t.Run("members and the unmatched flag", func(t *testing.T) {
+		alice := principal.Principal{User: "alice", Tool: principal.ToolDataEntry}
+		plain := readerKeyOf(alice, nil, false, worldHandle{}, day)
+		require.NotEqual(t, plain, readerKeyOf(alice, []string{"editors"}, false, worldHandle{}, day))
+		require.NotEqual(t, plain, readerKeyOf(alice, nil, true, worldHandle{}, day))
+	})
 }
 
 // A run whose request ended is incomplete: it is not kept, and a waiter
@@ -186,3 +281,6 @@ func TestAnalyzeCache_DoesNotCacheAnUncomparablePolicy(t *testing.T) {
 	require.True(t, f.run(ctx, t))
 	require.True(t, f.run(ctx, t), "no key for an uncomparable policy")
 }
+
+// sameKey reports whether two cache keys are equal as map keys.
+func sameKey(a, b analyzeKey) bool { return a == b }
