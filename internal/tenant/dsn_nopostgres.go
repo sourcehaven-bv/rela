@@ -38,8 +38,8 @@ func pinSchema(context.Context, string, string) (io.Closer, error) {
 
 // dropSchema refuses on a build with no PostgreSQL: there is no tenant
 // schema to drop.
-func dropSchema(context.Context, string, string) (bool, error) {
-	return false, errors.New("tenant: erasing a tenant requires the postgres build")
+func dropSchema(context.Context, string, string, ObjectEraser) (dropped bool, objects int, err error) {
+	return false, 0, errors.New("tenant: erasing a tenant requires the postgres build")
 }
 
 // DescribeTarget has no DSN to parse on a build with no PostgreSQL.

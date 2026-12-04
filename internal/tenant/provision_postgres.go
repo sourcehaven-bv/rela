@@ -6,10 +6,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 
+	"github.com/Sourcehaven-BV/rela/internal/s3blob"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
 	"github.com/Sourcehaven-BV/rela/internal/store/pgstore"
 )
 
@@ -460,17 +463,21 @@ func (p *Provisioner) Erase(ctx context.Context, orgID string) (Tenant, Erasure,
 		return Tenant{}, Erasure{}, err
 	}
 	t := Tenant{OrgID: orgID, Schema: rec.Schema, DSN: dsn}
+	objects, err := objectEraserFromEnv(ctx)
+	if err != nil {
+		return t, Erasure{}, fmt.Errorf("tenant: erase org_id %q: %w", orgID, err)
+	}
 	if rec.Status == StatusErased {
 		// Only the removal runs. It finds nothing on the host that erased
 		// the tenant, and removes the audit directory on any other host.
-		res, rerr := Erase(ctx, t, p.auditRoot)
+		res, rerr := Erase(ctx, t, p.auditRoot, objects)
 		return t, res, rerr
 	}
 	if err = setStatus(ctx, conn, t, StatusErasing, "",
 		StatusProvisioning, StatusActive, StatusSuspended, StatusErasing); err != nil {
 		return t, Erasure{}, fmt.Errorf("tenant: erase org_id %q: %w", orgID, err)
 	}
-	res, err := Erase(ctx, t, p.auditRoot)
+	res, err := Erase(ctx, t, p.auditRoot, objects)
 	if err != nil {
 		return t, res, err
 	}
@@ -484,6 +491,25 @@ func (p *Provisioner) Erase(ctx context.Context, orgID string) (Tenant, Erasure,
 			"erased: %w; run the command again", orgID, err)
 	}
 	return t, res, nil
+}
+
+// objectEraserFromEnv returns the eraser for the object storage $RELA_S3_*
+// names, the same configuration the server writes attachments with. It
+// reads the environment itself rather than taking the eraser from the
+// caller, so no caller can forget it and leave a tenant's bytes behind.
+// Nil when no object storage is configured.
+func objectEraserFromEnv(ctx context.Context) (ObjectEraser, error) {
+	cfg, ok, err := s3cfg.FromEnv(os.Getenv)
+	if err != nil || !ok {
+		return nil, err
+	}
+	client, err := s3blob.New(ctx, cfg)
+	if err != nil {
+		return nil, fmt.Errorf("object storage: %w", err)
+	}
+	return func(ctx context.Context, schema string) (int, error) {
+		return pgstore.EraseSchemaObjects(ctx, client, schema)
+	}, nil
 }
 
 // closeReleasing releases every advisory lock conn holds and closes it. A

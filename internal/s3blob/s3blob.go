@@ -1,0 +1,212 @@
+// Package s3blob stores opaque byte objects in an S3-compatible bucket.
+//
+// It is the one package that imports the S3 client. Callers pass keys
+// relative to the configured prefix and get relative keys back, so the
+// prefix is applied in one place. The package knows nothing about
+// attachments, schemas or tenants; pgstore decides the keys.
+//
+// The configuration and its credential rules live in package s3cfg.
+package s3blob
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"io/fs"
+	"iter"
+	"net/http"
+	"regexp"
+	"strings"
+
+	"github.com/minio/minio-go/v7"
+	"github.com/minio/minio-go/v7/pkg/credentials"
+
+	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
+)
+
+// ErrNotFound reports that no object exists under the key. It wraps
+// [fs.ErrNotExist], so a caller can test for it without importing this
+// package.
+var ErrNotFound = fmt.Errorf("s3blob: object not found: %w", fs.ErrNotExist)
+
+// ErrTooLarge reports an object larger than the read limit the caller set.
+var ErrTooLarge = errors.New("s3blob: object larger than the read limit")
+
+// ErrVersionedBucket reports a bucket with versioning enabled or suspended.
+// A DELETE there only adds a delete marker, so erased data would stay in
+// older versions.
+var ErrVersionedBucket = errors.New("s3blob: bucket versioning is enabled or suspended; " +
+	"rela needs an unversioned bucket so that a delete removes the bytes")
+
+var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$`)
+
+// Client reads and writes objects under one bucket and prefix.
+type Client struct {
+	mc     *minio.Client
+	bucket string
+	prefix string
+	desc   string
+}
+
+// New connects to the bucket and checks that it exists and is not versioned.
+func New(ctx context.Context, cfg s3cfg.Config) (*Client, error) {
+	if err := cfg.Validate(); err != nil {
+		return nil, err
+	}
+	endpoint := cfg.Endpoint
+	if endpoint == "" {
+		endpoint = s3cfg.DefaultEndpoint
+	}
+	creds := credentials.NewStaticV4(cfg.AccessKeyID, cfg.SecretAccessKey, "")
+	if cfg.AccessKeyID == "" {
+		creds = credentials.NewChainCredentials([]credentials.Provider{
+			&credentials.EnvAWS{},
+			&credentials.FileAWSCredentials{},
+			&credentials.IAM{Client: &http.Client{Transport: http.DefaultTransport}},
+		})
+	}
+	mc, err := minio.New(endpoint, &minio.Options{
+		Creds:  creds,
+		Secure: !cfg.Insecure,
+		Region: cfg.Region,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("s3blob: %s: %w", cfg, err)
+	}
+	c := &Client{mc: mc, bucket: cfg.Bucket, prefix: cfg.Prefix, desc: cfg.String()}
+	exists, err := mc.BucketExists(ctx, cfg.Bucket)
+	if err != nil {
+		return nil, fmt.Errorf("s3blob: %s: check bucket: %w", c.desc, err)
+	}
+	if !exists {
+		return nil, fmt.Errorf("s3blob: %s: bucket does not exist", c.desc)
+	}
+	v, err := mc.GetBucketVersioning(ctx, cfg.Bucket)
+	if err != nil {
+		return nil, fmt.Errorf("s3blob: %s: check versioning: %w", c.desc, err)
+	}
+	if v.Enabled() || v.Suspended() {
+		return nil, fmt.Errorf("%s: %w", c.desc, ErrVersionedBucket)
+	}
+	return c, nil
+}
+
+// String describes the target without credentials.
+func (c *Client) String() string { return c.desc }
+
+func (c *Client) fullKey(key string) (string, error) {
+	if !keyPattern.MatchString(key) || s3cfg.HasDotSegment(key) {
+		return "", fmt.Errorf("s3blob: invalid key %q", key)
+	}
+	if c.prefix == "" {
+		return key, nil
+	}
+	return c.prefix + "/" + key, nil
+}
+
+// Put stores data under key, replacing any object there. The request carries
+// a Content-MD5, so the bucket rejects bytes damaged in transit.
+func (c *Client) Put(ctx context.Context, key string, data []byte) error {
+	full, err := c.fullKey(key)
+	if err != nil {
+		return err
+	}
+	_, err = c.mc.PutObject(ctx, c.bucket, full, bytes.NewReader(data), int64(len(data)),
+		minio.PutObjectOptions{ContentType: "application/octet-stream", SendContentMd5: true})
+	if err != nil {
+		return fmt.Errorf("s3blob: put %s: %w", key, err)
+	}
+	return nil
+}
+
+// Get reads the whole object under key. It fails with [ErrTooLarge] when the
+// object holds more than limit bytes, and with [ErrNotFound] when none exists.
+func (c *Client) Get(ctx context.Context, key string, limit int64) ([]byte, error) {
+	full, err := c.fullKey(key)
+	if err != nil {
+		return nil, err
+	}
+	obj, err := c.mc.GetObject(ctx, c.bucket, full, minio.GetObjectOptions{})
+	if err != nil {
+		return nil, c.mapErr("get", key, err)
+	}
+	defer func() { _ = obj.Close() }()
+	data, err := io.ReadAll(io.LimitReader(obj, limit+1))
+	if err != nil {
+		return nil, c.mapErr("get", key, err)
+	}
+	if int64(len(data)) > limit {
+		return nil, fmt.Errorf("s3blob: get %s: %w", key, ErrTooLarge)
+	}
+	return data, nil
+}
+
+// Size returns the size of the object under key, or [ErrNotFound].
+func (c *Client) Size(ctx context.Context, key string) (int64, error) {
+	full, err := c.fullKey(key)
+	if err != nil {
+		return 0, err
+	}
+	info, err := c.mc.StatObject(ctx, c.bucket, full, minio.StatObjectOptions{})
+	if err != nil {
+		return 0, c.mapErr("stat", key, err)
+	}
+	return info.Size, nil
+}
+
+// Delete removes the object under key. Deleting a missing object succeeds.
+func (c *Client) Delete(ctx context.Context, key string) error {
+	full, err := c.fullKey(key)
+	if err != nil {
+		return err
+	}
+	if err := c.mc.RemoveObject(ctx, c.bucket, full, minio.RemoveObjectOptions{}); err != nil {
+		return c.mapErr("delete", key, err)
+	}
+	return nil
+}
+
+// List yields the keys under prefix, relative to the configured prefix. The
+// prefix must end in "/", so a listing of "a/" never reaches "ab/".
+func (c *Client) List(ctx context.Context, prefix string) iter.Seq2[string, error] {
+	return func(yield func(string, error) bool) {
+		if !strings.HasSuffix(prefix, "/") {
+			yield("", fmt.Errorf("s3blob: list prefix %q must end in '/'", prefix))
+			return
+		}
+		full, err := c.fullKey(prefix)
+		if err != nil {
+			yield("", err)
+			return
+		}
+		listCtx, cancel := context.WithCancel(ctx)
+		defer cancel()
+		trim := ""
+		if c.prefix != "" {
+			trim = c.prefix + "/"
+		}
+		for obj := range c.mc.ListObjects(listCtx, c.bucket, minio.ListObjectsOptions{Prefix: full, Recursive: true}) {
+			if obj.Err != nil {
+				yield("", fmt.Errorf("s3blob: list %s: %w", prefix, obj.Err))
+				return
+			}
+			rel, found := strings.CutPrefix(obj.Key, trim)
+			if !found || !strings.HasPrefix(rel, prefix) {
+				yield("", fmt.Errorf("s3blob: list %s returned key %q outside the prefix", prefix, obj.Key))
+				return
+			}
+			if !yield(rel, nil) {
+				return
+			}
+		}
+	}
+}
+
+func (c *Client) mapErr(op, key string, err error) error {
+	if code := minio.ToErrorResponse(err).Code; code == minio.NoSuchKey || code == "NotFound" {
+		return fmt.Errorf("s3blob: %s %s: %w", op, key, ErrNotFound)
+	}
+	return fmt.Errorf("s3blob: %s %s: %w", op, key, err)
+}

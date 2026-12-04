@@ -18,7 +18,48 @@ type DBCmd struct {
 	Load      DBLoadCmd      `cmd:"" help:"Store the project's config files (schema, data-entry, ACL, scripts, templates) and, with --data, its markdown data in the database (SQLite)."`
 	Dump      DBDumpCmd      `cmd:"" help:"Write the config files and, with --data, the data stored in the database to a directory (SQLite)."`
 	ImportFS  DBImportFSCmd  `cmd:"" name:"import-fs" help:"Copy a filesystem project into a new SQLite project directory (SQLite build only)."`
+	Blobs     DBBlobsCmd     `cmd:"" help:"Inspect and move attachment bytes between the database and S3 object storage (PostgreSQL)."`
 }
+
+// DBBlobsCmd manages where the postgres build keeps attachment bytes: in the
+// attachments table, or in the S3-compatible bucket $RELA_S3_* names. The
+// server writes new bytes to the bucket when $RELA_S3_BUCKET is set and reads
+// both locations always, so these commands only move what is already stored.
+//
+// Every command acts on one schema: the database, or the tenant --tenant
+// names. Like `db migrate`, the trust boundary is the operator shell.
+type DBBlobsCmd struct {
+	Status  DBBlobsStatusCmd  `cmd:"" help:"Count attachments and bytes in the database and in object storage."`
+	Migrate DBBlobsMigrateCmd `cmd:"" help:"Move attachment bytes to S3 (--to s3) or back into the database (--to db)."`
+	GC      DBBlobsGCCmd      `cmd:"" name:"gc" help:"Delete objects in S3 that no attachment names any more."`
+}
+
+// DBBlobsStatusCmd reports where the attachment bytes are.
+type DBBlobsStatusCmd struct{}
+
+// Run executes `rela db blobs status`.
+func (c *DBBlobsStatusCmd) Run(ctx context.Context) error { return runDBBlobsStatus(ctx) }
+
+// DBBlobsMigrateCmd moves attachment bytes in one direction. It is
+// resumable: a rerun picks up rows it has not moved, and a row changed by a
+// live write while it ran is skipped and counted. Both directions need
+// $RELA_S3_BUCKET, as the target or as the source.
+type DBBlobsMigrateCmd struct {
+	To string `required:"" enum:"s3,db" help:"Where the bytes go: s3 or db."`
+}
+
+// Run executes `rela db blobs migrate`.
+func (c *DBBlobsMigrateCmd) Run(ctx context.Context) error { return runDBBlobsMigrate(ctx, c.To) }
+
+// DBBlobsGCCmd deletes the schema's objects no attachment row names: bytes
+// of deleted entities and replaced files, and copies left by `migrate --to
+// db`. Run it on a schedule; until it runs, deleted bytes stay in the bucket.
+type DBBlobsGCCmd struct {
+	DryRun bool `help:"Count the objects that would be deleted, without deleting them."`
+}
+
+// Run executes `rela db blobs gc`.
+func (c *DBBlobsGCCmd) Run(ctx context.Context) error { return runDBBlobsGC(ctx, c.DryRun) }
 
 // DBLoadCmd bakes a project's operator-authored config into its SQLite
 // database, so the database file alone is a working project (FEAT-UP14BT).

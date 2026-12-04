@@ -235,6 +235,10 @@ type Store struct {
 
 	// keyedSlots caps concurrently held keyed locks; see keyedLockSlots.
 	keyedSlots chan struct{}
+
+	// blobs, when set by WithBlobStore, receives new attachment bytes. Nil
+	// keeps them in the attachments table. See blob.go.
+	blobs *blobBinding
 }
 
 // Option configures a Store.

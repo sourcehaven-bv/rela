@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/comments/pgcomments"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration/pgmigstate"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/pgschedstate"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -107,7 +108,16 @@ func openBackend(
 	}
 
 	titles := pgstore.SearchTitles(rankingTitles(base.meta))
-	st, searcher, err := pgstore.Open(ctx, pool, dsn, pgstore.WithSearchTitles(titles))
+	storeOpts := []pgstore.Option{pgstore.WithSearchTitles(titles)}
+	if objCfg := base.cfg.ObjectStorage; objCfg != nil {
+		objects, objErr := s3blob.New(ctx, *objCfg)
+		if objErr != nil {
+			_ = poolCloser.Close()
+			return nil, nil, backendOverrides{}, nil, fmt.Errorf("object storage: %w", objErr)
+		}
+		storeOpts = append(storeOpts, pgstore.WithBlobStore(objects))
+	}
+	st, searcher, err := pgstore.Open(ctx, pool, dsn, storeOpts...)
 	if err != nil {
 		_ = poolCloser.Close()
 		return nil, nil, backendOverrides{}, nil, err

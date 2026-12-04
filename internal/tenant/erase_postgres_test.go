@@ -58,7 +58,7 @@ func TestErase_RemovesOnlyThatTenant(t *testing.T) {
 	auditRoot := tenant.AuditRoot(filepath.Join(root, ".rela"))
 
 	// While a server has the tenant open, erasure is refused.
-	if _, err = tenant.Erase(ctx, a, auditRoot); !errors.Is(err, tenant.ErrTenantInUse) {
+	if _, err = tenant.Erase(ctx, a, auditRoot, nil); !errors.Is(err, tenant.ErrTenantInUse) {
 		t.Fatalf("Erase of an open tenant error = %v, want ErrTenantInUse", err)
 	}
 	if !schemaExists(t, dsnB, schemaA) {
@@ -68,7 +68,7 @@ func TestErase_RemovesOnlyThatTenant(t *testing.T) {
 		t.Fatalf("Close: %v", err)
 	}
 
-	res, err := tenant.Erase(ctx, a, auditRoot)
+	res, err := tenant.Erase(ctx, a, auditRoot, nil)
 	if err != nil {
 		t.Fatalf("Erase: %v", err)
 	}
@@ -108,7 +108,7 @@ func TestErase_RemovesOnlyThatTenant(t *testing.T) {
 	}
 
 	// A second run finds nothing left and succeeds.
-	res, err = tenant.Erase(ctx, a, auditRoot)
+	res, err = tenant.Erase(ctx, a, auditRoot, nil)
 	if err != nil {
 		t.Fatalf("second Erase: %v", err)
 	}
@@ -154,7 +154,7 @@ func TestErase_RefusesWhenPublicHasTables(t *testing.T) {
 	if _, err = conn.Exec(t.Context(), "CREATE TABLE public.entities (id text)"); err != nil {
 		t.Fatalf("create table: %v", err)
 	}
-	_, err = tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, t.TempDir())
+	_, err = tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, t.TempDir(), nil)
 	if !errors.Is(err, tenant.ErrPublicHasTables) {
 		t.Fatalf("Erase error = %v, want ErrPublicHasTables", err)
 	}
@@ -179,7 +179,7 @@ func TestErase_AuditFailures(t *testing.T) {
 		if err := os.Symlink(target, filepath.Join(auditRoot, schema)); err != nil {
 			t.Fatal(err)
 		}
-		res, err := tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, auditRoot)
+		res, err := tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, auditRoot, nil)
 		if err == nil {
 			t.Fatal("Erase reported success over a symlinked audit directory")
 		}
@@ -206,7 +206,7 @@ func TestErase_AuditFailures(t *testing.T) {
 			t.Fatal(err)
 		}
 		t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "sub"), 0o750) })
-		res, err := tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, auditRoot)
+		res, err := tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}, auditRoot, nil)
 		if err == nil {
 			t.Skip("this user can remove a read-only directory's entries (running as root?)")
 		}
@@ -255,7 +255,7 @@ func TestErase_LostLockFailsClosed(t *testing.T) {
 	}
 
 	if _, err := tenant.Erase(t.Context(), tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn},
-		t.TempDir()); err != nil {
+		t.TempDir(), nil); err != nil {
 		t.Fatalf("Erase after the lock was lost: %v", err)
 	}
 	if got, err := opt.Services.Store().GetEntity(t.Context(), entity.Ref{ID: "TKT-A1"}); err == nil {
@@ -276,4 +276,48 @@ func schemaExists(t *testing.T, dsn, schema string) bool {
 		t.Fatalf("look up schema: %v", err)
 	}
 	return ok
+}
+
+// TestErase_AttachmentObjects pins that a tenant whose attachment bytes are
+// in object storage is not dropped without object storage configured, and
+// that the eraser runs before the drop when it is.
+func TestErase_AttachmentObjects(t *testing.T) {
+	db := backendtest.Database(t)
+	dsn, schema := backendtest.SchemaIn(t, db)
+	ctx := t.Context()
+	if err := pgstore.MigrateDSN(ctx, dsn); err != nil {
+		t.Fatalf("migrate: %v", err)
+	}
+	conn, err := pgstore.ConnectDirect(ctx, dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	if _, err = conn.Exec(ctx, `INSERT INTO attachments (entity_id, property, file_name, object_sha256, object_size)
+		VALUES ('E-1', 'file', 'a.txt', repeat('a', 64), 1)`); err != nil {
+		t.Fatalf("insert object row: %v", err)
+	}
+	_ = conn.Close(ctx)
+	tn := tenant.Tenant{OrgID: "org-a", Schema: schema, DSN: dsn}
+
+	res, err := tenant.Erase(ctx, tn, t.TempDir(), nil)
+	if !errors.Is(err, tenant.ErrObjectStorageNeeded) {
+		t.Fatalf("Erase without object storage = %v, want ErrObjectStorageNeeded", err)
+	}
+	if res.SchemaDropped {
+		t.Fatal("the schema was dropped although its objects could not be erased")
+	}
+
+	var erasedSchema string
+	eraser := func(_ context.Context, s string) (int, error) {
+		erasedSchema = s
+		return 3, nil
+	}
+	res, err = tenant.Erase(ctx, tn, t.TempDir(), eraser)
+	if err != nil {
+		t.Fatalf("Erase with object storage: %v", err)
+	}
+	if erasedSchema != schema || res.ObjectsDeleted != 3 || !res.SchemaDropped {
+		t.Errorf("Erase = %+v, eraser saw %q; want 3 objects of %q deleted and the schema dropped",
+			res, erasedSchema, schema)
+	}
 }
