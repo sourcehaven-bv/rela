@@ -33,8 +33,11 @@ grouped search counts (separate ticket).
 (`TestListGroups_SummaryLeavesOutHiddenValues`,
 `TestListGroups_SummaryFoldsOutValuesAPolicyHides` with a real `visible:`
 grant that hides the value on one row of a group).
-3. Invalid summaries are 400, including more than 8 and a repeated summary
-(`TestListGroups_RefusesInvalidSummaries`).
+3. Invalid summaries are 400, including more than 8, a repeated summary, a
+list property and text over 1 KiB, which is not echoed
+(`TestListGroups_RefusesInvalidSummaries`, `TestListGroups_LongSummaryIsNotEchoed`);
+a fold over more than 20,000 rows is 422
+(`TestListGroups_FoldIsCappedAtMaxGroupFoldRows`).
 4. A relation key groups by the served target, an unreadable target gives a
 null key, many-valued and mixed keys are 400
 (`TestListGroups_ByRelationGroupsByServedTarget`,
@@ -112,9 +115,10 @@ key.
 | --- | --- |
 | A summary discloses a hidden value. | Rows are redacted once, then folded; a hidden value is left out and marks the summary partial. Pinned by AC 2. |
 | A summary or group counts a hidden row. | The rows come from the gated list pipeline; a hidden row is not in the set. |
-| A relation key discloses a target the principal may not read. | Targets go through the gated header batch (`servedIDsErr`); an unread target gives a null key, so the row's group says nothing about it. Pinned by AC 4. |
+| A relation key discloses a target the principal may not read. | Targets go through the gated header batch (`servedIDsStrict`); an unread target gives a null key, so the row's group says nothing about it; a gate error is a load error, never a null key. Pinned by AC 4. |
 | A summary is cached across principals. | Nothing is cached; each read folds for its principal. |
-| A request scans a large type. | Same cost class as every Go-path list read (TKT-5SXPBL1); `count` stays on the pushed-down read. On live paths `summary` is not a subscription key; a relation key on a live grouped list costs what other Go-path list subscriptions cost today. |
+| A request scans a large type. | `count` stays on the pushed-down grouped read. Other summaries and a relation key read the list's headers on the Go path (existing debt, TKT-5SXPBL1), then fold at most `maxGroupFoldRows` (20,000) rows: above it the read is a 422 `group_too_large` before any redaction or fold. The answer is bounded by 200 groups and 8 summaries per group. `summary` is not a live subscription key; a relation key on a live grouped list costs what other Go-path list subscriptions cost today. |
+| Anonymous or many callers force the scan. | Where the operator grants `everyone` read on a type, an anonymous caller can ask for these reads; there is no rate limit on list reads. Each read scans the type's headers once (the scan is not capped, as on every Go-path list read) and folds at most 20,000 rows. With several instances on one postgres, each read is one header query on the shared pool, the same as an unpushed list page; a slow store slows these reads as it slows every list read. Accepted residual risk, removed by TKT-5SXPBL1 pushing these shapes into the store. |
 
 ## Test Plan
 

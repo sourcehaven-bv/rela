@@ -296,7 +296,8 @@ Two options serve a kanban board as the web app draws it:
 At most 8 summaries, each named once. `count` comes from the group totals and
 costs nothing extra when the store can answer the grouped read. Any other
 summary, and a relation key, read every row of the list, so they cost more
-than a plain grouped read.
+than a plain grouped read, and a list of more than 20,000 rows answers
+`422 group_too_large`: narrow it with a filter.
 
 ## Reading a past instant (`as_of`)
 

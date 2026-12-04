@@ -109,15 +109,22 @@ func SummaryProblems(at string, summaries []Summary, entityType string, entDef *
 	return validateSummaries(at, summaries, entityType, entDef)
 }
 
+// maxSummariesText bounds the text ParseSummaries reads.
+const maxSummariesText = 1024
+
 // ParseSummaries reads summaries written as `function[:property]`, separated
 // by commas, such as "count,sum:amount". It checks only the shape; validate
-// the result with [SummaryProblems].
+// the result with [SummaryProblems]. Text over maxSummariesText bytes is
+// refused before it is split, and errors do not echo it.
 func ParseSummaries(raw string) ([]Summary, error) {
+	if len(raw) > maxSummariesText {
+		return nil, fmt.Errorf("summaries longer than %d bytes", maxSummariesText)
+	}
 	var out []Summary
 	for part := range strings.SplitSeq(raw, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
-			return nil, fmt.Errorf("empty summary in %q", raw)
+			return nil, fmt.Errorf("empty summary at position %d", len(out)+1)
 		}
 		fn, prop, _ := strings.Cut(part, ":")
 		out = append(out, Summary{Function: SummaryFunction(fn), Property: prop})

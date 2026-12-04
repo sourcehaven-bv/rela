@@ -37,7 +37,8 @@ existing request-path debt (`listPipeline.scanType`, TKT-5SXPBL1).
 1. Summaries fold every row of a group, not only the listed ones.
 2. A value hidden by `visible:` is left out and marks the summary partial.
 3. Invalid summaries (bad function, wrong type, list property, count with a
-property, summary without group_by) are 400.
+property, summary without group_by, more than 8, repeats) are 400; a fold
+over more than 20,000 rows is 422.
 4. A relation key groups by the served target; an unreadable target gives a
 null key; many-valued or mixed relation keys are 400.
 5. `summary=count` costs one grouped read, scale-free on sqlite.

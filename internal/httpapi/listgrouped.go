@@ -47,6 +47,15 @@ const (
 // errBadGroup marks an invalid `group_by` or `per_group`; HTTP 400.
 var errBadGroup = errors.New("invalid group parameter")
 
+// errGroupTooLarge marks a grouped read that must fold every row of the list
+// ([groupRequest.needsEveryRow]) over more than maxGroupFoldRows rows; HTTP
+// 422. It bounds the redaction and fold work and the summaries' cost.
+var errGroupTooLarge = errors.New("too many rows to summarize")
+
+// maxGroupFoldRows is the most rows a grouped read folds. A variable so a
+// test can lower it.
+var maxGroupFoldRows = 20000
+
 // groupRequest is a grouped read: the store spec, the relation its one key
 // names (empty when every key is a property), and the summaries to add to
 // each group.
@@ -265,6 +274,10 @@ func (p *listPipeline) listGroups(
 	all, err = applyViewCondition(ctx, all, n.cond, suggestionRedactor(p.affordances()), p.services().Store)
 	if err != nil {
 		return groupedRows{}, err
+	}
+	if req.needsEveryRow() && len(all) > maxGroupFoldRows {
+		return groupedRows{}, fmt.Errorf("%w: %d rows match, at most %d; narrow the list with a filter",
+			errGroupTooLarge, len(all), maxGroupFoldRows)
 	}
 	if manual != nil && ordering == nil {
 		all = applyManualOrder(ctx, orders, manualID, manual, all)

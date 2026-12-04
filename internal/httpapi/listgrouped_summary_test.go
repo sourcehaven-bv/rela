@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"strconv"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -22,6 +23,7 @@ func summaryApp(t *testing.T) (*App, *acl.Declarative) {
 	meta := app.Meta()
 	tk := meta.Entities["ticket"]
 	tk.Properties["estimate"] = metamodelProp("integer")
+	tk.Properties["scores"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeInteger, List: true}
 	meta.Entities["ticket"] = tk
 	ctx := context.Background()
 	for id, est := range map[string]int{"TKT-001": 3, "TKT-003": 5, "TKT-002": 2, "TKT-100": 7} {
@@ -99,6 +101,8 @@ func TestListGroups_RefusesInvalidSummaries(t *testing.T) {
 		"group_by=status&summary=sum:title", "group_by=status&summary=count:estimate",
 		"group_by=status&summary=median:estimate", "group_by=status&summary=count,,sum:estimate",
 		"group_by=status&summary=sum:estimate,sum:estimate",
+		"group_by=status&summary=sum:scores",
+		"group_by=status&summary=" + strings.Repeat("count,", 200) + "count",
 		"group_by=status&summary=count,sum:estimate,avg:estimate,min:estimate,max:estimate," +
 			"count,sum:estimate,avg:estimate,min:estimate",
 	} {
@@ -228,4 +232,40 @@ func TestSummaryText_PlainDecimal(t *testing.T) {
 	require.Equal(t, "14.5", summaryText(14.5))
 	require.Empty(t, summaryText(nil))
 	require.Equal(t, "7", summaryText(int64(7)))
+}
+
+// A long summary parameter is refused before it is split, and the error
+// does not echo it.
+func TestListGroups_LongSummaryIsNotEchoed(t *testing.T) {
+	app, d := summaryApp(t)
+	long := strings.Repeat("count,", 200) + "count"
+	_, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", "group_by=status&summary="+long)
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.NotContains(t, rec.Body.String(), long)
+	require.Less(t, rec.Body.Len(), 1024)
+}
+
+// A grouped read that folds every row refuses a list over maxGroupFoldRows
+// with 422; a count-only summary keeps the grouped read and is not capped.
+// The answer of a read under the cap is bounded by the group cap and eight
+// summaries per group.
+func TestListGroups_FoldIsCappedAtMaxGroupFoldRows(t *testing.T) {
+	app, d := summaryApp(t)
+	before := maxGroupFoldRows
+	maxGroupFoldRows = 5
+	t.Cleanup(func() { maxGroupFoldRows = before })
+	worst := "group_by=status&per_group=0&summary=count,sum:estimate,avg:estimate,min:estimate,max:estimate"
+	_, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", worst)
+	require.Equal(t, http.StatusUnprocessableEntity, rec.Code, rec.Body.String())
+	require.Contains(t, rec.Body.String(), "group_too_large")
+	_, rec = listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", "group_by=status&per_group=0&summary=count")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+
+	maxGroupFoldRows = 1000
+	resp, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", worst)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.LessOrEqual(t, len(resp.Meta.Groups), store.MaxGroupCount)
+	for _, g := range resp.Meta.Groups {
+		require.LessOrEqual(t, len(g.Summaries), maxGroupSummaries)
+	}
 }
