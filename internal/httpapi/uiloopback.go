@@ -201,8 +201,8 @@ func (w *loopbackRecorder) response(req *http.Request) *http.Response {
 // errWatchNoEdge and the other refusals of liveWatch.watch wrap
 // [uihost.ErrWatchRefused].
 var (
-	errWatchNoEdge      = fmt.Errorf("%w: the context did not pass the API identity edge", uihost.ErrWatchRefused)
-	errWatchNoPrincipal = fmt.Errorf("%w: no named principal", uihost.ErrWatchRefused)
-	errWatchExpired     = fmt.Errorf("%w: the credential has expired", uihost.ErrWatchRefused)
-	errWatchNilRound    = errors.New("live watch: nil round")
+	errWatchNoEdge   = fmt.Errorf("%w: the context did not pass the API identity edge", uihost.ErrWatchRefused)
+	errWatchNoStash  = fmt.Errorf("%w: the edge stashed no principal", uihost.ErrWatchRefused)
+	errWatchExpired  = fmt.Errorf("%w: the credential has expired", uihost.ErrWatchRefused)
+	errWatchNilRound = errors.New("live watch: nil round")
 )
