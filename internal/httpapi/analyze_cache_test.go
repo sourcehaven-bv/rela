@@ -17,7 +17,9 @@ import (
 // cacheFeedSource is a store change feed the test writes to by hand.
 type cacheFeedSource struct{ ch chan store.Event }
 
-func (s cacheFeedSource) Subscribe(int) (events <-chan store.Event, stop func()) { return s.ch, func() {} }
+func (s cacheFeedSource) Subscribe(int) (events <-chan store.Event, stop func()) {
+	return s.ch, func() {}
+}
 
 // analyzeCacheFixture is a cache over a started feed and a Declarative
 // policy in which alice and bob read every ticket.

@@ -91,7 +91,9 @@ func newAnalyzeCache(feed func() *changefeed.Bus, policy func() acl.ACL) *analyz
 // request ends first, the miss runs compute itself.
 //
 // Nil: accepted. A nil cache runs compute every time.
-func (c *analyzeCache) get(ctx context.Context, schema *Schema, compute func(context.Context) AnalysisResult) AnalysisResult {
+func (c *analyzeCache) get(
+	ctx context.Context, schema *Schema, compute func(context.Context) AnalysisResult,
+) AnalysisResult {
 	if c == nil {
 		return compute(ctx)
 	}
