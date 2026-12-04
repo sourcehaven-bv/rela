@@ -216,13 +216,13 @@ func (s *documentService) elevatedDeps(cfg documentRenderConfig) lua.WriteDeps {
 // Script renders do NOT populate this cache and callers should not read
 // it for script: docs (see Render); a stale command:-era file at the
 // same path would otherwise shadow the Lua render.
-func (s *documentService) GetCached(ctx context.Context, entryID string) *DocumentResult {
+func (s *documentService) GetCached(ctx context.Context, entryID, configID string) *DocumentResult {
 	entities, contentHash, err := s.computeDocumentHash(ctx, entryID)
 	if err != nil {
 		return nil
 	}
 
-	cacheFile := fmt.Sprintf("%s/%s-%s.html", docCacheSubdir, entryID, contentHash)
+	cacheFile := documentCacheFile(entryID, configID, contentHash)
 	cachedHTML, _ := s.state.Get(ctx, cacheFile)
 	if cachedHTML == nil {
 		return nil
@@ -253,7 +253,7 @@ func (s *documentService) Render(
 		return nil, fmt.Errorf("computing document hash: %w", err)
 	}
 
-	cacheFile := fmt.Sprintf("%s/%s-%s.html", docCacheSubdir, entryID, contentHash)
+	cacheFile := documentCacheFile(entryID, cfg.ConfigID, contentHash)
 
 	p := principal.From(ctx)
 	sfKey := entryID + "|" + cfg.ConfigID + "|" + p.User + "|" + p.Tool
@@ -422,6 +422,15 @@ func (s *documentService) doRender(
 		ContentHash: contentHash,
 		Entities:    entities,
 	}, nil
+}
+
+// documentCacheFile is the cache file of a command render of the document
+// configID over entryID at contentHash. The document is part of the name, so
+// two documents over one entry never read each other's render; it is hashed
+// because a document name is not limited to the characters a key allows.
+func documentCacheFile(entryID, configID, contentHash string) string {
+	doc := sha256.Sum256([]byte(configID))
+	return fmt.Sprintf("%s/%s-%s-%s.html", docCacheSubdir, entryID, hex.EncodeToString(doc[:8]), contentHash)
 }
 
 // markdownCacheFile is the cache file that holds the Markdown of the HTML

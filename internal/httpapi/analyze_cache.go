@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"reflect"
 	"slices"
 	"strings"
@@ -35,11 +36,14 @@ import (
 // events under a burst, so an entry also expires after analyzeCacheTTL. A
 // read of a past instant (`as_of`) is never cached. Without a counting
 // feed nothing is cached, because a write would not change the key. A
-// result's size is bounded by maxSectionIssues per section; a full cache
-// drops its oldest entry.
+// result over analyzeCacheEntryBytes (as JSON) is not kept, so the cache
+// holds at most analyzeCacheEntries times that; a full cache drops expired
+// entries, then its oldest. An entry is stamped with the time its run
+// started, so the TTL bounds how old the state it shows can be.
 const (
-	analyzeCacheTTL     = time.Minute
-	analyzeCacheEntries = 64
+	analyzeCacheTTL        = time.Minute
+	analyzeCacheEntries    = 64
+	analyzeCacheEntryBytes = 1 << 20
 )
 
 // analyzeKey is one cache entry's key. policy is compared as a map key, so
@@ -133,12 +137,13 @@ func (c *analyzeCache) get(
 	}
 	run := &analyzeRun{done: make(chan struct{})}
 	c.inFlight[key] = run
+	started := c.now()
 	c.mu.Unlock()
 	defer func() {
 		c.mu.Lock()
 		delete(c.inFlight, key)
-		if run.ok {
-			c.keep(key, run.res)
+		if run.ok && analysisFits(run.res) {
+			c.keep(key, run.res, started)
 		}
 		c.mu.Unlock()
 		close(run.done)
@@ -148,9 +153,16 @@ func (c *analyzeCache) get(
 	return run.res
 }
 
-// keep stores res under key. It first drops expired entries, then the
-// oldest entry when the cache is still full. Called with c.mu held.
-func (c *analyzeCache) keep(key analyzeKey, res AnalysisResult) {
+// analysisFits reports whether res is small enough to keep.
+func analysisFits(res AnalysisResult) bool {
+	b, err := json.Marshal(res)
+	return err == nil && len(b) <= analyzeCacheEntryBytes
+}
+
+// keep stores res under key, stamped at, the time its run started. It first
+// drops expired entries, then the oldest entry when the cache is still full.
+// Called with c.mu held.
+func (c *analyzeCache) keep(key analyzeKey, res AnalysisResult, at time.Time) {
 	now := c.now()
 	for k, e := range c.entries {
 		if now.Sub(e.at) >= analyzeCacheTTL {
@@ -159,16 +171,16 @@ func (c *analyzeCache) keep(key analyzeKey, res AnalysisResult) {
 	}
 	if _, present := c.entries[key]; !present && len(c.entries) >= analyzeCacheEntries {
 		var oldest analyzeKey
-		var at time.Time
+		var oldestAt time.Time
 		first := true
 		for k, e := range c.entries {
-			if first || e.at.Before(at) {
-				oldest, at, first = k, e.at, false
+			if first || e.at.Before(oldestAt) {
+				oldest, oldestAt, first = k, e.at, false
 			}
 		}
 		delete(c.entries, oldest)
 	}
-	c.entries[key] = analyzeEntry{result: res, at: now}
+	c.entries[key] = analyzeEntry{result: res, at: at}
 }
 
 // key builds the cache key of the request on ctx; ok is false when the

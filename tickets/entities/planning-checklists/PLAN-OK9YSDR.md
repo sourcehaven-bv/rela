@@ -37,12 +37,16 @@ keyed (`analyzeCache.key`).
 the oldest (`TestAnalyzeCache_ConcurrentMissesShareOneRun`,
 `TestAnalyzeCache_DoesNotKeepARunWhoseRequestEnded`,
 `TestAnalyzeCache_FullCacheDropsTheOldest`, `TestAnalyzeCache_PanicLeavesNoRunInFlight`,
-`TestAnalyzeCache_WaiterTakesOverFromACancelledRun`).
+`TestAnalyzeCache_WaiterTakesOverFromACancelledRun`), an oversized result is not
+kept and an entry is stamped at run start
+(`TestAnalyzeCache_DoesNotKeepAnOversizedResult`,
+`TestAnalyzeCache_EntryIsStampedAtRunStart`).
 4. `format=markdown` on both kinds, other formats 400 before rendering
 (`TestDocuments_FormatMarkdown`).
 5. Cached Markdown pairs with its HTML (`TestDocuments_CachedMarkdownPairsWithItsHTML`),
 and a command render serves its kept Markdown and renders again without one
-(`TestAnchoredDocument_CachedMarkdown`).
+(`TestAnchoredDocument_CachedMarkdown`); two documents over one entry keep their
+own cached render (`TestHandleV1Documents_CacheIsPerDocument`).
 
 ## Research
 
@@ -103,14 +107,15 @@ empty); anything else is 400 before a render. No other input.
 | --- | --- |
 | A cached analysis reaches another reader. | The key holds the principal with its claims, the membership closure, the unmatched-verified flag, world and day; without a bound request under a Declarative policy nothing is cached. Pinned by AC 1 and 2. |
 | A grant change is not seen. | A new ACL policy takes a new App (restart or tenant rebuild), which starts a new cache, and the policy value is in the key; a membership change changes the closure in the key; a config reload a new schema snapshot. |
-| A stale result after a write. | The feed head moves once the server has seen a write (a moment after it lands; on postgres after the NOTIFY round trip); the TTL (one minute) bounds the worst case, including a dropped event. A client that saves and at once reads `_analyze` can get the result from before the write; a refetch woken by the live stream cannot, because the head moves before the stream wakes. |
-| Memory growth. | At most 64 entries, oldest dropped; each result is bounded by `maxSectionIssues` per section. In-flight runs are one per key. |
+| A stale result after a write. | An entry is stamped when its run started, so it shows no state older than the TTL. The feed head moves once the server has seen a write (a moment after it lands; on postgres after the NOTIFY round trip); the TTL (one minute) bounds the worst case, including a dropped event. A client that saves and at once reads `_analyze` can get the result from before the write; a refetch woken by the live stream cannot, because the head moves before the stream wakes. |
+| Memory growth. | At most 64 entries; a result over 1 MiB as JSON is not kept, so the cache holds at most 64 MiB. Expired entries are dropped on the next lookup of their key or the next keep, else they stay in memory until restart (internal operational data, never exported). In-flight runs are one per key. |
 | Thundering herd after a write. | Concurrent misses share one run (AC 3). |
 | A cancelled request poisons the cache. | A run whose request ended is neither kept nor shared (AC 3). |
 | A map lookup panics on an uncomparable policy. | Such a policy is not cached (AC 2). |
 | Several instances. | Each node keeps its own cache; a write on another node is seen through that node's feed (postgres NOTIFY feeds the change feed) or within the TTL. |
 | Markdown injects script in a client. | Neither the HTML (rendered with goldmark `WithUnsafe`) nor the Markdown is sanitized on the server; the field docs and the API reference say a client sanitizes what it renders, as the SPA does for HTML. |
-| The command-render cache is shared across principals. | Unchanged from before: a command render reads the whole entry under elevation and its HTML is cached per entry for every reader with the document's `permission:`. The Markdown is the same content before conversion, so sharing it discloses nothing the HTML does not. |
+| The command-render cache is shared across principals. | Unchanged from before: a command render reads the whole entry under elevation and its HTML is cached per entry for every reader with the document's `permission:`. The Markdown is the same content before conversion, so sharing it discloses nothing the HTML does not. The cache file was keyed by entry and content only, so two `command:` documents over one entry could answer with each other's render; it is now keyed by the document too (`TestHandleV1Documents_CacheIsPerDocument`). |
+| Cache files are never removed. | Pre-existing for the HTML; the `.md` file follows it. Tracked as BUG-AL635H2. Both are internal operational data, not part of the export. |
 | Two renders pair mismatched HTML and Markdown. | The Markdown carries the HTML's hash and is dropped on mismatch (AC 5). |
 
 ## Test Plan

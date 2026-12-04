@@ -43,7 +43,7 @@ unexplained suppression is a finding nobody can re-evaluate later.
 **Review Responses:** design review RR-HM6KON3, RR-26XG4LI, RR-L5E1PFM,
 RR-TDAY1R1, RR-7QZ3PG5, RR-Z128EI3, RR-ZPNDU9W, RR-538OQ1S; code review
 RR-FWYL63T, RR-YY0CEIW, RR-09F96BO, RR-VFYECBA, RR-291U6P0, RR-61ME4EO,
-RR-119NQPL, RR-IY18RXQ, RR-UYU6021, RR-8SV1CE0, RR-IBJK0D5 (all addressed)
+RR-119NQPL, RR-IY18RXQ, RR-UYU6021, RR-8SV1CE0, RR-IBJK0D5; PR guidance check RR-PH9ZNVT, RR-WQSKKGG, RR-DDXLGDM, RR-BM8QG83 (deferred, BUG-AL635H2), RR-17VGVWO (significant ones addressed)
 
 ## Acceptance Verification
 

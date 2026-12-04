@@ -1402,7 +1402,7 @@ func handleV1AnchoredDocument(a *App, w http.ResponseWriter, r *http.Request, do
 	}
 
 	if !forceRefresh && renderCfg.Script == "" {
-		result := a.documents.GetCached(r.Context(), resolved.entryID)
+		result := a.documents.GetCached(r.Context(), resolved.entryID, renderCfg.ConfigID)
 		if result != nil && (!markdown || result.Markdown != "") {
 			writeV1JSON(w, http.StatusOK, documentResponse(result, markdown, returnPath, true))
 			return

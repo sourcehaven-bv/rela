@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"strconv"
+	"strings"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -249,10 +250,10 @@ func TestAnalyzeCache_DoesNotKeepARunWhoseRequestEnded(t *testing.T) {
 // A full cache drops its oldest entry, not every entry.
 func TestAnalyzeCache_FullCacheDropsTheOldest(t *testing.T) {
 	f := newAnalyzeCacheFixture(t)
-	f.cache.keep(analyzeKey{reader: "oldest"}, AnalysisResult{})
+	f.cache.keep(analyzeKey{reader: "oldest"}, AnalysisResult{}, f.clock)
 	for i := range analyzeCacheEntries - 1 {
 		f.clock = f.clock.Add(time.Millisecond)
-		f.cache.keep(analyzeKey{reader: strconv.Itoa(i)}, AnalysisResult{})
+		f.cache.keep(analyzeKey{reader: strconv.Itoa(i)}, AnalysisResult{}, f.clock)
 	}
 	f.clock = f.clock.Add(time.Millisecond)
 	require.True(t, f.run(f.as(t, "alice"), t))
@@ -284,3 +285,31 @@ func TestAnalyzeCache_DoesNotCacheAnUncomparablePolicy(t *testing.T) {
 
 // sameKey reports whether two cache keys are equal as map keys.
 func sameKey(a, b analyzeKey) bool { return a == b }
+
+// A result over analyzeCacheEntryBytes is not kept, so the cache's memory is
+// bounded by analyzeCacheEntries times that.
+func TestAnalyzeCache_DoesNotKeepAnOversizedResult(t *testing.T) {
+	f := newAnalyzeCacheFixture(t)
+	ctx := f.as(t, "alice")
+	big := AnalysisResult{Sections: []AnalysisSection{{Issues: []AnalysisIssue{
+		{Title: strings.Repeat("x", analyzeCacheEntryBytes)},
+	}}}}
+	runs := 0
+	compute := func(context.Context) AnalysisResult { runs++; return big }
+	f.cache.get(ctx, f.schema, compute)
+	f.cache.get(ctx, f.schema, compute)
+	require.Equal(t, 2, runs, "an oversized result is not kept")
+}
+
+// An entry is stamped when its run started: a run that takes longer than
+// the TTL is not kept as fresh.
+func TestAnalyzeCache_EntryIsStampedAtRunStart(t *testing.T) {
+	f := newAnalyzeCacheFixture(t)
+	ctx := f.as(t, "alice")
+	f.cache.get(ctx, f.schema, func(context.Context) AnalysisResult {
+		f.clock = f.clock.Add(analyzeCacheTTL)
+		f.runs++
+		return AnalysisResult{}
+	})
+	require.True(t, f.run(ctx, t), "a result whose run started a TTL ago is stale")
+}
