@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"net/http"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -47,8 +48,8 @@ func (h *analyzeHandler) handleV1Analyze(w http.ResponseWriter, r *http.Request)
 	}
 
 	state := h.schema()
-	analysisResult := h.cache.get(r.Context(), state, func() AnalysisResult {
-		return h.svc.runAnalysis(r.Context(), state.Meta)
+	analysisResult := h.cache.get(r.Context(), state, func(ctx context.Context) AnalysisResult {
+		return h.svc.runAnalysis(ctx, state.Meta)
 	})
 
 	visible := flattenIssues(analysisResult.Sections)

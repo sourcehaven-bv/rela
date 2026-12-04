@@ -91,13 +91,13 @@ func newAnalyzeCache(feed func() *changefeed.Bus, policy func() acl.ACL) *analyz
 // request ends first, the miss runs compute itself.
 //
 // Nil: accepted. A nil cache runs compute every time.
-func (c *analyzeCache) get(ctx context.Context, schema *Schema, compute func() AnalysisResult) AnalysisResult {
+func (c *analyzeCache) get(ctx context.Context, schema *Schema, compute func(context.Context) AnalysisResult) AnalysisResult {
 	if c == nil {
-		return compute()
+		return compute(ctx)
 	}
 	key, ok := c.key(ctx, schema)
 	if !ok {
-		return compute()
+		return compute(ctx)
 	}
 	c.mu.Lock()
 	if e, hit := c.entries[key]; hit && c.now().Sub(e.at) < analyzeCacheTTL {
@@ -113,13 +113,13 @@ func (c *analyzeCache) get(ctx context.Context, schema *Schema, compute func() A
 			}
 		case <-ctx.Done():
 		}
-		return compute()
+		return compute(ctx)
 	}
 	run := &analyzeRun{done: make(chan struct{})}
 	c.inFlight[key] = run
 	c.mu.Unlock()
 	defer close(run.done)
-	run.res = compute()
+	run.res = compute(ctx)
 	run.ok = ctx.Err() == nil
 	c.mu.Lock()
 	defer c.mu.Unlock()

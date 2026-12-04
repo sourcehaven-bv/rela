@@ -407,7 +407,8 @@ func (s *documentService) doRender(
 	}
 
 	if _, past := asOfFromContext(ctx); cfg.Script == "" && !past {
-		if writeErr := s.state.Put(ctx, markdownCacheFile(cacheFile), pairMarkdown(markdown, htmlContent)); writeErr != nil {
+		mdFile, paired := markdownCacheFile(cacheFile), pairMarkdown(markdown, htmlContent)
+		if writeErr := s.state.Put(ctx, mdFile, paired); writeErr != nil {
 			slog.Warn("document cache write failed", "error", writeErr)
 		}
 		if writeErr := s.state.Put(ctx, cacheFile, []byte(htmlContent)); writeErr != nil {
