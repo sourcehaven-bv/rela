@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"hash/fnv"
@@ -135,6 +137,9 @@ type documentRenderConfig struct {
 type DocumentResult struct {
 	// HTML is the rendered HTML content.
 	HTML string
+	// Markdown is the Markdown the HTML was made from. A cached result read
+	// from before the Markdown was kept beside the HTML has none.
+	Markdown string
 	// ContentHash is the hash of source entities used for cache validation.
 	ContentHash string
 	// Entities contains all entities involved in the document (for dependency tracking).
@@ -222,9 +227,11 @@ func (s *documentService) GetCached(ctx context.Context, entryID string) *Docume
 	if cachedHTML == nil {
 		return nil
 	}
+	cachedMarkdown, _ := s.state.Get(ctx, markdownCacheFile(cacheFile))
 
 	return &DocumentResult{
 		HTML:        string(cachedHTML),
+		Markdown:    pairedMarkdown(cachedMarkdown, cachedHTML),
 		ContentHash: contentHash,
 		Entities:    entities,
 	}
@@ -400,6 +407,9 @@ func (s *documentService) doRender(
 	}
 
 	if _, past := asOfFromContext(ctx); cfg.Script == "" && !past {
+		if writeErr := s.state.Put(ctx, markdownCacheFile(cacheFile), pairMarkdown(markdown, htmlContent)); writeErr != nil {
+			slog.Warn("document cache write failed", "error", writeErr)
+		}
 		if writeErr := s.state.Put(ctx, cacheFile, []byte(htmlContent)); writeErr != nil {
 			slog.Warn("document cache write failed", "error", writeErr)
 		}
@@ -407,9 +417,36 @@ func (s *documentService) doRender(
 
 	return &DocumentResult{
 		HTML:        htmlContent,
+		Markdown:    markdown,
 		ContentHash: contentHash,
 		Entities:    entities,
 	}, nil
+}
+
+// markdownCacheFile is the cache file that holds the Markdown of the HTML
+// cached in htmlFile, paired with that HTML by [pairMarkdown].
+func markdownCacheFile(htmlFile string) string {
+	return strings.TrimSuffix(htmlFile, ".html") + ".md"
+}
+
+// pairMarkdown is the Markdown cache file's content: the hash of the HTML
+// it was rendered with, a newline, then the Markdown. The two files are
+// written apart, so concurrent renders could pair one render's HTML with
+// another's Markdown; [pairedMarkdown] then finds the hash does not match.
+func pairMarkdown(markdown, html string) []byte {
+	sum := sha256.Sum256([]byte(html))
+	return []byte(hex.EncodeToString(sum[:]) + "\n" + markdown)
+}
+
+// pairedMarkdown returns the Markdown of a Markdown cache file when it was
+// rendered with html, and "" otherwise, so the caller renders afresh.
+func pairedMarkdown(file, html []byte) string {
+	hash, markdown, ok := strings.Cut(string(file), "\n")
+	sum := sha256.Sum256(html)
+	if !ok || hash != hex.EncodeToString(sum[:]) {
+		return ""
+	}
+	return markdown
 }
 
 // renderCommand invokes the external render command and returns its stdout as

@@ -155,6 +155,17 @@ func (b *Bus) publish(ev store.Event) {
 	}
 }
 
+// Head returns the sequence number of the last counted change, and whether
+// the Bus is counting: started and not closed. A cache keyed on the number
+// sees a new key after each counted change. The count trails a write by the
+// time the pump takes to read its event, and the store drops events when the
+// Bus falls a full buffer behind, so such a cache also needs a time bound.
+func (b *Bus) Head() (seq uint64, counting bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.head, b.started && !b.closed
+}
+
 // Subscribe returns a subscription positioned at token. An empty token starts
 // at the current position. A token this Bus minted resumes where it points,
 // and the subscription wakes at once when anything changed since. Any other

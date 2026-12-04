@@ -1738,7 +1738,13 @@ type ConflictResolveRequest struct {
 
 // DocumentResponse contains the rendered document content.
 type DocumentResponse struct {
-	HTML      string   `json:"html"`
+	// HTML is the rendered document. It is empty when the request asked for
+	// `format=markdown`.
+	HTML string `json:"html"`
+	// Markdown is the composed document as Markdown, set only when the
+	// request asked for `format=markdown`. Its links are as the renderer
+	// wrote them; `return_to` is not applied.
+	Markdown  string   `json:"markdown,omitempty"`
 	Cached    bool     `json:"cached"`
 	EntityIDs []string `json:"entity_ids"` // IDs of entities involved in this document (for SSE filtering)
 }

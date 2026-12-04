@@ -311,3 +311,26 @@ func relTypesFor(rel bool) []string {
 	}
 	return nil
 }
+
+func TestBus_HeadCountsWhileStarted(t *testing.T) {
+	idle, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, counting := idle.Head(); counting {
+		t.Fatal("a Bus that was never started is not counting")
+	}
+	b, src := started(t)
+	seq, counting := b.Head()
+	if !counting || seq != 0 {
+		t.Fatalf("Head() = %d, %v; want 0, true", seq, counting)
+	}
+	send(t, b, src, entity("ticket"), relation())
+	if seq, _ = b.Head(); seq != 2 {
+		t.Fatalf("Head() = %d after two changes; want 2", seq)
+	}
+	b.Close()
+	if _, counting = b.Head(); counting {
+		t.Fatal("a closed Bus is not counting")
+	}
+}

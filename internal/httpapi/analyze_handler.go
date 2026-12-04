@@ -2,6 +2,9 @@ package httpapi
 
 import (
 	"net/http"
+
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/changefeed"
 )
 
 // analyzeHandler owns GET /api/v1/_analyze. Extracted from App to take the
@@ -18,6 +21,8 @@ type analyzeHandler struct {
 	// envelope (App.allowFullScriptDetail). A closure because the security
 	// layer is wired after NewApp.
 	fullScriptDetail func(r *http.Request) bool
+	// cache keeps one analysis per reader and project state.
+	cache *analyzeCache
 }
 
 // newAnalyzeHandler wires the handler to app's live collaborators. The
@@ -26,6 +31,8 @@ func newAnalyzeHandler(app *App) *analyzeHandler {
 	return &analyzeHandler{
 		schema:           app.State,
 		fullScriptDetail: app.allowFullScriptDetail,
+		cache: newAnalyzeCache(func() *changefeed.Bus { return app.feed },
+			func() acl.ACL { return app.acl }),
 	}
 }
 
@@ -39,7 +46,10 @@ func (h *analyzeHandler) handleV1Analyze(w http.ResponseWriter, r *http.Request)
 		return
 	}
 
-	analysisResult := h.svc.runAnalysis(r.Context(), h.schema().Meta)
+	state := h.schema()
+	analysisResult := h.cache.get(r.Context(), state, func() AnalysisResult {
+		return h.svc.runAnalysis(r.Context(), state.Meta)
+	})
 
 	visible := flattenIssues(analysisResult.Sections)
 
