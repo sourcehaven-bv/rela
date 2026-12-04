@@ -7,8 +7,6 @@ import (
 	"net/http"
 	"slices"
 	"strings"
-	"sync"
-	"sync/atomic"
 	"testing"
 	"time"
 
@@ -286,7 +284,8 @@ func TestWatch_AnonymousInOpenModeIsLive(t *testing.T) {
 // pins the edge Watch relies on; it held before Watch accepted anonymous
 // callers too.
 func TestWatch_AnonymousRefusedWhereEventsRefuses(t *testing.T) {
-	jwt := func(app *App) {
+	jwt := func(t *testing.T, app *App) {
+		t.Helper()
 		seedEntity(app, ticket1("one"))
 		if err := app.SetJWTGate(JWTGateConfig{
 			Verifier:   gateVerifier{validToken: "good.jwt.token", subject: "alice"},
@@ -295,7 +294,8 @@ func TestWatch_AnonymousRefusedWhereEventsRefuses(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
-	headerACL := func(app *App) {
+	headerACL := func(t *testing.T, app *App) {
+		t.Helper()
 		seedEntity(app, ticket1("one"))
 		setTestACL(t, app, mustNewACL(t, &acl.Policy{
 			Roles:       map[string]acl.RoleDef{"viewer": {Read: []string{"ticket"}}},
@@ -304,13 +304,14 @@ func TestWatch_AnonymousRefusedWhereEventsRefuses(t *testing.T) {
 	}
 	for _, tc := range []struct {
 		name  string
-		setup func(*App)
+		setup func(*testing.T, *App)
 	}{
 		{"jwt", jwt},
 		{"header with acl", headerACL},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}}, tc.setup)
+			env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}},
+				func(app *App) { tc.setup(t, app) })
 			for _, path := range []string{"/api/v1/_events", "/api/v1/_watch"} {
 				if code := anonymousStatus(t, env, path); code != http.StatusUnauthorized {
 					t.Errorf("anonymous %s = %d, want 401", path, code)
@@ -376,50 +377,53 @@ func TestWatch_AnonymousSkipsIdentityCap(t *testing.T) {
 	}
 }
 
-// Rounds of every watch together hold at most liveWatchParallel slots, so
-// many anonymous watches cannot turn one write into that many reads at once.
-func TestWatch_ConcurrentRoundsAreBounded(t *testing.T) {
-	_, ui := newWatchEnv(t, nil, nil)
-	const watches = liveWatchParallel + 3
-	var inFlight, peak atomic.Int32
-	release := make(chan struct{})
-	entered := make(chan struct{}, watches)
-	ctx, cancel := context.WithCancel(watchContext(principal.Unknown))
-	defer cancel()
-	var wg sync.WaitGroup
-	for range watches {
-		wg.Go(func() {
-			_ = ui.host.Watch(ctx, []uihost.LiveSub{{Key: "x", Path: "/api/v1/tickets"}},
-				func(context.Context, []string) {
-					n := inFlight.Add(1)
-					for {
-						p := peak.Load()
-						if n <= p || peak.CompareAndSwap(p, n) {
-							break
-						}
-					}
-					entered <- struct{}{}
-					<-release
-					inFlight.Add(-1)
-				})
-		})
-	}
+// The loopback reads of every watch round together hold at most
+// liveWatchParallel slots: with every slot taken, a round's read waits, and
+// it runs once a slot frees. A watch that ends while its read waits returns.
+func TestWatch_ConcurrentRoundReadsAreBounded(t *testing.T) {
+	env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}}, func(app *App) {
+		seedEntity(app, ticket1("one"))
+	})
+	slots := env.app.live.watchRounds
 	for range liveWatchParallel {
-		select {
-		case <-entered:
-		case <-time.After(3 * time.Second):
-			t.Fatal("fewer rounds than slots started")
+		slots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for len(slots) > 0 {
+			<-slots
 		}
-	}
+	})
+	stop := env.startWatch(t, "")
 	select {
-	case <-entered:
-		t.Fatalf("a round started past %d in flight", liveWatchParallel)
-	case <-time.After(100 * time.Millisecond):
+	case r := <-ui.rounds:
+		t.Fatalf("a round read ran with every slot taken: %+v", r)
+	case <-time.After(150 * time.Millisecond):
 	}
-	close(release)
-	cancel()
-	wg.Wait()
-	if got := peak.Load(); got != liveWatchParallel {
-		t.Fatalf("peak rounds in flight = %d, want %d", got, liveWatchParallel)
+	<-slots
+	if r := nextRound(t, ui); r.code != http.StatusOK {
+		t.Fatalf("round after a slot freed = %+v, want a 200", r)
+	}
+
+	for len(slots) < liveWatchParallel {
+		slots <- struct{}{}
+	}
+	env.waitConns(t, 1)
+	update(t, env.app, ticket1("two"))
+	select {
+	case r := <-ui.rounds:
+		t.Fatalf("a round read ran with every slot taken: %+v", r)
+	case <-time.After(150 * time.Millisecond):
+	}
+	stop()
+	select {
+	case r := <-ui.rounds:
+		if r.code == http.StatusOK {
+			t.Fatalf("round read of an ended watch = %+v, want it to fail", r)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the waiting read did not end with its watch")
+	}
+	if err := watchResult(t, ui); err != nil {
+		t.Fatalf("Watch after its request ended = %v, want nil", err)
 	}
 }

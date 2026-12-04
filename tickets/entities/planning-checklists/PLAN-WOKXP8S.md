@@ -17,8 +17,9 @@ status: done
 
 **Scope:**
 
-In: the anonymous check in `liveWatch.watch`, the `Host.Watch` godoc, removal of
-the unused `errWatchNoPrincipal`, the DEC-QN21QLD amendment, tests.
+In: the anonymous check in `liveWatch.watch` (`errWatchNoPrincipal` becomes
+`errWatchNoStash`), a bound on watch-round loopback reads, the `Host.Watch`
+godoc, the DEC-QN21QLD amendment, tests.
 
 Out: any change to the `/api/` edge or to `_events`; the stream caps; the
 Halyard UI (FEAT-DRUYKUW S1 and later).
@@ -30,12 +31,13 @@ the changed key after a write (`TestWatch_AnonymousInOpenModeIsLive`).
 UI API route and to `_events` is refused with 401 at the edge
 (`TestWatch_AnonymousRefusedWhereEventsRefuses`, one case per mode). Header mode
 without an ACL accepts anonymous callers on both, as today.
-3. Watch rounds in flight across every watch are bounded
-(`TestWatch_ConcurrentRoundsAreBounded`), and the anonymous identity skips the
-total cap (`TestWatch_AnonymousSkipsIdentityCap`).
-4. A context without the edge mark or without a stashed principal is refused
+3. A context without the edge mark or without a stashed principal is refused
 with `ErrWatchRefused` (`TestWatch_Refusals`).
-5. DEC-QN21QLD states the rule and its caps.
+4. DEC-QN21QLD states the rule and its caps.
+5. The loopback reads of watch rounds in flight across every watch are
+bounded, and a watch that ends while its read waits returns
+(`TestWatch_ConcurrentRoundReadsAreBounded`); the anonymous identity skips the
+total cap (`TestWatch_AnonymousSkipsIdentityCap`).
 
 ## Research
 
@@ -65,7 +67,9 @@ callers together.
 == ""` refusal in `liveWatch.watch`; keep the refusal when no principal is
 stashed (`errWatchNoStash`). The edge decides who may call; `Watch` follows
 `_events`. A shared semaphore (`liveHub.watchRounds`, cap `liveWatchParallel` =
-4) bounds the rounds in flight across every watch.
+4) rides on each round's context (`watchSlotsKey`); `uiLoopback.RoundTrip`
+holds a slot per read, so the UI's own work in a round, such as writing to
+its client, holds none.
 
 Alternatives rejected:
 - A local fallback principal for open mode: it would give anonymous UI
@@ -74,7 +78,7 @@ in caps and attribution.
 - Keep the refusal and let UIs poll: the Halyard UI would not be live in
 rela's default mode, which is the mode most users run.
 
-**Files to modify:** `internal/httpapi/live_watch.go`,
+**Files to modify:** `internal/httpapi/live.go`, `internal/httpapi/live_watch.go`,
 `internal/httpapi/live_watch_test.go`, `internal/httpapi/uiloopback.go`,
 `pkg/uihost/uihost.go`, `tickets/entities/decisions/DEC-QN21QLD.md`.
 
@@ -95,7 +99,7 @@ shapes, 16 per stream). Unchanged.
 | --- | --- |
 | An anonymous caller reads data it may not read. | Each round replays GETs through `uiLoopback` with identity resolved afresh; the anonymous caller gets what an anonymous `/api/v1` GET gets, nothing more. |
 | An anonymous caller is let in where sign-in is required. | The `/api/` edge refuses anonymous callers in JWT mode and in any mode with a declarative ACL (`attachACLRequest`: 401 for an unnamed stamp) before `Watch` runs (AC 2). `Watch` does not widen the edge. |
-| Anonymous callers exhaust server resources. | Unlike `_events`, a watch round reads through the loopback itself, so its reads are not shared between connections or paced by the transport. Many anonymous watches (the total cap does not apply to them) would turn one write into that many concurrent reads. `liveHub.watchRounds` bounds the rounds in flight across every watch to 4 (AC 5); the gantt cap bounds all anonymous callers together. |
+| Anonymous callers exhaust server resources. | Unlike `_events`, a watch round reads through the loopback itself, so its reads are not shared between connections or paced by the transport. Many anonymous watches (the total cap does not apply to them) would turn one write into that many concurrent reads. `liveHub.watchRounds` bounds the loopback reads of watch rounds in flight across every watch to 4, per read, so a round that blocks on its client holds no slot (AC 5); the gantt cap bounds all anonymous callers together. |
 | A refusal message leaks data. | Refusals are typed errors naming the reason, no entity data. |
 
 ## Test Plan
@@ -112,8 +116,8 @@ declarative ACL, not a stub edge.
 **Edge Cases:**
 - Context with the edge mark but no stashed principal: refused with
 `errWatchNoStash`.
-- A watch whose context ends while it waits for a round slot: the round is
-skipped.
+- A watch that ends while its read waits for a slot: the read fails and
+Watch returns nil.
 - Stale edge mark (over one minute): refused, unchanged.
 - Expired credential: refused, unchanged.
 

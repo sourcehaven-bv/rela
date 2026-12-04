@@ -6,7 +6,8 @@ kind: enhancement
 priority: high
 effort: s
 started: "2026-12-04"
-status: review
+completed: "2026-12-04"
+status: done
 ---
 
 ## Description
@@ -33,5 +34,6 @@ request is refused with 401 before `Watch` runs, the same as `_events`. Header
 mode without an ACL accepts anonymous callers on both.
 3. A context without the edge mark is still refused.
 4. DEC-QN21QLD records the rule.
-5. Watch rounds in flight across every watch are bounded, because a round's
-loopback reads are not shared between connections as `_events` replays are.
+5. The loopback reads of watch rounds in flight across every watch are
+bounded, because they are not shared between connections as `_events` replays
+are.

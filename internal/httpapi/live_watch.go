@@ -135,23 +135,18 @@ func watchEnd(ctx, live context.Context) error {
 
 // runWatchRound calls round with a context detached from parent's values
 // and cancelled with it, carrying owner, the credential expiry and a fresh
-// read-only /api/ edge mark. It holds a slot of slots while round runs, and
-// skips the round when parent ends first.
+// read-only /api/ edge mark, and slots, which every loopback read of the
+// round holds one of while it runs ([watchSlotsKey]).
 func runWatchRound(
 	parent context.Context, slots chan struct{}, owner principal.Principal, expiry time.Time, hasExpiry bool,
 	keys []string, round func(context.Context, []string),
 ) {
-	select {
-	case slots <- struct{}{}:
-	case <-parent.Done():
-		return
-	}
-	defer func() { <-slots }()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
 	defer context.AfterFunc(parent, cancel)()
 	ctx = principal.With(ctx, owner.Clone())
 	ctx = context.WithValue(ctx, replayPrincipalKey{}, owner.Clone())
+	ctx = context.WithValue(ctx, watchSlotsKey{}, slots)
 	if hasExpiry {
 		ctx = withCredentialExpiry(ctx, expiry)
 	}

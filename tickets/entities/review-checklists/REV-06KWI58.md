@@ -3,17 +3,18 @@ id: REV-06KWI58
 type: review-checklist
 title: 'Review: uihost: Watch accepts the callers _events accepts'
 started: "2026-12-04"
-status: in-progress
+completed: "2026-12-04"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] All tests pass (`just test`) (changed packages locally: `go test ./internal/httpapi/... ./pkg/... ./internal/archguard`, and `-race` on the watch tests; the full suite runs in CI)
+- [x] Lint clean (`just lint`) (golangci-lint on internal/httpapi and pkg/uihost: 0 issues; arch-lint clean)
+- [x] Comment lint gate clean (`just comment-lint`) (and `tools/commentbody` clean)
+- [x] Coverage maintained (`just coverage-check`) (new code is covered by the watch tests; package floors are checked in CI)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +35,43 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] Run `/code-review` command (invokes cranky-code-reviewer agent)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:** first review (design and code): RR-7BATSN9, RR-44G833A,
+RR-9XGUF0W, RR-KVJ5EII, RR-1KJYIX3, RR-OYWNK3R (deferred), RR-YRTK85G,
+RR-MIQ4IBK, RR-OOWZ5HZ. Second review: RR-7NMB3XA, RR-F03LWYY, RR-CII7LMK,
+RR-C945DPC, RR-B8YAP6M, RR-BSORJVE, RR-M8BVVF6, RR-MCT4O34, RR-JNVHN33.
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
-**Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+**Acceptance Status:** AC 1 to AC 5 PASS; evidence per criterion in
+IMPL-TAS0IZ7.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] Docs-checklist created and linked via `has-docs`
+- [x] ~~User-facing documentation updated~~ (N/A: no user-facing change; godoc and DEC-QN21QLD updated)
+- [x] Docs-checklist marked as done
 
-**Docs Checklist:** <!-- e.g., DOCS-xxxx -->
+**Docs Checklist:** DOCS-1BD3EXE
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] Run `/pr` command to create PR and monitor CI
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.

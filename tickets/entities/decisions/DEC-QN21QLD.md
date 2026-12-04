@@ -137,14 +137,14 @@ and the gantt cap bounds them all together. In open mode every user is that
 one identity, so four gantt subscriptions are the limit for the whole
 server; a watch past it is refused with `too_many_gantts` (accepted limit).
 A watch round reads through the loopback, so its reads are not shared
-between connections as `_events` replays are; at most four rounds run at
-once across every watch.
+between connections as `_events` replays are; at most four such reads run
+at once across every watch. A UI's own work in a round holds no slot.
 
 Tests: `TestUILoopback_RefusesOuterMuxCallers` (header, JWT and open-ACL modes),
 `TestUILoopback_ServesCallerGrants`, `TestWatch_RoundsResolveIdentityAfresh`,
 `TestWatch_Refusals`, `TestWatch_AnonymousInOpenModeIsLive`,
 `TestWatch_AnonymousRefusedWhereEventsRefuses`,
-`TestWatch_AnonymousSkipsIdentityCap`, `TestWatch_ConcurrentRoundsAreBounded`.
+`TestWatch_AnonymousSkipsIdentityCap`, `TestWatch_ConcurrentRoundReadsAreBounded`.
 
 ### Data aliases in phase 5
 

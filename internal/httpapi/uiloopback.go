@@ -107,6 +107,12 @@ func newUILoopback(a *App) *uiLoopback {
 	})}
 }
 
+// watchSlotsKey marks a Host.Watch round's context with the semaphore that
+// bounds its loopback reads ([liveHub.watchRounds]): each read holds a slot
+// while it runs, so the UI's own work in the round, such as writing to its
+// client, holds none.
+type watchSlotsKey struct{}
+
 // RoundTrip serves req in process and returns the buffered answer. A
 // handler panic is an error, not a crash: a UI may call it from its own
 // goroutines, where an unrecovered panic ends the process. The answer of a
@@ -115,6 +121,14 @@ func newUILoopback(a *App) *uiLoopback {
 func (l *uiLoopback) RoundTrip(req *http.Request) (res *http.Response, err error) {
 	if req.Body != nil {
 		defer req.Body.Close()
+	}
+	if slots, ok := req.Context().Value(watchSlotsKey{}).(chan struct{}); ok {
+		select {
+		case slots <- struct{}{}:
+		case <-req.Context().Done():
+			return nil, req.Context().Err()
+		}
+		defer func() { <-slots }()
 	}
 	r := req.Clone(req.Context())
 	if r.Body == nil {
