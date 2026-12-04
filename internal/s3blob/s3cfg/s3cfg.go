@@ -13,6 +13,7 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // DefaultEndpoint is used when [Config.Endpoint] is empty.
@@ -34,7 +35,16 @@ type Config struct {
 	SecretAccessKey string
 	// Insecure uses plain HTTP. Meant for a local MinIO only.
 	Insecure bool
+	// AllowUnencrypted accepts a bucket without default encryption. Meant
+	// for a local MinIO only; every other bucket must encrypt at rest.
+	AllowUnencrypted bool
+	// GCInterval is how often a server deletes objects no row names.
+	GCInterval time.Duration
 }
+
+// DefaultGCInterval bounds how long the bytes of a deleted attachment stay
+// in the bucket when [EnvGCInterval] is unset.
+const DefaultGCInterval = 24 * time.Hour
 
 // Environment variable names read by [FromEnv].
 const (
@@ -45,6 +55,8 @@ const (
 	EnvAccessKeyID     = "RELA_S3_ACCESS_KEY_ID"
 	EnvSecretAccessKey = "RELA_S3_SECRET_ACCESS_KEY" //nolint:gosec // an env var name, not a credential
 	EnvInsecure        = "RELA_S3_INSECURE"
+	EnvUnencrypted     = "RELA_S3_ALLOW_UNENCRYPTED"
+	EnvGCInterval      = "RELA_S3_GC_INTERVAL"
 )
 
 // FromEnv reads the configuration through getenv. ok is false when
@@ -61,10 +73,17 @@ func FromEnv(getenv func(string) string) (cfg Config, ok bool, err error) {
 	if cfg.Bucket == "" {
 		return Config{}, false, nil
 	}
-	if v := strings.TrimSpace(getenv(EnvInsecure)); v != "" {
-		cfg.Insecure, err = strconv.ParseBool(v)
-		if err != nil {
-			return Config{}, false, fmt.Errorf("s3cfg: %s: %w", EnvInsecure, err)
+	if cfg.Insecure, err = envBool(getenv, EnvInsecure); err != nil {
+		return Config{}, false, err
+	}
+	if cfg.AllowUnencrypted, err = envBool(getenv, EnvUnencrypted); err != nil {
+		return Config{}, false, err
+	}
+	cfg.GCInterval = DefaultGCInterval
+	if v := strings.TrimSpace(getenv(EnvGCInterval)); v != "" {
+		cfg.GCInterval, err = time.ParseDuration(v)
+		if err != nil || cfg.GCInterval < time.Minute {
+			return Config{}, false, fmt.Errorf("s3cfg: %s %q must be a duration of at least 1m", EnvGCInterval, v)
 		}
 	}
 	if err := cfg.Validate(); err != nil {
@@ -74,6 +93,18 @@ func FromEnv(getenv func(string) string) (cfg Config, ok bool, err error) {
 }
 
 var prefixPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*$`)
+
+func envBool(getenv func(string) string, name string) (bool, error) {
+	v := strings.TrimSpace(getenv(name))
+	if v == "" {
+		return false, nil
+	}
+	b, err := strconv.ParseBool(v)
+	if err != nil {
+		return false, fmt.Errorf("s3cfg: %s: %w", name, err)
+	}
+	return b, nil
+}
 
 // Validate checks the configuration without contacting the bucket.
 func (c Config) Validate() error {

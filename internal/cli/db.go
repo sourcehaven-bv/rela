@@ -53,7 +53,8 @@ func (c *DBBlobsMigrateCmd) Run(ctx context.Context) error { return runDBBlobsMi
 
 // DBBlobsGCCmd deletes the schema's objects no attachment row names: bytes
 // of deleted entities and replaced files, and copies left by `migrate --to
-// db`. Run it on a schedule; until it runs, deleted bytes stay in the bucket.
+// db`. Servers run the same collection every $RELA_S3_GC_INTERVAL; this runs
+// it at once.
 type DBBlobsGCCmd struct {
 	DryRun bool `help:"Count the objects that would be deleted, without deleting them."`
 }

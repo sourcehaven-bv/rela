@@ -2,6 +2,7 @@ package s3cfg_test
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -35,6 +36,12 @@ func TestFromEnv(t *testing.T) {
 			wantErr: "both"},
 		{name: "bad insecure", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvInsecure: "maybe"},
 			wantErr: s3cfg.EnvInsecure},
+		{name: "bad unencrypted", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvUnencrypted: "x"},
+			wantErr: s3cfg.EnvUnencrypted},
+		{name: "gc interval too short", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "5s"},
+			wantErr: s3cfg.EnvGCInterval},
+		{name: "gc interval not a duration", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "daily"},
+			wantErr: s3cfg.EnvGCInterval},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -62,4 +69,20 @@ func TestStringOmitsSecret(t *testing.T) {
 		require.NotContains(t, s, "s3cr3t-value")
 		require.NotContains(t, s, "AKIDEXAMPLE")
 	}
+}
+
+func TestFromEnvDefaultsAndFlags(t *testing.T) {
+	cfg, ok, err := s3cfg.FromEnv(env(map[string]string{s3cfg.EnvBucket: "b"}))
+	require.NoError(t, err)
+	require.True(t, ok)
+	require.Equal(t, s3cfg.DefaultGCInterval, cfg.GCInterval)
+	require.False(t, cfg.Insecure)
+	require.False(t, cfg.AllowUnencrypted)
+
+	cfg, _, err = s3cfg.FromEnv(env(map[string]string{
+		s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "6h", s3cfg.EnvUnencrypted: "true",
+	}))
+	require.NoError(t, err)
+	require.Equal(t, 6*time.Hour, cfg.GCInterval)
+	require.True(t, cfg.AllowUnencrypted)
 }

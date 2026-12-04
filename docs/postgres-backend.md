@@ -236,13 +236,19 @@ Object storage is configured through the environment only, like
 | `RELA_S3_PREFIX` | Optional key prefix, such as `rela/prod`. |
 | `RELA_S3_ACCESS_KEY_ID`, `RELA_S3_SECRET_ACCESS_KEY` | Static credentials. When both are unset, rela uses the standard AWS environment variables, the shared credentials file, then the instance's IAM role. |
 | `RELA_S3_INSECURE` | `true` for plain HTTP. Use it only for a local MinIO. |
+| `RELA_S3_ALLOW_UNENCRYPTED` | `true` accepts a bucket without default encryption. Use it only for a local MinIO. |
+| `RELA_S3_GC_INTERVAL` | How often each server deletes unreferenced objects, as a Go duration (at least `1m`). Default: `24h`. |
 
-At startup rela checks that the bucket exists and refuses a bucket with
-versioning enabled or suspended. In a versioned bucket a delete keeps the
-old bytes, so deleted and erased attachments would never go away.
+At startup rela checks the bucket and refuses it when:
 
-Keep the bucket private and turn on its default encryption. rela never
-hands out bucket URLs: every download goes through rela's access control.
+- versioning is enabled or suspended. In a versioned bucket a delete keeps
+  the old bytes, so deleted and erased attachments would never go away.
+- it has no default (server-side) encryption, unless
+  `RELA_S3_ALLOW_UNENCRYPTED=true`. AWS S3 encrypts new buckets by default;
+  other providers may need it turned on.
+
+Keep the bucket private. rela never hands out bucket URLs: every download
+goes through rela's access control.
 
 With object storage on, new uploads go to the bucket. rela reads both
 locations, so attachments already in the table keep working. A store
@@ -261,7 +267,11 @@ checks the bytes against the hash the database recorded, and refuses to
 serve a file that does not match.
 
 Deleting an entity or replacing a file removes only the database row. The
-object stays until garbage collection removes it.
+object stays until garbage collection removes it. Every server runs
+garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
+by default), so the bytes of a deleted attachment stay in the bucket for at
+most one interval while a server runs. Servers sharing a database may all
+run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
 
@@ -287,11 +297,11 @@ before it writes the bytes into the table.
 `--to db` leaves the objects in the bucket. Run `gc` afterwards to delete
 them, then unset `RELA_S3_BUCKET`.
 
-Run `gc` on a schedule, for example nightly from cron, for every schema
-or tenant. Until it runs, the bytes of deleted entities stay in the bucket.
-It is safe to run while servers write: an upload and the collector take a
-lock on the same object, so the collector never deletes an object that a
-new attachment uses.
+`gc` runs the same collection as the servers do, at once. Use it after
+`migrate --to db`, or for a schema no server has open. It is safe to run
+while servers write: an upload and the collector take a lock on the same
+object, so the collector never deletes an object that a new attachment
+uses.
 
 When you restore a database backup, its rows may name objects that a later
 `gc` deleted. Keep bucket backups at least as long as database backups, or

@@ -42,6 +42,10 @@ var ErrVersionedBucket = errors.New("s3blob: bucket versioning is enabled or sus
 
 var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$`)
 
+// ErrUnencryptedBucket reports a bucket without default encryption at rest.
+var ErrUnencryptedBucket = errors.New("s3blob: bucket has no default encryption; turn on server-side " +
+	"encryption for the bucket (or set RELA_S3_ALLOW_UNENCRYPTED=true for a local MinIO only)")
+
 // Client reads and writes objects under one bucket and prefix.
 type Client struct {
 	mc     *minio.Client
@@ -50,7 +54,8 @@ type Client struct {
 	desc   string
 }
 
-// New connects to the bucket and checks that it exists and is not versioned.
+// New connects to the bucket and checks that it exists, is not versioned,
+// and encrypts at rest unless the configuration allows otherwise.
 func New(ctx context.Context, cfg s3cfg.Config) (*Client, error) {
 	if err := cfg.Validate(); err != nil {
 		return nil, err
@@ -90,7 +95,24 @@ func New(ctx context.Context, cfg s3cfg.Config) (*Client, error) {
 	if v.Enabled() || v.Suspended() {
 		return nil, fmt.Errorf("%s: %w", c.desc, ErrVersionedBucket)
 	}
+	if !cfg.AllowUnencrypted {
+		if err := c.requireEncryption(ctx); err != nil {
+			return nil, err
+		}
+	}
 	return c, nil
+}
+
+// requireEncryption fails unless the bucket has a default encryption rule.
+func (c *Client) requireEncryption(ctx context.Context) error {
+	enc, err := c.mc.GetBucketEncryption(ctx, c.bucket)
+	switch {
+	case err != nil && minio.ToErrorResponse(err).Code != "ServerSideEncryptionConfigurationNotFoundError":
+		return fmt.Errorf("s3blob: %s: check encryption: %w", c.desc, err)
+	case err != nil || enc == nil || len(enc.Rules) == 0:
+		return fmt.Errorf("%s: %w", c.desc, ErrUnencryptedBucket)
+	}
+	return nil
 }
 
 // String describes the target without credentials.

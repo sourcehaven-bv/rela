@@ -26,7 +26,8 @@ deletes unreferenced objects. A shared/exclusive advisory lock per object keeps
 GC from deleting an object a writer is committing.
 - Tenant erase deletes the tenant's objects before dropping the schema and
 refuses when objects exist but no object storage is configured.
-- Versioned buckets are refused.
+- Versioned buckets and buckets without default encryption are refused.
+- Each server deletes unreferenced objects every `RELA_S3_GC_INTERVAL` (24h).
 
 ## Acceptance criteria
 
@@ -38,4 +39,4 @@ refuses when objects exist but no object storage is configured.
 
 ## Out of scope
 
-Scheduled in-process GC, GC grace period, batched deletes, S3 for fs/sqlite.
+GC grace period, batched deletes, S3 for fs/sqlite.

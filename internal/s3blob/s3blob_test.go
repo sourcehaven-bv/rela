@@ -45,6 +45,8 @@ func testConfig(t *testing.T) s3cfg.Config {
 		AccessKeyID:     os.Getenv(testKeyEnv),
 		SecretAccessKey: os.Getenv(testSecretEnv),
 		Insecure:        os.Getenv(testSecureEnv) == "",
+		// A local MinIO without a KMS cannot encrypt a bucket by default.
+		AllowUnencrypted: true,
 	}
 }
 
@@ -128,7 +130,7 @@ func TestClientObjects(t *testing.T) {
 	}
 }
 
-func TestNewRefusesMissingAndVersionedBuckets(t *testing.T) {
+func TestNewRefusesMissingUnencryptedAndVersionedBuckets(t *testing.T) {
 	ctx := context.Background()
 	cfg := testConfig(t)
 
@@ -136,6 +138,12 @@ func TestNewRefusesMissingAndVersionedBuckets(t *testing.T) {
 	missing.Bucket = "rela-test-does-not-exist"
 	_, err := New(ctx, missing)
 	require.ErrorContains(t, err, "does not exist")
+
+	unencrypted := cfg
+	unencrypted.Bucket = newBucket(t, cfg)
+	unencrypted.AllowUnencrypted = false
+	_, err = New(ctx, unencrypted)
+	require.ErrorIs(t, err, ErrUnencryptedBucket)
 
 	versioned := cfg
 	versioned.Bucket = newBucket(t, cfg)

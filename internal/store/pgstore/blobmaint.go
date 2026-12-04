@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strconv"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/bgloop"
 )
 
 // BlobMaintenance moves attachment bytes between the attachments table and
@@ -356,3 +359,55 @@ func EraseSchemaObjects(ctx context.Context, blobs BlobCollector, schema string)
 	}
 	return len(keys), nil
 }
+
+// BlobSweep runs [BlobMaintenance.CollectGarbage] on a fixed interval, so the
+// bytes of a deleted or replaced attachment leave the bucket within one
+// interval without an operator job. Several processes on one database may
+// each run one: the object lock makes their runs safe together.
+type BlobSweep struct {
+	loop *bgloop.Loop
+}
+
+// NewBlobSweep builds, but does not start, a sweep over m.
+//
+// Nil: m is rejected. A non-positive interval is rejected.
+func NewBlobSweep(m *BlobMaintenance, interval time.Duration, log *slog.Logger) (*BlobSweep, error) {
+	if m == nil {
+		return nil, errors.New("pgstore: nil BlobMaintenance")
+	}
+	if interval <= 0 {
+		return nil, errors.New("pgstore: blob sweep interval must be positive")
+	}
+	if log == nil {
+		log = slog.Default()
+	}
+	loop, err := bgloop.New(func(ctx context.Context) {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+			}
+			res, err := m.CollectGarbage(ctx, false)
+			if err != nil && ctx.Err() == nil {
+				log.Warn("pgstore: attachment object sweep failed", "error", err)
+				continue
+			}
+			if res.Deleted > 0 {
+				log.Info("pgstore: deleted unreferenced attachment objects", "deleted", res.Deleted)
+			}
+		}
+	})
+	if err != nil {
+		return nil, err
+	}
+	return &BlobSweep{loop: loop}, nil
+}
+
+// Start launches the sweep; only the first call does anything.
+func (s *BlobSweep) Start() { s.loop.Start() }
+
+// Stop ends the sweep and waits for a run in progress to finish.
+func (s *BlobSweep) Stop() { s.loop.Stop() }

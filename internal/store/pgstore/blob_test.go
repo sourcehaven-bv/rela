@@ -462,3 +462,31 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 		}
 	}
 }
+
+func TestBlobSweepDeletesOrphans(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "keep.txt", strings.NewReader("keep")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "drop.txt", strings.NewReader("drop")))
+	require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", "drop.txt"))
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	sweep, err := pgstore.NewBlobSweep(m, 10*time.Millisecond, nil)
+	require.NoError(t, err)
+	sweep.Start()
+	t.Cleanup(sweep.Stop)
+
+	keep := currentSchema(t, pool) + "/sha256/" + store.HashAttachment([]byte("keep"))
+	require.Eventually(t, func() bool {
+		return slices.Equal(blobs.keys(), []string{keep})
+	}, 5*time.Second, 10*time.Millisecond)
+
+	_, err = pgstore.NewBlobSweep(m, 0, nil)
+	require.Error(t, err)
+	_, err = pgstore.NewBlobSweep(nil, time.Minute, nil)
+	require.Error(t, err)
+}
