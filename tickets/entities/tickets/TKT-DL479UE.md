@@ -14,7 +14,7 @@ status: done
 
 A UI built on `uihost` reads the project only through rela's REST API. Today it
 cannot: `uihost.Host` carries no reader, and an out-of-process adapter hits
-Origin, JWT-header and headless-config problems. The Halyard UI (FEAT-ZLINUXW)
+Origin, JWT-header and headless-config problems. The Halyard UI (FEAT-DRUYKUW)
 needs two seams on `uihost.Host`:
 
 - `API http.RoundTripper`: serves `/api/v1` plus rela's UI routes in process, for the identity bound when the request passed rela's `/api/` edge. It refuses a context that did not pass that edge (a `Mount` handler, open-ACL mode included) with 401 and runs no handler. It reuses the ACL request bound at the edge; a Watch round's context carries none, so the loopback opens one from the stashed principal, as a live replay does. It never mounts a UI's own routes.
