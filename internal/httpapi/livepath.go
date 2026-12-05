@@ -29,11 +29,13 @@ const (
 	liveInbox                             // /api/v1/_inbox
 	liveInboxSummary                      // /api/v1/_inbox/summary
 	liveGantt                             // /api/v1/_gantts/{name}
+	liveRouteShape                        // a read route of livepath_routes.go
 )
 
 // livePath is a subscription path parsed into checked parts. The replay URL
 // is rebuilt from these parts by [livePath.String], never taken from the
-// client, so a subscription can only ever reach the nine read handlers.
+// client, so a subscription can only ever reach the read handlers named
+// here and in livepath_routes.go.
 type livePath struct {
 	shape  liveShape
 	plural string // entity, list and presence
@@ -42,7 +44,11 @@ type livePath struct {
 	chtype string // channel: the channel type
 	name   string // channel: the channel name, empty for cardinality one
 	gantt  string // gantt: the configured gantt's name
-	query  url.Values
+	// route holds the checked segments after /api/v1/ of a route shape;
+	// heavy marks a route shape under the diagram caps.
+	route []string
+	heavy bool
+	query url.Values
 }
 
 // Query keys each shape accepts. They mirror what the SPA sends: getEntity
@@ -120,7 +126,18 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 		return livePath{}, fmt.Errorf("%w: %w", errLivePath, err)
 	}
 
-	lp, allowed, err := liveShapeOf(strings.Split(rest, "/"), meta)
+	segs := strings.Split(rest, "/")
+	if lp, rt, ok, err := liveRouteOf(segs, meta); ok {
+		if err != nil {
+			return livePath{}, err
+		}
+		if lp.query, err = liveRouteQuery(query, rt); err != nil {
+			return livePath{}, err
+		}
+		lp.heavy = rt.heavy || rt.heavyWhen != nil && rt.heavyWhen(lp.query)
+		return lp, nil
+	}
+	lp, allowed, err := liveShapeOf(segs, meta)
 	if err != nil {
 		return livePath{}, err
 	}
@@ -197,7 +214,8 @@ func liveShapeOf(segs []string, meta *metamodel.Metamodel) (livePath, map[string
 		}
 		return livePath{shape: liveEntity, plural: segs[0], id: segs[1]}, liveEntityKeys, nil
 	default:
-		return livePath{}, nil, fmt.Errorf("%w: not an entity, list, view, presence, channel, inbox or gantt", errLivePath)
+		return livePath{}, nil, fmt.Errorf("%w: not an entity, list, view, presence, channel, inbox, gantt "+
+			"or live route", errLivePath)
 	}
 }
 
@@ -362,6 +380,8 @@ func (lp livePath) String() string {
 		p = inboxSummaryPath
 	case liveGantt:
 		p = "/api/v1/_gantts/" + url.PathEscape(lp.gantt)
+	case liveRouteShape:
+		p = lp.routeString()
 	case liveChannels, liveChannel:
 		p = "/api/v1/" + url.PathEscape(lp.plural) + "/" + url.PathEscape(lp.id) + "/" + channelsSegment
 		if lp.chtype != "" {

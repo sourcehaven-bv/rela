@@ -802,7 +802,18 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   gantt subscriptions and an identity at most 4 (all anonymous callers
   together count as one identity), because a gantt replay
   loads every row of its types. An unknown gantt name replays to the
-  route's 404. Any other path or query parameter
+  route's 404. These read routes are accepted too, with the query keys
+  their GET takes: the sidebar badges and generated entries
+  (`/api/v1/_nav_status`, `/api/v1/_nav_items`, query `space`), your
+  account (`/api/v1/_me`), flows (`/api/v1/_flows`, `/_flows/tasks`,
+  `/_flows/runs`, `/_flows/runs/{id}`), a dashboard and its cards
+  (`/api/v1/_dashboard`, `/_dashboard/card`), search (`/api/v1/_search`), a
+  sankey (`/api/v1/_sankeys/{name}`) and a document
+  (`/api/v1/_documents/{name}[/{id}]`, no `refresh`). Dashboards, cards,
+  sankeys, documents and a search with `group_by` count against the gantt
+  limits above, because their replays read every row of a type. A write to
+  the entity graph, a lease change or a reload replays them; records,
+  comments, piles and git status are not live paths. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime
