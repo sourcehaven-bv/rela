@@ -195,6 +195,18 @@ func conferredBranches(r *Request,
 	return branches
 }
 
+// namedFacesOnSomeRow reports whether some row is readable only on named
+// faces: the type-level Faces, a global face grant, or a branch's FaceIn.
+func (r ReadQueryResult) namedFacesOnSomeRow() bool {
+	if len(r.Faces) > 0 || len(r.everyRowFaces) > 0 {
+		return true
+	}
+	if r.Query == nil {
+		return false
+	}
+	return slices.ContainsFunc(r.Query.Any, func(b store.GraphBranch) bool { return len(b.FaceIn) > 0 })
+}
+
 // globalFacesRead composes the read when global roles read only globalFaces
 // of the type. Grants add up (DEC-RG878, BUG-SBHCMLD): a conferred role that
 // reads another face still grants it on the rows its edge reaches. The query

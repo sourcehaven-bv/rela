@@ -135,6 +135,9 @@ func TestReadQuery_GlobalFaceGrantShapes(t *testing.T) {
 			if _, err := foldHop(TraversalHop{EntityType: "policy"}, rq); !errors.Is(err, ErrTraversalUnsupported) {
 				t.Errorf("foldHop = %v; want ErrTraversalUnsupported", err)
 			}
+			if !rq.namedFacesOnSomeRow() {
+				t.Error("namedFacesOnSomeRow = false; an outgoing traversal from policy must be refused")
+			}
 		})
 	}
 }
