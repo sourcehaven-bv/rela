@@ -739,7 +739,7 @@ func (svc affordanceService) hasUnreadFace(ctx context.Context, family []*entity
 		if slices.ContainsFunc(family, func(e *entityPkg.Entity) bool { return e.Face == face }) {
 			continue
 		}
-		if read.AllowAll && (read.Faces == nil || slices.Contains(read.Faces, face)) {
+		if read.ReadsEveryRow(face) {
 			continue
 		}
 		return true
