@@ -4,7 +4,14 @@
 // server applies them to the value it stores, so two users who edit different
 // rows both keep their change. A property whose rows cannot all be named by
 // key is still sent whole. After a 422 invalid_row_op (a row someone else
-// removed), autosave re-reads the entity and shows the stored rows.
+// removed), autosave prunes the ops against the stored rows and retries once;
+// if that fails too, it re-reads the entity and shows the stored rows.
+//
+// Accepted trade-offs: two edits to the same cell of one row keep the later
+// one; a moved row is removed and inserted again with the mover's cells; a
+// row appended at the end lands after rows others appended meanwhile.
+
+import { deepEqual } from '@/utils/deepEqual'
 
 export const ROW_KEY = 'key'
 
@@ -20,11 +27,18 @@ type Row = Record<string, unknown>
 const ROW_KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/
 const KEY_ALPHABET = 'abcdefghijklmnopqrstuvwxyz0123456789'
 const NEW_KEY_LENGTH = 12
+const UNBIASED_BYTE_LIMIT = 252
 
 /** A fresh random row key, in the server's key alphabet. */
 export function newRowKey(): string {
-  const bytes = crypto.getRandomValues(new Uint8Array(NEW_KEY_LENGTH))
-  return Array.from(bytes, (b) => KEY_ALPHABET[b % KEY_ALPHABET.length]).join('')
+  let out = ''
+  while (out.length < NEW_KEY_LENGTH) {
+    for (const b of crypto.getRandomValues(new Uint8Array(NEW_KEY_LENGTH))) {
+      if (b < UNBIASED_BYTE_LIMIT && out.length < NEW_KEY_LENGTH)
+        out += KEY_ALPHABET[b % KEY_ALPHABET.length]
+    }
+  }
+  return out
 }
 
 /** The key of a row, or undefined when it has no valid one. */
@@ -55,7 +69,7 @@ function cells(row: Row): Row {
 function cellChanges(base: Row, local: Row): Row | null {
   const out: Row = {}
   for (const [k, v] of Object.entries(cells(local))) {
-    if (!Object.is(base[k], v)) out[k] = v
+    if (!deepEqual(base[k], v)) out[k] = v
   }
   for (const k of Object.keys(cells(base))) {
     if (!(k in local)) out[k] = null
@@ -124,4 +138,25 @@ export function diffRows(base: unknown, local: unknown): RowOp[] | null {
     ops.push(op)
   }
   return ops
+}
+
+/**
+ * The ops that still apply to `stored`: an update or remove of a row that is
+ * gone is dropped, and an insert whose `before` row is gone is appended. Used
+ * once after a 422 invalid_row_op, so the user's other row edits still land.
+ */
+export function pruneRowOps(ops: RowOp[], stored: unknown): RowOp[] {
+  const present = new Set((rowsOf(stored) ?? []).map(rowKey).filter((k) => k !== undefined))
+  const out: RowOp[] = []
+  for (const op of ops) {
+    if (op.op === 'insert') {
+      if (op.key) present.add(op.key)
+      const { before, ...rest } = op
+      out.push(before && !present.has(before) ? rest : op)
+    } else if (op.key && present.has(op.key)) {
+      out.push(op)
+      if (op.op === 'remove') present.delete(op.key)
+    }
+  }
+  return out
 }

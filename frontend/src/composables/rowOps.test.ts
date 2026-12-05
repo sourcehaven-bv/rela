@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { diffRows, newRowKey, rowKey, type RowOp } from './rowOps'
+import { diffRows, newRowKey, pruneRowOps, rowKey, type RowOp } from './rowOps'
 
 type Row = Record<string, unknown>
 
@@ -130,5 +130,32 @@ describe('newRowKey', () => {
     const keys = new Set(Array.from({ length: 50 }, newRowKey))
     expect(keys.size).toBe(50)
     for (const k of keys) expect(rowKey({ key: k })).toBe(k)
+  })
+})
+
+describe('diffRows cell comparison', () => {
+  it('compares cells by value, not by reference', () => {
+    const ops = diffRows([r('a', { tags: ['x'], n: 1 })], [r('a', { tags: ['x'], n: 2 })])
+    expect(ops).toEqual([{ op: 'update', key: 'a', values: { n: 2 } }])
+  })
+})
+
+describe('pruneRowOps', () => {
+  it('drops ops on gone rows and appends inserts whose anchor is gone', () => {
+    const ops: RowOp[] = [
+      { op: 'remove', key: 'gone' },
+      { op: 'update', key: 'gone', values: { x: 1 } },
+      { op: 'update', key: 'a', values: { x: 2 } },
+      { op: 'insert', key: 'n2', values: {}, before: 'gone' },
+      { op: 'insert', key: 'n1', values: {}, before: 'n2' },
+    ]
+    const stored = [r('a'), r('c')]
+    const pruned = pruneRowOps(ops, stored)
+    expect(pruned).toEqual([
+      { op: 'update', key: 'a', values: { x: 2 } },
+      { op: 'insert', key: 'n2', values: {} },
+      { op: 'insert', key: 'n1', values: {}, before: 'n2' },
+    ])
+    expect(applyOps(stored, pruned)).toEqual([r('a', { x: 2 }), r('c'), r('n1'), r('n2')])
   })
 })

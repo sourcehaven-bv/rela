@@ -154,14 +154,37 @@ describe('useAutoSave rows', () => {
     })
   })
 
-  it('re-reads after invalid_row_op and shows the current rows with a message', async () => {
+  it('retries once with the ops that still apply after invalid_row_op', async () => {
     const h = harness()
-    h.update.mockRejectedValue(invalidRowOp())
     const current = [LINES[0], { key: 'c', item: 'jam' }]
     vi.mocked(entitiesApi.getEntity).mockResolvedValue(stored(current))
-    h.autoSave.scheduleFieldSave('lines', [LINES[0], { key: 'b', item: 'oat milk' }])
+    h.update
+      .mockRejectedValueOnce(invalidRowOp())
+      .mockResolvedValueOnce(stored([{ key: 'a', item: 'ham' }, current[1]]))
+    h.autoSave.scheduleFieldSave('lines', [
+      { key: 'a', item: 'ham' },
+      { key: 'b', item: 'oat milk' },
+    ])
     await vi.advanceTimersByTimeAsync(150)
-    expect(entitiesApi.getEntity).toHaveBeenCalledTimes(1)
+    expect(h.update).toHaveBeenCalledTimes(2)
+    expect(h.update.mock.calls[1][2]).toEqual({
+      rows: { lines: [{ op: 'update', key: 'a', values: { item: 'ham' } }] },
+    })
+    expect(h.formData.value.lines).toEqual([{ key: 'a', item: 'ham' }, current[1]])
+    expect(h.autoSave.fieldErrors.value.lines).toBeUndefined()
+  })
+
+  it('re-reads and shows the current rows with a message when the retry fails too', async () => {
+    const h = harness()
+    h.update.mockRejectedValue(invalidRowOp())
+    const current = [
+      { key: 'a', item: 'eggs' },
+      { key: 'c', item: 'jam' },
+    ]
+    vi.mocked(entitiesApi.getEntity).mockResolvedValue(stored(current))
+    h.autoSave.scheduleFieldSave('lines', [{ key: 'a', item: 'ham' }])
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.update).toHaveBeenCalledTimes(2)
     expect(h.formData.value.lines).toEqual(current)
     expect(h.autoSave.fieldErrors.value.lines).toBe(rowsChangedMessage())
     expect(h.onError).toHaveBeenCalledWith(
@@ -169,12 +192,27 @@ describe('useAutoSave rows', () => {
       expect.objectContaining({ property: 'lines' })
     )
 
-    h.update.mockResolvedValue(stored([{ key: 'a', item: 'ham' }, current[1]]))
+    h.update.mockReset().mockResolvedValue(stored([{ key: 'a', item: 'ham' }, current[1]]))
     h.autoSave.scheduleFieldSave('lines', [{ key: 'a', item: 'ham' }, current[1]])
     await vi.advanceTimersByTimeAsync(150)
-    expect(h.update.mock.calls[1][2]).toEqual({
+    expect(h.update.mock.calls[0][2]).toEqual({
       rows: { lines: [{ op: 'update', key: 'a', values: { item: 'ham' } }] },
     })
+  })
+
+  it('takes the stored rows when an edit returns the list to its base', async () => {
+    const h = harness()
+    let resolve!: (e: Entity) => void
+    h.update.mockReturnValueOnce(new Promise<Entity>((r) => (resolve = r)))
+    const mine = [LINES[0], { key: 'b', item: 'oat milk' }]
+    h.autoSave.scheduleFieldSave('lines', mine)
+    await vi.advanceTimersByTimeAsync(150)
+    h.autoSave.scheduleFieldSave('lines', [...mine])
+    const theirs = [...mine, { key: 'c', item: 'jam' }]
+    resolve(stored(theirs))
+    await vi.advanceTimersByTimeAsync(150)
+    expect(h.update).toHaveBeenCalledTimes(1)
+    expect(h.formData.value.lines).toEqual(theirs)
   })
 
   it('keeps the usual error for another 422', async () => {
