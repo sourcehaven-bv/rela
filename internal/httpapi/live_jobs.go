@@ -67,10 +67,13 @@ const (
 	jobIDBytes = 16
 )
 
-// wakeJob wakes the live subscriptions of job id.
-func (a *App) wakeJob(id string) {
-	if a.live != nil {
-		a.live.wake(jobTopic(id))
+// jobWaker returns the function that wakes the live subscriptions of a job
+// of a. A free function, not a method, so App's method set does not grow.
+func jobWaker(a *App) func(id string) {
+	return func(id string) {
+		if a.live != nil {
+			a.live.wake(jobTopic(id))
+		}
 	}
 }
 

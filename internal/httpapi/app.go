@@ -1361,7 +1361,7 @@ func NewApp(
 	app.sankey = newSankeyHandler(app, st, app.gantt)
 
 	app.commands = &commandHandler{
-		jobs:        newCommandJobs(app.wakeJob),
+		jobs:        newCommandJobs(jobWaker(app)),
 		schema:      app.State,
 		services:    app.Services,
 		projectRoot: app.ProjectRoot,
