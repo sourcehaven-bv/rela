@@ -3,9 +3,11 @@ package records
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"fmt"
 	"math/big"
 	"slices"
+	"strconv"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -67,14 +69,22 @@ type AggregateQuery struct {
 	Bucket Bucket
 	// PerOwner keeps owners apart instead of folding them together.
 	PerOwner bool
+	// By names a field whose values keep rows apart, such as the project
+	// of a time entry: each value folds into its own points. Empty folds
+	// every value together.
+	By string
 }
 
 // Point is one folded bucket. Owner is set when the query was
-// [AggregateQuery.PerOwner]; Start is zero for [BucketNone]. Sum, Min, Max,
+// [AggregateQuery.PerOwner], Key when it names [AggregateQuery.By]; Start is zero for [BucketNone]. Sum, Min, Max,
 // Avg and Latest are exact decimal text, empty when the query names no
 // field. Latest is the value of the row with the greatest (TS, ID).
 type Point struct {
-	Owner  string    `json:"owner,omitempty"`
+	Owner string `json:"owner,omitempty"`
+	// Key is the [AggregateQuery.By] field's value of the point's rows as
+	// text ([KeyText]); nil for rows without one, and when the query names
+	// no By.
+	Key    *string   `json:"key,omitempty"`
 	Start  time.Time `json:"start,omitzero"`
 	Count  int64     `json:"count"`
 	Sum    string    `json:"sum,omitempty"`
@@ -87,6 +97,7 @@ type Point struct {
 // fold accumulates one point.
 type fold struct {
 	owner string
+	key   *string
 	start time.Time
 	count int64
 	// n counts the rows that held a number: the average divides by it.
@@ -122,11 +133,17 @@ func (f *Folder) Add(rec Record) {
 	if f.q.PerOwner {
 		owner = rec.Owner
 	}
+	var by *string
+	if f.q.By != "" {
+		if k, ok := KeyText(rec.Fields[f.q.By]); ok {
+			by = &k
+		}
+	}
 	start := f.q.Bucket.Start(rec.TS)
-	key := owner + "\x00" + start.Format(time.RFC3339)
+	key := owner + "\x00" + KeyPart(by) + "\x00" + start.Format(time.RFC3339)
 	p := f.points[key]
 	if p == nil {
-		p = &fold{owner: owner, start: start}
+		p = &fold{owner: owner, key: by, start: start}
 		f.points[key] = p
 	}
 	p.count++
@@ -154,7 +171,7 @@ func (f *Folder) Add(rec Record) {
 	}
 }
 
-// Points returns the folded points ordered by owner, then start.
+// Points returns the folded points ordered by owner, key, then start.
 func (f *Folder) Points() []Point {
 	scale := f.scale
 	if scale < 0 {
@@ -162,7 +179,7 @@ func (f *Folder) Points() []Point {
 	}
 	out := make([]Point, 0, len(f.points))
 	for _, p := range f.points {
-		pt := Point{Owner: p.owner, Start: p.start, Count: p.count}
+		pt := Point{Owner: p.owner, Key: p.key, Start: p.start, Count: p.count}
 		if p.sum != nil {
 			pt.Sum = p.sum.FloatString(scale)
 			pt.Min = p.min.FloatString(scale)
@@ -176,10 +193,53 @@ func (f *Folder) Points() []Point {
 	slices.SortFunc(out, func(a, b Point) int {
 		return cmp.Or(
 			cmp.Compare(a.Owner, b.Owner),
+			CompareKeys(a.Key, b.Key),
 			a.Start.Compare(b.Start),
 		)
 	})
 	return out
+}
+
+// KeyText is a field value as an [AggregateQuery.By] key: a string as it
+// is, a boolean as "true" or "false", an integer in decimal. ok is false for
+// anything else (absent, nil, a list), which keys no value. A backend that
+// groups in SQL writes the same text.
+func KeyText(v any) (key string, ok bool) {
+	switch x := v.(type) {
+	case string:
+		return x, true
+	case bool:
+		return strconv.FormatBool(x), true
+	case int:
+		return strconv.Itoa(x), true
+	case int64:
+		return strconv.FormatInt(x, 10), true
+	case json.Number:
+		return x.String(), true
+	}
+	return "", false
+}
+
+// CompareKeys orders point keys: by text, with no key last.
+func CompareKeys(a, b *string) int {
+	switch {
+	case a == nil && b == nil:
+		return 0
+	case a == nil:
+		return 1
+	case b == nil:
+		return -1
+	}
+	return cmp.Compare(*a, *b)
+}
+
+// KeyPart is a key as part of a fold's map key; no key and an empty key
+// differ.
+func KeyPart(k *string) string {
+	if k == nil {
+		return "-"
+	}
+	return "=" + *k
 }
 
 // MaxAggregateRows bounds the rows [AggregateGeneric] folds in one call. A

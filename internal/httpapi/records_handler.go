@@ -263,7 +263,7 @@ func (h *recordsHandler) aggregate(w http.ResponseWriter, r *http.Request, typ s
 	}
 	pts, err := h.svc.Aggregate(r.Context(), records.AggregateQuery{
 		Type: typ, Owners: q["owner"], From: from, To: to, Field: q.Get("field"), Bucket: bucket,
-		PerOwner: q.Get("per_owner") == "true",
+		PerOwner: q.Get("per_owner") == "true", By: q.Get("by"),
 	})
 	if err != nil {
 		writeRecordsError(w, r, err)

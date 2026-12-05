@@ -21,7 +21,7 @@ func New(db DB) (*sqlrecords.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sqlrecords.New(h, "sqliterecords")
+	return sqlrecords.New(h, "sqliterecords", FieldKey)
 }
 
 // NewInTx returns a record store whose writes join the transaction open on
@@ -35,5 +35,14 @@ func NewInTx(conn *sql.Conn) (*sqlrecords.Store, error) {
 	if err != nil {
 		return nil, err
 	}
-	return sqlrecords.New(h, "sqliterecords")
+	return sqlrecords.New(h, "sqliterecords", FieldKey)
+}
+
+// FieldKey writes a string, integer or boolean field as text, NULL
+// otherwise. json_extract yields 1 and 0 for a boolean, so json_type picks
+// the text records.KeyText writes.
+var FieldKey = sqlrecords.FieldKey{
+	Expr: "CASE json_type(doc, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' " +
+		"WHEN 'text' THEN json_extract(doc, ?) WHEN 'integer' THEN CAST(json_extract(doc, ?) AS TEXT) END",
+	Arg: func(field string) any { return `$."` + field + `"` },
 }

@@ -35,6 +35,17 @@ import (
 type Store struct {
 	db   sqlexec.DB
 	name string
+	key  FieldKey
+}
+
+// FieldKey is how a database writes a record field's value as an
+// [records.AggregateQuery.By] key, the text [records.KeyText] writes: Expr
+// is SQL over the `doc` column with one or more `?` placeholders, each bound
+// to Arg(field); it yields NULL for a field without a string, integer or
+// boolean value.
+type FieldKey struct {
+	Expr string
+	Arg  func(field string) any
 }
 
 var (
@@ -42,14 +53,18 @@ var (
 	_ records.Mutator = (*Store)(nil)
 )
 
-// New returns a store over db. name prefixes error messages.
+// New returns a store over db. name prefixes error messages; key is the
+// database's field key expression.
 //
-// Nil: db is rejected.
-func New(db sqlexec.DB, name string) (*Store, error) {
+// Nil: db, an empty key.Expr and a nil key.Arg are rejected.
+func New(db sqlexec.DB, name string, key FieldKey) (*Store, error) {
 	if db == nil {
 		return nil, fmt.Errorf("%s: New requires a database handle", name)
 	}
-	return &Store{db: db, name: name}, nil
+	if key.Expr == "" || key.Arg == nil {
+		return nil, fmt.Errorf("%s: New requires a field key expression", name)
+	}
+	return &Store{db: db, name: name, key: key}, nil
 }
 
 func (s *Store) wrap(op string, err error) error {
