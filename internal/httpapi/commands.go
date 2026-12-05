@@ -677,7 +677,6 @@ func (h *commandHandler) buildCommandInput(
 // It is the authorization boundary: an unauthorized command gets 403, since
 // command names are public config.
 //
-//nolint:funlen // dispatches over every command context and argument shape inline; each branch is one command variant, and extracting them would fragment the request lifecycle.
 //archplan:auth=authz
 func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {
@@ -704,7 +703,7 @@ func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Reques
 	}
 
 	execID := r.URL.Query().Get("exec_id")
-	if execID == "" {
+	if execID == "" || strings.HasPrefix(execID, jobExecPrefix) {
 		execID = fmt.Sprintf("cmd-%d", time.Now().UnixNano())
 	}
 
@@ -727,6 +726,41 @@ func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Reques
 	w.Header().Set("Cache-Control", "no-cache")
 	w.Header().Set("Connection", "keep-alive")
 
+	ok = h.runCommand(r.Context(), commandRun{
+		cmd: cmd, commandID: commandID, input: input, inputJSON: inputJSON,
+		execID: execID, owner: principal.From(r.Context()), runKey: runKey,
+	}, func(msg CommandMessage) {
+		data, _ := json.Marshal(msg)
+		writeSSEEvent(w, flusher, msg.Type, string(data))
+	})
+	writeSSEDone(w, flusher, ok)
+}
+
+// commandRun is one run of a configured command: what runs, with which
+// stdin, and who started it.
+type commandRun struct {
+	cmd       CommandConfig
+	commandID string
+	input     *commandInput
+	inputJSON []byte
+	// execID names the run in runningCommands, so its owner can cancel it.
+	execID string
+	owner  principal.Principal
+	// runKey scopes the download tokens of the files the run emits; they
+	// are released when the run ends.
+	runKey string
+}
+
+// runCommand runs run until it ends or ctx is cancelled, which interrupts
+// the process (SIGINT, then a kill after cancelGrace). It calls emit with
+// each message the script prints, in order, and with an "error" message
+// when the script fails; it reports whether the script succeeded. The
+// stream route and command jobs share it.
+func (h *commandHandler) runCommand(ctx context.Context, run commandRun, emit func(CommandMessage)) bool {
+	fail := func(text string) bool {
+		emit(CommandMessage{Type: "error", Text: text})
+		return false
+	}
 	// #nosec G702 -- cmd.Script is operator-authored: it comes from the
 	// `commands:` map in the project's data-entry.yaml (dataentryconfig),
 	// selected by name via commandID. The request may only choose a
@@ -738,39 +772,28 @@ func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Reques
 	// access), enforced upstream by authorizeCommand. The same reason
 	// covers the semgrep suppression below.
 	// nosemgrep: go.lang.security.audit.dangerous-exec-command.dangerous-exec-command
-	proc := exec.CommandContext(r.Context(), "sh", "-c", cmd.Script)
+	proc := exec.CommandContext(ctx, "sh", "-c", run.cmd.Script)
 	proc.Cancel = func() error { return proc.Process.Signal(syscall.SIGINT) }
 	proc.WaitDelay = cancelGrace
 	proc.Dir = h.projectRoot()
-	proc.Env = h.buildCommandEnv(cmd, input)
-	proc.Stdin = strings.NewReader(string(inputJSON))
+	proc.Env = h.buildCommandEnv(run.cmd, run.input)
+	proc.Stdin = strings.NewReader(string(run.inputJSON))
 
 	stdout, err := proc.StdoutPipe()
 	if err != nil {
-		writeSSEEvent(w, flusher, "error", `{"text":"Failed to create stdout pipe"}`)
-		writeSSEDone(w, flusher, false)
-		return
+		return fail("Failed to create stdout pipe")
 	}
 	stderr, err := proc.StderrPipe()
 	if err != nil {
-		writeSSEEvent(w, flusher, "error", `{"text":"Failed to create stderr pipe"}`)
-		writeSSEDone(w, flusher, false)
-		return
+		return fail("Failed to create stderr pipe")
 	}
-
 	if startErr := proc.Start(); startErr != nil {
-		msg, _ := json.Marshal(map[string]string{"text": "Failed to start: " + startErr.Error()})
-		writeSSEEvent(w, flusher, "error", string(msg))
-		writeSSEDone(w, flusher, false)
-		return
+		return fail("Failed to start: " + startErr.Error())
 	}
 
-	runningCommands.Store(execID, &runningCommand{
-		cmd:   proc,
-		owner: principal.From(r.Context()),
-	})
-	defer runningCommands.Delete(execID)
-	defer h.files.release(runKey)
+	runningCommands.Store(run.execID, &runningCommand{cmd: proc, owner: run.owner})
+	defer runningCommands.Delete(run.execID)
+	defer h.files.release(run.runKey)
 
 	var stderrBuf strings.Builder
 	stderrDone := make(chan struct{})
@@ -785,30 +808,22 @@ func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Reques
 
 	scanner := bufio.NewScanner(stdout)
 	for scanner.Scan() {
-		line := scanner.Text()
-		msg := parseCommandOutput(line)
+		msg := parseCommandOutput(scanner.Text())
 		if msg.Type == "file" {
-			msg = h.mintFileToken(runKey, commandID, cmd, msg)
+			msg = h.mintFileToken(run.runKey, run.commandID, run.cmd, msg)
 		}
-		data, _ := json.Marshal(msg)
-		writeSSEEvent(w, flusher, msg.Type, string(data))
+		emit(msg)
 	}
 
 	<-stderrDone
-	waitErr := proc.Wait()
-
-	if waitErr != nil {
+	if waitErr := proc.Wait(); waitErr != nil {
 		errText := "Command failed"
 		if stderrBuf.Len() > 0 {
 			errText = strings.TrimSpace(stderrBuf.String())
 		}
-		msg, _ := json.Marshal(map[string]string{"text": errText})
-		writeSSEEvent(w, flusher, "error", string(msg))
-		writeSSEDone(w, flusher, false)
-		return
+		return fail(errText)
 	}
-
-	writeSSEDone(w, flusher, true)
+	return true
 }
 
 // handleCommandCancel handles POST /api/command-cancel/{execID}.

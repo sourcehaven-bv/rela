@@ -37,6 +37,9 @@ var (
 	liveRouteNoKeys = liveRoute{}
 	liveRouteSpace  = liveRoute{keys: keySet("space")}
 	liveRouteWorld  = liveRoute{keys: keySet("world")}
+	// A job route learns its wake topic from its own replay (the job's
+	// owner only); `after` pages its output.
+	liveRouteJob = liveRoute{keys: keySet("after")}
 	// The record routes read rows of one type; a write to the type wakes
 	// them. An aggregate without an owner folds every owner, so it counts
 	// against the diagram caps.
@@ -127,6 +130,11 @@ func liveRouteOf(segs []string, meta *metamodel.Metamodel) (lp livePath, rt live
 		return refuse("invalid sankey name")
 	case "_documents":
 		return liveDocumentRoute(segs)
+	case jobsSegment:
+		if n == 2 && validJobID(segs[1]) {
+			return route(liveRouteJob)
+		}
+		return refuse("invalid job id")
 	case "_git", "_piles", "_records", "_comments":
 		return liveDataRoute(segs, meta)
 	default:
