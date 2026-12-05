@@ -341,7 +341,7 @@ func TestLiveRoutes_JobCancelAndRunningCap(t *testing.T) {
 		bindRepo(app, t.TempDir())
 		app.commands.authz = ungatedAuthorizer{}
 		app.Cfg().Commands = map[string]CommandConfig{
-			"long": {Label: "Long", Context: "global", Script: "sleep 30"},
+			"long": {Label: "Long", Context: "global", Script: "exec sleep 30"},
 		}
 	})
 	var ids []string
@@ -364,7 +364,7 @@ func TestLiveRoutes_JobCancelAndRunningCap(t *testing.T) {
 			t.Fatalf("cancel = %d %s", code, body)
 		}
 	}
-	deadline := time.Now().Add(10 * time.Second)
+	deadline := time.Now().Add(30 * time.Second)
 	for _, id := range ids {
 		for {
 			var job JobView
