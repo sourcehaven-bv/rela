@@ -4,6 +4,10 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/comments"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/records"
 )
 
 // Route shapes are the live paths of the read routes a UI shows besides
@@ -32,6 +36,18 @@ type liveRoute struct {
 var (
 	liveRouteNoKeys = liveRoute{}
 	liveRouteSpace  = liveRoute{keys: keySet("space")}
+	liveRouteWorld  = liveRoute{keys: keySet("world")}
+	// The record routes read rows of one type; a write to the type wakes
+	// them. An aggregate without an owner folds every owner, so it counts
+	// against the diagram caps.
+	liveRouteRecordList = liveRoute{keys: keySet("owner", "from", "to", "after", "limit")}
+	liveRouteRecordAgg  = liveRoute{
+		keys:      keySet("owner", "from", "to", "field", "bucket", "per_owner", "by"),
+		repeat:    keySet("owner"),
+		heavyWhen: func(q url.Values) bool { return len(q["owner"]) == 0 },
+	}
+	liveRouteRecordBatch = liveRoute{keys: keySet("owner", "from", "to"), repeat: keySet("owner")}
+	liveRouteRecordTx    = liveRoute{keys: keySet("group")}
 	// liveRouteNavStatus counts every badge list; a list the store cannot
 	// count reads all its rows, so it counts against the diagram caps.
 	liveRouteNavStatus = liveRoute{keys: keySet("space"), heavy: true}
@@ -59,7 +75,7 @@ var (
 
 // liveRouteOf parses the segments of a route shape. ok is false when segs
 // name no route shape, so the caller tries the entity shapes.
-func liveRouteOf(segs []string) (lp livePath, rt liveRoute, ok bool, err error) {
+func liveRouteOf(segs []string, meta *metamodel.Metamodel) (lp livePath, rt liveRoute, ok bool, err error) {
 	route := func(r liveRoute) (livePath, liveRoute, bool, error) {
 		return livePath{shape: liveRouteShape, route: segs}, r, true, nil
 	}
@@ -111,6 +127,8 @@ func liveRouteOf(segs []string) (lp livePath, rt liveRoute, ok bool, err error) 
 		return refuse("invalid sankey name")
 	case "_documents":
 		return liveDocumentRoute(segs)
+	case "_git", "_piles", "_records", "_comments":
+		return liveDataRoute(segs, meta)
 	default:
 		return livePath{}, liveRoute{}, false, nil
 	}
@@ -151,4 +169,69 @@ func (lp livePath) routeString() string {
 		b.WriteString(url.PathEscape(s))
 	}
 	return b.String()
+}
+
+// liveRecordsRoute parses _records/{type}[/_aggregate|_batch|_transaction].
+// The type list, a single row and the writes are refused: a grid subscribes
+// the reads it draws. The route wakes on writes to the type.
+func liveRecordsRoute(segs []string) (livePath, liveRoute, bool, error) {
+	lp := livePath{shape: liveRouteShape, route: segs}
+	var rt liveRoute
+	switch {
+	case len(segs) < 2 || !isSafePathSegment(segs[1]) || strings.HasPrefix(segs[1], "_"):
+		return livePath{}, liveRoute{}, true, fmt.Errorf("%w: invalid records path", errLivePath)
+	case len(segs) == 2:
+		rt = liveRouteRecordList
+	case len(segs) == 3 && segs[2] == "_aggregate":
+		rt = liveRouteRecordAgg
+	case len(segs) == 3 && segs[2] == "_batch":
+		rt = liveRouteRecordBatch
+	case len(segs) == 3 && segs[2] == "_transaction":
+		rt = liveRouteRecordTx
+	default:
+		return livePath{}, liveRoute{}, true, fmt.Errorf("%w: invalid records path", errLivePath)
+	}
+	lp.wakeTopic = records.Topic(segs[1])
+	return lp, rt, true, nil
+}
+
+// liveDataRoute parses the routes of data outside the entity graph, which a
+// write wakes by topic (live_wakes.go): git status, piles, records and
+// comments.
+func liveDataRoute(segs []string, meta *metamodel.Metamodel) (livePath, liveRoute, bool, error) {
+	route := func(r liveRoute) (livePath, liveRoute, bool, error) {
+		return livePath{shape: liveRouteShape, route: segs}, r, true, nil
+	}
+	refuse := func(why string) (livePath, liveRoute, bool, error) {
+		return livePath{}, liveRoute{}, true, fmt.Errorf("%w: %s", errLivePath, why)
+	}
+	n := len(segs)
+	switch segs[0] {
+	case "_git":
+		if n == 2 && segs[1] == "status" {
+			lp, rt, ok, err := route(liveRouteNoKeys)
+			lp.wakeTopic = gitTopic
+			return lp, rt, ok, err
+		}
+	case "_piles":
+		switch {
+		case n == 1:
+			return route(liveRouteWorld)
+		case n == 2 && !strings.HasPrefix(segs[1], "_") && isSafePathSegment(segs[1]):
+			return route(liveRouteWorld)
+		}
+		return refuse("invalid pile path")
+	case "_records":
+		return liveRecordsRoute(segs)
+	case "_comments":
+		if n == 3 && isSafePathSegment(segs[1]) && meta.HasEntityType(segs[1]) {
+			if addr, ok := parseCommentAddress(segs[1], segs[2]); ok && checkLiveID(segs[2]) == nil {
+				lp, rt, ok, err := route(liveRouteNoKeys)
+				lp.wakeTopic = comments.Topic(addr.ref.ID)
+				return lp, rt, ok, err
+			}
+		}
+		return refuse("invalid comments path; subscribe to /_comments/{type}/{id}")
+	}
+	return refuse("not a live route")
 }

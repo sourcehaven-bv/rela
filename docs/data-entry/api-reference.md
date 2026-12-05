@@ -814,8 +814,14 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   against the gantt limits above, because their replays may read every row
   of a type. A write to the entity graph, a lease change or a reload
   replays them. A `command:` document over an entity is served from its
-  render cache, so it may frame only when that entity changes; records,
-  comments, piles and git status are not live paths. Any other path or query parameter
+  render cache, so it may frame only when that entity changes. Records
+  (`/api/v1/_records/{type}`, `/_aggregate`, `/_batch`, `/_transaction`),
+  comments (`/api/v1/_comments/{type}/{id}`), your piles (`/api/v1/_piles`,
+  `/_piles/{id}`) and git status (`/api/v1/_git/status`) are live too: a
+  successful write to that record type, that entity's comments or your
+  piles, or a git sync, replays only those subscriptions. A write on
+  another server process reaches them within about 15 seconds. A records
+  aggregate without `owner` counts against the gantt limits. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime

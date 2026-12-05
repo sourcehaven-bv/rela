@@ -177,17 +177,19 @@ func (h *liveHub) safetySlice(fp string) uint64 {
 	return f.Sum64() % h.safetySlices()
 }
 
-// safetyDue reports whether this tick's safety replay takes the inbox or
-// busy list subscription s of the principal with share key fp, on the tick
+// safetyDue reports whether this tick's safety replay takes the inbox,
+// busy list or woken route subscription s of the principal with share key fp, on the tick
 // now. One without a wake is not taken: its last replay was refused, or
 // its busy read was not served, so no channel change can move it; a full
-// round still replays it. A busy list takes part because a move in another
-// process never reaches this process's realtime.Local.
+// round still replays it. A busy list, and a route subscription with a
+// wake topic, take part because a change in another process never reaches
+// this process's realtime.Local or wake hubs.
 func (h *liveHub) safetyDue(now inboxTick, fp string, s *liveSub) bool {
 	if now.slices == 0 {
 		return false
 	}
-	eligible := (s.inbox && s.wake != nil) || s.busyWake != nil
+	woken := (s.wakeTopic != "" || s.learnedWake != "") && !s.gantt
+	eligible := (s.inbox && s.wake != nil) || s.busyWake != nil || woken
 	return eligible && now.slices&(1<<h.safetySlice(fp)) != 0
 }
 

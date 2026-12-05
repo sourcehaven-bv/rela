@@ -16,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/wakeup"
 )
 
 // Owner is an owner entity a caller may append to.
@@ -116,6 +117,25 @@ type Service struct {
 	lock   WriteLock
 	audit  audit.Audit
 	now    func() time.Time
+	// changed is woken with a type's topic after a write to it succeeds;
+	// see [Service.Subscribe].
+	changed wakeup.Hub
+}
+
+// Topic is the wake topic of the rows of record type typ.
+func Topic(typ string) string { return "r:" + typ }
+
+// Subscribe returns a subscription that receives [Topic] of a record type
+// after a write to it through this Service succeeds: an append, a reversal,
+// an update, a delete, or an expiry run (every type then). Writes by
+// another process are not seen.
+func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
+
+// wakeOnSuccess wakes typ's topic when the write succeeded (err nil).
+func (s *Service) wakeOnSuccess(err error, typ string) {
+	if err == nil {
+		s.changed.Wake(Topic(typ))
+	}
 }
 
 // NewService returns a service over d. A schema with a mutable record type
@@ -248,7 +268,8 @@ type Input struct {
 // Every owner must be of the type's owner type and updatable by the caller.
 // For a ledger type the rows are one or more whole transactions: each group
 // must be new and sum to zero.
-func (s *Service) Append(ctx context.Context, typ string, in []Input) ([]Record, error) {
+func (s *Service) Append(ctx context.Context, typ string, in []Input) (_ []Record, err error) {
+	defer func() { s.wakeOnSuccess(err, typ) }()
 	d, err := s.def(typ)
 	if err != nil {
 		return nil, err
@@ -498,7 +519,8 @@ func checkOpenFace(l *metamodel.LedgerDef, rec Record, id string, raw any) error
 // returns the new rows. The caller must be able to read every owner in the
 // transaction, or it is [ErrNotFound], and to update every owner, or it is
 // [ErrForbidden]. A transaction is reversed at most once.
-func (s *Service) Reverse(ctx context.Context, typ, group string) ([]Record, error) {
+func (s *Service) Reverse(ctx context.Context, typ, group string) (_ []Record, err error) {
+	defer func() { s.wakeOnSuccess(err, typ) }()
 	d, err := s.def(typ)
 	if err != nil {
 		return nil, err
@@ -752,6 +774,7 @@ func (s *Service) Aggregate(ctx context.Context, q AggregateQuery) ([]Point, err
 
 // Expire drops the rows older than each type's retention and returns how
 // many it dropped.
+// Each type that dropped rows wakes its topic, also when a later type fails.
 func (s *Service) Expire(ctx context.Context) (int64, error) {
 	var total int64
 	now := s.now()
@@ -763,6 +786,9 @@ func (s *Service) Expire(ctx context.Context) (int64, error) {
 		n, err := s.store.Expire(ctx, k, now.Add(-r))
 		if err != nil {
 			return total, err
+		}
+		if n > 0 {
+			s.changed.Wake(Topic(k))
 		}
 		total += n
 	}
