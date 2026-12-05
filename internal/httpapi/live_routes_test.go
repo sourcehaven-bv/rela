@@ -2,10 +2,13 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
+	"io"
 	"net/http"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/comments"
@@ -263,4 +266,70 @@ func TestLiveRoutes_WokenRoutesTakeSafetyTurns(t *testing.T) {
 	if h.safetyDue(now, "fp", &liveSub{wakeTopic: records.Topic("hours"), gantt: true}) {
 		t.Error("a heavy woken route took a safety turn")
 	}
+}
+
+// A command job frames its owner's subscription as output arrives; another
+// principal's subscription to the same job gets the uniform 404 and no
+// frame.
+func TestLiveRoutes_JobProgressFramesItsOwnerOnly(t *testing.T) {
+	env := newLiveEnv(t, func(app *App) {
+		bindRepo(app, t.TempDir())
+		app.commands.authz = ungatedAuthorizer{}
+		app.Cfg().Commands = map[string]CommandConfig{
+			"slow": {Label: "Slow", Context: "global", Script: "sleep 0.3; echo one; sleep 0.3; echo two"},
+		}
+	})
+	code, body := env.post(t, "alice", "/api/v1/_jobs?command=slow")
+	if code != http.StatusCreated {
+		t.Fatalf("start = %d %s", code, body)
+	}
+	var job JobView
+	if err := json.Unmarshal([]byte(body), &job); err != nil {
+		t.Fatal(err)
+	}
+	path := "/api/v1/_jobs/" + job.ID
+	if code, _ := env.get(t, "bob", path); code != http.StatusNotFound {
+		t.Fatalf("bob reads alice's job: %d", code)
+	}
+	alice, aconn := env.open(t, "alice")
+	bob, bconn := env.open(t, "bob")
+	env.subscribe(t, "alice", aconn, liveSubEntry{"j", path})
+	env.subscribe(t, "bob", bconn, liveSubEntry{"j", path})
+
+	requireChanged(t, alice, "j")
+	deadline := time.Now().Add(5 * time.Second)
+	for {
+		code, b := env.get(t, "alice", path)
+		if err := json.Unmarshal(b, &job); code != http.StatusOK || err != nil {
+			t.Fatalf("job read = %d %v", code, err)
+		}
+		if job.Done {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal("the job did not end")
+		}
+		changedKeys(t, alice, 1)
+	}
+	if !job.Success || strings.Join(job.Lines, ",") != "one,two" {
+		t.Fatalf("job = %+v, want success with lines one,two", job)
+	}
+	liveQuiet(t, bob)
+}
+
+// post POSTs an empty body to path as user.
+func (e *liveEnv) post(t *testing.T, user, path string) (code int, body string) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+path, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	req.Header.Set(testUserHeader, user)
+	resp, err := e.srv.Client().Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	b, _ := io.ReadAll(resp.Body)
+	return resp.StatusCode, string(b)
 }

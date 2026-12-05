@@ -677,7 +677,6 @@ func (h *commandHandler) buildCommandInput(
 // It is the authorization boundary: an unauthorized command gets 403, since
 // command names are public config.
 //
-
 //archplan:auth=authz
 func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Request) {
 	if r.Method != http.MethodPost {

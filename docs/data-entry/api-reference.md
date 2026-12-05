@@ -298,6 +298,23 @@ permission. Under `as_of` every `_actions` verb is
 
 The guide `docs/point-in-time-reads.md` covers the behaviour in full.
 
+## Command jobs (`_jobs`)
+
+A command can run as a job, which outlives the request that started it:
+
+| Endpoint | Description |
+|---|---|
+| `POST /api/v1/_jobs?command={id}` | Start the command, with `entity_id`, `list_id` or `view_id` as the stream route takes them (201, the job). |
+| `GET /api/v1/_jobs/{job}[?after=N]` | The run so far: its last 1,000 output lines, `dropped`, `next`, `done`, `success`, `error` and `files`. With `after`, only the lines after line `N`. |
+| `POST /api/v1/_jobs/{job}/_cancel` | Interrupt the run (204). |
+
+A job is yours alone: anyone else gets the same 404 as for an unknown job.
+It runs at most 30 minutes and ends when the server stops. A job lives in
+the server process that started it; on another process its id answers 404.
+At most 4 jobs run per caller and 32 in all (429 `too_many_jobs` above
+that), and a finished job stays readable for 15 minutes. `/api/v1/_jobs/{job}`
+is a live path: its output wakes your subscription to it.
+
 ## Relation context on collection reads
 
 A relation picker can ask `GET /api/v1/_search` or `GET /api/v1/{plural}`

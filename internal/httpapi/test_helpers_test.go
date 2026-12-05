@@ -245,6 +245,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 	// rebound above — so it stays valid after this rebind. (Rebuilt rather than
 	// relying on a nil zero value, since newHandlerTestApp bypasses NewApp.)
 	app.commands = &commandHandler{
+		jobs:        newCommandJobs(app.wakeJob),
 		schema:      app.State,
 		services:    app.Services,
 		projectRoot: app.ProjectRoot,

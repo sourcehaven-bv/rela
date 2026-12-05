@@ -67,6 +67,13 @@ const (
 	jobIDBytes = 16
 )
 
+// wakeJob wakes the live subscriptions of job id.
+func (a *App) wakeJob(id string) {
+	if a.live != nil {
+		a.live.wake(jobTopic(id))
+	}
+}
+
 // jobTopic is the wake topic of command job id.
 func jobTopic(id string) string { return "j:" + id }
 
@@ -173,31 +180,48 @@ func (j *commandJob) finish(ok bool, at time.Time) {
 	j.done, j.success, j.ended = true, ok, at
 }
 
-// commandJobs holds the jobs of one App. Every job runs under ctx, which
-// stop cancels.
+// commandJobs holds the jobs of one App. stop closes stopped, which ends
+// every job's context.
 type commandJobs struct {
 	// wake tells the live hub a job moved. Nil: no live views.
-	wake   func(id string)
-	now    func() time.Time
-	ctx    context.Context
-	cancel context.CancelFunc
+	wake     func(id string)
+	now      func() time.Time
+	stopped  chan struct{}
+	stopOnce sync.Once
 
 	mu   sync.Mutex
 	jobs map[string]*commandJob
 }
 
 func newCommandJobs(wake func(id string)) *commandJobs {
-	ctx, cancel := context.WithCancel(context.Background())
-	return &commandJobs{wake: wake, now: time.Now, ctx: ctx, cancel: cancel, jobs: map[string]*commandJob{}}
+	return &commandJobs{wake: wake, now: time.Now, stopped: make(chan struct{}), jobs: map[string]*commandJob{}}
 }
 
 // stop interrupts every running job; no job starts after it.
-func (js *commandJobs) stop() { js.cancel() }
+func (js *commandJobs) stop() { js.stopOnce.Do(func() { close(js.stopped) }) }
 
-// runContext is the context a new job runs under: the App's lifetime and
-// jobMaxDuration.
+// isStopped reports whether stop ran.
+func (js *commandJobs) isStopped() bool {
+	select {
+	case <-js.stopped:
+		return true
+	default:
+		return false
+	}
+}
+
+// runContext is the context a new job runs under: detached from the
+// request that starts it, ended by stop or after jobMaxDuration.
 func (js *commandJobs) runContext() (context.Context, context.CancelFunc) {
-	return context.WithTimeout(js.ctx, jobMaxDuration)
+	ctx, cancel := context.WithTimeout(context.Background(), jobMaxDuration)
+	go func() {
+		select {
+		case <-js.stopped:
+			cancel()
+		case <-ctx.Done():
+		}
+	}()
+	return ctx, cancel
 }
 
 var errJobsBusy = errors.New("too many running jobs")
@@ -208,7 +232,7 @@ var errJobsBusy = errors.New("too many running jobs")
 func (js *commandJobs) add(j *commandJob) error {
 	js.mu.Lock()
 	defer js.mu.Unlock()
-	if js.ctx.Err() != nil {
+	if js.isStopped() {
 		return errJobsBusy
 	}
 	js.pruneLocked()
@@ -329,6 +353,10 @@ func (h *commandHandler) handleV1Jobs(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// startJob starts a command as a job. The job runs detached from r, under
+// the jobs' own lifetime (runContext), because it outlives the request.
+//
+//nolint:contextcheck // a job outlives the request that starts it; runContext bounds it instead
 func (h *commandHandler) startJob(w http.ResponseWriter, r *http.Request) {
 	commandID := r.URL.Query().Get("command")
 	s := h.schema()

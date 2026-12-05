@@ -649,6 +649,9 @@ func (a *App) StopWatching() {
 	if a.live != nil {
 		a.live.stop()
 	}
+	if a.commands != nil && a.commands.jobs != nil {
+		a.commands.jobs.stop()
+	}
 	if a.feed != nil {
 		a.feed.Close()
 	}
@@ -1358,6 +1361,7 @@ func NewApp(
 	app.sankey = newSankeyHandler(app, st, app.gantt)
 
 	app.commands = &commandHandler{
+		jobs:        newCommandJobs(app.wakeJob),
 		schema:      app.State,
 		services:    app.Services,
 		projectRoot: app.ProjectRoot,
