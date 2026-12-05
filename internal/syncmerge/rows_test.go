@@ -203,7 +203,7 @@ func TestCanonical_Rows(t *testing.T) {
 		{"row not an object", []any{"x"}},
 		{"undeclared cell", []any{map[string]any{"color": "red"}}},
 		{"bad key", []any{map[string]any{"key": "a/b"}}},
-		{"key not a string", []any{map[string]any{"key": 3}}},
+		{"key not a string", []any{map[string]any{"key": 3.0}}},
 		{"bad cell type", []any{map[string]any{"qty": "many"}}},
 	}
 	for _, tc := range bad {
@@ -229,6 +229,10 @@ func TestEqualDigest_Rows(t *testing.T) {
 		{"keyless reorder", rows(row("", "x", 1), row("", "y", 1)), rows(row("", "y", 1), row("", "x", 1)), false},
 		{"keyed vs keyless", rows(a), rows(row("", "x", 1)), false},
 		{"empty", rows(), nil, true},
+		{"empty object is no rows", rows(), map[string]any{}, true},
+		{"typed row slice", rows(a), []map[string]any{a}, true},
+		{"two non-lists", "x", "y", false},
+		{"non-list vs rows", "x", rows(a), false},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -237,6 +241,36 @@ func TestEqualDigest_Rows(t *testing.T) {
 			}
 			if got := Digest(f, tc.x) == Digest(f, tc.y); got != tc.eq {
 				t.Errorf("digests equal = %v", got)
+			}
+		})
+	}
+}
+
+func TestMerge_RowsMalformedSides(t *testing.T) {
+	a := row("a", "apple", 1)
+	cases := []struct {
+		name          string
+		ours, theirs  any
+		wantWrite     bool
+		wantPush      bool
+		wantConflicts int
+	}{
+		{name: "theirs empty Lua table removes", ours: rows(a), theirs: map[string]any{}, wantWrite: true},
+		{name: "ours not a list is a whole-value conflict", ours: "junk", theirs: rows(a, row("b", "x", 1)), wantConflicts: 1},
+		{name: "ours typed slice merges", ours: []map[string]any{a}, theirs: rows(a, row("b", "x", 1)), wantWrite: true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			base := State{Properties: props("lines", rows(a))}
+			res, err := Merge(rowsFields(t), &base, State{Properties: props("lines", tc.ours)},
+				Theirs{Properties: props("lines", tc.theirs)})
+			if err != nil {
+				t.Fatal(err)
+			}
+			_, w := res.Write["lines"]
+			_, p := res.Push["lines"]
+			if w != tc.wantWrite || p != tc.wantPush || len(res.Conflicts) != tc.wantConflicts {
+				t.Errorf("write=%v push=%v conflicts=%v", res.Write, res.Push, res.Conflicts)
 			}
 		})
 	}

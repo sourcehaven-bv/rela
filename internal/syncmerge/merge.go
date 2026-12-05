@@ -85,7 +85,7 @@ func Merge(fields []Field, base *State, ours State, theirs Theirs) (Result, erro
 			}
 		case base == nil:
 			res.Conflicts = append(res.Conflicts, Conflict{Field: f.Name, Ours: o, Theirs: t})
-		case f.Kind == KindRows && res.mergeRows(f, b, o, t):
+		case f.Kind == KindRows && res.applyRowsMerge(f, b, o, t):
 		case Equal(f, b, o):
 			if f.Kind == KindContent {
 				s, _ := t.(string)
@@ -135,8 +135,8 @@ func theirsValue(f Field, th Theirs) (value any, reported bool, err error) {
 	return c, true, nil
 }
 
-// mergeRows merges a keyed rows field into res and reports whether it could.
-func (res *Result) mergeRows(f Field, b, o, t any) bool {
+// applyRowsMerge merges a keyed rows field into res and reports whether it could.
+func (res *Result) applyRowsMerge(f Field, b, o, t any) bool {
 	rm, ok := mergeRows(f, b, o, t)
 	if !ok {
 		return false

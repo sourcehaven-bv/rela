@@ -290,7 +290,7 @@ func canonicalList(f Field, v any) (any, error) {
 // normalization. A value that does not fit f compares by its
 // string form.
 func Equal(f Field, a, b any) bool {
-	ea, eb := isEmpty(a), isEmpty(b)
+	ea, eb := isEmptyOf(f, a), isEmptyOf(f, b)
 	if ea || eb {
 		return ea && eb
 	}
@@ -322,11 +322,11 @@ func Equal(f Field, a, b any) bool {
 // that is not a list never equals a list. An empty value has the empty
 // digest. A caller stores it as a merge base without storing the value.
 func Digest(f Field, v any) string {
-	if isEmpty(v) {
+	if isEmptyOf(f, v) {
 		return ""
 	}
 	var text string
-	if _, ok := asList(v); ok && f.Kind == KindRows {
+	if f.Kind == KindRows {
 		text = rowsDigestText(f, v)
 	} else if l, ok := asList(v); ok && f.List {
 		el := f
@@ -378,6 +378,17 @@ func key(f Field, v any) string {
 		}
 	}
 	return "s:" + scalarString(v)
+}
+
+// isEmptyOf is [isEmpty], and for a rows field also a list of no rows in
+// any form [metamodel.RowsOf] reads, such as an empty Lua table.
+func isEmptyOf(f Field, v any) bool {
+	if f.Kind == KindRows {
+		if rs, ok := metamodel.RowsOf(v); ok && len(rs) == 0 {
+			return true
+		}
+	}
+	return isEmpty(v)
 }
 
 func isEmpty(v any) bool {

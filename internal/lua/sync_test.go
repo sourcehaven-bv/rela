@@ -189,11 +189,14 @@ local function keys(l) local o = {} for _, row in ipairs(l) do o[#o+1] = row.key
 rela.output("write=" .. keys(r.write.lines))
 rela.output("push=" .. keys(r.push.lines))
 rela.output("conflict=" .. r.conflicts[1].field .. "/" .. r.conflicts[1].row)
+local plain = {type = "ticket", properties = {lines = {{key = "a", item = "apple", qty = 1}}}}
+local e = rela.sync.merge(plain, plain, {properties = {lines = {}}}, {fields = {"lines"}})
+rela.output("cleared=" .. tostring(e.write.lines == rela.sync.EMPTY))
 `)
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, want := range []string{"write=a=2,b=5,d=1", "push=a=2,b=9,d=1", "conflict=lines/b"} {
+	for _, want := range []string{"write=a=2,b=5,d=1", "push=a=2,b=9,d=1", "conflict=lines/b", "cleared=true"} {
 		if !strings.Contains(out.String(), want) {
 			t.Errorf("output missing %q:\n%s", want, out.String())
 		}

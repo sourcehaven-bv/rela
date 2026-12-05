@@ -27,17 +27,16 @@ func rowsField(m *metamodel.Metamodel, f Field, pd *metamodel.PropertyDef) (Fiel
 }
 
 // canonicalRows coerces a rows value: a list of objects whose cells are
-// declared and fit their type, and whose key, when present, is valid.
-// Empty cells are dropped.
+// declared and fit their type, and whose key, when present, is a valid
+// string. Empty cells are dropped; an empty object is an empty list.
 func canonicalRows(f Field, v any) (any, error) {
-	items, ok := asList(v)
+	items, ok := metamodel.RowsOf(v)
 	if !ok {
 		return nil, fmt.Errorf("%w: field %q: want a list of rows, got %T", ErrField, f.Name, v)
 	}
 	out := make([]any, 0, len(items))
-	for i, it := range items {
-		row, ok := it.(map[string]any)
-		if !ok {
+	for i, row := range items {
+		if row == nil {
 			return nil, fmt.Errorf("%w: field %q: row %d is not an object", ErrField, f.Name, i+1)
 		}
 		c, err := canonicalRow(f, row, i+1)
@@ -54,7 +53,10 @@ func canonicalRow(f Field, row map[string]any, n int) (map[string]any, error) {
 	for name, v := range row {
 		if name == metamodel.RowKeyField {
 			k, ok := v.(string)
-			if !ok || !metamodel.ValidRowKey(k) {
+			if !ok {
+				return nil, fmt.Errorf("%w: field %q: row %d key must be a string, got %T", ErrField, f.Name, n, v)
+			}
+			if !metamodel.ValidRowKey(k) {
 				return nil, fmt.Errorf("%w: field %q: row %d has an invalid key", ErrField, f.Name, n)
 			}
 			out[name] = k
@@ -78,11 +80,7 @@ func canonicalRow(f Field, row map[string]any, n int) (map[string]any, error) {
 
 // rowForm is a row's comparison form: its non-empty cells, key included,
 // sorted by name. A cell that is not declared compares by its string form.
-func rowForm(f Field, v any) string {
-	row, ok := v.(map[string]any)
-	if !ok {
-		return "x:" + scalarString(v)
-	}
+func rowForm(f Field, row map[string]any) string {
 	names := make([]string, 0, len(row))
 	for n, c := range row {
 		if !isEmpty(c) {
@@ -107,29 +105,35 @@ func rowForm(f Field, v any) string {
 	return b.String()
 }
 
-// rowsForms returns the forms of a rows value and whether it is keyed: every
-// row has a valid key and no key repeats. Keyed forms are sorted, since a
-// keyed list compares as a set; an unkeyed list keeps its order.
-func rowsForms(f Field, v any) ([]string, bool) {
-	items, _ := asList(v)
-	keys := keyedRows(items)
+// rowsForms returns the comparison form of a rows value. Keyed rows (see
+// [keyedRows]) are sorted, since a keyed list compares as a set; other rows
+// keep their order. A value that is not a list has one form, its string.
+func rowsForms(f Field, v any) []string {
+	items, ok := metamodel.RowsOf(v)
+	if !ok {
+		return []string{"x:" + scalarString(v)}
+	}
 	forms := make([]string, len(items))
-	for i, it := range items {
-		forms[i] = rowForm(f, it)
+	for i, row := range items {
+		if row == nil {
+			forms[i] = "x:"
+			continue
+		}
+		forms[i] = "r:" + rowForm(f, row)
 	}
-	if keys != nil {
+	if keyedRows(items) != nil {
 		slices.Sort(forms)
+		return append([]string{"keyed"}, forms...)
 	}
-	return forms, keys != nil
+	return append([]string{"ordered"}, forms...)
 }
 
-// keyedRows returns the rows by key, or nil when a row has no valid key or a
-// key repeats. No rows is keyed.
-func keyedRows(items []any) map[string]map[string]any {
+// keyedRows returns the rows by key, or nil when a row is not an object, has
+// no valid key, or repeats a key. No rows is keyed.
+func keyedRows(items []map[string]any) map[string]map[string]any {
 	out := make(map[string]map[string]any, len(items))
-	for _, it := range items {
-		row, ok := it.(map[string]any)
-		if !ok {
+	for _, row := range items {
+		if row == nil {
 			return nil
 		}
 		k, ok := row[metamodel.RowKeyField].(string)
@@ -144,21 +148,12 @@ func keyedRows(items []any) map[string]map[string]any {
 	return out
 }
 
-func rowsEqual(f Field, a, b any) bool {
-	fa, ka := rowsForms(f, a)
-	fb, kb := rowsForms(f, b)
-	return ka == kb && slices.Equal(fa, fb)
-}
+func rowsEqual(f Field, a, b any) bool { return slices.Equal(rowsForms(f, a), rowsForms(f, b)) }
 
 func rowsDigestText(f Field, v any) string {
-	forms, keyed := rowsForms(f, v)
 	var b strings.Builder
-	if keyed {
-		b.WriteString("rk:")
-	} else {
-		b.WriteString("ro:")
-	}
-	for _, s := range forms {
+	b.WriteString("rows:")
+	for _, s := range rowsForms(f, v) {
 		b.WriteString(strconv.Itoa(len(s)))
 		b.WriteByte(':')
 		b.WriteString(s)
@@ -177,15 +172,22 @@ type rowsMerge struct {
 type rowSides struct{ local, remote map[string]any }
 
 // mergeRows merges keyed rows per key. It returns false when a side is not
-// keyed, and the caller compares the whole value instead.
+// a list of keyed rows, and the caller compares the whole value instead.
 func mergeRows(f Field, base, ours, theirs any) (rowsMerge, bool) {
-	bl, _ := asList(base)
-	ol, _ := asList(ours)
-	tl, _ := asList(theirs)
-	b, o, t := keyedRows(bl), keyedRows(ol), keyedRows(tl)
-	if b == nil || o == nil || t == nil {
-		return rowsMerge{}, false
+	var lists [3][]map[string]any
+	var keyed [3]map[string]map[string]any
+	for i, v := range []any{base, ours, theirs} {
+		l, ok := metamodel.RowsOf(v)
+		if !ok {
+			return rowsMerge{}, false
+		}
+		lists[i], keyed[i] = l, keyedRows(l)
+		if keyed[i] == nil {
+			return rowsMerge{}, false
+		}
 	}
+	bl, ol, tl := lists[0], lists[1], lists[2]
+	b, o, t := keyed[0], keyed[1], keyed[2]
 	var out rowsMerge
 	decided := map[string]rowSides{}
 	for _, k := range unionKeys(ol, tl, bl) {
@@ -230,12 +232,12 @@ func anyRow(r map[string]any) any {
 }
 
 // unionKeys lists the row keys of lists in order of first appearance.
-func unionKeys(lists ...[]any) []string {
+func unionKeys(lists ...[]map[string]any) []string {
 	var out []string
 	seen := map[string]bool{}
 	for _, l := range lists {
-		for _, it := range l {
-			k, _ := it.(map[string]any)[metamodel.RowKeyField].(string)
+		for _, row := range l {
+			k, _ := row[metamodel.RowKeyField].(string)
 			if !seen[k] {
 				seen[k] = true
 				out = append(out, k)
