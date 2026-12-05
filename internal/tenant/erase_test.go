@@ -33,7 +33,7 @@ func TestErase_RefusesBadInput(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			if _, err := tenant.Erase(t.Context(), tc.t, tc.auditRoot); err == nil {
+			if _, err := tenant.Erase(t.Context(), tc.t, tc.auditRoot, nil); err == nil {
 				t.Fatal("Erase accepted bad input")
 			}
 			if _, err := os.Stat(victim); err != nil {
@@ -60,7 +60,7 @@ func TestErase_RefusesSharedSchemas(t *testing.T) {
 		t.Run(schema, func(t *testing.T) {
 			t.Parallel()
 			tn := tenant.Tenant{OrgID: "o", Schema: schema, DSN: "host=x"}
-			if _, err := tenant.Erase(t.Context(), tn, t.TempDir()); err == nil {
+			if _, err := tenant.Erase(t.Context(), tn, t.TempDir(), nil); err == nil {
 				t.Error("Erase accepted a shared schema")
 			}
 			if _, err := tenant.NewMapResolver([]tenant.Tenant{tn}); err == nil {

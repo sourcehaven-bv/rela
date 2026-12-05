@@ -28,6 +28,12 @@ func AuditRoot(cacheDir string) string {
 	return filepath.Join(cacheDir, "audit", "tenants")
 }
 
+// ErrObjectStorageNeeded reports a tenant whose attachment bytes are in
+// object storage, erased without object storage configured. [Erase] refuses
+// rather than drop the schema and leave the objects behind.
+var ErrObjectStorageNeeded = errors.New("tenant: the tenant has attachment bytes in object storage; " +
+	"set the same RELA_S3_* variables the servers use and run the command again")
+
 // Erasure reports what [Erase] removed.
 type Erasure struct {
 	// SchemaDropped is false when the schema did not exist, for example on
@@ -37,14 +43,24 @@ type Erasure struct {
 	// database audit log is a table in the schema and goes with it
 	// (TKT-USQBMG6); the directory only holds JSONL written before that.
 	AuditRemoved bool
+	// ObjectsDeleted counts the attachment objects removed from object
+	// storage. Zero when none is configured or none was left.
+	ObjectsDeleted int
 }
+
+// ObjectEraser deletes every object a tenant schema owns in object storage
+// and returns how many it deleted. It must be safe to repeat.
+type ObjectEraser func(ctx context.Context, schema string) (int, error)
 
 // Erase removes all of one tenant's data (TKT-TNERAS): its schema, dropped
 // with everything in it, and its audit directory under auditRoot.
 //
 // A schema holds everything the store keeps for a tenant: entities,
 // relations, attachment bytes, search, version history, jobs, leases and
-// piles. The audit sink is the one store outside it, which is why it is a
+// piles. Attachment bytes in object storage are the exception: objects
+// deletes them under the tenant lock, before the schema goes, because once
+// the schema is gone no garbage collection can find them. objects is nil
+// when there is no object storage. The audit sink is the one store outside it, which is why it is a
 // directory per tenant. Backups are outside both; see the erasure section of
 // the PostgreSQL backend guide.
 //
@@ -59,7 +75,7 @@ type Erasure struct {
 //
 // Call it through [Provisioner.Erase], which first sets the tenant's status
 // to erasing so that no server serves it any more.
-func Erase(ctx context.Context, t Tenant, auditRoot string) (Erasure, error) {
+func Erase(ctx context.Context, t Tenant, auditRoot string, objects ObjectEraser) (Erasure, error) {
 	if err := t.validate(); err != nil {
 		return Erasure{}, fmt.Errorf("tenant: erase: %w", err)
 	}
@@ -67,7 +83,8 @@ func Erase(ctx context.Context, t Tenant, auditRoot string) (Erasure, error) {
 		return Erasure{}, errors.New("tenant: erase: audit root is required")
 	}
 	var out Erasure
-	dropped, err := dropSchema(ctx, t.DSN, t.Schema)
+	dropped, deleted, err := dropSchema(ctx, t.DSN, t.Schema, objects)
+	out.ObjectsDeleted = deleted
 	if err != nil {
 		return out, fmt.Errorf("tenant: erase org_id %q: %w", t.OrgID, err)
 	}
