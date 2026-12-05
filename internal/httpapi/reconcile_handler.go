@@ -11,7 +11,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"

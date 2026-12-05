@@ -171,7 +171,7 @@ func (s *Store) CreateRelation(
 	}
 	el := reconcile.RelationRowColumns(k, readProps, content)
 	r, err := scanRelation(tx.QueryRow(ctx, q, append([]any{k.From, string(k.FromFace), k.Type, k.To, rawProps, content,
-		editorUser, editorTool}, el.Args()...)...))
+		editorUser, editorTool}, reconcile.ColumnArgs(el)...)...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrConflict
 	}
@@ -222,7 +222,7 @@ func (s *Store) UpdateRelation(
 	el := reconcile.RelationRowColumns(k, readProps, data.Content)
 	var cleared bool
 	r, err := scanRelation(rowPlus{tx.QueryRow(ctx, q, append([]any{k.From, k.Type, k.To, rawProps, data.Content,
-		editorUser, editorTool, string(k.FromFace)}, el.Args()...)...), []any{&cleared}})
+		editorUser, editorTool, string(k.FromFace)}, reconcile.ColumnArgs(el)...)...), []any{&cleared}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}

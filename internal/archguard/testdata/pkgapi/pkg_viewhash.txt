@@ -1,0 +1,9 @@
+package github.com/Sourcehaven-BV/rela/pkg/viewhash
+
+type github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest [32]byte
+	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).MarshalText() ([]byte, error)
+	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).String() string
+	func (*github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).UnmarshalText(b []byte) error
+func github.com/Sourcehaven-BV/rela/pkg/viewhash.ParseDigest(s string) (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest, error)
+func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumEntity(id string, face string, typ string, props map[string]any, content string) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest
+func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumRelation(from string, fromFace string, typ string, to string, props map[string]any, content string) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest

@@ -6,7 +6,7 @@ import (
 	"strconv"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )

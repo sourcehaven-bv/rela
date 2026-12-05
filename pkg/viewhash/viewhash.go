@@ -1,5 +1,7 @@
-// Package canonical produces a deterministic, backend-independent content
-// hash for an [entity.Entity] or [entity.Relation].
+// Package viewhash produces rela's deterministic, backend-independent content
+// hash of an entity or relation row. It is the view hash that rela's
+// reconciliation protocol (pkg/reconwire) and ETags are built from, so a peer
+// that serves rows to rela must hash them with this package.
 //
 // Content versioning dedups on it and the single-relation read serves it as
 // an ETag. A record stored on the filesystem (fsstore) and the same record
@@ -35,10 +37,10 @@
 //     different structure with the same bytes (a real collision risk when the
 //     value is user- or LLM-authored and may contain control characters).
 //
-// The markdown body is normalized through [markdown.FormatMarkdown] so that
+// The markdown body is normalized through [mdformat.FormatMarkdown] so that
 // fsstore's reflowed body and pgstore's raw Content converge. This relies on
 // FormatMarkdown being idempotent, which the fuzz tests assert.
-package canonical
+package viewhash
 
 import (
 	"crypto/sha256"
@@ -52,8 +54,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/markdown"
+	"github.com/Sourcehaven-BV/rela/pkg/mdformat"
 )
 
 // Digest is a canonical SHA-256 content hash in raw form.
@@ -67,8 +68,8 @@ import (
 // second redaction for it.
 type Digest [sha256.Size]byte
 
-// String returns the lower-case hex form. It is what [HashEntity] and
-// [HashRelation] return and what pgstore stores as content_hash.
+// String returns the lower-case hex form. It is what canonical.HashEntity and
+// canonical.HashRelation return and what pgstore stores as content_hash.
 func (d Digest) String() string { return hex.EncodeToString(d[:]) }
 
 // ParseDigest returns the digest whose [Digest.String] form is s. Only that
@@ -76,15 +77,15 @@ func (d Digest) String() string { return hex.EncodeToString(d[:]) }
 func ParseDigest(s string) (Digest, error) {
 	var d Digest
 	if len(s) != 2*len(d) {
-		return Digest{}, fmt.Errorf("canonical: digest has %d characters, want %d", len(s), 2*len(d))
+		return Digest{}, fmt.Errorf("viewhash: digest has %d characters, want %d", len(s), 2*len(d))
 	}
 	for i := range len(s) {
 		if c := s[i]; (c < '0' || c > '9') && (c < 'a' || c > 'f') {
-			return Digest{}, fmt.Errorf("canonical: digest has a character outside 0-9a-f at %d", i)
+			return Digest{}, fmt.Errorf("viewhash: digest has a character outside 0-9a-f at %d", i)
 		}
 	}
 	if _, err := hex.Decode(d[:], []byte(s)); err != nil { // coverage-ignore: the loop above admits only hex
-		return Digest{}, fmt.Errorf("canonical: %w", err)
+		return Digest{}, fmt.Errorf("viewhash: %w", err)
 	}
 	return d, nil
 }
@@ -104,52 +105,40 @@ func (d *Digest) UnmarshalText(b []byte) error {
 	return nil
 }
 
-// HashEntity returns [SumEntity] in hex.
-func HashEntity(e entity.Entity) string { return SumEntity(e).String() }
-
-// SumEntity returns the canonical content hash of an entity. The hash covers
-// the id, face, type, properties, and (normalized) body. It deliberately
-// ignores UpdatedAt (a storage timestamp, not content) and the Inaccessible
-// and Redacted sets (per-reader artifacts, not content). Ignoring Redacted
-// keeps a reader's view hash silent on whether a hidden property is set.
-func SumEntity(e entity.Entity) Digest {
+// SumEntity returns the canonical content hash of an entity row: its id,
+// face ("" for a faceless row), type, properties and normalized body.
+// A storage timestamp and per-reader redaction sets are not inputs, so a
+// reader's view hash is silent on whether a hidden property is set. The face
+// is written only when non-empty, so faceless hashes stay as they were before
+// faces existed (TKT-DOFYR1).
+func SumEntity(id, face, typ string, props map[string]any, content string) Digest {
 	w := newWriter()
 	w.tag('E')
-	w.field("id", e.ID)
-	// The face is record identity like the id, but written only when
-	// non-zero: the zero value is the default state, and hashing it for
-	// every existing record would change every stored hash (sync
-	// baselines, schema_versions dedup) for faceless projects. No
-	// ambiguity arises — the face grammar forbids the empty string,
-	// so "" never appears as a real field value (TKT-DOFYR1).
-	if !e.Face.IsImplicit() {
-		w.field("face", string(e.Face))
+	w.field("id", id)
+	if face != "" {
+		w.field("face", face)
 	}
-	w.field("type", e.Type)
-	w.properties(e.Properties)
-	w.body(e.Content)
+	w.field("type", typ)
+	w.properties(props)
+	w.body(content)
 	return w.sum()
 }
 
-// HashRelation returns [SumRelation] in hex.
-func HashRelation(r entity.Relation) string { return SumRelation(r).String() }
-
-// SumRelation returns the canonical content hash of a relation. The hash
-// covers the from/type/to triple with the tail face, properties, and
-// (normalized) body, ignoring UpdatedAt and Inaccessible.
-func SumRelation(r entity.Relation) Digest {
+// SumRelation returns the canonical content hash of a relation row: tail,
+// tail face ("" when faceless), relation type, head, properties and
+// normalized body. The tail face is written only when non-empty, as in
+// [SumEntity].
+func SumRelation(from, fromFace, typ, to string, props map[string]any, content string) Digest {
 	w := newWriter()
 	w.tag('R')
-	w.field("from", r.From)
-	// Written only when non-zero, for the same reasons as HashEntity's
-	// face field.
-	if !r.FromFace.IsImplicit() {
-		w.field("from_face", string(r.FromFace))
+	w.field("from", from)
+	if fromFace != "" {
+		w.field("from_face", fromFace)
 	}
-	w.field("relation", r.Type)
-	w.field("to", r.To)
-	w.properties(r.Properties)
-	w.body(r.Content)
+	w.field("relation", typ)
+	w.field("to", to)
+	w.properties(props)
+	w.body(content)
 	return w.sum()
 }
 
@@ -190,14 +179,14 @@ func (w *writer) field(key, value string) {
 // body writes the markdown body after normalizing it through the shared
 // formatter, so fsstore's reflowed body and pgstore's raw content converge.
 //
-// This relies on [markdown.FormatMarkdown] being idempotent — fsstore stores
+// This relies on [mdformat.FormatMarkdown] being idempotent — fsstore stores
 // FormatMarkdown(raw) and pgstore stores raw, so the hash re-formats both and
 // they must land on identical bytes. FormatMarkdown guarantees that (it
 // iterates to a fixed point internally); markdown's FuzzFormatMarkdownIdempotent
 // and TestBodyConvergence here guard it.
 func (w *writer) body(content string) {
 	w.str("body")
-	w.str(markdown.FormatMarkdown(content))
+	w.str(mdformat.FormatMarkdown(content))
 }
 
 // properties writes every property in sorted-key order. The count is written
@@ -281,7 +270,7 @@ func (w *writer) writeValue(v any) {
 		// produce into the cases above. Reaching here means a new decoder type
 		// slipped through — fail loudly rather than hash a value whose
 		// cross-backend stability is unverified.
-		panic(fmt.Sprintf("canonical: unnormalized value of type %T", v))
+		panic(fmt.Sprintf("viewhash: unnormalized value of type %T", v))
 	}
 }
 

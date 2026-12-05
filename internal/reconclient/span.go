@@ -5,7 +5,7 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )

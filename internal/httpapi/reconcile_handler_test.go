@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"golang.org/x/time/rate"
 	"gopkg.in/yaml.v3"

@@ -9,8 +9,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 )
 
 var testScope = Scope{Entities: []string{"feature", "ticket"}, Relations: []string{"blocks", "implements"}}
