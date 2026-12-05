@@ -127,12 +127,12 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 	}
 
 	segs := strings.Split(rest, "/")
-	if lp, rt, ok, err := liveRouteOf(segs, meta); ok {
-		if err != nil {
-			return livePath{}, err
+	if lp, rt, ok, rerr := liveRouteOf(segs); ok {
+		if rerr != nil {
+			return livePath{}, rerr
 		}
-		if lp.query, err = liveRouteQuery(query, rt); err != nil {
-			return livePath{}, err
+		if lp.query, rerr = liveRouteQuery(query, rt); rerr != nil {
+			return livePath{}, rerr
 		}
 		lp.heavy = rt.heavy || rt.heavyWhen != nil && rt.heavyWhen(lp.query)
 		return lp, nil

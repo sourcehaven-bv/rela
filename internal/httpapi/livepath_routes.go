@@ -4,8 +4,6 @@ import (
 	"fmt"
 	"net/url"
 	"strings"
-
-	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
 // Route shapes are the live paths of the read routes a UI shows besides
@@ -34,7 +32,6 @@ type liveRoute struct {
 var (
 	liveRouteNoKeys    = liveRoute{}
 	liveRouteSpace     = liveRoute{keys: keySet("space")}
-	liveRouteWorld     = liveRoute{keys: keySet("world")}
 	liveRouteFlowTasks = liveRoute{keys: keySet("flow", "page", "per_page")}
 	liveRouteFlowRuns  = liveRoute{keys: keySet("flow", "status", "page", "per_page", "subject", "space")}
 	// A dashboard folds every card, and a card may fold every row of a
@@ -59,7 +56,7 @@ var (
 
 // liveRouteOf parses the segments of a route shape. ok is false when segs
 // name no route shape, so the caller tries the entity shapes.
-func liveRouteOf(segs []string, meta *metamodel.Metamodel) (lp livePath, rt liveRoute, ok bool, err error) {
+func liveRouteOf(segs []string) (lp livePath, rt liveRoute, ok bool, err error) {
 	route := func(r liveRoute) (livePath, liveRoute, bool, error) {
 		return livePath{shape: liveRouteShape, route: segs}, r, true, nil
 	}

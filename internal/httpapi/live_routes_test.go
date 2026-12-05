@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"context"
-	"io"
 	"net/http"
 	"testing"
 
@@ -56,23 +55,6 @@ func TestLiveRoutes_ReplayServesUIRoutesUnderAUI(t *testing.T) {
 			}
 		})
 	}
-}
-
-// post POSTs an empty body to path as user.
-func (e *liveEnv) post(t *testing.T, user, path string) (code int, body string) {
-	t.Helper()
-	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+path, http.NoBody)
-	if err != nil {
-		t.Fatal(err)
-	}
-	req.Header.Set(testUserHeader, user)
-	resp, err := e.srv.Client().Do(req)
-	if err != nil {
-		t.Fatal(err)
-	}
-	defer resp.Body.Close()
-	b, _ := io.ReadAll(resp.Body)
-	return resp.StatusCode, string(b)
 }
 
 // Route shapes that read every row of a type (documents, sankeys,
