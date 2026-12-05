@@ -50,9 +50,11 @@ const (
 	liveRoundBudget    = 10 * time.Second // no replay starts later in a round; the rest fall back
 	liveMaxPerConn     = 16
 	liveMaxPerIdentity = 64
-	// liveMaxGanttPerConn and liveMaxGanttPerIdentity bound gantt
-	// subscriptions, whose replay loads every row of the gantt's types
-	// rather than one page.
+	// liveMaxGanttPerConn and liveMaxGanttPerIdentity bound diagram
+	// subscriptions (gantts and heavy route shapes: sankeys, documents,
+	// dashboards, grouped searches), whose replay loads every row of their
+	// types rather than one page. All share the caps and the code
+	// too_many_gantts.
 	liveMaxGanttPerConn     = 2
 	liveMaxGanttPerIdentity = 4
 	liveMaxBody             = 16 << 10
@@ -377,16 +379,17 @@ func liveTargets(req liveSubscriptionRequest, meta *metamodel.Metamodel) (map[st
 		if err != nil {
 			return nil, &liveTargetError{"invalid_mode", err.Error(), at + ".mode"}
 		}
-		if lp.shape == liveGantt {
+		heavy := lp.shape == liveGantt || lp.heavy
+		if heavy {
 			gantts++
 			if gantts > liveMaxGanttPerConn {
 				return nil, &liveTargetError{"too_many_gantts",
-					fmt.Sprintf("At most %d gantt subscriptions per stream", liveMaxGanttPerConn), at + ".path"}
+					fmt.Sprintf("At most %d diagram subscriptions per stream", liveMaxGanttPerConn), at + ".path"}
 			}
 		}
 		next[s.Key] = liveTarget{
 			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(), delta: delta, gantt: lp.shape == liveGantt,
+			busy: lp.busyType(), delta: delta, gantt: heavy,
 		}
 	}
 	return next, nil
@@ -442,7 +445,7 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	case liveCapGantts:
 		writeV1Error(w, r, http.StatusTooManyRequests, "too_many_gantts",
-			fmt.Sprintf("At most %d gantt subscriptions across your streams", liveMaxGanttPerIdentity), "subscriptions")
+			fmt.Sprintf("At most %d diagram subscriptions across your streams", liveMaxGanttPerIdentity), "subscriptions")
 		return
 	}
 

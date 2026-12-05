@@ -299,7 +299,6 @@ func TestLive_PutValidation(t *testing.T) {
 	}{
 		{"event stream", []liveSubEntry{{"k", "/api/v1/_events"}}},
 		{"export", []liveSubEntry{{"k", "/api/v1/tickets/_export"}}},
-		{"document", []liveSubEntry{{"k", "/api/v1/_documents/x"}}},
 		{"view with extra segment", []liveSubEntry{{"k", "/api/v1/_views/ticket/a/b"}}},
 		{"escaped slash", []liveSubEntry{{"k", "/api/v1/tickets/TKT%2F1"}}},
 		{"double slash", []liveSubEntry{{"k", "/api/v1//tickets"}}},
