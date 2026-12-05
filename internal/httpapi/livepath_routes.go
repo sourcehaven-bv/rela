@@ -30,8 +30,8 @@ type liveRoute struct {
 }
 
 var (
-	liveRouteNoKeys    = liveRoute{}
-	liveRouteSpace = liveRoute{keys: keySet("space")}
+	liveRouteNoKeys = liveRoute{}
+	liveRouteSpace  = liveRoute{keys: keySet("space")}
 	// liveRouteNavStatus counts every badge list; a list the store cannot
 	// count reads all its rows, so it counts against the diagram caps.
 	liveRouteNavStatus = liveRoute{keys: keySet("space"), heavy: true}
