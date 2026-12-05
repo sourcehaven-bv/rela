@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -24,21 +23,21 @@ var errSearchGroupTooLarge = errors.New("too many hits to count by group")
 // folds. A variable so a test can lower it.
 var maxSearchGroupRows = 20000
 
-// searchGroups counts the hits of a search per value of one property, as a
-// dashboard query card's breakdown draws them: `/_search?q=...&group_by=p`.
-// It counts every hit the principal reads, not only the served page.
-//
-// A structured query the store can plan, over a stored string-shaped
-// property visible on every row, is counted in the store: one grouped read
-// per type, counts only. Any other query counts its hits in Go after one
-// redaction; a free text search counts the hits within its relevance cap, as
-// meta.total does, and other Go-path queries refuse over maxSearchGroupRows
-// hits. A hidden value counts in no group and makes partial true. The
-// result is per principal and is not cached.
+// searchGroups counts every hit the principal reads of a search per value
+// of property (`/_search?q=...&group_by=p`), as a dashboard breakdown draws
+// them. A planned structured query over a property [searchGroupsPushed]
+// accepts is counted in the store. Others count redacted hits in Go: free
+// text within its relevance cap, the rest refused over maxSearchGroupRows
+// (at most that many plus one are read, unless the query sorts). A hidden
+// value counts in no group and sets partial. Nothing is cached; an
+// undeclared property is errBadGroup.
 func (h *entityReadHandler) searchGroups(
 	ctx context.Context, query, exactType, property string,
 ) (groups []v1.ListGroup, partial bool, err error) {
 	svc := h.services()
+	if !declaredAnywhere(svc.Meta, property) {
+		return nil, false, fmt.Errorf("%w: %q is not a property of any type", errBadGroup, property)
+	}
 	if plan, scope, ok := structuredPlan(ctx, svc, query, exactType); ok {
 		if len(scope) == 0 {
 			return []v1.ListGroup{}, false, nil
@@ -48,14 +47,19 @@ func (h *entityReadHandler) searchGroups(
 			return counted, false, perr
 		}
 	}
-	rows, cut, err := h.queries().executeQueryCut(ctx, query, queryOptions{exactType: exactType})
+	freeText := parseSearchQuery(ctx, query).HasFreeText()
+	opts := queryOptions{exactType: exactType}
+	if !freeText {
+		opts.firstN = maxSearchGroupRows + 1
+	}
+	rows, _, err := h.queries().executeQueryCut(ctx, query, opts)
 	if err != nil {
 		return nil, false, err
 	}
 	if exactType != "" {
 		rows = slices.DeleteFunc(rows, func(e *entityPkg.Entity) bool { return e.Type != exactType })
 	}
-	if !cut && len(rows) > maxSearchGroupRows {
+	if !freeText && len(rows) > maxSearchGroupRows {
 		return nil, false, fmt.Errorf("%w: %d hits, at most %d; narrow the query",
 			errSearchGroupTooLarge, len(rows), maxSearchGroupRows)
 	}
@@ -94,7 +98,6 @@ func (h *entityReadHandler) searchGroupsPushed(
 		By: []store.OrderSpec{{Property: property, Values: values}}, MaxGroups: store.MaxGroupCount,
 	}
 	counts := map[string]int{}
-	var order []string
 	for _, tq := range queries {
 		q := tq.query
 		q.Limit, q.Offset, q.OrderBy = 0, 0, nil
@@ -110,20 +113,25 @@ func (h *entityReadHandler) searchGroupsPushed(
 			if g.Key[0].Present {
 				k = g.Key[0].Value
 			}
-			if _, seen := counts[k]; !seen {
-				order = append(order, k)
-			}
 			counts[k] += g.Total
 		}
 	}
-	if len(queries) > 1 {
-		sortByCount(order, counts)
+	return breakdownGroups(property, counts, values), true, nil
+}
+
+// breakdownGroups turns counts per value into wire groups in list-card
+// order ([sortBreakdown]), the same order on both paths.
+func breakdownGroups(property string, counts map[string]int, values []string) []v1.ListGroup {
+	bd := make([]v1.DashboardGroup, 0, len(counts))
+	for k, n := range counts {
+		bd = append(bd, v1.DashboardGroup{Value: k, Count: n})
 	}
-	groups = make([]v1.ListGroup, 0, len(order))
-	for _, k := range order {
-		groups = append(groups, searchGroup(property, k, counts[k]))
+	sortBreakdown(bd, values)
+	groups := make([]v1.ListGroup, 0, len(bd))
+	for _, g := range bd {
+		groups = append(groups, searchGroup(property, g.Value, g.Count))
 	}
-	return groups, true, nil
+	return groups
 }
 
 // pushableGroupKey reports whether the store can count types per value of
@@ -151,18 +159,14 @@ func (h *entityReadHandler) pushableGroupKey(
 	return values, true
 }
 
-// sortByCount orders group values by count, most first, with the empty
-// value last.
-func sortByCount(order []string, counts map[string]int) {
-	slices.SortStableFunc(order, func(a, b string) int {
-		if (a == "") != (b == "") {
-			if a == "" {
-				return 1
-			}
-			return -1
+// declaredAnywhere reports whether some entity type declares property.
+func declaredAnywhere(meta *metamodel.Metamodel, property string) bool {
+	for _, def := range meta.Entities {
+		if _, ok := def.Properties[property]; ok {
+			return true
 		}
-		return cmp.Compare(counts[b], counts[a])
-	})
+	}
+	return false
 }
 
 // searchGroup is one group of a grouped search count; an empty value is the

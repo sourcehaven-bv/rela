@@ -281,10 +281,11 @@ value) and a `total`. An enum groups in its declared order when every hit is
 of one type; otherwise the group with the most hits comes first. Hits without
 a value come last.
 
-A structured query over a property you may read on every hit is counted in
-the store. A free text search counts the hits within its relevance cap, as
-`meta.total` does. Any other query counts at most 20,000 hits and answers
-`422 group_too_large` above that. A hit whose value is hidden from you by
+A structured query over a stored text-like property you may read on every
+hit, with at most 200 values per type, is counted in the store. A free text
+search counts the hits within its relevance cap, as `meta.total` does. Any
+other query counts at most 20,000 hits and answers `422 group_too_large`
+above that. A property no type declares is a `400 invalid_group`. A hit whose value is hidden from you by
 `visible:` counts in `meta.total` but in no group, and `meta.groups_partial`
 is true.
 
