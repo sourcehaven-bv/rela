@@ -701,6 +701,13 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 			Capped:  capped,
 		},
 	}
+	if groupBy := r.URL.Query().Get(groupByParam); groupBy != "" {
+		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy)
+		if err != nil {
+			writeListPipelineError(w, r, err)
+			return
+		}
+	}
 
 	writeV1JSON(w, http.StatusOK, resp)
 }
