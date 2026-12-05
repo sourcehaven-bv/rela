@@ -136,9 +136,9 @@ const AnyTopic = "p:*"
 // marked wakes too. Writes by another process are not seen.
 func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
 
-// wakeActing wakes the acting user's topic when *err is nil.
-func (s *Service) wakeActing(ctx context.Context, err *error) {
-	if *err != nil {
+// wakeActing wakes the acting user's topic when the write succeeded.
+func (s *Service) wakeActing(ctx context.Context, err error) {
+	if err != nil {
 		return
 	}
 	if owner, oerr := s.Owner(ctx); oerr == nil {
@@ -146,9 +146,9 @@ func (s *Service) wakeActing(ctx context.Context, err *error) {
 	}
 }
 
-// wakeAll wakes [AnyTopic] when *err is nil.
-func (s *Service) wakeAll(err *error) {
-	if *err == nil {
+// wakeAll wakes [AnyTopic] when the write succeeded.
+func (s *Service) wakeAll(err error) {
+	if err == nil {
 		s.changed.Wake(AnyTopic)
 	}
 }
@@ -290,7 +290,7 @@ type CreateRequest struct {
 
 // Create makes a pile for the acting user.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (_ Pile, err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return Pile{}, err
@@ -332,7 +332,7 @@ func (s *Service) create(ctx context.Context, owner string, req CreateRequest, m
 // Update renames and/or re-icons one of the acting user's piles. A nil field
 // is left unchanged.
 func (s *Service) Update(ctx context.Context, id string, name, icon *string) (_ Pile, err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return Pile{}, err
@@ -366,7 +366,7 @@ func (s *Service) Update(ctx context.Context, id string, name, icon *string) (_ 
 
 // Delete removes one of the acting user's piles.
 func (s *Service) Delete(ctx context.Context, id string) (err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -388,7 +388,7 @@ func (s *Service) Delete(ctx context.Context, id string) (err error) {
 // many were new. The oldest items past [MaxItems] are evicted; on a declared
 // pile read items go first.
 func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int, err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return 0, err
@@ -418,7 +418,7 @@ func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int,
 // Remove drops refs from one of the acting user's piles. It reports nothing
 // about which refs were on the pile, so it cannot be used to probe for them.
 func (s *Service) Remove(ctx context.Context, id string, refs []entity.Ref) (err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -602,7 +602,7 @@ func (s *Service) declaredPile(ctx context.Context, owner string, d Declared) (P
 // read state, or every item when all is set. Like [Service.Remove] it says
 // nothing about which refs were on the pile.
 func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, all bool) (err error) {
-	defer s.wakeActing(ctx, &err)
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -806,7 +806,7 @@ func (s *Service) pushOwner(ctx context.Context, target string) (owner string, f
 // from any request surface. It runs outside any store transaction, as the
 // comments hook does, so it cannot roll back with one.
 func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err error) {
-	defer s.wakeAll(&err)
+	defer func() { s.wakeAll(err) }()
 	if err := s.store.RenameEntity(ctx, oldID, newID); err != nil {
 		return err
 	}
@@ -820,7 +820,7 @@ func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err e
 // mapping, drops the piles of a deleted person: ids can be reused, and a new
 // person must not inherit a stranger's piles.
 func (s *Service) EntityDeleted(ctx context.Context, id string) (err error) {
-	defer s.wakeAll(&err)
+	defer func() { s.wakeAll(err) }()
 	if err := s.store.DeleteEntity(ctx, id); err != nil {
 		return err
 	}
@@ -832,7 +832,7 @@ func (s *Service) EntityDeleted(ctx context.Context, id string) (err error) {
 
 // EntityFaceDeleted drops exactly that face from every pile.
 func (s *Service) EntityFaceDeleted(ctx context.Context, id string, face entity.Face) (err error) {
-	defer s.wakeAll(&err)
+	defer func() { s.wakeAll(err) }()
 	return s.store.DeleteFace(ctx, id, face)
 }
 

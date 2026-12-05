@@ -131,9 +131,9 @@ func Topic(typ string) string { return "r:" + typ }
 // another process are not seen.
 func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
 
-// wakeOnSuccess wakes typ's topic when *err is nil.
-func (s *Service) wakeOnSuccess(err *error, typ string) {
-	if *err == nil {
+// wakeOnSuccess wakes typ's topic when the write succeeded (err nil).
+func (s *Service) wakeOnSuccess(err error, typ string) {
+	if err == nil {
 		s.changed.Wake(Topic(typ))
 	}
 }
@@ -269,7 +269,7 @@ type Input struct {
 // For a ledger type the rows are one or more whole transactions: each group
 // must be new and sum to zero.
 func (s *Service) Append(ctx context.Context, typ string, in []Input) (_ []Record, err error) {
-	defer s.wakeOnSuccess(&err, typ)
+	defer func() { s.wakeOnSuccess(err, typ) }()
 	d, err := s.def(typ)
 	if err != nil {
 		return nil, err
@@ -520,7 +520,7 @@ func checkOpenFace(l *metamodel.LedgerDef, rec Record, id string, raw any) error
 // transaction, or it is [ErrNotFound], and to update every owner, or it is
 // [ErrForbidden]. A transaction is reversed at most once.
 func (s *Service) Reverse(ctx context.Context, typ, group string) (_ []Record, err error) {
-	defer s.wakeOnSuccess(&err, typ)
+	defer func() { s.wakeOnSuccess(err, typ) }()
 	d, err := s.def(typ)
 	if err != nil {
 		return nil, err

@@ -55,9 +55,9 @@ func Topic(id string) string { return "m:" + id }
 // another process are not seen.
 func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
 
-// wakeOnSuccess wakes the topics of ids when *err is nil.
-func (s *Service) wakeOnSuccess(err *error, ids ...string) {
-	if *err != nil {
+// wakeOnSuccess wakes the topics of ids when the write succeeded (err nil).
+func (s *Service) wakeOnSuccess(err error, ids ...string) {
+	if err != nil {
 		return
 	}
 	for _, id := range ids {
@@ -98,7 +98,7 @@ type AddRequest struct {
 // *-own permission check, so storing one creates a record its author can
 // neither edit nor delete.
 func (s *Service) Add(ctx context.Context, target Target, req AddRequest) (_ Comment, err error) {
-	defer s.wakeOnSuccess(&err, target.ID)
+	defer func() { s.wakeOnSuccess(err, target.ID) }()
 	author, err := authorFrom(ctx)
 	if err != nil {
 		return Comment{}, err
@@ -166,7 +166,7 @@ func (s *Service) Get(ctx context.Context, target Target, id string) (Comment, e
 // change who said something or what it was said about. Authorization —
 // including whether the ctx principal owns this comment — is the caller's job.
 func (s *Service) Update(ctx context.Context, target Target, id, body string, resolved bool) (err error) {
-	defer s.wakeOnSuccess(&err, target.ID)
+	defer func() { s.wakeOnSuccess(err, target.ID) }()
 	if err := ValidateBody(body); err != nil {
 		return err
 	}
@@ -177,13 +177,13 @@ func (s *Service) Update(ctx context.Context, target Target, id, body string, re
 // whether this call changed it. See [Store.SetResolved]. Authorization is the
 // caller's job.
 func (s *Service) SetResolved(ctx context.Context, target Target, id string, resolved bool) (_ bool, err error) {
-	defer s.wakeOnSuccess(&err, target.ID)
+	defer func() { s.wakeOnSuccess(err, target.ID) }()
 	return s.store.SetResolved(ctx, target, id, resolved)
 }
 
 // Delete removes one comment. Authorization is the caller's job.
 func (s *Service) Delete(ctx context.Context, target Target, id string) (err error) {
-	defer s.wakeOnSuccess(&err, target.ID)
+	defer func() { s.wakeOnSuccess(err, target.ID) }()
 	return s.store.Delete(ctx, target, id)
 }
 
@@ -201,7 +201,7 @@ func (s *Service) Delete(ctx context.Context, target Target, id string) (err err
 // delete followed by a create, so a service that ignored it would strand every
 // comment on every renamed entity.
 func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err error) {
-	defer s.wakeOnSuccess(&err, oldID, newID)
+	defer func() { s.wakeOnSuccess(err, oldID, newID) }()
 	if oldID == newID {
 		return nil
 	}
@@ -215,7 +215,7 @@ func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err e
 // reuse, so a later entity taking this id would otherwise inherit the previous
 // occupant's thread and present someone else's remarks as its own.
 func (s *Service) EntityDeleted(ctx context.Context, entityID string) (err error) {
-	defer s.wakeOnSuccess(&err, entityID)
+	defer func() { s.wakeOnSuccess(err, entityID) }()
 	// All faces: the entity is gone, so a thread left on any face would be
 	// stranded at an id nothing can reach.
 	return s.store.DeleteAllFaces(ctx, entityID)
@@ -227,7 +227,7 @@ func (s *Service) EntityDeleted(ctx context.Context, entityID string) (err error
 // Dropped for the reason EntityDeleted gives: a face of the same name created
 // later would otherwise inherit remarks about content that no longer exists.
 func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face entity.Face) (err error) {
-	defer s.wakeOnSuccess(&err, entityID)
+	defer func() { s.wakeOnSuccess(err, entityID) }()
 	return s.store.DeleteTarget(ctx, Target{ID: entityID, Face: face})
 }
 
@@ -254,7 +254,7 @@ func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face e
 // exceed it. The cap limits what a client can post; refusing here would
 // strand comments mid-migration instead, which is worse than a long thread.
 func (s *Service) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) (err error) {
-	defer s.wakeOnSuccess(&err, entityID)
+	defer func() { s.wakeOnSuccess(err, entityID) }()
 	if from == to {
 		return nil
 	}

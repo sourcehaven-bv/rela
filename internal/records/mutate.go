@@ -30,7 +30,7 @@ type Change struct {
 // caller must be able to update the row's owner; the owner of a row does not
 // change. The change is audited.
 func (s *Service) Update(ctx context.Context, typ, id string, c Change) (_ Record, err error) {
-	defer s.wakeOnSuccess(&err, typ)
+	defer func() { s.wakeOnSuccess(err, typ) }()
 	d, err := s.mutableDef(typ)
 	if err != nil {
 		return Record{}, err
@@ -80,18 +80,18 @@ func (s *Service) Update(ctx context.Context, typ, id string, c Change) (_ Recor
 // update the row's owner and name the revision it read. The delete is
 // audited.
 func (s *Service) Delete(ctx context.Context, typ, id string, revision int64) (err error) {
-	defer s.wakeOnSuccess(&err, typ)
-	if _, err := s.mutableDef(typ); err != nil {
-		return err
+	defer func() { s.wakeOnSuccess(err, typ) }()
+	if _, derr := s.mutableDef(typ); derr != nil {
+		return derr
 	}
 	var gone Record
 	err = s.locked(ctx, func(ctx context.Context, st Store) error {
-		m, cur, err := s.changeable(ctx, st, typ, id, revision)
-		if err != nil {
-			return err
+		m, cur, cerr := s.changeable(ctx, st, typ, id, revision)
+		if cerr != nil {
+			return cerr
 		}
-		if err := m.Delete(ctx, typ, id, revision); err != nil {
-			return err
+		if derr := m.Delete(ctx, typ, id, revision); derr != nil {
+			return derr
 		}
 		gone = cur
 		return nil

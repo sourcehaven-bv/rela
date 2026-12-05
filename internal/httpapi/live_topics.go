@@ -109,6 +109,9 @@ type roundFilter struct {
 	// channel. It selects busy list subscriptions
 	// ([roundFilter.selectsBusy]).
 	moved map[string]map[string]bool
+	// wakes are the topics of writes outside the entity graph; they select
+	// route subscriptions ([roundFilter.selectsWake]).
+	wakes map[string]bool
 }
 
 // addReads adds the topics of the channels where each reader's marker
@@ -149,6 +152,9 @@ func newRoundFilter(faces []string, keys []channels.Key, resync bool) *roundFilt
 
 // selects reports whether the round replays s.
 func (f *roundFilter) selects(s *liveSub) bool {
+	if f.selectsWake(s) {
+		return true
+	}
 	if s.presenceID != "" {
 		if s.watching != "" && f.topics[faceTopic(s.watching)] || s.left != "" && f.topics[faceTopic(s.left)] {
 			return true
@@ -175,6 +181,8 @@ type topicProbe struct {
 	inbox *inboxWake
 	// busy is the wake a busy list read recorded (see recordBusy).
 	busy *busyWake
+	// wakeOn is the wake topic a pile route recorded (see recordWake).
+	wakeOn string
 }
 
 type topicProbeKey struct{}
@@ -216,6 +224,12 @@ func applyTopic(s *liveSub, res replayResult) {
 			s.busyWake = res.busy
 		}
 		return
+	}
+	if s.wakeTopic == "" {
+		s.learnedWake = ""
+		if res.status == http.StatusOK {
+			s.learnedWake = res.wakeOn
+		}
 	}
 	if !s.channel {
 		return
