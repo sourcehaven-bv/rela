@@ -191,6 +191,7 @@ recovery mechanism, so a step that finds nothing left to do does nothing.
 | `set_default: {entity, property, value, only_missing}` | backfills a value (`only_missing` defaults to true) |
 | `recompute_computed: {entity}` | recomputes all materialized computed properties for an entity type in dependency order |
 | `convert: {entity, property, to_type, from_format?, to_format?}` | coerces values to `string`/`integer`/`decimal`/`boolean`/`date`/`datetime`, restructuring scalar↔list to match the schema; unconvertible values are **left in place** and reported |
+| `canonicalize_dates: {entity?}` | rewrites every value of a `date` property in the default `YYYY-MM-DD` format as that form, taking the UTC day of a timestamp (`2026-12-04T23:00:00-05:00` becomes `2026-12-05`); without `entity` it covers every type. Values it cannot read, such as `TBD`, are **left in place** and reported. Run it once on data written before rela stored dates in this form, so filters compare those values too |
 | `drop_property: {entity, property}` | deletes orphaned values (only for properties the new schema no longer declares) |
 | `drop_entities: {type}` / `drop_relations: {type}` | deletes records of a type the new schema no longer declares |
 | `lua: {entity, script}` | the escape hatch — see below |

@@ -564,6 +564,11 @@ func propCondOn(b *sqlBuilder, alias string, p store.PropPredicate) string {
 				return b.fail(store.ValidatePropPredicates([]store.PropPredicate{p}))
 			}
 			return fmt.Sprintf("(%s %s %s)", integerExpr(txt, jsn), orderedSQLOp(p.Op), b.arg(n))
+		case store.OrderDate:
+			if !store.IsCalendarDate(p.Value) {
+				return b.fail(store.ValidatePropPredicates([]store.PropPredicate{p}))
+			}
+			return fmt.Sprintf(`(%s AND %s COLLATE "C" %s %s)`, calendarDateCond(txt, jsn), txt, orderedSQLOp(p.Op), b.arg(p.Value))
 		default:
 			return b.fail(store.ValidatePropPredicates([]store.PropPredicate{p}))
 		}
@@ -575,6 +580,23 @@ func propCondOn(b *sqlBuilder, alias string, p store.PropPredicate) string {
 		// PropKeyEqual returned above; anything else is unknown.
 		return b.fail(store.UnknownPropOpError(p))
 	}
+}
+
+// calendarDateCond is true when the property is a JSON string YYYY-MM-DD
+// of ASCII digits naming a real day, as [store.IsCalendarDate] reads it.
+// The casts sit in the THEN arms of nested CASEs: PostgreSQL does not
+// promise the order of AND operands, and a cast must never run on text the
+// shape check has not passed. Years follow the proleptic Gregorian
+// calendar, as Go's time package does.
+func calendarDateCond(txt, jsn string) string {
+	y := fmt.Sprintf("substr(%s, 1, 4)::int", txt)
+	m := fmt.Sprintf("substr(%s, 6, 2)", txt)
+	d := fmt.Sprintf("substr(%s, 9, 2)::int", txt)
+	days := fmt.Sprintf("(CASE %[1]s WHEN '02' THEN (CASE WHEN (%[2]s %% 4 = 0 AND %[2]s %% 100 <> 0) OR %[2]s %% 400 = 0"+
+		" THEN 29 ELSE 28 END) WHEN '04' THEN 30 WHEN '06' THEN 30 WHEN '09' THEN 30 WHEN '11' THEN 30 ELSE 31 END)", m, y)
+	return fmt.Sprintf("(CASE WHEN jsonb_typeof(%[1]s) = 'string' AND (%[2]s COLLATE \"C\") ~ '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'"+
+		" THEN (CASE WHEN %[3]s::int BETWEEN 1 AND 12 THEN %[4]s BETWEEN 1 AND %[5]s ELSE FALSE END) ELSE FALSE END)",
+		jsn, txt, m, d, days)
 }
 
 // emptyCond is true when the property whose text is txt and whose JSON is jsn

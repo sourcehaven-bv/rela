@@ -77,6 +77,8 @@ func parseStep(node *yaml.Node) (Step, error) {
 		step = &recomputeComputedStep{}
 	case "convert":
 		step = &convertStep{}
+	case "canonicalize_dates":
+		step = &canonicalizeDatesStep{}
 	case "drop_property":
 		step = &dropPropertyStep{}
 	case "drop_entities":
