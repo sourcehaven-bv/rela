@@ -76,7 +76,8 @@ type AggregateQuery struct {
 }
 
 // Point is one folded bucket. Owner is set when the query was
-// [AggregateQuery.PerOwner], Key when it names [AggregateQuery.By]; Start is zero for [BucketNone]. Sum, Min, Max,
+// [AggregateQuery.PerOwner], Key when it names [AggregateQuery.By]; Start
+// is zero for [BucketNone]. Sum, Min, Max,
 // Avg and Latest are exact decimal text, empty when the query names no
 // field. Latest is the value of the row with the greatest (TS, ID).
 type Point struct {
@@ -203,7 +204,7 @@ func (f *Folder) Points() []Point {
 // KeyText is a field value as an [AggregateQuery.By] key: a string as it
 // is, a boolean as "true" or "false", an integer in decimal. ok is false for
 // anything else (absent, nil, a list), which keys no value. A backend that
-// groups in SQL writes the same text.
+// groups in SQL writes the same text for every value DecodeFields yields.
 func KeyText(v any) (key string, ok bool) {
 	switch x := v.(type) {
 	case string:
