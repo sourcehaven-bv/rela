@@ -200,7 +200,7 @@ func (r *Request) GateTraversal(
 		if candidateType == "" {
 			return nil, errors.New("acl: traversal: candidate type is required")
 		}
-		if rq := r.ReadQuery(ctx, candidateType); len(rq.Faces) > 0 {
+		if rq := r.ReadQuery(ctx, candidateType); rq.namedFacesOnSomeRow() {
 			return nil, fmt.Errorf("%w: %q is readable only on named faces, whose edges a traversal cannot read",
 				ErrTraversalUnsupported, candidateType)
 		}
