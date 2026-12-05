@@ -80,10 +80,11 @@ except where the GET repeats them; anything else is 400.
 | Threat | Mitigation |
 | --- | --- |
 | A frame shows data the subscriber may not read. | Replays run as the subscriber through the same handlers and ACL middleware; a frame is sent only when that principal's answer moved (AC 2). |
-| A timing side channel: a frame after a write the subscriber cannot see. | The routes answer only from what the subscriber reads, so a hidden write does not change the answer and sends no frame. |
+| A timing side channel: a frame after a write the subscriber cannot see. | The routes answer only from what the subscriber reads: nav status and items count and page gated lists, `_me` is the caller, flows list through the flow service as the caller, search runs in the read scope, dashboards, cards and sankeys fold gated rows, documents render through the gated readers (a `command:` render is cached by the hash of the entities the reader can see). A hidden write therefore does not change the answer and sends no frame (`TestLiveRoutes_HiddenWriteFramesNoRoute`, `TestLiveRoutes_SearchGatesHiddenMatches`). |
 | A subscription reaches a write, a download or the event stream. | Only GET routes in the table; documents refuse `refresh` and the export; the replay mux has no event stream or webhook. |
 | Replays exhaust the server. | Heavy shapes (sidebar badges, dashboards, cards, sankeys, documents, grouped search) share the diagram caps (2 per stream, 4 per identity, all anonymous callers as one; `TestLiveRoutes_HeavyShapesCountAcrossStreams`); replays are deduped per identity and bounded by the round cap and budget. A script document runs its Lua for each subscriber on each round, inside the same caps and budget. |
-| Several instances, slow store. | Each node replays its own subscribers on its own rounds; a slow store slows rounds, and the round budget turns late replays into a refetch frame. |
+| Several instances, slow store. | Each node replays its own subscribers on its own rounds; a slow store slows rounds, and the round cap and budget turn late replays into a refetch frame (existing behaviour, `TestLiveHub_RoundCapFallsBack`). |
+| Anonymous callers share one cap. | In open mode all anonymous callers are one identity, so four heavy subscriptions are the limit for all of them together: one client can hold them and the next is refused with 429 `too_many_gantts` (accepted residual risk, as for gantts; DEC-QN21QLD). Non-heavy route subscriptions are bounded at 16 per stream; the 64-per-identity total does not apply to anonymous callers, as on every live path. |
 
 ## Test Plan
 

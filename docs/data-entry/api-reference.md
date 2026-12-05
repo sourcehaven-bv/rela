@@ -813,8 +813,8 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   dashboards, cards, sankeys, documents and a search with `group_by` count
   against the gantt limits above, because their replays may read every row
   of a type. A write to the entity graph, a lease change or a reload
-  replays them. A `command:` document over an entity is cached until that
-  entity changes, so it frames only then; records,
+  replays them. A `command:` document over an entity is served from its
+  render cache, so it may frame only when that entity changes; records,
   comments, piles and git status are not live paths. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see

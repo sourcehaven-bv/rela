@@ -124,3 +124,22 @@ func TestLiveRoutes_DocumentRefreshAndExportRefused(t *testing.T) {
 		t.Errorf("return_to refused: %v", err)
 	}
 }
+
+// A write to an entity the subscriber cannot read frames none of these read
+// routes: each answers only from what the subscriber reads.
+func TestLiveRoutes_HiddenWriteFramesNoRoute(t *testing.T) {
+	env := newLiveEnv(t, func(app *App) {
+		seedEntity(app, ticket("TKT-1", "alpha one"))
+		aliceReadsTicketsOnly(t, app)
+	})
+	c, conn := env.open(t, "alice")
+	env.subscribe(t, "alice", conn,
+		liveSubEntry{"nav", "/api/v1/_nav_status"},
+		liveSubEntry{"items", "/api/v1/_nav_items"},
+		liveSubEntry{"me", "/api/v1/_me"},
+		liveSubEntry{"flows", "/api/v1/_flows"},
+		liveSubEntry{"search", "/api/v1/_search?q=type:document&group_by=title"},
+	)
+	write(t, env.app, &entity.Entity{ID: "DOC-1", Type: "document", Properties: map[string]any{"title": "hidden"}})
+	liveQuiet(t, c)
+}
