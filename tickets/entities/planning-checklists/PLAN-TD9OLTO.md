@@ -91,6 +91,7 @@ recorded by the server's own replay).
 | Refused writes force rounds (amplification). | Only successful writes wake (AC 2). |
 | Many subscriptions per write. | A topic round replays only subscriptions with that topic, deduped per identity, under the round cap and budget; an ownerless records aggregate counts against the diagram caps. |
 | Several instances. | Hubs are in-process; woken routes take safety turns, so another node's write arrives within about 14 s (AC 3). |
+| Anonymous subscribers. | In open mode all anonymous callers are one identity: a topic round and a safety turn replay one (identity, URL) pair once for all of them (the hub dedupes replays per fingerprint), each stream holds at most 16 subscriptions, heavy routes share one diagram cap of 4 (`TestLiveGantt_AnonymousShareTheGanttCap` pins the shared cap), and heavy routes take no safety turns. Rounds stay under the round cap and budget. Modes with sign-in refuse anonymous callers at the edge. |
 | Slow store. | Topic rounds share the round budget; late replays become refetch frames, as other rounds. |
 
 ## Test Plan
