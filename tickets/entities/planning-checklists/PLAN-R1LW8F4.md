@@ -90,6 +90,8 @@ context ids are validated as on the stream route; a job id must be base64url of
 | Memory. | At most 1,000 lines of 4 KiB and 50 files per job; at most 8 kept jobs per identity and 64 in all. |
 | Load from live followers. | A job wakes only its own topic; followers replay under the round cap and budget; `after` lets a client read only new lines. |
 | Several instances. | A job lives in the process that started it; another process answers the uniform 404 (documented). |
+| A side effect outside jobs.Queue (.agents/rules/jobs.md). | A job runs the same operator-authored command the stream route already runs inline on request; it is not a side effect of a write path, and it is bounded by the running caps and the deadline. Accepted exception. |
+| A job id leaks. | The id is shown only in the owner's answers and live frames; the access log replaces it with a placeholder (route words); the stream route refuses client exec ids with the job prefix, so a stream cannot replace a job's cancel entry. |
 | Command output leaks secrets. | Unchanged from the stream route: the operator's script decides its output; the caller is authorized for the command. |
 
 ## Test Plan

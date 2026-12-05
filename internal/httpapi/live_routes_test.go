@@ -333,3 +333,55 @@ func (e *liveEnv) post(t *testing.T, user, path string) (code int, body string) 
 	b, _ := io.ReadAll(resp.Body)
 	return resp.StatusCode, string(b)
 }
+
+// Cancel interrupts a running job, which ends done and not successful; the
+// running cap per caller answers 429.
+func TestLiveRoutes_JobCancelAndRunningCap(t *testing.T) {
+	env := newLiveEnv(t, func(app *App) {
+		bindRepo(app, t.TempDir())
+		app.commands.authz = ungatedAuthorizer{}
+		app.Cfg().Commands = map[string]CommandConfig{
+			"long": {Label: "Long", Context: "global", Script: "sleep 30"},
+		}
+	})
+	var ids []string
+	for range jobMaxRunningPerOwner {
+		code, body := env.post(t, "alice", "/api/v1/_jobs?command=long")
+		if code != http.StatusCreated {
+			t.Fatalf("start = %d %s", code, body)
+		}
+		var job JobView
+		if err := json.Unmarshal([]byte(body), &job); err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, job.ID)
+	}
+	if code, body := env.post(t, "alice", "/api/v1/_jobs?command=long"); code != http.StatusTooManyRequests {
+		t.Fatalf("start past the running cap = %d %s, want 429", code, body)
+	}
+	for _, id := range ids {
+		if code, body := env.post(t, "alice", "/api/v1/_jobs/"+id+"/_cancel"); code != http.StatusNoContent {
+			t.Fatalf("cancel = %d %s", code, body)
+		}
+	}
+	deadline := time.Now().Add(10 * time.Second)
+	for _, id := range ids {
+		for {
+			var job JobView
+			code, b := env.get(t, "alice", "/api/v1/_jobs/"+id)
+			if err := json.Unmarshal(b, &job); code != http.StatusOK || err != nil {
+				t.Fatalf("read = %d %v", code, err)
+			}
+			if job.Done {
+				if job.Success {
+					t.Fatalf("cancelled job = %+v, want not successful", job)
+				}
+				break
+			}
+			if time.Now().After(deadline) {
+				t.Fatal("a cancelled job did not end")
+			}
+			time.Sleep(20 * time.Millisecond)
+		}
+	}
+}

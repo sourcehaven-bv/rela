@@ -703,7 +703,7 @@ func (h *commandHandler) handleCommandExec(w http.ResponseWriter, r *http.Reques
 	}
 
 	execID := r.URL.Query().Get("exec_id")
-	if execID == "" {
+	if execID == "" || strings.HasPrefix(execID, jobExecPrefix) {
 		execID = fmt.Sprintf("cmd-%d", time.Now().UnixNano())
 	}
 

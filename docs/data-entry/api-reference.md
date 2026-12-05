@@ -312,7 +312,9 @@ A job is yours alone: anyone else gets the same 404 as for an unknown job.
 It runs at most 30 minutes and ends when the server stops. A job lives in
 the server process that started it; on another process its id answers 404.
 At most 4 jobs run per caller and 32 in all (429 `too_many_jobs` above
-that), and a finished job stays readable for 15 minutes. `/api/v1/_jobs/{job}`
+that), and a finished job stays readable for 15 minutes, while you keep at
+most 8 jobs (64 in all; the oldest finished goes first). Output lines are
+cut at 4 KiB and a run lists at most 50 files. `/api/v1/_jobs/{job}`
 is a live path: its output wakes your subscription to it.
 
 ## Relation context on collection reads

@@ -74,6 +74,11 @@ func (a *App) wakeJob(id string) {
 	}
 }
 
+// jobExecPrefix names a job's entry in runningCommands; the stream route
+// does not take a client exec_id with it, so a stream cannot replace a job's
+// entry.
+const jobExecPrefix = "job-"
+
 // jobTopic is the wake topic of command job id.
 func jobTopic(id string) string { return "j:" + id }
 
@@ -395,7 +400,7 @@ func (h *commandHandler) startJob(w http.ResponseWriter, r *http.Request) {
 	}
 	run := commandRun{
 		cmd: cmd, commandID: commandID, input: input, inputJSON: inputJSON,
-		execID: "job-" + j.id, owner: owner, runKey: newRunKey(),
+		execID: jobExecPrefix + j.id, owner: owner, runKey: newRunKey(),
 	}
 	go func() {
 		defer cancel()
