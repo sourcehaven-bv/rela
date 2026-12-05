@@ -31,7 +31,10 @@ type liveRoute struct {
 
 var (
 	liveRouteNoKeys    = liveRoute{}
-	liveRouteSpace     = liveRoute{keys: keySet("space")}
+	liveRouteSpace = liveRoute{keys: keySet("space")}
+	// liveRouteNavStatus counts every badge list; a list the store cannot
+	// count reads all its rows, so it counts against the diagram caps.
+	liveRouteNavStatus = liveRoute{keys: keySet("space"), heavy: true}
 	liveRouteFlowTasks = liveRoute{keys: keySet("flow", "page", "per_page")}
 	liveRouteFlowRuns  = liveRoute{keys: keySet("flow", "status", "page", "per_page", "subject", "space")}
 	// A dashboard folds every card, and a card may fold every row of a
@@ -42,7 +45,7 @@ var (
 	// liveRouteDocument renders the whole document on each replay, so it
 	// counts against the diagram caps too. refresh is refused: it would
 	// bypass the document cache on every round.
-	liveRouteDocument = liveRoute{keys: keySet("world"), heavy: true}
+	liveRouteDocument = liveRoute{keys: keySet("world", "return_to"), heavy: true}
 	// liveRouteSearch is /_search. Unlike a list's q, search is safe live:
 	// it runs inside the subscriber's read scope in the store
 	// (visibility.SearchScoped), so a hidden row neither matches nor counts.
@@ -65,7 +68,11 @@ func liveRouteOf(segs []string) (lp livePath, rt liveRoute, ok bool, err error) 
 	}
 	n := len(segs)
 	switch segs[0] {
-	case navStatusRoute, navItemsRoute:
+	case navStatusRoute:
+		if n == 1 {
+			return route(liveRouteNavStatus)
+		}
+	case navItemsRoute:
 		if n == 1 {
 			return route(liveRouteSpace)
 		}

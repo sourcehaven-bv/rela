@@ -2,7 +2,9 @@ package httpapi
 
 import (
 	"context"
+	"fmt"
 	"net/http"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -72,7 +74,8 @@ func TestLiveRoutes_HeavyShapesShareTheDiagramCaps(t *testing.T) {
 		{"/api/v1/_dashboard/card?name=home&card=c1", true},
 		{"/api/v1/_search?q=type:ticket&group_by=status", true},
 		{"/api/v1/_search?q=type:ticket", false},
-		{"/api/v1/_nav_status", false},
+		{"/api/v1/_nav_status", true},
+		{"/api/v1/_nav_items", false},
 	} {
 		lp, err := parseLivePath(tc.path, meta)
 		if err != nil {
@@ -89,5 +92,35 @@ func TestLiveRoutes_HeavyShapesShareTheDiagramCaps(t *testing.T) {
 	}}
 	if _, bad := liveTargets(req, meta); bad == nil || bad.code != "too_many_gantts" {
 		t.Fatalf("three heavy subscriptions on one stream = %+v, want too_many_gantts", bad)
+	}
+}
+
+// Heavy route shapes count toward the per-identity diagram cap across
+// streams, as gantts do.
+func TestLiveRoutes_HeavyShapesCountAcrossStreams(t *testing.T) {
+	env := newLiveEnv(t, nil)
+	for i := range liveMaxGanttPerIdentity / liveMaxGanttPerConn {
+		_, conn := env.open(t, "alice")
+		env.subscribe(t, "alice", conn,
+			liveSubEntry{"a", fmt.Sprintf("/api/v1/_documents/d%d", i)},
+			liveSubEntry{"b", fmt.Sprintf("/api/v1/_sankeys/s%d", i)})
+	}
+	_, conn := env.open(t, "alice")
+	code, body := env.put(t, http.Header{testUserHeader: {"alice"}}, conn, liveSubEntry{"c", "/api/v1/_dashboard?name=home"})
+	if code != http.StatusTooManyRequests || !strings.Contains(body, "too_many_gantts") {
+		t.Fatalf("heavy subscription past the identity cap = %d %s, want 429 too_many_gantts", code, body)
+	}
+}
+
+// A document's refresh and its export are no live paths.
+func TestLiveRoutes_DocumentRefreshAndExportRefused(t *testing.T) {
+	meta := newTestAppV1(t).State().Meta
+	for _, p := range []string{"/api/v1/_documents/x?refresh=true", "/api/v1/_documents/x/" + exportSegment} {
+		if _, err := parseLivePath(p, meta); err == nil {
+			t.Errorf("%s accepted", p)
+		}
+	}
+	if _, err := parseLivePath("/api/v1/_documents/x/TKT-1?return_to=%2Fl", meta); err != nil {
+		t.Errorf("return_to refused: %v", err)
 	}
 }

@@ -809,10 +809,12 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   `/_flows/runs`, `/_flows/runs/{id}`), a dashboard and its cards
   (`/api/v1/_dashboard`, `/_dashboard/card`), search (`/api/v1/_search`), a
   sankey (`/api/v1/_sankeys/{name}`) and a document
-  (`/api/v1/_documents/{name}[/{id}]`, no `refresh`). Dashboards, cards,
-  sankeys, documents and a search with `group_by` count against the gantt
-  limits above, because their replays read every row of a type. A write to
-  the entity graph, a lease change or a reload replays them; records,
+  (`/api/v1/_documents/{name}[/{id}]`, no `refresh`). The sidebar badges,
+  dashboards, cards, sankeys, documents and a search with `group_by` count
+  against the gantt limits above, because their replays may read every row
+  of a type. A write to the entity graph, a lease change or a reload
+  replays them. A `command:` document over an entity is cached until that
+  entity changes, so it frames only then; records,
   comments, piles and git status are not live paths. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
