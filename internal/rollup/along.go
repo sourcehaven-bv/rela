@@ -358,7 +358,7 @@ func compileNode(
 // lowerNode is the node's exact store condition over the stored row, or
 // nil when it has none.
 func lowerNode(meta *metamodel.Metamodel, n *Node) *store.Cond {
-	low, ok := queryplan.LowerCondition(n.prog, meta, n.Type, "")
+	low, ok := queryplan.LowerCondition(n.prog, meta, n.Type, queryplan.Request{})
 	if !ok || len(low.Traversals) > 0 {
 		return nil
 	}

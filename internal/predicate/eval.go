@@ -390,20 +390,21 @@ func valuesEqual(a, b Value) bool {
 	return false
 }
 
-// evalOrdered decides <, <=, > and >=. A nil operand is an error, or
-// false under [NilOrderedIsFalse].
 // lowerableOrdered reports whether v is a value a store query compares in
-// order: an Int or a String. [NilOrderedIsFalse] applies only against one,
-// so a date or decimal comparison on an unset value stays an error.
+// order: an Int, a String or a Date (a date or a datetime). [NilOrderedIsFalse]
+// applies only against one, so a decimal comparison on an unset value stays
+// an error.
 func lowerableOrdered(v Value) bool {
 	switch v.(type) {
-	case Int, String:
+	case Int, String, Date:
 		return true
 	default:
 		return false
 	}
 }
 
+// evalOrdered decides <, <=, > and >=. A nil operand is an error, or
+// false under [NilOrderedIsFalse].
 func evalOrdered(op string, a, b Value, nilFalse bool) (Value, error) {
 	if isNilValue(a) || isNilValue(b) {
 		if nilFalse && (lowerableOrdered(a) || lowerableOrdered(b)) {

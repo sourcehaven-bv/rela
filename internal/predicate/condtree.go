@@ -45,6 +45,8 @@ type CondTree struct {
 //     attribute on its left, so `3 < entity.x` reads as `entity.x > 3`
 //   - an `==` or `~=` of an int attribute with an int literal
 //   - an `==` of a boolean attribute with `true` or `false`
+//   - any of ==, ~=, <, <=, >, >= of a date attribute with a date literal
+//     or a call to one of spec.DateFuncs (Comparison.Date)
 //
 // Int comparisons set Comparison.Int and carry the literal in decimal in
 // Value. A literal `true` or `false` is a [CondTreeConst] leaf.
@@ -172,6 +174,12 @@ func condTreeNode(n node, spec PrefilterSpec, why *string) (CondTree, bool) {
 
 // treeComparison reads one relational node as a [Comparison] leaf.
 func treeComparison(x *relationalNode, spec PrefilterSpec) (Comparison, bool) {
+	if c, ok := dateComparison(x.lhs, x.rhs, x.op, spec); ok {
+		return c, true
+	}
+	if c, ok := dateComparison(x.rhs, x.lhs, flipOrder(x.op), spec); ok {
+		return c, true
+	}
 	switch x.op {
 	case "==", "~=":
 		if c, ok := boolComparison(x.lhs, x.rhs, x.op, spec); ok {
@@ -285,9 +293,51 @@ func orderedComparison(lhs, rhs node, op string, spec PrefilterSpec) (Comparison
 	return Comparison{ConstEquality: ConstEquality{Attribute: attr, Value: s.v}, Order: op}, true
 }
 
-// flipOrder returns the operator that reads `a op b` as `b flip a`.
+// dateComparison matches `RecordVar.attr <op> <operand>` with attr in lhs
+// a date attribute and the operand a date literal or a call to one of
+// spec.DateFuncs.
+func dateComparison(lhs, rhs node, op string, spec PrefilterSpec) (Comparison, bool) {
+	attr, ok := recordAttr(lhs, spec.RecordVar)
+	if !ok {
+		return Comparison{}, false
+	}
+	if t := attrTypeOf(lhs); t == nil || !t.equalsType(DateType) {
+		return Comparison{}, false
+	}
+	cmp := Comparison{ConstEquality: ConstEquality{Attribute: attr}, Date: true}
+	switch c := rhs.(type) {
+	case *constNode:
+		d, isDate := c.v.(Date)
+		if !isDate {
+			return Comparison{}, false
+		}
+		cmp.Time = d.v
+	case *callNode:
+		if len(c.args) != 0 || !spec.DateFuncs[c.name] {
+			return Comparison{}, false
+		}
+		cmp.Func = c.name
+	default:
+		return Comparison{}, false
+	}
+	switch op {
+	case "==":
+	case "~=":
+		cmp.NotEqual = true
+	case "<", "<=", ">", ">=":
+		cmp.Order = op
+	default:
+		return Comparison{}, false
+	}
+	return cmp, true
+}
+
+// flipOrder returns the operator that reads `a op b` as `b flip a`. An
+// equality reads the same either way.
 func flipOrder(op string) string {
 	switch op {
+	case "==", "~=":
+		return op
 	case "<":
 		return ">"
 	case "<=":

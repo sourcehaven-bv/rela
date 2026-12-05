@@ -709,6 +709,12 @@ func matchesOrderedKind(raw any, p store.PropPredicate) (bool, error) {
 		}
 		n, ok := propmatch.Integer(raw)
 		return ok && orderHolds(p.Op, cmp.Compare(n, want)), nil
+	case store.OrderDate:
+		if !store.IsCalendarDate(p.Value) {
+			return false, store.ValidatePropPredicates([]store.PropPredicate{p})
+		}
+		d, ok := calendarDate(raw)
+		return ok && orderHolds(p.Op, strings.Compare(d, p.Value)), nil
 	default:
 		return false, store.ValidatePropPredicates([]store.PropPredicate{p})
 	}
@@ -728,6 +734,23 @@ func orderHolds(op store.PropOp, c int) bool {
 		return c >= 0
 	default:
 		return false
+	}
+}
+
+// calendarDate reads raw as [store.OrderDate] does: a YYYY-MM-DD string
+// naming a real day, or a time.Time at UTC midnight (an unquoted YAML
+// date), as that day's text.
+func calendarDate(raw any) (string, bool) {
+	switch v := raw.(type) {
+	case string:
+		return v, store.IsCalendarDate(v)
+	case time.Time:
+		if !isDateShape(v) {
+			return "", false
+		}
+		return v.Format("2006-01-02"), true
+	default:
+		return "", false
 	}
 }
 

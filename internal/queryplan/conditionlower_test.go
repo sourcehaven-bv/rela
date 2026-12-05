@@ -82,7 +82,7 @@ func TestLowerCondition(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile %q: %v", tc.src, err)
 			}
-			got, ok := queryplan.LowerCondition(prog, meta, "task", tc.identity)
+			got, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{Identity: tc.identity})
 			if ok != tc.wantOK {
 				t.Fatalf("ok = %v, want %v", ok, tc.wantOK)
 			}
@@ -122,7 +122,7 @@ func TestLowerCondition_DoesNotWidenLowerScope(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compile %q: %v", src, err)
 		}
-		if _, ok := queryplan.LowerCondition(prog, meta, "task", "PERS-JV"); !ok {
+		if _, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{Identity: "PERS-JV"}); !ok {
 			t.Errorf("LowerCondition declined %q", src)
 		}
 		if _, ok := queryplan.LowerScope(prog, meta, "task", "PERS-JV"); ok {
@@ -142,7 +142,7 @@ func TestLowerCondition_EqualitiesAreIndexColumns(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, ok := queryplan.LowerCondition(prog, meta, "task", "PERS-JV")
+	got, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{Identity: "PERS-JV"})
 	if !ok {
 		t.Fatalf("%q did not lower", src)
 	}
@@ -179,7 +179,7 @@ func TestLowerCondition_Trees(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
-			got, ok := queryplan.LowerCondition(prog, meta, "task", "")
+			got, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{})
 			if !ok {
 				t.Fatal("did not lower")
 			}
@@ -219,7 +219,9 @@ func TestLowerCondition_TreeDeclines(t *testing.T) {
 		return "(" + balanced(n/2) + " or " + balanced(n-n/2) + ")"
 	}
 	for _, src := range []string{
-		"entity.due < '2026-01-01'",
+		"entity.stamp < '2026-01-01'",
+		"entity.dutch < '01-01-2026'",
+		"entity.due == '2026-01-01T10:00:00Z'",
 		"entity.price > 3",
 		"entity.status == entity.assignee",
 		"entity.count > entity.count",
@@ -231,7 +233,7 @@ func TestLowerCondition_TreeDeclines(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
-			if _, ok := queryplan.LowerCondition(prog, meta, "task", ""); ok {
+			if _, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{}); ok {
 				t.Error("lowered")
 			}
 		})
@@ -272,16 +274,16 @@ func TestLowerCondition_NilInputs(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, ok := queryplan.LowerCondition(nil, meta, "task", ""); ok {
+	if _, ok := queryplan.LowerCondition(nil, meta, "task", queryplan.Request{}); ok {
 		t.Error("nil program lowered")
 	}
-	if _, ok := queryplan.LowerCondition(prog, nil, "task", ""); ok {
+	if _, ok := queryplan.LowerCondition(prog, nil, "task", queryplan.Request{}); ok {
 		t.Error("nil metamodel lowered")
 	}
-	if _, ok := queryplan.LowerCondition(prog, meta, "", ""); ok {
+	if _, ok := queryplan.LowerCondition(prog, meta, "", queryplan.Request{}); ok {
 		t.Error("empty type lowered")
 	}
-	if _, ok := queryplan.LowerCondition(prog, meta, "undeclared", ""); ok {
+	if _, ok := queryplan.LowerCondition(prog, meta, "undeclared", queryplan.Request{}); ok {
 		t.Error("an inequality on an undeclared type lowered")
 	}
 }
@@ -296,7 +298,8 @@ func TestLowerConditionExplained_NamesTheConstruct(t *testing.T) {
 		deep = "not (" + deep + ")"
 	}
 	for _, tc := range []struct{ src, construct, reason string }{
-		{"entity.due < '2026-01-01'", "entity.due < 2026-01-01", "cannot answer"},
+		{"entity.stamp < '2026-01-01'", `entity.stamp < "2026-01-01T00:00:00Z"`, "default YYYY-MM-DD format"},
+		{"entity.due > today()", "entity.due > today()", "read time"},
 		{"entity.price > 3", "entity.price > 3", "cannot answer"},
 		{"entity.status == entity.assignee", "entity.status == entity.assignee", "cannot answer"},
 		{"entity.status == 'a' or entity.count > entity.count", "entity.count > entity.count", "cannot answer"},
@@ -309,7 +312,7 @@ func TestLowerConditionExplained_NamesTheConstruct(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
-			_, err = queryplan.LowerConditionExplained(prog, meta, "task", "PERS-1")
+			_, err = queryplan.LowerConditionExplained(prog, meta, "task", queryplan.Request{Identity: "PERS-1"})
 			var unsupported *queryplan.UnsupportedConditionError
 			if !errors.As(err, &unsupported) {
 				t.Fatalf("err = %v, want an UnsupportedConditionError", err)
