@@ -49,6 +49,8 @@ describe('rowsShapeProblem', () => {
       { kind: 'unknownField', row: 1, field: 'constructor' },
     ],
     ['a valid list', [{ item: 'a', qty: 1 }, {}], null],
+    ['a row key', [{ key: 'r1', item: 'a' }], null],
+    ['a non-string key', [{ key: 1 }], { kind: 'unknownField', row: 1, field: 'key' }],
     ['a string', 'x', { kind: 'notList' }],
     ['an object', { item: 'a' }, { kind: 'notList' }],
     ['too many rows', [{}, {}, {}], { kind: 'tooMany' }],

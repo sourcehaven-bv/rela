@@ -42,9 +42,12 @@ beforeEach(() => {
 })
 
 // Mock crypto.randomUUID for toast IDs
+const nodeCrypto = globalThis.crypto
 Object.defineProperty(globalThis, 'crypto', {
   value: {
     randomUUID: () => Math.random().toString(36).substring(2, 15),
+    getRandomValues: <T extends ArrayBufferView<ArrayBuffer>>(a: T) =>
+      nodeCrypto.getRandomValues(a),
   },
 })
 
