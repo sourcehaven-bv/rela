@@ -2,8 +2,10 @@ package syncmerge
 
 import (
 	"errors"
+	"fmt"
 	"reflect"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
@@ -273,5 +275,31 @@ func TestMerge_RowsMalformedSides(t *testing.T) {
 				t.Errorf("write=%v push=%v conflicts=%v", res.Write, res.Push, res.Conflicts)
 			}
 		})
+	}
+}
+
+func TestMerge_RowsWorstCaseBounded(t *testing.T) {
+	n := metamodel.RowsMaxLimit
+	base, ours, theirs := make([]any, n), make([]any, n), make([]any, n)
+	for i := range n {
+		k := fmt.Sprintf("k%d", i)
+		base[i] = row(k, "x", 1)
+		ours[i] = row(k, "x", 2)
+		theirs[i] = row(fmt.Sprintf("t%d", i), "y", 3)
+	}
+	start := time.Now()
+	res, err := Merge(rowsFields(t), &State{Properties: props("lines", base)},
+		State{Properties: props("lines", ours)}, Theirs{Properties: props("lines", theirs)})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if d := time.Since(start); d > 2*time.Second {
+		t.Errorf("merge of %d rows took %v", n, d)
+	}
+	if len(res.Conflicts) != n {
+		t.Errorf("conflicts = %d, want %d", len(res.Conflicts), n)
+	}
+	if w, _ := res.Write["lines"].([]any); len(w) > 2*n {
+		t.Errorf("write holds %d rows, more than both inputs", len(w))
 	}
 }
