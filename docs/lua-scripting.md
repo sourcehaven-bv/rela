@@ -654,7 +654,7 @@ raises `version history is not supported on this storage backend`.
 | Function | Description | Returns |
 |----------|-------------|---------|
 | `rela.create_entity(type, props, content?, id?, opts?)` | Create entity; `opts.token = true` returns a write token | table, warnings?, token? |
-| `rela.update_entity(id, props, content?, opts?)` | Update entity; `opts.expect` makes it conditional, and it or `opts.token = true` returns a write token | table, warnings?, token?; or nil and `"conflict"` |
+| `rela.update_entity(id, props, content?, opts?)` | Update entity; `opts.expect` makes it conditional, and it or `opts.token = true` returns a write token; `opts.rows` changes single rows of rows properties | table, warnings?, token?; or nil and `"conflict"` |
 | `rela.delete_entity(id, cascade?)` | Delete entity; `ID@face` deletes one face and its edges | boolean |
 | `rela.create_relation(from, type, to, opts?)` | Create relation | table |
 | `rela.delete_relation(from, type, to, opts?)` | Delete relation; `opts.face` names a content edge's tail | boolean |
@@ -761,6 +761,19 @@ local ok, err = pcall(rela.update_entity, "BAD-PREFIX", {})
 local ok, e, warnings = pcall(rela.update_entity, "TKT-001", {title = ""})
 -- ok=true, e is the entity, warnings is the validation findings.
 ```
+
+`opts.rows` changes single rows of a rows property by row key, with the
+operations described in [row keys and row operations](schema.md):
+
+```lua
+rela.update_entity("ORD-7", nil, nil, {rows = {lines = {
+  {op = "update", key = "a1", values = {qty = 3, note = rela.sync.EMPTY}},
+  {op = "remove", key = "b2"},
+}}})
+```
+
+`rela.sync.EMPTY` in `values` clears that cell. An operation that cannot
+apply raises, and nothing is written.
 
 ### Attach a rendered document: `rela.attach_render`
 

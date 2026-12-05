@@ -675,6 +675,11 @@
           "description": "Properties to set; null removes",
           "properties": {},
           "type": "object"
+        },
+        "rows": {
+          "description": "Row ops for rows properties: {prop: [{op: insert|update|remove, key, before, values}]}. update merges values (null removes a cell); keys come from the stored rows",
+          "properties": {},
+          "type": "object"
         }
       },
       "required": [

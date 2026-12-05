@@ -103,7 +103,7 @@ results leave `url` out.
 | `show_entity` | Get one entity with its relations, and `other_faces` for a faced entity | `id`, `content?` (default true), `world?` |
 | `search_entities` | Full-text search across entities | `query`, `type?`, `limit?` (default 20, max 1000), `world?` |
 | `create_entity` | Create an entity; a faced type needs `face` | `type`, `properties`, `content?`, `id?`, `face?` |
-| `update_entity` | Update named properties or the body of one face | `id`, `properties?`, `content?` |
+| `update_entity` | Update named properties, single rows of rows properties, or the body of one face | `id`, `properties?`, `content?`, `rows?` |
 | `delete_entity` | Delete an entity, or one face of it as `ID@face` | `id`, `cascade?` |
 | `rename_entity` | Change an entity's ID and its references | `id`, `new_id`, `dry_run?` |
 

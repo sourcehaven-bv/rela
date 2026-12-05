@@ -1,7 +1,10 @@
 package lua
 
 import (
+	"encoding/json"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 
 	lua "github.com/yuin/gopher-lua"
@@ -26,6 +29,8 @@ type writeOpts struct {
 	// written. Expect implies it. Without either the write takes no token
 	// and pays for no read-back.
 	Token bool
+	// Rows holds row ops for rows properties (rela.update_entity only).
+	Rows map[string][]entity.RowOp
 }
 
 // Known keys per binding. Package-level so the unknown-key rejection and its
@@ -35,7 +40,7 @@ var (
 	createEntityOptKeys   = []string{"face", "token"}
 	createRelationOptKeys = []string{"face", "content"}
 	deleteRelationOptKeys = []string{"face"}
-	updateEntityOptKeys   = []string{"expect", "token"}
+	updateEntityOptKeys   = []string{"expect", "token", "rows"}
 
 	// Prebuilt lookup sets, so the rejection path does not rebuild a map per
 	// write — these bindings run inside script loops.
@@ -146,6 +151,16 @@ func readWriteOptKeys(
 				return fmt.Errorf("option %q must be a boolean, got %s", key, raw.Type())
 			}
 			o.Token = bool(b)
+		case "rows":
+			tbl, ok := raw.(*lua.LTable)
+			if !ok {
+				return fmt.Errorf("option %q must be a table, got %s", key, raw.Type())
+			}
+			rows, err := luaRowOps(tbl)
+			if err != nil {
+				return fmt.Errorf("option %q: %w", key, err)
+			}
+			o.Rows = rows
 		}
 	}
 	return nil
@@ -171,4 +186,91 @@ func rejectUnknownOptKeys(
 		}
 	})
 	return unknown
+}
+
+// luaRowOps converts the `rows` option to row ops through the same strict
+// decoder as the MCP and CLI surfaces. Property names are read in sorted
+// order so the first error is stable.
+func luaRowOps(tbl *lua.LTable) (map[string][]entity.RowOp, error) {
+	tables := map[string]*lua.LTable{}
+	var bad error
+	tbl.ForEach(func(k, v lua.LValue) {
+		name, ok := k.(lua.LString)
+		ops, isTbl := v.(*lua.LTable)
+		if bad == nil && (!ok || !isTbl) {
+			bad = fmt.Errorf("%w: want a table of property names to op lists", entity.ErrRowOpsShape)
+		}
+		if ok && isTbl {
+			tables[string(name)] = ops
+		}
+	})
+	if bad != nil {
+		return nil, bad
+	}
+	byProp := make(map[string]any, len(tables))
+	for _, name := range slices.Sorted(maps.Keys(tables)) {
+		list, err := luaOpList(name, tables[name])
+		if err != nil {
+			return nil, err
+		}
+		byProp[name] = list
+	}
+	data, err := json.Marshal(byProp)
+	if err != nil {
+		return nil, fmt.Errorf("%w: %w", entity.ErrRowOpsShape, err)
+	}
+	return entity.DecodeRowOpsJSON(data)
+}
+
+// luaOpList converts one property's op list, which must be a sequence.
+func luaOpList(name string, ops *lua.LTable) ([]any, error) {
+	n, size := ops.Len(), 0
+	ops.ForEach(func(_, _ lua.LValue) { size++ })
+	if size != n {
+		return nil, fmt.Errorf("%w: %q: want a list of ops", entity.ErrRowOpsShape, name)
+	}
+	list := make([]any, n)
+	for i := range n {
+		op, err := luaRowOp(ops.RawGetInt(i + 1))
+		if err != nil {
+			return nil, fmt.Errorf("%w: %q op %d: %w", entity.ErrRowOpsShape, name, i+1, err)
+		}
+		list[i] = op
+	}
+	return list, nil
+}
+
+// luaRowOp converts one op table. A value that is not a table passes
+// through for the decoder to refuse. `values` always becomes an object, and
+// [rela.sync.EMPTY] is allowed only as a cell there, where it clears the
+// cell, since a Lua table cannot hold nil.
+func luaRowOp(v lua.LValue) (any, error) {
+	op, ok := v.(*lua.LTable)
+	if !ok {
+		return luaValueToGo(v), nil
+	}
+	var bad error
+	op.ForEach(func(k, field lua.LValue) {
+		if bad == nil && isSyncEmpty(field) {
+			bad = fmt.Errorf("rela.sync.EMPTY is only allowed as a cell in values, not as %q", k.String())
+		}
+	})
+	if bad != nil {
+		return nil, bad
+	}
+	out, _ := luaValueToGo(op).(map[string]any)
+	vals, isTbl := op.RawGetString("values").(*lua.LTable)
+	if out == nil || !isTbl {
+		return luaValueToGo(op), nil
+	}
+	m := map[string]any{}
+	vals.ForEach(func(k, cell lua.LValue) {
+		if isSyncEmpty(cell) {
+			m[k.String()] = nil
+			return
+		}
+		m[k.String()] = luaValueToGo(cell)
+	})
+	out["values"] = m
+	return out, nil
 }

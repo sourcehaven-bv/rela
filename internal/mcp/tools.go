@@ -156,6 +156,8 @@ func toolUpdateEntity() *mcpgo.Tool {
 		withString("id", required(), description("Entity ID, or ID@face for one face of a faced type")),
 		withObject("properties", description("Properties to set; null removes")),
 		withString("content", description("New markdown body (replaces the old one)")),
+		withObject("rows", description("Row ops for rows properties: {prop: [{op: insert|update|remove, "+
+			"key, before, values}]}. update merges values (null removes a cell); keys come from the stored rows")),
 	)
 }
 
