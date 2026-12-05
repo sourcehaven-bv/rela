@@ -188,7 +188,8 @@ func (h *liveHub) safetyDue(now inboxTick, fp string, s *liveSub) bool {
 	if now.slices == 0 {
 		return false
 	}
-	eligible := (s.inbox && s.wake != nil) || s.busyWake != nil || s.wakeTopic != "" || s.learnedWake != ""
+	woken := (s.wakeTopic != "" || s.learnedWake != "") && !s.gantt
+	eligible := (s.inbox && s.wake != nil) || s.busyWake != nil || woken
 	return eligible && now.slices&(1<<h.safetySlice(fp)) != 0
 }
 

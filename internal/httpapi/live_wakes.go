@@ -22,7 +22,10 @@ import (
 // The hubs are in-process: a write on another rela-server node does not
 // wake this one. A route subscription with a wake topic is eligible for the
 // safety turns (see liveHub.safetyDue), so it catches up within the safety
-// period, about 14 seconds.
+// period, about 14 seconds; a heavy one (an ownerless records aggregate)
+// does not, and waits for its next wake or full round. A pile or comments
+// route shows entity titles too: an entity edit reaches it on the full
+// round the graph write starts.
 
 // gitTopic is the wake topic of git status.
 const gitTopic = "g"

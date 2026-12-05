@@ -132,8 +132,10 @@ const AnyTopic = "p:*"
 
 // Subscribe returns a subscription that receives [Topic] of an owner after
 // a write to their piles through this Service succeeds, and [AnyTopic]
-// after an entity rename or delete changed piles. A pile [Service.MarkOpened]
-// marked wakes too. Writes by another process are not seen.
+// after an entity rename or delete changed piles. [Service.MarkOpened] wakes
+// once when it marked a pile. [Service.List] creating a declared pile does
+// not wake: every replay of a pile list runs List, so open lists converge.
+// Writes by another process are not seen.
 func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
 
 // wakeActing wakes the acting user's topic when the write succeeded.
@@ -628,6 +630,12 @@ func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, al
 // reads items on open (AutoRead). A pile the user does not hold yet is
 // skipped, not created.
 func (s *Service) MarkOpened(ctx context.Context, refs []entity.Ref) error {
+	marked := false
+	defer func() {
+		if marked {
+			s.wakeActing(ctx, nil)
+		}
+	}()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -651,7 +659,7 @@ func (s *Service) MarkOpened(ctx context.Context, refs []entity.Ref) error {
 		if err := s.store.MarkRead(ctx, owner, p.ID, refs, false, now); err != nil {
 			return err
 		}
-		s.changed.Wake(Topic(owner))
+		marked = true
 	}
 	return nil
 }

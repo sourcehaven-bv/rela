@@ -260,4 +260,7 @@ func TestLiveRoutes_WokenRoutesTakeSafetyTurns(t *testing.T) {
 	if h.safetyDue(now, "fp", &liveSub{url: "/api/v1/tickets"}) {
 		t.Error("a list subscription without a wake took a safety turn")
 	}
+	if h.safetyDue(now, "fp", &liveSub{wakeTopic: records.Topic("hours"), gantt: true}) {
+		t.Error("a heavy woken route took a safety turn")
+	}
 }

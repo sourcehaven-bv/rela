@@ -774,14 +774,8 @@ func (s *Service) Aggregate(ctx context.Context, q AggregateQuery) ([]Point, err
 
 // Expire drops the rows older than each type's retention and returns how
 // many it dropped.
-func (s *Service) Expire(ctx context.Context) (n int64, err error) {
-	defer func() {
-		if err == nil && n > 0 {
-			for _, k := range s.meta.RecordKeys() {
-				s.changed.Wake(Topic(k))
-			}
-		}
-	}()
+// Each type that dropped rows wakes its topic, also when a later type fails.
+func (s *Service) Expire(ctx context.Context) (int64, error) {
 	var total int64
 	now := s.now()
 	for _, k := range s.meta.RecordKeys() {
@@ -792,6 +786,9 @@ func (s *Service) Expire(ctx context.Context) (n int64, err error) {
 		n, err := s.store.Expire(ctx, k, now.Add(-r))
 		if err != nil {
 			return total, err
+		}
+		if n > 0 {
+			s.changed.Wake(Topic(k))
 		}
 		total += n
 	}
