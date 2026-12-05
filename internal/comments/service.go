@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/wakeup"
 )
 
 // idBytes is the entropy in a minted comment ID. 10 bytes -> 16 base32
@@ -41,6 +42,27 @@ type Clock func() time.Time
 type Service struct {
 	store Store
 	now   Clock
+	// changed is woken with an entity's [Topic] after a write to its
+	// comments succeeds; see [Service.Subscribe].
+	changed wakeup.Hub
+}
+
+// Topic is the wake topic of the comments on the entity family id.
+func Topic(id string) string { return "m:" + id }
+
+// Subscribe returns a subscription that receives [Topic] of an entity
+// after a write to its comments through this Service succeeds. Writes by
+// another process are not seen.
+func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
+
+// wakeOnSuccess wakes the topics of ids when *err is nil.
+func (s *Service) wakeOnSuccess(err *error, ids ...string) {
+	if *err != nil {
+		return
+	}
+	for _, id := range ids {
+		s.changed.Wake(Topic(id))
+	}
 }
 
 // NewService returns a Service over st.
@@ -75,7 +97,8 @@ type AddRequest struct {
 // a comment nobody is recorded as having written can never satisfy an
 // *-own permission check, so storing one creates a record its author can
 // neither edit nor delete.
-func (s *Service) Add(ctx context.Context, target Target, req AddRequest) (Comment, error) {
+func (s *Service) Add(ctx context.Context, target Target, req AddRequest) (_ Comment, err error) {
+	defer s.wakeOnSuccess(&err, target.ID)
 	author, err := authorFrom(ctx)
 	if err != nil {
 		return Comment{}, err
@@ -142,7 +165,8 @@ func (s *Service) Get(ctx context.Context, target Target, id string) (Comment, e
 // Author, CreatedAt and Anchor are not editable: an edit must not be able to
 // change who said something or what it was said about. Authorization —
 // including whether the ctx principal owns this comment — is the caller's job.
-func (s *Service) Update(ctx context.Context, target Target, id, body string, resolved bool) error {
+func (s *Service) Update(ctx context.Context, target Target, id, body string, resolved bool) (err error) {
+	defer s.wakeOnSuccess(&err, target.ID)
 	if err := ValidateBody(body); err != nil {
 		return err
 	}
@@ -152,12 +176,14 @@ func (s *Service) Update(ctx context.Context, target Target, id, body string, re
 // SetResolved flips a comment's resolved flag only if it differs, reporting
 // whether this call changed it. See [Store.SetResolved]. Authorization is the
 // caller's job.
-func (s *Service) SetResolved(ctx context.Context, target Target, id string, resolved bool) (bool, error) {
+func (s *Service) SetResolved(ctx context.Context, target Target, id string, resolved bool) (_ bool, err error) {
+	defer s.wakeOnSuccess(&err, target.ID)
 	return s.store.SetResolved(ctx, target, id, resolved)
 }
 
 // Delete removes one comment. Authorization is the caller's job.
-func (s *Service) Delete(ctx context.Context, target Target, id string) error {
+func (s *Service) Delete(ctx context.Context, target Target, id string) (err error) {
+	defer s.wakeOnSuccess(&err, target.ID)
 	return s.store.Delete(ctx, target, id)
 }
 
@@ -174,7 +200,8 @@ func (s *Service) Delete(ctx context.Context, target Target, id string) error {
 // Load-bearing either way: rename emits exactly one notification, never a
 // delete followed by a create, so a service that ignored it would strand every
 // comment on every renamed entity.
-func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) error {
+func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err error) {
+	defer s.wakeOnSuccess(&err, oldID, newID)
 	if oldID == newID {
 		return nil
 	}
@@ -187,7 +214,8 @@ func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) error 
 // a stale client write can be refused — comments are dropped: rela permits id
 // reuse, so a later entity taking this id would otherwise inherit the previous
 // occupant's thread and present someone else's remarks as its own.
-func (s *Service) EntityDeleted(ctx context.Context, entityID string) error {
+func (s *Service) EntityDeleted(ctx context.Context, entityID string) (err error) {
+	defer s.wakeOnSuccess(&err, entityID)
 	// All faces: the entity is gone, so a thread left on any face would be
 	// stranded at an id nothing can reach.
 	return s.store.DeleteAllFaces(ctx, entityID)
@@ -198,7 +226,8 @@ func (s *Service) EntityDeleted(ctx context.Context, entityID string) error {
 //
 // Dropped for the reason EntityDeleted gives: a face of the same name created
 // later would otherwise inherit remarks about content that no longer exists.
-func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face entity.Face) error {
+func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face entity.Face) (err error) {
+	defer s.wakeOnSuccess(&err, entityID)
 	return s.store.DeleteTarget(ctx, Target{ID: entityID, Face: face})
 }
 
@@ -224,7 +253,8 @@ func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face e
 // [MaxPerTarget] is not enforced: merging into an occupied destination may
 // exceed it. The cap limits what a client can post; refusing here would
 // strand comments mid-migration instead, which is worse than a long thread.
-func (s *Service) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) error {
+func (s *Service) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) (err error) {
+	defer s.wakeOnSuccess(&err, entityID)
 	if from == to {
 		return nil
 	}
