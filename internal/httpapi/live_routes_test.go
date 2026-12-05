@@ -279,7 +279,7 @@ func TestLiveRoutes_JobProgressFramesItsOwnerOnly(t *testing.T) {
 			"slow": {Label: "Slow", Context: "global", Script: "sleep 0.3; echo one; sleep 0.3; echo two"},
 		}
 	})
-	code, body := env.post(t, "alice", "/api/v1/_jobs?command=slow")
+	code, body := env.post(t, "/api/v1/_jobs?command=slow")
 	if code != http.StatusCreated {
 		t.Fatalf("start = %d %s", code, body)
 	}
@@ -317,14 +317,14 @@ func TestLiveRoutes_JobProgressFramesItsOwnerOnly(t *testing.T) {
 	liveQuiet(t, bob)
 }
 
-// post POSTs an empty body to path as user.
-func (e *liveEnv) post(t *testing.T, user, path string) (code int, body string) {
+// post POSTs an empty body to path as alice.
+func (e *liveEnv) post(t *testing.T, path string) (code int, body string) {
 	t.Helper()
 	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, e.srv.URL+path, http.NoBody)
 	if err != nil {
 		t.Fatal(err)
 	}
-	req.Header.Set(testUserHeader, user)
+	req.Header.Set(testUserHeader, "alice")
 	resp, err := e.srv.Client().Do(req)
 	if err != nil {
 		t.Fatal(err)
@@ -346,7 +346,7 @@ func TestLiveRoutes_JobCancelAndRunningCap(t *testing.T) {
 	})
 	var ids []string
 	for range jobMaxRunningPerOwner {
-		code, body := env.post(t, "alice", "/api/v1/_jobs?command=long")
+		code, body := env.post(t, "/api/v1/_jobs?command=long")
 		if code != http.StatusCreated {
 			t.Fatalf("start = %d %s", code, body)
 		}
@@ -356,11 +356,11 @@ func TestLiveRoutes_JobCancelAndRunningCap(t *testing.T) {
 		}
 		ids = append(ids, job.ID)
 	}
-	if code, body := env.post(t, "alice", "/api/v1/_jobs?command=long"); code != http.StatusTooManyRequests {
+	if code, body := env.post(t, "/api/v1/_jobs?command=long"); code != http.StatusTooManyRequests {
 		t.Fatalf("start past the running cap = %d %s, want 429", code, body)
 	}
 	for _, id := range ids {
-		if code, body := env.post(t, "alice", "/api/v1/_jobs/"+id+"/_cancel"); code != http.StatusNoContent {
+		if code, body := env.post(t, "/api/v1/_jobs/"+id+"/_cancel"); code != http.StatusNoContent {
 			t.Fatalf("cancel = %d %s", code, body)
 		}
 	}
