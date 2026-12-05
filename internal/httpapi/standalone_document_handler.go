@@ -85,8 +85,16 @@ func handleV1StandaloneDocument(a *App, w http.ResponseWriter, r *http.Request, 
 	}
 
 	returnPath := isSafeReturnPath(r.URL.Query().Get("return_to"))
+	markdown, ok := documentWantsMarkdown(w, r)
+	if !ok {
+		return
+	}
 
-	html, err := a.documents.RenderStandalone(r.Context(), resolved.cfg)
+	render := a.documents.RenderStandalone
+	if markdown {
+		render = a.documents.RenderStandaloneMarkdown
+	}
+	content, err := render(r.Context(), resolved.cfg)
 	if err != nil {
 		var se *lua.ScriptError
 		if errors.As(err, &se) {
@@ -100,9 +108,11 @@ func handleV1StandaloneDocument(a *App, w http.ResponseWriter, r *http.Request, 
 		return
 	}
 
-	writeV1JSON(w, http.StatusOK, v1.DocumentResponse{
-		HTML:      RewriteDocumentLinks(html, returnPath, nil),
-		Cached:    false,
-		EntityIDs: []string{},
-	})
+	resp := v1.DocumentResponse{Cached: false, EntityIDs: []string{}}
+	if markdown {
+		resp.Markdown = content
+	} else {
+		resp.HTML = RewriteDocumentLinks(content, returnPath, nil)
+	}
+	writeV1JSON(w, http.StatusOK, resp)
 }
