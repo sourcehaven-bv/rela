@@ -718,6 +718,11 @@ func (s *Service) Aggregate(ctx context.Context, q AggregateQuery) ([]Point, err
 		}
 		scale = scaleOf(p)
 	}
+	if q.By != "" {
+		if p, ok := d.Fields[q.By]; !ok || p.List {
+			return nil, fmt.Errorf("%w: %s is not a single-valued field of %s", ErrInvalid, q.By, q.Type)
+		}
+	}
 	owners := q.Owners
 	if len(owners) == 0 {
 		if owners, err = s.store.Owners(ctx, q.Type); err != nil {

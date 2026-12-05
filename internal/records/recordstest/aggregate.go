@@ -24,11 +24,11 @@ func testAggregateMatchesGeneric(t *testing.T, s records.Store) {
 		half = 30 * time.Minute
 	)
 	appendRows(t, s,
-		Row("a1", "meter", "A", -far, map[string]any{"kwh": "1.50", "n": int64(2)}),
-		Row("a2", "meter", "A", 0, map[string]any{"kwh": "2.25", "n": int64(3)}),
-		Row("a3", "meter", "A", half, map[string]any{"kwh": "0.10"}),
-		Row("a4", "meter", "A", 3*day, map[string]any{"note": "no number"}),
-		Row("b1", "meter", "B", time.Hour, map[string]any{"kwh": "-4", "n": int64(-1)}),
+		Row("a1", "meter", "A", -far, map[string]any{"kwh": "1.50", "n": int64(2), "site": "north"}),
+		Row("a2", "meter", "A", 0, map[string]any{"kwh": "2.25", "n": int64(3), "site": "south"}),
+		Row("a3", "meter", "A", half, map[string]any{"kwh": "0.10", "flag": true, "site": ""}),
+		Row("a4", "meter", "A", 3*day, map[string]any{"note": "no number", "flag": false}),
+		Row("b1", "meter", "B", time.Hour, map[string]any{"kwh": "-4", "n": int64(-1), "site": "north"}),
 		Row("b2", "meter", "B", far, map[string]any{"kwh": "7.005", "n": int64(3)}),
 		Row("b3", "meter", "B", far, map[string]any{"kwh": "7.005", "n": int64(3)}),
 		Row("c1", "meter", "C", 2*day, map[string]any{"kwh": "5.00"}),
@@ -50,13 +50,15 @@ func testAggregateMatchesGeneric(t *testing.T, s records.Store) {
 			for _, per := range []bool{false, true} {
 				for _, r := range ranges {
 					for _, o := range owners {
-						q := records.AggregateQuery{Type: "meter", Owners: o, From: r.from, To: r.to,
-							Field: f.name, Bucket: b, PerOwner: per}
-						want, err := records.AggregateGeneric(ctx, s, q, f.scale)
-						require.NoError(t, err)
-						got, err := agg.Aggregate(ctx, q, f.scale)
-						require.NoError(t, err)
-						require.Equal(t, want, got, "%+v", q)
+						for _, by := range []string{"", "site", "n", "flag"} {
+							q := records.AggregateQuery{Type: "meter", Owners: o, From: r.from, To: r.to,
+								Field: f.name, Bucket: b, PerOwner: per, By: by}
+							want, err := records.AggregateGeneric(ctx, s, q, f.scale)
+							require.NoError(t, err)
+							got, err := agg.Aggregate(ctx, q, f.scale)
+							require.NoError(t, err)
+							require.Equal(t, want, got, "%+v", q)
+						}
 					}
 				}
 			}
