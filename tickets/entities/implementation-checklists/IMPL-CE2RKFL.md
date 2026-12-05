@@ -3,43 +3,48 @@ id: IMPL-CE2RKFL
 type: implementation-checklist
 title: 'Implementation: Search: counts per value of one property'
 started: "2026-12-05"
-status: in-progress
+completed: "2026-12-05"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Development
 
-- [ ] Unit tests written for new code
-- [ ] Integration tests written (test full flow, not just units)
-- [ ] Happy path implemented
-- [ ] Edge cases from planning handled
-- [ ] Error handling in place (errors surfaced, not swallowed)
+- [x] Unit tests written for new code
+- [x] Integration tests written (test full flow, not just units)
+- [x] Happy path implemented
+- [x] Edge cases from planning handled
+- [x] Error handling in place (errors surfaced, not swallowed)
 
 ## Test Quality
 
-- [ ] Using fixture builders or factories for test data
-- [ ] No hardcoded values in assertions when object is in scope
-- [ ] Only specifying values that matter for the test
-- [ ] Interpolated values constructed from objects, not hardcoded
-- [ ] Property comparisons use original object, not hardcoded strings
+- [x] Using fixture builders or factories for test data
+- [x] No hardcoded values in assertions when object is in scope
+- [x] Only specifying values that matter for the test
+- [x] Interpolated values constructed from objects, not hardcoded
+- [x] Property comparisons use original object, not hardcoded strings
 
 ## Manual Verification
 
-- [ ] Feature manually tested end-to-end
-- [ ] Each acceptance criterion verified with test scenario from planning
-- [ ] Edge cases manually verified
+- [x] Feature manually tested end-to-end
+- [x] Each acceptance criterion verified with test scenario from planning
+- [x] ~~Edge cases manually verified~~ (N/A: server-side edge cases; covered by tests)
 
 **Verification Evidence:**
-<!-- Document what you tested and the results -->
+- AC 1: `TestSearchGroups_CountsEveryHitInListCardOrder`, `TestSearchGroups_FreeTextCountsInGo`, `TestSearchGroups_OrderIsTheSameOnBothPaths` (store and Go path give the same order).
+- AC 2: `TestSearchGroups_HiddenValuesCountInNoGroup`, `TestSearchGroups_PolicyHidesOneValue` (real `visible:` policy).
+- AC 3: `TestQueryBudget_SearchGroupsIsOneGroupedRead` (one GraphQuery on memstore at 10 and 50 tickets) and `_SQLite` (one GraphGroupHeaders, scale-free).
+- AC 4: `TestSearchGroups_GoPathIsCapped`; `TestSearchGroups_RefusesAnUndeclaredProperty`.
+- `go test ./internal/httpapi/...`, sqlite-tagged search group tests, golangci-lint, comment gates.
 
 ## Quality
 
-- [ ] Code follows project patterns (check similar code)
-- [ ] Checked for DRY opportunities — repeated literals, expressions, or
+- [x] Code follows project patterns (check similar code)
+- [x] Checked for DRY opportunities — repeated literals, expressions, or
 patterns extracted to a helper / constant / type where it sharpens the contract
 (don't extract for its own sake; AGENTS.md "three similar lines is better than a
 premature abstraction" still holds)
-- [ ] No security issues introduced
-- [ ] No silent failures (errors logged AND returned)
-- [ ] No debug code left behind
+- [x] No security issues introduced
+- [x] No silent failures (errors logged AND returned)
+- [x] No debug code left behind
