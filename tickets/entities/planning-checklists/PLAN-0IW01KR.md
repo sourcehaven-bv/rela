@@ -83,8 +83,9 @@ dashboard load, the design review's finding).
 - [x] Error handling doesn't leak sensitive information
 
 **Input Sources & Validation:** `group_by` names one property; the store path
-requires a declared stored string-shaped property; anything else counts by the
-property's value on redacted rows, so an undeclared name gives one null group.
+requires a declared stored string-shaped property; a property no type declares
+is a 400 `invalid_group`; any other counts by the property's value on redacted
+rows.
 
 **Security-Sensitive Operations:**
 
@@ -92,7 +93,7 @@ property's value on redacted rows, so an undeclared name gives one null group.
 | --- | --- |
 | A count discloses a hidden value. | The store path runs only when the property is visible on every row (`FieldVisibleOnEveryRow`); otherwise hits are redacted once and a hidden value counts in no group (AC 2). |
 | A count includes hidden rows. | Store path: the per-type queries carry the read gate (`scopedQuery`); Go path: the search is row-gated. |
-| Cost on large types. | Structured counts run in the store; free text is bounded by the relevance cap; other Go-path counts refuse above 20,000 hits (AC 4) after one gated read. |
+| Cost on large types. | Structured counts run in the store; free text is bounded by the relevance cap; other Go-path counts read at most 20,001 hits in bounded windows, whatever their `sort:` or types, and refuse above 20,000 (AC 4, `TestSearchGroups_GoPathCapHoldsForSortAndNoType`). |
 | Anonymous or many callers; several instances; slow store. | Where `everyone` may read a type, anonymous callers can ask for counts; each is one grouped query per type on the shared pool, as a search page is; there is no rate limit on searches, as before. |
 | Caching across principals. | Nothing is cached. |
 

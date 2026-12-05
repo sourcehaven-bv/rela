@@ -28,7 +28,7 @@ var maxSearchGroupRows = 20000
 // them. A planned structured query over a property [searchGroupsPushed]
 // accepts is counted in the store. Others count redacted hits in Go: free
 // text within its relevance cap, the rest refused over maxSearchGroupRows
-// (at most that many plus one are read, unless the query sorts). A hidden
+// (at most that many plus one are read, whatever its sort or types). A hidden
 // value counts in no group and sets partial. Nothing is cached; an
 // undeclared property is errBadGroup.
 func (h *entityReadHandler) searchGroups(
@@ -50,7 +50,7 @@ func (h *entityReadHandler) searchGroups(
 	freeText := parseSearchQuery(ctx, query).HasFreeText()
 	opts := queryOptions{exactType: exactType}
 	if !freeText {
-		opts.firstN = maxSearchGroupRows + 1
+		opts.firstN, opts.unordered = maxSearchGroupRows+1, true
 	}
 	rows, _, err := h.queries().executeQueryCut(ctx, query, opts)
 	if err != nil {

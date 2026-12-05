@@ -134,3 +134,21 @@ func TestSearchGroups_RefusesAnUndeclaredProperty(t *testing.T) {
 type notEveryRow struct{ fakeResolver }
 
 func (notEveryRow) FieldVisibleOnEveryRow(context.Context, string, string) bool { return false }
+
+// The Go-path cap holds for a query with a sort: clause and one without
+// type:, which read in bounded windows too.
+func TestSearchGroups_GoPathCapHoldsForSortAndNoType(t *testing.T) {
+	app, d := groupedApp(t)
+	setTestResolver(t, app, notEveryRow{fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"status": true}}}})
+	before := maxSearchGroupRows
+	maxSearchGroupRows = 3
+	t.Cleanup(func() { maxSearchGroupRows = before })
+	for _, q := range []string{"type:ticket%20sort:title:asc&group_by=status", "status:open&group_by=status"} {
+		_, rec := searchAs(aliceCtx(), t, app, d, q)
+		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%s: %s", q, rec.Body.String())
+	}
+	maxSearchGroupRows = 1000
+	resp, rec := searchAs(aliceCtx(), t, app, d, "status:open&group_by=status")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Equal(t, "open=8[]", groupLines(resp.Meta.Groups, "status"))
+}
