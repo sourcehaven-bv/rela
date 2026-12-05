@@ -29,5 +29,5 @@ func New(db DBTX) (*sqlrecords.Store, error) {
 // otherwise; ->> writes them as records.KeyText does.
 var fieldKey = sqlrecords.FieldKey{
 	Expr: "CASE WHEN jsonb_typeof(doc::jsonb -> ?) IN ('string', 'number', 'boolean') THEN doc::jsonb ->> ? END",
-	Arg:  func(field string) any { return field },
+	Arg:  func(field string) string { return field },
 }

@@ -45,7 +45,7 @@ type Store struct {
 // boolean value.
 type FieldKey struct {
 	Expr string
-	Arg  func(field string) any
+	Arg  func(field string) string
 }
 
 var (

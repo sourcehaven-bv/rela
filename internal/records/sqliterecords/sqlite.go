@@ -44,5 +44,5 @@ func NewInTx(conn *sql.Conn) (*sqlrecords.Store, error) {
 var FieldKey = sqlrecords.FieldKey{
 	Expr: "CASE json_type(doc, ?) WHEN 'true' THEN 'true' WHEN 'false' THEN 'false' " +
 		"WHEN 'text' THEN json_extract(doc, ?) WHEN 'integer' THEN CAST(json_extract(doc, ?) AS TEXT) END",
-	Arg: func(field string) any { return `$."` + field + `"` },
+	Arg: func(field string) string { return `$."` + field + `"` },
 }
