@@ -18,6 +18,7 @@ import type {
 } from '@/types'
 import { warnIfMissingActions } from '@/utils/affordancesWarning'
 import { ApiError } from './errors'
+import type { RowOp } from '@/utils/rowOps'
 
 // Type → URL-path-segment (plural) registry. The API layer is a pure HTTP
 // boundary; it must not import a Pinia store (the producer/consumer
@@ -243,6 +244,8 @@ export type EntityPatch = Omit<Partial<Entity>, 'relations'> & {
   properties_unset?: string[]
   relations?: ModernRelationsField
   preconditions?: Preconditions
+  // Row operations per rows property (TKT-U0M2FS1), applied to the stored value.
+  rows?: Record<string, RowOp[]>
 }
 
 export async function updateEntity(

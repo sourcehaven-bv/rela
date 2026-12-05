@@ -948,6 +948,7 @@
     "createAndAddAnother": "Create & add another",
     "autosave": {
       "fieldConflict": "Someone else changed this field while you were editing. Your change was not saved. Edit it again to overwrite their value.",
+      "rowsChanged": "Someone else changed these rows while you were editing, so your change could not be applied. The list now shows the current rows; make your change again.",
       "contentConflict": "Someone else changed the same lines of the body. Your change was not saved. Edit it again to overwrite their version.",
       "relationsConflict": "Someone else changed these relations and the changes could not be combined. Your relation change was not saved."
     }

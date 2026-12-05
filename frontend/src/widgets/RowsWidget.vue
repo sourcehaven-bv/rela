@@ -1,7 +1,8 @@
 <script setup lang="ts">
 // Renders a `rows` property (TKT-0VGEGH3) as a table. In edit mode each cell
 // is the registry widget for its field, and rows can be added up to `max`,
-// removed and moved. Every change emits the whole list (TKT-4J1Y2N4).
+// removed and moved. Every change emits the whole list (TKT-4J1Y2N4); a row
+// it adds gets a stable key (TKT-JM663OU), so autosave can send row ops.
 //
 // Server findings arrive as `rowIssues` and show at their row. Once the user
 // changes the list they no longer match its rows, so edit mode hides them
@@ -16,6 +17,7 @@ import type { RowIssue, WidgetProps } from './types'
 import RlButton from 'rela-components/components/common/RlButton.vue'
 import { defaultRegistry } from './registry'
 import { rowsShapeProblem } from './rowIssues'
+import { newRowKey, ROW_KEY } from '@/utils/rowOps'
 
 type Row = Record<string, unknown>
 
@@ -89,7 +91,8 @@ function setCell(i: number, name: string, value: unknown) {
 }
 
 function addRow() {
-  if (!atMax.value) commit([...rows.value, {}], [...rowKeys.value, nextRowKey++])
+  if (!atMax.value)
+    commit([...rows.value, { [ROW_KEY]: newRowKey() }], [...rowKeys.value, nextRowKey++])
 }
 
 function removeRow(i: number) {
