@@ -1098,6 +1098,18 @@ body `"content"`. For each field:
 - both changed, or there is no base: an entry in `conflicts`
   (`{field, base, ours, theirs}`).
 
+A `type: rows` field merges row by row, matched on each row's `key` cell.
+Set `key` on every `theirs` row, for example from the other system's row id;
+it must be 1 to 64 letters, digits, `_` or `-`. A row changed on one side
+only merges. A row changed on both sides, or changed on one side and removed
+on the other, is a conflict with `row` set to its key; a nil side means the
+row is absent there. In a conflict, `write` keeps our version of that row
+and `push` keeps theirs, so neither edit is lost, while the other rows
+still merge. Because each side can have changed different rows, a rows
+field can be in both `write` and `push`: apply both. Row order is not
+compared. Without a base, or when a side has a row without a valid key or
+a repeated key, the field is compared as one value.
+
 The result also has `base_unknown` (no base given), `complete` (`theirs`
 reported every field in `fields`) and `retag` (nothing to do, but the tag
 should move to the current state). `retag` is true only for a complete

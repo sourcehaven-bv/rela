@@ -8,6 +8,11 @@
 //   - base equals theirs: only we changed, push ours to them;
 //   - otherwise both changed: a conflict, resolved by neither.
 //
+// A rows field with a base and valid, unique row keys on every side merges
+// per row by the same rules; a row conflict leaves each side its own
+// version of that row while the other rows merge. The connector supplies
+// the theirs row keys.
+//
 // Without a base every differing field is a conflict and BaseUnknown is
 // set. Equality is per property type (see [Equal]), so a value that differs
 // only in form (an integer as 3 or "3", a date with a midnight time) is not
@@ -48,6 +53,9 @@ const (
 	// KindDecimal is a decimal property. Its stored form is decimal text
 	// (see [metamodel.PropertyTypeDecimal]).
 	KindDecimal
+	// KindRows is a rows property: a list of flat rows, merged by row key
+	// (see [metamodel.RowKeyField]).
+	KindRows
 )
 
 // Field is one synced field.
@@ -57,6 +65,8 @@ type Field struct {
 	List   bool
 	Values []string // enum values
 	Format string   // date/datetime layout for written values
+	// Cells types the declared cells of a [KindRows] field.
+	Cells map[string]Field
 }
 
 // ErrField reports a field the merge refuses: undeclared, unsupported, or
@@ -168,7 +178,7 @@ func fieldFor(m *metamodel.Metamodel, name string, pd *metamodel.PropertyDef) (F
 	case metamodel.PropertyTypeFile:
 		return f, fmt.Errorf("%w: field %q is a file property", ErrField, name)
 	case metamodel.PropertyTypeRows:
-		return f, fmt.Errorf("%w: field %q is a rows property", ErrField, name)
+		return rowsField(m, f, pd)
 	case metamodel.PropertyTypeEnum:
 		f.Kind, f.Values = KindEnum, pd.Values
 	default:
@@ -188,6 +198,9 @@ func fieldFor(m *metamodel.Metamodel, name string, pd *metamodel.PropertyDef) (F
 func Canonical(f Field, v any) (any, error) {
 	if v == nil || v == Empty {
 		return nil, nil //nolint:nilnil // nil is the canonical form of "no value"
+	}
+	if f.Kind == KindRows {
+		return canonicalRows(f, v)
 	}
 	if f.List {
 		return canonicalList(f, v)
@@ -271,14 +284,18 @@ func canonicalList(f Field, v any) (any, error) {
 }
 
 // Equal compares two values of f by meaning: both empty are equal; strings
-// exactly; integers and decimals numerically; dates by calendar day; datetimes by
-// instant; lists as multisets; refs by id; the body after CRLF and trailing
-// whitespace normalization. A value that does not fit f compares by its
+// exactly; integers and decimals numerically; dates by calendar day;
+// datetimes by instant; lists as multisets; keyed rows as a set, other rows
+// in order; refs by id; the body after CRLF and trailing whitespace
+// normalization. A value that does not fit f compares by its
 // string form.
 func Equal(f Field, a, b any) bool {
 	ea, eb := isEmpty(a), isEmpty(b)
 	if ea || eb {
 		return ea && eb
+	}
+	if f.Kind == KindRows {
+		return rowsEqual(f, a, b)
 	}
 	if f.List {
 		la, oka := asList(a)
@@ -309,7 +326,9 @@ func Digest(f Field, v any) string {
 		return ""
 	}
 	var text string
-	if l, ok := asList(v); ok && f.List {
+	if _, ok := asList(v); ok && f.Kind == KindRows {
+		text = rowsDigestText(f, v)
+	} else if l, ok := asList(v); ok && f.List {
 		el := f
 		el.List = false
 		keys := make([]string, len(l))

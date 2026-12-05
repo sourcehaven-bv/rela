@@ -162,3 +162,40 @@ rela.output("empty_content_write=[" .. tostring(e.content) .. "]")
 		}
 	}
 }
+
+func TestSyncMerge_Rows(t *testing.T) {
+	meta, err := metamodel.Parse([]byte(syncRefSchema + `      lines:
+        type: rows
+        rows: {max: 10, fields: {item: {type: string}, qty: {type: integer}}}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rd := visibility.Unrestricted(memstore.New()).WithWorld(visibility.WorldOf(store.TrivialScope())).
+		WithHistory(emptyHistory{}, emptyHistory{})
+	var out bytes.Buffer
+	rt := lua.NewReader(lua.ReadDeps{Meta: meta, World: store.TrivialScope(), VisibleReader: rd}, &out)
+	t.Cleanup(rt.Close)
+
+	err = rt.RunString(`
+local base = {type = "ticket", properties = {lines = {
+  {key = "a", item = "apple", qty = 1}, {key = "b", item = "pear", qty = 1}, {key = "c", item = "fig", qty = 1}}}}
+local ours = {type = "ticket", properties = {lines = {
+  {key = "a", item = "apple", qty = 2}, {key = "b", item = "pear", qty = 5}, {key = "c", item = "fig", qty = 1}}}}
+local r = rela.sync.merge(base, ours, {properties = {lines = {
+  {key = "a", item = "apple", qty = 1}, {key = "b", item = "pear", qty = 9}, {key = "d", item = "kiwi", qty = 1}}}},
+  {fields = {"lines"}})
+local function keys(l) local o = {} for _, row in ipairs(l) do o[#o+1] = row.key .. "=" .. row.qty end return table.concat(o, ",") end
+rela.output("write=" .. keys(r.write.lines))
+rela.output("push=" .. keys(r.push.lines))
+rela.output("conflict=" .. r.conflicts[1].field .. "/" .. r.conflicts[1].row)
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, want := range []string{"write=a=2,b=5,d=1", "push=a=2,b=9,d=1", "conflict=lines/b"} {
+		if !strings.Contains(out.String(), want) {
+			t.Errorf("output missing %q:\n%s", want, out.String())
+		}
+	}
+}
