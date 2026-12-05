@@ -4,8 +4,6 @@ type github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest [32]byte
 	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).MarshalText() ([]byte, error)
 	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).String() string
 	func (*github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).UnmarshalText(b []byte) error
-type github.com/Sourcehaven-BV/rela/pkg/viewhash.Entity struct{ID string; Face string; Type string; Properties map[string]any; Content string}
 func github.com/Sourcehaven-BV/rela/pkg/viewhash.ParseDigest(s string) (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest, error)
-type github.com/Sourcehaven-BV/rela/pkg/viewhash.Relation struct{From string; FromFace string; Type string; To string; Properties map[string]any; Content string}
-func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumEntity(e github.com/Sourcehaven-BV/rela/pkg/viewhash.Entity) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest
-func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumRelation(r github.com/Sourcehaven-BV/rela/pkg/viewhash.Relation) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest
+func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumEntity(id string, face string, typ string, props map[string]any, content string) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest
+func github.com/Sourcehaven-BV/rela/pkg/viewhash.SumRelation(from string, fromFace string, typ string, to string, props map[string]any, content string) github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest

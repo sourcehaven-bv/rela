@@ -11,26 +11,19 @@ import (
 // from plain fields, and pins the values internal/reconcile
 // TestFingerprint_Golden pins for the same row.
 func TestPeerElement_Golden(t *testing.T) {
-	ticket := viewhash.Entity{
-		ID: "TKT-1", Type: "ticket",
-		Properties: map[string]any{"title": "Hello", "priority": 3},
-		Content:    "Body text.",
-	}
-	faced := ticket
-	faced.Face = "draft"
+	props := map[string]any{"title": "Hello", "priority": 3}
 	tests := []struct {
-		name, address, fp string
-		row               viewhash.Entity
+		name, address, fp, face string
 	}{
-		{"entity", "ticket/TKT-1", "9265845eb2662ed7c12ccf91aec65aae", ticket},
-		{"faced entity", "ticket/TKT-1@draft", "6d35514c03a472558d01d9e84138dcfb", faced},
+		{"entity", "ticket/TKT-1", "9265845eb2662ed7c12ccf91aec65aae", ""},
+		{"faced entity", "ticket/TKT-1@draft", "6d35514c03a472558d01d9e84138dcfb", "draft"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			el := reconcile.Element{
 				Kind:    reconcile.KindEntity,
-				Address: reconcile.EntityAddress(tc.row.Type, tc.row.ID, tc.row.Face),
-				Hash:    viewhash.SumEntity(tc.row),
+				Address: reconcile.EntityAddress("ticket", "TKT-1", tc.face),
+				Hash:    viewhash.SumEntity("TKT-1", tc.face, "ticket", props, "Body text."),
 			}
 			if el.Address != tc.address {
 				t.Errorf("address = %q, want %q", el.Address, tc.address)
@@ -43,7 +36,7 @@ func TestPeerElement_Golden(t *testing.T) {
 }
 
 func TestRangeAndColumns(t *testing.T) {
-	el := reconcile.Element{Kind: reconcile.KindEntity, Address: "x/X-1", Hash: viewhash.SumEntity(viewhash.Entity{ID: "X-1", Type: "x"})}
+	el := reconcile.Element{Kind: reconcile.KindEntity, Address: "x/X-1", Hash: viewhash.SumEntity("X-1", "", "x", nil, "")}
 	r := reconcile.Range{}.Add(el)
 	if r.Count != 1 || r.Remove(el) != (reconcile.Range{}) {
 		t.Fatalf("add/remove did not invert: %+v", r)

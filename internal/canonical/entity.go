@@ -20,13 +20,7 @@ func HashEntity(e entity.Entity) string { return SumEntity(e).String() }
 // SumEntity returns the view hash of e. UpdatedAt, Inaccessible and Redacted
 // are not content and are left out.
 func SumEntity(e entity.Entity) Digest {
-	return viewhash.SumEntity(viewhash.Entity{
-		ID:         e.ID,
-		Face:       string(e.Face),
-		Type:       e.Type,
-		Properties: e.Properties,
-		Content:    e.Content,
-	})
+	return viewhash.SumEntity(e.ID, string(e.Face), e.Type, e.Properties, e.Content)
 }
 
 // HashRelation returns [SumRelation] in hex.
@@ -35,12 +29,5 @@ func HashRelation(r entity.Relation) string { return SumRelation(r).String() }
 // SumRelation returns the view hash of r. UpdatedAt and Inaccessible are not
 // content and are left out.
 func SumRelation(r entity.Relation) Digest {
-	return viewhash.SumRelation(viewhash.Relation{
-		From:       r.From,
-		FromFace:   string(r.FromFace),
-		Type:       r.Type,
-		To:         r.To,
-		Properties: r.Properties,
-		Content:    r.Content,
-	})
+	return viewhash.SumRelation(r.From, string(r.FromFace), r.Type, r.To, r.Properties, r.Content)
 }

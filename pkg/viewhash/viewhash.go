@@ -105,63 +105,40 @@ func (d *Digest) UnmarshalText(b []byte) error {
 	return nil
 }
 
-// Entity is the content of one entity row that the hash covers. Face is ""
-// for a faceless row.
-type Entity struct {
-	ID         string
-	Face       string
-	Type       string
-	Properties map[string]any
-	Content    string
-}
-
-// Relation is the content of one relation row that the hash covers.
-// FromFace is "" when the tail is faceless.
-type Relation struct {
-	From       string
-	FromFace   string
-	Type       string
-	To         string
-	Properties map[string]any
-	Content    string
-}
-
-// SumEntity returns the canonical content hash of an entity. The hash covers
-// the id, face, type, properties, and (normalized) body. A storage timestamp
-// and per-reader redaction sets are not content and are not inputs, so a
-// reader's view hash is silent on whether a hidden property is set.
-//
-// The face is written only when non-empty: hashing the zero value for every
-// existing record would change every stored hash for faceless projects. The
-// face grammar forbids the empty string, so no ambiguity arises (TKT-DOFYR1).
-func SumEntity(e Entity) Digest {
+// SumEntity returns the canonical content hash of an entity row: its id,
+// face ("" for a faceless row), type, properties and normalized body.
+// A storage timestamp and per-reader redaction sets are not inputs, so a
+// reader's view hash is silent on whether a hidden property is set. The face
+// is written only when non-empty, so faceless hashes stay as they were before
+// faces existed (TKT-DOFYR1).
+func SumEntity(id, face, typ string, props map[string]any, content string) Digest {
 	w := newWriter()
 	w.tag('E')
-	w.field("id", e.ID)
-	if e.Face != "" {
-		w.field("face", e.Face)
+	w.field("id", id)
+	if face != "" {
+		w.field("face", face)
 	}
-	w.field("type", e.Type)
-	w.properties(e.Properties)
-	w.body(e.Content)
+	w.field("type", typ)
+	w.properties(props)
+	w.body(content)
 	return w.sum()
 }
 
-// SumRelation returns the canonical content hash of a relation. The hash
-// covers the from/type/to triple with the tail face, properties, and
-// (normalized) body. The tail face is written only when non-empty, as in
+// SumRelation returns the canonical content hash of a relation row: tail,
+// tail face ("" when faceless), relation type, head, properties and
+// normalized body. The tail face is written only when non-empty, as in
 // [SumEntity].
-func SumRelation(r Relation) Digest {
+func SumRelation(from, fromFace, typ, to string, props map[string]any, content string) Digest {
 	w := newWriter()
 	w.tag('R')
-	w.field("from", r.From)
-	if r.FromFace != "" {
-		w.field("from_face", r.FromFace)
+	w.field("from", from)
+	if fromFace != "" {
+		w.field("from_face", fromFace)
 	}
-	w.field("relation", r.Type)
-	w.field("to", r.To)
-	w.properties(r.Properties)
-	w.body(r.Content)
+	w.field("relation", typ)
+	w.field("to", to)
+	w.properties(props)
+	w.body(content)
 	return w.sum()
 }
 
