@@ -18,7 +18,7 @@ import type {
 } from '@/types'
 import { warnIfMissingActions } from '@/utils/affordancesWarning'
 import { ApiError } from './errors'
-import type { RowOp } from '@/composables/rowOps'
+import type { RowOp } from '@/utils/rowOps'
 
 // Type → URL-path-segment (plural) registry. The API layer is a pure HTTP
 // boundary; it must not import a Pinia store (the producer/consumer

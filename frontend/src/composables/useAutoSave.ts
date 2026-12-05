@@ -35,7 +35,7 @@ import { entityRef, refBareId, refFace } from '@/utils/entityRef'
 import { deepEqual } from '@/utils/deepEqual'
 import { rowIssuesByProperty } from '@/widgets/rowIssues'
 import { useSchemaStore } from '@/stores/schema'
-import { diffRows, pruneRowOps } from './rowOps'
+import { diffRows, pruneRowOps } from '@/utils/rowOps'
 import type { RowIssue } from '@/widgets/types'
 
 // Sentinel for "unset this property" pending entries. Distinct from

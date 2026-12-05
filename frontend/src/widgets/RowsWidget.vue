@@ -17,7 +17,7 @@ import type { RowIssue, WidgetProps } from './types'
 import RlButton from 'rela-components/components/common/RlButton.vue'
 import { defaultRegistry } from './registry'
 import { rowsShapeProblem } from './rowIssues'
-import { newRowKey, ROW_KEY } from '@/composables/rowOps'
+import { newRowKey, ROW_KEY } from '@/utils/rowOps'
 
 type Row = Record<string, unknown>
 

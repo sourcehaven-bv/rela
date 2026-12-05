@@ -1,4 +1,4 @@
-import { ROW_KEY } from '@/composables/rowOps'
+import { ROW_KEY } from '@/utils/rowOps'
 
 // RowIssue is one validation finding at a row of a `rows` value: `row` is
 // 0-based, `field` names the cell when the finding is about one.
