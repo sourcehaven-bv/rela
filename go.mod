@@ -38,6 +38,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/teambition/rrule-go v1.8.2
 	github.com/teekennedy/goldmark-markdown v0.5.1
+	github.com/vloothuis-lieuwes/halyard/go v0.1.2
 	github.com/vloothuis/textanchor v0.3.1
 	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261123
 	github.com/wneessen/go-mail v0.8.2

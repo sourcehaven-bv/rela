@@ -196,7 +196,7 @@ Every record is one line of JSON:
 | `subject`     | The thing acted on (see "Subject shape" below)                       |
 | `before` / `after` | For rename and conversion — the identity diff                  |
 | `principal.user` | The OS user (from `$USER`) that initiated the operation           |
-| `principal.tool` | `cli`, `mcp`, `data-entry`, `scheduler`, `desktop`, or `realtime` |
+| `principal.tool` | `cli`, `mcp`, `data-entry`, `halyard`, `scheduler`, `desktop`, or `realtime` |
 | `principal.raw_user` | Optional. The pre-resolution identifier, when `principal_property` substituted a graph entity ID into `user` |
 | `principal.org_id` / `principal.org_slug` | Optional. The tenant from a verified identity assertion. **Attribution only — see the warning below** |
 | `principal.roles` | Optional. The `roles` claim from a verified identity assertion |
@@ -285,6 +285,7 @@ startup and stamps it on every audit record. If `$USER` is unset,
 | `cli`         | Any `rela` subcommand (except `rela mcp` and the data-entry server) |
 | `mcp`         | An MCP client calling tools over stdio                   |
 | `data-entry`  | A request to the data-entry HTTP server                  |
+| `halyard`     | A request to the Halyard UI under `/api/halyard/`, and the API calls it makes for it |
 | `scheduler`   | The background scheduler running a Lua task              |
 | `desktop`     | The rela-desktop Wails app                               |
 | `realtime`    | A session output: a graph write a channel session makes as the person whose message moved it |

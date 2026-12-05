@@ -28,6 +28,12 @@ build-server: build-frontend
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server ./cmd/rela-server
 
+# Build rela-halyard: rela's server with the Halyard UI and its web client
+build-halyard: build-halyard-web
+    @echo "Building rela-halyard..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-halyard ./cmd/rela-halyard
+
 # Build rela-server embedding the E2E (development-mode) frontend, so
 # DEV-guarded test hooks are available to the E2E suite (issue #890).
 build-server-e2e: build-frontend-e2e
@@ -860,6 +866,18 @@ build-frontend: install-frontend
 # builds use `build-frontend`, which strips them.
 build-frontend-e2e: install-frontend
     cd frontend && npm run build:e2e
+
+# Install the Halyard web client's dependencies from its lockfile
+install-halyard-web:
+    cd internal/halyardui/web && npm ci
+
+# Build the Halyard web client into internal/halyardui/web/dist (embedded by rela-halyard)
+build-halyard-web: install-halyard-web
+    cd internal/halyardui/web && npm run build
+
+# Type-check and unit-test the Halyard web client
+check-halyard-web: install-halyard-web
+    cd internal/halyardui/web && npm run typecheck && npm run test:run
 
 # Type-check Vue frontend
 typecheck-frontend:

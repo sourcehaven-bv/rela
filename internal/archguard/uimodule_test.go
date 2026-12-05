@@ -8,17 +8,24 @@ import (
 	"testing"
 )
 
-// The UI module (DEC-QN21QLD) is the web UI in internal/dataentry and the
-// desktop app in cmd/rela-desktop. It will move to its own repository, so
-// it may name rela only through pkg/. These guards pin that boundary
+// The UI modules (DEC-QN21QLD) are the web UI in internal/dataentry with the
+// desktop app in cmd/rela-desktop, and the Halyard UI in internal/halyardui
+// with cmd/rela-halyard. They will move to their own repositories, so they
+// may name rela only through pkg/. These guards pin that boundary
 // independently of .go-arch-lint.yml, so widening a list there cannot
 // silently let the UI reach a store, a reader or an identity binder.
 
 // uiModuleRoots are the repo-relative roots of the UI module.
-var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop"}
+var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop", "internal/halyardui", "cmd/rela-halyard"}
 
-// uiModulePkg is the import path of the UI module's own package tree.
-const uiModulePkg = modulePath + "/internal/dataentry"
+// uiModulePkgs are the import paths of the UI modules' own package trees.
+// cmd/rela-halyard imports internal/dataentry/uiconfig for its checks of
+// data-entry.yaml, as a headless rela-server does.
+var uiModulePkgs = []string{modulePath + "/internal/dataentry", modulePath + "/internal/halyardui"}
+
+func withinUIModule(path string) bool {
+	return slices.ContainsFunc(uiModulePkgs, func(m string) bool { return within(path, m) })
+}
 
 // importExemption is one test file's exempt imports and why.
 type importExemption struct {
@@ -48,7 +55,7 @@ func uiImportAllowed(path string) bool {
 	if !within(path, modulePath) {
 		return true
 	}
-	return within(path, modulePath+"/pkg") || within(path, uiModulePkg)
+	return within(path, modulePath+"/pkg") || withinUIModule(path)
 }
 
 func TestUIModuleImportsOnlyPkg(t *testing.T) {
@@ -86,7 +93,7 @@ func TestUIModuleImportsOnlyPkg(t *testing.T) {
 	}
 	for file, imports := range importsOf(t, "pkg") {
 		for _, imp := range imports {
-			if within(imp, uiModulePkg) {
+			if withinUIModule(imp) {
 				t.Errorf("%s imports %s: pkg/ must not depend on the UI module", file, imp)
 			}
 		}
@@ -118,7 +125,7 @@ func TestPkgDepsExcludeUIModule(t *testing.T) {
 			t.Fatalf("go list -deps (tags %q) listed nothing", tags)
 		}
 		for _, dep := range deps {
-			if within(dep, uiModulePkg) {
+			if withinUIModule(dep) {
 				t.Errorf("pkg/ links %s under tags %q", dep, tags)
 			}
 		}

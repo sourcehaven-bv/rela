@@ -1,0 +1,29 @@
+{
+  "name": "rela-halyard-web",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "typecheck": "vue-tsc --noEmit",
+    "test:run": "vitest run"
+  },
+  "dependencies": {
+    "@sourcehaven/halyard": "github:vloothuis-lieuwes/halyard#v0.1.1",
+    "@sourcehaven/halyard-components": "github:vloothuis-lieuwes/halyard-components#v0.1.2",
+    "vue": "^3.5.46"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.11",
+    "@vitejs/plugin-vue": "^6.0.11",
+    "typescript": "~6.0.3",
+    "vite": "^8.3.8",
+    "vitest": "^5.1.2",
+    "vue-tsc": "^3.3.14"
+  },
+  "allowScripts": {
+    "github:vloothuis-lieuwes/halyard#91d41ec7982cf53973a15d593e35a43434bcbaa4": true,
+    "github:vloothuis-lieuwes/halyard-components#769c5c6ef1b61c1790c36867478ae16e33fc9646": true
+  }
+}

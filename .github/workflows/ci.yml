@@ -728,6 +728,43 @@ jobs:
             exit 1
           fi
 
+  halyard-web:
+    name: Halyard web client
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: internal/halyardui/web
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: '22'
+          cache: 'npm'
+          cache-dependency-path: internal/halyardui/web/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Type check
+        run: npm run typecheck
+
+      - name: Test
+        run: npm run test:run
+
+      - name: Build
+        run: npm run build
+
+      - name: Work tree clean after build
+        run: |
+          DIRTY=$(git status --porcelain --untracked-files=all)
+          if [ -n "$DIRTY" ]; then
+            echo "Repo not clean after build:"
+            echo "$DIRTY"
+            exit 1
+          fi
+
   e2e:
     name: E2E
     # 26.04, not ubuntu-latest — same reason as the `test` job above: the

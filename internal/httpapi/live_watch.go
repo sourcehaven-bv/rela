@@ -34,7 +34,7 @@ func (w liveWatch) watch(ctx context.Context, subs []uihost.LiveSub, round func(
 	}
 	owner, ok := replayPrincipalFrom(ctx)
 	if !ok || owner.User == principal.Unknown || owner.User == "" {
-		return errWatchNoPrincipal
+		return uihost.ErrWatchAnonymous
 	}
 	expiry, hasExpiry := credentialExpiry(ctx)
 	if hasExpiry && !nowFunc().Before(expiry) {

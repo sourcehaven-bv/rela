@@ -49,6 +49,7 @@ components:
   cmdServer:        { in: cmd/rela-server }
   cmdDocs:          { in: cmd/rela-docs }
   cmdDesktop:       { in: cmd/rela-desktop }
+  cmdHalyard:       { in: cmd/rela-halyard }
   cmdGenIcons:      { in: cmd/gen-icons }
 
   # CLI layer
@@ -63,6 +64,11 @@ components:
   # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
   # registers their check with dataentryconfig; httpapi never imports it.
   dataentryuiconfig: { in: internal/dataentry/uiconfig }
+  # The Halyard UI (TKT-RZFRO6B): Halyard pages built over the API loopback.
+  # Like dataentry it plugs in through uihost and imports only pkg/.
+  halyardui:        { in: internal/halyardui }
+  halyarduisource:  { in: internal/halyardui/source }
+  halyarduipages:   { in: internal/halyardui/pages }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -389,6 +395,8 @@ components:
 
 # -- Vendors --------------------------------------------------------------
 vendors:
+  # The Halyard core and HTTP binding. Granted only to the Halyard UI.
+  halyard:     { in: [github.com/vloothuis-lieuwes/halyard/go, github.com/vloothuis-lieuwes/halyard/go/**] }
   bleve:       { in: github.com/blevesearch/bleve/** }
   kong:        { in: github.com/alecthomas/kong }
   # Background job queue (TKT-YOED3R). Granted ONLY to internal/jobs, which
@@ -535,6 +543,12 @@ deps:
     mayDependOn:
       - dataentry
       - dataentryuiconfig
+      - relaserver
+  # cmdHalyard only chooses the Halyard UI; the program is pkg/relaserver.
+  cmdHalyard:
+    mayDependOn:
+      - dataentryuiconfig
+      - halyardui
       - relaserver
   # relaserver (the rela-server program) is a composition root, so it may
   # name both the transport (httpapi) and the protocol server it mounts inside it (mcp) — the same
@@ -808,6 +822,26 @@ deps:
       - apiwire
       - uihost
       - uiconf
+  # halyardui: the Halyard UI. UI module: list only pkg/ components and
+  # halyardui's own packages (TestUIModuleImportsOnlyPkg).
+  halyardui:
+    mayDependOn:
+      - halyarduipages
+      - halyarduisource
+      - apiwire
+      - uihost
+    canUse:
+      - halyard
+  halyarduipages:
+    mayDependOn:
+      - halyarduisource
+      - apiwire
+      - uihost
+    canUse:
+      - halyard
+  halyarduisource:
+    mayDependOn:
+      - apiwire
   # uihost: the UI contract. It never lists httpapi or acl: the server
   # depends on the contract, not the other way round.
   uihost:

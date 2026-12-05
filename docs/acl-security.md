@@ -559,6 +559,12 @@ have no such index, keep provisioning to a single writer.
   fail-closed. Don't assume one `acl.yaml` grants the same authority on
   every transport.
 
+- **The Halyard UI is a data-entry path with its own tool.** Requests under
+  `/api/halyard/`, and the API calls the Halyard UI makes for them, pass the
+  same `/api/` identity edge, so the `principal_property` lookup applies.
+  Their principal carries the tool `halyard` instead of `data-entry`, and the
+  audit log records that tool on every write they make.
+
 ## Unknown verified identities (`unmatched_principal`)
 
 When a **verified** JWT principal's subject resolves to no
