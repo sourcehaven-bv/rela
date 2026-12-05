@@ -271,6 +271,28 @@ GET /api/v1/_search?q=type:ticket,feature sort:modified:desc&limit=8
 
 The editor's `@` mention menu uses this form to list recently modified entities.
 
+### Counting hits by group
+
+`group_by=<property>` adds a count of the hits per value of one property to
+`meta.groups`, as a dashboard breakdown draws it. It counts every hit, not
+only the served page, so pair it with `limit=1` when only the counts matter.
+Each group has a `key` (`{"<property>": value}`, null for hits without a
+value) and a `total`. An enum groups in its declared order when every hit is
+of one type; otherwise the group with the most hits comes first. Hits without
+a value come last.
+
+A structured query over a stored text-like property you may read on every
+hit, with at most 200 values per type, is counted in the store. A free text
+search counts the hits within its relevance cap, as `meta.total` does. Any
+other query counts at most 20,000 hits and answers `422 group_too_large`
+above that. A property no type declares is a `400 invalid_group`. A hit whose value is hidden from you by
+`visible:` counts in `meta.total` but in no group, and `meta.groups_partial`
+is true.
+
+```text
+GET /api/v1/_search?q=type:ticket&limit=1&group_by=status
+```
+
 ## Reading a past instant (`as_of`)
 
 A read can name an instant with `?as_of=`, an RFC 3339 timestamp with an
