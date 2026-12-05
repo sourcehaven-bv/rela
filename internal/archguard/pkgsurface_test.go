@@ -57,7 +57,16 @@ var anyFieldAllowlist = map[string]string{
 	apiwireV1 + ".Template.Properties":        jsonValues,
 	apiwireV1 + ".ViewEntity.Props":           jsonValues,
 	apiwireV1 + ".ViewRow.Props":              jsonValues,
+	viewhashPkg + ".Entity.Properties":        propertyValues,
+	viewhashPkg + ".Relation.Properties":      propertyValues,
 }
+
+// viewhashPkg is the public view hash, whose input rows carry property values.
+const viewhashPkg = modulePath + "/pkg/viewhash"
+
+// propertyValues is why a hash input may hold any: the hash normalizes every
+// value type a store or a JSON decoder produces, and the schema decides which.
+const propertyValues = "property values of any type a store or JSON decoder produces; the hash normalizes them"
 
 // apiwireV1 is the JSON wire package, whose any fields hold decoded JSON.
 const apiwireV1 = modulePath + "/pkg/apiwire/v1"
