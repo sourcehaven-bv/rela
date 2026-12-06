@@ -258,6 +258,9 @@ func (sb syncBindings) resultTable(ls *lua.LState, res syncmerge.Result) *lua.LT
 	for _, c := range res.Conflicts {
 		ct := ls.NewTable()
 		ct.RawSetString("field", lua.LString(c.Field))
+		if c.Row != "" {
+			ct.RawSetString("row", lua.LString(c.Row))
+		}
 		ct.RawSetString("base", GoToLuaValue(ls, c.Base))
 		ct.RawSetString("ours", GoToLuaValue(ls, c.Ours))
 		ct.RawSetString("theirs", GoToLuaValue(ls, c.Theirs))
