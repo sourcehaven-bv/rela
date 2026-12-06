@@ -109,7 +109,8 @@ func toolListEntities() *mcpgo.Tool {
 		withString("filter", description(
 			"Predicate expression, e.g. entity.status == 'open' and entity.priority ~= 'low', "+
 				"or related(entity, 'implements', { status = 'open' }). Supported: ==, ~=, <, <=, >, >= "+
-				"between a string, enum or integer property and a value; a value in a list of strings; "+
+				"between a string, enum or integer property and a value; the same between a date property "+
+				"and 'YYYY-MM-DD', today() or now(), e.g. entity.due < today(); a value in a list of strings; "+
 				"related(...); current_user comparisons; and, or, not. Any other filter is refused "+
 				"with an error naming the part that is not supported")),
 		withNumber("limit", description("Max results (default 50, at most 1000)")),

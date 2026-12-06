@@ -6,6 +6,7 @@ import (
 	"iter"
 	"slices"
 	"strconv"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
@@ -671,7 +672,39 @@ const (
 	// or a string strconv.ParseInt accepts. Any other value never matches.
 	// Value must parse as an int64 in base 10.
 	OrderInteger
+	// OrderDate compares a stored calendar date (TKT-4Z2BIRG): a string
+	// YYYY-MM-DD of ASCII digits that names a real day, compared byte-wise,
+	// which for that shape is time order. Any other value never matches:
+	// absent, null, a list, a number, `TBD`, `2026-02-30`, an RFC 3339
+	// timestamp. That is how the condition engine reads a `date` property
+	// in the default format, which binds an unreadable value as nil.
+	// graphquerynaive also reads a time.Time at UTC midnight, how yaml.v3
+	// decodes an unquoted date in a file backend. Value must be a
+	// YYYY-MM-DD real day.
+	OrderDate
 )
+
+// IsCalendarDate reports whether s is a YYYY-MM-DD string of ASCII digits
+// naming a real day: [OrderDate]'s reading of a stored value.
+func IsCalendarDate(s string) bool {
+	if len(s) != len("2006-01-02") {
+		return false
+	}
+	for i := range len(s) {
+		c := s[i]
+		if i == 4 || i == 7 {
+			if c != '-' {
+				return false
+			}
+			continue
+		}
+		if c < '0' || c > '9' {
+			return false
+		}
+	}
+	_, err := time.Parse("2006-01-02", s)
+	return err == nil
+}
 
 // isOrdered reports whether op is one of the four ordered operators.
 func isOrdered(op PropOp) bool {
@@ -692,8 +725,9 @@ func UnknownPropOpError(p PropPredicate) error {
 // ValidatePropPredicates refuses an unknown operator, a malformed
 // [PropKeyEqual] use (a Key on another operator, or a PropKeyEqual with an
 // empty Key or Value, or a Key outside [a-z0-9_]), a malformed
-// [OrderKind] use (a kind on a non-ordered operator, an unknown kind, or an
-// [OrderInteger] Value that is not an int64), and a [PropEqualOrEmpty]
+// [OrderKind] use (a kind on a non-ordered operator, an unknown kind, an
+// [OrderInteger] Value that is not an int64, or an [OrderDate] Value that
+// is not a YYYY-MM-DD day), and a [PropEqualOrEmpty]
 // with an empty Value. Every backend runs it
 // (through the naive shape check) so they refuse the same shapes.
 func ValidatePropPredicates(props []PropPredicate) error {
@@ -742,6 +776,11 @@ func validateOrderKind(p PropPredicate) error {
 	case OrderInteger:
 		if _, err := strconv.ParseInt(p.Value, 10, 64); err != nil {
 			return fmt.Errorf("%w: property %q: OrderInteger needs an int64 Value, got %q",
+				ErrInvalidQuery, p.Property, p.Value)
+		}
+	case OrderDate:
+		if !IsCalendarDate(p.Value) {
+			return fmt.Errorf("%w: property %q: OrderDate needs a YYYY-MM-DD Value, got %q",
 				ErrInvalidQuery, p.Property, p.Value)
 		}
 	default:

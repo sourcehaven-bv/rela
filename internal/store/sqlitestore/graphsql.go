@@ -203,6 +203,8 @@ func propCondOn(b *sqlBuilder, alias string, p store.PropPredicate) string {
 			// UTF-8 bytes as Go does.
 			return "(" + typeExpr(alias, path) + " = 'text' AND " + rawExpr(alias, path) + " " +
 				orderedSQLOp(p.Op) + " " + b.arg(p.Value) + ")"
+		case store.OrderDate:
+			return "(" + calendarDateCond(alias, path) + " AND " + raw + " " + orderedSQLOp(p.Op) + " " + b.arg(p.Value) + ")"
 		default:
 			// OrderInteger (and anything unknown) runs on graphquerynaive.
 			// Reading an integer the way propmatch.Integer does needs a
@@ -213,8 +215,7 @@ func propCondOn(b *sqlBuilder, alias string, p store.PropPredicate) string {
 		}
 	case store.PropIsDate:
 		// GLOB is anchored and compares bytes, so this is the exact shape.
-		return "(" + typeExpr(alias, path) + " = 'text' AND " + raw +
-			" GLOB '[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]')"
+		return "(" + typeExpr(alias, path) + " = 'text' AND " + raw + " GLOB " + dateGlob + ")"
 	default:
 		// PropKeyEqual returned above; anything else is unknown. The
 		// statement must not run: the store falls back to graphquerynaive,
@@ -222,6 +223,17 @@ func propCondOn(b *sqlBuilder, alias string, p store.PropPredicate) string {
 		b.unsafe = true
 		return "0"
 	}
+}
+
+// dateGlob is the YYYY-MM-DD shape of ASCII digits.
+const dateGlob = "'[0-9][0-9][0-9][0-9]-[0-9][0-9]-[0-9][0-9]'"
+
+// calendarDateCond is true when the property is a text YYYY-MM-DD naming a
+// real day, as [store.IsCalendarDate] reads it. date() rolls an impossible
+// day over (2026-02-30 is 2026-03-02), so `date(x) IS x` keeps real days.
+func calendarDateCond(alias, path string) string {
+	raw := rawExpr(alias, path)
+	return "(" + typeExpr(alias, path) + " = 'text' AND " + raw + " GLOB " + dateGlob + " AND date(" + raw + ") IS " + raw + ")"
 }
 
 // orderedCond is a byte-wise range test on the text form. Lists never match,
