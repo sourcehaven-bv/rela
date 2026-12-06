@@ -240,6 +240,27 @@ export class FormPage extends BasePage {
     await field.fill(value);
   }
 
+  /** Fill one cell of a rows property (row is 0-based) on an autosave edit
+   *  form, and return the PATCH response the edit sends. */
+  async fillRowsCellAndWaitForPatch(
+    plural: string,
+    entityId: string,
+    property: string,
+    row: number,
+    field: string,
+    value: string,
+  ) {
+    const [resp] = await Promise.all([
+      this.page.waitForResponse(
+        (r) =>
+          r.url().includes(`/api/v1/${plural}/${entityId}`) &&
+          r.request().method() === "PATCH",
+      ),
+      this.page.locator(`#field-${property}-${row}-${field}`).fill(value),
+    ]);
+    return resp;
+  }
+
   async selectField(name: string, value: string) {
     const field = this.page.locator(`#field-${name}`);
     await field.selectOption(value);

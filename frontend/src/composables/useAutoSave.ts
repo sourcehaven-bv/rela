@@ -34,6 +34,8 @@ import { t } from '@/i18n'
 import { entityRef, refBareId, refFace } from '@/utils/entityRef'
 import { deepEqual } from '@/utils/deepEqual'
 import { rowIssuesByProperty } from '@/widgets/rowIssues'
+import { useSchemaStore } from '@/stores/schema'
+import { diffRows, pruneRowOps } from '@/utils/rowOps'
 import type { RowIssue } from '@/widgets/types'
 
 // Sentinel for "unset this property" pending entries. Distinct from
@@ -58,6 +60,9 @@ export const MAX_CONFLICT_ATTEMPTS = 3
 export const conflictMessage = (): string => t('form.autosave.fieldConflict')
 export const contentConflictMessage = (): string => t('form.autosave.contentConflict')
 const relationsConflictMessage = (): string => t('form.autosave.relationsConflict')
+export const rowsChangedMessage = (): string => t('form.autosave.rowsChanged')
+
+const INVALID_ROW_OP = 'https://rela.dev/errors/invalid_row_op'
 
 // A merge base: the server value the local state derives from, and the
 // version token the server issued for it. `token` is undefined when the
@@ -87,6 +92,10 @@ interface SendResult {
   mergedContent: boolean
   mergedRelations: boolean
   conflicts: Conflicts
+  // Per rows property sent as row ops: the local list the ops were made
+  // from. A held field takes it as its base, not the stored value, whose
+  // other rows the form does not show.
+  sentRows?: Record<string, unknown>
 }
 
 // How a body save is merged (see sendPatch).
@@ -261,6 +270,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
   const contentChannelEnabled = !opts.disableContentChannel
   const relationsChannelEnabled = !opts.disableRelationsChannel
   const entitiesStore = useEntitiesStore()
+  const schemaStore = useSchemaStore()
   const runWrite = opts.runWrite ?? (<T>(send: () => Promise<T>) => send())
 
   const status = ref<SaveStatus>('idle')
@@ -605,6 +615,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
       inFlightCount.value++
       setStatus('saving')
       let sentRelations: ModernRelationsField | null = null
+      let sentRows: Record<string, unknown> = {}
       try {
         const patch: EntityPatch = {}
         if (properties.length) {
@@ -613,9 +624,17 @@ export function useAutoSave(opts: AutoSaveOptions) {
           )
         }
         if (unsets.length) patch.properties_unset = unsets
+        sentRows = toRowOps(patch)
+        if (isEmptyPatch(patch) && !relationsDirty) {
+          release()
+          settleUnchangedRows(Object.keys(sentRows))
+          setStatus('saved')
+          return
+        }
         // Bundle relations if dirty (C2: relations bundling table).
         sentRelations = attachRelations(patch)
         const result = await runWrite(() => sendPatch(patch, ac.signal))
+        result.sentRows = sentRows
         release()
         // A relations body the conflict handling dropped was not written:
         // it stays held, and the finally block hands the bit back.
@@ -641,6 +660,10 @@ export function useAutoSave(opts: AutoSaveOptions) {
         if (!reportConflicts(result, 'property')) setStatus('saved')
       } catch (err: unknown) {
         const message = getErrorMessage(err, t('form.saveFailed'))
+        release()
+        const rereadRows = isInvalidRowOp(err)
+          ? await rereadRowsAfterRefusal(Object.keys(sentRows), ac.signal)
+          : new Set<string>()
         // Attribute to every property in the batch whose intent is still the
         // latest — a field re-edited while this request was in flight has a
         // newer intent and must not be marked for this failure.
@@ -649,12 +672,14 @@ export function useAutoSave(opts: AutoSaveOptions) {
         for (const key of keys) {
           const newer = pending[key]
           if (newer && newer.enqueuedAt > (enqueuedAtOf.get(key) ?? 0)) continue
-          // A newer save of the key is queued behind this one (this save
-          // still counts itself until release).
-          if ((queuedProps[key] ?? 0) > 1) continue
+          if ((queuedProps[key] ?? 0) > 0) continue
           nextErrors ??= { ...fieldErrors.value }
-          nextErrors[key] = message
           attributed ??= key
+          if (rereadRows.has(key)) {
+            nextErrors[key] = rowsChangedMessage()
+            continue
+          }
+          nextErrors[key] = message
           unsavedProps.add(key)
         }
         if (nextErrors) {
@@ -669,8 +694,9 @@ export function useAutoSave(opts: AutoSaveOptions) {
                 }))
               : []
           )
-          setStatus('error', message)
-          opts.onError(message, {
+          const shown = attributed && rereadRows.has(attributed) ? rowsChangedMessage() : message
+          setStatus('error', shown)
+          opts.onError(shown, {
             status: getErrorStatus(err),
             property: attributed,
             channel: 'property',
@@ -817,6 +843,49 @@ export function useAutoSave(opts: AutoSaveOptions) {
     }
   }
 
+  function isRowsProperty(property: string): boolean {
+    return schemaStore.getEntityType(target.type)?.properties?.[property]?.type === 'rows'
+  }
+
+  function toRowOps(patch: EntityPatch): Record<string, unknown> {
+    const sent: Record<string, unknown> = {}
+    for (const [k, local] of Object.entries(patch.properties ?? {})) {
+      if (!isRowsProperty(k)) continue
+      const base = k in propBase ? propBase[k].value : lastSeenServer[k]
+      const ops = diffRows(base, local)
+      if (!ops) continue
+      delete patch.properties?.[k]
+      sent[k] = local
+      if (ops.length) (patch.rows ??= {})[k] = ops
+    }
+    if (patch.properties && !Object.keys(patch.properties).length) delete patch.properties
+    return sent
+  }
+
+  function settleUnchangedRows(rowsKeys: string[]) {
+    for (const k of rowsKeys.filter((key) => !holdsProp(key))) {
+      propBase[k] = { value: lastSeenServer[k], token: propBase[k]?.token }
+      opts.applyServerProperty(k, lastSeenServer[k])
+    }
+  }
+
+  async function rereadRowsAfterRefusal(
+    rowsKeys: string[],
+    signal: AbortSignal
+  ): Promise<Set<string>> {
+    if (!rowsKeys.length) return new Set()
+    const fresh = await getEntity(target.type, target.id, {}, signal).catch(() => null)
+    if (!fresh || refBareId(fresh.id) !== refBareId(target.id)) return new Set()
+    for (const k of rowsKeys.filter((key) => !holdsProp(key))) {
+      const value = fresh.properties?.[k]
+      if (value === undefined) delete lastSeenServer[k]
+      else lastSeenServer[k] = value
+      propBase[k] = { value, token: fresh._versions?.properties[k] }
+      opts.applyServerProperty(k, value)
+    }
+    return new Set(rowsKeys)
+  }
+
   // preconditionsFor names, for each field the patch writes, the token of
   // its merge base. A field without a token (older server, or a snapshot
   // taken from a response that carries none) is sent unchecked.
@@ -865,6 +934,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
     let mergedContent = false
     let mergedRelations = false
     let fresh: Entity | null = null
+    let rowsPruned = false
     for (let attempt = 1; ; attempt++) {
       if (fresh && isEmptyPatch(patch)) {
         // Every field resolved to "nothing to write". Answer with the state
@@ -897,6 +967,12 @@ export function useAutoSave(opts: AutoSaveOptions) {
           conflicts,
         }
       } catch (err: unknown) {
+        if (isInvalidRowOp(err) && patch.rows && !rowsPruned) {
+          rowsPruned = true
+          fresh = await fetchCurrent(patch, signal)
+          patch = withPrunedRows(patch, fresh)
+          continue
+        }
         const failed = preconditionConflicts(err)
         if (!failed || !pre || attempt >= MAX_CONFLICT_ATTEMPTS) throw err
         await backoff(attempt, signal)
@@ -1189,6 +1265,7 @@ export function useAutoSave(opts: AutoSaveOptions) {
 
     const versions = entity._versions
     const conflicted = new Set(sent?.conflicts.props ?? [])
+    const sentRows = sent?.sentRows ?? {}
     // A field's base follows the form: it moves when the form takes the
     // server value, or when this response answers a save of that field.
     const moveBase = (k: string, value: unknown, applied: boolean) => {
@@ -1205,7 +1282,8 @@ export function useAutoSave(opts: AutoSaveOptions) {
       if (sent?.written.props.has(k)) unsavedProps.delete(k)
       if (!versions) return
       if (applied || sent?.written.props.has(k)) {
-        propBase[k] = { value, token: versions.properties[k] }
+        const base = !applied && k in sentRows ? sentRows[k] : value
+        propBase[k] = { value: base, token: versions.properties[k] }
       }
     }
 
@@ -1523,6 +1601,17 @@ function preconditionConflicts(err: unknown): FieldConflicts | null {
   return err.problem?.conflicts ?? null
 }
 
+function isInvalidRowOp(err: unknown): boolean {
+  return err instanceof ApiError && err.status === 422 && err.problem?.type === INVALID_ROW_OP
+}
+
+function withPrunedRows(patch: EntityPatch, fresh: Entity): EntityPatch {
+  const rows = Object.fromEntries(
+    Object.entries(patch.rows ?? {}).map(([k, ops]) => [k, pruneRowOps(ops, fresh.properties?.[k])])
+  )
+  return { ...patch, rows }
+}
+
 function isEmptyConflicts(c: FieldConflicts): boolean {
   return !Object.keys(c.properties ?? {}).length && !c.content && !c.relations
 }
@@ -1530,6 +1619,7 @@ function isEmptyConflicts(c: FieldConflicts): boolean {
 function isEmptyPatch(p: EntityPatch): boolean {
   return (
     !Object.keys(p.properties ?? {}).length &&
+    !Object.keys(p.rows ?? {}).length &&
     !(p.properties_unset ?? []).length &&
     p.content === undefined &&
     !p.relations
@@ -1538,7 +1628,11 @@ function isEmptyPatch(p: EntityPatch): boolean {
 
 function writtenBy(p: EntityPatch): SendResult['written'] {
   return {
-    props: new Set([...Object.keys(p.properties ?? {}), ...(p.properties_unset ?? [])]),
+    props: new Set([
+      ...Object.keys(p.properties ?? {}),
+      ...(p.properties_unset ?? []),
+      ...Object.keys(p.rows ?? {}),
+    ]),
     content: p.content !== undefined,
     relations: !!p.relations,
   }

@@ -39,10 +39,18 @@ const button = (w: ReturnType<typeof edit>, label: string) =>
   w.findAll('button').find((b) => (b.attributes('aria-label') ?? b.text()) === label)!
 
 describe('RowsWidget (edit)', () => {
-  it('adds an empty row and starts from an empty list on a null value', async () => {
+  it('adds a keyed empty row and starts from an empty list on a null value', async () => {
     const w = edit(null)
     await button(w, 'Add row').trigger('click')
-    expect(lastEmit(w)).toEqual([{}])
+    expect(lastEmit(w)).toEqual([{ key: expect.stringMatching(/^[a-z0-9]{12}$/) }])
+  })
+
+  it('keeps row keys through edits and shows no key column', async () => {
+    const w = edit([{ key: 'r1', item: 'a' }])
+    expect(w.find('.rows-raw').exists()).toBe(false)
+    expect(w.findAll('th').map((h) => h.text())).not.toContain('key')
+    await w.find('#f-0-item').setValue('b')
+    expect(lastEmit(w)).toEqual([{ key: 'r1', item: 'b' }])
   })
 
   it('disables Add at max and shows the bound', () => {
