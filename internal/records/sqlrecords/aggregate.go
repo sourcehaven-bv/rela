@@ -30,7 +30,8 @@ const (
 // statement per chunk of owners folds in the database or streams only the
 // columns the fold reads.
 //
-// A count over hour, day, week or no bucket is a GROUP BY. A fold of a
+// A count over hour, day, week or no bucket is a GROUP BY, also by a
+// field's key ([records.AggregateQuery.By], through the store's FieldKey). A fold of a
 // field, or a month bucket, streams rows into [records.Folder] instead:
 // exact decimal sums have no portable SQL form, since SQLite has no decimal
 // type, and a month start is calendar arithmetic that differs per
@@ -67,6 +68,7 @@ func (s *Store) Aggregate(ctx context.Context, q records.AggregateQuery, scale i
 	slices.SortFunc(out, func(a, b records.Point) int {
 		return cmp.Or(
 			cmp.Compare(a.Owner, b.Owner),
+			records.CompareKeys(a.Key, b.Key),
 			a.Start.Compare(b.Start),
 		)
 	})
@@ -113,8 +115,16 @@ func (s *Store) groupCount(ctx context.Context, q records.AggregateQuery, where 
 	if q.PerOwner {
 		owner = "owner"
 	}
-	rows, err := s.db.Query(ctx, `SELECT `+owner+`, `+bucketExpr(q.Bucket)+`, COUNT(*) FROM records WHERE `+
-		where+` GROUP BY 1, 2`, args...)
+	key := "NULL"
+	var keyArgs []any
+	if q.By != "" {
+		key = s.key.Expr
+		for range strings.Count(key, "?") {
+			keyArgs = append(keyArgs, s.key.Arg(q.By))
+		}
+	}
+	rows, err := s.db.Query(ctx, `SELECT `+owner+`, `+bucketExpr(q.Bucket)+`, `+key+`, COUNT(*) FROM records WHERE `+
+		where+` GROUP BY 1, 2, 3`, append(keyArgs, args...)...)
 	if err != nil {
 		return err
 	}
@@ -122,14 +132,15 @@ func (s *Store) groupCount(ctx context.Context, q records.AggregateQuery, where 
 	for rows.Next() {
 		var o string
 		var start, n int64
-		if err := rows.Scan(&o, &start, &n); err != nil {
+		var k *string
+		if err := rows.Scan(&o, &start, &k, &n); err != nil {
 			return err
 		}
-		pt := records.Point{Owner: o, Count: n}
+		pt := records.Point{Owner: o, Key: k, Count: n}
 		if q.Bucket != records.BucketNone {
 			pt.Start = records.FromMicros(start)
 		}
-		key := o + "\x00" + pt.Start.Format(time.RFC3339)
+		key := o + "\x00" + records.KeyPart(k) + "\x00" + pt.Start.Format(time.RFC3339)
 		if have := merged[key]; have != nil {
 			have.Count += n
 			continue
@@ -142,7 +153,8 @@ func (s *Store) groupCount(ctx context.Context, q records.AggregateQuery, where 
 func (s *Store) streamFold(ctx context.Context, q records.AggregateQuery, where string, args []any,
 	folder *records.Folder) error {
 	col := "''"
-	if q.Field != "" {
+	decode := q.Field != "" || q.By != ""
+	if decode {
 		col = "doc"
 	}
 	rows, err := s.db.Query(ctx, `SELECT id, owner, ts, `+col+` FROM records WHERE `+where, args...)
@@ -158,7 +170,7 @@ func (s *Store) streamFold(ctx context.Context, q records.AggregateQuery, where 
 			return scanErr
 		}
 		rec.TS = records.FromMicros(ts)
-		if q.Field != "" {
+		if decode {
 			if rec.Fields, err = records.DecodeFields([]byte(doc)); err != nil {
 				return err
 			}
