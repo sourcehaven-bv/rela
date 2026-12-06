@@ -82,6 +82,7 @@ func (s *Store) Tx(ctx context.Context, fn func(store.Store) error) error {
 		// observers are deliberately NOT carried — see txPending.
 		subscribers: make(map[int]chan store.Event),
 		txPending:   pending,
+		blobs:       s.blobs,
 	}
 	if err := fn(view); err != nil {
 		return err
