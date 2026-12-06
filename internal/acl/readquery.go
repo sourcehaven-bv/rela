@@ -33,13 +33,28 @@ type ReadQueryResult struct {
 	// The UNION across granting roles, not the intersection: grants are
 	// additive (DEC-RG878), so holding two roles reads what either allows.
 	Faces []entity.Face
+
+	everyRowFaces []entity.Face
 }
 
-// readQuery composes a ReadQueryResult. AllowAll when any effective
-// global role grants read on entityType; otherwise compose a
-// GraphQuery whose HasInbound predicate matches entities reachable
-// via the role-relations whose confers-role grants read on the type.
-// DenyAll when no role grants any kind of read.
+// ReadsEveryRow reports whether the principal reads every row of the type on
+// face, whatever edges the rows have: an AllowAll result covering face, or a
+// face a global role reads inside a Query that adds conferred faces
+// (BUG-SBHCMLD). Callers that need "a global grant covers this face" ask
+// this, not AllowAll.
+func (r ReadQueryResult) ReadsEveryRow(face entity.Face) bool {
+	if r.AllowAll {
+		return r.Faces == nil || slices.Contains(r.Faces, face)
+	}
+	return slices.Contains(r.everyRowFaces, face)
+}
+
+// readQuery composes a ReadQueryResult. AllowAll when a global role reads
+// every face of entityType, or reads some faces and no conferred role adds
+// one. When conferred roles add faces to a face-scoped global grant, see
+// globalFacesRead. Otherwise a GraphQuery matching entities reachable via
+// the role-relations whose conferred role reads the type. DenyAll when no
+// role grants any kind of read.
 func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryResult {
 	// A flow run is read through its subject. Only the engine names the
 	// type in a global read grant; everyone else gets the subject gate.
@@ -58,9 +73,9 @@ func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryRes
 
 	globals := r.Globals()
 	var (
-		anyGlobal bool
-		faceUnion []entity.Face
-		allFaces  bool
+		anyGlobal   bool
+		globalFaces []entity.Face
+		globalAll   bool
 	)
 	for _, a := range globals.Attributions {
 		role, ok := r.roleFor(a.Role)
@@ -75,18 +90,19 @@ func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryRes
 		anyGlobal = true
 		fs, all := roleReadFaces(role, entityType)
 		if all {
-			allFaces = true
+			globalAll = true
 		}
-		faceUnion = append(faceUnion, fs...)
+		globalFaces = append(globalFaces, fs...)
 	}
-	if anyGlobal {
-		if allFaces {
-			return ReadQueryResult{AllowAll: true}
-		}
-		return ReadQueryResult{AllowAll: true, Faces: dedupeFaces(faceUnion)}
+	if anyGlobal && globalAll {
+		return ReadQueryResult{AllowAll: true}
 	}
 
 	conferring, facesByRel, allByRel, faceUnion, allFaces := readConferring(r, entityType)
+	if anyGlobal {
+		return globalFacesRead(r, globals.Members, entityType, dedupeFaces(globalFaces),
+			conferring, facesByRel, allByRel, faceUnion, allFaces)
+	}
 	if len(conferring) == 0 {
 		return ReadQueryResult{DenyAll: true}
 	}
@@ -149,20 +165,78 @@ func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryRes
 	// Any narrows at least to the reachable set; the conformance suite pins
 	// that none does), and Faces stays the union for the AllowAll-shaped
 	// consumers that never see a query.
+	q.Any = conferredBranches(r, globals.Members, conferring, facesByRel, allByRel)
+	if allFaces {
+		return ReadQueryResult{Query: q}
+	}
+	return ReadQueryResult{Query: q, Faces: dedupeFaces(faceUnion)}
+}
+
+// conferredBranches returns one [store.GraphBranch] per conferring relation:
+// its edge from members, its own `when:` condition, and the faces its role
+// grants. A relation with no edge (an empty members set) gets no branch, so
+// the result fails closed rather than granting its faces on every row.
+func conferredBranches(r *Request,
+	members, conferring []string, facesByRel map[string][]entity.Face, allByRel map[string]bool,
+) []store.GraphBranch {
+	branches := make([]store.GraphBranch, 0, len(conferring))
 	for _, relType := range conferring {
-		// Members is non-empty here, checked above, so ok always holds.
-		edge, _ := conferredEdge(r.d.policy, globals.Members, []string{relType})
+		edge, ok := conferredEdge(r.d.policy, members, []string{relType})
+		if !ok {
+			continue
+		}
 		edge.EdgeProps, _ = r.conds.edge(relType)
 		br := store.GraphBranch{HasInbound: edge}
 		if !allByRel[relType] {
 			br.FaceIn = facesByRel[relType]
 		}
-		q.Any = append(q.Any, br)
+		branches = append(branches, br)
 	}
-	if allFaces {
-		return ReadQueryResult{Query: q}
+	return branches
+}
+
+// namedFacesOnSomeRow reports whether some row is readable only on named
+// faces: the type-level Faces, a global face grant, or a branch's FaceIn.
+func (r ReadQueryResult) namedFacesOnSomeRow() bool {
+	if len(r.Faces) > 0 || len(r.everyRowFaces) > 0 {
+		return true
 	}
-	return ReadQueryResult{Query: q, Faces: dedupeFaces(faceUnion)}
+	if r.Query == nil {
+		return false
+	}
+	return slices.ContainsFunc(r.Query.Any, func(b store.GraphBranch) bool { return len(b.FaceIn) > 0 })
+}
+
+// globalFacesRead composes the read when global roles read only globalFaces
+// of the type. Grants add up (DEC-RG878, BUG-SBHCMLD): a conferred role that
+// reads another face still grants it on the rows its edge reaches. The query
+// is a face-only branch for globalFaces OR one branch per conferring
+// relation. It stays the AllowAll shortcut when no conferred role adds a face.
+// The face-only branch cannot ride in a top-level HasInbound, so this path
+// relies on every backend honoring Any, which the store conformance pins.
+func globalFacesRead(r *Request, members []string,
+	entityType string, globalFaces []entity.Face, conferring []string, facesByRel map[string][]entity.Face,
+	allByRel map[string]bool, conferredFaces []entity.Face, conferredAll bool,
+) ReadQueryResult {
+	shortcut := ReadQueryResult{AllowAll: true, Faces: globalFaces}
+	addsFace := conferredAll || slices.ContainsFunc(conferredFaces, func(f entity.Face) bool {
+		return !slices.Contains(globalFaces, f)
+	})
+	if len(conferring) == 0 || !addsFace {
+		return shortcut
+	}
+	if _, ok := conferredEdge(r.d.policy, members, conferring); !ok {
+		return shortcut
+	}
+	q := &store.GraphQuery{EntityType: entityType, SkipUnreadable: true}
+	q.Any = append([]store.GraphBranch{{FaceIn: globalFaces}},
+		conferredBranches(r, members, conferring, facesByRel, allByRel)...)
+	if conferredAll {
+		return ReadQueryResult{Query: q, everyRowFaces: globalFaces}
+	}
+	return ReadQueryResult{
+		Query: q, Faces: dedupeFaces(append(slices.Clone(globalFaces), conferredFaces...)), everyRowFaces: globalFaces,
+	}
 }
 
 // readConferring returns the role relations whose conferred role reads
