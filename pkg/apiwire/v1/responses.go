@@ -520,6 +520,10 @@ type ListMeta struct {
 	// GroupsTruncated says more groups matched than a grouped read returns;
 	// Total then leaves out the rows of the groups it does not return.
 	GroupsTruncated bool `json:"groups_truncated,omitempty"`
+	// GroupsPartial says that the group property of a grouped search count
+	// was hidden from the principal on some rows. Those rows count in Total
+	// but in no group.
+	GroupsPartial bool `json:"groups_partial,omitempty"`
 }
 
 // ListGroup is one group of a grouped list read. Key maps each `group_by`
