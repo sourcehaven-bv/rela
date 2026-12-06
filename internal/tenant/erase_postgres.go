@@ -97,7 +97,9 @@ func (p pinnedConn) Close() error {
 }
 
 // dropSchema drops schema and everything in it, holding the tenant's lock
-// exclusively. It reports whether the schema existed.
+// exclusively. Under that lock it first deletes the schema's attachment
+// objects, when objects is not nil, so a failure there leaves the schema for
+// a rerun. It reports whether the schema existed and how many objects went.
 //
 // The connection uses the tenant's own DSN, so it reaches the database the
 // tenant lives in, whatever cluster that is. The name is quoted as an
@@ -110,48 +112,101 @@ func (p pinnedConn) Close() error {
 // queries resolve in `public`. So the drop is refused while `public` holds
 // any table: then such a server gets errors, never rows from another
 // schema.
-func dropSchema(ctx context.Context, dsn, schema string) (bool, error) {
+func dropSchema(
+	ctx context.Context, dsn, schema string, objects ObjectEraser,
+) (dropped bool, deleted int, err error) {
 	ctx, cancel := context.WithTimeout(ctx, eraseTimeout)
 	defer cancel()
 	conn, err := pgstore.ConnectDirect(ctx, dsn)
 	if err != nil {
 		// pgx redacts the password in connect errors.
-		return false, fmt.Errorf("connect: %w", err)
+		return false, 0, fmt.Errorf("connect: %w", err)
 	}
 	defer closeReleasing(ctx, conn)
 
 	var locked bool
-	if err := conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1, hashtext($2))",
+	if err = conn.QueryRow(ctx, "SELECT pg_try_advisory_lock($1, hashtext($2))",
 		tenantLockClass, schema).Scan(&locked); err != nil {
-		return false, fmt.Errorf("lock: %w", err)
+		return false, 0, fmt.Errorf("lock: %w", err)
 	}
 	if !locked {
-		return false, ErrTenantInUse
+		return false, 0, ErrTenantInUse
 	}
 	var publicTables bool
-	if err := conn.QueryRow(ctx, `SELECT EXISTS (
+	if err = conn.QueryRow(ctx, `SELECT EXISTS (
 		SELECT 1 FROM pg_class c JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE n.nspname = 'public' AND c.relkind IN ('r', 'p', 'v', 'm', 'f'))`).Scan(&publicTables); err != nil {
-		return false, fmt.Errorf("check public: %w", err)
+		return false, 0, fmt.Errorf("check public: %w", err)
 	}
 	if publicTables {
-		return false, ErrPublicHasTables
+		return false, 0, ErrPublicHasTables
+	}
+	deleted, err = eraseObjects(ctx, conn, objects, schema)
+	if err != nil {
+		return false, deleted, err
 	}
 	var exists bool
-	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)",
+	if err = conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM pg_namespace WHERE nspname = $1)",
 		schema).Scan(&exists); err != nil {
-		return false, fmt.Errorf("look up schema: %w", err)
+		return false, deleted, fmt.Errorf("look up schema: %w", err)
 	}
 	if !exists {
-		return false, nil
+		return false, deleted, nil
 	}
-	if _, err := conn.Exec(ctx, "SET lock_timeout = '"+eraseLockTimeout+"'"); err != nil {
-		return false, fmt.Errorf("set lock_timeout: %w", err)
+	if objects == nil {
+		err = refuseUnerasedObjects(ctx, conn, schema)
+		if err != nil {
+			return false, deleted, err
+		}
 	}
-	if _, err := conn.Exec(ctx, "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE"); err != nil {
-		return false, fmt.Errorf("drop schema: %w", err)
+	if _, err = conn.Exec(ctx, "SET lock_timeout = '"+eraseLockTimeout+"'"); err != nil {
+		return false, deleted, fmt.Errorf("set lock_timeout: %w", err)
 	}
-	return true, nil
+	if _, err = conn.Exec(ctx, "DROP SCHEMA "+pgx.Identifier{schema}.Sanitize()+" CASCADE"); err != nil {
+		return false, deleted, fmt.Errorf("drop schema: %w", err)
+	}
+	return true, deleted, nil
+}
+
+// refuseUnerasedObjects returns [ErrObjectStorageNeeded] when schema's
+// attachment rows name objects. Dropping the schema then would leave those
+// objects where no garbage collection can find them.
+func refuseUnerasedObjects(ctx context.Context, conn *pgx.Conn, schema string) error {
+	var hasColumn bool
+	if err := conn.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM information_schema.columns
+		WHERE table_schema = $1 AND table_name = 'attachments' AND column_name = 'object_sha256')`,
+		schema).Scan(&hasColumn); err != nil {
+		return fmt.Errorf("check attachment objects: %w", err)
+	}
+	if !hasColumn {
+		return nil
+	}
+	var used bool
+	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+pgx.Identifier{schema, "attachments"}.Sanitize()+
+		" WHERE object_sha256 IS NOT NULL)").Scan(&used); err != nil {
+		return fmt.Errorf("check attachment objects: %w", err)
+	}
+	if used {
+		return ErrObjectStorageNeeded
+	}
+	return nil
+}
+
+// eraseObjects runs objects for schema, when there is object storage and
+// the schema has an object scope.
+func eraseObjects(ctx context.Context, conn *pgx.Conn, objects ObjectEraser, schema string) (int, error) {
+	if objects == nil {
+		return 0, nil
+	}
+	scopeID, err := pgstore.ObjectScopeID(ctx, conn, schema)
+	if err != nil || scopeID == "" {
+		return 0, err
+	}
+	n, err := objects(ctx, scopeID, schema)
+	if err != nil {
+		return n, fmt.Errorf("delete attachment objects: %w", err)
+	}
+	return n, nil
 }
 
 // ErrLooksLikeTenantDatabase reports a database command run outside tenant
