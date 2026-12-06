@@ -46,6 +46,7 @@ const (
 	liveWindow         = 500 * time.Millisecond // round clock: changes within one tick share a round
 	liveReplayTimeout  = 5 * time.Second
 	liveParallel       = 4                // replays in flight at once, rounds and PUT baselines together
+	liveWatchParallel  = 4                // Host.Watch loopback reads in flight at once, across every watch
 	liveRoundCap       = 256              // replays per round; the rest fall back to refetch
 	liveRoundBudget    = 10 * time.Second // no replay starts later in a round; the rest fall back
 	liveMaxPerConn     = 16
@@ -71,6 +72,11 @@ type liveHub struct {
 	meta   func() *metamodel.Metamodel
 	window time.Duration // liveWindow; tests shorten it before start
 	slots  chan struct{} // cap liveParallel: one per replay in flight
+	// watchRounds bounds the loopback reads of Host.Watch rounds in flight
+	// across every watch ([watchSlotsKey]): those reads are neither shared
+	// between watches nor paced by the transport, so many watches of the one
+	// anonymous identity would otherwise turn one write into that many reads.
+	watchRounds chan struct{}
 
 	noReplay sync.Once // logs a round that finds no replay handler, once
 
@@ -149,7 +155,9 @@ type liveHub struct {
 func newLiveHub(meta func() *metamodel.Metamodel) *liveHub {
 	return &liveHub{
 		meta: meta, window: liveWindow, slots: make(chan struct{}, liveParallel),
-		conns: make(map[string]*liveConn), byFP: make(map[string]map[*liveConn]struct{}), kick: make(chan struct{}, 1),
+		watchRounds: make(chan struct{}, liveWatchParallel),
+		conns:       make(map[string]*liveConn), byFP: make(map[string]map[*liveConn]struct{}),
+		kick:         make(chan struct{}, 1),
 		reconfigured: make(chan struct{}, 1), presence: presence.New(), now: time.Now,
 		inboxGrid: LiveInboxGrid, roundCap: liveRoundCap, roundBudget: liveRoundBudget,
 	}
