@@ -1,4 +1,7 @@
-package markdown
+// Package mdformat is rela's canonical markdown formatter. Its output is part
+// of the content hash in pkg/viewhash, so a peer that hashes rows must format
+// bodies with exactly this code.
+package mdformat
 
 import (
 	"bytes"

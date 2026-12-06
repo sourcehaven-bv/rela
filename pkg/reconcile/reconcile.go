@@ -1,11 +1,12 @@
-// Package reconcile defines the element that rela-to-rela sync reconciles,
+// Package reconcile is the public part of rela's reconciliation protocol: it
+// defines the element that rela-to-rela sync reconciles,
 // and the additive fingerprints that let two instances compare whole ranges
 // of elements at once (FEAT-CMVZQFI, RES-G8CYB1R).
 //
 // # Element
 //
 // An [Element] is one row as one reader sees it: a [Kind], an address and a
-// view hash. The view hash is the [canonical.Digest] of the reader's view of
+// view hash. The view hash is the [viewhash.Digest] of the reader's view of
 // the row, built from a visibility-redacted row.
 //
 // Three rules bind the code that lists elements or sums them. This package
@@ -71,8 +72,7 @@ import (
 	"fmt"
 	"math/bits"
 
-	"github.com/Sourcehaven-BV/rela/internal/canonical"
-	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/pkg/viewhash"
 )
 
 // Kind says whether an element is an entity or a relation. The zero Kind is
@@ -97,8 +97,7 @@ func ParseKind(b byte) (Kind, error) {
 	}
 }
 
-// Element is one row as one reader sees it. Build one with [EntityElement] or
-// [RelationElement]. A client that receives (kind, address, hash) from a
+// Element is one row as one reader sees it. A client that receives (kind, address, hash) from a
 // peer may fill the fields directly, with the kind from [ParseKind].
 type Element struct {
 	Kind Kind
@@ -106,34 +105,16 @@ type Element struct {
 	// relation key "from--type--to" or "from@face--type--to" for a relation.
 	Address string
 	// Hash is the view hash: the canonical digest of the reader's view.
-	Hash canonical.Digest
+	Hash viewhash.Digest
 }
 
-// EntityElement returns the element for view, the entity as the reader sees
-// it. Hidden values must already be gone from view.
-func EntityElement(view entity.Entity) Element {
-	return Element{
-		Kind:    KindEntity,
-		Address: EntityAddress(view.Type, view.Ref()),
-		Hash:    canonical.SumEntity(view),
+// EntityAddress returns the address of an entity row of type typeName:
+// "type/id", or "type/id@face" when face is not empty.
+func EntityAddress(typeName, id, face string) string {
+	if face == "" {
+		return typeName + "/" + id
 	}
-}
-
-// RelationElement returns the element for view, the relation as the reader
-// sees it. Hidden values must already be gone from view, and both endpoints
-// must be readable and in scope.
-func RelationElement(view entity.Relation) Element {
-	return Element{
-		Kind:    KindRelation,
-		Address: view.Identity().String(),
-		Hash:    canonical.SumRelation(view),
-	}
-}
-
-// EntityAddress returns the address of the entity face row ref of type
-// typeName: "type/id", or "type/id@face" for a non-implicit face.
-func EntityAddress(typeName string, ref entity.Ref) string {
-	return typeName + "/" + ref.String()
+	return typeName + "/" + id + "@" + face
 }
 
 // fingerprintDomain separates element fingerprints from every other SHA-256
@@ -282,4 +263,26 @@ func (r Range) Remove(e Element) Range {
 // Merge returns the range of the union of two disjoint ranges.
 func (r Range) Merge(o Range) Range {
 	return Range{Count: r.Count + o.Count, Sum: r.Sum.Add(o.Sum)}
+}
+
+// Columns is an element in the form a database store keeps it on the row
+// (TKT-1G2XR1R): the hex content hash and the four fingerprint limbs, most
+// significant first. The limbs are int64 because SQL has no unsigned
+// integer; each is below 2^32. The address is not stored: it is a function
+// of the row's key columns.
+//
+// The stored hash covers the whole row, hidden fields included. The package
+// rules on stored hashes apply to any reader of these columns.
+type Columns struct {
+	Hash  string
+	Limbs [4]int64
+}
+
+// Columns returns e in stored form.
+func (e Element) Columns() Columns {
+	c := Columns{Hash: e.Hash.String()}
+	for i, l := range e.Fingerprint().Limbs() {
+		c.Limbs[i] = int64(l)
+	}
+	return c
 }

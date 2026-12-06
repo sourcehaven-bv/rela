@@ -11,8 +11,8 @@ import (
 	"sync/atomic"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"gopkg.in/yaml.v3"
 

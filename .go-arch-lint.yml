@@ -248,12 +248,18 @@ components:
   markdown:         { in: internal/markdown }
   canonical:        { in: internal/canonical }
   reconcile:        { in: internal/reconcile }
+  # The public reconciliation protocol: a peer outside this module (the mail
+  # bridge, RES-WDDSZRT) must hash and fingerprint rows exactly as rela does.
+  # Leaves over plain values; the entity-typed wrappers stay internal.
+  mdformat:         { in: pkg/mdformat }
+  viewhash:         { in: pkg/viewhash }
+  reconcilePub:     { in: pkg/reconcile }
   reconclient:      { in: internal/reconclient }
   reconclientHTTP:  { in: internal/reconclient/httpremote }
   # The wire format of POST /api/v1/_reconcile, shared by the handler in
   # httpapi and the client. A leaf with no deps entry, so a client needs
   # only the reconcile protocol and not the data-entry API contract.
-  reconwire:        { in: internal/reconwire }
+  reconwire:        { in: pkg/reconwire }
   frontmatter:      { in: internal/frontmatter }
   filter:           { in: internal/filter }
   queryplan:        { in: internal/queryplan }
@@ -2126,18 +2132,29 @@ deps:
   markdown:
     mayDependOn:
       - frontmatter
+      - mdformat
     canUse:
       - goldmark
+  mdformat:
+    canUse:
+      - goldmark
+  viewhash:
+    mayDependOn:
+      - mdformat
+  reconcilePub:
+    mayDependOn:
+      - viewhash
   canonical:
     mayDependOn:
       - entity
-      - markdown
+      - viewhash
   # The reconciliation element and its additive fingerprints (FEAT-CMVZQFI).
   # A leaf: no store, no HTTP, so every backend and the sync client can use it.
   reconcile:
     mayDependOn:
       - entity
       - canonical
+      - reconcilePub
   # The reconcile client (TKT-0Y566OJ): compares the local gated element
   # read with a remote's answers. Transport-free; the HTTP remote is its own
   # component so the algorithm can run over any Remote.

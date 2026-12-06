@@ -15,8 +15,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"github.com/alecthomas/kong"
 	"github.com/stretchr/testify/require"
