@@ -1398,15 +1398,15 @@ func handleV1AnchoredDocument(a *App, w http.ResponseWriter, r *http.Request, do
 
 	returnPath := isSafeReturnPath(r.URL.Query().Get("return_to"))
 
+	markdown, ok := documentWantsMarkdown(w, r)
+	if !ok {
+		return
+	}
+
 	if !forceRefresh && renderCfg.Script == "" {
-		result := a.documents.GetCached(r.Context(), resolved.entryID)
-		if result != nil {
-			html := RewriteDocumentLinks(result.HTML, returnPath, nil)
-			writeV1JSON(w, http.StatusOK, v1.DocumentResponse{
-				HTML:      html,
-				Cached:    true,
-				EntityIDs: extractEntityIDs(result.Entities),
-			})
+		result := a.documents.GetCached(r.Context(), resolved.entryID, renderCfg.ConfigID)
+		if result != nil && (!markdown || result.Markdown != "") {
+			writeV1JSON(w, http.StatusOK, documentResponse(result, markdown, returnPath, true))
 			return
 		}
 	}
@@ -1426,12 +1426,33 @@ func handleV1AnchoredDocument(a *App, w http.ResponseWriter, r *http.Request, do
 		return
 	}
 
-	html := RewriteDocumentLinks(result.HTML, returnPath, nil)
-	writeV1JSON(w, http.StatusOK, v1.DocumentResponse{
-		HTML:      html,
-		Cached:    false,
-		EntityIDs: extractEntityIDs(result.Entities),
-	})
+	writeV1JSON(w, http.StatusOK, documentResponse(result, markdown, returnPath, false))
+}
+
+// documentWantsMarkdown reads the `format` parameter of a document read:
+// empty or "html" for HTML, "markdown" for the composed Markdown. Any other
+// value answers 400 and ok is false.
+func documentWantsMarkdown(w http.ResponseWriter, r *http.Request) (markdown, ok bool) {
+	switch r.URL.Query().Get("format") {
+	case "", "html":
+		return false, true
+	case "markdown":
+		return true, true
+	}
+	writeV1Error(w, r, http.StatusBadRequest, "invalid_format", "format must be html or markdown", "")
+	return false, false
+}
+
+// documentResponse is the wire form of a rendered anchored document: its
+// HTML with links rewritten for returnPath, or its Markdown as rendered.
+func documentResponse(result *DocumentResult, markdown bool, returnPath string, cached bool) v1.DocumentResponse {
+	out := v1.DocumentResponse{Cached: cached, EntityIDs: extractEntityIDs(result.Entities)}
+	if markdown {
+		out.Markdown = result.Markdown
+		return out
+	}
+	out.HTML = RewriteDocumentLinks(result.HTML, returnPath, nil)
+	return out
 }
 
 // extractEntityIDs extracts IDs from a slice of entities.

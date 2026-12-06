@@ -17,6 +17,8 @@ plural, so the type `task` lives at `/api/v1/tasks`.
 | `DELETE /api/v1/{plural}/{id}` | Delete an entity (answers 204) |
 | `GET /api/v1/_search?q=...` | Full-text and structured search across types |
 | `GET /api/v1/_schema` | The schema as JSON |
+| `GET /api/v1/_analyze` | The validation report, as far as you may read it |
+| `GET /api/v1/_documents/{name}[/{id}]` | A rendered document; `format=markdown` answers its Markdown |
 | `GET /api/v1/_openapi.json` | An OpenAPI description of the project's API |
 | `GET /api/v1/_me` | Who the server thinks you are |
 | `GET /api/v1/_events` | Server-sent events for live changes |
@@ -319,6 +321,26 @@ permission. Under `as_of` every `_actions` verb is
 | 501 | `as_of_backend_unsupported` | The backend keeps no version history. |
 
 The guide `docs/point-in-time-reads.md` covers the behaviour in full.
+
+## Analysis (`_analyze`)
+
+`GET /api/v1/_analyze` runs the validation checks over every entity you may
+read. A run is kept per reader and per state of the project, so a repeated
+read is fast, and requests from one reader that arrive at once share one
+run. A change is reflected once the server has seen it, and at the latest
+after one minute; a config reload or a restart with a new ACL policy starts
+a new run. A read of a past
+instant (`as_of`) always runs. A run is never shared between readers,
+because its issues show only what that reader may read.
+
+## Documents as Markdown
+
+`GET /api/v1/_documents/{name}` and `GET /api/v1/_documents/{name}/{id}`
+answer the rendered HTML in `html`. With `format=markdown`, `markdown` is set
+and `html` is empty: the Markdown the renderer composed, before it
+became HTML. Its links are as the renderer wrote them; `return_to` applies to
+HTML only. Any other `format` is a `400 invalid_format`. Neither form is
+sanitized: the Markdown may hold raw HTML, so sanitize what you render.
 
 ## Relation context on collection reads
 

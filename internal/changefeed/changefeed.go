@@ -49,9 +49,12 @@ type Bus struct {
 	subs    map[*Subscription]struct{}
 	started bool
 	closed  bool
-	stop    chan struct{} // closed by Close; ends the pump
-	done    chan struct{} // closed when the pump returns
-	cancel  func()        // cancels the store subscription
+	// pumpEnded is set when the pump returns, also when the source closed
+	// its channel, so Head stops reporting a frozen count as live.
+	pumpEnded bool
+	stop      chan struct{} // closed by Close; ends the pump
+	done      chan struct{} // closed when the pump returns
+	cancel    func()        // cancels the store subscription
 }
 
 // New returns a Bus with a fresh token key. It fails only when the system
@@ -117,7 +120,12 @@ func (b *Bus) Close() {
 }
 
 func (b *Bus) pump(events <-chan store.Event) {
-	defer close(b.done)
+	defer func() {
+		b.mu.Lock()
+		b.pumpEnded = true
+		b.mu.Unlock()
+		close(b.done)
+	}()
 	for {
 		select {
 		case ev, ok := <-events:
@@ -153,6 +161,17 @@ func (b *Bus) publish(ev store.Event) {
 	for s := range b.subs {
 		s.poke()
 	}
+}
+
+// Head returns the sequence number of the last counted change, and whether
+// the Bus is counting: started, not closed, and its source still open. A cache keyed on the number
+// sees a new key after each counted change. The count trails a write by the
+// time the pump takes to read its event, and the store drops events when the
+// Bus falls a full buffer behind, so such a cache also needs a time bound.
+func (b *Bus) Head() (seq uint64, counting bool) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.head, b.started && !b.closed && !b.pumpEnded
 }
 
 // Subscribe returns a subscription positioned at token. An empty token starts
