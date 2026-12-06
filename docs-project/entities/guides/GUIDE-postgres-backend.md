@@ -267,10 +267,21 @@ from before this feature reads an attachment in the bucket as an empty file.
 ### How the bytes are stored
 
 Each object is named after the SHA-256 of its bytes:
-`<prefix>/<schema>/sha256/<hash>`. Equal files in one schema share one
-object, and each tenant schema has its own key space. On every read rela
-checks the bytes against the hash the database recorded, and refuses to
-serve a file that does not match.
+`<prefix>/<scope id>/<schema>/sha256/<hash>`. The scope id is a random UUID
+that each schema gets when it is migrated. Equal files in one schema share
+one object, and each tenant schema has its own key space. On every read
+rela checks the bytes against the hash the database recorded, and refuses
+to serve a file that does not match.
+
+Give every database its own bucket, or at least its own `RELA_S3_PREFIX`.
+The scope id keeps two databases apart when they share both: garbage
+collection lists and deletes only the keys under its own scope id. A copy
+of a database, such as a staging database restored from a production dump,
+keeps the scope id of the original. Such a copy must never use the
+original's bucket and prefix: its garbage collection would delete the
+original's newer attachments, which the copy has no rows for. Copy the
+objects to the copy's own bucket or prefix, or run
+`rela db blobs migrate --to db` on the original before you take the dump.
 
 Deleting an entity or replacing a file removes only the database row. The
 object stays until garbage collection removes it. Every server runs

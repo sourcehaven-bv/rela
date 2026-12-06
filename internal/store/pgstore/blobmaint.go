@@ -100,12 +100,12 @@ func (m *BlobMaintenance) MoveToObjects(ctx context.Context, progress BlobProgre
 	if m.blobs == nil {
 		return res, ErrObjectStorageNotConfigured
 	}
-	schema, err := blobSchema(ctx, m.db)
+	scope, err := blobScope(ctx, m.db)
 	if err != nil {
 		return res, err
 	}
 	err = m.eachRow(ctx, `bytes IS NOT NULL`, func(k attachmentKey) error {
-		moved, n, rowErr := m.rowToObject(ctx, schema, k)
+		moved, n, rowErr := m.rowToObject(ctx, scope, k)
 		if rowErr != nil {
 			return rowErr
 		}
@@ -119,7 +119,7 @@ func (m *BlobMaintenance) MoveToObjects(ctx context.Context, progress BlobProgre
 }
 
 func (m *BlobMaintenance) rowToObject(
-	ctx context.Context, schema string, k attachmentKey,
+	ctx context.Context, scope objectScope, k attachmentKey,
 ) (moved bool, size int64, err error) {
 	var data []byte
 	err = m.db.QueryRow(ctx, `SELECT bytes FROM attachments
@@ -132,7 +132,7 @@ func (m *BlobMaintenance) rowToObject(
 		return false, 0, err
 	}
 	sum := store.HashAttachment(data)
-	key := objectKey(schema, sum)
+	key := scope.key(sum)
 	err = ensureObject(ctx, m.blobs, key, data)
 	if err != nil {
 		return false, 0, fmt.Errorf("pgstore: upload %s/%s/%s: %w", k.entityID, k.property, k.fileName, err)
@@ -142,7 +142,7 @@ func (m *BlobMaintenance) rowToObject(
 		return false, 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	err = lockObject(ctx, tx, schema, sum, true)
+	err = lockObject(ctx, tx, scope.schema, sum, true)
 	if err != nil {
 		return false, 0, err
 	}
@@ -280,11 +280,11 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, dryRun bool) (Blob
 	if m.blobs == nil {
 		return res, ErrObjectStorageNotConfigured
 	}
-	schema, err := blobSchema(ctx, m.db)
+	scope, err := blobScope(ctx, m.db)
 	if err != nil {
 		return res, err
 	}
-	prefix := objectPrefix(schema)
+	prefix := scope.prefix()
 	var sums []string
 	for key, err := range m.blobs.List(ctx, prefix) {
 		if err != nil {
@@ -299,7 +299,7 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, dryRun bool) (Blob
 		sums = append(sums, sum)
 	}
 	for _, sum := range sums {
-		deleted, err := m.collectOne(ctx, schema, sum, dryRun)
+		deleted, err := m.collectOne(ctx, scope, sum, dryRun)
 		if err != nil {
 			return res, err
 		}
@@ -310,13 +310,13 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, dryRun bool) (Blob
 	return res, nil
 }
 
-func (m *BlobMaintenance) collectOne(ctx context.Context, schema, sum string, dryRun bool) (bool, error) {
+func (m *BlobMaintenance) collectOne(ctx context.Context, scope objectScope, sum string, dryRun bool) (bool, error) {
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
 		return false, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	if err := lockObject(ctx, tx, schema, sum, false); err != nil {
+	if err := lockObject(ctx, tx, scope.schema, sum, false); err != nil {
 		return false, err
 	}
 	var used bool
@@ -330,21 +330,43 @@ func (m *BlobMaintenance) collectOne(ctx context.Context, schema, sum string, dr
 	if !dryRun {
 		dctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
 		defer cancel()
-		if err := m.blobs.Delete(dctx, objectKey(schema, sum)); err != nil {
+		if err := m.blobs.Delete(dctx, scope.key(sum)); err != nil {
 			return false, fmt.Errorf("pgstore: delete object: %w", err)
 		}
 	}
 	return true, tx.Commit(ctx)
 }
 
-// EraseSchemaObjects deletes every object under schema's prefix, referenced
-// or not. Tenant erasure calls it while it holds the tenant lock, before it
-// drops the schema; it is safe to repeat.
-func EraseSchemaObjects(ctx context.Context, blobs BlobCollector, schema string) (int, error) {
+// ObjectScopeID returns schema's scope id, the first segment of its object
+// keys, read through db. It is empty when the schema has no scope table and
+// so no objects.
+func ObjectScopeID(ctx context.Context, db DBTX, schema string) (string, error) {
+	if !schemaKeySafe.MatchString(schema) {
+		return "", fmt.Errorf("pgstore: schema %q cannot name object keys", schema)
+	}
+	var hasScope bool
+	if err := db.QueryRow(ctx, `SELECT to_regclass($1) IS NOT NULL`,
+		pgx.Identifier{schema, "attachment_object_scope"}.Sanitize()).Scan(&hasScope); err != nil {
+		return "", fmt.Errorf("pgstore: look up object scope: %w", err)
+	}
+	if !hasScope {
+		return "", nil
+	}
+	scope, err := schemaScope(ctx, db, schema)
+	return scope.id, err
+}
+
+// EraseSchemaObjects deletes every object under the prefix of schema in
+// scope scopeID, referenced or not. Tenant erasure calls it while it holds
+// the tenant lock, before it drops the schema; it is safe to repeat.
+func EraseSchemaObjects(ctx context.Context, blobs BlobCollector, scopeID, schema string) (int, error) {
 	if !schemaKeySafe.MatchString(schema) {
 		return 0, fmt.Errorf("pgstore: schema %q cannot name object keys", schema)
 	}
-	prefix := objectPrefix(schema)
+	if !scopeIDSafe.MatchString(scopeID) {
+		return 0, fmt.Errorf("pgstore: %q is not an object scope id", scopeID)
+	}
+	prefix := scopeID + "/" + schema + "/"
 	var keys []string
 	for key, err := range blobs.List(ctx, prefix) {
 		if err != nil {

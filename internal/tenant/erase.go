@@ -49,8 +49,9 @@ type Erasure struct {
 }
 
 // ObjectEraser deletes every object a tenant schema owns in object storage
-// and returns how many it deleted. It must be safe to repeat.
-type ObjectEraser func(ctx context.Context, schema string) (int, error)
+// and returns how many it deleted. scopeID is the schema's object scope id,
+// read before the drop. It must be safe to repeat.
+type ObjectEraser func(ctx context.Context, scopeID, schema string) (int, error)
 
 // Erase removes all of one tenant's data (TKT-TNERAS): its schema, dropped
 // with everything in it, and its audit directory under auditRoot.

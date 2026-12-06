@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/jackc/pgx/v5"
+
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -307,17 +309,31 @@ func TestErase_AttachmentObjects(t *testing.T) {
 		t.Fatal("the schema was dropped although its objects could not be erased")
 	}
 
-	var erasedSchema string
-	eraser := func(_ context.Context, s string) (int, error) {
-		erasedSchema = s
+	scopeID, err := pgstore.ObjectScopeID(ctx, mustConnect(t, dsn), schema)
+	if err != nil || scopeID == "" {
+		t.Fatalf("ObjectScopeID = %q, %v", scopeID, err)
+	}
+	var erasedSchema, erasedScope string
+	eraser := func(_ context.Context, id, s string) (int, error) {
+		erasedScope, erasedSchema = id, s
 		return 3, nil
 	}
 	res, err = tenant.Erase(ctx, tn, t.TempDir(), eraser)
 	if err != nil {
 		t.Fatalf("Erase with object storage: %v", err)
 	}
-	if erasedSchema != schema || res.ObjectsDeleted != 3 || !res.SchemaDropped {
+	if erasedSchema != schema || erasedScope != scopeID || res.ObjectsDeleted != 3 || !res.SchemaDropped {
 		t.Errorf("Erase = %+v, eraser saw %q; want 3 objects of %q deleted and the schema dropped",
 			res, erasedSchema, schema)
 	}
+}
+
+func mustConnect(t *testing.T, dsn string) *pgx.Conn {
+	t.Helper()
+	conn, err := pgstore.ConnectDirect(t.Context(), dsn)
+	if err != nil {
+		t.Fatalf("connect: %v", err)
+	}
+	t.Cleanup(func() { _ = conn.Close(context.Background()) })
+	return conn
 }

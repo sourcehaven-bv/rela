@@ -63,12 +63,12 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 // attach uploads data, then records the row under the shared object lock,
 // checking the object is still there before the commit.
 func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, fileName string, data []byte) error {
-	schema, err := b.schemaFor(ctx, db)
+	scope, err := b.scopeFor(ctx, db)
 	if err != nil {
 		return err
 	}
 	sum := store.HashAttachment(data)
-	key := objectKey(schema, sum)
+	key := scope.key(sum)
 	err = b.store.Put(ctx, key, data)
 	if err != nil {
 		return fmt.Errorf("pgstore: store attachment object: %w", err)
@@ -79,7 +79,7 @@ func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, f
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	err = lockObject(ctx, tx, schema, sum, true)
+	err = lockObject(ctx, tx, scope.schema, sum, true)
 	if err != nil {
 		return err
 	}

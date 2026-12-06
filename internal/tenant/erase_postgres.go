@@ -141,7 +141,7 @@ func dropSchema(
 	if publicTables {
 		return false, 0, ErrPublicHasTables
 	}
-	deleted, err = eraseObjects(ctx, objects, schema)
+	deleted, err = eraseObjects(ctx, conn, objects, schema)
 	if err != nil {
 		return false, deleted, err
 	}
@@ -192,12 +192,17 @@ func refuseUnerasedObjects(ctx context.Context, conn *pgx.Conn, schema string) e
 	return nil
 }
 
-// eraseObjects runs objects for schema, when there is object storage.
-func eraseObjects(ctx context.Context, objects ObjectEraser, schema string) (int, error) {
+// eraseObjects runs objects for schema, when there is object storage and
+// the schema has an object scope.
+func eraseObjects(ctx context.Context, conn *pgx.Conn, objects ObjectEraser, schema string) (int, error) {
 	if objects == nil {
 		return 0, nil
 	}
-	n, err := objects(ctx, schema)
+	scopeID, err := pgstore.ObjectScopeID(ctx, conn, schema)
+	if err != nil || scopeID == "" {
+		return 0, err
+	}
+	n, err := objects(ctx, scopeID, schema)
 	if err != nil {
 		return n, fmt.Errorf("delete attachment objects: %w", err)
 	}

@@ -121,6 +121,16 @@ func currentSchema(t *testing.T, pool *pgxpool.Pool) string {
 	return schema
 }
 
+// scopePrefix returns the object key prefix of the pool's schema.
+func scopePrefix(t *testing.T, pool *pgxpool.Pool) string {
+	t.Helper()
+	schema := currentSchema(t, pool)
+	id, err := pgstore.ObjectScopeID(t.Context(), pool, schema)
+	require.NoError(t, err)
+	require.NotEmpty(t, id)
+	return id + "/" + schema + "/sha256/"
+}
+
 func readAll(t *testing.T, s store.Store, id, name string) []byte {
 	t.Helper()
 	rc, err := s.ReadFamilyAttachment(t.Context(), id, "file", name)
@@ -153,7 +163,7 @@ func TestObjectStorageRoundTrip(t *testing.T) {
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-2", "file", "b.txt", bytes.NewReader(payload)))
 
 	sum := store.HashAttachment(payload)
-	require.Equal(t, []string{currentSchema(t, pool) + "/sha256/" + sum}, blobs.keys(),
+	require.Equal(t, []string{scopePrefix(t, pool) + sum}, blobs.keys(),
 		"equal bytes in one schema share one object")
 
 	var inRow int
@@ -282,15 +292,19 @@ func TestCollectGarbageKeepsReferencedAndForeignObjects(t *testing.T) {
 	pool := newScopedPool(t)
 	blobs := newFakeBlobs()
 	s := blobStoreOn(t, pool, blobs)
-	schema := currentSchema(t, pool)
+	prefix := scopePrefix(t, pool)
+	scopeID, rest, _ := strings.Cut(prefix, "/")
+	schema, _, _ := strings.Cut(rest, "/")
 	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "keep.txt", strings.NewReader("keep")))
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "drop.txt", strings.NewReader("drop")))
 	require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", "drop.txt"))
 
-	otherTenant := schema + "x/sha256/" + store.HashAttachment([]byte("other"))
-	foreign := schema + "/sha256/not-a-hash"
+	otherTenant := scopeID + "/" + schema + "x/sha256/" + store.HashAttachment([]byte("other"))
+	otherDatabase := otherScope + "/" + schema + "/sha256/" + store.HashAttachment([]byte("other"))
+	foreign := prefix + "not-a-hash"
 	blobs.set(otherTenant, []byte("other"))
+	blobs.set(otherDatabase, []byte("other"))
 	blobs.set(foreign, []byte("?"))
 
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
@@ -298,30 +312,42 @@ func TestCollectGarbageKeepsReferencedAndForeignObjects(t *testing.T) {
 	dry, err := m.CollectGarbage(ctx, true)
 	require.NoError(t, err)
 	require.Equal(t, 1, dry.Deleted)
-	require.Len(t, blobs.keys(), 4, "a dry run deletes nothing")
+	require.Len(t, blobs.keys(), 5, "a dry run deletes nothing")
 
 	res, err := m.CollectGarbage(ctx, false)
 	require.NoError(t, err)
 	require.Equal(t, pgstore.BlobGCResult{Scanned: 3, Deleted: 1, Foreign: 1}, res)
 	require.ElementsMatch(t, []string{
-		schema + "/sha256/" + store.HashAttachment([]byte("keep")), otherTenant, foreign,
-	}, blobs.keys())
+		prefix + store.HashAttachment([]byte("keep")), otherTenant, otherDatabase, foreign,
+	}, blobs.keys(), "another schema's and another database's objects are never collected")
 	require.Equal(t, []byte("keep"), readAll(t, s, "E-1", "keep.txt"))
 }
+
+// otherScope is the scope id of another database sharing the bucket.
+const otherScope = "00000000-0000-4000-8000-000000000000"
 
 func TestEraseSchemaObjects(t *testing.T) {
 	ctx := context.Background()
 	blobs := newFakeBlobs()
-	blobs.set("acme/sha256/"+store.HashAttachment([]byte("a")), []byte("a"))
-	blobs.set("acme/sha256/junk", []byte("j"))
-	blobs.set("acme_eu/sha256/"+store.HashAttachment([]byte("b")), []byte("b"))
+	const scope = "11111111-1111-4111-8111-111111111111"
+	blobs.set(scope+"/acme/sha256/"+store.HashAttachment([]byte("a")), []byte("a"))
+	blobs.set(scope+"/acme/sha256/junk", []byte("j"))
+	keep := []string{
+		scope + "/acme_eu/sha256/" + store.HashAttachment([]byte("b")),
+		otherScope + "/acme/sha256/" + store.HashAttachment([]byte("c")),
+	}
+	for _, k := range keep {
+		blobs.set(k, []byte("k"))
+	}
 
-	n, err := pgstore.EraseSchemaObjects(ctx, blobs, "acme")
+	n, err := pgstore.EraseSchemaObjects(ctx, blobs, scope, "acme")
 	require.NoError(t, err)
 	require.Equal(t, 2, n)
-	require.Equal(t, []string{"acme_eu/sha256/" + store.HashAttachment([]byte("b"))}, blobs.keys())
+	require.ElementsMatch(t, keep, blobs.keys(), "another schema's and another database's objects stay")
 
-	_, err = pgstore.EraseSchemaObjects(ctx, blobs, "../acme")
+	_, err = pgstore.EraseSchemaObjects(ctx, blobs, scope, "../acme")
+	require.Error(t, err)
+	_, err = pgstore.EraseSchemaObjects(ctx, blobs, "../x", "acme")
 	require.Error(t, err)
 }
 
@@ -396,7 +422,7 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 	blobs := newFakeBlobs()
 	blobs.afterPut = func(string) { time.Sleep(2 * time.Millisecond) }
 	s := blobStoreOn(t, pool, blobs)
-	schema := currentSchema(t, pool)
+	prefix := scopePrefix(t, pool)
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
 	require.NoError(t, err)
 	const writers, rounds = 4, 25
@@ -416,7 +442,7 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 					errs <- err
 					return
 				}
-				key := schema + "/sha256/" + store.HashAttachment([]byte(body))
+				key := prefix + store.HashAttachment([]byte(body))
 				if _, err := blobs.Size(ctx, key); err != nil {
 					errs <- fmt.Errorf("%s round %d: committed row names a missing object: %w", id, r, err)
 					return
@@ -480,7 +506,7 @@ func TestBlobSweepDeletesOrphans(t *testing.T) {
 	sweep.Start()
 	t.Cleanup(sweep.Stop)
 
-	keep := currentSchema(t, pool) + "/sha256/" + store.HashAttachment([]byte("keep"))
+	keep := scopePrefix(t, pool) + store.HashAttachment([]byte("keep"))
 	require.Eventually(t, func() bool {
 		return slices.Equal(blobs.keys(), []string{keep})
 	}, 5*time.Second, 10*time.Millisecond)

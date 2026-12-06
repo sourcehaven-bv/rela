@@ -507,8 +507,8 @@ func objectEraserFromEnv(ctx context.Context) (ObjectEraser, error) {
 	if err != nil {
 		return nil, fmt.Errorf("object storage: %w", err)
 	}
-	return func(ctx context.Context, schema string) (int, error) {
-		return pgstore.EraseSchemaObjects(ctx, client, schema)
+	return func(ctx context.Context, scopeID, schema string) (int, error) {
+		return pgstore.EraseSchemaObjects(ctx, client, scopeID, schema)
 	}, nil
 }
 

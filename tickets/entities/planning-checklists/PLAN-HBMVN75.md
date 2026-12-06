@@ -49,7 +49,9 @@ presigned URLs.
 - [x] Dependencies identified (packages, APIs, types)
 
 **Technical Approach:** Row stays source of truth; `bytes` NULL plus
-`object_sha256/object_size` for object rows. Content-addressed keys per schema.
+`object_sha256/object_size` for object rows. Content-addressed keys per
+database and schema: `<prefix>/<scope id>/<schema>/sha256/<hash>`, where the
+scope id is a random UUID each schema gets from migration 0054.
 Writer: PUT, tx with shared per-object advisory lock, upsert, HEAD and re-PUT if
 missing, commit. GC: exclusive lock per object, delete if no row names it.
 Alternatives rejected: a `location` column (duplicates bytes IS NULL), per-row
@@ -78,6 +80,10 @@ Object content: SHA-256 verified on read.
 String/LogValue. Tenant isolation through per-schema prefixes with trailing
 slash and key re-parsing in GC. Erasure deletes objects under the tenant lock
 before drop; refuses without object storage. Versioned buckets refused.
+Environment separation: each database needs its own bucket or prefix,
+documented in the guide. The scope id keeps two databases that share one
+apart, so neither GC deletes the other's objects. A restored copy keeps the
+original's scope id, so the guide forbids it the original's bucket and prefix.
 
 ## Test Plan
 
@@ -90,7 +96,8 @@ before drop; refuses without object storage. Versioned buckets refused.
 runs with object storage.
 
 **Edge Cases:** dedupe of equal bytes, re-attach switching location, writes
-inside Tx, prefix overlap between schemas (`acme` vs `acme_eu`), foreign keys in
+inside Tx, prefix overlap between schemas (`acme` vs `acme_eu`), another
+database's scope id under the same prefix, foreign keys in
 the prefix, concurrent writers and GC.
 
 **Negative Tests:** object row without object storage, tampered object, invalid

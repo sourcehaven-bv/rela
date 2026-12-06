@@ -21,10 +21,13 @@ import (
 // source of truth for which files exist, so deletes, renames and purges touch
 // rows only and leave objects to [BlobMaintenance.CollectGarbage].
 //
-// An object's key is content-addressed and scoped to the schema:
-// "<schema>/sha256/<hex>". Two rows in one schema with the same bytes share
-// one object; no object is shared across schemas, so one tenant's garbage
-// collection never reads another tenant's rows.
+// An object's key is content-addressed and scoped to the database and the
+// schema: "<scope id>/<schema>/sha256/<hex>". The scope id is a random UUID
+// each schema gets from migration 0054, so two databases that share a bucket
+// and prefix never list or collect each other's objects. Two rows in one
+// schema with the same bytes share one object; no object is shared across
+// schemas, so one tenant's garbage collection never reads another tenant's
+// rows.
 //
 // Writer and collector serialize per object on a transaction-level advisory
 // lock keyed by schema and hash: the writer holds it shared while it checks
@@ -76,6 +79,7 @@ const blobTxIOTimeout = 2 * time.Minute
 var (
 	sha256Hex     = regexp.MustCompile(`^[0-9a-f]{64}$`)
 	schemaKeySafe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
+	scopeIDSafe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
 
 // WithBlobStore makes the store write new attachment bytes to b instead of
@@ -94,49 +98,73 @@ func WithBlobStore(b BlobStore) Option {
 	}
 }
 
-// blobBinding carries the object store and the schema its keys use. The
-// schema is resolved on first use, on the store's own handle, and kept once
+// blobBinding carries the object store and the scope its keys use. The
+// scope is resolved on first use, on the store's own handle, and kept once
 // a lookup succeeds; a failed lookup is retried on the next call.
 type blobBinding struct {
-	store  BlobStore
-	mu     sync.Mutex
-	schema string
+	store BlobStore
+	mu    sync.Mutex
+	scope objectScope
 }
 
-func (b *blobBinding) schemaFor(ctx context.Context, db DBTX) (string, error) {
+func (b *blobBinding) scopeFor(ctx context.Context, db rowQuerier) (objectScope, error) {
 	b.mu.Lock()
 	defer b.mu.Unlock()
-	if b.schema != "" {
-		return b.schema, nil
+	if b.scope.schema != "" {
+		return b.scope, nil
 	}
-	schema, err := blobSchema(ctx, db)
+	scope, err := blobScope(ctx, db)
 	if err != nil {
-		return "", err
+		return objectScope{}, err
 	}
-	b.schema = schema
-	return schema, nil
+	b.scope = scope
+	return scope, nil
 }
 
-// blobSchema returns the schema that holds the attachments table this
-// handle resolves, which is what scopes object keys and locks. It is not
-// current_schema(): a search_path with an empty schema first would give a
-// prefix that differs from role to role.
-func blobSchema(ctx context.Context, db DBTX) (string, error) {
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// objectScope names where one schema's objects live: the schema, which
+// also keys the object locks, and the schema's scope id.
+type objectScope struct {
+	schema string
+	id     string
+}
+
+func (s objectScope) prefix() string { return s.id + "/" + s.schema + "/sha256/" }
+
+func (s objectScope) key(sum string) string { return s.prefix() + sum }
+
+// blobScope returns the scope of the schema that holds the attachments
+// table this handle resolves. The schema is not current_schema(): a
+// search_path with an empty schema first would give a prefix that differs
+// from role to role.
+func blobScope(ctx context.Context, db rowQuerier) (objectScope, error) {
 	var schema string
 	if err := db.QueryRow(ctx, `SELECT n.nspname FROM pg_class c
 		JOIN pg_namespace n ON n.oid = c.relnamespace
 		WHERE c.oid = 'attachments'::regclass`).Scan(&schema); err != nil {
-		return "", fmt.Errorf("pgstore: resolve schema for object keys: %w", err)
+		return objectScope{}, fmt.Errorf("pgstore: resolve schema for object keys: %w", err)
 	}
-	if !schemaKeySafe.MatchString(schema) {
-		return "", fmt.Errorf("pgstore: schema %q cannot name object keys", schema)
-	}
-	return schema, nil
+	return schemaScope(ctx, db, schema)
 }
 
-func objectPrefix(schema string) string { return schema + "/sha256/" }
-
-func objectKey(schema, sum string) string { return objectPrefix(schema) + sum }
+// schemaScope reads schema's scope id.
+func schemaScope(ctx context.Context, db rowQuerier, schema string) (objectScope, error) {
+	if !schemaKeySafe.MatchString(schema) {
+		return objectScope{}, fmt.Errorf("pgstore: schema %q cannot name object keys", schema)
+	}
+	scope := objectScope{schema: schema}
+	if err := db.QueryRow(ctx, "SELECT id::text FROM "+
+		pgx.Identifier{schema, "attachment_object_scope"}.Sanitize()).Scan(&scope.id); err != nil {
+		return objectScope{}, fmt.Errorf("pgstore: read object scope id: %w", err)
+	}
+	if !scopeIDSafe.MatchString(scope.id) {
+		return objectScope{}, fmt.Errorf("pgstore: %q is not an object scope id", scope.id)
+	}
+	return scope, nil
+}
 
 // lockObject takes the per-object advisory lock for sum in schema, shared
 // for a writer and exclusive for the collector.
@@ -175,13 +203,13 @@ func readObject(ctx context.Context, b *blobBinding, db DBTX, sum string) ([]byt
 	if b == nil {
 		return nil, ErrObjectStorageNotConfigured
 	}
-	schema, err := b.schemaFor(ctx, db)
+	scope, err := b.scopeFor(ctx, db)
 	if err != nil {
 		return nil, err
 	}
 	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
 	defer cancel()
-	data, err := b.store.Get(ctx, objectKey(schema, sum), store.MaxAttachmentBytes)
+	data, err := b.store.Get(ctx, scope.key(sum), store.MaxAttachmentBytes)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: read attachment object: %w", err)
 	}

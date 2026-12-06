@@ -34,3 +34,12 @@ ALTER TABLE attachments
 
 CREATE INDEX IF NOT EXISTS attachments_object_sha256_idx
     ON attachments (object_sha256) WHERE object_sha256 IS NOT NULL;
+
+-- One random id per schema scopes its object keys, so two databases that
+-- share a bucket and prefix never list or collect each other's objects. A
+-- dump restored elsewhere keeps the id; see the postgres guide.
+CREATE TABLE IF NOT EXISTS attachment_object_scope (
+    singleton BOOLEAN PRIMARY KEY DEFAULT true CHECK (singleton),
+    id UUID NOT NULL DEFAULT gen_random_uuid()
+);
+INSERT INTO attachment_object_scope DEFAULT VALUES ON CONFLICT DO NOTHING;
