@@ -397,6 +397,9 @@ components:
 vendors:
   # The Halyard core and HTTP binding. Granted only to the Halyard UI.
   halyard:     { in: [github.com/vloothuis-lieuwes/halyard/go, github.com/vloothuis-lieuwes/halyard/go/**] }
+  # The halyard-components vocabulary (lenses, cards, lanes). Granted only to
+  # the Halyard UI's page mapper.
+  halyardvocab: { in: github.com/vloothuis-lieuwes/halyard-components/go/vocab }
   bleve:       { in: github.com/blevesearch/bleve/** }
   kong:        { in: github.com/alecthomas/kong }
   # Background job queue (TKT-YOED3R). Granted ONLY to internal/jobs, which
@@ -839,6 +842,7 @@ deps:
       - uihost
     canUse:
       - halyard
+      - halyardvocab
   halyarduisource:
     mayDependOn:
       - apiwire
