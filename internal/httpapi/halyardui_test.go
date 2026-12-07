@@ -484,14 +484,17 @@ func TestHalyard_StaticStreamsEnd(t *testing.T) {
 		path string
 		hdr  http.Header
 	}{
-		"stub":      {"/search", as("alice")},
-		"anonymous": {"/entity/ticket/TKT-1", nil},
+		"stub": {"/search", as("alice")},
 	} {
 		res := getStream(t, env.srv, tc.path, tc.hdr)
 		_ = res.Body.Close()
 		if res.StatusCode != http.StatusNoContent {
 			t.Errorf("%s stream = %d, want 204", name, res.StatusCode)
 		}
+	}
+	path := halyardui.Prefix + "/stream?path=" + url.QueryEscape("/entity/ticket/TKT-1")
+	if f := nextHalyardFrame(t, openStream(t, env.srv, path, nil)); f.Page == nil {
+		t.Fatalf("anonymous first frame = %+v, want a live page (TKT-PEYOV7K)", f)
 	}
 }
 
