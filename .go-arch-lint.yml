@@ -25,6 +25,7 @@ exclude:
   - internal/audit/sqlaudit/sqlaudittest
   - internal/records/recordstest
   - internal/schedulerstate/schedulerstatetest
+  - internal/s3blob/s3blobtest
   - frontend
   - e2e
   - .agents
@@ -483,7 +484,8 @@ vendors:
   fsnotify:    { in: github.com/fsnotify/fsnotify }
   pgx:         { in: github.com/jackc/pgx/** }
   # The S3 client. Granted ONLY to s3blob, which the postgres-tagged files
-  # import, so the default and sqlite builds cannot link it.
+  # import, so the default and sqlite builds cannot link it. The excluded test
+  # kit s3blobtest also imports it, to set up test buckets.
   minio:       { in: github.com/minio/minio-go/** }
   # modernc.org/sqlite: the pure-Go (no cgo) SQLite driver. Granted ONLY to
   # sqlitedb, which opens the database and registers the driver, so the default
