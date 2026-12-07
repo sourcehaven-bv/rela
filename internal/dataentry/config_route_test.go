@@ -43,8 +43,8 @@ func serveConfig(t *testing.T, cfg *uiconf.Config, method string) *httptest.Resp
 // httpapi built it plus the UI's quick_entry and about, and drops an about
 // link that fails the load-time rule.
 func TestConfigRoute_AddsUIKeys(t *testing.T) {
-	cfg := configFrom(t, "quick_entry: {form: f, list: l, shortcut: Alt+F2}\n"+
-		"app: {about: {version: v1, links: [{label: Help, url: /help}, {label: Bad, url: 'javascript:x'}]}}\n")
+	cfg := configFrom(t, "ui: {deck: {quick_entry: {form: f, list: l, shortcut: Alt+F2}, "+
+		"about: {version: v1, links: [{label: Help, url: /help}, {label: Bad, url: 'javascript:x'}]}}}\n")
 	w := serveConfig(t, cfg, http.MethodGet)
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d: %s", w.Code, w.Body.String())
@@ -72,7 +72,7 @@ func TestConfigRoute_AddsUIKeys(t *testing.T) {
 // TestConfigRoute_WireShape pins the JSON of quick_entry and about, which
 // the SPA reads (frontend/src/types/config.ts).
 func TestConfigRoute_WireShape(t *testing.T) {
-	w := serveConfig(t, configFrom(t, "quick_entry: {form: f}\napp: {about: {version: v1}}\n"), http.MethodGet)
+	w := serveConfig(t, configFrom(t, "ui: {deck: {quick_entry: {form: f}, about: {version: v1}}}\n"), http.MethodGet)
 	body := w.Body.String()
 	for _, frag := range []string{`"quick_entry":{"form":"f"}`, `"about":{"version":"v1"}`} {
 		if !strings.Contains(body, frag) {
@@ -89,7 +89,7 @@ func TestConfigRoute_Errors(t *testing.T) {
 	if w := serveConfig(t, configFrom(t, ""), http.MethodPost); w.Code != http.StatusMethodNotAllowed {
 		t.Errorf("POST status = %d", w.Code)
 	}
-	w := serveConfig(t, configFrom(t, "quick_entry: [a]\n"), http.MethodGet)
+	w := serveConfig(t, configFrom(t, "ui: {deck: {quick_entry: [a]}}\n"), http.MethodGet)
 	if w.Code != http.StatusInternalServerError || w.Header().Get("Content-Type") != "application/problem+json" {
 		t.Errorf("undecodable quick_entry = %d %q", w.Code, w.Header().Get("Content-Type"))
 	}

@@ -503,12 +503,25 @@ func TestCheckDataEntry_QuickEntryShortcut(t *testing.T) {
 		t.Fatal(err)
 	}
 	const tmpl = "forms:\n  new_todo:\n    entity_type: todo\n    fields:\n      - property: title\n" +
-		"quick_entry:\n  form: new_todo\n  shortcut: %s\n"
+		"ui:\n  deck:\n    quick_entry:\n      form: new_todo\n      shortcut: %s\n"
 	if err = projectsetup.CheckDataEntry(fmt.Appendf(nil, tmpl, "CmdOrCtrl+Shift+Space"), mm); err != nil {
 		t.Fatalf("valid shortcut refused: %v", err)
 	}
 	err = projectsetup.CheckDataEntry(fmt.Appendf(nil, tmpl, "Cmd+V"), mm)
 	if err == nil || !strings.Contains(err.Error(), "Shift or Alt") {
 		t.Fatalf("Cmd+V accepted or wrong error: %v", err)
+	}
+}
+
+// TestMigrateDataEntry pins the in-memory migration Configure reads
+// data-entry.yaml through (TKT-HTMV6G1).
+func TestMigrateDataEntry(t *testing.T) {
+	t.Parallel()
+	out, err := projectsetup.MigrateDataEntry([]byte("quick_entry: {form: f}\n"))
+	if err != nil || !strings.Contains(string(out), "deck:") {
+		t.Fatalf("MigrateDataEntry = %q, %v", out, err)
+	}
+	if _, err := projectsetup.MigrateDataEntry([]byte("ui: {deck: {}}\n")); err != nil {
+		t.Fatalf("current layout: %v", err)
 	}
 }

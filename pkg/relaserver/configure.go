@@ -68,6 +68,8 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 		Activator:  h,
 		Audit:      h,
 		Triggers:   h,
+
+		MigrateDataEntry: projectsetup.MigrateDataEntry,
 	})
 	if err != nil {
 		return nil, err

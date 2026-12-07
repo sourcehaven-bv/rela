@@ -67,7 +67,7 @@ func TestValidateQuickEntry_ActionKeyQ(t *testing.T) {
 		t.Fatalf("without quick_entry, key q is free: %v", errs)
 	}
 	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, uiconf.New(cfg))
-	if len(errs) != 1 || !strings.Contains(errs[0], `"quit" declares key "q"`) {
+	if len(errs) != 1 || !strings.Contains(errs[0], `quick_entry: key "q", which opens quick entry, is declared by action "quit"`) {
 		t.Fatalf("got %v", errs)
 	}
 }

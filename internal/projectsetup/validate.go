@@ -283,6 +283,16 @@ func validateDataEntry(path string, mm *metamodel.Metamodel, fs storage.FS) erro
 	return CheckDataEntry(data, mm)
 }
 
+// MigrateDataEntry rewrites deprecated syntax in data-entry.yaml content in
+// memory, as the server does when it loads the file. Nothing is written.
+func MigrateDataEntry(data []byte) ([]byte, error) {
+	m, err := migration.MigrateBytes(dataentryconfig.ConfigFile, data, migration.FileTypeDataEntry, nil)
+	if err != nil {
+		return nil, err
+	}
+	return m.Data, nil
+}
+
 // CheckDataEntry validates data-entry.yaml content against mm the way
 // `rela validate` does: structure, references, and every condition the
 // server compiles.

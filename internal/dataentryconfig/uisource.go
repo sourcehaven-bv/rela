@@ -15,8 +15,8 @@ func (c *Config) AccountSection() *AccountConfig { return c.Account }
 // PaletteSection is the `palette:` block. Nil: when the file has none.
 func (c *Config) PaletteSection() *PaletteConfig { return c.Palette }
 
-// QuickEntrySection is the raw `quick_entry:` block.
-func (c *Config) QuickEntrySection() UISection { return c.QuickEntry }
+// UISection is the raw `ui.<name>:` block; zero when the file has none.
+func (c *Config) UISection(name string) UISection { return c.UI[name] }
 
 // FormEntityType is the entity type the named form creates, and whether the
 // form exists.

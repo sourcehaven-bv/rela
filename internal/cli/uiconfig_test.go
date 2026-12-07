@@ -10,9 +10,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
-// TestCLI_ChecksUIKeys pins that the CLI links the UI key checks: a bad
-// quick_entry shortcut gets its own message, not the refusal of a build
-// without them.
+// TestCLI_ChecksUIKeys pins that the CLI links Deck's checks: a bad
+// ui.deck.quick_entry shortcut is refused, not accepted unchecked.
 func TestCLI_ChecksUIKeys(t *testing.T) {
 	mm, err := metamodel.Parse([]byte("entities:\n  todo:\n    label: Todo\n    id_type: manual\n" +
 		"    properties:\n      title: {type: string}\n"))
@@ -20,7 +19,7 @@ func TestCLI_ChecksUIKeys(t *testing.T) {
 		t.Fatal(err)
 	}
 	data := []byte("forms:\n  f:\n    entity_type: todo\n    fields:\n      - property: title\n" +
-		"quick_entry: {form: f, shortcut: Cmd+V}\n")
+		"ui: {deck: {quick_entry: {form: f, shortcut: Cmd+V}}}\n")
 	var cfg dataentryconfig.Config
 	if err = yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatal(err)

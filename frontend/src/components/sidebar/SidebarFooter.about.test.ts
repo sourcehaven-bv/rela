@@ -10,7 +10,7 @@ import type { AppConfig } from '@/types'
 /**
  * The Settings and About buttons follow `builtins.settings` and
  * `builtins.about`, and About shows only when it has something besides the
- * app name: a description, a version or a link (`app.about:`).
+ * app name: a description, a version or a link (`ui.deck.about:`).
  */
 
 vi.mock('@/composables/useNextAction', () => ({

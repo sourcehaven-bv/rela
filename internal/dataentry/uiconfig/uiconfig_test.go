@@ -35,23 +35,34 @@ func load(t *testing.T, doc string) (*dataentryconfig.Config, error) {
 	return &cfg, dataentryconfig.ValidateConfig(data, &cfg, testMeta(t))
 }
 
-func TestValidateConfig_UISections(t *testing.T) {
+func TestValidateConfig_UIDeck(t *testing.T) {
 	cases := []struct {
 		name, yaml, wantErr string
 	}{
 		{"absent", "", ""},
-		{"both keys", "quick_entry: {form: new_todo}\napp:\n  name: x\n  about:\n    version: \"2026.11\"\n" +
-			"    links:\n      - {label: Help, url: https://help.example.com/}\n      - {label: Terms, url: /terms}\n", ""},
-		{"quick entry unknown form", "quick_entry: {form: nope}", `quick_entry: references unknown form "nope"`},
-		{"quick entry shortcut", "quick_entry: {form: new_todo, shortcut: Cmd+V}", "needs Shift or Alt"},
-		{"quick entry not a map", "quick_entry: [a]", "quick_entry:"},
-		{"about link javascript", "app: {about: {links: [{label: x, url: 'javascript:alert(1)'}]}}",
-			`app.about.links[0].url: "javascript:alert(1)"`},
-		{"about link without url", "app: {about: {links: [{label: Help}]}}", `app.about.links[0].url: ""`},
-		{"about link without label", "app: {about: {links: [{url: /help}]}}", "app.about.links[0]: label is required"},
-		{"about unknown key", "app: {about: {vers: '1'}}", `app.about: unknown key "vers"`},
-		{"about link unknown key", "app: {about: {links: [{label: x, url: /x, href: /y}]}}",
-			`app.about.links[0]: unknown key "href"`},
+		{"both keys", "ui:\n  deck:\n    quick_entry: {form: new_todo}\n    about:\n      version: \"2026.11\"\n" +
+			"      links:\n        - {label: Help, url: https://help.example.com/}\n        - {label: Terms, url: /terms}\n", ""},
+		{"null block", "ui: {deck: }", ""},
+		{"other UI unchecked", "ui: {sail: {quick_entry: {form: nope}}}", ""},
+		{"quick entry unknown form", "ui: {deck: {quick_entry: {form: nope}}}",
+			`ui.deck.quick_entry: references unknown form "nope"`},
+		{"quick entry shortcut", "ui: {deck: {quick_entry: {form: new_todo, shortcut: Cmd+V}}}",
+			"ui.deck.quick_entry: shortcut"},
+		{"quick entry not a map", "ui: {deck: {quick_entry: [a]}}", "ui.deck.quick_entry:"},
+		{"quick entry unknown key", "ui: {deck: {quick_entry: {form: new_todo, hotkey: x}}}",
+			`ui.deck.quick_entry: unknown key "hotkey"`},
+		{"block unknown key", "ui: {deck: {quick_entri: {form: new_todo}}}", `ui.deck: unknown key "quick_entri"`},
+		{"block not a map", "ui: {deck: [a]}", "ui.deck: must be a mapping"},
+		{"about link javascript", "ui: {deck: {about: {links: [{label: x, url: 'javascript:alert(1)'}]}}}",
+			`ui.deck.about.links[0].url: "javascript:alert(1)"`},
+		{"about link without url", "ui: {deck: {about: {links: [{label: Help}]}}}", `ui.deck.about.links[0].url: ""`},
+		{"about link without label", "ui: {deck: {about: {links: [{url: /help}]}}}",
+			"ui.deck.about.links[0]: label is required"},
+		{"about unknown key", "ui: {deck: {about: {vers: '1'}}}", `ui.deck.about: unknown key "vers"`},
+		{"about link unknown key", "ui: {deck: {about: {links: [{label: x, url: /x, href: /y}]}}}",
+			`ui.deck.about.links[0]: unknown key "href"`},
+		{"old quick entry", "quick_entry: {form: new_todo}", "quick_entry: moved to ui.deck.quick_entry"},
+		{"old about", "app: {about: {version: v1}}", "app.about: moved to ui.deck.about"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -70,8 +81,8 @@ func TestValidateConfig_UISections(t *testing.T) {
 }
 
 func TestOf(t *testing.T) {
-	cfg, err := load(t, "quick_entry: {form: new_todo, shortcut: Alt+F2}\napp: {about: {version: v1, "+
-		"links: [{label: Help, url: /help}]}}\n")
+	cfg, err := load(t, "ui:\n  deck:\n    quick_entry: {form: new_todo, shortcut: Alt+F2}\n"+
+		"    about: {version: v1, links: [{label: Help, url: /help}]}\n")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -95,16 +106,18 @@ func TestOf(t *testing.T) {
 }
 
 func TestOf_DecodeError(t *testing.T) {
-	var cfg dataentryconfig.Config
-	if err := yaml.Unmarshal([]byte("quick_entry: [a]\napp: {about: [b]}\n"), &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "quick_entry") {
-		t.Fatalf("err = %v", err)
-	}
-	cfg.QuickEntry = dataentryconfig.UISection{}
-	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "app.about") {
-		t.Fatalf("err = %v", err)
+	for _, tc := range []struct{ doc, want string }{
+		{"ui: {deck: {quick_entry: [a]}}\n", "ui.deck.quick_entry: "},
+		{"ui: {deck: {about: [b]}}\n", "ui.deck.about: "},
+		{"ui: {deck: [c]}\n", "ui.deck: yaml:"},
+	} {
+		var cfg dataentryconfig.Config
+		if err := yaml.Unmarshal([]byte(tc.doc), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), tc.want) {
+			t.Errorf("%s: err = %v, want %q", tc.doc, err, tc.want)
+		}
 	}
 }
 

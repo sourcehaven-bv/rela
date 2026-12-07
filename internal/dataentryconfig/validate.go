@@ -54,7 +54,7 @@ var validTopLevelKeys = map[string]bool{
 	"account":              true,
 	"piles":                true,
 	"channels":             true,
-	"quick_entry":          true,
+	"ui":                   true,
 	"header_buttons":       true,
 	"entity_panels":        true,
 	"list_buttons":         true,
@@ -606,7 +606,7 @@ func checkUnknownKeys(data []byte) []string {
 
 	var errs []string
 	for key := range raw {
-		if validTopLevelKeys[key] {
+		if validTopLevelKeys[key] || movedTopLevelKeys[key] {
 			continue
 		}
 		// An underscore-prefixed key holds a YAML anchor and is not config.
@@ -1448,7 +1448,7 @@ func CollectConfigWarnings(cfg *Config, meta *metamodel.Metamodel) []string {
 	warnings = append(warnings, inertSectionRenderWarnings(cfg)...)
 	warnings = append(warnings, inertWidgetWarnings(cfg, meta)...)
 	warnings = append(warnings, pilesSetWarnings(cfg, meta)...)
-	return warnings
+	return append(warnings, uiSectionWarnings(cfg)...)
 }
 
 // inertSectionRenderWarnings flags `render:` on a section whose display mode
