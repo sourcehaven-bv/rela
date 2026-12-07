@@ -3,43 +3,48 @@ id: IMPL-J0QZRXE
 type: implementation-checklist
 title: 'Implementation: API conformance suite that runs without a UI'
 started: "2026-12-07"
-status: in-progress
+completed: "2026-12-07"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Development
 
-- [ ] Unit tests written for new code
-- [ ] Integration tests written (test full flow, not just units)
-- [ ] Happy path implemented
-- [ ] Edge cases from planning handled
-- [ ] Error handling in place (errors surfaced, not swallowed)
+- [x] Unit tests written for new code
+- [x] Integration tests written (test full flow, not just units)
+- [x] Happy path implemented
+- [x] Edge cases from planning handled
+- [x] ~~Error handling in place~~ (N/A: tests only)
 
 ## Test Quality
 
-- [ ] Using fixture builders or factories for test data
-- [ ] No hardcoded values in assertions when object is in scope
-- [ ] Only specifying values that matter for the test
-- [ ] Interpolated values constructed from objects, not hardcoded
-- [ ] Property comparisons use original object, not hardcoded strings
+- [x] Using fixture builders or factories for test data
+- [x] No hardcoded values in assertions when object is in scope
+- [x] Only specifying values that matter for the test
+- [x] Interpolated values constructed from objects, not hardcoded
+- [x] Property comparisons use original object, not hardcoded strings
 
 ## Manual Verification
 
-- [ ] Feature manually tested end-to-end
-- [ ] Each acceptance criterion verified with test scenario from planning
-- [ ] Edge cases manually verified
+- [x] ~~Feature manually tested end-to-end~~ (N/A: tests only)
+- [x] Each acceptance criterion verified with test scenario from planning
+- [x] Edge cases manually verified
 
 **Verification Evidence:**
-<!-- Document what you tested and the results -->
+1. `TestV1CreateEntity_ManualIDTakenIsRefused` (422, names the ID, stored entity unchanged).
+2. `TestV1CreateEntity_RequiredFileThenUpload` (201 with `required_property_unset` warning, then upload sets the property).
+3. `TestChannels_OfferFalseStillPostsOverAPI` (posts accepted; `_config` serves `offer: false`).
+4. `TestConfigure_AddBoardColumn` (both files byte-exact; next generation serves the column).
+5. `TestConfigure_ScreenEditsKeepTheRest` (three edits; rest of data-entry.yaml byte-identical).
+6. `TestWatcher_GitCryptLockAndUnlock` (search drops the locked entity, old values not served, unlock restores and reindexes).
+7. No test: the run view's waiting roles, branches and guard are served to every reader by design (`flowview.Actions.Manage` doc); only `Actions.Cancel` and `Job.Error` depend on the manage permission, which `TestFlowControl_ManagePermission` covers. The e2e spec checked UI hiding.
+Every assertion was break-checked.
 
 ## Quality
 
-- [ ] Code follows project patterns (check similar code)
-- [ ] Checked for DRY opportunities — repeated literals, expressions, or
-patterns extracted to a helper / constant / type where it sharpens the contract
-(don't extract for its own sake; AGENTS.md "three similar lines is better than a
-premature abstraction" still holds)
-- [ ] No security issues introduced
-- [ ] No silent failures (errors logged AND returned)
-- [ ] No debug code left behind
+- [x] Code follows project patterns (check similar code)
+- [x] Checked for DRY opportunities
+- [x] No security issues introduced
+- [x] ~~No silent failures~~ (N/A: tests only)
+- [x] No debug code left behind
