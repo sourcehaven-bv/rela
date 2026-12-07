@@ -373,8 +373,9 @@ without a UI checks no block under `ui:` and warns for each one.
 
 Older files had `quick_entry:` at the top level and `about:` under `app:`.
 The server still loads them: the `ui-sections-to-ui-deck` migration moves
-both keys to `ui.deck` in memory, and the server logs a warning. `rela migrate` moves them in the file, and so does the first
-save in the Configure space. When a key is set in both places, loading fails
+both keys to `ui.deck` in memory, and the server logs a warning.
+`rela migrate` moves them in the file, and so does the first save in the
+Configure space. When a key is set in both places, loading fails
 with a message that names the new place; merge the two by hand.
 
 ### Reloading the file while the server runs
