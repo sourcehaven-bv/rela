@@ -4,28 +4,28 @@ package main
 
 import (
 	"fmt"
+	"log/slog"
 	"os"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry/serverui"
 	"github.com/Sourcehaven-BV/rela/pkg/relaserver"
 )
 
-// uiOptions serves the embedded web UI. It returns exit code 1 when the
-// embedded SPA is missing, so a broken build fails at startup; the tenant
-// admin command serves nothing and skips the check.
+// uiOptions serves the embedded web UI, or exits 1 when the binary embeds
+// no SPA.
+// Serving the UI from rela-server is deprecated in favor of rela-deck, so
+// it logs that once at start.
 //
 // coverage-ignore-func: main function - entry point
 func uiOptions() (opts []relaserver.Option, code int) {
-	if len(os.Args) > 1 && os.Args[1] == "tenant" {
-		return nil, 0
-	}
-	if err := dataentry.CheckEmbeddedSPA(); err != nil {
-		fmt.Fprintln(os.Stderr, "rela-server: embedded SPA check failed:", err)
+	opts, err := serverui.Options(os.Args)
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "rela-server:", err)
 		return nil, 1
 	}
-	return []relaserver.Option{
-		relaserver.WithUI(dataentry.Builder()),
-		relaserver.WithCollab(dataentry.EmbeddedBuildID()),
-		relaserver.WithTenantShell(dataentry.TenantShell),
-	}, 0
+	if opts != nil {
+		slog.Warn("serving the web UI from rela-server is deprecated; run rela-deck instead, " +
+			"which takes the same flags. A later release makes rela-server API-only.")
+	}
+	return opts, 0
 }

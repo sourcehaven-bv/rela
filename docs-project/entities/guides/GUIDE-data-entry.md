@@ -265,16 +265,23 @@ navigation:
 ### 2. Start the Server
 
 ```bash
-rela-server -project /path/to/project
+rela-deck -project /path/to/project
 ```
 
 Or with a custom config path:
 
 ```bash
-rela-server -project /path/to/project -config /path/to/data-entry.yaml
+rela-deck -project /path/to/project -config /path/to/data-entry.yaml
 ```
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
+
+`rela-deck` is the rela server with this web UI, Rela Deck. It takes the same
+flags and environment variables as `rela-server`. Today `rela-server` also
+serves the web UI, but a later release makes it API-only, so switch scripts
+and services that need the UI to `rela-deck`. Each release archive carries
+both, with the same backend suffix (`rela-deck-postgres`,
+`rela-deck-sqlite`).
 
 ## File Structure
 
@@ -356,7 +363,33 @@ navigation:                # Sidebar menu (supports groups)
     items:
       - label: "All Tasks"
         list: all_tasks
+
+ui:                        # Optional: settings each UI keeps for itself
+  deck:
+    quick_entry: {...}
+    about: {...}
 ```
+
+### Settings for one UI (`ui:`)
+
+Most of `data-entry.yaml` is served by the API, so every UI can use it. The
+`ui:` block holds the settings only one UI reads. Each key under `ui:` is the
+name of a UI, and its value belongs to that UI. The name is lower case,
+starts with a letter, and has at most 32 letters, digits and dashes.
+
+The Deck web app and desktop app read `ui.deck`, which holds
+[quick entry](#quick-entry-uideckquick_entry) and
+[the About dialog](#the-about-dialog). A server built with Deck checks
+`ui.deck` when it loads the file. It keeps the block of any other UI, such as
+`ui.sail`, without checking it, and logs a warning for it. A server built
+without a UI checks no block under `ui:` and warns for each one.
+
+Older files had `quick_entry:` at the top level and `about:` under `app:`.
+The server still loads them: the `ui-sections-to-ui-deck` migration moves
+both keys to `ui.deck` in memory, and the server logs a warning.
+`rela migrate` moves them in the file, and so does the first save in the
+Configure space. When a key is set in both places, loading fails
+with a message that names the new place; merge the two by hand.
 
 ### Reloading the file while the server runs
 
@@ -395,7 +428,6 @@ app:
 | `description` | Subtitle shown below the title   |
 | `logo`        | An image of the app for the pages shown before a workspace loads, such as a suspended or archived workspace. A path starting with `/` or an `https://` URL. Without it those pages show `name`. The sidebar logo is the one uploaded on the Settings page. |
 | `default_world` | Deprecated alias for the schema's `default_world:`; must name the same world. See [Worlds in the web app and API](#worlds-in-the-web-app-and-api) |
-| `about`       | A version and links for the About dialog. See [The About dialog](#the-about-dialog) |
 
 The browser tab title reads `<page> · <name>`, for example
 `Orders · Support Tickets`. The page part is the title the page shows: the
@@ -408,17 +440,19 @@ waiting on you, their count comes first: `(3) Orders · Support Tickets`.
 
 The About button in the sidebar footer opens a dialog with `name` as its
 title, `description` (or, without it, the schema's `description`) as its
-text, and the version and links of `app.about:` below it:
+text, and the version and links of `ui.deck.about:` below it:
 
 ```yaml
 app:
   name: "Support Tickets"
   description: "Internal ticket management system"
-  about:
-    version: "2026.11"
-    links:
-      - { label: Help, url: "https://help.example.com/" }
-      - { label: Terms of use, url: /terms }
+ui:
+  deck:
+    about:
+      version: "2026.11"
+      links:
+        - { label: Help, url: "https://help.example.com/" }
+        - { label: Terms of use, url: /terms }
 ```
 
 | Field           | Description |
@@ -2716,6 +2750,14 @@ GET /api/v1/tickets?group_by=status,priority&per_group=0
 
 - `group_by` names one to three properties, separated by commas. Each must be
   a declared, string-shaped property of the type. A roll-up is refused.
+  Instead, `group_by` can name one single-valued outgoing relation
+  (`max_outgoing: 1`) on its own, as a `columns_from` board does: the key is
+  the id of the target a row links to, or null when it links to none or to
+  one you cannot read.
+- `summary=count,sum:points` adds a `summaries` list to each group, with the
+  functions of a board's `column_summary:`. A summary covers every row of the
+  group, not only the returned ones. A value hidden from you is left out, and
+  the summary then says `partial: true`. At most 8 summaries, each once.
 - `per_group` is how many rows each group returns, from 0 to 100. The default
   is 25. Use 0 to get the counts only.
 - `page` and `per_page` are refused. To page inside one group, filter on its
@@ -8101,16 +8143,18 @@ after the write, a notice says so. Loading fails when an assign names an
 unknown property or relation, a computed property, an enum value that does not
 exist, or a relation that does not start at the item type.
 
-### Quick entry (`quick_entry`)
+### Quick entry (`ui.deck.quick_entry`)
 
-`quick_entry` opens one create form from anywhere. Use it to capture a new
-item without leaving what you are doing.
+`ui.deck.quick_entry` opens one create form from anywhere. Use it to capture
+a new item without leaving what you are doing.
 
 ```yaml
-quick_entry:
-  form: todo-form            # a create form
-  list: inbox                # optional: the list whose assign fills the form
-  shortcut: CmdOrCtrl+Shift+Space   # optional, desktop app only
+ui:
+  deck:
+    quick_entry:
+      form: todo-form            # a create form
+      list: inbox                # optional: the list whose assign fills the form
+      shortcut: CmdOrCtrl+Shift+Space   # optional, desktop app only
 ```
 
 - In the browser, press `q` on any page, or open `/quick`. After a save the
@@ -8135,8 +8179,8 @@ as `Cmd+V` free. Without `shortcut:` the desktop app uses
 the desktop app logs a warning and `q` still works. A changed shortcut takes
 effect when the project is opened again.
 
-While `quick_entry` is set, no action may use `key: q`; loading fails if one
-does.
+While `ui.deck.quick_entry` is set, no action may use `key: q`; loading fails
+if one does.
 
 The form is saved with your own permissions, like any create form.
 

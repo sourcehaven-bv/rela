@@ -26,11 +26,13 @@ builtins:
 `;
 
 const ABOUT_YAML = `
-  about:
-    version: "2026.11"
-    links:
-      - { label: Help, url: "https://help.example.com/" }
-      - { label: Terms, url: /terms }
+ui:
+  deck:
+    about:
+      version: "2026.11"
+      links:
+        - { label: Help, url: "https://help.example.com/" }
+        - { label: Terms, url: /terms }
 `;
 
 const testNoSettings = base.extend({
@@ -47,12 +49,9 @@ const testBuiltins = testNoSettings.extend({
   },
 });
 
-// Inserts `about:` under the existing top-level `app:` block.
 const testAbout = base.extend({
   testProject: async ({ testProject }, use) => {
-    const file = path.join(testProject, 'data-entry.yaml');
-    const yaml = fs.readFileSync(file, 'utf8');
-    fs.writeFileSync(file, yaml.replace(/^app:\n/m, `app:\n${ABOUT_YAML.slice(1)}`));
+    fs.appendFileSync(path.join(testProject, 'data-entry.yaml'), ABOUT_YAML);
     await use(testProject);
   },
 });

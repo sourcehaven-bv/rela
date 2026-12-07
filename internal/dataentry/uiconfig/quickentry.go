@@ -21,9 +21,13 @@ var quickEntryModifiers = map[string]bool{
 // quickEntrySPAKey opens quick entry in the SPA (useKeyboardShortcuts.ts).
 const quickEntrySPAKey = "q"
 
-// validateQuickEntry checks the `quick_entry:` block (TKT-24L1H36): the form
-// and list exist, the list has an `assign:` over the form's entity type, and
-// the shortcut is an accelerator the desktop app can register.
+// quickEntryKeys are the keys `ui.deck.quick_entry:` accepts.
+var quickEntryKeys = []string{"form", "list", "shortcut"}
+
+// validateQuickEntry checks the `ui.deck.quick_entry:` block
+// (TKT-24L1H36): the form and list exist, the list has an `assign:` over
+// the form's entity type, and the shortcut is an accelerator the desktop
+// app can register.
 func validateQuickEntry(q *QuickEntry, cfg *uiconf.Config) []string {
 	if q == nil {
 		return nil
@@ -53,8 +57,8 @@ func validateQuickEntry(q *QuickEntry, cfg *uiconf.Config) []string {
 	for _, id := range slices.Sorted(maps.Keys(keys)) {
 		if keys[id] == quickEntrySPAKey {
 			errs = append(errs, fmt.Sprintf(
-				"actions: %q declares key %q, which opens quick entry while quick_entry is set; pick another key",
-				id, keys[id]))
+				"quick_entry: key %q, which opens quick entry, is declared by action %q; pick another key for the action",
+				keys[id], id))
 		}
 	}
 	if q.Shortcut != "" {
@@ -111,8 +115,8 @@ func quickEntryKey(k string) bool {
 	return false
 }
 
-// QuickEntry is the `quick_entry:` block: one create form, opened by a key
-// in the web app and by a global hotkey in the desktop app.
+// QuickEntry is the `ui.deck.quick_entry:` block: one create form, opened
+// by a key in the web app and by a global hotkey in the desktop app.
 type QuickEntry struct {
 	// Form is the form to open, a key of `forms:`.
 	Form string `yaml:"form"`

@@ -43,6 +43,26 @@ builds:
     flags:
       - -trimpath
 
+  # rela-deck: the server with the web UI under the product's name
+  # (DEC-QN21QLD). It ships next to rela-server, which still carries the UI
+  # until deployments have switched (TKT-ZKO3QA8 then makes it headless).
+  - id: rela-deck
+    main: ./cmd/rela-deck
+    binary: rela-deck
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+    flags:
+      - -trimpath
+
   # rela-docs: renders Markdown manuals with rela Lua islands (incl. live
   # screenshot{} captures). Kept a separate binary because screenshot{} links
   # chromedp (~15 MB) via internal/docscapture — weight the default rela /
@@ -108,6 +128,24 @@ builds:
       - -trimpath
       - -tags=postgres
 
+  - id: rela-deck-postgres
+    main: ./cmd/rela-deck
+    binary: rela-deck-postgres
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+    flags:
+      - -trimpath
+      - -tags=postgres
+
   # SQLite-backed variants. Selected by the `sqlite` build tag: entities,
   # relations and attachments live in a single embedded database file under
   # .rela/, with bleve for search. Single-process by design (the store refuses
@@ -138,6 +176,24 @@ builds:
   - id: rela-server-sqlite
     main: ./cmd/rela-server
     binary: rela-server-sqlite
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - darwin
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    ldflags:
+      - -s -w
+    flags:
+      - -trimpath
+      - -tags=sqlite
+
+  - id: rela-deck-sqlite
+    main: ./cmd/rela-deck
+    binary: rela-deck-sqlite
     env:
       - CGO_ENABLED=0
     goos:
@@ -202,6 +258,7 @@ archives:
     ids:
       - rela
       - rela-server
+      - rela-deck
       - rela-docs
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
@@ -219,6 +276,7 @@ archives:
     ids:
       - rela-postgres
       - rela-server-postgres
+      - rela-deck-postgres
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-postgres_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -236,6 +294,7 @@ archives:
     ids:
       - rela-sqlite
       - rela-server-sqlite
+      - rela-deck-sqlite
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-sqlite_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -323,6 +382,14 @@ release:
   prerelease: auto
   name_template: "{{.Tag}}"
   header: |
+    ## Switch web UI deployments to rela-deck
+
+    `rela-deck` is the rela server with the web UI. It takes the same flags and
+    environment as `rela-server` and ships in the same archives
+    (`rela-deck`, `rela-deck-postgres`, `rela-deck-sqlite`). `rela-server`
+    still serves the UI in this release, but a later release makes it
+    API-only. Switch services that need the UI to `rela-deck` now.
+
     ## macOS Desktop App
 
     The macOS desktop app is ad-hoc signed. After opening the DMG and dragging the app

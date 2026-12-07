@@ -7,7 +7,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// AboutConfig is `app.about:` in data-entry.yaml: what the About dialog in
+// AboutConfig is `ui.deck.about:` in data-entry.yaml: what the About dialog in
 // the sidebar footer shows besides the app name and description. Both keys
 // are optional. The About button shows when the description, the version or
 // a link is set, so a deployment with none of them has no empty dialog.
@@ -31,24 +31,24 @@ type AboutLink struct {
 	URL   string `yaml:"url"`
 }
 
-// aboutKeys and aboutLinkKeys are the keys `app.about:` and each of its
-// links accept.
+// aboutKeys and aboutLinkKeys are the keys `ui.deck.about:` and each of
+// its links accept.
 var (
 	aboutKeys     = []string{"version", "links"}
 	aboutLinkKeys = []string{"label", "url"}
 )
 
-// validateAbout checks `app.about:`: every link has a label and a URL that
+// validateAbout checks `ui.deck.about:`: every link has a label and a URL that
 // is a path on this host or an https URL
 // ([uiconf.ValidAccountLink]).
 func validateAbout(a AboutConfig) []string {
 	var errs []string
 	for i, l := range a.Links {
 		if strings.TrimSpace(l.Label) == "" {
-			errs = append(errs, fmt.Sprintf("app.about.links[%d]: label is required", i))
+			errs = append(errs, fmt.Sprintf("about.links[%d]: label is required", i))
 		}
 		if !uiconf.ValidAccountLink(l.URL) {
-			errs = append(errs, fmt.Sprintf("app.about.links[%d].url: %q must be a path starting with / "+
+			errs = append(errs, fmt.Sprintf("about.links[%d].url: %q must be a path starting with / "+
 				"or an https:// URL", i, l.URL))
 		}
 	}

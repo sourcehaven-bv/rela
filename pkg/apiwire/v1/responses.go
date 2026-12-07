@@ -532,6 +532,24 @@ type ListGroup struct {
 	Key   map[string]*string `json:"key"`
 	Total int                `json:"total"`
 	IDs   []string           `json:"ids"`
+	// Summaries holds one entry per `summary` the request asked for, in
+	// request order, computed over every row of the group the principal
+	// reads, not only the rows IDs lists.
+	Summaries []GroupSummary `json:"summaries,omitempty"`
+}
+
+// GroupSummary is one aggregate over the rows of a group, such as the sum of
+// their amounts. Value is the aggregate as text: a count or a sum is a
+// number written plainly, such as "12" or "14.50", an average is decimal
+// text, and a min or max is the property's own value. Value is empty when no
+// row has one. Partial is true when the property was hidden from the
+// principal on at least one row of the group; those rows are left out of the
+// value.
+type GroupSummary struct {
+	Function string `json:"function"`
+	Property string `json:"property,omitempty"`
+	Value    string `json:"value,omitempty"`
+	Partial  bool   `json:"partial,omitempty"`
 }
 
 // RelationOrder says that a collection lists the peers of one anchor's
@@ -1073,11 +1091,11 @@ type AppConfig struct {
 	// a client served by an earlier process is refused rather than refilling
 	// a room with its old document.
 	CollabEpoch string `json:"collab_epoch,omitempty"`
-	// About is `app.about:`: the version and links the About dialog shows
+	// About is data-entry.yaml's `ui.deck.about:`: the version and links the About dialog shows
 	// below the description. Absent when neither is configured. A link the
 	// server cannot serve safely is left out.
 	About *AppAbout `json:"about,omitempty"`
-	// QuickEntry is the top-level data-entry.yaml `quick_entry:` block
+	// QuickEntry is data-entry.yaml's `ui.deck.quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
 	// not one view, and it keeps Config at its field pin.
 	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`

@@ -14,9 +14,9 @@ const (
 )
 
 // TestBinariesLinkUIConfigChecks pins that every binary which can validate
-// data-entry.yaml also links the checks of the keys only the web UI reads
-// (TKT-YW5N8WQ). Without them dataentryconfig.ValidateConfig refuses those
-// keys, so a binary that drops the link would refuse a valid file.
+// data-entry.yaml also links the checks of Deck's `ui.deck:` block
+// (TKT-YW5N8WQ, TKT-HTMV6G1). Without them dataentryconfig.ValidateConfig
+// accepts that block unchecked, with only a warning.
 func TestBinariesLinkUIConfigChecks(t *testing.T) {
 	if testing.Short() {
 		t.Skip("runs go list")

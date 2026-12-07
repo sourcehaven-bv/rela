@@ -3403,7 +3403,7 @@
       "largest_tangle": 14,
       "cycle_edges": 67,
       "upward_edges": 0,
-      "propagation_cost": 9.3
+      "propagation_cost": 9.6
     },
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
@@ -3911,6 +3911,28 @@
           "weight.concepts": [
             7235,
             7236
+          ]
+        }
+      },
+      {
+        "at": "2026-12-05T08:45:00Z",
+        "change": "loosen",
+        "reason": "TKT-4YF11NP: records, comments and piles import the new stdlib-only leaf wakeup to wake live subscriptions by topic, so every component that reaches those services reaches it. The edge is intended. Only propagation_cost changes; the traced weights keep their values.",
+        "metrics": {
+          "propagation_cost": [
+            9.3,
+            9.4
+          ]
+        }
+      },
+      {
+        "at": "2026-12-07T09:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-LD8K3KC: rela-deck adds a second server composition root (cmdDeck, with the shared dataentryserverui), each reaching what cmdServer reaches. Temporary: both leave rela with the UI module (TKT-K1ZZX93). Other metrics unchanged.",
+        "metrics": {
+          "propagation_cost": [
+            9.4,
+            9.6
           ]
         }
       }

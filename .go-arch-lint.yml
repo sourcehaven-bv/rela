@@ -48,6 +48,7 @@ components:
   # Entry points
   cmdCli:           { in: cmd/rela }
   cmdServer:        { in: cmd/rela-server }
+  cmdDeck:          { in: cmd/rela-deck }
   cmdDocs:          { in: cmd/rela-docs }
   cmdDesktop:       { in: cmd/rela-desktop }
   cmdGenIcons:      { in: cmd/gen-icons }
@@ -61,6 +62,8 @@ components:
   # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
   # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
   dataentry:        { in: internal/dataentry }
+  # The server's UI options, shared by rela-deck and rela-server.
+  dataentryserverui: { in: internal/dataentry/serverui }
   # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
   # registers their check with dataentryconfig; httpapi never imports it.
   dataentryuiconfig: { in: internal/dataentry/uiconfig }
@@ -68,6 +71,10 @@ components:
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
   ygowsinternal:    { in: third_party/ygows/internal/** }
+  # Topics of changes outside the entity graph (live views): records,
+  # comments and piles wake it after a write, and the live hub listens. A
+  # stdlib-only leaf.
+  wakeup:           { in: internal/wakeup }
   dataentryconfig:  { in: internal/dataentryconfig }
   # The canonical icon table. A LEAF on purpose: cmd/gen-icons imports it and
   # generates code back into dataentryconfig, so keeping the data in a package
@@ -521,6 +528,7 @@ vendors:
 # -- Common (importable by all) -------------------------------------------
 commonComponents:
   - entity
+  - wakeup
   - httpscheme
   - errors
   - natsort
@@ -549,8 +557,17 @@ deps:
   # cmdServer only chooses the UI: the program is pkg/relaserver.
   cmdServer:
     mayDependOn:
-      - dataentry
+      - dataentryserverui
       - dataentryuiconfig
+      - relaserver
+  # cmdDeck is rela-server with the web UI under the product's name.
+  cmdDeck:
+    mayDependOn:
+      - dataentryserverui
+      - relaserver
+  dataentryserverui:
+    mayDependOn:
+      - dataentry
       - relaserver
   # relaserver (the rela-server program) is a composition root, so it may
   # name both the transport (httpapi) and the protocol server it mounts inside it (mcp) — the same

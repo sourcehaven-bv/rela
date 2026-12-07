@@ -61,13 +61,14 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	h := configureHost{s: s}
 	cs, err := configedit.NewService(configedit.Deps{
-		Files:      files,
-		Validator:  h,
-		Counter:    h,
-		Migrations: h,
-		Activator:  h,
-		Audit:      h,
-		Triggers:   h,
+		Files:            files,
+		Validator:        h,
+		Counter:          h,
+		Migrations:       h,
+		Activator:        h,
+		Audit:            h,
+		Triggers:         h,
+		MigrateDataEntry: projectsetup.MigrateDataEntry,
 	})
 	if err != nil {
 		return nil, err

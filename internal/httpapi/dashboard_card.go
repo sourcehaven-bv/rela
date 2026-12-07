@@ -11,7 +11,6 @@ import (
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -109,17 +108,6 @@ func cardReach(
 	}
 	_, ids, err := anchorReach(ctx, a, s.Meta, anchor, *card.Scope)
 	return ids, err
-}
-
-// redactRows primes the redactor for the batch and redacts each row once.
-func redactRows(ctx context.Context, a *App, raw []*entityPkg.Entity) []*entityPkg.Entity {
-	red := appRedactor(a)
-	ctx = visibility.PrimeTraversals(ctx, red, raw)
-	rows := make([]*entityPkg.Entity, len(raw))
-	for i, e := range raw {
-		rows[i] = visibility.Redact(ctx, red, e)
-	}
-	return rows
 }
 
 // dashboardMatches answers which rows a ratio card's `match:` scope admits,

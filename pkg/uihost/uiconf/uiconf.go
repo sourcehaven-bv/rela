@@ -33,27 +33,37 @@ type (
 	DefaultOverride = dataentryconfig.DefaultOverride
 	// ThemeManifest is the manifest of an exported theme package.
 	ThemeManifest = dataentryconfig.ThemeManifest
-	// UISection is a raw block of keys the UI owns.
+	// UISection is the raw `ui.<name>:` block one UI owns.
 	UISection = dataentryconfig.UISection
 )
 
-// UIValidator checks the keys the UI owns. data is the file as decoded
-// into cfg. It returns one message per problem; see [RegisterUIValidator].
-type UIValidator func(data []byte, cfg *Config) []string
+// UIValidator checks the `ui.<name>:` block of the UI that registered it.
+// sec is zero when the file has none; cfg is the whole file. It returns one
+// message per problem, each starting with a path relative to the block,
+// such as "quick_entry: form is required", or with ":" for the block
+// itself; see [RegisterUI].
+type UIValidator func(sec UISection, cfg *Config) []string
 
-// RegisterUIValidator sets the check rela runs on the UI sections when it
-// validates data-entry.yaml. Call it once, from an init function.
+// RegisterUI links the UI called name into this build, so rela runs v on
+// `ui.<name>:` when it validates data-entry.yaml and prefixes each message
+// with "ui.<name>". Blocks of other names are kept but not checked. Call
+// it once, from an init function. It panics on a name that does not match
+// ^[a-z][a-z0-9-]{0,31}$, a nil v, or a second call.
 //
-// Nil: rejected, because a nil check would let any UI section through.
-func RegisterUIValidator(v UIValidator) {
+// Nil: rejected, because a nil check would let the UI's block through.
+func RegisterUI(name string, v UIValidator) {
 	if v == nil {
-		dataentryconfig.RegisterUIValidator(nil)
+		dataentryconfig.RegisterUI(name, nil)
 		return
 	}
-	dataentryconfig.RegisterUIValidator(func(data []byte, cfg *dataentryconfig.Config) []string {
-		return v(data, New(cfg))
+	dataentryconfig.RegisterUI(name, func(sec UISection, cfg *dataentryconfig.Config) []string {
+		return v(sec, New(cfg))
 	})
 }
+
+// UIMessagePath puts the path of `ui.<name>:` before msg, a message
+// relative to that block, by the rule [RegisterUI] applies.
+func UIMessagePath(name, msg string) string { return dataentryconfig.UIMessagePath(name, msg) }
 
 // Source is what a [Config] reads. rela's parsed data-entry.yaml
 // implements it.
@@ -61,7 +71,7 @@ type Source interface {
 	AppSection() AppConfig
 	AccountSection() *AccountConfig
 	PaletteSection() *PaletteConfig
-	QuickEntrySection() UISection
+	UISection(name string) UISection
 	FormEntityType(name string) (entityType string, ok bool)
 	ListAssign(name string) (entityType string, hasAssign, ok bool)
 	ActionKeys() map[string]string
@@ -112,12 +122,13 @@ func (c *Config) Palette() *PaletteConfig {
 	return c.src.PaletteSection()
 }
 
-// QuickEntry is the raw `quick_entry:` block; zero when the file has none.
-func (c *Config) QuickEntry() UISection {
+// UI is the raw `ui.<name>:` block when name is the UI this build links
+// (see [RegisterUI]), so the block passed its checks; zero otherwise.
+func (c *Config) UI(name string) UISection {
 	if c == nil || c.src == nil {
 		return UISection{}
 	}
-	return c.src.QuickEntrySection()
+	return c.src.UISection(name)
 }
 
 // FormEntityType is the entity type the named form creates, and whether

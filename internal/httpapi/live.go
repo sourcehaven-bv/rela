@@ -24,6 +24,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/wakeup"
 )
 
 // Live views (TKT-HJ5Z9Y). A stream subscribes to GET resources; after a
@@ -111,6 +112,9 @@ type liveHub struct {
 	now func() time.Time
 
 	kick chan struct{} // cap 1: a PUT asks for a baseline round
+	// wakes collects the topics of writes outside the entity graph until a
+	// tick runs a topic round over them (see live_wakes.go).
+	wakes liveWakes
 	// reconfigured (cap 1) asks for a full round: a reload changed who may
 	// read what. See [liveHub.policyChanged].
 	reconfigured chan struct{}
@@ -155,6 +159,7 @@ type liveHub struct {
 func newLiveHub(meta func() *metamodel.Metamodel) *liveHub {
 	return &liveHub{
 		meta: meta, window: liveWindow, slots: make(chan struct{}, liveParallel),
+		wakes:       liveWakes{signal: make(chan struct{}, 1), topics: map[string]bool{}},
 		watchRounds: make(chan struct{}, liveWatchParallel),
 		conns:       make(map[string]*liveConn), byFP: make(map[string]map[*liveConn]struct{}),
 		kick:         make(chan struct{}, 1),
@@ -212,6 +217,10 @@ type liveSub struct {
 	inbox      bool   // livePath.isInbox
 	busy       string // livePath.busyType
 	gantt      bool   // a gantt path, counted against the gantt caps
+	// wakeTopic is the wake topic a route shape's path names (records,
+	// comments, git); learnedWake is the one its replay recorded (piles).
+	wakeTopic   string
+	learnedWake string
 	// wake is what an inbox subscription's last 200 reported it listens
 	// to; nil until then, and after a refusal (see live_inbox.go).
 	wake *inboxWake
@@ -250,6 +259,7 @@ type liveTarget struct {
 	busy       string
 	delta      bool
 	gantt      bool
+	wakeTopic  string
 }
 
 // keyedSub is a subscription with its key.
@@ -397,7 +407,7 @@ func liveTargets(req liveSubscriptionRequest, meta *metamodel.Metamodel) (map[st
 		}
 		next[s.Key] = liveTarget{
 			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(), delta: delta, gantt: heavy,
+			busy: lp.busyType(), delta: delta, gantt: heavy, wakeTopic: lp.wakeTopic,
 		}
 	}
 	return next, nil
@@ -512,6 +522,7 @@ func (h *liveHub) replace(c *liveConn, next map[string]liveTarget) (added []keye
 			s := &liveSub{
 				url: target.url, presenceID: target.presenceID, channel: target.channel, inbox: target.inbox,
 				busy: target.busy, syncing: true, delta: target.delta, needReset: target.delta, gantt: target.gantt,
+				wakeTopic: target.wakeTopic,
 			}
 			subs[key] = s
 			added = append(added, keyedSub{key: key, sub: s})
@@ -685,7 +696,7 @@ func (h *liveHub) policyChanged() {
 // start runs the live worker on feed, on leases when it is non-nil, and on
 // the channel changes chans subscribes to when it is non-nil, until stop. A
 // second start before stop is a no-op.
-func (h *liveHub) start(feed *changefeed.Bus, leases leaseWaker, chans func() channelChanges) {
+func (h *liveHub) start(feed *changefeed.Bus, leases leaseWaker, chans func() channelChanges, wakes ...*wakeup.Sub) {
 	h.runMu.Lock()
 	defer h.runMu.Unlock()
 	if h.cancel != nil {
@@ -702,6 +713,9 @@ func (h *liveHub) start(feed *changefeed.Bus, leases leaseWaker, chans func() ch
 	var chanSub channelChanges
 	if chans != nil {
 		chanSub = chans()
+	}
+	for _, w := range wakes {
+		go h.follow(ctx, w)
 	}
 	go func() {
 		defer close(h.done)
@@ -769,6 +783,7 @@ func (h *liveHub) run(ctx context.Context, feed liveFeed, leaseWake <-chan struc
 			dirty = true
 		case <-chanWake:
 			channelsDirty = true
+		case <-h.wakes.signal:
 		case <-h.kick:
 			h.round(ctx, false)
 		case at := <-tick:
@@ -791,13 +806,15 @@ func (h *liveHub) run(ctx context.Context, feed liveFeed, leaseWake <-chan struc
 				ch = chans.TakeLive()
 			}
 			safety := now.slices != 0
+			woken := h.wakes.take()
 			switch {
 			case dirty:
 				dirty = false
 				feed.Take()
 				h.round(ctx, true)
-			case len(faces) > 0 || !ch.Empty() || safety || h.hasPending():
+			case len(faces) > 0 || !ch.Empty() || len(woken) > 0 || safety || h.hasPending():
 				f := newRoundFilter(faces, ch.Keys, ch.Resync)
+				f.wakes = woken
 				f.addReads(ch.Reads)
 				f.addInbox(ch.Durable, ch.Addressed)
 				f.addMoved(ch.Moved)
@@ -1085,6 +1102,7 @@ type replayResult struct {
 	ok     bool
 	probe  presenceProbe
 	topic  string          // the topic a channel route recorded, see live_topics.go
+	wakeOn string          // the wake topic a pile route recorded, see live_wakes.go
 	reader channels.Reader // the reader that route recorded with the topic
 	inbox  *inboxWake      // the wake set an inbox route recorded, see live_inbox.go
 	busy   *busyWake       // the wake a busy list read recorded, see live_busy.go
@@ -1142,7 +1160,7 @@ func replayHash(
 		status = http.StatusOK
 	}
 	res = replayResult{
-		hash: liveHash(status, hw.h), status: status, ok: true, probe: *probe, topic: topic.topic,
+		hash: liveHash(status, hw.h), status: status, ok: true, probe: *probe, topic: topic.topic, wakeOn: topic.wakeOn,
 		reader: topic.reader, inbox: topic.inbox, busy: topic.busy,
 	}
 	if body != nil {

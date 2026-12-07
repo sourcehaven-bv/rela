@@ -48,7 +48,9 @@ type livePath struct {
 	// heavy marks a route shape under the diagram caps.
 	route []string
 	heavy bool
-	query url.Values
+	// wakeTopic is the wake topic a route's path names (live_wakes.go).
+	wakeTopic string
+	query     url.Values
 }
 
 // Query keys each shape accepts. They mirror what the SPA sends: getEntity
@@ -127,7 +129,7 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 	}
 
 	segs := strings.Split(rest, "/")
-	if lp, rt, ok, rerr := liveRouteOf(segs); ok {
+	if lp, rt, ok, rerr := liveRouteOf(segs, meta); ok {
 		if rerr != nil {
 			return livePath{}, rerr
 		}

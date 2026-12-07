@@ -58,13 +58,20 @@ func configServerACL(t *testing.T, acl string) (srv *server, dir string) {
 	t.Helper()
 	dir = newConfigProject(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte(acl), 0o644))
+	return startConfigServer(t, dir), dir
+}
+
+// startConfigServer starts a server with --config-editing over the
+// project in dir and closes it when the test ends.
+func startConfigServer(t *testing.T, dir string) *server {
+	t.Helper()
 	f := &serverFlags{
 		projectDir: dir, bind: "127.0.0.1", port: "8080",
 		principalHeader: "X-User", jwtHeader: "X-Auth-Assertion", configEditing: true,
 	}
 	svc, err := discoverProject(f)
 	require.NoError(t, err)
-	srv, err = newServer(context.Background(), f, svc, nil)
+	srv, err := newServer(context.Background(), f, svc, nil)
 	require.NoError(t, err)
 	t.Cleanup(func() {
 		g := srv.cur.Load()
@@ -73,7 +80,7 @@ func configServerACL(t *testing.T, acl string) (srv *server, dir string) {
 		g.app.StopWatching()
 		_ = g.svc.Close()
 	})
-	return srv, dir
+	return srv
 }
 
 func TestConfigure_Gate(t *testing.T) {

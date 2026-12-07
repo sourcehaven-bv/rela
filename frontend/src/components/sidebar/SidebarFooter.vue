@@ -64,7 +64,7 @@ const router = useRouter()
 
 // Global "About" help: the deployment description (data-entry app.description,
 // falling back to the metamodel's top-level description on the server), then
-// the version and links of `app.about:`. The button is shown only when one of
+// the version and links of `ui.deck.about:`. The button is shown only when one of
 // them is set (TKT-DUQBD0), so the dialog never holds the app name alone.
 const aboutOpen = ref(false)
 

@@ -295,6 +295,34 @@ is true.
 GET /api/v1/_search?q=type:ticket&limit=1&group_by=status
 ```
 
+## Grouped list reads (`group_by`)
+
+`GET /api/v1/{plural}?group_by=status,priority&per_group=30` reads a board in
+one request. `meta.groups` holds one entry per group in group order: its
+`key`, its `total`, and the `ids` of its first `per_group` rows (default 25,
+at most 100), which `data` holds in the same order. Totals count only rows
+you may read, and a group key must be visible to you on every row.
+
+Two options serve a kanban board as the web app draws it:
+
+- `summary=count,sum:amount` adds one entry per summary to each group's
+  `summaries`, in the order asked: `function`, `property` and `value`. The
+  functions and property types are those of a board's `column_summary:`. A
+  summary covers every row of the group, not only the listed ones. A value
+  hidden from you by `visible:` is left out, and that summary says
+  `partial: true`.
+- `group_by=<relation>` groups by a single-valued outgoing relation
+  (`max_outgoing: 1`), as a `columns_from` board does. The key is the id of
+  the target a row links to. A row whose target you cannot read has a null
+  key, as a row without a link has. A relation key cannot be combined with
+  other keys.
+
+At most 8 summaries, each named once. `count` comes from the group totals and
+costs nothing extra when the store can answer the grouped read. Any other
+summary, and a relation key, read every row of the list, so they cost more
+than a plain grouped read, and a list of more than 20,000 rows answers
+`422 group_too_large`: narrow it with a filter.
+
 ## Reading a past instant (`as_of`)
 
 A read can name an instant with `?as_of=`, an RFC 3339 timestamp with an
@@ -321,6 +349,25 @@ permission. Under `as_of` every `_actions` verb is
 | 501 | `as_of_backend_unsupported` | The backend keeps no version history. |
 
 The guide `docs/point-in-time-reads.md` covers the behaviour in full.
+
+## Command jobs (`_jobs`)
+
+A command can run as a job, which outlives the request that started it:
+
+| Endpoint | Description |
+|---|---|
+| `POST /api/v1/_jobs?command={id}` | Start the command, with `entity_id`, `list_id` or `view_id` as the stream route takes them (201, the job). |
+| `GET /api/v1/_jobs/{job}[?after=N]` | The run so far: its last 1,000 output lines, `dropped`, `next`, `done`, `success`, `error` and `files`. With `after`, only the lines after line `N`. |
+| `POST /api/v1/_jobs/{job}/_cancel` | Interrupt the run (204). |
+
+A job is yours alone: anyone else gets the same 404 as for an unknown job.
+It runs at most 30 minutes and ends when the server stops. A job lives in
+the server process that started it; on another process its id answers 404.
+At most 4 jobs run per caller and 32 in all (429 `too_many_jobs` above
+that), and a finished job stays readable for 15 minutes, while you keep at
+most 8 jobs (64 in all; the oldest finished goes first). Output lines are
+cut at 4 KiB and a run lists at most 50 files. `/api/v1/_jobs/{job}`
+is a live path: its output wakes your subscription to it.
 
 ## Analysis (`_analyze`)
 
@@ -858,8 +905,14 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   against the gantt limits above, because their replays may read every row
   of a type. A write to the entity graph, a lease change or a reload
   replays them. A `command:` document over an entity is served from its
-  render cache, so it may frame only when that entity changes; records,
-  comments, piles and git status are not live paths. Any other path or query parameter
+  render cache, so it may frame only when that entity changes. Records
+  (`/api/v1/_records/{type}`, `/_aggregate`, `/_batch`, `/_transaction`),
+  comments (`/api/v1/_comments/{type}/{id}`), your piles (`/api/v1/_piles`,
+  `/_piles/{id}`) and git status (`/api/v1/_git/status`) are live too: a
+  successful write to that record type, that entity's comments or your
+  piles, or a git sync, replays only those subscriptions. A write on
+  another server process reaches them within about 15 seconds. A records
+  aggregate without `owner` counts against the gantt limits. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime
@@ -954,7 +1007,8 @@ data: {"key":"todo","rows":[{...}],"remove":["/api/v1/tickets/TKT-1"],"order":["
   the ids are bare entity ids, while `order` names rows by `_self`. With
   `per_group=0` the frames carry only the head. A large board can pass the
   1 MiB limit; ask for fewer `fields` or a smaller
-  `per_group` to keep delta frames. `cursor` with `group_by` is a 400.
+  `per_group` to keep delta frames. `cursor` with `group_by` is a 400, and
+  so is `summary`: a live grouped list carries no summaries.
 
 A frame carries only what the GET of that path returns to you. `remove`
 names only rows this stream sent you, so an entity you cannot read never

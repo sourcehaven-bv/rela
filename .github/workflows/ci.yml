@@ -1078,6 +1078,22 @@ jobs:
           echo "the sqlite rela-docs links it too: appbuild.At pins the temp project's"
           echo "root, so a seed can no longer escape into a real database (TKT-SK2QQW)."
           go list -deps -tags sqlite ./cmd/rela-docs | grep 'chromedp/chromedp' >/dev/null
+          echo "rela-deck isolates its backends like rela-server, and links the web UI:"
+          forbid 'jackc/pgx' ./cmd/rela-deck
+          forbid 'minio/minio-go' ./cmd/rela-deck
+          forbid 'modernc.org/sqlite' ./cmd/rela-deck
+          forbid 'chromedp/chromedp' ./cmd/rela-deck
+          forbid 'tools/seqtrace' ./cmd/rela-deck
+          forbid 'blevesearch/bleve' -tags postgres ./cmd/rela-deck
+          forbid 'modernc.org/sqlite' -tags postgres ./cmd/rela-deck
+          forbid 'chromedp/chromedp' -tags postgres ./cmd/rela-deck
+          forbid 'tools/seqtrace' -tags postgres ./cmd/rela-deck
+          forbid 'jackc/pgx' -tags sqlite ./cmd/rela-deck
+          go list -deps -tags sqlite ./cmd/rela-deck | grep 'blevesearch/bleve' >/dev/null
+          go list -deps -tags sqlite ./cmd/rela-deck | grep 'modernc.org/sqlite' >/dev/null
+          go list -deps ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
+          go list -deps -tags postgres ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
+          go list -deps -tags sqlite ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
           echo "rela-desktop links the default backend only:"
           forbid 'jackc/pgx' ./cmd/rela-desktop
           forbid 'modernc.org/sqlite' ./cmd/rela-desktop
@@ -1570,9 +1586,9 @@ jobs:
           restore-keys: |
             go-cross-compile-${{ matrix.goos }}-${{ matrix.tags || 'default' }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # CGO off matches the GoReleaser builds for rela / rela-server; this is a
+      # CGO off matches the GoReleaser builds for rela / rela-server / rela-deck; this is a
       # pure cross-compile, so no per-OS C toolchain is needed.
-      - name: Build rela + rela-server + rela-docs
+      - name: Build rela + rela-server + rela-deck + rela-docs
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: amd64
@@ -1583,7 +1599,7 @@ jobs:
           flags=""
           [ -n "$BUILD_TAGS" ] && flags="-tags $BUILD_TAGS"
           echo "Building GOOS=$GOOS ${flags:-(default)}"
-          go build $flags ./cmd/rela ./cmd/rela-server ./cmd/rela-docs
+          go build $flags ./cmd/rela ./cmd/rela-server ./cmd/rela-deck ./cmd/rela-docs
 
   # archplan on the static model: package structure, declared guards, data
   # ownership. It fails only on findings that are neither in

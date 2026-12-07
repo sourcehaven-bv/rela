@@ -15,11 +15,14 @@ styles:
     day: yellow
     evening: purple
 
-# Press q, or CmdOrCtrl+Shift+Space in the desktop app, to add a to-do for
-# today from anywhere.
-quick_entry:
-  form: quick_todo
-  list: today
+# Settings only the Deck UI reads.
+ui:
+  deck:
+    # Press q, or CmdOrCtrl+Shift+Space in the desktop app, to add a to-do
+    # for today from anywhere.
+    quick_entry:
+      form: quick_todo
+      list: today
 
 forms:
   # Quick entry: the title is the only field.
