@@ -32,7 +32,7 @@
     "@fontsource/open-sans": "^5.3.0",
     "@leeoniya/ufuzzy": "^1.0.19",
     "@milkdown/kit": "7.22.3",
-    "@milkdown/plugin-collab": "7.22.3",
+    "@milkdown/plugin-collab": "7.23.1",
     "@pinia/colada": "^1.4.9",
     "axios": "^1.21.1",
     "dompurify": "^3.5.0",
