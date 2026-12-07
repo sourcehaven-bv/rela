@@ -39,11 +39,13 @@ ACL of its own any more, but the check cannot tell it apart.
 ## Fix
 
 1. `visibility.snapshotEntity` serves a version of another type than the live row only when all
-of these hold: the current schema no longer declares that type (renamed away or
-removed); no `delete` lies between the version and the live row, because the
+of these hold: the face matches; the current schema no longer declares that type
+(renamed away or removed); every later version up to the type change is an
+update and the type change itself is an update, which is how the sweep records a
+migration's in-place rename (a conversion records a rename row, so it stays
+refused); and no create, delete or purge follows the version, because the
 store's lineage does not stop at a delete and an earlier entity may have had the
-same id; the face matches. A type that is still declared (a conversion between
-two live types) stays refused.
+same id. A type that is still declared stays refused.
 2. Such a version keeps the type it was written with. It is redacted as the live type under the
 historical-subject marker, and the properties the live type does not declare are
 dropped, because the live type's `visible:` grants cannot judge them.
@@ -67,8 +69,14 @@ database-backed server does not always have.
 under another type's stricter ACL. Mitigated: only types the current schema no
 longer declares are served; a declared type keeps the refusal. A name
 re-declared later is refused again.
-- Reused id: a deleted entity of a removed type, whose id a readable entity later takes. Mitigated
-by the delete fence; pinned by tests.
+- Reused id: a deleted entity of a removed type, whose id a readable entity later takes, also
+when a purge removed the delete row. Mitigated: any create, delete or purge
+after the version refuses it. Pinned by tests.
+- Conversion then type removal: content converted away from a restricted type. Mitigated: a
+conversion records a rename row, which refuses the version.
+- Residual, by design: a rename migration into a type with looser read grants exposes the
+earlier versions to that type's readers, because history is read with today's
+ACL (DEC-TDEF3GD).
 - Field leak: the snapshot is redacted with the live type's `visible:` grants under the
 historical closed world, and properties the live type does not declare are
 dropped.

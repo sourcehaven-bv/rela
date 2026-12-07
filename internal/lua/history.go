@@ -121,8 +121,9 @@ func (hb historyBindings) historyReader(ls *lua.LState, binding string) (EntityV
 
 // historyAnswer pushes nil for a miss and raises for every other error. A
 // miss covers a hidden entity too, which must not be told apart from a
-// missing one. An unreadable version raises with its reason, which is built
-// from the version number and a fixed text, never from a store error.
+// missing one. An unreadable version raises with its reason: version
+// numbers, ops and type names that rela.history lists too, never a store
+// error.
 //
 // A store error is logged, not passed on: its text can name tables and
 // columns, and an action script's error can reach an HTTP client.

@@ -233,7 +233,10 @@ func formerTypeSnapshot(
 	ctx context.Context, hr store.HistoryReader, cur *entity.Entity, snap *store.VersionSnapshot,
 	schema EntitySchema, e *entity.Entity,
 ) error {
-	if schema == nil || schema.HasEntityType(snap.Type) {
+	if schema == nil {
+		return unreadable(snap, fmt.Sprintf("it is of type %q and no schema is wired to check it", snap.Type))
+	}
+	if schema.HasEntityType(snap.Type) {
 		return unreadable(snap, fmt.Sprintf("it is of type %q, which the schema declares", snap.Type))
 	}
 	metas, err := hr.ListVersions(ctx, cur.Ref())

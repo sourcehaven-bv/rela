@@ -3041,6 +3041,10 @@ A version that exists but is refused raises `version_unreadable`. A hidden or
 missing entity still answers nil, so the error reveals nothing about entities
 the script cannot read.
 
+What this does not cover: a migration that renames a type into one with looser
+read grants exposes the earlier versions to the new type's readers. That is by
+design, because history is read with today's permissions.
+
 ## Version tag permissions (`tag:<ns>`)
 
 A [version tag](postgres-backend.md#version-tags) names one version of an
