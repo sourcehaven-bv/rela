@@ -1,0 +1,26 @@
+---
+id: TKT-K1ZZX93
+type: ticket
+title: Extract the rela-deck repository with history
+kind: chore
+priority: medium
+effort: l
+status: backlog
+---
+
+## Description
+
+Phase 6, step 4 of DEC-QN21QLD (amendment of 2026-12-07). Extract the nested
+data-entry module into its own repository, `rela-deck`, with `git filter-repo`
+so its history is kept.
+
+It takes `frontend/` (with `rela-components`), the data-entry Go module,
+`cmd/rela-desktop`, `e2e/`, `internal/docscapture` and every UI ticket, which
+moves to rela-deck's own tickets project. A ticket that spans both repos names
+the other by id in its text.
+
+rela-deck pins rela in `go.mod`. Local work across both repos uses a `go.work`
+file. A bot bumps the pin to new pseudo-versions of rela develop.
+
+Done when rela-deck builds, tests and releases on its own, and rela has no UI
+code, UI tickets or UI e2e tests left.
