@@ -620,6 +620,9 @@ func typedFields(
 			return nil, fmt.Errorf("fields %q and %q both read source field %q", other, name, remote)
 		}
 		seen[remote] = name
+		if typed[i].Kind == syncmerge.KindRows {
+			return nil, fmt.Errorf("field %q is a rows property; a remote does not sync rows yet", name)
+		}
 		out[i] = FieldMapping{Local: typed[i], Remote: remote}
 	}
 	return out, nil

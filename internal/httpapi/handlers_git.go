@@ -28,6 +28,8 @@ type gitHandler struct {
 	acl    func() acl.ACL
 	// broker tells browsers the git status changed.
 	broker func() *eventBroker
+	// live wakes git status subscriptions after a sync.
+	live func() *liveHub
 	// conflictPaths keeps the conflicting files whose rows the request's
 	// principal may read; see readableConflictPaths.
 	conflictPaths func(ctx context.Context, meta *metamodel.Metamodel, files []string) ([]string, error)
@@ -40,6 +42,7 @@ func newGitHandler(app *App) *gitHandler {
 		schema: app.State,
 		acl:    func() acl.ACL { return app.acl },
 		broker: func() *eventBroker { return app.broker },
+		live:   func() *liveHub { return app.live },
 		conflictPaths: func(ctx context.Context, meta *metamodel.Metamodel, files []string) ([]string, error) {
 			return readableConflictPaths(ctx, app.visibleReader, app.paths, meta, files)
 		},
@@ -204,6 +207,9 @@ func (h *gitHandler) handleGitSync(w http.ResponseWriter, r *http.Request) {
 	resp.Success = true
 
 	h.broker().broadcastGitStatus()
+	if hub := h.live(); hub != nil {
+		hub.wake(gitTopic)
+	}
 
 	w.Header().Set("Content-Type", "application/json")
 	_ = json.NewEncoder(w).Encode(resp)

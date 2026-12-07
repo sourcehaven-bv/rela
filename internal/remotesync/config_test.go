@@ -88,6 +88,8 @@ remotes:
 			`component: {ref: cat, fields: {nope: name}}`, "not declared"},
 		{"ref as field", "p", "https://x", "{secret: remote_credential.x}", "",
 			`component: {ref: cat, fields: {cat: cat}}`, "external ref"},
+		{"rows field", "p", "https://x", "{secret: remote_credential.x}", "",
+			`component: {ref: cat, fields: {parts: parts}}`, "rows property"},
 		{"bad source field", "p", "https://x", "{secret: remote_credential.x}", "",
 			`component: {ref: cat, fields: {name: "a b"}}`, "not a valid name"},
 		{"mixed systems", "p", "https://x", "{secret: remote_credential.x}", "",

@@ -958,7 +958,7 @@ type listResult struct {
 func (h *entityReadHandler) listRows(
 	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
 ) (listResult, error) {
-	spec, grouped, err := groupSpecFor(state.Meta, typeName, query)
+	req, grouped, err := groupSpecFor(state.Meta, typeName, query)
 	if err != nil {
 		return listResult{}, err
 	}
@@ -966,10 +966,11 @@ func (h *entityReadHandler) listRows(
 		rows, total, ordering, pageErr := h.lists().listPage(ctx, typeName, query, page, perPage)
 		return listResult{rows: rows, total: total, ordering: ordering}, pageErr
 	}
-	gp, rows, err := h.lists().listGroups(ctx, typeName, query, spec)
+	res, err := h.lists().listGroups(ctx, state, typeName, query, req)
 	if err != nil {
 		return listResult{}, err
 	}
-	groups, total := groupsWire(gp, spec)
-	return listResult{rows: rows, total: total, groups: groups, truncated: gp.Truncated, perPage: spec.PerGroup}, nil
+	groups, total := groupsWire(res, req.spec)
+	return listResult{rows: res.rows, total: total, groups: groups, truncated: res.page.Truncated,
+		perPage: req.spec.PerGroup}, nil
 }
