@@ -948,6 +948,7 @@
     "createAndAddAnother": "Aanmaken en nog een toevoegen",
     "autosave": {
       "fieldConflict": "Iemand anders heeft dit veld gewijzigd terwijl jij aan het bewerken was. Jouw wijziging is niet opgeslagen. Bewerk het opnieuw om hun waarde te overschrijven.",
+      "rowsChanged": "Iemand anders heeft deze rijen gewijzigd terwijl jij aan het bewerken was, dus jouw wijziging kon niet worden toegepast. De lijst toont nu de huidige rijen; voer je wijziging opnieuw uit.",
       "contentConflict": "Iemand anders heeft dezelfde regels van de tekst gewijzigd. Jouw wijziging is niet opgeslagen. Bewerk het opnieuw om hun versie te overschrijven.",
       "relationsConflict": "Iemand anders heeft deze relaties gewijzigd en de wijzigingen konden niet worden samengevoegd. Jouw wijziging in de relaties is niet opgeslagen."
     }

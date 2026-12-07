@@ -1130,6 +1130,15 @@ entities:
       areas:
         type: work_area
         list: true
+      # TKT-JM663OU: a rows property, edited by two pages at once in
+      # rows-concurrent.spec.ts.
+      checklist:
+        type: rows
+        rows:
+          max: 10
+          fields:
+            item:
+              type: string
 
   # TKT-E7NNM fixtures: covers manual-ID, multi-prefix, and the combinations
   # we want to exercise in forms.spec.ts. Keep names short and orthogonal
@@ -1491,6 +1500,13 @@ forms:
         label: Implements Feature
       - relation: fixes
         label: Fixes Bug
+
+  task_checklist:
+    entity_type: task
+    title: "Task checklist"
+    fields:
+      - property: title
+      - property: checklist
 
   # TKT-7YHKD1: "Create & add another" resets the create form CLEAN, except
   # for fields/relations the operator marked keep_on_add_another. The assignee

@@ -1489,9 +1489,12 @@ still pass every rule above, including `max`.
 
 The data-entry app edits rows as a table. Each cell uses the input of its
 field type. You can add a row up to `max`, remove a row and move a row up or
-down; the form saves the whole list. A finding shows at its row. Rows cannot
-be filtered, sorted,
-grouped or searched, and cannot be set by an import map, a sync connector or
+down. A finding shows at its row. The form saves your changes as row
+operations, so two people who edit different rows of one entity both keep
+their change. If someone else removed a row you changed, the form drops that
+change, saves the rest and tries once more. If that also fails, the table
+shows the stored rows with a message, and you make your change again. Rows
+cannot be filtered, sorted, grouped or searched, and cannot be set by an import map, a sync connector or
 an LLM action. Lowering `max` or removing a field needs a data migration.
 
 #### Reference fields (`refs`)
