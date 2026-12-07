@@ -83,3 +83,7 @@ dropped.
 - Existence oracle: unchanged. A hidden entity is still nil, like a missing one. The new
 `version_unreadable` error only distinguishes versions of a readable entity
 whose op and type `rela.history` already lists for the same caller.
+
+## Follow-up
+
+The ACL guide now says that an id rename passes only after the type change (GitHub issue 295).
