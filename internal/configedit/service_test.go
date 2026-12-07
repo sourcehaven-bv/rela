@@ -177,6 +177,7 @@ func newHarness(t *testing.T, c counts, ready error) *harness {
 	svc, err := NewService(Deps{
 		Files: files, Validator: parseValidator{}, Counter: c,
 		Migrations: readyState{err: ready}, Activator: act, Audit: mem, Triggers: trig,
+		MigrateDataEntry: unmigrated,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -469,4 +470,15 @@ func TestNewService_RejectsNil(t *testing.T) {
 	if err == nil || !strings.Contains(err.Error(), "Triggers") {
 		t.Fatalf("a nil trigger checker: err = %v", err)
 	}
+	_, err = NewService(Deps{
+		Files: files, Validator: parseValidator{}, Counter: counts{},
+		Migrations: readyState{}, Activator: &fakeActivator{files: files}, Audit: audit.NewMemory(),
+		Triggers: &fakeTriggers{},
+	})
+	if err == nil || !strings.Contains(err.Error(), "MigrateDataEntry") {
+		t.Fatalf("a nil data-entry migration: err = %v", err)
+	}
 }
+
+// unmigrated is a MigrateDataEntry that has nothing to migrate.
+func unmigrated(b []byte) (migrated []byte, applied []string, err error) { return b, nil, nil }

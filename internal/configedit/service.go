@@ -112,6 +112,11 @@ type Deps struct {
 	Activator  Activator
 	Audit      audit.Audit
 	Triggers   TriggerChecker
+	// MigrateDataEntry rewrites data-entry.yaml's deprecated syntax in
+	// memory, as the server does when it loads the file, and names the
+	// migrations it applied. The Configure space edits the migrated form,
+	// and the first save writes it.
+	MigrateDataEntry func([]byte) (migrated []byte, applied []string, err error)
 }
 
 // Service edits schema.yaml, data-entry.yaml and the flows.yaml triggers for
@@ -145,6 +150,8 @@ func NewService(deps Deps) (*Service, error) {
 		return nil, errors.New("configedit: NewService: Audit is required")
 	case deps.Triggers == nil:
 		return nil, errors.New("configedit: NewService: Triggers is required")
+	case deps.MigrateDataEntry == nil:
+		return nil, errors.New("configedit: NewService: MigrateDataEntry is required")
 	}
 	return &Service{deps: deps, now: time.Now}, nil
 }
@@ -400,7 +407,13 @@ func (s *Service) Retry(ctx context.Context) error {
 
 // current is the files as read, and their trees.
 type current struct {
-	schema, dataEntry, flows, acl        []byte
+	schema, dataEntry, flows, acl []byte
+	// dataEntryRead is data-entry.yaml as on disk; dataEntry is its
+	// migrated form, which every check and edit uses.
+	dataEntryRead []byte
+	// dataEntryMigrations names the migrations that turned dataEntryRead
+	// into dataEntry.
+	dataEntryMigrations                  []string
 	schemaTree, dataEntryTree, flowsTree any
 	// flowsExists tells an absent flows.yaml from an empty one: a save
 	// creates the first and replaces the second.
@@ -418,7 +431,7 @@ func (c *current) flowsBytes() []byte {
 	return c.flows
 }
 
-func (c *current) version() string { return versionOf(c.schema, c.dataEntry, c.flowsBytes()) }
+func (c *current) version() string { return versionOf(c.schema, c.dataEntryRead, c.flowsBytes()) }
 
 // versionOf identifies the files' contents. flows is nil when flows.yaml is
 // absent, which is a different version from an empty flows.yaml.
@@ -441,8 +454,11 @@ func (s *Service) read() (*current, error) {
 	if c.schema, err = s.deps.Files.ReadFile(string(SchemaFile)); err != nil {
 		return nil, err
 	}
-	if c.dataEntry, err = s.deps.Files.ReadFile(string(DataEntryFile)); err != nil {
+	if c.dataEntryRead, err = s.deps.Files.ReadFile(string(DataEntryFile)); err != nil {
 		return nil, err
+	}
+	if c.dataEntry, c.dataEntryMigrations, err = s.deps.MigrateDataEntry(c.dataEntryRead); err != nil {
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, DataEntryFile, err) //nolint:errorlint // one %w is the category
 	}
 	if c.acl, err = s.deps.Files.ReadFile(aclFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
@@ -524,7 +540,7 @@ func (p *prepared) flowsChanged(cur *current) bool {
 
 // changesFiles reports whether saving p writes any configuration file.
 func (p *prepared) changesFiles(cur *current) bool {
-	return !bytes.Equal(p.schema, cur.schema) || !bytes.Equal(p.dataEntry, cur.dataEntry) || p.flowsChanged(cur)
+	return !bytes.Equal(p.schema, cur.schema) || !bytes.Equal(p.dataEntry, cur.dataEntryRead) || p.flowsChanged(cur)
 }
 
 // version is the files' version once p is saved.
@@ -684,8 +700,8 @@ func (s *Service) write(w *writer, cur *current, p *prepared) error {
 			return err
 		}
 	}
-	if !bytes.Equal(p.dataEntry, cur.dataEntry) {
-		if err := w.write(string(DataEntryFile), cur.dataEntry, p.dataEntry); err != nil {
+	if !bytes.Equal(p.dataEntry, cur.dataEntryRead) {
+		if err := w.write(string(DataEntryFile), cur.dataEntryRead, p.dataEntry); err != nil {
 			return err
 		}
 	}
@@ -760,7 +776,7 @@ func (w *writer) restore() {
 func (s *Service) audit(ctx context.Context, cur *current, saved, p *prepared, outcome string) {
 	var b strings.Builder
 	fmt.Fprintf(&b, "configuration %s; schema.yaml %s, data-entry.yaml %s, flows.yaml %s",
-		outcome, short(cur.schema), short(cur.dataEntry), shortOrAbsent(cur.flowsBytes()))
+		outcome, short(cur.schema), short(cur.dataEntryRead), shortOrAbsent(cur.flowsBytes()))
 	if saved != nil {
 		flows := cur.flowsBytes()
 		if saved.flowsChanged(cur) {
@@ -771,6 +787,9 @@ func (s *Service) audit(ctx context.Context, cur *current, saved, p *prepared, o
 		if saved.migration != nil {
 			fmt.Fprintf(&b, "; migration %s", saved.migration.FileName)
 		}
+	}
+	if !bytes.Equal(cur.dataEntry, cur.dataEntryRead) {
+		fmt.Fprintf(&b, "; data-entry.yaml migrated: %s", strings.Join(cur.dataEntryMigrations, ", "))
 	}
 	if saved != nil && len(saved.changed) > 0 {
 		fmt.Fprintf(&b, "; changed paths: %s", strings.Join(saved.changed, ", "))

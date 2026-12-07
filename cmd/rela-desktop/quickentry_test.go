@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/pkg/localbackend"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
@@ -174,22 +175,28 @@ func fixed(accel string) func() (string, string) {
 }
 
 func TestQuickEntryAccel(t *testing.T) {
-	assert.Empty(t, quickEntryAccel("p", openTestProject(t).QuickEntrySection()), "a project without quick_entry has no hotkey")
+	assert.Empty(t, quickEntryAccel("p", openTestProject(t).UISection(uiconfig.UIName)),
+		"a project without quick_entry has no hotkey")
 
-	root := t.TempDir()
-	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry+`forms:
+	const form = `forms:
   new_doc:
     entity_type: doc
     fields:
       - property: title
-quick_entry:
-  form: new_doc
-  shortcut: CmdOrCtrl+Shift+K
-`)
-	require.NoError(t, relaapp.PrepareProcess())
-	lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, root)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = lp.Close() })
-	assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.QuickEntrySection()))
+`
+	for name, block := range map[string]string{
+		"ui.deck":    "ui:\n  deck:\n    quick_entry:\n      form: new_doc\n      shortcut: CmdOrCtrl+Shift+K\n",
+		"old layout": "quick_entry:\n  form: new_doc\n  shortcut: CmdOrCtrl+Shift+K\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			root := t.TempDir()
+			writeTestFile(t, root, "schema.yaml", testSchema)
+			writeTestFile(t, root, "data-entry.yaml", testDataEntry+form+block)
+			require.NoError(t, relaapp.PrepareProcess())
+			lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, root)
+			require.NoError(t, err)
+			t.Cleanup(func() { _ = lp.Close() })
+			assert.Equal(t, "CmdOrCtrl+Shift+K", quickEntryAccel(lp.Opened(), lp.UISection(uiconfig.UIName)))
+		})
+	}
 }

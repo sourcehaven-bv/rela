@@ -154,7 +154,7 @@ export interface ActionConfig {
 }
 
 export interface AppConfig {
-  /** The data-entry.yaml `quick_entry:` block (TKT-24L1H36), served under `app`. */
+  /** The data-entry.yaml `ui.deck.quick_entry:` block (TKT-24L1H36), served under `app`. */
   quick_entry?: QuickEntryConfig
   name: string
   description?: string
@@ -204,7 +204,7 @@ export interface AppConfig {
   /** Names the relay process's rooms; the SPA joins with it (TKT-CJL604). */
   collab_epoch?: string
   /**
-   * `app.about:`: the version and links the About dialog shows below the
+   * `ui.deck.about:`: the version and links the About dialog shows below the
    * description. Absent when neither is configured.
    */
   about?: { version?: string; links?: { label: string; url: string }[] }

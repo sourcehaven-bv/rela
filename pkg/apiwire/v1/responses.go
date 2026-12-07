@@ -1091,11 +1091,11 @@ type AppConfig struct {
 	// a client served by an earlier process is refused rather than refilling
 	// a room with its old document.
 	CollabEpoch string `json:"collab_epoch,omitempty"`
-	// About is `app.about:`: the version and links the About dialog shows
+	// About is data-entry.yaml's `ui.deck.about:`: the version and links the About dialog shows
 	// below the description. Absent when neither is configured. A link the
 	// server cannot serve safely is left out.
 	About *AppAbout `json:"about,omitempty"`
-	// QuickEntry is the top-level data-entry.yaml `quick_entry:` block
+	// QuickEntry is data-entry.yaml's `ui.deck.quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
 	// not one view, and it keeps Config at its field pin.
 	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`

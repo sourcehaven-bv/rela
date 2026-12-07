@@ -9,8 +9,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// decode reads doc as a data-entry.yaml, without rela's validation.
-func decode(t *testing.T, doc string) *uiconf.Config {
+// decodeConfig reads doc as a data-entry.yaml, without rela's validation.
+func decodeConfig(t *testing.T, doc string) *uiconf.Config {
 	t.Helper()
 	var cfg uiconf.Config
 	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
@@ -20,7 +20,7 @@ func decode(t *testing.T, doc string) *uiconf.Config {
 }
 
 func TestValidateQuickEntry(t *testing.T) {
-	cfg := decode(t, "forms: {new_todo: {entity_type: todo}, new_note: {entity_type: note}}\n"+
+	cfg := decodeConfig(t, "forms: {new_todo: {entity_type: todo}, new_note: {entity_type: note}}\n"+
 		"lists: {inbox: {entity_type: todo, assign: {}}, all: {entity_type: todo}}\n")
 	cases := []struct {
 		name string
@@ -65,13 +65,13 @@ func TestValidateQuickEntry(t *testing.T) {
 }
 
 func TestValidateQuickEntry_ActionKeyQ(t *testing.T) {
-	cfg := decode(t, "forms: {new_todo: {entity_type: todo}}\n"+
+	cfg := decodeConfig(t, "forms: {new_todo: {entity_type: todo}}\n"+
 		"actions: {quit: {key: q}, shifted: {key: Q}, other: {key: x}}\n")
 	if errs := validateQuickEntry(nil, cfg); len(errs) != 0 {
 		t.Fatalf("without quick_entry, key q is free: %v", errs)
 	}
 	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, cfg)
-	if len(errs) != 1 || !strings.Contains(errs[0], `"quit" declares key "q"`) {
+	if len(errs) != 1 || !strings.Contains(errs[0], `quick_entry: key "q", which opens quick entry, is declared by action "quit"`) {
 		t.Fatalf("got %v", errs)
 	}
 }
