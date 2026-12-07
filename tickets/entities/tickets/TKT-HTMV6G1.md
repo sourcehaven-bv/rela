@@ -6,7 +6,8 @@ kind: enhancement
 priority: medium
 effort: l
 tags: needs-design
-status: backlog
+started: "2026-12-07"
+status: in-progress
 ---
 
 ## Description
