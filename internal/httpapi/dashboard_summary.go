@@ -11,6 +11,7 @@ import (
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -24,8 +25,20 @@ const minAvgScale = 2
 func cardRows(
 	ctx context.Context, a *App, typeName string, raw []*entityPkg.Entity, props ...string,
 ) []*entityPkg.Entity {
-	rows := redactRows(ctx, a, raw)
-	s := newRollupSource(a)
+	return redactedWithRollups(ctx, appRedactor(a), newRollupSource(a), typeName, raw, props...)
+}
+
+// redactedWithRollups is cardRows over an explicit redactor and roll-up
+// source, for the list pipeline, which holds no *App.
+func redactedWithRollups(
+	ctx context.Context, red visibility.FieldRedactor, s rollupSource, typeName string,
+	raw []*entityPkg.Entity, props ...string,
+) []*entityPkg.Entity {
+	ctx = visibility.PrimeTraversals(ctx, red, raw)
+	rows := make([]*entityPkg.Entity, len(raw))
+	for i, e := range raw {
+		rows[i] = visibility.Redact(ctx, red, e)
+	}
 	if s.schema == nil || s.schema() == nil {
 		return rows
 	}

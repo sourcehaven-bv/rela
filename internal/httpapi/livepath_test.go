@@ -190,6 +190,7 @@ func TestParseLivePath(t *testing.T) {
 		{"inbox too deep", "/api/v1/_inbox/summary/x"},
 		{"gantt index", "/api/v1/_gantts"},
 		{"grouped list with cursor", "/api/v1/tickets?group_by=status&cursor=c"},
+		{"grouped list with summary", "/api/v1/tickets?group_by=status&summary=count"},
 		{"gantt too deep", "/api/v1/_gantts/plan/x"},
 		{"gantt dot name", "/api/v1/_gantts/.plan"},
 		{"gantt unknown key", "/api/v1/_gantts/plan?as_of=2026-01-01"},
