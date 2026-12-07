@@ -71,6 +71,10 @@ components:
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
   ygowsinternal:    { in: third_party/ygows/internal/** }
+  # Topics of changes outside the entity graph (live views): records,
+  # comments and piles wake it after a write, and the live hub listens. A
+  # stdlib-only leaf.
+  wakeup:           { in: internal/wakeup }
   dataentryconfig:  { in: internal/dataentryconfig }
   # The canonical icon table. A LEAF on purpose: cmd/gen-icons imports it and
   # generates code back into dataentryconfig, so keeping the data in a package
@@ -524,6 +528,7 @@ vendors:
 # -- Common (importable by all) -------------------------------------------
 commonComponents:
   - entity
+  - wakeup
   - httpscheme
   - errors
   - natsort

@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/wakeup"
 )
 
 // Icons is the allowlist of pile icons. The names are rela-components icon
@@ -51,6 +52,9 @@ type Clock func() time.Time
 // [Store] does the atomic work. It never reads the graph: callers resolve
 // references through their own visibility gate before handing them over.
 type Service struct {
+	// changed is woken with an owner's [Topic] after a write to their piles
+	// succeeds; see [Service.Subscribe].
+	changed     wakeup.Hub
 	store       Store
 	now         Clock
 	ownerExists OwnerExistsFunc
@@ -117,6 +121,38 @@ func OwnerFrom(ctx context.Context) (string, error) {
 		return "", ErrNoOwner
 	}
 	return user, nil
+}
+
+// Topic is the wake topic of the piles of owner, an owner key as
+// [Service.Owner] returns it. AnyTopic wakes the piles of every owner.
+func Topic(owner string) string { return "p:" + owner }
+
+// AnyTopic is woken when an entity change may move the piles of any owner.
+const AnyTopic = "p:*"
+
+// Subscribe returns a subscription that receives [Topic] of an owner after
+// a write to their piles through this Service succeeds, and [AnyTopic]
+// after an entity rename or delete changed piles. [Service.MarkOpened] wakes
+// once when it marked a pile. [Service.List] creating a declared pile does
+// not wake: every replay of a pile list runs List, so open lists converge.
+// Writes by another process are not seen.
+func (s *Service) Subscribe() *wakeup.Sub { return s.changed.Subscribe() }
+
+// wakeActing wakes the acting user's topic when the write succeeded.
+func (s *Service) wakeActing(ctx context.Context, err error) {
+	if err != nil {
+		return
+	}
+	if owner, oerr := s.Owner(ctx); oerr == nil {
+		s.changed.Wake(Topic(owner))
+	}
+}
+
+// wakeAll wakes [AnyTopic] when the write succeeded.
+func (s *Service) wakeAll(err error) {
+	if err == nil {
+		s.changed.Wake(AnyTopic)
+	}
 }
 
 // Owner returns the acting user's owner key under this service's rules:
@@ -255,7 +291,8 @@ type CreateRequest struct {
 }
 
 // Create makes a pile for the acting user.
-func (s *Service) Create(ctx context.Context, req CreateRequest) (Pile, error) {
+func (s *Service) Create(ctx context.Context, req CreateRequest) (_ Pile, err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return Pile{}, err
@@ -296,7 +333,8 @@ func (s *Service) create(ctx context.Context, owner string, req CreateRequest, m
 
 // Update renames and/or re-icons one of the acting user's piles. A nil field
 // is left unchanged.
-func (s *Service) Update(ctx context.Context, id string, name, icon *string) (Pile, error) {
+func (s *Service) Update(ctx context.Context, id string, name, icon *string) (_ Pile, err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return Pile{}, err
@@ -329,7 +367,8 @@ func (s *Service) Update(ctx context.Context, id string, name, icon *string) (Pi
 }
 
 // Delete removes one of the acting user's piles.
-func (s *Service) Delete(ctx context.Context, id string) error {
+func (s *Service) Delete(ctx context.Context, id string) (err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -350,7 +389,8 @@ func (s *Service) Delete(ctx context.Context, id string) error {
 // Add puts refs on top of one of the acting user's piles and reports how
 // many were new. The oldest items past [MaxItems] are evicted; on a declared
 // pile read items go first.
-func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (int, error) {
+func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int, err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return 0, err
@@ -379,7 +419,8 @@ func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (int, e
 
 // Remove drops refs from one of the acting user's piles. It reports nothing
 // about which refs were on the pile, so it cannot be used to probe for them.
-func (s *Service) Remove(ctx context.Context, id string, refs []entity.Ref) error {
+func (s *Service) Remove(ctx context.Context, id string, refs []entity.Ref) (err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -498,11 +539,18 @@ func (s *Service) Push(ctx context.Context, req PushRequest) (int, error) {
 		push = func() (int, error) { return s.pushTo(ctx, owner, name, refs, req.Create, lim) }
 	}
 	if !foreign {
-		return push()
+		n, perr := push()
+		if perr == nil {
+			s.changed.Wake(Topic(owner))
+		}
+		return n, perr
 	}
 	slog.InfoContext(ctx, "piles: push to another user",
 		"pusher", principal.From(ctx).User, "owner", owner, "refs", len(refs))
 	_, err = push()
+	if err == nil {
+		s.changed.Wake(Topic(owner))
+	}
 	if errors.Is(err, ErrNotFound) || errors.Is(err, ErrLimit) {
 		return 0, nil
 	}
@@ -555,7 +603,8 @@ func (s *Service) declaredPile(ctx context.Context, owner string, d Declared) (P
 // MarkRead marks refs read on one of the acting user's declared piles with
 // read state, or every item when all is set. Like [Service.Remove] it says
 // nothing about which refs were on the pile.
-func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, all bool) error {
+func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, all bool) (err error) {
+	defer func() { s.wakeActing(ctx, err) }()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -581,6 +630,12 @@ func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, al
 // reads items on open (AutoRead). A pile the user does not hold yet is
 // skipped, not created.
 func (s *Service) MarkOpened(ctx context.Context, refs []entity.Ref) error {
+	marked := false
+	defer func() {
+		if marked {
+			s.wakeActing(ctx, nil)
+		}
+	}()
 	owner, err := s.Owner(ctx)
 	if err != nil {
 		return err
@@ -604,6 +659,7 @@ func (s *Service) MarkOpened(ctx context.Context, refs []entity.Ref) error {
 		if err := s.store.MarkRead(ctx, owner, p.ID, refs, false, now); err != nil {
 			return err
 		}
+		marked = true
 	}
 	return nil
 }
@@ -757,7 +813,8 @@ func (s *Service) pushOwner(ctx context.Context, target string) (owner string, f
 // entitymanager.AliasRewriter, runs for every owner, and is not reachable
 // from any request surface. It runs outside any store transaction, as the
 // comments hook does, so it cannot roll back with one.
-func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) error {
+func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) (err error) {
+	defer func() { s.wakeAll(err) }()
 	if err := s.store.RenameEntity(ctx, oldID, newID); err != nil {
 		return err
 	}
@@ -770,7 +827,8 @@ func (s *Service) EntityRenamed(ctx context.Context, oldID, newID string) error 
 // EntityDeleted drops a deleted entity from every pile and, under person
 // mapping, drops the piles of a deleted person: ids can be reused, and a new
 // person must not inherit a stranger's piles.
-func (s *Service) EntityDeleted(ctx context.Context, id string) error {
+func (s *Service) EntityDeleted(ctx context.Context, id string) (err error) {
+	defer func() { s.wakeAll(err) }()
 	if err := s.store.DeleteEntity(ctx, id); err != nil {
 		return err
 	}
@@ -781,7 +839,8 @@ func (s *Service) EntityDeleted(ctx context.Context, id string) error {
 }
 
 // EntityFaceDeleted drops exactly that face from every pile.
-func (s *Service) EntityFaceDeleted(ctx context.Context, id string, face entity.Face) error {
+func (s *Service) EntityFaceDeleted(ctx context.Context, id string, face entity.Face) (err error) {
+	defer func() { s.wakeAll(err) }()
 	return s.store.DeleteFace(ctx, id, face)
 }
 

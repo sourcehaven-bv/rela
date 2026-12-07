@@ -2095,7 +2095,9 @@ func writeTargetReadable(ctx context.Context, rd EntityReader, addr string) bool
 // luaUpdateEntity implements
 // rela.update_entity(id, properties, content?, opts?) -> (entity, warnings, token).
 //
-// opts is `{expect = token, token = bool}`. With expect the write applies
+// opts is `{expect = token, token = bool, rows = {prop = {op, ...}}}`. rows
+// changes single rows of rows properties (see entity.DecodeRowOpsJSON).
+// With expect the write applies
 // only while the caller's read of the entity still has that token, and
 // otherwise returns nil, "conflict" with nothing written (see writetoken.go).
 // The third return value is the caller's token of the row as written, only
@@ -2145,6 +2147,8 @@ func (r *Runtime) luaUpdateEntity(ls *lua.LState) int {
 		ls.RaiseError("update entity error: %s", optErr.Error())
 		return 0
 	}
+
+	patch.Rows = opts.Rows
 
 	rd, ok := r.reader(ls, "rela.update_entity")
 	if !ok {

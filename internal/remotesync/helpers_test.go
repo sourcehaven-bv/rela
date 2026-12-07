@@ -51,6 +51,7 @@ entities:
     properties:
       name: {type: string}
       cat: {type: external_ref, system: catalog}
+      parts: {type: rows, rows: {max: 5, fields: {part: {type: string}}}}
   other:
     label: Other
     id_prefix: OTH

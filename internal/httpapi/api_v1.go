@@ -182,6 +182,8 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 		func(w http.ResponseWriter, r *http.Request) { handleV1RelationHistory(a, w, r) })
 	mux.HandleFunc(openAPISpecPath, a.schemaAPI.handleV1OpenAPI)
 	mux.HandleFunc("/api/v1/_commands", a.commands.handleV1Commands)
+	mux.HandleFunc(jobsPath, a.commands.handleV1Jobs)
+	mux.HandleFunc(jobsPath+"/", a.commands.handleV1Jobs)
 	mux.HandleFunc("/api/v1/_transforms", a.export.handleV1Transforms)
 	mux.HandleFunc("/api/v1/_comments/", a.comments.handleV1Comments)
 	mux.HandleFunc("/api/v1/_piles", a.piles.handleV1Piles)
@@ -648,6 +650,8 @@ func writeListPipelineError(w http.ResponseWriter, r *http.Request, err error) {
 			"Invalid filter parameter", err.Error())
 	case errors.Is(err, errBadGroup):
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_group", "Invalid group parameter", err.Error())
+	case errors.Is(err, errGroupTooLarge):
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "group_too_large", "Too many rows to summarize", err.Error())
 	case errors.Is(err, errSearchGroupTooLarge):
 		writeV1Error(w, r, http.StatusUnprocessableEntity, "group_too_large", "Too many hits to count by group", err.Error())
 	case errors.Is(err, errPropertyNotVisible):
