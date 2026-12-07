@@ -1,0 +1,114 @@
+package triggers_test
+
+import (
+	"context"
+	"maps"
+	"slices"
+	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
+)
+
+// TestPropertyTrigger_NonStringValues: `on.property` sees a change to an
+// integer, decimal, boolean or list value, and `from:`/`becomes:` written
+// as YAML scalars match those values. A number written back as a float64
+// is not a change.
+func TestPropertyTrigger_NonStringValues(t *testing.T) {
+	engine := newEngine(t, `
+entities:
+  meter:
+    label: Meter
+    id_prefix: "M-"
+    properties:
+      n: {type: integer}
+      d: {type: decimal}
+      ok: {type: boolean}
+      tags: {type: string, list: true}
+`, `
+triggers:
+  n-any:
+    on: {entity: meter, property: n}
+    outputs: [{script: {file: n-any.lua}}]
+  n-becomes:
+    on: {entity: meter, property: n, becomes: 5}
+    outputs: [{script: {file: n-becomes.lua}}]
+  n-from:
+    on: {entity: meter, property: n, from: 3}
+    outputs: [{script: {file: n-from.lua}}]
+  d-becomes:
+    on: {entity: meter, property: d, becomes: 2.5}
+    outputs: [{script: {file: d-becomes.lua}}]
+  n-quoted:
+    on: {entity: meter, property: n, becomes: "5"}
+    outputs: [{script: {file: n-quoted.lua}}]
+  n-word:
+    on: {entity: meter, property: n, becomes: five}
+    outputs: [{script: {file: n-word.lua}}]
+  ok-one:
+    on: {entity: meter, property: ok, becomes: 1}
+    outputs: [{script: {file: ok-one.lua}}]
+  ok-becomes:
+    on: {entity: meter, property: ok, becomes: true}
+    outputs: [{script: {file: ok-becomes.lua}}]
+  big-becomes:
+    on: {entity: meter, property: n, becomes: 9007199254740993}
+    outputs: [{script: {file: big-becomes.lua}}]
+  tags-any:
+    on: {entity: meter, property: tags}
+    outputs: [{script: {file: tags-any.lua}}]
+`)
+	meter := func(props map[string]any) *entity.Entity {
+		e := entity.New("M-1", "meter")
+		maps.Copy(e.Properties, props)
+		return e
+	}
+	update := func(before, after map[string]any) []string {
+		res := engine.Process(context.Background(), triggers.Event{
+			Type: triggers.EventEntityUpdated, Entity: meter(after), OldEntity: meter(before),
+		})
+		var out []string
+		for _, l := range res.LuaToExecute {
+			out = append(out, l.FilePath)
+		}
+		slices.Sort(out)
+		return out
+	}
+	tests := []struct {
+		name          string
+		before, after map[string]any
+		want          []string
+	}{
+		{"integer change", map[string]any{"n": 1}, map[string]any{"n": 2}, []string{"n-any.lua"}},
+		{"integer becomes", map[string]any{"n": 1}, map[string]any{"n": float64(5)},
+			[]string{"n-any.lua", "n-becomes.lua", "n-quoted.lua"}},
+		{"integer from", map[string]any{"n": int64(3)}, map[string]any{"n": 4},
+			[]string{"n-any.lua", "n-from.lua"}},
+		{"absent to set", nil, map[string]any{"n": 5}, []string{"n-any.lua", "n-becomes.lua", "n-quoted.lua"}},
+		{"set to absent", map[string]any{"n": 3}, nil, []string{"n-any.lua", "n-from.lua"}},
+		{"unchanged number as float64", map[string]any{"n": int64(5)}, map[string]any{"n": 5.0}, nil},
+		{"decimal becomes", map[string]any{"d": 1.5}, map[string]any{"d": 2.5}, []string{"d-becomes.lua"}},
+		{"decimal unchanged", map[string]any{"d": 2.5}, map[string]any{"d": 2.5}, nil},
+		{"decimal text becomes", map[string]any{"d": "1.5"}, map[string]any{"d": "2.50"}, []string{"d-becomes.lua"}},
+		{"decimal text rewritten", map[string]any{"d": "12.50"}, map[string]any{"d": "12.5"}, nil},
+		{"decimal text as float64", map[string]any{"d": "12.5"}, map[string]any{"d": 12.5}, nil},
+		{"large integer exact", map[string]any{"n": int64(1)}, map[string]any{"n": int64(9007199254740993)},
+			[]string{"big-becomes.lua", "n-any.lua"}},
+		{"large integer off by one", map[string]any{"n": int64(1)}, map[string]any{"n": int64(9007199254740992)},
+			[]string{"n-any.lua"}},
+		{"boolean becomes", map[string]any{"ok": false}, map[string]any{"ok": true}, []string{"ok-becomes.lua"}},
+		{"boolean other way", map[string]any{"ok": true}, map[string]any{"ok": false}, nil},
+		{"list change", map[string]any{"tags": []any{"a"}}, map[string]any{"tags": []any{"a", "b"}},
+			[]string{"tags-any.lua"}},
+		{"empty list is unset", nil, map[string]any{"tags": []any{}}, nil},
+		{"list unchanged", map[string]any{"tags": []any{"a"}}, map[string]any{"tags": []string{"a"}}, nil},
+		{"string number is not 5", map[string]any{"n": 1}, map[string]any{"n": "5x"}, []string{"n-any.lua"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := update(tc.before, tc.after); !slices.Equal(got, tc.want) {
+				t.Errorf("fired %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

@@ -2,10 +2,14 @@ package triggers
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
+	"math/big"
+	"reflect"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -477,7 +481,6 @@ func copyOnly(trigger Trigger) bool {
 		trigger.RelationCreated == "" && trigger.RelationRemoved == ""
 }
 
-// matchesPropertyChange checks if a property change event matches the trigger.
 // entityChanged reports whether an update changed a property or the body.
 // An update without the previous state counts as a change.
 func entityChanged(event Event) bool {
@@ -492,33 +495,114 @@ func entityChanged(event Event) bool {
 	return canonical.HashEntity(*event.Entity) != canonical.HashEntity(*event.OldEntity)
 }
 
+// matchesPropertyChange reports whether an update changed the trigger's
+// property and satisfies its `from:` and `becomes:`. Values compare
+// type-aware: 1 and 1.0 are the same value, a decimal compares by number,
+// and absent to set is a change.
 func (e *Engine) matchesPropertyChange(trigger Trigger, event Event) bool {
 	if event.Entity == nil {
 		return false
 	}
-
-	newValue := event.Entity.GetString(trigger.Property)
-	oldValue := ""
+	decimal := e.isDecimal(event.Entity.Type, trigger.Property)
+	newValue := setValue(event.Entity, trigger.Property)
+	var oldValue any
 	if event.OldEntity != nil {
-		oldValue = event.OldEntity.GetString(trigger.Property)
+		oldValue = setValue(event.OldEntity, trigger.Property)
 	}
-
-	// No change occurred
-	if newValue == oldValue {
+	if sameValue(oldValue, newValue, decimal) {
 		return false
 	}
-
-	// Check "from" constraint
-	if trigger.From != "" && oldValue != trigger.From {
+	if trigger.From != "" && !matchesScalar(oldValue, trigger.From, decimal) {
 		return false
 	}
+	return trigger.Becomes == "" || matchesScalar(newValue, trigger.Becomes, decimal)
+}
 
-	// Check "becomes" constraint
-	if trigger.Becomes != "" && newValue != trigger.Becomes {
+// isDecimal reports whether entityType declares prop as a decimal.
+func (e *Engine) isDecimal(entityType, prop string) bool {
+	if e.meta == nil {
 		return false
 	}
+	def, ok := e.meta.Entities[entityType]
+	if !ok {
+		return false
+	}
+	pd, ok := def.Properties[prop]
+	return ok && pd.Type == metamodel.PropertyTypeDecimal
+}
 
-	return true
+// setValue returns the value of property name on e, or nil when it is
+// absent, null, the empty string or an empty list or map, which all mean
+// "not set".
+func setValue(e *entity.Entity, name string) any {
+	v := e.Properties[name]
+	if v == nil {
+		return nil
+	}
+	switch rv := reflect.ValueOf(v); rv.Kind() {
+	case reflect.String, reflect.Slice, reflect.Map:
+		if rv.Len() == 0 {
+			return nil
+		}
+	default:
+	}
+	return v
+}
+
+// sameValue is [entity.SameValue], except that a decimal compares by
+// number, so "12.50" and 12.5 are the same value.
+func sameValue(a, b any, decimal bool) bool {
+	if decimal && a != nil && b != nil {
+		if cmp, ok := metamodel.CompareDecimals(a, b); ok {
+			return cmp == 0
+		}
+	}
+	return entity.SameValue(a, b)
+}
+
+// matchesScalar reports whether v equals want, a `from:` or `becomes:`
+// value from flows.yaml. YAML decodes `becomes: 5` or `becomes: true` into
+// the string "5" or "true", so a number compares exactly by value
+// (`5.0` equals 5), a bool by `true` or `false` in any case, and a list by
+// want read as JSON.
+func matchesScalar(v any, want string, decimal bool) bool {
+	if v == nil {
+		return false
+	}
+	want = strings.TrimSpace(want)
+	if decimal {
+		if cmp, ok := metamodel.CompareDecimals(v, want); ok {
+			return cmp == 0
+		}
+	}
+	if s, ok := v.(string); ok {
+		return s == want
+	}
+	if b, ok := v.(bool); ok {
+		return strings.EqualFold(want, strconv.FormatBool(b))
+	}
+	if eq, ok := sameNumber(v, want); ok {
+		return eq
+	}
+	var w any
+	return json.Unmarshal([]byte(want), &w) == nil && entity.SameValue(v, w)
+}
+
+// sameNumber compares a number v with the number text want, exactly. ok is
+// false when either is not a number.
+func sameNumber(v any, want string) (eq, ok bool) {
+	text, err := json.Marshal(v)
+	if err != nil {
+		return false, false
+	}
+	var rv, rw big.Rat
+	if _, ok := rv.SetString(string(text)); !ok {
+		return false, false
+	}
+	if _, ok := rw.SetString(want); !ok {
+		return false, true
+	}
+	return rv.Cmp(&rw) == 0, true
 }
 
 // planPilePush appends an add_to_pile action to result.PilesToPush with its
