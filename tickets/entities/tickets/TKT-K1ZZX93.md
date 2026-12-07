@@ -24,3 +24,11 @@ file. A bot bumps the pin to new pseudo-versions of rela develop.
 
 Done when rela-deck builds, tests and releases on its own, and rela has no UI
 code, UI tickets or UI e2e tests left.
+
+rela code that imports the UI goes in the same change: `cmd/rela-server/ui.go`
+(rela-server becomes headless; `rela-deck` is built in the new repository),
+`internal/httpapi/golden_fixture_test.go` (its corpus drops the UI's own routes,
+which rela-deck tests), and `internal/docscapture` with the capture subcommand
+of `rela-docs`. The CI and release jobs for the UI binaries and the desktop app
+move to rela-deck. The new repository needs its own release secrets (signing,
+notarization, the Homebrew tap token); only an owner can set those.

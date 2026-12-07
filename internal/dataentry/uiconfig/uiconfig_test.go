@@ -1,41 +1,34 @@
 package uiconfig
 
 import (
+	"errors"
 	"reflect"
 	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-func testMeta(t *testing.T) *metamodel.Metamodel {
-	t.Helper()
-	mm, err := metamodel.Parse([]byte("entities:\n  todo:\n    label: Todo\n    id_type: manual\n" +
-		"    properties:\n      title: {type: string}\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return mm
-}
-
-// load runs the one validation entry point on doc, with this package's
-// validator registered by init.
-func load(t *testing.T, doc string) (*dataentryconfig.Config, error) {
+// load decodes doc after a form block and runs this package's validator on
+// it. rela's own checks do not run; that rela calls the registered
+// validator is tested in rela.
+func load(t *testing.T, doc string) (*uiconf.Config, error) {
 	t.Helper()
 	data := []byte("version: \"1.0\"\nforms:\n  new_todo:\n    entity_type: todo\n    fields:\n" +
 		"      - property: title\n" + doc)
-	var cfg dataentryconfig.Config
+	var cfg uiconf.Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		t.Fatalf("unmarshal: %v", err)
 	}
-	return &cfg, dataentryconfig.ValidateConfig(data, &cfg, testMeta(t))
+	if errs := validate(data, &cfg); len(errs) > 0 {
+		return &cfg, errors.New(strings.Join(errs, "; "))
+	}
+	return &cfg, nil
 }
 
-func TestValidateConfig_UISections(t *testing.T) {
+func TestValidate_UISections(t *testing.T) {
 	cases := []struct {
 		name, yaml, wantErr string
 	}{
@@ -75,7 +68,7 @@ func TestOf(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	got, err := Of(uiconf.New(cfg))
+	got, err := Of(cfg)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -89,22 +82,26 @@ func TestOf(t *testing.T) {
 	if got, err := Of(nil); err != nil || got.QuickEntry != nil {
 		t.Fatalf("Of(nil) = %+v, %v", got, err)
 	}
-	if got, err := Of(uiconf.New(&dataentryconfig.Config{})); err != nil || got.QuickEntry != nil || len(got.About.Links) != 0 {
+	if got, err := Of(uiconf.New(nil)); err != nil || got.QuickEntry != nil || len(got.About.Links) != 0 {
 		t.Fatalf("Of(empty) = %+v, %v", got, err)
 	}
 }
 
 func TestOf_DecodeError(t *testing.T) {
-	var cfg dataentryconfig.Config
-	if err := yaml.Unmarshal([]byte("quick_entry: [a]\napp: {about: [b]}\n"), &cfg); err != nil {
-		t.Fatal(err)
+	cases := []struct{ name, doc, want string }{
+		{"quick entry first", "quick_entry: [a]\napp: {about: [b]}\n", "quick_entry"},
+		{"about", "app: {about: [b]}\n", "app.about"},
 	}
-	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "quick_entry") {
-		t.Fatalf("err = %v", err)
-	}
-	cfg.QuickEntry = dataentryconfig.UISection{}
-	if _, err := Of(uiconf.New(&cfg)); err == nil || !strings.Contains(err.Error(), "app.about") {
-		t.Fatalf("err = %v", err)
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg uiconf.Config
+			if err := yaml.Unmarshal([]byte(tc.doc), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Of(&cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to name %s", err, tc.want)
+			}
+		})
 	}
 }
 

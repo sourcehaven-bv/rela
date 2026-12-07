@@ -110,9 +110,9 @@ type projectAssets interface {
 
 // openCustomEntry reads custom/{entry} through files.
 //
-// Containment is the loader's: on disk a [rootfs.Dir] opens custom/ as its
-// own os.Root, so a symlink inside custom/ pointing at ../schema.yaml never
-// resolves. TestOpenCustomEntry_Symlink pins it.
+// Containment is the loader's: on disk rela opens custom/ as its own
+// os.Root, so a symlink inside custom/ pointing at ../schema.yaml never
+// resolves. rela's TestDir_NestedRootRefusesSymlinks pins it.
 //
 // Every failure returns errCustomAssetNotFound.
 func openCustomEntry(ctx context.Context, files projectAssets, entry string) ([]byte, error) {
