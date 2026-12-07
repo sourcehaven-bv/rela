@@ -265,16 +265,23 @@ navigation:
 ### 2. Start the Server
 
 ```bash
-rela-server -project /path/to/project
+rela-deck -project /path/to/project
 ```
 
 Or with a custom config path:
 
 ```bash
-rela-server -project /path/to/project -config /path/to/data-entry.yaml
+rela-deck -project /path/to/project -config /path/to/data-entry.yaml
 ```
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
+
+`rela-deck` is the rela server with this web UI, Rela Deck. It takes the same
+flags and environment variables as `rela-server`. Today `rela-server` also
+serves the web UI, but a later release makes it API-only, so switch scripts
+and services that need the UI to `rela-deck`. Each release archive carries
+both, with the same backend suffix (`rela-deck-postgres`,
+`rela-deck-sqlite`).
 
 ## File Structure
 

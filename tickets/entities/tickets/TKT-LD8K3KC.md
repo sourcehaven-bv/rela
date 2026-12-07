@@ -1,22 +1,28 @@
 ---
 id: TKT-LD8K3KC
 type: ticket
-title: Headless rela-server by default and a rela-deck binary
+title: Add the rela-deck server binary next to rela-server
 kind: chore
 priority: medium
-effort: m
-status: backlog
+effort: s
+started: "2026-12-07"
+completed: "2026-12-07"
+status: done
 ---
 
 ## Description
 
-Phase 6, step 3 of DEC-QN21QLD (amendment of 2026-12-07). rela ships
-`rela-server` headless by default (API only). The server with the UI becomes a
-separate binary, `rela-deck`, whose `main` calls `relaserver.Main(ctx, os.Args,
-relaserver.WithUI(dataentry.Build))`. The desktop app is renamed to Rela Deck.
+Phase 6, step 3a of DEC-QN21QLD (amendment of 2026-12-07). Add the `rela-deck`
+server binary: the rela server with the web UI, under the product's name.
+`cmd/rela-deck` calls `relaserver.Main` with the UI options `cmd/rela-server`
+uses today. Releases build `rela-deck`, `rela-deck-postgres` and
+`rela-deck-sqlite` and ship each in the archive that already carries the
+matching `rela-server` binary, with the same embedded-SPA checks.
 
-Covers the release config, the Docker images, the install docs and a note in the
-release notes about the binary rename.
+`rela-server` does not change in this step. Production deployments run
+`rela-server` with the UI, so making it headless now would remove the UI from
+them on the next release. Deployments switch to `rela-deck` first; TKT-ZKO3QA8
+then makes `rela-server` headless.
 
-Done when a release builds a headless `rela-server` and a `rela-deck` with the
-UI, and the docs name both.
+Done when a release snapshot contains the three `rela-deck` binaries, each
+embeds the SPA, and the release notes tell operators to switch.

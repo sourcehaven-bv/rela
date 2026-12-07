@@ -162,6 +162,10 @@ jobs:
           check 'rela_*_linux_amd64.tar.gz'          rela-server
           check 'rela_*_linux_amd64.tar.gz'          rela-docs
           check 'rela-postgres_*_linux_amd64.tar.gz' rela-server-postgres
+          check 'rela_*_linux_amd64.tar.gz'          rela-deck
+          check 'rela-postgres_*_linux_amd64.tar.gz' rela-deck-postgres
+          check 'rela-sqlite_*_linux_amd64.tar.gz'   rela-deck-sqlite
+          check 'rela-sqlite_*_linux_amd64.tar.gz'   rela-server-sqlite
 
       # The inverse guard: the headless servers must ship WITHOUT the SPA and
       # the editor bundle. If the `headless` tag stopped excluding the embeds,
