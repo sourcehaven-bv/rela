@@ -531,7 +531,12 @@ Each row of `rela.history` has `version`, `op` (`create`, `update`, `rename`,
 version tags that point at it). There is no content hash: the
 stored one covers fields the script may not see.
 `rela.get_version` returns the same table as `rela.get_entity`, plus `version`;
-its `mod_time` is when that version was captured.
+its `mod_time` is when that version was captured. The table is the version as
+it was written: `type` and the properties are the ones it had then. It also has
+`schema`, the hash of the schema the version was written under, and
+`current_schema`, true when that is the schema in force now. A script that
+compares an old version with current type or property names can check
+`current_schema` first.
 
 ```lua
 local h = rela.history("TKT-1")
@@ -542,7 +547,20 @@ Both read the face `addr` names, or the face a bare id resolves to, the same way
 `rela.get_entity` does. In a world that falls back to another face, a bare id can
 resolve to that stand-in face, so check each row's `face` or name the face in
 `addr`. An entity the script may not read answers nil, as does
-a deleted one. A purge row, which keeps no content, also answers nil from `rela.get_version`.
+a deleted one, and so does a version number the history does not have.
+
+A version that exists but cannot be served raises an error that starts with
+`rela.get_version: version_unreadable:` (or `rela.version_by_tag:` for a
+tag). That happens for a purge row, which keeps no content, and for a version
+the read permission on the current entity does not cover: one of another face,
+one of another type that the schema still declares or that a conversion
+changed, or one from an earlier lifecycle of the id (before a delete, create
+or purge). Use `pcall` to handle it. A
+version written under a type that a data migration renamed or removed is
+served: the schema no longer declares that type, so the permissions of the
+current type apply. A property the current type does not declare is left out
+and listed as redacted, so `e:is_redacted(name)` tells it apart from an empty
+value.
 A snapshot is redacted for the script's principal. A field whose
 `visible:` grant depends on relations stays hidden, because the current graph
 cannot show what the relations were at that version.
@@ -568,6 +586,7 @@ if not v then rela.output("TKT-1 changed during the push: " .. why) end
 
 - `rela.version_by_tag(addr, name)` returns the same table as
   `rela.get_version`, or nil when the tag, the entity or the version is absent.
+  It raises `version_unreadable` like `rela.get_version`.
 - `rela.version_token(addr)` returns a token for the current state the script
   can read, or nil. The token covers what the script can see: a script whose
   read is redacted gets a token over its redacted read, and a tag with

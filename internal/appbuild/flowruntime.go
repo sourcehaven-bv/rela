@@ -135,7 +135,7 @@ func buildFlowEngine(s *Services, runs flowrun.Store) (*flowengine.Engine, asIde
 		return nil, nil, nil
 	}
 	d := s.aclDeclarative
-	reader, _, _ := scriptReads(s.store, d, s.fieldReads, s.worlds)
+	reader, _, _ := scriptReads(s.store, d, s.fieldReads, s.worlds, historySchema(s.meta))
 	bind := identityBinderFor(d, s.base.clock())
 	as := func(ctx context.Context, user string) (context.Context, error) {
 		ctx = principal.With(ctx, principal.Principal{User: user, Tool: principal.ToolFlow})

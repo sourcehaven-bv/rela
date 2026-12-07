@@ -60,7 +60,7 @@ func buildLeases(
 		}
 		shared = leaseShared{store: backend, hub: lease.NewHub()}
 	}
-	rows, _, _ := scriptReads(st, d, redactor, w)
+	rows, _, _ := scriptReads(st, d, redactor, w, nil)
 	svc, err := lease.NewService(lease.Deps{
 		Store:      shared.store,
 		Gate:       leaseGate{rows: rows},

@@ -44,6 +44,9 @@ type UnrestrictedReader struct {
 
 	// tags: see [UnrestrictedReader.WithHistory].
 	tags VersionTagReader
+
+	// schema: see [ScriptReader.WithHistory].
+	schema EntitySchema
 }
 
 // Unrestricted wraps a raw store as an explicitly ungated script read

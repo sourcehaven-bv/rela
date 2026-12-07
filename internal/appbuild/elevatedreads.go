@@ -3,6 +3,7 @@ package appbuild
 import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -24,7 +25,7 @@ func cascadeScriptRunner(
 	w worlds.Compiled, pileWriter lua.PileWriter,
 ) *script.LuaScriptRunner {
 	return script.NewLuaScriptRunnerWithElevatedReads(engine, readDeps, script.ReadElevation{
-		Reader:   unrestrictedReader(st, w),
+		Reader:   unrestrictedReader(st, w, historySchema(readDeps.Meta)),
 		Recorder: NewElevationAuditor(sink),
 	}).WithPiles(pileWriter)
 }
@@ -63,8 +64,20 @@ func familiesOption(w worlds.Compiled) visibility.ResolverOption {
 // unrestrictedReader is [visibility.Unrestricted] over st, listing faces by
 // w's families, resolving bare ids in w's default world, and serving st's
 // version history when its backend keeps one.
-func unrestrictedReader(st store.Store, w worlds.Compiled) *visibility.UnrestrictedReader {
+func unrestrictedReader(
+	st store.Store, w worlds.Compiled, schema visibility.EntitySchema,
+) *visibility.UnrestrictedReader {
 	return visibility.Unrestricted(st, familiesOption(w)).
 		WithWorld(visibility.WorldOf(w.DefaultWorld())).
-		WithHistory(versionServiceFor(st), versionTagReaderFor(st))
+		WithHistory(versionServiceFor(st), versionTagReaderFor(st), schema)
+}
+
+// historySchema is meta as the schema a script reader serves history under,
+// or nil without one: a nil *Metamodel in the interface would not read as
+// absent.
+func historySchema(meta *metamodel.Metamodel) visibility.EntitySchema {
+	if meta == nil {
+		return nil
+	}
+	return meta
 }

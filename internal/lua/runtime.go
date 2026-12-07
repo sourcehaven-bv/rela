@@ -1020,8 +1020,9 @@ func (r *Runtime) registerReadBindings(rela *lua.LTable) {
 	r.L.SetField(rela, "principals_with_role", r.L.NewFunction(roleHolderBindings{r: r}.principalsWithRole))
 
 	// Version history (database backends; raises elsewhere)
-	registerHistoryBindings(r, rela)
-	registerVersionTagReadBindings(r, rela)
+	schema := &currentSchema{meta: r.deps.Meta}
+	registerHistoryBindings(r, rela, schema)
+	registerVersionTagReadBindings(r, rela, schema)
 	registerSyncBindings(r, rela)
 	registerRecordReads(r, rela)
 

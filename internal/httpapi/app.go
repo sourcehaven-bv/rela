@@ -710,8 +710,9 @@ func appRedactor(a *App) visibility.FieldRedactor {
 // Unlike appbuild, a nil redactor is not replaced by NopRedactor: here it is a
 // wiring bug, and swapping it would silently drop field-level redaction.
 func (a *App) scriptReader(redactor visibility.FieldRedactor) lua.EntityReader {
-	return gatedScriptReader(a.acl, a.store, scriptHistory{versions: a.versions, tags: a.versionTags.reader},
-		redactor, familiesOption(a), defaultWorldScope(a.worlds))
+	return gatedScriptReader(a.acl, a.store, scriptHistory{
+		versions: a.versions, tags: a.versionTags.reader, schema: historySchema(a.Meta()),
+	}, redactor, familiesOption(a), defaultWorldScope(a.worlds))
 }
 
 // familiesOption is the resolver option every App-wired resolver takes, so a
@@ -959,7 +960,7 @@ func gatedScriptReader(
 	d, ok := aclImpl.(*acl.Declarative)
 	if !ok || d == nil {
 		return visibility.Unrestricted(store, order).WithWorld(visibility.WorldOf(world)).
-			WithHistory(history.reader(), history.tags)
+			WithHistory(history.reader(), history.tags, history.schema)
 	}
 	gate, err := visibility.NewDeclarativeGate(d, world)
 	if err != nil {
@@ -976,7 +977,7 @@ func gatedScriptReader(
 		slog.Error("dataentry: script reader unavailable; script reads REFUSED", "err", err)
 		return visibility.DenyReader{}
 	}
-	return sr.WithWorld(visibility.WorldOf(world)).WithHistory(history.reader(), history.tags)
+	return sr.WithWorld(visibility.WorldOf(world)).WithHistory(history.reader(), history.tags, history.schema)
 }
 
 // scriptHistory is what a script reader serves history from: the version
@@ -984,6 +985,20 @@ func gatedScriptReader(
 type scriptHistory struct {
 	versions store.VersionService
 	tags     visibility.VersionTagReader
+
+	// schema serves versions written under a type the schema no longer
+	// declares; nil refuses them (see visibility.ScriptReader.WithHistory).
+	schema visibility.EntitySchema
+}
+
+// historySchema is meta as the schema a script reader serves history under,
+// or nil without one: a nil *Metamodel in the interface would not read as
+// absent.
+func historySchema(meta *metamodel.Metamodel) visibility.EntitySchema {
+	if meta == nil {
+		return nil
+	}
+	return meta
 }
 
 // reader returns the version service as a history reader, or a genuinely nil

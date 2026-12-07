@@ -3023,6 +3023,30 @@ one; erasure is the separate operator tool. Relation restore reads the raw froze
 meta, never the redacted view — a redacted read-modify-write would erase the
 caller's hidden meta on save.)
 
+### Versions written under a former type (scripts only)
+
+A data migration that renames or removes an entity type leaves the earlier
+versions under the old type name. The HTTP history API serves only versions of
+the type in the URL. The Lua bindings `rela.get_version` and
+`rela.version_by_tag` also serve a version of a former type, under these
+conditions:
+
+- The schema no longer declares that type. A type that still exists has its
+  own permissions, so its versions stay refused.
+- The history shows that a data migration changed the type. After that
+  version there are only updates, and the type change itself is an update. A
+  conversion records a rename, so content converted from another type stays
+  refused, even after that type is removed. A create, delete or purge after
+  the version means the id may have belonged to an earlier entity, so the
+  version stays refused.
+- The version is redacted with the current type's `visible:` grants, as a
+  historical subject. A property the current type does not declare is left
+  out and listed as redacted.
+
+A version that exists but is refused raises `version_unreadable`. A hidden or
+missing entity still answers nil, so the error reveals nothing about entities
+the script cannot read.
+
 ## Version tag permissions (`tag:<ns>`)
 
 A [version tag](postgres-backend.md#version-tags) names one version of an

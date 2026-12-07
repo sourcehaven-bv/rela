@@ -129,6 +129,16 @@ func (m *Metamodel) HasEntityType(entityType string) bool {
 	return ok
 }
 
+// HasEntityProperty reports whether the entity type declares the property.
+func (m *Metamodel) HasEntityProperty(entityType, property string) bool {
+	def, ok := m.GetEntityDef(entityType)
+	if !ok {
+		return false
+	}
+	_, ok = def.Properties[property]
+	return ok
+}
+
 // HasValidationRule returns true if a validation rule with the given name exists.
 func (m *Metamodel) HasValidationRule(ruleName string) bool {
 	for _, rule := range m.Validations {

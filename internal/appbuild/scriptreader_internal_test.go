@@ -66,7 +66,7 @@ func seedCascadeWorld(t *testing.T) *memstore.MemStore {
 func TestScriptEntityReader_GatesOnActingIdentity(t *testing.T) {
 	st := seedCascadeWorld(t)
 	d := mustDeclarative(t, st)
-	rd := scriptEntityReader(st, d, nil, worlds.Compiled{})
+	rd := scriptEntityReader(st, d, nil, worlds.Compiled{}, nil)
 
 	ctx := acltest.Bind(principal.With(context.Background(), principal.Principal{
 		User: "alice", Tool: principal.ToolDataEntry,
@@ -94,7 +94,7 @@ func TestScriptEntityReader_NoPolicyIsPassThrough(t *testing.T) {
 	st := seedCascadeWorld(t)
 	ctx := context.Background()
 
-	rd := scriptEntityReader(st, nil, nil, worlds.Compiled{})
+	rd := scriptEntityReader(st, nil, nil, worlds.Compiled{}, nil)
 	if rd == nil {
 		t.Fatal("scriptEntityReader returned nil with no policy")
 	}

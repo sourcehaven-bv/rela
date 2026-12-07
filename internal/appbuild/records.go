@@ -86,7 +86,7 @@ func newRecordsService(
 	if writes == nil {
 		return nil, errors.New("records: a write ACL is required")
 	}
-	rows, _, _ := scriptReads(st, d, redactor, w)
+	rows, _, _ := scriptReads(st, d, redactor, w, historySchema(meta))
 	owners := recordOwners{rows: rows, writes: writes, raw: st}
 	if d != nil {
 		owners.bound = d

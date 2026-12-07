@@ -64,7 +64,7 @@ func TestTaggedEntities_Budget(t *testing.T) {
 				t.Fatal(err)
 			}
 			r := script.WithWorld(visibility.WorldOf(store.TrivialScope())).
-				WithHistory(cannedHistory{}, tags)
+				WithHistory(cannedHistory{}, tags, nil)
 			st.Reset()
 			got, err := r.TaggedEntities(context.Background(), mustTag(t), "")
 			if err != nil || len(got) != 2*n {

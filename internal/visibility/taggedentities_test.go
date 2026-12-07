@@ -101,7 +101,7 @@ func taggedFixture(t *testing.T, gate visibility.RowGate) (*visibility.ScriptRea
 		{Ref: entity.Ref{ID: "TKT-9", Face: "draft"}, Type: "ticket", Version: 1, Deleted: true},
 	}
 	return script.WithWorld(visibility.WorldOf(store.TrivialScope())).
-		WithHistory(cannedHistory{}, tags), tags
+		WithHistory(cannedHistory{}, tags, nil), tags
 }
 
 func taggedIDs(rows []store.TaggedEntity) []string {
@@ -152,7 +152,7 @@ func TestTaggedEntities_Gate(t *testing.T) {
 
 func TestTaggedEntities_LiveTypeMismatchIsLeftOut(t *testing.T) {
 	r, _ := taggedFixture(t, tagGate{read: map[string]bool{"TKT-1": true}})
-	r = r.WithHistory(cannedHistory{}, listedTags{tagRow("TKT-1", "requirement", false)})
+	r = r.WithHistory(cannedHistory{}, listedTags{tagRow("TKT-1", "requirement", false)}, nil)
 	got, err := r.TaggedEntities(context.Background(), mustTag(t), "")
 	if err != nil || len(got) != 0 {
 		t.Fatalf("got %v, %v; want nothing", got, err)
@@ -173,10 +173,10 @@ func TestTaggedEntities_Unsupported(t *testing.T) {
 	for name, reader := range map[string]interface {
 		TaggedEntities(context.Context, store.VersionTagName, string) ([]store.TaggedEntity, error)
 	}{
-		"no history":           r.WithHistory(nil, nil),
-		"no tags":              r.WithHistory(cannedHistory{}, nil),
+		"no history":           r.WithHistory(nil, nil, nil),
+		"no tags":              r.WithHistory(cannedHistory{}, nil, nil),
 		"unrestricted, none":   visibility.Unrestricted(memstore.New()),
-		"unrestricted no tags": visibility.Unrestricted(memstore.New()).WithHistory(cannedHistory{}, nil),
+		"unrestricted no tags": visibility.Unrestricted(memstore.New()).WithHistory(cannedHistory{}, nil, nil),
 	} {
 		if _, err := reader.TaggedEntities(ctx, mustTag(t), ""); !errors.Is(err, store.ErrHistoryUnsupported) {
 			t.Errorf("%s: err = %v, want ErrHistoryUnsupported", name, err)
@@ -187,7 +187,7 @@ func TestTaggedEntities_Unsupported(t *testing.T) {
 func TestTaggedEntities_UnrestrictedAndDeny(t *testing.T) {
 	_, tags := taggedFixture(t, tagGate{})
 	ctx := context.Background()
-	u := visibility.Unrestricted(memstore.New()).WithHistory(cannedHistory{}, tags)
+	u := visibility.Unrestricted(memstore.New()).WithHistory(cannedHistory{}, tags, nil)
 	got, err := u.TaggedEntities(ctx, mustTag(t), "")
 	if err != nil || len(got) != len(tags) {
 		t.Fatalf("unrestricted: got %d rows, %v; want %d", len(got), err, len(tags))
@@ -242,7 +242,7 @@ func TestTaggedEntities_DeletedFaceLivingAgain(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			r := script.WithWorld(visibility.WorldOf(store.TrivialScope())).WithHistory(cannedHistory{}, listedTags{{Ref: pub, Type: "policy", Version: 1, Deleted: true}})
+			r := script.WithWorld(visibility.WorldOf(store.TrivialScope())).WithHistory(cannedHistory{}, listedTags{{Ref: pub, Type: "policy", Version: 1, Deleted: true}}, nil)
 			got, err := r.TaggedEntities(context.Background(), mustTag(t), "")
 			if err != nil || len(got) != tc.want {
 				t.Fatalf("got %v, %v; want %d rows", got, err, tc.want)

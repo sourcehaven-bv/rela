@@ -115,7 +115,7 @@ func TestSyncMerge_ResultTable(t *testing.T) {
 		t.Fatal(err)
 	}
 	rd := visibility.Unrestricted(memstore.New()).WithWorld(visibility.WorldOf(store.TrivialScope())).
-		WithHistory(emptyHistory{}, emptyHistory{})
+		WithHistory(emptyHistory{}, emptyHistory{}, nil)
 	var out bytes.Buffer
 	rt := lua.NewReader(lua.ReadDeps{Meta: meta, World: store.TrivialScope(), VisibleReader: rd}, &out)
 	t.Cleanup(rt.Close)

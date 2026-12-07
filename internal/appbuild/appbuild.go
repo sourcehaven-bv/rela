@@ -571,7 +571,7 @@ func (s *Services) LuaReadDeps() lua.ReadDeps {
 		root = s.paths.Root
 	}
 	deps := lua.ReadDeps{
-		VisibleReader: unrestrictedReader(s.store, s.worlds),
+		VisibleReader: unrestrictedReader(s.store, s.worlds, historySchema(s.meta)),
 		Tracer:        s.tracer,
 		Searcher:      s.searcher,
 		Meta:          s.meta,
@@ -617,7 +617,7 @@ func (s *Services) LuaReadDeps() lua.ReadDeps {
 // raw store.
 func (s *Services) luaReadDepsFor(redactor visibility.FieldRedactor) lua.ReadDeps {
 	deps := s.LuaReadDeps()
-	deps.VisibleReader = scriptEntityReader(s.store, s.aclDeclarative, redactor, s.worlds)
+	deps.VisibleReader = scriptEntityReader(s.store, s.aclDeclarative, redactor, s.worlds, historySchema(s.meta))
 	deps.Tracer = scriptTracer(s.tracer, s.store, s.aclDeclarative, redactor, s.worlds)
 	return deps
 }
@@ -636,8 +636,9 @@ func (s *Services) luaReadDepsFor(redactor visibility.FieldRedactor) lua.ReadDep
 // failing loudly beats ignoring it by failing open.
 func scriptEntityReader(
 	st store.Store, d *acl.Declarative, redactor visibility.FieldRedactor, w worlds.Compiled,
+	schema visibility.EntitySchema,
 ) lua.EntityReader {
-	reader, _, _ := scriptReads(st, d, redactor, w)
+	reader, _, _ := scriptReads(st, d, redactor, w, schema)
 	return reader
 }
 
@@ -670,6 +671,7 @@ type scriptEntityReaderFamily interface {
 // declaration order on every tier, and the default world bare ids resolve in.
 func scriptReads(
 	st store.Store, d *acl.Declarative, redactor visibility.FieldRedactor, w worlds.Compiled,
+	schema visibility.EntitySchema,
 ) (scriptReader scriptEntityReaderFamily, traversalGate relresolve.Gate, holders *visibility.HolderLookup) {
 	if d == nil {
 		// Named, not bare: this is the NopACL path and the single largest
@@ -681,7 +683,7 @@ func scriptReads(
 			slog.Error("appbuild: holder lookup unavailable; holder reads REFUSED", "err", err)
 			unrestricted = visibility.NewRefusingHolderLookup()
 		}
-		return unrestrictedReader(st, w), relresolve.Ungated, unrestricted
+		return unrestrictedReader(st, w, schema), relresolve.Ungated, unrestricted
 	}
 	if redactor == nil {
 		redactor = visibility.NopRedactor{}
@@ -707,7 +709,8 @@ func scriptReads(
 	if err != nil { // coverage-ignore: invariant: sr was built just above
 		holders = refused
 	}
-	return sr.WithHistory(versionServiceFor(st), versionTagReaderFor(st)), gate.GateTraversal, holders
+	history := sr.WithHistory(versionServiceFor(st), versionTagReaderFor(st), schema)
+	return history, gate.GateTraversal, holders
 }
 
 // refuseTraversal pairs with [visibility.DenyReader]: reads are refused, so
@@ -844,7 +847,7 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 // visibility.PolicyReader implements only FilterRelations, so a surviving edge
 // still carries all of its meta.
 func (s *Services) GatedReads() GatedReadBundle {
-	reader, gate, _ := scriptReads(s.store, s.aclDeclarative, s.fieldReads, s.worlds)
+	reader, gate, _ := scriptReads(s.store, s.aclDeclarative, s.fieldReads, s.worlds, historySchema(s.meta))
 	tr := scriptTracer(s.tracer, s.store, s.aclDeclarative, s.fieldReads, s.worlds)
 
 	deps := s.LuaReadDeps()
@@ -3046,7 +3049,7 @@ func (b *SharedBase) cascadeReadDeps(
 	}
 	w := b.worlds
 	return lua.ReadDeps{
-		VisibleReader: scriptEntityReader(st, d, redactor, w),
+		VisibleReader: scriptEntityReader(st, d, redactor, w, historySchema(b.meta)),
 		Tracer:        scriptTracer(tr, st, d, redactor, w),
 		Searcher:      searcher,
 		Meta:          b.meta,

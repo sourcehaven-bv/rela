@@ -146,8 +146,8 @@ func TestFindByExternalRef_SyncNeedsHistory(t *testing.T) {
 	}
 
 	h := cannedHistory{}
-	script = script.WithHistory(h, noTags{})
-	unrestricted = unrestricted.WithHistory(h, noTags{})
+	script = script.WithHistory(h, noTags{}, nil)
+	unrestricted = unrestricted.WithHistory(h, noTags{}, nil)
 	if !script.SyncReady() || !unrestricted.SyncReady() {
 		t.Error("SyncReady with history and tags")
 	}
