@@ -11,6 +11,10 @@ package s3blob
 import (
 	"bytes"
 	"context"
+	"crypto/md5" //nolint:gosec // Content-MD5 is the transport check S3 defines, not a security hash
+	"crypto/sha256"
+	"encoding/base64"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -18,7 +22,9 @@ import (
 	"iter"
 	"net/http"
 	"regexp"
+	"slices"
 	"strings"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/minio/minio-go/v7/pkg/credentials"
@@ -45,6 +51,9 @@ var keyPattern = regexp.MustCompile(`^[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*/?$`)
 // ErrUnencryptedBucket reports a bucket without default encryption at rest.
 var ErrUnencryptedBucket = errors.New("s3blob: bucket has no default encryption; turn on server-side " +
 	"encryption for the bucket (or set RELA_S3_ALLOW_UNENCRYPTED=true for a local MinIO only)")
+
+// deleteBatch is the most keys one S3 DeleteObjects request may name.
+const deleteBatch = 1000
 
 // Client reads and writes objects under one bucket and prefix.
 type Client struct {
@@ -129,14 +138,26 @@ func (c *Client) fullKey(key string) (string, error) {
 }
 
 // Put stores data under key, replacing any object there. The request carries
-// a Content-MD5, so the bucket rejects bytes damaged in transit.
+// the bytes' MD5 and, as the signed payload hash, their SHA-256, so the
+// bucket rejects bytes damaged in transit.
 func (c *Client) Put(ctx context.Context, key string, data []byte) error {
+	sum := sha256.Sum256(data)
+	return c.put(ctx, key, data, hex.EncodeToString(sum[:]))
+}
+
+// put uploads data with sha256Hex as the payload hash. The hash is signed
+// on HTTPS and plain HTTP alike: DisableContentSha256 turns off the
+// streaming signature, which would hash the body itself.
+func (c *Client) put(ctx context.Context, key string, data []byte, sha256Hex string) error {
 	full, err := c.fullKey(key)
 	if err != nil {
 		return err
 	}
-	_, err = c.mc.PutObject(ctx, c.bucket, full, bytes.NewReader(data), int64(len(data)),
-		minio.PutObjectOptions{ContentType: "application/octet-stream", SendContentMd5: true})
+	md5Sum := md5.Sum(data) //nolint:gosec // see the import
+	core := minio.Core{Client: c.mc}
+	_, err = core.PutObject(ctx, c.bucket, full, bytes.NewReader(data), int64(len(data)),
+		base64.StdEncoding.EncodeToString(md5Sum[:]), sha256Hex,
+		minio.PutObjectOptions{ContentType: "application/octet-stream", DisableContentSha256: true})
 	if err != nil {
 		return fmt.Errorf("s3blob: put %s: %w", key, err)
 	}
@@ -190,9 +211,43 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 	return nil
 }
 
+// DeleteMany removes the objects under keys, up to 1000 per request.
+// Missing objects are not an error. Every key is checked before any request
+// is sent; on failure it reports the first key the bucket refused, and the
+// other keys may or may not be gone.
+func (c *Client) DeleteMany(ctx context.Context, keys []string) error {
+	full := make([]string, len(keys))
+	for i, key := range keys {
+		k, err := c.fullKey(key)
+		if err != nil {
+			return err
+		}
+		full[i] = k
+	}
+	for batch := range slices.Chunk(full, deleteBatch) {
+		objects := make(chan minio.ObjectInfo, len(batch))
+		for _, k := range batch {
+			objects <- minio.ObjectInfo{Key: k}
+		}
+		close(objects)
+		var first error
+		for e := range c.mc.RemoveObjects(ctx, c.bucket, objects, minio.RemoveObjectsOptions{}) {
+			if first == nil {
+				first = fmt.Errorf("s3blob: delete %s: %w", e.ObjectName, e.Err)
+			}
+		}
+		if first != nil {
+			return first
+		}
+	}
+	return nil
+}
+
 // List yields the keys under prefix, relative to the configured prefix. The
-// prefix must end in "/", so a listing of "a/" never reaches "ab/".
-func (c *Client) List(ctx context.Context, prefix string) iter.Seq2[string, error] {
+// prefix must end in "/", so a listing of "a/" never reaches "ab/". A
+// non-zero before keeps only objects last modified earlier, by the bucket's
+// clock.
+func (c *Client) List(ctx context.Context, prefix string, before time.Time) iter.Seq2[string, error] {
 	return func(yield func(string, error) bool) {
 		if !strings.HasSuffix(prefix, "/") {
 			yield("", fmt.Errorf("s3blob: list prefix %q must end in '/'", prefix))
@@ -218,6 +273,9 @@ func (c *Client) List(ctx context.Context, prefix string) iter.Seq2[string, erro
 			if !found || !strings.HasPrefix(rel, prefix) {
 				yield("", fmt.Errorf("s3blob: list %s returned key %q outside the prefix", prefix, obj.Key))
 				return
+			}
+			if !before.IsZero() && !obj.LastModified.Before(before) {
+				continue
 			}
 			if !yield(rel, nil) {
 				return

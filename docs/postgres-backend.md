@@ -238,6 +238,7 @@ Object storage is configured through the environment only, like
 | `RELA_S3_INSECURE` | `true` for plain HTTP. Use it only for a local MinIO. |
 | `RELA_S3_ALLOW_UNENCRYPTED` | `true` accepts a bucket without default encryption. Use it only for a local MinIO. |
 | `RELA_S3_GC_INTERVAL` | How often each server deletes unreferenced objects, as a Go duration (at least `1m`). Default: `24h`. |
+| `RELA_S3_GC_MIN_AGE` | How old an unreferenced object must be before garbage collection deletes it, as a Go duration (`0s` or more). Default: `1h`. |
 
 At startup rela checks the bucket and refuses it when:
 
@@ -263,9 +264,10 @@ from before this feature reads an attachment in the bucket as an empty file.
 Each object is named after the SHA-256 of its bytes:
 `<prefix>/<scope id>/<schema>/sha256/<hash>`. The scope id is a random UUID
 that each schema gets when it is migrated. Equal files in one schema share
-one object, and each tenant schema has its own key space. On every read
-rela checks the bytes against the hash the database recorded, and refuses
-to serve a file that does not match.
+one object, and each tenant schema has its own key space. Every upload
+sends the SHA-256 and the MD5 of its bytes, so the bucket refuses bytes
+damaged on the way. On every read rela checks the bytes against the hash
+the database recorded, and refuses to serve a file that does not match.
 
 Give every database its own bucket, or at least its own `RELA_S3_PREFIX`.
 The scope id keeps two databases apart when they share both: garbage
@@ -281,8 +283,10 @@ Deleting an entity or replacing a file removes only the database row. The
 object stays until garbage collection removes it. Every server runs
 garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
 by default), so the bytes of a deleted attachment stay in the bucket for at
-most one interval while a server runs. Servers sharing a database may all
-run it; they do not get in each other's way.
+most one interval while a server runs. Garbage collection leaves objects
+younger than `RELA_S3_GC_MIN_AGE` (one hour by default), so it stays clear
+of uploads whose database row is not committed yet. Servers sharing a
+database may all run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
 
@@ -296,6 +300,7 @@ rela-postgres db blobs migrate --to s3   # table → bucket
 rela-postgres db blobs migrate --to db   # bucket → table
 rela-postgres db blobs gc --dry-run      # count objects no row names
 rela-postgres db blobs gc                # delete them
+rela-postgres db blobs gc --min-age 0s   # include objects written in the last hour
 ```
 
 Both directions need `RELA_S3_BUCKET`: the bucket is the target of
@@ -312,7 +317,10 @@ them, then unset `RELA_S3_BUCKET`.
 `migrate --to db`, or for a schema no server has open. It is safe to run
 while servers write: an upload and the collector take a lock on the same
 object, so the collector never deletes an object that a new attachment
-uses.
+uses. It deletes up to 100 objects per request. An object that an upload
+is using at that moment is skipped and reported, and the next run checks
+it again. Like the servers, `gc` leaves objects younger than one hour;
+`--min-age` sets another age.
 
 When you restore a database backup, its rows may name objects that a later
 `gc` deleted. Keep bucket backups at least as long as database backups, or

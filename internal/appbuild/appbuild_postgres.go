@@ -169,7 +169,7 @@ func openObjectStorage(
 	if err != nil {
 		return nil, nil, err
 	}
-	sweep, err := pgstore.NewBlobSweep(maint, cfg.GCInterval, slog.Default())
+	sweep, err := pgstore.NewBlobSweep(maint, cfg.GCInterval, cfg.GCMinAge, slog.Default())
 	if err != nil {
 		return nil, nil, err
 	}

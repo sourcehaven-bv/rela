@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strconv"
 	"time"
 
@@ -262,31 +263,57 @@ func (m *BlobMaintenance) keyBatch(
 	})
 }
 
+// BlobGCOptions controls one garbage collection run.
+type BlobGCOptions struct {
+	// DryRun counts the objects that would be deleted without deleting them.
+	DryRun bool
+	// MinAge leaves objects last modified less than this long ago, by the
+	// bucket's clock. Zero considers every object.
+	MinAge time.Duration
+}
+
 // BlobGCResult reports one garbage collection run.
 type BlobGCResult struct {
+	// Scanned counts the keys old enough to consider.
 	Scanned int
 	Deleted int
 	// Foreign counts keys under the schema's prefix that are not an object
 	// key. They are left alone.
 	Foreign int
+	// Busy counts objects a writer held locked. They are left for the next
+	// run.
+	Busy int
 }
 
+// gcBatch is how many objects one collection transaction locks, checks and
+// deletes together.
+const gcBatch = 100
+
 // CollectGarbage deletes the schema's objects that no attachment row names.
-// With dryRun it only counts them. Each object is checked and deleted under
-// the exclusive object lock, so a concurrent writer either commits first and
-// keeps the object, or finds it gone and uploads it again.
-func (m *BlobMaintenance) CollectGarbage(ctx context.Context, dryRun bool) (BlobGCResult, error) {
+// It works in batches. Each batch takes the exclusive object locks without
+// waiting, checks for rows and deletes the unreferenced objects in one
+// request before it commits. A concurrent writer either commits first and
+// keeps its object, or finds it gone and uploads it again. An object whose
+// lock a writer holds is skipped and counted as busy.
+func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions) (BlobGCResult, error) {
 	var res BlobGCResult
 	if m.blobs == nil {
 		return res, ErrObjectStorageNotConfigured
+	}
+	if opts.MinAge < 0 {
+		return res, errors.New("pgstore: garbage collection minimum age must not be negative")
 	}
 	scope, err := blobScope(ctx, m.db)
 	if err != nil {
 		return res, err
 	}
+	var before time.Time
+	if opts.MinAge > 0 {
+		before = time.Now().Add(-opts.MinAge)
+	}
 	prefix := scope.prefix()
 	var sums []string
-	for key, err := range m.blobs.List(ctx, prefix) {
+	for key, err := range m.blobs.List(ctx, prefix, before) {
 		if err != nil {
 			return res, err
 		}
@@ -298,43 +325,60 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, dryRun bool) (Blob
 		}
 		sums = append(sums, sum)
 	}
-	for _, sum := range sums {
-		deleted, err := m.collectOne(ctx, scope, sum, dryRun)
+	for batch := range slices.Chunk(sums, gcBatch) {
+		deleted, busy, err := m.collectBatch(ctx, scope, batch, opts.DryRun)
 		if err != nil {
 			return res, err
 		}
-		if deleted {
-			res.Deleted++
-		}
+		res.Deleted += deleted
+		res.Busy += busy
 	}
 	return res, nil
 }
 
-func (m *BlobMaintenance) collectOne(ctx context.Context, scope objectScope, sum string, dryRun bool) (bool, error) {
+// collectBatch locks what it can of sums, then deletes the locked objects
+// no row names. The locks are the same keys [lockObject] takes.
+func (m *BlobMaintenance) collectBatch(
+	ctx context.Context, scope objectScope, sums []string, dryRun bool,
+) (deleted, busy int, err error) {
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
-		return false, err
+		return 0, 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	if err := lockObject(ctx, tx, scope.schema, sum, false); err != nil {
-		return false, err
+	rows, err := tx.Query(ctx, `SELECT s FROM unnest($1::text[]) AS s
+		WHERE pg_try_advisory_xact_lock($2::int, hashtext($3::text || '/blob/' || s))`,
+		sums, blobAdvisoryLockKey, scope.schema)
+	if err != nil {
+		return 0, 0, err
 	}
-	var used bool
-	if err := tx.QueryRow(ctx,
-		`SELECT EXISTS (SELECT 1 FROM attachments WHERE object_sha256 = $1)`, sum).Scan(&used); err != nil {
-		return false, err
+	locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, err
 	}
-	if used {
-		return false, nil
+	rows, err = tx.Query(ctx, `SELECT s FROM unnest($1::text[]) AS s
+		WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE object_sha256 = s)`, locked)
+	if err != nil {
+		return 0, 0, err
 	}
-	if !dryRun {
-		dctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
-		defer cancel()
-		if err := m.blobs.Delete(dctx, scope.key(sum)); err != nil {
-			return false, fmt.Errorf("pgstore: delete object: %w", err)
-		}
+	garbage, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return 0, 0, err
 	}
-	return true, tx.Commit(ctx)
+	busy = len(sums) - len(locked)
+	if len(garbage) == 0 || dryRun {
+		return len(garbage), busy, tx.Commit(ctx)
+	}
+	keys := make([]string, len(garbage))
+	for i, sum := range garbage {
+		keys[i] = scope.key(sum)
+	}
+	dctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
+	defer cancel()
+	if err := m.blobs.DeleteMany(dctx, keys); err != nil {
+		return 0, busy, fmt.Errorf("pgstore: delete objects: %w", err)
+	}
+	return len(garbage), busy, tx.Commit(ctx)
 }
 
 // ObjectScopeID returns schema's scope id, the first segment of its object
@@ -368,16 +412,14 @@ func EraseSchemaObjects(ctx context.Context, blobs BlobCollector, scopeID, schem
 	}
 	prefix := scopeID + "/" + schema + "/"
 	var keys []string
-	for key, err := range blobs.List(ctx, prefix) {
+	for key, err := range blobs.List(ctx, prefix, time.Time{}) {
 		if err != nil {
 			return 0, err
 		}
 		keys = append(keys, key)
 	}
-	for i, key := range keys {
-		if err := blobs.Delete(ctx, key); err != nil {
-			return i, fmt.Errorf("pgstore: erase object: %w", err)
-		}
+	if err := blobs.DeleteMany(ctx, keys); err != nil {
+		return 0, fmt.Errorf("pgstore: erase objects: %w", err)
 	}
 	return len(keys), nil
 }
@@ -390,15 +432,20 @@ type BlobSweep struct {
 	loop *bgloop.Loop
 }
 
-// NewBlobSweep builds, but does not start, a sweep over m.
+// NewBlobSweep builds, but does not start, a sweep over m that leaves
+// objects younger than minAge.
 //
-// Nil: m is rejected. A non-positive interval is rejected.
-func NewBlobSweep(m *BlobMaintenance, interval time.Duration, log *slog.Logger) (*BlobSweep, error) {
+// Nil: m is rejected. A non-positive interval or a negative minAge is
+// rejected.
+func NewBlobSweep(m *BlobMaintenance, interval, minAge time.Duration, log *slog.Logger) (*BlobSweep, error) {
 	if m == nil {
 		return nil, errors.New("pgstore: nil BlobMaintenance")
 	}
 	if interval <= 0 {
 		return nil, errors.New("pgstore: blob sweep interval must be positive")
+	}
+	if minAge < 0 {
+		return nil, errors.New("pgstore: blob sweep minimum age must not be negative")
 	}
 	if log == nil {
 		log = slog.Default()
@@ -412,7 +459,7 @@ func NewBlobSweep(m *BlobMaintenance, interval time.Duration, log *slog.Logger) 
 				return
 			case <-ticker.C:
 			}
-			res, err := m.CollectGarbage(ctx, false)
+			res, err := m.CollectGarbage(ctx, BlobGCOptions{MinAge: minAge})
 			if err != nil && ctx.Err() == nil {
 				log.Warn("pgstore: attachment object sweep failed", "error", err)
 				continue

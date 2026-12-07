@@ -51,10 +51,12 @@ type BlobStore interface {
 // BlobCollector adds what garbage collection and tenant erasure need.
 type BlobCollector interface {
 	BlobStore
-	// List yields the keys under prefix, which ends in "/".
-	List(ctx context.Context, prefix string) iter.Seq2[string, error]
-	// Delete removes the object; a missing object is not an error.
-	Delete(ctx context.Context, key string) error
+	// List yields the keys under prefix, which ends in "/". A non-zero
+	// before keeps only objects last modified earlier.
+	List(ctx context.Context, prefix string, before time.Time) iter.Seq2[string, error]
+	// DeleteMany removes the objects, many per request; a missing object
+	// is not an error.
+	DeleteMany(ctx context.Context, keys []string) error
 }
 
 // ErrObjectStorageNotConfigured reports an attachment row that names an

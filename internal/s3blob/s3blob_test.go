@@ -5,7 +5,10 @@ import (
 	"context"
 	"io/fs"
 	"slices"
+	"strconv"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/minio/minio-go/v7"
 	"github.com/stretchr/testify/require"
@@ -17,7 +20,7 @@ import (
 func collect(t *testing.T, c *s3blob.Client, prefix string) []string {
 	t.Helper()
 	var keys []string
-	for k, err := range c.List(context.Background(), prefix) {
+	for k, err := range c.List(context.Background(), prefix, time.Time{}) {
 		require.NoError(t, err)
 		keys = append(keys, k)
 	}
@@ -53,7 +56,7 @@ func TestClientObjects(t *testing.T) {
 	require.ErrorIs(t, err, fs.ErrNotExist)
 
 	require.Equal(t, []string{"s1/sha256/aa"}, collect(t, c, "s1/"), "s1/ does not reach s1x/")
-	for _, err := range c.List(ctx, "s1") {
+	for _, err := range c.List(ctx, "s1", time.Time{}) {
 		require.ErrorContains(t, err, "must end in '/'")
 	}
 
@@ -89,4 +92,38 @@ func TestNewRefusesMissingUnencryptedAndVersionedBuckets(t *testing.T) {
 	require.NoError(t, s3blobtest.Admin(t, cfg).EnableVersioning(ctx, versioned.Bucket))
 	_, err = s3blob.New(ctx, versioned)
 	require.ErrorIs(t, err, s3blob.ErrVersionedBucket)
+}
+
+func TestClientChecksumBatchDeleteAndAge(t *testing.T) {
+	ctx := context.Background()
+	cfg := s3blobtest.Config(t)
+	cfg.Bucket = s3blobtest.NewBucket(t, cfg)
+	c, err := s3blob.New(ctx, cfg)
+	require.NoError(t, err)
+
+	wrong := strings.Repeat("0", 64)
+	require.Error(t, s3blob.PutWithSHA256(ctx, c, "x/bad", []byte("data"), wrong),
+		"the bucket refuses bytes that do not match the signed SHA-256")
+	_, err = c.Size(ctx, "x/bad")
+	require.ErrorIs(t, err, fs.ErrNotExist)
+
+	keys := make([]string, 1003)
+	for i := range keys {
+		keys[i] = "many/" + strconv.Itoa(i)
+	}
+	for _, k := range keys[:5] {
+		require.NoError(t, c.Put(ctx, k, []byte(k)))
+	}
+	before := time.Now().Add(-time.Hour)
+	for k, err := range c.List(ctx, "many/", before) {
+		require.NoError(t, err)
+		t.Fatalf("an object written now is not older than an hour: %s", k)
+	}
+	require.Len(t, collect(t, c, "many/"), 5)
+
+	require.Error(t, c.DeleteMany(ctx, []string{keys[0], "../escape"}), "an invalid key fails before any request")
+	require.Len(t, collect(t, c, "many/"), 5)
+	require.NoError(t, c.DeleteMany(ctx, keys), "more keys than one request takes, most of them missing")
+	require.Empty(t, collect(t, c, "many/"))
+	require.NoError(t, c.DeleteMany(ctx, nil))
 }

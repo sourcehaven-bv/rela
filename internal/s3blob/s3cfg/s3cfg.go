@@ -40,11 +40,20 @@ type Config struct {
 	AllowUnencrypted bool
 	// GCInterval is how often a server deletes objects no row names.
 	GCInterval time.Duration
+	// GCMinAge is how old an unreferenced object must be before a server
+	// deletes it.
+	GCMinAge time.Duration
 }
 
 // DefaultGCInterval bounds how long the bytes of a deleted attachment stay
 // in the bucket when [EnvGCInterval] is unset.
 const DefaultGCInterval = 24 * time.Hour
+
+// DefaultGCMinAge is the age below which garbage collection leaves an
+// object alone when [EnvGCMinAge] is unset. A writer uploads before it
+// commits the row that names the object; the age keeps the collector clear
+// of uploads in flight and of clock skew between the bucket and rela.
+const DefaultGCMinAge = time.Hour
 
 // Environment variable names read by [FromEnv].
 const (
@@ -57,6 +66,7 @@ const (
 	EnvInsecure        = "RELA_S3_INSECURE"
 	EnvUnencrypted     = "RELA_S3_ALLOW_UNENCRYPTED"
 	EnvGCInterval      = "RELA_S3_GC_INTERVAL"
+	EnvGCMinAge        = "RELA_S3_GC_MIN_AGE"
 )
 
 // FromEnv reads the configuration through getenv. ok is false when
@@ -84,6 +94,13 @@ func FromEnv(getenv func(string) string) (cfg Config, ok bool, err error) {
 		cfg.GCInterval, err = time.ParseDuration(v)
 		if err != nil || cfg.GCInterval < time.Minute {
 			return Config{}, false, fmt.Errorf("s3cfg: %s %q must be a duration of at least 1m", EnvGCInterval, v)
+		}
+	}
+	cfg.GCMinAge = DefaultGCMinAge
+	if v := strings.TrimSpace(getenv(EnvGCMinAge)); v != "" {
+		cfg.GCMinAge, err = time.ParseDuration(v)
+		if err != nil || cfg.GCMinAge < 0 {
+			return Config{}, false, fmt.Errorf("s3cfg: %s %q must be a duration of 0s or more", EnvGCMinAge, v)
 		}
 	}
 	if err := cfg.Validate(); err != nil {

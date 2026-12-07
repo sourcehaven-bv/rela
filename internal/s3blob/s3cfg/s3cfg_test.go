@@ -42,6 +42,10 @@ func TestFromEnv(t *testing.T) {
 			wantErr: s3cfg.EnvGCInterval},
 		{name: "gc interval not a duration", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "daily"},
 			wantErr: s3cfg.EnvGCInterval},
+		{name: "gc min age negative", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvGCMinAge: "-1h"},
+			wantErr: s3cfg.EnvGCMinAge},
+		{name: "gc min age not a duration", env: map[string]string{s3cfg.EnvBucket: "b", s3cfg.EnvGCMinAge: "soon"},
+			wantErr: s3cfg.EnvGCMinAge},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -76,13 +80,15 @@ func TestFromEnvDefaultsAndFlags(t *testing.T) {
 	require.NoError(t, err)
 	require.True(t, ok)
 	require.Equal(t, s3cfg.DefaultGCInterval, cfg.GCInterval)
+	require.Equal(t, s3cfg.DefaultGCMinAge, cfg.GCMinAge)
 	require.False(t, cfg.Insecure)
 	require.False(t, cfg.AllowUnencrypted)
 
 	cfg, _, err = s3cfg.FromEnv(env(map[string]string{
-		s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "6h", s3cfg.EnvUnencrypted: "true",
+		s3cfg.EnvBucket: "b", s3cfg.EnvGCInterval: "6h", s3cfg.EnvUnencrypted: "true", s3cfg.EnvGCMinAge: "0s",
 	}))
 	require.NoError(t, err)
 	require.Equal(t, 6*time.Hour, cfg.GCInterval)
+	require.Zero(t, cfg.GCMinAge)
 	require.True(t, cfg.AllowUnencrypted)
 }

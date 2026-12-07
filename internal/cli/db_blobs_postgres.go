@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/s3blob"
 	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
@@ -86,14 +87,17 @@ func runDBBlobsMigrate(ctx context.Context, to string) error {
 	})
 }
 
-func runDBBlobsGC(ctx context.Context, dryRun bool) error {
+func runDBBlobsGC(ctx context.Context, dryRun bool, minAge time.Duration) error {
 	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance) error {
-		res, err := m.CollectGarbage(ctx, dryRun)
+		res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{DryRun: dryRun, MinAge: minAge})
 		verb := "Deleted"
 		if dryRun {
 			verb = "Would delete"
 		}
 		fmt.Printf("Scanned %d objects. %s %d unreferenced objects.\n", res.Scanned, verb, res.Deleted)
+		if res.Busy > 0 {
+			fmt.Printf("Left %d objects a writer was using; the next run checks them again.\n", res.Busy)
+		}
 		if res.Foreign > 0 {
 			fmt.Printf("Left %d keys that are not attachment objects alone.\n", res.Foreign)
 		}

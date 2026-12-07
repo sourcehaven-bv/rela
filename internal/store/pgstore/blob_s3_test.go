@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
@@ -32,7 +33,7 @@ func s3StoreOn(t *testing.T, pool *pgxpool.Pool, c *s3blob.Client) *pgstore.Stor
 func listAll(t *testing.T, c *s3blob.Client, prefix string) []string {
 	t.Helper()
 	var keys []string
-	for k, err := range c.List(t.Context(), prefix) {
+	for k, err := range c.List(t.Context(), prefix, time.Time{}) {
 		require.NoError(t, err)
 		keys = append(keys, k)
 	}
@@ -75,14 +76,14 @@ func TestS3MigrationAndGarbageCollection(t *testing.T) {
 		require.Equal(t, []byte(body), readAll(t, s, "E-1", name))
 	}
 	require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", "b.txt"))
-	gc, err := m.CollectGarbage(ctx, false)
+	gc, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
 	require.Equal(t, pgstore.BlobGCResult{Scanned: 2, Deleted: 1}, gc)
 
 	back, err := m.MoveToDatabase(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2, back.Moved)
-	gc, err = m.CollectGarbage(ctx, false)
+	gc, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
 	require.Equal(t, 1, gc.Deleted)
 	require.Empty(t, listAll(t, c, prefix))
