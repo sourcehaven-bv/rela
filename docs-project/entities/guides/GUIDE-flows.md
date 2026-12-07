@@ -1154,9 +1154,11 @@ that is set where it was absent, or removed, is a change. An empty string or
 an empty list counts as absent. For a number or a boolean, write `becomes`
 and `from` as a plain YAML value, such as `becomes: 5` or `becomes: true`.
 Quoting makes no difference: `becomes: "5"` also matches the number 5. A
-value that cannot match the property's type, such as `becomes: five` on an
-integer, is not rejected when the file loads; the rule never fires. In rela 26.12.0 and earlier, a `property` trigger on a non-string
-property never fired from the web app or the API.
+value that does not fit the property's type, such as `becomes: five` on an
+integer, is not rejected when the file loads; it matches no number.
+
+In rela 26.12.0 and earlier, a `property` trigger did not fire when the
+property held a number, a boolean or a list.
 
 ### Scoping a trigger to content states
 

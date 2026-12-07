@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"maps"
-	"math/big"
 	"reflect"
 	"slices"
 	"strconv"
@@ -563,8 +562,8 @@ func sameValue(a, b any, decimal bool) bool {
 // matchesScalar reports whether v equals want, a `from:` or `becomes:`
 // value from flows.yaml. YAML decodes `becomes: 5` or `becomes: true` into
 // the string "5" or "true", so a number compares exactly by value
-// (`5.0` equals 5), a bool by `true` or `false` in any case, and a list by
-// want read as JSON.
+// (`5.0` equals 5), a bool by `true` or `false` in any case, and any other
+// value by want read as JSON.
 func matchesScalar(v any, want string, decimal bool) bool {
 	if v == nil {
 		return false
@@ -581,28 +580,11 @@ func matchesScalar(v any, want string, decimal bool) bool {
 	if b, ok := v.(bool); ok {
 		return strings.EqualFold(want, strconv.FormatBool(b))
 	}
-	if eq, ok := sameNumber(v, want); ok {
-		return eq
+	if cmp, ok := metamodel.CompareDecimals(v, want); ok {
+		return cmp == 0
 	}
 	var w any
 	return json.Unmarshal([]byte(want), &w) == nil && entity.SameValue(v, w)
-}
-
-// sameNumber compares a number v with the number text want, exactly. ok is
-// false when either is not a number.
-func sameNumber(v any, want string) (eq, ok bool) {
-	text, err := json.Marshal(v)
-	if err != nil {
-		return false, false
-	}
-	var rv, rw big.Rat
-	if _, ok := rv.SetString(string(text)); !ok {
-		return false, false
-	}
-	if _, ok := rw.SetString(want); !ok {
-		return false, true
-	}
-	return rv.Cmp(&rw) == 0, true
 }
 
 // planPilePush appends an add_to_pile action to result.PilesToPush with its

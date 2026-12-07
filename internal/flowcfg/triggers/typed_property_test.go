@@ -54,6 +54,12 @@ triggers:
   big-becomes:
     on: {entity: meter, property: n, becomes: 9007199254740993}
     outputs: [{script: {file: big-becomes.lua}}]
+  n-exp:
+    on: {entity: meter, property: n, becomes: 1e999999}
+    outputs: [{script: {file: n-exp.lua}}]
+  tags-becomes:
+    on: {entity: meter, property: tags, becomes: '["a", "b"]'}
+    outputs: [{script: {file: tags-becomes.lua}}]
   tags-any:
     on: {entity: meter, property: tags}
     outputs: [{script: {file: tags-any.lua}}]
@@ -99,7 +105,14 @@ triggers:
 		{"boolean becomes", map[string]any{"ok": false}, map[string]any{"ok": true}, []string{"ok-becomes.lua"}},
 		{"boolean other way", map[string]any{"ok": true}, map[string]any{"ok": false}, nil},
 		{"list change", map[string]any{"tags": []any{"a"}}, map[string]any{"tags": []any{"a", "b"}},
+			[]string{"tags-any.lua", "tags-becomes.lua"}},
+		{"list other value", map[string]any{"tags": []any{"a"}}, map[string]any{"tags": []any{"c"}},
 			[]string{"tags-any.lua"}},
+		{"empty string is unset", nil, map[string]any{"n": ""}, nil},
+		{"word against integer", map[string]any{"n": 1}, map[string]any{"n": 7}, []string{"n-any.lua"}},
+		{"huge exponent", map[string]any{"n": 1}, map[string]any{"n": 1e300}, []string{"n-any.lua"}},
+		{"map in integer property", map[string]any{"n": 1}, map[string]any{"n": map[string]any{"x": 5}},
+			[]string{"n-any.lua"}},
 		{"empty list is unset", nil, map[string]any{"tags": []any{}}, nil},
 		{"list unchanged", map[string]any{"tags": []any{"a"}}, map[string]any{"tags": []string{"a"}}, nil},
 		{"string number is not 5", map[string]any{"n": 1}, map[string]any{"n": "5x"}, []string{"n-any.lua"}},
