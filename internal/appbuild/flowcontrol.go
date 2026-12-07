@@ -84,7 +84,7 @@ func FlowControlFor(s *Services) *FlowControl {
 	if s.flowEngine == nil {
 		return nil
 	}
-	reader, _, holders := scriptReads(s.store, s.aclDeclarative, s.fieldReads, s.worlds)
+	reader, _, holders := scriptReads(s.store, s.aclDeclarative, s.fieldReads, s.worlds, historySchema(s.meta))
 	return &FlowControl{
 		eng: s.flowEngine, d: s.aclDeclarative, rows: reader, holders: holders, raw: s.store, meta: s.meta,
 		writer: entitymanager.FieldGated(s.entityManager), now: time.Now,

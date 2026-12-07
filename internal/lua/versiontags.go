@@ -76,12 +76,15 @@ type TaggedEntityLister interface {
 const conflictResult = "conflict"
 
 // versionTagBindings holds the runtime the tag bindings run in.
-type versionTagBindings struct{ r *Runtime }
+type versionTagBindings struct {
+	r      *Runtime
+	schema *currentSchema
+}
 
 // registerVersionTagReadBindings installs rela.version_by_tag and
 // rela.version_token.
-func registerVersionTagReadBindings(r *Runtime, rela *lua.LTable) {
-	vb := versionTagBindings{r: r}
+func registerVersionTagReadBindings(r *Runtime, rela *lua.LTable, schema *currentSchema) {
+	vb := versionTagBindings{r: r, schema: schema}
 	r.L.SetField(rela, "version_by_tag", r.L.NewFunction(vb.luaVersionByTag))
 	r.L.SetField(rela, "version_token", r.L.NewFunction(vb.luaVersionToken))
 	r.L.SetField(rela, "tagged_entities", r.L.NewFunction(vb.luaTaggedEntities))
@@ -207,9 +210,7 @@ func (vb versionTagBindings) luaVersionByTag(ls *lua.LState) int {
 		historyAnswer(ls, binding, err)
 		return 1
 	}
-	t := EntityToTable(ls, e)
-	t.RawSetString("version", lua.LNumber(meta.Version))
-	ls.Push(t)
+	ls.Push(versionEntityTable(ls, e, meta, vb.schema))
 	return 1
 }
 

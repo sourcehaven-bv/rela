@@ -62,6 +62,9 @@ type ScriptReader struct {
 	// tags serves VersionByTag; nil means none (see
 	// [ScriptReader.WithHistory]).
 	tags VersionTagReader
+
+	// schema: see [ScriptReader.WithHistory].
+	schema EntitySchema
 }
 
 // Binder attaches a per-operation ACL scope to a ctx. [DeclarativeGate]

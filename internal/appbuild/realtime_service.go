@@ -195,7 +195,7 @@ func newRealtimeService(in realtimeInputs) (*realtime.Service, *realtime.Local, 
 	if dueWake == nil {
 		dueWake = realtime.NewDueWake()
 	}
-	rows, _, holders := scriptReads(in.store, in.declarative, in.redactor, in.worlds)
+	rows, _, holders := scriptReads(in.store, in.declarative, in.redactor, in.worlds, historySchema(in.meta))
 	svc, err := realtime.New(realtime.Deps{
 		Store:    in.channels,
 		Config:   in.config,

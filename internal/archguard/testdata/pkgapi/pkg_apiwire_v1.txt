@@ -490,6 +490,7 @@ type github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel struct{Version 
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).EntityTypes() []string
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).GetEntityDef(entityType string) (*github.com/Sourcehaven-BV/rela/internal/metamodel.EntityDef, bool)
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).GetRelationDef(name string) (*github.com/Sourcehaven-BV/rela/internal/metamodel.RelationDef, bool)
+	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).HasEntityProperty(entityType string, property string) bool
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).HasEntityType(entityType string) bool
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).HasFlowRuns() bool
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.Metamodel).HasValidationRule(ruleName string) bool

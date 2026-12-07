@@ -18,7 +18,7 @@ import (
 // wraps s's store. Test-only: it lets a budget test count the store reads
 // a flow call makes.
 func FlowControlOver(s *Services, st store.Store) *FlowControl {
-	reader, _, holders := scriptReads(st, s.aclDeclarative, s.fieldReads, s.worlds)
+	reader, _, holders := scriptReads(st, s.aclDeclarative, s.fieldReads, s.worlds, historySchema(s.meta))
 	return &FlowControl{
 		eng: s.flowEngine, d: s.aclDeclarative, rows: reader, holders: holders, raw: st, meta: s.meta,
 		writer: entitymanager.FieldGated(s.entityManager), now: time.Now,
