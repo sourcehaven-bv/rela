@@ -213,8 +213,8 @@ func (c *Client) Delete(ctx context.Context, key string) error {
 
 // DeleteMany removes the objects under keys, up to 1000 per request.
 // Missing objects are not an error. Every key is checked before any request
-// is sent; on failure it reports the first key the bucket refused, and the
-// other keys may or may not be gone.
+// is sent. On failure it reports the first key the bucket refused, or the
+// context's error, and the other keys may or may not be gone.
 func (c *Client) DeleteMany(ctx context.Context, keys []string) error {
 	full := make([]string, len(keys))
 	for i, key := range keys {
@@ -239,6 +239,9 @@ func (c *Client) DeleteMany(ctx context.Context, keys []string) error {
 		if first != nil {
 			return first
 		}
+	}
+	if err := ctx.Err(); err != nil {
+		return fmt.Errorf("s3blob: delete: %w", err)
 	}
 	return nil
 }

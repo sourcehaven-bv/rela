@@ -284,8 +284,9 @@ object stays until garbage collection removes it. Every server runs
 garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
 by default), so the bytes of a deleted attachment stay in the bucket for at
 most one interval while a server runs. Garbage collection leaves objects
-younger than `RELA_S3_GC_MIN_AGE` (one hour by default), so it stays clear
-of uploads whose database row is not committed yet. Servers sharing a
+younger than `RELA_S3_GC_MIN_AGE` (one hour by default). A lock on each
+object is what keeps a new attachment's object from being deleted; the age
+only spares uploads in progress a second upload. Servers sharing a
 database may all run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
@@ -300,7 +301,7 @@ rela-postgres db blobs migrate --to s3   # table → bucket
 rela-postgres db blobs migrate --to db   # bucket → table
 rela-postgres db blobs gc --dry-run      # count objects no row names
 rela-postgres db blobs gc                # delete them
-rela-postgres db blobs gc --min-age 0s   # include objects written in the last hour
+rela-postgres db blobs gc --min-age 0s   # include the newest objects too
 ```
 
 Both directions need `RELA_S3_BUCKET`: the bucket is the target of
@@ -319,8 +320,8 @@ while servers write: an upload and the collector take a lock on the same
 object, so the collector never deletes an object that a new attachment
 uses. It deletes up to 100 objects per request. An object that an upload
 is using at that moment is skipped and reported, and the next run checks
-it again. Like the servers, `gc` leaves objects younger than one hour;
-`--min-age` sets another age.
+it again. Like the servers, `gc` leaves objects younger than
+`RELA_S3_GC_MIN_AGE`; `--min-age` sets another age for one run.
 
 When you restore a database backup, its rows may name objects that a later
 `gc` deleted. Keep bucket backups at least as long as database backups, or

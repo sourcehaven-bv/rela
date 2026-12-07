@@ -285,16 +285,17 @@ type BlobGCResult struct {
 	Busy int
 }
 
-// gcBatch is how many objects one collection transaction locks, checks and
-// deletes together.
+// gcBatch is how many listed objects one collection transaction checks
+// and deletes together.
 const gcBatch = 100
 
-// CollectGarbage deletes the schema's objects that no attachment row names.
-// It works in batches. Each batch takes the exclusive object locks without
-// waiting, checks for rows and deletes the unreferenced objects in one
-// request before it commits. A concurrent writer either commits first and
-// keeps its object, or finds it gone and uploads it again. An object whose
-// lock a writer holds is skipped and counted as busy.
+// CollectGarbage deletes the schema's objects that no attachment row names,
+// in batches. A batch finds the unreferenced listed objects, takes their
+// exclusive object locks without waiting, checks them again under the locks
+// and deletes the rest in one request before it commits. An unreferenced
+// object a writer holds is skipped and counted as busy. MinAge only spares
+// uploads in flight a second upload; the locks are the guarantee (see the
+// protocol in blob.go).
 func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions) (BlobGCResult, error) {
 	var res BlobGCResult
 	if m.blobs == nil {
@@ -336,36 +337,40 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions
 	return res, nil
 }
 
-// collectBatch locks what it can of sums, then deletes the locked objects
-// no row names. The locks are the same keys [lockObject] takes.
+const unreferencedSums = `SELECT s FROM unnest($1::text[]) AS s
+	WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE object_sha256 = s)`
+
+// collectBatch deletes the objects of sums that no row names and no writer
+// holds. Each step is its own statement, so under read committed the check
+// after the lock sees every row committed before the lock was granted.
 func (m *BlobMaintenance) collectBatch(
 	ctx context.Context, scope objectScope, sums []string, dryRun bool,
 ) (deleted, busy int, err error) {
+	candidates, err := collectStrings(ctx, m.db, unreferencedSums, sums)
+	if err != nil || len(candidates) == 0 {
+		return 0, 0, err
+	}
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	rows, err := tx.Query(ctx, `SELECT s FROM unnest($1::text[]) AS s
-		WHERE pg_try_advisory_xact_lock($2::int, hashtext($3::text || '/blob/' || s))`,
-		sums, blobAdvisoryLockKey, scope.schema)
+	_, err = tx.Exec(ctx, `SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+		SET LOCAL idle_in_transaction_session_timeout = 0; SET LOCAL statement_timeout = 0`)
 	if err != nil {
 		return 0, 0, err
 	}
-	locked, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	locked, err := collectStrings(ctx, tx, `SELECT s FROM unnest($3::text[]) AS s
+		WHERE pg_try_advisory_xact_lock(`+objectLockArgs("s")+`)`,
+		blobAdvisoryLockKey, scope.schema, candidates)
 	if err != nil {
 		return 0, 0, err
 	}
-	rows, err = tx.Query(ctx, `SELECT s FROM unnest($1::text[]) AS s
-		WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE object_sha256 = s)`, locked)
+	garbage, err := collectStrings(ctx, tx, unreferencedSums, locked)
 	if err != nil {
 		return 0, 0, err
 	}
-	garbage, err := pgx.CollectRows(rows, pgx.RowTo[string])
-	if err != nil {
-		return 0, 0, err
-	}
-	busy = len(sums) - len(locked)
+	busy = len(candidates) - len(locked)
 	if len(garbage) == 0 || dryRun {
 		return len(garbage), busy, tx.Commit(ctx)
 	}
@@ -379,6 +384,18 @@ func (m *BlobMaintenance) collectBatch(
 		return 0, busy, fmt.Errorf("pgstore: delete objects: %w", err)
 	}
 	return len(garbage), busy, tx.Commit(ctx)
+}
+
+type stringQuerier interface {
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+}
+
+func collectStrings(ctx context.Context, db stringQuerier, sql string, args ...any) ([]string, error) {
+	rows, err := db.Query(ctx, sql, args...)
+	if err != nil {
+		return nil, err
+	}
+	return pgx.CollectRows(rows, pgx.RowTo[string])
 }
 
 // ObjectScopeID returns schema's scope id, the first segment of its object
@@ -464,8 +481,9 @@ func NewBlobSweep(m *BlobMaintenance, interval, minAge time.Duration, log *slog.
 				log.Warn("pgstore: attachment object sweep failed", "error", err)
 				continue
 			}
-			if res.Deleted > 0 {
-				log.Info("pgstore: deleted unreferenced attachment objects", "deleted", res.Deleted)
+			if res.Deleted > 0 || res.Busy > 0 {
+				log.Info("pgstore: deleted unreferenced attachment objects",
+					"deleted", res.Deleted, "busy", res.Busy)
 			}
 		}
 	})

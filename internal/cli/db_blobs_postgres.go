@@ -20,9 +20,12 @@ var errNoObjectStorage = errors.New("no object storage configured: set " + s3cfg
 	" (and the other RELA_S3_* variables)")
 
 // withBlobMaintenance resolves the database like the other db commands and
-// runs fn on a maintenance engine. With needObjects, a missing bucket
-// configuration is an error; without it the engine gets no bucket.
-func withBlobMaintenance(ctx context.Context, needObjects bool, fn func(*pgstore.BlobMaintenance) error) error {
+// runs fn on a maintenance engine and the object storage configuration.
+// With needObjects, a missing bucket configuration is an error; without it
+// the engine gets no bucket.
+func withBlobMaintenance(
+	ctx context.Context, needObjects bool, fn func(*pgstore.BlobMaintenance, s3cfg.Config) error,
+) error {
 	cfg, ok, err := s3cfg.FromEnv(os.Getenv)
 	if err != nil {
 		return err
@@ -45,11 +48,13 @@ func withBlobMaintenance(ctx context.Context, needObjects bool, fn func(*pgstore
 		fmt.Printf("Object storage: %s\n", client)
 		objects = client
 	}
-	return pgstore.WithBlobMaintenanceDSN(ctx, db.dsn, objects, fn)
+	return pgstore.WithBlobMaintenanceDSN(ctx, db.dsn, objects, func(m *pgstore.BlobMaintenance) error {
+		return fn(m, cfg)
+	})
 }
 
 func runDBBlobsStatus(ctx context.Context) error {
-	return withBlobMaintenance(ctx, false, func(m *pgstore.BlobMaintenance) error {
+	return withBlobMaintenance(ctx, false, func(m *pgstore.BlobMaintenance, _ s3cfg.Config) error {
 		st, err := m.Status(ctx)
 		if err != nil {
 			return err
@@ -62,7 +67,7 @@ func runDBBlobsStatus(ctx context.Context) error {
 }
 
 func runDBBlobsMigrate(ctx context.Context, to string) error {
-	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance) error {
+	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance, _ s3cfg.Config) error {
 		move, label := m.MoveToObjects, "object storage"
 		if to == "db" {
 			move, label = m.MoveToDatabase, "the database"
@@ -87,14 +92,18 @@ func runDBBlobsMigrate(ctx context.Context, to string) error {
 	})
 }
 
-func runDBBlobsGC(ctx context.Context, dryRun bool, minAge time.Duration) error {
-	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance) error {
-		res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{DryRun: dryRun, MinAge: minAge})
+func runDBBlobsGC(ctx context.Context, dryRun bool, minAge *time.Duration) error {
+	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance, cfg s3cfg.Config) error {
+		age := cfg.GCMinAge
+		if minAge != nil {
+			age = *minAge
+		}
+		res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{DryRun: dryRun, MinAge: age})
 		verb := "Deleted"
 		if dryRun {
 			verb = "Would delete"
 		}
-		fmt.Printf("Scanned %d objects. %s %d unreferenced objects.\n", res.Scanned, verb, res.Deleted)
+		fmt.Printf("Scanned %d objects older than %s. %s %d unreferenced objects.\n", res.Scanned, age, verb, res.Deleted)
 		if res.Busy > 0 {
 			fmt.Printf("Left %d objects a writer was using; the next run checks them again.\n", res.Busy)
 		}

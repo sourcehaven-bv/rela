@@ -3,10 +3,17 @@ package s3blob_test
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"io/fs"
+	"net/http"
+	"net/http/httptest"
+	"net/http/httputil"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -120,10 +127,47 @@ func TestClientChecksumBatchDeleteAndAge(t *testing.T) {
 		t.Fatalf("an object written now is not older than an hour: %s", k)
 	}
 	require.Len(t, collect(t, c, "many/"), 5)
+	n := 0
+	for _, err := range c.List(ctx, "many/", time.Now().Add(time.Hour)) {
+		require.NoError(t, err)
+		n++
+	}
+	require.Equal(t, 5, n, "every object is older than an hour from now")
 
 	require.Error(t, c.DeleteMany(ctx, []string{keys[0], "../escape"}), "an invalid key fails before any request")
 	require.Len(t, collect(t, c, "many/"), 5)
 	require.NoError(t, c.DeleteMany(ctx, keys), "more keys than one request takes, most of them missing")
 	require.Empty(t, collect(t, c, "many/"))
 	require.NoError(t, c.DeleteMany(ctx, nil))
+}
+
+func TestPutSignsTheSHA256OfTheBytes(t *testing.T) {
+	ctx := context.Background()
+	cfg := s3blobtest.Config(t)
+	cfg.Bucket = s3blobtest.NewBucket(t, cfg)
+	if !cfg.Insecure {
+		t.Skip("the recording proxy speaks plain HTTP")
+	}
+	var mu sync.Mutex
+	var sent []string
+	proxy := httputil.NewSingleHostReverseProxy(&url.URL{Scheme: "http", Host: cfg.Endpoint})
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.Method == http.MethodPut && strings.HasSuffix(r.URL.Path, "/x/obj") {
+			mu.Lock()
+			sent = append(sent, r.Header.Get("X-Amz-Content-Sha256"))
+			mu.Unlock()
+		}
+		proxy.ServeHTTP(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	cfg.Endpoint = strings.TrimPrefix(srv.URL, "http://")
+	c, err := s3blob.New(ctx, cfg)
+	require.NoError(t, err)
+
+	data := []byte("signed bytes")
+	require.NoError(t, c.Put(ctx, "x/obj", data))
+	sum := sha256.Sum256(data)
+	mu.Lock()
+	defer mu.Unlock()
+	require.Equal(t, []string{hex.EncodeToString(sum[:])}, sent)
 }

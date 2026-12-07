@@ -57,11 +57,13 @@ func (c *DBBlobsMigrateCmd) Run(ctx context.Context) error { return runDBBlobsMi
 // DBBlobsGCCmd deletes the schema's objects no attachment row names: bytes
 // of deleted entities and replaced files, and copies left by `migrate --to
 // db`. Servers run the same collection every $RELA_S3_GC_INTERVAL; this runs
-// it at once. Like the servers, it leaves objects younger than --min-age, so
-// an upload whose row is not committed yet is never collected.
+// it at once. Like the servers, it leaves objects younger than
+// $RELA_S3_GC_MIN_AGE unless --min-age says otherwise. The age spares
+// uploads in flight a second upload; the object lock, not the age, keeps a
+// committed attachment's object from being deleted.
 type DBBlobsGCCmd struct {
-	DryRun bool          `help:"Count the objects that would be deleted, without deleting them."`
-	MinAge time.Duration `name:"min-age" default:"1h" help:"Leave objects modified less than this long ago (0s: none)."`
+	DryRun bool           `help:"Count the objects that would be deleted, without deleting them."`
+	MinAge *time.Duration `name:"min-age" help:"Leave objects modified less than this long ago. Default: $RELA_S3_GC_MIN_AGE, else 1h."`
 }
 
 // Run executes `rela db blobs gc`.

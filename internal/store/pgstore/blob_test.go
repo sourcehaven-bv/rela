@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -34,6 +35,9 @@ type fakeBlobs struct {
 	puts        int
 	deleteCalls int
 	afterPut    func(key string)
+	// failDelete, when set, makes DeleteMany remove only the first key and
+	// return it.
+	failDelete error
 }
 
 func newFakeBlobs() *fakeBlobs {
@@ -98,11 +102,14 @@ func (f *fakeBlobs) DeleteMany(_ context.Context, keys []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteCalls++
+	if f.failDelete != nil {
+		keys = keys[:min(1, len(keys))]
+	}
 	for _, key := range keys {
 		delete(f.objects, key)
 		delete(f.modified, key)
 	}
-	return nil
+	return f.failDelete
 }
 
 func (f *fakeBlobs) delete(key string) {
@@ -602,9 +609,7 @@ func TestCollectGarbageBatchesAndSkipsLockedObjects(t *testing.T) {
 	writer, err := pool.Begin(ctx)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = writer.Rollback(context.Background()) })
-	_, err = writer.Exec(ctx, `SELECT pg_advisory_xact_lock_shared($1::int, hashtext($2::text || '/blob/' || $3::text))`,
-		int32(0x524c424c), schema, sums[7])
-	require.NoError(t, err)
+	require.NoError(t, pgstore.LockObjectShared(ctx, writer, schema, sums[7]))
 
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
 	require.NoError(t, err)
@@ -619,4 +624,29 @@ func TestCollectGarbageBatchesAndSkipsLockedObjects(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pgstore.BlobGCResult{Scanned: 1, Deleted: 1}, res)
 	require.Empty(t, blobs.keys())
+}
+
+func TestCollectGarbageFailedDeleteKeepsWritersSafe(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", name, strings.NewReader(name)))
+		require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", name))
+	}
+	blobs.failDelete = errors.New("bucket unavailable")
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	_, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.ErrorContains(t, err, "bucket unavailable")
+	require.Len(t, blobs.keys(), 1, "the request removed one object before it failed")
+
+	blobs.failDelete = nil
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", name, strings.NewReader(name)))
+		require.Equal(t, []byte(name), readAll(t, s, "E-1", name), "a writer uploads a collected object again")
+	}
 }

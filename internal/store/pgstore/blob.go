@@ -34,7 +34,10 @@ import (
 // the object exists and commits its row, the collector holds it exclusive
 // while it checks for rows and deletes. Whichever goes second sees the
 // other's work: the collector finds the row, or the writer finds the object
-// gone and uploads it again.
+// gone and uploads it again. The collector deletes before it commits, so
+// its transaction turns the server's idle and statement timeouts off; a
+// session killed during the delete request can still lose an object that a
+// writer commits at that moment.
 
 // BlobStore is the object storage pgstore writes attachment bytes to. Keys
 // are relative paths of letters, digits, '.', '_', '-' and '/'.
@@ -168,16 +171,21 @@ func schemaScope(ctx context.Context, db rowQuerier, schema string) (objectScope
 	return scope, nil
 }
 
+// objectLockArgs is the argument list of every per-object advisory lock
+// call: $1 is [blobAdvisoryLockKey], $2 the schema, and sumExpr the SQL
+// expression for the hash. Writer and collector must build the same key.
+func objectLockArgs(sumExpr string) string {
+	return `$1::int, hashtext($2::text || '/blob/' || ` + sumExpr + `)`
+}
+
 // lockObject takes the per-object advisory lock for sum in schema, shared
-// for a writer and exclusive for the collector.
+// for a writer and exclusive otherwise.
 func lockObject(ctx context.Context, tx pgx.Tx, schema, sum string, shared bool) error {
 	fn := "pg_advisory_xact_lock"
 	if shared {
 		fn = "pg_advisory_xact_lock_shared"
 	}
-	_, err := tx.Exec(ctx,
-		`SELECT `+fn+`($1::int, hashtext($3::text || '/blob/' || $2::text))`,
-		blobAdvisoryLockKey, sum, schema)
+	_, err := tx.Exec(ctx, `SELECT `+fn+`(`+objectLockArgs("$3::text")+`)`, blobAdvisoryLockKey, schema, sum)
 	return err
 }
 
