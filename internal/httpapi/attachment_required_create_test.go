@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
+	"regexp"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
@@ -44,19 +45,11 @@ func newRequiredFileApp(t *testing.T) *App {
 	return newAppFromParts(cfg, meta, newFixture())
 }
 
-func decodeWireEntity(t *testing.T, rec *httptest.ResponseRecorder) v1.Entity {
-	t.Helper()
-	var got v1.Entity
-	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
-		t.Fatalf("decode entity: %v; body = %s", err, rec.Body.String())
-	}
-	return got
-}
-
 // TestV1CreateEntity_RequiredFileThenUpload pins the server half of the
 // two-phase create with a required file property (BUG-L1DHC5, e2e
 // attachments-create "a required file property"): the create without the
-// file is accepted, and the upload that follows sets the property.
+// file is accepted with a soft required_property_unset warning, and the
+// upload that follows sets the property.
 func TestV1CreateEntity_RequiredFileThenUpload(t *testing.T) {
 	app := newRequiredFileApp(t)
 
@@ -64,9 +57,17 @@ func TestV1CreateEntity_RequiredFileThenUpload(t *testing.T) {
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create without the file: status = %d, want 201; body = %s", created.Code, created.Body.String())
 	}
-	id := decodeWireEntity(t, created).ID
+	var createdEntity v1.Entity
+	if err := json.Unmarshal(created.Body.Bytes(), &createdEntity); err != nil {
+		t.Fatalf("decode create: %v; body = %s", err, created.Body.String())
+	}
+	id := createdEntity.ID
 	if id == "" {
 		t.Fatalf("create returned no id: %s", created.Body.String())
+	}
+	w := createdEntity.Warnings
+	if len(w) != 1 || w[0].Code != "required_property_unset" || w[0].Path != "/properties/document" {
+		t.Errorf("create warnings = %+v, want only required_property_unset on /properties/document", w)
 	}
 
 	body, contentType := multipartBody(t, "signed.txt", []byte("approved"))
@@ -78,19 +79,16 @@ func TestV1CreateEntity_RequiredFileThenUpload(t *testing.T) {
 		t.Fatalf("upload: status = %d, want 200; body = %s", upload.Code, upload.Body.String())
 	}
 
-	get := doRequest(t, app, http.MethodGet, "/api/v1/signoffs/"+id)
-	if get.Code != http.StatusOK {
-		t.Fatalf("GET: status = %d, body = %s", get.Code, get.Body.String())
-	}
-	got := decodeWireEntity(t, get)
+	got := decodeEntityResponse(t, doRequest(t, app, http.MethodGet, "/api/v1/signoffs/"+id))
 	if got.Attachments == nil {
-		t.Fatalf("GET has no _attachments: %s", get.Body.String())
+		t.Fatalf("GET has no _attachments: %+v", got)
 	}
 	files := (*got.Attachments)["document"]
 	if len(files) != 1 || files[0].FileName != "signed.txt" {
 		t.Errorf("_attachments.document = %+v, want one file signed.txt", files)
 	}
-	if doc, _ := got.Properties["document"].(string); doc == "" {
-		t.Errorf("property document is unset after the upload: %s", get.Body.String())
+	stamped := regexp.MustCompile(`^attachments/` + regexp.QuoteMeta(id) + `/document/[0-9a-f]{16}/signed\.txt$`)
+	if doc, _ := got.Properties["document"].(string); !stamped.MatchString(doc) {
+		t.Errorf("property document = %q, want the stamped attachment path", doc)
 	}
 }

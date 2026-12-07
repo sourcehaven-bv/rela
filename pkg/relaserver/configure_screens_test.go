@@ -111,7 +111,8 @@ assignments:
 `
 
 // screensServer starts a Configure server over a project with an inline
-// enum board, two lists and a navigation.
+// enum board, two lists and a navigation. The comments in screensDataEntry
+// are there so the byte comparisons prove that comments survive a save.
 func screensServer(t *testing.T) (srv *server, dir string) {
 	t.Helper()
 	dir = t.TempDir()
@@ -169,6 +170,9 @@ func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *co
 	var res configedit.Result
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &res))
 	require.True(t, res.Saved, rec.Body.String())
+	require.Empty(t, res.Problems)
+	require.Nil(t, res.Migration, "a screen edit needs no data migration")
+	require.False(t, res.Incomplete)
 }
 
 func mapAt(t *testing.T, m *configedit.Map, path ...string) *configedit.Map {
@@ -257,7 +261,9 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 		edit  func(t *testing.T, dataEntry *configedit.Map)
 		added string
 		want  func(t *testing.T, before string) string
-		in    [2]string
+		// after and before are the lines that bound the block the added
+		// keys belong in; an empty before means the block runs to the end.
+		after, before string
 	}{
 		{
 			name: "board column label",
@@ -288,7 +294,8 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 			added: "    sort:\n      - property: priority\n      - property: status\n        direction: desc\n" +
 				"    query_scope: in_flight\n" +
 				"    filters:\n      - property: priority\n        operator: =\n        value: high\n",
-			in: [2]string{"\n  features:\n", "\n  drafts:\n"},
+			after:  "\n  features:\n",
+			before: "\n  drafts:\n",
 		},
 		{
 			name: "sidebar group of a query scope",
@@ -298,7 +305,7 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 					"items", []any{mapOf("entities", "feature", "query_scope", "in_flight")}))
 			},
 			added: "  - group: In flight\n    items:\n      - entities: feature\n        query_scope: in_flight\n",
-			in:    [2]string{"\nnavigation:\n", ""},
+			after: "\nnavigation:\n",
 		},
 	}
 	for _, tc := range tests {
@@ -316,9 +323,13 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 			}
 			at := strings.Index(after, tc.added)
 			require.GreaterOrEqual(t, at, 0, "the saved keys are missing:\n%s", after)
-			require.Greater(t, at, strings.Index(after, tc.in[0]), "the saved keys are outside their block:\n%s", after)
-			if tc.in[1] != "" {
-				require.Less(t, at, strings.Index(after, tc.in[1]), "the saved keys are outside their block:\n%s", after)
+			start := strings.Index(after, tc.after)
+			require.GreaterOrEqual(t, start, 0, "anchor %q is missing:\n%s", tc.after, after)
+			require.Greater(t, at, start, "the saved keys are outside their block:\n%s", after)
+			if tc.before != "" {
+				end := strings.Index(after, tc.before)
+				require.GreaterOrEqual(t, end, 0, "anchor %q is missing:\n%s", tc.before, after)
+				require.Less(t, at, end, "the saved keys are outside their block:\n%s", after)
 			}
 			require.Equal(t, before, replaceOnce(t, after, tc.added, ""), "the save changed other lines")
 		})

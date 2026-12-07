@@ -19,7 +19,7 @@ import (
 
 // gitCryptLocked is what a locked git-crypt checkout holds in place of the
 // file: the magic header fsstore looks for, then ciphertext.
-var gitCryptLocked = append([]byte("\x00GITCRYPT\x00"), []byte("opaque ciphertext bytes")...)
+const gitCryptLocked = "\x00GITCRYPT\x00opaque ciphertext bytes"
 
 const cfgTaskUnlocked = `---
 id: TSK-001
@@ -64,28 +64,41 @@ func awaitTask(t *testing.T, srv *server, msg string, done func(v1.Entity) bool)
 	return last
 }
 
+// awaitSearch polls the search for q until TSK-001 is in the hits or out
+// of them, as found says, and fails the test with msg when it is not
+// within watchLimit.
+func awaitSearch(t *testing.T, srv *server, q string, found bool, msg string) {
+	t.Helper()
+	require.Eventually(t, func() bool {
+		body, ok := readAs(srv, "/api/v1/_search?q="+q)
+		return ok && strings.Contains(string(body), "TSK-001") == found
+	}, watchLimit, 20*time.Millisecond, msg)
+}
+
 // TestWatcher_GitCryptLockAndUnlock pins that an entity file rewritten on
 // disk while the server runs is picked up by the watcher without a
-// restart (e2e git-crypt): a git-crypt blob turns the entity inaccessible,
-// and the cleartext that `git-crypt unlock` writes back makes it readable
-// with the new values. GET reads the file on every request, so only the
-// search index proves that the watcher delivered the change.
+// restart (e2e git-crypt): a git-crypt blob turns the entity inaccessible
+// and serves none of its old values, and the cleartext that `git-crypt
+// unlock` writes back makes it readable with the new values. GET reads the
+// file on every request, so only the search index proves that the watcher
+// delivered each change.
 func TestWatcher_GitCryptLockAndUnlock(t *testing.T) {
 	srv, dir := configServer(t)
 	file := filepath.Join(dir, "entities", "tasks", "TSK-001.md")
 	readable := func(e v1.Entity) bool { return len(e.Inaccessible) == 0 }
 	awaitTask(t, srv, "TSK-001 is not readable at the start", readable)
+	awaitSearch(t, srv, "First", true, "the search does not find TSK-001 at the start")
 
-	require.NoError(t, os.WriteFile(file, gitCryptLocked, 0o644))
-	awaitTask(t, srv, "TSK-001 did not turn inaccessible", func(e v1.Entity) bool { return !readable(e) })
+	require.NoError(t, os.WriteFile(file, []byte(gitCryptLocked), 0o644))
+	locked := awaitTask(t, srv, "TSK-001 did not turn inaccessible", func(e v1.Entity) bool { return !readable(e) })
+	for name, old := range map[string]string{"title": "First", "notes": "hello", "state": "doing"} {
+		require.NotEqual(t, old, locked.Properties[name], "the locked entity still serves its old %s", name)
+	}
+	awaitSearch(t, srv, "First", false, "the search index still finds the locked file by its old title")
 
 	require.NoError(t, os.WriteFile(file, []byte(cfgTaskUnlocked), 0o644))
 	e := awaitTask(t, srv, "TSK-001 did not turn readable again", readable)
 	require.Equal(t, "Decrypted task", e.Properties["title"])
 	require.Equal(t, "readable again", e.Properties["notes"])
-
-	require.Eventually(t, func() bool {
-		body, ok := readAs(srv, "/api/v1/_search?q=Decrypted")
-		return ok && strings.Contains(string(body), "TSK-001")
-	}, watchLimit, 20*time.Millisecond, "the search index did not pick up the unlocked file")
+	awaitSearch(t, srv, "Decrypted", true, "the search index did not pick up the unlocked file")
 }

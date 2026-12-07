@@ -2,20 +2,9 @@ package httpapi
 
 import (
 	"net/http"
-	"net/http/httptest"
 	"strings"
 	"testing"
 )
-
-// routeJSON drives a JSON request through the production router.
-func routeJSON(t *testing.T, app *App, method, path, body string) *httptest.ResponseRecorder {
-	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
-	req.Header.Set("Content-Type", "application/json")
-	rec := httptest.NewRecorder()
-	uiRouter(app).ServeHTTP(rec, req)
-	return rec
-}
 
 // TestV1CreateEntity_ManualIDTakenIsRefused pins that a manual-ID create
 // reusing an existing ID is refused, and that the problem names the ID so
@@ -41,11 +30,8 @@ func TestV1CreateEntity_ManualIDTakenIsRefused(t *testing.T) {
 		}
 	}
 
-	get := doRequest(t, app, http.MethodGet, "/api/v1/tags/TAG-dup")
-	if get.Code != http.StatusOK {
-		t.Fatalf("GET after refused duplicate: status = %d, body = %s", get.Code, get.Body.String())
-	}
-	if !strings.Contains(get.Body.String(), "Existing") || strings.Contains(get.Body.String(), "Duplicate attempt") {
-		t.Errorf("the refused create changed the stored entity: %s", get.Body.String())
+	stored := decodeEntityResponse(t, doRequest(t, app, http.MethodGet, "/api/v1/tags/TAG-dup"))
+	if got := stored.Properties["name"]; got != "Existing" {
+		t.Errorf("name after the refused duplicate = %v, want Existing", got)
 	}
 }

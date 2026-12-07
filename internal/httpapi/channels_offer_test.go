@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"net/http"
+	"net/http/httptest"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -27,14 +28,25 @@ func notOffered(app *App, types map[string][]string) {
 
 // TestChannels_OfferFalseStillPostsOverAPI pins that `offer: false` only
 // keeps a message type out of the web app's composer (TKT-WC63SNN, e2e
-// channels "message types people do not post"): the API still accepts a
-// post of that type, the message shows in the channel, and a type that
-// moves the session still moves it.
+// channels "message types people do not post"). The client reads the flag
+// from `_config`; the post path never reads it, so this test is a tripwire
+// against a future server-side filter: the API still accepts a post of
+// that type, the message shows, and a type that moves the session moves it.
 func TestChannels_OfferFalseStillPostsOverAPI(t *testing.T) {
 	env := newChannelEnvWith(t, channelPolicy, func(app *App) {
 		notOffered(app, map[string][]string{"room": {"text"}, "incident": {"contained"}})
 	})
-	require.False(t, *env.app.Cfg().Channels["room"].Messages["text"].Offer)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/_config", http.NoBody)
+	req.Header.Set(testUserHeader, "bob")
+	rec := httptest.NewRecorder()
+	uiRouter(env.app).ServeHTTP(rec, req)
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	served := decodeAs[v1.Config](t, rec.Body.Bytes()).Channels
+	for channelType, messageType := range map[string]string{"room": "text", "incident": "contained"} {
+		offer := served[channelType].Messages[messageType].Offer
+		require.NotNil(t, offer, "_config does not carry offer for %s.%s", channelType, messageType)
+		require.False(t, *offer, "%s.%s", channelType, messageType)
+	}
 
 	posted := env.postText(t, "bob", roomPath, "Reading the code.")
 	code, b := env.get(t, "alice", roomPath+"/messages")
