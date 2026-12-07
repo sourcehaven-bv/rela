@@ -6,7 +6,7 @@ kind: chore
 priority: medium
 effort: s
 tags: blocked-upstream
-status: blocked
+status: backlog
 ---
 
 ## Description
