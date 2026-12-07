@@ -7,11 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"net/http"
+	"os"
+	"regexp"
 	"sync"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
@@ -61,9 +61,13 @@ func (p *fakePalette) UserPalette() *uiconf.PaletteConfig {
 	return p.user
 }
 
+// hexColor is the one rule fakePalette checks. rela's palette service
+// checks the full rules, with tests of its own.
+var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
 func (p *fakePalette) save(in *uiconf.PaletteConfig) error {
-	if err := dataentryconfig.ValidatePalette(in); err != nil {
-		return fmt.Errorf("%w: %w", uihost.ErrInvalidPalette, err)
+	if in != nil && in.Accent != "" && !hexColor.MatchString(in.Accent) {
+		return fmt.Errorf("%w: accent %q is not a hex color", uihost.ErrInvalidPalette, in.Accent)
 	}
 	p.mu.Lock()
 	defer p.mu.Unlock()
@@ -178,15 +182,29 @@ func testHost(t *testing.T, files projectAssets, cfg *uiconf.Config) uihost.Host
 }
 
 // customFS reads root/custom/ like the server's Host.Files, without its
-// name checks, so the dataentry tests pin dataentry's own refusals.
-func customFS(root string) projectAssets { return customDir{rootfs.New(root)} }
+// name checks, so the dataentry tests pin dataentry's own refusals. Like
+// Host.Files it refuses a name or symlink that leaves root. It opens root
+// per call, so a test may create custom/ after building the Host.
+func customFS(root string) projectAssets { return customDir{root: root} }
 
-type customDir struct{ d *rootfs.Dir }
+type customDir struct{ root string }
 
-func (c customDir) Open(ctx context.Context, name string) (fs.File, error) {
-	return c.d.Open(ctx, "custom/"+name)
+func (c customDir) Open(_ context.Context, name string) (fs.File, error) {
+	r, err := os.OpenRoot(c.root)
+	if err != nil {
+		return nil, err
+	}
+	defer r.Close()
+	return r.Open(customDirName + "/" + name)
 }
 
+// Stat opens the file, as rela's Host.Files does, so a file that cannot be
+// read does not stat either.
 func (c customDir) Stat(ctx context.Context, name string) (fs.FileInfo, error) {
-	return c.d.Stat(ctx, "custom/"+name)
+	f, err := c.Open(ctx, name)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	return f.Stat()
 }

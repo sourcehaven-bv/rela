@@ -13,7 +13,6 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -22,7 +21,7 @@ import (
 // intermediate dirs so nested entries ("fonts/b.woff2") work.
 func writeCustom(t *testing.T, root, name, body string) {
 	t.Helper()
-	full := filepath.Join(root, project.CustomDir, filepath.FromSlash(name))
+	full := filepath.Join(root, customDirName, filepath.FromSlash(name))
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		t.Fatal(err)
 	}
@@ -439,7 +438,7 @@ func TestCustomAssetExists_MatchesOpen(t *testing.T) {
 		// Same divergence via permissions rather than size.
 		root := t.TempDir()
 		writeCustom(t, root, customCSSFile, ".a{}")
-		p := filepath.Join(root, project.CustomDir, customCSSFile)
+		p := filepath.Join(root, customDirName, customCSSFile)
 		if err := os.Chmod(p, 0o000); err != nil {
 			t.Skipf("chmod unavailable: %v", err)
 		}
@@ -546,7 +545,7 @@ func TestOpenCustomEntry_SymlinkInsideProject(t *testing.T) {
 	writeCustom(t, root, customCSSFile, ".a{}")
 	writeProjectRoot(t, root, "metamodel.yaml", "SENSITIVE-PROJECT-FILE")
 
-	link := filepath.Join(root, project.CustomDir, "leak.yaml")
+	link := filepath.Join(root, customDirName, "leak.yaml")
 	if err := os.Symlink(filepath.Join(root, "metamodel.yaml"), link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -690,7 +689,7 @@ func TestValidCustomEntry(t *testing.T) {
 // assertion is on the CONTENT never appearing.
 func TestOpenCustomEntry_NeverEscapes(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, project.CustomDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, customDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeProjectRoot(t, root, "outside.txt", "LEAKED-OUTSIDE")
@@ -775,7 +774,7 @@ func TestServeAsset_ETagChangesOnEdit(t *testing.T) {
 	// tick is the known blind spot (documented on customEntryETag).
 	writeCustom(t, root, "custom.css", ".a{color:blue}!!")
 	future := time.Now().Add(2 * time.Second)
-	if err := os.Chtimes(filepath.Join(root, project.CustomDir, "custom.css"), future, future); err != nil {
+	if err := os.Chtimes(filepath.Join(root, customDirName, "custom.css"), future, future); err != nil {
 		t.Fatal(err)
 	}
 
@@ -888,7 +887,7 @@ func TestOpenCustomEntryFile_MatchesOpenCustomEntry(t *testing.T) {
 // inside, and the content must never appear.
 func TestOpenCustomEntryFile_NeverEscapes(t *testing.T) {
 	root := t.TempDir()
-	if err := os.MkdirAll(filepath.Join(root, project.CustomDir), 0o755); err != nil {
+	if err := os.MkdirAll(filepath.Join(root, customDirName), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	writeProjectRoot(t, root, "outside.txt", "LEAKED-OUTSIDE")
@@ -897,7 +896,7 @@ func TestOpenCustomEntryFile_NeverEscapes(t *testing.T) {
 	// A symlink INSIDE custom/ pointing at an in-project file outside it: the
 	// case a single os.OpenRoot would follow, since the target never leaves the
 	// project root.
-	link := filepath.Join(root, project.CustomDir, "link.yaml")
+	link := filepath.Join(root, customDirName, "link.yaml")
 	if err := os.Symlink(filepath.Join(root, "schema.yaml"), link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
@@ -947,3 +946,7 @@ func TestServeAsset_OversizeNotStreamed(t *testing.T) {
 		t.Errorf("response carried %d bytes — the oversize file was streamed", rec.Body.Len())
 	}
 }
+
+// customDirName is the project directory that holds the operator's custom/
+// files.
+const customDirName = "custom"

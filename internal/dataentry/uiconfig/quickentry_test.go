@@ -4,18 +4,24 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"gopkg.in/yaml.v3"
+
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-func TestValidateQuickEntry(t *testing.T) {
-	cfg := &dataentryconfig.Config{
-		Forms: map[string]dataentryconfig.Form{"new_todo": {EntityType: "todo"}, "new_note": {EntityType: "note"}},
-		Lists: map[string]dataentryconfig.List{
-			"inbox": {EntityType: "todo", Assign: &dataentryconfig.Assign{}},
-			"all":   {EntityType: "todo"},
-		},
+// decode reads doc as a data-entry.yaml, without rela's validation.
+func decode(t *testing.T, doc string) *uiconf.Config {
+	t.Helper()
+	var cfg uiconf.Config
+	if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+		t.Fatalf("unmarshal: %v", err)
 	}
+	return &cfg
+}
+
+func TestValidateQuickEntry(t *testing.T) {
+	cfg := decode(t, "forms: {new_todo: {entity_type: todo}, new_note: {entity_type: note}}\n"+
+		"lists: {inbox: {entity_type: todo, assign: {}}, all: {entity_type: todo}}\n")
 	cases := []struct {
 		name string
 		q    *QuickEntry
@@ -44,7 +50,7 @@ func TestValidateQuickEntry(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			errs := validateQuickEntry(tc.q, uiconf.New(cfg))
+			errs := validateQuickEntry(tc.q, cfg)
 			if tc.want == "" {
 				if len(errs) != 0 {
 					t.Fatalf("want no errors, got %v", errs)
@@ -59,14 +65,12 @@ func TestValidateQuickEntry(t *testing.T) {
 }
 
 func TestValidateQuickEntry_ActionKeyQ(t *testing.T) {
-	cfg := &dataentryconfig.Config{
-		Forms:   map[string]dataentryconfig.Form{"new_todo": {EntityType: "todo"}},
-		Actions: map[string]dataentryconfig.Action{"quit": {Key: "q"}, "shifted": {Key: "Q"}, "other": {Key: "x"}},
-	}
-	if errs := validateQuickEntry(nil, uiconf.New(cfg)); len(errs) != 0 {
+	cfg := decode(t, "forms: {new_todo: {entity_type: todo}}\n"+
+		"actions: {quit: {key: q}, shifted: {key: Q}, other: {key: x}}\n")
+	if errs := validateQuickEntry(nil, cfg); len(errs) != 0 {
 		t.Fatalf("without quick_entry, key q is free: %v", errs)
 	}
-	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, uiconf.New(cfg))
+	errs := validateQuickEntry(&QuickEntry{Form: "new_todo"}, cfg)
 	if len(errs) != 1 || !strings.Contains(errs[0], `"quit" declares key "q"`) {
 		t.Fatalf("got %v", errs)
 	}

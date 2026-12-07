@@ -277,6 +277,9 @@ repository in CI.
 both binaries against one postgres tenant. Mounting several UIs in one process
 waits until Sail needs it.
 
-Order of work: a nested Go module for Deck inside the rela repo, the
-`data-entry.yaml` split, the headless default and the `rela-deck` binary, the
-extraction with history, then the API conformance suite.
+Order of work: free the UI module's tests from rela internals, so the archguard
+test pins the whole module to `pkg/`; split `data-entry.yaml`; make
+`rela-server` headless and add the `rela-deck` binary; extract the module with
+its history; add the API conformance suite. A nested Go module inside the rela
+repo was considered and dropped: rela cannot import a module that requires rela,
+so the UI binaries, the release pipeline and CI would move twice.
