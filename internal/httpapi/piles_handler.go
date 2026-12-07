@@ -40,10 +40,12 @@ func (h *pilesHandler) handleV1Piles(w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusNotFound, "not_found", "Not found", "")
 		return
 	}
-	if _, err := h.svc.Owner(r.Context()); err != nil {
+	owner, err := h.svc.Owner(r.Context())
+	if err != nil {
 		writePilesError(w, r, err)
 		return
 	}
+	recordWake(r.Context(), piles.Topic(owner))
 	rest := strings.Trim(strings.TrimPrefix(r.URL.Path, pilesPath), "/")
 	var parts []string
 	if rest != "" {

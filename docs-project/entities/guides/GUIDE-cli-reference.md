@@ -512,6 +512,8 @@ rela update <id> [flags]
 | `-b, --body`        | Replace the markdown body                               |
 | `-B, --body-file`   | Read the body from a file (`-` for stdin)               |
 | `--clear-body`      | Remove the markdown body                                |
+| `--rows`            | Row operations for rows properties, as JSON             |
+| `--rows-file`       | Read the `--rows` JSON from a file (`-` for stdin)      |
 | `--strict`          | Exit 1 if soft validation warnings are surfaced         |
 
 At least one flag is required.
@@ -551,7 +553,14 @@ rela update REQ-001 -U owner
 # Replace the body, then clear it
 rela update REQ-001 --body "New notes"
 rela update REQ-001 --clear-body
+
+# Change one row of a rows property by its key
+rela update ORD-7 --rows '{"lines":[{"op":"update","key":"a1","values":{"qty":3}}]}'
 ```
+
+`--rows` takes the row operations described under
+[row keys and row operations](schema.md). A property named in `--rows` cannot
+also be named by `-P` or `-U`.
 
 ---
 

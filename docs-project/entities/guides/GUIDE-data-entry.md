@@ -2743,6 +2743,14 @@ GET /api/v1/tickets?group_by=status,priority&per_group=0
 
 - `group_by` names one to three properties, separated by commas. Each must be
   a declared, string-shaped property of the type. A roll-up is refused.
+  Instead, `group_by` can name one single-valued outgoing relation
+  (`max_outgoing: 1`) on its own, as a `columns_from` board does: the key is
+  the id of the target a row links to, or null when it links to none or to
+  one you cannot read.
+- `summary=count,sum:points` adds a `summaries` list to each group, with the
+  functions of a board's `column_summary:`. A summary covers every row of the
+  group, not only the returned ones. A value hidden from you is left out, and
+  the summary then says `partial: true`. At most 8 summaries, each once.
 - `per_group` is how many rows each group returns, from 0 to 100. The default
   is 25. Use 0 to get the counts only.
 - `page` and `per_page` are refused. To page inside one group, filter on its

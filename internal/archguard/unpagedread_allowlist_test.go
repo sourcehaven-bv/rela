@@ -109,8 +109,8 @@ var unpagedReadAllowlist = map[string]unpagedRead{
 			"TKT-PSBGQLY pushes those shapes into the store"},
 	"internal/httpapi/list_pipeline.go#listPipeline.scanType": {1, requestPath,
 		"list Go path for requests planListPushdown declines and that name no ids, shared by _position, " +
-			"export, nav status, next action and the gantt scoped arm; TKT-5SXPBL1 pushes those shapes " +
-			"into the store"},
+			"export, nav status, next action, the gantt scoped arm, and grouped reads with a relation key " +
+			"or a sum, avg, min or max summary; TKT-5SXPBL1 pushes those shapes into the store"},
 	"internal/httpapi/listpushdown.go#listPlan.run": {1, bounded,
 		"list pushdown page: the plan's GraphQuery carries Limit = perPage and Offset (planListPushdown); " +
 			"the matcher cannot see a field set in another function"},
