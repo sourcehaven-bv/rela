@@ -61,6 +61,10 @@ func RegisterUI(name string, v UIValidator) {
 	})
 }
 
+// UIMessagePath puts the path of `ui.<name>:` before msg, a message
+// relative to that block, by the rule [RegisterUI] applies.
+func UIMessagePath(name, msg string) string { return dataentryconfig.UIMessagePath(name, msg) }
+
 // Source is what a [Config] reads. rela's parsed data-entry.yaml
 // implements it.
 type Source interface {
@@ -118,7 +122,8 @@ func (c *Config) Palette() *PaletteConfig {
 	return c.src.PaletteSection()
 }
 
-// UI is the raw `ui.<name>:` block; zero when the file has none.
+// UI is the raw `ui.<name>:` block when name is the UI this build links
+// (see [RegisterUI]), so the block passed its checks; zero otherwise.
 func (c *Config) UI(name string) UISection {
 	if c == nil || c.src == nil {
 		return UISection{}

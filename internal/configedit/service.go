@@ -113,9 +113,10 @@ type Deps struct {
 	Audit      audit.Audit
 	Triggers   TriggerChecker
 	// MigrateDataEntry rewrites data-entry.yaml's deprecated syntax in
-	// memory, as the server does when it loads the file. The Configure
-	// space edits the migrated form, and the first save writes it.
-	MigrateDataEntry func([]byte) ([]byte, error)
+	// memory, as the server does when it loads the file, and names the
+	// migrations it applied. The Configure space edits the migrated form,
+	// and the first save writes it.
+	MigrateDataEntry func([]byte) (migrated []byte, applied []string, err error)
 }
 
 // Service edits schema.yaml, data-entry.yaml and the flows.yaml triggers for
@@ -409,7 +410,10 @@ type current struct {
 	schema, dataEntry, flows, acl []byte
 	// dataEntryRead is data-entry.yaml as on disk; dataEntry is its
 	// migrated form, which every check and edit uses.
-	dataEntryRead                        []byte
+	dataEntryRead []byte
+	// dataEntryMigrations names the migrations that turned dataEntryRead
+	// into dataEntry.
+	dataEntryMigrations                  []string
 	schemaTree, dataEntryTree, flowsTree any
 	// flowsExists tells an absent flows.yaml from an empty one: a save
 	// creates the first and replaces the second.
@@ -453,7 +457,7 @@ func (s *Service) read() (*current, error) {
 	if c.dataEntryRead, err = s.deps.Files.ReadFile(string(DataEntryFile)); err != nil {
 		return nil, err
 	}
-	if c.dataEntry, err = s.deps.MigrateDataEntry(c.dataEntryRead); err != nil {
+	if c.dataEntry, c.dataEntryMigrations, err = s.deps.MigrateDataEntry(c.dataEntryRead); err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, DataEntryFile, err) //nolint:errorlint // one %w is the category
 	}
 	if c.acl, err = s.deps.Files.ReadFile(aclFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -783,6 +787,9 @@ func (s *Service) audit(ctx context.Context, cur *current, saved, p *prepared, o
 		if saved.migration != nil {
 			fmt.Fprintf(&b, "; migration %s", saved.migration.FileName)
 		}
+	}
+	if !bytes.Equal(cur.dataEntry, cur.dataEntryRead) {
+		fmt.Fprintf(&b, "; data-entry.yaml migrated: %s", strings.Join(cur.dataEntryMigrations, ", "))
 	}
 	if saved != nil && len(saved.changed) > 0 {
 		fmt.Fprintf(&b, "; changed paths: %s", strings.Join(saved.changed, ", "))

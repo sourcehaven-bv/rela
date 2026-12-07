@@ -192,7 +192,7 @@ type Config struct {
 	// UI maps a UI name to the `ui.<name>:` block that UI owns, such as
 	// `ui.deck:`. rela keeps each block raw and never serves it; see
 	// [UISection] and [RegisterUI].
-	UI map[string]UISection `yaml:"ui,omitempty" json:"-"`
+	UI UISections `yaml:"ui,omitempty" json:"-"`
 }
 
 // EntityViewConfig declares UX bindings for a metamodel entity type. An

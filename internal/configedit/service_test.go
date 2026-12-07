@@ -481,4 +481,4 @@ func TestNewService_RejectsNil(t *testing.T) {
 }
 
 // unmigrated is a MigrateDataEntry that has nothing to migrate.
-func unmigrated(b []byte) ([]byte, error) { return b, nil }
+func unmigrated(b []byte) (migrated []byte, applied []string, err error) { return b, nil, nil }

@@ -121,6 +121,33 @@ func TestOf_DecodeError(t *testing.T) {
 	}
 }
 
+// TestQuickEntryOf pins that the desktop hotkey reads quick_entry alone,
+// so a bad about block cannot take it away.
+func TestQuickEntryOf(t *testing.T) {
+	sec := func(doc string) uiconf.UISection {
+		var cfg dataentryconfig.Config
+		if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
+			t.Fatal(err)
+		}
+		return cfg.UI[UIName]
+	}
+	q, err := QuickEntryOf(sec("ui: {deck: {quick_entry: {form: f, shortcut: Alt+F2}, about: [bad]}}\n"))
+	if err != nil || q == nil || q.Shortcut != "Alt+F2" {
+		t.Fatalf("QuickEntryOf = %+v, %v", q, err)
+	}
+	if q, err := QuickEntryOf(sec("ui: {deck: {about: {}}}\n")); err != nil || q != nil {
+		t.Fatalf("no quick entry: %+v, %v", q, err)
+	}
+	if _, err := QuickEntryOf(sec("ui: {deck: {quick_entry: [a]}}\n")); err == nil ||
+		!strings.Contains(err.Error(), "ui.deck.quick_entry: ") {
+
+		t.Fatalf("bad quick entry: %v", err)
+	}
+	if _, err := QuickEntryOf(sec("ui: {deck: [a]}\n")); err == nil || !strings.Contains(err.Error(), "ui.deck: ") {
+		t.Fatalf("bad block: %v", err)
+	}
+}
+
 func TestServedLinks(t *testing.T) {
 	a := AboutConfig{Links: []AboutLink{
 		{Label: "Help", URL: "https://help.example.com/"},

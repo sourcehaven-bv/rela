@@ -606,7 +606,7 @@ func checkUnknownKeys(data []byte) []string {
 
 	var errs []string
 	for key := range raw {
-		if validTopLevelKeys[key] || movedTopLevelKeys[key] {
+		if validTopLevelKeys[key] || isMovedTopLevelKey(key) {
 			continue
 		}
 		// An underscore-prefixed key holds a YAML anchor and is not config.

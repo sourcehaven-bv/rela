@@ -6,8 +6,8 @@
 package uiconfig
 
 import (
+	"errors"
 	"fmt"
-	"strings"
 
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -43,41 +43,61 @@ func Of(cfg *uiconf.Config) (Config, error) {
 	if cfg == nil {
 		return Config{}, nil
 	}
-	return FromSection(cfg.UI(UIName))
-}
-
-// FromSection decodes sec, the `ui.deck:` block, as [Of] does.
-func FromSection(sec uiconf.UISection) (Config, error) {
-	out, err := decode(sec)
+	out, err := decode(cfg.UI(UIName))
 	if err != nil {
-		sep := "."
-		if strings.HasPrefix(err.Error(), ":") {
-			sep = ""
-		}
-		return Config{}, fmt.Errorf("ui.%s%s%w", UIName, sep, err)
+		return Config{}, errors.New(uiconf.UIMessagePath(UIName, err.Error()))
 	}
 	return out, nil
+}
+
+// QuickEntryOf decodes only `quick_entry:` of sec, the `ui.deck:` block,
+// so a bad `about:` cannot take the hotkey away. Nil: when it is not set.
+func QuickEntryOf(sec uiconf.UISection) (*QuickEntry, error) {
+	b, err := decodeBlock(sec)
+	if err != nil {
+		return nil, errors.New(uiconf.UIMessagePath(UIName, err.Error()))
+	}
+	q, err := decodeQuickEntry(b)
+	if err != nil {
+		return nil, errors.New(uiconf.UIMessagePath(UIName, err.Error()))
+	}
+	return q, nil
 }
 
 // decode decodes sec. An error names the key it is about, relative to
 // `ui.deck:`, or starts with ":" when it is about the block.
 func decode(sec uiconf.UISection) (Config, error) {
-	var out Config
-	var b block
-	if err := sec.Decode(&b); err != nil {
-		return Config{}, fmt.Errorf(": %w", err)
+	b, err := decodeBlock(sec)
+	if err != nil {
+		return Config{}, err
 	}
-	if !b.QuickEntry.IsZero() {
-		var q QuickEntry
-		if err := b.QuickEntry.Decode(&q); err != nil {
-			return Config{}, fmt.Errorf("quick_entry: %w", err)
-		}
-		out.QuickEntry = &q
+	var out Config
+	if out.QuickEntry, err = decodeQuickEntry(b); err != nil {
+		return Config{}, err
 	}
 	if err := b.About.Decode(&out.About); err != nil {
 		return Config{}, fmt.Errorf("about: %w", err)
 	}
 	return out, nil
+}
+
+func decodeBlock(sec uiconf.UISection) (block, error) {
+	var b block
+	if err := sec.Decode(&b); err != nil {
+		return block{}, fmt.Errorf(": %w", err)
+	}
+	return b, nil
+}
+
+func decodeQuickEntry(b block) (*QuickEntry, error) {
+	if b.QuickEntry.IsZero() {
+		return nil, nil //nolint:nilnil // an unset block has no quick entry
+	}
+	var q QuickEntry
+	if err := b.QuickEntry.Decode(&q); err != nil {
+		return nil, fmt.Errorf("quick_entry: %w", err)
+	}
+	return &q, nil
 }
 
 // validate is the [uiconf.UIValidator] of this package. Its messages are

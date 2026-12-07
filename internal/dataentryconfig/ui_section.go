@@ -95,9 +95,39 @@ var movedUIKeys = []struct{ path, to string }{
 	{"app.about", "ui.deck.about"},
 }
 
-// movedTopLevelKeys are the moved keys at the top level, which
-// [checkUnknownKeys] leaves to [checkMovedUIKeys].
-var movedTopLevelKeys = map[string]bool{"quick_entry": true}
+// isMovedTopLevelKey reports whether key is a moved key at the top level,
+// which [checkUnknownKeys] leaves to [checkMovedUIKeys].
+func isMovedTopLevelKey(key string) bool {
+	return slices.ContainsFunc(movedUIKeys, func(k struct{ path, to string }) bool { return k.path == key })
+}
+
+// UISections maps a UI name to its `ui.<name>:` block. A `ui:` that is not
+// a mapping decodes to nil, so validation can name it rather than fail the
+// whole file with a decode error.
+type UISections map[string]UISection
+
+// UnmarshalYAML decodes a mapping and ignores anything else.
+func (s *UISections) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.MappingNode {
+		*s = nil
+		return nil
+	}
+	var m map[string]UISection
+	if err := n.Decode(&m); err != nil {
+		return err
+	}
+	*s = m
+	return nil
+}
+
+// uiSectionFor is cfg's block for name when ui is the linked UI of that
+// name, and zero otherwise, so an unchecked block never reaches a reader.
+func uiSectionFor(ui *registeredUI, cfg *Config, name string) UISection {
+	if ui == nil || ui.name != name {
+		return UISection{}
+	}
+	return cfg.UI[name]
+}
 
 // validateUISections checks the `ui:` blocks against the UI this build
 // links, if any.
@@ -109,7 +139,14 @@ func validateUISections(data []byte, cfg *Config) []string {
 // validator on its own block. Blocks of other UIs are not checked. Nil ui:
 // accepted, meaning no UI is linked.
 func checkUISections(ui *registeredUI, data []byte, cfg *Config) []string {
-	errs := checkMovedUIKeys(data)
+	var raw map[string]any
+	if err := yaml.Unmarshal(data, &raw); err != nil {
+		return nil
+	}
+	errs := checkMovedUIKeys(raw)
+	if _, isMap := raw["ui"].(map[string]any); raw["ui"] != nil && !isMap {
+		errs = append(errs, "ui: must be a mapping")
+	}
 	for _, name := range slices.Sorted(maps.Keys(cfg.UI)) {
 		sec := cfg.UI[name]
 		switch {
@@ -127,31 +164,29 @@ func checkUISections(ui *registeredUI, data []byte, cfg *Config) []string {
 		return errs
 	}
 	for _, msg := range ui.validate(sec, cfg) {
-		errs = append(errs, prefixUIMessage(ui.name, msg))
+		errs = append(errs, UIMessagePath(ui.name, msg))
 	}
 	return errs
 }
 
-// prefixUIMessage puts the block's path before a message from the
-// validator of the UI called name.
-func prefixUIMessage(name, msg string) string {
+// UIMessagePath puts the path of `ui.<name>:` before msg, a message
+// relative to that block (see [UIValidator]).
+func UIMessagePath(name, msg string) string {
 	if strings.HasPrefix(msg, ":") {
 		return "ui." + name + msg
 	}
 	return "ui." + name + "." + msg
 }
 
-// checkMovedUIKeys refuses each key of [movedUIKeys] that is still set.
-func checkMovedUIKeys(data []byte) []string {
-	var raw map[string]any
-	if err := yaml.Unmarshal(data, &raw); err != nil {
-		return nil
-	}
+// checkMovedUIKeys refuses each key of [movedUIKeys] still set in raw,
+// the decoded file. The migration moves a key unless its new place is
+// set too, so one left over means the user must merge the two.
+func checkMovedUIKeys(raw map[string]any) []string {
 	var errs []string
 	for _, k := range movedUIKeys {
 		if hasPath(raw, k.path) {
-			errs = append(errs, fmt.Sprintf("%s: moved to %s; run 'rela migrate', or merge it there by hand "+
-				"when both are set", k.path, k.to))
+			errs = append(errs, fmt.Sprintf("%s: moved to %s, which is also set; merge the two into %s",
+				k.path, k.to, k.to))
 		}
 	}
 	return errs

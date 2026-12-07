@@ -517,11 +517,11 @@ func TestCheckDataEntry_QuickEntryShortcut(t *testing.T) {
 // data-entry.yaml through (TKT-HTMV6G1).
 func TestMigrateDataEntry(t *testing.T) {
 	t.Parallel()
-	out, err := projectsetup.MigrateDataEntry([]byte("quick_entry: {form: f}\n"))
-	if err != nil || !strings.Contains(string(out), "deck:") {
-		t.Fatalf("MigrateDataEntry = %q, %v", out, err)
+	out, applied, err := projectsetup.MigrateDataEntry([]byte("quick_entry: {form: f}\n"))
+	if err != nil || !strings.Contains(string(out), "deck:") || strings.Join(applied, ",") != "ui-sections-to-ui-deck" {
+		t.Fatalf("MigrateDataEntry = %q, %v, %v", out, applied, err)
 	}
-	if _, err := projectsetup.MigrateDataEntry([]byte("ui: {deck: {}}\n")); err != nil {
-		t.Fatalf("current layout: %v", err)
+	if _, applied, err := projectsetup.MigrateDataEntry([]byte("ui: {deck: {}}\n")); err != nil || applied != nil {
+		t.Fatalf("current layout: %v, %v", applied, err)
 	}
 }

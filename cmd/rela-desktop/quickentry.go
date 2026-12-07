@@ -170,15 +170,15 @@ func syncQuickEntry(d *Desktop) {
 // quickEntryAccel is the hotkey of the quick entry in sec, the project's
 // `ui.deck:` block, or "" when the project declares none.
 func quickEntryAccel(project string, sec uiconf.UISection) string {
-	ui, err := uiconfig.FromSection(sec)
+	q, err := uiconfig.QuickEntryOf(sec)
 	if err != nil {
-		slog.Warn("quick entry: reading ui.deck", "project", project, "error", err)
+		slog.Warn("quick entry: reading ui.deck.quick_entry", "project", project, "error", err)
 		return ""
 	}
-	if ui.QuickEntry == nil {
+	if q == nil {
 		return ""
 	}
-	return ui.QuickEntry.Accelerator()
+	return q.Accelerator()
 }
 
 // newQuickEntryHotkey wires the hotkey to the Wails runtime.

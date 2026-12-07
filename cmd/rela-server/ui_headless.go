@@ -3,8 +3,8 @@
 package main
 
 import (
-	// The checks of the data-entry.yaml keys only the web UI reads: without
-	// them a headless server refuses a valid file (TKT-YW5N8WQ).
+	// The checks of Deck's ui.deck block: without them a headless server
+	// accepts that block unchecked, with only a warning (TKT-YW5N8WQ).
 	_ "github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig"
 	"github.com/Sourcehaven-BV/rela/pkg/relaserver"
 )

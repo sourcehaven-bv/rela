@@ -6,6 +6,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func init() {
+	RegisterUI("test", func(UISection, *Config) []string { return nil })
+}
+
 func TestWrappers(t *testing.T) {
 	if !ValidAccountLink("https://example.org") || ValidAccountLink("javascript:alert(1)") {
 		t.Error("ValidAccountLink does not follow rela's rule")
@@ -22,7 +26,12 @@ func TestWrappers(t *testing.T) {
 	if err := ValidateThemeManifest(&ThemeManifest{}); err == nil {
 		t.Error("ValidateThemeManifest(empty) = nil, want an error")
 	}
-	RegisterUI("test", func(UISection, *Config) []string { return nil })
+	if got := UIMessagePath("test", ": bad"); got != "ui.test: bad" {
+		t.Errorf("UIMessagePath(block) = %q", got)
+	}
+	if got := UIMessagePath("test", "a: bad"); got != "ui.test.a: bad" {
+		t.Errorf("UIMessagePath(key) = %q", got)
+	}
 	func() {
 		defer func() {
 			if recover() == nil {
@@ -41,6 +50,8 @@ account:
 palette:
   primary: "#112233"
 ui:
+  test:
+    a: 1
   deck:
     quick_entry:
       form: new_todo
@@ -63,8 +74,11 @@ actions:
 	if cfg.App().Name != "Tracker" || cfg.Account() == nil || cfg.Palette() == nil {
 		t.Errorf("sections = %+v %+v %+v, want app, account and palette", cfg.App(), cfg.Account(), cfg.Palette())
 	}
-	if cfg.UI("deck").IsZero() {
-		t.Error("UI(deck) is empty, want the ui.deck block")
+	if cfg.UI("test").IsZero() {
+		t.Error("UI(test) is empty, want the block of the linked UI")
+	}
+	if !cfg.UI("deck").IsZero() {
+		t.Error("UI(deck) is set, but no UI named deck is linked")
 	}
 	if !cfg.UI("sail").IsZero() {
 		t.Error("UI(sail) is set, want zero")

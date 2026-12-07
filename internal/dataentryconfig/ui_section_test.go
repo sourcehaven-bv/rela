@@ -59,6 +59,8 @@ func TestCheckUISections(t *testing.T) {
 		{name: "too long", yaml: "ui: {" + strings.Repeat("a", 33) + ": {}}", want: []string{"ui: UI name"}},
 		{name: "longest", yaml: "ui: {" + strings.Repeat("a", 32) + ": {}}"},
 		{name: "block not a map", yaml: "ui: {sail: 3}", want: []string{"ui.sail: must be a mapping"}},
+		{name: "ui a list", yaml: "ui: [x]", want: []string{"ui: must be a mapping"}},
+		{name: "ui a scalar", yaml: "ui: deck", noUI: true, want: []string{"ui: must be a mapping"}},
 		{name: "own block not a map", yaml: "ui: {fake: [1]}", want: []string{"ui.fake: must be a mapping"}},
 		{name: "old quick entry", yaml: "quick_entry: {form: x}",
 			want: []string{"quick_entry: moved to ui.deck.quick_entry"}},
@@ -104,10 +106,13 @@ func TestValidateConfig_OldKeysNotUnknown(t *testing.T) {
 		t.Fatal("old keys accepted")
 	}
 	msg := err.Error()
+	if strings.Contains(msg, "rela migrate") {
+		t.Errorf("a conflict promises a fix the migration cannot make: %v", err)
+	}
 	if strings.Contains(msg, "unknown key") {
 		t.Errorf("a moved key is also reported as unknown: %v", err)
 	}
-	for _, want := range []string{"moved to ui.deck.quick_entry", "moved to ui.deck.about"} {
+	for _, want := range []string{"merge the two into ui.deck.quick_entry", "merge the two into ui.deck.about"} {
 		if !strings.Contains(msg, want) {
 			t.Errorf("error %v lacks %q", err, want)
 		}
@@ -149,9 +154,40 @@ func TestUncheckedUISections(t *testing.T) {
 	}
 }
 
+// TestValidateConfig_UINotAMap pins that a `ui:` that is not a mapping
+// decodes and is refused by name, not with a raw decode error.
+func TestValidateConfig_UINotAMap(t *testing.T) {
+	data, cfg := decodeUITestConfig(t, "ui: [x]\n")
+	err := ValidateConfig(data, cfg, testMetamodel())
+	if err == nil || !strings.Contains(err.Error(), "ui: must be a mapping") {
+		t.Fatalf("err = %v", err)
+	}
+}
+
+// TestUISectionFor pins that only the linked UI reads its block, so a
+// block no validator checked never reaches a reader.
+func TestUISectionFor(t *testing.T) {
+	_, cfg := decodeUITestConfig(t, "ui: {deck: {a: 1}, sail: {b: 2}}\n")
+	var seen *Config
+	deck := fakeUI(&seen)
+	deck.name = "deck"
+	if uiSectionFor(deck, cfg, "deck").IsZero() {
+		t.Error("the linked UI does not get its block")
+	}
+	if !uiSectionFor(deck, cfg, "sail").IsZero() {
+		t.Error("another UI's block reached a reader")
+	}
+	if !uiSectionFor(nil, cfg, "deck").IsZero() {
+		t.Error("a block reached a reader with no UI linked")
+	}
+	if !cfg.UISection("deck").IsZero() {
+		t.Error("UISection serves a block in a build with no UI linked")
+	}
+}
+
 func TestUISection_DecodeAndMarshal(t *testing.T) {
 	_, cfg := decodeUITestConfig(t, "ui: {deck: {form: f, shortcut: Cmd+Shift+K}}\n")
-	sec := cfg.UISection("deck")
+	sec := cfg.UI["deck"]
 	var got struct{ Form, Shortcut string }
 	if err := sec.Decode(&got); err != nil || got.Form != "f" || got.Shortcut != "Cmd+Shift+K" {
 		t.Fatalf("decode = %+v, %v", got, err)
@@ -160,7 +196,7 @@ func TestUISection_DecodeAndMarshal(t *testing.T) {
 	if err != nil || !strings.Contains(string(out), "form: f") {
 		t.Fatalf("marshal = %q, %v", out, err)
 	}
-	if !cfg.UISection("sail").IsZero() {
+	if !cfg.UI["sail"].IsZero() {
 		t.Fatal("an absent block is not IsZero")
 	}
 	if !(UISection{}).IsZero() {

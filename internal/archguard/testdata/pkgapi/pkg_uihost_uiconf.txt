@@ -20,6 +20,7 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig = github.com
 func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.RegisterUI(name string, v github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator)
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Source interface{AccountSection() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.AccountConfig; ActionKeys() map[string]string; AppSection() github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.AppConfig; FormEntityType(name string) (entityType string, ok bool); ListAssign(name string) (entityType string, hasAssign bool, ok bool); PaletteSection() *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig; UISection(name string) github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection}
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ThemeManifest = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ThemeManifest
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIMessagePath(name string, msg string) string
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator func(sec github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection, cfg *github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config) []string
 func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UnknownKeysIn(prefix string, m map[string]any, valid []string) []string

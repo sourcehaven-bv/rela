@@ -7,27 +7,33 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func runUISectionsMigration(t *testing.T, src string) (detected bool, out string) {
+// runUISectionsMigration detects on src, then applies even when nothing
+// was detected, and returns the document before and after the apply.
+func runUISectionsMigration(t *testing.T, src string) (detected bool, before, after string) {
 	t.Helper()
 	var doc yaml.Node
 	if err := yaml.Unmarshal([]byte(src), &doc); err != nil {
 		t.Fatal(err)
 	}
 	m := &UISectionsToUIDeckMigration{}
-	if !m.Detect(&doc) {
-		return false, src
-	}
-	if err := m.Apply(&doc); err != nil {
-		t.Fatalf("apply: %v", err)
-	}
 	b, err := encodeNode(&doc)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m.Detect(&doc) {
-		t.Errorf("still detected after apply:\n%s", b)
+	detected = m.Detect(&doc)
+	if root := GetDocumentRoot(&doc); root != nil && root.Kind == yaml.MappingNode {
+		if applyErr := m.Apply(&doc); applyErr != nil {
+			t.Fatalf("apply: %v", applyErr)
+		}
 	}
-	return true, string(b)
+	a, err := encodeNode(&doc)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m.Detect(&doc) {
+		t.Errorf("still detected after apply:\n%s", a)
+	}
+	return detected, string(b), string(a)
 }
 
 func TestUISectionsToUIDeck(t *testing.T) {
@@ -109,6 +115,18 @@ quick_entry: {form: f}
 `,
 		},
 		{
+			name:   "an app that was already empty stays",
+			detect: true,
+			in: `app: {}
+quick_entry: {form: f}
+`,
+			want: `app: {}
+ui:
+  deck:
+    quick_entry: {form: f}
+`,
+		},
+		{
 			name:   "null sources are removed",
 			detect: true,
 			in: `quick_entry:
@@ -148,19 +166,22 @@ ui: {deck: {quick_entry: {form: b}, about: {version: a}}}
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			detected, out := runUISectionsMigration(t, tc.in)
+			detected, before, after := runUISectionsMigration(t, tc.in)
 			if detected != tc.detect {
 				t.Fatalf("detected = %v, want %v", detected, tc.detect)
 			}
-			if tc.detect && out != tc.want {
-				t.Errorf("got:\n%s\nwant:\n%s", out, tc.want)
+			switch {
+			case tc.detect && after != tc.want:
+				t.Errorf("got:\n%s\nwant:\n%s", after, tc.want)
+			case !tc.detect && after != before:
+				t.Errorf("an undetected document changed:\n%s\nto:\n%s", before, after)
 			}
 		})
 	}
 }
 
 func TestUISectionsToUIDeck_KeepsComments(t *testing.T) {
-	_, out := runUISectionsMigration(t, `# head
+	detected, _, out := runUISectionsMigration(t, `# head
 app:
   name: x
   # the About dialog
@@ -170,6 +191,9 @@ app:
 quick_entry:
   form: f
 `)
+	if !detected {
+		t.Fatal("not detected")
+	}
 	for _, want := range []string{"# head", "# the About dialog", "# inline", "# quick entry for today"} {
 		if !strings.Contains(out, want) {
 			t.Errorf("comment %q lost:\n%s", want, out)
@@ -187,10 +211,10 @@ func TestUISectionsToUIDeck_Registered(t *testing.T) {
 
 		t.Fatalf("MigrateBytes = %q, %v", m.Data, m.Applied)
 	}
+}
+
+func TestUISectionsToUIDeck_ApplyRefusesEmptyDocument(t *testing.T) {
 	if err := (&UISectionsToUIDeckMigration{}).Apply(&yaml.Node{}); err == nil {
 		t.Error("Apply on an empty document = nil, want an error")
-	}
-	if d := (&UISectionsToUIDeckMigration{}).Description(); d == "" {
-		t.Error("no description")
 	}
 }

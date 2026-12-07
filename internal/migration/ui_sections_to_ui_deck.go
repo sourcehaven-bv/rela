@@ -15,7 +15,8 @@ func init() {
 // and `ui.deck.about` (TKT-HTMV6G1). It moves each key on its own and keeps
 // its comments. A key whose new place is set, or whose path to it is not a
 // mapping, is a conflict: it stays where it is and validation refuses it.
-// A null source is removed, and an `app:` left empty is removed.
+// A null source is removed, and an `app:` that moving `about:` leaves
+// empty is removed.
 type UISectionsToUIDeckMigration struct{}
 
 // Name implements [Migration].
@@ -49,16 +50,14 @@ func (m *UISectionsToUIDeckMigration) Apply(doc *yaml.Node) error {
 	}
 	for _, k := range movableUIKeys(root) {
 		parent := k.parent(root)
-		if isNullNode(k.value(root)) {
-			DeleteMapKey(parent, k.key)
-			continue
+		if !isNullNode(k.value(root)) {
+			deck := EnsureMapping(EnsureMapping(root, "quick_entry", "ui"), "", "deck")
+			deck.Content = append(deck.Content, GetMapKey(parent, k.key), k.value(root))
 		}
-		deck := EnsureMapping(EnsureMapping(root, "quick_entry", "ui"), "", "deck")
-		deck.Content = append(deck.Content, GetMapKey(parent, k.key), k.value(root))
 		DeleteMapKey(parent, k.key)
-	}
-	if app := GetMapValue(root, "app"); app != nil && app.Kind == yaml.MappingNode && len(app.Content) == 0 {
-		DeleteMapKey(root, "app")
+		if k.inApp && len(parent.Content) == 0 {
+			DeleteMapKey(root, "app")
+		}
 	}
 	return nil
 }
