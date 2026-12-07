@@ -43,7 +43,7 @@ func TestLowering_DeclinesRollupLeaf(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if _, ok := queryplan.LowerCondition(prog, meta, "task", "PERS-JV"); ok {
+			if _, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{Identity: "PERS-JV"}); ok {
 				t.Error("LowerCondition lowered a roll-up read")
 			}
 			if _, ok := queryplan.LowerScope(prog, meta, "task", "PERS-JV"); ok {

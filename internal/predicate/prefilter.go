@@ -3,6 +3,7 @@ package predicate
 import (
 	"cmp"
 	"slices"
+	"time"
 )
 
 // PrefilterSpec names the variables and host functions
@@ -32,6 +33,12 @@ type PrefilterSpec struct {
 	// a call whose argument is anything but a direct attribute of
 	// RecordVar is ignored.
 	ConstFuncs map[string]string
+
+	// DateFuncs lists the zero-argument host functions that return a date
+	// constant for one evaluation (today, now). [Program.ConditionTree]
+	// reads a comparison of a date attribute with one of them as a date
+	// leaf whose operand the caller binds. Optional.
+	DateFuncs map[string]bool
 }
 
 // ConstEqualities returns the attributes of the spec's RecordVar that the
@@ -296,6 +303,14 @@ type Comparison struct {
 	// whose Value is "true" or "false". Only [Program.ConditionTree]
 	// reports one.
 	Bool bool
+
+	// Date reports a comparison of a date attribute with a date operand:
+	// the instant Time for a literal, or a call to the zero-argument
+	// function Func from [PrefilterSpec.DateFuncs]. Value is empty. Only
+	// [Program.ConditionTree] reports one.
+	Date bool
+	Time time.Time
+	Func string
 }
 
 // TraversalTerm is one `related(...)` leaf of

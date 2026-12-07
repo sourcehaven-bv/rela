@@ -62,7 +62,7 @@ func TestLowerCondition_AgreesWithEvaluator(t *testing.T) {
 	ev := predicatefns.NewEvaluator(meta).LoweringSemantics()
 	for i := range 300 {
 		rng := rand.New(rand.NewPCG(uint64(i), 0x8B5))
-		src := genCondition(rng, 0)
+		src := genCondition(rng, diffLeaves, 0)
 		prog, err := ev.CompileWithCurrentUser("task", src)
 		if err != nil {
 			t.Fatalf("compile %q: %v", src, err)
@@ -77,7 +77,7 @@ func TestLowerCondition_AgreesWithEvaluator(t *testing.T) {
 				want = append(want, e.ID)
 			}
 		}
-		lowered, ok := queryplan.LowerCondition(prog, meta, "task", "")
+		lowered, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{})
 		if !ok {
 			t.Fatalf("%q did not lower", src)
 		}
@@ -88,20 +88,20 @@ func TestLowerCondition_AgreesWithEvaluator(t *testing.T) {
 	}
 }
 
-func genCondition(rng *rand.Rand, depth int) string {
+func genCondition(rng *rand.Rand, leaves []string, depth int) string {
 	n := rng.IntN(5)
 	if depth >= 3 {
 		n = 0
 	}
 	switch n {
 	case 0, 1:
-		return diffLeaves[rng.IntN(len(diffLeaves))]
+		return leaves[rng.IntN(len(leaves))]
 	case 2:
-		return "(" + genCondition(rng, depth+1) + " and " + genCondition(rng, depth+1) + ")"
+		return "(" + genCondition(rng, leaves, depth+1) + " and " + genCondition(rng, leaves, depth+1) + ")"
 	case 3:
-		return "(" + genCondition(rng, depth+1) + " or " + genCondition(rng, depth+1) + ")"
+		return "(" + genCondition(rng, leaves, depth+1) + " or " + genCondition(rng, leaves, depth+1) + ")"
 	default:
-		return "not (" + genCondition(rng, depth+1) + ")"
+		return "not (" + genCondition(rng, leaves, depth+1) + ")"
 	}
 }
 

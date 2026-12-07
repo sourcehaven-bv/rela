@@ -382,6 +382,35 @@ func TestAggregate_Buckets(t *testing.T) {
 	require.ErrorIs(t, err, records.ErrInvalid)
 }
 
+// TestAggregate_ByField pins that By keeps the values of a field apart, as a
+// grid with `row_field` totals each row.
+func TestAggregate_ByField(t *testing.T) {
+	s, _ := newService(t)
+	ctx := context.Background()
+	_, err := s.Append(ctx, "reading", []records.Input{
+		{Owner: "SITE-1", TS: t0, Fields: map[string]any{"kwh": "1", "ok": true}},
+		{Owner: "SITE-1", TS: t0.Add(time.Hour), Fields: map[string]any{"kwh": "2", "ok": true}},
+		{Owner: "SITE-1", TS: t0, Fields: map[string]any{"kwh": "4", "ok": false}},
+		{Owner: "SITE-1", TS: t0, Fields: map[string]any{"kwh": "8"}},
+	})
+	require.NoError(t, err)
+	pts, err := s.Aggregate(ctx, records.AggregateQuery{Type: "reading", Field: "kwh", By: "ok",
+		Owners: []string{"SITE-1"}})
+	require.NoError(t, err)
+	sums := map[string]string{}
+	for _, p := range pts {
+		k := "<none>"
+		if p.Key != nil {
+			k = *p.Key
+		}
+		sums[k] = p.Sum
+	}
+	require.Equal(t, map[string]string{"<none>": "8", "false": "4", "true": "3"}, sums)
+
+	_, err = s.Aggregate(ctx, records.AggregateQuery{Type: "reading", By: "nope"})
+	require.ErrorIs(t, err, records.ErrInvalid)
+}
+
 func TestBucketWeekStartsMonday(t *testing.T) {
 	sunday := time.Date(2026, 4, 5, 23, 0, 0, 0, time.UTC)
 	require.Equal(t, time.Date(2026, 3, 30, 0, 0, 0, 0, time.UTC), records.BucketWeek.Start(sunday))

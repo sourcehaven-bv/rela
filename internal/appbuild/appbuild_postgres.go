@@ -7,9 +7,12 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 
 	"github.com/Sourcehaven-BV/rela/internal/comments/pgcomments"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration/pgmigstate"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/pgschedstate"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -107,7 +110,18 @@ func openBackend(
 	}
 
 	titles := pgstore.SearchTitles(rankingTitles(base.meta))
-	st, searcher, err := pgstore.Open(ctx, pool, dsn, pgstore.WithSearchTitles(titles))
+	storeOpts := []pgstore.Option{pgstore.WithSearchTitles(titles)}
+	var sweep *pgstore.BlobSweep
+	if objCfg := base.cfg.ObjectStorage; objCfg != nil {
+		var objOpt pgstore.Option
+		objOpt, sweep, err = openObjectStorage(ctx, pool, *objCfg)
+		if err != nil {
+			_ = poolCloser.Close()
+			return nil, nil, backendOverrides{}, nil, err
+		}
+		storeOpts = append(storeOpts, objOpt)
+	}
+	st, searcher, err := pgstore.Open(ctx, pool, dsn, storeOpts...)
 	if err != nil {
 		_ = poolCloser.Close()
 		return nil, nil, backendOverrides{}, nil, err
@@ -128,9 +142,47 @@ func openBackend(
 		closeBackend(st, poolCloser)
 		return nil, nil, backendOverrides{}, nil, err
 	}
+	closer := poolCloser
+	if sweep != nil {
+		sweep.Start() //nolint:contextcheck // the sweep outlives this call; Close stops it.
+		closer = sweepCloser{sweep: sweep, next: poolCloser}
+	}
 	return st, searcher, backendOverrides{
 		commentStore:   commentStore,
 		migState:       migState,
 		schedulerState: schedState,
-	}, poolCloser, nil
+	}, closer, nil
+}
+
+// openObjectStorage connects to the bucket cfg names and returns the store
+// option that writes attachment bytes there, and the sweep that deletes the
+// objects no row names any more. The caller starts the sweep once the
+// backend is open.
+func openObjectStorage(
+	ctx context.Context, pool pgstore.DBTX, cfg s3cfg.Config,
+) (pgstore.Option, *pgstore.BlobSweep, error) {
+	objects, err := s3blob.New(ctx, cfg)
+	if err != nil {
+		return nil, nil, fmt.Errorf("object storage: %w", err)
+	}
+	maint, err := pgstore.NewBlobMaintenance(pool, objects)
+	if err != nil {
+		return nil, nil, err
+	}
+	sweep, err := pgstore.NewBlobSweep(maint, cfg.GCInterval, slog.Default())
+	if err != nil {
+		return nil, nil, err
+	}
+	return pgstore.WithBlobStore(objects), sweep, nil
+}
+
+// sweepCloser stops the object sweep before closing the pool it runs on.
+type sweepCloser struct {
+	sweep *pgstore.BlobSweep
+	next  io.Closer
+}
+
+func (c sweepCloser) Close() error {
+	c.sweep.Stop()
+	return c.next.Close()
 }

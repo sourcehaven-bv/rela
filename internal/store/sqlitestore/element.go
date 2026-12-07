@@ -43,7 +43,7 @@ const elementSetSQL = `element_hash = ?, element_fp0 = ?, element_fp1 = ?, eleme
 func refillEntityElement(
 	ctx context.Context, q querier, ref entity.Ref, typ, props, content string, c reconcile.Columns,
 ) error {
-	args := append(c.Args(), ref.ID, string(ref.Face), typ, props, content)
+	args := append(reconcile.ColumnArgs(c), ref.ID, string(ref.Face), typ, props, content)
 	if _, err := q.ExecContext(ctx, `UPDATE entities SET `+elementSetSQL+`
 		WHERE id = ? AND face = ? AND element_hash IS NULL
 		  AND type = ? AND properties = ? AND content = ?`, args...); err != nil {
@@ -56,7 +56,7 @@ func refillEntityElement(
 func refillRelationElement(
 	ctx context.Context, q querier, k entity.RelationKey, props, content string, c reconcile.Columns,
 ) error {
-	args := append(c.Args(), k.From, string(k.FromFace), k.Type, k.To, props, content)
+	args := append(reconcile.ColumnArgs(c), k.From, string(k.FromFace), k.Type, k.To, props, content)
 	if _, err := q.ExecContext(ctx, `UPDATE relations SET `+elementSetSQL+`
 		WHERE from_id = ? AND from_face = ? AND rel_type = ? AND to_id = ? AND element_hash IS NULL
 		  AND properties = ? AND content = ?`, args...); err != nil {
@@ -210,7 +210,7 @@ func writeRowElements(ctx context.Context, q querier, table string, pending []ro
 			continue
 		}
 		res, err := q.ExecContext(ctx, `UPDATE `+table+` SET `+elementSetSQL+`
-			WHERE rowid = ? AND element_hash IS NULL`, append(p.cols.Args(), p.rowid)...)
+			WHERE rowid = ? AND element_hash IS NULL`, append(reconcile.ColumnArgs(p.cols), p.rowid)...)
 		if err != nil {
 			return stored, err
 		}

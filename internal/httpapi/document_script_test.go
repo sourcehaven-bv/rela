@@ -244,7 +244,7 @@ func TestDocumentService_ScriptRender_NoDiskCacheWrite(t *testing.T) {
 	}
 
 	// After render, GetCached should return nil — nothing was written.
-	if result := s.GetCached(context.Background(), "REQ-001"); result != nil {
+	if result := s.GetCached(context.Background(), "REQ-001", "notes"); result != nil {
 		t.Errorf("expected no cache entry after script render, got %q", result.HTML)
 	}
 }

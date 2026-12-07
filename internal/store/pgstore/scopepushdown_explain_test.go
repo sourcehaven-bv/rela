@@ -114,7 +114,7 @@ relations:
 	def, _ := meta.GetEntityDef("ticket")
 	prog, err := predicatefns.NewEvaluator(meta).CompileWithCurrentUser("ticket", def.QueryScopes["open-rare"])
 	require.NoError(t, err)
-	lowered, ok := queryplan.LowerCondition(prog, meta, "ticket", "")
+	lowered, ok := queryplan.LowerCondition(prog, meta, "ticket", queryplan.Request{})
 	require.True(t, ok, "the scope must lower")
 	require.Len(t, lowered.Traversals, 1)
 	spec := lowered.Traversals[0].Spec

@@ -115,7 +115,7 @@ func classificationViewFor(
 		Entities: map[string][]string{}, Relations: map[string][]string{}, Ends: map[string][]classification.Ends{},
 	}
 	for _, t := range slices.Sorted(maps.Keys(shape.Entities)) {
-		if !req.ReadQuery(ctx, t).AllowAll {
+		if !slices.ContainsFunc(auditFaces(meta, t), req.ReadQuery(ctx, t).ReadsEveryRow) {
 			continue
 		}
 		// A role may read a type on some faces only, and field verdicts follow

@@ -68,6 +68,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
 	"github.com/Sourcehaven-BV/rela/internal/savehook"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/kvstate"
@@ -1773,6 +1774,16 @@ func resolveDatabaseURL(opts []Option, getenv func(string) string) string {
 	return getenv("RELA_DATABASE_URL")
 }
 
+// resolveObjectStorage reads the object storage configuration through
+// getenv. It returns nil when $RELA_S3_BUCKET is unset.
+func resolveObjectStorage(getenv func(string) string) (*s3cfg.Config, error) {
+	cfg, ok, err := s3cfg.FromEnv(getenv)
+	if err != nil || !ok {
+		return nil, err
+	}
+	return &cfg, nil
+}
+
 // loadACLPolicy reads `acl.yaml` from projectRoot and returns the
 // parsed [*acl.Policy], or (nil, nil) when the file is genuinely
 // missing (in which case the caller falls back to NopACL — no policy
@@ -2052,6 +2063,13 @@ type Config struct {
 	// FS/memory builds.
 	DatabaseURL string
 
+	// ObjectStorage, when set, sends new attachment bytes to an S3-compatible
+	// bucket instead of the attachments table. [Discover] fills it from
+	// $RELA_S3_* (see s3cfg.FromEnv); it carries credentials, so the same
+	// never-on-a-command-line rule as DatabaseURL applies. Consumed only by
+	// the postgres build; nil keeps bytes in the database.
+	ObjectStorage *s3cfg.Config
+
 	// projectConfig is the source operator-authored config is read from:
 	// schema.yaml and its includes, acl.yaml, and every file [Services.Config]
 	// serves. nil means the files under Paths.Root.
@@ -2164,11 +2182,16 @@ func DiscoverSharedBase(startDir string, scriptEngine *script.Engine, opts ...Op
 		return nil, fmt.Errorf("discover project: %w", err)
 	}
 	project.WarnIfLegacySchema(paths)
+	objects, err := resolveObjectStorage(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	return NewSharedBase(Config{
-		FS:           fs,
-		Paths:        paths,
-		ScriptEngine: scriptEngine,
-		Audit:        audit.Nop{},
+		FS:            fs,
+		Paths:         paths,
+		ScriptEngine:  scriptEngine,
+		Audit:         audit.Nop{},
+		ObjectStorage: objects,
 	}, opts...)
 }
 
@@ -2214,12 +2237,17 @@ func buildAt(
 	}
 
 	// coverage-ignore-end
+	objects, err := resolveObjectStorage(os.Getenv)
+	if err != nil {
+		return nil, err
+	}
 	return New(Config{
-		FS:           fs,
-		Paths:        paths,
-		ScriptEngine: scriptEngine,
-		Audit:        auditSink,
-		DatabaseURL:  resolveDatabaseURL(opts, os.Getenv),
+		FS:            fs,
+		Paths:         paths,
+		ScriptEngine:  scriptEngine,
+		Audit:         auditSink,
+		DatabaseURL:   resolveDatabaseURL(opts, os.Getenv),
+		ObjectStorage: objects,
 	}, opts...)
 }
 

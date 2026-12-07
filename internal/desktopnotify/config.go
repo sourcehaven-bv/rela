@@ -249,12 +249,12 @@ func (c *Config) compileCondition(entityType, source string) (condition, error) 
 // naming current_user does not compile here. compileCondition refuses
 // related(), so no traversal reaches either lowering.
 func (c *Config) lower(prog *predicate.Program, entityType string) ([]store.PropPredicate, *store.Cond, bool) {
-	low, exact := queryplan.LowerCondition(prog, c.meta, entityType, "")
+	low, exact := queryplan.LowerCondition(prog, c.meta, entityType, queryplan.Request{})
 	if exact && len(low.Traversals) > 0 {
 		exact = false
 	}
 	if !exact {
-		low = queryplan.ConditionSuperset(prog, c.meta, entityType, "")
+		low = queryplan.ConditionSuperset(prog, c.meta, entityType, queryplan.Request{})
 	}
 	var where *store.Cond
 	if low.Where != nil {

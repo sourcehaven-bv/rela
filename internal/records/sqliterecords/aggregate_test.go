@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/records/recordstest"
+	"github.com/Sourcehaven-BV/rela/internal/records/sqliterecords"
 	"github.com/Sourcehaven-BV/rela/internal/records/sqlrecords"
 	"github.com/Sourcehaven-BV/rela/internal/sqlexec"
 	"github.com/Sourcehaven-BV/rela/internal/sqlexec/sqliteexec"
@@ -39,7 +40,7 @@ func TestAggregateQueryBudget(t *testing.T) {
 	h, err := sqliteexec.New(db.DB())
 	require.NoError(t, err)
 	cdb := &countingDB{DB: h}
-	s, err := sqlrecords.New(cdb, "test")
+	s, err := sqlrecords.New(cdb, "test", sqliterecords.FieldKey)
 	require.NoError(t, err)
 
 	var rows []records.Record
@@ -74,7 +75,7 @@ func TestOwnerSetQueryBudget(t *testing.T) {
 	h, err := sqliteexec.New(db.DB())
 	require.NoError(t, err)
 	cdb := &countingDB{DB: h}
-	s, err := sqlrecords.New(cdb, "test")
+	s, err := sqlrecords.New(cdb, "test", sqliterecords.FieldKey)
 	require.NoError(t, err)
 
 	var rows []records.Record

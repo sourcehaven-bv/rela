@@ -46,13 +46,16 @@ const (
 	liveWindow         = 500 * time.Millisecond // round clock: changes within one tick share a round
 	liveReplayTimeout  = 5 * time.Second
 	liveParallel       = 4                // replays in flight at once, rounds and PUT baselines together
+	liveWatchParallel  = 4                // Host.Watch loopback reads in flight at once, across every watch
 	liveRoundCap       = 256              // replays per round; the rest fall back to refetch
 	liveRoundBudget    = 10 * time.Second // no replay starts later in a round; the rest fall back
 	liveMaxPerConn     = 16
 	liveMaxPerIdentity = 64
-	// liveMaxGanttPerConn and liveMaxGanttPerIdentity bound gantt
-	// subscriptions, whose replay loads every row of the gantt's types
-	// rather than one page.
+	// liveMaxGanttPerConn and liveMaxGanttPerIdentity bound diagram
+	// subscriptions (gantts and heavy route shapes: sankeys, documents,
+	// dashboards, grouped searches), whose replay loads every row of their
+	// types rather than one page. All share the caps and the code
+	// too_many_gantts.
 	liveMaxGanttPerConn     = 2
 	liveMaxGanttPerIdentity = 4
 	liveMaxBody             = 16 << 10
@@ -69,6 +72,11 @@ type liveHub struct {
 	meta   func() *metamodel.Metamodel
 	window time.Duration // liveWindow; tests shorten it before start
 	slots  chan struct{} // cap liveParallel: one per replay in flight
+	// watchRounds bounds the loopback reads of Host.Watch rounds in flight
+	// across every watch ([watchSlotsKey]): those reads are neither shared
+	// between watches nor paced by the transport, so many watches of the one
+	// anonymous identity would otherwise turn one write into that many reads.
+	watchRounds chan struct{}
 
 	noReplay sync.Once // logs a round that finds no replay handler, once
 
@@ -147,7 +155,9 @@ type liveHub struct {
 func newLiveHub(meta func() *metamodel.Metamodel) *liveHub {
 	return &liveHub{
 		meta: meta, window: liveWindow, slots: make(chan struct{}, liveParallel),
-		conns: make(map[string]*liveConn), byFP: make(map[string]map[*liveConn]struct{}), kick: make(chan struct{}, 1),
+		watchRounds: make(chan struct{}, liveWatchParallel),
+		conns:       make(map[string]*liveConn), byFP: make(map[string]map[*liveConn]struct{}),
+		kick:         make(chan struct{}, 1),
 		reconfigured: make(chan struct{}, 1), presence: presence.New(), now: time.Now,
 		inboxGrid: LiveInboxGrid, roundCap: liveRoundCap, roundBudget: liveRoundBudget,
 	}
@@ -377,16 +387,17 @@ func liveTargets(req liveSubscriptionRequest, meta *metamodel.Metamodel) (map[st
 		if err != nil {
 			return nil, &liveTargetError{"invalid_mode", err.Error(), at + ".mode"}
 		}
-		if lp.shape == liveGantt {
+		heavy := lp.shape == liveGantt || lp.heavy
+		if heavy {
 			gantts++
 			if gantts > liveMaxGanttPerConn {
 				return nil, &liveTargetError{"too_many_gantts",
-					fmt.Sprintf("At most %d gantt subscriptions per stream", liveMaxGanttPerConn), at + ".path"}
+					fmt.Sprintf("At most %d diagram subscriptions per stream", liveMaxGanttPerConn), at + ".path"}
 			}
 		}
 		next[s.Key] = liveTarget{
 			url: lp.String(), presenceID: lp.presenceID(), channel: lp.isChannel(), inbox: lp.isInbox(),
-			busy: lp.busyType(), delta: delta, gantt: lp.shape == liveGantt,
+			busy: lp.busyType(), delta: delta, gantt: heavy,
 		}
 	}
 	return next, nil
@@ -442,7 +453,7 @@ func (h *liveHub) handlePut(w http.ResponseWriter, r *http.Request) {
 		return
 	case liveCapGantts:
 		writeV1Error(w, r, http.StatusTooManyRequests, "too_many_gantts",
-			fmt.Sprintf("At most %d gantt subscriptions across your streams", liveMaxGanttPerIdentity), "subscriptions")
+			fmt.Sprintf("At most %d diagram subscriptions across your streams", liveMaxGanttPerIdentity), "subscriptions")
 		return
 	}
 

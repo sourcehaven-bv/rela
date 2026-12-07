@@ -520,6 +520,10 @@ type ListMeta struct {
 	// GroupsTruncated says more groups matched than a grouped read returns;
 	// Total then leaves out the rows of the groups it does not return.
 	GroupsTruncated bool `json:"groups_truncated,omitempty"`
+	// GroupsPartial says that the group property of a grouped search count
+	// was hidden from the principal on some rows. Those rows count in Total
+	// but in no group.
+	GroupsPartial bool `json:"groups_partial,omitempty"`
 }
 
 // ListGroup is one group of a grouped list read. Key maps each `group_by`
@@ -1756,7 +1760,15 @@ type ConflictResolveRequest struct {
 
 // DocumentResponse contains the rendered document content.
 type DocumentResponse struct {
-	HTML      string   `json:"html"`
+	// HTML is the rendered document. It is empty when the request asked for
+	// `format=markdown`. It is not sanitized: a client sanitizes what it
+	// renders.
+	HTML string `json:"html"`
+	// Markdown is the composed document as Markdown, set only when the
+	// request asked for `format=markdown`. Its links are as the renderer
+	// wrote them; `return_to` is not applied. Like HTML it is not sanitized
+	// and may hold raw HTML. An empty Markdown leaves the key out.
+	Markdown  string   `json:"markdown,omitempty"`
 	Cached    bool     `json:"cached"`
 	EntityIDs []string `json:"entity_ids"` // IDs of entities involved in this document (for SSE filtering)
 }

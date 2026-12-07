@@ -1,0 +1,31 @@
+package github.com/Sourcehaven-BV/rela/pkg/reconcile
+
+type github.com/Sourcehaven-BV/rela/pkg/reconcile.Columns struct{Hash string; Limbs [4]int64}
+type github.com/Sourcehaven-BV/rela/pkg/reconcile.Element struct{Kind github.com/Sourcehaven-BV/rela/pkg/reconcile.Kind; Address string; Hash github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest}
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Element).Columns() github.com/Sourcehaven-BV/rela/pkg/reconcile.Columns
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Element).Fingerprint() github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint
+func github.com/Sourcehaven-BV/rela/pkg/reconcile.EntityAddress(typeName string, id string, face string) string
+type github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint struct{Hi uint64; Lo uint64}
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).Add(g github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint) github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).Limbs() [4]uint32
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).MarshalText() ([]byte, error)
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).String() string
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).Sub(g github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint) github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint
+	func (*github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint).UnmarshalText(b []byte) error
+func github.com/Sourcehaven-BV/rela/pkg/reconcile.FingerprintFromLimbSums(sums [4]uint64) github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint
+type github.com/Sourcehaven-BV/rela/pkg/reconcile.Kind byte
+const github.com/Sourcehaven-BV/rela/pkg/reconcile.KindEntity github.com/Sourcehaven-BV/rela/pkg/reconcile.Kind
+const github.com/Sourcehaven-BV/rela/pkg/reconcile.KindRelation github.com/Sourcehaven-BV/rela/pkg/reconcile.Kind
+func github.com/Sourcehaven-BV/rela/pkg/reconcile.ParseFingerprint(s string) (github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint, error)
+func github.com/Sourcehaven-BV/rela/pkg/reconcile.ParseKind(b byte) (github.com/Sourcehaven-BV/rela/pkg/reconcile.Kind, error)
+type github.com/Sourcehaven-BV/rela/pkg/reconcile.Range struct{Count uint64; Sum github.com/Sourcehaven-BV/rela/pkg/reconcile.Fingerprint}
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Range).Add(e github.com/Sourcehaven-BV/rela/pkg/reconcile.Element) github.com/Sourcehaven-BV/rela/pkg/reconcile.Range
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Range).Merge(o github.com/Sourcehaven-BV/rela/pkg/reconcile.Range) github.com/Sourcehaven-BV/rela/pkg/reconcile.Range
+	func (github.com/Sourcehaven-BV/rela/pkg/reconcile.Range).Remove(e github.com/Sourcehaven-BV/rela/pkg/reconcile.Element) github.com/Sourcehaven-BV/rela/pkg/reconcile.Range
+
+// Reached named types
+
+type github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest [32]byte
+	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).MarshalText() ([]byte, error)
+	func (github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).String() string
+	func (*github.com/Sourcehaven-BV/rela/pkg/viewhash.Digest).UnmarshalText(b []byte) error

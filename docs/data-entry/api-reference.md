@@ -17,6 +17,8 @@ plural, so the type `task` lives at `/api/v1/tasks`.
 | `DELETE /api/v1/{plural}/{id}` | Delete an entity (answers 204) |
 | `GET /api/v1/_search?q=...` | Full-text and structured search across types |
 | `GET /api/v1/_schema` | The schema as JSON |
+| `GET /api/v1/_analyze` | The validation report, as far as you may read it |
+| `GET /api/v1/_documents/{name}[/{id}]` | A rendered document; `format=markdown` answers its Markdown |
 | `GET /api/v1/_openapi.json` | An OpenAPI description of the project's API |
 | `GET /api/v1/_me` | Who the server thinks you are |
 | `GET /api/v1/_events` | Server-sent events for live changes |
@@ -271,6 +273,28 @@ GET /api/v1/_search?q=type:ticket,feature sort:modified:desc&limit=8
 
 The editor's `@` mention menu uses this form to list recently modified entities.
 
+### Counting hits by group
+
+`group_by=<property>` adds a count of the hits per value of one property to
+`meta.groups`, as a dashboard breakdown draws it. It counts every hit, not
+only the served page, so pair it with `limit=1` when only the counts matter.
+Each group has a `key` (`{"<property>": value}`, null for hits without a
+value) and a `total`. An enum groups in its declared order when every hit is
+of one type; otherwise the group with the most hits comes first. Hits without
+a value come last.
+
+A structured query over a stored text-like property you may read on every
+hit, with at most 200 values per type, is counted in the store. A free text
+search counts the hits within its relevance cap, as `meta.total` does. Any
+other query counts at most 20,000 hits and answers `422 group_too_large`
+above that. A property no type declares is a `400 invalid_group`. A hit whose value is hidden from you by
+`visible:` counts in `meta.total` but in no group, and `meta.groups_partial`
+is true.
+
+```text
+GET /api/v1/_search?q=type:ticket&limit=1&group_by=status
+```
+
 ## Grouped list reads (`group_by`)
 
 `GET /api/v1/{plural}?group_by=status,priority&per_group=30` reads a board in
@@ -325,6 +349,26 @@ permission. Under `as_of` every `_actions` verb is
 | 501 | `as_of_backend_unsupported` | The backend keeps no version history. |
 
 The guide `docs/point-in-time-reads.md` covers the behaviour in full.
+
+## Analysis (`_analyze`)
+
+`GET /api/v1/_analyze` runs the validation checks over every entity you may
+read. A run is kept per reader and per state of the project, so a repeated
+read is fast, and requests from one reader that arrive at once share one
+run. A change is reflected once the server has seen it, and at the latest
+after one minute; a config reload or a restart with a new ACL policy starts
+a new run. A read of a past
+instant (`as_of`) always runs. A run is never shared between readers,
+because its issues show only what that reader may read.
+
+## Documents as Markdown
+
+`GET /api/v1/_documents/{name}` and `GET /api/v1/_documents/{name}/{id}`
+answer the rendered HTML in `html`. With `format=markdown`, `markdown` is set
+and `html` is empty: the Markdown the renderer composed, before it
+became HTML. Its links are as the renderer wrote them; `return_to` applies to
+HTML only. Any other `format` is a `400 invalid_format`. Neither form is
+sanitized: the Markdown may hold raw HTML, so sanitize what you render.
 
 ## Relation context on collection reads
 
@@ -830,7 +874,20 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   gantt subscriptions and an identity at most 4 (all anonymous callers
   together count as one identity), because a gantt replay
   loads every row of its types. An unknown gantt name replays to the
-  route's 404. Any other path or query parameter
+  route's 404. These read routes are accepted too, with the query keys
+  their GET takes: the sidebar badges and generated entries
+  (`/api/v1/_nav_status`, `/api/v1/_nav_items`, query `space`), your
+  account (`/api/v1/_me`), flows (`/api/v1/_flows`, `/_flows/tasks`,
+  `/_flows/runs`, `/_flows/runs/{id}`), a dashboard and its cards
+  (`/api/v1/_dashboard`, `/_dashboard/card`), search (`/api/v1/_search`), a
+  sankey (`/api/v1/_sankeys/{name}`) and a document
+  (`/api/v1/_documents/{name}[/{id}]`, no `refresh`). The sidebar badges,
+  dashboards, cards, sankeys, documents and a search with `group_by` count
+  against the gantt limits above, because their replays may read every row
+  of a type. A write to the entity graph, a lease change or a reload
+  replays them. A `command:` document over an entity is served from its
+  render cache, so it may frame only when that entity changes; records,
+  comments, piles and git status are not live paths. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime

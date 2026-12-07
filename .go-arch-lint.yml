@@ -248,12 +248,18 @@ components:
   markdown:         { in: internal/markdown }
   canonical:        { in: internal/canonical }
   reconcile:        { in: internal/reconcile }
+  # The public reconciliation protocol: a peer outside this module (the mail
+  # bridge, RES-WDDSZRT) must hash and fingerprint rows exactly as rela does.
+  # Leaves over plain values; the entity-typed wrappers stay internal.
+  mdformat:         { in: pkg/mdformat }
+  viewhash:         { in: pkg/viewhash }
+  reconcilePub:     { in: pkg/reconcile }
   reconclient:      { in: internal/reconclient }
   reconclientHTTP:  { in: internal/reconclient/httpremote }
   # The wire format of POST /api/v1/_reconcile, shared by the handler in
   # httpapi and the client. A leaf with no deps entry, so a client needs
   # only the reconcile protocol and not the data-entry API contract.
-  reconwire:        { in: internal/reconwire }
+  reconwire:        { in: pkg/reconwire }
   frontmatter:      { in: internal/frontmatter }
   filter:           { in: internal/filter }
   queryplan:        { in: internal/queryplan }
@@ -306,6 +312,11 @@ components:
   graphquerynaive:  { in: internal/store/graphquerynaive }
   elementnaive:     { in: internal/store/elementnaive }
   pgstore:          { in: internal/store/pgstore }
+  # Object storage for attachment bytes: s3blob owns the S3 client, s3cfg its
+  # configuration, split so a build without object storage can carry the
+  # configuration without linking the client.
+  s3blob:           { in: internal/s3blob }
+  s3cfg:            { in: internal/s3blob/s3cfg }
   sqlitestore:      { in: internal/store/sqlitestore }
   # Owns the SQLite database FILE — opening, PRAGMAs, the single-writer lock,
   # the schema ladder. Deliberately NOT under internal/store: a rela database
@@ -471,6 +482,9 @@ vendors:
   color:       { in: github.com/fatih/color }
   fsnotify:    { in: github.com/fsnotify/fsnotify }
   pgx:         { in: github.com/jackc/pgx/** }
+  # The S3 client. Granted ONLY to s3blob, which the postgres-tagged files
+  # import, so the default and sqlite builds cannot link it.
+  minio:       { in: github.com/minio/minio-go/** }
   # modernc.org/sqlite: the pure-Go (no cgo) SQLite driver. Granted ONLY to
   # sqlitedb, which opens the database and registers the driver, so the default
   # and postgres builds cannot link it — the same isolation rule pgx and bleve
@@ -669,6 +683,10 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # s3cfg, s3blob: object storage for attachment bytes (s3blob only
+      # from postgres-tagged files).
+      - s3blob
+      - s3cfg
       # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
       - dataentryuiconfig
       - acl
@@ -1091,6 +1109,10 @@ deps:
   # any tag, so both backends' deps must be allow-listed here.
   appbuild:
     mayDependOn:
+      # s3cfg, s3blob: object storage for attachment bytes (s3blob only
+      # from postgres-tagged files).
+      - s3blob
+      - s3cfg
       # flows.yaml `hooks:`, wired into the entitymanager (RES-CMIRNKV).
       - savehook
       # The flow runtime and its run store backends (TKT-9IT3LN8).
@@ -1315,6 +1337,10 @@ deps:
       # pgstore: `tenant create` migrates a new tenant's schema before it
       # marks the tenant active (TKT-HF5KE12).
       - pgstore
+      # s3blob, s3cfg: `tenant erase` deletes the tenant's attachment
+      # objects before it drops the schema (postgres-tagged files only).
+      - s3blob
+      - s3cfg
     canUse:
       - pgx
   # tenanthost is the front handler of a multi-tenant rela-server
@@ -2126,18 +2152,29 @@ deps:
   markdown:
     mayDependOn:
       - frontmatter
+      - mdformat
     canUse:
       - goldmark
+  mdformat:
+    canUse:
+      - goldmark
+  viewhash:
+    mayDependOn:
+      - mdformat
+  reconcilePub:
+    mayDependOn:
+      - viewhash
   canonical:
     mayDependOn:
       - entity
-      - markdown
+      - viewhash
   # The reconciliation element and its additive fingerprints (FEAT-CMVZQFI).
   # A leaf: no store, no HTTP, so every backend and the sync client can use it.
   reconcile:
     mayDependOn:
       - entity
       - canonical
+      - reconcilePub
   # The reconcile client (TKT-0Y566OJ): compares the local gated element
   # read with a remote's answers. Transport-free; the HTTP remote is its own
   # component so the algorithm can run over any Remote.
@@ -2610,6 +2647,11 @@ deps:
       - graphquerynaive
       - reconcile
       - store
+  s3blob:
+    mayDependOn:
+      - s3cfg
+    canUse:
+      - minio
   pgstore:
     mayDependOn:
       - mentions

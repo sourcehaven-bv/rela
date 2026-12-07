@@ -1017,6 +1017,10 @@ jobs:
           echo "default build must not link pgx:"
           forbid 'jackc/pgx' ./cmd/rela-server
           forbid 'jackc/pgx' ./cmd/rela
+          echo "only the postgres build links the S3 client:"
+          forbid 'minio/minio-go' ./cmd/rela-server
+          forbid 'minio/minio-go' ./cmd/rela
+          forbid 'minio/minio-go' -tags sqlite ./cmd/rela
           echo "postgres build must not link bleve:"
           forbid 'blevesearch/bleve' -tags postgres ./cmd/rela-server
           forbid 'blevesearch/bleve' -tags postgres ./cmd/rela

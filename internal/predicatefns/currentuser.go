@@ -219,6 +219,7 @@ func CurrentUserPrefilterSpec() predicate.PrefilterSpec {
 			FuncIsCurrentUser:  FieldCurrentUserID,
 			FuncHasCurrentUser: FieldCurrentUserID,
 		},
+		DateFuncs: map[string]bool{FuncToday: true, FuncNow: true},
 	}
 }
 
