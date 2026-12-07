@@ -137,18 +137,59 @@ func TestListGroups_RefusesInvalidParameters(t *testing.T) {
 // memstore has no grouped read, so its fallback is one full GraphQuery; the
 // sqlite twin pins the native read and that it does not grow with the store.
 func TestQueryBudget_GroupedListIsOneRead(t *testing.T) {
-	assertGroupedBudget(t, func() store.Store { return memstore.New() }, "GraphQuery", false)
+	assertGroupedBudget(t, func() store.Store { return memstore.New() }, "GraphQuery", false, groupedQuery)
 }
 
-// assertGroupedBudget runs a grouped list over a fresh store from newStore
+// A count summary is answered from the group totals, so it costs what the
+// grouped read without it costs.
+func TestQueryBudget_GroupedCountSummaryIsOneRead(t *testing.T) {
+	assertGroupedBudget(t, func() store.Store { return memstore.New() }, "GraphQuery", false,
+		groupedQuery+"&summary=count")
+}
+
+// The Go-path grouped reads (a sum summary, a relation key) read every row
+// of the list, which is accepted debt (TKT-5SXPBL1), but their store calls
+// stay constant: no per-row lookups at 10 or 50 tickets.
+func TestQueryBudget_GroupedGoPathCallsAreConstant(t *testing.T) {
+	meta := budgetMeta()
+	tk := meta.Entities["ticket"]
+	tk.Properties["points"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeInteger}
+	tk.PropertyOrder = append(tk.PropertyOrder, "points")
+	meta.Entities["ticket"] = tk
+	one := 1
+	rel := meta.Relations["assigned-to"]
+	rel.MaxOutgoing = &one
+	meta.Relations["assigned-to"] = rel
+	for _, q := range []string{
+		"group_by=status&per_group=5&summary=count,sum:points,max:points",
+		"group_by=assigned-to&per_group=5",
+	} {
+		t.Run(q, func(t *testing.T) {
+			calls := func(n int) map[string]int {
+				app, counting, d, ctx := newBudgetAppPadded(t, n, 0, memstore.New(), meta)
+				counting.Reset()
+				resp, rec := listEntitiesAs(ctx, t, app, d, "ticket", "tickets", q)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.NotEmpty(t, resp.Meta.Groups)
+				return counting.Calls()
+			}
+			require.Equal(t, calls(10), calls(50))
+		})
+	}
+}
+
+// groupedQuery is the grouped list read the budget tests run.
+const groupedQuery = "group_by=status&per_group=5"
+
+// assertGroupedBudget runs the grouped list query over a fresh store from newStore
 // and checks the read count, that read is the one call named read, and,
 // when scaleFree, that rows read do not grow with unrelated rows.
-func assertGroupedBudget(t *testing.T, newStore func() store.Store, read string, scaleFree bool) {
+func assertGroupedBudget(t *testing.T, newStore func() store.Store, read string, scaleFree bool, query string) {
 	t.Helper()
 	run := func(n, pad int) *storetest.Counting {
 		app, counting, d, ctx := newBudgetAppPadded(t, n, pad, newStore(), budgetMeta())
 		counting.Reset()
-		resp, rec := listEntitiesAs(ctx, t, app, d, "ticket", "tickets", "group_by=status&per_group=5")
+		resp, rec := listEntitiesAs(ctx, t, app, d, "ticket", "tickets", query)
 		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 		require.NotEmpty(t, resp.Meta.Groups)
 		require.Equal(t, 1, counting.Calls()[read], counting.String())
@@ -184,8 +225,8 @@ func TestGroupSpecFor_CapsRowsPerRead(t *testing.T) {
 				map[string][]string{"group_by": {"status"}, "per_group": {tc.perGroup}})
 			require.NoError(t, err)
 			require.True(t, grouped)
-			require.Equal(t, tc.maxGroups, spec.MaxGroups)
-			require.LessOrEqual(t, spec.PerGroup*spec.MaxGroups, groupedRowBudget)
+			require.Equal(t, tc.maxGroups, spec.spec.MaxGroups)
+			require.LessOrEqual(t, spec.spec.PerGroup*spec.spec.MaxGroups, groupedRowBudget)
 		})
 	}
 }

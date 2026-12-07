@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"slices"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -34,6 +35,8 @@ type UpdateCmd struct {
 	BodyFile  string   `name:"body-file" short:"B" help:"Read body content from file (use - for stdin)."`
 	ClearBody bool     `name:"clear-body" help:"Remove the entity's markdown body."`
 	Strict    bool     `help:"Exit with status 1 if soft validation warnings are surfaced."`
+	Rows      string   `help:"Row ops for rows properties as JSON: {\"prop\":[{\"op\":\"update\",\"key\":\"k\",\"values\":{...}}]}."`
+	RowsFile  string   `name:"rows-file" help:"Read the --rows JSON from a file (use - for stdin)."`
 }
 
 // Run dispatches `rela update <id>`.
@@ -70,6 +73,14 @@ func (c *UpdateCmd) Run(ctx context.Context, svc *writeServices) error {
 		return errors.New("--clear-body cannot be combined with -b/--body or -B/--body-file")
 	}
 
+	if c.Rows != "" || c.RowsFile != "" {
+		rows, err := c.rowOps(patch)
+		if err != nil {
+			return err
+		}
+		patch.Rows = rows
+	}
+
 	bodyContent, err := c.getBodyContent()
 	if err != nil {
 		return err
@@ -102,6 +113,9 @@ func (c *UpdateCmd) Run(ctx context.Context, svc *writeServices) error {
 	if err != nil {
 		if errors.Is(err, entitymanager.ErrEntityNotFound) {
 			return &entityNotFoundError{ID: c.ID}
+		}
+		if errors.Is(err, entitymanager.ErrRowOp) {
+			return fmt.Errorf("--rows: %w; nothing was written", err)
 		}
 		return err
 	}
@@ -146,4 +160,40 @@ func (c *UpdateCmd) getBodyContent() (string, error) {
 		return strings.TrimSpace(string(content)), nil
 	}
 	return "", nil
+}
+
+// rowOps reads --rows or --rows-file. A property named by both the row ops
+// and -P/-U is refused here too, before any read, so the message names the
+// flags; the manager enforces the same rule for every surface.
+// --rows-file - may not share stdin with --body-file -.
+func (c *UpdateCmd) rowOps(patch entity.Patch) (map[string][]entity.RowOp, error) {
+	if c.Rows != "" && c.RowsFile != "" {
+		return nil, errors.New("cannot specify both --rows and --rows-file")
+	}
+	if c.RowsFile == "-" && c.BodyFile == "-" {
+		return nil, errors.New("--rows-file - and --body-file - cannot both read stdin")
+	}
+	data := []byte(c.Rows)
+	switch {
+	case c.RowsFile == "-":
+		var err error
+		if data, err = io.ReadAll(os.Stdin); err != nil {
+			return nil, fmt.Errorf("read rows from stdin: %w", err)
+		}
+	case c.RowsFile != "":
+		var err error
+		if data, err = os.ReadFile(c.RowsFile); err != nil {
+			return nil, fmt.Errorf("read rows file: %w", err)
+		}
+	}
+	rows, err := entity.DecodeRowOpsJSON(data)
+	if err != nil {
+		return nil, fmt.Errorf("--rows: %w", err)
+	}
+	for name := range rows {
+		if _, set := patch.Properties[name]; set || slices.Contains(patch.MetaUnset, name) {
+			return nil, fmt.Errorf("--rows: %q is also set or unset by -P/-U", name)
+		}
+	}
+	return rows, nil
 }

@@ -1487,6 +1487,19 @@ no row has, for example one another writer just removed, is refused with
 refuse the write when anything changed since you read it. The result must
 still pass every rule above, including `max`.
 
+The same operations work outside HTTP:
+
+- Lua: `rela.update_entity(id, nil, nil, {rows = {lines = {{op = "remove",
+  key = "r7m1..."}}}})`. A Lua table cannot hold `nil`, so put
+  `rela.sync.EMPTY` in `values` to clear a cell.
+- MCP: the `update_entity` tool takes the same object as its `rows` argument.
+- CLI: `rela update ID --rows '{"lines":[...]}'`, or `--rows-file` with a
+  file or `-` for stdin.
+
+Each refuses an unknown field in an operation, an empty list of operations
+and an operation without `op`. An operation that cannot apply is an error,
+and nothing is written.
+
 The data-entry app edits rows as a table. Each cell uses the input of its
 field type. You can add a row up to `max`, remove a row and move a row up or
 down. A finding shows at its row. The form saves your changes as row
