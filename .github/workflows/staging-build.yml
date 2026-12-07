@@ -151,9 +151,11 @@ jobs:
             exit 1
           fi
           dir=$(mktemp -d)
-          tar xzf "$archive" -C "$dir" rela-server-postgres
-          ./scripts/check-embedded-spa.sh binary "$dir/rela-server-postgres" \
-            internal/dataentry/static/v2
+          for binary in rela-server-postgres rela-deck-postgres; do
+            tar xzf "$archive" -C "$dir" "$binary"
+            ./scripts/check-embedded-spa.sh binary "$dir/$binary" \
+              internal/dataentry/static/v2
+          done
           rm -rf "$dir"
           echo "Packaged binary embeds the SPA: $(basename "$archive")"
 

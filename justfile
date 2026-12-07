@@ -28,6 +28,12 @@ build-server: build-frontend
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server ./cmd/rela-server
 
+# Build rela-deck, the server with the web UI under the product's name
+build-deck: build-frontend
+    @echo "Building rela-deck..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck ./cmd/rela-deck
+
 # Build rela-server embedding the E2E (development-mode) frontend, so
 # DEV-guarded test hooks are available to the E2E suite (issue #890).
 build-server-e2e: build-frontend-e2e

@@ -7,14 +7,15 @@ import (
 	"testing"
 )
 
-// The UI module (DEC-QN21QLD) is the web UI in internal/dataentry and the
-// desktop app in cmd/rela-desktop. It will move to its own repository, so
-// it may name rela only through pkg/. These guards pin that boundary
-// independently of .go-arch-lint.yml, so widening a list there cannot
-// silently let the UI reach a store, a reader or an identity binder.
+// The UI module (DEC-QN21QLD) is the web UI in internal/dataentry, the
+// desktop app in cmd/rela-desktop and the rela-deck server in cmd/rela-deck.
+// It will move to its own repository, so it may name rela only through
+// pkg/. These guards pin that boundary independently of .go-arch-lint.yml,
+// so widening a list there cannot silently let the UI reach a store, a
+// reader or an identity binder.
 
 // uiModuleRoots are the repo-relative roots of the UI module.
-var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop"}
+var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop", "cmd/rela-deck"}
 
 // uiModulePkg is the import path of the UI module's own package tree.
 const uiModulePkg = modulePath + "/internal/dataentry"

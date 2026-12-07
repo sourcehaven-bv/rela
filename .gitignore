@@ -70,3 +70,4 @@ internal/dataentry/app_editor_dist/*
 __pycache__/
 /build/site/
 /tutorials/*/project/.rela/
+/rela-deck
