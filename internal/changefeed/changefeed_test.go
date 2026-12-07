@@ -311,3 +311,54 @@ func relTypesFor(rel bool) []string {
 	}
 	return nil
 }
+
+func TestBus_HeadCountsWhileStarted(t *testing.T) {
+	idle, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, counting := idle.Head(); counting {
+		t.Fatal("a Bus that was never started is not counting")
+	}
+	b, src := started(t)
+	seq, counting := b.Head()
+	if !counting || seq != 0 {
+		t.Fatalf("Head() = %d, %v; want 0, true", seq, counting)
+	}
+	send(t, b, src, entity("ticket"), relation())
+	if seq, _ = b.Head(); seq != 2 {
+		t.Fatalf("Head() = %d after two changes; want 2", seq)
+	}
+	b.Close()
+	if _, counting = b.Head(); counting {
+		t.Fatal("a closed Bus is not counting")
+	}
+}
+
+func TestBus_HeadStopsCountingWhenTheSourceCloses(t *testing.T) {
+	b, err := New()
+	if err != nil {
+		t.Fatal(err)
+	}
+	ch := make(chan store.Event)
+	if err := b.Start(closingSource{ch}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(b.Close)
+	close(ch)
+	deadline := time.Now().Add(time.Second)
+	for time.Now().Before(deadline) {
+		if _, counting := b.Head(); !counting {
+			return
+		}
+		time.Sleep(time.Millisecond)
+	}
+	t.Fatal("Head still counts after the source closed its channel")
+}
+
+// closingSource is a change source whose channel the test closes.
+type closingSource struct{ ch chan store.Event }
+
+func (s closingSource) Subscribe(int) (events <-chan store.Event, stop func()) {
+	return s.ch, func() {}
+}

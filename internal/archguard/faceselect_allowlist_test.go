@@ -11,8 +11,8 @@ var unselectedQueryAllowlist = map[string]allowed{}
 var unselectedGraphQueryAllowlist = map[string]allowed{
 	"internal/acl/managed.go": {1, "the flow run read query is an ACL read query template, like " +
 		"readquery.go's; each executor stamps a selection onto a copy"},
-	"internal/acl/readquery.go": {1, "the ACL read query is a template; each executor stamps a " +
-		"selection onto a copy"},
+	"internal/acl/readquery.go": {2, "the ACL read query is a template (conferred-only and " +
+		"global-faces paths); each executor stamps a selection onto a copy"},
 	"internal/appbuild/conditionlower.go": {6, "a lowered condition is a fragment (all six are \"no query\" " +
 		"returns); the caller merges it into a selected query"},
 	"internal/appbuild/queryscopes.go":  {1, "a \"no query\" return of the scope lowering"},

@@ -46,7 +46,7 @@ func TestConditionSuperset_Shapes(t *testing.T) {
 			if err != nil {
 				t.Fatalf("compile: %v", err)
 			}
-			got := queryplan.ConditionSuperset(prog, meta, "task", "")
+			got := queryplan.ConditionSuperset(prog, meta, "task", queryplan.Request{})
 			if len(got.Traversals) > 0 {
 				t.Fatalf("traversals = %v, want none", got.Traversals)
 			}
@@ -75,9 +75,9 @@ func TestConditionSuperset_NilInputs(t *testing.T) {
 		t.Fatal(err)
 	}
 	for name, got := range map[string]queryplan.ConditionLowering{
-		"nil program":   queryplan.ConditionSuperset(nil, meta, "task", ""),
-		"nil metamodel": queryplan.ConditionSuperset(prog, nil, "task", ""),
-		"empty type":    queryplan.ConditionSuperset(prog, meta, "", ""),
+		"nil program":   queryplan.ConditionSuperset(nil, meta, "task", queryplan.Request{}),
+		"nil metamodel": queryplan.ConditionSuperset(prog, nil, "task", queryplan.Request{}),
+		"empty type":    queryplan.ConditionSuperset(prog, meta, "", queryplan.Request{}),
 	} {
 		if len(got.Props) > 0 || got.Where != nil || len(got.Traversals) > 0 {
 			t.Errorf("%s: %+v, want the zero value", name, got)
@@ -105,7 +105,7 @@ func TestConditionSuperset_StaysWithinCondLimits(t *testing.T) {
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	got := queryplan.ConditionSuperset(prog, meta, "task", "")
+	got := queryplan.ConditionSuperset(prog, meta, "task", queryplan.Request{})
 	if got.Where == nil {
 		t.Fatal("nothing pushed")
 	}
@@ -132,7 +132,7 @@ func TestLoweredCond_PropCond(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compile %q: %v", src, err)
 		}
-		low, ok := queryplan.LowerCondition(prog, meta, "task", "")
+		low, ok := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{})
 		if !ok || low.Where == nil {
 			t.Fatalf("%q: did not lower to a tree", src)
 		}
@@ -190,7 +190,7 @@ func TestConditionSuperset_KeepsEveryMatch(t *testing.T) {
 		if err != nil {
 			t.Fatalf("compile %q: %v", src, err)
 		}
-		got := runLowered(t, st, meta, queryplan.ConditionSuperset(prog, meta, "task", ""))
+		got := runLowered(t, st, meta, queryplan.ConditionSuperset(prog, meta, "task", queryplan.Request{}))
 		var want []string
 		for _, e := range rows {
 			// An error counts as no match, as on the desktop.
@@ -219,7 +219,7 @@ func TestConditionSuperset_KeepsEveryMatch(t *testing.T) {
 				t.Errorf("%q: the filter keeps %s, which ConditionPrefilters drops", src, id)
 			}
 		}
-		_, exact := queryplan.LowerCondition(prog, meta, "task", "")
+		_, exact := queryplan.LowerCondition(prog, meta, "task", queryplan.Request{})
 		if exact && !slices.Equal(want, got) {
 			t.Errorf("%q lowers exactly:\n  go     %v\n  filter %v", src, want, got)
 		}

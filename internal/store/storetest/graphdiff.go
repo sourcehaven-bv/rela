@@ -287,6 +287,9 @@ var graphDiffValues = []any{
 	// pgstore's TestIntegerExprAgreesWithGo covers such values.
 	"7", "+3", "007", " 7", "9223372036854775807", "9223372036854775808", "-9223372036854775808",
 	"1e19", float64(4), -2.5,
+	// Days and near-days, for [store.OrderDate].
+	"2026-12-04", "2024-02-29", "2026-02-30", "2026-13-01", "0000-01-01", "2026-12-04T00:00:00Z",
+	"1900-02-29", "2000-02-29", "2026-04-31", "2026-12-00",
 }
 
 // graphDiffScalars is the value mix for the sort properties: no lists and no
@@ -307,6 +310,9 @@ const graphDiffRefProp = "ref"
 
 // graphDiffIntTargets are the OrderInteger comparison values.
 var graphDiffIntTargets = []string{"0", "1", "5", "7", "9", "10", "-3", "9223372036854775807", "-9223372036854775808"}
+
+// graphDiffDateTargets are the OrderDate comparison values.
+var graphDiffDateTargets = []string{"2026-12-04", "2024-02-29", "2024-03-01", "0000-01-01", "9999-12-31", "1900-03-01", "2000-02-29"}
 
 // graphDiffTargets are the comparison values the generator picks from.
 var graphDiffTargets = []string{"open", "closed", "", "5", "true", "1.5", "x", "alpha", "Zed", "10", "9", "false", "m"}
@@ -463,11 +469,13 @@ func genProp(rng *rand.Rand) store.PropPredicate {
 	p := store.PropPredicate{Property: prop, Op: pick(rng, ops), Value: pick(rng, graphDiffTargets)}
 	p.Scalar = (p.Op == store.PropEqual || p.Op == store.PropNotEqualOrEmpty) && rng.IntN(2) == 0
 	if slices.Contains(ordered, p.Op) {
-		switch rng.IntN(3) {
+		switch rng.IntN(4) {
 		case 1:
 			p.Kind = store.OrderString
 		case 2:
 			p.Kind, p.Value = store.OrderInteger, pick(rng, graphDiffIntTargets)
+		case 3:
+			p.Kind, p.Value = store.OrderDate, pick(rng, graphDiffDateTargets)
 		}
 	}
 	return p

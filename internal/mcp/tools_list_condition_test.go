@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"slices"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
@@ -15,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/predicatefns"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/readtime"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -34,6 +36,7 @@ entities:
       status: {type: string}
       assignee: {type: string}
       watchers: {type: string, list: true}
+      due: {type: date}
   feature:
     label: Feature
     id_prefix: FEAT
@@ -69,7 +72,24 @@ var listConditionFilters = map[string]string{
 	"title-from-b":     "entity.title >= 'b'",
 	"mine-from-b":      "is_current_user(entity.assignee) and entity.title >= 'b'",
 	"not-b-or-mine":    "not (entity.title < 'b' or entity.title > 'b') or is_current_user(entity.assignee)",
+	// Date comparisons with today() and now() at the read time
+	// conditionReadTime (TKT-4Z2BIRG).
+	"overdue":       "entity.due < today()",
+	"due-today":     "entity.due == today()",
+	"not-due-today": "entity.due ~= today()",
+	"due-by-now":    "entity.due <= now()",
+	"open-overdue":  "entity.due < '2026-12-05' and entity.status ~= 'done'",
+	"mine-due":      "is_current_user(entity.assignee) and (entity.due >= today() or not (entity.due < now()))",
 }
+
+// dueFilters read due, which frank and gina do not see on any ticket.
+var dueFilters = map[string]bool{
+	"overdue": true, "due-today": true, "not-due-today": true, "due-by-now": true, "open-overdue": true, "mine-due": true,
+}
+
+// conditionReadTime is the read time stamped on every fixture request, so
+// today() and now() mean the same on the store path and the Go path.
+var conditionReadTime = time.Date(2026, 12, 4, 15, 30, 0, 0, time.UTC)
 
 // statusFilters read status, which frank does not see on any ticket. The
 // reader folds his comparisons on it to their value on an unset status
@@ -143,6 +163,9 @@ func newConditionFixtureOn(t *testing.T, base store.Store, n int) conditionFixtu
 		case i%3 != 0:
 			props["assignee"] = []string{"alice", "bob"}[i%2]
 		}
+		if due := []any{"2026-12-03", "2026-12-04", "2026-12-05", nil, "TBD", "2026-12-04", "2025-01-31"}[i%7]; due != nil {
+			props["due"] = due
+		}
 		if i%5 != 0 {
 			props["watchers"] = [][]string{{"alice"}, {"bob", "alice"}, {}, {"dave"}}[i%4]
 		}
@@ -201,7 +224,8 @@ func newConditionFixtureOn(t *testing.T, base store.Store, n int) conditionFixtu
 		Families: store.TrivialScope(),
 	})
 	return conditionFixture{srv: srv, counting: counting, binder: reads.Traversals, as: func(user string) context.Context {
-		return acltest.Bind(principal.With(ctx, principal.Principal{User: user, Tool: principal.ToolMCP}), t, d)
+		stamped := readtime.With(ctx, conditionReadTime)
+		return acltest.Bind(principal.With(stamped, principal.Principal{User: user, Tool: principal.ToolMCP}), t, d)
 	}}
 }
 
@@ -308,7 +332,7 @@ func assertConditionMatchesGoPath(t *testing.T, f conditionFixture) {
 						if calls["CountMatched"]+calls["ListEntities"]+calls["GraphQuery"]+calls["GraphQueryHeaders"] != 0 {
 							t.Errorf("a denied traversal must read nothing: %s", f.counting)
 						}
-					case user == "frank" && statusFilters[name]:
+					case (user == "frank" && statusFilters[name]) || ((user == "frank" || user == "gina") && dueFilters[name]):
 						if calls["CountMatched"] > 1 || calls["ListEntities"]+calls["GraphQuery"] != 0 {
 							t.Errorf("%s read the whole type for %s: %s", name, user, f.counting)
 						}

@@ -101,6 +101,11 @@ type queryOptions struct {
 	// reads the store in windows until it has firstN results (see
 	// firstNByTypes). Results past firstN may or may not be returned.
 	firstN int
+	// unordered says the caller ignores the order of the results, as a
+	// count does: firstN then bounds a query with a `sort:` clause or
+	// without `type:` too, reading the scope's types in name order and
+	// skipping the sort.
+	unordered bool
 	// offset is how many leading results searchPage skips: the rows of the
 	// pages before the one /_search serves. Only searchPage reads it.
 	offset int
@@ -182,6 +187,9 @@ func (q *queryService) executeQueryCut(
 	} else {
 		pushed := pushdownPrefilters(sq.PropertyFilters, svc.Meta, sq.EntityTypes)
 		pushed = append(pushed, opts.prefilters...)
+		if opts.firstN > 0 && opts.unordered {
+			return q.firstNByTypes(ctx, svc, unorderedQuery(sq, typeNames, scope), scope, pushed, opts.firstN)
+		}
 		if opts.firstN > 0 && !sq.HasSort() && len(sq.EntityTypes) > 0 {
 			return q.firstNByTypes(ctx, svc, sq, scope, pushed, opts.firstN)
 		}
@@ -207,6 +215,31 @@ func (q *queryService) executeQueryCut(
 	}
 
 	return results, cut, nil
+}
+
+// unorderedQuery is sq without its sort, over every type the scope covers
+// when it names none: the shape firstNByTypes bounds.
+func unorderedQuery(
+	sq *searchparser.SearchQuery, names []string, scope map[string]search.TypeScope,
+) *searchparser.SearchQuery {
+	bounded := *sq
+	bounded.SortClauses = nil
+	if len(bounded.EntityTypes) == 0 {
+		bounded.EntityTypes = scopedTypes(names, scope)
+	}
+	return &bounded
+}
+
+// scopedTypes lists the types of names the read scope covers, in names'
+// order.
+func scopedTypes(names []string, scope map[string]search.TypeScope) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if _, ok := search.ResolveTypeScope(scope, n); ok {
+			out = append(out, n)
+		}
+	}
+	return out
 }
 
 // firstNByTypes is the branch of executeQueryWith without free text for a

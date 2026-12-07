@@ -3615,7 +3615,7 @@ func TestHandleV1Documents_CacheInvariance(t *testing.T) {
 	// no `return_to=` token. Read it via documentService.GetCached,
 	// which reconstructs the cache file path from the entry's content
 	// hash and reads the underlying bytes verbatim.
-	cached := app.documents.GetCached(context.Background(), "TKT-001")
+	cached := app.documents.GetCached(context.Background(), "TKT-001", "cache-test")
 	if cached == nil {
 		t.Fatalf("expected cache file for TKT-001 to exist after two renders")
 	}
@@ -5581,5 +5581,43 @@ func TestToV1CustomType_OmitsDocFields(t *testing.T) {
 		if strings.Contains(string(blob), banned) {
 			t.Errorf("wire CustomType must not carry doc-field %q; got: %s", banned, blob)
 		}
+	}
+}
+
+// Two command documents over one entry keep their own cached render: the
+// second document is never answered with the first one's cache file.
+func TestHandleV1Documents_CacheIsPerDocument(t *testing.T) {
+	app := newTestAppV1(t)
+	root := t.TempDir()
+	cacheDir := filepath.Join(root, project.CacheDir)
+	if err := os.MkdirAll(filepath.Join(root, "entities", "tickets"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.MkdirAll(cacheDir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	bindRepoWithFS(app, storage.NewSafeFS(storage.NewOsFS()), &project.Context{Root: root, CacheDir: cacheDir})
+	seedEntity(app, &entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "t"}})
+	app.State().Cfg.Documents = map[string]dataentryconfig.DocumentConfig{
+		"first":  {EntityType: "ticket", Command: []string{"echo", "FIRST DOCUMENT"}},
+		"second": {EntityType: "ticket", Command: []string{"echo", "SECOND DOCUMENT"}},
+	}
+	get := func(doc string) string {
+		t.Helper()
+		rec := httptest.NewRecorder()
+		app.handleV1Documents(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_documents/"+doc+"/TKT-001", http.NoBody))
+		if rec.Code != http.StatusOK {
+			t.Fatalf("GET %s: %d %s", doc, rec.Code, rec.Body)
+		}
+		return rec.Body.String()
+	}
+	if body := get("first"); !strings.Contains(body, "FIRST DOCUMENT") {
+		t.Fatalf("first = %s", body)
+	}
+	if body := get("first"); !strings.Contains(body, `"cached":true`) {
+		t.Fatalf("control: a repeat read of first is cached: %s", body)
+	}
+	if body := get("second"); !strings.Contains(body, "SECOND DOCUMENT") || strings.Contains(body, "FIRST DOCUMENT") {
+		t.Fatalf("second answered with another document's render: %s", body)
 	}
 }

@@ -19,6 +19,9 @@ func conditionMeta() *metamodel.Metamodel {
 				"watchers": {Type: metamodel.PropertyTypeString, List: true},
 				"due":      {Type: metamodel.PropertyTypeDate},
 				"price":    {Type: metamodel.PropertyTypeDecimal},
+				"stamp":    {Type: metamodel.PropertyTypeDatetime},
+				"dutch":    {Type: metamodel.PropertyTypeDate, Format: "02-01-2006"},
+				"dues":     {Type: metamodel.PropertyTypeDate, List: true},
 			}},
 			"bug": {Properties: map[string]metamodel.PropertyDef{
 				"assignee": {Type: metamodel.PropertyTypeString},

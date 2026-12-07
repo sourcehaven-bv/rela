@@ -197,7 +197,7 @@ func watchContext(user string) context.Context {
 }
 
 // AC6: Watch refuses what the subscription PUT refuses, and callers that
-// did not pass the edge or name no principal.
+// did not pass the edge.
 func TestWatch_Refusals(t *testing.T) {
 	_, ui := newWatchEnv(t, nil, nil)
 	tooMany := make([]uihost.LiveSub, liveMaxPerConn+1)
@@ -217,7 +217,6 @@ func TestWatch_Refusals(t *testing.T) {
 		{"no edge", fixed(noEdge), nil},
 		{"stale edge", fixed(stale), nil},
 		{"no principal", fixed(withAPIEdge(context.Background(), time.Now(), false)), nil},
-		{"unknown principal", fixed(watchContext(principal.Unknown)), nil},
 		{"expired credential", fixed(expired), nil},
 		{"bad path", fixed(watchContext("alice")), []uihost.LiveSub{{Key: "a", Path: "/api/v1/_events"}}},
 		{"bad key", fixed(watchContext("alice")), []uihost.LiveSub{{Key: "a b", Path: "/api/v1/tickets"}}},
@@ -260,4 +259,171 @@ func TestWatch_RefusesOverIdentityCap(t *testing.T) {
 // fixed returns a function that returns ctx, for test tables.
 func fixed(ctx context.Context) func() context.Context {
 	return func() context.Context { return ctx }
+}
+
+// Watch accepts the callers an _events stream accepts. In open mode an
+// anonymous caller is live: a write calls round with the changed key.
+func TestWatch_AnonymousInOpenModeIsLive(t *testing.T) {
+	env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}}, func(app *App) {
+		seedEntity(app, ticket1("one"))
+	})
+	env.startWatch(t, "")
+	if r := nextRound(t, ui); r.code != http.StatusOK {
+		t.Fatalf("initial anonymous round = %+v, want a 200", r)
+	}
+	env.waitConns(t, 1)
+	update(t, env.app, ticket1("two"))
+	if r := nextRound(t, ui); !slices.Equal(r.keys, []string{"detail"}) || !strings.Contains(r.body, "two") {
+		t.Fatalf("anonymous round after a write = %+v, want [detail] with the new title", r)
+	}
+}
+
+// A mode whose edge refuses anonymous callers refuses them before Watch
+// runs, for _events and a watching UI route alike: JWT mode, and any mode
+// with a declarative ACL, whose edge answers 401 for an unnamed stamp. This
+// pins the edge Watch relies on; it held before Watch accepted anonymous
+// callers too.
+func TestWatch_AnonymousRefusedWhereEventsRefuses(t *testing.T) {
+	jwt := func(t *testing.T, app *App) {
+		t.Helper()
+		seedEntity(app, ticket1("one"))
+		if err := app.SetJWTGate(JWTGateConfig{
+			Verifier:   gateVerifier{validToken: "good.jwt.token", subject: "alice"},
+			HeaderName: "X-Auth-Assertion",
+		}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	headerACL := func(t *testing.T, app *App) {
+		t.Helper()
+		seedEntity(app, ticket1("one"))
+		setTestACL(t, app, mustNewACL(t, &acl.Policy{
+			Roles:       map[string]acl.RoleDef{"viewer": {Read: []string{"ticket"}}},
+			Assignments: map[string]string{"alice": "viewer"},
+		}, app.store))
+	}
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T, *App)
+	}{
+		{"jwt", jwt},
+		{"header with acl", headerACL},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}},
+				func(app *App) { tc.setup(t, app) })
+			for _, path := range []string{"/api/v1/_events", "/api/v1/_watch"} {
+				if code := anonymousStatus(t, env, path); code != http.StatusUnauthorized {
+					t.Errorf("anonymous %s = %d, want 401", path, code)
+				}
+			}
+			select {
+			case err := <-ui.done:
+				t.Fatalf("Watch ran for a refused caller: %v", err)
+			default:
+			}
+		})
+	}
+}
+
+// anonymousStatus is the status of an anonymous GET of path. A stream the
+// edge let through would block, so the request times out and the test
+// fails rather than hanging.
+func anonymousStatus(t *testing.T, env *liveEnv, path string) int {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, env.srv.URL+path, http.NoBody)
+	if err != nil {
+		t.Fatal(err)
+	}
+	res, err := env.srv.Client().Do(req)
+	if err != nil {
+		t.Fatalf("anonymous %s: %v", path, err)
+	}
+	_ = res.Body.Close()
+	return res.StatusCode
+}
+
+// Anonymous callers share one identity, as on _events: the total cap does
+// not apply to them, so a watch past liveMaxPerIdentity is accepted.
+func TestWatch_AnonymousSkipsIdentityCap(t *testing.T) {
+	env, ui := newWatchEnv(t, nil, nil)
+	for i := range liveMaxPerIdentity / liveMaxPerConn {
+		_, conn := env.open(t, "")
+		subs := make([]liveSubEntry, liveMaxPerConn)
+		for j := range subs {
+			subs[j] = liveSubEntry{fmt.Sprintf("k%d", j), fmt.Sprintf("/api/v1/tickets?page=%d", i*liveMaxPerConn+j+1)}
+		}
+		env.subscribe(t, "", conn, subs...)
+	}
+	ctx, cancel := context.WithCancel(watchContext(principal.Unknown))
+	started := make(chan struct{}, 1)
+	done := make(chan error, 1)
+	go func() {
+		done <- ui.host.Watch(ctx, []uihost.LiveSub{{Key: "x", Path: "/api/v1/tickets"}},
+			func(context.Context, []string) { started <- struct{}{} })
+	}()
+	select {
+	case <-started:
+	case err := <-done:
+		t.Fatalf("anonymous Watch past the identity cap = %v, want it accepted", err)
+	case <-time.After(3 * time.Second):
+		t.Fatal("no first round")
+	}
+	cancel()
+	if err := <-done; err != nil {
+		t.Fatalf("Watch after ctx end = %v, want nil", err)
+	}
+}
+
+// The loopback reads of every watch round together hold at most
+// liveWatchParallel slots: with every slot taken, a round's read waits, and
+// it runs once a slot frees. A watch that ends while its read waits returns.
+func TestWatch_ConcurrentRoundReadsAreBounded(t *testing.T) {
+	env, ui := newWatchEnv(t, []uihost.LiveSub{{Key: "detail", Path: "/api/v1/tickets/TKT-1"}}, func(app *App) {
+		seedEntity(app, ticket1("one"))
+	})
+	slots := env.app.live.watchRounds
+	for range liveWatchParallel {
+		slots <- struct{}{}
+	}
+	t.Cleanup(func() {
+		for len(slots) > 0 {
+			<-slots
+		}
+	})
+	stop := env.startWatch(t, "")
+	select {
+	case r := <-ui.rounds:
+		t.Fatalf("a round read ran with every slot taken: %+v", r)
+	case <-time.After(150 * time.Millisecond):
+	}
+	<-slots
+	if r := nextRound(t, ui); r.code != http.StatusOK {
+		t.Fatalf("round after a slot freed = %+v, want a 200", r)
+	}
+
+	for len(slots) < liveWatchParallel {
+		slots <- struct{}{}
+	}
+	env.waitConns(t, 1)
+	update(t, env.app, ticket1("two"))
+	select {
+	case r := <-ui.rounds:
+		t.Fatalf("a round read ran with every slot taken: %+v", r)
+	case <-time.After(150 * time.Millisecond):
+	}
+	stop()
+	select {
+	case r := <-ui.rounds:
+		if r.code == http.StatusOK {
+			t.Fatalf("round read of an ended watch = %+v, want it to fail", r)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("the waiting read did not end with its watch")
+	}
+	if err := watchResult(t, ui); err != nil {
+		t.Fatalf("Watch after its request ended = %v, want nil", err)
+	}
 }

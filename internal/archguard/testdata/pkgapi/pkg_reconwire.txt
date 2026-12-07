@@ -1,0 +1,10 @@
+package github.com/Sourcehaven-BV/rela/pkg/reconwire
+
+type github.com/Sourcehaven-BV/rela/pkg/reconwire.Element struct{Address string "json:\"address\""; Hash string "json:\"hash\""}
+type github.com/Sourcehaven-BV/rela/pkg/reconwire.Range struct{Kind string "json:\"kind\""; Entities []string "json:\"entities\""; Relations []string "json:\"relations,omitempty\""; Lo string "json:\"lo,omitempty\""; After *string "json:\"after,omitempty\""; Hi *string "json:\"hi,omitempty\""; Op string "json:\"op\""; Limit int "json:\"limit,omitempty\""}
+type github.com/Sourcehaven-BV/rela/pkg/reconwire.Request struct{Ranges []github.com/Sourcehaven-BV/rela/pkg/reconwire.Range "json:\"ranges\""}
+type github.com/Sourcehaven-BV/rela/pkg/reconwire.Response struct{Ranges []github.com/Sourcehaven-BV/rela/pkg/reconwire.Result "json:\"ranges\""}
+type github.com/Sourcehaven-BV/rela/pkg/reconwire.Result struct{Status string "json:\"status\""; Count *uint64 "json:\"count,omitempty\""; Fingerprint string "json:\"fingerprint,omitempty\""; Elements []github.com/Sourcehaven-BV/rela/pkg/reconwire.Element "json:\"elements,omitempty\""; Last string "json:\"last,omitempty\""; More bool "json:\"more,omitempty\""}
+const github.com/Sourcehaven-BV/rela/pkg/reconwire.StatusNotRun untyped string
+const github.com/Sourcehaven-BV/rela/pkg/reconwire.StatusOK untyped string
+const github.com/Sourcehaven-BV/rela/pkg/reconwire.StatusTooLarge untyped string

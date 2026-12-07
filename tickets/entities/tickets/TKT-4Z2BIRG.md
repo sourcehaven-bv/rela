@@ -5,7 +5,9 @@ title: Push date comparisons against today() and now() down to the store
 kind: enhancement
 priority: medium
 effort: l
-status: backlog
+started: "2026-12-05"
+completed: "2026-12-05"
+status: done
 ---
 
 ## Description

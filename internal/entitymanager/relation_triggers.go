@@ -184,7 +184,7 @@ func writeRelationTriggerSet(
 	}
 	next := stored.Clone()
 	writes.Apply(next)
-	storeDecimalsAsText(deps.Meta, next.Type, next.Properties)
+	canonicalizeStoredProps(deps.Meta, next.Type, next.Properties)
 	if err := deps.Computed.Evaluate(ctx, next); err != nil {
 		return nil, err
 	}

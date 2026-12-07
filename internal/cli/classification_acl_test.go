@@ -401,3 +401,53 @@ roles:
 		t.Errorf("findings: %+v", fs)
 	}
 }
+
+// BUG-SBHCMLD: a role relation conferring more faces than a face-scoped
+// global grant must not drop the type from the global role's view.
+func TestClassificationViewFor_FaceScopedGlobalWithConferredRole(t *testing.T) {
+	meta, err := metamodel.Parse([]byte(`version: "1"
+entities:
+  person:
+    label: Person
+    id_prefix: P-
+    properties:
+      name: {type: string}
+  policy:
+    label: Policy
+    id_prefix: POL-
+    faces:
+      draft: {}
+      published: {}
+    properties:
+      title: {type: string}
+relations:
+  owns:
+    label: owns
+    from: [person]
+    to: [policy]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	policy, err := acl.LoadPolicyBytes([]byte(`
+roles:
+  reader:
+    read: [policy@published]
+  author:
+    read: [policy]
+role_relations:
+  owns:
+    confers: author
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	got, err := classificationViewFor(context.Background(), policy, meta, classificationShape(meta),
+		classificationView{role: "reader"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if want := []string{"title", "body"}; !slices.Equal(got.Entities["policy"], want) {
+		t.Errorf("reader's policy fields = %v, want %v", got.Entities["policy"], want)
+	}
+}

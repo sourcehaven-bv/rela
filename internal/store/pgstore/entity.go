@@ -419,7 +419,8 @@ func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	var updatedAt time.Time
 	err = tx.QueryRow(ctx, q, append([]any{e.ID, e.Face, e.Type, props, e.Content, entitySearchText(e),
 		editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash}, el.Args()...)...).Scan(&updatedAt)
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash},
+		reconcile.ColumnArgs(el)...)...).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.ErrConflict
 	}
@@ -550,7 +551,7 @@ func (s *Store) updateEntityIf(
 	)
 	err = tx.QueryRow(ctx, q, append([]any{e.ID, e.Face, e.Type, props, e.Content, entitySearchText(e),
 		editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash}, el.Args()...)...).
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash}, reconcile.ColumnArgs(el)...)...).
 		Scan(&updatedAt, &cleared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", store.ErrNotFound

@@ -137,12 +137,19 @@ the size of the type. A filter may use:
 
 - `==`, `~=`, `<`, `<=`, `>` and `>=` between a string, enum or integer
   property and a value;
+- the same operators between a `date` property and a date
+  (`'2026-12-04'`), `today()` or `now()`, such as `entity.due < today()`
+  for overdue items. `today()` and `now()` are taken in UTC at the time of
+  the request;
 - a test whether a list of strings holds a value;
 - `related(...)`;
 - the `current_user` comparisons above;
 - `and`, `or` and `not`, to combine these.
 
-An ordered comparison on a property that is not set is false. A property the
+An ordered comparison on a property that is not set is false. So is a
+comparison on a date value that is not a real day in the form `YYYY-MM-DD`,
+such as `TBD`; rela stores dates in that form when they are written, and the
+data migration step `canonicalize_dates` rewrites older values. A property the
 caller cannot see on an entity counts as not set there. The sqlite backend
 checks an ordered comparison on an integer property against every readable
 entity of the type, inside the database.
@@ -150,9 +157,13 @@ entity of the type, inside the database.
 Any other filter is refused with an error that names the part the store
 cannot answer. Refused shapes include:
 
-- a comparison on a date, decimal, boolean or id property;
+- a comparison on a decimal, boolean or id property;
+- a comparison on a `datetime` property, a list of dates, or a `date`
+  property with its own `format:`;
+- an `==` or `~=` between a date property and a time of day, such as
+  `entity.due == now()`;
 - a comparison of two properties, such as `entity.title == entity.owner`;
-- a function call other than the `current_user` ones, such as `today()`;
+- a function call other than `today()`, `now()` and the `current_user` ones;
 - `current_user.tool`;
 - a roll-up property;
 - an equality with an empty value, such as `entity.status == ''`;

@@ -719,18 +719,21 @@ func attachReadTime(next http.Handler) http.Handler {
 }
 
 // liveReplayChain is the handler a live-view replay runs through
-// (TKT-HJ5Z9Y): the v1 API routes and ui's API routes on their own mux, so
-// a replay cannot reach the event stream, webhooks or the SPA, wrapped in
-// responseGates. The transport checks (host, origin, CSRF, request stats)
-// are left out: they judge the browser request, which the stream already
-// passed, and do not change a response body.
+// (TKT-HJ5Z9Y): the v1 API routes and, under a UI, the UI routes httpapi
+// builds ([uiRoutes]), on their own mux behind responseGates: what
+// [uihost.Host.API] serves, so a page that reads a route can watch it. A
+// replay never reaches the event stream, webhooks or a UI's MountAPI
+// routes. Transport checks (host, origin, CSRF, request stats) judge the
+// browser request the stream already passed, so they are left out.
 //
 // Nil: ui accepted — a headless router replays only the v1 routes.
 func liveReplayChain(a *App, ui UI) http.Handler {
 	api := http.NewServeMux()
 	a.registerAPIV1Routes(api)
 	if ui != nil {
-		ui.MountAPI(api)
+		for _, route := range uiRoutes(a) {
+			api.Handle(route.Pattern, route.Handler)
+		}
 	}
 	return responseGates(api, a)
 }

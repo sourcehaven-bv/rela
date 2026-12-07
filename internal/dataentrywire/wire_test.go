@@ -9,7 +9,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/reconwire"
+	"github.com/Sourcehaven-BV/rela/pkg/reconwire"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"

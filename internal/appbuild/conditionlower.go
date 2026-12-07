@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/predicate"
 	"github.com/Sourcehaven-BV/rela/internal/predicatefns"
 	"github.com/Sourcehaven-BV/rela/internal/queryplan"
+	"github.com/Sourcehaven-BV/rela/internal/readtime"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -123,7 +124,8 @@ type conditionTerms struct {
 }
 
 // lowerConditionTermsExplained lowers prog exactly
-// ([queryplan.LowerCondition]) with the query identity stamped on ctx, and
+// ([queryplan.LowerCondition]) with the query identity and read time stamped
+// on ctx, and
 // resolves each distinct traversal to the hop it walks. It gates nothing: a
 // caller gates the terms, or hands them to a reader that gates them
 // itself. The error says why prog does not lower, or names a traversal
@@ -143,11 +145,12 @@ func lowerConditionTermsWith(
 	if prog == nil || meta == nil {
 		return conditionTerms{}, errors.New("no condition to lower")
 	}
-	var identity string
+	var req queryplan.Request
 	if id, bound := predicatefns.QueryIdentityFrom(ctx); bound {
-		identity = id.ID()
+		req.Identity = id.ID()
 	}
-	lowered, err := queryplan.LowerConditionRollups(prog, meta, entityType, identity, facts)
+	req.ReadTime, _ = readtime.From(ctx)
+	lowered, err := queryplan.LowerConditionRollups(prog, meta, entityType, req, facts)
 	if err != nil {
 		return conditionTerms{}, err
 	}

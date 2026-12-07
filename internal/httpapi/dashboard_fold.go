@@ -151,7 +151,15 @@ func groupCounts(
 	for _, g := range counts {
 		groups = append(groups, *g)
 	}
-	rank := enumRank(p.values)
+	sortBreakdown(groups, p.values)
+	return groups, partial
+}
+
+// sortBreakdown orders breakdown groups as a list card draws them: declared
+// values in their order, then other values by count, most first, then by
+// value; the group without a value last.
+func sortBreakdown(groups []v1.DashboardGroup, values []string) {
+	rank := enumRank(values)
 	slices.SortFunc(groups, func(a, b v1.DashboardGroup) int {
 		if (a.Value == "") != (b.Value == "") {
 			if a.Value == "" {
@@ -172,7 +180,6 @@ func groupCounts(
 		}
 		return cmp.Or(cmp.Compare(b.Count, a.Count), cmp.Compare(a.Value, b.Value))
 	})
-	return groups, partial
 }
 
 func enumRank(values []string) map[string]int {
