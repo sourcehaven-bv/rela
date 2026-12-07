@@ -546,7 +546,7 @@ func TestOpenCustomEntry_SymlinkInsideProject(t *testing.T) {
 	writeProjectRoot(t, root, "metamodel.yaml", "SENSITIVE-PROJECT-FILE")
 
 	link := filepath.Join(root, customDirName, "leak.yaml")
-	if err := os.Symlink(filepath.Join(root, "metamodel.yaml"), link); err != nil {
+	if err := os.Symlink("../metamodel.yaml", link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
@@ -897,7 +897,7 @@ func TestOpenCustomEntryFile_NeverEscapes(t *testing.T) {
 	// case a single os.OpenRoot would follow, since the target never leaves the
 	// project root.
 	link := filepath.Join(root, customDirName, "link.yaml")
-	if err := os.Symlink(filepath.Join(root, "schema.yaml"), link); err != nil {
+	if err := os.Symlink("../schema.yaml", link); err != nil {
 		t.Skipf("symlinks unavailable: %v", err)
 	}
 
@@ -946,7 +946,3 @@ func TestServeAsset_OversizeNotStreamed(t *testing.T) {
 		t.Errorf("response carried %d bytes — the oversize file was streamed", rec.Body.Len())
 	}
 }
-
-// customDirName is the project directory that holds the operator's custom/
-// files.
-const customDirName = "custom"

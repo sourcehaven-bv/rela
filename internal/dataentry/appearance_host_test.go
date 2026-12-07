@@ -61,12 +61,12 @@ func (p *fakePalette) UserPalette() *uiconf.PaletteConfig {
 	return p.user
 }
 
-// hexColor is the one rule fakePalette checks. rela's palette service
-// checks the full rules, with tests of its own.
-var hexColor = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+// fakeAccentRe is the one rule fakePalette checks, the hex forms rela
+// accepts: enough for the handler's 400. The full palette rules are rela's.
+var fakeAccentRe = regexp.MustCompile(`^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$`)
 
 func (p *fakePalette) save(in *uiconf.PaletteConfig) error {
-	if in != nil && in.Accent != "" && !hexColor.MatchString(in.Accent) {
+	if in != nil && in.Accent != "" && !fakeAccentRe.MatchString(in.Accent) {
 		return fmt.Errorf("%w: accent %q is not a hex color", uihost.ErrInvalidPalette, in.Accent)
 	}
 	p.mu.Lock()
@@ -183,19 +183,37 @@ func testHost(t *testing.T, files projectAssets, cfg *uiconf.Config) uihost.Host
 
 // customFS reads root/custom/ like the server's Host.Files, without its
 // name checks, so the dataentry tests pin dataentry's own refusals. Like
-// Host.Files it refuses a name or symlink that leaves root. It opens root
-// per call, so a test may create custom/ after building the Host.
+// Host.Files it opens custom/ as a root of its own, so a name or symlink
+// that leaves custom/ is refused even when it stays inside the project, and
+// it opens regular files only. It opens the roots per call, so a test may
+// create custom/ later.
 func customFS(root string) projectAssets { return customDir{root: root} }
 
 type customDir struct{ root string }
 
+// customDirName is the project directory that holds the operator's custom/
+// files.
+const customDirName = "custom"
+
 func (c customDir) Open(_ context.Context, name string) (fs.File, error) {
-	r, err := os.OpenRoot(c.root)
+	project, err := os.OpenRoot(c.root)
 	if err != nil {
 		return nil, err
 	}
-	defer r.Close()
-	return r.Open(customDirName + "/" + name)
+	defer project.Close()
+	custom, err := project.OpenRoot(customDirName)
+	if err != nil {
+		return nil, err
+	}
+	defer custom.Close()
+	info, err := custom.Lstat(name)
+	if err != nil {
+		return nil, err
+	}
+	if !info.Mode().IsRegular() {
+		return nil, fmt.Errorf("%s: not a regular file", name)
+	}
+	return custom.Open(name)
 }
 
 // Stat opens the file, as rela's Host.Files does, so a file that cannot be

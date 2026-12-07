@@ -12,7 +12,7 @@ import (
 )
 
 // load decodes doc after a form block and runs this package's validator on
-// it, as rela's config validation does. That rela calls the registered
+// it. rela's own checks do not run; that rela calls the registered
 // validator is tested in rela.
 func load(t *testing.T, doc string) (*uiconf.Config, error) {
 	t.Helper()
@@ -28,7 +28,7 @@ func load(t *testing.T, doc string) (*uiconf.Config, error) {
 	return &cfg, nil
 }
 
-func TestValidateConfig_UISections(t *testing.T) {
+func TestValidate_UISections(t *testing.T) {
 	cases := []struct {
 		name, yaml, wantErr string
 	}{
@@ -88,17 +88,20 @@ func TestOf(t *testing.T) {
 }
 
 func TestOf_DecodeError(t *testing.T) {
-	for doc, want := range map[string]string{
-		"quick_entry: [a]\napp: {about: [b]}\n": "quick_entry",
-		"app: {about: [b]}\n":                   "app.about",
-	} {
-		var cfg uiconf.Config
-		if err := yaml.Unmarshal([]byte(doc), &cfg); err != nil {
-			t.Fatal(err)
-		}
-		if _, err := Of(&cfg); err == nil || !strings.Contains(err.Error(), want) {
-			t.Fatalf("%q: err = %v, want it to name %s", doc, err, want)
-		}
+	cases := []struct{ name, doc, want string }{
+		{"quick entry first", "quick_entry: [a]\napp: {about: [b]}\n", "quick_entry"},
+		{"about", "app: {about: [b]}\n", "app.about"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			var cfg uiconf.Config
+			if err := yaml.Unmarshal([]byte(tc.doc), &cfg); err != nil {
+				t.Fatal(err)
+			}
+			if _, err := Of(&cfg); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Fatalf("err = %v, want it to name %s", err, tc.want)
+			}
+		})
 	}
 }
 
