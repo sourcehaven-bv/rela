@@ -21,6 +21,12 @@ threshold:
 # Per-package minimum thresholds.
 # Set ~5pp below current measured coverage to give refactor headroom.
 override:
+  # Runs against MinIO in the Test job (.github/actions/minio); 76% there.
+  # Locally the package is excluded below (local-only) unless you drop that
+  # line and set RELA_TEST_S3_ENDPOINT.
+  - path: ^internal/s3blob$
+    threshold: 71
+
   # Security-critical: the read-side ACL seam must not silently lose its
   # tests — pinned well above the default floor (RR-L3UQL4).
   - path: ^internal/visibility$
@@ -191,7 +197,8 @@ exclude:
     - ^internal/tokenstore/tokenstoretest # shared conformance test kit (exercised via Sealed over FSKV, sqlite and pg state stores, and the desktop keychain store)
     - ^internal/appbuild/backendtest # build-tagged test backend supplier; the postgres half only compiles under -tags postgres
     - ^internal/store/pgstore  # covered by the dedicated postgres CI job (needs a live DB; skipped without RELA_TEST_DATABASE_URL)
-    - ^internal/s3blob/[^/]+\.go$ # needs a live S3-compatible server (skipped without RELA_TEST_S3_ENDPOINT); key validation is tested offline
+    - ^internal/s3blob/s3blobtest # shared S3 test kit (exercised via the s3blob and pgstore suites)
+    - ^internal/s3blob/[^/]+\.go$ # local-only: needs an S3 server; CI's Test job runs MinIO and checks the floor
     - ^internal/comments/pgcomments # same live-DB gate as pgstore: reads 3% when the suite skips, ~76% in the postgres CI job
     - ^internal/piles/pgpiles # same live-DB gate as pgstore: reads ~0% when the suite skips
     - ^internal/lease/pglease # same live-DB gate as pgstore: reads ~0% when the suite skips
