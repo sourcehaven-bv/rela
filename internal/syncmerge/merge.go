@@ -22,9 +22,11 @@ type Theirs struct {
 	Content    *string
 }
 
-// Conflict is one field both sides changed.
+// Conflict is one field both sides changed. For a rows field it is one row,
+// named by Row; a nil side means the row is absent there.
 type Conflict struct {
 	Field              string
+	Row                string
 	Base, Ours, Theirs any
 }
 
@@ -37,7 +39,8 @@ type Result struct {
 	// WriteContent is the body to write, or nil.
 	WriteContent *string
 	// Push holds ours values to send to the other system. The body, when
-	// pushed, is under [ContentField].
+	// pushed, is under [ContentField]. A rows field may be in both Write
+	// and Push when each side changed different rows.
 	Push      map[string]any
 	Conflicts []Conflict
 	Unchanged []string
@@ -82,6 +85,7 @@ func Merge(fields []Field, base *State, ours State, theirs Theirs) (Result, erro
 			}
 		case base == nil:
 			res.Conflicts = append(res.Conflicts, Conflict{Field: f.Name, Ours: o, Theirs: t})
+		case f.Kind == KindRows && res.applyRowsMerge(f, b, o, t):
 		case Equal(f, b, o):
 			if f.Kind == KindContent {
 				s, _ := t.(string)
@@ -129,4 +133,27 @@ func theirsValue(f Field, th Theirs) (value any, reported bool, err error) {
 		return nil, true, err
 	}
 	return c, true, nil
+}
+
+// applyRowsMerge merges a keyed rows field into res and reports whether it could.
+func (res *Result) applyRowsMerge(f Field, b, o, t any) bool {
+	rm, ok := mergeRows(f, b, o, t)
+	if !ok {
+		return false
+	}
+	if !Equal(f, rm.local, o) {
+		res.Write[f.Name] = emptyRowsNil(rm.local)
+	}
+	if !Equal(f, rm.remote, t) {
+		res.Push[f.Name] = emptyRowsNil(rm.remote)
+	}
+	res.Conflicts = append(res.Conflicts, rm.conflicts...)
+	return true
+}
+
+func emptyRowsNil(rows []any) any {
+	if len(rows) == 0 {
+		return nil
+	}
+	return rows
 }

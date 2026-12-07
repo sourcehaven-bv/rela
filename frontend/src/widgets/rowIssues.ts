@@ -1,3 +1,5 @@
+import { ROW_KEY } from '@/utils/rowOps'
+
 // RowIssue is one validation finding at a row of a `rows` value: `row` is
 // 0-based, `field` names the cell when the finding is about one.
 export interface RowIssue {
@@ -63,7 +65,8 @@ const isObject = (v: unknown): v is Record<string, unknown> =>
 
 /**
  * The first way a stored rows value breaks its declaration, mirroring the
- * server's shape check, or null when it fits. `row` is 1-based. Null,
+ * server's shape check, or null when it fits. A string `key` cell is the
+ * row's stable key, not a field. `row` is 1-based. Null,
  * undefined and an empty object (a cleared Lua table) count as an empty list.
  */
 export function rowsShapeProblem(
@@ -78,6 +81,7 @@ export function rowsShapeProblem(
   for (const [i, row] of value.entries()) {
     if (!isObject(row)) return { kind: 'notObject', row: i + 1 }
     for (const [name, cell] of Object.entries(row)) {
+      if (name === ROW_KEY && typeof cell === 'string') continue
       if (!Object.prototype.hasOwnProperty.call(fields, name))
         return { kind: 'unknownField', row: i + 1, field: name }
       if (typeof cell === 'object' && cell !== null)

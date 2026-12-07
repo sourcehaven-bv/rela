@@ -113,6 +113,10 @@ jobs:
           tar -xzf "$RUNNER_TEMP/$archive" -C "$RUNNER_TEMP/restish" restish
           echo "$RUNNER_TEMP/restish" >> "$GITHUB_PATH"
 
+      # The s3blob tests need a live S3 server; with it they count toward
+      # the coverage floor instead of skipping.
+      - uses: ./.github/actions/minio
+
       # The race detector makes the slowest packages 6 to 11 times slower
       # (internal/httpapi: 492 s with -race, 85 s without), and it set the
       # length of every merge-queue run. So PRs and the merge queue run the
@@ -139,10 +143,22 @@ jobs:
         if: ${{ !cancelled() && github.event_name != 'push' }}
         run: scripts/ci-race-gate.sh
 
+      - name: Show MinIO log
+        if: ${{ failure() && env.MINIO_LOG != '' }}
+        run: cat "$MINIO_LOG"
+
+      # .testcoverage.yml excludes packages marked `local-only:`, which need a
+      # server a developer may not run. This job runs them, so it checks them.
+      - name: Count local-only packages toward coverage
+        run: |
+          set -euo pipefail
+          grep -q 'local-only:' .testcoverage.yml
+          grep -v 'local-only:' .testcoverage.yml > testcoverage-ci.yml
+
       - name: Check coverage thresholds
         uses: vladopajic/go-test-coverage@v2.23.0
         with:
-          config: .testcoverage.yml
+          config: testcoverage-ci.yml
           github-action-output: true
 
       - name: Upload coverage artifact
@@ -1166,6 +1182,10 @@ jobs:
           restore-keys: |
             go-postgres-${{ matrix.part }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
+      # pgstore-rest holds the TestS3* tests, and a skip fails that part.
+      - uses: ./.github/actions/minio
+        if: ${{ matrix.part == 'pgstore-rest' }}
+
       # Trust auth: no password in the DSN. The DB is ephemeral and
       # runner-local, so there is no credential to keep out of the log.
       - name: Configure test database URL
@@ -1199,6 +1219,10 @@ jobs:
             exit 1
           fi
           echo "OK: pgstore suite ran against PostgreSQL with no skips."
+
+      - name: Show MinIO log
+        if: ${{ failure() && env.MINIO_LOG != '' }}
+        run: cat "$MINIO_LOG"
 
       # The job-queue conformance suite is DB-gated the same way, and the same
       # argument applies: a memory-only run cannot see backend divergence, and

@@ -4,6 +4,7 @@ package mcp
 import (
 	"cmp"
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"maps"
@@ -415,8 +416,15 @@ func (s *Server) handleUpdateEntity(
 
 	properties := extractPropertiesAllowNil(request)
 	content := args.GetString("content", "")
+	var rows map[string][]entity.RowOp
+	if raw, ok := args.GetArguments()["rows"]; ok && raw != nil {
+		var rowsErr error
+		if rows, rowsErr = rowOpsArg(raw); rowsErr != nil {
+			return errorResult("rows: " + rowsErr.Error()), nil
+		}
+	}
 
-	if len(properties) == 0 && content == "" {
+	if len(properties) == 0 && content == "" && len(rows) == 0 {
 		return errorResult("no updates specified"), nil
 	}
 
@@ -429,7 +437,7 @@ func (s *Server) handleUpdateEntity(
 	// sentinel means "delete", anything else upserts. Everything not named
 	// is preserved by PatchEntity, so this tool can no longer clobber a
 	// property it did not mention (TKT-80EWGM).
-	patch := entity.Patch{Properties: make(map[string]any, len(properties))}
+	patch := entity.Patch{Properties: make(map[string]any, len(properties)), Rows: rows}
 	for k, v := range properties {
 		if v == nil {
 			patch.MetaUnset = append(patch.MetaUnset, k)
@@ -449,6 +457,9 @@ func (s *Server) handleUpdateEntity(
 	}
 
 	updateResult, updateErr := snap.deps.EntityManager.PatchEntity(ctx, target.String(), patch)
+	if errors.Is(updateErr, entitymanager.ErrRowOp) {
+		return errorResult("rows: " + updateErr.Error() + "; nothing was written"), nil
+	}
 	if updateErr != nil {
 		return errorResult(updateErr.Error()), nil
 	}
@@ -685,4 +696,18 @@ func visibleOwnedCount(ctx context.Context, st GraphReader, meta *metamodel.Meta
 		}
 	}
 	return n
+}
+
+// rowOpsArg decodes update_entity's `rows` argument, given as an object or
+// as a JSON string like `properties`.
+func rowOpsArg(raw any) (map[string][]entity.RowOp, error) {
+	data, isStr := raw.(string)
+	if !isStr {
+		b, err := json.Marshal(raw)
+		if err != nil {
+			return nil, fmt.Errorf("%w: %w", entity.ErrRowOpsShape, err)
+		}
+		data = string(b)
+	}
+	return entity.DecodeRowOpsJSON([]byte(data))
 }
