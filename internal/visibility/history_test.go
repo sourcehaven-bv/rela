@@ -373,6 +373,12 @@ func TestHistory_FormerTypeNeedsAMigratedTypeChange(t *testing.T) {
 		{"converted", []store.VersionSnapshot{
 			at(1, "task", store.VersionOpCreate), at(2, "task", store.VersionOpRename),
 			at(3, "ticket", store.VersionOpUpdate)}, 1, false},
+		{"migrated, then converted", []store.VersionSnapshot{
+			at(1, "task", store.VersionOpCreate), at(2, "chore", store.VersionOpUpdate),
+			at(3, "ticket", store.VersionOpRename)}, 1, false},
+		{"migrated, then renamed without a type change", []store.VersionSnapshot{
+			at(1, "task", store.VersionOpCreate), at(2, "chore", store.VersionOpUpdate),
+			at(3, "chore", store.VersionOpRename)}, 1, true},
 		{"type changed by a rename row", []store.VersionSnapshot{
 			at(1, "task", store.VersionOpCreate), at(2, "ticket", store.VersionOpRename)}, 1, false},
 		{"id reused after a delete", []store.VersionSnapshot{

@@ -49,7 +49,7 @@ same id. A type that is still declared stays refused.
 2. Such a version keeps the type it was written with. It is redacted as the live type under the
 historical-subject marker, and the properties the live type does not declare are
 dropped, because the live type's `visible:` grants cannot judge them.
-3. The readers get the schema through `WithSchema`, from the same metamodel the rest of the
+3. The readers get the schema through `WithHistory`, from the same metamodel the rest of the
 wiring uses. Without it they refuse every cross-type version, as before.
 4. `rela.get_version` / `rela.version_by_tag` tables carry `schema` (the version's schema hash)
 and `current_schema` (true when it equals the current render-schema hash).

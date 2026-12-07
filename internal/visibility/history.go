@@ -260,25 +260,29 @@ func formerTypeSnapshot(
 // migration changing its type, or "" when they do. A migration updates the
 // row in place, so the sweep records the type change as an update. Before
 // it, nothing but updates may follow snap: a rename may be a conversion,
-// which moves content to another type with its own ACL. After it, the
-// lifecycle must not end: a create, delete or purge row means the store's
-// lineage may hold an earlier entity whose id was reused.
+// which moves content to another type with its own ACL. After it, a rename
+// row may not change the type either, and the lifecycle must not end: a
+// create, delete or purge row means the lineage may hold a reused id.
 func migratedType(snap *store.VersionSnapshot, metas []store.VersionMeta) string {
 	if snap.Op == store.VersionOpDelete {
 		return "it is the last version of a deleted lifecycle"
 	}
-	changed := false
+	changed, prev := false, snap.Type
 	for _, m := range metas {
 		switch {
 		case m.Version <= snap.Version:
+			continue
 		case m.Op == store.VersionOpCreate, m.Op == store.VersionOpDelete, m.Op == store.VersionOpPurge:
 			return fmt.Sprintf("version %d is a %s, so the lifecycle may not be this entity's", m.Version, m.Op)
+		case m.Op == store.VersionOpRename && m.Type != prev:
+			return fmt.Sprintf("version %d converted the entity to %s", m.Version, m.Type)
 		case changed:
 		case m.Op != store.VersionOpUpdate:
 			return fmt.Sprintf("version %d is a %s before the type changed", m.Version, m.Op)
 		case m.Type != snap.Type:
 			changed = true
 		}
+		prev = m.Type
 	}
 	if !changed {
 		return "no captured version shows its type change yet"

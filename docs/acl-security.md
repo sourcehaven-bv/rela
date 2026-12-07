@@ -3030,7 +3030,9 @@ conditions:
 - The history shows that a data migration changed the type. After that
   version there are only updates, and the type change itself is an update. A
   conversion records a rename, so content converted from another type stays
-  refused, even after that type is removed. A create, delete or purge after
+  refused, even after that type is removed. This holds whether the conversion
+  came before or after the migration. A rename that keeps the type, which
+  only changes the id, does not refuse the version. A create, delete or purge after
   the version means the id may have belonged to an earlier entity, so the
   version stays refused.
 - The version is redacted with the current type's `visible:` grants, as a
