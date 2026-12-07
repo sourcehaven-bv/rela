@@ -654,7 +654,7 @@ raises `version history is not supported on this storage backend`.
 | Function | Description | Returns |
 |----------|-------------|---------|
 | `rela.create_entity(type, props, content?, id?, opts?)` | Create entity; `opts.token = true` returns a write token | table, warnings?, token? |
-| `rela.update_entity(id, props, content?, opts?)` | Update entity; `opts.expect` makes it conditional, and it or `opts.token = true` returns a write token | table, warnings?, token?; or nil and `"conflict"` |
+| `rela.update_entity(id, props, content?, opts?)` | Update entity; `opts.expect` makes it conditional, and it or `opts.token = true` returns a write token; `opts.rows` changes single rows of rows properties | table, warnings?, token?; or nil and `"conflict"` |
 | `rela.delete_entity(id, cascade?)` | Delete entity; `ID@face` deletes one face and its edges | boolean |
 | `rela.create_relation(from, type, to, opts?)` | Create relation | table |
 | `rela.delete_relation(from, type, to, opts?)` | Delete relation; `opts.face` names a content edge's tail | boolean |
@@ -761,6 +761,19 @@ local ok, err = pcall(rela.update_entity, "BAD-PREFIX", {})
 local ok, e, warnings = pcall(rela.update_entity, "TKT-001", {title = ""})
 -- ok=true, e is the entity, warnings is the validation findings.
 ```
+
+`opts.rows` changes single rows of a rows property by row key, with the
+operations described in [row keys and row operations](schema.md):
+
+```lua
+rela.update_entity("ORD-7", nil, nil, {rows = {lines = {
+  {op = "update", key = "a1", values = {qty = 3, note = rela.sync.EMPTY}},
+  {op = "remove", key = "b2"},
+}}})
+```
+
+`rela.sync.EMPTY` in `values` clears that cell. An operation that cannot
+apply raises, and nothing is written.
 
 ### Attach a rendered document: `rela.attach_render`
 
@@ -1097,6 +1110,25 @@ body `"content"`. For each field:
 - only we changed: the value is in `push`;
 - both changed, or there is no base: an entry in `conflicts`
   (`{field, base, ours, theirs}`).
+
+A `type: rows` field merges row by row, matched on each row's `key` cell.
+Set `key` on every `theirs` row as a string (`tostring(id)` for a numeric
+id) of 1 to 64 letters, digits, `_` or `-`. Both systems must use the same
+key for a row: store rela's key on the other system when you push a row
+rela created, or keep a map between the two ids. Otherwise the next run
+sees the pushed row removed under one key and added under another. A row
+changed on one side only merges. A row changed on both sides, or changed on one side and removed
+on the other, is a conflict with `row` set to its key; a nil side means the
+row is absent there. In a conflict, `write` keeps our version of that row
+and `push` keeps theirs, so neither edit is lost, while the other rows
+still merge. Because each side can have changed different rows, a rows
+field can be in both `write` and `push`: apply both. Do not move the sync
+tag while `conflicts` is not empty: the conflicted row would then look
+unchanged here and the next run would overwrite it. Row order is not
+compared. Without a base, or when a side has a row without a valid key or
+a repeated key, the field is compared as one value. Rows stored before row
+keys existed have no key until a write changes the field, so such an entity
+merges as one value until then.
 
 The result also has `base_unknown` (no base given), `complete` (`theirs`
 reported every field in `fields`) and `retag` (nothing to do, but the tag
