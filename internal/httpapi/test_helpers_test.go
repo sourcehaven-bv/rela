@@ -4,6 +4,7 @@ import (
 	"context"
 	"net/http"
 	"net/http/httptest"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -464,6 +465,16 @@ func doRequest(t *testing.T, app *App, method, path string) *httptest.ResponseRe
 	w := httptest.NewRecorder()
 	uiRouter(app).ServeHTTP(w, r)
 	return w
+}
+
+// routeJSON drives a JSON request through the production router.
+func routeJSON(t *testing.T, app *App, method, path, body string) *httptest.ResponseRecorder {
+	t.Helper()
+	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req.Header.Set("Content-Type", "application/json")
+	rec := httptest.NewRecorder()
+	uiRouter(app).ServeHTTP(rec, req)
+	return rec
 }
 
 // uiRouter is app's router with the UI routes httpapi builds mounted, as the

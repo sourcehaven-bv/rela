@@ -8,7 +8,6 @@ import (
 	"testing"
 	"testing/fstest"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -52,8 +51,8 @@ func TestAppearanceWrites_RefusedWithoutPermission(t *testing.T) {
 			if w.Code != http.StatusForbidden {
 				t.Errorf("status = %d, want 403: %s", w.Code, w.Body.String())
 			}
-			if !strings.Contains(w.Body.String(), acl.PermSettingsEdit) {
-				t.Errorf("403 body does not name %s: %s", acl.PermSettingsEdit, w.Body.String())
+			if !strings.Contains(w.Body.String(), uihost.PermSettingsEdit) {
+				t.Errorf("403 body does not name %s: %s", uihost.PermSettingsEdit, w.Body.String())
 			}
 			if app.saves != 0 {
 				t.Errorf("saves = %d, want 0", app.saves)

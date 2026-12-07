@@ -3,7 +3,6 @@ package archguard
 import (
 	"os"
 	"os/exec"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -20,29 +19,6 @@ var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop"}
 // uiModulePkg is the import path of the UI module's own package tree.
 const uiModulePkg = modulePath + "/internal/dataentry"
 
-// importExemption is one test file's exempt imports and why.
-type importExemption struct {
-	reason  string
-	imports []string
-}
-
-// uiTestImportExemptions are UI module test files that still import rela
-// internals, with the exact imports exempted. It may only shrink.
-var uiTestImportExemptions = map[string]importExemption{
-	"internal/dataentry/appearance_gate_test.go": {"phase 6: names acl.PermSettingsEdit",
-		[]string{modulePath + "/internal/acl"}},
-	"internal/dataentry/appearance_host_test.go": {"phase 6: reads assets through rootfs and " +
-		"builds dataentryconfig values",
-		[]string{modulePath + "/internal/dataentryconfig", modulePath + "/internal/rootfs"}},
-	"internal/dataentry/custom_test.go": {"phase 6: names project.CustomDir",
-		[]string{modulePath + "/internal/project"}},
-	"internal/dataentry/uiconfig/quickentry_test.go": {"phase 6: builds a dataentryconfig.Config literal",
-		[]string{modulePath + "/internal/dataentryconfig"}},
-	"internal/dataentry/uiconfig/uiconfig_test.go": {"phase 6: validates a dataentryconfig file " +
-		"against a metamodel fixture",
-		[]string{modulePath + "/internal/dataentryconfig", modulePath + "/internal/metamodel"}},
-}
-
 // uiImportAllowed reports whether a UI module file may import path.
 func uiImportAllowed(path string) bool {
 	if !within(path, modulePath) {
@@ -54,35 +30,18 @@ func uiImportAllowed(path string) bool {
 func TestUIModuleImportsOnlyPkg(t *testing.T) {
 	t.Parallel()
 	files := 0
-	exempted := map[string]bool{}
 	for _, root := range uiModuleRoots {
 		for file, imports := range importsOf(t, root) {
 			files++
 			for _, imp := range imports {
-				if uiImportAllowed(imp) {
-					continue
+				if !uiImportAllowed(imp) {
+					t.Errorf("%s imports %s: the UI module may import rela only through pkg/", file, imp)
 				}
-				ex := uiTestImportExemptions[file]
-				if strings.HasSuffix(file, "_test.go") && slices.Contains(ex.imports, imp) {
-					exempted[file+" "+imp] = true
-					continue
-				}
-				t.Errorf("%s imports %s: the UI module may import rela only through pkg/", file, imp)
 			}
 		}
 	}
 	if files == 0 {
 		t.Fatalf("no Go files under %v", uiModuleRoots)
-	}
-	for file, ex := range uiTestImportExemptions {
-		if ex.reason == "" {
-			t.Errorf("%s: uiTestImportExemptions entry has no reason", file)
-		}
-		for _, imp := range ex.imports {
-			if !exempted[file+" "+imp] {
-				t.Errorf("%s no longer imports %s; remove it from uiTestImportExemptions", file, imp)
-			}
-		}
 	}
 	for file, imports := range importsOf(t, "pkg") {
 		for _, imp := range imports {
