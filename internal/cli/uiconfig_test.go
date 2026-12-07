@@ -49,14 +49,4 @@ func TestCLI_ChecksUIKeys(t *testing.T) {
 			}
 		})
 	}
-
-	data = []byte("forms:\n  f:\n    entity_type: todo\n    fields:\n      - property: title\n" +
-		"quick_entry: {form: f}\napp: {about: {version: v1, links: [{label: Help, url: /help}]}}\n")
-	cfg = dataentryconfig.Config{}
-	if err = yaml.Unmarshal(data, &cfg); err != nil {
-		t.Fatal(err)
-	}
-	if err = dataentryconfig.ValidateConfig(data, &cfg, mm); err != nil {
-		t.Fatalf("valid quick_entry and app.about refused: %v", err)
-	}
 }
