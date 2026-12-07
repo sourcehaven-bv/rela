@@ -4,8 +4,9 @@ type: ticket
 title: API conformance suite that runs without a UI
 kind: test
 priority: medium
-effort: l
-status: backlog
+effort: m
+started: "2026-12-07"
+status: in-progress
 ---
 
 ## Description
