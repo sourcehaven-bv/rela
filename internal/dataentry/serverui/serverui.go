@@ -10,10 +10,14 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/relaserver"
 )
 
-// Options returns the relaserver options that serve the embedded web UI.
-// It fails when the binary embeds no SPA, so a broken build stops at start.
-// The tenant admin command serves nothing, so the caller skips it.
-func Options() ([]relaserver.Option, error) {
+// Options returns the relaserver options that serve the embedded web UI
+// for the command line args. The tenant admin command serves nothing, so
+// it gets no options. Otherwise it fails when the binary embeds no SPA, so
+// a broken build stops at start.
+func Options(args []string) ([]relaserver.Option, error) {
+	if len(args) > 1 && args[1] == "tenant" {
+		return nil, nil
+	}
 	if err := dataentry.CheckEmbeddedSPA(); err != nil {
 		return nil, fmt.Errorf("embedded SPA check failed: %w", err)
 	}

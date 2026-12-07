@@ -3,7 +3,8 @@ id: PLAN-WSB8JXV
 type: planning-checklist
 title: 'Planning: Headless rela-server by default and a rela-deck binary'
 started: "2026-12-07"
-status: in-progress
+completed: "2026-12-07"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->

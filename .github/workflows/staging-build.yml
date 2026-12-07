@@ -137,7 +137,7 @@ jobs:
         env:
           STAGING_VERSION: ${{ steps.version.outputs.version }}
 
-      # Artifact-level guard, same as release.yml: assert the binary that was
+      # Artifact-level guard, same as release.yml: assert the binaries that were
       # actually PACKAGED embeds the SPA. The tree check above validates the
       # working directory; this validates what ships. Without it, dropping or
       # reordering the frontend build would silently produce a tarball that
@@ -157,7 +157,7 @@ jobs:
               internal/dataentry/static/v2
           done
           rm -rf "$dir"
-          echo "Packaged binary embeds the SPA: $(basename "$archive")"
+          echo "Packaged binaries embed the SPA: $(basename "$archive")"
 
       # The digest the deploy pins. roles/atlas passes it to get_url's
       # `checksum:`, which hard-fails the task on a mismatch, so publishing it

@@ -6,7 +6,8 @@ kind: chore
 priority: medium
 effort: s
 started: "2026-12-07"
-status: planning
+completed: "2026-12-07"
+status: done
 ---
 
 ## Description

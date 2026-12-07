@@ -27,14 +27,11 @@ func main() {
 }
 
 // uiOptions serves the embedded web UI, or exits 1 when the binary embeds
-// no SPA. The tenant admin command serves nothing and skips the check.
+// no SPA.
 //
 // coverage-ignore-func: main function - entry point
 func uiOptions() (opts []relaserver.Option, code int) {
-	if len(os.Args) > 1 && os.Args[1] == "tenant" {
-		return nil, 0
-	}
-	opts, err := serverui.Options()
+	opts, err := serverui.Options(os.Args)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "rela-deck:", err)
 		return nil, 1

@@ -1092,6 +1092,8 @@ jobs:
           go list -deps -tags sqlite ./cmd/rela-deck | grep 'blevesearch/bleve' >/dev/null
           go list -deps -tags sqlite ./cmd/rela-deck | grep 'modernc.org/sqlite' >/dev/null
           go list -deps ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
+          go list -deps -tags postgres ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
+          go list -deps -tags sqlite ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
           echo "rela-desktop links the default backend only:"
           forbid 'jackc/pgx' ./cmd/rela-desktop
           forbid 'modernc.org/sqlite' ./cmd/rela-desktop
@@ -1584,7 +1586,7 @@ jobs:
           restore-keys: |
             go-cross-compile-${{ matrix.goos }}-${{ matrix.tags || 'default' }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # CGO off matches the GoReleaser builds for rela / rela-server; this is a
+      # CGO off matches the GoReleaser builds for rela / rela-server / rela-deck; this is a
       # pure cross-compile, so no per-OS C toolchain is needed.
       - name: Build rela + rela-server + rela-deck + rela-docs
         env:
