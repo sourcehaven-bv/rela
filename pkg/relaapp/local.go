@@ -107,11 +107,12 @@ func (l *LocalProject) NeedsSetup() bool { return l.p.NeedsSetup() }
 // Schema summarizes the project's schema, for a setup screen.
 func (l *LocalProject) Schema() uihost.SchemaSummary { return l.p.Schema() }
 
-// QuickEntrySection is the raw `quick_entry:` block of data-entry.yaml,
-// for the desktop to decode. It is zero while the project needs setup or
-// declares no quick entry. The block is never changed after it loads.
-func (l *LocalProject) QuickEntrySection() uiconf.UISection {
-	return l.p.UIConfig().QuickEntry()
+// UISection is the raw `ui.<name>:` block of data-entry.yaml, for the UI
+// of that name to decode. It is zero while the project needs setup, when
+// it has no such block, or when no UI of that name is linked. The block
+// is never changed after it loads.
+func (l *LocalProject) UISection(name string) uiconf.UISection {
+	return l.p.UIConfig().UI(name)
 }
 
 // enter admits one operation unless the project is closed. The caller runs

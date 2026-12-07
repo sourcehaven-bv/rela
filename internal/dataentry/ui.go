@@ -268,7 +268,7 @@ func (c configRoute) serve(w http.ResponseWriter, r *http.Request) {
 	uihost.WriteJSON(w, out)
 }
 
-// aboutWire projects `app.about:` and leaves out a link that fails the
+// aboutWire projects `ui.deck.about:` and leaves out a link that fails the
 // load-time rule ([uiconfig.AboutConfig.ServedLinks]).
 func aboutWire(a uiconfig.AboutConfig) *v1.AppAbout {
 	out := v1.AppAbout{Version: a.Version}

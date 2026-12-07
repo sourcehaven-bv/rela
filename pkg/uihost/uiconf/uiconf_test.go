@@ -6,6 +6,10 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+func init() {
+	RegisterUI("test", func(UISection, *Config) []string { return nil })
+}
+
 func TestWrappers(t *testing.T) {
 	if !ValidAccountLink("https://example.org") || ValidAccountLink("javascript:alert(1)") {
 		t.Error("ValidAccountLink does not follow rela's rule")
@@ -22,7 +26,20 @@ func TestWrappers(t *testing.T) {
 	if err := ValidateThemeManifest(&ThemeManifest{}); err == nil {
 		t.Error("ValidateThemeManifest(empty) = nil, want an error")
 	}
-	RegisterUIValidator(func([]byte, *Config) []string { return nil })
+	if got := UIMessagePath("test", ": bad"); got != "ui.test: bad" {
+		t.Errorf("UIMessagePath(block) = %q", got)
+	}
+	if got := UIMessagePath("test", "a: bad"); got != "ui.test.a: bad" {
+		t.Errorf("UIMessagePath(key) = %q", got)
+	}
+	func() {
+		defer func() {
+			if recover() == nil {
+				t.Error("RegisterUI with a nil validator did not panic")
+			}
+		}()
+		RegisterUI("other", nil)
+	}()
 }
 
 func TestConfigReadsSections(t *testing.T) {
@@ -32,8 +49,12 @@ account:
   contact_email: a@example.org
 palette:
   primary: "#112233"
-quick_entry:
-  form: new_todo
+ui:
+  test:
+    a: 1
+  deck:
+    quick_entry:
+      form: new_todo
 forms:
   new_todo:
     entity_type: todo
@@ -53,8 +74,14 @@ actions:
 	if cfg.App().Name != "Tracker" || cfg.Account() == nil || cfg.Palette() == nil {
 		t.Errorf("sections = %+v %+v %+v, want app, account and palette", cfg.App(), cfg.Account(), cfg.Palette())
 	}
-	if cfg.QuickEntry().IsZero() {
-		t.Error("QuickEntry() is empty, want the quick_entry block")
+	if cfg.UI("test").IsZero() {
+		t.Error("UI(test) is empty, want the block of the linked UI")
+	}
+	if !cfg.UI("deck").IsZero() {
+		t.Error("UI(deck) is set, but no UI named deck is linked")
+	}
+	if !cfg.UI("sail").IsZero() {
+		t.Error("UI(sail) is set, want zero")
 	}
 	if et, ok := cfg.FormEntityType("new_todo"); !ok || et != "todo" {
 		t.Errorf("FormEntityType = %q %v, want todo true", et, ok)
@@ -72,7 +99,7 @@ actions:
 
 func TestZeroConfig(t *testing.T) {
 	for _, cfg := range []*Config{nil, {}, New(nil)} {
-		if cfg.App().Name != "" || cfg.Account() != nil || cfg.Palette() != nil || !cfg.QuickEntry().IsZero() ||
+		if cfg.App().Name != "" || cfg.Account() != nil || cfg.Palette() != nil || !cfg.UI("deck").IsZero() ||
 			cfg.ActionKeys() != nil {
 
 			t.Errorf("%v: want empty sections", cfg)

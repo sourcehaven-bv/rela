@@ -33,7 +33,7 @@ type popupWindow interface {
 }
 
 // quickEntryHotkey owns the global shortcut of the active project's
-// `quick_entry:` block and the one popup it opens. The active project owns
+// `ui.deck.quick_entry:` block and the one popup it opens. The active project owns
 // the shortcut: a project switch re-syncs it and closes an open popup, so a
 // form never saves into a project the user has left.
 type quickEntryHotkey struct {
@@ -161,21 +161,21 @@ func syncQuickEntry(d *Desktop) {
 		if active != nil {
 			// why: a save may only reach the project that owned the shortcut.
 			route = joinBase("/p/"+projectID(active.Opened())+"/", quickEntryRoute)
-			accel = quickEntryAccel(active.Opened(), active.QuickEntrySection())
+			accel = quickEntryAccel(active.Opened(), active.UISection(uiconfig.UIName))
 		}
 		return accel, route
 	})
 }
 
-// quickEntryAccel is the hotkey of the quick entry block sec, or "" when
-// the project declares none.
+// quickEntryAccel is the hotkey of the quick entry in sec, the project's
+// `ui.deck:` block, or "" when the project declares none.
 func quickEntryAccel(project string, sec uiconf.UISection) string {
-	if sec.IsZero() {
+	q, err := uiconfig.QuickEntryOf(sec)
+	if err != nil {
+		slog.Warn("quick entry: reading ui.deck.quick_entry", "project", project, "error", err)
 		return ""
 	}
-	var q uiconfig.QuickEntry
-	if err := sec.Decode(&q); err != nil {
-		slog.Warn("quick entry: reading quick_entry", "project", project, "error", err)
+	if q == nil {
 		return ""
 	}
 	return q.Accelerator()

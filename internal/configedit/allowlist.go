@@ -248,9 +248,9 @@ var editable = map[File][]string{
 		"lists.*.condition",
 		"lists.*.create_form",
 
-		// Quick entry (TKT-24L1H36) names a form, a list and a desktop hotkey;
-		// it runs no code and grants nothing the form does not.
-		"quick_entry.**",
+		// Deck's quick entry (TKT-24L1H36) names a form, a list and a desktop
+		// hotkey; it runs no code and grants nothing the form does not.
+		"ui.deck.quick_entry.**",
 		"lists.*.description",
 		"lists.*.edit_form",
 		"lists.*.empty_message",
@@ -468,9 +468,10 @@ var locked = map[File][]string{
 		// The logo the server writes into the shell for the workspace pages,
 		// like the account links: operator config, not in the Configure space.
 		"app.logo",
-		// The About dialog's version and links: operator config, not in the
-		// Configure space yet.
-		"app.about.**",
+		// Each UI's own block (TKT-HTMV6G1), such as Deck's About dialog. Only
+		// ui.deck.quick_entry is editable; the rest is read by a UI this
+		// server may not link, so it cannot judge an edit to it.
+		"ui.**",
 		// Built-in sidebar rows (TKT-JEAR2UA): not in the Configure space yet.
 		"builtins.**", "spaces.[].builtins.**",
 		// Where suggestions appear (TKT-6EEXXE), locked like next_actions.
@@ -521,6 +522,10 @@ var protective = map[File][]string{
 		"dashboards.*.cards.[].permission",
 		"dashboard.validation.**", "dashboards.*.validation.**", "header_buttons.**", "list_buttons.**",
 		"entity_panels.**", "spaces.[].entity_panels.**",
+		// A UI block, or the whole of ui:, may hold settings this server
+		// cannot read, so removing it is refused. Not "ui.**", which would
+		// also refuse clearing an editable quick-entry key.
+		"ui", "ui.*",
 	},
 	// A script may stamp what acl.yaml decides access by; removing it
 	// would drop that stamp from every record written afterwards.

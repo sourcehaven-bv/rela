@@ -79,12 +79,12 @@ func TestLocalProject_Setup(t *testing.T) {
 	again := openLocal(t, root)
 	require.False(t, again.NeedsSetup())
 	assert.Equal(t, "Notes", again.Name())
-	assert.True(t, again.QuickEntrySection().IsZero(), "a project without quick_entry has no block")
+	assert.True(t, again.UISection("deck").IsZero(), "a project without ui.deck has no block")
 }
 
-func TestLocalProject_QuickEntrySection(t *testing.T) {
-	assert.True(t, openLocal(t, newProject(t, false)).QuickEntrySection().IsZero(), "a project that needs setup has no block")
-	assert.True(t, openLocal(t, newProject(t, true)).QuickEntrySection().IsZero(), "a project without quick_entry has no block")
+func TestLocalProject_UISection(t *testing.T) {
+	assert.True(t, openLocal(t, newProject(t, false)).UISection("deck").IsZero(), "a project that needs setup has no block")
+	assert.True(t, openLocal(t, newProject(t, true)).UISection("deck").IsZero(), "a project without ui.deck has no block")
 }
 
 func TestSettings_RefusedWithoutKeychain(t *testing.T) {
