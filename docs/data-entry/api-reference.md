@@ -350,6 +350,25 @@ permission. Under `as_of` every `_actions` verb is
 
 The guide `docs/point-in-time-reads.md` covers the behaviour in full.
 
+## Command jobs (`_jobs`)
+
+A command can run as a job, which outlives the request that started it:
+
+| Endpoint | Description |
+|---|---|
+| `POST /api/v1/_jobs?command={id}` | Start the command, with `entity_id`, `list_id` or `view_id` as the stream route takes them (201, the job). |
+| `GET /api/v1/_jobs/{job}[?after=N]` | The run so far: its last 1,000 output lines, `dropped`, `next`, `done`, `success`, `error` and `files`. With `after`, only the lines after line `N`. |
+| `POST /api/v1/_jobs/{job}/_cancel` | Interrupt the run (204). |
+
+A job is yours alone: anyone else gets the same 404 as for an unknown job.
+It runs at most 30 minutes and ends when the server stops. A job lives in
+the server process that started it; on another process its id answers 404.
+At most 4 jobs run per caller and 32 in all (429 `too_many_jobs` above
+that), and a finished job stays readable for 15 minutes, while you keep at
+most 8 jobs (64 in all; the oldest finished goes first). Output lines are
+cut at 4 KiB and a run lists at most 50 files. `/api/v1/_jobs/{job}`
+is a live path: its output wakes your subscription to it.
+
 ## Analysis (`_analyze`)
 
 `GET /api/v1/_analyze` runs the validation checks over every entity you may
@@ -886,8 +905,14 @@ The body replaces the whole set; an empty list clears it. The answer is 204.
   against the gantt limits above, because their replays may read every row
   of a type. A write to the entity graph, a lease change or a reload
   replays them. A `command:` document over an entity is served from its
-  render cache, so it may frame only when that entity changes; records,
-  comments, piles and git status are not live paths. Any other path or query parameter
+  render cache, so it may frame only when that entity changes. Records
+  (`/api/v1/_records/{type}`, `/_aggregate`, `/_batch`, `/_transaction`),
+  comments (`/api/v1/_comments/{type}/{id}`), your piles (`/api/v1/_piles`,
+  `/_piles/{id}`) and git status (`/api/v1/_git/status`) are live too: a
+  successful write to that record type, that entity's comments or your
+  piles, or a git sync, replays only those subscriptions. A write on
+  another server process reaches them within about 15 seconds. A records
+  aggregate without `owner` counts against the gantt limits. Any other path or query parameter
   is a 400, and so is a presence path with a bare id on a type that has
   faces. Subscribing to a presence path is what makes you a viewer; see
   [Presence](#presence-_presence). The channel paths are in the realtime

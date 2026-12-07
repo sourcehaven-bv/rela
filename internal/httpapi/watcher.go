@@ -20,6 +20,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/migration"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
+	"github.com/Sourcehaven-BV/rela/internal/wakeup"
 )
 
 // storeWatcher is the optional capability httpapi needs from a
@@ -66,7 +67,10 @@ type sseHandler struct {
 	source func() changefeed.Source
 	// leaseWake and channelWake wake the live-view worker on lease and
 	// channel changes.
-	leaseWake   func() leaseWaker
+	leaseWake func() leaseWaker
+	// wakeSources subscribes to the services that keep data outside the
+	// entity graph (records, comments, piles); see live_wakes.go.
+	wakeSources func() []*wakeup.Sub
 	channelWake func() func() channelChanges
 
 	// timing holds the stream's flush and ping intervals; tests shorten them
@@ -84,6 +88,7 @@ func newSSEHandler(app *App) *sseHandler {
 		live:        func() *liveHub { return app.live },
 		source:      func() changefeed.Source { return app.store },
 		leaseWake:   func() leaseWaker { return app.leases.wakeSource() },
+		wakeSources: func() []*wakeup.Sub { return liveWakeSources(app) },
 		channelWake: func() func() channelChanges { return app.channels.wakeSource() },
 		timing:      defaultSSETimings,
 	}
@@ -226,7 +231,7 @@ func (h *sseHandler) startStoreEventBridge() {
 		slog.Warn("sse: change feed not started", "error", err)
 		return
 	}
-	h.live().start(feed, h.leaseWake(), h.channelWake())
+	h.live().start(feed, h.leaseWake(), h.channelWake(), h.wakeSources()...)
 }
 
 // relationEndTypes is every entity type a relation of state's metamodel can
