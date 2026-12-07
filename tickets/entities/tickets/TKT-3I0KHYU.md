@@ -11,8 +11,7 @@ status: backlog
 ## Description
 
 Object garbage collection deletes under per-object advisory locks, but two cases
-can still remove an object a committed row names (RR-WFEV2B9 or its sibling in
-TKT-VCE30IJ, and the residual risk in the protocol comment of
+can still remove an object a committed row names (RR-RQBXNH1 in TKT-VCE30IJ, and the residual risk in the protocol comment of
 `internal/store/pgstore/blob.go`):
 
 - a DeleteObjects request that times out may still be carried out by S3
