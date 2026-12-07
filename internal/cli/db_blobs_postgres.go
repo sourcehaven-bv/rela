@@ -1,0 +1,102 @@
+//go:build postgres
+
+package cli
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+
+	"github.com/Sourcehaven-BV/rela/internal/s3blob"
+	"github.com/Sourcehaven-BV/rela/internal/s3blob/s3cfg"
+	"github.com/Sourcehaven-BV/rela/internal/store/pgstore"
+)
+
+// errNoObjectStorage is returned when a blobs command needs the bucket and
+// $RELA_S3_BUCKET is unset.
+var errNoObjectStorage = errors.New("no object storage configured: set " + s3cfg.EnvBucket +
+	" (and the other RELA_S3_* variables)")
+
+// withBlobMaintenance resolves the database like the other db commands and
+// runs fn on a maintenance engine. With needObjects, a missing bucket
+// configuration is an error; without it the engine gets no bucket.
+func withBlobMaintenance(ctx context.Context, needObjects bool, fn func(*pgstore.BlobMaintenance) error) error {
+	cfg, ok, err := s3cfg.FromEnv(os.Getenv)
+	if err != nil {
+		return err
+	}
+	if needObjects && !ok {
+		return errNoObjectStorage
+	}
+	//nolint:contextcheck // resolveDSN bounds its own lookups, as for every db command.
+	db, err := resolveDSN(projectPath, tenantOrg)
+	if err != nil {
+		return err
+	}
+	defer db.release()
+	var objects pgstore.BlobCollector
+	if needObjects {
+		client, newErr := s3blob.New(ctx, cfg)
+		if newErr != nil {
+			return newErr
+		}
+		fmt.Printf("Object storage: %s\n", client)
+		objects = client
+	}
+	return pgstore.WithBlobMaintenanceDSN(ctx, db.dsn, objects, fn)
+}
+
+func runDBBlobsStatus(ctx context.Context) error {
+	return withBlobMaintenance(ctx, false, func(m *pgstore.BlobMaintenance) error {
+		st, err := m.Status(ctx)
+		if err != nil {
+			return err
+		}
+		fmt.Printf("Schema %s\n", st.Schema)
+		fmt.Printf("  in database:       %d attachments, %d bytes\n", st.DBRows, st.DBBytes)
+		fmt.Printf("  in object storage: %d attachments, %d bytes\n", st.ObjectRows, st.ObjectBytes)
+		return nil
+	})
+}
+
+func runDBBlobsMigrate(ctx context.Context, to string) error {
+	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance) error {
+		move, label := m.MoveToObjects, "object storage"
+		if to == "db" {
+			move, label = m.MoveToDatabase, "the database"
+		}
+		res, err := move(ctx, func(done int, _ pgstore.BlobMoveResult) {
+			if done%100 == 0 {
+				fmt.Printf("  %d attachments handled\n", done)
+			}
+		})
+		fmt.Printf("Moved %d attachments (%d bytes) to %s; skipped %d changed while running.\n",
+			res.Moved, res.Bytes, label, res.Skipped)
+		if err != nil {
+			return fmt.Errorf("migration stopped; run the command again to resume: %w", err)
+		}
+		if res.Skipped > 0 {
+			fmt.Println("Run the command again to move the skipped attachments.")
+		}
+		if to == "db" && res.Moved > 0 {
+			fmt.Println("The objects are still in the bucket; run 'rela db blobs gc' to delete them.")
+		}
+		return nil
+	})
+}
+
+func runDBBlobsGC(ctx context.Context, dryRun bool) error {
+	return withBlobMaintenance(ctx, true, func(m *pgstore.BlobMaintenance) error {
+		res, err := m.CollectGarbage(ctx, dryRun)
+		verb := "Deleted"
+		if dryRun {
+			verb = "Would delete"
+		}
+		fmt.Printf("Scanned %d objects. %s %d unreferenced objects.\n", res.Scanned, verb, res.Deleted)
+		if res.Foreign > 0 {
+			fmt.Printf("Left %d keys that are not attachment objects alone.\n", res.Foreign)
+		}
+		return err
+	})
+}

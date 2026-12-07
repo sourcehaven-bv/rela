@@ -1,0 +1,5 @@
+package github.com/Sourcehaven-BV/rela/pkg/mdformat
+
+const github.com/Sourcehaven-BV/rela/pkg/mdformat.DefaultLineWidth untyped int
+func github.com/Sourcehaven-BV/rela/pkg/mdformat.FormatMarkdown(content string) string
+func github.com/Sourcehaven-BV/rela/pkg/mdformat.FormatMarkdownWithWidth(content string, lineWidth int) string

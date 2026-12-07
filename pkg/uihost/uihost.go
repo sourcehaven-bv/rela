@@ -74,7 +74,10 @@ type Host struct {
 	// afresh, for use with API, and ends at the credential's expiry. Watch
 	// returns nil when ctx ends, [ErrWatchExpired] when the credential
 	// expires and [ErrWatchConfigChanged] when the configuration changes; a
-	// refusal to start wraps [ErrWatchRefused].
+	// refusal to start wraps [ErrWatchRefused]. It accepts every caller an
+	// /api/v1/_events stream accepts, the anonymous one included; anonymous
+	// callers count as one identity for the gantt cap, and the per-identity
+	// total does not apply to them.
 	Watch func(ctx context.Context, subs []LiveSub, round func(ctx context.Context, keys []string)) error
 	// InternalError answers a 500. The cause goes to the server log, never
 	// to the client.

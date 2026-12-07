@@ -15,7 +15,9 @@ import (
 // comparisons (TKT-8HY05WB): a boolean tree is two-valued on every backend,
 // so NOT over a row without the property matches; a relation check may sit
 // under OR and NOT; OrderString compares string values only, byte-wise;
-// OrderInteger compares integers and integer-shaped strings only.
+// OrderInteger compares integers and integer-shaped strings only; OrderDate
+// compares strings that are real YYYY-MM-DD days only, so 2026-02-30, month
+// 13, a number, a list, a timestamp and an absent value take no part.
 func RunGraphCondTests(t *testing.T, f Factory) {
 	t.Helper()
 	trivial := store.InWorld(store.TrivialScope())
@@ -124,6 +126,38 @@ func RunGraphCondTests(t *testing.T, f Factory) {
 				require.Equal(t, tc.want, where(t, s, "task", prop("name", tc.op, store.OrderString, tc.v)))
 			})
 		}
+	})
+
+	t.Run("OrderDate", func(t *testing.T) {
+		s := f(t)
+		for id, v := range map[string]any{
+			"D-1": "2026-12-03", "D-2": "2026-12-04", "D-3": "2026-12-05", "D-4": "2024-02-29",
+			"D-5": "2026-02-30", "D-6": "2026-13-01", "D-7": "2026-1-1", "D-8": "TBD", "D-9": "",
+			"D-10": 20261204, "D-11": []any{"2026-12-04"}, "D-12": "2026-12-04T00:00:00Z", "D-13": "２０２６-12-04",
+			"D-15": "1900-02-29", "D-16": "2000-02-29",
+		} {
+			seedEntityWithProps(t, s, "task", id, map[string]any{"due": v})
+		}
+		seedEntityWithProps(t, s, "task", "D-14", map[string]any{"status": "open"})
+		for _, tc := range []struct {
+			name string
+			op   store.PropOp
+			v    string
+			want []string
+		}{
+			{"less", store.PropLess, "2026-12-04", []string{"D-1", "D-4", "D-16"}},
+			{"less equal", store.PropLessEqual, "2026-12-04", []string{"D-1", "D-2", "D-4", "D-16"}},
+			{"greater", store.PropGreater, "2026-12-04", []string{"D-3"}},
+			{"greater equal", store.PropGreaterEqual, "2024-02-29", []string{"D-1", "D-2", "D-3", "D-4"}},
+		} {
+			t.Run(tc.name, func(t *testing.T) {
+				require.ElementsMatch(t, tc.want, where(t, s, "task", prop("due", tc.op, store.OrderDate, tc.v)))
+			})
+		}
+		t.Run("not matches the rows outside the range", func(t *testing.T) {
+			got := where(t, s, "task", store.NotCond(prop("due", store.PropLessEqual, store.OrderDate, "2026-12-04")))
+			require.ElementsMatch(t, []string{"D-3", "D-5", "D-6", "D-7", "D-8", "D-9", "D-10", "D-11", "D-12", "D-13", "D-14", "D-15"}, got)
+		})
 	})
 
 	t.Run("Where_related_under_or_and_not", func(t *testing.T) {
@@ -238,6 +272,7 @@ func RunGraphCondTests(t *testing.T, f Factory) {
 			cond store.Cond
 		}{
 			{"integer kind needs an integer value", prop("prio", store.PropGreater, store.OrderInteger, "2.5")},
+			{"date kind needs a day", prop("due", store.PropGreater, store.OrderDate, "2026-02-30")},
 			{"kind needs an ordered operator", store.PropLeaf(store.PropPredicate{
 				Property: "prio", Op: store.PropEqual, Value: "1", Kind: store.OrderInteger})},
 			{"not takes one argument", store.Cond{Op: store.CondNot}},

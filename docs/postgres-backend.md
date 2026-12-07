@@ -216,6 +216,108 @@ sample of the blocking values — this prints entity data, so it is opt-in and
 operator-only). Because the dry-run and the real startup reconcile share one
 planner, what the dry-run predicts is what startup does.
 
+## Attachment storage
+
+By default the PostgreSQL build keeps attachment bytes in the `attachments`
+table. It can keep them in an S3-compatible bucket instead, such as AWS S3
+or MinIO. The database still records which files exist, with each file's
+size and SHA-256; the bucket holds only the bytes.
+
+### Configuring object storage
+
+Object storage is configured through the environment only, like
+`RELA_DATABASE_URL`. No flag takes a credential.
+
+| Variable | Meaning |
+| --- | --- |
+| `RELA_S3_BUCKET` | The bucket. Setting it turns object storage on. |
+| `RELA_S3_ENDPOINT` | `host[:port]` without a scheme. Default: `s3.amazonaws.com`. |
+| `RELA_S3_REGION` | The bucket's region, when the server needs it. |
+| `RELA_S3_PREFIX` | Optional key prefix, such as `rela/prod`. |
+| `RELA_S3_ACCESS_KEY_ID`, `RELA_S3_SECRET_ACCESS_KEY` | Static credentials. When both are unset, rela uses the standard AWS environment variables, the shared credentials file, then the instance's IAM role. |
+| `RELA_S3_INSECURE` | `true` for plain HTTP. Use it only for a local MinIO. |
+| `RELA_S3_ALLOW_UNENCRYPTED` | `true` accepts a bucket without default encryption. Use it only for a local MinIO. |
+| `RELA_S3_GC_INTERVAL` | How often each server deletes unreferenced objects, as a Go duration (at least `1m`). Default: `24h`. |
+
+At startup rela checks the bucket and refuses it when:
+
+- versioning is enabled or suspended. In a versioned bucket a delete keeps
+  the old bytes, so deleted and erased attachments would never go away.
+- it has no default (server-side) encryption, unless
+  `RELA_S3_ALLOW_UNENCRYPTED=true`. AWS S3 encrypts new buckets by default;
+  other providers may need it turned on.
+
+Keep the bucket private. rela never hands out bucket URLs: every download
+goes through rela's access control.
+
+With object storage on, new uploads go to the bucket. rela reads both
+locations, so attachments already in the table keep working. A store
+without object storage configured refuses to read an attachment that is in
+the bucket and says why.
+
+Upgrade every server process before you set `RELA_S3_BUCKET`. A binary
+from before this feature reads an attachment in the bucket as an empty file.
+
+### How the bytes are stored
+
+Each object is named after the SHA-256 of its bytes:
+`<prefix>/<scope id>/<schema>/sha256/<hash>`. The scope id is a random UUID
+that each schema gets when it is migrated. Equal files in one schema share
+one object, and each tenant schema has its own key space. On every read
+rela checks the bytes against the hash the database recorded, and refuses
+to serve a file that does not match.
+
+Give every database its own bucket, or at least its own `RELA_S3_PREFIX`.
+The scope id keeps two databases apart when they share both: garbage
+collection lists and deletes only the keys under its own scope id. A copy
+of a database, such as a staging database restored from a production dump,
+keeps the scope id of the original. Such a copy must never use the
+original's bucket and prefix: its garbage collection would delete the
+original's newer attachments, which the copy has no rows for. Copy the
+objects to the copy's own bucket or prefix, or run
+`rela db blobs migrate --to db` on the original before you take the dump.
+
+Deleting an entity or replacing a file removes only the database row. The
+object stays until garbage collection removes it. Every server runs
+garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
+by default), so the bytes of a deleted attachment stay in the bucket for at
+most one interval while a server runs. Servers sharing a database may all
+run it; they do not get in each other's way.
+
+### Moving bytes and collecting garbage
+
+`rela db blobs` moves bytes that are already stored and cleans up the
+bucket. Like `rela db migrate`, it acts on the database in
+`RELA_DATABASE_URL`, or on the tenant `--tenant` names.
+
+```bash
+rela-postgres db blobs status            # where the bytes are now
+rela-postgres db blobs migrate --to s3   # table → bucket
+rela-postgres db blobs migrate --to db   # bucket → table
+rela-postgres db blobs gc --dry-run      # count objects no row names
+rela-postgres db blobs gc                # delete them
+```
+
+Both directions need `RELA_S3_BUCKET`: the bucket is the target of
+`--to s3` and the source of `--to db`. A migration can run while servers
+are writing. It moves one attachment at a time, and skips and counts an
+attachment that changed while it ran. Run it again to move what it skipped
+or to resume after an interruption. `--to db` checks each object's hash
+before it writes the bytes into the table.
+
+`--to db` leaves the objects in the bucket. Run `gc` afterwards to delete
+them, then unset `RELA_S3_BUCKET`.
+
+`gc` runs the same collection as the servers do, at once. Use it after
+`migrate --to db`, or for a schema no server has open. It is safe to run
+while servers write: an upload and the collector take a lock on the same
+object, so the collector never deletes an object that a new attachment
+uses.
+
+When you restore a database backup, its rows may name objects that a later
+`gc` deleted. Keep bucket backups at least as long as database backups, or
+run `migrate --to db` before you take a backup that must stand alone.
+
 ## Search
 
 In the PostgreSQL build, search runs **in the database** — there is no bleve
@@ -1413,6 +1515,12 @@ What it removes:
   everything the store keeps for the tenant: entities, relations,
   attachment bytes, search, version history, comments, jobs, leases, piles,
   runtime state and the audit log.
+- With [object storage](#attachment-storage) configured, every object under
+  the tenant's key prefix. They are deleted under the tenant's lock before
+  the schema is dropped, so a failure leaves the schema for a rerun. Run the
+  command with the same `RELA_S3_*` variables as the servers. Without them
+  the command refuses to drop a schema whose attachments are in the bucket,
+  because nothing could find those objects afterwards.
 - Audit records from before the database audit log, in
   `.rela/audit/tenants/<schema>/` on this host. If that directory is a symlink, the command refuses, so that
   it never reports records removed that are still on disk.

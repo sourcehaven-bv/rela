@@ -29,7 +29,7 @@ func TestRowColumns(t *testing.T) {
 			if tc.got.Hash != tc.el.Hash.String() {
 				t.Fatalf("hash %q, want %q", tc.got.Hash, tc.el.Hash.String())
 			}
-			args := tc.got.Args()
+			args := reconcile.ColumnArgs(tc.got)
 			if len(args) != 5 || args[0] != tc.got.Hash || args[4] != tc.got.Limbs[3] {
 				t.Fatalf("args %v not in column order", args)
 			}

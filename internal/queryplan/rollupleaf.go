@@ -64,9 +64,9 @@ type LoweredRollup struct {
 // Where. Any other comparison of a roll-up declines as there. The caller
 // must still check that p is visible to the reader on every row.
 func LowerConditionRollups(
-	prog *predicate.Program, meta *metamodel.Metamodel, entityType, identity string, facts RollupFacts,
+	prog *predicate.Program, meta *metamodel.Metamodel, entityType string, req Request, facts RollupFacts,
 ) (ConditionLowering, error) {
-	return lowerCondition(prog, meta, entityType, identity, facts)
+	return lowerCondition(prog, meta, entityType, req, facts)
 }
 
 // lowerRollup lowers a comparison of a roll-up property.

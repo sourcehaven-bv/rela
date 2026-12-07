@@ -128,10 +128,23 @@ per round and a membership change applies on the next round. The first round,
 with every key, runs once the baseline is taken. A round ends at the credential
 expiry. Watch returns nil at the caller's context end, `ErrWatchExpired` at
 credential expiry and `ErrWatchConfigChanged` on a config change.
+Watch accepts exactly the callers `/api/v1/_events` accepts, the anonymous
+caller included: in rela's default open mode a UI stream is live without a
+named user. A mode that refuses anonymous callers refuses them at the
+`/api/` edge, before Watch runs. Anonymous callers share one identity, as on
+`_events`: the 16-per-stream cap applies, the 64-per-identity cap does not,
+and the gantt cap bounds them all together. In open mode every user is that
+one identity, so four gantt subscriptions are the limit for the whole
+server; a watch past it is refused with `too_many_gantts` (accepted limit).
+A watch round reads through the loopback, so its reads are not shared
+between connections as `_events` replays are; at most four such reads run
+at once across every watch. A UI's own work in a round holds no slot.
 
 Tests: `TestUILoopback_RefusesOuterMuxCallers` (header, JWT and open-ACL modes),
 `TestUILoopback_ServesCallerGrants`, `TestWatch_RoundsResolveIdentityAfresh`,
-`TestWatch_Refusals`.
+`TestWatch_Refusals`, `TestWatch_AnonymousInOpenModeIsLive`,
+`TestWatch_AnonymousRefusedWhereEventsRefuses`,
+`TestWatch_AnonymousSkipsIdentityCap`, `TestWatch_ConcurrentRoundReadsAreBounded`.
 
 ### Data aliases in phase 5
 

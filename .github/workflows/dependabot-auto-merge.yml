@@ -7,13 +7,17 @@ name: Dependabot Auto-Merge
 # gate is the production rollout, not this merge. PROCEDURE-ojo4 1.1 in
 # Atlas sets these conditions.
 #
-# pull_request_target runs this file from the base branch, so a PR cannot
-# change it. It never checks out or runs PR code.
+# Triggered by pull_request, because GitHub blocks pull_request_target on
+# public repositories by default. A Dependabot-triggered run gets a read-only
+# GITHUB_TOKEN and only Dependabot secrets. The job runs only when Dependabot
+# opened the PR and made the last push, so nobody else's code reaches the
+# App token. It never checks out or runs PR code.
 #
-# Auto-merge is enabled with the GitHub App token (APP_ID, APP_PRIVATE_KEY),
-# so the merge commit triggers the push workflows; GITHUB_TOKEN merges do not.
+# Auto-merge is enabled with the GitHub App token (APP_ID, APP_PRIVATE_KEY,
+# stored as Dependabot secrets), so the merge commit triggers the push
+# workflows; GITHUB_TOKEN merges do not.
 
-on: pull_request_target
+on: pull_request
 
 permissions:
   contents: read

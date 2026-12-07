@@ -19,6 +19,7 @@ func evalMeta() *metamodel.Metamodel {
 				"count":  {Type: metamodel.PropertyTypeInteger},
 				"active": {Type: metamodel.PropertyTypeBoolean},
 				"due":    {Type: metamodel.PropertyTypeDate},
+				"stamp":  {Type: metamodel.PropertyTypeDatetime},
 				"tags":   {Type: metamodel.PropertyTypeString, List: true},
 			}},
 		},
@@ -79,15 +80,24 @@ func TestEvaluator_Compile_And_Matches(t *testing.T) {
 		}
 	}
 
-	// A date comparison never lowers, so an unset date stays an error
-	// under LoweringSemantics too: a list condition fails loudly rather
-	// than silently dropping the row.
+	// A date comparison lowers (TKT-4Z2BIRG), so an unset or unreadable
+	// date is in no range under LoweringSemantics, as in the store.
 	due, err := lowering.Compile("item", "entity.due < today()")
 	if err != nil {
 		t.Fatalf("compile: %v", err)
 	}
-	if _, err := lowering.Matches(context.Background(), due, "item", "I-3", map[string]any{}); err == nil {
-		t.Error("unset due under LoweringSemantics: expected an eval error")
+	for _, props := range []map[string]any{{}, {"due": "TBD"}, {"due": "2026-02-30"}} {
+		got, mErr := lowering.Matches(context.Background(), due, "item", "I-3", props)
+		if mErr != nil || got {
+			t.Errorf("due=%v under LoweringSemantics: got %v, %v; want false, nil", props["due"], got, mErr)
+		}
+	}
+	stamp, err := lowering.Compile("item", "entity.stamp < now()")
+	if err != nil {
+		t.Fatalf("compile: %v", err)
+	}
+	if got, mErr := lowering.Matches(context.Background(), stamp, "item", "I-4", map[string]any{}); mErr != nil || got {
+		t.Errorf("unset datetime under LoweringSemantics: got %v, %v; want false, nil", got, mErr)
 	}
 }
 

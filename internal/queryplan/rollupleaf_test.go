@@ -66,7 +66,7 @@ func TestLowerConditionRollups_Lowers(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			got, err := queryplan.LowerConditionRollups(prog, meta, "task", "PERS-JV", leafFacts)
+			got, err := queryplan.LowerConditionRollups(prog, meta, "task", queryplan.Request{Identity: "PERS-JV"}, leafFacts)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -105,7 +105,7 @@ func TestLowerConditionRollups_Declines(t *testing.T) {
 		{"entity.held_max == true", "only an exists roll-up", leafFacts},
 		{"entity.first_due == '2026-01-01'", "", leafFacts},
 		{"entity.held_deferred == false", "no exact store form", leafFacts},
-		{"entity.held == false and entity.due > '2026-01-01'", "", leafFacts},
+		{"entity.held == false and entity.stamp > '2026-01-01'", "", leafFacts},
 		{"entity.held_nested == false", "roll-up over a roll-up", leafFacts},
 		{"entity.waiting_gated == false", "order field", leafFacts},
 		{"entity.held ~= true", "", leafFacts},
@@ -117,7 +117,7 @@ func TestLowerConditionRollups_Declines(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			_, err = queryplan.LowerConditionRollups(prog, meta, "task", "PERS-JV", tc.facts)
+			_, err = queryplan.LowerConditionRollups(prog, meta, "task", queryplan.Request{Identity: "PERS-JV"}, tc.facts)
 			if err == nil {
 				t.Fatal("lowered; want the Go path")
 			}

@@ -10730,9 +10730,11 @@ needs it reads it from the file.
 > them, put them in a script file and invoke that script as the program.
 
 Command renderer output is cached to disk at
-`.rela/documents/<entry>-<hash>.html` keyed by an FNV hash of the entry
-entity. Subsequent requests for the same entity skip the command and serve
-the cached HTML until the entity changes.
+`.rela/documents/<entry>-<document>-<hash>.html`, keyed by the document and
+an FNV hash of the entry entity, with the Markdown it was made from beside it
+in a `.md` file. Subsequent requests for the same document and entity skip
+the command and serve the cached HTML (or, with `format=markdown`, the
+Markdown) until the entity changes.
 
 ### Lua script renderer (`script:`)
 
@@ -10824,7 +10826,7 @@ HTML: any author-supplied `return_to` on an internal link is stripped
 (with a warning) and replaced with one the server controls. The legacy
 `edit://` / `create://` schemes log a warning and pass through unchanged
 so downstream projects notice and migrate. Cached document renders
-(`.rela/documents/<entry>-<hash>.html`) are `return_to`-free; the
+(`.rela/documents/<entry>-<document>-<hash>.html`) are `return_to`-free; the
 rewrite happens after the cache read, so two viewers of the same entry
 under different `return_to` values each get their own value rewritten
 in.
@@ -10951,9 +10953,10 @@ covered in the **User defaults** section earlier in this guide.
 
 ### Caching and live-reload
 
-- **Command renders** are cached on disk (`.rela/documents/<entry>-<hash>.html`).
-  The hash includes only the entry entity, so the cache refreshes when the
-  entry entity changes.
+- **Command renders** are cached on disk
+  (`.rela/documents/<entry>-<document>-<hash>.html` and `.md`). The hash
+  includes only the entry entity, so the cache refreshes when the entry
+  entity changes. Old files are not removed.
 - **Script renders** are not cached on disk. Use `rela.cache.memoize` inside
   your script to share work across requests within the same server process.
 - **SSE live-reload** refreshes a document when the entry entity changes.

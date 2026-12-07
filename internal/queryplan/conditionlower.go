@@ -5,6 +5,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/predicate"
@@ -96,6 +97,9 @@ func (c LoweredCond) PropCond() (store.Cond, bool) {
 //     unset value as the language's equality is
 //   - a membership (`has_current_user(entity.list)`) lowers to a non-scalar
 //     [store.PropEqual], which every backend reads as "some element equals"
+//   - a comparison of a scalar `date` property in the default format with a
+//     date literal, today() or now() lowers with [store.OrderDate];
+//     today() and now() bind from [Request.ReadTime]
 //   - `related(...)` on the entity lowers to a traversal leaf
 //
 // Every leaf must produce a predicate with the same meaning, or ok is false
@@ -104,8 +108,9 @@ func (c LoweredCond) PropCond() (store.Cond, bool) {
 //   - an equality the metamodel gate refuses (an undeclared property, a
 //     boolean, decimal, date or list, or `id`) declines, as does a
 //     membership over anything but a declared list of strings
-//   - an ordered comparison on a decimal, date, datetime, boolean or list
-//     declines (dates wait for canonical storage, TKT-4Z2BIRG)
+//   - an ordered comparison on a decimal, datetime, boolean or list
+//     declines, as does a date with a custom `format:` or an equality of
+//     a date with an instant that is not midnight
 //   - a rollup property declines: the stored row holds no rollup value
 //     ([LowerConditionRollups] lowers some comparisons of one)
 //   - `current_user.tool` declines, and a `current_user` reference with no
@@ -117,13 +122,11 @@ func (c LoweredCond) PropCond() (store.Cond, bool) {
 // judges a redacted row must push only when every attribute the condition
 // reads is visible to the principal on every row.
 //
-// identity is the request's query identity, empty when there is none. It is
-// an argument, never state: the resolvers that call this are shared across
-// principals.
+// req carries the request's identity and read time ([Request]).
 func LowerCondition(
-	prog *predicate.Program, meta *metamodel.Metamodel, entityType, identity string,
+	prog *predicate.Program, meta *metamodel.Metamodel, entityType string, req Request,
 ) (ConditionLowering, bool) {
-	out, err := LowerConditionExplained(prog, meta, entityType, identity)
+	out, err := LowerConditionExplained(prog, meta, entityType, req)
 	return out, err == nil
 }
 
@@ -132,14 +135,27 @@ func LowerCondition(
 // [*UnsupportedConditionError] naming the refused part. A caller with no
 // Go path to fall back on (MCP list_entities) returns it to its user.
 func LowerConditionExplained(
-	prog *predicate.Program, meta *metamodel.Metamodel, entityType, identity string,
+	prog *predicate.Program, meta *metamodel.Metamodel, entityType string, req Request,
 ) (ConditionLowering, error) {
-	return lowerCondition(prog, meta, entityType, identity, nil)
+	return lowerCondition(prog, meta, entityType, req, nil)
+}
+
+// Request is what a lowering binds for one operation. It is an argument,
+// never state: the resolvers that lower conditions are shared across
+// principals and requests. The zero value has no identity and no read time.
+type Request struct {
+	// Identity is the request's query identity, empty when there is none.
+	// A `current_user` reference without one declines.
+	Identity string
+	// ReadTime is the operation's read time (internal/readtime). today()
+	// and now() bind from it; zero declines them. A lowering computed once
+	// and reused across requests must pass zero, or it fixes "today".
+	ReadTime time.Time
 }
 
 // lowerCondition is [LowerConditionRollups]; nil facts lower no roll-up.
 func lowerCondition(
-	prog *predicate.Program, meta *metamodel.Metamodel, entityType, identity string, facts RollupFacts,
+	prog *predicate.Program, meta *metamodel.Metamodel, entityType string, req Request, facts RollupFacts,
 ) (ConditionLowering, error) {
 	if prog == nil || meta == nil || entityType == "" {
 		return ConditionLowering{}, &UnsupportedConditionError{Construct: "condition", Reason: "nothing to lower"}
@@ -152,7 +168,9 @@ func lowerCondition(
 				"string or integer literal, related(...), and and/or/not over those",
 		}
 	}
-	l := lowerer{meta: meta, types: []string{entityType}, identity: identity, rollups: facts}
+	l := lowerer{
+		meta: meta, types: []string{entityType}, identity: req.Identity, readTime: req.ReadTime, rollups: facts,
+	}
 	root, err := l.lower(tree)
 	if err != nil {
 		return ConditionLowering{}, err
@@ -205,12 +223,12 @@ func (e *UnsupportedConditionError) Error() string {
 // row: otherwise the store drops rows the Go check would keep, and whether
 // a row appears reveals a hidden value.
 func ConditionSuperset(
-	prog *predicate.Program, meta *metamodel.Metamodel, entityType, identity string,
+	prog *predicate.Program, meta *metamodel.Metamodel, entityType string, req Request,
 ) ConditionLowering {
 	if prog == nil || meta == nil || entityType == "" {
 		return ConditionLowering{}
 	}
-	l := lowerer{meta: meta, types: []string{entityType}, identity: identity}
+	l := lowerer{meta: meta, types: []string{entityType}, identity: req.Identity, readTime: req.ReadTime}
 	root := LoweredCond{Op: store.CondAnd}
 	for _, t := range prog.ConditionConjuncts(predicatefns.CurrentUserPrefilterSpec()) {
 		c, err := l.lower(t)
@@ -294,6 +312,7 @@ type lowerer struct {
 	meta     *metamodel.Metamodel
 	types    []string
 	identity string
+	readTime time.Time
 	rollups  RollupFacts
 }
 
@@ -343,6 +362,8 @@ func (l lowerer) lowerCompare(c predicate.Comparison) (LoweredCond, error) {
 		return l.lowerRollup(c)
 	}
 	switch {
+	case c.Date:
+		return l.lowerDate(c)
 	case c.Bool:
 		return refuse("a boolean comparison lowers only on an exists roll-up")
 	case c.Int:
@@ -388,6 +409,10 @@ func describeComparison(c predicate.Comparison) string {
 		rhs = predicatefns.CurrentUserPrefilterSpec().ConstVar + "." + c.FromVar
 	case c.Int:
 		rhs = c.Value
+	case c.Date && c.Func != "":
+		rhs = c.Func + "()"
+	case c.Date:
+		rhs = strconv.Quote(c.Time.UTC().Format(time.RFC3339Nano))
 	}
 	switch {
 	case c.List:

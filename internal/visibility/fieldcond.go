@@ -320,7 +320,7 @@ func absentLeaf(p store.PropPredicate) (bool, error) {
 		}
 		return true, nil
 	case store.PropLess, store.PropLessEqual, store.PropGreater, store.PropGreaterEqual:
-		if p.Kind != store.OrderString && p.Kind != store.OrderInteger {
+		if p.Kind != store.OrderString && p.Kind != store.OrderInteger && p.Kind != store.OrderDate {
 			break
 		}
 		return false, nil
