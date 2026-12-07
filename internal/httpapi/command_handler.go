@@ -56,6 +56,9 @@ type commandHandler struct {
 	// each other's tokens.
 	files *commandFileStore
 
+	// jobs holds the command jobs (see live_jobs.go).
+	jobs *commandJobs
+
 	// redactor applies field-level `visible:` redaction to an ENTITY-context
 	// payload (BUG-G2BASF). The view context gets this for free — its
 	// viewResult arrives already row-gated and redacted from executeView
