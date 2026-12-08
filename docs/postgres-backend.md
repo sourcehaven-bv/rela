@@ -282,9 +282,10 @@ objects to the copy's own bucket or prefix, or run
 Deleting an entity or replacing a file removes only the database row. The
 object stays until garbage collection removes it. Every server runs
 garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
-by default), so the bytes of a deleted attachment stay in the bucket for at
-most one interval while a server runs. Garbage collection leaves objects
-younger than `RELA_S3_GC_MIN_AGE` (one hour by default). A lock on each
+by default). Garbage collection leaves objects younger than
+`RELA_S3_GC_MIN_AGE` (one hour by default). So while a server runs, the
+bytes of a deleted attachment stay in the bucket for at most one interval
+plus the minimum age. A lock on each
 object is what keeps a new attachment's object from being deleted; the age
 only spares uploads in progress a second upload. Servers sharing a
 database may all run it; they do not get in each other's way.
@@ -311,8 +312,10 @@ attachment that changed while it ran. Run it again to move what it skipped
 or to resume after an interruption. `--to db` checks each object's hash
 before it writes the bytes into the table.
 
-`--to db` leaves the objects in the bucket. Run `gc` afterwards to delete
-them, then unset `RELA_S3_BUCKET`.
+`--to db` leaves the objects in the bucket. Run `gc --min-age 0s`
+afterwards to delete them all, then unset `RELA_S3_BUCKET`. A plain `gc`
+leaves the objects written in the last `RELA_S3_GC_MIN_AGE`, and once the
+bucket is unset nothing collects them.
 
 `gc` runs the same collection as the servers do, at once. Use it after
 `migrate --to db`, or for a schema no server has open. It is safe to run

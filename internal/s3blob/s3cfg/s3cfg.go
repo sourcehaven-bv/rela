@@ -45,8 +45,9 @@ type Config struct {
 	GCMinAge time.Duration
 }
 
-// DefaultGCInterval bounds how long the bytes of a deleted attachment stay
-// in the bucket when [EnvGCInterval] is unset.
+// DefaultGCInterval is how often a server collects when [EnvGCInterval] is
+// unset. The bytes of a deleted attachment stay in the bucket for at most
+// the interval plus the minimum age ([EnvGCMinAge]).
 const DefaultGCInterval = 24 * time.Hour
 
 // DefaultGCMinAge is the age below which garbage collection leaves an

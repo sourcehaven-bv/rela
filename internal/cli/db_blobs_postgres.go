@@ -86,7 +86,7 @@ func runDBBlobsMigrate(ctx context.Context, to string) error {
 			fmt.Println("Run the command again to move the skipped attachments.")
 		}
 		if to == "db" && res.Moved > 0 {
-			fmt.Println("The objects are still in the bucket; run 'rela db blobs gc' to delete them.")
+			fmt.Println("The objects are still in the bucket; run 'rela db blobs gc --min-age 0s' to delete them all.")
 		}
 		return nil
 	})
