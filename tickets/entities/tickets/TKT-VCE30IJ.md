@@ -5,7 +5,9 @@ title: Harden S3 attachment GC and uploads
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+started: "2026-12-07"
+completed: "2026-12-07"
+status: done
 ---
 
 ## Description

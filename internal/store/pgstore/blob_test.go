@@ -3,6 +3,7 @@ package pgstore_test
 import (
 	"bytes"
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -25,19 +26,28 @@ import (
 
 // fakeBlobs is an in-memory pgstore.BlobCollector. afterPut, when set, runs
 // after every Put with the key, so a test can play a collector that deletes
-// the object between the upload and the transaction.
+// the object between the upload and the transaction. Every object is
+// stamped with the time it was written; backdate moves a stamp.
 type fakeBlobs struct {
-	mu       sync.Mutex
-	objects  map[string][]byte
-	puts     int
-	afterPut func(key string)
+	mu          sync.Mutex
+	objects     map[string][]byte
+	modified    map[string]time.Time
+	puts        int
+	deleteCalls int
+	afterPut    func(key string)
+	// failDelete, when set, makes DeleteMany remove only the first key and
+	// return it.
+	failDelete error
 }
 
-func newFakeBlobs() *fakeBlobs { return &fakeBlobs{objects: map[string][]byte{}} }
+func newFakeBlobs() *fakeBlobs {
+	return &fakeBlobs{objects: map[string][]byte{}, modified: map[string]time.Time{}}
+}
 
 func (f *fakeBlobs) Put(_ context.Context, key string, data []byte) error {
 	f.mu.Lock()
 	f.objects[key] = bytes.Clone(data)
+	f.modified[key] = time.Now()
 	f.puts++
 	hook := f.afterPut
 	f.mu.Unlock()
@@ -70,9 +80,14 @@ func (f *fakeBlobs) Size(_ context.Context, key string) (int64, error) {
 	return int64(len(data)), nil
 }
 
-func (f *fakeBlobs) List(_ context.Context, prefix string) iter.Seq2[string, error] {
+func (f *fakeBlobs) List(_ context.Context, prefix string, before time.Time) iter.Seq2[string, error] {
 	f.mu.Lock()
-	keys := slices.Sorted(maps.Keys(f.objects))
+	var keys []string
+	for _, k := range slices.Sorted(maps.Keys(f.objects)) {
+		if before.IsZero() || f.modified[k].Before(before) {
+			keys = append(keys, k)
+		}
+	}
 	f.mu.Unlock()
 	return func(yield func(string, error) bool) {
 		for _, k := range keys {
@@ -83,11 +98,37 @@ func (f *fakeBlobs) List(_ context.Context, prefix string) iter.Seq2[string, err
 	}
 }
 
-func (f *fakeBlobs) Delete(_ context.Context, key string) error {
+func (f *fakeBlobs) DeleteMany(_ context.Context, keys []string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.deleteCalls++
+	if f.failDelete != nil {
+		keys = keys[:min(1, len(keys))]
+	}
+	for _, key := range keys {
+		delete(f.objects, key)
+		delete(f.modified, key)
+	}
+	return f.failDelete
+}
+
+func (f *fakeBlobs) delete(key string) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	delete(f.objects, key)
-	return nil
+	delete(f.modified, key)
+}
+
+func (f *fakeBlobs) backdate(key string, age time.Duration) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.modified[key] = time.Now().Add(-age)
+}
+
+func (f *fakeBlobs) deletes() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.deleteCalls
 }
 
 func (f *fakeBlobs) keys() []string {
@@ -100,6 +141,7 @@ func (f *fakeBlobs) set(key string, data []byte) {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.objects[key] = data
+	f.modified[key] = time.Now()
 }
 
 func blobStoreOn(t *testing.T, pool *pgxpool.Pool, blobs *fakeBlobs) *pgstore.Store {
@@ -215,7 +257,7 @@ func TestWriterReuploadsObjectCollectedBeforeCommit(t *testing.T) {
 	blobs := newFakeBlobs()
 	var once sync.Once
 	blobs.afterPut = func(key string) {
-		once.Do(func() { _ = blobs.Delete(ctx, key) })
+		once.Do(func() { blobs.delete(key) })
 	}
 	s := blobStoreOn(t, pool, blobs)
 	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
@@ -263,7 +305,7 @@ func TestBlobMigrationBothWays(t *testing.T) {
 		require.Equal(t, []byte(body), readAll(t, plain, "E-1", name))
 	}
 
-	gc, err := m.CollectGarbage(ctx, false)
+	gc, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
 	require.Equal(t, 2, gc.Deleted)
 	require.Empty(t, blobs.keys())
@@ -309,12 +351,12 @@ func TestCollectGarbageKeepsReferencedAndForeignObjects(t *testing.T) {
 
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
 	require.NoError(t, err)
-	dry, err := m.CollectGarbage(ctx, true)
+	dry, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{DryRun: true})
 	require.NoError(t, err)
 	require.Equal(t, 1, dry.Deleted)
 	require.Len(t, blobs.keys(), 5, "a dry run deletes nothing")
 
-	res, err := m.CollectGarbage(ctx, false)
+	res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
 	require.Equal(t, pgstore.BlobGCResult{Scanned: 3, Deleted: 1, Foreign: 1}, res)
 	require.ElementsMatch(t, []string{
@@ -464,7 +506,7 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 				return
 			default:
 			}
-			if _, err := m.CollectGarbage(ctx, false); err != nil {
+			if _, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{}); err != nil {
 				errs <- err
 				return
 			}
@@ -501,7 +543,7 @@ func TestBlobSweepDeletesOrphans(t *testing.T) {
 
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
 	require.NoError(t, err)
-	sweep, err := pgstore.NewBlobSweep(m, 10*time.Millisecond, nil)
+	sweep, err := pgstore.NewBlobSweep(m, 10*time.Millisecond, 0, nil)
 	require.NoError(t, err)
 	sweep.Start()
 	t.Cleanup(sweep.Stop)
@@ -511,8 +553,100 @@ func TestBlobSweepDeletesOrphans(t *testing.T) {
 		return slices.Equal(blobs.keys(), []string{keep})
 	}, 5*time.Second, 10*time.Millisecond)
 
-	_, err = pgstore.NewBlobSweep(m, 0, nil)
+	_, err = pgstore.NewBlobSweep(m, 0, 0, nil)
 	require.Error(t, err)
-	_, err = pgstore.NewBlobSweep(nil, time.Minute, nil)
+	_, err = pgstore.NewBlobSweep(m, time.Minute, -time.Second, nil)
 	require.Error(t, err)
+	_, err = pgstore.NewBlobSweep(nil, time.Minute, 0, nil)
+	require.Error(t, err)
+}
+
+func TestCollectGarbageLeavesRecentObjects(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	for _, name := range []string{"old", "new"} {
+		require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", name, strings.NewReader(name)))
+		require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", name))
+	}
+	prefix := scopePrefix(t, pool)
+	old, recent := prefix+store.HashAttachment([]byte("old")), prefix+store.HashAttachment([]byte("new"))
+	blobs.backdate(old, 2*time.Hour)
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	_, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{MinAge: -time.Second})
+	require.Error(t, err)
+
+	res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{MinAge: time.Hour})
+	require.NoError(t, err)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: 1, Deleted: 1}, res)
+	require.Equal(t, []string{recent}, blobs.keys(), "an object younger than the minimum age stays")
+
+	res, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Deleted, "without a minimum age every unreferenced object goes")
+	require.Empty(t, blobs.keys())
+}
+
+func TestCollectGarbageBatchesAndSkipsLockedObjects(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	blobStoreOn(t, pool, blobs)
+	prefix := scopePrefix(t, pool)
+	_, rest, _ := strings.Cut(prefix, "/")
+	schema, _, _ := strings.Cut(rest, "/")
+	const n = 250
+	sums := make([]string, n)
+	for i := range sums {
+		sums[i] = store.HashAttachment(fmt.Appendf(nil, "orphan %d", i))
+		blobs.set(prefix+sums[i], []byte("x"))
+	}
+
+	writer, err := pool.Begin(ctx)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = writer.Rollback(context.Background()) })
+	require.NoError(t, pgstore.LockObjectShared(ctx, writer, schema, sums[7]))
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.NoError(t, err)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: n, Deleted: n - 1, Busy: 1}, res)
+	require.Equal(t, 3, blobs.deletes(), "one delete request per batch")
+	require.Equal(t, []string{prefix + sums[7]}, blobs.keys(), "the object a writer holds stays")
+
+	require.NoError(t, writer.Rollback(ctx))
+	res, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.NoError(t, err)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: 1, Deleted: 1}, res)
+	require.Empty(t, blobs.keys())
+}
+
+func TestCollectGarbageFailedDeleteKeepsWritersSafe(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", name, strings.NewReader(name)))
+		require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", name))
+	}
+	blobs.failDelete = errors.New("bucket unavailable")
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	_, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.ErrorContains(t, err, "bucket unavailable")
+	require.Len(t, blobs.keys(), 1, "the request removed one object before it failed")
+
+	blobs.failDelete = nil
+	for _, name := range []string{"a", "b"} {
+		require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", name, strings.NewReader(name)))
+		require.Equal(t, []byte(name), readAll(t, s, "E-1", name), "a writer uploads a collected object again")
+	}
 }

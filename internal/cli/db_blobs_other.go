@@ -5,6 +5,7 @@ package cli
 import (
 	"context"
 	"errors"
+	"time"
 )
 
 // errBlobsPostgresOnly is returned by `rela db blobs` outside the postgres
@@ -16,4 +17,4 @@ func runDBBlobsStatus(context.Context) error { return errBlobsPostgresOnly }
 
 func runDBBlobsMigrate(context.Context, string) error { return errBlobsPostgresOnly }
 
-func runDBBlobsGC(context.Context, bool) error { return errBlobsPostgresOnly }
+func runDBBlobsGC(context.Context, bool, *time.Duration) error { return errBlobsPostgresOnly }

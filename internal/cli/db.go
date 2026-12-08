@@ -1,6 +1,9 @@
 package cli
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // DBCmd groups database-administration subcommands for the PostgreSQL and
 // SQLite builds. The schema is applied automatically when the store first
@@ -54,13 +57,17 @@ func (c *DBBlobsMigrateCmd) Run(ctx context.Context) error { return runDBBlobsMi
 // DBBlobsGCCmd deletes the schema's objects no attachment row names: bytes
 // of deleted entities and replaced files, and copies left by `migrate --to
 // db`. Servers run the same collection every $RELA_S3_GC_INTERVAL; this runs
-// it at once.
+// it at once. Like the servers, it leaves objects younger than
+// $RELA_S3_GC_MIN_AGE unless --min-age says otherwise. The age spares
+// uploads in flight a second upload; the object lock, not the age, keeps a
+// committed attachment's object from being deleted.
 type DBBlobsGCCmd struct {
-	DryRun bool `help:"Count the objects that would be deleted, without deleting them."`
+	DryRun bool           `help:"Count the objects that would be deleted, without deleting them."`
+	MinAge *time.Duration `name:"min-age" help:"Leave objects modified less than this long ago. Default: $RELA_S3_GC_MIN_AGE, else 1h."`
 }
 
 // Run executes `rela db blobs gc`.
-func (c *DBBlobsGCCmd) Run(ctx context.Context) error { return runDBBlobsGC(ctx, c.DryRun) }
+func (c *DBBlobsGCCmd) Run(ctx context.Context) error { return runDBBlobsGC(ctx, c.DryRun, c.MinAge) }
 
 // DBLoadCmd bakes a project's operator-authored config into its SQLite
 // database, so the database file alone is a working project (FEAT-UP14BT).

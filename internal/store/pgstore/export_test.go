@@ -260,3 +260,9 @@ func SetRollupStatementTimeoutForTest(t interface{ Cleanup(func()) }, d time.Dur
 	rollupStatementTimeout.Store(int64(d))
 	t.Cleanup(func() { rollupStatementTimeout.Store(prev) })
 }
+
+// LockObjectShared takes a writer's lock on the object for sum in schema,
+// the same lock an attachment write holds until it commits.
+func LockObjectShared(ctx context.Context, tx pgx.Tx, schema, sum string) error {
+	return lockObject(ctx, tx, schema, sum, true)
+}

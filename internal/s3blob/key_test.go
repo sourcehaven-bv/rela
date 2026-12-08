@@ -2,6 +2,7 @@ package s3blob
 
 import (
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 )
@@ -37,7 +38,7 @@ func TestFullKey(t *testing.T) {
 
 func TestListRequiresTrailingSlash(t *testing.T) {
 	c := &Client{}
-	for _, err := range c.List(t.Context(), "s/sha256") {
+	for _, err := range c.List(t.Context(), "s/sha256", time.Time{}) {
 		require.ErrorContains(t, err, "must end in '/'")
 	}
 }
