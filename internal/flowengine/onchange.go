@@ -1,13 +1,10 @@
 package flowengine
 
 import (
-	"bytes"
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"log/slog"
-	"reflect"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
@@ -141,7 +138,7 @@ func (noSubjects) SubjectAs(context.Context, string, entity.Ref) (map[string]any
 func ChangedProps(old, e *entity.Entity) map[string]bool {
 	out := map[string]bool{}
 	for k, v := range e.Properties {
-		if ov, ok := old.Properties[k]; !ok || !sameValue(ov, v) {
+		if ov, ok := old.Properties[k]; !ok || !entity.SameValue(ov, v) {
 			out[k] = true
 		}
 	}
@@ -151,16 +148,6 @@ func ChangedProps(old, e *entity.Entity) map[string]bool {
 		}
 	}
 	return out
-}
-
-// sameValue reports whether a and b are equal, or encode to the same JSON.
-func sameValue(a, b any) bool {
-	if reflect.DeepEqual(a, b) {
-		return true
-	}
-	ja, errA := json.Marshal(a)
-	jb, errB := json.Marshal(b)
-	return errA == nil && errB == nil && bytes.Equal(ja, jb)
 }
 
 // reads reports whether g reads one of changed.

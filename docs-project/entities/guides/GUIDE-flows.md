@@ -1147,6 +1147,19 @@ The event keys are `created`, `updated`, `property`, `deleted`,
 rule with `created: true` and `updated: true` fires on both. The other keys
 narrow the rule. A rule without an event key never fires.
 
+`property` works on every property type, not only strings. A number counts
+as unchanged when only its form changes: `5` written back as `5.0` fires
+nothing, and neither does a decimal `12.50` written back as `12.5`. A value
+that is set where it was absent, or removed, is a change. An empty string or
+an empty list counts as absent. For a number or a boolean, write `becomes`
+and `from` as a plain YAML value, such as `becomes: 5` or `becomes: true`.
+Quoting makes no difference: `becomes: "5"` also matches the number 5. A
+value that does not fit the property's type, such as `becomes: five` on an
+integer, is not rejected when the file loads; it matches no number.
+
+In rela 26.12.0 and earlier, a `property` trigger did not fire when the
+property held a number, a boolean or a list.
+
 ### Scoping a trigger to content states
 
 A type that declares `faces:` stores each content state as a separate row
