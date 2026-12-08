@@ -509,15 +509,20 @@ jobs:
           codesign --force --deep -s - "Rela Desktop.app"
           codesign --verify "Rela Desktop.app"
 
+      # hdiutil sizes an image from -srcfolder too tightly: a staging folder
+      # of about 70 MB failed with "No space left on device" (BUG-1YDTHIY).
+      # -size adds 20% plus 20 MB of headroom; the free space compresses away.
       - name: Create DMG
         if: matrix.os_name == 'darwin'
         run: |
           mkdir dmg_staging
           cp -r "Rela Desktop.app" dmg_staging/
           ln -s /Applications dmg_staging/Applications
+          STAGING_KB=$(du -sk dmg_staging | cut -f1)
           hdiutil create \
             -volname "Rela Desktop" \
             -srcfolder dmg_staging \
+            -size "$((STAGING_KB * 12 / 10 + 20480))k" \
             -ov -format UDZO \
             "rela-desktop_${VERSION}_darwin_${{ matrix.arch }}.dmg"
 
