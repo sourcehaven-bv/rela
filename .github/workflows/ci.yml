@@ -156,7 +156,7 @@ jobs:
           grep -v 'local-only:' .testcoverage.yml > testcoverage-ci.yml
 
       - name: Check coverage thresholds
-        uses: vladopajic/go-test-coverage@v2.23.0
+        uses: vladopajic/go-test-coverage@v2.23.1
         with:
           config: testcoverage-ci.yml
           github-action-output: true
