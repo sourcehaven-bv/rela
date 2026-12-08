@@ -40,7 +40,7 @@ require (
 	github.com/teambition/rrule-go v1.8.2
 	github.com/teekennedy/goldmark-markdown v0.5.1
 	github.com/vloothuis/textanchor v0.3.1
-	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261123
+	github.com/wailsapp/wails/v3 v3.2.0-nightly.20261204
 	github.com/wneessen/go-mail v0.8.2
 	github.com/yuin/goldmark v1.8.7
 	github.com/yuin/gopher-lua v1.1.2
