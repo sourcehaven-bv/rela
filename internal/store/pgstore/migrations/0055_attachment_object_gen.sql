@@ -24,6 +24,8 @@
 -- with object_gen set through the key without a suffix, which usually does
 -- not exist, so its reads of new uploads fail until it is replaced. Its
 -- garbage collection counts the new keys as foreign and leaves them alone.
+-- Its writer still reuses keys without a suffix, so until it is gone a late
+-- delete can remove an object it reused, as before this version.
 
 ALTER TABLE attachments
     ADD COLUMN IF NOT EXISTS object_gen TEXT;

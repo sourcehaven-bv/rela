@@ -452,6 +452,13 @@ func TestOlderBinaryWritesClearObjectGen(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, scopePrefix(t, pool)+two, rowKey(t, pool, "E-1", "a.txt"))
 
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("two")))
+	withGen := rowKey(t, pool, "E-1", "a.txt")
+	_, err = pool.Exec(ctx, `UPDATE attachments SET bytes = NULL, object_sha256 = $1, object_size = 3,
+		updated_at = now()`, two)
+	require.NoError(t, err)
+	require.Equal(t, withGen, rowKey(t, pool, "E-1", "a.txt"), "the same bytes keep the row's gen")
+
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("one")))
 	_, err = pool.Exec(ctx, `INSERT INTO attachments (entity_id, property, file_name, bytes, updated_at)
 		VALUES ('E-1', 'file', 'a.txt', 'x', now())

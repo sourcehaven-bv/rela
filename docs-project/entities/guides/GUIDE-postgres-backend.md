@@ -266,8 +266,9 @@ Upgrade every server process before you set `RELA_S3_BUCKET`. A binary
 from before this feature reads an attachment in the bucket as an empty file.
 A binary from before schema version 55 cannot read attachments uploaded by
 a newer one, so with object storage on, replace every process with the new
-release before it serves traffic. Nothing is lost while the two run side by
-side; reads of new uploads fail on the old processes until they are gone.
+release before it serves traffic. Reads of new uploads fail on the old processes until they are gone, and an
+old process that stores a file another attachment already holds can still
+lose it to garbage collection, as before this version. Keep the overlap short.
 
 ### How the bytes are stored
 

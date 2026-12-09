@@ -36,7 +36,7 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 		return store.ErrAttachmentTooLarge
 	}
 	if s.blobs != nil {
-		return s.blobs.attach(ctx, s.db, entityID, property, fileName, data)
+		return s.blobs.attach(ctx, s.db, s.txPending != nil, entityID, property, fileName, data)
 	}
 
 	tx, err := s.db.Begin(ctx)
@@ -62,13 +62,14 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 // attach uploads data under a new key and records the row. Outside a
 // [Store.Tx] the key is reserved first and the upload runs with no
 // transaction open; inside one, the upload runs under the shared object lock.
-func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, fileName string, data []byte) error {
+func (b *blobBinding) attach(
+	ctx context.Context, db DBTX, nested bool, entityID, property, fileName string, data []byte,
+) error {
 	scope, err := b.scopeFor(ctx, db)
 	if err != nil {
 		return err
 	}
 	sum := store.HashAttachment(data)
-	_, nested := db.(pgx.Tx)
 	var gen string
 	if !nested {
 		gen, err = reserveObject(ctx, db, b.store, scope, sum, data)

@@ -35,12 +35,14 @@ PostgreSQL, under `-race`: the pgstore suite including
 `TestConcurrentLateDeleteRemovesOnlyDeadKeys` (AC4: a delete that times out and
 lands after a writer stored the same bytes removes only the dead key),
 `TestWriterNeverRewritesAKey` (AC2), `TestCollectGarbageJudgesEachKey` (AC3,
-legacy and malformed keys), `TestOlderBinaryWritesClearObjectGen` (trigger and
-check constraint), `TestObjectStorageRoundTrip` (AC1),
-`TestBlobMigrationBothWays` and `TestS3MigrationAndGarbageCollection` (AC5).
-Mutation check: a constant gen makes the AC2 and AC4 tests fail. The s3blob,
-tenant and appbuild packages pass; the cli failures also occur on develop (no
-`RELA_DATABASE_URL` in the environment).
+legacy and malformed keys), `TestReservationNamesKeyDuringUpload`,
+`TestExpiredReservationFailsTheWrite`, `TestObjectStorageInsideTx` (the lock
+path skips as busy), `TestOlderBinaryWritesClearObjectGen` (trigger and check
+constraint), `TestObjectStorageRoundTrip` (AC1), `TestBlobMigrationBothWays` and
+`TestS3MigrationAndGarbageCollection` (AC5). Mutation checks: a constant gen
+fails the AC2 and AC4 tests; a collector that ignores reservations fails the
+reservation test. tenant and appbuild pass; the cli failures also occur on
+develop (no `RELA_DATABASE_URL`).
 
 ## Quality
 

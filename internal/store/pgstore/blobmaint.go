@@ -26,13 +26,17 @@ type BlobMaintenance struct {
 	blobs BlobCollector
 }
 
-// NewBlobMaintenance builds the engine over db.
+// NewBlobMaintenance builds the engine over db, which must be a pool: moving
+// bytes commits a reservation before each upload.
 //
 // Nil: db is rejected. blobs may be nil, and then only [BlobMaintenance.Status]
 // works; the other methods return [ErrObjectStorageNotConfigured].
 func NewBlobMaintenance(db DBTX, blobs BlobCollector) (*BlobMaintenance, error) {
 	if db == nil {
 		return nil, errors.New("pgstore: nil DBTX")
+	}
+	if _, ok := db.(pgx.Tx); ok {
+		return nil, errors.New("pgstore: blob maintenance needs a pool, not a transaction")
 	}
 	return &BlobMaintenance{db: db, blobs: blobs}, nil
 }
