@@ -496,6 +496,17 @@ The language also decides how dates and numbers are written. A region in the
 tag (`nl-BE`) is used for that formatting. A tag that is not valid BCP 47, or
 names a language without a translation, fails the config check.
 
+Set `time_zone` to an IANA time zone name, such as `Europe/Amsterdam`, to
+show dates and times in that zone on every device. Without it, each device
+uses its own time zone. A name that is not an IANA time zone fails the config
+check.
+
+```yaml
+app:
+  language: nl
+  time_zone: Europe/Amsterdam
+```
+
 Text you write in the configuration, such as entity type labels, list and form
 titles and navigation groups, is shown as you wrote it. It is not translated.
 The Configure space and the Settings page are not translated yet and stay in
