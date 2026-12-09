@@ -2050,6 +2050,60 @@ func TestValidateNavigation_Open(t *testing.T) {
 	}
 }
 
+func TestValidateNavigation_Weight(t *testing.T) {
+	meta := testMetamodel()
+	main := func(e NavigationEntry) NavigationEntry { e.Weight = "main"; return e }
+	cases := []struct {
+		name    string
+		nav     []NavigationEntry
+		wantErr string // substring; "" means expect success
+	}{
+		{"main list", []NavigationEntry{main(NavigationEntry{Label: "All", List: "tickets"})}, ""},
+		{"main inside a group", []NavigationEntry{{Group: "Work", Items: []NavigationEntry{
+			main(NavigationEntry{Label: "All", List: "tickets"}),
+			main(NavigationEntry{Label: "Search", AppPages: AppPages{Search: true}}),
+			main(NavigationEntry{Label: "Pile", Pile: "Later"}),
+		}}}, ""},
+		{"unknown value", []NavigationEntry{{Label: "All", List: "tickets", Weight: "big"}},
+			`navigation "All": unknown weight "big"`},
+		{"on a group", []NavigationEntry{{Group: "Work", Weight: "main", Items: []NavigationEntry{{Label: "All", List: "tickets"}}}},
+			`navigation: group "Work" cannot have weight main`},
+		{"with flyout", []NavigationEntry{main(NavigationEntry{Label: "Mine", List: "tickets", Open: "flyout"})},
+			`navigation "Mine": weight main is not supported with open: flyout`},
+		{"on an entities entry", []NavigationEntry{{Group: "G", Items: []NavigationEntry{main(NavigationEntry{Entities: "ticket"})}}},
+			`weight main needs a destination entry`},
+		{"same destination twice", []NavigationEntry{
+			main(NavigationEntry{Label: "A", List: "tickets"}), main(NavigationEntry{Label: "B", List: "tickets"}),
+		}, `navigation "B": another main entry opens the same destination`},
+		{"list another entry opens as a flyout", []NavigationEntry{
+			{Label: "Mine", List: "tickets", Open: "flyout"}, main(NavigationEntry{Label: "All", List: "tickets"}),
+		}, `weight main on list "tickets", which another entry opens as a flyout`},
+		{"four mains, counting group items", []NavigationEntry{
+			main(NavigationEntry{Label: "A", List: "tickets"}),
+			main(NavigationEntry{Label: "S", AppPages: AppPages{Search: true}}),
+			{Group: "G", Items: []NavigationEntry{
+				main(NavigationEntry{Label: "D", Dashboard: DefaultDashboard}),
+				main(NavigationEntry{Label: "P", Pile: "Later"}),
+			}},
+		}, "navigation: 4 entries have weight main (at most 3)"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			cfg := &Config{Lists: map[string]List{"tickets": {EntityType: "ticket"}}, Navigation: tc.nav}
+			err := ValidateConfig([]byte(`version: "1.0"`), cfg, meta)
+			if tc.wantErr == "" {
+				if err != nil {
+					t.Errorf("expected success, got error: %v", err)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+				t.Errorf("expected error containing %q, got: %v", tc.wantErr, err)
+			}
+		})
+	}
+}
+
 // TestValidateNavigation_DocumentInGroup pins that the document check recurses
 // into groups like the list/kanban/action checks do.
 func TestValidateNavigation_DocumentInGroup(t *testing.T) {

@@ -9,6 +9,10 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"time"
+	// The zone database for app.time_zone, so a host without one (a
+	// minimal container) still accepts a valid name.
+	_ "time/tzdata"
 
 	"golang.org/x/text/language"
 	"gopkg.in/yaml.v3"
@@ -668,6 +672,7 @@ func validateNavTree(entries []NavigationEntry, cfg *Config) []string {
 	}
 
 	errs = append(errs, validateNavEntitiesPlacement(entries)...)
+	errs = append(errs, validateNavMains(entries)...)
 
 	// Validate list references in navigation
 	for _, nav := range entries {
@@ -697,6 +702,7 @@ func validateNavEntry(nav NavigationEntry, cfg *Config) []string {
 	}
 
 	errs = append(errs, validateNavOpen(nav, label)...)
+	errs = append(errs, validateNavWeight(nav, label)...)
 	errs = append(errs, validateNavStatus(nav, label, cfg)...)
 	if nav.Pile != "" && strings.TrimSpace(nav.Pile) != nav.Pile {
 		errs = append(errs, fmt.Sprintf(
@@ -781,6 +787,104 @@ func navTargetErrors(nav NavigationEntry, cfg *Config, anchorType string) []stri
 					"(only documents without entity_type can; they render at /document/%s)",
 				nav.Document, doc.EntityType, nav.Document))
 		}
+	}
+	return errs
+}
+
+// validateNavWeight checks `weight:` on one navigation entry. A main entry
+// becomes a phone tab, so it must open one destination as a page: not a
+// group, an action, an `entities:` entry or a flyout.
+func validateNavWeight(nav NavigationEntry, label string) []string {
+	switch nav.Weight {
+	case "":
+		return nil
+	case NavWeightMain:
+	default:
+		return []string{fmt.Sprintf("navigation %q: unknown weight %q (valid: %s)", label, nav.Weight, NavWeightMain)}
+	}
+	switch {
+	case nav.IsGroup():
+		return []string{fmt.Sprintf("navigation: group %q cannot have weight main (set it on an item)", nav.Group)}
+	case nav.Open == NavOpenFlyout:
+		return []string{fmt.Sprintf("navigation %q: weight main is not supported with open: flyout "+
+			"(a tab opens a page)", label)}
+	case navMainDest(nav) == "":
+		return []string{fmt.Sprintf("navigation %q: weight main needs a destination entry "+
+			"(a list, kanban, calendar, gantt, sankey, grid, document, page, dashboard, search, settings, "+
+			"analysis or pile)", label)}
+	}
+	return nil
+}
+
+// navMainDest is the destination a main entry opens, as "kind:name", or ""
+// for an entry that cannot be a main entry.
+func navMainDest(nav NavigationEntry) string {
+	for _, d := range []struct{ kind, name string }{
+		{"list", nav.List}, {"kanban", nav.Kanban}, {"calendar", nav.Calendar}, {"gantt", nav.Gantt},
+		{"sankey", nav.Sankey}, {"grid", nav.Grid}, {"document", nav.Document}, {"page", nav.Page},
+		{"pile", nav.Pile},
+	} {
+		if d.name != "" {
+			return d.kind + ":" + d.name
+		}
+	}
+	switch {
+	case nav.Dashboard.IsSet():
+		return "dashboard:" + string(nav.Dashboard)
+	case nav.Search:
+		return "search:"
+	case nav.Settings:
+		return "settings:"
+	case nav.Analysis:
+		return "analysis:"
+	}
+	return ""
+}
+
+// validateNavMains checks the main entries of one navigation tree, group
+// items included: at most [NavMainMax], no two with the same destination,
+// and none on a list that another entry opens as a flyout, since a client
+// does not keep in reach an entry that opens in a region.
+func validateNavMains(entries []NavigationEntry) []string {
+	var errs []string
+	flyouts := map[string]bool{}
+	seen := map[string]bool{}
+	n := 0
+	var walk func([]NavigationEntry)
+	walk = func(es []NavigationEntry) {
+		for _, e := range es {
+			if e.Open == NavOpenFlyout && e.List != "" {
+				flyouts[e.List] = true
+			}
+			walk(e.Items)
+		}
+	}
+	walk(entries)
+	var check func([]NavigationEntry)
+	check = func(es []NavigationEntry) {
+		for _, e := range es {
+			check(e.Items)
+			if e.Weight != NavWeightMain || e.IsGroup() || e.Open == NavOpenFlyout {
+				continue
+			}
+			dest := navMainDest(e)
+			if dest == "" {
+				continue
+			}
+			n++
+			if seen[dest] {
+				errs = append(errs, fmt.Sprintf("navigation %q: another main entry opens the same destination", e.Label))
+			}
+			seen[dest] = true
+			if e.List != "" && flyouts[e.List] {
+				errs = append(errs, fmt.Sprintf(
+					"navigation %q: weight main on list %q, which another entry opens as a flyout", e.Label, e.List))
+			}
+		}
+	}
+	check(entries)
+	if n > NavMainMax {
+		errs = append(errs, fmt.Sprintf("navigation: %d entries have weight main (at most %d)", n, NavMainMax))
 	}
 	return errs
 }
@@ -3346,6 +3450,7 @@ func validateApp(cfg *Config, meta *metamodel.Metamodel) []string {
 	errs := validateDefaultWorldAlias(cfg.App.DefaultWorld, meta)
 	errs = append(errs, validateAppLanguage(cfg.App.Language)...)
 	errs = append(errs, validateAppLanguages(cfg.App.Languages, cfg.App.Language)...)
+	errs = append(errs, validateAppTimeZone(cfg.App.TimeZone)...)
 	errs = append(errs, validateWorldSwitcher(cfg.App.WorldSwitcher)...)
 	if logo := cfg.App.Logo; logo != "" {
 		if err := validAccountLink(logo); err != nil {
@@ -3418,6 +3523,18 @@ func validateAppLanguages(langs []string, def string) []string {
 // not: it reads `nl_NL` as nl-NL, while the browser's Intl.getCanonicalLocales
 // rejects it, so the SPA would drop the setting. An extension such as
 // `-u-ca-buddhist` would change the calendar used to format every date.
+// validateAppTimeZone checks app.time_zone: empty, or an IANA time zone
+// name. "Local" names the server's own zone, not a place, so it fails.
+func validateAppTimeZone(name string) []string {
+	if name == "" {
+		return nil
+	}
+	if _, err := time.LoadLocation(name); err != nil || name == "Local" {
+		return []string{fmt.Sprintf("app.time_zone: %q is not an IANA time zone name such as Europe/Amsterdam", name)}
+	}
+	return nil
+}
+
 func validateAppLanguage(tag string) []string {
 	if tag == "" {
 		return nil

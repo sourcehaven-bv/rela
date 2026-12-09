@@ -56,6 +56,46 @@ func TestValidateSpaces(t *testing.T) {
 			nil,
 			`spaces[crm].create: entity type "ticket" is listed twice`,
 		},
+		{"quick create", space(func(sp *Space) {
+			sp.Create = []string{"ticket", "category"}
+			sp.QuickCreate = []QuickCreate{{Type: "ticket", Label: "New ticket"}, {Type: "category"}}
+		}), nil, ""},
+		{
+			"quick create type not in create",
+			space(func(sp *Space) { sp.Create = []string{"ticket"}; sp.QuickCreate = []QuickCreate{{Type: "category"}} }),
+			nil,
+			`spaces[crm].quick_create[0]: type "category" is not in the space's create:`,
+		},
+		{
+			"quick create type twice",
+			space(func(sp *Space) {
+				sp.Create = []string{"ticket"}
+				sp.QuickCreate = []QuickCreate{{Type: "ticket"}, {Type: "ticket"}}
+			}),
+			nil,
+			`spaces[crm].quick_create[1]: type "ticket" is listed twice`,
+		},
+		{
+			"quick create without type",
+			space(func(sp *Space) { sp.QuickCreate = []QuickCreate{{Label: "x"}} }),
+			nil,
+			`spaces[crm].quick_create[0]: type is required`,
+		},
+		{
+			"too many quick creates",
+			space(func(sp *Space) {
+				sp.Create = []string{"ticket"}
+				sp.QuickCreate = []QuickCreate{{Type: "ticket"}, {Type: "ticket"}, {Type: "ticket"}, {Type: "ticket"}}
+			}),
+			nil,
+			`spaces[crm].quick_create: 4 entries (at most 3)`,
+		},
+		{
+			"home with weight",
+			space(func(sp *Space) { sp.Home = &NavigationEntry{List: "tickets", Weight: "main"} }),
+			nil,
+			"spaces[crm].home: weight is not supported",
+		},
 		{
 			"home is a group",
 			space(func(sp *Space) {

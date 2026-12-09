@@ -28,7 +28,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 			"LLMRelatedInput", "List", "ListBuckets", "ListColumn", "ListGroup",
 			"ListGroupBy", "ListTypes", "MessageCards", "MessageDisplay", "MessagePresentation", "NavItemsChildren", "NavItemsFrom", "NavItemsInitial", "NavItemsStatus", "NavStatusRule",
 			"NavigationEntry", "NextActionBand", "NextActionProminence", "OperatorColor", "Page", "PageHeader", "PageMode", "PageTab",
-			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig",
+			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig", "QuickCreate",
 			"RelationProperty", "ResolvedPalette", "Sankey", "SankeyPips", "SankeyType", "SectionCreate",
 			"SectionCreateTarget", "SectionPresentation", "SectionRowParts", "SectionTotal",
 			"SectionVisibility", "SessionDisplay", "SessionPresentation", "SidePanelConfig", "SortSpec",

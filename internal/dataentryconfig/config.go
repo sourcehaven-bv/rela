@@ -522,6 +522,10 @@ type AppConfig struct {
 	// The first is the fallback when nothing else matches. Validated at
 	// load; app.language must be one of them.
 	Languages []string `yaml:"languages,omitempty"`
+	// TimeZone is the project's time zone, as an IANA name such as
+	// "Europe/Amsterdam". Clients show dates and times in it. Empty means
+	// each device uses its own. Validated at load.
+	TimeZone string `yaml:"time_zone,omitempty"`
 	// Logo is an image of the app for the pages shown before a workspace
 	// loads, such as a suspended workspace, where the logo uploaded on the
 	// Settings page cannot be read. A root-relative path or an https URL,
@@ -1896,6 +1900,13 @@ type NavigationEntry struct {
 	// board or a timeline. Enforced by validateNavEntry.
 	Open string `yaml:"open,omitempty" json:"open,omitempty"`
 
+	// Weight "main" says the user needs this destination in reach at all
+	// times: a phone shows it as a tab. Empty is an ordinary entry. Only a
+	// destination or pile entry that opens as a page can carry it, and a
+	// navigation tree has at most [NavMainMax] main entries, each with its own
+	// destination. Enforced by validateNavWeight and validateNavMains.
+	Weight string `yaml:"weight,omitempty" json:"weight,omitempty"`
+
 	// Status flags a state of the entry's list on its sidebar row, such as
 	// "3 overdue". The rules are tried in order and the first whose count is
 	// above zero is shown; see [NavStatusRule].
@@ -2041,6 +2052,14 @@ func (f NavItemsFrom) EffectiveLimit() int {
 const (
 	NavOpenPage   = "page"
 	NavOpenFlyout = "flyout"
+)
+
+// NavWeightMain is the one value of [NavigationEntry.Weight]; NavMainMax
+// is the most main entries a navigation tree may have, as many as a phone
+// shows as tabs.
+const (
+	NavWeightMain = "main"
+	NavMainMax    = 3
 )
 
 // NavStatusRule is one rule of a navigation entry's `status:`.

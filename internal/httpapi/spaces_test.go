@@ -221,6 +221,44 @@ func TestSpaces_CreateFiltering(t *testing.T) {
 	require.Equal(t, []v1.SidebarCreate{{Type: "ticket", Label: "Ticket", Form: "new_ticket"}}, resp.Create)
 }
 
+// The quick create actions are filtered as the Create menu is, keep their
+// configured label and carry the type's label for a default.
+func TestSpaces_QuickCreateFiltering(t *testing.T) {
+	app := newTestAppV1(t)
+	installSpacesConfig(app, nil,
+		map[string]dataentryconfig.Form{"new_ticket": {EntityType: "ticket"}, "new_feature": {EntityType: "feature"}},
+		[]dataentryconfig.Space{{ID: "crm", Label: "CRM", Create: []string{"feature", "ticket"},
+			QuickCreate: []dataentryconfig.QuickCreate{{Type: "ticket", Label: "Nieuw ticket"}, {Type: "feature"}}}})
+	d := mustNewACL(t, &acl.Policy{
+		Roles: map[string]acl.RoleDef{
+			"author":   {Read: []string{"ticket", "feature"}, Create: []string{"ticket", "feature"}},
+			"ticketer": {Read: []string{"ticket"}, Create: []string{"ticket"}},
+			"reader":   {Read: []string{"ticket"}},
+		},
+		Assignments: map[string]string{"alice": "author", "bob": "ticketer", "carol": "reader"},
+	}, app.store)
+	setTestACL(t, app, d)
+
+	ticket := v1.SidebarQuickCreate{Type: "ticket", Label: "Nieuw ticket", TypeLabel: "Ticket", Form: "new_ticket"}
+	cases := []struct {
+		user string
+		want []v1.SidebarQuickCreate
+	}{
+		{"alice", []v1.SidebarQuickCreate{ticket, {Type: "feature", TypeLabel: "Feature", Form: "new_feature"}}},
+		{"bob", []v1.SidebarQuickCreate{ticket}},
+		{"carol", nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.user, func(t *testing.T) {
+			resp, raw := sidebarFor(gateCtxFor(principalCtx(tc.user), t, d), t, app, "")
+			require.Equal(t, tc.want, resp.QuickCreate)
+			if tc.want == nil {
+				require.NotContains(t, raw, "quick_create")
+			}
+		})
+	}
+}
+
 // A space's home is its `home:` entry, else the first destination of its
 // navigation the principal can see, else /dashboard.
 func TestSpaces_HomeDerivation(t *testing.T) {

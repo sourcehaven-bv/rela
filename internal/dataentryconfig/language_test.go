@@ -119,3 +119,12 @@ func TestSupportedUILanguagesMatchLocaleFiles(t *testing.T) {
 		t.Fatalf("locale files %v, SupportedUILanguages %v: add or remove the language on both sides", onDisk, want)
 	}
 }
+
+func TestValidateAppTimeZone(t *testing.T) {
+	for name, ok := range map[string]bool{"": true, "Europe/Amsterdam": true, "UTC": true,
+		"Local": false, "Mars/Olympus": false, "+01:00": false} {
+		if errs := validateAppTimeZone(name); (len(errs) == 0) != ok {
+			t.Errorf("validateAppTimeZone(%q) = %v", name, errs)
+		}
+	}
+}
