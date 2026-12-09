@@ -79,6 +79,12 @@ type Host struct {
 	// callers count as one identity for the gantt cap, and the per-identity
 	// total does not apply to them.
 	Watch func(ctx context.Context, subs []LiveSub, round func(ctx context.Context, keys []string)) error
+	// StreamKey returns a key for the principal the request's context
+	// carries from the /api/ edge, equal for every request of that
+	// principal, so a UI can cap the streams one principal holds open.
+	// Every caller without a named user shares one key. It returns an error
+	// for a context that did not pass the edge.
+	StreamKey func(ctx context.Context) (string, error)
 	// InternalError answers a 500. The cause goes to the server log, never
 	// to the client.
 	InternalError func(w http.ResponseWriter, r *http.Request, message string, err error)
