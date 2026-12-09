@@ -296,7 +296,7 @@ func TestStampAuditPrincipal_HalyardPath(t *testing.T) {
 		"/":                    principal.ToolDataEntry,
 	} {
 		var captured principal.Principal
-		h := stampAuditPrincipal(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := stampAuditPrincipal(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
 			captured = principal.From(r.Context())
 		}), defaultPrincipalResolver)
 		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, http.NoBody))

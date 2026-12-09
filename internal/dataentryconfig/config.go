@@ -2034,13 +2034,13 @@ func (f NavItemsFrom) EffectiveLimit() int {
 	return f.Limit
 }
 
-// Values of [NavigationEntry.Open].
+// Values of [NavPlacement.Open].
 const (
 	NavOpenPage   = "page"
 	NavOpenFlyout = "flyout"
 )
 
-// NavWeightMain is the one value of [NavigationEntry.Weight]; NavMainMax
+// NavWeightMain is the one value of [NavPlacement.Weight]; NavMainMax
 // is the most main entries a navigation tree may have, as many as a phone
 // shows as tabs.
 const (

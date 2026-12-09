@@ -93,7 +93,7 @@ type (
 	DashboardRef = dataentryconfig.DashboardRef
 )
 
-// Values of the Open and Weight fields of a [NavigationEntry].
+// Values of the Open and Weight fields of a [NavPlacement].
 const (
 	NavOpenPage   = dataentryconfig.NavOpenPage
 	NavOpenFlyout = dataentryconfig.NavOpenFlyout

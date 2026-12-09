@@ -454,7 +454,9 @@ func homeHref(href string) string {
 // actions whose type the principal may create and for which a create form
 // resolves, in config order: the same two conditions as inlineCreateForms.
 // A UI hint; the create endpoint re-authorizes.
-func (h *viewsHandler) spaceCreate(ctx context.Context, sp *dataentryconfig.Space) ([]v1.SidebarCreate, []v1.SidebarQuickCreate) {
+func (h *viewsHandler) spaceCreate(
+	ctx context.Context, sp *dataentryconfig.Space,
+) ([]v1.SidebarCreate, []v1.SidebarQuickCreate) {
 	s := h.schema()
 	mayCreate := h.createAuthorizer(ctx)
 	offer := func(typ string) *v1.SidebarCreate {
@@ -817,9 +819,7 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 		item.Icon = derived.Action
 	}
 
-	if entry.Weight == dataentryconfig.NavWeightMain && entry.Open != dataentryconfig.NavOpenFlyout {
-		item.Weight = dataentryconfig.NavWeightMain
-	}
+	item.Weight = sidebarWeight(entry.NavPlacement)
 
 	if entry.Icon != "" {
 		if entry.Icon == dataentryconfig.NoIcon {
@@ -829,6 +829,15 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	}
 
 	return item
+}
+
+// sidebarWeight is the sidebar weight of an entry placed at p: main only for
+// an entry that opens as a page, since a flyout cannot be a phone tab.
+func sidebarWeight(p dataentryconfig.NavPlacement) string {
+	if p.Weight == dataentryconfig.NavWeightMain && p.Open != dataentryconfig.NavOpenFlyout {
+		return dataentryconfig.NavWeightMain
+	}
+	return ""
 }
 
 // handleV1Views handles GET /api/v1/_views/{entityType}/{entityId}.
