@@ -454,6 +454,9 @@ const (
 	// ToolRelaTest attributes the writes of a `rela test` case. Its
 	// principals exist only in the case's in-memory world.
 	ToolRelaTest = "rela-test"
+	// ToolHalyard attributes the requests of the Halyard UI, served under
+	// /api/halyard/, and the API calls it makes for them.
+	ToolHalyard = "halyard"
 )
 
 // TypeWebhook is the [Principal.PrincipalType] of a declarative webhook

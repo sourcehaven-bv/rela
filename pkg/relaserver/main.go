@@ -881,6 +881,14 @@ func isLoopbackHost(host string) bool {
 	return false
 }
 
+// nativeHalyardClients reports whether native Halyard clients, which send
+// no Origin, may use the Halyard binding: only with the dataentry dev user
+// set (every caller already acts as that user) and a loopback bind (only
+// this machine reaches the server). Production setups have neither.
+func nativeHalyardClients(bind, devUser string) bool {
+	return strings.TrimSpace(devUser) != "" && isLoopbackHost(bind)
+}
+
 func closeServices(svc *appbuild.Services) {
 	if err := svc.Close(); err != nil {
 		slog.Warn("closing unused services", "error", err)

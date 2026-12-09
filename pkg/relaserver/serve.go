@@ -298,6 +298,9 @@ func (s *server) buildApp(
 	if err := app.SetSecurityConfig(httpapi.SecurityConfig{
 		BindAddress:    s.addr,
 		AllowedOrigins: s.f.allowedOrigins,
+		// Native Halyard clients send no Origin; only a loopback dev-user
+		// server lets them in (see httpapi's allowNativeHalyard).
+		NativeHalyardClients: nativeHalyardClients(s.f.bind, os.Getenv(httpapi.EnvDataEntryUserVar)),
 	}); err != nil {
 		return nil, fmt.Errorf("invalid security configuration: %w", err)
 	}
