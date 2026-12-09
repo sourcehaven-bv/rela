@@ -253,8 +253,9 @@ func TestObjectStorageRoundTrip(t *testing.T) {
 	sum := store.HashAttachment(payload)
 	key := rowKey(t, pool, "E-1", "a.txt")
 	require.Regexp(t, `^`+regexp.QuoteMeta(scopePrefix(t, pool)+sum)+`\.[0-9a-f]{32}$`, key)
-	require.Equal(t, []string{key}, blobs.keys(), "equal bytes in one schema share one object")
-	require.Equal(t, key, rowKey(t, pool, "E-2", "b.txt"))
+	other := rowKey(t, pool, "E-2", "b.txt")
+	require.NotEqual(t, key, other, "every upload has its own key")
+	require.ElementsMatch(t, []string{key, other}, blobs.keys())
 
 	var inRow int
 	require.NoError(t, pool.QueryRow(ctx,
@@ -297,9 +298,9 @@ func TestObjectIntegrityMismatchIsNotServed(t *testing.T) {
 	require.Nil(t, rc)
 }
 
-// TestWriterNeverRewritesAKey removes the object a row names: the next
-// writer of the same bytes uploads under a new key instead of writing the
-// old one again.
+// TestWriterNeverRewritesAKey stores the same bytes again after their
+// object went missing: the writer uploads under a new key and never writes
+// an old one.
 func TestWriterNeverRewritesAKey(t *testing.T) {
 	ctx := context.Background()
 	pool := newScopedPool(t)
@@ -310,15 +311,61 @@ func TestWriterNeverRewritesAKey(t *testing.T) {
 	first := rowKey(t, pool, "E-1", "a.txt")
 	blobs.delete(first)
 
-	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "b.txt", strings.NewReader("survivor")))
-	second := rowKey(t, pool, "E-1", "b.txt")
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("survivor")))
+	second := rowKey(t, pool, "E-1", "a.txt")
 	require.NotEqual(t, first, second)
 	require.Equal(t, []string{first, second}, blobs.putKeys, "each key is written once")
-	require.Equal(t, []byte("survivor"), readAll(t, s, "E-1", "b.txt"))
+	require.Equal(t, []byte("survivor"), readAll(t, s, "E-1", "a.txt"))
+}
 
-	blobs.set(second, []byte("short"))
-	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "c.txt", strings.NewReader("survivor")))
-	require.NotContains(t, blobs.putKeys[2:], second, "an object of the wrong size is not rewritten")
+// TestReservationNamesKeyDuringUpload runs garbage collection while an
+// upload is in flight: the reserved key stays, and the reservation is gone
+// once the row is written.
+func TestReservationNamesKeyDuringUpload(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	var gcErr error
+	var gc pgstore.BlobGCResult
+	blobs.afterPut = func(string) { gc, gcErr = m.CollectGarbage(ctx, pgstore.BlobGCOptions{}) }
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("busy")))
+	require.NoError(t, gcErr)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: 1}, gc, "a reserved key is not garbage")
+	require.Equal(t, []byte("busy"), readAll(t, s, "E-1", "a.txt"))
+	var left int
+	require.NoError(t, pool.QueryRow(ctx, `SELECT count(*) FROM attachment_object_reservations`).Scan(&left))
+	require.Zero(t, left)
+}
+
+// TestExpiredReservationFailsTheWrite lets an upload outlive its
+// reservation: garbage collection reaps it and deletes the object, and the
+// writer fails instead of committing a row that names a missing object.
+func TestExpiredReservationFailsTheWrite(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	var gcErr error
+	blobs.afterPut = func(string) {
+		if _, gcErr = pool.Exec(ctx, `UPDATE attachment_object_reservations
+			SET created_at = now() - interval '2 hours'`); gcErr != nil {
+			return
+		}
+		_, gcErr = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	}
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	err = s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("slow"))
+	require.ErrorContains(t, err, "reservation")
+	require.NoError(t, gcErr)
+	require.Empty(t, blobs.keys())
+	_, err = s.ReadFamilyAttachment(ctx, "E-1", "file", "a.txt")
+	require.ErrorIs(t, err, store.ErrNotFound)
 }
 
 // TestConcurrentLateDeleteRemovesOnlyDeadKeys plays a delete request that
@@ -433,9 +480,9 @@ func TestBlobMigrationBothWays(t *testing.T) {
 	res, err := m.MoveToObjects(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 3, res.Moved)
-	require.Len(t, blobs.keys(), 2, "the two equal files share an object")
-	require.Equal(t, rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "c.txt"))
-	require.Contains(t, blobs.keys(), rowKey(t, pool, "E-1", "b.txt"))
+	require.ElementsMatch(t, []string{
+		rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "b.txt"), rowKey(t, pool, "E-1", "c.txt"),
+	}, blobs.keys(), "every moved file has its own object")
 	st, err := m.Status(ctx)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), st.DBRows)
@@ -459,7 +506,7 @@ func TestBlobMigrationBothWays(t *testing.T) {
 
 	gc, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
-	require.Equal(t, 2, gc.Deleted)
+	require.Equal(t, 3, gc.Deleted)
 	require.Empty(t, blobs.keys())
 }
 
@@ -556,6 +603,18 @@ func TestObjectStorageInsideTx(t *testing.T) {
 	}))
 	require.Len(t, blobs.keys(), 1)
 	require.Equal(t, []byte("in tx"), readAll(t, s, "E-1", "a.txt"))
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	var gc pgstore.BlobGCResult
+	var gcErr error
+	blobs.afterPut = func(string) { gc, gcErr = m.CollectGarbage(ctx, pgstore.BlobGCOptions{}) }
+	require.NoError(t, s.Tx(ctx, func(tx store.Store) error {
+		return tx.AttachFamilyFile(ctx, "E-1", "file", "b.txt", strings.NewReader("held"))
+	}))
+	require.NoError(t, gcErr)
+	require.Equal(t, 1, gc.Busy, "the collector skips an upload the transaction holds locked")
+	require.Equal(t, []byte("held"), readAll(t, s, "E-1", "b.txt"))
 }
 
 // TestReattachSwitchesLocation re-attaches one file name across modes: a

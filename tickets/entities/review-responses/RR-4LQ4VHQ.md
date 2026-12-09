@@ -4,6 +4,6 @@ type: review-response
 title: Upload inside the transaction holds a connection
 finding: The upload now runs in the write transaction, holding a pool connection and risking idle-in-transaction timeouts.
 severity: significant
-resolution: placeObject sets idle_in_transaction_session_timeout to 0 locally. The connection cost is accepted and documented in blob.go\; the bytes are in memory so only bucket latency counts. A reservation table was rejected as more moving parts for the same guarantee.
+resolution: Replaced by reservations. A writer commits a reservation row, uploads with no transaction open, then claims the reservation and writes the row in one transaction. Only writes inside Store.Tx upload under the lock.
 status: addressed
 ---

@@ -59,20 +59,33 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 	return tx.Commit(ctx)
 }
 
-// attach places the object and records the row under the shared object
-// lock, in one transaction.
+// attach uploads data under a new key and records the row. Outside a
+// [Store.Tx] the key is reserved first and the upload runs with no
+// transaction open; inside one, the upload runs under the shared object lock.
 func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, fileName string, data []byte) error {
 	scope, err := b.scopeFor(ctx, db)
 	if err != nil {
 		return err
 	}
 	sum := store.HashAttachment(data)
+	_, nested := db.(pgx.Tx)
+	var gen string
+	if !nested {
+		gen, err = reserveObject(ctx, db, b.store, scope, sum, data)
+		if err != nil {
+			return err
+		}
+	}
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	err = lockObject(ctx, tx, scope.schema, sum, true)
+	if nested {
+		err = lockObject(ctx, tx, scope.schema, sum, true)
+	} else {
+		err = claimReservation(ctx, tx, sum, gen)
+	}
 	if err != nil {
 		return err
 	}
@@ -80,14 +93,16 @@ func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, f
 	if err != nil {
 		return err
 	}
-	gen, err := placeObject(ctx, tx, b.store, scope, sum, data)
-	if err != nil {
-		return err
+	if nested {
+		gen, err = putObject(ctx, b.store, scope, sum, data)
+		if err != nil {
+			return err
+		}
 	}
 	const q = `
 		INSERT INTO attachments (entity_id, property, file_name, bytes, object_sha256, object_size, object_gen,
 		                         updated_at)
-		VALUES ($1, $2, $3, NULL, $4, $5, NULLIF($6, ''), now())
+		VALUES ($1, $2, $3, NULL, $4, $5, $6, now())
 		ON CONFLICT (entity_id, property, file_name)
 		DO UPDATE SET bytes = NULL, object_sha256 = excluded.object_sha256,
 		             object_size = excluded.object_size, object_gen = excluded.object_gen,

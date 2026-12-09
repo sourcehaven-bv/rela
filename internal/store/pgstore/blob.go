@@ -6,7 +6,6 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"iter"
 	"regexp"
 	"strings"
@@ -28,22 +27,25 @@ import (
 // each schema gets from migration 0054, so two databases that share a bucket
 // and prefix never list or collect each other's objects. gen is random per
 // upload and stored in object_gen; rows from before migration 0055 have no
-// gen and a key without the suffix. Two rows in one schema with the same
-// bytes usually share one object; no object is shared across schemas.
+// gen and a key without the suffix. Every upload has its own object, even
+// for bytes another row already holds.
 //
-// A key is written once. A writer reuses a key only when a committed row
-// names it, and otherwise uploads under a new gen. Once the collector has
-// found a key that no row names, no row can name it again, so a delete that
-// lands late, after a timeout or a killed session, removes only a dead key.
+// A key is written once: every upload gets a new gen, and no writer ever
+// reuses a key. A late delete, after a timeout or a killed session, can
+// therefore remove only a key that no row names.
 //
-// Writer and collector serialize per hash on a transaction-level advisory
-// lock keyed by schema and hash: the writer holds it shared while it picks
-// or uploads the object and commits its row, the collector holds it
-// exclusive while it checks for rows and deletes. Whichever goes second sees
-// the other's work: the collector finds the row, or the writer finds no row
-// to reuse and uploads a new key. Both check for rows in a statement after
-// the lock, under read committed. The upload runs inside the writer's
-// transaction, which holds a pool connection for the length of the upload.
+// A key is named by a row or by a reservation. A writer commits a
+// reservation, uploads with no transaction open, then deletes the
+// reservation and writes the row in one transaction. The collector deletes
+// a listed key only when neither names it; the reservation is committed
+// before the object exists, so the collector never lists a key without
+// seeing its name. Reservations older than reservationTTL are reaped.
+//
+// A writer inside a [Store.Tx] cannot commit a reservation. It takes a
+// transaction-level advisory lock keyed by schema and hash, shared, before
+// it uploads, and holds it until the outer commit. The collector takes the
+// same lock exclusive, without waiting, before it checks for names, and
+// skips a key whose lock is held.
 
 // BlobStore is the object storage pgstore writes attachment bytes to. Keys
 // are relative paths of letters, digits, '.', '_', '-' and '/'.
@@ -81,16 +83,15 @@ var ErrObjectIntegrity = errors.New("pgstore: attachment object does not match i
 // apart from writeAdvisoryLockKey and keyedLockClassKey.
 const blobAdvisoryLockKey int32 = 0x524c_424c
 
-// blobTxIOTimeout bounds the object storage calls made while a transaction
-// is open: the existence check and the rare re-upload after a collector won
-// the race. They run inside the transaction because the lock protocol needs
-// them there.
+// blobTxIOTimeout bounds each object storage call of a write, a read or a
+// delete batch. It must stay well below reservationTTL.
 const blobTxIOTimeout = 2 * time.Minute
 
 var (
-	sha256Hex     = regexp.MustCompile(`^[0-9a-f]{64}$`)
-	objectGenHex  = regexp.MustCompile(`^[0-9a-f]{32}$`)
-	objectName    = regexp.MustCompile(`^[0-9a-f]{64}(\.[0-9a-f]{32})?$`)
+	sha256Hex    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	objectGenHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	objectName   = regexp.MustCompile(`^[0-9a-f]{64}(\.[0-9a-f]{32})?$`) // sha256Hex, optionally "." objectGenHex
+
 	schemaKeySafe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	scopeIDSafe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
@@ -226,68 +227,57 @@ func lockObject(ctx context.Context, tx pgx.Tx, schema, sum string, shared bool)
 	return err
 }
 
-// placeObject returns the gen of an object that holds data, for a row the
-// caller is about to write in tx under the shared object lock. It reuses the
-// newest row's object for sum when that object is there with the right size,
-// and otherwise uploads under a new gen; it never writes a key that existed
-// before. It reuses only under read committed, where the row check sees
-// every commit made before the lock was granted.
-func placeObject(
-	ctx context.Context, tx pgx.Tx, b BlobStore, scope objectScope, sum string, data []byte,
-) (string, error) {
+// reservationTTL is how long a reservation keeps its key from garbage
+// collection. It bounds an upload with room to spare; a writer whose
+// reservation was reaped fails instead of committing its row.
+const reservationTTL = time.Hour
+
+// errReservationLost reports an upload that outlived its reservation.
+var errReservationLost = errors.New("pgstore: attachment upload took longer than its reservation; retry")
+
+// putObject uploads data under a new gen and returns the gen.
+func putObject(ctx context.Context, b BlobStore, scope objectScope, sum string, data []byte) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
 	defer cancel()
-	if _, err := tx.Exec(ctx, `SET LOCAL idle_in_transaction_session_timeout = 0`); err != nil {
-		return "", err
-	}
-	var gen *string
-	err := tx.QueryRow(ctx, `SELECT object_gen FROM attachments WHERE object_sha256 = $1
-		AND current_setting('transaction_isolation') = 'read committed'
-		ORDER BY seq DESC LIMIT 1`, sum).Scan(&gen)
-	switch {
-	case err == nil:
-		reused, reuse := reusableObject(ctx, b, scope, sum, gen, int64(len(data)))
-		if reuse != nil {
-			return "", reuse
-		}
-		if reused {
-			return derefGen(gen), nil
-		}
-	case !errors.Is(err, pgx.ErrNoRows):
-		return "", err
-	}
-	fresh := newObjectGen()
-	if err := b.Put(ctx, scope.key(sum, fresh), data); err != nil {
+	gen := newObjectGen()
+	if err := b.Put(ctx, scope.key(sum, gen), data); err != nil {
 		return "", fmt.Errorf("pgstore: store attachment object: %w", err)
 	}
-	return fresh, nil
+	return gen, nil
 }
 
-// reusableObject reports whether the object a row names for sum is there
-// with size bytes.
-func reusableObject(
-	ctx context.Context, b BlobStore, scope objectScope, sum string, gen *string, size int64,
-) (bool, error) {
-	key, err := scope.rowObjectKey(sum, gen)
+// reserveObject commits a reservation for a new key, then uploads data to
+// it with no transaction open. The reservation names the key until
+// claimReservation turns it into a row.
+func reserveObject(
+	ctx context.Context, db DBTX, b BlobStore, scope objectScope, sum string, data []byte,
+) (string, error) {
+	gen := newObjectGen()
+	if _, err := db.Exec(ctx, `INSERT INTO attachment_object_reservations (object_sha256, object_gen)
+		VALUES ($1, $2)`, sum, gen); err != nil {
+		return "", fmt.Errorf("pgstore: reserve attachment object: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
+	defer cancel()
+	if err := b.Put(ctx, scope.key(sum, gen), data); err != nil {
+		return "", fmt.Errorf("pgstore: store attachment object: %w", err)
+	}
+	return gen, nil
+}
+
+// claimReservation removes the reservation for sum and gen in tx, which
+// also writes the row that names the key, so the collector always sees one
+// of the two.
+func claimReservation(ctx context.Context, tx pgx.Tx, sum, gen string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM attachment_object_reservations
+		WHERE object_sha256 = $1 AND object_gen = $2`, sum, gen)
 	if err != nil {
-		return false, err
+		return err
 	}
-	got, err := b.Size(ctx, key)
-	switch {
-	case err == nil:
-		return got == size, nil
-	case errors.Is(err, fs.ErrNotExist):
-		return false, nil
-	default:
-		return false, fmt.Errorf("pgstore: check attachment object: %w", err)
+	if tag.RowsAffected() != 1 {
+		return errReservationLost
 	}
-}
-
-func derefGen(gen *string) string {
-	if gen == nil {
-		return ""
-	}
-	return *gen
+	return nil
 }
 
 // readObject reads and verifies the object a row names by sum and gen. The

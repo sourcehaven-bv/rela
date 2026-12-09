@@ -66,9 +66,8 @@ func TestS3MigrationAndGarbageCollection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, res.Moved)
 	prefix := scopePrefix(t, pool)
-	require.Equal(t, rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "c.txt"))
 	require.ElementsMatch(t, []string{
-		rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "b.txt"),
+		rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "b.txt"), rowKey(t, pool, "E-1", "c.txt"),
 	}, listAll(t, c, prefix))
 	require.True(t, strings.HasPrefix(rowKey(t, pool, "E-1", "b.txt"),
 		prefix+store.HashAttachment([]byte("beta"))+"."))
@@ -80,14 +79,14 @@ func TestS3MigrationAndGarbageCollection(t *testing.T) {
 	require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", "b.txt"))
 	gc, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
-	require.Equal(t, pgstore.BlobGCResult{Scanned: 2, Deleted: 1}, gc)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: 3, Deleted: 1}, gc)
 
 	back, err := m.MoveToDatabase(ctx, nil)
 	require.NoError(t, err)
 	require.Equal(t, 2, back.Moved)
 	gc, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
 	require.NoError(t, err)
-	require.Equal(t, 1, gc.Deleted)
+	require.Equal(t, 2, gc.Deleted)
 	require.Empty(t, listAll(t, c, prefix))
 	require.Equal(t, []byte("alpha"), readAll(t, plain, "E-1", "c.txt"))
 

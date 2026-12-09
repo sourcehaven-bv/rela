@@ -6,11 +6,14 @@
 -- before this version keep object_gen NULL and the key without a suffix.
 -- A key is written once, so a delete that garbage collection issued for an
 -- unreferenced key can never remove an object a later row names (see
--- pgstore/blob.go).
+-- pgstore/blob.go). A writer reserves its key in
+-- attachment_object_reservations before it uploads, so garbage collection
+-- never deletes an object whose row is not committed yet.
 --
 -- Adding a nullable column without a default changes only the catalog. The
 -- constraint is NOT VALID because every existing row has object_gen NULL,
--- which it allows; new and updated rows are checked. Dropping it first
+-- which it allows; new and updated rows are checked. Nothing validates it
+-- later; there is no row it could reject. Dropping it first
 -- keeps the file safe to run twice.
 --
 -- A binary older than this version does not know object_gen. When it moves
@@ -47,3 +50,10 @@ CREATE TRIGGER attachments_clear_object_gen
     WHEN (OLD.object_sha256 IS DISTINCT FROM NEW.object_sha256
           AND OLD.object_gen IS NOT DISTINCT FROM NEW.object_gen)
     EXECUTE FUNCTION rela_clear_object_gen();
+
+CREATE TABLE IF NOT EXISTS attachment_object_reservations (
+    object_sha256 TEXT NOT NULL CHECK (object_sha256 ~ '^[0-9a-f]{64}$'),
+    object_gen TEXT NOT NULL CHECK (object_gen ~ '^[0-9a-f]{32}$'),
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+    PRIMARY KEY (object_sha256, object_gen)
+);

@@ -76,6 +76,12 @@ window, does not close it); bucket versioning (operator setup, uneven S3
 support); uploading the new key before the lock (a delete issued before the
 writer locks could still land after its commit when the minimum age is 0).
 
+**Change after review:** the code and security reviews found that the upload
+inside the transaction holds a pool connection, and that reuse leaks timing and
+can race old writers on legacy keys. The final design drops reuse and reserves
+each key in `attachment_object_reservations` before an upload with no
+transaction open (see RR-REFNTE9).
+
 **Files to modify:**
 `internal/store/pgstore/migrations/0055_attachment_object_gen.sql`,
 `internal/store/pgstore/blob.go`, `attachment.go`, `blobmaint.go`,

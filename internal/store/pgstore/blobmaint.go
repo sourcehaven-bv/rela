@@ -133,21 +133,21 @@ func (m *BlobMaintenance) rowToObject(
 		return false, 0, err
 	}
 	sum := store.HashAttachment(data)
+	gen, err := reserveObject(ctx, m.db, m.blobs, scope, sum, data)
+	if err != nil {
+		return false, 0, fmt.Errorf("pgstore: upload %s/%s/%s: %w", k.entityID, k.property, k.fileName, err)
+	}
 	tx, err := m.db.Begin(ctx)
 	if err != nil {
 		return false, 0, err
 	}
 	defer tx.Rollback(ctx) //nolint:errcheck // rollback after commit is a no-op
-	err = lockObject(ctx, tx, scope.schema, sum, true)
+	err = claimReservation(ctx, tx, sum, gen)
 	if err != nil {
 		return false, 0, err
 	}
-	gen, err := placeObject(ctx, tx, m.blobs, scope, sum, data)
-	if err != nil {
-		return false, 0, fmt.Errorf("pgstore: upload %s/%s/%s: %w", k.entityID, k.property, k.fileName, err)
-	}
 	tag, err := tx.Exec(ctx, `UPDATE attachments
-		SET bytes = NULL, object_sha256 = $4, object_size = $5, object_gen = NULLIF($6, '')
+		SET bytes = NULL, object_sha256 = $4, object_size = $5, object_gen = $6
 		WHERE entity_id = $1 AND property = $2 AND file_name = $3 AND bytes IS NOT NULL AND sha256 = $4`,
 		k.entityID, k.property, k.fileName, sum, int64(len(data)), gen)
 	if err != nil {
@@ -290,8 +290,9 @@ const gcBatch = 100
 // in batches. A batch finds the unreferenced listed objects, takes their
 // exclusive object locks without waiting, checks them again under the locks
 // and deletes the rest in one request before it commits. An unreferenced
-// object a writer holds is skipped and counted as busy. MinAge is a margin;
-// the locks and write-once keys are the guarantee (see blob.go).
+// object a writer holds is skipped and counted as busy. A run first drops
+// reservations older than reservationTTL. MinAge is a margin; names, locks
+// and write-once keys are the guarantee (see blob.go).
 func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions) (BlobGCResult, error) {
 	var res BlobGCResult
 	if m.blobs == nil {
@@ -307,6 +308,13 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions
 	var before time.Time
 	if opts.MinAge > 0 {
 		before = time.Now().Add(-opts.MinAge)
+	}
+	if !opts.DryRun {
+		_, err = m.db.Exec(ctx, `DELETE FROM attachment_object_reservations
+			WHERE created_at < now() - make_interval(secs => $1)`, reservationTTL.Seconds())
+		if err != nil {
+			return res, fmt.Errorf("pgstore: reap object reservations: %w", err)
+		}
 	}
 	prefix := scope.prefix()
 	var names []string
@@ -337,7 +345,9 @@ func (m *BlobMaintenance) CollectGarbage(ctx context.Context, opts BlobGCOptions
 // hash, or the hash, "." and the gen.
 const unreferencedNames = `SELECT s FROM unnest($1::text[]) AS s
 	WHERE NOT EXISTS (SELECT 1 FROM attachments WHERE object_sha256 = split_part(s, '.', 1)
-		AND object_gen IS NOT DISTINCT FROM nullif(split_part(s, '.', 2), ''))`
+		AND object_gen IS NOT DISTINCT FROM nullif(split_part(s, '.', 2), ''))
+	AND NOT EXISTS (SELECT 1 FROM attachment_object_reservations WHERE object_sha256 = split_part(s, '.', 1)
+		AND object_gen = split_part(s, '.', 2))`
 
 // collectBatch deletes the objects of names that no row names and no writer
 // holds. Each step is its own statement, so under read committed the check

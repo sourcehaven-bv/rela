@@ -25,13 +25,13 @@ Fix: give every upload its own key, `<scope>/<schema>/sha256/<hash>.<gen>`,
 where `gen` is 128 random bits in hex, and store `gen` on the row
 (`attachments.object_gen`). A key is written once and never written again.
 
-- Under the shared object lock, a writer reuses the key of a row that already
-names the same hash, if the object is there with the right size. Otherwise it
-uploads under a new `gen`.
-- The collector judges each key on its own: a key is garbage when no row
-names that hash and `gen`.
-- Once the collector has found a key unreferenced under its lock, no row can
-name that key again. A late delete therefore removes only a dead key.
+- A writer never reuses a key. It commits a reservation for its new key in
+`attachment_object_reservations`, uploads with no transaction open, then deletes
+the reservation and writes the row in one transaction. A write inside `Store.Tx`
+uploads under the shared object lock instead.
+- The collector judges each key on its own: a key is garbage when no row and
+no reservation names that hash and `gen`.
+- A late delete therefore removes only a dead key.
 
 Rows from before this change keep `object_gen` NULL and the legacy key.
 
@@ -41,8 +41,7 @@ lifecycle rules) is split off into its own ticket.
 ## Acceptance criteria
 
 - New uploads use a per-upload key; the row records `object_gen`.
-- A writer never uploads to a key that already existed; a missing reused
-object leads to a new key.
+- A writer never uploads to a key that already existed.
 - Garbage collection deletes an unreferenced `gen` key while a row still
 names another key with the same hash.
 - Legacy rows and objects keep working; an old binary's collector leaves
