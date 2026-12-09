@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // SecurityConfig configures the HTTP security middlewares.
@@ -34,7 +36,7 @@ type SecurityConfig struct {
 	// such as Vite running on a different port.
 	AllowedOrigins []string
 	// NativeHalyardClients lets a request to the Halyard binding
-	// ([HalyardPath]) that carries no browser signal skip the same-origin
+	// ([uihost.HalyardPath]) that carries no browser signal skip the same-origin
 	// check, so native Halyard clients (the terminal client, the Swift app)
 	// can use a local dev or demo server. The server sets it only in the
 	// dataentry dev-user mode on a loopback bind; see
@@ -170,11 +172,6 @@ func (s *security) requireSameOrigin(next http.Handler) http.Handler {
 	})
 }
 
-// HalyardPath is the path of the Halyard binding of rela-halyard
-// (halyardui.Prefix). httpapi cannot import halyardui, so the literal is
-// repeated here; a test in halyardui checks that the two agree.
-const HalyardPath = "/api/halyard"
-
 // allowNativeHalyard reports whether r is a native Halyard client's request
 // that may skip the same-origin check: the server runs with
 // NativeHalyardClients, the path is the Halyard binding, and the request
@@ -203,7 +200,7 @@ func (s *security) allowNativeHalyard(r *http.Request) bool {
 	if !s.nativeHalyard {
 		return false
 	}
-	if r.URL.Path != HalyardPath && !strings.HasPrefix(r.URL.Path, HalyardPath+"/") {
+	if r.URL.Path != uihost.HalyardPath && !strings.HasPrefix(r.URL.Path, uihost.HalyardPath+"/") {
 		return false
 	}
 	return !hasBrowserSignal(r)

@@ -19,6 +19,12 @@ import (
 // PermSettingsEdit is the permission that saving the shared look needs.
 const PermSettingsEdit = "settings:edit"
 
+// HalyardPath is where a Halyard UI mounts its API ([UI.MountAPI]). rela
+// stamps requests under it with the audit tool "halyard", and lets native
+// Halyard clients skip the same-origin check there on a loopback dev-user
+// server. Neither applies to a UI that mounts elsewhere.
+const HalyardPath = "/api/halyard"
+
 // UI is a web UI the server serves next to its API.
 type UI interface {
 	// Mount registers the UI's own path prefixes (such as /static/ and

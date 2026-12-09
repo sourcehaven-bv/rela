@@ -13,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // MCPPath is the mount point for the remote MCP endpoint.
@@ -40,11 +41,9 @@ func toolForPath(p string) string {
 	return principal.ToolDataEntry
 }
 
-// HalyardPrefix is where the Halyard UI serves its API; requests under it
-// are attributed to [principal.ToolHalyard].
-const HalyardPrefix = "/api/halyard"
-
-func isHalyardPath(p string) bool { return strings.HasPrefix(p, HalyardPrefix+"/") }
+// isHalyardPath reports whether p is under [uihost.HalyardPath], whose
+// requests are attributed to [principal.ToolHalyard].
+func isHalyardPath(p string) bool { return strings.HasPrefix(p, uihost.HalyardPath+"/") }
 
 // MCPHandlerFactory builds the MCP HTTP handler.
 //

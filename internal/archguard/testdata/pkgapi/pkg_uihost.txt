@@ -12,6 +12,7 @@ var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrSettingsEditForbidden error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchConfigChanged error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchExpired error
 var github.com/Sourcehaven-BV/rela/pkg/uihost.ErrWatchRefused error
+const github.com/Sourcehaven-BV/rela/pkg/uihost.HalyardPath untyped string
 type github.com/Sourcehaven-BV/rela/pkg/uihost.Host struct{Files github.com/Sourcehaven-BV/rela/pkg/uihost.ProjectFiles; State func() github.com/Sourcehaven-BV/rela/pkg/uihost.Snapshot; Look github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceReads; Edit github.com/Sourcehaven-BV/rela/pkg/uihost.AppearanceWrites; Routes []github.com/Sourcehaven-BV/rela/pkg/uihost.APIRoute; API net/http.RoundTripper; Watch func(ctx context.Context, subs []github.com/Sourcehaven-BV/rela/pkg/uihost.LiveSub, round func(ctx context.Context, keys []string)) error; StreamKey func(ctx context.Context) (string, error); InternalError func(w net/http.ResponseWriter, r *net/http.Request, message string, err error)}
 type github.com/Sourcehaven-BV/rela/pkg/uihost.LiveSub struct{Key string; Path string}
 func github.com/Sourcehaven-BV/rela/pkg/uihost.LogoContentType(logoExt string) string
