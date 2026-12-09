@@ -35,6 +35,36 @@ type (
 	ThemeManifest = dataentryconfig.ThemeManifest
 	// UISection is the raw `ui.<name>:` block one UI owns.
 	UISection = dataentryconfig.UISection
+	// Calendar is one entry of `calendars:`.
+	Calendar = dataentryconfig.Calendar
+	// CalendarSource is one source of a [Calendar].
+	CalendarSource = dataentryconfig.CalendarSource
+	// Gantt is one entry of `gantts:`.
+	Gantt = dataentryconfig.Gantt
+	// Grid is one entry of `grids:`.
+	Grid = dataentryconfig.Grid
+	// Sankey is one entry of `sankeys:`.
+	Sankey = dataentryconfig.Sankey
+	// Page is one entry of `pages:`.
+	Page = dataentryconfig.Page
+	// KanbanCardField is one field on a kanban card.
+	KanbanCardField = dataentryconfig.KanbanCardField
+	// ListColumn is one column of a list.
+	ListColumn = dataentryconfig.ListColumn
+	// SortSpec is a sort order of a list or view.
+	SortSpec = dataentryconfig.SortSpec
+	// CalendarEvent is the event shape of a [CalendarSource].
+	CalendarEvent = dataentryconfig.CalendarEvent
+	// DashboardCard is one card of a dashboard.
+	DashboardCard = dataentryconfig.DashboardCard
+	// DocumentConfig is one entry of `documents:`.
+	DocumentConfig = dataentryconfig.DocumentConfig
+	// GanttSource is one source of a [Gantt].
+	GanttSource = dataentryconfig.GanttSource
+	// List is one entry of `lists:`.
+	List = dataentryconfig.List
+	// PageHeader is the header of a [Page].
+	PageHeader = dataentryconfig.PageHeader
 )
 
 // UIValidator checks the `ui.<name>:` block of the UI that registered it.
