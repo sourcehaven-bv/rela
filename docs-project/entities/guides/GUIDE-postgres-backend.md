@@ -301,9 +301,9 @@ by default). Garbage collection leaves objects younger than
 `RELA_S3_GC_MIN_AGE` (one hour by default). So while a server runs, the
 bytes of a deleted attachment stay in the bucket for at most one interval
 plus the minimum age. Before it
-uploads, a server records the new key in the database, and garbage
-collection never deletes a key that is recorded there or that an attachment
-names. The age is an extra margin. Servers sharing a
+uploads, a server records the new key in the database (or, inside a
+transaction, locks it), and garbage collection never deletes a key that is
+recorded, locked or named by an attachment. The age is an extra margin. Servers sharing a
 database may all run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
@@ -336,7 +336,7 @@ bucket is unset nothing collects them.
 `gc` runs the same collection as the servers do, at once. Use it after
 `migrate --to db`, or for a schema no server has open. It is safe to run
 while servers write: it never deletes an object that an upload in progress
-has recorded or that an attachment names. It deletes up to 100 objects per request. An object that an upload
+has recorded or locked, or that an attachment names. It deletes up to 100 objects per request. An object that an upload
 is using at that moment is skipped and reported, and the next run checks
 it again. Like the servers, `gc` leaves objects younger than
 `RELA_S3_GC_MIN_AGE`; `--min-age` sets another age for one run.
