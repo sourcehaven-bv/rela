@@ -4,7 +4,6 @@ import (
 	"bytes"
 	"context"
 	"errors"
-	"fmt"
 	"io"
 
 	"github.com/jackc/pgx/v5"
@@ -52,7 +51,7 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 		INSERT INTO attachments (entity_id, property, file_name, bytes, updated_at)
 		VALUES ($1, $2, $3, $4, now())
 		ON CONFLICT (entity_id, property, file_name)
-		DO UPDATE SET bytes = excluded.bytes, object_sha256 = NULL, object_size = NULL,
+		DO UPDATE SET bytes = excluded.bytes, object_sha256 = NULL, object_size = NULL, object_gen = NULL,
 		             updated_at = now(), seq = nextval('rela_seq')`
 	if _, err := tx.Exec(ctx, q, entityID, property, fileName, data); err != nil {
 		return err
@@ -60,20 +59,14 @@ func (s *Store) AttachFamilyFile(ctx context.Context, entityID, property, fileNa
 	return tx.Commit(ctx)
 }
 
-// attach uploads data, then records the row under the shared object lock,
-// checking the object is still there before the commit.
+// attach places the object and records the row under the shared object
+// lock, in one transaction.
 func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, fileName string, data []byte) error {
 	scope, err := b.scopeFor(ctx, db)
 	if err != nil {
 		return err
 	}
 	sum := store.HashAttachment(data)
-	key := scope.key(sum)
-	err = b.store.Put(ctx, key, data)
-	if err != nil {
-		return fmt.Errorf("pgstore: store attachment object: %w", err)
-	}
-
 	tx, err := db.Begin(ctx)
 	if err != nil {
 		return err
@@ -87,18 +80,19 @@ func (b *blobBinding) attach(ctx context.Context, db DBTX, entityID, property, f
 	if err != nil {
 		return err
 	}
-	const q = `
-		INSERT INTO attachments (entity_id, property, file_name, bytes, object_sha256, object_size, updated_at)
-		VALUES ($1, $2, $3, NULL, $4, $5, now())
-		ON CONFLICT (entity_id, property, file_name)
-		DO UPDATE SET bytes = NULL, object_sha256 = excluded.object_sha256,
-		             object_size = excluded.object_size,
-		             updated_at = now(), seq = nextval('rela_seq')`
-	if _, err = tx.Exec(ctx, q, entityID, property, fileName, sum, int64(len(data))); err != nil {
+	gen, err := placeObject(ctx, tx, b.store, scope, sum, data)
+	if err != nil {
 		return err
 	}
-	err = ensureObject(ctx, b.store, key, data)
-	if err != nil {
+	const q = `
+		INSERT INTO attachments (entity_id, property, file_name, bytes, object_sha256, object_size, object_gen,
+		                         updated_at)
+		VALUES ($1, $2, $3, NULL, $4, $5, NULLIF($6, ''), now())
+		ON CONFLICT (entity_id, property, file_name)
+		DO UPDATE SET bytes = NULL, object_sha256 = excluded.object_sha256,
+		             object_size = excluded.object_size, object_gen = excluded.object_gen,
+		             updated_at = now(), seq = nextval('rela_seq')`
+	if _, err = tx.Exec(ctx, q, entityID, property, fileName, sum, int64(len(data)), gen); err != nil {
 		return err
 	}
 	return tx.Commit(ctx)
@@ -118,11 +112,11 @@ func requireEntity(ctx context.Context, tx pgx.Tx, id string) error {
 // store.ErrNotFound. Bytes from object storage are verified against the
 // recorded SHA-256 before the reader is returned.
 func (s *Store) ReadFamilyAttachment(ctx context.Context, entityID, property, fileName string) (io.ReadCloser, error) {
-	const q = `SELECT bytes, object_sha256 FROM attachments
+	const q = `SELECT bytes, object_sha256, object_gen FROM attachments
 	           WHERE entity_id = $1 AND property = $2 AND file_name = $3`
 	var data []byte
-	var sum *string
-	err := s.db.QueryRow(ctx, q, entityID, property, fileName).Scan(&data, &sum)
+	var sum, gen *string
+	err := s.db.QueryRow(ctx, q, entityID, property, fileName).Scan(&data, &sum, &gen)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}
@@ -130,7 +124,7 @@ func (s *Store) ReadFamilyAttachment(ctx context.Context, entityID, property, fi
 		return nil, err
 	}
 	if sum != nil {
-		data, err = readObject(ctx, s.blobs, s.db, *sum)
+		data, err = readObject(ctx, s.blobs, s.db, *sum, gen)
 		if err != nil {
 			return nil, err
 		}

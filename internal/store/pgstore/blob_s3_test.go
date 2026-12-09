@@ -66,10 +66,12 @@ func TestS3MigrationAndGarbageCollection(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, res.Moved)
 	prefix := scopePrefix(t, pool)
+	require.Equal(t, rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "c.txt"))
 	require.ElementsMatch(t, []string{
-		prefix + store.HashAttachment([]byte("alpha")),
-		prefix + store.HashAttachment([]byte("beta")),
+		rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "b.txt"),
 	}, listAll(t, c, prefix))
+	require.True(t, strings.HasPrefix(rowKey(t, pool, "E-1", "b.txt"),
+		prefix+store.HashAttachment([]byte("beta"))+"."))
 
 	s := s3StoreOn(t, pool, c)
 	for name, body := range files {

@@ -9,6 +9,7 @@ import (
 	"io/fs"
 	"iter"
 	"maps"
+	"regexp"
 	"slices"
 	"strings"
 	"sync"
@@ -25,19 +26,23 @@ import (
 )
 
 // fakeBlobs is an in-memory pgstore.BlobCollector. afterPut, when set, runs
-// after every Put with the key, so a test can play a collector that deletes
-// the object between the upload and the transaction. Every object is
-// stamped with the time it was written; backdate moves a stamp.
+// after every Put with the key. Every object is stamped with the time it was
+// written; backdate moves a stamp.
 type fakeBlobs struct {
 	mu          sync.Mutex
 	objects     map[string][]byte
 	modified    map[string]time.Time
 	puts        int
+	putKeys     []string
 	deleteCalls int
 	afterPut    func(key string)
 	// failDelete, when set, makes DeleteMany remove only the first key and
 	// return it.
 	failDelete error
+	// delayDelete makes DeleteMany time out without deleting; the keys are
+	// kept in pending until landLateDeletes removes them.
+	delayDelete bool
+	pending     []string
 }
 
 func newFakeBlobs() *fakeBlobs {
@@ -49,6 +54,7 @@ func (f *fakeBlobs) Put(_ context.Context, key string, data []byte) error {
 	f.objects[key] = bytes.Clone(data)
 	f.modified[key] = time.Now()
 	f.puts++
+	f.putKeys = append(f.putKeys, key)
 	hook := f.afterPut
 	f.mu.Unlock()
 	if hook != nil {
@@ -102,6 +108,10 @@ func (f *fakeBlobs) DeleteMany(_ context.Context, keys []string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	f.deleteCalls++
+	if f.delayDelete {
+		f.pending = append(f.pending, keys...)
+		return context.DeadlineExceeded
+	}
 	if f.failDelete != nil {
 		keys = keys[:min(1, len(keys))]
 	}
@@ -110,6 +120,28 @@ func (f *fakeBlobs) DeleteMany(_ context.Context, keys []string) error {
 		delete(f.modified, key)
 	}
 	return f.failDelete
+}
+
+// landLateDeletes carries out the deletes DeleteMany held back.
+func (f *fakeBlobs) landLateDeletes() {
+	f.mu.Lock()
+	pending := f.pending
+	f.pending = nil
+	f.mu.Unlock()
+	for _, key := range pending {
+		f.delete(key)
+	}
+}
+
+// keysWith returns the keys that start with prefix.
+func (f *fakeBlobs) keysWith(prefix string) []string {
+	var out []string
+	for _, k := range f.keys() {
+		if strings.HasPrefix(k, prefix) {
+			out = append(out, k)
+		}
+	}
+	return out
 }
 
 func (f *fakeBlobs) delete(key string) {
@@ -173,6 +205,20 @@ func scopePrefix(t *testing.T, pool *pgxpool.Pool) string {
 	return id + "/" + schema + "/sha256/"
 }
 
+// rowKey returns the object key the attachment row names.
+func rowKey(t *testing.T, pool *pgxpool.Pool, id, name string) string {
+	t.Helper()
+	var sum string
+	var gen *string
+	require.NoError(t, pool.QueryRow(t.Context(), `SELECT object_sha256, object_gen FROM attachments
+		WHERE entity_id = $1 AND file_name = $2`, id, name).Scan(&sum, &gen))
+	key := scopePrefix(t, pool) + sum
+	if gen != nil {
+		key += "." + *gen
+	}
+	return key
+}
+
 func readAll(t *testing.T, s store.Store, id, name string) []byte {
 	t.Helper()
 	rc, err := s.ReadFamilyAttachment(t.Context(), id, "file", name)
@@ -205,8 +251,10 @@ func TestObjectStorageRoundTrip(t *testing.T) {
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-2", "file", "b.txt", bytes.NewReader(payload)))
 
 	sum := store.HashAttachment(payload)
-	require.Equal(t, []string{scopePrefix(t, pool) + sum}, blobs.keys(),
-		"equal bytes in one schema share one object")
+	key := rowKey(t, pool, "E-1", "a.txt")
+	require.Regexp(t, `^`+regexp.QuoteMeta(scopePrefix(t, pool)+sum)+`\.[0-9a-f]{32}$`, key)
+	require.Equal(t, []string{key}, blobs.keys(), "equal bytes in one schema share one object")
+	require.Equal(t, key, rowKey(t, pool, "E-2", "b.txt"))
 
 	var inRow int
 	require.NoError(t, pool.QueryRow(ctx,
@@ -249,22 +297,124 @@ func TestObjectIntegrityMismatchIsNotServed(t *testing.T) {
 	require.Nil(t, rc)
 }
 
-// TestWriterReuploadsObjectCollectedBeforeCommit plays the collector winning
-// the race: the object goes between the upload and the writer's transaction.
-func TestWriterReuploadsObjectCollectedBeforeCommit(t *testing.T) {
+// TestWriterNeverRewritesAKey removes the object a row names: the next
+// writer of the same bytes uploads under a new key instead of writing the
+// old one again.
+func TestWriterNeverRewritesAKey(t *testing.T) {
 	ctx := context.Background()
 	pool := newScopedPool(t)
 	blobs := newFakeBlobs()
-	var once sync.Once
-	blobs.afterPut = func(key string) {
-		once.Do(func() { blobs.delete(key) })
-	}
 	s := blobStoreOn(t, pool, blobs)
 	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
 	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("survivor")))
+	first := rowKey(t, pool, "E-1", "a.txt")
+	blobs.delete(first)
 
-	require.Equal(t, 2, blobs.puts, "the writer uploads again after finding the object gone")
-	require.Equal(t, []byte("survivor"), readAll(t, s, "E-1", "a.txt"))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "b.txt", strings.NewReader("survivor")))
+	second := rowKey(t, pool, "E-1", "b.txt")
+	require.NotEqual(t, first, second)
+	require.Equal(t, []string{first, second}, blobs.putKeys, "each key is written once")
+	require.Equal(t, []byte("survivor"), readAll(t, s, "E-1", "b.txt"))
+
+	blobs.set(second, []byte("short"))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "c.txt", strings.NewReader("survivor")))
+	require.NotContains(t, blobs.putKeys[2:], second, "an object of the wrong size is not rewritten")
+}
+
+// TestConcurrentLateDeleteRemovesOnlyDeadKeys plays a delete request that
+// times out and is carried out after the collector released its locks,
+// while a writer stores the same bytes in between.
+func TestConcurrentLateDeleteRemovesOnlyDeadKeys(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "old.txt", strings.NewReader("same")))
+	dead := rowKey(t, pool, "E-1", "old.txt")
+	require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", "old.txt"))
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	blobs.delayDelete = true
+	_, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.ErrorIs(t, err, context.DeadlineExceeded)
+	require.Contains(t, blobs.keys(), dead, "the delete has not landed yet")
+
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "new.txt", strings.NewReader("same")))
+	require.NotEqual(t, dead, rowKey(t, pool, "E-1", "new.txt"), "a key the collector judged dead is not reused")
+	blobs.landLateDeletes()
+	require.Equal(t, []byte("same"), readAll(t, s, "E-1", "new.txt"))
+}
+
+// TestCollectGarbageJudgesEachKey keeps exactly the keys rows name, per gen,
+// and leaves keys in no form this package writes.
+func TestCollectGarbageJudgesEachKey(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	prefix := scopePrefix(t, pool)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("data")))
+	live := rowKey(t, pool, "E-1", "a.txt")
+	sum := store.HashAttachment([]byte("data"))
+	deadGen := prefix + sum + "." + strings.Repeat("0", 32)
+	legacy := prefix + sum
+	foreign := []string{prefix + sum + ".", prefix + sum + "." + strings.Repeat("A", 32),
+		prefix + sum + "." + strings.Repeat("0", 32) + ".x"}
+	for _, k := range append([]string{deadGen, legacy}, foreign...) {
+		blobs.set(k, []byte("data"))
+	}
+
+	m, err := pgstore.NewBlobMaintenance(pool, blobs)
+	require.NoError(t, err)
+	res, err := m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.NoError(t, err)
+	require.Equal(t, pgstore.BlobGCResult{Scanned: 6, Deleted: 2, Foreign: 3}, res)
+	require.ElementsMatch(t, append([]string{live}, foreign...), blobs.keys())
+
+	_, err = pool.Exec(ctx, `UPDATE attachments SET object_gen = NULL`)
+	require.NoError(t, err)
+	blobs.set(legacy, []byte("data"))
+	require.Equal(t, legacy, rowKey(t, pool, "E-1", "a.txt"))
+	res, err = m.CollectGarbage(ctx, pgstore.BlobGCOptions{})
+	require.NoError(t, err)
+	require.Equal(t, 1, res.Deleted)
+	require.ElementsMatch(t, append([]string{legacy}, foreign...), blobs.keys())
+	require.Equal(t, []byte("data"), readAll(t, s, "E-1", "a.txt"), "a row without a gen reads the legacy key")
+}
+
+// TestOlderBinaryWritesClearObjectGen runs the upserts of a binary that
+// predates object_gen against a row that has one.
+func TestOlderBinaryWritesClearObjectGen(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	blobs := newFakeBlobs()
+	s := blobStoreOn(t, pool, blobs)
+	require.NoError(t, s.CreateEntity(ctx, entity.New("E-1", "ticket")))
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("one")))
+	two := store.HashAttachment([]byte("two"))
+
+	_, err := pool.Exec(ctx, `INSERT INTO attachments
+		(entity_id, property, file_name, bytes, object_sha256, object_size, updated_at)
+		VALUES ('E-1', 'file', 'a.txt', NULL, $1, 3, now())
+		ON CONFLICT (entity_id, property, file_name)
+		DO UPDATE SET bytes = NULL, object_sha256 = excluded.object_sha256,
+		             object_size = excluded.object_size, updated_at = now()`, two)
+	require.NoError(t, err)
+	require.Equal(t, scopePrefix(t, pool)+two, rowKey(t, pool, "E-1", "a.txt"))
+
+	require.NoError(t, s.AttachFamilyFile(ctx, "E-1", "file", "a.txt", strings.NewReader("one")))
+	_, err = pool.Exec(ctx, `INSERT INTO attachments (entity_id, property, file_name, bytes, updated_at)
+		VALUES ('E-1', 'file', 'a.txt', 'x', now())
+		ON CONFLICT (entity_id, property, file_name)
+		DO UPDATE SET bytes = excluded.bytes, object_sha256 = NULL, object_size = NULL, updated_at = now()`)
+	require.NoError(t, err, "the check constraint accepts the row once the trigger cleared object_gen")
+
+	_, err = pool.Exec(ctx, `UPDATE attachments SET bytes = NULL, object_sha256 = $1, object_size = 3,
+		object_gen = 'not-a-gen'`, two)
+	require.ErrorContains(t, err, "attachments_object_gen")
 }
 
 func TestBlobMigrationBothWays(t *testing.T) {
@@ -284,6 +434,8 @@ func TestBlobMigrationBothWays(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 3, res.Moved)
 	require.Len(t, blobs.keys(), 2, "the two equal files share an object")
+	require.Equal(t, rowKey(t, pool, "E-1", "a.txt"), rowKey(t, pool, "E-1", "c.txt"))
+	require.Contains(t, blobs.keys(), rowKey(t, pool, "E-1", "b.txt"))
 	st, err := m.Status(ctx)
 	require.NoError(t, err)
 	require.Equal(t, int64(0), st.DBRows)
@@ -360,7 +512,7 @@ func TestCollectGarbageKeepsReferencedAndForeignObjects(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, pgstore.BlobGCResult{Scanned: 3, Deleted: 1, Foreign: 1}, res)
 	require.ElementsMatch(t, []string{
-		prefix + store.HashAttachment([]byte("keep")), otherTenant, otherDatabase, foreign,
+		rowKey(t, pool, "E-1", "keep.txt"), otherTenant, otherDatabase, foreign,
 	}, blobs.keys(), "another schema's and another database's objects are never collected")
 	require.Equal(t, []byte("keep"), readAll(t, s, "E-1", "keep.txt"))
 }
@@ -464,7 +616,6 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 	blobs := newFakeBlobs()
 	blobs.afterPut = func(string) { time.Sleep(2 * time.Millisecond) }
 	s := blobStoreOn(t, pool, blobs)
-	prefix := scopePrefix(t, pool)
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)
 	require.NoError(t, err)
 	const writers, rounds = 4, 25
@@ -484,11 +635,12 @@ func TestBlobGCConcurrentWriters(t *testing.T) {
 					errs <- err
 					return
 				}
-				key := prefix + store.HashAttachment([]byte(body))
-				if _, err := blobs.Size(ctx, key); err != nil {
+				rc, err := s.ReadFamilyAttachment(ctx, id, "file", "a.txt")
+				if err != nil {
 					errs <- fmt.Errorf("%s round %d: committed row names a missing object: %w", id, r, err)
 					return
 				}
+				_ = rc.Close()
 				if r%2 == 1 {
 					if err := s.DeleteFamilyAttachment(ctx, id, "file", "a.txt"); err != nil {
 						errs <- err
@@ -548,7 +700,7 @@ func TestBlobSweepDeletesOrphans(t *testing.T) {
 	sweep.Start()
 	t.Cleanup(sweep.Stop)
 
-	keep := scopePrefix(t, pool) + store.HashAttachment([]byte("keep"))
+	keep := rowKey(t, pool, "E-1", "keep.txt")
 	require.Eventually(t, func() bool {
 		return slices.Equal(blobs.keys(), []string{keep})
 	}, 5*time.Second, 10*time.Millisecond)
@@ -572,7 +724,8 @@ func TestCollectGarbageLeavesRecentObjects(t *testing.T) {
 		require.NoError(t, s.DeleteFamilyAttachment(ctx, "E-1", "file", name))
 	}
 	prefix := scopePrefix(t, pool)
-	old, recent := prefix+store.HashAttachment([]byte("old")), prefix+store.HashAttachment([]byte("new"))
+	old := blobs.keysWith(prefix + store.HashAttachment([]byte("old")))[0]
+	recent := blobs.keysWith(prefix + store.HashAttachment([]byte("new")))[0]
 	blobs.backdate(old, 2*time.Hour)
 
 	m, err := pgstore.NewBlobMaintenance(pool, blobs)

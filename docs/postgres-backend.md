@@ -258,13 +258,20 @@ the bucket and says why.
 
 Upgrade every server process before you set `RELA_S3_BUCKET`. A binary
 from before this feature reads an attachment in the bucket as an empty file.
+A binary from before schema version 55 cannot read attachments uploaded by
+a newer one, so with object storage on, replace every process with the new
+release before it serves traffic. Nothing is lost while the two run side by
+side; reads of new uploads fail on the old processes until they are gone.
 
 ### How the bytes are stored
 
-Each object is named after the SHA-256 of its bytes:
-`<prefix>/<scope id>/<schema>/sha256/<hash>`. The scope id is a random UUID
-that each schema gets when it is migrated. Equal files in one schema share
-one object, and each tenant schema has its own key space. Every upload
+Each object is named after the SHA-256 of its bytes and a random suffix
+chosen for each upload: `<prefix>/<scope id>/<schema>/sha256/<hash>.<gen>`.
+The scope id is a random UUID that each schema gets when it is migrated.
+Equal files in one schema usually share one object, and each tenant schema
+has its own key space. A key is written once and never again, so a delete
+that reaches the bucket late cannot remove a file uploaded since. Objects
+written before schema version 55 have no suffix and keep their keys. Every upload
 sends the SHA-256 and the MD5 of its bytes, so the bucket refuses bytes
 damaged on the way. On every read rela checks the bytes against the hash
 the database recorded, and refuses to serve a file that does not match.
@@ -287,7 +294,7 @@ by default). Garbage collection leaves objects younger than
 bytes of a deleted attachment stay in the bucket for at most one interval
 plus the minimum age. A lock on each
 object is what keeps a new attachment's object from being deleted; the age
-only spares uploads in progress a second upload. Servers sharing a
+is an extra margin. Servers sharing a
 database may all run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
