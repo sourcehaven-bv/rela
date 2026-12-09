@@ -283,3 +283,49 @@ test pins the whole module to `pkg/`; split `data-entry.yaml`; make
 its history; add the API conformance suite. A nested Go module inside the rela
 repo was considered and dropped: rela cannot import a module that requires rela,
 so the UI binaries, the release pipeline and CI would move twice.
+
+## Amendment: the rela-sail surface (2026-12-09)
+
+The Halyard UI moves out of rela into **rela-sail** before it lands, so rela
+keeps no Halyard UI code. rela-sail imports rela only through `pkg/`:
+`relaserver.Main` with `WithUI`, `uihost`, `uiconf` and `apiwire/v1`. Three
+of its packages named rela internals; `pkg/` now covers them.
+
+- `uiconf` gains data aliases of `dataentryconfig` for the config shapes a UI
+reads from `/api/v1/_config` and builds in tests: `NavigationEntry`,
+`AppPages`, `Space`, `ListGroupBy`, `ListGroup`, `Form`, `FormField`,
+`ChannelPresentation`, `PageTabScope` and `DashboardRef`, and the constants
+`NavOpenPage`, `NavOpenFlyout`, `NavWeightMain`, `BucketsRelative`, `BucketsRelativeWeeks`
+and `DefaultDashboard`. `apiwire/v1.Config` already names these types in its
+fields, so the aliases add names, not data.
+- `uihost.HalyardPath` (`/api/halyard`) is the path where a Halyard UI mounts
+its API. rela names it in two places: requests under it carry the audit tool
+`halyard`, and the native-client exemption of the same-origin check applies
+only there. rela and the UI now read one constant, so they cannot drift.
+- A UI checks its own `ui.<name>:` block with `uiconf.RegisterUI`, called once
+from an init function. rela-sail registers `sail` once it has such a block, and does not link
+Deck's `ui.deck` check; rela keeps such a block and warns that it is not checked,
+as the 2026-12-07 amendment allows.
+- The UI's tests use neither `internal/mermaid` nor `internal/httpapi`: a flow
+diagram is a literal `stateDiagram-v2` string, as `/api/v1/_flows/runs/{id}`
+sends it, and the path test compares with `uihost.HalyardPath`.
+
+The httpapi tests that drove the Halyard UI over a real router
+(`halyardui_*_test.go`) move to rela-sail with the UI. They test the UI, and
+rela's own behaviour behind them (identity edge, loopback, live watch) keeps
+its httpapi tests.
+
+### Threat model
+
+The trust model is unchanged: rela-sail is linked in and trusted, identity
+and the ACL stay in rela, and the UI reads data only through `Host.API` and
+`Host.Watch`.
+
+| Threat | Mitigation |
+| --- | --- |
+| A new alias gives the UI a store, reader or ACL. | The aliases are config structs with exported fields and no methods that reach a store; the archguard surface test forbids collaborator types in `pkg` signatures, and the API snapshot pins every field. |
+| The UI reads configuration it may not see. | The configuration is not a secret (AGENTS.md); the same shapes are already served by `/api/v1/_config`. Data stays behind the ACL. |
+| A UI widens the native-client exemption by choosing its own path. | `HalyardPath` is a constant rela reads; the UI can only mount under it. The exemption still needs the dev user on a loopback bind and a request without browser signals. |
+| A UI mounts outside `/api/halyard/` and its writes are logged as `data-entry`. | Attribution only; the ACL decision does not depend on the tool. |
+| A UI registers a validator that accepts a bad file. | The validator sees only its own `ui.<name>:` block; rela's own checks of the shared sections run regardless. |
+| Alias drift changes the public API unnoticed. | The pkg API snapshot fails on any change. |
