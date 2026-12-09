@@ -39,8 +39,27 @@ type SecurityConfig struct {
 	// ([uihost.HalyardPath]) that carries no browser signal skip the same-origin
 	// check, so native Halyard clients (the terminal client, the Swift app)
 	// can use a local dev or demo server. The server sets it only in the
-	// dataentry dev-user mode on a loopback bind; see
-	// [security.allowNativeHalyard] for the threat model.
+	// dataentry dev-user mode on a loopback bind.
+	//
+	// Threat model. The same-origin check stops cross-site request forgery: a
+	// page on another site that makes the user's browser send a request that
+	// rides the user's credentials. Such a request always comes from a browser,
+	// and a browser always marks it: it sends Sec-Fetch-Site (which a script
+	// cannot set or remove), sends Origin on every cross-origin POST and on
+	// every request that is not a simple GET, and sends the site's cookies. A
+	// request without any of those is not a browser request, so the check
+	// protects nothing there; a non-browser client can set any header it likes
+	// anyway. A present Origin or Referer, including one from a foreign site,
+	// keeps the full check.
+	//
+	// The relaxation is on only when the server already trusts every caller:
+	// in the dataentry dev-user mode ($RELA_DATAENTRY_USER) every request acts
+	// as that one user without credentials, and the server binds to loopback,
+	// so only processes on this machine reach it. Such a process could already
+	// call rela's script API (/api/v1) the same way. Production servers (JWT,
+	// a principal header, or any non-loopback bind) never set it, so their
+	// Halyard binding keeps the full same-origin check. The Host check
+	// (requireLocalHost) still runs, so DNS rebinding stays blocked.
 	NativeHalyardClients bool
 }
 
@@ -176,26 +195,7 @@ func (s *security) requireSameOrigin(next http.Handler) http.Handler {
 // that may skip the same-origin check: the server runs with
 // NativeHalyardClients, the path is the Halyard binding, and the request
 // carries no browser signal (no Sec-Fetch-Site, Cookie, Origin or Referer).
-//
-// Threat model. The same-origin check stops cross-site request forgery: a
-// page on another site that makes the user's browser send a request that
-// rides the user's credentials. Such a request always comes from a browser,
-// and a browser always marks it: it sends Sec-Fetch-Site (which a script
-// cannot set or remove), sends Origin on every cross-origin POST and on
-// every request that is not a simple GET, and sends the site's cookies. A
-// request without any of those is not a browser request, so the check
-// protects nothing there; a non-browser client can set any header it likes
-// anyway. A present Origin or Referer, including one from a foreign site,
-// keeps the full check.
-//
-// The relaxation is on only when the server already trusts every caller:
-// in the dataentry dev-user mode ($RELA_DATAENTRY_USER) every request acts
-// as that one user without credentials, and the server binds to loopback,
-// so only processes on this machine reach it. Such a process could already
-// call rela's script API (/api/v1) the same way. Production servers (JWT,
-// a principal header, or any non-loopback bind) never set it, so their
-// Halyard binding keeps the full same-origin check. The Host check
-// (requireLocalHost) still runs, so DNS rebinding stays blocked.
+// See [SecurityConfig.NativeHalyardClients] for the threat model.
 func (s *security) allowNativeHalyard(r *http.Request) bool {
 	if !s.nativeHalyard {
 		return false
