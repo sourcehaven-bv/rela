@@ -282,3 +282,32 @@ func TestHeaderPrincipalResolver_WeirdHeaderName(t *testing.T) {
 		t.Errorf("User = %q, want 'unknown' (weird header name → no match)", got.User)
 	}
 }
+
+// TestStampAuditPrincipal_HalyardPath pins the halyard audit tool: a
+// data-entry principal under uihost.HalyardPath/ is stamped as halyard,
+// other paths and look-alike prefixes keep data-entry, and a JWT-verified
+// principal gets halyard from toolForPath.
+func TestStampAuditPrincipal_HalyardPath(t *testing.T) {
+	for path, want := range map[string]string{
+		"/api/halyard/submit":  principal.ToolHalyard,
+		"/api/halyard/page/x":  principal.ToolHalyard,
+		"/api/halyardx/submit": principal.ToolDataEntry,
+		"/api/v1/tickets":      principal.ToolDataEntry,
+		"/":                    principal.ToolDataEntry,
+	} {
+		var captured principal.Principal
+		h := stampAuditPrincipal(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			captured = principal.From(r.Context())
+		}), defaultPrincipalResolver)
+		h.ServeHTTP(httptest.NewRecorder(), httptest.NewRequest(http.MethodGet, path, http.NoBody))
+		if captured.Tool != want {
+			t.Errorf("%s: Tool = %q, want %q", path, captured.Tool, want)
+		}
+	}
+	if got := toolForPath("/api/halyard/submit"); got != principal.ToolHalyard {
+		t.Errorf("toolForPath(halyard) = %q, want %q", got, principal.ToolHalyard)
+	}
+	if got := toolForPath(MCPPath); got != principal.ToolMCP {
+		t.Errorf("toolForPath(MCPPath) = %q, want %q", got, principal.ToolMCP)
+	}
+}

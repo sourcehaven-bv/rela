@@ -325,7 +325,7 @@ and the ACL stay in rela, and the UI reads data only through `Host.API` and
 | --- | --- |
 | A new alias gives the UI a store, reader or ACL. | The aliases are config structs with exported fields and no methods that reach a store; the archguard surface test forbids collaborator types in `pkg` signatures, and the API snapshot pins every field. |
 | The UI reads configuration it may not see. | The configuration is not a secret (AGENTS.md); the same shapes are already served by `/api/v1/_config`. Data stays behind the ACL. |
-| A UI widens the native-client exemption by choosing its own path. | `HalyardPath` is a constant rela reads; the UI can only mount under it. The exemption still needs the dev user on a loopback bind and a request without browser signals. |
+| A UI widens the native-client exemption by choosing its own path. | `HalyardPath` is a constant rela reads, and the exemption applies only under it; a UI that mounts elsewhere gets the full same-origin check. The exemption still needs the dev user on a loopback bind and a request without browser signals. |
 | A UI mounts outside `/api/halyard/` and its writes are logged as `data-entry`. | Attribution only; the ACL decision does not depend on the tool. |
 | A UI registers a validator that accepts a bad file. | The validator sees only its own `ui.<name>:` block; rela's own checks of the shared sections run regardless. |
 | Alias drift changes the public API unnoticed. | The pkg API snapshot fails on any change. |
