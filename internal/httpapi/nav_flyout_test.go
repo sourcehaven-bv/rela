@@ -16,8 +16,8 @@ func TestNavEntryFlyout(t *testing.T) {
 		wantList string
 	}{
 		{"page by default", dataentryconfig.NavigationEntry{Label: "All", List: "all"}, ""},
-		{"explicit page", dataentryconfig.NavigationEntry{Label: "All", List: "all", Open: "page"}, ""},
-		{"flyout", dataentryconfig.NavigationEntry{Label: "Mine", List: "mine", Open: "flyout"}, "mine"},
+		{"explicit page", dataentryconfig.NavigationEntry{Label: "All", List: "all", NavPlacement: dataentryconfig.NavPlacement{Open: "page"}}, ""},
+		{"flyout", dataentryconfig.NavigationEntry{Label: "Mine", List: "mine", NavPlacement: dataentryconfig.NavPlacement{Open: "flyout"}}, "mine"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -38,13 +38,13 @@ func TestNavEntryFlyout(t *testing.T) {
 // TestNavEntryWeight pins that `weight: main` reaches the sidebar payload,
 // except on a flyout entry, which a client never keeps in reach.
 func TestNavEntryWeight(t *testing.T) {
-	if got := navEntryToSidebarItem(dataentryconfig.NavigationEntry{Label: "All", List: "all", Weight: "main"}, nil); got.Weight != "main" {
+	if got := navEntryToSidebarItem(dataentryconfig.NavigationEntry{Label: "All", List: "all", NavPlacement: dataentryconfig.NavPlacement{Weight: "main"}}, nil); got.Weight != "main" {
 		t.Errorf("main entry Weight = %q", got.Weight)
 	}
 	if got := navEntryToSidebarItem(dataentryconfig.NavigationEntry{Label: "All", List: "all"}, nil); got.Weight != "" {
 		t.Errorf("ordinary entry Weight = %q", got.Weight)
 	}
-	flyout := dataentryconfig.NavigationEntry{Label: "Mine", List: "mine", Open: "flyout", Weight: "main"}
+	flyout := dataentryconfig.NavigationEntry{Label: "Mine", List: "mine", NavPlacement: dataentryconfig.NavPlacement{Open: "flyout", Weight: "main"}}
 	if got := navEntryToSidebarItem(flyout, nil); got.Weight != "" {
 		t.Errorf("flyout entry Weight = %q", got.Weight)
 	}

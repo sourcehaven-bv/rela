@@ -73,6 +73,9 @@ type (
 	// AppPages are the navigation entry kinds that link to one of rela's
 	// own pages.
 	AppPages = dataentryconfig.AppPages
+	// NavPlacement says where a navigation entry's view appears and how
+	// much it weighs.
+	NavPlacement = dataentryconfig.NavPlacement
 	// Space is one entry of `spaces:`.
 	Space = dataentryconfig.Space
 	// ListGroupBy is the `group_by:` block of a list.
@@ -90,7 +93,7 @@ type (
 	DashboardRef = dataentryconfig.DashboardRef
 )
 
-// Values of [NavigationEntry.Open] and [NavigationEntry.Weight].
+// Values of the Open and Weight fields of a [NavigationEntry].
 const (
 	NavOpenPage   = dataentryconfig.NavOpenPage
 	NavOpenFlyout = dataentryconfig.NavOpenFlyout

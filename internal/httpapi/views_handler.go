@@ -257,8 +257,7 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 		if sp := resolveSpace(permitted, r.URL.Query().Get("space")); sp != nil {
 			resp.Space = sp.ID
 			resp.Navigation = sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)
-			resp.Create = h.spaceCreate(ctx, sp)
-			resp.QuickCreate = h.spaceQuickCreate(ctx, sp)
+			resp.Create, resp.QuickCreate = h.spaceCreate(ctx, sp)
 			resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, sp.Builtins, sp.Navigation)
 			resp.PhoneHiddenBuiltins = sp.Builtins.HiddenOnPhone()
 		}
@@ -451,45 +450,32 @@ func homeHref(href string) string {
 	return href
 }
 
-// spaceCreate returns the space's `create:` types the principal may create
-// and for which a create form resolves, in config order: the same two
-// conditions as inlineCreateForms. A UI hint; the create endpoint
-// re-authorizes.
-func (h *viewsHandler) spaceCreate(ctx context.Context, sp *dataentryconfig.Space) []v1.SidebarCreate {
+// spaceCreate returns the space's `create:` types and `quick_create:`
+// actions whose type the principal may create and for which a create form
+// resolves, in config order: the same two conditions as inlineCreateForms.
+// A UI hint; the create endpoint re-authorizes.
+func (h *viewsHandler) spaceCreate(ctx context.Context, sp *dataentryconfig.Space) ([]v1.SidebarCreate, []v1.SidebarQuickCreate) {
 	s := h.schema()
 	mayCreate := h.createAuthorizer(ctx)
-	var out []v1.SidebarCreate
+	offer := func(typ string) *v1.SidebarCreate {
+		if s.Meta != nil {
+			typ = s.Meta.ResolveAlias(typ)
+		}
+		return h.createOffer(mayCreate, typ, "")
+	}
+	var create []v1.SidebarCreate
 	for _, typ := range sp.Create {
-		if s.Meta != nil {
-			typ = s.Meta.ResolveAlias(typ)
-		}
-		if offer := h.createOffer(mayCreate, typ, ""); offer != nil {
-			out = append(out, *offer)
+		if o := offer(typ); o != nil {
+			create = append(create, *o)
 		}
 	}
-	return out
-}
-
-// spaceQuickCreate returns the space's `quick_create:` actions whose type
-// the principal may create and for which a create form resolves, in config
-// order, as spaceCreate filters `create:`.
-func (h *viewsHandler) spaceQuickCreate(ctx context.Context, sp *dataentryconfig.Space) []v1.SidebarQuickCreate {
-	if len(sp.QuickCreate) == 0 {
-		return nil
-	}
-	s := h.schema()
-	mayCreate := h.createAuthorizer(ctx)
-	var out []v1.SidebarQuickCreate
+	var quick []v1.SidebarQuickCreate
 	for _, q := range sp.QuickCreate {
-		typ := q.Type
-		if s.Meta != nil {
-			typ = s.Meta.ResolveAlias(typ)
-		}
-		if offer := h.createOffer(mayCreate, typ, ""); offer != nil {
-			out = append(out, v1.SidebarQuickCreate{Type: offer.Type, Label: q.Label, TypeLabel: offer.Label, Form: offer.Form})
+		if o := offer(q.Type); o != nil {
+			quick = append(quick, v1.SidebarQuickCreate{Type: o.Type, Label: q.Label, TypeLabel: o.Label, Form: o.Form})
 		}
 	}
-	return out
+	return create, quick
 }
 
 // createOffer is the create offer for one type: the named form, else the

@@ -2006,23 +2006,23 @@ func TestValidateNavigation_Open(t *testing.T) {
 		nav     []NavigationEntry
 		wantErr string // substring; "" means expect success
 	}{
-		{"page", []NavigationEntry{{Label: "All", List: "tickets", Open: "page"}}, ""},
-		{"flyout on a list", []NavigationEntry{{Label: "Mine", List: "tickets", Open: "flyout"}}, ""},
+		{"page", []NavigationEntry{{Label: "All", List: "tickets", NavPlacement: NavPlacement{Open: "page"}}}, ""},
+		{"flyout on a list", []NavigationEntry{{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}}}, ""},
 		{
 			"flyout inside a group",
 			[]NavigationEntry{{Group: "Work", Items: []NavigationEntry{
-				{Label: "Mine", List: "tickets", Open: "flyout"},
+				{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}},
 			}}},
 			"",
 		},
 		{
 			"flyout on a non-list entry",
-			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, Open: "flyout"}},
+			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, NavPlacement: NavPlacement{Open: "flyout"}}},
 			`navigation "Settings": open: flyout is only supported on a list entry`,
 		},
 		{
 			"unknown value",
-			[]NavigationEntry{{Label: "All", List: "tickets", Open: "modal"}},
+			[]NavigationEntry{{Label: "All", List: "tickets", NavPlacement: NavPlacement{Open: "modal"}}},
 			`navigation "All": unknown open "modal"`,
 		},
 	}
@@ -2064,11 +2064,11 @@ func TestValidateNavigation_Weight(t *testing.T) {
 			main(NavigationEntry{Label: "Search", AppPages: AppPages{Search: true}}),
 			main(NavigationEntry{Label: "Pile", Pile: "Later"}),
 		}}}, ""},
-		{"unknown value", []NavigationEntry{{Label: "All", List: "tickets", Weight: "big"}},
+		{"unknown value", []NavigationEntry{{Label: "All", List: "tickets", NavPlacement: NavPlacement{Weight: "big"}}},
 			`navigation "All": unknown weight "big"`},
-		{"on a group", []NavigationEntry{{Group: "Work", Weight: "main", Items: []NavigationEntry{{Label: "All", List: "tickets"}}}},
+		{"on a group", []NavigationEntry{{Group: "Work", NavPlacement: NavPlacement{Weight: "main"}, Items: []NavigationEntry{{Label: "All", List: "tickets"}}}},
 			`navigation: group "Work" cannot have weight main`},
-		{"with flyout", []NavigationEntry{main(NavigationEntry{Label: "Mine", List: "tickets", Open: "flyout"})},
+		{"with flyout", []NavigationEntry{main(NavigationEntry{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}})},
 			`navigation "Mine": weight main is not supported with open: flyout`},
 		{"on an entities entry", []NavigationEntry{{Group: "G", Items: []NavigationEntry{main(NavigationEntry{Entities: "ticket"})}}},
 			`weight main needs a destination entry`},
@@ -2076,7 +2076,7 @@ func TestValidateNavigation_Weight(t *testing.T) {
 			main(NavigationEntry{Label: "A", List: "tickets"}), main(NavigationEntry{Label: "B", List: "tickets"}),
 		}, `navigation "B": another main entry opens the same destination`},
 		{"list another entry opens as a flyout", []NavigationEntry{
-			{Label: "Mine", List: "tickets", Open: "flyout"}, main(NavigationEntry{Label: "All", List: "tickets"}),
+			{Label: "Mine", List: "tickets", NavPlacement: NavPlacement{Open: "flyout"}}, main(NavigationEntry{Label: "All", List: "tickets"}),
 		}, `weight main on list "tickets", which another entry opens as a flyout`},
 		{"four mains, counting group items", []NavigationEntry{
 			main(NavigationEntry{Label: "A", List: "tickets"}),

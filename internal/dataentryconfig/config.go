@@ -1891,21 +1891,7 @@ type NavigationEntry struct {
 	// groups disappear on their own when every child is filtered out.
 	Permission string `yaml:"permission,omitempty" json:"permission,omitempty"`
 
-	// Open says where the entry's view appears: "page" (the default, also
-	// the empty value) navigates to it, and "flyout" slides it out of the
-	// sidebar over the current page for a quick look, without navigating.
-	// The flyout closes on the next navigation.
-	//
-	// Only a list entry can open as a flyout: the panel is too narrow for a
-	// board or a timeline. Enforced by validateNavEntry.
-	Open string `yaml:"open,omitempty" json:"open,omitempty"`
-
-	// Weight "main" says the user needs this destination in reach at all
-	// times: a phone shows it as a tab. Empty is an ordinary entry. Only a
-	// destination or pile entry that opens as a page can carry it, and a
-	// navigation tree has at most [NavMainMax] main entries, each with its own
-	// destination. Enforced by validateNavWeight and validateNavMains.
-	Weight string `yaml:"weight,omitempty" json:"weight,omitempty"`
+	NavPlacement `yaml:",inline"`
 
 	// Status flags a state of the entry's list on its sidebar row, such as
 	// "3 overdue". The rules are tried in order and the first whose count is
@@ -3598,6 +3584,26 @@ func (c CalDAVCollection) ComponentOrDefault() string {
 		return CalDAVComponentTodo
 	}
 	return c.Component
+}
+
+// NavPlacement says where a navigation entry's view appears and how much it
+// weighs: a flyout instead of a page, a phone tab instead of a menu row.
+type NavPlacement struct {
+	// Open says where the entry's view appears: "page" (the default, also
+	// the empty value) navigates to it, and "flyout" slides it out of the
+	// sidebar over the current page for a quick look, without navigating.
+	// The flyout closes on the next navigation.
+	//
+	// Only a list entry can open as a flyout: the panel is too narrow for a
+	// board or a timeline. Enforced by validateNavEntry.
+	Open string `yaml:"open,omitempty" json:"open,omitempty"`
+
+	// Weight "main" says the user needs this destination in reach at all
+	// times: a phone shows it as a tab. Empty is an ordinary entry. Only a
+	// destination or pile entry that opens as a page can carry it, and a
+	// navigation tree has at most [NavMainMax] main entries, each with its own
+	// destination. Enforced by validateNavWeight and validateNavMains.
+	Weight string `yaml:"weight,omitempty" json:"weight,omitempty"`
 }
 
 // AppPages are the navigation entry kinds that link to one of rela's own

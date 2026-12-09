@@ -92,7 +92,9 @@ func TestValidateSpaces(t *testing.T) {
 		},
 		{
 			"home with weight",
-			space(func(sp *Space) { sp.Home = &NavigationEntry{List: "tickets", Weight: "main"} }),
+			space(func(sp *Space) {
+				sp.Home = &NavigationEntry{List: "tickets", NavPlacement: NavPlacement{Weight: "main"}}
+			}),
 			nil,
 			"spaces[crm].home: weight is not supported",
 		},
@@ -114,7 +116,9 @@ func TestValidateSpaces(t *testing.T) {
 		},
 		{
 			"home has open",
-			space(func(sp *Space) { sp.Home = &NavigationEntry{List: "tickets", Open: NavOpenFlyout} }),
+			space(func(sp *Space) {
+				sp.Home = &NavigationEntry{List: "tickets", NavPlacement: NavPlacement{Open: NavOpenFlyout}}
+			}),
 			nil,
 			"spaces[crm].home: open is not supported",
 		},
@@ -166,7 +170,7 @@ func TestValidateSpaces(t *testing.T) {
 		{
 			"space nav flyout on a non-list entry",
 			space(func(sp *Space) {
-				sp.Navigation = []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}, Open: NavOpenFlyout}}
+				sp.Navigation = []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}, NavPlacement: NavPlacement{Open: NavOpenFlyout}}}
 			}),
 			nil,
 			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry`,
