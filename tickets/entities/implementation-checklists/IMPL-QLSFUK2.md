@@ -3,7 +3,8 @@ id: IMPL-QLSFUK2
 type: implementation-checklist
 title: 'Implementation: Give every attachment upload its own object key'
 started: "2026-12-09"
-status: in-progress
+completed: "2026-12-09"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
