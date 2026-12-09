@@ -65,7 +65,46 @@ type (
 	List = dataentryconfig.List
 	// PageHeader is the header of a [Page].
 	PageHeader = dataentryconfig.PageHeader
+	// PageTabScope narrows a page tab's list to the page's entity.
+	PageTabScope = dataentryconfig.PageTabScope
+	// NavigationEntry is one entry of `navigation:` or of a space's
+	// navigation.
+	NavigationEntry = dataentryconfig.NavigationEntry
+	// AppPages are the navigation entry kinds that link to one of rela's
+	// own pages.
+	AppPages = dataentryconfig.AppPages
+	// Space is one entry of `spaces:`.
+	Space = dataentryconfig.Space
+	// ListGroupBy is the `group_by:` block of a list.
+	ListGroupBy = dataentryconfig.ListGroupBy
+	// ListGroup is one group of a [ListGroupBy].
+	ListGroup = dataentryconfig.ListGroup
+	// Form is one entry of `forms:`.
+	Form = dataentryconfig.Form
+	// FormField is one field of a [Form].
+	FormField = dataentryconfig.FormField
+	// ChannelPresentation is one entry of `channels:`.
+	ChannelPresentation = dataentryconfig.ChannelPresentation
+	// DashboardRef names a dashboard: [DefaultDashboard] or an entry of
+	// `dashboards:`.
+	DashboardRef = dataentryconfig.DashboardRef
 )
+
+// Values of [NavigationEntry.Open] and [NavigationEntry.Weight].
+const (
+	NavOpenPage   = dataentryconfig.NavOpenPage
+	NavOpenFlyout = dataentryconfig.NavOpenFlyout
+	NavWeightMain = dataentryconfig.NavWeightMain
+)
+
+// Bucketing schemes of a date [ListGroupBy].
+const (
+	BucketsRelative      = dataentryconfig.BucketsRelative
+	BucketsRelativeWeeks = dataentryconfig.BucketsRelativeWeeks
+)
+
+// DefaultDashboard refers to the default dashboard.
+const DefaultDashboard = dataentryconfig.DefaultDashboard
 
 // UIValidator checks the `ui.<name>:` block of the UI that registered it.
 // sec is zero when the file has none; cfg is the whole file. It returns one
