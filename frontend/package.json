@@ -38,7 +38,7 @@
     "dompurify": "^3.5.0",
     "lucide-vue-next": "^1.0.0",
     "marked": "^18.4.0",
-    "mermaid": "^12.3.0",
+    "mermaid": "^12.4.1",
     "node-diff3": "4.0.0",
     "pinia": "^4.1.0",
     "rela-components": "*",
