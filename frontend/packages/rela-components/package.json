@@ -55,7 +55,7 @@
     "@storybook/addon-a11y": "^10.6.9",
     "@storybook/addon-docs": "^10.6.9",
     "@storybook/addon-onboarding": "^10.6.9",
-    "@storybook/addon-vitest": "^10.6.9",
+    "@storybook/addon-vitest": "^10.6.10",
     "@storybook/vue3-vite": "^10.6.8",
     "@types/node": "^26.6.11",
     "@vitejs/plugin-vue": "^6.1.1",
