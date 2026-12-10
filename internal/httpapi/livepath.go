@@ -85,11 +85,14 @@ var (
 	liveListKeys  = keySet(
 		"page", "per_page", "cursor", "sort", "fields", "field_verdicts", "include", "comment_counts", "busy",
 		"world", "list_id", "kanban_id", "query_scope", "scope_page", "scope_tab", "anchor",
-		"relation", "direction", "group_by", "per_group",
+		"relation", "direction", "group_by", "per_group", "query_id", "via", "context",
 	)
 	// liveFilterKey matches the list filter parameters, filter[prop] and
 	// filter[prop][op]. The list handler validates the property and operator.
 	liveFilterKey = regexp.MustCompile(`^filter\[[A-Za-z0-9_.-]+\](\[[a-z_]+\])?$`)
+	// liveQueryParamKey matches a declared param of a named query, p.<name>.
+	// The list handler refuses a name the query does not declare.
+	liveQueryParamKey = regexp.MustCompile(`^p\.[a-z][a-z0-9_]{0,63}$`)
 )
 
 func keySet(keys ...string) map[string]bool {
@@ -159,7 +162,7 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 	}
 
 	for k := range query {
-		if !allowed[k] && (lp.shape != liveList || !liveFilterKey.MatchString(k)) {
+		if !allowed[k] && (lp.shape != liveList || !(liveFilterKey.MatchString(k) || liveQueryParamKey.MatchString(k))) {
 			return livePath{}, fmt.Errorf("%w: query parameter %q is not accepted", errLivePath, k)
 		}
 	}

@@ -34,7 +34,7 @@ func servedAll() func(context.Context, string) (bool, error) {
 func TestExpandNamedQuery(t *testing.T) {
 	in := url.Values{
 		"query_id": {"open_tasks"}, "p.status": {"a", "b"}, "p.overdue": {"true"},
-		"p.mine": {"true"}, "anchor": {"0"}, "context": {"PRJ-1"}, "page": {"2"},
+		"p.mine": {"true"}, "via": {"0"}, "context": {"PRJ-1"}, "page": {"2"},
 	}
 	out, empty, err := expandNamedQuery(context.Background(), namedQueryCfg(), "task", in, servedAll())
 	if err != nil || empty {
@@ -60,8 +60,9 @@ func TestExpandNamedQueryRefuses(t *testing.T) {
 		"undeclared param":  {"query_id": {"open_tasks"}, "p.nope": {"x"}},
 		"list_id":           {"query_id": {"open_tasks"}, "list_id": {"x"}},
 		"sort off facets":   {"query_id": {"open_tasks"}, "sort": {"secret"}},
-		"bad anchor":        {"query_id": {"open_tasks"}, "anchor": {"3"}, "context": {"X"}},
+		"bad anchor":        {"query_id": {"open_tasks"}, "via": {"3"}, "context": {"X"}},
 		"mark not boolean":  {"query_id": {"open_tasks"}, "p.overdue": {"maybe"}},
+		"group off facets":  {"query_id": {"open_tasks"}, "group_by": {"secret"}},
 	}
 	for name, in := range cases {
 		_, _, err := expandNamedQuery(context.Background(), namedQueryCfg(), "task", in, servedAll())
@@ -77,7 +78,7 @@ func TestExpandNamedQueryRefuses(t *testing.T) {
 }
 
 func TestExpandNamedQueryHiddenContextIsEmpty(t *testing.T) {
-	in := url.Values{"query_id": {"open_tasks"}, "anchor": {"0"}, "context": {"SECRET-1"}}
+	in := url.Values{"query_id": {"open_tasks"}, "via": {"0"}, "context": {"SECRET-1"}}
 	hidden := func(context.Context, string) (bool, error) { return false, nil }
 	_, empty, err := expandNamedQuery(context.Background(), namedQueryCfg(), "task", in, hidden)
 	if err != nil || !empty {

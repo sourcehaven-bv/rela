@@ -25,8 +25,10 @@ import (
 //
 //	query_id=<name>            the query
 //	p.<param>=<value>          a declared param; repeat for several values
-//	anchor=<i>&context=<id>    narrow to rows related to <id> by anchor i
-//	page, per_page, sort, include, include_content, world
+//	via=<i>&context=<id>       narrow to rows related to <id> by anchor i
+//	group_by=<facet>[,<facet>] group by declared facets
+//	page, per_page, per_group, sort, include, include_content,
+//	field_verdicts, comment_counts, world
 //
 // The expanded read goes through the ordinary list pipeline, so ACL, the
 // field gate on filters and sorts, and redaction before the condition all
@@ -35,7 +37,7 @@ const (
 	queryIDParam   = "query_id"
 	queryMarkParam = "query_mark"
 	queryParamPfx  = "p."
-	anchorParam    = "anchor"
+	anchorParam    = "via"
 	contextParam   = "context"
 
 	viewKindQuery     = "queries"
@@ -48,7 +50,9 @@ var (
 )
 
 // queryPassThrough are the request parameters a query read keeps as is.
-var queryPassThrough = []string{"page", "per_page", "include", "include_content", "world"}
+var queryPassThrough = []string{
+	"page", "per_page", "per_group", "include", "include_content", "field_verdicts", "comment_counts", "world",
+}
 
 // expandNamedQuery rewrites a query read into the parameters of an ordinary
 // list read. A request without query_id is returned unchanged. served
@@ -71,6 +75,13 @@ func expandNamedQuery(
 	for key, vals := range in {
 		switch {
 		case key == queryIDParam, key == "sort", key == anchorParam, key == contextParam:
+		case key == groupByParam:
+			for _, f := range strings.Split(in.Get(key), ",") {
+				if !slices.Contains(q.Facets, f) {
+					return nil, false, fmt.Errorf("%w: group_by %q is not a facet of query %q", errQueryParam, f, id)
+				}
+			}
+			out[key] = vals
 		case slices.Contains(queryPassThrough, key):
 			out[key] = vals
 		case strings.HasPrefix(key, queryParamPfx):
@@ -212,7 +223,7 @@ func setQueryAnchor(
 	}
 	i, err := strconv.Atoi(a)
 	if err != nil || i < 0 || i >= len(q.Anchors) || c == "" {
-		return false, fmt.Errorf("%w: anchor must name one of the query's anchors, with a context", errQueryParam)
+		return false, fmt.Errorf("%w: via must name one of the query's anchors, with a context", errQueryParam)
 	}
 	ok, err := served(ctx, c)
 	if err != nil {

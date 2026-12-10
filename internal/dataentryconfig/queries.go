@@ -142,7 +142,7 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 }
 
 // queryReservedParams are request parameters a query param may not shadow.
-var queryReservedParams = []string{"page", "per_page", "sort", "anchor", "context", "world", "include", "q"}
+var queryReservedParams = []string{"page", "per_page", "sort", "via", "context", "world", "include", "q", "group_by"}
 
 func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasProp func(string) bool) []string {
 	var errs []string
