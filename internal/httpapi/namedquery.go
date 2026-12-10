@@ -26,6 +26,7 @@ import (
 //	query_id=<name>            the query
 //	p.<param>=<value>          a declared param; repeat for several values
 //	via=<i>&context=<id>       narrow to rows related to <id> by anchor i
+//	q=<text>                   search, as on a list read
 //	group_by=<facet>[,<facet>] group by declared facets
 //	page, per_page, per_group, sort, include, include_content,
 //	field_verdicts, comment_counts, world
@@ -52,33 +53,29 @@ var (
 // queryPassThrough are the request parameters a query read keeps as is.
 var queryPassThrough = []string{
 	"page", "per_page", "per_group", "include", "include_content", "field_verdicts", "comment_counts", "world",
+	"q", anchorParam, contextParam,
 }
 
 // expandNamedQuery rewrites a query read into the parameters of an ordinary
-// list read. A request without query_id is returned unchanged. served
-// answers whether the principal may read an entity id; a context the
-// principal cannot read gives empty=true, so it reads as "no rows" and does
-// not disclose whether the entity exists.
-func expandNamedQuery(
-	ctx context.Context, cfg *dataentryconfig.Config, typeName string, in url.Values,
-	served func(ctx context.Context, id string) (bool, error),
-) (out url.Values, empty bool, err error) {
+// list read. A request without query_id is returned unchanged. The anchor
+// params via and context pass through; [resolvePageScope] narrows by them.
+func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Values) (url.Values, error) {
 	id := in.Get(queryIDParam)
 	if id == "" {
-		return in, false, nil
+		return in, nil
 	}
 	q, ok := cfg.Queries[id]
 	if !ok || q.EntityType != typeName {
-		return nil, false, fmt.Errorf("%w %q for %s", errUnknownQuery, id, typeName)
+		return nil, fmt.Errorf("%w %q for %s", errUnknownQuery, id, typeName)
 	}
-	out = url.Values{queryIDParam: {id}}
+	out := url.Values{queryIDParam: {id}}
 	for key, vals := range in {
 		switch {
-		case key == queryIDParam, key == "sort", key == anchorParam, key == contextParam:
+		case key == queryIDParam, key == "sort":
 		case key == groupByParam:
 			for _, f := range strings.Split(in.Get(key), ",") {
 				if !slices.Contains(q.Facets, f) {
-					return nil, false, fmt.Errorf("%w: group_by %q is not a facet of query %q", errQueryParam, f, id)
+					return nil, fmt.Errorf("%w: group_by %q is not a facet of query %q", errQueryParam, f, id)
 				}
 			}
 			out[key] = vals
@@ -86,18 +83,17 @@ func expandNamedQuery(
 			out[key] = vals
 		case strings.HasPrefix(key, queryParamPfx):
 		default:
-			return nil, false, fmt.Errorf("%w: %q is not a parameter of query %q", errQueryParam, key, id)
+			return nil, fmt.Errorf("%w: %q is not a parameter of query %q", errQueryParam, key, id)
 		}
+	}
+	if _, err := queryAnchorOf(q, in); err != nil {
+		return nil, err
 	}
 	setQueryStatic(out, q)
 	if err := setQuerySort(out, q, in.Get("sort")); err != nil {
-		return nil, false, err
+		return nil, err
 	}
-	if err := setQueryParams(out, id, q, in); err != nil {
-		return nil, false, err
-	}
-	empty, err = setQueryAnchor(ctx, out, q, in, served)
-	return out, empty, err
+	return out, setQueryParams(out, id, q, in)
 }
 
 func setQueryStatic(out url.Values, q dataentryconfig.Query) {
@@ -213,27 +209,22 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 	return nil
 }
 
-func setQueryAnchor(
-	ctx context.Context, out url.Values, q dataentryconfig.Query, in url.Values,
-	served func(ctx context.Context, id string) (bool, error),
-) (empty bool, err error) {
-	a, c := in.Get(anchorParam), in.Get(contextParam)
-	if a == "" && c == "" {
-		return false, nil
+// queryAnchorOf is the anchor a query read narrows by, or nil when it
+// names none. via must index one of the query's anchors and come with
+// exactly one context.
+func queryAnchorOf(q dataentryconfig.Query, in map[string][]string) (*dataentryconfig.QueryAnchor, error) {
+	a, c := in[anchorParam], in[contextParam]
+	if len(a) == 0 && len(c) == 0 {
+		return nil, nil
 	}
-	i, err := strconv.Atoi(a)
-	if err != nil || i < 0 || i >= len(q.Anchors) || c == "" {
-		return false, fmt.Errorf("%w: via must name one of the query's anchors, with a context", errQueryParam)
+	i, err := 0, error(nil)
+	if len(a) == 1 {
+		i, err = strconv.Atoi(a[0])
 	}
-	ok, err := served(ctx, c)
-	if err != nil {
-		return false, err
+	if len(a) != 1 || len(c) != 1 || c[0] == "" || err != nil || i < 0 || i >= len(q.Anchors) {
+		return nil, fmt.Errorf("%w: via must name one of the query's anchors, with one context", errQueryParam)
 	}
-	if !ok {
-		return true, nil
-	}
-	out.Set("filter["+q.Anchors[i].Relation+"]", c)
-	return false, nil
+	return &q.Anchors[i], nil
 }
 
 func nonEmptyValues(vals []string) []string {

@@ -1237,16 +1237,6 @@ func (c *Config) filterControlSources() []filterControlSource {
 			Kind: "kanban", ID: id, EntityType: kanban.EntityType, Controls: kanban.FilterControls,
 		})
 	}
-	for _, id := range slices.Sorted(maps.Keys(c.Queries)) {
-		q := c.Queries[id]
-		controls := make([]FilterControl, 0, len(q.Anchors))
-		for _, a := range q.Anchors {
-			controls = append(controls, FilterControl{Relation: a.Relation, Direction: a.Direction})
-		}
-		sources = append(sources, filterControlSource{
-			Kind: "query", ID: id, EntityType: q.EntityType, Controls: controls,
-		})
-	}
 	return sources
 }
 

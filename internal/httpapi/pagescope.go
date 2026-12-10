@@ -37,7 +37,8 @@ var errPageAnchorNotFound = errors.New("page anchor not found")
 // list pushdown declines on this before resolution, since a scoped request
 // narrows the population the store would otherwise page and count.
 func hasPageScope(query map[string][]string) bool {
-	return len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
+	return len(query[anchorParam]) > 0 || len(query[contextParam]) > 0 ||
+		len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
 }
 
 // resolvePageScope returns the ids of the rows a page tab keeps for its
@@ -53,6 +54,9 @@ func resolvePageScope(
 ) (ids map[string]bool, ordering *relationOrdering, active bool, err error) {
 	if !hasPageScope(query) {
 		return nil, nil, false, nil
+	}
+	if len(query[queryIDParam]) > 0 {
+		return resolveQueryAnchor(ctx, a, query, typeName)
 	}
 	pageID, tabID, anchor, err := pageScopeParams(query)
 	if err != nil {
@@ -225,4 +229,51 @@ func pageTabRowType(cfg *dataentryconfig.Config, tab dataentryconfig.PageTab) st
 	default:
 		return ""
 	}
+}
+
+// resolveQueryAnchor is [resolvePageScope] for a named query read that
+// narrows by one of the query's anchors (via=<i>&context=<id>). The
+// anchor's direction is the row's, so the scope from the context is the
+// opposite one. The context goes through the same gated read as a page
+// anchor: a hidden, missing or wrongly typed context is the uniform 404.
+func resolveQueryAnchor(
+	ctx context.Context, a *App, query map[string][]string, typeName string,
+) (map[string]bool, *relationOrdering, bool, error) {
+	state := a.State()
+	q, ok := state.Cfg.Queries[queryGet(query, queryIDParam)]
+	if !ok || q.EntityType != typeName {
+		return nil, nil, false, fmt.Errorf("%w: unknown query", errBadFilter)
+	}
+	an, err := queryAnchorOf(q, query)
+	if err != nil || an == nil {
+		return nil, nil, false, fmt.Errorf("%w: %w", errBadFilter, err)
+	}
+	def, ok := state.Meta.GetRelationDef(an.Relation)
+	if !ok {
+		return nil, nil, false, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
+	}
+	rowDir := an.Direction
+	if rowDir == "" {
+		rowDir, _ = dataentryconfig.InferDirection(typeName, an.Relation, state.Meta)
+	}
+	scope := dataentryconfig.PageTabScope{Relation: an.Relation, Direction: dataentryconfig.DirectionOutgoing}
+	ends := def.From
+	if !rowDir.IsIncoming() {
+		scope.Direction, ends = dataentryconfig.DirectionIncoming, def.To
+	}
+	id := query[contextParam][0]
+	var e *entityPkg.Entity
+	for _, t := range ends {
+		if e, err = readPageAnchor(ctx, a, t, id); err == nil {
+			break
+		}
+		if !errors.Is(err, errPageAnchorNotFound) {
+			return nil, nil, false, err
+		}
+	}
+	if e == nil {
+		return nil, nil, false, errPageAnchorNotFound
+	}
+	_, ids, err := anchorReach(ctx, a, state.Meta, e, scope)
+	return ids, nil, true, err
 }
