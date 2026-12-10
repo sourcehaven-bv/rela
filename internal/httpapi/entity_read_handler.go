@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -183,6 +184,26 @@ func (h *entityReadHandler) wireListRows(
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
 	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
+	query, empty, qerr := expandNamedQuery(r.Context(), state.Cfg, typeName, query,
+		func(ctx context.Context, id string) (bool, error) {
+			served, err := h.visible().servedIDsStrict(ctx, []string{id})
+			_, ok := served[id]
+			return ok, err
+		})
+	switch {
+	case errors.Is(qerr, errUnknownQuery):
+		writeV1Error(w, r, http.StatusNotFound, "not_found", qerr.Error(), "")
+		return
+	case errors.Is(qerr, errQueryParam):
+		writeV1Error(w, r, http.StatusBadRequest, "invalid_query", qerr.Error(), "")
+		return
+	case qerr != nil:
+		writeListPipelineError(w, r, qerr)
+		return
+	case empty:
+		writeV1JSON(w, http.StatusOK, v1.ListResponse{Data: []v1.Entity{}, Meta: v1.ListMeta{Page: 1, PerPage: 1}})
+		return
+	}
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {

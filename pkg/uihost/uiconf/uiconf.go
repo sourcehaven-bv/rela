@@ -88,6 +88,13 @@ type (
 	FormField = dataentryconfig.FormField
 	// ChannelPresentation is one entry of `channels:`.
 	ChannelPresentation = dataentryconfig.ChannelPresentation
+	// Query is one entry of `queries:`: a named selection rela applies on
+	// the read.
+	Query = dataentryconfig.Query
+	// QueryParam is one declared parameter of a [Query].
+	QueryParam = dataentryconfig.QueryParam
+	// QueryAnchor is one relation a [Query] may be narrowed by.
+	QueryAnchor = dataentryconfig.QueryAnchor
 	// DashboardRef names a dashboard: [DefaultDashboard] or an entry of
 	// `dashboards:`.
 	DashboardRef = dataentryconfig.DashboardRef
@@ -147,6 +154,7 @@ type Source interface {
 	FormEntityType(name string) (entityType string, ok bool)
 	ListAssign(name string) (entityType string, hasAssign, ok bool)
 	ActionKeys() map[string]string
+	QuerySection() map[string]Query
 }
 
 // Config is the parsed data-entry.yaml, as a web UI sees it. Its zero
@@ -227,6 +235,15 @@ func (c *Config) ActionKeys() map[string]string {
 		return nil
 	}
 	return c.src.ActionKeys()
+}
+
+// Queries is the `queries:` block: the named selections an app reads with
+// `query_id`. The map is shared; callers must not change it.
+func (c *Config) Queries() map[string]Query {
+	if c == nil || c.src == nil {
+		return nil
+	}
+	return c.src.QuerySection()
 }
 
 // UnknownKeysIn reports the keys of m under prefix that valid lacks.

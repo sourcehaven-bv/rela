@@ -117,24 +117,26 @@ func (d Direction) IsIncoming() bool {
 //
 //plimsoll:max-fields=36
 type Config struct {
-	Version     string                       `yaml:"version"`
-	App         AppConfig                    `yaml:"app"`
-	Git         *git.Config                  `yaml:"git,omitempty"`
-	Palette     *PaletteConfig               `yaml:"palette,omitempty"`
-	Styles      map[string]map[string]string `yaml:"styles"`
-	Forms       map[string]Form              `yaml:"forms"`
-	Lists       map[string]List              `yaml:"lists"`
-	Views       map[string]ViewConfig        `yaml:"views"`
-	EntityViews map[string]EntityViewConfig  `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
-	Kanbans     map[string]Kanban            `yaml:"kanbans"`
-	Calendars   map[string]Calendar          `yaml:"calendars,omitempty" json:"calendars,omitempty"`
-	Gantts      map[string]Gantt             `yaml:"gantts,omitempty" json:"gantts,omitempty"`
-	Sankeys     map[string]Sankey            `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
-	Grids       map[string]Grid              `yaml:"grids,omitempty" json:"grids,omitempty"`
-	Documents   map[string]DocumentConfig    `yaml:"documents,omitempty"`
-	Feeds       map[string]Feed              `yaml:"feeds,omitempty" json:"feeds,omitempty"`
-	CalDAV      CalDAVConfig                 `yaml:"caldav,omitempty" json:"caldav,omitzero"`
-	Dashboard   *DashboardConfig             `yaml:"dashboard,omitempty"`
+	Version string                       `yaml:"version"`
+	App     AppConfig                    `yaml:"app"`
+	Git     *git.Config                  `yaml:"git,omitempty"`
+	Palette *PaletteConfig               `yaml:"palette,omitempty"`
+	Styles  map[string]map[string]string `yaml:"styles"`
+	Forms   map[string]Form              `yaml:"forms"`
+	Lists   map[string]List              `yaml:"lists"`
+	// Queries are named, server-owned selections apps read by name.
+	Queries     map[string]Query            `yaml:"queries,omitempty" json:"-"`
+	Views       map[string]ViewConfig       `yaml:"views"`
+	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
+	Kanbans     map[string]Kanban           `yaml:"kanbans"`
+	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
+	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
+	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
+	Documents   map[string]DocumentConfig   `yaml:"documents,omitempty"`
+	Feeds       map[string]Feed             `yaml:"feeds,omitempty" json:"feeds,omitempty"`
+	CalDAV      CalDAVConfig                `yaml:"caldav,omitempty" json:"caldav,omitzero"`
+	Dashboard   *DashboardConfig            `yaml:"dashboard,omitempty"`
 	// Dashboards are named dashboards, each the shape of Dashboard, reached
 	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
 	// default dashboard; the two coexist. The name "default" is reserved.
@@ -1233,6 +1235,16 @@ func (c *Config) filterControlSources() []filterControlSource {
 		kanban := c.Kanbans[id]
 		sources = append(sources, filterControlSource{
 			Kind: "kanban", ID: id, EntityType: kanban.EntityType, Controls: kanban.FilterControls,
+		})
+	}
+	for _, id := range slices.Sorted(maps.Keys(c.Queries)) {
+		q := c.Queries[id]
+		controls := make([]FilterControl, 0, len(q.Anchors))
+		for _, a := range q.Anchors {
+			controls = append(controls, FilterControl{Relation: a.Relation, Direction: a.Direction})
+		}
+		sources = append(sources, filterControlSource{
+			Kind: "query", ID: id, EntityType: q.EntityType, Controls: controls,
 		})
 	}
 	return sources

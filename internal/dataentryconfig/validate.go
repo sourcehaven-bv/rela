@@ -32,6 +32,7 @@ var validTopLevelKeys = map[string]bool{
 	"styles":       true,
 	"forms":        true,
 	"lists":        true,
+	"queries":      true,
 	"views":        true,
 	"entity_views": true,
 	"kanbans":      true,
@@ -564,6 +565,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, validateForms(cfg, meta)...)
 	errs = append(errs, validateLists(cfg, meta)...)
 	errs = append(errs, validateListsGroupBy(cfg, meta)...)
+	errs = append(errs, validateQueries(cfg, meta)...)
 	errs = append(errs, validateViews(cfg, meta)...)
 	errs = append(errs, validateEntityViews(cfg, meta)...)
 	errs = append(errs, validateKanbans(cfg, meta)...)
