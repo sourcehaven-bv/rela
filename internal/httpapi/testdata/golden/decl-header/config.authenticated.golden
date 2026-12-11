@@ -130,6 +130,7 @@ body:
     },
     "tickets": {
       "entity": "ticket",
+      "create_form": "ticket_form",
       "title": "Tickets",
       "columns": [
         {
@@ -161,7 +162,6 @@ body:
           "property": "status"
         }
       ],
-      "create_form": "ticket_form",
       "edit_form": "ticket_form"
     }
   },

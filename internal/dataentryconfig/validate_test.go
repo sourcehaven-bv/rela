@@ -121,7 +121,7 @@ func TestValidateConfig_ValidConfig(t *testing.T) {
 					{Property: "title"},
 					{Property: "status"},
 				},
-				CreateForm: "create_ticket",
+				ListTypes:  ListTypes{CreateForm: "create_ticket"},
 				DetailView: "ticket_view",
 			},
 		},
@@ -362,7 +362,7 @@ func TestValidateConfig_Errors(t *testing.T) {
 				Lists: map[string]List{
 					"test": {
 						EntityType: "ticket",
-						CreateForm: "nonexistent_form",
+						ListTypes:  ListTypes{CreateForm: "nonexistent_form"},
 					},
 				},
 			},
@@ -2864,7 +2864,7 @@ func TestValidateLists_CreateWorld(t *testing.T) {
 				"policies": {
 					EntityType:  "policy",
 					Title:       "Policies",
-					CreateForm:  "new_policy",
+					ListTypes:   ListTypes{CreateForm: "new_policy"},
 					CreateWorld: tt.createWorld,
 					Columns:     []ListColumn{{Property: "title"}},
 				},

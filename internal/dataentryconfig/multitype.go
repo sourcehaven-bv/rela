@@ -18,11 +18,13 @@ import (
 // variants. After load it holds two or more concrete types, or is empty: a
 // set that expands to one type becomes that list's EntityType.
 //
+// CreateForm is the form a single-type list's create button opens.
 // CreateForms maps a row type to the form that creates it. A list with
 // several types offers one create entry per mapped type, in place of
 // `create_form`.
 type ListTypes struct {
 	EntityTypes []string          `yaml:"entity_types,omitempty" json:"entities,omitempty"`
+	CreateForm  string            `yaml:"create_form" json:"create_form,omitempty"`
 	CreateForms map[string]string `yaml:"create_forms,omitempty" json:"create_forms,omitempty"`
 }
 
