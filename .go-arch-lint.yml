@@ -62,7 +62,7 @@ components:
   # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
   # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
   dataentry:        { in: internal/dataentry }
-  # The server's UI options, shared by rela-deck and rela-server.
+  # The server's UI options, used by rela-deck.
   dataentryserverui: { in: internal/dataentry/serverui }
   # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
   # registers their check with dataentryconfig; httpapi never imports it.
@@ -554,11 +554,9 @@ deps:
       - tenant
     canUse:
       - kong
-  # cmdServer only chooses the UI: the program is pkg/relaserver.
+  # cmdServer is headless (TKT-ZKO3QA8): the program is pkg/relaserver.
   cmdServer:
     mayDependOn:
-      - dataentryserverui
-      - dataentryuiconfig
       - relaserver
   # cmdDeck is rela-server with the web UI under the product's name.
   cmdDeck:

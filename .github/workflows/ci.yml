@@ -813,22 +813,20 @@ jobs:
         # Release builds use the production `build`, which strips them (#890).
         # Also build the postgres-tagged server for the pgstore-only specs (the
         # fixture forbids in-fixture builds under CI, so both must exist here).
-        # The contract test needs only the API, so it runs the headless
-        # rela-server on the memory store.
         run: |
           cd frontend && npm run build:e2e && cd ..
           CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/rela-deck ./cmd/rela-deck
           CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o bin/rela-deck-postgres ./cmd/rela-deck
-          CGO_ENABLED=0 go build -tags memorybackend -trimpath -ldflags "-s -w" -o bin/rela-server-memory ./cmd/rela-server
+          CGO_ENABLED=0 go build -tags memorybackend -trimpath -ldflags "-s -w" -o bin/rela-deck-memory ./cmd/rela-deck
 
       # The SPA's unit tests run against a fake of the data-entry API
       # (frontend/src/test/fakeApi). This compares the fake with the real
       # server on the memory store, on random request sequences, so the fake
       # cannot drift from the API it stands in for (TKT-7LTLHW3).
-      - name: Contract test (fake API vs rela-server)
+      - name: Contract test (fake API vs rela-deck)
         working-directory: frontend
         env:
-          RELA_CONTRACT_SERVER: ${{ github.workspace }}/bin/rela-server-memory
+          RELA_CONTRACT_SERVER: ${{ github.workspace }}/bin/rela-deck-memory
         run: npm run contract
 
       - name: Install e2e dependencies

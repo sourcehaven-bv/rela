@@ -7,7 +7,8 @@ priority: medium
 effort: m
 tags: blocked-upstream
 started: "2026-12-11"
-status: in-progress
+completed: "2026-12-11"
+status: done
 ---
 
 ## Description

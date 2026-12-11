@@ -3,7 +3,8 @@ id: IMPL-7SNB9M6
 type: implementation-checklist
 title: 'Implementation: Make rela-server headless'
 started: "2026-12-11"
-status: in-progress
+completed: "2026-12-11"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -32,14 +33,14 @@ status: in-progress
 
 **Verification Evidence:**
 - Built `rela-server` with no SPA build present and ran it on a copy of
-  `examples/todo-app`: `/` answers the headless text, `/static/` 404,
-  `/api/v1/_schema` 200, and no deprecation line is logged.
+`examples/todo-app`: `/` answers the headless text, `/static/` 404,
+`/api/v1/_schema` 200, and no deprecation line is logged.
 - `go list -deps ./cmd/rela-server` with no tag, `postgres` and `sqlite` lists
-  no `internal/dataentry` package.
+no `internal/dataentry` package.
 - `go test` passes for internal/dataentry, internal/httpapi, pkg/...,
-  internal/archguard and internal/cli; `just arch-lint`, golangci-lint on the
-  changed packages, markdownlint on the changed files and actionlint (no new
-  findings) are clean.
+internal/archguard and internal/cli; `just arch-lint`, golangci-lint on the
+changed packages, markdownlint on the changed files and actionlint (no new
+findings) are clean.
 - The release and staging checks run on the next snapshot or tag build.
 
 ## Quality

@@ -358,10 +358,10 @@ statements. To see how many, and how long the database spent on them, run the
 server with Debug logging:
 
 ```bash
-rela-server-postgres --project . -verbose
+rela-deck-postgres --project . -verbose
 ```
 
-With `-verbose` every API response carries a `Server-Timing` header — shown
+`rela-server-postgres` takes the same flag. With `-verbose` every API response carries a `Server-Timing` header — shown
 under *Timing* in the browser's network inspector — and the server log gets one
 `request` line per request:
 
@@ -898,8 +898,8 @@ How a request is routed:
   active tenant, gets 403 `unknown_tenant`.
 - If the tenant cannot be found or opened, or the server is at the hard
   ceiling, the request gets 503 with `Retry-After`.
-- The SPA shell and its static assets load without a tenant, so the browser
-  can sign in.
+- With `rela-deck-postgres`, the SPA shell and its static assets load
+  without a tenant, so the browser can sign in.
 
 No refusal falls back to a default store. Tenant mode needs JWT identity
 (`-jwt-issuer`, `-jwt-audience`, `-jwt-jwks-url`). It refuses

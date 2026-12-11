@@ -138,12 +138,9 @@ func editorAsset(name string) []byte {
 }
 
 // CheckEmbeddedSPA verifies that the embedded Vue SPA bundle is present and
-// usable. Production entry points (cmd/rela-server, cmd/rela-desktop) call it
+// usable. Production entry points (cmd/rela-deck, cmd/rela-desktop) call it
 // at startup so a missing or empty build fails loudly instead of silently
 // serving a directory listing (the BUG-W144 regression class).
-//
-// It fails in a headless build too, which embeds no SPA by design: a caller
-// that serves the UI must not run headless. rela-server skips the check there.
 func CheckEmbeddedSPA() error {
 	spaFS, err := fs.Sub(staticFiles, "static/v2")
 	// coverage-ignore-start: defensive: fs.Sub on the compile-time embed.FS with the literal "static/v2" path cannot

@@ -24,12 +24,12 @@ npm run test:run -- src/stores/ui.test.ts  # Run single test file
 ```
 
 E2E tests live in the top-level `/e2e/` directory and run against the built
-`rela-server` binary (which embeds this SPA's production bundle). From the
+`rela-deck` binary (which embeds this SPA's production bundle). From the
 repo root, use `just e2e` or `cd e2e && npm test`.
 
 ## Architecture Overview
 
-Vue 3 frontend for rela data entry application. Communicates with the Go backend (`rela-server`) via REST API.
+Vue 3 frontend for rela data entry application. Communicates with the Go backend (`rela-deck`) via REST API.
 
 ### Data Flow
 
@@ -418,7 +418,7 @@ does not. Install it with `fakeAdapter(server, scheduler?)` on the axios
 instance and `fakeEventSource(server)` as `EventSource`.
 
 The fake is verified. `contract/fakeVsServer.contract.test.ts` sends the same
-random request sequences to the fake and to `rela-server` on the memory store,
+random request sequences to the fake and to `rela-deck` on the memory store,
 and compares status, body and events. CI runs it in the E2E job; locally run
 `just contract-fake`. Rules:
 

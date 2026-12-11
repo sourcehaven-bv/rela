@@ -198,6 +198,12 @@ build-cli-sqlite:
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -tags sqlite -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-sqlite ./cmd/rela
 
+# Build the SQLite-backed server with the web UI (rela-deck-sqlite)
+build-deck-sqlite: build-frontend
+    @echo "Building rela-deck-sqlite..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -tags sqlite -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck-sqlite ./cmd/rela-deck
+
 # Build the SQLite-backed API server (rela-server-sqlite)
 build-server-sqlite:
     @echo "Building rela-server-sqlite..."
@@ -232,10 +238,10 @@ build-docs-postgres: build-frontend
 build: build-cli build-server build-deck build-docs build-desktop
 
 # Build the postgres-tagged binaries (FS binaries unaffected)
-build-postgres: build-cli-postgres build-server-postgres
+build-postgres: build-cli-postgres build-server-postgres build-deck-postgres
 
 # Build the sqlite-tagged binaries (FS binaries unaffected)
-build-sqlite: build-cli-sqlite build-server-sqlite
+build-sqlite: build-cli-sqlite build-server-sqlite build-deck-sqlite
 
 # Install CLI to ~/bin
 #
@@ -350,12 +356,12 @@ e2e: build-deck-e2e
     @echo "Running E2E tests..."
     cd e2e && npm test
 
-# Compare the SPA's fake API with rela-server on the memory store
+# Compare the SPA's fake API with rela-deck on the memory store
 # (frontend/contract). Always rebuilds, so the test never runs a stale server.
-contract-fake: install-frontend
+contract-fake: build-frontend
     @mkdir -p {{build_dir}}
-    go build -tags memorybackend -o {{build_dir}}/rela-server-memory ./cmd/rela-server
-    cd frontend && RELA_CONTRACT_SERVER=../{{build_dir}}/rela-server-memory npm run contract
+    go build -tags memorybackend -o {{build_dir}}/rela-deck-memory ./cmd/rela-deck
+    cd frontend && RELA_CONTRACT_SERVER=../{{build_dir}}/rela-deck-memory npm run contract
 
 # Run E2E tests in headed mode (visible browser)
 e2e-headed: build-deck-e2e
