@@ -33,6 +33,13 @@ lists:
     title: "People"
     columns:
       - {property: title, sortable: true, link: detail}
+  everything:
+    entity_types: [ticket, person]
+    title: "Everything"
+    columns:
+      - {property: title, sortable: true, link: detail}
+    sort:
+      - {property: title, direction: asc}
 forms:
   ticket_form:
     entity_type: ticket

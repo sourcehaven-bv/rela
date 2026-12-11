@@ -267,6 +267,11 @@ var goldenReads = []goldenEndpoint{
 	{slug: "search-secret-visible-row", method: http.MethodGet, path: "/api/v1/_search?q=bravo-secret"},
 	{slug: "position", method: http.MethodGet, path: "/api/v1/_position?id=TKT-3&scope=" +
 		url.QueryEscape(`{"source":"list","type":"ticket"}`)},
+	{slug: "list-rows-single", method: http.MethodGet, path: "/api/v1/_lists/tickets/rows?sort=title"},
+	{slug: "list-rows-multi", method: http.MethodGet, path: "/api/v1/_lists/everything/rows?sort=title"},
+	{slug: "list-rows-multi-page2", method: http.MethodGet,
+		path: "/api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2"},
+	{slug: "list-rows-unknown", method: http.MethodGet, path: "/api/v1/_lists/nope/rows"},
 	{slug: "analyze", method: http.MethodGet, path: "/api/v1/_analyze"},
 	{slug: "next-action", method: http.MethodGet, path: "/api/v1/_next_action"},
 	// All three arrays are built in map order; BUG-E0CZZL tracks it.

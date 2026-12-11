@@ -357,3 +357,18 @@ func SplitListConditionID(id string) (listID, entityType string, ok bool) {
 	}
 	return id[:i], id[i+1:], true
 }
+
+// SharesProperty reports whether every row type of l declares prop alike:
+// same type, list flag, format and enum values in the same order. Rows of
+// different types can then be compared on prop as one set.
+func (l List) SharesProperty(meta *metamodel.Metamodel, prop string) bool {
+	defs := make([]namedDef, 0, len(l.RowTypes()))
+	for _, t := range l.RowTypes() {
+		def, ok := meta.GetEntityDef(t)
+		if !ok {
+			return false
+		}
+		defs = append(defs, namedDef{name: t, def: def})
+	}
+	return sharedPropertyProblem("", prop, defs, true) == nil
+}

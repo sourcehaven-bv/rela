@@ -295,3 +295,21 @@ func TestLivePath_InboxCanonical(t *testing.T) {
 		}
 	}
 }
+
+func TestParseLivePath_ListRows(t *testing.T) {
+	meta := newTestAppV1(t).State().Meta
+	ok := "/api/v1/_lists/inbox/rows?sort=title&page=2&filter[title][contains]=a&query_scope=open&world=published"
+	if _, err := parseLivePath(ok, meta); err != nil {
+		t.Errorf("parseLivePath(%q): %v", ok, err)
+	}
+	for _, bad := range []string{
+		"/api/v1/_lists/inbox/rows?q=secret",
+		"/api/v1/_lists/inbox/rows?include=implements",
+		"/api/v1/_lists/inbox",
+		"/api/v1/_lists/inbox/rows/extra",
+	} {
+		if _, err := parseLivePath(bad, meta); err == nil {
+			t.Errorf("parseLivePath(%q) accepted", bad)
+		}
+	}
+}

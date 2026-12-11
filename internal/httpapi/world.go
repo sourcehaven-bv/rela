@@ -305,6 +305,9 @@ func worldCapablePath(path string) bool {
 	if trimmed == "_search" || trimmed == "_position" {
 		return true
 	}
+	if _, ok := listRowsID("/api/v1/" + trimmed); ok {
+		return true
+	}
 	if trimmed == pageStatusRoute {
 		return true
 	}

@@ -31,6 +31,8 @@ type liveRoute struct {
 	// one heavy by its query.
 	heavy     bool
 	heavyWhen func(url.Values) bool
+	// filters accepts the list filter keys ([liveFilterKey]) beside keys.
+	filters bool
 }
 
 var (
@@ -61,6 +63,11 @@ var (
 	liveRouteDashboard = liveRoute{keys: keySet("name", "anchor", "world"), heavy: true}
 	liveRouteCard      = liveRoute{keys: keySet("name", "card", "anchor", "world"), heavy: true}
 	liveRouteSankey    = liveRoute{keys: keySet("world"), heavy: true}
+	// liveRouteListRows is a list's rows by list id. q is refused for the
+	// reason liveListKeys gives.
+	liveRouteListRows = liveRoute{
+		keys: keySet("page", "per_page", "sort", "fields", "world", QueryScopeParam), filters: true,
+	}
 	// liveRouteDocument renders the whole document on each replay, so it
 	// counts against the diagram caps too. refresh is refused: it would
 	// bypass the document cache on every round.
@@ -123,6 +130,11 @@ func liveRouteOf(segs []string, meta *metamodel.Metamodel) (lp livePath, rt live
 		if n == 1 {
 			return route(liveRouteSearch)
 		}
+	case "_lists":
+		if n == 3 && isSafePathSegment(segs[1]) && segs[2] == "rows" {
+			return route(liveRouteListRows)
+		}
+		return refuse("invalid list rows path")
 	case "_sankeys":
 		if n == 2 && isSafePathSegment(segs[1]) {
 			return route(liveRouteSankey)
@@ -158,7 +170,7 @@ func liveDocumentRoute(segs []string) (livePath, liveRoute, bool, error) {
 // their order, because a handler may read them in it.
 func liveRouteQuery(query url.Values, rt liveRoute) (url.Values, error) {
 	for k, vs := range query {
-		if !rt.keys[k] {
+		if !rt.keys[k] && (!rt.filters || !liveFilterKey.MatchString(k)) {
 			return nil, fmt.Errorf("%w: query parameter %q is not accepted", errLivePath, k)
 		}
 		if len(vs) != 1 && !rt.repeat[k] {
