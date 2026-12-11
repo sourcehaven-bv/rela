@@ -987,8 +987,8 @@ type RelationProperty struct {
 //plimsoll:max-fields=24
 type List struct {
 	EntityType string `yaml:"entity_type" json:"entity"`
-	// ListTypes holds the extra row types and the create forms. See
-	// [ListTypes].
+	// ListTypes holds the extra row types and where the create button
+	// leads. See [ListTypes].
 	ListTypes   `yaml:",inline"`
 	Title       string `yaml:"title" json:"title"`
 	Header      string `yaml:"header" json:"header,omitempty"`
@@ -1030,29 +1030,11 @@ type List struct {
 	// nothing and a typo showing archived records to everyone.
 	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
 
-	// CreateWorld is the world the create button opens its form in, for when a
-	// new entity belongs in a DIFFERENT face than the one this list shows.
-	//
-	// An ISMS list rendered in `published` creates a DRAFT: nobody authors
-	// straight into the published face. Without this the form would inherit the
-	// list's world, write the published face, and publish by the act of
-	// creating.
-	//
-	// It is on the list's create BUTTON rather than on the form because the
-	// form is generic — the same `new_policy` form is reachable from several
-	// places, and which face a new entity starts in is a property of the
-	// workflow that opened it, not of the field layout. The form receives the
-	// world as a runtime parameter.
-	//
-	// Empty: the form opens in the list's own world (the ordinary case, where a
-	// list shows the same face you author into). Validated at load against the
-	// declared worlds, and against whether the target world actually resolves a
-	// face for this type — see validateCreateWorld.
-	CreateWorld string   `yaml:"create_world,omitempty" json:"create_world,omitempty"`
-	EditForm    string   `yaml:"edit_form" json:"edit_form,omitempty"`
-	DetailView  string   `yaml:"detail_view" json:"detail_view,omitempty"`
-	PageSize    int      `yaml:"page_size" json:"page_size,omitempty"`
-	Actions     []string `yaml:"actions,omitempty" json:"actions,omitempty"`
+	CreateForm string   `yaml:"create_form" json:"create_form,omitempty"`
+	EditForm   string   `yaml:"edit_form" json:"edit_form,omitempty"`
+	DetailView string   `yaml:"detail_view" json:"detail_view,omitempty"`
+	PageSize   int      `yaml:"page_size" json:"page_size,omitempty"`
+	Actions    []string `yaml:"actions,omitempty" json:"actions,omitempty"`
 
 	// ToolbarActions are ids of actions offered as buttons in the list's page
 	// header, beside the create button. They run WITHOUT a selected row,

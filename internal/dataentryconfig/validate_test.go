@@ -121,7 +121,7 @@ func TestValidateConfig_ValidConfig(t *testing.T) {
 					{Property: "title"},
 					{Property: "status"},
 				},
-				ListTypes:  ListTypes{CreateForm: "create_ticket"},
+				CreateForm: "create_ticket",
 				DetailView: "ticket_view",
 			},
 		},
@@ -362,7 +362,7 @@ func TestValidateConfig_Errors(t *testing.T) {
 				Lists: map[string]List{
 					"test": {
 						EntityType: "ticket",
-						ListTypes:  ListTypes{CreateForm: "nonexistent_form"},
+						CreateForm: "nonexistent_form",
 					},
 				},
 			},
@@ -2862,11 +2862,11 @@ func TestValidateLists_CreateWorld(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &Config{Lists: map[string]List{
 				"policies": {
-					EntityType:  "policy",
-					Title:       "Policies",
-					ListTypes:   ListTypes{CreateForm: "new_policy"},
-					CreateWorld: tt.createWorld,
-					Columns:     []ListColumn{{Property: "title"}},
+					EntityType: "policy",
+					Title:      "Policies",
+					CreateForm: "new_policy",
+					ListTypes:  ListTypes{CreateWorld: tt.createWorld},
+					Columns:    []ListColumn{{Property: "title"}},
 				},
 			}}
 			errs := validateLists(cfg, meta)
