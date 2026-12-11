@@ -176,7 +176,7 @@ Notes:
 - **`system:` identities cannot be asserted over the API.** The grant above
   is reachable only by the scheduler process itself. rela reserves the whole
   `system:` namespace at the HTTP boundary: a proxy header, a
-  `RELA_DATAENTRY_USER` value, or even a validly signed identity assertion
+  `RELA_DEV_USER` value, or even a validly signed identity assertion
   naming `system:scheduler` is refused with a 403 and logged, so a wide
   `read: ["*"]` grant here cannot be borrowed by a web or MCP caller. `run_as`
   in this file is unaffected — it is operator-authored config, read

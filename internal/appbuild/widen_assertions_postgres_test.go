@@ -52,7 +52,7 @@ func derivedTestBase(meta *metamodel.Metamodel) *SharedBase {
 }
 
 // derivedTestLoader is the config seam reconcileDerivedSchemaIfSupported reads
-// data-entry.yaml through. These tests assert CAPABILITY DISCOVERY, not config
+// app.yaml through. These tests assert CAPABILITY DISCOVERY, not config
 // handling, so it points at the same empty MemFS derivedTestBase builds: the
 // file is absent, the reconciler takes its os.IsNotExist branch, and the unique
 // specs from the metamodel are still reconciled.
@@ -201,7 +201,7 @@ dashboard:
       query: "type:task prop:status=open"
       display: count
 `)
-	if err := base.cfg.FS.WriteFile("/project/data-entry.yaml", data, 0o600); err != nil {
+	if err := base.cfg.FS.WriteFile("/project/app.yaml", data, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeReconciler{fakeStore: newFakeStore(t)}
@@ -227,7 +227,7 @@ dashboard:
 
 func TestDerivedSchemaInvalidConfigDoesNotReconcilePartialSet(t *testing.T) {
 	base := derivedTestBase(&metamodel.Metamodel{})
-	if err := base.cfg.FS.WriteFile("/project/data-entry.yaml", []byte("dashboard: ["), 0o600); err != nil {
+	if err := base.cfg.FS.WriteFile("/project/app.yaml", []byte("dashboard: ["), 0o600); err != nil {
 		t.Fatal(err)
 	}
 	f := &fakeReconciler{fakeStore: newFakeStore(t)}

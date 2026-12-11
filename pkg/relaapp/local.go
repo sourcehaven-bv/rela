@@ -98,16 +98,16 @@ func (l *LocalProject) Root() string { return l.p.Root() }
 func (l *LocalProject) Opened() string { return l.p.Opened() }
 
 // Name is the display name: a document's file name, else the app name in
-// data-entry.yaml, else the folder name.
+// app.yaml, else the folder name.
 func (l *LocalProject) Name() string { return l.p.Name() }
 
-// NeedsSetup reports whether the project has no data-entry.yaml yet.
+// NeedsSetup reports whether the project has no app.yaml yet.
 func (l *LocalProject) NeedsSetup() bool { return l.p.NeedsSetup() }
 
 // Schema summarizes the project's schema, for a setup screen.
 func (l *LocalProject) Schema() uihost.SchemaSummary { return l.p.Schema() }
 
-// UISection is the raw `ui.<name>:` block of data-entry.yaml, for the UI
+// UISection is the raw `ui.<name>:` block of app.yaml, for the UI
 // of that name to decode. It is zero while the project needs setup, when
 // it has no such block, or when no UI of that name is linked. The block
 // is never changed after it loads.
@@ -127,7 +127,7 @@ func (l *LocalProject) enter() (release func(), err error) {
 	return l.inflight.Done, nil
 }
 
-// Spaces lists the spaces declared in data-entry.yaml, for a menu.
+// Spaces lists the spaces declared in app.yaml, for a menu.
 func (l *LocalProject) Spaces(ctx context.Context) ([]Space, error) {
 	release, err := l.enter()
 	if err != nil {
@@ -137,7 +137,7 @@ func (l *LocalProject) Spaces(ctx context.Context) ([]Space, error) {
 	return l.p.Spaces(ctx), nil
 }
 
-// Space is one space declared in data-entry.yaml.
+// Space is one space declared in app.yaml.
 type Space struct {
 	ID    string
 	Label string
@@ -287,7 +287,7 @@ func (l *LocalProject) Notices(ctx context.Context, sink NoticeSink) error {
 	return l.p.RunNotifier(runCtx, sink.Notify, sink.Badge)
 }
 
-// WriteSetup writes a data-entry.yaml generated from the schema, named
+// WriteSetup writes a app.yaml generated from the schema, named
 // appName: into the document, or into the project folder. The project is
 // spent afterwards: every call returns [ErrClosed], and the caller opens
 // the project again. It returns [ErrDrainTimeout], writing nothing, when

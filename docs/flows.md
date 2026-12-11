@@ -206,7 +206,7 @@ no update starts the run.
 | `final` | `true` ends the run in this state. A final state has no `on:`, `after:` or `waiting_for:`. |
 | `status` | `working` or `input_required` for a state that is not final; `completed`, `cancelled` or `failed` for a final one. The defaults are `working`, `input_required` when `waiting_for:` is set, and `completed`. |
 | `waiting_for` | The acl.yaml roles the run waits on in this state. Each role must be able to move the run on through an `on: change` branch. |
-| `form` | The `data-entry.yaml` form a person fills in to do the step of this state. Only a state with `waiting_for:` takes it. See [Step forms](#step-forms). |
+| `form` | The `app.yaml` form a person fills in to do the step of this state. Only a state with `waiting_for:` takes it. See [Step forms](#step-forms). |
 | `outputs` | What rela writes when a run enters the state. See below. |
 | `on` | The events that move the run on. See below. |
 | `after` | Timers, by name, that move the run on. See below. |
@@ -218,7 +218,7 @@ has a way out. rela refuses a file where either is not so.
 
 ### Step forms
 
-`form:` names a form from `data-entry.yaml`. The person who does the step
+`form:` names a form from `app.yaml`. The person who does the step
 fills it in on the run card, and the values are saved on the subject when
 they complete the step.
 
@@ -232,7 +232,7 @@ collect:
 ```
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 forms:
   collect_documents:
     entity_type: person
@@ -257,7 +257,7 @@ client or API caller must send what the form asks for.
 
 rela refuses to load the flows when a step form:
 
-- is not declared in `data-entry.yaml`;
+- is not declared in `app.yaml`;
 - edits another entity type than the flow's subject (an alias of the
   subject type counts as the same type);
 - has `steps:` (a wizard), `relations:` or `body: true`, since a step
@@ -268,9 +268,9 @@ rela refuses to load the flows when a step form:
 A step may send only the form's fields that are not `hidden:`. rela
 answers 422 to any other property. `rela flow validate` makes the same
 checks, and so does Configure when you preview or save a change to
-`schema.yaml` or `data-entry.yaml`.
+`schema.yaml` or `app.yaml`.
 
-rela reads the step form from `data-entry.yaml` each time a step is
+rela reads the step form from `app.yaml` each time a step is
 shown or completed. An edit of the form applies to the next step without
 a restart, and a run that follows an older flow version uses the form
 its state names. When the form can no longer be used, for example
@@ -280,8 +280,8 @@ with 409 instead of completing it with nothing written.
 The [Configure space](data-entry.md#configure-space) refuses an
 automation that sets a property a step form edits, as it refuses one
 that sets a property `outside_edits:` locks. It also refuses a
-`data-entry.yaml` edit that adds such a property to a step form. It
-refuses a `data-entry.yaml` edit that adds to a step form a property the
+`app.yaml` edit that adds such a property to a step form. It
+refuses a `app.yaml` edit that adds to a step form a property the
 flow's `outside_edits:` locks in that step's state, because a step's own
 write is not bound by its run's lock. An edit that leaves every step
 form's fields as they were is not checked against the automations.
@@ -504,7 +504,7 @@ A job names exactly one target:
 | Key | Runs |
 | --- | ---- |
 | `script` | A Lua script under `scripts/`. `capabilities` grants it http, ai, mail, write_file, tokens and named secrets, as for a trigger script; without it the script gets none. |
-| `action` | An action from `data-entry.yaml`. It must be a plain script action or an `llm:` action with `apply: auto`. rela refuses a script action with `set`, `request`, `available_on`, `allow_acl_bypass` or `elevated_updates`, an `llm:` action that only proposes, and an `llm:` action whose `available_on` type is not the flow's subject type. `run_as` must hold the action's `permission`. The action's own `capabilities` apply. An `llm:` action writes its proposal as `run_as`; a refused run fails the step without a retry. |
+| `action` | An action from `app.yaml`. It must be a plain script action or an `llm:` action with `apply: auto`. rela refuses a script action with `set`, `request`, `available_on`, `allow_acl_bypass` or `elevated_updates`, an `llm:` action that only proposes, and an `llm:` action whose `available_on` type is not the flow's subject type. `run_as` must hold the action's `permission`. The action's own `capabilities` apply. An `llm:` action writes its proposal as `run_as`; a refused run fails the step without a retry. |
 | `kind: webhook` | A `POST` to `url` (http or https). `flows.yaml` is usually public, so keep tokens out of the URL and sign with `secret:` instead. |
 
 An `llm:` action in a step reads text that people other than `run_as` may
@@ -876,7 +876,7 @@ flow's `manage` permission, or the start's permission when the flow sets
 no `manage`. Retry tries the failed outputs of a step again now, instead
 of waiting for the next attempt.
 
-`entity_panels.flow_runs` in data-entry.yaml hides the panel, for a role
+`entity_panels.flow_runs` in app.yaml hides the panel, for a role
 or in a space, such as a customer portal (see "Entity page panels" in the
 [data entry guide](data-entry.md)).
 

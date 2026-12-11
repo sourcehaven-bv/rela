@@ -290,7 +290,7 @@ startup and stamps it on every audit record. If `$USER` is unset,
 The data-entry server stamps `Principal.User` from one of these
 sources, in order:
 
-1. `$RELA_DATAENTRY_USER` (process-wide env override — local-dev
+1. `$RELA_DEV_USER` (process-wide env override — local-dev
    escape hatch).
 2. The HTTP header named by `--principal-header` on `rela-server`
    (typically `X-Forwarded-User`, set by an SSO reverse proxy like
@@ -539,7 +539,7 @@ cannot be paged, so it offers neither.
   response still carries the raw names, which are configuration, not data.
   The global audit view keeps the raw values.
 
-  The tab follows `header_buttons.history` in `data-entry.yaml`: where that
+  The tab follows `header_buttons.history` in `app.yaml`: where that
   hides the History button, it hides the Changes tab as well. Use it to keep
   the list from customers, for example with
   `history: {permission: staff.manage}`. Like the button, this is a UX

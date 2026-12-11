@@ -389,7 +389,7 @@ same ACL gate as `show_entity`:
 
 **Stdio differences.** `rela mcp` has no command sandbox runner. A property
 with a configured `scan_cmd` or command transform therefore rejects every MCP
-upload over stdio. `max_attachment_bytes` in `data-entry.yaml` applies only to
+upload over stdio. `max_attachment_bytes` in `app.yaml` applies only to
 the remote transport; stdio uses the 16 MiB tool limit.
 
 ### Comment Tools
@@ -437,7 +437,7 @@ are not enabled.
 These tools exist only on the remote server (see
 [Remote MCP](#remote-mcp-over-http)). An action runs as the signed-in caller,
 and stdio `rela mcp` has none. They run the data-entry actions defined under
-`actions:` in `data-entry.yaml` (see
+`actions:` in `app.yaml` (see
 [data-entry.md](data-entry.md#actions)).
 
 | Tool | Description | Key Parameters |
@@ -463,7 +463,7 @@ action that answers with a body. An AI action (`llm:`) returns
 accept with `update_entity` and `create_relation`. A script error gives the script path, line,
 message and a correlation id that matches the server log.
 
-The action set follows `data-entry.yaml` reloads; the tools exist even when no
+The action set follows `app.yaml` reloads; the tools exist even when no
 action is defined.
 
 ### Conversion Tools

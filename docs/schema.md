@@ -267,7 +267,7 @@ of its variants. This holds in every configuration file:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `schema.yaml`     | relation `from:` and `to:`, validation `entity_type:`, `comments.on:`, world overrides                                                                         |
 | `acl.yaml`        | a role's `create:`, `update:`, `delete:`, `convert:`, `rename:`, `read:`, `fields:`, `visible:`, `options:` and `relations:`; ceiling lists, `visible:` and `redact:` |
-| `data-entry.yaml` | `available_on.entity_types` on actions and commands, a space's `create:`, pile toggles, `entity_views:`, and a section's per-type field and column maps   |
+| `app.yaml` | `available_on.entity_types` on actions and commands, a space's `create:`, pile toggles, `entity_views:`, and a section's per-type field and column maps   |
 | `flows.yaml`      | a trigger's `on.entity:`                                                                                                                                       |
 
 When a type-keyed setting names both the abstract type and one of its
@@ -1409,7 +1409,7 @@ store query per page, whatever the page size; send `rollups=false` to leave
 roll-ups out of a list response. A list can filter, sort and group on a
 roll-up. rela then computes the roll-up for every row the list scopes before it
 pages, so such a list is slower on a large type. A kanban board cannot filter
-on a roll-up; a `data-entry.yaml` that tries fails to load.
+on a roll-up; a `app.yaml` that tries fails to load.
 
 **List conditions.** A list `condition:` can read a roll-up, as in
 `entity.held == false`. rela computes the roll-ups the condition reads for the
@@ -2674,7 +2674,7 @@ query scope:
 - uses `related(...)` on a property that some role in `acl.yaml` cannot see
   unconditionally.
 
-A `query_scope:` in `data-entry.yaml` naming a scope the type does not declare
+A `query_scope:` in `app.yaml` naming a scope the type does not declare
 is refused when that config loads, listing the names the type does declare. It
 never falls back to unfiltered: the difference between a typo that shows
 nothing and a typo that shows archived records to everyone is the whole point.
@@ -2836,7 +2836,7 @@ a world:
 
 Beside declared worlds, every place that names a world refuses `default`,
 because no world has that name: `on_absent.redirect`, a copy's
-`landing.world`, `default_world:`, and in `data-entry.yaml` a list's
+`landing.world`, `default_world:`, and in `app.yaml` a list's
 `create_world`, a next action's `source_world` and `visible_worlds`, and
 `app.default_world`. The configuration is used as written, so `default` is
 never quietly read as some other world. In `acl.yaml`, a `world:default` grant
@@ -2868,7 +2868,7 @@ principal's grants, so a bare id resolves to the first face in the default
 world that the principal may read.
 
 The data-entry web app lands a request without `?world=` in the world this key
-names. `app.default_world` in `data-entry.yaml` is a deprecated alias: it must
+names. `app.default_world` in `app.yaml` is a deprecated alias: it must
 name the same world as this key (or as the only declared world when this key
 is unset), and otherwise the configuration does not load. It does not satisfy
 the requirement above; a schema with several worlds needs the key itself (see

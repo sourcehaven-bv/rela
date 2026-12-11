@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The step form of a waiting run (TKT-ZAXRXND, TKT-9AYQAYK): the
- * data-entry.yaml form the state names in `form:`, rendered with the entity
+ * app.yaml form the state names in `form:`, rendered with the entity
  * form's own field widgets, and the Complete button.
  *
  * The form's labels, help, widgets, `visible_when`, `required` and

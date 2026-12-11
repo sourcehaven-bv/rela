@@ -1,5 +1,5 @@
 /**
- * Mockups: editing rela's screens (what `data-entry.yaml` holds) in the app.
+ * Mockups: editing rela's screens (what `app.yaml` holds) in the app.
  *
  * Each editor sits beside a live preview built from the same library
  * components the real screen uses, so an operator sees the result rather than

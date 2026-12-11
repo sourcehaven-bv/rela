@@ -83,7 +83,7 @@ function isDisplay(d: unknown): d is ChannelMessageDisplay {
 export type PresentationView = ChannelPresentation & { session?: { display: 'compact' } }
 
 /**
- * The data-entry.yaml presentation as the library takes it. A form field
+ * The app.yaml presentation as the library takes it. A form field
  * may omit `property`; a channel field names one (the server refuses any
  * other at load), so a field without one is left out rather than trusted.
  * A session display other than `compact`, say from a newer server, is

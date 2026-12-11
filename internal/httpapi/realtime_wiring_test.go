@@ -146,7 +146,7 @@ func TestSetRealtime_ChecksChannels(t *testing.T) {
 	}
 }
 
-// A data-entry.yaml reload whose channels: section names an unknown
+// A app.yaml reload whose channels: section names an unknown
 // channel type is refused with a config-error frame.
 func TestReloadConfig_RefusesInvalidChannels(t *testing.T) {
 	app, fs := setupReloadTestApp(t)
@@ -170,8 +170,8 @@ func TestReloadConfig_RefusesInvalidChannels(t *testing.T) {
 	}
 }
 
-// A realtime.yaml reload that drops a channel type data-entry.yaml presents
-// is still accepted; browsers get a config-error frame for data-entry.yaml
+// A realtime.yaml reload that drops a channel type app.yaml presents
+// is still accepted; browsers get a config-error frame for app.yaml
 // that says realtime.yaml was applied, then refresh.
 func TestReloadRealtime_ChannelsDrift(t *testing.T) {
 	app, fs := setupReloadTestApp(t)
@@ -191,20 +191,20 @@ func TestReloadRealtime_ChannelsDrift(t *testing.T) {
 		t.Fatalf("reloadRealtime = %v; the realtime.yaml change is in force", err)
 	}
 	ev := nextEvent(t, ch)
-	if ev.Name != "config-error" || !strings.Contains(ev.Data, `"file":"data-entry.yaml"`) ||
+	if ev.Name != "config-error" || !strings.Contains(ev.Data, `"file":"app.yaml"`) ||
 		!strings.Contains(ev.Data, `"applied":"realtime.yaml"`) {
 
-		t.Fatalf("event = %s %s; want a config-error for data-entry.yaml with realtime.yaml applied", ev.Name, ev.Data)
+		t.Fatalf("event = %s %s; want a config-error for app.yaml with realtime.yaml applied", ev.Name, ev.Data)
 	}
 	if ev := nextEvent(t, ch); ev.Name != "refresh" {
 		t.Fatalf("second event = %q; want refresh", ev.Name)
 	}
 }
 
-// An operator who saves data-entry.yaml before realtime.yaml gets the
-// data-entry.yaml change refused first (it names a channel type realtime.yaml
+// An operator who saves app.yaml before realtime.yaml gets the
+// app.yaml change refused first (it names a channel type realtime.yaml
 // does not declare yet), and in force once realtime.yaml declares it: the
-// realtime reload re-reads data-entry.yaml from disk.
+// realtime reload re-reads app.yaml from disk.
 func TestReloadRealtime_RereadsDataEntryConfig(t *testing.T) {
 	app, fs := setupReloadTestApp(t)
 	fake := &fakeRealtime{schema: roomSchema{}}
@@ -227,7 +227,7 @@ func TestReloadRealtime_RereadsDataEntryConfig(t *testing.T) {
 		t.Fatal(err)
 	}
 	if _, ok := app.Cfg().Channels["room"]; !ok {
-		t.Fatalf("channels = %v; want the on-disk data-entry.yaml in force", app.Cfg().Channels)
+		t.Fatalf("channels = %v; want the on-disk app.yaml in force", app.Cfg().Channels)
 	}
 	if ev := nextEvent(t, ch); ev.Name != "refresh" {
 		t.Fatalf("event = %s %s; want refresh only", ev.Name, ev.Data)
@@ -313,7 +313,7 @@ func busyListYAML(t *testing.T, channelType string) string {
 	return out
 }
 
-// busyKanbanYAML is a data-entry.yaml kanban block whose card shows the
+// busyKanbanYAML is a app.yaml kanban block whose card shows the
 // busy state of channelType.
 func busyKanbanYAML(channelType string) string {
 	return `kanbans:
@@ -330,7 +330,7 @@ func busyKanbanYAML(channelType string) string {
         - busy: ` + channelType + "\n"
 }
 
-// A data-entry.yaml reload checks a busy field against realtime.yaml as
+// A app.yaml reload checks a busy field against realtime.yaml as
 // boot does (AC 8 of TKT-21G6JS): an undeclared channel type is refused
 // and the last good config stays in force, and a declared one is applied.
 func TestReloadConfig_ChecksBusyField(t *testing.T) {

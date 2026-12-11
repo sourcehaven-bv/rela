@@ -185,7 +185,7 @@ func ExecuteCleanup(plan *CleanupPlan, schemaPath, projectRoot string, dryRun bo
 		return nil
 	}
 
-	dataEntryPath := filepath.Join(projectRoot, "data-entry.yaml")
+	dataEntryPath := filepath.Join(projectRoot, "app.yaml")
 
 	// Apply metamodel changes
 	if len(plan.MetamodelChanges) > 0 {
@@ -194,10 +194,10 @@ func ExecuteCleanup(plan *CleanupPlan, schemaPath, projectRoot string, dryRun bo
 		}
 	}
 
-	// Apply data-entry.yaml changes
+	// Apply app.yaml changes
 	if len(plan.DataEntryChanges) > 0 {
 		if err := applyDataEntryChanges(dataEntryPath, plan.DataEntryChanges, dryRun); err != nil {
-			return fmt.Errorf("failed to update data-entry.yaml: %w", err)
+			return fmt.Errorf("failed to update app.yaml: %w", err)
 		}
 	}
 
@@ -265,11 +265,11 @@ func applyMetamodelChanges(path string, changes []Change, dryRun bool) error {
 	return os.WriteFile(path, out, 0o644)
 }
 
-// applyDataEntryChanges applies changes to data-entry.yaml using AST manipulation.
+// applyDataEntryChanges applies changes to app.yaml using AST manipulation.
 func applyDataEntryChanges(path string, changes []Change, dryRun bool) error {
 	// Check if file exists
 	if _, err := os.Stat(path); os.IsNotExist(err) {
-		return nil // No data-entry.yaml, nothing to clean
+		return nil // No app.yaml, nothing to clean
 	}
 
 	data, err := os.ReadFile(path)

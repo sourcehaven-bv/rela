@@ -58,7 +58,7 @@ type nopSink struct{}
 func (nopSink) Notify(relaapp.Notice) {}
 func (nopSink) Badge(int)             {}
 
-// A project without data-entry.yaml serves nothing until setup is written;
+// A project without app.yaml serves nothing until setup is written;
 // writing it spends the object, and a reopen is set up.
 func TestLocalProject_Setup(t *testing.T) {
 	root := newProject(t, false)

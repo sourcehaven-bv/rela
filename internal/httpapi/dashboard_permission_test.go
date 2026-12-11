@@ -317,7 +317,7 @@ func TestDashboardPermission_FilterIsPresentationOnly(t *testing.T) {
 // the whole `dashboard:` block, `permission:` values included, to everyone.
 //
 // This is the invariant that made a separate endpoint necessary in the first
-// place. Which cards are configured is not a secret — data-entry.yaml is an
+// place. Which cards are configured is not a secret — app.yaml is an
 // operator-authored file in the repo. Only /_dashboard is filtered.
 func TestDashboardPermission_ConfigUnfiltered(t *testing.T) {
 	app := newTestAppV1(t)

@@ -37,7 +37,7 @@ var localOnlyGuard = guard{
 var localOnlyAllowlist = map[string]allowed{
 	"pkg/localbackend/backend.go": {2, "the desktop composition root wiring the local app: desktop principal resolver " +
 		"and ungated commands for the one local user"},
-	"pkg/relaserver/main.go": {1, "$RELA_DATAENTRY_USER for a server without JWT; the server's ACL " +
+	"pkg/relaserver/main.go": {1, "$RELA_DEV_USER for a server without JWT; the server's ACL " +
 		"still gates the principal it names"},
 	"internal/docssite/server.go": {1, "the in-process docs screenshot harness, on a throwaway " +
 		"project with no network listener"},

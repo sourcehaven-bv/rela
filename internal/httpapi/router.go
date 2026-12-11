@@ -28,7 +28,7 @@ import (
 // duplicating the literal: under verified-JWT identity an env var that
 // overrides a cryptographically proven subject is the same downgrade the
 // header fall-through was.
-const EnvDataEntryUserVar = "RELA_DATAENTRY_USER"
+const EnvDataEntryUserVar = "RELA_DEV_USER"
 
 // envDataEntryUser is the internal alias kept so existing call sites read
 // naturally; it is the same variable name.
@@ -230,7 +230,7 @@ func isAPIPath(p string) bool {
 
 // isUnnamedStamp reports whether ctx carries a principal [stampAuditPrincipal]
 // stamped without a user: no resolver named one (no proxy header, no
-// RELA_DATAENTRY_USER). That is a request without credentials, a client
+// RELA_DEV_USER). That is a request without credentials, a client
 // error. A proxy that sends the placeholder value "unknown" lands here too.
 //
 // A ctx the stamper never ran on does not match, and neither does a named
@@ -279,7 +279,7 @@ func attachACLRequest(next http.Handler, d *acl.Declarative, jwtVerified bool) h
 			return
 		case errors.Is(err, acl.ErrUnstampedPrincipal) && isUnnamedStamp(r.Context()):
 			writeV1Error(w, r, http.StatusUnauthorized, "unauthenticated", "Authentication required",
-				"no user identity: local $RELA_DATAENTRY_USER, or rela-server --jwt-* or --principal-header; "+
+				"no user identity: local $RELA_DEV_USER, or rela-server --jwt-* or --principal-header; "+
 					"see docs/server-security.md")
 			return
 		case errors.Is(err, acl.ErrUnstampedPrincipal):
@@ -319,7 +319,7 @@ type PrincipalResolver func(*http.Request) principal.Principal
 
 // defaultPrincipalResolver stamps Principal{User: "unknown", Tool:
 // "data-entry"} on every request. Used when neither the
-// `--principal-header` flag nor `$RELA_DATAENTRY_USER` yields a
+// `--principal-header` flag nor `$RELA_DEV_USER` yields a
 // user. The "unknown" placeholder is intentional — recording the
 // server process owner for every edit by every human web user would
 // be actively misleading.
@@ -354,7 +354,7 @@ func HeaderPrincipalResolver(headerName string) PrincipalResolver {
 }
 
 // EnvPrincipalResolver reads Principal.User from
-// $RELA_DATAENTRY_USER. Returns a zero principal when the env is
+// $RELA_DEV_USER. Returns a zero principal when the env is
 // unset or whitespace-only — chain it (typically first) so it acts
 // as a local-dev escape hatch that overrides any incoming header.
 //

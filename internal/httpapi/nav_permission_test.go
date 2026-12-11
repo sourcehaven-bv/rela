@@ -338,7 +338,7 @@ func TestNavPermission_FilterIsPresentationOnly(t *testing.T) {
 // TestNavPermission_ConfigUnfiltered covers AC9: /_config keeps serving the
 // whole navigation tree to every principal.
 //
-// Deliberate. Which entries are configured is not a secret — data-entry.yaml
+// Deliberate. Which entries are configured is not a secret — app.yaml
 // is an operator-authored file in the repo (root AGENTS.md, "The configuration
 // is not a secret; the data is"). Only the *menu* is filtered, and only so a
 // user isn't offered something they cannot act on.

@@ -24,7 +24,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/natsort"
 )
 
-// Valid top-level keys in data-entry.yaml
+// Valid top-level keys in app.yaml
 var validTopLevelKeys = map[string]bool{
 	"version":      true,
 	"app":          true,

@@ -154,7 +154,7 @@ linters:
         #
         # G702 is ENABLED: every external-command site has been reviewed and
         # is either argv-array (no shell) or a shell snippet that comes from
-        # the operator-authored data-entry.yaml rather than request input.
+        # the operator-authored app.yaml rather than request input.
         # The reviewed exceptions carry narrow, per-line `#nosec G702`
         # comments naming their trust boundary — see internal/httpapi
         # commands.go and document.go. Keep it enabled: it is what catches a

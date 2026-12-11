@@ -62,7 +62,7 @@ func (Opener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
 }
 
 // backend is one opened project: its services, and its data-entry
-// app unless the project still needs a data-entry.yaml.
+// app unless the project still needs a app.yaml.
 type backend struct {
 	opened  string
 	fsys    storage.FS
@@ -132,8 +132,8 @@ func keychainTokens(host appbuild.HostConfig) (tokenstore.Store, error) {
 	return keychainhost.NewTokens(h)
 }
 
-// build checks the backend and builds the app, unless data-entry.yaml is
-// missing. data-entry.yaml is read through the project's loader, not looked
+// build checks the backend and builds the app, unless app.yaml is
+// missing. app.yaml is read through the project's loader, not looked
 // up on disk: a project may carry it in its database.
 func (p *backend) build() error {
 	if err := appbuild.RequireSyncBackend(p.svc); err != nil {
@@ -160,7 +160,7 @@ func (p *backend) Root() string { return p.paths.Root }
 
 func (p *backend) Opened() string { return p.opened }
 
-// Name is a document's file name, else the app name from data-entry.yaml,
+// Name is a document's file name, else the app name from app.yaml,
 // else the folder name.
 func (p *backend) Name() string {
 	switch {
@@ -196,7 +196,7 @@ func (p *backend) Handler(ui uihost.Builder) http.Handler {
 
 func (p *backend) Close() error { return p.svc.Close() }
 
-// WriteSetup closes the project and writes a data-entry.yaml generated from
+// WriteSetup closes the project and writes a app.yaml generated from
 // its schema: inside the document, or into the project root.
 func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	config := []byte(localproject.GenerateDataEntryConfig(appName, p.svc.Meta()))
@@ -309,7 +309,7 @@ func checkHostFile(name string, content []byte) error {
 //
 // The server's default stamps "unknown", which is right for a web server
 // whose process owner is not its users, but here the process owner IS the
-// only user. $RELA_DATAENTRY_USER still wins.
+// only user. $RELA_DEV_USER still wins.
 func desktopPrincipalResolver() httpapi.PrincipalResolver {
 	return httpapi.ChainResolvers(
 		httpapi.EnvPrincipalResolver(),

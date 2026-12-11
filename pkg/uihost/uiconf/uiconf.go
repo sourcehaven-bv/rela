@@ -1,4 +1,4 @@
-// Package uiconf is the part of data-entry.yaml a web UI reads, for code
+// Package uiconf is the part of app.yaml a web UI reads, for code
 // outside rela (DEC-QN21QLD). [Config] is an opaque handle on the parsed
 // file with only the reads the UI needs; the section types are aliases of
 // rela's own, so the UI and the server parse one definition. rela keeps the
@@ -124,7 +124,7 @@ const DefaultDashboard = dataentryconfig.DefaultDashboard
 type UIValidator func(sec UISection, cfg *Config) []string
 
 // RegisterUI links the UI called name into this build, so rela runs v on
-// `ui.<name>:` when it validates data-entry.yaml and prefixes each message
+// `ui.<name>:` when it validates app.yaml and prefixes each message
 // with "ui.<name>". Blocks of other names are kept but not checked. Call
 // it once, from an init function. It panics on a name that does not match
 // ^[a-z][a-z0-9-]{0,31}$, a nil v, or a second call.
@@ -144,7 +144,7 @@ func RegisterUI(name string, v UIValidator) {
 // relative to that block, by the rule [RegisterUI] applies.
 func UIMessagePath(name, msg string) string { return dataentryconfig.UIMessagePath(name, msg) }
 
-// Source is what a [Config] reads. rela's parsed data-entry.yaml
+// Source is what a [Config] reads. rela's parsed app.yaml
 // implements it.
 type Source interface {
 	AppSection() AppConfig
@@ -157,7 +157,7 @@ type Source interface {
 	QuerySection() map[string]Query
 }
 
-// Config is the parsed data-entry.yaml, as a web UI sees it. Its zero
+// Config is the parsed app.yaml, as a web UI sees it. Its zero
 // value is a file with no sections.
 type Config struct {
 	src Source
@@ -168,7 +168,7 @@ type Config struct {
 // Nil: accepted, and gives the zero Config.
 func New(src Source) *Config { return &Config{src: src} }
 
-// UnmarshalYAML decodes a data-entry.yaml document, without validating it.
+// UnmarshalYAML decodes a app.yaml document, without validating it.
 func (c *Config) UnmarshalYAML(node *yaml.Node) error {
 	var cfg dataentryconfig.Config
 	if err := node.Decode(&cfg); err != nil {

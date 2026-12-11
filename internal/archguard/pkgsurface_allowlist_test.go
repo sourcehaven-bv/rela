@@ -12,7 +12,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 		},
 	},
 	modulePath + "/internal/dataentryconfig": {
-		reason: "data-entry.yaml sections returned by uiconf.Config and apiwire/v1.Config: configuration, not a collaborator",
+		reason: "app.yaml sections returned by uiconf.Config and apiwire/v1.Config: configuration, not a collaborator",
 		types: []string{
 			"AccountAdminLink", "AccountConfig", "Action", "ActionConfirm", "ActionOrder", "ActionRequest",
 			"ActionScope", "ActionStyle", "AppConfig", "AppPages", "Assign", "AssignValue", "BuiltinConfig",

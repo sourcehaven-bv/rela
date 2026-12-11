@@ -93,7 +93,7 @@ type Desktop struct {
 	prefs             *Preferences
 	cloneAuth         *gitclone.DeviceCode
 	lastCloneDir      string   // tracks the most recent clone for project selection
-	pendingSetupDir   string   // project awaiting data-entry.yaml setup
+	pendingSetupDir   string   // project awaiting app.yaml setup
 	pendingSetupTypes []string // entity types of the project pending setup
 	pendingProject    string   // project to load once the instance lock is held
 	keychain          relaapp.Keychain
@@ -424,7 +424,7 @@ func rememberRecent(prefs *Preferences, path, name string) {
 	}
 }
 
-// NeedsSetup returns true if a project needs data-entry.yaml setup.
+// NeedsSetup returns true if a project needs app.yaml setup.
 func (d *Desktop) NeedsSetup() bool {
 	d.mu.RLock()
 	defer d.mu.RUnlock()
@@ -444,7 +444,7 @@ func (d *Desktop) GetSetupInfo() map[string]any {
 	}
 }
 
-// GenerateDataEntryConfig writes a data-entry.yaml generated from the
+// GenerateDataEntryConfig writes a app.yaml generated from the
 // schema of the project pending setup, then loads it.
 func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	d.mu.Lock()

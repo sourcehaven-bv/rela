@@ -656,7 +656,7 @@ Load-bearing details:
   keys, and the ACL matches a principal by raw username with no notion of
   where it came from. The boundary check lives at the API instead: a
   `system:`-prefixed username arriving via `--principal-header`,
-  `$RELA_DATAENTRY_USER`, or a *validly signed* JWT `sub` is refused and
+  `$RELA_DEV_USER`, or a *validly signed* JWT `sub` is refused and
   logged, so neither grant can be borrowed by a web or MCP caller. See
   "Reserved `system:` identities" in [GUIDE-server-security]. This is also
   why a forged subject can never be provisioned into a stub's
@@ -897,7 +897,7 @@ fails to restrict, and nobody files a bug about access they still have.
 - `B8` / `B9` — a ceiling naming an entity type or field the schema
   does not declare. A typo in a *denial* is worse than in a grant: it
   silently fails to protect.
-- `A15-webhook-uncapped` — `data-entry.yaml` declares webhooks and no
+- `A15-webhook-uncapped` — `app.yaml` declares webhooks and no
   baseline lists `webhook` in `applies_to`, so every hook has its role's
   full access. A15 and A11 together cover the webhook case: A15 reports a
   missing baseline, A11 reports one that narrows nothing. A project with
@@ -1142,9 +1142,9 @@ principal-to-entity topology to anyone connected. With per-type gating
 the feed now carries even less (just a type a connection may read).
 
 **Config-error frames go to every connection.** When a hot reload
-of `data-entry.yaml` fails its checks, the server keeps the previous config and
+of `app.yaml` fails its checks, the server keeps the previous config and
 sends a `config-error` frame to every connection. The frame is
-`{"file": "data-entry.yaml", "error": "<message>"}`. The message is the
+`{"file": "app.yaml", "error": "<message>"}`. The message is the
 validation error. It can name lists, views, forms, actions, documents, script
 paths, entity types and properties. The host path of the project directory is
 removed before the frame is sent (`publicConfigErrorMessage`). When the file
@@ -1160,9 +1160,9 @@ config-error frame names the same kind of operator-authored config, so gating
 it would protect nothing.
 
 The frame never carries entity content or entity ids from the data. The checks
-read only `data-entry.yaml`, the schema and the script files; they never read
+read only `app.yaml`, the schema and the script files; they never read
 the store. The only values a message can quote are ones an operator wrote into
-`data-entry.yaml` itself, such as a literal in a `where:` filter.
+`app.yaml` itself, such as a literal in a `where:` filter.
 
 Regression tests cover the audit invariant and the per-type gating.
 Future work that adds new SSE event types must
@@ -1685,7 +1685,7 @@ sources exist.
 The same holds for the rest of the app's configuration.
 `/api/v1/_config` serves lists, views, kanbans, documents and
 navigation in full — including a document's `permission:` value. Your
-`data-entry.yaml` is an operator-authored file that lives in your
+`app.yaml` is an operator-authored file that lives in your
 repo, so its keys, script paths and permission names are already
 disclosed; withholding them from the API would conceal nothing. A
 capability a principal lacks is refused at the endpoint with a **403
@@ -1717,13 +1717,13 @@ The `attachACLRequest` middleware:
   proceeding without one. Silent fall-through was a fail-open path:
   every read became AllowAll because the read handlers couldn't tell
   "no ACL" from "ACL but no principal." A request no resolver named a
-  user for (no proxy header, no `RELA_DATAENTRY_USER`) gets 401
+  user for (no proxy header, no `RELA_DEV_USER`) gets 401
   `unauthenticated`, the answer the JWT gate gives a missing
   assertion. A principal the stamper never set, or one with an
   unknown tool, is a wiring fault and gets 500
   `acl_unstamped_principal`. When every request gets the 401, the
   server usually has no identity source; the 401 detail and a startup
-  warning point to `$RELA_DATAENTRY_USER`, `--principal-header` and
+  warning point to `$RELA_DEV_USER`, `--principal-header` and
   `--jwt-*` (see [Server security](server-security.md)).
 - **Refuses script reads when the read gate cannot be built.** If an
   `acl.yaml` is configured but the visibility decorator fails to
@@ -3146,7 +3146,7 @@ acts on the project, not a row — so like `history:read` they are gated on
 `permissions:` list:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 commands:
   nightly-export:
     context: global
@@ -3293,7 +3293,7 @@ bounds *which meta fields* within a reachable one.
 
 `config:edit` is a built-in global permission. It lets a principal use the
 in-app [Configure space](data-entry.md#configure-space), which edits
-`schema.yaml`, `data-entry.yaml` and the triggers in `flows.yaml`. The space
+`schema.yaml`, `app.yaml` and the triggers in `flows.yaml`. The space
 exists only when `rela-server` runs with `--config-editing`.
 
 Treat `config:edit` as administrator access. A holder reshapes the data model
@@ -3414,7 +3414,7 @@ these cases:
   data file without conflict markers, such as one a branch deleted, is judged
   by the row its path names.
 - A file under `attachments/<id>/` when the principal may read entity `<id>`.
-- A config file: `schema.yaml`, `data-entry.yaml`, `acl.yaml` and the other
+- A config file: `schema.yaml`, `app.yaml`, `acl.yaml` and the other
   project-root config files, or a file under `scripts/`, `lib/`, `actions/`,
   `validations/`, `migrations/`, `templates/`, `custom/` or `apps/`. The
   configuration is not a secret.

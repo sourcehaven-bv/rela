@@ -32,7 +32,7 @@
  * Change button that shows them again and focuses the first. A new answer
  * (`answerSeq`) closes them again.
  *
- * A presentation with `cards` (data-entry.yaml `display: cards`) shows its
+ * A presentation with `cards` (app.yaml `display: cards`) shows its
  * body property and its object list as cards (`RlChannelCards`) under the
  * card head; the other properties follow as fields.
  *

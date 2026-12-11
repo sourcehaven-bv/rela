@@ -25,7 +25,7 @@ import (
 // configRootFiles are the project-root config files a database carries,
 // besides the schema file and its includes.
 var configRootFiles = []string{
-	"data-entry.yaml",
+	"app.yaml",
 	"desktop.yaml",
 	"acl.yaml",
 	"schedules.yaml",

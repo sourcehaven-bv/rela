@@ -65,7 +65,7 @@ components:
   dataentry:        { in: internal/dataentry }
   # The server's UI options, used by rela-deck.
   dataentryserverui: { in: internal/dataentry/serverui }
-  # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
+  # The keys of app.yaml only the web UI reads (TKT-YW5N8WQ). It
   # registers their check with dataentryconfig; httpapi never imports it.
   dataentryuiconfig: { in: internal/dataentry/uiconfig }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
@@ -513,7 +513,7 @@ vendors:
   singleflight: { in: golang.org/x/sync/singleflight }
   semaphore:   { in: golang.org/x/sync/semaphore }
   ximage:      { in: [golang.org/x/image, golang.org/x/image/**] }
-  # BCP 47 parsing for `app.language` in data-entry.yaml (TKT-ZL1QAO).
+  # BCP 47 parsing for `app.language` in app.yaml (TKT-ZL1QAO).
   xlanguage:   { in: golang.org/x/text/language }
   # NFC check of a login mention (TKT-6RXAC0).
   xnorm:       { in: golang.org/x/text/unicode/norm }
@@ -723,7 +723,7 @@ deps:
       # from postgres-tagged files).
       - s3blob
       - s3cfg
-      # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
+      # Blank import: `rela validate` checks the UI keys of app.yaml.
       - dataentryuiconfig
       - acl
       # `rela flow validate` lists the flows.yaml hooks: problems.
@@ -868,7 +868,7 @@ deps:
     mayDependOn:
       - apiwire
       - uiconf
-  # uiconf: aliases of the data-entry.yaml types the UI reads.
+  # uiconf: aliases of the app.yaml types the UI reads.
   uiconf:
     mayDependOn:
       - dataentryconfig
@@ -1918,7 +1918,7 @@ deps:
       - uihost
       - metamodel
       - project
-  # configedit edits schema.yaml and data-entry.yaml for the Configure space
+  # configedit edits schema.yaml and app.yaml for the Configure space
   # (TKT-F5NGMG). It knows files, the metamodel and the migration file format;
   # validation, counting, migration state and the rebuild come in through its
   # own small interfaces, which the composition root implements. httpapi
@@ -2676,7 +2676,7 @@ deps:
       - dataentryconfig
       - filter
       - metamodel
-      # It reads data-entry.yaml through the same in-memory migration as the
+      # It reads app.yaml through the same in-memory migration as the
       # server, so deprecated syntax derives the indexes the server serves.
       - migration
       - predicate

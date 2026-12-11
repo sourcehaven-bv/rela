@@ -834,7 +834,7 @@ const entitiesTypeIDFaceIndexDDL = `
 CREATE INDEX IF NOT EXISTS entities_type_id_face_idx ON entities(type, id, face);`
 
 // projectFilesDDL carries the operator-authored config — schema.yaml,
-// data-entry.yaml, acl.yaml, scripts/, templates/, custom/ — so a single
+// app.yaml, acl.yaml, scripts/, templates/, custom/ — so a single
 // database file can be a complete, shippable rela project rather than the data
 // half of one.
 //

@@ -9,12 +9,12 @@ summary: "Config-driven web UI for entity management"
 ---
 
 The data entry application provides a web-based UI for creating, editing, and browsing entities
-stored in a rela project. It is configured entirely through a `data-entry.yaml` file placed
+stored in a rela project. It is configured entirely through a `app.yaml` file placed
 alongside your `schema.yaml`.
 
 ## Overview
 
-A `data-entry.yaml` file defines:
+A `app.yaml` file defines:
 
 - **App metadata** - Name and description shown in the UI
 - **Git settings** - Protected branches that require pull requests
@@ -30,7 +30,7 @@ A `data-entry.yaml` file defines:
 - **Documents** - Read-only rendered markdown panels attached to entity views, composed via shell commands or Lua scripts
 - **User Defaults** - Per-user default values for properties and relations, configurable via Settings page
 
-The file drives the entire UI without writing any code. The server reads `data-entry.yaml` and
+The file drives the entire UI without writing any code. The server reads `app.yaml` and
 your `schema.yaml` together, validates them, and serves a fully functional CRUD application.
 
 ### Loading and saving feedback
@@ -218,9 +218,9 @@ server processes, see "Multiple writers" in the postgres guide.
 
 ## Quick Start
 
-### 1. Create data-entry.yaml
+### 1. Create app.yaml
 
-Place a `data-entry.yaml` in your project root (next to `schema.yaml`):
+Place a `app.yaml` in your project root (next to `schema.yaml`):
 
 ```yaml
 version: "1.0"
@@ -271,7 +271,7 @@ rela-deck -project /path/to/project
 Or with a custom config path:
 
 ```bash
-rela-deck -project /path/to/project -config /path/to/data-entry.yaml
+rela-deck -project /path/to/project -config /path/to/app.yaml
 ```
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
@@ -370,7 +370,7 @@ ui:                        # Optional: settings each UI keeps for itself
 
 ### Settings for one UI (`ui:`)
 
-Most of `data-entry.yaml` is served by the API, so every UI can use it. The
+Most of `app.yaml` is served by the API, so every UI can use it. The
 `ui:` block holds the settings only one UI reads. Each key under `ui:` is the
 name of a UI, and its value belongs to that UI. The name is lower case,
 starts with a letter, and has at most 32 letters, digits and dashes.
@@ -391,7 +391,7 @@ with a message that names the new place; merge the two by hand.
 
 ### Reloading the file while the server runs
 
-The server watches `data-entry.yaml` and reloads it when the file changes. A
+The server watches `app.yaml` and reloads it when the file changes. A
 reload runs the same checks as startup. The file must parse and pass validation
 against the schema. Every `script:` it names for an action, a document or an
 `export_render` override must exist.
@@ -1630,7 +1630,7 @@ Notes:
 When the project has `flows.yaml`, the entity page of a subject shows a
 Flows panel: its runs, why each waits, a form for the step and a diagram
 with the current state. The sidebar gets **Flow tasks** and **Flow
-runs**. Nothing in `data-entry.yaml` configures them. See
+runs**. Nothing in `app.yaml` configures them. See
 [Flows](flows.md#doing-a-step).
 
 ## Channels
@@ -1707,12 +1707,12 @@ server then logs a warning instead of refusing the file, so you can add the
 block before you turn realtime on.
 
 The two files are checked against each other whenever either changes. A
-`data-entry.yaml` reload that breaks the block is refused. After a
-`realtime.yaml` reload, the server reads `data-entry.yaml` from disk again
+`app.yaml` reload that breaks the block is refused. After a
+`realtime.yaml` reload, the server reads `app.yaml` from disk again
 and checks it against the new file. If that check fails, the new
 `realtime.yaml` is still applied, because realtime itself is valid, the
-previous `data-entry.yaml` keeps working, and open browsers get a
-`config-error` event that names `data-entry.yaml` and says `realtime.yaml`
+previous `app.yaml` keeps working, and open browsers get a
+`config-error` event that names `app.yaml` and says `realtime.yaml`
 was applied. `rela validate` and the Configure space run the same check.
 
 The block is served in `GET /api/v1/_config` as `channels`, next to `forms`.
@@ -2224,7 +2224,7 @@ lists:
 `header` and `footer` add admin-authored context to a list — a short
 description, links to relevant guides, or a process note. Both accept Markdown
 (GFM: headings, lists, links, emphasis, tables) and render as sanitized HTML
-above and below the list respectively. Content is authored in `data-entry.yaml`
+above and below the list respectively. Content is authored in `app.yaml`
 only; there is no in-app editor.
 
 ```yaml
@@ -2340,7 +2340,7 @@ the column out, because busy state is live and differs per reader.
 | Lists only | On a dashboard card or a view section column it is a config error. |
 
 These rules are checked by `rela validate`, when the server starts, when
-`data-entry.yaml` is reloaded and when you save in Configure. With realtime
+`app.yaml` is reloaded and when you save in Configure. With realtime
 off the column loads with a warning and shows nothing. See the busy
 indicator section of the realtime guide for when it updates.
 
@@ -2564,7 +2564,7 @@ view condition errors:
 That is deliberate — a filter that silently matches nothing is far harder to
 notice than a server that refuses to start.
 
-A condition that stops compiling after a hot reload of `data-entry.yaml` does
+A condition that stops compiling after a hot reload of `app.yaml` does
 not stop the server. The problem is logged once per reload, and that list or
 kanban answers with an error (HTTP 500) until the condition is fixed. It never
 falls back to showing every row. Other lists keep their conditions.
@@ -2888,7 +2888,7 @@ Rules:
   the lock is whole-property granularity, not per-operator — a static
   `filter[date][gte]=2024-01-01` blocks *any* URL filter on `date`,
   including `filter[date][lte]`. If you need a range combined with a static
-  lower bound, define both bounds in `data-entry.yaml` rather than via URL.
+  lower bound, define both bounds in `app.yaml` rather than via URL.
 - Text-input filters debounce at 250ms — typing into a search filter only
   fires one backend request after you stop typing, not one per keystroke.
 - Clearing all filters from the FilterBar removes every `filter[*]` param
@@ -4821,7 +4821,7 @@ number of normal cards that fills a row.
 ### Editing list cards in Configure
 
 The Configure space edits query cards only. Write `list:`, matrix and ratio
-cards in `data-entry.yaml`. The Configure space does not edit `width` either;
+cards in `app.yaml`. The Configure space does not edit `width` either;
 editing a card there keeps the width it has.
 
 ### Hiding cards a user cannot use (`permission`)
@@ -4978,7 +4978,7 @@ page itself does not list commands.
 
 In the Configure space, the Dashboard screen edits the default dashboard and
 every named one; pick a dashboard at the top of the screen. Adding or renaming
-a named dashboard is done in `data-entry.yaml`.
+a named dashboard is done in `app.yaml`.
 
 #### Entity dashboards
 
@@ -5764,7 +5764,7 @@ Boards support the same admin-authored info regions as lists — see
 [Header and footer info regions](#header-and-footer-info-regions) under Lists
 for the full description. `header` and `footer` accept Markdown, render as
 sanitized HTML above and below the board, and are authored in
-`data-entry.yaml` only.
+`app.yaml` only.
 
 ```yaml
 kanbans:
@@ -7134,7 +7134,7 @@ role_relations:
     confers: customer
     requires_permission: customers.manage
 
-# data-entry.yaml
+# app.yaml
 navigation:
   - label: "My account"
     list: my_accounts
@@ -8003,7 +8003,7 @@ protocol-relative `//host/...`, and a relative path without a leading slash.
 
 `admin.role` is a display filter, not access control. It hides the link from
 users who cannot use the page. The proxy's admin page must check permissions
-itself. The link targets are not secret: `data-entry.yaml` is config, and a user
+itself. The link targets are not secret: `app.yaml` is config, and a user
 who types the URL gets whatever the proxy allows.
 
 ### Examples
@@ -8037,7 +8037,7 @@ account:
 rela reads the user's own entity for the display name and the avatar. That is
 the entity the principal resolves to: the entity found through acl.yaml's
 `principal_property`, or an entity whose id is the user id itself (for
-example `RELA_DATAENTRY_USER=PERS-JV`). When acl.yaml sets `user_entity_type`,
+example `RELA_DEV_USER=PERS-JV`). When acl.yaml sets `user_entity_type`,
 only an entity of that type counts.
 
 rela reads this entity through the same access rules as every other read. If
@@ -8098,7 +8098,7 @@ Lua script (`script`).
 
 ### Defining Actions
 
-Actions are defined at the top level of `data-entry.yaml`:
+Actions are defined at the top level of `app.yaml`:
 
 ```yaml
 actions:
@@ -8148,7 +8148,7 @@ actions:
 Each action must have exactly one of `set`, `script` or `llm`.
 
 `params` is **static config**, not runtime context: the values come from
-`data-entry.yaml` and are the same for every invocation. The selected
+`app.yaml` and are the same for every invocation. The selected
 entity (for list actions) is exposed separately via the `entity` global —
 see [Lua Action Scripts](#lua-action-scripts).
 
@@ -8495,7 +8495,7 @@ to control the UI response.
 
 | Source        | Where           | Populated when                                                              |
 | ------------- | --------------- | --------------------------------------------------------------------------- |
-| Static config | `rela.params`   | Always — values from the action's `params:` map in `data-entry.yaml`        |
+| Static config | `rela.params`   | Always — values from the action's `params:` map in `app.yaml`        |
 | Selected row  | `entity` global | Only when invoked against an entity: from a list on a selected row (one call per entity), or from a detail page. The table has `id`, `type`, `face`, `properties`, `content`, `mod_time`, plus `prop(name, default)` and `strip_prefix()` methods |
 
 When invoked from a navigation sidebar button, no entity is selected — the
@@ -8508,7 +8508,7 @@ if entity == nil then
     return { message = "Select a ticket first", message_type = "warning" }
 end
 
--- Static parameter from data-entry.yaml — values are always strings.
+-- Static parameter from app.yaml — values are always strings.
 local strict = rela.params.strict == "true"
 
 -- ... perform validation against entity.id, entity.properties, ... ...
@@ -9137,7 +9137,7 @@ the previous and next item. Stepping opens the face that is on the pile.
 ### Configuring piles
 
 Piles work without any configuration. The optional `piles:` block in
-`data-entry.yaml` chooses what the pile menu offers:
+`app.yaml` chooses what the pile menu offers:
 
 ```yaml
 actions:
@@ -10029,7 +10029,7 @@ the row for no value could not be saved.
 
 ## Commands
 
-Commands let you define shell scripts in `data-entry.yaml` that users can trigger from the UI.
+Commands let you define shell scripts in `app.yaml` that users can trigger from the UI.
 Each command receives context-specific JSON on stdin and streams results back to the browser
 as toast notifications using the `::rela::` line protocol.
 
@@ -10081,7 +10081,7 @@ policy every command must be granted explicitly. Grant via a role's
 `permissions:` list, exactly like `history:read`:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 commands:
   nightly-export:
     label: "Nightly export"
@@ -10274,7 +10274,7 @@ stops working when the permission is revoked or the server is restarted with
 > than for the user. Downloads replace both. The `auto_open` key is still
 > accepted so existing configs keep loading, but it has no effect and is no
 > longer sent to the browser. Run `rela migrate` to remove it from your
-> `data-entry.yaml`.
+> `app.yaml`.
 
 ### Streaming and Cancellation
 
@@ -10341,7 +10341,7 @@ When creating a new entity, default values are resolved in this order (highest p
 
 1. **Entity-type override** from user defaults (e.g., ticket-specific override)
 2. **Global user default** (e.g., `assignee: alice`)
-3. **Form-level default** (from `data-entry.yaml`, e.g., `default: medium`)
+3. **Form-level default** (from `app.yaml`, e.g., `default: medium`)
 4. **Schema default** (from `schema.yaml` type definition)
 
 User defaults never override values explicitly set by the user in the form.
@@ -10775,7 +10775,7 @@ permission granted through a role's `permissions:` list in `acl.yaml` — the
 same mechanism behind `history:read` and the `delegate-*` family:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 documents:
   sales_review:
     script: docs/sales_review.lua
@@ -10794,7 +10794,7 @@ The menu is **not** filtered: a `document:` navigation entry is shown to every
 principal, and `/api/v1/_config` serves the document config in full. That is
 deliberate and matches the rest of the app — see
 [ACL security](acl-security.md#sidebar-menu-structure-is-principal-independent).
-Your `data-entry.yaml` is an operator-authored file that lives in your repo, so
+Your `app.yaml` is an operator-authored file that lives in your repo, so
 document names, script paths, and permission names are not secrets; hiding them
 from the API would buy nothing and make the menu differ per user for no gain.
 A user may therefore see an entry that 403s, which is the accepted trade: an
@@ -10944,7 +10944,7 @@ When invoked in document mode, the runtime exposes extra context:
 | Variable                   | Meaning |
 |----------------------------|---------|
 | `rela.mode`                | Always `"document"` in this context; `nil` elsewhere |
-| `rela.document.id`         | The key under `documents:` in `data-entry.yaml` |
+| `rela.document.id`         | The key under `documents:` in `app.yaml` |
 | `rela.document.entry_id`   | The address of the entity being rendered: its ID, or `ID@face` for a type that declares faces; **`nil` for a standalone document** |
 
 A script shared between both document kinds should branch on `entry_id`
@@ -11186,7 +11186,7 @@ covered in the **User defaults** section earlier in this guide.
 
 ### Config hot-reload
 
-Editing `data-entry.yaml` to change a document's `script:` or `command:`
+Editing `app.yaml` to change a document's `script:` or `command:`
 takes effect on the next request; open document panels pick up the new
 renderer on their next reload. A reload that fails its checks, for example
 because the new `script:` does not exist, keeps the previous config. See
@@ -11653,7 +11653,7 @@ default_world: published
 
 A handbook should land readers in the world holding the published text.
 
-`default_world` in the `app:` block of `data-entry.yaml` is the older spelling
+`default_world` in the `app:` block of `app.yaml` is the older spelling
 and is deprecated. It must name the schema's default world. Any other value
 fails the load. It does not replace the schema key, which a schema with more
 than one world must set: move the value to `schema.yaml` and remove it here.
@@ -12148,7 +12148,7 @@ app. It edits three files:
 
 - the **data model** in `schema.yaml`: entity types, properties, choice lists,
   relations, query scopes, rules and comments;
-- the **screens** in `data-entry.yaml`: navigation, forms, lists, boards,
+- the **screens** in `app.yaml`: navigation, forms, lists, boards,
   detail views, calendars, timelines and the dashboard;
 - the **automations** in `flows.yaml`: its [triggers](flows.md#triggers),
   which act when a record is created or changes.
@@ -12205,8 +12205,8 @@ The server refuses to start with `--config-editing` in these cases:
 - The project has no `acl.yaml`. Without one, every principal holds every
   permission.
 - It has no identity source. Set the `-jwt-*` flags, `--principal-header`, or
-  `$RELA_DATAENTRY_USER`.
-- Its only identity source is `$RELA_DATAENTRY_USER` and it binds beyond
+  `$RELA_DEV_USER`.
+- Its only identity source is `$RELA_DEV_USER` and it binds beyond
   loopback. That variable verifies nobody: every caller acts as that user.
 - It is the PostgreSQL build. Several nodes share one database there, and a
   save on one would change the schema under the others. The filesystem,
@@ -12247,7 +12247,7 @@ Locked in `schema.yaml`:
 - sections the Configure space does not cover yet, such as `copies`, `worlds`,
   faces and computed properties.
 
-Locked in `data-entry.yaml`:
+Locked in `app.yaml`:
 
 - `permission:` on navigation entries, spaces and dashboard cards;
 - actions, and `export_render` on a list or a detail view;
@@ -12303,15 +12303,15 @@ own access, and refuses one that:
 
 Removing or changing an automation that writes what `acl.yaml` decides
 access by is refused too. A schema change is refused when it makes an
-existing automation break one of these rules, and so is a `data-entry.yaml`
+existing automation break one of these rules, and so is a `app.yaml`
 change that adds a field to a flow step's form. Edit such an automation in
 `flows.yaml` directly.
 
-A `data-entry.yaml` change is checked this way only when it changes the
+A `app.yaml` change is checked this way only when it changes the
 fields of a flow step's form. It is also refused when it adds to a step's
 form a property the flow's `outside_edits:` locks in that step's state, or
 when it leaves a step's form unusable. Make such a change in
-`data-entry.yaml` directly.
+`app.yaml` directly.
 
 You may remove a whole item, such as a property or a form. The
 exception is an item that holds a setting that restricts access or uploads:

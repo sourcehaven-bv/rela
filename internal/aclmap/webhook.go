@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
 
-// WebhookMapping is what one declarative webhook's data-entry.yaml mapping
+// WebhookMapping is what one declarative webhook's app.yaml mapping
 // touches, in the terms the ACL decides on. The caller derives it from the
 // config, so the engine keeps no data-entry dependency.
 type WebhookMapping struct {
@@ -78,7 +78,7 @@ func (c *WebhookCheck) OK() bool {
 // mapping, when non-nil, adds a [WebhookCheck]. It is computed over the full
 // verb set and the mapping's own types, whatever verbFilter and typeFilter
 // narrow the rest of the report to. The engine does not check that hookID is
-// configured; the caller owns data-entry.yaml.
+// configured; the caller owns app.yaml.
 func (e *Engine) MapWebhook(
 	ctx context.Context, hookID string, mapping *WebhookMapping, verbFilter acl.Verb, typeFilter string,
 	entityTypes []string, extras Extras,

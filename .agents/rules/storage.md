@@ -126,7 +126,7 @@ Rules when touching storage backends:
   `rela_derived_list__*` and derive those indexes from validated static
   dashboard/next-action/list shapes (`appbuild.staticIndexSpecs`, shared by
   both). Never
-  reconcile a partial set after a `data-entry.yaml` read/parse/validation
+  reconcile a partial set after a `app.yaml` read/parse/validation
   failure: an absent desired object means DROP, so partial input is destructive.
   Runtime/ad-hoc queries never issue DDL. Pushdown and index inference must use
   the same `internal/queryplan` eligibility decision, and an EXPLAIN test must

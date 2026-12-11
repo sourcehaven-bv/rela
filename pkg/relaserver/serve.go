@@ -206,7 +206,7 @@ func writeFrozen(w http.ResponseWriter) {
 		`"detail":"The configuration is being saved. Try again in a few seconds."}`)
 }
 
-// pause holds g still for a Configure save: it stops reloading data-entry.yaml,
+// pause holds g still for a Configure save: it stops reloading app.yaml,
 // refuses new record writes, waits for running ones, and stops g's scheduler
 // so no task writes while records migrate. resume undoes all of it.
 func (s *server) pause(ctx context.Context, g *generation) (resume func(), err error) {

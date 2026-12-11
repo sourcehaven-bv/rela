@@ -24,7 +24,7 @@ import (
 )
 
 // ConfigFile is the conventional filename for data-entry configuration within a rela project.
-const ConfigFile = "data-entry.yaml"
+const ConfigFile = "app.yaml"
 
 // UserPaletteKey is the state-store key of the palette saved on the Settings
 // page, layered over the `palette:` of [ConfigFile] (see [ResolvePalette]).
@@ -101,7 +101,7 @@ func (d Direction) IsIncoming() bool {
 //
 // The plimsoll directive is a documented format-mirror exception, not a
 // ratchet target: each exported field IS one top-level key of
-// data-entry.yaml, so the count tracks the config format's documented
+// app.yaml, so the count tracks the config format's documented
 // sections (a new view kind legitimately adds one) rather than god-object
 // accretion. Splitting it would churn the YAML shape for no design gain —
 // a breaking change to every project's config file, made to satisfy a lint.
@@ -925,7 +925,7 @@ func editDistance(a, b string) int {
 
 // validateSpan reports a config error for an out-of-range span.
 //
-// Deliberately loud rather than clamped: this codebase validates data-entry.yaml
+// Deliberately loud rather than clamped: this codebase validates app.yaml
 // strictly at load (ValidateConfig even suggests corrections for typo'd keys),
 // so silently rendering `span: 13` as full width would leave an author with a
 // layout that ignores what they wrote and no diagnostic to grep for. The
@@ -992,7 +992,7 @@ type RelationProperty struct {
 // happen to set it get a header region without a rewrite.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a list in data-entry.yaml.
+// [Config]: each exported field is one key of a list in app.yaml.
 //
 //plimsoll:max-fields=24
 type List struct {
@@ -1299,7 +1299,7 @@ func (c *Config) HasPropertyFilterControl(entityType, property string) bool {
 // present in configs, and a Kanban has no such legacy field to accommodate.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a kanban in data-entry.yaml.
+// [Config]: each exported field is one key of a kanban in app.yaml.
 // `cell_colors` (TKT-83S9G0Z) is the most recent.
 //
 //plimsoll:max-fields=23
@@ -1817,7 +1817,7 @@ func (f KanbanCardField) DisplayLabel() string {
 //
 // The plimsoll directive is the format-mirror exception documented on
 // [Config]: each exported field is one key of a navigation entry in
-// data-entry.yaml, so a new entry kind raises the pin by one.
+// app.yaml, so a new entry kind raises the pin by one.
 //
 //plimsoll:max-fields=24
 type NavigationEntry struct {
@@ -2276,7 +2276,7 @@ type DashboardConfig struct {
 // set.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a card in data-entry.yaml.
+// [Config]: each exported field is one key of a card in app.yaml.
 //
 //plimsoll:max-fields=25
 type DashboardCard struct {

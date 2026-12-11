@@ -44,14 +44,14 @@ const testNoSettings = base.extend({
 
 const testBuiltins = testNoSettings.extend({
   testProject: async ({ testProject }, use) => {
-    fs.appendFileSync(path.join(testProject, 'data-entry.yaml'), BUILTINS_YAML);
+    fs.appendFileSync(path.join(testProject, 'app.yaml'), BUILTINS_YAML);
     await use(testProject);
   },
 });
 
 const testAbout = base.extend({
   testProject: async ({ testProject }, use) => {
-    fs.appendFileSync(path.join(testProject, 'data-entry.yaml'), ABOUT_YAML);
+    fs.appendFileSync(path.join(testProject, 'app.yaml'), ABOUT_YAML);
     await use(testProject);
   },
 });

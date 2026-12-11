@@ -29,7 +29,7 @@ import (
 // baseline lifted out and reported once. This is the O(P·E) case — see the
 // cost note in internal/aclmap.
 //
-// With `--webhook <id>`, it maps a data-entry.yaml webhook as its deliveries
+// With `--webhook <id>`, it maps a app.yaml webhook as its deliveries
 // run, with the `webhook` client ceiling applied, and checks that the hook's
 // mapping is possible. `--expect <file>` turns a single-principal map into a
 // CI check: it diffs the access against the file and exits 1 on any
@@ -51,7 +51,7 @@ type ACLMapCmd struct {
 	Type      string `help:"Restrict to one entity type. Omit for all declared types." default:""`
 	As        string `help:"Map as a CLIENT of this principal_type (e.g. app, pat, service), applying the matching client_baselines ceiling. Requires --principal." default:""`
 	Scope     string `help:"Space- or comma-separated scopes the client presents, re-opening capability the baseline closed. Requires --as." default:""`
-	Webhook   string `help:"Map a declarative webhook (a key under webhooks: in data-entry.yaml) as its deliveries run: principal system:webhook:<id> with principal_type webhook. Adds permissions, relation writes and a check of what the hook's mapping needs." default:""`
+	Webhook   string `help:"Map a declarative webhook (a key under webhooks: in app.yaml) as its deliveries run: principal system:webhook:<id> with principal_type webhook. Adds permissions, relation writes and a check of what the hook's mapping needs." default:""`
 	Expect    string `help:"Compare the access with this expectations YAML file (verbs per type, named permissions, relation writes; not rename or fields). Prints the differences and exits 1 when there are any. Requires --principal or --webhook." default:""`
 }
 
@@ -246,7 +246,7 @@ type mapReport struct {
 	Expectation *aclmap.ExpectationResult `json:"expectation,omitempty"`
 }
 
-// loadWebhookMapping looks the hook up in data-entry.yaml and returns what
+// loadWebhookMapping looks the hook up in app.yaml and returns what
 // its mapping touches. An unknown id is an error: mapping a hook that does
 // not exist would report on a principal no delivery runs as.
 func loadWebhookMapping(ctx context.Context, svc *readServices, hookID string) (*aclmap.WebhookMapping, error) {

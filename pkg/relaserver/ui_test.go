@@ -36,7 +36,7 @@ func uiServer(t *testing.T, opts ...Option) *server {
 	schema := "entities:\n  note:\n    id_type: sequential\n    id_prefix: N\n    label: Note\n" +
 		"    properties:\n      title: {type: string}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.yaml"), []byte(schema), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "data-entry.yaml"), []byte("app:\n  name: T\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yaml"), []byte("app:\n  name: T\n"), 0o600))
 	ui, err := newUIOptions(opts)
 	require.NoError(t, err)
 	f := &serverFlags{projectDir: dir, bind: "127.0.0.1", port: "8080", jwtHeader: "X-Auth-Assertion", ui: ui}
