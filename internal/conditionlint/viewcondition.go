@@ -98,6 +98,13 @@ func CompileViewConditions(
 	programs = make(map[ViewConditionKey]*predicate.Program)
 
 	for id, v := range cfg.Lists {
+		if v.IsMultiType() {
+			for _, t := range v.EntityTypes {
+				key := ViewConditionKey{ViewConditionList, dataentryconfig.ListConditionID(id, t)}
+				compileListCondition(ev, meta, key, t, v.Condition, programs, &problems)
+			}
+			continue
+		}
 		key := ViewConditionKey{ViewConditionList, id}
 		compileListCondition(ev, meta, key, v.EntityType, v.Condition, programs, &problems)
 	}
@@ -116,6 +123,9 @@ func CompileViewConditions(
 		compileOne(ev, meta, key, key.String(), v.EntityType, v.Condition, programs, &problems)
 	}
 	for _, ns := range dataentryconfig.NavStatusEntries(cfg) {
+		if cfg.IsMultiTypeList(ns.List) {
+			continue
+		}
 		entityType := cfg.Lists[ns.List].EntityType
 		for i, rule := range ns.Entry.Status {
 			key := ViewConditionKey{ViewConditionNavStatus, dataentryconfig.NavStatusConditionID(ns.Key, i)}
@@ -370,7 +380,11 @@ func ViewConditionMatchers(
 func entityTypeFor(cfg *dataentryconfig.Config, key ViewConditionKey) string {
 	switch key.Kind {
 	case ViewConditionList:
-		return cfg.Lists[key.ID].EntityType
+		if l, ok := cfg.Lists[key.ID]; ok {
+			return l.EntityType
+		}
+		_, et, _ := dataentryconfig.SplitListConditionID(key.ID)
+		return et
 	case ViewConditionKanban:
 		return cfg.Kanbans[key.ID].EntityType
 	case ViewConditionListGroup:
@@ -525,6 +539,9 @@ func assignExprProblems(cfg *dataentryconfig.Config, meta *metamodel.Metamodel) 
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
 		l := cfg.Lists[id]
+		if l.IsMultiType() {
+			continue
+		}
 		check(fmt.Sprintf("list %q: assign", id), l.EntityType, l.Assign)
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Pages)) {

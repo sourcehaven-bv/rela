@@ -51,7 +51,7 @@ func validateGrids(cfg *Config, meta *metamodel.Metamodel) []string {
 		}
 		if l, ok := cfg.Lists[g.Owners]; !ok {
 			bad("owners names unknown list %q", g.Owners)
-		} else if l.EntityType != d.Owner {
+		} else if !l.IsMultiType() && l.EntityType != d.Owner {
 			bad("owners list %q lists %s, but %s rows belong to %s", g.Owners, l.EntityType, g.Records, d.Owner)
 		}
 		if g.RowField != "" {

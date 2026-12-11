@@ -544,7 +544,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	// consumer of cfg sees only concrete types.
 	expandAbstractTypes(cfg, meta)
 
-	errs := make([]string, 0)
+	errs := normalizeListTypes(cfg, meta)
 
 	// Phase 1: Structural validation (unknown keys)
 	errs = append(errs, checkUnknownKeys(data)...)
@@ -588,6 +588,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, listButtonsUnknownKeys(data)...)
 	errs = append(errs, validateChannelsShape(data, cfg)...)
 	errs = append(errs, validateCrossReferences(cfg)...)
+	errs = append(errs, multiTypeListRefErrors(cfg)...)
 
 	if len(errs) > 0 {
 		errs = explainAbstractTypes(errs, meta)
@@ -1295,6 +1296,10 @@ func validateLists(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 
 	for listID, list := range cfg.Lists {
+		if list.IsMultiType() {
+			errs = append(errs, validateMultiTypeList(listID, list, cfg, meta)...)
+			continue
+		}
 		entDef, ok := meta.GetEntityDef(list.EntityType)
 		if !ok {
 			errs = append(errs, fmt.Sprintf("list %q: unknown entity type %q", listID, list.EntityType))
@@ -2748,6 +2753,7 @@ func validateEntityDashboard(cfg *Config, meta *metamodel.Metamodel, prefix stri
 			errs = append(errs, at+": scope: root is not allowed on a card (a card needs a relation)")
 		case sc.Relation == "":
 			errs = append(errs, at+": scope.relation is required")
+		case cfg.IsMultiTypeList(card.List):
 		default:
 			rowType := cfg.Lists[card.List].EntityType
 			errs = append(errs, checkAnchorRelation(meta, at, anchorType, rowType, *sc)...)
@@ -2952,6 +2958,9 @@ func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 
 	// Validate list action references
 	for listID, list := range cfg.Lists {
+		if list.IsMultiType() {
+			continue
+		}
 		seenKeys := map[string]string{} // key → action ID
 		entDef, hasEntDef := meta.GetEntityDef(list.EntityType)
 
@@ -2994,6 +3003,9 @@ func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 	}
 
 	for listID, list := range cfg.Lists {
+		if list.IsMultiType() {
+			continue
+		}
 		errs = append(errs, validateToolbarActions(listID, list, cfg)...)
 	}
 
@@ -3819,6 +3831,9 @@ func validateQueryScopes(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
 		list := cfg.Lists[id]
+		if list.IsMultiType() {
+			continue
+		}
 		errs = append(errs, checkQueryScopeRef(meta, "list", id, list.EntityType, list.QueryScope)...)
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Kanbans)) {

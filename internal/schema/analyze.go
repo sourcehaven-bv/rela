@@ -208,7 +208,7 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 
 	// Lists
 	for name, list := range cfg.Lists {
-		if list.EntityType == entityType {
+		if slices.Contains(list.RowTypes(), entityType) {
 			refs = append(refs, Reference{
 				File:    "data-entry.yaml",
 				Section: "lists." + name,

@@ -986,7 +986,10 @@ type RelationProperty struct {
 //
 //plimsoll:max-fields=25
 type List struct {
-	EntityType  string `yaml:"entity_type" json:"entity"`
+	EntityType string `yaml:"entity_type" json:"entity"`
+	// ListTypes holds the keys of a list whose rows have several entity
+	// types. See [ListTypes].
+	ListTypes   `yaml:",inline"`
 	Title       string `yaml:"title" json:"title"`
 	Header      string `yaml:"header" json:"header,omitempty"`
 	Footer      string `yaml:"footer" json:"footer,omitempty"`
@@ -1226,9 +1229,11 @@ func (c *Config) filterControlSources() []filterControlSource {
 	sources := make([]filterControlSource, 0, len(c.Lists)+len(c.Kanbans))
 	for _, id := range sortedListIDs(c) {
 		list := c.Lists[id]
-		sources = append(sources, filterControlSource{
-			Kind: "list", ID: id, EntityType: list.EntityType, Controls: list.FilterControls,
-		})
+		for _, t := range list.RowTypes() {
+			sources = append(sources, filterControlSource{
+				Kind: "list", ID: id, EntityType: t, Controls: list.FilterControls,
+			})
+		}
 	}
 	kanbanIDs := make([]string, 0, len(c.Kanbans))
 	for id := range c.Kanbans {

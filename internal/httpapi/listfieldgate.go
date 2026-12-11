@@ -425,7 +425,9 @@ func configuredFieldUses(cfg *Config, meta *metamodel.Metamodel) []configuredFie
 	for listID, list := range cfg.Lists {
 		surface := fmt.Sprintf("list %q", listID)
 		for _, property := range configuredListProperties(list) {
-			add(surface, list.EntityType, property)
+			for _, t := range list.RowTypes() {
+				add(surface, t, property)
+			}
 		}
 	}
 	for kanbanID, kanban := range cfg.Kanbans {
