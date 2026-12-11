@@ -173,8 +173,8 @@ func listRowsID(path string) (string, bool) {
 	if !ok {
 		return "", false
 	}
-	id, tail, ok := strings.Cut(rest, "/")
-	if !ok || tail != "rows" || id == "" {
+	id, ok := strings.CutSuffix(rest, "/rows")
+	if !ok || id == "" || strings.Contains(id, "/") {
 		return "", false
 	}
 	return id, true
