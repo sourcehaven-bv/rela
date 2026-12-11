@@ -4,7 +4,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // The overlay script must carry operator text as a JSON literal so a hostile
@@ -13,7 +13,7 @@ import (
 func TestAnnotateScript_InjectionSafe(t *testing.T) {
 	t.Parallel()
 	hostile := "\"; document.title='pwned'; //</script> x"
-	script, err := annotateScript([]docs.Annotation{{At: "status", Text: hostile}})
+	script, err := annotateScript([]doccapture.Annotation{{At: "status", Text: hostile}})
 	if err != nil {
 		t.Fatalf("annotateScript: %v", err)
 	}
@@ -62,25 +62,25 @@ func TestFormURL(t *testing.T) {
 	t.Parallel()
 	base := "http://127.0.0.1:9999"
 	cases := []struct {
-		spec docs.CaptureSpec
+		spec doccapture.Shot
 		want string
 	}{
-		{docs.CaptureSpec{View: "form", Type: "ticket", Entity: "T-1"}, base + "/form/edit_ticket/T-1"},
-		{docs.CaptureSpec{View: "form", Type: "ticket", Entity: "T-1", Form: "custom"}, base + "/form/custom/T-1"},
+		{doccapture.Shot{View: "form", Type: "ticket", Entity: "T-1"}, base + "/form/edit_ticket/T-1"},
+		{doccapture.Shot{View: "form", Type: "ticket", Entity: "T-1", Form: "custom"}, base + "/form/custom/T-1"},
 		// Every screen kind the SPA routes, so a manual can show a whole
 		// workflow rather than only edit forms.
-		{docs.CaptureSpec{View: "list", List: "policies"}, base + "/list/policies"},
-		{docs.CaptureSpec{View: "entity", Type: "policy", Entity: "POL-1"}, base + "/entity/policy/POL-1"},
-		{docs.CaptureSpec{View: "create", Type: "policy"}, base + "/form/new_policy"},
-		{docs.CaptureSpec{View: "create", Type: "policy", Form: "custom"}, base + "/form/custom"},
-		{docs.CaptureSpec{View: "search", Query: "access"}, base + "/search?q=access"},
+		{doccapture.Shot{View: "list", List: "policies"}, base + "/list/policies"},
+		{doccapture.Shot{View: "entity", Type: "policy", Entity: "POL-1"}, base + "/entity/policy/POL-1"},
+		{doccapture.Shot{View: "create", Type: "policy"}, base + "/form/new_policy"},
+		{doccapture.Shot{View: "create", Type: "policy", Form: "custom"}, base + "/form/custom"},
+		{doccapture.Shot{View: "search", Query: "access"}, base + "/search?q=access"},
 		// The world rides as ?world=, the same parameter a browser carries —
 		// so the figure is the page a reader would actually see.
-		{docs.CaptureSpec{View: "list", List: "policies", World: "published"},
+		{doccapture.Shot{View: "list", List: "policies", World: "published"},
 			base + "/list/policies?world=published"},
-		{docs.CaptureSpec{View: "entity", Type: "policy", Entity: "POL-1", World: "editorial"},
+		{doccapture.Shot{View: "entity", Type: "policy", Entity: "POL-1", World: "editorial"},
 			base + "/entity/policy/POL-1?world=editorial"},
-		{docs.CaptureSpec{View: "search", Query: "access", World: "published"},
+		{doccapture.Shot{View: "search", Query: "access", World: "published"},
 			base + "/search?q=access&world=published"},
 	}
 	for _, c := range cases {

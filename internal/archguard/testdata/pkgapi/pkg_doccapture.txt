@@ -1,0 +1,9 @@
+package github.com/Sourcehaven-BV/rela/pkg/doccapture
+
+type github.com/Sourcehaven-BV/rela/pkg/doccapture.Annotation struct{At string; Text string; Side string; Kind string}
+const github.com/Sourcehaven-BV/rela/pkg/doccapture.AnnotationArrow untyped string
+const github.com/Sourcehaven-BV/rela/pkg/doccapture.AnnotationBox untyped string
+type github.com/Sourcehaven-BV/rela/pkg/doccapture.Capturer interface{Capture(ctx context.Context, baseURL string, s github.com/Sourcehaven-BV/rela/pkg/doccapture.Shot) (string, error); Close() error; Inspect(ctx context.Context, baseURL string, s github.com/Sourcehaven-BV/rela/pkg/doccapture.Shot, region string) ([]string, error)}
+func github.com/Sourcehaven-BV/rela/pkg/doccapture.RegionNames() []string
+const github.com/Sourcehaven-BV/rela/pkg/doccapture.RoleHeader untyped string
+type github.com/Sourcehaven-BV/rela/pkg/doccapture.Shot struct{View string; Type string; Entity string; Form string; List string; Query string; World string; As string; Clip string; Pad int; Arrows []github.com/Sourcehaven-BV/rela/pkg/doccapture.Annotation; AwaitVersions int; OutPath string}

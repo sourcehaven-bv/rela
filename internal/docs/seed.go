@@ -180,7 +180,7 @@ func (s *seedBindings) mintID(typ string, props map[string]any) string {
 // edge, and the doc runtime's own store is a throwaway memstore with no write
 // machinery behind it).
 //
-// The wiring site supplies it: docscapture passes its temp project's manager,
+// The wiring site supplies it: docssite passes its temp project's manager,
 // and the in-memory phase-2 replay passes nil.
 //
 // Nil: accepted — ApplySeed then applies an `edit` as a raw store write. That

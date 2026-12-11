@@ -17,20 +17,20 @@ import (
 // indistinguishable from a passing one.
 //
 // Like [Capturer] it is consumer-side (defined here, implemented in
-// internal/docscapture, injected by the CLI), so the core docs package never
+// internal/docssite, injected by the CLI), so the core docs package never
 // imports a browser.
 type PageInspector interface {
 	// Inspect navigates to the page described by spec — the same standing-up
 	// and readiness gate a capture uses — and returns the trimmed,
-	// whitespace-collapsed text of every element matching selector, in document
-	// order. An empty result means the selector matched nothing; that is a
+	// whitespace-collapsed text of every element of region, in document
+	// order. An empty result means the region matched nothing; that is a
 	// normal return, and the CALLER decides it is a failure (see
 	// checkRegionText), because only the caller knows whether emptiness was the
 	// claim.
 	//
-	// selector is supplied from the docs package's own closed region table
-	// ([regions]) and never from a manual.
-	Inspect(ctx context.Context, spec CaptureSpec, selector string) ([]string, error)
+	// region is a name from [doccapture.RegionNames], checked by lookupRegion;
+	// the UI's capturer maps it to markup.
+	Inspect(ctx context.Context, spec CaptureSpec, region string) ([]string, error)
 }
 
 // requireViewArgs enforces the per-view argument rules shared by screenshot{}

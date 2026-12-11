@@ -1042,6 +1042,9 @@ jobs:
           forbid 'chromedp/chromedp' ./cmd/rela-server
           forbid 'chromedp/chromedp' -tags postgres ./cmd/rela
           forbid 'chromedp/chromedp' -tags postgres ./cmd/rela-server
+          echo "the rela-docs program takes its browser as an option, so it links none:"
+          forbid 'chromedp/chromedp' ./pkg/reladocs
+          forbid 'chromedp/chromedp' -tags postgres ./pkg/reladocs
           echo "both rela-docs builds link it: screenshot{} is supported on either backend,"
           echo "and history figures REQUIRE postgres (versioning is a pg-only capability)."
           # POSITIVE assertions use grep WITHOUT -q: `grep -q` exits on the first
@@ -1365,7 +1368,7 @@ jobs:
           go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
             ./internal/cli/
           go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
-          go test -race -tags postgres ./internal/docscli/
+          go test -race -tags postgres ./internal/docscli/ ./internal/docssite/
           # Tenant isolation over one shared base (TKT-TNT9RS, TKT-5L5O0MZ).
           go test -race -tags postgres ./internal/tenant/
           # Write concurrency without a process-wide lock (TKT-WE0S2K): the

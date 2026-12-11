@@ -1,4 +1,4 @@
-package docscapture
+package docssite
 
 import (
 	"context"
@@ -46,14 +46,13 @@ func NewAPIClient(shared *SharedProject) *APIClient {
 // Do issues one request, standing the server up on first use.
 //
 // An HTTP error status is a normal return, not an error: asserting a 403 or a
-// 404 is the point of the verb. Only a transport-level failure errors.
+// 404 is the point of the verb. Only a transport-level failure errors. A
+// closed client refuses, so a late call cannot stand up and leak a new
+// project. api{} needs no UI, so it runs without a built frontend.
 func (c *APIClient) Do(ctx context.Context, req docs.APIRequest) (docs.APIResponse, error) {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 
-	// Without this a request after Close silently stands up a WHOLE NEW temp
-	// project, so the caller gets an answer from a server it believes it tore
-	// down — and the fresh project leaks.
 	if c.closed {
 		return docs.APIResponse{}, errors.New("api{}: client is closed")
 	}
@@ -61,8 +60,6 @@ func (c *APIClient) Do(ctx context.Context, req docs.APIRequest) (docs.APIRespon
 	if c.shared == nil {
 		return docs.APIResponse{}, errors.New("api{}: no shared project wired")
 	}
-	// No SPA needed: api{} talks to the data-entry router directly, so a manual
-	// with only api{} assertions runs with no built frontend.
 	p, err := c.shared.acquire(ctx, req.ProjectDir, req.Seed, false)
 	if err != nil {
 		return docs.APIResponse{}, fmt.Errorf("api{}: %w", err)
@@ -89,9 +86,6 @@ func (c *APIClient) Do(ctx context.Context, req docs.APIRequest) (docs.APIRespon
 	if req.Body != "" {
 		httpReq.Header.Set("Content-Type", "application/json")
 	}
-	// The role header is what the temp server's principal resolver maps to a
-	// principal assigned that role in acl.yaml — the same mechanism screenshot{}
-	// uses for `as=`.
 	if req.As != "" {
 		httpReq.Header.Set(roleHeader, req.As)
 	}

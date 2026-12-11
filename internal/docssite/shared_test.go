@@ -1,9 +1,14 @@
-package docscapture
+package docssite
 
 import (
 	"context"
+	"errors"
+	"net/http"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 )
@@ -26,7 +31,7 @@ func seedTicket(id, title string) docs.SeedOp {
 // the result in prose, never photograph it.
 func TestSharedProject_WriteIsVisibleToALaterReader(t *testing.T) {
 	dir := protoDir(t)
-	shared := NewSharedProject(dir)
+	shared := NewSharedProject(dir, nil)
 	defer func() { _ = shared.Close() }()
 
 	writer := NewAPIClient(shared)
@@ -81,7 +86,7 @@ func TestSharedProject_WriteIsVisibleToALaterReader(t *testing.T) {
 // stores diverging on the first write.
 func TestSharedProject_BothConsumersGetOneProject(t *testing.T) {
 	dir := protoDir(t)
-	shared := NewSharedProject(dir)
+	shared := NewSharedProject(dir, nil)
 	defer func() { _ = shared.Close() }()
 
 	ctx := context.Background()
@@ -108,9 +113,9 @@ func TestSharedProject_DocumentsAreIsolated(t *testing.T) {
 	dir := protoDir(t)
 	ctx := context.Background()
 
-	docA := NewSharedProject(dir)
+	docA := NewSharedProject(dir, nil)
 	defer func() { _ = docA.Close() }()
-	docB := NewSharedProject(dir)
+	docB := NewSharedProject(dir, nil)
 	defer func() { _ = docB.Close() }()
 
 	clientA := NewAPIClient(docA)
@@ -144,7 +149,7 @@ func TestSharedProject_DocumentsAreIsolated(t *testing.T) {
 // clobbered by re-application of the fixture.
 func TestSharedProject_SeedAppliesOnceAndAccumulates(t *testing.T) {
 	dir := protoDir(t)
-	shared := NewSharedProject(dir)
+	shared := NewSharedProject(dir, nil)
 	defer func() { _ = shared.Close() }()
 	ctx := context.Background()
 
@@ -176,7 +181,7 @@ func TestSharedProject_SeedAppliesOnceAndAccumulates(t *testing.T) {
 // teardown on a FAILED build cannot be undone by a straggling island.
 func TestSharedProject_CloseIsIdempotentAndRefusesLaterUse(t *testing.T) {
 	dir := protoDir(t)
-	shared := NewSharedProject(dir)
+	shared := NewSharedProject(dir, nil)
 	ctx := context.Background()
 
 	if _, err := shared.acquire(ctx, dir, nil, false); err != nil {
@@ -190,5 +195,61 @@ func TestSharedProject_CloseIsIdempotentAndRefusesLaterUse(t *testing.T) {
 	}
 	if _, err := shared.acquire(ctx, dir, nil, false); err == nil {
 		t.Error("acquire after Close must fail — otherwise it silently stands up a leaked project")
+	}
+}
+
+type unusedBrowser struct{}
+
+func (unusedBrowser) Capture(context.Context, string, doccapture.Shot) (string, error) {
+	return "", errors.New("browser reached without a UI")
+}
+
+func (unusedBrowser) Inspect(context.Context, string, doccapture.Shot, string) ([]string, error) {
+	return nil, errors.New("browser reached without a UI")
+}
+
+func (unusedBrowser) Close() error { return nil }
+
+func TestCapturer_NoUIRefusesScreenshot(t *testing.T) {
+	shared := NewSharedProject(protoDir(t), nil)
+	defer shared.Close()
+	capr, err := NewCapturer(shared, unusedBrowser{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := capr.Capture(context.Background(), docs.CaptureSpec{View: "form", Type: "ticket"}); !errors.Is(err, errNoUI) {
+		t.Fatalf("Capture err = %v, want errNoUI", err)
+	}
+}
+
+func TestNewCapturer_RejectsNil(t *testing.T) {
+	if _, err := NewCapturer(nil, unusedBrowser{}); err == nil {
+		t.Error("NewCapturer accepted a nil SharedProject")
+	}
+	if _, err := NewCapturer(NewSharedProject("", nil), nil); err == nil {
+		t.Error("NewCapturer accepted a nil browser")
+	}
+}
+
+type stubUI struct{}
+
+func (stubUI) Mount(*http.ServeMux)           {}
+func (stubUI) MountAPI(*http.ServeMux)        {}
+func (stubUI) Root() http.Handler             { return http.NotFoundHandler() }
+func (stubUI) EditorBundle() (js, css []byte) { return nil, nil }
+
+func TestCapturer_UnknownRoleRefusedBeforeBrowser(t *testing.T) {
+	shared := NewSharedProject(protoDir(t), func(uihost.Host) uihost.UI { return stubUI{} })
+	defer shared.Close()
+	capr, err := NewCapturer(shared, unusedBrowser{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	spec := docs.CaptureSpec{View: "form", Type: "ticket", As: "vewer"}
+	if _, err := capr.Capture(context.Background(), spec); !errors.Is(err, errUnknownRole) {
+		t.Fatalf("Capture err = %v, want errUnknownRole", err)
+	}
+	if _, err := capr.Inspect(context.Background(), spec, "main"); !errors.Is(err, errUnknownRole) {
+		t.Fatalf("Inspect err = %v, want errUnknownRole", err)
 	}
 }

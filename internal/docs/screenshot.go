@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	lua "github.com/yuin/gopher-lua"
+
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // defaultCropPad is the padding (CSS px) added around a clipped region when the
@@ -18,7 +20,7 @@ const defaultCropPad = 24
 // seeded temp project, drives a headless browser to the requested view, and
 // writes a PNG. It is a consumer-side interface (defined here, in the consumer)
 // so the core docs package never imports the browser/data-entry machinery — the
-// concrete implementation (internal/docscapture) is injected by the CLI. A nil
+// concrete implementation (internal/docssite) is injected by the CLI. A nil
 // Capturer means screenshot{} fails loud.
 //
 // Capture returns the absolute path of the written PNG.
@@ -99,24 +101,24 @@ type CaptureSpec struct {
 	OutPath string
 }
 
-// Annotation kinds.
+// Annotation kinds; see [doccapture.AnnotationArrow].
 const (
-	// AnnotationArrow draws an arrow (with optional Text label) into the target.
-	AnnotationArrow = "arrow"
-	// AnnotationBox draws an outline box around the target.
-	AnnotationBox = "box"
+	AnnotationArrow = doccapture.AnnotationArrow
+	AnnotationBox   = doccapture.AnnotationBox
 )
 
-// Annotation is one mark drawn on the capture, anchored to a form field
-// (At="<property>" → #field-<property>) or an ARIA/control target
-// (At="@button:save" / "@role:..."). Kind selects the mark ("arrow" default,
-// "box"); Text rides an arrow. Kind is a string (not a bool) so new mark types
-// can be added without a breaking DTO change.
-type Annotation struct {
-	At   string
-	Text string
-	Side string // "left"|"right"|"top"|"bottom"; default right
-	Kind string // "arrow" (default) | "box"
+// Annotation is one mark drawn on a capture; see [doccapture.Annotation].
+type Annotation = doccapture.Annotation
+
+// Shot is the part of spec a browser needs: what to open and how to draw
+// it. The project directory and the seed stay with rela-docs.
+func (spec CaptureSpec) Shot() doccapture.Shot {
+	return doccapture.Shot{
+		View: spec.View, Type: spec.Type, Entity: spec.Entity, Form: spec.Form,
+		List: spec.List, Query: spec.Query, World: spec.World, As: spec.As,
+		Clip: spec.Clip, Pad: spec.Pad, Arrows: spec.Arrows,
+		AwaitVersions: spec.AwaitVersions, OutPath: spec.OutPath,
+	}
 }
 
 // Screenshots share the document's ONE temp project with api{} and page{}, and

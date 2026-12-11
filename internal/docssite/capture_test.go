@@ -1,4 +1,4 @@
-package docscapture
+package docssite
 
 import (
 	"bytes"
@@ -11,18 +11,22 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/internal/docscapture"
 )
 
-// requireBrowser skips the test when a browser or the built SPA is absent, so
-// the standard CI matrix stays green; the dedicated browser job runs them.
-func requireBrowser(t *testing.T) {
+// browserCaptureTimeout mirrors the browser capturer's per-capture timeout.
+const browserCaptureTimeout = 30 * time.Second
+
+// newBrowserCapturer joins a fresh document project, with the web UI
+// mounted, to a headless browser. It skips when Chrome or the built SPA is
+// absent, so the standard CI matrix stays green; the browser job runs these.
+func newBrowserCapturer(t *testing.T) (*Capturer, error) {
 	t.Helper()
-	if _, ok := hasChrome(); !ok {
-		t.Skip("no Chrome/Chromium browser available")
+	browser, err := docscapture.New()
+	if err != nil {
+		t.Skipf("no browser capture: %v", err)
 	}
-	if err := dataentry.CheckEmbeddedSPA(); err != nil {
-		t.Skip("data-entry SPA not built (run just build-frontend)")
-	}
+	return NewCapturer(NewSharedProject("", dataentry.Builder()), browser)
 }
 
 // protoDir is the in-tree prototype project used as the capture corpus.
@@ -42,8 +46,7 @@ func protoDir(t *testing.T) string {
 
 // A seeded ticket's edit form captures to a valid PNG.
 func TestCapture_Form(t *testing.T) {
-	requireBrowser(t)
-	capr, err := New(NewSharedProject(""))
+	capr, err := newBrowserCapturer(t)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -71,8 +74,7 @@ func TestCapture_Form(t *testing.T) {
 
 // An arrow annotation anchored to a real field succeeds; an unknown field fails.
 func TestCapture_AnnotationAndFailLoud(t *testing.T) {
-	requireBrowser(t)
-	capr, err := New(NewSharedProject(""))
+	capr, err := newBrowserCapturer(t)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -111,8 +113,7 @@ func TestCapture_AnnotationAndFailLoud(t *testing.T) {
 // AFTER the first capture (the seed grows across islands) — the reused server
 // must pick up the new entity (regression for the seed-staleness bug).
 func TestCapture_SeedGrowsAcrossIslands(t *testing.T) {
-	requireBrowser(t)
-	capr, err := New(NewSharedProject(""))
+	capr, err := newBrowserCapturer(t)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -148,8 +149,7 @@ func TestCapture_SeedGrowsAcrossIslands(t *testing.T) {
 // renderability gate (form-state=error) — NOT capture a blank schema-only form
 // and NOT eat the capture timeout (DR-S4 / the fail-OPEN hole the spike hit).
 func TestCapture_UnrenderableEntity_FailsLoud(t *testing.T) {
-	requireBrowser(t)
-	capr, err := New(NewSharedProject(""))
+	capr, err := newBrowserCapturer(t)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}
@@ -168,7 +168,7 @@ func TestCapture_UnrenderableEntity_FailsLoud(t *testing.T) {
 		t.Errorf("error should name the load failure, got: %v", err)
 	}
 	// It must short-circuit, not run out the full per-capture timeout.
-	if elapsed := time.Since(start); elapsed > perCaptureTimeout-time.Second {
+	if elapsed := time.Since(start); elapsed > browserCaptureTimeout-time.Second {
 		t.Errorf("gate ate the timeout (%s) instead of short-circuiting", elapsed)
 	}
 }
@@ -177,8 +177,7 @@ func TestCapture_UnrenderableEntity_FailsLoud(t *testing.T) {
 // padding, and clip="focus" (the annotated region). clip="focus" with no arrows
 // fails loud.
 func TestCapture_Crop(t *testing.T) {
-	requireBrowser(t)
-	capr, err := New(NewSharedProject(""))
+	capr, err := newBrowserCapturer(t)
 	if err != nil {
 		t.Fatalf("New: %v", err)
 	}

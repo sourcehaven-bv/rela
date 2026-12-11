@@ -8,23 +8,16 @@ import (
 
 	"github.com/chromedp/chromedp"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
-
-// Capturer implements docs.PageInspector as an OPTIONAL capability alongside
-// docs.Capturer. Asserted at compile time here rather than left to the
-// type-assertion in page{}, because that assertion fails at BUILD time of a
-// manual — long after this file compiled — and its failure mode is a verb that
-// refuses for a reason no one can act on.
-var _ docs.PageInspector = (*Capturer)(nil)
 
 // perInspectTimeout bounds one navigate+render+read-back. Shorter than
 // perCaptureTimeout: there is no screenshot encoding or viewport refit, just a
 // load and a DOM read.
 const perInspectTimeout = 20 * time.Second
 
-// Inspect implements docs.PageInspector: it renders the page spec describes and
-// returns the visible text of every element matching selector.
+// Inspect renders the page spec describes and returns the visible text of
+// every element of region.
 //
 // # Why this rides the capture path rather than a second browser path
 //
@@ -35,9 +28,13 @@ const perInspectTimeout = 20 * time.Second
 // load". An assertion that skipped any of those would be asserting about a
 // different page than the figure beside it shows — the exact drift page{}
 // exists to prevent. So this is the same sequence, minus the pixels.
-func (c *Capturer) Inspect(ctx context.Context, spec docs.CaptureSpec, selector string) ([]string, error) {
-	if err := c.ensure(ctx, spec); err != nil {
+func (c *Capturer) Inspect(ctx context.Context, base string, spec doccapture.Shot, region string) ([]string, error) {
+	selector, err := selectorFor(region)
+	if err != nil {
 		return nil, err
+	}
+	if ensureErr := c.ensure(ctx); ensureErr != nil {
+		return nil, ensureErr
 	}
 
 	// Bind the deadline to the browser's chromedp context (its tab), not the
@@ -45,10 +42,7 @@ func (c *Capturer) Inspect(ctx context.Context, spec docs.CaptureSpec, selector 
 	cctx, cancel := context.WithTimeout(c.browser.ctx, perInspectTimeout)
 	defer cancel()
 
-	if err := c.proj.requireKnownRole(spec.As); err != nil {
-		return nil, err
-	}
-	url := captureURL(trimSlash(c.proj.server.URL), spec)
+	url := captureURL(trimSlash(base), spec)
 
 	steps := []chromedp.Action[chromedp.Void]{
 		// Same full-document teardown a capture does: one tab is reused for the
@@ -65,8 +59,8 @@ func (c *Capturer) Inspect(ctx context.Context, spec docs.CaptureSpec, selector 
 
 	//nolint:contextcheck // chromedp actions bind to the browser context (cctx), not the caller ctx
 	raw, err := chromedp.Run(cctx, func(ctx context.Context, t *chromedp.Target) (string, error) {
-		if _, err := chromedp.Steps(steps...)(ctx, t); err != nil {
-			return "", err
+		if _, stepErr := chromedp.Steps(steps...)(ctx, t); stepErr != nil {
+			return "", stepErr
 		}
 		return readRegionText(selector)(ctx, t)
 	})

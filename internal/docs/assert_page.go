@@ -104,7 +104,7 @@ func luaPage(dr *docRuntime, ls *lua.LState) int {
 		if rerr != nil {
 			return dr.luaFail(ls, "page: %v", rerr)
 		}
-		got, terr := inspector.Inspect(dr.ctx, spec, region.Selector)
+		got, terr := inspector.Inspect(dr.ctx, spec, region)
 		if terr != nil {
 			return dr.luaFail(ls, "page{view=%q, region=%q}: %v", spec.View, name, terr)
 		}

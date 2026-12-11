@@ -1,14 +1,18 @@
 package docscapture
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // retryableCapture decides whether a failed capture gets another attempt. Its
@@ -31,11 +35,6 @@ func TestRetryableCapture(t *testing.T) {
 		{
 			"a region over the height cap needs a tighter clip, not a retry",
 			fmt.Errorf("capture: %w", errRegionTooTall),
-			false,
-		},
-		{
-			"an unknown as= role is a typo in the manual",
-			fmt.Errorf("resolve: %w", errUnknownRole),
 			false,
 		},
 		{
@@ -67,7 +66,7 @@ func TestRetryableCapture(t *testing.T) {
 // path. A sentinel that stops matching once wrapped silently turns a
 // deterministic failure back into a retried one.
 func TestCaptureSentinelsSurviveWrapping(t *testing.T) {
-	for _, target := range []error{errPageLoadFailed, errRegionTooTall, errUnknownRole} {
+	for _, target := range []error{errPageLoadFailed, errRegionTooTall} {
 		wrapped := fmt.Errorf("capture: %w", fmt.Errorf("outer: %w", target))
 		if !errors.Is(wrapped, target) {
 			t.Errorf("errors.Is lost %v through two levels of wrapping", target)
@@ -139,7 +138,7 @@ func TestCapture_RetryPolicy(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			var got int
 			c := &Capturer{}
-			c.attempt = func(context.Context, docs.CaptureSpec) (string, error) {
+			c.attempt = func(context.Context, string, doccapture.Shot) (string, error) {
 				got++
 				if err := tc.fail(got); err != nil {
 					return "", err
@@ -147,7 +146,7 @@ func TestCapture_RetryPolicy(t *testing.T) {
 				return "out.png", nil
 			}
 
-			path, err := c.Capture(context.Background(), docs.CaptureSpec{})
+			path, err := c.Capture(context.Background(), "", doccapture.Shot{})
 			if got != tc.wantAttempts {
 				t.Errorf("ran %d attempts, want %d", got, tc.wantAttempts)
 			}
@@ -173,11 +172,11 @@ func TestCapture_ExhaustedReportsLastError(t *testing.T) {
 	withFastRetries(t)
 
 	sentinel := errors.New("could not dial ws://127.0.0.1:1/devtools/browser")
-	c := &Capturer{attempt: func(context.Context, docs.CaptureSpec) (string, error) {
+	c := &Capturer{attempt: func(context.Context, string, doccapture.Shot) (string, error) {
 		return "", sentinel
 	}}
 
-	_, err := c.Capture(context.Background(), docs.CaptureSpec{})
+	_, err := c.Capture(context.Background(), "", doccapture.Shot{})
 	if !errors.Is(err, sentinel) {
 		t.Errorf("err = %v, want it to wrap %v", err, sentinel)
 	}
@@ -195,14 +194,14 @@ func TestCapture_CancelledContextStopsRetrying(t *testing.T) {
 	cancel()
 
 	var got int
-	c := &Capturer{attempt: func(context.Context, docs.CaptureSpec) (string, error) {
+	c := &Capturer{attempt: func(context.Context, string, doccapture.Shot) (string, error) {
 		got++
 		return "", context.DeadlineExceeded
 	}}
 
 	done := make(chan struct{})
 	go func() {
-		_, _ = c.Capture(ctx, docs.CaptureSpec{})
+		_, _ = c.Capture(ctx, "", doccapture.Shot{})
 		close(done)
 	}()
 	select {
@@ -225,50 +224,56 @@ func TestCapture_CancelledContextStopsRetrying(t *testing.T) {
 // This forces one genuine transient failure by tearing the browser down
 // mid-flight, then asserts the capture still produces a PNG.
 func TestCapture_RetriesAgainstRealBrowser(t *testing.T) {
-	requireBrowser(t)
 	withFastRetries(t)
-
-	capr, err := New(NewSharedProject(""))
-	if err != nil {
-		t.Fatalf("New: %v", err)
+	if _, ok := hasChrome(); !ok {
+		t.Skip("no Chrome/Chromium browser available")
 	}
+	site := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", "text/html")
+		_, _ = w.Write([]byte(loadedPage))
+	}))
+	defer site.Close()
+
+	capr := &Capturer{}
 	defer capr.Close()
-
-	spec := docs.CaptureSpec{
-		ProjectDir: protoDir(t),
-		Seed: []docs.SeedOp{{
-			Kind: "create", Type: "ticket", ID: "TICKET-retry",
-			Properties: map[string]any{
-				"title": "Retried capture", "status": "in-progress",
-				"priority": "high", "reporter": "retry@example.com",
-			},
-		}},
-		View: "form", Type: "ticket", Entity: "TICKET-retry",
-		OutPath: filepath.Join(t.TempDir(), "retry.png"),
-	}
-
-	// Fail the first attempt the way a loaded runner does: run the real capture
-	// but kill the browser out from under it, so the error is a genuine
-	// chromedp failure rather than a synthetic one.
 	var attempts int
-	capr.attempt = func(ctx context.Context, s docs.CaptureSpec) (string, error) {
+	capr.attempt = func(ctx context.Context, base string, s doccapture.Shot) (string, error) {
 		attempts++
 		if attempts == 1 {
-			if ensureErr := capr.ensure(ctx, s); ensureErr != nil {
+			if ensureErr := capr.ensure(ctx); ensureErr != nil {
 				return "", ensureErr
 			}
-			capr.browser.close() // the tab dies mid-capture
-			return capr.captureOnce(ctx, s)
+			capr.browser.close()
 		}
-		return capr.captureOnce(ctx, s)
+		return capr.captureOnce(ctx, base, s)
 	}
 
-	png, err := capr.Capture(context.Background(), spec)
+	png, err := capr.Capture(context.Background(), site.URL, doccapture.Shot{
+		View: "form", Type: "ticket", Entity: "TICKET-retry",
+		OutPath: filepath.Join(t.TempDir(), "retry.png"),
+	})
 	if err != nil {
 		t.Fatalf("Capture did not recover from a transient browser failure: %v", err)
 	}
 	if attempts < 2 {
 		t.Fatalf("expected the first attempt to fail and retry, but ran %d attempt(s)", attempts)
 	}
-	assertPNG(t, png)
+	data, err := os.ReadFile(png)
+	if err != nil {
+		t.Fatalf("read png: %v", err)
+	}
+	if !bytes.HasPrefix(data, []byte("\x89PNG\r\n\x1a\n")) {
+		t.Errorf("not a PNG (bad magic)")
+	}
+}
+
+// loadedPage carries the load marker the renderability gate waits for.
+const loadedPage = `<!doctype html><html><body><main>` +
+	`<div data-testid="form-state-loaded">Retried capture</div></main></body></html>`
+
+func TestHasChrome(t *testing.T) {
+	t.Parallel()
+	if path, ok := hasChrome(); ok && path == "" {
+		t.Error("hasChrome reported found but no path")
+	}
 }
