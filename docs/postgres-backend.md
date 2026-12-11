@@ -258,13 +258,22 @@ the bucket and says why.
 
 Upgrade every server process before you set `RELA_S3_BUCKET`. A binary
 from before this feature reads an attachment in the bucket as an empty file.
+A binary from before schema version 55 cannot read attachments uploaded by
+a newer one, so with object storage on, replace every process with the new
+release before it serves traffic. Reads of new uploads fail on the old processes until they are gone, and an
+old process that stores a file another attachment already holds can still
+lose it to garbage collection, as before this version. Keep the overlap short.
 
 ### How the bytes are stored
 
-Each object is named after the SHA-256 of its bytes:
-`<prefix>/<scope id>/<schema>/sha256/<hash>`. The scope id is a random UUID
-that each schema gets when it is migrated. Equal files in one schema share
-one object, and each tenant schema has its own key space. Every upload
+Each object is named after the SHA-256 of its bytes and a random suffix
+chosen for each upload: `<prefix>/<scope id>/<schema>/sha256/<hash>.<gen>`.
+The scope id is a random UUID that each schema gets when it is migrated.
+Each tenant schema has its own key space. Every upload gets its own object,
+even when another attachment has the same bytes. A key is written once and
+never again, so a delete that reaches the bucket late cannot remove a file
+uploaded since. Objects
+written before schema version 55 have no suffix and keep their keys. Every upload
 sends the SHA-256 and the MD5 of its bytes, so the bucket refuses bytes
 damaged on the way. On every read rela checks the bytes against the hash
 the database recorded, and refuses to serve a file that does not match.
@@ -285,9 +294,10 @@ garbage collection for its own schema every `RELA_S3_GC_INTERVAL` (24 hours
 by default). Garbage collection leaves objects younger than
 `RELA_S3_GC_MIN_AGE` (one hour by default). So while a server runs, the
 bytes of a deleted attachment stay in the bucket for at most one interval
-plus the minimum age. A lock on each
-object is what keeps a new attachment's object from being deleted; the age
-only spares uploads in progress a second upload. Servers sharing a
+plus the minimum age. Before it
+uploads, a server records the new key in the database (or, inside a
+transaction, locks it), and garbage collection never deletes a key that is
+recorded, locked or named by an attachment. The age is an extra margin. Servers sharing a
 database may all run it; they do not get in each other's way.
 
 ### Moving bytes and collecting garbage
@@ -319,9 +329,8 @@ bucket is unset nothing collects them.
 
 `gc` runs the same collection as the servers do, at once. Use it after
 `migrate --to db`, or for a schema no server has open. It is safe to run
-while servers write: an upload and the collector take a lock on the same
-object, so the collector never deletes an object that a new attachment
-uses. It deletes up to 100 objects per request. An object that an upload
+while servers write: it never deletes an object that an upload in progress
+has recorded or locked, or that an attachment names. It deletes up to 100 objects per request. An object that an upload
 is using at that moment is skipped and reported, and the next run checks
 it again. Like the servers, `gc` leaves objects younger than
 `RELA_S3_GC_MIN_AGE`; `--min-age` sets another age for one run.

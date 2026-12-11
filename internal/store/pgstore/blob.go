@@ -2,9 +2,10 @@ package pgstore
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/hex"
 	"errors"
 	"fmt"
-	"io/fs"
 	"iter"
 	"regexp"
 	"strings"
@@ -21,23 +22,30 @@ import (
 // source of truth for which files exist, so deletes, renames and purges touch
 // rows only and leave objects to [BlobMaintenance.CollectGarbage].
 //
-// An object's key is content-addressed and scoped to the database and the
-// schema: "<scope id>/<schema>/sha256/<hex>". The scope id is a random UUID
+// An object's key is scoped to the database and the schema:
+// "<scope id>/<schema>/sha256/<hex>.<gen>". The scope id is a random UUID
 // each schema gets from migration 0054, so two databases that share a bucket
-// and prefix never list or collect each other's objects. Two rows in one
-// schema with the same bytes share one object; no object is shared across
-// schemas, so one tenant's garbage collection never reads another tenant's
-// rows.
+// and prefix never list or collect each other's objects. gen is random per
+// upload and stored in object_gen; rows from before migration 0055 have no
+// gen and a key without the suffix. Every upload has its own object, even
+// for bytes another row already holds.
 //
-// Writer and collector serialize per object on a transaction-level advisory
-// lock keyed by schema and hash: the writer holds it shared while it checks
-// the object exists and commits its row, the collector holds it exclusive
-// while it checks for rows and deletes. Whichever goes second sees the
-// other's work: the collector finds the row, or the writer finds the object
-// gone and uploads it again. The collector deletes before it commits, so
-// its transaction turns the server's idle and statement timeouts off; a
-// session killed during the delete request can still lose an object that a
-// writer commits at that moment.
+// A key is written once: every upload gets a new gen, and no writer ever
+// reuses a key. A late delete, after a timeout or a killed session, can
+// therefore remove only a key that no row names.
+//
+// A key is named by a row or by a reservation. A writer commits a
+// reservation, uploads with no transaction open, then deletes the
+// reservation and writes the row in one transaction. The collector deletes
+// a listed key only when neither names it; the reservation is committed
+// before the object exists, so the collector never lists a key without
+// seeing its name. Reservations older than reservationTTL are reaped.
+//
+// A writer inside a [Store.Tx] cannot commit a reservation. It takes a
+// transaction-level advisory lock keyed by schema and hash, shared, before
+// it uploads, and holds it until the outer commit. The collector takes the
+// same lock exclusive, without waiting, before it checks for names, and
+// skips a key whose lock is held.
 
 // BlobStore is the object storage pgstore writes attachment bytes to. Keys
 // are relative paths of letters, digits, '.', '_', '-' and '/'.
@@ -75,14 +83,15 @@ var ErrObjectIntegrity = errors.New("pgstore: attachment object does not match i
 // apart from writeAdvisoryLockKey and keyedLockClassKey.
 const blobAdvisoryLockKey int32 = 0x524c_424c
 
-// blobTxIOTimeout bounds the object storage calls made while a transaction
-// is open: the existence check and the rare re-upload after a collector won
-// the race. They run inside the transaction because the lock protocol needs
-// them there.
+// blobTxIOTimeout bounds each object storage call of a write, a read or a
+// delete batch. It must stay well below reservationTTL.
 const blobTxIOTimeout = 2 * time.Minute
 
 var (
-	sha256Hex     = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	sha256Hex    = regexp.MustCompile(`^[0-9a-f]{64}$`)
+	objectGenHex = regexp.MustCompile(`^[0-9a-f]{32}$`)
+	objectName   = regexp.MustCompile(`^[0-9a-f]{64}(\.[0-9a-f]{32})?$`) // sha256Hex, optionally "." objectGenHex
+
 	schemaKeySafe = regexp.MustCompile(`^[A-Za-z0-9_]+$`)
 	scopeIDSafe   = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$`)
 )
@@ -139,7 +148,36 @@ type objectScope struct {
 
 func (s objectScope) prefix() string { return s.id + "/" + s.schema + "/sha256/" }
 
-func (s objectScope) key(sum string) string { return s.prefix() + sum }
+// key returns the key of the object for sum and gen; an empty gen gives the
+// key of a row written before migration 0055.
+func (s objectScope) key(sum, gen string) string {
+	if gen == "" {
+		return s.prefix() + sum
+	}
+	return s.prefix() + sum + "." + gen
+}
+
+// newObjectGen returns a fresh random gen for an upload.
+func newObjectGen() string {
+	var b [16]byte
+	_, _ = rand.Read(b[:])
+	return hex.EncodeToString(b[:])
+}
+
+// rowObjectKey returns the key a row names, refusing a hash or gen that is
+// not in the form this package writes.
+func (s objectScope) rowObjectKey(sum string, gen *string) (string, error) {
+	if !sha256Hex.MatchString(sum) {
+		return "", fmt.Errorf("pgstore: %q is not an object hash", sum)
+	}
+	if gen == nil {
+		return s.key(sum, ""), nil
+	}
+	if !objectGenHex.MatchString(*gen) {
+		return "", fmt.Errorf("pgstore: %q is not an object generation", *gen)
+	}
+	return s.key(sum, *gen), nil
+}
 
 // blobScope returns the scope of the schema that holds the attachments
 // table this handle resolves. The schema is not current_schema(): a
@@ -189,27 +227,63 @@ func lockObject(ctx context.Context, tx pgx.Tx, schema, sum string, shared bool)
 	return err
 }
 
-// ensureObject makes sure key holds data, uploading it again when it is
-// missing or has the wrong size. Called under the shared object lock.
-func ensureObject(ctx context.Context, b BlobStore, key string, data []byte) error {
+// reservationTTL is how long a reservation keeps its key from garbage
+// collection. It bounds an upload with room to spare; a writer whose
+// reservation was reaped fails instead of committing its row.
+const reservationTTL = time.Hour
+
+// errReservationLost reports an upload that outlived its reservation.
+var errReservationLost = errors.New("pgstore: attachment upload took longer than its reservation; retry")
+
+// putObject uploads data under a new gen and returns the gen.
+func putObject(ctx context.Context, b BlobStore, scope objectScope, sum string, data []byte) (string, error) {
 	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
 	defer cancel()
-	size, err := b.Size(ctx, key)
-	switch {
-	case err == nil && size == int64(len(data)):
-		return nil
-	case err != nil && !errors.Is(err, fs.ErrNotExist):
-		return fmt.Errorf("pgstore: check attachment object: %w", err)
+	gen := newObjectGen()
+	if err := b.Put(ctx, scope.key(sum, gen), data); err != nil {
+		return "", fmt.Errorf("pgstore: store attachment object: %w", err)
 	}
-	if err := b.Put(ctx, key, data); err != nil {
-		return fmt.Errorf("pgstore: store attachment object: %w", err)
+	return gen, nil
+}
+
+// reserveObject commits a reservation for a new key, then uploads data to
+// it with no transaction open. The reservation names the key until
+// claimReservation turns it into a row.
+func reserveObject(
+	ctx context.Context, db DBTX, b BlobStore, scope objectScope, sum string, data []byte,
+) (string, error) {
+	gen := newObjectGen()
+	if _, err := db.Exec(ctx, `INSERT INTO attachment_object_reservations (object_sha256, object_gen)
+		VALUES ($1, $2)`, sum, gen); err != nil {
+		return "", fmt.Errorf("pgstore: reserve attachment object: %w", err)
+	}
+	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
+	defer cancel()
+	if err := b.Put(ctx, scope.key(sum, gen), data); err != nil {
+		return "", fmt.Errorf("pgstore: store attachment object: %w", err)
+	}
+	return gen, nil
+}
+
+// claimReservation removes the reservation for sum and gen in tx, which
+// also writes the row that names the key, so the collector always sees one
+// of the two.
+func claimReservation(ctx context.Context, tx pgx.Tx, sum, gen string) error {
+	tag, err := tx.Exec(ctx, `DELETE FROM attachment_object_reservations
+		WHERE object_sha256 = $1 AND object_gen = $2`, sum, gen)
+	if err != nil {
+		return err
+	}
+	if tag.RowsAffected() != 1 {
+		return errReservationLost
 	}
 	return nil
 }
 
-// readObject reads and verifies the object for sum. The whole object is
-// read before anything is returned, so a mismatch is never served.
-func readObject(ctx context.Context, b *blobBinding, db DBTX, sum string) ([]byte, error) {
+// readObject reads and verifies the object a row names by sum and gen. The
+// whole object is read before anything is returned, so a mismatch is never
+// served.
+func readObject(ctx context.Context, b *blobBinding, db DBTX, sum string, gen *string) ([]byte, error) {
 	if b == nil {
 		return nil, ErrObjectStorageNotConfigured
 	}
@@ -217,9 +291,13 @@ func readObject(ctx context.Context, b *blobBinding, db DBTX, sum string) ([]byt
 	if err != nil {
 		return nil, err
 	}
+	key, err := scope.rowObjectKey(sum, gen)
+	if err != nil {
+		return nil, err
+	}
 	ctx, cancel := context.WithTimeout(ctx, blobTxIOTimeout)
 	defer cancel()
-	data, err := b.store.Get(ctx, scope.key(sum), store.MaxAttachmentBytes)
+	data, err := b.store.Get(ctx, key, store.MaxAttachmentBytes)
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: read attachment object: %w", err)
 	}
@@ -229,12 +307,13 @@ func readObject(ctx context.Context, b *blobBinding, db DBTX, sum string) ([]byt
 	return data, nil
 }
 
-// parseObjectKey returns the hash a key under prefix names. ok is false for
-// any key that is not exactly prefix followed by a SHA-256 in hex.
-func parseObjectKey(prefix, key string) (sum string, ok bool) {
-	sum, found := strings.CutPrefix(key, prefix)
-	if !found || !sha256Hex.MatchString(sum) {
+// parseObjectKey returns the object name a key under prefix carries: the
+// hash, followed by "." and the gen for a key written since migration 0055.
+// ok is false for any other key.
+func parseObjectKey(prefix, key string) (name string, ok bool) {
+	name, found := strings.CutPrefix(key, prefix)
+	if !found || !objectName.MatchString(name) {
 		return "", false
 	}
-	return sum, true
+	return name, true
 }
