@@ -2,7 +2,6 @@ package dataentryconfig
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,19 +44,6 @@ lists:
   inbox: {entity_type: ticket, columns: [{property: title}], actions: [archive]}
 `)
 	require.NoError(t, err, "a key that is not reserved loads")
-}
-
-// TestReservedListKeysMatchSPA pins the reserved keys to the shortcuts the
-// list keyboard handler binds, so a new SPA shortcut cannot be shadowed by an
-// action key the server accepted.
-func TestReservedListKeysMatchSPA(t *testing.T) {
-	src, err := os.ReadFile("../../frontend/src/composables/useListKeyboard.ts")
-	require.NoError(t, err)
-	assert.Len(t, reservedListKeys, len(reservedListKeyOrder))
-	for _, key := range reservedListKeyOrder {
-		assert.Contains(t, string(src), "case '"+key+"':", "the SPA binds %q", key)
-		assert.Contains(t, reservedListKeys, key)
-	}
 }
 
 // TestValidateConfig_SelectWidgetDeprecated pins the message for an explicit

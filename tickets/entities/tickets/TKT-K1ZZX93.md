@@ -5,7 +5,8 @@ title: Extract the rela-deck repository with history
 kind: chore
 priority: medium
 effort: l
-status: backlog
+started: "2026-12-11"
+status: in-progress
 ---
 
 ## Description

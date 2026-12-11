@@ -1,0 +1,37 @@
+{
+  "ui_languages": [
+    "en",
+    "nl"
+  ],
+  "color_names": [
+    "amber",
+    "blue",
+    "gray",
+    "green",
+    "grey",
+    "orange",
+    "purple",
+    "red",
+    "slate",
+    "teal",
+    "violet",
+    "yellow"
+  ],
+  "date_bucket_keys": [
+    "overdue",
+    "today",
+    "tomorrow",
+    "next_7_days",
+    "later",
+    "no_date"
+  ],
+  "reserved_list_keys": [
+    "j",
+    "k",
+    "o",
+    "e",
+    "n",
+    "h",
+    "l"
+  ]
+}

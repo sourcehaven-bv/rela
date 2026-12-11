@@ -26,8 +26,6 @@ exclude:
   - internal/records/recordstest
   - internal/schedulerstate/schedulerstatetest
   - internal/s3blob/s3blobtest
-  - frontend
-  - e2e
   - .agents
   # Build tooling, not application code. scripts/tagged_build_tags.go is
   # `//go:build ignore` and runs via `go run`, so it is outside the package
@@ -48,9 +46,7 @@ components:
   # Entry points
   cmdCli:           { in: cmd/rela }
   cmdServer:        { in: cmd/rela-server }
-  cmdDeck:          { in: cmd/rela-deck }
   cmdDocs:          { in: cmd/rela-docs }
-  cmdDesktop:       { in: cmd/rela-desktop }
   cmdGenIcons:      { in: cmd/gen-icons }
 
   # CLI layer
@@ -59,14 +55,6 @@ components:
 
   # Web / UI layer
   httpapi:        { in: internal/httpapi }
-  # The data-entry web UI (TKT-IWE50Q0): the embedded SPA and its shell. It
-  # plugs into httpapi through httpapi.WithUI; httpapi never depends on it.
-  dataentry:        { in: internal/dataentry }
-  # The server's UI options, used by rela-deck.
-  dataentryserverui: { in: internal/dataentry/serverui }
-  # The keys of data-entry.yaml only the web UI reads (TKT-YW5N8WQ). It
-  # registers their check with dataentryconfig; httpapi never imports it.
-  dataentryuiconfig: { in: internal/dataentry/uiconfig }
   # rela's fork of ygo's WebSocket relay (TKT-6NPNITP). Third-party code
   # under its own MIT licence; see third_party/ygows/README.md.
   ygows:            { in: third_party/ygows }
@@ -85,8 +73,6 @@ components:
   docs:             { in: internal/docs }
   # The rela side of a docs build: the scratch site screenshot{} renders.
   docssite:         { in: internal/docssite }
-  # The browser side: drives Chrome against the web UI. UI module.
-  docscapture:      { in: internal/docscapture }
   dataentrywire:    { in: internal/dataentrywire }
   mcpwire:          { in: internal/mcpwire }
   # desktop.yaml: native notifications and the Dock badge. Wails-free; the
@@ -553,8 +539,6 @@ deps:
   # cmdDocs only chooses the UI and browser: the program is pkg/reladocs.
   cmdDocs:
     mayDependOn:
-      - dataentry
-      - docscapture
       - reladocs
   reladocs:
     mayDependOn:
@@ -572,15 +556,6 @@ deps:
   # cmdServer is headless (TKT-ZKO3QA8): the program is pkg/relaserver.
   cmdServer:
     mayDependOn:
-      - relaserver
-  # cmdDeck is rela-server with the web UI under the product's name.
-  cmdDeck:
-    mayDependOn:
-      - dataentryserverui
-      - relaserver
-  dataentryserverui:
-    mayDependOn:
-      - dataentry
       - relaserver
   # relaserver (the rela-server program) is a composition root, so it may
   # name both the transport (httpapi) and the protocol server it mounts inside it (mcp) — the same
@@ -625,25 +600,6 @@ deps:
       - idporg
     canUse:
       - http2
-  # cmdDesktop is the Wails shell: windows, menus, dialogs. It is also the
-  # composition root of a project: it builds the services and the data-entry
-  # app that pkg/relaapp runs, so pkg/relaapp and localproject reach none of
-  # them. The SPA comes from dataentry.
-  # UI module: list only pkg/ components and dataentry's own packages.
-  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
-  cmdDesktop:
-    mayDependOn:
-      - dataentry
-      # uiconfig.Of: the quick entry hotkey.
-      - dataentryuiconfig
-      - localbackend
-      - relaapp
-      - uiconf
-    canUse:
-      # The OS credential store for project secrets (see
-      # docs/architecture/desktop-documents.md).
-      - keyring
-      - wails
   localbackend:
     mayDependOn:
       - acl
@@ -719,8 +675,6 @@ deps:
       # from postgres-tagged files).
       - s3blob
       - s3cfg
-      # Blank import: `rela validate` checks the UI keys of data-entry.yaml.
-      - dataentryuiconfig
       - acl
       # `rela flow validate` lists the flows.yaml hooks: problems.
       - savehook
@@ -846,18 +800,6 @@ deps:
     mayDependOn:
       - actionproposal
       - dataentryconfig
-  # dataentry: the web UI over the API. The edge is one-way: httpapi must
-  # never list dataentry, so the API builds and ships without the SPA.
-  # dataentry: the web UI over the API. It imports only rela's public
-  # pkg/ packages, so it can move to its own repository (DEC-QN21QLD).
-  # UI module: list only pkg/ components and dataentry's own packages.
-  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
-  dataentry:
-    mayDependOn:
-      - dataentryuiconfig
-      - apiwire
-      - uihost
-      - uiconf
   # uihost: the UI contract. It never lists httpapi or acl: the server
   # depends on the contract, not the other way round.
   uihost:
@@ -1426,11 +1368,6 @@ deps:
       # visibility: only for visibility.Unrestricted, which NAMES the
       # fixture's deliberately ungated reads (TKT-1WV50C).
       - visibility
-  # UI module: list only pkg/ components and dataentry's own packages.
-  # TestUIModuleImportsOnlyPkg (internal/archguard) pins this.
-  dataentryuiconfig:
-    mayDependOn:
-      - uiconf
   projectsetup:
     mayDependOn:
       - conditionlint
@@ -1882,13 +1819,6 @@ deps:
       # fixture into. It never reaches the default build (scratch_fs.go is a
       # no-op), so the "default build must not link pgx" rule is unaffected.
       - pgstore
-  # UI module: list only pkg/ components and dataentry's own packages.
-  docscapture:
-    mayDependOn:
-      - dataentry
-      - doccapture
-    canUse:
-      - chromedp
   # docscli is the command layer for the rela-docs program. It takes the
   # browser as a doccapture.Capturer, so it links no browser itself.
   docscli:

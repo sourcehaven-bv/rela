@@ -2,10 +2,6 @@ package dataentryconfig
 
 import (
 	"encoding/json"
-	"maps"
-	"os"
-	"regexp"
-	"slices"
 	"strings"
 	"testing"
 
@@ -264,37 +260,6 @@ func TestNormalizeListGroupBy(t *testing.T) {
 	assert.Nil(t, cfg.Lists["flat"].GroupBy)
 	assert.Equal(t, defaultGroupMaxRows, cfg.Lists["default"].GroupBy.MaxRows)
 	assert.Equal(t, 40, cfg.Lists["set"].GroupBy.MaxRows)
-}
-
-// TestColorNamesMatchSPA pins ColorNames to the SPA's NAMED_COLORS, which
-// paints every surface that takes a bare color name. A name only one side
-// knows either validates and renders as no color, or is never accepted.
-func TestColorNamesMatchSPA(t *testing.T) {
-	src, err := os.ReadFile("../../frontend/src/utils/styleColors.ts")
-	require.NoError(t, err)
-	block := regexp.MustCompile(`(?s)(?:export )?const NAMED_COLORS[^=]*= \{(.*?)\n\}`).FindSubmatch(src)
-	require.NotNil(t, block, "NAMED_COLORS not found")
-	var spa []string
-	for _, m := range regexp.MustCompile(`(?m)^\s*([a-z]+):`).FindAllSubmatch(block[1], -1) {
-		spa = append(spa, string(m[1]))
-	}
-	slices.Sort(spa)
-	assert.Equal(t, slices.Sorted(maps.Keys(ColorNames)), spa)
-}
-
-// TestDateBucketKeysMatchSPA pins DateBucketKeys to the SPA's bucket order,
-// which is where the keys are used. A key only one side knows is a label
-// that validates and never shows, or a bucket that cannot be relabelled.
-func TestDateBucketKeysMatchSPA(t *testing.T) {
-	src, err := os.ReadFile("../../frontend/src/utils/dateBuckets.ts")
-	require.NoError(t, err)
-	block := regexp.MustCompile(`(?s)export const BUCKET_ORDER[^=]*= \[(.*?)\]`).FindSubmatch(src)
-	require.NotNil(t, block, "BUCKET_ORDER not found")
-	var spa []string
-	for _, m := range regexp.MustCompile(`'([a-z_0-9]+)'`).FindAllSubmatch(block[1], -1) {
-		spa = append(spa, string(m[1]))
-	}
-	assert.Equal(t, DateBucketKeys, spa)
 }
 
 // TestListBuckets_JSONKeepsTheConfigForm pins the wire to the YAML shape: a

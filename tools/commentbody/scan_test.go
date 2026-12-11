@@ -191,3 +191,17 @@ func TestFollowRenames(t *testing.T) {
 		})
 	}
 }
+
+func TestAbsent(t *testing.T) {
+	dir := t.TempDir()
+	present := filepath.Join(dir, "baseline.json")
+	if err := os.WriteFile(present, []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if absent(present) {
+		t.Errorf("absent(%s) = true for an existing file", present)
+	}
+	if !absent(filepath.Join(dir, "frontend", "comment-body-baseline.json")) {
+		t.Error("absent = false for a missing baseline")
+	}
+}

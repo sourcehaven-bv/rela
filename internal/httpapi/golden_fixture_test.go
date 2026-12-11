@@ -2,6 +2,7 @@ package httpapi_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"io/fs"
 	"maps"
@@ -19,7 +20,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/comments/memcomments"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
@@ -34,6 +34,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // The golden corpus app (golden_parity_test.go) is built the way rela-server's
@@ -196,7 +197,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	}
 
 	g := &goldenApp{
-		app: app, router: app.NewRouter(httpapi.WithUI(dataentry.Builder())),
+		app: app, router: app.NewRouter(httpapi.WithUI(goldenUIBuilder)),
 		calls: calls, breadth: breadth, bodies: bodies, versions: versions,
 		builtFrom: builtFrom,
 	}
@@ -604,3 +605,27 @@ func (v *goldenVersions) PurgeRelationVersions(
 }
 
 var _ store.VersionService = (*goldenVersions)(nil)
+
+// goldenUIBuilder mounts the API routes rela builds for a UI (side panel,
+// sidebar, navigation, dashboard) and the part of /_config that rela
+// computes. The UI's own routes (appearance, theme, its /_config keys) are
+// rela-deck's and tested there.
+func goldenUIBuilder(h uihost.Host) uihost.UI { return goldenUI{host: h} }
+
+type goldenUI struct{ host uihost.Host }
+
+func (goldenUI) Mount(*http.ServeMux) {}
+
+func (u goldenUI) MountAPI(mux *http.ServeMux) {
+	mux.HandleFunc("/api/v1/_config", func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_ = json.NewEncoder(w).Encode(u.host.State().APIConfig(r))
+	})
+	for _, r := range u.host.Routes {
+		mux.Handle(r.Pattern, r.Handler)
+	}
+}
+
+func (goldenUI) Root() http.Handler { return http.NotFoundHandler() }
+
+func (goldenUI) EditorBundle() (js, css []byte) { return nil, nil }
