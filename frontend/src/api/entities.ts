@@ -64,6 +64,24 @@ export async function listEntities(
 }
 
 /**
+ * One page of a list with several entity types (`entities` on its config).
+ * Each row carries its own type. The server merges the per-type reads in the
+ * list's sort order and sums their totals.
+ */
+export async function listRows(
+  listId: string,
+  params?: ListParams,
+  signal?: AbortSignal
+): Promise<ListResponse<Entity>> {
+  return api.get<ListResponse<Entity>>(listRowsPath(listId), params as Record<string, unknown>, signal)
+}
+
+/** The path of listRows(listId). */
+export function listRowsPath(listId: string): string {
+  return `/_lists/${encodeURIComponent(listId)}/rows`
+}
+
+/**
  * True for the 400 a list read gets when it filters or sorts on a property
  * the reader cannot see on every row (BUG-WJSYQT). The server refuses rather
  * than computing over the hidden value.

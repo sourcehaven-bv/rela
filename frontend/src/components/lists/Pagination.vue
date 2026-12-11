@@ -19,13 +19,17 @@ const { t } = useI18n()
 
 const props = defineProps<{
   meta: ListMeta
+  /** The deepest row the server serves; pages past it are not offered. */
+  maxRows?: number
 }>()
 
 const emit = defineEmits<{
   'page-change': [page: number]
 }>()
 
-const pageCount = computed(() => Math.ceil(props.meta.total / props.meta.per_page))
+const pageCount = computed(
+  () => Math.ceil(Math.min(props.meta.total, props.maxRows ?? Infinity) / props.meta.per_page)
+)
 
 const summary = computed(() => {
   const first = (props.meta.page - 1) * props.meta.per_page + 1

@@ -11,7 +11,7 @@ import {
   setLiveReconnect,
 } from './useLiveSubscription'
 import { invalidateWhenVisible, refetchJitter, runWhenVisible } from './visibleRefetch'
-import { isListQueryOf, listsRefreshedBy } from './listRefresh'
+import { isListQueryOf, listsRefreshedBy, multiTypeListsRefreshedBy } from './listRefresh'
 
 export type SSEEventType = 'refresh' | 'git' | 'git:status' | 'entity:changed'
 
@@ -264,6 +264,10 @@ export function useEvents() {
               key: entityKeys.list(listType),
               predicate: (entry) => isListQueryOf(entry.key, refreshed),
             }).catch(() => {})
+          }
+          const multi = data.type ? multiTypeListsRefreshedBy(schemaStore.lists.entries(), data.type) : []
+          for (const listId of multi) {
+            invalidateWhenVisible(queryCache, { key: entityKeys.listRows(listId) }).catch(() => {})
           }
           eventHandlers.get('entity:changed')?.forEach((handler) => handler(data))
         } catch {

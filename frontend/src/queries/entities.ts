@@ -57,4 +57,9 @@ export const entityKeys = {
   listAll: (type: string, params: ListParams | undefined, maxRows: number) =>
     ['entities', type, 'list', canonicalListParams(params), 'all', String(maxRows)] as const,
   detail: (type: string, id: string) => ['entities', type, 'detail', id] as const,
+  // A list with several types. Keyed under its own segment, since no one
+  // type owns it; useEvents invalidates it on a change to any member type.
+  listRows: (listId: string) => ['entities', '_lists', listId] as const,
+  listRowsParams: (listId: string, params?: ListParams) =>
+    ['entities', '_lists', listId, canonicalListParams(params)] as const,
 }

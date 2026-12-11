@@ -413,7 +413,16 @@ interface AssignConfig {
 export interface ListConfig {
   /** Set when the list assigns values to items entering it. */
   assign?: AssignConfig
+  /** Empty on a list with several types; `entities` names them. */
   entity: string
+  /**
+   * The types of a list with several types, abstract types expanded. Its
+   * rows come from `/_lists/{id}/rows`, and every property it names has the
+   * same shape on each type.
+   */
+  entities?: string[]
+  /** Create form per type, for a list with `entities`. */
+  create_forms?: Record<string, string>
   title?: string
   /** Markdown rendered above the list. `description` is a fallback alias. */
   header?: string

@@ -18,9 +18,9 @@ import { useUrlFilterSync } from '@/composables/useUrlFilterSync'
 import { useWorld } from '@/composables/useWorld'
 import { useCreateTarget } from '@/composables/useCreateTarget'
 import { useListGrouping, type ListSection } from '@/composables/useListGrouping'
-import { listEntities, listAllEntities, getErrorMessage, withSortFallback, type SortDropped } from '@/api'
+import { listEntities, listAllEntities, listRows, getErrorMessage, withSortFallback, type SortDropped } from '@/api'
 import { entityKeys } from '@/queries/entities'
-import { liveListPath } from '@/api/live'
+import { liveListPath, liveListRowsPath } from '@/api/live'
 import { toBusyEntries } from '@/utils/busy'
 import { isToggleColumn } from '@/utils/toggleCell'
 import ListToggleCell from './ListToggleCell.vue'
@@ -194,6 +194,7 @@ const collectionActions = computed<Record<string, boolean> | undefined>(
 // anything else → render. Helper keeps the contract DRY across
 // components; see frontend/src/utils/affordancesWarning.ts.
 function canCreate(): boolean {
+  if (multiTypes.value) return false
   return actionAllowed({ _actions: collectionActions.value }, 'create')
 }
 
@@ -298,7 +299,7 @@ const { deleting, deleteMany } = useBulkDelete({
     selectedIds.value = new Set([...selectionBeforeDelete].filter((id) => !gone.has(id)))
   },
   // Every param variant: a deleted entity may appear under other filters.
-  refresh: () => queryCache.invalidateQueries({ key: entityKeys.list(listConfig.value?.entity ?? '') }),
+  refresh: () => queryCache.invalidateQueries({ key: listPrefixKey.value }),
 })
 let selectionBeforeDelete = new Set<string>()
 
@@ -318,7 +319,8 @@ useDeleteKey({
 
 // What the bulk bar counts, in the schema's own words ("3 taken selected").
 const entityNoun = computed(() => {
-  const type = listConfig.value?.entity ?? ''
+  if (multiTypes.value) return { singular: t('list.item'), plural: undefined }
+  const type = listType.value
   const def = schemaStore.getEntityType(type)
   const singular = def?.label || type || t('list.item')
   return { singular, plural: schemaStore.pluralLabel(type) || def?.plural || undefined }
@@ -326,7 +328,7 @@ const entityNoun = computed(() => {
 
 // The empty list and the search box name the type by its plural label
 // ("No people found."), or leave it out when the schema has none.
-const typePlural = computed(() => schemaStore.pluralLabel(listConfig.value?.entity ?? ''))
+const typePlural = computed(() => (multiTypes.value ? '' : schemaStore.pluralLabel(listType.value)))
 // A list's own `empty_message:` wins over both.
 const emptyTitle = computed(() => {
   const own = listConfig.value?.empty_message?.trim()
@@ -365,14 +367,14 @@ const { resolvedActions, processing: actionProcessing, executeAction, triggerAct
   // Bulk actions mutate entities server-side; invalidate the list so it
   // refetches the post-action state.
   onComplete: () => {
-    void queryCache.invalidateQueries({ key: entityKeys.list(listConfig.value?.entity ?? '') })
+    void queryCache.invalidateQueries({ key: listPrefixKey.value })
   },
 })
 
 // `toolbar_actions:` buttons in the header. They run without a selection;
 // shown only when the list response offers `action:<id>`.
 const toolbar = useToolbarActions(listIdRef, collectionActions, () => {
-  void queryCache.invalidateQueries({ key: entityKeys.list(listConfig.value?.entity ?? '') })
+  void queryCache.invalidateQueries({ key: listPrefixKey.value })
 })
 
 // Bulk action confirm. We don't pass executeAction as onConfirm because it
@@ -423,8 +425,8 @@ const { world, isWorldBound, worldParam } = useWorld()
 // and the note would be false. Nothing declared, nothing rendered — the app
 // has no sentence of its own for this (TKT-5SZG2L).
 const listTypeHasFaces = computed(() => {
-  const def = schemaStore.getEntityType(listConfig.value?.entity ?? '')
-  return Object.keys(def?.faces ?? {}).length > 0
+  const types = multiTypes.value ?? [listType.value]
+  return types.some((t) => Object.keys(schemaStore.getEntityType(t)?.faces ?? {}).length > 0)
 })
 const projectionNote = computed<string>(() => {
   if (!listTypeHasFaces.value) return ''
@@ -434,8 +436,23 @@ const projectionNote = computed<string>(() => {
 
 // The create button's destination — see useCreateTarget for why a create
 // button carries a world of its own. Whether it SHOWS is `_actions.create`.
+// On a list with several types, a create button per type sets createType.
+const createType = ref('')
+const createFormId = computed(() =>
+  multiTypes.value ? listConfig.value?.create_forms?.[createType.value] : listConfig.value?.create_form
+)
+const createEntityType = computed(() => (multiTypes.value ? createType.value : listType.value))
+const multiCreates = computed(() =>
+  Object.keys(listConfig.value?.create_forms ?? {})
+    .filter((type) => collectionActions.value?.[`create:${type}`] === true)
+    .map((type) => ({ type, label: schemaStore.getEntityType(type)?.label || type }))
+)
+function openCreate(type: string) {
+  createType.value = type
+  createModal.show()
+}
 const { target: createFormTarget, targetWorld: createWorld } = useCreateTarget(
-  computed(() => listConfig.value?.create_form),
+  createFormId,
   computed(() => listConfig.value?.create_world),
   worldParam,
   computed(() => fromPageQuery(route)),
@@ -446,10 +463,10 @@ const { target: createFormTarget, targetWorld: createWorld } = useCreateTarget(
 // A toggle's PATCH may have run triggers that changed more of the row, or
 // moved it out of the list's filter, so the page is read again.
 function refreshAfterToggle() {
-  void queryCache.invalidateQueries({ key: entityKeys.list(listConfig.value?.entity ?? '') })
+  void queryCache.invalidateQueries({ key: listPrefixKey.value })
 }
 function refreshAfterCreate() {
-  void queryCache.invalidateQueries({ key: entityKeys.list(listConfig.value?.entity ?? '') })
+  void queryCache.invalidateQueries({ key: listPrefixKey.value })
 }
 // In an entity-page tab a new row is linked to the anchor first, so the
 // refresh already shows it in the tab.
@@ -533,7 +550,7 @@ const { selectedIndex, clearSelection } = useListKeyboard({
     }
   },
   onCreate: () => {
-    if (createFormTarget.value) createModal.show()
+    if (createFormTarget.value && canCreate()) createModal.show()
   },
   onSelect: (index) => {
     const entity = visibleRows.value[index]
@@ -562,9 +579,20 @@ const { selectedIndex, clearSelection } = useListKeyboard({
 
 // Computed
 const listConfig = computed(() => schemaStore.getList(props.listId))
+// A list with several types has no `entity`; its properties have one shape
+// on every type, so the first type stands for all of them in the schema.
+const multiTypes = computed(() => (listConfig.value?.entities?.length ? listConfig.value.entities : undefined))
+// The server serves a list with several types up to this row (the merge
+// reads each type's first page*per_page rows).
+const MULTI_TYPE_LIST_WINDOW = 10000
+const listType = computed(() => listConfig.value?.entity || multiTypes.value?.[0] || '')
+// The key prefix of every read of this list, which a write invalidates.
+const listPrefixKey = computed(() =>
+  multiTypes.value ? entityKeys.listRows(props.listId) : entityKeys.list(listType.value)
+)
 const entityType = computed(() => {
   if (!listConfig.value) return undefined
-  return schemaStore.getEntityType(listConfig.value.entity)
+  return schemaStore.getEntityType(listType.value)
 })
 
 // The channel type of the list's busy column (TKT-TU3XH4), if it has one.
@@ -744,7 +772,8 @@ const queryParams = computed((): ListParams => {
 // A grouped list reads every row up to `max_rows` instead of one page, since a
 // page boundary would cut a section in half. Same paged loop the board uses.
 const listKey = computed(() => {
-  const type = listConfig.value?.entity ?? ''
+  if (multiTypes.value) return entityKeys.listRowsParams(props.listId, queryParams.value)
+  const type = listType.value
   return groupBy.value
     ? entityKeys.listAll(type, queryParams.value, groupBy.value.max_rows)
     : entityKeys.listParams(type, queryParams.value)
@@ -755,6 +784,7 @@ const listQuery = useQuery({
     const config = listConfig.value
     if (!config) throw new Error(`unknown list: ${props.listId}`)
     const groupBy = config.group_by
+    if (multiTypes.value) return withSortFallback(queryParams.value, (params) => listRows(props.listId, params))
     return withSortFallback(queryParams.value, (params) =>
       groupBy
         ? listAllEntities(config.entity, params, signal, { maxRows: groupBy.max_rows })
@@ -773,6 +803,7 @@ useLiveSubscription(
   () => {
     const config = listConfig.value
     if (!config) return null
+    if (multiTypes.value) return liveListRowsPath(props.listId, queryParams.value)
     const params = config.group_by ? { ...queryParams.value, page: 1, per_page: 100 } : queryParams.value
     return liveListPath(config.entity, params)
   },
@@ -971,7 +1002,7 @@ const relationReorder = useListReorder({
   active: () => relationOrdered.value && sortSpecs.value.length === 0 && !grouping.grouped.value,
   rows: () => entities.value,
   key: () => listKey.value,
-  type: () => listConfig.value?.entity ?? '',
+  type: () => listType.value,
 })
 // Dragging rows of a list with `order: manual`, inside their section.
 const manualReorder = useManualReorder({
@@ -980,7 +1011,7 @@ const manualReorder = useManualReorder({
   sections: () => (grouping.grouped.value ? grouping.sections.value : [{ items: entities.value }]),
   params: () => queryParams.value,
   key: () => listKey.value,
-  type: () => listConfig.value?.entity ?? '',
+  type: () => listType.value,
 })
 const reorder = {
   reorderable: computed(() => relationReorder.reorderable.value || manualReorder.reorderable.value),
@@ -1506,10 +1537,10 @@ watch(searchQuery, () => {
       Declared here so the refs and handlers still resolve from this
       component; see PageHeaderContent.
     -->
-    <PageHeaderContent :title="listConfig.title || listConfig.entity">
+    <PageHeaderContent :title="listConfig.title || listType">
       <template #actions>
         <BackButton v-if="backTarget" :target="backTarget" />
-        <ExportMenu more :url-for="listExportUrlFor" />
+        <ExportMenu v-if="!multiTypes" more :url-for="listExportUrlFor" />
         <RlButton
           v-for="a in toolbar.buttons.value"
           :key="`toolbar-action-${a.id}`"
@@ -1530,6 +1561,16 @@ watch(searchQuery, () => {
         >
           {{ t('common.new') }}
           <template #trailing><RlKbd keys="N" /></template>
+        </RlButton>
+        <RlButton
+          v-for="c in multiCreates"
+          :key="`create-${c.type}`"
+          variant="primary"
+          icon="plus"
+          data-testid="create-type"
+          @click="openCreate(c.type)"
+        >
+          {{ c.label }}
         </RlButton>
       </template>
 
@@ -1724,7 +1765,7 @@ watch(searchQuery, () => {
               :model-value="resolveCell(item as Entity, lead)!.modelValue"
               :mode="'display'"
               :property-name="resolveCell(item as Entity, lead)!.propertyName"
-              :entity-type="listConfig.entity"
+              :entity-type="(item as Entity).type"
               :entity-id="entityRef(item as Entity)"
             />
           </span>
@@ -1741,7 +1782,7 @@ watch(searchQuery, () => {
               :model-value="resolveCell(item as Entity, titleColumn)!.modelValue"
               :mode="'display'"
               :property-name="resolveCell(item as Entity, titleColumn)!.propertyName"
-              :entity-type="listConfig.entity"
+              :entity-type="(item as Entity).type"
             />
             <template v-else>{{ titleColumn ? getFormattedCellValue(item as Entity, titleColumn) : item.title }}</template>
           </RouterLink>
@@ -1757,6 +1798,9 @@ watch(searchQuery, () => {
           shows none at all.
         -->
         <template #meta="{ item }">
+          <span v-if="multiTypes" class="entity-list__type" data-testid="row-type">
+            {{ schemaStore.getEntityType((item as Entity).type)?.label || (item as Entity).type }}
+          </span>
           <WorldBadge :world="(item as Entity)._world" :entity-type="(item as Entity).type" />
           <!-- Who holds a claim on the row (TKT-4YPG4Q); absent when nobody does. -->
           <LeaseBadge :lease="(item as Entity)._lease" />
@@ -1791,7 +1835,7 @@ watch(searchQuery, () => {
               :model-value="resolveCell(item as Entity, listColumnOf(column!)!)!.modelValue"
               :mode="'display'"
               :property-name="resolveCell(item as Entity, listColumnOf(column!)!)!.propertyName"
-              :entity-type="listConfig.entity"
+              :entity-type="(item as Entity).type"
               :entity-id="entityRef(item as Entity)"
             />
             <template v-else>{{ listColumnOf(column!) ? getFormattedCellValue(item as Entity, listColumnOf(column!)!) : '' }}</template>
@@ -1861,6 +1905,7 @@ watch(searchQuery, () => {
       <Pagination
         v-if="!grouping.grouped.value && meta.total > meta.per_page"
         :meta="meta"
+        :max-rows="multiTypes ? MULTI_TYPE_LIST_WINDOW : undefined"
         @page-change="handlePageChange"
       />
     </div>
@@ -1874,10 +1919,10 @@ watch(searchQuery, () => {
       with it, so the second row would land outside the section.
     -->
     <InlineCreateFormModal
-      v-if="createModal.open.value && listConfig.create_form"
+      v-if="createModal.open.value && createFormId"
       :show="true"
-      :form-id="listConfig.create_form"
-      :entity-type="listConfig.entity"
+      :form-id="createFormId"
+      :entity-type="createEntityType"
       :world="createWorld || undefined"
       :prefill="effectivePrefill"
       :add-another="!createPrefill"
@@ -2033,6 +2078,12 @@ watch(searchQuery, () => {
  */
 .rl-table-row .entity-list__title-link {
   color: var(--rl-color-accent);
+}
+
+/* The row's type, on a list with several types. */
+.entity-list__type {
+  color: var(--rl-color-text-muted);
+  font-size: var(--rl-font-size-sm);
 }
 
 /* A leading image's fixed slot. Not shrinkable, and no row-wide overlay: only
