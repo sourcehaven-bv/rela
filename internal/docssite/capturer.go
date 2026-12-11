@@ -43,7 +43,7 @@ func (c *Capturer) Capture(ctx context.Context, spec docs.CaptureSpec) (string, 
 	if err != nil {
 		return "", err
 	}
-	return c.browser.Capture(ctx, base, spec.Shot())
+	return c.browser.Capture(ctx, base, spec.Shot)
 }
 
 // Inspect renders the page spec describes and returns the text of every
@@ -53,7 +53,7 @@ func (c *Capturer) Inspect(ctx context.Context, spec docs.CaptureSpec, region st
 	if err != nil {
 		return nil, err
 	}
-	return c.browser.Inspect(ctx, base, spec.Shot(), region)
+	return c.browser.Inspect(ctx, base, spec.Shot, region)
 }
 
 // Close tears down the browser only. The project belongs to the document's

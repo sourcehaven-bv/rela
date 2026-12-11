@@ -217,7 +217,7 @@ func TestCapturer_NoUIRefusesScreenshot(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := capr.Capture(context.Background(), docs.CaptureSpec{View: "form", Type: "ticket"}); !errors.Is(err, errNoUI) {
+	if _, err := capr.Capture(context.Background(), docs.CaptureSpec{Shot: doccapture.Shot{View: "form", Type: "ticket"}}); !errors.Is(err, errNoUI) {
 		t.Fatalf("Capture err = %v, want errNoUI", err)
 	}
 }
@@ -245,7 +245,7 @@ func TestCapturer_UnknownRoleRefusedBeforeBrowser(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	spec := docs.CaptureSpec{View: "form", Type: "ticket", As: "vewer"}
+	spec := docs.CaptureSpec{Shot: doccapture.Shot{View: "form", Type: "ticket", As: "vewer"}}
 	if _, err := capr.Capture(context.Background(), spec); !errors.Is(err, errUnknownRole) {
 		t.Fatalf("Capture err = %v, want errUnknownRole", err)
 	}

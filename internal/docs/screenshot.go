@@ -30,8 +30,12 @@ type Capturer interface {
 	Close() error
 }
 
-// CaptureSpec is the request for one screenshot. It is a plain DTO so the
-// interface has no dependency on the doc runtime's internals.
+// CaptureSpec is one screenshot{} island: the project to render, the seed to
+// replay, and the [doccapture.Shot] the browser takes. World and As are
+// validated before capture; a typo would otherwise render the default world
+// or the privileged default role. AwaitVersions waits on the rendered version
+// row count, not a duration, because postgres captures versions in a debounced
+// sweep.
 type CaptureSpec struct {
 	// ProjectDir is the documented project (schema/config copied into the temp
 	// project the SPA renders).
@@ -40,65 +44,7 @@ type CaptureSpec struct {
 	// same entities the manual created.
 	Seed []SeedOp
 
-	// View is the SPA view kind: "form" (edit form), "entity" (detail), "list".
-	View string
-	// Type is the entity type; Entity is the entity id to render.
-	Type   string
-	Entity string
-	// Form is the data-entry.yaml form id for View=="form"/"create" (derived
-	// from Type when empty: edit_<type> / new_<type>).
-	Form string
-	// List is the data-entry.yaml list id for View=="list".
-	List string
-	// Query is the search term for View=="search".
-	Query string
-	// World is the `?world=` the page is opened in. Empty ⇒ the app's
-	// configured default_world, i.e. what a user gets by just navigating.
-	//
-	// Screenshots are how a reader SEES that a world changes what a page
-	// shows, so a manual comparing two worlds needs to open the same page
-	// twice. Validated against the declared worlds before capture, because a
-	// typo would silently render the default and the figure would illustrate
-	// the opposite of its caption.
-	World string
-	// As is the role to render as (mapped to a principal assigned that role);
-	// empty ⇒ the harness picks a default role that can read.
-	As string
-
-	// Clip bounds the capture. Empty ⇒ the full page. A CSS selector
-	// ("#field-status", ".form-section") ⇒ that element. A predefined keyword ⇒
-	// a computed region: "focus" ⇒ the bounding box of all annotated targets.
-	// The clipped region is expanded by Pad and clamped to the page.
-	Clip string
-	// Pad is the padding in CSS px added around a Clip region (default via the
-	// resolver). Ignored for a full-page capture.
-	Pad int
-	// Annotations to draw before capture.
-	Arrows []Annotation
-
-	// AwaitVersions is how many version rows View=="history" must show before
-	// the capture is taken. Zero ⇒ capture whatever is on screen.
-	//
-	// # Why a wait is needed at all, and why it is a COUNT
-	//
-	// On the postgres backend create/update versions are captured by a
-	// DEBOUNCED reconciliation sweep, not synchronously with the write (see the
-	// pgstore sweep). So a history page opened immediately after an edit
-	// legitimately shows an empty timeline: the version exists in the future,
-	// not in the database. A capture taken then photographs "No versions
-	// recorded yet" under a caption promising a history — the manual would be
-	// lying, and lying intermittently, which is worse than failing.
-	//
-	// Waiting on the RENDERED ROW COUNT rather than on a duration is what makes
-	// this deterministic. A sleep encodes a guess about sweep cadence that is
-	// wrong on a slow machine and wasteful on a fast one; a count is the actual
-	// condition the figure depends on. It is also self-verifying: a manual that
-	// claims three versions and gets two FAILS the build rather than quietly
-	// publishing a figure that contradicts its own prose.
-	AwaitVersions int
-
-	// OutPath is the absolute PNG path to write.
-	OutPath string
+	doccapture.Shot
 }
 
 // Annotation kinds; see [doccapture.AnnotationArrow].
@@ -109,17 +55,6 @@ const (
 
 // Annotation is one mark drawn on a capture; see [doccapture.Annotation].
 type Annotation = doccapture.Annotation
-
-// Shot is the part of spec a browser needs: what to open and how to draw
-// it. The project directory and the seed stay with rela-docs.
-func (spec CaptureSpec) Shot() doccapture.Shot {
-	return doccapture.Shot{
-		View: spec.View, Type: spec.Type, Entity: spec.Entity, Form: spec.Form,
-		List: spec.List, Query: spec.Query, World: spec.World, As: spec.As,
-		Clip: spec.Clip, Pad: spec.Pad, Arrows: spec.Arrows,
-		AwaitVersions: spec.AwaitVersions, OutPath: spec.OutPath,
-	}
-}
 
 // Screenshots share the document's ONE temp project with api{} and page{}, and
 // islands run top-to-bottom, so a figure renders whatever earlier islands
@@ -155,19 +90,20 @@ func (b *tierBBindings) luaScreenshot(ls *lua.LState) int {
 	spec := CaptureSpec{
 		ProjectDir: b.projectDir,
 		Seed:       b.seed(),
-		View:       fieldStringDefault(ls, tbl, "view", "form"),
-		Type:       fieldString(ls, tbl, "type"),
-		Entity:     fieldString(ls, tbl, "entity"),
-		Form:       fieldString(ls, tbl, "form"),
-		As:         fieldString(ls, tbl, "as"),
-		World:      fieldString(ls, tbl, "world"),
-		List:       fieldString(ls, tbl, "list"),
-		Query:      fieldString(ls, tbl, "q"),
-		Clip:       fieldString(ls, tbl, "clip"),
-		Pad:        fieldInt(ls, tbl, "pad", defaultCropPad),
-		Arrows:     b.readAnnotations(ls, tbl),
-
-		AwaitVersions: fieldInt(ls, tbl, "await_versions", 0),
+		Shot: doccapture.Shot{
+			View:          fieldStringDefault(ls, tbl, "view", "form"),
+			Type:          fieldString(ls, tbl, "type"),
+			Entity:        fieldString(ls, tbl, "entity"),
+			Form:          fieldString(ls, tbl, "form"),
+			As:            fieldString(ls, tbl, "as"),
+			World:         fieldString(ls, tbl, "world"),
+			List:          fieldString(ls, tbl, "list"),
+			Query:         fieldString(ls, tbl, "q"),
+			Clip:          fieldString(ls, tbl, "clip"),
+			Pad:           fieldInt(ls, tbl, "pad", defaultCropPad),
+			Arrows:        b.readAnnotations(ls, tbl),
+			AwaitVersions: fieldInt(ls, tbl, "await_versions", 0),
+		},
 	}
 	// Every view the SPA routes and stamps a readiness marker on. A view with
 	// no marker has nothing for the capture to poll and could only hang until

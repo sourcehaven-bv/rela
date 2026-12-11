@@ -1368,7 +1368,10 @@ jobs:
           go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
             ./internal/cli/
           go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
-          go test -race -tags postgres ./internal/docscli/ ./internal/docssite/
+          go test -race -tags postgres ./internal/docscli/
+          # docssite builds its scratch schema in the database rela-docs is
+          # pointed at, which is RELA_DATABASE_URL in production.
+          RELA_DATABASE_URL="$RELA_TEST_DATABASE_URL" go test -race -tags postgres ./internal/docssite/
           # Tenant isolation over one shared base (TKT-TNT9RS, TKT-5L5O0MZ).
           go test -race -tags postgres ./internal/tenant/
           # Write concurrency without a process-wide lock (TKT-WE0S2K): the

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
+
 	lua "github.com/yuin/gopher-lua"
 )
 
@@ -152,14 +154,16 @@ func pageSpec(dr *docRuntime, ls *lua.LState, tbl *lua.LTable) (CaptureSpec, boo
 	spec := CaptureSpec{
 		ProjectDir: dr.tierB.projectDir,
 		Seed:       dr.seed.ops,
-		View:       fieldStringDefault(ls, tbl, "view", "list"),
-		Type:       fieldString(ls, tbl, "type"),
-		Entity:     fieldString(ls, tbl, "entity"),
-		Form:       fieldString(ls, tbl, "form"),
-		As:         fieldString(ls, tbl, "as"),
-		World:      fieldString(ls, tbl, "world"),
-		List:       fieldString(ls, tbl, "list"),
-		Query:      fieldString(ls, tbl, "q"),
+		Shot: doccapture.Shot{
+			View:   fieldStringDefault(ls, tbl, "view", "list"),
+			Type:   fieldString(ls, tbl, "type"),
+			Entity: fieldString(ls, tbl, "entity"),
+			Form:   fieldString(ls, tbl, "form"),
+			As:     fieldString(ls, tbl, "as"),
+			World:  fieldString(ls, tbl, "world"),
+			List:   fieldString(ls, tbl, "list"),
+			Query:  fieldString(ls, tbl, "q"),
+		},
 	}
 	if !supportedView(spec.View) {
 		dr.luaFail(ls, "page: unknown view %q — one of %s", spec.View, strings.Join(supportedViews, ", "))

@@ -9,6 +9,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
+
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 	"github.com/Sourcehaven-BV/rela/internal/docscapture"
@@ -62,8 +64,12 @@ func TestCapture_Form(t *testing.T) {
 				"priority": "high", "reporter": "cap@example.com",
 			},
 		}},
-		View: "form", Type: "ticket", Entity: "TICKET-cap",
-		OutPath: out,
+		Shot: doccapture.Shot{
+			View:    "form",
+			Type:    "ticket",
+			Entity:  "TICKET-cap",
+			OutPath: out,
+		},
 	}
 	png, err := capr.Capture(context.Background(), spec)
 	if err != nil {
@@ -87,8 +93,13 @@ func TestCapture_AnnotationAndFailLoud(t *testing.T) {
 		},
 	}}
 	base := docs.CaptureSpec{
-		ProjectDir: protoDir(t), Seed: seed,
-		View: "form", Type: "ticket", Entity: "TICKET-anno",
+		ProjectDir: protoDir(t),
+		Seed:       seed,
+		Shot: doccapture.Shot{
+			View:   "form",
+			Type:   "ticket",
+			Entity: "TICKET-anno",
+		},
 	}
 
 	// Valid field anchor → success.
@@ -127,8 +138,14 @@ func TestCapture_SeedGrowsAcrossIslands(t *testing.T) {
 	// First island: seed = [t1], capture t1 (stands up the server).
 	seed := []docs.SeedOp{mk("TICKET-i1")}
 	if _, err := capr.Capture(context.Background(), docs.CaptureSpec{
-		ProjectDir: protoDir(t), Seed: seed, View: "form", Type: "ticket",
-		Entity: "TICKET-i1", OutPath: filepath.Join(t.TempDir(), "1.png"),
+		ProjectDir: protoDir(t),
+		Seed:       seed,
+		Shot: doccapture.Shot{
+			View:    "form",
+			Type:    "ticket",
+			Entity:  "TICKET-i1",
+			OutPath: filepath.Join(t.TempDir(), "1.png"),
+		},
 	}); err != nil {
 		t.Fatalf("island 1: %v", err)
 	}
@@ -137,8 +154,14 @@ func TestCapture_SeedGrowsAcrossIslands(t *testing.T) {
 	seed = append(seed, mk("TICKET-i2"))
 	out2 := filepath.Join(t.TempDir(), "2.png")
 	if _, err := capr.Capture(context.Background(), docs.CaptureSpec{
-		ProjectDir: protoDir(t), Seed: seed, View: "form", Type: "ticket",
-		Entity: "TICKET-i2", OutPath: out2,
+		ProjectDir: protoDir(t),
+		Seed:       seed,
+		Shot: doccapture.Shot{
+			View:    "form",
+			Type:    "ticket",
+			Entity:  "TICKET-i2",
+			OutPath: out2,
+		},
 	}); err != nil {
 		t.Fatalf("island 2 (seed grew): %v", err)
 	}
@@ -158,8 +181,13 @@ func TestCapture_UnrenderableEntity_FailsLoud(t *testing.T) {
 	// Seed nothing of this id; ask to capture it.
 	start := time.Now()
 	_, err = capr.Capture(context.Background(), docs.CaptureSpec{
-		ProjectDir: protoDir(t), View: "form", Type: "ticket",
-		Entity: "TICKET-does-not-exist", OutPath: filepath.Join(t.TempDir(), "x.png"),
+		ProjectDir: protoDir(t),
+		Shot: doccapture.Shot{
+			View:    "form",
+			Type:    "ticket",
+			Entity:  "TICKET-does-not-exist",
+			OutPath: filepath.Join(t.TempDir(), "x.png"),
+		},
 	})
 	if err == nil {
 		t.Fatal("expected a fail-loud error for an unrenderable entity")
@@ -186,7 +214,7 @@ func TestCapture_Crop(t *testing.T) {
 	seed := []docs.SeedOp{{Kind: "create", Type: "ticket", ID: "TICKET-crop", Properties: map[string]any{
 		"title": "x", "status": "in-progress", "priority": "high", "reporter": "a@b.c",
 	}}}
-	base := docs.CaptureSpec{ProjectDir: protoDir(t), Seed: seed, View: "form", Type: "ticket", Entity: "TICKET-crop"}
+	base := docs.CaptureSpec{ProjectDir: protoDir(t), Seed: seed, Shot: doccapture.Shot{View: "form", Type: "ticket", Entity: "TICKET-crop"}}
 
 	full := base
 	full.OutPath = filepath.Join(t.TempDir(), "full.png")
