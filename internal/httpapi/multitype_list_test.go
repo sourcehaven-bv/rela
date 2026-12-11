@@ -14,6 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -216,6 +217,7 @@ func TestMultiTypeList_RefusedRequests(t *testing.T) {
 		{"filter on a property one type lacks", "filter[status]=open", http.StatusBadRequest},
 		{"sort on a property one type lacks", "sort=status", http.StatusBadRequest},
 		{"page past the window", "page=1000&per_page=100", http.StatusBadRequest},
+		{"page that overflows the window", "page=9223372036854775807&per_page=100", http.StatusBadRequest},
 		{"filter on a shared property", "filter[title]=Alpha", http.StatusOK},
 	}
 	for _, tc := range cases {
@@ -246,8 +248,8 @@ func TestMultiTypeList_UnknownListAndMethod(t *testing.T) {
 func TestMultiTypeList_WithoutIdentityFailsClosed(t *testing.T) {
 	app, _ := newMultiTypeListApp(t, dataentryconfig.List{}, nil)
 	resp, rec := listRowsAs(withACLEnforced(aliceCtx()), t, app, nil, "inbox", "sort=title")
-	if rec.Code == http.StatusOK && len(resp.Data) > 0 {
-		t.Fatalf("served %d rows without a bound request", len(resp.Data))
+	if rec.Code == http.StatusOK && (len(resp.Data) > 0 || resp.Meta.Total > 0) {
+		t.Fatalf("served %d rows, total %d, without a bound request", len(resp.Data), resp.Meta.Total)
 	}
 }
 
@@ -302,17 +304,41 @@ func (r typeFieldResolver) FieldVisibleOnEveryRow(_ context.Context, entityType,
 	return r.hidden[entityType] != property
 }
 
+// TestMultiTypeList_ConditionIDForAnotherType pins that a per-type
+// condition id names one type only on the type-keyed read.
+func TestMultiTypeList_ConditionIDForAnotherType(t *testing.T) {
+	app, d := newMultiTypeListApp(t, dataentryconfig.List{}, nil)
+	query := "list_id=" + dataentryconfig.ListConditionID("inbox", "ticket")
+	if _, rec := listEntitiesAs(aliceCtx(), t, app, d, "feature", "features", query); rec.Code != http.StatusBadRequest {
+		t.Errorf("features with the ticket condition id: %d %s", rec.Code, rec.Body)
+	}
+	if _, rec := listEntitiesAs(aliceCtx(), t, app, d, "ticket", "tickets", query); rec.Code != http.StatusOK {
+		t.Errorf("tickets with the ticket condition id: %d %s", rec.Code, rec.Body)
+	}
+}
+
 // TestQueryBudget_MultiTypeListPageIsSizeIndependent pins the merged read's
-// cost: a fixed number of store calls per member type at 10 and 50 rows,
-// and the same rows read over a small and a large store.
+// cost, sorted and unsorted: a fixed number of store calls per member type
+// at 10 and 50 rows, and the same rows read over a small and a large store.
+// The filter keeps F-PAD off the page: every padding ticket links to it, so
+// its edges grow with the store.
 func TestQueryBudget_MultiTypeListPageIsSizeIndependent(t *testing.T) {
+	for _, sort := range []string{"&sort=title", ""} {
+		t.Run("sort="+sort, func(t *testing.T) {
+			multiTypeListBudget(t, "per_page=100&filter%5Btitle%5D%5Bne%5D=Zpad+target"+sort)
+		})
+	}
+}
+
+func multiTypeListBudget(t *testing.T, query string) {
+	t.Helper()
 	b, detail := readsFor(t, func(t *testing.T, app *App, d *acl.Declarative, ctx context.Context) {
 		t.Helper()
 		app.State().Cfg.Lists["inbox"] = dataentryconfig.List{
 			ListTypes: dataentryconfig.ListTypes{EntityTypes: []string{"ticket", "feature"}},
 			Columns:   []dataentryconfig.ListColumn{{Property: "title"}},
 		}
-		resp, rec := listRowsAs(ctx, t, app, d, "inbox", "per_page=100&sort=title")
+		resp, rec := listRowsAs(ctx, t, app, d, "inbox", query)
 		if rec.Code != http.StatusOK {
 			t.Fatalf("list: %d %s", rec.Code, rec.Body)
 		}
@@ -326,3 +352,44 @@ func TestQueryBudget_MultiTypeListPageIsSizeIndependent(t *testing.T) {
 // multiTypeListPageBudget is the store calls of a two-type list page: a
 // count and a page read per type, then the page's edges and neighbors once.
 const multiTypeListPageBudget = 8
+
+// TestMultiTypeList_UnderAWorld pins that each member type resolves through
+// the world: the faced type serves only the world's face, a faceless type
+// serves its rows, and the total counts what the world serves.
+func TestMultiTypeList_UnderAWorld(t *testing.T) {
+	app := facedTicketApp(t)
+	ctx := t.Context()
+	for _, e := range []*entity.Entity{
+		{ID: "TKT-1", Type: "ticket", Face: "draft", Properties: map[string]any{"title": "SECRET DRAFT"}},
+		{ID: "TKT-1", Type: "ticket", Face: "published", Properties: map[string]any{"title": "Published"}},
+		{ID: "TKT-2", Type: "ticket", Face: "draft", Properties: map[string]any{"title": "Draft only"}},
+		{ID: "FEAT-001", Type: "feature", Properties: map[string]any{"title": "Feature"}},
+	} {
+		if err := app.store.CreateEntity(ctx, e); err != nil {
+			t.Fatal(err)
+		}
+	}
+	app.State().Cfg.Lists["inbox"] = dataentryconfig.List{
+		ListTypes: dataentryconfig.ListTypes{EntityTypes: []string{"ticket", "feature"}},
+		Columns:   []dataentryconfig.ListColumn{{Property: "title"}},
+	}
+	d := mustNewACL(t, &acl.Policy{
+		Roles:       map[string]acl.RoleDef{"reader": {Read: []string{"*"}}},
+		Assignments: map[string]string{"alice": "reader"},
+	}, app.store)
+	setTestACL(t, app, d)
+	world := withWorld(aliceCtx(), worldHandle{name: "published", scope: store.NewWorldScope(
+		map[string]store.TypeResolution{
+			"ticket": {Chain: []entity.Face{"published"}, Fallback: store.FallbackExclude},
+		})})
+	resp, rec := listRowsAs(world, t, app, d, "inbox", "sort=title")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status %d: %s", rec.Code, rec.Body)
+	}
+	if strings.Contains(rec.Body.String(), "SECRET DRAFT") || strings.Contains(rec.Body.String(), "Draft only") {
+		t.Fatalf("served a draft under the published world: %s", rec.Body)
+	}
+	if got := rowIDs(resp); !slices.Equal(got, []string{"FEAT-001", "TKT-1"}) || resp.Meta.Total != 2 {
+		t.Errorf("rows = %v total %d, want [FEAT-001 TKT-1] total 2", got, resp.Meta.Total)
+	}
+}

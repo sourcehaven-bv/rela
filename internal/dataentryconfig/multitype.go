@@ -73,8 +73,12 @@ func normalizeListTypes(cfg *Config, meta *metamodel.Metamodel) []string {
 			errs = append(errs, fmt.Sprintf("list %q: entity_types is empty", id))
 			continue
 		case 1:
+			if err := collapsedCreateFormsError(id, l, types[0]); err != "" {
+				errs = append(errs, err)
+				continue
+			}
 			l.EntityType, l.EntityTypes = types[0], nil
-			if form, ok := l.CreateForms[types[0]]; ok && l.CreateForm == "" {
+			if form, ok := l.CreateForms[types[0]]; ok {
 				l.CreateForm = form
 			}
 			l.CreateForms = nil
@@ -84,6 +88,20 @@ func normalizeListTypes(cfg *Config, meta *metamodel.Metamodel) []string {
 		cfg.Lists[id] = l
 	}
 	return errs
+}
+
+// collapsedCreateFormsError reports create_forms a list of the one type t
+// cannot keep: a form for another type, or a create_form beside them.
+func collapsedCreateFormsError(id string, l List, t string) string {
+	if len(l.CreateForms) > 0 && l.CreateForm != "" {
+		return fmt.Sprintf("list %q: sets both create_form and create_forms; use one", id)
+	}
+	for _, other := range slices.Sorted(maps.Keys(l.CreateForms)) {
+		if other != t {
+			return fmt.Sprintf("list %q: create_forms names %q, which is not among its entity_types", id, other)
+		}
+	}
+	return ""
 }
 
 func duplicateListType(meta *metamodel.Metamodel, names []string) string {
@@ -173,7 +191,7 @@ func multiTypeColumnErrors(at string, list List, defs []namedDef) []string {
 				}
 			}
 		case c.Property != "":
-			errs = append(errs, sharedPropertyProblem(col, c.Property, defs, true)...)
+			errs = append(errs, sharedPropertyProblem(col, c.Property, defs)...)
 		}
 	}
 	return errs
@@ -188,7 +206,7 @@ func multiTypeSortErrors(at string, list List, defs []namedDef) []string {
 		if s.Property == "" || s.Property == "id" || s.Property == "modified" {
 			continue
 		}
-		errs = append(errs, sharedPropertyProblem(fmt.Sprintf("%s: sort[%d]", at, i), s.Property, defs, false)...)
+		errs = append(errs, sharedPropertyProblem(fmt.Sprintf("%s: sort[%d]", at, i), s.Property, defs)...)
 	}
 	return errs
 }
@@ -201,7 +219,7 @@ func multiTypeFilterErrors(at string, list List, defs []namedDef) []string {
 				at, i, f.Operator, joinMapKeys(validFilterOperators)))
 		}
 		if f.HasProperty() && entity.IsEntityPropertyKey(f.Property) {
-			errs = append(errs, sharedPropertyProblem(fmt.Sprintf("%s: filter[%d]", at, i), f.Property, defs, false)...)
+			errs = append(errs, sharedPropertyProblem(fmt.Sprintf("%s: filter[%d]", at, i), f.Property, defs)...)
 		}
 	}
 	for i, fc := range list.FilterControls {
@@ -212,7 +230,7 @@ func multiTypeFilterErrors(at string, list List, defs []namedDef) []string {
 		case fc.Property == "":
 			errs = append(errs, ctl+" must specify a property")
 		default:
-			errs = append(errs, sharedPropertyProblem(ctl, fc.Property, defs, false)...)
+			errs = append(errs, sharedPropertyProblem(ctl, fc.Property, defs)...)
 		}
 	}
 	return errs
@@ -235,11 +253,11 @@ func multiTypeCreateFormErrors(at string, list List, cfg *Config) []string {
 	return errs
 }
 
-// sharedPropertyProblem reports prop unless every def declares it with the
+// sharedPropertyProblem reports prop unless every def stores it with the
 // same type, list flag, format and enum values in the same order. A rollup
-// property is accepted only where allowRollup is set: a column shows it,
-// but a sort or filter on one cannot use the store query.
-func sharedPropertyProblem(at, prop string, defs []namedDef, allowRollup bool) []string {
+// is refused: its value is computed per reader after the per-type reads, so
+// the merge could not order rows on it.
+func sharedPropertyProblem(at, prop string, defs []namedDef) []string {
 	var first *metamodel.PropertyDef
 	var missing []string
 	for _, d := range defs {
@@ -251,8 +269,8 @@ func sharedPropertyProblem(at, prop string, defs []namedDef, allowRollup bool) [
 		switch {
 		case pd.Type == metamodel.PropertyTypeRows:
 			return []string{fmt.Sprintf("%s names rows property %q, which a list cannot use", at, prop)}
-		case pd.Rollup != nil && !allowRollup:
-			return []string{fmt.Sprintf("%s: rollup property %q cannot sort or filter a list with several entity_types",
+		case pd.Rollup != nil:
+			return []string{fmt.Sprintf("%s: rollup property %q cannot be used on a list with several entity_types",
 				at, prop)}
 		case first == nil:
 			first = &pd
@@ -275,7 +293,8 @@ type namedDef struct {
 }
 
 func samePropertyShape(a, b metamodel.PropertyDef) bool {
-	return a.Type == b.Type && a.List == b.List && a.Format == b.Format && slices.Equal(a.Values, b.Values)
+	return a.Type == b.Type && a.List == b.List && a.Format == b.Format && slices.Equal(a.Values, b.Values) &&
+		(a.Rollup == nil) == (b.Rollup == nil)
 }
 
 // multiTypeListRefErrors refuses a multi-type list where a setting needs a
@@ -283,6 +302,14 @@ func samePropertyShape(a, b metamodel.PropertyDef) bool {
 // page tabs, grids, command scopes and action assigns.
 func multiTypeListRefErrors(cfg *Config) []string {
 	var errs []string
+	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
+		for _, t := range cfg.Lists[id].EntityTypes {
+			if _, ok := cfg.Lists[ListConditionID(id, t)]; ok && cfg.IsMultiTypeList(id) {
+				errs = append(errs, fmt.Sprintf("lists: list id %q is also the condition id of list %q for %q",
+					ListConditionID(id, t), id, t))
+			}
+		}
+	}
 	check := func(at, listID string) {
 		if cfg.IsMultiTypeList(listID) {
 			errs = append(errs, fmt.Sprintf("%s: list %q has several entity_types, which this setting does not support",
@@ -324,11 +351,11 @@ func multiTypeListRefErrors(cfg *Config) []string {
 	for _, id := range slices.Sorted(maps.Keys(cfg.Actions)) {
 		check(fmt.Sprintf("action %q assign", id), cfg.Actions[id].Assign)
 	}
-	errs = append(errs, multiTypeDashboardRefErrors(cfg, check)...)
+	checkMultiTypeDashboardRefs(cfg, check)
 	return errs
 }
 
-func multiTypeDashboardRefErrors(cfg *Config, check func(at, listID string)) []string {
+func checkMultiTypeDashboardRefs(cfg *Config, check func(at, listID string)) {
 	for _, d := range cfg.AllDashboards() {
 		prefix := "dashboard"
 		if d.Name != "" {
@@ -338,7 +365,6 @@ func multiTypeDashboardRefErrors(cfg *Config, check func(at, listID string)) []s
 			check(fmt.Sprintf("%s: card[%d]", prefix, i), card.List)
 		}
 	}
-	return nil
 }
 
 // ListConditionID is the id the `condition:` of a list with several
@@ -358,9 +384,10 @@ func SplitListConditionID(id string) (listID, entityType string, ok bool) {
 	return id[:i], id[i+1:], true
 }
 
-// SharesProperty reports whether every row type of l declares prop alike:
-// same type, list flag, format and enum values in the same order. Rows of
-// different types can then be compared on prop as one set.
+// SharesProperty reports whether every row type of l declares prop alike
+// and stores it: same type, list flag, format and enum values in the same
+// order, and no roll-up. Rows of different types can then be filtered and
+// sorted on prop as one set.
 func (l List) SharesProperty(meta *metamodel.Metamodel, prop string) bool {
 	defs := make([]namedDef, 0, len(l.RowTypes()))
 	for _, t := range l.RowTypes() {
@@ -370,5 +397,5 @@ func (l List) SharesProperty(meta *metamodel.Metamodel, prop string) bool {
 		}
 		defs = append(defs, namedDef{name: t, def: def})
 	}
-	return sharedPropertyProblem("", prop, defs, true) == nil
+	return sharedPropertyProblem("", prop, defs) == nil
 }

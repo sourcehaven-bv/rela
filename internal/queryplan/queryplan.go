@@ -280,11 +280,8 @@ func StaticIndexSpecs(cfg *dataentryconfig.Config, meta *metamodel.Metamodel) []
 }
 
 // listShapes returns every list-shaped page the SPA requests from the list
-// endpoint: each `lists:` entry, plus one synthetic list per navigation
-// `entities:` entry (TKT-PEKL8L).
-//
-// A list with several entity_types yields one shape per row type, since
-// each type is queried on its own.
+// endpoint: each `lists:` entry once per row type, plus one synthetic list
+// per navigation `entities:` entry (TKT-PEKL8L).
 //
 // A nav entry sends the same request a list with its type, scope and sort
 // sends, so it derives the same index through the same [listIndexSpec] — and

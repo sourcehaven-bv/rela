@@ -66,23 +66,23 @@ func multiTypeQueryError(state *Schema, list dataentryconfig.List, query url.Val
 // without a sort the order is by id. The total sums the gated per-type
 // totals.
 func (p *listPipeline) multiTypeListPage(
-	ctx context.Context, listID string, list dataentryconfig.List, query url.Values, page, perPage int,
+	ctx context.Context, state *Schema, listID string, list dataentryconfig.List, query url.Values, page, perPage int,
 ) ([]*entityPkg.Entity, int, error) {
-	window := page * perPage
-	if window > maxMultiTypeWindow {
+	if page < 1 || perPage < 1 || page > maxMultiTypeWindow/perPage {
 		return nil, 0, fmt.Errorf("%w: page %d of %d rows exceeds %d rows", errListPageTooDeep,
 			page, perPage, maxMultiTypeWindow)
 	}
+	window := page * perPage
 	query = maps.Clone(query)
-	if queryGet(query, "sort") == "" {
-		query.Set("sort", "id")
+	if len(parseSortParam(query)) == 0 {
+		query.Set("sort", idSortKey)
 	}
 	var merged []*entityPkg.Entity
 	total := 0
 	for _, t := range list.EntityTypes {
 		typeQuery := maps.Clone(query)
 		typeQuery.Set(listIDParam, dataentryconfig.ListConditionID(listID, t))
-		rows, n, _, err := p.listPage(ctx, t, typeQuery, 1, window)
+		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, 1, window)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -90,7 +90,7 @@ func (p *listPipeline) multiTypeListPage(
 		total += n
 	}
 	specs := parseSortParam(query)
-	filter.QuerySortApply(newEntityQuerySort(specs, merged, p.schema().Meta), merged, entityRecord, specs)
+	filter.QuerySortApply(newEntityQuerySort(specs, merged, state.Meta), merged, entityRecord, specs)
 	start := min((page-1)*perPage, len(merged))
 	end := min(start+perPage, len(merged))
 	return merged[start:end], total, nil
@@ -120,7 +120,7 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	page, perPage := parseV1Pagination(query)
-	rows, total, err := h.lists().multiTypeListPage(r.Context(), id, list, query, page, perPage)
+	rows, total, err := h.lists().multiTypeListPage(r.Context(), state, id, list, query, page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return

@@ -93,7 +93,14 @@ func newListPipeline(app *App) *listPipeline {
 func (p *listPipeline) listPage(
 	ctx context.Context, typeName string, query map[string][]string, page, perPage int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
-	state := p.schema()
+	return p.listPageIn(ctx, p.schema(), typeName, query, page, perPage)
+}
+
+// listPageIn is listPage against state, captured once by a caller that
+// reads several types in one request.
+func (p *listPipeline) listPageIn(
+	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
+) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
 	gated, err := p.gate(ctx, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err

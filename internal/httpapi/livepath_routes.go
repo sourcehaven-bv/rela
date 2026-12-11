@@ -64,9 +64,11 @@ var (
 	liveRouteCard      = liveRoute{keys: keySet("name", "card", "anchor", "world"), heavy: true}
 	liveRouteSankey    = liveRoute{keys: keySet("world"), heavy: true}
 	// liveRouteListRows is a list's rows by list id. q is refused for the
-	// reason liveListKeys gives.
+	// reason liveListKeys gives. A replay reads up to page*per_page rows of
+	// every member type, so it counts against the diagram caps.
 	liveRouteListRows = liveRoute{
-		keys: keySet("page", "per_page", "sort", "fields", "world", QueryScopeParam), filters: true,
+		keys:    keySet("page", "per_page", "sort", "fields", "world", QueryScopeParam),
+		filters: true, heavy: true,
 	}
 	// liveRouteDocument renders the whole document on each replay, so it
 	// counts against the diagram caps too. refresh is refused: it would

@@ -2895,8 +2895,6 @@ func validateActionStyle(id string, style ActionStyle) []string {
 
 // validateActions checks action definitions: ID format, set/script exclusivity,
 // script path safety, and key shortcut validity.
-//
-//nolint:gocognit // linear validation dispatcher: one independent config-vs-metamodel check per branch; splitting would scatter the rule set without lowering real complexity.
 func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 
@@ -2956,49 +2954,9 @@ func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 		errs = append(errs, validateActionKey(id, action.Key, actionUsers(cfg, id))...)
 	}
 
-	// Validate list action references
-	for listID, list := range cfg.Lists {
-		if list.IsMultiType() {
-			continue
-		}
-		seenKeys := map[string]string{} // key → action ID
-		entDef, hasEntDef := meta.GetEntityDef(list.EntityType)
-
-		for _, actionID := range list.Actions {
-			action, ok := cfg.Actions[actionID]
-			if !ok {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: references unknown action %q", listID, actionID))
-				continue
-			}
-
-			errs = append(errs, listActionKindErrors(listID, list, actionID, action)...)
-
-			// Actions referenced by lists must have label and key
-			if action.Label == "" {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: action %q must have a label when used in a list", listID, actionID))
-			}
-			if action.Key == "" {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: action %q must have a key when used in a list", listID, actionID))
-			} else if prev, dup := seenKeys[action.Key]; dup {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: actions %q and %q have duplicate key %q", listID, prev, actionID, action.Key))
-			} else {
-				seenKeys[action.Key] = actionID
-			}
-
-			// Validate set properties against the list's entity type
-			if len(action.Set) > 0 && hasEntDef {
-				for prop := range action.Set {
-					if _, ok := entDef.Properties[prop]; !ok {
-						errs = append(errs, fmt.Sprintf(
-							"list %q: action %q sets unknown property %q for entity type %q",
-							listID, actionID, prop, list.EntityType))
-					}
-				}
-			}
+	for _, listID := range slices.Sorted(maps.Keys(cfg.Lists)) {
+		if list := cfg.Lists[listID]; !list.IsMultiType() {
+			errs = append(errs, listActionRefErrors(cfg, meta, listID, list)...)
 		}
 	}
 
@@ -3009,6 +2967,53 @@ func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 		errs = append(errs, validateToolbarActions(listID, list, cfg)...)
 	}
 
+	return errs
+}
+
+// listActionRefErrors checks the actions a single-type list references:
+// each exists, has a label and a unique key, and sets only properties of
+// the list's type.
+func listActionRefErrors(cfg *Config, meta *metamodel.Metamodel, listID string, list List) []string {
+	var errs []string
+	seenKeys := map[string]string{} // key → action ID
+	entDef, hasEntDef := meta.GetEntityDef(list.EntityType)
+
+	for _, actionID := range list.Actions {
+		action, ok := cfg.Actions[actionID]
+		if !ok {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: references unknown action %q", listID, actionID))
+			continue
+		}
+
+		errs = append(errs, listActionKindErrors(listID, list, actionID, action)...)
+
+		// Actions referenced by lists must have label and key
+		if action.Label == "" {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: action %q must have a label when used in a list", listID, actionID))
+		}
+		if action.Key == "" {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: action %q must have a key when used in a list", listID, actionID))
+		} else if prev, dup := seenKeys[action.Key]; dup {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: actions %q and %q have duplicate key %q", listID, prev, actionID, action.Key))
+		} else {
+			seenKeys[action.Key] = actionID
+		}
+
+		// Validate set properties against the list's entity type
+		if len(action.Set) > 0 && hasEntDef {
+			for prop := range action.Set {
+				if _, ok := entDef.Properties[prop]; !ok {
+					errs = append(errs, fmt.Sprintf(
+						"list %q: action %q sets unknown property %q for entity type %q",
+						listID, actionID, prop, list.EntityType))
+				}
+			}
+		}
+	}
 	return errs
 }
 

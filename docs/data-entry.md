@@ -2182,6 +2182,8 @@ lists:
 | Field             | Type   | Description                                                 |
 | ----------------- | ------ | ----------------------------------------------------------- |
 | `entity_type`     | string | Entity type to list                                         |
+| `entity_types`    | list   | Several entity types to list together, instead of `entity_type`. See [Lists with several types](#lists-with-several-types) |
+| `create_forms`    | map    | Create form per type, for a list with `entity_types`        |
 | `title`           | string | List heading                                                |
 | `header`          | string | Markdown rendered above the list (info/help; see below)     |
 | `footer`          | string | Markdown rendered below the list                            |
@@ -3162,6 +3164,57 @@ The order applies until the user sorts the list by a column. On a grouped
 list a row moves only within its section. A list grouped by a relation or by
 date buckets cannot use `order: manual`. On an entity page tab whose rows are
 in the order of an orderable relation, the relation order wins.
+
+### Lists with several types
+
+A list can show rows of more than one entity type. Name the types under
+`entity_types` instead of `entity_type`:
+
+```yaml
+lists:
+  inbox:
+    title: "Inbox"
+    entity_types: [ticket, bug]
+    columns:
+      - property: title
+        link: detail
+      - property: status
+    sort:
+      - property: title
+        direction: asc
+    create_forms:
+      ticket: create_ticket
+      bug: create_bug
+```
+
+- An abstract type in `entity_types` stands for all its variants. A type
+  that appears twice, directly or through an abstract type, is an error.
+- A list whose `entity_types` names one type behaves as if it had
+  `entity_type`.
+- Every property that a column, `sort`, `filters` or `filter_controls`
+  names must exist on every type, with the same type, `list:` and
+  `values:`. Rows properties and roll-ups are not allowed.
+- `condition:` applies to every type and is checked against each.
+- Relation, busy and toggle columns and relation filter controls are not
+  allowed.
+- These keys are not allowed on such a list: `create_form` (use
+  `create_forms`), `create_world`, `edit_form`, `detail_view`, `actions`,
+  `toolbar_actions`, `export_render`, `group_by`, `order`, `suggestions`
+  and `assign`.
+- Such a list cannot be the source of a navigation `items_from`, a page
+  tab, a grid, a dashboard card, a command's `available_on` or an
+  `assign` action.
+
+The rows come from `GET /api/v1/_lists/{id}/rows`. It takes `page`,
+`per_page`, `sort`, `q`, `fields`, `query_scope`, `world` and
+`filter[...]`. Each row carries its own `type`. The rows are merged in the
+list's sort order, with ties broken by id, and the total is the sum over
+the types. Each type is read under the caller's own access rights, so a
+type the caller may not read adds no rows. A page beyond the first 10,000
+rows is refused with `invalid_page`. The response's `_actions` holds a
+`create:<type>` entry for each type the caller may create.
+
+`GET /api/v1/{type}?list_id=<id>` refuses a list with several types.
 
 ## Views
 

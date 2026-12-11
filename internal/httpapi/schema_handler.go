@@ -288,8 +288,9 @@ func resolveListDirections(
 func listRefreshTypes(
 	s *Schema, id string, list dataentryconfig.List, conditionReads func(listID string) map[string]bool,
 ) []string {
-	var refresh []string
-	for _, t := range list.RowTypes() {
+	types := list.RowTypes()
+	refresh := make([]string, 0, len(types))
+	for _, t := range types {
 		var cond map[string]bool
 		if conditionReads != nil {
 			condID := id

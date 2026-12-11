@@ -170,7 +170,9 @@ func TestListPushdown_Eligibility(t *testing.T) {
 		{"external ref filter", "filter%5Bjira%5D=J-1", false},
 		{"external ref sort", "sort=jira", false},
 		{"virtual sort key declared as a property", "sort=-modified", false},
-		{"virtual id sort", "sort=id", false},
+		{"id sort, the store's own tiebreak", "sort=id", true},
+		{"title then id", "sort=title,id", true},
+		{"descending id sort", "sort=-id", false},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			_, ok := planListPushdown(meta, "ticket", testGatedQuery(parseQuery(tc.query), isRel), allow, store.TrivialScope(), 1, 25)

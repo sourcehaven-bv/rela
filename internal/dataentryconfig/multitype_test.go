@@ -162,6 +162,15 @@ lists:
 lists:
   l: { title: L, entity_types: [task, isms.task], columns: [{property: title}] }
 `, `names "isms.task" more than once`},
+		{"list id is a condition id", `
+lists:
+  l: { title: L, entity_types: [ticket, bug], columns: [{property: title}] }
+  "l:bug": { title: B, entity_type: bug, columns: [{property: title}] }
+`, `list id "l:bug" is also the condition id of list "l"`},
+		{"create form for a type the list collapsed away", `
+lists:
+  l: { title: L, entity_types: [ticket], columns: [{property: title}], create_forms: { bug: new_bug } }
+`, `create_forms names "bug", which is not among its entity_types`},
 		{"unknown type", `
 lists:
   l: { title: L, entity_types: [ticket, nope], columns: [{property: title}] }
@@ -243,5 +252,26 @@ func TestListConditionID_RoundTrip(t *testing.T) {
 	}
 	if _, _, ok := SplitListConditionID("plain"); ok {
 		t.Error("split of an id without a colon reported ok")
+	}
+}
+
+func TestListSharesProperty_RefusesRollups(t *testing.T) {
+	stored := metamodel.PropertyDef{Type: "integer"}
+	rolled := metamodel.PropertyDef{Type: "integer", Rollup: &metamodel.RollupDef{}}
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
+		"a": {Properties: map[string]metamodel.PropertyDef{"n": stored, "r": rolled}},
+		"b": {Properties: map[string]metamodel.PropertyDef{"n": stored, "r": rolled}},
+		"c": {Properties: map[string]metamodel.PropertyDef{"n": rolled}},
+	}}
+	ab := List{ListTypes: ListTypes{EntityTypes: []string{"a", "b"}}}
+	ac := List{ListTypes: ListTypes{EntityTypes: []string{"a", "c"}}}
+	if !ab.SharesProperty(meta, "n") {
+		t.Error("a stored property on both types is shared")
+	}
+	if ab.SharesProperty(meta, "r") {
+		t.Error("a roll-up is not shared for sort or filter")
+	}
+	if ac.SharesProperty(meta, "n") {
+		t.Error("stored on one type and rolled up on the other is not alike")
 	}
 }
