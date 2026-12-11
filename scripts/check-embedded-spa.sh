@@ -15,7 +15,7 @@
 #                         its referenced entry assets exist and are non-empty.
 #                         Catches a build that silently produced nothing.
 #
-#   absent <bin> <dir>    the inverse, for headless builds: the binary contains
+#   absent <bin> <dir>    the inverse, for rela-server builds: the binary contains
 #                         none of those asset names and no editor bundle. A
 #                         scan error fails it rather than reading as "absent".
 #

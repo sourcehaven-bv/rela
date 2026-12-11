@@ -11,7 +11,7 @@ import { RelationHistoryPage } from "../pages/relation-history.page";
 // be shared, bookmarked, and survive a reload (TKT-YOHC3N).
 //
 // Version history is a pgstore-only capability, so this suite runs against
-// `rela-server-postgres` and SKIPS when RELA_E2E_DATABASE_URL is unset. The
+// `rela-deck-postgres` and SKIPS when RELA_E2E_DATABASE_URL is unset. The
 // postgres backend starts EMPTY, so each test creates the entities it needs.
 test.describe("history view URL params", () => {
   test.skip(

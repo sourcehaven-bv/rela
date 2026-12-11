@@ -6,7 +6,8 @@ kind: chore
 priority: medium
 effort: m
 tags: blocked-upstream
-status: backlog
+started: "2026-12-11"
+status: in-progress
 ---
 
 ## Description

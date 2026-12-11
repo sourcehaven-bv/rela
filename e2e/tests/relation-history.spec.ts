@@ -8,7 +8,7 @@ import { RelationHistoryPage } from "../pages/relation-history.page";
 import { RelationCardsPage } from "../pages/relation-cards.page";
 
 // Relation content history is a pgstore-only capability, so this suite runs
-// against `rela-server-postgres` (the postgresTest fixture) and SKIPS when
+// against `rela-deck-postgres` (the postgresTest fixture) and SKIPS when
 // RELA_E2E_DATABASE_URL is unset — the default fsstore e2e run has no database.
 //
 // The postgres backend starts EMPTY (entities live in the DB, not the fixture's

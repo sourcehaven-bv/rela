@@ -17,12 +17,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
-// Builder returns the [uihost.Builder] of the web UI, or nil in a headless
-// build, which has no UI.
+// Builder returns the [uihost.Builder] of the web UI.
 func Builder() uihost.Builder {
-	if Headless {
-		return nil
-	}
 	return func(h uihost.Host) uihost.UI {
 		ui, err := New(h)
 		// coverage-ignore-start: panic-invariant: the server sets every Host field

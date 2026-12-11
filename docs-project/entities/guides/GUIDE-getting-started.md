@@ -21,8 +21,9 @@ go install github.com/Sourcehaven-BV/rela/cmd/rela@latest
 go install github.com/Sourcehaven-BV/rela/cmd/rela-server@latest
 ```
 
-`rela` is the command-line tool. `rela-server` serves the REST API and the web
-app.
+`rela` is the command-line tool. `rela-server` serves the REST API.
+`rela-deck` serves the API and the web app. It embeds the built web app, so
+take it from a release archive, or build it from source as shown below.
 
 ### Building from Source
 
@@ -31,9 +32,10 @@ git clone https://github.com/Sourcehaven-BV/rela.git
 cd rela
 go build -o rela ./cmd/rela
 go build -o rela-server ./cmd/rela-server
+just build-deck   # builds the web app, then bin/rela-deck
 
 # Optionally install to your PATH
-mv rela rela-server /usr/local/bin/
+mv rela rela-server bin/rela-deck /usr/local/bin/
 ```
 
 ## Create a project
@@ -239,7 +241,7 @@ Commit the project to git to get history and review for free.
 
 ## Serve the API and the web app
 
-`rela-server` reads `data-entry.yaml` for the web app's lists, forms and menu.
+`rela-deck` reads `data-entry.yaml` for the web app's lists, forms and menu.
 The smallest one gives the app a name:
 
 ```bash
@@ -248,7 +250,7 @@ version: "1.0"
 app:
   name: "Tracker"
 EOF
-rela-server -project .
+rela-deck -project .
 ```
 
 The server listens on <http://localhost:8080>. Open it for the web app, or call

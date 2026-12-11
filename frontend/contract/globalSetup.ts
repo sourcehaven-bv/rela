@@ -2,8 +2,8 @@
 //
 // The binary comes from RELA_CONTRACT_SERVER, else it is built here into
 // bin/rela-server-memory, every run, so a run never tests an old server (go
-// build only redoes what changed). Building needs the SPA embedded
-// (`just build-frontend`), because rela-server refuses to start without it.
+// build only redoes what changed). rela-server serves no UI, so no SPA build
+// is needed.
 // The fixture project is copied to a temp dir, so the committed copy is never
 // written to.
 

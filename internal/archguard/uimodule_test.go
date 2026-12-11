@@ -55,7 +55,7 @@ func TestUIModuleImportsOnlyPkg(t *testing.T) {
 
 // pkgDepTagSets are the build tag sets under which pkg/ must not link the
 // UI module.
-var pkgDepTagSets = []string{"", "headless", "sqlite", "postgres", "memorybackend", "headless,sqlite"}
+var pkgDepTagSets = []string{"", "sqlite", "postgres", "memorybackend"}
 
 // TestPkgDepsExcludeUIModule pins that no package under pkg/ links the UI
 // module, directly or through an internal package, under any build.

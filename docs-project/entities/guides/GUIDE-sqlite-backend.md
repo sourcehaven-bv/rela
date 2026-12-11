@@ -24,11 +24,12 @@ Use it for a desktop install or a single-server deployment. If you need two
 processes against one dataset, use PostgreSQL; this backend will refuse to
 start rather than let that happen.
 
-## Headless server
+## Server with and without the web UI
 
-`rela-server-headless-sqlite` is the same server with the web UI left out.
-It serves the REST API under `/api/v1`, server-sent events and the remote
-MCP endpoint, and nothing else:
+`rela-server-sqlite` serves the API without the web UI.
+`rela-deck-sqlite` is the same server with the web UI. Both take the same
+flags. `rela-server-sqlite` serves the REST API under `/api/v1`,
+server-sent events and the remote MCP endpoint, and nothing else:
 
 - `/` answers a short text that points to `/api/v1` and to the OpenAPI
   document.
@@ -38,10 +39,14 @@ MCP endpoint, and nothing else:
 - Co-editing is off, and operator assets under `/_custom/` are not served.
 
 Use it when clients reach rela only through the API or MCP, or when you host
-a UI elsewhere. It ships in its own archive,
-`rela-headless-sqlite_<version>_<os>_<arch>`, and takes the same flags as
-`rela-server-sqlite`. To build it from source, run
-`just build-server-headless-sqlite`. That build does not need the frontend.
+a UI elsewhere. To build it from source, run `just build-server-sqlite`.
+That build does not need the frontend.
+
+Releases before rela-server became API-only shipped this server as
+`rela-server-headless-sqlite`, in the archive
+`rela-headless-sqlite_<version>_<os>_<arch>`. That archive ships for one
+more release, with the same binary as `rela-server-sqlite`, and is then
+removed.
 
 ## What still lives on disk
 

@@ -74,10 +74,10 @@ else
   echo "    skipped: RELA_TEST_DATABASE_URL not set (pgstore reads low without it)"
 fi
 
-echo "==> [3/4] e2e coverage (Playwright drives the instrumented rela-server)"
+echo "==> [3/4] e2e coverage (Playwright drives the instrumented rela-deck)"
 if [ "${RUN_E2E:-0}" = "1" ] && [ -d e2e ]; then
   mkdir -p bin
-  go build -cover -covermode=set -o bin/rela-server ./cmd/rela-server
+  go build -cover -covermode=set -o bin/rela-deck ./cmd/rela-deck
   ( cd e2e && RELA_E2E_COVERDIR="$E2E_DIR" npx playwright test ) || true
 else
   echo "    skipped: set RUN_E2E=1 to include e2e (slow; needs Playwright browsers)"

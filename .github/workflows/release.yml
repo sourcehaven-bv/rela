@@ -105,7 +105,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      # rela-server embeds the Vue SPA via //go:embed from the gitignored
+      # rela-deck and rela-docs embed the Vue SPA via //go:embed from the gitignored
       # internal/dataentry/static/v2/. Without this build the embed resolves
       # to an empty tree and the release ships a dead web UI (BUG-2YZ575) —
       # the Go build itself stays green, so only the guard below catches it.
@@ -138,10 +138,9 @@ jobs:
       # what ships, so dropping or reordering the build step fails the release
       # instead of silently republishing the BUG-2YZ575 regression.
       #
-      # Every non-headless binary that links internal/dataentry embeds the SPA, across BOTH
-      # archives — rela-server-postgres lives in rela-postgres_*, which the
-      # rela_* glob does not match. One linux/amd64 archive per pair is enough:
-      # all platforms are built from the same embed source in this same job.
+      # Every binary that links internal/dataentry embeds the SPA, across all
+      # three archives. One linux/amd64 archive per binary is enough: all
+      # platforms are built from the same embed source in this same job.
       - name: Verify packaged binaries embed the SPA
         run: |
           set -euo pipefail
@@ -159,18 +158,15 @@ jobs:
               internal/dataentry/static/v2
             rm -rf "$dir"
           }
-          check 'rela_*_linux_amd64.tar.gz'          rela-server
           check 'rela_*_linux_amd64.tar.gz'          rela-docs
-          check 'rela-postgres_*_linux_amd64.tar.gz' rela-server-postgres
           check 'rela_*_linux_amd64.tar.gz'          rela-deck
           check 'rela-postgres_*_linux_amd64.tar.gz' rela-deck-postgres
           check 'rela-sqlite_*_linux_amd64.tar.gz'   rela-deck-sqlite
-          check 'rela-sqlite_*_linux_amd64.tar.gz'   rela-server-sqlite
 
-      # The inverse guard: the headless servers must ship WITHOUT the SPA and
-      # the editor bundle. If the `headless` tag stopped excluding the embeds,
-      # the binaries would quietly grow the UI back; this fails the release.
-      - name: Verify headless binaries embed no SPA
+      # The inverse guard: rela-server is headless (TKT-ZKO3QA8), so every
+      # rela-server binary must ship WITHOUT the SPA and the editor bundle. If
+      # cmd/rela-server linked the UI again, this fails the release.
+      - name: Verify rela-server binaries embed no SPA
         run: |
           set -euo pipefail
           check_absent() {
@@ -187,6 +183,9 @@ jobs:
               internal/dataentry/static/v2
             rm -rf "$dir"
           }
+          check_absent 'rela_*_linux_amd64.tar.gz'                   rela-server
+          check_absent 'rela-postgres_*_linux_amd64.tar.gz'          rela-server-postgres
+          check_absent 'rela-sqlite_*_linux_amd64.tar.gz'            rela-server-sqlite
           check_absent 'rela-headless-sqlite_*_linux_amd64.tar.gz'   rela-server-headless-sqlite
           check_absent 'rela-headless-postgres_*_linux_amd64.tar.gz' rela-server-headless-postgres
 

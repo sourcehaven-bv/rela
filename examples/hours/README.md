@@ -8,7 +8,7 @@ seed data covers the weeks of 2026-11-16 to 2026-11-30.
 From the repository root:
 
 ```sh
-go run ./cmd/rela-server -project examples/hours -port 8080
+go run ./cmd/rela-deck -project examples/hours -port 8080
 # or: just dev examples/hours
 ```
 

@@ -4,7 +4,7 @@
 
 Rela Desktop is the rela app for macOS, Windows and Linux. It opens a project in
 a native window, with a menu bar, notifications and save dialogs. It runs the
-same data-entry app as `rela-server`, on your own machine, with no server or
+same data-entry app as `rela-deck`, on your own machine, with no server or
 login.
 
 This guide covers what is specific to the desktop app: opening a project,
@@ -28,7 +28,7 @@ brings its window to the front.
 
 The desktop app does not apply `acl.yaml`. You own the machine and the files, so
 an ACL could not restrict you. The ACL still applies when the same project is
-served by `rela-server`.
+served by `rela-deck`.
 
 ## Rela documents
 

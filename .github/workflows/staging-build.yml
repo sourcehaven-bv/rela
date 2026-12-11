@@ -84,7 +84,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
 
-      # rela-server embeds the Vue SPA via //go:embed from the gitignored
+      # rela-deck embeds the Vue SPA via //go:embed from the gitignored
       # internal/dataentry/static/v2/. Without this build the embed resolves to
       # an empty tree and the binary exits at startup with "embedded SPA is
       # missing index.html" (BUG-2YZ575) — while the Go build stays green.
@@ -138,11 +138,11 @@ jobs:
           STAGING_VERSION: ${{ steps.version.outputs.version }}
 
       # Artifact-level guard, same as release.yml: assert the binaries that were
-      # actually PACKAGED embeds the SPA. The tree check above validates the
+      # actually PACKAGED embed the SPA, or none for the headless rela-server. The tree check above validates the
       # working directory; this validates what ships. Without it, dropping or
       # reordering the frontend build would silently produce a tarball that
       # takes the staging host down at startup.
-      - name: Verify packaged binary embeds the SPA
+      - name: Verify the packaged servers
         run: |
           set -euo pipefail
           archive=$(find dist -maxdepth 1 -name 'rela-postgres_*_linux_amd64.tar.gz' | head -1)
@@ -151,13 +151,13 @@ jobs:
             exit 1
           fi
           dir=$(mktemp -d)
-          for binary in rela-server-postgres rela-deck-postgres; do
-            tar xzf "$archive" -C "$dir" "$binary"
-            ./scripts/check-embedded-spa.sh binary "$dir/$binary" \
-              internal/dataentry/static/v2
-          done
+          tar xzf "$archive" -C "$dir" rela-deck-postgres rela-server-postgres
+          ./scripts/check-embedded-spa.sh binary "$dir/rela-deck-postgres" \
+            internal/dataentry/static/v2
+          ./scripts/check-embedded-spa.sh absent "$dir/rela-server-postgres" \
+            internal/dataentry/static/v2
           rm -rf "$dir"
-          echo "Packaged binaries embed the SPA: $(basename "$archive")"
+          echo "rela-deck-postgres embeds the SPA; rela-server-postgres has none: $(basename "$archive")"
 
       # The digest the deploy pins. roles/atlas passes it to get_url's
       # `checksum:`, which hard-fails the task on a mismatch, so publishing it
