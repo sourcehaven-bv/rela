@@ -26,7 +26,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 			"KanbanCellColor", "KanbanColumn", "KanbanColumnsFrom", "KanbanSwimlane", "LLMAction",
 			"LLMBatch", "LLMContentInput", "LLMCreateOutput", "LLMInputs", "LLMOutputs", "LLMRelateOutput",
 			"LLMRelatedInput", "List", "ListBuckets", "ListColumn", "ListGroup",
-			"ListGroupBy", "MessageCards", "MessageDisplay", "MessagePresentation", "NavItemsChildren", "NavItemsFrom", "NavItemsInitial", "NavItemsStatus", "NavStatusRule",
+			"ListGroupBy", "ListTypes", "MessageCards", "MessageDisplay", "MessagePresentation", "NavItemsChildren", "NavItemsFrom", "NavItemsInitial", "NavItemsStatus", "NavStatusRule",
 			"NavigationEntry", "NextActionBand", "NextActionProminence", "OperatorColor", "Page", "PageHeader", "PageMode", "PageTab",
 			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig",
 			"RelationProperty", "ResolvedPalette", "Sankey", "SankeyPips", "SankeyType", "SectionCreate",

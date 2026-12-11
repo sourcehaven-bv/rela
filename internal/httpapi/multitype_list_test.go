@@ -15,6 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -391,5 +392,41 @@ func TestMultiTypeList_UnderAWorld(t *testing.T) {
 	}
 	if got := rowIDs(resp); !slices.Equal(got, []string{"FEAT-001", "TKT-1"}) || resp.Meta.Total != 2 {
 		t.Errorf("rows = %v total %d, want [FEAT-001 TKT-1] total 2", got, resp.Meta.Total)
+	}
+}
+
+// TestMultiTypeList_DeepestPageCost pins the read at the largest window the
+// route allows, page 100 of 100: the same store calls as page 1, a 200 with
+// no rows past the end, and the response size of an empty page.
+func TestMultiTypeList_DeepestPageCost(t *testing.T) {
+	app, counting, d, ctx := newBudgetAppPadded(t, 50, 0, memstore.New(), budgetMeta())
+	app.State().Cfg.Lists["inbox"] = dataentryconfig.List{
+		ListTypes: dataentryconfig.ListTypes{EntityTypes: []string{"ticket", "feature"}},
+		Columns:   []dataentryconfig.ListColumn{{Property: "title"}},
+	}
+	read := func(query string) (v1.ListResponse, int, map[string]int) {
+		counting.Reset()
+		resp, rec := listRowsAs(ctx, t, app, d, "inbox", query)
+		if rec.Code != http.StatusOK {
+			t.Fatalf("%s: %d %s", query, rec.Code, rec.Body)
+		}
+		return resp, rec.Body.Len(), counting.Calls()
+	}
+	first, _, firstCalls := read("page=1&per_page=100&sort=title")
+	deep, size, deepCalls := read("page=100&per_page=100&sort=title")
+	if len(first.Data) == 0 {
+		t.Fatal("page 1 is empty, so this pins nothing")
+	}
+	if len(deep.Data) != 0 || deep.Meta.Total != first.Meta.Total {
+		t.Errorf("deepest page: %d rows, total %d; want 0 rows, total %d",
+			len(deep.Data), deep.Meta.Total, first.Meta.Total)
+	}
+	if size > 1024 {
+		t.Errorf("deepest page body is %d bytes, want an empty page", size)
+	}
+	for _, m := range []string{"CountMatched", "GraphQueryHeaders"} {
+		if deepCalls[m] != firstCalls[m] {
+			t.Errorf("%s: %d calls at page 100, %d at page 1", m, deepCalls[m], firstCalls[m])
+		}
 	}
 }

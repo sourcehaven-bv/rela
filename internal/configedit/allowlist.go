@@ -247,6 +247,7 @@ var editable = map[File][]string{
 		"piles.toggles.[].**",
 		"lists.*.condition",
 		"lists.*.create_form",
+		"lists.*.create_forms.*",
 
 		// Deck's quick entry (TKT-24L1H36) names a form, a list and a desktop
 		// hotkey; it runs no code and grants nothing the form does not.
@@ -255,6 +256,7 @@ var editable = map[File][]string{
 		"lists.*.edit_form",
 		"lists.*.empty_message",
 		"lists.*.entity_type",
+		"lists.*.entity_types.[]",
 		"lists.*.filter_controls.[].**",
 		"lists.*.filters.[].**",
 		"lists.*.footer",
