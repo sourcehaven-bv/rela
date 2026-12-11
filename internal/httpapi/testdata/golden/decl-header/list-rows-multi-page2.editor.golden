@@ -1,0 +1,86 @@
+request: GET /api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2
+identity: header editor@example.test
+status: 200
+header X-Total-Count: 10
+header Link: </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="first", </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="prev", </api/v1/_lists/everything/rows?page=3&per_page=2>; rel="next", </api/v1/_lists/everything/rows?page=5&per_page=2>; rel="last"
+reads: CountMatched=2 GraphQueryHeaders=3 ListEntityHeaders=1 ListRelations=3 MatchingFaces=1
+breadth: ListEntityHeaders=1/1 ListRelations=4/3 MatchingFaces=1/1
+bodies: GraphQuery=2/3 ListEntityHeaders=0/1
+versions: 
+body:
+{
+  "data": [
+    {
+      "_self": "/api/v1/tickets/TKT-6",
+      "id": "TKT-6",
+      "type": "ticket",
+      "_title": "Foxtrot",
+      "properties": {
+        "budget": "foxtrot-budget",
+        "secret": "foxtrot-secret",
+        "status": "open",
+        "title": "Foxtrot"
+      },
+      "_actions": {
+        "delete": true,
+        "rename": false,
+        "update": true
+      },
+      "_versions": {
+        "properties": {
+          "budget": "732d178c",
+          "closed_on": "3b61ad82",
+          "due": "7a1d7fdf",
+          "note": "731d8cea",
+          "screenshot": "94bc0a4d",
+          "secret": "2247ce49",
+          "start": "907244bf",
+          "status": "b4ff662c",
+          "title": "c247f9c9"
+        }
+      },
+      "_world": {
+        "name": "published",
+        "face": "",
+        "via": "unscoped"
+      }
+    },
+    {
+      "_self": "/api/v1/persons/PERS-editor",
+      "id": "PERS-editor",
+      "type": "person",
+      "_title": "Eddie Editor",
+      "properties": {
+        "email": "editor@example.test",
+        "title": "Eddie Editor"
+      },
+      "relations": {
+        "watches": [
+          "TKT-4"
+        ]
+      },
+      "_actions": {
+        "delete": false,
+        "rename": false,
+        "update": false
+      },
+      "_versions": {
+        "properties": {
+          "email": "3c53b7fc",
+          "title": "0bf9ba1c"
+        }
+      },
+      "_world": {
+        "name": "published",
+        "face": "",
+        "via": "unscoped"
+      }
+    }
+  ],
+  "meta": {
+    "total": 10,
+    "page": 2,
+    "per_page": 2,
+    "has_more": true
+  }
+}

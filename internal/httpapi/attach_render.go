@@ -374,6 +374,10 @@ func (ar attachRenderer) listRenderer(
 	if !ok {
 		return nil, "", fmt.Errorf("attach_render: unknown list %q", listID)
 	}
+	if listCfg.IsMultiType() {
+		return nil, "", fmt.Errorf("attach_render: list %q has several entity_types, which export does not support",
+			listID)
+	}
 	render, err := ar.a.export.listExportRenderer(ctx, listCfg.EntityType, navItemsListQuery(listID, listCfg))
 	if err != nil {
 		if errors.Is(err, errBadFilter) || errors.Is(err, errBadQueryScope) || errors.Is(err, errPropertyNotVisible) {

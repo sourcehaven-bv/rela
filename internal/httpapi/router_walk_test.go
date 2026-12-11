@@ -142,6 +142,7 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_feeds/{feed}", "/api/v1/_feeds/nope.ics", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_search", "/api/v1/_search?q=ticket", 0, ""},
 	{http.MethodGet, "/api/v1/_position", "/api/v1/_position?type=ticket&id=TKT-001", 0, ""},
+	{http.MethodGet, "/api/v1/_lists/{id}/rows", "/api/v1/_lists/nonexistent/rows", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_analyze", "/api/v1/_analyze", 0, ""},
 	// no sources configured → empty suggestion
 	{http.MethodGet, "/api/v1/_next_action", "/api/v1/_next_action", http.StatusOK, ""},

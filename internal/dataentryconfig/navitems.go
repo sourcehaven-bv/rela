@@ -58,6 +58,9 @@ func navItemsFromErrors(nav NavigationEntry, cfg *Config, meta *metamodel.Metamo
 	if !ok {
 		return append(errs, fmt.Sprintf("%s: references unknown list %q", prefix, from.List))
 	}
+	if list.IsMultiType() {
+		return errs
+	}
 	errs = append(errs, navItemsPageErrors(prefix, from.Page, list.EntityType, cfg)...)
 	if from.Create && list.CreateForm == "" && !hasCreateForm(cfg, list.EntityType) {
 		errs = append(errs, fmt.Sprintf(
@@ -129,6 +132,9 @@ func navItemsRelatedList(
 	list, ok := cfg.Lists[listID]
 	if !ok {
 		*errs = append(*errs, fmt.Sprintf("%s: references unknown list %q", prefix, listID))
+		return "", false
+	}
+	if list.IsMultiType() {
 		return "", false
 	}
 	if via == "" {

@@ -1,0 +1,181 @@
+package httpapi
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"net/http"
+	"net/url"
+	"slices"
+	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/filter"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
+)
+
+// listRowsPrefix is the route of a list's rows, read by list id rather than
+// by entity type: GET /api/v1/_lists/{id}/rows. It serves a list with
+// several entity_types (TKT-R639IM3); a list with one type delegates to
+// the type-keyed read.
+const listRowsPrefix = "/api/v1/_lists/"
+
+// maxMultiTypeWindow caps offset+limit on a list with several types. Each
+// type reads that many rows before the merge, so the cap bounds one
+// request at types × maxMultiTypeWindow rows.
+const maxMultiTypeWindow = 10000
+
+// errListPageTooDeep reports a page past maxMultiTypeWindow.
+var errListPageTooDeep = errors.New("page is too deep for a list with several entity_types")
+
+// multiTypeListParams are the query keys the rows of a list with several
+// types accept, beside `filter[...]`. Any other key is refused, so a
+// single-type option is never silently applied to one type only.
+var multiTypeListParams = map[string]bool{
+	"page": true, "per_page": true, "sort": true, "q": true, "fields": true,
+	QueryScopeParam: true, WorldParam: true,
+}
+
+// multiTypeQueryError checks the query of a list with several types: only
+// the allowed keys, and filters and sort keys on properties every row type
+// declares alike.
+func multiTypeQueryError(state *Schema, list dataentryconfig.List, query url.Values) error {
+	for _, key := range slices.Sorted(maps.Keys(query)) {
+		if !multiTypeListParams[key] && !strings.HasPrefix(key, "filter[") {
+			return fmt.Errorf("%w: %q is not supported on a list with several entity_types", errBadFilter, key)
+		}
+	}
+	for _, ref := range listQueryProperties(query, nil) {
+		if !entityPkg.IsEntityPropertyKey(ref.property) || filter.IsVirtualSortProperty(ref.property) {
+			continue
+		}
+		if !list.SharesProperty(state.Meta, ref.property) {
+			return fmt.Errorf("%w: cannot %s on %q: the list's entity_types do not all declare it alike",
+				errBadFilter, ref.use, ref.property)
+		}
+	}
+	return nil
+}
+
+// multiTypeListPage reads one page of a list with several entity_types.
+// Each type runs the single-type pipeline for the first page*perPage rows,
+// under its own read gate, field gate, scope and the list's condition
+// compiled for that type. The rows merge in one order, ties broken by id;
+// without a sort the order is by id. The total sums the gated per-type
+// totals.
+func (p *listPipeline) multiTypeListPage(
+	ctx context.Context, state *Schema, listID string, list dataentryconfig.List, query url.Values, page, perPage int,
+) ([]*entityPkg.Entity, int, error) {
+	if page < 1 || perPage < 1 || page > maxMultiTypeWindow/perPage {
+		return nil, 0, fmt.Errorf("%w: page %d of %d rows exceeds %d rows", errListPageTooDeep,
+			page, perPage, maxMultiTypeWindow)
+	}
+	window := page * perPage
+	query = maps.Clone(query)
+	if len(parseSortParam(query)) == 0 {
+		query.Set("sort", idSortKey)
+	}
+	var merged []*entityPkg.Entity
+	total := 0
+	for _, t := range list.EntityTypes {
+		typeQuery := maps.Clone(query)
+		typeQuery.Set(listIDParam, dataentryconfig.ListConditionID(listID, t))
+		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, 1, window)
+		if err != nil {
+			return nil, 0, err
+		}
+		merged = append(merged, rows...)
+		total += n
+	}
+	specs := parseSortParam(query)
+	filter.QuerySortApply(newEntityQuerySort(specs, merged, state.Meta), merged, entityRecord, specs)
+	start := min((page-1)*perPage, len(merged))
+	end := min(start+perPage, len(merged))
+	return merged[start:end], total, nil
+}
+
+// handleV1ListRows serves GET /api/v1/_lists/{id}/rows. An unknown list is
+// a 404: list ids are config, which is not secret.
+func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Request) {
+	if r.Method != http.MethodGet {
+		writeV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
+		return
+	}
+	id, ok := listRowsID(r.URL.Path)
+	state := h.schema()
+	list, found := state.Cfg.Lists[id]
+	if !ok || !found {
+		writeV1Error(w, r, http.StatusNotFound, "not_found", "Resource not found", "")
+		return
+	}
+	if !list.IsMultiType() {
+		h.serveSingleTypeListRows(w, r, state, id, list)
+		return
+	}
+	query := r.URL.Query()
+	if err := multiTypeQueryError(state, list, query); err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
+	page, perPage := parseV1Pagination(query)
+	rows, total, err := h.lists().multiTypeListPage(r.Context(), state, id, list, query, page, perPage)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
+	outgoing, incoming, neighbors, err := servedFacePageEdges(
+		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), rows)
+	if err != nil {
+		writeGateError(w, r, err)
+		return
+	}
+	plural := pluralOf(state.Meta)
+	data := h.wireListRows(r.Context(), state, func(e *entityPkg.Entity) string { return plural(e.Type) },
+		query, false, rows, outgoing, incoming, neighbors)
+	setListHeaders(w, r, page, perPage, total, strings.TrimPrefix(listRowsPrefix, "/api/v1/")+id+"/rows")
+	writeV1JSON(w, http.StatusOK, v1.ListResponse{
+		Data:    data,
+		Meta:    v1.ListMeta{Total: total, Page: page, PerPage: perPage, HasMore: (page-1)*perPage+len(rows) < total},
+		Actions: h.multiTypeCreateActions(r.Context(), list),
+	})
+}
+
+// serveSingleTypeListRows answers the list route for a list with one type
+// through the type-keyed read, naming the list so its condition applies.
+func (h *entityReadHandler) serveSingleTypeListRows(
+	w http.ResponseWriter, r *http.Request, state *Schema, id string, list dataentryconfig.List,
+) {
+	query := r.URL.Query()
+	query.Set(listIDParam, id)
+	r2 := r.Clone(r.Context())
+	r2.URL.RawQuery = query.Encode()
+	h.handleV1ListEntities(w, r2, list.EntityType, pluralOf(state.Meta)(list.EntityType))
+}
+
+// multiTypeCreateActions offers `create:<type>` for each type of the list's
+// create_forms the principal may create. The write endpoint authorizes the
+// create again; this only decides which menu entries to show.
+func (h *entityReadHandler) multiTypeCreateActions(ctx context.Context, list dataentryconfig.List) map[string]bool {
+	out := make(map[string]bool, len(list.CreateForms))
+	aff := h.affordances()
+	for _, t := range slices.Sorted(maps.Keys(list.CreateForms)) {
+		out["create:"+t] = aff.computeCollectionActions(ctx, t)["create"]
+	}
+	return out
+}
+
+// listRowsID returns the list id of a list rows path, and false for any
+// other shape.
+func listRowsID(path string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, listRowsPrefix)
+	if !ok {
+		return "", false
+	}
+	id, ok := strings.CutSuffix(rest, "/rows")
+	if !ok || id == "" || strings.Contains(id, "/") {
+		return "", false
+	}
+	return id, true
+}

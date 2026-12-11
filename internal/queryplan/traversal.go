@@ -200,7 +200,9 @@ func conditionTraversalSpecs(cfg *dataentryconfig.Config, meta *metamodel.Metamo
 	}
 	// Map order is fine: StaticIndexSpecs dedups and sorts the result.
 	for _, list := range cfg.Lists {
-		add(list.EntityType, list.Condition)
+		for _, t := range list.RowTypes() {
+			add(t, list.Condition)
+		}
 	}
 	for _, src := range cfg.NextActions {
 		switch {

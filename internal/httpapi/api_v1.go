@@ -168,6 +168,7 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("/api/v1/_search", a.entities.handleV1Search)
 	mux.HandleFunc("/api/v1/_position", a.entities.handleV1EntityPosition)
+	mux.HandleFunc(listRowsPrefix, a.entities.handleV1ListRows)
 	mux.HandleFunc("/api/v1/_analyze", a.analyzeAPI.handleV1Analyze)
 	mux.HandleFunc("/api/v1/_next_action", a.nextActions.handleV1NextAction)
 	mux.HandleFunc("/api/v1/_git/status", a.gitAPI.handleGitStatus)
@@ -648,6 +649,8 @@ func writeListPipelineError(w http.ResponseWriter, r *http.Request, err error) {
 			"err", err, "path", r.URL.Path, "method", r.Method)
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_filter",
 			"Invalid filter parameter", err.Error())
+	case errors.Is(err, errListPageTooDeep):
+		writeV1Error(w, r, http.StatusBadRequest, "invalid_page", "Invalid page parameter", err.Error())
 	case errors.Is(err, errBadGroup):
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_group", "Invalid group parameter", err.Error())
 	case errors.Is(err, errGroupTooLarge):

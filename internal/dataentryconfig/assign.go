@@ -121,7 +121,7 @@ func validateAssigns(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
 		l := cfg.Lists[id]
-		if l.Assign == nil {
+		if l.Assign == nil || l.IsMultiType() {
 			continue
 		}
 		at := fmt.Sprintf("list %q: assign", id)

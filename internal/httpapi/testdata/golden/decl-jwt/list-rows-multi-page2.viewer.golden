@@ -1,0 +1,85 @@
+request: GET /api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2
+identity: signed assertion for viewer@example.test
+status: 200
+header X-Total-Count: 7
+header Link: </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="first", </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="prev", </api/v1/_lists/everything/rows?page=3&per_page=2>; rel="next", </api/v1/_lists/everything/rows?page=4&per_page=2>; rel="last"
+reads: CountMatched=2 GraphQueryHeaders=3 ListEntityHeaders=1 ListRelations=3 MatchingFaces=2
+breadth: ListEntityHeaders=3/1 ListRelations=4/3 MatchingFaces=2/2
+bodies: GraphQuery=2/3 ListEntityHeaders=0/1
+versions: 
+body:
+{
+  "data": [
+    {
+      "_self": "/api/v1/persons/PERS-editor",
+      "id": "PERS-editor",
+      "type": "person",
+      "_title": "Eddie Editor",
+      "properties": {
+        "email": "editor@example.test",
+        "title": "Eddie Editor"
+      },
+      "_actions": {
+        "delete": false,
+        "rename": false,
+        "update": false
+      },
+      "_versions": {
+        "properties": {
+          "email": "3c53b7fc",
+          "title": "0bf9ba1c"
+        }
+      },
+      "_world": {
+        "name": "published",
+        "face": "",
+        "via": "unscoped"
+      }
+    },
+    {
+      "_self": "/api/v1/tickets/TKT-3",
+      "id": "TKT-3",
+      "type": "ticket",
+      "_title": "Charlie",
+      "properties": {
+        "due": "2025-02-14",
+        "secret": "charlie-secret",
+        "start": "2025-02-03",
+        "status": "open",
+        "title": "Charlie"
+      },
+      "relations": {
+        "watches_inverse": [
+          "PERS-viewer"
+        ]
+      },
+      "_actions": {
+        "delete": false,
+        "rename": false,
+        "update": false
+      },
+      "_versions": {
+        "properties": {
+          "closed_on": "a4a6effe",
+          "due": "663732fb",
+          "screenshot": "b6751a8e",
+          "secret": "dfbe2a6a",
+          "start": "a09f1ac5",
+          "status": "46e441a3",
+          "title": "f2955e70"
+        }
+      },
+      "_world": {
+        "name": "published",
+        "face": "",
+        "via": "unscoped"
+      }
+    }
+  ],
+  "meta": {
+    "total": 7,
+    "page": 2,
+    "per_page": 2,
+    "has_more": true
+  }
+}

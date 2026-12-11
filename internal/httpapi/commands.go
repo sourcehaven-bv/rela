@@ -629,6 +629,11 @@ func (h *commandHandler) buildCommandInput(
 			http.Error(w, "List not found: "+listID, http.StatusNotFound)
 			return nil, false
 		}
+		if listCfg.IsMultiType() {
+			http.Error(w, "A list command cannot run on list "+listID+", which has several entity_types",
+				http.StatusBadRequest)
+			return nil, false
+		}
 		entities, lerr := h.visibleListRows(r.Context(), listCfg.EntityType)
 		if lerr != nil {
 			slog.Error("dataentry: command payload read failed; not running the command",

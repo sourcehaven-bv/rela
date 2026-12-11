@@ -63,6 +63,27 @@ body:
     }
   },
   "lists": {
+    "everything": {
+      "entity": "",
+      "entities": [
+        "ticket",
+        "person"
+      ],
+      "title": "Everything",
+      "columns": [
+        {
+          "property": "title",
+          "sortable": true,
+          "link": "detail"
+        }
+      ],
+      "default_sort": [
+        {
+          "property": "title",
+          "direction": "asc"
+        }
+      ]
+    },
     "open_tickets": {
       "entity": "ticket",
       "title": "Open tickets",

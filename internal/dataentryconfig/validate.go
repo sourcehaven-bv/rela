@@ -544,7 +544,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	// consumer of cfg sees only concrete types.
 	expandAbstractTypes(cfg, meta)
 
-	errs := make([]string, 0)
+	errs := normalizeListTypes(cfg, meta)
 
 	// Phase 1: Structural validation (unknown keys)
 	errs = append(errs, checkUnknownKeys(data)...)
@@ -588,6 +588,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, listButtonsUnknownKeys(data)...)
 	errs = append(errs, validateChannelsShape(data, cfg)...)
 	errs = append(errs, validateCrossReferences(cfg)...)
+	errs = append(errs, multiTypeListRefErrors(cfg)...)
 
 	if len(errs) > 0 {
 		errs = explainAbstractTypes(errs, meta)
@@ -1295,6 +1296,10 @@ func validateLists(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 
 	for listID, list := range cfg.Lists {
+		if list.IsMultiType() {
+			errs = append(errs, validateMultiTypeList(listID, list, cfg, meta)...)
+			continue
+		}
 		entDef, ok := meta.GetEntityDef(list.EntityType)
 		if !ok {
 			errs = append(errs, fmt.Sprintf("list %q: unknown entity type %q", listID, list.EntityType))
@@ -2748,6 +2753,7 @@ func validateEntityDashboard(cfg *Config, meta *metamodel.Metamodel, prefix stri
 			errs = append(errs, at+": scope: root is not allowed on a card (a card needs a relation)")
 		case sc.Relation == "":
 			errs = append(errs, at+": scope.relation is required")
+		case cfg.IsMultiTypeList(card.List):
 		default:
 			rowType := cfg.Lists[card.List].EntityType
 			errs = append(errs, checkAnchorRelation(meta, at, anchorType, rowType, *sc)...)
@@ -2889,8 +2895,6 @@ func validateActionStyle(id string, style ActionStyle) []string {
 
 // validateActions checks action definitions: ID format, set/script exclusivity,
 // script path safety, and key shortcut validity.
-//
-//nolint:gocognit // linear validation dispatcher: one independent config-vs-metamodel check per branch; splitting would scatter the rule set without lowering real complexity.
 func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 
@@ -2950,53 +2954,66 @@ func validateActions(cfg *Config, meta *metamodel.Metamodel) []string {
 		errs = append(errs, validateActionKey(id, action.Key, actionUsers(cfg, id))...)
 	}
 
-	// Validate list action references
-	for listID, list := range cfg.Lists {
-		seenKeys := map[string]string{} // key → action ID
-		entDef, hasEntDef := meta.GetEntityDef(list.EntityType)
-
-		for _, actionID := range list.Actions {
-			action, ok := cfg.Actions[actionID]
-			if !ok {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: references unknown action %q", listID, actionID))
-				continue
-			}
-
-			errs = append(errs, listActionKindErrors(listID, list, actionID, action)...)
-
-			// Actions referenced by lists must have label and key
-			if action.Label == "" {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: action %q must have a label when used in a list", listID, actionID))
-			}
-			if action.Key == "" {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: action %q must have a key when used in a list", listID, actionID))
-			} else if prev, dup := seenKeys[action.Key]; dup {
-				errs = append(errs, fmt.Sprintf(
-					"list %q: actions %q and %q have duplicate key %q", listID, prev, actionID, action.Key))
-			} else {
-				seenKeys[action.Key] = actionID
-			}
-
-			// Validate set properties against the list's entity type
-			if len(action.Set) > 0 && hasEntDef {
-				for prop := range action.Set {
-					if _, ok := entDef.Properties[prop]; !ok {
-						errs = append(errs, fmt.Sprintf(
-							"list %q: action %q sets unknown property %q for entity type %q",
-							listID, actionID, prop, list.EntityType))
-					}
-				}
-			}
+	for _, listID := range slices.Sorted(maps.Keys(cfg.Lists)) {
+		if list := cfg.Lists[listID]; !list.IsMultiType() {
+			errs = append(errs, listActionRefErrors(cfg, meta, listID, list)...)
 		}
 	}
 
 	for listID, list := range cfg.Lists {
+		if list.IsMultiType() {
+			continue
+		}
 		errs = append(errs, validateToolbarActions(listID, list, cfg)...)
 	}
 
+	return errs
+}
+
+// listActionRefErrors checks the actions a single-type list references:
+// each exists, has a label and a unique key, and sets only properties of
+// the list's type.
+func listActionRefErrors(cfg *Config, meta *metamodel.Metamodel, listID string, list List) []string {
+	var errs []string
+	seenKeys := map[string]string{} // key → action ID
+	entDef, hasEntDef := meta.GetEntityDef(list.EntityType)
+
+	for _, actionID := range list.Actions {
+		action, ok := cfg.Actions[actionID]
+		if !ok {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: references unknown action %q", listID, actionID))
+			continue
+		}
+
+		errs = append(errs, listActionKindErrors(listID, list, actionID, action)...)
+
+		// Actions referenced by lists must have label and key
+		if action.Label == "" {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: action %q must have a label when used in a list", listID, actionID))
+		}
+		if action.Key == "" {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: action %q must have a key when used in a list", listID, actionID))
+		} else if prev, dup := seenKeys[action.Key]; dup {
+			errs = append(errs, fmt.Sprintf(
+				"list %q: actions %q and %q have duplicate key %q", listID, prev, actionID, action.Key))
+		} else {
+			seenKeys[action.Key] = actionID
+		}
+
+		// Validate set properties against the list's entity type
+		if len(action.Set) > 0 && hasEntDef {
+			for prop := range action.Set {
+				if _, ok := entDef.Properties[prop]; !ok {
+					errs = append(errs, fmt.Sprintf(
+						"list %q: action %q sets unknown property %q for entity type %q",
+						listID, actionID, prop, list.EntityType))
+				}
+			}
+		}
+	}
 	return errs
 }
 
@@ -3819,6 +3836,9 @@ func validateQueryScopes(cfg *Config, meta *metamodel.Metamodel) []string {
 	var errs []string
 	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
 		list := cfg.Lists[id]
+		if list.IsMultiType() {
+			continue
+		}
 		errs = append(errs, checkQueryScopeRef(meta, "list", id, list.EntityType, list.QueryScope)...)
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Kanbans)) {

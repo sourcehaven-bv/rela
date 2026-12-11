@@ -161,7 +161,8 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 //
 //archplan:auth=required
 func (h *entityReadHandler) wireListRows(
-	ctx context.Context, state *Schema, plural string, query map[string][]string, withContent bool,
+	ctx context.Context, state *Schema, plural func(*entityPkg.Entity) string, query map[string][]string,
+	withContent bool,
 	entities []*entityPkg.Entity, outgoing, incoming [][]*entityPkg.Relation, visibleNeighbors map[string]bool,
 ) []v1.Entity {
 	data := make([]v1.Entity, 0, len(entities))
@@ -169,7 +170,7 @@ func (h *entityReadHandler) wireListRows(
 	aff := h.affordances()
 	for i, e := range entities {
 		v1Entity := h.serializer().forWireRelated(
-			pageCtx, e, outgoing[i], incoming[i], visibleNeighbors, state.Meta, plural)
+			pageCtx, e, outgoing[i], incoming[i], visibleNeighbors, state.Meta, plural(e))
 		attachRowFields(pageCtx, aff, e, &v1Entity, rowFields)
 		v1Entity.Versions = rowVersionsOf(&v1Entity, state.Meta, aff.hiddenProperties(pageCtx, e), withContent)
 		if !worldScopeFrom(ctx).IsTrivial() {
@@ -220,7 +221,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	data := h.wireListRows(r.Context(), state, plural, query, withContent,
+	data := h.wireListRows(r.Context(), state, func(*entityPkg.Entity) string { return plural }, query, withContent,
 		entities, outgoingByRow, incomingByRow, visibleNeighbors)
 	var included map[string]v1.Entity
 

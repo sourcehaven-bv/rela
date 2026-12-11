@@ -392,7 +392,7 @@ func PageDoneEntries(cfg *Config) []PageDoneEntry {
 				continue
 			}
 			list, ok := cfg.Lists[tab.List]
-			if !ok {
+			if !ok || list.IsMultiType() {
 				continue
 			}
 			out = append(out, PageDoneEntry{Page: id, Tab: tab, EntityType: list.EntityType})
@@ -550,6 +550,9 @@ func validateRelationScope(cfg *Config, meta *metamodel.Metamodel, name, anchorT
 		return []string{name + ": scope: root is only for a gantt tab (a list or kanban needs a relation)"}
 	case sc.Relation == "":
 		return []string{name + ": scope.relation is required"}
+	}
+	if cfg.IsMultiTypeList(tab.List) {
+		return nil
 	}
 	rowType := cfg.Lists[tab.List].EntityType
 	if tab.Kanban != "" {

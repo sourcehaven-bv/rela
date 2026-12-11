@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/queryplan"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -59,6 +60,9 @@ type listPlan struct {
 
 // modifiedSortKey is the virtual sort key that orders by modification time.
 const modifiedSortKey = "modified"
+
+// idSortKey sorts by id.
+const idSortKey = "id"
 
 // planListPushdown decides whether the request is eligible and, if so, builds
 // the paged query. ok=false means "take the Go path" and is never an error.
@@ -118,16 +122,9 @@ func planListPushdown(
 		}
 	}
 
-	var order []store.OrderSpec
-	for _, spec := range parseSortParam(query) {
-		if spec.Property == modifiedSortKey || !stringShaped(spec.Property) {
-			return listPlan{}, false
-		}
-		order = append(order, store.OrderSpec{
-			Property:   spec.Property,
-			Descending: spec.IsDescending(),
-			Values:     queryplan.DeclaredValues(meta, def, spec.Property),
-		})
+	order, ordered := pushdownOrder(meta, def, parseSortParam(query), stringShaped)
+	if !ordered {
+		return listPlan{}, false
 	}
 
 	var gq store.GraphQuery
@@ -149,6 +146,29 @@ func planListPushdown(
 	gq.Limit = perPage
 	gq.Offset = (page - 1) * perPage
 	return listPlan{query: gq, errClass: errClass}, true
+}
+
+// pushdownOrder is the store order for specs, or false when a key cannot be
+// ordered in the store: modified, or a property that is not string-shaped.
+// A trailing ascending id is dropped, since the store breaks ties on it.
+func pushdownOrder(
+	meta *metamodel.Metamodel, def *metamodel.EntityDef, specs []filter.SortSpec, stringShaped func(string) bool,
+) ([]store.OrderSpec, bool) {
+	if n := len(specs); n > 0 && specs[n-1].Property == idSortKey && !specs[n-1].IsDescending() {
+		specs = specs[:n-1]
+	}
+	order := make([]store.OrderSpec, 0, len(specs))
+	for _, spec := range specs {
+		if spec.Property == modifiedSortKey || !stringShaped(spec.Property) {
+			return nil, false
+		}
+		order = append(order, store.OrderSpec{
+			Property:   spec.Property,
+			Descending: spec.IsDescending(),
+			Values:     queryplan.DeclaredValues(meta, def, spec.Property),
+		})
+	}
+	return order, true
 }
 
 // listNarrowing is what decides a list request's MEMBERSHIP beyond its
@@ -183,7 +203,7 @@ func resolveListNarrowing(
 		fields: a.fieldResolver,
 	}
 	var err error
-	if n.cond, err = requestViewCondition(a.viewConditions, state, query); err != nil {
+	if n.cond, err = requestViewCondition(a.viewConditions, state, typeName, query); err != nil {
 		return ctx, n, err
 	}
 	scopeName, err := queryScopeParam(query)

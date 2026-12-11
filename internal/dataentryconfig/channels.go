@@ -396,6 +396,9 @@ func busyFields(cfg *Config) []busyField {
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Lists)) {
 		l := cfg.Lists[id]
+		if l.IsMultiType() {
+			continue
+		}
 		for i, c := range l.Columns {
 			if c.Busy != "" {
 				out = append(out, busyField{

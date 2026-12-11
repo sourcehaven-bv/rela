@@ -275,28 +275,48 @@ func resolveListDirections(
 			for i := range cols {
 				cols[i].Direction = resolveConfigDirection(s, l.EntityType, cols[i].Relation, cols[i].Direction)
 			}
-			l.Columns = withSchemaLabels(s.Meta, []string{l.EntityType}, cols)
+			l.Columns = withSchemaLabels(s.Meta, l.RowTypes(), cols)
 		}
 		l.FilterControls = resolveFilterControlDirections(s, l.EntityType, l.FilterControls)
-		var cond map[string]bool
-		if conditionReads != nil {
-			cond = conditionReads(id)
-		}
-		reads := listRollupReads(s.Meta, list, cond)
-		refresh := s.rollups.ReadTypes(l.EntityType, func(p string) bool { return reads[p] })
-		out[id] = v1.List{List: l, RefreshTypes: refresh}
+		out[id] = v1.List{List: l, RefreshTypes: listRefreshTypes(s, id, list, conditionReads)}
 	}
 	return out
 }
 
-// listRollupReads is the set of roll-ups of l's type that l shows, sorts
-// on or filters on, plus cond, the ones its condition reads. A roll-up the
-// list does not read cannot change what it renders, so it adds no refresh.
-func listRollupReads(meta *metamodel.Metamodel, l dataentryconfig.List, cond map[string]bool) map[string]bool {
+// listRefreshTypes is the union over the list's row types of the types a
+// change to which can change a roll-up the list reads, sorted.
+func listRefreshTypes(
+	s *Schema, id string, list dataentryconfig.List, conditionReads func(listID string) map[string]bool,
+) []string {
+	types := list.RowTypes()
+	refresh := make([]string, 0, len(types))
+	for _, t := range types {
+		var cond map[string]bool
+		if conditionReads != nil {
+			condID := id
+			if list.IsMultiType() {
+				condID = dataentryconfig.ListConditionID(id, t)
+			}
+			cond = conditionReads(condID)
+		}
+		reads := listRollupReads(s.Meta, t, list, cond)
+		refresh = append(refresh, s.rollups.ReadTypes(t, func(p string) bool { return reads[p] })...)
+	}
+	slices.Sort(refresh)
+	return slices.Compact(refresh)
+}
+
+// listRollupReads is the set of roll-ups of rowType, one of l's row types,
+// that l shows, sorts on or filters on, plus cond, the ones its condition
+// reads. A roll-up the list does not read cannot change what it renders, so
+// it adds no refresh.
+func listRollupReads(
+	meta *metamodel.Metamodel, rowType string, l dataentryconfig.List, cond map[string]bool,
+) map[string]bool {
 	if meta == nil {
 		return cond
 	}
-	names := meta.RollupNames(l.EntityType)
+	names := meta.RollupNames(rowType)
 	reads := maps.Clone(cond)
 	if reads == nil {
 		reads = map[string]bool{}

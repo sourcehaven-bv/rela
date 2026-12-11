@@ -109,7 +109,7 @@ var errViewConditionNotCompiled = errors.New("view condition does not compile")
 // requestViewCondition resolves the condition of the list or kanban a
 // collection read names, or nil when it names neither.
 func requestViewCondition(
-	fn ViewConditionFunc, s *Schema, query map[string][]string,
+	fn ViewConditionFunc, s *Schema, typeName string, query map[string][]string,
 ) (ViewConditionMatcher, error) {
 	listID, kanbanID := queryGet(query, listIDParam), queryGet(query, kanbanIDParam)
 	switch {
@@ -117,9 +117,24 @@ func requestViewCondition(
 		return nil, errBadViewID
 	case kanbanID != "":
 		return viewCondition(fn, s, viewKindKanban, kanbanID)
+	case s != nil && s.Cfg.IsMultiTypeList(listID):
+		return nil, fmt.Errorf("%w: list %q has several entity_types; read it at /api/v1/_lists/%s/rows",
+			errBadViewID, listID, listID)
+	case composedForOtherType(s, listID, typeName):
+		return nil, fmt.Errorf("%w: %q is not a list of %s", errBadViewID, listID, typeName)
 	default:
 		return viewCondition(fn, s, viewKindList, listID)
 	}
+}
+
+// composedForOtherType reports whether listID is the per-type condition id
+// of a list with several types, composed for a type other than typeName.
+func composedForOtherType(s *Schema, listID, typeName string) bool {
+	if s == nil {
+		return false
+	}
+	base, t, ok := dataentryconfig.SplitListConditionID(listID)
+	return ok && s.Cfg.IsMultiTypeList(base) && t != typeName
 }
 
 // viewConditionFor resolves the matcher for a list, or nil when there is none:
@@ -226,7 +241,11 @@ func declaresViewCondition(cfg *dataentryconfig.Config, kind, id string) bool {
 	}
 	switch kind {
 	case viewKindList:
-		return cfg.Lists[id].Condition != ""
+		if l, ok := cfg.Lists[id]; ok {
+			return l.Condition != ""
+		}
+		listID, _, ok := dataentryconfig.SplitListConditionID(id)
+		return ok && cfg.IsMultiTypeList(listID) && cfg.Lists[listID].Condition != ""
 	case viewKindKanban:
 		return cfg.Kanbans[id].Condition != ""
 	case viewKindNavStatus:

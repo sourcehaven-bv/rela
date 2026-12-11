@@ -2862,11 +2862,11 @@ func TestValidateLists_CreateWorld(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			cfg := &Config{Lists: map[string]List{
 				"policies": {
-					EntityType:  "policy",
-					Title:       "Policies",
-					CreateForm:  "new_policy",
-					CreateWorld: tt.createWorld,
-					Columns:     []ListColumn{{Property: "title"}},
+					EntityType: "policy",
+					Title:      "Policies",
+					CreateForm: "new_policy",
+					ListTypes:  ListTypes{CreateWorld: tt.createWorld},
+					Columns:    []ListColumn{{Property: "title"}},
 				},
 			}}
 			errs := validateLists(cfg, meta)
