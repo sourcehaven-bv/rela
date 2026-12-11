@@ -14,7 +14,8 @@ import (
 	"github.com/chromedp/cdproto/page"
 	"github.com/chromedp/chromedp"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/internal/dataentry"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 const (
@@ -25,8 +26,9 @@ const (
 	//
 	// This exists for COLD START, not for a slow page. The docs build runs on
 	// the same CI runner as the Playwright suite and immediately after it, so
-	// the first capture stands up a temp project, starts a server, launches
-	// Chrome and loads the SPA on a machine that is still under load. Both
+	// the first capture launches Chrome and loads the SPA on a machine that is
+	// still under load. (The scratch site is stood up before this loop, by
+	// rela-docs, and its errors are not retried.) Both
 	// observed CI failures landed on the FIRST screenshot{} of the manual and
 	// none on the other fifteen, which is the signature of a cold-start cost
 	// rather than of a figure that cannot be taken.
@@ -56,41 +58,32 @@ const (
 	viewportH = 720
 )
 
-// Capturer implements docs.Capturer using chromedp against a data-entry SPA
-// served over a seeded temp project. The temp project + server + browser are
-// created lazily on the first Capture and reused across islands; Close tears
-// them all down.
+// Capturer implements [doccapture.Capturer] with chromedp against the web UI
+// at a scratch server's URL. The browser is launched on the first Capture and
+// reused across islands; Close tears it down.
 type Capturer struct {
-	// shared is the DOCUMENT's temp project, shared with the api{} client so a
-	// figure can photograph what an earlier api{} island wrote. The Capturer
-	// does not own it: the wiring site creates one per document and closes it,
-	// which is what keeps a scratch schema per document rather than per
-	// consumer. See SharedProject.
-	shared *SharedProject
-	// proj is the acquired project for the current capture, cached so the rest
-	// of this file reads it directly. It is the SAME pointer the shared holder
-	// owns — the Capturer must never close it.
-	proj    *project
 	browser *browser
 	// attempt overrides one capture attempt. Nil in production (captureOnce is
 	// used); set by tests so the RETRY POLICY can be exercised without a
 	// browser, a server or a 30-second timeout to wait out.
-	attempt func(context.Context, docs.CaptureSpec) (string, error)
+	attempt func(context.Context, string, doccapture.Shot) (string, error)
 }
+
+var _ doccapture.Capturer = (*Capturer)(nil)
 
 // New returns a Capturer. It does NOT launch a browser yet (that happens on the
 // first Capture) so a manual with no screenshot{} pays nothing. It DOES verify a
-// Chrome binary is resolvable, so a screenshot-bearing manual fails loud early
-// rather than after standing up a server.
-func New(shared *SharedProject) (*Capturer, error) {
+// Chrome binary is resolvable and the web UI is embedded, so a
+// screenshot-bearing manual fails loud early rather than after standing up a
+// server.
+func New() (doccapture.Capturer, error) {
 	if _, ok := hasChrome(); !ok {
 		return nil, errors.New("no Chrome/Chromium browser found on PATH — screenshot{} requires a browser")
 	}
-	if shared == nil {
-		return nil, errors.New("docscapture.New: a SharedProject is required — it is the " +
-			"document-scoped temp project the api{} client also uses")
+	if err := dataentry.CheckEmbeddedSPA(); err != nil {
+		return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
 	}
-	return &Capturer{shared: shared}, nil
+	return &Capturer{}, nil
 }
 
 // Capture renders one screenshot and writes the PNG, returning its path.
@@ -98,11 +91,11 @@ func New(shared *SharedProject) (*Capturer, error) {
 // A transient failure is retried up to captureAttempts times; a deterministic
 // one (the page stamped form-state-error, the region exceeds the height cap)
 // fails immediately. See captureAttempts for why.
-func (c *Capturer) Capture(ctx context.Context, spec docs.CaptureSpec) (string, error) {
+func (c *Capturer) Capture(ctx context.Context, base string, spec doccapture.Shot) (string, error) {
 	var err error
 	for attempt := 1; attempt <= captureAttempts; attempt++ {
 		var path string
-		path, err = c.attemptOnce(ctx, spec)
+		path, err = c.attemptOnce(ctx, base, spec)
 		if err == nil {
 			return path, nil
 		}
@@ -124,16 +117,16 @@ func (c *Capturer) Capture(ctx context.Context, spec docs.CaptureSpec) (string, 
 }
 
 // attemptOnce runs one attempt through the test seam when set.
-func (c *Capturer) attemptOnce(ctx context.Context, spec docs.CaptureSpec) (string, error) {
+func (c *Capturer) attemptOnce(ctx context.Context, base string, spec doccapture.Shot) (string, error) {
 	if c.attempt != nil {
-		return c.attempt(ctx, spec)
+		return c.attempt(ctx, base, spec)
 	}
-	return c.captureOnce(ctx, spec)
+	return c.captureOnce(ctx, base, spec)
 }
 
 // captureOnce is one navigate+render+capture attempt.
-func (c *Capturer) captureOnce(ctx context.Context, spec docs.CaptureSpec) (string, error) {
-	if err := c.ensure(ctx, spec); err != nil {
+func (c *Capturer) captureOnce(ctx context.Context, base string, spec doccapture.Shot) (string, error) {
+	if err := c.ensure(ctx); err != nil {
 		return "", err
 	}
 
@@ -143,16 +136,13 @@ func (c *Capturer) captureOnce(ctx context.Context, spec docs.CaptureSpec) (stri
 	cctx, cancel := context.WithTimeout(c.browser.ctx, perCaptureTimeout)
 	defer cancel()
 
-	if err := c.proj.requireKnownRole(spec.As); err != nil {
-		return "", err
-	}
-	url := captureURL(trimSlash(c.proj.server.URL), spec)
+	url := captureURL(trimSlash(base), spec)
 
 	// Wait for the version rows BEFORE opening the page, so the single render
 	// the capture photographs already has them. Waiting afterwards would mean
 	// re-navigating a live SPA mid-capture, which races Chrome's execution
 	// context; waiting first keeps the capture itself a plain one-shot load.
-	if err := c.awaitVersions(ctx, spec); err != nil {
+	if err := awaitVersions(ctx, base, spec); err != nil {
 		return "", err
 	}
 
@@ -249,8 +239,6 @@ func retryableCapture(err error) bool {
 		return false
 	case errors.Is(err, errPageLoadFailed), errors.Is(err, errRegionTooTall):
 		return false
-	case errors.Is(err, errUnknownRole):
-		return false
 	}
 	return true
 }
@@ -263,41 +251,25 @@ func (c *Capturer) resetBrowser() {
 	}
 }
 
-// ensure acquires the document's shared temp project (standing it up on first
-// use, and applying any seed ops added since the last island) and launches the
-// browser once.
-//
-// The project comes from the SHARED holder rather than a private standUp, so a
-// capture renders the same store an earlier api{} island wrote to. The browser
-// stays private: it is this Capturer's, and nothing else needs it.
-func (c *Capturer) ensure(ctx context.Context, spec docs.CaptureSpec) error {
-	p, err := c.shared.acquire(ctx, spec.ProjectDir, spec.Seed, true)
-	if err != nil {
-		return err
-	}
-	c.proj = p
+// ensure launches the browser once.
+func (c *Capturer) ensure(ctx context.Context) error {
 	if c.browser == nil {
-		b, berr := newBrowser(ctx)
-		if berr != nil {
-			return berr
+		b, err := newBrowser(ctx)
+		if err != nil {
+			return err
 		}
 		c.browser = b
 	}
 	return nil
 }
 
-// Close tears down the browser only.
-//
-// The temp project and server are NOT closed here: they belong to the
-// document's SharedProject, which the api{} client is still using and which
-// the wiring site closes when the document finishes. Closing them here would
-// tear the store out from under a later api{} island — the mirror of the bug
-// that made sharing necessary in the first place.
+// Close tears down the browser. The scratch project and server belong to
+// rela-docs, which closes them when the document finishes.
 func (c *Capturer) Close() error {
 	if c.browser != nil {
 		c.browser.close()
+		c.browser = nil
 	}
-	c.proj = nil
 	return nil
 }
 
@@ -309,7 +281,7 @@ type rect struct{ X, Y, W, H float64 }
 // page. All paths go through page.CaptureScreenshot (PNG + CaptureBeyondViewport),
 // so a clip taller than the viewport still renders and padding is honored —
 // chromedp.Screenshot cannot pad.
-func captureAction(spec docs.CaptureSpec) chromedp.Action[[]byte] {
+func captureAction(spec doccapture.Shot) chromedp.Action[[]byte] {
 	return func(ctx context.Context, t *chromedp.Target) ([]byte, error) {
 		page0, err := pageSize(ctx, t)
 		if err != nil {
@@ -340,7 +312,7 @@ func captureAction(spec docs.CaptureSpec) chromedp.Action[[]byte] {
 
 // captureAfter runs the preparation steps and then the screenshot, as one
 // action, so the screenshot is the value of the run.
-func captureAfter(steps []chromedp.Action[chromedp.Void], spec docs.CaptureSpec) chromedp.Action[[]byte] {
+func captureAfter(steps []chromedp.Action[chromedp.Void], spec doccapture.Shot) chromedp.Action[[]byte] {
 	return func(ctx context.Context, t *chromedp.Target) ([]byte, error) {
 		if _, err := chromedp.Steps(steps...)(ctx, t); err != nil {
 			return nil, err
@@ -354,7 +326,7 @@ func captureAfter(steps []chromedp.Action[chromedp.Void], spec docs.CaptureSpec)
 func roleHeaderAction(role string) chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 		_, err := cdp.Call(ctx, t, network.SetExtraHTTPHeaders, network.SetExtraHTTPHeadersParams{
-			Headers: network.Headers{roleHeader: role},
+			Headers: network.Headers{doccapture.RoleHeader: role},
 		})
 		return err
 	})
@@ -474,14 +446,14 @@ const (
 // would publish an image contradicting the prose beside it, so the wait is
 // bounded by versionAwaitTimeout (and the caller's context) and running out
 // fails the island.
-func (c *Capturer) awaitVersions(ctx context.Context, spec docs.CaptureSpec) error {
+func awaitVersions(ctx context.Context, base string, spec doccapture.Shot) error {
 	if spec.AwaitVersions <= 0 {
 		return nil
 	}
 	ctx, cancel := context.WithTimeout(ctx, versionAwaitTimeout)
 	defer cancel()
 	for {
-		n, err := c.proj.countVersions(ctx, spec)
+		n, err := countVersions(ctx, base, spec)
 		if err != nil {
 			return err
 		}

@@ -1,21 +1,21 @@
-// Package docscapture implements the browser-backed screenshot capture for the
-// rela-docs screenshot{} island (Tier B). It stands up the data-entry SPA over a
-// seeded temp project and drives headless Chrome (chromedp) to capture a PNG.
+// Package docssite stands up a manual's scratch project and server for the
+// rela-docs api{}, screenshot{} and page{} islands. It seeds a temp project
+// with the manual's fixtures, serves the API (and a UI, when one is linked)
+// from an httptest server, and maps a role header to a principal.
 //
-// It is deliberately a SEPARATE package from internal/docs: it pulls in the whole
-// data-entry + appbuild + chromedp dependency surface, which the core doc
-// language must not carry. internal/docs depends on it only through the
-// consumer-side docs.Capturer interface, injected by the CLI.
-package docscapture
+// It is a SEPARATE package from internal/docs: it pulls in appbuild and
+// httpapi, which the core doc language must not carry. internal/docs depends
+// on it only through the consumer-side docs.Capturer and docs.APIClient
+// interfaces, injected by the CLI. The browser is not here: it is a
+// [doccapture.Capturer] that ships with the UI (DEC-QN21QLD).
+package docssite
 
 import (
 	"context"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -25,17 +25,18 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/script"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
-// roleHeader carries the requested ACL role from a chromedp navigation to the
-// server's principal resolver, so one reused server can render different `as=`
-// roles across screenshot{} islands (DR-S1).
-const roleHeader = "X-Rela-Docs-Role"
+// roleHeader carries the requested ACL role from a browser navigation or an
+// api{} request to the server's principal resolver, so one reused server can
+// serve different `as=` roles across islands (DR-S1).
+const roleHeader = doccapture.RoleHeader
 
 // project holds a stood-up temp-project data-entry server: its temp dir, the
 // appbuild services (closed on teardown), and the httptest server.
@@ -104,19 +105,13 @@ func seedContext(ctx context.Context, svc *appbuild.Services, who principal.Prin
 
 // standUp copies the documented project's schema/config into a temp dir, seeds
 // it by replaying the manual's create/link ops against the fsstore, and starts
-// an httptest server for the SPA. The server's principal resolver maps the
-// per-request role header to a principal assigned that role in acl.yaml.
-// needSPA distinguishes the two callers: a screenshot renders the Vue app and
-// cannot work without a built frontend, while an api{} assertion only reaches
-// /api/v1 handlers and must NOT be blocked by a missing bundle — that is what
-// lets api{} gate CI unconditionally.
-func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA bool) (*project, error) {
-	if needSPA {
-		if err := dataentry.CheckEmbeddedSPA(); err != nil {
-			return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
-		}
-	}
-
+// an httptest server. The server's principal resolver maps the per-request
+// role header to a principal assigned that role in acl.yaml. ui is the UI the
+// server mounts next to the API; nil serves the API only. The temp project
+// opens with appbuild.At, never Discover: discovery walks upward and could
+// open a real project above TMPDIR (TKT-SK2QQW). SetWorldNeighbors and
+// SetNextActions are wired because figures show what they render.
+func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, ui uihost.Builder) (*project, error) {
 	tmp, err := os.MkdirTemp("", "rela-docscapture-*")
 	if err != nil {
 		return nil, err
@@ -128,23 +123,12 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, cerr
 	}
 
-	// Point the temp project at a THROWAWAY backend before discovering it. On
-	// the fs build that is what the temp dir already is; on postgres it is a
-	// private scratch schema, without which the manual's fixture seed would be
-	// written into the operator's live database.
 	scratchOpts, scratchCleanup, err := scratchBackend(ctx, dir)
 	if err != nil {
 		_ = os.RemoveAll(tmp)
 		return nil, err
 	}
 
-	// At, not Discover: this function BUILT `dir`, so the root is known.
-	// Discovery walks UPWARD, and if the temp path happens to sit under a real
-	// project it would resolve to that one — seeding the manual's fixtures into
-	// a live database and taking its single-writer lock. Naming the root makes
-	// the isolation structural rather than a property of where TMPDIR points
-	// (TKT-SK2QQW).
-	//
 	//nolint:contextcheck // project construction is not request-scoped
 	svc, err := appbuild.At(dir, script.NewEngine(), scratchOpts...)
 	if err != nil {
@@ -156,11 +140,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 	assignee := buildRoleAssignee(dir)
 	roles := roleIndex(dir)
 
-	// Seeding runs BEFORE the server exists, so it carries its own principal
-	// rather than one resolved from a request header. The empty role is the
-	// same default `as=` resolves to — a user with UPDATE grants — which is
-	// what an `edit` op needs to get past the entitymanager's write gate, and
-	// what it is then attributed to in the version history the manual shows.
 	seedCtx, serr := seedContext(ctx, svc, assignee(""))
 	if serr != nil {
 		svc.Close()
@@ -169,9 +148,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, serr
 	}
 
-	// Seed the temp project's store. create/face/link go in RAW so automations
-	// can't mutate the fixture; an `edit` goes through the entitymanager, which
-	// is what makes it a real, versioned write (see docs.ApplySeedWith).
 	if serr := docs.ApplySeedWith(seedCtx, svc.Store(), svc.EntityManager(), seed); serr != nil {
 		svc.Close()
 		scratchCleanup()
@@ -185,7 +161,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		httpapi.NopFieldVerdictResolver{},
 		svc.Audit(),
 		svc.State(),
-		// In-process render harness, no network listener: loopback-equivalent.
 		httpapi.UngatedCommandAuthorizer(),
 		appbuild.CompiledWorlds(svc),
 	)
@@ -195,10 +170,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		_ = os.RemoveAll(tmp)
 		return nil, fmt.Errorf("build data-entry app: %w", err)
 	}
-	// Worlds, on the same terms as cmd/rela-server (main.go). Without this the
-	// temp App refuses every `?world=` as an undeclared world — correct for a
-	// deployment that never opted in, and exactly wrong for a screenshot of a
-	// world-scoped page, which is the thing a worlds manual most needs to show.
 	if err := httpapi.SetWorldNeighbors(app, svc.Store(), appbuild.RelationScopes(svc)); err != nil {
 		svc.Close()
 		scratchCleanup()
@@ -206,13 +177,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("wire world neighbors: %w", err)
 	}
 
-	// Next-action wiring, on the same terms as cmd/rela-server (main.go).
-	// Both are composition-root duties the httpapi package deliberately
-	// does not perform for itself, and BOTH are load-bearing here: without
-	// the user-state backend `/api/v1/_next_action` reports "not configured"
-	// and answers a null suggestion to every request, so a manual figure of
-	// the suggestion card would photograph an empty page and a page{} claim
-	// about it would fail for a reason that has nothing to do with worlds.
 	if err := app.SetNextActions(svc.UserState(), appbuild.NextActionMatchers); err != nil {
 		svc.Close()
 		scratchCleanup()
@@ -227,7 +191,6 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		return nil, fmt.Errorf("wire view conditions: %w", err)
 	}
 
-	// Per-request resolver: map the role header to a principal assigned that role.
 	app.SetPrincipalResolver(func(r *http.Request) principal.Principal {
 		return assignee(r.Header.Get(roleHeader))
 	})
@@ -236,10 +199,13 @@ func standUp(ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA
 		dir: tmp, svc: svc, scratchCleanup: scratchCleanup,
 		assignee: assignee, byRole: roles, seeded: len(seed),
 	}
-	p.server = httptest.NewServer(app.NewRouter(httpapi.WithUI(dataentry.Builder())))
+	p.server = httptest.NewServer(app.NewRouter(httpapi.WithUI(ui)))
 	return p, nil
 }
 
+// close tears the project down. svc.Close must run before scratchCleanup:
+// the scratch DROP SCHEMA waits on the store's own pool otherwise, and
+// leaves the schema behind when its timeout runs out.
 func (p *project) close() {
 	if p == nil {
 		return
@@ -250,8 +216,6 @@ func (p *project) close() {
 	if p.svc != nil {
 		p.svc.Close()
 	}
-	// After svc.Close: the store's pool must be torn down before the scratch
-	// schema is dropped, or the DROP blocks on the store's own connections.
 	if p.scratchCleanup != nil {
 		p.scratchCleanup()
 	}
@@ -269,10 +233,6 @@ func copyProjectSchema(src, dst string) error {
 	if err := os.MkdirAll(filepath.Join(dst, ".rela"), 0o755); err != nil {
 		return err
 	}
-	// Files and dirs that carry schema/config/presentation (NOT entities/relations).
-	// Both schema names are listed; copyIfExists skips whichever is absent.
-	// Literals rather than the project package constants: arch-lint forbids
-	// docscapture -> project, and a local type here already binds the name.
 	for _, name := range []string{
 		"schema.yaml", "metamodel.yaml",
 		"data-entry.yaml", "acl.yaml", "schedules.yaml", "realtime.yaml",
@@ -281,8 +241,6 @@ func copyProjectSchema(src, dst string) error {
 			return err
 		}
 	}
-	// Presentation/behavior dirs the SPA + data-entry config reference (NOT
-	// entities/relations, which are seeded separately).
 	for _, d := range []string{"templates", "scripts", "lib", "actions", "apps", "documents"} {
 		if err := copyDirIfExists(filepath.Join(src, d), filepath.Join(dst, d)); err != nil {
 			return err
@@ -321,7 +279,6 @@ func copyDirIfExists(src, dst string) error {
 	if !info.IsDir() {
 		return nil
 	}
-	// Shell cp -r keeps this simple and matches the e2e test's approach.
 	cmd := exec.CommandContext(context.Background(), "cp", "-r", src, dst)
 	cmd.Env = cmdexec.Environ()
 	if out, cerr := cmd.CombinedOutput(); cerr != nil {
@@ -376,14 +333,8 @@ func buildRoleAssignee(projectDir string) func(role string) principal.Principal 
 // pickDefaultUser chooses the principal an empty `as=` resolves to: a user
 // holding the WIDEST update grant, chosen DETERMINISTICALLY.
 //
-// Both properties are load-bearing, and neither was true before. Ranging a map
-// picked an arbitrary role, so a project with two updating roles resolved the
-// default principal differently between runs of the same build. A narrow role
-// (`update: [guide]`) could then be chosen for a screenshot of a policy form —
-// which renders read-only rather than editable — or for a seeded `edit`, which
-// the entitymanager refuses outright. Both failures are intermittent, and
-// neither error names the cause.
-//
+// A narrow or arbitrarily chosen role renders a form read-only, or has a
+// seeded `edit` refused, intermittently and without naming the cause.
 // A grant of `*` wins over any explicit list; ties break on the role name.
 // Returns "" when no assigned role can update, leaving the caller's fallback.
 func pickDefaultUser(pol *acl.Policy, byRole map[string]string) string {
@@ -407,7 +358,6 @@ func pickDefaultUser(pol *acl.Policy, byRole map[string]string) string {
 	if best != "" {
 		return best
 	}
-	// Stable fallback: any assigned user, but always the same one.
 	names := make([]string, 0, len(byRole))
 	for r := range byRole {
 		names = append(names, r)
@@ -472,97 +422,6 @@ func knownRoles(byRole map[string]string) []string {
 	return out
 }
 
-// hasChrome reports whether a Chrome/Chromium binary is resolvable, so the
-// caller can fail loud (no graceful degradation) before launching.
-func hasChrome() (string, bool) {
-	for _, name := range chromeNames {
-		if p, err := exec.LookPath(name); err == nil {
-			return p, true
-		}
-	}
-	// macOS default install location (not on PATH).
-	for _, p := range chromePaths {
-		if st, err := os.Stat(p); err == nil && !st.IsDir() {
-			return p, true
-		}
-	}
-	return "", false
-}
-
-var chromeNames = []string{
-	"google-chrome", "google-chrome-stable", "chromium", "chromium-browser", "chrome",
-}
-
-var chromePaths = []string{
-	"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-	"/Applications/Chromium.app/Contents/MacOS/Chromium",
-}
-
-// formURL builds the SPA edit-form route for a capture spec. Only view="form"
-// is supported (validated in the resolver); the form id defaults to edit_<type>.
-// captureURL builds the SPA url for one capture.
-//
-// `view` selects the screen kind, matching the SPA's own routes: a manual that
-// wants to show a list, a detail page, a create form and a search result needs
-// four different urls, and deriving them here keeps the doc language spelling
-// them as a VIEW KIND rather than as hand-written paths that would rot with the
-// router.
-//
-// The world rides as `?world=` — the same query parameter a user's browser
-// carries — so a screenshot is literally the page a reader would see, not a
-// specially-rendered variant.
-func captureURL(base string, spec docs.CaptureSpec) string {
-	var path string
-	switch spec.View {
-	case "list":
-		path = "/list/" + spec.List
-	case "entity":
-		path = fmt.Sprintf("/entity/%s/%s", spec.Type, spec.Entity)
-	case "search":
-		path = "/search"
-	case "dashboard":
-		path = "/dashboard"
-	case "analyze":
-		path = "/analyze"
-	case "kanban":
-		path = "/kanban/" + spec.List
-	case "calendar":
-		path = "/calendar/" + spec.List
-	case "history":
-		path = fmt.Sprintf("/history/%s/%s", spec.Type, spec.Entity)
-	case "create":
-		// A create form has no entity id yet — that is the whole difference
-		// between it and an edit form, and it is the screen where a world
-		// matters most (the new entity's face may not exist in the world the
-		// list was showing).
-		form := spec.Form
-		if form == "" {
-			form = "new_" + spec.Type
-		}
-		path = "/form/" + form
-	default: // "form" — edit an existing entity
-		form := spec.Form
-		if form == "" {
-			form = "edit_" + spec.Type
-		}
-		path = fmt.Sprintf("/form/%s/%s", form, spec.Entity)
-	}
-
-	q := url.Values{}
-	if spec.World != "" {
-		q.Set("world", spec.World)
-	}
-	if spec.Query != "" {
-		q.Set("q", spec.Query)
-	}
-	if len(q) == 0 {
-		return base + path
-	}
-	return base + path + "?" + q.Encode()
-}
-
-func trimSlash(s string) string { return strings.TrimRight(s, "/") }
-
 // sortedRoleNames lists role names in a stable order, so the default-principal
 // choice cannot vary between runs of the same build.
 func sortedRoleNames(roles map[string]acl.RoleDef) []string {
@@ -577,57 +436,4 @@ func sortedRoleNames(roles map[string]acl.RoleDef) []string {
 // grantsAllTypes reports whether a grant list is the unrestricted `*`.
 func grantsAllTypes(grants []string) bool {
 	return slices.Contains(grants, "*")
-}
-
-// countVersions reports how many versions the history API lists for a capture's
-// entity, through the SAME server and role the screenshot will render as — so
-// what the wait observes is exactly what the page will show, rather than a
-// privileged or unscoped count that could disagree with the figure.
-//
-// A non-200 is reported as an error rather than as zero: "history is
-// unavailable" and "history is empty" are different answers, and silently
-// treating the first as the second would spin until the deadline and then blame
-// the sweep for a backend that never had the capability.
-func (p *project) countVersions(ctx context.Context, spec docs.CaptureSpec) (int, error) {
-	u := fmt.Sprintf("%s/api/v1/_history/%s/%s",
-		trimSlash(p.server.URL), url.PathEscape(spec.Type), url.PathEscape(spec.Entity))
-	if spec.World != "" {
-		u += "?world=" + url.QueryEscape(spec.World)
-	}
-
-	req, err := http.NewRequestWithContext(ctx, http.MethodGet, u, http.NoBody)
-	if err != nil {
-		return 0, err
-	}
-	if spec.As != "" {
-		req.Header.Set(roleHeader, spec.As)
-	}
-	resp, err := p.server.Client().Do(req)
-	if err != nil {
-		return 0, fmt.Errorf("reading version history for %s: %w", spec.Entity, err)
-	}
-	defer func() { _ = resp.Body.Close() }()
-
-	if resp.StatusCode == http.StatusNotImplemented {
-		// The backend has no version history at all. Naming that plainly is the
-		// whole point: the alternative is waiting out the deadline and then
-		// blaming a debounce that was never the problem. It is also the one
-		// error an author is most likely to hit, by building a manual with
-		// await_versions on the default (filesystem) build.
-		return 0, fmt.Errorf(
-			"version history is not available on this storage backend, so screenshot{"+
-				"view=\"history\", await_versions=...} for %s cannot be satisfied. Version "+
-				"history is a POSTGRES capability (only pgstore implements it) — build this "+
-				"manual with the postgres binary, e.g. `just docs-visual-postgres`", spec.Entity)
-	}
-	if resp.StatusCode != http.StatusOK {
-		return 0, fmt.Errorf("reading version history for %s: HTTP %d", spec.Entity, resp.StatusCode)
-	}
-	var body struct {
-		Versions []struct{} `json:"versions"`
-	}
-	if derr := json.NewDecoder(resp.Body).Decode(&body); derr != nil {
-		return 0, fmt.Errorf("decoding version history for %s: %w", spec.Entity, derr)
-	}
-	return len(body.Versions), nil
 }

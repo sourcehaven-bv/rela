@@ -83,6 +83,9 @@ components:
   icondefs:         { in: internal/dataentryconfig/icondefs }
   conditionlint:    { in: internal/conditionlint }
   docs:             { in: internal/docs }
+  # The rela side of a docs build: the scratch site screenshot{} renders.
+  docssite:         { in: internal/docssite }
+  # The browser side: drives Chrome against the web UI. UI module.
   docscapture:      { in: internal/docscapture }
   dataentrywire:    { in: internal/dataentrywire }
   mcpwire:          { in: internal/mcpwire }
@@ -232,6 +235,10 @@ components:
   # The web UI contract (DEC-QN21QLD): what a UI outside rela may import.
   uihost:           { in: pkg/uihost }
   relaserver:       { in: pkg/relaserver }
+  # The rela-docs program; a binary chooses the UI and browser it links.
+  reladocs:         { in: pkg/reladocs }
+  # The contract between rela-docs and a UI's browser capturer.
+  doccapture:       { in: pkg/doccapture }
   # The local-app host (DEC-QN21QLD): opens a project for one local user.
   relaapp:          { in: [pkg/relaapp, pkg/relaapp/**] }
   # The desktop's composition root for a project, behind relaapp.Opener.
@@ -543,15 +550,23 @@ deps:
   cmdCli:
     mayDependOn:
       - cli
+  # cmdDocs only chooses the UI and browser: the program is pkg/reladocs.
   cmdDocs:
     mayDependOn:
+      - dataentry
+      - docscapture
+      - reladocs
+  reladocs:
+    mayDependOn:
       - appbuild
+      - doccapture
       - docscli
       - principal
       - script
       # tenant: rela-docs refuses tenant mode and a tenant database before
       # it opens anything (TKT-M3SHYE0, TKT-HF5KE12).
       - tenant
+      - uihost
     canUse:
       - kong
   # cmdServer is headless (TKT-ZKO3QA8): the program is pkg/relaserver.
@@ -1799,7 +1814,7 @@ deps:
       # principal: the refuses{}/permits{} assertion verbs authorize through
       # acl.Declarative, whose API takes a principal.Principal — so this is
       # implied by the acl dependency above rather than a new reach. The
-      # package is a dependency-free leaf; docscapture lists it for the same
+      # package is a dependency-free leaf; docssite lists it for the same
       # reason (TKT-DOCASSERT).
       - principal
       # visibility: only for visibility.Unrestricted, which NAMES the
@@ -1811,6 +1826,8 @@ deps:
       - store
       - memstore
       - tracer
+      # doccapture: a screenshot island's Shot and region names.
+      - doccapture
     canUse:
       - gopherlua
   # The setters every surface serving the SPA must call after NewApp, in one
@@ -1847,37 +1864,44 @@ deps:
       - flowview
       - mcp
       - piles
-  docscapture:
+  docssite:
     mayDependOn:
       - acl
       - appbuild
       # cmdexec: Environ for the `cp -r` fixture copy.
       - cmdexec
       - httpapi
-      - dataentry
       - docs
       - principal
       - script
       - store
+      - doccapture
+      - uihost
       # pgstore is used ONLY by the postgres-tagged scratch_postgres.go, to
       # connect and pin the private schema a postgres docs build seeds its
       # fixture into. It never reaches the default build (scratch_fs.go is a
       # no-op), so the "default build must not link pgx" rule is unaffected.
       - pgstore
+  # UI module: list only pkg/ components and dataentry's own packages.
+  docscapture:
+    mayDependOn:
+      - dataentry
+      - doccapture
     canUse:
       - chromedp
-  # docscli is the command layer for the rela-docs binary. It owns the
-  # docscapture edge (and thus chromedp) so internal/cli — and the rela /
-  # rela-server binaries — never link the browser. See internal/docscli.
+  # docscli is the command layer for the rela-docs program. It takes the
+  # browser as a doccapture.Capturer, so it links no browser itself.
   docscli:
     mayDependOn:
       - acl
       # appbuild: only for ValidateACLPolicy, the one schema check every
-      # acl.yaml loader shares. docscapture already depends on appbuild, so
+      # acl.yaml loader shares. docssite already depends on appbuild, so
       # this adds nothing to the rela-docs binary.
       - appbuild
+      - doccapture
       - docs
-      - docscapture
+      - docssite
+      - uihost
       - metamodel
       - project
   # configedit edits schema.yaml and data-entry.yaml for the Configure space

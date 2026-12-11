@@ -10,7 +10,7 @@ import (
 
 	"github.com/chromedp/chromedp"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 //go:embed focus.js
@@ -28,7 +28,9 @@ func pageSize(ctx context.Context, t *chromedp.Target) (rect, error) {
 // resolveClip turns a clip spec into a page-coordinate rect. The spec is either
 // a predefined keyword ("focus" — the bounding box of the annotated targets) or
 // a CSS selector (that element's box). Fails loud if nothing matches.
-func resolveClip(ctx context.Context, t *chromedp.Target, clip string, annotations []docs.Annotation) (rect, error) {
+func resolveClip(
+	ctx context.Context, t *chromedp.Target, clip string, annotations []doccapture.Annotation,
+) (rect, error) {
 	if clip == clipFocus {
 		return focusRect(ctx, t, annotations)
 	}
@@ -59,7 +61,7 @@ func selectorRect(ctx context.Context, t *chromedp.Target, selector string) (rec
 
 // focusRect returns the union bounding box of every annotation's target element,
 // so clip="focus" crops to what the arrows point at. Requires annotations.
-func focusRect(ctx context.Context, t *chromedp.Target, annotations []docs.Annotation) (rect, error) {
+func focusRect(ctx context.Context, t *chromedp.Target, annotations []doccapture.Annotation) (rect, error) {
 	if len(annotations) == 0 {
 		return rect{}, errors.New(`clip="focus" needs at least one arrow/box to focus on`)
 	}

@@ -15,7 +15,7 @@ import (
 // reader or an identity binder.
 
 // uiModuleRoots are the repo-relative roots of the UI module.
-var uiModuleRoots = []string{"internal/dataentry", "cmd/rela-desktop", "cmd/rela-deck"}
+var uiModuleRoots = []string{"internal/dataentry", "internal/docscapture", "cmd/rela-desktop", "cmd/rela-deck"}
 
 // uiModulePkg is the import path of the UI module's own package tree.
 const uiModulePkg = modulePath + "/internal/dataentry"

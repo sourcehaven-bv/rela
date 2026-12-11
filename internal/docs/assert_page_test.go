@@ -3,6 +3,8 @@ package docs
 import (
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // TestCheckRegionText covers the matcher directly — no browser, no Lua. The
@@ -305,19 +307,19 @@ func TestRequireViewArgs(t *testing.T) {
 		spec    CaptureSpec
 		wantErr string
 	}{
-		{"list needs list", CaptureSpec{View: "list"}, "`list` is required"},
-		{"kanban needs list", CaptureSpec{View: "kanban"}, "`list` is required"},
-		{"kanban with list is fine", CaptureSpec{View: "kanban", List: "pipeline"}, ""},
-		{"dashboard needs nothing", CaptureSpec{View: "dashboard"}, ""},
-		{"analyze needs nothing", CaptureSpec{View: "analyze"}, ""},
-		{"search needs q", CaptureSpec{View: "search"}, "`q` is required"},
-		{"search with q is fine", CaptureSpec{View: "search", Query: "mfa"}, ""},
-		{"create needs type or form", CaptureSpec{View: "create"}, "`type` or `form` is required"},
-		{"create with form is fine", CaptureSpec{View: "create", Form: "new_policy"}, ""},
-		{"history needs both", CaptureSpec{View: "history", Type: "policy"}, "`type` and `entity` are required"},
-		{"entity needs type", CaptureSpec{View: "entity"}, "`type` is required"},
-		{"entity needs entity", CaptureSpec{View: "entity", Type: "policy"}, "`entity` is required"},
-		{"entity with both is fine", CaptureSpec{View: "entity", Type: "policy", Entity: "POL-1"}, ""},
+		{"list needs list", CaptureSpec{Shot: doccapture.Shot{View: "list"}}, "`list` is required"},
+		{"kanban needs list", CaptureSpec{Shot: doccapture.Shot{View: "kanban"}}, "`list` is required"},
+		{"kanban with list is fine", CaptureSpec{Shot: doccapture.Shot{View: "kanban", List: "pipeline"}}, ""},
+		{"dashboard needs nothing", CaptureSpec{Shot: doccapture.Shot{View: "dashboard"}}, ""},
+		{"analyze needs nothing", CaptureSpec{Shot: doccapture.Shot{View: "analyze"}}, ""},
+		{"search needs q", CaptureSpec{Shot: doccapture.Shot{View: "search"}}, "`q` is required"},
+		{"search with q is fine", CaptureSpec{Shot: doccapture.Shot{View: "search", Query: "mfa"}}, ""},
+		{"create needs type or form", CaptureSpec{Shot: doccapture.Shot{View: "create"}}, "`type` or `form` is required"},
+		{"create with form is fine", CaptureSpec{Shot: doccapture.Shot{View: "create", Form: "new_policy"}}, ""},
+		{"history needs both", CaptureSpec{Shot: doccapture.Shot{View: "history", Type: "policy"}}, "`type` and `entity` are required"},
+		{"entity needs type", CaptureSpec{Shot: doccapture.Shot{View: "entity"}}, "`type` is required"},
+		{"entity needs entity", CaptureSpec{Shot: doccapture.Shot{View: "entity", Type: "policy"}}, "`entity` is required"},
+		{"entity with both is fine", CaptureSpec{Shot: doccapture.Shot{View: "entity", Type: "policy", Entity: "POL-1"}}, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

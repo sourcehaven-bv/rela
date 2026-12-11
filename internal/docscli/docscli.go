@@ -3,13 +3,10 @@
 // relation graphs, role matrices, and live `screenshot{}` captures) against a
 // project's metamodel + acl.yaml.
 //
-// It lives outside internal/cli on purpose. The screenshot{} island drives a
-// headless Chrome via internal/docscapture, which links a browser-automation
-// library and its protocol and websocket dependencies (~15 MB). Keeping that
-// dependency here, reachable only from cmd/rela-docs, is what keeps it OUT of
-// the default `rela` / `rela-server` binaries (CI asserts the isolation). The
-// core doc engine (internal/docs) stays browser-free; the concrete Capturer is
-// injected via the build-tagged NewCapturer seam in this package.
+// It lives outside internal/cli on purpose: it stands up a scratch server
+// (internal/docssite), which the `rela` CLI does not need. The screenshot{}
+// and page{} islands need a UI and a browser. Both come from the binary that
+// links them, through [Root.Use]; rela itself links neither (DEC-QN21QLD).
 package docscli
 
 import (
@@ -22,9 +19,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
-	"github.com/Sourcehaven-BV/rela/internal/docscapture"
+	"github.com/Sourcehaven-BV/rela/internal/docssite"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // Project is the minimal read-only view docs build needs: the resolved
@@ -37,9 +36,16 @@ type Project interface {
 }
 
 // Root is the root struct whose tags the rela-docs CLI parser reads (see
-// cmd/rela-docs).
+// pkg/reladocs).
 type Root struct {
 	Build BuildCmd `cmd:"" help:"Render a manual (Markdown with rela Lua islands) to resolved Markdown."`
+}
+
+// Use links a UI and a browser for screenshot{} and page{}. Without them
+// those islands fail with the reason; api{} and every other island work.
+func (r *Root) Use(ui uihost.Builder, newBrowser func() (doccapture.Capturer, error)) {
+	r.Build.ui = ui
+	r.Build.newBrowser = newBrowser
 }
 
 // BuildCmd is `rela-docs build <manual.md>`. It resolves the manual's Lua
@@ -50,34 +56,49 @@ type BuildCmd struct {
 	Output string `name:"out" help:"Write resolved Markdown here (default: stdout)."`
 	Strict bool   `help:"Fail the build if any island resolves to nothing."`
 
-	// newCapturer resolves the browser capturer; nil means the build-tagged
-	// package NewCapturer (fsstore: a real capturer; postgres: fail-loud). It is
-	// a per-command field, not a package var, so tests inject a stub or force
-	// the "no browser" path deterministically without a shared global (and stay
+	// ui is mounted by the scratch server next to the API; nil serves none.
+	ui uihost.Builder
+	// newBrowser builds the browser for screenshot{} and page{}; nil means
+	// this binary links none.
+	newBrowser func() (doccapture.Capturer, error)
+
+	// newCapturer overrides the capturer; set by tests, so they inject a stub
+	// or force the "no browser" path without a shared global (and stay
 	// t.Parallel()-safe).
-	newCapturer func(*docscapture.SharedProject) (docs.Capturer, error)
+	newCapturer func(*docssite.SharedProject) (docs.Capturer, error)
 
-	// newAPIClient resolves the api{} client; nil means the build-tagged
-	// package NewAPIClient. Injected in tests.
-	newAPIClient func(*docscapture.SharedProject) (docs.APIClient, error)
+	// newAPIClient overrides the api{} client; set by tests.
+	newAPIClient func(*docssite.SharedProject) (docs.APIClient, error)
 }
 
-// capturer returns the resolved capturer factory: the injected test seam if set,
-// otherwise the build-tagged package default.
-func (c *BuildCmd) capturer() func(*docscapture.SharedProject) (docs.Capturer, error) {
+// errNoBrowser is why screenshot{} and page{} cannot run in a binary that
+// links no browser.
+var errNoBrowser = errors.New("this rela-docs links no UI or browser, so screenshot{} and page{} " +
+	"cannot run; build the manual with a rela-docs that links both")
+
+// capturer returns the capturer: the test seam if set, otherwise the linked
+// browser over the document's scratch site.
+func (c *BuildCmd) capturer(shared *docssite.SharedProject) (docs.Capturer, error) {
 	if c.newCapturer != nil {
-		return c.newCapturer
+		return c.newCapturer(shared)
 	}
-	return NewCapturer
+	if c.newBrowser == nil || c.ui == nil {
+		return nil, errNoBrowser
+	}
+	browser, err := c.newBrowser()
+	if err != nil {
+		return nil, err
+	}
+	return docssite.NewCapturer(shared, browser)
 }
 
-// apiClient resolves the api{} client, defaulting to the build-tagged
-// NewAPIClient. Overridable in tests, like newCapturer.
-func (c *BuildCmd) apiClient() func(*docscapture.SharedProject) (docs.APIClient, error) {
+// apiClient returns the api{} client: the test seam if set, otherwise one
+// over the document's scratch site.
+func (c *BuildCmd) apiClient(shared *docssite.SharedProject) (docs.APIClient, error) {
 	if c.newAPIClient != nil {
-		return c.newAPIClient
+		return c.newAPIClient(shared)
 	}
-	return NewAPIClient
+	return docssite.NewAPIClient(shared), nil
 }
 
 // outputDir is the directory screenshot{} PNGs are written into: the output
@@ -137,7 +158,7 @@ func (c *BuildCmd) Run(ctx context.Context, proj Project) error {
 	// built in the same run cannot see each other's writes. Closed here on
 	// EVERY path including the error path: on the postgres build the project
 	// owns a scratch schema, and a failed build must not leave one behind.
-	shared := docscapture.NewSharedProject(proj.Paths().Root)
+	shared := docssite.NewSharedProject(proj.Paths().Root, c.ui)
 	defer func() { _ = shared.Close() }()
 
 	// Wire a browser capturer for screenshot{} islands. If no browser is
@@ -145,14 +166,14 @@ func (c *BuildCmd) Run(ctx context.Context, proj Project) error {
 	// tagged NewCapturer), leave it nil but keep the specific reason: a manual
 	// WITHOUT screenshot{} still builds; one WITH it fails loud with the
 	// actionable message. No graceful degradation.
-	if capturer, capErr := c.capturer()(shared); capErr == nil {
+	if capturer, capErr := c.capturer(shared); capErr == nil {
 		opts.Capturer = capturer
 	} else {
 		opts.CapturerErr = capErr.Error()
 	}
 	// Same contract for api{} assertions: available or loudly absent, never
 	// silently skipped. A skipped assertion looks exactly like a passing one.
-	if client, apiErr := c.apiClient()(shared); apiErr == nil {
+	if client, apiErr := c.apiClient(shared); apiErr == nil {
 		opts.APIClient = client
 	} else {
 		opts.APIClientErr = apiErr.Error()

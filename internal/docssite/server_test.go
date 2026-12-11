@@ -1,4 +1,4 @@
-package docscapture
+package docssite
 
 import (
 	"context"
@@ -9,6 +9,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/docs"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // buildRoleAssignee inverts acl.yaml assignments to role→principal, prefers an
@@ -89,39 +90,31 @@ func TestCopyProjectSchema(t *testing.T) {
 }
 
 // standUp builds a working server over a temp project + seed (no browser).
-// Asserts an /api/v1 route, so it passes needSPA=false and no longer skips when
+// Asserts an /api/v1 route, so it mounts no UI and does not skip when
 // the frontend bundle is absent — the same property that lets api{} gate CI.
 func TestStandUp_ServesSeededEntity(t *testing.T) {
 	p, err := standUp(context.Background(), protoDir(t), []docs.SeedOp{{
 		Kind: "create", Type: "ticket", ID: "TICKET-su",
 		Properties: map[string]any{"title": "x", "status": "open", "priority": "low", "reporter": "a@b.c"},
-	}}, false)
+	}}, nil)
 	if err != nil {
 		t.Fatalf("standUp: %v", err)
 	}
 	defer p.close()
 
-	// The server serves the SPA config with the stamped role — exercises standUp
+	// The server serves the schema with the stamped role — exercises standUp
 	// + the per-request principal resolver without a browser. (An unstamped
 	// principal would be rejected by the real Declarative ACL.)
-	req, _ := http.NewRequest(http.MethodGet, p.server.URL+"/api/v1/_config", http.NoBody)
+	req, _ := http.NewRequest(http.MethodGet, p.server.URL+"/api/v1/_schema", http.NoBody)
 	req.Header.Set("Origin", p.server.URL)
-	req.Header.Set(roleHeader, "editor")
+	req.Header.Set(doccapture.RoleHeader, "editor")
 	resp, err := p.server.Client().Do(req)
 	if err != nil {
-		t.Fatalf("GET _config: %v", err)
+		t.Fatalf("GET _schema: %v", err)
 	}
 	defer resp.Body.Close()
 	if resp.StatusCode != http.StatusOK {
-		t.Errorf("_config GET = %d, want 200 (server standup + principal resolver)", resp.StatusCode)
-	}
-}
-
-func TestHasChrome(t *testing.T) {
-	t.Parallel()
-	// Just exercise it; on CI without Chrome it returns false, which is fine.
-	if path, ok := hasChrome(); ok && path == "" {
-		t.Error("hasChrome reported found but no path")
+		t.Errorf("_schema GET = %d, want 200 (server standup + principal resolver)", resp.StatusCode)
 	}
 }
 

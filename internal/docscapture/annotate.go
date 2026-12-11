@@ -10,13 +10,13 @@ import (
 
 	"github.com/chromedp/chromedp"
 
-	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/doccapture"
 )
 
 // annotateAction injects an overlay drawing each annotation (arrow + text, or a
 // box) anchored to its target element, then verifies every anchor resolved. It
 // fails loud if any anchor matched no element (DR-S4 for annotations).
-func annotateAction(arrows []docs.Annotation) chromedp.Action[chromedp.Void] {
+func annotateAction(arrows []doccapture.Annotation) chromedp.Action[chromedp.Void] {
 	return chromedp.Func(func(ctx context.Context, t *chromedp.Target) error {
 		script, err := annotateScript(arrows)
 		if err != nil {
@@ -47,7 +47,7 @@ type annotateSpec struct {
 // and embedded as a literal; json.Marshal of a Go string produces a valid,
 // fully-escaped JS string literal (handles ", </script>, backslashes, and the
 // U+2028/U+2029 line separators that would otherwise break a JS string).
-func annotateScript(arrows []docs.Annotation) (string, error) {
+func annotateScript(arrows []doccapture.Annotation) (string, error) {
 	specs := make([]annotateSpec, 0, len(arrows))
 	for _, a := range arrows {
 		sel, err := anchorSelector(a.At)
@@ -58,7 +58,7 @@ func annotateScript(arrows []docs.Annotation) (string, error) {
 			Selector: sel,
 			Text:     a.Text,
 			Side:     a.Side,
-			Box:      a.Kind == docs.AnnotationBox,
+			Box:      a.Kind == doccapture.AnnotationBox,
 		})
 	}
 	data, err := json.Marshal(specs)

@@ -1,4 +1,4 @@
-package docscapture
+package docssite
 
 import (
 	"context"
@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"sync"
 
-	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/docs"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // SharedProject is ONE stood-up temp project shared by every island of ONE
@@ -51,39 +51,33 @@ import (
 // Nil: a nil *SharedProject is not usable — use NewSharedProject.
 type SharedProject struct {
 	projectDir string
+	// ui is the UI the server mounts next to the API, or nil for none.
+	ui uihost.Builder
 
 	mu sync.Mutex
 	// proj is the stood-up project, created on first use by whichever consumer
 	// reaches it first.
-	proj *project
-	// spaChecked records that the embedded SPA precondition has been verified,
-	// so the check runs once rather than per capture.
-	spaChecked bool
-	closed     bool
+	proj   *project
+	closed bool
 }
 
 // NewSharedProject returns a holder for one document's temp project. Nothing is
-// stood up yet: a manual with neither api{} nor screenshot{} pays nothing.
-func NewSharedProject(projectDir string) *SharedProject {
-	return &SharedProject{projectDir: projectDir}
+// stood up yet: a manual with neither api{} nor screenshot{} pays nothing. ui
+// is mounted next to the API; nil serves the API only, so screenshot{} and
+// page{} cannot run.
+func NewSharedProject(projectDir string, ui uihost.Builder) *SharedProject {
+	return &SharedProject{projectDir: projectDir, ui: ui}
 }
 
 // acquire returns the shared project, standing it up on first use and applying
 // any seed ops beyond those already applied.
 //
-// # The seed applies ONCE and accumulates
-//
-// The seed is applied at stand-up, and each later call applies only the ops
-// beyond the watermark (see project.syncSeed). Nothing is replayed and nothing
-// is re-seeded, which is what lets a real write — an `edit()` through the
-// entitymanager, or an api{} POST — survive into every later island rather
-// than being clobbered by a re-application of the fixture.
-//
-// needSPA is checked at the point of FIRST SCREENSHOT rather than at stand-up,
-// because the project may well have been stood up by an api{} island first,
-// and api{} legitimately needs no built frontend.
+// The seed applies once and accumulates (see project.syncSeed), so a real
+// write from an earlier island survives into every later one. needUI is
+// checked here rather than at stand-up, because an api{} island, which needs
+// no UI, may have stood the project up first.
 func (s *SharedProject) acquire(
-	ctx context.Context, projectDir string, seed []docs.SeedOp, needSPA bool,
+	ctx context.Context, projectDir string, seed []docs.SeedOp, needUI bool,
 ) (*project, error) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -92,11 +86,8 @@ func (s *SharedProject) acquire(
 		return nil, errors.New("the document's temp project is closed")
 	}
 
-	if needSPA && !s.spaChecked {
-		if err := dataentry.CheckEmbeddedSPA(); err != nil {
-			return nil, fmt.Errorf("data-entry SPA not built (run `just build-frontend`): %w", err)
-		}
-		s.spaChecked = true
+	if needUI && s.ui == nil {
+		return nil, errNoUI
 	}
 
 	if s.proj == nil {
@@ -107,8 +98,7 @@ func (s *SharedProject) acquire(
 		if dir == "" {
 			return nil, errors.New("no project directory to serve (build with --project)")
 		}
-		// needSPA is already verified above; standUp re-checks harmlessly.
-		p, err := standUp(ctx, dir, seed, needSPA)
+		p, err := standUp(ctx, dir, seed, s.ui)
 		if err != nil {
 			return nil, err
 		}
@@ -120,6 +110,19 @@ func (s *SharedProject) acquire(
 		return nil, fmt.Errorf("seeding: %w", err)
 	}
 	return s.proj, nil
+}
+
+// Site returns the base URL of the document's project with a UI mounted,
+// seeded up to spec, after refusing a role the project does not know.
+func (s *SharedProject) Site(ctx context.Context, spec docs.CaptureSpec) (string, error) {
+	p, err := s.acquire(ctx, spec.ProjectDir, spec.Seed, true)
+	if err != nil {
+		return "", err
+	}
+	if err := p.requireKnownRole(spec.As); err != nil {
+		return "", err
+	}
+	return p.server.URL, nil
 }
 
 // Close tears down the document's project: server, services, scratch backend
@@ -137,3 +140,8 @@ func (s *SharedProject) Close() error {
 	}
 	return nil
 }
+
+// errNoUI is why screenshot{} and page{} cannot run: this rela-docs links no
+// UI to render.
+var errNoUI = errors.New("this rela-docs links no UI, so screenshot{} and page{} cannot run; " +
+	"build the manual with a rela-docs that links a UI and a browser")

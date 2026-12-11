@@ -9,7 +9,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/docs"
-	"github.com/Sourcehaven-BV/rela/internal/docscapture"
+	"github.com/Sourcehaven-BV/rela/internal/docssite"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 )
@@ -60,8 +60,8 @@ func writeManual(t *testing.T, dir, body string) string {
 // returns an error, so docs.Options.CapturerErr is set and a screenshot{} manual
 // fails loud. Assign it to BuildCmd.newCapturer (a per-command field, so tests
 // stay t.Parallel()-safe — no shared global).
-func noBrowser(reason string) func(*docscapture.SharedProject) (docs.Capturer, error) {
-	return func(*docscapture.SharedProject) (docs.Capturer, error) { return nil, errors.New(reason) }
+func noBrowser(reason string) func(*docssite.SharedProject) (docs.Capturer, error) {
+	return func(*docssite.SharedProject) (docs.Capturer, error) { return nil, errors.New(reason) }
 }
 
 // stubCapturer is a no-op capturer so a screenshot-free manual never touches a
@@ -72,7 +72,7 @@ func (stubCapturer) Capture(context.Context, docs.CaptureSpec) (string, error) {
 func (stubCapturer) Close() error                                              { return nil }
 
 // okCapturer is a capturer factory that returns the no-op stub.
-func okCapturer(*docscapture.SharedProject) (docs.Capturer, error) { return stubCapturer{}, nil }
+func okCapturer(*docssite.SharedProject) (docs.Capturer, error) { return stubCapturer{}, nil }
 
 // A screenshot-free manual resolves to Markdown on stdout without ever
 // constructing a browser capturer.
@@ -177,6 +177,20 @@ func TestBuild_ScreenshotNoBrowser_FailsLoud(t *testing.T) {
 	}
 }
 
+// A binary that links no UI or browser refuses screenshot{} with
+// errNoBrowser rather than reaching for one.
+func TestBuild_ScreenshotNoUILinked_FailsLoud(t *testing.T) {
+	t.Parallel()
+	proj := newFakeProject(t)
+	manual := writeManual(t, t.TempDir(),
+		"# Manual\n\n```rela\nscreenshot{ type = \"risico\", entity = \"r1\", out = \"f.png\" }\n```\n")
+	cmd := &BuildCmd{Manual: manual}
+	err := cmd.Run(context.Background(), proj)
+	if err == nil || !strings.Contains(err.Error(), errNoBrowser.Error()) {
+		t.Fatalf("err = %v, want it to carry errNoBrowser", err)
+	}
+}
+
 // The --out path writes resolved Markdown to a file, creating parent dirs.
 func TestBuild_ToFile(t *testing.T) {
 	t.Parallel()
@@ -218,7 +232,7 @@ func TestBuild_OutputIsDir(t *testing.T) {
 	dir := t.TempDir()
 	manual := writeManual(t, dir,
 		"# Manual\n\n```rela\nscreenshot{ type = \"risico\", entity = \"r1\", out = \"f.png\" }\n```\n")
-	failIfBuilt := func(*docscapture.SharedProject) (docs.Capturer, error) {
+	failIfBuilt := func(*docssite.SharedProject) (docs.Capturer, error) {
 		t.Error("capturer resolved — Run reached the build before rejecting the --out directory")
 		return stubCapturer{}, nil
 	}

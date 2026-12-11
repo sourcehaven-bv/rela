@@ -1,6 +1,7 @@
-package main
+package reladocs
 
 import (
+	"context"
 	"errors"
 	"os"
 	"path/filepath"
@@ -19,15 +20,15 @@ func TestRefuseTenantMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "schema.yaml"), []byte("entities: {}\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if err := refuseTenantMode(root); err != nil {
+	if err := refuseTenantMode(context.Background(), root); err != nil {
 		t.Fatalf("a single-store project was refused: %v", err)
 	}
-	if err := refuseTenantMode(t.TempDir()); err != nil {
+	if err := refuseTenantMode(context.Background(), t.TempDir()); err != nil {
 		t.Fatalf("a directory in no project was refused: %v", err)
 	}
 
 	t.Setenv(tenant.EnvTenantMode, "1")
-	if err := refuseTenantMode(root); !errors.Is(err, errTenantProject) {
+	if err := refuseTenantMode(context.Background(), root); !errors.Is(err, errTenantProject) {
 		t.Fatalf("refuseTenantMode(tenant mode) = %v, want errTenantProject", err)
 	}
 	t.Setenv(tenant.EnvTenantMode, "")
@@ -35,7 +36,7 @@ func TestRefuseTenantMode(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "tenants.yaml"), []byte("tenants: []\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	err := refuseTenantMode(root)
+	err := refuseTenantMode(context.Background(), root)
 	if !errors.Is(err, errTenantProject) || !errors.Is(err, tenant.ErrLegacyTenantMap) {
 		t.Fatalf("refuseTenantMode(legacy map) = %v, want errTenantProject and ErrLegacyTenantMap", err)
 	}
