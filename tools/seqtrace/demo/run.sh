@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trace a networked rela deployment and draw its sequence diagrams.
 #
-# Mimics a production deploy: rela-server on the postgres build, a tenant
+# Mimics a production deploy: rela-deck on the postgres build, a tenant
 # pinned to its own schema, identity from a reverse-proxy header, and the
 # perf project's acl.yaml (graph-resolved roles, field redaction, worlds).
 # A fixed set of requests is sent as three users; each becomes one diagram.
@@ -117,7 +117,7 @@ step "Building the instrumented server (postgres build)"
 cd "$SRC"
 go run ./tools/seqtrace/cmd/seqtrace overlay -out "$WORK/overlay" -tags postgres ./internal/... ./cmd/...
 go build -tags postgres -o "$WORK/rela" ./cmd/rela
-go build -tags postgres -overlay "$WORK/overlay/overlay.json" -o "$WORK/rela-server" ./cmd/rela-server
+go build -tags postgres -overlay "$WORK/overlay/overlay.json" -o "$WORK/rela-deck" ./cmd/rela-deck
 
 step "Starting a throwaway postgres ($PG_MODE) on port $PG_PORT"
 stop_pg
@@ -288,7 +288,7 @@ rm -f "$WORK/trace.jsonl" "$WORK/names.txt"
 RELA_DATABASE_URL="$DSN" \
     SEQTRACE_OUT="$WORK/trace.jsonl" \
     SEQTRACE_ROOT='internal/httpapi\.requestStats\.' \
-    "$WORK/rela-server" -project "$WORK/project" -port "$HTTP_PORT" \
+    "$WORK/rela-deck" -project "$WORK/project" -port "$HTTP_PORT" \
     -principal-header X-Forwarded-User >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 # Wait for the log line rather than polling an endpoint, so no request other

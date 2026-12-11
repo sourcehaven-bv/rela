@@ -1,7 +1,7 @@
 import { defineConfig } from 'vitest/config'
 import { fileURLToPath, URL } from 'node:url'
 
-// The contract tests compare the fake data-entry API with a real rela-server
+// The contract tests compare the fake data-entry API with a real rela-deck
 // (see contract/globalSetup.ts). They talk to a network server, so they run
 // apart from the unit suite, without src/test/setup.ts and its no-network
 // axios adapter.

@@ -22,8 +22,8 @@ build-cli:
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela ./cmd/rela
 
-# Build the data entry server (includes Vue frontend)
-build-server: build-frontend
+# Build the API server (no web UI; rela-deck is the server with the UI)
+build-server:
     @echo "Building rela-server..."
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server ./cmd/rela-server
@@ -34,15 +34,15 @@ build-deck: build-frontend
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck ./cmd/rela-deck
 
-# Build rela-server embedding the E2E (development-mode) frontend, so
+# Build rela-deck embedding the E2E (development-mode) frontend, so
 # DEV-guarded test hooks are available to the E2E suite (issue #890).
-build-server-e2e: build-frontend-e2e
-    @echo "Building rela-server (E2E frontend)..."
+build-deck-e2e: build-frontend-e2e
+    @echo "Building rela-deck (E2E frontend)..."
     @mkdir -p {{build_dir}}
-    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server ./cmd/rela-server
+    CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck ./cmd/rela-deck
 
 # Build rela-server with call tracing injected via a build overlay (tools/seqtrace/README.md)
-seqtrace-build tags="": build-frontend
+seqtrace-build tags="":
     go run ./tools/seqtrace/cmd/seqtrace overlay -out .ignored/seqtrace -tags={{tags}}
     go build -tags={{tags}} -overlay .ignored/seqtrace/overlay.json -o .ignored/seqtrace/rela-server ./cmd/rela-server
 
@@ -62,9 +62,9 @@ seqtrace-demo:
 seqtrace-e2e *specs: install-frontend
     cd frontend && RELA_SEQTRACE=1 npm run build:e2e
     go run ./tools/seqtrace/cmd/seqtrace overlay -out .ignored/seqtrace-e2e/overlay
-    go build -overlay .ignored/seqtrace-e2e/overlay/overlay.json -o .ignored/seqtrace-e2e/rela-server ./cmd/rela-server
+    go build -overlay .ignored/seqtrace-e2e/overlay/overlay.json -o .ignored/seqtrace-e2e/rela-deck ./cmd/rela-deck
     rm -rf .ignored/seqtrace-e2e/raw
-    -cd e2e && RELA_E2E_SERVER_BINARY=../.ignored/seqtrace-e2e/rela-server RELA_E2E_SEQTRACE=../.ignored/seqtrace-e2e/raw npx playwright test {{specs}}
+    -cd e2e && RELA_E2E_SERVER_BINARY=../.ignored/seqtrace-e2e/rela-deck RELA_E2E_SEQTRACE=../.ignored/seqtrace-e2e/raw npx playwright test {{specs}}
     go run ./tools/seqtrace/cmd/seqtrace stitch -in .ignored/seqtrace-e2e/raw -out .ignored/seqtrace-e2e/diagrams -keep "$(tools/seqtrace/guards.sh)"
 
 # Compare the demo's request flows between REF and the working tree (tools/seqtrace/README.md)
@@ -180,11 +180,17 @@ build-cli-postgres:
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-postgres ./cmd/rela
 
-# Build the PostgreSQL-backed data entry server (rela-server-postgres)
-build-server-postgres: build-frontend
+# Build the PostgreSQL-backed API server (rela-server-postgres)
+build-server-postgres:
     @echo "Building rela-server-postgres..."
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server-postgres ./cmd/rela-server
+
+# Build the PostgreSQL-backed server with the web UI (rela-deck-postgres)
+build-deck-postgres: build-frontend
+    @echo "Building rela-deck-postgres..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck-postgres ./cmd/rela-deck
 
 # Build the SQLite-backed CLI binary (rela-sqlite)
 build-cli-sqlite:
@@ -192,28 +198,17 @@ build-cli-sqlite:
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -tags sqlite -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-sqlite ./cmd/rela
 
-# Build the SQLite-backed data entry server (rela-server-sqlite)
-build-server-sqlite: build-frontend
+# Build the SQLite-backed server with the web UI (rela-deck-sqlite)
+build-deck-sqlite: build-frontend
+    @echo "Building rela-deck-sqlite..."
+    @mkdir -p {{build_dir}}
+    CGO_ENABLED=0 go build -tags sqlite -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-deck-sqlite ./cmd/rela-deck
+
+# Build the SQLite-backed API server (rela-server-sqlite)
+build-server-sqlite:
     @echo "Building rela-server-sqlite..."
     @mkdir -p {{build_dir}}
     CGO_ENABLED=0 go build -tags sqlite -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server-sqlite ./cmd/rela-server
-
-# Build the headless SQLite server (API + MCP, no web UI). Needs no frontend build.
-build-server-headless-sqlite:
-    @echo "Building rela-server-headless-sqlite..."
-    @mkdir -p {{build_dir}}
-    CGO_ENABLED=0 go build -tags sqlite,headless -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server-headless-sqlite ./cmd/rela-server
-
-# Vet and test the headless tag, as the CI "Headless Server" job does.
-test-headless:
-    go vet -tags headless $(go list ./... | grep -v -E '/cmd/rela-desktop$')
-    go test -tags headless -run 'Headless' ./internal/httpapi/ ./internal/dataentry/ ./pkg/relaserver/
-
-# Build the headless PostgreSQL server (API + MCP, no web UI). Needs no frontend build.
-build-server-headless-postgres:
-    @echo "Building rela-server-headless-postgres..."
-    @mkdir -p {{build_dir}}
-    CGO_ENABLED=0 go build -tags postgres,headless -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-server-headless-postgres ./cmd/rela-server
 
 # Build the docs CLI (rela-docs). Embeds the Vue frontend: screenshot{}
 # islands drive the data-entry SPA in a headless browser. This is the only
@@ -240,29 +235,31 @@ build-docs-postgres: build-frontend
     CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o {{build_dir}}/rela-docs-postgres ./cmd/rela-docs
 
 # Build all binaries
-build: build-cli build-server build-docs build-desktop
+build: build-cli build-server build-deck build-docs build-desktop
 
 # Build the postgres-tagged binaries (FS binaries unaffected)
-build-postgres: build-cli-postgres build-server-postgres
+build-postgres: build-cli-postgres build-server-postgres build-deck-postgres
 
 # Build the sqlite-tagged binaries (FS binaries unaffected)
-build-sqlite: build-cli-sqlite build-server-sqlite
+build-sqlite: build-cli-sqlite build-server-sqlite build-deck-sqlite
 
 # Install CLI to ~/bin
 #
 # Installs both backend variants: the default FS build (`rela`,
-# `rela-server`) and the postgres build (`rela-postgres`,
-# `rela-server-postgres`). The two are separate binaries because the backend
+# `rela-server`, `rela-deck`) and the postgres build (`rela-postgres`,
+# `rela-server-postgres`, `rela-deck-postgres`). The two are separate binaries because the backend
 # is chosen at compile time by build tag, and a project on postgres reaches
 # for the `-postgres` names — so installing only the FS pair leaves those
 # stale, and a fix appears not to land.
-install: build-cli build-server build-cli-postgres build-server-postgres
-    @echo "Installing rela, rela-server and their postgres variants to ~/bin..."
+install: build-cli build-server build-deck build-cli-postgres build-server-postgres build-deck-postgres
+    @echo "Installing rela, rela-server, rela-deck and their postgres variants to ~/bin..."
     @mkdir -p ~/bin
     @install {{build_dir}}/rela ~/bin/rela
     @install {{build_dir}}/rela-server ~/bin/rela-server
+    @install {{build_dir}}/rela-deck ~/bin/rela-deck
     @install {{build_dir}}/rela-postgres ~/bin/rela-postgres
     @install {{build_dir}}/rela-server-postgres ~/bin/rela-server-postgres
+    @install {{build_dir}}/rela-deck-postgres ~/bin/rela-deck-postgres
     @echo "Done! Make sure ~/bin is in your PATH."
 
 # Clean build artifacts
@@ -354,25 +351,25 @@ e2e-install:
     cd e2e && npm install
     cd e2e && npx playwright install chromium
 
-# Run E2E tests (tests data entry UI via rela-server)
-e2e: build-server-e2e
+# Run E2E tests (tests the web UI via rela-deck)
+e2e: build-deck-e2e
     @echo "Running E2E tests..."
     cd e2e && npm test
 
-# Compare the SPA's fake API with rela-server on the memory store
+# Compare the SPA's fake API with rela-deck on the memory store
 # (frontend/contract). Always rebuilds, so the test never runs a stale server.
 contract-fake: build-frontend
     @mkdir -p {{build_dir}}
-    go build -tags memorybackend -o {{build_dir}}/rela-server-memory ./cmd/rela-server
-    cd frontend && RELA_CONTRACT_SERVER=../{{build_dir}}/rela-server-memory npm run contract
+    go build -tags memorybackend -o {{build_dir}}/rela-deck-memory ./cmd/rela-deck
+    cd frontend && RELA_CONTRACT_SERVER=../{{build_dir}}/rela-deck-memory npm run contract
 
 # Run E2E tests in headed mode (visible browser)
-e2e-headed: build-server-e2e
+e2e-headed: build-deck-e2e
     @echo "Running E2E tests (headed)..."
     cd e2e && npm run test:headed
 
 # Run E2E tests with Playwright UI
-e2e-ui: build-server-e2e
+e2e-ui: build-deck-e2e
     @echo "Running E2E tests with Playwright UI..."
     cd e2e && npm run test:ui
 
@@ -440,8 +437,7 @@ scale-run scales="1,5" out=".ignored/scalerun/out" baseline=".ignored/scalerun/b
     bin="{{out}}/bin"
     mkdir -p "$bin" || exit 2
     go build -tags postgres -o "$bin/rela-postgres" ./cmd/rela || exit 2
-    # headless: the run drives the API only, so no SPA build is needed.
-    go build -tags postgres,headless -o "$bin/rela-server-postgres" ./cmd/rela-server || exit 2
+    go build -tags postgres -o "$bin/rela-server-postgres" ./cmd/rela-server || exit 2
     go build -o "$bin/scalerun" ./tools/scalerun/cmd/scalerun || exit 2
     rc=0
     "$bin/scalerun" run -rela "$bin/rela-postgres" -server "$bin/rela-server-postgres" \
@@ -490,7 +486,6 @@ lint:
     {{golangci_lint}} --build-tags sqlite
     {{golangci_lint}} --build-tags postgres
     {{golangci_lint}} --build-tags memorybackend
-    {{golangci_lint}} --build-tags headless ./internal/httpapi/... ./internal/dataentry/... ./pkg/relaserver/... ./cmd/rela-server/...
 
 # Check for known vulnerabilities (govulncheck with OSV filter)
 govulncheck:
@@ -838,12 +833,12 @@ _icon-linux: _icon-pngs
 # Run the data entry server for development (ticketing example)
 [no-exit-message]
 dev project="prototypes/data-entry/project" port="8080":
-    go run ./cmd/rela-server -project {{project}} -port {{port}}
+    go run ./cmd/rela-deck -project {{project}} -port {{port}}
 
 # Run the catalog example
 [no-exit-message]
 dev-catalog port="8282":
-    go run ./cmd/rela-server -project prototypes/data-entry/catalog -port {{port}}
+    go run ./cmd/rela-deck -project prototypes/data-entry/catalog -port {{port}}
 
 # ── Frontend Dev ──
 

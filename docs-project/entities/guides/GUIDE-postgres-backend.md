@@ -25,11 +25,12 @@ the weekly scale run test against PostgreSQL 17. Older servers may start, but
 some queries do not get the plans they rely on, so search and lists can slow
 down as the data grows.
 
-## Headless server
+## Server with and without the web UI
 
-`rela-server-headless-postgres` is the same server with the web UI left out.
-It serves the REST API under `/api/v1`, server-sent events and the remote
-MCP endpoint, and nothing else:
+`rela-server-postgres` serves the API without the web UI.
+`rela-deck-postgres` is the same server with the web UI. Both take the same
+flags. `rela-server-postgres` serves the REST API under `/api/v1`,
+server-sent events and the remote MCP endpoint, and nothing else:
 
 - `/` answers a short text that points to `/api/v1` and to the OpenAPI
   document.
@@ -43,10 +44,14 @@ MCP endpoint, and nothing else:
   import). The OpenAPI document does not list them.
 
 Use it when clients reach rela only through the API or MCP, or when you host
-a UI elsewhere. It ships in its own archive,
-`rela-headless-postgres_<version>_<os>_<arch>`, and takes the same flags as
-`rela-server-postgres`. To build it from source, run
-`just build-server-headless-postgres`. That build does not need the frontend.
+a UI elsewhere. To build it from source, run `just build-server-postgres`.
+That build does not need the frontend.
+
+Releases before rela-server became API-only shipped this server as
+`rela-server-headless-postgres`, in the archive
+`rela-headless-postgres_<version>_<os>_<arch>`. That archive ships for one
+more release, with the same binary as `rela-server-postgres`, and is then
+removed.
 
 ## What still lives on disk
 
@@ -368,10 +373,10 @@ statements. To see how many, and how long the database spent on them, run the
 server with Debug logging:
 
 ```bash
-rela-server-postgres --project . -verbose
+rela-deck-postgres --project . -verbose
 ```
 
-With `-verbose` every API response carries a `Server-Timing` header — shown
+`rela-server-postgres` takes the same flag. With `-verbose` every API response carries a `Server-Timing` header — shown
 under *Timing* in the browser's network inspector — and the server log gets one
 `request` line per request:
 
@@ -908,8 +913,8 @@ How a request is routed:
   active tenant, gets 403 `unknown_tenant`.
 - If the tenant cannot be found or opened, or the server is at the hard
   ceiling, the request gets 503 with `Retry-After`.
-- The SPA shell and its static assets load without a tenant, so the browser
-  can sign in.
+- With `rela-deck-postgres`, the SPA shell and its static assets load
+  without a tenant, so the browser can sign in.
 
 No refusal falls back to a default store. Tenant mode needs JWT identity
 (`-jwt-issuer`, `-jwt-audience`, `-jwt-jwks-url`). It refuses

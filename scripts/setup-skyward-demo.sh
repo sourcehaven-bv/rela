@@ -2468,7 +2468,7 @@ cd "$PROJECT_DIR"
 git status --short
 echo ""
 echo "Run the server:"
-echo "  go run ./cmd/rela-server -project $PROJECT_DIR -port 9080"
+echo "  go run ./cmd/rela-deck -project $PROJECT_DIR -port 9080"
 echo ""
 echo "Then open: http://localhost:9080"
 echo ""

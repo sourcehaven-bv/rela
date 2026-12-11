@@ -1,9 +1,11 @@
-// Starts one rela-server on the memory store for the contract tests.
+// Starts one rela-deck on the memory store for the contract tests. It is
+// rela-deck, not the headless rela-server, because the snapshot reads routes
+// only a server with the web UI serves, such as /_config.
 //
 // The binary comes from RELA_CONTRACT_SERVER, else it is built here into
-// bin/rela-server-memory, every run, so a run never tests an old server (go
+// bin/rela-deck-memory, every run, so a run never tests an old server (go
 // build only redoes what changed). Building needs the SPA embedded
-// (`just build-frontend`), because rela-server refuses to start without it.
+// (`just build-frontend`), because rela-deck refuses to start without it.
 // The fixture project is copied to a temp dir, so the committed copy is never
 // written to.
 
@@ -57,11 +59,11 @@ function serverBinary(): string {
   const fromEnv = process.env.RELA_CONTRACT_SERVER
   // Resolved here: the server runs in the temp project dir.
   if (fromEnv) return path.resolve(fromEnv)
-  const bin = path.join(repoRoot, 'bin/rela-server-memory')
+  const bin = path.join(repoRoot, 'bin/rela-deck-memory')
   if (!fs.existsSync(path.join(repoRoot, 'internal/dataentry/static/v2/index.html'))) {
-    throw new Error('contract: rela-server needs the SPA embedded; run `just build-frontend` first')
+    throw new Error('contract: rela-deck needs the SPA embedded; run `just build-frontend` first')
   }
-  execFileSync('go', ['build', '-tags', 'memorybackend', '-o', bin, './cmd/rela-server'], {
+  execFileSync('go', ['build', '-tags', 'memorybackend', '-o', bin, './cmd/rela-deck'], {
     cwd: repoRoot,
     stdio: 'inherit',
   })

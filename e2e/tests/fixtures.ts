@@ -18,12 +18,12 @@ const PROJECT_ROOT = path.resolve(__dirname, "../..");
 // call-traced server of `just seqtrace-e2e`.
 const SERVER_BINARY = process.env.RELA_E2E_SERVER_BINARY
   ? path.resolve(process.env.RELA_E2E_SERVER_BINARY)
-  : path.join(PROJECT_ROOT, "bin", "rela-server");
-// The PostgreSQL-backed server (go build -tags postgres ./cmd/rela-server). Used
+  : path.join(PROJECT_ROOT, "bin", "rela-deck");
+// The PostgreSQL-backed server (go build -tags postgres ./cmd/rela-deck). Used
 // only by the opt-in `postgresTest` fixture for specs that exercise pgstore-only
 // features (relation/entity content history). Built to a distinct path so it
 // never collides with the default fsstore binary.
-const PG_SERVER_BINARY = path.join(PROJECT_ROOT, "bin", "rela-server-postgres");
+const PG_SERVER_BINARY = path.join(PROJECT_ROOT, "bin", "rela-deck-postgres");
 
 // RELA_E2E_DATABASE_URL is the admin DSN for the postgres-backed e2e specs (a
 // database the runner may CREATE/DROP schemas in). When unset, postgresTest specs
@@ -450,7 +450,7 @@ function createTestProject(): string {
   return tmpDir;
 }
 
-/** Spawn rela-server on a free port with retry-on-startup-failure: the port
+/** Spawn rela-deck on a free port with retry-on-startup-failure: the port
  *  we pick from findFreePort may have been reassigned by the kernel before the
  *  child binds it, under load (RR-B8GJT). Up to 3 attempts.
  *
@@ -538,7 +538,7 @@ export async function spawnServer(
     }
   }
   throw new Error(
-    `Failed to start rela-server after ${attempts} attempts: ${String(lastErr)}`,
+    `Failed to start rela-deck after ${attempts} attempts: ${String(lastErr)}`,
   );
 }
 
@@ -568,7 +568,7 @@ export async function serveWithPrincipalHeader(
     await use(url);
   } finally {
     if (testInfo.status !== testInfo.expectedStatus) {
-      await testInfo.attach("rela-server.log", { body: logs(), contentType: "text/plain" });
+      await testInfo.attach("rela-deck.log", { body: logs(), contentType: "text/plain" });
     }
     await waitForExit(proc);
   }
@@ -597,7 +597,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
   serverBinary: [
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
-      await use(buildIfMissing(SERVER_BINARY, "./cmd/rela-server"));
+      await use(buildIfMissing(SERVER_BINARY, "./cmd/rela-deck"));
     },
     { scope: "worker" },
   ],
@@ -631,7 +631,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
       if (testInfo.status !== testInfo.expectedStatus) {
         // Attach server logs to the failing test so a CI reader can correlate
         // a 500 with what the backend was saying. (review-response RR-J9BIT)
-        await testInfo.attach("rela-server.log", {
+        await testInfo.attach("rela-deck.log", {
           body: logs(),
           contentType: "text/plain",
         });
@@ -650,7 +650,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     const seqtraceRecords = await installSeqtraceRecorder(context);
     const page = await context.newPage();
 
-    // Self-contained-binary guard (TKT-ZDRS): rela-server embeds the SPA via
+    // Self-contained-binary guard (TKT-ZDRS): rela-deck embeds the SPA via
     // //go:embed and is meant to run without third-party network access.
     // Capture every off-origin http(s) request the browser makes during a
     // test; if any fire, fail the test in afterEach with the offending URLs.
@@ -714,7 +714,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
         contentType: "text/plain",
       });
       throw new Error(
-        `rela-server is meant to be self-contained but the SPA fetched ${offOriginRequests.length} ` +
+        `rela-deck is meant to be self-contained but the SPA fetched ${offOriginRequests.length} ` +
           `off-origin URL(s): ${offOriginRequests.slice(0, 5).join(", ")}` +
           (offOriginRequests.length > 5
             ? ` (+${offOriginRequests.length - 5} more — see attachment)`
@@ -896,7 +896,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
 
 /**
  * postgresTest is the opt-in fixture for specs that need pgstore-only features
- * (entity/relation content history). It spawns `rela-server-postgres` against a
+ * (entity/relation content history). It spawns `rela-deck-postgres` against a
  * per-test isolated schema instead of the default fsstore server; `appPage` and
  * `api` are inherited unchanged and transparently talk to the postgres backend
  * via the overridden `serverUrl`.
@@ -914,7 +914,7 @@ export const postgresTest = test.extend<
     // eslint-disable-next-line no-empty-pattern
     async ({}, use) => {
       await use(
-        buildIfMissing(PG_SERVER_BINARY, "./cmd/rela-server", [
+        buildIfMissing(PG_SERVER_BINARY, "./cmd/rela-deck", [
           "-tags",
           "postgres",
         ]),
@@ -947,7 +947,7 @@ export const postgresTest = test.extend<
       await use(url);
     } finally {
       if (testInfo.status !== testInfo.expectedStatus) {
-        await testInfo.attach("rela-server-postgres.log", {
+        await testInfo.attach("rela-deck-postgres.log", {
           body: logs(),
           contentType: "text/plain",
         });
@@ -958,7 +958,7 @@ export const postgresTest = test.extend<
   },
 });
 
-/** The message rela-server logs for a request over its --query-ceiling
+/** The message rela-deck logs for a request over its --query-ceiling
  *  (internal/httpapi/requeststats.go, queryCeilingMsg). */
 const QUERY_CEILING_MSG = "request exceeded query ceiling";
 
@@ -971,7 +971,7 @@ function failOnQueryCeiling(logs: string): void {
   const hits = logs.split("\n").filter((l) => l.includes(QUERY_CEILING_MSG));
   if (hits.length > 0) {
     throw new Error(
-      `rela-server logged ${hits.length} request(s) over the query ceiling:\n${hits.join("\n")}`,
+      `rela-deck logged ${hits.length} request(s) over the query ceiling:\n${hits.join("\n")}`,
     );
   }
 }
@@ -2291,7 +2291,7 @@ document.querySelector('[data-testid=link-btn]').addEventListener('click', async
   }
 });`;
 
-/** Document script rendered by rela-server when visiting
+/** Document script rendered by rela-deck when visiting
  *  /entity/feature/FEAT-001?doc=feature-overview. Emits a single link to
  *  a bug detail page — the rewriter will append ?return_to=<current url>
  *  so clicking the link lands on EntityView with a Back button. */

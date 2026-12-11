@@ -20,11 +20,8 @@ import (
 // is compiled in, so it reads no store or project file and cannot disclose
 // tenant data; the `custom/` injection is left out for that reason. boot is read
 // once at startup. It panics only without the embedded SPA filesystem, which
-// [CheckEmbeddedSPA] reports. A headless build returns nil.
+// [CheckEmbeddedSPA] reports.
 func StaticShell(boot ShellBoot) http.Handler {
-	if Headless {
-		return nil
-	}
 	staticFS, err := fs.Sub(staticFiles, "static")
 	// coverage-ignore-start: panic-invariant: fs.Sub on the compile-time embed.FS with a literal path cannot fail
 	if err != nil {

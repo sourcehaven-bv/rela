@@ -277,11 +277,9 @@ rela-deck -project /path/to/project -config /path/to/data-entry.yaml
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
 
 `rela-deck` is the rela server with this web UI, Rela Deck. It takes the same
-flags and environment variables as `rela-server`. Today `rela-server` also
-serves the web UI, but a later release makes it API-only, so switch scripts
-and services that need the UI to `rela-deck`. Each release archive carries
-both, with the same backend suffix (`rela-deck-postgres`,
-`rela-deck-sqlite`).
+flags and environment variables as `rela-server`, which serves the API
+without a UI. Each release archive carries both, with the same backend suffix
+(`rela-deck-postgres`, `rela-deck-sqlite`).
 
 ## File Structure
 
@@ -12070,7 +12068,7 @@ The Configure space is off by default. Turn it on with `--config-editing`, or
 set `RELA_CONFIG_EDITING=1`:
 
 ```bash
-rela-server -project /path/to/project --config-editing
+rela-deck -project /path/to/project --config-editing
 ```
 
 Without it, every `/api/v1/_configure` endpoint returns 404 and the app shows

@@ -8,7 +8,7 @@ features only. The seed data is dated around 2026-11-23.
 From the repository root:
 
 ```sh
-go run ./cmd/rela-server -project examples/todo-app -port 8080
+go run ./cmd/rela-deck -project examples/todo-app -port 8080
 # or: just dev examples/todo-app
 # or open the folder in rela-desktop
 ```

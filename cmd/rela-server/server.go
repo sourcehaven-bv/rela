@@ -1,11 +1,11 @@
-// rela-server runs the data entry web application as a standalone HTTP server.
+// rela-server runs the rela API server: the REST API, live events and remote
+// MCP, without a web UI. rela-deck is the same server with the web UI.
 //
 // Usage:
 //
 //	rela-server [-project .] [-port 8080] [-bind 127.0.0.1] [-allowed-origin URL]...
 //
-// The program is [relaserver.Main]; this main only chooses the UI. A build with
-// the `headless` tag serves the API without the web UI.
+// The program is [relaserver.Main].
 package main
 
 import (
@@ -17,9 +17,5 @@ import (
 
 // coverage-ignore-func: main function - entry point
 func main() {
-	opts, code := uiOptions()
-	if code != 0 {
-		os.Exit(code)
-	}
-	os.Exit(relaserver.Main(context.Background(), os.Args, opts...))
+	os.Exit(relaserver.Main(context.Background(), os.Args))
 }

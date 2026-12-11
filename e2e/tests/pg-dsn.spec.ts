@@ -3,7 +3,7 @@ import { POSTGRES_E2E_ENABLED, pgDsnForSchema } from "./fixtures";
 
 /**
  * The postgres e2e run pins each worker to its own schema through the DSN it
- * hands rela-server. Getting that DSN's ENCODING wrong does not fail one spec:
+ * hands rela-deck. Getting that DSN's ENCODING wrong does not fail one spec:
  * the server never starts, so the whole job dies during startup with an error
  * naming a configuration parameter rather than the harness that built it.
  *

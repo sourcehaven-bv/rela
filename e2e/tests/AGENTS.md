@@ -1,6 +1,6 @@
 # E2E Test Guidelines
 
-These tests run Playwright against the built `rela-server` binary. Each test
+These tests run Playwright against the built `rela-deck` binary. Each test
 gets its own backend on a unique port, its own temp project under
 `$TMPDIR/rela-e2e-*`, and its own browser context. The inline project schema
 and seed data live in `fixtures.ts`.
@@ -40,7 +40,7 @@ to the page object rather than inlining the selector in a spec. See
 | `serverUrl` | The backend's base URL, e.g. `http://localhost:54321`. |
 | `api` | HTTP helpers that auto-inject the matching `Origin` header. |
 | `testProject` | Absolute path to the temp project directory. |
-| `serverBinary` (worker-scoped) | Path to `bin/rela-server`. CI pre-builds it; locally the fixture builds on demand, serialised via a lockfile. |
+| `serverBinary` (worker-scoped) | Path to `bin/rela-deck`. CI pre-builds it; locally the fixture builds on demand, serialised via a lockfile. |
 
 ## API-only assertions belong in Go
 

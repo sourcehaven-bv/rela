@@ -1,6 +1,5 @@
-// Package serverui is the web UI wiring of the rela server, shared by
-// rela-deck and by rela-server until rela-server drops the UI
-// (DEC-QN21QLD), so the two binaries cannot drift apart.
+// Package serverui is the web UI wiring of the rela server for rela-deck
+// (DEC-QN21QLD).
 package serverui
 
 import (

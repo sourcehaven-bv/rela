@@ -2759,7 +2759,8 @@ rela version
 
 ## rela-server
 
-`rela-server` is a separate binary. It serves the
+`rela-server` is a separate binary. It serves the REST API, live events and
+remote MCP. `rela-deck` takes the same flags and adds the
 [data-entry web app](data-entry.md). Run `rela-server -h` for every flag; this
 section covers the flags documented in this reference.
 
@@ -2777,5 +2778,5 @@ The server refuses to start with `--config-editing` when any of these is true:
 - the schema file is the legacy `metamodel.yaml`.
 
 ```bash
-rela-server -project /path/to/project --config-editing
+rela-deck -project /path/to/project --config-editing
 ```

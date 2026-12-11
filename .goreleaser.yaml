@@ -44,8 +44,7 @@ builds:
       - -trimpath
 
   # rela-deck: the server with the web UI under the product's name
-  # (DEC-QN21QLD). It ships next to rela-server, which still carries the UI
-  # until deployments have switched (TKT-ZKO3QA8 then makes it headless).
+  # (DEC-QN21QLD). rela-server is the same server without the UI.
   - id: rela-deck
     main: ./cmd/rela-deck
     binary: rela-deck
@@ -209,11 +208,10 @@ builds:
       - -trimpath
       - -tags=sqlite
 
-  # Headless server variants: the `headless` tag leaves the web UI (Vue SPA
-  # and custom-app editor bundle) out of the binary. They serve the REST API,
-  # SSE events and remote MCP only, for deployments that want no UI. Shipped
-  # in their own rela-headless-* archives so they never land on PATH next to a
-  # UI build of the same backend.
+  # The rela-headless-* archives from before rela-server became headless
+  # (TKT-ZKO3QA8). Their binaries are now the same as rela-server-sqlite and
+  # rela-server-postgres. They ship for one more release so download scripts
+  # can switch; the release notes announce their removal.
   - id: rela-server-headless-sqlite
     main: ./cmd/rela-server
     binary: rela-server-headless-sqlite
@@ -230,7 +228,7 @@ builds:
       - -s -w
     flags:
       - -trimpath
-      - -tags=sqlite,headless
+      - -tags=sqlite
 
   - id: rela-server-headless-postgres
     main: ./cmd/rela-server
@@ -248,10 +246,10 @@ builds:
       - -s -w
     flags:
       - -trimpath
-      - -tags=postgres,headless
+      - -tags=postgres
 
 archives:
-  # Default (filesystem) binaries: rela + rela-server bundled together,
+  # Default (filesystem) binaries: rela, rela-server, rela-deck and rela-docs bundled together,
   # keeping the historical archive name so existing download URLs/scripts
   # keep working.
   - id: default
@@ -382,13 +380,17 @@ release:
   prerelease: auto
   name_template: "{{.Tag}}"
   header: |
-    ## Switch web UI deployments to rela-deck
+    ## rela-server serves no web UI
 
-    `rela-deck` is the rela server with the web UI. It takes the same flags and
-    environment as `rela-server` and ships in the same archives
-    (`rela-deck`, `rela-deck-postgres`, `rela-deck-sqlite`). `rela-server`
-    still serves the UI in this release, but a later release makes it
-    API-only. Switch services that need the UI to `rela-deck` now.
+    `rela-server` (and `rela-server-postgres`, `rela-server-sqlite`) now serves
+    the API, live events and remote MCP without the web UI. Run `rela-deck`
+    (`rela-deck-postgres`, `rela-deck-sqlite`) for the web UI. It takes the
+    same flags and environment and ships in the same archives.
+
+    The `rela-headless-*` archives ship for the last time in this release.
+    Their binaries are the same as `rela-server-postgres` and
+    `rela-server-sqlite`; switch download scripts to the `rela-postgres_*` and
+    `rela-sqlite_*` archives.
 
     ## macOS Desktop App
 

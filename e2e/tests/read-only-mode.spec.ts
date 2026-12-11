@@ -1,5 +1,5 @@
 /**
- * AC10 (TKT-LFT2): the AWM6L payoff — `rela-server --read-only`
+ * AC10 (TKT-LFT2): the AWM6L payoff — `rela-deck --read-only`
  * produces a SPA with no entity-CRUD write controls. The user lands
  * on a list page and sees no "+ New" button; lands on an entity
  * detail page and sees no Edit / Delete buttons; direct-URL form
@@ -33,7 +33,7 @@ import * as fs from 'fs';
 import * as net from 'net';
 
 const PROJECT_ROOT = path.resolve(__dirname, '../..');
-const SERVER_BINARY = path.join(PROJECT_ROOT, 'bin', 'rela-server');
+const SERVER_BINARY = path.join(PROJECT_ROOT, 'bin', 'rela-deck');
 
 function findFreePort(): Promise<number> {
   return new Promise((resolve, reject) => {
@@ -78,11 +78,11 @@ const test = base.extend<{ readOnlyServerUrl: string }>({
   readOnlyServerUrl: async ({ testProject }, use, testInfo) => {
     if (!fs.existsSync(SERVER_BINARY)) {
       throw new Error(
-        `rela-server binary not found at ${SERVER_BINARY}; run 'just build' first or rely on the buildIfMissing helper in fixtures.ts.`,
+        `rela-deck binary not found at ${SERVER_BINARY}; run 'just build' first or rely on the buildIfMissing helper in fixtures.ts.`,
       );
     }
     const port = await findFreePort();
-    // 127.0.0.1 (not localhost) because rela-server binds IPv4 only;
+    // 127.0.0.1 (not localhost) because rela-deck binds IPv4 only;
     // Node 18+ fetch will try IPv6 ::1 first when given `localhost`
     // and timeout if the server is IPv4-only.
     const url = `http://127.0.0.1:${port}`;
@@ -109,7 +109,7 @@ const test = base.extend<{ readOnlyServerUrl: string }>({
       await use(url);
     } finally {
       if (testInfo.status !== testInfo.expectedStatus) {
-        await testInfo.attach('rela-server.log', {
+        await testInfo.attach('rela-deck.log', {
           body: `--- stdout ---\n${stdout}\n--- stderr ---\n${stderr}\n`,
           contentType: 'text/plain',
         });

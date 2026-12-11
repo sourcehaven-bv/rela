@@ -137,7 +137,7 @@ test.describe("channels", () => {
     await bob.expectMessage("Before the change");
 
     // The channel's `read` rule in realtime.yaml narrows to holders of
-    // channel-lead. rela-server reads acl.yaml once at start, so a running
+    // channel-lead. rela-deck reads acl.yaml once at start, so a running
     // server's read access is revoked through realtime.yaml, which it
     // applies live.
     writeRoomRealtime(testProject, { leadReadsOnly: true });

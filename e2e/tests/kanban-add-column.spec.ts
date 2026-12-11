@@ -106,7 +106,7 @@ test.describe("Kanban add column", () => {
 });
 
 // Without config:edit the board offers no "Add column". The server refuses
-// the save itself as well (TestConfigure_Gate in cmd/rela-server).
+// the save itself as well (TestConfigure_Gate in pkg/relaserver).
 const NO_CONFIG_ACL = ACL_YAML.replace("    permissions: [config:edit]\n", "");
 
 const testWithoutRight = base.extend({

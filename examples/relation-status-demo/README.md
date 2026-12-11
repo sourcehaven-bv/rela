@@ -6,7 +6,7 @@ relation (`columns_from`).
 ```sh
 cd examples/relation-status-demo
 rela --project . script scripts/seed.lua   # once
-rela-server -project . -port 8957
+rela-deck -project . -port 8957
 ```
 
 - `/p/initiatief/<INIT-id>/bord`: the columns are the statuses the initiative
