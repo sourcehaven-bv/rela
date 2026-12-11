@@ -984,11 +984,11 @@ type RelationProperty struct {
 // The plimsoll directive is the format-mirror exception documented on
 // [Config]: each exported field is one key of a list in data-entry.yaml.
 //
-//plimsoll:max-fields=25
+//plimsoll:max-fields=24
 type List struct {
 	EntityType string `yaml:"entity_type" json:"entity"`
-	// ListTypes holds the keys of a list whose rows have several entity
-	// types. See [ListTypes].
+	// ListTypes holds the extra row types and the create forms. See
+	// [ListTypes].
 	ListTypes   `yaml:",inline"`
 	Title       string `yaml:"title" json:"title"`
 	Header      string `yaml:"header" json:"header,omitempty"`
@@ -1030,7 +1030,6 @@ type List struct {
 	// nothing and a typo showing archived records to everyone.
 	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
 
-	CreateForm string `yaml:"create_form" json:"create_form,omitempty"`
 	// CreateWorld is the world the create button opens its form in, for when a
 	// new entity belongs in a DIFFERENT face than the one this list shows.
 	//
