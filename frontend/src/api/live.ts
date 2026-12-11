@@ -1,5 +1,5 @@
 import { api } from './client'
-import { getPlural } from './entities'
+import { getPlural, listRowsPath } from './entities'
 import { addressSegment } from '@/utils/entityAddress'
 import {
   channelPath,
@@ -63,6 +63,13 @@ export function liveListPath(type: string, params?: ListParams): string | null {
   const { q, ...rest } = params ?? {}
   if (q) return null
   return livePath(`/${getPlural(type)}`, rest)
+}
+
+/** The subscription path for listRows(listId, params), or null under `q`. */
+export function liveListRowsPath(listId: string, params?: ListParams): string | null {
+  const { q, ...rest } = params ?? {}
+  if (q) return null
+  return livePath(listRowsPath(listId), rest)
 }
 
 /**

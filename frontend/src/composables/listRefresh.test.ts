@@ -2,7 +2,7 @@ import { describe, it, expect } from 'vitest'
 import type { ListConfig } from '@/types/config'
 import type { ListParams } from '@/types/entity'
 import { entityKeys } from '@/queries/entities'
-import { isListQueryOf, listsRefreshedBy } from './listRefresh'
+import { isListQueryOf, listsRefreshedBy, multiTypeListsRefreshedBy } from './listRefresh'
 
 const list = (entity: string, refresh_types?: string[]): ListConfig => {
   const config: ListConfig = { entity, columns: [], refresh_types }
@@ -51,5 +51,24 @@ describe('isListQueryOf', () => {
 
   it('does not match the list id under another type', () => {
     expect(isListQueryOf(entityKeys.listParams('action', params('stalled')), ids)).toBe(false)
+  })
+})
+
+describe('multiTypeListsRefreshedBy', () => {
+  const lists: [string, ListConfig][] = [
+    ['inbox', { entity: '', entities: ['ticket', 'bug'], columns: [], refresh_types: ['tag'] }],
+    ['tickets', { entity: 'ticket', columns: [] }],
+  ]
+
+  it('names a list with several types when one of them changes', () => {
+    expect(multiTypeListsRefreshedBy(lists, 'bug')).toEqual(['inbox'])
+  })
+
+  it('names it when a type its roll-ups read changes', () => {
+    expect(multiTypeListsRefreshedBy(lists, 'tag')).toEqual(['inbox'])
+  })
+
+  it('leaves single-type lists to the type-keyed invalidation', () => {
+    expect(multiTypeListsRefreshedBy(lists, 'feature')).toEqual([])
   })
 })

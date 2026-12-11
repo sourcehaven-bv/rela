@@ -22,6 +22,19 @@ export function listsRefreshedBy(
 }
 
 /**
+ * The lists with several types that must refetch when entities of `changed`
+ * change: `changed` is one of their types, or one their roll-ups read.
+ */
+export function multiTypeListsRefreshedBy(lists: Iterable<[string, ListConfig]>, changed: string): string[] {
+  const out: string[] = []
+  for (const [id, list] of lists) {
+    if (!list.entities?.length) continue
+    if (list.entities.includes(changed) || list.refresh_types?.includes(changed)) out.push(id)
+  }
+  return out
+}
+
+/**
  * Whether key is a list query of one of the lists in ids: a key under
  * `entityKeys.list(type)` whose params name the list in `list_id`. Only
  * that list's queries refetch, not every list of its type, so a page, a
