@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -212,4 +213,44 @@ func TestCheckTriggers(t *testing.T) {
 			})
 		}
 	}
+}
+
+func TestCheckSchemaCompiles_CopyGuardRules(t *testing.T) {
+	t.Parallel()
+	const meta = `version: "1"
+entities:
+  report:
+    label: Report
+    id_prefix: REP
+    faces: { draft: {}, published: {} }
+    properties: { status: { type: string } }
+  risk:
+    label: Risk
+    id_prefix: RISK
+    properties: { title: { type: string } }
+relations:
+  covers: { from: [report], to: [risk] }
+validations:
+  - name: ready
+    entity_type: report
+    then: ["status=ready"]
+  - name: covered
+    entity_type: report
+    then_condition: "related(entity, 'covers')"
+copies:
+  publish:
+    from: report@draft
+    to: report@published
+    fields: all
+    guard: { permission: publish, validations: [ready, %s] }
+`
+	ok, err := metamodel.Parse([]byte(strings.Replace(meta, ", %s", "", 1)))
+	require.NoError(t, err)
+	require.Empty(t, CheckSchemaCompiles(ok, memstore.New()))
+
+	bad, err := metamodel.Parse([]byte(strings.Replace(meta, "%s", "covered", 1)))
+	require.NoError(t, err)
+	require.Contains(t, strings.Join(CheckSchemaCompiles(bad, memstore.New()), "\n"), "named face")
+	_, err = BuildTransitionWiring(bad, memstore.New(), acl.NopACL{})
+	require.ErrorContains(t, err, "copy guards")
 }

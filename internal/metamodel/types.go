@@ -1338,6 +1338,13 @@ type CopyGuard struct {
 	// When is an internal/predicate expression evaluated against the source
 	// face. False refuses the copy (422), matching a transition precondition.
 	When string `yaml:"when,omitempty"`
+
+	// Validations names validation rules that must hold on the source face
+	// before the copy runs (TKT-45B6U09). Any violation refuses the copy
+	// with the rule's messages, whatever the rule's severity. The rules run
+	// when the copy is invoked, never when its button is offered, and read
+	// only what the caller may read.
+	Validations []string `yaml:"validations,omitempty"`
 }
 
 // UnmarshalYAML accepts `fields: all` as a scalar alongside the mapping form.

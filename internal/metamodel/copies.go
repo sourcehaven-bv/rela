@@ -175,12 +175,55 @@ func validateCopy(m *Metamodel, name string, def CopyDef) []string {
 			"run without evaluating the condition you wrote")
 	}
 
+	errs = append(errs, validateCopyGuardValidations(m, name, def, from)...)
 	errs = append(errs, validateCopyFields(m, name, def, to)...)
 	errs = append(errs, validateCopyKeep(m, name, def, to)...)
 	errs = append(errs, validateCopySet(m, name, def, to)...)
 	errs = append(errs, validateCopyRelations(m, name, def, to)...)
 	errs = append(errs, validateCopyLanding(m, name, def, to)...)
 	return errs
+}
+
+// validateCopyGuardValidations checks `guard.validations`: each name is a
+// declared validation rule, named once, that applies to the source type and,
+// when the rule lists `faces:`, to the source face. A rule that cannot apply
+// would never report, so the guard it forms would always pass.
+func validateCopyGuardValidations(m *Metamodel, name string, def CopyDef, from CopyTarget) []string {
+	var errs []string
+	bad := func(format string, args ...any) {
+		errs = append(errs, fmt.Sprintf("copy %q: `guard.validations` "+format, append([]any{name}, args...)...))
+	}
+	seen := make(map[string]bool, len(def.Guard.Validations))
+	for _, ruleName := range def.Guard.Validations {
+		if seen[ruleName] {
+			bad("names %q twice", ruleName)
+			continue
+		}
+		seen[ruleName] = true
+		rule, ok := ValidationRuleNamed(m, ruleName)
+		switch {
+		case !ok:
+			bad("names %q, which is not a declared validation rule", ruleName)
+		case !rule.AppliesToType(from.Type):
+			bad("names %q, which does not apply to type %q", ruleName, from.Type)
+		case len(rule.Faces) > 0 && from.Face == "":
+			bad("names %q, which checks only the faces %v, but the copy reads no face", ruleName, rule.Faces)
+		case len(rule.Faces) > 0 && !slices.Contains(rule.Faces, from.Face):
+			bad("names %q, which does not check the face %q the copy reads", ruleName, from.Face)
+		}
+	}
+	return errs
+}
+
+// ValidationRuleNamed returns the declared validation rule with the given
+// name.
+func ValidationRuleNamed(m *Metamodel, name string) (*ValidationRule, bool) {
+	for i := range m.Validations {
+		if m.Validations[i].Name == name {
+			return &m.Validations[i], true
+		}
+	}
+	return nil, false
 }
 
 // validateCopyLanding checks `on_success.landing`: a scalar must be `written`

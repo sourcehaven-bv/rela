@@ -190,26 +190,7 @@ func (v *GenericValidator) CheckRuleFull(
 		return RuleResult{}, err
 	}
 
-	result := v.svc.CheckRule(ctx, rule, candidates, nil)
-	out := RuleResult{
-		Violations:   make([]RuleViolation, 0, len(result.Violations)),
-		ScriptErrors: result.ScriptErrors,
-	}
-	for _, vi := range result.Violations {
-		out.Violations = append(out.Violations, RuleViolation{
-			EntityID: vi.EntityID,
-			Message:  vi.Message,
-			Face:     vi.Face,
-			Detail:   vi.Detail,
-		})
-	}
-	for _, le := range result.LoadErrors {
-		out.LoadErrors = append(out.LoadErrors, LoadError{
-			RuleName: le.RuleName,
-			Message:  le.Message,
-		})
-	}
-	return out, nil
+	return ruleResultOf(v.svc.CheckRule(ctx, rule, candidates, nil)), nil
 }
 
 // CheckAll runs all rules from the metamodel and returns all violations.
@@ -279,4 +260,30 @@ func (v *GenericValidator) loadCandidates(ctx context.Context, entityTypes ...st
 		}
 	}
 	return out, nil
+}
+
+// CheckEntity runs one rule against one entity, with the same reads and
+// traversals as [GenericValidator.CheckRuleFull] but without listing the
+// rule's types. A copy guard uses it to check the face it copies.
+func (v *GenericValidator) CheckEntity(
+	ctx context.Context, rule metamodel.ValidationRule, e *entity.Entity,
+) RuleResult {
+	return ruleResultOf(v.svc.CheckRule(ctx, rule, []*entity.Entity{e}, nil))
+}
+
+// ruleResultOf converts the validation service's result of one rule.
+func ruleResultOf(result validation.Result) RuleResult {
+	out := RuleResult{
+		Violations:   make([]RuleViolation, 0, len(result.Violations)),
+		ScriptErrors: result.ScriptErrors,
+	}
+	for _, vi := range result.Violations {
+		out.Violations = append(out.Violations, RuleViolation{
+			EntityID: vi.EntityID, Message: vi.Message, Face: vi.Face, Detail: vi.Detail,
+		})
+	}
+	for _, le := range result.LoadErrors {
+		out.LoadErrors = append(out.LoadErrors, LoadError{RuleName: le.RuleName, Message: le.Message})
+	}
+	return out
 }

@@ -79,9 +79,12 @@ func newCopiesHandler(copies copyService) (*copiesHandler, error) {
 // The concrete manager is required because Allowed must run the kernel's own
 // unexported authorization path (see copyService); NewApp's signature already
 // demands it, so there is no "not a manager" case to degrade on. edges gates
-// the edges an invoke copies. Nil: rejected for both.
-func wireCopies(mgr *entitymanager.Manager, edges entitymanager.CopyEdgeGate) (copyOffersFunc, *copiesHandler, error) {
-	aff, err := entitymanager.NewCopyAffordances(mgr, edges)
+// the edges an invoke copies, and checks runs `guard.validations`. Nil:
+// rejected for both.
+func wireCopies(
+	mgr *entitymanager.Manager, edges entitymanager.CopyEdgeGate, checks entitymanager.CopyChecker,
+) (copyOffersFunc, *copiesHandler, error) {
+	aff, err := entitymanager.NewCopyAffordances(mgr, edges, checks)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -288,9 +291,41 @@ func writeCopyError(w http.ResponseWriter, r *http.Request, err error) {
 			"Copy target fails validation", verr.Error())
 		return
 	}
+	if checked, ok := errors.AsType[*entitymanager.CopyCheckError](err); ok {
+		writeCopyGuardFailed(w, r, checked)
+		return
+	}
 	slog.Error("dataentry: copy invoke failed", "err", err)
 	writeV1Error(w, r, http.StatusInternalServerError, "copy_failed",
 		"Copy could not be applied", "check server logs")
+}
+
+// writeCopyGuardFailed answers a copy refused by its `guard.validations`
+// with 422 `copy_guard_failed` and one error per finding: code `rule` for a
+// violation or `rule_unchecked` for a rule that could not be judged, the
+// rule's name as detail, and the message to show. The pointer is empty
+// because a copy request carries no properties.
+func writeCopyGuardFailed(w http.ResponseWriter, r *http.Request, checked *entitymanager.CopyCheckError) {
+	problem := v1.Error{
+		Type:     "https://rela.dev/errors/copy_guard_failed",
+		Title:    "Copy refused",
+		Status:   http.StatusUnprocessableEntity,
+		Detail:   "the source does not meet the rules this copy requires",
+		Instance: r.URL.Path,
+		Errors:   make([]v1.FieldError, 0, len(checked.Findings)),
+	}
+	for _, f := range checked.Findings {
+		code := "rule"
+		if f.Unchecked {
+			code = "rule_unchecked"
+		}
+		problem.Errors = append(problem.Errors, v1.FieldError{
+			Code: code, Detail: f.Rule, Message: f.Message,
+		})
+	}
+	w.Header().Set("Content-Type", "application/problem+json")
+	w.WriteHeader(http.StatusUnprocessableEntity)
+	_ = json.NewEncoder(w).Encode(problem)
 }
 
 // registerCopyRoutes mounts the copy surface when it is wired.

@@ -4074,7 +4074,10 @@ An enforced rule reads the entity being written, and may count its relations
 `when`, `then`, `when_condition` and `then_condition`. The schema fails to load
 when an enforced rule also has:
 
-- `lua`, `lua_file` or `lua_args`: Lua never runs on the write path.
+- `lua`, `lua_file` or `lua_args`: an enforced rule runs on every write of
+  its types, and Lua never runs there. To require a Lua rule before one
+  explicit step, such as publishing, name it in a copy's `guard.validations`
+  (see [Content states](content-states.md)).
 - `relations`: use a `related(...)` condition instead.
 - `content`: an enforced rule checks properties only.
 - a roll-up property: a roll-up is computed when it is read, so a write does

@@ -2337,6 +2337,11 @@ type CopyOffer struct {
 	// in which case the client shows the copy's label and lands on the face
 	// written. Mirrors metamodel.CopyOnSuccess.
 	OnSuccess *CopyOnSuccess `json:"onSuccess,omitempty"`
+	// Checks reports that the copy runs validation rules on the source when
+	// invoked (`guard.validations`). Allowed does not cover them, so an
+	// allowed copy may still be refused with 422 `copy_guard_failed`, whose
+	// `errors[]` carry one message per violation for the client to show.
+	Checks bool `json:"checks,omitempty"`
 }
 
 // ConversionOffer describes an operator-declared conversion from this entity.
