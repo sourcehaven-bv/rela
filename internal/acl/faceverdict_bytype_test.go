@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/aclstore"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 )
@@ -19,6 +20,15 @@ import (
 // grant on. It returns the ids by type, a counting store and a Declarative
 // over it.
 func byTypeFixture(t *testing.T, n int) (map[string][]string, *storetest.Counting, *Declarative) {
+	t.Helper()
+	return byTypeFixtureOver(t, n, func(c *storetest.Counting) FaceMatcher { return c })
+}
+
+// byTypeFixtureOver is byTypeFixture with the Declarative's face matcher
+// built from the counting store by fm.
+func byTypeFixtureOver(
+	t *testing.T, n int, fm func(*storetest.Counting) FaceMatcher,
+) (map[string][]string, *storetest.Counting, *Declarative) {
 	t.Helper()
 	ctx := context.Background()
 	base := memstore.New()
@@ -67,7 +77,7 @@ func byTypeFixture(t *testing.T, n int) (map[string][]string, *storetest.Countin
 			"reviews": {Confers: "reviewer"},
 			"owns":    {Confers: "owner"},
 		},
-	}, aclstore.MustNewGraph(base), st)
+	}, aclstore.MustNewGraph(base), fm(st))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -148,5 +158,40 @@ func TestReadableFacesByType_Empty(t *testing.T) {
 	got, err := ReadableFacesByType(ctx, req, nil)
 	if err != nil || len(got) != 0 || st.Reads() != 0 {
 		t.Fatalf("got %v, %v, reads %s; want empty and no reads", got, err, st)
+	}
+}
+
+// failingBatch is a face matcher whose batch call always fails.
+type failingBatch struct{ *storetest.Counting }
+
+var errBatch = errors.New("acltest: batch failed")
+
+func (failingBatch) MatchingFacesBatch(context.Context, []store.FaceProbe) ([]map[string][]entity.Face, error) {
+	return nil, errBatch
+}
+
+// A failed batch loses only the types that needed it: the result still
+// holds the types whose verdict is fixed, next to the error.
+func TestReadableFacesByType_FailedBatchKeepsFixedTypes(t *testing.T) {
+	ctx := context.Background()
+	ids, _, d := byTypeFixtureOver(t, 2, func(c *storetest.Counting) FaceMatcher { return failingBatch{c} })
+	p := principal.Principal{User: "alice", Tool: principal.ToolDataEntry}
+	req, err := d.ForIdentity(identityFor(ctx, t, d, p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx = WithRequest(principal.With(ctx, p), req)
+	got, err := d.ReadableFacesByType(ctx, ids)
+	if !errors.Is(err, errBatch) {
+		t.Fatalf("err = %v, want errBatch", err)
+	}
+	if _, ok := got["policy"]; ok {
+		t.Error("policy needed the failed batch, so it must be unanswered")
+	}
+	if _, ok := got["contract"]; ok {
+		t.Error("contract needed the failed batch, so it must be unanswered")
+	}
+	if !got["note"].For("NOTE-000").All() || !got["secret"].For("SEC-000").None() {
+		t.Errorf("fixed verdicts lost: note %v, secret %v", got["note"].For("NOTE-000"), got["secret"].For("SEC-000"))
 	}
 }

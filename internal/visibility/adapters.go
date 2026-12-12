@@ -77,6 +77,13 @@ func (g DeclarativeGate) ReadableFacesMany(
 	return r.ReadableFacesMany(ctx, entityType, ids)
 }
 
+// ReadableFacesByType implements [BatchRowGate].
+func (g DeclarativeGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return g.d.ReadableFacesByType(ctx, idsByType)
+}
+
 // PolicyRedactor adapts *affordances.PolicyResolver to [FieldRedactor]:
 // the property names whose FieldVerdicts.Visible entry is an explicit
 // false. The resolver returns zero verdicts when no policy is configured,
