@@ -1,0 +1,468 @@
+// Package pgproposals is the PostgreSQL-backed [proposals.Store].
+//
+// A changeset is one row (migration 0056) holding the whole changeset as
+// JSONB, with the columns its queries filter on beside it, and one
+// changeset_refs row per entity id its ops reference. Every write loads the
+// row FOR UPDATE, applies one of the proposals.Apply functions and writes the
+// row and its refs back in the same transaction, so the rules are the ones
+// the KV backend runs.
+//
+// # Locks
+//
+// Create locks the single changeset_counters row first; that serializes the
+// caps. Every write first prunes expired rows with SKIP LOCKED, so it never
+// waits on a row another write holds. A write to one changeset locks that row
+// only. The entity hooks lock the rows they change in id order. No write
+// takes a changeset row and then the counter row, so no two writes wait on
+// each other in a cycle.
+//
+// The document is stored as bytes, not JSONB, so a value comes back exactly
+// as it was proposed: JSONB would reorder keys and change its size.
+//
+// A hook finds changesets through changeset_refs in one statement. An append
+// that commits while that statement runs can add a reference the hook does
+// not see; its op then goes stale when it is applied, and expiry removes it.
+//
+// This package does not depend on internal/store; a changeset is not graph
+// content. It shares the store's connection pool, injected by the
+// composition root.
+package pgproposals
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
+
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
+)
+
+// DBTX is the database handle this store runs on: a *pgxpool.Pool in
+// production. Restated here rather than imported from pgstore, because this
+// package must not depend on the store layer.
+type DBTX interface {
+	Exec(ctx context.Context, sql string, args ...any) (pgconn.CommandTag, error)
+	Query(ctx context.Context, sql string, args ...any) (pgx.Rows, error)
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+	Begin(ctx context.Context) (pgx.Tx, error)
+}
+
+// Store is the PostgreSQL changeset backend.
+type Store struct {
+	db DBTX
+}
+
+var _ proposals.Store = (*Store)(nil)
+
+// New constructs a Store over db.
+//
+// Nil: rejected, so a wiring mistake fails at construction rather than at the
+// first proposal.
+func New(db DBTX) (*Store, error) {
+	if db == nil {
+		return nil, errors.New("pgproposals: New requires a database handle")
+	}
+	return &Store{db: db}, nil
+}
+
+// Close implements [proposals.Store.Close]; the pool belongs to the caller.
+func (s *Store) Close() error { return nil }
+
+func (s *Store) inTx(ctx context.Context, fn func(tx pgx.Tx) error) error {
+	return pgx.BeginFunc(ctx, s.db, fn)
+}
+
+const uniqueViolation = "23505"
+
+// Create implements [proposals.Store.Create].
+func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Time) (proposals.Changeset, error) {
+	if err := proposals.CheckChangeset(cs, now); err != nil {
+		return proposals.Changeset{}, err
+	}
+	now = proposals.Instant(now)
+	cs.Status = proposals.StatusOpen
+	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
+	cs.Ops = []proposals.Op{}
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		var created int64
+		if err := tx.QueryRow(ctx, `SELECT created FROM changeset_counters FOR UPDATE`).Scan(&created); err != nil {
+			return fmt.Errorf("pgproposals: lock counters: %w", err)
+		}
+		if err := prune(ctx, tx, now); err != nil {
+			return err
+		}
+		if err := checkCaps(ctx, tx, cs, now); err != nil {
+			return err
+		}
+		if err := insert(ctx, tx, cs); err != nil {
+			return err
+		}
+		_, err := tx.Exec(ctx, `UPDATE changeset_counters SET created = created + 1`)
+		return err
+	})
+	if err != nil {
+		return proposals.Changeset{}, err
+	}
+	return cs, nil
+}
+
+// prune removes expired changesets that no other transaction holds.
+func prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM changesets WHERE id IN (
+			SELECT id FROM changesets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED)`, now); err != nil {
+		return fmt.Errorf("pgproposals: prune: %w", err)
+	}
+	return nil
+}
+
+func checkCaps(ctx context.Context, tx pgx.Tx, cs proposals.Changeset, now time.Time) error {
+	var perSource, perIdentity, total int
+	if err := tx.QueryRow(ctx, `
+		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status IN ('open', 'submitted')),
+		       count(*) FILTER (WHERE proposer_identity = $1 AND status IN ('open', 'submitted')),
+		       count(*)
+		FROM changesets WHERE expires_at > $3`,
+		cs.Proposer.Identity, cs.Source, now).Scan(&perSource, &perIdentity, &total); err != nil {
+		return fmt.Errorf("pgproposals: count: %w", err)
+	}
+	if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
+		return proposals.ErrLimit
+	}
+	if total >= proposals.MaxChangesets {
+		return proposals.ErrFull
+	}
+	return nil
+}
+
+func insert(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
+	doc, summary, err := encode(cs)
+	if err != nil {
+		return err
+	}
+	_, err = tx.Exec(ctx, `
+		INSERT INTO changesets (id, proposer_identity, source, status, created_at, expires_at, doc, summary)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
+		cs.ID, cs.Proposer.Identity, cs.Source, string(cs.Status), cs.Created, cs.Expires, doc, summary)
+	var pgErr *pgconn.PgError
+	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
+		return proposals.ErrConflict
+	}
+	if err != nil {
+		return fmt.Errorf("pgproposals: insert: %w", err)
+	}
+	return nil
+}
+
+// encode returns the doc and summary columns of cs.
+func encode(cs proposals.Changeset) (doc, summary []byte, err error) {
+	doc, err = json.Marshal(cs)
+	if err != nil {
+		return nil, nil, fmt.Errorf("pgproposals: encode: %w", err)
+	}
+	reduced := cs
+	reduced.Ops = make([]proposals.Op, len(cs.Ops))
+	for i, op := range cs.Ops {
+		reduced.Ops[i] = proposals.Op{Seq: op.Seq, Kind: op.Kind, State: op.State, ClaimUntil: op.ClaimUntil}
+	}
+	summary, err = json.Marshal(reduced)
+	if err != nil {
+		return nil, nil, fmt.Errorf("pgproposals: encode summary: %w", err)
+	}
+	return doc, summary, nil
+}
+
+func decode(raw []byte) (proposals.Changeset, error) {
+	var cs proposals.Changeset
+	if err := json.Unmarshal(raw, &cs); err != nil {
+		return proposals.Changeset{}, fmt.Errorf("pgproposals: decode: %w", err)
+	}
+	return cs, nil
+}
+
+// save writes cs back over its row and rewrites its refs.
+func save(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
+	doc, summary, err := encode(cs)
+	if err != nil {
+		return err
+	}
+	if _, err := tx.Exec(ctx, `
+		UPDATE changesets SET status = $2, expires_at = $3, doc = $4, summary = $5 WHERE id = $1`,
+		cs.ID, string(cs.Status), cs.Expires, doc, summary); err != nil {
+		return fmt.Errorf("pgproposals: update: %w", err)
+	}
+	return writeRefs(ctx, tx, cs)
+}
+
+func writeRefs(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
+	if _, err := tx.Exec(ctx, `DELETE FROM changeset_refs WHERE changeset_id = $1`, cs.ID); err != nil {
+		return fmt.Errorf("pgproposals: clear refs: %w", err)
+	}
+	refs := proposals.EntityRefs(cs)
+	if len(refs) == 0 {
+		return nil
+	}
+	ids := make([]string, 0, len(refs))
+	undecided := make([]bool, 0, len(refs))
+	for id, u := range refs {
+		ids = append(ids, id)
+		undecided = append(undecided, u)
+	}
+	if _, err := tx.Exec(ctx, `
+		INSERT INTO changeset_refs (changeset_id, entity_id, undecided)
+		SELECT $1, e, u FROM unnest($2::text[], $3::bool[]) AS t(e, u)`, cs.ID, ids, undecided); err != nil {
+		return fmt.Errorf("pgproposals: write refs: %w", err)
+	}
+	return nil
+}
+
+// mutate applies fn to the live changeset id under its row lock.
+func (s *Store) mutate(
+	ctx context.Context, id string, now time.Time, fn func(cs *proposals.Changeset) error,
+) (proposals.Changeset, error) {
+	now = proposals.Instant(now)
+	var out proposals.Changeset
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := prune(ctx, tx, now); err != nil {
+			return err
+		}
+		var raw []byte
+		err := tx.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2 FOR UPDATE`,
+			id, now).Scan(&raw)
+		if errors.Is(err, pgx.ErrNoRows) {
+			return proposals.ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("pgproposals: load: %w", err)
+		}
+		cs, err := decode(raw)
+		if err != nil {
+			return err
+		}
+		if err := fn(&cs); err != nil {
+			return err
+		}
+		out = cs
+		return save(ctx, tx, cs)
+	})
+	return out, err
+}
+
+// each applies fn to every changeset that references any of ids, in id order,
+// and saves those it changed. It prunes first, so it reaches only live
+// changesets unless withExpired, which a purge needs.
+func (s *Store) each(
+	ctx context.Context, ids []string, now time.Time, withExpired bool, fn func(cs *proposals.Changeset) bool,
+) error {
+	now = proposals.Instant(now)
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if !withExpired {
+			if err := prune(ctx, tx, now); err != nil {
+				return err
+			}
+		}
+		rows, err := tx.Query(ctx, `
+			SELECT c.doc FROM changesets c
+			WHERE c.id IN (SELECT changeset_id FROM changeset_refs WHERE entity_id = ANY($1))
+			  AND ($2 OR c.expires_at > $3)
+			ORDER BY c.id FOR UPDATE`, ids, withExpired, now)
+		if err != nil {
+			return fmt.Errorf("pgproposals: load for hook: %w", err)
+		}
+		raws, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+		if err != nil {
+			return fmt.Errorf("pgproposals: load for hook: %w", err)
+		}
+		for _, raw := range raws {
+			cs, err := decode(raw)
+			if err != nil {
+				return err
+			}
+			if !fn(&cs) {
+				continue
+			}
+			if err := save(ctx, tx, cs); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// Append implements [proposals.Store.Append].
+func (s *Store) Append(
+	ctx context.Context, id string, p proposals.Proposer, source string, ops []proposals.Op, now time.Time,
+) (proposals.Changeset, error) {
+	if err := proposals.CheckOps(ops); err != nil {
+		return proposals.Changeset{}, err
+	}
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyAppend(cs, p, source, ops, now)
+	})
+}
+
+// Get implements [proposals.Store.Get].
+func (s *Store) Get(ctx context.Context, id string, now time.Time) (proposals.Changeset, error) {
+	var raw []byte
+	err := s.db.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2`,
+		id, proposals.Instant(now)).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proposals.Changeset{}, proposals.ErrNotFound
+	}
+	if err != nil {
+		return proposals.Changeset{}, fmt.Errorf("pgproposals: get: %w", err)
+	}
+	return decode(raw)
+}
+
+// List implements [proposals.Store.List].
+func (s *Store) List(
+	ctx context.Context, f proposals.Filter, pg proposals.Page, now time.Time,
+) ([]proposals.Summary, string, error) {
+	after, hasAfter, err := proposals.DecodeCursor(pg.After)
+	if err != nil {
+		return nil, "", err
+	}
+	limit := proposals.ClampLimit(pg.Limit)
+	statuses := make([]string, len(f.Statuses))
+	for i, st := range f.Statuses {
+		statuses[i] = string(st)
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT summary FROM changesets c
+		WHERE expires_at > $1
+		  AND ($2 = '' OR proposer_identity = $2)
+		  AND (cardinality($3::text[]) = 0 OR status = ANY($3))
+		  AND ($4 = '' OR EXISTS (
+		        SELECT 1 FROM changeset_refs r WHERE r.changeset_id = c.id AND r.entity_id = $4 AND r.undecided))
+		  AND (NOT $5 OR (created_at, id) < ($6, $7))
+		ORDER BY created_at DESC, id DESC
+		LIMIT $8`,
+		proposals.Instant(now), f.Proposer, statuses, f.Entity, hasAfter, after.Created, after.ID, limit+1)
+	if err != nil {
+		return nil, "", fmt.Errorf("pgproposals: list: %w", err)
+	}
+	raws, err := pgx.CollectRows(rows, pgx.RowTo[[]byte])
+	if err != nil {
+		return nil, "", fmt.Errorf("pgproposals: list: %w", err)
+	}
+	out := make([]proposals.Summary, 0, min(len(raws), limit))
+	for _, raw := range raws[:min(len(raws), limit)] {
+		cs, err := decode(raw)
+		if err != nil {
+			return nil, "", err
+		}
+		out = append(out, cs.Summarize(now))
+	}
+	if len(raws) <= limit {
+		return out, "", nil
+	}
+	last := out[len(out)-1]
+	return out, proposals.Cursor{Created: last.Created, ID: last.ID}.Encode(), nil
+}
+
+// Transition implements [proposals.Store.Transition].
+func (s *Store) Transition(
+	ctx context.Context, id string, from []proposals.Status, to proposals.Status, expires, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyTransition(cs, from, to, expires, now)
+	})
+}
+
+// ClaimOps implements [proposals.Store.ClaimOps].
+func (s *Store) ClaimOps(
+	ctx context.Context, id string, c proposals.Claim, now time.Time,
+) (proposals.Changeset, error) {
+	if err := proposals.CheckClaim(c, now); err != nil {
+		return proposals.Changeset{}, err
+	}
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyClaim(cs, c, now)
+	})
+}
+
+// CompleteOps implements [proposals.Store.CompleteOps].
+func (s *Store) CompleteOps(
+	ctx context.Context, id, token string, rs []proposals.Result, expires, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyComplete(cs, token, rs, expires, now)
+	})
+}
+
+// ReleaseOps implements [proposals.Store.ReleaseOps].
+func (s *Store) ReleaseOps(ctx context.Context, id, token string, now time.Time) error {
+	if err := proposals.CheckToken(token); err != nil {
+		return err
+	}
+	_, err := s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		_, err := proposals.ApplyRelease(cs, token, now)
+		return err
+	})
+	return err
+}
+
+// RejectOps implements [proposals.Store.RejectOps].
+func (s *Store) RejectOps(
+	ctx context.Context, id string, seqs []int, by string, expires, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyReject(cs, seqs, by, expires, now)
+	})
+}
+
+// EditOp implements [proposals.Store.EditOp].
+func (s *Store) EditOp(
+	ctx context.Context, id string, seq int, vs []proposals.Value, body *string, by string, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyEdit(cs, seq, vs, body, by, now)
+	})
+}
+
+// RenameEntity implements [proposals.Store.RenameEntity].
+func (s *Store) RenameEntity(ctx context.Context, from, to string, now time.Time) error {
+	if err := proposals.CheckRename(from, to); err != nil {
+		return err
+	}
+	return s.each(ctx, []string{from, to}, now, false, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyRename(cs, from, to, now)
+	})
+}
+
+// MarkStale implements [proposals.Store.MarkStale].
+func (s *Store) MarkStale(ctx context.Context, id string, now time.Time) error {
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
+	}
+	return s.each(ctx, []string{id}, now, false, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyMarkStale(cs, id, now)
+	})
+}
+
+// PurgeEntity implements [proposals.Store.PurgeEntity]. It reaches expired
+// changesets too, because their content must go as well.
+func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error {
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
+	}
+	return s.each(ctx, []string{id}, now, true, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyPurge(cs, id, now)
+	})
+}
+
+// PurgeProposer implements [proposals.Store.PurgeProposer].
+func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
+	if err := proposals.CheckProposer(proposals.Proposer{Identity: identity}); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM changesets WHERE proposer_identity = $1`, identity); err != nil {
+		return fmt.Errorf("pgproposals: purge proposer: %w", err)
+	}
+	return nil
+}

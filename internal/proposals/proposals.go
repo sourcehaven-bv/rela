@@ -1,0 +1,459 @@
+// Package proposals holds changesets: writes that an automated writer (an AI
+// script, an MCP client) proposes instead of making, until a person accepts
+// or rejects them (DEC-IVGE7QW).
+//
+// # Outside the graph
+//
+// A changeset is not graph content. Nothing in it is searchable, shown in a
+// view or seen by automations until a reviewer accepts it, and then the
+// ordinary write path applies it as the reviewer. That is the point: content
+// an AI wrote, possibly under a prompt injection, stays out of everyone
+// else's reads until a person has looked at it.
+//
+// # What the store does and does not do
+//
+// The store validates shape and size, enforces the caps atomically and keeps
+// the lifecycle consistent. It does no authorization: the service in front of
+// it decides who may propose, read, edit and decide. [Store.Append] still
+// matches the proposer, so one proposer cannot extend another's changeset
+// when a caller forgets to check.
+//
+// # Untrusted content
+//
+// Values and bodies are what an automated writer wrote. The store bounds
+// their size and refuses NUL, but keeps bidi controls and other characters
+// that right-to-left text needs. A screen that shows proposed content must
+// make bidi controls visible, so a reviewer approves what gets applied.
+//
+// # Time
+//
+// Every method takes the evaluation instant `now` from its caller, so one fake
+// clock drives every backend. A changeset is live while now is before its
+// Expires. Expired changesets are filtered out of every read and removed by
+// later writes; there is no reaper.
+//
+// # Backends
+//
+// Implementations live in subpackages and are selected at wiring time
+// (internal/appbuild). Every implementation must pass proposalstest.RunAll.
+package proposals
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"time"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+)
+
+// Caps every backend enforces. They bound what a flooding writer can store.
+const (
+	// MaxOps is the number of ops one changeset holds.
+	MaxOps = 200
+	// MaxOpenPerSource is the number of open or submitted changesets one
+	// proposer identity holds per source.
+	MaxOpenPerSource = 20
+	// MaxOpenPerIdentity is the number of open or submitted changesets one
+	// proposer identity holds across all its sources, so varying the source
+	// label cannot fill the store.
+	MaxOpenPerIdentity = 100
+	// MaxChangesets is the number of live changesets the whole store holds.
+	MaxChangesets = 2000
+	// MaxValueBytes is the largest JSON value of one property, base or
+	// proposed.
+	MaxValueBytes = 16 << 10
+	// MaxTextBytes is the largest body text, base or proposed.
+	MaxTextBytes = 256 << 10
+	// MaxChangesetBytes bounds the sum of [Op.Size] over one changeset.
+	MaxChangesetBytes = 2 << 20
+	// MaxValues is the number of property values one op or relation carries.
+	MaxValues = 100
+	// MaxWarnings is the number of validation warnings one op carries.
+	MaxWarnings = 20
+	// MaxNoteRunes is the longest changeset note and the longest warning.
+	MaxNoteRunes = 500
+	// MaxLabelRunes is the longest source, model, identity, user or tool.
+	MaxLabelRunes = 128
+	// MaxPage is the largest page [Store.List] returns.
+	MaxPage = 200
+	// MaxClaim is the longest a claim may hold ops before it lapses.
+	MaxClaim = time.Hour
+	// MaxLifetime is the furthest ahead an expiry may be set, so copied
+	// entity content cannot be kept without end.
+	MaxLifetime = 366 * 24 * time.Hour
+)
+
+var (
+	// ErrNotFound reports a changeset that does not exist or has expired.
+	ErrNotFound = errors.New("proposals: changeset not found")
+	// ErrConflict reports a write whose precondition no longer holds: a
+	// status not in the allowed set, an op that is not pending, a claim token
+	// that does not match, or an append by someone other than the proposer.
+	ErrConflict = errors.New("proposals: changeset changed")
+	// ErrLimit reports a write past a cap of one proposer or one changeset.
+	ErrLimit = errors.New("proposals: limit reached")
+	// ErrFull reports a store that already holds [MaxChangesets] live
+	// changesets. The message names no proposer.
+	ErrFull = errors.New("proposals: changeset store is full")
+	// ErrInvalid reports invalid input; the wrapped message names the rule,
+	// never the value.
+	ErrInvalid = errors.New("proposals: invalid input")
+)
+
+// Status is where a changeset is in its life.
+type Status string
+
+// The statuses. Accepted, rejected and partial are derived from the op
+// states once no op is pending or applying; see [CanTransition].
+const (
+	StatusOpen      Status = "open"
+	StatusSubmitted Status = "submitted"
+	StatusWithdrawn Status = "withdrawn"
+	StatusAccepted  Status = "accepted"
+	StatusRejected  Status = "rejected"
+	StatusPartial   Status = "partial"
+)
+
+// Live reports whether s still takes decisions: open or submitted.
+func (s Status) Live() bool { return s == StatusOpen || s == StatusSubmitted }
+
+// CanTransition reports whether [Store.Transition] may move a changeset from
+// from to to. Only the proposer's own moves are here; the decided statuses
+// are derived by [Store.CompleteOps] and [Store.RejectOps].
+func CanTransition(from, to Status) bool {
+	switch to {
+	case StatusSubmitted:
+		return from == StatusOpen
+	case StatusWithdrawn:
+		return from == StatusOpen || from == StatusSubmitted
+	default:
+		return false
+	}
+}
+
+// OpKind names the write an op proposes; it decides which of Target,
+// Values, Body and Relation [CheckOp] requires.
+type OpKind string
+
+// The op kinds.
+const (
+	OpCreate   OpKind = "create"
+	OpPatch    OpKind = "patch"
+	OpDelete   OpKind = "delete"
+	OpRelate   OpKind = "relate"
+	OpUnrelate OpKind = "unrelate"
+)
+
+// OpState is where one op is in review.
+type OpState string
+
+// The op states. Applying is a reviewer's claim that has not yet completed;
+// a claim past its expiry reads as pending again.
+const (
+	OpPending  OpState = "pending"
+	OpApplying OpState = "applying"
+	OpAccepted OpState = "accepted"
+	OpRejected OpState = "rejected"
+	OpStale    OpState = "stale"
+)
+
+// Proposer says who proposed a changeset.
+type Proposer struct {
+	// Identity is the key the per-source cap and [Store.Append] match on.
+	Identity string `json:"identity"`
+	// User and Tool are shown to reviewers.
+	User string `json:"user,omitempty"`
+	Tool string `json:"tool,omitempty"`
+}
+
+// Value is one property of an op. Base is the value the proposer could see
+// when it proposed, or null when unset or for a create. Proposed is the new
+// value; Unset proposes removing the property, and then Proposed is empty.
+type Value struct {
+	Property string          `json:"property"`
+	Base     json.RawMessage `json:"base,omitempty"`
+	Proposed json.RawMessage `json:"proposed,omitempty"`
+	Unset    bool            `json:"unset,omitempty"`
+}
+
+// Text is a proposed body. Both sides are kept whole; hunks are computed when
+// a changeset is shown, so the stored form does not depend on a diff
+// algorithm.
+type Text struct {
+	Base     string `json:"base"`
+	Proposed string `json:"proposed"`
+}
+
+// Relation is the relation of a relate or unrelate op. From is a [entity.Ref]
+// because a content-scoped relation belongs to one face of its source. To is
+// an entity id: a relation's target is always the entity, never one face.
+type Relation struct {
+	Type   string     `json:"type"`
+	From   entity.Ref `json:"from"`
+	To     string     `json:"to"`
+	Values []Value    `json:"values,omitempty"`
+}
+
+// Op is one proposed write.
+//
+// Target is the entity a create, patch or delete acts on; a create's id is
+// allocated when it is proposed, so later ops can refer to it. Type is the
+// entity type for those kinds. BaseVersion is the opaque version of the
+// target the proposer saw, for patch and delete. Relation is set exactly for
+// relate and unrelate.
+type Op struct {
+	Seq         int        `json:"seq"`
+	Kind        OpKind     `json:"kind"`
+	Target      entity.Ref `json:"target,omitzero"`
+	Type        string     `json:"type,omitempty"`
+	Values      []Value    `json:"values,omitempty"`
+	Body        *Text      `json:"body,omitempty"`
+	BaseVersion string     `json:"base_version,omitempty"`
+	Relation    *Relation  `json:"relation,omitempty"`
+	Warnings    []string   `json:"warnings,omitempty"`
+	State       OpState    `json:"state"`
+	// ClaimHash and ClaimUntil are set while State is applying. The hash is
+	// [HashToken] of the claimant's token; the token itself is never stored.
+	ClaimHash  string    `json:"claim_hash,omitempty"`
+	ClaimUntil time.Time `json:"claim_until,omitzero"`
+	DecidedBy  string    `json:"decided_by,omitempty"`
+	Decided    time.Time `json:"decided,omitzero"`
+	// EditedBy and Edited record a reviewer who changed the proposed side.
+	EditedBy string    `json:"edited_by,omitempty"`
+	Edited   time.Time `json:"edited,omitzero"`
+}
+
+// Changeset is a proposer's set of ops, reviewed as one unit or op by op.
+type Changeset struct {
+	ID       string   `json:"id"`
+	Proposer Proposer `json:"proposer"`
+	// Source names what proposed it, for example a schedule or an MCP
+	// client. It is a label, not an authentication boundary: every run that
+	// shares an identity is one proposer to the ACL.
+	Source  string    `json:"source"`
+	Model   string    `json:"model,omitempty"`
+	Note    string    `json:"note,omitempty"`
+	Status  Status    `json:"status"`
+	Created time.Time `json:"created"`
+	Updated time.Time `json:"updated"`
+	Expires time.Time `json:"expires"`
+	Ops     []Op      `json:"ops"`
+	// SeqFloor is the highest seq of an op purged from the changeset, so a
+	// later append never reuses it.
+	SeqFloor int `json:"seq_floor,omitempty"`
+}
+
+// Summary is a changeset without its ops, as [Store.List] returns it.
+type Summary struct {
+	ID       string
+	Proposer Proposer
+	Source   string
+	Model    string
+	Note     string
+	Status   Status
+	Created  time.Time
+	Updated  time.Time
+	Expires  time.Time
+	// Counts holds the number of ops per state.
+	Counts map[OpState]int
+}
+
+// Filter narrows [Store.List]. Zero fields do not narrow.
+type Filter struct {
+	// Proposer matches [Proposer.Identity].
+	Proposer string
+	Statuses []Status
+	// Entity matches changesets with an undecided op (pending or applying)
+	// whose target or relation endpoint is this entity id.
+	Entity string
+}
+
+// Page asks for one page of [Store.List]. After is the cursor the previous
+// page returned, empty for the first page. Limit is clamped to 1..[MaxPage].
+type Page struct {
+	After string
+	Limit int
+}
+
+// Result is the outcome a reviewer's apply gives one claimed op.
+type Result struct {
+	Seq   int
+	State OpState
+}
+
+// Claim is a reviewer's hold on some pending ops while they are applied.
+// Token is chosen by the caller and must be unguessable; Until is when the
+// claim lapses back to pending.
+type Claim struct {
+	Seqs  []int
+	By    string
+	Token string
+	Until time.Time
+}
+
+// Store is the backend contract for changesets.
+//
+// Implementations must be safe for concurrent use and apply each method
+// atomically: a refused write changes nothing, and the caps hold under
+// concurrency. Every time a method takes is normalized with [Instant], and
+// every time it returns is in that form.
+type Store interface {
+	// Create stores cs with status open and no ops. It returns [ErrLimit]
+	// past [MaxOpenPerSource] or [MaxOpenPerIdentity], [ErrFull] past
+	// [MaxChangesets], [ErrConflict] when the id is taken, and [ErrInvalid]
+	// per [CheckChangeset].
+	Create(ctx context.Context, cs Changeset, now time.Time) (Changeset, error)
+	// Append adds ops to an open changeset of the same proposer identity and
+	// source, numbering them after the existing ones. All or none: it returns
+	// [ErrConflict] for another proposer or a changeset not open, and
+	// [ErrLimit] past [MaxOps] or [MaxChangesetBytes].
+	Append(ctx context.Context, id string, p Proposer, source string, ops []Op, now time.Time) (Changeset, error)
+	// Get returns a live changeset, or [ErrNotFound].
+	Get(ctx context.Context, id string, now time.Time) (Changeset, error)
+	// List returns live changesets matching f, newest first by created time
+	// then id, and the cursor of the next page, empty after the last.
+	List(ctx context.Context, f Filter, pg Page, now time.Time) ([]Summary, string, error)
+	// Transition moves a changeset from one of from to to, when
+	// [CanTransition] allows it, and sets its Expires. A status not in from
+	// is [ErrConflict].
+	Transition(ctx context.Context, id string, from []Status, to Status, expires, now time.Time) (Changeset, error)
+	// ClaimOps moves the named pending ops of a submitted changeset to
+	// applying under c; an op whose claim lapsed is taken over. All or none:
+	// any other op, or a changeset not submitted, is [ErrConflict].
+	ClaimOps(ctx context.Context, id string, c Claim, now time.Time) (Changeset, error)
+	// CompleteOps gives each op claimed under token its result state:
+	// accepted, rejected or stale. Every claimed op needs a result. Once no
+	// op is pending or applying, the changeset status becomes accepted,
+	// rejected or partial and its Expires becomes expires.
+	CompleteOps(ctx context.Context, id, token string, rs []Result, expires, now time.Time) (Changeset, error)
+	// ReleaseOps returns the ops claimed under token to pending.
+	ReleaseOps(ctx context.Context, id, token string, now time.Time) error
+	// RejectOps moves the named ops of a submitted changeset, each stored as
+	// pending, to rejected, all or none, and derives the status as
+	// CompleteOps does. An op under a claim is taken over first.
+	RejectOps(ctx context.Context, id string, seqs []int, by string, expires, now time.Time) (Changeset, error)
+	// EditOp replaces the proposed side of a pending op's values and body in
+	// a submitted changeset, keeping each base, and records by as editor.
+	// Values name properties the op already has; a nil body leaves the body
+	// alone.
+	EditOp(
+		ctx context.Context, id string, seq int, vs []Value, body *string, by string, now time.Time,
+	) (Changeset, error)
+	// RenameEntity rewrites op targets and relation endpoints from from to
+	// to, after a rename. A pending create op whose target is to becomes
+	// stale. Property values that hold entity ids are not rewritten.
+	RenameEntity(ctx context.Context, from, to string, now time.Time) error
+	// MarkStale moves pending ops that target or reference entity id to
+	// stale, after a delete. Their content stays for the reviewer.
+	MarkStale(ctx context.Context, id string, now time.Time) error
+	// PurgeEntity removes every op that targets or references entity id,
+	// base values included, after a history purge or an erasure. It reaches
+	// expired changesets too.
+	PurgeEntity(ctx context.Context, id string, now time.Time) error
+	// PurgeProposer removes every changeset proposed by identity, for an
+	// erasure of that principal.
+	PurgeProposer(ctx context.Context, identity string) error
+	// Close releases the backend's own resources. A shared handle, such as
+	// the store's connection pool, stays open.
+	Close() error
+}
+
+// Instant normalizes a time handed to a [Store]: UTC, truncated to the
+// microsecond, without a monotonic reading, so every backend stores, compares
+// and returns equal values.
+func Instant(t time.Time) time.Time { return t.UTC().Truncate(time.Microsecond) }
+
+// Live reports whether cs is live at now.
+func (cs Changeset) Live(now time.Time) bool { return Instant(now).Before(cs.Expires) }
+
+// Summarize returns cs without its ops.
+func (cs Changeset) Summarize(now time.Time) Summary {
+	counts := map[OpState]int{}
+	for _, op := range cs.Ops {
+		counts[op.EffectiveState(now)]++
+	}
+	return Summary{
+		ID: cs.ID, Proposer: cs.Proposer, Source: cs.Source, Model: cs.Model, Note: cs.Note,
+		Status: cs.Status, Created: cs.Created, Updated: cs.Updated, Expires: cs.Expires, Counts: counts,
+	}
+}
+
+// EffectiveState is the op's state at now: a lapsed claim reads as pending.
+func (op Op) EffectiveState(now time.Time) OpState {
+	if op.State == OpApplying && !Instant(now).Before(op.ClaimUntil) {
+		return OpPending
+	}
+	return op.State
+}
+
+// References reports whether op targets entity id or has it as a relation
+// endpoint.
+func (op Op) References(id string) bool {
+	if op.Target.ID == id {
+		return true
+	}
+	return op.Relation != nil && (op.Relation.From.ID == id || op.Relation.To == id)
+}
+
+// Size is the number of bytes op counts against [MaxChangesetBytes]: every
+// string and value it carries.
+func (op Op) Size() int {
+	n := len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) + valuesSize(op.Values)
+	if op.Body != nil {
+		n += len(op.Body.Base) + len(op.Body.Proposed)
+	}
+	if r := op.Relation; r != nil {
+		n += len(r.Type) + len(r.From.ID) + len(r.From.Face) + len(r.To) + valuesSize(r.Values)
+	}
+	for _, w := range op.Warnings {
+		n += len(w)
+	}
+	return n
+}
+
+func valuesSize(vs []Value) int {
+	n := 0
+	for _, v := range vs {
+		n += len(v.Property) + len(v.Base) + len(v.Proposed)
+	}
+	return n
+}
+
+// Size is the sum of [Op.Size] over ops.
+func Size(ops []Op) int {
+	n := 0
+	for _, op := range ops {
+		n += op.Size()
+	}
+	return n
+}
+
+// DeriveStatus returns the decided status of a changeset whose ops are all
+// decided, and false while any op is pending or applying at now.
+func DeriveStatus(ops []Op, now time.Time) (Status, bool) {
+	accepted, other := 0, 0
+	for _, op := range ops {
+		switch op.EffectiveState(now) {
+		case OpPending, OpApplying:
+			return "", false
+		case OpAccepted:
+			accepted++
+		default:
+			other++
+		}
+	}
+	switch {
+	case accepted > 0 && other == 0:
+		return StatusAccepted, true
+	case accepted == 0:
+		return StatusRejected, true
+	default:
+		return StatusPartial, true
+	}
+}
+
+func invalid(format string, args ...any) error {
+	return fmt.Errorf("%w: %s", ErrInvalid, fmt.Sprintf(format, args...))
+}

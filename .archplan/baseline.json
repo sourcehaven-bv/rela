@@ -3386,6 +3386,12 @@
       "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids. Moved to pkg/apiwire by TKT-6VRU16Q.",
       "at": "2026-11-30T17:30:00Z",
       "title": "pkg/apiwire/v1.Config has 25 fields."
+    },
+    "concepts.missing_operation-e720c539e1b8": {
+      "state": "accepted",
+      "reason": "By design: one load-modify-save wrapper per backend (KV document under a file lock, postgres row under FOR UPDATE). The state machine they wrap is shared in proposals (the Apply functions); a single operation cannot hold both backends' locks.",
+      "at": "2026-12-12T13:00:00Z",
+      "title": "2 components (kvproposals, pgproposals) each write their own mutate for Changeset, a type of proposals."
     }
   },
   "labels": {},

@@ -20,6 +20,7 @@ exclude:
   - internal/comments/commentstest
   - internal/piles/pilestest
   - internal/lease/leasetest
+  - internal/proposals/proposalstest
   - internal/channels/channelstest
   - internal/flowrun/flowruntest
   - internal/audit/sqlaudit/sqlaudittest
@@ -296,6 +297,9 @@ components:
   lease:            { in: internal/lease }
   kvlease:          { in: internal/lease/kvlease }
   pglease:          { in: internal/lease/pglease }
+  proposals:        { in: internal/proposals }
+  kvproposals:      { in: internal/proposals/kvproposals }
+  pgproposals:      { in: internal/proposals/pgproposals }
   # IdP-asserted roles per subject, for background jobs (TKT-IZL6NX8).
   idproles:         { in: internal/idproles }
   # Realtime channels (TKT-DD8B6I): message logs anchored to an entity.
@@ -1240,6 +1244,11 @@ deps:
       - lease
       - kvlease
       - pglease
+      # Proposal-mode changesets (TKT-0X9UBBP): the root picks the backend
+      # the same way as piles and leases.
+      - proposals
+      - kvproposals
+      - pgproposals
       # Realtime channels: the sqlite recipe supplies its backend, postgres
       # finds the pool through the store, and the rest use the file backend.
       - channels
@@ -2309,6 +2318,24 @@ deps:
   pglease:
     mayDependOn:
       - lease
+    canUse:
+      - pgx
+  # Proposal-mode changesets (TKT-0X9UBBP, DEC-IVGE7QW): writes an automated
+  # writer proposed, outside the graph until a reviewer accepts them. The
+  # domain package holds value types, input checks, the shared state machine
+  # and the Store contract; it does no authorization.
+  proposals:
+    mayDependOn:
+      - entity
+  kvproposals:
+    mayDependOn:
+      - proposals
+      - state
+  # The postgres backend takes the store's pool as an injected handle, like
+  # pglease.
+  pgproposals:
+    mayDependOn:
+      - proposals
     canUse:
       - pgx
   # Realtime channels (TKT-DD8B6I). The domain package holds value types,
