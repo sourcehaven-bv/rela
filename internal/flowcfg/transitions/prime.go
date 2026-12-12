@@ -56,11 +56,13 @@ func (s *Transitions) PrimeTraversals(
 	idsByType := map[string][]string{}
 	seen := map[[2]string]bool{}
 	for _, e := range rows {
-		if e == nil || e.ID == "" || len(s.propType[e.Type]) == 0 || seen[[2]string{e.Type, e.ID}] {
+		if e == nil || e.ID == "" || len(s.propType[e.Type]) == 0 {
 			continue
 		}
-		seen[[2]string{e.Type, e.ID}] = true
-		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
+		if k := [2]string{e.Type, e.ID}; !seen[k] {
+			seen[k] = true
+			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
+		}
 	}
 	key := primeMemoKey{s: s}
 	memo, ok := ctx.Value(key).(*primeMemo)

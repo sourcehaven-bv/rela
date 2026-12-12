@@ -2085,7 +2085,7 @@ A list page or search answers each traversal once for all its rows, not once
 per row.
 
 A grant's `when:` answers a row on a named face with its id's answer, as a
-transition's `when:` does. A traversal follows
+trigger's and a transition's `when:` do. A traversal follows
 identity-scoped relations only, and those edges belong to the whole entity,
 so every face of it gets the same verdict. The properties the condition
 compares on the related entities are read at every face of those entities,

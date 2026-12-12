@@ -119,6 +119,27 @@ func copyAutomation(cond, copyName string) Rule {
 	return def
 }
 
+// related() still loads on a copy into an existing entity, and on a copy into
+// a new one when another event key selects the trigger.
+func TestNewEngine_RelatedOnCopyLoads(t *testing.T) {
+	both := copyAutomation("related(entity, 'owned-by')", "spawn")
+	both.On.Property = "due"
+	for name, def := range map[string]Rule{
+		"copy into a face": copyAutomation("related(entity, 'owned-by')", "revise"),
+		"copy with update": both,
+	} {
+		t.Run(name, func(t *testing.T) {
+			meta := traversalMeta()
+			meta.Copies = map[string]metamodel.CopyDef{
+				"spawn": {From: "taak", To: "new taak"}, "revise": {From: "taak", To: "taak"},
+			}
+			if _, err := New(meta, []Rule{def}, WithTraversals(&stubBinder{})); err != nil {
+				t.Fatalf("New: %v", err)
+			}
+		})
+	}
+}
+
 func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -133,7 +154,7 @@ func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 		{"deleted trigger", delAutomation("related(entity, 'owned-by')"), []Option{WithTraversals(&stubBinder{})},
 			"with `on.deleted`"},
 		{"copy into a new entity", copyAutomation("related(entity, 'owned-by')", "spawn"),
-			[]Option{WithTraversals(&stubBinder{})}, "creates a new entity"},
+			[]Option{WithTraversals(&stubBinder{})}, `copy "spawn" creates a new entity`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			meta := traversalMeta()
@@ -149,20 +170,21 @@ func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 // A row on a named face gets its id's answer (TKT-1TVR82B): the trigger fires
 // exactly when it would on the id.
 func TestProcess_TraversalOnNamedFace(t *testing.T) {
-	for _, related := range []bool{false, true} {
-		b := &stubBinder{answer: related}
-		engine, err := New(traversalMeta(),
-			[]Rule{updAutomation("not related(entity, 'owned-by')")}, WithTraversals(b))
-		if err != nil {
-			t.Fatal(err)
-		}
-		ev := updated("taak-1")
-		ev.Entity.Face, ev.OldEntity.Face = "draft", "draft"
-		res := engine.Process(context.Background(), ev)
-		if fired := res.PropertiesSet["status"] == "due-soon"; fired == related || len(res.Warnings) != 0 {
-			t.Fatalf("related=%v: fired=%v warnings=%v, want it to fire only when unrelated",
-				related, fired, res.Warnings)
-		}
+	for name, related := range map[string]bool{"unrelated fires": false, "related does not fire": true} {
+		t.Run(name, func(t *testing.T) {
+			b := &stubBinder{answer: related}
+			engine, err := New(traversalMeta(),
+				[]Rule{updAutomation("not related(entity, 'owned-by')")}, WithTraversals(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ev := updated("taak-1")
+			ev.Entity.Face, ev.OldEntity.Face = "draft", "draft"
+			res := engine.Process(context.Background(), ev)
+			if fired := res.PropertiesSet["status"] == "due-soon"; fired == related || len(res.Warnings) != 0 {
+				t.Fatalf("fired=%v warnings=%v, want it to fire only when unrelated", fired, res.Warnings)
+			}
+		})
 	}
 }
 
