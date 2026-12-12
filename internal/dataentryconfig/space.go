@@ -41,6 +41,12 @@ type Space struct {
 	// Create lists the entity types the space's Create menu offers, in order.
 	Create []string `yaml:"create,omitempty" json:"create,omitempty"`
 
+	// QuickCreate lists the quick actions of the space's sidebar: create
+	// actions a phone shows as a "+" on its Home tab. Each type must also be
+	// in Create, and there are at most [QuickCreateMax]. Nil: accepted,
+	// means none.
+	QuickCreate []QuickCreate `yaml:"quick_create,omitempty" json:"quick_create,omitempty"`
+
 	// Navigation is the space's sidebar, with the same shape and validation
 	// as the top-level `navigation:`.
 	Navigation []NavigationEntry `yaml:"navigation,omitempty" json:"navigation,omitempty"`
@@ -54,6 +60,19 @@ type Space struct {
 	// nothing. See [EntityPanelsConfig].
 	EntityPanels EntityPanelsConfig `yaml:"entity_panels,omitempty" json:"entity_panels,omitzero"`
 }
+
+// QuickCreate is one quick action of a space: create an entity of Type.
+type QuickCreate struct {
+	// Type is an entity type of the space's `create:`. Required.
+	Type string `yaml:"type" json:"type"`
+	// Label is the action's text, such as "Nieuwe taak". Plain text. Empty:
+	// "New" and the type's label, in the interface language.
+	Label string `yaml:"label,omitempty" json:"label,omitempty"`
+}
+
+// QuickCreateMax is the most quick actions a space may have, as many as a
+// phone shows.
+const QuickCreateMax = 3
 
 // spaceIDPattern is the shape of [Space.ID]: short, lowercase and safe as a
 // URL path segment and as a nav status key prefix (it cannot contain ':').
@@ -120,6 +139,7 @@ func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 		}
 		errs = append(errs, validateIconName(sp.Icon, name)...)
 		errs = append(errs, validateSpaceCreate(sp, name, meta)...)
+		errs = append(errs, validateSpaceQuickCreate(sp, name, meta)...)
 		if sp.Home != nil {
 			errs = append(errs, validateSpaceHome(*sp.Home, name+".home", cfg)...)
 		}
@@ -141,6 +161,43 @@ func validateSpaceCreate(sp Space, name string, meta *metamodel.Metamodel) []str
 			errs = append(errs, fmt.Sprintf("%s.create: entity type %q is listed twice", name, typ))
 		}
 		listed[typ] = true
+	}
+	return errs
+}
+
+// validateSpaceQuickCreate checks `quick_create:`: at most [QuickCreateMax]
+// entries, each naming a type of the space's `create:` once. Aliases
+// resolve on both sides, as the sidebar resolves them.
+func validateSpaceQuickCreate(sp Space, name string, meta *metamodel.Metamodel) []string {
+	if len(sp.QuickCreate) == 0 {
+		return nil
+	}
+	resolve := func(t string) string {
+		if meta != nil {
+			return meta.ResolveAlias(t)
+		}
+		return t
+	}
+	var errs []string
+	if len(sp.QuickCreate) > QuickCreateMax {
+		errs = append(errs, fmt.Sprintf("%s.quick_create: %d entries (at most %d)", name, len(sp.QuickCreate), QuickCreateMax))
+	}
+	created := make(map[string]bool, len(sp.Create))
+	for _, typ := range sp.Create {
+		created[resolve(typ)] = true
+	}
+	seen := make(map[string]bool, len(sp.QuickCreate))
+	for i, q := range sp.QuickCreate {
+		typ := resolve(q.Type)
+		switch {
+		case q.Type == "":
+			errs = append(errs, fmt.Sprintf("%s.quick_create[%d]: type is required", name, i))
+		case !created[typ]:
+			errs = append(errs, fmt.Sprintf("%s.quick_create[%d]: type %q is not in the space's create:", name, i, q.Type))
+		case seen[typ]:
+			errs = append(errs, fmt.Sprintf("%s.quick_create[%d]: type %q is listed twice", name, i, q.Type))
+		}
+		seen[typ] = true
 	}
 	return errs
 }
@@ -167,6 +224,9 @@ func validateSpaceHome(home NavigationEntry, name string, cfg *Config) []string 
 	}
 	if home.Open != "" {
 		errs = append(errs, name+": open is not supported (a home always opens as a page)")
+	}
+	if home.Weight != "" {
+		errs = append(errs, name+": weight is not supported (the home is the Home tab already)")
 	}
 	if home.Permission != "" {
 		errs = append(errs, name+": permission is not supported (set permission on the space instead)")

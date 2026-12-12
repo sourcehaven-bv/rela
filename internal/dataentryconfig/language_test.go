@@ -93,3 +93,12 @@ func TestValidateApp_Languages(t *testing.T) {
 		t.Fatalf("validateApp(languages=[de]) = %v, want one app.languages error", errs)
 	}
 }
+
+func TestValidateAppTimeZone(t *testing.T) {
+	for name, ok := range map[string]bool{"": true, "Europe/Amsterdam": true, "UTC": true,
+		"Local": false, "Mars/Olympus": false, "+01:00": false} {
+		if errs := validateAppTimeZone(name); (len(errs) == 0) != ok {
+			t.Errorf("validateAppTimeZone(%q) = %v", name, errs)
+		}
+	}
+}

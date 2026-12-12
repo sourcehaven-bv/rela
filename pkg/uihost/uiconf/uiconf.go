@@ -35,7 +35,79 @@ type (
 	ThemeManifest = dataentryconfig.ThemeManifest
 	// UISection is the raw `ui.<name>:` block one UI owns.
 	UISection = dataentryconfig.UISection
+	// Calendar is one entry of `calendars:`.
+	Calendar = dataentryconfig.Calendar
+	// CalendarSource is one source of a [Calendar].
+	CalendarSource = dataentryconfig.CalendarSource
+	// Gantt is one entry of `gantts:`.
+	Gantt = dataentryconfig.Gantt
+	// Grid is one entry of `grids:`.
+	Grid = dataentryconfig.Grid
+	// Sankey is one entry of `sankeys:`.
+	Sankey = dataentryconfig.Sankey
+	// Page is one entry of `pages:`.
+	Page = dataentryconfig.Page
+	// KanbanCardField is one field on a kanban card.
+	KanbanCardField = dataentryconfig.KanbanCardField
+	// ListColumn is one column of a list.
+	ListColumn = dataentryconfig.ListColumn
+	// SortSpec is a sort order of a list or view.
+	SortSpec = dataentryconfig.SortSpec
+	// CalendarEvent is the event shape of a [CalendarSource].
+	CalendarEvent = dataentryconfig.CalendarEvent
+	// DashboardCard is one card of a dashboard.
+	DashboardCard = dataentryconfig.DashboardCard
+	// DocumentConfig is one entry of `documents:`.
+	DocumentConfig = dataentryconfig.DocumentConfig
+	// GanttSource is one source of a [Gantt].
+	GanttSource = dataentryconfig.GanttSource
+	// List is one entry of `lists:`.
+	List = dataentryconfig.List
+	// PageHeader is the header of a [Page].
+	PageHeader = dataentryconfig.PageHeader
+	// PageTabScope narrows a page tab's list to the page's entity.
+	PageTabScope = dataentryconfig.PageTabScope
+	// NavigationEntry is one entry of `navigation:` or of a space's
+	// navigation.
+	NavigationEntry = dataentryconfig.NavigationEntry
+	// AppPages are the navigation entry kinds that link to one of rela's
+	// own pages.
+	AppPages = dataentryconfig.AppPages
+	// NavPlacement says where a navigation entry's view appears and how
+	// much it weighs.
+	NavPlacement = dataentryconfig.NavPlacement
+	// Space is one entry of `spaces:`.
+	Space = dataentryconfig.Space
+	// ListGroupBy is the `group_by:` block of a list.
+	ListGroupBy = dataentryconfig.ListGroupBy
+	// ListGroup is one group of a [ListGroupBy].
+	ListGroup = dataentryconfig.ListGroup
+	// Form is one entry of `forms:`.
+	Form = dataentryconfig.Form
+	// FormField is one field of a [Form].
+	FormField = dataentryconfig.FormField
+	// ChannelPresentation is one entry of `channels:`.
+	ChannelPresentation = dataentryconfig.ChannelPresentation
+	// DashboardRef names a dashboard: [DefaultDashboard] or an entry of
+	// `dashboards:`.
+	DashboardRef = dataentryconfig.DashboardRef
 )
+
+// Values of the Open and Weight fields of a [NavPlacement].
+const (
+	NavOpenPage   = dataentryconfig.NavOpenPage
+	NavOpenFlyout = dataentryconfig.NavOpenFlyout
+	NavWeightMain = dataentryconfig.NavWeightMain
+)
+
+// Bucketing schemes of a date [ListGroupBy].
+const (
+	BucketsRelative      = dataentryconfig.BucketsRelative
+	BucketsRelativeWeeks = dataentryconfig.BucketsRelativeWeeks
+)
+
+// DefaultDashboard refers to the default dashboard.
+const DefaultDashboard = dataentryconfig.DefaultDashboard
 
 // UIValidator checks the `ui.<name>:` block of the UI that registered it.
 // sec is zero when the file has none; cfg is the whole file. It returns one
