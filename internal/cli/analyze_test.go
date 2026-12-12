@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	stderrors "errors"
 	"iter"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/analysis"
@@ -285,5 +286,55 @@ func TestFormatValidationViolationLine(t *testing.T) {
 				t.Errorf("formatValidationViolationLine() = %q, want %q", got, tc.want)
 			}
 		})
+	}
+}
+
+// TestAnalyzeValidations_JSONCarriesRuleErrors pins BUG-7I1NIQ3: the JSON of
+// `rela analyze validations` lists the rules that did not run, with the
+// rule's name, beside the violations.
+func TestAnalyzeValidations_JSONCarriesRuleErrors(t *testing.T) {
+	meta := &metamodel.Metamodel{
+		Entities: map[string]metamodel.EntityDef{
+			"ticket": {Label: "Ticket", IDPrefix: "TKT-",
+				Properties: map[string]metamodel.PropertyDef{}},
+		},
+		Validations: []metamodel.ValidationRule{
+			{Name: "broken", EntityType: "ticket", Lua: `if oops invalid`},
+			{Name: "missing", EntityType: "ticket", LuaFile: "no-such-file.lua"},
+		},
+	}
+	seeder := newStoreSeeder(meta)
+	seeder.addEntity(testutil.EntityFor(meta, "ticket").ID("TKT-001"))
+	b := seeder.build(t)
+	buf := withOutput(t, output.FormatJSON)
+
+	if err := runValidations(context.Background(), b.read, b.analysis, analysis.Options{}); err == nil {
+		t.Fatal("want a non-zero exit when rules did not run")
+	}
+	var result struct {
+		Status  string `json:"status"`
+		Message string `json:"message"`
+		Errors  []struct {
+			Rule     string `json:"rule"`
+			Kind     string `json:"kind"`
+			EntityID string `json:"entity_id"`
+			Message  string `json:"message"`
+		} `json:"errors"`
+	}
+	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
+		t.Fatalf("unmarshal %s: %v", buf.String(), err)
+	}
+	if result.Status != "error" || strings.Contains(result.Message, "passed") {
+		t.Errorf("status %q, message %q: want an error that does not claim a pass", result.Status, result.Message)
+	}
+	got := map[string]string{}
+	for _, e := range result.Errors {
+		got[e.Rule] = e.Kind
+		if e.Message == "" {
+			t.Errorf("error of %q has no message", e.Rule)
+		}
+	}
+	if got["broken"] != "script" || got["missing"] != "load" || len(result.Errors) != 2 {
+		t.Errorf("errors = %+v, want a script error of broken and a load error of missing", result.Errors)
 	}
 }

@@ -77,6 +77,8 @@ type Result struct {
 	Violations   []Violation
 	ScriptErrors []*lua.ScriptError
 	LoadErrors   []LoadError
+
+	scriptRules map[*lua.ScriptError]string
 }
 
 // LoadError records a `lua_file:` rule whose script could not be
@@ -209,7 +211,7 @@ func (s *Service) compileRuleConditions(
 			if err == nil {
 				err = s.checkTraversals(e.Type, prog)
 			}
-			if err != nil {
+			if err = withConditionHint(err); err != nil {
 				errs = append(errs, LoadError{
 					RuleName: rule.Name,
 					Message: fmt.Sprintf("condition %q on %q: %v",
@@ -312,17 +314,18 @@ func (s *Service) matchCondition(
 }
 
 // matchFilters evaluates an ANDed set of filter clauses against an
-// entity through the predicate condition engine. If any clause is
-// untranspilable (e.g. fuzzy-with-wildcard), it falls back to the exact
-// legacy filter.MatchAll evaluation for the whole set rather than
-// erroring — a transpile error must NOT turn into a forced violation or
-// a silently-skipped rule (RR-FI4DYL). A genuine eval error is returned
-// so the caller treats it as "does not apply / does not satisfy",
-// matching the prior filter.MatchAll error contract.
+// entity through the predicate condition engine. A clause predicate cannot
+// express ([predicatefns.ErrNotTranspilable], e.g. fuzzy-with-wildcard)
+// falls back to the exact legacy filter.MatchAll evaluation for the whole
+// set (RR-FI4DYL). Any other compile error is returned: [CheckRules]
+// refuses such a clause at load, except an unknown property in the
+// `when:` of an untyped rule, which excludes the type.
 func (s *Service) matchFilters(ctx context.Context, e *entity.Entity, filters []*filter.Filter) (bool, error) {
 	prog, err := s.evaluator().CompileFilter(e.Type, filters)
 	if err != nil {
-		// Untranspilable — reproduce the legacy verdict exactly.
+		if !errors.Is(err, predicatefns.ErrNotTranspilable) {
+			return false, err
+		}
 		entityDef, ok := s.deps.Meta.GetEntityDef(e.Type)
 		if !ok {
 			return false, nil
@@ -400,10 +403,7 @@ func (s *Service) CheckRules(
 			continue
 		}
 
-		ruleResult := s.CheckRule(ctx, rule, entities, scope)
-		result.Violations = append(result.Violations, ruleResult.Violations...)
-		result.ScriptErrors = append(result.ScriptErrors, ruleResult.ScriptErrors...)
-		result.LoadErrors = append(result.LoadErrors, ruleResult.LoadErrors...)
+		result.merge(s.CheckRule(ctx, rule, entities, scope))
 	}
 
 	return result
@@ -437,11 +437,11 @@ func (s *Service) CheckRule(
 	// Parse filters
 	whenFilters, err := filter.ParseAll(rule.When)
 	if err != nil {
-		return Result{}
+		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "when: " + err.Error()}}}
 	}
 	thenFilters, err := filter.ParseAll(rule.Then)
 	if err != nil {
-		return Result{}
+		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "then: " + err.Error()}}}
 	}
 
 	// Filter candidates
@@ -501,7 +501,7 @@ func (s *Service) CheckRule(
 		}
 		entityResult := s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)
 		result.Violations = append(result.Violations, entityResult.Violations...)
-		result.ScriptErrors = append(result.ScriptErrors, entityResult.ScriptErrors...)
+		result.addScriptErrors(rule.Name, entityResult.ScriptErrors...)
 		result.LoadErrors = append(result.LoadErrors, entityResult.LoadErrors...)
 
 		// If Lua errored on this entity, the runtime may be in an

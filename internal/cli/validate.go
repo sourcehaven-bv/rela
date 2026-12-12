@@ -458,10 +458,13 @@ func runValidationsCheck(
 		if errorCount > 0 || result.HasErrors() {
 			status = "error"
 		}
+		message := fmt.Sprintf("Found %d errors, %d warnings", errorCount, warningCount)
+		if result.HasErrors() {
+			message += fmt.Sprintf("; %d rule errors, see errors", len(result.Errors()))
+		}
 		_ = checkOut.WriteAnalysisResult(output.AnalysisResult{
-			Status:  status,
-			Message: fmt.Sprintf("Found %d errors, %d warnings", errorCount, warningCount),
-			Count:   errorCount + warningCount, Details: violations,
+			Status: status, Message: message,
+			Count: errorCount + warningCount, Details: violations, Errors: ruleErrorsJSON(result),
 		})
 	} else {
 		if len(violations) > 0 {

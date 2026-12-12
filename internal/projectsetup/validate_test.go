@@ -525,3 +525,35 @@ func TestMigrateDataEntry(t *testing.T) {
 		t.Fatalf("current layout: %v, %v", applied, err)
 	}
 }
+
+func TestValidateWithFS_BrokenValidationRule(t *testing.T) {
+	fs := storage.NewMemFS()
+	root := "/proj"
+	if _, err := projectsetup.InitializeWithFS(root, fs); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	const schema = `version: "1.0"
+entities:
+  item:
+    label: Item
+    id_prefix: ITEM-
+    id_type: sequential
+    properties:
+      title: {type: string}
+validations:
+  - name: needs-parent
+    entity_type: item
+    description: Items need a parent
+    then: ["count_relations(entity, 'parent')>=1"]
+`
+	if err := fs.WriteFile(filepath.Join(root, "schema.yaml"), []byte(schema), 0o644); err != nil {
+		t.Fatalf("write schema: %v", err)
+	}
+	result, err := projectsetup.ValidateWithFS(context.Background(), root, fs)
+	if err != nil {
+		t.Fatalf("ValidateWithFS: %v", err)
+	}
+	if result.MetamodelError == nil || !strings.Contains(result.MetamodelError.Error(), `validation "needs-parent"`) {
+		t.Fatalf("MetamodelError = %v, want the broken rule named", result.MetamodelError)
+	}
+}

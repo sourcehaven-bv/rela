@@ -80,6 +80,43 @@ type LoadError struct {
 	Message  string
 }
 
+// Kinds of [RuleError], the same as the validation package reports.
+const (
+	ErrorKindLoad       = validation.ErrorKindLoad
+	ErrorKindScript     = validation.ErrorKindScript
+	ErrorKindNotChecked = validation.ErrorKindNotChecked
+)
+
+// RuleError is a rule that did not run, or did not run on one entity,
+// without the Lua envelope [RuleResult.ScriptErrors] carries.
+type RuleError struct {
+	Rule     string `json:"rule"`
+	Kind     string `json:"kind"`
+	EntityID string `json:"entity_id,omitempty"`
+	Message  string `json:"message"`
+}
+
+// Errors lists r's load and script errors as [RuleError]s of rule, load
+// errors first.
+func (r RuleResult) Errors(rule string) []RuleError {
+	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
+	for _, le := range r.LoadErrors {
+		out = append(out, RuleError{Rule: rule, Kind: ErrorKindLoad, Message: le.Message})
+	}
+	for _, se := range r.ScriptErrors {
+		out = append(out, RuleError{
+			Rule: rule, Kind: ErrorKindScript, EntityID: se.EntityID, Message: validation.ScriptErrorMessage(se),
+		})
+	}
+	return out
+}
+
+// CheckRules is [validation.CheckRules]: one message per validation rule
+// that must stop meta from loading.
+func CheckRules(meta *metamodel.Metamodel) []string {
+	return validation.CheckRules(meta)
+}
+
 // Validator runs custom metamodel validation rules over a store.
 type Validator interface {
 	// CheckRule returns IDs of entities that violate the given rule.

@@ -2631,6 +2631,9 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 	if problems := QueryScopeTraversalFieldErrors(&compiledScopes, meta, aclPolicy); len(problems) > 0 {
 		return nil, fmt.Errorf("compile query scopes: %s", strings.Join(problems, "; "))
 	}
+	if problems := validator.CheckRules(meta); len(problems) > 0 {
+		return nil, fmt.Errorf("compile validation rules: %s", strings.Join(problems, "; "))
+	}
 
 	// An invalid connections.yaml fails the boot rather than leaving every
 	// connector without tokens behind a log line.
