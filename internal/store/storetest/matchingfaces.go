@@ -1,6 +1,7 @@
 package storetest
 
 import (
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -15,6 +16,11 @@ import (
 // gate asks it under AllFaces with the grant's face allowlist, so a backend
 // that answered per id instead of per face row, or dropped a branch's face
 // set, would widen or narrow every bare-id read at once.
+//
+// [store.GraphQueryer.MatchingFacesBatch] must answer each probe exactly as
+// MatchingFaces does, aligned with the probes: two probes over the same ids
+// with different gates lend each other no match, a probe of another type
+// matches no id of this one, and hundreds of probes still answer in order.
 func RunMatchingFacesTests(t *testing.T, f Factory) {
 	face := func(t *testing.T, v string) entity.Face {
 		t.Helper()
@@ -127,6 +133,86 @@ func RunMatchingFacesTests(t *testing.T, f Factory) {
 				}
 				assert.Equal(t, want, got["P-1"], "FaceIn AND the branch face set")
 			})
+		}
+	})
+
+	t.Run("BatchAnswersEachProbeLikeMatchingFaces", func(t *testing.T) {
+		s := f(t)
+		seed(t, s, "P-1", "page", "draft")
+		seed(t, s, "P-1", "page", "published")
+		seed(t, s, "P-2", "page", "draft")
+		seed(t, s, "N-1", "note", "")
+		seed(t, s, "U-owner", "user", "")
+		seed(t, s, "U-reviewer", "user", "")
+		relate(t, s, "U-owner", "owns", "P-1")
+		relate(t, s, "U-reviewer", "reviews", "P-2")
+
+		draft := face(t, "draft")
+		gate := func(who, rel string) store.GraphQuery {
+			return store.GraphQuery{
+				EntityType: "page",
+				Faces:      store.AllFaces(),
+				FaceIn:     []entity.Face{draft},
+				HasInbound: &store.RelationPredicate{Endpoints: []string{who}, OfTypes: []string{rel}},
+			}
+		}
+		probes := []store.FaceProbe{
+			{Query: gate("U-owner", "owns"), IDs: []string{"P-1", "P-2", "N-1"}},
+			{Query: gate("U-reviewer", "reviews"), IDs: []string{"P-1", "P-2", "N-1"}},
+			{Query: store.GraphQuery{EntityType: "note", Faces: store.AllFaces()}, IDs: []string{"P-1", "N-1"}},
+			{Query: gate("U-owner", "owns"), IDs: nil},
+		}
+		got, err := s.MatchingFacesBatch(ctx(), probes)
+		require.NoError(t, err)
+		require.Len(t, got, len(probes))
+		for i, p := range probes {
+			want, mErr := s.MatchingFaces(ctx(), p.Query, p.IDs)
+			require.NoError(t, mErr)
+			assert.Equal(t, want, got[i], "probe %d", i)
+		}
+		assert.Equal(t, map[string][]entity.Face{"P-1": {draft}}, got[0])
+		assert.Equal(t, map[string][]entity.Face{"P-2": {draft}}, got[1])
+		assert.Equal(t, map[string][]entity.Face{"N-1": {entity.ImplicitFace}}, got[2])
+		assert.Empty(t, got[3])
+
+		none, err := s.MatchingFacesBatch(ctx(), nil)
+		require.NoError(t, err)
+		assert.Empty(t, none)
+	})
+
+	t.Run("BatchOfManyProbes", func(t *testing.T) {
+		s := f(t)
+		seed(t, s, "U-1", "user", "")
+		seed(t, s, "U-2", "user", "")
+		const n = 300
+		probes := make([]store.FaceProbe, n)
+		for i := range n {
+			id := fmt.Sprintf("P-%03d", i)
+			seed(t, s, id, "page", "")
+			owner := "U-1"
+			if i%3 == 0 {
+				owner = "U-2"
+			}
+			relate(t, s, owner, "owns", id)
+			probes[i] = store.FaceProbe{
+				Query: store.GraphQuery{
+					EntityType: "page",
+					Faces:      store.AllFaces(),
+					HasInbound: &store.RelationPredicate{Endpoints: []string{"U-1"}, OfTypes: []string{"owns"}},
+				},
+				IDs: []string{id},
+			}
+		}
+		got, err := s.MatchingFacesBatch(ctx(), probes)
+		require.NoError(t, err)
+		require.Len(t, got, n)
+		for i := range n {
+			id := fmt.Sprintf("P-%03d", i)
+			if i%3 == 0 {
+				assert.Empty(t, got[i], "probe %d: %s is owned by U-2", i, id)
+				continue
+			}
+			assert.Equal(t, map[string][]entity.Face{id: {entity.ImplicitFace}}, got[i], "probe %d", i)
 		}
 	})
 }

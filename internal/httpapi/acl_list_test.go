@@ -504,6 +504,12 @@ func (s orderRecordingStore) MatchingFaces(
 	return s.Store.MatchingFaces(ctx, q, ids)
 }
 
+func (s orderRecordingStore) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return store.MatchingFacesEach(ctx, s, probes)
+}
+
 // failingGraphQueryStore wraps a store.Store with a GraphQuery that
 // yields an immediate error — drives the errACLListQuery mapping.
 type failingGraphQueryStore struct {

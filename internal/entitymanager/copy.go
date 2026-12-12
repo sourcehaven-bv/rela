@@ -465,11 +465,11 @@ func (ce *copyEngine) probeCopyTarget(ctx context.Context, plan *copyPlan) error
 	switch {
 	case err == nil:
 		if gate := faceGateOf(ce.m); gate != nil {
-			readable, rErr := gate.PermitsReadFace(ctx, existing.Type, existing.ID, existing.Face)
+			readable, rErr := readableRows(ctx, gate, []*entity.Entity{existing})
 			if rErr != nil {
-				return fmt.Errorf("entitymanager: copy %q: read gate on target: %w", plan.name, rErr)
+				return fmt.Errorf("entitymanager: copy %q: target: %w", plan.name, rErr)
 			}
-			if !readable {
+			if len(readable) == 0 {
 				return fmt.Errorf("%w: %s", ErrEntityAlreadyExists, plan.targetID)
 			}
 		}

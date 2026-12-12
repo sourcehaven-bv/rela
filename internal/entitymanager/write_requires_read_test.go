@@ -23,8 +23,10 @@ type hideOneACL struct {
 	hidden string
 }
 
-func (h hideOneACL) PermitsReadFace(_ context.Context, _, id string, _ entity.Face) (bool, error) {
-	return id != h.hidden, nil
+func (h hideOneACL) ReadableFacesByType(
+	_ context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return hideIDVerdicts(idsByType, func(id string) bool { return id == h.hidden }), nil
 }
 
 // writeBlindManager seeds a graph in which DEC-1 is the decision a caller
@@ -320,8 +322,8 @@ type erringACL struct{ acl.NopACL }
 
 var errGate = errors.New("gate unavailable")
 
-func (erringACL) PermitsReadFace(context.Context, string, string, entity.Face) (bool, error) {
-	return false, errGate
+func (erringACL) ReadableFacesByType(context.Context, map[string][]string) (map[string]acl.FaceVerdicts, error) {
+	return nil, errGate
 }
 
 // A read verdict that fails stops the write with that error. It is never

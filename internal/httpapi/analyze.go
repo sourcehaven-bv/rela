@@ -530,7 +530,7 @@ func (svc analyzeService) analyzeValidations(ctx context.Context, meta *metamode
 		for _, le := range full.LoadErrors {
 			section.Issues = append(section.Issues, AnalysisIssue{
 				Title:    le.RuleName,
-				Message:  "Validation script load failed: " + le.Message,
+				Message:  "Validation rule did not run: " + le.Message,
 				Severity: "error",
 			})
 		}

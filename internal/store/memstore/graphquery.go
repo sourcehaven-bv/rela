@@ -26,3 +26,11 @@ func (m *MemStore) MatchingFaces(
 ) (map[string][]entity.Face, error) {
 	return graphquerynaive.MatchingFaces(ctx, m, q, ids)
 }
+
+// MatchingFacesBatch answers each probe with MatchingFaces; see
+// [store.GraphQueryer.MatchingFacesBatch].
+func (m *MemStore) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return store.MatchingFacesEach(ctx, m, probes)
+}

@@ -900,10 +900,12 @@ fails to restrict, and nobody files a bug about access they still have.
 
 **`relation_writes:` opens one path past the ceiling, and only one.** It
 lists relation types whose edges pass the ceiling whatever their source
-type. It adds no denial and grants nothing: a listed edge is allowed only by
-its `relation_grants:` permission, which the ceiling's permission axis still
-narrows. The source-type grant path checks the ceiling again, so a user who
-may create the source type gains nothing from the list. Load checks keep
+type. It adds no denial and grants nothing. When the ceiling closes the
+verb on the source type, a listed edge is allowed only by its
+`relation_grants:` permission, which the ceiling's permission axis still
+narrows. The source-type grant path checks the ceiling again, so the list
+never widens what a role's grant on the source type allows. When the
+ceiling leaves that verb open, the edge is decided as without the key. Load checks keep
 it from becoming a way to gain a role or to load inert: a relation that
 confers a role in any way (`role_relations:` gated or not, the membership
 relation, `inherit_roles_through:`) is refused; every entry needs a

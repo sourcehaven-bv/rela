@@ -154,9 +154,9 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	}
 
 	// `relation_grants:` — an ALTERNATIVE SATISFIER of the source-type verb
-	// grant below, never a short-circuit: both the delegate-X gate above and
-	// the ceiling just above have already had their say, and neither can be
-	// reached from here.
+	// grant below, never a short-circuit: the delegate-X gate above has had its
+	// say. The ceiling just above has too, unless the type is listed under
+	// `relation_writes:`; then decideFromAttrs applies it to the source type.
 	//
 	// Gated on a resolved FromType. Four of the five RelationSubject call sites
 	// leave it empty when the source entity is missing or unreadable, and today

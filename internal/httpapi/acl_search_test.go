@@ -198,6 +198,12 @@ func (s failingMatchingIDsStore) MatchingFaces(
 	return nil, s.err
 }
 
+func (s failingMatchingIDsStore) MatchingFacesBatch(
+	context.Context, []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return nil, s.err
+}
+
 // typedHitSearcher yields fully-typed hits so the visible wrapper has
 // something to probe MatchingFaces with.
 type typedHitSearcher struct{ hits []search.Hit }

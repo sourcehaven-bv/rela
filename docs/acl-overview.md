@@ -956,9 +956,11 @@ client_baselines:
 The agent can now create, update and delete `responsible_for` edges, and
 still cannot create, update or delete a `person`.
 
-- **The edge still needs the relation grant.** Only the `relation_grants:`
-  permission can allow a listed edge. A user who may create people but does
-  not hold `assign-work` gets no edge through this client.
+- **The edge still needs the relation grant.** When the ceiling closes the
+  verb on the source type, only the `relation_grants:` permission can allow
+  a listed edge. A user who may create people but does not hold
+  `assign-work` gets no edge through this client. When the ceiling leaves
+  the verb open, the edge is decided as without the key.
 - **Only a type with a `relation_grants:` entry may be listed.** Anything
   else is a load error, and so is a wildcard or a face.
 - **A relation that confers a role can never be listed.** That covers every
@@ -967,7 +969,8 @@ still cannot create, update or delete a `person`.
 - **To limit verbs, use the permissions.** The list covers create, update
   and delete. Give each verb its own permission in `relation_grants:`, and
   withhold one with `deny_permissions:`, for example
-  `deny_permissions: [unassign-work]`.
+  `deny_permissions: [unassign-work]`. This limits the edge only where the
+  ceiling also closes that verb on the source type.
 - **A content-scoped edge still needs update on its face.** An edge that
   belongs to one face of the source needs the ceiling to allow `update` on
   the source type.
