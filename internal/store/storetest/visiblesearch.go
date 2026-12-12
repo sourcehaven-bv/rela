@@ -880,8 +880,12 @@ func runFacedFieldScope(t *testing.T, vsf VisibleSearchFactory) {
 			map[string]entity.Face{}},
 		{"grant on the served fallback face", []entity.Face{published}, []entity.Face{published},
 			map[string]entity.Face{"POL-1": published}},
-		// The form a related() condition lowers to: never on a named face.
 		{"zero-face grant on faced rows", []entity.Face{""}, nil, map[string]entity.Face{}},
+		// The form a grant's related() condition lowers to: no face test,
+		// so every face of a related id holds it (TKT-IASYDD4).
+		{"related grant without a face test", nil, nil, map[string]entity.Face{"POL-1": draft}},
+		{"related grant on the served fallback face", nil, []entity.Face{published},
+			map[string]entity.Face{"POL-1": published}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			s, _, vs := vsf(t)

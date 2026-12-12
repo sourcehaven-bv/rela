@@ -5,6 +5,7 @@ import (
 	"context"
 	"errors"
 	"log/slog"
+	"slices"
 	"strings"
 	"testing"
 
@@ -22,12 +23,14 @@ type stubBinder struct {
 	answer map[string]bool
 	err    error
 	binds  int
+	ids    []string
 }
 
 func (b *stubBinder) Bind(
-	_ context.Context, _ string, _ []string, _ ...*predicate.Program,
+	_ context.Context, _ string, ids []string, _ ...*predicate.Program,
 ) (func(string) predicate.TraversalFunc, error) {
 	b.binds++
+	b.ids = append(b.ids, ids...)
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -166,8 +169,6 @@ func TestResolver_RelatedDeniesWhenUnanswerable(t *testing.T) {
 				return affordances.WithHistoricalSubject(ctxFor(t, r, "alice"))
 			},
 			func() *entity.Entity { return ticket("T-1", nil) }},
-		{"named face", &stubBinder{}, func(r *affordances.PolicyResolver) context.Context { return ctxFor(t, r, "alice") },
-			func() *entity.Entity { e := ticket("T-1", nil); e.Face = entity.Face("en"); return e }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -181,6 +182,39 @@ func TestResolver_RelatedDeniesWhenUnanswerable(t *testing.T) {
 				t.Error("an unanswerable related() must deny the grant")
 			}
 		})
+	}
+}
+
+// A row on a named face gets its id's answer (TKT-IASYDD4): a grant condition
+// follows identity-scoped relations only, whose edges belong to the id. A
+// primed page asks for each id once, however many faces it holds, and a
+// faced row that was not primed is answered live.
+func TestResolver_RelatedOnNamedFace(t *testing.T) {
+	t.Parallel()
+	faced := func(id, face string) *entity.Entity {
+		e := ticket(id, nil)
+		e.Face = entity.Face(face)
+		return e
+	}
+	b := &stubBinder{answer: map[string]bool{"T-LINKED": true}}
+	r, err := affordances.New(testMeta(t), newStubLookup(), declFor(t, policyFromYAML(t, relatedPolicy)),
+		affordances.WithTraversals(b))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	rows := []*entity.Entity{faced("T-LINKED", "draft"), faced("T-LINKED", "published"), faced("T-FREE", "draft")}
+	ctx := r.PrimeTraversals(ctxFor(t, r, "alice"), rows)
+	for _, e := range rows {
+		want := e.ID == "T-FREE"
+		if got := statusWritable(r.FieldVerdicts(ctx, e)); got != want {
+			t.Errorf("%s@%s: status writable = %v, want %v", e.ID, e.Face, got, want)
+		}
+	}
+	if b.binds != 1 || !slices.Equal(b.ids, []string{"T-LINKED", "T-FREE"}) {
+		t.Fatalf("binds = %d, ids = %v; want one bind of each id once", b.binds, b.ids)
+	}
+	if !statusWritable(r.FieldVerdicts(ctxFor(t, r, "alice"), faced("T-OTHER", "published"))) {
+		t.Error("unprimed T-OTHER@published implements nothing: status should be writable")
 	}
 }
 
