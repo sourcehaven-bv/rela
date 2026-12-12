@@ -87,17 +87,12 @@ const (
 	ErrorKindNotChecked = validation.ErrorKindNotChecked
 )
 
-// RuleError is a rule that did not run, or did not run on one entity,
-// without the Lua envelope [RuleResult.ScriptErrors] carries.
-type RuleError struct {
-	Rule     string `json:"rule"`
-	Kind     string `json:"kind"`
-	EntityID string `json:"entity_id,omitempty"`
-	Message  string `json:"message"`
-}
+// RuleError is [validation.RuleError].
+type RuleError = validation.RuleError
 
 // Errors lists r's load and script errors as [RuleError] values of rule, load
-// errors first.
+// errors first. Script is left nil: callers of this package send the errors
+// to clients that do not get the Lua envelope.
 func (r RuleResult) Errors(rule string) []RuleError {
 	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
 	for _, le := range r.LoadErrors {
