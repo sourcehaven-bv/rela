@@ -276,10 +276,11 @@ rela-deck -project /path/to/project -config /path/to/data-entry.yaml
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
 
-`rela-deck` is the rela server with this web UI, Rela Deck. It takes the same
-flags and environment variables as `rela-server`, which serves the API
-without a UI. Each release archive carries both, with the same backend suffix
-(`rela-deck-postgres`, `rela-deck-sqlite`).
+`rela-deck` is the rela server with this web UI, Rela Deck. It is built and
+released from the [rela-deck](https://github.com/sourcehaven-bv/rela-deck)
+repository. It takes the same flags and environment variables as
+`rela-server`, which serves the API without a UI. Each backend has its own
+binary (`rela-deck-postgres`, `rela-deck-sqlite`).
 
 ## File Structure
 
@@ -10574,7 +10575,7 @@ document's markdown to PDF/DOCX/etc. Export is gated exactly like the render —
 document you may view is one you may export. Documents using a `command:` renderer are not
 exportable. See [View Export & Transforms](transforms.md#exporting-a-document).
 
-The frontend's `DocumentsPanel.vue` shows every entity-anchored document whose
+The entity page's documents panel shows every entity-anchored document whose
 `entity_type` matches the current entity. SSE live-reload re-renders a document
 when any entity changes (see the "SSE live-reload" caveat below).
 
@@ -10971,7 +10972,7 @@ builders — a typo in a form name produces a syntactically valid URL; the
 | `rela.url.settings(query?)` | `/settings?…` | App settings |
 | `rela.url.conflicts(query?)` | `/conflicts?…` | Git conflicts |
 
-Every frontend route has a typed helper. The `query?` parameter on
+Every web app route has a typed helper. The `query?` parameter on
 non-form helpers is an optional flat table of `{key = value}` pairs —
 no `{query = {...}}` wrapping.
 

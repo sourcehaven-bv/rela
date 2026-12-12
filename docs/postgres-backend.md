@@ -22,8 +22,9 @@ down as the data grows.
 ## Server with and without the web UI
 
 `rela-server-postgres` serves the API without the web UI.
-`rela-deck-postgres` is the same server with the web UI. Both take the same
-flags. `rela-server-postgres` serves the REST API under `/api/v1`,
+`rela-deck-postgres` is the same server with the web UI. It is built from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. Both take
+the same flags. `rela-server-postgres` serves the REST API under `/api/v1`,
 server-sent events and the remote MCP endpoint, and nothing else:
 
 - `/` answers a short text that points to `/api/v1` and to the OpenAPI
@@ -39,7 +40,6 @@ server-sent events and the remote MCP endpoint, and nothing else:
 
 Use it when clients reach rela only through the API or MCP, or when you host
 a UI elsewhere. To build it from source, run `just build-server-postgres`.
-That build does not need the frontend.
 
 Releases before rela-server became API-only shipped this server as
 `rela-server-headless-postgres`, in the archive
@@ -1607,7 +1607,7 @@ operator who can reach the database.
 
 ## Other scope notes
 
-- The desktop app (`rela-desktop`) is filesystem-only; there is no PostgreSQL
-  desktop build.
+- The desktop app (`rela-desktop`, in rela-deck) is filesystem-only; there is
+  no PostgreSQL desktop build.
 - There is no automatic migration of an existing filesystem project into
   PostgreSQL; the database starts empty.

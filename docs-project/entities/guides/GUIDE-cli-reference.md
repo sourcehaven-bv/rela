@@ -2760,8 +2760,9 @@ rela version
 ## rela-server
 
 `rela-server` is a separate binary. It serves the REST API, live events and
-remote MCP. `rela-deck` takes the same flags and adds the
-[data-entry web app](data-entry.md). Run `rela-server -h` for every flag; this
+remote MCP. `rela-deck`, from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository, takes the
+same flags and adds the [data-entry web app](data-entry.md). Run `rela-server -h` for every flag; this
 section covers the flags documented in this reference.
 
 | Flag | Description |

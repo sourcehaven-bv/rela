@@ -55,7 +55,8 @@ How it is stored:
   settings are read through one interface (`lua.HostConfig`, with
   `hostconfig.Dir` as the `.rela` implementation). `appbuild.WithHostConfig`
   replaces it; only the desktop does, with a source over the keychain and
-  the project's state (`cmd/rela-desktop/hostconfig.go`). The CLI and
+  the project's state (`cmd/rela-desktop/hostconfig.go` in the rela-deck
+  repository). The CLI and
   `rela-server` keep the files.
 - **The file stays as the fallback**, for Linux without a Secret Service and
   for existing projects. A keychain secret wins over a file secret with the

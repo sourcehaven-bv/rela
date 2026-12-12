@@ -201,8 +201,9 @@ that fails on a copy edit and passes on a real behaviour change.
 `as=` names a role from `acl.yaml`, so an ACL claim can be stated as the
 response a real caller gets.
 
-Unlike `screenshot{}`, `api{}` needs no browser and no built frontend — it only
-reaches the `/api/v1` handlers, so it can gate CI unconditionally.
+Unlike `screenshot{}`, `api{}` needs no browser and no web UI. It only
+reaches the `/api/v1` handlers, so `rela-docs` runs it and it can gate CI
+unconditionally.
 
 Both verbs work on the `postgres` build too. They used to refuse there, because
 the temp project is stood up through `appbuild.Discover` and would have bound
@@ -270,9 +271,12 @@ and needs checking before use elsewhere.
 
 ## Building
 
-Manuals are built with the **`rela-docs`** binary — a separate tool from
-`rela`. It is split out because `screenshot{}` (below) drives a headless
-browser, whose dependency the everyday `rela` binary never needs to carry.
+Manuals are built with the **`rela-docs`** binary, a separate tool from
+`rela`. `rela-docs` links no web UI and no browser, so a `screenshot{}` or
+`page{}` island fails with a clear error. Build a manual that uses them with
+**`rela-deck-docs`** from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. It takes
+the same commands and links both.
 
 ```bash
 rela-docs build manual.md            # resolved Markdown to stdout
@@ -304,7 +308,8 @@ The `screenshot{}` island captures a **live screenshot of the data-entry
 form** for a seeded entity, annotated with arrows, and embeds it as a
 Markdown image. It stands up the data-entry app over a throwaway copy of
 your project (seeded with the manual's `create`/`link` entities) and
-drives a headless Chrome to render the real form.
+drives a headless Chrome to render the real form. It runs in
+`rela-deck-docs`, not in `rela-docs`.
 
 ```markdown
 ​```rela
@@ -353,14 +358,14 @@ screenshot{ ..., arrows = { {at="status", text="lifecycle state"} },
 `clip="focus"` unions the boxes of every annotated target **and** the drawn
 arrow labels, so the crop includes the annotations, not just the fields.
 
-**Prerequisites.** `screenshot{}` needs a **Chrome/Chromium browser** on
-the machine and the **data-entry SPA built** into the `rela-docs` binary
-(`just build-docs`, which runs `build-frontend` first). There is **no
-graceful degradation**: if either is missing, the build fails loud — a
-manual either captures a real figure or it errors, never a placeholder.
+**Prerequisites.** `screenshot{}` needs `rela-deck-docs` and a
+**Chrome/Chromium browser** on the machine. `rela-docs` does not run it.
+There is **no graceful degradation**: if either is missing, the build fails
+loud. A manual either captures a real figure or it errors, never a
+placeholder.
 
-Because this browser dependency lives only in `rela-docs`, the everyday
-`rela` and `rela-server` binaries stay lean and never link it.
+Because the browser and the web UI live only in `rela-deck-docs`, the `rela`,
+`rela-server` and `rela-docs` binaries never link them.
 
 **Fail-loud specifics.** An unknown field anchor, an entity that fails to
 render for the chosen role (the form shows a load error), or a page taller
@@ -377,13 +382,10 @@ implemented by `pgstore` and by nothing else, so on the default (filesystem)
 build `/history/...` can only ever render "Version history is not available for
 this deployment."
 
-Photographing it therefore needs a `rela-docs` built with the `postgres` tag —
-the backend is chosen at **compile** time:
-
-```bash
-just build-docs-postgres
-RELA_DATABASE_URL='postgres:///rela_docs?host=/tmp' just docs-visual-postgres
-```
+Photographing it therefore needs a `rela-deck-docs` built with the `postgres`
+tag, because the backend is chosen at **compile** time. The rela-deck
+repository has the build recipe. Point `RELA_DATABASE_URL` at the database
+to use, for example `postgres:///rela_docs?host=/tmp`.
 
 Two things make that safe and deterministic:
 
@@ -404,8 +406,8 @@ Two things make that safe and deterministic:
   }
   ```
 
-  `just docs-visual-postgres` lowers the sweep cadence
-  (`RELA_VERSION_SWEEP_INTERVAL` / `_IDLE`) so the wait is short. That changes
+  Lower the sweep cadence (`RELA_VERSION_SWEEP_INTERVAL` / `_IDLE`) so the
+  wait is short. That changes
   only *when* the same sweep runs, never what it records.
 
 ### `edit()` — a real write, so there is a history to show

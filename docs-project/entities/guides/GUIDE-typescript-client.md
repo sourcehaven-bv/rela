@@ -24,7 +24,7 @@ regenerate them when the schema changes.
 rela also has a client package, `@sourcehaven-bv/rela-client`. It adds auth,
 typed errors, paging, the event stream and the `_actions` map on top of the
 same generated types. See its
-[README](https://github.com/sourcehaven-bv/rela/blob/develop/frontend/packages/rela-client/README.md).
+[README](https://github.com/sourcehaven-bv/rela/blob/develop/clients/rela-client/README.md).
 This guide uses openapi-fetch directly.
 
 ## Generate the types

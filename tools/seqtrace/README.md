@@ -61,8 +61,7 @@ This traces a setup that resembles a network deployment and opens the
 diagrams in your browser. It runs these steps:
 
 1. Copies the checkout to `.ignored/seqtrace-demo/work/src` and builds there,
-   so the checkout itself is never changed. If the checkout has no built
-   frontend, the copy gets a stub page instead.
+   so the checkout itself is never changed.
 2. Builds an instrumented `rela-server` on the postgres build.
 3. Starts a throwaway postgres. It uses a local cluster when `initdb` and
    `pg_ctl` are on `PATH`, and a docker container otherwise. The tenant gets
@@ -100,9 +99,8 @@ once on the working tree, including uncommitted changes. Both runs use the
 current `tools/seqtrace` and scenarios. Everything else in the base run comes
 from the ref: `go.mod`, the seeder and `prototypes/perf/project`. So a change
 to the perf project's schema or ACL shows up as a flow change, and the base
-build fails if the current seqtrace needs a dependency the ref lacks. The
-base run always serves a stub page instead of the frontend, which does not
-affect the API flows. `SEQTRACE_KEEP_DB=1` does not work here: the base
+build fails if the current seqtrace needs a dependency the ref lacks.
+`SEQTRACE_KEEP_DB=1` does not work here: the base
 run's postgres would keep the port.
 
 It then prints a report, also saved to `.ignored/seqtrace-demo/compare.md`.
@@ -128,45 +126,14 @@ set served over HTTPS, which a local run does not have.
 
 ## Tracing the SPA
 
-`just seqtrace-e2e [SPECS...]` runs e2e specs against a traced server and
-draws each API request the SPA sent, from the Vue component down to the
-store:
-
-```text
-web main.ts
-  web/stores Proxy.load
-    web/api getSchema
-      ~http httpapi (*App).handleV1Schema(w=*http.response, r=*http.Request{Span:grgjxo-1})
-        worlds Compiled.Lookup(name="default") -> store.WorldScope, true
-        ...
-```
-
-It works in four steps:
-
-1. The SPA is built unminified with source maps (`RELA_SEQTRACE=1`, see
-   `frontend/vite.config.ts`), and the server with the trace overlay.
-2. The e2e fixtures (`e2e/tests/seqtrace.ts`) inject `browser/recorder.js`
-   into every page. For each same-origin `/api/` request it keeps the
-   method, the path and the JavaScript stack, and sends a span id in the
-   `X-Seqtrace-Span` header. It keeps no bodies, query strings or headers.
-3. The server records the span id in the request's argument summary
-   (`*http.Request{Span:...}`). Each spawned server writes its own trace
-   file.
-4. `seqtrace stitch` maps each stack frame through the source maps to a
-   file under `frontend/src`, and puts the server's call tree under the
-   innermost SPA module. An SPA participant is `web/` plus the folder under
-   `src`. The output has the same pages and `steps.json` as
-   `seqtrace diagram`.
-
-Only pages from the `appPage` fixture are recorded. Most specs run without
-an `acl.yaml`, so their server traces pass no ACL guard. The fixture records
-whether each server had one, and `stitch` marks scenarios from a server
-without one `"guards": "off"`. archplan's security checks then use them for
-structure but not as evidence about authorization.
-
-A request whose stack shows no SPA frame starts at the HTTP hop. V8 keeps
-async frames only across native `await`, so a request a library sends
-from its own callback can lose them.
+The SPA and its e2e tests live in the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository, and so
+does `just seqtrace-e2e`. It runs e2e specs against a traced server and draws
+each API request the SPA sent, from the Vue component down to the store. It
+uses `browser/recorder.js` and `seqtrace stitch` from this directory: the
+recorder sends a span id with each `/api/` request, and `stitch` maps the
+browser stack through the source maps and puts the server's call tree under
+the innermost SPA module. See rela-deck for how to run it.
 
 ## How it works
 

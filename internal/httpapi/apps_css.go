@@ -7,11 +7,10 @@ import (
 )
 
 // appTokensCSS is the rela theme-token stylesheet (:root / :root.dark custom
-// properties), embedded from a copy of the SPA's source of truth
-// (frontend/src/styles/tokens.css). The copy is kept byte-identical by
-// TestAppTokensCSSInSyncWithFrontend so the SPA and the app stylesheet can
-// never drift. Do not hand-edit apps_tokens.css; edit the frontend source and
-// re-copy.
+// properties), embedded from apps_tokens.css. That file is the source of
+// truth: rela-deck copies it into its SPA byte for byte and checks the copy
+// against the pinned rela module, so the SPA and the app stylesheet cannot
+// drift.
 //
 // This embed is the FALLBACK only: appCSSSource renders the project's resolved
 // palette when one is supplied (the common case), and falls back to these
