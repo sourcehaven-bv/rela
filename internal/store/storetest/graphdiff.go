@@ -3,6 +3,7 @@ package storetest
 import (
 	"context"
 	"fmt"
+	"maps"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -53,6 +54,7 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 	}
 
 	fails := 0
+	var valid []store.GraphQuery
 	for i := range graphDiffQueries {
 		rng := rand.New(rand.NewPCG(uint64(i), 0xB51C))
 		q := genGraphQuery(rng)
@@ -63,6 +65,46 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 				if fails >= 100 {
 					t.Fatal("too many differences; stopping")
 				}
+			}
+		}
+		if _, err := graphquerynaive.MatchingFaces(c, ref, q, ids); err == nil {
+			valid = append(valid, q)
+		}
+	}
+	diffMatchingFacesBatches(t, c, ref, s, valid, ids)
+}
+
+// diffMatchingFacesBatches asks [store.GraphQueryer.MatchingFacesBatch] the
+// valid queries in batches of twelve, each probe over its own slice of ids,
+// and compares every answer with graphquerynaive.MatchingFaces on ref. The
+// batches mix shapes a SQL backend renders with ones it sends to its naive
+// fallback, and their CTEs share one statement.
+func diffMatchingFacesBatches(
+	t *testing.T, c context.Context, ref, s store.Store, queries []store.GraphQuery, ids []string,
+) {
+	t.Helper()
+	const width = 12
+	for start := 0; start < len(queries); start += width {
+		batch := queries[start:min(start+width, len(queries))]
+		probes := make([]store.FaceProbe, len(batch))
+		for i, q := range batch {
+			probes[i] = store.FaceProbe{Query: q, IDs: ids[(start+i)%len(ids):]}
+		}
+		got, err := s.MatchingFacesBatch(c, probes)
+		if err != nil {
+			t.Errorf("batch at %d: %v", start, err)
+			continue
+		}
+		if len(got) != len(probes) {
+			t.Fatalf("batch at %d: %d answers for %d probes", start, len(got), len(probes))
+		}
+		for i, p := range probes {
+			want, err := graphquerynaive.MatchingFaces(c, ref, p.Query, p.IDs)
+			if err != nil {
+				t.Fatalf("naive MatchingFaces: %v", err)
+			}
+			if !maps.EqualFunc(want, got[i], slices.Equal) {
+				t.Errorf("batch at %d, probe %d: naive %v, store %v\nquery: %+v", start, i, want, got[i], p.Query)
 			}
 		}
 	}

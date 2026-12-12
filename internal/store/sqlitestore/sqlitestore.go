@@ -160,8 +160,8 @@ func parseTime(s string) (time.Time, error) { return time.Parse(time.RFC3339Nano
 // +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
 // store.GroupPager capability.
 //
-//plimsoll:max-methods=62
-//plimsoll:max-exported-methods=44
+//plimsoll:max-methods=63
+//plimsoll:max-exported-methods=45
 type Store struct {
 	db *sql.DB
 

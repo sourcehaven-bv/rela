@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -2434,8 +2435,49 @@ func (m *Manager) authorizeRename(
 // expresses no read policy, so every row counts as readable. It is an
 // optional capability of [Deps.ACL], like the store's, rather than a Deps
 // field: the read policy and the write policy are the same compiled object.
+//
+// It is asked about a whole set of rows at once, so a check over many rows
+// of a relation-scoped type costs one store call, not one per row.
 type faceReadGate interface {
-	PermitsReadFace(ctx context.Context, entityType, entityID string, face entity.Face) (bool, error)
+	ReadableFacesByType(ctx context.Context, idsByType map[string][]string) (map[string]acl.FaceVerdicts, error)
+}
+
+var _ faceReadGate = (*acl.Declarative)(nil)
+
+// readableFaceSet is the answer of a [faceReadGate] for a set of rows.
+type readableFaceSet map[string]acl.FaceVerdicts
+
+// readable reports whether the caller may read the row of id at face. A type
+// the gate did not answer reads nothing.
+func (s readableFaceSet) readable(typ, id string, face entity.Face) bool {
+	v, ok := s[typ]
+	return ok && v.For(id).Contains(face)
+}
+
+// askFaceGate asks gate once about every id in idsByType. A gate error is
+// returned: the caller must not decide on a guess.
+func askFaceGate(ctx context.Context, gate faceReadGate, idsByType map[string][]string) (readableFaceSet, error) {
+	vs, err := gate.ReadableFacesByType(ctx, idsByType)
+	if err != nil {
+		return nil, fmt.Errorf("read gate: %w", err)
+	}
+	return vs, nil
+}
+
+// idsByType groups the distinct ids of rows by type, the shape
+// [faceReadGate] asks about.
+func idsByType[R any](rows []R, key func(R) (typ, id string)) map[string][]string {
+	out := map[string][]string{}
+	seen := map[[2]string]bool{}
+	for _, r := range rows {
+		typ, id := key(r)
+		if seen[[2]string{typ, id}] {
+			continue
+		}
+		seen[[2]string{typ, id}] = true
+		out[typ] = append(out[typ], id)
+	}
+	return out
 }
 
 // faceGateOf returns the read gate m's whole-family writes consult, or nil
@@ -2451,19 +2493,23 @@ func faceGateOf(m *Manager) faceReadGate {
 }
 
 // readableRows returns the rows of family gate admits, in order; all of them
-// for a nil gate. A gate error is returned: the caller must not decide on a
-// guess.
+// for a nil gate. The gate is asked once for every row. A gate error is
+// returned: the caller must not decide on a guess.
 func readableRows(ctx context.Context, gate faceReadGate, family []*entity.Entity) ([]*entity.Entity, error) {
 	if gate == nil {
 		return family, nil
 	}
+	if len(family) == 0 {
+		return nil, nil
+	}
+	set, err := askFaceGate(ctx, gate,
+		idsByType(family, func(e *entity.Entity) (string, string) { return e.Type, e.ID }))
+	if err != nil {
+		return nil, err
+	}
 	out := make([]*entity.Entity, 0, len(family))
 	for _, e := range family {
-		readable, err := gate.PermitsReadFace(ctx, e.Type, e.ID, e.Face)
-		if err != nil {
-			return nil, fmt.Errorf("read gate for %s: %w", entity.FormatStateRef(e.ID, e.Face), err)
-		}
-		if readable {
+		if set.readable(e.Type, e.ID, e.Face) {
 			out = append(out, e)
 		}
 	}
@@ -2474,20 +2520,24 @@ func readableRows(ctx context.Context, gate faceReadGate, family []*entity.Entit
 // edge whose tail on fam is face: some readable face for the implicit tail,
 // that face for a named one. It is the read path's edge rule
 // (visibility.EndpointsReadable), applied to a family already looked up. A
-// nil gate sees every endpoint; a gate error is returned.
+// nil gate sees every endpoint; a gate error is returned. A family without
+// the face asked for is not visible, and the gate is not asked.
 func visibleEndpoint(ctx context.Context, gate faceReadGate, fam entityFamily, face entity.Face) (bool, error) {
 	if gate == nil {
 		return true, nil
+	}
+	if len(fam.faces) == 0 || !face.IsImplicit() && !slices.Contains(fam.faces, face) {
+		return false, nil
+	}
+	set, err := askFaceGate(ctx, gate, map[string][]string{fam.typ: {fam.id}})
+	if err != nil {
+		return false, err
 	}
 	for _, f := range fam.faces {
 		if !face.IsImplicit() && f != face {
 			continue
 		}
-		ok, err := gate.PermitsReadFace(ctx, fam.typ, fam.id, f)
-		if err != nil {
-			return false, fmt.Errorf("read gate for %s: %w", entity.FormatStateRef(fam.id, f), err)
-		}
-		if ok {
+		if set.readable(fam.typ, fam.id, f) {
 			return true, nil
 		}
 	}
@@ -3054,19 +3104,19 @@ func readableSiblingFaces(
 		return nil, fmt.Errorf("read the faces of %q: %w", id, err)
 	}
 	out := make(map[entity.Face]bool, len(headers))
+	var set readableFaceSet
+	if gate != nil && len(headers) > 0 {
+		set, err = askFaceGate(ctx, gate,
+			idsByType(headers, func(h store.EntityHeader) (string, string) { return h.Type, h.ID }))
+		if err != nil {
+			return nil, err
+		}
+	}
 	for _, h := range headers {
 		if h.Face == face {
 			continue
 		}
-		if gate == nil {
-			out[h.Face] = true
-			continue
-		}
-		readable, gErr := gate.PermitsReadFace(ctx, h.Type, id, h.Face)
-		if gErr != nil {
-			return nil, fmt.Errorf("read gate for %s: %w", entity.FormatStateRef(id, h.Face), gErr)
-		}
-		out[h.Face] = readable
+		out[h.Face] = gate == nil || set.readable(h.Type, id, h.Face)
 	}
 	return out, nil
 }

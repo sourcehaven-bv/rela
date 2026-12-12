@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -170,16 +171,12 @@ func refuseHiddenStoredRefs(ctx context.Context, m *Manager, gate faceReadGate, 
 	if err != nil {
 		return err
 	}
+	readable, err := readableFamilies(ctx, gate, fams)
+	if err != nil {
+		return err
+	}
 	for _, id := range d.before {
-		fam, ok := fams[id]
-		if !ok {
-			continue
-		}
-		readable, err := familyReadable(ctx, gate, fam)
-		if err != nil {
-			return err
-		}
-		if !readable {
+		if _, ok := fams[id]; ok && !readable[id] {
 			return &acl.ForbiddenError{Decision: acl.Decision{
 				Reason:   d.ref.Property + " holds references you cannot read",
 				RuleKind: ruleKindRowRefs, RuleID: "-",
@@ -197,16 +194,14 @@ func checkAddedRefs(ctx context.Context, m *Manager, gate faceReadGate, d rowRef
 	if err != nil {
 		return err
 	}
+	readable, err := readableFamilies(ctx, gate, fams)
+	if err != nil {
+		return err
+	}
 	for _, id := range d.add {
-		fam, ok := fams[id]
-		readable := ok
-		if ok && gate != nil {
-			if readable, err = familyReadable(ctx, gate, fam); err != nil {
-				return err
-			}
-		}
+		fam := fams[id]
 		switch {
-		case !readable:
+		case !readable[id]:
 			return rowRefInvalid(d.ref, fmt.Sprintf("no entity %q", id))
 		case fam.typ != d.ref.Target:
 			return rowRefInvalid(d.ref, fmt.Sprintf("%q is not a %s", id, d.ref.Target))
@@ -215,17 +210,29 @@ func checkAddedRefs(ctx context.Context, m *Manager, gate faceReadGate, d rowRef
 	return nil
 }
 
-func familyReadable(ctx context.Context, gate faceReadGate, fam entityFamily) (bool, error) {
-	for _, face := range fam.faces {
-		ok, err := gate.PermitsReadFace(ctx, fam.typ, fam.id, face)
-		if err != nil {
-			return false, fmt.Errorf("read gate for %s: %w", entity.FormatStateRef(fam.id, face), err)
+// readableFamilies reports, per id of fams, whether the caller can read some
+// face of that family, asking gate once for all of them. A nil gate reads
+// every family; a family with no face is not readable.
+func readableFamilies(ctx context.Context, gate faceReadGate, fams map[string]entityFamily) (map[string]bool, error) {
+	out := make(map[string]bool, len(fams))
+	if gate == nil {
+		for id := range fams {
+			out[id] = true
 		}
-		if ok {
-			return true, nil
-		}
+		return out, nil
 	}
-	return false, nil
+	if len(fams) == 0 {
+		return out, nil
+	}
+	set, err := askFaceGate(ctx, gate,
+		idsByType(slices.Collect(maps.Values(fams)), func(f entityFamily) (string, string) { return f.typ, f.id }))
+	if err != nil {
+		return nil, err
+	}
+	for id, fam := range fams {
+		out[id] = slices.ContainsFunc(fam.faces, func(f entity.Face) bool { return set.readable(fam.typ, fam.id, f) })
+	}
+	return out, nil
 }
 
 func rowRefInvalid(ref metamodel.RowRef, msg string) error {

@@ -660,6 +660,47 @@ func buildMatchingFacesSQL(q store.GraphQuery, ids []string) (sqlText string, ar
 	return withClause(with) + "SELECT e.id, e.face FROM " + source, b.args, !b.unsafe
 }
 
+// buildMatchingFacesBatchSQL renders the statement of
+// [Store.MatchingFacesBatch] over the probes with ids, or "" when none
+// renders. Each probe is first rendered alone, because the builder's unsafe
+// mark covers the whole statement; naive lists the probes that did not
+// render.
+func buildMatchingFacesBatchSQL(probes []store.FaceProbe) (sqlText string, args []any, naive []int) {
+	b := &sqlBuilder{}
+	var with, branches []string
+	for i, p := range probes {
+		if len(p.IDs) == 0 {
+			continue
+		}
+		if _, _, ok := buildMatchingFacesSQL(p.Query, p.IDs); !ok {
+			naive = append(naive, i)
+			continue
+		}
+		typeArg := b.arg(p.Query.EntityType)
+		w, source := graphSourcePrefixed(b, "p"+strconv.Itoa(i)+"_", p.Query, typeArg, b.jsonList(p.IDs))
+		with = append(with, w...)
+		branches = append(branches, "SELECT "+strconv.Itoa(i)+", e.id, e.face FROM "+source)
+	}
+	if b.unsafe {
+		return "", nil, probesWithIDs(probes)
+	}
+	if len(branches) == 0 {
+		return "", nil, naive
+	}
+	return withClause(with) + strings.Join(branches, "\nUNION ALL\n"), b.args, naive
+}
+
+// probesWithIDs returns the indexes of the probes that have ids.
+func probesWithIDs(probes []store.FaceProbe) []int {
+	var out []int
+	for i, p := range probes {
+		if len(p.IDs) > 0 {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
 // buildGatePredicateSQL is [buildPredicateSQL] for an ACL read gate: a
 // HasInbound / HasOutbound predicate or an Any branch, never a Related
 // traversal. Its edges and endpoint rows read the live tables under a read

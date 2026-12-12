@@ -212,6 +212,25 @@ func (d *Declarative) PermitsReadFace(
 	return r.PermitsReadFace(ctx, entityType, entityID, face)
 }
 
+// ReadableFacesByType reports, for each type in idsByType, which stored faces
+// of its ids the principal on ctx may read. It resolves the [Request] as
+// [Declarative.PermitsReadFace] does and answers with [ReadableFacesByType],
+// so a whole set of rows of several types costs at most one store call. It
+// is for a write that must judge many rows by what the caller can read, such
+// as the incident relations of a delete. An unresolvable principal is an
+// error; callers fail closed.
+//
+//archplan:guard=authz reason="row gate for a write's batch of rows"
+func (d *Declarative) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]FaceVerdicts, error) {
+	r, err := d.RequestFrom(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return ReadableFacesByType(ctx, r, idsByType)
+}
+
 // RequestFrom returns the per-operation [Request] the operation's edge
 // attached to ctx via [WithRequest]. It fails closed:
 //

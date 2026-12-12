@@ -227,6 +227,74 @@ func buildMatchingFacesSQL(q store.GraphQuery, ids []string) (sqlText string, ar
 	return withClause(with) + "SELECT e.id, e.face FROM " + source, b.args, nil
 }
 
+// MatchingFacesBatch implements [store.GraphQueryer.MatchingFacesBatch] in
+// one statement: one UNION ALL branch per probe, each built like
+// [buildMatchingFacesSQL] under its own CTE prefix and tagged with its
+// probe index.
+func (s *Store) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	out := make([]map[string][]entity.Face, len(probes))
+	for i, p := range probes {
+		if err := checkGraphQueryScope(p.Query); err != nil {
+			return nil, err
+		}
+		out[i] = make(map[string][]entity.Face)
+	}
+	sqlText, args, err := buildMatchingFacesBatchSQL(probes)
+	if err != nil || sqlText == "" {
+		return out, err
+	}
+	rows, err := s.db.Query(ctx, sqlText, args...)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: matching faces batch: %w", err)
+	}
+	defer rows.Close()
+	for rows.Next() {
+		var probe int
+		var id, face string
+		if err := rows.Scan(&probe, &id, &face); err != nil {
+			return nil, fmt.Errorf("pgstore: matching faces batch scan: %w", err)
+		}
+		if probe < 0 || probe >= len(out) {
+			return nil, fmt.Errorf("pgstore: matching faces batch: row for unknown probe %d", probe)
+		}
+		out[probe][id] = append(out[probe][id], entity.Face(face))
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("pgstore: matching faces batch: %w", err)
+	}
+	for _, m := range out {
+		for id, faces := range m {
+			m[id] = store.SortedFaces(faces)
+		}
+	}
+	return out, nil
+}
+
+// buildMatchingFacesBatchSQL renders the statement of
+// [Store.MatchingFacesBatch], or "" when no probe has ids.
+func buildMatchingFacesBatchSQL(probes []store.FaceProbe) (sqlText string, args []any, err error) {
+	b := &sqlBuilder{}
+	var with, branches []string
+	for i, p := range probes {
+		if len(p.IDs) == 0 {
+			continue
+		}
+		typeArg := b.arg(p.Query.EntityType)
+		w, source := graphSourcePrefixed(b, "p"+strconv.Itoa(i)+"_", p.Query, typeArg, "e.id = ANY("+b.arg(p.IDs)+")")
+		with = append(with, w...)
+		branches = append(branches, "SELECT "+strconv.Itoa(i)+", e.id, e.face FROM "+source)
+	}
+	if b.err != nil {
+		return "", nil, b.err
+	}
+	if len(branches) == 0 {
+		return "", nil, nil
+	}
+	return withClause(with) + strings.Join(branches, "\nUNION ALL\n"), b.args, nil
+}
+
 // buildPredicatePartsPrefixed emits the CTE definitions and the WHERE-clause
 // conjuncts shared by [buildMatchingFacesSQL] and [buildGraphQuerySQL] —
 // relation predicates (as EXISTS / NOT EXISTS) and property predicates

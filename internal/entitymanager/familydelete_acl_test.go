@@ -82,12 +82,12 @@ func (a *deniedFaceACL) AuthorizeWrite(ctx context.Context, req acl.WriteRequest
 // against it (see entitymanager.BindAs).
 func (a *deniedFaceACL) Declarative() *acl.Declarative { return a.inner.(*acl.Declarative) }
 
-// PermitsReadFace forwards the read gate of the real policy, so the manager
-// finds the same optional capability it finds on [acl.Declarative].
-func (a *deniedFaceACL) PermitsReadFace(
-	ctx context.Context, entityType, entityID string, face entity.Face,
-) (bool, error) {
-	return a.inner.(*acl.Declarative).PermitsReadFace(ctx, entityType, entityID, face)
+// ReadableFacesByType forwards the read gate of the real policy, so the
+// manager finds the same optional capability it finds on [acl.Declarative].
+func (a *deniedFaceACL) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return a.inner.(*acl.Declarative).ReadableFacesByType(ctx, idsByType)
 }
 
 // newFamilyDeleteFixture seeds POL-1 at the given faces on b's store. wrap,

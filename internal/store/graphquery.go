@@ -1023,6 +1023,36 @@ type GraphQueryer interface {
 	// callers that need ids only. Backends implement this method alone, so
 	// the two answers cannot drift.
 	MatchingFaces(ctx context.Context, q GraphQuery, ids []string) (map[string][]entity.Face, error)
+
+	// MatchingFacesBatch answers several MatchingFaces questions in one
+	// call: answer i is exactly MatchingFaces(probes[i].Query,
+	// probes[i].IDs), and the answers are aligned with probes. Every probe
+	// is validated as MatchingFaces validates it, and an invalid probe
+	// fails the whole call. A SQL backend answers in one statement; the
+	// others loop with [MatchingFacesEach].
+	MatchingFacesBatch(ctx context.Context, probes []FaceProbe) ([]map[string][]entity.Face, error)
+}
+
+// FaceProbe is one question of [GraphQueryer.MatchingFacesBatch]: which
+// stored face rows of IDs satisfy Query.
+type FaceProbe struct {
+	Query GraphQuery
+	IDs   []string
+}
+
+// MatchingFacesEach answers probes with one [FaceMatcher.MatchingFaces] call
+// each. It is [GraphQueryer.MatchingFacesBatch] for a backend that has no
+// cheaper way.
+func MatchingFacesEach(ctx context.Context, fm FaceMatcher, probes []FaceProbe) ([]map[string][]entity.Face, error) {
+	out := make([]map[string][]entity.Face, len(probes))
+	for i, p := range probes {
+		m, err := fm.MatchingFaces(ctx, p.Query, p.IDs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = m
+	}
+	return out, nil
 }
 
 // FaceMatcher is the [GraphQueryer.MatchingFaces] half of the graph queryer,

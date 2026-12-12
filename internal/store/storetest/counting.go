@@ -41,7 +41,7 @@ import (
 // readout (Reset, Cost, Reads, Calls, String). The count moves with
 // store.Store rather than with this type.
 //
-//plimsoll:max-exported-methods=29
+//plimsoll:max-exported-methods=30
 type Counting struct {
 	store.Store
 
@@ -264,6 +264,21 @@ func (c *Counting) MatchingFaces(
 	}
 	c.addRowsOK("MatchingFaces", n, err)
 	return faces, err
+}
+
+func (c *Counting) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	c.hit("MatchingFacesBatch")
+	answers, err := c.Store.MatchingFacesBatch(ctx, probes)
+	n := 0
+	for _, faces := range answers {
+		for _, fs := range faces {
+			n += len(fs)
+		}
+	}
+	c.addRowsOK("MatchingFacesBatch", n, err)
+	return answers, err
 }
 
 // GraphQueryHeaders forwards to the wrapped store's native header query, or

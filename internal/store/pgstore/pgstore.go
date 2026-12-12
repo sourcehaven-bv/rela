@@ -181,8 +181,8 @@ type DBTX interface {
 // +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
 // store.GroupPager capability.
 //
-//plimsoll:max-exported-methods=52
-//plimsoll:max-methods=62
+//plimsoll:max-exported-methods=53
+//plimsoll:max-methods=63
 type Store struct {
 	db           DBTX
 	searchTitles SearchTitles

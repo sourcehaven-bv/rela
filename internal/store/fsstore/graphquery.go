@@ -27,3 +27,11 @@ func (s *FSStore) MatchingFaces(
 ) (map[string][]entity.Face, error) {
 	return graphquerynaive.MatchingFaces(ctx, s, q, ids)
 }
+
+// MatchingFacesBatch answers each probe with MatchingFaces; see
+// [store.GraphQueryer.MatchingFacesBatch].
+func (s *FSStore) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return store.MatchingFacesEach(ctx, s, probes)
+}
