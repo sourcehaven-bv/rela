@@ -47,6 +47,10 @@ type Def struct {
 	// the export response Content-Type. Validated as a well-formed media type at
 	// metamodel load.
 	Produces string
+	// Read lists project paths under templates/ the command may read,
+	// relative to the project directory and canonical (validated at
+	// metamodel load). The command names them through {project}.
+	Read []string
 }
 
 // Registry maps a transform name (as used in `--transform <name>` / the export

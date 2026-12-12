@@ -5,7 +5,9 @@ title: related() without type= on a union-target relation
 kind: enhancement
 priority: low
 effort: m
-status: backlog
+started: "2026-12-12"
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

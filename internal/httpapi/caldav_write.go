@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"reflect"
 	"slices"
 	"strings"
 
@@ -13,6 +14,7 @@ import (
 	"github.com/emersion/go-webdav/caldav"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/caldavalias"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entitypkg "github.com/Sourcehaven-BV/rela/internal/entity"
@@ -333,7 +335,7 @@ func (b *caldavBackend) updateFromTodo(
 	if ambiguous {
 		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
 	}
-	res, err := b.app.entityManager.PatchEntity(ctx, addr, patch)
+	res, err := b.app.gatedPatcher.PatchEntity(ctx, addr, withoutUnchanged(ctx, b.app.reader, addr, patch))
 	if errors.Is(err, entitymanager.ErrEntityNotFound) || errors.Is(err, store.ErrNotFound) {
 		if b.entityIsGone(ctx, m, entityID) || entityIsHidden(ctx, b.app, entityID) {
 			return nil, staleWriteResponse()
@@ -342,7 +344,8 @@ func (b *caldavBackend) updateFromTodo(
 			errors.New("caldav: this to-do is temporarily unreadable; retry later"))
 	}
 	var denied *acl.ForbiddenError
-	if errors.As(err, &denied) {
+	_, fieldDenied := errors.AsType[*affordances.FieldWriteError](err)
+	if errors.As(err, &denied) || fieldDenied {
 		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
 	}
 	if err != nil {
@@ -733,6 +736,50 @@ func (b *caldavBackend) writeAddress(
 	return ref.String(), false, nil
 }
 
+// withoutUnchanged drops from patch the property writes, unsets and body that
+// match the stored row at addr, so the field gate judges only what the client
+// changed. A CalDAV client resends the whole to-do on every update, and its
+// DESCRIPTION round trip may change line endings. Without a readable row the
+// patch is returned whole, and the write answers the miss.
+func withoutUnchanged(ctx context.Context, reader entityReader, addr string, patch entitypkg.Patch) entitypkg.Patch {
+	id, face, err := entitypkg.ParseStateRef(addr)
+	if err != nil {
+		return patch
+	}
+	stored, ok := reader.writePrepRow(ctx, entitypkg.Ref{ID: id, Face: face})
+	if !ok {
+		return patch
+	}
+	props := make(map[string]any, len(patch.Properties))
+	for k, v := range patch.Properties {
+		if cur, has := stored.Properties[k]; !has || !sameCalDAVValue(cur, v) {
+			props[k] = v
+		}
+	}
+	patch.Properties = props
+	patch.MetaUnset = slices.DeleteFunc(slices.Clone(patch.MetaUnset), func(k string) bool {
+		_, has := stored.Properties[k]
+		return !has
+	})
+	if patch.Content != nil && sameCalDAVBody(*patch.Content, stored.Content) {
+		patch.Content = nil
+	}
+	return patch
+}
+
+// sameCalDAVValue reports whether a value parsed from a VTODO equals the
+// stored one, also when the two decode to different Go types.
+func sameCalDAVValue(stored, inbound any) bool {
+	return reflect.DeepEqual(stored, inbound) || fmt.Sprint(stored) == fmt.Sprint(inbound)
+}
+
+// sameCalDAVBody reports whether two bodies differ only in line endings or
+// trailing newlines, which a DESCRIPTION round trip does not preserve.
+func sameCalDAVBody(a, b string) bool {
+	norm := func(s string) string { return strings.TrimRight(strings.ReplaceAll(s, "\r\n", "\n"), "\n") }
+	return norm(a) == norm(b)
+}
+
 // patchEntity applies an on_delete patch to the face entityID resolves to. An
 // entity with no single face to write is refused with 403, like any other
 // permanent refusal (see [caldavWriteError]).
@@ -781,6 +828,9 @@ func caldavWriteError(err error) error {
 	}
 	var denied *acl.ForbiddenError
 	if errors.As(err, &denied) {
+		return webdav.NewHTTPError(http.StatusForbidden, err)
+	}
+	if _, fieldDenied := errors.AsType[*affordances.FieldWriteError](err); fieldDenied {
 		return webdav.NewHTTPError(http.StatusForbidden, err)
 	}
 	if _, overBound := errors.AsType[*entitymanager.CardinalityError](err); overBound {

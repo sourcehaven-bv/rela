@@ -66,6 +66,7 @@ var editable = map[File][]string{
 		"entities.*.default_sort.[].direction",
 		"entities.*.default_sort.[].property",
 		"entities.*.description",
+		"entities.*.notice",
 		"entities.*.display_property",
 		"entities.*.id_caps",
 		"entities.*.id_prefix",
@@ -194,6 +195,7 @@ var editable = map[File][]string{
 		"app.description",
 		"app.language",
 		"app.languages.[]",
+		"app.time_zone",
 		"app.world_switcher",
 
 		"styles.*.*",
@@ -334,6 +336,8 @@ var editable = map[File][]string{
 		"spaces.[].label",
 		"spaces.[].icon",
 		"spaces.[].create.[]",
+		"spaces.[].quick_create.[].type",
+		"spaces.[].quick_create.[].label",
 
 		// A navigation entry, wherever it sits (see navPrefixes).
 		"nav.calendar",
@@ -359,6 +363,7 @@ var editable = map[File][]string{
 		"nav.settings",
 		"nav.sort.[].**",
 		"nav.status.[].**",
+		"nav.weight",
 	},
 }
 

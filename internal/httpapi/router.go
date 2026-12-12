@@ -599,7 +599,8 @@ func isControlRune(r rune) bool {
 }
 
 // stampAuditPrincipal stamps the Principal resolve returns on every request
-// ctx.
+// ctx. A data-entry principal on a Halyard path is stamped as
+// [principal.ToolHalyard].
 //
 // A reserved principal ([principal.IsReserved]) comes from request-controlled
 // input and would be a privilege escalation, so it is refused: 403 on `/api/`,
@@ -623,6 +624,9 @@ func stampAuditPrincipal(next http.Handler, resolve PrincipalResolver) http.Hand
 				return
 			}
 			p = defaultPrincipalResolver(r)
+		}
+		if p.Tool == principal.ToolDataEntry && isHalyardPath(r.URL.Path) {
+			p.Tool = principal.ToolHalyard
 		}
 		ctx := principal.With(r.Context(), p)
 		next.ServeHTTP(w, r.WithContext(ctx))

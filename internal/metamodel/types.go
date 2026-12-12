@@ -396,12 +396,22 @@ type TransitionDef struct {
 	When string `yaml:"when,omitempty"`
 }
 
-// EntityDef defines an entity type in the metamodel
+// EntityDef defines an entity type in the metamodel. Its exported fields
+// mirror the keys of an entity type in schema.yaml, so a new key raises the
+// plimsoll pin by one.
+//
+//plimsoll:max-fields=21
 type EntityDef struct {
-	Label         string                 `yaml:"label"`
-	LabelPlural   string                 `yaml:"label_plural,omitempty"`
-	Description   string                 `yaml:"description,omitempty"` // Documentation explaining intent/usage
-	Plural        string                 `yaml:"plural,omitempty"`      // Used for directory names (e.g., "policies" for "policy")
+	Label       string `yaml:"label"`
+	LabelPlural string `yaml:"label_plural,omitempty"`
+	Description string `yaml:"description,omitempty"` // Documentation explaining intent/usage
+	// Notice is the operator's sentence about every entity of this type,
+	// such as "This type is deprecated; use X instead." Clients show it on
+	// the entity's page and forms, and MCP shows it in the schema. Plain
+	// text on one line, at most [MaxNoticeLen] characters; see
+	// validateNotice. A variant inherits its abstract type's notice.
+	Notice        string                 `yaml:"notice,omitempty"`
+	Plural        string                 `yaml:"plural,omitempty"` // Used for directory names (e.g., "policies" for "policy")
 	Aliases       []string               `yaml:"aliases,omitempty"`
 	IDType        string                 `yaml:"id_type,omitempty"`     // "short" (default), "sequential", or "manual"
 	IDCaps        string                 `yaml:"id_caps,omitempty"`     // "upper" (default) or "lower" - capitalization for short ID suffix
@@ -1386,9 +1396,17 @@ func (c *CopyDef) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 type TransformDef struct {
-	From     string   `yaml:"from"`
-	Command  []string `yaml:"command"`
-	Produces string   `yaml:"produces"`
+	From     string           `yaml:"from"`
+	Command  []string         `yaml:"command"`
+	Produces string           `yaml:"produces"`
+	Sandbox  TransformSandbox `yaml:"sandbox,omitempty"`
+}
+
+// TransformSandbox widens one transform's sandbox. Read lists project paths
+// under templates/ that the command may read through the {project}
+// placeholder; see [CheckTransformReadPath].
+type TransformSandbox struct {
+	Read []string `yaml:"read,omitempty"`
 }
 
 // FileMax returns the effective attachment cap for a file property:
@@ -1441,8 +1459,9 @@ const (
 // ReservedPropertyNames contains property names that cannot be used in metamodel definitions
 // because they conflict with built-in entity fields.
 var ReservedPropertyNames = map[string]bool{
-	"id":   true, // Entity.ID
-	"type": true, // Entity.Type
+	"id":       true, // Entity.ID
+	"type":     true, // Entity.Type
+	"_content": true, // the body, as acl.yaml `fields:` blocks name it (acl.ContentField)
 }
 
 // RelationScope declares what a relation type attaches to under content

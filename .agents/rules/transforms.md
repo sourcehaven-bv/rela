@@ -47,3 +47,10 @@ security-reviewed exec pattern `internal/attachment` uses). Rules for new code:
 - **The transform engine must be built ONCE and shared**, not per request — it
   owns the bounded pool, so a per-request engine gives every request its own
   pool and the concurrency cap bounds nothing.
+- **A transform's own read paths (`sandbox.read`) stay an allowlist under
+  `templates/`.** Whatever a converter can read, every entity writer can embed
+  in an export, so a listed path must never reach data or dot-directories.
+  The paths travel per run (`cmdexec.RunSpec.ReadOnly`), never on the shared
+  runner, and are re-resolved before every run
+  (`transform.ResolveReadPaths`). Do not widen the root to "anywhere in the
+  project" or swap it for a denylist of data directories.

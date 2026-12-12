@@ -1459,6 +1459,8 @@ deps:
       # `rela validate` refuses a validation rule that would not run
       # (BUG-7I1NIQ3), as the server build does.
       - validation
+      # `rela validate` resolves each transform's sandbox.read paths.
+      - transform
 
   # Domain services
   analysis:
@@ -2153,6 +2155,8 @@ deps:
       - secrets
       - fswatch
       - storage
+      # texthazard: the invisible-character check on a type's notice. A leaf.
+      - texthazard
     canUse:
       - rrulego
   worlds:

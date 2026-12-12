@@ -197,3 +197,23 @@ func TestValidateTraversals_InverseChecksPropsOnTheFromType(t *testing.T) {
 		t.Fatalf("expected the list property on ticket to be refused, got %v", err)
 	}
 }
+
+func TestExpandTraversal_InverseUnion(t *testing.T) {
+	meta := inverseMeta(t)
+	spec := compileFor(t, `related(entity, 'fixedBy')`).Traversals()[0]
+	specs, err := ExpandTraversal(meta, "feature", spec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var got []string
+	for _, s := range specs {
+		got = append(got, s.EntityType)
+		hops, err := ResolveTraversal(meta, "feature", s)
+		if err != nil || !hops[0].Incoming || hops[0].Relation != "fixes" {
+			t.Fatalf("%s: hops %+v, err %v; want incoming fixes", s.EntityType, hops, err)
+		}
+	}
+	if strings.Join(got, ",") != "ticket,bug" {
+		t.Fatalf("types = %v, want ticket,bug", got)
+	}
+}

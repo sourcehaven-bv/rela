@@ -247,6 +247,10 @@ var goldenUnsweptRoutes = map[string]string{
 // goldenMethodExemptions are the "METHOD pattern" pairs the corpus does not
 // record although the route answers them, with the reason. A method of "*"
 // exempts every method of the pattern.
+// exemptJobs: a job runs a configured shell command, which the golden
+// project declares none of; live_routes_test.go covers the routes.
+const exemptJobs = "no commands in the golden project; covered by live_routes_test.go"
+
 var goldenMethodExemptions = map[string]string{
 	// The golden project declares no `assign:`, so every request answers the
 	// config 404; assign_handler_test.go covers the endpoint.
@@ -255,6 +259,9 @@ var goldenMethodExemptions = map[string]string{
 	"* /api/git/sync":                        exemptGit,
 	"* /api/v1/_git/status":                  exemptGit,
 	"* /api/v1/_git/sync":                    exemptGit,
+	"* /api/v1/_jobs":                        exemptJobs,
+	"* /api/v1/_jobs/{job}":                  exemptJobs,
+	"* /api/v1/_jobs/{job}/_cancel":          exemptJobs,
 	"* /api/v1/_flows":                       exemptFlows,
 	"* /api/v1/_flows/tasks":                 exemptFlows,
 	"* /api/v1/_flows/runs":                  exemptFlows,
