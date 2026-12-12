@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
@@ -68,12 +69,20 @@ func (r *PolicyResolver) parseBlockKey(roleName, block, key string, faced bool) 
 // entity type. A typo'd field name would otherwise allow the bogus name and
 // closed-world DENY the real one (the inverse of intent), with no
 // startup error — so this fails loudly like a predicate compile error
-// (RR-RTJE / S2).
+// (RR-RTJE / S2). A `fields:` block may also name [acl.ContentField], the
+// body; `visible:` may not, because the body is never field-redacted.
 func (r *PolicyResolver) validateField(roleName string, bk blockKey, block string, idx int, field string) error {
 	def, ok := r.meta.Entities[bk.entityType]
 	if !ok {
 		return fmt.Errorf("roles.%s.%s.%s[%d]: unknown entity type %q",
 			roleName, block, bk.key, idx, bk.entityType)
+	}
+	if field == acl.ContentField {
+		if block == blockFields {
+			return nil
+		}
+		return fmt.Errorf("roles.%s.%s.%s[%d]: %q names the body, which only a fields: block may grant",
+			roleName, block, bk.key, idx, field)
 	}
 	if _, ok := def.Properties[field]; !ok {
 		return fmt.Errorf("roles.%s.%s.%s[%d]: unknown field %q on type %q",

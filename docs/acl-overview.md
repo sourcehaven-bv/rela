@@ -365,7 +365,8 @@ roles:
     read: [ticket]
     update: [ticket@draft, ticket@published]
     fields:
-      ticket@published: [signed_copy]   # on the published face, only this field
+      ticket@published:   # on the published face, only this field
+        - field: signed_copy
 ```
 
 A `signer` may change every field of a draft, and on the published face may
@@ -373,6 +374,38 @@ only attach or remove `signed_copy`. When a role has both a `ticket` block and
 a `ticket@published` block, a published row gets the union of the two. On a
 face that no block of the role names, the role has no block, so the rules
 above apply.
+
+### The body text in a field block
+
+A `fields:` block also covers the body text (the markdown below the
+properties). The block names it `_content`. A role whose block applies to a
+row may change that row's body only when the block lists `_content`. In the
+example above, a `signer` cannot change the text of the published ticket. To
+let it, add the body to the block:
+
+```yaml
+    fields:
+      ticket@published:
+        - field: signed_copy
+        - field: _content
+```
+
+A `when:` on the `_content` grant works as on any other field. A role without
+a `fields:` block may change the body wherever it may update the row, and
+roles combine by union as for properties. The rule applies when a row is
+changed, not when it is created. Sending the body unchanged, as a form save
+does, is not a change. `_content` is accepted only in `fields:` blocks, and no
+schema property may be named `_content`.
+
+A copy that is declared in the schema, such as promoting a draft to the
+published face, still replaces the published body. The copy's own guard and
+the role's `update` grant on the face decide it, not the `fields:` block. So
+the published text changes only through that declared step.
+
+**Upgrading.** Before this rule, a `fields:` block did not cover the body. A
+role with a block could change the body of every row it could update. Such a
+role now gets `field-affordance:read-only:_content` when it changes the body.
+Add `- field: _content` to the block if the role should keep that ability.
 
 The key must name a declared face of a type that declares `faces:`, or the
 policy fails to load. `visible:` and `relations:` blocks accept only a bare

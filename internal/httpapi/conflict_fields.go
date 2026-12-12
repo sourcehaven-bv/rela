@@ -66,7 +66,8 @@ func resolvedProperties(e *entityPkg.Entity, rel *entityPkg.Relation) map[string
 }
 
 // conflictFieldDenial runs the field write check a PATCH runs on the
-// properties a resolution writes (BUG-197XPAU). It returns the first denial
+// properties a resolution writes (BUG-197XPAU), and on its body when the
+// resolved body differs from a side's (TKT-263EZCV). It returns the first denial
 // and the row it was judged on, which the handler answers with the PATCH's
 // 403 and audit row, so a caller cannot decide a field's value by choosing a
 // side.
@@ -100,6 +101,11 @@ func conflictFieldDenial(
 		row.ID, row.Type, row.Face = id.file.ID, id.file.Type, id.file.Face
 		if denial := conflictEntityFieldDenial(ctx, svc, row, set, unset); denial != nil {
 			return row, denial, nil
+		}
+		if e != nil && side.Entity.Content != e.Content {
+			if denial := validateContentWrite(ctx, svc, row); denial != nil {
+				return row, denial, nil
+			}
 		}
 	}
 	return nil, nil, nil

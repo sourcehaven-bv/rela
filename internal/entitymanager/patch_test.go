@@ -445,6 +445,18 @@ type recordingGate struct {
 	// runs after each CheckFieldWrite decision, with the ctx it was asked on.
 	recheck bool
 	onCheck func(ctx context.Context)
+	// contentDenied refuses a body change; contentCalls counts the asks.
+	contentDenied bool
+	contentCalls  int
+}
+
+// CheckContentWrite refuses when g.contentDenied is set.
+func (g *recordingGate) CheckContentWrite(context.Context, *entity.Entity) error {
+	g.contentCalls++
+	if g.contentDenied {
+		return errors.New("body write denied")
+	}
+	return nil
 }
 
 // WriteRecheck returns CheckFieldWrite on e when g.recheck is set.

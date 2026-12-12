@@ -135,6 +135,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 	}
 	app.faceEdges = faceEdgesOf(app)
 	app.entityManager = svc.EntityManager()
+	app.gatedPatcher = entitymanager.FieldGated(svc.EntityManager())
 	app.recreator = entitymanager.Recreator{M: svc.EntityManager()}
 	app.searcher = svc.Searcher()
 	app.visibleSearcher = svc.VisibleSearcher()
@@ -295,7 +296,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 	// Comments handler over the app's current services (mirrors NewApp). The
 	// SERVICE inside stays nil until a test calls SetComments, which is the
 	// "commenting disabled" state the 404 routes depend on.
-	app.comments = newCommentsHandler(app, svc.EntityManager())
+	app.comments = newCommentsHandler(app, app.gatedPatcher)
 
 	// Piles handler over the app's current services (mirrors NewApp). The
 	// service stays nil until a test calls SetPiles.

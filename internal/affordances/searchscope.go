@@ -19,6 +19,9 @@ import (
 // blockVisible is the acl.yaml key of the property-visibility block.
 const blockVisible = "visible"
 
+// blockFields is the acl.yaml key of the property-write block.
+const blockFields = "fields"
+
 // loadCheckIdentity stands in for a principal when the load-time rule lowers
 // a `when:`. Any non-empty id works: the check asks whether the condition has
 // a store form, and a `current_user.id` reference has one for every caller

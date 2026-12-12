@@ -523,6 +523,39 @@ func (svc affordanceService) validateFieldWrite(
 	return checkFieldWrite(svc.meta(), e, svc.fieldVerdicts(ctx, e), setKeys, unsetKeys)
 }
 
+// validateEntityWrite is validateFieldWrite followed by validateContentWrite
+// when content changes e's body: the whole field check of an update.
+func validateEntityWrite(
+	ctx context.Context, svc affordanceService, e *entityPkg.Entity,
+	setKeys map[string]any, unsetKeys []string, content *string,
+) *AffordanceDenialError {
+	if denial := svc.validateFieldWrite(ctx, e, setKeys, unsetKeys); denial != nil {
+		return denial
+	}
+	if e == nil || content == nil || *content == e.Content {
+		return nil
+	}
+	return validateContentWrite(ctx, svc, e)
+}
+
+// validateContentWrite reports the denial of a change to e's body, or nil.
+// The caller asks only when the body changes.
+func validateContentWrite(ctx context.Context, svc affordanceService, e *entityPkg.Entity) *AffordanceDenialError {
+	if e == nil {
+		return nil
+	}
+	return contentWriteDenial(svc.fieldVerdicts(ctx, e))
+}
+
+// contentWriteDenial applies the shared body-write check to verdicts v.
+func contentWriteDenial(v FieldVerdicts) *AffordanceDenialError {
+	d := affordances.CheckContentWrite(affordances.FieldVerdicts(v))
+	if d == nil {
+		return nil
+	}
+	return fieldWriteDenial(d)
+}
+
 // validateCreateFieldWrite is validateFieldWrite for a create of e, judged
 // against createFieldVerdicts.
 func (svc affordanceService) validateCreateFieldWrite(

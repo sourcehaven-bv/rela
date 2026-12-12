@@ -101,16 +101,19 @@ func PrimeFlowRuns(ctx context.Context, r *PolicyResolver, rows []*entity.Entity
 
 // applyFlowEdits removes from writable the properties the flow edit ceiling
 // withholds from the caller on e. Update verdicts of a live row only: a
-// new row carries no run, and a snapshot is not written.
+// new row carries no run, and a snapshot is not written. universe is the
+// declared properties the ceiling governs; writeUniverse is every name the
+// writable dimension judges, the body included, which the ceiling leaves
+// as the roles left it.
 func applyFlowEdits(
-	ctx context.Context, c FlowEditCeiling, req *acl.Request, e *entity.Entity, universe []string,
+	ctx context.Context, c FlowEditCeiling, req *acl.Request, e *entity.Entity, universe, writeUniverse []string,
 	writable *dimension,
 ) {
 	if c == nil || e.ID == "" || !c.Governs(e.Type) {
 		return
 	}
 	if isForVisibility(ctx) {
-		writable.withhold(allRule(universe, ruleFlowEditsNotComputed), universe)
+		writable.withhold(allRule(universe, ruleFlowEditsNotComputed), writeUniverse)
 		return
 	}
 	held := map[string]bool{}
@@ -128,7 +131,7 @@ func applyFlowEdits(
 			"type", e.Type, "id", e.ID, "err", err)
 		withheld = allRule(universe, ruleFlowEditsUnavailable)
 	}
-	writable.withhold(withheld, universe)
+	writable.withhold(withheld, writeUniverse)
 }
 
 // allRule maps every field of universe to rule.

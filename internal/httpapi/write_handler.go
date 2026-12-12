@@ -995,8 +995,9 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	if denial := h.affordances.validateFieldWrite(
-		r.Context(), entity, withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset,
+	if denial := validateEntityWrite(
+		r.Context(), h.affordances, entity,
+		withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset, req.Content,
 	); denial != nil {
 		h.denyAfford(r.Context(), w, r, entity, *denial)
 		return
