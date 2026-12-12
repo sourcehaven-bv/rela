@@ -93,7 +93,7 @@ type LoadError struct {
 }
 
 // HasErrors reports whether any rule failed to execute (Lua failure
-// or script-load failure). Unrelated to whether Violations were
+// or script-load failure) or left a row unread. Unrelated to whether Violations were
 // found — a clean run with violations still has HasErrors() == false.
 func (r Result) HasErrors() bool {
 	return len(r.ScriptErrors) > 0 || len(r.LoadErrors) > 0 || len(r.Unread) > 0

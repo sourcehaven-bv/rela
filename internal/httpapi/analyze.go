@@ -540,13 +540,6 @@ func (svc analyzeService) analyzeValidations(ctx context.Context, meta *metamode
 	return capIssues(section)
 }
 
-// violationIssues turns at most room of a rule's violations into issues, in
-// violation order. Each violator is re-loaded through the GATED reader, in
-// batches of [resolveBatch]: a violator the requester may not read is not
-// served and is dropped, and a served one is redacted before its title is
-// built (TKT-3FL2S6). A violation on a faced row resolves at the face the
-// rule judged, which need not be the one the reader's world serves
-// (BUG-8KDJRFP); a bare id resolves in the reader's world, as GetAddress did.
 // unreadIssues reports the rows rule could not read (TKT-C9CCC13). They came
 // from the gated listing, so the requester may read their headers.
 func unreadIssues(rule metamodel.ValidationRule, unread []validator.UnreadRow) []AnalysisIssue {
@@ -586,6 +579,13 @@ func violationRef(v validator.RuleViolation) (entity.Ref, bool) {
 	return ref, true
 }
 
+// violationIssues turns at most room of a rule's violations into issues, in
+// violation order. Each violator is re-loaded through the GATED reader, in
+// batches of [resolveBatch]: a violator the requester may not read is not
+// served and is dropped, and a served one is redacted before its title is
+// built (TKT-3FL2S6). A violation on a faced row resolves at the face the
+// rule judged, which need not be the one the reader's world serves
+// (BUG-8KDJRFP); a bare id resolves in the reader's world, as GetAddress did.
 func (svc analyzeService) violationIssues(
 	ctx context.Context, meta *metamodel.Metamodel, rule metamodel.ValidationRule,
 	violations []validator.RuleViolation, room int,

@@ -661,8 +661,8 @@ func writeValidationsJSON(
 	switch {
 	case result.HasErrors():
 		status = "error"
-		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules; %d rules did not run",
-			errorCount, warningCount, len(rules), len(result.Errors()))
+		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules%s",
+			errorCount, warningCount, len(rules), notRunSuffix(result))
 	case errorCount > 0:
 		status = "error"
 		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules",

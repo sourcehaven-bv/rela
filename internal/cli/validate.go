@@ -465,9 +465,7 @@ func runValidationsCheck(
 			status = "error"
 		}
 		message := fmt.Sprintf("Found %d errors, %d warnings", errorCount, warningCount)
-		if result.HasErrors() {
-			message += fmt.Sprintf("; %d rules did not run", len(result.Errors()))
-		}
+		message += notRunSuffix(result)
 		_ = checkOut.WriteAnalysisResult(output.AnalysisResult{
 			Status: status, Message: message,
 			Count: errorCount + warningCount, Details: violations, Errors: ruleErrorsJSON(result),
@@ -479,6 +477,19 @@ func runValidationsCheck(
 		renderValidationErrorsTo(checkOut, result)
 	}
 	return errorCount > 0 || result.HasErrors(), scanErr
+}
+
+// notRunSuffix is the summary tail for rule failures and unread rows, counted
+// apart: an unread row is one row, not a rule that did not run.
+func notRunSuffix(result analysis.ValidationResult) string {
+	var out string
+	if n := len(result.ScriptErrors) + len(result.LoadErrors); n > 0 {
+		out += fmt.Sprintf("; %d rules did not run", n)
+	}
+	if n := len(result.Unread); n > 0 {
+		out += fmt.Sprintf("; %d rows not checked", n)
+	}
+	return out
 }
 
 // renderValidationErrorsTo lists the rules that did not run, and the rows a
