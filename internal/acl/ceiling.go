@@ -580,14 +580,14 @@ func sortedScopeNames(m map[string]ScopeGrant) []string {
 // open a role edge past its ceiling. An entry without a `relation_grants:`
 // entry is refused because the source-type grant path re-applies the
 // ceiling, so it would load inert.
-func (p *Policy) validateCeilingRelationWrites() error {
+func validateCeilingRelationWrites(p *Policy) error {
 	check := func(label string, r Restriction) error {
 		for i, relType := range r.RelationWrites {
 			if strings.ContainsAny(relType, "*@") {
 				return fmt.Errorf("%s.relation_writes[%d]: %q: list each relation type by name; "+
 					"there is no wildcard and no face", label, i, relType)
 			}
-			if p.confersRoles(relType) {
+			if confersRoles(p, relType) {
 				return fmt.Errorf("%s.relation_writes[%d]: %q confers a role (role_relations, "+
 					"inherit_roles_through or the membership relation); a client ceiling must not "+
 					"open it", label, i, relType)
@@ -614,7 +614,7 @@ func (p *Policy) validateCeilingRelationWrites() error {
 
 // confersRoles reports whether relType confers a role in any of the three ways
 // the policy allows, whether or not its writes are gated.
-func (p *Policy) confersRoles(relType string) bool {
+func confersRoles(p *Policy, relType string) bool {
 	_, isRoleRelation := p.RoleRelations[relType]
 	return isRoleRelation || relType == p.EffectiveMembershipRelation() ||
 		slices.Contains(p.InheritRolesThrough, relType)

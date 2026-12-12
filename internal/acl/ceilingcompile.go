@@ -1,6 +1,7 @@
 package acl
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 )
@@ -470,6 +471,26 @@ func (c compiledCeiling) permitsWorld(name string) bool {
 // ceiling there is nothing to open.
 func (c compiledCeiling) permitsRelationWrite(relType string) bool {
 	return c.active && slices.Contains(c.relationWrites, relType)
+}
+
+// opensRelation reports whether the ceiling lets an edge of s past the
+// source-type check because it lists s.Type under `relation_writes:`. Only the
+// relation_grants branch can then allow the edge: the source-type branch runs
+// decideFromAttrs, which applies the source-type ceiling again. An unresolved
+// source type never takes the opening.
+func (c compiledCeiling) opensRelation(s RelationSubject) bool {
+	return s.FromType != "" && c.permitsRelationWrite(s.Type)
+}
+
+// explainOpenedRelationDenial explains a denied edge whose relation type the
+// ceiling lists under `relation_writes:`: either the ceiling withholds the
+// relation grant's permission, or no role grants it.
+func (c compiledCeiling) explainOpenedRelationDenial(reason string, s RelationSubject, perm string) string {
+	prefix := fmt.Sprintf("%s; client baseline %q lists %q under relation_writes", reason, c.name, s.Type)
+	if !c.permitsPermission(perm) {
+		return fmt.Sprintf("%s, but it withholds permission %q (relation_grants.%s)", prefix, perm, s.Type)
+	}
+	return fmt.Sprintf("%s, but no role grants permission %q (relation_grants.%s)", prefix, perm, s.Type)
 }
 
 // permitsPermission re-checks a named permission against the ceiling.

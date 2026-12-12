@@ -147,8 +147,10 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	// the ceiling's vocabulary, so `deny_write: ["*"]` denies every relation
 	// write, while `deny_write: [person]` does not deny an edge from a
 	// non-person. That asymmetry is deliberate.
-	if deny := r.relationCeilingDenial(attrs, op, s); deny != nil {
-		return *deny
+	if !r.ceiling.opensRelation(s) {
+		if deny := r.ceilingDenial(attrs, op, s.FromType); deny != nil {
+			return *deny
+		}
 	}
 
 	// `relation_grants:` — an ALTERNATIVE SATISFIER of the source-type verb
@@ -219,23 +221,6 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	return d
 }
 
-// relationCeilingDenial applies the client ceiling to a relation write: the
-// verb on the source type, unless the ceiling opens the relation type.
-func (r *Request) relationCeilingDenial(attrs []RoleAttribution, op Op, s RelationSubject) *Decision {
-	if r.ceilingOpensRelation(s) {
-		return nil
-	}
-	return r.ceilingDenial(attrs, op, s.FromType)
-}
-
-// ceilingOpensRelation reports whether the client ceiling lists s.Type under
-// `relation_writes:`. Only the relation_grants branch can then allow the edge:
-// the source-type branch runs decideFromAttrs, which applies the source-type
-// ceiling again. An unresolved source type never takes the opening.
-func (r *Request) ceilingOpensRelation(s RelationSubject) bool {
-	return s.FromType != "" && r.ceiling.permitsRelationWrite(s.Type)
-}
-
 // canUpdateTail reports whether the principal may update the face a
 // content-scoped edge belongs to. The zero tail is an identity edge or a
 // faceless source, which a relation grant covers without a face check.
@@ -266,22 +251,11 @@ func (r *Request) explainRelationDenial(reason string, s RelationSubject, op Op,
 		return fmt.Sprintf("%s; relation_grants.%s would accept permission %q, but the "+
 			"source entity's type could not be resolved", reason, s.Type, perm)
 	}
-	if r.ceilingOpensRelation(s) {
-		return r.explainOpenedRelationDenial(reason, s, perm)
+	if r.ceiling.opensRelation(s) {
+		return r.ceiling.explainOpenedRelationDenial(reason, s, perm)
 	}
 	return fmt.Sprintf("%s; nor does any role grant permission %q "+
 		"(relation_grants.%s)", reason, perm, s.Type)
-}
-
-// explainOpenedRelationDenial explains a denied edge whose relation type the
-// client ceiling lists under `relation_writes:`: either the ceiling withholds
-// the relation grant's permission, or no role grants it.
-func (r *Request) explainOpenedRelationDenial(reason string, s RelationSubject, perm string) string {
-	prefix := fmt.Sprintf("%s; client baseline %q lists %q under relation_writes", reason, r.ceiling.name, s.Type)
-	if !r.ceiling.permitsPermission(perm) {
-		return fmt.Sprintf("%s, but it withholds permission %q (relation_grants.%s)", prefix, perm, s.Type)
-	}
-	return fmt.Sprintf("%s, but no role grants permission %q (relation_grants.%s)", prefix, perm, s.Type)
 }
 
 // decideFromAttrs returns an allow Decision when any role in `attrs`

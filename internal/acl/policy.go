@@ -1388,7 +1388,7 @@ func (p *Policy) Validate() error {
 	if err := p.validateRelationWriteGrants(); err != nil {
 		return err
 	}
-	if err := p.validateCeilingRelationWrites(); err != nil {
+	if err := validateCeilingRelationWrites(p); err != nil {
 		return err
 	}
 
