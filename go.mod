@@ -2,7 +2,7 @@ module github.com/Sourcehaven-BV/rela
 
 go 1.26.10
 
-toolchain go1.26.11
+toolchain go1.26.12
 
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
