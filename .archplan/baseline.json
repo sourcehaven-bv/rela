@@ -3403,7 +3403,7 @@
       "largest_tangle": 14,
       "cycle_edges": 67,
       "upward_edges": 0,
-      "propagation_cost": 9.6
+      "propagation_cost": 11.2
     },
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
@@ -3933,6 +3933,17 @@
           "propagation_cost": [
             9.4,
             9.6
+          ]
+        }
+      },
+      {
+        "at": "2026-12-12T07:00:00Z",
+        "change": "loosen",
+        "reason": "TKT-K1ZZX93: the web UI, the desktop app and rela-deck move to their own repository, which removes their components. Propagation cost is a share of component pairs, so it rises while no new dependency is added: cmdServer still reaches the same packages. Other metrics unchanged.",
+        "metrics": {
+          "propagation_cost": [
+            9.6,
+            11.2
           ]
         }
       }
