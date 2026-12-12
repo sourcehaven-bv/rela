@@ -271,8 +271,8 @@ func RedactHeader(ctx context.Context, red FieldRedactor, h store.EntityHeader) 
 	return out
 }
 
-// headerProbe is the entity a redactor sees for a header. It carries the face:
-// a `when:` that cannot be answered on a named face must see that it is one.
+// headerProbe is the entity a redactor sees for a header. It carries the face,
+// so grants keyed to a face (`type@face`) apply to the row.
 func headerProbe(h store.EntityHeader) *entity.Entity {
 	return &entity.Entity{ID: h.ID, Type: h.Type, Face: h.Face, Properties: h.Properties}
 }

@@ -353,7 +353,6 @@ func (e *Engine) matchesCondition(ctx context.Context, t *trigger, ent *entity.E
 			return false, fmt.Errorf("`when` %q: related(...) has no store to answer it", src)
 		}
 		if ent.Face != "" {
-			// Refused on a named face, failing closed; TKT-1TVR82B lifts it.
 			return false, fmt.Errorf("`when` %q: related(...) cannot be answered on face %q", src, ent.Face)
 		}
 		bound, err := e.traversals.Bind(ctx, ent.Type, []string{ent.ID}, prog)

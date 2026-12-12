@@ -2084,7 +2084,8 @@ same bit and earns the same warning.
 A list page or search answers each traversal once for all its rows, not once
 per row.
 
-A row on a named face gets the same answer as its id. A traversal follows
+A grant's `when:` answers a row on a named face with its id's answer. A
+transition's `when:` still refuses such a row. A traversal follows
 identity-scoped relations only, and those edges belong to the whole entity,
 so every face of it gets the same verdict. The properties the condition
 compares on the related entities are read at every face of those entities,

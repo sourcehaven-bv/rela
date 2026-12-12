@@ -60,8 +60,9 @@ type traversalMemoKey struct{}
 // on its type, with one store query per distinct traversal and type, and
 // returns a ctx carrying the answers. [PolicyResolver.FieldVerdicts] and
 // RelationVerdicts on that ctx then read them instead of querying per row.
-// Every face of an id shares one answer (see traversalFor). A row that was not primed is answered live, so priming
-// is an optimization and never a correctness condition.
+// Every face of an id shares one answer (see traversalFor). A row that was
+// not primed is answered live, so priming is an optimization and never a
+// correctness condition.
 //
 // Priming again on the returned ctx adds to the same memo, so a caller that
 // works in chunks primes each chunk. Rows the memo already holds are skipped.
@@ -78,19 +79,17 @@ func (r *PolicyResolver) PrimeTraversals(ctx context.Context, rows []*entity.Ent
 		ctx = context.WithValue(ctx, traversalMemoKey{}, memo)
 	}
 	idsByType := map[string][]string{}
-	seen := map[string]map[string]bool{}
+	seen := map[[2]string]bool{}
 	memo.mu.Lock()
 	for _, e := range rows {
 		if e == nil || e.ID == "" || len(r.traversalProgs[e.Type]) == 0 {
 			continue
 		}
-		if _, done := memo.rows[e.Type][e.ID]; done || seen[e.Type][e.ID] {
+		key := [2]string{e.Type, e.ID}
+		if _, done := memo.rows[e.Type][e.ID]; done || seen[key] {
 			continue
 		}
-		if seen[e.Type] == nil {
-			seen[e.Type] = map[string]bool{}
-		}
-		seen[e.Type][e.ID] = true
+		seen[key] = true
 		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
 	}
 	memo.mu.Unlock()

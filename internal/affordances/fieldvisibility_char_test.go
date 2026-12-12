@@ -282,8 +282,9 @@ func TestFieldVerdicts_VisibleCharacterization(t *testing.T) {
 // only. P-2's owner role is inherited through PRJ-1, and P-2 belongs to
 // PRJ-1, so secret's related() condition holds on both of its faces: a named
 // face gets its id's answer (TKT-IASYDD4). P-1 belongs to nothing, so secret
-// stays hidden there. pia also owns P-1, and her pubreader role reads published pages
-// without a block, so P-1's published face shows every field to her.
+// stays hidden there. pia also owns P-1, and her pubreader role reads
+// published pages without a block, so P-1's published face shows every field
+// to her.
 func TestFieldVerdicts_FacedCharacterization(t *testing.T) {
 	t.Parallel()
 	w := newFieldWorld(t, fieldWorldPolicy)
