@@ -60,6 +60,9 @@ func (w schemaJSONWriter) writeEntityDetail(name string, def *metamodel.EntityDe
 		"id_patterns": def.GetIDPrefixes(),
 		"properties":  def.Properties,
 	}
+	if def.Notice != "" {
+		data["notice"] = def.Notice
+	}
 	if rdfType := def.RDFType; rdfType != "" {
 		data["rdf_type"] = rdfType
 	}

@@ -1,6 +1,12 @@
 {
   "version": 1,
   "findings": {
+    "concepts.data_clump-6d5b8a49d306": {
+      "state": "accepted",
+      "reason": "Design: apiwire's EntityType mirrors metamodel.EntityDef on purpose, as the rule against leaking storage types asks. TKT-STH1MTV's notice field brought the shared set to ten.",
+      "at": "2026-12-12T11:45:00Z",
+      "title": "The fields description, extends, faces, id_prefix, id_prefixes, … and properties appear together in 2 types across 2 components."
+    },
     "concepts.missing_operation-d60f02f07da6": {
       "state": "accepted",
       "reason": "By design: one reader per backend for the same store contract (Go walk, PostgreSQL SQL, SQLite SQL). The shared plan and aggregation already live in store (PlanElementRange, RangeSumFromAggregates); a single store operation cannot run backend SQL.",
@@ -3403,7 +3409,7 @@
       "largest_tangle": 14,
       "cycle_edges": 67,
       "upward_edges": 0,
-      "propagation_cost": 9.6
+      "propagation_cost": 9.7
     },
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
@@ -3933,6 +3939,17 @@
           "propagation_cost": [
             9.4,
             9.6
+          ]
+        }
+      },
+      {
+        "at": "2026-12-12T11:30:00Z",
+        "change": "loosen",
+        "reason": "TKT-STH1MTV: metamodel imports the leaf texthazard to check an entity type's notice at schema load, so every component that reaches metamodel reaches texthazard. The edge is intended. Only propagation_cost changes; the traced weights keep their values.",
+        "metrics": {
+          "propagation_cost": [
+            9.6,
+            9.7
           ]
         }
       }

@@ -546,3 +546,22 @@ func TestConfigure_PrepareRefusesBrokenHook(t *testing.T) {
 	require.NoError(t, err)
 	require.NotNil(t, cand)
 }
+
+// TestConfigure_NoticeChecked pins that a Configure edit of an entity type's
+// notice goes through the schema load, so its length and character checks
+// apply to the editable key too.
+func TestConfigure_NoticeChecked(t *testing.T) {
+	srv, _ := configServer(t)
+	host := configureHost{s: srv}
+	withNotice := func(n string) []byte {
+		return []byte(strings.Replace(cfgSchema, "    label: Task\n", "    label: Task\n    notice: \""+n+"\"\n", 1))
+	}
+
+	_, err := host.Validate(withNotice("Tasks are deprecated."), []byte(cfgDataEntry), nil)
+	require.NoError(t, err)
+
+	_, err = host.Validate(withNotice(`use \u202Eevil`), []byte(cfgDataEntry), nil)
+	var verr *configedit.ValidationError
+	require.ErrorAs(t, err, &verr)
+	require.Contains(t, verr.Problems[0], "notice contains the invisible or control character U+202E")
+}

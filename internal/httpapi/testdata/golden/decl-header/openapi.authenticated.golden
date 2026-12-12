@@ -8400,6 +8400,9 @@ body:
           "label_plural": {
             "type": "string"
           },
+          "notice": {
+            "type": "string"
+          },
           "plural": {
             "type": "string"
           },

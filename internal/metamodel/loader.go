@@ -8,10 +8,12 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/texthazard"
 )
 
 // validTopLevelKeys are the recognized top-level keys in a metamodel YAML file.
@@ -455,9 +457,35 @@ func validateEntitySemantics(m *Metamodel) []string {
 		errs = append(errs, validateDefaultSort(name, def)...)
 
 		errs = append(errs, validateDisplayProperty(name, def)...)
+
+		errs = append(errs, validateNotice(name, def)...)
 	}
 
 	return append(errs, validateUniquePlurals(m)...)
+}
+
+// MaxNoticeLen is the longest [EntityDef.Notice], in characters. A notice is
+// one sentence or two in a banner, not a text.
+const MaxNoticeLen = 500
+
+// validateNotice refuses a notice that is padded, too long or holds a display
+// hazard (see [texthazard.Find]), such as a line break or a bidi control,
+// which could hide or reorder the text every reader of the type sees.
+// expandVariants runs it on abstract types too, whose notice is served even
+// when every variant replaces it.
+func validateNotice(name string, def EntityDef) []string {
+	switch {
+	case def.Notice == "":
+		return nil
+	case strings.TrimSpace(def.Notice) != def.Notice:
+		return []string{def.describe(name) + ": notice has leading or trailing spaces"}
+	case utf8.RuneCountInString(def.Notice) > MaxNoticeLen:
+		return []string{fmt.Sprintf("%s: notice is longer than %d characters", def.describe(name), MaxNoticeLen)}
+	}
+	if r, bad := texthazard.Find(def.Notice); bad {
+		return []string{fmt.Sprintf("%s: notice contains the invisible or control character %U", def.describe(name), r)}
+	}
+	return nil
 }
 
 // validatePluralSegment rejects a plural that cannot serve as one

@@ -487,6 +487,7 @@ func expandVariants(m *Metamodel) []string {
 			errs = append(errs, def.describe(name)+
 				": an abstract type stores no entities, so it cannot have aliases")
 		}
+		errs = append(errs, validateNotice(name, def)...)
 		abstracts[name] = AbstractType{Name: name, Def: def}
 	}
 	// A concrete type's alias or plural equal to an abstract name would make
