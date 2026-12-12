@@ -225,6 +225,7 @@ func newCLIBundles(svc *appbuild.Services) (*cliBundles, error) {
 		LuaCache:    svc.ScriptEngine().LuaCache(),
 		FS:          svc.FS(),
 		Paths:       svc.Paths(),
+		EntityRows:  appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()),
 	})
 	if err != nil { // coverage-ignore: defensive: analysis.New only fails on nil deps; newCLIBundles always passes a
 		// valid appbuild.Services

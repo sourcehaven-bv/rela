@@ -61,6 +61,7 @@ var validValidationRuleKeys = map[string]bool{
 	"description":    true,
 	"entity_type":    true,
 	"faces":          true,
+	"per":            true,
 	"when":           true,
 	"then":           true,
 	"when_condition": true,
@@ -342,6 +343,7 @@ func validate(m *Metamodel) error {
 	validationErrors = append(validationErrors, validateDeclOrder(m)...)
 	validationErrors = append(validationErrors, validateQueryScopes(m)...)
 	validationErrors = append(validationErrors, validateValidationFaces(m)...)
+	validationErrors = append(validationErrors, validateValidationPer(m)...)
 	validationErrors = append(validationErrors, validateValidationRelations(m)...)
 	validationErrors = append(validationErrors, validateValidationEnforce(m)...)
 	validationErrors = append(validationErrors, validateExternalRefs(m)...)
@@ -2157,6 +2159,37 @@ func validateValidationFaces(m *Metamodel) []string {
 					"validation %q: `faces: [%s]` names a face no entity type declares — "+
 						"the rule would match nothing and pass forever", rule.Name, face))
 			}
+		}
+	}
+	return errs
+}
+
+// validateValidationPer checks the `per:` key of every validation rule
+// (BUG-8KDJRFP). `per: entity` picks the row to judge by the default world,
+// so it cannot also take a `faces:` scope, which picks rows by name, nor
+// `enforce: write`, whose write path judges the row being written.
+func validateValidationPer(m *Metamodel) []string {
+	var errs []string
+	for _, rule := range m.Validations {
+		switch rule.Per {
+		case "", PerFace:
+			continue
+		case PerEntity:
+		default:
+			errs = append(errs, fmt.Sprintf(
+				"validation %q: `per: %s` is not supported (valid: %s, %s)",
+				rule.Name, rule.Per, PerFace, PerEntity))
+			continue
+		}
+		if len(rule.Faces) > 0 {
+			errs = append(errs, fmt.Sprintf(
+				"validation %q: `per: entity` cannot be combined with `faces:`: "+
+					"per: entity judges the face the default world serves", rule.Name))
+		}
+		if rule.Enforce != "" {
+			errs = append(errs, fmt.Sprintf(
+				"validation %q: `per: entity` cannot be combined with `enforce:`: "+
+					"a write-enforced rule judges the row being written", rule.Name))
 		}
 	}
 	return errs

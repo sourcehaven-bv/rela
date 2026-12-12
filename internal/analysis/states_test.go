@@ -155,7 +155,7 @@ func TestCheckStates_ToleratedDiskShapes(t *testing.T) {
 		"ticket": {Label: "Ticket"},
 	}}
 	tr := tracertest.Must(st, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{Store: st, Meta: meta, Tracer: tr,
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows, Store: st, Meta: meta, Tracer: tr,
 		LuaReadDeps: lua.ReadDeps{VisibleReader: visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope())), Tracer: tr, Meta: meta, World: store.TrivialScope()}})
 	if err != nil {
 		t.Fatal(err)
