@@ -40,7 +40,7 @@ func TestEngine_Run_Identity(t *testing.T) {
 	reg := Registry{
 		"cat": {From: FormatMarkdown, Command: []string{"cat"}, Produces: "text/plain"},
 	}
-	res, err := NewEngine().Run(context.Background(), reg, "cat", RendererFunc(func(context.Context) ([]byte, error) {
+	res, err := NewEngine().Run(context.Background(), "", reg, "cat", RendererFunc(func(context.Context) ([]byte, error) {
 		return []byte("# Hi\n"), nil
 	}))
 	if err != nil {
@@ -62,7 +62,7 @@ func TestEngine_Run_InOutFiles(t *testing.T) {
 	reg := Registry{
 		"cp": {From: FormatMarkdown, Command: []string{"cp", "{in}", "{out}"}, Produces: "application/octet-stream"},
 	}
-	res, err := NewEngine().Run(context.Background(), reg, "cp", RendererFunc(func(context.Context) ([]byte, error) {
+	res, err := NewEngine().Run(context.Background(), "", reg, "cp", RendererFunc(func(context.Context) ([]byte, error) {
 		return []byte("payload"), nil
 	}))
 	if err != nil {
@@ -74,7 +74,7 @@ func TestEngine_Run_InOutFiles(t *testing.T) {
 }
 
 func TestEngine_Run_UnknownTransform(t *testing.T) {
-	_, err := NewEngine().Run(context.Background(), Registry{}, "nope", RendererFunc(func(context.Context) ([]byte, error) {
+	_, err := NewEngine().Run(context.Background(), "", Registry{}, "nope", RendererFunc(func(context.Context) ([]byte, error) {
 		return nil, nil
 	}))
 	var unk UnknownTransformError
@@ -92,7 +92,7 @@ func TestEngine_Run_RenderError(t *testing.T) {
 		"cat": {From: FormatMarkdown, Command: []string{"cat"}, Produces: "text/plain"},
 	}
 	boom := errors.New("boom")
-	_, err := NewEngine().Run(context.Background(), reg, "cat", RendererFunc(func(context.Context) ([]byte, error) {
+	_, err := NewEngine().Run(context.Background(), "", reg, "cat", RendererFunc(func(context.Context) ([]byte, error) {
 		return nil, boom
 	}))
 	if !errors.Is(err, boom) {

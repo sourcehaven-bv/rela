@@ -157,3 +157,122 @@ transforms:
 		t.Errorf("From = %q, want canonicalized to %q", got, transformFormatMarkdown)
 	}
 }
+
+func TestCheckTransformReadPath(t *testing.T) {
+	tests := []struct {
+		in, want string
+		wantErr  bool
+	}{
+		{in: "templates/pdf/", want: "templates/pdf"},
+		{in: "templates/pdf/header.tex", want: "templates/pdf/header.tex"},
+		{in: "templates", wantErr: true},
+		{in: "templates/", wantErr: true},
+		{in: "", wantErr: true},
+		{in: ".", wantErr: true},
+		{in: "/etc/passwd", wantErr: true},
+		{in: "/templates/pdf", wantErr: true},
+		{in: "../templates/pdf", wantErr: true},
+		{in: "templates/../entities", wantErr: true},
+		{in: "templates/./pdf", wantErr: true},
+		{in: "templates//pdf", wantErr: true},
+		{in: "templates/.git", wantErr: true},
+		{in: "templates/pdf/.env", wantErr: true},
+		{in: ".rela/secrets.yaml", wantErr: true},
+		{in: "entities", wantErr: true},
+		{in: "entities/task/TASK-1.md", wantErr: true},
+		{in: "Templates/pdf", wantErr: true},
+		{in: `templates\pdf`, wantErr: true},
+		{in: "templates/pdf\x00", wantErr: true},
+	}
+	for _, tc := range tests {
+		t.Run(tc.in, func(t *testing.T) {
+			got, err := CheckTransformReadPath(tc.in)
+			if (err != nil) != tc.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tc.wantErr)
+			}
+			if got != tc.want {
+				t.Errorf("got %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestParse_TransformSandbox(t *testing.T) {
+	tests := []struct {
+		name, transforms, wantErrHas string
+	}{
+		{
+			name: "read path and placeholder",
+			transforms: `
+transforms:
+  pdf:
+    sandbox: {read: [templates/pdf/]}
+    command: [pandoc, "--lua-filter={project}/templates/pdf/f.lua", -o, "{out}", "{in}"]
+    produces: application/pdf
+`,
+		},
+		{
+			name: "placeholder without read paths",
+			transforms: `
+transforms:
+  pdf:
+    command: [pandoc, -H, "{project}/templates/pdf/h.tex"]
+    produces: application/pdf
+`,
+			wantErrHas: "sandbox.read lists no path",
+		},
+		{
+			name: "placeholder in command[0]",
+			transforms: `
+transforms:
+  pdf:
+    sandbox: {read: [templates/bin]}
+    command: ["{project}/templates/bin/convert"]
+    produces: application/pdf
+`,
+			wantErrHas: "command[0] may not use",
+		},
+		{
+			name: "invalid read path reported once",
+			transforms: `
+transforms:
+  pdf:
+    sandbox: {read: [../x]}
+    command: [pandoc, "{project}/templates/x"]
+    produces: application/pdf
+`,
+			wantErrHas: `sandbox.read "../x"`,
+		},
+		{
+			name: "read path outside templates",
+			transforms: `
+transforms:
+  pdf:
+    sandbox: {read: [.rela/secrets.yaml]}
+    command: [pandoc]
+    produces: application/pdf
+`,
+			wantErrHas: `sandbox.read ".rela/secrets.yaml"`,
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			m, err := Parse([]byte(transformsBaseEntities + tc.transforms))
+			if tc.wantErrHas == "" {
+				if err != nil {
+					t.Fatalf("unexpected error: %v", err)
+				}
+				if got := m.Transforms["pdf"].Sandbox.Read; len(got) != 1 || got[0] != "templates/pdf" {
+					t.Errorf("read = %v, want canonical [templates/pdf]", got)
+				}
+				return
+			}
+			if err == nil || !strings.Contains(err.Error(), tc.wantErrHas) {
+				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErrHas)
+			}
+			if strings.HasPrefix(tc.wantErrHas, `sandbox.read "`) && strings.Contains(err.Error(), "lists no path") {
+				t.Errorf("an invalid entry also reported a missing list: %v", err)
+			}
+		})
+	}
+}

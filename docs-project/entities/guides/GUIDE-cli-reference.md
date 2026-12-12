@@ -2653,6 +2653,9 @@ It also checks `connections.yaml` when the project has one. An invalid
 `connections.yaml` stops every rela command and server from starting, so
 `rela validate` reports it first.
 
+It also resolves each transform's `sandbox.read` paths on disk, as an export
+would before every run (see [transforms.md](transforms.md#reading-project-files)).
+
 **Examples:**
 
 ```bash

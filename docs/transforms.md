@@ -36,9 +36,63 @@ Fields:
 - **`produces`** (required) — the output content-type, echoed into the download
   response. Validated as a well-formed media type at load.
 - **`from`** (optional) — the input format; defaults to (and must be) `markdown`.
+- **`sandbox.read`** (optional) — project files the command may read, such as a
+  LaTeX header or a pandoc template. See
+  [Reading project files](#reading-project-files).
+
+The command runs in its own temporary directory, not in the project directory.
+On Linux this was always so. On macOS a command used to run in rela's working
+directory, often the project; a relative path to a project file there now
+fails. Use `sandbox.read` and `{project}` instead.
 
 Registering `docx` above makes a "Word" export appear on every entity view and list
 view automatically — no per-view wiring.
+
+### Reading project files
+
+On Linux a transform runs in a sandbox that cannot read the project directory. To give
+it a LaTeX header, a pandoc template, a Lua filter, a reference document or a
+logo, list the paths under `sandbox.read` and name them through `{project}`:
+
+```yaml
+transforms:
+  pdf:
+    sandbox:
+      read: [templates/pdf/]
+    command: [pandoc, -H, "{project}/templates/pdf/header.tex",
+              "--lua-filter={project}/templates/pdf/filter.lua",
+              -o, "{out}", "{in}"]
+    produces: application/pdf
+```
+
+- `{project}` is replaced by the project directory. It may appear inside an
+  argument, but not in `command[0]`: the command must be an installed binary.
+- Each path is relative to the project directory and must lie under
+  `templates/`. It may not contain `..` or a name that starts with `.`.
+  A path may be a file or a directory.
+- When commands run confined (Linux or macOS), the listed paths are read-only:
+  a command that writes to one fails.
+- rela checks each path again before every run. The run fails when a path is
+  missing, passes through a symlink, holds a file or directory whose name
+  starts with `.`, lies in or holds a nested project (`schema.yaml`), or when
+  the listed paths together hold more than 4096 entries.
+- `rela validate` reports the same problems.
+- The files must be on disk. A packaged SQLite project that keeps its
+  `templates/` only in the database cannot list them yet.
+
+Everything under a listed path is readable by anyone who can write an entity
+body that gets exported (see [The threat](#the-threat)). List only
+configuration, never data. A unix socket under a listed path can be connected
+to on Linux.
+
+On macOS the sandbox does not confine reads, so a command can read the whole
+project whether or not a path is listed. There `sandbox.read` only provides
+`{project}`; writes to the project are still blocked. When the operator runs
+commands unconfined, nothing is confined: the command can read and write the
+whole project, and `sandbox.read` only provides `{project}`. In both cases, pass `{project}` only as
+a direct file argument, never as a search path (pandoc `--resource-path`,
+`TEXINPUTS`): from a search path inside the project, an entity body can reach
+any project file by a relative path such as `../../.rela/secrets.yaml`.
 
 ### The tool must be installed
 
@@ -294,7 +348,7 @@ Commands run **confined**, and this is enforced in one shared place
 |---|---|
 | No network | Linux: bubblewrap (`--unshare-all`). macOS: `sandbox-exec` (`deny network*`) |
 | Writes | only the run's own temp dir |
-| Reads (**Linux only**) | the binary and library directories, plus the paths the operator lists for the command's purpose (`RELA_SANDBOX_TRANSFORM_READ_PATHS`, `RELA_SANDBOX_SCAN_READ_PATHS` or `RELA_SANDBOX_CHECK_READ_PATHS`) — nothing else is present, including the project directory, `/home` and `/root`. On macOS the same lists only select which unix sockets a command may connect to |
+| Reads (**Linux only**) | the binary and library directories, a transform's own `sandbox.read` paths, plus the paths the operator lists for the command's purpose (`RELA_SANDBOX_TRANSFORM_READ_PATHS`, `RELA_SANDBOX_SCAN_READ_PATHS` or `RELA_SANDBOX_CHECK_READ_PATHS`) — nothing else is present, including the project directory, `/home` and `/root`. On macOS the same lists only select which unix sockets a command may connect to |
 | Memory / processes / file size / CPU | `RLIMIT_AS` / `NPROC` / `FSIZE` / `CPU` (Linux) |
 | No orphaned helpers | the whole process group is killed at the deadline |
 | Concurrency | a bounded pool caps simultaneous conversions |

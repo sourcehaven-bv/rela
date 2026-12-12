@@ -15,6 +15,7 @@ func RegistryFromMetamodel(m *metamodel.Metamodel) Registry {
 			From:     def.From,
 			Command:  def.Command,
 			Produces: def.Produces,
+			Read:     def.Sandbox.Read,
 		}
 	}
 	return reg
