@@ -659,16 +659,22 @@ func writeValidationsJSON(
 ) error {
 	status := "success"
 	message := fmt.Sprintf("All %d validation rules passed", len(rules))
-	if errorCount > 0 || result.HasErrors() {
+	switch {
+	case result.HasErrors():
+		status = "error"
+		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules; %d rules did not run",
+			errorCount, warningCount, len(rules), len(result.Errors()))
+	case errorCount > 0:
 		status = "error"
 		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules",
 			errorCount, warningCount, len(rules))
-	} else if warningCount > 0 {
+	case warningCount > 0:
 		status = "warning"
 		message = fmt.Sprintf("Found %d warnings across %d rules", warningCount, len(rules))
 	}
 	if jsonErr := out.WriteAnalysisResult(output.AnalysisResult{
 		Status: status, Message: message, Count: errorCount + warningCount, Details: result.Violations,
+		Errors: ruleErrorsJSON(result),
 	}); jsonErr != nil {
 		return jsonErr
 	}
@@ -676,6 +682,15 @@ func writeValidationsJSON(
 		return errors.NewExitError(1)
 	}
 	return nil
+}
+
+// ruleErrorsJSON is result's rule errors for [output.AnalysisResult.Errors],
+// nil when there are none so the key is left out.
+func ruleErrorsJSON(result analysis.ValidationResult) any {
+	if !result.HasErrors() {
+		return nil
+	}
+	return result.Errors()
 }
 
 func writeValidationsText(

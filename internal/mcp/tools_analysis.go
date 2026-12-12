@@ -20,6 +20,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/schema"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/tracer"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 )
 
 // Values of the analyze tool's check argument.
@@ -434,13 +435,18 @@ func (s *Server) handleAnalyzeValidations(
 		Violations []ruleViolation `json:"violations"`
 	}
 
-	validator := snap.deps.Validator
+	checker := snap.deps.Validator
 	var results []ruleResult
+	var ruleErrors []validator.RuleError
 	for _, rule := range rules {
-		full, err := validator.CheckRuleFull(ctx, rule)
+		full, err := checker.CheckRuleFull(ctx, rule)
 		if err != nil {
+			s.logger.WarnContext(ctx, "mcp: validation rule not checked", "rule", rule.Name, "error", err)
+			ruleErrors = append(ruleErrors, validator.RuleError{
+				Rule: rule.Name, Kind: validator.ErrorKindNotChecked, Message: "the rule's entities could not be read"})
 			continue
 		}
+		ruleErrors = append(ruleErrors, full.Errors(rule.Name)...)
 		if len(full.Violations) == 0 {
 			continue
 		}
@@ -458,7 +464,7 @@ func (s *Server) handleAnalyzeValidations(
 		})
 	}
 
-	if len(results) == 0 {
+	if len(results) == 0 && len(ruleErrors) == 0 {
 		return textResult(
 			fmt.Sprintf("All %d validation rules passed", len(rules))), nil
 	}
@@ -467,7 +473,24 @@ func (s *Server) handleAnalyzeValidations(
 	for _, r := range results {
 		count += len(r.Violations)
 	}
-	return findingsResult(checkValidations, count, results), nil
+	return validationsResult(count, results, ruleErrors), nil
+}
+
+// validationsResult is [findingsResult] plus the rules that did not run.
+func validationsResult(count int, results any, ruleErrors []validator.RuleError) *mcpgo.CallToolResult {
+	if len(ruleErrors) == 0 {
+		return findingsResult(checkValidations, count, results)
+	}
+	text, err := marshalJSON(struct {
+		Check   string                `json:"check"`
+		Count   int                   `json:"count"`
+		Results any                   `json:"results"`
+		Errors  []validator.RuleError `json:"errors"`
+	}{checkValidations, count, results, ruleErrors})
+	if err != nil { // coverage-ignore: defensive: string/int DTOs; json.Marshal cannot fail.
+		return errorResult(err.Error())
+	}
+	return textResult(text)
 }
 
 func (s *Server) handleAnalyzeSchema(

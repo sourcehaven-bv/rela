@@ -183,6 +183,16 @@ func MatchAll(
 	return true, nil
 }
 
+// CheckClause returns the error [Match] gives f on every non-empty value of
+// a property declared as propDef: a rows property, or an operator its type
+// does not support. Nil when f can match.
+func CheckClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
+	if propDef.Type == metamodel.PropertyTypeRows {
+		return fmt.Errorf("%w: %q is a rows property", ErrRowsNotFilterable, f.Property)
+	}
+	return validateOperatorForType(f.Operator, propDef, m)
+}
+
 // validateOperatorForType checks if an operator is valid for a property type
 func validateOperatorForType(op Operator, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
 	propType := propDef.Type

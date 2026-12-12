@@ -272,6 +272,24 @@ worlds:
 			}
 		}
 	})
+
+	t.Run("a validation rule on an undeclared property fails the boot", func(t *testing.T) {
+		bad := good + `validations:
+  - name: needs-parent
+    entity_type: doc
+    description: Docs need a parent
+    then: ["count_relations(entity, 'parent')>=1"]
+`
+		_, err := newBaseOver(t, bad)
+		if err == nil {
+			t.Fatal("NewSharedBase must reject a validation rule that would report every entity")
+		}
+		for _, want := range []string{`validation "needs-parent"`, "unknown property"} {
+			if !strings.Contains(err.Error(), want) {
+				t.Errorf("error must name %q, got: %v", want, err)
+			}
+		}
+	})
 }
 
 // TestCloseAssembly_LeavesStoreAndSearcherUsable is the property the MCP

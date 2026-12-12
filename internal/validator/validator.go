@@ -80,6 +80,37 @@ type LoadError struct {
 	Message  string
 }
 
+// Kinds of [RuleError], the same as the validation package reports.
+const (
+	ErrorKindLoad       = validation.ErrorKindLoad
+	ErrorKindScript     = validation.ErrorKindScript
+	ErrorKindNotChecked = validation.ErrorKindNotChecked
+)
+
+// RuleError is [validation.RuleError].
+type RuleError = validation.RuleError
+
+// Errors lists r's load and script errors as [RuleError] values of rule, load
+// errors first. Script is left nil: callers of this package send the errors
+// to clients that do not get the Lua envelope.
+func (r RuleResult) Errors(rule string) []RuleError {
+	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
+	for _, le := range r.LoadErrors {
+		out = append(out, RuleError{Rule: rule, Kind: ErrorKindLoad, Message: le.Message})
+	}
+	for _, se := range r.ScriptErrors {
+		out = append(out, RuleError{
+			Rule: rule, Kind: ErrorKindScript, EntityID: se.EntityID, Message: validation.ScriptErrorMessage(se),
+		})
+	}
+	return out
+}
+
+// CheckRules is [validation.CheckRules]: one message per validation rule
+// that must stop meta from loading. appbuild and mcp reach validation only
+// through this package, so the load check is re-exported here.
+var CheckRules = validation.CheckRules
+
 // Validator runs custom metamodel validation rules over a store.
 type Validator interface {
 	// CheckRule returns IDs of entities that violate the given rule.

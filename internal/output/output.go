@@ -628,6 +628,9 @@ type AnalysisResult struct {
 	Coverage string `json:"coverage,omitempty"`
 	Count    int    `json:"count,omitempty"`
 	Details  any    `json:"details,omitempty"`
+	// Errors lists the checks that did not run, separately from Details,
+	// which holds only what the checks that ran found.
+	Errors any `json:"errors,omitempty"`
 }
 
 // WriteAnalysisResult outputs an analysis result in the appropriate format

@@ -386,8 +386,8 @@ func TestAnalyzeValidations_SurfacesLoadError(t *testing.T) {
 	for _, issue := range section.Issues {
 		if issue.Severity == "error" && issue.Title == "missing-script" {
 			foundLoadError = true
-			if !strings.Contains(issue.Message, "load failed") {
-				t.Errorf("expected message to mention load failed, got %q", issue.Message)
+			if !strings.Contains(issue.Message, "did not run") {
+				t.Errorf("expected message to say the rule did not run, got %q", issue.Message)
 			}
 		}
 	}

@@ -3539,12 +3539,58 @@ validations:
 Both keys are optional and independent — mix filter clauses and expressions
 freely; everything present is ANDed.
 
-Why two keys rather than one that accepts either? Because the syntaxes overlap
-**without erroring**. The filter parser reads
-`days_between(entity.due, today()) <= 7` as a filter on a property literally
-named `days_between(entity.due, today())`. No such property exists, so the rule
-silently selects nothing — no error at load, no warning at runtime. Choosing
-the key states which dialect you meant, so a mistake surfaces immediately.
+Why two keys rather than one that accepts either? Because the syntaxes overlap.
+The filter parser reads `days_between(entity.due, today()) <= 7` as a filter on
+a property literally named `days_between(entity.due, today())`. Choosing the key
+states which dialect you meant. A clause that names a property the type does
+not declare stops the schema from loading (see "Load-time checks" below), so
+the mistake shows up at once.
+
+### Load-time checks
+
+The schema does not load when a validation rule could not run correctly.
+`rela validate`, the server and every CLI command that opens the project refuse
+it, and the error names the rule, the clause and the entity type. The checks
+are:
+
+- every `when:` and `then:` clause parses, names a declared property that is
+  not a roll-up, uses an operator the property's type supports, and has a value
+  of that type (`count>many` on an integer is refused);
+- `when_condition:` and `then_condition:` compile on every type the rule
+  applies to, and their `related(...)` calls resolve;
+- a `relations:` block's `where:` clauses parse.
+
+A rule without `entity_type:` applies to every type. On such a rule, a `when:`
+clause that names a property a type lacks leaves that type out: the rule does
+not apply to it. The rule's other clauses and conditions must then work on
+every type that remains, and a `when:` that leaves out every type is refused.
+On a rule with `entity_type:` there is no such exclusion: an unknown property
+is always an error.
+
+Before this check, a broken `then:` clause reported every entity as a
+violation, and a broken `when:` clause made the rule check nothing, both
+without an error.
+
+`prop=` ("is empty") and `prop!=` ("is not empty") work on every property
+type. A list is empty when it has no elements. On an integer, decimal, boolean, date or datetime property, a stored
+value that is not of that type counts as empty, as it does in
+`when_condition:` and `then_condition:`. `rela analyze properties` reports such
+values.
+
+### Relations in conditions
+
+`has_relation` and `count_relations` exist in transition and ACL conditions,
+not in validation conditions. In a validation rule, use:
+
+| Instead of | Write |
+| --- | --- |
+| `has_relation(entity, 'parent')` | `related(entity, 'parent')` |
+| `count_relations(entity, 'parent') == 0` | `not related(entity, 'parent')` |
+| `count_relations(entity, 'parent') >= 2` | a `relations:` block with `min: 2` (see "Relation Cardinality Validation") |
+
+`related(...)` also walks a relation backwards by its inverse name. A rule that
+calls `has_relation` or `count_relations` fails to load with an error that names
+the replacement.
 
 Note that a date literal in an expression is a **string**:
 `entity.due <= '2026-08-25'`. It is parsed against the property's declared
@@ -4027,6 +4073,16 @@ $ rela analyze validations
   DEC-002: Use PostgreSQL
 Found 2 errors, 1 warnings across 2 rules
 ```
+
+With `-o json`, the result lists violations in `details` and the rules that did
+not run in `errors`. Each error has the rule's `name` as `rule`, a `kind`
+(`load` when the rule could not start, `script` when its Lua failed on one
+entity), the `entity_id` for a script error, and a `message`. The status is
+`error` and the exit code 1 whenever `errors` is not empty; the result never
+says the rules passed. `rela validate --check validations -o json` and the MCP
+`analyze` tool with `check: validations` report the same list. The MCP tool
+adds the kind `not_checked` for a rule whose entities could not be read; the
+cause goes to the server log.
 
 ### Severity Levels
 

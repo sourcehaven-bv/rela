@@ -24,6 +24,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/subscription"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
+	"github.com/Sourcehaven-BV/rela/internal/validation"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
 
@@ -104,6 +105,8 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 			result.MetamodelError = compileErr
 		} else if _, compileErr := rollup.Compile(mm); compileErr != nil {
 			result.MetamodelError = compileErr
+		} else if problems := validation.CheckRules(mm); len(problems) > 0 {
+			result.MetamodelError = fmt.Errorf("validation rules: %s", strings.Join(problems, "; "))
 		} else {
 			result.MetamodelValid = true
 			result.Metamodel = mm

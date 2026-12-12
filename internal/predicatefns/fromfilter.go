@@ -1,13 +1,25 @@
 package predicatefns
 
 import (
+	"errors"
 	"fmt"
 	"strconv"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/predicate"
 )
+
+// ErrUnknownProperty marks a [FromFilter] error for a clause that names a
+// property the entity type does not declare.
+var ErrUnknownProperty = errors.New("unknown property")
+
+// ErrNotTranspilable marks a [FromFilter] error for a clause the legacy
+// filter matcher accepts but no predicate expresses exactly: fuzzy with a
+// wildcard, or a property type predicate does not model. Every other
+// FromFilter error is a mistake in the clause.
+var ErrNotTranspilable = errors.New("not transpilable")
 
 // FromFilter transpiles a parsed filter (the legacy `--where` /
 // metamodel `When:`/`Then:` string syntax) into an equivalent predicate
@@ -31,7 +43,7 @@ import (
 //
 //	prop=value   -> entity.prop ~= nil and entity.prop == <value>
 //	prop!=value  -> entity.prop ~= nil and entity.prop ~= <value>
-//	prop=        -> entity.prop == nil or entity.prop == ''
+//	prop=        -> entity.prop == nil or entity.prop == ''  (see emptyValueForm)
 //	prop!=       -> entity.prop ~= nil and entity.prop ~= ''
 //
 // User values are escaped as Lua string literals via luaStringLiteral so
@@ -40,28 +52,26 @@ import (
 func FromFilter(meta *metamodel.Metamodel, def *metamodel.EntityDef, f *filter.Filter) (string, error) {
 	prop, ok := def.Properties[f.Property]
 	if !ok {
-		return "", fmt.Errorf("predicatefns: unknown property %q on entity type", f.Property)
+		return "", fmt.Errorf("%w %q", ErrUnknownProperty, f.Property)
 	}
 	if prop.Rollup != nil {
 		return "", fmt.Errorf("predicatefns: property %q is a roll-up, computed on read and never stored; "+
 			"a condition cannot read it", f.Property)
 	}
-	if _, modeled := ScalarTypeForProp(meta, &prop); !modeled {
-		return "", fmt.Errorf("predicatefns: property %q has a type (%s) that predicate cannot model", f.Property, prop.Type)
+	elem, modeled := ScalarTypeForProp(meta, &prop)
+	if !modeled {
+		return "", fmt.Errorf("predicatefns: property %q has a type (%s) that predicate cannot model: %w",
+			f.Property, prop.Type, ErrNotTranspilable)
+	}
+	if prop.List && elem != predicate.StringType {
+		return "", fmt.Errorf("predicatefns: list property %q holds %s values, which len and contains cannot take: %w",
+			f.Property, prop.Type, ErrNotTranspilable)
 	}
 
 	acc := "entity." + f.Property
 
-	// Empty-value forms: prop= / prop!= are presence/emptiness checks,
-	// independent of the property's type.
-	if f.Value == "" && !f.IsGlob {
-		//nolint:exhaustive // only the two empty-value ops are special here; others fall through
-		switch f.Operator {
-		case filter.OpEqual:
-			return fmt.Sprintf("%s == nil or %s == ''", acc, acc), nil
-		case filter.OpNotEqual:
-			return fmt.Sprintf("%s ~= nil and %s ~= ''", acc, acc), nil
-		}
+	if src, ok := emptyValueForm(acc, prop, f); ok {
+		return src, nil
 	}
 
 	// List properties: filter's `=` is "ANY element matches", `!=` is
@@ -74,6 +84,48 @@ func FromFilter(meta *metamodel.Metamodel, def *metamodel.EntityDef, f *filter.F
 	return fromFilterScalar(acc, prop, f)
 }
 
+// emptyValueForm transpiles the empty-value forms prop= and prop!=, which
+// test presence whatever the property's type. A list is empty when it has
+// no elements. A typed scalar (integer, decimal, boolean, date, datetime)
+// reads an empty stored value as nil and cannot be compared with a string,
+// so it is tested against nil alone.
+func emptyValueForm(acc string, prop metamodel.PropertyDef, f *filter.Filter) (string, bool) {
+	if f.Value != "" || f.IsGlob {
+		return "", false
+	}
+	typed := isTypedScalar(prop)
+	//nolint:exhaustive // only the two empty-value ops are special; the others are ordinary comparisons
+	switch f.Operator {
+	case filter.OpEqual:
+		if prop.List {
+			return fmt.Sprintf("%s(%s) == 0", FuncLen, acc), true
+		}
+		if typed {
+			return acc + " == nil", true
+		}
+		return fmt.Sprintf("%s == nil or %s == ''", acc, acc), true
+	case filter.OpNotEqual:
+		if prop.List {
+			return fmt.Sprintf("%s(%s) > 0", FuncLen, acc), true
+		}
+		if typed {
+			return acc + " ~= nil", true
+		}
+		return fmt.Sprintf("%s ~= nil and %s ~= ''", acc, acc), true
+	}
+	return "", false
+}
+
+func isTypedScalar(prop metamodel.PropertyDef) bool {
+	switch prop.Type {
+	case metamodel.PropertyTypeInteger, metamodel.PropertyTypeDecimal, metamodel.PropertyTypeBoolean,
+		metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
+		return true
+	default:
+		return false
+	}
+}
+
 // presentGuard is the predicate prefix that reproduces filter's
 // universal rule: a missing OR empty property value matches NOTHING
 // (except the `prop=` empty form, handled separately). For a string
@@ -82,13 +134,10 @@ func FromFilter(meta *metamodel.Metamodel, def *metamodel.EntityDef, f *filter.F
 // stored value already coerces to Nil, so `~= nil` suffices. Returns a
 // guard ending in " and " ready to prefix the comparison.
 func presentGuard(acc string, prop metamodel.PropertyDef) string {
-	switch prop.Type {
-	case metamodel.PropertyTypeInteger, metamodel.PropertyTypeDecimal, metamodel.PropertyTypeBoolean,
-		metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
+	if isTypedScalar(prop) {
 		return acc + " ~= nil and "
-	default:
-		return fmt.Sprintf("%s ~= nil and %s ~= '' and ", acc, acc)
 	}
+	return fmt.Sprintf("%s ~= nil and %s ~= '' and ", acc, acc)
 }
 
 // fromFilterList maps a list property's = / != to contains(...). filter
@@ -149,7 +198,8 @@ func fromFilterScalar(acc string, prop metamodel.PropertyDef, f *filter.Filter) 
 		// predicate host-fn equivalent — refuse rather than emit a
 		// subtly-different predicate (RR-NKWJS6).
 		if f.WildcardRe != nil {
-			return "", fmt.Errorf("predicatefns: fuzzy-with-wildcard (%q) has no predicate equivalent; not transpilable", f.Value)
+			return "", fmt.Errorf("predicatefns: fuzzy-with-wildcard (%q) has no predicate equivalent: %w",
+				f.Value, ErrNotTranspilable)
 		}
 		return fmt.Sprintf("%s%s(%s, %s)", guard, FuncFuzzy, acc, luaStringLiteral(f.FuzzyTarget)), nil
 	}
