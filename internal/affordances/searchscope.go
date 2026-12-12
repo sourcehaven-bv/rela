@@ -127,10 +127,8 @@ func rollupRefusal(
 // global role grants it.
 //
 // A condition that fails to lower here contributes nothing, which hides
-// more and never less. After the load-time rule two things cause that: an
-// empty identity, and a related(...) condition on a faced type, which has
-// no zero-face row for the traversal to start from. The error is a missing or mismatched request; callers fail
-// closed.
+// more and never less. After the load-time rule an empty identity causes
+// that. The error is a missing or mismatched request; callers fail closed.
 
 // gateRowRefs hides every rows property with refs from search on every row
 // (TKT-9KSM2MR). Whether such a value shows depends on reads of the
@@ -437,9 +435,10 @@ func (c *fieldScopeCompiler) visibleRoles() []string {
 // answers for a condition on current_user with no identity.
 //
 // A condition with related(...) is answered as the grant's traversal binder
-// answers it: ungated, every face of the endpoint, and never for a row on a
-// named face (traversalFor refuses those), so on a faced type it does not
-// lower.
+// answers it: ungated, every face of the endpoint, and per id, so every face
+// of a subject gets the same answer (TKT-IASYDD4). The query carries no
+// FaceIn, so a page filter can AND it into a store query
+// (store.GraphQuery.RowCond, TKT-9BKVQ9I).
 func (c *fieldScopeCompiler) lowerWhen(prog *predicate.Program) (*store.GraphQuery, bool) {
 	entityType := c.entityType
 	lowered, ok := queryplan.LowerScope(prog, c.meta, entityType, c.identity)
@@ -460,15 +459,6 @@ func (c *fieldScopeCompiler) lowerWhen(prog *predicate.Program) (*store.GraphQue
 			pred.EndpointMatch.Faces = store.AllFaces()
 		}
 		q.Related = append(q.Related, store.DirectedRelation{Incoming: hop.Incoming, Pred: *pred})
-	}
-	// The binder answers a related(...) condition only on the zero-face
-	// row. A faceless type has only that row, so the grant needs no face
-	// test; a faced type has no zero-face row (DEC-NPZICR), so the grant
-	// passes nowhere. Deciding it here keeps FaceIn out of the scope, so a
-	// page filter can AND the condition into a store query
-	// (store.GraphQuery.RowCond, TKT-9BKVQ9I).
-	if len(q.Related) > 0 && len(c.meta.Entities[entityType].Faces) > 0 {
-		return nil, false
 	}
 	return q, true
 }

@@ -82,9 +82,9 @@ type edgeTraversal struct {
 // bindTraversals answers every `related(...)` in whens for the one entity e.
 // The result has neither a func nor an error when none of whens traverses.
 //
-// A row on a named face is refused: the store answers a traversal from the
-// default face's edges, so the answer would describe another row. The
-// refusal fails the precondition, which is the closed direction.
+// A row on a named face is refused, which fails the precondition, the closed
+// direction. ACL grants and validation answer such a row with its id's
+// answer; lifting the refusal here is TKT-1TVR82B.
 func (s *Transitions) bindTraversals(
 	ctx context.Context, e *entity.Entity, whens []*predicate.Program,
 ) edgeTraversal {

@@ -279,9 +279,10 @@ func TestFieldVerdicts_VisibleCharacterization(t *testing.T) {
 // TestFieldVerdicts_FacedCharacterization pins the page rows, so the
 // differential below compares something. Each face is judged on its own
 // properties: P-1's published face is done, so code's condition fails there
-// only. P-2's owner role is inherited through PRJ-1. A related() condition
-// never holds on a named face, so secret stays hidden on every page for
-// carol. pia also owns P-1, and her pubreader role reads published pages
+// only. P-2's owner role is inherited through PRJ-1, and P-2 belongs to
+// PRJ-1, so secret's related() condition holds on both of its faces: a named
+// face gets its id's answer (TKT-IASYDD4). P-1 belongs to nothing, so secret
+// stays hidden there. pia also owns P-1, and her pubreader role reads published pages
 // without a block, so P-1's published face shows every field to her.
 func TestFieldVerdicts_FacedCharacterization(t *testing.T) {
 	t.Parallel()
@@ -290,8 +291,8 @@ func TestFieldVerdicts_FacedCharacterization(t *testing.T) {
 		"carol": {
 			"P-1@draft":     {"secret", "status"},
 			"P-1@published": {"code", "secret", "status"},
-			"P-2@draft":     {"secret", "status"},
-			"P-2@published": {"secret", "status"},
+			"P-2@draft":     {"status"},
+			"P-2@published": {"status"},
 			"P-3@published": nil,
 		},
 		"pia": {

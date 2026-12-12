@@ -2078,13 +2078,26 @@ same bit and earns the same warning.
 A list page or search answers each traversal once for all its rows, not once
 per row.
 
+A row on a named face gets the same answer as its id. A traversal follows
+identity-scoped relations only, and those edges belong to the whole entity,
+so every face of it gets the same verdict. The properties the condition
+compares on the related entities are read at every face of those entities,
+including faces the principal cannot read. This is the same one-bit
+disclosure described above.
+
 The grant does not apply, rather than guessing, when the traversal cannot be
 answered:
 
 - the store query fails;
-- the entity is on a named face, because the store walks the default face's
-  edges;
 - the entity is a historical version, such as one shown in the history view.
+
+**Upgrading.** Before this change, a grant whose `when:` used `related(...)`
+never applied to a row on a named face. It now applies as written. Review
+such grants on faced types, in particular `not related(...)`, which now
+passes on faces where the relation is absent. A relation whose scope changed
+from `content` to `identity` keeps the edges that were filed on a face, and
+`related(...)` does not see those edges. Re-create them as identity edges
+before relying on a `not related(...)` grant over that relation.
 
 A relation or property the path names that does not exist is a startup error.
 See [Where `related(...)` works](schema.md#where-related-works) for the
