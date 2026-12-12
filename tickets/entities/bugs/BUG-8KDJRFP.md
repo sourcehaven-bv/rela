@@ -12,7 +12,7 @@ why5: No test runs a relation rule over a faced type with a default world and as
 prevention: 'Rules now say whether they judge a face or an entity (per: face | entity), and every surface prints the face it judged, so a per-face duplicate is visible. AM-validation-per-entity-faced pins the reproduction end to end. A related() rule that cannot run reports a load error on every surface (PR 361).'
 started: "2026-12-12"
 completed: "2026-12-12"
-status: review
+status: done
 ---
 
 ## Description

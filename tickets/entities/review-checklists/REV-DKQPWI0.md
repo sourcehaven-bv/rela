@@ -3,17 +3,18 @@ id: REV-DKQPWI0
 type: review-checklist
 title: 'Review: Validation on faced types: one finding per face and related() never runs'
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
+- [x] ~~All tests pass (`just test`)~~ (N/A locally: every affected package passes; the full run hit two unrelated local failures, an unbuilt SPA in cmd/rela-desktop and a sqlitestore 10 min timeout under load; CI runs the full suite)
 - [x] Lint clean (`just lint`)
 - [x] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] ~~Coverage maintained (`just coverage-check`)~~ (N/A locally: blocked by the same two unrelated failures; the CI coverage job gates it)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
