@@ -500,6 +500,7 @@ func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 			Description:       s.Cfg.App.Description,
 			Language:          s.Cfg.App.Language,
 			Languages:         s.Cfg.App.Languages,
+			TimeZone:          s.Cfg.App.TimeZone,
 			PlantUMLServerURL: s.Cfg.App.PlantUMLServerURL,
 			DefaultWorld:      declaredDefaultWorld(s.Meta),
 			WorldSwitcher:     worldSwitcherWire(s.Cfg.App.WorldSwitcher),

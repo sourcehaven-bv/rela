@@ -57,3 +57,23 @@ func TestIsLoopbackHost(t *testing.T) {
 		})
 	}
 }
+
+// TestNativeHalyardClients pins when the Halyard binding lets in requests
+// without Origin: only the dev user on a loopback bind.
+func TestNativeHalyardClients(t *testing.T) {
+	for _, tc := range []struct {
+		bind, user string
+		want       bool
+	}{
+		{"127.0.0.1", "usr_demo", true},
+		{"localhost", "usr_demo", true},
+		{"127.0.0.1", "", false},
+		{"127.0.0.1", "  ", false},
+		{"0.0.0.0", "usr_demo", false},
+		{"192.168.1.5", "usr_demo", false},
+	} {
+		if got := nativeHalyardClients(tc.bind, tc.user); got != tc.want {
+			t.Errorf("nativeHalyardClients(%q, %q) = %v, want %v", tc.bind, tc.user, got, tc.want)
+		}
+	}
+}

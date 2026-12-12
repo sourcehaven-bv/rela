@@ -296,8 +296,9 @@ func (s *server) buildApp(
 		return nil, fmt.Errorf("wire the data-entry app: %w", err)
 	}
 	if err := app.SetSecurityConfig(httpapi.SecurityConfig{
-		BindAddress:    s.addr,
-		AllowedOrigins: s.f.allowedOrigins,
+		BindAddress:          s.addr,
+		AllowedOrigins:       s.f.allowedOrigins,
+		NativeHalyardClients: nativeHalyardClients(s.f.bind, os.Getenv(httpapi.EnvDataEntryUserVar)),
 	}); err != nil {
 		return nil, fmt.Errorf("invalid security configuration: %w", err)
 	}
