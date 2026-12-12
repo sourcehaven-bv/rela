@@ -143,6 +143,23 @@ func (b *Breadth) MatchingFaces(
 	return b.Store.MatchingFaces(ctx, q, ids)
 }
 
+// MatchingFacesBatch records the ids of every probe as one call.
+func (b *Breadth) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	b.record("MatchingFacesBatch", probeIDs(probes))
+	return b.Store.MatchingFacesBatch(ctx, probes)
+}
+
+// probeIDs is the number of ids over probes.
+func probeIDs(probes []store.FaceProbe) int {
+	n := 0
+	for _, p := range probes {
+		n += len(p.IDs)
+	}
+	return n
+}
+
 func (b *Breadth) ListEntityHeaders(ctx context.Context, q store.EntityQuery) iter.Seq2[store.EntityHeader, error] {
 	b.record("ListEntityHeaders", len(q.IDs))
 	return store.ListEntityHeaders(ctx, b.Store, q)
@@ -224,6 +241,13 @@ func (v *breadthView) MatchingFaces(
 ) (map[string][]entity.Face, error) {
 	v.parent.record("MatchingFaces", len(ids))
 	return v.Store.MatchingFaces(ctx, q, ids)
+}
+
+func (v *breadthView) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	v.parent.record("MatchingFacesBatch", probeIDs(probes))
+	return v.Store.MatchingFacesBatch(ctx, probes)
 }
 
 func (v *breadthView) ListEntityHeaders(ctx context.Context, q store.EntityQuery) iter.Seq2[store.EntityHeader, error] {

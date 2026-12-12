@@ -95,8 +95,8 @@ import (
 // store.HeaderPager capability. It shares the free function pageOf with
 // ListEntitiesPage.
 //
-//plimsoll:max-methods=53
-//plimsoll:max-exported-methods=35
+//plimsoll:max-methods=54
+//plimsoll:max-exported-methods=36
 type MemStore struct {
 	// txMu serializes an open Tx against ordinary writers: Tx holds it
 	// for the whole callback, every exported write method takes it
