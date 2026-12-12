@@ -52,24 +52,30 @@ type Result struct {
 }
 
 // Run renders markdown via r, then converts it with the named transform from
-// reg.
+// reg. projectRoot is the project directory the transform's read paths and
+// {project} resolve against; it may be empty for a transform that lists none.
 //
 // Errors:
 //   - [UnknownTransformError] if name is not registered (map to 4xx — caller input).
 //   - a wrapped render error if the [Renderer] fails.
+//   - a wrapped error if a read path is missing, passes through a symlink, or
+//     holds a dot-named file or a nested project.
 //   - a wrapped exec error (missing binary, non-zero exit, timeout, over-cap) if
 //     the transform command fails.
-func (e *Engine) Run(ctx context.Context, reg Registry, name string, r Renderer) (Result, error) {
+func (e *Engine) Run(ctx context.Context, projectRoot string, reg Registry, name string, r Renderer) (Result, error) {
 	def, ok := reg[name]
 	if !ok {
 		return Result{}, UnknownTransformError{Name: name}
 	}
+	// why: the metamodel rejects this at load, but a hand-built registry must
+	// not feed markdown to a command expecting another format.
 	if def.From != FormatMarkdown {
-		// Defensive: the metamodel validator canonicalizes and rejects non-markdown
-		// From at load, so this should be unreachable, but a stale/hand-built
-		// registry must not silently feed markdown to a non-markdown command.
 		return Result{}, fmt.Errorf("transform: %q expects input format %q, only %q is supported",
 			name, def.From, FormatMarkdown)
+	}
+	command, readOnly, err := projectCommand(projectRoot, def)
+	if err != nil {
+		return Result{}, fmt.Errorf("transform %q: %w", name, err)
 	}
 
 	md, err := r.Render(ctx)
@@ -77,11 +83,11 @@ func (e *Engine) Run(ctx context.Context, reg Registry, name string, r Renderer)
 		return Result{}, fmt.Errorf("transform: render for %q: %w", name, err)
 	}
 
-	out, _, err := e.runner.Run(ctx, def.Command, md, true)
+	res, err := e.runner.RunWith(ctx, command, md, cmdexec.RunSpec{ReadOnly: readOnly})
 	if err != nil {
 		return Result{}, fmt.Errorf("transform %q: %w", name, err)
 	}
-	return Result{Data: out, Produces: def.Produces}, nil
+	return Result{Data: res.Output, Produces: def.Produces}, nil
 }
 
 // Probe reports, per transform in reg, whether its command binary resolves on

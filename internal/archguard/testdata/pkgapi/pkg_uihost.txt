@@ -376,7 +376,8 @@ type github.com/Sourcehaven-BV/rela/internal/metamodel.StringOrSlice []string
 type github.com/Sourcehaven-BV/rela/internal/metamodel.TaskItemConversionDef struct{From string "yaml:\"from\""; To string "yaml:\"to\""; Label string "yaml:\"label\""; Relation github.com/Sourcehaven-BV/rela/internal/metamodel.TaskItemConversionRelation "yaml:\"relation\""; Face string "yaml:\"face,omitempty\""; Item string "yaml:\"item,omitempty\""; Fields map[string]string "yaml:\"fields\""}
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.TaskItemConversionDef).ItemMode() string
 type github.com/Sourcehaven-BV/rela/internal/metamodel.TaskItemConversionRelation struct{Type string "yaml:\"type\""; As string "yaml:\"as\""}
-type github.com/Sourcehaven-BV/rela/internal/metamodel.TransformDef struct{From string "yaml:\"from\""; Command []string "yaml:\"command\""; Produces string "yaml:\"produces\""}
+type github.com/Sourcehaven-BV/rela/internal/metamodel.TransformDef struct{From string "yaml:\"from\""; Command []string "yaml:\"command\""; Produces string "yaml:\"produces\""; Sandbox github.com/Sourcehaven-BV/rela/internal/metamodel.TransformSandbox "yaml:\"sandbox,omitempty\""}
+type github.com/Sourcehaven-BV/rela/internal/metamodel.TransformSandbox struct{Read []string "yaml:\"read,omitempty\""}
 type github.com/Sourcehaven-BV/rela/internal/metamodel.TransformStep struct{Cmd []string "yaml:\"cmd,omitempty\""; Image *github.com/Sourcehaven-BV/rela/internal/metamodel.ImageStep "yaml:\"image,omitempty\""}
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.TransformStep).Kind() string
 type github.com/Sourcehaven-BV/rela/internal/metamodel.TransitionDef struct{From string "yaml:\"from\""; To string "yaml:\"to\""; Label string "yaml:\"label,omitempty\""; Help string "yaml:\"help,omitempty\""; Guard string "yaml:\"guard,omitempty\""; When string "yaml:\"when,omitempty\""}

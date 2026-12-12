@@ -3,6 +3,7 @@ package projectsetup_test
 import (
 	"context"
 	"fmt"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -523,5 +524,48 @@ func TestMigrateDataEntry(t *testing.T) {
 	}
 	if _, applied, err := projectsetup.MigrateDataEntry([]byte("ui: {deck: {}}\n")); err != nil || applied != nil {
 		t.Fatalf("current layout: %v, %v", applied, err)
+	}
+}
+
+func TestValidateWithFS_TransformReadPaths(t *testing.T) {
+	fs := storage.NewSafeFS(storage.NewOsFS())
+	root := t.TempDir()
+	if _, err := projectsetup.InitializeWithFS(root, fs); err != nil {
+		t.Fatalf("init: %v", err)
+	}
+	schema := filepath.Join(root, "schema.yaml")
+	data, err := os.ReadFile(schema)
+	if err != nil {
+		t.Fatal(err)
+	}
+	data = append(data, []byte(`
+transforms:
+  pdf:
+    sandbox:
+      read: [templates/pdf/]
+    command: [pandoc, -H, "{project}/templates/pdf/header.tex", -o, "{out}", "{in}"]
+    produces: application/pdf
+`)...)
+	if writeErr := os.WriteFile(schema, data, 0o644); writeErr != nil {
+		t.Fatal(writeErr)
+	}
+
+	result, err := projectsetup.ValidateWithFS(context.Background(), root, fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TransformsError == nil || !strings.Contains(result.TransformsError.Error(), `transform "pdf"`) {
+		t.Fatalf("TransformsError = %v, want a missing-path error", result.TransformsError)
+	}
+
+	if mkErr := os.MkdirAll(filepath.Join(root, "templates", "pdf"), 0o755); mkErr != nil {
+		t.Fatal(mkErr)
+	}
+	result, err = projectsetup.ValidateWithFS(context.Background(), root, fs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.TransformsError != nil || result.HasErrors() {
+		t.Errorf("TransformsError = %v, MetamodelError = %v", result.TransformsError, result.MetamodelError)
 	}
 }

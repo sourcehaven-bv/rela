@@ -1456,6 +1456,8 @@ deps:
       # checks world structure; grammar lives in the compiler because
       # metamodel may not import entity (TKT-WAV8XP).
       - worlds
+      # `rela validate` resolves each transform's sandbox.read paths.
+      - transform
 
   # Domain services
   analysis:
