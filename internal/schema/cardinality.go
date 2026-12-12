@@ -24,9 +24,13 @@ type CardinalityViolation struct {
 	EntityID     string
 	Face         entity.Face `json:",omitempty"`
 	RelationType string
-	Constraint   string // "min_outgoing", "max_outgoing", "min_incoming", "max_incoming"
-	Required     int
-	Actual       int
+	// Inverse is the inverse id of RelationType, set on an incoming bound
+	// when the relation declares one. The message reads from the subject's
+	// side through it; RelationType names where the bound is declared.
+	Inverse    string `json:",omitempty"`
+	Constraint string // "min_outgoing", "max_outgoing", "min_incoming", "max_incoming"
+	Required   int
+	Actual     int
 }
 
 // IsMin reports whether the violated bound was a minimum. Constraint is a
@@ -48,12 +52,14 @@ func (v CardinalityViolation) IsMin() bool {
 // MCP analyze_cardinality tool — cannot drift apart in wording the way the
 // checks themselves had (TKT-CICJSN).
 func (v CardinalityViolation) Message() string {
-	if v.IsMin() {
-		return fmt.Sprintf("must have at least %d '%s' relation(s), has %d",
-			v.Required, v.RelationType, v.Actual)
+	name := fmt.Sprintf("'%s'", v.RelationType)
+	if v.Inverse != "" {
+		name = fmt.Sprintf("'%s' (inverse of '%s')", v.Inverse, v.RelationType)
 	}
-	return fmt.Sprintf("has more than %d '%s' relation(s): %d",
-		v.Required, v.RelationType, v.Actual)
+	if v.IsMin() {
+		return fmt.Sprintf("must have at least %d %s relation(s), has %d", v.Required, name, v.Actual)
+	}
+	return fmt.Sprintf("has more than %d %s relation(s): %d", v.Required, name, v.Actual)
 }
 
 // CardinalityReader is the read capability [CheckCardinality] requires, declared
@@ -115,8 +121,8 @@ func (u ungated) ListEntityHeaders(
 // cardinalitySpec is one direction of a relation's cardinality constraints:
 // the subject population (which entity types are checked), the count
 // direction and granularity, the min/max bounds with their constraint labels,
-// and the relation label reported on violations (the inverse id for the
-// incoming side, when declared).
+// and the inverse id reported on violations of the incoming side, when the
+// relation declares one.
 type cardinalitySpec struct {
 	relName      string
 	direction    store.Direction
@@ -132,7 +138,7 @@ type cardinalitySpec struct {
 	maxBound      *int // nil disables the max check; 0 forbids any edge
 	minConstraint string
 	maxConstraint string
-	relationLabel string // violation display label; inverse id on the incoming side
+	inverse       string // inverse id reported on an incoming violation; empty outgoing
 }
 
 func (spec cardinalitySpec) minActive() bool { return spec.minBound != nil && *spec.minBound > 0 }
@@ -205,9 +211,9 @@ func CheckCardinalityFindings(
 
 	for _, relName := range relNames {
 		relDef := meta.Relations[relName]
-		incomingLabel := relName
-		if relDef.Inverse != nil && relDef.Inverse.GetID() != "" {
-			incomingLabel = relDef.Inverse.GetID()
+		inverse := ""
+		if relDef.Inverse != nil {
+			inverse = relDef.Inverse.GetID()
 		}
 		specs := [2]cardinalitySpec{
 			{
@@ -215,13 +221,12 @@ func CheckCardinalityFindings(
 				perFace:  relDef.Scope.IsContent(),
 				minBound: relDef.MinOutgoing, maxBound: relDef.MaxOutgoing,
 				minConstraint: "min_outgoing", maxConstraint: "max_outgoing",
-				relationLabel: relName,
 			},
 			{
 				relName: relName, direction: store.DirectionIncoming, subjectTypes: relDef.To,
 				minBound: relDef.MinIncoming, maxBound: relDef.MaxIncoming,
 				minConstraint: "min_incoming", maxConstraint: "max_incoming",
-				relationLabel: incomingLabel,
+				inverse: inverse,
 			},
 		}
 		if !specs[0].active() && !specs[1].active() {
@@ -345,7 +350,8 @@ func (spec cardinalitySpec) outOfBound(
 				CardinalityViolation: CardinalityViolation{
 					EntityID:     sub.header.ID,
 					Face:         sub.face,
-					RelationType: spec.relationLabel,
+					RelationType: spec.relName,
+					Inverse:      spec.inverse,
 					Constraint:   constraint,
 					Required:     bound,
 					Actual:       sub.count,

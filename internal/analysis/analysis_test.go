@@ -304,9 +304,10 @@ func TestCheckCardinality_OrderingAndLabels(t *testing.T) {
 	want := []analysis.CardinalityViolation{
 		{EntityID: "TKT-A", RelationType: "depends", Constraint: "min_outgoing", Required: 1, Actual: 0},
 		{EntityID: "TKT-B", RelationType: "depends", Constraint: "max_outgoing", Required: 1, Actual: 2},
-		// Incoming violations report the inverse label when declared.
-		{EntityID: "CON-Z", RelationType: "needed-by", Constraint: "min_incoming", Required: 1, Actual: 0},
-		{EntityID: "CON-Y", RelationType: "needed-by", Constraint: "max_incoming", Required: 1, Actual: 2},
+		{EntityID: "CON-Z", RelationType: "depends", Inverse: "needed-by", Constraint: "min_incoming",
+			Required: 1, Actual: 0},
+		{EntityID: "CON-Y", RelationType: "depends", Inverse: "needed-by", Constraint: "max_incoming",
+			Required: 1, Actual: 2},
 	}
 	if len(got) != len(want) {
 		t.Fatalf("got %d violations, want %d: %+v", len(got), len(want), got)

@@ -1975,6 +1975,13 @@ Relations define how entity types can be connected:
 | `within`       | A scope relation: targets must be owned by the target of that relation (see below) |
 | `on_change`    | Required with `within`: `clear` or `reject`, what a change of the scope does to a stale edge |
 
+`rela analyze cardinality` reports a broken `min_incoming` or `max_incoming`
+bound from the to-side entity. When the relation declares an inverse id, the
+finding uses it and names the relation that declares the bound, for example
+`must have at least 1 'part-of' (inverse of 'contains') relation(s), has 0`.
+With `-o json`, `RelationType` is always the declaring relation and `Inverse`
+holds the inverse id; over MCP the same fields are `relation` and `inverse`.
+
 ### Relation scope (`scope:`)
 
 With content states (an entity holding several faces such as `draft` and

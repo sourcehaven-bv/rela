@@ -183,6 +183,7 @@ type cardinalityViolation struct {
 	EntityID string      `json:"entity_id"`
 	Face     entity.Face `json:"face,omitempty"`
 	Relation string      `json:"relation"`
+	Inverse  string      `json:"inverse,omitempty"`
 	Message  string      `json:"message"`
 }
 
@@ -205,10 +206,9 @@ type cardinalityViolation struct {
 // indistinguishable from genuinely missing relations, so reporting around
 // one would invent violations out of a backend outage.
 //
-// Adopting the shared checker changed two things an MCP caller can see, both
-// deliberate. An incoming bound is now reported against the relation's
-// INVERSE id rather than the forward name prefixed with "incoming ". And the
-// subject scan asks for AllFaces, so a faced entity is checked per face (TKT-4Y6CMV) and a content-scoped edge on the
+// An incoming bound on a relation with an inverse id carries that id in
+// `inverse`; `relation` is always the relation that declares the bound, and
+// the message names both (BUG-XWNYBPO). The subject scan asks for AllFaces, so a faced entity is checked per face (TKT-4Y6CMV) and a content-scoped edge on the
 // draft no longer satisfies the published face's bound.
 //
 // The scan widening is visible on its own, separate from faces: the deleted
@@ -242,6 +242,7 @@ func (s *Server) handleAnalyzeCardinality(
 			EntityID: v.EntityID,
 			Face:     v.Face,
 			Relation: v.RelationType,
+			Inverse:  v.Inverse,
 			Message:  v.Message(),
 		})
 	}

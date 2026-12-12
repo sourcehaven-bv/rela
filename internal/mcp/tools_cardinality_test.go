@@ -155,13 +155,12 @@ func (f failingListReader) ListEntities(
 	}
 }
 
-// TestHandleAnalyzeCardinality_IncomingUsesInverseLabel pins the wording the
-// MCP surface adopted from the shared checker: an incoming bound is reported
-// against the relation's INVERSE id, which is the name the subject entity's
-// own operator would use, rather than the forward name with an "incoming "
-// prefix. Both surfaces render through CardinalityViolation.Message(), so the
-// sentence is the same one `rela analyze cardinality` prints; the CLI puts the
-// entity id in front of it, while MCP carries the id in its own JSON field.
+// TestHandleAnalyzeCardinality_IncomingUsesInverseLabel pins how an incoming
+// bound declared through an inverse id is reported (BUG-XWNYBPO): `relation`
+// is the relation that declares the bound, `inverse` the inverse id, and the
+// message reads from the subject's side and names both. Both surfaces render
+// through CardinalityViolation.Message(), so the sentence is the one `rela
+// analyze cardinality` prints.
 func TestHandleAnalyzeCardinality_IncomingUsesInverseLabel(t *testing.T) {
 	t.Parallel()
 
@@ -187,6 +186,7 @@ func TestHandleAnalyzeCardinality_IncomingUsesInverseLabel(t *testing.T) {
 		Results []struct {
 			EntityID string `json:"entity_id"`
 			Relation string `json:"relation"`
+			Inverse  string `json:"inverse"`
 			Message  string `json:"message"`
 		} `json:"results"`
 	}
@@ -199,11 +199,11 @@ func TestHandleAnalyzeCardinality_IncomingUsesInverseLabel(t *testing.T) {
 		t.Fatalf("want 2 violations, got %d: %s", len(violations), text)
 	}
 	for _, v := range violations {
-		if v.Relation != "addressed-by" {
-			t.Errorf("%s: want inverse label %q, got %q", v.EntityID, "addressed-by", v.Relation)
+		if v.Relation != "addresses" || v.Inverse != "addressed-by" {
+			t.Errorf("%s: relation %q inverse %q, want addresses and addressed-by", v.EntityID, v.Relation, v.Inverse)
 		}
-		if !strings.Contains(v.Message, "'addressed-by'") {
-			t.Errorf("%s: message does not use the inverse label: %s", v.EntityID, v.Message)
+		if !strings.Contains(v.Message, "'addressed-by' (inverse of 'addresses')") {
+			t.Errorf("%s: message does not name the inverse and its relation: %s", v.EntityID, v.Message)
 		}
 	}
 }
