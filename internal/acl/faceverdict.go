@@ -2,6 +2,7 @@ package acl
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -129,14 +130,12 @@ func (r *Request) readableFacesMany(ctx context.Context, rqr ReadQueryResult, id
 	return verdictsOf(matched), nil
 }
 
-// ReadableFacesByType is [Request.ReadableFacesMany] for several types at
-// once: one answer per key of idsByType, each the answer ReadableFacesMany
-// gives for that type and its ids. The types whose verdict depends on the
-// row share ONE [FaceMatcher.MatchingFacesBatch] call; the others need no
-// query. An error from any type fails the whole call.
-//
-// A function rather than a method: [Request] is at its plimsoll method load
-// line.
+// ReadableFacesByType is [Request.ReadableFacesMany] for every key of
+// idsByType. The row-dependent types share ONE
+// [FaceMatcher.MatchingFacesBatch] call; the others need no query. On error
+// the result still holds every answered type (a failed batch loses only the
+// row-dependent ones); an absent type must be read as denied. A function,
+// because [Request] is at its plimsoll method line.
 //
 // Nil: rejected; r must be a Request from [Declarative.ForIdentity].
 //
@@ -147,10 +146,12 @@ func ReadableFacesByType(
 	out := make(map[string]FaceVerdicts, len(idsByType))
 	var probes []store.FaceProbe
 	var probeTypes []string
+	var errs []error
 	for _, typ := range slices.Sorted(maps.Keys(idsByType)) {
 		q, fixed, err := faceProbeQuery(r.readQuery(ctx, typ))
 		if err != nil {
-			return nil, err
+			errs = append(errs, fmt.Errorf("%s: %w", typ, err))
+			continue
 		}
 		if q == nil {
 			out[typ] = fixed
@@ -159,20 +160,30 @@ func ReadableFacesByType(
 		probes = append(probes, store.FaceProbe{Query: *q, IDs: idsByType[typ]})
 		probeTypes = append(probeTypes, typ)
 	}
-	if len(probes) == 0 {
-		return out, nil
+	if len(probes) > 0 {
+		if err := answerProbes(ctx, r.d.faceMatcher, probes, probeTypes, out); err != nil {
+			errs = append(errs, err)
+		}
 	}
-	answers, err := r.d.faceMatcher.MatchingFacesBatch(ctx, probes)
+	return out, errors.Join(errs...)
+}
+
+// answerProbes asks fm the probes in one call and stores each answer in out
+// under its type. On error out is left as it was.
+func answerProbes(
+	ctx context.Context, fm FaceMatcher, probes []store.FaceProbe, types []string, out map[string]FaceVerdicts,
+) error {
+	answers, err := fm.MatchingFacesBatch(ctx, probes)
 	if err != nil {
-		return nil, err
+		return err
 	}
 	if len(answers) != len(probes) {
-		return nil, fmt.Errorf("acl: read gate: %d answers for %d types", len(answers), len(probes))
+		return fmt.Errorf("acl: read gate: %d answers for %d types", len(answers), len(probes))
 	}
-	for i, typ := range probeTypes {
+	for i, typ := range types {
 		out[typ] = verdictsOf(answers[i])
 	}
-	return out, nil
+	return nil
 }
 
 // faceProbeQuery turns a composed scope into the store question

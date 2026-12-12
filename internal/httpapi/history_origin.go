@@ -3,9 +3,9 @@ package httpapi
 import (
 	"context"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
 // originWire renders a version's provenance for the API, or nil for a direct
@@ -37,8 +37,8 @@ func originWire(o store.Origin, visibleSource string) map[string]any {
 // returning source labels keyed by meta index; an absent index renders no
 // source. origin_source is an entity id, and entity existence is secret, so an
 // ungated cross-entity copy would be an existence oracle. Definition name and
-// origin kind are config and are not gated. Probes are batched per source type
-// via ReadableFacesMany. A probe error is treated as deny.
+// origin kind are config and are not gated. One row-gate call answers every
+// source type. A type the call left unanswered is treated as deny.
 func gateOriginSources(ctx context.Context, gate readGate, metas []store.VersionMeta) map[int]string {
 	byType := map[string][]string{}
 	for _, m := range metas {
@@ -51,14 +51,7 @@ func gateOriginSources(ctx context.Context, gate readGate, metas []store.Version
 		return nil
 	}
 
-	allowed := map[string]acl.FaceVerdicts{}
-	for typ, ids := range byType {
-		verdicts, err := gate.ReadableFacesMany(ctx, typ, ids)
-		if err != nil {
-			continue
-		}
-		allowed[typ] = verdicts
-	}
+	allowed, _ := visibility.RowVerdictsByType(ctx, gate, byType)
 
 	out := map[int]string{}
 	for i, m := range metas {

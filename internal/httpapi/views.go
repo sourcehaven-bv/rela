@@ -559,17 +559,15 @@ func (h *viewsHandler) readableViewIDs(ctx context.Context, ids []string, w view
 		ordered = append(ordered, id)
 	}
 
-	gate := readGateFromContext(ctx)
+	verdicts, err := visibility.RowVerdictsByType(ctx, readGateFromContext(ctx), byType)
+	if err != nil {
+		slog.Warn("dataentry: view traversal: source-gate probe failed; "+
+			"dropping unanswered types from frontier", "types", len(byType), "answered", len(verdicts), "err", err)
+	}
 	permitted := make(map[string]bool, len(ordered))
-	for typ, typeIDs := range byType {
-		verdicts, err := gate.ReadableFacesMany(ctx, typ, typeIDs)
-		if err != nil {
-			slog.Warn("dataentry: view traversal: source-gate probe failed; "+
-				"dropping type from frontier", "type", typ, "ids", len(typeIDs), "err", err)
-			continue
-		}
-		for _, id := range typeIDs {
-			if verdicts.For(id).Contains(hdrs[id].face) {
+	for typ, v := range verdicts {
+		for _, id := range byType[typ] {
+			if v.For(id).Contains(hdrs[id].face) {
 				permitted[id] = true
 			}
 		}

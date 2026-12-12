@@ -16,6 +16,7 @@ package visibilitytest
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"strings"
@@ -403,10 +404,9 @@ func testFilterRelations(t *testing.T, mk ReaderMaker) {
 	if len(out) != 1 || out[0].From != "PRJ-1" || out[0].To != "P-1" {
 		t.Fatalf("FilterRelations = %v, want only PRJ-1→P-1", out)
 	}
-	// Batched endpoint gating: one ReadableFacesMany per distinct endpoint
-	// type (project, secret, person = 3), not per endpoint.
-	if counting.many > 3 {
-		t.Fatalf("FilterRelations made %d ReadableFacesMany calls, want ≤3 (one per distinct type)", counting.many)
+	if counting.many != 0 || counting.batch > 1 {
+		t.Fatalf("FilterRelations made %d ReadableFacesMany and %d ReadableFacesByType calls, want 0 and ≤1",
+			counting.many, counting.batch)
 	}
 	if got := r.FilterRelations(w.ctxFor(t, "bob"), nil); got != nil {
 		t.Fatalf("FilterRelations(nil) = %v, want nil", got)
@@ -756,16 +756,42 @@ func (g *erroringGate) ReadableFacesMany(
 	return g.inner.ReadableFacesMany(ctx, entityType, ids)
 }
 
+// ReadableFacesByType implements [visibility.BatchRowGate]: the inner
+// gate's answer for every type but failType, and errGate when failType was
+// asked.
+func (g *erroringGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	rest := maps.Clone(idsByType)
+	_, asked := rest[g.failType]
+	delete(rest, g.failType)
+	out, err := visibility.RowVerdictsByType(ctx, g.inner, rest)
+	if asked {
+		err = errors.Join(err, errGate)
+	}
+	return out, err
+}
+
 var errGate = &gateError{}
 
 type gateError struct{}
 
 func (*gateError) Error() string { return "visibilitytest: deliberate gate failure" }
 
-// countingGate counts ReadableFacesMany calls (batching assertions).
+// countingGate counts ReadableFacesMany and ReadableFacesByType calls
+// (batching assertions).
 type countingGate struct {
 	inner visibility.RowGate
 	many  int
+	batch int
+}
+
+// ReadableFacesByType implements [visibility.BatchRowGate].
+func (g *countingGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	g.batch++
+	return visibility.RowVerdictsByType(ctx, g.inner, idsByType)
 }
 
 func (g *countingGate) PermitsRead(ctx context.Context, entityType, id string) (bool, error) {

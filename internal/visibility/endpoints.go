@@ -21,13 +21,13 @@ import (
 //     head.
 //
 // It reads headers only, in ONE store query for every endpoint of every
-// relation, then runs one ReadableFacesMany and one face-set lookup per
+// relation, then makes one row-gate call and one face-set lookup per
 // distinct endpoint type. The cost is therefore independent of len(rels)
 // (RR-S4S8ZG). There is no claimed type: each endpoint is gated on the type
 // it is stored under.
 //
 // Fails closed: a failed header read hides every relation, and a gate error
-// hides every endpoint of that type. Both are logged.
+// hides every endpoint of a type it left unanswered. Both are logged.
 func (r *Resolver) EndpointsReadable(ctx context.Context, rels []*entity.Relation) []bool {
 	ids := endpointIDs(rels)
 	if len(ids) == 0 {

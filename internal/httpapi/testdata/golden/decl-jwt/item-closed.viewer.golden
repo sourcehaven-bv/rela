@@ -2,8 +2,8 @@ request: GET /api/v1/tickets/TKT-2
 identity: signed assertion for viewer@example.test
 status: 200
 header ETag: "GrVSR/cT6mY="
-reads: GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=1 ListRelations=4 MatchingFaces=4
-breadth: ListEntities=1/1 ListEntityHeaders=1/1 ListRelations=2/4 MatchingFaces=4/4
+reads: GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=1 ListRelations=4 MatchingFaces=3 MatchingFacesBatch=1
+breadth: ListEntities=1/1 ListEntityHeaders=1/1 ListRelations=2/4 MatchingFaces=3/3 MatchingFacesBatch=1/1
 bodies: GraphQuery=0/1 ListEntities=1/1 ListEntityHeaders=0/1
 versions: 
 body:

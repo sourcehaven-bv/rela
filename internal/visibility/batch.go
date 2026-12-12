@@ -4,6 +4,8 @@ import (
 	"context"
 	"fmt"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -46,7 +48,7 @@ func (h ResolvedHeader) Served() bool { return h.served }
 // [Resolver.Address].
 //
 // The cost does not depend on len(refs): one header query for every id, then
-// one ReadableFacesMany and one face-set lookup per stored type, then one
+// one row-gate call and one face-set lookup per stored type, then one
 // traversal prime for the served rows.
 //
 // Every miss is absent from the result, whatever its cause. A failed header
@@ -112,7 +114,7 @@ func (r *Resolver) ResolveHeadersErr(
 // in ResolveHeaders.
 //
 // The cost does not depend on len(ids): one header query, one
-// ReadableFacesMany and one face-set lookup per stored type, and one
+// row-gate call, one face-set lookup per stored type, and one
 // traversal prime for the served rows.
 func (r *Resolver) ResolveIDs(ctx context.Context, w World, ids []string) map[string]store.EntityHeader {
 	served, err := r.ResolveIDsErr(ctx, w, ids)
@@ -319,9 +321,11 @@ func (r *Resolver) storedHeaders(ctx context.Context, q store.EntityQuery) (map[
 }
 
 // gateHeaders keeps, per id, the headers of the faces the principal may
-// read: one ReadableFacesMany and one face-set lookup per stored type. A
-// face is kept only when its own row passes the verdict. A family stored
-// under two types is dropped. onGateErr is as for scanHeaders.
+// read: one row-gate call for every stored type ([RowVerdictsByType]), then
+// one face-set lookup per type. A face is kept only when its own row passes
+// the verdict. A family stored under two types is dropped. onGateErr is as
+// for scanHeaders, called once per type the row gate left unanswered or whose
+// face set failed.
 func (r *Resolver) gateHeaders(
 	ctx context.Context, stored map[string][]store.EntityHeader, onGateErr func(typ string, err error) error,
 ) (map[string]map[entity.Face]store.EntityHeader, error) {
@@ -331,17 +335,18 @@ func (r *Resolver) gateHeaders(
 			byType[typ] = append(byType[typ], id)
 		}
 	}
+	verdicts, gateErr := RowVerdictsByType(ctx, r.gate, byType)
 	out := make(map[string]map[entity.Face]store.EntityHeader, len(stored))
-	for typ, typeIDs := range byType {
-		verdicts, faces, err := r.typeGate(ctx, typ, typeIDs)
+	for _, typ := range slices.Sorted(maps.Keys(byType)) {
+		faces, err := r.typeFaces(ctx, typ, verdicts, gateErr)
 		if err != nil {
 			if abort := onGateErr(typ, err); abort != nil {
 				return nil, abort
 			}
 			continue
 		}
-		for _, id := range typeIDs {
-			verdict := verdicts.For(id)
+		for _, id := range byType[typ] {
+			verdict := verdicts[typ].For(id)
 			for _, h := range stored[id] {
 				if !verdict.Contains(h.Face) || !faces.Contains(h.Face) {
 					continue
@@ -368,17 +373,18 @@ func singleType(hs []store.EntityHeader) (string, bool) {
 	return typ, true
 }
 
-// typeGate runs the row gate over ids and reads the readable faces of typ.
-func (r *Resolver) typeGate(ctx context.Context, typ string, ids []string) (acl.FaceVerdicts, FaceSet, error) {
-	verdicts, err := r.gate.ReadableFacesMany(ctx, typ, ids)
-	if err != nil {
-		return acl.FaceVerdicts{}, FaceSet{}, err
+// typeFaces reads the readable faces of typ, or returns gateErr when the row
+// gate left typ unanswered.
+func (r *Resolver) typeFaces(
+	ctx context.Context, typ string, verdicts map[string]acl.FaceVerdicts, gateErr error,
+) (FaceSet, error) {
+	if _, ok := verdicts[typ]; !ok {
+		if gateErr == nil {
+			gateErr = fmt.Errorf("visibility: row gate left %q unanswered", typ)
+		}
+		return FaceSet{}, gateErr
 	}
-	faces, err := ReadableFaces(ctx, r.gate, typ)
-	if err != nil {
-		return acl.FaceVerdicts{}, FaceSet{}, err
-	}
-	return verdicts, faces, nil
+	return ReadableFaces(ctx, r.gate, typ)
 }
 
 // servedHeaders picks, per ref, the header of the face it serves. A named

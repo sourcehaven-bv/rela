@@ -101,8 +101,10 @@ func readableRefs(ctx context.Context, req *acl.Request, typ string, ids []strin
 	return out
 }
 
-// primeRowRefs answers the row ref reads of rows with one gate call per
-// target type and returns ctx carrying the answers.
+// primeRowRefs answers the row ref reads of rows with one gate call for
+// every target type and returns ctx carrying the answers. A type the call
+// left unanswered is not primed, so a later read asks again and fails closed
+// on its own error.
 func primeRowRefs(
 	ctx context.Context, meta *metamodel.Metamodel, decl *acl.Declarative, rows []*entity.Entity,
 ) context.Context {
@@ -134,19 +136,20 @@ func primeRowRefs(
 		memo = &rowRefMemo{req: req, readable: map[string]map[string]bool{}}
 		ctx = context.WithValue(ctx, rowRefMemoKey{}, memo)
 	}
-	for typ, ids := range byType {
-		if len(ids) == 0 {
-			continue
-		}
-		verdicts := readableRefs(ctx, req, typ, ids)
-		memo.mu.Lock()
+	verdicts, err := acl.ReadableFacesByType(ctx, req, byType)
+	if err != nil {
+		slog.WarnContext(ctx, "affordances: row ref read check failed; unanswered types stay unprimed",
+			"types", len(byType), "answered", len(verdicts), "err", err)
+	}
+	memo.mu.Lock()
+	for typ, v := range verdicts {
 		if memo.readable[typ] == nil {
 			memo.readable[typ] = map[string]bool{}
 		}
-		for _, id := range ids {
-			memo.readable[typ][id] = verdicts[id]
+		for _, id := range byType[typ] {
+			memo.readable[typ][id] = !v.For(id).None()
 		}
-		memo.mu.Unlock()
 	}
+	memo.mu.Unlock()
 	return ctx
 }

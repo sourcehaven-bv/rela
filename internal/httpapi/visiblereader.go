@@ -475,12 +475,11 @@ func (vr visibleReader) servedIDsStrict(ctx context.Context, ids []string) (map[
 	return vr.resolver.ResolveIDsStrict(ctx, worldFromContext(ctx).visibility(), ids)
 }
 
-// filterVisible drops every candidate the principal cannot read, batching the
-// gate probe by entity type — one ReadableFacesMany per distinct type, turning
-// a worst case of O(N) per-id probes into O(distinct-types) (RR-FRK1). A
+// filterVisible drops every candidate the principal cannot read, asking the
+// row gate once for every type, rather than once per id (RR-FRK1). A
 // candidate is kept only when the verdict holds on its own face's row. Order
-// is preserved and a fresh slice is returned (RR-I2SI). On a gate error for a
-// type, that whole type is dropped fail-closed (RR-7TIU) — a read-ACL failure
+// is preserved and a fresh slice is returned (RR-I2SI). On a gate error, every
+// type it left unanswered is dropped fail-closed (RR-7TIU) — a read-ACL failure
 // must never widen visibility — and logged loud so operators see the cause
 // rather than a silently-empty include block.
 //
@@ -492,27 +491,22 @@ func (vr visibleReader) filterVisible(ctx context.Context, candidates []*entityp
 	}
 	gate := readGateFromContext(ctx)
 
-	byType := make(map[string][]*entitypkg.Entity)
+	byType := make(map[string][]string)
 	for _, c := range candidates {
-		byType[c.Type] = append(byType[c.Type], c)
+		byType[c.Type] = append(byType[c.Type], c.ID)
 	}
 
+	verdicts, err := visibility.RowVerdictsByType(ctx, gate, byType)
+	if err != nil {
+		slog.Warn("dataentry: visibleReader.filterVisible: row gate failed; dropping unanswered types",
+			"types", len(byType),
+			"answered", len(verdicts),
+			"err", err)
+	}
 	allowed := make(map[string]acl.FaceVerdict, len(candidates))
-	for typeName, group := range byType {
-		ids := make([]string, 0, len(group))
-		for _, c := range group {
-			ids = append(ids, c.ID)
-		}
-		verdicts, err := gate.ReadableFacesMany(ctx, typeName, ids)
-		if err != nil {
-			slog.Warn("dataentry: visibleReader.filterVisible: ReadableFacesMany failed; dropping type",
-				"type", typeName,
-				"candidates", len(ids),
-				"err", err)
-			continue
-		}
-		for _, id := range ids {
-			allowed[id] = verdicts.For(id)
+	for typeName, v := range verdicts {
+		for _, id := range byType[typeName] {
+			allowed[id] = v.For(id)
 		}
 	}
 
