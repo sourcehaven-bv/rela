@@ -334,3 +334,40 @@ func TestB10_CeilingUndeclaredWorld(t *testing.T) {
 		})
 	}
 }
+
+func TestAudit_A12_RelationWritesReopen(t *testing.T) {
+	t.Parallel()
+	const grants = `
+roles:
+  planner:
+    read: ["*"]
+    permissions: [assign-work]
+relation_grants:
+  responsible_for:
+    permission: assign-work
+scope_grants:
+  assign:
+    relation_writes: [responsible_for]
+client_baselines:
+  apps:
+    applies_to: [app]
+`
+	tests := []struct {
+		name     string
+		baseline string
+		want     bool
+	}{
+		{"no write axis closed", "    redact:\n      person: [salary]\n", true},
+		{"deny_write closes writes", "    deny_write: [person]\n", false},
+		{"create allowlist closes writes", "    create: [ticket]\n", false},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			f := Audit(mustLoad(t, grants+tc.baseline), personMeta, allPerms{})
+			if got := hasRule(f, "A12-scope-reopens-nothing"); got != tc.want {
+				t.Errorf("A12 reported = %v, want %v (%v)", got, tc.want, f)
+			}
+		})
+	}
+}
