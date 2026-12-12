@@ -3392,6 +3392,12 @@
       "reason": "By design: pkg/relaapp is the public API the desktop app in the rela-deck repository builds on, so its main dependent is outside this repository (TKT-K1ZZX93).",
       "at": "2026-12-12T07:30:00Z",
       "title": "relaapp is in the zone of uselessness: mostly abstractions, and few components depend on it (1)."
+    },
+    "boundaries.misplaced_file-2ed70f564067": {
+      "state": "accepted",
+      "reason": "By design: pkg/uihost/uiconf is the public facade over dataentryconfig for the web UI in the rela-deck repository (DEC-QN21QLD); its types are aliases, so its links point at dataentryconfig.",
+      "at": "2026-12-12T12:00:00Z",
+      "title": "uiconf/uiconf.go in uiconf has most of its links to dataentryconfig (weighted links: 7.0 to dataentryconfig, 0.0 to uiconf)."
     }
   },
   "labels": {},
