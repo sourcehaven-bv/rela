@@ -27,6 +27,7 @@ import (
 //	p.<param>=<value>          a declared param; repeat for several values
 //	via=<i>&context=<id>       narrow to rows related to <id> by anchor i
 //	q=<text>                   search, as on a list read
+//	scope_page, scope_tab, anchor  a page tab scope, as on a list read
 //	group_by=<facet>[,<facet>] group by declared facets
 //	page, per_page, per_group, sort, include, include_content,
 //	field_verdicts, comment_counts, world
@@ -53,7 +54,10 @@ var (
 // queryPassThrough are the request parameters a query read keeps as is.
 var queryPassThrough = []string{
 	"page", "per_page", "per_group", "include", "include_content", "field_verdicts", "comment_counts", "world",
-	"q", anchorParam, contextParam,
+	"q", anchorParam, contextParam, "manual_order", "summary",
+	// A configured page's tab scope narrows a query read as it narrows a
+	// list read: the operator declared it, and it only removes rows.
+	scopePageParam, scopeTabParam, scopeAnchorParam,
 }
 
 // expandNamedQuery rewrites a query read into the parameters of an ordinary

@@ -33,6 +33,20 @@ func (c *Config) ListAssign(name string) (entityType string, hasAssign, ok bool)
 	return l.EntityType, l.Assign != nil, ok
 }
 
+// ViewEntityType is the entity type of configured view id of kind ("list"
+// or "kanban"), and whether it exists.
+func (c *Config) ViewEntityType(kind, id string) (string, bool) {
+	switch kind {
+	case "list":
+		l, ok := c.Lists[id]
+		return l.EntityType, ok
+	case "kanban":
+		k, ok := c.Kanbans[id]
+		return k.EntityType, ok
+	}
+	return "", false
+}
+
 // ActionKeys maps each action id to its keyboard key; an action without a
 // key maps to "".
 func (c *Config) ActionKeys() map[string]string {

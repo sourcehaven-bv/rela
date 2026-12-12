@@ -412,6 +412,7 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config struct{src github.c
 	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config).Queries() map[string]github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Query
 	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config).UI(name string) github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection
 	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config).UnmarshalYAML(node *gopkg.in/yaml.v3.Node) error
+	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Config).ViewEntityType(kind string, id string) (string, bool)
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Query = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Query
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UISection

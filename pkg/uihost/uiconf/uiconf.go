@@ -41,6 +41,12 @@ type (
 	CalendarSource = dataentryconfig.CalendarSource
 	// Gantt is one entry of `gantts:`.
 	Gantt = dataentryconfig.Gantt
+	// Kanban is a configured board.
+	Kanban = dataentryconfig.Kanban
+	// FilterControl is a filter a list or board offers its reader.
+	FilterControl = dataentryconfig.FilterControl
+	// Direction is the direction of a relation, seen from an entity.
+	Direction = dataentryconfig.Direction
 	// Grid is one entry of `grids:`.
 	Grid = dataentryconfig.Grid
 	// Sankey is one entry of `sankeys:`.
@@ -155,6 +161,7 @@ type Source interface {
 	ListAssign(name string) (entityType string, hasAssign, ok bool)
 	ActionKeys() map[string]string
 	QuerySection() map[string]Query
+	ViewEntityType(kind, id string) (string, bool)
 }
 
 // Config is the parsed app.yaml, as a web UI sees it. Its zero
@@ -227,6 +234,15 @@ func (c *Config) ListAssign(name string) (entityType string, hasAssign, ok bool)
 		return "", false, false
 	}
 	return c.src.ListAssign(name)
+}
+
+// ViewEntityType is the entity type of configured view id of kind ("list"
+// or "kanban"), and whether it exists.
+func (c *Config) ViewEntityType(kind, id string) (string, bool) {
+	if c == nil || c.src == nil {
+		return "", false
+	}
+	return c.src.ViewEntityType(kind, id)
 }
 
 // ActionKeys maps each action id to its keyboard key.

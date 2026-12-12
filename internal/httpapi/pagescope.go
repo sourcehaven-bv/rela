@@ -41,6 +41,11 @@ func hasPageScope(query map[string][]string) bool {
 		len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
 }
 
+// hasTabScope reports whether the request names a page tab scope.
+func hasTabScope(query map[string][]string) bool {
+	return len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
+}
+
 // resolvePageScope returns the ids of the rows a page tab keeps for its
 // anchor: the entities the anchor reaches over the tab's scope relation.
 // active is false when the request names no page scope. ordering is non-nil
@@ -55,7 +60,10 @@ func resolvePageScope(
 	if !hasPageScope(query) {
 		return nil, nil, false, nil
 	}
-	if len(query[queryIDParam]) > 0 {
+	if len(query[queryIDParam]) > 0 && (len(query[anchorParam]) > 0 || len(query[contextParam]) > 0) {
+		if hasTabScope(query) {
+			return nil, nil, false, fmt.Errorf("%w: a query read narrows by via or by a page tab, not both", errBadFilter)
+		}
 		return resolveQueryAnchor(ctx, a, query, typeName)
 	}
 	pageID, tabID, anchor, err := pageScopeParams(query)
