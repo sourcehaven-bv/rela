@@ -38,7 +38,10 @@ type entityTypeSummary struct {
 	Name       string   `json:"name"`
 	Label      string   `json:"label,omitempty"`
 	IDPrefixes []string `json:"id_prefixes,omitempty"`
-	Count      *int     `json:"count,omitempty"`
+	// Notice is the type's `notice:`, listed here so an agent reads it
+	// before it picks the type, not only after it asks for the detail.
+	Notice string `json:"notice,omitempty"`
+	Count  *int   `json:"count,omitempty"`
 }
 
 type relationTypeSummary struct {
@@ -81,6 +84,7 @@ type entityTypeDetail struct {
 	Name            string                    `json:"name"`
 	Label           string                    `json:"label,omitempty"`
 	Description     string                    `json:"description,omitempty"`
+	Notice          string                    `json:"notice,omitempty"`
 	IDType          string                    `json:"id_type"`
 	IDPrefixes      []string                  `json:"id_prefixes,omitempty"`
 	DisplayProperty string                    `json:"display_property,omitempty"`
@@ -161,6 +165,7 @@ func (h schemaResourceHandler) overview(ctx context.Context) any {
 			Name:       name,
 			Label:      labelUnlessName(def.Label, name),
 			IDPrefixes: def.GetIDPrefixes(),
+			Notice:     def.Notice,
 			Count:      count,
 		})
 	}
@@ -195,6 +200,7 @@ func (h schemaResourceHandler) entityDetail(
 		Name:            name,
 		Label:           labelUnlessName(def.Label, name),
 		Description:     def.Description,
+		Notice:          def.Notice,
 		IDType:          def.GetIDType(),
 		IDPrefixes:      def.GetIDPrefixes(),
 		DisplayProperty: def.DisplayProperty,

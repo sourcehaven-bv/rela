@@ -323,8 +323,10 @@ type scopedGateACL struct {
 	hidden, noDelete string
 }
 
-func (g *scopedGateACL) PermitsReadFace(_ context.Context, _, id string, _ entity.Face) (bool, error) {
-	return id != g.hidden, nil
+func (g *scopedGateACL) ReadableFacesByType(
+	_ context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return hideIDVerdicts(idsByType, func(id string) bool { return id == g.hidden }), nil
 }
 
 func (g *scopedGateACL) AuthorizeWrite(_ context.Context, req acl.WriteRequest) acl.Decision {

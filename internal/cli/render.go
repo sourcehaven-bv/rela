@@ -48,7 +48,7 @@ func (c *RenderCmd) Run(ctx context.Context, svc *readServices) error {
 	if exposedErr := cmdexec.CheckProjectNotExposed(svc.Paths.Root); exposedErr != nil {
 		return exposedErr
 	}
-	res, err := transform.NewEngine().Run(ctx, reg, c.Transform, renderer)
+	res, err := transform.NewEngine().Run(ctx, svc.Paths.Root, reg, c.Transform, renderer)
 	if err != nil {
 		return fmt.Errorf("render %q as %q: %w", c.ID, c.Transform, err)
 	}

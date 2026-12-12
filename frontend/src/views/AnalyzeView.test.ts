@@ -124,7 +124,7 @@ describe('AnalyzeView click discrimination', () => {
     const wrapper = await mountWith([
       makeIssue({
         title: 'missing-script',
-        message: 'Validation script load failed: file missing',
+        message: 'Validation rule did not run: file missing',
       }),
     ])
 

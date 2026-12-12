@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -147,6 +148,77 @@ func (s *Store) MatchingFaces(
 	}
 	for id, faces := range out {
 		out[id] = store.SortedFaces(faces)
+	}
+	return out, nil
+}
+
+// maxBatchProbes caps the UNION ALL branches of one MatchingFacesBatch
+// statement, below SQLite's default limit of 500 terms in a compound SELECT.
+const maxBatchProbes = 250
+
+// MatchingFacesBatch implements [store.GraphQueryer.MatchingFacesBatch].
+// The probes the builder can render share one statement per
+// [maxBatchProbes] probes, one UNION ALL branch each; a probe it cannot
+// render is answered by graphquerynaive, as [Store.MatchingFaces] answers it.
+func (s *Store) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	for _, p := range probes {
+		if err := graphquerynaive.CheckEndpointShape(p.Query); err != nil {
+			return nil, err
+		}
+	}
+	out := make([]map[string][]entity.Face, 0, len(probes))
+	for chunk := range slices.Chunk(probes, maxBatchProbes) {
+		answers, err := matchingFacesChunk(ctx, s, chunk)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, answers...)
+	}
+	return out, nil
+}
+
+// matchingFacesChunk answers at most [maxBatchProbes] probes in one
+// statement, plus graphquerynaive for the probes it cannot render.
+func matchingFacesChunk(ctx context.Context, s *Store, probes []store.FaceProbe) ([]map[string][]entity.Face, error) {
+	out := make([]map[string][]entity.Face, len(probes))
+	for i := range probes {
+		out[i] = make(map[string][]entity.Face)
+	}
+	sqlText, args, naive := buildMatchingFacesBatchSQL(probes)
+	for _, i := range naive {
+		m, err := graphquerynaive.MatchingFaces(ctx, s, probes[i].Query, probes[i].IDs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = m
+	}
+	if sqlText == "" {
+		return out, nil
+	}
+	type row struct {
+		probe int
+		id    string
+		face  string
+	}
+	matched, err := collectRows(ctx, s.q(), sqlText, args, func(sc scanner) (row, error) {
+		var r row
+		return r, sc.Scan(&r.probe, &r.id, &r.face)
+	})
+	if err != nil {
+		return nil, err
+	}
+	for _, r := range matched {
+		if r.probe < 0 || r.probe >= len(out) {
+			return nil, fmt.Errorf("sqlitestore: matching faces batch: row for unknown probe %d", r.probe)
+		}
+		out[r.probe][r.id] = append(out[r.probe][r.id], entity.Face(r.face))
+	}
+	for _, m := range out {
+		for id, faces := range m {
+			m[id] = store.SortedFaces(faces)
+		}
 	}
 	return out, nil
 }

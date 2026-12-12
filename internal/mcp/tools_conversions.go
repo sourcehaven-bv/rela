@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
 // Converter runs the schema-declared conversions (`conversions:` in
@@ -29,6 +30,7 @@ type conversionHandler struct {
 	conv    Converter
 	store   GraphReader
 	watcher Watcher
+	meta    *metamodel.Metamodel
 }
 
 func selConversions(h handlerSet) conversionHandler { return h.convs }
@@ -170,6 +172,8 @@ type conversionResultView struct {
 	ID               string `json:"id"`
 	Face             string `json:"face,omitempty"`
 	RelationsDropped int    `json:"relations_dropped"`
+	// Notice is the target type's `notice:`, as on a create result.
+	Notice string `json:"notice,omitempty"`
 }
 
 func (h conversionHandler) handleConvertEntity(
@@ -222,6 +226,7 @@ func (h conversionHandler) handleConvertEntity(
 	return jsonResult(conversionResultView{
 		Definition: res.Definition, OldID: res.OldID, ID: res.Entity.ID,
 		Face: res.Entity.Face.String(), RelationsDropped: res.RelationsDropped,
+		Notice: noticeOf(h.meta, res.Entity.Type),
 	}), nil
 }
 

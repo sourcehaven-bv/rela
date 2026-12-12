@@ -66,6 +66,7 @@ var editable = map[File][]string{
 		"entities.*.default_sort.[].direction",
 		"entities.*.default_sort.[].property",
 		"entities.*.description",
+		"entities.*.notice",
 		"entities.*.display_property",
 		"entities.*.id_caps",
 		"entities.*.id_prefix",

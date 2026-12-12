@@ -474,10 +474,11 @@ func (c compiledCeiling) permitsRelationWrite(relType string) bool {
 }
 
 // opensRelation reports whether the ceiling lets an edge of s past the
-// source-type check because it lists s.Type under `relation_writes:`. Only the
-// relation_grants branch can then allow the edge: the source-type branch runs
-// decideFromAttrs, which applies the source-type ceiling again. An unresolved
-// source type never takes the opening.
+// source-type check because it lists s.Type under `relation_writes:`. Where the
+// ceiling closes the verb on the source type, only the relation_grants branch
+// can then allow the edge: the source-type branch runs decideFromAttrs, which
+// applies the source-type ceiling again. An unresolved source type never takes
+// the opening.
 func (c compiledCeiling) opensRelation(s RelationSubject) bool {
 	return s.FromType != "" && c.permitsRelationWrite(s.Type)
 }

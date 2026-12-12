@@ -44,6 +44,7 @@ func toV1EntityType(
 		LabelPlural: strings.TrimSpace(def.LabelPlural),
 		Plural:      def.GetPlural(name),
 		Description: def.Description,
+		Notice:      def.Notice,
 		Primary:     def.GetPrimaryProperty(),
 		IDType:      def.GetIDType(),
 		Properties:  make(map[string]v1.PropertyDef, len(def.Properties)),
