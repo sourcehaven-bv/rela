@@ -527,11 +527,11 @@ relations:
 	}
 }
 
-// TestScheduledLuaWriteDeps_CarriesAttachFile pins that schedules and flow
-// steps get rela.attach_file (TKT-36DHKH8): the deps carry the late-bound
-// holder, which answers "unavailable" until a data-entry host installs the
-// filer.
-func TestScheduledLuaWriteDeps_CarriesAttachFile(t *testing.T) {
+// TestScheduledLuaWriteDeps_CarriesAttachmentBindings pins that schedules and flow
+// steps get rela.attach_file (TKT-36DHKH8) and rela.detach_file
+// (TKT-M15XZBL): the deps carry the late-bound holders, which answer
+// "unavailable" until a data-entry host installs the backends.
+func TestScheduledLuaWriteDeps_CarriesAttachmentBindings(t *testing.T) {
 	root := writeRedactionProject(t)
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
@@ -545,5 +545,11 @@ func TestScheduledLuaWriteDeps_CarriesAttachFile(t *testing.T) {
 	}
 	if _, err := deps.AttachFile.AttachFile(context.Background(), lua.AttachFileRequest{}); !errors.Is(err, lua.ErrAttachFileUnavailable) {
 		t.Errorf("before wiring: err = %v, want ErrAttachFileUnavailable", err)
+	}
+	if deps.DetachFile == nil {
+		t.Fatal("ScheduledLuaWriteDeps has no DetachFile")
+	}
+	if _, err := deps.DetachFile.DetachFile(context.Background(), lua.DetachFileRequest{}); !errors.Is(err, lua.ErrDetachFileUnavailable) {
+		t.Errorf("before wiring: err = %v, want ErrDetachFileUnavailable", err)
 	}
 }

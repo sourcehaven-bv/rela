@@ -330,6 +330,9 @@ type Services struct {
 	// attachFile backs rela.attach_file for the same scripts (TKT-36DHKH8),
 	// built where attachRender is. See [SetAttachFiler].
 	attachFile *attachFileHolder
+	// detachFile backs rela.detach_file for the same scripts (TKT-M15XZBL),
+	// built where attachRender is. See [SetFileDetacher].
+	detachFile *detachFileHolder
 
 	// tokens is the connector token broker, or why there is none
 	// (TKT-01KZSO). See [Tokens].
@@ -786,6 +789,7 @@ func (s *Services) LuaWriteDeps() lua.WriteDeps {
 		OAuth:         ScriptOAuth(s),
 		AttachRender:  s.attachRender,
 		AttachFile:    s.attachFile,
+		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
 	}
 }
@@ -804,6 +808,7 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 		OAuth:         ScriptOAuth(s),
 		AttachRender:  s.attachRender,
 		AttachFile:    s.attachFile,
+		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
 	}
 }
@@ -1385,11 +1390,12 @@ func NewFromCollaborators(c Collaborators) (*Services, error) {
 }
 
 // newScriptHolders installs the empty holders the data-entry host fills in
-// later: the rela.attach_render and rela.attach_file backends and the
-// background llm action runner.
+// later: the rela.attach_render, rela.attach_file and rela.detach_file
+// backends and the background llm action runner.
 func newScriptHolders(s *Services) {
 	s.attachRender = &attachRenderHolder{}
 	s.attachFile = &attachFileHolder{}
+	s.detachFile = &detachFileHolder{}
 	s.llmActions = &llmActionHolder{}
 }
 

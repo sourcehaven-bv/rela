@@ -463,6 +463,13 @@ type WriteDeps struct {
 	// Nil: accepted, and the binding is then absent. It is set where
 	// AttachRender is, for the same reason.
 	AttachFile AttachFiler
+
+	// DetachFile backs rela.detach_file (TKT-M15XZBL). It acts as the ctx
+	// principal, like AttachFile.
+	//
+	// Nil: accepted, and the binding is then absent. It is set where
+	// AttachFile is, for the same reason.
+	DetachFile FileDetacher
 	// Records backs rela.append_records (TKT-RK810V7). It appends as the
 	// ctx principal through the record service, which checks update access
 	// on every face of each owner.

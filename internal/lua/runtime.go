@@ -1088,6 +1088,7 @@ func (r *Runtime) registerWriteBindings(rela *lua.LTable) {
 	registerVersionTagWriteBindings(r, rela)
 	registerAttachRender(r, rela)
 	registerAttachFile(r, rela)
+	registerDetachFile(r, rela)
 	registerAppendRecords(r, rela)
 	registerOAuthModule(r, rela)
 	// write_file is additionally capability-gated (TKT-YH52OM): a writer
