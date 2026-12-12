@@ -1,0 +1,19 @@
+---
+id: TKT-0X9UBBP
+type: ticket
+title: Changeset store for proposals
+kind: enhancement
+priority: high
+effort: m
+status: backlog
+---
+
+## Description
+
+Add a `proposals` subsystem outside the graph, built like comments, piles and
+leases (DEC-IVGE7QW).
+
+- `Changeset{ID, Proposer, Source, Model, Note, Status, Created, Ops}`; status is open, submitted, accepted, rejected, partial or expired.
+- Op kinds: create (type, face, pre-allocated id, properties, body), patch (set and unset per property with its base value; body as text hunks), delete (base version), relate and unrelate (relation properties).
+- Store interface with fs-KV, sqlite and postgres (tenant schema) backends, a conformance suite every backend passes, and caps per changeset and per proposer.
+- Lifecycle hooks for entity rename and delete, as piles have.
