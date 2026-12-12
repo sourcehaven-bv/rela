@@ -47,6 +47,10 @@ type compiledCeiling struct {
 	read, create, update, del verbCeiling
 	permissions               permissionCeiling
 
+	// relationWrites is the baseline's `relation_writes:` plus every matched
+	// scope grant's; see [compiledCeiling.permitsRelationWrite].
+	relationWrites []string
+
 	// defaultWorld is [Policy.DefaultWorld] at compile time; see
 	// [compiledCeiling.permitsWorld].
 	defaultWorld string
@@ -164,6 +168,7 @@ func (p *Policy) ceilingFor(principalType string, scopes []string) compiledCeili
 			allow: nilIfUnset(baseline.Permissions),
 			deny:  baseline.DenyPermissions,
 		},
+		relationWrites: slices.Clone(baseline.RelationWrites),
 	}
 
 	// Every scope the token carries that names a grant re-opens its listed
@@ -185,6 +190,11 @@ func (p *Policy) ceilingFor(principalType string, scopes []string) compiledCeili
 		c.del.reopen(g.Delete)
 		c.worlds.reopen(g.Worlds)
 		c.permissions.reopen(g.Permissions)
+		for _, relType := range g.RelationWrites {
+			if !slices.Contains(c.relationWrites, relType) {
+				c.relationWrites = append(c.relationWrites, relType)
+			}
+		}
 	}
 	return c
 }
@@ -452,6 +462,14 @@ func (c compiledCeiling) permitsWorld(name string) bool {
 		return true
 	}
 	return c.worlds.permits(name)
+}
+
+// permitsRelationWrite reports whether the ceiling lists relType under
+// `relation_writes:`. Unlike the other permits methods it answers false
+// without an active ceiling: it opens a path past a ceiling check, and with no
+// ceiling there is nothing to open.
+func (c compiledCeiling) permitsRelationWrite(relType string) bool {
+	return c.active && slices.Contains(c.relationWrites, relType)
 }
 
 // permitsPermission re-checks a named permission against the ceiling.

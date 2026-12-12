@@ -167,6 +167,13 @@ type Restriction struct {
 
 	Permissions     []string `yaml:"permissions,omitempty"`
 	DenyPermissions []string `yaml:"deny_permissions,omitempty"`
+
+	// RelationWrites lists relation types whose edges pass the ceiling even
+	// when it withholds the verb on the edge's source type. Only types with a
+	// `relation_grants:` entry may be listed, so such an edge is still
+	// authorized only by that grant's permission. It has no deny form and no
+	// wildcard: an omitted list leaves relation writes on the source-type rule.
+	RelationWrites []string `yaml:"relation_writes,omitempty"`
 }
 
 // Narrows reports whether the block restricts anything at all. Exported for
@@ -349,6 +356,7 @@ func (r Restriction) validateNoBlanks(label string) error {
 		{"deny_write", r.DenyWrite},
 		{"worlds", r.Worlds}, {"deny_worlds", r.DenyWorlds},
 		{"permissions", r.Permissions}, {"deny_permissions", r.DenyPermissions},
+		{"relation_writes", r.RelationWrites},
 	} {
 		for i, v := range c.vals {
 			if isBlank(v) {
@@ -487,6 +495,7 @@ func (r Restriction) normalized() Restriction {
 	r.DenyWrite = trimAll(r.DenyWrite)
 	r.Worlds, r.DenyWorlds = trimAll(r.Worlds), trimAll(r.DenyWorlds)
 	r.Permissions, r.DenyPermissions = trimAll(r.Permissions), trimAll(r.DenyPermissions)
+	r.RelationWrites = trimAll(r.RelationWrites)
 	r.Visible, r.Redact = trimFieldMap(r.Visible), trimFieldMap(r.Redact)
 	return r
 }
@@ -564,4 +573,49 @@ func sortedScopeNames(m map[string]ScopeGrant) []string {
 	}
 	slices.Sort(out)
 	return out
+}
+
+// validateCeilingRelationWrites checks every `relation_writes:` entry. A
+// relation that confers a role in any way is refused, so a client can never
+// open a role edge past its ceiling. An entry without a `relation_grants:`
+// entry is refused because the source-type grant path re-applies the
+// ceiling, so it would load inert.
+func (p *Policy) validateCeilingRelationWrites() error {
+	check := func(label string, r Restriction) error {
+		for i, relType := range r.RelationWrites {
+			if strings.ContainsAny(relType, "*@") {
+				return fmt.Errorf("%s.relation_writes[%d]: %q: list each relation type by name; "+
+					"there is no wildcard and no face", label, i, relType)
+			}
+			if p.confersRoles(relType) {
+				return fmt.Errorf("%s.relation_writes[%d]: %q confers a role (role_relations, "+
+					"inherit_roles_through or the membership relation); a client ceiling must not "+
+					"open it", label, i, relType)
+			}
+			if _, ok := p.RelationWriteGrants[relType]; !ok {
+				return fmt.Errorf("%s.relation_writes[%d]: %q has no relation_grants entry; only a relation "+
+					"type with one may be listed", label, i, relType)
+			}
+		}
+		return nil
+	}
+	for _, name := range sortedBaselineNames(p.ClientBaselines) {
+		if err := check("client_baselines."+name, p.ClientBaselines[name].Restriction); err != nil {
+			return err
+		}
+	}
+	for _, name := range sortedScopeNames(p.ScopeGrants) {
+		if err := check("scope_grants."+name, p.ScopeGrants[name].Restriction); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// confersRoles reports whether relType confers a role in any of the three ways
+// the policy allows, whether or not its writes are gated.
+func (p *Policy) confersRoles(relType string) bool {
+	_, isRoleRelation := p.RoleRelations[relType]
+	return isRoleRelation || relType == p.EffectiveMembershipRelation() ||
+		slices.Contains(p.InheritRolesThrough, relType)
 }

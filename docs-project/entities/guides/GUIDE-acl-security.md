@@ -898,6 +898,22 @@ fails to restrict, and nobody files a bug about access they still have.
   so `rela acl audit --fail-on=medium` fails in CI until the baseline is
   added.
 
+**`relation_writes:` opens one path past the ceiling, and only one.** It
+lists relation types whose edges pass the ceiling whatever their source
+type. It adds no denial and grants nothing: a listed edge is allowed only by
+its `relation_grants:` permission, which the ceiling's permission axis still
+narrows. The source-type grant path checks the ceiling again, so a user who
+may create the source type gains nothing from the list. Load checks keep
+it from becoming a way to gain a role or to load inert: a relation that
+confers a role in any way (`role_relations:` gated or not, the membership
+relation, `inherit_roles_through:`) is refused; every entry needs a
+`relation_grants:` entry; and a wildcard or a face is refused. Deleting an
+entity the client may delete also deletes its listed edges, including
+edges whose source the client cannot read, as any entity delete does. An
+edge that belongs to one face still needs the ceiling's `update` on the
+source type. An unresolved source type never takes the opening. See
+GUIDE-acl-overview.
+
 Run `rela acl map --principal <user> --as <type>` to see what a client
 actually gets, rather than inferring it from the policy file. For a
 webhook, run `rela acl map --webhook <id>`; see
