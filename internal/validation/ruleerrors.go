@@ -28,7 +28,7 @@ type RuleError struct {
 	Script   *lua.ScriptError `json:"script,omitempty"`
 }
 
-// Errors lists the result's load and script errors as [RuleError]s, load
+// Errors lists the result's load and script errors as [RuleError] values, load
 // errors first. Nil when the result has none.
 func (r Result) Errors() []RuleError {
 	if !r.HasErrors() {

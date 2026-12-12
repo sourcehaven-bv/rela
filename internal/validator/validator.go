@@ -96,7 +96,7 @@ type RuleError struct {
 	Message  string `json:"message"`
 }
 
-// Errors lists r's load and script errors as [RuleError]s of rule, load
+// Errors lists r's load and script errors as [RuleError] values of rule, load
 // errors first.
 func (r RuleResult) Errors(rule string) []RuleError {
 	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
