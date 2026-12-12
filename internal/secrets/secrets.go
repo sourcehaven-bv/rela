@@ -153,19 +153,25 @@ func Load(relaDir, scriptPath string) (map[string]string, error) {
 	return resolve(raw, scriptPath), nil
 }
 
-// ActiveProjectFile returns the secrets file rela reads for the project at
-// projectRoot: the systemd credential when one exists for it, else
-// .rela/secrets.yaml. It returns "" when that file is not a regular file, so
-// a project without secrets reports none.
-func ActiveProjectFile(projectRoot string) string {
+// ProjectFiles returns the secrets files on disk for the project at
+// projectRoot: .rela/secrets.yaml when it is a regular file, and the systemd
+// credential rela reads in its place when one exists. A secrets.yaml left
+// behind after a move to a credential is still returned, because it still
+// holds secrets.
+func ProjectFiles(projectRoot string) []string {
 	if projectRoot == "" {
-		return ""
+		return nil
 	}
-	path, _ := sourcePath(filepath.Join(projectRoot, cacheDirName))
-	if st, err := os.Stat(path); err != nil || !st.Mode().IsRegular() {
-		return ""
+	relaDir := filepath.Join(projectRoot, cacheDirName)
+	var out []string
+	file := filepath.Join(relaDir, ConfigFile)
+	if st, err := os.Stat(file); err == nil && st.Mode().IsRegular() {
+		out = append(out, file)
 	}
-	return path
+	if path, fromCredentials := sourcePath(relaDir); fromCredentials {
+		out = append(out, path)
+	}
+	return out
 }
 
 // Global returns the value of name in the global section, without any

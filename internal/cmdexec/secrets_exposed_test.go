@@ -10,46 +10,99 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/secrets"
 )
 
-func TestCheckProjectNotExposed_SecretsUnderReadablePath(t *testing.T) {
+type secretsLayout struct {
+	system, project, relaDir, credDir string
+}
+
+func newSecretsLayout(t *testing.T) secretsLayout {
+	t.Helper()
 	t.Setenv("CREDENTIALS_DIRECTORY", "")
 	base := t.TempDir()
-	system := filepath.Join(base, "usr")
-	project := filepath.Join(system, "src", "app")
-	relaDir := filepath.Join(project, ".rela")
-	if err := os.MkdirAll(relaDir, 0o700); err != nil {
+	l := secretsLayout{
+		system:  filepath.Join(base, "usr"),
+		credDir: filepath.Join(base, "credentials"),
+	}
+	l.project = filepath.Join(l.system, "src", "app")
+	l.relaDir = filepath.Join(l.project, ".rela")
+	for _, d := range []string{l.relaDir, l.credDir} {
+		if err := os.MkdirAll(d, 0o700); err != nil {
+			t.Fatal(err)
+		}
+	}
+	setSystemPaths(t, []string{filepath.Join(base, "lib"), l.system})
+	return l
+}
+
+func (l secretsLayout) writeProjectFile(t *testing.T) string {
+	t.Helper()
+	f := filepath.Join(l.relaDir, secrets.ConfigFile)
+	if err := os.WriteFile(f, []byte("k: v\n"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	setSystemPaths(t, []string{filepath.Join(base, "lib"), system})
+	return f
+}
 
-	if err := CheckProjectNotExposed(project); err != nil {
-		t.Fatalf("no secrets file: %v", err)
-	}
-	if err := os.WriteFile(filepath.Join(relaDir, secrets.ConfigFile), []byte("k: v\n"), 0o600); err != nil {
+func (l secretsLayout) useCredential(t *testing.T) {
+	t.Helper()
+	f := filepath.Join(l.credDir, secrets.CredentialName(l.relaDir))
+	if err := os.WriteFile(f, []byte("k: v\n"), 0o400); err != nil {
 		t.Fatal(err)
 	}
-	err := CheckProjectNotExposed(project)
-	if err == nil || !strings.Contains(err.Error(), "systemd credentials") {
-		t.Fatalf("secrets under a system path: err = %v, want a refusal", err)
-	}
+	t.Setenv("CREDENTIALS_DIRECTORY", l.credDir)
+}
 
-	credDir := filepath.Join(base, "credentials")
-	if mkErr := os.MkdirAll(credDir, 0o700); mkErr != nil {
-		t.Fatal(mkErr)
+func TestCheckProjectNotExposed_Secrets(t *testing.T) {
+	cases := []struct {
+		name    string
+		setup   func(t *testing.T, l secretsLayout)
+		wantErr string
+	}{
+		{"no secrets file", func(*testing.T, secretsLayout) {}, ""},
+		{"secrets file under a system path", func(t *testing.T, l secretsLayout) {
+			t.Helper()
+			l.writeProjectFile(t)
+		}, "systemd credential"},
+		{"secrets in a credential", func(t *testing.T, l secretsLayout) {
+			t.Helper()
+			l.useCredential(t)
+		}, ""},
+		{"credential with a leftover secrets file", func(t *testing.T, l secretsLayout) {
+			t.Helper()
+			l.writeProjectFile(t)
+			l.useCredential(t)
+		}, "delete the file"},
+		{"secrets file symlinked into a system path", func(t *testing.T, l secretsLayout) {
+			t.Helper()
+			target := l.writeProjectFile(t)
+			moved := filepath.Join(l.credDir, "secrets.yaml")
+			if err := os.Rename(target, moved); err != nil {
+				t.Fatal(err)
+			}
+			setSystemPaths(t, []string{l.credDir})
+			if err := os.Symlink(moved, target); err != nil {
+				t.Fatal(err)
+			}
+		}, "systemd credential"},
+		{"credential under an operator read path", func(t *testing.T, l secretsLayout) {
+			t.Helper()
+			l.useCredential(t)
+			paths := []string{l.credDir}
+			hostReadOnly[PurposeCheck].Store(&paths)
+			t.Cleanup(func() { hostReadOnly[PurposeCheck].Store(nil) })
+		}, PurposeCheck.readPathsSetting()},
 	}
-	name := secrets.CredentialName(relaDir)
-	if wErr := os.WriteFile(filepath.Join(credDir, name), []byte("k: v\n"), 0o400); wErr != nil {
-		t.Fatal(wErr)
-	}
-	t.Setenv("CREDENTIALS_DIRECTORY", credDir)
-	if cErr := CheckProjectNotExposed(project); cErr != nil {
-		t.Fatalf("secrets from a systemd credential: %v", cErr)
-	}
-
-	paths := []string{credDir}
-	hostReadOnly[PurposeCheck].Store(&paths)
-	t.Cleanup(func() { hostReadOnly[PurposeCheck].Store(nil) })
-	if cErr := CheckProjectNotExposed(project); cErr == nil {
-		t.Fatal("credential under an operator read path: want a refusal")
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			l := newSecretsLayout(t)
+			tc.setup(t, l)
+			err := CheckProjectNotExposed(l.project)
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Fatalf("CheckProjectNotExposed = %v, want nil", err)
+			case tc.wantErr != "" && (err == nil || !strings.Contains(err.Error(), tc.wantErr)):
+				t.Fatalf("CheckProjectNotExposed = %v, want an error naming %q", err, tc.wantErr)
+			}
+		})
 	}
 }
 

@@ -260,27 +260,36 @@ func CheckProjectNotExposed(projectRoot string) error {
 // sandbox always grants or under an operator read path. Every confined command
 // could otherwise embed it in its output.
 func checkSecretsNotExposed(projectRoot string) error {
-	file := secrets.ActiveProjectFile(projectRoot)
-	if file == "" {
-		return nil
-	}
-	readable := slices.Clone(sandboxSystemPaths)
-	for purpose := range purposeCount {
-		readable = append(readable, HostReadOnly(purpose)...)
-	}
-	files := withResolved(filepath.Clean(file))
-	for _, p := range readable {
-		for _, cand := range withResolved(p) {
-			for _, f := range files {
-				if within(f, cand) {
-					return fmt.Errorf("the secrets file %s lies under %s, which every sandboxed command can read; "+
-						"move the project out of it or load the secrets through systemd credentials "+
-						"(see rela secrets credential-name)", file, p)
-				}
+	for _, file := range secrets.ProjectFiles(projectRoot) {
+		files := withResolved(filepath.Clean(file))
+		if p := firstCovering(files, sandboxSystemPaths); p != "" {
+			return fmt.Errorf("the secrets file %s lies under %s, which every sandboxed command can read; "+
+				"move the project out of it, or load the secrets through a systemd credential "+
+				"(see rela secrets credential-name) and delete the file", file, p)
+		}
+		for purpose := range purposeCount {
+			if p := firstCovering(files, HostReadOnly(purpose)); p != "" {
+				return fmt.Errorf("the secrets file %s lies under the read path %s, which every sandboxed %s "+
+					"command can read; remove it from %s", file, p, purpose, purpose.readPathsSetting())
 			}
 		}
 	}
 	return nil
+}
+
+// firstCovering returns the first of dirs that contains one of files, with
+// symlinks in dirs resolved, or "" when none does.
+func firstCovering(files, dirs []string) string {
+	for _, d := range dirs {
+		for _, cand := range withResolved(d) {
+			for _, f := range files {
+				if within(f, cand) {
+					return d
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // ParseReadPaths splits a PATH-style list (the format of [Purpose.EnvVar])
