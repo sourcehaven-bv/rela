@@ -233,6 +233,17 @@ transforms:
 			wantErrHas: "command[0] may not use",
 		},
 		{
+			name: "invalid read path reported once",
+			transforms: `
+transforms:
+  pdf:
+    sandbox: {read: [../x]}
+    command: [pandoc, "{project}/templates/x"]
+    produces: application/pdf
+`,
+			wantErrHas: `sandbox.read "../x"`,
+		},
+		{
 			name: "read path outside templates",
 			transforms: `
 transforms:
@@ -258,6 +269,9 @@ transforms:
 			}
 			if err == nil || !strings.Contains(err.Error(), tc.wantErrHas) {
 				t.Fatalf("err = %v, want it to contain %q", err, tc.wantErrHas)
+			}
+			if strings.HasPrefix(tc.wantErrHas, `sandbox.read "`) && strings.Contains(err.Error(), "lists no path") {
+				t.Errorf("an invalid entry also reported a missing list: %v", err)
 			}
 		})
 	}

@@ -73,6 +73,7 @@ func validateTransforms(m *Metamodel) []string {
 // entries, and the use of the {project} placeholder in its command.
 func validateTransformSandbox(name string, def *TransformDef) []string {
 	var errs []string
+	listed := len(def.Sandbox.Read) > 0
 	read := make([]string, 0, len(def.Sandbox.Read))
 	for _, p := range def.Sandbox.Read {
 		clean, err := CheckTransformReadPath(p)
@@ -82,7 +83,7 @@ func validateTransformSandbox(name string, def *TransformDef) []string {
 		}
 		read = append(read, clean)
 	}
-	if len(def.Sandbox.Read) > 0 {
+	if listed {
 		def.Sandbox.Read = read
 	}
 	usesProject := slices.ContainsFunc(def.Command, func(a string) bool {
@@ -92,7 +93,7 @@ func validateTransformSandbox(name string, def *TransformDef) []string {
 	case len(def.Command) > 0 && strings.Contains(def.Command[0], TransformProjectPlaceholder):
 		errs = append(errs, fmt.Sprintf(
 			"transform %q: command[0] may not use %s; run an installed binary", name, TransformProjectPlaceholder))
-	case usesProject && len(def.Sandbox.Read) == 0:
+	case usesProject && !listed:
 		errs = append(errs, fmt.Sprintf(
 			"transform %q: command uses %s but sandbox.read lists no path", name, TransformProjectPlaceholder))
 	}

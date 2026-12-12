@@ -67,6 +67,8 @@ func (e *Engine) Run(ctx context.Context, projectRoot string, reg Registry, name
 	if !ok {
 		return Result{}, UnknownTransformError{Name: name}
 	}
+	// why: the metamodel rejects this at load, but a hand-built registry must
+	// not feed markdown to a command expecting another format.
 	if def.From != FormatMarkdown {
 		return Result{}, fmt.Errorf("transform: %q expects input format %q, only %q is supported",
 			name, def.From, FormatMarkdown)

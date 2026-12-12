@@ -2,8 +2,10 @@ package transform
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
@@ -61,11 +63,39 @@ func TestEngine_Run_CannotReadOutsideListedPaths(t *testing.T) {
 		t.Skip("read confinement is a Linux-only guarantee; see cmdexec darwinSandbox docs")
 	}
 	root := projectWithTemplate(t)
-	for _, target := range []string{"{project}/.rela/secrets.yaml", "{project}/entities/task/TASK-1.md"} {
+	if err := os.Symlink("../../.rela/secrets.yaml", filepath.Join(root, "templates", "pdf", "link")); err != nil {
+		t.Fatal(err)
+	}
+	for _, target := range []string{
+		"{project}/.rela/secrets.yaml",
+		"{project}/entities/task/TASK-1.md",
+		"{project}/templates/pdf/link",
+	} {
 		res, err := runProjectTransform(t, root, "cat", target)
-		if err == nil || strings.Contains(string(res.Data), secretCanary) {
-			t.Errorf("read of %s succeeded: data=%q err=%v", target, res.Data, err)
+		requireCommandFailed(t, err)
+		if strings.Contains(string(res.Data), secretCanary) {
+			t.Errorf("read of %s leaked the secret: %q", target, res.Data)
 		}
+	}
+}
+
+// requireCommandFailed asserts that the command itself ran and exited
+// non-zero, so a pre-flight refusal cannot pass for a sandbox denial.
+func requireCommandFailed(t *testing.T, err error) {
+	t.Helper()
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) {
+		t.Fatalf("err = %v, want the command to run and fail", err)
+	}
+}
+
+func TestEngine_Run_RefusesPlaceholderWithoutReadPaths(t *testing.T) {
+	reg := Registry{"t": {From: FormatMarkdown, Command: []string{"cat", "{project}/x"}, Produces: "text/plain"}}
+	_, err := NewEngine().Run(context.Background(), t.TempDir(), reg, "t", RendererFunc(func(context.Context) ([]byte, error) {
+		return nil, nil
+	}))
+	if err == nil || !strings.Contains(err.Error(), "lists no read path") {
+		t.Fatalf("err = %v", err)
 	}
 }
 
@@ -73,9 +103,8 @@ func TestEngine_Run_CannotWriteListedPaths(t *testing.T) {
 	skipOnWindows(t)
 	root := projectWithTemplate(t)
 	header := filepath.Join(root, "templates", "pdf", "header.tex")
-	if _, err := runProjectTransform(t, root, "sh", "-c", "echo changed > {project}/templates/pdf/header.tex"); err == nil {
-		t.Error("write to a listed path succeeded")
-	}
+	_, err := runProjectTransform(t, root, "sh", "-c", "echo changed > {project}/templates/pdf/header.tex")
+	requireCommandFailed(t, err)
 	if got, err := os.ReadFile(header); err != nil || string(got) != headerCanary {
 		t.Errorf("header changed: %q, %v", got, err)
 	}
@@ -126,6 +155,15 @@ func TestResolveReadPaths(t *testing.T) {
 				writeFile(t, filepath.Join(root, "templates", "pdf", "p", "schema.yaml"), "x")
 			},
 			read:    []string{"templates/pdf"},
+			wantErr: "nested project",
+		},
+		{
+			name: "inside a nested project",
+			setup: func(t *testing.T, root string) {
+				writeFile(t, filepath.Join(root, "templates", "proj", "schema.yaml"), "x")
+				writeFile(t, filepath.Join(root, "templates", "proj", "entities", "a.md"), "x")
+			},
+			read:    []string{"templates/proj/entities"},
 			wantErr: "nested project",
 		},
 		{

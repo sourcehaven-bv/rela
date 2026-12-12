@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -21,9 +22,13 @@ var projectMarkers = []string{"schema.yaml", "metamodel.yaml"}
 
 // projectCommand returns def's command with {project} replaced and the
 // absolute paths its sandbox may read. A transform without read paths runs
-// its command unchanged.
+// its command unchanged, and may not name {project}.
 func projectCommand(projectRoot string, def Def) (command, readOnly []string, err error) {
 	if len(def.Read) == 0 {
+		if slices.ContainsFunc(def.Command, usesProject) {
+			return nil, nil, fmt.Errorf("command uses %s but lists no read path",
+				metamodel.TransformProjectPlaceholder)
+		}
 		return def.Command, nil, nil
 	}
 	root, readOnly, err := ResolveReadPaths(projectRoot, def.Read)
@@ -37,12 +42,18 @@ func projectCommand(projectRoot string, def Def) (command, readOnly []string, er
 	return command, readOnly, nil
 }
 
-// ResolveReadPaths resolves a transform's read paths under projectRoot. It
-// returns the symlink-resolved root and each path as an absolute path under
-// it. A path is refused when it fails [metamodel.CheckTransformReadPath],
-// does not exist, passes through a symlink, or holds a dot-named entry or a
-// nested project. Symlinks inside a path are allowed: in the Linux sandbox
-// they resolve within its mount namespace, where unlisted targets are absent.
+func usesProject(arg string) bool {
+	return strings.Contains(arg, metamodel.TransformProjectPlaceholder)
+}
+
+// ResolveReadPaths resolves a transform's read paths under projectRoot on the
+// host disk, where the sandbox binds them from; files a packaged project
+// keeps only in its database are not found. It returns the symlink-resolved
+// root and each path as an absolute path under it. A path is refused when it
+// fails [metamodel.CheckTransformReadPath], is missing, passes through a
+// symlink, lies in or holds a nested project, or holds a dot-named entry.
+// The checks and the later bind are separate steps; only the operator can
+// write the project, so a swap in between is not guarded against.
 func ResolveReadPaths(projectRoot string, read []string) (string, []string, error) {
 	if projectRoot == "" {
 		return "", nil, errors.New("sandbox.read needs a project directory")
@@ -54,17 +65,9 @@ func ResolveReadPaths(projectRoot string, read []string) (string, []string, erro
 	walked := 0
 	out := make([]string, 0, len(read))
 	for _, rel := range read {
-		canonical, err := metamodel.CheckTransformReadPath(rel)
+		abs, err := resolveReadPath(root, rel)
 		if err != nil {
 			return "", nil, fmt.Errorf("sandbox.read %q: %w", rel, err)
-		}
-		abs := filepath.Join(root, filepath.FromSlash(canonical))
-		resolved, err := filepath.EvalSymlinks(abs)
-		if err != nil {
-			return "", nil, fmt.Errorf("sandbox.read %q: %w", rel, err)
-		}
-		if resolved != abs {
-			return "", nil, fmt.Errorf("sandbox.read %q passes through a symlink", rel)
 		}
 		if walked, err = checkReadTree(abs, walked); err != nil {
 			return "", nil, fmt.Errorf("sandbox.read %q: %w", rel, err)
@@ -74,9 +77,41 @@ func ResolveReadPaths(projectRoot string, read []string) (string, []string, erro
 	return root, out, nil
 }
 
+// resolveReadPath checks one entry and returns its absolute path under root.
+func resolveReadPath(root, rel string) (string, error) {
+	canonical, err := metamodel.CheckTransformReadPath(rel)
+	if err != nil {
+		return "", err
+	}
+	abs := filepath.Join(root, filepath.FromSlash(canonical))
+	resolved, err := filepath.EvalSymlinks(abs)
+	if err != nil {
+		return "", fmt.Errorf("%w (sandbox.read needs the files on disk)", err)
+	}
+	if resolved != abs {
+		return "", errors.New("passes through a symlink")
+	}
+	templates := filepath.Join(root, metamodel.TransformReadRoot)
+	for dir := filepath.Dir(abs); dir != templates; dir = filepath.Dir(dir) {
+		if marker := projectMarkerIn(dir); marker != "" {
+			return "", fmt.Errorf("lies in a nested project (%s)", marker)
+		}
+	}
+	return abs, nil
+}
+
+func projectMarkerIn(dir string) string {
+	for _, name := range projectMarkers {
+		if _, err := os.Lstat(filepath.Join(dir, name)); err == nil {
+			return filepath.Join(dir, name)
+		}
+	}
+	return ""
+}
+
 // checkReadTree walks dir without following symlinks and refuses a
-// dot-named entry, a project marker, or more than [maxReadEntries] entries
-// in total. It returns the running entry count.
+// dot-named entry, a project marker, or a running total of more than
+// [maxReadEntries] entries over all read paths. It returns that total.
 func checkReadTree(dir string, walked int) (int, error) {
 	err := filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
 		if err != nil {
@@ -84,7 +119,7 @@ func checkReadTree(dir string, walked int) (int, error) {
 		}
 		walked++
 		if walked > maxReadEntries {
-			return fmt.Errorf("holds more than %d entries", maxReadEntries)
+			return fmt.Errorf("the read paths hold more than %d entries in total", maxReadEntries)
 		}
 		if p == dir {
 			return nil

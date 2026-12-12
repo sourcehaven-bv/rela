@@ -191,8 +191,9 @@ func (r *Runner) Run(
 	return res.Output, res.UsedOutFile, err
 }
 
-// RunSpec holds per-call settings for [Runner.RunWith]. The zero value runs
-// like [Runner.Run].
+// RunSpec holds per-call settings for [Runner.RunWith]. With the zero value
+// RunWith runs like [Runner.Run], except that the command's working directory
+// is the run's temp dir.
 type RunSpec struct {
 	// InputName is the {in} file's path relative to the run's temp dir (""
 	// means "in"): a file name, or one directory and a file name separated by
@@ -211,7 +212,9 @@ type RunSpec struct {
 	// runner's: a transform's project files. Linux binds each read-only;
 	// macOS reads are unconfined, and writes outside the run's temp dir are
 	// denied there anyway. A path [SetHostReadOnly] would refuse, or one
-	// that does not exist, fails the run.
+	// that does not exist, fails the run. cmdexec does not know where the
+	// project's data lives: keeping these paths away from it is the
+	// caller's job (transform.ResolveReadPaths).
 	ReadOnly []string
 }
 

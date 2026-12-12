@@ -139,7 +139,8 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 }
 
 // validateTransformReadPaths resolves every transform's sandbox.read paths
-// on the host filesystem, the one the sandbox binds them from.
+// on the host disk, bypassing fs: the sandbox binds them from the host, so
+// an injected filesystem would answer the wrong question.
 func validateTransformReadPaths(root string, mm *metamodel.Metamodel) error {
 	if mm == nil {
 		return nil

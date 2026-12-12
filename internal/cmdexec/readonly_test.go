@@ -2,7 +2,9 @@ package cmdexec
 
 import (
 	"context"
+	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"slices"
@@ -68,8 +70,10 @@ func TestRunReadOnlyRefusesWrite(t *testing.T) {
 		{"sh", "-c", "echo changed > " + header},
 		{"sh", "-c", "echo new > " + filepath.Join(tmplDir, "new.tex")},
 	} {
-		if _, err := r.RunWith(context.Background(), cmd, nil, RunSpec{ReadOnly: []string{tmplDir}}); err == nil {
-			t.Errorf("write to a read-only path succeeded: %v", cmd)
+		_, err := r.RunWith(context.Background(), cmd, nil, RunSpec{ReadOnly: []string{tmplDir}})
+		var exitErr *exec.ExitError
+		if !errors.As(err, &exitErr) {
+			t.Errorf("%v: err = %v, want the command to run and fail", cmd, err)
 		}
 	}
 	got, err := os.ReadFile(header)
@@ -89,8 +93,9 @@ func TestRunReadOnlyHidesUnlistedProjectFiles(t *testing.T) {
 	root, tmplDir := readOnlyProject(t)
 	secret := filepath.Join(root, ".rela", "secrets.yaml")
 	res, err := r.RunWith(context.Background(), []string{"cat", secret}, nil, RunSpec{ReadOnly: []string{tmplDir}})
-	if err == nil || strings.Contains(string(res.Output), secretCanary) {
-		t.Errorf("read outside the listed paths succeeded: out=%q err=%v", res.Output, err)
+	var exitErr *exec.ExitError
+	if !errors.As(err, &exitErr) || strings.Contains(string(res.Output), secretCanary) {
+		t.Errorf("read outside the listed paths: out=%q err=%v, want the command to fail", res.Output, err)
 	}
 }
 

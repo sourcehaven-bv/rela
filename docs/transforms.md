@@ -41,6 +41,9 @@ Fields:
   [Reading project files](#reading-project-files).
 
 The command runs in its own temporary directory, not in the project directory.
+On Linux this was always so. On macOS a command used to run in rela's working
+directory, often the project; a relative path to a project file there now
+fails. Use `sandbox.read` and `{project}` instead.
 
 Registering `docx` above makes a "Word" export appear on every entity view and list
 view automatically — no per-view wiring.
@@ -73,6 +76,8 @@ transforms:
   starts with `.`, holds a nested project (`schema.yaml`), or holds more than
   4096 entries.
 - `rela validate` reports the same problems.
+- The files must be on disk. A packaged SQLite project that keeps its
+  `templates/` only in the database cannot list them yet.
 
 Everything under a listed path is readable by anyone who can write an entity
 body that gets exported (see [The threat](#the-threat)). List only
@@ -81,7 +86,11 @@ to on Linux.
 
 On macOS the sandbox does not confine reads, so a command can read the whole
 project whether or not a path is listed. There `sandbox.read` only provides
-`{project}`; writes to the project are blocked either way.
+`{project}`; writes to the project are blocked either way. The same holds when
+the operator runs commands unconfined. In both cases, pass `{project}` only as
+a direct file argument, never as a search path (pandoc `--resource-path`,
+`TEXINPUTS`): from a search path inside the project, an entity body can reach
+any project file by a relative path such as `../../.rela/secrets.yaml`.
 
 ### The tool must be installed
 
