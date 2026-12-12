@@ -5,7 +5,9 @@ title: Answer the read paths' per-type row gate in one store call
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+started: "2026-12-12"
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

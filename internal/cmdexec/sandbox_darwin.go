@@ -38,6 +38,10 @@ import (
 // on a macOS host that holds secrets; use the Linux tier for that.
 func newPlatformSandbox() Sandbox { return darwinSandbox{} }
 
+// sandboxSystemPaths is empty: macOS does not confine reads, so no path is
+// readable because the sandbox grants it.
+var sandboxSystemPaths []string
+
 type darwinSandbox struct{}
 
 func (darwinSandbox) Name() string { return "sandbox-exec" }

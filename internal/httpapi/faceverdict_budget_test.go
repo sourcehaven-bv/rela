@@ -55,14 +55,14 @@ func TestQueryBudget_ScopedVerdictListPageIsSizeIndependent(t *testing.T) {
 	for _, n := range []int{10, 50} {
 		counting := run(n, 0)
 		reads = append(reads, counting.Reads()-counting.Calls()["GetRelation"])
-		matching = append(matching, counting.Calls()["MatchingFaces"])
+		matching = append(matching, counting.Calls()["MatchingFaces"]+counting.Calls()["MatchingFacesBatch"])
 		detail = counting.String()
 	}
 	if reads[0] != reads[1] {
 		t.Errorf("store reads grow with page size: %d at 10 rows, %d at 50 (%s)", reads[0], reads[1], detail)
 	}
 	if matching[0] != matching[1] || matching[1] == 0 {
-		t.Errorf("MatchingFaces calls = %v, want equal and non-zero (%s)", matching, detail)
+		t.Errorf("row-gate store calls = %v, want equal and non-zero (%s)", matching, detail)
 	}
 	storetest.AssertScaleFree(t, func(pad int) (storetest.Cost, string) {
 		counting := run(10, pad)

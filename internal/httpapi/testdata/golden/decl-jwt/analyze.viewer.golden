@@ -1,8 +1,8 @@
 request: GET /api/v1/_analyze
 identity: signed assertion for viewer@example.test
 status: 200
-reads: GraphQueryHeaders=1 ListEntityHeaders=6 ListRelations=7 MatchingFaces=7
-breadth: ListEntityHeaders=6/6 ListRelations=30/7 MatchingFaces=33/7
+reads: GraphQueryHeaders=1 ListEntityHeaders=6 ListRelations=7 MatchingFaces=3 MatchingFacesBatch=4
+breadth: ListEntityHeaders=6/6 ListRelations=30/7 MatchingFaces=9/3 MatchingFacesBatch=24/4
 bodies: GraphQuery=0/1 ListEntityHeaders=0/6
 versions: 
 body:

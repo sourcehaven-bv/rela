@@ -16,6 +16,7 @@ package visibilitytest
 
 import (
 	"context"
+	"errors"
 	"maps"
 	"reflect"
 	"strings"
@@ -254,7 +255,8 @@ func RunReaderTests(t *testing.T, mk ReaderMaker) {
 	t.Run("RedactsOnCopy", func(t *testing.T) { testRedactsOnCopy(t, mk) })
 	t.Run("HiddenTitleFallsBackToID", func(t *testing.T) { testHiddenTitleFallback(t, mk) })
 	t.Run("FilterMixedVisibility", func(t *testing.T) { testFilterMixed(t, mk) })
-	t.Run("FilterGateErrorDropsTypeFailClosed", func(t *testing.T) { testFilterGateError(t, mk) })
+	t.Run("FilterGateErrorDropsTypeFailClosed", func(t *testing.T) { testFilterGateError(t, mk, false) })
+	t.Run("FilterGateErrorDropsTypeFailClosedPerType", func(t *testing.T) { testFilterGateError(t, mk, true) })
 	t.Run("FilterRelationsBothEndpointsRule", func(t *testing.T) { testFilterRelations(t, mk) })
 	t.Run("NilElementsDroppedNotPanicked", func(t *testing.T) { testNilElementsDropped(t, mk) })
 	t.Run("BindScopesOperation", func(t *testing.T) { testBindScopesOperation(t, mk) })
@@ -374,10 +376,14 @@ func testFilterMixed(t *testing.T, mk ReaderMaker) {
 	}
 }
 
-func testFilterGateError(t *testing.T, mk ReaderMaker) {
+func testFilterGateError(t *testing.T, mk ReaderMaker, perType bool) {
 	t.Helper()
 	w := newWorld(t)
-	r := mk(t, &erroringGate{inner: w.gate, failType: "person"}, w.redact, w.store)
+	var gate visibility.RowGate = &erroringGate{inner: w.gate, failType: "person"}
+	if perType {
+		gate = rowGateOnly{gate}
+	}
+	r := mk(t, gate, w.redact, w.store)
 	in := []*entity.Entity{
 		mustGet(t, w.store, "PRJ-1"),
 		mustGet(t, w.store, "P-1"),
@@ -403,10 +409,9 @@ func testFilterRelations(t *testing.T, mk ReaderMaker) {
 	if len(out) != 1 || out[0].From != "PRJ-1" || out[0].To != "P-1" {
 		t.Fatalf("FilterRelations = %v, want only PRJ-1→P-1", out)
 	}
-	// Batched endpoint gating: one ReadableFacesMany per distinct endpoint
-	// type (project, secret, person = 3), not per endpoint.
-	if counting.many > 3 {
-		t.Fatalf("FilterRelations made %d ReadableFacesMany calls, want ≤3 (one per distinct type)", counting.many)
+	if counting.many != 0 || counting.batch > 1 {
+		t.Fatalf("FilterRelations made %d ReadableFacesMany and %d ReadableFacesByType calls, want 0 and ≤1",
+			counting.many, counting.batch)
 	}
 	if got := r.FilterRelations(w.ctxFor(t, "bob"), nil); got != nil {
 		t.Fatalf("FilterRelations(nil) = %v, want nil", got)
@@ -756,16 +761,46 @@ func (g *erroringGate) ReadableFacesMany(
 	return g.inner.ReadableFacesMany(ctx, entityType, ids)
 }
 
+// ReadableFacesByType implements [visibility.BatchRowGate]: the inner
+// gate's answer for every type but failType, and errGate when failType was
+// asked.
+func (g *erroringGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	rest := maps.Clone(idsByType)
+	_, asked := rest[g.failType]
+	delete(rest, g.failType)
+	out, err := visibility.RowVerdictsByType(ctx, g.inner, rest)
+	if asked {
+		err = errors.Join(err, errGate)
+	}
+	return out, err
+}
+
+// rowGateOnly hides every method of a gate but [visibility.RowGate], so the
+// reader takes the per-type fallback.
+type rowGateOnly struct{ visibility.RowGate }
+
 var errGate = &gateError{}
 
 type gateError struct{}
 
 func (*gateError) Error() string { return "visibilitytest: deliberate gate failure" }
 
-// countingGate counts ReadableFacesMany calls (batching assertions).
+// countingGate counts ReadableFacesMany and ReadableFacesByType calls
+// (batching assertions).
 type countingGate struct {
 	inner visibility.RowGate
 	many  int
+	batch int
+}
+
+// ReadableFacesByType implements [visibility.BatchRowGate].
+func (g *countingGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	g.batch++
+	return visibility.RowVerdictsByType(ctx, g.inner, idsByType)
 }
 
 func (g *countingGate) PermitsRead(ctx context.Context, entityType, id string) (bool, error) {
