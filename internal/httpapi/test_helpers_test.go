@@ -145,6 +145,10 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 	// (TKT-3FL2S6). lateGatedReader is late-bound, so it tolerates app.acl /
 	// app.affordances being rebound below.
 	gatedReader := lateGatedReader{app: app}
+	rows, err := appbuild.ServicesEntityRowPicker(svc)
+	if err != nil {
+		panic(err.Error())
+	}
 	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), svc.Meta(), lua.ReadDeps{
 		VisibleReader: gatedReader,
 		Tracer:        lateGatedTracer{app: app},
@@ -152,7 +156,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		Meta:          svc.Meta(),
 		ProjectRoot:   paths.Root,
 		World:         store.TrivialScope(),
-	}, svc.Store(), appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()))
+	}, svc.Store(), rows)
 	if err != nil {
 		panic(err.Error())
 	}

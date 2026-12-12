@@ -3611,6 +3611,10 @@ reader who sees only the draft face is shown the draft. A `related()`
 condition on a type the reader reads only on named faces cannot be answered,
 and the rule reports that it did not run.
 
+A row that cannot be decrypted, such as a git-crypt file in a checkout
+without the key, is never checked: its properties cannot be read. A
+`per: entity` rule then judges the entity on a face that can be read.
+
 ### `when:` vs `when_condition:` — two dialects, on purpose
 
 `when:`/`then:` take **filter clauses** (`status=accepted`, `priority!=`) — one

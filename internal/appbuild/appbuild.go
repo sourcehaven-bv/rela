@@ -866,12 +866,16 @@ func (s *Services) GatedReads() GatedReadBundle {
 	if err != nil { // coverage-ignore: invariant: meta, gate and store are non-nil here
 		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
 	}
+	rows, err := EntityRowPicker(s.worlds, s.meta)
+	if err != nil { // coverage-ignore: invariant: Services compiled these worlds from meta
+		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
+	}
 	return GatedReadBundle{
 		Reader: gatedGraphReader{
 			rows: reader, raw: s.store, gateEndpoints: s.aclDeclarative != nil,
 		},
 		Tracer:     tr,
-		Validator:  newValidator(reader, s.meta, deps, gate, s.store, EntityRowPicker(s.worlds, s.meta)),
+		Validator:  newValidator(reader, s.meta, deps, gate, s.store, rows),
 		Searcher:   deps.Searcher,
 		Traversals: b,
 		Conditions: QueryConditions{meta: s.meta},
@@ -3278,9 +3282,8 @@ func assembleServices(
 	}
 	// coverage-ignore-end
 
-	val, err := validator.New(st, base.meta, readDeps, ungatedBinder(base.meta, st),
-		EntityRowPicker(base.worlds, base.meta))
-	if err != nil { // coverage-ignore: defensive: validator.New only fails on a nil dep; all are built above
+	val, err := newUngatedValidator(base, st, readDeps)
+	if err != nil {
 		return nil, err
 	}
 
@@ -3970,6 +3973,16 @@ type nopKV struct{}
 func (nopKV) Get(context.Context, string) ([]byte, error) { return nil, os.ErrNotExist }
 func (nopKV) Put(context.Context, string, []byte) error   { return nil }
 func (nopKV) Delete(context.Context, string) error        { return nil }
+
+// newUngatedValidator is the operator- and system-trust validator over the
+// raw store. It fails when base's worlds cannot pick a `per: entity` row.
+func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*validator.GenericValidator, error) {
+	rows, err := EntityRowPicker(base.worlds, base.meta)
+	if err != nil {
+		return nil, err
+	}
+	return validator.New(st, base.meta, deps, ungatedBinder(base.meta, st), rows)
+}
 
 // ungatedBinder answers `related(...)` against the raw store, for the
 // operator- and system-trust paths. It cannot fail: meta and st are required

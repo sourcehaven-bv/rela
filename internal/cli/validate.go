@@ -140,6 +140,10 @@ func (c *ValidateCmd) Run(ctx context.Context) error {
 		return err
 	}
 	ctx = appbuild.BindOrWarn(ctx, bind)
+	rows, err := appbuild.ServicesEntityRowPicker(checkSvc)
+	if err != nil {
+		return fmt.Errorf("initialize analysis service: %w", err)
+	}
 	checkAnalysis, err := analysis.New(analysis.Deps{
 		Store:       checkSvc.Store(),
 		Meta:        checkSvc.Meta(),
@@ -148,7 +152,7 @@ func (c *ValidateCmd) Run(ctx context.Context) error {
 		LuaCache:    checkSvc.ScriptEngine().LuaCache(),
 		FS:          checkSvc.FS(),
 		Paths:       checkSvc.Paths(),
-		EntityRows:  appbuild.EntityRowPicker(appbuild.CompiledWorlds(checkSvc), checkSvc.Meta()),
+		EntityRows:  rows,
 	})
 	if err != nil { // coverage-ignore: defensive: analysis.New only fails on nil deps; openProject on a valid
 		// project always supplies them

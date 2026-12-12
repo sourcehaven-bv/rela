@@ -1,11 +1,11 @@
 package appbuild
 
 import (
+	"errors"
 	"fmt"
 
-	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/worldreader"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
@@ -60,24 +60,28 @@ func CompiledWorlds(svc *Services) worlds.Compiled {
 	return svc.worlds
 }
 
-// EntityRowPicker returns the row picker of a `per: entity` validation rule
-// (BUG-8KDJRFP): [store.EntityRows] over w's default world, falling back to
-// its families scope, with meta's aliases resolved. The CLI and MCP validators
-// use it; httpapi, which cannot import appbuild, builds the same closure.
-func EntityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) func([]*entity.Entity) []*entity.Entity {
-	world, families := w.DefaultWorld(), w.Families()
-	return func(rows []*entity.Entity) []*entity.Entity {
-		return store.EntityRows(world, families, meta.ResolveAlias, rows)
-	}
+// EntityRowPicker is [validator.NewEntityRowPicker] over w's default world
+// and families scope.
+func EntityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
+	return validator.NewEntityRowPicker(meta, w.DefaultWorld(), w.Families())
 }
 
 // MetaEntityRowPicker is [EntityRowPicker] over the worlds meta declares, for
 // a caller that has a schema but no built [Services]. It fails when meta's
 // worlds do not compile.
-func MetaEntityRowPicker(meta *metamodel.Metamodel) (func([]*entity.Entity) []*entity.Entity, error) {
+func MetaEntityRowPicker(meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
 	compiled, err := worlds.Compile(meta)
 	if err != nil {
 		return nil, fmt.Errorf("compile worlds: %w", err)
 	}
-	return EntityRowPicker(compiled, meta), nil
+	return EntityRowPicker(compiled, meta)
+}
+
+// ServicesEntityRowPicker is [EntityRowPicker] over svc's compiled worlds and
+// schema.
+func ServicesEntityRowPicker(svc *Services) (validator.EntityRowPicker, error) {
+	if svc == nil {
+		return nil, errors.New("entity row picker: services are required")
+	}
+	return EntityRowPicker(svc.worlds, svc.Meta())
 }

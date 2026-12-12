@@ -11,8 +11,11 @@ package validator
 import (
 	"context"
 	"errors"
+	"fmt"
 	"iter"
 	"log/slog"
+	"maps"
+	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
@@ -90,6 +93,33 @@ const (
 // EntityRowPicker is [validation.EntityRowPicker], for wiring sites that
 // reach validation only through this package.
 type EntityRowPicker = validation.EntityRowPicker
+
+// NewEntityRowPicker is the row picker of a `per: entity` rule: one row per
+// entity, the prime of world, else the prime of families (BUG-8KDJRFP). It is
+// the one recipe every validator wires.
+//
+// It fails when families is unset or resolves no row of a type meta declares
+// faces for: such a picker would keep every face of that type, so a
+// `per: entity` rule would silently judge each face (TKT-C9CCC13).
+func NewEntityRowPicker(meta *metamodel.Metamodel, world, families store.WorldScope) (EntityRowPicker, error) {
+	if meta == nil {
+		return nil, errors.New("validator: entity row picker: metamodel is required")
+	}
+	if !world.IsSet() || !families.IsSet() {
+		return nil, errors.New("validator: entity row picker: world and families scopes are required")
+	}
+	for _, typ := range slices.Sorted(maps.Keys(meta.Entities)) {
+		if len(meta.Entities[typ].Faces) == 0 {
+			continue
+		}
+		if _, ok := families.For(typ); !ok {
+			return nil, fmt.Errorf("validator: entity row picker: the families scope does not cover faced type %q", typ)
+		}
+	}
+	return func(rows []*entity.Entity) []*entity.Entity {
+		return store.EntityRows(world, families, meta.ResolveAlias, rows)
+	}, nil
+}
 
 // RuleError is [validation.RuleError].
 type RuleError = validation.RuleError

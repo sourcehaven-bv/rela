@@ -538,7 +538,9 @@ func (s *Service) CheckRule(
 	return result
 }
 
-// filterCandidates filters entities by scope and entity type.
+// filterCandidates filters entities by scope and entity type. A locked
+// (encrypted) row is never a candidate: its properties cannot be read, so
+// judging it would report defects it may not have (TKT-C9CCC13).
 func (s *Service) filterCandidates(
 	entities []*entity.Entity,
 	scope map[string]bool,
@@ -548,6 +550,9 @@ func (s *Service) filterCandidates(
 	var candidates []*entity.Entity
 	applies := map[string]bool{}
 	for _, e := range entities {
+		if e.IsLocked() {
+			continue
+		}
 		if scope != nil {
 			if _, ok := scope[e.ID]; !ok {
 				continue

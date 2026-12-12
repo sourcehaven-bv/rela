@@ -1718,9 +1718,9 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 		Files:         app.cfgLoader,
 		World:         world,
 	}
-	families := familiesScope(app.worlds, meta)
-	rows := func(rs []*entity.Entity) []*entity.Entity {
-		return store.EntityRows(world, families, meta.ResolveAlias, rs)
+	rows, err := validator.NewEntityRowPicker(meta, world, familiesScope(app.worlds, meta))
+	if err != nil {
+		return err
 	}
 	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), meta, readDeps, app.store, rows)
 	if err != nil {

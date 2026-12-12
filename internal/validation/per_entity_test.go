@@ -67,3 +67,22 @@ func TestCheckRule_PerEntity(t *testing.T) {
 		}
 	})
 }
+
+// TestCheckRule_SkipsLockedRows: a locked (encrypted) row handed to the
+// service, as the CLI's analysis does, is never judged; its properties are
+// unreadable (TKT-C9CCC13).
+func TestCheckRule_SkipsLockedRows(t *testing.T) {
+	t.Parallel()
+	rule := metamodel.ValidationRule{Name: "needs-title", EntityType: "note", Then: []string{"title!="}}
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{"note": {
+		Label: "Note", Properties: map[string]metamodel.PropertyDef{"title": {Type: "string"}},
+	}}}
+	rows := []*entity.Entity{
+		{ID: "N-1", Type: "note", Properties: map[string]any{}},
+		{ID: "N-2", Type: "note", Properties: map[string]any{}, Inaccessible: []entity.InaccessibleField{{Name: "title"}}},
+	}
+	got := New(meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}).CheckRule(context.Background(), rule, rows, nil)
+	if len(got.Violations) != 1 || got.Violations[0].EntityID != "N-1" {
+		t.Fatalf("violations = %+v, want only N-1", got.Violations)
+	}
+}

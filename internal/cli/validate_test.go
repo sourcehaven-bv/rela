@@ -142,7 +142,7 @@ func TestRunValidationChecks_JSONOutput(t *testing.T) {
 		Meta:        svc.Meta(),
 		Tracer:      tr,
 		LuaReadDeps: svc.LuaReadDeps(),
-		EntityRows:  appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()),
+		EntityRows:  mustRowPicker(t, svc),
 	})
 	if err != nil {
 		t.Fatalf("analysis.New: %v", err)
