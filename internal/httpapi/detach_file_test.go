@@ -29,19 +29,19 @@ if removed == nil then return { message = "ERR " .. err } end
 return { message = "OK [" .. removed .. "]" }`
 }
 
-// attachReport stores body on AUD-1's report property as alice.
-func (a *attachApp) attachReport(t *testing.T, name, body string) {
+// attachReport stores notes.txt on AUD-1's report property as alice.
+func (a *attachApp) attachReport(t *testing.T) {
 	t.Helper()
 	msg := a.runAction(t, "alice", attachFileCall(
-		`entity = "AUD-1", property = "report", content = "`+body+`", filename = "`+name+`"`))
+		`entity = "AUD-1", property = "report", content = "plain notes", filename = "notes.txt"`))
 	if !strings.HasPrefix(msg, "OK ") {
-		t.Fatalf("attach %s: %s", name, msg)
+		t.Fatalf("attach notes.txt: %s", msg)
 	}
 }
 
 func TestDetachFile_ActionRemovesTheFile(t *testing.T) {
 	a := newAttachApp(t)
-	a.attachReport(t, "notes.txt", "plain notes")
+	a.attachReport(t)
 	updatesBefore := a.updateRecords()
 
 	if msg := a.runAction(t, "alice", detachFileCall(`entity = "AUD-1", property = "report"`)); msg != "OK [notes.txt]" {
@@ -121,7 +121,7 @@ func TestDetachFile_Refusals(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newAttachApp(t)
-			a.attachReport(t, "notes.txt", "plain notes")
+			a.attachReport(t)
 			msg := a.runAction(t, tc.user, detachFileCall(tc.opts))
 			if !strings.HasPrefix(msg, "ERR ") || !strings.Contains(msg, tc.want) {
 				t.Fatalf("message = %q, want an error containing %q", msg, tc.want)
@@ -135,7 +135,7 @@ func TestDetachFile_Refusals(t *testing.T) {
 
 func TestDetachFile_DenialIsAudited(t *testing.T) {
 	a := newAttachApp(t)
-	a.attachReport(t, "notes.txt", "plain notes")
+	a.attachReport(t)
 	a.runAction(t, "dave", detachFileCall(`entity = "AUD-1", property = "report"`))
 	for _, r := range a.audit.Records() {
 		if r.Op == audit.OpDeniedWrite && r.Subject != nil && r.Subject.ID == "AUD-1" {
@@ -149,23 +149,23 @@ func TestDetachFile_DenialIsAudited(t *testing.T) {
 // outside an HTTP request, with a bound identity but no read gate.
 func TestDetachFile_OutsideRequestIsGated(t *testing.T) {
 	a := newAttachApp(t)
-	a.attachReport(t, "notes.txt", "plain notes")
+	a.attachReport(t)
 	fd, err := newFileDetacher(a.app)
 	if err != nil {
 		t.Fatal(err)
 	}
 	req := lua.DetachFileRequest{Entity: "AUD-1", Property: "report"}
 
-	if _, err := fd.DetachFile(boundCtx(t, a, "dave"), req); err == nil ||
-		!strings.Contains(err.Error(), "permission denied") {
+	if _, daveErr := fd.DetachFile(boundCtx(t, a, "dave"), req); daveErr == nil ||
+		!strings.Contains(daveErr.Error(), "permission denied") {
 
-		t.Errorf("dave outside a request: err = %v, want permission denied", err)
+		t.Errorf("dave outside a request: err = %v, want permission denied", daveErr)
 	}
 	// No identity bound at all: refused, never written as anyone.
-	if _, err := fd.DetachFile(principalCtx("alice"), req); err == nil ||
-		!strings.Contains(err.Error(), "no identity") {
+	if _, unboundErr := fd.DetachFile(principalCtx("alice"), req); unboundErr == nil ||
+		!strings.Contains(unboundErr.Error(), "no identity") {
 
-		t.Errorf("unbound ctx: err = %v, want a refusal", err)
+		t.Errorf("unbound ctx: err = %v, want a refusal", unboundErr)
 	}
 	if n := len(a.stored(t, "report")); n != 1 {
 		t.Fatalf("a refused call left %d files, want 1", n)
@@ -194,7 +194,7 @@ func TestDetachFile_OtherFaceKeepsSharedBytes(t *testing.T) {
 	}
 	ctx := boundCtxFor(bob, t, d)
 
-	if _, err := fd.DetachFile(ctx, lua.DetachFileRequest{Entity: "TKT-1", Property: "screenshot"}); err == nil {
+	if _, bareErr := fd.DetachFile(ctx, lua.DetachFileRequest{Entity: "TKT-1", Property: "screenshot"}); bareErr == nil {
 		t.Error("a bare id of a faced entity was accepted")
 	}
 	removed, err := fd.DetachFile(ctx, lua.DetachFileRequest{Entity: "TKT-1@draft", Property: "screenshot"})
@@ -236,7 +236,7 @@ func TestDetachFile_FieldGates(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			a := newAttachApp(t)
-			a.attachReport(t, "notes.txt", "plain notes")
+			a.attachReport(t)
 			setTestResolver(t, a.app, fakeResolver{fv: tc.verdict})
 			msg := a.runAction(t, "alice", detachFileCall(`entity = "AUD-1", property = "report"`))
 			if !strings.HasPrefix(msg, "ERR ") || !strings.Contains(msg, tc.want) {
@@ -253,7 +253,7 @@ func TestDetachFile_FieldGates(t *testing.T) {
 // detach_file past the caller's own grants: dave may not update audits.
 func TestDetachFile_BypassDoesNotWiden(t *testing.T) {
 	a := newAttachApp(t)
-	a.attachReport(t, "notes.txt", "plain notes")
+	a.attachReport(t)
 	elevated := dataentryconfig.Action{
 		AllowACLBypass:  metamodel.ACLBypassWrite,
 		ElevatedUpdates: map[string][]string{"audit": {"title"}},
