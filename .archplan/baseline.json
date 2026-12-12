@@ -1,6 +1,12 @@
 {
   "version": 1,
   "findings": {
+    "concepts.data_clump-6d5b8a49d306": {
+      "state": "accepted",
+      "reason": "Design: apiwire's EntityType mirrors metamodel.EntityDef on purpose, as the rule against leaking storage types asks. TKT-STH1MTV's notice field brought the shared set to ten.",
+      "at": "2026-12-12T11:45:00Z",
+      "title": "The fields description, extends, faces, id_prefix, id_prefixes, … and properties appear together in 2 types across 2 components."
+    },
     "concepts.missing_operation-d60f02f07da6": {
       "state": "accepted",
       "reason": "By design: one reader per backend for the same store contract (Go walk, PostgreSQL SQL, SQLite SQL). The shared plan and aggregation already live in store (PlanElementRange, RangeSumFromAggregates); a single store operation cannot run backend SQL.",
