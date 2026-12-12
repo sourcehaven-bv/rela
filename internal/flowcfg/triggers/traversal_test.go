@@ -111,6 +111,14 @@ func TestProcess_NoTraversalNoBind(t *testing.T) {
 	}
 }
 
+// copyAutomation is condAutomation fired only by copy.
+func copyAutomation(cond, copyName string) Rule {
+	def := condAutomation(cond)
+	def.On.Created = false
+	def.On.Copy = []string{copyName}
+	return def
+}
+
 func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 	for _, tc := range []struct {
 		name string
@@ -124,9 +132,13 @@ func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 			"created"},
 		{"deleted trigger", delAutomation("related(entity, 'owned-by')"), []Option{WithTraversals(&stubBinder{})},
 			"with `on.deleted`"},
+		{"copy into a new entity", copyAutomation("related(entity, 'owned-by')", "spawn"),
+			[]Option{WithTraversals(&stubBinder{})}, "creates a new entity"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := New(traversalMeta(), []Rule{tc.def}, tc.opts...)
+			meta := traversalMeta()
+			meta.Copies = map[string]metamodel.CopyDef{"spawn": {From: "taak", To: "new taak"}}
+			_, err := New(meta, []Rule{tc.def}, tc.opts...)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("err = %v, want one mentioning %q", err, tc.want)
 			}
@@ -134,20 +146,23 @@ func TestNewEngine_RelatedRefusedAtLoad(t *testing.T) {
 	}
 }
 
-// A named face's edges are not the default face's, so the store's answer
-// would be about another entity: refuse instead of firing on it.
-func TestProcess_TraversalOnNamedFaceDoesNotFire(t *testing.T) {
-	b := &stubBinder{answer: false}
-	engine, err := New(traversalMeta(),
-		[]Rule{updAutomation("not related(entity, 'owned-by')")}, WithTraversals(b))
-	if err != nil {
-		t.Fatal(err)
-	}
-	ev := updated("taak-1")
-	ev.Entity.Face, ev.OldEntity.Face = "draft", "draft"
-	res := engine.Process(context.Background(), ev)
-	if res.PropertiesSet["status"] == "due-soon" || len(res.Warnings) == 0 {
-		t.Fatalf("fired on a named face (set=%v warnings=%v)", res.PropertiesSet, res.Warnings)
+// A row on a named face gets its id's answer (TKT-1TVR82B): the trigger fires
+// exactly when it would on the id.
+func TestProcess_TraversalOnNamedFace(t *testing.T) {
+	for _, related := range []bool{false, true} {
+		b := &stubBinder{answer: related}
+		engine, err := New(traversalMeta(),
+			[]Rule{updAutomation("not related(entity, 'owned-by')")}, WithTraversals(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		ev := updated("taak-1")
+		ev.Entity.Face, ev.OldEntity.Face = "draft", "draft"
+		res := engine.Process(context.Background(), ev)
+		if fired := res.PropertiesSet["status"] == "due-soon"; fired == related || len(res.Warnings) != 0 {
+			t.Fatalf("related=%v: fired=%v warnings=%v, want it to fire only when unrelated",
+				related, fired, res.Warnings)
+		}
 	}
 }
 

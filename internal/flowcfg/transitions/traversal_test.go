@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -17,12 +18,14 @@ type stubBinder struct {
 	answer map[string]bool
 	err    error
 	binds  int
+	ids    []string
 }
 
 func (b *stubBinder) Bind(
-	_ context.Context, _ string, _ []string, _ ...*predicate.Program,
+	_ context.Context, _ string, ids []string, _ ...*predicate.Program,
 ) (func(string) predicate.TraversalFunc, error) {
 	b.binds++
+	b.ids = append(b.ids, ids...)
 	if b.err != nil {
 		return nil, b.err
 	}
@@ -124,18 +127,60 @@ func TestEnforceUpdate_RelatedBindErrorFailsClosed(t *testing.T) {
 	}
 }
 
-func TestEnforceUpdate_RelatedOnNamedFaceFailsClosed(t *testing.T) {
-	b := &stubBinder{}
-	set, err := CompileTransitions(relatedMeta(true), WithTransitionTraversals(b))
-	if err != nil {
-		t.Fatal(err)
+// A row on a named face gets its id's answer (TKT-1TVR82B), on enforcement
+// and on a primed page alike. The page asks for each id once.
+func TestRelatedOnNamedFace(t *testing.T) {
+	onFace := func(e *entity.Entity, face string) *entity.Entity {
+		e.Face = entity.Face(face)
+		return e
 	}
-	old, nw := ent("T-1", "ticket", "open"), ent("T-1", "ticket", "dropped")
-	old.Face, nw.Face = entity.Face("en"), entity.Face("en")
-	err = set.EnforceUpdate(context.Background(), old, nw, inertGuard{}, nil)
-	if !errors.Is(err, ErrPreconditionFailed) || b.binds != 0 {
-		t.Fatalf("err = %v, binds = %d; want a precondition failure and no bind", err, b.binds)
+	for _, tc := range []struct {
+		name    string
+		owned   bool
+		to      string
+		wantErr error
+	}{
+		{"owned can close", true, "done", nil},
+		{"unowned cannot close", false, "done", ErrPreconditionFailed},
+		{"unowned can drop", false, "dropped", nil},
+		{"owned cannot drop", true, "dropped", ErrPreconditionFailed},
+	} {
+		t.Run("enforce/"+tc.name, func(t *testing.T) {
+			b := &stubBinder{answer: map[string]bool{"T-1": tc.owned}}
+			set, err := CompileTransitions(relatedMeta(true), WithTransitionTraversals(b))
+			if err != nil {
+				t.Fatal(err)
+			}
+			err = set.EnforceUpdate(context.Background(), onFace(ent("T-1", "ticket", "open"), "en"),
+				onFace(ent("T-1", "ticket", tc.to), "en"), inertGuard{}, nil)
+			if !errors.Is(err, tc.wantErr) && (tc.wantErr != nil || err != nil) {
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+		})
 	}
+	t.Run("primed page", func(t *testing.T) {
+		b := &stubBinder{answer: map[string]bool{"T-1": true}}
+		set, err := CompileTransitions(relatedMeta(true), WithTransitionTraversals(b))
+		if err != nil {
+			t.Fatal(err)
+		}
+		rows := []*entity.Entity{onFace(ent("T-1", "ticket", "open"), "en"),
+			onFace(ent("T-1", "ticket", "open"), "nl"), onFace(ent("T-2", "ticket", "open"), "en")}
+		ctx := set.PrimeTraversals(context.Background(), rows, nil)
+		for _, e := range rows {
+			got := map[string]bool{}
+			for _, v := range set.Performable(ctx, e, "status", inertGuard{}, nil) {
+				got[v.To] = v.Allowed
+			}
+			owned := e.ID == "T-1"
+			if want := map[string]bool{"done": owned, "dropped": !owned}; !maps.Equal(got, want) {
+				t.Errorf("%s@%s: verdicts %v, want %v", e.ID, e.Face, got, want)
+			}
+		}
+		if b.binds != 1 || !slices.Equal(b.ids, []string{"T-1", "T-2"}) {
+			t.Fatalf("binds = %d, ids = %v; want one bind of each id once", b.binds, b.ids)
+		}
+	})
 }
 
 // Performable answers every out-edge with one bind, and agrees with

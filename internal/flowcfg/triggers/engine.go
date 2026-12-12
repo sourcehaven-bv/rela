@@ -313,6 +313,10 @@ func (e *Engine) compileConditions() error {
 				return fmt.Errorf("trigger %q: `when` %q: %s(...) cannot be used with `on.created`; "+
 					"the entity's relations are written after it", auto.Name, src, predicate.FuncRelated)
 			}
+			if len(prog.Traversals()) > 0 && copiesIntoNew(e.meta, auto.On) {
+				return fmt.Errorf("trigger %q: `when` %q: %s(...) cannot be used with an `on.copy` alone whose "+
+					"copy creates a new entity; its relations are written after it", auto.Name, src, predicate.FuncRelated)
+			}
 			if err := e.checkTraversals(t, prog); err != nil {
 				return fmt.Errorf("trigger %q: `when` %q on %q: %w", auto.Name, src, t, err)
 			}
@@ -509,6 +513,22 @@ func (e *Engine) copyScopeAdmits(trigger Trigger, event Event) bool {
 }
 
 // copyOnly reports whether `on.copy:` is the trigger's only event key.
+// copiesIntoNew reports whether trigger fires only on copies and one of them
+// creates its target (`new <type>`). Such a trigger fires on the create of an
+// entity whose relations do not exist yet, as `on.created` does.
+func copiesIntoNew(meta *metamodel.Metamodel, trigger Trigger) bool {
+	if len(trigger.Copy) == 0 || !copyOnly(trigger) {
+		return false
+	}
+	for _, name := range trigger.Copy {
+		to, err := metamodel.ParseCopyTarget(meta.Copies[name].To)
+		if err == nil && to.IsNew {
+			return true
+		}
+	}
+	return false
+}
+
 func copyOnly(trigger Trigger) bool {
 	return !trigger.Created && !trigger.Updated && trigger.Property == "" && !trigger.Commented &&
 		trigger.RelationCreated == "" && trigger.RelationRemoved == ""

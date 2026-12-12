@@ -5,7 +5,8 @@ title: Transition and trigger related() refuse faced rows
 kind: enhancement
 priority: low
 effort: s
-status: backlog
+started: "2026-12-12"
+status: in-progress
 ---
 
 ## Description
@@ -27,6 +28,6 @@ answers the id, or the guide says why it cannot.
 
 ## Also
 
-The `acl.Request.GateTraversal` doc says an outgoing first hop reads the
-default state's tail. The store reads identity edges with an empty tail, as
-the TKT-IASYDD4 design review found. Correct that wording when this lands.
+The `acl.Request.GateTraversal` doc says an outgoing first hop reads the default
+state's tail. The store reads identity edges with an empty tail, as the
+TKT-IASYDD4 design review found. Correct that wording when this lands.
