@@ -44,6 +44,8 @@ type ScopeLowering struct {
 //   - a condition that reads a roll-up declines ([RollupRead]): the
 //     stored row holds no roll-up value
 //   - `current_user.tool` declines, as in [ConditionPrefilters]
+//   - a `related(...)` without `type =` on a union target declines
+//     ([ScopeUnionTraversal]): it is an `or` of one traversal per type
 //   - a `current_user` reference with no identity declines, so the Go path
 //     can fail the request closed rather than this matching the unset rows.
 //     That includes a traversal constrained by `current_user.id`: the
@@ -90,6 +92,9 @@ func LowerScope(
 			Property: eq.Attribute, Op: store.PropEqual, Value: value, Scalar: true,
 		})
 	}
+	if ScopeUnionTraversal(prog, meta, entityType) != "" {
+		return ScopeLowering{}, false
+	}
 	bound := make([]predicate.TraversalSpec, 0, len(traversals))
 	for _, spec := range traversals {
 		b, err := predicatefns.BindTraversal(spec, identity)
@@ -99,6 +104,23 @@ func LowerScope(
 		bound = append(bound, b)
 	}
 	return ScopeLowering{Props: props, Traversals: bound}, true
+}
+
+// ScopeUnionTraversal returns the relation of the first `related(...)` in
+// prog that walks to several types without a `type =`, or "" when there is
+// none. Such a traversal is answered as an `or` of one traversal per type
+// ([predicatefns.ExpandTraversal]), which [LowerScope] cannot express, so
+// it declines it and a `visible:` condition must name the type.
+func ScopeUnionTraversal(prog *predicate.Program, meta *metamodel.Metamodel, entityType string) string {
+	if prog == nil || meta == nil {
+		return ""
+	}
+	for _, spec := range prog.Traversals() {
+		if predicatefns.IsUnionTraversal(meta, entityType, spec) {
+			return spec.Path[len(spec.Path)-1]
+		}
+	}
+	return ""
 }
 
 // RollupRead returns the first roll-up property prog reads: on the entity of

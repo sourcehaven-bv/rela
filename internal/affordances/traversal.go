@@ -195,3 +195,18 @@ func refuseIdentityTraversal(prog *predicate.Program) error {
 	}
 	return nil
 }
+
+// refuseUnionTraversal refuses a `when:` traversal without `type =` whose
+// relation reaches several types. Elsewhere it matches any of them; in a
+// grant that would widen access silently when a type is added to the
+// relation's `to:`, so acl.yaml must name the types it grants through.
+func refuseUnionTraversal(meta *metamodel.Metamodel, entityType string, prog *predicate.Program) error {
+	for _, spec := range prog.Traversals() {
+		if predicatefns.IsUnionTraversal(meta, entityType, spec) {
+			return fmt.Errorf("%s(...) over %q reaches several types; acl.yaml must name them with "+
+				"type='...' (one %s(...) per type, joined with or), so adding a type to the relation "+
+				"does not widen the grant", predicate.FuncRelated, spec.Path[len(spec.Path)-1], predicate.FuncRelated)
+		}
+	}
+	return nil
+}
