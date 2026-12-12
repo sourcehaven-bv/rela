@@ -2,6 +2,7 @@ package acl
 
 import (
 	"context"
+	"fmt"
 	"maps"
 	"slices"
 
@@ -14,6 +15,7 @@ import (
 // [store.GraphQueryer.MatchingFaces] for the contract.
 type FaceMatcher interface {
 	MatchingFaces(ctx context.Context, q store.GraphQuery, ids []string) (map[string][]entity.Face, error)
+	MatchingFacesBatch(ctx context.Context, probes []store.FaceProbe) ([]map[string][]entity.Face, error)
 }
 
 // FaceVerdict is the set of one entity's faces a principal may read.
@@ -115,33 +117,96 @@ func (r *Request) ReadableFacesMany(ctx context.Context, entityType string, ids 
 }
 
 // readableFacesMany is [Request.ReadableFacesMany] for a composed scope.
-// The template query is copied: it is shared by every call.
 func (r *Request) readableFacesMany(ctx context.Context, rqr ReadQueryResult, ids []string) (FaceVerdicts, error) {
-	switch {
-	case rqr.DenyAll:
-		return UniformVerdicts(NoFacesVerdict()), nil
-	case rqr.AllowAll:
-		if rqr.Faces == nil {
-			return UniformVerdicts(AllFacesVerdict()), nil
-		}
-		return UniformVerdicts(FacesVerdict(rqr.Faces...)), nil
-	// coverage-ignore: defensive: readQuery always sets exactly one of AllowAll/DenyAll/Query, so once AllowAll and
-	// DenyAll are false Query is non-nil — a zero ReadQueryResult cannot occur
-	case rqr.Query == nil:
-		return FaceVerdicts{}, errReadQueryZero
+	q, fixed, err := faceProbeQuery(rqr)
+	if err != nil || q == nil {
+		return fixed, err
 	}
-	q := *rqr.Query
-	q.Faces = store.AllFaces()
-	q.FaceIn = rqr.Faces
-	matched, err := r.d.faceMatcher.MatchingFaces(ctx, q, ids)
+	matched, err := r.d.faceMatcher.MatchingFaces(ctx, *q, ids)
 	if err != nil {
 		return FaceVerdicts{}, err
 	}
+	return verdictsOf(matched), nil
+}
+
+// ReadableFacesByType is [Request.ReadableFacesMany] for several types at
+// once: one answer per key of idsByType, each the answer ReadableFacesMany
+// gives for that type and its ids. The types whose verdict depends on the
+// row share ONE [FaceMatcher.MatchingFacesBatch] call; the others need no
+// query. An error from any type fails the whole call.
+//
+// A function rather than a method: [Request] is at its plimsoll method load
+// line.
+//
+// Nil: rejected; r must be a Request from [Declarative.ForIdentity].
+//
+//archplan:guard=authz reason="row gate for batches of ids of several types, per face"
+func ReadableFacesByType(
+	ctx context.Context, r *Request, idsByType map[string][]string,
+) (map[string]FaceVerdicts, error) {
+	out := make(map[string]FaceVerdicts, len(idsByType))
+	var probes []store.FaceProbe
+	var probeTypes []string
+	for _, typ := range slices.Sorted(maps.Keys(idsByType)) {
+		q, fixed, err := faceProbeQuery(r.readQuery(ctx, typ))
+		if err != nil {
+			return nil, err
+		}
+		if q == nil {
+			out[typ] = fixed
+			continue
+		}
+		probes = append(probes, store.FaceProbe{Query: *q, IDs: idsByType[typ]})
+		probeTypes = append(probeTypes, typ)
+	}
+	if len(probes) == 0 {
+		return out, nil
+	}
+	answers, err := r.d.faceMatcher.MatchingFacesBatch(ctx, probes)
+	if err != nil {
+		return nil, err
+	}
+	if len(answers) != len(probes) {
+		return nil, fmt.Errorf("acl: read gate: %d answers for %d types", len(answers), len(probes))
+	}
+	for i, typ := range probeTypes {
+		out[typ] = verdictsOf(answers[i])
+	}
+	return out, nil
+}
+
+// faceProbeQuery turns a composed scope into the store question
+// [Request.ReadableFacesMany] asks. A verdict that does not depend on the
+// row comes back as fixed with a nil q. Otherwise q is the read query over
+// every stored face, restricted to the grant's face allowlist; the template
+// query is copied, because it is shared by every call.
+func faceProbeQuery(rqr ReadQueryResult) (q *store.GraphQuery, fixed FaceVerdicts, err error) {
+	switch {
+	case rqr.DenyAll:
+		return nil, UniformVerdicts(NoFacesVerdict()), nil
+	case rqr.AllowAll:
+		if rqr.Faces == nil {
+			return nil, UniformVerdicts(AllFacesVerdict()), nil
+		}
+		return nil, UniformVerdicts(FacesVerdict(rqr.Faces...)), nil
+	// coverage-ignore: defensive: readQuery always sets exactly one of AllowAll/DenyAll/Query, so once AllowAll and
+	// DenyAll are false Query is non-nil — a zero ReadQueryResult cannot occur
+	case rqr.Query == nil:
+		return nil, FaceVerdicts{}, errReadQueryZero
+	}
+	probe := *rqr.Query
+	probe.Faces = store.AllFaces()
+	probe.FaceIn = rqr.Faces
+	return &probe, FaceVerdicts{}, nil
+}
+
+// verdictsOf turns the matched faces of a per-row probe into verdicts.
+func verdictsOf(matched map[string][]entity.Face) FaceVerdicts {
 	byID := make(map[string]FaceVerdict, len(matched))
 	for id, faces := range matched {
 		if v := FacesVerdict(faces...); !v.None() {
 			byID[id] = v
 		}
 	}
-	return FaceVerdicts{perEntity: byID}, nil
+	return FaceVerdicts{perEntity: byID}
 }

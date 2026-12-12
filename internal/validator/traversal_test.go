@@ -82,6 +82,12 @@ func (c *countingMatch) MatchingFaces(
 	return c.GraphQueryer.MatchingFaces(ctx, q, ids)
 }
 
+func (c *countingMatch) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return store.MatchingFacesEach(ctx, c, probes)
+}
+
 func TestCheckRule_Traversal(t *testing.T) {
 	st := memstore.New()
 	seedTickets(t, st, 4)

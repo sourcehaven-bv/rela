@@ -112,6 +112,13 @@ func (filteredGraphQuery) MatchingFaces(
 	return nil, errGatedMatchingFaces
 }
 
+// MatchingFacesBatch is refused; see [errGatedMatchingFaces].
+func (filteredGraphQuery) MatchingFacesBatch(
+	context.Context, []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return nil, errGatedMatchingFaces
+}
+
 // refusingGraphQuery fails every query with err.
 type refusingGraphQuery struct{ err error }
 
@@ -129,5 +136,12 @@ func (r refusingGraphQuery) GraphCount(context.Context, store.GraphQuery) (match
 func (r refusingGraphQuery) MatchingFaces(
 	context.Context, store.GraphQuery, []string,
 ) (map[string][]entity.Face, error) {
+	return nil, r.err
+}
+
+// MatchingFacesBatch returns err.
+func (r refusingGraphQuery) MatchingFacesBatch(
+	context.Context, []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
 	return nil, r.err
 }

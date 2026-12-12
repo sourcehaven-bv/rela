@@ -59,8 +59,8 @@ func (v *edgeVisibility) seed(ctx context.Context, rows []*entity.Entity) error 
 }
 
 // load gates every stored face of the endpoints of rels it does not know
-// yet. The headers come from one store query; each row is then put to the
-// gate.
+// yet: one store query for their headers, then one gate call for all of
+// them, so the cost does not grow with len(rels).
 func (v *edgeVisibility) load(ctx context.Context, rels []*entity.Relation) error {
 	if v.gate == nil {
 		return nil
@@ -84,19 +84,25 @@ func (v *edgeVisibility) load(ctx context.Context, rels []*entity.Relation) erro
 	if len(ids) == 0 {
 		return nil
 	}
+	var headers []store.EntityHeader
 	for h, err := range store.ListEntityHeaders(ctx, v.st, store.EntityQuery{IDs: ids, Faces: store.AllFaces()}) {
 		if err != nil {
 			return err
 		}
-		if _, asked := loaded[h.ID]; !asked {
-			continue
+		if _, asked := loaded[h.ID]; asked {
+			headers = append(headers, h)
 		}
-		ok, gErr := v.gate.PermitsReadFace(ctx, h.Type, h.ID, h.Face)
-		if gErr != nil {
-			return gErr
+	}
+	if len(headers) > 0 {
+		set, err := askFaceGate(ctx, v.gate,
+			idsByType(headers, func(h store.EntityHeader) (string, string) { return h.Type, h.ID }))
+		if err != nil {
+			return err
 		}
-		if ok {
-			loaded[h.ID][h.Face] = true
+		for _, h := range headers {
+			if set.readable(h.Type, h.ID, h.Face) {
+				loaded[h.ID][h.Face] = true
+			}
 		}
 	}
 	maps.Copy(v.faces, loaded)
