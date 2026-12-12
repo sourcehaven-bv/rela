@@ -151,6 +151,12 @@ func unreachableTargets(p *acl.Policy, g acl.ScopeGrant) []string {
 		}
 	}
 
+	for _, relType := range g.RelationWrites {
+		if !anyBaseline(p, closesWrites) {
+			note("relation_writes", relType)
+		}
+	}
+
 	for entityType, fields := range g.Visible {
 		for _, field := range fields {
 			closed := anyBaseline(p, func(b acl.ClientBaseline) bool {
@@ -164,6 +170,13 @@ func unreachableTargets(p *acl.Policy, g acl.ScopeGrant) []string {
 
 	slices.Sort(out)
 	return out
+}
+
+// closesWrites reports whether a baseline narrows any write verb. Only then can
+// a scope's `relation_writes:` entry let an edge through that was refused.
+func closesWrites(b acl.ClientBaseline) bool {
+	return b.Create != nil || b.Update != nil || b.Delete != nil ||
+		len(b.DenyCreate) > 0 || len(b.DenyUpdate) > 0 || len(b.DenyDelete) > 0 || len(b.DenyWrite) > 0
 }
 
 // restrictsVerb reports whether an allow/deny pair constrains target — i.e.

@@ -476,6 +476,9 @@ func (r *PolicyResolver) compile(
 		if err == nil {
 			err = refuseIdentityTraversal(prog)
 		}
+		if err == nil {
+			err = refuseUnionTraversal(r.meta, entityType, prog)
+		}
 		if err == nil && r.traversals == nil {
 			err = fmt.Errorf("%s(...) is not available: no store is wired to answer it", predicate.FuncRelated)
 		}

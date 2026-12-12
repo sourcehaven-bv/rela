@@ -490,6 +490,7 @@ func (g *Generator) addCommonSchemas(spec *Spec) {
 			"label_plural": StringSchema(),
 			"plural":       StringSchema(),
 			"description":  StringSchema(),
+			"notice":       StringSchema(),
 			"primary":      StringSchema(),
 			"id_type":      StringSchema(),
 			"id_prefix":    StringSchema(),

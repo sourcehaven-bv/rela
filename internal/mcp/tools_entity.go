@@ -377,7 +377,8 @@ func (s *Server) handleCreateEntity(
 	e, _ := d.Store.Resolve(ctx, created.Ref().String())
 	if e == nil {
 		// Fallback: return minimal info
-		return textResult(fmt.Sprintf("Created %s %s", resolvedType, created.ID)), nil
+		return textResult(prefixWarnings(result.Warnings) + typeNotice(d.Meta, resolvedType) +
+			fmt.Sprintf("Created %s %s", resolvedType, created.ID)), nil
 	}
 
 	// The caller just wrote the body; echoing it back only costs context.
@@ -386,7 +387,7 @@ func (s *Server) handleCreateEntity(
 		return errorResult(err.Error()), nil
 	}
 	body := fmt.Sprintf("Created %s %s\n\n%s", resolvedType, created.ID, text)
-	return textResult(prefixWarnings(result.Warnings) + body), nil
+	return textResult(prefixWarnings(result.Warnings) + typeNotice(d.Meta, resolvedType) + body), nil
 }
 
 func (s *Server) handleUpdateEntity(
@@ -467,7 +468,7 @@ func (s *Server) handleUpdateEntity(
 	// Re-read the face that was written, by its explicit address.
 	updated, _ := st.Resolve(ctx, e.Ref().String())
 	if updated == nil {
-		return textResult(prefixWarnings(updateResult.Warnings) + "Updated " + id), nil
+		return textResult(prefixWarnings(updateResult.Warnings) + typeNotice(snap.deps.Meta, e.Type) + "Updated " + id), nil
 	}
 
 	// Relations are unchanged by an update and the body was just written by
@@ -477,7 +478,30 @@ func (s *Server) handleUpdateEntity(
 		return errorResult(convertErr.Error()), nil
 	}
 	body := fmt.Sprintf("Updated %s\n\n%s", id, text)
-	return textResult(prefixWarnings(updateResult.Warnings) + body), nil
+	return textResult(prefixWarnings(updateResult.Warnings) + typeNotice(snap.deps.Meta, e.Type) + body), nil
+}
+
+// typeNotice formats the schema's `notice:` for typeName as a section of a
+// write result, after any warnings so a result still starts with
+// `WARNINGS (` when there are some. An agent that skipped the schema tool
+// learns of the notice on its first write. Empty when the type has none.
+//
+//	NOTICE: <text>
+//	---
+func typeNotice(meta *metamodel.Metamodel, typeName string) string {
+	notice := noticeOf(meta, typeName)
+	if notice == "" {
+		return ""
+	}
+	return "NOTICE: " + notice + "\n---\n"
+}
+
+// noticeOf is the schema's `notice:` for typeName, or empty.
+func noticeOf(meta *metamodel.Metamodel, typeName string) string {
+	if def, ok := meta.GetEntityDef(typeName); ok {
+		return def.Notice
+	}
+	return ""
 }
 
 // prefixWarnings formats DEC-HWZHA soft-validation warnings as a
