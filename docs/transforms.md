@@ -429,6 +429,13 @@ Symlinks are followed before this check. rela-server, rela-desktop and
 `rela render` also refuse to start when a listed path is the project
 directory, contains it, or lies inside it.
 
+They also refuse to start when the project's secrets file can be read inside
+the sandbox: when `.rela/secrets.yaml`, or the systemd credential rela reads in
+its place, lies under `/usr`, `/bin`, `/sbin`, `/lib*` or a listed path. A
+project under `/usr/src/app` with a `.rela/secrets.yaml` is refused for this
+reason. Keep the project out of those directories, or load the secrets through
+a systemd credential (`rela secrets credential-name` prints its name).
+
 Do not list a socket in a directory that other users can write to, such as
 `/tmp`. While the daemon is down, any local user could create a fake socket
 there, and a fake scanner that always answers "clean" lets infected uploads

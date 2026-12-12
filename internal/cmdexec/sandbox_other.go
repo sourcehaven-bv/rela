@@ -16,6 +16,9 @@ import "runtime"
 //
 // Callers fail closed on ErrSandboxUnavailable, so untrusted input is refused
 // here rather than silently run unconfined.
+// sandboxSystemPaths is empty: no command runs confined on this platform.
+var sandboxSystemPaths []string
+
 func newPlatformSandbox() Sandbox {
 	return unavailableSandbox{
 		reason: "no supported sandbox mechanism on " + runtime.GOOS +

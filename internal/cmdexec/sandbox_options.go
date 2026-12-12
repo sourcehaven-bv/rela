@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/Sourcehaven-BV/rela/internal/secrets"
 )
 
 // This file holds sandbox POLICY — the operator-facing knobs and diagnostics
@@ -227,11 +229,12 @@ func within(p, dir string) bool {
 }
 
 // CheckProjectNotExposed returns an error when an operator read path is the
-// project directory, lies inside it, or contains it. The sandbox exists to keep
-// the project (entities of every user, .rela secrets) away from converters
-// that render untrusted content; cmdexec cannot know where the project lives,
-// so each composition root that has one calls this after [SetHostReadOnly].
-// Symlinks are resolved on both sides.
+// project directory, lies inside it, or contains it, or when the project's
+// active secrets file lies under a path every confined command can read. The
+// sandbox exists to keep the project (entities of every user, .rela secrets)
+// away from converters that render untrusted content; cmdexec cannot know
+// where the project lives, so each composition root that has one calls this
+// after [SetHostReadOnly]. Symlinks are resolved on both sides.
 func CheckProjectNotExposed(projectRoot string) error {
 	if projectRoot == "" {
 		return nil
@@ -246,6 +249,33 @@ func CheckProjectNotExposed(projectRoot string) error {
 							"sandboxed %s command; list paths outside the project (%s)",
 							p, projectRoot, purpose, purpose.readPathsSetting())
 					}
+				}
+			}
+		}
+	}
+	return checkSecretsNotExposed(projectRoot)
+}
+
+// checkSecretsNotExposed refuses a secrets file under a system path the
+// sandbox always grants or under an operator read path. Every confined command
+// could otherwise embed it in its output.
+func checkSecretsNotExposed(projectRoot string) error {
+	file := secrets.ActiveProjectFile(projectRoot)
+	if file == "" {
+		return nil
+	}
+	readable := slices.Clone(sandboxSystemPaths)
+	for purpose := range purposeCount {
+		readable = append(readable, HostReadOnly(purpose)...)
+	}
+	files := withResolved(filepath.Clean(file))
+	for _, p := range readable {
+		for _, cand := range withResolved(p) {
+			for _, f := range files {
+				if within(f, cand) {
+					return fmt.Errorf("the secrets file %s lies under %s, which every sandboxed command can read; "+
+						"move the project out of it or load the secrets through systemd credentials "+
+						"(see rela secrets credential-name)", file, p)
 				}
 			}
 		}
