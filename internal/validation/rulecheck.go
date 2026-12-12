@@ -23,7 +23,7 @@ import (
 // must instead pass [filter.CheckClause], the legacy matcher's own check.
 func CheckRules(meta *metamodel.Metamodel) []string {
 	ev := predicatefns.NewEvaluator(meta)
-	var problems []string
+	problems := make([]string, 0, len(meta.Validations))
 	for i := range meta.Validations {
 		problems = append(problems, checkRule(meta, ev, &meta.Validations[i])...)
 	}

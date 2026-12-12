@@ -9,8 +9,10 @@ why2: 'when:/then: clauses are never checked against the schema before a run; th
 why3: The RR-FI4DYL fallback gave one error class to valid-but-untranspilable and invalid clauses; the LoadErrors channel was later wired into the text renderers only.
 why4: Validation-rule checks are split over the loader (faces:, enforce:), the Configure-only CheckSchemaCompiles and the run itself; no single check runs on every entry point.
 why5: No shared error DTO or test requires every surface that renders a validation Result to carry its errors.
+prevention: CheckRules compiles every validation rule at schema load and refuses a broken one; machine-readable surfaces carry an errors list so a rule that did not run is never reported as passing (AM-validation-rules-compiled-at-load).
 started: "2026-12-12"
-status: review
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

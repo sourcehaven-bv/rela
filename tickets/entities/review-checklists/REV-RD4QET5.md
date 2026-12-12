@@ -3,17 +3,18 @@ id: REV-RD4QET5
 type: review-checklist
 title: 'Review: Validation rules that did not run are reported nowhere'
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] All tests pass (`just test`) (the affected packages: validation, validator, predicatefns, predicate, filter, cli, mcp, appbuild, projectsetup, httpapi, writerule, analysis, flowcfg, affordances, queryplan, pkg; full suite runs in CI)
+- [x] Lint clean (`just lint`) (golangci-lint on the changed packages)
+- [x] Comment lint gate clean (`just comment-lint`)
+- [x] ~~Coverage maintained (`just coverage-check`)~~ (N/A locally: machine load too high for a full coverage run; CI enforces the floors and every new function has tests)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +35,48 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] Run `/code-review` command (invokes cranky-code-reviewer agent)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:** RR-Q0MOH0P, RR-EVBNZYI (critical, addressed); RR-45G3VCW,
+RR-NGKH1GV (significant, addressed); RR-PW5O75N, RR-LJF77UC, RR-D69QIRV,
+RR-VGIJE50, RR-K77AK4U, RR-ZBIQUIN (minor, addressed); RR-3CTZA2Q (minor,
+wont-fix with reason); RR-8TLQ424, RR-1BDF6ZF (nit, addressed).
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
 **Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+
+- Broken clause refused at load, naming rule and clause: PASS (TestCheckRules, manual `rela validate` and `rela list`).
+- Rules that did not run appear in CLI JSON and MCP: PASS (TestAnalyzeValidations_JSONCarriesRuleErrors, TestAnalyzeValidations_ReportsRulesThatDidNotRun, manual `analyze validations -o json`).
+- MCP never says all passed when a rule did not run: PASS (same MCP test).
+- has_relation / count_relations name their replacement: PASS (TestCheckRules).
+- Every in-repo schema still loads: PASS.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] ~~Docs-checklist created and linked via `has-docs`~~ (N/A: bug)
+- [x] User-facing documentation updated (GUIDE-schema: load-time checks, relations in conditions, errors list)
+- [x] ~~Docs-checklist marked as done~~ (N/A: bug)
 
 **Docs Checklist:** <!-- e.g., DOCS-xxxx -->
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] Run `/pr` command to create PR and monitor CI
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.

@@ -175,6 +175,7 @@ func TestResultErrors_NameTheRule(t *testing.T) {
 	}
 	if got[1].Rule != "broken-lua" || got[1].Kind != ErrorKindScript || got[1].EntityID != "T-1" ||
 		!strings.Contains(got[1].Message, "boom") || got[1].Script == nil {
+
 		t.Errorf("second error = %+v, want a script error of broken-lua on T-1", got[1])
 	}
 	if (Result{}).Errors() != nil {
