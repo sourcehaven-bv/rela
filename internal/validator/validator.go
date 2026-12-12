@@ -66,24 +66,14 @@ type RuleResult struct {
 	// Violations is the list of entities that violated the rule, each
 	// with optional structured detail.
 	Violations []RuleViolation
-	// ScriptErrors describe Lua failures (compile, runtime, timeout,
-	// contract). Each carries enough context (path, line, source
-	// slice) to render an actionable message.
-	ScriptErrors []*lua.ScriptError
-	// LoadErrors describe lua_file: rules whose script could not be
-	// opened.
-	LoadErrors []LoadError
-	// Unread lists the rows the rule applies to but could not read.
-	Unread []UnreadRow
+	RuleFailures
 }
 
-// LoadError records a `lua_file:` rule whose script could not be
-// loaded. Mirrors validation.LoadError without exposing the
-// validation package directly.
-type LoadError struct {
-	RuleName string
-	Message  string
-}
+// LoadError is [validation.LoadError].
+type LoadError = validation.LoadError
+
+// RuleFailures is [validation.RuleFailures].
+type RuleFailures = validation.RuleFailures
 
 // Kinds of [RuleError], the same as the validation package reports.
 const (
@@ -272,7 +262,7 @@ func (v *GenericValidator) CheckRuleFull(
 	result := v.svc.CheckRule(ctx, rule, candidates, nil)
 	out := RuleResult{
 		Violations:   make([]RuleViolation, 0, len(result.Violations)),
-		ScriptErrors: result.ScriptErrors,
+		RuleFailures: result.RuleFailures,
 	}
 	for _, vi := range result.Violations {
 		out.Violations = append(out.Violations, RuleViolation{
@@ -282,13 +272,6 @@ func (v *GenericValidator) CheckRuleFull(
 			Detail:   vi.Detail,
 		})
 	}
-	for _, le := range result.LoadErrors {
-		out.LoadErrors = append(out.LoadErrors, LoadError{
-			RuleName: le.RuleName,
-			Message:  le.Message,
-		})
-	}
-	out.Unread = result.Unread
 	return out, nil
 }
 
