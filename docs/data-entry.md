@@ -7512,6 +7512,7 @@ lowercase letter and has at most 32 lowercase letters, digits, `-` or `_`.
 | ------- | -------- | ----------- |
 | `label` | yes      | The page title in the header, and the sidebar label of a `page:` entry that sets none |
 | `icon`  | no       | An [icon name](#icon-names), used by a `page:` entry that sets none |
+| `header` | no      | Markdown for a client to show below the page title, above the tabs, as on a [list](#lists) |
 | `tabs`  | yes      | The views of the page, in tab order. At least one |
 | `entity_type` | no | Makes the page an [entity page](#entity-pages) for entities of this type |
 | `badge` | no       | On an entity page, a property of the entity shown beside the title |
@@ -7551,7 +7552,9 @@ pages:
 The header shows the entity's title. `label:` is the page's name in error
 messages, and the title while the entity loads. `badge:` names a property of
 the entity. Its value is shown beside the title, drawn the way a form shows
-that property.
+that property. A client shows the type's
+[`notice:`](schema.md#entity-notice), if it has one, below the title and
+before the page's `header:`.
 
 A user who may update the entity can change the badge from the header: it is a
 picker, like the same property on the detail page, and a change saves only

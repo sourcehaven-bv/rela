@@ -73,6 +73,10 @@ type PageHeader struct {
 	Label string `yaml:"label" json:"label"`
 	// Icon is an optional glyph name, validated like a navigation entry icon.
 	Icon string `yaml:"icon,omitempty" json:"icon,omitempty"`
+	// Header is admin-authored markdown shown below the page title, above
+	// the tabs, like a list's [List.Header]. Clients sanitize it when they
+	// render it. Empty shows nothing.
+	Header string `yaml:"header,omitempty" json:"header,omitempty"`
 	// EntityType makes this an entity page for entities of that type.
 	EntityType string `yaml:"entity_type,omitempty" json:"entity_type,omitempty"`
 	// Badge names a property of EntityType whose value the header shows as

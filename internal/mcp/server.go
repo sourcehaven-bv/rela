@@ -591,7 +591,7 @@ func (d Deps) handlers() handlerSet {
 		attach:    attachmentHandler{store: d.Store, deps: d.Attachments},
 		comments:  commentHandler{reader: d.Comments.Reader, adder: d.Comments.Adder, writer: d.Comments.Writer},
 		actions:   actionHandler{runner: d.Commands.Actions},
-		convs:     conversionHandler{conv: d.Commands.Conversions, store: d.Store, watcher: d.Watcher},
+		convs:     conversionHandler{conv: d.Commands.Conversions, store: d.Store, watcher: d.Watcher, meta: d.Meta},
 		leases:    leaseHandler{svc: d.Leases},
 		records:   recordHandler{svc: d.Records},
 		channels: channelHandler{
@@ -759,6 +759,18 @@ func NewServer(deps Deps, version string, opts ...Option) (*Server, error) {
 // renegotiate the session, so a type added later appears in the schema tool
 // but not here. With the channel tools registered, it adds the rule for
 // their untrusted content.
+// noticeInstruction explains the NOTICE section of a write result, or is
+// empty when no entity type declares a notice.
+func noticeInstruction(meta *metamodel.Metamodel) string {
+	for _, def := range meta.Entities {
+		if def.Notice != "" {
+			return "After the warnings, a write to a type with a notice carries `NOTICE:` " +
+				"with the operator's note about the type; read it. "
+		}
+	}
+	return ""
+}
+
 func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
 	types := meta.EntityTypes()
 	natsort.Strings(types)
@@ -774,6 +786,7 @@ func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
 		"Entities carry a `url` to their page in the web app when the server knows its address; " +
 		"use it when you link an entity for the user. " +
 		"Write results start with `WARNINGS (n):` when soft validation failed; the write still succeeded. " +
+		noticeInstruction(meta) +
 		"In update_entity, a null property value removes the property; an empty string is ignored. " +
 		"To wait for changes instead of polling, use watch.")
 	if channels {
