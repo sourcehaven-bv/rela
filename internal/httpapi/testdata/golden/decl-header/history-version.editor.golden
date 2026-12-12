@@ -25,6 +25,9 @@ body:
       "update": true
     },
     "_fields": {
+      "_content": {
+        "writable": false
+      },
       "note": {
         "writable": false
       },

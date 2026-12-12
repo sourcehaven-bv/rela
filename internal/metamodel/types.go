@@ -1441,8 +1441,9 @@ const (
 // ReservedPropertyNames contains property names that cannot be used in metamodel definitions
 // because they conflict with built-in entity fields.
 var ReservedPropertyNames = map[string]bool{
-	"id":   true, // Entity.ID
-	"type": true, // Entity.Type
+	"id":       true, // Entity.ID
+	"type":     true, // Entity.Type
+	"_content": true, // the body, as acl.yaml `fields:` blocks name it (acl.ContentField)
 }
 
 // RelationScope declares what a relation type attaches to under content

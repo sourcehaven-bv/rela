@@ -430,6 +430,10 @@ func (g denyFieldGate) CheckFieldWrite(context.Context, *entity.Entity, map[stri
 	return nil
 }
 
+func (denyFieldGate) CheckContentWrite(context.Context, *entity.Entity) error {
+	return nil
+}
+
 func (denyFieldGate) WriteRecheck(
 	context.Context, *entity.Entity, map[string]any, []string,
 ) func(context.Context) error {

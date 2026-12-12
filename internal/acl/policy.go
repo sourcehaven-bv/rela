@@ -613,6 +613,12 @@ func grantsVerb(role RoleDef, op Op, target string) bool {
 	return false
 }
 
+// ContentField is the name a `fields:` block uses for the entity's markdown
+// body. A role with a `fields:` block for a row may change the body of an
+// existing row only when the block names it. The schema reserves the name,
+// so it never collides with a property.
+const ContentField = "_content"
+
 // FieldGrant grants a per-field affordance (write under `fields:`,
 // visibility under `visible:`) on the entity type it is keyed under.
 // When set conditions the grant on a predicate evaluated against the

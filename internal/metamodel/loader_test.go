@@ -92,6 +92,22 @@ entities:
 			wantPropName: "id",
 		},
 		{
+			name: "reserved property _content",
+			yaml: `
+version: "1.0"
+entities:
+  task:
+    label: Task
+    id_prefix: "TASK-"
+    id_type: sequential
+    properties:
+      _content:
+        type: string
+`,
+			wantErr:      true,
+			wantPropName: "_content",
+		},
+		{
 			name: "reserved property type",
 			yaml: `
 version: "1.0"
@@ -184,7 +200,7 @@ func TestWhitespacePropertyError_Error(t *testing.T) {
 
 func TestReservedPropertyNames(t *testing.T) {
 	// Verify the reserved names are what we expect
-	expectedReserved := []string{"id", "type"}
+	expectedReserved := []string{"id", "type", "_content"}
 
 	for _, name := range expectedReserved {
 		if !ReservedPropertyNames[name] {

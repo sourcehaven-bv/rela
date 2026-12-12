@@ -69,6 +69,10 @@ func (denyAllFieldGate) CheckCreateFieldWrite(context.Context, *entity.Entity, m
 	return errors.New("field write denied")
 }
 
+func (denyAllFieldGate) CheckContentWrite(context.Context, *entity.Entity) error {
+	return errors.New("field write denied")
+}
+
 var alice = principal.Principal{User: "alice", Tool: principal.ToolCLI}
 
 func taggerCtx() context.Context {

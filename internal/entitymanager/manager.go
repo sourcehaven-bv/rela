@@ -175,6 +175,21 @@ func checkFieldWrite(ctx context.Context, m *Manager, e *entity.Entity, set map[
 	return recordFieldDenial(ctx, m, e, m.deps.FieldGate.CheckFieldWrite(ctx, e, set, unset))
 }
 
+// checkContentWrite asks the [FieldWriteGate] whether the caller may change
+// the body of stored to content, and records a refusal like checkFieldWrite.
+// It asks only when the body changes. A grant's write (recheck) asks on any
+// handle, judged against the row this attempt read, so the caller's own
+// earlier check cannot go stale between a retry's reads.
+func checkContentWrite(ctx context.Context, m *Manager, stored *entity.Entity, content *string, recheck bool) error {
+	if content == nil || *content == stored.Content {
+		return nil
+	}
+	if !fieldGated(m) && (!recheck || m.bypassACL || m.cascadeWrite) {
+		return nil
+	}
+	return recordFieldDenial(ctx, m, stored, m.deps.FieldGate.CheckContentWrite(ctx, stored))
+}
+
 // checkCreateFieldWrite is checkFieldWrite for a create of e: the gate judges
 // the properties against what the caller may write when creating, not when
 // updating (BUG-Y5UF3K).
@@ -465,6 +480,9 @@ type Deps struct {
 // that takes depends on the operation: update for CheckFieldWrite (a patch of
 // an existing row), create for CheckCreateFieldWrite (BUG-Y5UF3K).
 //
+// CheckContentWrite judges a change to the body of the existing row e. The
+// manager asks it only when a patch changes the body.
+//
 // CheckRelationMetaWrite judges the meta keys a relation create or update of
 // a [FieldGated] handle names, against the relation `fields:` grants of the
 // edge's source row (BUG-O8QP7GX).
@@ -482,6 +500,7 @@ type FieldWriteGate interface {
 	CheckFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any, unset []string) error
 	WriteRecheck(ctx context.Context, e *entity.Entity, set map[string]any, unset []string) func(context.Context) error
 	CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error
+	CheckContentWrite(ctx context.Context, e *entity.Entity) error
 	CheckRelationMetaWrite(
 		ctx context.Context, source *entity.Entity, relType string, set map[string]any, unset []string,
 	) error
@@ -512,6 +531,11 @@ func (AllowAllFieldGate) WriteRecheck(
 
 // CheckCreateFieldWrite implements [FieldWriteGate] by allowing everything.
 func (AllowAllFieldGate) CheckCreateFieldWrite(context.Context, *entity.Entity, map[string]any) error {
+	return nil
+}
+
+// CheckContentWrite implements [FieldWriteGate] by allowing everything.
+func (AllowAllFieldGate) CheckContentWrite(context.Context, *entity.Entity) error {
 	return nil
 }
 
@@ -1671,6 +1695,9 @@ func (m *Manager) patchEntityOnce(
 		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
 			return nil, err
 		}
+	}
+	if err := checkContentWrite(ctx, m, stored, p.Content, pre.recheck); err != nil {
+		return nil, err
 	}
 	if err := rejectComputedPatch(m.deps, stored.Type, p.Properties, p.MetaUnset); err != nil {
 		return nil, err

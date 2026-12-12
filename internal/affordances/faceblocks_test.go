@@ -118,7 +118,7 @@ func TestFieldVerdicts_FaceBlocks(t *testing.T) {
 	}{
 		{
 			name: "face block restricts its face", user: "sam", verdicts: update, face: "vastgesteld",
-			readOnly: []string{"status", "tekst", "titel"},
+			readOnly: []string{"_content", "status", "tekst", "titel"},
 		},
 		{
 			name: "face block leaves another face open", user: "sam", verdicts: update, face: "concept",
@@ -129,11 +129,11 @@ func TestFieldVerdicts_FaceBlocks(t *testing.T) {
 		},
 		{
 			name: "type block alone on another face", user: "max", verdicts: update, face: "concept",
-			readOnly: []string{"ondertekend", "status", "tekst"},
+			readOnly: []string{"_content", "ondertekend", "status", "tekst"},
 		},
 		{
 			name: "type and face blocks add up on the face", user: "max", verdicts: update, face: "vastgesteld",
-			readOnly: []string{"status", "tekst"},
+			readOnly: []string{"_content", "status", "tekst"},
 		},
 		{
 			name: "face options block restricts its face", user: "cho", verdicts: update, face: "vastgesteld",
@@ -203,13 +203,13 @@ assignments:
 		readOnly []string
 	}{
 		{name: "no update on the face gives nothing there", user: "sam", face: "concept",
-			readOnly: []string{"ondertekend", "status", "tekst"}},
+			readOnly: []string{"_content", "ondertekend", "status", "tekst"}},
 		{name: "face block adds to another role's type block", user: "sam", face: "vastgesteld",
-			readOnly: []string{"status", "tekst"}},
+			readOnly: []string{"_content", "status", "tekst"}},
 		{name: "when: holds on the row", user: "gus", face: "vastgesteld", status: "open",
-			readOnly: []string{"status", "tekst"}},
+			readOnly: []string{"_content", "status", "tekst"}},
 		{name: "when: fails on the row", user: "gus", face: "vastgesteld", status: "gesloten",
-			readOnly: []string{"ondertekend", "status", "tekst"}},
+			readOnly: []string{"_content", "ondertekend", "status", "tekst"}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
