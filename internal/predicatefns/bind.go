@@ -67,6 +67,9 @@ func coerceProp(meta *metamodel.Metamodel, prop *metamodel.PropertyDef, raw any)
 	return coerceScalar(meta, prop, raw)
 }
 
+// coerceList binds a list property. A bare scalar reads as a one-element
+// list, except an empty string, which reads as an empty list as filter's
+// empty-value rule has it.
 func coerceList(meta *metamodel.Metamodel, prop *metamodel.PropertyDef, raw any) predicate.Value {
 	elems := []predicate.Value{}
 	switch v := raw.(type) {
@@ -79,9 +82,11 @@ func coerceList(meta *metamodel.Metamodel, prop *metamodel.PropertyDef, raw any)
 			elems = append(elems, coerceScalar(meta, prop, e))
 		}
 	case nil:
-		// empty list
+	case string:
+		if v != "" {
+			elems = append(elems, coerceScalar(meta, prop, v))
+		}
 	default:
-		// a bare scalar reads as a one-element list
 		elems = append(elems, coerceScalar(meta, prop, raw))
 	}
 	return predicate.NewList(elems)
