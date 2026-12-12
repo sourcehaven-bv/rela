@@ -33,8 +33,9 @@ func (c *Config) ListAssign(name string) (entityType string, hasAssign, ok bool)
 	return l.EntityType, l.Assign != nil, ok
 }
 
-// ViewEntityType is the entity type of configured view id of kind ("list"
-// or "kanban"), and whether it exists.
+// ViewEntityType is the entity type of configured view id of kind ("list",
+// "kanban", "dashboard" or "gantt"), and whether it exists. A dashboard
+// and a gantt have no single entity type: theirs is "".
 func (c *Config) ViewEntityType(kind, id string) (string, bool) {
 	switch kind {
 	case "list":
@@ -43,6 +44,12 @@ func (c *Config) ViewEntityType(kind, id string) (string, bool) {
 	case "kanban":
 		k, ok := c.Kanbans[id]
 		return k.EntityType, ok
+	case "dashboard":
+		_, ok := c.Dashboards[id]
+		return "", ok
+	case "gantt":
+		_, ok := c.Gantts[id]
+		return "", ok
 	}
 	return "", false
 }

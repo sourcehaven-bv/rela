@@ -236,8 +236,9 @@ func (c *Config) ListAssign(name string) (entityType string, hasAssign, ok bool)
 	return c.src.ListAssign(name)
 }
 
-// ViewEntityType is the entity type of configured view id of kind ("list"
-// or "kanban"), and whether it exists.
+// ViewEntityType is the entity type of configured view id of kind ("list",
+// "kanban", "dashboard" or "gantt"), and whether it exists. A dashboard
+// and a gantt have no single entity type: theirs is "".
 func (c *Config) ViewEntityType(kind, id string) (string, bool) {
 	if c == nil || c.src == nil {
 		return "", false
