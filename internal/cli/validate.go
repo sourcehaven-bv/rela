@@ -95,6 +95,7 @@ func (c *ValidateCmd) Run(ctx context.Context) error {
 		{"mail templates", result.MailTemplatesError}, {"schedules", result.SchedulesError},
 		{"connections", result.ConnectionsError}, {"subscriptions", result.SubscriptionsError},
 		{"remotes", result.RemotesError}, {"imports", result.ImportsError},
+		{"transform read paths", result.TransformsError},
 	} {
 		if item.err != nil {
 			fmt.Printf("  ✗ %s: %v\n", item.name, item.err)

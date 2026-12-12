@@ -1386,9 +1386,17 @@ func (c *CopyDef) UnmarshalYAML(unmarshal func(any) error) error {
 }
 
 type TransformDef struct {
-	From     string   `yaml:"from"`
-	Command  []string `yaml:"command"`
-	Produces string   `yaml:"produces"`
+	From     string           `yaml:"from"`
+	Command  []string         `yaml:"command"`
+	Produces string           `yaml:"produces"`
+	Sandbox  TransformSandbox `yaml:"sandbox,omitempty"`
+}
+
+// TransformSandbox widens one transform's sandbox. Read lists project paths
+// under templates/ that the command may read through the {project}
+// placeholder; see [CheckTransformReadPath].
+type TransformSandbox struct {
+	Read []string `yaml:"read,omitempty"`
 }
 
 // FileMax returns the effective attachment cap for a file property:

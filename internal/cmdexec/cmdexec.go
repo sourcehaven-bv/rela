@@ -207,6 +207,12 @@ type RunSpec struct {
 	// Timeout replaces the runner's timeout when positive. It may not exceed
 	// the runner's timeout, so a caller can only shorten the bound.
 	Timeout time.Duration
+	// ReadOnly are absolute host paths this run may read, on top of the
+	// runner's: a transform's project files. Linux binds each read-only;
+	// macOS reads are unconfined, and writes outside the run's temp dir are
+	// denied there anyway. A path [SetHostReadOnly] would refuse, or one
+	// that does not exist, fails the run.
+	ReadOnly []string
 }
 
 // RunResult is what [Runner.RunWith] returns.
@@ -297,6 +303,9 @@ func (r *Runner) run(
 		}
 		inName = spec.InputName
 	}
+	if err := checkRunReadOnly(spec.ReadOnly); err != nil {
+		return RunResult{}, err
+	}
 	timeout := r.timeout
 	if spec.Timeout > 0 && spec.Timeout < timeout {
 		timeout = spec.Timeout
@@ -328,7 +337,7 @@ func (r *Runner) run(
 	}
 	outPath := filepath.Join(dir, "out")
 
-	args, err = r.confine(args, dir)
+	args, err = r.confine(args, dir, spec.ReadOnly)
 	if err != nil {
 		return RunResult{UsedOutFile: usesOut}, err
 	}
@@ -457,11 +466,11 @@ func (r *Runner) execute(
 // unconfined run is a server-side request forgery primitive, and a parser bug
 // becomes a foothold. Fails CLOSED when confinement is required but unavailable;
 // it never silently downgrades to an unconfined run.
-func (r *Runner) confine(args []string, dir string) ([]string, error) {
+func (r *Runner) confine(args []string, dir string, readOnly []string) ([]string, error) {
 	// Unconditional: the implementation chosen in New already encodes the policy.
 	// A working backend wraps; disabledSandbox passes through (operator opted
 	// out); unavailableSandbox errors, which is the fail-closed path.
-	wrapped, err := r.sandbox.Wrap(args, Spec{WritableDir: dir, ExtraReadOnly: r.extraReadOnly})
+	wrapped, err := r.sandbox.Wrap(args, Spec{WritableDir: dir, ExtraReadOnly: r.extraReadOnly, ReadOnly: readOnly})
 	if err != nil {
 		if errors.Is(err, ErrSandboxUnavailable) {
 			return nil, fmt.Errorf("cmdexec: refusing to run %q unconfined: %w", args[0], err)
@@ -469,6 +478,23 @@ func (r *Runner) confine(args []string, dir string) ([]string, error) {
 		return nil, fmt.Errorf("cmdexec: sandbox: %w", err)
 	}
 	return wrapped, nil
+}
+
+// checkRunReadOnly refuses a per-run read path that is not absolute and
+// clean, that [unsafeReadPath] refuses, or that does not exist.
+func checkRunReadOnly(paths []string) error {
+	for _, p := range paths {
+		if !filepath.IsAbs(p) || filepath.Clean(p) != p {
+			return fmt.Errorf("cmdexec: read-only path %q is not absolute and clean", p)
+		}
+		if reason := unsafeReadPath(p); reason != "" {
+			return fmt.Errorf("cmdexec: read-only path %s refused: %s", p, reason)
+		}
+		if _, err := os.Stat(p); err != nil {
+			return fmt.Errorf("cmdexec: read-only path: %w", err)
+		}
+	}
+	return nil
 }
 
 // cappedWriter fails the write once more than `remaining` bytes are seen,

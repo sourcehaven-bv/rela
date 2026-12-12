@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"time"
 )
 
@@ -41,6 +42,12 @@ type Spec struct {
 	// filesystem object, and the network namespace stays isolated. A path that
 	// does not exist on the host is skipped, not an error.
 	ExtraReadOnly []string
+	// ReadOnly are host paths bound read-only for this run only, such as a
+	// transform's project files ([RunSpec.ReadOnly]). Unlike ExtraReadOnly
+	// they grant no unix-socket connects on macOS, and a missing path fails
+	// the run instead of being skipped. Each must be absolute; one that
+	// contains WritableDir is refused.
+	ReadOnly []string
 }
 
 // Sandbox confines an external command. Implementations rewrite an argv into a
@@ -124,9 +131,14 @@ func validateSpec(argv []string, spec Spec) error {
 	// contains it would make the command's only writable directory read-only.
 	// [unsafeReadPath] already refuses the OS temp dir and its parents; this
 	// covers any other WritableDir (WithTempDir).
-	for _, p := range spec.ExtraReadOnly {
+	for _, p := range slices.Concat(spec.ExtraReadOnly, spec.ReadOnly) {
 		if within(filepath.Clean(spec.WritableDir), filepath.Clean(p)) {
 			return fmt.Errorf("cmdexec: sandbox: read path %s contains the writable directory %s", p, spec.WritableDir)
+		}
+	}
+	for _, p := range spec.ReadOnly {
+		if !filepath.IsAbs(p) {
+			return fmt.Errorf("cmdexec: sandbox: read-only path %q is not absolute", p)
 		}
 	}
 	return nil

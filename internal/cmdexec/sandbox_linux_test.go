@@ -16,3 +16,19 @@ func TestSystemReadOnlyPathsAreFixed(t *testing.T) {
 			systemReadOnlyPaths, want)
 	}
 }
+
+func TestLinuxWrapBindsReadOnlyStrictly(t *testing.T) {
+	argv, err := linuxSandbox{}.Wrap([]string{"true"}, Spec{
+		WritableDir: "/tmp/run", ExtraReadOnly: []string{"/opt/op"}, ReadOnly: []string{"/srv/p/templates"},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	i := slices.Index(argv, "/srv/p/templates")
+	if i < 1 || argv[i-1] != "--ro-bind" {
+		t.Errorf("read-only path not bound with --ro-bind: %v", argv)
+	}
+	if slices.Index(argv, "/srv/p/templates") < slices.Index(argv, "/tmp") {
+		t.Errorf("read-only bind precedes --tmpfs /tmp: %v", argv)
+	}
+}

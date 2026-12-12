@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"gopkg.in/yaml.v3"
@@ -24,6 +26,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/subscription"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
+	"github.com/Sourcehaven-BV/rela/internal/transform"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
 
@@ -51,13 +54,17 @@ type ValidateResult struct {
 	// ImportsError lists the mapping files in imports/ that do not parse or
 	// validate. Nil when all are valid or there are none.
 	ImportsError error
+	// TransformsError lists the transforms whose sandbox.read paths are
+	// missing, pass through a symlink, or hold a dot-named file or a nested
+	// project. Nil when all resolve or the schema did not load.
+	TransformsError error
 }
 
 // HasErrors returns true if any validation failed.
 func (r *ValidateResult) HasErrors() bool {
 	return r.MetamodelError != nil || r.DataEntryError != nil || r.MailTemplatesError != nil ||
 		r.SchedulesError != nil || r.ConnectionsError != nil || r.SubscriptionsError != nil ||
-		r.RemotesError != nil || r.ImportsError != nil
+		r.RemotesError != nil || r.ImportsError != nil || r.TransformsError != nil
 }
 
 // Validate validates project configuration files (metamodel.yaml, data-entry.yaml)
@@ -126,8 +133,28 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 	result.SubscriptionsError = validateSubscriptions(ctx, proj.Root, mm, fs)
 	result.RemotesError = validateRemotes(ctx, proj.Root, mm, fs)
 	result.ImportsError = validateImports(ctx, proj.Root, mm, fs)
+	result.TransformsError = validateTransformReadPaths(proj.Root, result.Metamodel)
 
 	return result, nil
+}
+
+// validateTransformReadPaths resolves every transform's sandbox.read paths
+// on the host filesystem, the one the sandbox binds them from.
+func validateTransformReadPaths(root string, mm *metamodel.Metamodel) error {
+	if mm == nil {
+		return nil
+	}
+	var errs []error
+	for _, name := range slices.Sorted(maps.Keys(mm.Transforms)) {
+		read := mm.Transforms[name].Sandbox.Read
+		if len(read) == 0 {
+			continue
+		}
+		if _, _, err := transform.ResolveReadPaths(root, read); err != nil {
+			errs = append(errs, fmt.Errorf("transform %q: %w", name, err))
+		}
+	}
+	return errors.Join(errs...)
 }
 
 // validateConnections parses connections.yaml the way assembly does. An

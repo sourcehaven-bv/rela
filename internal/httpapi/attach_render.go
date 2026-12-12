@@ -409,7 +409,7 @@ func (ar attachRenderer) convert(
 		}
 		return md, conv.produces, nil
 	}
-	res, err := ar.a.export.engine.Run(ctx, conv.reg, conv.name, render)
+	res, err := ar.a.export.engine.Run(ctx, ar.a.export.projectRoot(), conv.reg, conv.name, render)
 	if err != nil {
 		return nil, "", conversionFailed("transform "+conv.name, err)
 	}
