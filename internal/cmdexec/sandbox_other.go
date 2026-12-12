@@ -22,3 +22,6 @@ func newPlatformSandbox() Sandbox {
 			" (Linux uses bubblewrap; macOS uses sandbox-exec)",
 	}
 }
+
+// sandboxSystemPaths is empty: no command runs confined on this platform.
+var sandboxSystemPaths []string

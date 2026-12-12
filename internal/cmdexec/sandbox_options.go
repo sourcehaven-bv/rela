@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"sync/atomic"
+
+	"github.com/Sourcehaven-BV/rela/internal/secrets"
 )
 
 // This file holds sandbox POLICY — the operator-facing knobs and diagnostics
@@ -227,11 +229,12 @@ func within(p, dir string) bool {
 }
 
 // CheckProjectNotExposed returns an error when an operator read path is the
-// project directory, lies inside it, or contains it. The sandbox exists to keep
-// the project (entities of every user, .rela secrets) away from converters
-// that render untrusted content; cmdexec cannot know where the project lives,
-// so each composition root that has one calls this after [SetHostReadOnly].
-// Symlinks are resolved on both sides.
+// project directory, lies inside it, or contains it, or when the project's
+// active secrets file lies under a path every confined command can read. The
+// sandbox exists to keep the project (entities of every user, .rela secrets)
+// away from converters that render untrusted content; cmdexec cannot know
+// where the project lives, so each composition root that has one calls this
+// after [SetHostReadOnly]. Symlinks are resolved on both sides.
 func CheckProjectNotExposed(projectRoot string) error {
 	if projectRoot == "" {
 		return nil
@@ -250,7 +253,43 @@ func CheckProjectNotExposed(projectRoot string) error {
 			}
 		}
 	}
+	return checkSecretsNotExposed(projectRoot)
+}
+
+// checkSecretsNotExposed refuses a secrets file under a system path the
+// sandbox always grants or under an operator read path. Every confined command
+// could otherwise embed it in its output.
+func checkSecretsNotExposed(projectRoot string) error {
+	for _, file := range secrets.ProjectFiles(projectRoot) {
+		files := withResolved(filepath.Clean(file))
+		if p := firstCovering(files, sandboxSystemPaths); p != "" {
+			return fmt.Errorf("the secrets file %s lies under %s, which every sandboxed command can read; "+
+				"move the project out of it, or load the secrets through a systemd credential "+
+				"(see rela secrets credential-name) and delete the file", file, p)
+		}
+		for purpose := range purposeCount {
+			if p := firstCovering(files, HostReadOnly(purpose)); p != "" {
+				return fmt.Errorf("the secrets file %s lies under the read path %s, which every sandboxed %s "+
+					"command can read; remove it from %s", file, p, purpose, purpose.readPathsSetting())
+			}
+		}
+	}
 	return nil
+}
+
+// firstCovering returns the first of dirs that contains one of files, with
+// symlinks in dirs resolved, or "" when none does.
+func firstCovering(files, dirs []string) string {
+	for _, d := range dirs {
+		for _, cand := range withResolved(d) {
+			for _, f := range files {
+				if within(f, cand) {
+					return d
+				}
+			}
+		}
+	}
+	return ""
 }
 
 // ParseReadPaths splits a PATH-style list (the format of [Purpose.EnvVar])
