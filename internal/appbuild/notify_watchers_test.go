@@ -8,6 +8,7 @@ package appbuild_test
 import (
 	"context"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -79,13 +80,15 @@ func TestNotify_WatchersAndAssignees(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodelBody(t, root, watchersMetamodel)
 	writeProjectFile(t, root, "flows.yaml", watchersFlows)
-	writePolicy(t, root, pileLifecyclePolicy+`  P-1: admin
+	writePolicy(t, root, strings.Replace(pileLifecyclePolicy, "assignments:\n",
+		"  people-only:\n    read: [person]\nassignments:\n", 1)+`  P-1: admin
   P-2: admin
   P-3: admin
   P-4: admin
+  P-5: people-only
 `)
 	writeFile(t, filepath.Join(root, "entities", "tasks", "T-1.md"), "---\nid: T-1\ntype: task\nstatus: open\n---\n")
-	for _, p := range []string{"P-1", "P-2", "P-3", "P-4"} {
+	for _, p := range []string{"P-1", "P-2", "P-3", "P-4", "P-5"} {
 		writeFile(t, filepath.Join(root, "entities", "people", p+".md"),
 			"---\nid: "+p+"\ntype: person\nemail: "+p+"@example.com\n---\n")
 	}
@@ -93,6 +96,8 @@ func TestNotify_WatchersAndAssignees(t *testing.T) {
 		"---\nfrom: P-1\nrelation: responsible-for\nto: T-1\n---\n")
 	writeFile(t, filepath.Join(root, "relations", "T-1--watched-by--P-2.md"),
 		"---\nfrom: T-1\nrelation: watched-by\nto: P-2\n---\n")
+	writeFile(t, filepath.Join(root, "relations", "T-1--watched-by--P-5.md"),
+		"---\nfrom: T-1\nrelation: watched-by\nto: P-5\n---\n")
 
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
@@ -118,6 +123,9 @@ func TestNotify_WatchersAndAssignees(t *testing.T) {
 	require.Equal(t, []string{"T-1 status by P-3"}, items("P-1"), "the assignee")
 	require.Equal(t, []string{"T-1 status by P-3"}, items("P-2"), "the watcher")
 	require.Empty(t, items("P-3"), "the actor")
+	require.Equal(t, []string{"T-1 status by P-3"}, items("P-5"), "stored for a watcher who may not read the task")
+	_, readErr := svc.GatedReads().Reader.Resolve(as("P-5"), "T-1")
+	require.Error(t, readErr, "the pile read gate hides the item from that watcher")
 
 	_, err = svc.EntityManager().CreateRelation(as("P-3"),
 		entity.RelationKey{From: "P-4", Type: "responsible-for", To: "T-1"}, entity.RelationOptions{})

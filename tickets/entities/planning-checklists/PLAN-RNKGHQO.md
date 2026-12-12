@@ -124,6 +124,15 @@ the schema and ACL user type; invalid config refuses to load.
 receives only the target, never the body.
 - Toggle click (user input): goes to existing relation endpoints; server ACL
 decides.
+- Configure editing API (user input): may now edit `notify.about`,
+`notify.to.end`, `notify.to.[]` and `relation_toggles.**`. Every trigger edit
+is judged against acl.yaml (a notify `via` of several hops is refused), and an
+`end` whose item would be the recipient's own record is a load error.
+
+**Output Paths:**
+- `_config` serves `relation_toggles` with `stored_relation` and
+`entity_is_source`. That is config, which is not secret (AGENTS.md).
+- Pile items are read through the pile handler's per-recipient read gate.
 
 **Security-Sensitive Operations:**
 - Pushes into other users' piles: write-only, no count or existence returned,
