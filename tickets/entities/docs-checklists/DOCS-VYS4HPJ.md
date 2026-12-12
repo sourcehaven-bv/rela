@@ -13,7 +13,8 @@ status: done
 - [x] Function/type docs if public API
 
 `Restriction.RelationWrites` documents the key; `validateCeilingRelationWrites`,
-`confersRoles`, `relationCeilingDenial`, `ceilingOpensRelation` and
+`confersRoles`, `compiledCeiling.opensRelation`,
+`compiledCeiling.explainOpenedRelationDenial` and
 `compiledCeiling.permitsRelationWrite` carry their contracts. The
 `RelationWriteGrant` godoc conjunction now names the opening.
 
