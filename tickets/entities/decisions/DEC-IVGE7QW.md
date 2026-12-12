@@ -32,6 +32,8 @@ reviewer resolves. Never a silent overwrite.
 `writes: propose`. Scheduled scripts that declare the `ai` capability propose by
 default; plain scheduled scripts and stdio MCP write live. A client in proposal
 mode cannot choose to write live.
+- **Fail closed:** Every write path that a principal in proposal mode reaches and that does not record into a changeset is refused, fail closed. This covers at least comment-suggestion accept (`accept_comment_suggestion` and its HTTP route), attachment upload and delete, `convert_entity`, `run_action` with `apply: auto`, copies, rename, piles and leases writes that touch entities, and any write path added later. The refusal is decided from the compiled write mode at the request edge, not per tool, and a test lists every write tool and route and asserts it either proposes or refuses.
+- **Reviewing:** Base and proposed values in a changeset are shown to a reviewer with the same field-level `visible:` and `redact:` rules as an ordinary read of the target entity. A value the reviewer may not read is redacted in the changeset view, and an op whose values are hidden cannot be accepted or edited by that reviewer. A principal in proposal mode may not accept, reject or edit ops of any changeset, its own or another's. The accept, reject and edit routes refuse it with 403 naming the write mode.
 - **Provenance:** a new `store.Origin` kind records the changeset and the
 proposer in version history; `audit.Record` gains `ProposedBy`.
 
