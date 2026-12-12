@@ -460,7 +460,7 @@ func runValidationsCheck(
 		}
 		message := fmt.Sprintf("Found %d errors, %d warnings", errorCount, warningCount)
 		if result.HasErrors() {
-			message += fmt.Sprintf("; %d rule errors, see errors", len(result.Errors()))
+			message += fmt.Sprintf("; %d rules did not run", len(result.Errors()))
 		}
 		_ = checkOut.WriteAnalysisResult(output.AnalysisResult{
 			Status: status, Message: message,

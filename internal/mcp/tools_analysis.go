@@ -441,8 +441,9 @@ func (s *Server) handleAnalyzeValidations(
 	for _, rule := range rules {
 		full, err := checker.CheckRuleFull(ctx, rule)
 		if err != nil {
+			s.logger.WarnContext(ctx, "mcp: validation rule not checked", "rule", rule.Name, "error", err)
 			ruleErrors = append(ruleErrors, validator.RuleError{
-				Rule: rule.Name, Kind: validator.ErrorKindNotChecked, Message: err.Error()})
+				Rule: rule.Name, Kind: validator.ErrorKindNotChecked, Message: "the rule's entities could not be read"})
 			continue
 		}
 		ruleErrors = append(ruleErrors, full.Errors(rule.Name)...)

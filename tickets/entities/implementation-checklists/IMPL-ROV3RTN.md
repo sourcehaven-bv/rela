@@ -3,7 +3,8 @@ id: IMPL-ROV3RTN
 type: implementation-checklist
 title: 'Implementation: Validation rules that did not run are reported nowhere'
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -37,10 +38,10 @@ On a scratch project with `then: ["count_relations(entity, 'parent')>=1"]`,
 "count_relations(entity, 'parent')>=1" on "item": ... unknown property` and
 `rela list item` refuses to open the project with the same message. With a
 `due!=` rule and a Lua rule that raises, `rela analyze validations -o json`
-exits 1, lists the violation in `details` and `{rule: broken-lua, kind:
-script, entity_id: ITEM-001, message: "boom (line 1)"}` in `errors`. Every
-`schema.yaml` in the repository passes `CheckRules`; the tickets project
-needed the typed empty-value fix (`date!=`, `passed!=`).
+exits 1, lists the violation in `details` and `{rule: broken-lua, kind: script,
+entity_id: ITEM-001, message: "boom (line 1)"}` in `errors`. Every `schema.yaml`
+in the repository passes `CheckRules`; the tickets project needed the typed
+empty-value fix (`date!=`, `passed!=`).
 
 ## Quality
 

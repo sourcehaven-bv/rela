@@ -112,7 +112,8 @@ func (r RuleResult) Errors(rule string) []RuleError {
 }
 
 // CheckRules is [validation.CheckRules]: one message per validation rule
-// that must stop meta from loading.
+// that must stop meta from loading. appbuild and mcp reach validation only
+// through this package, so the load check is exposed here.
 func CheckRules(meta *metamodel.Metamodel) []string {
 	return validation.CheckRules(meta)
 }

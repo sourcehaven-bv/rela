@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/predicate"
 )
 
 // ErrUnknownProperty marks a [FromFilter] error for a clause that names a
@@ -42,7 +43,7 @@ var ErrNotTranspilable = errors.New("not transpilable")
 //
 //	prop=value   -> entity.prop ~= nil and entity.prop == <value>
 //	prop!=value  -> entity.prop ~= nil and entity.prop ~= <value>
-//	prop=        -> entity.prop == nil or entity.prop == ''
+//	prop=        -> entity.prop == nil or entity.prop == ''  (see emptyValueForm)
 //	prop!=       -> entity.prop ~= nil and entity.prop ~= ''
 //
 // User values are escaped as Lua string literals via luaStringLiteral so
@@ -51,14 +52,19 @@ var ErrNotTranspilable = errors.New("not transpilable")
 func FromFilter(meta *metamodel.Metamodel, def *metamodel.EntityDef, f *filter.Filter) (string, error) {
 	prop, ok := def.Properties[f.Property]
 	if !ok {
-		return "", fmt.Errorf("predicatefns: %w %q on entity type", ErrUnknownProperty, f.Property)
+		return "", fmt.Errorf("%w %q", ErrUnknownProperty, f.Property)
 	}
 	if prop.Rollup != nil {
 		return "", fmt.Errorf("predicatefns: property %q is a roll-up, computed on read and never stored; "+
 			"a condition cannot read it", f.Property)
 	}
-	if _, modeled := ScalarTypeForProp(meta, &prop); !modeled {
+	elem, modeled := ScalarTypeForProp(meta, &prop)
+	if !modeled {
 		return "", fmt.Errorf("predicatefns: property %q has a type (%s) that predicate cannot model: %w",
+			f.Property, prop.Type, ErrNotTranspilable)
+	}
+	if prop.List && elem != predicate.StringType {
+		return "", fmt.Errorf("predicatefns: list property %q holds %s values, which len and contains cannot take: %w",
 			f.Property, prop.Type, ErrNotTranspilable)
 	}
 
@@ -79,22 +85,29 @@ func FromFilter(meta *metamodel.Metamodel, def *metamodel.EntityDef, f *filter.F
 }
 
 // emptyValueForm transpiles the empty-value forms prop= and prop!=, which
-// test presence whatever the property's type. A typed scalar (integer,
-// decimal, boolean, date, datetime) reads an empty stored value as nil and
-// cannot be compared with a string, so it is tested against nil alone.
+// test presence whatever the property's type. A list is empty when it has
+// no elements. A typed scalar (integer, decimal, boolean, date, datetime)
+// reads an empty stored value as nil and cannot be compared with a string,
+// so it is tested against nil alone.
 func emptyValueForm(acc string, prop metamodel.PropertyDef, f *filter.Filter) (string, bool) {
 	if f.Value != "" || f.IsGlob {
 		return "", false
 	}
-	typed := !prop.List && isTypedScalar(prop)
+	typed := isTypedScalar(prop)
 	//nolint:exhaustive // only the two empty-value ops are special; the others are ordinary comparisons
 	switch f.Operator {
 	case filter.OpEqual:
+		if prop.List {
+			return fmt.Sprintf("%s(%s) == 0", FuncLen, acc), true
+		}
 		if typed {
 			return acc + " == nil", true
 		}
 		return fmt.Sprintf("%s == nil or %s == ''", acc, acc), true
 	case filter.OpNotEqual:
+		if prop.List {
+			return fmt.Sprintf("%s(%s) > 0", FuncLen, acc), true
+		}
 		if typed {
 			return acc + " ~= nil", true
 		}

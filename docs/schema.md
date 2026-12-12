@@ -3571,6 +3571,12 @@ Before this check, a broken `then:` clause reported every entity as a
 violation, and a broken `when:` clause made the rule check nothing, both
 without an error.
 
+`prop=` ("is empty") and `prop!=` ("is not empty") work on every property
+type. A list is empty when it has no elements. On an integer, decimal, boolean, date or datetime property, a stored
+value that is not of that type counts as empty, as it does in
+`when_condition:` and `then_condition:`. `rela analyze properties` reports such
+values.
+
 ### Relations in conditions
 
 `has_relation` and `count_relations` exist in transition and ACL conditions,

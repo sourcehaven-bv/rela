@@ -17,11 +17,10 @@ import (
 // must not load: a broken rule either reports every entity or never runs,
 // and neither is visible as an error once the rule is running.
 //
-// A `when:` clause naming a property a type lacks excludes that type from
-// a rule without `entity_type:`; on a typed rule it is a problem. Every
-// other clause and condition must compile on each remaining type. Only a
-// clause the legacy matcher accepts and predicate cannot express
-// ([predicatefns.ErrNotTranspilable]) passes without compiling.
+// A type that [whenExcludes] leaves out is skipped, as [Service.CheckRule]
+// skips it. Every clause and condition must compile on each remaining type.
+// A clause predicate cannot express ([predicatefns.ErrNotTranspilable])
+// must instead pass [filter.CheckClause], the legacy matcher's own check.
 func CheckRules(meta *metamodel.Metamodel) []string {
 	ev := predicatefns.NewEvaluator(meta)
 	var problems []string
@@ -56,19 +55,19 @@ func checkRule(meta *metamodel.Metamodel, ev *predicatefns.Evaluator, rule *meta
 	typed := rule.TargetTypes() != nil
 	applies := 0
 	for _, typ := range ruleTypes(meta, rule) {
-		if _, ok := meta.GetEntityDef(typ); !ok {
+		def, ok := meta.GetEntityDef(typ)
+		if !ok {
+			add("entity_type: %q is not a declared entity type", typ)
 			continue
 		}
-		excluded, whenProblems := checkClauses(ev, typ, rule.When, when, !typed)
-		for _, p := range whenProblems {
-			add("when: %s on %q: %s", p.clause, typ, p.reason)
-		}
-		if excluded {
+		if whenExcludes(ev, rule, typ, when) {
 			continue
 		}
 		applies++
-		_, thenProblems := checkClauses(ev, typ, rule.Then, then, false)
-		for _, p := range thenProblems {
+		for _, p := range checkClauses(meta, ev, typ, def, rule.When, when) {
+			add("when: %s on %q: %s", p.clause, typ, p.reason)
+		}
+		for _, p := range checkClauses(meta, ev, typ, def, rule.Then, then) {
 			add("then: %s on %q: %s", p.clause, typ, p.reason)
 		}
 		for _, src := range []string{rule.WhenCondition, rule.ThenCondition} {
@@ -86,29 +85,45 @@ func checkRule(meta *metamodel.Metamodel, ev *predicatefns.Evaluator, rule *meta
 	return problems
 }
 
+// whenExcludes reports whether the rule leaves typ out: the rule has no
+// `entity_type:` and a `when:` clause names a property typ does not
+// declare. [CheckRules] and [Service.CheckRule] both decide through it, so
+// a type the load check skipped is never evaluated.
+func whenExcludes(ev *predicatefns.Evaluator, rule *metamodel.ValidationRule, typ string, when []*filter.Filter) bool {
+	if rule.TargetTypes() != nil {
+		return false
+	}
+	for _, f := range when {
+		if _, err := ev.CompileFilter(typ, []*filter.Filter{f}); errors.Is(err, predicatefns.ErrUnknownProperty) {
+			return true
+		}
+	}
+	return false
+}
+
 type clauseProblem struct {
 	clause string
 	reason string
 }
 
 // checkClauses compiles each parsed clause for typ; raw holds the clauses
-// as written, in the same order. With exclude set, an unknown property
-// excludes the type instead of being a problem.
+// as written, in the same order.
 func checkClauses(
-	ev *predicatefns.Evaluator, typ string, raw []string, filters []*filter.Filter, exclude bool,
-) (bool, []clauseProblem) {
+	meta *metamodel.Metamodel, ev *predicatefns.Evaluator, typ string, def *metamodel.EntityDef,
+	raw []string, filters []*filter.Filter,
+) []clauseProblem {
 	var problems []clauseProblem
 	for i, f := range filters {
 		_, err := ev.CompileFilter(typ, []*filter.Filter{f})
-		switch {
-		case err == nil, errors.Is(err, predicatefns.ErrNotTranspilable):
-		case exclude && errors.Is(err, predicatefns.ErrUnknownProperty):
-			return true, nil
-		default:
+		if errors.Is(err, predicatefns.ErrNotTranspilable) {
+			prop := def.Properties[f.Property]
+			err = filter.CheckClause(f, &prop, meta)
+		}
+		if err != nil {
 			problems = append(problems, clauseProblem{clause: fmt.Sprintf("%q", raw[i]), reason: err.Error()})
 		}
 	}
-	return false, problems
+	return problems
 }
 
 func compileCondition(meta *metamodel.Metamodel, ev *predicatefns.Evaluator, typ, src string) error {

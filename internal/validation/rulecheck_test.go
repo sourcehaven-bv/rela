@@ -18,6 +18,9 @@ func ruleCheckMeta(rules ...metamodel.ValidationRule) *metamodel.Metamodel {
 				"due":    {Type: metamodel.PropertyTypeDate},
 				"count":  {Type: metamodel.PropertyTypeInteger},
 				"total":  {Type: metamodel.PropertyTypeInteger, Rollup: &metamodel.RollupDef{}},
+				"tags":   {Type: metamodel.PropertyTypeString, List: true},
+				"days":   {Type: metamodel.PropertyTypeDate, List: true},
+				"rws":    {Type: metamodel.PropertyTypeRows},
 			}},
 			"note": {Properties: map[string]metamodel.PropertyDef{
 				"title": {Type: metamodel.PropertyTypeString},
@@ -66,6 +69,30 @@ func TestCheckRules(t *testing.T) {
 		{
 			name: "empty-value forms on typed properties",
 			rule: metamodel.ValidationRule{Name: "r", EntityType: "ticket", Then: []string{"due!=", "count="}},
+		},
+		{
+			name: "empty-value forms on lists",
+			rule: metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+				When: []string{"tags="}, Then: []string{"tags!=", "days!="}},
+		},
+		{
+			name: "fuzzy with wildcard on an integer",
+			rule: metamodel.ValidationRule{Name: "r", EntityType: "ticket", Then: []string{"count~fo*"}},
+			want: []string{`then: "count~fo*" on "ticket"`, "not supported for integer"},
+		},
+		{
+			name: "rows property",
+			rule: metamodel.ValidationRule{Name: "r", EntityType: "ticket", Then: []string{"rws!="}},
+			want: []string{"rows properties cannot be filtered"},
+		},
+		{
+			name: "undeclared entity type",
+			rule: metamodel.ValidationRule{Name: "r", EntityType: "tikcet", Then: []string{"title!="}},
+			want: []string{`entity_type: "tikcet" is not a declared entity type`},
+		},
+		{
+			name: "untyped when also excludes the type from its conditions",
+			rule: metamodel.ValidationRule{Name: "r", When: []string{"count>0"}, ThenCondition: "entity.count < 10"},
 		},
 		{
 			name: "roll-up property",
@@ -152,5 +179,40 @@ func TestResultErrors_NameTheRule(t *testing.T) {
 	}
 	if (Result{}).Errors() != nil {
 		t.Error("an empty result has no errors")
+	}
+}
+
+func TestCheckRule_WhenExclusionMatchesLoadCheck(t *testing.T) {
+	rule := metamodel.ValidationRule{Name: "r", When: []string{"count>0"}, ThenCondition: "entity.count < 10"}
+	meta := ruleCheckMeta(rule)
+	if problems := CheckRules(meta); len(problems) > 0 {
+		t.Fatalf("load check: %v", problems)
+	}
+	es := []*entity.Entity{
+		{ID: "T-1", Type: "ticket", Properties: map[string]any{"count": 50}},
+		{ID: "N-1", Type: "note", Properties: map[string]any{"title": "a"}},
+	}
+	result := New(meta, newMockWorkspace().services(t.TempDir())).Check(context.Background(), es, nil)
+	if result.HasErrors() {
+		t.Fatalf("want no rule errors, got %+v", result.Errors())
+	}
+	if len(result.Violations) != 1 || result.Violations[0].EntityID != "T-1" {
+		t.Fatalf("want one violation on T-1, got %+v", result.Violations)
+	}
+}
+
+func TestResultErrors_ScriptErrorsOfTwoRules(t *testing.T) {
+	meta := ruleCheckMeta(
+		metamodel.ValidationRule{Name: "a", EntityType: "ticket", Lua: `error("one")`},
+		metamodel.ValidationRule{Name: "b", EntityType: "ticket", Lua: `error("two")`},
+	)
+	es := []*entity.Entity{{ID: "T-1", Type: "ticket", Properties: map[string]any{"title": "a"}}}
+	got := New(meta, newMockWorkspace().services(t.TempDir())).Check(context.Background(), es, nil).Errors()
+	rules := map[string]string{}
+	for _, e := range got {
+		rules[e.Rule] = e.Message
+	}
+	if len(got) != 2 || !strings.Contains(rules["a"], "one") || !strings.Contains(rules["b"], "two") {
+		t.Fatalf("want each script error under its own rule, got %+v", got)
 	}
 }

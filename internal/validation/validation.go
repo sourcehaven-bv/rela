@@ -191,15 +191,9 @@ func (s *Service) compileRuleConditions(
 		return errs
 	}
 
-	// The env is per entity type, so compile against each type actually
-	// present in the candidate set. A rule with `entity_type:` set has
-	// one; an unscoped rule may span several.
-	//
-	// Consequence worth knowing: a rule scoped to a type with ZERO
-	// entities compiles nothing, so a malformed condition on it stays
-	// unreported until the first entity of that type exists. Accepted —
-	// the alternative is compiling against every declared type in the
-	// metamodel on every Check, which costs far more than it catches.
+	// The env is per entity type, so compile against each type present in
+	// the candidate set. [CheckRules] has already compiled every type the
+	// rule applies to at load; this catches a metamodel that skipped it.
 	seen := make(map[string]bool, len(candidates))
 	for _, e := range candidates {
 		if seen[e.Type] {
@@ -444,8 +438,7 @@ func (s *Service) CheckRule(
 		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "then: " + err.Error()}}}
 	}
 
-	// Filter candidates
-	candidates := s.filterCandidates(entities, scope, rule)
+	candidates := s.filterCandidates(entities, scope, rule, whenFilters)
 
 	// If the rule uses Lua, build a single runtime and reuse it across
 	// every entity. luaCtx is nil when the rule has no Lua at all.
@@ -535,15 +528,22 @@ func (s *Service) filterCandidates(
 	entities []*entity.Entity,
 	scope map[string]bool,
 	rule metamodel.ValidationRule,
+	when []*filter.Filter,
 ) []*entity.Entity {
 	var candidates []*entity.Entity
+	applies := map[string]bool{}
 	for _, e := range entities {
 		if scope != nil {
 			if _, ok := scope[e.ID]; !ok {
 				continue
 			}
 		}
-		if rule.AppliesToType(e.Type) {
+		ok, seen := applies[e.Type]
+		if !seen {
+			ok = rule.AppliesToType(e.Type) && !whenExcludes(s.evaluator(), &rule, e.Type, when)
+			applies[e.Type] = ok
+		}
+		if ok {
 			candidates = append(candidates, e)
 		}
 	}
