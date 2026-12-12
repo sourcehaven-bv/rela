@@ -15,3 +15,8 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 - The proposer reads its own changesets. A reviewer sees an op only when they may read its target entity, or create its type for a create; other ops stay pending and are shown as a count.
 - Accept checks the reviewer's ACL per op and applies through the entitymanager apply step.
 - Submission pushes the changeset to a reviewer pile.
+
+## Security requirements (sourcehaven-bv/rela#351)
+
+- Base and proposed values in a changeset are shown to a reviewer with the same field-level `visible:` and `redact:` rules as an ordinary read of the target entity. A value the reviewer may not read is redacted in the changeset view, and an op whose values are hidden cannot be accepted or edited by that reviewer.
+- A principal in proposal mode may not accept, reject or edit ops of any changeset, its own or another's. The accept, reject and edit routes refuse it with 403 naming the write mode.

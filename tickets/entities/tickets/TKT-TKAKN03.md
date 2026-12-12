@@ -19,3 +19,14 @@ Compile a write mode at load, not a runtime deny (acl-ceiling rule).
 - `rela acl audit` reports which principals and schedules propose.
 
 See DEC-IVGE7QW.
+
+## Security requirement (sourcehaven-bv/rela#351)
+
+Every write path that a principal in proposal mode reaches and that does not
+record into a changeset is refused, fail closed. This covers at least
+comment-suggestion accept (`accept_comment_suggestion` and its HTTP route),
+attachment upload and delete, `convert_entity`, `run_action` with `apply: auto`,
+copies, rename, piles and leases writes that touch entities, and any write path
+added later. The refusal is decided from the compiled write mode at the request
+edge, not per tool, and a test lists every write tool and route and asserts it
+either proposes or refuses.

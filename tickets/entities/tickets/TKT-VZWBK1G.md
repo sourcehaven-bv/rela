@@ -14,3 +14,14 @@ status: backlog
 - One changeset per script run; for MCP one per session unless the client names one.
 - Tool results say the write was proposed and return the changeset id and any validation warnings.
 - MCP tools to show, submit and withdraw a changeset.
+
+## Security requirement (sourcehaven-bv/rela#351)
+
+Every write path that a principal in proposal mode reaches and that does not
+record into a changeset is refused, fail closed. This covers at least
+comment-suggestion accept (`accept_comment_suggestion` and its HTTP route),
+attachment upload and delete, `convert_entity`, `run_action` with `apply: auto`,
+copies, rename, piles and leases writes that touch entities, and any write path
+added later. The refusal is decided from the compiled write mode at the request
+edge, not per tool, and a test lists every write tool and route and asserts it
+either proposes or refuses.
