@@ -560,7 +560,7 @@ func TestConfigure_NoticeChecked(t *testing.T) {
 	_, err := host.Validate(withNotice("Tasks are deprecated."), []byte(cfgDataEntry), nil)
 	require.NoError(t, err)
 
-	_, err = host.Validate(withNotice(`use ‮evil`), []byte(cfgDataEntry), nil)
+	_, err = host.Validate(withNotice(`use \u202Eevil`), []byte(cfgDataEntry), nil)
 	var verr *configedit.ValidationError
 	require.ErrorAs(t, err, &verr)
 	require.Contains(t, verr.Problems[0], "notice contains the invisible or control character U+202E")
