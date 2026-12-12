@@ -240,6 +240,10 @@ type writeHandler struct {
 	// kept out of luaDeps for the same reason as attachRender. Nil, or
 	// returning nil: the binding is absent.
 	attachFile func() lua.AttachFiler
+	// detachFile backs rela.detach_file in an action script (TKT-M15XZBL),
+	// kept out of luaDeps for the same reason as attachRender. Nil, or
+	// returning nil: the binding is absent.
+	detachFile func() lua.FileDetacher
 	// records backs rela.append_records in an action script (TKT-RK810V7),
 	// kept out of luaDeps for the same reason as attachRender. Nil, or
 	// returning nil: the binding is absent.

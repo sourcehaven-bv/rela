@@ -302,6 +302,9 @@ func addOptionalScriptDeps(h *writeHandler, deps *lua.WriteDeps) {
 	if h.attachFile != nil {
 		deps.AttachFile = h.attachFile()
 	}
+	if h.detachFile != nil {
+		deps.DetachFile = h.detachFile()
+	}
 	if h.records != nil {
 		deps.Records = h.records()
 	}
