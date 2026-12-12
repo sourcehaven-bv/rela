@@ -74,11 +74,23 @@ type Violation struct {
 // Splitting these prevents the CLI from conflating "entity violated
 // rule" (a finding) with "rule did not run" (an environment problem).
 type Result struct {
-	Violations   []Violation
-	ScriptErrors []*lua.ScriptError
-	LoadErrors   []LoadError
+	Violations []Violation
+	RuleFailures
 
 	scriptRules map[*lua.ScriptError]string
+}
+
+// RuleFailures is what a run did not judge: rules that failed to run, and
+// rows a rule applies to but could not read.
+type RuleFailures struct {
+	// ScriptErrors describe Lua failures (compile, runtime, timeout,
+	// contract), each with the path, line and source slice to render.
+	ScriptErrors []*lua.ScriptError
+	// LoadErrors describe rules whose config or script could not be loaded.
+	LoadErrors []LoadError
+	// Unread lists the rows a rule applies to but could not read, such as
+	// git-crypt files without the key (TKT-C9CCC13).
+	Unread []UnreadRow
 }
 
 // LoadError records a `lua_file:` rule whose script could not be
@@ -90,10 +102,33 @@ type LoadError struct {
 }
 
 // HasErrors reports whether any rule failed to execute (Lua failure
-// or script-load failure). Unrelated to whether Violations were
+// or script-load failure) or left a row unread. Unrelated to whether Violations were
 // found — a clean run with violations still has HasErrors() == false.
-func (r Result) HasErrors() bool {
-	return len(r.ScriptErrors) > 0 || len(r.LoadErrors) > 0
+func (r RuleFailures) HasErrors() bool {
+	return len(r.ScriptErrors) > 0 || len(r.LoadErrors) > 0 || len(r.Unread) > 0
+}
+
+// UnreadRow is a row a rule applies to but did not judge, because its stored
+// content could not be read.
+type UnreadRow struct {
+	RuleName string
+	EntityID string
+	Face     string
+}
+
+func loadFailure(rule, msg string) Result {
+	return Result{RuleFailures: RuleFailures{LoadErrors: []LoadError{{RuleName: rule, Message: msg}}}}
+}
+
+func unreadRows(rule string, locked []*entity.Entity) []UnreadRow {
+	if len(locked) == 0 {
+		return nil
+	}
+	out := make([]UnreadRow, len(locked))
+	for i, e := range locked {
+		out[i] = UnreadRow{RuleName: rule, EntityID: e.ID, Face: string(e.Face)}
+	}
+	return out
 }
 
 // Service validates entities against custom metamodel rules.
@@ -442,18 +477,17 @@ func (s *Service) CheckRule(
 	// Parse filters
 	whenFilters, err := filter.ParseAll(rule.When)
 	if err != nil {
-		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "when: " + err.Error()}}}
+		return loadFailure(rule.Name, "when: "+err.Error())
 	}
 	thenFilters, err := filter.ParseAll(rule.Then)
 	if err != nil {
-		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "then: " + err.Error()}}}
+		return loadFailure(rule.Name, "then: "+err.Error())
 	}
 
-	candidates := s.filterCandidates(entities, scope, rule, whenFilters)
+	candidates, locked := s.filterCandidates(entities, scope, rule, whenFilters)
 	if rule.IsPerEntity() {
 		if s.rows == nil {
-			return Result{LoadErrors: []LoadError{{RuleName: rule.Name,
-				Message: "per: entity: this surface cannot pick the row the default world serves"}}}
+			return loadFailure(rule.Name, "per: entity: this surface cannot pick the row the default world serves")
 		}
 		candidates = s.rows(candidates)
 	}
@@ -461,7 +495,7 @@ func (s *Service) CheckRule(
 	// If the rule uses Lua, build a single runtime and reuse it across
 	// every entity. luaCtx is nil when the rule has no Lua at all.
 	var luaCtx *luaRuleContext
-	var result Result
+	result := Result{RuleFailures: RuleFailures{Unread: unreadRows(rule.Name, locked)}}
 
 	// Compile the condition expressions once per rule, before touching
 	// any entity. A malformed expression is an operator mistake that must
@@ -538,14 +572,16 @@ func (s *Service) CheckRule(
 	return result
 }
 
-// filterCandidates filters entities by scope and entity type.
+// filterCandidates filters entities by scope and entity type. A locked
+// (encrypted) row the rule applies to is returned apart, not as a candidate:
+// its properties cannot be read, so it is reported as not checked rather than
+// judged (TKT-C9CCC13).
 func (s *Service) filterCandidates(
 	entities []*entity.Entity,
 	scope map[string]bool,
 	rule metamodel.ValidationRule,
 	when []*filter.Filter,
-) []*entity.Entity {
-	var candidates []*entity.Entity
+) (candidates, locked []*entity.Entity) {
 	applies := map[string]bool{}
 	for _, e := range entities {
 		if scope != nil {
@@ -558,11 +594,15 @@ func (s *Service) filterCandidates(
 			ok = rule.AppliesToType(e.Type) && !whenExcludes(s.evaluator(), &rule, e.Type, when)
 			applies[e.Type] = ok
 		}
-		if ok {
+		switch {
+		case !ok:
+		case e.IsLocked():
+			locked = append(locked, e)
+		default:
 			candidates = append(candidates, e)
 		}
 	}
-	return candidates
+	return candidates, locked
 }
 
 // entityResult is the per-entity outcome of CheckRule. It carries

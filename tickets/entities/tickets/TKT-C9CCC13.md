@@ -5,7 +5,9 @@ title: 'Harden per: entity row picking'
 kind: enhancement
 priority: low
 effort: s
-status: backlog
+started: "2026-12-12"
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description
