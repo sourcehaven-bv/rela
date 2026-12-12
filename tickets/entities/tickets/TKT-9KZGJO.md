@@ -73,3 +73,10 @@ streams are held to an ordered-subsequence conformance contract, so a scope
 change in one without the other breaks it.
 
 Gated on the cardinality consolidation and the Step 2 world scope.
+
+## Validation rules on faced types
+
+BUG-8KDJRFP added `per: face | entity` to validation rules. `per: entity`
+judges one row per entity in the default world, falling back to the families
+scope. A world-aware validation design here should extend that key rather
+than add a parallel one.

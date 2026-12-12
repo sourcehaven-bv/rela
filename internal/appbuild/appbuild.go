@@ -871,7 +871,7 @@ func (s *Services) GatedReads() GatedReadBundle {
 			rows: reader, raw: s.store, gateEndpoints: s.aclDeclarative != nil,
 		},
 		Tracer:     tr,
-		Validator:  newValidator(reader, s.meta, deps, gate, s.store),
+		Validator:  newValidator(reader, s.meta, deps, gate, s.store, EntityRowPicker(s.worlds, s.meta)),
 		Searcher:   deps.Searcher,
 		Traversals: b,
 		Conditions: QueryConditions{meta: s.meta},
@@ -3278,7 +3278,8 @@ func assembleServices(
 	}
 	// coverage-ignore-end
 
-	val, err := validator.New(st, base.meta, readDeps, ungatedBinder(base.meta, st))
+	val, err := validator.New(st, base.meta, readDeps, ungatedBinder(base.meta, st),
+		EntityRowPicker(base.worlds, base.meta))
 	if err != nil { // coverage-ignore: defensive: validator.New only fails on a nil dep; all are built above
 		return nil, err
 	}
@@ -3986,11 +3987,12 @@ func ungatedBinder(meta *metamodel.Metamodel, st store.Store) *relresolve.Binder
 // Its traversals go through gate, the same tier as reader.
 func newValidator(
 	reader lua.EntityReader, meta *metamodel.Metamodel, deps lua.ReadDeps, gate relresolve.Gate, st store.Store,
+	rows validator.EntityRowPicker,
 ) validator.Validator {
 	b, err := relresolve.NewStoreBinder(meta, gate, st)
 	if err == nil {
 		var v *validator.GenericValidator
-		if v, err = validator.New(reader, meta, deps, b); err == nil {
+		if v, err = validator.New(reader, meta, deps, b, rows); err == nil {
 			return v
 		}
 	}

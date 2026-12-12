@@ -408,7 +408,7 @@ var locked = map[File][]string{
 		"entities.*.properties.*.rollup.**", "relations.*.properties.*.rollup.**",
 		"entities.*.properties.*.rows.**", "relations.*.properties.*.rows.**",
 		"relations.*.scope", "relations.*.owning", "relations.*.within", "relations.*.on_change",
-		"validations.[].faces.**",
+		"validations.[].faces.**", "validations.[].per",
 	},
 	FlowsFile: {
 		// Before-save hooks run Lua on every write of their type.

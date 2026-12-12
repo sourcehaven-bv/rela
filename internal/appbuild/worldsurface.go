@@ -1,7 +1,11 @@
 package appbuild
 
 import (
+	"fmt"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/worldreader"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
@@ -54,4 +58,26 @@ func CompiledWorlds(svc *Services) worlds.Compiled {
 		return worlds.Compiled{}
 	}
 	return svc.worlds
+}
+
+// EntityRowPicker returns the row picker of a `per: entity` validation rule
+// (BUG-8KDJRFP): [store.EntityRows] over w's default world, falling back to
+// its families scope, with meta's aliases resolved. The CLI and MCP validators
+// use it; httpapi, which cannot import appbuild, builds the same closure.
+func EntityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) func([]*entity.Entity) []*entity.Entity {
+	world, families := w.DefaultWorld(), w.Families()
+	return func(rows []*entity.Entity) []*entity.Entity {
+		return store.EntityRows(world, families, meta.ResolveAlias, rows)
+	}
+}
+
+// MetaEntityRowPicker is [EntityRowPicker] over the worlds meta declares, for
+// a caller that has a schema but no built [Services]. It fails when meta's
+// worlds do not compile.
+func MetaEntityRowPicker(meta *metamodel.Metamodel) (func([]*entity.Entity) []*entity.Entity, error) {
+	compiled, err := worlds.Compile(meta)
+	if err != nil {
+		return nil, fmt.Errorf("compile worlds: %w", err)
+	}
+	return EntityRowPicker(compiled, meta), nil
 }

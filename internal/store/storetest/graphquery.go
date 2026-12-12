@@ -39,6 +39,33 @@ func RunGraphQueryTests(t *testing.T, f Factory) {
 
 	t.Run("PropKeyEqual", func(t *testing.T) { runKeyEqualTests(t, f) })
 
+	t.Run("HasInbound_faced_subject_AllFaces", func(t *testing.T) {
+		s := f(t)
+		for _, r := range []struct {
+			id   string
+			face entity.Face
+		}{{"TKT-1", "draft"}, {"TKT-1", "review"}, {"TKT-2", "draft"}, {"TKT-2", "review"}, {"TKT-3", "draft"}} {
+			e := entity.New(r.id, "ticket")
+			e.Face = r.face
+			require.NoError(t, s.CreateEntity(ctx(), e), "create %s@%s", r.id, r.face)
+		}
+		seedGraphQueryEntities(t, s, "person", "alice")
+		mustRel(t, s, "alice", "owns", "TKT-1")
+		mustRel(t, s, "alice", "owns", "TKT-3")
+
+		q := store.GraphQuery{
+			EntityType: "ticket",
+			HasInbound: &store.RelationPredicate{OfTypes: []string{"owns"}},
+			Faces:      store.AllFaces(),
+		}
+		faces, err := s.MatchingFaces(context.Background(), q, []string{"TKT-1", "TKT-2", "TKT-3"})
+		require.NoError(t, err)
+		require.Equal(t, map[string][]entity.Face{
+			"TKT-1": {"draft", "review"},
+			"TKT-3": {"draft"},
+		}, faces)
+	})
+
 	t.Run("HasInbound_direct", func(t *testing.T) {
 		s := f(t)
 		seedGraphQueryEntities(t, s, "ticket", "TKT-1", "TKT-2", "TKT-3")

@@ -152,7 +152,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		Meta:          svc.Meta(),
 		ProjectRoot:   paths.Root,
 		World:         store.TrivialScope(),
-	}, svc.Store())
+	}, svc.Store(), appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()))
 	if err != nil {
 		panic(err.Error())
 	}

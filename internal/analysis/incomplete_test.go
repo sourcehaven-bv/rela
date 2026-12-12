@@ -69,7 +69,7 @@ func newFailingService(t *testing.T, meta *metamodel.Metamodel, failAfter int, s
 	}
 	st := &errAfterNStore{Store: base, n: failAfter, err: errParse}
 	tr := tracertest.Must(st, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows,
 		Store:  st,
 		Meta:   meta,
 		Tracer: tr,

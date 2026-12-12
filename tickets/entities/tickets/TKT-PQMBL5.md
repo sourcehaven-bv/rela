@@ -22,10 +22,9 @@ world source read from `data-entry.yaml` (no grant check under NopACL) and a
 binding for the Lua write deps.
 2. **Tracer.** `trace_from`, `trace_to` and `find_path` pass the existence
 check through the world but then traverse bare-id edges in the default world.
-3. **Validator and analyze tools.** `analyze_validations` reads the default
-world (the validator is built over the unbound reader), while
-`analyze_properties`/`analyze_unique` now see world primes only and
-`analyze_cardinality` uses AllStates. Decide which set each tool checks.
+3. ~~Validator and analyze tools.~~ Settled by BUG-8KDJRFP: validation rules
+check every face (`per: face`) or one row per entity in the default world
+(`per: entity`).
 4. **Lua `readFace`.** It sends `IDs` + `FaceIn` without `AllStates`, so the
 world is stamped on it and a face outside the chain is not found.
 5. **ACL pushdown.** For a typed query, `visibility.listPushdown` drops
@@ -37,6 +36,5 @@ with type-less queries and an id check.
 - `rela mcp` list, show, search and Lua reads resolve faced entities through
 `app.default_world`, matching remote MCP.
 - `trace_from` on a faced id starts from its world prime.
-- The analyze tools check a documented, consistent entity set.
 - A typed `ListEntities` through the gated reader honours `IDs`, `AllStates`
 and a caller's `FaceIn`.

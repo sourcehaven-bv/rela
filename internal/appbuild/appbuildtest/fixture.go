@@ -345,7 +345,11 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: build traversal binder: %v", err))
 	}
-	val, err := validator.New(st, meta, readDeps, valBinder)
+	rows, err := appbuild.MetaEntityRowPicker(meta)
+	if err != nil {
+		panic(fmt.Sprintf("appbuildtest.New: %v", err))
+	}
+	val, err := validator.New(st, meta, readDeps, valBinder, rows)
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: build validator: %v", err))
 	}

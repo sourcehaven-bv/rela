@@ -87,6 +87,10 @@ const (
 	ErrorKindNotChecked = validation.ErrorKindNotChecked
 )
 
+// EntityRowPicker is [validation.EntityRowPicker], for wiring sites that
+// reach validation only through this package.
+type EntityRowPicker = validation.EntityRowPicker
+
 // RuleError is [validation.RuleError].
 type RuleError = validation.RuleError
 
@@ -160,8 +164,12 @@ var _ Validator = (*GenericValidator)(nil)
 // sees: the raw store for an operator path, the requester's gate for a
 // principal-bound one. Nil: rejected, like r and meta — a rule using
 // related() would otherwise fail on first use instead of at wiring.
+//
+// rows picks the row a `per: entity` rule judges: store.EntityRows over the
+// default world and the families scope this surface reads in. Nil: rejected.
 func New(
 	r EntityLister, meta *metamodel.Metamodel, deps lua.ReadDeps, traversals validation.TraversalBinder,
+	rows EntityRowPicker,
 ) (*GenericValidator, error) {
 	switch {
 	case r == nil:
@@ -170,8 +178,10 @@ func New(
 		return nil, errors.New("validator: metamodel is required")
 	case traversals == nil:
 		return nil, errors.New("validator: traversal binder is required")
+	case rows == nil:
+		return nil, errors.New("validator: entity row picker is required")
 	}
-	svc := validation.New(meta, deps).WithTraversals(traversals)
+	svc := validation.New(meta, deps).WithTraversals(traversals).WithEntityRows(rows)
 	// Mirrors analysis.newValidationService: both entry points into a
 	// Service must wire this the same way, or a `relations:` gate would
 	// mean something different depending on which one ran it.
@@ -284,8 +294,8 @@ func (v *GenericValidator) CheckAll(ctx context.Context) ([]Violation, error) {
 // (TKT-4Y6CMV).
 //
 // Every row of a state family conforms to the same schema, so validating each
-// one is the same question asked of each. Choosing ONE state to validate would
-// be world resolution, a read-path concern that has no business here.
+// one is the same question asked of each. A `per: entity` rule narrows these
+// rows to one per entity itself, through the picker given to [New].
 // loadCandidates lists the unlocked entities of the given types, or of every
 // type when none is given.
 func (v *GenericValidator) loadCandidates(ctx context.Context, entityTypes ...string) ([]*entity.Entity, error) {

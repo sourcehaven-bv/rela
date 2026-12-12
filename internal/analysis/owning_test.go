@@ -69,7 +69,7 @@ func TestCheckOwning_StoreErrorFailsLoudly(t *testing.T) {
 	readErr := errors.New("backend down")
 	broken := &failingCountStore{Store: memstore.New(), err: readErr}
 	tr := tracertest.Must(broken, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{Store: broken, Meta: meta, Tracer: tr,
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows, Store: broken, Meta: meta, Tracer: tr,
 		LuaReadDeps: lua.ReadDeps{
 			VisibleReader: visibility.Unrestricted(broken).WithWorld(visibility.WorldOf(store.TrivialScope())),
 			Tracer:        tr, Meta: meta, World: store.TrivialScope(),
