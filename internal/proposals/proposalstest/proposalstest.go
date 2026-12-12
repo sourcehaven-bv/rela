@@ -112,7 +112,7 @@ func NewChangeset(p proposals.Proposer, n int) proposals.Changeset {
 // PatchOp returns a valid patch of title on target.
 func PatchOp(target string) proposals.Op {
 	return proposals.Op{
-		Kind: proposals.OpPatch, Target: entity.Ref{ID: target}, Type: "task", BaseVersion: "v1",
+		Kind: proposals.OpPatch, Target: faceless(target), Type: "task", BaseVersion: "v1",
 		Values: []proposals.Value{{Property: "title", Base: json.RawMessage(`"old"`), Proposed: json.RawMessage(`"new"`)}},
 	}
 }
@@ -121,7 +121,7 @@ func PatchOp(target string) proposals.Op {
 func RelateOp(from, to string) proposals.Op {
 	return proposals.Op{
 		Kind:     proposals.OpRelate,
-		Relation: &proposals.Relation{Type: "depends-on", From: entity.Ref{ID: from}, To: to},
+		Relation: &proposals.Relation{Type: "depends-on", From: faceless(from), To: to},
 	}
 }
 
@@ -286,11 +286,11 @@ func testAppendAllOrNone(t *testing.T, newStore Factory) {
 	assert.Empty(t, got.Ops)
 	cases := map[string]proposals.Op{
 		"seq set":         func() proposals.Op { o := PatchOp("T-1"); o.Seq = 4; return o }(),
-		"unknown kind":    {Kind: "rename", Target: entity.Ref{ID: "T-1"}, Type: "task"},
+		"unknown kind":    {Kind: "rename", Target: faceless("T-1"), Type: "task"},
 		"relate no rel":   {Kind: proposals.OpRelate},
 		"faced target":    func() proposals.Op { o := RelateOp("T-1", "T-2@draft"); return o }(),
 		"delete values":   func() proposals.Op { o := PatchOp("T-1"); o.Kind = proposals.OpDelete; return o }(),
-		"empty patch":     {Kind: proposals.OpPatch, Target: entity.Ref{ID: "T-1"}, Type: "task"},
+		"empty patch":     {Kind: proposals.OpPatch, Target: faceless("T-1"), Type: "task"},
 		"unset and value": func() proposals.Op { o := PatchOp("T-1"); o.Values[0].Unset = true; return o }(),
 		"value too large": func() proposals.Op {
 			o := PatchOp("T-1")
@@ -328,7 +328,7 @@ func testAppendByteCap(t *testing.T, newStore Factory) {
 	cs := create(t, s, NewChangeset(agent, 1))
 	big := strings.Repeat("y", proposals.MaxTextBytes/2)
 	bodyOp := func(id string) proposals.Op {
-		return proposals.Op{Kind: proposals.OpPatch, Target: entity.Ref{ID: id}, Type: "task",
+		return proposals.Op{Kind: proposals.OpPatch, Target: faceless(id), Type: "task",
 			Body: &proposals.Text{Base: big, Proposed: big}}
 	}
 	perOp := bodyOp("T-0").Size()
@@ -576,7 +576,7 @@ func testRenameEntity(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
-	newOne := proposals.Op{Kind: proposals.OpCreate, Target: entity.Ref{ID: "T-NEW"}, Type: "task",
+	newOne := proposals.Op{Kind: proposals.OpCreate, Target: faceless("T-NEW"), Type: "task",
 		Values: []proposals.Value{{Property: "title", Proposed: json.RawMessage(`"n"`)}}}
 	cs := withOps(t, s, 1, PatchOp("T-1"), RelateOp("T-2", "T-1"), newOne)
 	require.NoError(t, s.RenameEntity(ctx, "T-1", "T-NEW", T0))
@@ -893,4 +893,11 @@ func testHookInputChecks(t *testing.T, newStore Factory) {
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-2@draft", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.MarkStale(ctx, "", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.PurgeEntity(ctx, "bad id", T0), proposals.ErrInvalid)
+}
+
+// faceless is the address of an entity of a type without faces, as the
+// entity's own Ref gives it.
+func faceless(id string) entity.Ref {
+	e := entity.Entity{ID: id}
+	return e.Ref()
 }
