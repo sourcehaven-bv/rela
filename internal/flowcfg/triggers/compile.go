@@ -147,7 +147,7 @@ func (e *Engine) compile() {
 // eventTypes are the events an engine dispatches.
 var eventTypes = []EventType{
 	EventEntityCreated, EventEntityUpdated, EventRelationCreated, EventRelationRemoved,
-	EventEntityRenamed, EventEntityDeleted,
+	EventEntityRenamed, EventEntityDeleted, EventCommentAdded,
 }
 
 // mayFire reports whether an event of type et can fire a trigger with keys
@@ -164,6 +164,8 @@ func mayFire(on Trigger, et EventType) bool {
 		return on.Created || on.Updated || on.Property != "" || copyKey
 	case EventEntityDeleted:
 		return on.Deleted
+	case EventCommentAdded:
+		return on.Commented
 	case EventRelationCreated:
 		return on.RelationCreated != ""
 	case EventRelationRemoved:

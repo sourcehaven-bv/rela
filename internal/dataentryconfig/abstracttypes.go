@@ -50,6 +50,10 @@ func expandAbstractTypes(cfg *Config, meta *metamodel.Metamodel) {
 			cfg.Piles.Toggles[i].EntityTypes = names(cfg.Piles.Toggles[i].EntityTypes)
 		}
 	}
+	for name, tg := range cfg.RelationToggles {
+		tg.EntityTypes = names(tg.EntityTypes)
+		cfg.RelationToggles[name] = tg
+	}
 	cfg.EntityViews = expandTypeKeys(meta, cfg.EntityViews)
 	for id, v := range cfg.Views {
 		v.Sections = expandSections(meta, v.Sections)

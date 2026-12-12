@@ -4,12 +4,15 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
+	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
 // pilesHandler owns the piles routes (TKT-K3RJLH): a user's private, named
@@ -98,4 +101,27 @@ func pilesWire(pc *dataentryconfig.PilesConfig) *dataentryconfig.PilesConfig {
 	out.Export = append(out.Export, pc.Export...)
 	out.Toggles = append(out.Toggles, pc.Toggles...)
 	return &out
+}
+
+// relationTogglesWire is `relation_toggles:` as `_config` serves it: sorted
+// by name, each with its relation resolved as stored, never null. A toggle
+// whose relation does not resolve failed the config load, so it is left
+// out rather than served half.
+func relationTogglesWire(
+	toggles map[string]dataentryconfig.RelationToggle, meta *metamodel.Metamodel,
+) []v1.RelationToggle {
+	out := make([]v1.RelationToggle, 0, len(toggles))
+	for _, name := range slices.Sorted(maps.Keys(toggles)) {
+		tg := toggles[name]
+		ends, ok := tg.Ends(meta)
+		if !ok {
+			continue
+		}
+		out = append(out, v1.RelationToggle{
+			Name: name, Relation: tg.Relation, Label: tg.Label, LabelActive: tg.LabelActive,
+			Icon: tg.Icon, IconActive: tg.IconActive, EntityTypes: slices.Clone(tg.EntityTypes),
+			StoredRelation: ends.Relation, EntityIsSource: ends.EntityIsSource,
+		})
+	}
+	return out
 }
