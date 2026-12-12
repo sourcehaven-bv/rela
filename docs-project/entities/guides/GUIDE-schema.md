@@ -2563,9 +2563,12 @@ A surface refuses rather than guesses when it cannot answer a traversal:
   against it.
 - A view or next-action condition fails the request.
 
-Entities on a named face cannot be answered, because the store walks the
-default face's edges. An ACL `when:` also denies a historical version, such as
-one read from the history view.
+A validation rule answers an entity on a named face like any other: a
+condition follows identity-scoped relations only, and those edges belong to
+the whole entity, so every face gets the same answer. An ACL `when:` cannot
+answer an entity on a named face, because the store walks the default face's
+edges, and it also denies a historical version, such as one read from the
+history view.
 
 Some grants cannot be expressed in the traversal's store query. A request from
 a principal with such a grant fails with HTTP 422 and the error code
@@ -3521,6 +3524,7 @@ validations:
     description: "Human-readable description shown in output"
     entity_type: requirement # Optional: limit to specific type
     faces: [published] # Optional: limit to specific content states
+    per: entity # Optional: judge each entity once ("face" is the default)
     when: # Optional: IF these conditions match...
       - "status=accepted"
     then: # THEN these must be true
@@ -3535,7 +3539,8 @@ validations:
 
 1. **Select entities**: If `entity_type` is specified, only those entities are checked
 2. **Select content states**: Every state is checked by default. If `faces` is
-   specified, only those states are (see below)
+   specified, only those states are. With `per: entity`, each entity is
+   checked once, on one state (see below)
 3. **Apply when filter**: If `when` is specified, only entities satisfying ALL when conditions are subject to the rule
 4. **Check then conditions**: Matched entities must satisfy ALL `then` conditions
 5. **Report violations**: Entities that match `when` but don't satisfy `then` are reported
@@ -3567,7 +3572,55 @@ Name faces as you declared them. A face no type declares is a **load error**: th
 nothing and pass forever while appearing to guard something.
 
 Violations report which state they are about, so an entity with a valid bare
-face and an invalid translation is unambiguous in the output.
+face and an invalid translation is unambiguous in the output. The CLI prints
+`ID@face`; JSON and the MCP `analyze` tool carry a `face` field.
+
+### `per: entity`: one finding per entity
+
+Some rules are about the entity, not about one of its states. "Every procedure
+has a task" is answered by the procedure's links, and an identity-scoped link
+belongs to the whole entity: it is the same on every face. Checked per face,
+such a rule reports a procedure with two faces twice for one missing task.
+
+Set `per: entity` for those rules:
+
+```yaml
+validations:
+  - name: procedure-has-task
+    entity_type: procedure
+    per: entity
+    then_condition: "related(entity, 'covered_by', { type = 'task' })"
+```
+
+The rule then judges each entity once, on one row:
+
+- the face the schema's `default_world` serves, or
+- the first face in `faces:` order that the entity has, when that world
+  excludes the entity. So a procedure that exists only as a draft is still
+  checked.
+
+The default, `per: face`, checks every row as described above. On a type
+without faces, the two values mean the same.
+
+Keep `per: entity` for rules about links. It reads the properties, `when:`
+conditions and content of the chosen row only, so a defect in another face's
+properties is not reported. A `relations:` constraint counts the same edges
+either way; `per:` only decides how many times the rule runs.
+
+`per: entity` cannot be combined with `faces:`, which picks rows by name, or
+with `enforce:`, because the write path judges the row being written. Both are
+load errors.
+
+In the data-entry app and over MCP, rules are checked with the reader's
+access. The row is then chosen among the faces the reader may read, so a
+reader who sees only the draft face is shown the draft. A `related()`
+condition on a type the reader reads only on named faces cannot be answered,
+and the rule reports that it did not run.
+
+A row that cannot be decrypted, such as a git-crypt file in a checkout
+without the key, is not judged, because its properties cannot be read. The
+run lists it as not checked and does not report a clean pass. A
+`per: entity` rule judges such an entity on a face that can be read.
 
 ### `when:` vs `when_condition:` — two dialects, on purpose
 
@@ -3887,7 +3940,9 @@ forever:
 > but has no head face, so an incoming edge cannot be attributed to one face of
 > the entity it arrives at. Since each face is validated as its own row, an
 > incoming constraint on a faced type reports one violation per face for a
-> single underlying defect. Narrow the rule with `faces:` to avoid the noise.
+> single underlying defect. Set `per: entity` to judge the entity once. Use
+> `faces:` only when the claim is about particular states, as in the example
+> above: it skips every entity that lacks those states.
 
 ### Load-time validation of a `relations:` block
 

@@ -15,8 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/schema"
@@ -140,6 +140,10 @@ func (c *ValidateCmd) Run(ctx context.Context) error {
 		return err
 	}
 	ctx = appbuild.BindOrWarn(ctx, bind)
+	rows, err := appbuild.ServicesEntityRowPicker(checkSvc)
+	if err != nil {
+		return fmt.Errorf("initialize analysis service: %w", err)
+	}
 	checkAnalysis, err := analysis.New(analysis.Deps{
 		Store:       checkSvc.Store(),
 		Meta:        checkSvc.Meta(),
@@ -148,6 +152,7 @@ func (c *ValidateCmd) Run(ctx context.Context) error {
 		LuaCache:    checkSvc.ScriptEngine().LuaCache(),
 		FS:          checkSvc.FS(),
 		Paths:       checkSvc.Paths(),
+		EntityRows:  rows,
 	})
 	if err != nil { // coverage-ignore: defensive: analysis.New only fails on nil deps; openProject on a valid
 		// project always supplies them
@@ -460,9 +465,7 @@ func runValidationsCheck(
 			status = "error"
 		}
 		message := fmt.Sprintf("Found %d errors, %d warnings", errorCount, warningCount)
-		if result.HasErrors() {
-			message += fmt.Sprintf("; %d rules did not run", len(result.Errors()))
-		}
+		message += notRunSuffix(result)
 		_ = checkOut.WriteAnalysisResult(output.AnalysisResult{
 			Status: status, Message: message,
 			Count: errorCount + warningCount, Details: violations, Errors: ruleErrorsJSON(result),
@@ -471,26 +474,43 @@ func runValidationsCheck(
 		if len(violations) > 0 {
 			outputValidationViolations(checkOut, violations, errorCount, warningCount)
 		}
-		renderValidationErrorsTo(checkOut, result.ScriptErrors, result.LoadErrors)
+		renderValidationErrorsTo(checkOut, result)
 	}
 	return errorCount > 0 || result.HasErrors(), scanErr
 }
 
-func renderValidationErrorsTo(
-	checkOut *output.Writer,
-	scriptErrors []*lua.ScriptError,
-	loadErrors []analysis.ValidationLoadError,
-) {
-	if len(scriptErrors) > 0 {
-		checkOut.WriteError("Validation script errors (%d):", len(scriptErrors))
-		for _, se := range scriptErrors {
+// notRunSuffix is the summary tail for rule failures and unread rows, counted
+// apart: an unread row is one row, not a rule that did not run.
+func notRunSuffix(result analysis.ValidationResult) string {
+	var out string
+	if n := len(result.ScriptErrors) + len(result.LoadErrors); n > 0 {
+		out += fmt.Sprintf("; %d rules did not run", n)
+	}
+	if n := len(result.Unread); n > 0 {
+		out += fmt.Sprintf("; %d rows not checked", n)
+	}
+	return out
+}
+
+// renderValidationErrorsTo lists the rules that did not run, and the rows a
+// rule could not read (TKT-C9CCC13), after the violations.
+func renderValidationErrorsTo(checkOut *output.Writer, result analysis.ValidationResult) {
+	if len(result.ScriptErrors) > 0 {
+		checkOut.WriteError("Validation script errors (%d):", len(result.ScriptErrors))
+		for _, se := range result.ScriptErrors {
 			checkOut.WriteMessage("%s", formatScriptError(se))
 		}
 	}
-	if len(loadErrors) > 0 {
-		checkOut.WriteError("Validation load errors (%d):", len(loadErrors))
-		for _, le := range loadErrors {
+	if len(result.LoadErrors) > 0 {
+		checkOut.WriteError("Validation load errors (%d):", len(result.LoadErrors))
+		for _, le := range result.LoadErrors {
 			checkOut.WriteMessage("  %s: %s", le.RuleName, le.Message)
+		}
+	}
+	if len(result.Unread) > 0 {
+		checkOut.WriteError("Rows not checked, content could not be read (%d):", len(result.Unread))
+		for _, u := range result.Unread {
+			checkOut.WriteMessage("  %s: %s", u.RuleName, entity.FormatStateRef(u.EntityID, entity.Face(u.Face)))
 		}
 	}
 }

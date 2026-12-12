@@ -1721,7 +1721,11 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 		Files:         app.cfgLoader,
 		World:         world,
 	}
-	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), meta, readDeps, app.store)
+	rows, err := validator.NewEntityRowPicker(meta, world, familiesScope(app.worlds, meta))
+	if err != nil {
+		return fmt.Errorf("httpapi: wire validation: %w", err)
+	}
+	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), meta, readDeps, app.store, rows)
 	if err != nil {
 		return err
 	}
@@ -1739,13 +1743,13 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 // traversals under the same tier as reader.
 func newGatedValidator(
 	reader validator.EntityLister, gate relresolve.Gate, meta *metamodel.Metamodel, deps lua.ReadDeps,
-	st store.GraphQueryer,
+	st store.GraphQueryer, rows validator.EntityRowPicker,
 ) (*validator.GenericValidator, error) {
 	b, err := relresolve.NewStoreBinder(meta, gate, st)
 	if err != nil {
 		return nil, fmt.Errorf("dataentry: validator traversals: %w", err)
 	}
-	val, err := validator.New(reader, meta, deps, b)
+	val, err := validator.New(reader, meta, deps, b, rows)
 	if err != nil {
 		return nil, fmt.Errorf("dataentry: validator: %w", err)
 	}

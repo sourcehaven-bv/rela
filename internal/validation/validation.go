@@ -74,11 +74,23 @@ type Violation struct {
 // Splitting these prevents the CLI from conflating "entity violated
 // rule" (a finding) with "rule did not run" (an environment problem).
 type Result struct {
-	Violations   []Violation
-	ScriptErrors []*lua.ScriptError
-	LoadErrors   []LoadError
+	Violations []Violation
+	RuleFailures
 
 	scriptRules map[*lua.ScriptError]string
+}
+
+// RuleFailures is what a run did not judge: rules that failed to run, and
+// rows a rule applies to but could not read.
+type RuleFailures struct {
+	// ScriptErrors describe Lua failures (compile, runtime, timeout,
+	// contract), each with the path, line and source slice to render.
+	ScriptErrors []*lua.ScriptError
+	// LoadErrors describe rules whose config or script could not be loaded.
+	LoadErrors []LoadError
+	// Unread lists the rows a rule applies to but could not read, such as
+	// git-crypt files without the key (TKT-C9CCC13).
+	Unread []UnreadRow
 }
 
 // LoadError records a `lua_file:` rule whose script could not be
@@ -90,10 +102,33 @@ type LoadError struct {
 }
 
 // HasErrors reports whether any rule failed to execute (Lua failure
-// or script-load failure). Unrelated to whether Violations were
+// or script-load failure) or left a row unread. Unrelated to whether Violations were
 // found — a clean run with violations still has HasErrors() == false.
-func (r Result) HasErrors() bool {
-	return len(r.ScriptErrors) > 0 || len(r.LoadErrors) > 0
+func (r RuleFailures) HasErrors() bool {
+	return len(r.ScriptErrors) > 0 || len(r.LoadErrors) > 0 || len(r.Unread) > 0
+}
+
+// UnreadRow is a row a rule applies to but did not judge, because its stored
+// content could not be read.
+type UnreadRow struct {
+	RuleName string
+	EntityID string
+	Face     string
+}
+
+func loadFailure(rule, msg string) Result {
+	return Result{RuleFailures: RuleFailures{LoadErrors: []LoadError{{RuleName: rule, Message: msg}}}}
+}
+
+func unreadRows(rule string, locked []*entity.Entity) []UnreadRow {
+	if len(locked) == 0 {
+		return nil
+	}
+	out := make([]UnreadRow, len(locked))
+	for i, e := range locked {
+		out[i] = UnreadRow{RuleName: rule, EntityID: e.ID, Face: string(e.Face)}
+	}
+	return out
 }
 
 // Service validates entities against custom metamodel rules.
@@ -116,6 +151,24 @@ type Service struct {
 	// (TKT-205V2N). Nil until WithTraversals supplies one; a rule using
 	// related() then reports a LoadError rather than evaluating.
 	traversals TraversalBinder
+
+	// rows picks the row a `per: entity` rule judges for each entity. Nil
+	// until WithEntityRows supplies one; such a rule then reports a
+	// LoadError rather than falling back to a per-face run.
+	rows EntityRowPicker
+}
+
+// EntityRowPicker keeps one row per entity of rows: the face the default
+// world serves, or the entity's first declared face when that world excludes
+// it (store.EntityRows). rows are the candidates of one rule, whole families
+// of the rows the caller could read. The wiring site supplies it because
+// only it holds the compiled worlds (BUG-8KDJRFP).
+type EntityRowPicker func(rows []*entity.Entity) []*entity.Entity
+
+// WithEntityRows wires the picker `per: entity` rules judge through.
+func (s *Service) WithEntityRows(p EntityRowPicker) *Service {
+	s.rows = p
+	return s
 }
 
 // TraversalBinder answers the `related(...)` traversals of condition
@@ -236,15 +289,17 @@ func (s *Service) checkTraversals(entityType string, prog *predicate.Program) er
 // loud: answered per entity, an error in `when_condition:` would silently
 // skip the rule for that entity.
 //
-// A candidate on a named face is left out and reported: the store answers
-// traversals from the default face's edges, so its answer would describe
-// another row. The returned map has no entry for a type without traversals.
+// A row on a named face is answered by its id like any other. A condition
+// follows identity-scoped relations only, whose edges belong to the whole
+// entity, so every face of an id has the same answer (BUG-8KDJRFP). The
+// returned map has no entry for a type without traversals.
 func (s *Service) ruleTraversals(
 	ctx context.Context, rule metamodel.ValidationRule, candidates []*entity.Entity,
 ) (map[string]func(string) predicate.TraversalFunc, []LoadError) {
 	progsByType := map[string][]*predicate.Program{}
 	idsByType := map[string][]string{}
-	faced := map[string][]*entity.Entity{}
+	type typedID struct{ typ, id string }
+	asked := map[typedID]bool{}
 	var errs []LoadError
 	for _, e := range candidates {
 		progs, seen := progsByType[e.Type]
@@ -263,19 +318,10 @@ func (s *Service) ruleTraversals(
 		if len(progs) == 0 {
 			continue
 		}
-		if e.Face != "" {
-			faced[e.Type] = append(faced[e.Type], e)
-			continue
+		if k := (typedID{e.Type, e.ID}); !asked[k] {
+			asked[k] = true
+			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
 		}
-		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
-	}
-	// One error per type, not per row: a type with many faces would
-	// otherwise bury every other finding.
-	for _, typ := range slices.Sorted(maps.Keys(faced)) {
-		first := faced[typ][0]
-		errs = append(errs, LoadError{RuleName: rule.Name, Message: fmt.Sprintf(
-			"%s(...) cannot be answered on a named face: %d %q row(s) not checked, such as %s on face %q",
-			predicate.FuncRelated, len(faced[typ]), typ, first.ID, first.Face)})
 	}
 	out := map[string]func(string) predicate.TraversalFunc{}
 	for typ, progs := range progsByType {
@@ -431,19 +477,25 @@ func (s *Service) CheckRule(
 	// Parse filters
 	whenFilters, err := filter.ParseAll(rule.When)
 	if err != nil {
-		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "when: " + err.Error()}}}
+		return loadFailure(rule.Name, "when: "+err.Error())
 	}
 	thenFilters, err := filter.ParseAll(rule.Then)
 	if err != nil {
-		return Result{LoadErrors: []LoadError{{RuleName: rule.Name, Message: "then: " + err.Error()}}}
+		return loadFailure(rule.Name, "then: "+err.Error())
 	}
 
-	candidates := s.filterCandidates(entities, scope, rule, whenFilters)
+	candidates, locked := s.filterCandidates(entities, scope, rule, whenFilters)
+	if rule.IsPerEntity() {
+		if s.rows == nil {
+			return loadFailure(rule.Name, "per: entity: this surface cannot pick the row the default world serves")
+		}
+		candidates = s.rows(candidates)
+	}
 
 	// If the rule uses Lua, build a single runtime and reuse it across
 	// every entity. luaCtx is nil when the rule has no Lua at all.
 	var luaCtx *luaRuleContext
-	var result Result
+	result := Result{RuleFailures: RuleFailures{Unread: unreadRows(rule.Name, locked)}}
 
 	// Compile the condition expressions once per rule, before touching
 	// any entity. A malformed expression is an operator mistake that must
@@ -487,9 +539,6 @@ func (s *Service) CheckRule(
 	for _, e := range candidates {
 		var traversal predicate.TraversalFunc
 		if bound, ok := traversals[e.Type]; ok {
-			if e.Face != "" {
-				continue // reported by ruleTraversals
-			}
 			traversal = bound(e.ID)
 		}
 		entityResult := s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)
@@ -523,14 +572,16 @@ func (s *Service) CheckRule(
 	return result
 }
 
-// filterCandidates filters entities by scope and entity type.
+// filterCandidates filters entities by scope and entity type. A locked
+// (encrypted) row the rule applies to is returned apart, not as a candidate:
+// its properties cannot be read, so it is reported as not checked rather than
+// judged (TKT-C9CCC13).
 func (s *Service) filterCandidates(
 	entities []*entity.Entity,
 	scope map[string]bool,
 	rule metamodel.ValidationRule,
 	when []*filter.Filter,
-) []*entity.Entity {
-	var candidates []*entity.Entity
+) (candidates, locked []*entity.Entity) {
 	applies := map[string]bool{}
 	for _, e := range entities {
 		if scope != nil {
@@ -543,11 +594,15 @@ func (s *Service) filterCandidates(
 			ok = rule.AppliesToType(e.Type) && !whenExcludes(s.evaluator(), &rule, e.Type, when)
 			applies[e.Type] = ok
 		}
-		if ok {
+		switch {
+		case !ok:
+		case e.IsLocked():
+			locked = append(locked, e)
+		default:
 			candidates = append(candidates, e)
 		}
 	}
-	return candidates
+	return candidates, locked
 }
 
 // entityResult is the per-entity outcome of CheckRule. It carries

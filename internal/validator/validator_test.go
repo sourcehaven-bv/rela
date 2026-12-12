@@ -67,7 +67,7 @@ func newTestValidator(t *testing.T) *validator.GenericValidator {
 	// individual service fields are not exercised here.
 	deps := lua.ReadDeps{Meta: meta, World: store.TrivialScope()}
 
-	return mustValidator(validator.New(s, meta, deps, binder(meta, s)))
+	return mustValidator(validator.New(s, meta, deps, binder(meta, s), allRows))
 }
 
 func TestGenericValidator_CheckRule(t *testing.T) {
@@ -149,7 +149,7 @@ func TestGenericValidator_CheckRuleFull_ContentDetail(t *testing.T) {
 		Entities:    map[string]metamodel.EntityDef{"ncr": {Label: "NCR"}},
 		Validations: []metamodel.ValidationRule{rule},
 	}
-	v := mustValidator(validator.New(s, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, s)))
+	v := mustValidator(validator.New(s, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, s), allRows))
 
 	full, err := v.CheckRuleFull(ctx, rule)
 	if err != nil {

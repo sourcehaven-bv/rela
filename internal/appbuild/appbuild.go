@@ -866,12 +866,16 @@ func (s *Services) GatedReads() GatedReadBundle {
 	if err != nil { // coverage-ignore: invariant: meta, gate and store are non-nil here
 		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
 	}
+	rows, err := entityRowPicker(s.worlds, s.meta)
+	if err != nil { // coverage-ignore: invariant: Services compiled these worlds from meta
+		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
+	}
 	return GatedReadBundle{
 		Reader: gatedGraphReader{
 			rows: reader, raw: s.store, gateEndpoints: s.aclDeclarative != nil,
 		},
 		Tracer:     tr,
-		Validator:  newValidator(reader, s.meta, deps, gate, s.store),
+		Validator:  newValidator(reader, s.meta, deps, gate, s.store, rows),
 		Searcher:   deps.Searcher,
 		Traversals: b,
 		Conditions: QueryConditions{meta: s.meta},
@@ -1596,10 +1600,12 @@ func BuildFieldWriteGate(
 //
 // A condition's `related(...)` is answered ungated from st: an automation is
 // system policy, so what it sees must not depend on who made the write.
+// personType is acl.yaml's user_entity_type, or empty; notify recipients
+// found without a property must be of that type.
 func buildAutomation(
 	meta *metamodel.Metamodel, rules []triggers.Rule, st store.Store,
 	bg autocascade.BackgroundScripts, pusher autocascade.PilePusher,
-	now func() time.Time,
+	now func() time.Time, personType string,
 ) (*triggers.Engine, *autocascade.Runner, error) {
 	if len(rules) == 0 {
 		return nil, nil, nil
@@ -1609,7 +1615,7 @@ func buildAutomation(
 		return nil, nil, fmt.Errorf("build automation engine: %w", err)
 	}
 	autoEngine, err := triggers.New(meta, rules,
-		triggers.WithTraversals(traversals), triggers.WithClock(now))
+		triggers.WithTraversals(traversals), triggers.WithClock(now), triggers.WithPersonType(personType))
 	if err != nil {
 		return nil, nil, fmt.Errorf("flows.yaml: triggers: %w", err)
 	}
@@ -2496,11 +2502,15 @@ func (b *SharedBase) CacheDir() string { return b.cfg.Paths.CacheDir }
 // UserEntityType returns the entity type acl.yaml names for the people who
 // use the project, which a tenant host counts for usage. It is empty when
 // the project has no policy or the policy names none.
-func (b *SharedBase) UserEntityType() string {
-	if b.aclPolicy == nil {
+func (b *SharedBase) UserEntityType() string { return PersonType(b.aclPolicy) }
+
+// PersonType returns the user_entity_type of policy, or "" for a nil
+// policy or one that names none.
+func PersonType(policy *acl.Policy) string {
+	if policy == nil {
 		return ""
 	}
-	return strings.TrimSpace(b.aclPolicy.UserEntityType)
+	return strings.TrimSpace(policy.UserEntityType)
 }
 
 // NewSharedBase builds the tenant-independent half of construction once:
@@ -3243,7 +3253,7 @@ func assembleServices(
 	if err != nil {
 		return nil, err
 	}
-	autoJobs, autoEngine, cascadeRunner, err := buildAutomationWithJobs(base, st, stateKV, jobQueue, refs.piles)
+	autoJobs, autoEngine, cascadeRunner, err := buildAutomationWithJobs(base, st, stateKV, jobQueue, &refs)
 	if err != nil {
 		return nil, err
 	}
@@ -3278,8 +3288,8 @@ func assembleServices(
 	}
 	// coverage-ignore-end
 
-	val, err := validator.New(st, base.meta, readDeps, ungatedBinder(base.meta, st))
-	if err != nil { // coverage-ignore: defensive: validator.New only fails on a nil dep; all are built above
+	val, err := newUngatedValidator(base, st, readDeps)
+	if err != nil {
 		return nil, err
 	}
 
@@ -3446,7 +3456,7 @@ func finishAssembly(
 // The scheduler needs the state store and job queue, so this runs after
 // buildRuntimeServices.
 func buildAutomationWithJobs(
-	base *SharedBase, st store.Store, kv state.KV, q jobs.Queue, pileSvc *piles.Service,
+	base *SharedBase, st store.Store, kv state.KV, q jobs.Queue, refs *refHolders,
 ) (*automationJobs, *triggers.Engine, *autocascade.Runner, error) {
 	autoJobs, err := newAutomationJobs(base.triggers, kv, st, automationJobQueue(base, q))
 	if err != nil {
@@ -3454,10 +3464,11 @@ func buildAutomationWithJobs(
 	}
 	// Errors only on a nil Engine, which buildAutomation never produces.
 	autoEngine, cascadeRunner, err := buildAutomation(
-		base.meta, base.triggers, st, autoJobs, cascadePiles(pileSvc), base.clock())
+		base.meta, base.triggers, st, autoJobs, cascadePiles(refs.piles), base.clock(), base.UserEntityType())
 	if err != nil { // coverage-ignore: defensive: see above
 		return nil, nil, nil, err
 	}
+	refs.commentTriggers.bind(autoEngine, cascadeRunner, st)
 	return autoJobs, autoEngine, cascadeRunner, nil
 }
 
@@ -3970,6 +3981,16 @@ func (nopKV) Get(context.Context, string) ([]byte, error) { return nil, os.ErrNo
 func (nopKV) Put(context.Context, string, []byte) error   { return nil }
 func (nopKV) Delete(context.Context, string) error        { return nil }
 
+// newUngatedValidator is the operator- and system-trust validator over the
+// raw store. It fails when base's worlds cannot pick a `per: entity` row.
+func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*validator.GenericValidator, error) {
+	rows, err := entityRowPicker(base.worlds, base.meta)
+	if err != nil { // coverage-ignore: invariant: base.worlds was compiled from base.meta
+		return nil, fmt.Errorf("validator: %w", err)
+	}
+	return validator.New(st, base.meta, deps, ungatedBinder(base.meta, st), rows)
+}
+
 // ungatedBinder answers `related(...)` against the raw store, for the
 // operator- and system-trust paths. It cannot fail: meta and st are required
 // by every caller before it gets here.
@@ -3986,11 +4007,12 @@ func ungatedBinder(meta *metamodel.Metamodel, st store.Store) *relresolve.Binder
 // Its traversals go through gate, the same tier as reader.
 func newValidator(
 	reader lua.EntityReader, meta *metamodel.Metamodel, deps lua.ReadDeps, gate relresolve.Gate, st store.Store,
+	rows validator.EntityRowPicker,
 ) validator.Validator {
 	b, err := relresolve.NewStoreBinder(meta, gate, st)
 	if err == nil {
 		var v *validator.GenericValidator
-		if v, err = validator.New(reader, meta, deps, b); err == nil {
+		if v, err = validator.New(reader, meta, deps, b, rows); err == nil {
 			return v
 		}
 	}

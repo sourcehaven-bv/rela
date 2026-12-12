@@ -79,9 +79,10 @@ func (c copyRuleChecker) CheckCopySource(
 	for _, rule := range rules {
 		res := checker.CheckEntity(ctx, rule, e)
 		out = append(out, copyFindings(rule, res)...)
-		if len(res.ScriptErrors) > 0 || len(res.LoadErrors) > 0 {
+		if res.HasErrors() {
 			slog.Warn("dataentry: copy validation rule could not run", "rule", rule.Name, "entity", e.ID,
-				"script_errors", len(res.ScriptErrors), "load_errors", fmt.Sprint(res.LoadErrors))
+				"script_errors", len(res.ScriptErrors), "load_errors", fmt.Sprint(res.LoadErrors),
+				"unread_rows", len(res.Unread))
 			out = append(out, uncheckedFindings([]metamodel.ValidationRule{rule},
 				"The rule %q could not be checked.")...)
 		}

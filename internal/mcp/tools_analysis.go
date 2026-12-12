@@ -424,6 +424,7 @@ func (s *Server) handleAnalyzeValidations(
 	// are different levels and neither substitutes for the other.
 	type ruleViolation struct {
 		EntityID string `json:"entity_id"`
+		Face     string `json:"face,omitempty"`
 		// Message is the per-entity explanation returned by a Lua rule.
 		// Omitted for non-Lua rules and for a Lua rule that returned no
 		// message: the rule description is then the whole finding.
@@ -454,6 +455,7 @@ func (s *Server) handleAnalyzeValidations(
 		for _, v := range full.Violations {
 			violations = append(violations, ruleViolation{
 				EntityID: v.EntityID,
+				Face:     v.Face,
 				Message:  v.Message,
 			})
 		}

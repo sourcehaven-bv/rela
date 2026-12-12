@@ -107,13 +107,13 @@ func pileErrors(meta *metamodel.Metamodel, r Rule) []string {
 			errs = append(errs, at+": add_to_pile requires `pile:` (the pile name)")
 		}
 		if n := a.Notify; n != nil {
-			errs = append(errs, notifyErrors(meta, n, at+": notify", len(r.On.Entity) > 0)...)
+			errs = append(errs, notifyErrors(meta, n, at+": notify", r.On)...)
 		}
 	}
 	return errs
 }
 
-func notifyErrors(meta *metamodel.Metamodel, n *NotifyAction, at string, hasOnEntity bool) []string {
+func notifyErrors(meta *metamodel.Metamodel, n *NotifyAction, at string, on Trigger) []string {
 	var errs []string
 	decl, ok := meta.Piles[n.Pile]
 	switch {
@@ -129,16 +129,79 @@ func notifyErrors(meta *metamodel.Metamodel, n *NotifyAction, at string, hasOnEn
 			errs = append(errs, fmt.Sprintf("%s: reason %q is not one of pile %q's reasons", at, n.Reason, n.Pile))
 		}
 	}
-	if strings.TrimSpace(n.Property) == "" {
-		errs = append(errs, at+" requires `to.property:` (the property that holds the recipient)")
+	relationOnly := relationRuleOnly(on)
+	switch n.About {
+	case "":
+	case AboutTarget:
+		if !relationOnly {
+			errs = append(errs, at+": `about: target` applies only to a rule on `relation_created` or `relation_removed` alone")
+		}
+	default:
+		errs = append(errs, fmt.Sprintf("%s: `about: %s` is not %q; leave it out to notify about the triggering entity",
+			at, n.About, AboutTarget))
 	}
-	if len(n.Via) > 0 && !hasOnEntity {
-		errs = append(errs, at+": `to.via:` needs the trigger's `on.entity:` to resolve the path")
+	if len(n.To) == 0 {
+		errs = append(errs, at+" requires `to:` (who is notified)")
 	}
-	if n.Type != "" && len(n.Via) == 0 {
-		errs = append(errs, at+": `to.type:` applies only with `to.via:`")
+	for i, spec := range n.To {
+		where := fmt.Sprintf("%s: to[%d]", at, i)
+		errs = append(errs, notifyTargetErrors(spec, where, on, relationOnly)...)
+		errs = append(errs, notifyEndItemErrors(spec, n.About, where)...)
 	}
 	return errs
+}
+
+// notifyEndItemErrors refuses an `end` spec whose pile item would be the
+// recipient's own record. The recipient's read gate on the item is what
+// covers the relation, so the item must be the relation's other end: a
+// recipient could read their own record and learn of a relation to a
+// record they may not read.
+func notifyEndItemErrors(spec NotifyTarget, about, at string) []string {
+	switch {
+	case spec.End == EndSource && about != AboutTarget:
+		return []string{at + ": `end: source` needs `about: target`; the item must be the relation's other end, " +
+			"not the recipient's own record"}
+	case spec.End == EndTarget && about == AboutTarget:
+		return []string{at + ": `end: target` cannot be combined with `about: target`; the item must be the " +
+			"relation's other end, not the recipient's own record"}
+	}
+	return nil
+}
+
+// notifyTargetErrors checks one recipient spec: it holds a property, a path
+// or a relation end.
+func notifyTargetErrors(spec NotifyTarget, at string, on Trigger, relationOnly bool) []string {
+	var errs []string
+	if spec.End != "" {
+		if spec.Property != "" || len(spec.Via) > 0 || spec.Type != "" {
+			errs = append(errs, at+": `end` cannot be combined with `via`, `type` or `property`")
+		}
+		if spec.End != EndSource && spec.End != EndTarget {
+			errs = append(errs, fmt.Sprintf("%s: `end: %s` is not %s or %s", at, spec.End, EndSource, EndTarget))
+		}
+		if !relationOnly {
+			errs = append(errs, at+": `end` applies only to a rule on `relation_created` or `relation_removed` alone")
+		}
+		return errs
+	}
+	if strings.TrimSpace(spec.Property) == "" && len(spec.Via) == 0 {
+		errs = append(errs, at+" needs `property:` (the property that holds the recipient), `via:` "+
+			"(the relation path to the recipients) or `end:`")
+	}
+	if len(spec.Via) > 0 && len(on.Entity) == 0 {
+		errs = append(errs, at+": `via:` needs the trigger's `on.entity:` to resolve the path")
+	}
+	if spec.Type != "" && len(spec.Via) == 0 {
+		errs = append(errs, at+": `type:` applies only with `via:`")
+	}
+	return errs
+}
+
+// relationRuleOnly reports whether a relation event is the rule's only
+// event key, so every firing has a relation in hand.
+func relationRuleOnly(on Trigger) bool {
+	return (on.RelationCreated != "" || on.RelationRemoved != "") && !on.Created && !on.Updated &&
+		!on.Deleted && !on.Commented && on.Property == "" && len(on.Copy) == 0
 }
 
 // externalRefErrors refuses a rule that triggers on an external ref or

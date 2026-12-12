@@ -38,6 +38,10 @@ func addRelation(s store.Store, from, relType, to string) {
 // runs before tracer is captured so tracer observes the final state.
 // LuaReadDeps is wired so RunValidations can construct a validation
 // service even when tests don't exercise Lua.
+// allRows is a picker that keeps every row, for tests with no `per: entity`
+// rule.
+func allRows(rows []*entity.Entity) []*entity.Entity { return rows }
+
 func newServiceWith(t *testing.T, meta *metamodel.Metamodel, seed func(store.Store)) *analysis.Service {
 	t.Helper()
 	st := memstore.New()
@@ -45,7 +49,7 @@ func newServiceWith(t *testing.T, meta *metamodel.Metamodel, seed func(store.Sto
 		seed(st)
 	}
 	tr := tracertest.Must(st, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows,
 		Store:  st,
 		Meta:   meta,
 		Tracer: tr,
@@ -510,7 +514,7 @@ func TestCheckCardinality_CountErrorFailsLoudly(t *testing.T) {
 	countErr := errors.New("backend down")
 	broken := &failingCountStore{Store: st, err: countErr}
 	tr := tracertest.Must(broken, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{Store: broken, Meta: meta, Tracer: tr,
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows, Store: broken, Meta: meta, Tracer: tr,
 		LuaReadDeps: lua.ReadDeps{VisibleReader: visibility.Unrestricted(broken).WithWorld(visibility.WorldOf(store.TrivialScope())), Tracer: tr, Meta: meta, World: store.TrivialScope()}})
 	if err != nil {
 		t.Fatalf("analysis.New: %v", err)
@@ -670,9 +674,10 @@ func TestService_New_RejectsNilDeps(t *testing.T) {
 		d    analysis.Deps
 		want string
 	}{
-		{"nil store", analysis.Deps{Meta: meta, Tracer: tr}, "Store is required"},
-		{"nil meta", analysis.Deps{Store: st, Tracer: tr}, "Meta is required"},
-		{"nil tracer", analysis.Deps{Store: st, Meta: meta}, "Tracer is required"},
+		{"nil store", analysis.Deps{Meta: meta, Tracer: tr, EntityRows: allRows}, "Store is required"},
+		{"nil meta", analysis.Deps{Store: st, Tracer: tr, EntityRows: allRows}, "Meta is required"},
+		{"nil tracer", analysis.Deps{Store: st, Meta: meta, EntityRows: allRows}, "Tracer is required"},
+		{"nil entity rows", analysis.Deps{Store: st, Meta: meta, Tracer: tr}, "EntityRows is required"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

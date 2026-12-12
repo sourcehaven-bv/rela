@@ -9,6 +9,7 @@ import (
 
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -208,45 +209,38 @@ func (h *viewsHandler) loadViewEntities(
 // closes reachability; this one covers the non-recursive path and keeps
 // hidden entities out of collections and where: filters. Each entity is kept
 // only when the row verdict holds on its face and [faceReadable] allows it.
-// It fails closed: a probe error drops the whole type, with a log.
+// It fails closed: a probe error drops every type it left unanswered, with
+// a log, and is returned.
 func (h *viewsHandler) gateLoadedEntities(
 	ctx context.Context, ids []string, byID map[string]*entityPkg.Entity,
 ) error {
 	if len(byID) == 0 {
 		return nil
 	}
-	var fault error
 	idsByType := make(map[string][]string, 4)
 	for _, id := range ids {
 		if e, ok := byID[id]; ok {
 			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
 		}
 	}
-	gate := readGateFromContext(ctx)
+	verdicts, err := visibility.RowVerdictsByType(ctx, readGateFromContext(ctx), idsByType)
+	if err != nil {
+		slog.Warn("dataentry: view traversal: collection read gate failed; "+
+			"dropping unanswered types", "unanswered", visibility.Unanswered(idsByType, verdicts), "err", err)
+	}
 	for typ, typeIDs := range idsByType {
-		verdicts, err := gate.ReadableFacesMany(ctx, typ, typeIDs)
-		if err != nil {
-			slog.Warn("dataentry: view traversal: collection read gate failed; "+
-				"dropping type", "type", typ, "ids", len(typeIDs), "err", err)
-			for _, id := range typeIDs {
-				delete(byID, id)
-			}
-			if fault == nil {
-				fault = err
-			}
-			continue
-		}
+		v, answered := verdicts[typ]
 		for _, id := range typeIDs {
 			e, ok := byID[id]
 			if !ok {
 				continue
 			}
-			if !verdicts.For(id).Contains(e.Face) || !faceReadable(ctx, e.Type, e.Face) {
+			if !answered || !v.For(id).Contains(e.Face) || !faceReadable(ctx, e.Type, e.Face) {
 				delete(byID, id)
 			}
 		}
 	}
-	return fault
+	return err
 }
 
 // provenanceFor labels how this world resolved e's face, or nil under the

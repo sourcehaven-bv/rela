@@ -222,8 +222,19 @@ func checkWith(t *testing.T, res validator.RuleResult) []entitymanager.CopyFindi
 	return out
 }
 
+func TestCopyRuleChecker_UnreadRowIsUnchecked(t *testing.T) {
+	out := checkWith(t, validator.RuleResult{RuleFailures: validator.RuleFailures{
+		Unread: []validator.UnreadRow{{}},
+	}})
+	if len(out) != 1 || !out[0].Unchecked || out[0].Rule != "ready" {
+		t.Fatalf("findings = %+v, want one unchecked finding", out)
+	}
+}
+
 func TestCopyRuleChecker_ScriptErrorIsUnchecked(t *testing.T) {
-	out := checkWith(t, validator.RuleResult{ScriptErrors: []*lua.ScriptError{{LuaMessage: "boom at /secret/path.lua:3"}}})
+	out := checkWith(t, validator.RuleResult{RuleFailures: validator.RuleFailures{
+		ScriptErrors: []*lua.ScriptError{{LuaMessage: "boom at /secret/path.lua:3"}},
+	}})
 	if len(out) != 1 || !out[0].Unchecked || out[0].Rule != "ready" {
 		t.Fatalf("findings = %+v, want one unchecked finding", out)
 	}

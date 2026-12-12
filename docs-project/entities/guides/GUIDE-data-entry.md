@@ -9218,6 +9218,54 @@ toggle for the same pile, an unknown entity type and an icon that is not a pile
 icon. The pile icons are `layers`, `star`, `flag`, `bookmark`, `inbox`,
 `folder`, `tag`, `heart`, `clock`, `target` and `bell`.
 
+### Relation toggles
+
+A relation toggle is a button next to the entity title that links you to the
+entity through a relation, or removes that link. The common case is a Follow
+button for watchers:
+
+```yaml
+relation_toggles:
+  follow:
+    relation: watched-by
+    label: Follow
+    label_active: Following
+    icon: bell
+    icon_active: bell-active
+    entity_types: [task]
+```
+
+| Field          | Required | Description                                                                 |
+| -------------- | -------- | --------------------------------------------------------------------------- |
+| `relation`     | yes      | The relation, named from the entity's side. See below.                       |
+| `label`        | yes      | The button label while you are not linked.                                   |
+| `label_active` | no       | The label while you are linked. Defaults to `label`.                         |
+| `icon`         | no       | The button icon. Any [icon name](#icon-names).                               |
+| `icon_active`  | no       | The icon while you are linked. Defaults to `icon`.                           |
+| `entity_types` | yes      | The types that show the button.                                              |
+
+The relation is named from the entity's side. A stored relation such as
+`watched-by`, from task to person, links the entity to you. An inverse name
+such as `assignee-of`, of a relation stored from person to task, links you to
+the entity. The other end is always your own person record: the
+`user_entity_type` record that `acl.yaml` maps you to. Without such a record
+the button is not shown.
+
+The button is pressed while the entity has the relation with your person
+record. Pressing it creates or deletes the relation through the normal
+relation API, so the `acl.yaml` rules for writing that relation decide, as
+for any other relation write. The button grants nothing. A user who may
+write the relation may also link another person with it, for example in a
+form.
+
+A [trigger](flows.md#notifying-assignees-and-watchers) can then notify
+everyone linked this way.
+
+Config validation rejects a toggle without `label`, `relation` or
+`entity_types`, a relation that is neither a relation nor an inverse name in
+the schema, an entity type that cannot stand at the entity's end of the
+relation, an unknown icon and an unknown key.
+
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
@@ -12239,8 +12287,8 @@ own access, and refuses one that:
 
 - runs a script, applies a template variant, or replaces existing records;
 - reads a property that `acl.yaml` hides from some readers, in what fires
-  it, a condition or a `{{new.x}}` placeholder, or follows relations in a
-  condition;
+  it, a condition or a `{{new.x}}` placeholder, follows relations in a
+  condition, or follows more than one relation in a notify `via`;
 - links to a fixed record, or names its relation target or pile with a
   placeholder;
 - creates a record that someone may read who may not read the record that

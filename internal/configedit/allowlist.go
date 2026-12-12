@@ -151,6 +151,7 @@ var editable = map[File][]string{
 		// every edit is also judged against acl.yaml (see TriggerChecker).
 		"triggers.*.description",
 		"triggers.*.on.becomes",
+		"triggers.*.on.commented",
 		"triggers.*.on.created",
 		"triggers.*.on.entity.[]",
 		"triggers.*.on.from",
@@ -171,13 +172,20 @@ var editable = map[File][]string{
 		"triggers.*.outputs.[].add_to_pile.create",
 		"triggers.*.outputs.[].add_to_pile.owner",
 		"triggers.*.outputs.[].add_to_pile.pile",
-		// notify pushes the triggering entity's ref onto a declared read-state
-		// pile of the people a property names; the recipient reads it gated.
+		// notify pushes an entity's ref onto a declared read-state pile of the
+		// people a property, a relation path or a relation end names; the
+		// recipient reads it gated. `to:` is one spec or a list of them.
+		"triggers.*.outputs.[].notify.about",
 		"triggers.*.outputs.[].notify.pile",
 		"triggers.*.outputs.[].notify.reason",
+		"triggers.*.outputs.[].notify.to.end",
 		"triggers.*.outputs.[].notify.to.property",
 		"triggers.*.outputs.[].notify.to.type",
 		"triggers.*.outputs.[].notify.to.via.[]",
+		"triggers.*.outputs.[].notify.to.[].end",
+		"triggers.*.outputs.[].notify.to.[].property",
+		"triggers.*.outputs.[].notify.to.[].type",
+		"triggers.*.outputs.[].notify.to.[].via.[]",
 		"triggers.*.outputs.[].check.message",
 		"triggers.*.outputs.[].check.severity",
 		"triggers.*.outputs.[].check.where",
@@ -247,6 +255,9 @@ var editable = map[File][]string{
 		"lists.*.columns.[].sortable",
 		// Pile toggles only place a button that adds to the caller's own pile.
 		"piles.toggles.[].**",
+		// Relation toggles only place a button; the relation write it makes
+		// goes through the relation endpoints and their ACL.
+		"relation_toggles.**",
 		"lists.*.condition",
 		"lists.*.create_form",
 		"lists.*.create_forms.*",
@@ -408,7 +419,7 @@ var locked = map[File][]string{
 		"entities.*.properties.*.rollup.**", "relations.*.properties.*.rollup.**",
 		"entities.*.properties.*.rows.**", "relations.*.properties.*.rows.**",
 		"relations.*.scope", "relations.*.owning", "relations.*.within", "relations.*.on_change",
-		"validations.[].faces.**",
+		"validations.[].faces.**", "validations.[].per",
 	},
 	FlowsFile: {
 		// Before-save hooks run Lua on every write of their type.

@@ -3319,7 +3319,8 @@ Configure space judges every trigger it adds or changes against the parsed
 - runs a script, applies a template variant, replaces records or links to
   a fixed record;
 - reads a field that a `visible:` grant, client baseline or scope grant
-  hides, or follows relations in its condition;
+  hides, follows relations in its condition, or follows more than one
+  relation in a notify `via`;
 - creates a record read more widely than the record that fired it. A role
   or ceiling with a world grant counts as a wider reader;
 - writes what a grant decides access by;

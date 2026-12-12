@@ -59,8 +59,8 @@ func TestEngine_NotifyPlans(t *testing.T) {
 	}
 	got := e.Process(ctx, Event{Type: EventEntityCreated, Entity: ent}).Notifications
 	want := []NotificationToSend{{
-		Pile: "inbox", Reason: "done", Property: "owner", AutomationName: "n",
-		Hops: []NotifyHop{{Relation: "part-of", Target: "project"}},
+		Pile: "inbox", Reason: "done", AutomationName: "n",
+		Recipients: []RecipientSource{{Property: "owner", Hops: []NotifyHop{{Relation: "part-of", Target: "project"}}}},
 	}}
 	if !reflect.DeepEqual(got, want) {
 		t.Fatalf("Notifications = %+v, want %+v", got, want)
@@ -71,7 +71,9 @@ func TestEngine_NotifyPlans(t *testing.T) {
 		t.Fatal(err)
 	}
 	got = e.Process(ctx, Event{Type: EventEntityCreated, Entity: ent}).Notifications
-	if len(got) != 1 || !reflect.DeepEqual(got[0].Owners, []string{"P-1", "P-2"}) || len(got[0].Hops) != 0 {
+	if len(got) != 1 || len(got[0].Recipients) != 1 ||
+		!reflect.DeepEqual(got[0].Recipients[0].Owners, []string{"P-1", "P-2"}) || len(got[0].Recipients[0].Hops) != 0 {
+
 		t.Fatalf("Notifications = %+v, want owners P-1, P-2 read off the task", got)
 	}
 
@@ -132,7 +134,7 @@ func TestNew_SharedRules(t *testing.T) {
 				return
 			}
 			got := e.Process(context.Background(), Event{Type: EventEntityCreated, Entity: ent}).Notifications
-			if len(got) != 2 || len(got[0].Hops) != 1 {
+			if len(got) != 2 || len(got[0].Recipients) != 1 || len(got[0].Recipients[0].Hops) != 1 {
 				errs <- fmt.Errorf("Notifications = %+v, want the resolved path and the direct owners", got)
 			}
 		})

@@ -248,10 +248,10 @@ func tailReadable(tail tracer.Tail, nodes map[string]tracer.Node) bool {
 // visible family from the report, and a hidden face never appears in an
 // orphan's Faces (RR-VN71BT).
 //
-// Two whole-store reads (headers, relations), one ReadableFacesMany and one
+// Two whole-store reads (headers, relations), one row-gate call and one
 // face-set lookup per type, then one batched presentation of the orphans
 // for their redacted titles. A failed read is returned; a gate error hides
-// that type fail-closed, logged.
+// the types it left unanswered fail-closed, logged.
 func (t *VisibleTracer) FindOrphans(ctx context.Context) ([]tracer.Orphan, error) {
 	stored, err := t.res.storedHeaders(ctx, store.EntityQuery{Faces: store.AllFaces()})
 	if err != nil {

@@ -112,10 +112,10 @@ func (d Direction) IsIncoming() bool {
 // builds its own wire type), so the grouping would buy nothing.
 // A genuinely new top-level key therefore raises the pin by one; `account`
 // (TKT-MJTD12), `pages` (TKT-ITQ0HL), `piles` (TKT-K3RJLH), `channels`
-// (TKT-91BK6F), `header_buttons` (TKT-31822PN) and `list_buttons`
-// (TKT-UP0AYVN) are the most recent.
+// (TKT-91BK6F), `header_buttons` (TKT-31822PN), `list_buttons`
+// (TKT-UP0AYVN) and `relation_toggles` (TKT-OQQ48UH) are the most recent.
 //
-//plimsoll:max-fields=35
+//plimsoll:max-fields=36
 type Config struct {
 	Version     string                       `yaml:"version"`
 	App         AppConfig                    `yaml:"app"`
@@ -177,6 +177,10 @@ type Config struct {
 	// Piles configures what a pile panel offers. Nil: accepted, means piles
 	// offer no actions and every registered transform. See [PilesConfig].
 	Piles *PilesConfig `yaml:"piles,omitempty" json:"piles,omitempty"`
+
+	// RelationToggles are entity page buttons that link the current user
+	// to the entity, keyed by name. See [RelationToggle].
+	RelationToggles map[string]RelationToggle `yaml:"relation_toggles,omitempty" json:"relation_toggles,omitempty"`
 
 	// PageChrome holds `header_buttons:`, `list_buttons:` and
 	// `entity_panels:`, which hide built-in buttons and panels. Inline: the

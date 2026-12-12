@@ -33,12 +33,15 @@ import (
 // refHolders are the services and stores that hold references by entity
 // id, plus the piles and lease backends, which a re-assembly shares.
 type refHolders struct {
-	comments    *comments.Service
-	piles       *piles.Service
-	pileStore   piles.Store
-	leases      *lease.Service
-	leaseShared leaseShared
-	channels    channels.Store
+	comments *comments.Service
+	// commentTriggers runs the `commented` triggers of the comments
+	// service; the assembly binds it once the trigger engine is built.
+	commentTriggers *commentTriggers
+	piles           *piles.Service
+	pileStore       piles.Store
+	leases          *lease.Service
+	leaseShared     leaseShared
+	channels        channels.Store
 	// flowRuns is the flow run store, nil when flows.yaml declares no
 	// flows.
 	flowRuns flowrun.Store
@@ -96,7 +99,9 @@ func buildRefHolders(
 		return refHolders{}, err
 	}
 	h.idpEraser = newIDPRoleEraser(h.idpRoles, base.aclPolicy, st, base.cfg.Audit)
-	if h.comments, err = buildComments(base.cfg.FS, base.cfg.Paths, base.meta, overrides.commentStore); err != nil {
+	h.commentTriggers = &commentTriggers{}
+	if h.comments, err = buildComments(
+		base.cfg.FS, base.cfg.Paths, base.meta, overrides.commentStore, h.commentTriggers); err != nil {
 		return refHolders{}, err
 	}
 	if h.pileStore = base.pileStore; h.pileStore == nil {

@@ -5,6 +5,7 @@ import (
 	"context"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -12,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 )
 
 // storeSeeder builds the CLI service bundles around an in-memory store
@@ -103,4 +105,14 @@ func withOutput(t *testing.T, format output.Format) *bytes.Buffer {
 	out = output.NewWithWriter(buf, format)
 	t.Cleanup(func() { out = prev })
 	return buf
+}
+
+// mustRowPicker is svc's `per: entity` row picker.
+func mustRowPicker(t *testing.T, svc *appbuild.Services) validator.EntityRowPicker {
+	t.Helper()
+	rows, err := appbuild.ServicesEntityRowPicker(svc)
+	if err != nil {
+		t.Fatalf("row picker: %v", err)
+	}
+	return rows
 }

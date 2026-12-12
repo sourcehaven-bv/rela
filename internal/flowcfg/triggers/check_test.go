@@ -46,7 +46,7 @@ entities:
     label: Chore
     id_prefix: "CHR-"
 relations:
-  owned-by: {from: [ticket], to: [person]}
+  owned-by: {from: [ticket], to: [person], inverse: {id: owns}}
   blocks: {from: [task], to: [task]}
   implements: {from: [page], to: [ticket]}
 copies:
@@ -226,11 +226,57 @@ func TestCheck(t *testing.T) {
 		{"notify with an unknown reason", oneTrigger(onTicket,
 			`{notify: {pile: inbox, reason: other, to: {property: title}}}`), `reason "other" is not one of`},
 		{"notify without property", oneTrigger(onTicket, `{notify: {pile: inbox, to: {}}}`),
-			"requires `to.property:`"},
+			"needs `property:`"},
+		{"notify without to", oneTrigger(onTicket, `{notify: {pile: inbox}}`), "requires `to:`"},
+		{"notify via without property", oneTrigger(onTicket, `{notify: {pile: inbox, to: {via: owned-by}}}`), ""},
+		{"notify list of specs", oneTrigger(onTicket,
+			`{notify: {pile: inbox, to: [{via: owned-by}, {property: title}]}}`), ""},
+		{"notify spec unknown key", oneTrigger(onTicket, `{notify: {pile: inbox, to: [{propertee: title}]}}`),
+			"field propertee not found"},
+		{"notify end source about target", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, about: target, to: {end: source}}}`), ""},
+		{"notify end target about source", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, to: {end: target}}}`), ""},
+		{"notify end source about itself", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, to: {end: source}}}`), "`end: source` needs `about: target`"},
+		{"notify end target about itself", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, about: target, to: {end: target}}}`),
+			"`end: target` cannot be combined with `about: target`"},
+		{"notify end on an entity rule", oneTrigger(onTicket, `{notify: {pile: inbox, to: {end: target}}}`),
+			"`end` applies only to a rule on `relation_created` or `relation_removed` alone"},
+		{"notify end with property", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, to: {end: target, property: title}}}`), "`end` cannot be combined"},
+		{"notify end value", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, to: {end: both}}}`), "`end: both` is not source or target"},
+		{"notify about on an entity rule", oneTrigger(onTicket,
+			`{notify: {pile: inbox, about: target, to: {property: title}}}`), "`about: target` applies only"},
+		{"notify about source", oneTrigger(`{entity: ticket, relation_created: owned-by}`,
+			`{notify: {pile: inbox, about: source, to: {via: owned-by}}}`), "`about: source` is not \"target\""},
+
+		// A relation rule names the stored relation and fires on its source.
+		{"relation rule on an inverse name", oneTrigger(`{entity: person, relation_created: owns}`),
+			"`on.relation_created: owns` is the inverse name of \"owned-by\""},
+		{"relation rule on an unknown relation", oneTrigger(`{entity: ticket, relation_removed: nope}`),
+			"`on.relation_removed: nope` names no declared relation"},
+		{"relation rule on the target type", oneTrigger(`{entity: person, relation_created: owned-by}`),
+			"fires on its source, which is never a \"person\""},
+
+		// A comment is not a graph write (TKT-OQQ48UH).
+		{"commented notify", oneTrigger(`{entity: ticket, commented: true}`,
+			`{notify: {pile: inbox, to: {via: owned-by}}}`, `{add_to_pile: {pile: favorites}}`), ""},
+		{"commented with a write", oneTrigger(`{entity: ticket, commented: true}`),
+			"an `on.commented` output must be notify or add_to_pile"},
+		{"commented without entity", oneTrigger(`{commented: true}`, `{add_to_pile: {pile: favorites}}`),
+			"`on.commented` needs `on.entity:`"},
+		{"commented with created", oneTrigger(`{entity: ticket, commented: true, created: true}`,
+			`{add_to_pile: {pile: favorites}}`), "`on.commented` cannot be combined"},
+		{"commented with a check", oneTrigger(`{entity: ticket, commented: true}`,
+			`{add_to_pile: {pile: favorites}}`, `{check: {where: "title=x", message: m}}`),
+			"a `check` output does not apply to `on.commented`"},
 		{"notify via without on.entity", oneTrigger(`{created: true}`,
 			`{notify: {pile: inbox, to: {via: x, property: title}}}`), "needs the trigger's `on.entity:`"},
 		{"notify type without via", oneTrigger(onTicket,
-			`{notify: {pile: inbox, to: {type: person, property: title}}}`), "applies only with `to.via:`"},
+			`{notify: {pile: inbox, to: {type: person, property: title}}}`), "`type:` applies only with `via:`"},
 
 		// Names rela manages (TKT-BC5G8RP).
 		{"managed on.entity", oneTrigger(`{entity: _flow-run, created: true}`), "on.entity: \"_flow-run\" is managed by rela"},

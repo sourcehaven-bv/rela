@@ -1,8 +1,8 @@
 request: POST /api/command/entity_ids?entity_id=TKT-1
 identity: signed assertion for viewer@example.test
 status: 200
-reads: GetRelation=1 GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=2 ListRelations=2 MatchingFaces=3
-breadth: ListEntities=1/1 ListEntityHeaders=6/2 ListRelations=0/2 MatchingFaces=5/3
+reads: GetRelation=1 GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=2 ListRelations=2 MatchingFaces=2 MatchingFacesBatch=1
+breadth: ListEntities=1/1 ListEntityHeaders=6/2 ListRelations=0/2 MatchingFaces=2/2 MatchingFacesBatch=3/1
 bodies: GraphQuery=0/1 ListEntities=1/1 ListEntityHeaders=0/2
 versions: 
 body:

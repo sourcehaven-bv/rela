@@ -17,6 +17,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/validator"
 )
 
+// allRows is a picker that keeps every row, for tests with no `per: entity`
+// rule.
+func allRows(rows []*entity.Entity) []*entity.Entity { return rows }
+
 func binder(meta *metamodel.Metamodel, st store.GraphQueryer) *relresolve.Binder {
 	b, err := relresolve.NewBinder(meta, relresolve.Ungated, store.IDMatcher(st))
 	if err != nil {
@@ -92,7 +96,7 @@ func TestCheckRule_Traversal(t *testing.T) {
 	st := memstore.New()
 	seedTickets(t, st, 4)
 	meta := traversalMeta(ownedRule)
-	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st)))
+	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st), allRows))
 
 	ids, err := v.CheckRule(t.Context(), ownedRule)
 	if err != nil {
@@ -112,7 +116,7 @@ func TestCheckRule_TraversalBudgetIsRowIndependent(t *testing.T) {
 			seedTickets(t, st, n)
 			meta := traversalMeta(ownedRule)
 			cm := &countingMatch{GraphQueryer: st}
-			v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, cm)))
+			v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, cm), allRows))
 			ids, err := v.CheckRule(t.Context(), ownedRule)
 			if err != nil {
 				t.Fatal(err)
@@ -143,7 +147,7 @@ func TestCheckRule_TraversalErrorIsLoadErrorNotSkip(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, b))
+	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, b, allRows))
 	full, err := v.CheckRuleFull(t.Context(), rule)
 	if err != nil {
 		t.Fatal(err)
@@ -159,7 +163,7 @@ func TestCheckRule_TraversalInvalidPathIsLoadError(t *testing.T) {
 	rule := ownedRule
 	rule.ThenCondition = "related(entity, 'nope')"
 	meta := traversalMeta(rule)
-	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st)))
+	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st), allRows))
 	full, err := v.CheckRuleFull(t.Context(), rule)
 	if err != nil {
 		t.Fatal(err)
@@ -169,9 +173,10 @@ func TestCheckRule_TraversalInvalidPathIsLoadError(t *testing.T) {
 	}
 }
 
-// The store answers a traversal from the default face's edges, so a row on a
-// named face is reported instead of evaluated: once per type, not per row.
-func TestCheckRule_TraversalOnNamedFaceIsLoadError(t *testing.T) {
+// A row on a named face is answered like any other: a condition follows
+// identity-scoped relations only, so every face of an id has the same answer
+// (BUG-8KDJRFP). Before, the type was skipped with a load error.
+func TestCheckRule_TraversalOnNamedFaceIsAnswered(t *testing.T) {
 	st := memstore.New()
 	rule := ownedRule
 	meta := traversalMeta(rule)
@@ -182,20 +187,28 @@ func TestCheckRule_TraversalOnNamedFaceIsLoadError(t *testing.T) {
 		mustCreate(t, st, &entity.Entity{ID: id, Type: "ticket", Face: entity.Face("en"),
 			Properties: map[string]any{"status": "done"}})
 	}
-	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st)))
+	v := mustValidator(validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st), allRows))
 	full, err := v.CheckRuleFull(t.Context(), rule)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(full.Violations) != 0 || len(full.LoadErrors) != 1 {
-		t.Fatalf("violations = %d, load errors = %v; want 0 and 1", len(full.Violations), full.LoadErrors)
+	if len(full.Violations) != 2 || len(full.LoadErrors) != 0 {
+		t.Fatalf("violations = %d, load errors = %v; want 2 and none", len(full.Violations), full.LoadErrors)
+	}
+}
+
+func TestNew_RejectsNilEntityRows(t *testing.T) {
+	st := memstore.New()
+	meta := traversalMeta()
+	if _, err := validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, binder(meta, st), nil); err == nil {
+		t.Fatal("want an error for a nil entity row picker")
 	}
 }
 
 func TestNew_RejectsNilBinder(t *testing.T) {
 	st := memstore.New()
 	meta := traversalMeta()
-	if _, err := validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, nil); err == nil {
+	if _, err := validator.New(st, meta, lua.ReadDeps{Meta: meta, World: store.TrivialScope()}, nil, allRows); err == nil {
 		t.Fatal("want an error for a nil traversal binder")
 	}
 }

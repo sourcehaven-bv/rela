@@ -140,7 +140,11 @@ func (c *FlowValidateCmd) validateFile(ctx context.Context, svc *readServices) e
 	}
 	// The server boot refuses a trigger that does not compile, so the
 	// command that answers "is flows.yaml valid?" checks them too.
-	if checkErr := appbuild.CheckTriggers(ctx, svc.Config, svc.Meta, svc.Store); checkErr != nil {
+	policy, err := loadFlowsPolicy(ctx, svc)
+	if err != nil {
+		return err
+	}
+	if checkErr := appbuild.CheckTriggers(ctx, svc.Config, svc.Meta, svc.Store, policy); checkErr != nil {
 		out.WriteError("%s", checkErr)
 		return fmt.Errorf("%s: triggers do not load", flowcfg.FileName)
 	}

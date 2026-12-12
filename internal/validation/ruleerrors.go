@@ -3,6 +3,7 @@ package validation
 import (
 	"fmt"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 )
 
@@ -28,13 +29,13 @@ type RuleError struct {
 	Script   *lua.ScriptError `json:"script,omitempty"`
 }
 
-// Errors lists the result's load and script errors as [RuleError] values, load
-// errors first. Nil when the result has none.
+// Errors lists the result's load and script errors and its unread rows as
+// [RuleError] values, in that order. Nil when the result has none.
 func (r Result) Errors() []RuleError {
 	if !r.HasErrors() {
 		return nil
 	}
-	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
+	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors)+len(r.Unread))
 	for _, le := range r.LoadErrors {
 		out = append(out, RuleError{Rule: le.RuleName, Kind: ErrorKindLoad, Message: le.Message})
 	}
@@ -44,7 +45,19 @@ func (r Result) Errors() []RuleError {
 			Message: ScriptErrorMessage(se), Script: se,
 		})
 	}
+	for _, u := range r.Unread {
+		out = append(out, u.RuleError())
+	}
 	return out
+}
+
+// RuleError is u in the shape every machine-readable surface reports.
+func (u UnreadRow) RuleError() RuleError {
+	return RuleError{
+		Rule: u.RuleName, Kind: ErrorKindNotChecked,
+		EntityID: entity.FormatStateRef(u.EntityID, entity.Face(u.Face)),
+		Message:  "the row's content could not be read (encrypted)",
+	}
 }
 
 // ScriptErrorMessage is the one-line form of a Lua failure: its message,
@@ -72,6 +85,7 @@ func (r *Result) addScriptErrors(rule string, ses ...*lua.ScriptError) {
 func (r *Result) merge(o Result) {
 	r.Violations = append(r.Violations, o.Violations...)
 	r.LoadErrors = append(r.LoadErrors, o.LoadErrors...)
+	r.Unread = append(r.Unread, o.Unread...)
 	for _, se := range o.ScriptErrors {
 		r.addScriptErrors(o.scriptRules[se], se)
 	}

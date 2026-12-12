@@ -327,8 +327,10 @@ triggers:
 				`{notify: {pile: inbox, reason: done, to: {via: owned-by, property: name}}}`,
 				`{notify: {pile: inbox, to: {via: [owned-by], type: person, property: name}}}`),
 			want: Rule{Name: "a", On: Trigger{Entity: []string{"ticket"}, Created: true}, Do: []Action{
-				{Notify: &NotifyAction{Pile: "inbox", Reason: "done", Via: []string{"owned-by"}, Property: "name"}},
-				{Notify: &NotifyAction{Pile: "inbox", Via: []string{"owned-by"}, Type: "person", Property: "name"}},
+				{Notify: &NotifyAction{Pile: "inbox", Reason: "done",
+					To: []NotifyTarget{{Via: []string{"owned-by"}, Property: "name"}}}},
+				{Notify: &NotifyAction{Pile: "inbox",
+					To: []NotifyTarget{{Via: []string{"owned-by"}, Type: "person", Property: "name"}}}},
 			}},
 		},
 		{

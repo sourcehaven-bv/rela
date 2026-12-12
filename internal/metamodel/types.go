@@ -186,6 +186,18 @@ type ValidationRule struct {
 	// while appearing to guard something.
 	Faces []string `yaml:"faces,omitempty"`
 
+	// Per says which rows of a faced entity the rule judges: [PerFace] (the
+	// default, also when empty) checks every face row on its own; [PerEntity]
+	// checks each entity once, on the face the default world serves, or on
+	// its first declared face when that world excludes it (BUG-8KDJRFP).
+	//
+	// Use [PerEntity] for a rule about the entity's links: its identity-scoped
+	// edges are the same on every face, so a per-face run reports one defect
+	// once per face. The load refuses it beside `faces:`, which picks rows by
+	// name instead, and beside `enforce:`, whose write path checks the row
+	// being written. On a faceless type the two values mean the same.
+	Per string `yaml:"per,omitempty"`
+
 	// When specifies filter conditions that select which entities this rule applies to
 	// Uses the same syntax as --where filters (e.g., "status=approved")
 	// Multiple conditions are ANDed together
@@ -281,6 +293,16 @@ func (v *ValidationRule) AppliesToType(t string) bool {
 	}
 	return slices.Contains(types, t)
 }
+
+// Values of [ValidationRule.Per].
+const (
+	PerFace   = "face"
+	PerEntity = "entity"
+)
+
+// IsPerEntity reports whether the rule judges each entity once rather than
+// each face row.
+func (v *ValidationRule) IsPerEntity() bool { return v.Per == PerEntity }
 
 // EnforceWrite is the [ValidationRule.Enforce] value that makes the write
 // path refuse a violating write.

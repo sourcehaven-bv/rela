@@ -1,7 +1,11 @@
 package appbuild
 
 import (
+	"errors"
+	"fmt"
+
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/worldreader"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 )
@@ -54,4 +58,30 @@ func CompiledWorlds(svc *Services) worlds.Compiled {
 		return worlds.Compiled{}
 	}
 	return svc.worlds
+}
+
+// entityRowPicker is [validator.NewEntityRowPicker] over w's default world
+// and families scope.
+func entityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
+	return validator.NewEntityRowPicker(meta, w.DefaultWorld(), w.Families())
+}
+
+// MetaEntityRowPicker is the `per: entity` row picker over the worlds meta declares, for
+// a caller that has a schema but no built [Services]. It fails when meta's
+// worlds do not compile.
+func MetaEntityRowPicker(meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
+	compiled, err := worlds.Compile(meta)
+	if err != nil {
+		return nil, fmt.Errorf("compile worlds: %w", err)
+	}
+	return entityRowPicker(compiled, meta)
+}
+
+// ServicesEntityRowPicker is the `per: entity` row picker over svc's compiled worlds and
+// schema.
+func ServicesEntityRowPicker(svc *Services) (validator.EntityRowPicker, error) {
+	if svc == nil {
+		return nil, errors.New("appbuild: entity row picker: services are required")
+	}
+	return entityRowPicker(svc.worlds, svc.Meta())
 }

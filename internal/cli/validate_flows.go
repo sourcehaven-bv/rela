@@ -33,15 +33,16 @@ func reportFlowsValidation(ctx context.Context, result *projectsetup.ValidateRes
 		fmt.Printf("Validating %s...\n", flowcfg.FileName)
 	}
 	loader := config.NewFSLoader(storage.NewSafeFS(storage.NewOsFS()), root)
-	// Triggers do not read acl.yaml, so they are checked whatever it holds.
+	policy, policyErr := acl.LoadPolicy(filepath.Join(root, "acl.yaml"))
+	// Triggers read only acl.yaml's user_entity_type, so they are checked
+	// even when it does not load.
 	triggersBad := false
-	if err := appbuild.CheckTriggers(ctx, loader, result.Metamodel, nil); err != nil {
+	if err := appbuild.CheckTriggers(ctx, loader, result.Metamodel, nil, policy); err != nil {
 		fmt.Printf("  ✗ %v\n", err)
 		triggersBad = true
 	}
-	policy, err := acl.LoadPolicy(filepath.Join(root, "acl.yaml"))
-	if err != nil && !stderrors.Is(err, fs.ErrNotExist) {
-		fmt.Printf("  ✗ %s: acl.yaml: %v\n", flowcfg.FileName, err)
+	if policyErr != nil && !stderrors.Is(policyErr, fs.ErrNotExist) {
+		fmt.Printf("  ✗ %s: acl.yaml: %v\n", flowcfg.FileName, policyErr)
 		return true
 	}
 	// Expand abstract type names, as the server does. Without the

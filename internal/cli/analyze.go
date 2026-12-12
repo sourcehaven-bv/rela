@@ -14,7 +14,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/schema"
@@ -662,8 +661,8 @@ func writeValidationsJSON(
 	switch {
 	case result.HasErrors():
 		status = "error"
-		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules; %d rules did not run",
-			errorCount, warningCount, len(rules), len(result.Errors()))
+		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules%s",
+			errorCount, warningCount, len(rules), notRunSuffix(result))
 	case errorCount > 0:
 		status = "error"
 		message = fmt.Sprintf("Found %d errors, %d warnings across %d rules",
@@ -705,7 +704,7 @@ func writeValidationsText(
 	for _, rule := range rules {
 		writeRuleViolations(rule, ruleViolations[rule.Name])
 	}
-	renderValidationErrors(result.ScriptErrors, result.LoadErrors)
+	renderValidationErrorsTo(out, result)
 	writeValidationsSummary(len(rules), errorCount, warningCount, result.HasErrors())
 	if errorCount > 0 || result.HasErrors() {
 		return errors.NewExitError(1)
@@ -728,16 +727,14 @@ func writeRuleViolations(rule metamodel.ValidationRule, vs []analysis.Validation
 }
 
 // formatValidationViolationLine renders one violation as the indented
-// line under its rule heading.
+// line under its rule heading: `id: title`, or `id@face: title` for a row of
+// a faced type (BUG-8KDJRFP).
 //
-// A Lua rule's per-entity Message is what makes the finding actionable —
-// it says which of the rule's several possible defects this entity has —
-// so it is appended after the title. Rules that return no message (every
-// non-Lua rule) keep the bare "id: title" form: the rule description
-// above is then the whole finding and a trailing separator would suggest
-// text that isn't there.
+// A Lua rule's per-entity Message says which of the rule's defects this
+// entity has, so it is appended after the title. A rule with no message
+// keeps the bare form: its description above is the whole finding.
 func formatValidationViolationLine(v analysis.ValidationViolation) string {
-	line := fmt.Sprintf("  %s: %s", v.EntityID, v.EntityTitle)
+	line := fmt.Sprintf("  %s: %s", entity.FormatStateRef(v.EntityID, entity.Face(v.Face)), v.EntityTitle)
 	if v.Message != "" {
 		line += " — " + v.Message
 	}
@@ -754,21 +751,6 @@ func writeValidationsSummary(ruleCount, errorCount, warningCount int, hasErrors 
 			errorCount, warningCount, ruleCount)
 	} else if warningCount > 0 {
 		out.WriteWarning("Found %d warnings across %d rules", warningCount, ruleCount)
-	}
-}
-
-func renderValidationErrors(scriptErrors []*lua.ScriptError, loadErrors []analysis.ValidationLoadError) {
-	if len(scriptErrors) > 0 {
-		out.WriteError("Validation script errors (%d):", len(scriptErrors))
-		for _, se := range scriptErrors {
-			out.WriteMessage("%s", formatScriptError(se))
-		}
-	}
-	if len(loadErrors) > 0 {
-		out.WriteError("Validation load errors (%d):", len(loadErrors))
-		for _, le := range loadErrors {
-			out.WriteMessage("  %s: %s", le.RuleName, le.Message)
-		}
 	}
 }
 

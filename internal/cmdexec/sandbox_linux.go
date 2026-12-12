@@ -39,6 +39,10 @@ var systemReadOnlyPaths = []string{
 	"/lib", "/lib64", "/lib32",
 }
 
+// sandboxSystemPaths are the host paths every confined command can read
+// without the operator listing them.
+var sandboxSystemPaths = systemReadOnlyPaths
+
 // usernsFailure matches the stderr signatures of a host where bwrap exists but
 // unprivileged user namespaces are unavailable — the common cases being
 // kernel.unprivileged_userns_clone=0 and the Ubuntu 23.10+ AppArmor restriction

@@ -8,7 +8,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/conflict"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -191,7 +190,7 @@ func entityTypeOfDir(meta *metamodel.Metamodel, dir string) string {
 }
 
 // conflictsReadable reports, per identity, whether the principal may read
-// everything it names. It asks one gate query per entity type and one
+// everything it names. It asks one row-gate call for every entity type and one
 // endpoint batch for every relation, however many files there are. The row
 // gate is the one vr's resolver is built over. A gate failure is returned,
 // never folded into "hidden".
@@ -204,17 +203,12 @@ func conflictsReadable(ctx context.Context, vr visibleReader, ids []conflictIden
 		}
 		rels = append(rels, id.rels...)
 	}
-	verdicts := make(map[string]acl.FaceVerdicts, len(byType))
-	for typ, typeIDs := range byType {
-		vs, err := ctxRowGate{}.ReadableFacesMany(ctx, typ, typeIDs)
-		if err != nil {
-			return nil, err
-		}
-		verdicts[typ] = vs
+	verdicts, err := ctxRowGate{}.ReadableFacesByType(ctx, byType)
+	if err != nil {
+		return nil, err
 	}
 	var relOK []bool
 	if len(rels) > 0 {
-		var err error
 		relOK, err = vr.resolver.EndpointsReadableErr(ctx, rels)
 		if err != nil {
 			return nil, err

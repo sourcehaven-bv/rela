@@ -421,5 +421,6 @@ body:
       "prominence": "notice"
     }
   ],
-  "piles": null
+  "piles": null,
+  "relation_toggles": []
 }
