@@ -375,14 +375,14 @@ func (l lowerer) lowerTraversal(spec predicate.TraversalSpec) (LoweredCond, erro
 		return leaf, nil
 	}
 	parts, err := predicatefns.ExpandTraversal(l.meta, l.types[0], spec)
-	if err != nil || len(parts) == 1 {
-		return leaf, nil
+	if err == nil && len(parts) > 1 {
+		out := LoweredCond{Op: store.CondOr, Args: make([]LoweredCond, 0, len(parts))}
+		for _, part := range parts {
+			out.Args = append(out.Args, LoweredCond{Op: store.CondRelated, Traversal: part})
+		}
+		return out, nil
 	}
-	out := LoweredCond{Op: store.CondOr, Args: make([]LoweredCond, 0, len(parts))}
-	for _, part := range parts {
-		out.Args = append(out.Args, LoweredCond{Op: store.CondRelated, Traversal: part})
-	}
-	return out, nil
+	return leaf, nil
 }
 
 // lowerCompare lowers one comparison leaf.
