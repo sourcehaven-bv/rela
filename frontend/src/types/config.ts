@@ -1469,6 +1469,8 @@ export interface SidebarItem {
    * `/_nav_status`, which carries the per-principal counts this config must not.
    */
   status_key?: string
+  /** `main` on an entry a phone keeps in reach as a tab (`weight: main`). */
+  weight?: 'main'
   /**
    * Never in `/_sidebar`: filled in the browser from `/_nav_items` for a
    * generated entry, whose count and children are per principal.
@@ -1546,6 +1548,9 @@ export interface SidebarData {
   space?: string
   /** The current space's Create menu: types the principal may create. */
   create?: SidebarCreate[]
+  /** The current space's quick create actions (`quick_create:`), filtered as
+   * `create` is. `label` is absent when the config gives none. */
+  quick_create?: { type: string; label?: string; type_label: string; form: string }[]
   /**
    * The built-in sidebar rows that `builtins:` leaves out for this principal,
    * in the current space or the top-level sidebar. Absent when every row is

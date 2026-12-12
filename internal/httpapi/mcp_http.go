@@ -13,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // MCPPath is the mount point for the remote MCP endpoint.
@@ -26,16 +27,23 @@ import (
 const MCPPath = "/api/v1/_mcp"
 
 // toolForPath returns the audit Tool for the surface a request arrived on:
-// [principal.ToolMCP] for the remote MCP endpoint and its prefix, else
-// [principal.ToolDataEntry]. The Tool must be decided before the
+// [principal.ToolMCP] for the remote MCP endpoint and its prefix,
+// [principal.ToolHalyard] for the Halyard UI, else [principal.ToolDataEntry]. The Tool must be decided before the
 // [principal.VerifiedFrom] projection, which cannot be changed afterwards
 // without dropping the asserted roles.
 func toolForPath(p string) string {
 	if p == MCPPath || strings.HasPrefix(p, MCPPath+"/") {
 		return principal.ToolMCP
 	}
+	if isHalyardPath(p) {
+		return principal.ToolHalyard
+	}
 	return principal.ToolDataEntry
 }
+
+// isHalyardPath reports whether p is under [uihost.HalyardPath], whose
+// requests are attributed to [principal.ToolHalyard].
+func isHalyardPath(p string) bool { return strings.HasPrefix(p, uihost.HalyardPath+"/") }
 
 // MCPHandlerFactory builds the MCP HTTP handler.
 //

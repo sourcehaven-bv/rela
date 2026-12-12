@@ -496,6 +496,17 @@ The language also decides how dates and numbers are written. A region in the
 tag (`nl-BE`) is used for that formatting. A tag that is not valid BCP 47, or
 names a language without a translation, fails the config check.
 
+Set `time_zone` to an IANA time zone name, such as `Europe/Amsterdam`, to
+show dates and times in that zone on every device. Without it, each device
+uses its own time zone. A name that is not an IANA time zone fails the config
+check.
+
+```yaml
+app:
+  language: nl
+  time_zone: Europe/Amsterdam
+```
+
 Text you write in the configuration, such as entity type labels, list and form
 titles and navigation groups, is shown as you wrote it. It is not translated.
 The Configure space and the Settings page are not translated yet and stay in
@@ -6370,6 +6381,7 @@ navigation:
 | `icon`      | string | Icon name; overrides the icon derived from the entry type (see below) |
 | `permission`| string | Hide this entry from users who lack the named ACL permission (see below) |
 | `open`      | string | `page` (default) navigates; `flyout` slides the list out of the sidebar (see below) |
+| `weight`    | string | `main` keeps the entry in reach on a phone, as a tab (see below) |
 | `status`    | list   | Up to three rules that mark the entry with a count (see below) |
 
 #### A pile in the sidebar
@@ -6426,6 +6438,28 @@ still loads only the first 50 rows and says how many it left out. In a
 [date-bucketed](#date-buckets) list, each row shows when it is due within its
 bucket: the time under **Today**, the weekday under **Tomorrow** and **Next 7
 days**, and a short date otherwise.
+
+#### Main entries
+
+`weight: main` marks a destination the user needs in reach at all times. A
+phone shows each main entry as a tab beside Home, Menu and Search, in menu
+order:
+
+```yaml
+navigation:
+  - label: "Contacts"
+    list: contacts
+    weight: main
+```
+
+- At most three entries in one navigation tree (the top-level one, or one
+  space's) may be main, and no two may open the same destination.
+- Only an entry that opens a page can be main: a list, kanban, calendar,
+  gantt, sankey, grid, document, page, dashboard, search, settings, analysis
+  or pile entry. A group, an action, an `entities:` entry and an
+  `open: flyout` entry cannot, nor a list that another entry opens as a
+  flyout. A space's `home:` takes no `weight:`: it is the Home tab already.
+- Entries inside a group may be main. A wide screen ignores `weight:`.
 
 #### Status indicators
 
@@ -7284,6 +7318,7 @@ spaces:
 | `permission` | no       | Hide the space from the switcher for users who lack this ACL permission |
 | `home`       | no       | The page the space opens on: one navigation destination |
 | `create`     | no       | Entity types the Create menu offers in this space, in order |
+| `quick_create` | no     | Up to three quick create actions; see below |
 | `navigation` | no       | The space's sidebar, in the same shape as [Navigation](#navigation) |
 | `builtins`   | no       | Hide or gate the built-in sidebar rows in this space; see [Built-in sidebar rows](#built-in-sidebar-rows-builtins) |
 
@@ -7305,6 +7340,20 @@ error in a space names it, for example
 `open:` or `permission:`. Without `home:`, the space opens on the first entry
 in its navigation that the user can see and that opens a page, so actions are
 skipped. With no such entry, it opens on the dashboard.
+
+**`quick_create:`** lists up to three create actions that a phone shows as a
+"+" on its Home tab. Each names a `type` from the space's `create:` and may
+give a `label`. Without a label the action reads "New" and the type's label.
+The same rule as the Create menu decides who sees each action.
+
+```yaml
+spaces:
+  - id: projects
+    create: [task, project]
+    quick_create:
+      - type: task
+        label: "New task"
+```
 
 **`create:`** lists entity types that must exist in the schema. The Create menu
 offers a type only when the user may create it and a create form exists for

@@ -582,3 +582,56 @@ func (s *countingCommentStore) SetResolved(
 	s.updates++
 	return s.Store.SetResolved(ctx, target, id, resolved)
 }
+
+// TestCommentSuggestion_AcceptRespectsBodyField pins TKT-263EZCV on the
+// accept route: a role whose `fields:` block does not name `_content` may not
+// rewrite the body by accepting a suggestion, and the comment stays open.
+func TestCommentSuggestion_AcceptRespectsBodyField(t *testing.T) {
+	commenting := []string{"comment:read", "comment:add"}
+	for _, tc := range []struct {
+		name   string
+		grants []acl.FieldGrant
+		want   int
+	}{
+		{name: "block without the body", grants: []acl.FieldGrant{{Field: "status"}}, want: http.StatusForbidden},
+		{name: "block naming the body", grants: []acl.FieldGrant{{Field: acl.ContentField}}, want: http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, d, sink := suggestionACLApp(t, &acl.Policy{
+				Roles: map[string]acl.RoleDef{
+					"signer": {
+						Read: []string{"ticket"}, Update: []string{"ticket"}, Permissions: commenting,
+						Fields: map[string][]acl.FieldGrant{"ticket": tc.grants},
+					},
+				},
+				Assignments: map[string]string{"bob": "signer"},
+			})
+			resolver, err := affordances.New(app.State().Meta, storeRelationLookup{st: app.store}, d)
+			require.NoError(t, err)
+			setTestResolver(t, app, &policyResolver{inner: resolver})
+
+			rec := postCommentsAs(t, app, d, suggestPath, suggestionJSON(suggestQuote, suggestReplace), "bob")
+			require.Equal(t, http.StatusCreated, rec.Code, rec.Body.String())
+			var c commentWire
+			require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &c))
+
+			rec = postCommentsAs(t, app, d, suggestPath+"/"+c.ID+"/accept", "", "bob")
+			require.Equal(t, tc.want, rec.Code, rec.Body.String())
+			if tc.want != http.StatusForbidden {
+				return
+			}
+			require.Contains(t, rec.Body.String(), "field-affordance:read-only:_content")
+			require.Equal(t, fixtureBody, storedBody(t, app))
+			stored, err := app.comments.svc.Get(t.Context(), comments.Target{Type: "ticket", ID: "TKT-001"}, c.ID)
+			require.NoError(t, err)
+			require.False(t, stored.Resolved, "a refused accept must leave the comment open")
+			var denied int
+			for _, r := range sink.Records() {
+				if r.Op == audit.OpDeniedWrite && r.Principal.User == "bob" {
+					denied++
+				}
+			}
+			require.Equal(t, 1, denied)
+		})
+	}
+}

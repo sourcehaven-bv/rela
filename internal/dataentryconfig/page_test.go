@@ -128,7 +128,7 @@ func TestValidatePages(t *testing.T) {
 		{"nav status needs a list as the first tab", pages(func(p *Page) { p.Tabs[0], p.Tabs[1] = p.Tabs[1], p.Tabs[0] }),
 			[]NavigationEntry{{Label: "T", Page: "tickets", Status: []NavStatusRule{{Tone: "new", Label: "x"}}}}, nil,
 			`navigation "T": status on a page entry needs the page's first tab to be a list`},
-		{"flyout on a page entry", pages(nil), []NavigationEntry{{Label: "T", Page: "tickets", Open: NavOpenFlyout}}, nil,
+		{"flyout on a page entry", pages(nil), []NavigationEntry{{Label: "T", Page: "tickets", NavPlacement: NavPlacement{Open: NavOpenFlyout}}}, nil,
 			`navigation "T": open: flyout is only supported on a list entry`},
 		{"space home is a page", pages(nil), nil,
 			[]Space{{ID: "crm", Label: "CRM", Home: &NavigationEntry{Page: "tickets"}}}, ""},

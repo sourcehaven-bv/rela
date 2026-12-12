@@ -8,6 +8,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
@@ -108,6 +109,20 @@ func CheckFieldWrite(v FieldVerdicts, declared map[string]bool, set map[string]a
 		}
 	}
 	return nil
+}
+
+// CheckContentWrite returns the denial of a change to the body under v, or
+// nil. The body is [acl.ContentField] in the verdicts: a role whose
+// `fields:` block applies to the row and does not name it may not change it.
+// The caller asks only when the body actually changes.
+func CheckContentWrite(v FieldVerdicts) *FieldWriteError {
+	if writable, ok := v.Writable[acl.ContentField]; !ok || writable {
+		return nil
+	}
+	return &FieldWriteError{
+		Rule: RuleFieldReadOnly, Path: acl.ContentField, Reason: "the body is not writable",
+		Attribution: v.Attribution[acl.ContentField],
+	}
 }
 
 // checkEnumOption refuses an enum value outside the allow-set. A list value
@@ -248,6 +263,20 @@ func flowEditRefusal(key, rule string) *FieldWriteError {
 		Rule: RuleFieldReadOnly, Path: key, Reason: fmt.Sprintf("field %q is not writable", key),
 		Attribution: recordAttribution(nil, key, kindReadOnly, rule)[key],
 	}
+}
+
+// CheckContentWrite returns a *[FieldWriteError] when the caller may not
+// change the body of the existing row e, or nil. It returns an untyped nil
+// rather than a nil *[FieldWriteError], which is a non-nil error.
+func (g *WriteGate) CheckContentWrite(ctx context.Context, e *entity.Entity) error {
+	if e == nil {
+		return errors.New("affordances: content write check without an entity")
+	}
+	d := CheckContentWrite(g.resolver.FieldVerdicts(ctx, e))
+	if d == nil {
+		return nil
+	}
+	return d
 }
 
 // CheckCreateFieldWrite is [WriteGate.CheckFieldWrite] for creating e, judged

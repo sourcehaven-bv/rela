@@ -1051,6 +1051,9 @@ type AppConfig struct {
 	// Languages are the interface languages a user may pick (app.languages),
 	// base languages such as "en". Empty means every language the SPA has.
 	Languages []string `json:"languages,omitempty"`
+	// TimeZone is the project's time zone (app.time_zone), an IANA name
+	// such as "Europe/Amsterdam", or empty to use the device's.
+	TimeZone string `json:"time_zone,omitempty"`
 	// PlantUMLServerURL is the configured PlantUML server base URL, or empty
 	// when PlantUML rendering is disabled. The SPA treats a non-empty value as
 	// the on switch for ```plantuml diagram rendering.
@@ -1298,6 +1301,10 @@ type SidebarItem struct {
 	// per-principal counts; the sidebar itself carries none, so it stays the
 	// same for every principal.
 	StatusKey string `json:"status_key,omitempty"`
+
+	// Weight is "main" on an entry the user needs in reach at all times,
+	// such as a phone tab (`weight: main`). Absent on an ordinary entry.
+	Weight string `json:"weight,omitempty"`
 }
 
 // SidebarEntities is the list query behind an `entities:` navigation entry,
@@ -1421,6 +1428,16 @@ type SidebarCreate struct {
 	Type  string `json:"type"`
 	Label string `json:"label"`
 	Form  string `json:"form"`
+}
+
+// SidebarQuickCreate is one quick create action of a space: a create offer
+// with the action's own label. Label is the configured text, empty when the
+// config gives none; TypeLabel is the type's label.
+type SidebarQuickCreate struct {
+	Type      string `json:"type"`
+	Label     string `json:"label,omitempty"`
+	TypeLabel string `json:"type_label"`
+	Form      string `json:"form"`
 }
 
 // SidebarGroup represents a navigation group with items.
@@ -1623,6 +1640,10 @@ type SidebarResponse struct {
 	// the principal may create and for which a create form resolves. A UI
 	// hint, like InlineCreate; the create endpoint re-authorizes.
 	Create []SidebarCreate `json:"create,omitempty"`
+	// QuickCreate is the current space's `quick_create:` actions, filtered
+	// as Create is, in config order. A UI hint; the create endpoint
+	// re-authorizes.
+	QuickCreate []SidebarQuickCreate `json:"quick_create,omitempty"`
 	// HiddenBuiltins names the built-in sidebar rows ("search", "inbox",
 	// "flow_tasks", "flow_runs", "analysis"), the as-of picker ("as_of") and
 	// the footer Shortcuts, Settings and About buttons ("shortcuts",

@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
@@ -86,8 +87,30 @@ func newUIHost(a *App) UIHost {
 		Routes:        uiRoutes(a),
 		API:           newUILoopback(a),
 		Watch:         liveWatch{hub: a.live, broker: a.broker}.watch,
+		StreamKey:     streamKey,
 		InternalError: writeInternalJSONError,
 	}
+}
+
+// anonymousStreamKey is the [uihost.Host.StreamKey] of every caller without
+// a named user.
+const anonymousStreamKey = "anonymous"
+
+// streamKey is [uihost.Host.StreamKey]: the user of the principal the
+// transport stamped on ctx, as liveWatch.watch reads it. It refuses a
+// context that did not pass the /api/ edge.
+func streamKey(ctx context.Context) (string, error) {
+	if _, ok := apiEdgeFrom(ctx); !ok {
+		return "", errWatchNoEdge
+	}
+	owner, ok := replayPrincipalFrom(ctx)
+	if !ok {
+		return "", errWatchNoEdge
+	}
+	if owner.User == principal.Unknown || owner.User == "" {
+		return anonymousStreamKey, nil
+	}
+	return "user:" + owner.User, nil
 }
 
 // uiRoutes returns the UI's API routes whose handlers httpapi builds.

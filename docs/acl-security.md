@@ -559,6 +559,12 @@ have no such index, keep provisioning to a single writer.
   fail-closed. Don't assume one `acl.yaml` grants the same authority on
   every transport.
 
+- **The Halyard UI is a data-entry path with its own tool.** Requests under
+  `/api/halyard/`, and the API calls the Halyard UI makes for them, pass the
+  same `/api/` identity edge, so the `principal_property` lookup applies.
+  Their principal carries the tool `halyard` instead of `data-entry`, and the
+  audit log records that tool on every write they make.
+
 ## Unknown verified identities (`unmatched_principal`)
 
 When a **verified** JWT principal's subject resolves to no
@@ -1966,8 +1972,13 @@ names the rule that fired, `field-affordance:hidden`,
 `field-affordance:read-only` or `field-affordance:enum-filtered`, and is
 recorded in the audit log as a denied write.
 
-The check covers the properties the caller sends. Like the data-entry API,
-it refuses a property the schema does not declare, unless a grant names it.
+The check covers the properties the caller sends, and the body when the
+caller changes it. A `fields:` block names the body `_content`; a role whose
+block applies to the row and does not list `_content` cannot change the body
+of an existing row. The data-entry API, history restore, accepting a comment
+suggestion, a merge-conflict resolution and a CalDAV update check the body
+the same way. Like the data-entry API, the check refuses a property the
+schema does not declare, unless a grant names it.
 It does not cover:
 
 - template defaults and trigger outputs, including trigger `script:`
@@ -1978,9 +1989,19 @@ It does not cover:
   files directly;
 - a script running with `allow_acl_bypass`;
 - relation grants (`relations:`) and attachment writes over MCP, which are
-  checked on the data-entry API only.
+  checked on the data-entry API only;
+- copies (`fields: all`) and conversions, which replace the target's body
+  without a `_content` check. Guard any copy into a face whose body a
+  `fields:` block keeps read-only.
 
 Row grants apply on all of these.
+
+**Upgrading (body text).** A `fields:` block now covers the body. A role
+with a block that does not list `_content` can no longer change the body of
+a row it may update; add `- field: _content` to keep that. A CalDAV update
+now also checks `fields:` grants for the properties it writes, as MCP does.
+A refused CalDAV update is answered like any other refused CalDAV write: the
+client gets the to-do back unchanged.
 
 **Upgrading.** A scheduled task now fails to write a property its principal
 may not write. Grant the task's principal (`system:scheduler`, or its
