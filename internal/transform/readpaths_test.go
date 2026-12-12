@@ -167,6 +167,14 @@ func TestResolveReadPaths(t *testing.T) {
 			wantErr: "nested project",
 		},
 		{
+			name: "templates is itself a project",
+			setup: func(t *testing.T, root string) {
+				writeFile(t, filepath.Join(root, "templates", "schema.yaml"), "x")
+			},
+			read:    []string{"templates/pdf"},
+			wantErr: "nested project",
+		},
+		{
 			name: "too many entries",
 			setup: func(t *testing.T, root string) {
 				dir := filepath.Join(root, "templates", "big")

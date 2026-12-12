@@ -50,7 +50,7 @@ view automatically — no per-view wiring.
 
 ### Reading project files
 
-A transform runs in a sandbox that cannot read the project directory. To give
+On Linux a transform runs in a sandbox that cannot read the project directory. To give
 it a LaTeX header, a pandoc template, a Lua filter, a reference document or a
 logo, list the paths under `sandbox.read` and name them through `{project}`:
 
@@ -70,11 +70,12 @@ transforms:
 - Each path is relative to the project directory and must lie under
   `templates/`. It may not contain `..` or a name that starts with `.`.
   A path may be a file or a directory.
-- The listed paths are read-only. A command that writes to one fails.
+- When commands run confined (Linux or macOS), the listed paths are read-only:
+  a command that writes to one fails.
 - rela checks each path again before every run. The run fails when a path is
   missing, passes through a symlink, holds a file or directory whose name
-  starts with `.`, holds a nested project (`schema.yaml`), or holds more than
-  4096 entries.
+  starts with `.`, lies in or holds a nested project (`schema.yaml`), or when
+  the listed paths together hold more than 4096 entries.
 - `rela validate` reports the same problems.
 - The files must be on disk. A packaged SQLite project that keeps its
   `templates/` only in the database cannot list them yet.
@@ -86,8 +87,9 @@ to on Linux.
 
 On macOS the sandbox does not confine reads, so a command can read the whole
 project whether or not a path is listed. There `sandbox.read` only provides
-`{project}`; writes to the project are blocked either way. The same holds when
-the operator runs commands unconfined. In both cases, pass `{project}` only as
+`{project}`; writes to the project are still blocked. When the operator runs
+commands unconfined, nothing is confined: the command can read and write the
+whole project, and `sandbox.read` only provides `{project}`. In both cases, pass `{project}` only as
 a direct file argument, never as a search path (pandoc `--resource-path`,
 `TEXINPUTS`): from a search path inside the project, an entity body can reach
 any project file by a relative path such as `../../.rela/secrets.yaml`.

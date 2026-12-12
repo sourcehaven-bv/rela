@@ -92,12 +92,14 @@ func resolveReadPath(root, rel string) (string, error) {
 		return "", errors.New("passes through a symlink")
 	}
 	templates := filepath.Join(root, metamodel.TransformReadRoot)
-	for dir := filepath.Dir(abs); dir != templates; dir = filepath.Dir(dir) {
+	for dir := filepath.Dir(abs); ; dir = filepath.Dir(dir) {
 		if marker := projectMarkerIn(dir); marker != "" {
-			return "", fmt.Errorf("lies in a nested project (%s)", marker)
+			return "", fmt.Errorf("lies in a nested project (%q)", marker)
+		}
+		if dir == templates {
+			return abs, nil
 		}
 	}
-	return abs, nil
 }
 
 func projectMarkerIn(dir string) string {
@@ -126,10 +128,10 @@ func checkReadTree(dir string, walked int) (int, error) {
 		}
 		name := d.Name()
 		if strings.HasPrefix(name, ".") {
-			return fmt.Errorf("holds %s, whose name starts with \".\"", p)
+			return fmt.Errorf("holds %q, whose name starts with \".\"", p)
 		}
 		if slices.Contains(projectMarkers, name) {
-			return fmt.Errorf("holds %s, which marks a nested project", p)
+			return fmt.Errorf("holds %q, which marks a nested project", p)
 		}
 		return nil
 	})
