@@ -8,6 +8,8 @@ import (
 	"net/url"
 	"strconv"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
 // SecurityConfig configures the HTTP security middlewares.
@@ -33,6 +35,32 @@ type SecurityConfig struct {
 	// loopback defaults derived from BindAddress. Used to allow dev servers
 	// such as Vite running on a different port.
 	AllowedOrigins []string
+	// NativeHalyardClients lets a request to the Halyard binding
+	// ([uihost.HalyardPath]) that carries no browser signal skip the same-origin
+	// check, so native Halyard clients (the terminal client, the Swift app)
+	// can use a local dev or demo server. The server sets it only in the
+	// dataentry dev-user mode on a loopback bind.
+	//
+	// Threat model. The same-origin check stops cross-site request forgery: a
+	// page on another site that makes the user's browser send a request that
+	// rides the user's credentials. Such a request always comes from a browser,
+	// and a browser always marks it: it sends Sec-Fetch-Site (which a script
+	// cannot set or remove), sends Origin on every cross-origin POST and on
+	// every request that is not a simple GET, and sends the site's cookies. A
+	// request without any of those is not a browser request, so the check
+	// protects nothing there; a non-browser client can set any header it likes
+	// anyway. A present Origin or Referer, including one from a foreign site,
+	// keeps the full check.
+	//
+	// The relaxation is on only when the server already trusts every caller:
+	// in the dataentry dev-user mode ($RELA_DATAENTRY_USER) every request acts
+	// as that one user without credentials, and the server binds to loopback,
+	// so only processes on this machine reach it. Such a process could already
+	// call rela's script API (/api/v1) the same way. Production servers (JWT,
+	// a principal header, or any non-loopback bind) never set it, so their
+	// Halyard binding keeps the full same-origin check. The Host check
+	// (requireLocalHost) still runs, so DNS rebinding stays blocked.
+	NativeHalyardClients bool
 }
 
 // security is the runtime state computed from a SecurityConfig.
@@ -46,6 +74,8 @@ type security struct {
 	// allowedOrigins is the set of acceptable Origin/Referer values for
 	// sensitive paths, normalized via normaliseOrigin.
 	allowedOrigins map[string]struct{}
+	// nativeHalyard is SecurityConfig.NativeHalyardClients.
+	nativeHalyard bool
 }
 
 // newSecurity prepares the host and origin allowlists from cfg.
@@ -93,6 +123,7 @@ func newSecurity(cfg SecurityConfig) (*security, error) {
 	return &security{
 		allowedHosts:   allowedHosts,
 		allowedOrigins: allowedOrigins,
+		nativeHalyard:  cfg.NativeHalyardClients,
 	}, nil
 }
 
@@ -142,7 +173,7 @@ func (s *security) requireSameOrigin(next http.Handler) http.Handler {
 			return
 		}
 
-		if isCSRFExempt(r) {
+		if isCSRFExempt(r) || s.allowNativeHalyard(r) {
 			next.ServeHTTP(w, r)
 			return
 		}
@@ -158,6 +189,21 @@ func (s *security) requireSameOrigin(next http.Handler) http.Handler {
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// allowNativeHalyard reports whether r is a native Halyard client's request
+// that may skip the same-origin check: the server runs with
+// NativeHalyardClients, the path is the Halyard binding, and the request
+// carries no browser signal (no Sec-Fetch-Site, Cookie, Origin or Referer).
+// See [SecurityConfig.NativeHalyardClients] for the threat model.
+func (s *security) allowNativeHalyard(r *http.Request) bool {
+	if !s.nativeHalyard {
+		return false
+	}
+	if r.URL.Path != uihost.HalyardPath && !strings.HasPrefix(r.URL.Path, uihost.HalyardPath+"/") {
+		return false
+	}
+	return !hasBrowserSignal(r)
 }
 
 // reject writes a 403 response in a consistent format and logs the rejection.
@@ -409,19 +455,14 @@ func isCSRFExempt(r *http.Request) bool {
 	if !exemptPath && isNonBrowserExemptV1Path(r.URL.Path) {
 		exemptPath = true
 	}
-	if !exemptPath {
-		return false
-	}
-	if r.Header.Get("Sec-Fetch-Site") != "" {
-		return false
-	}
-	if len(r.Cookies()) > 0 {
-		return false
-	}
-	if r.Header.Get("Origin") != "" || r.Header.Get("Referer") != "" {
-		return false
-	}
-	return true
+	return exemptPath && !hasBrowserSignal(r)
+}
+
+// hasBrowserSignal reports whether r carries a header that a browser adds:
+// Sec-Fetch-Site, a Cookie, an Origin or a Referer.
+func hasBrowserSignal(r *http.Request) bool {
+	return r.Header.Get("Sec-Fetch-Site") != "" || len(r.Cookies()) > 0 ||
+		r.Header.Get("Origin") != "" || r.Header.Get("Referer") != ""
 }
 
 // requestOrigin returns the request's effective origin, normalised to

@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/rootfs"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
@@ -150,5 +151,37 @@ func TestCustomFiles_RefusesEscapingSymlink(t *testing.T) {
 	}
 	if _, err := files.Stat(ctx, "leak.css"); err == nil {
 		t.Error("Stat followed a symlink out of the project")
+	}
+}
+
+// TestStreamKey pins Host.StreamKey: the stamped user for a context that
+// passed the /api/ edge, one shared key for every caller without a named
+// user, and a refusal without the edge or the stashed principal.
+func TestStreamKey(t *testing.T) {
+	stashed := func(p principal.Principal) context.Context {
+		return context.WithValue(context.Background(), replayPrincipalKey{}, p)
+	}
+	edge := func(ctx context.Context) context.Context { return withAPIEdge(ctx, nowFunc(), false) }
+	tests := []struct {
+		name string
+		ctx  func() context.Context
+		want string
+	}{
+		{"named", func() context.Context {
+			return edge(stashed(principal.Principal{User: "alice", Tool: principal.ToolHalyard}))
+		}, "user:alice"},
+		{"unknown", func() context.Context { return edge(stashed(principal.Principal{User: principal.Unknown})) },
+			anonymousStreamKey},
+		{"empty", func() context.Context { return edge(stashed(principal.Principal{})) }, anonymousStreamKey},
+		{"no edge", func() context.Context { return stashed(principal.Principal{User: "alice"}) }, ""},
+		{"no principal", func() context.Context { return edge(context.Background()) }, ""},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := streamKey(tc.ctx())
+			if got != tc.want || (err != nil) != (tc.want == "") {
+				t.Errorf("streamKey = %q %v, want %q", got, err, tc.want)
+			}
+		})
 	}
 }
