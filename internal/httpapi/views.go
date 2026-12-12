@@ -562,7 +562,7 @@ func (h *viewsHandler) readableViewIDs(ctx context.Context, ids []string, w view
 	verdicts, err := visibility.RowVerdictsByType(ctx, readGateFromContext(ctx), byType)
 	if err != nil {
 		slog.Warn("dataentry: view traversal: source-gate probe failed; "+
-			"dropping unanswered types from frontier", "types", len(byType), "answered", len(verdicts), "err", err)
+			"dropping unanswered types from frontier", "unanswered", visibility.Unanswered(byType, verdicts), "err", err)
 	}
 	permitted := make(map[string]bool, len(ordered))
 	for typ, v := range verdicts {

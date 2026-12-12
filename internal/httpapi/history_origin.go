@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"log/slog"
 
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -51,7 +52,11 @@ func gateOriginSources(ctx context.Context, gate readGate, metas []store.Version
 		return nil
 	}
 
-	allowed, _ := visibility.RowVerdictsByType(ctx, gate, byType)
+	allowed, err := visibility.RowVerdictsByType(ctx, gate, byType)
+	if err != nil {
+		slog.Warn("dataentry: history origin: row gate failed; hiding unanswered sources",
+			"unanswered", visibility.Unanswered(byType, allowed), "err", err)
+	}
 
 	out := map[int]string{}
 	for i, m := range metas {

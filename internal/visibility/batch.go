@@ -373,16 +373,13 @@ func singleType(hs []store.EntityHeader) (string, bool) {
 	return typ, true
 }
 
-// typeFaces reads the readable faces of typ, or returns gateErr when the row
-// gate left typ unanswered.
+// typeFaces reads the readable faces of typ, or an error naming typ and
+// wrapping gateErr when the row gate left typ unanswered.
 func (r *Resolver) typeFaces(
 	ctx context.Context, typ string, verdicts map[string]acl.FaceVerdicts, gateErr error,
 ) (FaceSet, error) {
 	if _, ok := verdicts[typ]; !ok {
-		if gateErr == nil {
-			gateErr = fmt.Errorf("visibility: row gate left %q unanswered", typ)
-		}
-		return FaceSet{}, gateErr
+		return FaceSet{}, fmt.Errorf("visibility: row gate left %q unanswered: %w", typ, gateErr)
 	}
 	return ReadableFaces(ctx, r.gate, typ)
 }

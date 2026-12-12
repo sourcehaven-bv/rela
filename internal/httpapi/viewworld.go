@@ -226,7 +226,7 @@ func (h *viewsHandler) gateLoadedEntities(
 	verdicts, err := visibility.RowVerdictsByType(ctx, readGateFromContext(ctx), idsByType)
 	if err != nil {
 		slog.Warn("dataentry: view traversal: collection read gate failed; "+
-			"dropping unanswered types", "types", len(idsByType), "answered", len(verdicts), "err", err)
+			"dropping unanswered types", "unanswered", visibility.Unanswered(idsByType, verdicts), "err", err)
 	}
 	for typ, typeIDs := range idsByType {
 		v, answered := verdicts[typ]

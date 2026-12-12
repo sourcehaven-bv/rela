@@ -175,7 +175,7 @@ func answerProbes(
 ) error {
 	answers, err := fm.MatchingFacesBatch(ctx, probes)
 	if err != nil {
-		return err
+		return fmt.Errorf("acl: read gate batch: %w", err)
 	}
 	if len(answers) != len(probes) {
 		return fmt.Errorf("acl: read gate: %d answers for %d types", len(answers), len(probes))

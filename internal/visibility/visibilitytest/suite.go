@@ -255,7 +255,8 @@ func RunReaderTests(t *testing.T, mk ReaderMaker) {
 	t.Run("RedactsOnCopy", func(t *testing.T) { testRedactsOnCopy(t, mk) })
 	t.Run("HiddenTitleFallsBackToID", func(t *testing.T) { testHiddenTitleFallback(t, mk) })
 	t.Run("FilterMixedVisibility", func(t *testing.T) { testFilterMixed(t, mk) })
-	t.Run("FilterGateErrorDropsTypeFailClosed", func(t *testing.T) { testFilterGateError(t, mk) })
+	t.Run("FilterGateErrorDropsTypeFailClosed", func(t *testing.T) { testFilterGateError(t, mk, false) })
+	t.Run("FilterGateErrorDropsTypeFailClosedPerType", func(t *testing.T) { testFilterGateError(t, mk, true) })
 	t.Run("FilterRelationsBothEndpointsRule", func(t *testing.T) { testFilterRelations(t, mk) })
 	t.Run("NilElementsDroppedNotPanicked", func(t *testing.T) { testNilElementsDropped(t, mk) })
 	t.Run("BindScopesOperation", func(t *testing.T) { testBindScopesOperation(t, mk) })
@@ -375,10 +376,14 @@ func testFilterMixed(t *testing.T, mk ReaderMaker) {
 	}
 }
 
-func testFilterGateError(t *testing.T, mk ReaderMaker) {
+func testFilterGateError(t *testing.T, mk ReaderMaker, perType bool) {
 	t.Helper()
 	w := newWorld(t)
-	r := mk(t, &erroringGate{inner: w.gate, failType: "person"}, w.redact, w.store)
+	var gate visibility.RowGate = &erroringGate{inner: w.gate, failType: "person"}
+	if perType {
+		gate = rowGateOnly{gate}
+	}
+	r := mk(t, gate, w.redact, w.store)
 	in := []*entity.Entity{
 		mustGet(t, w.store, "PRJ-1"),
 		mustGet(t, w.store, "P-1"),
@@ -771,6 +776,10 @@ func (g *erroringGate) ReadableFacesByType(
 	}
 	return out, err
 }
+
+// rowGateOnly hides every method of a gate but [visibility.RowGate], so the
+// reader takes the per-type fallback.
+type rowGateOnly struct{ visibility.RowGate }
 
 var errGate = &gateError{}
 

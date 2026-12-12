@@ -164,7 +164,7 @@ func (r *PolicyReader) permittedFaces(ctx context.Context, byType map[string][]s
 	verdicts, err := RowVerdictsByType(ctx, r.gate, byType)
 	if err != nil {
 		slog.Warn("visibility: row gate failed; dropping unanswered types fail-closed",
-			"types", len(byType), "answered", len(verdicts), "err", err)
+			"unanswered", Unanswered(byType, verdicts), "err", err)
 	}
 	allowed := make(map[string]acl.FaceVerdict)
 	for typeName, v := range verdicts {

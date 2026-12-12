@@ -55,3 +55,15 @@ func RowVerdictsByType(
 	}
 	return out, errors.Join(errs...)
 }
+
+// Unanswered returns, sorted, the types of idsByType that verdicts holds no
+// answer for: the types a [RowVerdictsByType] error left denied.
+func Unanswered(idsByType map[string][]string, verdicts map[string]acl.FaceVerdicts) []string {
+	var out []string
+	for _, typ := range slices.Sorted(maps.Keys(idsByType)) {
+		if _, ok := verdicts[typ]; !ok {
+			out = append(out, typ)
+		}
+	}
+	return out
+}

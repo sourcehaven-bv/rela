@@ -499,8 +499,7 @@ func (vr visibleReader) filterVisible(ctx context.Context, candidates []*entityp
 	verdicts, err := visibility.RowVerdictsByType(ctx, gate, byType)
 	if err != nil {
 		slog.Warn("dataentry: visibleReader.filterVisible: row gate failed; dropping unanswered types",
-			"types", len(byType),
-			"answered", len(verdicts),
+			"unanswered", visibility.Unanswered(byType, verdicts),
 			"err", err)
 	}
 	allowed := make(map[string]acl.FaceVerdict, len(candidates))

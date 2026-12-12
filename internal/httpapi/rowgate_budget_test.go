@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"slices"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -59,11 +60,24 @@ func rowGateBudgetFixture(t *testing.T, n int) ([]*entitypkg.Entity, *storetest.
 // wantReadable is whether alice may read row i of the fixture.
 func wantReadable(e *entitypkg.Entity, i int) bool { return e.Type == "note" || i%2 == 0 }
 
-// filterVisible and gateOriginSources ask the row gate in one store call for
+// The httpapi read paths ask the row gate in one store call for
 // rows of two relation-scoped types and one global type, whatever the
 // number of rows.
 func TestRowGate_HTTPAPIOneStoreCall(t *testing.T) {
-	calls := map[string]map[int]int{"filterVisible": {}, "gateOriginSources": {}}
+	calls := map[string]map[int]int{}
+	measure := func(op string, n int, st *storetest.Counting, run func() int, want int) {
+		t.Helper()
+		st.Reset()
+		got := run()
+		assertOneGateCall(t, st)
+		if calls[op] == nil {
+			calls[op] = map[int]int{}
+		}
+		calls[op][n] = st.Cost().Calls
+		if got != want {
+			t.Errorf("n=%d: %s kept %d, want %d", n, op, got, want)
+		}
+	}
 	for _, n := range []int{10, 50} {
 		rows, st, ctx := rowGateBudgetFixture(t, n)
 		want := 0
@@ -73,25 +87,38 @@ func TestRowGate_HTTPAPIOneStoreCall(t *testing.T) {
 			}
 		}
 
-		st.Reset()
-		kept := visibleReader{}.filterVisible(ctx, rows)
-		assertOneGateCall(t, st)
-		calls["filterVisible"][n] = st.Cost().Calls
-		if len(kept) != want {
-			t.Errorf("n=%d: filterVisible kept %d, want %d", n, len(kept), want)
-		}
+		measure("filterVisible", n, st, func() int { return len(visibleReader{}.filterVisible(ctx, rows)) }, want)
 
 		metas := make([]store.VersionMeta, len(rows))
+		ids := make([]string, len(rows))
+		byID := make(map[string]*entitypkg.Entity, len(rows))
+		conflicts := make([]conflictIdentity, len(rows))
 		for i, e := range rows {
 			metas[i].Origin = store.Origin{Source: e.ID, SourceType: e.Type}
+			ids[i] = e.ID
+			byID[e.ID] = e
+			conflicts[i] = conflictIdentity{rows: []*entitypkg.Entity{e}}
 		}
-		st.Reset()
-		shown := gateOriginSources(ctx, readGateFromContext(ctx), metas)
-		assertOneGateCall(t, st)
-		calls["gateOriginSources"][n] = st.Cost().Calls
-		if len(shown) != want {
-			t.Errorf("n=%d: gateOriginSources showed %d, want %d", n, len(shown), want)
-		}
+		measure("gateOriginSources", n, st, func() int {
+			return len(gateOriginSources(ctx, readGateFromContext(ctx), metas))
+		}, want)
+		h := &viewsHandler{store: st}
+		measure("readableViewIDs", n, st, func() int {
+			return len(h.readableViewIDs(ctx, ids, viewWorld{scope: store.TrivialScope()}))
+		}, want)
+		measure("gateLoadedEntities", n, st, func() int {
+			if err := h.gateLoadedEntities(ctx, ids, byID); err != nil {
+				t.Fatal(err)
+			}
+			return len(byID)
+		}, want)
+		measure("conflictsReadable", n, st, func() int {
+			ok, err := conflictsReadable(ctx, visibleReader{}, conflicts)
+			if err != nil {
+				t.Fatal(err)
+			}
+			return len(slices.DeleteFunc(ok, func(b bool) bool { return !b }))
+		}, want)
 	}
 	for op, byN := range calls {
 		if byN[10] != byN[50] {
