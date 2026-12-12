@@ -14,7 +14,7 @@ require (
 	github.com/brianvoe/gofakeit/v7 v7.18.12
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/charmbracelet/huh v1.0.1
-	github.com/chromedp/cdproto v0.161.2
+	github.com/chromedp/cdproto v0.161.4
 	github.com/chromedp/chromedp v0.24.6
 	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
 	github.com/emersion/go-webdav v0.8.0
