@@ -120,10 +120,8 @@ override:
     threshold: 30
   - path: ^internal/search$
     threshold: 20 # the Searcher facade; most logic lives in search/bleveindex and the backends
-  - path: ^internal/docscapture$
-    threshold: 25 # the browser side of screenshot{}: its chromedp orchestration only runs where a Chrome binary is present, absent in the standard CI matrix, so those tests skip. The non-browser units (annotate/anchor/padAndClamp/captureURL/regions/retry policy) cover the floor; the browser job exercises the rest.
   - path: ^internal/docssite$
-    threshold: 25 # the scratch site screenshot{} renders: its capture tests need Chrome AND a built SPA, both absent in the standard CI matrix. standUp/roleAssignee/copyProjectSchema/the api{} client cover the floor.
+    threshold: 25 # the scratch site screenshot{} renders: the capture path needs a browser and the SPA, which only rela-deck-docs links. standUp/roleAssignee/copyProjectSchema/the api{} client cover the floor.
   # Close to the default floor — explicit so proximity is documented,
   # not discovered by a surprise CI failure (currently ~56%).
   - path: ^internal/mcp$
@@ -148,10 +146,6 @@ override:
     threshold: 65
   - path: ^internal/httpapi$
     threshold: 55
-  - path: ^internal/dataentry$
-    threshold: 80
-  - path: ^internal/dataentry/uiconfig$
-    threshold: 85 # the UI keys of data-entry.yaml: decode, checks, served links
   - path: ^internal/dataentryconfig$
     threshold: 70
   - path: ^internal/ingest$
@@ -215,8 +209,6 @@ exclude:
     - ^internal/entitymanager/entitymanagertest # shared test doubles (PanicOnUse etc.), exercised via consumers
     - ^internal/store/graphquerynaive # exercised through every backend's graphquery tests; cross-package coverage isn't attributed without -coverpkg, so its own number reads 0
     - ^internal/dataentryconfig/icondefs # the canonical icon table: data plus two accessors, exercised from cmd/gen-icons and dataentryconfig; same cross-package attribution gap as graphquerynaive, so its own number reads 0
-    - ^frontend/node_modules   # Go files in npm dependencies
-    - ^e2e/node_modules        # Go files in npm dependencies (e.g. flatted)
 
 # Require coverage-ignore annotations to have explanatory comments
 force-annotation-comment: true

@@ -14,12 +14,10 @@ import (
 // They must agree. A looser editor renders links to entities the store would
 // refuse to create; a stricter one leaves real references as plain code spans.
 // The drift is invisible in either codebase alone, which is why both sides read
-// the same fixture — see frontend/src/components/forms/milkdown/
-// entityRefIdGrammar.test.ts for the other half.
+// the same fixture. rela owns it; rela-deck's entityRefIdGrammar.test.ts
+// reads it from the pinned rela module.
 func TestIDGrammarFixtureMatchesFrontend(t *testing.T) {
-	// internal/entity -> repo root.
-	path := filepath.Join("..", "..", "frontend", "src", "components", "forms",
-		"milkdown", "testdata", "entity-id-grammar.json")
+	path := filepath.Join("testdata", "entity-id-grammar.json")
 
 	raw, err := os.ReadFile(path)
 	if err != nil {

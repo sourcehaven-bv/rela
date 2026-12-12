@@ -1,0 +1,13 @@
+{
+  "chrome_placeholders": [
+    "face",
+    "world",
+    "title"
+  ],
+  "frozen_typography": {
+    "--font-size-base": "14px",
+    "--font-size-lg": "18px",
+    "--font-size-sm": "12px",
+    "--font-size-xl": "22px"
+  }
+}

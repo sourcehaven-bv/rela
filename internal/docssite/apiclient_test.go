@@ -2,6 +2,8 @@ package docssite
 
 import (
 	"context"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 
@@ -89,4 +91,19 @@ func TestAPIClient_SeedGrowsAcrossRequests(t *testing.T) {
 	if resp.Status != 200 {
 		t.Fatalf("an entity seeded after standUp was not served: %d %s", resp.Status, resp.Body)
 	}
+}
+
+// protoDir is the in-tree prototype project used as the capture corpus.
+func protoDir(t *testing.T) string {
+	t.Helper()
+	p, err := filepath.Abs("../../prototypes/data-entry/project")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// schema.yaml, not metamodel.yaml: the file was renamed in TKT-FNARO6 and
+	// this guard was missed, so every test using protoDir skipped silently.
+	if _, err := os.Stat(filepath.Join(p, "schema.yaml")); err != nil {
+		t.Skip("prototype project not found")
+	}
+	return p
 }

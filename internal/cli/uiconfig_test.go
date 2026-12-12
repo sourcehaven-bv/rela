@@ -10,10 +10,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
-// TestCLI_ChecksUIKeys pins that the CLI links Deck's checks and that rela
-// runs them on ui.deck with the block's path in front: a bad block is
-// refused, not accepted unchecked, and the moved keys are refused by name.
-func TestCLI_ChecksUIKeys(t *testing.T) {
+// TestCLI_UIDeckKeys pins what the rela CLI checks in a ui.deck block. Deck's
+// own checks are linked by rela-deck only, so the block's contents pass here;
+// the block's shape and the moved keys are still rela's to refuse.
+func TestCLI_UIDeckKeys(t *testing.T) {
 	mm, err := metamodel.Parse([]byte("entities:\n  todo:\n    label: Todo\n    id_type: manual\n" +
 		"    properties:\n      title: {type: string}\n"))
 	if err != nil {
@@ -21,10 +21,6 @@ func TestCLI_ChecksUIKeys(t *testing.T) {
 	}
 	cases := []struct{ name, doc, want string }{
 		{"valid", "ui: {deck: {quick_entry: {form: f}, about: {version: v1}}}", ""},
-		{"shortcut", "ui: {deck: {quick_entry: {form: f, shortcut: Cmd+V}}}", "ui.deck.quick_entry: shortcut"},
-		{"unknown form", "ui: {deck: {quick_entry: {form: nope}}}", `ui.deck.quick_entry: references unknown form "nope"`},
-		{"block unknown key", "ui: {deck: {quick_entri: {form: f}}}", `ui.deck: unknown key "quick_entri"`},
-		{"about link", "ui: {deck: {about: {links: [{label: x, url: 'javascript:x'}]}}}", "ui.deck.about.links[0].url"},
 		{"block not a map", "ui: {deck: [a]}", "ui.deck: must be a mapping"},
 		{"other UI unchecked", "ui: {sail: {quick_entry: {form: nope}}}", ""},
 		{"old quick entry", "quick_entry: {form: f}", "quick_entry: moved to ui.deck.quick_entry"},

@@ -1,5 +1,0 @@
----
-from: TKT-CXD0A4
-relation: has-review-response
-to: RR-7BI6XC
----

@@ -1,7 +1,8 @@
 # httpapi — rules for new code
 
-The data-entry web app (Go API + Vue 3 SPA in `frontend/`). Two rule sets
-apply here: the write-validation policy, and the `_actions` affordance
+The data-entry HTTP API. The Vue 3 SPA that calls it lives in `frontend/` of
+the [rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. Two
+rule sets apply here: the write-validation policy, and the `_actions` affordance
 contract.
 
 ## Validation policy for write APIs
@@ -98,7 +99,7 @@ Rules for new write code here:
   the `POST /_action/{id}` gate makes, so the button and the gate agree;
   `TestToolbarAction_AffordanceAndGateAgree` pins it.
 
-Rules for new write affordances in the Vue SPA (`frontend/`):
+Rules for new write affordances in the Vue SPA (rela-deck `frontend/`):
 
 - **Gate every entity-CRUD button** on `entity._actions?.[verb] !== false`
   (or `listResponse._actions?.create !== false` for collection verbs). False
@@ -189,12 +190,12 @@ Two kinds, discriminated by `DocumentConfig.IsStandalone()` (empty
   are `data-entry.yaml` keys — see "The configuration is not a secret; the data
   is" in the root AGENTS.md), and an opaque denial is unsupportable at scale.
   The uniform 404 is for **entity ids**, where existence genuinely is secret.
-- **`/_config` is a UI route** (TKT-YW5N8WQ). `internal/dataentry` serves
-  it: httpapi builds the API part (`uihost.Snapshot.APIConfig`), and the UI adds the
-  keys it owns (`ui.deck.quick_entry`, `ui.deck.about`, served as
-  `app.quick_entry` and `app.about`), which `internal/dataentry/uiconfig`
-  parses and checks. A headless build answers 404. A new key only the SPA
-  reads belongs in `ui.deck`, decoded and checked by uiconfig.
+- **`/_config` is a UI route** (TKT-YW5N8WQ). rela-deck's `internal/dataentry`
+  serves it: httpapi builds the API part (`uihost.Snapshot.APIConfig`), and the
+  UI adds the keys it owns (`ui.deck.quick_entry`, `ui.deck.about`, served as
+  `app.quick_entry` and `app.about`), which rela-deck parses and checks. A
+  headless build answers 404. A new key only the SPA reads belongs in
+  `ui.deck`, decoded and checked by rela-deck.
 - **Do NOT filter `/_config` per principal.** It serves the navigation tree
   verbatim ("The configuration is not a secret; the data is"); an earlier draft
   of TKT-M1AX6P filtered it and that was reverted — don't reintroduce it. The
@@ -300,13 +301,9 @@ User-authored apps served in a sandboxed iframe. An app is a **folder**
   `/_apps/<id>/_rela-editor.css`. The bytes come from `UI.EditorBundle`
   (`WithUI`); an API-only router answers 404. A FILE, not an inline
   `<style>`: the app CSP has no `'unsafe-inline'`, so an injected style element
-  is blocked outright and the editor renders completely unstyled. Both are
-  embedded from `internal/dataentry/app_editor_dist/` — a **build artifact** produced by
-  `frontend/vite.editor.config.ts` (`npm run build` runs it), gitignored like
-  `static/v2`, with a committed `.gitkeep` so the glob embed compiles on a clean
-  checkout; `TestAppEditorBundleEmbedded` skips when unbuilt and asserts the
-  contract when built. Separate from `_rela.js` so only apps that opt in pay the
-  bundle.
+  is blocked outright and the editor renders completely unstyled. rela-deck
+  builds and embeds both files; a headless rela-server has no editor bundle.
+  Separate from `_rela.js` so only apps that opt in pay the bundle.
 
   **The element's public contract is the swap seam — keep it minimal**: property
   `value` (whitespace-exact), attributes `placeholder`/`readonly`, native
@@ -332,9 +329,9 @@ User-authored apps served in a sandboxed iframe. An app is a **folder**
   an earlier note here recorded the opposite and was wrong.
 - **Optional styling is served at the reserved `/_apps/<id>/_rela.css`**
   (`appCSSSource()` = theme tokens + the atomic `.btn`/`.input`/`.card`). The
-  tokens are embedded from `apps_tokens.css`, a **byte-identical copy** of
-  `frontend/src/styles/tokens.css` (the SPA's source of truth) —
-  `TestAppTokensCSSInSyncWithFrontend` fails on drift; re-copy, don't hand-edit.
+  tokens are embedded from `apps_tokens.css`. rela-deck copies that file into
+  its SPA byte for byte and checks the copy against it, so a change here
+  must be copied there.
   Keep `_rela.css` to tokens + *atomic, pure-presentation* controls; component-
   shaped classes (tables, selects, modals) stay out (they'd become an
   unmaintainable frozen contract). Theme follows the host: the SDK toggles
@@ -347,16 +344,16 @@ User-authored apps served in a sandboxed iframe. An app is a **folder**
   sealed-`Subject` switch. The app *is* the user. (The bridge is the seam where
   a future per-app *restriction* — e.g. read-only — would be enforced.)
 - **The host bridge is a closed method allow-list, never a URL proxy.**
-  `frontend/src/bridge/relaBridge.ts` maps each allowed method to one existing
-  api-client call. Adding a capability = adding a named method, never a generic
-  "fetch this path". Keep `appSDKMethods` (Go, in `apps_sdk.go`) in sync with
-  `BRIDGE_METHODS` (the dispatcher).
+  rela-deck's `frontend/src/bridge/relaBridge.ts` maps each allowed method to
+  one existing api-client call. Adding a capability = adding a named method,
+  never a generic "fetch this path". Keep `appSDKMethods` (Go, in
+  `apps_sdk.go`) in sync with rela-deck's `BRIDGE_METHODS` (the dispatcher).
 
 ## Operator customisation (`custom/` + `/_custom/`)
 
 The operator's `custom/` project directory, served at `/_custom/<path>`.
 `custom.css` / `custom.js` there are referenced from the SPA shell; every other
-file (fonts, logos, images) is served as-is. The code lives in
+file (fonts, logos, images) is served as-is. The code lives in rela-deck's
 `internal/dataentry` (`custom.go`), which mounts it through `WithUI`. Rules for
 new code:
 
@@ -421,5 +418,5 @@ new code:
   same-origin in the SPA's document with no CSP, no sandbox, and unrestricted
   API access. That is correct (the operator already controls metamodel, Lua and
   ACL), but never reason "apps are sandboxed, therefore this is too."
-- **Token CSS must never be layered.** See `frontend/AGENTS.md`;
-  `TestTokensCSSNeverLayered` pins both copies.
+- **Token CSS must never be layered.** `TestTokensCSSNeverLayered` pins
+  `apps_tokens.css`; rela-deck's `frontend/AGENTS.md` covers its copy.

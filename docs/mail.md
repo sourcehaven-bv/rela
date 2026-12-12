@@ -569,7 +569,7 @@ from: rela@example.com
 ```
 
 Messages are recorded in process instead of being sent. This is the recommended
-setting for `just dev` and for any test environment pointed at production-like data.
+setting for a local development server and for any test environment pointed at production-like data.
 
 ## Branding
 

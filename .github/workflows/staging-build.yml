@@ -77,33 +77,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: frontend/package-lock.json
-
-      # rela-deck embeds the Vue SPA via //go:embed from the gitignored
-      # internal/dataentry/static/v2/. Without this build the embed resolves to
-      # an empty tree and the binary exits at startup with "embedded SPA is
-      # missing index.html" (BUG-2YZ575) — while the Go build stays green.
-      # Same step as release.yml; the guards below are why it can't be dropped.
-      - name: Build Vue frontend
-        run: |
-          cd frontend
-          npm ci
-          npm run build
-
-      - name: Verify SPA build output
-        run: |
-          ./scripts/check-embedded-spa-test.sh
-          ./scripts/check-embedded-spa.sh tree internal/dataentry/static/v2
-          # app_editor_dist keeps a committed .gitkeep, so its embed glob always
-          # matches and a missing bundle is not even a build error.
-          test -s internal/dataentry/app_editor_dist/rela-editor.js \
-            || { echo "FAIL: app editor bundle missing or empty" >&2; exit 1; }
-
       # Version carries the source commit so a staging host can be traced back
       # to what produced it. The -alpha- pre-release component keeps it valid
       # semver (GoReleaser rejects non-semver) and sorts BELOW the equivalent
@@ -137,12 +110,8 @@ jobs:
         env:
           STAGING_VERSION: ${{ steps.version.outputs.version }}
 
-      # Artifact-level guard, same as release.yml: assert the binaries that were
-      # actually PACKAGED embed the SPA, or none for the headless rela-server. The tree check above validates the
-      # working directory; this validates what ships. Without it, dropping or
-      # reordering the frontend build would silently produce a tarball that
-      # takes the staging host down at startup.
-      - name: Verify the packaged servers
+      # Assert the archive the deploy downloads holds the server binary.
+      - name: Verify the packaged server
         run: |
           set -euo pipefail
           archive=$(find dist -maxdepth 1 -name 'rela-postgres_*_linux_amd64.tar.gz' | head -1)
@@ -151,13 +120,10 @@ jobs:
             exit 1
           fi
           dir=$(mktemp -d)
-          tar xzf "$archive" -C "$dir" rela-deck-postgres rela-server-postgres
-          ./scripts/check-embedded-spa.sh binary "$dir/rela-deck-postgres" \
-            internal/dataentry/static/v2
-          ./scripts/check-embedded-spa.sh absent "$dir/rela-server-postgres" \
-            internal/dataentry/static/v2
+          tar xzf "$archive" -C "$dir" rela-server-postgres
+          test -x "$dir/rela-server-postgres"
           rm -rf "$dir"
-          echo "rela-deck-postgres embeds the SPA; rela-server-postgres has none: $(basename "$archive")"
+          echo "rela-server-postgres is packaged: $(basename "$archive")"
 
       # The digest the deploy pins. roles/atlas passes it to get_url's
       # `checksum:`, which hard-fails the task on a mismatch, so publishing it

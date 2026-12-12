@@ -2,7 +2,6 @@ package dataentryconfig
 
 import (
 	"fmt"
-	"os"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -45,19 +44,6 @@ lists:
   inbox: {entity_type: ticket, columns: [{property: title}], actions: [archive]}
 `)
 	require.NoError(t, err, "a key that is not reserved loads")
-}
-
-// TestReservedListKeysMatchSPA pins the reserved keys to the shortcuts the
-// list keyboard handler binds, so a new SPA shortcut cannot be shadowed by an
-// action key the server accepted.
-func TestReservedListKeysMatchSPA(t *testing.T) {
-	src, err := os.ReadFile("../../frontend/src/composables/useListKeyboard.ts")
-	require.NoError(t, err)
-	assert.Len(t, reservedListKeys, len(reservedListKeyOrder))
-	for _, key := range reservedListKeyOrder {
-		assert.Contains(t, string(src), "case '"+key+"':", "the SPA binds %q", key)
-		assert.Contains(t, reservedListKeys, key)
-	}
 }
 
 // TestValidateConfig_SelectWidgetDeprecated pins the message for an explicit
@@ -118,4 +104,17 @@ forms:
 `)
 		require.NoError(t, err)
 	})
+}
+
+// TestReservedListKeyOrderMatchesMap pins that the ordered list in the SPA
+// contract fixture names exactly the keys the validator reserves.
+func TestReservedListKeyOrderMatchesMap(t *testing.T) {
+	if len(reservedListKeyOrder) != len(reservedListKeys) {
+		t.Fatalf("reservedListKeyOrder has %d keys, reservedListKeys has %d", len(reservedListKeyOrder), len(reservedListKeys))
+	}
+	for _, key := range reservedListKeyOrder {
+		if _, ok := reservedListKeys[key]; !ok {
+			t.Errorf("reservedListKeyOrder has %q, which reservedListKeys does not reserve", key)
+		}
+	}
 }

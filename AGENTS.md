@@ -330,8 +330,10 @@ your session id or `"$(hostname)-$$"`:
   write path.
 - **Data-entry API + `_actions` affordances + write-validation policy** →
   `internal/httpapi/AGENTS.md`.
-- **Vue SPA build/test/architecture** → `frontend/AGENTS.md`.
-- **E2E tests** → `e2e/tests/AGENTS.md`.
+- **Web UI, desktop app and E2E tests** live in the
+  [rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository, with
+  their own `frontend/AGENTS.md` and `e2e/tests/AGENTS.md`. rela-deck pins rela
+  in `go.mod` and imports only rela's `pkg/` packages.
 
 Rules that apply to one subsystem live in `.agents/rules/*.md`. Each file names
 the paths it covers in its `paths:` frontmatter, and the agent loads it when
@@ -395,8 +397,10 @@ and ACL — live in the nested files `internal/httpapi/AGENTS.md` and
 
 ### Packages
 
-Entry points: `cmd/rela`, `cmd/rela-server` (a thin main over `pkg/relaserver`), `cmd/rela-desktop` (a
-Wails shell over `pkg/relaapp`, which alone may import `internal/localproject`).
+Entry points: `cmd/rela`, `cmd/rela-server` (a headless thin main over `pkg/relaserver`) and
+`cmd/rela-docs`. The web UI, the desktop app and `rela-deck` live in the rela-deck repository. They reach
+rela through `pkg/` (`pkg/relaserver`, `pkg/uihost`, `pkg/reladocs`, `pkg/doccapture`, `pkg/relaapp`).
+Only `pkg/relaapp` may import `internal/localproject`.
 
 Domain and storage:
 
@@ -432,7 +436,7 @@ Subsystems (see each package's doc comment for details):
 | --------------------------- | ---------------------------------------------------------------------------------------------------------- |
 | `internal/cli`              | Cobra commands                                                                                             |
 | `internal/mcp`              | MCP server over stdio — tools, resources, prompts, watcher                                                 |
-| `internal/httpapi`        | Data entry web app (Go API + Vue 3 SPA in `frontend/`)                                                     |
+| `internal/httpapi`        | Data-entry HTTP API (the SPA that calls it lives in rela-deck)                                             |
 | `internal/scheduler`        | Sequential Lua script scheduler (`rela scheduler`)                                                         |
 | `internal/lua`              | Lua runtime + bindings (`ReadDeps`, `WriteDeps`)                                                           |
 | `internal/script`           | Script execution helpers that wrap `lua` with project context                                              |
@@ -526,8 +530,7 @@ The rules for touching storage, comments, versioning and data migration are in
 Go: `go-test-coverage` enforces **package floor thresholds** (no ratchet);
 minimums live in `.testcoverage.yml`. Coverage within the floor is free to move
 up or down — floors exist to catch "new untested package added" and "core
-package silently lost its tests." The frontend has no coverage enforcement —
-unit tests run plain (`npm run test:run`).
+package silently lost its tests."
 
 - Run locally: `just coverage-check`, `just coverage-html`.
 - When a floor fails, add tests — don't lower the threshold without a reason.
@@ -627,9 +630,8 @@ Known-unfixable vulns are filtered via `scripts/govulncheck-filtered.sh` — kee
 ## Commands
 
 Read the `justfile` for the full set. The non-obvious ones: `just arch-lint`
-(package boundary check), `just ci` (full pipeline), `just dev` (data-entry
-server locally), `just coverage-check`. `go test -run TestName ./...` for a
-single test. `just seqtrace-compare` traces ten demo requests on
+(package boundary check), `just ci` (full pipeline), `just coverage-check`.
+`go test -run TestName ./...` for a single test. `just seqtrace-compare` traces ten demo requests on
 `origin/develop` and on your working tree, and reports how the cross-package
 call flows changed; use it to check that a change to a request path did what
 you intended (`tools/seqtrace/README.md`).

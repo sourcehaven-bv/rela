@@ -74,9 +74,7 @@ jobs:
       # CI exercises the real sandbox — including the negative tests that assert
       # egress and out-of-allowlist reads are actually blocked, which otherwise
       # skip and would let a broken profile ship unnoticed.
-      - name: Install bubblewrap (command sandbox) and Wails deps
-        # GTK4 + WebKitGTK headers are needed to build cmd/rela-desktop, which
-        # links Wails v3; without them the package fails to build on Linux.
+      - name: Install bubblewrap (command sandbox)
         run: |
           # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
           for i in 1 2 3; do
@@ -84,7 +82,7 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 15
           done
-          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap
 
       - name: Verify the sandbox actually works on this runner
         # A hard failure here is better than every sandbox test silently
@@ -171,8 +169,8 @@ jobs:
   # Reachability floor (report-only). Merges coverage from unit + cross-package
   # (-coverpkg) and reports the number via scupper. This is NOT a required check
   # and does NOT fail the build — it establishes the honest baseline before a
-  # rising floor is introduced. e2e/postgres legs are opt-in (RUN_E2E /
-  # RELA_TEST_DATABASE_URL) and omitted here to keep the job fast.
+  # rising floor is introduced. The postgres leg is opt-in
+  # (RELA_TEST_DATABASE_URL) and omitted here to keep the job fast.
   reachability:
     name: Reachability (report-only)
     runs-on: ubuntu-26.04
@@ -197,9 +195,8 @@ jobs:
       - name: Download dependencies
         run: go mod download
 
-      # bubblewrap for the command sandbox; GTK4 + WebKitGTK because the
-      # coverage run builds cmd/rela-desktop, which links Wails v3.
-      - name: Install bubblewrap (command sandbox) and Wails deps
+      # bubblewrap for the command sandbox.
+      - name: Install bubblewrap (command sandbox)
         run: |
           # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
           for i in 1 2 3; do
@@ -207,7 +204,7 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 15
           done
-          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap
 
       - name: Measure reachability (report-only, no threshold)
         run: ./scripts/reachability.sh
@@ -416,18 +413,6 @@ jobs:
         # analyse our code regardless of the go.mod toolchain directive.
         run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ env.GOLANGCI_LINT_VERSION }}
 
-      # rela-desktop links Wails v3, whose Linux build needs GTK4 + WebKitGTK
-      # headers. Without them the cgo packages fail to build.
-      - name: Install Wails Linux dependencies
-        run: |
-          # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
-          for i in 1 2 3; do
-            sudo apt-get -o Acquire::Retries=5 update && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev libwebkitgtk-6.0-dev
-
       - name: Cache golangci-lint analysis
         uses: actions/cache@v6
         with:
@@ -521,19 +506,6 @@ jobs:
           restore-keys: |
             go-plimsoll-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # rela-desktop links Wails v3, whose Linux build needs GTK4 + WebKitGTK
-      # headers to type-check. Without them the cgo packages fail to load and
-      # the analysis silently degrades to "skipped due to errors in package".
-      - name: Install Wails Linux dependencies
-        run: |
-          # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
-          for i in 1 2 3; do
-            sudo apt-get -o Acquire::Retries=5 update && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev libwebkitgtk-6.0-dev
-
       - name: Cache plimsoll
         id: cache-plimsoll
         uses: actions/cache@v6
@@ -618,33 +590,6 @@ jobs:
             echo "::endgroup::"
           done
 
-  semgrep:
-    name: Semgrep
-    runs-on: ubuntu-latest
-    # Static security analysis for the frontend: gosec (see .golangci.yml)
-    # covers Go, this covers JS/TS. frontend/ renders user-authored markdown
-    # to HTML, so XSS is the risk that matters most here.
-    container:
-      image: semgrep/semgrep:1.140.0
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Scan frontend
-        # Rules are local (.semgrep/), not registry packs: the OSS packs
-        # (p/xss, p/javascript, p/typescript, p/owasp-top-ten) contain no
-        # browser DOM-XSS rules and find nothing here — see the header of the
-        # rule file. --error makes a finding fail the job; new findings should
-        # be fixed or given an inline `nosemgrep: <rule-id>` comment stating
-        # why, never silenced wholesale.
-        run: |
-          semgrep scan \
-            --config=.semgrep/frontend-xss.yml \
-            --error \
-            --metrics=off \
-            --exclude='*.test.ts' \
-            --exclude='*.spec.ts' \
-            frontend/src e2e
-
   lint-markdown:
     name: Lint Markdown
     runs-on: ubuntu-latest
@@ -663,248 +608,6 @@ jobs:
 
       - name: Check audit-log retention docs (>= 12 months; issue #887)
         run: ./scripts/check-audit-retention-docs.sh
-
-  frontend:
-    name: Frontend
-    runs-on: ubuntu-latest
-    # Playwright's image ships Chromium and its system libraries, so no apt
-    # step runs (`playwright install --with-deps` failed on mirror outages).
-    # The tag must match `playwright` in frontend/package-lock.json; the
-    # digest pins the image itself. Running as the runner's uid (1001) keeps
-    # the checkout owned by the job user, which is Playwright's documented CI
-    # setup and keeps git happy without a safe.directory override.
-    container:
-      image: mcr.microsoft.com/playwright:v1.64.0-noble@sha256:06a9939e57531807f8d5fd76ce44b53165ffb7d7501d87ab10e285c20b1e971f
-      options: --user 1001
-    defaults:
-      run:
-        working-directory: frontend
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install dependencies
-        run: npm ci
-
-      - name: Type check
-        run: npm run typecheck
-
-      - name: Lint
-        run: npm run lint
-
-      - name: Lint comment bodies
-        run: npm run lint:comments
-
-      - name: Test
-        # RELA_FULL_CORPUS sweeps every entity body through the markdown
-        # editor's parse/serialize pair instead of the 1-in-8 sample the local
-        # run uses. It is the gate on the WYSIWYG editor never rewriting what
-        # a user did not edit, and it takes over a minute.
-        run: RELA_FULL_CORPUS=1 npm run test:run
-
-      - name: Build
-        run: npm run build
-
-      # The component library is an npm workspace (frontend/packages). Its
-      # guards and story tests run here; its stories run in a real browser.
-      - name: Component library checks
-        working-directory: frontend/packages/rela-components
-        run: npx vue-tsc -b && npm run check
-
-      - name: Component library tests
-        working-directory: frontend/packages/rela-components
-        run: npm test
-
-      - name: Client package checks
-        working-directory: frontend/packages/rela-client
-        run: npm run typecheck && npm test && npm run build
-
-      - name: Work tree clean after build
-        # Whole-repo tripwire: fails when any step of this job modified
-        # tracked files or left untracked files behind (e.g. the vue-tsc
-        # artifacts that once shadowed vite.config.ts, BUG-P0DZA5).
-        run: |
-          DIRTY=$(git status --porcelain --untracked-files=all)
-          if [ -n "$DIRTY" ]; then
-            echo "Repo not clean after build:"
-            echo "$DIRTY"
-            exit 1
-          fi
-
-  e2e:
-    name: E2E
-    # 26.04, not ubuntu-latest — same reason as the `test` job above: the
-    # command sandbox needs unprivileged user namespaces, which earlier images
-    # restrict via AppArmor. This job only started needing a working sandbox
-    # when document `command:` renderers moved off `sh -c` onto cmdexec
-    # (TKT-QGHNVA), which fails closed rather than running unconfined.
-    runs-on: ubuntu-26.04
-    # A postgres service backs the pgstore-only e2e specs (relation/entity
-    # content history). The default fsstore specs ignore it; the postgres specs
-    # skip when RELA_E2E_DATABASE_URL is unset, so this is what turns them on.
-    env:
-      RELA_E2E_DATABASE_URL: postgres://rela@127.0.0.1:5432/rela_e2e?sslmode=disable
-    services:
-      postgres:
-        image: postgres:17
-        env:
-          POSTGRES_USER: rela
-          POSTGRES_DB: rela_e2e
-          POSTGRES_HOST_AUTH_METHOD: trust
-        ports:
-          - 5432:5432
-        options: >-
-          --health-cmd "pg_isready -U rela"
-          --health-interval 5s
-          --health-timeout 5s
-          --health-retries 10
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        id: setup-go
-        with:
-          go-version-file: go.mod
-          cache: true
-
-      - name: Cache Go build cache
-        uses: actions/cache@v6
-        with:
-          path: ~/.cache/go-build
-          key: go-e2e-${{ runner.arch }}-ubuntu-26.04-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
-          restore-keys: |
-            go-e2e-${{ runner.arch }}-ubuntu-26.04-${{ steps.setup-go.outputs.go-version }}-
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: e2e/package-lock.json
-
-      # Document `command:` renderers run confined via internal/cmdexec, which
-      # FAILS CLOSED when no sandbox is available (TKT-QGHNVA moved them off
-      # `sh -c`). Without bubblewrap the fixture documents never render and the
-      # document specs fail. Same rationale as the `test` job above.
-      - name: Install bubblewrap (command sandbox)
-        # Retried as a whole: the Ubuntu mirror has outages (exit 100).
-        run: |
-          for i in 1 2 3; do
-            sudo apt-get -o Acquire::Retries=5 update &&
-              sudo apt-get -o Acquire::Retries=5 install -y bubblewrap && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
-      - name: Build rela-deck (embeds E2E dev-mode frontend)
-        # build:e2e produces a development-mode bundle (import.meta.env.DEV
-        # === true) so DEV-guarded test hooks compile in for the E2E suite.
-        # Release builds use the production `build`, which strips them (#890).
-        # Also build the postgres-tagged server for the pgstore-only specs (the
-        # fixture forbids in-fixture builds under CI, so both must exist here).
-        run: |
-          cd frontend && npm run build:e2e && cd ..
-          CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o bin/rela-deck ./cmd/rela-deck
-          CGO_ENABLED=0 go build -tags postgres -trimpath -ldflags "-s -w" -o bin/rela-deck-postgres ./cmd/rela-deck
-          CGO_ENABLED=0 go build -tags memorybackend -trimpath -ldflags "-s -w" -o bin/rela-deck-memory ./cmd/rela-deck
-
-      # The SPA's unit tests run against a fake of the data-entry API
-      # (frontend/src/test/fakeApi). This compares the fake with the real
-      # server on the memory store, on random request sequences, so the fake
-      # cannot drift from the API it stands in for (TKT-7LTLHW3).
-      - name: Contract test (fake API vs rela-deck)
-        working-directory: frontend
-        env:
-          RELA_CONTRACT_SERVER: ${{ github.workspace }}/bin/rela-deck-memory
-        run: npm run contract
-
-      - name: Install e2e dependencies
-        working-directory: e2e
-        run: npm ci
-
-      - name: Lint e2e (Page Object Pattern enforcement)
-        working-directory: e2e
-        run: npm run lint
-
-      - name: Typecheck e2e
-        working-directory: e2e
-        run: npm run typecheck
-
-      - name: Install Playwright browser
-        working-directory: e2e
-        # --with-deps runs apt-get; retried for the same mirror outages. The
-        # apt.conf.d entry gives its apt-get calls Acquire::Retries too.
-        run: |
-          echo 'Acquire::Retries "5";' | sudo tee /etc/apt/apt.conf.d/80-retries
-          for i in 1 2 3; do
-            npx playwright install --with-deps chromium && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-
-      - name: Run E2E tests
-        working-directory: e2e
-        # Short sweep cadence so the postgres relation-history spec sees
-        # create/update version captures within seconds instead of the 5-minute
-        # production default. Ignored by the fsstore specs.
-        env:
-          RELA_VERSION_SWEEP_INTERVAL: 500ms
-          RELA_VERSION_SWEEP_IDLE: 150ms
-          RELA_VERSION_SWEEP_MAX_STALENESS: 2s
-        run: npx playwright test --reporter=line
-
-      # The worlds manual is EXECUTABLE — its shows{}/page{}/api{} islands assert
-      # the prose against a running rela — but it was built only by the opt-in
-      # `just docs-visual-postgres`, never in CI. So the document that says "every
-      # claim below is checked" could rot silently, and did: a section described
-      # neighbour resolution the software does not do (QA F-6a).
-      #
-      # It runs HERE rather than in the docs job because this is the only job
-      # with all four things a build needs: Chrome (installed above for
-      # Playwright), a built frontend, postgres (screenshot{} of the history
-      # view needs a backend that versions), and bubblewrap for confined
-      # `command:` renderers.
-      #
-      # The sweep overrides match the E2E ones and for the same reason: version
-      # capture is debounced 5 minutes in production, far longer than a build.
-      - name: Build the worlds manual (executable doc assertions)
-        env:
-          RELA_DATABASE_URL: postgres://rela@127.0.0.1:5432/rela_e2e?sslmode=disable
-          RELA_VERSION_SWEEP_INTERVAL: 500ms
-          RELA_VERSION_SWEEP_IDLE: 150ms
-          RELA_VERSION_SWEEP_MAX_STALENESS: 2s
-        run: |
-          go build -tags postgres -o bin/rela-docs-postgres ./cmd/rela-docs
-          ./bin/rela-docs-postgres build prototypes/worlds/manual/worlds-manual.md \
-            --project prototypes/worlds/project \
-            --out "$RUNNER_TEMP/worlds-manual.md"
-
-      - name: Upload Playwright report
-        if: always()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-report
-          path: e2e/playwright-report
-          retention-days: 7
-
-      - name: Upload Playwright traces
-        if: failure()
-        uses: actions/upload-artifact@v7
-        with:
-          name: playwright-traces
-          path: e2e/test-results
-          retention-days: 7
 
   fuzz:
     name: Fuzz
@@ -1037,23 +740,6 @@ jobs:
           echo "so it must stay on memstore + LinearSearch, never bleve (TKT-J4HMZ2B):"
           forbid 'blevesearch/bleve' -tags postgres ./internal/appbuild
           go list -deps -tags postgres ./internal/appbuild   | grep 'internal/store/memstore$' >/dev/null
-          echo "only rela-docs links chromedp (screenshot{} browser capture):"
-          forbid 'chromedp/chromedp' ./cmd/rela
-          forbid 'chromedp/chromedp' ./cmd/rela-server
-          forbid 'chromedp/chromedp' -tags postgres ./cmd/rela
-          forbid 'chromedp/chromedp' -tags postgres ./cmd/rela-server
-          echo "the rela-docs program takes its browser as an option, so it links none:"
-          forbid 'chromedp/chromedp' ./pkg/reladocs
-          forbid 'chromedp/chromedp' -tags postgres ./pkg/reladocs
-          echo "both rela-docs builds link it: screenshot{} is supported on either backend,"
-          echo "and history figures REQUIRE postgres (versioning is a pg-only capability)."
-          # POSITIVE assertions use grep WITHOUT -q: `grep -q` exits on the first
-          # match, which SIGPIPEs a `go list` that is still writing, and pipefail
-          # turns that into exit 141. It only bites when `go list` is slow enough
-          # to still be producing output — i.e. when it is downloading modules.
-          # forbid avoids it by capturing the list first.
-          go list -deps ./cmd/rela-docs                    | grep 'chromedp/chromedp' >/dev/null
-          go list -deps -tags postgres ./cmd/rela-docs     | grep 'chromedp/chromedp' >/dev/null
           echo "no release build links the seqtrace runtime (overlay builds only):"
           forbid 'tools/seqtrace' ./cmd/rela ./cmd/rela-server
           forbid 'tools/seqtrace' -tags postgres ./cmd/rela ./cmd/rela-server
@@ -1064,39 +750,11 @@ jobs:
           forbid 'modernc.org/sqlite' -tags postgres ./cmd/rela
           echo "the sqlite build must NOT link pgx:"
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela-server
-          echo "rela-server and pkg/relaserver must NOT link the web UI, on any backend:"
-          for tags in "" postgres sqlite; do
-            forbid 'rela/internal/dataentry$' -tags "$tags" ./cmd/rela-server
-            forbid 'rela/internal/dataentry/' -tags "$tags" ./cmd/rela-server
-          done
-          forbid 'rela/internal/dataentry$' ./pkg/relaserver
           forbid 'jackc/pgx' -tags sqlite ./cmd/rela
           echo "the sqlite build DOES link bleve and the sqlite driver (it uses both):"
           go list -deps -tags sqlite ./cmd/rela-server | grep 'blevesearch/bleve' >/dev/null
           go list -deps -tags sqlite ./cmd/rela-server | grep 'modernc.org/sqlite' >/dev/null
-          echo "the sqlite rela-docs links it too: appbuild.At pins the temp project's"
-          echo "root, so a seed can no longer escape into a real database (TKT-SK2QQW)."
-          go list -deps -tags sqlite ./cmd/rela-docs | grep 'chromedp/chromedp' >/dev/null
-          echo "rela-deck isolates its backends like rela-server, and links the web UI:"
-          forbid 'jackc/pgx' ./cmd/rela-deck
-          forbid 'minio/minio-go' ./cmd/rela-deck
-          forbid 'modernc.org/sqlite' ./cmd/rela-deck
-          forbid 'chromedp/chromedp' ./cmd/rela-deck
-          forbid 'tools/seqtrace' ./cmd/rela-deck
-          forbid 'blevesearch/bleve' -tags postgres ./cmd/rela-deck
-          forbid 'modernc.org/sqlite' -tags postgres ./cmd/rela-deck
-          forbid 'chromedp/chromedp' -tags postgres ./cmd/rela-deck
-          forbid 'tools/seqtrace' -tags postgres ./cmd/rela-deck
-          forbid 'jackc/pgx' -tags sqlite ./cmd/rela-deck
-          go list -deps -tags sqlite ./cmd/rela-deck | grep 'blevesearch/bleve' >/dev/null
-          go list -deps -tags sqlite ./cmd/rela-deck | grep 'modernc.org/sqlite' >/dev/null
-          go list -deps ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
-          go list -deps -tags postgres ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
-          go list -deps -tags sqlite ./cmd/rela-deck | grep 'rela/internal/dataentry$' >/dev/null
-          echo "rela-desktop links the default backend only:"
-          forbid 'jackc/pgx' ./cmd/rela-desktop
-          forbid 'modernc.org/sqlite' ./cmd/rela-desktop
-          echo "OK: backends and the browser dependency are isolated."
+          echo "OK: backends are isolated."
 
       # Backend tags are mutually exclusive by construction: each recipe
       # declares New, so two at once is a redeclaration error. That is the
@@ -1110,19 +768,6 @@ jobs:
           if go build -tags sqlite,memorybackend ./internal/appbuild/ 2>/dev/null; then echo "FAIL: -tags sqlite,memorybackend built"; exit 1; fi
           if go build -tags postgres,memorybackend ./internal/appbuild/ 2>/dev/null; then echo "FAIL: -tags postgres,memorybackend built"; exit 1; fi
           echo "OK: conflicting backend tags are rejected at compile time."
-
-      # cmd/rela-desktop links Wails v3, whose Linux build needs GTK4 +
-      # WebKitGTK headers. `go build ./...` covers it in every tag combination
-      # below, so the headers are needed even though this job is about postgres.
-      - name: Install Wails Linux dependencies
-        run: |
-          # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
-          for i in 1 2 3; do
-            sudo apt-get -o Acquire::Retries=5 update && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Compile all backend build-tag combinations
         run: |
@@ -1445,10 +1090,7 @@ jobs:
       # without bwrap they do not skip, they fail ("cmdexec: start bwrap:
       # executable file not found"). The Test job installs it for the same
       # reason; a job running the same packages needs the same runner.
-      # bubblewrap for the command sandbox; GTK4 + WebKitGTK because
-      # `go test -tags sqlite ./...` includes cmd/rela-desktop, which links
-      # Wails v3.
-      - name: Install bubblewrap (command sandbox) and Wails deps
+      - name: Install bubblewrap (command sandbox)
         run: |
           # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
           for i in 1 2 3; do
@@ -1456,7 +1098,7 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 15
           done
-          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap
 
       - name: Verify the sandbox actually works on this runner
         # A hard failure here beats a confusing test failure downstream: it
@@ -1511,8 +1153,8 @@ jobs:
           restore-keys: |
             go-headless-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # No frontend build on purpose: rela-server is headless (TKT-ZKO3QA8)
-      # and must build from a clean checkout. Every OS the release ships, so a
+      # rela-server is headless (TKT-ZKO3QA8) and must build from a clean
+      # checkout. Every OS the release ships, so a
       # platform-specific break fails here and not as an empty release.
       - name: Build rela-server
         env:
@@ -1529,28 +1171,36 @@ jobs:
       - name: Test a server without a UI
         run: go test -race -run 'Headless' ./internal/httpapi/ ./pkg/relaserver/
 
-      # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
-      # its spec, typecheck a typed client and run it as a script client.
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: '22'
           cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
+          cache-dependency-path: clients/rela-client/package-lock.json
+
+      - name: Install client dependencies
+        working-directory: clients/rela-client
+        run: npm ci
+
+      - name: Client package checks
+        working-directory: clients/rela-client
+        run: npm run typecheck && npm test && npm run build
+
+      # @sourcehaven-bv/rela-client against a real server (TKT-FGUNTSW): generate types from
+      # its spec, typecheck a typed client and run it as a script client.
 
       - name: Client contract
         run: |
           set -euo pipefail
           go build -o "$RUNNER_TEMP/rela-server" ./cmd/rela-server
           cp -R examples/todo-app "$RUNNER_TEMP/ctproj"
-          (cd frontend && npm ci)
           "$RUNNER_TEMP/rela-server" -project "$RUNNER_TEMP/ctproj" -bind 127.0.0.1 -port 18765 \
             > "$RUNNER_TEMP/server.log" 2>&1 &
           server=$!
           trap 'kill "$server" 2>/dev/null || true' EXIT
           for _ in $(seq 1 30); do curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema && break; sleep 1; done
           curl -sf -o /dev/null http://127.0.0.1:18765/api/v1/_schema || { cat "$RUNNER_TEMP/server.log"; exit 1; }
-          RELA_CONTRACT_URL=http://127.0.0.1:18765 npm --prefix frontend/packages/rela-client run contract
+          RELA_CONTRACT_URL=http://127.0.0.1:18765 npm --prefix clients/rela-client run contract
 
   cross-compile:
     name: Cross-Compile (${{ matrix.goos }}/${{ matrix.tags || 'default' }})
@@ -1578,9 +1228,9 @@ jobs:
           restore-keys: |
             go-cross-compile-${{ matrix.goos }}-${{ matrix.tags || 'default' }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # CGO off matches the GoReleaser builds for rela / rela-server / rela-deck; this is a
+      # CGO off matches the GoReleaser builds for rela / rela-server / rela-docs; this is a
       # pure cross-compile, so no per-OS C toolchain is needed.
-      - name: Build rela + rela-server + rela-deck + rela-docs
+      - name: Build rela + rela-server + rela-docs
         env:
           GOOS: ${{ matrix.goos }}
           GOARCH: amd64
@@ -1591,7 +1241,7 @@ jobs:
           flags=""
           [ -n "$BUILD_TAGS" ] && flags="-tags $BUILD_TAGS"
           echo "Building GOOS=$GOOS ${flags:-(default)}"
-          go build $flags ./cmd/rela ./cmd/rela-server ./cmd/rela-deck ./cmd/rela-docs
+          go build $flags ./cmd/rela ./cmd/rela-server ./cmd/rela-docs
 
   # archplan on the static model: package structure, declared guards, data
   # ownership. It fails only on findings that are neither in
@@ -1636,30 +1286,6 @@ jobs:
           restore-keys: |
             go-lint-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # The Go exporter type-checks every package, and cmd/rela-desktop links
-      # Wails v3, whose Linux build needs the GTK4 and WebKitGTK headers.
-      - name: Install Wails Linux dependencies
-        run: |
-          # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
-          for i in 1 2 3; do
-            sudo apt-get -o Acquire::Retries=5 update && break
-            [ "$i" = 3 ] && exit 1
-            sleep 15
-          done
-          sudo apt-get -o Acquire::Retries=5 install -y libgtk-4-dev libwebkitgtk-6.0-dev
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      # export-ts loads the SPA's own typescript package.
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
-
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0
 
@@ -1679,12 +1305,9 @@ jobs:
           pip install "git+https://github.com/vloothuis/archplan@$commit"
           [[ "$(archplan --version)" == "archplan $version" ]] || { echo "archplan_commit is not archplan_version"; exit 1; }
 
-      # `archplan ci --base` exports the merge base in a fresh git worktree,
-      # which has no frontend/node_modules, so export-ts fails there. Export
-      # the base here instead, in a worktree with its own `npm ci`, and pass
-      # the model with --base-model. Like --base, it gets the head's .archplan
-      # settings, and the head's justfile, which pins the exporters, so only
-      # the code differs.
+      # Export the merge base in a git worktree and pass the model with
+      # --base-model. The worktree gets the head's .archplan settings and the
+      # head's justfile, which pins the exporters, so only the code differs.
       - name: Export the merge base
         id: base
         env:
@@ -1701,7 +1324,6 @@ jobs:
           rsync -a --exclude model.archmodel.json --exclude parts/ --exclude vocab-cache.json \
             --exclude hotspots.json --exclude '*.tmp' --exclude '.*.lock' .archplan/ "$base_dir/.archplan/"
           cp justfile "$base_dir/justfile"
-          (cd "$base_dir/frontend" && npm ci)
           # Exit 1 means findings on the base; only the model is needed. The
           # summary goes to a file: the base's findings are not this PR's.
           rc=0
@@ -2034,11 +1656,8 @@ jobs:
           restore-keys: |
             go-demos-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      # graphviz for the demo scripts. GTK4 + WebKitGTK because the tagged-build
-      # guard vets `./...`, which includes cmd/rela-desktop (Wails v3); without
-      # the headers those cgo packages fail pkg-config and the guard reports a
-      # compile failure that is really a missing dependency.
-      - name: Install graphviz and Wails Linux dependencies
+      # graphviz for the demo scripts.
+      - name: Install graphviz
         run: |
           # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
           for i in 1 2 3; do
@@ -2046,7 +1665,7 @@ jobs:
             [ "$i" = 3 ] && exit 1
             sleep 15
           done
-          sudo apt-get -o Acquire::Retries=5 install -y graphviz libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get -o Acquire::Retries=5 install -y graphviz
 
       - name: Build rela
         run: go build -o bin/rela ./cmd/rela

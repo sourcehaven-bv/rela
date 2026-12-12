@@ -7,7 +7,6 @@ import (
 	"strings"
 	"testing"
 
-	_ "github.com/Sourcehaven-BV/rela/internal/dataentry/uiconfig" // registers the quick_entry check
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/migration"
@@ -493,10 +492,10 @@ func TestValidateWithFS_DeprecatedDataEntry(t *testing.T) {
 	}
 }
 
-// TestCheckDataEntry_QuickEntryShortcut pins that the check Configure runs
-// on a draft (TKT-24L1H36) rejects an OS-wide shortcut before it can be
-// saved and registered by the desktop app.
-func TestCheckDataEntry_QuickEntryShortcut(t *testing.T) {
+// TestCheckDataEntry_UIDeckKeysUnchecked pins that rela links no checks for
+// the keys only the web UI reads: a ui.deck block passes, whatever it holds.
+// rela-deck registers those checks (TKT-HTMV6G1).
+func TestCheckDataEntry_UIDeckKeysUnchecked(t *testing.T) {
 	t.Parallel()
 	mm, err := metamodel.Parse([]byte("entities:\n  todo:\n    label: Todo\n    id_type: manual\n    properties:\n      title: {type: string}\n"))
 	if err != nil {
@@ -504,12 +503,10 @@ func TestCheckDataEntry_QuickEntryShortcut(t *testing.T) {
 	}
 	const tmpl = "forms:\n  new_todo:\n    entity_type: todo\n    fields:\n      - property: title\n" +
 		"ui:\n  deck:\n    quick_entry:\n      form: new_todo\n      shortcut: %s\n"
-	if err = projectsetup.CheckDataEntry(fmt.Appendf(nil, tmpl, "CmdOrCtrl+Shift+Space"), mm); err != nil {
-		t.Fatalf("valid shortcut refused: %v", err)
-	}
-	err = projectsetup.CheckDataEntry(fmt.Appendf(nil, tmpl, "Cmd+V"), mm)
-	if err == nil || !strings.Contains(err.Error(), "Shift or Alt") {
-		t.Fatalf("Cmd+V accepted or wrong error: %v", err)
+	for _, shortcut := range []string{"CmdOrCtrl+Shift+Space", "Cmd+V"} {
+		if err = projectsetup.CheckDataEntry(fmt.Appendf(nil, tmpl, shortcut), mm); err != nil {
+			t.Errorf("shortcut %s refused: %v", shortcut, err)
+		}
 	}
 }
 

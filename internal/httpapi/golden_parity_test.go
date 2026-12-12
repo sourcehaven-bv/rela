@@ -275,11 +275,6 @@ var goldenReads = []goldenEndpoint{
 	{slug: "analyze", method: http.MethodGet, path: "/api/v1/_analyze"},
 	{slug: "next-action", method: http.MethodGet, path: "/api/v1/_next_action"},
 	// All three arrays are built in map order; BUG-E0CZZL tracks it.
-	{slug: "settings", method: http.MethodGet, path: "/api/v1/_settings",
-		unorderedArrays: []string{"allProperties", "allRelations", "entityTypes"}},
-	{slug: "palette", method: http.MethodGet, path: "/api/v1/_palette", principalFree: true},
-	{slug: "theme-logo", method: http.MethodGet, path: "/api/v1/_theme/logo", principalFree: true},
-	{slug: "theme-export", method: http.MethodGet, path: "/api/v1/_theme/export", principalFree: true},
 	{slug: "sidepanel", method: http.MethodGet, path: "/api/v1/_sidepanel/ticket_form/TKT-1"},
 	{slug: "sidebar", method: http.MethodGet, path: "/api/v1/_sidebar"},
 	{slug: "nav-status", method: http.MethodGet, path: "/api/v1/_nav_status"},
@@ -411,13 +406,6 @@ var goldenWrites = []goldenEndpoint{
 		body:   `{"anchor":{"kind":"property","ref":"status"},"body":"looks wrong"}`,
 		minted: mintedCommentID},
 	{slug: "comment-accept", method: http.MethodPost, path: "/api/v1/_comments/ticket/TKT-1/c-visible/accept"},
-	{slug: "theme-import", method: http.MethodPost, path: "/api/v1/_theme/import", body: `{}`},
-	// The logo upload takes PUT and POST alike.
-	{slug: "theme-logo-put", method: http.MethodPut, path: "/api/v1/_theme/logo",
-		body: goldenLogo, multipart: true, formFile: "logo/logo.svg"},
-	{slug: "theme-logo-post", method: http.MethodPost, path: "/api/v1/_theme/logo",
-		body: goldenLogo, multipart: true, formFile: "logo/logo.svg"},
-	{slug: "theme-logo-delete", method: http.MethodDelete, path: "/api/v1/_theme/logo"},
 	{slug: "next-action-feedback", method: http.MethodPost, path: "/api/v1/_next_action",
 		body: `{"source":"none"}`},
 	{slug: "relation-update", method: http.MethodPatch,
@@ -436,10 +424,6 @@ var goldenWrites = []goldenEndpoint{
 	{slug: "caldav-delete", method: http.MethodDelete,
 		path: "/api/v1/_caldav/principal/calendars/tickets/ticket--TKT-6@rela.ics"},
 	// The settings and palette writes take PUT and POST alike.
-	{slug: "settings-put", method: http.MethodPut, path: "/api/v1/_settings", body: `{}`},
-	{slug: "settings-post", method: http.MethodPost, path: "/api/v1/_settings", body: `{}`},
-	{slug: "palette-put", method: http.MethodPut, path: "/api/v1/_palette", body: `{}`},
-	{slug: "palette-post", method: http.MethodPost, path: "/api/v1/_palette", body: `{}`},
 	{slug: "comment-update", method: http.MethodPatch, path: "/api/v1/_comments/ticket/TKT-1/c-visible",
 		body: `{"body":"edited"}`},
 	{slug: "comment-delete", method: http.MethodDelete, path: "/api/v1/_comments/ticket/TKT-1/c-visible"},
@@ -475,9 +459,6 @@ var goldenWrites = []goldenEndpoint{
 	{slug: "conflict-resolve", method: http.MethodPost, path: "/api/v1/_conflicts/resolve",
 		body: `{"path":"entities/ticket/TKT-4.md","property_choices":{"secret":"theirs"}}`},
 }
-
-// goldenLogo is the logo the theme upload cases send.
-const goldenLogo = `<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"/>`
 
 // goldenCalDAVTodo returns the to-do a CalDAV client writes back for a
 // ticket it was served.
