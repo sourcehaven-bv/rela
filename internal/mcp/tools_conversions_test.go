@@ -259,3 +259,28 @@ func TestConvertEntity_ACL(t *testing.T) {
 		t.Errorf("unknown conversion: %s", text)
 	}
 }
+
+// A conversion into a type with a notice carries the notice in its result,
+// as a create of that type does.
+func TestConvertEntity_Notice(t *testing.T) {
+	t.Parallel()
+	h, _, as := conversionServer(t)
+	def := h.meta.Entities["task"]
+	def.Notice = "Tasks move to the planning board."
+	h.meta.Entities["task"] = def
+
+	text, isErr := convert(as("alice"), t, h, map[string]any{
+		"id": "NOTE-1", "conversion": "note-to-task",
+		"properties": map[string]any{"owner": "alice"}, "confirm": true,
+	})
+	if isErr {
+		t.Fatalf("convert: %s", text)
+	}
+	var res conversionResultView
+	if err := json.Unmarshal([]byte(text), &res); err != nil {
+		t.Fatal(err)
+	}
+	if res.Notice != def.Notice {
+		t.Errorf("notice = %q, want %q", res.Notice, def.Notice)
+	}
+}

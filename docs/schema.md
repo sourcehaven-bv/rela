@@ -592,6 +592,7 @@ Each entity type defines:
 | `label`            | Display name                                                                    |
 | `label_plural`     | Plural display name. See [Plural label](#plural-label) below.                   |
 | `description`      | Documentation explaining intent and usage (optional)                            |
+| `notice`           | Shown with every entity of the type. See [Entity notice](#entity-notice).       |
 | `aliases`          | Alternative names for CLI (e.g., `req` for `requirement`)                       |
 | `id_type`          | `short` (default), `sequential`, or `manual` - controls ID generation           |
 | `id_prefix`        | Single ID prefix (e.g., `REQ-`)                                                 |
@@ -784,6 +785,46 @@ entities:
 In the data-entry UI, a help icon (?) appears next to the entity form title. Clicking it
 opens a modal showing the entity description, all properties with their descriptions, and
 available relations with cardinality constraints.
+
+### Entity notice
+
+Set `notice` to tell everyone who meets an entity of a type one fixed fact
+about the type, such as that it is deprecated:
+
+```yaml
+entities:
+  work_package:
+    label: Work package
+    notice: Work packages are deprecated. Create a Project instead.
+    properties:
+      # ...
+```
+
+A `description` explains a type to someone who looks it up. A `notice` is
+for someone who did not look: it appears wherever the type is used.
+
+- `/api/v1/_schema` serves it as `notice` on the entity type, for a client
+  to show on the entity's page, before the face notes of
+  [content states](#declaring-faces), and on its create and edit forms.
+- The MCP `schema` tool lists it with the type. A `create_entity` or
+  `update_entity` result for the type carries a `NOTICE:` section after any
+  warnings, and a `convert_entity` result into the type carries `notice`.
+- `rela schema entities` and `rela schema entity <type>` print it.
+
+The notice is plain text on one line, at most 500 characters. Braces show as
+written: unlike `faces.<name>.messages.notice`, it has no placeholders,
+because it is about the type and not one entity. A schema fails to load when
+a notice is longer, starts or ends with a space, or holds a line break or an
+invisible or control character.
+
+A variant inherits the notice of its [abstract type](#abstract-types-and-variants).
+It may replace the notice with its own, but cannot remove it.
+
+A notice only informs. It does not stop anyone creating entities of the type.
+To stop that, remove the create grant in `acl.yaml`.
+
+For a notice that depends on one entity, such as "this is a draft", declare
+[content states](#declaring-faces) and use `faces.<name>.messages.notice`.
 
 ### Entity Styling
 

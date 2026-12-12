@@ -2152,6 +2152,8 @@ deps:
       - secrets
       - fswatch
       - storage
+      # texthazard: the invisible-character check on a type's notice. A leaf.
+      - texthazard
     canUse:
       - rrulego
   worlds:

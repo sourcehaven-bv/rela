@@ -751,14 +751,19 @@ type EntityType struct {
 	// ("People"). Absent when the schema sets none: the SPA then uses a
 	// wording without the type rather than a guessed plural such as
 	// "Persons".
-	LabelPlural string                 `json:"label_plural,omitempty"`
-	Plural      string                 `json:"plural"`
-	Description string                 `json:"description,omitempty"`
-	Primary     string                 `json:"primary,omitempty"`
-	IDType      string                 `json:"id_type,omitempty"`
-	IDPrefix    string                 `json:"id_prefix,omitempty"`
-	IDPrefixes  []string               `json:"id_prefixes,omitempty"`
-	Properties  map[string]PropertyDef `json:"properties"`
+	LabelPlural string `json:"label_plural,omitempty"`
+	Plural      string `json:"plural"`
+	Description string `json:"description,omitempty"`
+	// Notice is the schema's `notice:`, the operator's sentence about every
+	// entity of the type ("This type is deprecated; use X instead."). Plain
+	// text on one line. A client shows it on the entity's page, before the
+	// face notes, and on its create and edit forms. Absent when unset.
+	Notice     string                 `json:"notice,omitempty"`
+	Primary    string                 `json:"primary,omitempty"`
+	IDType     string                 `json:"id_type,omitempty"`
+	IDPrefix   string                 `json:"id_prefix,omitempty"`
+	IDPrefixes []string               `json:"id_prefixes,omitempty"`
+	Properties map[string]PropertyDef `json:"properties"`
 	// Faces declares this type's content-state coordinates, keyed by
 	// coordinate name ("draft", "published", "en", "nl"). ABSENT for the
 	// common case of a type with no content states, which contributes its
