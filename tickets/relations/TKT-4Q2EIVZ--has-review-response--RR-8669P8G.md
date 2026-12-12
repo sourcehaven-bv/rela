@@ -1,5 +1,0 @@
----
-from: TKT-4Q2EIVZ
-relation: has-review-response
-to: RR-8669P8G
----

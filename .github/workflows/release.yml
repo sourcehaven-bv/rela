@@ -35,16 +35,10 @@ jobs:
       # bubblewrap or every command-running test fails. Without this the release
       # gate fails on commits that pass CI, blocking the release — which is what
       # left v26.7.1 a tag with no GitHub release.
-      #
-      # GTK4 + WebKitGTK headers are needed to build cmd/rela-desktop, which
-      # links Wails v3; without them that package fails to build on Linux and
-      # `go test ./...` fails before running a single test. ci.yml installs
-      # both — release.yml did not, which is what left v26.9.2 / .3 / .4 as
-      # tags with no GitHub release.
-      - name: Install bubblewrap (command sandbox) and Wails deps
+      - name: Install bubblewrap (command sandbox)
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get install -y bubblewrap
 
       - name: Verify the sandbox actually works on this runner
         run: bwrap --unshare-all --ro-bind / / /bin/true
@@ -64,16 +58,6 @@ jobs:
         uses: actions/setup-go@v7
         with:
           go-version-file: go.mod
-
-      # rela-desktop links Wails v3, whose Linux build needs GTK4 + WebKitGTK
-      # headers to type-check. Without them govulncheck cannot load the cgo
-      # packages and fails — and the desktop binary is precisely the one
-      # shipped to users, so excluding it from the scan is not an option.
-      # Mirrors security.yml.
-      - name: Install Wails Linux dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y libgtk-4-dev libwebkitgtk-6.0-dev
 
       - name: Run govulncheck
         run: |
@@ -98,32 +82,6 @@ jobs:
         with:
           go-version-file: go.mod
 
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-          cache: "npm"
-          cache-dependency-path: frontend/package-lock.json
-
-      # rela-deck and rela-docs embed the Vue SPA via //go:embed from the gitignored
-      # internal/dataentry/static/v2/. Without this build the embed resolves
-      # to an empty tree and the release ships a dead web UI (BUG-2YZ575) —
-      # the Go build itself stays green, so only the guard below catches it.
-      - name: Build Vue frontend
-        run: |
-          cd frontend
-          npm ci
-          npm run build
-
-      - name: Verify SPA build output
-        run: |
-          ./scripts/check-embedded-spa-test.sh
-          ./scripts/check-embedded-spa.sh tree internal/dataentry/static/v2
-          # app_editor_dist keeps a committed .gitkeep, so its embed glob always
-          # matches and a missing bundle is not even a build error.
-          test -s internal/dataentry/app_editor_dist/rela-editor.js \
-            || { echo "FAIL: app editor bundle missing or empty" >&2; exit 1; }
-
       - name: Run GoReleaser
         uses: goreleaser/goreleaser-action@v7.3.0
         with:
@@ -132,62 +90,6 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-      # Artifact-level guard: assert the binaries that were actually packaged
-      # embed the SPA. The step above checks the working tree; this checks
-      # what ships, so dropping or reordering the build step fails the release
-      # instead of silently republishing the BUG-2YZ575 regression.
-      #
-      # Every binary that links internal/dataentry embeds the SPA, across all
-      # three archives. One linux/amd64 archive per binary is enough: all
-      # platforms are built from the same embed source in this same job.
-      - name: Verify packaged binaries embed the SPA
-        run: |
-          set -euo pipefail
-          check() {
-            local pattern="$1" binary="$2" archive dir
-            archive=$(find dist -maxdepth 1 -name "$pattern" | head -1)
-            if [ -z "$archive" ]; then
-              echo "FAIL: no $pattern found in dist/" >&2
-              exit 1
-            fi
-            dir=$(mktemp -d)
-            echo "Checking $binary in $archive"
-            tar xzf "$archive" -C "$dir" "$binary"
-            ./scripts/check-embedded-spa.sh binary "$dir/$binary" \
-              internal/dataentry/static/v2
-            rm -rf "$dir"
-          }
-          check 'rela_*_linux_amd64.tar.gz'          rela-docs
-          check 'rela_*_linux_amd64.tar.gz'          rela-deck
-          check 'rela-postgres_*_linux_amd64.tar.gz' rela-deck-postgres
-          check 'rela-sqlite_*_linux_amd64.tar.gz'   rela-deck-sqlite
-
-      # The inverse guard: rela-server is headless (TKT-ZKO3QA8), so every
-      # rela-server binary must ship WITHOUT the SPA and the editor bundle. If
-      # cmd/rela-server linked the UI again, this fails the release.
-      - name: Verify rela-server binaries embed no SPA
-        run: |
-          set -euo pipefail
-          check_absent() {
-            local pattern="$1" binary="$2" archive dir
-            archive=$(find dist -maxdepth 1 -name "$pattern" | head -1)
-            if [ -z "$archive" ]; then
-              echo "FAIL: no $pattern found in dist/" >&2
-              exit 1
-            fi
-            dir=$(mktemp -d)
-            echo "Checking $binary in $archive has no SPA"
-            tar xzf "$archive" -C "$dir" "$binary"
-            ./scripts/check-embedded-spa.sh absent "$dir/$binary" \
-              internal/dataentry/static/v2
-            rm -rf "$dir"
-          }
-          check_absent 'rela_*_linux_amd64.tar.gz'                   rela-server
-          check_absent 'rela-postgres_*_linux_amd64.tar.gz'          rela-server-postgres
-          check_absent 'rela-sqlite_*_linux_amd64.tar.gz'            rela-server-sqlite
-          check_absent 'rela-headless-sqlite_*_linux_amd64.tar.gz'   rela-server-headless-sqlite
-          check_absent 'rela-headless-postgres_*_linux_amd64.tar.gz' rela-server-headless-postgres
 
       # The tag GoReleaser released. Not github.ref_name: a workflow_dispatch
       # from a branch has the branch name there.
@@ -202,7 +104,7 @@ jobs:
   # It scans the published assets, checked against checksums.txt. syft unpacks
   # each archive and reads the build info embedded in each Go binary, so the
   # SBOM lists the module versions and Go stdlib (pkg:golang/stdlib) that ship.
-  # A separate job, so an SBOM failure does not stop the desktop builds.
+  # A separate job, so an SBOM failure does not stop the npm publish.
   sbom:
     name: SBOM
     runs-on: ubuntu-latest
@@ -296,14 +198,12 @@ jobs:
           node-version: "24"
           package-manager-cache: false
 
-      # --ignore-scripts on purpose: it also skips the root patch-package
-      # postinstall, whose patches do not touch rela-client's build.
       - name: Install dependencies
-        working-directory: frontend
+        working-directory: clients/rela-client
         run: npm ci --ignore-scripts
 
       - name: Set version from tag
-        working-directory: frontend/packages/rela-client
+        working-directory: clients/rela-client
         env:
           TAG: ${{ needs.release.outputs.tag }}
         run: |
@@ -316,7 +216,7 @@ jobs:
           npm pkg set version="$version"
 
       - name: Typecheck, test and build
-        working-directory: frontend/packages/rela-client
+        working-directory: clients/rela-client
         run: |
           npm run typecheck
           npm test
@@ -324,7 +224,7 @@ jobs:
 
       - name: Pack
         id: pack
-        working-directory: frontend/packages/rela-client
+        working-directory: clients/rela-client
         run: |
           set -euo pipefail
           mkdir "$RUNNER_TEMP/npm-pack"
@@ -415,233 +315,3 @@ jobs:
             exit 1
           fi
           npm publish "./$TARBALL" --provenance --ignore-scripts
-
-  desktop:
-    name: Desktop (${{ matrix.os_name }}-${{ matrix.arch }})
-    runs-on: ${{ matrix.runner }}
-    needs: release
-    permissions:
-      contents: write
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - runner: macos-latest
-            os_name: darwin
-            arch: arm64
-            goarch: arm64
-            ext: ""
-            cgo_ldflags: "-framework UniformTypeIdentifiers"
-            build_tags: "production,sqlite"
-          - runner: macos-latest
-            os_name: darwin
-            arch: amd64
-            goarch: amd64
-            ext: ""
-            cgo_ldflags: "-framework UniformTypeIdentifiers"
-            build_tags: "production,sqlite"
-          - runner: windows-latest
-            os_name: windows
-            arch: amd64
-            goarch: amd64
-            ext: ".exe"
-            cgo_ldflags: ""
-            build_tags: "production,sqlite"
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Set up Go
-        uses: actions/setup-go@v7
-        with:
-          go-version-file: go.mod
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: "22"
-
-      - name: Build Vue frontend
-        shell: bash
-        run: |
-          cd frontend
-          npm ci
-          npm run build
-
-      - name: Install Linux dependencies
-        if: matrix.os_name == 'linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y build-essential libgtk-3-dev libwebkit2gtk-4.1-dev
-
-      # The CalVer tag (vYY.M.BUILD) is already a legal MSI ProductVersion —
-      # YY <= 99 and M <= 12 are well inside the 255/255/65535 field maxima —
-      # so it is used verbatim everywhere, installers included.
-      - name: Extract version
-        shell: bash
-        # VERSION in the environment keeps the tag-derived value out of
-        # the scripts below: ${{ }} would splice it in as shell text.
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-
-      - name: Build
-        env:
-          CGO_ENABLED: "1"
-          GOARCH: ${{ matrix.goarch }}
-          CGO_LDFLAGS: ${{ matrix.cgo_ldflags }}
-        shell: bash
-        run: go build -tags ${{ matrix.build_tags }} -trimpath -ldflags "-s -w -X main.Version=${VERSION}" -o rela-desktop${{ matrix.ext }} ./cmd/rela-desktop
-
-      # --- macOS: Create .app bundle and DMG ---
-
-      - name: Create macOS app bundle
-        if: matrix.os_name == 'darwin'
-        run: |
-          APP_DIR="Rela Desktop.app/Contents"
-          mkdir -p "$APP_DIR/MacOS" "$APP_DIR/Resources"
-          cp rela-desktop "$APP_DIR/MacOS/"
-          cp build/package/macos/rela-desktop.icns "$APP_DIR/Resources/"
-          sed "s/VERSION_PLACEHOLDER/${VERSION}/g" \
-            build/package/macos/Info.plist > "$APP_DIR/Info.plist"
-
-      - name: Ad-hoc sign macOS app
-        if: matrix.os_name == 'darwin'
-        run: |
-          codesign --force --deep -s - "Rela Desktop.app"
-          codesign --verify "Rela Desktop.app"
-
-      # hdiutil sizes an image from -srcfolder too tightly: a staging folder
-      # of about 70 MB failed with "No space left on device" (BUG-1YDTHIY).
-      # -size adds 20% plus 20 MB of headroom; the free space compresses away.
-      - name: Create DMG
-        if: matrix.os_name == 'darwin'
-        run: |
-          mkdir dmg_staging
-          cp -r "Rela Desktop.app" dmg_staging/
-          ln -s /Applications dmg_staging/Applications
-          STAGING_KB=$(du -sk dmg_staging | cut -f1)
-          hdiutil create \
-            -volname "Rela Desktop" \
-            -srcfolder dmg_staging \
-            -size "$((STAGING_KB * 12 / 10 + 20480))k" \
-            -ov -format UDZO \
-            "rela-desktop_${VERSION}_darwin_${{ matrix.arch }}.dmg"
-
-      # --- Windows: Create MSI installer ---
-
-      - name: Install WiX Toolset
-        if: matrix.os_name == 'windows'
-        run: dotnet tool install --global wix --version 6.0.1
-
-      - name: Copy icon for MSI
-        if: matrix.os_name == 'windows'
-        shell: pwsh
-        run: Copy-Item build/package/windows/rela-desktop.ico -Destination .
-
-      - name: Create MSI
-        if: matrix.os_name == 'windows'
-        shell: pwsh
-        run: |
-          wix build build/package/windows/rela-desktop.wxs `
-            -d "Version=${env:VERSION}" `
-            -d "SourceDir=." `
-            -arch x64 `
-            -o "rela-desktop_${env:VERSION}_windows_${{ matrix.arch }}.msi"
-
-      # --- Linux: Create .deb and .rpm packages ---
-
-      - name: Install nFPM
-        if: matrix.os_name == 'linux'
-        run: go install github.com/goreleaser/nfpm/v2/cmd/nfpm@latest
-
-      - name: Create .deb package
-        if: matrix.os_name == 'linux'
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          nfpm package -p deb -f build/package/linux/nfpm.yaml \
-            -t "rela-desktop_${VERSION}_linux_${ARCH}.deb"
-
-      - name: Create .rpm package
-        if: matrix.os_name == 'linux'
-        env:
-          ARCH: ${{ matrix.arch }}
-        run: |
-          nfpm package -p rpm -f build/package/linux/nfpm.yaml \
-            -t "rela-desktop_${VERSION}_linux_${ARCH}.rpm"
-
-      # --- Package archives (existing tar.gz/zip) ---
-
-      - name: Package archive (Unix)
-        if: matrix.os_name != 'windows'
-        run: |
-          tar czf "rela-desktop_${VERSION}_${{ matrix.os_name }}_${{ matrix.arch }}.tar.gz" \
-            rela-desktop${{ matrix.ext }}
-
-      - name: Package archive (Windows)
-        if: matrix.os_name == 'windows'
-        shell: pwsh
-        run: |
-          Compress-Archive -Path rela-desktop.exe `
-            -DestinationPath "rela-desktop_${env:VERSION}_windows_amd64.zip"
-
-      # --- Upload all artifacts to release ---
-
-      - name: Upload to release
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        shell: bash
-        run: |
-          gh release upload "$GITHUB_REF_NAME" \
-            "rela-desktop_${VERSION}_${{ matrix.os_name }}_${{ matrix.arch }}".* \
-            --clobber
-
-  # Update Homebrew cask after all desktop builds complete.
-  # Requires a HOMEBREW_TAP_TOKEN secret with push access to Sourcehaven-BV/homebrew-tap.
-  # To enable: add the secret and remove the `false &&` guard from the if condition.
-  homebrew:
-    name: Update Homebrew Cask
-    runs-on: macos-latest
-    needs: desktop
-    # Disabled until HOMEBREW_TAP_TOKEN is configured. Also skips pre-releases.
-    if: ${{ false && !contains(github.ref_name, '-') }}
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Extract version
-        # VERSION in the environment keeps the tag-derived value out of
-        # the scripts below: ${{ }} would splice it in as shell text.
-        run: echo "VERSION=${GITHUB_REF_NAME#v}" >> "$GITHUB_ENV"
-
-      - name: Download DMGs
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh release download "$GITHUB_REF_NAME" \
-            --pattern 'rela-desktop_*_darwin_*.dmg' \
-            --dir .
-
-      - name: Generate cask formula
-        run: |
-          ARM_SHA=$(shasum -a 256 "rela-desktop_${VERSION}_darwin_arm64.dmg" | cut -d' ' -f1)
-          AMD_SHA=$(shasum -a 256 "rela-desktop_${VERSION}_darwin_amd64.dmg" | cut -d' ' -f1)
-
-          sed -e "s/VERSION_PLACEHOLDER/$VERSION/g" \
-              -e "s/ARM64_SHA_PLACEHOLDER/$ARM_SHA/g" \
-              -e "s/AMD64_SHA_PLACEHOLDER/$AMD_SHA/g" \
-              build/package/homebrew/rela-desktop.rb.tmpl > rela-desktop.rb
-
-          echo "Generated cask:"
-          cat rela-desktop.rb
-
-      - name: Push to Homebrew tap
-        env:
-          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
-        run: |
-          git clone "https://x-access-token:${HOMEBREW_TAP_TOKEN}@github.com/Sourcehaven-BV/homebrew-tap.git" tap
-          mkdir -p tap/Casks
-          cp rela-desktop.rb tap/Casks/rela-desktop.rb
-          cd tap
-          git config user.name "github-actions[bot]"
-          git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add Casks/rela-desktop.rb
-          git diff --cached --quiet || git commit -m "Update rela-desktop cask to ${VERSION}"
-          git push

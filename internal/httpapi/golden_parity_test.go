@@ -460,7 +460,6 @@ var goldenWrites = []goldenEndpoint{
 		body: `{"path":"entities/ticket/TKT-4.md","property_choices":{"secret":"theirs"}}`},
 }
 
-
 // goldenCalDAVTodo returns the to-do a CalDAV client writes back for a
 // ticket it was served.
 func goldenCalDAVTodo(id, summary string) string {

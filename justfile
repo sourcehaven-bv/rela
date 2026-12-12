@@ -270,10 +270,10 @@ coverage-html: test-coverage
     @echo "Coverage report generated: coverage.html"
 
 # Reachability floor: every line executed at least once by ANY test (unit +
-# cross-package + postgres-tagged + e2e), or explicitly dismissed with a reasoned
+# cross-package + postgres-tagged), or explicitly dismissed with a reasoned
 # // coverage-ignore. This is a FLOOR, not a quality gate — see scripts/reachability.sh.
 # Report-only for now (no threshold): establishes the honest baseline. Set
-# RUN_E2E=1 / RELA_TEST_DATABASE_URL to include those legs.
+# RELA_TEST_DATABASE_URL to include the postgres leg.
 reachability:
     ./scripts/reachability.sh
 

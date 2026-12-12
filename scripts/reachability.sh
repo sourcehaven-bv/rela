@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Reachability floor. A line counts as REACHED if it was executed at least once
-# during ANY test — unit, cross-package, build-tagged (postgres), or e2e. The
+# during ANY test — unit, cross-package or build-tagged (postgres). The
 # aim is 100%: every line runs at least once, or is explicitly dismissed with a
 # reasoned `// coverage-ignore: <reason>`.
 #
 # This is a FLOOR, not a quality gate. "Reached" is strictly weaker than
-# "tested" — a line an e2e flow merely walks past counts as reached. Its value
+# "tested" — a line a test merely walks past counts as reached. Its value
 # is catching code that has NEVER run under any test (dead branches, an
 # unreachable-in-practice path, a stray `1/0`) — unobserved until production.
 # Test quality is a separate axis built ON TOP of this floor.
@@ -47,25 +47,24 @@ WORK="$(mktemp -d)"
 trap 'rm -rf "$WORK"' EXIT
 XPKG_DIR="$WORK/xpkg"
 PG_DIR="$WORK/pg"
-E2E_DIR="$WORK/e2e"
 MERGED="$WORK/merged"
-mkdir -p "$XPKG_DIR" "$PG_DIR" "$E2E_DIR" "$MERGED"
+mkdir -p "$XPKG_DIR" "$PG_DIR" "$MERGED"
 
 # All buildable packages (matches the justfile go_packages filter).
 # NOTE: pass ./... directly to -coverpkg — a comma-joined list can inject
 # newlines that break the flag.
 
-echo "==> [1/4] unit + cross-package coverage (-coverpkg=./...)"
+echo "==> [1/3] unit + cross-package coverage (-coverpkg=./...)"
 # -covermode=set: reachability is a boolean "did this line run" question; `set`
 # answers exactly that, is cheaper than atomic, and ALL legs must share one mode
 # for covdata merge to accept them.
 go test -cover -covermode=set -coverpkg=./... \
-  $(go list ./... | grep -v /frontend/node_modules/) \
+  ./... \
   -args -test.gocoverdir="$XPKG_DIR" >/dev/null 2>&1 || {
     echo "    (some unit tests failed; coverage still collected from those that ran)" >&2
   }
 
-echo "==> [2/4] postgres-tagged coverage"
+echo "==> [2/3] postgres-tagged coverage"
 if [ -n "${RELA_TEST_DATABASE_URL:-}" ]; then
   go test -tags postgres -cover -covermode=set -coverpkg=./... \
     ./internal/store/pgstore/... \
@@ -74,19 +73,10 @@ else
   echo "    skipped: RELA_TEST_DATABASE_URL not set (pgstore reads low without it)"
 fi
 
-echo "==> [3/4] e2e coverage (Playwright drives the instrumented rela-deck)"
-if [ "${RUN_E2E:-0}" = "1" ] && [ -d e2e ]; then
-  mkdir -p bin
-  go build -cover -covermode=set -o bin/rela-deck ./cmd/rela-deck
-  ( cd e2e && RELA_E2E_COVERDIR="$E2E_DIR" npx playwright test ) || true
-else
-  echo "    skipped: set RUN_E2E=1 to include e2e (slow; needs Playwright browsers)"
-fi
-
-echo "==> [4/4] merge all sources and report reachability"
+echo "==> [3/3] merge all sources and report reachability"
 # Merge every non-empty covdata dir. covdata unions counters: reached by ANY.
 MERGE_INPUTS=""
-for d in "$XPKG_DIR" "$PG_DIR" "$E2E_DIR"; do
+for d in "$XPKG_DIR" "$PG_DIR"; do
   if ls "$d"/covmeta.* >/dev/null 2>&1; then
     MERGE_INPUTS="${MERGE_INPUTS:+$MERGE_INPUTS,}$d"
   fi

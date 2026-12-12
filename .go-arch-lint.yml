@@ -75,8 +75,8 @@ components:
   docssite:         { in: internal/docssite }
   dataentrywire:    { in: internal/dataentrywire }
   mcpwire:          { in: internal/mcpwire }
-  # desktop.yaml: native notifications and the Dock badge. Wails-free; the
-  # desktop shell delivers what it reports.
+  # desktop.yaml: native notifications and the Dock badge. A desktop shell
+  # delivers what it reports.
   desktopnotify:    { in: internal/desktopnotify }
 
   # Server protocols
@@ -468,13 +468,11 @@ vendors:
       - github.com/mitchellh/go-wordwrap
   gogit:       { in: github.com/go-git/go-git/** }
   gopherlua:   { in: [github.com/yuin/gopher-lua, github.com/yuin/gopher-lua/**] }
-  chromedp:    { in: [github.com/chromedp/chromedp, github.com/chromedp/chromedp/**, github.com/chromedp/cdproto, github.com/chromedp/cdproto/**] }
   runewidth:   { in: github.com/mattn/go-runewidth }
   rrulego:     { in: github.com/teambition/rrule-go }
   mcpgo:
     in:
       - github.com/modelcontextprotocol/go-sdk/**
-  wails:       { in: github.com/wailsapp/wails/** }
   keyring:     { in: github.com/zalando/go-keyring }
   tablewriter:
     in:

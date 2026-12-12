@@ -8,13 +8,11 @@ on:
       - "docs/**"
       - "site/**"
       - ".github/workflows/pages.yml"
-      - "frontend/package-lock.json"
   pull_request:
     paths:
       - "docs/**"
       - "site/**"
       - ".github/workflows/pages.yml"
-      - "frontend/package-lock.json"
   # release.yml publishes with GITHUB_TOKEN, which fires no release event,
   # so rebuild the changelog when that workflow succeeds.
   workflow_run:
@@ -41,7 +39,6 @@ jobs:
           cache: pip
           cache-dependency-path: site/requirements.txt
       - run: pip install -r site/requirements.txt
-      - run: site/check-vendored.sh
       - name: Fetch releases for the changelog
         env:
           GH_TOKEN: ${{ github.token }}

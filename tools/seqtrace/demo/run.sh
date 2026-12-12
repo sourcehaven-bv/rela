@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Trace a networked rela deployment and draw its sequence diagrams.
 #
-# Mimics a production deploy: rela-deck on the postgres build, a tenant
+# Mimics a production deploy: rela-server on the postgres build, a tenant
 # pinned to its own schema, identity from a reverse-proxy header, and the
 # perf project's acl.yaml (graph-resolved roles, field redaction, worlds).
 # A fixed set of requests is sent as three users; each becomes one diagram.
@@ -106,18 +106,12 @@ else
         --exclude '/.git' --exclude '/.ignored' --exclude '/build' --exclude 'node_modules' \
         "$REPO/" "$SRC/"
 fi
-# The server refuses to start without the embedded SPA. The diagrams are about
-# the API, so a stub replaces a frontend build when the checkout has none.
-if [[ ! -f "$SRC/internal/dataentry/static/v2/index.html" ]]; then
-    mkdir -p "$SRC/internal/dataentry/static/v2"
-    echo '<!doctype html><title>rela (seqtrace stub)</title>' >"$SRC/internal/dataentry/static/v2/index.html"
-fi
 
 step "Building the instrumented server (postgres build)"
 cd "$SRC"
 go run ./tools/seqtrace/cmd/seqtrace overlay -out "$WORK/overlay" -tags postgres ./internal/... ./cmd/...
 go build -tags postgres -o "$WORK/rela" ./cmd/rela
-go build -tags postgres -overlay "$WORK/overlay/overlay.json" -o "$WORK/rela-deck" ./cmd/rela-deck
+go build -tags postgres -overlay "$WORK/overlay/overlay.json" -o "$WORK/rela-server" ./cmd/rela-server
 
 step "Starting a throwaway postgres ($PG_MODE) on port $PG_PORT"
 stop_pg
@@ -288,7 +282,7 @@ rm -f "$WORK/trace.jsonl" "$WORK/names.txt"
 RELA_DATABASE_URL="$DSN" \
     SEQTRACE_OUT="$WORK/trace.jsonl" \
     SEQTRACE_ROOT='internal/httpapi\.requestStats\.' \
-    "$WORK/rela-deck" -project "$WORK/project" -port "$HTTP_PORT" \
+    "$WORK/rela-server" -project "$WORK/project" -port "$HTTP_PORT" \
     -principal-header X-Forwarded-User >"$WORK/server.log" 2>&1 &
 SERVER_PID=$!
 # Wait for the log line rather than polling an endpoint, so no request other

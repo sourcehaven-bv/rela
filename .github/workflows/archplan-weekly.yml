@@ -54,28 +54,16 @@ jobs:
           go-version-file: go.mod
           cache: true
 
-      # bubblewrap for the command sandbox; the Wails headers because the Go
-      # exporter type-checks cmd/rela-desktop.
-      - name: Install bubblewrap and Wails dependencies
+      # bubblewrap for the command sandbox.
+      - name: Install bubblewrap
         run: |
           sudo apt-get update
-          sudo apt-get install -y bubblewrap libgtk-4-dev libwebkitgtk-6.0-dev
+          sudo apt-get install -y bubblewrap
 
       # Without a working sandbox the command route fails closed and the
       # trace changes shape quietly; fail here instead.
       - name: Verify the sandbox works on this runner
         run: bwrap --unshare-all --ro-bind / / /bin/true
-
-      - name: Set up Node.js
-        uses: actions/setup-node@v7
-        with:
-          node-version: '22'
-          cache: 'npm'
-          cache-dependency-path: frontend/package-lock.json
-
-      - name: Install frontend dependencies
-        working-directory: frontend
-        run: npm ci
 
       - name: Set up just
         uses: extractions/setup-just@53165ef7e734c5c07cb06b3c8e7b647c5aa16db3 # v4.0.0

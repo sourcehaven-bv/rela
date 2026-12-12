@@ -47,60 +47,26 @@ updates:
       prefix: "ci"
 
   - package-ecosystem: npm
-    directory: /frontend
+    directory: /clients/rela-client
     schedule:
       interval: daily
     cooldown:
       default-days: 7
       semver-major-days: 14
-    # vue-router@5+ on npm is a separate package (the vue-router unplugin
-    # tool, by the same maintainers); the actual router for Vue 3 stays
-    # on the 4.x line. Pin to 4.x to keep Dependabot from re-proposing
-    # what looks like a major bump but is in fact a different package.
+    # TypeScript 7.0 ships no JS compiler API, which openapi-typescript
+    # loads to generate types. Revisit when TS 7.1 ships the new API.
     ignore:
-      - dependency-name: "vue-router"
-        update-types: ["version-update:semver-major"]
-      # TypeScript 7.0 ships no JS compiler API, so typescript-eslint caps
-      # its peer range at <6.1.0 and hard-errors at runtime on TS 7 ("does
-      # not support TS 7.0"). No typescript-eslint 8.x release can lift this;
-      # Microsoft expects the new API in TS 7.1. Revisit then — dropping this
-      # ignore is the whole change. See typescript-eslint#10940.
       - dependency-name: "typescript"
         update-types: ["version-update:semver-major"]
     # Groups bundle minor+patch only. Majors fall out as individual PRs
     # so a single breaking upgrade can't block the safe ones in its group.
     # Every PR, major or not, merges on green CI.
     groups:
-      vue-ecosystem:
-        patterns:
-          - "vue"
-          - "vue-*"
-          - "@vue/*"
-          - "@vitejs/*"
-          - "pinia"
-          - "@pinia/*"
-        update-types:
-          - "minor"
-          - "patch"
       build-tooling:
         patterns:
-          - "vite"
-          - "vite-*"
           - "typescript"
-          - "typescript-*"
-          - "tsx"
-          - "vue-tsc"
-        update-types:
-          - "minor"
-          - "patch"
-      lint-and-format:
-        patterns:
-          - "eslint"
-          - "eslint-*"
-          - "@eslint/*"
-          - "prettier"
-          - "prettier-*"
-          - "jscpd"
+          - "openapi-typescript"
+          - "@types/*"
         update-types:
           - "minor"
           - "patch"
@@ -108,36 +74,8 @@ updates:
         patterns:
           - "vitest"
           - "@vitest/*"
-          - "@testing-library/*"
-          - "happy-dom"
-          - "fast-check"
-          - "@playwright/*"
         update-types:
           - "minor"
           - "patch"
     commit-message:
-      prefix: "deps(frontend)"
-
-  - package-ecosystem: npm
-    directory: /e2e
-    schedule:
-      interval: daily
-    cooldown:
-      default-days: 7
-      semver-major-days: 14
-    # Same TS 7 block as /frontend above: typescript-eslint refuses to load
-    # against TS 7.0, and e2e's lint config depends on it for the Page Object
-    # Pattern rules. Revisit when TS 7.1 ships the new compiler API.
-    ignore:
-      - dependency-name: "typescript"
-        update-types: ["version-update:semver-major"]
-    groups:
-      playwright:
-        patterns:
-          - "@playwright/*"
-          - "playwright"
-        update-types:
-          - "minor"
-          - "patch"
-    commit-message:
-      prefix: "deps(e2e)"
+      prefix: "deps(rela-client)"

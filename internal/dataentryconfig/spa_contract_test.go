@@ -1,6 +1,7 @@
 package dataentryconfig
 
 import (
+	"bytes"
 	"encoding/json"
 	"maps"
 	"os"
@@ -37,15 +38,15 @@ func TestSPAContractFixture(t *testing.T) {
 	raw = append(raw, '\n')
 	path := filepath.Join("testdata", "spa_contract.json")
 	if os.Getenv("UPDATE_GOLDENS") == "1" {
-		if err := os.WriteFile(path, raw, 0o600); err != nil {
-			t.Fatal(err)
+		if werr := os.WriteFile(path, raw, 0o600); werr != nil {
+			t.Fatal(werr)
 		}
 	}
 	got, err := os.ReadFile(path)
 	if err != nil {
 		t.Fatalf("read %s: %v; regenerate with UPDATE_GOLDENS=1", path, err)
 	}
-	if string(got) != string(raw) {
+	if !bytes.Equal(got, raw) {
 		t.Errorf("%s is stale; regenerate with UPDATE_GOLDENS=1 and update rela-deck's SPA to match", path)
 	}
 }

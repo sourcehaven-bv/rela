@@ -35,7 +35,7 @@ echo ""
 staged() {
     git -c core.quotePath=false diff --cached --name-only --no-renames --diff-filter=ACMRD -- "$@"
 }
-STAGED_GO=$(staged '*.go' | grep -vE '^frontend/node_modules/|(^|/)testdata/' || true)
+STAGED_GO=$(staged '*.go' | grep -vE '(^|/)testdata/' || true)
 STAGED_MOD=$(staged go.mod go.sum || true)
 STAGED_LINTCFG=$(staged .golangci.yml || true)
 
