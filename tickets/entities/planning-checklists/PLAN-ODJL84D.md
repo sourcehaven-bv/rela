@@ -16,10 +16,12 @@ status: done
 - [x] Acceptance criteria documented with specific test scenarios
 
 **Scope:** In: `notice:` on an entity type in schema.yaml (load check,
-`/_schema`, MCP `schema` tool, `rela schema` CLI); `header:` on a page in
+`/_schema`, MCP `schema` tool and write results, `rela schema` CLI, editable
+through the Configure API like `description`); `header:` on a page in
 data-entry.yaml (`/_config` pages and the sidebar payload); docs. Out: rendering
 in the clients (rela-deck, rela-sail: separate repos and tickets); `when:`
-conditions; a `deprecated:` flag; Configure editing of the key.
+conditions; a `deprecated:` flag; a Configure UI field for the key (client
+repos).
 
 **Acceptance Criteria:**
 1. Schema load accepts a notice up to 500 characters and refuses a longer one, a line break, a control or bidi character (TestParse_EntityNotice).
@@ -72,7 +74,7 @@ internal/dataentryconfig/page.go, docs-project guides, tests.
 - [x] Error handling doesn't leak sensitive information
 
 **Input Sources & Validation:**
-- Type notice: operator-authored schema.yaml. Checked at load: length cap 500 and `texthazard.Find` (refuses control, format/bidi, zero-width, line breaks), so it cannot hide or reorder text. Plain text: clients render it as text, never HTML.
+- Type notice: operator-authored schema.yaml, or a Configure API edit (`entities.*.notice` is editable). A Configure draft goes through `metamodel.Parse` in `configureHost.Validate` (pkg/relaserver/configure.go), so the same checks apply (TestConfigure_NoticeChecked). Checked at load: length cap 500 and `texthazard.Find` (refuses control, format/bidi, zero-width, line breaks), so it cannot hide or reorder text. Plain text: clients render it as text, never HTML.
 - Page header: operator-authored data-entry.yaml markdown, the same trust as list `header:`; clients sanitize markdown on render.
 
 **Security-Sensitive Operations:** None. Both values are configuration, which is
