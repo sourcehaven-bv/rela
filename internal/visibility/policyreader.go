@@ -42,9 +42,9 @@ func (r *PolicyReader) ResolveIDs(ctx context.Context, w World, ids []string) ma
 	return r.res.ResolveIDs(ctx, w, ids)
 }
 
-// Filter implements [Reader]: batched row-gate per type (one
-// ReadableFacesMany per distinct type, RR-FRK1 shape), fail-closed
-// type-drop on gate error, then redaction of every survivor. A row survives
+// Filter implements [Reader]: one row-gate call for every
+// type (RR-FRK1 shape), fail-closed drop of the types a gate error left
+// unanswered, then redaction of every survivor. A row survives
 // only when its own face passes the verdict. Order is
 // preserved and a fresh slice returned; nil for empty input.
 func (r *PolicyReader) Filter(ctx context.Context, candidates []*entity.Entity) []*entity.Entity {
@@ -76,7 +76,7 @@ func (r *PolicyReader) Filter(ctx context.Context, candidates []*entity.Entity) 
 // FilterHeaders implements [HeaderFilterer]: the [PolicyReader.Filter] contract applied
 // to content-free headers.
 //
-// Identical gating — one ReadableFacesMany per distinct type, order preserved,
+// Identical gating — one row-gate call for every type, order preserved,
 // fresh slice, fail-closed on gate error — because it is the SAME policy on
 // the same (id, type) pairs. The row gate never consults an entity's body,
 // so dropping the body cannot change a verdict.
@@ -154,23 +154,23 @@ func (r *PolicyReader) FilterRelationsStrict(
 	return out, nil
 }
 
-// permittedFaces runs one ReadableFacesMany per distinct type and returns,
-// per id, the faces whose row passes the verdict. An id absent from the
-// result reads no face. A gate error drops that whole type fail-closed — a
-// read-ACL failure must never widen visibility — and is logged loud so
-// operators see the cause rather than silently thinner results.
+// permittedFaces asks the row gate once for every type ([RowVerdictsByType])
+// and returns, per id, the faces whose row passes the verdict. An id absent
+// from the result reads no face. A type the gate left unanswered is dropped
+// fail-closed — a read-ACL failure must never widen visibility — and the
+// error is logged loud so operators see the cause rather than silently
+// thinner results. The types that were answered are kept.
 func (r *PolicyReader) permittedFaces(ctx context.Context, byType map[string][]string) map[string]acl.FaceVerdict {
+	verdicts, err := RowVerdictsByType(ctx, r.gate, byType)
+	if err != nil {
+		slog.Warn("visibility: row gate failed; dropping unanswered types fail-closed",
+			"unanswered", Unanswered(byType, verdicts), "err", err)
+	}
 	allowed := make(map[string]acl.FaceVerdict)
-	for typeName, ids := range byType {
-		verdicts, err := r.gate.ReadableFacesMany(ctx, typeName, ids)
-		if err != nil {
-			slog.Warn("visibility: ReadableFacesMany failed; dropping type fail-closed",
-				"type", typeName, "candidates", len(ids), "err", err)
-			continue
-		}
-		for _, id := range ids {
-			if v := verdicts.For(id); !v.None() {
-				allowed[id] = v
+	for typeName, v := range verdicts {
+		for _, id := range byType[typeName] {
+			if fv := v.For(id); !fv.None() {
+				allowed[id] = fv
 			}
 		}
 	}

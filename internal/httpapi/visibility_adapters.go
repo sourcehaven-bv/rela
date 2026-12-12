@@ -30,6 +30,20 @@ func (ctxRowGate) ReadableFacesMany(
 	return readGateFromContext(ctx).ReadableFacesMany(ctx, entityType, ids)
 }
 
+// ReadableFacesByType implements [visibility.BatchRowGate] over the
+// ctx-resolved gate: one store call under an ACL policy, through
+// [visibility.RowVerdictsByType].
+func (ctxRowGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return visibility.RowVerdictsByType(ctx, readGateFromContext(ctx), idsByType)
+}
+
+var (
+	_ visibility.BatchRowGate = ctxRowGate{}
+	_ visibility.BatchRowGate = aclReadGate{}
+)
+
 // PermittedFaces implements [visibility.FaceGate], from the same ctx-resolved
 // gate the two row methods use.
 //

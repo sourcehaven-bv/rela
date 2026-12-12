@@ -1,8 +1,8 @@
 request: POST /api/v1/_piles
 identity: header outsider@example.test
 status: 404
-reads: GraphQueryHeaders=1 ListEntityHeaders=1 ListRelations=1 MatchingFaces=1
-breadth: ListEntityHeaders=2/1 ListRelations=0/1 MatchingFaces=2/1
+reads: GraphQueryHeaders=1 ListEntityHeaders=1 ListRelations=1 MatchingFacesBatch=1
+breadth: ListEntityHeaders=2/1 ListRelations=0/1 MatchingFacesBatch=2/1
 bodies: GraphQuery=0/1 ListEntityHeaders=0/1
 versions: 
 body:

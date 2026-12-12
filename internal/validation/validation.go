@@ -116,6 +116,24 @@ type Service struct {
 	// (TKT-205V2N). Nil until WithTraversals supplies one; a rule using
 	// related() then reports a LoadError rather than evaluating.
 	traversals TraversalBinder
+
+	// rows picks the row a `per: entity` rule judges for each entity. Nil
+	// until WithEntityRows supplies one; such a rule then reports a
+	// LoadError rather than falling back to a per-face run.
+	rows EntityRowPicker
+}
+
+// EntityRowPicker keeps one row per entity of rows: the face the default
+// world serves, or the entity's first declared face when that world excludes
+// it (store.EntityRows). rows are the candidates of one rule, whole families
+// of the rows the caller could read. The wiring site supplies it because
+// only it holds the compiled worlds (BUG-8KDJRFP).
+type EntityRowPicker func(rows []*entity.Entity) []*entity.Entity
+
+// WithEntityRows wires the picker `per: entity` rules judge through.
+func (s *Service) WithEntityRows(p EntityRowPicker) *Service {
+	s.rows = p
+	return s
 }
 
 // TraversalBinder answers the `related(...)` traversals of condition
@@ -236,15 +254,17 @@ func (s *Service) checkTraversals(entityType string, prog *predicate.Program) er
 // loud: answered per entity, an error in `when_condition:` would silently
 // skip the rule for that entity.
 //
-// A candidate on a named face is left out and reported: the store answers
-// traversals from the default face's edges, so its answer would describe
-// another row. The returned map has no entry for a type without traversals.
+// A row on a named face is answered by its id like any other. A condition
+// follows identity-scoped relations only, whose edges belong to the whole
+// entity, so every face of an id has the same answer (BUG-8KDJRFP). The
+// returned map has no entry for a type without traversals.
 func (s *Service) ruleTraversals(
 	ctx context.Context, rule metamodel.ValidationRule, candidates []*entity.Entity,
 ) (map[string]func(string) predicate.TraversalFunc, []LoadError) {
 	progsByType := map[string][]*predicate.Program{}
 	idsByType := map[string][]string{}
-	faced := map[string][]*entity.Entity{}
+	type typedID struct{ typ, id string }
+	asked := map[typedID]bool{}
 	var errs []LoadError
 	for _, e := range candidates {
 		progs, seen := progsByType[e.Type]
@@ -263,19 +283,10 @@ func (s *Service) ruleTraversals(
 		if len(progs) == 0 {
 			continue
 		}
-		if e.Face != "" {
-			faced[e.Type] = append(faced[e.Type], e)
-			continue
+		if k := (typedID{e.Type, e.ID}); !asked[k] {
+			asked[k] = true
+			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
 		}
-		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
-	}
-	// One error per type, not per row: a type with many faces would
-	// otherwise bury every other finding.
-	for _, typ := range slices.Sorted(maps.Keys(faced)) {
-		first := faced[typ][0]
-		errs = append(errs, LoadError{RuleName: rule.Name, Message: fmt.Sprintf(
-			"%s(...) cannot be answered on a named face: %d %q row(s) not checked, such as %s on face %q",
-			predicate.FuncRelated, len(faced[typ]), typ, first.ID, first.Face)})
 	}
 	out := map[string]func(string) predicate.TraversalFunc{}
 	for typ, progs := range progsByType {
@@ -439,6 +450,13 @@ func (s *Service) CheckRule(
 	}
 
 	candidates := s.filterCandidates(entities, scope, rule, whenFilters)
+	if rule.IsPerEntity() {
+		if s.rows == nil {
+			return Result{LoadErrors: []LoadError{{RuleName: rule.Name,
+				Message: "per: entity: this surface cannot pick the row the default world serves"}}}
+		}
+		candidates = s.rows(candidates)
+	}
 
 	// If the rule uses Lua, build a single runtime and reuse it across
 	// every entity. luaCtx is nil when the rule has no Lua at all.
@@ -487,9 +505,6 @@ func (s *Service) CheckRule(
 	for _, e := range candidates {
 		var traversal predicate.TraversalFunc
 		if bound, ok := traversals[e.Type]; ok {
-			if e.Face != "" {
-				continue // reported by ruleTraversals
-			}
 			traversal = bound(e.ID)
 		}
 		entityResult := s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)

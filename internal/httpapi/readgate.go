@@ -97,6 +97,13 @@ func (g aclReadGate) ReadableFacesMany(
 	return g.req.ReadableFacesMany(ctx, entityType, ids)
 }
 
+// ReadableFacesByType implements [visibility.BatchRowGate].
+func (g aclReadGate) ReadableFacesByType(
+	ctx context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return acl.ReadableFacesByType(ctx, g.req, idsByType)
+}
+
 func (g aclReadGate) ReadQuery(ctx context.Context, entityType string) acl.ReadQueryResult {
 	return g.req.ReadQuery(ctx, entityType)
 }

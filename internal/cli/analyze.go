@@ -728,16 +728,14 @@ func writeRuleViolations(rule metamodel.ValidationRule, vs []analysis.Validation
 }
 
 // formatValidationViolationLine renders one violation as the indented
-// line under its rule heading.
+// line under its rule heading: `id: title`, or `id@face: title` for a row of
+// a faced type (BUG-8KDJRFP).
 //
-// A Lua rule's per-entity Message is what makes the finding actionable —
-// it says which of the rule's several possible defects this entity has —
-// so it is appended after the title. Rules that return no message (every
-// non-Lua rule) keep the bare "id: title" form: the rule description
-// above is then the whole finding and a trailing separator would suggest
-// text that isn't there.
+// A Lua rule's per-entity Message says which of the rule's defects this
+// entity has, so it is appended after the title. A rule with no message
+// keeps the bare form: its description above is the whole finding.
 func formatValidationViolationLine(v analysis.ValidationViolation) string {
-	line := fmt.Sprintf("  %s: %s", v.EntityID, v.EntityTitle)
+	line := fmt.Sprintf("  %s: %s", entity.FormatStateRef(v.EntityID, entity.Face(v.Face)), v.EntityTitle)
 	if v.Message != "" {
 		line += " — " + v.Message
 	}

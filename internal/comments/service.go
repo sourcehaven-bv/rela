@@ -42,6 +42,10 @@ type Clock func() time.Time
 type Service struct {
 	store Store
 	now   Clock
+	// added is told about every comment Add stored.
+	//
+	// Nil: accepted; nobody is told.
+	added AddedHook
 	// changed is woken with an entity's [Topic] after a write to its
 	// comments succeeds; see [Service.Subscribe].
 	changed wakeup.Hub
@@ -65,19 +69,41 @@ func (s *Service) wakeOnSuccess(err error, ids ...string) {
 	}
 }
 
+// AddedHook is told after [Service.Add] stored a comment. It gets the
+// target only, never the comment: what it does with the event must not
+// depend on the body. It runs on the caller's ctx, after the write, and
+// cannot fail the add.
+type AddedHook interface {
+	CommentAdded(ctx context.Context, target Target)
+}
+
+// Option configures a [Service] built by [NewService].
+type Option func(*Service)
+
+// WithAddedHook tells h about every comment the Service adds.
+//
+// Nil: accepted; nobody is told.
+func WithAddedHook(h AddedHook) Option {
+	return func(s *Service) { s.added = h }
+}
+
 // NewService returns a Service over st.
 //
 // Nil: st is required and rejected when nil — a Service with no store would
 // silently discard every comment, and the failure would surface far from its
 // cause. clock may be nil, in which case time.Now is used.
-func NewService(st Store, clock Clock) (*Service, error) {
+func NewService(st Store, clock Clock, opts ...Option) (*Service, error) {
 	if st == nil {
 		return nil, errors.New("comments: NewService requires a Store")
 	}
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Service{store: st, now: clock}, nil
+	s := &Service{store: st, now: clock}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s, nil
 }
 
 // AddRequest is the caller-supplied part of a new comment.
@@ -131,6 +157,9 @@ func (s *Service) Add(ctx context.Context, target Target, req AddRequest) (_ Com
 	}
 	if err := s.store.Add(ctx, target, c); err != nil {
 		return Comment{}, err
+	}
+	if s.added != nil {
+		s.added.CommentAdded(ctx, target)
 	}
 	return c, nil
 }

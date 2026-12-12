@@ -1137,13 +1137,14 @@ The keys under `on:` decide which changes fire the rule.
 | `deleted` | Fires once for each face a delete removes. Stands alone, and every output must be a background script. See [Running a script when an entity is deleted](#running-a-script-when-an-entity-is-deleted). | `true` |
 | `relation_created` | Fires when a relation of this type is created, for the relation's source. See [Triggers on a relation](#triggers-on-a-relation). | `implements` |
 | `relation_removed` | Fires when a relation of this type is removed, for the relation's source. Not on an entity delete or rename. | `implements` |
+| `commented` | Fires after a comment is added to an entity of an `entity:` type. Stands alone, and every output must be `notify` or `add_to_pile`. See [Notifying about a comment](#notifying-about-a-comment). | `true` |
 | `faces` | The content states to watch: a name or a list. Without it, the rule watches every state. See [Scoping a trigger to content states](#scoping-a-trigger-to-content-states). | `[published]` |
 | `copy` | The copy definitions to watch: a name or a list. See [Triggers on a copy](#triggers-on-a-copy). | `adopt` |
 | `where` | A list of filter clauses that must all hold. See [Trigger conditions](#trigger-conditions). | `["kind=enhancement"]` |
 | `when` | A predicate expression that must hold. See [Trigger conditions](#trigger-conditions). | `"entity.priority == 'high'"` |
 
 The event keys are `created`, `updated`, `property`, `deleted`,
-`relation_created`, `relation_removed` and `copy`. They are alternatives: a
+`commented`, `relation_created`, `relation_removed` and `copy`. They are alternatives: a
 rule with `created: true` and `updated: true` fires on both. The other keys
 narrow the rule. A rule without an event key never fires.
 
@@ -1497,18 +1498,36 @@ someone completed one of its tasks.
 | ----- | -------- | ------- |
 | `pile` | yes | The key of a declared pile with `read_state: true`. |
 | `reason` | no | One of the pile's `reasons`. Users see its text next to the item. |
-| `to.property` | yes | The property that holds the recipients: a person id, or a list of them. |
-| `to.via` | no | A relation path from the entity to the entity that holds `to.property`: a name or a list. Without it, rela reads the property from the entity itself. |
-| `to.type` | no | Limits the last step of `to.via` to one entity type. Needs `to.via`. |
+| `to` | yes | Who is notified: one recipient spec, or a list of them. The recipients are the union of all specs, each person once. |
+| `about` | no | `target`: on a relation rule, put the relation's target on the pile instead of the entity the rule fires on. See [Telling a person they were linked](#telling-a-person-they-were-linked). |
+
+A recipient spec holds one of these:
+
+| Spec | Recipients |
+| ---- | ---------- |
+| `{ property: watchers }` | The person ids in a property of the entity: one id, or a list. |
+| `{ via: part-of, property: owner }` | The person ids in a property of the entities a relation path reaches. |
+| `{ via: watched-by }` | The entities a relation path reaches. The path must end on person records. |
+| `{ end: source }` | On a relation rule: the relation's source, or with `end: target` its target. |
+
+The pile item of an `end` spec is always the relation's other end:
+`end: source` needs `about: target`, and `end: target` cannot have it. The
+recipient's access to that item is what lets them see the notification, so
+a person is never told about a relation to a record they may not read.
+
+`via` is a relation name or a list of them. `type` limits the last step of
+`via` to one entity type.
 
 A notification goes to another user, so `notify` needs person mapping:
 `user_entity_type` and `principal_property` in `acl.yaml`. Without it, rela
 sends no notification and logs a warning for each one.
 
-- `to.via` is written like a traversal in `related(...)`: relation names,
+- `via` is written like a traversal in `related(...)`: relation names,
   outgoing or by their inverse name. It needs `on.entity:`. rela resolves the
   path for each of those types at load. A path that does not resolve, or that
-  ends on a type without `to.property`, is a load error.
+  ends on a type without `property`, is a load error. A path without
+  `property`, and an `end`, must reach the `user_entity_type` of `acl.yaml`,
+  or the server does not start.
 - The user who made the write is never notified. A notification is about what
   others do.
 - Each item records who made the write and the reason. The pile shows both,
@@ -1516,9 +1535,118 @@ sends no notification and logs a warning for each one.
 - rela finds the recipients in the stored graph, whatever the writing user
   may read. When a recipient opens the pile, each item is checked against
   that recipient's own access.
-- A path reaches at most 1000 entities. rela skips further recipients.
+- A path reaches at most 1000 entities, and one output notifies at most 200
+  people. rela takes the specs in the order written, so put the most
+  important first. It skips further recipients and logs it.
+- A pile keeps one item per entity. Declare the pile with
+  `on_repeat: bump` to move the item back to the top, unread, with the new
+  reason and the new actor when the same entity is notified again.
 - Like `add_to_pile`, the output is best-effort. A failure is logged with the
   rule name and the entity, never the recipient, and the write succeeds.
+
+##### Notifying assignees and watchers
+
+This example tells everyone assigned to a task or watching it about a status
+change. The assignment is stored person to task, so the path walks it by its
+inverse name. The watch relation is stored task to person.
+
+```yaml
+# schema.yaml
+piles:
+  notifications:
+    name: Notifications
+    icon: bell
+    read_state: true
+    on_repeat: bump
+    reasons:
+      status: changed the status
+      assigned: assigned you
+      commented: commented
+relations:
+  responsible-for:
+    from: [person]
+    to: [task]
+    inverse: { id: assignee-of }
+  watched-by:
+    from: [task]
+    to: [person]
+
+# flows.yaml
+triggers:
+  task-status:
+    on: { entity: task, property: status }
+    outputs:
+      - notify:
+          pile: notifications
+          reason: status
+          to: [{ via: assignee-of }, { via: watched-by }]
+```
+
+A [relation toggle](data-entry.md#relation-toggles) gives users a Follow
+button for the watch relation. To make the creator of a task a watcher, add a
+`created` rule with `relate: { type: watched-by, to: "{{current_user.id}}" }`.
+
+Who may add a watcher is decided by the ACL for writing the watch relation,
+as for any relation. A user who may write it can also add someone else.
+
+##### Telling a person they were linked
+
+A relation rule fires for the relation's source. With `end:` the recipient
+is one end of the relation, and with `about: target` the pile item is the
+relation's target. This rule tells a person they were assigned to a task:
+
+```yaml
+triggers:
+  assigned:
+    on: { entity: person, relation_created: responsible-for }
+    outputs:
+      - notify:
+          pile: notifications
+          reason: assigned
+          about: target
+          to: { end: source }
+```
+
+`end` and `about` apply only to a rule whose only event key is
+`relation_created` or `relation_removed`. Assigning yourself notifies
+nobody. When the target type has content states, every stored state of the
+target goes on the pile.
+
+##### Notifying about a comment
+
+A `commented` rule fires after someone adds a comment to an entity, from the
+web app or MCP. The comment's author is the actor, so the author is never
+notified, and the pile item shows who commented. The item is the commented
+entity; the comment text is not stored on the pile.
+
+```yaml
+triggers:
+  commented:
+    on: { entity: task, commented: true }
+    outputs:
+      - notify:
+          pile: notifications
+          reason: commented
+          to: [{ via: assignee-of }, { via: watched-by }]
+```
+
+A comment does not change the graph, so a `commented` rule may only have
+`notify` and `add_to_pile` outputs, needs `entity:`, and takes no other
+event key. `where:`, `when:` and `faces:` work as on other rules. Editing,
+resolving or deleting a comment fires nothing.
+
+A user who may comment on an entity can make its watchers' piles move. A
+pile keeps one item per entity and evicts read items first, so this cannot
+grow a pile past one item per entity.
+
+A recipient sees the item when they may read the entity, even without the
+`comment:read` permission. They learn that someone commented and who, but
+not the text. When that is too much, leave such users out of the recipients.
+
+The rule's `where:` and `when:` read the stored entity, as on every rule. A
+condition on a property that the commenter may not read, together with an
+`add_to_pile` to the commenter's own pile, tells the commenter that
+property's value. Do not combine the two.
 
 #### script
 
@@ -1708,7 +1836,10 @@ of a flow use `{{subject.<property>}}`; a trigger does not.
 ### Triggers on a relation
 
 A `relation_created` or `relation_removed` rule fires for the relation's
-source, the entity the relation goes from. `entity:` and `faces:` scope on
+source, the entity the relation goes from. Name the relation as stored, not
+by its inverse name, and give the source type in `entity:`. A rule on an
+inverse name, or with an `entity:` type that is never the source, is a load
+error. `entity:` and `faces:` scope on
 the source, `{{new.*}}` reads the source, `set` writes to the source, and a
 script gets the source as `entity`. A relation from a content state fires for
 that state. A relation from the entity as a whole fires for each state the
@@ -1822,6 +1953,11 @@ refuses:
   script under `updated`;
 - `deleted` together with another event key, a `check` under it, or an
   output that is not a background script;
+- `commented` together with another event key, without `entity:`, with a
+  `check`, or with an output other than `notify` or `add_to_pile`;
+- a `relation_created` or `relation_removed` that names an inverse name or
+  no declared relation, or whose `entity:` type is never the relation's
+  source;
 - `background: true` without `file:` or with `allow_acl_bypass`; `run_as`,
   `retry` or `capabilities.tokens` without `background: true`; a `run_as`
   that names another `system:` identity; one file run twice in the
@@ -1833,6 +1969,10 @@ refuses:
 - `add_to_pile` without `pile:`, and a `notify` whose pile is not declared,
   lacks `read_state: true` or does not know the `reason`, or whose path does
   not resolve;
+- a `notify` without `to:`, a recipient spec with neither `property`, `via`
+  nor `end`, an `end` with another key, `end` or `about` on a rule that is
+  not a relation rule alone, and an `end` whose pile item would be the
+  recipient's own record;
 - an `unset:` name that is empty, listed twice, also under `properties:`, or
   not a property of every type in `entity:` (of any type, for a rule
   without `entity:`), and one that is required, computed or a state machine;

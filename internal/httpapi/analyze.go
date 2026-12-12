@@ -543,8 +543,32 @@ func (svc analyzeService) analyzeValidations(ctx context.Context, meta *metamode
 // violation order. Each violator is re-loaded through the GATED reader, in
 // batches of [resolveBatch]: a violator the requester may not read is not
 // served and is dropped, and a served one is redacted before its title is
-// built (TKT-3FL2S6). A bare id resolves in the reader's world, as
-// GetAddress did.
+// built (TKT-3FL2S6). A violation on a faced row resolves at the face the
+// rule judged, which need not be the one the reader's world serves
+// (BUG-8KDJRFP); a bare id resolves in the reader's world, as GetAddress did.
+// violationRef is the row a violation names: its address when that names a
+// face, else its id at the face the rule judged. It reports false for an id
+// or face that does not parse.
+func violationRef(v validator.RuleViolation) (entity.Ref, bool) {
+	addr, err := entity.ParseAddress(v.EntityID)
+	if err != nil {
+		return entity.Ref{}, false
+	}
+	if ref, named := addr.Named(); named {
+		return ref, true
+	}
+	ref := entity.Ref{ID: addr.ID()}
+	if v.Face == "" {
+		return ref, true
+	}
+	face, err := entity.ParseFace(v.Face)
+	if err != nil {
+		return entity.Ref{}, false
+	}
+	ref.Face = face
+	return ref, true
+}
+
 func (svc analyzeService) violationIssues(
 	ctx context.Context, meta *metamodel.Metamodel, rule metamodel.ValidationRule,
 	violations []validator.RuleViolation, room int,
@@ -557,13 +581,9 @@ func (svc analyzeService) violationIssues(
 		parsed := make([]bool, len(chunk))
 		batch := make([]entity.Ref, 0, len(chunk))
 		for i, v := range chunk {
-			addr, err := entity.ParseAddress(v.EntityID)
-			if err != nil {
+			ref, ok := violationRef(v)
+			if !ok {
 				continue
-			}
-			ref, named := addr.Named()
-			if !named {
-				ref = entity.Ref{ID: addr.ID()}
 			}
 			refs[i], parsed[i] = ref, true
 			batch = append(batch, ref)
@@ -586,6 +606,7 @@ func (svc analyzeService) violationIssues(
 			out = append(out, AnalysisIssue{
 				EntityID:    rh.Header.ID,
 				EntityType:  rh.Header.Type,
+				Face:        refs[i].Face,
 				Title:       safeHeaderTitle(meta, rh.Header),
 				Message:     rule.Description,
 				RuleMessage: v.Message,

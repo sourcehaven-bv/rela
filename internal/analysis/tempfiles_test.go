@@ -61,7 +61,7 @@ func TestFindOrphanedTempFiles_StaleOnly(t *testing.T) {
 	st := memstore.New()
 	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{}}
 	tr := tracertest.Must(st, store.TrivialScope())
-	svc, err := analysis.New(analysis.Deps{
+	svc, err := analysis.New(analysis.Deps{EntityRows: allRows,
 		Store: st, Meta: meta, Tracer: tr, FS: storage.NewOsFS(), Paths: paths,
 		LuaReadDeps: lua.ReadDeps{
 			VisibleReader: visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope())),

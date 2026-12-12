@@ -250,7 +250,7 @@ func TestViewTraversalIsSourceGated(t *testing.T) {
 			// needle like "h.readableViewIDs(ctx, next)" breaks when someone
 			// renames the local, and the cheapest path to green is then
 			// editing the needle rather than checking the gate.
-			needles: []string{"readableViewIDs(", "ReadableFacesMany", "faceReadable("},
+			needles: []string{"readableViewIDs(", "RowVerdictsByType(", "faceReadable("},
 			why: "the recursive walk expands its frontier without source-gating it, so a " +
 				"hidden intermediary can again act as a stepping-stone to a descendant " +
 				"reachable only through it. Filtering on the way out does NOT close this: " +
@@ -262,7 +262,7 @@ func TestViewTraversalIsSourceGated(t *testing.T) {
 			name:    "collection load",
 			file:    "viewworld.go",
 			anchor:  "func (h *viewsHandler) loadViewEntities(",
-			needles: []string{"readGateFromContext(ctx)", "ReadableFacesMany", "faceReadable("},
+			needles: []string{"readGateFromContext(ctx)", "RowVerdictsByType(", "faceReadable("},
 			why: "traversal-collected entities are loaded off the raw store without a " +
 				"source gate, so a hidden entity can enter a collection (and reach the " +
 				"where: filter). The face half is required for the same reason as above",

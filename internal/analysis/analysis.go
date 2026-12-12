@@ -150,6 +150,10 @@ type Deps struct {
 	LuaCache    *lua.Cache
 	FS          storage.FS
 	Paths       *project.Context
+	// EntityRows picks the row a `per: entity` validation rule judges:
+	// store.EntityRows over the default world and the families scope.
+	// Nil: rejected.
+	EntityRows validation.EntityRowPicker
 }
 
 // Service is the read-only analysis facade.
@@ -168,6 +172,8 @@ func New(d Deps) (*Service, error) {
 		return nil, errors.New("analysis: Meta is required")
 	case d.Tracer == nil:
 		return nil, errors.New("analysis: Tracer is required")
+	case d.EntityRows == nil:
+		return nil, errors.New("analysis: EntityRows is required")
 	}
 	return &Service{deps: d}, nil
 }
@@ -437,7 +443,7 @@ func (s *Service) CheckCardinality(ctx context.Context, opts Options) ([]Cardina
 // Meta on every Check call); the per-call instance avoids cache
 // aliasing if a future caller passes a different LuaCache.
 func (s *Service) newValidationService() *validation.Service {
-	svc := validation.New(s.deps.Meta, s.deps.LuaReadDeps)
+	svc := validation.New(s.deps.Meta, s.deps.LuaReadDeps).WithEntityRows(s.deps.EntityRows)
 	// Relation gates read through the SAME reader the rest of the rule
 	// evaluation uses, so a constraint counts exactly what this caller can
 	// see. internal/validator wires the identical thing; the two entry

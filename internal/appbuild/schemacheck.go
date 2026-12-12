@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+
 	"github.com/Sourcehaven-BV/rela/internal/computed"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -67,18 +69,22 @@ func LoadTriggers(ctx context.Context, r configReader, meta *metamodel.Metamodel
 //
 // Compiling a `related(...)` condition checks it against the schema and
 // queries nothing, so `rela validate`, which opens no store, passes nil.
-func CheckTriggers(ctx context.Context, r configReader, meta *metamodel.Metamodel, st store.Store) error {
+// policy is acl.yaml, or nil; its user_entity_type is the type notify
+// recipients found without a property must have, as at server build.
+func CheckTriggers(
+	ctx context.Context, r configReader, meta *metamodel.Metamodel, st store.Store, policy *acl.Policy,
+) error {
 	data, err := readFlowsFile(ctx, r)
 	if err != nil {
 		return err
 	}
-	return CheckTriggerData(data, meta, st) //nolint:contextcheck // New takes no ctx; git lookup has a timeout
+	return CheckTriggerData(data, meta, st, policy) //nolint:contextcheck // New takes no ctx; git lookup has a timeout
 }
 
 // CheckTriggerData is [CheckTriggers] over flows.yaml content that need not
 // be on disk yet, such as a Configure draft. data is nil when the file is
 // absent.
-func CheckTriggerData(data []byte, meta *metamodel.Metamodel, st store.Store) error {
+func CheckTriggerData(data []byte, meta *metamodel.Metamodel, st store.Store, policy *acl.Policy) error {
 	rules, err := triggers.Parse(data, meta)
 	if err != nil || len(rules) == 0 {
 		return err
@@ -93,7 +99,8 @@ func CheckTriggerData(data []byte, meta *metamodel.Metamodel, st store.Store) er
 	if err != nil { // coverage-ignore: defensive: meta, gate and match are all non-nil here
 		return err
 	}
-	if _, err := triggers.New(meta, rules, triggers.WithTraversals(binder)); err != nil {
+	opts := []triggers.Option{triggers.WithTraversals(binder), triggers.WithPersonType(PersonType(policy))}
+	if _, err := triggers.New(meta, rules, opts...); err != nil {
 		return fmt.Errorf("flows.yaml: triggers: %w", err)
 	}
 	return nil

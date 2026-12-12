@@ -175,3 +175,35 @@ func (w WorldScope) RuleAt(entityType string, p entity.Face) (rule ResolutionRul
 	}
 	return ResolutionFallbackDefault, 0
 }
+
+// EntityRows keeps one row per entity: the prime of world, else the prime of
+// fallback (BUG-8KDJRFP). Input order is kept. canonical maps a stored type
+// name to the name the scopes are keyed on; nil keeps names as stored.
+//
+// Partial families, such as the rows an ACL gate lets through, only narrow
+// the choice to the readable rows: a faced type has no implicit row for the
+// fallback verdict to depend on. An entity neither scope resolves, such as
+// one stored only at an undeclared face, keeps all its rows.
+func EntityRows(world, fallback WorldScope, canonical func(string) string, rows []*entity.Entity) []*entity.Entity {
+	candidates := make([]WorldCandidate, len(rows))
+	for i, e := range rows {
+		typ := e.Type
+		if canonical != nil {
+			typ = canonical(typ)
+		}
+		candidates[i] = WorldCandidate{ID: e.ID, Type: typ, Face: e.Face}
+	}
+	primes := ResolveWorldPrimes(world, candidates)
+	fallbacks := ResolveWorldPrimes(fallback, candidates)
+	out := make([]*entity.Entity, 0, len(rows))
+	for _, e := range rows {
+		prime, ok := primes[e.ID]
+		if !ok {
+			prime, ok = fallbacks[e.ID]
+		}
+		if !ok || prime.Face == e.Face {
+			out = append(out, e)
+		}
+	}
+	return out
+}

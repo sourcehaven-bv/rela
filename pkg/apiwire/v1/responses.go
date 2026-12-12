@@ -970,9 +970,10 @@ type CustomType struct {
 // Config is the JSON representation of the UI config.
 //
 // It mirrors the top-level keys of data-entry.yaml, so a new key raises the
-// pin by one; `sankeys` and `builtins` (TKT-JEAR2UA) are the most recent.
+// pin by one; `builtins` (TKT-JEAR2UA) and `relation_toggles` (TKT-OQQ48UH)
+// are the most recent.
 //
-//plimsoll:max-fields=25
+//plimsoll:max-fields=26
 type Config struct {
 	App AppConfig `json:"app"`
 	// AboutDescription is the deployment description shown by the SPA's global
@@ -1023,6 +1024,30 @@ type Config struct {
 	// Whether THIS principal may use piles is on `_sidebar`
 	// ([SidebarResponse.PilesAvailable]).
 	Piles *dataentryconfig.PilesConfig `json:"piles"`
+
+	// RelationToggles are the data-entry.yaml `relation_toggles:` buttons,
+	// sorted by name, each with the relation resolved as stored. Never
+	// null.
+	RelationToggles []RelationToggle `json:"relation_toggles"`
+}
+
+// RelationToggle is one `relation_toggles:` button as `_config` serves it
+// (TKT-OQQ48UH). The SPA shows it pressed while the entity has
+// StoredRelation with the user's person entity at the other end, and
+// creates or deletes that relation through the relation endpoints.
+type RelationToggle struct {
+	Name string `json:"name"`
+	// Relation is the relation as configured, named from the entity's side.
+	Relation    string   `json:"relation"`
+	Label       string   `json:"label"`
+	LabelActive string   `json:"label_active,omitempty"`
+	Icon        string   `json:"icon,omitempty"`
+	IconActive  string   `json:"icon_active,omitempty"`
+	EntityTypes []string `json:"entity_types"`
+	// StoredRelation is the relation type as stored; EntityIsSource says
+	// whether the entity is its source (else the user is).
+	StoredRelation string `json:"stored_relation"`
+	EntityIsSource bool   `json:"entity_is_source"`
 }
 
 // List is a list of data-entry.yaml as served to the SPA: the operator's

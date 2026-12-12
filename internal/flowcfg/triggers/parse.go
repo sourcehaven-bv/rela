@@ -39,6 +39,7 @@ type rawOn struct {
 	Created         bool                    `yaml:"created"`
 	Updated         bool                    `yaml:"updated"`
 	Deleted         bool                    `yaml:"deleted"`
+	Commented       bool                    `yaml:"commented"`
 	RelationCreated string                  `yaml:"relation_created"`
 	RelationRemoved string                  `yaml:"relation_removed"`
 	Faces           metamodel.StringOrSlice `yaml:"faces"`
@@ -91,15 +92,36 @@ type rawPile struct {
 }
 
 type rawNotify struct {
-	Pile   string        `yaml:"pile"`
-	Reason string        `yaml:"reason"`
-	To     rawNotifyPath `yaml:"to"`
+	Pile   string           `yaml:"pile"`
+	Reason string           `yaml:"reason"`
+	About  string           `yaml:"about"`
+	To     rawNotifyTargets `yaml:"to"`
+}
+
+// rawNotifyTargets is `notify.to:`, one recipient spec or a list of them.
+type rawNotifyTargets []rawNotifyPath
+
+// UnmarshalYAML reads one mapping or a sequence of mappings, each strictly.
+func (t *rawNotifyTargets) UnmarshalYAML(n *yaml.Node) error {
+	items := []*yaml.Node{n}
+	if n.Kind == yaml.SequenceNode {
+		items = n.Content
+	}
+	for _, item := range items {
+		var p rawNotifyPath
+		if err := decodeNode(item, &p); err != nil {
+			return err
+		}
+		*t = append(*t, p)
+	}
+	return nil
 }
 
 type rawNotifyPath struct {
 	Via      metamodel.StringOrSlice `yaml:"via"`
 	Type     string                  `yaml:"type"`
 	Property string                  `yaml:"property"`
+	End      string                  `yaml:"end"`
 }
 
 type rawScript struct {
@@ -237,6 +259,7 @@ func decodeRule(name string, n *yaml.Node) (rule Rule, errs []string) {
 			RelationCreated: raw.On.RelationCreated,
 			RelationRemoved: raw.On.RelationRemoved,
 			Deleted:         raw.On.Deleted,
+			Commented:       raw.On.Commented,
 			Faces:           []string(raw.On.Faces),
 			When:            whenFilters,
 			Condition:       raw.On.When,
@@ -308,9 +331,11 @@ func decodeOutput(at string, n *yaml.Node) (actions []Action, check *Validation,
 		}}}, nil, nil
 	case o.Notify != nil:
 		nt := o.Notify
-		return []Action{{Notify: &NotifyAction{
-			Pile: nt.Pile, Reason: nt.Reason, Via: []string(nt.To.Via), Type: nt.To.Type, Property: nt.To.Property,
-		}}}, nil, nil
+		to := make([]NotifyTarget, len(nt.To))
+		for i, p := range nt.To {
+			to[i] = NotifyTarget{Via: []string(p.Via), Type: p.Type, Property: p.Property, End: p.End}
+		}
+		return []Action{{Notify: &NotifyAction{Pile: nt.Pile, Reason: nt.Reason, About: nt.About, To: to}}}, nil, nil
 	case o.Script != nil:
 		s := o.Script
 		if (s.Lua == "") == (s.File == "") {

@@ -206,29 +206,95 @@ func TestAnalyze_FacedTypes(t *testing.T) {
 }
 
 // Validation violators on a faced type are re-loaded through the gated reader
-// in the reader's world (published here), as the per-id GetAddress did before
-// TKT-QM833U batched it. So a violator is reported with its world face's
-// title, and a family with no face in the world (POL-3, draft only) is not
-// reported, for any principal.
+// at the face the rule judged (BUG-8KDJRFP). Each finding names its face and
+// carries that face's title, and a finding on a face the principal cannot
+// read is not reported. Before, every finding resolved in the reader's world,
+// so a draft-only family vanished and a draft finding showed the published
+// title.
 func TestAnalyze_FacedValidationViolators(t *testing.T) {
 	rule := metamodel.ValidationRule{
 		Name: "policy-owner", Description: "A policy needs an owner",
 		EntityType: "policy", Then: []string{"owner!="},
 	}
-	for name, read := range map[string][]string{
-		"every face":     {"*", "policy@draft", "policy@published", "world:published"},
-		"published only": {"policy@published", "feature", "world:published"},
+	for name, tc := range map[string]struct{ read, want []string }{
+		"every face": {
+			read: []string{"*", "policy@draft", "policy@published", "world:published"},
+			want: []string{"POL-1@draft", "POL-1@published", "POL-2@draft", "POL-2@published", "POL-3@draft"},
+		},
+		"published only": {
+			read: []string{"policy@published", "feature", "world:published"},
+			want: []string{"POL-1@published", "POL-2@published"},
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
-			app := analyzeFaceApp(t, read)
+			app := analyzeFaceApp(t, tc.read)
 			app.State().Meta.Validations = []metamodel.ValidationRule{rule}
 			got, _ := analyzeIssues(t, app, "Validations")
-			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, []string{"POL-1", "POL-2"}) {
-				t.Fatalf("violators = %v, want POL-1 and POL-2", keys)
+			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, tc.want) {
+				t.Fatalf("violators = %v, want %v", keys, tc.want)
 			}
-			if got["POL-2"].Title != "Two" {
-				t.Errorf("POL-2 title = %q, want its published face's", got["POL-2"].Title)
+			if got["POL-2@published"].Title != "Two" {
+				t.Errorf("POL-2@published title = %q, want Two", got["POL-2@published"].Title)
+			}
+			if d, ok := got["POL-2@draft"]; ok && d.Title != "Two draft" {
+				t.Errorf("POL-2@draft title = %q, want the draft face's", d.Title)
 			}
 		})
+	}
+}
+
+// A `per: entity` rule judges each family once, on the row the default
+// world serves (published), falling back to the family's first face when
+// the world has none of its rows (BUG-8KDJRFP). For a principal who reads
+// only the draft face, the candidates are its readable rows, so every
+// family is judged on its draft and no published row is named.
+func TestAnalyze_PerEntityValidationOnReadableRow(t *testing.T) {
+	rule := metamodel.ValidationRule{
+		Name: "policy-owner", Description: "A policy needs an owner",
+		EntityType: "policy", Per: metamodel.PerEntity, Then: []string{"owner!="},
+	}
+	for name, tc := range map[string]struct{ read, want []string }{
+		"every face": {
+			read: []string{"*", "policy@draft", "policy@published", "world:published"},
+			want: []string{"POL-1@published", "POL-2@published", "POL-3@draft"},
+		},
+		"draft only": {
+			read: []string{"policy@draft", "feature", "world:published"},
+			want: []string{"POL-1@draft", "POL-2@draft", "POL-3@draft"},
+		},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := analyzeFaceApp(t, tc.read)
+			app.State().Meta.Validations = []metamodel.ValidationRule{rule}
+			got, _ := analyzeIssues(t, app, "Validations")
+			if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, tc.want) {
+				t.Fatalf("violators = %v, want %v", keys, tc.want)
+			}
+		})
+	}
+}
+
+// A related() rule on a faced type runs for a principal who reads every
+// face. For one whose read of the type is face-restricted the traversal
+// cannot be expressed as one store query, so the rule fails loud rather
+// than answering from rows the principal may not read (RR-RF2E12L).
+func TestAnalyze_RelatedOnFacedType(t *testing.T) {
+	rule := metamodel.ValidationRule{
+		Name: "policy-implements", Description: "A policy implements a feature",
+		EntityType: "policy", ThenCondition: "related(entity, 'implements')",
+	}
+	app := analyzeFaceApp(t, []string{"*", "policy@draft", "policy@published", "world:published"})
+	app.State().Meta.Validations = []metamodel.ValidationRule{rule}
+	got, body := analyzeIssues(t, app, "Validations")
+	want := []string{"POL-2@draft", "POL-2@published", "POL-3@draft"}
+	if keys := slices.Sorted(maps.Keys(got)); !slices.Equal(keys, want) {
+		t.Fatalf("violators = %v, want %v\n%s", keys, want, body)
+	}
+
+	draftOnly := analyzeFaceApp(t, []string{"policy@draft", "feature", "world:published"})
+	draftOnly.State().Meta.Validations = []metamodel.ValidationRule{rule}
+	got, body = analyzeIssues(t, draftOnly, "Validations")
+	if _, rowLevel := got["POL-1@draft"]; rowLevel || !strings.Contains(got[""].Message, "Validation rule did not run") {
+		t.Fatalf("a face-restricted reader must get a load error, not findings:\n%s", body)
 	}
 }

@@ -59,7 +59,11 @@ func (n notifyRecipients) Recipients(
 		if err != nil {
 			return nil, fmt.Errorf("notify: reading recipients: %w", err)
 		}
-		for _, o := range triggers.PropertyOwners(h.Properties[property]) {
+		found := []string{h.ID}
+		if property != "" {
+			found = triggers.PropertyOwners(h.Properties[property])
+		}
+		for _, o := range found {
 			if !seen[o] {
 				seen[o] = true
 				owners = append(owners, o)
@@ -67,6 +71,19 @@ func (n notifyRecipients) Recipients(
 		}
 	}
 	return owners, nil
+}
+
+// Rows returns every stored row of the entity id, from one header query.
+func (n notifyRecipients) Rows(ctx context.Context, id string) ([]entity.Ref, error) {
+	var refs []entity.Ref
+	q := store.EntityQuery{IDs: []string{id}, Faces: store.AllFaces()}
+	for h, err := range store.ListEntityHeaders(ctx, n.st, q) {
+		if err != nil {
+			return nil, fmt.Errorf("notify: reading %s: %w", id, err)
+		}
+		refs = append(refs, entity.Ref{ID: h.ID, Face: h.Face})
+	}
+	return refs, nil
 }
 
 // holderType is the type the last hop lands on: a relation that may reach
