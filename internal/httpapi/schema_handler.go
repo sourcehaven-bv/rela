@@ -495,6 +495,7 @@ func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 	return v1.Config{
 		NextActionBands: s.Cfg.NextActionBands,
 		Piles:           pilesWire(s.Cfg.Piles),
+		RelationToggles: relationTogglesWire(s.Cfg.RelationToggles, s.Meta),
 		App: v1.AppConfig{
 			Name:              s.Cfg.App.Name,
 			Description:       s.Cfg.App.Description,

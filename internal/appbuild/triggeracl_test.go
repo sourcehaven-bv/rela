@@ -11,6 +11,8 @@ import (
 )
 
 const triggerACLSchema = `version: "1.0"
+piles:
+  inbox: {name: Inbox, read_state: true}
 entities:
   person:
     label: Person
@@ -56,6 +58,9 @@ relations:
   about:
     from: [task]
     to: [note]
+  noted-by:
+    from: [note]
+    to: [person]
 `
 
 // triggerACLBase is the policy every case starts from: the editor may read
@@ -184,6 +189,13 @@ func TestCheckTriggerACL(t *testing.T) {
 			after: trigger("    on: {entity: task, updated: true, when: \"related(entity, 'about')\"}\n" +
 				"    outputs:\n      - set: {properties: {state: noted}}\n"),
 			want: []string{"follows relations"}},
+		{name: "a notify path of one hop passes",
+			after: trigger("    on: {entity: note, updated: true}\n" +
+				"    outputs:\n      - notify: {pile: inbox, to: {via: noted-by}}\n")},
+		{name: "a notify path of several hops",
+			after: trigger("    on: {entity: task, updated: true}\n" +
+				"    outputs:\n      - notify: {pile: inbox, to: [{via: [about, noted-by]}]}\n"),
+			want: []string{"follows several relations in a notify `via`"}},
 		{name: "a relation target from a placeholder",
 			after: trigger("    on: {entity: task, updated: true}\n" +
 				"    outputs:\n      - relate: {type: about, to: \"{{new.notes}}\"}\n"),

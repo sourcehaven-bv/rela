@@ -449,10 +449,18 @@ func (j *triggerJudge) actionReads(a triggers.Action) (reads, problems []string)
 		reads = append(reads, placeholderReads(p.Owner)...)
 	}
 	if n := a.Notify; n != nil {
-		if len(n.Via) == 0 {
-			reads = append(reads, n.Property)
-		} else {
-			problems = append(problems, j.notifyViolations(n)...)
+		for _, spec := range n.To {
+			if len(spec.Via) > 1 {
+				problems = append(problems, "follows several relations in a notify `via`; what the path passes "+
+					"through cannot be checked against acl.yaml.")
+			}
+			switch {
+			case spec.Property == "":
+			case len(spec.Via) == 0:
+				reads = append(reads, spec.Property)
+			default:
+				problems = append(problems, j.notifyViolations(spec.Property)...)
+			}
 		}
 	}
 	return reads, problems
@@ -492,16 +500,17 @@ var triggerConditionFunctions = []string{
 	predicatefns.FuncToday,
 }
 
-// notifyViolations judges a notify output whose recipient is found along a
-// relation path. The path is not resolved here, so the recipient property
-// may be hidden on no entity type that declares it.
-func (j *triggerJudge) notifyViolations(n *triggers.NotifyAction) []string {
+// notifyViolations judges a notify spec whose recipient property is found
+// along a relation path. The path is not resolved here, so the recipient
+// property may be hidden on no entity type that declares it. A spec without
+// a property reads no value: its recipients are the entities reached.
+func (j *triggerJudge) notifyViolations(property string) []string {
 	var out []string
 	for _, t := range sortedTypes(j.meta) {
 		def, _ := j.meta.GetEntityDef(t)
-		if _, ok := def.Properties[n.Property]; ok && j.restricted(t, n.Property) {
+		if _, ok := def.Properties[property]; ok && j.restricted(t, property) {
 			out = append(out, fmt.Sprintf("finds notify recipients in %s.%s, which acl.yaml hides from some readers.",
-				t, n.Property))
+				t, property))
 		}
 	}
 	return out

@@ -129,7 +129,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 	}
 	// flows.yaml triggers name schema types, properties and relations too.
 	// Their error text starts with the file name.
-	if tErr := appbuild.CheckTriggerData(flows, meta, svc.Store()); tErr != nil {
+	if tErr := appbuild.CheckTriggerData(flows, meta, svc.Store(), policy); tErr != nil {
 		problems = append(problems, tErr.Error())
 	}
 	if _, hErr := appbuild.CheckHookData(context.Background(), flows, meta, policy, svc.ProjectFiles()); hErr != nil {
