@@ -20,6 +20,12 @@ func TestCardinalityViolationMessage(t *testing.T) {
 			want: "must have at least 1 'part-of' (inverse of 'contains') relation(s), has 0",
 		},
 		{
+			name: "incoming maximum through an inverse id",
+			v: CardinalityViolation{RelationType: "contains", Inverse: "part-of", Constraint: "max_incoming",
+				Required: 1, Actual: 2},
+			want: "has more than 1 'part-of' (inverse of 'contains') relation(s): 2",
+		},
+		{
 			name: "incoming maximum without an inverse id",
 			v:    CardinalityViolation{RelationType: "contains", Constraint: "max_incoming", Required: 1, Actual: 2},
 			want: "has more than 1 'contains' relation(s): 2",

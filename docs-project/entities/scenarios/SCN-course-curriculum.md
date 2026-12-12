@@ -326,7 +326,7 @@ The schema bounds answer both gap questions in one command:
 
 ```console
 $ rela analyze cardinality
-⚠ LO-002 must have at least 1 'assessedBy' relation(s), has 0
+⚠ LO-002 must have at least 1 'assessedBy' (inverse of 'assesses') relation(s), has 0
 ⚠ MOD-002 must have at least 1 'hasLesson' relation(s), has 0
 ⚠ Found 2 cardinality violations
 ```

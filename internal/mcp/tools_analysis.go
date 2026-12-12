@@ -208,8 +208,9 @@ type cardinalityViolation struct {
 //
 // An incoming bound on a relation with an inverse id carries that id in
 // `inverse`; `relation` is always the relation that declares the bound, and
-// the message names both (BUG-XWNYBPO). The subject scan asks for AllFaces, so a faced entity is checked per face (TKT-4Y6CMV) and a content-scoped edge on the
-// draft no longer satisfies the published face's bound.
+// the message names both (BUG-XWNYBPO). The subject scan asks for AllFaces,
+// so a faced entity is checked per face (TKT-4Y6CMV) and a content-scoped
+// edge on the draft no longer satisfies the published face's bound.
 //
 // The scan widening is visible on its own, separate from faces: the deleted
 // copy scanned the default state only. On a project with stranded or

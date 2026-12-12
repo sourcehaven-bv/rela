@@ -3,7 +3,8 @@ id: IMPL-BWB7GRY
 type: implementation-checklist
 title: 'Implementation: Cardinality finding names an inverse id without its relation'
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -35,11 +36,11 @@ status: in-progress
 Scratch project: `contains` (doc -> section) with `min_incoming: 1` and
 `inverse: {id: part-of}`, one section with no doc. `rela analyze cardinality`
 prints `SEC-001 must have at least 1 'part-of' (inverse of 'contains')
-relation(s), has 0`; `-o json` gives `RelationType: contains, Inverse:
-part-of`. Tests: TestCardinalityViolationMessage,
+relation(s), has 0`; `-o json` gives `RelationType: contains, Inverse: part-of`.
+Tests: TestCardinalityViolationMessage,
 TestHandleAnalyzeCardinality_IncomingUsesInverseLabel,
-TestCheckCardinality_OrderingAndLabels. schema, analysis, mcp, cli and
-httpapi packages pass; lint, arch-lint and comment-body clean.
+TestCheckCardinality_OrderingAndLabels. schema, analysis, mcp, cli and httpapi
+packages pass; lint, arch-lint and comment-body clean.
 
 ## Quality
 

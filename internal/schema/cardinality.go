@@ -212,7 +212,7 @@ func CheckCardinalityFindings(
 	for _, relName := range relNames {
 		relDef := meta.Relations[relName]
 		inverse := ""
-		if relDef.Inverse != nil {
+		if relDef.Inverse != nil && relDef.Inverse.GetID() != relName {
 			inverse = relDef.Inverse.GetID()
 		}
 		specs := [2]cardinalitySpec{

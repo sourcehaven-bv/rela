@@ -11,7 +11,8 @@ why4: The shared checker (TKT-CICJSN) adopted the inverse wording for all surfac
 why5: Findings are not checked for being traceable to the schema key that declares them.
 prevention: RelationType is always the declaring relation and Inverse is separate; a Message() test pins that an inverse finding names its relation.
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

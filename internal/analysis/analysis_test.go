@@ -716,3 +716,29 @@ func TestFindUniqueViolations_ExternalRef(t *testing.T) {
 		t.Fatalf("violations = %+v, want one jira J-1 group of two", v)
 	}
 }
+
+// TestCheckCardinality_SelfInverseHasNoInverse pins that a symmetric relation
+// whose inverse id is its own name reports no separate inverse.
+func TestCheckCardinality_SelfInverseHasNoInverse(t *testing.T) {
+	one := 1
+	meta := &metamodel.Metamodel{
+		Entities: map[string]metamodel.EntityDef{"ticket": {Label: "Ticket", IDPrefixes: []string{"TKT-"}}},
+		Relations: map[string]metamodel.RelationDef{
+			"peer": {
+				Label: "peer", From: []string{"ticket"}, To: []string{"ticket"}, Symmetric: true,
+				MinIncoming: &one, Inverse: &metamodel.InverseDef{ID: "peer"},
+			},
+		},
+	}
+	svc := newServiceWith(t, meta, func(s store.Store) { addEntity(s, "TKT-A", "ticket", nil) })
+	got, err := svc.CheckCardinality(context.Background(), analysis.Options{})
+	if err != nil {
+		t.Fatalf("CheckCardinality: %v", err)
+	}
+	if len(got) != 1 || got[0].RelationType != "peer" || got[0].Inverse != "" {
+		t.Fatalf("want one peer violation without an inverse, got %+v", got)
+	}
+	if want := "must have at least 1 'peer' relation(s), has 0"; got[0].Message() != want {
+		t.Errorf("Message() = %q, want %q", got[0].Message(), want)
+	}
+}
