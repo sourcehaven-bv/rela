@@ -859,7 +859,7 @@ type ConnectionConfig struct {
 // third-party code without a split that would diverge from upstream.
 //
 //plimsoll:max-methods=54
-//plimsoll:max-fields=35
+//plimsoll:max-fields=36
 type Server struct {
 	upgrader    gws.Upgrader
 	rmu         sync.RWMutex
