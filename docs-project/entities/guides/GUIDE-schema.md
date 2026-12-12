@@ -2405,7 +2405,13 @@ The arguments are:
   forwards, from its `from:` side to its `to:` side. The `inverse:` name walks
   it backwards. A chain may mix the two.
 - `constraints`, an optional table. `type = 'ticket'` picks one type where the
-  relation allows several. `id = 'PERS-001'` matches the final entity by its
+  relation allows several. On the last relation of the path you may leave
+  `type` out if no property is constrained. The condition then matches an
+  entity of any of the relation's types. Each type is checked against the
+  reader's access on its own. If one type cannot be checked, the condition
+  fails with an error that names it; add `type` to leave it out. A condition
+  in `acl.yaml` always needs `type`, so adding a type to a relation never
+  widens a grant. `id = 'PERS-001'` matches the final entity by its
   id. Every other key compares a property of the final entity with a string,
   for equality. A boolean property compares with `true` or `false`, written
   without quotes. A value may also be `current_user.id`, as described under

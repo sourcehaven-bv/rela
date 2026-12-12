@@ -29,6 +29,9 @@ import (
 // `concept_status`), so `'done'` may be valid for one target and meaningless
 // for another. Rather than silently pick one, require `type =`.
 //
+// Without a property constraint there is nothing to type, so the last hop
+// may leave `type =` out: [ExpandTraversal] answers it once per target type.
+//
 // A single-target relation needs no ascription — there is nothing to
 // disambiguate — which keeps the common case clean.
 func ValidateTraversals(meta *metamodel.Metamodel, fromType string, prog *predicate.Program) error {
@@ -67,6 +70,19 @@ func refuseContentHops(meta *metamodel.Metamodel, fromType string, hops []Resolv
 const traversalSubject = "entity"
 
 func validateTraversal(meta *metamodel.Metamodel, fromType string, spec predicate.TraversalSpec) error {
+	specs, err := ExpandTraversal(meta, fromType, spec)
+	if err != nil {
+		return err
+	}
+	for _, s := range specs {
+		if err := validateResolvedTraversal(meta, fromType, s); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func validateResolvedTraversal(meta *metamodel.Metamodel, fromType string, spec predicate.TraversalSpec) error {
 	hops, err := ResolveTraversal(meta, fromType, spec)
 	if err != nil {
 		return err
@@ -220,6 +236,74 @@ func ResolveTraversal(
 	return hops, nil
 }
 
+// ExpandTraversal returns the traversals that together answer spec: spec
+// itself, or one copy per target type, with EntityType set, when the last
+// hop walks to several types without `type =` and no property is
+// constrained. spec matches when any copy matches; each copy resolves
+// through [ResolveTraversal], so it is gated and answered on its own. A
+// property constraint or an intermediate union stays refused, since the
+// property or hop then has no single type. An `id` constraint names the
+// endpoint and is allowed. A caller that needs one target calls
+// [ResolveTraversal] and keeps refusing the shape.
+func ExpandTraversal(
+	meta *metamodel.Metamodel, fromType string, spec predicate.TraversalSpec,
+) ([]predicate.TraversalSpec, error) {
+	_, err := ResolveTraversal(meta, fromType, spec)
+	var union *unionTargetError
+	if !errors.As(err, &union) {
+		if err != nil {
+			return nil, err
+		}
+		return []predicate.TraversalSpec{spec}, nil
+	}
+	if names := spec.PropNames(); len(names) > 0 {
+		return nil, fmt.Errorf(
+			"related: relation %q has %d target types (%s) and the condition compares %s, which needs "+
+				"one type; add type='<one of them>', or write one related(..., {type='...'}) per type "+
+				"joined with or", union.name, len(union.targets), strings.Join(union.targets, ", "),
+			strings.Join(names, ", "))
+	}
+	out := make([]predicate.TraversalSpec, 0, len(union.targets))
+	for _, target := range uniqueInOrder(union.targets) {
+		typed := spec
+		typed.EntityType = target
+		out = append(out, typed)
+	}
+	return out, nil
+}
+
+// IsUnionTraversal reports whether spec's last hop walks to several types
+// without `type =` ([ExpandTraversal]). A caller that admits no `or`
+// refuses it.
+func IsUnionTraversal(meta *metamodel.Metamodel, fromType string, spec predicate.TraversalSpec) bool {
+	_, err := ResolveTraversal(meta, fromType, spec)
+	var union *unionTargetError
+	return errors.As(err, &union)
+}
+
+// uniqueInOrder returns names without repeats, in first-seen order.
+func uniqueInOrder(names []string) []string {
+	out := make([]string, 0, len(names))
+	for _, n := range names {
+		if !slices.Contains(out, n) {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// unionTargetError is [ResolveTraversal]'s refusal of a last hop that walks
+// to several types without a `type =`. [ExpandTraversal] recognizes it.
+type unionTargetError struct {
+	name    string
+	targets []string
+}
+
+func (e *unionTargetError) Error() string {
+	return fmt.Sprintf("related: relation %q has %d target types (%s); add type='<one of them>' to "+
+		"say which one is meant", e.name, len(e.targets), strings.Join(e.targets, ", "))
+}
+
 // resolveHopRelation maps one path element to its canonical relation and
 // direction.
 func resolveHopRelation(
@@ -267,9 +351,7 @@ func resolveHopTarget(name string, far []string, last bool, ascribed string) (st
 				"resolved; a chained hop must traverse single-target relations",
 			name, len(far), strings.Join(far, ", "))
 	case ascribed == "":
-		return "", fmt.Errorf(
-			"related: relation %q has %d target types (%s); add type='<one of them>' to "+
-				"say which one is meant", name, len(far), strings.Join(far, ", "))
+		return "", &unionTargetError{name: name, targets: slices.Clone(far)}
 	case !slices.Contains(far, ascribed):
 		return "", fmt.Errorf("related: type %q is not a target of %q (declared: %s)",
 			ascribed, name, strings.Join(far, ", "))
