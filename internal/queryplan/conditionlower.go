@@ -100,7 +100,9 @@ func (c LoweredCond) PropCond() (store.Cond, bool) {
 //   - a comparison of a scalar `date` property in the default format with a
 //     date literal, today() or now() lowers with [store.OrderDate];
 //     today() and now() bind from [Request.ReadTime]
-//   - `related(...)` on the entity lowers to a traversal leaf
+//   - `related(...)` on the entity lowers to a traversal leaf, or to an
+//     `or` of one leaf per target type for an untyped union hop
+//     ([predicatefns.ExpandTraversal])
 //
 // Every leaf must produce a predicate with the same meaning, or ok is false
 // and the caller keeps the Go path:
@@ -178,7 +180,8 @@ func lowerCondition(
 	if !withinCondLimits(root) {
 		return ConditionLowering{}, &UnsupportedConditionError{
 			Construct: "condition",
-			Reason: fmt.Sprintf("too large: at most %d levels, %d comparisons and %d related(...) terms",
+			Reason: fmt.Sprintf("too large: at most %d levels, %d comparisons and %d related(...) terms; "+
+				"a related(...) without type= counts once per target type",
 				store.MaxCondDepth, store.MaxCondLeaves, store.MaxCondRelations),
 		}
 	}
@@ -331,7 +334,7 @@ func (l lowerer) lower(t predicate.CondTree) (LoweredCond, error) {
 				Reason:    err.Error(),
 			}
 		}
-		return LoweredCond{Op: store.CondRelated, Traversal: spec}, nil
+		return l.lowerTraversal(spec)
 	case predicate.CondTreeCompare:
 		return l.lowerCompare(t.Cmp)
 	case predicate.CondTreeAnd, predicate.CondTreeOr, predicate.CondTreeNot:
@@ -351,6 +354,35 @@ func (l lowerer) lower(t predicate.CondTree) (LoweredCond, error) {
 		return out, nil
 	}
 	return LoweredCond{}, &UnsupportedConditionError{Construct: "condition", Reason: "unknown node"}
+}
+
+// lowerTraversal lowers a bound traversal to its relation leaf, or to an
+// `or` of one leaf per target type when [predicatefns.ExpandTraversal]
+// expands it. A traversal that does not resolve stays one leaf; resolving
+// its hop then reports why. With several candidate types the expansion is
+// not defined, so an untyped union declines.
+func (l lowerer) lowerTraversal(spec predicate.TraversalSpec) (LoweredCond, error) {
+	leaf := LoweredCond{Op: store.CondRelated, Traversal: spec}
+	if len(l.types) != 1 {
+		for _, typ := range l.types {
+			if predicatefns.IsUnionTraversal(l.meta, typ, spec) {
+				return LoweredCond{}, &UnsupportedConditionError{
+					Construct: "related(entity, " + strings.Join(spec.Path, ", ") + ")",
+					Reason:    "reaches several types; add type= when the condition covers several row types",
+				}
+			}
+		}
+		return leaf, nil
+	}
+	parts, err := predicatefns.ExpandTraversal(l.meta, l.types[0], spec)
+	if err == nil && len(parts) > 1 {
+		out := LoweredCond{Op: store.CondOr, Args: make([]LoweredCond, 0, len(parts))}
+		for _, part := range parts {
+			out.Args = append(out.Args, LoweredCond{Op: store.CondRelated, Traversal: part})
+		}
+		return out, nil
+	}
+	return leaf, nil
 }
 
 // lowerCompare lowers one comparison leaf.
