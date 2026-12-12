@@ -17,3 +17,4 @@ leases (DEC-IVGE7QW).
 - Op kinds: create (type, face, pre-allocated id, properties, body), patch (set and unset per property with its base value; body as text hunks), delete (base version), relate and unrelate (relation properties).
 - Store interface with fs-KV, sqlite and postgres (tenant schema) backends, a conformance suite every backend passes, and caps per changeset and per proposer.
 - Lifecycle hooks for entity rename and delete, as piles have.
+- Changesets hold copies of entity data in a side store. Include them in the tenant export and tenant deletion, drop the ops of an entity on its deletion and on a history purge, and give them a retention period (expired changesets are removed, not only marked).
