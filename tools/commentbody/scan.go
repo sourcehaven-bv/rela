@@ -25,7 +25,7 @@ type finding struct {
 var generatedMarker = regexp.MustCompile(`(?m)^// Code generated .* DO NOT EDIT\.$`)
 
 var skippedDirs = map[string]bool{
-	"node_modules": true, "vendor": true, "frontend": true,
+	"node_modules": true, "vendor": true,
 	"testdata": true, "third_party": true,
 }
 

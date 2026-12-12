@@ -1,8 +1,8 @@
 package archguard
 
 import (
-	"os"
-	"path/filepath"
+	"os/exec"
+	"strings"
 	"testing"
 )
 
@@ -14,13 +14,18 @@ var extractedUIRoots = []string{
 	"frontend", "e2e",
 }
 
-// TestUIStaysInRelaDeck pins that none of the extracted paths comes back. A
+// TestUIStaysInRelaDeck pins that git tracks no file under the extracted
+// paths. Untracked leftovers such as node_modules do not count. A
 // UI change belongs in rela-deck; what it needs from rela goes under pkg/.
 func TestUIStaysInRelaDeck(t *testing.T) {
 	t.Parallel()
-	for _, root := range extractedUIRoots {
-		if _, err := os.Stat(filepath.Join(repoRoot, root)); err == nil {
-			t.Errorf("%s exists: the UI lives in the rela-deck repository", root)
-		}
+	cmd := exec.Command("git", append([]string{"ls-files", "--"}, extractedUIRoots...)...)
+	cmd.Dir = repoRoot
+	out, err := cmd.Output()
+	if err != nil {
+		t.Fatalf("git ls-files: %v", err)
+	}
+	for f := range strings.FieldsSeq(string(out)) {
+		t.Errorf("%s is tracked: the UI lives in the rela-deck repository", f)
 	}
 }

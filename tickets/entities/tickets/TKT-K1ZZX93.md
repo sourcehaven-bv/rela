@@ -6,7 +6,8 @@ kind: chore
 priority: medium
 effort: l
 started: "2026-12-11"
-status: review
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

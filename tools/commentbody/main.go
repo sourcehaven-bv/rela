@@ -3,10 +3,8 @@ package main
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"flag"
 	"fmt"
-	"io/fs"
 	"maps"
 	"os"
 	"os/exec"
@@ -16,7 +14,7 @@ import (
 
 const baselinePath = "tools/commentbody/baseline.json"
 
-var baselinePaths = []string{baselinePath, "frontend/comment-body-baseline.json"}
+var baselinePaths = []string{baselinePath}
 
 func main() {
 	update := flag.Bool("update", false, "rewrite the baseline to the current counts")
@@ -122,7 +120,7 @@ func writeBaseline(path string, counts map[string]int) error {
 func checkAgainst(ref string) error {
 	var problems []string
 	for _, path := range baselinePaths {
-		if introducedBy(ref, path) || absent(path) {
+		if introducedBy(ref, path) {
 			continue
 		}
 		found, err := growthAgainst(ref, path)
@@ -138,13 +136,6 @@ func checkAgainst(ref string) error {
 		return fmt.Errorf("commentbody: baseline grew against %s; remove the comments instead of raising the count", ref)
 	}
 	return nil
-}
-
-// absent reports whether path does not exist in the working tree. A repository
-// without that half (rela has no frontend/) has no baseline there to grow.
-func absent(path string) bool {
-	_, err := os.Stat(path)
-	return errors.Is(err, fs.ErrNotExist)
 }
 
 func growthAgainst(ref, path string) ([]string, error) {

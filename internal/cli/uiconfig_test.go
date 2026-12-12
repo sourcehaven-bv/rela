@@ -21,10 +21,6 @@ func TestCLI_UIDeckKeys(t *testing.T) {
 	}
 	cases := []struct{ name, doc, want string }{
 		{"valid", "ui: {deck: {quick_entry: {form: f}, about: {version: v1}}}", ""},
-		{"shortcut", "ui: {deck: {quick_entry: {form: f, shortcut: Cmd+V}}}", ""},
-		{"unknown form", "ui: {deck: {quick_entry: {form: nope}}}", ""},
-		{"block unknown key", "ui: {deck: {quick_entri: {form: f}}}", ""},
-		{"about link", "ui: {deck: {about: {links: [{label: x, url: 'javascript:x'}]}}}", ""},
 		{"block not a map", "ui: {deck: [a]}", "ui.deck: must be a mapping"},
 		{"other UI unchecked", "ui: {sail: {quick_entry: {form: nope}}}", ""},
 		{"old quick entry", "quick_entry: {form: f}", "quick_entry: moved to ui.deck.quick_entry"},

@@ -105,3 +105,16 @@ forms:
 		require.NoError(t, err)
 	})
 }
+
+// TestReservedListKeyOrderMatchesMap pins that the ordered list in the SPA
+// contract fixture names exactly the keys the validator reserves.
+func TestReservedListKeyOrderMatchesMap(t *testing.T) {
+	if len(reservedListKeyOrder) != len(reservedListKeys) {
+		t.Fatalf("reservedListKeyOrder has %d keys, reservedListKeys has %d", len(reservedListKeyOrder), len(reservedListKeys))
+	}
+	for _, key := range reservedListKeyOrder {
+		if _, ok := reservedListKeys[key]; !ok {
+			t.Errorf("reservedListKeyOrder has %q, which reservedListKeys does not reserve", key)
+		}
+	}
+}
