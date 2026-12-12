@@ -9,6 +9,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -165,9 +166,21 @@ func failACLDenied(fe *acl.ForbiddenError) *opFailure {
 	}
 }
 
+// failFieldWrite is the failure writeAffordanceDenialError answers.
+func failFieldWrite(denial AffordanceDenialError) *opFailure {
+	return &opFailure{
+		status: http.StatusForbidden, code: "forbidden", title: "Denied by the access policy",
+		detail: denial.RuleID() + ": " + denial.Reason,
+		write:  func(w http.ResponseWriter, r *http.Request) { writeAffordanceDenialError(w, r, denial) },
+	}
+}
+
 // failPatch is the failure writePatchError answers. Another transport sends
 // no If-Match, so a version conflict is the plain `conflict`.
 func failPatch(err error) *opFailure {
+	if d, ok := errors.AsType[*affordances.FieldWriteError](err); ok {
+		return failFieldWrite(*fieldWriteDenial(d))
+	}
 	write := func(w http.ResponseWriter, r *http.Request) { writePatchError(w, r, err) }
 	var fe *acl.ForbiddenError
 	if errors.As(err, &fe) {
@@ -486,6 +499,21 @@ func (h *commentsHandler) authorizeBodyWrite(ctx context.Context, e *entity.Enti
 	return failACLDenied(&acl.ForbiddenError{Decision: decision})
 }
 
+// authorizeContentWrite refuses an accept whose body change the caller's
+// `fields:` grants forbid, recording the denial. It runs before the comment
+// is resolved, so a refused accept leaves the comment open.
+func (h *commentsHandler) authorizeContentWrite(ctx context.Context, e *entity.Entity, newBody string) *opFailure {
+	if newBody == e.Content {
+		return nil
+	}
+	denial := h.contentDenial(ctx, e)
+	if denial == nil {
+		return nil
+	}
+	recordAffordanceDenial(ctx, h.audit(), e, *denial)
+	return failFieldWrite(*denial)
+}
+
 // openSuggestion loads the comment an accept applies. It fails unless the
 // comment exists, is readable, suggests a replacement and is still open.
 func (h *commentsHandler) openSuggestion(
@@ -552,6 +580,9 @@ func (h *commentsHandler) acceptOp(
 	if err != nil {
 		return comments.Accepted{}, failV1(http.StatusConflict, "suggestion_stale",
 			"The suggested text no longer matches the entity body")
+	}
+	if fail := h.authorizeContentWrite(ctx, raw, newBody); fail != nil {
+		return comments.Accepted{}, fail
 	}
 
 	claimed, err := h.svc.SetResolved(ctx, target, commentID, true)

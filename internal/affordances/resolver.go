@@ -300,14 +300,14 @@ func (r *PolicyResolver) compileRole(roleName string, role acl.RoleDef) []error 
 	}
 
 	for key, grants := range role.Fields {
-		bk, err := r.parseBlockKey(roleName, "fields", key, true)
+		bk, err := r.parseBlockKey(roleName, blockFields, key, true)
 		if err != nil {
 			errs = append(errs, err)
 			continue
 		}
 		g := get(bk.grantKey(roleName))
 		g.declaredFields = true
-		errs = append(errs, r.compileFieldBlock(roleName, bk, "fields", grants, &g.fields)...)
+		errs = append(errs, r.compileFieldBlock(roleName, bk, blockFields, grants, &g.fields)...)
 	}
 	for key, grants := range role.Visible {
 		bk, err := r.parseBlockKey(roleName, blockVisible, key, false)
@@ -554,9 +554,10 @@ func (r *PolicyResolver) fieldVerdicts(ctx context.Context, e *entity.Entity, wr
 
 	req, err := r.requestFor(ctx)
 	if err != nil {
-		return r.denyAllFields(e.Type)
+		return r.denyAllFields(e.Type, writeVerb)
 	}
 	fieldUniverse := r.declaredFields(e.Type)
+	writeUniverse := writeUniverseFor(fieldUniverse, writeVerb)
 	enumValues := r.enumOptions(e.Type)
 
 	bc, roles := r.bindingFor(ctx, req, e)
@@ -565,7 +566,7 @@ func (r *PolicyResolver) fieldVerdicts(ctx context.Context, e *entity.Entity, wr
 		for _, role := range roles {
 			blockless.add(role, r.applyRoleBlocks(ctx, bc, role, writable, visible, options))
 		}
-		blockless.contribute(bc, writeVerb, fieldUniverse, enumValues, writable, visible, options)
+		blockless.contribute(bc, writeVerb, fieldUniverse, writeUniverse, enumValues, writable, visible, options)
 	}
 
 	// Client attenuation, field axis (TKT-IAC8TX). Applied AFTER every role
@@ -580,14 +581,29 @@ func (r *PolicyResolver) fieldVerdicts(ctx context.Context, e *entity.Entity, wr
 	// union and only removing. Update of a live row only: a create has no
 	// run, and a snapshot is never written.
 	if writeVerb == acl.VerbUpdate && !IsHistoricalSubject(ctx) {
-		applyFlowEdits(ctx, r.flowEdits, req, e, fieldUniverse, writable)
+		applyFlowEdits(ctx, r.flowEdits, req, e, fieldUniverse, writeUniverse, writable)
 	}
 
-	out.Writable, out.Attribution = writable.deny(fieldUniverse, out.Attribution)
+	out.Writable, out.Attribution = writable.deny(writeUniverse, out.Attribution)
+	if writeVerb != acl.VerbUpdate {
+		delete(out.Writable, acl.ContentField)
+		delete(out.Attribution, acl.ContentField)
+	}
 	out.Visible, out.Attribution = visible.deny(fieldUniverse, out.Attribution)
 	hideUnreadableRowRefs(ctx, r.meta, req, e, &out)
 	out.Options, out.Attribution = options.deny(enumValues, out.Attribution)
 	return out
+}
+
+// writeUniverseFor returns the names a `fields:` block denies from when it
+// does not grant them. On an update that is the declared properties and the
+// body ([acl.ContentField]); a create does not judge the body, so it is the
+// declared properties alone.
+func writeUniverseFor(fieldUniverse []string, writeVerb acl.Verb) []string {
+	if writeVerb != acl.VerbUpdate {
+		return fieldUniverse
+	}
+	return append(slices.Clip(fieldUniverse), acl.ContentField)
 }
 
 // blocklessRoles lists, per dimension, the roles on a row that declare no
@@ -614,12 +630,12 @@ func (b *blocklessRoles) add(role string, declared declaredBlocks) {
 // block closed on this row is visited: elsewhere nothing is denied and the
 // contribution would change nothing, so the verb is not asked.
 func (b *blocklessRoles) contribute(
-	bc *bindingContext, writeVerb acl.Verb, fieldUniverse []string, enumValues map[string][]string,
+	bc *bindingContext, writeVerb acl.Verb, fieldUniverse, writeUniverse []string, enumValues map[string][]string,
 	writable, visible *dimension, options *optionDimension,
 ) {
 	holdsWrite := bc.verbMemo(writeVerb)
 	if writable.optedIn && slices.ContainsFunc(b.fields, holdsWrite) {
-		writable.allowAll(fieldUniverse)
+		writable.allowAll(writeUniverse)
 	}
 	holdsRead := func(role string) bool { return bc.roleHoldsVerb(role, acl.VerbRead) }
 	if visible.optedIn && slices.ContainsFunc(b.visible, holdsRead) {
@@ -1298,8 +1314,9 @@ func (r *PolicyResolver) requestFor(ctx context.Context) (*acl.Request, error) {
 const kindNoIdentity = "no-identity"
 
 // denyAllFields is the fail-closed FieldVerdicts: every declared field is
-// read-only and hidden, and every enum option is denied.
-func (r *PolicyResolver) denyAllFields(entityType string) FieldVerdicts {
+// read-only and hidden, and every enum option is denied. The body is denied
+// only on an update, the one verb that judges it.
+func (r *PolicyResolver) denyAllFields(entityType string, writeVerb acl.Verb) FieldVerdicts {
 	universe := r.declaredFields(entityType)
 	writable, visible := newDimension(), newDimension()
 	writable.optIn(kindNoIdentity)
@@ -1310,7 +1327,7 @@ func (r *PolicyResolver) denyAllFields(entityType string) FieldVerdicts {
 		options.optIn(field)
 	}
 	var out FieldVerdicts
-	out.Writable, out.Attribution = writable.deny(universe, out.Attribution)
+	out.Writable, out.Attribution = writable.deny(writeUniverseFor(universe, writeVerb), out.Attribution)
 	out.Visible, out.Attribution = visible.deny(universe, out.Attribution)
 	out.Options, out.Attribution = options.deny(enums, out.Attribution)
 	return out

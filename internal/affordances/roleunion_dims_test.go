@@ -224,7 +224,7 @@ func TestRoleUnion_PerDimension(t *testing.T) {
 	}{
 		{
 			name: "clerk alone keeps every restriction", ctx: user("carl"), verdicts: update, row: unionTicket(),
-			hidden: []string{"secret"}, readOnly: []string{"secret", "status"},
+			hidden: []string{"secret"}, readOnly: []string{"_content", "secret", "status"},
 			options: []string{"status=done", "status=review"},
 		},
 		{
@@ -238,7 +238,7 @@ func TestRoleUnion_PerDimension(t *testing.T) {
 		},
 		{
 			name: "create grant does not open writes on update", ctx: user("cora"), verdicts: update,
-			row: unionTicket(), readOnly: []string{"secret", "status"},
+			row: unionTicket(), readOnly: []string{"_content", "secret", "status"},
 			options: []string{"status=done", "status=review"},
 		},
 		{
@@ -255,7 +255,7 @@ func TestRoleUnion_PerDimension(t *testing.T) {
 		},
 		{
 			name: "ceiling still removes after the union", ctx: app("ulla"), verdicts: update,
-			row: unionTicket(), hidden: []string{"secret", "status"}, readOnly: []string{"secret", "status"},
+			row: unionTicket(), hidden: []string{"secret", "status"}, readOnly: []string{"_content", "secret", "status"},
 			options: []string{"status=done", "status=review"},
 		},
 	}

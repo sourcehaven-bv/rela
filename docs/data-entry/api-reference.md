@@ -1500,6 +1500,12 @@ from the permissive default appear. An absent key in either map means
 signal letting the SPA distinguish "evaluated, no deviations" from
 "affordances not available" (anonymous fallback / pre-rollout server).
 
+`_fields._content` is the verdict on changing the body. It appears as
+`{ "writable": false }` when a `fields:` block applies to the row and does not
+list `_content`. A PATCH whose `content` differs from the stored body then
+returns 403 with rule `field-affordance:read-only:_content`. Create responses
+never carry it, because a create does not judge the body.
+
 ### Hidden fields and `_redacted`
 
 Hidden fields are doubly invisible in the payload: their **values** are
