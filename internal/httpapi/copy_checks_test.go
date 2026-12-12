@@ -12,10 +12,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -197,5 +200,53 @@ func TestCopyChecks_HiddenSourcePropertyRefusesUnchecked(t *testing.T) {
 	}
 	if _, err := st.GetEntity(t.Context(), entity.Ref{ID: "REP-1", Face: "published"}); err == nil {
 		t.Fatal("a refused copy wrote the published face")
+	}
+}
+
+type fakeRuleChecker struct{ res validator.RuleResult }
+
+func (f fakeRuleChecker) CheckEntity(
+	context.Context, metamodel.ValidationRule, *entity.Entity,
+) validator.RuleResult {
+	return f.res
+}
+
+func checkWith(t *testing.T, res validator.RuleResult) []entitymanager.CopyFinding {
+	t.Helper()
+	c := copyRuleChecker{rules: func() entityRuleChecker { return fakeRuleChecker{res: res} }}
+	src := entitymanager.CopySource{Entity: &entity.Entity{ID: "REP-1", Type: "report", Face: "draft"}}
+	out, err := c.CheckCopySource(t.Context(), []metamodel.ValidationRule{{Name: "ready"}}, src)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return out
+}
+
+func TestCopyRuleChecker_ScriptErrorIsUnchecked(t *testing.T) {
+	out := checkWith(t, validator.RuleResult{ScriptErrors: []*lua.ScriptError{{LuaMessage: "boom at /secret/path.lua:3"}}})
+	if len(out) != 1 || !out[0].Unchecked || out[0].Rule != "ready" {
+		t.Fatalf("findings = %+v, want one unchecked finding", out)
+	}
+	if strings.Contains(out[0].Message, "/secret/path.lua") {
+		t.Fatalf("the finding leaks script details: %q", out[0].Message)
+	}
+}
+
+func TestCopyRuleChecker_BoundsTheRefusal(t *testing.T) {
+	violations := make([]validator.RuleViolation, maxCopyFindings+25)
+	for i := range violations {
+		violations[i] = validator.RuleViolation{Message: strings.Repeat("x", maxCopyFindingRunes*4)}
+	}
+	out := checkWith(t, validator.RuleResult{Violations: violations})
+	if len(out) != maxCopyFindings+1 {
+		t.Fatalf("got %d findings, want %d", len(out), maxCopyFindings+1)
+	}
+	for _, f := range out[:maxCopyFindings] {
+		if n := len([]rune(f.Message)); n > maxCopyFindingRunes+1 {
+			t.Fatalf("message has %d runes, want at most %d", n, maxCopyFindingRunes+1)
+		}
+	}
+	if want := "25 more problems are not shown."; out[maxCopyFindings].Message != want {
+		t.Fatalf("summary = %q, want %q", out[maxCopyFindings].Message, want)
 	}
 }

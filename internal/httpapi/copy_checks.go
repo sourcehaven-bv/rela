@@ -18,6 +18,14 @@ import (
 // target's attachment lock while they run.
 const copyCheckTimeout = 10 * time.Second
 
+// maxCopyFindings and maxCopyFindingRunes bound the refusal a copy returns:
+// a rule may report one message per related entity, and a source can relate
+// to thousands.
+const (
+	maxCopyFindings     = 50
+	maxCopyFindingRunes = 300
+)
+
 // entityRuleChecker runs one validation rule against one entity.
 type entityRuleChecker interface {
 	CheckEntity(ctx context.Context, rule metamodel.ValidationRule, e *entityPkg.Entity) validator.RuleResult
@@ -78,7 +86,27 @@ func (c copyRuleChecker) CheckCopySource(
 				"The rule %q could not be checked.")...)
 		}
 	}
-	return out, nil
+	return boundFindings(out), nil
+}
+
+// boundFindings caps the number of findings and the length of each message.
+// The findings past the cap become one summary line, so the refusal stays a
+// refusal and the caller learns that more problems exist.
+func boundFindings(in []entitymanager.CopyFinding) []entitymanager.CopyFinding {
+	out := make([]entitymanager.CopyFinding, 0, min(len(in), maxCopyFindings+1))
+	for i, f := range in {
+		if i == maxCopyFindings {
+			out = append(out, entitymanager.CopyFinding{
+				Rule: f.Rule, Message: fmt.Sprintf("%d more problems are not shown.", len(in)-i),
+			})
+			break
+		}
+		if r := []rune(f.Message); len(r) > maxCopyFindingRunes {
+			f.Message = string(r[:maxCopyFindingRunes]) + "…"
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // uncheckedFindings returns one unchecked finding per rule, with format

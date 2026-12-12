@@ -666,7 +666,9 @@ The rules work as follows:
 A refused copy answers `422` with type `copy_guard_failed`. Each entry of
 `errors[]` has the rule name as `detail` and the text to show as `message`.
 Its code is `rule` for a violation, or `rule_unchecked` for a rule that could
-not be judged: a script error, a timeout or a hidden property. In `_copies`, an offer with `checks: true` has such rules.
+not be judged: a script error, a timeout or a hidden property. The refusal holds
+at most 50 entries; each message is cut at 300 characters, and a last entry
+says how many more problems were found. In `_copies`, an offer with `checks: true` has such rules.
 
 A copy also runs the triggers of the face it writes: the `created`
 triggers when it creates the face, and the `updated` triggers when it
