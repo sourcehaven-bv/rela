@@ -70,6 +70,11 @@ updates:
         update-types:
           - "minor"
           - "patch"
+      # The milkdown packages share @milkdown/ctx; bumped apart, the tree
+      # holds two copies and the editor no longer typechecks.
+      milkdown:
+        patterns:
+          - "@milkdown/*"
       testing:
         patterns:
           - "vitest"
