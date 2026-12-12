@@ -18,6 +18,13 @@
 // matches the proposer, so one proposer cannot extend another's changeset
 // when a caller forgets to check.
 //
+// # Untrusted content
+//
+// Values and bodies are what an automated writer wrote. The store bounds
+// their size and refuses NUL, but keeps bidi controls and other characters
+// that right-to-left text needs. A screen that shows proposed content must
+// make bidi controls visible, so a reviewer approves what gets applied.
+//
 // # Time
 //
 // Every method takes the evaluation instant `now` from its caller, so one fake
@@ -48,6 +55,10 @@ const (
 	// MaxOpenPerSource is the number of open or submitted changesets one
 	// proposer identity holds per source.
 	MaxOpenPerSource = 20
+	// MaxOpenPerIdentity is the number of open or submitted changesets one
+	// proposer identity holds across all its sources, so varying the source
+	// label cannot fill the store.
+	MaxOpenPerIdentity = 100
 	// MaxChangesets is the number of live changesets the whole store holds.
 	MaxChangesets = 2000
 	// MaxValueBytes is the largest JSON value of one property, base or
@@ -67,6 +78,11 @@ const (
 	MaxLabelRunes = 128
 	// MaxPage is the largest page [Store.List] returns.
 	MaxPage = 200
+	// MaxClaim is the longest a claim may hold ops before it lapses.
+	MaxClaim = time.Hour
+	// MaxLifetime is the furthest ahead an expiry may be set, so copied
+	// entity content cannot be kept without end.
+	MaxLifetime = 366 * 24 * time.Hour
 )
 
 var (
@@ -117,7 +133,8 @@ func CanTransition(from, to Status) bool {
 	}
 }
 
-// OpKind is what an op does.
+// OpKind names the write an op proposes; it decides which of Target,
+// Values, Body and Relation [CheckOp] requires.
 type OpKind string
 
 // The op kinds.
@@ -197,8 +214,9 @@ type Op struct {
 	Relation    *Relation  `json:"relation,omitempty"`
 	Warnings    []string   `json:"warnings,omitempty"`
 	State       OpState    `json:"state"`
-	// ClaimToken and ClaimUntil are set while State is applying.
-	ClaimToken string    `json:"claim_token,omitempty"`
+	// ClaimHash and ClaimUntil are set while State is applying. The hash is
+	// [HashToken] of the claimant's token; the token itself is never stored.
+	ClaimHash  string    `json:"claim_hash,omitempty"`
 	ClaimUntil time.Time `json:"claim_until,omitzero"`
 	DecidedBy  string    `json:"decided_by,omitempty"`
 	Decided    time.Time `json:"decided,omitzero"`
@@ -222,6 +240,9 @@ type Changeset struct {
 	Updated time.Time `json:"updated"`
 	Expires time.Time `json:"expires"`
 	Ops     []Op      `json:"ops"`
+	// SeqFloor is the highest seq of an op purged from the changeset, so a
+	// later append never reuses it.
+	SeqFloor int `json:"seq_floor,omitempty"`
 }
 
 // Summary is a changeset without its ops, as [Store.List] returns it.
@@ -280,8 +301,9 @@ type Claim struct {
 // every time it returns is in that form.
 type Store interface {
 	// Create stores cs with status open and no ops. It returns [ErrLimit]
-	// past [MaxOpenPerSource], [ErrFull] past [MaxChangesets], [ErrConflict]
-	// when the id is taken, and [ErrInvalid] per [CheckChangeset].
+	// past [MaxOpenPerSource] or [MaxOpenPerIdentity], [ErrFull] past
+	// [MaxChangesets], [ErrConflict] when the id is taken, and [ErrInvalid]
+	// per [CheckChangeset].
 	Create(ctx context.Context, cs Changeset, now time.Time) (Changeset, error)
 	// Append adds ops to an open changeset of the same proposer identity and
 	// source, numbering them after the existing ones. All or none: it returns
@@ -297,9 +319,9 @@ type Store interface {
 	// [CanTransition] allows it, and sets its Expires. A status not in from
 	// is [ErrConflict].
 	Transition(ctx context.Context, id string, from []Status, to Status, expires, now time.Time) (Changeset, error)
-	// ClaimOps moves the named pending ops to applying under c. All or none:
-	// an op that is not pending (or a lapsed claim) is [ErrConflict]. The
-	// changeset must be live.
+	// ClaimOps moves the named pending ops of a submitted changeset to
+	// applying under c; an op whose claim lapsed is taken over. All or none:
+	// any other op, or a changeset not submitted, is [ErrConflict].
 	ClaimOps(ctx context.Context, id string, c Claim, now time.Time) (Changeset, error)
 	// CompleteOps gives each op claimed under token its result state:
 	// accepted, rejected or stale. Every claimed op needs a result. Once no
@@ -308,12 +330,14 @@ type Store interface {
 	CompleteOps(ctx context.Context, id, token string, rs []Result, expires, now time.Time) (Changeset, error)
 	// ReleaseOps returns the ops claimed under token to pending.
 	ReleaseOps(ctx context.Context, id, token string, now time.Time) error
-	// RejectOps moves the named pending ops to rejected, all or none, and
-	// derives the status as CompleteOps does.
+	// RejectOps moves the named ops of a submitted changeset, each stored as
+	// pending, to rejected, all or none, and derives the status as
+	// CompleteOps does. An op under a claim is taken over first.
 	RejectOps(ctx context.Context, id string, seqs []int, by string, expires, now time.Time) (Changeset, error)
-	// EditOp replaces the proposed side of a pending op's values and body,
-	// keeping each base, and records by as editor. Values name properties
-	// the op already has; a nil body leaves the body alone.
+	// EditOp replaces the proposed side of a pending op's values and body in
+	// a submitted changeset, keeping each base, and records by as editor.
+	// Values name properties the op already has; a nil body leaves the body
+	// alone.
 	EditOp(
 		ctx context.Context, id string, seq int, vs []Value, body *string, by string, now time.Time,
 	) (Changeset, error)
@@ -325,8 +349,12 @@ type Store interface {
 	// stale, after a delete. Their content stays for the reviewer.
 	MarkStale(ctx context.Context, id string, now time.Time) error
 	// PurgeEntity removes every op that targets or references entity id,
-	// base values included, after a history purge or an erasure.
+	// base values included, after a history purge or an erasure. It reaches
+	// expired changesets too.
 	PurgeEntity(ctx context.Context, id string, now time.Time) error
+	// PurgeProposer removes every changeset proposed by identity, for an
+	// erasure of that principal.
+	PurgeProposer(ctx context.Context, identity string) error
 	// Close releases the backend's own resources. A shared handle, such as
 	// the store's connection pool, stays open.
 	Close() error
@@ -369,15 +397,15 @@ func (op Op) References(id string) bool {
 	return op.Relation != nil && (op.Relation.From.ID == id || op.Relation.To == id)
 }
 
-// Size is the number of bytes op counts against [MaxChangesetBytes]: its
-// values, its body texts and its warnings.
+// Size is the number of bytes op counts against [MaxChangesetBytes]: every
+// string and value it carries.
 func (op Op) Size() int {
-	n := valuesSize(op.Values)
+	n := len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) + valuesSize(op.Values)
 	if op.Body != nil {
 		n += len(op.Body.Base) + len(op.Body.Proposed)
 	}
-	if op.Relation != nil {
-		n += valuesSize(op.Relation.Values)
+	if r := op.Relation; r != nil {
+		n += len(r.Type) + len(r.From.ID) + len(r.From.Face) + len(r.To) + valuesSize(r.Values)
 	}
 	for _, w := range op.Warnings {
 		n += len(w)

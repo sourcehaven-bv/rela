@@ -1,6 +1,11 @@
 package proposals
 
 import (
+	"bytes"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/hex"
+	"encoding/json"
 	"slices"
 	"time"
 )
@@ -9,6 +14,11 @@ import (
 // validates its input, changes cs in place and sets Updated, or returns an
 // error and leaves cs unchanged. A backend loads a changeset under its lock,
 // calls one, and writes the result back, so the rules live in one place.
+//
+// Reviewers decide only submitted changesets: an open one is still being
+// built. Rejecting and editing need an op whose stored state is pending; an
+// op under a claim, lapsed or not, is taken over with a new claim first, so a
+// slow reviewer's late completion can never land on content nobody applied.
 
 // ApplyAppend appends ops to cs per [Store.Append].
 func ApplyAppend(cs *Changeset, p Proposer, source string, ops []Op, now time.Time) error {
@@ -24,18 +34,59 @@ func ApplyAppend(cs *Changeset, p Proposer, source string, ops []Op, now time.Ti
 	if Size(cs.Ops)+Size(ops) > MaxChangesetBytes {
 		return ErrLimit
 	}
-	next := len(cs.Ops)
+	next := max(maxSeq(cs.Ops), cs.SeqFloor)
 	for _, op := range ops {
 		next++
 		op.Seq = next
 		op.State = OpPending
-		cs.Ops = append(cs.Ops, op)
+		cs.Ops = append(cs.Ops, compactOp(op))
 	}
 	cs.Updated = Instant(now)
 	return nil
 }
 
-// ApplyTransition moves cs per [Store.Transition].
+// compactOp stores op's values in compact JSON, the form encoding/json
+// writes them in, so a value reads back as stored and its size is stable.
+func compactOp(op Op) Op {
+	op.Values = compactValues(op.Values)
+	if op.Relation != nil {
+		rel := *op.Relation
+		rel.Values = compactValues(rel.Values)
+		op.Relation = &rel
+	}
+	return op
+}
+
+func compactValues(vs []Value) []Value {
+	out := slices.Clone(vs)
+	for i := range out {
+		out[i].Base = compactJSON(out[i].Base)
+		out[i].Proposed = compactJSON(out[i].Proposed)
+	}
+	return out
+}
+
+func compactJSON(raw json.RawMessage) json.RawMessage {
+	if len(raw) == 0 {
+		return raw
+	}
+	var buf bytes.Buffer
+	if json.Compact(&buf, raw) != nil {
+		return raw
+	}
+	return buf.Bytes()
+}
+
+func maxSeq(ops []Op) int {
+	highest := 0
+	for _, op := range ops {
+		highest = max(highest, op.Seq)
+	}
+	return highest
+}
+
+// ApplyTransition moves cs per [Store.Transition]. Submitting needs at least
+// one op. Withdrawing waits while a live claim is applying.
 func ApplyTransition(cs *Changeset, from []Status, to Status, expires, now time.Time) error {
 	if err := CheckExpires(expires, now); err != nil {
 		return err
@@ -43,27 +94,35 @@ func ApplyTransition(cs *Changeset, from []Status, to Status, expires, now time.
 	if !slices.Contains(from, cs.Status) || !CanTransition(cs.Status, to) {
 		return ErrConflict
 	}
+	if to == StatusSubmitted && len(cs.Ops) == 0 {
+		return invalid("a changeset without ops cannot be submitted")
+	}
+	applying := func(op Op) bool { return op.EffectiveState(now) == OpApplying }
+	if to == StatusWithdrawn && slices.ContainsFunc(cs.Ops, applying) {
+		return ErrConflict
+	}
 	cs.Status = to
 	cs.Expires = Instant(expires)
-	cs.Updated = Instant(now)
+	settle(cs, expires, now)
 	return nil
 }
 
-// ApplyClaim claims ops per [Store.ClaimOps].
+// ApplyClaim claims ops per [Store.ClaimOps]. An op whose claim lapsed is
+// taken over: it counts as pending.
 func ApplyClaim(cs *Changeset, c Claim, now time.Time) error {
 	if err := CheckClaim(c, now); err != nil {
 		return err
 	}
-	if !cs.Status.Live() {
+	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := pendingIndexes(cs, c.Seqs, now)
+	idx, err := indexesIn(cs, c.Seqs, func(op Op) bool { return op.EffectiveState(now) == OpPending })
 	if err != nil {
 		return err
 	}
 	for _, i := range idx {
 		cs.Ops[i].State = OpApplying
-		cs.Ops[i].ClaimToken = c.Token
+		cs.Ops[i].ClaimHash = HashToken(c.Token)
 		cs.Ops[i].ClaimUntil = Instant(c.Until)
 		cs.Ops[i].DecidedBy = c.By
 	}
@@ -71,8 +130,20 @@ func ApplyClaim(cs *Changeset, c Claim, now time.Time) error {
 	return nil
 }
 
+// HashToken is the form a claim token is stored and compared in, so a read
+// of a changeset never yields a token that completes its ops.
+func HashToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
+func holdsToken(op Op, hash string) bool {
+	return op.State == OpApplying && subtle.ConstantTimeCompare([]byte(op.ClaimHash), []byte(hash)) == 1
+}
+
 // ApplyComplete records results per [Store.CompleteOps]. A claim that lapsed
-// but was not taken over still completes: its apply already happened.
+// but was not taken over still completes, because its apply already
+// happened, and so does one on a changeset withdrawn since.
 func ApplyComplete(cs *Changeset, token string, rs []Result, expires, now time.Time) error {
 	if err := CheckToken(token); err != nil {
 		return err
@@ -81,13 +152,15 @@ func ApplyComplete(cs *Changeset, token string, rs []Result, expires, now time.T
 	if err != nil {
 		return err
 	}
+	hash := HashToken(token)
 	claimed := 0
 	for _, op := range cs.Ops {
-		if op.State == OpApplying && op.ClaimToken == token {
-			claimed++
-			if _, ok := results[op.Seq]; !ok {
-				return invalid("every claimed op needs a result")
-			}
+		if !holdsToken(op, hash) {
+			continue
+		}
+		claimed++
+		if _, ok := results[op.Seq]; !ok {
+			return invalid("every claimed op needs a result")
 		}
 	}
 	if claimed == 0 || claimed != len(results) {
@@ -95,14 +168,18 @@ func ApplyComplete(cs *Changeset, token string, rs []Result, expires, now time.T
 	}
 	for i := range cs.Ops {
 		if st, ok := results[cs.Ops[i].Seq]; ok {
+			clearClaim(&cs.Ops[i])
 			cs.Ops[i].State = st
-			cs.Ops[i].ClaimToken = ""
-			cs.Ops[i].ClaimUntil = time.Time{}
 			cs.Ops[i].Decided = Instant(now)
 		}
 	}
 	settle(cs, expires, now)
 	return nil
+}
+
+func clearClaim(op *Op) {
+	op.ClaimHash = ""
+	op.ClaimUntil = time.Time{}
 }
 
 func resultMap(rs []Result) (map[int]OpState, error) {
@@ -128,14 +205,14 @@ func ApplyRelease(cs *Changeset, token string, now time.Time) (bool, error) {
 	if err := CheckToken(token); err != nil {
 		return false, err
 	}
+	hash := HashToken(token)
 	found := false
 	for i := range cs.Ops {
-		if cs.Ops[i].State != OpApplying || cs.Ops[i].ClaimToken != token {
+		if !holdsToken(cs.Ops[i], hash) {
 			continue
 		}
+		clearClaim(&cs.Ops[i])
 		cs.Ops[i].State = OpPending
-		cs.Ops[i].ClaimToken = ""
-		cs.Ops[i].ClaimUntil = time.Time{}
 		cs.Ops[i].DecidedBy = ""
 		found = true
 	}
@@ -153,23 +230,23 @@ func ApplyReject(cs *Changeset, seqs []int, by string, expires, now time.Time) e
 	if err := checkRequiredText("reviewer", by); err != nil {
 		return err
 	}
-	if !cs.Status.Live() {
+	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := pendingIndexes(cs, seqs, now)
+	idx, err := indexesIn(cs, seqs, storedPending)
 	if err != nil {
 		return err
 	}
 	for _, i := range idx {
 		cs.Ops[i].State = OpRejected
-		cs.Ops[i].ClaimToken = ""
-		cs.Ops[i].ClaimUntil = time.Time{}
 		cs.Ops[i].DecidedBy = by
 		cs.Ops[i].Decided = Instant(now)
 	}
 	settle(cs, expires, now)
 	return nil
 }
+
+func storedPending(op Op) bool { return op.State == OpPending }
 
 // ApplyEdit edits a pending op per [Store.EditOp].
 func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now time.Time) error {
@@ -179,10 +256,10 @@ func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now 
 	if len(vs) == 0 && body == nil {
 		return invalid("an edit changes at least one value or the body")
 	}
-	if !cs.Status.Live() {
+	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := pendingIndexes(cs, []int{seq}, now)
+	idx, err := indexesIn(cs, []int{seq}, storedPending)
 	if err != nil {
 		return err
 	}
@@ -190,6 +267,7 @@ func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now 
 	if err != nil {
 		return err
 	}
+	edited = compactOp(edited)
 	edited.EditedBy = by
 	edited.Edited = Instant(now)
 	ops := slices.Clone(cs.Ops)
@@ -242,8 +320,7 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 	for i := range cs.Ops {
 		op := &cs.Ops[i]
 		if op.Kind == OpCreate && op.Target.ID == to && op.EffectiveState(now) == OpPending {
-			op.State = OpStale
-			op.Decided = Instant(now)
+			markStale(op, now)
 			changed = true
 		}
 		if op.Target.ID == from {
@@ -258,6 +335,12 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 		settleKeepingExpiry(cs, now)
 	}
 	return changed
+}
+
+func markStale(op *Op, now time.Time) {
+	clearClaim(op)
+	op.State = OpStale
+	op.Decided = Instant(now)
 }
 
 func renameRelation(op *Op, from, to string) bool {
@@ -283,10 +366,7 @@ func ApplyMarkStale(cs *Changeset, id string, now time.Time) bool {
 		if !cs.Ops[i].References(id) || cs.Ops[i].EffectiveState(now) != OpPending {
 			continue
 		}
-		cs.Ops[i].State = OpStale
-		cs.Ops[i].ClaimToken = ""
-		cs.Ops[i].ClaimUntil = time.Time{}
-		cs.Ops[i].Decided = Instant(now)
+		markStale(&cs.Ops[i], now)
 		changed = true
 	}
 	if changed {
@@ -296,11 +376,15 @@ func ApplyMarkStale(cs *Changeset, id string, now time.Time) bool {
 }
 
 // ApplyPurge removes every op that references id per [Store.PurgeEntity]
-// and reports whether cs changed. Seqs of the remaining ops are kept.
+// and reports whether cs changed. Seqs of the remaining ops are kept, and new
+// ops are numbered after the highest seq ever used.
 func ApplyPurge(cs *Changeset, id string, now time.Time) bool {
 	kept := slices.DeleteFunc(slices.Clone(cs.Ops), func(op Op) bool { return op.References(id) })
 	if len(kept) == len(cs.Ops) {
 		return false
+	}
+	if cs.SeqFloor < maxSeq(cs.Ops) {
+		cs.SeqFloor = maxSeq(cs.Ops)
 	}
 	cs.Ops = kept
 	settleKeepingExpiry(cs, now)
@@ -328,11 +412,11 @@ func opEntityIDs(op Op) []string {
 	return []string{op.Target.ID}
 }
 
-func pendingIndexes(cs *Changeset, seqs []int, now time.Time) ([]int, error) {
+func indexesIn(cs *Changeset, seqs []int, ok func(Op) bool) ([]int, error) {
 	idx := make([]int, 0, len(seqs))
 	for _, s := range seqs {
 		i := slices.IndexFunc(cs.Ops, func(op Op) bool { return op.Seq == s })
-		if i < 0 || cs.Ops[i].EffectiveState(now) != OpPending {
+		if i < 0 || !ok(cs.Ops[i]) {
 			return nil, ErrConflict
 		}
 		idx = append(idx, i)
@@ -340,9 +424,14 @@ func pendingIndexes(cs *Changeset, seqs []int, now time.Time) ([]int, error) {
 	return idx, nil
 }
 
+// settle derives the decided status of a submitted changeset once none of
+// its ops is undecided. A changeset with no ops left keeps its status.
 func settle(cs *Changeset, expires, now time.Time) {
 	cs.Updated = Instant(now)
-	if st, done := DeriveStatus(cs.Ops, now); done && cs.Status.Live() {
+	if cs.Status != StatusSubmitted || len(cs.Ops) == 0 {
+		return
+	}
+	if st, done := DeriveStatus(cs.Ops, now); done {
 		cs.Status = st
 		cs.Expires = Instant(expires)
 	}

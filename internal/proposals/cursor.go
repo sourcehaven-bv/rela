@@ -9,6 +9,12 @@ import (
 	"time"
 )
 
+// The years a cursor may name: inside what every backend can store.
+const (
+	minCursorYear = 1
+	maxCursorYear = 9999
+)
+
 // Cursor is a position in the order [Store.List] returns: newest created
 // first, then id descending.
 type Cursor struct {
@@ -37,7 +43,11 @@ func DecodeCursor(s string) (Cursor, bool, error) {
 	if !found || perr != nil || CheckID(id) != nil {
 		return Cursor{}, false, invalid("malformed page cursor")
 	}
-	return Cursor{Created: time.UnixMicro(us).UTC(), ID: id}, true, nil
+	created := time.UnixMicro(us).UTC()
+	if created.Year() < minCursorYear || created.Year() > maxCursorYear {
+		return Cursor{}, false, invalid("malformed page cursor")
+	}
+	return Cursor{Created: created, ID: id}, true, nil
 }
 
 // After reports whether a changeset created at created with id id comes after

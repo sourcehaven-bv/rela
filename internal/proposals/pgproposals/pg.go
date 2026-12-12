@@ -9,12 +9,19 @@
 //
 // # Locks
 //
-// Create locks the single changeset_counters row first; that serializes both
-// caps. It prunes expired rows with SKIP LOCKED, so it never waits on a row
-// another write holds. A write to one changeset locks that row only. The
-// entity hooks lock the rows they change in id order. No write takes a
-// changeset row and then the counter row, so no two writes wait on each
-// other in a cycle.
+// Create locks the single changeset_counters row first; that serializes the
+// caps. Every write first prunes expired rows with SKIP LOCKED, so it never
+// waits on a row another write holds. A write to one changeset locks that row
+// only. The entity hooks lock the rows they change in id order. No write
+// takes a changeset row and then the counter row, so no two writes wait on
+// each other in a cycle.
+//
+// The document is stored as bytes, not JSONB, so a value comes back exactly
+// as it was proposed: JSONB would reorder keys and change its size.
+//
+// A hook finds changesets through changeset_refs in one statement. An append
+// that commits while that statement runs can add a reference the hook does
+// not see; its op then goes stale when it is applied, and expiry removes it.
 //
 // This package does not depend on internal/store; a changeset is not graph
 // content. It shares the store's connection pool, injected by the
@@ -81,13 +88,12 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
 	cs.Ops = []proposals.Op{}
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `SELECT created FROM changeset_counters FOR UPDATE`); err != nil {
+		var created int64
+		if err := tx.QueryRow(ctx, `SELECT created FROM changeset_counters FOR UPDATE`).Scan(&created); err != nil {
 			return fmt.Errorf("pgproposals: lock counters: %w", err)
 		}
-		if _, err := tx.Exec(ctx, `
-			DELETE FROM changesets WHERE id IN (
-				SELECT id FROM changesets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED)`, now); err != nil {
-			return fmt.Errorf("pgproposals: prune: %w", err)
+		if err := prune(ctx, tx, now); err != nil {
+			return err
 		}
 		if err := checkCaps(ctx, tx, cs, now); err != nil {
 			return err
@@ -104,16 +110,27 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	return cs, nil
 }
 
+// prune removes expired changesets that no other transaction holds.
+func prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
+	if _, err := tx.Exec(ctx, `
+		DELETE FROM changesets WHERE id IN (
+			SELECT id FROM changesets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED)`, now); err != nil {
+		return fmt.Errorf("pgproposals: prune: %w", err)
+	}
+	return nil
+}
+
 func checkCaps(ctx context.Context, tx pgx.Tx, cs proposals.Changeset, now time.Time) error {
-	var mine, total int
+	var perSource, perIdentity, total int
 	if err := tx.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status IN ('open', 'submitted')),
+		       count(*) FILTER (WHERE proposer_identity = $1 AND status IN ('open', 'submitted')),
 		       count(*)
 		FROM changesets WHERE expires_at > $3`,
-		cs.Proposer.Identity, cs.Source, now).Scan(&mine, &total); err != nil {
+		cs.Proposer.Identity, cs.Source, now).Scan(&perSource, &perIdentity, &total); err != nil {
 		return fmt.Errorf("pgproposals: count: %w", err)
 	}
-	if mine >= proposals.MaxOpenPerSource {
+	if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
 		return proposals.ErrLimit
 	}
 	if total >= proposals.MaxChangesets {
@@ -210,6 +227,9 @@ func (s *Store) mutate(
 	now = proposals.Instant(now)
 	var out proposals.Changeset
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := prune(ctx, tx, now); err != nil {
+			return err
+		}
 		var raw []byte
 		err := tx.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2 FOR UPDATE`,
 			id, now).Scan(&raw)
@@ -233,13 +253,23 @@ func (s *Store) mutate(
 }
 
 // each applies fn to every changeset that references any of ids, in id order,
-// and saves those it changed.
-func (s *Store) each(ctx context.Context, ids []string, fn func(cs *proposals.Changeset) bool) error {
+// and saves those it changed. It prunes first, so it reaches only live
+// changesets unless withExpired, which a purge needs.
+func (s *Store) each(
+	ctx context.Context, ids []string, now time.Time, withExpired bool, fn func(cs *proposals.Changeset) bool,
+) error {
+	now = proposals.Instant(now)
 	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if !withExpired {
+			if err := prune(ctx, tx, now); err != nil {
+				return err
+			}
+		}
 		rows, err := tx.Query(ctx, `
 			SELECT c.doc FROM changesets c
 			WHERE c.id IN (SELECT changeset_id FROM changeset_refs WHERE entity_id = ANY($1))
-			ORDER BY c.id FOR UPDATE`, ids)
+			  AND ($2 OR c.expires_at > $3)
+			ORDER BY c.id FOR UPDATE`, ids, withExpired, now)
 		if err != nil {
 			return fmt.Errorf("pgproposals: load for hook: %w", err)
 		}
@@ -397,20 +427,20 @@ func (s *Store) EditOp(
 
 // RenameEntity implements [proposals.Store.RenameEntity].
 func (s *Store) RenameEntity(ctx context.Context, from, to string, now time.Time) error {
-	if from == "" || to == "" {
-		return fmt.Errorf("%w: rename needs both ids", proposals.ErrInvalid)
+	if err := proposals.CheckRename(from, to); err != nil {
+		return err
 	}
-	return s.each(ctx, []string{from, to}, func(cs *proposals.Changeset) bool {
+	return s.each(ctx, []string{from, to}, now, false, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyRename(cs, from, to, now)
 	})
 }
 
 // MarkStale implements [proposals.Store.MarkStale].
 func (s *Store) MarkStale(ctx context.Context, id string, now time.Time) error {
-	if id == "" {
-		return fmt.Errorf("%w: entity id must be non-empty", proposals.ErrInvalid)
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
 	}
-	return s.each(ctx, []string{id}, func(cs *proposals.Changeset) bool {
+	return s.each(ctx, []string{id}, now, false, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyMarkStale(cs, id, now)
 	})
 }
@@ -418,10 +448,21 @@ func (s *Store) MarkStale(ctx context.Context, id string, now time.Time) error {
 // PurgeEntity implements [proposals.Store.PurgeEntity]. It reaches expired
 // changesets too, because their content must go as well.
 func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error {
-	if id == "" {
-		return fmt.Errorf("%w: entity id must be non-empty", proposals.ErrInvalid)
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
 	}
-	return s.each(ctx, []string{id}, func(cs *proposals.Changeset) bool {
+	return s.each(ctx, []string{id}, now, true, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyPurge(cs, id, now)
 	})
+}
+
+// PurgeProposer implements [proposals.Store.PurgeProposer].
+func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
+	if err := proposals.CheckProposer(proposals.Proposer{Identity: identity}); err != nil {
+		return err
+	}
+	if _, err := s.db.Exec(ctx, `DELETE FROM changesets WHERE proposer_identity = $1`, identity); err != nil {
+		return fmt.Errorf("pgproposals: purge proposer: %w", err)
+	}
+	return nil
 }

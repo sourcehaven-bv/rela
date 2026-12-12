@@ -3,6 +3,7 @@
 package proposalstest
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -67,6 +68,14 @@ func RunAll(t *testing.T, newStore Factory) {
 		"MarkStale":                  testMarkStale,
 		"PurgeEntity":                testPurgeEntity,
 		"RoundTripsValues":           testRoundTripsValues,
+		"AppendAfterPurgeNewSeqs":    testAppendAfterPurgeNewSeqs,
+		"WithdrawWaitsForClaim":      testWithdrawWaitsForClaim,
+		"RejectAndEditNeedTakeover":  testRejectAndEditNeedTakeover,
+		"TokenIsNeverStored":         testTokenIsNeverStored,
+		"PerIdentityCap":             testPerIdentityCap,
+		"RefusesForgedAndNUL":        testRefusesForgedAndNUL,
+		"PurgeProposer":              testPurgeProposer,
+		"HookInputChecks":            testHookInputChecks,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -123,10 +132,21 @@ func create(t *testing.T, s proposals.Store, cs proposals.Changeset) proposals.C
 	return got
 }
 
-func withOps(t *testing.T, s proposals.Store, n int, ops ...proposals.Op) proposals.Changeset {
+// openWithOps creates changeset n with ops and leaves it open.
+func openWithOps(t *testing.T, s proposals.Store, n int, ops ...proposals.Op) proposals.Changeset {
 	t.Helper()
 	cs := create(t, s, NewChangeset(agent, n))
 	got, err := s.Append(context.Background(), cs.ID, agent, cs.Source, ops, T0)
+	require.NoError(t, err)
+	return got
+}
+
+// withOps creates changeset n with ops and submits it for review.
+func withOps(t *testing.T, s proposals.Store, n int, ops ...proposals.Op) proposals.Changeset {
+	t.Helper()
+	cs := openWithOps(t, s, n, ops...)
+	got, err := s.Transition(context.Background(), cs.ID, []proposals.Status{proposals.StatusOpen},
+		proposals.StatusSubmitted, cs.Expires, T0)
 	require.NoError(t, err)
 	return got
 }
@@ -224,7 +244,7 @@ func testOpenCapPerSource(t *testing.T, newStore Factory) {
 func testAppendNumbersOps(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
-	cs := withOps(t, s, 1, PatchOp("T-1"), RelateOp("T-1", "T-2"))
+	cs := openWithOps(t, s, 1, PatchOp("T-1"), RelateOp("T-1", "T-2"))
 	got, err := s.Append(context.Background(), cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-3")}, T0)
 	require.NoError(t, err)
 	require.Len(t, got.Ops, 3)
@@ -243,6 +263,8 @@ func testAppendOnlyByProposer(t *testing.T, newStore Factory) {
 	require.ErrorIs(t, err, proposals.ErrConflict)
 	_, err = s.Append(ctx, cs.ID, agent, "mcp:else", []proposals.Op{PatchOp("T-1")}, T0)
 	require.ErrorIs(t, err, proposals.ErrConflict)
+	_, err = s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-1")}, T0)
+	require.NoError(t, err)
 	open := []proposals.Status{proposals.StatusOpen}
 	_, err = s.Transition(ctx, cs.ID, open, proposals.StatusSubmitted, T0.Add(day), T0)
 	require.NoError(t, err)
@@ -325,13 +347,24 @@ func testTransitionTable(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
-	cs := withOps(t, s, 1, PatchOp("T-1"))
+	empty := create(t, s, NewChangeset(agent, 2))
+	_, err := s.Transition(ctx, empty.ID, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
+		T0.Add(day), T0)
+	require.ErrorIs(t, err, proposals.ErrInvalid, "an empty changeset cannot be submitted")
+	_, err = s.Transition(ctx, empty.ID, []proposals.Status{proposals.StatusOpen}, proposals.StatusWithdrawn,
+		T0.Add(proposals.MaxLifetime+day), T0)
+	require.ErrorIs(t, err, proposals.ErrInvalid, "expiry beyond the maximum lifetime")
+	cs := openWithOps(t, s, 1, PatchOp("T-1"))
+	_, err = s.ClaimOps(ctx, cs.ID, claim(1), T0)
+	require.ErrorIs(t, err, proposals.ErrConflict, "an open changeset takes no decisions")
+	_, err = s.RejectOps(ctx, cs.ID, []int{1}, "alice", T0.Add(day), T0)
+	require.ErrorIs(t, err, proposals.ErrConflict, "an open changeset takes no decisions")
 	open := []proposals.Status{proposals.StatusOpen}
 	for _, to := range []proposals.Status{proposals.StatusAccepted, proposals.StatusRejected, proposals.StatusPartial} {
-		_, err := s.Transition(ctx, cs.ID, open, to, T0.Add(day), T0)
+		_, err = s.Transition(ctx, cs.ID, open, to, T0.Add(day), T0)
 		require.ErrorIs(t, err, proposals.ErrConflict, "%s is derived, never set", to)
 	}
-	_, err := s.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusSubmitted},
+	_, err = s.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusSubmitted},
 		proposals.StatusWithdrawn, T0.Add(day), T0)
 	require.ErrorIs(t, err, proposals.ErrConflict, "the current status must be listed")
 	got, err := s.Transition(ctx, cs.ID, open, proposals.StatusSubmitted, T0.Add(3*day), T0)
@@ -365,7 +398,7 @@ func testClaimCompleteDerivesStatus(t *testing.T, newStore Factory) {
 	assert.Equal(t, proposals.StatusPartial, got.Status)
 	assert.Equal(t, T0.Add(monthDays*day), got.Expires)
 	assert.Equal(t, "alice", got.Ops[0].DecidedBy)
-	assert.Empty(t, got.Ops[0].ClaimToken)
+	assert.Empty(t, got.Ops[0].ClaimHash)
 }
 
 func testClaimIsAllOrNone(t *testing.T, newStore Factory) {
@@ -438,7 +471,7 @@ func testRejectDerivesStatus(t *testing.T, newStore Factory) {
 	cs := withOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"))
 	got, err := s.RejectOps(ctx, cs.ID, []int{1}, "alice", T0.Add(day), T0)
 	require.NoError(t, err)
-	assert.Equal(t, proposals.StatusOpen, got.Status, "an op is still pending")
+	assert.Equal(t, proposals.StatusSubmitted, got.Status, "an op is still pending")
 	_, err = s.RejectOps(ctx, cs.ID, []int{1, 2}, "alice", T0.Add(day), T0)
 	require.ErrorIs(t, err, proposals.ErrConflict, "op 1 is no longer pending")
 	got, err = s.RejectOps(ctx, cs.ID, []int{2}, "alice", T0.Add(day), T0)
@@ -676,7 +709,7 @@ func testRoundTripsValues(t *testing.T, newStore Factory) {
 		BaseVersion: "abc", Warnings: []string{"title is long"},
 		Values: []proposals.Value{
 			{Property: "owner", Base: json.RawMessage(`"x"`), Unset: true},
-			{Property: "tags", Proposed: json.RawMessage(`["a","b"]`)},
+			{Property: "tags", Proposed: json.RawMessage(`{"z": 1,  "a":[ "b" ]}`)},
 		},
 	}
 	rel := RelateOp("P-1", "C-1")
@@ -688,7 +721,9 @@ func testRoundTripsValues(t *testing.T, newStore Factory) {
 	require.Len(t, got.Ops, 2)
 	assert.Equal(t, op.Target, got.Ops[0].Target)
 	assert.True(t, got.Ops[0].Values[0].Unset)
-	assert.JSONEq(t, `["a","b"]`, string(got.Ops[0].Values[1].Proposed))
+	stored := got.Ops[0].Values[1].Proposed
+	assert.Len(t, stored, len(`{"z":1,"a":["b"]}`), "compacted")
+	assert.Less(t, bytes.Index(stored, []byte(`"z"`)), bytes.Index(stored, []byte(`"a"`)), "key order kept")
 	assert.Equal(t, []string{"title is long"}, got.Ops[0].Warnings)
 	assert.Equal(t, "abc", got.Ops[0].BaseVersion)
 	assert.Equal(t, rel.Relation.From, got.Ops[1].Relation.From)
@@ -700,4 +735,162 @@ func mustFace(t *testing.T, name string) entity.Face {
 	f, err := entity.ParseFace(name)
 	require.NoError(t, err)
 	return f
+}
+
+func testAppendAfterPurgeNewSeqs(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := openWithOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"), PatchOp("T-3"))
+	require.NoError(t, s.PurgeEntity(ctx, "T-3", T0))
+	got, err := s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-4")}, T0)
+	require.NoError(t, err)
+	seqs := make([]int, len(got.Ops))
+	for i, op := range got.Ops {
+		seqs[i] = op.Seq
+	}
+	assert.Equal(t, []int{1, 2, 4}, seqs, "a purged seq is never reused")
+}
+
+func testWithdrawWaitsForClaim(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := withOps(t, s, 1, PatchOp("T-1"))
+	_, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
+	require.NoError(t, err)
+	submitted := []proposals.Status{proposals.StatusSubmitted}
+	_, err = s.Transition(ctx, cs.ID, submitted, proposals.StatusWithdrawn, T0.Add(day), T0)
+	require.ErrorIs(t, err, proposals.ErrConflict, "an apply is running")
+	later := T0.Add(time.Minute)
+	_, err = s.Transition(ctx, cs.ID, submitted, proposals.StatusWithdrawn, later.Add(day), later)
+	require.NoError(t, err, "a lapsed claim does not hold the proposer back")
+	got, err := s.CompleteOps(ctx, cs.ID, token1, []proposals.Result{{Seq: 1, State: proposals.OpAccepted}},
+		later.Add(day), later)
+	require.NoError(t, err, "the late apply is still recorded")
+	assert.Equal(t, proposals.OpAccepted, got.Ops[0].State)
+	assert.Equal(t, proposals.StatusWithdrawn, got.Status)
+}
+
+func testRejectAndEditNeedTakeover(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := withOps(t, s, 1, PatchOp("T-1"))
+	_, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
+	require.NoError(t, err)
+	later := T0.Add(time.Minute)
+	_, err = s.RejectOps(ctx, cs.ID, []int{1}, "bob", later.Add(day), later)
+	require.ErrorIs(t, err, proposals.ErrConflict, "a lapsed claim is taken over before a reject")
+	_, err = s.EditOp(ctx, cs.ID, 1, []proposals.Value{{Property: "title", Proposed: json.RawMessage(`"x"`)}},
+		nil, "bob", later)
+	require.ErrorIs(t, err, proposals.ErrConflict, "a lapsed claim is taken over before an edit")
+	takeover := proposals.Claim{Seqs: []int{1}, By: "bob", Token: token2, Until: later.Add(time.Minute)}
+	_, err = s.ClaimOps(ctx, cs.ID, takeover, later)
+	require.NoError(t, err)
+	require.NoError(t, s.ReleaseOps(ctx, cs.ID, token2, later))
+	_, err = s.EditOp(ctx, cs.ID, 1, []proposals.Value{{Property: "title", Proposed: json.RawMessage(`"x"`)}},
+		nil, "bob", later)
+	require.NoError(t, err)
+	_, err = s.CompleteOps(ctx, cs.ID, token1, []proposals.Result{{Seq: 1, State: proposals.OpAccepted}},
+		later.Add(day), later)
+	require.ErrorIs(t, err, proposals.ErrConflict, "the first claim no longer completes")
+}
+
+func testTokenIsNeverStored(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := withOps(t, s, 1, PatchOp("T-1"))
+	_, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
+	require.NoError(t, err)
+	got, err := s.Get(ctx, cs.ID, T0)
+	require.NoError(t, err)
+	raw, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), token1)
+	assert.Equal(t, proposals.HashToken(token1), got.Ops[0].ClaimHash)
+	_, err = s.CompleteOps(ctx, cs.ID, got.Ops[0].ClaimHash, []proposals.Result{{Seq: 1, State: proposals.OpAccepted}},
+		T0.Add(day), T0)
+	require.Error(t, err, "the stored hash does not complete the claim")
+	tooLong := claim(1)
+	tooLong.Token = token2
+	tooLong.Until = T0.Add(proposals.MaxClaim + time.Second)
+	_, err = s.ClaimOps(ctx, cs.ID, tooLong, T0)
+	require.ErrorIs(t, err, proposals.ErrInvalid)
+}
+
+func testPerIdentityCap(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	for i := range proposals.MaxOpenPerIdentity {
+		cs := NewChangeset(agent, i+1)
+		cs.Source = fmt.Sprintf("source-%d", i)
+		_, err := s.Create(ctx, cs, T0)
+		require.NoError(t, err)
+	}
+	cs := NewChangeset(agent, otherCSNum*10)
+	cs.Source = "source-new"
+	_, err := s.Create(ctx, cs, T0)
+	require.ErrorIs(t, err, proposals.ErrLimit, "varying the source does not lift the cap")
+}
+
+func testRefusesForgedAndNUL(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := create(t, s, NewChangeset(agent, 1))
+	cases := map[string]proposals.Op{
+		"decided time": func() proposals.Op { o := PatchOp("T-1"); o.Decided = T0; return o }(),
+		"edited time":  func() proposals.Op { o := PatchOp("T-1"); o.Edited = T0; return o }(),
+		"claim until":  func() proposals.Op { o := PatchOp("T-1"); o.ClaimUntil = T0; return o }(),
+		"nul in body": func() proposals.Op {
+			o := PatchOp("T-1")
+			o.Body = &proposals.Text{Base: "a", Proposed: "a\x00b"}
+			return o
+		}(),
+		"nul in value": func() proposals.Op {
+			o := PatchOp("T-1")
+			o.Values[0].Proposed = json.RawMessage(`"a\u0000b"`)
+			return o
+		}(),
+		"control in type": func() proposals.Op { o := PatchOp("T-1"); o.Type = "task\n"; return o }(),
+		"long relation type": func() proposals.Op {
+			o := RelateOp("T-1", "T-2")
+			o.Relation.Type = strings.Repeat("r", proposals.MaxLabelRunes+1)
+			return o
+		}(),
+	}
+	for name, op := range cases {
+		t.Run(name, func(t *testing.T) {
+			_, err := s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{op}, T0)
+			require.ErrorIs(t, err, proposals.ErrInvalid)
+		})
+	}
+}
+
+func testPurgeProposer(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	mine := withOps(t, s, 1, PatchOp("T-1"))
+	theirs := create(t, s, NewChangeset(other, 2))
+	require.NoError(t, s.PurgeProposer(ctx, agent.Identity))
+	_, err := s.Get(ctx, mine.ID, T0)
+	require.ErrorIs(t, err, proposals.ErrNotFound)
+	_, err = s.Get(ctx, theirs.ID, T0)
+	require.NoError(t, err)
+	require.ErrorIs(t, s.PurgeProposer(ctx, ""), proposals.ErrInvalid)
+}
+
+func testHookInputChecks(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-1", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-2@draft", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.MarkStale(ctx, "", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.PurgeEntity(ctx, "bad id", T0), proposals.ErrInvalid)
 }

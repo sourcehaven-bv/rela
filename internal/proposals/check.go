@@ -1,8 +1,10 @@
 package proposals
 
 import (
+	"bytes"
 	"encoding/json"
 	"regexp"
+	"strings"
 	"time"
 	"unicode"
 	"unicode/utf8"
@@ -97,10 +99,38 @@ func CheckChangeset(cs Changeset, now time.Time) error {
 	return CheckExpires(cs.Expires, now)
 }
 
-// CheckExpires validates an expiry: it must be after now.
+// CheckExpires validates an expiry: after now, and at most [MaxLifetime]
+// ahead.
 func CheckExpires(expires, now time.Time) error {
 	if !Instant(expires).After(Instant(now)) {
 		return invalid("expiry must be after now")
+	}
+	if Instant(expires).After(Instant(now).Add(MaxLifetime)) {
+		return invalid("expiry must be at most %s ahead", MaxLifetime)
+	}
+	return nil
+}
+
+// CheckRename validates the ids of a rename: two different, non-empty
+// entity ids.
+func CheckRename(from, to string) error {
+	if err := CheckEntityID(from); err != nil {
+		return err
+	}
+	if err := CheckEntityID(to); err != nil {
+		return err
+	}
+	if from == to {
+		return invalid("a rename needs two different ids")
+	}
+	return nil
+}
+
+// CheckEntityID validates a bare entity id passed to a hook.
+func CheckEntityID(id string) error {
+	ref, err := entity.ParseRef(id)
+	if err != nil || id == "" || ref.String() != id || ref.Face != entity.ImplicitFace {
+		return invalid("an entity id must be a bare canonical id")
 	}
 	return nil
 }
@@ -122,7 +152,9 @@ func CheckOps(ops []Op) error {
 
 // CheckOp validates the shape of one proposed op.
 func CheckOp(op Op) error {
-	if op.Seq != 0 || op.State != "" || op.ClaimToken != "" || op.DecidedBy != "" || op.EditedBy != "" {
+	if op.Seq != 0 || op.State != "" || op.ClaimHash != "" || op.DecidedBy != "" || op.EditedBy != "" ||
+		!op.ClaimUntil.IsZero() || !op.Decided.IsZero() || !op.Edited.IsZero() {
+
 		return invalid("seq, state, claim, decision and edit fields are set by the store")
 	}
 	if err := checkOpShape(op); err != nil {
@@ -145,8 +177,11 @@ func checkOpShape(op Op) error {
 		if op.Relation != nil {
 			return invalid("a %s op has no relation", op.Kind)
 		}
-		if op.Target.ID == "" || op.Type == "" {
-			return invalid("a %s op needs a target and a type", op.Kind)
+		if op.Target.ID == "" {
+			return invalid("a %s op needs a target", op.Kind)
+		}
+		if err := checkRequiredText("type", op.Type); err != nil {
+			return err
 		}
 		if err := checkRef(op.Target); err != nil {
 			return err
@@ -173,8 +208,11 @@ func checkRelationOp(op Op) error {
 		return invalid("a %s op carries only a relation", op.Kind)
 	}
 	r := op.Relation
-	if r.Type == "" || r.From.ID == "" || r.To == "" {
-		return invalid("a relation needs a type, a source and a target")
+	if r.From.ID == "" || r.To == "" {
+		return invalid("a relation needs a source and a target")
+	}
+	if err := checkRequiredText("relation type", r.Type); err != nil {
+		return err
 	}
 	if err := checkRef(r.From); err != nil {
 		return err
@@ -204,6 +242,9 @@ func checkBody(b *Text) error {
 	}
 	if !utf8.ValidString(b.Base) || !utf8.ValidString(b.Proposed) {
 		return invalid("a body must be valid UTF-8")
+	}
+	if strings.ContainsRune(b.Base, 0) || strings.ContainsRune(b.Proposed, 0) {
+		return invalid("a body must not contain NUL")
 	}
 	return nil
 }
@@ -247,6 +288,9 @@ func checkJSON(raw json.RawMessage) error {
 	if !json.Valid(raw) {
 		return invalid("a value must be valid JSON")
 	}
+	if bytes.Contains(bytes.ToLower(raw), []byte(`\u0000`)) || bytes.IndexByte(raw, 0) >= 0 {
+		return invalid("a value must not contain NUL")
+	}
 	return nil
 }
 
@@ -264,6 +308,9 @@ func CheckClaim(c Claim, now time.Time) error {
 	}
 	if !Instant(c.Until).After(Instant(now)) {
 		return invalid("claim expiry must be after now")
+	}
+	if Instant(c.Until).After(Instant(now).Add(MaxClaim)) {
+		return invalid("a claim lasts at most %s", MaxClaim)
 	}
 	return nil
 }

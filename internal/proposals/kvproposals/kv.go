@@ -190,16 +190,20 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
 	cs.Ops = []proposals.Op{}
 	err := s.write(ctx, now, func(d *document) error {
-		open := 0
+		perSource, perIdentity := 0, 0
 		for _, have := range d.Changesets {
 			if have.ID == cs.ID {
 				return proposals.ErrConflict
 			}
-			if have.Status.Live() && have.Proposer.Identity == cs.Proposer.Identity && have.Source == cs.Source {
-				open++
+			if !have.Status.Live() || have.Proposer.Identity != cs.Proposer.Identity {
+				continue
+			}
+			perIdentity++
+			if have.Source == cs.Source {
+				perSource++
 			}
 		}
-		if open >= proposals.MaxOpenPerSource {
+		if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
 			return proposals.ErrLimit
 		}
 		if len(d.Changesets) >= proposals.MaxChangesets {
@@ -331,24 +335,44 @@ func (s *Store) EditOp(
 
 // RenameEntity implements [proposals.Store.RenameEntity].
 func (s *Store) RenameEntity(ctx context.Context, from, to string, now time.Time) error {
-	if from == "" || to == "" {
-		return fmt.Errorf("%w: rename needs both ids", proposals.ErrInvalid)
+	if err := proposals.CheckRename(from, to); err != nil {
+		return err
 	}
 	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyRename(cs, from, to, now) })
 }
 
 // MarkStale implements [proposals.Store.MarkStale].
 func (s *Store) MarkStale(ctx context.Context, id string, now time.Time) error {
-	if id == "" {
-		return fmt.Errorf("%w: entity id must be non-empty", proposals.ErrInvalid)
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
 	}
 	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyMarkStale(cs, id, now) })
 }
 
 // PurgeEntity implements [proposals.Store.PurgeEntity].
 func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error {
-	if id == "" {
-		return fmt.Errorf("%w: entity id must be non-empty", proposals.ErrInvalid)
+	if err := proposals.CheckEntityID(id); err != nil {
+		return err
 	}
 	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyPurge(cs, id, now) })
+}
+
+// PurgeProposer implements [proposals.Store.PurgeProposer].
+func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
+	if err := proposals.CheckProposer(proposals.Proposer{Identity: identity}); err != nil {
+		return err
+	}
+	unlock, err := s.lock(ctx)
+	if err != nil {
+		return err
+	}
+	defer unlock()
+	d, err := s.load(ctx)
+	if err != nil {
+		return err
+	}
+	d.Changesets = slices.DeleteFunc(d.Changesets, func(cs proposals.Changeset) bool {
+		return cs.Proposer.Identity == identity
+	})
+	return s.flush(ctx, d)
 }

@@ -22,12 +22,14 @@ CREATE TABLE IF NOT EXISTS changesets (
     status            TEXT        NOT NULL,
     created_at        TIMESTAMPTZ NOT NULL,
     expires_at        TIMESTAMPTZ NOT NULL,
-    -- The whole changeset, ops included, as internal/proposals encodes it.
-    -- The columns above repeat what the queries filter and order on.
-    doc               JSONB       NOT NULL,
+    -- The whole changeset, ops included, as internal/proposals encodes it
+    -- to JSON. Bytes rather than JSONB, so a proposed value comes back
+    -- exactly as it was written. The columns above repeat what the queries
+    -- filter and order on.
+    doc               BYTEA       NOT NULL,
     -- The changeset with each op reduced to its seq, kind and state, so a
     -- list page never reads op values or bodies.
-    summary           JSONB       NOT NULL
+    summary           BYTEA       NOT NULL
 );
 
 -- Serves List: newest first, keyset paged on (created_at, id).

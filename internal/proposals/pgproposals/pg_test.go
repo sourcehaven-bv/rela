@@ -78,7 +78,7 @@ func TestStoreCap_CountsLiveChangesetsOnly(t *testing.T) {
 		INSERT INTO changesets (id, proposer_identity, source, status, created_at, expires_at, doc, summary)
 		SELECT 'CS-F' || lpad(i::text, 6, '0'), 'u-' || i, 's', 'open', $1,
 		       CASE WHEN i = 0 THEN $1::timestamptz + interval '1 minute' ELSE $1::timestamptz + interval '1 day' END,
-		       '{}', '{}'
+		       '\x7b7d'::bytea, '\x7b7d'::bytea
 		FROM generate_series(0, $2 - 1) AS i`, t0, proposals.MaxChangesets)
 	require.NoError(t, err)
 	s, err := pgproposals.New(pool)
@@ -107,6 +107,9 @@ func TestCrossProcess(t *testing.T) {
 	cs, err := a.Create(ctx, proposalstest.NewChangeset(p, 1), proposalstest.T0)
 	require.NoError(t, err)
 	_, err = a.Append(ctx, cs.ID, p, cs.Source, []proposals.Op{proposalstest.PatchOp("T-1")}, proposalstest.T0)
+	require.NoError(t, err)
+	_, err = a.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
+		proposalstest.T0.Add(time.Hour), proposalstest.T0)
 	require.NoError(t, err)
 	c := proposals.Claim{Seqs: []int{1}, By: "alice", Token: strings.Repeat("c", 32), Until: proposalstest.T0.Add(time.Minute)}
 	_, err = a.ClaimOps(ctx, cs.ID, c, proposalstest.T0)
