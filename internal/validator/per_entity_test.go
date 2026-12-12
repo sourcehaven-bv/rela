@@ -232,6 +232,7 @@ validations:
 // TestPerEntity_FallbackToFamilies pins TKT-C9CCC13: a faced type the
 // default world does not scope is judged once, on its first declared face.
 func TestPerEntity_FallbackToFamilies(t *testing.T) {
+	t.Parallel()
 	v, meta := newFacedValidator(t, policySchema, []*entity.Entity{
 		{ID: "POL-1", Type: "policy", Face: "draft"},
 		{ID: "POL-1", Type: "policy", Face: "published"},
@@ -251,6 +252,7 @@ func TestPerEntity_FallbackToFamilies(t *testing.T) {
 // never judged, so a family whose default-world face is locked is judged on
 // a face whose properties can be read (TKT-C9CCC13).
 func TestPerEntity_LockedPrimeJudgesReadableFace(t *testing.T) {
+	t.Parallel()
 	v, meta := newFacedValidator(t, procedureSchema, []*entity.Entity{
 		{ID: "PROC-1", Type: "procedure", Face: "concept"},
 		{ID: "PROC-1", Type: "procedure", Face: "adopted", Inaccessible: []entity.InaccessibleField{{Name: "title"}}},
@@ -263,9 +265,21 @@ func TestPerEntity_LockedPrimeJudgesReadableFace(t *testing.T) {
 	if got, want := violationRefs(full), []string{"PROC-1@concept"}; !slices.Equal(got, want) {
 		t.Fatalf("violations = %v, want %v", got, want)
 	}
+	errs := full.Errors("per-entity-related")
+	var unread []string
+	for _, e := range errs {
+		if e.Kind == validator.ErrorKindNotChecked {
+			unread = append(unread, e.EntityID)
+		}
+	}
+	slices.Sort(unread)
+	if want := []string{"PROC-1@adopted", "PROC-2@adopted"}; !slices.Equal(unread, want) {
+		t.Fatalf("not-checked rows = %v, want %v", unread, want)
+	}
 }
 
 func TestNewEntityRowPicker(t *testing.T) {
+	t.Parallel()
 	faced, err := metamodel.Parse([]byte(policySchema))
 	if err != nil {
 		t.Fatal(err)
@@ -295,10 +309,12 @@ entities:
 		{"faceless schema, trivial scopes", faceless, store.TrivialScope(), store.TrivialScope(), ""},
 		{"faced schema, trivial families", faced, compiled.DefaultWorld(), store.TrivialScope(), `faced type "policy"`},
 		{"unset families", faced, compiled.DefaultWorld(), store.WorldScope{}, "scopes are required"},
+		{"unset world", faced, store.WorldScope{}, compiled.Families(), "scopes are required"},
 		{"nil meta", nil, store.TrivialScope(), store.TrivialScope(), "metamodel is required"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := validator.NewEntityRowPicker(tc.meta, tc.world, tc.families)
 			switch {
 			case tc.wantErr == "" && err != nil:

@@ -60,13 +60,13 @@ func CompiledWorlds(svc *Services) worlds.Compiled {
 	return svc.worlds
 }
 
-// EntityRowPicker is [validator.NewEntityRowPicker] over w's default world
+// entityRowPicker is [validator.NewEntityRowPicker] over w's default world
 // and families scope.
-func EntityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
+func entityRowPicker(w worlds.Compiled, meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
 	return validator.NewEntityRowPicker(meta, w.DefaultWorld(), w.Families())
 }
 
-// MetaEntityRowPicker is [EntityRowPicker] over the worlds meta declares, for
+// MetaEntityRowPicker is the `per: entity` row picker over the worlds meta declares, for
 // a caller that has a schema but no built [Services]. It fails when meta's
 // worlds do not compile.
 func MetaEntityRowPicker(meta *metamodel.Metamodel) (validator.EntityRowPicker, error) {
@@ -74,14 +74,14 @@ func MetaEntityRowPicker(meta *metamodel.Metamodel) (validator.EntityRowPicker, 
 	if err != nil {
 		return nil, fmt.Errorf("compile worlds: %w", err)
 	}
-	return EntityRowPicker(compiled, meta)
+	return entityRowPicker(compiled, meta)
 }
 
-// ServicesEntityRowPicker is [EntityRowPicker] over svc's compiled worlds and
+// ServicesEntityRowPicker is the `per: entity` row picker over svc's compiled worlds and
 // schema.
 func ServicesEntityRowPicker(svc *Services) (validator.EntityRowPicker, error) {
 	if svc == nil {
-		return nil, errors.New("entity row picker: services are required")
+		return nil, errors.New("appbuild: entity row picker: services are required")
 	}
-	return EntityRowPicker(svc.worlds, svc.Meta())
+	return entityRowPicker(svc.worlds, svc.Meta())
 }

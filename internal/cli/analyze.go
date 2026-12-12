@@ -14,7 +14,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/schema"
@@ -705,7 +704,7 @@ func writeValidationsText(
 	for _, rule := range rules {
 		writeRuleViolations(rule, ruleViolations[rule.Name])
 	}
-	renderValidationErrors(result.ScriptErrors, result.LoadErrors)
+	renderValidationErrorsTo(out, result)
 	writeValidationsSummary(len(rules), errorCount, warningCount, result.HasErrors())
 	if errorCount > 0 || result.HasErrors() {
 		return errors.NewExitError(1)
@@ -752,21 +751,6 @@ func writeValidationsSummary(ruleCount, errorCount, warningCount int, hasErrors 
 			errorCount, warningCount, ruleCount)
 	} else if warningCount > 0 {
 		out.WriteWarning("Found %d warnings across %d rules", warningCount, ruleCount)
-	}
-}
-
-func renderValidationErrors(scriptErrors []*lua.ScriptError, loadErrors []analysis.ValidationLoadError) {
-	if len(scriptErrors) > 0 {
-		out.WriteError("Validation script errors (%d):", len(scriptErrors))
-		for _, se := range scriptErrors {
-			out.WriteMessage("%s", formatScriptError(se))
-		}
-	}
-	if len(loadErrors) > 0 {
-		out.WriteError("Validation load errors (%d):", len(loadErrors))
-		for _, le := range loadErrors {
-			out.WriteMessage("  %s: %s", le.RuleName, le.Message)
-		}
 	}
 }
 

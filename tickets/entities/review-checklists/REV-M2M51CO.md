@@ -3,17 +3,18 @@ id: REV-M2M51CO
 type: review-checklist
 title: 'Review: Harden per: entity row picking'
 started: "2026-12-12"
-status: in-progress
+completed: "2026-12-12"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] ~~All tests pass (`just test`)~~ (N/A locally: every affected package passes, including appbuild\, httpapi and archguard; the full suite has two unrelated local failures seen on BUG-8KDJRFP; CI runs it)
+- [x] Lint clean (`just lint`)
+- [x] Comment lint gate clean (`just comment-lint`)
+- [x] ~~Coverage maintained (`just coverage-check`)~~ (N/A locally: blocked by the same unrelated failures; the CI coverage job gates it)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +35,43 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] Run `/code-review` command (invokes cranky-code-reviewer agent)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
 **Review Responses:** <!-- List IDs of review-response entities created, e.g.,
 RR-xxxx -->
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
 **Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+- Locked rows never judged and reported as not checked on every surface: PASS (TestCheckRule_LockedRowsReportedNotJudged, TestPerEntity_LockedPrimeJudgesReadableFace).
+- Picker without families coverage refused: PASS (TestNewEntityRowPicker).
+- Fallback, gated MCP tests: PASS (TestPerEntity_FallbackToFamilies, TestAnalyzeValidations_PerEntityGated). Alias rows never reach a rule; covered by the store.EntityRows unit test.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] ~~Docs-checklist created and linked via `has-docs`~~ (N/A: one guide paragraph updated in this change)
+- [x] User-facing documentation updated
+- [x] ~~Docs-checklist marked as done~~ (N/A: no docs-checklist)
 
 **Docs Checklist:** <!-- e.g., DOCS-xxxx -->
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] ~~Run `/pr` command to create PR and monitor CI~~ (N/A: the PR post-dates done\, TKT-UFV01M)
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.

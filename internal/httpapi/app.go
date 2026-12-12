@@ -1720,7 +1720,7 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 	}
 	rows, err := validator.NewEntityRowPicker(meta, world, familiesScope(app.worlds, meta))
 	if err != nil {
-		return err
+		return fmt.Errorf("httpapi: wire validation: %w", err)
 	}
 	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), meta, readDeps, app.store, rows)
 	if err != nil {

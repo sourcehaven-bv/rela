@@ -866,7 +866,7 @@ func (s *Services) GatedReads() GatedReadBundle {
 	if err != nil { // coverage-ignore: invariant: meta, gate and store are non-nil here
 		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
 	}
-	rows, err := EntityRowPicker(s.worlds, s.meta)
+	rows, err := entityRowPicker(s.worlds, s.meta)
 	if err != nil { // coverage-ignore: invariant: Services compiled these worlds from meta
 		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
 	}
@@ -3977,9 +3977,9 @@ func (nopKV) Delete(context.Context, string) error        { return nil }
 // newUngatedValidator is the operator- and system-trust validator over the
 // raw store. It fails when base's worlds cannot pick a `per: entity` row.
 func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*validator.GenericValidator, error) {
-	rows, err := EntityRowPicker(base.worlds, base.meta)
-	if err != nil {
-		return nil, err
+	rows, err := entityRowPicker(base.worlds, base.meta)
+	if err != nil { // coverage-ignore: invariant: base.worlds was compiled from base.meta
+		return nil, fmt.Errorf("validator: %w", err)
 	}
 	return validator.New(st, base.meta, deps, ungatedBinder(base.meta, st), rows)
 }

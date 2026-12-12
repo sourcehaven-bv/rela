@@ -534,6 +534,7 @@ func (svc analyzeService) analyzeValidations(ctx context.Context, meta *metamode
 				Severity: "error",
 			})
 		}
+		section.Issues = append(section.Issues, unreadIssues(rule, full.Unread)...)
 	}
 
 	return capIssues(section)
@@ -546,6 +547,22 @@ func (svc analyzeService) analyzeValidations(ctx context.Context, meta *metamode
 // built (TKT-3FL2S6). A violation on a faced row resolves at the face the
 // rule judged, which need not be the one the reader's world serves
 // (BUG-8KDJRFP); a bare id resolves in the reader's world, as GetAddress did.
+// unreadIssues reports the rows rule could not read (TKT-C9CCC13). They came
+// from the gated listing, so the requester may read their headers.
+func unreadIssues(rule metamodel.ValidationRule, unread []validator.UnreadRow) []AnalysisIssue {
+	out := make([]AnalysisIssue, 0, len(unread))
+	for _, u := range unread {
+		out = append(out, AnalysisIssue{
+			EntityID: u.EntityID,
+			Face:     entity.Face(u.Face),
+			Title:    rule.Name,
+			Message:  "Not checked: " + u.RuleError().Message,
+			Severity: "error",
+		})
+	}
+	return out
+}
+
 // violationRef is the row a violation names: its address when that names a
 // face, else its id at the face the rule judged. It reports false for an id
 // or face that does not parse.

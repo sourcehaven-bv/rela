@@ -73,6 +73,8 @@ type RuleResult struct {
 	// LoadErrors describe lua_file: rules whose script could not be
 	// opened.
 	LoadErrors []LoadError
+	// Unread lists the rows the rule applies to but could not read.
+	Unread []UnreadRow
 }
 
 // LoadError records a `lua_file:` rule whose script could not be
@@ -93,6 +95,9 @@ const (
 // EntityRowPicker is [validation.EntityRowPicker], for wiring sites that
 // reach validation only through this package.
 type EntityRowPicker = validation.EntityRowPicker
+
+// UnreadRow is [validation.UnreadRow].
+type UnreadRow = validation.UnreadRow
 
 // NewEntityRowPicker is the row picker of a `per: entity` rule: one row per
 // entity, the prime of world, else the prime of families (BUG-8KDJRFP). It is
@@ -128,7 +133,7 @@ type RuleError = validation.RuleError
 // errors first. Script is left nil: callers of this package send the errors
 // to clients that do not get the Lua envelope.
 func (r RuleResult) Errors(rule string) []RuleError {
-	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors))
+	out := make([]RuleError, 0, len(r.LoadErrors)+len(r.ScriptErrors)+len(r.Unread))
 	for _, le := range r.LoadErrors {
 		out = append(out, RuleError{Rule: rule, Kind: ErrorKindLoad, Message: le.Message})
 	}
@@ -136,6 +141,9 @@ func (r RuleResult) Errors(rule string) []RuleError {
 		out = append(out, RuleError{
 			Rule: rule, Kind: ErrorKindScript, EntityID: se.EntityID, Message: validation.ScriptErrorMessage(se),
 		})
+	}
+	for _, u := range r.Unread {
+		out = append(out, u.RuleError())
 	}
 	return out
 }
@@ -280,6 +288,7 @@ func (v *GenericValidator) CheckRuleFull(
 			Message:  le.Message,
 		})
 	}
+	out.Unread = result.Unread
 	return out, nil
 }
 
@@ -306,28 +315,11 @@ func (v *GenericValidator) CheckAll(ctx context.Context) ([]Violation, error) {
 	return out, nil
 }
 
-// loadCandidates loads entities of the given type from the store.
-//
-// Entities whose body is unreadable (e.g. git-crypt encrypted, no key
-// in the local working tree) are skipped: their property values are not
-// available, so applying property-driven rules to them would produce
-// false-positive "required field missing" violations. They remain
-// visible to other consumers (search, data-entry); only the validator
-// cannot meaningfully evaluate rules against them.
-// # Every content state, not just the bare row
-//
-// The query selects AllFaces, so each FACE of an entity is validated as its
-// own row. Before selections were required, the zero query read default-state
-// rows only, so a rule evaluated the bare row and silently never ran against any other state — so a
-// published face could be missing a required property while `rela validate`
-// reported a clean run, which is worse than no check because it is a claim
-// (TKT-4Y6CMV).
-//
-// Every row of a state family conforms to the same schema, so validating each
-// one is the same question asked of each. A `per: entity` rule narrows these
-// rows to one per entity itself, through the picker given to [New].
-// loadCandidates lists the unlocked entities of the given types, or of every
-// type when none is given.
+// loadCandidates lists every face row of the given types, or of every type
+// when none is given. Each face is its own row (TKT-4Y6CMV); a `per: entity`
+// rule narrows them through the picker given to [New]. Locked (encrypted)
+// rows are kept: the validation service reports them as not checked rather
+// than judging them (TKT-C9CCC13).
 func (v *GenericValidator) loadCandidates(ctx context.Context, entityTypes ...string) ([]*entity.Entity, error) {
 	queries := []store.EntityQuery{{Faces: store.AllFaces()}}
 	if len(entityTypes) > 0 {
@@ -342,9 +334,6 @@ func (v *GenericValidator) loadCandidates(ctx context.Context, entityTypes ...st
 		for e, err := range v.r.ListEntities(ctx, q) {
 			if err != nil {
 				return nil, err
-			}
-			if e.IsLocked() {
-				continue
 			}
 			out = append(out, e)
 		}

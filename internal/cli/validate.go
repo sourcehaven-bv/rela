@@ -15,8 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/schema"
@@ -476,26 +476,30 @@ func runValidationsCheck(
 		if len(violations) > 0 {
 			outputValidationViolations(checkOut, violations, errorCount, warningCount)
 		}
-		renderValidationErrorsTo(checkOut, result.ScriptErrors, result.LoadErrors)
+		renderValidationErrorsTo(checkOut, result)
 	}
 	return errorCount > 0 || result.HasErrors(), scanErr
 }
 
-func renderValidationErrorsTo(
-	checkOut *output.Writer,
-	scriptErrors []*lua.ScriptError,
-	loadErrors []analysis.ValidationLoadError,
-) {
-	if len(scriptErrors) > 0 {
-		checkOut.WriteError("Validation script errors (%d):", len(scriptErrors))
-		for _, se := range scriptErrors {
+// renderValidationErrorsTo lists the rules that did not run, and the rows a
+// rule could not read (TKT-C9CCC13), after the violations.
+func renderValidationErrorsTo(checkOut *output.Writer, result analysis.ValidationResult) {
+	if len(result.ScriptErrors) > 0 {
+		checkOut.WriteError("Validation script errors (%d):", len(result.ScriptErrors))
+		for _, se := range result.ScriptErrors {
 			checkOut.WriteMessage("%s", formatScriptError(se))
 		}
 	}
-	if len(loadErrors) > 0 {
-		checkOut.WriteError("Validation load errors (%d):", len(loadErrors))
-		for _, le := range loadErrors {
+	if len(result.LoadErrors) > 0 {
+		checkOut.WriteError("Validation load errors (%d):", len(result.LoadErrors))
+		for _, le := range result.LoadErrors {
 			checkOut.WriteMessage("  %s: %s", le.RuleName, le.Message)
+		}
+	}
+	if len(result.Unread) > 0 {
+		checkOut.WriteError("Rows not checked, content could not be read (%d):", len(result.Unread))
+		for _, u := range result.Unread {
+			checkOut.WriteMessage("  %s: %s", u.RuleName, entity.FormatStateRef(u.EntityID, entity.Face(u.Face)))
 		}
 	}
 }
