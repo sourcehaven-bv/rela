@@ -3,11 +3,11 @@ package transform
 import (
 	"context"
 	"errors"
-	"fmt"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -123,6 +123,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "symlink inside a listed directory",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				if err := os.Symlink("../../.rela/secrets.yaml", filepath.Join(root, "templates", "pdf", "s")); err != nil {
 					t.Fatal(err)
 				}
@@ -134,6 +135,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "symlinked directory",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				if err := os.Symlink(filepath.Join(root, ".rela"), filepath.Join(root, "templates", "link")); err != nil {
 					t.Fatal(err)
 				}
@@ -144,6 +146,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "dot-named descendant",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				writeFile(t, filepath.Join(root, "templates", "pdf", "sub", ".env"), "x")
 			},
 			read:    []string{"templates/pdf"},
@@ -152,6 +155,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "nested project",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				writeFile(t, filepath.Join(root, "templates", "pdf", "p", "schema.yaml"), "x")
 			},
 			read:    []string{"templates/pdf"},
@@ -160,6 +164,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "inside a nested project",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				writeFile(t, filepath.Join(root, "templates", "proj", "schema.yaml"), "x")
 				writeFile(t, filepath.Join(root, "templates", "proj", "entities", "a.md"), "x")
 			},
@@ -169,6 +174,7 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "templates is itself a project",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				writeFile(t, filepath.Join(root, "templates", "schema.yaml"), "x")
 			},
 			read:    []string{"templates/pdf"},
@@ -177,12 +183,13 @@ func TestResolveReadPaths(t *testing.T) {
 		{
 			name: "too many entries",
 			setup: func(t *testing.T, root string) {
+				t.Helper()
 				dir := filepath.Join(root, "templates", "big")
 				if err := os.MkdirAll(dir, 0o755); err != nil {
 					t.Fatal(err)
 				}
 				for i := range maxReadEntries {
-					if err := os.WriteFile(filepath.Join(dir, fmt.Sprint(i)), nil, 0o644); err != nil {
+					if err := os.WriteFile(filepath.Join(dir, strconv.Itoa(i)), nil, 0o644); err != nil {
 						t.Fatal(err)
 					}
 				}

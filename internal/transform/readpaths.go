@@ -54,27 +54,27 @@ func usesProject(arg string) bool {
 // symlink, lies in or holds a nested project, or holds a dot-named entry.
 // The checks and the later bind are separate steps; only the operator can
 // write the project, so a swap in between is not guarded against.
-func ResolveReadPaths(projectRoot string, read []string) (string, []string, error) {
+func ResolveReadPaths(projectRoot string, read []string) (resolvedRoot string, paths []string, err error) {
 	if projectRoot == "" {
 		return "", nil, errors.New("sandbox.read needs a project directory")
 	}
-	root, err := filepath.EvalSymlinks(projectRoot)
+	resolvedRoot, err = filepath.EvalSymlinks(projectRoot)
 	if err != nil {
 		return "", nil, fmt.Errorf("resolve project directory: %w", err)
 	}
 	walked := 0
-	out := make([]string, 0, len(read))
+	paths = make([]string, 0, len(read))
 	for _, rel := range read {
-		abs, err := resolveReadPath(root, rel)
-		if err != nil {
+		var abs string
+		if abs, err = resolveReadPath(resolvedRoot, rel); err != nil {
 			return "", nil, fmt.Errorf("sandbox.read %q: %w", rel, err)
 		}
 		if walked, err = checkReadTree(abs, walked); err != nil {
 			return "", nil, fmt.Errorf("sandbox.read %q: %w", rel, err)
 		}
-		out = append(out, abs)
+		paths = append(paths, abs)
 	}
-	return root, out, nil
+	return resolvedRoot, paths, nil
 }
 
 // resolveReadPath checks one entry and returns its absolute path under root.

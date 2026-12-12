@@ -546,8 +546,8 @@ transforms:
     command: [pandoc, -H, "{project}/templates/pdf/header.tex", -o, "{out}", "{in}"]
     produces: application/pdf
 `)...)
-	if err := os.WriteFile(schema, data, 0o644); err != nil {
-		t.Fatal(err)
+	if writeErr := os.WriteFile(schema, data, 0o644); writeErr != nil {
+		t.Fatal(writeErr)
 	}
 
 	result, err := projectsetup.ValidateWithFS(context.Background(), root, fs)
@@ -558,8 +558,8 @@ transforms:
 		t.Fatalf("TransformsError = %v, want a missing-path error", result.TransformsError)
 	}
 
-	if err := os.MkdirAll(filepath.Join(root, "templates", "pdf"), 0o755); err != nil {
-		t.Fatal(err)
+	if mkErr := os.MkdirAll(filepath.Join(root, "templates", "pdf"), 0o755); mkErr != nil {
+		t.Fatal(mkErr)
 	}
 	result, err = projectsetup.ValidateWithFS(context.Background(), root, fs)
 	if err != nil {
