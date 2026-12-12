@@ -556,20 +556,45 @@ func (stubEdgeGate) RelationRemovable(context.Context, *entity.Entity, string) (
 func TestNewCopyAffordances_RejectsNil(t *testing.T) {
 	mgr, _ := newCopyListManager(t, nil)
 	for _, tc := range []struct {
-		name  string
-		m     *entitymanager.Manager
-		edges entitymanager.CopyEdgeGate
+		name   string
+		m      *entitymanager.Manager
+		edges  entitymanager.CopyEdgeGate
+		checks entitymanager.CopyChecker
 	}{
-		{"nil manager", nil, stubEdgeGate{}},
-		{"nil edge gate", mgr, nil},
+		{"nil manager", nil, stubEdgeGate{}, stubChecker{}},
+		{"nil edge gate", mgr, nil, stubChecker{}},
+		{"nil checker", mgr, stubEdgeGate{}, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if _, err := entitymanager.NewCopyAffordances(tc.m, tc.edges); err == nil {
+			if _, err := entitymanager.NewCopyAffordances(tc.m, tc.edges, tc.checks); err == nil {
 				t.Error("NewCopyAffordances accepted a nil collaborator")
 			}
 		})
 	}
-	if _, err := entitymanager.NewCopyAffordances(mgr, stubEdgeGate{}); err != nil {
+	if _, err := entitymanager.NewCopyAffordances(mgr, stubEdgeGate{}, stubChecker{}); err != nil {
 		t.Errorf("NewCopyAffordances: %v", err)
 	}
+}
+
+// stubChecker is a [entitymanager.CopyChecker] that returns fixed findings
+// and records the calls it gets.
+type stubChecker struct {
+	findings []entitymanager.CopyFinding
+	err      error
+	calls    *[]entitymanager.CopySource
+	rules    *[]string
+}
+
+func (s stubChecker) CheckCopySource(
+	_ context.Context, rules []metamodel.ValidationRule, src entitymanager.CopySource,
+) ([]entitymanager.CopyFinding, error) {
+	if s.calls != nil {
+		*s.calls = append(*s.calls, src)
+	}
+	if s.rules != nil {
+		for _, r := range rules {
+			*s.rules = append(*s.rules, r.Name)
+		}
+	}
+	return s.findings, s.err
 }

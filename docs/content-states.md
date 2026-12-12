@@ -592,6 +592,82 @@ A `set:` value uses the same grammar as a field map, so `{{today}}` and
 map. A set property must be declared on the target type, and may not be under
 `keep:`, a file property, an external ref, or a computed or rollup property.
 
+To publish only content that is ready, name validation rules under
+`guard.validations`. The copy is refused while one of them reports a
+violation on the source face, and the refusal lists the rule messages. A
+typical case is a report that may only be published once every serious risk
+it covers has a treatment plan:
+
+```yaml
+validations:
+  - name: risks-treated
+    entity_type: report
+    faces: [draft]
+    description: Every high or critical risk has a treatment plan.
+    lua_file: risks-treated.lua
+
+copies:
+  publish:
+    from: report@draft
+    to: report@published
+    fields: all
+    guard:
+      permission: publish-report
+      validations: [risks-treated]
+```
+
+A Lua rule may return one `{message = ...}` per problem, such as one per risk
+without a plan. Each message reaches the caller unchanged, so the web app
+can show which risks are missing. A rule without a Lua message is shown by its
+`description`. The script for the example could be:
+
+```lua
+local out = {}
+for _, r in ipairs(rela.get_relations({from = entity.id, type = "covers"})) do
+  if r.from_face == entity.face then
+    local risk = rela.get_entity(r.to)
+    if risk and not risk:prop("treated") then
+      table.insert(out, {message = r.to .. " has no treatment plan"})
+    end
+  end
+end
+if #out > 0 then return out end
+```
+
+`rela.get_relations` returns the edges of every face of the entity, so the
+script keeps the ones on the face it checks (`r.from_face == entity.face`).
+The rules work as follows:
+
+- Each rule must exist and apply to the source type. A rule with `faces:`
+  must list the face the copy reads.
+- On a named face, a rule cannot use `related(...)` in a condition or count
+  edges with `relations:`. Both count the edges of every face of the entity,
+  so the schema fails to load with such a rule. Use a Lua rule there.
+- Filters and conditions are checked when the server starts. A Lua script
+  is not checked then; a script that fails refuses the copy.
+- The rules run when the copy is invoked, before anything is written. They
+  do not run when the web app decides whether to show the button. The
+  button stays available, and pressing it may return the refusal.
+- Every violation refuses the copy, whatever the rule's `severity`. A rule
+  that fails to run, such as a Lua error or a timeout, refuses it too. Its
+  details go to the server log. All rules of one copy share a time limit of
+  ten seconds.
+- The rules read as the caller. They see only the entities and relations the
+  caller may read, so a message can never name something the caller cannot
+  see. It also means an entity the caller cannot read does not stop the copy.
+  Write the rules over entities and relations that everyone who holds the
+  copy permission may read.
+- If the caller may not read a property of the source, the rules are not
+  run and the copy is refused. A rule would see the hidden property as empty,
+  and could pass because of that.
+- The check and the write are not one transaction. A related entity that
+  changes in between is not checked again.
+
+A refused copy answers `422` with type `copy_guard_failed`. Each entry of
+`errors[]` has the rule name as `detail` and the text to show as `message`.
+Its code is `rule` for a violation, or `rule_unchecked` for a rule that could
+not be judged: a script error, a timeout or a hidden property. In `_copies`, an offer with `checks: true` has such rules.
+
 A copy also runs the triggers of the face it writes: the `created`
 triggers when it creates the face, and the `updated` triggers when it
 overwrites one. A trigger with `on.copy: adopt` runs only when that copy
@@ -611,6 +687,7 @@ The following table lists the keys a copy accepts:
 | `set` | With `fields: all`, a map of target property to a value the copy writes instead of the source's, such as `"{{today}}"`. |
 | `relations` | A map of relation type to `merge` (add missing edges) or `replace` (swap the target face's edges). Only `scope: content` relation types can be listed. An omitted type is not copied. |
 | `guard.permission` | The permission required on the source entity. **Required** whenever `to` names a face. On a copy between two faces of one entity it replaces the ordinary `update`/`create` check. |
+| `guard.validations` | Optional. Validation rules that must hold on the source face. A violation refuses the copy and lists the rule messages. |
 
 The loader enforces several rules so that a definition that resolves wrongly
 never reaches a reader. A copy into a named face without a `guard.permission`

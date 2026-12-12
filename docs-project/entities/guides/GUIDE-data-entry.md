@@ -11849,6 +11849,11 @@ write does, but it is a hint for rendering and never a boundary. Only copies
 between faces of the same entity are offered. Copies that create a different
 entity are supported by the invoke endpoint but not listed here.
 
+`checks: true` marks a copy that names validation rules under
+`guard.validations`. Those rules run only when the copy is invoked, so
+`allowed` does not cover them, and an allowed copy may still be refused with
+the rule messages.
+
 ### Invoking a copy
 
 A copy is invoked by name:
@@ -11877,6 +11882,26 @@ remove by hand, and leaves the others. A caller who lacks the guard permission r
 a `403` naming it. A source the caller may not read produces the same `404` as
 a source that does not exist. Any other refusal, such as an unknown definition
 or a cross-entity copy without a `target_id`, is a `422`.
+
+A copy refused by its `guard.validations` answers `422` with type
+`copy_guard_failed` and one entry in `errors[]` per finding:
+
+```json
+{
+  "type": "https://rela.dev/errors/copy_guard_failed",
+  "title": "Copy refused",
+  "status": 422,
+  "errors": [
+    { "source": { "pointer": "" }, "code": "rule",
+      "detail": "risks-treated", "message": "RISK-12 has no treatment plan" }
+  ]
+}
+```
+
+`detail` names the rule and `message` is the text to show the caller. The
+code is `rule` for a violation and `rule_unchecked` for a rule that could not
+be judged, such as a script error or a source property hidden from the
+caller.
 
 A copy also runs the triggers of the face it writes (see
 [Triggers on a copy](flows.md#triggers-on-a-copy)). A value a

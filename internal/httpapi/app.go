@@ -397,6 +397,9 @@ type App struct {
 	viewReader visibility.Reader
 	tracer     tracer.Tracer
 	validator  validator.Validator
+	// ruleChecker is the same validator, for the copy guard's one-entity
+	// checks (see [copyRuleChecker]).
+	ruleChecker entityRuleChecker
 	// analyzeAPI owns /_analyze and the analysis service behind it.
 	// Always non-nil after NewApp.
 	analyzeAPI *analyzeHandler
@@ -1314,7 +1317,7 @@ func NewApp(
 	ts, tsErr := wireTypeChanges(em, copyEdgeGate{
 		affordances: func() affordanceService { return app.affordances },
 		visible:     app.visibleReader,
-	}, app.State, viewMention(app))
+	}, newCopyRuleChecker(app), app.State, viewMention(app))
 	if tsErr != nil {
 		return nil, fmt.Errorf("httpapi.NewApp: %w", tsErr)
 	}
@@ -1717,6 +1720,7 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 		return err
 	}
 	app.validator = val
+	app.ruleChecker = val
 	app.analyzeAPI.svc = analyzeService{
 		reads:     gatedReader,
 		tracer:    lateGatedTracer{app: app},

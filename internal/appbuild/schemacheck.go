@@ -15,6 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/scopes"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
 	"github.com/Sourcehaven-BV/rela/internal/writerule"
 )
@@ -49,7 +50,8 @@ func CheckSchemaCompiles(meta *metamodel.Metamodel, st store.Store) []string {
 	add("transitions", err)
 	_, err = writerule.NewSet(meta)
 	add("validations enforced on write", err)
-	return append(problems, checkValidationRules(meta)...)
+	problems = append(problems, checkValidationRules(meta)...)
+	return append(problems, validator.CopyGuardProblems(meta)...)
 }
 
 // LoadTriggers reads flows.yaml through r and decodes its `triggers:` against

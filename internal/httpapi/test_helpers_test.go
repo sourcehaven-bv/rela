@@ -156,6 +156,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		panic(err.Error())
 	}
 	app.validator = val
+	app.ruleChecker = val
 	// Built here as well as in the constructors: some tests assemble an App
 	// literal and call rebindApp directly.
 	app.analyzeAPI = newAnalyzeHandler(app)
@@ -201,7 +202,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		ts, _ = wireTypeChanges(em, copyEdgeGate{
 			affordances: func() affordanceService { return app.affordances },
 			visible:     app.visibleReader,
-		}, app.State, viewMention(app))
+		}, newCopyRuleChecker(app), app.State, viewMention(app))
 	}
 	app.copies, app.conversions, app.taskItems = ts.copies, ts.conversions, ts.taskItems
 	app.affordances = affordanceService{
