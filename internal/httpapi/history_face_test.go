@@ -225,3 +225,44 @@ func TestFacedHistory_RestoreIsAuthorizedOnTypeAtFace(t *testing.T) {
 		t.Errorf("published title = %q, want the restored value", got)
 	}
 }
+
+// TestFacedHistory_RestoreRespectsBodyField pins TKT-263EZCV on restore: a
+// role whose `fields:` block for the face does not name the body cannot put
+// an old body back, and the face keeps its body. The snapshot's title equals
+// the live one, so only the body differs.
+func TestFacedHistory_RestoreRespectsBodyField(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		grants []acl.FieldGrant
+		want   int
+	}{
+		{"block without the body", []acl.FieldGrant{{Field: "title"}}, http.StatusForbidden},
+		{"block naming the body", []acl.FieldGrant{{Field: "title"}, {Field: acl.ContentField}}, http.StatusOK},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, d := facedHistoryApp(t, func(st store.Store) *acl.Declarative {
+				return mustNewACL(t, &acl.Policy{
+					Roles: map[string]acl.RoleDef{"signer": {
+						Read: allTicketFaces, Update: []string{"ticket@published"},
+						Fields: map[string][]acl.FieldGrant{"ticket@published": tc.grants},
+					}},
+					Assignments: map[string]string{"sam": "signer"},
+				}, st)
+			})
+			app.versions = historyStore{versions: map[string][]store.VersionSnapshot{
+				"TKT-1@published": {facedSnapshot("published", "Published v2")},
+			}}
+			rec := historyAs(principalCtx("sam"), t, app, d, http.MethodPost, "TKT-1@published/1/restore")
+			if rec.Code != tc.want {
+				t.Fatalf("restore = %d, want %d (%s)", rec.Code, tc.want, rec.Body)
+			}
+			got, err := app.store.GetEntity(context.Background(), entity.Ref{ID: "TKT-1", Face: "published"})
+			if err != nil {
+				t.Fatalf("GetEntity: %v", err)
+			}
+			if restored := got.Content == "body of Published v2"; restored != (tc.want == http.StatusOK) {
+				t.Errorf("published body = %q after a %d restore", got.Content, rec.Code)
+			}
+		})
+	}
+}

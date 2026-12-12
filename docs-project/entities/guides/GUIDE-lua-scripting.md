@@ -965,6 +965,49 @@ render and in a validation rule. A declarative webhook runs no Lua; to
 attach a file from one, let the webhook's write start a flow or a
 background automation.
 
+### Remove a file: `rela.detach_file`
+
+`rela.detach_file` removes one file from a `file` property of one face. A
+file property cannot be cleared with `rela.update_entity`; only the
+attachment bindings and the attachments API change it. Use it, for
+example, to drop a signed PDF from a draft that is being regenerated:
+
+```lua
+local removed, err = rela.detach_file{
+  entity   = doc.id .. "@draft",  -- the face that holds the file
+  property = "signed",            -- a `file` property of that entity
+  filename = "signed.pdf",        -- optional when the property holds one file
+}
+if removed == nil then
+  error("signed PDF not removed: " .. err)
+end
+```
+
+On success it returns the name of the file it removed. A named file that
+the face does not hold changes nothing and returns `""`. Without
+`filename`, it removes the property's only file, and returns `nil` and a
+message when the property holds no file or several. On a refusal or a
+failure it returns `nil` and a message. A wrong argument, such as an
+unknown option or a missing `entity`, raises an error.
+
+For an entity with faces, `entity` must name the face, as in
+`"DOC-1@draft"`. A bare id that could mean several faces is refused.
+Faces can share a file: a copy from one face to another keeps both
+pointing at the same stored bytes. Removing the file from one face leaves
+it on the others, and the bytes are deleted only when no face references
+them any more.
+
+The call acts as the script's principal and runs the checks the HTTP
+`DELETE` on an attachment runs: the principal must be able to read the
+entity and the property, and needs `update` on the face and permission
+to change the property. A hidden or missing entity gets the same `not found`
+message. The write is audited as an update of the entity and runs its
+`on: update` automations. `rela.bypass_acl` does not widen it.
+
+`rela.detach_file` exists where `rela.attach_file` exists, and returns
+`nil` and `"detach_file is not available in this runtime"` in the same
+other runtimes. Inside a store transaction it raises an error.
+
 ### Append records: `rela.append_records`
 
 `rela.append_records` appends rows to a record type (see [Records](records.md)).

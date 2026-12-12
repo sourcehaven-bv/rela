@@ -94,6 +94,13 @@ func Services(app *httpapi.App, svc *appbuild.Services) error {
 	if err = appbuild.SetAttachFiler(svc, filer); err != nil {
 		return fmt.Errorf("wire attach_file: %w", err)
 	}
+	detacher, err := httpapi.FileDetacher(app)
+	if err != nil {
+		return fmt.Errorf("wire detach_file: %w", err)
+	}
+	if err = appbuild.SetFileDetacher(svc, detacher); err != nil {
+		return fmt.Errorf("wire detach_file: %w", err)
+	}
 
 	if llmErr := llmActions(app, svc); llmErr != nil {
 		return llmErr

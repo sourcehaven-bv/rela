@@ -613,6 +613,12 @@ func grantsVerb(role RoleDef, op Op, target string) bool {
 	return false
 }
 
+// ContentField is the name a `fields:` block uses for the entity's markdown
+// body. A role with a `fields:` block for a row may change the body of an
+// existing row only when the block names it. The schema reserves the name,
+// so it never collides with a property.
+const ContentField = "_content"
+
 // FieldGrant grants a per-field affordance (write under `fields:`,
 // visibility under `visible:`) on the entity type it is keyed under.
 // When set conditions the grant on a predicate evaluated against the
@@ -763,14 +769,16 @@ func rejectUnknownGrantKeys(node *yaml.Node, block string, want ...string) error
 //
 //	allow = (delegate-X satisfied OR not configured)   // gate A
 //	      AND ceiling permits the verb on FromType      // gate B, ceiling
+//	          (or lists the type in relation_writes)
 //	      AND (source-type verb grant OR this block)    // gate B, roles
 //
 // This block widens ONLY the third conjunct. It can never satisfy the
 // delegate-X gate (which is what stops a `member-of` edge conferring a role to
 // its own writer, RR-7O6Q) and it can never escape the client ceiling (which
-// only ever narrows). A grant here is also inert when the source entity's type
-// could not be resolved: an empty FromType is a fail-closed sentinel, not a
-// wildcard.
+// only ever narrows). A ceiling's `relation_writes:` may list this relation
+// type; the edge then passes the ceiling, but only this block can allow it.
+// A grant here is also inert when the source entity's type could not be
+// resolved: an empty FromType is a fail-closed sentinel, not a wildcard.
 type RelationWriteGrant struct {
 	// Description is optional operator-facing prose, documentation only —
 	// never read by the write path. Mirrors [RoleDef.Description]; feeds the
@@ -1384,6 +1392,9 @@ func (p *Policy) Validate() error {
 		return err
 	}
 	if err := p.validateRelationWriteGrants(); err != nil {
+		return err
+	}
+	if err := validateCeilingRelationWrites(p); err != nil {
 		return err
 	}
 

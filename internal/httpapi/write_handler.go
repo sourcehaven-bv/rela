@@ -240,6 +240,10 @@ type writeHandler struct {
 	// kept out of luaDeps for the same reason as attachRender. Nil, or
 	// returning nil: the binding is absent.
 	attachFile func() lua.AttachFiler
+	// detachFile backs rela.detach_file in an action script (TKT-M15XZBL),
+	// kept out of luaDeps for the same reason as attachRender. Nil, or
+	// returning nil: the binding is absent.
+	detachFile func() lua.FileDetacher
 	// records backs rela.append_records in an action script (TKT-RK810V7),
 	// kept out of luaDeps for the same reason as attachRender. Nil, or
 	// returning nil: the binding is absent.
@@ -995,8 +999,9 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		}
 	}
 
-	if denial := h.affordances.validateFieldWrite(
-		r.Context(), entity, withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset,
+	if denial := validateEntityWrite(
+		r.Context(), h.affordances, entity,
+		withRowProps(req.Properties, req.Rows, entity), req.PropertiesUnset, req.Content,
 	); denial != nil {
 		h.denyAfford(r.Context(), w, r, entity, *denial)
 		return

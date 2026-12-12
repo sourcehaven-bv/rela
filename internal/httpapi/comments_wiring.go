@@ -37,6 +37,10 @@ type commentsHandler struct {
 	provision func(context.Context) context.Context
 	// audit records an accept the ACL refuses before the manager is reached.
 	audit func() audit.Audit
+	// contentDenial judges the body change an accept makes against the
+	// caller's `fields:` grants (TKT-263EZCV). Nil: never;
+	// newCommentsHandler always sets it, so the check cannot fail open.
+	contentDenial func(context.Context, *entity.Entity) *AffordanceDenialError
 }
 
 // suggestionPatcher is the one write the accept route performs.
@@ -61,6 +65,9 @@ func newCommentsHandler(app *App, patcher suggestionPatcher) *commentsHandler {
 		patcher:       patcher,
 		provision:     newProvisionSeam(app),
 		audit:         func() audit.Audit { return app.auditSink },
+		contentDenial: func(ctx context.Context, e *entity.Entity) *AffordanceDenialError {
+			return validateContentWrite(ctx, app.affordances, e)
+		},
 	}
 }
 
