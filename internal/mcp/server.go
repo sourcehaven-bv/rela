@@ -748,17 +748,6 @@ func NewServer(deps Deps, version string, opts ...Option) (*Server, error) {
 	return s, nil
 }
 
-// serverInstructions builds the MCP instructions: what this graph holds and
-// the conventions several tools share. The conventions live here, once,
-// rather than in each tool description, because instructions are sent once
-// per session and descriptions are sent per tool.
-//
-// The entity type list tells the agent what domain this server covers, so it
-// can decide whether the tools are relevant at all without spending a call.
-// It is built at construction: a schema hot-reload (TKT-NU247U) does not
-// renegotiate the session, so a type added later appears in the schema tool
-// but not here. With the channel tools registered, it adds the rule for
-// their untrusted content.
 // noticeInstruction explains the NOTICE section of a write result, or is
 // empty when no entity type declares a notice.
 func noticeInstruction(meta *metamodel.Metamodel) string {
@@ -771,6 +760,17 @@ func noticeInstruction(meta *metamodel.Metamodel) string {
 	return ""
 }
 
+// serverInstructions builds the MCP instructions: what this graph holds and
+// the conventions several tools share. The conventions live here, once,
+// rather than in each tool description, because instructions are sent once
+// per session and descriptions are sent per tool.
+//
+// The entity type list tells the agent what domain this server covers, so it
+// can decide whether the tools are relevant at all without spending a call.
+// It is built at construction: a schema hot-reload (TKT-NU247U) does not
+// renegotiate the session, so a type added later appears in the schema tool
+// but not here. With the channel tools registered, it adds the rule for
+// their untrusted content.
 func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
 	types := meta.EntityTypes()
 	natsort.Strings(types)
