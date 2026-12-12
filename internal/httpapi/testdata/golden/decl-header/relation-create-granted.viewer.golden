@@ -2,8 +2,8 @@ request: POST /api/v1/tickets/TKT-3/relations/contains
 identity: header viewer@example.test
 status: 201
 header ETag: "w9DZy3A4G3I="
-reads: GetRelation=10 GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=5 ListRelations=2 MatchingFaces=8
-breadth: ListEntities=1/1 ListEntityHeaders=6/5 ListRelations=0/2 MatchingFaces=8/8
+reads: GetRelation=10 GraphQueryHeaders=1 ListEntities=1 ListEntityHeaders=5 ListRelations=2 MatchingFaces=6 MatchingFacesBatch=2
+breadth: ListEntities=1/1 ListEntityHeaders=6/5 ListRelations=0/2 MatchingFaces=6/6 MatchingFacesBatch=2/2
 bodies: GraphQuery=0/1 ListEntities=0/1 ListEntityHeaders=0/5
 versions: 
 body:

@@ -255,7 +255,11 @@ malice — it is what a foreign data model does to yours.
 | `read_only:` | *May a CalDAV client own this field?* | per mapped field | `2xx`, field discarded |
 
 So ACL is the right tool for "this user may not change tasks" — it refuses the
-whole write and audits it. `read_only:` is the right tool for "no CalDAV client,
+whole write and audits it. A role's `fields:` block applies too: an update
+that changes a property the block does not grant, or the body when the block
+does not list `_content`, is refused as a whole. Values the client resends
+unchanged are not counted as changes, so a client that rebuilds the whole
+to-do can still save the fields it may write. `read_only:` is the right tool for "no CalDAV client,
 however well-behaved, gets to own the title" — the write still succeeds for the
 fields a client legitimately owns.
 

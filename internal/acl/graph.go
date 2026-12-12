@@ -126,3 +126,10 @@ func (NullGraphQueryer) GraphCount(context.Context, store.GraphQuery) (matched, 
 func (NullGraphQueryer) MatchingFaces(context.Context, store.GraphQuery, []string) (map[string][]entity.Face, error) {
 	return map[string][]entity.Face{}, nil
 }
+
+// MatchingFacesBatch returns an empty map per probe: no id matches.
+func (n NullGraphQueryer) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	return store.MatchingFacesEach(ctx, n, probes)
+}

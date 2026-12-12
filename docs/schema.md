@@ -592,6 +592,7 @@ Each entity type defines:
 | `label`            | Display name                                                                    |
 | `label_plural`     | Plural display name. See [Plural label](#plural-label) below.                   |
 | `description`      | Documentation explaining intent and usage (optional)                            |
+| `notice`           | Shown with every entity of the type. See [Entity notice](#entity-notice).       |
 | `aliases`          | Alternative names for CLI (e.g., `req` for `requirement`)                       |
 | `id_type`          | `short` (default), `sequential`, or `manual` - controls ID generation           |
 | `id_prefix`        | Single ID prefix (e.g., `REQ-`)                                                 |
@@ -784,6 +785,46 @@ entities:
 In the data-entry UI, a help icon (?) appears next to the entity form title. Clicking it
 opens a modal showing the entity description, all properties with their descriptions, and
 available relations with cardinality constraints.
+
+### Entity notice
+
+Set `notice` to tell everyone who meets an entity of a type one fixed fact
+about the type, such as that it is deprecated:
+
+```yaml
+entities:
+  work_package:
+    label: Work package
+    notice: Work packages are deprecated. Create a Project instead.
+    properties:
+      # ...
+```
+
+A `description` explains a type to someone who looks it up. A `notice` is
+for someone who did not look: it appears wherever the type is used.
+
+- `/api/v1/_schema` serves it as `notice` on the entity type, for a client
+  to show on the entity's page, before the face notes of
+  [content states](#declaring-faces), and on its create and edit forms.
+- The MCP `schema` tool lists it with the type. A `create_entity` or
+  `update_entity` result for the type carries a `NOTICE:` section after any
+  warnings, and a `convert_entity` result into the type carries `notice`.
+- `rela schema entities` and `rela schema entity <type>` print it.
+
+The notice is plain text on one line, at most 500 characters. Braces show as
+written: unlike `faces.<name>.messages.notice`, it has no placeholders,
+because it is about the type and not one entity. A schema fails to load when
+a notice is longer, starts or ends with a space, or holds a line break or an
+invisible or control character.
+
+A variant inherits the notice of its [abstract type](#abstract-types-and-variants).
+It may replace the notice with its own, but cannot remove it.
+
+A notice only informs. It does not stop anyone creating entities of the type.
+To stop that, remove the create grant in `acl.yaml`.
+
+For a notice that depends on one entity, such as "this is a draft", declare
+[content states](#declaring-faces) and use `faces.<name>.messages.notice`.
 
 ### Entity Styling
 
@@ -2399,7 +2440,13 @@ The arguments are:
   forwards, from its `from:` side to its `to:` side. The `inverse:` name walks
   it backwards. A chain may mix the two.
 - `constraints`, an optional table. `type = 'ticket'` picks one type where the
-  relation allows several. `id = 'PERS-001'` matches the final entity by its
+  relation allows several. On the last relation of the path you may leave
+  `type` out if no property is constrained. The condition then matches an
+  entity of any of the relation's types. Each type is checked against the
+  reader's access on its own. If one type cannot be checked, the condition
+  fails with an error that names it; add `type` to leave it out. A condition
+  in `acl.yaml` always needs `type`, so adding a type to a relation never
+  widens a grant. `id = 'PERS-001'` matches the final entity by its
   id. Every other key compares a property of the final entity with a string,
   for equality. A boolean property compares with `true` or `false`, written
   without quotes. A value may also be `current_user.id`, as described under
@@ -3539,12 +3586,58 @@ validations:
 Both keys are optional and independent — mix filter clauses and expressions
 freely; everything present is ANDed.
 
-Why two keys rather than one that accepts either? Because the syntaxes overlap
-**without erroring**. The filter parser reads
-`days_between(entity.due, today()) <= 7` as a filter on a property literally
-named `days_between(entity.due, today())`. No such property exists, so the rule
-silently selects nothing — no error at load, no warning at runtime. Choosing
-the key states which dialect you meant, so a mistake surfaces immediately.
+Why two keys rather than one that accepts either? Because the syntaxes overlap.
+The filter parser reads `days_between(entity.due, today()) <= 7` as a filter on
+a property literally named `days_between(entity.due, today())`. Choosing the key
+states which dialect you meant. A clause that names a property the type does
+not declare stops the schema from loading (see "Load-time checks" below), so
+the mistake shows up at once.
+
+### Load-time checks
+
+The schema does not load when a validation rule could not run correctly.
+`rela validate`, the server and every CLI command that opens the project refuse
+it, and the error names the rule, the clause and the entity type. The checks
+are:
+
+- every `when:` and `then:` clause parses, names a declared property that is
+  not a roll-up, uses an operator the property's type supports, and has a value
+  of that type (`count>many` on an integer is refused);
+- `when_condition:` and `then_condition:` compile on every type the rule
+  applies to, and their `related(...)` calls resolve;
+- a `relations:` block's `where:` clauses parse.
+
+A rule without `entity_type:` applies to every type. On such a rule, a `when:`
+clause that names a property a type lacks leaves that type out: the rule does
+not apply to it. The rule's other clauses and conditions must then work on
+every type that remains, and a `when:` that leaves out every type is refused.
+On a rule with `entity_type:` there is no such exclusion: an unknown property
+is always an error.
+
+Before this check, a broken `then:` clause reported every entity as a
+violation, and a broken `when:` clause made the rule check nothing, both
+without an error.
+
+`prop=` ("is empty") and `prop!=` ("is not empty") work on every property
+type. A list is empty when it has no elements. On an integer, decimal, boolean, date or datetime property, a stored
+value that is not of that type counts as empty, as it does in
+`when_condition:` and `then_condition:`. `rela analyze properties` reports such
+values.
+
+### Relations in conditions
+
+`has_relation` and `count_relations` exist in transition and ACL conditions,
+not in validation conditions. In a validation rule, use:
+
+| Instead of | Write |
+| --- | --- |
+| `has_relation(entity, 'parent')` | `related(entity, 'parent')` |
+| `count_relations(entity, 'parent') == 0` | `not related(entity, 'parent')` |
+| `count_relations(entity, 'parent') >= 2` | a `relations:` block with `min: 2` (see "Relation Cardinality Validation") |
+
+`related(...)` also walks a relation backwards by its inverse name. A rule that
+calls `has_relation` or `count_relations` fails to load with an error that names
+the replacement.
 
 Note that a date literal in an expression is a **string**:
 `entity.due <= '2026-08-25'`. It is parsed against the property's declared
@@ -4027,6 +4120,16 @@ $ rela analyze validations
   DEC-002: Use PostgreSQL
 Found 2 errors, 1 warnings across 2 rules
 ```
+
+With `-o json`, the result lists violations in `details` and the rules that did
+not run in `errors`. Each error has the rule's `name` as `rule`, a `kind`
+(`load` when the rule could not start, `script` when its Lua failed on one
+entity), the `entity_id` for a script error, and a `message`. The status is
+`error` and the exit code 1 whenever `errors` is not empty; the result never
+says the rules passed. `rela validate --check validations -o json` and the MCP
+`analyze` tool with `check: validations` report the same list. The MCP tool
+adds the kind `not_checked` for a rule whose entities could not be read; the
+cause goes to the server log.
 
 ### Severity Levels
 

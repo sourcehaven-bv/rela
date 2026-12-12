@@ -170,6 +170,9 @@ func runSchemaEntities(meta *metamodel.Metamodel) error {
 			out.WriteMessage("  Aliases: %s", strings.Join(def.Aliases, ", "))
 		}
 		out.WriteMessage("  ID Prefixes: %s", strings.Join(def.GetIDPrefixes(), ", "))
+		if def.Notice != "" {
+			out.WriteMessage("  Notice: %s", def.Notice)
+		}
 		propCount := len(def.Properties)
 		requiredCount := 0
 		for _, prop := range def.Properties {
@@ -282,6 +285,9 @@ func runSchemaEntity(meta *metamodel.Metamodel, name string) error {
 
 func writeEntityBasicInfo(resolved string, def *metamodel.EntityDef) {
 	out.WriteMessage("Name: %s", resolved)
+	if def.Notice != "" {
+		out.WriteMessage("Notice: %s", def.Notice)
+	}
 	if len(def.Aliases) > 0 {
 		out.WriteMessage("Aliases: %s", strings.Join(def.Aliases, ", "))
 	}

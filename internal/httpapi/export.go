@@ -99,6 +99,9 @@ type exportHandler struct {
 	// passes the current one to Run — so a metamodel live-reload needs no
 	// rebuild.
 	engine *transform.Engine
+	// projectRoot is the project directory transform read paths resolve
+	// against.
+	projectRoot func() string
 }
 
 // addressResolver is the single-entity read the export handler needs.
@@ -159,7 +162,8 @@ func newExportHandler(app *App) (*exportHandler, error) {
 			}
 			return ""
 		},
-		engine: transform.NewEngine(),
+		engine:      transform.NewEngine(),
+		projectRoot: app.ProjectRoot,
 	}, nil
 }
 
@@ -277,7 +281,7 @@ func (h *exportHandler) convertAndWrite(
 	reg transform.Registry, name string, renderer transform.Renderer, baseName string,
 	logAttrs ...any,
 ) {
-	res, err := h.engine.Run(r.Context(), reg, name, renderer)
+	res, err := h.engine.Run(r.Context(), h.projectRoot(), reg, name, renderer)
 	if err != nil {
 		slog.Warn("dataentry: transform export failed",
 			append([]any{"err", err, "transform", name}, logAttrs...)...)

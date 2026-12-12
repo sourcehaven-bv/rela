@@ -160,10 +160,10 @@ func TestFieldVerdicts_FlowEdits(t *testing.T) {
 		{name: "permission held", policy: flowEditOfficerPolicy,
 			ceiling: &stubCeiling{permission: "privacy.officer"}},
 		{name: "allow does not open a field a grant closed", policy: notesReadOnly, ceiling: &stubCeiling{},
-			readOnly: []string{"notes"}},
+			readOnly: []string{"_content", "notes"}},
 		{name: "grant and ceiling intersect", policy: notesReadOnly,
 			ceiling:  &stubCeiling{withheld: map[string]string{"ernst": melden}},
-			readOnly: []string{"ernst", "notes"},
+			readOnly: []string{"_content", "ernst", "notes"},
 			attr:     map[string]string{"ernst": "affordance:read-only role=" + melden}},
 		{name: "lookup error fails closed", policy: flowEditPolicy, ceiling: &stubCeiling{err: errors.New("down")},
 			readOnly: []string{"betrokkenen", "ernst", "notes"},
@@ -231,7 +231,7 @@ func TestFieldVerdicts_FlowEditsScope(t *testing.T) {
 	t.Run("no identity still denies every field", func(t *testing.T) {
 		w := newFlowEditWorld(t, flowEditPolicy, &stubCeiling{})
 		v := w.resolver.FieldVerdicts(context.Background(), w.row)
-		require.Len(t, v.Writable, 3)
+		require.Len(t, v.Writable, 4, "the declared fields and the body")
 		require.Len(t, v.Visible, 3)
 		require.Zero(t, w.ceiling.asked)
 	})

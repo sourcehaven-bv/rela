@@ -904,6 +904,24 @@ fails to restrict, and nobody files a bug about access they still have.
   so `rela acl audit --fail-on=medium` fails in CI until the baseline is
   added.
 
+**`relation_writes:` opens one path past the ceiling, and only one.** It
+lists relation types whose edges pass the ceiling whatever their source
+type. It adds no denial and grants nothing. When the ceiling closes the
+verb on the source type, a listed edge is allowed only by its
+`relation_grants:` permission, which the ceiling's permission axis still
+narrows. The source-type grant path checks the ceiling again, so the list
+never widens what a role's grant on the source type allows. When the
+ceiling leaves that verb open, the edge is decided as without the key. Load checks keep
+it from becoming a way to gain a role or to load inert: a relation that
+confers a role in any way (`role_relations:` gated or not, the membership
+relation, `inherit_roles_through:`) is refused; every entry needs a
+`relation_grants:` entry; and a wildcard or a face is refused. Deleting an
+entity the client may delete also deletes its listed edges, including
+edges whose source the client cannot read, as any entity delete does. An
+edge that belongs to one face still needs the ceiling's `update` on the
+source type. An unresolved source type never takes the opening. See
+GUIDE-acl-overview.
+
 Run `rela acl map --principal <user> --as <type>` to see what a client
 actually gets, rather than inferring it from the policy file. For a
 webhook, run `rela acl map --webhook <id>`; see
@@ -1978,8 +1996,13 @@ names the rule that fired, `field-affordance:hidden`,
 `field-affordance:read-only` or `field-affordance:enum-filtered`, and is
 recorded in the audit log as a denied write.
 
-The check covers the properties the caller sends. Like the data-entry API,
-it refuses a property the schema does not declare, unless a grant names it.
+The check covers the properties the caller sends, and the body when the
+caller changes it. A `fields:` block names the body `_content`; a role whose
+block applies to the row and does not list `_content` cannot change the body
+of an existing row. The data-entry API, history restore, accepting a comment
+suggestion, a merge-conflict resolution and a CalDAV update check the body
+the same way. Like the data-entry API, the check refuses a property the
+schema does not declare, unless a grant names it.
 It does not cover:
 
 - template defaults and trigger outputs, including trigger `script:`
@@ -1990,9 +2013,19 @@ It does not cover:
   files directly;
 - a script running with `allow_acl_bypass`;
 - relation grants (`relations:`) and attachment writes over MCP, which are
-  checked on the data-entry API only.
+  checked on the data-entry API only;
+- copies (`fields: all`) and conversions, which replace the target's body
+  without a `_content` check. Guard any copy into a face whose body a
+  `fields:` block keeps read-only.
 
 Row grants apply on all of these.
+
+**Upgrading (body text).** A `fields:` block now covers the body. A role
+with a block that does not list `_content` can no longer change the body of
+a row it may update; add `- field: _content` to keep that. A CalDAV update
+now also checks `fields:` grants for the properties it writes, as MCP does.
+A refused CalDAV update is answered like any other refused CalDAV write: the
+client gets the to-do back unchanged.
 
 **Upgrading.** A scheduled task now fails to write a property its principal
 may not write. Grant the task's principal (`system:scheduler`, or its

@@ -371,7 +371,8 @@ roles:
     read: [ticket]
     update: [ticket@draft, ticket@published]
     fields:
-      ticket@published: [signed_copy]   # on the published face, only this field
+      ticket@published:   # on the published face, only this field
+        - field: signed_copy
 ```
 
 A `signer` may change every field of a draft, and on the published face may
@@ -379,6 +380,38 @@ only attach or remove `signed_copy`. When a role has both a `ticket` block and
 a `ticket@published` block, a published row gets the union of the two. On a
 face that no block of the role names, the role has no block, so the rules
 above apply.
+
+### The body text in a field block
+
+A `fields:` block also covers the body text (the markdown below the
+properties). The block names it `_content`. A role whose block applies to a
+row may change that row's body only when the block lists `_content`. In the
+example above, a `signer` cannot change the text of the published ticket. To
+let it, add the body to the block:
+
+```yaml
+    fields:
+      ticket@published:
+        - field: signed_copy
+        - field: _content
+```
+
+A `when:` on the `_content` grant works as on any other field. A role without
+a `fields:` block may change the body wherever it may update the row, and
+roles combine by union as for properties. The rule applies when a row is
+changed, not when it is created. Sending the body unchanged, as a form save
+does, is not a change. `_content` is accepted only in `fields:` blocks, and no
+schema property may be named `_content`.
+
+A copy that is declared in the schema, such as promoting a draft to the
+published face, still replaces the published body. The copy's own guard and
+the role's `update` grant on the face decide it, not the `fields:` block. So
+the published text changes only through that declared step.
+
+**Upgrading.** Before this rule, a `fields:` block did not cover the body. A
+role with a block could change the body of every row it could update. Such a
+role now gets `field-affordance:read-only:_content` when it changes the body.
+Add `- field: _content` to the block if the role should keep that ability.
 
 The key must name a declared face of a type that declares `faces:`, or the
 policy fails to load. `visible:` and `relations:` blocks accept only a bare
@@ -507,7 +540,9 @@ allow = (delegate-X satisfied, or not configured)
 ```
 
 So it cannot let a client escape a `client_baselines:` ceiling, and it cannot
-satisfy a `requires_permission:` delegate gate. It is also inert when the source
+satisfy a `requires_permission:` delegate gate. A ceiling can let the edge
+through on its own terms with `relation_writes:`; see [Letting a client
+write one kind of edge](#letting-a-client-write-one-kind-of-edge). It is also inert when the source
 entity's type cannot be resolved (a missing or unreadable source): an
 unresolvable source stays a denial rather than becoming a free pass.
 
@@ -897,6 +932,63 @@ the floor is the acting *user* — everything is still intersected with
 their own grants, so no scope reaches past what they hold. But read a
 baseline denial as "off unless a scope turns it on". If a capability
 must never reach a client class, do not write a scope grant naming it.
+
+### Letting a client write one kind of edge
+
+A ceiling checks a relation write against the edge's **source** type. An
+agent that may only create tasks therefore cannot assign a person to a task
+(`person --responsible_for--> task`): the ceiling asks for `create` on
+`person`. Allowing that would also let the agent create people and write
+every other edge from a person.
+
+`relation_writes:` lists relation types whose edges pass the ceiling
+whatever their source type:
+
+```yaml
+relation_grants:
+  responsible_for:
+    create: assign-work
+    update: assign-work
+    delete: unassign-work
+
+client_baselines:
+  agents:
+    applies_to: [agent]
+    create: [task]
+    update: [task]
+    relation_writes: [responsible_for]
+```
+
+The agent can now create, update and delete `responsible_for` edges, and
+still cannot create, update or delete a `person`.
+
+- **The edge still needs the relation grant.** When the ceiling closes the
+  verb on the source type, only the `relation_grants:` permission can allow
+  a listed edge. A user who may create people but does not hold
+  `assign-work` gets no edge through this client. When the ceiling leaves
+  the verb open, the edge is decided as without the key.
+- **Only a type with a `relation_grants:` entry may be listed.** Anything
+  else is a load error, and so is a wildcard or a face.
+- **A relation that confers a role can never be listed.** That covers every
+  `role_relations:` entry, gated or not, the membership relation and the
+  relations in `inherit_roles_through:`. Listing one is a load error.
+- **To limit verbs, use the permissions.** The list covers create, update
+  and delete. Give each verb its own permission in `relation_grants:`, and
+  withhold one with `deny_permissions:`, for example
+  `deny_permissions: [unassign-work]`. This limits the edge only where the
+  ceiling also closes that verb on the source type.
+- **A content-scoped edge still needs update on its face.** An edge that
+  belongs to one face of the source needs the ceiling to allow `update` on
+  the source type.
+- **A scope can add a relation type.** `relation_writes:` is allowed in
+  `scope_grants:` and adds to the baseline's list. `rela acl audit` reports
+  such a scope (A12) when no baseline closes any write verb, because the
+  entry then changes nothing.
+- **Deleting an entity removes its listed edges.** When the client may
+  delete a task, deleting it also deletes the task's `responsible_for`
+  edges, as long as the user holds the relation grant's delete permission.
+- **Omitting it changes nothing.** Without the key, relation writes follow
+  the source-type rule as before.
 
 ### What it does not do
 

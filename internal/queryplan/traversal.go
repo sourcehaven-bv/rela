@@ -37,6 +37,10 @@ import (
 // resolved by relation-type lookups (served by relations_type_from/to_idx),
 // not by property comparison.
 //
+// An untyped union hop ([predicatefns.ExpandTraversal]) derives none, which
+// agrees with validation: it is admitted only with no property constraint,
+// so there is nothing to index.
+//
 // A constraint on a property's schema default also gets a
 // [store.DerivedEmptyIndex] spec per property, for the empty arm of the
 // [store.PropEqualOrEmpty] it lowers to.

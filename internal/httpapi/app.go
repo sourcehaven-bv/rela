@@ -272,6 +272,10 @@ type App struct {
 	// sub-interface they need rather than type-asserting the store.
 	versions      store.VersionService
 	entityManager appEntityWriter
+	// gatedPatcher is entityManager behind the caller's field grants
+	// ([entitymanager.FieldGated]), for the patch paths whose handler does
+	// not check fields itself: CalDAV updates and accepted suggestions.
+	gatedPatcher suggestionPatcher
 
 	// versionTags backs the version tag bindings (TKT-VO6VG9): writer writes
 	// through the entitymanager and reaches action scripts only; reader
@@ -1277,6 +1281,7 @@ func NewApp(
 		store:             st,
 		versions:          versions,
 		entityManager:     em,
+		gatedPatcher:      entitymanager.FieldGated(em),
 		recreator:         entitymanager.Recreator{M: em},
 		searcher:          searcher,
 		visibleSearcher:   visibleSearcher,
@@ -1437,7 +1442,7 @@ func NewApp(
 	app.export = export
 	app.export.probeTransforms()
 
-	app.comments = newCommentsHandler(app, em)
+	app.comments = newCommentsHandler(app, app.gatedPatcher)
 
 	pilesH, pilesErr := newPilesHandler(app)
 	if pilesErr != nil {
@@ -1495,6 +1500,7 @@ func NewApp(
 		oauth:            func() lua.OAuthTokens { return app.oauth },
 		attachRender:     func() lua.AttachRenderer { return actionAttachRenderer(app) },
 		attachFile:       func() lua.AttachFiler { return actionAttachFiler(app) },
+		detachFile:       func() lua.FileDetacher { return actionFileDetacher(app) },
 		records:          func() lua.RecordAppender { return app.records.scriptAppender() },
 		elevatedUpdates:  elevatedUpdatesFor(em),
 		fullScriptDetail: app.allowFullScriptDetail,

@@ -125,6 +125,9 @@ func (l linuxSandbox) Wrap(argv []string, spec Spec) ([]string, error) {
 	for _, p := range spec.ExtraReadOnly {
 		wrapped = append(wrapped, "--ro-bind-try", p, p)
 	}
+	for _, p := range spec.ReadOnly {
+		wrapped = append(wrapped, "--ro-bind", p, p)
+	}
 	if spec.Network {
 		// Explicit opt-in; --share-net re-joins the host network namespace.
 		wrapped = append(wrapped, "--share-net")

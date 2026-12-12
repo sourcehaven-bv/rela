@@ -30,6 +30,9 @@ body:
     "update": true
   },
   "_fields": {
+    "_content": {
+      "writable": false
+    },
     "due": {
       "writable": false
     },

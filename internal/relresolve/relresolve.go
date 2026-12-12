@@ -59,7 +59,9 @@ type Answers struct {
 }
 
 // Answer answers every spec for the candidate ids, with one gated store query
-// per distinct spec.
+// per distinct spec, and per target type for a spec
+// [predicatefns.ExpandTraversal] expands; such a spec matches when any of
+// its types does.
 //
 // A traversal the principal may not read at all ([acl.ErrTraversalDenied])
 // matches no candidate: a hidden entity is a nonexistent one. Every other
@@ -97,25 +99,67 @@ func Answer(
 			answers.bySpec[key] = map[string]bool{}
 			continue
 		}
-		hop, err := Hop(meta, entityType, spec)
+		parts, err := predicatefns.ExpandTraversal(meta, entityType, spec)
 		if err != nil {
 			return Answers{}, err
 		}
-		pred, err := gate(ctx, entityType, hop)
-		if errors.Is(err, acl.ErrTraversalDenied) {
-			answers.bySpec[key] = map[string]bool{}
-			continue
-		}
-		if err != nil {
-			return Answers{}, err
-		}
-		got, err := match(ctx, acl.TraversalQuery(entityType, hop, pred), ids)
-		if err != nil {
-			return Answers{}, err
+		got := map[string]bool{}
+		for _, part := range parts {
+			partAns, err := answerOne(ctx, meta, gate, match, answers.bySpec, entityType, part, ids)
+			if err != nil {
+				return Answers{}, unionPartError(spec, parts, part, err)
+			}
+			for id, ok := range partAns {
+				got[id] = got[id] || ok
+			}
 		}
 		answers.bySpec[key] = got
 	}
 	return answers, nil
+}
+
+// unionPartError names the relation and the type when one part of an
+// expanded traversal fails, so the operator can add `type =` to leave that
+// type out. A traversal that did not expand returns err unchanged.
+func unionPartError(spec predicate.TraversalSpec, parts []predicate.TraversalSpec,
+	part predicate.TraversalSpec, err error,
+) error {
+	if len(parts) < 2 {
+		return err
+	}
+	return fmt.Errorf("related(...) over %q without type= also reads %q, which fails: %w; "+
+		"add type='...' to name the types meant", spec.Path[len(spec.Path)-1], part.EntityType, err)
+}
+
+// answerOne answers one traversal that resolves to a single target type
+// and records it in bySpec, reusing the answer an identical spec already
+// got. A traversal the gate denies matches nothing.
+func answerOne(
+	ctx context.Context, meta *metamodel.Metamodel, gate Gate, match Match, bySpec map[string]map[string]bool,
+	entityType string, spec predicate.TraversalSpec, ids []string,
+) (map[string]bool, error) {
+	key := spec.Key()
+	if got, done := bySpec[key]; done {
+		return got, nil
+	}
+	hop, err := Hop(meta, entityType, spec)
+	if err != nil {
+		return nil, err
+	}
+	pred, err := gate(ctx, entityType, hop)
+	if errors.Is(err, acl.ErrTraversalDenied) {
+		bySpec[key] = map[string]bool{}
+		return bySpec[key], nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	got, err := match(ctx, acl.TraversalQuery(entityType, hop, pred), ids)
+	if err != nil {
+		return nil, err
+	}
+	bySpec[key] = got
+	return got, nil
 }
 
 // bindIdentity binds a traversal's `current_user.id` constraints to the query

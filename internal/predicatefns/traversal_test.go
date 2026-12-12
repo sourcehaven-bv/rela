@@ -81,6 +81,19 @@ func TestValidateTraversals(t *testing.T) {
 			wantErr: "add type=",
 		},
 		{
+			name:    "union target with a property constraint suggests the or form",
+			src:     `related(entity, 'caused-by', { status = 'open' })`,
+			wantErr: "joined with or",
+		},
+		{
+			name: "union target without an ascription or property constraint",
+			src:  `related(entity, 'caused-by')`,
+		},
+		{
+			name: "union target without an ascription and with an id",
+			src:  `related(entity, 'caused-by', { id = 'TKT-1' })`,
+		},
+		{
 			name:    "ascription naming a non-target is refused",
 			src:     `related(entity, 'caused-by', { type = 'person' })`,
 			wantErr: "is not a target of",
@@ -303,5 +316,57 @@ func TestBindTraversal(t *testing.T) {
 	tool := compileFor(t, `related(entity, 'owned-by', { id = current_user.tool })`).Traversals()[0]
 	if _, err := BindTraversal(tool, "alice"); err == nil {
 		t.Fatal("current_user.tool must not bind")
+	}
+}
+
+func TestExpandTraversal(t *testing.T) {
+	meta := traversalMeta()
+	meta.Relations["owns"] = metamodel.RelationDef{From: []string{"person"}, To: []string{"ticket", "concept"}}
+	for _, tc := range []struct {
+		name, from, src string
+		want            []string
+		wantErr         string
+	}{
+		{name: "single target is one spec", from: "ticket", src: `related(entity, 'owned-by')`, want: []string{""}},
+		{
+			name: "typed union is one spec", from: "ticket",
+			src: `related(entity, 'caused-by', { type = 'ticket' })`, want: []string{"ticket"},
+		},
+		{
+			name: "untyped union is one spec per target", from: "ticket",
+			src: `related(entity, 'caused-by')`, want: []string{"concept", "ticket"},
+		},
+		{
+			name: "untyped union on the last hop of a chain", from: "ticket",
+			src: `related(entity, {'owned-by', 'owns'})`, want: []string{"ticket", "concept"},
+		},
+		{
+			name: "untyped union with a property is refused", from: "ticket",
+			src: `related(entity, 'caused-by', { status = 'open' })`, wantErr: "joined with or",
+		},
+		{
+			name: "intermediate union stays refused", from: "ticket",
+			src: `related(entity, {'caused-by', 'owned-by'})`, wantErr: "intermediate relation",
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			specs, err := ExpandTraversal(meta, tc.from, compileFor(t, tc.src).Traversals()[0])
+			if tc.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
+					t.Fatalf("err = %v, want %q", err, tc.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			got := make([]string, 0, len(specs))
+			for _, s := range specs {
+				got = append(got, s.EntityType)
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Fatalf("types = %v, want %v", got, tc.want)
+			}
+		})
 	}
 }

@@ -147,14 +147,16 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	// the ceiling's vocabulary, so `deny_write: ["*"]` denies every relation
 	// write, while `deny_write: [person]` does not deny an edge from a
 	// non-person. That asymmetry is deliberate.
-	if deny := r.ceilingDenial(attrs, op, s.FromType); deny != nil {
-		return *deny
+	if !r.ceiling.opensRelation(s) {
+		if deny := r.ceilingDenial(attrs, op, s.FromType); deny != nil {
+			return *deny
+		}
 	}
 
 	// `relation_grants:` — an ALTERNATIVE SATISFIER of the source-type verb
-	// grant below, never a short-circuit: both the delegate-X gate above and
-	// the ceiling just above have already had their say, and neither can be
-	// reached from here.
+	// grant below, never a short-circuit: the delegate-X gate above has had its
+	// say. The ceiling just above has too, unless the type is listed under
+	// `relation_writes:`; then decideFromAttrs applies it to the source type.
 	//
 	// Gated on a resolved FromType. Four of the five RelationSubject call sites
 	// leave it empty when the source entity is missing or unreadable, and today
@@ -248,6 +250,9 @@ func (r *Request) explainRelationDenial(reason string, s RelationSubject, op Op,
 	if s.FromType == "" {
 		return fmt.Sprintf("%s; relation_grants.%s would accept permission %q, but the "+
 			"source entity's type could not be resolved", reason, s.Type, perm)
+	}
+	if r.ceiling.opensRelation(s) {
+		return r.ceiling.explainOpenedRelationDenial(reason, s, perm)
 	}
 	return fmt.Sprintf("%s; nor does any role grant permission %q "+
 		"(relation_grants.%s)", reason, perm, s.Type)

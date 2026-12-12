@@ -37,8 +37,10 @@ func (denyAndHideACL) AuthorizePreRoleWrite(context.Context, acl.WriteRequest) a
 	return acl.Decision{Allow: true, RuleKind: "pre-role", RuleID: "-"}
 }
 
-func (a denyAndHideACL) PermitsReadFace(_ context.Context, _, id string, _ entity.Face) (bool, error) {
-	return id != a.hidden, nil
+func (a denyAndHideACL) ReadableFacesByType(
+	_ context.Context, idsByType map[string][]string,
+) (map[string]acl.FaceVerdicts, error) {
+	return hideIDVerdicts(idsByType, func(id string) bool { return id == a.hidden }), nil
 }
 
 func newScopedManager(t *testing.T, aud audit.Audit) (*entitymanager.Manager, store.Store) {

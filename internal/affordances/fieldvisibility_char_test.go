@@ -521,3 +521,41 @@ roles:
 		}
 	})
 }
+
+// TKT-MIY6VLB: related(...) without type= on a union target matches any of
+// its types in a query condition. In acl.yaml it is refused, so adding a
+// type to the relation cannot widen a grant; with type= it loads.
+func TestNew_GrantWhenRefusesUntypedUnion(t *testing.T) {
+	t.Parallel()
+	load := func(block, when string) error {
+		meta := testMeta(t)
+		meta.Relations["mentions"] = metamodel.RelationDef{From: []string{"ticket"}, To: []string{"feature", "checklist"}}
+		p := policyFromYAML(t, `
+roles:
+  triager:
+    `+block+`:
+      ticket:
+        - field: assignee
+          when: `+quoteYAML(when)+`
+`)
+		_, err := affordances.New(meta, newStubLookup(), declFor(t, p), affordances.WithTraversals(&stubBinder{}))
+		return err
+	}
+	for _, block := range []string{"visible", "fields"} {
+		t.Run(block, func(t *testing.T) {
+			t.Parallel()
+			err := load(block, "related(entity, 'mentions')")
+			if err == nil {
+				t.Fatal("New: want a load error")
+			}
+			for _, part := range []string{"roles.triager." + block, `"mentions"`, "type="} {
+				if !strings.Contains(err.Error(), part) {
+					t.Errorf("error %q does not name %s", err, part)
+				}
+			}
+			if err := load(block, "related(entity, 'mentions', { type = 'feature' })"); err != nil {
+				t.Fatalf("typed: %v", err)
+			}
+		})
+	}
+}
