@@ -55,6 +55,14 @@ func WithClock(now func() time.Time) Option {
 	}
 }
 
+// WithPersonType names the entity type of the people a notification goes
+// to (acl.yaml `user_entity_type`). A notify spec whose recipients are the
+// entities a path reaches, or an end of a relation, must then reach that
+// type, or the load fails. Without it those specs are not checked.
+func WithPersonType(typ string) Option {
+	return func(e *Engine) { e.personType = typ }
+}
+
 // Engine evaluates automations against entity events.
 type Engine struct {
 	automations []Rule
@@ -85,6 +93,10 @@ type Engine struct {
 	//
 	// Nil: accepted — the wall clock.
 	now func() time.Time
+
+	// personType is the type notify recipients must have; see
+	// [WithPersonType].
+	personType string
 }
 
 // evaluator returns the predicate Evaluator bound to the current
@@ -169,8 +181,11 @@ func unshareAction(a *Action) {
 	}
 	if a.Notify != nil {
 		n := *a.Notify
-		n.Via = slices.Clone(n.Via)
-		n.hops = nil
+		n.To = slices.Clone(n.To)
+		for i := range n.To {
+			n.To[i].Via = slices.Clone(n.To[i].Via)
+			n.To[i].hops = nil
+		}
 		a.Notify = &n
 	}
 	a.Capabilities.Secrets = slices.Clone(a.Capabilities.Secrets)
@@ -203,7 +218,7 @@ func New(meta *metamodel.Metamodel, rules []Rule, opts ...Option) (*Engine, erro
 	if err := rejectFilePropertyWrites(meta, e.automations); err != nil {
 		return nil, err
 	}
-	if err := resolveNotifyPaths(meta, e.automations); err != nil {
+	if err := resolveNotifyPaths(meta, e.automations, e.personType); err != nil {
 		return nil, err
 	}
 	e.compile()
@@ -381,6 +396,22 @@ func (e *Engine) WatchesRelation(ev EventType, relType string) bool {
 	return false
 }
 
+// WatchesComments reports whether a trigger may fire on
+// [EventCommentAdded] for a record of entityType. A comment write can skip
+// reading the commented row when none does.
+func (e *Engine) WatchesComments(entityType string) bool {
+	if e == nil {
+		return false
+	}
+	return slices.ContainsFunc(e.byEvent[EventCommentAdded], func(i int) bool {
+		types := e.automations[i].On.Entity
+		if len(types) > 0 && e.meta != nil {
+			types = metamodel.ExpandTypeNames(e.meta, types)
+		}
+		return len(types) == 0 || slices.Contains(types, entityType)
+	})
+}
+
 // admits applies a trigger's scope to the event.
 func (e *Engine) admits(trigger Trigger, event Event) bool {
 	// A rela-managed record (a flow run, its `_carries` edge) is written by
@@ -434,6 +465,9 @@ func (e *Engine) selects(trigger Trigger, event Event) bool {
 	case EventEntityDeleted:
 		return trigger.Deleted
 
+	case EventCommentAdded:
+		return trigger.Commented
+
 	case EventRelationCreated:
 		if trigger.RelationCreated == "" {
 			return false
@@ -476,7 +510,7 @@ func (e *Engine) copyScopeAdmits(trigger Trigger, event Event) bool {
 
 // copyOnly reports whether `on.copy:` is the trigger's only event key.
 func copyOnly(trigger Trigger) bool {
-	return !trigger.Created && !trigger.Updated && trigger.Property == "" &&
+	return !trigger.Created && !trigger.Updated && trigger.Property == "" && !trigger.Commented &&
 		trigger.RelationCreated == "" && trigger.RelationRemoved == ""
 }
 

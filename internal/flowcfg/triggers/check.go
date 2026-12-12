@@ -3,6 +3,7 @@ package triggers
 import (
 	"fmt"
 	"path"
+	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -27,6 +28,8 @@ func Check(meta *metamodel.Metamodel, rules []Rule) []string {
 		errs = append(errs, copyErrors(meta, r)...)
 		errs = append(errs, updatedTriggerErrors(r)...)
 		errs = append(errs, deletedTriggerErrors(r)...)
+		errs = append(errs, commentedTriggerErrors(r)...)
+		errs = append(errs, relationRuleErrors(meta, r)...)
 		errs = append(errs, relationCheckErrors(r)...)
 		errs = append(errs, backgroundErrors(r)...)
 		errs = append(errs, pileErrors(meta, r)...)
@@ -45,11 +48,11 @@ func ruleWhere(r Rule) string { return fmt.Sprintf("trigger %q", r.Name) }
 func firingErrors(r Rule) []string {
 	var errs []string
 	on := r.On
-	if !on.Created && !on.Updated && !on.Deleted && on.Property == "" &&
+	if !on.Created && !on.Updated && !on.Deleted && !on.Commented && on.Property == "" &&
 		on.RelationCreated == "" && on.RelationRemoved == "" && len(on.Copy) == 0 {
 
-		errs = append(errs, ruleWhere(r)+": `on` needs an event key (created, updated, deleted, property, "+
-			"relation_created, relation_removed or copy); the trigger would never fire")
+		errs = append(errs, ruleWhere(r)+": `on` needs an event key (created, updated, deleted, commented, "+
+			"property, relation_created, relation_removed or copy); the trigger would never fire")
 	}
 	// deletedTriggerErrors says what an `on.deleted` rule needs instead.
 	if len(r.Do) == 0 && len(r.Validate) == 0 && !on.Deleted {
@@ -143,7 +146,7 @@ func deletedTriggerErrors(r Rule) []string {
 		return nil
 	}
 	var errs []string
-	if on.Created || on.Updated || on.Property != "" || on.Becomes != "" || on.From != "" ||
+	if on.Created || on.Updated || on.Commented || on.Property != "" || on.Becomes != "" || on.From != "" ||
 		on.RelationCreated != "" || on.RelationRemoved != "" {
 
 		errs = append(errs, ruleWhere(r)+": `on.deleted` cannot be combined with another trigger key")
@@ -158,6 +161,71 @@ func deletedTriggerErrors(r Rule) []string {
 		if !a.Background {
 			errs = append(errs, fmt.Sprintf("%s action %d: an `on.deleted` output must be a `background: true` script; "+
 				"the delete has committed when it fires", ruleWhere(r), i+1))
+		}
+	}
+	return errs
+}
+
+// commentedTriggerErrors checks an `on.commented` rule. A comment is not a
+// graph write, so the rule may only put entities on piles: a write, a
+// script or a check would make a comment change the graph.
+func commentedTriggerErrors(r Rule) []string {
+	on := r.On
+	if !on.Commented {
+		return nil
+	}
+	var errs []string
+	if on.Created || on.Updated || on.Deleted || on.Property != "" || on.Becomes != "" || on.From != "" ||
+		on.RelationCreated != "" || on.RelationRemoved != "" || len(on.Copy) > 0 {
+
+		errs = append(errs, ruleWhere(r)+": `on.commented` cannot be combined with another trigger key")
+	}
+	if len(on.Entity) == 0 {
+		errs = append(errs, ruleWhere(r)+": `on.commented` needs `on.entity:` naming the commented types")
+	}
+	if len(r.Validate) > 0 {
+		errs = append(errs, ruleWhere(r)+": a `check` output does not apply to `on.commented`; a comment is not a save")
+	}
+	for i, a := range r.Do {
+		if a.Notify == nil && a.AddToPile == nil {
+			errs = append(errs, fmt.Sprintf("%s action %d: an `on.commented` output must be notify or add_to_pile; "+
+				"a comment does not change the graph", ruleWhere(r), i+1))
+		}
+	}
+	return errs
+}
+
+// relationRuleErrors checks the relation a relation rule names. A rule
+// fires on the stored relation type for its source, so an inverse name, an
+// unknown name or an `on.entity` that cannot be the source would never
+// fire.
+func relationRuleErrors(meta *metamodel.Metamodel, r Rule) []string {
+	var errs []string
+	for _, k := range []struct{ key, name string }{
+		{"relation_created", r.On.RelationCreated}, {"relation_removed", r.On.RelationRemoved},
+	} {
+		if k.name == "" || metamodel.IsReservedName(k.name) {
+			continue
+		}
+		def, ok := meta.GetRelationDef(k.name)
+		if !ok {
+			if stored, isInverse := meta.InverseOwner(k.name); isInverse {
+				errs = append(errs, fmt.Sprintf("%s: `on.%s: %s` is the inverse name of %q; name the stored "+
+					"relation %q and its source type in `on.entity`", ruleWhere(r), k.key, k.name, stored, stored))
+			} else {
+				errs = append(errs, fmt.Sprintf("%s: `on.%s: %s` names no declared relation", ruleWhere(r), k.key, k.name))
+			}
+			continue
+		}
+		if len(def.From) == 0 {
+			continue
+		}
+		sources := metamodel.ExpandTypeNames(meta, def.From)
+		for _, t := range r.On.Entity {
+			if !slices.Contains(sources, t) {
+				errs = append(errs, fmt.Sprintf("%s: `on.%s: %s` fires on its source, which is never a %q; "+
+					"the trigger would never fire", ruleWhere(r), k.key, k.name, t))
+			}
 		}
 	}
 	return errs

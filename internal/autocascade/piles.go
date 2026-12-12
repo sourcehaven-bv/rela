@@ -69,12 +69,17 @@ func (r *Runner) pushPiles(ctx context.Context, trigger *entity.Entity, pushes [
 	}
 }
 
-// RecipientFinder finds the users a `notify` action reaches: it follows hops
-// from the trigger entity and reads property on every entity it lands on.
-// The wiring site answers it from the raw store, since an automation is
-// system policy and who it notifies must not depend on who made the write.
+// RecipientFinder finds the users a `notify` action reaches and the rows
+// it is about. The wiring site answers it from the raw store, since an
+// automation is system policy and who it notifies must not depend on who
+// made the write.
 type RecipientFinder interface {
+	// Recipients follows hops from the trigger entity and reads property
+	// on every entity it lands on. With an empty property the entities it
+	// lands on are the recipients.
 	Recipients(ctx context.Context, from entity.Ref, hops []triggers.NotifyHop, property string) ([]string, error)
+	// Rows returns every stored row of the entity id.
+	Rows(ctx context.Context, id string) ([]entity.Ref, error)
 }
 
 // maxNotifyRecipients bounds the users one notify action reaches for one
@@ -82,10 +87,21 @@ type RecipientFinder interface {
 // writer controls the recipient property, so a long list is cut and logged.
 const maxNotifyRecipients = 200
 
+// Notify runs only the add_to_pile and notify actions of res for trigger.
+// It is the entry for an event that is not a graph write, such as a new
+// comment: there is nothing for the rest of a cascade to act on.
+func (r *Runner) Notify(ctx context.Context, trigger *entity.Entity, res *triggers.Result) {
+	if trigger == nil || res == nil {
+		return
+	}
+	r.pushPiles(ctx, trigger, res.PilesToPush)
+	r.notify(ctx, trigger, res.Notifications)
+}
+
 // notify runs the `notify` actions for trigger: it finds each action's
-// recipients and pushes trigger onto their declared pile, skipping the
-// acting user. Like pushPiles it is best-effort and logs what fails, naming
-// the automation and the entity but never a recipient.
+// recipients and pushes the entity it is about onto their declared pile,
+// skipping the acting user. Like pushPiles it is best-effort and logs what
+// fails, naming the automation and the entity but never a recipient.
 func (r *Runner) notify(ctx context.Context, trigger *entity.Entity, notes []triggers.NotificationToSend) {
 	if len(notes) == 0 {
 		return
@@ -98,20 +114,11 @@ func (r *Runner) notify(ctx context.Context, trigger *entity.Entity, notes []tri
 		return
 	}
 	for _, n := range notes {
-		owners := n.Owners
-		if len(n.Hops) > 0 {
-			if r.recipients == nil {
-				slog.Warn("automation notify skipped: no recipient finder in this context",
-					"automation", n.AutomationName)
-				continue
-			}
-			var err error
-			if owners, err = r.recipients.Recipients(ctx, trigger.Ref(), n.Hops, n.Property); err != nil {
-				slog.Warn("automation notify: finding recipients failed",
-					"automation", n.AutomationName, "entity", trigger.Ref().String(), "error", err)
-				continue
-			}
+		refs, ok := r.notifyAbout(ctx, trigger, n)
+		if !ok {
+			continue
 		}
+		owners := r.notifyOwners(ctx, trigger, n)
 		if len(owners) > maxNotifyRecipients {
 			slog.Warn("automation notify: too many recipients, notifying the first ones",
 				"automation", n.AutomationName, "entity", trigger.Ref().String(),
@@ -119,13 +126,67 @@ func (r *Runner) notify(ctx context.Context, trigger *entity.Entity, notes []tri
 			owners = owners[:maxNotifyRecipients]
 		}
 		for _, owner := range owners {
-			err := r.piles.PushPile(ctx, PileRequest{
-				Owner: owner, Key: n.Pile, Reason: n.Reason, SkipSelf: true, Ref: trigger.Ref(),
-			})
-			if err != nil {
-				slog.Warn("automation notify failed",
-					"automation", n.AutomationName, "entity", trigger.Ref().String(), "error", err)
+			for _, ref := range refs {
+				err := r.piles.PushPile(ctx, PileRequest{
+					Owner: owner, Key: n.Pile, Reason: n.Reason, SkipSelf: true, Ref: ref,
+				})
+				if err != nil {
+					slog.Warn("automation notify failed",
+						"automation", n.AutomationName, "entity", trigger.Ref().String(), "error", err)
+				}
 			}
 		}
 	}
+}
+
+// notifyAbout returns the rows a notification puts on the pile: the
+// trigger, or every stored row of the entity the action is about. false
+// means there is nothing to push.
+func (r *Runner) notifyAbout(
+	ctx context.Context, trigger *entity.Entity, n triggers.NotificationToSend,
+) ([]entity.Ref, bool) {
+	if n.AboutID == "" {
+		return []entity.Ref{trigger.Ref()}, true
+	}
+	if r.recipients == nil {
+		slog.Warn("automation notify skipped: no recipient finder in this context", "automation", n.AutomationName)
+		return nil, false
+	}
+	refs, err := r.recipients.Rows(ctx, n.AboutID)
+	if err != nil {
+		slog.Warn("automation notify: reading the entity it is about failed",
+			"automation", n.AutomationName, "entity", trigger.Ref().String(), "error", err)
+		return nil, false
+	}
+	return refs, len(refs) > 0
+}
+
+// notifyOwners returns the union of the recipients of every source of n, in
+// order and without duplicates. A source that fails is logged and left out.
+func (r *Runner) notifyOwners(ctx context.Context, trigger *entity.Entity, n triggers.NotificationToSend) []string {
+	var owners []string
+	seen := map[string]bool{}
+	for _, src := range n.Recipients {
+		found := src.Owners
+		if len(src.Hops) > 0 {
+			if r.recipients == nil {
+				slog.Warn("automation notify skipped: no recipient finder in this context",
+					"automation", n.AutomationName)
+				continue
+			}
+			var err error
+			if found, err = r.recipients.Recipients(ctx, trigger.Ref(), src.Hops, src.Property); err != nil {
+				slog.Warn("automation notify: finding recipients failed",
+					"automation", n.AutomationName, "entity", trigger.Ref().String(), "error", err)
+				continue
+			}
+		}
+		for _, o := range found {
+			if !seen[o] {
+				seen[o] = true
+				owners = append(owners, o)
+			}
+		}
+	}
+	return owners
 }

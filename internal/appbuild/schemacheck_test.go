@@ -202,7 +202,7 @@ func TestCheckTriggers(t *testing.T) {
 				if tc.flows != "" {
 					files["flows.yaml"] = tc.flows
 				}
-				err := CheckTriggers(context.Background(), files, checkMeta(t, tc.schema), sc.st)
+				err := CheckTriggers(context.Background(), files, checkMeta(t, tc.schema), sc.st, nil)
 				if !tc.bad {
 					require.NoError(t, err)
 					return

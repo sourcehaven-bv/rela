@@ -108,7 +108,7 @@ func writeMemWorldProject(t *testing.T) string {
 
 	// Comments and piles through the same file backends the default build
 	// uses, so the layout on disk is the real one.
-	commentSvc, err := buildComments(disk, paths, meta, nil)
+	commentSvc, err := buildComments(disk, paths, meta, nil, nil)
 	require.NoError(t, err)
 	_, err = commentSvc.Add(ctx, comments.Target{Type: "ticket", ID: "TKT-1"}, comments.AddRequest{Anchor: titleAnchor, Body: "on disk"})
 	require.NoError(t, err)

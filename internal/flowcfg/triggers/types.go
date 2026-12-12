@@ -47,6 +47,10 @@ type Trigger struct {
 	// Deleted fires on [EventEntityDeleted]. Load validation allows only
 	// background actions under it.
 	Deleted bool
+	// Commented fires on [EventCommentAdded]. Load validation allows only
+	// notify and add_to_pile outputs under it, because a comment is not a
+	// graph write.
+	Commented bool
 	// Faces limits the trigger to specific content states, named as declared
 	// in `faces:`. Empty means EVERY state, including the bare one.
 	//
@@ -215,6 +219,10 @@ const (
 	// delete commits. Entity is the face's last stored state. Only the
 	// background job service raises it, and only `deleted` triggers match.
 	EventEntityDeleted
+
+	// EventCommentAdded fires after a comment is added to an entity. Entity
+	// is the commented row as stored. Only `commented` triggers match.
+	EventCommentAdded
 )
 
 // EntityToCreate specifies an entity to be created by automation.

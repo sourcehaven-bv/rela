@@ -63,6 +63,7 @@ var validTopLevelKeys = map[string]bool{
 	"header_buttons":       true,
 	"entity_panels":        true,
 	"list_buttons":         true,
+	"relation_toggles":     true,
 }
 
 // Known typos with suggestions
@@ -588,6 +589,7 @@ func ValidateConfig(data []byte, cfg *Config, meta *metamodel.Metamodel) error {
 	errs = append(errs, validateAccount(data, cfg, meta)...)
 	errs = append(errs, llmUnknownKeys(data)...)
 	errs = append(errs, validatePiles(data, cfg, meta)...)
+	errs = append(errs, validateRelationToggles(data, cfg, meta)...)
 	errs = append(errs, headerButtonsUnknownKeys(data)...)
 	errs = append(errs, entityPanelsUnknownKeys(data)...)
 	errs = append(errs, listButtonsUnknownKeys(data)...)

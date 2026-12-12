@@ -45,6 +45,7 @@ const commentsDirName = "comments"
 // in-database search backend does.
 func buildComments(
 	fs storage.FS, paths *project.Context, meta *metamodel.Metamodel, backend comments.Store,
+	hook comments.AddedHook,
 ) (*comments.Service, error) {
 	if !metamodel.NewCommentPolicy(meta).Enabled() {
 		return nil, nil //nolint:nilnil // a nil service IS the "feature disabled" signal; see the doc above.
@@ -70,7 +71,7 @@ func buildComments(
 		store = fileStore
 	}
 
-	svc, err := comments.NewService(store, nil)
+	svc, err := comments.NewService(store, nil, comments.WithAddedHook(hook))
 	if err != nil {
 		return nil, fmt.Errorf("comments: %w", err)
 	}
