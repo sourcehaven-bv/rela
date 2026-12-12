@@ -4086,7 +4086,9 @@ not run in `errors`. Each error has the rule's `name` as `rule`, a `kind`
 entity), the `entity_id` for a script error, and a `message`. The status is
 `error` and the exit code 1 whenever `errors` is not empty; the result never
 says the rules passed. `rela validate --check validations -o json` and the MCP
-`analyze` tool with `check: validations` report the same list.
+`analyze` tool with `check: validations` report the same list. The MCP tool
+adds the kind `not_checked` for a rule whose entities could not be read; the
+cause goes to the server log.
 
 ### Severity Levels
 
