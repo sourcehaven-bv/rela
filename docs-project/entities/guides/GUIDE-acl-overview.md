@@ -374,8 +374,8 @@ property out when it may edit the record but not its privacy. The audit lists
 every role that can write such a property.
 
 `related(...)` in another condition, and the tasks of a flow run, do not
-cross into a type that the user reads under a condition. Such a traversal
-matches nothing for that user.
+cross into a type that the user reads under a condition. rela refuses such a
+`related(...)` condition for that user, and leaves those tasks out.
 
 ## How field blocks combine across roles
 
