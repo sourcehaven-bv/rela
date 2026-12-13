@@ -120,15 +120,34 @@ func prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
 	return nil
 }
 
+// statusesWhere returns the statuses that satisfy ok, so the SQL counts what
+// the Go predicates of [proposals.Status] say.
+func statusesWhere(ok func(proposals.Status) bool) []string {
+	var out []string
+	for _, st := range proposals.Statuses() {
+		if ok(st) {
+			out = append(out, string(st))
+		}
+	}
+	return out
+}
+
 func checkCaps(ctx context.Context, tx pgx.Tx, cs proposals.Changeset, now time.Time) error {
 	var perSource, perIdentity, total int
+	var taken bool
 	if err := tx.QueryRow(ctx, `
-		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status IN ('open', 'submitted')),
-		       count(*) FILTER (WHERE proposer_identity = $1 AND status IN ('open', 'submitted')),
-		       count(*)
+		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status = ANY($4)),
+		       count(*) FILTER (WHERE proposer_identity = $1 AND status = ANY($5)),
+		       count(*),
+		       coalesce(bool_or(id = $6), false)
 		FROM changesets WHERE expires_at > $3`,
-		cs.Proposer.Identity, cs.Source, now).Scan(&perSource, &perIdentity, &total); err != nil {
+		cs.Proposer.Identity, cs.Source, now,
+		statusesWhere(proposals.Status.Live), statusesWhere(proposals.Status.Undecided), cs.ID,
+	).Scan(&perSource, &perIdentity, &total, &taken); err != nil {
 		return fmt.Errorf("pgproposals: count: %w", err)
+	}
+	if taken {
+		return proposals.ErrConflict
 	}
 	if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
 		return proposals.ErrLimit

@@ -15,3 +15,9 @@ status: backlog
 - A deleted target makes its ops stale; a rename is followed.
 - The changeset page flags staleness when the base moves (change feed).
 - Changesets expire after a configurable age.
+
+## Data lifecycle (sourcehaven-bv/rela#407)
+
+- A delete calls `MarkStale`: the copied content stays until the changeset expires.
+- A history purge of an entity and an erasure call `PurgeEntity`, which removes the copied content at once.
+- An erasure of a principal calls `PurgeProposer`.

@@ -55,7 +55,8 @@ const (
 	// MaxOpenPerSource is the number of open or submitted changesets one
 	// proposer identity holds per source.
 	MaxOpenPerSource = 20
-	// MaxOpenPerIdentity is the number of open or submitted changesets one
+	// MaxOpenPerIdentity is the number of undecided changesets (open,
+	// submitted, withdrawn or stale: see [Status.Undecided]) one
 	// proposer identity holds across all its sources, so varying the source
 	// label cannot fill the store.
 	MaxOpenPerIdentity = 100
@@ -83,6 +84,9 @@ const (
 	// MaxLifetime is the furthest ahead an expiry may be set, so copied
 	// entity content cannot be kept without end.
 	MaxLifetime = 366 * 24 * time.Hour
+	// MaxUnreviewedLifetime is the longest a withdrawn or stale changeset is
+	// kept. It counts against its proposer's cap until it expires.
+	MaxUnreviewedLifetime = 7 * 24 * time.Hour
 )
 
 var (
@@ -114,10 +118,30 @@ const (
 	StatusAccepted  Status = "accepted"
 	StatusRejected  Status = "rejected"
 	StatusPartial   Status = "partial"
+	// StatusStale is a changeset whose ops all went stale: no reviewer
+	// accepted or rejected any of them.
+	StatusStale Status = "stale"
 )
+
+// Statuses returns every status.
+func Statuses() []Status {
+	return []Status{
+		StatusOpen, StatusSubmitted, StatusWithdrawn, StatusAccepted, StatusRejected, StatusPartial, StatusStale,
+	}
+}
 
 // Live reports whether s still takes decisions: open or submitted.
 func (s Status) Live() bool { return s == StatusOpen || s == StatusSubmitted }
+
+// Undecided reports whether no reviewer has accepted or rejected anything in
+// the changeset: it is live, withdrawn or stale. Only a reviewer can take a
+// changeset out of this set, so a proposer cannot free room under
+// [MaxOpenPerIdentity] by withdrawing or by deleting what it proposed to
+// change. One source can use up its identity's room; other identities keep
+// theirs.
+func (s Status) Undecided() bool {
+	return s.Live() || s == StatusWithdrawn || s == StatusStale
+}
 
 // CanTransition reports whether [Store.Transition] may move a changeset from
 // from to to. Only the proposer's own moves are here; the decided statuses
@@ -317,22 +341,28 @@ type Store interface {
 	List(ctx context.Context, f Filter, pg Page, now time.Time) ([]Summary, string, error)
 	// Transition moves a changeset from one of from to to, when
 	// [CanTransition] allows it, and sets its Expires. A status not in from
-	// is [ErrConflict].
+	// is [ErrConflict]; a withdrawal that expires past
+	// [MaxUnreviewedLifetime] is [ErrInvalid].
 	Transition(ctx context.Context, id string, from []Status, to Status, expires, now time.Time) (Changeset, error)
 	// ClaimOps moves the named pending ops of a submitted changeset to
 	// applying under c; an op whose claim lapsed is taken over. All or none:
-	// any other op, or a changeset not submitted, is [ErrConflict].
+	// any other op, or a changeset not submitted, is [ErrConflict]. A claim
+	// that outlasts the changeset extends its Expires, so the result of an
+	// apply that is running can still be recorded.
 	ClaimOps(ctx context.Context, id string, c Claim, now time.Time) (Changeset, error)
 	// CompleteOps gives each op claimed under token its result state:
 	// accepted, rejected or stale. Every claimed op needs a result. Once no
-	// op is pending or applying, the changeset status becomes accepted,
-	// rejected or partial and its Expires becomes expires.
+	// op is pending or applying, the changeset status is [DeriveStatus] and
+	// its Expires becomes expires. The apply already happened, so a bad
+	// expiry does not refuse the result: one past [MaxLifetime] is cut to
+	// it, and one not after now leaves Expires as it is.
 	CompleteOps(ctx context.Context, id, token string, rs []Result, expires, now time.Time) (Changeset, error)
 	// ReleaseOps returns the ops claimed under token to pending.
 	ReleaseOps(ctx context.Context, id, token string, now time.Time) error
 	// RejectOps moves the named ops of a submitted changeset, each stored as
 	// pending, to rejected, all or none, and derives the status as
-	// CompleteOps does. An op under a claim is taken over first.
+	// CompleteOps does. An op under a claim is taken over first. An expiry
+	// that fails [CheckExpires] is [ErrInvalid].
 	RejectOps(ctx context.Context, id string, seqs []int, by string, expires, now time.Time) (Changeset, error)
 	// EditOp replaces the proposed side of a pending op's values and body in
 	// a submitted changeset, keeping each base, and records by as editor.
@@ -346,7 +376,9 @@ type Store interface {
 	// stale. Property values that hold entity ids are not rewritten.
 	RenameEntity(ctx context.Context, from, to string, now time.Time) error
 	// MarkStale moves pending ops that target or reference entity id to
-	// stale, after a delete. Their content stays for the reviewer.
+	// stale, after a delete. Their content stays until the changeset
+	// expires, at most [MaxUnreviewedLifetime] later when all its ops are
+	// stale.
 	MarkStale(ctx context.Context, id string, now time.Time) error
 	// PurgeEntity removes every op that targets or references entity id,
 	// base values included, after a history purge or an erasure. It reaches
@@ -430,22 +462,25 @@ func Size(ops []Op) int {
 	return n
 }
 
-// DeriveStatus returns the decided status of a changeset whose ops are all
-// decided, and false while any op is pending or applying at now.
+// DeriveStatus returns the concluded status of a changeset none of whose ops
+// is pending or applying at now, and false otherwise. Ops that all went stale
+// give [StatusStale], since no reviewer decided them.
 func DeriveStatus(ops []Op, now time.Time) (Status, bool) {
-	accepted, other := 0, 0
+	accepted, rejected := 0, 0
 	for _, op := range ops {
 		switch op.EffectiveState(now) {
 		case OpPending, OpApplying:
 			return "", false
 		case OpAccepted:
 			accepted++
-		default:
-			other++
+		case OpRejected:
+			rejected++
 		}
 	}
 	switch {
-	case accepted > 0 && other == 0:
+	case accepted == 0 && rejected == 0:
+		return StatusStale, true
+	case accepted == len(ops):
 		return StatusAccepted, true
 	case accepted == 0:
 		return StatusRejected, true

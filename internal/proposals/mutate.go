@@ -94,6 +94,9 @@ func ApplyTransition(cs *Changeset, from []Status, to Status, expires, now time.
 	if !slices.Contains(from, cs.Status) || !CanTransition(cs.Status, to) {
 		return ErrConflict
 	}
+	if to == StatusWithdrawn && Instant(expires).After(Instant(now).Add(MaxUnreviewedLifetime)) {
+		return invalid("a withdrawn changeset expires at most %s ahead", MaxUnreviewedLifetime)
+	}
 	if to == StatusSubmitted && len(cs.Ops) == 0 {
 		return invalid("a changeset without ops cannot be submitted")
 	}
@@ -126,8 +129,32 @@ func ApplyClaim(cs *Changeset, c Claim, now time.Time) error {
 		cs.Ops[i].ClaimUntil = Instant(c.Until)
 		cs.Ops[i].DecidedBy = c.By
 	}
+	cs.Expires = laterOf(cs.Expires, Instant(c.Until))
 	cs.Updated = Instant(now)
 	return nil
+}
+
+func laterOf(a, b time.Time) time.Time {
+	if b.After(a) {
+		return b
+	}
+	return a
+}
+
+func earlierOf(a, b time.Time) time.Time {
+	if b.Before(a) {
+		return b
+	}
+	return a
+}
+
+// usableExpiry returns expires within what [CheckExpires] allows: cut to
+// [MaxLifetime], and current when expires is not after now.
+func usableExpiry(expires, current, now time.Time) time.Time {
+	if !Instant(expires).After(Instant(now)) {
+		return current
+	}
+	return earlierOf(Instant(expires), Instant(now).Add(MaxLifetime))
 }
 
 // HashToken is the form a claim token is stored and compared in, so a read
@@ -148,6 +175,7 @@ func ApplyComplete(cs *Changeset, token string, rs []Result, expires, now time.T
 	if err := CheckToken(token); err != nil {
 		return err
 	}
+	expires = usableExpiry(expires, cs.Expires, now)
 	results, err := resultMap(rs)
 	if err != nil {
 		return err
@@ -228,6 +256,9 @@ func ApplyReject(cs *Changeset, seqs []int, by string, expires, now time.Time) e
 		return err
 	}
 	if err := checkRequiredText("reviewer", by); err != nil {
+		return err
+	}
+	if err := CheckExpires(expires, now); err != nil {
 		return err
 	}
 	if cs.Status != StatusSubmitted {
@@ -425,7 +456,8 @@ func indexesIn(cs *Changeset, seqs []int, ok func(Op) bool) ([]int, error) {
 }
 
 // settle derives the decided status of a submitted changeset once none of
-// its ops is undecided. A changeset with no ops left keeps its status.
+// its ops is undecided. A changeset with no ops left keeps its status, and a
+// stale one is kept for [MaxUnreviewedLifetime] at most.
 func settle(cs *Changeset, expires, now time.Time) {
 	cs.Updated = Instant(now)
 	if cs.Status != StatusSubmitted || len(cs.Ops) == 0 {
@@ -434,6 +466,9 @@ func settle(cs *Changeset, expires, now time.Time) {
 	if st, done := DeriveStatus(cs.Ops, now); done {
 		cs.Status = st
 		cs.Expires = Instant(expires)
+		if st == StatusStale {
+			cs.Expires = earlierOf(cs.Expires, Instant(now).Add(MaxUnreviewedLifetime))
+		}
 	}
 }
 

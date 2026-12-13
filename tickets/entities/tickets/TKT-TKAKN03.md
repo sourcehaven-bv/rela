@@ -30,3 +30,10 @@ copies, rename, piles and leases writes that touch entities, and any write path
 added later. The refusal is decided from the compiled write mode at the request
 edge, not per tool, and a test lists every write tool and route and asserts it
 either proposes or refuses.
+
+The requirement covers the Lua write bindings as well as tools and routes. A
+scheduled script has no request edge, and `rela.attach_file`, `attach_render`,
+`piles`, `append_records`, `tag_version` and `untag_version` do not go through
+`lua.Mutator`. Each of them proposes or refuses in proposal mode, and the test
+lists every write binding next to every write tool and route
+(sourcehaven-bv/rela#404).

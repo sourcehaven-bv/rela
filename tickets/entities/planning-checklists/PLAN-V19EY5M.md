@@ -26,8 +26,8 @@ consumer: a constructor with no caller fails the unused lint.
 Out of scope, each in its own ticket: the service with ACL (TKT-45J3MAF), the
 plan/apply step in entitymanager (TKT-DIQO7D9), the write mode (TKT-TKAKN03),
 the proposing writer (TKT-VZWBK1G), wiring the rename, delete and history-purge
-hooks to the store (TKT-1D3WNR8; this ticket provides and tests `RenameEntity`
-and `DropEntity`), and the tenant export of changesets (TKT-45J3MAF; the store
+hooks to the store (TKT-1D3WNR8; this ticket provides and tests `RenameEntity`,
+`MarkStale` and `PurgeEntity`), and the tenant export of changesets (TKT-45J3MAF; the store
 offers `List` and `Get`, which the export reads).
 
 **Acceptance Criteria:**
@@ -184,10 +184,11 @@ mode (sourcehaven-bv/rela#351). `Append` matches the proposer identity so a
 changeset cannot be extended by another principal even if a caller forgets.
 - Resource exhaustion by a flooding writer: per-changeset, per-proposer and
 per-store caps, enforced atomically.
-- Tenant isolation: pg tables in the tenant schema; advisory lock keys include
-the schema.
-- Data lifecycle: expiry removes changesets; `DropEntity` removes ops of a
-deleted entity; pg tenant erase drops the schema.
+- Tenant isolation: pg tables in the tenant schema. `Create` locks the one
+`changeset_counters` row of that schema; there are no advisory locks.
+- Data lifecycle: expiry removes changesets. `MarkStale` (after a delete)
+keeps the copied content until expiry; only `PurgeEntity` (after a history purge
+or an erasure) and `PurgeProposer` remove it earlier; pg tenant erase drops the schema.
 - Logs: no value or body is logged.
 
 ## Test Plan
