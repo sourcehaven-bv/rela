@@ -16,7 +16,7 @@ status: done
 - [x] Acceptance criteria documented with specific test scenarios
 
 **Scope:** In: the sentence for an incoming bound whose `Inverse` is empty. Out:
-outgoing bounds, bounds with an inverse id, and the JSON and MCP fields.
+outgoing bounds, bounds with an inverse id, and adding or renaming JSON or MCP fields.
 
 **Acceptance Criteria:**
 1. `min_incoming` and `max_incoming` without an inverse id say `incoming`.

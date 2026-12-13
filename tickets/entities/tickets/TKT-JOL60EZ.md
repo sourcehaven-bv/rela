@@ -23,4 +23,4 @@ holds for the two max bounds. Follow-up of RR-CYSUQYD.
 - An incoming bound without an inverse id says so:
 "must have at least 1 'contains' incoming relation(s), has 0".
 - An outgoing bound and a bound with an inverse id keep their wording.
-- JSON and MCP fields do not change.
+- No JSON or MCP field is added or renamed; the MCP `message` shows the new sentence.
