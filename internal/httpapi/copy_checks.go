@@ -80,14 +80,29 @@ func (c copyRuleChecker) CheckCopySource(
 		res := checker.CheckEntity(ctx, rule, e)
 		out = append(out, copyFindings(rule, res)...)
 		if res.HasErrors() {
-			slog.Warn("dataentry: copy validation rule could not run", "rule", rule.Name, "entity", e.ID,
-				"script_errors", len(res.ScriptErrors), "load_errors", fmt.Sprint(res.LoadErrors),
-				"unread_rows", len(res.Unread))
+			logRuleFailures(rule.Name, e.ID, res.RuleFailures)
 			out = append(out, uncheckedFindings([]metamodel.ValidationRule{rule},
 				"The rule %q could not be checked.")...)
 		}
 	}
 	return boundFindings(out), nil
+}
+
+// logRuleFailures writes why rule could not judge the copy source id to the
+// server log, one line per script error. The caller gets none of it.
+func logRuleFailures(rule, id string, f validator.RuleFailures) {
+	for _, se := range f.ScriptErrors {
+		path := se.Path
+		if se.LuaPath != "" {
+			path = se.LuaPath
+		}
+		slog.Warn("dataentry: copy validation script failed", "rule", rule, "entity", id,
+			"path", path, "line", se.LuaLine, "error", se.LuaMessage)
+	}
+	if len(f.LoadErrors) > 0 || len(f.Unread) > 0 {
+		slog.Warn("dataentry: copy validation rule could not run", "rule", rule, "entity", id,
+			"load_errors", fmt.Sprint(f.LoadErrors), "unread_rows", len(f.Unread))
+	}
 }
 
 // boundFindings caps the number of findings and the length of each message.

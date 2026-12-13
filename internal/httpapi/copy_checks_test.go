@@ -1,8 +1,10 @@
 package httpapi
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
+	"log/slog"
 	"net/http"
 	"strings"
 	"testing"
@@ -37,6 +39,7 @@ entities:
     properties:
       title: { type: string }
       classification: { type: string }
+      pattern: { type: string }
   risk:
     label: Risk
     id_prefix: RISK
@@ -88,7 +91,15 @@ func copyChecksApp(
 	t *testing.T, treatAll bool, visible map[string][]acl.FieldGrant,
 ) (*App, *acl.Declarative, store.Store) {
 	t.Helper()
-	meta, perr := metamodel.Parse([]byte(copyChecksMeta))
+	return copyChecksAppWithMeta(t, copyChecksMeta, treatAll, visible)
+}
+
+// copyChecksAppWithMeta is [copyChecksApp] over a variant of copyChecksMeta.
+func copyChecksAppWithMeta(
+	t *testing.T, schema string, treatAll bool, visible map[string][]acl.FieldGrant,
+) (*App, *acl.Declarative, store.Store) {
+	t.Helper()
+	meta, perr := metamodel.Parse([]byte(schema))
 	if perr != nil {
 		t.Fatalf("parse metamodel: %v", perr)
 	}
@@ -101,7 +112,7 @@ func copyChecksApp(
 	ctx := context.Background()
 	for _, e := range []*entity.Entity{
 		{ID: "REP-1", Type: "report", Face: "draft",
-			Properties: map[string]any{"title": "Q4", "classification": "confidential"}},
+			Properties: map[string]any{"title": "Q4", "classification": "confidential", "pattern": "("}},
 		{ID: "RISK-1", Type: "risk", Properties: map[string]any{"title": "r1", "treated": treatAll}},
 		{ID: "RISK-2", Type: "risk", Properties: map[string]any{"title": "r2", "treated": true}},
 		{ID: "SEC-1", Type: "secret", Properties: map[string]any{"title": "s", "treated": false}},
@@ -203,6 +214,82 @@ func TestCopyChecks_HiddenSourcePropertyRefusesUnchecked(t *testing.T) {
 	}
 }
 
+// TestCopyChecks_FailingSelectorRefuses pins that a guard rule whose
+// `when_condition:` cannot be evaluated on the source refuses the copy, so a
+// value in the draft cannot switch the guard off (rela#409).
+func TestCopyChecks_FailingSelectorRefuses(t *testing.T) {
+	schema := strings.Replace(copyChecksMeta, "    description: Every covered risk is treated.\n",
+		"    description: Every covered risk is treated.\n    when_condition: \"regex('abc', entity.pattern)\"\n", 1)
+	app, d, st := copyChecksAppWithMeta(t, schema, false, nil)
+	rec := copyAs(t, app, d, "publish", `{"source_id":"REP-1"}`)
+	if rec.Code != http.StatusUnprocessableEntity {
+		t.Fatalf("status = %d, body %s", rec.Code, rec.Body)
+	}
+	var problem v1.Error
+	if err := json.Unmarshal(rec.Body.Bytes(), &problem); err != nil {
+		t.Fatal(err)
+	}
+	if len(problem.Errors) != 1 || problem.Errors[0].Code != "rule_unchecked" {
+		t.Fatalf("errors = %+v, want one rule_unchecked finding", problem.Errors)
+	}
+	if _, err := st.GetEntity(t.Context(), entity.Ref{ID: "REP-1", Face: "published"}); err == nil {
+		t.Fatal("a refused copy wrote the published face")
+	}
+}
+
+// TestCopyChecks_GraphRules pins that a guard may use `relations:` and
+// `related(...)` on a faced source: a count covers only the edges of the face
+// the copy reads, and an entity the caller cannot read is not judged.
+func TestCopyChecks_GraphRules(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		rule     string
+		wantCode int
+	}{
+		{"enough edges on the draft", "relations: { covers: { min: 2, target_type: risk } }", http.StatusOK},
+		{"an edge of the published face does not count", "relations: { covers: { min: 3, target_type: risk } }",
+			http.StatusUnprocessableEntity},
+		{"an untreated risk", "relations: { covers: { max: 0, target_type: risk, where: [treated=false] } }",
+			http.StatusUnprocessableEntity},
+		{"an untreated secret alice cannot read",
+			"relations: { covers: { max: 0, target_type: secret, where: [treated=false] } }", http.StatusOK},
+		{"a related entity", "then_condition: \"related(entity, 'owns')\"", http.StatusOK},
+		{"no related entity", "then_condition: \"not related(entity, 'owns')\"", http.StatusUnprocessableEntity},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			app, d, st := copyChecksAppWithMeta(t, graphRuleSchema(tc.rule), false, nil)
+			if err := st.CreateEntity(t.Context(), &entity.Entity{ID: "RISK-3", Type: "risk",
+				Properties: map[string]any{"title": "r3", "treated": true}}); err != nil {
+				t.Fatal(err)
+			}
+			for _, k := range []entity.RelationKey{
+				{From: "REP-1", FromFace: "published", Type: "covers", To: "RISK-3"},
+				{From: "REP-1", Type: "owns", To: "RISK-3"},
+			} {
+				if _, err := st.CreateRelation(t.Context(), k, &store.RelationData{}); err != nil {
+					t.Fatal(err)
+				}
+			}
+			rec := copyAs(t, app, d, "publish", `{"source_id":"REP-1"}`)
+			if rec.Code != tc.wantCode {
+				t.Fatalf("status = %d, want %d: %s", rec.Code, tc.wantCode, rec.Body)
+			}
+			if strings.Contains(rec.Body.String(), "rule_unchecked") {
+				t.Fatalf("the rule did not run: %s", rec.Body)
+			}
+		})
+	}
+}
+
+// graphRuleSchema is copyChecksMeta with the Lua rule replaced by rule, a
+// content-scoped `covers` and an identity-scoped `owns`.
+func graphRuleSchema(rule string) string {
+	lua, copies := strings.Index(copyChecksMeta, "    lua: |"), strings.Index(copyChecksMeta, "copies:")
+	schema := copyChecksMeta[:lua] + "    " + rule + "\n" + copyChecksMeta[copies:]
+	return strings.Replace(schema, "    to: [risk, secret]\n",
+		"    to: [risk, secret]\n    scope: content\n  owns:\n    from: [report]\n    to: [risk]\n", 1)
+}
+
 type fakeRuleChecker struct{ res validator.RuleResult }
 
 func (f fakeRuleChecker) CheckEntity(
@@ -220,6 +307,23 @@ func checkWith(t *testing.T, res validator.RuleResult) []entitymanager.CopyFindi
 		t.Fatal(err)
 	}
 	return out
+}
+
+func TestCopyRuleChecker_LogsScriptFailure(t *testing.T) {
+	var buf bytes.Buffer
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+
+	checkWith(t, validator.RuleResult{RuleFailures: validator.RuleFailures{
+		ScriptErrors: []*lua.ScriptError{{Path: "validations/ready.lua", LuaPath: "lib/risk.lua", LuaLine: 7, LuaMessage: "boom"}},
+	}})
+
+	for _, want := range []string{"rule=ready", "entity=REP-1", "path=lib/risk.lua", "line=7", "error=boom"} {
+		if !strings.Contains(buf.String(), want) {
+			t.Errorf("log misses %q: %s", want, buf.String())
+		}
+	}
 }
 
 func TestCopyRuleChecker_UnreadRowIsUnchecked(t *testing.T) {

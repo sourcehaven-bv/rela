@@ -640,23 +640,28 @@ The rules work as follows:
 
 - Each rule must exist and apply to the source type. A rule with `faces:`
   must list the face the copy reads.
-- On a named face, a rule cannot use `related(...)` in a condition or count
-  edges with `relations:`. Both count the edges of every face of the entity,
-  so the schema fails to load with such a rule. Use a Lua rule there.
+- A rule may count edges with `relations:`. An outgoing constraint counts the
+  identity edges and the edges of the face the copy reads. A `related(...)`
+  condition follows identity-scoped relations only; the schema fails to load
+  when a rule follows a content-scoped relation that way.
 - Filters and conditions are checked when the server starts. A Lua script
   is not checked then; a script that fails refuses the copy.
 - The rules run when the copy is invoked, before anything is written. They
   do not run when the web app decides whether to show the button. The
   button stays available, and pressing it may return the refusal.
 - Every violation refuses the copy, whatever the rule's `severity`. A rule
-  that fails to run, such as a Lua error or a timeout, refuses it too. Its
-  details go to the server log. All rules of one copy share a time limit of
-  ten seconds.
-- The rules read as the caller. They see only the entities and relations the
-  caller may read, so a message can never name something the caller cannot
-  see. It also means an entity the caller cannot read does not stop the copy.
-  Write the rules over entities and relations that everyone who holds the
-  copy permission may read.
+  that fails to run, such as a Lua error or a timeout, refuses it too. So does
+  a `when` or `when_condition` that fails on the source, for example because a
+  property holds an invalid pattern. A condition on an empty property does not
+  fail: the rule does not apply then. The details go to the server log. All
+  rules of one copy share a time limit of ten seconds.
+- The rules read as the caller. They see only the entities, relations and
+  properties the caller may read, so a message can never name something the
+  caller cannot see. It also means an entity the caller cannot read does not
+  stop the copy. A property of a related entity that is hidden from the caller
+  looks empty to a rule, which can make the rule pass. Write the rules over
+  entities, relations and properties that everyone who holds the copy
+  permission may read.
 - If the caller may not read a property of the source, the rules are not
   run and the copy is refused. A rule would see the hidden property as empty,
   and could pass because of that.
@@ -666,7 +671,8 @@ The rules work as follows:
 A refused copy answers `422` with type `copy_guard_failed`. Each entry of
 `errors[]` has the rule name as `detail` and the text to show as `message`.
 Its code is `rule` for a violation, or `rule_unchecked` for a rule that could
-not be judged: a script error, a timeout or a hidden property. The refusal holds
+not be judged: a script error, a condition that could not be evaluated, a
+timeout or a hidden property. The refusal holds
 at most 50 entries; each message is cut at 300 characters, and a last entry
 says how many more problems were found. In `_copies`, an offer with `checks: true` has such rules.
 

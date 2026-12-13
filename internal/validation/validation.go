@@ -87,7 +87,8 @@ type RuleFailures struct {
 	// ScriptErrors describe Lua failures (compile, runtime, timeout,
 	// contract), each with the path, line and source slice to render.
 	ScriptErrors []*lua.ScriptError
-	// LoadErrors describe rules whose config or script could not be loaded.
+	// LoadErrors describe rules whose config or script could not be loaded,
+	// or whose condition could not be evaluated on an entity.
 	LoadErrors []LoadError
 	// Unread lists the rows a rule applies to but could not read, such as
 	// git-crypt files without the key (TKT-C9CCC13).
@@ -300,9 +301,7 @@ func (s *Service) checkTraversals(entityType string, prog *predicate.Program) er
 
 // ruleTraversals answers the rule's `related(...)` traversals for every
 // candidate, once per entity type over all of that type's candidates, before
-// any entity is evaluated. That ordering is what keeps a traversal failure
-// loud: answered per entity, an error in `when_condition:` would silently
-// skip the rule for that entity.
+// any entity is evaluated, so a traversal failure is reported once per type.
 //
 // A row on a named face is answered by its id like any other. A condition
 // follows identity-scoped relations only, whose edges belong to the whole
@@ -624,7 +623,7 @@ func (s *Service) filterCandidates(
 }
 
 // entityResult is the per-entity outcome of CheckRule. LoadErrors holds a
-// relation constraint that could not be evaluated. unreadRelation names a
+// selector or relation constraint that could not be evaluated. unreadRelation names a
 // relation type whose read failed, which discards the whole rule's result
 // (see [relationsUnread]).
 type entityResult struct {
@@ -632,6 +631,21 @@ type entityResult struct {
 	ScriptErrors   []*lua.ScriptError
 	LoadErrors     []LoadError
 	unreadRelation string
+}
+
+// selectorFailed is the result for an entity on which the rule's selector key
+// (`when` or `when_condition`) failed with err. An absent value means the
+// rule does not apply ([predicate.ErrNilOperand]). After any other failure it
+// is unknown whether the rule applies, so the rule is reported as not run:
+// read as "does not apply", it would let a guarded copy through.
+func selectorFailed(rule, key string, e *entity.Entity, err error) entityResult {
+	if errors.Is(err, predicate.ErrNilOperand) {
+		return entityResult{}
+	}
+	return entityResult{LoadErrors: []LoadError{{
+		RuleName: rule,
+		Message:  fmt.Sprintf("%s on %q: %v", key, e.ID, err),
+	}}}
 }
 
 // checkEntityAgainstRule checks if an entity violates the given rule.
@@ -663,7 +677,11 @@ func (s *Service) checkEntityAgainstRule(
 	// Evaluated through the predicate condition engine (TKT-J4IR1G): the
 	// filter clauses are transpiled + compiled once and cached.
 	if len(whenFilters) > 0 {
-		if matches, err := s.matchFilters(ctx, e, whenFilters); err != nil || !matches {
+		matches, err := s.matchFilters(ctx, e, whenFilters)
+		if err != nil {
+			return selectorFailed(rule.Name, "when", e, err)
+		}
+		if !matches {
 			return entityResult{}
 		}
 	}
@@ -672,7 +690,11 @@ func (s *Service) checkEntityAgainstRule(
 	// routing it through filter.Parse would silently reinterpret it as a
 	// filter on a nonexistent property and select nothing.
 	if rule.WhenCondition != "" {
-		if matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal); err != nil || !matches {
+		matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal)
+		if err != nil {
+			return selectorFailed(rule.Name, "when_condition", e, err)
+		}
+		if !matches {
 			return entityResult{}
 		}
 	}

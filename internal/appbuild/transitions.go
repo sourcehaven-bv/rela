@@ -3,7 +3,6 @@ package appbuild
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
@@ -124,9 +122,6 @@ func CompileHeadlessFlows(meta *metamodel.Metamodel, st store.Store) (*transitio
 // [acl.Request] is denied rather than allowed (RR-UOBUC). With NopACL /
 // ReadOnlyACL there is no policy, so the guard stays inert.
 func BuildTransitionWiring(meta *metamodel.Metamodel, st store.Store, resolvedACL acl.ACL) (TransitionWiring, error) {
-	if problems := validator.CopyGuardProblems(meta); len(problems) > 0 {
-		return TransitionWiring{}, fmt.Errorf("copy guards: %s", strings.Join(problems, "; "))
-	}
 	set, err := CompileHeadlessFlows(meta, st)
 	if err != nil {
 		return TransitionWiring{}, err
