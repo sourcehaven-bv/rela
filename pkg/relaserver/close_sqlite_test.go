@@ -13,6 +13,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 )
 
@@ -22,8 +23,7 @@ import (
 func TestServerClose_WritesQueuedAuditRecords(t *testing.T) {
 	const queued = 500
 	f := &serverFlags{projectDir: diskProject(t), bind: "127.0.0.1", port: "8080", principalHeader: "X-User"}
-	svc, err := discoverProject(f)
-	require.NoError(t, err)
+	svc := openServices(t, f)
 	srv, err := newServer(context.Background(), f, svc, nil)
 	require.NoError(t, err)
 	for range queued {
@@ -31,8 +31,7 @@ func TestServerClose_WritesQueuedAuditRecords(t *testing.T) {
 	}
 	require.True(t, srv.close(closeLimit))
 
-	again, err := discoverProject(f)
-	require.NoError(t, err)
+	again := openServices(t, f)
 	t.Cleanup(func() { _ = again.Close() })
 	v, err := again.AuditLog().Verify(context.Background())
 	require.NoError(t, err)
@@ -71,8 +70,7 @@ func TestMain_ClosesTheServicesOnStop(t *testing.T) {
 	stop()
 	require.Equal(t, 0, <-exit)
 
-	again, err := discoverProject(&serverFlags{projectDir: dir})
-	require.NoError(t, err)
+	again := openServices(t, &serverFlags{projectDir: dir})
 	t.Cleanup(func() { _ = again.Close() })
 	v, err := again.AuditLog().Verify(context.Background())
 	require.NoError(t, err)
@@ -92,4 +90,13 @@ func postAs(t *testing.T, base, user string) int {
 	_, _ = io.Copy(io.Discard, res.Body)
 	require.NoError(t, res.Body.Close())
 	return res.StatusCode
+}
+
+// openServices opens the project of f. The option does nothing on this build;
+// it shows unparam that callers pass one, as the filesystem build does.
+func openServices(t *testing.T, f *serverFlags) *appbuild.Services {
+	t.Helper()
+	svc, err := discoverProject(f, appbuild.WithInMemorySearch())
+	require.NoError(t, err)
+	return svc
 }
