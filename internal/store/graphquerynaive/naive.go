@@ -514,6 +514,32 @@ func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Enti
 	return nil, false, nil
 }
 
+// sameEntity reports whether the entity of e, a row at the read instant on
+// ctx, still holds its id: a face it had then was not deleted since. A
+// gate reads today's edges by id, and those of a later entity with the same
+// id say nothing about e. Without a read instant it is true. Like [rowToday]
+// it is false for a reader that is no [InstantReader].
+func sameEntity(ctx context.Context, r Reader, e *entity.Entity) (bool, error) {
+	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
+		return true, nil
+	}
+	ir, ok := r.(InstantReader)
+	if !ok {
+		return false, nil
+	}
+	for then, err := range r.ListEntities(ctx, store.EntityQuery{
+		Type: e.Type, IDs: []string{e.ID}, Faces: store.AllFaces(),
+	}) {
+		if err != nil {
+			return false, err
+		}
+		if gone, err := ir.DeletedSinceInstant(ctx, then.Ref()); err != nil || !gone {
+			return err == nil, err
+		}
+	}
+	return false, nil
+}
+
 // branchRelationHolds evaluates the relation half of each branch of q.Any
 // for e. A branch without one holds.
 func branchRelationHolds(ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery) ([]bool, error) {
@@ -533,6 +559,12 @@ func branchRelationHolds(ctx context.Context, r Reader, e *entity.Entity, q stor
 func branchEdgesHold(
 	ctx context.Context, r Reader, e *entity.Entity, br store.GraphBranch, sel store.FaceSelection,
 ) (bool, error) {
+	if br.HasInbound == nil && br.HasOutbound == nil {
+		return true, nil
+	}
+	if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+		return false, err
+	}
 	ctx = store.ReadToday(ctx) // an Any branch is an ACL gate (DEC-TDEF3GD)
 	if br.HasInbound != nil {
 		ok, err := matchesPredicate(ctx, r, e, *br.HasInbound, store.DirectionIncoming, sel)
@@ -565,6 +597,11 @@ func matches(ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery
 	// HasInbound and HasOutbound are the ACL read gate: under a read instant
 	// they read today's edges, as the SQL backends' gate does (DEC-TDEF3GD).
 	gateCtx := store.ReadToday(ctx)
+	if q.HasInbound != nil || q.HasOutbound != nil {
+		if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+			return false, err
+		}
+	}
 	if q.HasInbound != nil {
 		ok, err := matchesPredicate(gateCtx, r, e, *q.HasInbound, store.DirectionIncoming, q.Faces)
 		if err != nil || !ok {
@@ -919,6 +956,9 @@ func matchesPredicateAt(
 	p store.RelationPredicate, dir store.Direction, sel store.FaceSelection, nesting int,
 ) (bool, error) {
 	if p.Gate {
+		if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+			return false, err
+		}
 		ctx = store.ReadToday(ctx)
 	}
 	endpoints, err := expandSet(ctx, r, p.Endpoints, p.InheritThrough, p.Depth)

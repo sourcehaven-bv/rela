@@ -67,18 +67,49 @@ var liveRowProperties = regexp.MustCompile(regexp.QuoteMeta(liveRowMarker) + `(\
 func LiveRow(alias string) string { return liveRowMarker + alias }
 
 // liveRowQuery reads the live properties of the candidate row aliased ${1}.
-const liveRowQuery = `(SELECT live_row.properties FROM {S}.entities live_row` +
+var liveRowQuery = `(SELECT live_row.properties FROM {S}.entities live_row` +
 	` WHERE live_row.id = ${1}.id AND live_row.face = ${1}.face AND live_row.type = ${1}.type` +
-	` AND NOT EXISTS (SELECT 1 FROM {S}.entity_versions gone WHERE gone.entity_id = ${1}.id` +
-	` AND gone.face = ${1}.face AND gone.op IN ('delete', 'purge')` +
-	` AND COALESCE(gone.content_at, gone.created_at) > {T}))`
+	` AND NOT ` + DeletedSince("{S}", "${1}.id", "${1}.face", "{T}") + `)`
+
+// sameEntityMarker ends a TRUE that a read instant turns into the check that
+// the candidate row's entity still holds its id.
+const sameEntityMarker = "/*rela:same-entity*/"
+
+// sameEntityCond matches a [SameEntity] condition.
+var sameEntityCond = regexp.MustCompile(`\(TRUE/\*rela:row (\w+)\*/` + regexp.QuoteMeta(sameEntityMarker) + `\)`)
+
+// SameEntity renders the condition that alias, a row of `entities`, belongs
+// to the entity that holds its id today. A gate that reads today's edges of
+// the id needs it: under a read instant the edges of a later entity with the
+// same id say nothing about the row. It is TRUE without an instant. An entity
+// keeps its id as long as one face it had at the instant is still there.
+func SameEntity(alias string) string {
+	return "(TRUE/*rela:row " + alias + "*/" + sameEntityMarker + ")"
+}
+
+// sameEntityQuery is [SameEntity] for the row aliased ${1} under an instant.
+// Its `entities` is the snapshot.
+var sameEntityQuery = `(NOT ` + DeletedSince("{S}", "${1}.id", "${1}.face", "{T}") +
+	` OR EXISTS (SELECT 1 FROM entities kept WHERE kept.id = ${1}.id AND kept.type = ${1}.type` +
+	` AND kept.face <> ${1}.face AND NOT ` + DeletedSince("{S}", "kept.id", "kept.face", "{T}") + `))`
+
+// DeletedSince renders the condition that the row with this id and face was
+// deleted after the instant at. The arguments are SQL too: qualifier is a
+// quoted schema name. No check for a rename is needed, because a store never
+// gives a renamed id to another entity ([store.RetiredIDs]).
+func DeletedSince(qualifier, id, face, at string) string {
+	return "EXISTS (SELECT 1 FROM " + qualifier + ".entity_versions gone WHERE gone.entity_id = " + id +
+		" AND gone.face = " + face + " AND gone.op IN ('delete', 'purge')" +
+		" AND COALESCE(gone.content_at, gone.created_at) > " + at + ")"
+}
 
 // ResolveLive qualifies every [LiveTable] name in sql with qualifier (an
 // already quoted schema name), so it bypasses the snapshot CTEs, and reads
-// every [LiveRow] property from the qualified live table. at is the instant
-// as a SQL literal.
+// every [LiveRow] property from the qualified live table. It turns every
+// [SameEntity] into its check. at is the instant as a SQL literal.
 func ResolveLive(sql, qualifier, at string) string {
 	r := strings.NewReplacer("{S}", strings.ReplaceAll(qualifier, "$", "$$"), "{T}", at)
+	sql = sameEntityCond.ReplaceAllString(sql, r.Replace(sameEntityQuery))
 	sql = liveRowProperties.ReplaceAllString(sql, r.Replace(liveRowQuery))
 	return strings.ReplaceAll(sql, liveMarker, qualifier+".")
 }

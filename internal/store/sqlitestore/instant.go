@@ -90,9 +90,7 @@ func (r naiveReader) DeletedSinceInstant(ctx context.Context, ref entity.Ref) (b
 		return false, nil
 	}
 	var gone bool
-	err := r.q().QueryRowContext(store.ReadToday(ctx), `SELECT EXISTS (SELECT 1 FROM entity_versions
-		WHERE entity_id = ? AND face = ? AND op IN ('delete', 'purge')
-		  AND COALESCE(content_at, created_at) > ?)`,
+	err := r.q().QueryRowContext(store.ReadToday(ctx), "SELECT "+storeutil.DeletedSince("main", "?1", "?2", "?3"),
 		ref.ID, ref.Face.String(), sqlitedb.FormatTime(at)).Scan(&gone)
 	return gone, err
 }

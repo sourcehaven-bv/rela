@@ -252,7 +252,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 			{EntityType: "feature", Faces: world, Any: []store.GraphBranch{{HasInbound: inbound}}},
 		} {
 			var naive []string
-			for e, err := range graphquerynaive.Run(c, s, q) {
+			for e, err := range graphquerynaive.Run(c, deletedSince{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -315,6 +315,8 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 
 	t.Run("BranchPropsJudgeTheRowToday", func(t *testing.T) { testBranchPropsJudgeTheRowToday(t, f, sweepNow) })
 
+	t.Run("ACLGateTellsAReusedIDApart", func(t *testing.T) { testGateTellsAReusedIDApart(t, f, sweepNow) })
+
 	t.Run("GateFoldedIntoATraversalReadsToday", func(t *testing.T) {
 		// A related(...) traversal is data and reads the instant; the read
 		// gate folded onto its endpoint (RelationPredicate.Gate) reads
@@ -363,7 +365,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 				require.NoError(t, err)
 				stored = append(stored, h.ID)
 			}
-			for e, err := range graphquerynaive.Run(c, s, q) {
+			for e, err := range graphquerynaive.Run(c, deletedSince{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -574,7 +576,7 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
 		}}}}
 	var naive []string
-	for e, err := range graphquerynaive.Run(c, deletedSince{Store: s, ids: []string{"FEAT-3", "FEAT-4"}}, q) {
+	for e, err := range graphquerynaive.Run(c, deletedSince{Store: s, left: []entity.Ref{{ID: "FEAT-3"}, {ID: "FEAT-4"}}}, q) {
 		require.NoError(t, err)
 		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
 		naive = append(naive, e.ID)
@@ -596,15 +598,97 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
 }
 
-// deletedSince is a store whose rows with ids were deleted after the instant
+// deletedSince is a store whose rows named in left were deleted after the instant
 // a test reads at. It answers what a SQL backend reads from its versions.
 type deletedSince struct {
 	store.Store
-	ids []string
+	left []entity.Ref
 }
 
 var _ graphquerynaive.InstantReader = deletedSince{}
 
 func (d deletedSince) DeletedSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
-	return slices.Contains(d.ids, ref.ID), nil
+	return slices.Contains(d.left, ref), nil
+}
+
+// testGateTellsAReusedIDApart pins that a relation of a later entity with the
+// same id does not open the past of the earlier one (BUG-FMNA8LT). FEAT-1 was
+// deleted and a new entity took its id. FEAT-3 was kept. Of FEAT-4 only one
+// face was deleted and made again, so it is still the same entity. SRC-n depends on FEAT-n. USR-1 got its relations after the instant.
+func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	s := f(t)
+	ids := []string{"FEAT-1", "FEAT-3", "FEAT-4"}
+	createEntity(t, s, "USR-1", "", "Principal")
+	createEntity(t, s, "FEAT-4", "draft", "old")
+	for _, id := range ids {
+		face := entity.Face("")
+		if id == "FEAT-4" {
+			face = "published"
+		}
+		createEntity(t, s, id, face, "old")
+		src := "SRC-" + id[len("FEAT-"):]
+		createEntity(t, s, src, "", "old")
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: src, Type: "depends-on", To: id}, nil)
+		require.NoError(t, err)
+	}
+	sweepNow(t, s)
+	at := time.Now()
+	waitPast(at)
+	deleteWithVersion(t, s, "FEAT-1")
+	_, err := s.DeleteFace(ctx(), entity.Ref{ID: "FEAT-4", Face: "published"})
+	require.NoError(t, err)
+	writeVersion(t, versionsOf(t, s), store.VersionInput{
+		EntityID: "FEAT-4", Face: "published", Op: store.VersionOpDelete, Type: "feature",
+	})
+	createEntity(t, s, "FEAT-1", "", "new")
+	createEntity(t, s, "FEAT-4", "published", "new")
+	for _, id := range ids {
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: id}, nil)
+		require.NoError(t, err)
+	}
+	sweepNow(t, s)
+
+	c := atCtx(t, s, at)
+	naiveStore := deletedSince{Store: s, left: []entity.Ref{
+		{ID: "FEAT-1"}, {ID: "FEAT-4", Face: "published"},
+	}}
+	member := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
+	none := store.RelationPredicate{OfTypes: []string{"blocks"}, Negate: true}
+	gate := member
+	gate.Gate = true
+	query := store.GraphQuery{EntityType: "feature", Faces: store.AllFaces()}
+	tests := map[string]struct {
+		set  func(q *store.GraphQuery)
+		want []string
+	}{
+		"relation":        {func(q *store.GraphQuery) { q.HasInbound = &member }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
+		"branch":          {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasInbound: &member}} }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
+		"absent relation": {func(q *store.GraphQuery) { q.HasInbound = &none }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
+		"gate on endpoint": {func(q *store.GraphQuery) {
+			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(), HasInbound: &gate}}}}
+		}, []string{"SRC-3", "SRC-4"}},
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			q := query
+			tc.set(&q)
+			var stored, naive []string
+			for h, err := range store.GraphQueryHeaders(c, s, q) {
+				require.NoError(t, err)
+				stored = append(stored, h.ID)
+			}
+			for e, err := range graphquerynaive.Run(c, naiveStore, q) {
+				require.NoError(t, err)
+				naive = append(naive, e.ID)
+			}
+			other := func(id string) bool { return id == "USR-1" || (q.HasInbound == &none && id[0] == 'S') }
+			stored, naive = slices.DeleteFunc(stored, other), slices.DeleteFunc(naive, other)
+			slices.Sort(stored)
+			slices.Sort(naive)
+			require.Equal(t, tc.want, stored)
+			require.Equal(t, tc.want, naive, "graphquerynaive agrees")
+		})
+	}
 }
