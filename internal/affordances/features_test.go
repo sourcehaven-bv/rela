@@ -473,17 +473,8 @@ inherit_roles_through:
 // RelationLookup and acl.Graph (only OutgoingCounts differs).
 type storeRelationLookup struct{ st store.Store }
 
-func (l storeRelationLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for rel, err := range l.st.ListRelations(ctx, store.RelationQuery{
-		EntityID: fromID, Direction: store.DirectionOutgoing,
-	}) {
-		if err != nil || rel == nil {
-			continue
-		}
-		counts[rel.Type]++
-	}
-	return counts
+func (l storeRelationLookup) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, l.st, from)
 }
 
 func (l storeRelationLookup) HasEdge(ctx context.Context, fromID, relType, toID string) bool {

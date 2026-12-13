@@ -22,6 +22,8 @@ import (
 type stubLookup struct {
 	// edges["from|type|to"] = true
 	edges map[string]bool
+	// countsErr, when set, is the error OutgoingCounts returns.
+	countsErr error
 }
 
 func newStubLookup(edges ...[3]string) *stubLookup {
@@ -32,15 +34,15 @@ func newStubLookup(edges ...[3]string) *stubLookup {
 	return s
 }
 
-func (s *stubLookup) OutgoingCounts(_ context.Context, fromID string) map[string]int {
+func (s *stubLookup) OutgoingCounts(_ context.Context, from entity.Ref) (map[string]int, error) {
 	counts := map[string]int{}
 	for k := range s.edges {
 		parts := strings.SplitN(k, "|", 3)
-		if parts[0] == fromID {
+		if parts[0] == from.ID {
 			counts[parts[1]]++
 		}
 	}
-	return counts
+	return counts, s.countsErr
 }
 
 func (s *stubLookup) HasEdge(_ context.Context, fromID, relType, toID string) bool {
@@ -626,11 +628,11 @@ type ctxRecordingLookup struct {
 	gotMarker string
 }
 
-func (l *ctxRecordingLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
+func (l *ctxRecordingLookup) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
 	if v, ok := ctx.Value(ctxKey{}).(string); ok {
 		l.gotMarker = v
 	}
-	return l.stubLookup.OutgoingCounts(ctx, fromID)
+	return l.stubLookup.OutgoingCounts(ctx, from)
 }
 
 // IB-finding #2 (tschmits) / PR#825 pattern: the caller's request

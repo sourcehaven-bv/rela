@@ -2,6 +2,8 @@ package affordances
 
 import (
 	"context"
+	"errors"
+	"slices"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -18,15 +20,14 @@ import (
 // roles. Defined at the consumer (AGENTS.md "interfaces at the call
 // site"); the wiring site supplies a snapshot-backed implementation.
 //
-// OutgoingCounts returns, for fromID, a map of relation type → count
-// of outgoing edges of that type. One call answers both has_relation
-// (type present) and count_relations (the count), so the binding
-// context scans the graph once per resolve rather than once per
-// predicate (RR-08AK). HasEdge reports whether a specific edge
-// fromID --relType--> toID exists — a targeted query used for
-// local-role resolution (principal --role-relation--> entity).
+// OutgoingCounts returns, for the row at from, a map of relation type to
+// the count of outgoing edges the row owns ([entity.Ref.OwnsEdge]): its
+// identity edges plus its own face's content edges. One call answers both
+// has_relation and count_relations (RR-08AK). An error refuses the grant.
+// HasEdge reports whether a specific edge fromID --relType--> toID exists,
+// a targeted query used for local-role resolution.
 type RelationLookup interface {
-	OutgoingCounts(ctx context.Context, fromID string) map[string]int
+	OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error)
 	HasEdge(ctx context.Context, fromID, relType, toID string) bool
 }
 
@@ -71,6 +72,7 @@ type bindingContext struct {
 	// on first host-func use (has_relation / count_relations) so a
 	// resolve call scans the graph at most once for them.
 	outgoing      map[string]int
+	outgoingErr   error
 	outgoingReady bool
 }
 
@@ -97,24 +99,33 @@ func (bc *bindingContext) verbMemo(verb acl.Verb) func(role string) bool {
 	}
 }
 
-// outgoingCounts returns the entity's outgoing-edge counts, loading
-// and caching them on first call.
+// errHistoricalCounts is why an edge count is not answered for a past row.
+var errHistoricalCounts = errors.New("edge counts cannot be answered for a historical subject")
+
+// countsEdges reports whether prog calls has_relation or count_relations.
+// It allocates, so it runs once per program at compile time.
+func countsEdges(prog *predicate.Program) bool {
+	fns := prog.Functions()
+	return slices.Contains(fns, "has_relation") || slices.Contains(fns, "count_relations")
+}
+
+// outgoingCounts returns the counts of the entity's row (its id and face),
+// loading and caching them, and any lookup error, on first call. The error
+// reaches the host function, so the grant is refused.
 //
-// For a HISTORICAL subject ([WithHistoricalSubject]) the live store cannot
-// answer the entity's as-of-version edges, so this returns an empty map
-// WITHOUT consulting the store: has_relation / count_relations then see no
-// edges, any conditional `visible:` grant that needs them evaluates false, and
-// the field fails CLOSED (TKT-73C6B2). Not consulting the store also avoids a
-// misleading live lookup on a since-deleted or drifted id.
-func (bc *bindingContext) outgoingCounts(ctx context.Context) map[string]int {
+// A historical subject ([WithHistoricalSubject]) is denied twice over. The
+// resolver refuses a grant that counts edges before evaluating it, and this
+// returns errHistoricalCounts without consulting the store as a backstop, so
+// the grant is denied even under `not` (TKT-73C6B2).
+func (bc *bindingContext) outgoingCounts(ctx context.Context) (map[string]int, error) {
 	if IsHistoricalSubject(ctx) {
-		return nil
+		return nil, errHistoricalCounts
 	}
 	if !bc.outgoingReady {
-		bc.outgoing = bc.lookup.OutgoingCounts(ctx, bc.entity.ID)
+		bc.outgoing, bc.outgoingErr = bc.lookup.OutgoingCounts(ctx, bc.entity.Ref())
 		bc.outgoingReady = true
 	}
-	return bc.outgoing
+	return bc.outgoing, bc.outgoingErr
 }
 
 // newBindings builds the predicate Bindings for evaluating a grant's

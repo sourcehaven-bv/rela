@@ -392,6 +392,13 @@ cannot see. This applies whether or not the entity stores that face, so the
 answer never reveals a hidden face. A face the caller is granted read on
 without conditions, and that is not stored, needs no judgement.
 
+A `when:` that uses `has_relation` or `count_relations` counts, on each face
+row, the identity-scoped edges plus that face's content-scoped edges. So a
+content-scoped edge on the draft alone lets the draft pass and the published
+face deny, and the identity-scoped link is refused. A bound such as
+`count_relations(entity, 'x') < 3` on a content-scoped relation caps each
+face, not the entity: every face may hold up to that many such edges.
+
 A relation write that names an entity the caller cannot read, or a face of it
 the caller cannot read, is refused as if the entity did not exist: `422
 target_not_found`. This holds for both ends of the edge.

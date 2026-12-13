@@ -76,13 +76,13 @@ func (s *Transitions) Performable(
 			whens = append(whens, b.when)
 		}
 	}
-	row, _ := s.primed(ctx, e)
+	row := s.primed(ctx, e)
 	traversal := row.traversal
 	if !row.hasTraversal {
 		traversal = s.bindTraversals(ctx, e, whens)
 	}
 	if row.hasCounts {
-		lookup = primedCounts(row.counts)
+		lookup = row.counts
 	}
 
 	var out []TransitionVerdict

@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/flow"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
@@ -129,9 +130,9 @@ func TestEnforceUpdate_GuardBeforePrecondition(t *testing.T) {
 // countingLookup counts the graph lookups a `when:` makes.
 type countingLookup struct{ calls int }
 
-func (l *countingLookup) OutgoingCounts(_ context.Context, _ string) map[string]int {
+func (l *countingLookup) OutgoingCounts(_ context.Context, _ entity.Ref) (map[string]int, error) {
 	l.calls++
-	return map[string]int{}
+	return map[string]int{}, nil
 }
 
 // The precondition is not evaluated for a caller without the guard

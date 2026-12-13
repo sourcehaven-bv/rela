@@ -12,28 +12,37 @@ import (
 )
 
 // BatchGraphLookup is the optional page form of [GraphLookup]: it returns
-// the outgoing edge counts of every id in one store query. Ids with no
-// outgoing edge may be absent from the result.
+// the outgoing edge counts of every row in one store query, each counted as
+// [GraphLookup.OutgoingCounts] counts it. A row with no outgoing edge may be
+// absent from the result.
 type BatchGraphLookup interface {
-	OutgoingCountsBatch(ctx context.Context, fromIDs []string) (map[string]map[string]int, error)
+	OutgoingCountsBatch(ctx context.Context, from []entity.Ref) (map[entity.Ref]map[string]int, error)
 }
 
 // primeMemoKey keys the memo by the [Transitions] that built it, so a ctx
 // primed under one compiled snapshot is never read by another.
 type primeMemoKey struct{ s *Transitions }
 
-// primeMemo holds, per type and id, the page's answers for one read
-// operation: the bound `related(...)` and the outgoing edge counts.
+// primeMemo holds, per type, the page's answers for one read operation: the
+// bound `related(...)` per id, and the outgoing edge counts per row.
 type primeMemo struct {
-	mu   sync.Mutex
-	rows map[string]map[string]primedRow
+	mu         sync.Mutex
+	traversals map[string]map[string]edgeTraversal
+	counts     map[string]map[entity.Ref]primedCounts
 }
 
 type primedRow struct {
 	traversal    edgeTraversal
 	hasTraversal bool
-	counts       map[string]int
+	counts       primedCounts
 	hasCounts    bool
+}
+
+// pageOfType is one type's rows on a page: its distinct ids, for the
+// traversal bind, and its distinct rows, for the edge counts.
+type pageOfType struct {
+	ids  []string
+	rows []entity.Ref
 }
 
 // PrimeTraversals answers, for a page of rows, what the `when:`s of their
@@ -53,71 +62,96 @@ func (s *Transitions) PrimeTraversals(
 		return ctx
 	}
 	batch, _ := lookup.(BatchGraphLookup)
-	idsByType := map[string][]string{}
-	seen := map[[2]string]bool{}
+	pages := map[string]*pageOfType{}
+	seenID := map[[2]string]bool{}
+	seenRow := map[entity.Ref]bool{}
 	for _, e := range rows {
 		if e == nil || e.ID == "" || len(s.propType[e.Type]) == 0 {
 			continue
 		}
-		if k := [2]string{e.Type, e.ID}; !seen[k] {
-			seen[k] = true
-			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
+		page := pages[e.Type]
+		if page == nil {
+			page = &pageOfType{}
+			pages[e.Type] = page
+		}
+		if k := [2]string{e.Type, e.ID}; !seenID[k] {
+			seenID[k] = true
+			page.ids = append(page.ids, e.ID)
+		}
+		if ref := e.Ref(); !seenRow[ref] {
+			seenRow[ref] = true
+			page.rows = append(page.rows, ref)
 		}
 	}
 	key := primeMemoKey{s: s}
 	memo, ok := ctx.Value(key).(*primeMemo)
 	if !ok {
-		memo = &primeMemo{rows: map[string]map[string]primedRow{}}
+		memo = &primeMemo{
+			traversals: map[string]map[string]edgeTraversal{},
+			counts:     map[string]map[entity.Ref]primedCounts{},
+		}
 		ctx = context.WithValue(ctx, key, memo)
 	}
-	for typ, ids := range idsByType {
-		answers := s.primeType(ctx, typ, ids, batch)
-		memo.mu.Lock()
-		if memo.rows[typ] == nil {
-			memo.rows[typ] = map[string]primedRow{}
-		}
-		maps.Copy(memo.rows[typ], answers)
-		memo.mu.Unlock()
+	for typ, page := range pages {
+		traversals, counts := s.primeType(ctx, typ, page, batch)
+		memo.store(typ, traversals, counts)
 	}
 	return ctx
 }
 
-// primeType answers one type's page of ids: its `related(...)` with one
-// bind, and its edge counts with one batch query when batch is set.
+// store merges one type's primed answers into the memo.
+func (m *primeMemo) store(
+	typ string, traversals map[string]edgeTraversal, counts map[entity.Ref]primedCounts,
+) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if traversals != nil {
+		if m.traversals[typ] == nil {
+			m.traversals[typ] = map[string]edgeTraversal{}
+		}
+		maps.Copy(m.traversals[typ], traversals)
+	}
+	if counts != nil {
+		if m.counts[typ] == nil {
+			m.counts[typ] = map[entity.Ref]primedCounts{}
+		}
+		maps.Copy(m.counts[typ], counts)
+	}
+}
+
+// primeType answers one type's page: its `related(...)` with one bind over
+// the ids, and its edge counts with one batch query over the rows when batch
+// is set. Traversal answers are per id; counts are per row. A failed batch
+// query is kept for every row, so each denies without a live query.
 func (s *Transitions) primeType(
-	ctx context.Context, typ string, ids []string, batch BatchGraphLookup,
-) map[string]primedRow {
-	answers := make(map[string]primedRow, len(ids))
+	ctx context.Context, typ string, page *pageOfType, batch BatchGraphLookup,
+) (traversals map[string]edgeTraversal, counts map[entity.Ref]primedCounts) {
 	traversing, counting := s.typeWhens(typ)
 	if len(traversing) > 0 && s.traversals != nil {
-		bound, err := s.traversals.Bind(ctx, typ, ids, traversing...)
+		traversals = make(map[string]edgeTraversal, len(page.ids))
+		bound, err := s.traversals.Bind(ctx, typ, page.ids, traversing...)
 		if err != nil {
 			slog.WarnContext(ctx, "transitions: priming related() failed", "type", typ, "err", err)
 		}
-		for _, id := range ids {
-			row := answers[id]
-			row.hasTraversal = true
-			row.traversal = edgeTraversal{err: err}
+		for _, id := range page.ids {
+			traversals[id] = edgeTraversal{err: err}
 			if err == nil {
-				row.traversal = edgeTraversal{fn: bound(id)}
+				traversals[id] = edgeTraversal{fn: bound(id)}
 			}
-			answers[id] = row
 		}
 	}
 	if !counting || batch == nil {
-		return answers
+		return traversals, nil
 	}
-	counts, err := batch.OutgoingCountsBatch(ctx, ids)
+	got, err := batch.OutgoingCountsBatch(ctx, page.rows)
 	if err != nil {
 		slog.WarnContext(ctx, "transitions: priming edge counts failed", "type", typ, "err", err)
-		return answers
 	}
-	for _, id := range ids {
-		row := answers[id]
-		row.counts, row.hasCounts = counts[id], true
-		answers[id] = row
+	counts = make(map[entity.Ref]primedCounts, len(page.rows))
+	for _, ref := range page.rows {
+		counts[ref] = primedCounts{counts: got[ref], err: err}
 	}
-	return answers
+	return traversals, counts
 }
 
 // typeWhens returns the traversing `when:`s of the machines on entityType,
@@ -140,26 +174,36 @@ func (s *Transitions) typeWhens(entityType string) (traversing []*predicate.Prog
 	return traversing, counting
 }
 
-// primed returns the page's answers for e, if the page primed it. Every face
-// of an id shares the id's answers.
-func (s *Transitions) primed(ctx context.Context, e *entity.Entity) (primedRow, bool) {
+// primed returns the page's answers for e, if the page primed them. Every
+// face of an id shares the id's `related(...)` answer, because a traversal
+// follows identity edges only. The edge counts are per face: each row counts
+// its own content edges.
+func (s *Transitions) primed(ctx context.Context, e *entity.Entity) primedRow {
 	memo, ok := ctx.Value(primeMemoKey{s: s}).(*primeMemo)
 	if !ok {
-		return primedRow{}, false
+		return primedRow{}
 	}
 	memo.mu.Lock()
 	defer memo.mu.Unlock()
-	row, ok := memo.rows[e.Type][e.ID]
-	return row, ok
+	var row primedRow
+	row.traversal, row.hasTraversal = memo.traversals[e.Type][e.ID]
+	row.counts, row.hasCounts = memo.counts[e.Type][e.Ref()]
+	return row
 }
 
 // primedCounts is a [GraphLookup] that answers one row from the page's
-// primed counts.
-type primedCounts map[string]int
+// primed counts, or with the error the page's count query returned.
+type primedCounts struct {
+	counts map[string]int
+	err    error
+}
 
-func (c primedCounts) OutgoingCounts(context.Context, string) map[string]int {
-	if c == nil {
-		return map[string]int{}
+func (c primedCounts) OutgoingCounts(context.Context, entity.Ref) (map[string]int, error) {
+	if c.err != nil {
+		return nil, c.err
 	}
-	return c
+	if c.counts == nil {
+		return map[string]int{}, nil
+	}
+	return c.counts, nil
 }

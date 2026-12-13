@@ -208,8 +208,10 @@ func inOrder(fields []string, keep map[string]bool) []string {
 // [affordances.WithStaticGrants].
 type noRelations struct{}
 
-func (noRelations) OutgoingCounts(context.Context, string) map[string]int { return nil }
-func (noRelations) HasEdge(context.Context, string, string, string) bool  { return false }
+func (noRelations) OutgoingCounts(context.Context, entity.Ref) (map[string]int, error) {
+	return map[string]int{}, nil
+}
+func (noRelations) HasEdge(context.Context, string, string, string) bool { return false }
 
 // Rule names for the audit's own notes about a view, beside the C1-C3
 // exposure rules.

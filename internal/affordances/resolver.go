@@ -102,6 +102,10 @@ type PolicyResolver struct {
 	// traversalProgs lists, per entity type, every compiled `when:` of any
 	// role that uses related(), so one bind answers all of a row's grants.
 	traversalProgs map[string][]*predicate.Program
+	// countingProgs holds every compiled `when:` that calls has_relation or
+	// count_relations, so passes can refuse one on a historical subject
+	// with a map lookup. Filled while [New] compiles; read-only afterwards.
+	countingProgs map[*predicate.Program]bool
 
 	// flowEdits narrows the writable fields of a row a flow run holds; nil
 	// unless [WithFlowEdits] is passed to [New].
@@ -204,6 +208,7 @@ func New(
 		grants:           grantIndex{},
 		typesWithVisible: map[string]bool{},
 		traversalProgs:   map[string][]*predicate.Program{},
+		countingProgs:    map[*predicate.Program]bool{},
 	}
 	for _, opt := range opts {
 		opt(r)
@@ -490,6 +495,9 @@ func (r *PolicyResolver) compile(
 	}
 	if err != nil {
 		return nil, fmt.Errorf("roles.%s.%s.%s[%d].when: %w", roleName, block, key, idx, err)
+	}
+	if countsEdges(prog) {
+		r.countingProgs[prog] = true
 	}
 	return prog, nil
 }
@@ -1218,6 +1226,9 @@ func (r *PolicyResolver) passes(
 			return false
 		}
 		b.SetTraversal(traversal)
+	}
+	if IsHistoricalSubject(ctx) && r.countingProgs[prog] {
+		return false
 	}
 	v, err := prog.Eval(ctx, b)
 	if err != nil {

@@ -67,17 +67,8 @@ func requestFor(ctx context.Context, d *acl.Declarative) (*acl.Request, bool) {
 // evaluation answers both host functions.
 type transitionGraph struct{ st store.Store }
 
-func (g transitionGraph) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for rel, err := range g.st.ListRelations(ctx, store.RelationQuery{
-		From: fromID, Direction: store.DirectionOutgoing,
-	}) {
-		if err != nil {
-			return counts
-		}
-		counts[rel.Type]++
-	}
-	return counts
+func (g transitionGraph) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, g.st, from)
 }
 
 // TransitionWiring bundles the compiled state machines and the collaborators

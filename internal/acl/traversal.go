@@ -186,16 +186,20 @@ func lowerTraversal(
 // query instead, the hop would match when ANY face of the endpoint passes the
 // gate, and so could grant through a face the request's world never serves.
 //
+// # Named faces
+//
+// An outgoing first hop reads edges owned by the candidate. A hop with an
+// endpoint match follows identity edges only (the zero tail, see
+// [store.RelationPredicate]), which every face of the candidate shares, so
+// no face's content edges are read. A candidate type readable only on named
+// faces is still refused; the check is conservative and kept as is. An
+// incoming first hop reads the far entity's edges, and the hop gate already
+// refuses a face-restricted far type.
+//
 //archplan:guard=authz reason="gates each hop of a relation traversal"
 func (r *Request) GateTraversal(
 	ctx context.Context, candidateType string, world store.WorldScope, hop TraversalHop,
 ) (*store.RelationPredicate, error) {
-	// An outgoing first hop reads edges owned by the CANDIDATE, and the
-	// store reads them from the default state's tail. That tail holds the
-	// default face's content-scoped edges, so for a reader granted only
-	// named faces of the candidate type it would match on edges from a face
-	// they cannot read. An incoming first hop reads the far entity's edges,
-	// and gateHop already refuses a face-restricted far type.
 	if !hop.Incoming {
 		if candidateType == "" {
 			return nil, errors.New("acl: traversal: candidate type is required")
