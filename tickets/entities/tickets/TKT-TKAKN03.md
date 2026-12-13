@@ -5,7 +5,8 @@ title: Proposal write mode in policy
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-13"
+status: in-progress
 ---
 
 ## Description
