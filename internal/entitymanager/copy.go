@@ -54,6 +54,9 @@ type copyEngine struct {
 	// it; the affordance probe ([copyInvocable]) plans no edges, because a
 	// refused edge is skipped and so never changes whether a copy may run.
 	edges CopyEdgeGate
+	// checks runs `guard.validations`. Nil refuses every copy that names
+	// rules; see [copyEngine.runCopyChecks].
+	checks CopyChecker
 }
 
 // CopyEdgeGate decides which edges a copy may write for the acting
@@ -263,6 +266,9 @@ func (ce *copyEngine) writeCopy(
 	if err != nil {
 		return nil, nil, nil, err
 	}
+	if checkErr := ce.runCopyChecks(ctx, plan); checkErr != nil {
+		return nil, nil, nil, checkErr
+	}
 	if edgeErr := ce.planCopyEdges(ctx, plan); edgeErr != nil {
 		return nil, nil, nil, edgeErr
 	}
@@ -362,6 +368,11 @@ type copyPlan struct {
 	entity *entity.Entity
 	// created records whether the target face existed before.
 	created bool
+	// source is the face the copy reads from, and sourceRaw records that it
+	// is the unredacted store row. The copy's validations check this value,
+	// so they judge what is written, not a second read.
+	source    *entity.Entity
+	sourceRaw bool
 	// guardAuthorizes records that the definition's guard stands in for the
 	// write check on the target (see [copyEngine.authorizeCopy]). The
 	// per-edge ACL check is skipped then too, for the same reason.
@@ -427,7 +438,7 @@ func (ce *copyEngine) planCopy(
 		plan.targetID = req.TargetID
 	}
 
-	src, err := ce.readCopySource(ctx, def, plan)
+	src, raw, err := ce.readCopySource(ctx, def, plan)
 	if err != nil {
 		return nil, err
 	}
@@ -440,6 +451,8 @@ func (ce *copyEngine) planCopy(
 	if err := ce.buildCopyTarget(ctx, plan, src); err != nil {
 		return nil, err
 	}
+	plan.source = src
+	plan.sourceRaw = raw
 	return plan, nil
 }
 
@@ -486,47 +499,48 @@ func (ce *copyEngine) probeCopyTarget(ctx context.Context, plan *copyPlan) error
 	return nil
 }
 
-// readCopySource performs the elevation split's read half.
+// readCopySource performs the elevation split's read half. raw reports that
+// the entity is the unredacted store row rather than a gated read.
 func (ce *copyEngine) readCopySource(
 	ctx context.Context, def metamodel.CopyDef, plan *copyPlan,
-) (*entity.Entity, error) {
+) (src *entity.Entity, raw bool, err error) {
 	ptr := plan.sourceTail
 
 	if def.IsSameEntity() {
 		// RAW and elevated. The read feeds a write, and a redacted read that
 		// feeds a write destroys the hidden fields it could not see — the
 		// precise bug the never-redact-a-write-prep rule pins.
-		e, err := ce.m.deps.Store.GetEntity(ctx, entity.Ref{ID: plan.sourceID, Face: ptr})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
+		e, gerr := ce.m.deps.Store.GetEntity(ctx, entity.Ref{ID: plan.sourceID, Face: ptr})
+		if gerr != nil {
+			return nil, false, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
 		}
 		// Raw for the fields, gated for existence (see requireReadableSource).
-		if err := ce.requireReadableSource(ctx, plan); err != nil {
-			return nil, err
+		if rerr := ce.requireReadableSource(ctx, plan); rerr != nil {
+			return nil, false, rerr
 		}
-		return e, nil
+		return e, true, nil
 	}
 
 	// Cross-entity: through the caller's gate. A nil gate means no ACL is
 	// wired, which is the CLI/no-policy case — the raw read is then what
 	// every other read on that deployment already does.
 	if ce.m.deps.CopyVisibility == nil {
-		e, err := ce.m.deps.Store.GetEntity(ctx, entity.Ref{ID: plan.sourceID, Face: ptr})
-		if err != nil {
-			return nil, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
+		e, gerr := ce.m.deps.Store.GetEntity(ctx, entity.Ref{ID: plan.sourceID, Face: ptr})
+		if gerr != nil {
+			return nil, false, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
 		}
-		return e, nil
+		return e, true, nil
 	}
 	e, ok, err := ce.m.deps.CopyVisibility.Get(ctx, plan.from.Type, plan.sourceID, ptr)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
 	if !ok {
 		// Denied and absent are indistinguishable, by design: whether an
 		// entity exists is a genuine secret.
-		return nil, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
+		return nil, false, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
 	}
-	return e, nil
+	return e, false, nil
 }
 
 // requireReadableSource reports [ErrCopySourceMissing] for a source face the
@@ -1022,7 +1036,9 @@ func copyFaceLabel(id string, t metamodel.CopyTarget) string {
 // It gates edges by the ACL alone: every peer counts as readable and every
 // relation type as creatable by the affordance gate, which this package
 // cannot see. A surface acting for a principal invokes copies through
-// [CopyAffordances] instead, which carries the full [CopyEdgeGate].
+// [CopyAffordances] instead, which carries the full [CopyEdgeGate] and the
+// [CopyChecker]. Without a checker, a definition that names
+// `guard.validations` is refused.
 //
 //archplan:guard=authz reason="gates the source read, the copy guard and the target create"
 func (m *Manager) CopyState(ctx context.Context, req CopyRequest) (*CopyResult, error) {

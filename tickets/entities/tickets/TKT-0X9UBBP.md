@@ -5,7 +5,9 @@ title: Changeset store for proposals
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-12"
+completed: "2026-12-12"
+status: done
 ---
 
 ## Description

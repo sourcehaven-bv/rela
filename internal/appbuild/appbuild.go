@@ -656,7 +656,6 @@ type scriptEntityReaderFamily interface {
 	WriteTarget(ctx context.Context, addr string) (entity.Ref, error)
 	ResolveHeaders(ctx context.Context, refs []entity.Ref) map[entity.Ref]visibility.ResolvedHeader
 	ResolveHeadersErr(ctx context.Context, refs []entity.Ref) (map[entity.Ref]visibility.ResolvedHeader, error)
-	ListRelationsStrict(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
 	CountEntities(ctx context.Context, q store.EntityQuery) (int, error)
 	CountRelations(ctx context.Context, q store.RelationQuery) (int, error)
 	MentionedBy(ctx context.Context, target, after string, limit int) (visibility.MentionPage, error)
@@ -866,12 +865,16 @@ func (s *Services) GatedReads() GatedReadBundle {
 	if err != nil { // coverage-ignore: invariant: meta, gate and store are non-nil here
 		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
 	}
+	rows, err := entityRowPicker(s.worlds, s.meta)
+	if err != nil { // coverage-ignore: invariant: Services compiled these worlds from meta
+		panic(fmt.Sprintf("appbuild: GatedReads: %v", err))
+	}
 	return GatedReadBundle{
 		Reader: gatedGraphReader{
 			rows: reader, raw: s.store, gateEndpoints: s.aclDeclarative != nil,
 		},
 		Tracer:     tr,
-		Validator:  newValidator(reader, s.meta, deps, gate, s.store, EntityRowPicker(s.worlds, s.meta)),
+		Validator:  newValidator(reader, s.meta, deps, gate, s.store, rows),
 		Searcher:   deps.Searcher,
 		Traversals: b,
 		Conditions: QueryConditions{meta: s.meta},
@@ -3284,9 +3287,8 @@ func assembleServices(
 	}
 	// coverage-ignore-end
 
-	val, err := validator.New(st, base.meta, readDeps, ungatedBinder(base.meta, st),
-		EntityRowPicker(base.worlds, base.meta))
-	if err != nil { // coverage-ignore: defensive: validator.New only fails on a nil dep; all are built above
+	val, err := newUngatedValidator(base, st, readDeps)
+	if err != nil {
 		return nil, err
 	}
 
@@ -3977,6 +3979,16 @@ type nopKV struct{}
 func (nopKV) Get(context.Context, string) ([]byte, error) { return nil, os.ErrNotExist }
 func (nopKV) Put(context.Context, string, []byte) error   { return nil }
 func (nopKV) Delete(context.Context, string) error        { return nil }
+
+// newUngatedValidator is the operator- and system-trust validator over the
+// raw store. It fails when base's worlds cannot pick a `per: entity` row.
+func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*validator.GenericValidator, error) {
+	rows, err := entityRowPicker(base.worlds, base.meta)
+	if err != nil { // coverage-ignore: invariant: base.worlds was compiled from base.meta
+		return nil, fmt.Errorf("validator: %w", err)
+	}
+	return validator.New(st, base.meta, deps, ungatedBinder(base.meta, st), rows)
+}
 
 // ungatedBinder answers `related(...)` against the raw store, for the
 // operator- and system-trust paths. It cannot fail: meta and st are required

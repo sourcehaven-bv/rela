@@ -1,6 +1,10 @@
 package validation
 
-import "context"
+import (
+	"context"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+)
 
 // Direction selects which end of an edge the subject sits on.
 //
@@ -33,15 +37,11 @@ func (d Direction) String() string {
 //
 // # One element per edge — ids may repeat
 //
-// A relation's identity is (From, FromFace, Type, To), not the triple: two
-// edges on the same triple with different tail faces are two relations (see
-// [entity.Relation.Key]). A subject can therefore hold several edges of one
-// type to the SAME target, and the gate counts each of them.
-//
-// So this is deliberately not a set of targets. Collapsing it to one entry
-// per distinct id would silently re-scope every constraint that counts
-// face-tailed edges — the kind of change that looks like a tidy-up and
-// alters verdicts. A future batched implementation must preserve this.
+// A relation's identity is (From, FromFace, Type, To), not the triple (see
+// [entity.Relation.Key]). A row can hold an identity edge and a content edge
+// of its own face to the SAME target, and an incoming constraint can meet one
+// edge per face of the source. The gate counts each of them, so this is
+// deliberately not a set of targets.
 //
 // # Resolved is the fail-closed signal
 //
@@ -85,7 +85,10 @@ type Related struct {
 // nothing wired it is indistinguishable from a gate that verified something.
 type Graph interface {
 	// RelatedEntities returns one [Related] per edge of relType incident to
-	// subjectID on the side dir selects, in graph order.
+	// subject on the side dir selects, in graph order. Outgoing edges are the
+	// ones the row owns ([entity.Ref.OwnsEdge]): the identity edges and the
+	// content edges of its own face. Incoming edges have no head face, so
+	// every face of the subject gets the same ones.
 	//
 	// resolveFar asks for the far entities to be READ. Pass false when the
 	// caller will only count edges: a constraint with no `where` and no
@@ -104,7 +107,7 @@ type Graph interface {
 	// passing false has said it will not inspect the far end, so it must not
 	// then branch on Resolved.
 	RelatedEntities(
-		ctx context.Context, subjectID, relType string, dir Direction, resolveFar bool,
+		ctx context.Context, subject entity.Ref, relType string, dir Direction, resolveFar bool,
 	) ([]Related, error)
 }
 
@@ -115,7 +118,7 @@ type NullGraph struct{}
 
 // RelatedEntities always returns no edges.
 func (NullGraph) RelatedEntities(
-	context.Context, string, string, Direction, bool,
+	context.Context, entity.Ref, string, Direction, bool,
 ) ([]Related, error) {
 	return nil, nil
 }

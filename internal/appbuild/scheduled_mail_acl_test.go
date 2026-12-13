@@ -42,17 +42,8 @@ import (
 // aclRelationLookup implements affordances.RelationLookup over the store.
 type aclRelationLookup struct{ st store.Store }
 
-func (l aclRelationLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for rel, err := range l.st.ListRelations(ctx, store.RelationQuery{
-		From: fromID, Direction: store.DirectionOutgoing,
-	}) {
-		if err != nil || rel == nil {
-			continue
-		}
-		counts[rel.Type]++
-	}
-	return counts
+func (l aclRelationLookup) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, l.st, from)
 }
 
 func (l aclRelationLookup) HasEdge(ctx context.Context, fromID, relType, toID string) bool {

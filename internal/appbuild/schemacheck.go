@@ -49,7 +49,8 @@ func CheckSchemaCompiles(meta *metamodel.Metamodel, st store.Store) []string {
 	add("transitions", err)
 	_, err = writerule.NewSet(meta)
 	add("validations enforced on write", err)
-	return append(problems, validator.CheckRules(meta)...)
+	problems = append(problems, validator.CheckRules(meta)...)
+	return append(problems, validator.CopyGuardProblems(meta)...)
 }
 
 // LoadTriggers reads flows.yaml through r and decodes its `triggers:` against

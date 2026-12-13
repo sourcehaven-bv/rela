@@ -773,3 +773,21 @@ func TestElevatedRead_NilRecorderIsNotFatal(t *testing.T) {
 			"recording is best-effort, not a precondition", err)
 	}
 }
+
+func (g gatedReader) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return g.ListRelations(ctx, q)
+}
+
+func (f failingElevatedReader) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return f.ListRelations(ctx, q)
+}
+
+func (r brokenElevatedReader) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return r.ListRelations(ctx, q)
+}

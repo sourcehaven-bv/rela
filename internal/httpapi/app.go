@@ -401,6 +401,9 @@ type App struct {
 	viewReader visibility.Reader
 	tracer     tracer.Tracer
 	validator  validator.Validator
+	// ruleChecker is the same validator, for the copy guard's one-entity
+	// checks (see [copyRuleChecker]).
+	ruleChecker entityRuleChecker
 	// analyzeAPI owns /_analyze and the analysis service behind it.
 	// Always non-nil after NewApp.
 	analyzeAPI *analyzeHandler
@@ -804,24 +807,12 @@ func (r lateGatedReader) ListRelationsPage(
 	return r.reader().ListRelationsPage(ctx, q)
 }
 
-// errNoStrictRelations reports a gated reader without the strict relation
-// read. Every reader gatedScriptReader returns has it, so this is a wiring
-// bug; the tolerant read is never substituted, because a count over edges a
-// faulted gate hid would invent missing relations.
-var errNoStrictRelations = errors.New("dataentry: reader has no strict relation read")
-
 // ListRelationsStrict is ListRelations with gate faults returned as errors
 // ([visibility.ScriptReader.ListRelationsStrict]).
 func (r lateGatedReader) ListRelationsStrict(
 	ctx context.Context, q store.RelationQuery,
 ) iter.Seq2[*entity.Relation, error] {
-	sr, ok := r.reader().(interface {
-		ListRelationsStrict(context.Context, store.RelationQuery) iter.Seq2[*entity.Relation, error]
-	})
-	if !ok {
-		return func(yield func(*entity.Relation, error) bool) { yield(nil, errNoStrictRelations) }
-	}
-	return sr.ListRelationsStrict(ctx, q)
+	return r.reader().ListRelationsStrict(ctx, q)
 }
 
 // writeTargeter resolves the one face a script write edits.
@@ -1319,7 +1310,7 @@ func NewApp(
 	ts, tsErr := wireTypeChanges(em, copyEdgeGate{
 		affordances: func() affordanceService { return app.affordances },
 		visible:     app.visibleReader,
-	}, app.State, viewMention(app))
+	}, newCopyRuleChecker(app), app.State, viewMention(app))
 	if tsErr != nil {
 		return nil, fmt.Errorf("httpapi.NewApp: %w", tsErr)
 	}
@@ -1718,15 +1709,16 @@ func wireValidation(app *App, meta *metamodel.Metamodel, world store.WorldScope)
 		Files:         app.cfgLoader,
 		World:         world,
 	}
-	families := familiesScope(app.worlds, meta)
-	rows := func(rs []*entity.Entity) []*entity.Entity {
-		return store.EntityRows(world, families, meta.ResolveAlias, rs)
+	rows, err := validator.NewEntityRowPicker(meta, world, familiesScope(app.worlds, meta))
+	if err != nil {
+		return fmt.Errorf("httpapi: wire validation: %w", err)
 	}
 	val, err := newGatedValidator(gatedReader, scriptTraversalGate(app), meta, readDeps, app.store, rows)
 	if err != nil {
 		return err
 	}
 	app.validator = val
+	app.ruleChecker = val
 	app.analyzeAPI.svc = analyzeService{
 		reads:     gatedReader,
 		tracer:    lateGatedTracer{app: app},

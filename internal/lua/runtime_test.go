@@ -2430,3 +2430,9 @@ func TestEntityToTable_CarriesFace(t *testing.T) {
 		})
 	}
 }
+
+func (s *ctxSpyStore) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return s.ListRelations(ctx, q)
+}

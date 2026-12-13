@@ -33,3 +33,15 @@ func (k RelationKey) Tail() Ref { return Ref{ID: k.From, Face: k.FromFace} }
 func (k RelationKey) String() string {
 	return FormatStateRef(k.From, k.FromFace) + "--" + k.Type + "--" + k.To
 }
+
+// OwnsEdge reports whether rel is an outgoing edge of the row at r: its
+// source is r.ID and its tail is the zero face (an identity edge, shared by
+// every face) or r.Face (a content edge of that face). An edge from another
+// face never counts. The tail is trusted as stored. The write path checks it
+// in internal/entitymanager/core.go: validTail refuses text that is not a face
+// name, and requireRelationFaceFor refuses a tail that does not fit the
+// relation's scope. A later `scope:` change in schema.yaml does not rewrite
+// existing tails; that needs a data migration.
+func (r Ref) OwnsEdge(rel *Relation) bool {
+	return rel != nil && rel.From == r.ID && (rel.FromFace.IsImplicit() || rel.FromFace == r.Face)
+}

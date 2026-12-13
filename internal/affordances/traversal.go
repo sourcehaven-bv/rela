@@ -58,10 +58,11 @@ type traversalMemoKey struct{}
 
 // PrimeTraversals answers, for every row, the `related(...)` of every grant
 // on its type, with one store query per distinct traversal and type, and
-// returns a ctx carrying the answers. [PolicyResolver.FieldVerdicts],
-// RelationVerdicts and TransitionVerdicts on that ctx then read them instead
-// of querying per row. A row that was not primed is answered live, so priming
-// is an optimization and never a correctness condition.
+// returns a ctx carrying the answers. [PolicyResolver.FieldVerdicts] and
+// RelationVerdicts on that ctx then read them instead of querying per row.
+// Every face of an id shares one answer (see traversalFor). A row that was
+// not primed is answered live, so priming is an optimization and never a
+// correctness condition.
 //
 // Priming again on the returned ctx adds to the same memo, so a caller that
 // works in chunks primes each chunk. Rows the memo already holds are skipped.
@@ -78,14 +79,17 @@ func (r *PolicyResolver) PrimeTraversals(ctx context.Context, rows []*entity.Ent
 		ctx = context.WithValue(ctx, traversalMemoKey{}, memo)
 	}
 	idsByType := map[string][]string{}
+	seen := map[[2]string]bool{}
 	memo.mu.Lock()
 	for _, e := range rows {
-		if e == nil || e.Face != "" || e.ID == "" || len(r.traversalProgs[e.Type]) == 0 {
-			continue // answered (or refused) live
-		}
-		if _, done := memo.rows[e.Type][e.ID]; done {
+		if e == nil || e.ID == "" || len(r.traversalProgs[e.Type]) == 0 {
 			continue
 		}
+		key := [2]string{e.Type, e.ID}
+		if _, done := memo.rows[e.Type][e.ID]; done || seen[key] {
+			continue
+		}
+		seen[key] = true
 		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
 	}
 	memo.mu.Unlock()
@@ -110,16 +114,15 @@ func (r *PolicyResolver) PrimeTraversals(ctx context.Context, rows []*entity.Ent
 // traversalFor returns the answers to e's grant traversals: primed if ctx
 // carries them, otherwise from one live bind for e alone.
 //
-// It refuses a historical subject (the live graph does not describe the
-// entity as of that version) and a row on a named face (the store answers
-// from the default face's edges). The caller denies the grant, which is the
-// closed direction.
+// A row on a named face gets its id's answer: a grant condition follows
+// identity-scoped relations only (content-scoped hops are refused at load),
+// and those edges belong to the id, not to a face (TKT-IASYDD4). It refuses
+// a historical subject, because the live graph does not describe the entity
+// as of that version; the caller then denies the grant.
 func (r *PolicyResolver) traversalFor(ctx context.Context, e *entity.Entity) (predicate.TraversalFunc, error) {
 	switch {
 	case IsHistoricalSubject(ctx):
 		return nil, fmt.Errorf("%w: historical subject", errNotAnswerable)
-	case e.Face != "":
-		return nil, fmt.Errorf("%w: face %q", errNotAnswerable, e.Face)
 	case r.traversals == nil:
 		// coverage-ignore: invariant: New refuses a traversing `when:` without a binder
 		return nil, fmt.Errorf("%w: no store is wired", errNotAnswerable)

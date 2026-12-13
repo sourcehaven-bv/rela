@@ -2016,6 +2016,13 @@ Relations define how entity types can be connected:
 | `within`       | A scope relation: targets must be owned by the target of that relation (see below) |
 | `on_change`    | Required with `within`: `clear` or `reject`, what a change of the scope does to a stale edge |
 
+`rela analyze cardinality` reports a broken `min_incoming` or `max_incoming`
+bound from the to-side entity. When the relation declares an inverse id, the
+finding uses it and names the relation that declares the bound, for example
+`must have at least 1 'part-of' (inverse of 'contains') relation(s), has 0`.
+With `-o json`, `RelationType` is always the declaring relation and `Inverse`
+holds the inverse id; over MCP the same fields are `relation` and `inverse`.
+
 ### Relation scope (`scope:`)
 
 With content states (an entity holding several faces such as `draft` and
@@ -2563,12 +2570,28 @@ A surface refuses rather than guesses when it cannot answer a traversal:
   against it.
 - A view or next-action condition fails the request.
 
-A validation rule answers an entity on a named face like any other: a
-condition follows identity-scoped relations only, and those edges belong to
-the whole entity, so every face gets the same answer. An ACL `when:` cannot
-answer an entity on a named face, because the store walks the default face's
-edges, and it also denies a historical version, such as one read from the
-history view.
+Every surface answers an entity on a named face like any other: a condition
+follows identity-scoped relations only, and those edges belong to the whole
+entity, so every face gets the same answer. This covers `related(...)` only.
+`has_relation` and `count_relations` count per face. On a row of a faced
+entity they count the identity-scoped edges plus the content-scoped edges of
+that row's face, never another face's. On a faceless entity they count all its
+edges, as before. If the store cannot answer the count, the grant does not
+apply and the transition is refused. An ACL `when:` denies a historical
+version, such as one read from the history view.
+
+**Upgrading.** A trigger or transition `when:` with `related(...)` used to
+refuse a row on a named face: the trigger did not fire and the transition
+was refused. Both now answer such a row as they answer the entity. Review
+those conditions on faced types, in particular `not related(...)`.
+
+**Upgrading.** `has_relation` and `count_relations` used to count the edges of
+every face on each row of a faced entity. They now count only the row's own
+face and the identity-scoped edges. Review such conditions on faced types. A
+negated condition, such as `not has_relation(...)` or an upper bound on
+`count_relations`, now passes on a face that lacks the content-scoped edge. An
+identity-scoped link from a faced entity is judged on every face row, so it is
+refused when the grant denies on any one face.
 
 Some grants cannot be expressed in the traversal's store query. A request from
 a principal with such a grant fails with HTTP 422 and the error code
@@ -3604,8 +3627,9 @@ without faces, the two values mean the same.
 
 Keep `per: entity` for rules about links. It reads the properties, `when:`
 conditions and content of the chosen row only, so a defect in another face's
-properties is not reported. A `relations:` constraint counts the same edges
-either way; `per:` only decides how many times the rule runs.
+properties is not reported. An outgoing `relations:` constraint also counts the
+chosen row's edges only. So use `per: face` for a rule about a relation with
+`scope: content`, where each face has its own edges.
 
 `per: entity` cannot be combined with `faces:`, which picks rows by name, or
 with `enforce:`, because the write path judges the row being written. Both are
@@ -3616,6 +3640,11 @@ access. The row is then chosen among the faces the reader may read, so a
 reader who sees only the draft face is shown the draft. A `related()`
 condition on a type the reader reads only on named faces cannot be answered,
 and the rule reports that it did not run.
+
+A row that cannot be decrypted, such as a git-crypt file in a checkout
+without the key, is not judged, because its properties cannot be read. The
+run lists it as not checked and does not report a clean pass. A
+`per: entity` rule judges such an entity on a face that can be read.
 
 ### `when:` vs `when_condition:` — two dialects, on purpose
 
@@ -3931,6 +3960,18 @@ forever:
   property only some of them declare is fine — that is the normal case for a
   relation spanning several types)
 
+**Outgoing counts are per face.** On a row of a faced entity, an outgoing
+constraint counts the identity-scoped edges plus the content-scoped edges of
+that row's face, as `has_relation` and `count_relations` do. A link that only
+the draft has does not satisfy `min: 1` on the published face. A `lua:` rule
+that calls `rela.get_relations` gets the edges of every face, and must check
+`from_face` itself.
+
+**Upgrading.** An outgoing constraint used to count the edges of every face on
+each row. On a faced type with a content-scoped relation, `rela analyze` can now
+report a `min:` violation on a face that lacks the edge, and no longer reports a
+`max:` violation caused by another face's edges.
+
 > **Incoming counts are entity-level.** An edge records the face of its tail
 > but has no head face, so an incoming edge cannot be attributed to one face of
 > the entity it arrives at. Since each face is validated as its own row, an
@@ -4233,7 +4274,10 @@ An enforced rule reads the entity being written, and may count its relations
 `when`, `then`, `when_condition` and `then_condition`. The schema fails to load
 when an enforced rule also has:
 
-- `lua`, `lua_file` or `lua_args`: Lua never runs on the write path.
+- `lua`, `lua_file` or `lua_args`: an enforced rule runs on every write of
+  its types, and Lua never runs there. To require a Lua rule before one
+  explicit step, such as publishing, name it in a copy's `guard.validations`
+  (see [Content states](content-states.md)).
 - `relations`: use a `related(...)` condition instead.
 - `content`: an enforced rule checks properties only.
 - a roll-up property: a roll-up is computed when it is read, so a write does

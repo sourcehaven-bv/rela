@@ -1370,6 +1370,13 @@ type CopyGuard struct {
 	// When is an internal/predicate expression evaluated against the source
 	// face. False refuses the copy (422), matching a transition precondition.
 	When string `yaml:"when,omitempty"`
+
+	// Validations names validation rules that must hold on the source face
+	// before the copy runs (TKT-45B6U09). Any violation refuses the copy
+	// with the rule's messages, whatever the rule's severity. The rules run
+	// when the copy is invoked, never when its button is offered, and read
+	// only what the caller may read.
+	Validations []string `yaml:"validations,omitempty"`
 }
 
 // UnmarshalYAML accepts `fields: all` as a scalar alongside the mapping form.
@@ -1791,7 +1798,8 @@ type ChecklistRule struct {
 // and/or Max.
 //
 // Counting is per EDGE, not per distinct far entity: two edges to the same
-// entity count two.
+// entity count two. An outgoing count covers the judged row's edges: the
+// identity edges and the content edges of its own face.
 //
 // Where reuses the same filter syntax as When/Then (e.g. "status=done"),
 // matched against the FAR entity's properties. At least one of Min/Max

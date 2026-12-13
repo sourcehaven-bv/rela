@@ -9,21 +9,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/visibility"
-)
-
-// Every reader gatedScriptReader can return has the strict relation read, so
-// lateGatedReader's missing-method fallback is unreachable in production.
-var (
-	_ interface {
-		ListRelationsStrict(context.Context, store.RelationQuery) iter.Seq2[*entity.Relation, error]
-	} = (*visibility.ScriptReader)(nil)
-	_ interface {
-		ListRelationsStrict(context.Context, store.RelationQuery) iter.Seq2[*entity.Relation, error]
-	} = (*visibility.UnrestrictedReader)(nil)
-	_ interface {
-		ListRelationsStrict(context.Context, store.RelationQuery) iter.Seq2[*entity.Relation, error]
-	} = visibility.DenyReader{}
 )
 
 // faultingRelationsReader fails the strict relation read, as a gate fault

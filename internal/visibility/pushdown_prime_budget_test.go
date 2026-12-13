@@ -21,14 +21,8 @@ import (
 // edgeLookup is affordances.RelationLookup over a store.
 type edgeLookup struct{ st store.Store }
 
-func (l edgeLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for rel, err := range l.st.ListRelations(ctx, store.RelationQuery{From: fromID, Direction: store.DirectionOutgoing}) {
-		if err == nil && rel != nil {
-			counts[rel.Type]++
-		}
-	}
-	return counts
+func (l edgeLookup) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, l.st, from)
 }
 
 func (l edgeLookup) HasEdge(ctx context.Context, fromID, relType, toID string) bool {

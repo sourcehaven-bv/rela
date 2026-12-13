@@ -54,7 +54,11 @@ func (bc *bindingContext) hasRelation(ctx context.Context, args []predicate.Valu
 	if !ok {
 		return nil, errArgType
 	}
-	return predicate.NewBool(bc.outgoingCounts(ctx)[relType] > 0), nil
+	counts, err := bc.outgoingCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return predicate.NewBool(counts[relType] > 0), nil
 }
 
 // countRelations returns the number of outgoing relations of the given
@@ -64,7 +68,11 @@ func (bc *bindingContext) countRelations(ctx context.Context, args []predicate.V
 	if !ok {
 		return nil, errArgType
 	}
-	return predicate.NewNumberFromInt(bc.outgoingCounts(ctx)[relType]), nil
+	counts, err := bc.outgoingCounts(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return predicate.NewNumberFromInt(counts[relType]), nil
 }
 
 // stringInList reports whether value is an element of allowed.

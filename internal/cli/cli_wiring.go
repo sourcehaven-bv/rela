@@ -217,6 +217,10 @@ func newCLIBundles(svc *appbuild.Services) (*cliBundles, error) {
 		// valid appbuild.Services
 		return nil, fmt.Errorf("renametype service: %w", err)
 	}
+	rows, err := appbuild.ServicesEntityRowPicker(svc)
+	if err != nil {
+		return nil, fmt.Errorf("analysis service: %w", err)
+	}
 	an, err := analysis.New(analysis.Deps{
 		Store:       svc.Store(),
 		Meta:        svc.Meta(),
@@ -225,7 +229,7 @@ func newCLIBundles(svc *appbuild.Services) (*cliBundles, error) {
 		LuaCache:    svc.ScriptEngine().LuaCache(),
 		FS:          svc.FS(),
 		Paths:       svc.Paths(),
-		EntityRows:  appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()),
+		EntityRows:  rows,
 	})
 	if err != nil { // coverage-ignore: defensive: analysis.New only fails on nil deps; newCLIBundles always passes a
 		// valid appbuild.Services

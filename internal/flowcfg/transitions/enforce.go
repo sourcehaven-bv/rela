@@ -82,9 +82,8 @@ type edgeTraversal struct {
 // bindTraversals answers every `related(...)` in whens for the one entity e.
 // The result has neither a func nor an error when none of whens traverses.
 //
-// A row on a named face is refused: the store answers a traversal from the
-// default face's edges, so the answer would describe another row. The
-// refusal fails the precondition, which is the closed direction.
+// A row on a named face gets its id's answer: a `when:` follows
+// identity-scoped relations only, whose edges belong to the id (TKT-1TVR82B).
 func (s *Transitions) bindTraversals(
 	ctx context.Context, e *entity.Entity, whens []*predicate.Program,
 ) edgeTraversal {
@@ -102,8 +101,6 @@ func (s *Transitions) bindTraversals(
 		// coverage-ignore: invariant: CompileTransitions refuses a traversing `when:` without a binder
 		return edgeTraversal{err: fmt.Errorf("%s(...) is not available: no store is wired to answer it",
 			predicate.FuncRelated)}
-	case e.Face != "":
-		return edgeTraversal{err: fmt.Errorf("%s(...) cannot be answered on face %q", predicate.FuncRelated, e.Face)}
 	}
 	bound, err := s.traversals.Bind(ctx, e.Type, []string{e.ID}, whens...)
 	if err != nil {

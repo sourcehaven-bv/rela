@@ -2,6 +2,7 @@ package lua
 
 import (
 	"context"
+	"iter"
 	"strings"
 	"testing"
 
@@ -71,4 +72,10 @@ func readAddress(ctx context.Context, s store.Store, addr string) (*entity.Entit
 		return nil, store.ErrNotFound
 	}
 	return s.GetEntity(ctx, ref)
+}
+
+func (r rawAddressReader) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return r.ListRelations(ctx, q)
 }

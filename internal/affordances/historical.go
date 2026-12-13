@@ -13,8 +13,8 @@ type historicalSubjectKey struct{}
 // that was DENIED at write time flip OPEN for a deleted/drifted entity and leak
 // a field. Under this marker the resolver neuters every subject-world input:
 //
-//   - has_relation / count_relations (via outgoingCounts) resolve as NO edges,
-//     so a grant conditioned on them evaluates false and the field FAILS CLOSED.
+//   - a grant whose condition calls has_relation, count_relations or
+//     related is DENIED, also under `not`, without reading the store.
 //   - the effective role set is reduced to GLOBALS-ONLY (resolveViaDeclarative):
 //     local roles conferred by live `role_relations` edges and ancestor roles
 //     from `inherit_roles_through` are dropped, since they too come from the

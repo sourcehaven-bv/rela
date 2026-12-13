@@ -268,3 +268,9 @@ func TestACLBypassConstantsMatchMetamodel(t *testing.T) {
 		}
 	}
 }
+
+func (r stubReader) ListRelationsStrict(
+	ctx context.Context, q store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return r.ListRelations(ctx, q)
+}

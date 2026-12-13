@@ -87,3 +87,54 @@ validations:
 		t.Errorf("per-entity = %v, want %v", got["PERENTITY needs a title"], w)
 	}
 }
+
+// TestAnalyzeValidations_PerEntityGated pins TKT-C9CCC13 on the gated MCP
+// validator: a `per: entity` rule judges each family once, among the faces
+// the principal may read, so a draft-only reader is shown the draft and never
+// a family it cannot read.
+func TestAnalyzeValidations_PerEntityGated(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		read []string
+		want []string
+	}{
+		{"every face", everyFace, []string{"POL-1@draft", "POL-2@published"}},
+		{"draft only", []string{"policy@draft", "control"}, []string{"POL-1@draft"}},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, ctx := facedGatedServer(t, tc.read)
+			s.deps().Meta.Validations = []metamodel.ValidationRule{{
+				Name: "policy-owner", Description: "A policy needs an owner",
+				EntityType: "policy", Per: metamodel.PerEntity, Then: []string{"owner!="},
+			}}
+			res, err := s.handleAnalyze(ctx, makeToolRequest(map[string]any{"check": "validations"}))
+			if err != nil || isErrorResult(res) {
+				t.Fatalf("analyze validations: %v %v", err, res)
+			}
+			var out struct {
+				Results []struct {
+					Violations []struct {
+						EntityID string `json:"entity_id"`
+						Face     string `json:"face"`
+					} `json:"violations"`
+				} `json:"results"`
+			}
+			if err := json.Unmarshal([]byte(getResultText(t, res)), &out); err != nil {
+				t.Fatalf("decode: %v", err)
+			}
+			var got []string
+			for _, r := range out.Results {
+				for _, v := range r.Violations {
+					got = append(got, v.EntityID+"@"+v.Face)
+				}
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Fatalf("violations = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}

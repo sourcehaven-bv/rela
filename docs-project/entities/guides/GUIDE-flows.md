@@ -1945,7 +1945,8 @@ refuses:
 - an unknown key, or an output entry with more or fewer than one key;
 - a `where:` clause that does not parse, or a `when:` that does not compile;
 - a `when:` without `entity:`, and `related(...)` on a `created` or
-  `deleted` rule;
+  `deleted` rule, or on a rule fired only by a copy that creates a new
+  entity (`to: new <type>`), whose relations do not exist yet;
 - a face or copy the rule can never match;
 - an entity type or relation that rela manages itself (names that start with
   `_`), and an abstract type as `create.type`;

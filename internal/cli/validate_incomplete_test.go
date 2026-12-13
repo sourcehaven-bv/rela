@@ -8,7 +8,6 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/analysis"
-	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
@@ -108,7 +107,7 @@ func runChecksWithStore(t *testing.T, meta *metamodel.Metamodel, st *truncatingS
 		Meta:        svc.Meta(),
 		Tracer:      tracertest.Must(svc.Store(), store.TrivialScope()),
 		LuaReadDeps: svc.LuaReadDeps(),
-		EntityRows:  appbuild.EntityRowPicker(appbuild.CompiledWorlds(svc), svc.Meta()),
+		EntityRows:  mustRowPicker(t, svc),
 	})
 	if err != nil {
 		t.Fatalf("analysis.New: %v", err)

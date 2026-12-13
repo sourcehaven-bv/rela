@@ -398,6 +398,13 @@ cannot see. This applies whether or not the entity stores that face, so the
 answer never reveals a hidden face. A face the caller is granted read on
 without conditions, and that is not stored, needs no judgement.
 
+A `when:` that uses `has_relation` or `count_relations` counts, on each face
+row, the identity-scoped edges plus that face's content-scoped edges. So a
+content-scoped edge on the draft alone lets the draft pass and the published
+face deny, and the identity-scoped link is refused. A bound such as
+`count_relations(entity, 'x') < 3` on a content-scoped relation caps each
+face, not the entity: every face may hold up to that many such edges.
+
 A relation write that names an entity the caller cannot read, or a face of it
 the caller cannot read, is refused as if the entity did not exist: `422
 target_not_found`. This holds for both ends of the edge.
@@ -2084,13 +2091,27 @@ same bit and earns the same warning.
 A list page or search answers each traversal once for all its rows, not once
 per row.
 
+A grant's `when:` answers a row on a named face with its id's answer, as a
+trigger's and a transition's `when:` do. A traversal follows
+identity-scoped relations only, and those edges belong to the whole entity,
+so every face of it gets the same verdict. The properties the condition
+compares on the related entities are read at every face of those entities,
+including faces the principal cannot read. This is the same one-bit
+disclosure described above.
+
 The grant does not apply, rather than guessing, when the traversal cannot be
 answered:
 
 - the store query fails;
-- the entity is on a named face, because the store walks the default face's
-  edges;
 - the entity is a historical version, such as one shown in the history view.
+
+**Upgrading.** Before this change, a grant whose `when:` used `related(...)`
+never applied to a row on a named face. It now applies as written. Review
+such grants on faced types, in particular `not related(...)`, which now
+passes on faces where the relation is absent. A relation whose scope changed
+from `content` to `identity` keeps the edges that were filed on a face, and
+`related(...)` does not see those edges. Re-create them as identity edges
+before relying on a `not related(...)` grant over that relation.
 
 A relation or property the path names that does not exist is a startup error.
 See [Where `related(...)` works](schema.md#where-related-works) for the
@@ -2969,15 +2990,15 @@ DENIED at write time flip OPEN and leak a field that was hidden when the version
 was written.
 
 So historical redaction does **not** trust the live store for subject-world
-state. Two things are neutered when serializing a snapshot: `has_relation` /
-`count_relations` resolve as *no edges*, and the effective role set is reduced to
-**globals-only** — local roles conferred by live `role_relations` edges and
-ancestor roles inherited via `inherit_roles_through` are dropped, because they
-too come from the live graph and would otherwise let a role conferred *after*
-capture reveal a field. To keep that reduction from silently defaulting to
-all-visible, a type that any role gates with `visible:` gets a **type-level
-closed-world** in history: every field not affirmatively granted visible by a
-globally-held role is hidden.
+state. Two things change when serializing a snapshot. A grant whose condition
+uses `has_relation`, `count_relations` or `related` is denied, also under `not`.
+And the effective role set is reduced to **globals-only** — local roles
+conferred by live `role_relations` edges and ancestor roles inherited via
+`inherit_roles_through` are dropped, because they too come from the live graph
+and would otherwise let a role conferred *after* capture reveal a field. To keep
+that reduction from silently defaulting to all-visible, a type that any role
+gates with `visible:` gets a **type-level closed-world** in history: every field
+not affirmatively granted visible by a globally-held role is hidden.
 
 A global role **without** a `visible:` block for the type is such an
 affirmative grant, of every field, when it reads the snapshot's type and face.
