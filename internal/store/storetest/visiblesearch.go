@@ -221,6 +221,20 @@ func RunVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
 	})
 
+	t.Run("MalformedBranchPropsAreInvalid", func(t *testing.T) {
+		s, _, vs := vsf(t)
+		seedVisibleSearchWorld(t, s)
+		scope := map[string]search.TypeScope{"ticket": {Query: &store.GraphQuery{
+			EntityType: "ticket",
+			Any:        []store.GraphBranch{{Props: []store.PropPredicate{{Property: "title", Op: store.PropEqualOrEmpty}}}},
+		}}}
+		var streamErr error
+		for _, err := range vs.SearchVisible(ctx(), search.Query{Text: "alpha", World: store.TrivialScope()}, scope) {
+			streamErr = errors.Join(streamErr, err)
+		}
+		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
+	})
+
 	t.Run("WildcardQueryIsInvalid", func(t *testing.T) {
 		s, _, vs := vsf(t)
 		seedVisibleSearchWorld(t, s)

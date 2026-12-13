@@ -32,7 +32,7 @@ func (s *Store) GraphQuery(ctx context.Context, q store.GraphQuery) iter.Seq2[*e
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectRows)
 	if !ok || orderIsInexact(ctx, s.q(), q) {
-		return graphquerynaive.Run(ctx, s, q)
+		return graphquerynaive.Run(ctx, naiveReader{s}, q)
 	}
 	return yieldAll(func() ([]*entity.Entity, error) {
 		return collectRows(ctx, s.q(), sqlText, args, scanEntity)
@@ -73,7 +73,7 @@ func (s *Store) GraphQueryHeaders(ctx context.Context, q store.GraphQuery) iter.
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectHeaders)
 	if !ok || orderIsInexact(ctx, s.q(), q) {
-		return headersOf(graphquerynaive.Run(ctx, s, q))
+		return headersOf(graphquerynaive.Run(ctx, naiveReader{s}, q))
 	}
 	return yieldAll(func() ([]store.EntityHeader, error) {
 		return collectRows(ctx, s.q(), sqlText, args, scanEntityHeader)
@@ -88,7 +88,7 @@ func (s *Store) CountMatched(ctx context.Context, q store.GraphQuery) (int, erro
 	}
 	sqlText, args, ok := buildGraphQuerySQL(q, graphSelectCount)
 	if !ok {
-		matched, _, err := graphquerynaive.Count(ctx, s, q)
+		matched, _, err := graphquerynaive.Count(ctx, naiveReader{s}, q)
 		return matched, err
 	}
 	var matched int
@@ -103,7 +103,7 @@ func (s *Store) GraphCount(ctx context.Context, q store.GraphQuery) (matched, to
 		if shapeErr := graphquerynaive.CheckEndpointShape(q); shapeErr != nil {
 			return 0, 0, shapeErr
 		}
-		return graphquerynaive.Count(ctx, s, q)
+		return graphquerynaive.Count(ctx, naiveReader{s}, q)
 	}
 	if matched, err = s.CountMatched(ctx, q); err != nil {
 		return 0, 0, err
@@ -130,7 +130,7 @@ func (s *Store) MatchingFaces(
 	}
 	sqlText, args, ok := buildMatchingFacesSQL(q, ids)
 	if !ok {
-		return graphquerynaive.MatchingFaces(ctx, s, q, ids)
+		return graphquerynaive.MatchingFaces(ctx, naiveReader{s}, q, ids)
 	}
 	type row struct {
 		id   string
@@ -188,7 +188,7 @@ func matchingFacesChunk(ctx context.Context, s *Store, probes []store.FaceProbe)
 	}
 	sqlText, args, naive := buildMatchingFacesBatchSQL(probes)
 	for _, i := range naive {
-		m, err := graphquerynaive.MatchingFaces(ctx, s, probes[i].Query, probes[i].IDs)
+		m, err := graphquerynaive.MatchingFaces(ctx, naiveReader{s}, probes[i].Query, probes[i].IDs)
 		if err != nil {
 			return nil, err
 		}

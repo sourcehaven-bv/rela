@@ -270,7 +270,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 	})
 
 	t.Run("ACLGateJudgesTheRowToday", func(t *testing.T) {
-		// The gate reads no value of the candidate row, only today's edges
+		// A relation branch reads no value of the candidate row, only today's edges
 		// and endpoint rows by its id, so a row that still exists passes
 		// or fails as it does today (DEC-TDEF3GD). An entity deleted since
 		// has no edges today: it is present at the instant but no role
@@ -550,11 +550,12 @@ func idsAt(t *testing.T, s store.Store, at time.Time) []string {
 // testBranchPropsJudgeTheRowToday pins that a role that reads only the rows
 // with a property value does not read the past of a row that has another value
 // now (TKT-FUW942A). FEAT-1 was open and is secret now, FEAT-2 the reverse,
-// FEAT-3 was open and is deleted.
+// FEAT-3 was open and is deleted. FEAT-4 was secret and is deleted; another
+// entity that is open took its id, which must not open the old one.
 func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
 	t.Helper()
 	s := f(t)
-	for id, title := range map[string]string{"FEAT-1": "open", "FEAT-2": "secret", "FEAT-3": "open"} {
+	for id, title := range map[string]string{"FEAT-1": "open", "FEAT-2": "secret", "FEAT-3": "open", "FEAT-4": "secret"} {
 		createEntity(t, s, id, "", title)
 	}
 	sweepNow(t, s)
@@ -563,6 +564,8 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	updateTitle(t, s, "FEAT-1", "secret")
 	updateTitle(t, s, "FEAT-2", "open")
 	deleteWithVersion(t, s, "FEAT-3")
+	deleteWithVersion(t, s, "FEAT-4")
+	createEntity(t, s, "FEAT-4", "", "open")
 	sweepNow(t, s)
 
 	c := atCtx(t, s, at)
@@ -571,13 +574,13 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
 		}}}}
 	var naive []string
-	for e, err := range graphquerynaive.Run(c, s, q) {
+	for e, err := range graphquerynaive.Run(c, deletedSince{Store: s, ids: []string{"FEAT-3", "FEAT-4"}}, q) {
 		require.NoError(t, err)
 		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
 		naive = append(naive, e.ID)
 	}
 	require.Equal(t, []string{"FEAT-2"}, naive)
-	faces, err := s.MatchingFaces(c, q, []string{"FEAT-1", "FEAT-2", "FEAT-3"})
+	faces, err := s.MatchingFaces(c, q, []string{"FEAT-1", "FEAT-2", "FEAT-3", "FEAT-4"})
 	require.NoError(t, err)
 	require.Equal(t, map[string][]entity.Face{"FEAT-2": {""}}, faces)
 	var listed []string
@@ -591,4 +594,17 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	faces, err = s.MatchingFaces(c, q, []string{"FEAT-3"})
 	require.NoError(t, err)
 	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
+}
+
+// deletedSince is a store whose rows with ids were deleted after the instant
+// a test reads at. It answers what a SQL backend reads from its versions.
+type deletedSince struct {
+	store.Store
+	ids []string
+}
+
+var _ graphquerynaive.InstantReader = deletedSince{}
+
+func (d deletedSince) DeletedSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
+	return slices.Contains(d.ids, ref.ID), nil
 }

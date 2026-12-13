@@ -61,15 +61,24 @@ var liveRowProperties = regexp.MustCompile(regexp.QuoteMeta(liveRowMarker) + `(\
 // LiveRow renders alias, a row of `entities`, so that its properties column
 // reads the live row under a read instant. Without an instant it is the
 // column as written, so an index on it still serves. Only `.properties` may
-// be read through it. The column is NULL when the row no longer exists.
+// be read through it. The column is NULL when the row no longer exists, or
+// when it was deleted after the instant: a row with the same id today is then
+// another entity, whose values say nothing about the one at the instant.
 func LiveRow(alias string) string { return liveRowMarker + alias }
+
+// liveRowQuery reads the live properties of the candidate row aliased ${1}.
+const liveRowQuery = `(SELECT live_row.properties FROM {S}.entities live_row` +
+	` WHERE live_row.id = ${1}.id AND live_row.face = ${1}.face AND live_row.type = ${1}.type` +
+	` AND NOT EXISTS (SELECT 1 FROM {S}.entity_versions gone WHERE gone.entity_id = ${1}.id` +
+	` AND gone.face = ${1}.face AND gone.op IN ('delete', 'purge')` +
+	` AND COALESCE(gone.content_at, gone.created_at) > {T}))`
 
 // ResolveLive qualifies every [LiveTable] name in sql with qualifier (an
 // already quoted schema name), so it bypasses the snapshot CTEs, and reads
-// every [LiveRow] property from the qualified live table.
-func ResolveLive(sql, qualifier string) string {
-	sql = liveRowProperties.ReplaceAllString(sql, "(SELECT live_row.properties FROM "+
-		strings.ReplaceAll(qualifier, "$", "$$")+".entities live_row"+
-		" WHERE live_row.id = ${1}.id AND live_row.face = ${1}.face AND live_row.type = ${1}.type)")
+// every [LiveRow] property from the qualified live table. at is the instant
+// as a SQL literal.
+func ResolveLive(sql, qualifier, at string) string {
+	r := strings.NewReplacer("{S}", strings.ReplaceAll(qualifier, "$", "$$"), "{T}", at)
+	sql = liveRowProperties.ReplaceAllString(sql, r.Replace(liveRowQuery))
 	return strings.ReplaceAll(sql, liveMarker, qualifier+".")
 }

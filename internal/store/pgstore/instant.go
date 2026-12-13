@@ -136,7 +136,7 @@ func (d *instantDB) rewrite(ctx context.Context, sql string) (string, error) {
 		return "", err
 	}
 	quoted := pgx.Identifier{schema}.Sanitize()
-	return storeutil.PrefixCTEs(storeutil.ResolveLive(sql, quoted), snapshotCTEs(quoted, at)), nil
+	return storeutil.PrefixCTEs(storeutil.ResolveLive(sql, quoted, instantLiteral(at)), snapshotCTEs(quoted, at)), nil
 }
 
 // currentSchema returns the store's schema, resolving it on first use.

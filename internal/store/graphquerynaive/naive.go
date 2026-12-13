@@ -480,11 +480,28 @@ func branchRowHolds(ctx context.Context, r Reader, e *entity.Entity, br store.Gr
 	return matchesProps(today, br.Props)
 }
 
+// InstantReader is a [Reader] that answers reads at an instant. Its version
+// history tells a row that still exists from a later one that reuses its id.
+type InstantReader interface {
+	Reader
+	// DeletedSinceInstant reports whether the row ref was deleted after the
+	// read instant on ctx.
+	DeletedSinceInstant(ctx context.Context, ref entity.Ref) (bool, error)
+}
+
 // rowToday returns the live row of e's id, type and face, and whether it
-// still exists. Without a read instant that is e itself.
+// still exists. Without a read instant that is e itself. A reader that is no
+// [InstantReader] cannot tell a reused id apart, so it reports no row.
 func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Entity, exists bool, err error) {
 	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
 		return e, true, nil
+	}
+	ir, ok := r.(InstantReader)
+	if !ok {
+		return nil, false, nil
+	}
+	if gone, err := ir.DeletedSinceInstant(ctx, e.Ref()); err != nil || gone {
+		return nil, false, err
 	}
 	for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
 		Type: e.Type, IDs: []string{e.ID}, Faces: store.AtFaces(e.Face),
