@@ -169,6 +169,25 @@ wiring boundary is explicit.
   computation the caller explicitly requested (fine)? Don't cite this rule to
   block the latter.
 
+## Planning a changeset op
+
+`Changesets.Plan` (`changeset_plan.go`) checks a proposed write as its proposer
+and writes nothing. It runs on a copy of the manager whose store refuses
+writes, and it asks `acl.DecideProposal` instead of `AuthorizeWrite`. Only that
+copy may ask it (`TestProposalDecisionCallers`).
+
+- The caller records a refusal as `denied-write` and limits the rate of calls.
+  `Plan` does neither.
+- A new check in an ordinary write belongs in `Plan` too, unless it is in the
+  next list.
+- Only the apply checks these, because they depend on several ops, or on what
+  an automation does: relation rules, bounds, scopes and ownership;
+  `enforce: write` rules; channel delete guards; a delete that takes along an
+  entity a later op names. A condition that reads stored relations does not
+  see the earlier ops, and neither does the check on stored unique values.
+- Only ids that rela generated are reserved. A proposer must not be able to
+  move the numbering of live creates by choosing an id.
+
 See `docs/server-security.md` (schema reference), `.ignored/acl-design.md` (design
 rationale, four-layer model: users → groups → roles → local roles), and
 `docs/audit-log.md` (the `denied-write` audit op).

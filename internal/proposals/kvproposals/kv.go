@@ -258,7 +258,7 @@ func (s *Store) HighestReserved(ctx context.Context, prefix string, now time.Tim
 	top := 0
 	err := s.read(ctx, now, func(live []proposals.Changeset) error {
 		for _, id := range reserved(live) {
-			if n, ok := entity.SequentialNumber(id, prefix); ok {
+			if n, ok := entity.SequentialNumber(id, prefix); ok && n <= proposals.MaxReservedNumber {
 				top = max(top, n)
 			}
 		}

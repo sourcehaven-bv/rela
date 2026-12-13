@@ -437,46 +437,57 @@ func EntityRefs(cs Changeset) map[string]bool {
 	return refs
 }
 
-// ReservedIDs returns the ids that cs holds for its proposed creates: those of
-// its undecided create ops while it is open or submitted. Nothing else may be
-// created with such an id. An expired changeset reserves nothing; the caller
-// leaves it out.
+// MaxReservedNumber is the highest number [Store.HighestReserved] returns: 18
+// digits, so the number after it still fits an int64 in every backend.
+const MaxReservedNumber = 999_999_999_999_999_999
+
+// ReservedIDs returns the generated ids that cs holds for its proposed
+// creates: those of its undecided create ops while it is open or submitted. An
+// expired changeset reserves nothing; the caller leaves it out.
+//
+// An id the proposer chose is not reserved. It could otherwise move the
+// numbering of live creates before any review, and block or reveal the ids of
+// other proposals. When two proposals choose one id, the apply decides.
 func ReservedIDs(cs Changeset) []string {
 	if !cs.Status.Live() {
 		return nil
 	}
-	return createdIDs(cs.Ops)
-}
-
-func createdIDs(ops []Op) []string {
 	var ids []string
-	for _, op := range ops {
-		if op.Kind == OpCreate && (op.State == OpPending || op.State == OpApplying) {
+	for _, op := range cs.Ops {
+		if op.Generated && op.Kind == OpCreate && (op.State == OpPending || op.State == OpApplying) {
 			ids = append(ids, op.Target.ID)
 		}
 	}
 	return ids
 }
 
-// CheckAppendIDs returns [ErrIDTaken] when a create of ops has an id that is
-// in reserved, or that another create of ops has. Ids are compared without
-// regard to case, as the entity store compares them.
+// CheckAppendIDs returns [ErrIDTaken] when a generated id of ops is in
+// reserved or occurs twice. Ids are compared without regard to case, as the
+// entity store compares them.
 func CheckAppendIDs(ops []Op, reserved []string) error {
 	taken := make(map[string]bool, len(reserved))
 	for _, id := range reserved {
 		taken[strings.ToLower(id)] = true
 	}
-	for _, op := range ops {
-		if op.Kind != OpCreate {
-			continue
-		}
-		id := strings.ToLower(op.Target.ID)
+	for _, id := range GeneratedIDs(ops) {
+		id = strings.ToLower(id)
 		if taken[id] {
 			return ErrIDTaken
 		}
 		taken[id] = true
 	}
 	return nil
+}
+
+// GeneratedIDs returns the generated ids of the creates in ops.
+func GeneratedIDs(ops []Op) []string {
+	var ids []string
+	for _, op := range ops {
+		if op.Generated && op.Kind == OpCreate {
+			ids = append(ids, op.Target.ID)
+		}
+	}
+	return ids
 }
 
 func opEntityIDs(op Op) []string {

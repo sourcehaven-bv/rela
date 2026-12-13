@@ -1,9 +1,9 @@
 -- pgstore schema, version 57: ids reserved by proposed creates (TKT-DIQO7D9).
 --
--- A proposed create holds its id until a reviewer decides. Id generation skips
--- those ids, so accepting the proposal later still finds its id free. The
--- column is true for the id of an undecided create op in an open or submitted
--- changeset; pgproposals rewrites it with the changeset. Whether the changeset
+-- A proposed create holds the id rela generated for it until a reviewer
+-- decides. Id generation skips those ids, so accepting the proposal later still
+-- finds its id free. The column is true for the generated id of an undecided
+-- create op in an open or submitted changeset; pgproposals rewrites it with the changeset. Whether the changeset
 -- has expired is read from changesets.expires_at.
 
 ALTER TABLE changeset_refs ADD COLUMN IF NOT EXISTS reserves BOOLEAN NOT NULL DEFAULT FALSE;

@@ -12,9 +12,10 @@
 // Create locks the single changeset_counters row first; that serializes the
 // caps. Every write first prunes expired rows with SKIP LOCKED, so it never
 // waits on a row another write holds. A write to one changeset locks that row
-// only. The entity hooks lock the rows they change in id order. No write
-// takes a changeset row and then the counter row, so no two writes wait on
-// each other in a cycle.
+// only, and an append that creates entities with generated ids then locks the
+// counter row too. So a write that holds the counter row must never wait for a
+// changeset row, or two writes wait on each other; Create does not. The entity
+// hooks lock the rows they change in id order and never take the counter row.
 //
 // The document is stored as bytes, not JSONB, so a value comes back exactly
 // as it was proposed: JSONB would reorder keys and change its size.
@@ -345,12 +346,7 @@ func (s *Store) Append(
 // row serializes it, so two appends cannot both find one id free. Create locks
 // that row too, but never waits for a changeset row while it holds it.
 func checkAppendIDs(ctx context.Context, tx pgx.Tx, ops []proposals.Op, now time.Time) error {
-	var ids []string
-	for _, op := range ops {
-		if op.Kind == proposals.OpCreate {
-			ids = append(ids, op.Target.ID)
-		}
-	}
+	ids := proposals.GeneratedIDs(ops)
 	if len(ids) == 0 {
 		return nil
 	}
@@ -371,24 +367,29 @@ func checkAppendIDs(ctx context.Context, tx pgx.Tx, ops []proposals.Op, now time
 	return proposals.CheckAppendIDs(ops, reserved)
 }
 
-// maxIDDigits keeps a number within an int64.
+// maxIDDigits is the length of [proposals.MaxReservedNumber].
 const maxIDDigits = 18
 
-// HighestReserved implements [proposals.Store.HighestReserved]. The order is
-// numeric: more digits first, then the digits themselves.
+// highestReservedSQL finds the highest reserved id of a prefix. The order is
+// numeric: more digits first, then the digits themselves. The range is that of
+// pgstore's highest-id query: "." is the byte after "-".
+const highestReservedSQL = `
+	SELECT r.entity_id
+	FROM changeset_refs r
+	JOIN changesets c ON c.id = r.changeset_id,
+	LATERAL (SELECT substr(r.entity_id, char_length($1) + 1) AS digits) d
+	WHERE r.reserves AND c.expires_at > $2
+	  AND lower(r.entity_id) >= lower($1) AND lower(r.entity_id) < lower($4)
+	  AND d.digits ~ '^[0-9]+$' AND length(ltrim(d.digits, '0')) <= $3
+	ORDER BY length(ltrim(d.digits, '0')) DESC, ltrim(d.digits, '0') COLLATE "C" DESC
+	LIMIT 1`
+
+// HighestReserved implements [proposals.Store.HighestReserved].
 func (s *Store) HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error) {
 	prefix = strings.TrimSuffix(prefix, "-") + "-"
 	var id string
-	err := s.db.QueryRow(ctx, `
-		SELECT r.entity_id
-		FROM changeset_refs r
-		JOIN changesets c ON c.id = r.changeset_id,
-		LATERAL (SELECT substr(r.entity_id, char_length($1) + 1) AS digits) d
-		WHERE r.reserves AND c.expires_at > $2
-		  AND lower(left(r.entity_id, char_length($1))) = lower($1)
-		  AND d.digits ~ '^[0-9]+$' AND length(ltrim(d.digits, '0')) <= $3
-		ORDER BY length(ltrim(d.digits, '0')) DESC, ltrim(d.digits, '0') COLLATE "C" DESC
-		LIMIT 1`, prefix, proposals.Instant(now), maxIDDigits).Scan(&id)
+	err := s.db.QueryRow(ctx, highestReservedSQL,
+		prefix, proposals.Instant(now), maxIDDigits, strings.TrimSuffix(prefix, "-")+".").Scan(&id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return 0, nil
 	}

@@ -18,16 +18,33 @@ var errPlanWrites = errors.New("entitymanager: planning a changeset op must not 
 type planStore struct{ store.Store }
 
 // planSoftDeleteStore is a planStore over a store with soft deletes, whose
-// marks the id and unique checks read. The provider can also write marks;
-// nothing that plans an op does.
+// marks the id and unique checks read.
 type planSoftDeleteStore struct {
 	planStore
-	store.SoftDeleteProvider
+
+	marks store.SoftDeleteProvider
+}
+
+// SoftDelete implements [store.SoftDeleteProvider] for reading marks only.
+func (s planSoftDeleteStore) SoftDelete() store.SoftDeleter { return planMarks{s.marks.SoftDelete()} }
+
+type planMarks struct{ store.SoftDeleter }
+
+func (planMarks) MarkDeleted(context.Context, string, string) (*store.DeleteResult, error) {
+	return nil, errPlanWrites
+}
+
+func (planMarks) Unmark(context.Context, string) (*store.DeleteResult, error) {
+	return nil, errPlanWrites
+}
+
+func (planMarks) PurgeMarked(context.Context, string) (*store.DeleteResult, error) {
+	return nil, errPlanWrites
 }
 
 func newPlanStore(st store.Store) store.Store {
 	if sd, ok := st.(store.SoftDeleteProvider); ok {
-		return planSoftDeleteStore{planStore: planStore{st}, SoftDeleteProvider: sd}
+		return planSoftDeleteStore{planStore: planStore{st}, marks: sd}
 	}
 	return planStore{st}
 }

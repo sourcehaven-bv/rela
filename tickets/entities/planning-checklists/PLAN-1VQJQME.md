@@ -125,9 +125,7 @@ ordinary write, because the code is shared. A refusal has the same error type. A
 hidden row reads as missing.
 
 Refused at plan, with a message that says what to do: an op on a row that an
-earlier op deletes; a delete of a planned create; a second op on one relation; a
-reference to a planned create that a rule must read from the store
-(`role_relations`, conditions with `related`).
+earlier op deletes; a delete of a planned create; a second op on one relation.
 
 Warnings whose path names a property the caller may not see are dropped.
 
@@ -140,8 +138,8 @@ that, one live create takes the id of the oldest open proposal, and that
 proposal can never be accepted. The price is a gap in the numbers when a
 proposal is rejected.
 
-- `proposals.Store` gets `HighestReserved`: creates of open and submitted changesets only. Withdrawn, stale and decided changesets reserve nothing.
-- `Append` refuses a create whose id another open or submitted changeset creates (`ErrIDTaken`). The writer plans again.
+- `proposals.Store` gets `HighestReserved`: generated ids of creates in open and submitted changesets only. Withdrawn, stale and decided changesets reserve nothing.
+- `Append` refuses a create whose generated id another open or submitted changeset holds (`ErrIDTaken`). An id the proposer chose is not reserved. The writer plans again.
 - A random short id needs no reservation; `Append` catches the rare clash.
 - `NewChangesets` refuses a manager without `ReservedIDs`.
 
@@ -244,3 +242,15 @@ holds the user documentation.
 
 Two reviews of the first version, on 2026-12-13. The findings are linked to the
 ticket. Those about applying ops are requirements of TKT-A00VEE0.
+
+## Changes after code review
+
+- Only generated ids are reserved. A chosen id could move the numbering of live
+  creates before any review.
+- Plan also refuses: a unique value that an earlier op uses, a field the op kind
+  does not use, and an id with a face in it.
+- For relate and unrelate, the edge gate runs after the manager's own checks.
+- A create returns all its warnings: there is no stored row to reveal.
+- A rule that must read a planned create from the store is not refused at plan.
+  The apply judges it.
+- `enforce: write` rules and channel delete guards run at apply.

@@ -29,23 +29,30 @@ type opPlan struct {
 	m     *Manager
 	edges RowRefEdgeGate
 	sib   siblings
+	// self is the planned create that the checks run for again, when a later
+	// op builds on it. Zero for a new create.
+	self entity.Ref
 }
 
 // Plan checks op as a write by the principal on ctx and returns it ready to
 // store. earlier are the open ops of the same changeset in order, as Plan
 // returned them. A refusal has the error type the ordinary write gives.
 //
-// Plan writes nothing, records no audit row, and runs no hook or automation.
-// It leaves to the apply what several ops decide together: relation rules,
-// bounds, scopes and ownership. It leaves `enforce: write` rules there too,
-// because an automation may still satisfy them. A condition that reads stored
-// relations does not see earlier ops.
+// Plan writes nothing and runs no hook or automation. It records no audit row
+// either: the caller records a refusal as a denied write and limits how often
+// a proposer may ask, as a refusal tells them what an ordinary write would.
+//
+// See the entitymanager AGENTS.md, "Planning a changeset op", for the checks
+// that only the apply makes.
 func (c *Changesets) Plan(ctx context.Context, earlier []ChangeOp, op ChangeOp) (PlannedOp, error) {
 	sib := newSiblings(earlier)
 	m := planningHandle(c.m)
 	m.deps.ReservedIDs = withSiblings{ReservedIDs: c.m.deps.ReservedIDs, sib: sib}
 	p := &opPlan{m: m, edges: c.edges, sib: sib}
 	ctx = WithRowRefEdgeGate(ctx, c.edges)
+	if err := op.checkShape(); err != nil {
+		return PlannedOp{}, err
+	}
 	switch op.Kind {
 	case ChangeCreate:
 		return p.create(ctx, op)
@@ -62,9 +69,7 @@ func (c *Changesets) Plan(ctx context.Context, earlier []ChangeOp, op ChangeOp) 
 }
 
 func (p *opPlan) create(ctx context.Context, op ChangeOp) (PlannedOp, error) {
-	if op.Ref.ID != "" && p.sib.creates[op.Ref.ID].Kind != "" {
-		return PlannedOp{}, fmt.Errorf("%w: %s", ErrEntityAlreadyExists, op.Ref.ID)
-	}
+	op.Generated = op.Ref.ID == ""
 	e, warnings, err := p.candidate(ctx, op, "")
 	if err != nil {
 		return PlannedOp{}, err
@@ -100,37 +105,71 @@ func (p *opPlan) candidate(
 	if err := p.m.deps.Transitions.EnforceCreate(ctx, e); err != nil {
 		return nil, nil, err
 	}
-	if err := p.requireFree(ctx, e.Ref()); err != nil {
+	if err := p.requireFree(ctx, e); err != nil {
 		return nil, nil, err
 	}
 	if err := checkUniqueProperties(ctx, p.m.deps.Meta, p.m.deps.Store, e, ""); err != nil {
 		return nil, nil, err
 	}
-	return e, warnings, nil
+	return e, warnings, p.checkPlannedUnique(e)
 }
 
-// requireFree refuses a row that exists, and an id another entity holds in
-// other case, as the store refuses both on a create.
-func (p *opPlan) requireFree(ctx context.Context, ref entity.Ref) error {
-	headers, err := store.FamilyHeaders(ctx, p.m.deps.Store, ref.ID)
-	if err != nil {
-		return err
+// checkPlannedUnique refuses a unique value that an earlier op gives another
+// entity: the two could never both be accepted.
+func (p *opPlan) checkPlannedUnique(e *entity.Entity) error {
+	wants := uniqueValues(p.m.deps.Meta, e)
+	if len(wants) == 0 {
+		return nil
 	}
-	taken := slices.ContainsFunc(headers, func(h store.EntityHeader) bool { return h.Face == ref.Face })
-	if len(headers) == 0 {
-		if taken, err = p.m.deps.Store.IDTakenFolded(ctx, ref.ID, ""); err != nil {
-			return err
+	for _, other := range p.sib.rows() {
+		if other.ID == e.ID || other.Type != e.Type || other.Face != e.Face {
+			continue
 		}
-	}
-	if taken {
-		return fmt.Errorf("%w: %s", ErrEntityAlreadyExists, entity.FormatStateRef(ref.ID, ref.Face))
+		for _, have := range uniqueValues(p.m.deps.Meta, other) {
+			if slices.Contains(wants, have) {
+				return refusePlan("an earlier change in this proposal already uses this value of %s", have.name)
+			}
+		}
 	}
 	return nil
 }
 
+// requireFree refuses a row that exists or that an earlier op creates, and an
+// id that another entity holds: in other case, or with another type. The store
+// refuses the same on a create.
+func (p *opPlan) requireFree(ctx context.Context, e *entity.Entity) error {
+	headers, err := store.FamilyHeaders(ctx, p.m.deps.Store, e.ID)
+	if err != nil {
+		return err
+	}
+	taken := slices.ContainsFunc(headers, func(h store.EntityHeader) bool {
+		return h.Face == e.Face || h.Type != e.Type
+	})
+	if len(headers) == 0 {
+		if taken, err = p.m.deps.Store.IDTakenFolded(ctx, e.ID, ""); err != nil {
+			return err
+		}
+	}
+	if taken || p.plannedElsewhere(e) {
+		return fmt.Errorf("%w: %s", ErrEntityAlreadyExists, entity.FormatStateRef(e.ID, e.Face))
+	}
+	return nil
+}
+
+// plannedElsewhere reports whether an earlier create clashes with e. The
+// create that e itself stands for, when a patch builds on it, does not.
+func (p *opPlan) plannedElsewhere(e *entity.Entity) bool {
+	return slices.ContainsFunc(p.sib.creates, func(op ChangeOp) bool {
+		if op.Ref == p.self || !strings.EqualFold(op.Ref.ID, e.ID) {
+			return false
+		}
+		return op.Ref.ID != e.ID || op.Type != e.Type || op.Ref.Face == e.Face
+	})
+}
+
 func (p *opPlan) patch(ctx context.Context, op ChangeOp) (PlannedOp, error) {
-	if created, ok := p.sib.creates[op.Ref.ID]; ok {
-		return p.patchCreated(ctx, created, op)
+	if i := slices.IndexFunc(p.sib.creates, func(c ChangeOp) bool { return c.Ref == op.Ref }); i >= 0 {
+		return p.patchCreated(ctx, p.sib.creates[i], op)
 	}
 	if p.sib.gone(op.Ref.ID, op.Ref.Face) {
 		return PlannedOp{}, errDeletedEarlier(op.Ref.ID)
@@ -168,19 +207,16 @@ func (p *opPlan) patch(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 // patchCreated plans a patch of an entity that the earlier op created
 // creates. Both are accepted as one create, so the result is judged as one.
 func (p *opPlan) patchCreated(ctx context.Context, created, op ChangeOp) (PlannedOp, error) {
-	if !op.Ref.Face.IsImplicit() && op.Ref.Face != created.Ref.Face {
-		return PlannedOp{}, newEntityNotFound(entity.FormatStateRef(op.Ref.ID, op.Ref.Face))
-	}
-	op.Ref, op.Type = created.Ref, created.Type
+	op.Type = created.Type
 	earlier := slices.Concat([]ChangeOp{created}, p.sib.patches[created.Ref])
-	before, _, err := p.candidate(ctx, asCreate(created, earlier), created.Ref.ID)
+	before, _, err := p.again(ctx, created, earlier)
 	if err != nil {
 		return PlannedOp{}, err
 	}
 	if op, err = p.resolveRows(ctx, before, op); err != nil {
 		return PlannedOp{}, err
 	}
-	after, warnings, err := p.candidate(ctx, asCreate(created, append(earlier, op)), created.Ref.ID)
+	after, warnings, err := p.again(ctx, created, append(earlier, op))
 	if err != nil {
 		return PlannedOp{}, err
 	}
@@ -194,11 +230,16 @@ func (p *opPlan) patchCreated(ctx context.Context, created, op ChangeOp) (Planne
 	return planned, nil
 }
 
-// asCreate folds ops, a create and patches of its entity, into one create.
-func asCreate(created ChangeOp, ops []ChangeOp) ChangeOp {
+// again runs the checks of an earlier create once more, with ops, the create
+// itself and patches of its entity, folded into it.
+func (p *opPlan) again(
+	ctx context.Context, created ChangeOp, ops []ChangeOp,
+) (*entity.Entity, []entity.Warning, error) {
 	folded := foldPatches(ops...)
 	created.Values, created.Content = folded.Properties, folded.Content
-	return created
+	rerun := *p
+	rerun.self = created.Ref
+	return rerun.candidate(ctx, created, created.Ref.ID)
 }
 
 // resolveRows turns the row ops of op into the value they give on before.
@@ -206,7 +247,7 @@ func (p *opPlan) resolveRows(ctx context.Context, before *entity.Entity, op Chan
 	if len(op.Rows) == 0 {
 		return op, nil
 	}
-	patch := entity.Patch{Properties: maps.Clone(op.Values), Rows: op.Rows}
+	patch := entity.Patch{Properties: maps.Clone(op.Values), Rows: op.Rows, MetaUnset: op.Unset}
 	resolved, err := gatedRowOps(ctx, p.m, before, patch, false)
 	if err != nil {
 		return op, err
@@ -256,6 +297,9 @@ func (p *opPlan) judgeUpdate(
 	if err := checkUniqueProperties(ctx, deps.Meta, deps.Store, updated, updated.ID); err != nil {
 		return nil, err
 	}
+	if err := p.checkPlannedUnique(updated); err != nil {
+		return nil, err
+	}
 	named := slices.DeleteFunc(found, func(e *metamodel.ValidationError) bool {
 		return !slices.Contains(names, e.Property)
 	})
@@ -300,10 +344,12 @@ func (p *opPlan) familyDelete(ctx context.Context, id string) (rows []*entity.En
 	if len(rows) == 0 {
 		return nil, false, fmt.Errorf("%w: %s", ErrEntityNotFound, id)
 	}
-	if err = requireReadableRow(ctx, faceGateOf(p.m), id, rows); err != nil {
+	err = requireReadableRow(ctx, faceGateOf(p.m), id, rows)
+	if err != nil {
 		return nil, false, err
 	}
-	if err = p.m.authorizeFamily(ctx, acl.OpDelete, id, rows, familyAuthorization{}); err != nil {
+	err = p.m.authorizeFamily(ctx, acl.OpDelete, id, rows, familyAuthorization{})
+	if err != nil {
 		return nil, false, err
 	}
 	incoming, err := collectIncidentRelations(ctx, st, id, store.DirectionIncoming)
@@ -332,12 +378,14 @@ func (p *opPlan) faceDelete(
 		return nil, false, err
 	}
 	rows = []*entity.Entity{row}
-	if err = requireReadableRow(ctx, gate, id, rows); err != nil {
+	err = requireReadableRow(ctx, gate, id, rows)
+	if err != nil {
 		return nil, false, err
 	}
-	if err = p.m.authorizeAndAudit(ctx, acl.WriteRequest{
+	err = p.m.authorizeAndAudit(ctx, acl.WriteRequest{
 		Op: acl.OpDelete, Subject: acl.NewEntitySubject(row.Type, id, face),
-	}); err != nil {
+	})
+	if err != nil {
 		return nil, false, err
 	}
 	readable, err := readableSiblingFaces(ctx, gate, st, id, face)
@@ -370,32 +418,25 @@ func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if err := p.requireOpenEdge(key); err != nil {
 		return PlannedOp{}, err
 	}
-	var needs []int
-	from, fromCreated := p.sib.creates[key.From]
-	source, srcErr := createdFamily(from), error(nil)
-	if fromCreated {
-		needs = append(needs, from.Seq)
-	} else {
-		source, srcErr = lookupSource(ctx, p.m, key.From, key.FromFace)
-	}
-	var target *entityFamily
-	if to, ok := p.sib.creates[key.To]; ok {
-		fam := createdFamily(to)
-		target, needs = &fam, append(needs, to.Seq)
-	}
-	opts := entity.RelationOptions{Properties: op.Values, Content: op.Content}
-	if _, err := prepareRelationFrom(ctx, p.m, key, opts, source, srcErr, target); err != nil {
-		return PlannedOp{}, err
-	}
-	rows, err := p.sourceRows(ctx, key, source)
+	source, created, srcErr := p.relationSource(ctx, key)
+	target, head, err := p.plannedTarget(ctx, key.To)
 	if err != nil {
 		return PlannedOp{}, err
 	}
-	if err := requireEdge(ctx, p.edges.RelationCreatable, rows, key.Type, "create"); err != nil {
+	opts := entity.RelationOptions{Properties: op.Values, Content: op.Content}
+	if _, err = prepareRelationFrom(ctx, p.m, key, opts, source, srcErr, target); err != nil {
 		return PlannedOp{}, err
 	}
-	if fromCreated {
-		err = p.checkCreatedMeta(ctx, rows[0], key.Type, op.Values)
+	rows, err := p.sourceRows(ctx, key, source, created)
+	if err != nil {
+		return PlannedOp{}, err
+	}
+	err = requireEdge(ctx, p.edges.RelationCreatable, rows, key.Type, "create")
+	if err != nil {
+		return PlannedOp{}, err
+	}
+	if len(created) > 0 {
+		err = p.checkCreatedMeta(ctx, rows, key.Type, op.Values)
 	} else {
 		err = checkRelationMetaWrite(ctx, p.m, key, op.Values, nil)
 	}
@@ -407,6 +448,10 @@ func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 			entity.FormatStateRef(key.From, key.FromFace), key.Type, key.To)
 	} else if !errors.Is(err, store.ErrNotFound) {
 		return PlannedOp{}, err
+	}
+	var needs []int
+	for _, need := range slices.Concat(created, head) {
+		needs = append(needs, need.Seq)
 	}
 	slices.Sort(needs)
 	return PlannedOp{Op: op, Needs: slices.Compact(needs)}, nil
@@ -434,7 +479,7 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if err != nil {
 		return PlannedOp{}, fmt.Errorf("delete relation: %w", err)
 	}
-	rows, err := p.sourceRows(ctx, key, source)
+	rows, err := p.sourceRows(ctx, key, source, nil)
 	if err != nil {
 		return PlannedOp{}, err
 	}
@@ -462,21 +507,63 @@ func errDeletedEarlier(id string) error {
 	return refusePlan("an earlier change in this proposal deletes %s; withdraw that first", id)
 }
 
-// createdFamily is the family the create op will write.
-func createdFamily(op ChangeOp) entityFamily {
-	return entityFamily{id: op.Ref.ID, typ: op.Type, faces: []entity.Face{op.Ref.Face}}
+// relationSource looks up the source of a relation: a stored entity the
+// caller can see, or else the one the earlier creates in created make.
+func (p *opPlan) relationSource(
+	ctx context.Context, key entity.RelationKey,
+) (source entityFamily, created []ChangeOp, err error) {
+	created = p.sib.created(key.From, key.FromFace)
+	if len(created) > 0 && !key.FromFace.IsImplicit() {
+		return createdFamily(created), created, nil
+	}
+	source, err = lookupSource(ctx, p.m, key.From, key.FromFace)
+	if len(created) > 0 && errors.Is(err, store.ErrNotFound) {
+		return createdFamily(created), created, nil
+	}
+	return source, nil, err
 }
 
-// sourceRows returns the rows of source that the relation gates judge: the
-// face the tail of key names, every face without one, or the entity an earlier
-// op creates. It is never empty without an error.
+// plannedTarget returns the target of a relation when only earlier creates
+// make it. The family is nil for any other target, which
+// [prepareRelationFrom] then looks up itself.
+func (p *opPlan) plannedTarget(ctx context.Context, to string) (*entityFamily, []ChangeOp, error) {
+	created := p.sib.created(to, entity.ImplicitFace)
+	if len(created) == 0 {
+		return nil, nil, nil
+	}
+	_, err := requireVisibleTarget(ctx, p.m, to)
+	if !errors.Is(err, store.ErrNotFound) {
+		return nil, nil, err
+	}
+	family := createdFamily(created)
+	return &family, created[:1], nil
+}
+
+// createdFamily is the family that creates, which is not empty, will write.
+func createdFamily(creates []ChangeOp) entityFamily {
+	out := entityFamily{id: creates[0].Ref.ID, typ: creates[0].Type}
+	for _, op := range creates {
+		out.faces = append(out.faces, op.Ref.Face)
+	}
+	return out
+}
+
+// sourceRows returns the rows of a relation's source that its gates judge:
+// those the creates in created make, or else the stored face the tail of key
+// names, or every stored face without one. It is never empty without an error.
 func (p *opPlan) sourceRows(
-	ctx context.Context, key entity.RelationKey, source entityFamily,
+	ctx context.Context, key entity.RelationKey, source entityFamily, created []ChangeOp,
 ) ([]*entity.Entity, error) {
-	if created, ok := p.sib.creates[key.From]; ok {
-		row, _, err := p.candidate(ctx,
-			asCreate(created, slices.Concat([]ChangeOp{created}, p.sib.patches[created.Ref])), created.Ref.ID)
-		return []*entity.Entity{row}, err
+	if len(created) > 0 {
+		rows := make([]*entity.Entity, 0, len(created))
+		for _, op := range created {
+			row, _, err := p.again(ctx, op, slices.Concat([]ChangeOp{op}, p.sib.patches[op.Ref]))
+			if err != nil {
+				return nil, err
+			}
+			rows = append(rows, row)
+		}
+		return rows, nil
 	}
 	faces := source.faces
 	if !key.FromFace.IsImplicit() {
@@ -497,7 +584,8 @@ func (p *opPlan) sourceRows(
 }
 
 // requireEdge asks the relation gate of the transport about each row in from.
-// An ordinary relation write meets that gate before it reaches the manager.
+// The manager's own checks ran first, so a caller the gate refuses may hear
+// that an end is missing, which those checks tell an ordinary writer too.
 func requireEdge(
 	ctx context.Context, allowed func(context.Context, *entity.Entity, string) (bool, error),
 	from []*entity.Entity, relType, verb string,
@@ -518,10 +606,15 @@ func requireEdge(
 }
 
 func (p *opPlan) checkCreatedMeta(
-	ctx context.Context, row *entity.Entity, relType string, set map[string]any,
+	ctx context.Context, rows []*entity.Entity, relType string, set map[string]any,
 ) error {
 	if len(set) == 0 {
 		return nil
 	}
-	return p.m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, relType, set, nil)
+	for _, row := range rows {
+		if err := p.m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, relType, set, nil); err != nil {
+			return err
+		}
+	}
+	return nil
 }

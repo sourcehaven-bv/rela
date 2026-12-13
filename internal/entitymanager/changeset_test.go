@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -39,10 +40,23 @@ entities:
       code: {type: string, unique: true}
       secret: {type: integer}
       lane: {type: string}
+      phase: {type: phase}
+      steps:
+        type: rows
+        rows:
+          max: 5
+          fields:
+            text: {type: string}
   vault:
     label: Vault
     plural: vaults
     id_prefix: "V-"
+    id_type: manual
+    properties:
+      title: {type: string}
+  note:
+    label: Note
+    plural: notes
     id_type: manual
     properties:
       title: {type: string}
@@ -56,7 +70,19 @@ entities:
       published: {label: Published}
     properties:
       title: {type: string}
+types:
+  phase:
+    values: [draft, ready, live]
+    initial: draft
+    transitions:
+      - {from: draft, to: ready}
+      - {from: ready, to: live}
 relations:
+  links:
+    label: links
+    from: [page]
+    to: [ticket]
+    scope: content
   depends-on:
     label: depends on
     from: [ticket]
@@ -73,14 +99,19 @@ const changesetPolicy = `
 roles:
   agent:
     read: ["ticket", "page"]
-    create: ["ticket", "vault", "page@draft"]
+    create: ["ticket", "vault", "note", "page@draft"]
     update: ["ticket", "page@draft"]
     delete: ["ticket", "page@draft"]
   reader:
     read: ["*"]
+  publisher:
+    read: ["*"]
+    create: ["page@draft", "page@published"]
+    update: ["page@draft", "page@published"]
 assignments:
   alice: agent
   bob: reader
+  carol: publisher
 `
 
 type reservedIDs map[string]int
@@ -141,9 +172,11 @@ func newChangesetFixture(t *testing.T, user string, mode writemode.Mode) changes
 		fields: &recordingGate{denied: map[string]bool{}}, edges: &askedEdgeGate{denied: map[string]bool{}},
 		reserved: reservedIDs{},
 	}
+	machines, err := transitions.CompileTransitions(meta)
+	require.NoError(t, err)
 	f.mgr, err = entitymanager.New(entitymanager.Deps{
 		Store: f.st, Meta: meta, Templater: laneTemplater{}, Audit: f.aud, ACL: d,
-		Transitions: transitions.NoTransitions(), FieldGate: f.fields,
+		Transitions: machines, FieldGate: f.fields,
 		AnchorGuard: entitymanager.NopAnchorGuard{}, ReservedIDs: f.reserved,
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, mem),
 	})
@@ -153,11 +186,13 @@ func newChangesetFixture(t *testing.T, user string, mode writemode.Mode) changes
 	for _, e := range []*entity.Entity{
 		{ID: "T-1", Type: "ticket", Content: "old body", Properties: map[string]any{
 			"title": "One", "points": 3, "code": "A", "secret": "not a number", "status": "open",
+			"phase": "draft",
 		}},
 		{ID: "T-2", Type: "ticket", Properties: map[string]any{"title": "Two", "code": "B"}},
 		{ID: "V-1", Type: "vault", Properties: map[string]any{"title": "Hidden"}},
 		{ID: "P-1", Type: "page", Face: "draft", Properties: map[string]any{"title": "Draft"}},
 		{ID: "P-1", Type: "page", Face: "published", Properties: map[string]any{"title": "Live"}},
+		{ID: "P-2", Type: "page", Face: "draft", Properties: map[string]any{"title": "Second"}},
 	} {
 		require.NoError(t, mem.CreateEntity(context.Background(), e))
 	}
@@ -293,7 +328,9 @@ func TestPlan_RefusesAsTheWriteDoes(t *testing.T) {
 		{"a taken unique value", "alice", patchOp("T-1", map[string]any{"code": "B"}), invalid},
 		{"a custom id", "alice", entitymanager.ChangeOp{
 			Kind: entitymanager.ChangeCreate, Type: "ticket", Ref: row("T-77"), Values: map[string]any{"title": "x"},
-		}, func(err error) bool { return err != nil }},
+		}, func(err error) bool {
+			return strings.Contains(err.Error(), "T-77")
+		}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -448,6 +485,153 @@ func TestPlan_ManualID(t *testing.T) {
 		_, err := f.planAll(ops...)
 		require.ErrorIs(t, err, entitymanager.ErrEntityAlreadyExists, name)
 	}
+}
+
+// TestPlan_ChosenIDIsNotReserved pins that a proposer cannot move the
+// numbering of generated ids with an id of their own choice.
+func TestPlan_ChosenIDIsNotReserved(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	note := func(id string) entitymanager.ChangeOp {
+		return entitymanager.ChangeOp{Kind: entitymanager.ChangeCreate, Type: "note", Ref: row(id), Generated: true}
+	}
+	assert.False(t, f.mustPlan(t, note("T-999999")).Op.Generated, "the caller cannot claim it")
+	next := f.mustPlan(t, note("T-999999"), createTicket("a"))
+	assert.Equal(t, "T-003", next.Op.Ref.ID)
+	assert.True(t, next.Op.Generated)
+	_, err := f.planAll(note("T-003"), createTicket("a"))
+	require.ErrorIs(t, err, entitymanager.ErrEntityAlreadyExists)
+}
+
+func pageOp(kind entitymanager.ChangeKind, id, face, title string) entitymanager.ChangeOp {
+	return entitymanager.ChangeOp{
+		Kind: kind, Type: "page", Ref: entity.Ref{ID: id, Face: entity.Face(face)}, Values: map[string]any{"title": title},
+	}
+}
+
+// TestPlan_Faces pins that a planned face of an entity does not stand for its
+// other faces.
+func TestPlan_Faces(t *testing.T) {
+	t.Parallel()
+	const create, patch = entitymanager.ChangeCreate, entitymanager.ChangePatch
+	f := newChangesetFixture(t, "carol", writemode.Propose)
+
+	got := f.mustPlan(t, pageOp(create, "P-2", "published", "b"), pageOp(patch, "P-2", "draft", "c"))
+	assert.Equal(t, map[string]any{"title": "Second"}, got.Base, "the stored face is patched, not the planned one")
+	assert.Empty(t, got.Needs)
+	f.mustPlan(t, pageOp(create, "P-9", "published", "b"), pageOp(create, "P-9", "draft", "c"))
+
+	_, err := f.planAll(pageOp(create, "P-9", "draft", "b"), pageOp(create, "P-9", "draft", "c"))
+	require.ErrorIs(t, err, entitymanager.ErrEntityAlreadyExists)
+	_, err = f.planAll(pageOp(create, "P-9", "draft", "b"), pageOp(patch, "P-9", "published", "c"))
+	require.ErrorIs(t, err, entitymanager.ErrEntityNotFound)
+
+	links := func(face string) entitymanager.ChangeOp {
+		return entitymanager.ChangeOp{Kind: entitymanager.ChangeRelate, Relation: entity.RelationKey{
+			From: "P-9", FromFace: entity.Face(face), Type: "links", To: "T-1",
+		}}
+	}
+	got = f.mustPlan(t, pageOp(create, "P-9", "draft", "b"), links("draft"))
+	assert.Equal(t, []int{1}, got.Needs)
+	_, err = f.planAll(pageOp(create, "P-9", "draft", "b"), links("published"))
+	require.Error(t, err, "no op creates that face")
+}
+
+func TestPlan_UniqueAcrossOps(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	withCode := func(code string) entitymanager.ChangeOp {
+		op := createTicket("x")
+		op.Values["code"] = code
+		return op
+	}
+	f.mustPlan(t, withCode("Y"), withCode("Z"))
+	_, err := f.planAll(withCode("Z"), withCode("Z"))
+	requireRefused(t, err, "two creates")
+	_, err = f.planAll(withCode("Z"), patchOp("T-1", map[string]any{"code": "Z"}))
+	requireRefused(t, err, "a create and a patch")
+	f.mustPlan(t, withCode("Z"), patchOp("T-1", map[string]any{"code": "Z2"}), patchOp("T-1", map[string]any{"title": "x"}))
+}
+
+func TestPlan_Transitions(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	_, err := f.planAll(patchOp("T-1", map[string]any{"phase": "live"}))
+	require.ErrorIs(t, err, transitions.ErrIllegalTransition)
+	f.mustPlan(t, patchOp("T-1", map[string]any{"phase": "ready"}))
+	entry := createTicket("x")
+	entry.Values["phase"] = "live"
+	_, err = f.planAll(entry)
+	require.ErrorIs(t, err, transitions.ErrIllegalEntry)
+}
+
+func TestPlan_RowOps(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	add := func(text string) entitymanager.ChangeOp {
+		return entitymanager.ChangeOp{Kind: entitymanager.ChangePatch, Ref: row("T-1"), Rows: map[string][]entity.RowOp{
+			"steps": {{Op: entity.RowInsert, Values: map[string]any{"text": text}}},
+		}}
+	}
+	got := f.mustPlan(t, add("one"), add("two"))
+	assert.Empty(t, got.Op.Rows, "row ops are stored as the value they give")
+	rows, ok := metamodel.RowsOf(got.Op.Values["steps"])
+	require.True(t, ok)
+	assert.Len(t, rows, 2)
+	before, ok := metamodel.RowsOf(got.Base["steps"])
+	require.True(t, ok)
+	assert.Len(t, before, 1)
+
+	clash := add("three")
+	clash.Unset = []string{"steps"}
+	_, first := f.planAll(clash)
+	require.Error(t, first)
+	_, later := f.planAll(add("one"), clash)
+	require.EqualError(t, later, first.Error(), "an earlier op does not change the verdict")
+}
+
+func TestPlan_SecondBodyPatch(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	body := func(s string) entitymanager.ChangeOp {
+		return entitymanager.ChangeOp{Kind: entitymanager.ChangePatch, Ref: row("T-1"), Content: &s}
+	}
+	got := f.mustPlan(t, body("first"), body("second"))
+	require.NotNil(t, got.BaseContent)
+	assert.Equal(t, "first", *got.BaseContent)
+}
+
+func TestPlan_RefusesBadShape(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	body := "x"
+	unset := createTicket("x")
+	unset.Unset = []string{"title"}
+	withType := relateOp("T-2", "depends-on", "T-1")
+	withType.Type = "ticket"
+	variant := patchOp("T-1", map[string]any{"title": "x"})
+	variant.Variant = "v"
+	edged := patchOp("T-1", map[string]any{"title": "x"})
+	edged.Relation = edge("T-1", "depends-on", "T-2")
+	deleted := deleteOp(row("T-1"))
+	deleted.Content = &body
+	for name, op := range map[string]entitymanager.ChangeOp{
+		"create with unset": unset, "relate with type": withType, "patch with variant": variant,
+		"patch with relation": edged, "delete with body": deleted,
+		"face in id":        patchOp("P-1@draft", map[string]any{"title": "x"}),
+		"face in source id": relateOp("P-1@draft", "links", "T-1"),
+		"face in target id": relateOp("T-1", "depends-on", "P-1@draft"),
+	} {
+		_, err := f.planAll(op)
+		require.ErrorContains(t, err, "entitymanager: Plan:", name)
+	}
+}
+
+func TestPlan_TypeMismatch(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	_, err := f.planAll(entitymanager.ChangeOp{Kind: entitymanager.ChangeCreate, Type: "note", Ref: row("P-1")})
+	require.ErrorIs(t, err, entitymanager.ErrEntityAlreadyExists)
 }
 
 func TestPlan_BuildsOnPlannedCreate(t *testing.T) {

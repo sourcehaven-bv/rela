@@ -38,3 +38,10 @@ lists every write binding next to every write tool and route
 - `Plan` writes no audit record. The proposing writer records a refused proposal as `denied-write`, marked as a proposal, and limits the rate of proposals.
 - When `Append` reports that an id is taken, the writer plans the create again.
 - The base version of a delete is never sent to the client.
+
+## Requirements from the code review of TKT-DIQO7D9
+
+- After `Append`, check that the generated id is still free in the entity
+  store. If a live create took it, withdraw the op and plan again.
+- Copy `ChangeOp.Generated` to `proposals.Op.Generated`. Only such ids are
+  reserved.
