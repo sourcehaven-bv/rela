@@ -126,8 +126,8 @@ func loadFailure(rule, msg string) Result {
 var errRelationsUnread = errors.New("relations could not be read")
 
 // relationsUnread is the whole result of a rule whose read of relType failed
-// on some entity. It names no entity and drops what other entities gave. A
-// gated reader fails only where a hidden neighbor may exist, so either one
+// on some entity. It names no entity and drops what other entities gave. An
+// access check fails only where a hidden neighbor may exist, so either one
 // would show the caller which entity has such an edge.
 func relationsUnread(rule, relType string, locked []*entity.Entity) Result {
 	res := loadFailure(rule, fmt.Sprintf("relations %q: %v", relType, errRelationsUnread))
