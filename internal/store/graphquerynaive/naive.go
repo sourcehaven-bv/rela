@@ -156,7 +156,8 @@ var errNestedInheritance = errors.New(
 // endpointRelations lists the relation predicates m carries, in its chained
 // hops and in its gate.
 func endpointRelations(m *store.EndpointPredicate) []*store.RelationPredicate {
-	all := []*store.RelationPredicate{m.HasInbound, m.HasOutbound}
+	all := make([]*store.RelationPredicate, 0, 2+2*len(m.Any))
+	all = append(all, m.HasInbound, m.HasOutbound)
 	for _, br := range m.Any {
 		all = append(all, br.HasInbound, br.HasOutbound)
 	}

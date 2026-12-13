@@ -502,11 +502,11 @@ relations:
 			{HasInbound: &store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"owns"}}},
 		},
 	} {
-		t.Run(name, func(t *testing.T) { explainInboundHop(ctx, t, pool, gate) })
+		t.Run(name, func(t *testing.T) { explainInboundHop(t, pool, gate) })
 	}
 }
 
-func explainInboundHop(ctx context.Context, t *testing.T, pool *pgxpool.Pool, gate []store.GraphBranch) {
+func explainInboundHop(t *testing.T, pool *pgxpool.Pool, gate []store.GraphBranch) {
 	t.Helper()
 	q := store.GraphQuery{
 		EntityType: "feature",
@@ -536,7 +536,7 @@ func explainInboundHop(ctx context.Context, t *testing.T, pool *pgxpool.Pool, ga
 		page[i] = fmt.Sprintf("FEAT-%06d", i)
 	}
 	sqlText, args := pgstore.BuildMatchingFacesSQLForTest(q, page)
-	rows, err := pool.Query(ctx, "EXPLAIN "+sqlText, args...)
+	rows, err := pool.Query(context.Background(), "EXPLAIN "+sqlText, args...)
 	require.NoError(t, err)
 	var lines []string
 	for rows.Next() {
