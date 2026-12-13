@@ -2557,12 +2557,17 @@ A surface refuses rather than guesses when it cannot answer a traversal:
   against it.
 - A view or next-action condition fails the request.
 
-A validation rule and an ACL `when:` answer an entity on a named face like
-any other: a condition follows identity-scoped relations only, and those
-edges belong to the whole entity, so every face gets the same answer. A
-trigger's or a transition's `when:` still refuses a row on a named face. An
-ACL `when:` denies a historical version, such as one read from the history
-view.
+Every surface answers an entity on a named face like any other: a condition
+follows identity-scoped relations only, and those edges belong to the whole
+entity, so every face gets the same answer. This covers `related(...)` only.
+`has_relation` and `count_relations` count the entity's edges on every face.
+An ACL `when:` denies a historical version, such as one read from the
+history view.
+
+**Upgrading.** A trigger or transition `when:` with `related(...)` used to
+refuse a row on a named face: the trigger did not fire and the transition
+was refused. Both now answer such a row as they answer the entity. Review
+those conditions on faced types, in particular `not related(...)`.
 
 Some grants cannot be expressed in the traversal's store query. A request from
 a principal with such a grant fails with HTTP 422 and the error code

@@ -54,11 +54,15 @@ func (s *Transitions) PrimeTraversals(
 	}
 	batch, _ := lookup.(BatchGraphLookup)
 	idsByType := map[string][]string{}
+	seen := map[[2]string]bool{}
 	for _, e := range rows {
-		if e == nil || e.Face != "" || e.ID == "" || len(s.propType[e.Type]) == 0 {
+		if e == nil || e.ID == "" || len(s.propType[e.Type]) == 0 {
 			continue
 		}
-		idsByType[e.Type] = append(idsByType[e.Type], e.ID)
+		if k := [2]string{e.Type, e.ID}; !seen[k] {
+			seen[k] = true
+			idsByType[e.Type] = append(idsByType[e.Type], e.ID)
+		}
 	}
 	key := primeMemoKey{s: s}
 	memo, ok := ctx.Value(key).(*primeMemo)
@@ -136,12 +140,9 @@ func (s *Transitions) typeWhens(entityType string) (traversing []*predicate.Prog
 	return traversing, counting
 }
 
-// primed returns the page's answers for e, if the page primed it. A row on a
-// named face is never primed, so it is always answered live.
+// primed returns the page's answers for e, if the page primed it. Every face
+// of an id shares the id's answers.
 func (s *Transitions) primed(ctx context.Context, e *entity.Entity) (primedRow, bool) {
-	if e.Face != "" {
-		return primedRow{}, false
-	}
 	memo, ok := ctx.Value(primeMemoKey{s: s}).(*primeMemo)
 	if !ok {
 		return primedRow{}, false

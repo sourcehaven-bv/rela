@@ -354,9 +354,6 @@ func (e *Engine) matchesCondition(ctx context.Context, t *trigger, ent *entity.E
 		if e.traversals == nil {
 			return false, fmt.Errorf("`when` %q: related(...) has no store to answer it", src)
 		}
-		if ent.Face != "" {
-			return false, fmt.Errorf("`when` %q: related(...) cannot be answered on face %q", src, ent.Face)
-		}
 		bound, err := e.traversals.Bind(ctx, ent.Type, []string{ent.ID}, prog)
 		if err != nil {
 			return false, fmt.Errorf("`when` %q: %w", src, err)
