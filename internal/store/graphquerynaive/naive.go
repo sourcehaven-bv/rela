@@ -398,7 +398,8 @@ func skipUnreadable(q store.GraphQuery, err error) bool {
 // through to the next chain coordinate rather than vanishing), and the
 // survivors resolve through [store.ResolveWorldPrimes]. The relation half of
 // a branch is a property of the entity, not of a face, so it is evaluated
-// once per id.
+// once per id. Under a read instant it also asks whether the id is still the
+// row's, which can differ per face, so each row is evaluated.
 //
 // Ranking in the store's ListEntities cannot be used here because a branch
 // filter is per (entity, face) and must run BEFORE that ranking — the SQL
@@ -409,6 +410,7 @@ func collectBranchPrimes(
 ) ([]*entity.Entity, error) {
 	rows := map[string]*entity.Entity{}
 	var cands []store.WorldCandidate
+	_, past := store.ReadInstant(ctx)
 	branchHolds := map[string][]bool{} // per id, per branch: the relation half
 	for e, err := range r.ListEntities(ctx, store.EntityQuery{
 		Type: q.EntityType, IDs: ids, Faces: store.AllFaces(), FaceIn: q.FaceIn,
@@ -420,6 +422,7 @@ func collectBranchPrimes(
 			return nil, err
 		}
 		holds, seen := branchHolds[e.ID]
+		seen = seen && !past
 		if !seen {
 			var hErr error
 			if holds, hErr = branchRelationHolds(ctx, r, e, q); hErr != nil {

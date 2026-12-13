@@ -316,6 +316,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 	t.Run("BranchPropsJudgeTheRowToday", func(t *testing.T) { testBranchPropsJudgeTheRowToday(t, f, sweepNow) })
 
 	t.Run("ACLGateTellsAReusedIDApart", func(t *testing.T) { testGateTellsAReusedIDApart(t, f, sweepNow) })
+	t.Run("ACLGateTrimsFacesBeforeTheRank", func(t *testing.T) { testGateTrimsFacesBeforeTheRank(t, f, sweepNow) })
 
 	t.Run("GateFoldedIntoATraversalReadsToday", func(t *testing.T) {
 		// A related(...) traversal is data and reads the instant; the read
@@ -599,16 +600,18 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 }
 
 // laterRows is a store whose rows named in later took their id after the rows
-// a test reads were written. It answers what a SQL backend reads from id_since.
+// a test reads were written, and one named in since took it at that time. It
+// answers what a SQL backend reads from id_since.
 type laterRows struct {
 	store.Store
 	later []entity.Ref
+	since map[entity.Ref]time.Time
 }
 
 var _ graphquerynaive.InstantReader = laterRows{}
 
-func (d laterRows) HeldIDWhen(_ context.Context, ref entity.Ref, _ time.Time) (bool, error) {
-	return !slices.Contains(d.later, ref), nil
+func (d laterRows) HeldIDWhen(_ context.Context, ref entity.Ref, written time.Time) (bool, error) {
+	return !slices.Contains(d.later, ref) && !d.since[ref].After(written), nil
 }
 
 // reusedIDs is the fixture of [testGateTellsAReusedIDApart]. Of each FEAT-n a
@@ -752,6 +755,59 @@ func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testi
 				require.Equal(t, tc.want, found, how)
 			}
 			require.Len(t, got, 3)
+		})
+	}
+}
+
+// testGateTrimsFacesBeforeTheRank pins a gate that holds for one face of an
+// entity only: the draft was written before the one face left today took the
+// id, so nothing proves the draft's entity still holds it. The world then reads
+// the published face.
+func testGateTrimsFacesBeforeTheRank(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	s := f(t)
+	published := entity.Ref{ID: "FEAT-1", Face: "published"}
+	createEntity(t, s, "USR-1", "", "Principal")
+	createEntity(t, s, "SRC-1", "", "source")
+	createAndMark(t, s, published.ID, "draft", "old")
+	since := createAndMark(t, s, published.ID, published.Face, "old")
+	_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "SRC-1", Type: "depends-on", To: published.ID}, nil)
+	require.NoError(t, err)
+	sweepNow(t, s)
+	at := time.Now()
+	waitPast(at)
+	_, err = s.DeleteFace(ctx(), entity.Ref{ID: published.ID, Face: "draft"})
+	require.NoError(t, err)
+	_, err = s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: published.ID}, nil)
+	require.NoError(t, err)
+	sweepNow(t, s)
+
+	c := atCtx(t, s, at)
+	world := store.InWorld(store.NewWorldScope(map[string]store.TypeResolution{
+		"feature": {Chain: []entity.Face{"draft", published.Face}, Fallback: store.FallbackExclude},
+	}))
+	gate := []store.GraphBranch{{HasInbound: &store.RelationPredicate{
+		Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"},
+	}}}
+	for name, tc := range map[string]struct {
+		q    store.GraphQuery
+		want entity.Ref
+	}{
+		"list": {store.GraphQuery{EntityType: "feature", Faces: world, Any: gate}, published},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var listed, reference []entity.Ref
+			for h, err := range store.GraphQueryHeaders(c, s, tc.q) {
+				require.NoError(t, err)
+				listed = append(listed, entity.Ref{ID: h.ID, Face: h.Face})
+			}
+			naive := laterRows{Store: s, since: map[entity.Ref]time.Time{published: since}}
+			for e, err := range graphquerynaive.Run(c, naive, tc.q) {
+				require.NoError(t, err)
+				reference = append(reference, e.Ref())
+			}
+			require.Equal(t, []entity.Ref{tc.want}, listed)
+			require.Equal(t, []entity.Ref{tc.want}, reference)
 		})
 	}
 }
