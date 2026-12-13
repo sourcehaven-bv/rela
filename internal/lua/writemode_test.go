@@ -153,7 +153,7 @@ func TestWriteMode_CacheIsSeparate(t *testing.T) {
 		r := NewWriter(ws.services(t.TempDir()), &bytes.Buffer{}, WithContext(ctx), WithCache(shared))
 		defer r.Close()
 		r.SetScriptPath("same.lua")
-		require.NoError(t, r.RunString(src))
+		require.NoError(t, r.RunString(src)) //nolint:contextcheck // the runtime got ctx through WithContext
 	}
 	propose := writemode.With(context.Background(), writemode.Propose)
 	run(propose, `rela.cache.set("k", "planted")`)
