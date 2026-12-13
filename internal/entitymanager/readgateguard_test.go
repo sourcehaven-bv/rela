@@ -26,6 +26,10 @@ var readGates = map[string]bool{
 // of readGates themselves. The scan checks that they still do, so a wrapper
 // that lost its gate fails here instead of passing every caller.
 var gateWrappers = map[string]string{
+	"familyToDelete":      "the read of every delete of a whole entity: requireReadableRow on the family",
+	"prepareFamilyDelete": "familyToDelete, before anything else",
+	"prepareSoftDelete":   "familyToDelete, before anything else but the support check",
+	"prepareFaceDelete":   "requireReadableRow on the face, before it asks the ACL",
 	"relationSource": "the source of a proposed relation: lookupSource, unless an earlier op of the same " +
 		"proposal creates it",
 	"mergePatch": "a patch's read and merge: requireReadableRow on the row it loads, before it asks the ACL",
@@ -53,6 +57,7 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 var callerGates = map[string]string{
 	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
+	"judgeFinal":              "updateCore calls it",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
 	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
 		"updateCore, whose entry points gate the row first",
@@ -67,6 +72,10 @@ var callerGates = map[string]string{
 		"reach rows through a gated owner, and restores leave the gate to RestoreEntity's caller",
 	"authorizeCascadeRelations": "authorizes the edges a gated delete destroys; the deleted row was " +
 		"gated by the delete's entry point",
+	"runDeletion":         "each entry point builds the deletion with a prepare function, which runs the read gate",
+	"guardDelete":         "runDeletion calls it on a deletion whose prepare function ran the read gate",
+	"writeDelete":         "runDeletion calls it on a deletion whose prepare function ran the read gate",
+	"authorizeFaceDelete": "prepareFaceDelete runs requireReadableRow before it; writeDelete follows prepareFaceDelete",
 	"deleteEntityInTx":    "DeleteEntity runs requireReadableRow on the family before the transaction",
 	"softDeleteInTx":      "SoftDeleteEntity runs requireReadableRow on the family before the transaction",
 	"prepareOwnedDeletes": "owned rows are reached through the owner, which the delete gated",

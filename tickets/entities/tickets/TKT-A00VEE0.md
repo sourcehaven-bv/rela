@@ -5,7 +5,8 @@ title: Apply accepted changeset ops in one transaction
 kind: enhancement
 priority: high
 effort: l
-status: backlog
+started: "2026-12-13"
+status: planning
 ---
 
 ## Description

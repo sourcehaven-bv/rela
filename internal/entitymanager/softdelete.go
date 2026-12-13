@@ -70,59 +70,11 @@ func SoftDeleteEntity(ctx context.Context, m *Manager, id string) (*entity.Delet
 // softDeleteFamily is [SoftDeleteEntity], conditional on pre: the version
 // compare runs inside the mark's transaction.
 func softDeleteFamily(ctx context.Context, m *Manager, id string, pre deleteExpect) (*entity.DeleteResult, error) {
-	if !SupportsSoftDelete(m) {
-		return nil, ErrSoftDeleteUnsupported
-	}
-	// The principal needs the delete grant on every face, as DeleteEntity
-	// requires: the mark removes them all.
-	family, err := familyRows(ctx, m.deps.Store, id)
+	d, err := prepareSoftDelete(ctx, m, id, pre)
 	if err != nil {
 		return nil, err
 	}
-	if len(family) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrEntityNotFound, id)
-	}
-	if rErr := requireReadableRow(ctx, faceGateOf(m), id, family); rErr != nil {
-		return nil, rErr
-	}
-	authorized := make(familyAuthorization, len(family))
-	if aclErr := m.authorizeFamily(ctx, acl.OpDelete, id, family, authorized); aclErr != nil {
-		return nil, aclErr
-	}
-	// The rows stay restorable, so the channels stay; only a block refuses.
-	if gErr := checkSoftDelete(ctx, m, id); gErr != nil {
-		return nil, gErr
-	}
-
-	// Collect, authorize and mark under one serialization, for the reason
-	// DeleteEntity gives: an edge added between an outside check and the mark
-	// would go without authorization.
-	var marked familyChange
-	txErr := auditTx(ctx, m.deps, true, func(txCtx context.Context, tx store.Store) error {
-		if pErr := pre.check(txCtx, tx); pErr != nil {
-			return pErr
-		}
-		if sErr := softDeleteInTx(txCtx, m, tx, id, authorized, &marked); sErr != nil {
-			return sErr
-		}
-		return auditSoftDelete(txCtx, m, tx, id, family[0], marked)
-	})
-	if txErr != nil {
-		// fs and mem cannot roll back, so a failure on a later mark leaves
-		// the earlier ones in place. Record those, as DeleteEntity records a
-		// partial cascade (issue #929); a mark that was rolled back left its
-		// faces live and is recorded as nothing. Only the best-effort sink is
-		// wired on such a store, and it never fails.
-		if !store.TxRollsBack(m.deps.Store) {
-			marked.keep(func(r *store.DeleteResult) bool {
-				return !facesStillStored(ctx, m.deps.Store, r.DeletedEntities)
-			})
-			_ = auditSoftDelete(ctx, m, m.deps.Store, id, family[0], marked)
-			recordSoftDelete(ctx, m, family[0], marked)
-		}
-		return nil, txErr
-	}
-	return recordSoftDelete(ctx, m, family[0], marked), nil
+	return runDeletion(ctx, m, d)
 }
 
 // familyChange is what one soft delete or restore changed: the entity named
