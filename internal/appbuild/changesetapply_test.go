@@ -1,0 +1,241 @@
+package appbuild_test
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/store"
+)
+
+const applySchema = `version: "1.0"
+entities:
+  person:
+    label: Person
+    id_type: manual
+    properties:
+      name: {type: string}
+  project:
+    label: Project
+    id_prefix: "P-"
+    id_type: manual
+    properties:
+      title: {type: string}
+  ticket:
+    label: Ticket
+    id_prefix: "T-"
+    id_type: manual
+    properties:
+      title: {type: string}
+      status: {type: string}
+      linked: {type: string}
+      a_state: {type: needs_project}
+      b_state: {type: needs_approval}
+types:
+  needs_project:
+    values: [draft, ready]
+    initial: draft
+    transitions:
+      - {from: draft, to: ready, when: "related(entity, 'in_project')"}
+  needs_approval:
+    values: [draft, ready]
+    initial: draft
+    transitions:
+      - {from: draft, to: ready, guard: approve}
+relations:
+  manages: {from: [person], to: [project]}
+  in_project: {from: [ticket], to: [project]}
+`
+
+const applyTriggers = `triggers:
+  mark-linked:
+    on: {relation_created: in_project}
+    outputs:
+      - set: {properties: {linked: "yes"}}
+`
+
+// applyPolicy gives bob no right to update tickets but through a project they
+// manage, and carol the permission to approve only there. dave reads
+// tickets only through a project.
+const applyPolicy = `inherit_roles_through: [in_project]
+roles:
+  filer:
+    read: ["*"]
+    create: [ticket]
+  editor:
+    read: ["*"]
+    create: [ticket]
+    update: [ticket]
+    delete: [ticket]
+  blind:
+    read: [project, person]
+    create: [ticket]
+  manager:
+    read: [ticket]
+    update: [ticket]
+    permissions: [approve]
+assignments:
+  bob: filer
+  carol: editor
+  dave: blind
+role_relations:
+  manages:
+    confers: manager
+    requires_permission: never
+`
+
+type noReserved struct{}
+
+func (noReserved) HighestReserved(context.Context, string) (int, error) { return 0, nil }
+
+type anyEdge struct{}
+
+func (anyEdge) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
+	return true, nil
+}
+
+func (anyEdge) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
+	return true, nil
+}
+
+// applyProject is a project with T-1 and T-2, and P-1, which all
+// three manage.
+func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string, ops ...entitymanager.ApplyOp) error) {
+	t.Helper()
+	root := t.TempDir()
+	writeMetamodelBody(t, root, applySchema)
+	writePolicy(t, root, applyPolicy)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "flows.yaml"), []byte(applyTriggers), 0o600))
+	svc, err := appbuildOnDiskWithOpts(t, root, appbuild.WithReservedIDs(noReserved{}))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	ctx := context.Background()
+	for _, e := range []*entity.Entity{
+		{ID: "bob", Type: "person"},
+		{ID: "carol", Type: "person"},
+		{ID: "dave", Type: "person"},
+		{ID: "P-1", Type: "project"},
+		{ID: "T-1", Type: "ticket", Properties: map[string]any{"a_state": "draft", "b_state": "draft"}},
+		{ID: "T-2", Type: "ticket"},
+	} {
+		require.NoError(t, svc.Store().CreateEntity(ctx, e))
+	}
+	for _, from := range []string{"bob", "carol", "dave"} {
+		_, err = svc.Store().CreateRelation(ctx, entity.RelationKey{From: from, Type: "manages", To: "P-1"}, nil)
+		require.NoError(t, err)
+	}
+	cs, err := entitymanager.NewChangesets(svc.EntityManager(), anyEdge{})
+	require.NoError(t, err)
+	return svc, func(user string, ops ...entitymanager.ApplyOp) error {
+		for i := range ops {
+			ops[i].Seq, ops[i].State = i+1, entitymanager.ChangeSelected
+		}
+		_, aErr := cs.Apply(flowUser(t, svc, user), entitymanager.ApplyRequest{
+			Proposer: audit.Proposal{Changeset: "CS-1", User: "robot"}, Ops: ops,
+			Record: func(context.Context, store.Store, []entitymanager.ApplyOutcome) error { return nil },
+		})
+		return aErr
+	}
+}
+
+func inProject(kind entitymanager.ChangeKind, from string) entitymanager.ApplyOp {
+	return entitymanager.ApplyOp{ChangeOp: entitymanager.ChangeOp{
+		Kind: kind, Relation: entity.RelationKey{From: from, Type: "in_project", To: "P-1"},
+	}}
+}
+
+func setTicket(kind entitymanager.ChangeKind, id string, values map[string]any) entitymanager.ApplyOp {
+	op := entitymanager.ApplyOp{ChangeOp: entitymanager.ChangeOp{
+		Kind: kind, Type: "ticket", Ref: entity.Ref{ID: id}, Values: values,
+	}}
+	if kind == entitymanager.ChangePatch {
+		op.Base = map[string]any{}
+		for name := range values {
+			op.Base[name] = "draft"
+		}
+	}
+	return op
+}
+
+func seqsOf(t *testing.T, err error) []int {
+	t.Helper()
+	failed, ok := errors.AsType[*entitymanager.ApplyError](err)
+	require.True(t, ok, "want an ApplyError, got %v", err)
+	var out []int
+	for _, op := range failed.Ops {
+		out = append(out, op.Seq)
+	}
+	return out
+}
+
+// TestChangesetApply_RelationGrantsNothing pins that a relation in the
+// selection does not give the reviewer the right its own trigger needs.
+func TestChangesetApply_RelationGrantsNothing(t *testing.T) {
+	svc, apply := applyProject(t)
+	_, direct := svc.EntityManager().CreateRelation(flowUser(t, svc, "bob"),
+		entity.RelationKey{From: "T-2", Type: "in_project", To: "P-1"}, entity.RelationOptions{})
+	err := apply("bob", inProject(entitymanager.ChangeRelate, "T-1"))
+	assert.Equal(t, direct == nil, err == nil, "apply answers as the direct write: %v, %v", direct, err)
+
+	err = apply("bob", setTicket(entitymanager.ChangeCreate, "T-9", map[string]any{"title": "New"}),
+		inProject(entitymanager.ChangeRelate, "T-9"))
+	_, forbidden := errors.AsType[*acl.ForbiddenError](err)
+	assert.True(t, forbidden, "got %v", err)
+	assert.Equal(t, []int{2}, seqsOf(t, err))
+}
+
+// TestChangesetApply_Guard pins that a permission is judged on the state from
+// before the selection, and a condition on the state after it.
+func TestChangesetApply_Guard(t *testing.T) {
+	both := map[string]any{"a_state": "ready", "b_state": "ready"}
+	approved := map[string]any{"b_state": "ready"}
+
+	t.Run("a relation grants no permission", func(t *testing.T) {
+		svc, apply := applyProject(t)
+		err := apply("carol", inProject(entitymanager.ChangeRelate, "T-1"), setTicket(entitymanager.ChangePatch, "T-1", both))
+		_, forbidden := errors.AsType[*acl.ForbiddenError](err)
+		assert.True(t, forbidden, "got %v", err)
+		assert.Equal(t, []int{2}, seqsOf(t, err))
+		_, gErr := svc.Store().GetRelation(context.Background(),
+			entity.RelationKey{From: "T-1", Type: "in_project", To: "P-1"})
+		require.ErrorIs(t, gErr, store.ErrNotFound)
+	})
+	t.Run("removing a relation takes none away", func(t *testing.T) {
+		svc, apply := applyProject(t)
+		_, err := svc.Store().CreateRelation(context.Background(),
+			entity.RelationKey{From: "T-1", Type: "in_project", To: "P-1"}, nil)
+		require.NoError(t, err)
+		require.NoError(t, apply("carol",
+			setTicket(entitymanager.ChangePatch, "T-1", approved), inProject(entitymanager.ChangeUnrelate, "T-1")))
+	})
+	t.Run("a condition sees the selection", func(t *testing.T) {
+		svc, apply := applyProject(t)
+		require.NoError(t, apply("carol", inProject(entitymanager.ChangeRelate, "T-1"),
+			setTicket(entitymanager.ChangePatch, "T-1", map[string]any{"a_state": "ready"})))
+		e, err := svc.Store().GetEntity(context.Background(), entity.Ref{ID: "T-1"})
+		require.NoError(t, err)
+		assert.Equal(t, "ready", e.Properties["a_state"])
+		assert.Equal(t, "yes", e.Properties["linked"])
+	})
+}
+
+// TestChangesetApply_UnreadableCreatedRow pins that a trigger on a created row
+// that the reviewer could not read without the selection is refused. A silent
+// skip would lose its effect.
+func TestChangesetApply_UnreadableCreatedRow(t *testing.T) {
+	_, apply := applyProject(t)
+	err := apply("dave", setTicket(entitymanager.ChangeCreate, "T-9", map[string]any{"title": "New"}),
+		inProject(entitymanager.ChangeRelate, "T-9"))
+	require.Error(t, err)
+	assert.Equal(t, []int{2}, seqsOf(t, err))
+}

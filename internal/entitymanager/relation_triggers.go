@@ -110,6 +110,7 @@ func fireRelationEvent(
 			if subject, err = writeRelationTriggerSet(ctx, m.deps, row, res); err != nil {
 				return fmt.Errorf("%s trigger on %s: %w", rel.Type, where, err)
 			}
+			scopeOf(ctx).triggers.wrote(row.Ref())
 		}
 		if hasCascadeWork(res) && !onCommit(ctx, relationCascade(ctx, m, subject, res, rel)) {
 			return errors.New("entitymanager: relation trigger outside a manager transaction")
@@ -124,6 +125,9 @@ func fireRelationEvent(
 // cascade manager only the managed-type rule applies, as for every cascade
 // write.
 func authorizeTriggerWrite(ctx context.Context, m *Manager, row *entity.Entity) error {
+	if decided, err := scopeOf(ctx).triggers.verdict(ctx, m, row); decided {
+		return err
+	}
 	if err := requireReadableRow(ctx, faceGateOf(m), row.ID, []*entity.Entity{row}); err != nil {
 		return err
 	}

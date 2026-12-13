@@ -38,12 +38,14 @@ type deleteTakes struct {
 	owned     []string
 	// siblings are the other faces the caller can read, for the delete of a face.
 	siblings map[entity.Face]bool
+	// whole reports that no row of the entity stays that the caller can read.
+	whole bool
 }
 
 func newDeleteTakes(
 	rows []*entity.Entity, incoming, outgoing []*entity.Relation, owned []ownedDeletion,
 ) deleteTakes {
-	t := deleteTakes{rows: rows}
+	t := deleteTakes{rows: rows, whole: true}
 	seen := map[entity.RelationKey]bool{}
 	add := func(rels []*entity.Relation) {
 		for _, r := range rels {
@@ -66,7 +68,7 @@ func newDeleteTakes(
 // identity identifies everything the delete takes along, hidden or not. It
 // must not leave the server.
 func (t deleteTakes) identity() string {
-	return rowsVersion(t.rows) + " " + takesDigest(t.relations, t.owned)
+	return fmt.Sprintf("%s %s %t", rowsVersion(t.rows), takesDigest(t.relations, t.owned), t.whole)
 }
 
 // takesDigest identifies a set of relations and owned entities.
@@ -105,7 +107,9 @@ const warningDeletesHidden = "delete_may_take_hidden"
 // PreviewDelete returns what accepting the delete of ref takes along. An
 // entity the principal cannot read is reported as missing; after that the
 // principal needs the right to delete it, so a context in proposal mode is
-// refused. A refusal leaves no audit record, because nothing was attempted.
+// refused. A refusal leaves no audit record, because nothing was attempted. The
+// answer can depend on relations the principal cannot see, as that of a delete
+// does, so the caller limits the rate and logs refusals.
 func (c *Changesets) PreviewDelete(ctx context.Context, ref entity.Ref) (*DeletePreview, error) {
 	deps := c.m.deps
 	deps.Audit = audit.Nop{}
@@ -205,7 +209,7 @@ func judgeFaceDelete(ctx context.Context, m *Manager, ref entity.Ref) (deleteTak
 	if err != nil {
 		return deleteTakes{}, err
 	}
-	incoming, outgoing, _, _, err := faceDeleteEdges(ctx, st, ref.ID, ref.Face, readable)
+	incoming, outgoing, last, _, err := faceDeleteEdges(ctx, st, ref.ID, ref.Face, readable)
 	if err != nil {
 		return deleteTakes{}, err
 	}
@@ -213,7 +217,7 @@ func judgeFaceDelete(ctx context.Context, m *Manager, ref entity.Ref) (deleteTak
 		return deleteTakes{}, cErr
 	}
 	takes := newDeleteTakes(rows, incoming, outgoing, nil)
-	takes.siblings = readable
+	takes.siblings, takes.whole = readable, last
 	return takes, nil
 }
 
@@ -237,8 +241,10 @@ func takesNow(
 		if err != nil {
 			return deleteTakes{}, err
 		}
-		incoming, outgoing, _, _, err := faceDeleteEdges(ctx, view, ref.ID, ref.Face, siblings)
-		return newDeleteTakes([]*entity.Entity{row}, incoming, outgoing, nil), err
+		incoming, outgoing, last, _, err := faceDeleteEdges(ctx, view, ref.ID, ref.Face, siblings)
+		takes := newDeleteTakes([]*entity.Entity{row}, incoming, outgoing, nil)
+		takes.whole = last
+		return takes, err
 	}
 	rows, err := familyRows(ctx, view, ref.ID)
 	if err != nil {
@@ -292,7 +298,7 @@ func (a *applyRun) judgeDeletes(ctx context.Context) error {
 	if len(a.deletes) == 0 {
 		return nil
 	}
-	taken := 0
+	taken := len(a.relations.rp.scope.pre)
 	for _, d := range a.deletes {
 		taken += len(d.takes.rows) + len(d.takes.relations) + len(d.takes.owned)
 		d.owner = a.ownerOf(d)
@@ -357,7 +363,7 @@ func (a *applyRun) ownerOf(d *applyDelete) *applyDelete {
 func (a *applyRun) refuseOverlap() {
 	ids, faces, relations := map[string]bool{}, map[entity.Ref]bool{}, map[entity.RelationKey]bool{}
 	for _, d := range a.deletes {
-		if d.ref.Face.IsImplicit() {
+		if d.takes.whole {
 			ids[d.ref.ID] = true
 		}
 		faces[d.ref] = true
@@ -392,7 +398,7 @@ func (a *applyRun) refuseOverlap() {
 	refuseRefs := func(row *foldedRow, before, after map[string]any) {
 		for _, delta := range rowRefDeltas(a.m.deps.Meta, row.typ, before, after) {
 			if slices.ContainsFunc(delta.add, func(id string) bool { return ids[id] }) {
-				a.refuse(row.seqs[len(row.seqs)-1], overlap)
+				a.refuse(row.lastSeq(), overlap)
 			}
 		}
 	}

@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/ai"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/flowengine"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/mail"
@@ -23,6 +24,9 @@ type seams struct {
 	ai        ai.Provider
 	outputDir string
 	flowJobs  flowengine.JobQueue
+	// reservedIDs are the ids that open proposals hold. No build sets it yet:
+	// nothing proposes before TKT-45J3MAF wires the proposals.
+	reservedIDs entitymanager.ReservedIDs
 }
 
 // WithClock sets the clock of the world. It reaches:

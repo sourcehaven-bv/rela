@@ -49,6 +49,10 @@ type ApplyRequest struct {
 	Proposer audit.Proposal
 	// Ops are all ops of the changeset in order, whatever their state.
 	Ops []ApplyOp
+	// Clears are the relations that the reviewer agreed to lose because the
+	// selection puts them out of scope (`on_change: clear`). Apply refuses with
+	// a [*ClearsError] when it would delete others.
+	Clears []entity.RelationKey
 	// Record stores the outcomes with the changeset. It runs last in the
 	// transaction and writes through view only. Its error rolls the whole
 	// apply back, where the store can.
@@ -71,6 +75,9 @@ type ApplyOutcome struct {
 	Seq      int
 	Outcome  string
 	Warnings []entity.Warning
+	// AutomationWarnings are those of the automations. Like FollowUp, they
+	// are not complete yet when [ApplyRequest.Record] runs.
+	AutomationWarnings []string
 	// FollowUp is empty or [FollowUpFailed]. It is not known yet when
 	// [ApplyRequest.Record] runs.
 	FollowUp string
@@ -129,6 +136,16 @@ func (e *ChangeConflictError) Error() string {
 	return e.Reason
 }
 
+// ClearsError reports the relations that the selected ops delete because they
+// go out of scope. Relations has all that the reviewer can read; others may
+// go too.
+type ClearsError struct{ Relations []entity.RelationKey }
+
+func (e *ClearsError) Error() string {
+	return fmt.Sprintf("the selected changes also delete %d relations that go out of scope; "+
+		"relations that you cannot see may be deleted too", len(e.Relations))
+}
+
 const (
 	applyWriteLimit    = 30 * time.Second
 	applyFollowUpLimit = 2 * time.Minute
@@ -139,6 +156,7 @@ const (
 
 var (
 	errApplyLimit = errors.New("entitymanager: applying the changes took too long and was rolled back")
+	errApplyPanic = errors.New("entitymanager: applying the changes stopped unexpectedly")
 	// errApplyStale reports that something Apply judged changed before it
 	// was written. Apply judges again once.
 	errApplyStale = fmt.Errorf("the data changed while the changes were applied: %w", store.ErrConflict)
@@ -163,16 +181,27 @@ func (c *Changesets) Apply(ctx context.Context, req ApplyRequest) (*ApplyResult,
 	}
 	for attempt := 1; ; attempt++ {
 		res, err := c.applyOnce(ctx, m, req)
-		if errors.Is(err, errApplyStale) && attempt == 1 {
+		if errors.Is(err, errApplyStale) && attempt == 1 && !keptWrites(err) {
 			continue
 		}
 		return res, err
 	}
 }
 
+// keptWrites reports whether err left writes on a store without rollback.
+func keptWrites(err error) bool {
+	failed, ok := errors.AsType[*ApplyError](err)
+	return ok && len(failed.Written) > 0
+}
+
 func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest) (*ApplyResult, error) {
 	ctx, cancel := context.WithCancelCause(WithRowRefEdgeGate(ctx, c.edges))
 	defer cancel(nil)
+	deps := m.deps
+	if deps.TransitionGuard != nil {
+		deps.TransitionGuard = &judgedGuard{inner: deps.TransitionGuard, held: map[[2]string]bool{}}
+	}
+	m = &Manager{deps: deps, fieldGate: m.fieldGate}
 	a := &applyRun{m: m, edges: c.edges, req: req, refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}}
 	a.fold()
 	if err := a.refusal(); err != nil {
@@ -283,6 +312,9 @@ type applyRun struct {
 	updates   []*applyUpdate
 	deletes   []*applyDelete
 	relations applyRelations
+	// final holds the rows as the transaction leaves them, for their versions.
+	// That includes rows that only a relation trigger changed.
+	final map[entity.Ref]*entity.Entity
 }
 
 // applyUnit is the part every kind of write shares.
@@ -341,6 +373,17 @@ func (a *applyRun) fail(err error) error {
 	if rel, ok := errors.AsType[*RelationCreateError](err); ok {
 		if seq, found := a.relations.seqOf[rel.Key]; found {
 			out.Ops = []OpError{{Seq: seq, Err: rel.Err}}
+			return out
+		}
+	}
+	if rule, ok := errors.AsType[*relationRuleError](err); ok {
+		for _, op := range a.req.Ops {
+			if _, written := a.relations.seqOf[op.Relation]; written && op.State == ChangeSelected &&
+				(slices.Contains(rule.ids, op.Relation.From) || slices.Contains(rule.ids, op.Relation.To)) {
+				out.Ops = append(out.Ops, OpError{Seq: op.Seq, Err: rule.err})
+			}
+		}
+		if len(out.Ops) > 0 {
 			return out
 		}
 	}

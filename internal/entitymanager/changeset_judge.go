@@ -100,7 +100,7 @@ func (a *applyRun) judgeCreate(ctx context.Context, c *applyCreate) {
 		err = requireFreeRow(ctx, a.m.deps.Store, c.candidate)
 	}
 	if err != nil {
-		a.refuse(op.Seq, err)
+		a.refuseRow(c.foldedRow, err)
 	}
 }
 
@@ -130,15 +130,14 @@ func requireFreeRow(ctx context.Context, st store.Store, e *entity.Entity) error
 // the stored values with their bases only after that. It reports whether
 // there is something to write.
 func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
-	last := u.seqs[len(u.seqs)-1]
 	stored, updated, _, err := mergePatch(
 		ctx, a.m, entity.FormatStateRef(u.ref.ID, u.ref.Face), u.patch, "", patchPre{})
 	if err != nil {
-		a.refuse(last, err)
+		a.refuseRow(u.foldedRow, err)
 		return true
 	}
 	if stored.Type != u.typ {
-		a.refuse(last, &ChangeConflictError{Reason: "the entity has another type now"})
+		a.refuseRow(u.foldedRow, &ChangeConflictError{Reason: "the entity has another type now"})
 		return true
 	}
 	if !a.keepChanges(u.foldedRow, stored, updated) {
@@ -149,13 +148,16 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 	}
 	u.stored, u.updated = stored, updated
 	if err = checkRowRefs(ctx, a.m, updated, stored); err != nil {
-		a.refuse(last, err)
+		a.refuseRow(u.foldedRow, err)
 	}
 	deps := a.m.deps
 	err = deps.Transitions.EnforceUpdate(ctx, stored, updated, deps.TransitionGuard, deps.TransitionGraph)
 	if errors.Is(err, transitions.ErrGuardDenied) {
-		a.refuse(last, a.m.mapTransitionError(
-			ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err))
+		refused := u.blame(err)
+		err = a.m.mapTransitionError(ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err)
+		for _, seq := range refused {
+			a.refuse(seq, err)
+		}
 	}
 	return true
 }
@@ -169,6 +171,9 @@ func (a *applyRun) judgeRelations(ctx context.Context) error {
 		rp: relationReplace{m: a.m, leaving: map[entity.RelationKey]bool{}},
 	}
 	r := &a.relations
+	r.rp.attribute = func(ctx context.Context, key entity.RelationKey) context.Context {
+		return a.as(ctx, r.editedBy[key])
+	}
 	plan := a.relationPlan()
 	for _, op := range a.req.Ops {
 		if op.State != ChangeSelected || !op.onEdge() {
@@ -205,7 +210,25 @@ func (a *applyRun) judgeClears(ctx context.Context) error {
 	if err := authorizeClears(ctx, a.m, a.m.deps.Store, clears); err != nil {
 		return err
 	}
+	if err := a.requireAgreed(ctx, clears); err != nil {
+		return err
+	}
 	return rp.scope.prepass(ctx, a.m, rp.createKeys(), rp.removes)
+}
+
+// requireAgreed fails with a [*ClearsError] when clears holds a relation the
+// reviewer can see and did not agree to.
+func (a *applyRun) requireAgreed(ctx context.Context, clears []*entity.Relation) error {
+	seen, err := previewTakes(ctx, a.m, deleteTakes{relations: clears})
+	if err != nil {
+		return err
+	}
+	for _, key := range seen.Relations {
+		if !slices.Contains(a.req.Clears, key) {
+			return &ClearsError{Relations: seen.Relations}
+		}
+	}
+	return nil
 }
 
 // relationPlan returns the planner's lookups for relations, which know the
@@ -258,7 +281,11 @@ func (a *applyRun) judgeRelate(ctx context.Context, p *opPlan, op ApplyOp) (bool
 		r.ends[key.From] = source.typ
 	}
 	if target == nil {
-		r.ends[key.To] = ""
+		stored, fErr := lookupFamily(ctx, a.m.deps.Store, key.To)
+		if fErr != nil {
+			return false, fErr
+		}
+		r.ends[key.To] = stored.typ
 	}
 	r.rp.creates = append(r.rp.creates, RelationCreate{Key: key, Opts: opts})
 	r.rp.rels = append(r.rp.rels, rel)

@@ -333,7 +333,7 @@ func rowsVersion(rows []*entity.Entity) string {
 
 func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	key := op.Relation
-	if err := p.requireOpenEdge(key); err != nil {
+	if err := p.requireOpenEdge(ctx, key); err != nil {
 		return PlannedOp{}, err
 	}
 	source, created, srcErr := p.relationSource(ctx, key)
@@ -380,7 +380,7 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if err := validTail(key.FromFace); err != nil {
 		return PlannedOp{}, err
 	}
-	if err := p.requireOpenEdge(key); err != nil {
+	if err := p.requireOpenEdge(ctx, key); err != nil {
 		return PlannedOp{}, err
 	}
 	source, err := lookupSource(ctx, p.m, key.From, key.FromFace)
@@ -407,9 +407,37 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	return PlannedOp{Op: ChangeOp{Kind: ChangeUnrelate, Relation: key}}, nil
 }
 
+// lastFaceGone reports whether the earlier ops delete every face of id that
+// the caller can read, and create none.
+func (p *opPlan) lastFaceGone(ctx context.Context, id string) (bool, error) {
+	if !slices.ContainsFunc(p.sib.deletes, func(d entity.Ref) bool { return d.ID == id }) ||
+		len(p.sib.created(id, entity.ImplicitFace)) > 0 {
+		return false, nil
+	}
+	readable, err := readableSiblingFaces(ctx, faceGateOf(p.m), p.m.deps.Store, id, entity.ImplicitFace)
+	if err != nil {
+		return false, err
+	}
+	for face, ok := range readable {
+		if ok && !p.sib.gone(id, face) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // requireOpenEdge refuses a relation that an earlier op adds or removes, and
 // one whose ends an earlier op deletes.
-func (p *opPlan) requireOpenEdge(key entity.RelationKey) error {
+func (p *opPlan) requireOpenEdge(ctx context.Context, key entity.RelationKey) error {
+	for _, id := range []string{key.From, key.To} {
+		last, err := p.lastFaceGone(ctx, id)
+		if err != nil {
+			return err
+		}
+		if last {
+			return errDeletedEarlier(id)
+		}
+	}
 	switch {
 	case p.sib.edges[key]:
 		return refusePlan("an earlier change in this proposal already adds or removes this relation; withdraw that first")

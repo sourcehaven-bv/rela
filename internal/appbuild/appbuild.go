@@ -2891,6 +2891,7 @@ func buildEntityManager(
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),
+		ReservedIDs:    base.opts.seams.reservedIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build entitymanager: %w", err)

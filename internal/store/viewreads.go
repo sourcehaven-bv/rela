@@ -25,6 +25,12 @@ func ContextReadsView(ctx context.Context) context.Context {
 	return context.WithValue(ctx, readsViewKey{}, true)
 }
 
+// ContextReadsOuter undoes [ContextReadsView], for a question about the state
+// from before the transaction.
+func ContextReadsOuter(ctx context.Context) context.Context {
+	return context.WithValue(ctx, readsViewKey{}, false)
+}
+
 // ReadsView returns reads on st, or on the open transaction's view when
 // the ctx of the call carries one and is marked by [ContextReadsView].
 //

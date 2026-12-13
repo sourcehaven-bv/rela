@@ -154,6 +154,15 @@ func checkRelationRules(
 	return checkRelationRulesExcept(ctx, deps, view, adds, removes)
 }
 
+// relationRuleError names the entities whose relation rules a write breaks.
+type relationRuleError struct {
+	ids []string
+	err error
+}
+
+func (e *relationRuleError) Error() string { return e.err.Error() }
+func (e *relationRuleError) Unwrap() error { return e.err }
+
 // checkRelationRulesExcept is checkRelationRules without the rules of the
 // entities in skip, whose updates judge them themselves.
 func checkRelationRulesExcept(
@@ -194,6 +203,7 @@ func checkRelationRulesExcept(
 	}
 	slices.Sort(order)
 	var all []*ValidationError
+	var broken []string
 	for _, id := range order {
 		if slices.Contains(skip, id) {
 			continue
@@ -215,9 +225,13 @@ func checkRelationRulesExcept(
 		}
 		if len(errs) > 0 {
 			all = append(all, newValidationError(errs))
+			broken = append(broken, id)
 		}
 	}
-	return joinValidationErrors(all)
+	if err := joinValidationErrors(all); err != nil {
+		return &relationRuleError{ids: broken, err: err}
+	}
+	return nil
 }
 
 // anyReadsHop reports whether a relation rule of one of types reads hop.

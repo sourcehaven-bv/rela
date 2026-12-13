@@ -450,6 +450,12 @@ type recordingGate struct {
 	contentCalls  int
 }
 
+// deniedField is the refusal of one property, which it names.
+type deniedField string
+
+func (d deniedField) Error() string          { return "field write denied: " + string(d) }
+func (d deniedField) DeniedProperty() string { return string(d) }
+
 // CheckContentWrite refuses when g.contentDenied is set.
 func (g *recordingGate) CheckContentWrite(context.Context, *entity.Entity) error {
 	g.contentCalls++
@@ -485,12 +491,12 @@ func (g *recordingGate) CheckFieldWrite(
 	}
 	for k := range set {
 		if g.denied[k] {
-			return errors.New("field write denied: " + k)
+			return deniedField(k)
 		}
 	}
 	for _, k := range unset {
 		if g.denied[k] {
-			return errors.New("field unset denied: " + k)
+			return deniedField(k)
 		}
 	}
 	return nil

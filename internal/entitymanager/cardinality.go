@@ -251,6 +251,9 @@ type relationReplace struct {
 	rels    []*entity.Relation          // one per create, set by prepare
 	// scope is the out-of-scope edges the replace clears (TKT-5GK80Q9).
 	scope scopeClears
+	// attribute adds who the write of one relation is recorded for. Nil: every
+	// write is recorded as its ctx says.
+	attribute func(context.Context, entity.RelationKey) context.Context
 }
 
 // createKeys returns the keys of the edges rp creates.
@@ -265,13 +268,17 @@ func (rp *relationReplace) createKeys() []entity.RelationKey {
 // audit writes the records of the replace on view: deleted, the edges it
 // removed, then the edges it created.
 func (rp *relationReplace) audit(ctx context.Context, view store.Store, deleted []*entity.Relation) error {
+	attribute := rp.attribute
+	if attribute == nil {
+		attribute = func(ctx context.Context, _ entity.RelationKey) context.Context { return ctx }
+	}
 	for _, r := range deleted {
-		if err := rp.m.recordRelationAudit(ctx, view, audit.OpDeleteRelation, r, "deleted"); err != nil {
+		if err := rp.m.recordRelationAudit(attribute(ctx, r.Identity()), view, audit.OpDeleteRelation, r, "deleted"); err != nil {
 			return err
 		}
 	}
 	for _, rel := range rp.rels {
-		if err := rp.m.recordRelationAudit(ctx, view, audit.OpCreateRelation, rel, "created"); err != nil {
+		if err := rp.m.recordRelationAudit(attribute(ctx, rel.Identity()), view, audit.OpCreateRelation, rel, "created"); err != nil {
 			return err
 		}
 	}

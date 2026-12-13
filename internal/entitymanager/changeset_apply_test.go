@@ -72,6 +72,12 @@ entities:
       published: {label: Published}
     properties:
       title: {type: string}
+  heading:
+    label: Heading
+    id_prefix: "H-"
+    id_type: manual
+    properties:
+      title: {type: string}
   vault:
     label: Vault
     id_prefix: "V-"
@@ -86,6 +92,10 @@ types:
       - {from: draft, to: ready, when: "has_relation(entity, 'in_project')"}
 relations:
   in_project: {from: [ticket], to: [project], max_outgoing: 1}
+  see: {from: [ticket], to: [page]}
+  area: {from: [ticket], to: [project], max_outgoing: 1}
+  has_heading: {from: [project], to: [heading], owning: true}
+  under_heading: {from: [ticket], to: [heading], within: area, on_change: clear}
   depends-on:
     from: [ticket]
     to: [ticket]
@@ -113,6 +123,10 @@ triggers:
     on: {relation_created: in_project}
     outputs:
       - set: {properties: {linked: "yes"}}
+  bad-lane:
+    on: {entity: ticket, created: true, where: ["title=Odd"]}
+    outputs:
+      - set: {properties: {points: "abc"}}
   first-step:
     on: {entity: ticket, property: status, becomes: done}
     outputs:
@@ -126,7 +140,7 @@ triggers:
 const applyPolicy = `
 roles:
   editor:
-    read: ["ticket", "project", "step", "page"]
+    read: ["ticket", "project", "step", "page", "heading"]
     create: ["ticket", "step", "page@draft"]
     update: ["ticket", "step", "page@draft"]
     delete: ["ticket", "step", "page@draft"]
@@ -141,6 +155,8 @@ assignments:
 type versionLog struct {
 	mu                  sync.Mutex
 	entities, relations []string
+	// linked holds the property of that name in each entity version.
+	linked []any
 	// onRecord, when set, runs at the first record.
 	onRecord func()
 }
@@ -159,6 +175,7 @@ func (l *versionLog) RecordVersion(ctx context.Context, v entitymanager.VersionR
 		return err
 	}
 	p := audit.ProposalFrom(ctx)
+	l.linked = append(l.linked, v.Properties["linked"])
 	l.entities = append(l.entities, string(v.Op)+" "+v.EntityID+" "+p.Changeset)
 	return nil
 }
@@ -188,6 +205,8 @@ type applyFixture struct {
 	// outcomes is what Record got; recordErr is what it returns.
 	outcomes  *[]entitymanager.ApplyOutcome
 	recordErr error
+	clears    []entity.RelationKey
+	panics    bool
 }
 
 // countingHooks is a before-save hook that changes nothing.
@@ -264,6 +283,7 @@ func newApplyFixtureWith(t *testing.T, st store.Store, fields entitymanager.Fiel
 			"title": "One", "status": "open", "code": "A", "points": 3, "phase": "draft"}},
 		{ID: "T-2", Type: "ticket", Properties: map[string]any{"title": "Two"}},
 		{ID: "T-3", Type: "ticket", Properties: map[string]any{"title": "Three"}},
+		{ID: "H-1", Type: "heading"},
 		{ID: "S-1", Type: "step", Properties: map[string]any{"title": "Step"}},
 		{ID: "P-1", Type: "project", Properties: map[string]any{"title": "Alpha"}},
 		{ID: "P-2", Type: "project", Properties: map[string]any{"title": "Beta"}},
@@ -348,9 +368,12 @@ func (f *applyFixture) propose(t *testing.T, ops ...entitymanager.ChangeOp) []en
 
 func (f *applyFixture) apply(ops []entitymanager.ApplyOp) (*entitymanager.ApplyResult, error) {
 	return f.cs.Apply(f.ctx, entitymanager.ApplyRequest{
-		Proposer: audit.Proposal{Changeset: "CS-1", User: "robot", Tool: "mcp"}, Ops: ops,
+		Proposer: audit.Proposal{Changeset: "CS-1", User: "robot", Tool: "mcp"}, Ops: ops, Clears: f.clears,
 		Record: func(_ context.Context, _ store.Store, got []entitymanager.ApplyOutcome) error {
 			*f.outcomes = got
+			if f.panics {
+				panic("record failed")
+			}
 			return f.recordErr
 		},
 	})
@@ -684,15 +707,19 @@ func TestApply_JointRefusals(t *testing.T) {
 	for _, tc := range []struct {
 		name  string
 		edges [][3]string
+		seqs  []int
+		want  string
 		ops   []entitymanager.ChangeOp
 	}{
-		{"two projects", nil, []entitymanager.ChangeOp{
+		{"two projects", nil, []int{2}, "in_project", []entitymanager.ChangeOp{
 			relateOp("T-1", "in_project", "P-1"), relateOp("T-1", "in_project", "P-2")}},
-		{"a rule broken by removing the relation", [][3]string{{"T-1", "in_project", "P-1"}}, []entitymanager.ChangeOp{
+		{"a rule broken by removing the relation", [][3]string{{"T-1", "in_project", "P-1"}}, []int{1}, "planned-needs-project", []entitymanager.ChangeOp{
 			patchOp("T-1", set("status", "planned")), unrelateOp("T-1", "in_project", "P-1")}},
-		{"a transition whose relation goes", [][3]string{{"T-1", "in_project", "P-1"}}, []entitymanager.ChangeOp{
+		{"a rule of a row that only loses the relation", [][3]string{{"T-4", "in_project", "P-1"}}, []int{1},
+			"planned-needs-project", []entitymanager.ChangeOp{unrelateOp("T-4", "in_project", "P-1")}},
+		{"a transition whose relation goes", [][3]string{{"T-1", "in_project", "P-1"}}, []int{1}, "phase", []entitymanager.ChangeOp{
 			patchOp("T-1", set("phase", "ready")), unrelateOp("T-1", "in_project", "P-1")}},
-		{"two owners", nil, []entitymanager.ChangeOp{
+		{"two owners", nil, []int{2}, "has_step", []entitymanager.ChangeOp{
 			relateOp("T-1", "has_step", "S-1"), relateOp("T-2", "has_step", "S-1")}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -701,15 +728,18 @@ func TestApply_JointRefusals(t *testing.T) {
 				for _, e := range tc.edges {
 					f.seedEdge(t, e[0], e[1], e[2])
 				}
+				require.NoError(t, f.st.CreateEntity(context.Background(), &entity.Entity{
+					ID: "T-4", Type: "ticket", Properties: map[string]any{"title": "Four", "status": "planned"}}))
 				_, err := f.apply(f.proposeLoose(t, tc.ops...))
-				require.Error(t, err)
+				assert.Equal(t, tc.seqs, refusedOps(t, err))
+				require.ErrorContains(t, err, tc.want)
 				if !store.TxRollsBack(f.st) {
 					return
 				}
 				one := f.get(t, row("T-1"))
 				assert.Equal(t, "open", one.Properties["status"])
 				assert.Equal(t, "draft", one.Properties["phase"])
-				assert.Equal(t, len(tc.edges) > 0, f.hasEdge("T-1", "in_project", "P-1"))
+				assert.Equal(t, len(tc.edges) > 0 && tc.edges[0][0] == "T-1", f.hasEdge("T-1", "in_project", "P-1"))
 				assert.False(t, f.hasEdge("T-1", "has_step", "S-1"))
 			})
 		})
@@ -918,7 +948,6 @@ func TestApply_ConcurrentSelections(t *testing.T) {
 		t.Run(b.name, func(t *testing.T) {
 			f := newApplyFixtureWith(t, b.open(t), entitymanager.AllowAllFieldGate{})
 			ops := f.propose(t, createTicket("Fresh"), patchOp("T-1", set("title", "Uno")))
-			var claimed atomic.Bool
 			var done atomic.Int32
 			race(4, func(i int) error {
 				if i == 0 {
@@ -928,11 +957,8 @@ func TestApply_ConcurrentSelections(t *testing.T) {
 				}
 				_, err := f.cs.Apply(f.ctx, entitymanager.ApplyRequest{
 					Proposer: audit.Proposal{Changeset: "CS-1", User: "robot"}, Ops: ops,
-					Record: func(context.Context, store.Store, []entitymanager.ApplyOutcome) error {
-						if !claimed.CompareAndSwap(false, true) {
-							return errors.New("already accepted")
-						}
-						return nil
+					Record: func(ctx context.Context, view store.Store, _ []entitymanager.ApplyOutcome) error {
+						return view.CreateEntity(ctx, &entity.Entity{ID: "P-claim", Type: "project"})
 					},
 				})
 				if err == nil {
@@ -940,12 +966,13 @@ func TestApply_ConcurrentSelections(t *testing.T) {
 				}
 				return err
 			})
-			assert.LessOrEqual(t, done.Load(), int32(1), "at most one selection lands")
 			got := f.get(t, row("T-1"))
 			assert.Equal(t, "live", got.Properties["code"], "the direct change stays")
-			if done.Load() == 1 {
+			if store.TxRollsBack(f.st) {
+				assert.Equal(t, int32(1), done.Load(), "one selection lands")
 				assert.Equal(t, "Uno", got.Properties["title"])
 			}
+			assert.LessOrEqual(t, done.Load(), int32(1))
 		})
 	}
 }
@@ -1036,5 +1063,126 @@ func TestApply_UniqueValue(t *testing.T) {
 		_, err = f.apply(ops)
 		assert.Equal(t, []int{1}, refusedOps(t, err))
 		assert.NotContains(t, f.get(t, row("T-2")).Properties, "code")
+	})
+}
+
+// TestApply_LastFace pins that nothing is related to an entity whose last
+// face the selection deletes.
+func TestApply_LastFace(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		only := entity.Ref{ID: "G-9", Face: "draft"}
+		require.NoError(t, f.st.CreateEntity(context.Background(), &entity.Entity{ID: only.ID, Type: "page", Face: only.Face}))
+		relate := f.proposeLoose(t, relateOp("T-1", "see", "G-9"))[0]
+		relate.Seq = 2
+		_, err := f.apply(append(f.propose(t, deleteOp(only)), relate))
+		assert.Equal(t, []int{2}, refusedOps(t, err))
+		assert.False(t, f.hasEdge("T-1", "see", "G-9"))
+
+		f.as(t, "alice", writemode.Propose)
+		earlier := entitymanager.ChangeOp{Seq: 1, Kind: entitymanager.ChangeDelete, Type: "page", Ref: only}
+		_, err = f.cs.Plan(f.ctx, []entitymanager.ChangeOp{earlier}, relateOp("T-1", "see", "G-9"))
+		require.ErrorContains(t, err, "deletes")
+		earlier.Ref.ID = "G-1"
+		_, err = f.cs.Plan(f.ctx, []entitymanager.ChangeOp{earlier}, relateOp("T-1", "see", "G-1"))
+		require.NoError(t, err, "another face stays")
+	})
+}
+
+// TestApply_VersionsFinalState pins that a version holds the row as the
+// transaction left it, also for a row that only a trigger changed.
+func TestApply_VersionsFinalState(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		f.mustApply(t, f.propose(t, createTicket("Fresh"), patchOp("T-1", set("title", "Uno")),
+			relateOp(newID, "in_project", "P-1"), relateOp("T-1", "in_project", "P-1"),
+			relateOp("T-2", "in_project", "P-1")))
+		assert.Len(t, f.log.linked, 3, "one version per row, with the trigger's value")
+		for _, id := range f.log.linked {
+			assert.Equal(t, "yes", id)
+		}
+		assert.Contains(t, f.log.entities, "update T-2 CS-1")
+	})
+}
+
+func TestApply_ReportsAutomationWarnings(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		res, err := f.apply(f.propose(t, createTicket("Odd")))
+		require.NoError(t, err)
+		require.Len(t, res.Outcomes[0].Warnings, 1)
+		assert.Equal(t, res.Outcomes[0].Warnings, (*f.outcomes)[0].Warnings)
+	})
+}
+
+// TestApply_BlamesTheRightOp pins that a refusal names the op that holds the
+// refused value, not another one on the same row.
+func TestApply_BlamesTheRightOp(t *testing.T) {
+	f := newApplyFixture(t, concBackends[0].open(t))
+	ops := f.propose(t, patchOp("T-1", set("hidden", "x")), patchOp("T-1", set("title", "Uno")))
+	f.fields.denied["hidden"] = true
+	_, err := f.apply(ops)
+	assert.Equal(t, []int{1}, refusedOps(t, err))
+
+	f.fields.denied = map[string]bool{"lane": true}
+	ops = f.proposeCreated(t, set("lane", "x"))
+	_, err = f.apply(ops)
+	assert.Equal(t, []int{2}, refusedOps(t, err), "the patch of a create")
+}
+
+// proposeCreated proposes a ticket and then a patch of it, while nothing is
+// denied.
+func (f *applyFixture) proposeCreated(t *testing.T, values map[string]any) []entitymanager.ApplyOp {
+	t.Helper()
+	denied := f.fields.denied
+	f.fields.denied = map[string]bool{}
+	defer func() { f.fields.denied = denied }()
+	return f.propose(t, createTicket("Fresh"), patchOp(newID, values))
+}
+
+func TestApply_RecordsEveryEditor(t *testing.T) {
+	f := newApplyFixture(t, concBackends[0].open(t))
+	ops := f.propose(t, patchOp("T-1", set("title", "Uno")), patchOp("T-1", set("lane", "fast")))
+	ops[0].EditedBy, ops[1].EditedBy = "alice", "carol"
+	f.mustApply(t, ops)
+	updates := f.auditOps(audit.OpUpdateEntity)
+	require.Len(t, updates, 1)
+	assert.Equal(t, "alice, carol", updates[0].ProposedBy.EditedBy)
+}
+
+// TestApply_ScopeClears pins that the reviewer agrees first to the relations
+// that go because another one changes.
+func TestApply_ScopeClears(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		f.seedEdge(t, "P-1", "has_heading", "H-1")
+		f.seedEdge(t, "T-1", "area", "P-1")
+		f.seedEdge(t, "T-1", "under_heading", "H-1")
+		ops := f.propose(t, unrelateOp("T-1", "area", "P-1"))
+		_, err := f.apply(ops)
+		clears, ok := errors.AsType[*entitymanager.ClearsError](err)
+		require.True(t, ok, "got %v", err)
+		assert.Equal(t, []entity.RelationKey{edge("T-1", "under_heading", "H-1")}, clears.Relations)
+		assert.True(t, f.hasEdge("T-1", "area", "P-1"))
+
+		f.clears = clears.Relations
+		f.mustApply(t, ops)
+		assert.False(t, f.hasEdge("T-1", "area", "P-1"))
+		assert.False(t, f.hasEdge("T-1", "under_heading", "H-1"))
+	})
+}
+
+// TestApply_PanicRestoresChannels pins that a panic in the transaction puts
+// detached channels back.
+func TestApply_PanicRestoresChannels(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		if !store.TxRollsBack(f.st) {
+			t.Skip("the delete stays on this store")
+		}
+		ops := f.propose(t, deleteOp(entity.Ref{ID: "G-1", Face: "draft"}))
+		f.panics = true
+		assert.Panics(t, func() { _, _ = f.apply(ops) })
+		assert.Equal(t, []string{"G-1@draft"}, f.guard.undoneRefs())
 	})
 }

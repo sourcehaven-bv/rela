@@ -1,9 +1,13 @@
 package entitymanager
 
 import (
+	"errors"
 	"slices"
+	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 )
 
 const (
@@ -21,15 +25,73 @@ type foldedRow struct {
 	create *ApplyOp
 	patch  entity.Patch
 	// chain holds, per property, every value the stored row may have: the
-	// base of each selected op. bodies is the same for the body. first is the
-	// op that a conflict on the property is reported for.
+	// base of each selected op. bodies is the same for the body. by holds the
+	// selected ops that name the property.
 	chain  map[string][]any
 	bodies []string
-	first  map[string]int
+	by     map[string][]int
 }
 
-// bodyKey is the key of the body in [foldedRow.first]. No property has it.
-const bodyKey = ""
+// bodyKey is the key of the body in [foldedRow.by], as the field gate and the
+// access rules name it.
+const bodyKey = acl.ContentField
+
+// blame returns the ops that err is about: those that name its property.
+// Without one, it is the create of the row, or else every op on it.
+func (row *foldedRow) blame(err error) []int {
+	for _, name := range refusedProperties(err) {
+		if seqs := row.by[name]; len(seqs) > 0 {
+			return seqs
+		}
+	}
+	if row.create != nil {
+		return []int{row.create.Seq}
+	}
+	return row.seqs
+}
+
+// wrap names the ops that err is about.
+func (row *foldedRow) wrap(err error) error {
+	if err == nil {
+		return nil
+	}
+	return &unitError{seqs: row.blame(err), err: err}
+}
+
+func (row *foldedRow) lastSeq() int { return row.seqs[len(row.seqs)-1] }
+
+// refuseRow records err for the ops on row that it is about.
+func (a *applyRun) refuseRow(row *foldedRow, err error) {
+	for _, seq := range row.blame(err) {
+		a.refuse(seq, err)
+	}
+}
+
+// refusedProperties returns the properties that err names, if any.
+func refusedProperties(err error) []string {
+	var out []string
+	if v, ok := errors.AsType[*ValidationError](err); ok {
+		for _, one := range v.Errors {
+			out = append(out, topProperty(one.Property))
+		}
+	}
+	if g, ok := errors.AsType[*transitions.GuardError](err); ok {
+		out = append(out, g.Prop)
+	}
+	var denied interface{ DeniedProperty() string }
+	if errors.As(err, &denied) {
+		out = append(out, denied.DeniedProperty())
+	}
+	return out
+}
+
+// topProperty returns the property that a path into a row or list starts with.
+func topProperty(path string) string {
+	if i := strings.IndexAny(path, ".["); i > 0 {
+		return path[:i]
+	}
+	return path
+}
 
 // fold merges the selected ops per row and checks, on the ops alone, that
 // each builds on the one before it.
@@ -96,9 +158,10 @@ func (a *applyRun) requireCreate(seq int, id string, face entity.Face) {
 func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 	row := &foldedRow{
 		applyUnit: applyUnit{commits: &commitList{}},
-		ref:       ops[0].Ref, chain: map[string][]any{}, first: map[string]int{},
+		ref:       ops[0].Ref, chain: map[string][]any{}, by: map[string][]int{},
 	}
 	var selected []ChangeOp
+	var editors []string
 	for i, op := range ops {
 		if op.State != ChangeSelected {
 			continue
@@ -108,14 +171,15 @@ func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 		}
 		row.typ = op.Type
 		row.seqs = append(row.seqs, op.Seq)
-		if op.EditedBy != "" {
-			row.editedBy = op.EditedBy
+		if op.EditedBy != "" && !slices.Contains(editors, op.EditedBy) {
+			editors = append(editors, op.EditedBy)
 		}
 		selected = append(selected, op.ChangeOp)
 	}
 	if len(selected) == 0 {
 		return nil
 	}
+	row.editedBy = strings.Join(editors, ", ")
 	row.patch = foldPatches(selected...)
 	names := map[string]bool{}
 	for _, op := range selected {
@@ -156,9 +220,7 @@ func (a *applyRun) chainProperty(row *foldedRow, ops []ApplyOp, name string) {
 			}
 			row.chain[name] = append(row.chain[name], op.Base[name])
 		}
-		if _, seen := row.first[name]; !seen {
-			row.first[name] = op.Seq
-		}
+		row.by[name] = append(row.by[name], op.Seq)
 		current, known = value, true
 	}
 }
@@ -186,9 +248,7 @@ func (a *applyRun) chainBody(row *foldedRow, ops []ApplyOp) {
 			}
 			row.bodies = append(row.bodies, base)
 		}
-		if _, seen := row.first[bodyKey]; !seen {
-			row.first[bodyKey] = op.Seq
-		}
+		row.by[bodyKey] = append(row.by[bodyKey], op.Seq)
 		current, known = *op.Content, true
 	}
 }
@@ -209,7 +269,7 @@ func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity) b
 			}
 			continue
 		case !slices.ContainsFunc(chain, func(base any) bool { return entity.SameValue(live, base) }):
-			a.refuse(row.first[name], &ChangeConflictError{Property: name, Reason: reasonChanged})
+			a.refuse(row.by[name][0], &ChangeConflictError{Property: name, Reason: reasonChanged})
 		}
 		if sets {
 			patch.Properties[name] = final
@@ -220,7 +280,7 @@ func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity) b
 	if body := row.patch.Content; body != nil && *body != stored.Content {
 		patch.Content = body
 		if !slices.Contains(row.bodies, stored.Content) {
-			a.refuse(row.first[bodyKey], &ChangeConflictError{Reason: "the text " + reasonChanged})
+			a.refuse(row.by[bodyKey][0], &ChangeConflictError{Reason: "the text " + reasonChanged})
 		}
 	}
 	slices.Sort(patch.MetaUnset)

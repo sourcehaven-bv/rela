@@ -1186,37 +1186,35 @@ func createFollowUps(
 		Entity: created,
 	})
 	if autoResult.HasWrites() {
-		// A compare-and-swap onto the stored row, not a write of `created`:
-		// a concurrent patch that landed after createCore must survive. The
-		// unique constraint is re-enforced against the POST-automation values
-		// inside the same write, so an automation that sets a `unique`
-		// property cannot write a duplicate natural key (the create path must
-		// not be the weaker one). It is an update, never an upsert: createCore
-		// already persisted the row (BUG-ZWTDH9).
-		//
 		// A refusal here (a unique collision, or a rule declared
 		// `enforce: write` that the automation's values break) leaves the
 		// row createCore stored, without the automation's values. The error
 		// says so, so a caller does not retry and create a second row.
-		written, err := writeAutomationProperties(ctx, m.deps, created, autoResult.Writes(), nil)
-		if err != nil {
+		if err := writeCreateAutomation(ctx, m.deps, result, autoResult); err != nil {
 			return result, &KeptEntityError{Entity: created, Err: err}
-		}
-		created = written
-		result.Entity = created
-		// Recompute warnings against the post-automation state
-		// (DEC-HWZHA). The pre-write warnings from createCore reflect
-		// the entity before automation set any properties.
-		//
-		// Advisory on every deployment: the row is already stored, so a
-		// strict refusal here could not undo it. A soft condition an
-		// on-create automation introduces is reported, not refused.
-		v := metamodel.NewValidator(m.deps.Meta)
-		if errs := v.ValidateEntity(created.ID, created.Type, created.Properties); len(errs) > 0 {
-			_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
 		}
 	}
 	return cascadeCreate(ctx, m, result, autoResult)
+}
+
+// writeCreateAutomation stores the values of auto, the on-create automations
+// of result.Entity, and reports the warnings on the new state (DEC-HWZHA). They
+// are reported on every deployment, never refused. It compares and swaps onto
+// the stored row, so a concurrent patch survives, and checks unique values
+// again in the same write (BUG-ZWTDH9).
+func writeCreateAutomation(
+	ctx context.Context, deps Deps, result *entity.CreateResult, auto *triggers.Result,
+) error {
+	written, err := writeAutomationProperties(ctx, deps, result.Entity, auto.Writes(), nil)
+	if err != nil {
+		return err
+	}
+	result.Entity = written
+	errs := metamodel.NewValidator(deps.Meta).ValidateEntity(written.ID, written.Type, written.Properties)
+	if len(errs) > 0 {
+		_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
+	}
+	return nil
 }
 
 // cascadeCreate runs the cascade of auto, the on-create automations of
