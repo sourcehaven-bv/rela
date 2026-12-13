@@ -2,7 +2,9 @@ package validationgraph_test
 
 import (
 	"context"
+	"errors"
 	"iter"
+	"slices"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -65,7 +67,7 @@ func TestRelatedEntities_DirectionSelectsTheEdgeSet(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			got, err := g.RelatedEntities(ctx, tc.subject, "has-review", tc.dir, true)
+			got, err := g.RelatedEntities(ctx, entity.Ref{ID: tc.subject}, "has-review", tc.dir, true)
 			if err != nil {
 				t.Fatalf("RelatedEntities: %v", err)
 			}
@@ -87,7 +89,8 @@ func TestRelatedEntities_DirectionSelectsTheEdgeSet(t *testing.T) {
 // The far entity's properties must reach the caller, since `where` matches
 // against them.
 func TestRelatedEntities_CarriesTargetProperties(t *testing.T) {
-	got, err := fixture(t).RelatedEntities(t.Context(), "A", "has-review", validation.DirectionOutgoing, true)
+	subject := entity.Ref{ID: "A"}
+	got, err := fixture(t).RelatedEntities(t.Context(), subject, "has-review", validation.DirectionOutgoing, true)
 	if err != nil {
 		t.Fatalf("RelatedEntities: %v", err)
 	}
@@ -124,7 +127,7 @@ func TestRelatedEntities_UnreadableTargetSurvivesAsUnresolved(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	got, err := g.RelatedEntities(ctx, "A", "has-review", validation.DirectionOutgoing, true)
+	got, err := g.RelatedEntities(ctx, entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, true)
 	if err != nil {
 		t.Fatalf("RelatedEntities: %v", err)
 	}
@@ -170,10 +173,10 @@ func (c *countingReader) GetAddress(ctx context.Context, addr string) (*entity.E
 	return c.inner.GetAddress(ctx, addr)
 }
 
-func (c *countingReader) ListRelations(
+func (c *countingReader) ListRelationsStrict(
 	ctx context.Context, q store.RelationQuery,
 ) iter.Seq2[*entity.Relation, error] {
-	return c.inner.ListRelations(ctx, q)
+	return c.inner.ListRelationsStrict(ctx, q)
 }
 
 // A constraint that inspects nothing about the far end must read nothing.
@@ -205,7 +208,7 @@ func TestRelatedEntities_NoFarReadsWhenNotRequested(t *testing.T) {
 		t.Fatalf("New: %v", err)
 	}
 
-	got, err := g.RelatedEntities(ctx, "A", "has-review", validation.DirectionOutgoing, false)
+	got, err := g.RelatedEntities(ctx, entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, false)
 	if err != nil {
 		t.Fatalf("RelatedEntities: %v", err)
 	}
@@ -218,10 +221,96 @@ func TestRelatedEntities_NoFarReadsWhenNotRequested(t *testing.T) {
 
 	// And it still reads when asked.
 	cr.gets = 0
-	if _, err := g.RelatedEntities(ctx, "A", "has-review", validation.DirectionOutgoing, true); err != nil {
+	_, err = g.RelatedEntities(ctx, entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, true)
+	if err != nil {
 		t.Fatalf("RelatedEntities(resolveFar): %v", err)
 	}
 	if cr.gets != 2 {
 		t.Errorf("performed %d entity reads with resolveFar=true; want 2", cr.gets)
+	}
+}
+
+// Outgoing edges belong to the judged row: the identity edges plus the content
+// edges of its own face. Incoming edges have no head face, so every face of
+// the target gets all of them.
+func TestRelatedEntities_PerFace(t *testing.T) {
+	ctx := t.Context()
+	st := memstore.New()
+	for _, e := range []*entity.Entity{
+		{ID: "P", Type: "policy", Face: "draft"},
+		{ID: "P", Type: "policy", Face: "published"},
+		{ID: "Q", Type: "policy", Face: "published"},
+		{ID: "X", Type: "source"},
+		{ID: "Y", Type: "source"},
+	} {
+		if err := st.CreateEntity(ctx, e); err != nil {
+			t.Fatalf("create %s: %v", e.ID, err)
+		}
+	}
+	for _, k := range []entity.RelationKey{
+		{From: "P", Type: "cites", To: "X"},
+		{From: "P", FromFace: "draft", Type: "cites", To: "X"},
+		{From: "P", FromFace: "published", Type: "cites", To: "X"},
+		{From: "P", FromFace: "draft", Type: "cites", To: "Y"},
+		{From: "P", FromFace: "draft", Type: "cites", To: "Q"},
+		{From: "P", FromFace: "published", Type: "cites", To: "Q"},
+	} {
+		if _, err := st.CreateRelation(ctx, k, nil); err != nil {
+			t.Fatalf("create %s: %v", k, err)
+		}
+	}
+	g, err := validationgraph.New(visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope())))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	for _, tc := range []struct {
+		name    string
+		subject entity.Ref
+		dir     validation.Direction
+		want    []string
+	}{
+		{"draft row", entity.Ref{ID: "P", Face: "draft"}, validation.DirectionOutgoing, []string{"Q", "X", "X", "Y"}},
+		{"published row", entity.Ref{ID: "P", Face: "published"}, validation.DirectionOutgoing, []string{"Q", "X", "X"}},
+		{"row without a face", entity.Ref{ID: "P"}, validation.DirectionOutgoing, []string{"X"}},
+		{"incoming", entity.Ref{ID: "Q", Face: "published"}, validation.DirectionIncoming, []string{"P", "P"}},
+		{"incoming on another face", entity.Ref{ID: "Q", Face: "draft"}, validation.DirectionIncoming, []string{"P", "P"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			related, err := g.RelatedEntities(ctx, tc.subject, "cites", tc.dir, false)
+			if err != nil {
+				t.Fatalf("RelatedEntities: %v", err)
+			}
+			got := make([]string, 0, len(related))
+			for _, r := range related {
+				got = append(got, r.ID)
+			}
+			slices.Sort(got)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("far ends = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
+// faultingReader's gate cannot answer.
+type faultingReader struct{ validationgraph.Reader }
+
+var errGate = errors.New("gate fault")
+
+func (faultingReader) ListRelationsStrict(
+	context.Context, store.RelationQuery,
+) iter.Seq2[*entity.Relation, error] {
+	return func(yield func(*entity.Relation, error) bool) { yield(nil, errGate) }
+}
+
+// A failed edge read is an error, never an empty count that satisfies `max: 0`.
+func TestRelatedEntities_GateFaultIsAnError(t *testing.T) {
+	g, err := validationgraph.New(faultingReader{})
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	_, err = g.RelatedEntities(t.Context(), entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, false)
+	if !errors.Is(err, errGate) {
+		t.Fatalf("err = %v, want the gate fault", err)
 	}
 }

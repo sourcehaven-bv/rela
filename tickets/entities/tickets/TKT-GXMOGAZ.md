@@ -5,7 +5,9 @@ title: 'Validation relations: rule counts content edges on every face'
 kind: enhancement
 priority: low
 effort: s
-status: backlog
+started: "2026-12-13"
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description

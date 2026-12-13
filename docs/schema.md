@@ -3614,8 +3614,9 @@ without faces, the two values mean the same.
 
 Keep `per: entity` for rules about links. It reads the properties, `when:`
 conditions and content of the chosen row only, so a defect in another face's
-properties is not reported. A `relations:` constraint counts the same edges
-either way; `per:` only decides how many times the rule runs.
+properties is not reported. An outgoing `relations:` constraint also counts the
+chosen row's edges only. So use `per: face` for a rule about a relation with
+`scope: content`, where each face has its own edges.
 
 `per: entity` cannot be combined with `faces:`, which picks rows by name, or
 with `enforce:`, because the write path judges the row being written. Both are
@@ -3945,6 +3946,18 @@ forever:
 - a `where` property that **none** of the reachable far types declares (a
   property only some of them declare is fine — that is the normal case for a
   relation spanning several types)
+
+**Outgoing counts are per face.** On a row of a faced entity, an outgoing
+constraint counts the identity-scoped edges plus the content-scoped edges of
+that row's face, as `has_relation` and `count_relations` do. A link that only
+the draft has does not satisfy `min: 1` on the published face. A `lua:` rule
+that calls `rela.get_relations` gets the edges of every face, and must check
+`from_face` itself.
+
+**Upgrading.** An outgoing constraint used to count the edges of every face on
+each row. On a faced type with a content-scoped relation, `rela analyze` can now
+report a `min:` violation on a face that lacks the edge, and no longer reports a
+`max:` violation caused by another face's edges.
 
 > **Incoming counts are entity-level.** An edge records the face of its tail
 > but has no head face, so an incoming edge cannot be attributed to one face of

@@ -36,9 +36,13 @@ type EntityReader interface {
 	// method, because its GetEntity takes an entity.Ref.
 	GetAddress(ctx context.Context, addr string) (*entity.Entity, error)
 	ListEntities(ctx context.Context, q store.EntityQuery) iter.Seq2[*entity.Entity, error]
-	// ListRelations is not called by a binding; it stays because the
-	// validation graph is built over this reader (validationgraph.Reader).
+	// ListRelations is not called by a binding; data-entry LLM actions read
+	// through it.
 	ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
+	// ListRelationsStrict is ListRelations with a gate fault returned as an
+	// error instead of hiding relations. The validation graph counts through
+	// it (validationgraph.Reader).
+	ListRelationsStrict(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
 	// ListRelationsPage returns at most q.Limit relations, which must be
 	// positive, and the cursor of the next page (TKT-P9QMEVI). A gated
 	// reader fills the page with the edges the caller may read.
