@@ -185,34 +185,53 @@ func listElemType(propDef *metamodel.PropertyDef) string {
 }
 
 // checkListClause returns the error a clause gives on every non-empty list:
-// an operator the element type does not support, or a filter value that is
-// not of that type. A date variable is accepted, because the caller may bind
-// it later.
+// an operator the element type does not support, or a value that does not
+// parse as that type, which includes a date variable the caller did not bind.
 func checkListClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
-	var err error
-	switch typ := listElemType(propDef); typ {
-	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
-		if _, ok := DateVariable(f.Value); !ok {
-			_, err = metamodel.ParseDateValue(f.Value, propDef)
+	typ := listElemType(propDef)
+	if parsedByType(typ) {
+		if err := validateOperatorForType(f.Operator, propDef, m); err != nil {
+			return err
 		}
-	case metamodel.PropertyTypeInteger:
-		_, err = metamodel.ParseIntegerValue(f.Value)
-	case metamodel.PropertyTypeDecimal:
-		_, _, err = metamodel.ParseDecimal(f.Value)
-	case metamodel.PropertyTypeBoolean:
-		_, err = metamodel.ParseBooleanValue(f.Value)
-	default:
-		switch f.Operator {
-		case OpLess, OpLessEqual, OpGreater, OpGreaterEqual:
-			return fmt.Errorf("operator %q not supported for a list of %s", f.Operator, typ)
-		}
-		return nil
+		return checkFilterValue(f.Value, propDef)
 	}
-	if opErr := validateOperatorForType(f.Operator, propDef, m); opErr != nil {
-		return opErr
+	if isOrdered(f.Operator) {
+		return fmt.Errorf("operator %q not supported for a list of %s", f.Operator, typ)
+	}
+	return nil
+}
+
+func isOrdered(op Operator) bool {
+	return op == OpLess || op == OpLessEqual || op == OpGreater || op == OpGreaterEqual
+}
+
+// parsedByType reports whether a filter value on a property of type typ is
+// parsed, rather than compared as a string.
+func parsedByType(typ string) bool {
+	switch typ {
+	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime, metamodel.PropertyTypeInteger,
+		metamodel.PropertyTypeDecimal, metamodel.PropertyTypeBoolean:
+		return true
+	}
+	return false
+}
+
+// checkFilterValue returns an error when value does not parse as a number,
+// date or boolean property's type. Any value suits another type.
+func checkFilterValue(value string, propDef *metamodel.PropertyDef) error {
+	var err error
+	switch propDef.Type {
+	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
+		_, err = metamodel.ParseDateValue(value, propDef)
+	case metamodel.PropertyTypeInteger:
+		_, err = metamodel.ParseIntegerValue(value)
+	case metamodel.PropertyTypeDecimal:
+		_, _, err = metamodel.ParseDecimal(value)
+	case metamodel.PropertyTypeBoolean:
+		_, err = metamodel.ParseBooleanValue(value)
 	}
 	if err != nil {
-		return fmt.Errorf("invalid value %q in filter on a list of %s: %w", f.Value, propDef.Type, err)
+		return fmt.Errorf("invalid %s %q in filter: %w", propDef.Type, value, err)
 	}
 	return nil
 }
@@ -240,8 +259,9 @@ func MatchAll(
 
 // CheckClause returns the error [Match] gives f on every non-empty value of
 // a property declared as propDef: a rows property, an operator its type does
-// not support, or a value a list's elements cannot equal. Nil when f can
-// match.
+// not support, or a value that does not parse as a number, date or boolean
+// type. A date variable is accepted, because the caller binds it later (see
+// [BindDateVariables]). Nil when f can match.
 func CheckClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
 	if propDef.Type == metamodel.PropertyTypeRows {
 		return fmt.Errorf("%w: %q is a rows property", ErrRowsNotFilterable, f.Property)
@@ -249,10 +269,17 @@ func CheckClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamod
 	if err := validateOperatorForType(f.Operator, propDef, m); err != nil {
 		return err
 	}
-	if propDef.List && f.Value != "" {
-		return checkListClause(f, propDef, m)
+	if f.Value == "" && (f.Operator == OpEqual || f.Operator == OpNotEqual) {
+		return nil
 	}
-	return nil
+	if _, ok := DateVariable(f.Value); ok && isDateType(propDef.Type) {
+		return nil
+	}
+	return checkFilterValue(f.Value, propDef)
+}
+
+func isDateType(typ string) bool {
+	return typ == metamodel.PropertyTypeDate || typ == metamodel.PropertyTypeDatetime
 }
 
 // validateOperatorForType checks if an operator is valid for a property type

@@ -46,8 +46,8 @@ func checkRule(meta *metamodel.Metamodel, ev *predicatefns.Evaluator, rule *meta
 		add("then: %v", thenErr)
 	}
 	for rel, c := range rule.Relations {
-		if _, err := filter.ParseAll(c.Where); err != nil {
-			add("relations %q: invalid where filter: %v", rel, err)
+		for _, p := range checkWhere(meta, rel, c) {
+			add("relations %q: %s", rel, p)
 		}
 	}
 	if whenErr != nil || thenErr != nil {
@@ -100,6 +100,44 @@ func whenExcludes(ev *predicatefns.Evaluator, rule *metamodel.ValidationRule, ty
 		}
 	}
 	return false
+}
+
+// checkWhere checks a constraint's `where:` clauses on every far type that
+// declares the property. A roll-up is refused, because it is computed on read
+// and the count would take it for an empty value.
+func checkWhere(meta *metamodel.Metamodel, rel string, c metamodel.RelationConstraint) []string {
+	filters, err := filter.ParseAll(c.Where)
+	if err != nil {
+		return []string{fmt.Sprintf("invalid where filter: %v", err)}
+	}
+	far := meta.Relations[rel].To
+	if c.IsIncoming() {
+		far = meta.Relations[rel].From
+	}
+	if c.TargetType != "" {
+		far = []string{c.TargetType}
+	}
+	var problems []string
+	for i, f := range filters {
+		for _, typ := range far {
+			def, ok := meta.GetEntityDef(typ)
+			if !ok {
+				continue
+			}
+			prop, ok := def.Properties[f.Property]
+			if !ok {
+				continue
+			}
+			err := filter.CheckClause(f, &prop, meta)
+			if prop.Rollup != nil {
+				err = fmt.Errorf("property %q is a roll-up, which a where filter cannot read", f.Property)
+			}
+			if err != nil {
+				problems = append(problems, fmt.Sprintf("where: %q on %q: %v", c.Where[i], typ, err))
+			}
+		}
+	}
+	return problems
 }
 
 type clauseProblem struct {

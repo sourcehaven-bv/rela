@@ -924,27 +924,43 @@ func (s *Service) judgeEdge(
 
 // judgeWhere ANDs the `where` clauses on the far entity. A clause that does
 // not match excludes the edge, whatever the others say. Otherwise the edge is
-// unknown when a clause names an undeclared property, reads a value that is
-// not of the declared type, or fails.
+// unknown when a clause could not be judged.
 func (s *Service) judgeWhere(rel Related, def *metamodel.EntityDef, where []*filter.Filter) edgeVerdict {
-	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
 	verdict := edgeMatches
 	for _, f := range where {
-		prop, ok := def.Properties[f.Property]
-		if !ok || predicatefns.OffType(s.deps.Meta, &prop, rel.Properties[f.Property]) {
-			verdict = edgeUnknown
-			continue
-		}
-		matches, err := filter.Match(rec, f, &prop, s.deps.Meta)
-		if err != nil {
-			verdict = edgeUnknown
-			continue
-		}
-		if !matches {
+		switch s.judgeClause(rel, def, f) {
+		case edgeExcluded:
 			return edgeExcluded
+		case edgeUnknown:
+			verdict = edgeUnknown
+		case edgeMatches:
 		}
 	}
 	return verdict
+}
+
+// judgeClause judges one `where` clause. A value that is not of the declared
+// type settles it only when the clause tests for an empty value, or when some
+// element of a list matches. `!=` is settled by no element matching, which a
+// malformed element leaves open.
+func (s *Service) judgeClause(rel Related, def *metamodel.EntityDef, f *filter.Filter) edgeVerdict {
+	prop, ok := def.Properties[f.Property]
+	if !ok {
+		return edgeUnknown
+	}
+	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
+	matches, err := filter.Match(rec, f, &prop, s.deps.Meta)
+	if err != nil {
+		return edgeUnknown
+	}
+	found := matches != (f.Operator == filter.OpNotEqual)
+	if !found && f.Value != "" && predicatefns.OffType(s.deps.Meta, &prop, rel.Properties[f.Property]) {
+		return edgeUnknown
+	}
+	if matches {
+		return edgeMatches
+	}
+	return edgeExcluded
 }
 
 // sameEntityType reports whether two type names denote the same declared

@@ -3443,8 +3443,9 @@ rela list control --where "status=implemented" --where "applicability=applicable
 
 On a list property, each element is compared by the property's type. `!=`
 matches when no element equals the value; the other operators match when any
-element does. An empty list matches `=` without a value only. Schema `when:` and
-`then:` clauses accept only `=` and `!=` on a list of strings or enum values.
+element does. An empty list matches `=` without a value only. Wildcards and `=~`
+work on lists of strings and enum values, not on lists of numbers, dates or
+booleans.
 
 `=~` matches any part of the value and is case-sensitive: `niveau=~hoog`
 also matches `zeer_hoog`. Anchor the pattern (`^hoog$`) for a whole value. On
@@ -3785,7 +3786,8 @@ validations:
 
 ### Filter Operators in Validations
 
-Validation rules support all the same operators as `--where` filters:
+Validation rules support the same operators as `--where` filters, except that
+`when:` and `then:` accept only `=` and `!=` on a list of strings or enum values:
 
 | Operator | Example                | Description                                       |
 | -------- | ---------------------- | ------------------------------------------------- |
@@ -3929,7 +3931,8 @@ entity count two. When the constraint has a `where` or `target_type`, an
 edge whose far entity cannot be checked counts against `max` and does not count
 toward `min`. Examples are a missing entity and a property in `where` whose
 value is not of the declared type. An edge that another `where` clause excludes
-does not count at all.
+does not count at all. The schema fails to load when a `where` clause reads a
+roll-up, or compares a number, date or boolean with a value of another type.
 
 ### Direction and target type
 

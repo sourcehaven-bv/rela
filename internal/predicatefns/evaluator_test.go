@@ -301,6 +301,7 @@ func TestCompileFilter_ListClauses(t *testing.T) {
 		for _, props := range []map[string]any{
 			{}, {"title": "x"}, {"tags": []any{}}, {"tags": []any{"red"}}, {"tags": []any{"red", "blue"}},
 			{"title": "x", "tags": []any{"red"}}, {"tags": []any{"green"}},
+			{"tags": []any{"red", nil}}, {"tags": []any{nil}}, {"tags": []any{"red", 5}}, {"tags": []any{5}},
 		} {
 			want, err := filter.MatchAll(filter.Record{Type: "item", Properties: props}, filters, &def, meta)
 			if err != nil {

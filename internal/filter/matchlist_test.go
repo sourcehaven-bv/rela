@@ -109,13 +109,49 @@ func TestMatchList_Malformed(t *testing.T) {
 	for _, tc := range []struct {
 		def  *metamodel.PropertyDef
 		expr string
-	}{{one, "v=5"}, {list, "v=abc"}, {list, "v=~5"}} {
+	}{{one, "v=5"}, {list, "v=abc"}, {list, "v=~5"}, {list, "v=5*"}, {list, "v>"}} {
 		f, err := Parse(tc.expr)
 		if err != nil {
 			t.Fatal(err)
 		}
 		if _, err := Match(Record{Properties: map[string]any{"v": []any{"x"}}}, f, tc.def, m); err == nil {
 			t.Errorf("%s on list=%v: want an error", tc.expr, tc.def.List)
+		}
+	}
+}
+
+// TestMatchList_NullAndOtherElements pins that a null or a value of another
+// type keeps a list non-empty, as the predicate path and propmatch read it.
+func TestMatchList_NullAndOtherElements(t *testing.T) {
+	m := &metamodel.Metamodel{}
+	def := &metamodel.PropertyDef{Type: metamodel.PropertyTypeString, List: true}
+	for _, list := range [][]any{{nil}, {""}, {2024}} {
+		assertListMatch(t, m, def, list, "v=", false)
+		assertListMatch(t, m, def, list, "v!=", true)
+		assertListMatch(t, m, def, list, "v=red", false)
+		assertListMatch(t, m, def, list, "v!=red", true)
+	}
+	assertListMatch(t, m, def, []any{nil, "red"}, "v=red", true)
+}
+
+// TestMatchList_DateVariable pins that a date variable is an error until the
+// caller binds it, so `!=` cannot read it as a date no element equals.
+func TestMatchList_DateVariable(t *testing.T) {
+	m := &metamodel.Metamodel{}
+	def := &metamodel.PropertyDef{Type: metamodel.PropertyTypeDate, List: true}
+	now := time.Date(2026, 1, 31, 9, 0, 0, 0, time.UTC)
+	rec := Record{Properties: map[string]any{"v": []any{"2026-01-31"}}}
+	for expr, want := range map[string]bool{"v=$today": true, "v!=$today": false, "v<$today": false} {
+		f, err := Parse(expr)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if _, err := Match(rec, f, def, m); err == nil {
+			t.Errorf("%s: an unbound variable was accepted", expr)
+		}
+		got, err := Match(rec, BindDateVariables([]*Filter{f}, now)[0], def, m)
+		if err != nil || got != want {
+			t.Errorf("%s = %v, %v; want %v", expr, got, err, want)
 		}
 	}
 }
@@ -134,6 +170,7 @@ func TestCheckClause_List(t *testing.T) {
 		{metamodel.PropertyTypeBoolean, "v=maybe", false},
 		{metamodel.PropertyTypeDate, "v<$today", true},
 		{metamodel.PropertyTypeDate, "v<soon", false},
+		{metamodel.PropertyTypeInteger, "v>", false},
 		{metamodel.PropertyTypeString, "v=r*", true},
 	} {
 		f, err := Parse(tc.expr)

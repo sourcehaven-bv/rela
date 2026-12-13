@@ -3,25 +3,25 @@ id: BUGA-91DBWQR
 type: bug-analysis-checklist
 title: 'Analysis: A filter clause on a list of strings fails to compile'
 started: "2026-12-13"
-status: in-progress
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Reproduction
 
-- [ ] Bug reproduced locally
-- [ ] Minimal reproduction steps documented
-- [ ] Environment/conditions noted
+- [x] Bug reproduced locally
+- [x] Minimal reproduction steps documented
+- [x] Environment/conditions noted
 
 ## Root Cause
 
-- [ ] Immediate cause identified (why1)
-- [ ] Contributing factors found (why2-3)
-- [ ] Systemic cause explored (why4-5)
+- [x] Immediate cause identified (why1)
+- [x] Contributing factors found (why2-3)
+- [x] Systemic cause explored (why4-5)
 
 ## Fix Planning
 
-- [ ] Fix approach determined
-- [ ] Regression test planned
-- [ ] Related areas checked for similar issues
+- [x] Fix approach determined
+- [x] Regression test planned
+- [x] Related areas checked for similar issues
