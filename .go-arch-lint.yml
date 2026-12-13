@@ -1067,6 +1067,9 @@ deps:
   # as a plain string rather than a *project.Context.
   mcp:
     mayDependOn:
+      # Turns the writes of a client in proposal mode into a changeset.
+      - proposals
+      - proposer
       # The record tools (TKT-EV8U8T4) take and return the record types.
       - records
       - actionproposal
@@ -1148,6 +1151,8 @@ deps:
   # any tag, so both backends' deps must be allow-listed here.
   appbuild:
     mayDependOn:
+      # Wires the proposing side of each transport (WithProposals).
+      - proposer
       # s3cfg, s3blob: object storage for attachment bytes (s3blob only
       # from postgres-tagged files).
       - s3blob
@@ -1402,6 +1407,10 @@ deps:
       - xtimerate
   appbuildtest:
     mayDependOn:
+      # Only for ProposalStore, the in-memory store of a proposal test.
+      - filelock
+      - proposals
+      - kvproposals
       - acl
       - lock
       - appbuild
@@ -2628,6 +2637,8 @@ deps:
   scheduler:
     mayDependOn:
       - audit
+      # Records the writes of a task in proposal mode.
+      - proposer
       - jobs
       - config
       # Subscription tasks: the poll, its ingest deps and the raw store

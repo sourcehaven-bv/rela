@@ -154,7 +154,7 @@ func enum(values ...string) propOption {
 // an unfiltered answer it takes for a filtered one. A free function, like [setDeps], to keep
 // Server under its plimsoll load line.
 //
-// In proposal mode it refuses every tool outside [readOnlyTools]; see
+// In proposal mode it refuses every tool that neither reads nor proposes; see
 // [refuseWriteTool].
 //
 // It returns the wrapped handler, which the watch tool replays, or nil when

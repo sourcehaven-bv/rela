@@ -12,6 +12,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -115,10 +116,6 @@ role_relations:
     requires_permission: never
 `
 
-type noReserved struct{}
-
-func (noReserved) HighestReserved(context.Context, string) (int, error) { return 0, nil }
-
 type anyEdge struct{}
 
 func (anyEdge) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
@@ -137,7 +134,7 @@ func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string,
 	writeMetamodelBody(t, root, applySchema)
 	writePolicy(t, root, applyPolicy)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "flows.yaml"), []byte(applyTriggers), 0o600))
-	svc, err := appbuildOnDiskWithOpts(t, root, appbuild.WithReservedIDs(noReserved{}))
+	svc, err := appbuildOnDiskWithOpts(t, root, appbuild.WithProposals(appbuildtest.ProposalStore(t)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })
 	ctx := context.Background()

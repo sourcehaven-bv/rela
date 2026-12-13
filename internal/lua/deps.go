@@ -359,6 +359,14 @@ type WriteDeps struct {
 	ReadDeps
 	EntityManager Mutator
 
+	// Proposed holds what the script proposes, when EntityManager records
+	// its writes as a proposal instead of making them. A later write may
+	// then name an entity that the script creates, and a write returns the
+	// row with the proposed values.
+	//
+	// Nil: accepted; the script writes live, or may not write.
+	Proposed ProposedRows
+
 	// PileWriter backs rela.piles.add and rela.piles.remove. Wiring supplies
 	// the same [PileFuncs] it puts in [ReadDeps.Piles].
 	//
@@ -424,8 +432,8 @@ type WriteDeps struct {
 	ElevationRecorder ElevationRecorder
 
 	// RefusalRecorder is told of each write binding refused in proposal
-	// mode. The entity and relation writes are not among them: the entity
-	// manager refuses and records those.
+	// mode. The entity and relation writes are not among them: the writer
+	// behind those records its own refusals.
 	//
 	// Nil: accepted; the binding still refuses, without a record.
 	RefusalRecorder RefusalRecorder

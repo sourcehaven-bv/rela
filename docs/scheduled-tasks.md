@@ -329,10 +329,12 @@ tasks:
 
 - `writes: propose` needs a `script:`. A template or capture task only writes,
   so the configuration is refused.
+- `writes: propose` cannot be combined with `for_each`, and the configuration is
+  refused. When a client baseline puts one subject of a live `for_each` task in
+  proposal mode, the script does not run for that subject and the run fails.
 - A queued run uses the stricter of two modes: the one it was queued with and
   the one the task has now. Switching a task to `propose` therefore also covers
-  runs that are already queued. The subjects of a `for_each` run follow the
-  same rule.
+  runs that are already queued.
 - `http`, `mail`, `ai` and `rela.oauth` still act at once. `rela acl audit`
   lists the proposing tasks and which of them may act outside rela.
 

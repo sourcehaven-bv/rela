@@ -14,6 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/remotesync"
 	"github.com/Sourcehaven-BV/rela/internal/subscription"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
@@ -89,6 +90,10 @@ type TaskConfig struct {
 	// Remote marks a task that pulls from a sync remote in remotes.yaml. Never
 	// read from schedules.yaml: only [AddRemotes] sets it.
 	Remote *remotesync.Mapping `yaml:"-"`
+
+	// attemptKey identifies a queued run of a script and its retries; see
+	// [attemptKeyOf]. Empty in a loaded config.
+	attemptKey string
 }
 
 // ForEachConfig selects the entities a scheduled task runs as.
@@ -387,6 +392,15 @@ func validateWrites(t TaskConfig) error {
 	}
 	if mode != writemode.Live && t.Script == "" {
 		return fmt.Errorf("task %q: writes: %s needs a script", t.Name, mode)
+	}
+	if mode == writemode.Live {
+		return nil
+	}
+	if t.ForEach != nil {
+		return fmt.Errorf("task %q: writes: %s cannot be combined with for_each", t.Name, mode)
+	}
+	if _, err := proposer.ScheduleSource(t.Name); err != nil {
+		return fmt.Errorf("task %q: writes: %w", t.Name, err)
 	}
 	return nil
 }

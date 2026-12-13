@@ -569,7 +569,7 @@ func (s *Scheduler) tick(ctx context.Context) {
 				"age", now.Sub(ts.Active.CreatedAt).Round(time.Second))
 			continue
 		}
-		s.queueRun(ctx, task, ts.Version, reason, now)
+		s.queueRun(ctx, task, ts, reason, now)
 	}
 
 	s.maybePrune(ctx, cfg, now)
@@ -604,7 +604,10 @@ func (s *Scheduler) dueReason(
 // Creation is conditional on the task-state version the tick read, so two
 // schedulers ticking at once create one run, and a scheduler whose view went
 // stale (another node just finished this task) creates none.
-func (s *Scheduler) queueRun(ctx context.Context, task TaskConfig, version int64, reason string, now time.Time) {
+func (s *Scheduler) queueRun(
+	ctx context.Context, task TaskConfig, ts schedulerstate.TaskState, reason string, now time.Time,
+) {
+	task.attemptKey = attemptKeyOf(task, ts.LastRun)
 	run := schedulerstate.Run{
 		ID:         uuid.NewString(),
 		Task:       task.Name,
@@ -617,7 +620,7 @@ func (s *Scheduler) queueRun(ctx context.Context, task TaskConfig, version int64
 		return
 	}
 	run.Occurrence = occurrence
-	err = s.runs.CreateRun(ctx, run, version)
+	err = s.runs.CreateRun(ctx, run, ts.Version)
 	switch {
 	case errors.Is(err, schedulerstate.ErrRunActive), errors.Is(err, schedulerstate.ErrStale):
 		// Another scheduler queued it, or a run finished since this tick
@@ -773,7 +776,13 @@ func (s *Scheduler) runEngine(ctx context.Context, task TaskConfig) error {
 	deps.Capabilities = lua.Capabilities{
 		HTTP: http, AI: ai, Mail: mail, WriteFile: writeFile, Secrets: secrets, Tokens: tokens,
 	}
-	return s.engine.ExecuteFile(ctx, task.Script, deps, nil, nil)
+	run := func(ctx context.Context, deps lua.WriteDeps) error {
+		return s.engine.ExecuteFile(ctx, task.Script, deps, nil, nil)
+	}
+	if w := s.proposerFor(ctx); w != nil {
+		return s.runProposing(ctx, w, task, deps, run)
+	}
+	return run(ctx, deps)
 }
 
 // retryDelay returns the backoff for the nth consecutive failure (n >= 1):

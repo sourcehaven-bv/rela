@@ -8,7 +8,6 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/ai"
-	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/flowengine"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/mail"
@@ -24,9 +23,8 @@ type seams struct {
 	ai        ai.Provider
 	outputDir string
 	flowJobs  flowengine.JobQueue
-	// reservedIDs are the ids that open proposals hold. No build sets it yet:
-	// nothing proposes before TKT-45J3MAF wires the proposals.
-	reservedIDs entitymanager.ReservedIDs
+	// proposals is set by [WithProposals], which no production build passes yet.
+	proposals proposalsShared
 }
 
 // WithClock sets the clock of the world. It reaches:
@@ -42,6 +40,7 @@ type seams struct {
 //   - the in-memory store's UpdatedAt and soft-delete stamps ([NewInMemory]),
 //     and the soft-delete purge that ages them;
 //   - lease expiry;
+//   - the times of proposals ([WithProposals]);
 //   - the "now" of a scheduled mail template.
 //
 // Audit records and version history stay on the wall clock. They record when

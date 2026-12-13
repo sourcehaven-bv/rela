@@ -316,6 +316,10 @@ type Services struct {
 	// finishAssembly over entityManager. See [VersionTags].
 	versionTags *entitymanager.VersionTags
 
+	// proposing is the proposing side of a transport without a relation gate,
+	// built in finishAssembly. Nil without [WithProposals]; see [Proposals].
+	proposing *Proposing
+
 	// attachRender backs rela.attach_render for the scripts these services
 	// run (TKT-1TS55R), built in finishAssembly. See [SetAttachRenderer].
 	attachRender *attachRenderHolder
@@ -2443,6 +2447,7 @@ func (b *SharedBase) IsReassembly() bool { return b.reassembly }
 // It keeps prev's [WithWithheldHostConfig] and [WithServerAIConfig] too. A reload builds its base
 // from the config alone, and withholding must not end with it: stdio MCP
 // in tenant mode reloads on every schema edit.
+// It keeps prev's [WithProposals], store and rate limit, for the same reason.
 //
 // Nil: rejected by use — prev is dereferenced.
 func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
@@ -2462,6 +2467,9 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 		}
 		if next.opts.serverAI.data == nil {
 			next.opts.serverAI = prev.base.opts.serverAI
+		}
+		if prev.base.opts.seams.proposals.store != nil {
+			next.opts.seams.proposals = prev.base.opts.seams.proposals
 		}
 	}
 	next.sqlAudit = prev.sqlAudit
@@ -2891,7 +2899,7 @@ func buildEntityManager(
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),
-		ReservedIDs:    base.opts.seams.reservedIDs,
+		ReservedIDs:    base.reservedIDs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build entitymanager: %w", err)
@@ -3427,6 +3435,9 @@ func finishAssembly(
 		return nil, err
 	}
 	s.versionTags = tags
+	if s.proposing, err = ProposalsThrough(s, s.entityManager, noEdgeGate{}); err != nil {
+		return nil, err
+	}
 	// The realtime outputs runner writes through the manager the channel
 	// service uses; background llm actions rebuild their user through it.
 	outputs, err := newManagerOutputs(
