@@ -1,6 +1,9 @@
 package proposer
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"strconv"
 	"strings"
 	"testing"
@@ -13,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
+	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 )
 
 func TestIdentityOf(t *testing.T) {
@@ -49,16 +53,48 @@ func TestIdentityOf(t *testing.T) {
 	}
 }
 
+// TestUserKeyOf: an erasure needs only the user and the organization to find
+// what every client of that person proposed.
+func TestUserKeyOf(t *testing.T) {
+	t.Parallel()
+	key := func(p principal.Principal) string {
+		t.Helper()
+		got, err := UserKeyOf(p)
+		require.NoError(t, err)
+		return got
+	}
+	base := key(principal.Verified("alice", "", "org", "", nil))
+	client := principal.VerifiedFrom("alice", "mcp", principal.Claims{
+		OrgID: "org", OrgSlug: "slug", Scopes: []string{"a"}, PrincipalType: "agent", Roles: []string{"r"},
+	})
+	client.RawUser = "alice@example.org"
+	assert.Equal(t, base, key(client))
+	assert.NotEqual(t, base, key(principal.Verified("bob", "", "org", "", nil)))
+	assert.NotEqual(t, base, key(principal.Verified("alice", "", "other org", "", nil)))
+	assert.NotEqual(t, base, key(principal.Principal{User: "alice"}))
+	_, err := UserKeyOf(principal.Principal{User: principal.Unknown})
+	require.ErrorIs(t, err, ErrNoPrincipal)
+	for _, p := range []principal.Principal{
+		{User: "a\xff"}, {User: "a", Tool: "\xff"}, {User: "a", RawUser: "\xff"},
+		principal.VerifiedFrom("a", "mcp", principal.Claims{Scopes: []string{"\xff"}}),
+	} {
+		_, err = UserKeyOf(p)
+		require.ErrorIs(t, err, errName)
+		_, err = IdentityOf(p, "mcp")
+		require.ErrorIs(t, err, errName)
+	}
+}
+
 func TestScheduleSource(t *testing.T) {
 	t.Parallel()
 	got, err := ScheduleSource("notes")
 	require.NoError(t, err)
 	assert.Equal(t, "schedule:notes", got)
-	for _, task := range []string{"", strings.Repeat("x", proposals.MaxLabelRunes-len(schedulePrefix)+1), "a\nb"} {
+	for _, task := range []string{"", strings.Repeat("x", proposals.MaxLabelRunes-len(proposals.SchedulePrefix)+1), "a\nb"} {
 		_, err = ScheduleSource(task)
 		require.Error(t, err)
 	}
-	_, err = ScheduleSource(strings.Repeat("x", proposals.MaxLabelRunes-len(schedulePrefix)))
+	_, err = ScheduleSource(strings.Repeat("x", proposals.MaxLabelRunes-len(proposals.SchedulePrefix)))
 	require.NoError(t, err)
 }
 
@@ -148,25 +184,67 @@ func TestLimiter(t *testing.T) {
 	drain := func(identity string, n int) {
 		t.Helper()
 		for range n {
-			ok, _ := l.allow(identity, now)
+			ok, _ := l.take(identity, identityLimit, now)
 			require.True(t, ok)
 		}
 	}
 	drain("a", rateBurst)
-	ok, report := l.allow("a", now)
+	ok, report := l.take("a", identityLimit, now)
 	assert.False(t, ok)
 	assert.True(t, report)
-	ok, report = l.allow("a", now.Add(-time.Hour))
+	ok, report = l.take("a", identityLimit, now.Add(-time.Hour))
 	assert.False(t, ok, "a clock that goes back gives nothing")
 	assert.False(t, report)
 	now = now.Add(reportEvery - time.Second)
 	drain("a", int(reportEvery/time.Second-1)*ratePerSecond)
-	_, report = l.allow("a", now)
+	_, report = l.take("a", identityLimit, now)
 	assert.False(t, report)
 	now = now.Add(time.Second)
 	drain("a", ratePerSecond)
-	_, report = l.allow("a", now)
+	_, report = l.take("a", identityLimit, now)
 	assert.True(t, report)
+}
+
+// TestLimiter_PerUser: varying the identity gives no more room than the user has,
+// and scheduled tasks of one system user do not use up each other's.
+func TestLimiter_PerUser(t *testing.T) {
+	t.Parallel()
+	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
+	l := NewLimiter()
+	by := func(identity string) proposals.Proposer {
+		return proposals.Proposer{Identity: identity, UserKey: "user"}
+	}
+	for i := range userFactor * rateBurst {
+		ok, _ := l.allow(by(strconv.Itoa(i)), "mcp", now)
+		require.True(t, ok)
+	}
+	ok, report := l.allow(by("new"), "mcp", now)
+	assert.False(t, ok)
+	assert.True(t, report)
+	_, report = l.allow(by("newer"), "mcp", now)
+	assert.False(t, report, "one report for the user, not one per identity")
+	for i := range userFactor * rateBurst {
+		ok, _ = l.allow(by("task"+strconv.Itoa(i)), "schedule:x", now)
+		require.True(t, ok)
+	}
+	ok, _ = l.allow(proposals.Proposer{Identity: "i", UserKey: "other"}, "mcp", now)
+	assert.True(t, ok)
+}
+
+// TestFailed_Logs: a failure is logged also when the time was up, and not when
+// the caller went away.
+//
+//nolint:paralleltest // it replaces the default logger
+func TestFailed_Logs(t *testing.T) {
+	logged := logtest.Capture(t, slog.LevelError)
+	expired, cancel := context.WithTimeout(context.Background(), -time.Second)
+	defer cancel()
+	require.Error(t, failed(expired, "reason", errors.New("too late")))
+	assert.Contains(t, logged(), "too late")
+	gone, cancelGone := context.WithCancel(context.Background())
+	cancelGone()
+	require.Error(t, failed(gone, "reason", errors.New("went away")))
+	assert.NotContains(t, logged(), "went away")
 }
 
 // TestLimiter_Bounded: a flood of identities neither grows the table without
@@ -176,20 +254,20 @@ func TestLimiter_Bounded(t *testing.T) {
 	now := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	l := NewLimiter()
 	for range maxBuckets - 1 {
-		l.allow(strconv.Itoa(len(l.buckets)), now)
+		l.take(strconv.Itoa(len(l.buckets)), identityLimit, now)
 	}
 	now = now.Add(time.Second)
 	for range rateBurst {
-		l.allow("spent", now)
+		l.take("spent", identityLimit, now)
 	}
-	l.allow("new", now)
+	l.take("new", identityLimit, now)
 	assert.LessOrEqual(t, len(l.buckets), maxBuckets)
-	ok, _ := l.allow("spent", now)
+	ok, _ := l.take("spent", identityLimit, now)
 	assert.False(t, ok)
 
 	l = NewLimiter()
 	for i := range maxBuckets + 5 {
-		l.allow(strconv.Itoa(i), now.Add(time.Duration(i)*time.Microsecond))
+		l.take(strconv.Itoa(i), identityLimit, now.Add(time.Duration(i)*time.Microsecond))
 	}
 	assert.Len(t, l.buckets, maxBuckets)
 	assert.NotContains(t, l.buckets, "0", "the one unused for longest goes")

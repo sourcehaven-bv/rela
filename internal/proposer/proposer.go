@@ -18,6 +18,13 @@
 // An error, a result and a receipt hold what the caller itself supplied, and
 // the ids that rela chose. They never hold a stored value. A changeset of
 // someone else, an expired one and a missing one give the same error.
+//
+// # Content that is erased meanwhile
+//
+// A proposal copies what it changes. A purge of an entity removes the copies
+// that are stored, but not those still in memory. So once an op is stored, it
+// is planned a second time. When its row is gone, or no longer holds what the
+// op copied, the op is taken out again. A purge that comes later finds it.
 package proposer
 
 import (
@@ -60,13 +67,13 @@ type Planner interface {
 // reviewer's methods.
 type Store interface {
 	Create(ctx context.Context, cs proposals.Changeset, now time.Time) (proposals.Changeset, error)
-	Usage(ctx context.Context, identity, source string, now time.Time) (proposals.Usage, error)
+	Usage(ctx context.Context, p proposals.Proposer, source string, now time.Time) (proposals.Usage, error)
 	Append(
-		ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op,
+		ctx context.Context, id string, p proposals.Proposer, source string, revision int64, ops []proposals.Op,
 		now time.Time,
 	) (proposals.Changeset, error)
 	RemoveLast(
-		ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+		ctx context.Context, id string, p proposals.Proposer, source string, revision int64, seq int, now time.Time,
 	) (proposals.Changeset, error)
 	Discard(ctx context.Context, id string, p proposals.Proposer, source string, now time.Time) error
 	Get(ctx context.Context, id string, now time.Time) (proposals.Changeset, error)

@@ -63,9 +63,13 @@ func checkRequiredText(field, s string) error {
 	return CheckText(field, s, MaxLabelRunes)
 }
 
-// CheckProposer validates p: a non-empty identity, and labels per [CheckText].
+// CheckProposer validates p: a non-empty identity and user key, and labels per
+// [CheckText]. Without a user key an erasure could not find the changeset.
 func CheckProposer(p Proposer) error {
 	if err := checkRequiredText("proposer identity", p.Identity); err != nil {
+		return err
+	}
+	if err := CheckUserKey(p.UserKey); err != nil {
 		return err
 	}
 	if err := CheckText("proposer user", p.User, MaxLabelRunes); err != nil {
@@ -73,6 +77,9 @@ func CheckProposer(p Proposer) error {
 	}
 	return CheckText("proposer tool", p.Tool, MaxLabelRunes)
 }
+
+// CheckUserKey validates a [Proposer.UserKey].
+func CheckUserKey(key string) error { return checkRequiredText("proposer user key", key) }
 
 // CheckChangeset validates the fields of a changeset passed to
 // [Store.Create]: its id, proposer, labels, note and expiry. It must carry
@@ -265,7 +272,7 @@ func checkBody(b *Text) error {
 }
 
 // CheckValues validates property values: at most [MaxValues], each property
-// named once, each value valid JSON of at most [MaxValueBytes], and an unset
+// named once, each value valid JSON in UTF-8 of at most [MaxValueBytes], and an unset
 // value without a proposed side.
 func CheckValues(vs []Value) error {
 	if len(vs) > MaxValues {
@@ -299,6 +306,9 @@ func checkJSON(raw json.RawMessage) error {
 	}
 	if len(raw) > MaxValueBytes {
 		return invalid("a value is at most %d bytes", MaxValueBytes)
+	}
+	if !utf8.Valid(raw) {
+		return invalid("a value must be valid UTF-8")
 	}
 	if !json.Valid(raw) {
 		return invalid("a value must be valid JSON")

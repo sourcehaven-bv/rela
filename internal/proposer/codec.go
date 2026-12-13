@@ -6,9 +6,11 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"unicode"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -78,13 +80,45 @@ func encodeValues(op entitymanager.ChangeOp, base map[string]any) ([]proposals.V
 }
 
 func encodeJSON(v any) (json.RawMessage, error) {
-	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	if err := enc.Encode(v); err != nil {
+	raw, err := proposals.Encode(v)
+	if err != nil {
 		return nil, errors.New("proposer: a value has no JSON form")
 	}
-	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+	if !validText(reflect.ValueOf(v)) {
+		return nil, errors.New("proposer: a value is not valid UTF-8")
+	}
+	return raw, nil
+}
+
+// validText reports whether every string in v is valid UTF-8. The JSON encoder
+// replaces what is not, without an error. v has a JSON form, so it has no cycle.
+func validText(v reflect.Value) bool {
+	switch v.Kind() {
+	case reflect.String:
+		return utf8.ValidString(v.String())
+	case reflect.Interface, reflect.Pointer:
+		return v.IsNil() || validText(v.Elem())
+	case reflect.Map:
+		for it := v.MapRange(); it.Next(); {
+			if !validText(it.Key()) || !validText(it.Value()) {
+				return false
+			}
+		}
+	case reflect.Slice, reflect.Array:
+		for i := range v.Len() {
+			if !validText(v.Index(i)) {
+				return false
+			}
+		}
+	case reflect.Struct:
+		for _, field := range v.Fields() {
+			if !validText(field) {
+				return false
+			}
+		}
+	default:
+	}
+	return true
 }
 
 // decodeOp returns the planned form of a stored op, as a later op needs it.

@@ -17,15 +17,16 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
 
-// schedulePrefix starts the source label of a schedule.
-const schedulePrefix = "schedule:"
-
 // idBytes gives a changeset id of 16 characters.
 const idBytes = 10
 
 // ErrNoPrincipal reports a proposal by nobody: ctx has no principal, or only
 // the default that says the caller is unknown.
 var ErrNoPrincipal = errors.New("a proposal needs a known user")
+
+// errName refuses a principal whose hash would also be that of another one,
+// because encoding/json replaces what is not UTF-8.
+var errName = errors.New("a proposal needs a user and a client whose names are valid UTF-8 text")
 
 // IdentityOf returns the key under which the changesets of p are kept. Two
 // clients of one user with other rights get different keys, and so do two
@@ -34,16 +35,34 @@ var ErrNoPrincipal = errors.New("a proposal needs a known user")
 //
 // It returns [ErrNoPrincipal] for a p that names no user.
 func IdentityOf(p principal.Principal, source string) (string, error) {
-	if p.IsZero() || p.User == "" || p.User == principal.Unknown {
-		return "", ErrNoPrincipal
+	if err := checkPrincipal(p); err != nil {
+		return "", err
 	}
 	scopes := append([]string{}, p.Scopes()...)
 	slices.Sort(scopes)
-	task, _ := strings.CutPrefix(source, schedulePrefix)
+	task, _ := strings.CutPrefix(source, proposals.SchedulePrefix)
 	if task == source {
 		task = ""
 	}
-	raw, err := json.Marshal([]any{principal.Identity(p), p.PrincipalType(), slices.Compact(scopes), task})
+	return hashOf(principal.Identity(p), p.PrincipalType(), slices.Compact(scopes), task)
+}
+
+// UserKeyOf returns the key of the user of p, whatever client, scopes or
+// claims it comes in with: a hash of the user and the organization.
+// [principal.Identity] also has the client and the name before resolution. An
+// erasure of a person passes the key to [proposals.Store.PurgeProposer]; it
+// needs only the resolved user and the organization id.
+//
+// Errors are those of [IdentityOf].
+func UserKeyOf(p principal.Principal) (string, error) {
+	if err := checkPrincipal(p); err != nil {
+		return "", err
+	}
+	return hashOf("user", p.User, p.OrgID())
+}
+
+func hashOf(parts ...any) (string, error) {
+	raw, err := json.Marshal(parts)
 	if err != nil {
 		return "", fmt.Errorf("proposer: identity: %w", err)
 	}
@@ -51,16 +70,28 @@ func IdentityOf(p principal.Principal, source string) (string, error) {
 	return hex.EncodeToString(sum[:]), nil
 }
 
+func checkPrincipal(p principal.Principal) error {
+	if p.IsZero() || p.User == "" || p.User == principal.Unknown {
+		return ErrNoPrincipal
+	}
+	for _, text := range append(p.Scopes(), p.User, p.Tool, p.RawUser, p.OrgID(), p.PrincipalType()) {
+		if !utf8.ValidString(text) {
+			return errName
+		}
+	}
+	return nil
+}
+
 // ScheduleSource returns the source label of a scheduled task. It refuses a
 // name that does not fit, because a cut name could be that of another task.
 func ScheduleSource(task string) (string, error) {
-	source := schedulePrefix + task
+	source := proposals.SchedulePrefix + task
 	if task == "" {
 		return "", errors.New("proposer: a scheduled task that proposes needs a name")
 	}
 	if err := proposals.CheckText("the task name", source, proposals.MaxLabelRunes); err != nil {
 		return "", fmt.Errorf("proposer: a task that proposes has a name of at most %d characters "+
-			"and no control characters: %w", proposals.MaxLabelRunes-utf8.RuneCountInString(schedulePrefix), err)
+			"and no control characters: %w", proposals.MaxLabelRunes-utf8.RuneCountInString(proposals.SchedulePrefix), err)
 	}
 	return source, nil
 }
@@ -94,8 +125,13 @@ func proposerOn(ctx context.Context, source string) (proposals.Proposer, error) 
 	if err != nil {
 		return proposals.Proposer{}, err
 	}
+	userKey, err := UserKeyOf(p)
+	if err != nil {
+		return proposals.Proposer{}, err
+	}
 	return proposals.Proposer{
 		Identity: identity,
+		UserKey:  userKey,
 		User:     cleanText(p.User, proposals.MaxLabelRunes),
 		Tool:     cleanText(p.Tool, proposals.MaxLabelRunes),
 	}, nil

@@ -31,9 +31,17 @@ type Change struct {
 	State      proposals.OpState
 }
 
+// The calls about a whole changeset, as the audit log names them.
+const (
+	attemptRun      = "run"
+	attemptSubmit   = "submit"
+	attemptWithdraw = "withdraw"
+)
+
 // OpenChangeset returns a stored session of the principal on ctx. source is
 // the label of where the changes come from. With an empty id the session has a
-// new changeset, which is stored with its first op. Otherwise id must be an
+// new changeset, which is stored with its first op. The transport chooses
+// source; a client must not, because a schedule has room of its own. Otherwise id must be an
 // open changeset of the same principal and source.
 func (w *Writer) OpenChangeset(ctx context.Context, source, id string) (*Session, error) {
 	p, err := proposerOn(ctx, source)
@@ -72,6 +80,15 @@ func (w *Writer) OpenChangeset(ctx context.Context, source, id string) (*Session
 // It fails when the proposer has no room for one more changeset, so that a
 // script that cannot store its result does not start.
 func (w *Writer) OpenRun(ctx context.Context, source, id string) (*Session, error) {
+	s, err := w.openRun(ctx, source, id)
+	var refused *RefusedError
+	if errors.As(err, &refused) {
+		w.recordChangeset(ctx, id, attemptRun, err)
+	}
+	return s, err
+}
+
+func (w *Writer) openRun(ctx context.Context, source, id string) (*Session, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
 		return nil, err
@@ -88,7 +105,7 @@ func (w *Writer) OpenRun(ctx context.Context, source, id string) (*Session, erro
 			return nil, explain(ctx, err, "")
 		}
 	}
-	usage, err := w.deps.Store.Usage(ctx, p.Identity, source, w.deps.Clock.Now())
+	usage, err := w.deps.Store.Usage(ctx, p, source, w.deps.Clock.Now())
 	if err != nil {
 		return nil, explain(ctx, err, "")
 	}
@@ -120,7 +137,7 @@ func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summar
 		return Summary{}, nil
 	}
 	s.finished = true
-	ops := s.cs.Ops
+	stored, ops := s.cs.Ops, s.ops
 	s.cs.Ops, s.ops = nil, nil
 	if !succeeded || len(ops) == 0 {
 		return Summary{}, nil
@@ -128,52 +145,83 @@ func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summar
 	if _, err := s.ownerOn(ctx); err != nil {
 		return Summary{}, err
 	}
-	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
+	cs, err := w.finish(ctx, s, stored, ops)
+	if err != nil {
+		w.recordChangeset(context.WithoutCancel(ctx), s.id, attemptRun, err)
+		return Summary{}, err
+	}
+	return summarize(cs), nil
+}
+
+// finish stores and submits ops, or leaves nothing stored. What it finds
+// submitted after a failure counts as done: another attempt of the run did it, or
+// a connection broke after the last step.
+func (w *Writer) finish(
+	ctx context.Context, s *Session, stored []proposals.Op, ops []plannedOp,
+) (proposals.Changeset, error) {
+	workCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
 	now := w.deps.Clock.Now()
 	fresh := newChangeset(s.id, s.proposer, s.source)
 	fresh.Expires = now.Add(runLifetime)
-	if _, err := w.deps.Store.Create(ctx, fresh, now); err != nil {
-		if have, ok := w.submitted(ctx, s); ok {
-			return summarize(have), nil
+	fresh, err := w.deps.Store.Create(workCtx, fresh, now)
+	created := err == nil
+	if created {
+		var cs proposals.Changeset
+		if cs, err = w.submitOps(workCtx, fresh, stored, ops, now); err == nil {
+			return cs, nil
 		}
-		return Summary{}, explain(ctx, err, reasonWaiting)
+	} else {
+		err = storeErr(err, reasonWaiting)
 	}
-	cs, err := w.submitOps(ctx, fresh, ops, now)
-	if err == nil {
-		return summarize(cs), nil
+	if have, ok := w.cleanUp(ctx, s, created); ok {
+		return have, nil
 	}
-	if discardErr := w.deps.Store.Discard(ctx, s.id, s.proposer, s.source, now); discardErr != nil {
-		if have, ok := w.submitted(ctx, s); ok {
-			return summarize(have), nil
-		}
-		_ = failed(ctx, "a run left a proposal that was not submitted; it expires by itself", discardErr)
-	}
-	return Summary{}, asRefusal(ctx, err)
+	return proposals.Changeset{}, asRefusal(workCtx, err)
 }
 
-// submitOps adds ops to the stored, empty cs and submits it.
+// cleanUp removes the changeset of a run that failed, when this attempt created
+// it. The work may have failed because its time was up, so each step here gets
+// its own. It returns the changeset when it turns out to be submitted.
+func (w *Writer) cleanUp(ctx context.Context, s *Session, created bool) (proposals.Changeset, bool) {
+	var discardErr error
+	if created {
+		discardCtx, cancel := cleanupCtx(ctx)
+		defer cancel()
+		discardErr = w.deps.Store.Discard(discardCtx, s.id, s.proposer, s.source, w.deps.Clock.Now())
+		if discardErr == nil || errors.Is(discardErr, proposals.ErrNotFound) {
+			return proposals.Changeset{}, false
+		}
+	}
+	readCtx, cancel := cleanupCtx(ctx)
+	defer cancel()
+	if have, ok := w.submitted(readCtx, s); ok {
+		return have, true
+	}
+	if discardErr != nil {
+		_ = failed(readCtx, "a run left a proposal that was not submitted; it expires by itself", discardErr)
+	}
+	return proposals.Changeset{}, false
+}
+
+// submitOps adds stored, the stored form of ops, to the empty cs and submits
+// it. In between it checks every op again, see recheck, because a run can
+// take long.
 func (w *Writer) submitOps(
-	ctx context.Context, cs proposals.Changeset, ops []proposals.Op, now time.Time,
+	ctx context.Context, cs proposals.Changeset, stored []proposals.Op, ops []plannedOp, now time.Time,
 ) (proposals.Changeset, error) {
-	bare := slices.Clone(ops)
+	bare := slices.Clone(stored)
 	for i := range bare {
 		bare[i].Seq, bare[i].State = 0, ""
 	}
-	stored, err := w.deps.Store.Append(ctx, cs.ID, cs.Proposer, cs.Source, 0, bare, now)
-	if err != nil {
+	if _, err := w.deps.Store.Append(
+		ctx, cs.ID, cs.Proposer, cs.Source, cs.Revision, bare, now,
+	); err != nil {
 		return proposals.Changeset{}, storeErr(err, reasonFull)
 	}
-	for _, op := range stored.Ops {
-		if !op.Generated {
-			continue
-		}
-		taken, idErr := w.deps.IDs.IDTakenFolded(ctx, op.Target.ID, "")
-		if idErr != nil {
-			return proposals.Changeset{}, storeErr(idErr, "")
-		}
-		if taken {
-			return proposals.Changeset{}, storeErr(proposals.ErrIDTaken, "")
+	for i, op := range ops {
+		if err := w.recheck(ctx, ops[:i], op, stored[i]); err != nil {
+			return proposals.Changeset{}, err
 		}
 	}
 	out, err := w.deps.Store.Transition(ctx, cs.ID, cs.Proposer, []proposals.Status{proposals.StatusOpen},
@@ -191,7 +239,7 @@ func (w *Writer) submitted(ctx context.Context, s *Session) (proposals.Changeset
 // Submit hands an open changeset of the caller to the reviewers. After that it
 // takes no more changes.
 func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error) {
-	p, cs, err := w.take(ctx, source, id)
+	p, cs, err := w.take(ctx, source, id, attemptSubmit)
 	if err != nil {
 		return Summary{}, err
 	}
@@ -211,7 +259,7 @@ func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error)
 // that was never submitted is removed. A submitted one stays for a while as
 // withdrawn, and counts against the caller's room until then.
 func (w *Writer) Withdraw(ctx context.Context, source, id string) error {
-	p, cs, err := w.take(ctx, source, id)
+	p, cs, err := w.take(ctx, source, id, attemptWithdraw)
 	if err != nil {
 		return err
 	}
@@ -277,13 +325,19 @@ func (w *Writer) Describe(ctx context.Context, source, id string) (Summary, []Ch
 
 // take is the common start of a call that moves a changeset on: it takes one
 // token of the rate limit and loads the changeset.
-func (w *Writer) take(ctx context.Context, source, id string) (proposals.Proposer, proposals.Changeset, error) {
+func (w *Writer) take(
+	ctx context.Context, source, id, attempted string,
+) (proposals.Proposer, proposals.Changeset, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
 		return proposals.Proposer{}, proposals.Changeset{}, err
 	}
-	if ok, _ := w.deps.Limiter.allow(p.Identity, w.deps.Clock.Now()); !ok {
-		return p, proposals.Changeset{}, &RefusedError{Reason: errRate.Error(), Err: errRate}
+	if ok, report := w.deps.Limiter.allow(p, source, w.deps.Clock.Now()); !ok {
+		limited := rateRefusal()
+		if report {
+			w.recordChangeset(ctx, id, attempted, limited)
+		}
+		return p, proposals.Changeset{}, limited
 	}
 	cs, err := w.own(ctx, p, id)
 	return p, cs, asRefusal(ctx, err)

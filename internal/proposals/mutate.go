@@ -12,7 +12,7 @@ import (
 )
 
 // The Apply functions are the state machine every backend shares. Each
-// validates its input, changes cs in place and sets Updated, or returns an
+// validates its input, changes cs in place and calls touch, or returns an
 // error and leaves cs unchanged. A backend loads a changeset under its lock,
 // calls one, and writes the result back, so the rules live in one place.
 //
@@ -20,6 +20,13 @@ import (
 // built. Rejecting and editing need an op whose stored state is pending; an
 // op under a claim, lapsed or not, is taken over with a new claim first, so a
 // slow reviewer's late completion can never land on content nobody applied.
+
+// touch records that cs changed at now. Every change goes through it, because
+// [ErrChanged] depends on the revision.
+func touch(cs *Changeset, now time.Time) {
+	cs.Updated = Instant(now)
+	cs.Revision++
+}
 
 // requireOpen returns an error unless cs is open and belongs to p and source.
 func requireOpen(cs *Changeset, p Proposer, source string) error {
@@ -34,14 +41,14 @@ func requireOpen(cs *Changeset, p Proposer, source string) error {
 
 // ApplyAppend appends ops to cs per [Store.Append], except that the caller
 // checks the generated ids with [CheckAppendIDs].
-func ApplyAppend(cs *Changeset, p Proposer, source string, after int, ops []Op, now time.Time) error {
+func ApplyAppend(cs *Changeset, p Proposer, source string, revision int64, ops []Op, now time.Time) error {
 	if err := CheckOps(ops); err != nil {
 		return err
 	}
 	if err := requireOpen(cs, p, source); err != nil {
 		return err
 	}
-	if LastSeq(cs.Ops) != after {
+	if cs.Revision != revision {
 		return ErrChanged
 	}
 	if len(cs.Ops)+len(ops) > MaxOps {
@@ -50,28 +57,28 @@ func ApplyAppend(cs *Changeset, p Proposer, source string, after int, ops []Op, 
 	if Size(cs.Ops)+Size(ops) > MaxChangesetBytes {
 		return ErrLimit
 	}
-	next := max(after, cs.SeqFloor)
+	next := max(LastSeq(cs.Ops), cs.SeqFloor)
 	for _, op := range ops {
 		next++
 		op.Seq = next
 		op.State = OpPending
 		cs.Ops = append(cs.Ops, compactOp(op))
 	}
-	cs.Updated = Instant(now)
+	touch(cs, now)
 	return nil
 }
 
 // ApplyRemoveLast removes the last op of cs per [Store.RemoveLast].
-func ApplyRemoveLast(cs *Changeset, p Proposer, source string, seq int, now time.Time) error {
+func ApplyRemoveLast(cs *Changeset, p Proposer, source string, revision int64, seq int, now time.Time) error {
 	if err := requireOpen(cs, p, source); err != nil {
 		return err
 	}
-	if seq < 1 || LastSeq(cs.Ops) != seq {
+	if cs.Revision != revision || seq < 1 || LastSeq(cs.Ops) != seq {
 		return ErrChanged
 	}
 	cs.Ops = slices.DeleteFunc(slices.Clone(cs.Ops), func(op Op) bool { return op.Seq == seq })
 	cs.SeqFloor = max(cs.SeqFloor, seq)
-	cs.Updated = Instant(now)
+	touch(cs, now)
 	return nil
 }
 
@@ -81,7 +88,7 @@ func CheckDiscard(cs Changeset, p Proposer, source string) error { return requir
 // Check returns the error that [Store.Create] gives at this usage, or nil.
 func (u Usage) Check() error {
 	switch {
-	case u.PerSource >= MaxOpenPerSource || u.PerIdentity >= MaxOpenPerIdentity:
+	case u.PerSource >= MaxOpenPerSource, u.PerIdentity >= MaxOpenPerIdentity, u.PerUser >= MaxOpenPerUser:
 		return ErrLimit
 	case u.Total >= MaxChangesets:
 		return ErrFull
@@ -89,12 +96,17 @@ func (u Usage) Check() error {
 	return nil
 }
 
-// CountUsage computes the [Usage] of identity and source over the live
-// changesets.
-func CountUsage(live []Changeset, identity, source string) Usage {
+// CountUsage computes the [Usage] of p and source over the live changesets.
+func CountUsage(live []Changeset, p Proposer, source string) Usage {
 	u := Usage{Total: len(live)}
 	for _, cs := range live {
-		if cs.Proposer.Identity != identity || !cs.Status.Undecided() {
+		if !cs.Status.Undecided() {
+			continue
+		}
+		if cs.Proposer.UserKey == p.UserKey && !IsSchedule(cs.Source) && !IsSchedule(source) {
+			u.PerUser++
+		}
+		if cs.Proposer.Identity != p.Identity {
 			continue
 		}
 		u.PerIdentity++
@@ -105,8 +117,21 @@ func CountUsage(live []Changeset, identity, source string) Usage {
 	return u
 }
 
-// compactOp stores op's values in compact JSON, the form encoding/json
-// writes them in, so a value reads back as stored and its size is stable.
+// Encode returns the JSON form that a backend stores v in. It writes <, > and
+// & as they are. The default of encoding/json writes six bytes for each, so a
+// value that passed the size checks would grow past them in the store.
+func Encode(v any) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, err
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+// compactOp stores op's values in compact JSON, the form [Encode] writes them
+// in, so a value reads back as stored and its size is stable.
 func compactOp(op Op) Op {
 	op.Values = compactValues(op.Values)
 	if op.Relation != nil {
@@ -137,8 +162,7 @@ func compactJSON(raw json.RawMessage) json.RawMessage {
 	return buf.Bytes()
 }
 
-// LastSeq returns the highest seq in ops, and 0 when there are none. It is what
-// [Store.Append] takes as the op the caller planned against.
+// LastSeq returns the highest seq in ops, and 0 when there are none.
 func LastSeq(ops []Op) int {
 	highest := 0
 	for _, op := range ops {
@@ -195,7 +219,7 @@ func ApplyClaim(cs *Changeset, c Claim, now time.Time) error {
 		cs.Ops[i].DecidedBy = c.By
 	}
 	cs.Expires = laterOf(cs.Expires, Instant(c.Until))
-	cs.Updated = Instant(now)
+	touch(cs, now)
 	return nil
 }
 
@@ -310,7 +334,7 @@ func ApplyRelease(cs *Changeset, token string, now time.Time) (bool, error) {
 		found = true
 	}
 	if found {
-		cs.Updated = Instant(now)
+		touch(cs, now)
 	}
 	return found, nil
 }
@@ -372,7 +396,7 @@ func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now 
 		return ErrLimit
 	}
 	cs.Ops = ops
-	cs.Updated = Instant(now)
+	touch(cs, now)
 	return nil
 }
 
@@ -575,7 +599,7 @@ func indexesIn(cs *Changeset, seqs []int, ok func(Op) bool) ([]int, error) {
 // its ops is undecided. A changeset with no ops left keeps its status, and a
 // stale one is kept for [MaxUnreviewedLifetime] at most.
 func settle(cs *Changeset, expires, now time.Time) {
-	cs.Updated = Instant(now)
+	touch(cs, now)
 	if cs.Status != StatusSubmitted || len(cs.Ops) == 0 {
 		return
 	}

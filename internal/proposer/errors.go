@@ -18,6 +18,15 @@ import (
 // changeRename names a refused rename in the audit log; it is no kind of op.
 const changeRename entitymanager.ChangeKind = "rename"
 
+// ruleKindProposal is the rule kind of a refusal that is not one of the ACL, and
+// the class constants are rule ids that several places give.
+const (
+	ruleKindProposal = "proposal"
+	classClosed      = "closed"
+	classLimit       = "limit"
+	classTooLarge    = "too-large"
+)
+
 const expectationUnsupported = "a proposal cannot depend on a version of the entity; leave the expected version out. " +
 	"The reviewer sees what changed in the meantime"
 
@@ -29,6 +38,8 @@ type RefusedError struct {
 	Reason string
 	Err    error
 
+	// class names the refusal in the audit log. It is empty for a failure of
+	// the server, which is logged and not a refusal.
 	class string
 }
 
@@ -45,13 +56,19 @@ func (e *AlreadyProposedError) Error() string {
 	return "an earlier attempt of this run already submitted its changes as proposal " + e.Changeset
 }
 
-// failed logs err and returns the refusal that hides its text.
+// failed logs err and returns the refusal that hides its text. It logs nothing
+// when the caller went away. The ctx of [cleanupCtx] is never canceled, so what
+// goes wrong there is always logged.
 func failed(ctx context.Context, reason string, err error) error {
-	if ctx.Err() == nil {
+	if !errors.Is(ctx.Err(), context.Canceled) {
 		slog.ErrorContext(ctx, "proposer: "+reason, "error", err)
 	}
 	return &RefusedError{Reason: reason, Err: err}
 }
+
+// errMoved reports a stored op whose row is gone, or no longer holds what the op
+// copied from it.
+var errMoved = errors.New("proposer: the row of the op changed")
 
 const (
 	reasonNotFound = "you have no proposal with this id, or it has expired; start a new one"
@@ -61,45 +78,59 @@ const (
 	reasonStoreFull = "the server holds too many proposals; ask a person to review some, and try again later"
 	reasonFull      = "this proposal is full; submit it and propose the rest in a new one"
 	reasonServer    = "the server could not store the proposal; look at what it holds before you try again"
-	reasonBusy      = "other changes came in at the same time; nothing was proposed, so try again"
+	reasonMoved     = "what this proposal changes was changed, replaced or deleted in the meantime; nothing was " +
+		"proposed, so read it again and try again"
+	reasonBusy = "other changes came in at the same time; nothing was proposed, so try again"
 )
 
 // explain turns an error of the proposal store into one for the caller. full
 // is the reason to give for [proposals.ErrLimit].
 func explain(ctx context.Context, err error, full string) error {
-	var reason string
+	var reason, class string
 	switch {
 	case err == nil:
 		return nil
 	case errors.Is(err, proposals.ErrNotFound):
-		reason = reasonNotFound
+		reason, class = reasonNotFound, "not-found"
 	case errors.Is(err, proposals.ErrConflict):
-		reason = reasonClosed
+		reason, class = reasonClosed, classClosed
 	case errors.Is(err, proposals.ErrLimit):
-		reason = full
+		reason, class = full, classLimit
 	case errors.Is(err, proposals.ErrFull):
-		reason = reasonStoreFull
+		reason, class = reasonStoreFull, "store-full"
 	case errors.Is(err, proposals.ErrIDTaken), errors.Is(err, proposals.ErrChanged):
-		reason = reasonBusy
+		reason, class = reasonBusy, "busy"
+	case errors.Is(err, errMoved):
+		reason, class = reasonMoved, "changed"
 	default:
 		return failed(ctx, reasonServer, err)
 	}
-	return &RefusedError{Reason: reason, Err: err}
+	return &RefusedError{Reason: reason, Err: err, class: class}
 }
 
 // recordRefusal writes the denied-write record of a refused proposal. It names
-// what was attempted and the class of the refusal, and no values. A ctx that
-// was canceled refused nothing.
-func (w *Writer) recordRefusal(ctx context.Context, op entitymanager.ChangeOp, err error) {
-	if ctx.Err() != nil {
+// what was attempted and the class of the refusal, and no values. A failure of
+// the server and a ctx that was canceled refused nothing.
+func (w *Writer) recordRefusal(ctx context.Context, subject *audit.Subject, attempted string, err error) {
+	kind, id := refusalRule(err)
+	if ctx.Err() != nil || id == "" && kind == ruleKindProposal {
 		return
 	}
-	kind, id := refusalRule(err)
 	w.deps.Audit.Record(audit.Stamp(ctx, audit.Record{
-		Time: w.deps.Clock.Now().UTC().Truncate(time.Microsecond), Op: audit.OpDeniedWrite, Subject: subjectOf(op),
+		Time: w.deps.Clock.Now().UTC().Truncate(time.Microsecond), Op: audit.OpDeniedWrite, Subject: subject,
 		Principal: principal.From(ctx), TriggeredBy: audit.TriggeredByFrom(ctx), AssertedBy: audit.AssertedByFrom(ctx),
-		Summary: fmt.Sprintf("denied: proposal refused (rule_kind=%s rule_id=%s) attempted propose:%s", kind, id, op.Kind),
+		Summary: fmt.Sprintf("denied: proposal refused (rule_kind=%s rule_id=%s) attempted propose:%s", kind, id, attempted),
 	}))
+}
+
+// recordOp is recordRefusal for one op.
+func (w *Writer) recordOp(ctx context.Context, op entitymanager.ChangeOp, err error) {
+	w.recordRefusal(ctx, subjectOf(op), string(op.Kind), err)
+}
+
+// recordChangeset is recordRefusal for a call about a whole changeset.
+func (w *Writer) recordChangeset(ctx context.Context, id, attempted string, err error) {
+	w.recordRefusal(ctx, &audit.Subject{Kind: "proposal", ID: cleanText(id, proposals.MaxLabelRunes)}, attempted, err)
 }
 
 func refusalRule(err error) (kind, id string) {
@@ -108,7 +139,7 @@ func refusalRule(err error) (kind, id string) {
 	var invalid *entitymanager.ValidationError
 	var clash *entitymanager.PlanRefusedError
 	var missing interface{ EntityNotFound() bool }
-	kind = "proposal"
+	kind = ruleKindProposal
 	switch {
 	case errors.As(err, &forbidden):
 		return forbidden.Decision.RuleKind, forbidden.Decision.RuleID
@@ -128,12 +159,16 @@ func refusalRule(err error) (kind, id string) {
 	return kind, "refused"
 }
 
+// subjectOf names the row of op. The caller chose every part of it, and a
+// refusal can come before anything checked them, so they are cleaned and cut.
 func subjectOf(op entitymanager.ChangeOp) *audit.Subject {
-	if op.Relation != (entity.RelationKey{}) {
+	label := func(s string) string { return cleanText(s, proposals.MaxLabelRunes) }
+	id := func(s string) string { return cleanText(s, maxIDBytes) }
+	if r := op.Relation; r != (entity.RelationKey{}) {
 		return &audit.Subject{
-			Kind: "relation", RelationType: op.Relation.Type, FromID: op.Relation.From,
-			FromFace: string(op.Relation.FromFace), ToID: op.Relation.To,
+			Kind: "relation", RelationType: label(r.Type), FromID: id(r.From), FromFace: label(string(r.FromFace)),
+			ToID: id(r.To),
 		}
 	}
-	return &audit.Subject{Kind: "entity", Type: op.Type, ID: op.Ref.ID, Face: string(op.Ref.Face)}
+	return &audit.Subject{Kind: "entity", Type: label(op.Type), ID: id(op.Ref.ID), Face: label(string(op.Ref.Face))}
 }

@@ -41,6 +41,9 @@ type plannedOp struct {
 	// derived names the values that were computed from stored rows, which the
 	// proposer may not be able to read.
 	derived []string
+	// asked is the op as the caller gave it, for the row that was planned. Only
+	// the session that planned the op has it.
+	asked entitymanager.ChangeOp
 }
 
 func newSession(cs proposals.Changeset) *Session {
@@ -119,23 +122,24 @@ func (s *Session) ownerOn(ctx context.Context) (proposals.Proposer, error) {
 	return p, nil
 }
 
-// adopt makes cs the state of s. It keeps what s knows about the ops it
-// planned itself.
+// adopt makes cs the state of s. The ops come from cs, because someone else can
+// have renamed or removed what they name. Only which values were derived is not
+// stored, so that stays as s knows it.
 func (s *Session) adopt(cs proposals.Changeset) error {
 	ops := make([]plannedOp, 0, len(cs.Ops))
 	for _, op := range cs.Ops {
 		if op.State != proposals.OpPending {
 			continue
 		}
-		if i := slices.IndexFunc(s.ops, func(have plannedOp) bool { return have.Seq == op.Seq }); i >= 0 {
-			ops = append(ops, s.ops[i])
-			continue
-		}
 		decoded, err := decodeOp(op)
 		if err != nil {
 			return err
 		}
-		ops = append(ops, plannedOp{ChangeOp: decoded, derived: rowsValues(decoded.Values)})
+		next := plannedOp{ChangeOp: decoded, derived: rowsValues(decoded.Values)}
+		if i := slices.IndexFunc(s.ops, func(have plannedOp) bool { return have.Seq == op.Seq }); i >= 0 {
+			next.derived = s.ops[i].derived
+		}
+		ops = append(ops, next)
 	}
 	s.cs, s.ops = cs, ops
 	return nil
@@ -155,9 +159,11 @@ func rowsValues(values map[string]any) []string {
 }
 
 // earlier returns the ops that the next one is planned against.
-func (s *Session) earlier() []entitymanager.ChangeOp {
-	out := make([]entitymanager.ChangeOp, len(s.ops))
-	for i, op := range s.ops {
+func (s *Session) earlier() []entitymanager.ChangeOp { return changeOps(s.ops) }
+
+func changeOps(ops []plannedOp) []entitymanager.ChangeOp {
+	out := make([]entitymanager.ChangeOp, len(ops))
+	for i, op := range ops {
 		out[i] = op.ChangeOp
 	}
 	return out

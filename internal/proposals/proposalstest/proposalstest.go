@@ -28,8 +28,8 @@ type Factory func(t *testing.T) proposals.Store
 var T0 = time.Date(2026, 12, 1, 9, 0, 0, 0, time.UTC)
 
 var (
-	agent  = proposals.Proposer{Identity: "system:notes", User: "system:notes", Tool: "scheduler"}
-	other  = proposals.Proposer{Identity: "integration:bot", User: "integration:bot", Tool: "mcp"}
+	agent  = proposals.Proposer{Identity: "id-notes", UserKey: "user-notes", User: "system:notes", Tool: "scheduler"}
+	other  = proposals.Proposer{Identity: "id-bot", UserKey: "user-bot", User: "integration:bot", Tool: "mcp"}
 	day    = 24 * time.Hour
 	token1 = strings.Repeat("a", tokenLen)
 	token2 = strings.Repeat("b", tokenLen)
@@ -89,6 +89,10 @@ func RunAll(t *testing.T, newStore Factory) {
 		"HookInputChecks":            testHookInputChecks,
 		"ReservedIDs":                testReservedIDs,
 		"ReservationEnds":            testReservationEnds,
+		"RevisionGoesUp":             testRevisionGoesUp,
+		"PlainCharacters":            testPlainCharacters,
+		"PerUserCap":                 testPerUserCap,
+		"RefusesInvalidUTF8":         testRefusesInvalidUTF8,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -165,7 +169,7 @@ func add(
 		if err != nil {
 			return proposals.Changeset{}, err
 		}
-		got, err := s.Append(ctx, id, p, source, proposals.LastSeq(have.Ops), ops, now)
+		got, err := s.Append(ctx, id, p, source, have.Revision, ops, now)
 		if !errors.Is(err, proposals.ErrChanged) {
 			return got, err
 		}
@@ -1035,16 +1039,25 @@ func testRefusesForgedAndNUL(t *testing.T, newStore Factory) {
 	}
 }
 
+// testPurgeProposer pins that an erasure finds what a person proposed with any
+// client, and nothing of others.
 func testPurgeProposer(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
 	mine := withOps(t, s, 1, PatchOp("T-1"))
-	theirs := create(t, s, NewChangeset(other, 2))
-	require.NoError(t, s.PurgeProposer(ctx, agent.Identity))
-	_, err := s.Get(ctx, mine.ID, T0)
-	require.ErrorIs(t, err, proposals.ErrNotFound)
-	_, err = s.Get(ctx, theirs.ID, T0)
+	client := NewChangeset(agent, 2)
+	client.Proposer.Identity = "another client"
+	client = create(t, s, client)
+	theirs := NewChangeset(agent, 3)
+	theirs.Proposer.UserKey = "user-other"
+	theirs = create(t, s, theirs)
+	require.NoError(t, s.PurgeProposer(ctx, agent.UserKey))
+	for _, cs := range []proposals.Changeset{mine, client} {
+		_, err := s.Get(ctx, cs.ID, T0)
+		require.ErrorIs(t, err, proposals.ErrNotFound)
+	}
+	_, err := s.Get(ctx, theirs.ID, T0)
 	require.NoError(t, err)
 	require.ErrorIs(t, s.PurgeProposer(ctx, ""), proposals.ErrInvalid)
 }
@@ -1203,27 +1216,173 @@ func testConcurrentCreateAppend(t *testing.T, newStore Factory) {
 	assert.Len(t, got.Ops, rounds)
 }
 
-// testAppendChanged pins that an append builds on exactly the ops its caller
-// planned against.
+// testAppendChanged pins that an append builds on exactly the changeset its
+// caller planned against, also when an older op than the last one changed.
 func testAppendChanged(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
 	cs := create(t, s, NewChangeset(agent, 1))
-	appendAfter := func(after int, target string) error {
-		_, err := s.Append(ctx, cs.ID, agent, cs.Source, after, []proposals.Op{PatchOp(target)}, T0)
-		return err
+	appendAt := func(revision int64, target string) (proposals.Changeset, error) {
+		return s.Append(ctx, cs.ID, agent, cs.Source, revision, []proposals.Op{PatchOp(target)}, T0)
 	}
-	require.ErrorIs(t, appendAfter(1, "T-1"), proposals.ErrChanged, "the changeset is empty")
-	require.NoError(t, appendAfter(0, "T-1"))
-	require.ErrorIs(t, appendAfter(0, "T-2"), proposals.ErrChanged, "another op came first")
-	require.NoError(t, appendAfter(1, "T-2"))
-	require.NoError(t, s.PurgeEntity(ctx, "T-2", T0))
-	require.ErrorIs(t, appendAfter(2, "T-3"), proposals.ErrChanged, "the last op is gone")
-	require.NoError(t, appendAfter(1, "T-3"))
+	_, err := appendAt(cs.Revision+1, "T-1")
+	require.ErrorIs(t, err, proposals.ErrChanged)
+	first, err := appendAt(cs.Revision, "T-1")
+	require.NoError(t, err)
+	_, err = appendAt(cs.Revision, "T-2")
+	require.ErrorIs(t, err, proposals.ErrChanged, "another op came first")
+	last, err := appendAt(first.Revision, "T-2")
+	require.NoError(t, err)
+
+	want := []int{1, 2}
+	for _, hook := range []struct {
+		name string
+		run  func() error
+		want []int
+	}{
+		{"rename", func() error { return s.RenameEntity(ctx, "T-1", "T-9", T0) }, []int{1, 2}},
+		{"stale", func() error { return s.MarkStale(ctx, "T-9", T0) }, []int{1, 2}},
+		{"purge", func() error { return s.PurgeEntity(ctx, "T-9", T0) }, []int{2}},
+	} {
+		require.NoError(t, hook.run(), hook.name)
+		_, err = appendAt(last.Revision, "T-3")
+		require.ErrorIs(t, err, proposals.ErrChanged, "%s of an earlier op", hook.name)
+		_, err = s.RemoveLast(ctx, cs.ID, agent, cs.Source, last.Revision, 2, T0)
+		require.ErrorIs(t, err, proposals.ErrChanged, "%s of an earlier op", hook.name)
+		last, err = s.Get(ctx, cs.ID, T0)
+		require.NoError(t, err)
+		want = hook.want
+		assert.Equal(t, want, seqs(last), "a refused write changes nothing")
+	}
+	last, err = appendAt(last.Revision, "T-3")
+	require.NoError(t, err)
+	assert.Equal(t, append(want, 3), seqs(last), "no seq is reused")
+}
+
+// testRevisionGoesUp pins that every method that changes a changeset raises
+// its revision.
+func testRevisionGoesUp(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := openWithOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"), PatchOp("T-3"), PatchOp("T-4"))
+	body := []proposals.Value{{Property: "title", Proposed: json.RawMessage(`"edited"`)}}
+	result := []proposals.Result{{Seq: 1, State: proposals.OpAccepted}}
+	before := cs.Revision
+	assert.Positive(t, before)
+	for _, step := range []struct {
+		name string
+		run  func() error
+	}{
+		{"submit", func() error {
+			_, err := s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusOpen},
+				proposals.StatusSubmitted, cs.Expires, T0)
+			return err
+		}},
+		{"edit", func() error { _, err := s.EditOp(ctx, cs.ID, 1, body, nil, "alice", T0); return err }},
+		{"claim", func() error { _, err := s.ClaimOps(ctx, cs.ID, claim(1), T0); return err }},
+		{"release", func() error { return s.ReleaseOps(ctx, cs.ID, token1, T0) }},
+		{"claim again", func() error { _, err := s.ClaimOps(ctx, cs.ID, claim(1), T0); return err }},
+		{"complete", func() error {
+			_, err := s.CompleteOps(ctx, cs.ID, token1, result, cs.Expires, T0)
+			return err
+		}},
+		{"reject", func() error {
+			_, err := s.RejectOps(ctx, cs.ID, []int{2}, "alice", cs.Expires, T0)
+			return err
+		}},
+		{"rename", func() error { return s.RenameEntity(ctx, "T-3", "T-9", T0) }},
+		{"stale", func() error { return s.MarkStale(ctx, "T-9", T0) }},
+		{"purge", func() error { return s.PurgeEntity(ctx, "T-9", T0) }},
+	} {
+		require.NoError(t, step.run(), step.name)
+		got, err := s.Get(ctx, cs.ID, T0)
+		require.NoError(t, err)
+		assert.Equal(t, before+1, got.Revision, step.name)
+		before = got.Revision
+	}
+}
+
+// testPlainCharacters pins that a value keeps its size in the store. A backend
+// that escapes <, > and & stores six bytes for each, and then refuses to edit
+// a value that it took.
+func testPlainCharacters(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	const quotes = 2
+	raw := json.RawMessage(`"` + strings.Repeat("<>&", (proposals.MaxValueBytes-quotes)/len("<>&")) + `"`)
+	op := PatchOp("T-1")
+	op.Values[0].Base, op.Values[0].Proposed = raw, raw
+	op.Body = &proposals.Text{Base: "<a> & b", Proposed: "<b> & a"}
+	cs := withOps(t, s, 1, op, RelateOp("T-1", "T-2"))
 	got, err := s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
-	assert.Equal(t, []int{1, 3}, seqs(got), "a refused append stores nothing, and no seq is reused")
+	assert.Equal(t, string(raw), string(got.Ops[0].Values[0].Base))
+	assert.Equal(t, string(raw), string(got.Ops[0].Values[0].Proposed))
+	assert.Equal(t, op.Body, got.Ops[0].Body)
+	assert.Equal(t, proposals.Size(cs.Ops), proposals.Size(got.Ops))
+	body := "<c>"
+	_, err = s.EditOp(ctx, cs.ID, 1, nil, &body, "alice", T0)
+	require.NoError(t, err, "a value that was taken stays valid")
+}
+
+// testPerUserCap pins that one user cannot fill the store by varying its
+// client or scopes, and that scheduled tasks do not stop each other.
+func testPerUserCap(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	next := 0
+	by := func(identity, source string) proposals.Changeset {
+		next++
+		cs := NewChangeset(agent, next)
+		cs.Proposer.Identity, cs.Source = identity, source
+		return cs
+	}
+	for i := range proposals.MaxOpenPerUser {
+		_, err := s.Create(ctx, by(fmt.Sprintf("client-%d", i), "mcp"), T0)
+		require.NoError(t, err)
+		if i%10 == 0 {
+			_, err = s.Create(ctx, by(fmt.Sprintf("task-%d", i), fmt.Sprintf("schedule:%d", i)), T0)
+			require.NoError(t, err)
+		}
+	}
+	_, err := s.Create(ctx, by("client-new", "mcp"), T0)
+	require.ErrorIs(t, err, proposals.ErrLimit)
+	_, err = s.Create(ctx, by("task-new", "schedule:new"), T0)
+	require.NoError(t, err, "a scheduled task is not stopped by others of its user")
+	create(t, s, NewChangeset(other, next+1))
+	require.NoError(t, s.PurgeProposer(ctx, agent.UserKey))
+	got, err := s.Usage(ctx, other, "mcp", T0)
+	require.NoError(t, err)
+	assert.Equal(t, 1, got.Total, "an erasure finds every identity of the user")
+}
+
+func testRefusesInvalidUTF8(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	const bad = "a\xffb"
+	value := PatchOp("T-1")
+	value.Values[0].Proposed = json.RawMessage(`"` + bad + `"`)
+	base := PatchOp("T-1")
+	base.Values[0].Base = json.RawMessage(`["` + bad + `"]`)
+	body := PatchOp("T-1")
+	body.Body = &proposals.Text{Proposed: bad}
+	cs := create(t, s, NewChangeset(agent, 1))
+	for name, op := range map[string]proposals.Op{"value": value, "base": base, "body": body} {
+		_, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{op}, T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid, name)
+	}
+	for n, p := range []proposals.Proposer{
+		{Identity: bad, UserKey: "k"}, {Identity: "i", UserKey: bad}, {Identity: "i", UserKey: "k", User: bad},
+		{Identity: "i", UserKey: "k", Tool: bad}, {Identity: "i"},
+	} {
+		_, err := s.Create(ctx, NewChangeset(p, n+2), T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid, "proposer %d", n)
+	}
 }
 
 func seqs(cs proposals.Changeset) []int {
@@ -1240,25 +1399,25 @@ func testRemoveLast(t *testing.T, newStore Factory) {
 	ctx := context.Background()
 	cs := openWithOps(t, s, 1, PatchOp("T-1"), CreateOp("T-7"))
 	for _, seq := range []int{0, 1, 3} {
-		_, err := s.RemoveLast(ctx, cs.ID, agent, cs.Source, seq, T0)
+		_, err := s.RemoveLast(ctx, cs.ID, agent, cs.Source, cs.Revision, seq, T0)
 		require.ErrorIs(t, err, proposals.ErrChanged, "op %d is not the last one", seq)
 	}
 	requireHighest(ctx, t, s, "T", 7, T0) //nolint:mnd // the number in T-7
-	got, err := s.RemoveLast(ctx, cs.ID, agent, cs.Source, 2, T0)
+	got, err := s.RemoveLast(ctx, cs.ID, agent, cs.Source, cs.Revision, 2, T0)
 	require.NoError(t, err)
 	assert.Equal(t, []int{1}, seqs(got))
 	assert.Equal(t, 2, got.SeqFloor)
 	requireHighest(ctx, t, s, "T", 0, T0)
-	_, err = s.Append(ctx, cs.ID, agent, cs.Source, 2, []proposals.Op{PatchOp("T-2")}, T0)
+	_, err = s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{PatchOp("T-2")}, T0)
 	require.ErrorIs(t, err, proposals.ErrChanged, "planned against the removed op")
-	got, err = s.Append(ctx, cs.ID, agent, cs.Source, 1, []proposals.Op{PatchOp("T-2")}, T0)
+	got, err = s.Append(ctx, cs.ID, agent, cs.Source, got.Revision, []proposals.Op{PatchOp("T-2")}, T0)
 	require.NoError(t, err)
 	assert.Equal(t, []int{1, 3}, seqs(got), "a removed seq is never reused")
 
-	_, err = s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
+	got, err = s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
 		cs.Expires, T0)
 	require.NoError(t, err)
-	_, err = s.RemoveLast(ctx, cs.ID, agent, cs.Source, 3, T0)
+	_, err = s.RemoveLast(ctx, cs.ID, agent, cs.Source, got.Revision, 3, T0)
 	require.ErrorIs(t, err, proposals.ErrConflict, "a submitted changeset keeps its ops")
 }
 
@@ -1284,6 +1443,9 @@ func testDiscard(t *testing.T, newStore Factory) {
 	}
 }
 
+// openedRevision is the revision after a create and one append.
+const openedRevision = 2
+
 // testForeignIsNotFound pins that a proposer cannot tell a changeset of
 // someone else, an expired one and a missing one apart, nor change any.
 func testForeignIsNotFound(t *testing.T, newStore Factory) {
@@ -1292,11 +1454,11 @@ func testForeignIsNotFound(t *testing.T, newStore Factory) {
 	open := []proposals.Status{proposals.StatusOpen}
 	calls := map[string]func(s proposals.Store, id string, p proposals.Proposer, source string, now time.Time) error{
 		"append": func(s proposals.Store, id string, p proposals.Proposer, source string, now time.Time) error {
-			_, err := s.Append(ctx, id, p, source, 1, []proposals.Op{PatchOp("T-2")}, now)
+			_, err := s.Append(ctx, id, p, source, openedRevision, []proposals.Op{PatchOp("T-2")}, now)
 			return err
 		},
 		"remove": func(s proposals.Store, id string, p proposals.Proposer, source string, now time.Time) error {
-			_, err := s.RemoveLast(ctx, id, p, source, 1, now)
+			_, err := s.RemoveLast(ctx, id, p, source, openedRevision, 1, now)
 			return err
 		},
 		"discard": func(s proposals.Store, id string, p proposals.Proposer, source string, now time.Time) error {
@@ -1315,7 +1477,8 @@ func testForeignIsNotFound(t *testing.T, newStore Factory) {
 		t.Run(name, func(t *testing.T) {
 			s := newStore(t)
 			cs := openWithOps(t, s, 1, PatchOp("T-1")) //nolint:contextcheck // seeds the store
-			foreign := proposals.Proposer{Identity: other.Identity, User: agent.User, Tool: agent.Tool}
+			foreign := agent
+			foreign.Identity = other.Identity
 			require.ErrorIs(t, call(s, cs.ID, foreign, cs.Source, T0), proposals.ErrNotFound, "foreign")
 			require.ErrorIs(t, call(s, "CS-NOSUCH", agent, cs.Source, T0), proposals.ErrNotFound, "missing")
 			got, err := s.Get(ctx, cs.ID, T0)
@@ -1333,28 +1496,32 @@ func testUsage(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
-	requireUsage := func(want proposals.Usage, identity, source string, now time.Time) {
+	requireUsage := func(want proposals.Usage, p proposals.Proposer, source string, now time.Time) {
 		t.Helper()
-		got, err := s.Usage(ctx, identity, source, now)
+		got, err := s.Usage(ctx, p, source, now)
 		require.NoError(t, err)
 		assert.Equal(t, want, got)
 	}
-	requireUsage(proposals.Usage{}, agent.Identity, "schedule:notes", T0)
+	requireUsage(proposals.Usage{}, agent, "schedule:notes", T0)
 	first := withOps(t, s, 1, PatchOp("T-1"))
 	create(t, s, NewChangeset(agent, 2))
 	elsewhere := NewChangeset(agent, 3)
 	elsewhere.Source = "mcp"
 	create(t, s, elsewhere)
 	create(t, s, NewChangeset(other, 4)) //nolint:mnd // the fourth changeset
-	requireUsage(proposals.Usage{PerSource: 2, PerIdentity: 3, Total: 4}, agent.Identity, first.Source, T0)
+	requireUsage(proposals.Usage{PerSource: 2, PerIdentity: 3, Total: 4}, agent, first.Source, T0)
 	_, err := s.Transition(ctx, first.ID, agent, []proposals.Status{proposals.StatusSubmitted},
 		proposals.StatusWithdrawn, T0.Add(day), T0)
 	require.NoError(t, err)
-	requireUsage(proposals.Usage{PerSource: 1, PerIdentity: 3, Total: 4}, agent.Identity, first.Source, T0)
-	requireUsage(proposals.Usage{PerSource: 1, PerIdentity: 2, Total: 3}, agent.Identity, first.Source, T0.Add(day))
+	requireUsage(proposals.Usage{PerSource: 1, PerIdentity: 3, Total: 4}, agent, first.Source, T0)
+	requireUsage(proposals.Usage{PerSource: 1, PerIdentity: 2, Total: 3}, agent, first.Source, T0.Add(day))
+	requireUsage(proposals.Usage{PerSource: 1, PerIdentity: 3, PerUser: 1, Total: 4}, agent, "mcp", T0)
+	client := proposals.Proposer{Identity: "id-client", UserKey: agent.UserKey}
+	requireUsage(proposals.Usage{PerUser: 1, Total: 4}, client, "mcp", T0)
 	require.NoError(t, proposals.Usage{PerSource: proposals.MaxOpenPerSource - 1}.Check())
 	require.ErrorIs(t, proposals.Usage{PerSource: proposals.MaxOpenPerSource}.Check(), proposals.ErrLimit)
 	require.ErrorIs(t, proposals.Usage{PerIdentity: proposals.MaxOpenPerIdentity}.Check(), proposals.ErrLimit)
+	require.ErrorIs(t, proposals.Usage{PerUser: proposals.MaxOpenPerUser}.Check(), proposals.ErrLimit)
 	require.ErrorIs(t, proposals.Usage{Total: proposals.MaxChangesets}.Check(), proposals.ErrFull)
 }
 
@@ -1385,8 +1552,9 @@ func testConcurrentAppendOneWins(t *testing.T, newStore Factory) {
 	var wg sync.WaitGroup
 	var won atomic.Int32
 	for n := range racers {
+		op := PatchOp(fmt.Sprintf("T-%d", n))
 		wg.Go(func() {
-			_, err := s.Append(ctx, cs.ID, agent, cs.Source, 0, []proposals.Op{PatchOp(fmt.Sprintf("T-%d", n))}, T0)
+			_, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{op}, T0)
 			switch {
 			case err == nil:
 				won.Add(1)
@@ -1413,9 +1581,9 @@ func testConcurrentRemoveLast(t *testing.T, newStore Factory) {
 		cs := openWithOps(t, s, n+1, PatchOp("T-1"))
 		var wg sync.WaitGroup
 		var removed, appended error
-		wg.Go(func() { _, removed = s.RemoveLast(ctx, cs.ID, agent, cs.Source, 1, T0) })
+		wg.Go(func() { _, removed = s.RemoveLast(ctx, cs.ID, agent, cs.Source, cs.Revision, 1, T0) })
 		wg.Go(func() {
-			_, appended = s.Append(ctx, cs.ID, agent, cs.Source, 1, []proposals.Op{PatchOp("T-2")}, T0)
+			_, appended = s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{PatchOp("T-2")}, T0)
 		})
 		wg.Wait()
 		if removed == nil {

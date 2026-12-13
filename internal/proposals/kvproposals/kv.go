@@ -95,7 +95,7 @@ func (s *Store) load(ctx context.Context) (*document, error) {
 }
 
 func (s *Store) flush(ctx context.Context, d *document) error {
-	data, err := json.Marshal(d)
+	data, err := proposals.Encode(d)
 	if err != nil {
 		return fmt.Errorf("kvproposals: encode %s: %w", StateKey, err)
 	}
@@ -189,12 +189,12 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	now = proposals.Instant(now)
 	cs.Status = proposals.StatusOpen
 	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
-	cs.Ops = []proposals.Op{}
+	cs.Ops, cs.Revision = []proposals.Op{}, 1
 	err := s.write(ctx, now, func(d *document) error {
 		if slices.ContainsFunc(d.Changesets, func(have proposals.Changeset) bool { return have.ID == cs.ID }) {
 			return proposals.ErrConflict
 		}
-		if err := proposals.CountUsage(d.Changesets, cs.Proposer.Identity, cs.Source).Check(); err != nil {
+		if err := proposals.CountUsage(d.Changesets, cs.Proposer, cs.Source).Check(); err != nil {
 			return err
 		}
 		d.Changesets = append(d.Changesets, cs)
@@ -207,10 +207,12 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 }
 
 // Usage implements [proposals.Store.Usage].
-func (s *Store) Usage(ctx context.Context, identity, source string, now time.Time) (proposals.Usage, error) {
+func (s *Store) Usage(
+	ctx context.Context, p proposals.Proposer, source string, now time.Time,
+) (proposals.Usage, error) {
 	var out proposals.Usage
 	err := s.read(ctx, now, func(live []proposals.Changeset) error {
-		out = proposals.CountUsage(live, identity, source)
+		out = proposals.CountUsage(live, p, source)
 		return nil
 	})
 	return out, err
@@ -218,7 +220,8 @@ func (s *Store) Usage(ctx context.Context, identity, source string, now time.Tim
 
 // Append implements [proposals.Store.Append].
 func (s *Store) Append(
-	ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, ops []proposals.Op,
+	now time.Time,
 ) (proposals.Changeset, error) {
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
@@ -230,7 +233,7 @@ func (s *Store) Append(
 			return proposals.ErrNotFound
 		}
 		cs := cloneChangeset(d.Changesets[i])
-		if err := proposals.ApplyAppend(&cs, p, source, after, ops, now); err != nil {
+		if err := proposals.ApplyAppend(&cs, p, source, revision, ops, now); err != nil {
 			return err
 		}
 		if err := proposals.CheckAppendIDs(ops, reserved(d.Changesets)); err != nil {
@@ -244,10 +247,10 @@ func (s *Store) Append(
 
 // RemoveLast implements [proposals.Store.RemoveLast].
 func (s *Store) RemoveLast(
-	ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, seq int, now time.Time,
 ) (proposals.Changeset, error) {
 	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyRemoveLast(cs, p, source, seq, now)
+		return proposals.ApplyRemoveLast(cs, p, source, revision, seq, now)
 	})
 }
 
@@ -417,8 +420,8 @@ func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error
 }
 
 // PurgeProposer implements [proposals.Store.PurgeProposer].
-func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
-	if err := proposals.CheckProposer(proposals.Proposer{Identity: identity}); err != nil {
+func (s *Store) PurgeProposer(ctx context.Context, userKey string) error {
+	if err := proposals.CheckUserKey(userKey); err != nil {
 		return err
 	}
 	unlock, err := s.lock(ctx)
@@ -431,7 +434,7 @@ func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
 		return err
 	}
 	d.Changesets = slices.DeleteFunc(d.Changesets, func(cs proposals.Changeset) bool {
-		return cs.Proposer.Identity == identity
+		return cs.Proposer.UserKey == userKey
 	})
 	return s.flush(ctx, d)
 }

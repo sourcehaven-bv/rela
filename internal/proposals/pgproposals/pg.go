@@ -1,6 +1,6 @@
 // Package pgproposals is the PostgreSQL-backed [proposals.Store].
 //
-// A changeset is one row (migration 0056) holding the whole changeset as
+// A changeset is one row (migrations 0056 and 0059) holding the whole changeset as
 // JSONB, with the columns its queries filter on beside it, and one
 // changeset_refs row per entity id its ops reference. Every write loads the
 // row FOR UPDATE, applies one of the proposals.Apply functions and writes the
@@ -23,7 +23,8 @@
 //
 // A hook finds changesets through changeset_refs in one statement. An append
 // that commits while that statement runs can add a reference the hook does
-// not see; its op then goes stale when it is applied, and expiry removes it.
+// not see. So internal/proposer looks at the entity again after its append, and
+// takes the op out when the entity is gone or changed.
 //
 // This package does not depend on internal/store; a changeset is not graph
 // content. It shares the store's connection pool, injected by the
@@ -91,7 +92,7 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	now = proposals.Instant(now)
 	cs.Status = proposals.StatusOpen
 	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
-	cs.Ops = []proposals.Op{}
+	cs.Ops, cs.Revision = []proposals.Op{}, 1
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
 		var created int64
 		if err := tx.QueryRow(ctx, `SELECT created FROM changeset_counters FOR UPDATE`).Scan(&created); err != nil {
@@ -138,7 +139,7 @@ func statusesWhere(ok func(proposals.Status) bool) []string {
 }
 
 func checkCaps(ctx context.Context, tx pgx.Tx, cs proposals.Changeset, now time.Time) error {
-	u, taken, err := countUsage(ctx, tx, cs.Proposer.Identity, cs.Source, cs.ID, now)
+	u, taken, err := countUsage(ctx, tx, cs.Proposer, cs.Source, cs.ID, now)
 	if err != nil {
 		return err
 	}
@@ -155,17 +156,20 @@ type rowQuerier interface {
 // countUsage counts what [proposals.CountUsage] counts, and reports whether a
 // live changeset has the given id.
 func countUsage(
-	ctx context.Context, q rowQuerier, identity, source, id string, now time.Time,
+	ctx context.Context, q rowQuerier, p proposals.Proposer, source, id string, now time.Time,
 ) (u proposals.Usage, taken bool, err error) {
 	err = q.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status = ANY($4)),
 		       count(*) FILTER (WHERE proposer_identity = $1 AND status = ANY($5)),
+		       count(*) FILTER (WHERE proposer_user = $7 AND status = ANY($5)
+		                          AND NOT starts_with(source, $8) AND NOT starts_with($2, $8)),
 		       count(*),
 		       coalesce(bool_or(id = $6), false)
 		FROM changesets WHERE expires_at > $3`,
-		identity, source, now,
+		p.Identity, source, now,
 		statusesWhere(proposals.Status.Live), statusesWhere(proposals.Status.Undecided), id,
-	).Scan(&u.PerSource, &u.PerIdentity, &u.Total, &taken)
+		p.UserKey, proposals.SchedulePrefix,
+	).Scan(&u.PerSource, &u.PerIdentity, &u.PerUser, &u.Total, &taken)
 	if err != nil {
 		return proposals.Usage{}, false, fmt.Errorf("pgproposals: count: %w", err)
 	}
@@ -173,8 +177,10 @@ func countUsage(
 }
 
 // Usage implements [proposals.Store.Usage].
-func (s *Store) Usage(ctx context.Context, identity, source string, now time.Time) (proposals.Usage, error) {
-	u, _, err := countUsage(ctx, s.db, identity, source, "", proposals.Instant(now))
+func (s *Store) Usage(
+	ctx context.Context, p proposals.Proposer, source string, now time.Time,
+) (proposals.Usage, error) {
+	u, _, err := countUsage(ctx, s.db, p, source, "", proposals.Instant(now))
 	return u, err
 }
 
@@ -184,9 +190,11 @@ func insert(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
 		return err
 	}
 	_, err = tx.Exec(ctx, `
-		INSERT INTO changesets (id, proposer_identity, source, status, created_at, expires_at, doc, summary)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8)`,
-		cs.ID, cs.Proposer.Identity, cs.Source, string(cs.Status), cs.Created, cs.Expires, doc, summary)
+		INSERT INTO changesets
+		  (id, proposer_identity, proposer_user, source, status, created_at, expires_at, doc, summary)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9)`,
+		cs.ID, cs.Proposer.Identity, cs.Proposer.UserKey, cs.Source, string(cs.Status),
+		cs.Created, cs.Expires, doc, summary)
 	var pgErr *pgconn.PgError
 	if errors.As(err, &pgErr) && pgErr.Code == uniqueViolation {
 		return proposals.ErrConflict
@@ -199,7 +207,7 @@ func insert(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
 
 // encode returns the doc and summary columns of cs.
 func encode(cs proposals.Changeset) (doc, summary []byte, err error) {
-	doc, err = json.Marshal(cs)
+	doc, err = proposals.Encode(cs)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pgproposals: encode: %w", err)
 	}
@@ -208,7 +216,7 @@ func encode(cs proposals.Changeset) (doc, summary []byte, err error) {
 	for i, op := range cs.Ops {
 		reduced.Ops[i] = proposals.Op{Seq: op.Seq, Kind: op.Kind, State: op.State, ClaimUntil: op.ClaimUntil}
 	}
-	summary, err = json.Marshal(reduced)
+	summary, err = proposals.Encode(reduced)
 	if err != nil {
 		return nil, nil, fmt.Errorf("pgproposals: encode summary: %w", err)
 	}
@@ -350,13 +358,14 @@ func (s *Store) each(
 
 // Append implements [proposals.Store.Append].
 func (s *Store) Append(
-	ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, ops []proposals.Op,
+	now time.Time,
 ) (proposals.Changeset, error) {
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
 	}
 	return s.mutateTx(ctx, id, now, func(tx pgx.Tx, cs *proposals.Changeset) error {
-		if err := proposals.ApplyAppend(cs, p, source, after, ops, now); err != nil {
+		if err := proposals.ApplyAppend(cs, p, source, revision, ops, now); err != nil {
 			return err
 		}
 		return checkAppendIDs(ctx, tx, ops, now)
@@ -365,10 +374,10 @@ func (s *Store) Append(
 
 // RemoveLast implements [proposals.Store.RemoveLast].
 func (s *Store) RemoveLast(
-	ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, seq int, now time.Time,
 ) (proposals.Changeset, error) {
 	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyRemoveLast(cs, p, source, seq, now)
+		return proposals.ApplyRemoveLast(cs, p, source, revision, seq, now)
 	})
 }
 
@@ -600,11 +609,11 @@ func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error
 }
 
 // PurgeProposer implements [proposals.Store.PurgeProposer].
-func (s *Store) PurgeProposer(ctx context.Context, identity string) error {
-	if err := proposals.CheckProposer(proposals.Proposer{Identity: identity}); err != nil {
+func (s *Store) PurgeProposer(ctx context.Context, userKey string) error {
+	if err := proposals.CheckUserKey(userKey); err != nil {
 		return err
 	}
-	if _, err := s.db.Exec(ctx, `DELETE FROM changesets WHERE proposer_identity = $1`, identity); err != nil {
+	if _, err := s.db.Exec(ctx, `DELETE FROM changesets WHERE proposer_user = $1`, userKey); err != nil {
 		return fmt.Errorf("pgproposals: purge proposer: %w", err)
 	}
 	return nil

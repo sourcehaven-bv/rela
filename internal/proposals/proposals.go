@@ -45,6 +45,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"strings"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -62,6 +63,13 @@ const (
 	// proposer identity holds across all its sources, so varying the source
 	// label cannot fill the store.
 	MaxOpenPerIdentity = 100
+	// MaxOpenPerUser is the same for one user, see [Proposer.UserKey]. A user
+	// has an identity per client and per set of scopes, so it is above
+	// [MaxOpenPerIdentity], and varying those cannot fill the store either.
+	// Scheduled tasks share a system user, so they are not counted: one task
+	// that proposes too much must not stop the others, and each has its own
+	// identity.
+	MaxOpenPerUser = 300
 	// MaxChangesets is the number of live changesets the whole store holds.
 	MaxChangesets = 2000
 	// MaxValueBytes is the largest JSON value of one property, base or
@@ -99,10 +107,9 @@ var (
 	// status not in the allowed set, an op that is not pending, or a claim
 	// token that does not match.
 	ErrConflict = errors.New("proposals: changeset changed")
-	// ErrChanged reports that the last op of an open changeset is not the one
-	// the caller expected. The caller reads the changeset again, and plans
-	// again.
-	ErrChanged = errors.New("proposals: the changeset has other ops by now")
+	// ErrChanged reports that an open changeset is not at the revision the
+	// caller expected. The caller reads the changeset again, and plans again.
+	ErrChanged = errors.New("proposals: the changeset was changed meanwhile")
 	// ErrLimit reports a write past a cap of one proposer or one changeset.
 	ErrLimit = errors.New("proposals: limit reached")
 	// ErrFull reports a store that already holds [MaxChangesets] live
@@ -197,6 +204,9 @@ const (
 type Proposer struct {
 	// Identity is the key that the caps and the writes of a proposer match on.
 	Identity string `json:"identity"`
+	// UserKey names the user behind the identity, whatever client or scopes it
+	// proposes with. [Store.PurgeProposer] and [MaxOpenPerUser] match on it.
+	UserKey string `json:"user_key"`
 	// User and Tool are shown to reviewers.
 	User string `json:"user,omitempty"`
 	Tool string `json:"tool,omitempty"`
@@ -283,7 +293,17 @@ type Changeset struct {
 	// SeqFloor is the highest seq of an op that was purged or removed from the
 	// changeset, so a later append never reuses it.
 	SeqFloor int `json:"seq_floor,omitempty"`
+	// Revision goes up with every change of the changeset or its ops, so a
+	// proposer notices a change by someone else, such as a rename or a purge.
+	Revision int64 `json:"revision"`
 }
+
+// SchedulePrefix starts the [Changeset.Source] of a scheduled task. The
+// transport sets the source, never the client.
+const SchedulePrefix = "schedule:"
+
+// IsSchedule reports whether source is that of a scheduled task.
+func IsSchedule(source string) bool { return strings.HasPrefix(source, SchedulePrefix) }
 
 // Summary is a changeset without its ops, as [Store.List] returns it.
 type Summary struct {
@@ -339,6 +359,9 @@ type Usage struct {
 	PerSource int
 	// PerIdentity are the undecided ones of the identity, see [Status.Undecided].
 	PerIdentity int
+	// PerUser are the undecided ones of the user, less those of scheduled
+	// tasks. It is 0 for the source of a scheduled task.
+	PerUser int
 	// Total are all in the store.
 	Total int
 }
@@ -351,29 +374,30 @@ type Usage struct {
 // every time it returns is in that form.
 type Store interface {
 	// Create stores cs with status open and no ops. It returns [ErrLimit]
-	// past [MaxOpenPerSource] or [MaxOpenPerIdentity], [ErrFull] past
-	// [MaxChangesets], [ErrConflict] when the id is taken, and [ErrInvalid]
-	// per [CheckChangeset].
+	// past [MaxOpenPerSource], [MaxOpenPerIdentity] or [MaxOpenPerUser],
+	// [ErrFull] past [MaxChangesets], [ErrConflict] when the id is taken, and
+	// [ErrInvalid] per [CheckChangeset].
 	Create(ctx context.Context, cs Changeset, now time.Time) (Changeset, error)
-	// Usage counts what the caps of Create would count for identity and
-	// source. [Usage.Check] gives the error that Create would give.
-	Usage(ctx context.Context, identity, source string, now time.Time) (Usage, error)
+	// Usage counts what the caps of Create would count for p and source.
+	// [Usage.Check] gives the error that Create would give.
+	Usage(ctx context.Context, p Proposer, source string, now time.Time) (Usage, error)
 	// Append adds ops to an open changeset of the same proposer identity and
-	// source, numbering them after the existing ones. after is the [LastSeq]
-	// of the ops that the caller planned against. All or none: it returns
-	// [ErrNotFound] for another proposer or source, [ErrConflict] for a
-	// changeset not open, [ErrChanged] when its last op is not after,
+	// source, numbering them after the existing ones. revision is the
+	// [Changeset.Revision] that the caller planned against. All or none: it
+	// returns [ErrNotFound] for another proposer or source, [ErrConflict] for
+	// a changeset not open, [ErrChanged] when it has another revision,
 	// [ErrIDTaken] for a generated id another proposal holds, and [ErrLimit]
 	// past [MaxOps] or [MaxChangesetBytes].
 	Append(
-		ctx context.Context, id string, p Proposer, source string, after int, ops []Op, now time.Time,
+		ctx context.Context, id string, p Proposer, source string, revision int64, ops []Op, now time.Time,
 	) (Changeset, error)
 	// RemoveLast removes op seq from an open changeset of the same proposer
-	// identity and source. It returns [ErrChanged] when seq is not the last
-	// op, because a later op may build on it. The seq is not used again.
+	// identity and source. It returns [ErrChanged] when the changeset has
+	// another revision, or when seq is not its last op, because a later op may
+	// build on it. The seq is not used again.
 	// Other errors are those of Append.
 	RemoveLast(
-		ctx context.Context, id string, p Proposer, source string, seq int, now time.Time,
+		ctx context.Context, id string, p Proposer, source string, revision int64, seq int, now time.Time,
 	) (Changeset, error)
 	// Discard removes an open changeset of the same proposer identity and
 	// source with all its ops. One that was submitted is [ErrConflict]: it
@@ -437,9 +461,9 @@ type Store interface {
 	// base values included, after a history purge or an erasure. It reaches
 	// expired changesets too.
 	PurgeEntity(ctx context.Context, id string, now time.Time) error
-	// PurgeProposer removes every changeset proposed by identity, for an
-	// erasure of that principal.
-	PurgeProposer(ctx context.Context, identity string) error
+	// PurgeProposer removes every changeset of the user with userKey, see
+	// [Proposer.UserKey], for an erasure of that person.
+	PurgeProposer(ctx context.Context, userKey string) error
 	// Close releases the backend's own resources. A shared handle, such as
 	// the store's connection pool, stays open.
 	Close() error

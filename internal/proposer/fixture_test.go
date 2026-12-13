@@ -164,6 +164,8 @@ type hooked struct {
 	onTransition func() error
 	// lostAnswer makes Transition fail after it was done.
 	lostAnswer error
+	// beforeLost runs before that failure.
+	beforeLost func()
 	creates    int
 }
 
@@ -189,12 +191,12 @@ func (h *hooked) Create(ctx context.Context, cs proposals.Changeset, now time.Ti
 }
 
 func (h *hooked) Append(
-	ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, ops []proposals.Op, now time.Time,
 ) (proposals.Changeset, error) {
 	if err := h.run(func() func() error { return h.onAppend }); err != nil {
 		return proposals.Changeset{}, err
 	}
-	cs, err := h.Store.Append(ctx, id, p, source, after, ops, now)
+	cs, err := h.Store.Append(ctx, id, p, source, revision, ops, now)
 	if err == nil {
 		h.mu.Lock()
 		fn := h.afterAppend
@@ -207,12 +209,12 @@ func (h *hooked) Append(
 }
 
 func (h *hooked) RemoveLast(
-	ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, seq int, now time.Time,
 ) (proposals.Changeset, error) {
 	if err := h.run(func() func() error { return h.onRemove }); err != nil {
 		return proposals.Changeset{}, err
 	}
-	return h.Store.RemoveLast(ctx, id, p, source, seq, now)
+	return h.Store.RemoveLast(ctx, id, p, source, revision, seq, now)
 }
 
 func (h *hooked) Transition(
@@ -224,9 +226,27 @@ func (h *hooked) Transition(
 	}
 	cs, err := h.Store.Transition(ctx, id, p, from, to, expires, now)
 	if err == nil && h.lostAnswer != nil {
+		if h.beforeLost != nil {
+			h.beforeLost()
+		}
 		return proposals.Changeset{}, h.lostAnswer
 	}
 	return cs, err
+}
+
+// Discard and Get answer as a database does when the time of ctx is up.
+func (h *hooked) Discard(ctx context.Context, id string, p proposals.Proposer, source string, now time.Time) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	return h.Store.Discard(ctx, id, p, source, now)
+}
+
+func (h *hooked) Get(ctx context.Context, id string, now time.Time) (proposals.Changeset, error) {
+	if err := ctx.Err(); err != nil {
+		return proposals.Changeset{}, err
+	}
+	return h.Store.Get(ctx, id, now)
 }
 
 // fixture is a project with T-1, T-2 (T-1 depends on T-2), the hidden vault
