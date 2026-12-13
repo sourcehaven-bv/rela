@@ -37,3 +37,14 @@ paths:
   a per-face allowlist (TKT-FACEREAD) is the same shape: computed from grants at
   compile time, pushed down as an additional predicate, still additive. It costs
   one predicate per backend, not a re-derivation of the evaluator.
+
+- **The write mode is the one ceiling value that is not an allowlist.**
+  `writes: propose` compiles to `compiledCeiling.writeMode`, and
+  `Request.AuthorizeWrite` checks it before any grant. It applies to a whole
+  request, never per row, so it needs no query predicate. The mode only
+  tightens: `writemode.With` keeps the stricter value, and no scope loosens
+  it. `acl.AuthorizeProposal` answers what the write would get live.
+  A new write that does not pass through `entitymanager.Manager` must check
+  `writemode.Refuse` itself. New HTTP routes, MCP tools and Lua bindings are
+  covered by `TestWriteMode_EveryRouteRefuses`, `TestToolsAreClassified` and
+  `TestEveryBindingIsClassified`.

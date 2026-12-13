@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ErrUnstampedPrincipal is the sentinel returned by
@@ -149,7 +150,13 @@ func (r *Request) ForEntity(ctx context.Context, _, entityID string) []RoleAttri
 // AuthorizeWrite gates a single write — the entry point used by
 // entitymanager.Manager.{Create,Update,Delete}{Entity,Relation} +
 // RenameEntity once the migration in TKT-SVXL PR (a) lands.
+//
+// A client in proposal mode is denied first. authorizeWrite itself does not
+// look at the mode: it answers what the client may propose.
 func (r *Request) AuthorizeWrite(ctx context.Context, req WriteRequest) Decision {
+	if deny := writeModeDenial(ctx, r); deny != nil {
+		return *deny
+	}
 	return r.authorizeWrite(ctx, req)
 }
 
@@ -264,8 +271,52 @@ type ctxKey struct{}
 //
 // When ctx already carries a Request, the latest one wins; this is
 // the right behavior for nested handlers (rare today).
+//
+// It also marks ctx with the request's write mode ([WriteModeOf]), for the
+// write paths that consult no ACL.
 func WithRequest(ctx context.Context, r *Request) context.Context {
-	return context.WithValue(ctx, ctxKey{}, r)
+	return context.WithValue(writemode.With(ctx, WriteModeOf(r)), ctxKey{}, r)
+}
+
+// WriteModeOf returns the write mode of r's client, from the `writes:` of its
+// client baseline.
+//
+// A function rather than a method: [Request] is at its plimsoll method load
+// line.
+//
+// Nil: accepted; no request limits nothing, and evaluation fails closed on it
+// elsewhere.
+func WriteModeOf(r *Request) writemode.Mode {
+	if r == nil {
+		return writemode.Live
+	}
+	return r.ceiling.writeMode
+}
+
+// AuthorizeProposal decides req on r's grants and client ceiling without
+// looking at the write mode: what the principal may propose. For a live
+// client it is the answer of [Request.AuthorizeWrite]. Allow never permits a
+// live write.
+func AuthorizeProposal(ctx context.Context, r *Request, req WriteRequest) Decision {
+	return r.authorizeWrite(ctx, req)
+}
+
+// writeModeDenial returns the denial of a live write when ctx or r is in
+// proposal mode, and nil otherwise. Both are asked: r knows its mode when it
+// was opened without [WithRequest], and ctx knows a mode that does not come
+// from the policy.
+//
+// Nil: r is nil for an ACL that has no Request.
+func writeModeDenial(ctx context.Context, r *Request) *Decision {
+	if writemode.From(ctx).Stricter(WriteModeOf(r)) == writemode.Live {
+		return nil
+	}
+	return &Decision{
+		Allow:    false,
+		RuleKind: writemode.RuleKind,
+		RuleID:   writemode.Propose.String(),
+		Reason:   writemode.Reason,
+	}
 }
 
 // FromContext returns the Request previously attached via

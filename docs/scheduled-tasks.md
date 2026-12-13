@@ -313,6 +313,32 @@ AI, mail, secrets, OAuth tokens and file writing are granted per task with a
 
 See the [Lua Scripting guide](lua-scripting.md) for the full API reference.
 
+### Proposal mode (`writes`)
+
+A task with `writes: propose` reads as usual but changes nothing in rela. Each
+write in its script fails with an error that names the mode. The default is
+`writes: live`.
+
+```yaml
+tasks:
+  - name: suggest-labels
+    script: suggest-labels.lua
+    every: day
+    writes: propose
+```
+
+- `writes: propose` needs a `script:`. A template or capture task only writes,
+  so the configuration is refused.
+- A `for_each` run gives each subject the mode of its task.
+- A queued run uses the stricter of two modes: the one it was queued with and
+  the one the task has now. Switching a task to `propose` therefore also covers
+  runs that are already queued.
+- `http` and `mail` still act at once. `rela acl audit` lists the tasks for
+  which this applies.
+
+rela does not yet store the refused write as a proposal. See
+[Proposal mode](acl-security.md#proposal-mode-writes-propose).
+
 ## Missed Run Detection
 
 The scheduler records the last successful run time for each task in its run

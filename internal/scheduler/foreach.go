@@ -9,6 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ForEachProvider is the graph-facing capability needed by fan-out. The
@@ -236,7 +237,7 @@ func (s *Scheduler) runChild(ctx context.Context, name, subject string) error {
 		}
 		return nil
 	}
-	return s.runEngine(childCtx, task)
+	return s.runEngine(writemode.With(childCtx, task.WriteMode()), task)
 }
 
 // settleChild records one subject's final outcome, and logs the run's end when

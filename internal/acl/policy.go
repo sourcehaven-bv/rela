@@ -718,6 +718,14 @@ func (g *RelationGrant) UnmarshalYAML(node *yaml.Node) error {
 //
 // Nil: node is never nil — yaml.v3 only calls UnmarshalYAML with a live node.
 func rejectUnknownGrantKeys(node *yaml.Node, block string, want ...string) error {
+	return rejectUnknownKeys(node, block+" grant", want...)
+}
+
+// rejectUnknownKeys fails when the mapping node of block has a key outside
+// want, naming the key and its line.
+//
+// Nil: node is never nil, as for rejectUnknownGrantKeys.
+func rejectUnknownKeys(node *yaml.Node, block string, want ...string) error {
 	if node.Kind != yaml.MappingNode {
 		return nil // let the normal decode produce the type error
 	}
@@ -728,7 +736,7 @@ func rejectUnknownGrantKeys(node *yaml.Node, block string, want ...string) error
 			// grant on its own, so any counter here would number the KEYS of
 			// one mapping and read as if it named the offending grant.
 			return fmt.Errorf(
-				"%s grant at line %d: unknown key %q (want %s)",
+				"%s at line %d: unknown key %q (want %s)",
 				block, node.Content[i].Line, key, strings.Join(want, ", "))
 		}
 	}

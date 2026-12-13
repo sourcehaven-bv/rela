@@ -19,6 +19,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/scheduler"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ACLCmd groups access-control commands.
@@ -83,7 +85,11 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	if err != nil {
 		return err
 	}
-	findings = aclaudit.Sort(append(findings, hookFindings...))
+	taskFindings, err := auditSchedules(svc, gate)
+	if err != nil {
+		return err
+	}
+	findings = aclaudit.Sort(slices.Concat(findings, hookFindings, taskFindings))
 	// The gate sees only the policy findings. Classification findings list
 	// access the operator may well intend, and nothing can suppress one, so
 	// counting them would make --fail-on=any fail every build.
@@ -123,6 +129,44 @@ func auditWebhooks(svc *readServices, policy *acl.Policy, gate bool) ([]aclaudit
 		return nil, nil
 	}
 	return aclaudit.CheckWebhooks(policy, slices.Sorted(maps.Keys(loaded.cfg.Webhooks))), nil
+}
+
+// auditSchedules runs A18 over the tasks schedules.yaml declares. A file it
+// cannot read is an error under a gate and a warning without one, as for
+// [auditWebhooks].
+func auditSchedules(svc *readServices, gate bool) ([]aclaudit.Finding, error) {
+	names, err := proposingExternalTasks(svc.Config)
+	if err != nil {
+		if gate {
+			return nil, fmt.Errorf("read %s for the proposing task check (A18): %w", scheduler.ConfigFile, err)
+		}
+		out.WriteWarning("could not read %s (%v); skipping the proposing task check (A18).", scheduler.ConfigFile, err)
+		return nil, nil
+	}
+	return aclaudit.CheckProposingTasks(names), nil
+}
+
+// proposingExternalTasks names the tasks that propose and hold the http or
+// mail capability. A project without schedules.yaml has none.
+func proposingExternalTasks(cfg config.Loader) ([]string, error) {
+	data, err := cfg.Load(context.Background(), scheduler.ConfigFile)
+	if stderrors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := scheduler.ParseConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	var names []string
+	for _, task := range parsed.Tasks {
+		if task.WriteMode() != writemode.Live && (task.Capabilities.HTTP || task.Capabilities.Mail) {
+			names = append(names, task.Name)
+		}
+	}
+	return names, nil
 }
 
 // resolveFailOn computes the exit-code gate from --fail-on / --exit-code.

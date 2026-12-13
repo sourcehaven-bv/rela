@@ -60,6 +60,7 @@ import (
 	lua "github.com/yuin/gopher-lua"
 
 	"github.com/Sourcehaven-BV/rela/internal/httpscheme"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // httpMaxResponseBytes caps the response body to prevent OOM.
@@ -88,7 +89,8 @@ type httpBindings struct {
 	client *http.Client
 }
 
-// do sends req through the runtime's client, or the shared one.
+// do sends req through the runtime's client, or the shared one. In proposal
+// mode the shared one is [proposingClient].
 //
 // The script chooses the destination: that is what the binding is for. The
 // boundary is the `http` capability, which an operator grants per script, so
@@ -98,6 +100,13 @@ func (h httpBindings) do(req *http.Request) (*http.Response, error) {
 		return h.client.Do(req) //nolint:gosec // G704: script-chosen URL behind the operator-granted http capability.
 	}
 	client := sharedHTTPClient.Load()
+	if writemode.From(req.Context()) != writemode.Live {
+		strict, err := proposingClient()
+		if err != nil { // coverage-ignore: the installed policy already built once
+			return nil, err
+		}
+		client = strict
+	}
 	return client.Do(req) //nolint:gosec // G704: script-chosen URL behind the operator-granted http capability.
 }
 

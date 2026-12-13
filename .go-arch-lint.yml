@@ -416,6 +416,7 @@ components:
   natsort:          { in: internal/natsort }
   # The read time of one operation, on ctx (conditional grants judge it).
   readtime:         { in: internal/readtime }
+  writemode:        { in: internal/writemode }
 
 # -- Vendors --------------------------------------------------------------
 vendors:
@@ -544,6 +545,7 @@ commonComponents:
   - errors
   - natsort
   - readtime
+  - writemode
 
 commonVendors:
   - yaml

@@ -21,6 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // DefaultWebhookMaxBodyBytes caps an inbound declarative-webhook body. The
@@ -132,7 +133,8 @@ func registerDeclarativeWebhookRoutes(mux *http.ServeMux, hooks *webhookRouter) 
 // handleDeclarativeWebhook runs one delivery through the configured pipeline.
 //
 // The route is outside /api/, so it binds the hook identity itself and sets
-// no-store, since the response names an entity id.
+// no-store, since the response names an entity id. For the same reason it
+// checks the write mode itself.
 //
 //archplan:auth=none reason="declarative webhook; the proxy in front authenticates the producer (docs/webhooks.md) and writes are bounded by the hook principal grants in acl.yaml"
 func (h *webhookRouter) handle(w http.ResponseWriter, r *http.Request, hookID string) {
@@ -160,6 +162,10 @@ func (h *webhookRouter) handle(w http.ResponseWriter, r *http.Request, hookID st
 	ctx, err = acl.BindRequest(readtime.Ensure(ctx, nowFunc), h.write.acl())
 	if err != nil {
 		writeWebhookError(w, hookID, err)
+		return
+	}
+	if writemode.From(ctx) != writemode.Live {
+		writeModeRefused(w, r.WithContext(ctx), h.write.audit())
 		return
 	}
 	ctx, err = attachBoundReadGate(ctx, h.write.acl())

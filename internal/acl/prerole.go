@@ -16,6 +16,8 @@ import (
 //     Declarative is [ErrForeignIdentity], one bound to another principal is
 //     [ErrIdentityMismatch];
 //   - `unmatched_principal: reject` for an unmatched verified principal;
+//   - the write mode: a client in proposal mode writes nothing live
+//     ([writeModeDenial]);
 //   - the client ceiling (client_baselines and scope_grants) on the verb and
 //     type, and for a conversion on the destination type.
 //
@@ -135,6 +137,9 @@ func AuthorizePreRoleWrite(ctx context.Context, a ACL, req WriteRequest) Decisio
 func (d *Declarative) AuthorizePreRoleWrite(ctx context.Context, req WriteRequest) Decision {
 	r, deny := openWrite(ctx, d)
 	if deny != nil {
+		return *deny
+	}
+	if deny := writeModeDenial(ctx, r); deny != nil {
 		return *deny
 	}
 	s, isEntity := req.Subject.(EntitySubject)

@@ -344,6 +344,9 @@ func writeMapText(r *aclmap.MapPrincipalResult) {
 			out.WriteMessage("%s — no client baseline matches, so access is not capped.", line)
 		} else {
 			out.WriteMessage("%s — client baseline %q is applied below.", line, r.Baseline)
+			if r.Writes != "" {
+				out.WriteMessage("Writes: %s. This client writes nothing live; the write verbs are what it may propose.", r.Writes)
+			}
 		}
 	}
 

@@ -1618,6 +1618,9 @@ Start the MCP (Model Context Protocol) server over stdio.
 rela mcp
 ```
 
+`rela mcp --propose` starts the server in proposal mode: it refuses every tool
+call that would write. See [MCP server](mcp-server.md#proposal-mode).
+
 Exposes rela's capabilities to AI coding agents and other MCP-compatible
 clients. The server runs on stdin/stdout using JSON-RPC and provides:
 

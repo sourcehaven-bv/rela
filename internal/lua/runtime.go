@@ -1004,6 +1004,7 @@ func (r *Runtime) registerBindings(allowWrites bool) {
 	registerMailModule(r)
 
 	guardInstantBindings(r.L, rela, r.callerCtx)
+	guardWriteMode(r.L, rela, r.deps.RefusalRecorder, r.callerCtx)
 }
 
 // registerReadBindings installs read-only bindings on the rela table: entity

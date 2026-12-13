@@ -968,6 +968,53 @@ every read on those surfaces, so naming it in `deny_worlds` is a load error. A
 it names. To keep a client away from content, name the faces in `read:` or use
 `deny_read`.
 
+### Proposal mode (`writes: propose`)
+
+A client in **proposal mode** reads as before but changes nothing in rela.
+Every write is refused with a message that names the mode.
+
+```yaml
+client_baselines:
+  agents:
+    applies_to: [agent]
+    writes: propose      # live (the default) or propose
+```
+
+rela does not yet store the refused write as a proposal that a person can
+review. That step follows; until then proposal mode is a read-only mode.
+
+- **No scope lifts it.** `writes:` is not accepted in `scope_grants`, so a
+  token cannot return a client to live writes.
+- **It covers every write**, not only entities and relations: comments,
+  attachments, channels, piles, leases, records, flow steps, actions and
+  version tags. Scripts that the client starts are in proposal mode too, and
+  so are `rela.bypass_acl` and copies that a guard permission allows.
+- **It does not cover what leaves rela.** A script with the `http` or `mail`
+  capability still uses it. In proposal mode `http` refuses loopback and
+  private addresses, so a script cannot write through rela's own local port.
+  It can still reach rela's public address. Cap webhooks with a `webhook`
+  baseline, because a webhook needs no token.
+- **It needs a verified principal type.** A baseline matches the type in a
+  verified JWT. A server without the JWT gate has no such type, so its callers
+  write live. `rela-server` warns about this at startup.
+- **Provision the users first.** Creating a user entity on first login is a
+  write, so it does not happen in proposal mode.
+- Each refusal adds one `denied-write` row to the audit log with
+  `rule_kind=write-mode`.
+
+The other ways into rela have their own switch: `rela mcp --propose` for stdio
+MCP, and `writes: propose` on a task in `schedules.yaml`.
+
+`rela acl map --principal <user> --as <type>` prints the mode. `rela acl audit`
+lists, as facts and not as problems:
+
+- `A17-baseline-proposes`: the clients that are in proposal mode.
+- `A18-proposing-task-external`: the scheduled tasks that propose but may
+  still use `http` or `mail`.
+
+An unknown key in a client baseline or a scope grant is a load error. A
+misspelled restriction would otherwise restrict nothing.
+
 ### Not a substitute for gating the client itself
 
 stdio MCP has no authentication, so no verified claim exists to key a
