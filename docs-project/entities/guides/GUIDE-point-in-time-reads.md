@@ -72,7 +72,9 @@ past either. A record deleted since the instant has no relations today, so
 you see it only if you may read every record of its type. Relations of a later
 record with the same id do not count. Restoring a deleted record from its
 history makes a new record, so the same holds for its past before the restore.
-The same goes for its past before its type was changed.
+The same goes for its past before its type was changed. On SQLite it also goes
+for the time before the last change that a record got under rela v26.12.5 or
+older.
 
 A filter that follows a relation, such as `related(...)` in a list
 condition, follows the relations as they stood at the instant. Whether you

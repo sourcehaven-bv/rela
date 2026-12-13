@@ -5,14 +5,23 @@
 -- is the one that was served: an insert and a rename set it, an update and an
 -- undone delete keep it. NULL means not known, which such a read refuses.
 --
--- The backfill takes the insert time, or a later rename onto the id. Every
--- statement is idempotent, because a migration test replays the ladder.
+-- The backfill takes the insert time, or a later rename onto the id. A rename
+-- version is dated after the rename itself, so the last write of the row caps
+-- it. A soft-deleted row keeps the column in its saved copy. Every statement
+-- is idempotent, because a migration test replays the ladder.
 
 ALTER TABLE entities ADD COLUMN IF NOT EXISTS id_since TIMESTAMPTZ;
 
 UPDATE entities e
 SET id_since = GREATEST(e.created_at, (
-    SELECT max(v.created_at) FROM entity_versions v WHERE v.entity_id = e.id AND v.op = 'rename'))
+    SELECT LEAST(max(v.created_at), e.updated_at) FROM entity_versions v
+    WHERE v.entity_id = e.id AND v.op = 'rename' HAVING count(*) > 0))
 WHERE e.id_since IS NULL;
+
+UPDATE marked_entities m
+SET row = m.row || jsonb_build_object('id_since', GREATEST((m.row ->> 'created_at')::timestamptz, (
+    SELECT LEAST(max(v.created_at), (m.row ->> 'updated_at')::timestamptz) FROM entity_versions v
+    WHERE v.entity_id = m.id AND v.op = 'rename' HAVING count(*) > 0)))
+WHERE m.row ->> 'id_since' IS NULL;
 
 ALTER TABLE entities ALTER COLUMN id_since SET DEFAULT now();

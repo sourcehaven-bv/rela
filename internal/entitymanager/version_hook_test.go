@@ -119,6 +119,9 @@ func TestVersionHook_RenameCarriesPrevID(t *testing.T) {
 	if got.PrevID != oldID {
 		t.Errorf("prev id = %q, want the OLD id %q", got.PrevID, oldID)
 	}
+	if got.ContentAt.IsZero() {
+		t.Error("the rename version carries no write time of the renamed row")
+	}
 	if got.PrincipalUser != "bob" || got.PrincipalTool != principal.ToolMCP {
 		t.Errorf("attribution = %q/%q, want bob/%s", got.PrincipalUser, got.PrincipalTool, principal.ToolMCP)
 	}

@@ -49,11 +49,15 @@ fails closed: an unknown time hides the past from a reader who depends on a
 relation. So does a type change, a restore from history, and on SQLite the past
 before the last write that came before the upgrade.
 
-**Remaining:** postgres dates a write by the start of its transaction. When one
-transaction starts, another edits and deletes an entity, and the first then
-creates an entity with the same id, the last state of the old one can pass.
-On postgres, rows from before the upgrade get their insert time or their last
-recorded rename, so a rename that left no version is not seen.
+**Upgrade:** rows get a time that can be later than the real one, never
+earlier, as far as the history tells. Postgres takes the insert time or the last
+recorded rename, also for soft-deleted rows. SQLite recorded no insert time, so
+it takes the last write.
+
+**Remaining:** postgres dates a write by the start of its transaction, so a write
+that reuses an id can be dated slightly too early when other writes to that id
+finish while its transaction waits. The window is the wait itself and needs
+write access to both. It is accepted.
 
 **Severity:** CVSS 3.1 AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:N/A:N, 3.1 (low).
 

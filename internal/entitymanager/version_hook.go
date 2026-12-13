@@ -3,6 +3,7 @@ package entitymanager
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -53,6 +54,9 @@ type VersionRecord struct {
 	PrincipalUser string
 	PrincipalTool string
 	TriggeredBy   string
+	// ContentAt is the write time of the captured row, see
+	// store.VersionInput. Zero means the capture time.
+	ContentAt time.Time
 }
 
 // recordDeleteVersion captures e's pre-delete state as a delete version.
