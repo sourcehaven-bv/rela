@@ -10,7 +10,7 @@ why2: Services.Close closed the sink last. The search closer closes the database
 why3: The order was chosen so that every writer of audit records has stopped. That the sink itself needs the open database was not considered, and nothing tested a close with records still queued. The server skipped Close because the operating system frees its files anyway, which was true before the audit log had a queue.
 why4: The database audit log (TKT-USQBMG6) tested the sink and its wiring apart, and the tests waited for the rows before they closed the services.
 why5: Nothing states which parts of the services need the database until they have stopped. The close order is a list of steps whose dependencies live in comments, and only a test that closes under load shows a wrong one.
-prevention: TestCloseWritesQueuedAuditRecords closes the services with 500 records queued and counts them after a new start, on SQLite and Postgres. TestServerClose_WritesQueuedAuditRecords does the same for a stopping server on SQLite.
+prevention: TestCloseWritesQueuedAuditRecords closes the services with 500 records queued and counts them after a new start, on SQLite and Postgres. TestMain_ClosesTheServicesOnStop stops a SQLite server through its entry point and checks that the refused writes are on record.
 started: "2026-12-13"
 completed: "2026-12-13"
 status: done
@@ -36,3 +36,9 @@ whatever was still queued, without a message.
 
 A process that stops can lose its last audit records, such as those of refused
 writes. A record that is part of the write's own transaction is not affected.
+
+## Limits that remain
+
+Records can still be lost when the process is killed, when writing the queue
+takes more than 10 seconds, when closing the server takes more than 15 seconds,
+or when a request records after the services have closed.

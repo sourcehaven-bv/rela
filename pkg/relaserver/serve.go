@@ -387,14 +387,36 @@ func (g *generation) haltScheduler() {
 	}
 }
 
+// closeLimit bounds how long a stopping server waits for its services to
+// close. It leaves room for the audit sink's own limit.
+const closeLimit = 15 * time.Second
+
 // close stops the serving generation and closes its services, so the process
-// does not exit with audit records still queued. Call it once, after the
-// listener has stopped.
-func (s *server) close() {
-	g := s.cur.Load()
-	g.haltScheduler()
-	g.app.StopWatching()
-	closeServices(g.svc)
+// does not exit with audit records still queued. Replaced generations go
+// first, because they may share the audit sink. It gives up after limit and
+// reports whether everything closed. Call it once, after the listener has
+// stopped.
+func (s *server) close(limit time.Duration) bool {
+	s.mu.Lock()
+	g, retiring := s.cur.Load(), s.retiring
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if retiring != nil {
+			<-retiring
+		}
+		g.haltScheduler()
+		g.app.StopWatching()
+		closeServices(g.svc)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		slog.Warn("stopping before the services closed; queued audit records may be lost", "waited", limit)
+		return false
+	}
 }
 
 // activate makes next the serving generation and retires the one it

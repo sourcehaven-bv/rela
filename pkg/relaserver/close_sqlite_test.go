@@ -4,7 +4,12 @@ package relaserver
 
 import (
 	"context"
+	"io"
+	"net"
+	"net/http"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -24,7 +29,7 @@ func TestServerClose_WritesQueuedAuditRecords(t *testing.T) {
 	for range queued {
 		svc.Audit().Record(audit.Record{Op: audit.OpDeniedWrite})
 	}
-	srv.close()
+	require.True(t, srv.close(closeLimit))
 
 	again, err := discoverProject(f)
 	require.NoError(t, err)
@@ -32,4 +37,59 @@ func TestServerClose_WritesQueuedAuditRecords(t *testing.T) {
 	v, err := again.AuditLog().Verify(context.Background())
 	require.NoError(t, err)
 	require.EqualValues(t, queued, v.Rows)
+}
+
+// TestMain_ClosesTheServicesOnStop pins that the entry point closes the
+// services: the refused writes are on record, and the database, which admits
+// one opener at a time, opens again.
+func TestMain_ClosesTheServicesOnStop(t *testing.T) {
+	const refused = 20
+	dir := diskProject(t)
+	l, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	_, port, err := net.SplitHostPort(l.Addr().String())
+	require.NoError(t, err)
+	require.NoError(t, l.Close())
+
+	ctx, stop := context.WithCancel(context.Background())
+	defer stop()
+	exit := make(chan int, 1)
+	go func() {
+		exit <- Main(ctx, []string{"rela-server", "-project", dir, "-port", port, "-principal-header", "X-User"})
+	}()
+	base := "http://127.0.0.1:" + port
+	require.Eventually(t, func() bool {
+		c, dErr := net.Dial("tcp", "127.0.0.1:"+port)
+		if dErr == nil {
+			_ = c.Close()
+		}
+		return dErr == nil
+	}, 20*time.Second, 20*time.Millisecond)
+	for range refused {
+		require.Equal(t, http.StatusForbidden, postAs(t, base, "nobody"))
+	}
+	stop()
+	require.Equal(t, 0, <-exit)
+
+	again, err := discoverProject(&serverFlags{projectDir: dir})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = again.Close() })
+	v, err := again.AuditLog().Verify(context.Background())
+	require.NoError(t, err)
+	require.EqualValues(t, refused, v.Rows)
+}
+
+func postAs(t *testing.T, base, user string) int {
+	t.Helper()
+	req, err := http.NewRequestWithContext(context.Background(), http.MethodPost, base+"/api/v1/tasks",
+		strings.NewReader(`{"properties":{"title":"x"}}`))
+	require.NoError(t, err)
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", base)
+	req.Header.Set("X-User", user)
+	res, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_, _ = io.Copy(io.Discard, res.Body)
+	require.NoError(t, res.Body.Close())
+	return res.StatusCode
 }

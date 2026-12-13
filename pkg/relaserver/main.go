@@ -640,7 +640,7 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 		slog.Warn("closing co-editing connections", "error", cerr)
 	}
 	cancel()
-	srv.close()
+	srv.close(closeLimit)
 	if serveErr != nil {
 		slog.Error("server stopped", "error", serveErr)
 		return 1
@@ -678,12 +678,23 @@ func serveUntilSignal(ctx context.Context, srv *http.Server) error {
 	case <-ctx.Done():
 		slog.Info("shutting down", "reason", context.Cause(ctx).Error())
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return shutDown(context.WithoutCancel(ctx), srv, shutdownGrace)
 }
 
 // coverage-ignore-end
+
+// shutDown stops srv and gives running requests grace to finish. It then
+// cancels the rest, so that none keeps a database connection that closing
+// the services waits for.
+func shutDown(ctx context.Context, srv *http.Server, grace time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	err := srv.Shutdown(ctx)
+	if err != nil {
+		_ = srv.Close()
+	}
+	return err
+}
 
 // newHTTPServer serves the data-entry handler with cleartext HTTP/2
 // alongside HTTP/1.1. Go's http.Server only negotiates HTTP/2 automatically

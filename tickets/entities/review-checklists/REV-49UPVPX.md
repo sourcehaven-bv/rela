@@ -40,16 +40,16 @@ unexplained suppression is a finding nobody can re-evaluate later.
 - [x] All significant review-responses addressed
 - [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** RR-7MNVG09, RR-LMJO213, and RR-KGDSD36, which is deferred
-to BUG-EZ9GW01.
+**Review Responses:** RR-7MNVG09, RR-LMJO213, RR-KGDSD36,
+RR-FRPZ1J9.
 
 ## Acceptance Verification
 
 - [x] Each acceptance criterion tested (reference planning checklist)
 - [x] Test evidence documented in implementation checklist
 
-**Acceptance Status:** PASS: no queued audit record is lost when the services
-close or the server stops. See the implementation checklist.
+**Acceptance Status:** PASS: queued audit records are written when the services
+close or the server stops, within the time limits named on the bug. See the implementation checklist.
 
 ## Documentation (enhancements only)
 
