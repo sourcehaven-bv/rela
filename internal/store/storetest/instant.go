@@ -320,7 +320,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 
 	t.Run("GateFoldedIntoATraversalReadsToday", func(t *testing.T) {
 		// A related(...) traversal is data and reads the instant; the read
-		// gate folded onto its endpoint (RelationPredicate.Gate) reads
+		// gate folded onto its endpoint (EndpointPredicate.Any) reads
 		// today's edges (DEC-TDEF3GD). FEAT-2 reaches FEAT-1, whose gate
 		// edge was removed since; FEAT-3 reaches FEAT-4, whose gate edge
 		// stands; FEAT-5's hop to FEAT-4 was added since. Both the store's
@@ -352,12 +352,14 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 
 		c := atCtx(t, s, at)
 		traversal := func(gate bool) store.GraphQuery {
+			member := &store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
+			match := &store.EndpointPredicate{EntityType: "feature", HasInbound: member}
+			if gate {
+				match = &store.EndpointPredicate{EntityType: "feature", Any: []store.GraphBranch{{HasInbound: member}}}
+			}
 			return store.GraphQuery{EntityType: "feature", Faces: store.AllFaces(),
 				Related: []store.DirectedRelation{{Pred: store.RelationPredicate{
-					OfTypes: []string{"depends-on"},
-					EndpointMatch: &store.EndpointPredicate{EntityType: "feature",
-						HasInbound: &store.RelationPredicate{
-							Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}, Gate: gate}},
+					OfTypes: []string{"depends-on"}, EndpointMatch: match,
 				}}}}
 		}
 		both := func(q store.GraphQuery) (stored, naive []string) {
@@ -378,7 +380,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 		require.Equal(t, []string{"FEAT-3"}, stored, "the gate reads today; the hop reads the instant")
 		require.Equal(t, stored, naive, "graphquerynaive agrees")
 		stored, naive = both(traversal(false))
-		require.Equal(t, []string{"FEAT-2", "FEAT-3"}, stored, "an unmarked endpoint predicate reads the instant")
+		require.Equal(t, []string{"FEAT-2", "FEAT-3"}, stored, "an endpoint predicate outside the gate reads the instant")
 		require.Equal(t, stored, naive, "graphquerynaive agrees")
 	})
 
@@ -703,8 +705,7 @@ func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testi
 	member := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
 	owned := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"owned-by"}}
 	none := store.RelationPredicate{OfTypes: []string{"blocks"}, Negate: true}
-	gate := member
-	gate.Gate = true
+	notBlocked := []store.PropPredicate{{Property: "status", Op: store.PropNotEqualOrEmpty, Value: "blocked"}}
 	kept := []string{"FEAT-3", "FEAT-4", "FEAT-4", "FEAT-8", "FEAT-9"}
 	tests := map[string]struct {
 		set  func(q *store.GraphQuery)
@@ -722,7 +723,18 @@ func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testi
 		}, []string{"FEAT-3", "FEAT-4", "FEAT-8", "FEAT-9"}},
 		"gate on endpoint": {func(q *store.GraphQuery) {
 			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
-				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(), HasInbound: &gate}}}}
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{HasInbound: &member}}}}}}
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
+		"values on endpoint": {func(q *store.GraphQuery) {
+			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{Props: notBlocked}}}}}}
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
+		"values on endpoint of a gate": {func(q *store.GraphQuery) {
+			q.Any = []store.GraphBranch{{HasOutbound: &store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{Props: notBlocked}}}}}}
 		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
 	}
 	var ids []string

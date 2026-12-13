@@ -58,7 +58,8 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 	for i := range graphDiffQueries {
 		rng := rand.New(rand.NewPCG(uint64(i), 0xB51C))
 		q := genGraphQuery(rng)
-		for _, variant := range []store.GraphQuery{q, widenToEmpty(q)} {
+		gated := gateEndpoints(rand.New(rand.NewPCG(uint64(i), 0x35E5)), q)
+		for _, variant := range []store.GraphQuery{q, widenToEmpty(q), gated} {
 			if msg := diffGraphQuery(c, ref, s, variant, ids); msg != "" {
 				fails++
 				t.Errorf("query %d: %s\nquery: %+v", i, msg, variant)
