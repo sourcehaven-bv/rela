@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -126,17 +127,24 @@ func (r reservedIDs) HighestReserved(_ context.Context, prefix string) (int, err
 }
 
 type askedEdgeGate struct {
+	mu     sync.Mutex // guards asked
 	denied map[string]bool
 	asked  []entity.Ref
 }
 
-func (g *askedEdgeGate) RelationCreatable(_ context.Context, from *entity.Entity, relType string) (bool, error) {
+func (g *askedEdgeGate) ask(from *entity.Entity) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.asked = append(g.asked, from.Ref())
+}
+
+func (g *askedEdgeGate) RelationCreatable(_ context.Context, from *entity.Entity, relType string) (bool, error) {
+	g.ask(from)
 	return !g.denied["create "+relType], nil
 }
 
 func (g *askedEdgeGate) RelationRemovable(_ context.Context, from *entity.Entity, relType string) (bool, error) {
-	g.asked = append(g.asked, from.Ref())
+	g.ask(from)
 	return !g.denied["remove "+relType], nil
 }
 

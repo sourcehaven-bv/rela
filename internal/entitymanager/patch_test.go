@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
@@ -428,6 +429,7 @@ func TestPatch_ApplyOnNilMap(t *testing.T) {
 // what it was asked about, so tests can assert BOTH the decision and that
 // the gate was consulted at all.
 type recordingGate struct {
+	mu     sync.Mutex // guards what the gate records
 	denied map[string]bool
 	calls  int
 	// createCalls counts the calls that came through CheckCreateFieldWrite.
@@ -477,15 +479,19 @@ func (g *recordingGate) WriteRecheck(
 
 // CheckCreateFieldWrite records a create check like CheckFieldWrite.
 func (g *recordingGate) CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error {
+	g.mu.Lock()
 	g.createCalls++
+	g.mu.Unlock()
 	return g.CheckFieldWrite(ctx, e, set, nil)
 }
 
 func (g *recordingGate) CheckFieldWrite(
 	ctx context.Context, _ *entity.Entity, set map[string]any, unset []string,
 ) error {
+	g.mu.Lock()
 	g.calls++
 	g.lastSet, g.lastUn = set, unset
+	g.mu.Unlock()
 	if g.onCheck != nil {
 		defer g.onCheck(ctx)
 	}
