@@ -21,4 +21,4 @@ first, writes them together and runs the follow-ups after the commit. Today
 function, so they cannot be combined.
 
 - `updateCore`: validation, automations and transitions; the checked write; the row refs and the cascade.
-- Family, soft and face delete: authorization and channel guards; the transaction body; versions and notifications.
+- Family, soft and face delete: authorization and channel guards; the transaction body; versions (not for a soft delete) and notifications.

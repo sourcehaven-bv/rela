@@ -112,7 +112,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 // its scope check clears ([afterEdges]).
 //
 // The caller runs followUp and then op.finish on the returned ctx, which
-// carries what the update hook prepared.
+// carries what the update hook prepared. After an error it runs op.finish only.
 // Nil: never returned for the operation, also on an error.
 func (u *updateWork) write(
 	ctx context.Context, txCheck func(context.Context) error,
@@ -139,7 +139,8 @@ func (u *updateWork) write(
 }
 
 // followUp syncs the relations of the row references and runs the cascade of
-// the automations, after the commit. The cascade writes as Manager.gated,
+// the automations, after write. When the update joined the transaction of its
+// caller, that one has not committed yet. The cascade writes as Manager.gated,
 // so elevation never reaches a nested cascade (TKT-D8T148).
 func (u *updateWork) followUp(ctx context.Context) (*entity.UpdateResult, error) {
 	if err := syncRowRefs(ctx, u.m, u.e, u.old); err != nil {

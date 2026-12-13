@@ -13,7 +13,8 @@ import (
 )
 
 // deletion is one delete, split so that a caller can run the parts of
-// several writes together. A constructor has read, gated and authorized it.
+// several writes together. A prepare function has read, gated and authorized
+// the addressed rows; writeDelete authorizes the relations and owned entities.
 //
 // Everything external stays out of writeDelete: the version recorder uses its own
 // connection, so a version written inside the transaction would survive a
@@ -25,13 +26,16 @@ type deletion interface {
 	// writes nothing. The version is compared later; undoDelete covers that.
 	guardDelete(ctx context.Context) error
 	// writeDelete checks again, deletes and audits on tx. It sees the rows
-	// and edges that the store deletes, so what it authorizes is what goes.
+	// and edges that the store deletes, so what it authorizes is what goes. On
+	// the file store an edit of a file can still land in between.
 	writeDelete(ctx context.Context, tx store.Store) error
 	// undoDelete undoes guardDelete after writeDelete or its transaction
 	// failed with err, and audits what a store that cannot roll back deleted
 	// (issue #929).
 	undoDelete(ctx context.Context, err error)
-	// recordDelete writes the versions and tells the subscribers, after the commit.
+	// recordDelete tells the subscribers and, for a hard delete, writes the
+	// versions. It runs after the commit, or at once when the delete joined
+	// the transaction of its caller.
 	recordDelete(ctx context.Context) *entity.DeleteResult
 }
 
@@ -126,8 +130,7 @@ func (d *familyDeletion) writeDelete(ctx context.Context, tx store.Store) error 
 	return auditFamilyDelete(ctx, d.m, tx, d.id, d.cascade, d.res, d.captured)
 }
 
-// undoDelete records a partial cascade with the same label and emitter as a
-// complete one, so that the log differs only in how many rows there are.
+// undoDelete records a partial cascade with the labels of a complete one.
 func (d *familyDeletion) undoDelete(ctx context.Context, err error) {
 	undoFailedDelete(ctx, d.m, d.undo, err)
 	d.m.recordPartialCascade(ctx, "cascade:delete-entity:"+d.id, d.res, d.captured)

@@ -22,8 +22,8 @@ creates and relation replaces, which are split already.
 
 **Acceptance Criteria:**
 
-1. Every update and delete behaves as before. Test: the existing tests of the package and of its callers pass without a change.
-2. The phases can run apart: what one phase hands to the next is in a struct.
+1. Every update and delete behaves as before. Test: the existing tests of the package and of its callers pass without a change, apart from the read gate guard.
+2. The phases can run apart: what one phase hands to the next is in a struct, except the ctx and the commit operation that `write` returns.
 3. The read gate guard still covers every phase that asks the ACL. Test: `TestAuthorizeAndAuditFollowsReadGate`.
 
 ## Research
@@ -68,8 +68,8 @@ run there, and versions would survive a rollback.
 **Input Sources & Validation:** No new input.
 
 **Security-Sensitive Operations:** The order of read gate, ACL, channel guard and
-transaction stays the same. The type names of the phases are unique, so the read
-gate guard checks every caller.
+transaction stays the same. The guard matches by name, and the phases
+that ask the ACL have names that no unrelated function uses.
 
 ## Test Plan
 

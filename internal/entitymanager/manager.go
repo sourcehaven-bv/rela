@@ -2716,7 +2716,7 @@ func readFaceToDelete(ctx context.Context, st store.Store, id string, face entit
 // Authorization names the face, so a role holding the bare `delete: [policy]`
 // cannot remove a published face — the same narrowing every state-shaped
 // write grant applies (GrantsVerbOnState). The cascade edges are authorized
-// inside the transaction for the reason DeleteEntity gives: the store
+// inside the transaction for the reason [familyDeletion] gives: the store
 // re-derives the set under its own lock and deletes THAT set.
 func (m *Manager) DeleteEntityFace(
 	ctx context.Context, id string, face entity.Face, cascade bool,

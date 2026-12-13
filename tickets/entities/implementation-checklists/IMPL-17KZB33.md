@@ -32,7 +32,7 @@ status: done
 
 **Verification Evidence:**
 
-- The tests of `internal/entitymanager` pass without a change in the default and sqlite builds, and the concurrency tests on postgres with `-race`.
+- The tests of `internal/entitymanager` pass without a change, apart from the read gate guard, in the default and sqlite builds, and the concurrency tests on postgres with `-race`.
 - A reviewer compared the old and new code path by path and found them equal.
 
 ## Quality

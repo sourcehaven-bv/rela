@@ -254,7 +254,7 @@ func (m *Manager) TerminalCaller(ctx context.Context) error {
 	if want := "Planted,Closure,Direct,EmptyGate,HelperCaller,MethodValue"; strings.Join(got, ",") != want {
 		t.Errorf("ungated = %v, want %s: the gate after the call must not count, a call inside a "+
 			"closure belongs to its enclosing function, a direct AuthorizeWrite counts, an empty-family "+
-			"gate does not gate, and a caller of a listed helper, or of a method value of one, is checked too", got, want)
+			"gate does not gate, and a caller of a listed helper, or one that passes it as a method value, is checked too", got, want)
 	}
 	if len(res.emptyGates) != 2 {
 		t.Errorf("empty gates = %v, want the nil family and the zero entityFamily", res.emptyGates)
@@ -281,8 +281,10 @@ type namedCall struct {
 	pos    token.Pos
 }
 
-// passedMethods returns the methods call takes as arguments: the callee runs
-// them, so they count as called here.
+// passedMethods returns the methods that call takes as arguments. The callee
+// may run them, so they count as called here. Not seen are a plain function
+// passed by name, which the scan cannot tell from a variable, and a function
+// that is first stored in a variable or a field.
 func passedMethods(call *ast.CallExpr) []namedCall {
 	var out []namedCall
 	for _, arg := range call.Args {

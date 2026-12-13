@@ -105,7 +105,7 @@ func softDeleteInTx(
 	ctx context.Context, m *Manager, tx store.Store, id string, authorized familyAuthorization, done *familyChange,
 ) error {
 	// The family is re-read and re-authorized inside the serialization, for
-	// the reason DeleteEntity gives.
+	// the reason [familyDeletion] gives.
 	inTx, err := familyRows(ctx, tx, id)
 	if err != nil {
 		return err
@@ -262,7 +262,7 @@ func findMarked(ctx context.Context, sd store.SoftDeleteProvider, id string) (st
 // The checks run under [store.WithRevealed], because the entity's relations
 // are hidden while it is marked: a local role is resolved from them, and the
 // cascade check has to see them. They run in the same transaction as the
-// unmark, for the reason SoftDeleteEntity collects and marks in one.
+// unmark, for the reason [familyDeletion] gives.
 //
 // The owned entities the delete took along come back with it, under the same
 // checks (TKT-QO14GB). A restore that would bring back an owning edge the live

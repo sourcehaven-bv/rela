@@ -29,7 +29,7 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 - The API has its own response type. `base_version` of a stored op never leaves
   the server: it is a hash of hidden values too.
 
-## Requirements moved here from TKT-A00VEE0
+## Requirements that the design of TKT-A00VEE0 leaves to this ticket
 
 - The accept call names, per op, a digest of what the reviewer saw, with the visible properties of a relation to remove. It is compared after `ClaimOps`.
 - The route holds a claim while it applies. Recording the results fails when the claim token no longer matches.
