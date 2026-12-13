@@ -32,3 +32,9 @@ scheduled script has no request edge, and `rela.attach_file`, `attach_render`,
 `lua.Mutator`. Each of them proposes or refuses in proposal mode, and the test
 lists every write binding next to every write tool and route
 (sourcehaven-bv/rela#404).
+
+## Requirements from the design of TKT-DIQO7D9
+
+- `Plan` writes no audit record. The proposing writer records a refused proposal as `denied-write`, marked as a proposal, and limits the rate of proposals.
+- When `Append` reports that an id is taken, the writer plans the create again.
+- The base version of a delete is never sent to the client.

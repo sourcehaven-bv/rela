@@ -1,17 +1,23 @@
 ---
 id: TKT-DIQO7D9
 type: ticket
-title: Plan and apply changesets in entitymanager
+title: Plan changeset ops in entitymanager
 kind: enhancement
 priority: high
 effort: l
-status: backlog
+started: "2026-12-13"
+status: in-progress
 ---
 
 ## Description
 
-- **Plan step:** run a write as the proposer without committing: ACL and client ceiling, field gate, structural and custom validation, transition rules. No automations, audit or store write. Returns the warnings stored on the op.
-- **Apply:** apply a selection of mixed ops (create, patch, delete, relate, unrelate) as the reviewer in one store transaction, generalising `CreateBatch`. Ops may reference ids created earlier in the selection. Automations run as for ordinary writes. Errors are reported per op.
-- **Provenance:** a `store.Origin` kind for proposals carrying changeset id and proposer, into version rows; `ProposedBy` on `audit.Record`. Rejects are audited without content.
+Plan one proposed op as the proposer, without committing anything: ACL and
+client ceiling, field and relation gates, structural validation, transition
+rules. No automation, audit record or store write. Plan returns the op to store,
+with its allocated id, the base values and the warnings.
 
-See DEC-IVGE7QW.
+- Ops may reference ids created earlier in the same changeset.
+- An id allocated for a proposal is skipped by live creates, so an accepted create keeps it.
+- A refused op gets the error an ordinary write by the same principal gets.
+
+TKT-A00VEE0 applies the accepted ops. See DEC-IVGE7QW.
