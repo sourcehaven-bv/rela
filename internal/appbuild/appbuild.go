@@ -3537,9 +3537,8 @@ func newServices(
 }
 
 // versionRecorder adapts a store.VersionWriter to the entitymanager's
-// consumer-side VersionRecorder, translating the identically-shaped record. It
-// exists only to keep entitymanager depending on its own narrow interface
-// rather than on store.VersionWriter directly.
+// consumer-side VersionRecorder. It exists only to keep entitymanager depending
+// on its own narrow interface rather than on store.VersionWriter directly.
 type versionRecorder struct {
 	w store.VersionWriter
 }
@@ -3548,24 +3547,8 @@ type versionRecorder struct {
 // VersionService, which
 // versionServiceFor supplies only in the postgres build; the default/memory build returns nil so this method is never
 // wired
-func (r versionRecorder) RecordVersion(ctx context.Context, v entitymanager.VersionRecord) error {
-	return r.w.WriteVersion(ctx, store.VersionInput{
-		EntityID:      v.EntityID,
-		Face:          v.Face,
-		Op:            v.Op,
-		PrevID:        v.PrevID,
-		PrevFace:      v.PrevFace,
-		HasPrevFace:   v.HasPrevFace,
-		Type:          v.Type,
-		Content:       v.Content,
-		Properties:    v.Properties,
-		SchemaHash:    v.SchemaHash,
-		Projection:    v.Projection,
-		PrincipalUser: v.PrincipalUser,
-		PrincipalTool: v.PrincipalTool,
-		TriggeredBy:   v.TriggeredBy,
-		ContentAt:     v.ContentAt,
-	})
+func (r versionRecorder) RecordVersion(ctx context.Context, v store.VersionInput) error {
+	return r.w.WriteVersion(ctx, v)
 }
 
 // coverage-ignore-end

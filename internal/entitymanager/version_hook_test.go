@@ -17,10 +17,10 @@ import (
 
 // fakeRecorder captures the version records dispatched to it.
 type fakeRecorder struct {
-	records []entitymanager.VersionRecord
+	records []store.VersionInput
 }
 
-func (r *fakeRecorder) RecordVersion(_ context.Context, v entitymanager.VersionRecord) error {
+func (r *fakeRecorder) RecordVersion(_ context.Context, v store.VersionInput) error {
 	r.records = append(r.records, v)
 	return nil
 }
