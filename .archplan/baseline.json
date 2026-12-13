@@ -440,10 +440,10 @@
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields columns, create_form, edit_form, filter_controls, filters, … and query_scope appear together in 3 types across 2 components."
     },
-    "concepts.data_clump-5960006f9b89": {
+    "concepts.data_clump-6e1c6d70ec0f": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
-      "at": "2026-10-28T13:29:06Z",
+      "reason": "Design: entitymanager declares the version record it needs and appbuild maps it to the store's input, so the two mirror each other (consumer-side interfaces). TKT-OS513VI's proposal field brought the shared set to ten.",
+      "at": "2026-12-13T19:50:00Z",
       "title": "The fields face, has_prev_face, op, prev_face, prev_id, … and triggered_by appear together in 3 types across 2 components."
     },
     "concepts.untyped_bag-57c87d5bb4bd": {
@@ -512,10 +512,10 @@
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields border_color, color, description, display_property, id_prefix, … and properties appear together in 2 types across 2 components."
     },
-    "concepts.data_clump-6beabc95e300": {
+    "concepts.data_clump-8087f61a3e64": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
-      "at": "2026-10-28T13:29:06Z",
+      "reason": "Design: entitymanager declares the version record it needs and appbuild maps it to the store's input, so the two mirror each other (consumer-side interfaces). TKT-OS513VI's proposal field brought the shared set to ten.",
+      "at": "2026-12-13T19:50:00Z",
       "title": "The fields from, op, prev_from, prev_to, principal_tool, … and triggered_by appear together in 2 types across 2 components."
     },
     "concepts.string_enum-08540dc4e820": {
