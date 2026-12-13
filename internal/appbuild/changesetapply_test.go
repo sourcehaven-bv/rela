@@ -15,6 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -55,6 +56,7 @@ types:
 relations:
   manages: {from: [person], to: [project]}
   in_project: {from: [ticket], to: [project]}
+  fast_track: {from: [ticket], to: [project]}
 `
 
 const applyTriggers = `triggers:
@@ -62,6 +64,10 @@ const applyTriggers = `triggers:
     on: {relation_created: in_project}
     outputs:
       - set: {properties: {linked: "yes"}}
+  approve-fast-track:
+    on: {relation_created: fast_track}
+    outputs:
+      - set: {properties: {b_state: ready}}
 `
 
 // applyPolicy gives bob no right to update tickets but through a project they
@@ -208,6 +214,20 @@ func TestChangesetApply_Guard(t *testing.T) {
 		assert.Equal(t, []int{2}, seqsOf(t, err))
 		_, gErr := svc.Store().GetRelation(context.Background(),
 			entity.RelationKey{From: "T-1", Type: "in_project", To: "P-1"})
+		require.ErrorIs(t, gErr, store.ErrNotFound)
+	})
+	t.Run("nor to the trigger of a created row", func(t *testing.T) {
+		svc, apply := applyProject(t)
+		if !store.TxRollsBack(svc.Store()) {
+			t.Skip("this store has no state from before the transaction")
+		}
+		fast := inProject(entitymanager.ChangeRelate, "T-9")
+		fast.Relation.Type = "fast_track"
+		err := apply("carol", setTicket(entitymanager.ChangeCreate, "T-9", map[string]any{"b_state": "draft"}),
+			inProject(entitymanager.ChangeRelate, "T-9"), fast)
+		require.ErrorContains(t, err, transitions.ErrGuardDenied.Error())
+		assert.Equal(t, []int{3}, seqsOf(t, err))
+		_, gErr := svc.Store().GetEntity(context.Background(), entity.Ref{ID: "T-9"})
 		require.ErrorIs(t, gErr, store.ErrNotFound)
 	})
 	t.Run("removing a relation takes none away", func(t *testing.T) {

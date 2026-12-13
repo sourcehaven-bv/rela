@@ -222,6 +222,20 @@ Rules for changes here:
 - From the relations on, step 4 marks its ctx with `store.ContextReadsView`.
   The ACL graph and the `related(...)` binder then read the open transaction. A new
   reader that a condition uses must be wired through `store.ReadsView` too.
+- A relation in the selection neither grants nor takes away a right that the
+  selection needs. The gates of step 2 read the state from before the
+  transaction. `judgedGuard` and `triggerWrites` (`changeset_decided.go`) do the
+  same for what step 4 still asks: the permission of a transition, and the right
+  of a trigger to write a created row. A `when:` condition does see the
+  selection. A store that cannot roll back has no earlier state, so a trigger
+  on a created row is judged on the current one there.
+- A relation that goes only because another one changes (`on_change: clear`)
+  must be listed in `ApplyRequest.Clears`. Otherwise the apply fails with a
+  `ClearsError` that names the ones the reviewer may see.
+- Versions are recorded from the rows as they are at the end of the transaction
+  (`readFinal`), so they include what a trigger wrote.
+- Report a refusal through `refuseRow`, which names the ops that hold the
+  refused value. Do not refuse every op on the row.
 - A store that cannot roll back keeps what was written before a failure.
   `ApplyError.Written` names those ops.
 
