@@ -387,6 +387,16 @@ func (g *generation) haltScheduler() {
 	}
 }
 
+// close stops the serving generation and closes its services, so the process
+// does not exit with audit records still queued. Call it once, after the
+// listener has stopped.
+func (s *server) close() {
+	g := s.cur.Load()
+	g.haltScheduler()
+	g.app.StopWatching()
+	closeServices(g.svc)
+}
+
 // activate makes next the serving generation and retires the one it
 // replaces. It returns once next serves; the old generation is taken down
 // in the background, because the request that triggered the switch is
