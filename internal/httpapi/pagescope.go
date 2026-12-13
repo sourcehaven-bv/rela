@@ -89,19 +89,29 @@ func resolvePageScope(
 	if err != nil {
 		return nil, nil, false, err
 	}
-	dir := tab.Scope.ResolvedDirection(page.EntityType, state.Meta)
-	rels, ids, err := anchorReach(ctx, a, state.Meta, e, *tab.Scope)
+	ids, ordering, err = anchorRows(ctx, a, state.Meta, query, e, *tab.Scope)
+	return ids, ordering, err == nil, err
+}
+
+// anchorRows returns the ids [anchorReach] gives and, when the request names
+// no sort and the relation is orderable on the anchor's side, their order.
+func anchorRows(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, query map[string][]string,
+	e *entityPkg.Entity, sc dataentryconfig.PageTabScope,
+) (map[string]bool, *relationOrdering, error) {
+	rels, ids, err := anchorReach(ctx, a, meta, e, sc)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
-	if len(parseSortParam(query)) == 0 && orderPropertyOf(state.Meta, tab.Scope.Relation, dir.IsIncoming()) != "" {
-		ordering, err = newRelationOrdering(ctx, a.affordances, state.Meta, e, tab.Scope.Relation,
-			dir.IsIncoming(), rels)
-		if err != nil {
-			return nil, nil, false, fmt.Errorf("%w: %w", errACLListQuery, err)
-		}
+	incoming := sc.ResolvedDirection(e.Type, meta).IsIncoming()
+	if len(parseSortParam(query)) > 0 || orderPropertyOf(meta, sc.Relation, incoming) == "" {
+		return ids, nil, nil
 	}
-	return ids, ordering, true, nil
+	ordering, err := newRelationOrdering(ctx, a.affordances, meta, e, sc.Relation, incoming, rels)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", errACLListQuery, err)
+	}
+	return ids, ordering, nil
 }
 
 // readPageAnchor reads the anchor of an entity page tab or an entity
@@ -282,6 +292,6 @@ func resolveQueryAnchor(
 	if e == nil {
 		return nil, nil, false, errPageAnchorNotFound
 	}
-	_, ids, err = anchorReach(ctx, a, state.Meta, e, scope)
-	return ids, nil, true, err
+	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope)
+	return ids, order, err == nil, err
 }

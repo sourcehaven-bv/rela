@@ -3304,6 +3304,9 @@ GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+Rows read through `via` follow the relation's manual order when the relation is
+orderable on the side of `context` and neither the request nor the query sorts.
+
 A `mark` or `query_scope` param takes `true` or `false`. Paging and the other
 list parameters that do not select rows work as on a list read.
 
