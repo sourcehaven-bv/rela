@@ -130,6 +130,7 @@ ceiling, field gate, structural and custom validation, transition rules. No
 automations, no audit write, no store write. A proposer can only propose what it
 could write itself.
 - At accept, the reviewer's ACL is checked again per op, and the full write path runs.
+- Every write path that a principal in proposal mode reaches and that does not record into a changeset is refused, fail closed. This covers at least comment-suggestion accept (`accept_comment_suggestion` and its HTTP route), attachment upload and delete, `convert_entity`, `run_action` with `apply: auto`, copies, rename, piles and leases writes that touch entities, and any write path added later. The refusal is decided from the compiled write mode at the request edge, not per tool, and a test lists every write tool and route and asserts it either proposes or refuses.
 
 ### Answers to the open questions
 
@@ -185,6 +186,8 @@ may create that type. Ops they cannot see stay pending for someone else. The
 changeset shows "n changes you cannot review" as a count; the proposer already
 knows it and the reviewer learns no entity content.
 - Caps per changeset and per proposer keep an AI from flooding the queue.
+- Base and proposed values in a changeset are shown to a reviewer with the same field-level `visible:` and `redact:` rules as an ordinary read of the target entity. A value the reviewer may not read is redacted in the changeset view, and an op whose values are hidden cannot be accepted or edited by that reviewer.
+- A principal in proposal mode may not accept, reject or edit ops of any changeset, its own or another's. The accept, reject and edit routes refuse it with 403 naming the write mode.
 - Proposal content is untrusted; the review screen renders it with the same
 sanitizing as entity content.
 

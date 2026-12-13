@@ -191,6 +191,7 @@ exclude:
     - ^internal/comments/commentstest # shared conformance test kit (exercised via the file + memory backends)
     - ^internal/piles/pilestest # shared conformance test kit (exercised via the kv + pg backends)
     - ^internal/lease/leasetest # shared conformance test kit (exercised via the kv + pg backends)
+    - ^internal/proposals/proposalstest # shared conformance test kit (exercised via the kv + pg backends)
     - ^internal/channels/channelstest # shared conformance test kit (exercised via the file, sqlite and pg backends)
     - ^internal/flowrun/flowruntest # shared conformance test kit (exercised via the kv, sqlite and pg backends)
     - ^internal/audit/sqlaudit/sqlaudittest # shared conformance test kit (exercised via the sqlite and pg backends)
@@ -204,6 +205,7 @@ exclude:
     - ^internal/comments/pgcomments # same live-DB gate as pgstore: reads 3% when the suite skips, ~76% in the postgres CI job
     - ^internal/piles/pgpiles # same live-DB gate as pgstore: reads ~0% when the suite skips
     - ^internal/lease/pglease # same live-DB gate as pgstore: reads ~0% when the suite skips
+    - ^internal/proposals/pgproposals # same live-DB gate as pgstore: reads ~0% when the suite skips
     - ^internal/channels/pgchannels # same live-DB gate as pgstore: reads ~10% when the suite skips; the SQL itself is sqlchannels, covered via SQLite
     - ^internal/flowrun/pgflowrun # same live-DB gate as pgstore; the SQL itself is sqlflowrun, covered via SQLite
     - ^internal/audit/pgaudit # same live-DB gate as pgstore; the SQL itself is sqlaudit, covered via SQLite
