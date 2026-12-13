@@ -107,9 +107,9 @@ func TestCrossProcess(t *testing.T) {
 	p := proposals.Proposer{Identity: "system:notes"}
 	cs, err := a.Create(ctx, proposalstest.NewChangeset(p, 1), proposalstest.T0)
 	require.NoError(t, err)
-	_, err = a.Append(ctx, cs.ID, p, cs.Source, []proposals.Op{proposalstest.PatchOp("T-1")}, proposalstest.T0)
+	_, err = a.Append(ctx, cs.ID, p, cs.Source, 0, []proposals.Op{proposalstest.PatchOp("T-1")}, proposalstest.T0)
 	require.NoError(t, err)
-	_, err = a.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
+	_, err = a.Transition(ctx, cs.ID, p, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
 		proposalstest.T0.Add(time.Hour), proposalstest.T0)
 	require.NoError(t, err)
 	c := proposals.Claim{Seqs: []int{1}, By: "alice", Token: strings.Repeat("c", 32), Until: proposalstest.T0.Add(time.Minute)}

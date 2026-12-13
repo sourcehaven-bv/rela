@@ -41,6 +41,10 @@ override:
   # revocation (TKT-IZL6NX8). ~95% today.
   - path: ^internal/idproles$
     threshold: 90
+  # Keeps the writes of a client in proposal mode out of the graph, and one
+  # proposer out of the changesets of another (TKT-VZWBK1G). ~94% today.
+  - path: ^internal/proposer$
+    threshold: 88
   # The resume token hides write counts from SSE clients, and the change feed
   # decides what a reconnecting client is told it missed (TKT-3A1200).
   - path: ^internal/changefeed$

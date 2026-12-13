@@ -13,7 +13,8 @@
 // caps. Every write first prunes expired rows with SKIP LOCKED, so it never
 // waits on a row another write holds. A write to one changeset locks that row
 // only, and an append that creates entities with generated ids then locks the
-// counter row too. So a write that holds the counter row must never wait for a
+// counter row too. Discard deletes its row without the counter row, as prune
+// does. So a write that holds the counter row must never wait for a
 // changeset row, or two writes wait on each other; Create does not. The entity
 // hooks lock the rows they change in id order and never take the counter row.
 //
@@ -137,29 +138,44 @@ func statusesWhere(ok func(proposals.Status) bool) []string {
 }
 
 func checkCaps(ctx context.Context, tx pgx.Tx, cs proposals.Changeset, now time.Time) error {
-	var perSource, perIdentity, total int
-	var taken bool
-	if err := tx.QueryRow(ctx, `
+	u, taken, err := countUsage(ctx, tx, cs.Proposer.Identity, cs.Source, cs.ID, now)
+	if err != nil {
+		return err
+	}
+	if taken {
+		return proposals.ErrConflict
+	}
+	return u.Check()
+}
+
+type rowQuerier interface {
+	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
+}
+
+// countUsage counts what [proposals.CountUsage] counts, and reports whether a
+// live changeset has the given id.
+func countUsage(
+	ctx context.Context, q rowQuerier, identity, source, id string, now time.Time,
+) (u proposals.Usage, taken bool, err error) {
+	err = q.QueryRow(ctx, `
 		SELECT count(*) FILTER (WHERE proposer_identity = $1 AND source = $2 AND status = ANY($4)),
 		       count(*) FILTER (WHERE proposer_identity = $1 AND status = ANY($5)),
 		       count(*),
 		       coalesce(bool_or(id = $6), false)
 		FROM changesets WHERE expires_at > $3`,
-		cs.Proposer.Identity, cs.Source, now,
-		statusesWhere(proposals.Status.Live), statusesWhere(proposals.Status.Undecided), cs.ID,
-	).Scan(&perSource, &perIdentity, &total, &taken); err != nil {
-		return fmt.Errorf("pgproposals: count: %w", err)
+		identity, source, now,
+		statusesWhere(proposals.Status.Live), statusesWhere(proposals.Status.Undecided), id,
+	).Scan(&u.PerSource, &u.PerIdentity, &u.Total, &taken)
+	if err != nil {
+		return proposals.Usage{}, false, fmt.Errorf("pgproposals: count: %w", err)
 	}
-	if taken {
-		return proposals.ErrConflict
-	}
-	if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
-		return proposals.ErrLimit
-	}
-	if total >= proposals.MaxChangesets {
-		return proposals.ErrFull
-	}
-	return nil
+	return u, taken, nil
+}
+
+// Usage implements [proposals.Store.Usage].
+func (s *Store) Usage(ctx context.Context, identity, source string, now time.Time) (proposals.Usage, error) {
+	u, _, err := countUsage(ctx, s.db, identity, source, "", proposals.Instant(now))
+	return u, err
 }
 
 func insert(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
@@ -261,19 +277,7 @@ func (s *Store) mutateTx(
 	now = proposals.Instant(now)
 	var out proposals.Changeset
 	err := s.inTx(ctx, func(tx pgx.Tx) error {
-		if err := prune(ctx, tx, now); err != nil {
-			return err
-		}
-		var raw []byte
-		err := tx.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2 FOR UPDATE`,
-			id, now).Scan(&raw)
-		if errors.Is(err, pgx.ErrNoRows) {
-			return proposals.ErrNotFound
-		}
-		if err != nil {
-			return fmt.Errorf("pgproposals: load: %w", err)
-		}
-		cs, err := decode(raw)
+		cs, err := lockLive(ctx, tx, id, now)
 		if err != nil {
 			return err
 		}
@@ -284,6 +288,23 @@ func (s *Store) mutateTx(
 		return save(ctx, tx, cs)
 	})
 	return out, err
+}
+
+// lockLive prunes, and loads the live changeset id under its row lock.
+func lockLive(ctx context.Context, tx pgx.Tx, id string, now time.Time) (proposals.Changeset, error) {
+	if err := prune(ctx, tx, now); err != nil {
+		return proposals.Changeset{}, err
+	}
+	var raw []byte
+	err := tx.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2 FOR UPDATE`,
+		id, now).Scan(&raw)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return proposals.Changeset{}, proposals.ErrNotFound
+	}
+	if err != nil {
+		return proposals.Changeset{}, fmt.Errorf("pgproposals: load: %w", err)
+	}
+	return decode(raw)
 }
 
 // each applies fn to every changeset that references any of ids, in id order,
@@ -329,16 +350,42 @@ func (s *Store) each(
 
 // Append implements [proposals.Store.Append].
 func (s *Store) Append(
-	ctx context.Context, id string, p proposals.Proposer, source string, ops []proposals.Op, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op, now time.Time,
 ) (proposals.Changeset, error) {
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
 	}
 	return s.mutateTx(ctx, id, now, func(tx pgx.Tx, cs *proposals.Changeset) error {
-		if err := proposals.ApplyAppend(cs, p, source, ops, now); err != nil {
+		if err := proposals.ApplyAppend(cs, p, source, after, ops, now); err != nil {
 			return err
 		}
 		return checkAppendIDs(ctx, tx, ops, now)
+	})
+}
+
+// RemoveLast implements [proposals.Store.RemoveLast].
+func (s *Store) RemoveLast(
+	ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyRemoveLast(cs, p, source, seq, now)
+	})
+}
+
+// Discard implements [proposals.Store.Discard].
+func (s *Store) Discard(ctx context.Context, id string, p proposals.Proposer, source string, now time.Time) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		cs, err := lockLive(ctx, tx, id, proposals.Instant(now))
+		if err != nil {
+			return err
+		}
+		if err := proposals.CheckDiscard(cs, p, source); err != nil {
+			return err
+		}
+		if _, err := tx.Exec(ctx, `DELETE FROM changesets WHERE id = $1`, id); err != nil {
+			return fmt.Errorf("pgproposals: discard: %w", err)
+		}
+		return nil
 	})
 }
 
@@ -462,10 +509,11 @@ func (s *Store) List(
 
 // Transition implements [proposals.Store.Transition].
 func (s *Store) Transition(
-	ctx context.Context, id string, from []proposals.Status, to proposals.Status, expires, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, from []proposals.Status, to proposals.Status,
+	expires, now time.Time,
 ) (proposals.Changeset, error) {
 	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyTransition(cs, from, to, expires, now)
+		return proposals.ApplyTransition(cs, p, from, to, expires, now)
 	})
 }
 

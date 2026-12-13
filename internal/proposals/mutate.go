@@ -21,13 +21,28 @@ import (
 // op under a claim, lapsed or not, is taken over with a new claim first, so a
 // slow reviewer's late completion can never land on content nobody applied.
 
-// ApplyAppend appends ops to cs per [Store.Append].
-func ApplyAppend(cs *Changeset, p Proposer, source string, ops []Op, now time.Time) error {
+// requireOpen returns an error unless cs is open and belongs to p and source.
+func requireOpen(cs *Changeset, p Proposer, source string) error {
+	if cs.Proposer.Identity != p.Identity || cs.Source != source {
+		return ErrNotFound
+	}
+	if cs.Status != StatusOpen {
+		return ErrConflict
+	}
+	return nil
+}
+
+// ApplyAppend appends ops to cs per [Store.Append], except that the caller
+// checks the generated ids with [CheckAppendIDs].
+func ApplyAppend(cs *Changeset, p Proposer, source string, after int, ops []Op, now time.Time) error {
 	if err := CheckOps(ops); err != nil {
 		return err
 	}
-	if cs.Status != StatusOpen || cs.Proposer.Identity != p.Identity || cs.Source != source {
-		return ErrConflict
+	if err := requireOpen(cs, p, source); err != nil {
+		return err
+	}
+	if LastSeq(cs.Ops) != after {
+		return ErrChanged
 	}
 	if len(cs.Ops)+len(ops) > MaxOps {
 		return ErrLimit
@@ -35,7 +50,7 @@ func ApplyAppend(cs *Changeset, p Proposer, source string, ops []Op, now time.Ti
 	if Size(cs.Ops)+Size(ops) > MaxChangesetBytes {
 		return ErrLimit
 	}
-	next := max(maxSeq(cs.Ops), cs.SeqFloor)
+	next := max(after, cs.SeqFloor)
 	for _, op := range ops {
 		next++
 		op.Seq = next
@@ -44,6 +59,50 @@ func ApplyAppend(cs *Changeset, p Proposer, source string, ops []Op, now time.Ti
 	}
 	cs.Updated = Instant(now)
 	return nil
+}
+
+// ApplyRemoveLast removes the last op of cs per [Store.RemoveLast].
+func ApplyRemoveLast(cs *Changeset, p Proposer, source string, seq int, now time.Time) error {
+	if err := requireOpen(cs, p, source); err != nil {
+		return err
+	}
+	if seq < 1 || LastSeq(cs.Ops) != seq {
+		return ErrChanged
+	}
+	cs.Ops = slices.DeleteFunc(slices.Clone(cs.Ops), func(op Op) bool { return op.Seq == seq })
+	cs.SeqFloor = max(cs.SeqFloor, seq)
+	cs.Updated = Instant(now)
+	return nil
+}
+
+// CheckDiscard reports whether p may discard cs per [Store.Discard].
+func CheckDiscard(cs Changeset, p Proposer, source string) error { return requireOpen(&cs, p, source) }
+
+// Check returns the error that [Store.Create] gives at this usage, or nil.
+func (u Usage) Check() error {
+	switch {
+	case u.PerSource >= MaxOpenPerSource || u.PerIdentity >= MaxOpenPerIdentity:
+		return ErrLimit
+	case u.Total >= MaxChangesets:
+		return ErrFull
+	}
+	return nil
+}
+
+// CountUsage computes the [Usage] of identity and source over the live
+// changesets.
+func CountUsage(live []Changeset, identity, source string) Usage {
+	u := Usage{Total: len(live)}
+	for _, cs := range live {
+		if cs.Proposer.Identity != identity || !cs.Status.Undecided() {
+			continue
+		}
+		u.PerIdentity++
+		if cs.Status.Live() && cs.Source == source {
+			u.PerSource++
+		}
+	}
+	return u
 }
 
 // compactOp stores op's values in compact JSON, the form encoding/json
@@ -78,7 +137,9 @@ func compactJSON(raw json.RawMessage) json.RawMessage {
 	return buf.Bytes()
 }
 
-func maxSeq(ops []Op) int {
+// LastSeq returns the highest seq in ops, and 0 when there are none. It is what
+// [Store.Append] takes as the op the caller planned against.
+func LastSeq(ops []Op) int {
 	highest := 0
 	for _, op := range ops {
 		highest = max(highest, op.Seq)
@@ -88,7 +149,10 @@ func maxSeq(ops []Op) int {
 
 // ApplyTransition moves cs per [Store.Transition]. Submitting needs at least
 // one op. Withdrawing waits while a live claim is applying.
-func ApplyTransition(cs *Changeset, from []Status, to Status, expires, now time.Time) error {
+func ApplyTransition(cs *Changeset, p Proposer, from []Status, to Status, expires, now time.Time) error {
+	if cs.Proposer.Identity != p.Identity {
+		return ErrNotFound
+	}
 	if err := CheckExpires(expires, now); err != nil {
 		return err
 	}
@@ -415,9 +479,7 @@ func ApplyPurge(cs *Changeset, id string, now time.Time) bool {
 	if len(kept) == len(cs.Ops) {
 		return false
 	}
-	if cs.SeqFloor < maxSeq(cs.Ops) {
-		cs.SeqFloor = maxSeq(cs.Ops)
-	}
+	cs.SeqFloor = max(cs.SeqFloor, LastSeq(cs.Ops))
 	cs.Ops = kept
 	settleKeepingExpiry(cs, now)
 	return true

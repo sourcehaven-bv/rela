@@ -300,6 +300,7 @@ components:
   proposals:        { in: internal/proposals }
   kvproposals:      { in: internal/proposals/kvproposals }
   pgproposals:      { in: internal/proposals/pgproposals }
+  proposer:         { in: internal/proposer }
   # IdP-asserted roles per subject, for background jobs (TKT-IZL6NX8).
   idproles:         { in: internal/idproles }
   # Realtime channels (TKT-DD8B6I): message logs anchored to an entity.
@@ -2347,6 +2348,16 @@ deps:
       - proposals
     canUse:
       - pgx
+  # The proposing writer (TKT-VZWBK1G): plans the writes of a caller in
+  # proposal mode and records them as a changeset. It names the store and the
+  # sink it needs itself, and gets no entity store: only the id check.
+  proposer:
+    mayDependOn:
+      - acl
+      - audit
+      - entitymanager
+      - principal
+      - proposals
   # Realtime channels (TKT-DD8B6I). The domain package holds value types,
   # validation and the Store contract; entity is for faces and refs. No
   # channels package depends on store: a channel is not graph content, and

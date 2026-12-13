@@ -535,6 +535,26 @@ func TestApply_RefusesIncompleteRequest(t *testing.T) {
 	assert.Equal(t, "One", f.get(t, row("T-1")).Properties["title"])
 }
 
+// TestApply_RelationContent: the body and the values of a proposed relation
+// are stored with it.
+func TestApply_RelationContent(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		op := withText(relateOp("T-1", "blocked-by", "T-2"), "because")
+		withValues := withText(relateOp("T-1", "depends-on", "T-2"), "needs it")
+		withValues.Values = map[string]any{"why": "x"}
+		f.mustApply(t, f.propose(t, op, withValues))
+		for key, want := range map[entity.RelationKey]string{op.Relation: "because", withValues.Relation: "needs it"} {
+			got, err := f.st.GetRelation(context.Background(), key)
+			require.NoError(t, err)
+			assert.Equal(t, want, got.Content, key.Type)
+		}
+		got, err := f.st.GetRelation(context.Background(), withValues.Relation)
+		require.NoError(t, err)
+		assert.Equal(t, "x", got.Properties["why"])
+	})
+}
+
 // TestApply_Chain pins that a change which was left out or edited does not
 // come back through a later one that builds on it.
 func withText(op entitymanager.ChangeOp, text string) entitymanager.ChangeOp {

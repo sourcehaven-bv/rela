@@ -821,7 +821,7 @@ func TestPlan_Delete(t *testing.T) {
 	f := newChangesetFixture(t, "alice", writemode.Propose)
 	got := f.mustPlan(t, deleteOp(row("T-1")))
 	assert.Equal(t, "ticket", got.Op.Type)
-	assert.Len(t, got.Warnings, 1, "its relation goes with it")
+	assert.True(t, got.TakesRelations)
 	require.NotEmpty(t, got.BaseVersion)
 	assert.LessOrEqual(t, len(got.BaseVersion), 128)
 
@@ -831,14 +831,52 @@ func TestPlan_Delete(t *testing.T) {
 	require.NoError(t, f.st.Store.UpdateEntity(context.Background(), e))
 	assert.NotEqual(t, got.BaseVersion, f.mustPlan(t, deleteOp(row("T-1"))).BaseVersion, "any change counts")
 
+	unlinked := f.mustPlan(t, deleteOp(entity.Ref{ID: "P-2", Face: "draft"}))
+	assert.False(t, unlinked.TakesRelations, "it has no relations")
+	for _, id := range []string{"P-1", "P-2"} {
+		_, err = f.st.CreateRelation(context.Background(),
+			entity.RelationKey{From: id, FromFace: "draft", Type: "links", To: "T-2"}, nil)
+		require.NoError(t, err)
+	}
 	face := f.mustPlan(t, deleteOp(entity.Ref{ID: "P-1", Face: "draft"}))
-	assert.Empty(t, face.Warnings)
+	assert.False(t, face.TakesRelations, "another face stays")
+	assert.Equal(t, got.Warnings, face.Warnings, "the warning says nothing about the entity at hand")
+	require.Len(t, face.Warnings, 1)
+	last := f.mustPlan(t, deleteOp(entity.Ref{ID: "P-2", Face: "draft"}))
+	assert.True(t, last.TakesRelations, "the last face takes the entity")
+	assert.Equal(t, face.Warnings, last.Warnings)
 	_, err = f.planAll(deleteOp(entity.Ref{ID: "P-1", Face: "published"}))
 	requireForbidden(t, err)
 	_, err = f.planAll(deleteOp(row("P-1")))
 	requireForbidden(t, err)
 	_, err = f.planAll(deleteOp(row("P-2")))
 	requireRefused(t, err, "each face by itself")
+}
+
+// TestPlan_RelationContent: the body of a proposed relation is part of the op
+// to store.
+func TestPlan_RelationContent(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	op, body := relateOp("T-2", "depends-on", "T-1"), "because"
+	op.Content, op.Values = &body, map[string]any{"why": "x"}
+	got := f.mustPlan(t, op)
+	require.NotNil(t, got.Op.Content)
+	assert.Equal(t, "because", *got.Op.Content)
+	assert.Equal(t, op.Values, got.Op.Values)
+}
+
+func TestWantsWriteToken(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Live)
+	assert.False(t, entitymanager.WantsWriteToken(f.ctx))
+	tags, err := entitymanager.NewVersionTags(f.mgr, nil, nil)
+	require.NoError(t, err)
+	view := func(context.Context, entity.Ref) (*entity.Entity, error) { return nil, store.ErrNotFound }
+	for _, expect := range []store.EntityVersion{"", "v1"} {
+		ctx, _ := tags.WriteAsSeen(f.ctx, expect, view)
+		assert.True(t, entitymanager.WantsWriteToken(ctx), "expect %q", expect)
+	}
 }
 
 func TestPlan_AsksTheGates(t *testing.T) {

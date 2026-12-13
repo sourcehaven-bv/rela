@@ -204,8 +204,11 @@ func checkOpShape(op Op) error {
 }
 
 func checkRelationOp(op Op) error {
-	if op.Relation == nil || op.Target.ID != "" || op.Type != "" || len(op.Values) > 0 || op.Body != nil {
+	if op.Relation == nil || op.Target.ID != "" || op.Type != "" || len(op.Values) > 0 {
 		return invalid("a %s op carries only a relation", op.Kind)
+	}
+	if err := checkRelationBody(op); err != nil {
+		return err
 	}
 	r := op.Relation
 	if r.From.ID == "" || r.To == "" {
@@ -224,6 +227,18 @@ func checkRelationOp(op Op) error {
 		return invalid("an unrelate op carries no relation values")
 	}
 	return CheckValues(r.Values)
+}
+
+func checkRelationBody(op Op) error {
+	switch {
+	case op.Body == nil:
+		return nil
+	case op.Kind == OpUnrelate:
+		return invalid("an unrelate op carries no body")
+	case op.Body.Base != "":
+		return invalid("the body of a new relation has no base")
+	}
+	return checkBody(op.Body)
 }
 
 func checkRef(r entity.Ref) error {

@@ -14,9 +14,11 @@
 //
 // The store validates shape and size, enforces the caps atomically and keeps
 // the lifecycle consistent. It does no authorization: the service in front of
-// it decides who may propose, read, edit and decide. [Store.Append] still
-// matches the proposer, so one proposer cannot extend another's changeset
-// when a caller forgets to check.
+// it decides who may propose, read, edit and decide. The writes of a proposer
+// ([Store.Append], [Store.RemoveLast], [Store.Discard], [Store.Transition])
+// still match its identity, so one proposer cannot change another's changeset
+// when a caller forgets to check. A changeset of someone else, an expired one
+// and a missing one all answer [ErrNotFound].
 //
 // # Untrusted content
 //
@@ -90,12 +92,17 @@ const (
 )
 
 var (
-	// ErrNotFound reports a changeset that does not exist or has expired.
+	// ErrNotFound reports a changeset that does not exist or has expired, and
+	// to a proposer also one that is not its own.
 	ErrNotFound = errors.New("proposals: changeset not found")
 	// ErrConflict reports a write whose precondition no longer holds: a
-	// status not in the allowed set, an op that is not pending, a claim token
-	// that does not match, or an append by someone other than the proposer.
+	// status not in the allowed set, an op that is not pending, or a claim
+	// token that does not match.
 	ErrConflict = errors.New("proposals: changeset changed")
+	// ErrChanged reports that the last op of an open changeset is not the one
+	// the caller expected. The caller reads the changeset again, and plans
+	// again.
+	ErrChanged = errors.New("proposals: the changeset has other ops by now")
 	// ErrLimit reports a write past a cap of one proposer or one changeset.
 	ErrLimit = errors.New("proposals: limit reached")
 	// ErrFull reports a store that already holds [MaxChangesets] live
@@ -137,11 +144,11 @@ func Statuses() []Status {
 func (s Status) Live() bool { return s == StatusOpen || s == StatusSubmitted }
 
 // Undecided reports whether no reviewer has accepted or rejected anything in
-// the changeset: it is live, withdrawn or stale. Until it expires, only a
-// reviewer can take a changeset out of this set, so a proposer cannot free room under
-// [MaxOpenPerIdentity] by withdrawing or by deleting what it proposed to
-// change. One source can use up its identity's room; other identities keep
-// theirs.
+// the changeset: it is live, withdrawn or stale. A proposer cannot free room
+// under [MaxOpenPerIdentity] by withdrawing, or by deleting what it proposed to
+// change. It can do so only by [Store.Discard] of a changeset it never
+// submitted, which nobody was asked to review and which leaves nothing stored.
+// One source can use up its identity's room; other identities keep theirs.
 func (s Status) Undecided() bool {
 	return s.Live() || s == StatusWithdrawn || s == StatusStale
 }
@@ -188,7 +195,7 @@ const (
 
 // Proposer says who proposed a changeset.
 type Proposer struct {
-	// Identity is the key the per-source cap and [Store.Append] match on.
+	// Identity is the key that the caps and the writes of a proposer match on.
 	Identity string `json:"identity"`
 	// User and Tool are shown to reviewers.
 	User string `json:"user,omitempty"`
@@ -229,7 +236,8 @@ type Relation struct {
 // allocated when it is proposed, so later ops can refer to it. Type is the
 // entity type for those kinds. BaseVersion is the opaque version of the
 // target the proposer saw, for patch and delete. Relation is set exactly for
-// relate and unrelate.
+// relate and unrelate. The Body of a relate is that of the new relation, so it
+// has no base.
 type Op struct {
 	Seq    int        `json:"seq"`
 	Kind   OpKind     `json:"kind"`
@@ -272,8 +280,8 @@ type Changeset struct {
 	Updated time.Time `json:"updated"`
 	Expires time.Time `json:"expires"`
 	Ops     []Op      `json:"ops"`
-	// SeqFloor is the highest seq of an op purged from the changeset, so a
-	// later append never reuses it.
+	// SeqFloor is the highest seq of an op that was purged or removed from the
+	// changeset, so a later append never reuses it.
 	SeqFloor int `json:"seq_floor,omitempty"`
 }
 
@@ -325,6 +333,16 @@ type Claim struct {
 	Until time.Time
 }
 
+// Usage counts the live changesets that the caps of [Store.Create] look at.
+type Usage struct {
+	// PerSource are the open and submitted ones of one identity and source.
+	PerSource int
+	// PerIdentity are the undecided ones of the identity, see [Status.Undecided].
+	PerIdentity int
+	// Total are all in the store.
+	Total int
+}
+
 // Store is the backend contract for changesets.
 //
 // Implementations must be safe for concurrent use and apply each method
@@ -337,11 +355,30 @@ type Store interface {
 	// [MaxChangesets], [ErrConflict] when the id is taken, and [ErrInvalid]
 	// per [CheckChangeset].
 	Create(ctx context.Context, cs Changeset, now time.Time) (Changeset, error)
+	// Usage counts what the caps of Create would count for identity and
+	// source. [Usage.Check] gives the error that Create would give.
+	Usage(ctx context.Context, identity, source string, now time.Time) (Usage, error)
 	// Append adds ops to an open changeset of the same proposer identity and
-	// source, numbering them after the existing ones. All or none: it returns
-	// [ErrConflict] for another proposer or a changeset not open, and
-	// [ErrLimit] past [MaxOps] or [MaxChangesetBytes].
-	Append(ctx context.Context, id string, p Proposer, source string, ops []Op, now time.Time) (Changeset, error)
+	// source, numbering them after the existing ones. after is the [LastSeq]
+	// of the ops that the caller planned against. All or none: it returns
+	// [ErrNotFound] for another proposer or source, [ErrConflict] for a
+	// changeset not open, [ErrChanged] when its last op is not after,
+	// [ErrIDTaken] for a generated id another proposal holds, and [ErrLimit]
+	// past [MaxOps] or [MaxChangesetBytes].
+	Append(
+		ctx context.Context, id string, p Proposer, source string, after int, ops []Op, now time.Time,
+	) (Changeset, error)
+	// RemoveLast removes op seq from an open changeset of the same proposer
+	// identity and source. It returns [ErrChanged] when seq is not the last
+	// op, because a later op may build on it. The seq is not used again.
+	// Other errors are those of Append.
+	RemoveLast(
+		ctx context.Context, id string, p Proposer, source string, seq int, now time.Time,
+	) (Changeset, error)
+	// Discard removes an open changeset of the same proposer identity and
+	// source with all its ops. One that was submitted is [ErrConflict]: it
+	// can only be withdrawn.
+	Discard(ctx context.Context, id string, p Proposer, source string, now time.Time) error
 	// Get returns a live changeset, or [ErrNotFound].
 	Get(ctx context.Context, id string, now time.Time) (Changeset, error)
 	// List returns live changesets matching f, newest first by created time
@@ -352,11 +389,14 @@ type Store interface {
 	// when there is none. It ignores a number above [MaxReservedNumber]. See
 	// [ReservedIDs].
 	HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error)
-	// Transition moves a changeset from one of from to to, when
-	// [CanTransition] allows it, and sets its Expires. A status not in from
-	// is [ErrConflict]; a withdrawal that expires past
+	// Transition moves a changeset of the same proposer identity, whatever
+	// its source, from one of from to to, when [CanTransition] allows it, and
+	// sets its Expires. Another proposer is [ErrNotFound]. A status not in
+	// from is [ErrConflict]; a withdrawal that expires past
 	// [MaxUnreviewedLifetime] is [ErrInvalid].
-	Transition(ctx context.Context, id string, from []Status, to Status, expires, now time.Time) (Changeset, error)
+	Transition(
+		ctx context.Context, id string, p Proposer, from []Status, to Status, expires, now time.Time,
+	) (Changeset, error)
 	// ClaimOps moves the named pending ops of a submitted changeset to
 	// applying under c; an op whose claim lapsed is taken over. All or none:
 	// any other op, or a changeset not submitted, is [ErrConflict]. A claim

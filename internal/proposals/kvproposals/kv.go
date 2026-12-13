@@ -191,24 +191,11 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	cs.Created, cs.Updated, cs.Expires = now, now, proposals.Instant(cs.Expires)
 	cs.Ops = []proposals.Op{}
 	err := s.write(ctx, now, func(d *document) error {
-		perSource, perIdentity := 0, 0
-		for _, have := range d.Changesets {
-			if have.ID == cs.ID {
-				return proposals.ErrConflict
-			}
-			if !have.Status.Undecided() || have.Proposer.Identity != cs.Proposer.Identity {
-				continue
-			}
-			perIdentity++
-			if have.Status.Live() && have.Source == cs.Source {
-				perSource++
-			}
+		if slices.ContainsFunc(d.Changesets, func(have proposals.Changeset) bool { return have.ID == cs.ID }) {
+			return proposals.ErrConflict
 		}
-		if perSource >= proposals.MaxOpenPerSource || perIdentity >= proposals.MaxOpenPerIdentity {
-			return proposals.ErrLimit
-		}
-		if len(d.Changesets) >= proposals.MaxChangesets {
-			return proposals.ErrFull
+		if err := proposals.CountUsage(d.Changesets, cs.Proposer.Identity, cs.Source).Check(); err != nil {
+			return err
 		}
 		d.Changesets = append(d.Changesets, cs)
 		return nil
@@ -219,9 +206,19 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 	return cs, nil
 }
 
+// Usage implements [proposals.Store.Usage].
+func (s *Store) Usage(ctx context.Context, identity, source string, now time.Time) (proposals.Usage, error) {
+	var out proposals.Usage
+	err := s.read(ctx, now, func(live []proposals.Changeset) error {
+		out = proposals.CountUsage(live, identity, source)
+		return nil
+	})
+	return out, err
+}
+
 // Append implements [proposals.Store.Append].
 func (s *Store) Append(
-	ctx context.Context, id string, p proposals.Proposer, source string, ops []proposals.Op, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, source string, after int, ops []proposals.Op, now time.Time,
 ) (proposals.Changeset, error) {
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
@@ -233,7 +230,7 @@ func (s *Store) Append(
 			return proposals.ErrNotFound
 		}
 		cs := cloneChangeset(d.Changesets[i])
-		if err := proposals.ApplyAppend(&cs, p, source, ops, now); err != nil {
+		if err := proposals.ApplyAppend(&cs, p, source, after, ops, now); err != nil {
 			return err
 		}
 		if err := proposals.CheckAppendIDs(ops, reserved(d.Changesets)); err != nil {
@@ -243,6 +240,30 @@ func (s *Store) Append(
 		return nil
 	})
 	return out, err
+}
+
+// RemoveLast implements [proposals.Store.RemoveLast].
+func (s *Store) RemoveLast(
+	ctx context.Context, id string, p proposals.Proposer, source string, seq int, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyRemoveLast(cs, p, source, seq, now)
+	})
+}
+
+// Discard implements [proposals.Store.Discard].
+func (s *Store) Discard(ctx context.Context, id string, p proposals.Proposer, source string, now time.Time) error {
+	return s.write(ctx, now, func(d *document) error {
+		i := slices.IndexFunc(d.Changesets, func(cs proposals.Changeset) bool { return cs.ID == id })
+		if i < 0 {
+			return proposals.ErrNotFound
+		}
+		if err := proposals.CheckDiscard(d.Changesets[i], p, source); err != nil {
+			return err
+		}
+		d.Changesets = slices.Delete(d.Changesets, i, i+1)
+		return nil
+	})
 }
 
 func reserved(live []proposals.Changeset) []string {
@@ -312,10 +333,11 @@ func (s *Store) List(
 
 // Transition implements [proposals.Store.Transition].
 func (s *Store) Transition(
-	ctx context.Context, id string, from []proposals.Status, to proposals.Status, expires, now time.Time,
+	ctx context.Context, id string, p proposals.Proposer, from []proposals.Status, to proposals.Status,
+	expires, now time.Time,
 ) (proposals.Changeset, error) {
 	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyTransition(cs, from, to, expires, now)
+		return proposals.ApplyTransition(cs, p, from, to, expires, now)
 	})
 }
 

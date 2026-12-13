@@ -76,7 +76,11 @@ type PlannedOp struct {
 	// stored value, hidden ones included, so it must never leave the server:
 	// whoever has it can test guesses.
 	BaseVersion string `json:"-"`
-	Warnings    []entity.Warning
+	// TakesRelations reports that a delete removes the whole entity while it
+	// has relations, hidden ones included. An ordinary write refuses such a
+	// delete without cascade, with [ErrHasRelations], so the caller does too.
+	TakesRelations bool
+	Warnings       []entity.Warning
 }
 
 // PlanRefusedError reports an op that does not fit the earlier ops of its

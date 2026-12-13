@@ -186,6 +186,9 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   `enforce: write` rules; channel delete guards; a delete that takes along an
   entity a later op names. A condition that reads stored relations does not
   see the earlier ops, and neither does the check on stored unique values.
+- A refusal and a warning of `Plan` must not say more about hidden data than the
+  ordinary write does. So every delete gets the same warning. The caller refuses
+  a delete without cascade when `PlannedOp.TakesRelations` is set.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 

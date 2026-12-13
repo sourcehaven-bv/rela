@@ -1,0 +1,197 @@
+package proposer
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+	"strings"
+	"unicode"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
+)
+
+// encodeOp returns the stored form of a planned op.
+func encodeOp(p entitymanager.PlannedOp) (proposals.Op, error) {
+	op := p.Op
+	if len(op.Rows) > 0 || op.Prefix != "" || op.Variant != "" {
+		return proposals.Op{}, errors.New("proposer: the planned op has a field that a proposal cannot store")
+	}
+	values, err := encodeValues(op, p.Base)
+	if err != nil {
+		return proposals.Op{}, err
+	}
+	out := proposals.Op{
+		Kind: proposals.OpKind(op.Kind), BaseVersion: p.BaseVersion, Generated: op.Generated,
+		Warnings: storedWarnings(p.Warnings),
+	}
+	if op.Content != nil {
+		out.Body = &proposals.Text{Proposed: *op.Content}
+		if p.BaseContent != nil {
+			out.Body.Base = *p.BaseContent
+		}
+	}
+	if op.Kind == entitymanager.ChangeRelate || op.Kind == entitymanager.ChangeUnrelate {
+		out.Relation = &proposals.Relation{
+			Type: op.Relation.Type, To: op.Relation.To, Values: values,
+			From: entity.Ref{ID: op.Relation.From, Face: op.Relation.FromFace},
+		}
+		return out, nil
+	}
+	out.Target, out.Type, out.Values = op.Ref, op.Type, values
+	return out, nil
+}
+
+func encodeValues(op entitymanager.ChangeOp, base map[string]any) ([]proposals.Value, error) {
+	var out []proposals.Value
+	add := func(name string, v proposals.Value) error {
+		v.Property = name
+		if before, ok := base[name]; ok {
+			raw, err := encodeJSON(before)
+			if err != nil {
+				return err
+			}
+			v.Base = raw
+		}
+		out = append(out, v)
+		return nil
+	}
+	for _, name := range slices.Sorted(maps.Keys(op.Values)) {
+		raw, err := encodeJSON(op.Values[name])
+		if err != nil {
+			return nil, err
+		}
+		if err := add(name, proposals.Value{Proposed: raw}); err != nil {
+			return nil, err
+		}
+	}
+	for _, name := range slices.Compact(slices.Sorted(slices.Values(op.Unset))) {
+		if err := add(name, proposals.Value{Unset: true}); err != nil {
+			return nil, err
+		}
+	}
+	return out, nil
+}
+
+func encodeJSON(v any) (json.RawMessage, error) {
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return nil, errors.New("proposer: a value has no JSON form")
+	}
+	return bytes.TrimRight(buf.Bytes(), "\n"), nil
+}
+
+// decodeOp returns the planned form of a stored op, as a later op needs it.
+func decodeOp(op proposals.Op) (entitymanager.ChangeOp, error) {
+	out := entitymanager.ChangeOp{
+		Seq: op.Seq, Kind: entitymanager.ChangeKind(op.Kind), Type: op.Type, Ref: op.Target, Generated: op.Generated,
+	}
+	values := op.Values
+	if op.Relation != nil {
+		out.Relation = entity.RelationKey{
+			From: op.Relation.From.ID, FromFace: op.Relation.From.Face, Type: op.Relation.Type, To: op.Relation.To,
+		}
+		values = op.Relation.Values
+	}
+	for _, v := range values {
+		if v.Unset {
+			out.Unset = append(out.Unset, v.Property)
+			continue
+		}
+		decoded, err := decodeJSON(v.Proposed)
+		if err != nil {
+			return entitymanager.ChangeOp{}, fmt.Errorf("proposer: change %d holds invalid JSON", op.Seq)
+		}
+		if out.Values == nil {
+			out.Values = map[string]any{}
+		}
+		out.Values[v.Property] = decoded
+	}
+	if op.Body != nil {
+		out.Content = &op.Body.Proposed
+	}
+	return out, nil
+}
+
+// decodeJSON decodes a value as the entity stores do: a whole number is an
+// int, whatever its size, and not a float.
+func decodeJSON(raw json.RawMessage) (any, error) {
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+	var v any
+	if err := dec.Decode(&v); err != nil {
+		return nil, err
+	}
+	return plainNumbers(v), nil
+}
+
+func plainNumbers(v any) any {
+	switch t := v.(type) {
+	case json.Number:
+		if i, err := t.Int64(); err == nil {
+			return int(i)
+		}
+		if f, err := t.Float64(); err == nil {
+			return f
+		}
+		return t.String()
+	case map[string]any:
+		for name, item := range t {
+			t[name] = plainNumbers(item)
+		}
+	case []any:
+		for i, item := range t {
+			t[i] = plainNumbers(item)
+		}
+	}
+	return v
+}
+
+// storedWarnings returns the warnings as the store takes them: cleaned, cut
+// and at most [proposals.MaxWarnings]. The receipt has the full ones.
+func storedWarnings(ws []entity.Warning) []string {
+	if len(ws) == 0 {
+		return nil
+	}
+	out := make([]string, 0, min(len(ws), proposals.MaxWarnings))
+	for i, w := range ws {
+		if i == proposals.MaxWarnings-1 && len(ws) > proposals.MaxWarnings {
+			out = append(out, fmt.Sprintf("and %d more warnings", len(ws)-i))
+			break
+		}
+		text := w.Detail
+		if text == "" {
+			text = w.Code
+		}
+		if w.Path != "" {
+			text = w.Path + ": " + text
+		}
+		out = append(out, cleanText(text, proposals.MaxNoteRunes))
+	}
+	return out
+}
+
+// cleanText makes s pass [proposals.CheckText] with limit: control characters
+// become a space, bidi controls go, and a text that is too long is cut.
+func cleanText(s string, limit int) string {
+	s = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsControl(r), unicode.Is(unicode.Zl, r), unicode.Is(unicode.Zp, r):
+			return ' '
+		case unicode.Is(unicode.Bidi_Control, r):
+			return -1
+		}
+		return r
+	}, strings.ToValidUTF8(s, "?"))
+	runes := []rune(s)
+	if len(runes) <= limit {
+		return s
+	}
+	return string(runes[:limit-1]) + "…"
+}
