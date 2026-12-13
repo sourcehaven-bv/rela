@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -434,6 +435,48 @@ func EntityRefs(cs Changeset) map[string]bool {
 		}
 	}
 	return refs
+}
+
+// ReservedIDs returns the ids that cs holds for its proposed creates: those of
+// its undecided create ops while it is open or submitted. Nothing else may be
+// created with such an id. An expired changeset reserves nothing; the caller
+// leaves it out.
+func ReservedIDs(cs Changeset) []string {
+	if !cs.Status.Live() {
+		return nil
+	}
+	return createdIDs(cs.Ops)
+}
+
+func createdIDs(ops []Op) []string {
+	var ids []string
+	for _, op := range ops {
+		if op.Kind == OpCreate && (op.State == OpPending || op.State == OpApplying) {
+			ids = append(ids, op.Target.ID)
+		}
+	}
+	return ids
+}
+
+// CheckAppendIDs returns [ErrIDTaken] when a create of ops has an id that is
+// in reserved, or that another create of ops has. Ids are compared without
+// regard to case, as the entity store compares them.
+func CheckAppendIDs(ops []Op, reserved []string) error {
+	taken := make(map[string]bool, len(reserved))
+	for _, id := range reserved {
+		taken[strings.ToLower(id)] = true
+	}
+	for _, op := range ops {
+		if op.Kind != OpCreate {
+			continue
+		}
+		id := strings.ToLower(op.Target.ID)
+		if taken[id] {
+			return ErrIDTaken
+		}
+		taken[id] = true
+	}
+	return nil
 }
 
 func opEntityIDs(op Op) []string {

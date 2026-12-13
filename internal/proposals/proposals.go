@@ -101,6 +101,9 @@ var (
 	// ErrFull reports a store that already holds [MaxChangesets] live
 	// changesets. The message names no proposer.
 	ErrFull = errors.New("proposals: changeset store is full")
+	// ErrIDTaken reports an appended create whose id another proposed create
+	// holds. The caller allocates another id and tries again.
+	ErrIDTaken = errors.New("proposals: the id is held by another proposal")
 	// ErrInvalid reports invalid input; the wrapped message names the rule,
 	// never the value.
 	ErrInvalid = errors.New("proposals: invalid input")
@@ -339,6 +342,10 @@ type Store interface {
 	// List returns live changesets matching f, newest first by created time
 	// then id, and the cursor of the next page, empty after the last.
 	List(ctx context.Context, f Filter, pg Page, now time.Time) ([]Summary, string, error)
+	// HighestReserved returns the highest number that a reserved id holds in
+	// the series of prefix, as [entity.SequentialNumber] matches it, and 0
+	// when there is none. See [ReservedIDs].
+	HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error)
 	// Transition moves a changeset from one of from to to, when
 	// [CanTransition] allows it, and sets its Expires. A status not in from
 	// is [ErrConflict]; a withdrawal that expires past

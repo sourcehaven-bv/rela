@@ -105,6 +105,11 @@ type Manager struct {
 	// fieldGate marks a handle whose caller-authored property writes pass
 	// [Deps.FieldGate]. Set only by [FieldGated].
 	fieldGate bool
+
+	// planning marks the handle of [Changesets.Plan]: authorization asks what
+	// the principal may propose. Only [planningHandle] sets it, on a store
+	// that cannot write.
+	planning bool
 }
 
 // elevated returns a throwaway Manager handle whose writes skip the ACL deny.
@@ -268,7 +273,10 @@ var _ autocascade.Mutator = (*Manager)(nil)
 // 25 -> 24 (TKT-GYXOTQC): RenameGuard and CreateHook moved into
 // [Deps.TxHooks], which also takes the new [TxHooks.UpdateHook].
 //
-//plimsoll:max-fields=24
+// 24 -> 25 (TKT-DIQO7D9): [Deps.ReservedIDs]. Id generation reads it on every
+// create, so it is no write hook and fits none of the sub-structs.
+//
+//plimsoll:max-fields=25
 type Deps struct {
 	// Store is the authoritative persistence layer. Required.
 	Store store.Store
@@ -442,6 +450,13 @@ type Deps struct {
 	//
 	// Nil: accepted — the wall clock.
 	Clock func() time.Time
+
+	// ReservedIDs holds the generated ids of open proposals, which a create
+	// skips. Without it a live create takes the id of the oldest proposal,
+	// and that proposal can never be accepted.
+	//
+	// Nil: accepted — no proposals.
+	ReservedIDs ReservedIDs
 
 	// writeRules is the compiled `enforce: write` validation rules of Meta.
 	// [New] compiles it, so no wiring site can forget it.
@@ -807,6 +822,13 @@ func (m *Manager) authorizeAndAudit(ctx context.Context, req acl.WriteRequest) e
 	// cascade handles too.
 	if err := refuseManagedWrite(ctx, m, req); err != nil {
 		return err
+	}
+	if m.planning {
+		decision := acl.DecideProposal(acl.WithoutLocalRolePrime(ctx), m.deps.ACL, req)
+		if !decision.Allow {
+			return &acl.ForbiddenError{Decision: decision}
+		}
+		return nil
 	}
 	if err := refuseLiveWrite(ctx, m, req); err != nil {
 		return err

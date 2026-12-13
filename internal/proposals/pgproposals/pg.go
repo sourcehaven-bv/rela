@@ -33,11 +33,14 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
 
@@ -227,13 +230,17 @@ func writeRefs(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
 	}
 	ids := make([]string, 0, len(refs))
 	undecided := make([]bool, 0, len(refs))
+	reserves := make([]bool, 0, len(refs))
+	reserved := proposals.ReservedIDs(cs)
 	for id, u := range refs {
 		ids = append(ids, id)
 		undecided = append(undecided, u)
+		reserves = append(reserves, slices.Contains(reserved, id))
 	}
 	if _, err := tx.Exec(ctx, `
-		INSERT INTO changeset_refs (changeset_id, entity_id, undecided)
-		SELECT $1, e, u FROM unnest($2::text[], $3::bool[]) AS t(e, u)`, cs.ID, ids, undecided); err != nil {
+		INSERT INTO changeset_refs (changeset_id, entity_id, undecided, reserves)
+		SELECT $1, e, u, r FROM unnest($2::text[], $3::bool[], $4::bool[]) AS t(e, u, r)`,
+		cs.ID, ids, undecided, reserves); err != nil {
 		return fmt.Errorf("pgproposals: write refs: %w", err)
 	}
 	return nil
@@ -242,6 +249,13 @@ func writeRefs(ctx context.Context, tx pgx.Tx, cs proposals.Changeset) error {
 // mutate applies fn to the live changeset id under its row lock.
 func (s *Store) mutate(
 	ctx context.Context, id string, now time.Time, fn func(cs *proposals.Changeset) error,
+) (proposals.Changeset, error) {
+	return s.mutateTx(ctx, id, now, func(_ pgx.Tx, cs *proposals.Changeset) error { return fn(cs) })
+}
+
+// mutateTx is mutate for a change that also reads other rows.
+func (s *Store) mutateTx(
+	ctx context.Context, id string, now time.Time, fn func(tx pgx.Tx, cs *proposals.Changeset) error,
 ) (proposals.Changeset, error) {
 	now = proposals.Instant(now)
 	var out proposals.Changeset
@@ -262,7 +276,7 @@ func (s *Store) mutate(
 		if err != nil {
 			return err
 		}
-		if err := fn(&cs); err != nil {
+		if err := fn(tx, &cs); err != nil {
 			return err
 		}
 		out = cs
@@ -319,9 +333,70 @@ func (s *Store) Append(
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
 	}
-	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyAppend(cs, p, source, ops, now)
+	return s.mutateTx(ctx, id, now, func(tx pgx.Tx, cs *proposals.Changeset) error {
+		if err := proposals.ApplyAppend(cs, p, source, ops, now); err != nil {
+			return err
+		}
+		return checkAppendIDs(ctx, tx, ops, now)
 	})
+}
+
+// checkAppendIDs refuses creates whose id another proposal holds. The counter
+// row serializes it, so two appends cannot both find one id free. Create locks
+// that row too, but never waits for a changeset row while it holds it.
+func checkAppendIDs(ctx context.Context, tx pgx.Tx, ops []proposals.Op, now time.Time) error {
+	var ids []string
+	for _, op := range ops {
+		if op.Kind == proposals.OpCreate {
+			ids = append(ids, op.Target.ID)
+		}
+	}
+	if len(ids) == 0 {
+		return nil
+	}
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM changeset_counters FOR UPDATE`); err != nil {
+		return fmt.Errorf("pgproposals: lock: %w", err)
+	}
+	rows, err := tx.Query(ctx, `
+		SELECT r.entity_id FROM changeset_refs r JOIN changesets c ON c.id = r.changeset_id
+		WHERE r.reserves AND c.expires_at > $2
+		  AND lower(r.entity_id) IN (SELECT lower(i) FROM unnest($1::text[]) AS t(i))`, ids, now)
+	if err != nil {
+		return fmt.Errorf("pgproposals: reserved ids: %w", err)
+	}
+	reserved, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return fmt.Errorf("pgproposals: reserved ids: %w", err)
+	}
+	return proposals.CheckAppendIDs(ops, reserved)
+}
+
+// maxIDDigits keeps a number within an int64.
+const maxIDDigits = 18
+
+// HighestReserved implements [proposals.Store.HighestReserved]. The order is
+// numeric: more digits first, then the digits themselves.
+func (s *Store) HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error) {
+	prefix = strings.TrimSuffix(prefix, "-") + "-"
+	var id string
+	err := s.db.QueryRow(ctx, `
+		SELECT r.entity_id
+		FROM changeset_refs r
+		JOIN changesets c ON c.id = r.changeset_id,
+		LATERAL (SELECT substr(r.entity_id, char_length($1) + 1) AS digits) d
+		WHERE r.reserves AND c.expires_at > $2
+		  AND lower(left(r.entity_id, char_length($1))) = lower($1)
+		  AND d.digits ~ '^[0-9]+$' AND length(ltrim(d.digits, '0')) <= $3
+		ORDER BY length(ltrim(d.digits, '0')) DESC, ltrim(d.digits, '0') COLLATE "C" DESC
+		LIMIT 1`, prefix, proposals.Instant(now), maxIDDigits).Scan(&id)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return 0, nil
+	}
+	if err != nil {
+		return 0, fmt.Errorf("pgproposals: highest reserved id: %w", err)
+	}
+	n, _ := entity.SequentialNumber(id, prefix)
+	return n, nil
 }
 
 // Get implements [proposals.Store.Get].

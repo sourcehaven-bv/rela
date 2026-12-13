@@ -19,6 +19,7 @@ import (
 	"sync"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 )
@@ -225,9 +226,45 @@ func (s *Store) Append(
 	if err := proposals.CheckOps(ops); err != nil {
 		return proposals.Changeset{}, err
 	}
-	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
-		return proposals.ApplyAppend(cs, p, source, ops, now)
+	var out proposals.Changeset
+	err := s.write(ctx, now, func(d *document) error {
+		i := slices.IndexFunc(d.Changesets, func(cs proposals.Changeset) bool { return cs.ID == id })
+		if i < 0 {
+			return proposals.ErrNotFound
+		}
+		cs := cloneChangeset(d.Changesets[i])
+		if err := proposals.ApplyAppend(&cs, p, source, ops, now); err != nil {
+			return err
+		}
+		if err := proposals.CheckAppendIDs(ops, reserved(d.Changesets)); err != nil {
+			return err
+		}
+		d.Changesets[i], out = cs, cs
+		return nil
 	})
+	return out, err
+}
+
+func reserved(live []proposals.Changeset) []string {
+	ids := make([]string, 0, len(live))
+	for _, cs := range live {
+		ids = append(ids, proposals.ReservedIDs(cs)...)
+	}
+	return ids
+}
+
+// HighestReserved implements [proposals.Store.HighestReserved].
+func (s *Store) HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error) {
+	top := 0
+	err := s.read(ctx, now, func(live []proposals.Changeset) error {
+		for _, id := range reserved(live) {
+			if n, ok := entity.SequentialNumber(id, prefix); ok {
+				top = max(top, n)
+			}
+		}
+		return nil
+	})
+	return top, err
 }
 
 // Get implements [proposals.Store.Get].
