@@ -59,30 +59,57 @@ func multiTypeQueryError(state *Schema, list dataentryconfig.List, query url.Val
 	return nil
 }
 
-// multiTypeListPage reads one page of a list with several entity_types.
-// Each type runs the single-type pipeline for the first page*perPage rows,
-// under its own read gate, field gate, scope and the list's condition
-// compiled for that type. The rows merge in one order, ties broken by id;
-// without a sort the order is by id. The total sums the gated per-type
-// totals.
+// multiTypeRead selects the rows of a read over several entity types. Every
+// type must declare the properties query sorts and filters on alike; the
+// caller checks that, as [multiTypeQueryError] does for a list.
+type multiTypeRead struct {
+	types []string
+	// query holds the request values all types share, the sort among them.
+	query url.Values
+	// setType adds the values of one type to its own copy of query. It must
+	// leave the sort alone, because the rows merge in one order.
+	setType func(entityType string, query url.Values)
+	// reach narrows the rows of every type, as [gatedListQuery] does.
+	//
+	// Nil: accepted. The read is not narrowed.
+	reach map[string]bool
+}
+
+// listRowsRead is the read of a list with several entity_types: query for
+// each type, with the list's condition compiled for that type.
+func listRowsRead(listID string, list dataentryconfig.List, query url.Values) multiTypeRead {
+	return multiTypeRead{
+		types: list.EntityTypes,
+		query: query,
+		setType: func(entityType string, query url.Values) {
+			query.Set(listIDParam, dataentryconfig.ListConditionID(listID, entityType))
+		},
+	}
+}
+
+// multiTypeListPage reads one page of rows of several entity types. Each
+// type runs the single-type pipeline for the first page*perPage rows, under
+// its own read gate, field gate, scope and condition. The rows merge in one
+// order, ties broken by id; without a sort the order is by id. The total
+// sums the gated per-type totals.
 func (p *listPipeline) multiTypeListPage(
-	ctx context.Context, state *Schema, listID string, list dataentryconfig.List, query url.Values, page, perPage int,
+	ctx context.Context, state *Schema, read multiTypeRead, page, perPage int,
 ) ([]*entityPkg.Entity, int, error) {
 	if page < 1 || perPage < 1 || page > maxMultiTypeWindow/perPage {
 		return nil, 0, fmt.Errorf("%w: page %d of %d rows exceeds %d rows", errListPageTooDeep,
 			page, perPage, maxMultiTypeWindow)
 	}
 	window := page * perPage
-	query = maps.Clone(query)
+	query := maps.Clone(read.query)
 	if len(parseSortParam(query)) == 0 {
 		query.Set("sort", idSortKey)
 	}
 	var merged []*entityPkg.Entity
 	total := 0
-	for _, t := range list.EntityTypes {
+	for _, t := range read.types {
 		typeQuery := maps.Clone(query)
-		typeQuery.Set(listIDParam, dataentryconfig.ListConditionID(listID, t))
-		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, 1, window)
+		read.setType(t, typeQuery)
+		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, read.reach, 1, window)
 		if err != nil {
 			return nil, 0, err
 		}
@@ -120,7 +147,7 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 		return
 	}
 	page, perPage := parseV1Pagination(query)
-	rows, total, err := h.lists().multiTypeListPage(r.Context(), state, id, list, query, page, perPage)
+	rows, total, err := h.lists().multiTypeListPage(r.Context(), state, listRowsRead(id, list, query), page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return

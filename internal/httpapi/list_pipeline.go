@@ -93,18 +93,21 @@ func newListPipeline(app *App) *listPipeline {
 func (p *listPipeline) listPage(
 	ctx context.Context, typeName string, query map[string][]string, page, perPage int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
-	return p.listPageIn(ctx, p.schema(), typeName, query, page, perPage)
+	return p.listPageIn(ctx, p.schema(), typeName, query, nil, page, perPage)
 }
 
 // listPageIn is listPage against state, captured once by a caller that
-// reads several types in one request.
+// reads several types in one request. A non-nil reach narrows the rows to
+// those ids; see [gatedListQuery].
 func (p *listPipeline) listPageIn(
-	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
+	ctx context.Context, state *Schema, typeName string, query map[string][]string,
+	reach map[string]bool, page, perPage int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
 	gated, err := p.gate(ctx, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err
 	}
+	gated.reach = reach
 	ctx, n, err := p.narrowing(ctx, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err
