@@ -22,7 +22,8 @@ itself, only today's edges and endpoint rows by the row's id and face, so this
 holds by construction. A condition on the row's own properties in the gate
 (`store.GraphBranch.Props`, TKT-FUW942A) reads today's row. When the row was
 deleted since the instant it matches nothing, also when a new entity has taken
-the id: the values of the new one say nothing about the old one. An entity deleted since the instant has no edges today. A
+the id: the values of the new one say nothing about the old one. A rename does
+not free an id, so no other entity can take it. An entity deleted since the instant has no edges today. A
 reader who reaches it only through a role relation does not see it; a reader
 with a global read role does, with its values at the instant. The storetest
 subtests `ACLGateReadsTodaysEdges`, `ACLGateJudgesTheRowToday` and the one for
