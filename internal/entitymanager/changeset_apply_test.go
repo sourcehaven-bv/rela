@@ -3,6 +3,7 @@ package entitymanager_test
 import (
 	"context"
 	"errors"
+	"fmt"
 	"slices"
 	"sync"
 	"sync/atomic"
@@ -993,8 +994,8 @@ func TestApply_LargestSelection(t *testing.T) {
 	eachBackend(t, func(t *testing.T, f *applyFixture) {
 		t.Helper()
 		var ops []entitymanager.ChangeOp
-		for range entitymanager.MaxBatchOperations {
-			ops = append(ops, createTicket("Many"))
+		for i := range entitymanager.MaxBatchOperations / 2 {
+			ops = append(ops, createTicket("Many"), patchOp("T-1", set("title", fmt.Sprint("Title ", i))))
 		}
 		planned := f.propose(t, ops...)
 		start := time.Now()

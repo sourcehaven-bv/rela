@@ -35,6 +35,7 @@ func TestReadsView(t *testing.T) {
 		"no transaction":          {store.ContextReadsView(ctx), false},
 		"transaction, not marked": {inTx, false},
 		"transaction, marked":     {store.ContextReadsView(inTx), true},
+		"mark undone":             {store.ContextReadsOuter(store.ContextReadsView(inTx)), false},
 	} {
 		t.Run(name, func(t *testing.T) {
 			_, err := reads.GetRelation(tc.ctx, key)
