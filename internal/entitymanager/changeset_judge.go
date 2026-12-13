@@ -99,9 +99,39 @@ func (a *applyRun) judgeCreate(ctx context.Context, c *applyCreate) {
 	if err == nil {
 		err = requireFreeRow(ctx, a.m.deps.Store, c.candidate)
 	}
+	if err == nil {
+		err = a.chainCreate(ctx, c, opts)
+	}
 	if err != nil {
 		a.refuseRow(c.foldedRow, err)
 	}
+}
+
+// chainCreate refuses a patch that builds on a value the create does not
+// give: the reviewer took it out of the create, or the template changed.
+func (a *applyRun) chainCreate(ctx context.Context, c *applyCreate, opts entity.CreateOptions) error {
+	if len(c.chain) == 0 && len(c.bodies) == 0 {
+		return nil
+	}
+	carrier := &entity.Entity{Type: c.typ, Properties: maps.Clone(c.create.Values)}
+	if c.create.Content != nil {
+		carrier.Content = *c.create.Content
+	}
+	args := createCoreArgs(a.m, carrier, opts)
+	args.allocated = c.args.allocated
+	base, _, err := buildCandidateEntity(ctx, a.m.deps.advisory(), c.typ, args)
+	if err != nil {
+		return err
+	}
+	for name, chain := range c.chain {
+		if !entity.SameValue(chain[0], base.Properties[name]) {
+			a.refuse(c.by[name][0], &ChangeConflictError{Property: name, Reason: reasonChainBroken})
+		}
+	}
+	if len(c.bodies) > 0 && c.bodies[0] != base.Content {
+		a.refuse(c.by[bodyKey][0], &ChangeConflictError{Reason: "the text " + reasonChainBroken})
+	}
+	return nil
 }
 
 // requireFreeRow refuses a row that is stored, and an id that another entity

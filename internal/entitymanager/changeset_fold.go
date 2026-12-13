@@ -198,8 +198,8 @@ func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 
 // chainProperty refuses a selected op whose base for the property name is
 // not the value of the selected op before it. So a change that was left out
-// or edited never comes back through a later one. The first op on a created
-// row builds on what the create gives, with its template values.
+// or edited never comes back through a later one. [applyRun.chainCreate]
+// compares the first patch of a created row with what the create gives.
 func (a *applyRun) chainProperty(row *foldedRow, ops []ApplyOp, name string) {
 	var current any
 	known := false

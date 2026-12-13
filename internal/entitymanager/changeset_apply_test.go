@@ -208,6 +208,7 @@ type applyFixture struct {
 	recordErr error
 	clears    []entity.RelationKey
 	panics    bool
+	edges     *askedEdgeGate
 }
 
 // countingHooks is a before-save hook that changes nothing.
@@ -276,7 +277,8 @@ func newApplyFixtureWith(t *testing.T, st store.Store, fields entitymanager.Fiel
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
 	})
 	require.NoError(t, err)
-	f.cs, err = entitymanager.NewChangesets(f.mgr, &askedEdgeGate{denied: map[string]bool{}})
+	f.edges = &askedEdgeGate{denied: map[string]bool{}}
+	f.cs, err = entitymanager.NewChangesets(f.mgr, f.edges)
 	require.NoError(t, err)
 	ctx := context.Background()
 	for _, e := range []*entity.Entity{
@@ -535,6 +537,11 @@ func TestApply_RefusesIncompleteRequest(t *testing.T) {
 
 // TestApply_Chain pins that a change which was left out or edited does not
 // come back through a later one that builds on it.
+func withText(op entitymanager.ChangeOp, text string) entitymanager.ChangeOp {
+	op.Content = &text
+	return op
+}
+
 func TestApply_Chain(t *testing.T) {
 	body := func(id, text string) entitymanager.ChangeOp {
 		op := patchOp(id, nil)
@@ -568,6 +575,14 @@ func TestApply_Chain(t *testing.T) {
 		{name: "patch of a create, patch before it left out", refused: []int{3}, edit: other(1),
 			ops: []entitymanager.ChangeOp{createTicket("a"), patchOp(newID, set("title", "b")),
 				patchOp(newID, set("title", "c"))}},
+		{name: "value taken out of a create", refused: []int{2}, ops: []entitymanager.ChangeOp{
+			createTicket("a"), patchOp(newID, set("code", "Z"))},
+			edit: func(ops []entitymanager.ApplyOp) {
+				ops[1].Base = set("code", "Y")
+			}},
+		{name: "text taken out of a create", refused: []int{2}, ops: []entitymanager.ChangeOp{
+			withText(createTicket("a"), "b"), body(newID, "c")},
+			edit: func(ops []entitymanager.ApplyOp) { ops[0].Content = nil }},
 		{name: "create left out", refused: []int{2}, edit: other(0), ops: []entitymanager.ChangeOp{
 			createTicket("a"), patchOp(newID, set("title", "b"))}},
 		{name: "relation to a create left out", refused: []int{2}, edit: other(0), ops: []entitymanager.ChangeOp{
@@ -838,8 +853,8 @@ func TestPreviewDelete(t *testing.T) {
 	assert.Empty(t, f.aud.Records(), "a preview attempts nothing")
 }
 
-// TestApply_Gates pins that a refusal leaves one denied-write record and runs
-// no hook.
+// TestApply_Gates pins that a refusal runs no hook and writes nothing, and that
+// a refusal of the access rules leaves one denied-write record per op.
 func TestApply_Gates(t *testing.T) {
 	body := "new"
 	withBody := patchOp("T-1", nil)
@@ -854,10 +869,17 @@ func TestApply_Gates(t *testing.T) {
 		{"property", patchOp("T-1", set("title", "b")), func(f *applyFixture) { f.fields.denied["title"] = true }},
 		{"property of a create", createTicket("b"), func(f *applyFixture) { f.fields.denied["title"] = true }},
 		{"body", withBody, func(f *applyFixture) { f.fields.contentDenied = true }},
+		{"relation to add", relateOp("T-1", "depends-on", "T-3"), func(f *applyFixture) {
+			f.edges.denied["create depends-on"] = true
+		}},
+		{"relation to remove", unrelateOp("T-1", "blocked-by", "T-3"), func(f *applyFixture) {
+			f.edges.denied["remove blocked-by"] = true
+		}},
 		{"relation property", withWhy, func(f *applyFixture) { f.fields.denied["why"] = true }},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newApplyFixture(t, concBackends[0].open(t))
+			f.seedEdge(t, "T-1", "blocked-by", "T-3")
 			ops := f.propose(t, patchOp("T-2", set("title", "fine")), tc.op)
 			tc.deny(f)
 			if tc.name == "property" {
@@ -1167,7 +1189,9 @@ func TestApply_ScopeClears(t *testing.T) {
 		assert.True(t, f.hasEdge("T-1", "area", "P-1"))
 
 		f.clears = clears.Relations
-		f.mustApply(t, ops)
+		res, err := f.apply(ops)
+		require.NoError(t, err)
+		require.Len(t, res.Outcomes[0].Warnings, 1, "it always says that hidden ones may go")
 		assert.False(t, f.hasEdge("T-1", "area", "P-1"))
 		assert.False(t, f.hasEdge("T-1", "under_heading", "H-1"))
 	})
@@ -1185,5 +1209,66 @@ func TestApply_PanicRestoresChannels(t *testing.T) {
 		f.panics = true
 		assert.Panics(t, func() { _, _ = f.apply(ops) })
 		assert.Equal(t, []string{"G-1@draft"}, f.guard.undoneRefs())
+	})
+}
+
+// TestApply_RemovedMeanwhile pins that a relation that went between the checks
+// and the transaction is reported as already gone.
+func TestApply_RemovedMeanwhile(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		f.seedEdge(t, "T-1", "depends-on", "T-2")
+		ops := f.propose(t, unrelateOp("T-1", "depends-on", "T-2"), patchOp("T-1", set("title", "Uno")))
+		f.hooks.onCall = func() {
+			f.hooks.onCall = nil
+			assert.NoError(t, f.mgr.DeleteRelation(f.ctx, edge("T-1", "depends-on", "T-2")))
+		}
+		assert.Equal(t, []string{entitymanager.OutcomeAlready, entitymanager.OutcomeApplied}, f.mustApply(t, ops))
+	})
+}
+
+// TestApply_TooManyTakenAlong pins the limit on what the selected deletes take
+// along.
+func TestApply_TooManyTakenAlong(t *testing.T) {
+	f := newApplyFixture(t, concBackends[0].open(t))
+	ctx := context.Background()
+	for i := range 1001 {
+		id := fmt.Sprint("T-", 100+i)
+		require.NoError(t, f.st.CreateEntity(ctx, &entity.Entity{ID: id, Type: "ticket"}))
+		f.seedEdge(t, "T-3", "depends-on", id)
+	}
+	_, err := f.apply(f.propose(t, deleteOp(row("T-3"))))
+	require.ErrorContains(t, err, "more than 1000 items")
+	f.get(t, row("T-3"))
+}
+
+// TestApply_SoftDeletedStaysTaken pins that a soft-deleted row keeps its id and
+// its unique values, as on an ordinary create.
+func TestApply_SoftDeletedStaysTaken(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		if !entitymanager.SupportsSoftDelete(f.mgr) {
+			t.Skip("no soft delete on this store")
+		}
+		withCode := createTicket("Coded")
+		withCode.Values["code"] = "Q"
+		ops := f.propose(t, withCode)
+		gone := func(id string, values map[string]any) {
+			require.NoError(t, f.st.CreateEntity(context.Background(),
+				&entity.Entity{ID: id, Type: "ticket", Properties: values}))
+			_, err := entitymanager.SoftDeleteEntity(f.ctx, f.mgr, id)
+			require.NoError(t, err)
+		}
+		f.as(t, "alice", writemode.Live)
+		gone("T-50", map[string]any{"title": "Holds the code", "code": "Q"})
+		_, err := f.apply(ops)
+		assert.Equal(t, []int{1}, refusedOps(t, err))
+
+		f.as(t, "alice", writemode.Propose)
+		ops = f.propose(t, createTicket("Fresh"))
+		f.as(t, "alice", writemode.Live)
+		gone(ops[0].Ref.ID, map[string]any{"title": "Holds the id"})
+		_, err = f.apply(ops)
+		assert.Equal(t, []int{1}, refusedOps(t, err))
 	})
 }

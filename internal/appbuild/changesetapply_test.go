@@ -42,6 +42,15 @@ entities:
       linked: {type: string}
       a_state: {type: needs_project}
       b_state: {type: needs_approval}
+  memo:
+    label: Memo
+    id_prefix: "M-"
+    id_type: manual
+    faces:
+      draft: {label: Draft}
+      published: {label: Published}
+    properties:
+      linked: {type: string}
 types:
   needs_project:
     values: [draft, ready]
@@ -56,12 +65,17 @@ types:
 relations:
   manages: {from: [person], to: [project]}
   in_project: {from: [ticket], to: [project]}
+  memo_in: {from: [memo], to: [project]}
   fast_track: {from: [ticket], to: [project]}
 `
 
 const applyTriggers = `triggers:
   mark-linked:
     on: {relation_created: in_project}
+    outputs:
+      - set: {properties: {linked: "yes"}}
+  mark-memo:
+    on: {relation_created: memo_in}
     outputs:
       - set: {properties: {linked: "yes"}}
   approve-fast-track:
@@ -73,11 +87,12 @@ const applyTriggers = `triggers:
 // applyPolicy gives bob no right to update tickets but through a project they
 // manage, and carol the permission to approve only there. dave reads
 // tickets only through a project.
-const applyPolicy = `inherit_roles_through: [in_project]
+const applyPolicy = `inherit_roles_through: [in_project, memo_in]
 roles:
   filer:
     read: ["*"]
-    create: [ticket]
+    create: [ticket, memo@draft]
+    update: [memo@draft]
   editor:
     read: ["*"]
     create: [ticket]
@@ -87,8 +102,8 @@ roles:
     read: [project, person]
     create: [ticket]
   manager:
-    read: [ticket]
-    update: [ticket]
+    read: [ticket, memo]
+    update: [ticket, memo@published]
     permissions: [approve]
 assignments:
   bob: filer
@@ -133,6 +148,7 @@ func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string,
 		{ID: "P-1", Type: "project"},
 		{ID: "T-1", Type: "ticket", Properties: map[string]any{"a_state": "draft", "b_state": "draft"}},
 		{ID: "T-2", Type: "ticket"},
+		{ID: "M-1", Type: "memo", Face: "published"},
 	} {
 		require.NoError(t, svc.Store().CreateEntity(ctx, e))
 	}
@@ -198,6 +214,20 @@ func TestChangesetApply_RelationGrantsNothing(t *testing.T) {
 	_, forbidden := errors.AsType[*acl.ForbiddenError](err)
 	assert.True(t, forbidden, "got %v", err)
 	assert.Equal(t, []int{2}, seqsOf(t, err))
+
+	if !store.TxRollsBack(svc.Store()) {
+		return
+	}
+	draft := setTicket(entitymanager.ChangeCreate, "M-1", nil)
+	draft.Type, draft.Ref.Face = "memo", "draft"
+	link := inProject(entitymanager.ChangeRelate, "M-1")
+	link.Relation.Type = "memo_in"
+	err = apply("bob", draft, link)
+	_, forbidden = errors.AsType[*acl.ForbiddenError](err)
+	assert.True(t, forbidden, "the stored face of a row with a created one: %v", err)
+	published, gErr := svc.Store().GetEntity(context.Background(), entity.Ref{ID: "M-1", Face: "published"})
+	require.NoError(t, gErr)
+	assert.Empty(t, published.Properties["linked"])
 }
 
 // TestChangesetApply_Guard pins that a permission is judged on the state from

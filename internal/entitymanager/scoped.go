@@ -113,6 +113,14 @@ func (x *scopeIndex) touches(keys ...entity.RelationKey) bool {
 	return false
 }
 
+// clears reports whether a change of a relation of type relType can delete
+// relations that are scoped to it.
+func (x *scopeIndex) clears(relType string) bool {
+	return x != nil && slices.ContainsFunc(x.byScope[relType], func(name string) bool {
+		return x.scoped[name].onChange == metamodel.ScopeChangeClear
+	})
+}
+
 // scopeRefusal is the refusal for an out-of-scope edge of s. It names only
 // schema, so it is the same for every caller and every entity.
 func scopeRefusal(s scopedRel) *ValidationError {

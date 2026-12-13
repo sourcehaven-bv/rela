@@ -1391,7 +1391,7 @@ jobs:
           # Write concurrency without a process-wide lock (TKT-WE0S2K): the
           # manager's check-then-writes and webhook appends, raced within one
           # process and across two stores on one schema.
-          go test -race -tags postgres -run 'TestConcurrency_' ./internal/entitymanager/
+          go test -race -tags postgres -run 'TestConcurrency_|TestApply_' ./internal/entitymanager/
           go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
 
   postgres:
@@ -1502,7 +1502,7 @@ jobs:
             ./internal/cli/...
           # The manager's write-concurrency tests race goroutines on purpose
           # (TKT-WE0S2K), so they run with -race here too.
-          go test -race -tags sqlite -run 'TestConcurrency_' ./internal/entitymanager/
+          go test -race -tags sqlite -run 'TestConcurrency_|TestApply_' ./internal/entitymanager/
 
   headless:
     name: Headless Server

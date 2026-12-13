@@ -22,7 +22,7 @@ func TestApply_ConcurrentSmallPool(t *testing.T) {
 	ops := make([][]entitymanager.ApplyOp, 6)
 	for i := range ops {
 		ops[i] = f.propose(t, createTicket("Fresh"), relateOp(newID, "in_project", "P-1"),
-			deleteOp(entity.Ref{ID: "T-3"}))
+			relateOp("T-1", "in_project", "P-1"), deleteOp(entity.Ref{ID: "T-3"}))
 	}
 	ctx, cancel := context.WithTimeout(f.ctx, 30*time.Second)
 	defer cancel()

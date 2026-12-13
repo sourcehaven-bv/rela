@@ -412,6 +412,7 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 func (p *opPlan) lastFaceGone(ctx context.Context, id string) (bool, error) {
 	if !slices.ContainsFunc(p.sib.deletes, func(d entity.Ref) bool { return d.ID == id }) ||
 		len(p.sib.created(id, entity.ImplicitFace)) > 0 {
+
 		return false, nil
 	}
 	readable, err := readableSiblingFaces(ctx, faceGateOf(p.m), p.m.deps.Store, id, entity.ImplicitFace)

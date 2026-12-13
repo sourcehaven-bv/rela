@@ -96,7 +96,8 @@ func fireRelationEvent(
 		return err
 	}
 	for _, row := range rows {
-		res := m.deps.Automations.Process(ctx, triggers.Event{Type: ev, Entity: row, OldEntity: row, Relation: rel})
+		on := scopeOf(ctx).triggers.on(ctx, row.Ref())
+		res := m.deps.Automations.Process(on, triggers.Event{Type: ev, Entity: row, OldEntity: row, Relation: rel})
 		where := entity.FormatStateRef(row.ID, row.Face)
 		if res.HasErrors() {
 			return fmt.Errorf("%w: %s trigger on %s: %s",
@@ -104,10 +105,10 @@ func fireRelationEvent(
 		}
 		subject := row
 		if res.HasWrites() {
-			if aErr := authorizeTriggerWrite(ctx, m, row); aErr != nil {
+			if aErr := authorizeTriggerWrite(on, m, row); aErr != nil {
 				return aErr
 			}
-			if subject, err = writeRelationTriggerSet(ctx, m.deps, row, res); err != nil {
+			if subject, err = writeRelationTriggerSet(on, m.deps, row, res); err != nil {
 				return fmt.Errorf("%s trigger on %s: %w", rel.Type, where, err)
 			}
 			scopeOf(ctx).triggers.wrote(row.Ref())
@@ -147,7 +148,7 @@ func relationSourceRows(
 		if err != nil {
 			return nil, fmt.Errorf("read source of %s: %w", rel.Type, err)
 		}
-		return readableRows(ctx, faceGateOf(m), []*entity.Entity{row})
+		return scopeOf(ctx).triggers.readable(ctx, faceGateOf(m), []*entity.Entity{row})
 	}
 	fam, err := lookupFamily(ctx, view, rel.From)
 	if err != nil {
@@ -161,7 +162,7 @@ func relationSourceRows(
 		}
 		rows = append(rows, row)
 	}
-	return readableRows(ctx, faceGateOf(m), rows)
+	return scopeOf(ctx).triggers.readable(ctx, faceGateOf(m), rows)
 }
 
 // writeRelationTriggerSet applies the property writes of res to stored, a

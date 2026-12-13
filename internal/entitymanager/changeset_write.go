@@ -1,11 +1,9 @@
 package entitymanager
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
-	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -148,7 +146,7 @@ func afterwards(ctx context.Context) (context.Context, context.CancelFunc) {
 // longer than [applyWriteLimit], since it holds up every other writer.
 func (a *applyRun) storeAll(ctx context.Context, cancel context.CancelCauseFunc) error {
 	finished := false
-	defer func() {
+	defer func() { //nolint:contextcheck // each unit runs on the ctx it was prepared with
 		if !finished {
 			a.undoDeletes(errApplyPanic)
 		}
@@ -159,7 +157,7 @@ func (a *applyRun) storeAll(ctx context.Context, cancel context.CancelCauseFunc)
 	var denied func()
 	err := auditTx(scoped, a.m.deps, true, func(txCtx context.Context, view store.Store) error {
 		scope := *scopeOf(txCtx)
-		scope.triggers = &triggerWrites{decided: map[entity.Ref]error{}, written: map[entity.Ref]bool{}}
+		scope.triggers = &triggerWrites{decided: map[entity.Ref]triggerRights{}, written: map[entity.Ref]bool{}}
 		w := &applyWrite{applyRun: a, scope: &scope, view: view, recordDenial: &denied}
 		return w.writeAll() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	})
@@ -299,6 +297,13 @@ func (w *applyWrite) requireUnchanged() error {
 			return err
 		}
 	}
+	for _, key := range w.relations.rp.removes {
+		if _, err := w.view.GetRelation(ctx, key); errors.Is(err, store.ErrNotFound) {
+			return errApplyStale
+		} else if err != nil {
+			return err
+		}
+	}
 	return nil
 }
 
@@ -383,8 +388,12 @@ func (w *applyWrite) writeRelations() error {
 	if err := r.rp.audit(ctx, w.view, r.deleted); err != nil {
 		return err
 	}
-	for _, seq := range r.seqOf {
-		w.done(OutcomeApplied, nil, seq)
+	for key, seq := range r.seqOf {
+		var warnings []entity.Warning
+		if w.m.deps.scopes.clears(key.Type) {
+			warnings = []entity.Warning{{Code: warningClearsHidden, Detail: hiddenClears}}
+		}
+		w.done(OutcomeApplied, warnings, seq)
 		w.written = append(w.written, seq)
 	}
 	return nil
@@ -448,14 +457,10 @@ func (w *applyWrite) writeUpdate(u *applyUpdate) error {
 	return err
 }
 
-// fireRelations raises the relation events. An automation on a created source
-// that the reviewer cannot read fails the apply; for a stored source the rows
-// that cannot be read are left out, as on every relation write.
-//
-// For a stored source the access rules read the state from before the
-// transaction, as on an ordinary write, so a relation never grants the right
-// its own trigger needs. A created source is not in that state. There the
-// transaction is read, and [applyWrite.judgeTriggers] decided the write.
+// fireRelations raises the relation events. No relation of the selection grants
+// the right that its own trigger needs: [triggerWrites] judges a stored row on
+// the state from before the transaction, and [applyWrite.judgeTriggers]
+// decided on the created rows.
 func (w *applyWrite) fireRelations() error {
 	r := &w.relations
 	fire := func(ev triggers.EventType, rel *entity.Relation) error {
@@ -464,12 +469,6 @@ func (w *applyWrite) fireRelations() error {
 			return nil
 		}
 		ctx := r.rp.attribute(w.in(r.prepared(), r.commits), rel.Identity())
-		if sources := w.createdRows(rel.From); len(sources) > 0 {
-			ctx = store.ContextReadsView(ctx)
-			if err := requireReadableRow(ctx, faceGateOf(w.m), rel.From, sources); err != nil {
-				return &unitError{seqs: []int{seq}, err: err}
-			}
-		}
 		if err := fireRelationEvent(ctx, w.m, w.view, ev, rel); err != nil {
 			return &unitError{seqs: []int{seq}, err: err}
 		}
@@ -488,32 +487,40 @@ func (w *applyWrite) fireRelations() error {
 	return nil
 }
 
-// createdRows returns the rows of entity id that this transaction created.
-func (w *applyWrite) createdRows(id string) []*entity.Entity {
-	var out []*entity.Entity
-	for _, c := range w.creates {
-		if c.ref.ID == id {
-			out = append(out, c.result.Entity)
-		}
-	}
-	return out
-}
-
 // judgeTriggers decides, before the relations are written, whether the reviewer
-// may update each created row that a relation trigger may write.
+// may read and update each created row, for the triggers of the relations.
 func (w *applyWrite) judgeTriggers(ctx context.Context) {
-	ctx = store.ContextReadsView(ctx)
+	ctx = withTxScope(store.ContextReadsView(ctx), noScope)
 	deps := w.m.deps
 	deps.Audit = audit.Nop{}
 	quiet := &Manager{deps: deps, fieldGate: w.m.fieldGate}
-	for _, rel := range w.relations.rp.rels {
-		if !watchesRelation(deps, triggers.EventRelationCreated, rel.Type) {
+	for _, c := range w.creates {
+		row := c.result.Entity
+		if !w.firesFor(row.Ref()) {
 			continue
 		}
-		for _, row := range w.createdRows(rel.From) {
-			w.scope.triggers.decided[row.Ref()] = authorizeTriggerWrite(withTxScope(ctx, noScope), quiet, row)
+		rights := triggerRights{
+			read: requireReadableRow(ctx, faceGateOf(quiet), row.ID, []*entity.Entity{row}),
+		}
+		if rights.write = rights.read; rights.read == nil {
+			rights.write = quiet.authorizeAndAudit(ctx, entityUpdateRequest(row.Type, row.Ref()))
+		}
+		w.scope.triggers.decided[row.Ref()] = rights
+	}
+}
+
+// firesFor reports whether a relation of the selection has a trigger that may
+// run for the created row ref.
+func (w *applyWrite) firesFor(ref entity.Ref) bool {
+	for key := range w.relations.seqOf {
+		if key.From == ref.ID && (key.FromFace == "" || key.FromFace == ref.Face) &&
+			(watchesRelation(w.m.deps, triggers.EventRelationCreated, key.Type) ||
+				watchesRelation(w.m.deps, triggers.EventRelationRemoved, key.Type)) {
+
+			return true
 		}
 	}
+	return false
 }
 
 // readFinal reads every row the transaction wrote, for its version.
@@ -534,112 +541,4 @@ func (w *applyWrite) readFinal(ctx context.Context) error {
 		w.final[ref] = e
 	}
 	return nil
-}
-
-// followUp runs what comes after the commit: versions, aliases, the cascades
-// of the automations and the queued functions. Nothing here can undo the
-// writes, so a failure is logged and shows as a code on the outcome.
-func (a *applyRun) followUp() {
-	a.followRelations()
-	for _, d := range a.deletes {
-		if d.owner == nil {
-			ctx, cancel := afterwards(d.prepared())
-			d.run.recordDelete(ctx)
-			cancel()
-		}
-	}
-	for _, c := range a.creates {
-		a.followCreate(c)
-	}
-	for _, u := range a.updates {
-		a.followUpdate(u)
-	}
-	a.followTriggers()
-	a.runCommits()
-}
-
-// followTriggers versions the rows that only a relation trigger changed.
-func (a *applyRun) followTriggers() {
-	ctx, cancel := afterwards(a.relations.prepared())
-	defer cancel()
-	for _, ref := range slices.SortedFunc(maps.Keys(a.final), func(x, y entity.Ref) int {
-		return cmp.Or(cmp.Compare(x.ID, y.ID), cmp.Compare(x.Face, y.Face))
-	}) {
-		a.version(ctx, store.VersionOpUpdate, ref)
-	}
-}
-
-// followRelations versions the relations at once. The periodic capture waits
-// for a quiet moment, and a later write would replace the proposer by then.
-func (a *applyRun) followRelations() {
-	r := &a.relations
-	ctx, cancel := afterwards(r.prepared())
-	defer cancel()
-	for _, rel := range r.deleted {
-		a.m.recordRelationVersion(ctx, store.VersionOpDelete, rel, r.lineage[rel.Identity()], "", "", "")
-	}
-	r.rp.scope.version(ctx, a.m)
-	for _, rel := range r.rp.rels {
-		a.m.recordRelationVersion(ctx, store.VersionOpCreate, rel, 0, "", "", "")
-	}
-}
-
-func (a *applyRun) followCreate(c *applyCreate) {
-	ctx, cancel := afterwards(c.prepared())
-	defer cancel()
-	a.version(ctx, store.VersionOpCreate, c.ref)
-	recordCreate(ctx, a.m, c.result.Entity)
-	err := syncRowRefs(ctx, a.m, c.result.Entity, nil)
-	var failed []string
-	if c.auto != nil {
-		var cErr error
-		c.result, cErr = cascadeCreate(ctx, a.m, c.result, c.auto)
-		err = errors.Join(err, cErr)
-		failed = c.result.AutomationErrors
-	}
-	a.warned(c.seqs, c.result.AutomationWarnings)
-	a.followed(ctx, c.seqs, err, failed)
-}
-
-func (a *applyRun) followUpdate(u *applyUpdate) {
-	ctx, cancel := afterwards(u.prepared())
-	defer cancel()
-	a.version(ctx, store.VersionOpUpdate, u.ref)
-	res, err := u.work.followUp(ctx)
-	var failed []string
-	if res != nil {
-		failed = res.AutomationErrors
-		a.warned(u.seqs, res.AutomationWarnings)
-	}
-	a.followed(ctx, u.seqs, err, failed)
-}
-
-// version records the version of the row at ref as the transaction left it.
-func (a *applyRun) version(ctx context.Context, op store.VersionOp, ref entity.Ref) {
-	if e, ok := a.final[ref]; ok {
-		recordVersion(ctx, a.m, VersionRecord{Op: op}, e)
-		delete(a.final, ref)
-	}
-}
-
-func (a *applyRun) warned(seqs []int, warnings []string) {
-	for _, seq := range seqs {
-		if o, ok := a.outcome[seq]; ok {
-			o.AutomationWarnings = warnings
-		}
-	}
-}
-
-// followed logs what failed after the commit and marks the ops.
-func (a *applyRun) followed(ctx context.Context, seqs []int, err error, failed []string) {
-	if err == nil && len(failed) == 0 {
-		return
-	}
-	slog.WarnContext(ctx, "entitymanager: a step after applying changes failed",
-		"changeset", a.req.Proposer.Changeset, "changes", seqs, "error", err, "automation", failed)
-	for _, seq := range seqs {
-		if o, ok := a.outcome[seq]; ok {
-			o.FollowUp = FollowUpFailed
-		}
-	}
 }

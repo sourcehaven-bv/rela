@@ -51,7 +51,9 @@ type ApplyRequest struct {
 	Ops []ApplyOp
 	// Clears are the relations that the reviewer agreed to lose because the
 	// selection puts them out of scope (`on_change: clear`). Apply refuses with
-	// a [*ClearsError] when it would delete others.
+	// a [*ClearsError] when it would delete others that the reviewer can see.
+	// It never says whether it deletes one that the reviewer cannot see: each
+	// relation that can have such an effect gets the same warning.
 	Clears []entity.RelationKey
 	// Record stores the outcomes with the changeset. It runs last in the
 	// transaction and writes through view only. Its error rolls the whole
@@ -92,9 +94,11 @@ type OpError struct {
 	Err error
 }
 
-// ApplyError reports why [Changesets.Apply] applied nothing. Ops has the
-// refused ops. Joint is set for an error that belongs to the selection as a
-// whole. Written holds the ops that stayed on a store that cannot roll back.
+// ApplyError reports why [Changesets.Apply] failed. Ops has the refused ops,
+// as far as known: the first failure after the checks ends the apply. Joint is
+// set for an error that belongs to the selection as a whole. Nothing was
+// applied, except on a store that cannot roll back. There Written holds the
+// ops that stayed as a whole; parts of another one may have stayed too.
 type ApplyError struct {
 	Ops     []OpError
 	Joint   error
@@ -142,9 +146,14 @@ func (e *ChangeConflictError) Error() string {
 type ClearsError struct{ Relations []entity.RelationKey }
 
 func (e *ClearsError) Error() string {
-	return fmt.Sprintf("the selected changes also delete %d relations that go out of scope; "+
-		"relations that you cannot see may be deleted too", len(e.Relations))
+	return fmt.Sprintf("the selected changes also delete %d relations that go out of scope; %s",
+		len(e.Relations), hiddenClears)
 }
+
+const (
+	warningClearsHidden = "change_may_clear_hidden"
+	hiddenClears        = "relations that you cannot see may be deleted too"
+)
 
 const (
 	applyWriteLimit    = 30 * time.Second
@@ -155,7 +164,7 @@ const (
 )
 
 var (
-	errApplyLimit = errors.New("entitymanager: applying the changes took too long and was rolled back")
+	errApplyLimit = errors.New("entitymanager: applying the changes took too long and was stopped")
 	errApplyPanic = errors.New("entitymanager: applying the changes stopped unexpectedly")
 	// errApplyStale reports that something Apply judged changed before it
 	// was written. Apply judges again once.
@@ -164,7 +173,7 @@ var (
 
 // Apply writes the selected ops as the principal on ctx, who reviewed them,
 // in one transaction. Every check of an ordinary write runs again. A refused
-// op refuses the selection; the [*ApplyError] then has one error per op.
+// op refuses the selection; the [*ApplyError] then names the refused ops.
 //
 // Apply refuses a context in proposal mode, so a proposer cannot accept its
 // own ops. The caller must hold the claim on the selected ops, and
@@ -219,7 +228,7 @@ func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest
 	if err := a.storeAll(ctx, cancel); err != nil {
 		return nil, a.fail(err)
 	}
-	a.followUp() //nolint:contextcheck // each unit runs on the ctx it was prepared with
+	(&applyFollowUp{a}).run() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	return &ApplyResult{Outcomes: a.outcomes()}, nil
 }
 
@@ -380,6 +389,7 @@ func (a *applyRun) fail(err error) error {
 		for _, op := range a.req.Ops {
 			if _, written := a.relations.seqOf[op.Relation]; written && op.State == ChangeSelected &&
 				(slices.Contains(rule.ids, op.Relation.From) || slices.Contains(rule.ids, op.Relation.To)) {
+
 				out.Ops = append(out.Ops, OpError{Seq: op.Seq, Err: rule.err})
 			}
 		}

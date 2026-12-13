@@ -28,7 +28,8 @@ origin kind) and the split of the write paths into prepare, write and follow-up.
    one transaction. Each gives the row, audit record and cascade that the
    ordinary write gives, and names the proposer.
 2. A refusal names its op, and nothing is written on a store that rolls back.
-   Every authorization runs before any save hook.
+   Every authorization runs before any save hook, except the rights of relation
+   triggers. Those are decided in the transaction, before the relations are written.
 3. A change that the reviewer left out or edited does not come back through a
    later op.
 4. A live value that differs from the proposed base is a conflict. A value that
@@ -76,7 +77,8 @@ Apply(ctx, ApplyRequest) (*ApplyResult, error)
   refused op. An op that applies has outcome `applied` or `already`.
 - File and memory stores: a failure after a write returns the seqs written.
 - `Record(txCtx, view, outcomes)` is required. It runs last in the transaction
-  callback, writes through `view` only, and gets seqs and outcomes, no text.
+  callback, writes through `view` only, and gets seqs and outcomes, with their
+  warnings, but no proposed values.
   The caller holds a claim; `Record` fails when the claim is gone.
 - `PreviewDelete(ctx, ref)`: read gate, then delete grant without a record. Ids
   and types of what goes along where both ends are readable, and a digest of that
@@ -135,7 +137,7 @@ memory stores.
 A delete is not judged by relation rules, as today. A unique value or id of a
 soft-deleted row stays taken, as today.
 
-Retry: once, from step 1 with fresh state, only when a pinned row changed or an edge to
+Retry: once, from step 1 with fresh state, only when a judged row, relation, end or delete changed or an edge to
 clear appeared (a typed error, not every `store.ErrConflict`).
 
 ### Reading inside the transaction
@@ -179,6 +181,9 @@ of the reviewer.
 | A change the reviewer left out or edited is applied | Chain rule in step 1 |
 | The proposer accepts its own change | Proposal mode refused in Apply itself |
 | The reviewer gets rights it lacks | Field-gated manager; every check of the ordinary write; `WriteRecheck` in the transaction |
+| A relation in the selection grants the right for its own trigger, or for a guarded transition | Stored rows are judged on the state from before the transaction, created rows before the relations are written |
+| A moved relation clears others unseen | `ClearsError` until agreed; a fixed warning about hidden ones |
+| Applies wait for each other on a small pool | Tested with six applies on two connections |
 | A conflict reveals a hidden value | Compare after the gates; the error names the property |
 | A delete conflict reveals that a hidden value changed | One bit, with a fixed text, after delete authorization. Accepted and documented |
 | A delete takes along what the reviewer did not see | Opt-in and digest over the readable part; a fixed remark about hidden items; faces one by one |
@@ -226,7 +231,7 @@ ordinary write.
 - [x] Effort estimated (xs/s/m/l/xl)
 
 **Risks:** The apply can drift from the ordinary writes. It reuses their phases
-and checks, and tests compare the two per kind. Effort: l.
+and checks, so a change to an ordinary write reaches the apply too. Effort: l.
 
 ## Documentation Planning
 
