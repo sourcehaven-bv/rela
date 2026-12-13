@@ -76,28 +76,3 @@ func TestCheckRules_GuardRuleThatNeverRuns(t *testing.T) {
 		t.Fatalf("problems = %v, want one naming the copy and the type", problems)
 	}
 }
-
-// TestCheckRules_GuardTypedListClause pins that a guard cannot use a filter on
-// a list of numbers, dates or booleans, which the filter reads as empty.
-func TestCheckRules_GuardTypedListClause(t *testing.T) {
-	for name, rule := range map[string]metamodel.ValidationRule{
-		"when": {Name: "r", EntityType: "ticket", When: []string{"days=2026-01-01"}, Then: []string{"title!="}},
-		"then": {Name: "r", EntityType: "ticket", Then: []string{"days!="}},
-		"where": {Name: "r", EntityType: "note", Relations: map[string]metamodel.RelationConstraint{
-			"about": {Max: new(0), Where: []string{"days=2026-01-01"}}}},
-	} {
-		t.Run(name, func(t *testing.T) {
-			meta := ruleCheckMeta(rule)
-			meta.Relations = map[string]metamodel.RelationDef{"about": {From: []string{"note"}, To: []string{"ticket"}}}
-			if problems := CheckRules(meta); len(problems) != 0 {
-				t.Fatalf("an ordinary rule is refused: %v", problems)
-			}
-			meta.Copies = map[string]metamodel.CopyDef{"publish": {From: rule.EntityType + "@draft",
-				Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
-			problems := CheckRules(meta)
-			if len(problems) != 1 || !strings.Contains(problems[0], `"days", a list of date`) {
-				t.Fatalf("problems = %v, want one about the list", problems)
-			}
-		})
-	}
-}

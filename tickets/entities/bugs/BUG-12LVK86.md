@@ -4,7 +4,8 @@ type: bug
 title: A filter on a list of numbers, dates or booleans reads the list as empty
 description: filter.Match drops list elements that are not strings, so a clause on such a list compares with an empty list.
 priority: medium
-status: backlog
+started: "2026-12-13"
+status: in-progress
 ---
 
 `filter.Match` keeps only the string elements of a list. A list property of type

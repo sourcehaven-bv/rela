@@ -437,3 +437,41 @@ func TestRelationConstraint_UnevaluableTargetNeverHelpsMin(t *testing.T) {
 		})
 	}
 }
+
+// TestRelationConstraint_WhereOnTypedValues pins which edges a `where` clause
+// counts on numbers stored as typed values, as text, as a list and malformed.
+// `max: 0` reports each edge that matches or that cannot be judged.
+func TestRelationConstraint_WhereOnTypedValues(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		where []string
+		props map[string]any
+		want  int
+	}{
+		{"typed list element", []string{"scores=5"}, map[string]any{"scores": []any{5}}, 1},
+		{"text list element", []string{"scores=5"}, map[string]any{"scores": []any{"5"}}, 1},
+		{"other list element", []string{"scores=5"}, map[string]any{"scores": []any{6}}, 0},
+		{"malformed list element", []string{"scores=5"}, map[string]any{"scores": []any{"x"}}, 1},
+		{"list for one value", []string{"count>1000"}, map[string]any{"count": []any{5000}}, 1},
+		{"absent", []string{"count>1000"}, nil, 0},
+		{"malformed but excluded by another clause", []string{"count>1000", "status=open"},
+			map[string]any{"count": "5.000", "status": "closed"}, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			rule := metamodel.ValidationRule{Name: "r", Description: "none allowed", EntityType: "ticket",
+				Relations: map[string]metamodel.RelationConstraint{
+					"has-review-response": {Where: tc.where, Max: new(0)}}}
+			entities := []*entity.Entity{tkt("done"), {ID: "RR-1", Type: "review-response", Properties: tc.props}}
+			edges := [][3]string{{"TKT-1", "has-review-response", "RR-1"}}
+			deps := relationWorkspace(t, rule, entities, edges)
+			deps.Meta.Entities["review-response"].Properties["scores"] = metamodel.PropertyDef{
+				Type: metamodel.PropertyTypeInteger, List: true}
+			deps.Meta.Entities["review-response"].Properties["count"] = metamodel.PropertyDef{
+				Type: metamodel.PropertyTypeInteger}
+			res := newWithGraph(t, deps, edges).Check(context.Background(), entities, nil)
+			if res.HasErrors() || len(res.Violations) != tc.want {
+				t.Fatalf("violations = %+v, errors = %+v; want %d violations", res.Violations, res.LoadErrors, tc.want)
+			}
+		})
+	}
+}

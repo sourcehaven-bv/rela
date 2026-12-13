@@ -919,16 +919,32 @@ func (s *Service) judgeEdge(
 	if !ok {
 		return edgeUnknown
 	}
+	return s.judgeWhere(rel, targetDef, whereFilters)
+}
+
+// judgeWhere ANDs the `where` clauses on the far entity. A clause that does
+// not match excludes the edge, whatever the others say. Otherwise the edge is
+// unknown when a clause names an undeclared property, reads a value that is
+// not of the declared type, or fails.
+func (s *Service) judgeWhere(rel Related, def *metamodel.EntityDef, where []*filter.Filter) edgeVerdict {
 	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
-	matches, err := filter.MatchAll(rec, whereFilters, targetDef, s.deps.Meta)
-	switch {
-	case err != nil:
-		return edgeUnknown
-	case matches:
-		return edgeMatches
-	default:
-		return edgeExcluded
+	verdict := edgeMatches
+	for _, f := range where {
+		prop, ok := def.Properties[f.Property]
+		if !ok || predicatefns.OffType(s.deps.Meta, &prop, rel.Properties[f.Property]) {
+			verdict = edgeUnknown
+			continue
+		}
+		matches, err := filter.Match(rec, f, &prop, s.deps.Meta)
+		if err != nil {
+			verdict = edgeUnknown
+			continue
+		}
+		if !matches {
+			return edgeExcluded
+		}
 	}
+	return verdict
 }
 
 // sameEntityType reports whether two type names denote the same declared

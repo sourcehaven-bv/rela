@@ -3441,6 +3441,11 @@ rela list control --where "status=implemented" --where "applicability=applicable
 | `>=`     | Greater than or equal       | `date`, `datetime`, `integer` |
 | `=~`     | Regex match                 | `string`, `enum`, `<custom>` |
 
+On a list property, each element is compared by the property's type. `!=`
+matches when no element equals the value; the other operators match when any
+element does. An empty list matches `=` without a value only. Schema `when:` and
+`then:` clauses accept only `=` and `!=` on a list of strings or enum values.
+
 `=~` matches any part of the value and is case-sensitive: `niveau=~hoog`
 also matches `zeer_hoog`. Anchor the pattern (`^hoog$`) for a whole value. On
 an enum, a pattern is not checked against the allowed values, so a misspelled
@@ -3922,8 +3927,9 @@ that match `when`.
 Counting is per **edge**, not per distinct far entity: two edges to the same
 entity count two. When the constraint has a `where` or `target_type`, an
 edge whose far entity cannot be checked counts against `max` and does not count
-toward `min`. Examples are a missing entity and a value that `where` cannot
-compare.
+toward `min`. Examples are a missing entity and a property in `where` whose
+value is not of the declared type. An edge that another `where` clause excludes
+does not count at all.
 
 ### Direction and target type
 

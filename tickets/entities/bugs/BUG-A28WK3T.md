@@ -4,7 +4,8 @@ type: bug
 title: A filter clause on a list of strings fails to compile
 description: AndFilters wraps a single contains() call in parentheses, which the predicate compiler refuses.
 priority: medium
-status: backlog
+started: "2026-12-13"
+status: in-progress
 ---
 
 `when: ["tags=red"]` on a `string` property with `list: true` stops the schema

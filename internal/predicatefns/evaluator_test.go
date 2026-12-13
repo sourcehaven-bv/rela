@@ -2,6 +2,7 @@ package predicatefns_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 
@@ -269,5 +270,54 @@ func TestEntityRecord_Coercions(t *testing.T) {
 		if v, _ := r3.Get(f); kindOf(v) != "nil" {
 			t.Errorf("off-type %q should bind Nil, got %s", f, kindOf(v))
 		}
+	}
+}
+
+// TestCompileFilter_ListClauses pins that a clause on a string list compiles
+// through [Evaluator.CompileFilter], alone and joined to others, and gives
+// the verdict of filter.Match. A wildcard is left to filter.Match.
+func TestCompileFilter_ListClauses(t *testing.T) {
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{"item": {
+		Properties: map[string]metamodel.PropertyDef{
+			"title": {Type: metamodel.PropertyTypeString},
+			"tags":  {Type: metamodel.PropertyTypeString, List: true},
+		},
+	}}}
+	def := meta.Entities["item"]
+	ev := predicatefns.NewEvaluator(meta)
+	for _, clauses := range [][]string{
+		{"tags=red"}, {"tags!=red"}, {"tags="}, {"tags!="},
+		{"title=", "tags=red"}, {"tags=red", "title="}, {"tags=red", "tags!=blue"},
+	} {
+		filters, err := filter.ParseAll(clauses)
+		if err != nil {
+			t.Fatal(err)
+		}
+		prog, err := ev.CompileFilter("item", filters)
+		if err != nil {
+			t.Errorf("CompileFilter(%v): %v", clauses, err)
+			continue
+		}
+		for _, props := range []map[string]any{
+			{}, {"title": "x"}, {"tags": []any{}}, {"tags": []any{"red"}}, {"tags": []any{"red", "blue"}},
+			{"title": "x", "tags": []any{"red"}}, {"tags": []any{"green"}},
+		} {
+			want, err := filter.MatchAll(filter.Record{Type: "item", Properties: props}, filters, &def, meta)
+			if err != nil {
+				t.Fatal(err)
+			}
+			got, err := ev.Matches(t.Context(), prog, "item", "I-1", props)
+			if err != nil || got != want {
+				t.Errorf("%v on %v = %v, %v; filter.Match says %v", clauses, props, got, err, want)
+			}
+		}
+	}
+
+	glob, err := filter.ParseAll([]string{"tags=re*"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := ev.CompileFilter("item", glob); !errors.Is(err, predicatefns.ErrNotTranspilable) {
+		t.Errorf("a wildcard on a list: err = %v, want ErrNotTranspilable", err)
 	}
 }
