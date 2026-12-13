@@ -983,16 +983,20 @@ review. That step follows; until then proposal mode is a read-only mode.
   attachments, channels, piles, leases, records, flow steps, actions and
   version tags. Scripts that the client starts are in proposal mode too, and
   so are `rela.bypass_acl` and copies that a guard permission allows.
-- **It does not cover what leaves rela.** A script with the `http`, `mail` or
-  `tokens` capability still uses it. `rela.oauth` can refresh or clear the
-  stored token. In proposal mode `http` refuses loopback and private
-  addresses, so a script cannot write through rela's own local port. It also
-  ignores the `HTTP_PROXY` and `HTTPS_PROXY` variables. A script can still
-  reach rela's public address. Cap webhooks with a `webhook`
-  baseline, because a webhook needs no token.
+- **It does not cover what leaves rela.** A script with the `http`, `mail`,
+  `ai` or `tokens` capability still uses it. `rela.oauth` can refresh or clear
+  the stored token. A document with a `command:` still runs that command when
+  it is opened, and rela stores the output in its document cache.
+- **`http` is stricter.** It refuses loopback and private addresses, so a
+  script cannot write through rela's own local port. Addresses that the
+  operator opened with `-lua-http-allow` stay open. It ignores the
+  `HTTP_PROXY` and `HTTPS_PROXY` variables. A script can still reach rela's
+  public address. Cap webhooks with a `webhook` baseline, because a webhook
+  needs no token.
 - **It needs a verified principal type.** A baseline matches the type in a
-  verified JWT. A server without the JWT gate has no such type, so its callers
-  write live. `rela-server` warns about this at startup.
+  verified JWT. A caller whose token has no `principal_type` claim, or a type
+  that no baseline lists, writes live. So does every caller of a server without
+  the JWT gate; `rela-server` warns about that case at startup.
 - **Provision the users first.** Creating a user entity on first login is a
   write, so it does not happen in proposal mode.
 - Each refusal adds one `denied-write` row to the audit log with
@@ -1005,8 +1009,8 @@ MCP, and `writes: propose` on a task in `schedules.yaml`.
 lists, as facts and not as problems:
 
 - `A17-baseline-proposes`: the clients that are in proposal mode.
-- `A18-proposing-task-external`: the scheduled tasks that propose but may
-  still use `http` or `mail`.
+- `A18-proposing-task`: the scheduled tasks that propose, and whether they may
+  still use `http`, `mail` or `ai`.
 
 An unknown key in a client baseline or a scope grant is a load error. A
 misspelled restriction would otherwise restrict nothing.

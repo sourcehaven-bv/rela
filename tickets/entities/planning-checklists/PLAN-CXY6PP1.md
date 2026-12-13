@@ -88,7 +88,7 @@ check, so that function needs no way to turn a proposing ctx back to live.
 | Edge | Source |
 |---|---|
 | HTTP, remote MCP, webhooks, jobs | `client_baselines.<name>.writes: propose`, compiled in `ceilingFor`. `acl.WithRequest`, the one function that attaches a Request, also sets the mode |
-| Scheduled task | `writes: live|propose` on the task in `schedules.yaml`, set in `taskContext` and `taskContextAs`. A plain task carries it in its job payload and the worker takes the stricter of the payload and the current config; a missing or unknown value with no current task proposes. A `for_each` child already reloads its task |
+| Scheduled task | `writes: live|propose` on the task in `schedules.yaml`, set in `runTaskJob` and `runChildJob`. A plain task carries it in its job payload and the worker takes the stricter of the payload and the current config; an unknown value proposes, and so does a missing one when the task is gone. A `for_each` child carries the mode in its payload too |
 | Stdio MCP | `rela mcp --propose` |
 
 `writes:` is a field of `ClientBaseline`, not of `Restriction`, so a scope grant
@@ -111,7 +111,7 @@ the command. CalDAV is inside `/api/` and needs nothing extra. `POST
 relies on layers 4 and 5.
 2. **MCP**: `addTool`, the one registration function, refuses a call to a tool
 that is not in a `readOnlyTools` set. A new tool is refused until classified.
-3. **Lua**: the per-call wrapper in `lua/instant.go` gets a second list: attach,
+3. **Lua**: a second per-call wrapper in `lua/writemode.go` guards a list: attach,
 detach, render, piles add and remove, records, version tags and `write_file`.
 Entity and relation writes, also through `bypass_acl`, reach the manager, which
 refuses and audits them. This covers scheduled scripts, actions, and the writer
@@ -119,7 +119,7 @@ runtime behind GET documents (sourcehaven-bv/rela#404). `http.*` in proposal
 mode uses the strict HTTP policy, which refuses loopback and private addresses:
 rela's own webhook endpoint and a header-identity server accept a local call as
 someone else.
-4. **ACL**: `openWrite`, `Request.AuthorizeWrite` and `NopACL.AuthorizeWrite`
+4. **ACL**: `Request.AuthorizeWrite`, `AuthorizePreRoleWrite` and `NopACL.AuthorizeWrite`
 deny with `RuleKind: write-mode`. This covers callers that ask the ACL directly:
 attachments, leases, records, the collab relay (a GET websocket) and the
 `_actions` affordances, which then show no live write.
@@ -198,7 +198,7 @@ valid credentials.
 | Writes through a GET (documents, collab) | Lua wrapper; ACL denial in `mayUpdate` |
 | Writes project files | `write_file`, `_conflicts/resolve` and git sync refused |
 | Sends an unknown principal_type to miss the baseline | Same exposure as every ceiling; the type is a verified claim. Unchanged |
-| Starts a command that calls the CLI | `/api/command/` and `run_action` refused |
+| Starts a command that calls the CLI | `/api/command/` and `run_action` refused. Left over: opening a document with a `command:` runs the command the operator configured, and writes the document cache |
 | Calls rela's own HTTP API from a script with `http` | Strict policy refuses loopback and private addresses. Residual: rela's public address, where a webhook needs no token. Flagged by the audit and documented |
 
 Errors name the mode and the operation, never a value.

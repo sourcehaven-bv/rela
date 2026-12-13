@@ -135,7 +135,7 @@ func auditWebhooks(svc *readServices, policy *acl.Policy, gate bool) ([]aclaudit
 // cannot read is an error under a gate and a warning without one, as for
 // [auditWebhooks].
 func auditSchedules(svc *readServices, gate bool) ([]aclaudit.Finding, error) {
-	names, err := proposingExternalTasks(svc.Config)
+	tasks, err := proposingTasks(svc.Config)
 	if err != nil {
 		if gate {
 			return nil, fmt.Errorf("read %s for the proposing task check (A18): %w", scheduler.ConfigFile, err)
@@ -143,12 +143,11 @@ func auditSchedules(svc *readServices, gate bool) ([]aclaudit.Finding, error) {
 		out.WriteWarning("could not read %s (%v); skipping the proposing task check (A18).", scheduler.ConfigFile, err)
 		return nil, nil
 	}
-	return aclaudit.CheckProposingTasks(names), nil
+	return aclaudit.CheckProposingTasks(tasks), nil
 }
 
-// proposingExternalTasks names the tasks that propose and hold the http or
-// mail capability. A project without schedules.yaml has none.
-func proposingExternalTasks(cfg config.Loader) ([]string, error) {
+// proposingTasks lists the tasks that propose. A project without schedules.yaml has none.
+func proposingTasks(cfg config.Loader) ([]aclaudit.ProposingTask, error) {
 	data, err := cfg.Load(context.Background(), scheduler.ConfigFile)
 	if stderrors.Is(err, os.ErrNotExist) {
 		return nil, nil
@@ -160,13 +159,14 @@ func proposingExternalTasks(cfg config.Loader) ([]string, error) {
 	if err != nil {
 		return nil, err
 	}
-	var names []string
+	var tasks []aclaudit.ProposingTask
 	for _, task := range parsed.Tasks {
-		if task.WriteMode() != writemode.Live && (task.Capabilities.HTTP || task.Capabilities.Mail) {
-			names = append(names, task.Name)
+		if task.WriteMode() != writemode.Live {
+			caps := task.Capabilities
+			tasks = append(tasks, aclaudit.ProposingTask{Name: task.Name, External: caps.HTTP || caps.Mail || caps.AI})
 		}
 	}
-	return names, nil
+	return tasks, nil
 }
 
 // resolveFailOn computes the exit-code gate from --fail-on / --exit-code.

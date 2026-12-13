@@ -43,7 +43,7 @@ acl audit` listed A17 and A18; a policy with `write: propose` did not load.
 | 2 | `TestWriteMode_ClientBaseline`, `TestWriteMode_PolicyErrors` |
 | 3 | `TestRunTaskJob_WriteMode`, `TestForEach_ChildWriteMode` |
 | 4 | `TestWriteMode_ToolsRefuse`, `TestMcpCmd_WriteMode` |
-| 5 | `TestWriteMode_EveryManagerWriteRefuses`, `TestWriteMode_GuardedCopyRefuses` |
+| 5 | `TestWriteMode_ManagerWritesRefuse`, `TestWriteMode_GuardedCopyRefuses` |
 | 6 | `TestACLAudit_ProposingTasks`, `TestACLMap_ShowsProposalMode` |
 | 7 | the existing suites |
 

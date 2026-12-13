@@ -2,18 +2,25 @@ package aclaudit
 
 import "fmt"
 
-// CheckProposingTasks reports (A18) scheduled tasks that propose their writes
-// and may also use HTTP or mail. Proposal mode holds back changes to rela,
-// not what the script sends elsewhere, so a reviewer of changesets does not
-// see that traffic. The caller supplies the task names.
-func CheckProposingTasks(tasks []string) []Finding {
+// ProposingTask is a scheduled task in proposal mode. External says that it
+// may still act outside rela, through http, mail or ai.
+type ProposingTask struct {
+	Name     string
+	External bool
+}
+
+// CheckProposingTasks reports (A18) the scheduled tasks that propose their
+// writes. Proposal mode holds back changes to rela, not what a script sends
+// elsewhere, so the finding names the tasks whose traffic a reviewer of
+// changesets does not see. The caller supplies the tasks.
+func CheckProposingTasks(tasks []ProposingTask) []Finding {
 	f := make([]Finding, 0, len(tasks))
-	for _, name := range tasks {
-		f = append(f, Finding{
-			Rule: "A18-proposing-task-external", Severity: Info, Subject: name,
-			Detail: fmt.Sprintf("scheduled task %q proposes its writes to rela, but its http or mail capability "+
-				"still acts at once and no reviewer sees it", name),
-		})
+	for _, task := range tasks {
+		detail := fmt.Sprintf("scheduled task %q proposes its writes to rela", task.Name)
+		if task.External {
+			detail += "; its http, mail or ai capability still acts at once and no reviewer sees it"
+		}
+		f = append(f, Finding{Rule: "A18-proposing-task", Severity: Info, Subject: task.Name, Detail: detail})
 	}
 	return f
 }

@@ -333,8 +333,8 @@ tasks:
   the one the task has now. Switching a task to `propose` therefore also covers
   runs that are already queued. The subjects of a `for_each` run follow the
   same rule.
-- `http`, `mail` and `rela.oauth` still act at once. `rela acl audit` lists the
-  proposing tasks that may use `http` or `mail`.
+- `http`, `mail`, `ai` and `rela.oauth` still act at once. `rela acl audit`
+  lists the proposing tasks and which of them may act outside rela.
 
 rela does not yet store the refused write as a proposal. See
 [Proposal mode](acl-security.md#proposal-mode-writes-propose).

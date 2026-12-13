@@ -6,6 +6,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/aclaudit"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/output"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
@@ -37,15 +38,15 @@ tasks:
   - {name: quiet, script: a.lua, every: day, writes: propose}
   - {name: live, script: a.lua, every: day, capabilities: {http: true}}
 `)
-	names, err := proposingExternalTasks(svc.Config)
-	if err != nil || !slices.Equal(names, []string{"loud"}) {
-		t.Fatalf("tasks = %v, %v, want [loud]", names, err)
+	tasks, err := proposingTasks(svc.Config)
+	if err != nil || !slices.Equal(tasks, []aclaudit.ProposingTask{{Name: "loud", External: true}, {Name: "quiet"}}) {
+		t.Fatalf("tasks = %v, %v, want loud and quiet", tasks, err)
 	}
 	buf := withOutput(t, output.FormatTable)
 	if err := (&ACLAuditCmd{NoClassification: true}).Run(svc); err != nil {
 		t.Fatalf("audit: %v\n%s", err, buf)
 	}
-	for _, want := range []string{"A17-baseline-proposes", "A18-proposing-task-external"} {
+	for _, want := range []string{"A17-baseline-proposes", "A18-proposing-task"} {
 		if !strings.Contains(buf.String(), want) {
 			t.Errorf("output missing %s:\n%s", want, buf)
 		}

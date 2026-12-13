@@ -41,7 +41,7 @@ unexplained suppression is a finding nobody can re-evaluate later.
 - [x] Self-reviewed the diff for unrelated changes
 
 **Review Responses:** 13 from the design review and 12 from the code and
-security reviews, all linked to the ticket. RR-xxxx -->
+security reviews, all linked to the ticket.
 
 ## Acceptance Verification
 

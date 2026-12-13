@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"encoding/json"
 	"maps"
 	"slices"
 	"testing"
@@ -30,6 +31,9 @@ func TestToolsAreClassified(t *testing.T) {
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(knownToolNames)), classified)
 }
 
+// TestWriteMode_ToolsRefuse calls every write tool this server registers. The
+// others need a service the fixture lacks; they register through the same
+// addTool.
 func TestWriteMode_ToolsRefuse(t *testing.T) {
 	meta, st := makeTestFixture(t)
 	_, pf := newFakePiles(t)
@@ -40,7 +44,19 @@ func TestWriteMode_ToolsRefuse(t *testing.T) {
 		WithPrincipal(principal.Principal{User: "bot", Tool: principal.ToolMCP}))
 	require.NoError(t, err)
 
-	for _, name := range []string{"create_entity", "delete_entity", "add_to_pile", "lua_eval"} {
+	listed, rpcErr := dispatch(t, srv, "tools/list", `{}`)
+	require.Nil(t, rpcErr)
+	var list struct {
+		Tools []struct{ Name string }
+	}
+	require.NoError(t, json.Unmarshal(listed, &list))
+	refused := 0
+	for _, tool := range list.Tools {
+		name := tool.Name
+		if !slices.Contains(writeTools, name) {
+			continue
+		}
+		refused++
 		before := len(sink.Records())
 		text, isErr := callTool(t, srv, name, `{}`)
 		assert.True(t, isErr, name)
@@ -52,6 +68,7 @@ func TestWriteMode_ToolsRefuse(t *testing.T) {
 		assert.Contains(t, recs[0].Summary, "mcp:"+name)
 	}
 
+	assert.GreaterOrEqual(t, refused, 15)
 	text, isErr := callTool(t, srv, "list_entities", `{"type":"requirement"}`)
 	assert.False(t, isErr, text)
 }

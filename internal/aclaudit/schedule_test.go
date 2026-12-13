@@ -13,9 +13,11 @@ import (
 func TestCheckProposingTasks(t *testing.T) {
 	t.Parallel()
 	assert.Empty(t, aclaudit.CheckProposingTasks(nil))
-	got := aclaudit.CheckProposingTasks([]string{"sync"})
-	require.Len(t, got, 1)
+	got := aclaudit.CheckProposingTasks([]aclaudit.ProposingTask{{Name: "sync", External: true}, {Name: "tidy"}})
+	require.Len(t, got, 2)
 	assert.Equal(t, "sync", got[0].Subject)
+	assert.Contains(t, got[0].Detail, "acts at once")
+	assert.NotContains(t, got[1].Detail, "acts at once")
 	assert.False(t, aclaudit.HasAtLeast(got, aclaudit.Low), "a fact must not fail --fail-on=any")
 }
 
