@@ -9,6 +9,7 @@ why1: The test compared the page reads of a vacuumed small database with those o
 why2: Autovacuum runs once a minute. It can reach the small tables between seeding and measuring and miss the large ones.
 why3: The fixture ran ANALYZE for the planner but left the vacuum state to chance. An index-only scan reads fewer pages after a vacuum.
 why4: The first failure was closed as planner variance (sourcehaven-bv/rela#210). Equal counts on every failure were not seen as a sign of a fixed cause.
+why5: Tests that compare measured costs depend on background work of the database, and nothing says that a fixture must fix that state.
 prevention: The shared fixture turns autovacuum off, so all roll-up plan tests measure one state.
 started: "2026-12-13"
 completed: "2026-12-13"
