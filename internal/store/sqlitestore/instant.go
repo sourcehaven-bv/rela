@@ -83,16 +83,17 @@ func rewriteAtInstant(ctx context.Context, sqlText string) (string, bool) {
 // naiveReader is the store as [graphquerynaive] reads it.
 type naiveReader struct{ *Store }
 
-// DeletedSinceInstant implements [graphquerynaive.InstantReader].
-func (r naiveReader) DeletedSinceInstant(ctx context.Context, ref entity.Ref) (bool, error) {
+// MadeSinceInstant implements [graphquerynaive.InstantReader].
+func (r naiveReader) MadeSinceInstant(ctx context.Context, ref entity.Ref) (bool, error) {
 	at, ok := store.ReadInstant(ctx)
 	if !ok {
 		return false, nil
 	}
-	var gone bool
-	err := r.q().QueryRowContext(store.ReadToday(ctx), "SELECT "+storeutil.DeletedSince("main", "?1", "?2", "?3"),
-		ref.ID, ref.Face.String(), sqlitedb.FormatTime(at)).Scan(&gone)
-	return gone, err
+	var made bool
+	err := r.q().QueryRowContext(store.ReadToday(ctx),
+		`SELECT NOT EXISTS (SELECT 1 FROM main.entities WHERE id = ?1 AND face = ?2 AND created_at <= ?3)`,
+		ref.ID, ref.Face.String(), sqlitedb.FormatTime(at)).Scan(&made)
+	return made, err
 }
 
 // snapshotCTEs is the `entities` and `relations` CTE pair for the state at

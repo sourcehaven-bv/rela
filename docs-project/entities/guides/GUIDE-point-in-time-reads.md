@@ -69,7 +69,9 @@ Access control is today's. The instant changes which rows exist, not who is
 asking or what the policy says. A row you cannot read today stays hidden in
 the past too. Access you lost since the instant does not let you read the
 past either. A record deleted since the instant has no relations today, so
-you see it only if you may read every record of its type.
+you see it only if you may read every record of its type. Relations of a later
+record with the same id do not count. Restoring a deleted record from its
+history makes a new record, so the same holds for its past before the restore.
 
 A filter that follows a relation, such as `related(...)` in a list
 condition, follows the relations as they stood at the instant. Whether you

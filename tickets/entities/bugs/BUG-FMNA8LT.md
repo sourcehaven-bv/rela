@@ -2,7 +2,8 @@
 id: BUG-FMNA8LT
 type: bug
 title: A read in the past judges a relation branch by a reused entity id
-priority: low
+description: A read at a past moment could show a deleted entity to a user who only reads a later entity with the same id.
+priority: medium
 effort: s
 why1: The read gate of a past read matches today's relations by entity id only.
 why2: An id was taken to name one entity for good. A delete frees it for another entity.
@@ -11,7 +12,8 @@ why4: The decision on past reads (DEC-TDEF3GD) described a deleted entity as one
 why5: Nothing stated that a gate on a past row must first prove that the id still names the same entity.
 prevention: All gate predicates render through gateCond, which adds the check. The conformance suite runs the reused id against every gate form on both SQL backends and the reference evaluator.
 started: "2026-12-13"
-status: in-progress
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description

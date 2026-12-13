@@ -20,11 +20,14 @@ The project owner chose to fail closed: a row that still exists must pass
 today's read gate. A role relation in the gate reads no value of the row
 itself, only today's edges and endpoint rows by the row's id and face, so this
 holds by construction. A condition on the row's own properties in the gate
-(`store.GraphBranch.Props`, TKT-FUW942A) reads today's row. When the row was
-deleted since the instant it matches nothing, also when a new entity has taken
-the id: the values of the new one say nothing about the old one. A rename does
-not free an id, so no other entity can take it. An entity deleted since the instant has no edges today, and
-the edges of a later entity with the same id do not count (BUG-FMNA8LT). A
+(`store.GraphBranch.Props`, TKT-FUW942A) reads today's row. A live row that
+was made after the instant belongs to another entity that took the id, or to a
+face that was deleted and made again, so it matches nothing. An entity deleted
+since the instant has no edges today, and the edges of a later entity with the
+same id do not count (BUG-FMNA8LT): the id must still have a row that is older
+than the instant. A rename and an undone delete keep the age of a row. So an
+entity whose rows were all made again, also by a restore from history, counts
+as another one, and its earlier past is closed to this reader. A
 reader who reaches it only through a role relation does not see it; a reader
 with a global read role does, with its values at the instant. The storetest
 subtests `ACLGateReadsTodaysEdges`, `ACLGateJudgesTheRowToday` and the one for

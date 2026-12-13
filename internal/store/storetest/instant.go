@@ -252,7 +252,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 			{EntityType: "feature", Faces: world, Any: []store.GraphBranch{{HasInbound: inbound}}},
 		} {
 			var naive []string
-			for e, err := range graphquerynaive.Run(c, deletedSince{Store: s}, q) {
+			for e, err := range graphquerynaive.Run(c, madeSince{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -365,7 +365,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 				require.NoError(t, err)
 				stored = append(stored, h.ID)
 			}
-			for e, err := range graphquerynaive.Run(c, deletedSince{Store: s}, q) {
+			for e, err := range graphquerynaive.Run(c, madeSince{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -576,7 +576,7 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
 		}}}}
 	var naive []string
-	for e, err := range graphquerynaive.Run(c, deletedSince{Store: s, left: []entity.Ref{{ID: "FEAT-3"}, {ID: "FEAT-4"}}}, q) {
+	for e, err := range graphquerynaive.Run(c, madeSince{Store: s, new: []entity.Ref{{ID: "FEAT-4"}}}, q) {
 		require.NoError(t, err)
 		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
 		naive = append(naive, e.ID)
@@ -598,97 +598,147 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
 }
 
-// deletedSince is a store whose rows named in left were deleted after the instant
-// a test reads at. It answers what a SQL backend reads from its versions.
-type deletedSince struct {
+// madeSince is a store whose rows named in new were inserted after the instant
+// a test reads at. It answers what a SQL backend reads from created_at.
+type madeSince struct {
 	store.Store
-	left []entity.Ref
+	new []entity.Ref
 }
 
-var _ graphquerynaive.InstantReader = deletedSince{}
+var _ graphquerynaive.InstantReader = madeSince{}
 
-func (d deletedSince) DeletedSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
-	return slices.Contains(d.left, ref), nil
+func (d madeSince) MadeSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
+	return slices.Contains(d.new, ref), nil
 }
 
-// testGateTellsAReusedIDApart pins that a relation of a later entity with the
-// same id does not open the past of the earlier one (BUG-FMNA8LT). FEAT-1 was
-// deleted and a new entity took its id. FEAT-3 was kept. Of FEAT-4 only one
-// face was deleted and made again, so it is still the same entity. SRC-n depends on FEAT-n. USR-1 got its relations after the instant.
-func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+// reusedIDs is the fixture of [testGateTellsAReusedIDApart]. Of each FEAT-n a
+// relation of SRC-n points at it, and USR-1 got its relations to all of them
+// after the instant at.
+//
+//   - FEAT-1 was deleted, and a new entity took its id.
+//   - FEAT-2 is as FEAT-1, but the delete left no version behind.
+//   - FEAT-3 was kept.
+//   - Of FEAT-4 one face was deleted and made again, and one was kept.
+//   - FEAT-6 was renamed to feat-6, which was deleted. A new entity is FEAT-6.
+type reusedIDs struct {
+	store store.Store
+	naive madeSince
+	at    time.Time
+}
+
+func newReusedIDs(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) reusedIDs {
 	t.Helper()
 	s := f(t)
-	ids := []string{"FEAT-1", "FEAT-3", "FEAT-4"}
 	createEntity(t, s, "USR-1", "", "Principal")
 	createEntity(t, s, "FEAT-4", "draft", "old")
-	for _, id := range ids {
+	for _, n := range []string{"1", "2", "3", "4", "6"} {
 		face := entity.Face("")
-		if id == "FEAT-4" {
+		if n == "4" {
 			face = "published"
 		}
-		createEntity(t, s, id, face, "old")
-		src := "SRC-" + id[len("FEAT-"):]
-		createEntity(t, s, src, "", "old")
-		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: src, Type: "depends-on", To: id}, nil)
+		createEntity(t, s, "FEAT-"+n, face, "old")
+		createEntity(t, s, "SRC-"+n, "", "old")
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "SRC-" + n, Type: "depends-on", To: "FEAT-" + n}, nil)
 		require.NoError(t, err)
 	}
 	sweepNow(t, s)
 	at := time.Now()
 	waitPast(at)
 	deleteWithVersion(t, s, "FEAT-1")
-	_, err := s.DeleteFace(ctx(), entity.Ref{ID: "FEAT-4", Face: "published"})
+	_, err := s.DeleteFamily(ctx(), "FEAT-2", true)
+	require.NoError(t, err)
+	_, err = s.DeleteFace(ctx(), entity.Ref{ID: "FEAT-4", Face: "published"})
+	require.NoError(t, err)
+	_, err = s.RenameFamily(ctx(), "FEAT-6", "feat-6")
 	require.NoError(t, err)
 	writeVersion(t, versionsOf(t, s), store.VersionInput{
-		EntityID: "FEAT-4", Face: "published", Op: store.VersionOpDelete, Type: "feature",
+		EntityID: "feat-6", PrevID: "FEAT-6", Op: store.VersionOpRename, Type: "feature",
 	})
-	createEntity(t, s, "FEAT-1", "", "new")
+	deleteWithVersion(t, s, "feat-6")
+	for _, id := range []string{"FEAT-1", "FEAT-2", "FEAT-6"} {
+		createEntity(t, s, id, "", "new")
+	}
 	createEntity(t, s, "FEAT-4", "published", "new")
-	for _, id := range ids {
-		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: id}, nil)
+	for _, n := range []string{"1", "2", "3", "4", "6"} {
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: "FEAT-" + n}, nil)
+		require.NoError(t, err)
+		_, err = s.CreateRelation(ctx(), entity.RelationKey{
+			From: "FEAT-" + n, FromFace: faceOfReused(n), Type: "owned-by", To: "USR-1",
+		}, nil)
 		require.NoError(t, err)
 	}
 	sweepNow(t, s)
+	return reusedIDs{store: s, at: at, naive: madeSince{Store: s, new: []entity.Ref{
+		{ID: "FEAT-1"}, {ID: "FEAT-2"}, {ID: "FEAT-4", Face: "published"}, {ID: "FEAT-6"},
+	}}}
+}
 
-	c := atCtx(t, s, at)
-	naiveStore := deletedSince{Store: s, left: []entity.Ref{
-		{ID: "FEAT-1"}, {ID: "FEAT-4", Face: "published"},
-	}}
+func faceOfReused(n string) entity.Face {
+	if n == "4" {
+		return "draft"
+	}
+	return ""
+}
+
+// testGateTellsAReusedIDApart pins that a relation of a later entity with the
+// same id does not open the past of the earlier one (BUG-FMNA8LT). It asks the
+// header query, the single-entity probe and the reference evaluator.
+func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	fx := newReusedIDs(t, f, sweepNow)
+	c := atCtx(t, fx.store, fx.at)
 	member := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
+	owned := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"owned-by"}}
 	none := store.RelationPredicate{OfTypes: []string{"blocks"}, Negate: true}
 	gate := member
 	gate.Gate = true
-	query := store.GraphQuery{EntityType: "feature", Faces: store.AllFaces()}
+	kept := []string{"FEAT-3", "FEAT-4", "FEAT-4"}
 	tests := map[string]struct {
 		set  func(q *store.GraphQuery)
 		want []string
 	}{
-		"relation":        {func(q *store.GraphQuery) { q.HasInbound = &member }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
-		"branch":          {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasInbound: &member}} }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
-		"absent relation": {func(q *store.GraphQuery) { q.HasInbound = &none }, []string{"FEAT-3", "FEAT-4", "FEAT-4"}},
+		"relation":          {func(q *store.GraphQuery) { q.HasInbound = &member }, kept},
+		"outgoing relation": {func(q *store.GraphQuery) { q.HasOutbound = &owned }, kept},
+		"branch":            {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasInbound: &member}} }, kept},
+		"outgoing branch":   {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasOutbound: &owned}} }, kept},
+		"absent relation":   {func(q *store.GraphQuery) { q.HasInbound = &none }, kept},
+		"name no SQL path can carry": {func(q *store.GraphQuery) {
+			q.Any = []store.GraphBranch{{HasInbound: &member, Props: []store.PropPredicate{
+				{Property: `odd"name`, Op: store.PropNotEqualOrEmpty, Value: "x"},
+			}}}
+		}, []string{"FEAT-3", "FEAT-4"}},
 		"gate on endpoint": {func(q *store.GraphQuery) {
 			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
 				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(), HasInbound: &gate}}}}
 		}, []string{"SRC-3", "SRC-4"}},
 	}
+	ids := []string{"FEAT-1", "FEAT-2", "FEAT-3", "FEAT-4", "FEAT-6", "SRC-1", "SRC-2", "SRC-3", "SRC-4", "SRC-6"}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
-			q := query
+			q := store.GraphQuery{EntityType: "feature", Faces: store.AllFaces()}
 			tc.set(&q)
-			var stored, naive []string
-			for h, err := range store.GraphQueryHeaders(c, s, q) {
+			got := map[string][]string{}
+			for h, err := range store.GraphQueryHeaders(c, fx.store, q) {
 				require.NoError(t, err)
-				stored = append(stored, h.ID)
+				got["list"] = append(got["list"], h.ID)
 			}
-			for e, err := range graphquerynaive.Run(c, naiveStore, q) {
+			for e, err := range graphquerynaive.Run(c, fx.naive, q) {
 				require.NoError(t, err)
-				naive = append(naive, e.ID)
+				got["reference"] = append(got["reference"], e.ID)
 			}
-			other := func(id string) bool { return id == "USR-1" || (q.HasInbound == &none && id[0] == 'S') }
-			stored, naive = slices.DeleteFunc(stored, other), slices.DeleteFunc(naive, other)
-			slices.Sort(stored)
-			slices.Sort(naive)
-			require.Equal(t, tc.want, stored)
-			require.Equal(t, tc.want, naive, "graphquerynaive agrees")
+			faces, err := fx.store.MatchingFaces(c, q, ids)
+			require.NoError(t, err)
+			for id, fs := range faces {
+				got["single"] = append(got["single"], slices.Repeat([]string{id}, len(fs))...)
+			}
+			for how, found := range got {
+				found = slices.DeleteFunc(found, func(id string) bool {
+					return id == "USR-1" || q.HasInbound == &none && id[0] == 'S'
+				})
+				slices.Sort(found)
+				require.Equal(t, tc.want, found, how)
+			}
+			require.Len(t, got, 3)
 		})
 	}
 }

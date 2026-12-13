@@ -480,13 +480,13 @@ func branchRowHolds(ctx context.Context, r Reader, e *entity.Entity, br store.Gr
 	return matchesProps(today, br.Props)
 }
 
-// InstantReader is a [Reader] that answers reads at an instant. Its version
-// history tells a row that still exists from a later one that reuses its id.
+// InstantReader is a [Reader] that answers reads at an instant. It tells a
+// row that still exists from a later one that reuses its id.
 type InstantReader interface {
 	Reader
-	// DeletedSinceInstant reports whether the row ref was deleted after the
-	// read instant on ctx.
-	DeletedSinceInstant(ctx context.Context, ref entity.Ref) (bool, error)
+	// MadeSinceInstant reports whether the live row ref was inserted after
+	// the read instant on ctx, or no live row ref exists.
+	MadeSinceInstant(ctx context.Context, ref entity.Ref) (bool, error)
 }
 
 // rowToday returns the live row of e's id, type and face, and whether it
@@ -496,26 +496,14 @@ func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Enti
 	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
 		return e, true, nil
 	}
-	ir, ok := r.(InstantReader)
-	if !ok {
-		return nil, false, nil
-	}
-	if gone, err := ir.DeletedSinceInstant(ctx, e.Ref()); err != nil || gone {
-		return nil, false, err
-	}
-	for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
-		Type: e.Type, IDs: []string{e.ID}, Faces: store.AtFaces(e.Face),
-	}) {
-		if err != nil {
-			return nil, false, err
-		}
-		return live, true, nil
+	for live, err := range heldRows(ctx, r, e, store.AtFaces(e.Face)) {
+		return live, err == nil, err
 	}
 	return nil, false, nil
 }
 
 // sameEntity reports whether the entity of e, a row at the read instant on
-// ctx, still holds its id: a face it had then was not deleted since. A
+// ctx, still holds its id: one of its rows today is older than the instant. A
 // gate reads today's edges by id, and those of a later entity with the same
 // id say nothing about e. Without a read instant it is true. Like [rowToday]
 // it is false for a reader that is no [InstantReader].
@@ -523,21 +511,37 @@ func sameEntity(ctx context.Context, r Reader, e *entity.Entity) (bool, error) {
 	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
 		return true, nil
 	}
-	ir, ok := r.(InstantReader)
-	if !ok {
-		return false, nil
-	}
-	for then, err := range r.ListEntities(ctx, store.EntityQuery{
-		Type: e.Type, IDs: []string{e.ID}, Faces: store.AllFaces(),
-	}) {
-		if err != nil {
-			return false, err
-		}
-		if gone, err := ir.DeletedSinceInstant(ctx, then.Ref()); err != nil || !gone {
-			return err == nil, err
-		}
+	for _, err := range heldRows(ctx, r, e, store.AllFaces()) {
+		return err == nil, err
 	}
 	return false, nil
+}
+
+// heldRows yields the live rows of e's id and type at faces that existed at
+// the read instant on ctx.
+func heldRows(
+	ctx context.Context, r Reader, e *entity.Entity, faces store.FaceSelection,
+) iter.Seq2[*entity.Entity, error] {
+	return func(yield func(*entity.Entity, error) bool) {
+		ir, ok := r.(InstantReader)
+		if !ok {
+			return
+		}
+		for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
+			Type: e.Type, IDs: []string{e.ID}, Faces: faces,
+		}) {
+			made := false
+			if err == nil {
+				made, err = ir.MadeSinceInstant(ctx, live.Ref())
+			}
+			if made {
+				continue
+			}
+			if !yield(live, err) || err != nil {
+				return
+			}
+		}
+	}
 }
 
 // branchRelationHolds evaluates the relation half of each branch of q.Any

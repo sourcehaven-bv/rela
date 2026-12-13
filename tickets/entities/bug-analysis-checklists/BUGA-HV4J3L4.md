@@ -29,16 +29,20 @@ status: done
 **Reproduction:** `ACLGateTellsAReusedIDApart` in `internal/store/storetest/instant.go`.
 Create an entity, take an instant, delete the entity, create another with the
 same id and relate a user to it. A gated read at the instant returned the old
-row. All four cases fail without the fix.
+row.
 
 **Approach:** under a read instant, a gate that reads today's relations also
-requires that the candidate's entity still holds its id: at least one face it
-had then was not deleted since. Deleting and making again one face of an entity
-that stayed does not close its past. Ordinary reads are not changed.
+requires a live row of the same id and type that is older than the instant
+(`created_at`). A branch on properties uses the same test on its own row. The
+first version of the fix searched the history for a delete. That failed open
+when the delete had no version, and after a rename that only changed the case
+of the id. The age of the live row needs neither. SQLite gains the column;
+postgres had it. Ordinary reads are not changed.
 
 **Threat:** a reader of the new entity sees content or existence of the old one.
-The check fails closed. It relies on the delete version, as history does.
+The check fails closed: an unknown age, or an entity whose rows were all made
+again, hides the past from a reader who depends on a relation.
 
-**Related areas:** branch properties have the check since TKT-FUW942A. The gate on
-the endpoint of a `related(...)` traversal had the same fault and is fixed here.
-A rename never frees an id. Soft delete keeps the id.
+**Related areas:** branch properties use the same test now. The gate on the
+endpoint of a `related(...)` traversal had the same fault and is fixed here.
+Rename and soft delete keep the age of a row.

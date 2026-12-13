@@ -3,7 +3,8 @@ id: IMPL-S81LKBZ
 type: implementation-checklist
 title: 'Implementation: A read in the past judges a relation branch by a reused entity id'
 started: "2026-12-13"
-status: in-progress
+completed: "2026-12-13"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -30,11 +31,12 @@ status: in-progress
 - [x] Each acceptance criterion verified with test scenario from planning
 - [x] Edge cases manually verified
 
-**Verification Evidence:**
-`ACLGateTellsAReusedIDApart` runs a relation gate, a branch, an absent-relation
-gate and a gate on a traversal endpoint against an id that was deleted and used
-again, an entity that stayed, and an entity that lost and regained one face. It
-compares each store with the reference evaluator. All four fail without the fix.
+**Verification Evidence:** `ACLGateTellsAReusedIDApart` asks the list, the
+single read and the reference evaluator. It covers incoming and outgoing
+relations, branches, an absent relation, the endpoint of a traversal and a
+property name that SQLite cannot render. The ids are: deleted and used again,
+the same without a delete version, the same after a case-only rename, kept, and
+kept with one face made again.
 
 ## Quality
 
