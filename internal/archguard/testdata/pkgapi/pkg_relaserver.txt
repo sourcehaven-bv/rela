@@ -241,7 +241,7 @@ type github.com/Sourcehaven-BV/rela/internal/metamodel.ConversionDef struct{From
 type github.com/Sourcehaven-BV/rela/internal/metamodel.CopyDef struct{From string "yaml:\"from\""; To string "yaml:\"to\""; Fields map[string]string "yaml:\"fields,omitempty\""; AllFields bool "yaml:\"-\""; Keep []string "yaml:\"keep,omitempty\""; Set map[string]string "yaml:\"set,omitempty\""; Relations map[string]string "yaml:\"relations,omitempty\""; Label string "yaml:\"label,omitempty\""; Guard github.com/Sourcehaven-BV/rela/internal/metamodel.CopyGuard "yaml:\"guard,omitempty\""; OnSuccess github.com/Sourcehaven-BV/rela/internal/metamodel.CopyOnSuccess "yaml:\"on_success,omitempty\""}
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.CopyDef).IsSameEntity() bool
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.CopyDef).UnmarshalYAML(unmarshal func(any) error) error
-type github.com/Sourcehaven-BV/rela/internal/metamodel.CopyGuard struct{Permission string "yaml:\"permission,omitempty\""; When string "yaml:\"when,omitempty\""}
+type github.com/Sourcehaven-BV/rela/internal/metamodel.CopyGuard struct{Permission string "yaml:\"permission,omitempty\""; When string "yaml:\"when,omitempty\""; Validations []string "yaml:\"validations,omitempty\""}
 type github.com/Sourcehaven-BV/rela/internal/metamodel.CopyLanding struct{Mode string "yaml:\"-\""; World string "yaml:\"world,omitempty\""; Face string "yaml:\"face,omitempty\""}
 	func (github.com/Sourcehaven-BV/rela/internal/metamodel.CopyLanding).IsZero() bool
 	func (*github.com/Sourcehaven-BV/rela/internal/metamodel.CopyLanding).UnmarshalYAML(node *gopkg.in/yaml.v3.Node) error

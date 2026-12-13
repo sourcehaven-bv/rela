@@ -1665,6 +1665,7 @@ func (svc affordanceService) computeCopyOffers(
 			Allowed:    o.Allowed,
 			Reason:     o.Reason,
 			OnSuccess:  copyOnSuccessWire(o.OnSuccess),
+			Checks:     o.Checks,
 		})
 	}
 	return out

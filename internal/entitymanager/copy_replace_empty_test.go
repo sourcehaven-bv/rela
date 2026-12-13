@@ -88,7 +88,7 @@ func TestCopyReplace_EmptySourceEmptiesTarget(t *testing.T) {
 				link("review", to)
 			}
 
-			copies, err := entitymanager.NewCopyAffordances(mgr, createGate{allow: !tc.denyCreate})
+			copies, err := entitymanager.NewCopyAffordances(mgr, createGate{allow: !tc.denyCreate}, stubChecker{})
 			if err != nil {
 				t.Fatalf("NewCopyAffordances: %v", err)
 			}

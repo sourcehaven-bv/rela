@@ -53,6 +53,10 @@ type CopyOffer struct {
 	// text and landing), passed through as declared. Display and navigation
 	// only; the kernel never consults it.
 	OnSuccess metamodel.CopyOnSuccess
+	// Checks reports that the definition names `guard.validations`. Allowed
+	// does not cover them: they run only when the copy is invoked, so a UI
+	// should expect a refusal that lists their messages.
+	Checks bool
 }
 
 // CopiesForSource lists the copy definitions whose `from:` addresses the face
@@ -136,6 +140,7 @@ func CopiesForSource(
 			Label:      copyOfferLabel(name, def),
 			TargetFace: def.To,
 			OnSuccess:  def.OnSuccess,
+			Checks:     len(def.Guard.Validations) > 0,
 		}
 		offer.Allowed, offer.Reason = copyInvocable(ctx, m, name, def, sourceID)
 		out = append(out, offer)
@@ -216,18 +221,22 @@ func copyDenialReason(err error) string {
 // [CopyEdgeGate], handed to that path; build it with [NewCopyAffordances],
 // which refuses to leave the gate out.
 type CopyAffordances struct {
-	m     *Manager
-	edges CopyEdgeGate
+	m      *Manager
+	edges  CopyEdgeGate
+	checks CopyChecker
 }
 
-// NewCopyAffordances adapts m, gating copied edges through edges.
-// Nil: rejected for both — a missing edge gate would copy edges to peers the
-// caller cannot read.
-func NewCopyAffordances(m *Manager, edges CopyEdgeGate) (CopyAffordances, error) {
-	if m == nil || edges == nil {
-		return CopyAffordances{}, errors.New("entitymanager: NewCopyAffordances: manager and edge gate must be non-nil")
+// NewCopyAffordances adapts m, gating copied edges through edges and running
+// `guard.validations` through checks.
+// Nil: rejected for all three — a missing edge gate would copy edges to peers
+// the caller cannot read, and a missing checker would refuse every copy that
+// names rules.
+func NewCopyAffordances(m *Manager, edges CopyEdgeGate, checks CopyChecker) (CopyAffordances, error) {
+	if m == nil || edges == nil || checks == nil {
+		return CopyAffordances{}, errors.New(
+			"entitymanager: NewCopyAffordances: manager, edge gate and checker must be non-nil")
 	}
-	return CopyAffordances{m: m, edges: edges}, nil
+	return CopyAffordances{m: m, edges: edges, checks: checks}, nil
 }
 
 // CopiesForSource forwards to [CopiesForSource].
@@ -240,5 +249,5 @@ func (c CopyAffordances) CopiesForSource(
 // CopyState runs the copy engine [Manager.CopyState] runs, which authorizes
 // internally, with this adapter's [CopyEdgeGate] deciding which edges travel.
 func (c CopyAffordances) CopyState(ctx context.Context, req CopyRequest) (*CopyResult, error) {
-	return (&copyEngine{m: c.m, edges: c.edges}).copyState(ctx, req)
+	return (&copyEngine{m: c.m, edges: c.edges, checks: c.checks}).copyState(ctx, req)
 }

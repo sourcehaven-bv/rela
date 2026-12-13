@@ -378,3 +378,48 @@ func TestValidateCopies_Landing(t *testing.T) {
 		})
 	}
 }
+
+func TestValidateCopies_GuardValidations(t *testing.T) {
+	t.Parallel()
+	rules := []ValidationRule{
+		{Name: "page-ready", EntityType: "page", Then: []string{"status=ready"}},
+		{Name: "draft-ready", EntityType: "page", Faces: []string{"draft"}, Then: []string{"status=ready"}},
+		{Name: "published-only", EntityType: "page", Faces: []string{"published"}, Then: []string{"status=ready"}},
+		{Name: "ticket-rule", EntityType: "ticket", Then: []string{"title!="}},
+		{Name: "any-type", Then: []string{"title!="}},
+	}
+	for _, tc := range []struct {
+		name    string
+		rules   []string
+		wantErr string
+	}{
+		{"none", nil, ""},
+		{"a rule on the source type", []string{"page-ready"}, ""},
+		{"a rule scoped to the source face", []string{"draft-ready"}, ""},
+		{"a rule on every type", []string{"any-type"}, ""},
+		{"several rules", []string{"page-ready", "draft-ready"}, ""},
+		{"an undeclared rule", []string{"nope"}, `names "nope", which is not a declared validation rule`},
+		{"a rule on another type", []string{"ticket-rule"}, `names "ticket-rule", which does not apply to type "page"`},
+		{"a rule on another face", []string{"published-only"}, `does not check the face "draft"`},
+		{"a rule named twice", []string{"page-ready", "page-ready"}, `names "page-ready" twice`},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			m := copyFixture(map[string]CopyDef{"publish": {
+				From: "page@draft", To: "page@published", AllFields: true,
+				Guard: CopyGuard{Permission: "publish", Validations: tc.rules},
+			}})
+			m.Validations = rules
+			joined := strings.Join(validateCopies(m), "\n")
+			if tc.wantErr == "" {
+				if joined != "" {
+					t.Fatalf("unexpected errors: %s", joined)
+				}
+				return
+			}
+			if !strings.Contains(joined, tc.wantErr) {
+				t.Fatalf("want an error containing %q, got %q", tc.wantErr, joined)
+			}
+		})
+	}
+}
