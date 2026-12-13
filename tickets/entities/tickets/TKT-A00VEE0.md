@@ -28,3 +28,9 @@ Errors are reported per op. TKT-DIQO7D9 delivers the op type and Plan.
 10. Provenance: a `store.Origin` kind with changeset and proposer, also kept when a trigger writes the row; `ProposedBy` with identity, user and tool on `audit.Record`, also in automation jobs. Rejects are audited without content.
 
 See DEC-IVGE7QW.
+
+## Requirements from the code review of TKT-DIQO7D9
+
+Plan leaves these to the apply: `enforce: write` rules, refusals by before-save
+hooks, strict validation, and channel delete guards. An op on an entity that a
+selected delete takes along fails.

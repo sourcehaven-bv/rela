@@ -61,7 +61,8 @@ type createCoreOpts struct {
 var errCreateUnaudited = errors.New("entitymanager: createCore: no audit record func")
 
 // resolveCandidateID returns the ID to use for the candidate entity
-// being built by [buildCandidateEntity]. Three branches:
+// being built by [buildCandidateEntity]. Four branches:
+//   - allocated → used as it is.
 //   - User-supplied ID → validated (manual-ID types only).
 //   - Empty ID + SkipIDGeneration → synthesized placeholder
 //     (dry-run / validation path; no store scan).

@@ -14,7 +14,8 @@ import (
 
 // Changesets hold writes that an automated writer proposes and a person
 // decides on (DEC-IVGE7QW). This package plans one op of a changeset: it runs
-// the checks an ordinary write by the same principal runs, and writes nothing.
+// the checks of an ordinary write by the same principal, except those only the
+// apply makes, and writes nothing.
 // The changeset store and the review are elsewhere.
 
 // ChangeKind names the write a [ChangeOp] stands for.
@@ -42,8 +43,8 @@ type ChangeOp struct {
 	// with generated ids has no id yet. An implicit face deletes the whole
 	// entity.
 	Ref entity.Ref
-	// Generated reports that Plan chose the id of a create. Plan sets it; a
-	// value the caller gives is ignored. Only a generated id is reserved: a
+	// Generated reports that Plan chose the id of a create. Plan sets it
+	// on a create, whatever the caller gives, and reads it nowhere else. Only a generated id is reserved: a
 	// proposer must not be able to move the numbering of live creates.
 	Generated bool
 	// Prefix and Variant are the id prefix and the template of a create.

@@ -45,3 +45,4 @@ lists every write binding next to every write tool and route
   store. If a live create took it, withdraw the op and plan again.
 - Copy `ChangeOp.Generated` to `proposals.Op.Generated`. Only such ids are
   reserved.
+- Check the size limits of the changeset store on an op before `Plan` runs.

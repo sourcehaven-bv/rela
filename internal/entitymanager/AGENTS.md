@@ -174,14 +174,15 @@ wiring boundary is explicit.
 `Changesets.Plan` (`changeset_plan.go`) checks a proposed write as its proposer
 and writes nothing. It runs on a copy of the manager whose store refuses
 writes, and it asks `acl.DecideProposal` instead of `AuthorizeWrite`. Only that
-copy may ask it (`TestProposalDecisionCallers`).
+copy may ask it; `TestProposalDecisionCallers` pins the files that do.
 
 - The caller records a refusal as `denied-write` and limits the rate of calls.
   `Plan` does neither.
 - A new check in an ordinary write belongs in `Plan` too, unless it is in the
   next list.
 - Only the apply checks these, because they depend on several ops, or on what
-  an automation does: relation rules, bounds, scopes and ownership;
+  a hook or an automation does: refusals by before-save hooks; the soft
+  findings that strict validation refuses, which Plan returns as warnings; relation rules, bounds, scopes and ownership;
   `enforce: write` rules; channel delete guards; a delete that takes along an
   entity a later op names. A condition that reads stored relations does not
   see the earlier ops, and neither does the check on stored unique values.

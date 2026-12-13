@@ -18,7 +18,7 @@ rules. No automation, audit record or store write. Plan returns the op to store,
 with its allocated id, the base values and the warnings.
 
 - Ops may reference ids created earlier in the same changeset.
-- An id allocated for a proposal is skipped by live creates, so an accepted create keeps it.
-- A refused op gets the error an ordinary write by the same principal gets.
+- A sequential id allocated for a proposal is skipped by live creates.
+- A refused op gets the error an ordinary write by the same principal gets. A conflict with an earlier op has its own error.
 
 TKT-A00VEE0 applies the accepted ops. See DEC-IVGE7QW.

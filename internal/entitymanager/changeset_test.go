@@ -2,15 +2,18 @@ package entitymanager_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
 	"github.com/Sourcehaven-BV/rela/internal/aclstore"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -18,6 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
@@ -40,6 +44,7 @@ entities:
       code: {type: string, unique: true}
       secret: {type: integer}
       lane: {type: string}
+      guarded: {type: string}
       phase: {type: phase}
       steps:
         type: rows
@@ -152,6 +157,7 @@ type changesetFixture struct {
 	fields   *recordingGate
 	edges    *askedEdgeGate
 	reserved reservedIDs
+	policy   *acl.Declarative
 	// ctx carries the bound identity of the user and the write mode.
 	ctx context.Context //nolint:containedctx // the fixture is one request
 }
@@ -160,22 +166,36 @@ type changesetFixture struct {
 // may not read, and the page P-1 with both faces.
 func newChangesetFixture(t *testing.T, user string, mode writemode.Mode) changesetFixture {
 	t.Helper()
+	f := newChangesetFixtureWith(t, changesetPolicy, nil)
+	ctx := principal.With(context.Background(), principal.Principal{User: user, Tool: principal.ToolMCP})
+	f.ctx = entitymanager.BindAs(writemode.With(ctx, mode), t, f.mgr)
+	return f
+}
+
+// newChangesetFixtureWith is newChangesetFixture with another policy, and
+// without an identity on its ctx. A non-nil a replaces the policy.
+func newChangesetFixtureWith(t *testing.T, policyYAML string, a acl.ACL) changesetFixture {
+	t.Helper()
 	mem := memstore.New()
 	meta, err := metamodel.Parse([]byte(changesetMetaYAML))
 	require.NoError(t, err)
-	policy, err := acl.LoadPolicyBytes([]byte(changesetPolicy))
+	policy, err := acl.LoadPolicyBytes([]byte(policyYAML))
 	require.NoError(t, err)
-	d, err := acl.NewDeclarative(policy, aclstore.MustNewGraph(mem), mem)
+	d, err := acl.NewDeclarative(policy, aclstore.MustNewGraph(mem), mem,
+		acl.WithPrincipalLookup(aclstore.MustNewPrincipalLookup(mem)))
 	require.NoError(t, err)
+	if a == nil {
+		a = d
+	}
 	f := changesetFixture{
 		st: &countingStore{Store: mem}, aud: audit.NewMemory(),
 		fields: &recordingGate{denied: map[string]bool{}}, edges: &askedEdgeGate{denied: map[string]bool{}},
-		reserved: reservedIDs{},
+		reserved: reservedIDs{}, policy: d,
 	}
 	machines, err := transitions.CompileTransitions(meta)
 	require.NoError(t, err)
 	f.mgr, err = entitymanager.New(entitymanager.Deps{
-		Store: f.st, Meta: meta, Templater: laneTemplater{}, Audit: f.aud, ACL: d,
+		Store: f.st, Meta: meta, Templater: laneTemplater{}, Audit: f.aud, ACL: a,
 		Transitions: machines, FieldGate: f.fields,
 		AnchorGuard: entitymanager.NopAnchorGuard{}, ReservedIDs: f.reserved,
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, mem),
@@ -198,8 +218,7 @@ func newChangesetFixture(t *testing.T, user string, mode writemode.Mode) changes
 	}
 	_, err = mem.CreateRelation(context.Background(), edge("T-1", "depends-on", "T-2"), nil)
 	require.NoError(t, err)
-	ctx := principal.With(context.Background(), principal.Principal{User: user, Tool: principal.ToolMCP})
-	f.ctx = entitymanager.BindAs(writemode.With(ctx, mode), t, f.mgr)
+	f.ctx = context.Background()
 	return f
 }
 
@@ -307,6 +326,7 @@ func TestPlan_RefusesAsTheWriteDoes(t *testing.T) {
 		var e *entitymanager.ValidationError
 		return errors.As(err, &e)
 	}
+	gated := func(err error) bool { return strings.Contains(err.Error(), "guarded") }
 	tests := []struct {
 		name, user string
 		op         entitymanager.ChangeOp
@@ -326,6 +346,16 @@ func TestPlan_RefusesAsTheWriteDoes(t *testing.T) {
 		{"relate to a hidden row", "alice", relateOp("T-1", "stored-in", "V-1"), is(entitymanager.ErrEntityNotFound)},
 		{"relate twice", "alice", relateOp("T-1", "depends-on", "T-2"), is(entitymanager.ErrRelationAlreadyExists)},
 		{"a taken unique value", "alice", patchOp("T-1", map[string]any{"code": "B"}), invalid},
+		{"a transition that skips a step", "alice", patchOp("T-1", map[string]any{"phase": "live"}),
+			is(transitions.ErrIllegalTransition)},
+		{"an entry past the initial value", "alice", entitymanager.ChangeOp{
+			Kind: entitymanager.ChangeCreate, Type: "ticket", Values: map[string]any{"title": "x", "phase": "live"},
+		}, is(transitions.ErrIllegalEntry)},
+		{"a relation between the wrong types", "carol", relateOp("V-1", "depends-on", "T-1"), forbidden},
+		{"a field the gate refuses", "alice", patchOp("T-1", map[string]any{"guarded": "x"}), gated},
+		{"a field the gate refuses on create", "alice", entitymanager.ChangeOp{
+			Kind: entitymanager.ChangeCreate, Type: "ticket", Values: map[string]any{"title": "x", "guarded": "x"},
+		}, gated},
 		{"a custom id", "alice", entitymanager.ChangeOp{
 			Kind: entitymanager.ChangeCreate, Type: "ticket", Ref: row("T-77"), Values: map[string]any{"title": "x"},
 		}, func(err error) bool {
@@ -336,6 +366,7 @@ func TestPlan_RefusesAsTheWriteDoes(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			f := newChangesetFixture(t, tc.user, writemode.Live)
+			f.fields.denied["guarded"] = true
 			_, planErr := f.planAll(tc.op)
 			require.Error(t, planErr)
 			assert.Truef(t, tc.want(planErr), "plan: %T %v", planErr, planErr)
@@ -551,6 +582,77 @@ func TestPlan_UniqueAcrossOps(t *testing.T) {
 	_, err = f.planAll(withCode("Z"), patchOp("T-1", map[string]any{"code": "Z"}))
 	requireRefused(t, err, "a create and a patch")
 	f.mustPlan(t, withCode("Z"), patchOp("T-1", map[string]any{"code": "Z2"}), patchOp("T-1", map[string]any{"title": "x"}))
+}
+
+// TestPlan_ClientRights plans with rights that come from the client, the
+// deployment or the identity, not from a role.
+func TestPlan_ClientRights(t *testing.T) {
+	t.Parallel()
+	patch, del := patchOp("T-1", map[string]any{"title": "x"}), deleteOp(row("T-1"))
+
+	t.Run("ceiling", func(t *testing.T) {
+		t.Parallel()
+		f := newChangesetFixtureWith(t, changesetPolicy+`
+client_baselines:
+  agents: {applies_to: [agent], writes: propose, deny_delete: [ticket]}
+`, nil)
+		p := principal.VerifiedFrom("alice", principal.ToolMCP, principal.Claims{PrincipalType: "agent"})
+		f.ctx = entitymanager.BindAs(principal.With(f.ctx, p), t, f.mgr)
+		f.mustPlan(t, patch)
+		requireForbidden(t, f.write(patch))
+		_, err := f.planAll(del)
+		requireForbidden(t, err)
+	})
+	t.Run("read only", func(t *testing.T) {
+		t.Parallel()
+		f := newChangesetFixtureWith(t, changesetPolicy, acl.ReadOnlyACL{})
+		_, err := f.planAll(patch)
+		requireForbidden(t, err)
+	})
+	t.Run("unmatched principal", func(t *testing.T) {
+		t.Parallel()
+		f := newChangesetFixtureWith(t,
+			"unmatched_principal: reject\nuser_entity_type: vault\nprincipal_property: title\n"+changesetPolicy, nil)
+		p := principal.VerifiedFrom("alice", principal.ToolMCP, principal.Claims{})
+		ctx := principal.With(f.ctx, p)
+		f.ctx = acltest.Bind(ctx, t, f.policy)
+		f.mustPlan(t, patch)
+		f.ctx = acltest.BindVerified(ctx, t, f.policy)
+		_, err := f.planAll(patch)
+		requireForbidden(t, err)
+	})
+}
+
+// TestPlan_LargestChangeset plans the last op of a full changeset, with the
+// most values the changeset store takes per op.
+func TestPlan_LargestChangeset(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	names := make([]string, 0, proposals.MaxValues)
+	for i := range proposals.MaxValues {
+		names = append(names, fmt.Sprintf("extra-%d", i))
+	}
+	earlier := make([]entitymanager.ChangeOp, 0, proposals.MaxOps-1)
+	for i := range proposals.MaxOps - 1 {
+		earlier = append(earlier, entitymanager.ChangeOp{
+			Seq: i + 1, Kind: entitymanager.ChangePatch, Type: "ticket", Ref: row("T-1"), Unset: names,
+		})
+	}
+	start := time.Now()
+	_, err := f.plan.Plan(f.ctx, earlier, patchOp("T-1", map[string]any{"title": "x"}))
+	require.NoError(t, err)
+	assert.Less(t, time.Since(start), 10*time.Second, "the cost must not grow with the square of the input")
+}
+
+// TestPlannedOp_JSONHidesBaseVersion: the version is a hash of hidden values
+// too, so a handler that encodes the op must not send it.
+func TestPlannedOp_JSONHidesBaseVersion(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	got := f.mustPlan(t, deleteOp(row("T-1")))
+	raw, err := json.Marshal(got)
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), got.BaseVersion)
 }
 
 func TestPlan_Transitions(t *testing.T) {

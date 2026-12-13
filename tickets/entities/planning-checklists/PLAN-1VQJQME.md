@@ -23,12 +23,12 @@ In: `Changesets.Plan`, the op type, id reservation in the changeset store and in
 
 **Acceptance Criteria:**
 
-1. Plan writes no row, audit record or job for any kind of op. Test: a store and a sink that fail on a write.
-2. Plan answers as an ordinary write by the same principal would: same error type for grants, ceiling, gates, structure and transitions. Test: a table of invalid ops through both paths.
+1. Plan writes no row and no audit record for any kind of op. Test: a store that counts writes and a recording sink.
+2. Plan answers as an ordinary write by the same principal would: same error type for grants, field gates and transitions. Conflicts with an earlier op have their own error. Test: a table of invalid ops through both paths; the client ceiling and the relation gate on Plan alone.
 3. Plan works for a client in proposal mode, while every live write stays refused.
-4. A hidden row reads as missing. A hidden property gives no base value and no warning.
+4. A hidden row reads as missing, except for a create with a taken id, as in an ordinary create. A hidden property gives no base value and no warning.
 5. Ops can build on earlier ops of the changeset: relate to a planned create, patch a planned create, patch a row twice.
-6. An id allocated for a proposal is not given out again, by Plan or by a live create.
+6. A sequential id allocated for a proposal is not generated again, by Plan or by a live create.
 
 ## Research
 
@@ -122,12 +122,12 @@ nil included.
 
 The order of the read gate, the ACL and the field gate is the order of the
 ordinary write, because the code is shared. A refusal has the same error type. A
-hidden row reads as missing.
+hidden row reads as missing, except for a create with a taken id.
 
 Refused at plan, with a message that says what to do: an op on a row that an
 earlier op deletes; a delete of a planned create; a second op on one relation.
 
-Warnings whose path names a property the caller may not see are dropped.
+A patch returns only warnings on the properties it names.
 
 #### Ids
 
@@ -143,8 +143,8 @@ proposal is rejected.
 - A random short id needs no reservation; `Append` catches the rare clash.
 - `NewChangesets` refuses a manager without `ReservedIDs`.
 
-One proposer holds at most 100 changesets of 200 ops, so it can move the numbers
-by 20,000 at most. No one's creates fail.
+One proposer holds at most 100 changesets of 200 ops, so it moves the numbers by
+about 20,000 per round of changesets. The total over time is not bounded.
 
 **Files to modify:**
 
@@ -171,11 +171,11 @@ store and were planned by this code.
 | Threat | Mitigation |
 | --- | --- |
 | Plan reveals a hidden row or value | Shared gates in the order of a live write; base only for properties the field gate passed |
-| A version token lets someone test guesses | Only for deletes, server-only; tests pin that no error holds it |
-| Warnings name hidden properties | Dropped by field verdicts |
+| A version token lets someone test guesses | Only for deletes, server-only; a test pins that JSON leaves it out |
+| Warnings name hidden properties | A patch warns only about the properties it names; a create has no stored row |
 | Quiet probing, because a plan leaves no row | Same answers as a live write by the same client; the proposing writer audits refusals and limits the rate |
 | A plan becomes a write | Planning handle: store wrapper, Nop audit, no hooks or automation |
-| The planning decision is used for a live write | It exists only on the unexported handle, whose store cannot write |
+| The planning decision is used for a live write | Only the planning handle asks it, and its store cannot write; a test pins the calling files |
 | Reserved numbers show that others propose | A gap shows a count, not content. Accepted |
 | Filling the number space | Caps of the changeset store; allocation never fails on reserved ids |
 
@@ -188,7 +188,7 @@ store and were planned by this code.
 
 **Test Scenarios:**
 
-- Every kind, against a store and sink that fail on a write; in live and proposal mode.
+- Every kind, against a store that counts writes and a recording sink; in live and proposal mode.
 - Denied by grant, ceiling, field gate, edge gate, read-only and unmatched principal.
 - A table of invalid ops gives the same error type from Plan and the ordinary method.
 - Hidden row equals missing row; hidden property gives no base and no warning.
@@ -199,7 +199,7 @@ store and were planned by this code.
 **Edge Cases:**
 
 An id in fused form with a face; a type with one face; a property that is unset
-in the base; a locked row; a rows property; an automatic id type with an
+in the base; a rows property; an automatic id type with an
 explicit id; no reserved ids at all.
 
 **Negative Tests:**

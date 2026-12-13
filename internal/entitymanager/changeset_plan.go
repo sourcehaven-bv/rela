@@ -36,7 +36,8 @@ type opPlan struct {
 
 // Plan checks op as a write by the principal on ctx and returns it ready to
 // store. earlier are the open ops of the same changeset in order, as Plan
-// returned them. A refusal has the error type the ordinary write gives.
+// returned them. A refusal has the error type the ordinary write
+// gives, or [PlanRefusedError] for a conflict with an earlier op.
 //
 // Plan writes nothing and runs no hook or automation. It records no audit row
 // either: the caller records a refusal as a denied write and limits how often
@@ -268,8 +269,8 @@ func plannedPatch(op ChangeOp, before, after *entity.Entity, warnings []entity.W
 	return out
 }
 
-// judgeUpdate runs the checks of an update that takes stored to updated, up to
-// the point where hooks and automations would run. It returns the soft
+// judgeUpdate runs the checks of an update that takes stored to updated,
+// without hooks, automations and what only the apply checks. It returns the soft
 // findings on the properties in names. Findings on other properties are left
 // out: the proposer may not be able to see those.
 func (p *opPlan) judgeUpdate(
@@ -507,8 +508,9 @@ func errDeletedEarlier(id string) error {
 	return refusePlan("an earlier change in this proposal deletes %s; withdraw that first", id)
 }
 
-// relationSource looks up the source of a relation: a stored entity the
-// caller can see, or else the one the earlier creates in created make.
+// relationSource looks up the source of a relation: the face that
+// an earlier op creates when key names it, else a stored entity the caller can
+// see, else the one the earlier creates in created make.
 func (p *opPlan) relationSource(
 	ctx context.Context, key entity.RelationKey,
 ) (source entityFamily, created []ChangeOp, err error) {
