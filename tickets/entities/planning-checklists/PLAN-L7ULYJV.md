@@ -94,6 +94,12 @@ edges when the access check faults, so `max: 0` can pass (pre-existing). The
 count moves to `ListRelationsStrict`, which returns the fault, as `analyze
 cardinality` does.
 
+Disclosure threat, found in code review (RR-85CONB1): a gated read fails only
+where a hidden row may exist. A failure reported per entity would show an HTTP
+or MCP reader which entity has an edge to a hidden row. Mitigation: one fixed
+message per rule, the rule's other findings dropped, and the cause only in the
+server log. What remains visible is that some read of that relation type failed.
+
 ## Test Plan
 
 - [x] Test scenarios documented for each acceptance criterion
