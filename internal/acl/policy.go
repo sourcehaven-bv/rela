@@ -722,7 +722,8 @@ func rejectUnknownGrantKeys(node *yaml.Node, block string, want ...string) error
 }
 
 // rejectUnknownKeys fails when the mapping node of block has a key outside
-// want, naming the key and its line.
+// want, naming the key and its line. The keys a YAML merge (`<<:`) brings in
+// are checked the same way.
 //
 // Nil: node is never nil, as for rejectUnknownGrantKeys.
 func rejectUnknownKeys(node *yaml.Node, block string, want ...string) error {
@@ -731,6 +732,12 @@ func rejectUnknownKeys(node *yaml.Node, block string, want ...string) error {
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := node.Content[i].Value
+		if node.Content[i].Tag == "!!merge" {
+			if err := rejectUnknownMergedKeys(node.Content[i+1], block, want...); err != nil {
+				return err
+			}
+			continue
+		}
 		if !slices.Contains(want, key) {
 			// Report the source line, not an index: the caller decodes each
 			// grant on its own, so any counter here would number the KEYS of
@@ -741,6 +748,24 @@ func rejectUnknownKeys(node *yaml.Node, block string, want ...string) error {
 		}
 	}
 	return nil
+}
+
+// rejectUnknownMergedKeys is [rejectUnknownKeys] for the value of a merge key:
+// a mapping, an alias of one, or a list of these.
+func rejectUnknownMergedKeys(node *yaml.Node, block string, want ...string) error {
+	switch node.Kind {
+	case yaml.AliasNode:
+		return rejectUnknownMergedKeys(node.Alias, block, want...)
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			if err := rejectUnknownMergedKeys(item, block, want...); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return rejectUnknownKeys(node, block, want...)
+	}
 }
 
 // RelationWriteGrant declares, for ONE relation type, the ACL permission that

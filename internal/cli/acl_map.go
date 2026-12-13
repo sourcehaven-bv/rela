@@ -407,6 +407,9 @@ func writeWebhookCheckText(c *aclmap.WebhookCheck) {
 		out.WriteMessage("      %s %s: %s", n.Verb, target, state)
 		creates = creates || n.Verb == string(acl.VerbCreate)
 	}
+	if c.Proposes {
+		out.WriteMessage("      the hook's baseline says writes: propose, so every delivery is refused")
+	}
 	if len(c.HiddenMatchFields) == 0 {
 		return
 	}

@@ -26,6 +26,7 @@ type (
 	unwiredAttach   struct{ AttachFiler }
 	unwiredDetach   struct{ FileDetacher }
 	unwiredRecords  struct{ RecordAppender }
+	unwiredReads    struct{ RecordReader }
 	unwiredPiles    struct{ PileReader }
 	unwiredPilePush struct{ PileWriter }
 	unwiredUpdater  struct{ ElevatedUpdater }
@@ -45,8 +46,9 @@ func fullWriter(ctx context.Context, t *testing.T, rec RefusalRecorder) *Runtime
 	deps.VersionTags, deps.OAuth, deps.Records = unwiredTags{}, unwiredOAuth{}, unwiredRecords{}
 	deps.AttachRender, deps.AttachFile, deps.DetachFile = unwiredRender{}, unwiredAttach{}, unwiredDetach{}
 	deps.ElevatedManager, deps.ElevatedUpdater = deps.EntityManager, unwiredUpdater{}
+	deps.RecordReads = unwiredReads{}
 	deps.RefusalRecorder = rec
-	r := NewWriter(deps, &bytes.Buffer{}, WithContext(ctx), WithCapabilities(Capabilities{
+	r := NewWriter(deps, &bytes.Buffer{}, WithContext(ctx), WithCache(NewCache()), WithCapabilities(Capabilities{
 		HTTP: true, AI: true, Mail: true, WriteFile: true, Tokens: []string{"t"},
 	}))
 	t.Cleanup(r.Close)
@@ -71,13 +73,17 @@ var refusedByManager = []string{
 	"rela.create_relation", "rela.delete_relation",
 }
 
-// allowedBindings change no rela data. The second group acts outside rela
-// with a capability the operator granted, which proposal mode does not take
-// away. The elevated handle of bypass_acl writes through the entity manager.
+// allowedBindings change no entity, relation or side store. The second group
+// acts outside the graph with a capability the operator granted, which
+// proposal mode does not take away; rela.oauth also refreshes or clears the
+// token rela holds, which a script that uses http needs. The cache of a
+// proposing script is its own.
 var allowedBindings = []string{
 	"crypto.base64_decode", "crypto.base64_encode", "crypto.hmac_sha256_base64", "crypto.sha256_hex",
 	"http.encode_query", "mail.render",
-	"rela.bypass_acl", "rela.date_add", "rela.date_next_weekday", "rela.date_weekday", "rela.days_since",
+	"rela.aggregate_records", "rela.bypass_acl", "rela.cache.get", "rela.cache.memoize", "rela.cache.set",
+	"rela.list_records",
+	"rela.date_add", "rela.date_next_weekday", "rela.date_weekday", "rela.days_since",
 	"rela.feed.parse", "rela.find_by_external_ref", "rela.find_path", "rela.get_entity",
 	"rela.get_entity_types", "rela.get_mentioned_by", "rela.get_relation_types", "rela.get_relations",
 	"rela.get_version", "rela.history", "rela.json.decode", "rela.json.encode", "rela.list_entities",
@@ -112,6 +118,47 @@ func registeredBindings(r *Runtime) []string {
 		}
 	})
 	return slices.Sorted(maps.Keys(found))
+}
+
+// elevatedWrites are the functions of the bypass_acl handle that write. All
+// of them go through the entity manager, which refuses.
+var elevatedWrites = []string{
+	"create_relation", "delete_entity", "delete_relation", "update_entity",
+}
+
+// elevatedReads are the functions of the bypass_acl handle that only read.
+var elevatedReads = []string{"get_entity", "get_relations", "list_entities"}
+
+// TestEveryElevatedBindingIsClassified is [TestEveryBindingIsClassified] for
+// the handle that exists only inside a bypass_acl call.
+func TestEveryElevatedBindingIsClassified(t *testing.T) {
+	r := fullWriter(context.Background(), t, nil)
+	var handle []string
+	r.L.SetGlobal("collect", r.L.NewFunction(func(ls *lua.LState) int {
+		found := map[string]bool{}
+		collectFunctions("", ls.CheckTable(1), found)
+		handle = slices.Sorted(maps.Keys(found))
+		return 0
+	}))
+	require.NoError(t, r.RunString(`rela.bypass_acl(function(admin) collect(admin) end)`))
+	assert.ElementsMatch(t, slices.Concat(elevatedWrites, elevatedReads), handle)
+}
+
+// TestWriteMode_CacheIsSeparate pins that a proposing run cannot place a value
+// that a live run of the same script reads.
+func TestWriteMode_CacheIsSeparate(t *testing.T) {
+	shared := NewCache()
+	run := func(ctx context.Context, src string) {
+		ws := newMockWorkspace(t) //nolint:contextcheck // the fixture seeds a memory store
+		r := NewWriter(ws.services(t.TempDir()), &bytes.Buffer{}, WithContext(ctx), WithCache(shared))
+		defer r.Close()
+		r.SetScriptPath("same.lua")
+		require.NoError(t, r.RunString(src))
+	}
+	propose := writemode.With(context.Background(), writemode.Propose)
+	run(propose, `rela.cache.set("k", "planted")`)
+	run(context.Background(), `assert(rela.cache.get("k") == nil, "a live run read a proposing run's value")`)
+	run(propose, `assert(rela.cache.get("k") == "planted")`)
 }
 
 func refusedByGuard() []string {

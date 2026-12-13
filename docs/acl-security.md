@@ -983,10 +983,12 @@ review. That step follows; until then proposal mode is a read-only mode.
   attachments, channels, piles, leases, records, flow steps, actions and
   version tags. Scripts that the client starts are in proposal mode too, and
   so are `rela.bypass_acl` and copies that a guard permission allows.
-- **It does not cover what leaves rela.** A script with the `http` or `mail`
-  capability still uses it. In proposal mode `http` refuses loopback and
-  private addresses, so a script cannot write through rela's own local port.
-  It can still reach rela's public address. Cap webhooks with a `webhook`
+- **It does not cover what leaves rela.** A script with the `http`, `mail` or
+  `tokens` capability still uses it. `rela.oauth` can refresh or clear the
+  stored token. In proposal mode `http` refuses loopback and private
+  addresses, so a script cannot write through rela's own local port. It also
+  ignores the `HTTP_PROXY` and `HTTPS_PROXY` variables. A script can still
+  reach rela's public address. Cap webhooks with a `webhook`
   baseline, because a webhook needs no token.
 - **It needs a verified principal type.** A baseline matches the type in a
   verified JWT. A server without the JWT gate has no such type, so its callers

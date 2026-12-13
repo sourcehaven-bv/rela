@@ -141,6 +141,7 @@ func (s *Scheduler) jobFor(task TaskConfig, runID string, now time.Time) (jobs.J
 				payloadTaskName:   task.Name,
 				payloadRunID:      runID,
 				payloadOccurrence: occurrence,
+				payloadWrites:     task.WriteMode().String(),
 			},
 			Retry:          jobs.RetryNever,
 			IdempotencyKey: runID,

@@ -451,7 +451,8 @@ func WithAIProvider(p ai.Provider) Option {
 // runtime only. Omitting it (or passing nil) uses the shared process-wide
 // client, which pools connections across short-lived runtimes and enforces
 // the [SetHTTPPolicy] policy. A client given here replaces that policy too;
-// build it with [NewHTTPClient] to keep one.
+// build it with [NewHTTPClient] to keep one. It also replaces the stricter
+// policy of proposal mode, so only tests and the memory backend use it.
 func WithHTTPClient(c *http.Client) Option {
 	return func(r *Runtime) {
 		r.egress.http = c

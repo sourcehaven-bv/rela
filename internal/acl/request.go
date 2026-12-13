@@ -295,9 +295,13 @@ func WriteModeOf(r *Request) writemode.Mode {
 
 // AuthorizeProposal decides req on r's grants and client ceiling without
 // looking at the write mode: what the principal may propose. For a live
-// client it is the answer of [Request.AuthorizeWrite]. Allow never permits a
-// live write.
+// client it is the answer of [Request.AuthorizeWrite], plus the refusal of an
+// unmatched principal that [Declarative.AuthorizeWrite] makes. Allow never
+// permits a live write.
 func AuthorizeProposal(ctx context.Context, r *Request, req WriteRequest) Decision {
+	if deny := unmatchedDenial(r); deny != nil {
+		return *deny
+	}
 	return r.authorizeWrite(ctx, req)
 }
 

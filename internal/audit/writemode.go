@@ -11,7 +11,8 @@ import (
 
 // WriteModeRefusal returns the denied-write record for an operation that an
 // edge refused because the caller is in proposal mode. operation names the
-// route, tool or script function; it never carries a value from the request.
+// tool, the script function, or the method and path of the request. A path can
+// hold an entity id and text the client chose, so it is data to a reader.
 // The entity manager records its own refusals with the same rule kind, so one
 // filter finds them all.
 func WriteModeRefusal(ctx context.Context, operation string) Record {

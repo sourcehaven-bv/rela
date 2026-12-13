@@ -27,10 +27,10 @@ func requireModeRefusal(t *testing.T, err error) {
 	assert.Equal(t, writemode.RuleKind, forbidden.Decision.RuleKind)
 }
 
-// TestWriteMode_EveryManagerWriteRefuses drives each writing method, plain
-// and elevated, in proposal mode. Nothing may change and each attempt leaves
+// TestWriteMode_ManagerWritesRefuse drives the writing entry points, plain and
+// elevated, in proposal mode. Nothing may change and each attempt leaves
 // one denied-write row.
-func TestWriteMode_EveryManagerWriteRefuses(t *testing.T) {
+func TestWriteMode_ManagerWritesRefuse(t *testing.T) {
 	key := entity.RelationKey{From: "DEC-001", Type: "addresses", To: "REQ-001"}
 	title := entity.Patch{Properties: map[string]any{"title": "changed"}}
 	writes := map[string]func(context.Context, *entitymanager.Manager) error{
@@ -64,6 +64,29 @@ func TestWriteMode_EveryManagerWriteRefuses(t *testing.T) {
 		"UpdateRelation": func(ctx context.Context, m *entitymanager.Manager) error {
 			_, err := m.UpdateRelation(ctx,
 				entity.RelationKey{From: "DEC-001", Type: "addresses", To: "REQ-002"}, entity.RelationOptions{})
+			return err
+		},
+		"RecreateEntity": func(ctx context.Context, m *entitymanager.Manager) error {
+			e := entity.New("REQ-900", "requirement")
+			e.SetString("title", "changed")
+			_, err := entitymanager.RecreateEntity(ctx, m, e)
+			return err
+		},
+		"CreateBatch": func(ctx context.Context, m *entitymanager.Manager) error {
+			e := entity.New("", "requirement")
+			e.SetString("title", "new")
+			_, err := entitymanager.CreateBatch(ctx, m,
+				entitymanager.Batch{Entities: []entitymanager.BatchEntity{{Entity: e}}})
+			return err
+		},
+		"CreateLinked": func(ctx context.Context, m *entitymanager.Manager) error {
+			e := entity.New("", "requirement")
+			e.SetString("title", "new")
+			_, err := entitymanager.CreateLinked(ctx, m, entitymanager.LinkedCreate{Entity: e})
+			return err
+		},
+		"ReplaceRelations": func(ctx context.Context, m *entitymanager.Manager) error {
+			_, err := m.ReplaceRelations(ctx, nil, []entity.RelationKey{{From: "DEC-001", Type: "addresses", To: "REQ-002"}})
 			return err
 		},
 		"CreateRelation": func(ctx context.Context, m *entitymanager.Manager) error {
@@ -105,6 +128,26 @@ func TestWriteMode_EveryManagerWriteRefuses(t *testing.T) {
 			require.NoError(t, err)
 		})
 	}
+}
+
+func TestWriteMode_RenameAndFaceDeleteRefuse(t *testing.T) {
+	ctx := context.Background()
+	mgr, st := newCopyAuthzManager(t, acl.NopACL{})
+	seedRaw(ctx, t, st, &entity.Entity{ID: "N-1", Type: "note", Properties: map[string]any{"title": "n"}})
+	for _, face := range []entity.Face{"draft", "published"} {
+		seedRaw(ctx, t, st, &entity.Entity{ID: "PAGE-1", Type: "page", Face: face,
+			Properties: map[string]any{"title": "p"}})
+	}
+
+	_, err := mgr.RenameEntity(proposingCtx(), "N-1", "N-2", entity.RenameOptions{})
+	requireModeRefusal(t, err)
+	_, err = mgr.DeleteEntityFace(proposingCtx(), "PAGE-1", "draft", false)
+	requireModeRefusal(t, err)
+
+	_, err = st.GetEntity(ctx, entity.New("N-1", "note").Ref())
+	require.NoError(t, err)
+	_, err = st.GetEntity(ctx, entity.Ref{ID: "PAGE-1", Face: "draft"})
+	require.NoError(t, err)
 }
 
 // TestWriteMode_GuardedCopyRefuses covers the copy whose guard permission

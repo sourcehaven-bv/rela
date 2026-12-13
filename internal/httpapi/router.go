@@ -704,11 +704,9 @@ func headlessRoot() http.Handler {
 
 // responseGates wraps h in the middleware that decides what a GET returns:
 // attachACLRequest outermost, then refuseLiveWrites, attachWorld and
-// attachAsOf, so at
-// request time the ACL request exists before the world check reads it, and
-// the read instant is bound last, after identity is resolved on today's
-// state. NewRouter and
-// liveReplayChain both call it, so a live-view replay passes the same gates
+// attachAsOf. At request time the ACL request exists before the world check
+// reads it, and the read instant is bound last, after identity is resolved on
+// today's state. NewRouter and liveReplayChain both call it, so a live-view replay passes the same gates
 // as the GET it stands for.
 func responseGates(h http.Handler, a *App) http.Handler {
 	h = attachRowRefEdgeGate(h, a)

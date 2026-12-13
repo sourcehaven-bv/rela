@@ -329,12 +329,12 @@ tasks:
 
 - `writes: propose` needs a `script:`. A template or capture task only writes,
   so the configuration is refused.
-- A `for_each` run gives each subject the mode its task has at that moment.
 - A queued run uses the stricter of two modes: the one it was queued with and
   the one the task has now. Switching a task to `propose` therefore also covers
-  runs that are already queued.
-- `http` and `mail` still act at once. `rela acl audit` lists the tasks for
-  which this applies.
+  runs that are already queued. The subjects of a `for_each` run follow the
+  same rule.
+- `http`, `mail` and `rela.oauth` still act at once. `rela acl audit` lists the
+  proposing tasks that may use `http` or `mail`.
 
 rela does not yet store the refused write as a proposal. See
 [Proposal mode](acl-security.md#proposal-mode-writes-propose).

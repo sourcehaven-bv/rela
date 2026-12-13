@@ -83,6 +83,8 @@ func TestRunTaskJob_WriteMode(t *testing.T) {
 	}
 }
 
+// TestForEach_ChildWriteMode switches the task to live after the run was
+// queued and again after its children were: both keep the queued mode.
 func TestForEach_ChildWriteMode(t *testing.T) {
 	t.Parallel()
 	ws := newForEachWorkspace(t, "P-1")
@@ -95,6 +97,8 @@ func TestForEach_ChildWriteMode(t *testing.T) {
 		return nil
 	}
 	s.tick(context.Background())
+	live := digestTask()
+	s.config.Store(&Config{Tasks: []TaskConfig{live}})
 	require.NoError(t, q.deliver(t, q.take()[0]))
 	for _, child := range q.take() {
 		require.NoError(t, q.deliver(t, child))

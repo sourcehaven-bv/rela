@@ -14,6 +14,7 @@ import (
 	glua "github.com/yuin/gopher-lua"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Constants bounding the cache's resource use. See ticket TKT-V8UQC.
@@ -297,6 +298,9 @@ func (r *Runtime) registerCacheBindings(rela *glua.LTable) {
 // any reliance on the user key not containing the separator. Raw
 // script paths are never stored in cache keys (they'd leak structure
 // on any memory dump).
+//
+// A script in proposal mode has a namespace of its own, so it cannot place a
+// value that a live run of the same script reads and writes to the graph.
 func (c *cacheBindings) requireCacheContext(ls *glua.LState, userKey string) string {
 	path := c.scriptPath()
 	if path == "" {
@@ -314,6 +318,9 @@ func (c *cacheBindings) requireCacheContext(ls *glua.LState, userKey string) str
 	if ctx := ls.Context(); ctx != nil {
 		if at, ok := store.ReadInstant(ctx); ok {
 			path += "\x00as_of=" + at.UTC().Format(time.RFC3339Nano)
+		}
+		if mode := writemode.From(ctx); mode != writemode.Live {
+			path += "\x00writes=" + mode.String()
 		}
 	}
 	return hashKey(path) + userKey

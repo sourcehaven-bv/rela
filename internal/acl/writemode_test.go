@@ -2,6 +2,7 @@ package acl_test
 
 import (
 	"context"
+	"fmt"
 	"reflect"
 	"strings"
 	"testing"
@@ -10,7 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
+	"github.com/Sourcehaven-BV/rela/internal/aclstore"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
@@ -103,6 +107,49 @@ func TestWriteMode_PolicyErrors(t *testing.T) {
 			require.ErrorContains(t, err, tc.want)
 		})
 	}
+}
+
+func TestClientBaseline_MergeKeys(t *testing.T) {
+	const base = "client_baselines:\n  base: &base {applies_to: [app], %s}\n  other: {%s, applies_to: [agent]}\n"
+	tests := []struct{ name, shared, merge, want string }{
+		{"alias", "writes: propose", "<<: *base", ""},
+		{"list", "writes: propose", "<<: [*base]", ""},
+		{"inline mapping with a misspelled key", "writes: propose", "<<: {write: propose}", `unknown key "write"`},
+		{"misspelled key in a list", "writes: propose", "<<: [*base, {write: propose}]", `unknown key "write"`},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			p, err := acl.LoadPolicyBytes(fmt.Appendf(nil, base, tc.shared, tc.merge))
+			if tc.want != "" {
+				require.ErrorContains(t, err, tc.want)
+				return
+			}
+			require.NoError(t, err)
+			assert.Equal(t, writemode.Propose, p.ClientBaselines["other"].WriteMode(), "the merged mode applies")
+			assert.Equal(t, []string{"agent"}, p.ClientBaselines["other"].AppliesTo)
+		})
+	}
+}
+
+// TestAuthorizeProposal_UnmatchedPrincipal pins that a principal whose writes
+// are rejected may not propose either.
+func TestAuthorizeProposal_UnmatchedPrincipal(t *testing.T) {
+	policy, err := acl.LoadPolicyBytes([]byte("unmatched_principal: reject\nuser_entity_type: person\nprincipal_property: login\n" + writeModePolicy))
+	require.NoError(t, err)
+	d, err := acl.NewDeclarative(policy, acl.NullGraph{}, acl.NullGraphQueryer{},
+		acl.WithPrincipalLookup(aclstore.MustNewPrincipalLookup(memstore.New())))
+	require.NoError(t, err)
+	ctx := principal.With(context.Background(), principal.VerifiedFrom("alice", principal.ToolDataEntry,
+		principal.Claims{PrincipalType: "agent"}))
+	create := acl.WriteRequest{Op: acl.OpCreate, Subject: acl.NewEntitySubject("ticket", "", "")}
+
+	matched := acl.FromContext(acltest.Bind(ctx, t, d))
+	assert.True(t, acl.AuthorizeProposal(ctx, matched, create).Allow)
+
+	unmatched := acl.FromContext(acltest.BindVerified(ctx, t, d))
+	denied := acl.AuthorizeProposal(ctx, unmatched, create)
+	assert.False(t, denied.Allow)
+	assert.Equal(t, "unmatched-principal", denied.RuleKind)
 }
 
 // TestRestrictionKeys_MatchTheStruct fails when an axis is added to
