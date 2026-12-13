@@ -16,3 +16,7 @@ as `scores: [5]`, is therefore compared as an empty list.
 
 Copy guards refuse such a clause when the schema loads (BUG-CU0JBX4). Ordinary
 validation rules still skip these entities without a message.
+
+The reverse also happens: a property declared as one `integer` but stored as a
+list, such as `count: [5000]`, does not match `count>1000` in the `where:` of a
+`relations:` constraint. Nothing reports the entity.

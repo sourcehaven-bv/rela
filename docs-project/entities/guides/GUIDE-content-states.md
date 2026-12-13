@@ -673,7 +673,8 @@ The rules work as follows:
   such as "5.000" for an integer.
 - A `when_condition` that compares an empty property by order, or passes one to
   a function, cannot be decided. If all the properties it reads are empty, the
-  rule does not apply. Otherwise the copy is refused. Write
+  rule does not apply. Otherwise, or when the condition also uses
+  `related(...)`, the copy is refused. Write
   `entity.amount ~= nil and entity.amount > 1000` to say that the rule is only
   about sources with an amount.
 - The rules read as the caller. They see only the entities, relations and

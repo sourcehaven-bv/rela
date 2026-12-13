@@ -9,9 +9,11 @@ why1: checkEntityAgainstRule returned an empty result for a selector error, the 
 why2: 'Validation was advisory when that code was written: a skipped rule cost a missing finding and nothing else.'
 why3: TKT-45B6U09 made a publication depend on the result and reused the engine. Its review covered script errors, load errors and unread rows, not errors inside a selector.
 why4: The engine had no separate outcome for "unknown whether the rule applies", so the gap was not visible in its result type.
+why5: A change that makes an existing check decide a write does not list the ways the check can end without a verdict, so each one stays open until a review finds it.
 prevention: A selector error is now a reported failure. AM-validation-selector-error-reported pins it in the engine and through a guarded copy.
 started: "2026-12-13"
-status: review
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description

@@ -3911,9 +3911,10 @@ violation when the count falls outside `[min, max]`. It runs only for entities
 that match `when`.
 
 Counting is per **edge**, not per distinct far entity: two edges to the same
-entity count two. An edge whose far entity cannot be checked, such as a missing
-entity or a value a `where` condition cannot compare, counts against `max` and
-does not count toward `min`.
+entity count two. When the constraint has a `where` or `target_type`, an
+edge whose far entity cannot be checked counts against `max` and does not count
+toward `min`. Examples are a missing entity and a value that `where` cannot
+compare.
 
 ### Direction and target type
 
@@ -4224,7 +4225,7 @@ Found 2 errors, 1 warnings across 2 rules
 
 With `-o json`, the result lists violations in `details` and the rules that did
 not run in `errors`. Each error has the rule's `name` as `rule`, a `kind`
-(`load` when the rule could not start, `script` when its Lua failed on one
+(`load` when the rule could not start or its `when` failed on one entity, `script` when its Lua failed on one
 entity), the `entity_id` for a script error, and a `message`. The status is
 `error` and the exit code 1 whenever `errors` is not empty; the result never
 says the rules passed. `rela validate --check validations -o json` and the MCP
