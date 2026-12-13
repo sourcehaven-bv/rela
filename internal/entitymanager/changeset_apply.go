@@ -190,7 +190,7 @@ func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest
 	if err := a.storeAll(ctx, cancel); err != nil {
 		return nil, a.fail(err)
 	}
-	a.followUp()
+	a.followUp() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	return &ApplyResult{Outcomes: a.outcomes()}, nil
 }
 

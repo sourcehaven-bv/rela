@@ -104,8 +104,8 @@ const warningDeletesHidden = "delete_may_take_hidden"
 
 // PreviewDelete returns what accepting the delete of ref takes along. An
 // entity the principal cannot read is reported as missing; after that the
-// principal needs the right to delete it. A refusal leaves no audit record,
-// because nothing was attempted.
+// principal needs the right to delete it, so a context in proposal mode is
+// refused. A refusal leaves no audit record, because nothing was attempted.
 func (c *Changesets) PreviewDelete(ctx context.Context, ref entity.Ref) (*DeletePreview, error) {
 	deps := c.m.deps
 	deps.Audit = audit.Nop{}

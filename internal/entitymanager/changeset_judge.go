@@ -148,7 +148,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 		updated.Content = stored.Content
 	}
 	u.stored, u.updated = stored, updated
-	if err := checkRowRefs(ctx, a.m, updated, stored); err != nil {
+	if err = checkRowRefs(ctx, a.m, updated, stored); err != nil {
 		a.refuse(last, err)
 	}
 	deps := a.m.deps

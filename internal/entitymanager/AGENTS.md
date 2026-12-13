@@ -189,6 +189,42 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 
+## Applying a changeset
+
+`Changesets.Apply` (`changeset_apply.go`) writes the ops that a reviewer
+accepted, as that reviewer, in one store transaction. The caller passes all ops
+of the changeset with their state, and a `Record` callback that stores the
+outcomes in the same transaction. The steps run in this order:
+
+1. **fold** (`changeset_fold.go`): merge the ops per row, on op data only. Each op must
+   build on the value of the selected op before it. So a change that the
+   reviewer left out or edited never comes back through a later one.
+2. **judge** (`changeset_judge.go`, `changeset_deletes.go`): every check of who
+   the reviewer is and what is stored. No hook runs before all of them pass. Stored
+   values are compared with the proposed base only after the gates, and a
+   conflict names the property, never a value.
+3. **prepareWrites** (`changeset_write.go`): hooks, automations that set values, and
+   validation. The channel guards go last, and every later failure undoes them.
+4. **storeAll**: one `auditTx` with a time limit. It compares everything judged with
+   the transaction's state before the first write. A difference judges the
+   selection again, once.
+5. **followUp**: versions, aliases, cascades and queued functions. A failure here is
+   logged and shows as a code on the outcome.
+
+Rules for changes here:
+
+- A new check in an ordinary write belongs in step 2 when it asks about the
+  reviewer, and in step 4 when it counts relations or several rows.
+- Every write needs its own ctx from `applyRun.as`, because the proposal on it
+  names the reviewer who edited that op.
+- Bounds, scopes, ownership and relation rules are judged over all relations and
+  updated rows together, before the first of them is written.
+- From the relations on, step 4 marks its ctx with `store.ContextReadsView`.
+  The ACL graph and the `related(...)` binder then read the open transaction. A new
+  reader that a condition uses must be wired through `store.ReadsView` too.
+- A store that cannot roll back keeps what was written before a failure.
+  `ApplyError.Written` names those ops.
+
 See `docs/server-security.md` (schema reference), `.ignored/acl-design.md` (design
 rationale, four-layer model: users → groups → roles → local roles), and
 `docs/audit-log.md` (the `denied-write` audit op).

@@ -40,7 +40,7 @@ func (a *applyRun) prepareWrites(ctx context.Context) error {
 			continue
 		}
 		if err := d.run.guardDelete(dCtx); err != nil {
-			a.undoDeletes(err)
+			a.undoDeletes(err) //nolint:contextcheck // each unit runs on the ctx it was prepared with
 			return d.wrap(err)
 		}
 		d.guarded = true
@@ -56,8 +56,8 @@ func (a *applyRun) prepareCreate(ctx context.Context, c *applyCreate) error {
 	if err != nil {
 		return err
 	}
-	if err := a.m.deps.Transitions.EnforceCreate(ctx, e); err != nil {
-		return err
+	if tErr := a.m.deps.Transitions.EnforceCreate(ctx, e); tErr != nil {
+		return tErr
 	}
 	for _, name := range c.patch.MetaUnset {
 		if _, still := e.Properties[name]; still {
@@ -151,7 +151,7 @@ func (a *applyRun) storeAll(ctx context.Context, cancel context.CancelCauseFunc)
 	var denied func()
 	err := auditTx(scoped, a.m.deps, true, func(txCtx context.Context, view store.Store) error {
 		w := &applyWrite{applyRun: a, scope: scopeOf(txCtx), view: view, recordDenial: &denied}
-		return w.writeAll()
+		return w.writeAll() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	})
 	if err == nil {
 		return nil
@@ -159,11 +159,11 @@ func (a *applyRun) storeAll(ctx context.Context, cancel context.CancelCauseFunc)
 	if denied != nil {
 		denied()
 	}
-	a.undoDeletes(err)
+	a.undoDeletes(err) //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	if store.TxRollsBack(a.m.deps.Store) {
 		a.written = nil
 	} else {
-		a.runCommits()
+		a.runCommits() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	}
 	if cause := context.Cause(ctx); errors.Is(cause, errApplyLimit) {
 		return cause
