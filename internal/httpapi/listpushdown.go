@@ -298,7 +298,8 @@ func pushableRelationFilter(
 // `related(...)`: `ne` negates it, a denied `eq` empties the page and a
 // denied `ne` adds nothing. A filter [pushableRelationFilter] refuses, or
 // any other refusal, keeps the Go path. So does a target type with
-// faces unless the principal reads it whole.
+// faces unless the principal reads it whole: no test yet compares the two
+// paths for that case.
 func lowerRelationFilters(
 	ctx context.Context, state *Schema, typeName string, q gatedListQuery,
 ) (frag store.GraphQuery, empty, ok bool) {

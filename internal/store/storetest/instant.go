@@ -806,6 +806,11 @@ func testGateTrimsFacesBeforeTheRank(t *testing.T, f Factory, sweepNow func(t *t
 		want entity.Ref
 	}{
 		"list": {store.GraphQuery{EntityType: "feature", Faces: world, Any: gate}, published},
+		"endpoint": {store.GraphQuery{EntityType: "feature", Faces: store.AllFaces(), Related: []store.DirectedRelation{{
+			Pred: store.RelationPredicate{OfTypes: []string{"depends-on"}, EndpointMatch: &store.EndpointPredicate{
+				EntityType: "feature", Faces: world, Any: gate,
+			}},
+		}}}, entity.Ref{ID: "SRC-1"}},
 	} {
 		t.Run(name, func(t *testing.T) {
 			var listed, reference []entity.Ref

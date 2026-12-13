@@ -493,12 +493,27 @@ relations:
 	_, err = pool.Exec(ctx, "ANALYZE entities; ANALYZE relations")
 	require.NoError(t, err)
 
+	// The second gate is a read grant with a condition and a conferring
+	// relation (TKT-ZG35Z05).
+	for name, gate := range map[string][]store.GraphBranch{
+		"read whole": nil,
+		"read by branches": {
+			{Props: []store.PropPredicate{{Property: "privacy", Op: store.PropEqual, Value: "team"}}},
+			{HasInbound: &store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"owns"}}},
+		},
+	} {
+		t.Run(name, func(t *testing.T) { explainInboundHop(ctx, t, pool, gate) })
+	}
+}
+
+func explainInboundHop(ctx context.Context, t *testing.T, pool *pgxpool.Pool, gate []store.GraphBranch) {
+	t.Helper()
 	q := store.GraphQuery{
 		EntityType: "feature",
 		HasInbound: &store.RelationPredicate{
 			OfTypes: []string{"implements"},
 			EndpointMatch: &store.EndpointPredicate{
-				EntityType: "ticket",
+				EntityType: "ticket", Any: gate,
 				Props: []store.PropPredicate{{
 					Property: "status", Op: store.PropEqual, Value: "rare", Scalar: true,
 				}},

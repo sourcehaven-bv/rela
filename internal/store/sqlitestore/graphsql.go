@@ -3,7 +3,6 @@ package sqlitestore
 import (
 	"encoding/json"
 	"fmt"
-	"slices"
 	"strconv"
 	"strings"
 
@@ -467,9 +466,7 @@ func endpointFaceCond(
 	rival := alias + "_w"
 	rank, cand := worldSQL(b, w, alias)
 	rivalRank, rivalCand := worldSQL(b, w, rival)
-	if trimsFaces(gate) {
-		rivalCand += " AND " + endpointAnySQL(b, rival, gate, sel)
-	}
+	rivalCand += rivalGate(b, rival, gate, sel)
 	return "(" + cand + " AND NOT EXISTS (SELECT 1 FROM " + b.entitiesTable() + " " + rival +
 		" WHERE " + rival + ".id = " + alias + ".id AND " + rivalCand +
 		" AND (" + rivalRank + ") < (" + rank + ")))"
@@ -918,12 +915,25 @@ func endpointHopCond(
 	return out
 }
 
-// trimsFaces reports whether a branch can admit one face of an entity and
-// not another. Its relations hold for the entity, so only FaceIn and Props do.
-func trimsFaces(branches []store.GraphBranch) bool {
-	return slices.ContainsFunc(branches, func(br store.GraphBranch) bool {
-		return len(br.FaceIn) > 0 || len(br.Props) > 0
-	})
+// rivalGate renders what gate asks of rival, another face of an endpoint row
+// that gate admits, or "" when it asks nothing more. The edges of a gate hold
+// for the whole entity, so a gate of relations alone asks only that rival's id
+// is still its own: that can differ per face under a read instant. Any other
+// gate is rendered again, so each level of nested gates doubles the statement;
+// the depth cap bounds that.
+func rivalGate(b *sqlBuilder, rival string, gate []store.GraphBranch, sel store.FaceSelection) string {
+	trims, free := false, len(gate) == 0
+	for _, br := range gate {
+		trims = trims || len(br.FaceIn) > 0 || len(br.Props) > 0
+		free = free || br.HasInbound == nil && br.HasOutbound == nil
+	}
+	switch {
+	case trims:
+		return " AND " + endpointAnySQL(b, rival, gate, sel)
+	case free || b.live:
+		return ""
+	}
+	return " AND " + storeutil.SameEntity(rival)
 }
 
 // nestedPredicateSQL is [buildPredicateSQL] for a hop whose candidate row is

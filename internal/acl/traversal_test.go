@@ -543,11 +543,11 @@ func TestGateTraversal_OutgoingFromFaceRestrictedCandidateIsRefused(t *testing.T
 func TestFoldsIntoEndpoint(t *testing.T) {
 	edge := &store.RelationPredicate{OfTypes: []string{"editor-of"}}
 	ok := store.GraphQuery{
-		EntityType: "concept", HasInbound: edge, HasOutbound: edge,
+		EntityType: "concept", HasInbound: edge,
 		Any: []store.GraphBranch{{HasInbound: edge}}, SkipUnreadable: true,
 	}
-	if !foldsIntoEndpoint(ok) {
-		t.Fatal("EntityType, HasInbound, HasOutbound and Any must fold")
+	if !foldsIntoEndpoint(ok) || !foldsIntoEndpoint(store.GraphQuery{HasInbound: edge, HasOutbound: edge}) {
+		t.Fatal("the type, the edges and Any must fold")
 	}
 	wider := ok
 	wider.Props = []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: "x"}}
@@ -564,9 +564,12 @@ func TestFoldHop_RefusesWhatItCannotCarry(t *testing.T) {
 	inherited.EntityInheritThrough = []string{"contains"}
 	published := []entity.Face{"published"}
 	for name, rq := range map[string]ReadQueryResult{
-		"no query":                 {},
-		"no constraint":            {Query: &store.GraphQuery{EntityType: "x"}},
-		"own properties":           {Query: &store.GraphQuery{Props: []store.PropPredicate{{Property: "a"}}, HasInbound: edge}},
+		"no query":       {},
+		"no constraint":  {Query: &store.GraphQuery{EntityType: "x"}},
+		"own properties": {Query: &store.GraphQuery{Props: []store.PropPredicate{{Property: "a"}}, HasInbound: edge}},
+		"edge beside branches": {Query: &store.GraphQuery{
+			HasOutbound: edge, Any: []store.GraphBranch{{HasInbound: edge}},
+		}},
 		"inheritance":              {Query: &store.GraphQuery{HasInbound: &inherited}},
 		"inheritance in a branch":  {Query: &store.GraphQuery{Any: []store.GraphBranch{{HasInbound: edge}, {HasInbound: &inherited}}}},
 		"faces outside the branch": {Faces: published, Query: &store.GraphQuery{Any: []store.GraphBranch{{HasInbound: edge}}}},

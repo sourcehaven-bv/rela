@@ -2,7 +2,6 @@ package storetest
 
 import (
 	"math/rand/v2"
-	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -100,21 +99,33 @@ func genGate(rng *rand.Rand, deep bool) []store.GraphBranch {
 	return branches
 }
 
-// gateEndpoints is q with a random gate on every endpoint of its traversals
-// that names a type. It draws from its own stream, for the reason
-// [widenToEmpty] gives.
-func gateEndpoints(rng *rand.Rand, q store.GraphQuery) store.GraphQuery {
-	q.Related = slices.Clone(q.Related)
-	for i := range q.Related {
-		m := q.Related[i].Pred.EndpointMatch
-		if m == nil {
-			m = &store.EndpointPredicate{}
-		}
-		gated := *m
-		gated.EntityType, gated.Any = pick(rng, []string{"item", "group"}), genGate(rng, true)
-		q.Related[i].Pred.EndpointMatch = &gated
+// gatedHop draws a query of one traversal with a random gate on its endpoint,
+// and the same query without the gate. It holds nothing else that could hide
+// the gate's effect, and draws from its own stream, as [widenToEmpty] explains.
+func gatedHop(rng *rand.Rand) (gated, open store.GraphQuery) {
+	hop := genRelation(rng, true)
+	m := &store.EndpointPredicate{
+		EntityType: pick(rng, []string{"item", "group"}), Faces: genSelection(rng, []entity.Face{"", "draft", "published"}),
 	}
-	return q
+	hop.Endpoints, hop.EndpointMatch = nil, m
+	open = store.GraphQuery{
+		EntityType: pick(rng, []string{"item", "group"}), Faces: store.AllFaces(),
+		Related: []store.DirectedRelation{{Incoming: rng.IntN(2) == 0, Pred: hop}},
+	}
+	withGate := *m
+	withGate.Any = genGate(rng, true)
+	hop.EndpointMatch = &withGate
+	gated = open
+	gated.Related = []store.DirectedRelation{{Incoming: open.Related[0].Incoming, Pred: hop}}
+	return gated, open
+}
+
+func faceCounts(faces map[string][]entity.Face) map[string]int {
+	out := make(map[string]int, len(faces))
+	for id, fs := range faces {
+		out[id] = len(fs)
+	}
+	return out
 }
 
 // testEndpointGateFiltersBeforeRank pins the face an endpoint is read at: the
@@ -190,7 +201,17 @@ func testEndpointGateShape(t *testing.T, f Factory) {
 		})
 	}
 	t.Run("deepest chain", func(t *testing.T) {
-		require.NoError(t, graphQueryErr(t, s, endpointQuery(gateChain(graphquerynaive.DepthCap-1))))
+		doc := entity.New("DOC-1", "doc")
+		doc.Face = "draft"
+		require.NoError(t, s.CreateEntity(ctx(), doc))
+		require.NoError(t, s.CreateEntity(ctx(), entity.New("TSK-1", "task")))
+		for _, from := range []string{doc.ID, "TSK-1"} {
+			_, err := s.CreateRelation(ctx(), entity.RelationKey{From: from, Type: "about", To: doc.ID}, nil)
+			require.NoError(t, err)
+		}
+		got, err := drainEntities(s.GraphQuery(ctx(), endpointQuery(gateChain(graphquerynaive.DepthCap-1))))
+		require.NoError(t, err)
+		require.Len(t, got, 1)
 	})
 }
 

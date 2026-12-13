@@ -130,11 +130,7 @@ func lowerTraversal(
 			slot = &match.HasInbound
 		}
 		if *slot != nil {
-			// The endpoint's read query already constrains its inbound
-			// edges, and EndpointPredicate has one slot per direction.
-			// Overwriting would drop that row gate; there is no field to
-			// merge into. Refuse.
-			return nil, fmt.Errorf("%w: chained incoming hop into %q collides with its read gate",
+			return nil, fmt.Errorf("%w: chained hop out of %q finds its edge slot taken",
 				ErrTraversalUnsupported, hop.EntityType)
 		}
 		*slot = nested
@@ -320,6 +316,9 @@ func foldsIntoEndpoint(q store.GraphQuery) bool {
 	// SkipUnreadable does not survive the fold, and that is the safe side:
 	// an endpoint never skips an unreadable row, so a traversal over one
 	// fails instead of reading "not related" (BUG-HTSW37Q).
+	if len(q.Any) > 0 && q.HasOutbound != nil {
+		return false
+	}
 	q.EntityType, q.HasInbound, q.HasOutbound, q.Any, q.SkipUnreadable = "", nil, nil, nil, false
 	return reflect.ValueOf(q).IsZero()
 }

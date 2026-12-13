@@ -3,7 +3,8 @@ id: PLAN-UV1NN23
 type: planning-checklist
 title: 'Planning: related() and flow runs over a conditionally read type'
 started: "2026-12-13"
-status: in-progress
+completed: "2026-12-13"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -14,12 +15,12 @@ status: in-progress
 - [x] Scope defined (what's in/out documented below)
 - [x] Acceptance criteria documented with specific test scenarios
 
-**Scope:** `related(...)` conditions and flow runs follow a read grant with several
-branches: a `when:` on the row, named faces, or several conferring relations.
-Out: a role inherited through `inherit_roles_through` stays refused in a
-traversal, and stays dropped for flow runs, as today.
+**Scope:** `related(...)` conditions and flow runs follow a read grant with
+several branches: a `when:` on the row, named faces, or several conferring
+relations. Out: a role inherited through `inherit_roles_through` stays refused
+in a traversal, and stays dropped for flow runs, as today.
 
-**Acceptance Criteria:** 
+**Acceptance Criteria:**
 1. A traversal into a type matches exactly the endpoints the user reads in a
 list of that type, for conditional, conferred, face-limited and mixed grants.
 2. The face read at an endpoint is the one the world ranks first among the faces
@@ -76,18 +77,19 @@ would have to know.
 - [x] Security-sensitive operations identified (file access, auth, crypto)
 - [x] Error handling doesn't leak sensitive information
 
-**Input Sources & Validation:** The branches come from the loaded policy. Values are bound
-parameters.
+**Input Sources & Validation:** The branches come from the loaded policy. Values
+are bound parameters.
 
-**Security-Sensitive Operations:** 
+**Security-Sensitive Operations:**
 | Threat | Control |
 | --- | --- |
 | A traversal matches through a hidden endpoint and reveals its existence or a value | Same branches as the list; a test compares traversal and list per user |
-| A negated traversal (`not related`) becomes true because an endpoint is hidden | Unchanged rule: a hidden endpoint counts as not related, as for a plain grant today |
+| A negated traversal (`not related`) becomes true because an endpoint is hidden | Intended: a hidden row is nonexistent, as for a plain grant today. Such a condition was refused before and now answers; the guide says so |
 | A backend ignores `Any` on an endpoint and widens the gate | Conformance suite and randomized comparison on every backend; `foldsIntoEndpoint` refuses fields it does not know |
 | The gate is judged on one face and the property on another | Face filter before the rank; faced conformance cases |
 | A read of the past uses an old value or a reused id | Today's row and edges; instant cases |
 | Branch relation with inheritance is dropped silently and widens a negated edge | Refused in the shape check; `directOnly` leaves negated edges alone |
+| A stored row with a merge conflict has no values to judge | It fails closed, as in a list |
 | Statement size | One condition per role grant, and the nesting cap counts branch relations |
 
 ## Test Plan
@@ -97,14 +99,16 @@ parameters.
 - [x] Negative test cases defined (invalid input, error conditions)
 - [x] Integration test approach defined (not just unit tests)
 
-**Test Scenarios:** `storetest` endpoint cases per branch kind, the randomized comparison,
-an ACL test that compares traversal and list for every user of the row grant
-fixture, and an HTTP test with a `related(...)` list filter and a flow run.
+**Test Scenarios:** `storetest` endpoint cases per branch kind, the randomized
+comparison, an ACL test that compares traversal and list for every user of the
+row grant fixture, and an HTTP test with a `related(...)` list filter and a flow
+run.
 
-**Edge Cases:** Unset property, two faces with different values, a world that skips a
-face, negated traversal, chained hops.
+**Edge Cases:** Unset property, two faces with different values, a world that
+skips a face, negated traversal, chained hops.
 
-**Negative Tests:** Inheritance inside a branch, `Any` without a type, malformed `Props`.
+**Negative Tests:** Inheritance inside a branch, `Any` without a type, malformed
+`Props`.
 
 ## Risk Assessment
 
@@ -112,8 +116,8 @@ face, negated traversal, chained hops.
 - [x] Security risks assessed (see Security Considerations)
 - [x] Effort estimated (xs/s/m/l/xl)
 
-**Risks:** A slower endpoint join on faced types. It adds one probe per rival face.
-Effort: m.
+**Risks:** A slower endpoint join on faced types. It adds one probe per rival
+face. Effort: m.
 
 ## Documentation Planning
 
@@ -122,7 +126,8 @@ For enhancements: identify what documentation needs updating.
 - [x] User-facing docs identified (skip if internal refactor)
 - [x] Docs-checklist will be created when entering implementation
 
-**Documentation Impact:** `GUIDE-acl-overview` and `GUIDE-acl-security`: remove the limit.
+**Documentation Impact:** `GUIDE-acl-overview` and `GUIDE-acl-security`: remove
+the limit.
 
 - [x] docs/metamodel.md - New metamodel features
 - [x] docs/cli-reference.md - New/changed commands
@@ -137,4 +142,6 @@ For enhancements: identify what documentation needs updating.
 - [x] Run `/design-review` before starting implementation
 - [x] All critical/significant findings addressed in plan
 
-**Design Review Findings:** <!-- List review-response IDs, e.g., RR-xxxx -->
+**Design Review Findings:** RR-39VIUKY, RR-6PKJTGD, RR-71KIDIW, RR-9N15L8N,
+RR-DRQ0SW2, RR-EWF1HRZ, RR-HPFBB86, RR-JA3HL5E, RR-QH4HLOX, RR-R3G033Y,
+RR-W0RBK3F

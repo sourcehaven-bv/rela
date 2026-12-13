@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -388,6 +389,8 @@ assignments: {tim: team, pat: published, dot: drafts, fay: final, ann: full, mix
 role_relations:
   owns: {confers: full}
   reviews: {confers: drafts}
+client_baselines:
+  app: {applies_to: [app], deny_update: [doc]}
 `
 	ctx := context.Background()
 	st := memstore.New()
@@ -435,9 +438,17 @@ role_relations:
 		"draft first": chain("draft", "published"), "published first": chain("published", "draft"),
 		"published only": chain("published"),
 	} {
-		for _, user := range users {
-			t.Run(name+"/"+user, func(t *testing.T) {
+		for i, user := range append(slices.Clone(users), users...) {
+			client := i >= len(users)
+			t.Run(fmt.Sprintf("%s/%s/client %v", name, user, client), func(t *testing.T) {
 				ctx, r := rowRequest(t, d, user)
+				if client {
+					p := principal.VerifiedFrom(user, "test", principal.Claims{PrincipalType: "app"})
+					ctx = principal.With(ctx, p)
+					var oErr error
+					r, oErr = OpenRequest(ctx, d, p)
+					require.NoError(t, oErr)
+				}
 				shown := listedDocs(ctx, t, st, r.ReadQuery(ctx, "doc"), world)
 				for _, status := range []string{"", "final"} {
 					hop := TraversalHop{RelationTypes: []string{"about"}, EntityType: "doc"}
@@ -451,6 +462,10 @@ role_relations:
 						hop.Props = []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: status}}
 					}
 					pred, gErr := r.GateTraversal(ctx, "task", world, hop)
+					if errors.Is(gErr, ErrTraversalDenied) {
+						require.Empty(t, shown)
+						continue
+					}
 					require.NoError(t, gErr)
 					var got []string
 					for e, qErr := range st.GraphQuery(ctx, TraversalQuery("task", hop, pred)) {
