@@ -21,3 +21,5 @@ status: backlog
 - A delete calls `MarkStale`: the copied content stays until the changeset expires.
 - A history purge of an entity and an erasure call `PurgeEntity`, which removes the copied content at once.
 - An erasure of a principal calls `PurgeProposer`.
+- The purge and erasure hooks must ship before TKT-45J3MAF turns the changeset store on, because proposals copy entity content.
+- A proposer identity is a hash, so an erasure must find the changesets of a person by the stored user name.
