@@ -25,15 +25,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/validation"
 )
 
-// Reader is the read surface this adapter needs. Consumer-side, and
-// deliberately the same two methods lua.EntityReader already offers, so every
-// existing wiring site can pass the gated reader it already holds — which is
-// what keeps the gate's ACL behavior identical to before the seam existed.
+// Reader is the read surface this adapter needs. Consumer-side, and a subset
+// of lua.EntityReader, so every wiring site can pass the gated reader it
+// already holds. ListRelationsStrict returns a gate fault as an error: a fault
+// that hid edges instead would satisfy a `max:` bound.
 //
 // Nil: rejected by [New].
 type Reader interface {
 	GetAddress(ctx context.Context, addr string) (*entity.Entity, error)
-	ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
+	ListRelationsStrict(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
 }
 
 // Graph implements [validation.Graph] over a Reader.
@@ -76,7 +76,9 @@ func isTypedNil(v any) bool {
 	}
 }
 
-// RelatedEntities implements [validation.Graph].
+// RelatedEntities implements [validation.Graph]. The query reads every tail,
+// and [entity.Ref.OwnsEdge] then drops another face's outgoing edges: one face
+// filter cannot express "no face, or this one".
 //
 // # Why the query is keyed on EntityID, not From
 //
@@ -87,20 +89,20 @@ func isTypedNil(v any) bool {
 // with plausible-looking results. Keying on EntityID is what makes Direction
 // load-bearing here.
 func (g *Graph) RelatedEntities(
-	ctx context.Context, subjectID, relType string, dir validation.Direction, resolveFar bool,
+	ctx context.Context, subject entity.Ref, relType string, dir validation.Direction, resolveFar bool,
 ) ([]validation.Related, error) {
 	q := store.RelationQuery{
-		EntityID:  subjectID,
+		EntityID:  subject.ID,
 		Type:      relType,
 		Direction: directionOf(dir),
 	}
 
 	var out []validation.Related
-	for rel, err := range g.r.ListRelations(ctx, q) {
+	for rel, err := range g.r.ListRelationsStrict(ctx, q) {
 		if err != nil {
-			return nil, fmt.Errorf("listing %q relations for %q: %w", relType, subjectID, err)
+			return nil, fmt.Errorf("listing %q relations for %q: %w", relType, subject, err)
 		}
-		if rel == nil {
+		if rel == nil || (dir != validation.DirectionIncoming && !subject.OwnsEdge(rel)) {
 			continue
 		}
 		farID := farEndOf(rel, dir)

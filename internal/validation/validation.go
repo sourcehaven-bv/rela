@@ -746,8 +746,8 @@ func (s *Service) checkEntityAgainstRule(
 // between a broken ticket and `status=done`, so a check that could not run
 // must say so rather than wave the entity through.
 //
-// Counting is per EDGE, not per distinct target: a subject holding two
-// face-tailed edges to one entity counts two. See [Related].
+// Counting is per EDGE of the judged row, not per distinct target. An outgoing
+// edge of another face does not count. See [Related] and [Graph].
 func (s *Service) checkRelationConstraint(
 	ctx context.Context,
 	e *entity.Entity,
@@ -781,7 +781,7 @@ func (s *Service) checkRelationConstraint(
 	// bare `min:`/`max:` with no filters counts edges, and resolving each
 	// far end anyway would be a per-row lookup on a whole-graph scan.
 	resolveFar := len(whereFilters) > 0 || c.TargetType != ""
-	related, err := s.graph.RelatedEntities(ctx, e.ID, relType, dir, resolveFar)
+	related, err := s.graph.RelatedEntities(ctx, e.Ref(), relType, dir, resolveFar)
 	if err != nil {
 		return "", false, fmt.Errorf("reading %q relations: %w", relType, err)
 	}

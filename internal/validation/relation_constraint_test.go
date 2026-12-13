@@ -75,14 +75,14 @@ type testGraph struct {
 }
 
 func (g testGraph) RelatedEntities(
-	ctx context.Context, subjectID, relType string, dir Direction, resolveFar bool,
+	ctx context.Context, subject entity.Ref, relType string, dir Direction, resolveFar bool,
 ) ([]Related, error) {
 	if dir != DirectionOutgoing {
 		return nil, errors.New("testGraph: only outgoing is wired")
 	}
 	var out []Related
 	for _, rel := range g.rels {
-		if rel[0] != subjectID || rel[1] != relType {
+		if rel[0] != subject.ID || rel[1] != relType {
 			continue
 		}
 		if !resolveFar {

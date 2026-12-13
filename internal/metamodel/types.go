@@ -1791,7 +1791,8 @@ type ChecklistRule struct {
 // and/or Max.
 //
 // Counting is per EDGE, not per distinct far entity: two edges to the same
-// entity count two.
+// entity count two. An outgoing count covers the judged row's edges: the
+// identity edges and the content edges of its own face.
 //
 // Where reuses the same filter syntax as When/Then (e.g. "status=done"),
 // matched against the FAR entity's properties. At least one of Min/Max
