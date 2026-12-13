@@ -1,0 +1,348 @@
+package entitymanager
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"slices"
+
+	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
+	"github.com/Sourcehaven-BV/rela/internal/store"
+)
+
+// applyCreate is one selected create with the selected patches of its row.
+type applyCreate struct {
+	*foldedRow
+
+	args createCoreOpts
+	// candidate is the entity before any hook, for the checks of relations.
+	candidate *entity.Entity
+	prepared  func() context.Context
+	result    *entity.CreateResult
+	// auto holds what the on-create automations ask for. Nil: there are none.
+	auto *triggers.Result
+}
+
+// applyUpdate is the selected patches of one stored row.
+type applyUpdate struct {
+	*foldedRow
+
+	stored, updated *entity.Entity
+	work            *updateWork
+	// judgeAgain reports that the transition has to be judged on the
+	// relations the selection leaves.
+	judgeAgain bool
+	recheck    func(context.Context) error
+	prepared   func() context.Context
+}
+
+// applyRelations is the selected relates and unrelates. They are checked
+// together, because a bound or a rule counts all of them.
+type applyRelations struct {
+	rp       relationReplace
+	seqOf    map[entity.RelationKey]int
+	editedBy map[entity.RelationKey]string
+	// ends are the stored ends of the relations to create, with their type.
+	ends     map[string]string
+	lineage  map[entity.RelationKey]int64
+	deleted  []*entity.Relation
+	commits  *commitList
+	prepared func() context.Context
+}
+
+func (r *applyRelations) empty() bool { return len(r.rp.creates)+len(r.rp.removes) == 0 }
+
+// judge runs the checks of every selected op that ask who the reviewer is
+// and what is stored. It runs no hook, so that none runs for a selection that
+// is refused. Refusals are collected; an error ends the apply.
+func (a *applyRun) judge(ctx context.Context) error {
+	for _, c := range a.creates {
+		a.judgeCreate(a.as(ctx, c.editedBy), c)
+	}
+	var changed []*applyUpdate
+	for _, u := range a.updates {
+		if a.judgeChange(a.as(ctx, u.editedBy), u) {
+			changed = append(changed, u)
+		} else {
+			a.done(OutcomeAlready, nil, u.seqs...)
+		}
+	}
+	a.updates = changed
+	if err := a.judgeRelations(ctx); err != nil {
+		return err
+	}
+	return a.judgeDeletes(ctx)
+}
+
+func (a *applyRun) judgeCreate(ctx context.Context, c *applyCreate) {
+	op := c.create
+	opts := entity.CreateOptions{Prefix: op.Prefix, Variant: op.Variant, Face: c.ref.Face}
+	if !op.Generated {
+		opts.ID = c.ref.ID
+	}
+	carrier := &entity.Entity{Type: c.typ, Properties: maps.Clone(c.patch.Properties)}
+	if c.patch.Content != nil {
+		carrier.Content = *c.patch.Content
+	}
+	err := prepareCreate(ctx, a.m, carrier, opts, carrier.Properties)
+	if err == nil {
+		c.args = createCoreArgs(a.m, carrier, opts)
+		if op.Generated {
+			c.args.allocated = c.ref.ID
+		}
+		c.candidate, _, err = buildCandidateEntity(ctx, a.m.deps.advisory(), c.typ, c.args)
+	}
+	if err == nil {
+		err = requireFreeRow(ctx, a.m.deps.Store, c.candidate)
+	}
+	if err != nil {
+		a.refuse(op.Seq, err)
+	}
+}
+
+// requireFreeRow refuses a row that is stored, and an id that another entity
+// holds: in other case, or with another type. The store refuses the same on a
+// create.
+func requireFreeRow(ctx context.Context, st store.Store, e *entity.Entity) error {
+	headers, err := store.FamilyHeaders(ctx, st, e.ID)
+	if err != nil {
+		return err
+	}
+	taken := slices.ContainsFunc(headers, func(h store.EntityHeader) bool {
+		return h.Face == e.Face || h.Type != e.Type
+	})
+	if len(headers) == 0 {
+		if taken, err = st.IDTakenFolded(ctx, e.ID, ""); err != nil {
+			return err
+		}
+	}
+	if taken {
+		return fmt.Errorf("%w: %s", ErrEntityAlreadyExists, entity.FormatStateRef(e.ID, e.Face))
+	}
+	return nil
+}
+
+// judgeChange runs the gates on every value the patches name, and compares
+// the stored values with their bases only after that. It reports whether
+// there is something to write.
+func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
+	last := u.seqs[len(u.seqs)-1]
+	stored, updated, _, err := mergePatch(
+		ctx, a.m, entity.FormatStateRef(u.ref.ID, u.ref.Face), u.patch, "", patchPre{})
+	if err != nil {
+		a.refuse(last, err)
+		return true
+	}
+	if stored.Type != u.typ {
+		a.refuse(last, &ChangeConflictError{Reason: "the entity has another type now"})
+		return true
+	}
+	if !a.keepChanges(u.foldedRow, stored, updated) {
+		return false
+	}
+	if u.patch.Content == nil {
+		updated.Content = stored.Content
+	}
+	u.stored, u.updated = stored, updated
+	if err := checkRowRefs(ctx, a.m, updated, stored); err != nil {
+		a.refuse(last, err)
+	}
+	deps := a.m.deps
+	err = deps.Transitions.EnforceUpdate(ctx, stored, updated, deps.TransitionGuard, deps.TransitionGraph)
+	if errors.Is(err, transitions.ErrGuardDenied) {
+		a.refuse(last, a.m.mapTransitionError(
+			ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err))
+	}
+	return true
+}
+
+// judgeRelations authorizes the relates and unrelates and collects what is
+// left to write. A relation that exists, or is gone, already has its outcome.
+func (a *applyRun) judgeRelations(ctx context.Context) error {
+	a.relations = applyRelations{
+		seqOf: map[entity.RelationKey]int{}, editedBy: map[entity.RelationKey]string{},
+		ends: map[string]string{}, commits: &commitList{},
+		rp: relationReplace{m: a.m, leaving: map[entity.RelationKey]bool{}},
+	}
+	r := &a.relations
+	plan := a.relationPlan()
+	for _, op := range a.req.Ops {
+		if op.State != ChangeSelected || !op.onEdge() {
+			continue
+		}
+		judge := a.judgeUnrelate
+		if op.Kind == ChangeRelate {
+			judge = a.judgeRelate
+		}
+		write, err := judge(a.as(ctx, op.EditedBy), plan, op)
+		switch {
+		case err != nil:
+			a.refuse(op.Seq, err)
+		case !write:
+			a.done(OutcomeAlready, nil, op.Seq)
+		default:
+			r.seqOf[op.Relation], r.editedBy[op.Relation] = op.Seq, op.EditedBy
+		}
+	}
+	if r.empty() || len(a.refused) > 0 {
+		return nil
+	}
+	return a.judgeClears(a.as(ctx, ""))
+}
+
+// judgeClears authorizes deleting the relations that the selection puts out
+// of scope (`on_change: clear`).
+func (a *applyRun) judgeClears(ctx context.Context) error {
+	rp := &a.relations.rp
+	clears, err := checkScopes(ctx, a.m.deps.scopes, a.m.deps.Store, rp.createKeys(), rp.removes)
+	if err != nil {
+		return err
+	}
+	if err := authorizeClears(ctx, a.m, a.m.deps.Store, clears); err != nil {
+		return err
+	}
+	return rp.scope.prepass(ctx, a.m, rp.createKeys(), rp.removes)
+}
+
+// relationPlan returns the planner's lookups for relations, which know the
+// entities that the selection creates.
+func (a *applyRun) relationPlan() *opPlan {
+	ops := make([]ChangeOp, 0, len(a.creates))
+	for _, c := range a.creates {
+		ops = append(ops, c.create.ChangeOp)
+	}
+	return &opPlan{m: a.m, edges: a.edges, sib: newSiblings(ops)}
+}
+
+// judgeRelate runs the checks of a relation create and reports whether the
+// relation has to be written.
+func (a *applyRun) judgeRelate(ctx context.Context, p *opPlan, op ApplyOp) (bool, error) {
+	key := op.Relation
+	if err := validTail(key.FromFace); err != nil {
+		return false, err
+	}
+	source, created, srcErr := p.relationSource(ctx, key)
+	target, _, err := p.plannedTarget(ctx, key.To)
+	if err != nil {
+		return false, err
+	}
+	opts := entity.RelationOptions{Properties: op.Values, Content: op.Content}
+	rel, err := prepareRelationFrom(ctx, a.m, key, opts, source, srcErr, target)
+	if err != nil {
+		return false, err
+	}
+	rows := a.candidates(created)
+	if len(created) == 0 {
+		if rows, err = p.sourceRows(ctx, key, source, nil); err != nil {
+			return false, err
+		}
+	}
+	req := RelationCreateRequest(a.m.deps.Meta, key.Type, source.typ, key.From, key.FromFace)
+	if eErr := a.requireEdge(ctx, a.edges.RelationCreatable, rows, "create", req); eErr != nil {
+		return false, eErr
+	}
+	if mErr := a.checkMeta(ctx, op, rows, len(created) > 0); mErr != nil {
+		return false, mErr
+	}
+	if _, gErr := a.m.deps.Store.GetRelation(ctx, key); gErr == nil {
+		return false, nil
+	} else if !errors.Is(gErr, store.ErrNotFound) {
+		return false, gErr
+	}
+	r := &a.relations
+	if len(created) == 0 {
+		r.ends[key.From] = source.typ
+	}
+	if target == nil {
+		r.ends[key.To] = ""
+	}
+	r.rp.creates = append(r.rp.creates, RelationCreate{Key: key, Opts: opts})
+	r.rp.rels = append(r.rp.rels, rel)
+	return true, nil
+}
+
+// checkMeta asks the field gate about the relation's own properties.
+func (a *applyRun) checkMeta(ctx context.Context, op ApplyOp, rows []*entity.Entity, created bool) error {
+	if !created {
+		return checkRelationMetaWrite(ctx, a.m, op.Relation, op.Values, nil)
+	}
+	if len(op.Values) == 0 {
+		return nil
+	}
+	for _, row := range rows {
+		err := a.m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, op.Relation.Type, op.Values, nil)
+		if err != nil {
+			return recordFieldDenial(ctx, a.m, row, err)
+		}
+	}
+	return nil
+}
+
+// candidates returns the rows that the creates in ops will write.
+func (a *applyRun) candidates(ops []ChangeOp) []*entity.Entity {
+	var out []*entity.Entity
+	for _, op := range ops {
+		for _, c := range a.creates {
+			if c.ref == op.Ref && c.candidate != nil {
+				out = append(out, c.candidate)
+			}
+		}
+	}
+	return out
+}
+
+// judgeUnrelate runs the checks of a relation delete and reports whether the
+// relation is still there. An end that is missing or hidden is reported as
+// [Manager.DeleteRelation] reports it.
+func (a *applyRun) judgeUnrelate(ctx context.Context, p *opPlan, op ApplyOp) (bool, error) {
+	key := op.Relation
+	if err := validTail(key.FromFace); err != nil {
+		return false, err
+	}
+	source, err := lookupSource(ctx, a.m, key.From, key.FromFace)
+	req := RelationDeleteRequest(a.m.deps.Meta, key.Type, source.typ, key.From, key.FromFace)
+	if aErr := a.m.authorizeAndAudit(ctx, req); aErr != nil {
+		return false, aErr
+	}
+	if err == nil {
+		_, err = requireVisibleTarget(ctx, a.m, key.To)
+	}
+	if err != nil {
+		return false, fmt.Errorf("delete relation: %w", err)
+	}
+	rows, err := p.sourceRows(ctx, key, source, nil)
+	if err != nil {
+		return false, err
+	}
+	if eErr := a.requireEdge(ctx, a.edges.RelationRemovable, rows, "remove", req); eErr != nil {
+		return false, eErr
+	}
+	if _, gErr := a.m.deps.Store.GetRelation(ctx, key); errors.Is(gErr, store.ErrNotFound) {
+		return false, nil
+	} else if gErr != nil {
+		return false, gErr
+	}
+	a.relations.rp.removes = append(a.relations.rp.removes, key)
+	a.relations.rp.leaving[key] = true
+	return true, nil
+}
+
+// requireEdge is [requireEdge] with a denied-write record for a refusal.
+func (a *applyRun) requireEdge(
+	ctx context.Context, allowed func(context.Context, *entity.Entity, string) (bool, error),
+	from []*entity.Entity, verb string, req acl.WriteRequest,
+) error {
+	relType := ""
+	if s, ok := req.Subject.(acl.RelationSubject); ok {
+		relType = s.Type
+	}
+	err := requireEdge(ctx, allowed, from, relType, verb)
+	if denied, ok := errors.AsType[*acl.ForbiddenError](err); ok {
+		a.m.deps.Audit.Record(deniedWriteRecord(ctx, denied.Decision, req))
+	}
+	return err
+}

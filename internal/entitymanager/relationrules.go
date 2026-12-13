@@ -59,15 +59,21 @@ func afterEdges(ctx context.Context, id string, stored *storedEdges) writerule.E
 	if j == nil {
 		return stored
 	}
+	return j.rp.edgesAfter(id, stored)
+}
+
+// edgesAfter returns the edges entity id has once rp is written. rp's check
+// has run, which decides the edges that its scope clears.
+func (rp *relationReplace) edgesAfter(id string, stored *storedEdges) writerule.Edges {
 	p := &pendingEdges{stored: stored}
-	removes := slices.Clone(j.rp.removes)
-	for _, r := range j.rp.scope.cleared {
+	removes := slices.Clone(rp.removes)
+	for _, r := range rp.scope.cleared {
 		removes = append(removes, r.Identity())
 	}
 	for _, list := range []struct {
 		keys []entity.RelationKey
 		add  bool
-	}{{j.rp.createKeys(), true}, {removes, false}} {
+	}{{rp.createKeys(), true}, {removes, false}} {
 		for _, k := range list.keys {
 			if k.From == id {
 				p.note(writerule.Hop{Relation: k.Type}, k.To, list.add)
@@ -145,13 +151,13 @@ func relationWritesChecked(deps Deps, keys ...entity.RelationKey) bool {
 func checkRelationRules(
 	ctx context.Context, deps Deps, view store.Store, adds, removes []entity.RelationKey,
 ) error {
-	return checkRelationRulesExcept(ctx, deps, view, adds, removes, "")
+	return checkRelationRulesExcept(ctx, deps, view, adds, removes)
 }
 
 // checkRelationRulesExcept is checkRelationRules without the rules of the
-// entity skip, whose update judges them itself. An empty skip skips nothing.
+// entities in skip, whose updates judge them themselves.
 func checkRelationRulesExcept(
-	ctx context.Context, deps Deps, view store.Store, adds, removes []entity.RelationKey, skip string,
+	ctx context.Context, deps Deps, view store.Store, adds, removes []entity.RelationKey, skip ...string,
 ) error {
 	changes := map[string]*pendingEdges{}
 	var order []string
@@ -189,7 +195,7 @@ func checkRelationRulesExcept(
 	slices.Sort(order)
 	var all []*ValidationError
 	for _, id := range order {
-		if id == skip {
+		if slices.Contains(skip, id) {
 			continue
 		}
 		p := changes[id]

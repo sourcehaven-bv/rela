@@ -1216,13 +1216,22 @@ func createFollowUps(
 			_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
 		}
 	}
-	result.AutomationWarnings = autoResult.Warnings
-	result.AutomationErrors = autoResult.Errors
+	return cascadeCreate(ctx, m, result, autoResult)
+}
+
+// cascadeCreate runs the cascade of auto, the on-create automations of
+// result.Entity whose values are already stored.
+func cascadeCreate(
+	ctx context.Context, m *Manager, result *entity.CreateResult, auto *triggers.Result,
+) (*entity.CreateResult, error) {
+	created := result.Entity
+	result.AutomationWarnings = append(result.AutomationWarnings, auto.Warnings...)
+	result.AutomationErrors = append(result.AutomationErrors, auto.Errors...)
 
 	outcome, cascadeErr := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 		Trigger:    created,
 		OldTrigger: nil,
-		Result:     autoResult,
+		Result:     auto,
 		Scripts:    m.deps.ScriptRunner,
 		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
 	})

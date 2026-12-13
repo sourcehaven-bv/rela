@@ -67,7 +67,7 @@ func requestFor(ctx context.Context, d *acl.Declarative) (*acl.Request, bool) {
 // transitionGraph adapts the store to the [transitions.GraphLookup] a `when:`
 // precondition needs (has_relation / count_relations). One outgoing scan per
 // evaluation answers both host functions.
-type transitionGraph struct{ st store.Store }
+type transitionGraph struct{ st store.RelationLister }
 
 func (g transitionGraph) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
 	return store.OutgoingCountsOf(ctx, g.st, from)
@@ -142,7 +142,7 @@ func BuildTransitionWiring(meta *metamodel.Metamodel, st store.Store, resolvedAC
 	return TransitionWiring{
 		Enforcer:   set,
 		Guard:      transitionGuard{policy: declarative},
-		Graph:      transitionGraph{st: st},
+		Graph:      transitionGraph{st: store.ReadsView(st)},
 		ReadGate:   copyReadGate{policy: declarative},
 		Visibility: copyVisibility{st: st, redact: copyRedactor, policy: declarative},
 	}, nil
