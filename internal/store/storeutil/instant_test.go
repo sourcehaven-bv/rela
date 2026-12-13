@@ -50,3 +50,11 @@ func TestResolveLive(t *testing.T) {
 	sql := "SELECT 1 FROM " + storeutil.LiveTable("relations") + " r JOIN entities e ON TRUE"
 	require.Equal(t, `SELECT 1 FROM "s".relations r JOIN entities e ON TRUE`, storeutil.ResolveLive(sql, `"s"`))
 }
+
+func TestResolveLive_LiveRow(t *testing.T) {
+	sql := "SELECT " + storeutil.LiveRow("e") + ".properties ->> 'p' FROM " + storeutil.LiveTable("relations")
+	want := `SELECT (SELECT live_row.properties FROM "a$1".entities live_row` +
+		` WHERE live_row.id = e.id AND live_row.face = e.face AND live_row.type = e.type)` +
+		` ->> 'p' FROM "a$1".relations`
+	require.Equal(t, want, storeutil.ResolveLive(sql, `"a$1"`))
+}

@@ -66,6 +66,9 @@ func CheckEndpointShape(q store.GraphQuery) error {
 		}
 	}
 	for _, br := range q.Any {
+		if err := store.ValidatePropPredicates(br.Props); err != nil {
+			return err
+		}
 		for _, p := range []*store.RelationPredicate{br.HasInbound, br.HasOutbound} {
 			if err := checkEndpointShape(p, 0); err != nil {
 				return err
@@ -424,12 +427,9 @@ func collectBranchPrimes(
 			}
 			branchHolds[e.ID] = holds
 		}
-		eligible := false
-		for i, br := range q.Any {
-			if holds[i] && (len(br.FaceIn) == 0 || slices.Contains(br.FaceIn, e.Face)) {
-				eligible = true
-				break
-			}
+		eligible, err := anyBranchAdmitsFace(ctx, r, e, q.Any, holds)
+		if err != nil {
+			return nil, err
 		}
 		if !eligible {
 			continue
@@ -446,6 +446,55 @@ func collectBranchPrimes(
 	}
 	slices.SortFunc(out, func(a, b *entity.Entity) int { return strings.Compare(a.ID, b.ID) })
 	return out, nil
+}
+
+// anyBranchAdmitsFace reports whether a branch whose relation half holds for
+// e also admits e's face row: its face set and its Props.
+func anyBranchAdmitsFace(
+	ctx context.Context, r Reader, e *entity.Entity, branches []store.GraphBranch, edgesHold []bool,
+) (bool, error) {
+	for i, br := range branches {
+		if !edgesHold[i] {
+			continue
+		}
+		if ok, err := branchRowHolds(ctx, r, e, br); err != nil || ok {
+			return ok, err
+		}
+	}
+	return false, nil
+}
+
+// branchRowHolds reports whether br's face set and Props admit the row e.
+// The Props read today's row under a read instant, as the SQL backends do.
+func branchRowHolds(ctx context.Context, r Reader, e *entity.Entity, br store.GraphBranch) (bool, error) {
+	if len(br.FaceIn) > 0 && !slices.Contains(br.FaceIn, e.Face) {
+		return false, nil
+	}
+	if len(br.Props) == 0 {
+		return true, nil
+	}
+	today, stillThere, err := rowToday(ctx, r, e)
+	if err != nil || !stillThere {
+		return false, err
+	}
+	return matchesProps(today, br.Props)
+}
+
+// rowToday returns the live row of e's id, type and face, and whether it
+// still exists. Without a read instant that is e itself.
+func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Entity, exists bool, err error) {
+	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
+		return e, true, nil
+	}
+	for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
+		Type: e.Type, IDs: []string{e.ID}, Faces: store.AtFaces(e.Face),
+	}) {
+		if err != nil {
+			return nil, false, err
+		}
+		return live, true, nil
+	}
+	return nil, false, nil
 }
 
 // branchRelationHolds evaluates the relation half of each branch of q.Any
@@ -612,15 +661,15 @@ func matchesAny(
 	ctx context.Context, r Reader, e *entity.Entity, branches []store.GraphBranch, sel store.FaceSelection,
 ) (bool, error) {
 	for _, br := range branches {
-		if len(br.FaceIn) > 0 && !slices.Contains(br.FaceIn, e.Face) {
-			continue
-		}
-		ok, err := branchEdgesHold(ctx, r, e, br, sel)
+		ok, err := branchRowHolds(ctx, r, e, br)
 		if err != nil {
 			return false, err
 		}
-		if ok {
-			return true, nil
+		if !ok {
+			continue
+		}
+		if ok, err = branchEdgesHold(ctx, r, e, br, sel); err != nil || ok {
+			return ok, err
 		}
 	}
 	return false, nil

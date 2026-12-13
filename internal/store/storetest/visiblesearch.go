@@ -417,6 +417,20 @@ func RunFacedVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 		requireFaces(t, map[string]entity.Face{"POL-1": published}, got)
 	})
 
+	t.Run("BranchPropsGateAHitOnItsOwnFaceRow", func(t *testing.T) {
+		s, _, vs := vsf(t)
+		seed(t, s)
+		scope := map[string]search.TypeScope{"policy": {Query: &store.GraphQuery{
+			EntityType: "policy",
+			Any: []store.GraphBranch{{Props: []store.PropPredicate{
+				{Property: "title", Op: store.PropEqual, Value: "alpha final", Scalar: true},
+			}}},
+		}}}
+		got := collectHits(t, vs.SearchVisible(ctx(), search.Query{Text: "alpha", World: world}, scope))
+		requireFaces(t, map[string]entity.Face{"POL-1": published}, got)
+		require.Empty(t, collectHits(t, vs.SearchVisible(ctx(), search.Query{Text: "sketch", World: world}, scope)))
+	})
+
 	t.Run("DeniedFaceIsNeverMatched", func(t *testing.T) {
 		s, _, vs := vsf(t)
 		seed(t, s)

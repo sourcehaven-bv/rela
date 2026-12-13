@@ -313,6 +313,8 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 			"a Related traversal still sees the edge as it stood")
 	})
 
+	t.Run("BranchPropsJudgeTheRowToday", func(t *testing.T) { testBranchPropsJudgeTheRowToday(t, f, sweepNow) })
+
 	t.Run("GateFoldedIntoATraversalReadsToday", func(t *testing.T) {
 		// A related(...) traversal is data and reads the instant; the read
 		// gate folded onto its endpoint (RelationPredicate.Gate) reads
@@ -543,4 +545,50 @@ func idsAt(t *testing.T, s store.Store, at time.Time) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// testBranchPropsJudgeTheRowToday pins that a role that reads only the rows
+// with a property value does not read the past of a row that has another value
+// now (TKT-FUW942A). FEAT-1 was open and is secret now, FEAT-2 the reverse,
+// FEAT-3 was open and is deleted.
+func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	s := f(t)
+	for id, title := range map[string]string{"FEAT-1": "open", "FEAT-2": "secret", "FEAT-3": "open"} {
+		createEntity(t, s, id, "", title)
+	}
+	sweepNow(t, s)
+	at := time.Now()
+	waitPast(at)
+	updateTitle(t, s, "FEAT-1", "secret")
+	updateTitle(t, s, "FEAT-2", "open")
+	deleteWithVersion(t, s, "FEAT-3")
+	sweepNow(t, s)
+
+	c := atCtx(t, s, at)
+	q := store.GraphQuery{EntityType: "feature", Faces: store.InWorld(store.TrivialScope()),
+		Any: []store.GraphBranch{{Props: []store.PropPredicate{
+			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
+		}}}}
+	var naive []string
+	for e, err := range graphquerynaive.Run(c, s, q) {
+		require.NoError(t, err)
+		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
+		naive = append(naive, e.ID)
+	}
+	require.Equal(t, []string{"FEAT-2"}, naive)
+	faces, err := s.MatchingFaces(c, q, []string{"FEAT-1", "FEAT-2", "FEAT-3"})
+	require.NoError(t, err)
+	require.Equal(t, map[string][]entity.Face{"FEAT-2": {""}}, faces)
+	var listed []string
+	for h, err := range store.GraphQueryHeaders(c, s, q) {
+		require.NoError(t, err)
+		listed = append(listed, h.ID)
+	}
+	require.Equal(t, []string{"FEAT-2"}, listed)
+
+	q.Any[0].Props = []store.PropPredicate{{Property: "title", Op: store.PropNotEqualOrEmpty, Value: "secret"}}
+	faces, err = s.MatchingFaces(c, q, []string{"FEAT-3"})
+	require.NoError(t, err)
+	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
 }
