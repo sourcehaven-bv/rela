@@ -33,8 +33,8 @@ func TestStatusFreshSchema(t *testing.T) {
 	require.NoError(t, err)
 	require.Equal(t, 0, current, "un-migrated schema is version 0")
 	// target is the highest embedded migration version — bump this when a new
-	// migration is added (0056_changesets.sql took it from 55 to 56).
-	require.Equal(t, 56, target, "binary embeds migrations through 0056")
+	// migration is added (0057_entity_id_since.sql took it from 56 to 57).
+	require.Equal(t, 57, target, "binary embeds migrations through 0057")
 }
 
 // TestStatusAfterMigrate verifies Status reports current==target once Migrate
