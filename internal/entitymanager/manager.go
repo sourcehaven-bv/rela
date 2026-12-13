@@ -2039,9 +2039,8 @@ type cascadeCapture struct {
 // relations, authorize every one a cascade would destroy, then delete.
 //
 // It performs STORE WORK ONLY. Version capture, alias notification and audit
-// all happen in the caller, after the transaction closes — see the Tx comment
-// at the call site for why that separation is load-bearing rather than
-// stylistic.
+// all happen in the caller, after the transaction closes; see [deletion] for
+// why.
 //
 // guardedOwned is the set of owned ids the anchor guard checked, or nil when
 // no guard ran.

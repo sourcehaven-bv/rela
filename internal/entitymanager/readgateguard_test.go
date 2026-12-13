@@ -57,12 +57,12 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 var callerGates = map[string]string{
 	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
-	"judgeFinal":              "updateCore calls it",
+	"judgeFinal":              "updateCore calls it, whose entry points gate the row first",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
 	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
-		"updateCore, whose entry points gate the row first",
-	"checkRowRefs": "called from prepareCreate, which creates the row, and from updateCore, whose " +
-		"entry points gate the row first",
+		"judgeFinal, after updateCore's entry points gated the row",
+	"checkRowRefs": "called from prepareCreate, which creates the row, and from judgeFinal, after " +
+		"updateCore's entry points gated the row",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
 	"authorizeTag":      "VersionTags.prepare runs requireReadableRow on the row before calling it",
 	"authorizeRename": "RenameEntity runs requireReadableRow on the family before it calls " +
@@ -227,6 +227,10 @@ func (m *Manager) GatedHelperCaller(ctx context.Context) error {
 	return m.helper(ctx)
 }
 
+func (m *Manager) MethodValue(ctx context.Context) error {
+	return m.store.Tx(ctx, m.helper)
+}
+
 func (m *Manager) terminal(ctx context.Context) error {
 	return m.authorizeAndAudit(ctx, req)
 }
@@ -247,10 +251,10 @@ func (m *Manager) TerminalCaller(ctx context.Context) error {
 	for _, b := range res.bad {
 		got = append(got, b[strings.Index(b, "(")+1:len(b)-1])
 	}
-	if want := "Planted,Closure,Direct,EmptyGate,HelperCaller"; strings.Join(got, ",") != want {
+	if want := "Planted,Closure,Direct,EmptyGate,HelperCaller,MethodValue"; strings.Join(got, ",") != want {
 		t.Errorf("ungated = %v, want %s: the gate after the call must not count, a call inside a "+
 			"closure belongs to its enclosing function, a direct AuthorizeWrite counts, an empty-family "+
-			"gate does not gate, and a caller of a listed helper is checked too", got, want)
+			"gate does not gate, and a caller of a listed helper, or of a method value of one, is checked too", got, want)
 	}
 	if len(res.emptyGates) != 2 {
 		t.Errorf("empty gates = %v, want the nil family and the zero entityFamily", res.emptyGates)
@@ -275,6 +279,18 @@ type gateFacts struct {
 type namedCall struct {
 	callee string
 	pos    token.Pos
+}
+
+// passedMethods returns the methods call takes as arguments: the callee runs
+// them, so they count as called here.
+func passedMethods(call *ast.CallExpr) []namedCall {
+	var out []namedCall
+	for _, arg := range call.Args {
+		if sel, ok := arg.(*ast.SelectorExpr); ok {
+			out = append(out, namedCall{sel.Sel.Name, sel.Pos()})
+		}
+	}
+	return out
 }
 
 // scanReadGates checks every top-level function in files. A call to an
@@ -310,6 +326,7 @@ func scanReadGates(
 					return true
 				}
 				facts.calls = append(facts.calls, namedCall{name, call.Pos()})
+				facts.calls = append(facts.calls, passedMethods(call)...)
 				return true
 			})
 			if facts.firstGate.IsValid() {

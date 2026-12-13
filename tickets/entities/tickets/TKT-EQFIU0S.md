@@ -6,7 +6,7 @@ kind: refactor
 priority: high
 effort: m
 started: "2026-12-13"
-status: in-progress
+status: review
 ---
 
 ## Description

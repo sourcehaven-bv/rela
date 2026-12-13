@@ -19,25 +19,31 @@ import (
 // connection, so a version written inside the transaction would survive a
 // rollback, and slow work there would hold up every writer.
 type deletion interface {
-	// guardDelete asks the channel guard, which may detach channels, and reads what
-	// recordDelete needs. It runs after every other check and outside a transaction.
+	// guardDelete asks the channel guard, which may detach channels, and
+	// reads what recordDelete needs. It runs after the authorization, so that
+	// a refusal detaches nothing, and before the transaction, so that a block
+	// writes nothing. The version is compared later; undoDelete covers that.
 	guardDelete(ctx context.Context) error
-	// writeDelete checks again, deletes and audits on tx. It sees the set of rows
-	// and edges the store deletes, so what it authorizes is what goes.
+	// writeDelete checks again, deletes and audits on tx. It sees the rows
+	// and edges that the store deletes, so what it authorizes is what goes.
 	writeDelete(ctx context.Context, tx store.Store) error
-	// undoDelete undoes guardDelete after writeDelete or its transaction failed with err, and
-	// audits what a store that cannot roll back deleted (issue #929).
+	// undoDelete undoes guardDelete after writeDelete or its transaction
+	// failed with err, and audits what a store that cannot roll back deleted
+	// (issue #929).
 	undoDelete(ctx context.Context, err error)
 	// recordDelete writes the versions and tells the subscribers, after the commit.
 	recordDelete(ctx context.Context) *entity.DeleteResult
 }
 
-// runDeletion runs the phases of d in a transaction of its own.
+// runDeletion runs the phases of d in one transaction, or in the one that ctx
+// carries.
 func runDeletion(ctx context.Context, m *Manager, d deletion) (*entity.DeleteResult, error) {
 	if err := d.guardDelete(ctx); err != nil {
 		return nil, err
 	}
-	if err := auditTx(ctx, m.deps, true, d.writeDelete); err != nil {
+	if err := auditTx(ctx, m.deps, true, func(txCtx context.Context, tx store.Store) error {
+		return d.writeDelete(txCtx, tx)
+	}); err != nil {
 		d.undoDelete(ctx, err)
 		return nil, err
 	}
@@ -47,7 +53,8 @@ func runDeletion(ctx context.Context, m *Manager, d deletion) (*entity.DeleteRes
 // familyToDelete reads every face of id and authorizes deleting each one:
 // one face would let a grant on `policy@draft` remove `policy@published`
 // (BUG-1YN750). The read gate comes first, so that a denial never confirms
-// that an entity exists. A store error is returned as it is, not as a miss.
+// that an entity exists. A store error is returned as it is: reported as a
+// miss, it would skip the ACL check.
 func familyToDelete(ctx context.Context, m *Manager, id string) ([]*entity.Entity, familyAuthorization, error) {
 	family, err := familyRows(ctx, m.deps.Store, id)
 	if err != nil {
@@ -239,6 +246,8 @@ type faceDeletion struct {
 	incoming, outgoing []*entity.Relation
 }
 
+// prepareFaceDelete reads the face and authorizes deleting it. The read gate
+// comes first, so that a denial never confirms that the face exists.
 func prepareFaceDelete(
 	ctx context.Context, m *Manager, id string, face entity.Face, cascade bool, pre deleteExpect,
 ) (*faceDeletion, error) {
@@ -281,7 +290,7 @@ func (d *faceDeletion) guardDelete(ctx context.Context) error {
 
 // writeDelete authorizes again when the type changed since the first read. The
 // store decides again whether this is the last face; an edge it removed that
-// was not authorized fails the delete, so that it rolls back.
+// was not authorized fails the delete, which a transactional store rolls back.
 func (d *faceDeletion) writeDelete(ctx context.Context, tx store.Store) error {
 	if err := d.pre.check(ctx, tx); err != nil {
 		return err
@@ -317,7 +326,7 @@ func (d *faceDeletion) undoDelete(ctx context.Context, err error) {
 }
 
 // recordDelete also releases the files that only this face referenced (RR-0SD5ER).
-// A delete of the whole entity needs no such step.
+// With the last face the store removes every file itself.
 func (d *faceDeletion) recordDelete(ctx context.Context) *entity.DeleteResult {
 	d.m.recordDeleteVersion(ctx, d.current)
 	notifyAliasesOfFaceDelete(ctx, d.m.deps.AliasRewriter, d.id, d.face)

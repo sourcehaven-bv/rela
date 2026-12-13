@@ -92,8 +92,8 @@ func (u *updateWork) validate() []*metamodel.ValidationError {
 }
 
 // judgeFinal checks the transitions from old to e and the row references of e, on
-// the values after the automations. Every update passes here, so no path can
-// skip a guard or a precondition (TKT-E4LW2).
+// the values after the automations. Every update through updateCore passes
+// here, so none can skip a guard or a precondition (TKT-E4LW2).
 func (u *updateWork) judgeFinal(ctx context.Context) error {
 	deps := u.m.deps
 	if err := deps.Transitions.EnforceUpdate(
@@ -104,8 +104,9 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 	return checkRowRefs(ctx, u.m, u.e, u.old)
 }
 
-// write stores e in one transaction with its unique check, relation rules,
-// audit record and update hook. A replace joined to this update
+// write stores e with its unique check, relation rules, audit record and
+// update hook, in one transaction where there is one. The unique check leaves
+// out e itself, so saving an unchanged value is no conflict. A replace joined to this update
 // ([PatchWithRelations]) is checked and written in the same transaction; its
 // check goes first, so that the update's relation rules see the edges that
 // its scope check clears ([afterEdges]).
