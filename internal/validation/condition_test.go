@@ -190,6 +190,7 @@ func TestSelectorEvalErrorIsReported(t *testing.T) {
 
 	if len(res.LoadErrors) != 1 || res.LoadErrors[0].RuleName != "match-needs-due" ||
 		!strings.Contains(res.LoadErrors[0].Message, `when_condition on "T-1"`) {
+
 		t.Errorf("LoadErrors = %+v, want one naming the rule, the key and T-1", res.LoadErrors)
 	}
 	if len(res.Violations) != 1 || res.Violations[0].EntityID != "T-2" {

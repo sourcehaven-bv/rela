@@ -113,8 +113,7 @@ func CompileHeadlessFlows(meta *metamodel.Metamodel, st store.Store) (*transitio
 // BuildTransitionWiring builds the executable state machines from the metamodel
 // and the wiring collaborators the entitymanager needs. A metamodel with no
 // transitions yields an empty (no-op) enforcer. Returns an error when a
-// machine is malformed or a copy guard names a rule that cannot be evaluated
-// on its source face (surfaced at boot). Exported so test fixtures wire the
+// machine is malformed (surfaced at boot). Exported so test fixtures wire the
 // enforcer through the same path as production.
 //
 // resolvedACL determines the guard's fail-closed posture: when it is a

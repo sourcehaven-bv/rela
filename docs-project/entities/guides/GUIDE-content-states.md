@@ -632,7 +632,7 @@ local out = {}
 for _, r in ipairs(rela.get_relations({from = entity.id, type = "covers"})) do
   if r.from_face == entity.face then
     local risk = rela.get_entity(r.to)
-    if risk and not risk:prop("treated") then
+    if not risk or not risk:prop("treated") then
       table.insert(out, {message = r.to .. " has no treatment plan"})
     end
   end
@@ -641,15 +641,20 @@ if #out > 0 then return out end
 ```
 
 `rela.get_relations` returns the edges of every face of the entity, so the
-script keeps the ones on the face it checks (`r.from_face == entity.face`).
+script keeps the ones on the face it checks (`r.from_face == entity.face`). It
+leaves out edges to entities the caller cannot read. `rela.get_entity` returns
+`nil` when a read fails, so the script reports that as a problem too.
 The rules work as follows:
 
 - Each rule must exist and apply to the source type. A rule with `faces:`
-  must list the face the copy reads.
+  must list the face the copy reads. A rule without `entity_type:` whose
+  `when` names a property the source type lacks does not apply to it.
 - A rule may count edges with `relations:`. An outgoing constraint counts the
   identity edges and the edges of the face the copy reads. A `related(...)`
   condition follows identity-scoped relations only; the schema fails to load
-  when a rule follows a content-scoped relation that way.
+  when a rule follows a content-scoped relation that way. It can also not
+  follow an outgoing relation for a caller who may read the source type only on
+  named faces: the copy is then refused. Use `relations:` for such callers.
 - Filters and conditions are checked when the server starts. A Lua script
   is not checked then; a script that fails refuses the copy.
 - The rules run when the copy is invoked, before anything is written. They
@@ -659,8 +664,11 @@ The rules work as follows:
   that fails to run, such as a Lua error or a timeout, refuses it too. So does
   a `when` or `when_condition` that fails on the source, for example because a
   property holds an invalid pattern. A condition on an empty property does not
-  fail: the rule does not apply then. The details go to the server log. All
-  rules of one copy share a time limit of ten seconds.
+  fail: the rule does not apply then. If a `when`, `then`, `when_condition` or
+  `then_condition` reads a property of the source whose value is not of the
+  declared type, such as "5.000" for an integer, the copy is refused too. The
+  details go to the server log. All rules of one copy share a time limit of ten
+  seconds.
 - The rules read as the caller. They see only the entities, relations and
   properties the caller may read, so a message can never name something the
   caller cannot see. It also means an entity the caller cannot read does not

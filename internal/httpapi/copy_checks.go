@@ -26,6 +26,10 @@ const (
 	maxCopyFindingRunes = 300
 )
 
+// maxCopyLogRunes bounds one error in the server log. A caller can repeat the
+// copy, and an error can quote a value of the source.
+const maxCopyLogRunes = 1000
+
 // entityRuleChecker runs one validation rule against one entity.
 type entityRuleChecker interface {
 	CheckEntity(ctx context.Context, rule metamodel.ValidationRule, e *entityPkg.Entity) validator.RuleResult
@@ -97,11 +101,11 @@ func logRuleFailures(rule, id string, f validator.RuleFailures) {
 			path = se.LuaPath
 		}
 		slog.Warn("dataentry: copy validation script failed", "rule", rule, "entity", id,
-			"path", path, "line", se.LuaLine, "error", se.LuaMessage)
+			"path", path, "line", se.LuaLine, "error", truncateRunes(se.LuaMessage, maxCopyLogRunes))
 	}
 	if len(f.LoadErrors) > 0 || len(f.Unread) > 0 {
 		slog.Warn("dataentry: copy validation rule could not run", "rule", rule, "entity", id,
-			"load_errors", fmt.Sprint(f.LoadErrors), "unread_rows", len(f.Unread))
+			"load_errors", truncateRunes(fmt.Sprint(f.LoadErrors), maxCopyLogRunes), "unread_rows", len(f.Unread))
 	}
 }
 
@@ -117,12 +121,18 @@ func boundFindings(in []entitymanager.CopyFinding) []entitymanager.CopyFinding {
 			})
 			break
 		}
-		if r := []rune(f.Message); len(r) > maxCopyFindingRunes {
-			f.Message = string(r[:maxCopyFindingRunes]) + "…"
-		}
+		f.Message = truncateRunes(f.Message, maxCopyFindingRunes)
 		out = append(out, f)
 	}
 	return out
+}
+
+// truncateRunes cuts s to limit runes and marks the cut.
+func truncateRunes(s string, limit int) string {
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit]) + "…"
+	}
+	return s
 }
 
 // uncheckedFindings returns one unchecked finding per rule, with format

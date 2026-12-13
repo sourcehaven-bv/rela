@@ -21,13 +21,14 @@ import (
 // skips it. Every clause and condition must compile on each remaining type.
 // A clause predicate cannot express ([predicatefns.ErrNotTranspilable])
 // must instead pass [filter.CheckClause], the legacy matcher's own check.
+// A copy guard may not name a rule that skips the type the copy reads.
 func CheckRules(meta *metamodel.Metamodel) []string {
 	ev := predicatefns.NewEvaluator(meta)
 	problems := make([]string, 0, len(meta.Validations))
 	for i := range meta.Validations {
 		problems = append(problems, checkRule(meta, ev, &meta.Validations[i])...)
 	}
-	return problems
+	return append(problems, excludedGuards(meta, ev)...)
 }
 
 func checkRule(meta *metamodel.Metamodel, ev *predicatefns.Evaluator, rule *metamodel.ValidationRule) []string {

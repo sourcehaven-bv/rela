@@ -1,0 +1,71 @@
+package validation
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/lua"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store"
+)
+
+// TestCheckGuard_OffTypeValue pins that a stored value of the wrong type does
+// not switch a guard rule off by reading as empty, while an empty value still
+// means the rule does not apply.
+func TestCheckGuard_OffTypeValue(t *testing.T) {
+	when := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		When: []string{"count>1000"}, Then: []string{"title=approved"}}
+	cond := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		WhenCondition: "entity.count > 1000", Then: []string{"title=approved"}}
+	equal := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		WhenCondition: "entity.count == 5000", Then: []string{"title=approved"}}
+	then := metamodel.ValidationRule{Name: "r", EntityType: "ticket", ThenCondition: "entity.count ~= 5000"}
+	for _, tc := range []struct {
+		name           string
+		rule           metamodel.ValidationRule
+		props          map[string]any
+		wantUnchecked  bool
+		wantViolations int
+	}{
+		{"when applies", when, map[string]any{"count": 5000}, false, 1},
+		{"when off-type", when, map[string]any{"count": "5.000"}, true, 0},
+		{"when empty", when, map[string]any{"count": ""}, false, 0},
+		{"when absent", when, nil, false, 0},
+		{"condition off-type", cond, map[string]any{"count": "5.000"}, true, 0},
+		{"condition absent", cond, nil, false, 0},
+		{"equality off-type", equal, map[string]any{"count": "5.000"}, true, 0},
+		{"then off-type", then, map[string]any{"count": "5.000"}, true, 0},
+		{"off-type value the rule does not read", when, map[string]any{"count": 1, "due": "soon"}, false, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := New(ruleCheckMeta(tc.rule), lua.ReadDeps{World: store.TrivialScope()})
+			res := svc.CheckGuard(t.Context(), tc.rule, &entity.Entity{ID: "T-1", Type: "ticket", Properties: tc.props})
+			if res.HasErrors() != tc.wantUnchecked || len(res.Violations) != tc.wantViolations {
+				t.Fatalf("errors %+v, violations %+v; want unchecked %v, %d violations",
+					res.LoadErrors, res.Violations, tc.wantUnchecked, tc.wantViolations)
+			}
+			if tc.wantUnchecked && strings.Contains(res.LoadErrors[0].Message, "5.000") {
+				t.Errorf("the message quotes the value: %q", res.LoadErrors[0].Message)
+			}
+		})
+	}
+}
+
+// TestCheckRules_GuardRuleThatNeverRuns pins that a copy guard cannot name a
+// rule whose `when:` leaves out the type the copy reads.
+func TestCheckRules_GuardRuleThatNeverRuns(t *testing.T) {
+	meta := ruleCheckMeta(metamodel.ValidationRule{Name: "r", When: []string{"status=done"}, Then: []string{"title!="}})
+	copies := func(from string) map[string]metamodel.CopyDef {
+		return map[string]metamodel.CopyDef{"publish": {From: from, Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
+	}
+	meta.Copies = copies("ticket@draft")
+	if problems := CheckRules(meta); len(problems) != 0 {
+		t.Fatalf("unexpected problems: %v", problems)
+	}
+	meta.Copies = copies("note@draft")
+	problems := CheckRules(meta)
+	if len(problems) != 1 || !strings.Contains(problems[0], `copy "publish"`) || !strings.Contains(problems[0], `"note"`) {
+		t.Fatalf("problems = %v, want one naming the copy and the type", problems)
+	}
+}

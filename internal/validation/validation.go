@@ -832,38 +832,44 @@ func (s *Service) checkRelationConstraint(
 		return "", false, errRelationsUnread
 	}
 
-	count := 0
+	known, unknown := 0, 0
 	for _, rel := range related {
-		if s.countsToward(rel, c, whereFilters, resolveFar) {
-			count++
+		switch s.judgeEdge(rel, c, whereFilters, resolveFar) {
+		case edgeMatches:
+			known++
+		case edgeUnknown:
+			unknown++
+		case edgeExcluded:
 		}
 	}
 
 	constraintDesc := describeRelationConstraint(relType, c)
-	if c.Min != nil && count < *c.Min {
+	if c.Min != nil && known < *c.Min {
 		return fmt.Sprintf("requires at least %d %s relation(s), has %d",
-			*c.Min, constraintDesc, count), false, nil
+			*c.Min, constraintDesc, known), false, nil
 	}
-	if c.Max != nil && count > *c.Max {
+	if c.Max != nil && known+unknown > *c.Max {
 		return fmt.Sprintf("must have at most %d %s relation(s), has %d",
-			*c.Max, constraintDesc, count), false, nil
+			*c.Max, constraintDesc, known+unknown), false, nil
 	}
 	return "", true, nil
 }
 
-// countsToward reports whether one edge counts toward a constraint's bound.
+// edgeVerdict says whether one edge matches a relation constraint's filters.
+type edgeVerdict int
+
+const (
+	edgeExcluded edgeVerdict = iota
+	edgeMatches
+	// edgeUnknown is an edge whose far entity could not be judged.
+	edgeUnknown
+)
+
+// judgeEdge decides whether one edge matches c's type and property filters.
 //
-// The per-edge decision, extracted so the three concerns it balances stay
-// legible: the type filter, the property filters, and what to do about an
-// edge whose far entity could not be read.
-//
-// # Each bound fails closed
-//
-// An edge we cannot evaluate must not be silently dropped. Dropping it
-// undercounts, which is conservative for Min (the gate still fires) but
-// ANTI-conservative for Max: a `max: 0` gate would report "satisfied"
-// precisely because the edges it was meant to catch could not be checked. So
-// an unevaluable edge counts whenever Max is set, and is skipped otherwise.
+// Each bound fails closed on an unknown edge: it counts against `max:` and
+// does not count toward `min:`. Either way around, a gate would report
+// "satisfied" because the edges it is about could not be checked.
 //
 // That covers the edges that REACH here: dangling references and `where`
 // clauses the far type cannot answer. Edges whose endpoints the acting
@@ -871,40 +877,43 @@ func (s *Service) checkRelationConstraint(
 // upstream — which is deliberate and documented on
 // [metamodel.RelationConstraint]: a gate speaks about the visible graph, not
 // the whole one.
-func (s *Service) countsToward(
+func (s *Service) judgeEdge(
 	rel Related, c metamodel.RelationConstraint, whereFilters []*filter.Filter, resolveFar bool,
-) bool {
+) edgeVerdict {
 	// Nothing was read, so there is nothing to filter on: every edge counts,
 	// exactly as before this seam existed.
 	if !resolveFar {
-		return true
+		return edgeMatches
 	}
-	failClosed := c.Max != nil
 
 	// A type filter is answered from the edge's own far type. An UNRESOLVED
 	// edge has none, so it cannot be shown to be excluded and falls through
 	// to the fail-closed decision rather than being dropped here — dropping
 	// it would be the undercount a `max:` bound reads as success.
 	if !rel.Resolved {
-		return failClosed
+		return edgeUnknown
 	}
 	if c.TargetType != "" && !s.sameEntityType(rel.Type, c.TargetType) {
-		return false
+		return edgeExcluded
 	}
 	if len(whereFilters) == 0 {
-		return true
+		return edgeMatches
 	}
 
 	targetDef, ok := s.deps.Meta.GetEntityDef(rel.Type)
 	if !ok {
-		return failClosed
+		return edgeUnknown
 	}
 	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
 	matches, err := filter.MatchAll(rec, whereFilters, targetDef, s.deps.Meta)
-	if err != nil {
-		return failClosed
+	switch {
+	case err != nil:
+		return edgeUnknown
+	case matches:
+		return edgeMatches
+	default:
+		return edgeExcluded
 	}
-	return matches
 }
 
 // sameEntityType reports whether two type names denote the same declared

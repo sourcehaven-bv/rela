@@ -3915,7 +3915,9 @@ violation when the count falls outside `[min, max]`. It runs only for entities
 that match `when`.
 
 Counting is per **edge**, not per distinct far entity: two edges to the same
-entity count two.
+entity count two. An edge whose far entity cannot be checked, such as a missing
+entity or a value a `where` condition cannot compare, counts against `max` and
+does not count toward `min`.
 
 ### Direction and target type
 
