@@ -220,3 +220,20 @@ describe('HistoryView subject', () => {
     expect(again.find('.page-header p').text()).toContain('policy · POL-1')
   })
 })
+
+describe('HistoryView proposer', () => {
+  beforeEach(() => {
+    setActivePinia(createPinia())
+    vi.clearAllMocks()
+    mockRouteQuery.value = {}
+  })
+
+  it('names the proposer beside the reviewer, and nothing for a direct write', async () => {
+    const proposed = { proposed_by: { changeset: 'CS-1', user: 'bot', tool: 'mcp' } }
+    const w = await mountWith([meta({ version: 1 }), meta({ version: 2, ...proposed })])
+
+    const notes = w.findAll('[data-testid="version-proposed-by"]')
+    expect(notes.map((n) => n.text())).toEqual(['proposed by bot'])
+    expect(w.text()).toContain('edith@example.com')
+  })
+})

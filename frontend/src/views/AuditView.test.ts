@@ -48,6 +48,7 @@ describe('AuditView', () => {
               subject: { kind: 'entity', type: 'ticket', id: 'TKT-1' },
               principal: { user: 'alice', tool: 'web' },
               summary: 'status changed',
+              proposed_by: { changeset: 'CS-1', user: 'bot', tool: 'mcp' },
             },
           },
         ],
@@ -82,6 +83,8 @@ describe('AuditView', () => {
     const rows = wrapper.findAll('[data-testid="audit-row"]')
     expect(rows).toHaveLength(2)
     expect(rows[1].text()).toContain('TKT-1 affects → CON-1')
+    expect(rows[0].find('[data-testid="audit-proposed-by"]').text()).toBe('proposed by bot')
+    expect(rows[1].find('[data-testid="audit-proposed-by"]').exists()).toBe(false)
     expect(wrapper.find('.audit-more').exists()).toBe(false)
   })
 })

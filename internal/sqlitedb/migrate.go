@@ -12,7 +12,7 @@ import (
 // schemaVersion is the shape of the tables this binary expects. Bump it
 // whenever schemaSQL changes shape, and append the step that carries an
 // existing database forward to [migrations].
-const schemaVersion = 44
+const schemaVersion = 45
 
 // SchemaVersion reports the table shape this binary expects, so the CLI can
 // show a real number rather than prose.
@@ -425,6 +425,20 @@ var migrations = []migration{
 			return sqlSteps(auditSubjectStartsBackfill)(ctx, conn)
 		},
 	},
+	{
+		// v44 → v45: who proposed a row's most recent write, and the write a
+		// version captured (TKT-OS513VI). Older rows read as direct writes.
+		to:    45,
+		apply: addColumns(proposalColumns),
+	},
+}
+
+// proposalColumns hold a write's store.Proposal, matching pgstore migration
+// 0058. The marked tables carry it through a soft delete and restore.
+var proposalColumns = []addedColumn{
+	{"entities", "proposal"}, {"relations", "proposal"},
+	{"marked_entities", "proposal"}, {"marked_relations", "proposal"},
+	{"entity_versions", "proposal"}, {"relation_versions", "proposal"},
 }
 
 // auditSubjectColumns are the face and lifecycle columns of audit_subjects,

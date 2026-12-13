@@ -73,13 +73,13 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 			    last_edited_by_user = $8, last_edited_by_tool = $9,
 			    origin_kind = $10, origin_source = $11, origin_source_face = $12,
 			    origin_source_type = $13, origin_definition = $14,
-			    mention_targets = $15, mentions_hash = $16
+			    mention_targets = $15, mentions_hash = $16, proposal = $17
 			WHERE id = $1 AND face = $2 RETURNING updated_at`
 		var updatedAt time.Time
 		if err := s.db.QueryRow(ctx, update, id, string(temporary), string(e.Face), e.Type, props,
 			e.Content, entitySearchText(e), editorUser, editorTool,
 			origin.kind, origin.source, origin.sourceFace, origin.sourceType, origin.definition,
-			mentionTargets, mentionHash).Scan(&updatedAt); err != nil {
+			mentionTargets, mentionHash, origin.proposal).Scan(&updatedAt); err != nil {
 			return s.mapConflict(err)
 		}
 		row := e.Clone()

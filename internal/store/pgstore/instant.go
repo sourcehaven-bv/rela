@@ -190,7 +190,7 @@ const snapshotTemplate = `entities AS NOT MATERIALIZED (
          l.last_edited_by_user, l.last_edited_by_tool, l.face,
          l.origin_kind, l.origin_source, l.origin_source_face, l.origin_source_type, l.origin_definition,
          l.content_hash, l.mention_targets, l.mentions_hash,
-         l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3, l.search_title
+         l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3, l.search_title, l.proposal
   FROM {S}.entities l
   WHERE l.updated_at <= {T}
     AND NOT EXISTS (SELECT 1 FROM {S}.entity_versions x
@@ -209,7 +209,8 @@ const snapshotTemplate = `entities AS NOT MATERIALIZED (
          NULL::text, NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint,
          lower(COALESCE(NULLIF(v.properties ->>
                           (SELECT p.prop FROM {S}.search_title_props p WHERE p.type = v.type), ''),
-                        v.entity_id))
+                        v.entity_id)),
+         v.proposal
   FROM (SELECT DISTINCT ON (x.entity_id, x.face) x.*, COALESCE(x.content_at, x.created_at) AS at
         FROM {S}.entity_versions x
         WHERE COALESCE(x.content_at, x.created_at) <= {T}
@@ -230,7 +231,7 @@ const snapshotTemplate = `entities AS NOT MATERIALIZED (
 relations AS NOT MATERIALIZED (
     SELECT l.from_id, l.rel_type, l.to_id, l.properties, l.content, l.created_at, l.updated_at, l.seq,
            l.rel_record_id, l.last_edited_by_user, l.last_edited_by_tool, l.from_face, l.content_hash,
-           l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3
+           l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3, l.proposal
     FROM {S}.relations l
     WHERE l.updated_at <= {T}
       AND NOT EXISTS (SELECT 1 FROM {S}.relation_versions x
@@ -239,7 +240,7 @@ relations AS NOT MATERIALIZED (
     UNION ALL
     SELECT v.from_id, v.rel_type, v.to_id, v.properties, v.content, v.at, v.at, 0::bigint,
            v.rel_record_id, NULLIF(v.principal_user, ''), NULLIF(v.principal_tool, ''), v.from_face, NULL::text,
-           NULL::text, NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint
+           NULL::text, NULL::bigint, NULL::bigint, NULL::bigint, NULL::bigint, v.proposal
     FROM (SELECT DISTINCT ON (x.rel_record_id) x.*, COALESCE(x.content_at, x.created_at) AS at
           FROM {S}.relation_versions x
           WHERE COALESCE(x.content_at, x.created_at) <= {T}

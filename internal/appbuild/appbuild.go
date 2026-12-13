@@ -3568,6 +3568,7 @@ func (r versionRecorder) RecordVersion(ctx context.Context, v entitymanager.Vers
 		PrincipalUser: v.PrincipalUser,
 		PrincipalTool: v.PrincipalTool,
 		TriggeredBy:   v.TriggeredBy,
+		Proposal:      v.Proposal,
 	})
 }
 
@@ -3618,6 +3619,7 @@ func (r relationVersionRecorder) RecordRelationVersion(
 		PrincipalUser: v.PrincipalUser,
 		PrincipalTool: v.PrincipalTool,
 		TriggeredBy:   v.TriggeredBy,
+		Proposal:      v.Proposal,
 	})
 }
 

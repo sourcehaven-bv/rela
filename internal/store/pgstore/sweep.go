@@ -430,7 +430,7 @@ const candidateSelect = `
 		SELECT e.id, e.face, e.type, e.content, e.properties,
 		       e.last_edited_by_user, e.last_edited_by_tool,
 		       e.origin_kind, e.origin_source, e.origin_source_face,
-		       e.origin_source_type, e.origin_definition,
+		       e.origin_source_type, e.origin_definition, e.proposal,
 		       lvc.content_hash, lvc.vseq, lvc.op,
 		       (lv.vseq IS NOT NULL AND lv.op <> 'delete') AS live_lineage,
 		       e.xmin::text, e.updated_at
@@ -551,6 +551,7 @@ func (c sweepCandidate) versionInput(schemaHash string, projJSON []byte) (store.
 		// mean the last write was a direct edit, and that stays the zero
 		// Origin rather than becoming a literal "manual".
 		Origin:    scanOrigin(c.origin),
+		Proposal:  store.ParseProposal(c.origin.proposal),
 		Op:        store.VersionOpCreate,
 		ContentAt: c.updatedAt,
 	}
@@ -606,6 +607,7 @@ type relationSweepCandidate struct {
 	xmin       string
 	editorUser *string
 	editorTool *string
+	proposal   *string
 	// updatedAt mirrors sweepCandidate's.
 	updatedAt time.Time
 }
@@ -636,7 +638,7 @@ func (s *sweep) selectRelationCandidates(
 	const q = `
 		SELECT r.rel_record_id, r.from_id, r.from_face, r.rel_type, r.to_id,
 		       r.content, r.properties,
-		       r.last_edited_by_user, r.last_edited_by_tool,
+		       r.last_edited_by_user, r.last_edited_by_tool, r.proposal,
 		       lv.content_hash,
 		       (lv.vseq IS NOT NULL) AS has_version,
 		       r.xmin::text, r.updated_at
@@ -664,7 +666,7 @@ func (s *sweep) selectRelationCandidates(
 			latestHash *string // NULL when the lineage has no version yet
 		)
 		if err := rows.Scan(&c.recordID, &c.from, &c.fromFace, &c.relType, &c.to,
-			&c.content, &c.props, &c.editorUser, &c.editorTool,
+			&c.content, &c.props, &c.editorUser, &c.editorTool, &c.proposal,
 			&latestHash, &c.hasVersion, &c.xmin, &c.updatedAt); err != nil {
 			return nil, err
 		}
@@ -696,6 +698,7 @@ func (s *sweep) captureRelation(
 		Projection:    projJSON,
 		PrincipalUser: principalUser,
 		PrincipalTool: principalTool,
+		Proposal:      store.ParseProposal(c.proposal),
 		ContentAt:     c.updatedAt,
 	}
 	contentHash := contentHashOfRelation(in)

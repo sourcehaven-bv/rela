@@ -2946,7 +2946,9 @@ is read-gated on the same principles as everything else:
   from a nonexistent id — history is never a side channel for reading a hidden
   entity's content. Every returned snapshot is run through the same serializer
   redaction as a live read, so `visible:`-denied properties never appear in a
-  historical version either.
+  historical version either. A version names its author and, when the change was
+  proposed, the proposer and the changeset id. It does not show the proposer's
+  resolved identity or the reviewer who edited the proposal.
 - **Deleted-entity history** has no live entity to evaluate a per-entity verdict
   against (the conferring relations are gone), so it is gated on a global named
   permission, **`history:read`**. Grant it via a role's `permissions:` list,

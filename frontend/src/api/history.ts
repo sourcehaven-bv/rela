@@ -31,6 +31,16 @@ interface VersionOrigin {
   definition?: string
 }
 
+/**
+ * Who proposed a write that a reviewer accepted. `principal` names the
+ * reviewer. Absent for a direct write.
+ */
+export interface VersionProposal {
+  changeset: string
+  user: string
+  tool: string
+}
+
 /** One row of an entity's version timeline (metadata only). */
 export interface VersionMeta {
   version: number
@@ -47,6 +57,7 @@ export interface VersionMeta {
    * create or an update, and this annotates that rather than replacing it.
    */
   origin?: VersionOrigin
+  proposed_by?: VersionProposal
 }
 
 /** A full version snapshot: metadata plus the entity as it was, redacted. */
@@ -59,6 +70,7 @@ export interface VersionSnapshot {
   entity: Entity
   /** Provenance, on the same terms as the timeline row's — see [VersionOrigin]. */
   origin?: VersionOrigin
+  proposed_by?: VersionProposal
 }
 
 interface TimelineResponse {
@@ -156,6 +168,7 @@ export interface RelationVersionMeta {
   prev_from?: string
   prev_to?: string
   triggered_by?: string
+  proposed_by?: VersionProposal
 }
 
 /** A full relation version snapshot: metadata plus the relation as it was. */
@@ -167,6 +180,7 @@ export interface RelationVersionSnapshot {
   op: string
   created_at: string
   principal: { user: string; tool: string }
+  proposed_by?: VersionProposal
   relation: {
     from: string
     type: string

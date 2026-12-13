@@ -21,8 +21,8 @@ CLI and the web app.
 
 Out: setting the value (TKT-A00VEE0). Steps of a flow that a change starts:
 they run later, from the stored run. The record that creates the run names the
-proposer, and every step record names the run. The version of a soft delete,
-which a later purge writes: applying a change deletes for good. The change feed
+proposer, and every step record names the run. The version that the purge of a
+soft delete writes later: the audit record of the delete names the proposer. The change feed
 (`/_changes`). Versions of a project that were
 made by git (the file store has no version history of its own).
 
@@ -38,7 +38,7 @@ made by git (the file store has no version history of its own).
 3. A later direct write has none of it.
 4. Writes by an automation, a cascade and a background job that the change
    triggers carry it. A run of a job that covers several saves names what the
-   latest of them had: its proposal, or none.
+   latest of them had: its changeset, or none.
 5. The history API, `rela history` and the web app show the proposer.
 
 ## Research
@@ -74,8 +74,8 @@ a background job is kept for a save that collapses into a queued job.
 2. `store.Proposal{Changeset, User, Tool}`, with `store.WithProposal` and
    `store.ProposalFrom`. `withStoreAttribution`, which every write of the
    manager passes, also sets it from the audit value, also for an unknown
-   principal. `DeleteRelation`, the deletes, rename, restore and the version
-   tags do not call it today; they will. An update that a `relation_removed`
+   principal. `DeleteRelation`, the deletes, rename and restore do not call it
+   today; they will. An update that a `relation_removed`
    trigger makes then also gets its author, which is missing today.
 3. One nullable TEXT column `proposal` (JSON text) on `entities`, `relations`,
    `entity_versions` and `relation_versions`, in pgstore and sqlitestore. Every
@@ -87,13 +87,13 @@ a background job is kept for a save that collapses into a queued job.
    `RelationVersionInput` get `Proposal`. The version hooks for rename and
    delete fill it from the ctx.
 5. `automationJobPayload` gets `Proposal`, and `run` puts it back on the ctx.
-   The trigger token holds the proposal of its own save as well, as
-   `<hex>.<base64url>/<hops>`, so an older binary still reads the hops. Each run
-   uses the one of the token it handles, and clears the value when that save had
-   none. A token without the part comes from an older binary; the run then uses
-   the payload. A save never inherits the proposal of an earlier one: naming
-   someone who did not propose it is worse than naming nobody, and the write
-   that queued the job has its own record.
+   Who edited the value stays out of the payload. The trigger token holds the
+   changeset id of its own save, as `<nonce>.<base64url>/<hops>`, so an older
+   binary still reads the hops. A run that handles a later save than the one
+   that queued it names that save's changeset alone, or nobody for a direct
+   save. A save never inherits the proposal of an earlier one: naming someone
+   who did not propose it is worse than naming nobody. The token holds no name,
+   because tokens are never deleted.
 6. The history endpoints return `proposed_by` with `changeset`, `user` and
    `tool`, in the list and in a single version. `rela history`,
    `rela relation-history` and the Lua history binding return it too. The web app shows
@@ -142,13 +142,16 @@ audit sinks clean the strings as they clean the principal.
   carries the value only for the record. The job table and the trigger token
   are written by the server only.
 - Read-out: the history already shows the user and tool of the author to every
-  reader of the version. The proposer follows the same gate. The identity and
-  the editor are only in the audit log, which needs `audit:read`. The changeset
+  reader of the version. The proposer follows the same gate. The history
+  shows neither the resolved identity nor the editor. The audit log does, and
+  needs `audit:read`. The changeset
   id is shown: it says that a change was proposed, which the proposer's name
   says too, and it opens nothing, because TKT-45J3MAF gates the changeset.
 - A version that cannot be decoded shows no proposer and logs a warning; it
   does not fail the read.
-- Retention and erasure: the column lives and is purged with its version row,
+- Retention and erasure: the trigger token holds the changeset id, not a
+  person. The job payload names the proposer next to the user who saved, for as
+  long as the queue keeps the job. The column lives and is purged with its version row,
   and the audit field with its record.
 
 ## Test Plan
@@ -174,8 +177,8 @@ audit sinks clean the strings as they clean the principal.
 
 **Edge Cases:** Two writes inside the quiet window give one version, with the
 author and proposer of the last one; the audit log keeps both. Rows from before
-the migration read as "no proposer". A token written by an older binary has no
-proposal.
+the migration read as "no proposer". A token written by an older binary names no
+changeset.
 
 **Negative Tests:** Control characters and very long names are cleaned in the
 audit record. A broken JSON value in the column reads as no proposer. A payload

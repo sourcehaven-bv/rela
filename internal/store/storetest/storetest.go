@@ -304,6 +304,11 @@ func RunAll(t *testing.T, f Factory, sf SearchFactory, vsf VisibleSearchFactory,
 				"store declared Capabilities.Versioning but no Capabilities.SweepNow driver")
 			RunSweepOriginTests(t, f, caps.SweepNow)
 		})
+		t.Run("SweepProposal", func(t *testing.T) {
+			require.NotNil(t, caps.SweepNow,
+				"store declared Capabilities.Versioning but no Capabilities.SweepNow driver")
+			RunSweepProposalTests(t, f, caps.SweepNow)
+		})
 	}
 	t.Run("ReadInstant", func(t *testing.T) {
 		if !caps.ReadInstant {

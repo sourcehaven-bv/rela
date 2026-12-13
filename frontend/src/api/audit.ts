@@ -61,6 +61,13 @@ interface AuditRecord {
   step?: string
   by?: string
   source?: string
+  proposed_by?: {
+    changeset: string
+    identity?: string
+    user?: string
+    tool?: string
+    edited_by?: string
+  }
 }
 
 export interface AuditEntry {

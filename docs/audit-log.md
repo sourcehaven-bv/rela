@@ -198,6 +198,7 @@ Every record is one line of JSON:
 | `summary`     | One-line human-readable summary; for updates names *which* properties changed but never their values (secret-leak defense) |
 | `flow` / `run` / `step` | Optional. The flow, the run's id and the step, for a write a flow step made. See "`source` and flow steps" below |
 | `by`          | Optional. The user who started or cancelled the run by hand, for a write a flow step made on that request |
+| `proposed_by` | Optional. The proposal a write comes from. See "`proposed_by`: accepted proposals" below |
 | `source`      | The kind of actor that produced the record: `flow`, `automation`, `schedule`, `cascade`, `restore`, `renumber`, `rename`, `convert` or `channel`, else the principal's tool |
 
 ### Operations
@@ -380,6 +381,31 @@ stack. The enclosing label is kept, so every row a scheduled task
 produced (including the ones a trigger cascaded underneath it)
 answers `triggered_by == "schedule:<task>"`. Querying "what did last
 night's run do?" therefore returns the complete set.
+
+## `proposed_by`: accepted proposals
+
+When a reviewer accepts a change that someone else proposed, the reviewer is
+the `principal` of the write. `proposed_by` names the proposal:
+
+| Field       | Meaning |
+| ----------- | ------- |
+| `changeset` | The id of the changeset the change was proposed in |
+| `identity`  | The proposer as the ACL resolved it |
+| `user` / `tool` | The proposer's user and tool |
+| `edited_by` | Optional. The reviewer who changed the proposed value before it was accepted |
+
+A write that an automation, a cascade or a background job makes because of the
+accepted change carries `proposed_by` too, with these exceptions:
+
+- A background job leaves out `edited_by`. One run of a job can cover several
+  saves. It then names the latest save: nothing when that was a direct save, and
+  only the `changeset` when it belongs to another proposal than the save that
+  queued the job. The other records of that changeset name the proposer.
+- Steps of a flow that the change started do not carry it. Their `run` leads to
+  the record that created the run.
+
+Any other write without `proposed_by` was made directly. This version of rela
+records the field but has no way yet to accept a change.
 
 ## `source` and flow steps
 

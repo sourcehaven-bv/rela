@@ -403,6 +403,7 @@
     "unknownUser": "onbekend",
     "originFrom": "{kind} van {source}",
     "originDefinition": "{origin} ({definition})",
+    "proposedBy": "voorgesteld door {user}",
     "op": {
       "create": "aangemaakt",
       "update": "gewijzigd",

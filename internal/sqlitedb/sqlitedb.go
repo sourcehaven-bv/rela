@@ -341,6 +341,7 @@ CREATE TABLE IF NOT EXISTS entities (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	-- content_hash is the canonical hash the version sweep last computed for
 	-- this row; NULL means not known. See contentHashDDL. Added to older
 	-- databases by the v14 rung.
@@ -408,6 +409,7 @@ CREATE TABLE IF NOT EXISTS relations (
 	-- Same meaning as on entities.
 	last_edited_by_user TEXT,
 	last_edited_by_tool TEXT,
+	proposal TEXT,
 	content_hash        TEXT,
 	-- Same meaning as on entities.
 	element_hash        TEXT,
@@ -643,6 +645,7 @@ CREATE TABLE IF NOT EXISTS marked_entities (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	content_hash       TEXT,
 	mention_targets    TEXT,
 	search_text        TEXT,
@@ -667,6 +670,7 @@ CREATE TABLE IF NOT EXISTS marked_relations (
 	rel_record_id INTEGER NOT NULL DEFAULT 0,
 	last_edited_by_user TEXT,
 	last_edited_by_tool TEXT,
+	proposal TEXT,
 	content_hash        TEXT,
 	PRIMARY KEY (from_id, from_face, rel_type, to_id)
 ) STRICT;

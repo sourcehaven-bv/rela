@@ -9,6 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
 )
 
@@ -63,5 +64,23 @@ func TestRestoreCmd_UnsupportedBackend(t *testing.T) {
 	}
 	if !strings.Contains(buf.String(), "does not support version history") {
 		t.Errorf("expected an unsupported-backend message, got: %q", buf.String())
+	}
+}
+
+func TestProposalNote(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		p    store.Proposal
+		want string
+	}{
+		{"direct write", store.Proposal{}, ""},
+		{"proposer", store.Proposal{Changeset: "CS-1", User: "bot", Tool: "mcp"}, "  proposed by bot (mcp) in CS-1"},
+		{"no user", store.Proposal{Changeset: "CS-1"}, "  proposed by unknown in CS-1"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := proposalNote(tc.p); got != tc.want {
+				t.Errorf("proposalNote = %q, want %q", got, tc.want)
+			}
+		})
 	}
 }
