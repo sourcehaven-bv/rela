@@ -279,10 +279,18 @@ func GraphQueryHeaders(ctx context.Context, gq GraphQueryer, q GraphQuery) iter.
 // HasOutbound reads the entity's outgoing edges. The ACL uses it to gate a
 // flow run by the subject it carries (TKT-BC5G8RP): one branch per subject
 // type, each with that type's row gate in its endpoint.
+//
+// Props are the row's own properties, ANDed with the rest of the branch
+// (TKT-FUW942A). They trim the candidate faces before the world ranks them,
+// as FaceIn does and [GraphQuery.Props] does not: each face is admitted on
+// its own values. Like the edges of a branch they are read from today's row
+// under a read instant, so a row that no longer matches is hidden in the past
+// too, and a row deleted since matches no Props.
 type GraphBranch struct {
 	HasInbound  *RelationPredicate
 	HasOutbound *RelationPredicate
 	FaceIn      []entity.Face
+	Props       []PropPredicate
 }
 
 // NarrowBranch is one arm of [GraphQuery.Narrowing]: a conjunction of

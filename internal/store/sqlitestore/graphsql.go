@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
+	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
 // This file renders a store.GraphQuery as one SQLite statement. It mirrors
@@ -526,12 +527,28 @@ func buildAnySQL(
 			}
 			conj = append(conj, "e.face IN ("+b.jsonList(vals)+")")
 		}
+		conj = append(conj, branchPropConds(b, br.Props)...)
 		if len(conj) == 0 {
 			conj = []string{"1"}
 		}
 		parts = append(parts, "("+strings.Join(conj, " AND ")+")")
 	}
 	return with, "(" + strings.Join(parts, " OR ") + ")"
+}
+
+// branchPropConds renders [store.GraphBranch.Props] on the candidate row as
+// it is today, whatever the read instant (DEC-TDEF3GD). The first condition
+// requires that the row still exists.
+func branchPropConds(b *sqlBuilder, props []store.PropPredicate) []string {
+	if len(props) == 0 {
+		return nil
+	}
+	row := storeutil.LiveRow("e")
+	conds := []string{row + ".properties IS NOT NULL"}
+	for _, p := range props {
+		conds = append(conds, propCondOn(b, row, p))
+	}
+	return conds
 }
 
 // existsCond wraps an EXISTS body, negating it for an absence query.
