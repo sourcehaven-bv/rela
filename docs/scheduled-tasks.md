@@ -329,7 +329,7 @@ tasks:
 
 - `writes: propose` needs a `script:`. A template or capture task only writes,
   so the configuration is refused.
-- A `for_each` run gives each subject the mode of its task.
+- A `for_each` run gives each subject the mode its task has at that moment.
 - A queued run uses the stricter of two modes: the one it was queued with and
   the one the task has now. Switching a task to `propose` therefore also covers
   runs that are already queued.

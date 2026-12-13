@@ -82,3 +82,22 @@ func TestRunTaskJob_WriteMode(t *testing.T) {
 		})
 	}
 }
+
+func TestForEach_ChildWriteMode(t *testing.T) {
+	t.Parallel()
+	ws := newForEachWorkspace(t, "P-1")
+	task := digestTask()
+	task.Writes = "propose"
+	s, q, _ := newTestScheduler(t, ws, t0, task)
+	var got []writemode.Mode
+	s.engineRunner = func(ctx context.Context, _ TaskConfig) error {
+		got = append(got, writemode.From(ctx))
+		return nil
+	}
+	s.tick(context.Background())
+	require.NoError(t, q.deliver(t, q.take()[0]))
+	for _, child := range q.take() {
+		require.NoError(t, q.deliver(t, child))
+	}
+	require.Equal(t, []writemode.Mode{writemode.Propose}, got)
+}
