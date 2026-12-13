@@ -285,8 +285,9 @@ func TestCopyChecks_GraphRules(t *testing.T) {
 // graphRuleSchema is copyChecksMeta with the Lua rule replaced by rule, a
 // content-scoped `covers` and an identity-scoped `owns`.
 func graphRuleSchema(rule string) string {
-	lua, copies := strings.Index(copyChecksMeta, "    lua: |"), strings.Index(copyChecksMeta, "copies:")
-	schema := copyChecksMeta[:lua] + "    " + rule + "\n" + copyChecksMeta[copies:]
+	head, _, _ := strings.Cut(copyChecksMeta, "    lua: |")
+	_, copies, _ := strings.Cut(copyChecksMeta, "copies:")
+	schema := head + "    " + rule + "\ncopies:" + copies
 	return strings.Replace(schema, "    to: [risk, secret]\n",
 		"    to: [risk, secret]\n    scope: content\n  owns:\n    from: [report]\n    to: [risk]\n", 1)
 }

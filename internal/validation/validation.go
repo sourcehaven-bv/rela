@@ -657,6 +657,34 @@ func selectorFailed(rule, key string, e *entity.Entity, err error) entityResult 
 	}}}
 }
 
+// selects reports whether rule's `when:` clauses and `when_condition:` both
+// match e. When one fails, the result says so and the rule does not apply.
+//
+// `when_condition:` is compiled as written. Parsed as a filter clause, it
+// would name a property that does not exist and select nothing.
+func (s *Service) selects(
+	ctx context.Context, e *entity.Entity, rule metamodel.ValidationRule,
+	whenFilters []*filter.Filter, traversal predicate.TraversalFunc,
+) (bool, entityResult) {
+	if len(whenFilters) > 0 {
+		matches, err := s.matchFilters(ctx, e, whenFilters)
+		if err != nil {
+			return false, selectorFailed(rule.Name, "when", e, err)
+		}
+		if !matches {
+			return false, entityResult{}
+		}
+	}
+	if rule.WhenCondition == "" {
+		return true, entityResult{}
+	}
+	matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal)
+	if err != nil {
+		return false, selectorFailed(rule.Name, keyWhenCondition, e, err)
+	}
+	return matches, entityResult{}
+}
+
 // checkEntityAgainstRule checks if an entity violates the given rule.
 // luaCtx, when non-nil, supplies the per-rule runtime + envelope path
 // for Lua execution; passing nil disables the Lua path even when the
@@ -682,30 +710,8 @@ func (s *Service) checkEntityAgainstRule(
 		return entityResult{}
 	}
 
-	// Check 'when' conditions - if they don't match, rule doesn't apply.
-	// Evaluated through the predicate condition engine (TKT-J4IR1G): the
-	// filter clauses are transpiled + compiled once and cached.
-	if len(whenFilters) > 0 {
-		matches, err := s.matchFilters(ctx, e, whenFilters)
-		if err != nil {
-			return selectorFailed(rule.Name, "when", e, err)
-		}
-		if !matches {
-			return entityResult{}
-		}
-	}
-	// `when_condition:` is a predicate EXPRESSION, ANDed with the filter
-	// clauses above. It is kept as source and compiled as written —
-	// routing it through filter.Parse would silently reinterpret it as a
-	// filter on a nonexistent property and select nothing.
-	if rule.WhenCondition != "" {
-		matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal)
-		if err != nil {
-			return selectorFailed(rule.Name, keyWhenCondition, e, err)
-		}
-		if !matches {
-			return entityResult{}
-		}
+	if applies, failed := s.selects(ctx, e, rule, whenFilters, traversal); !applies {
+		return failed
 	}
 
 	// Check 'then' conditions - if they don't satisfy, it's a violation.

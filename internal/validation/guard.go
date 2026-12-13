@@ -15,7 +15,7 @@ import (
 
 // CheckGuard is [Service.CheckRule] for one entity when the result decides
 // whether a write goes ahead. It reports the rule as not run where CheckRule
-// passes over the entity without judging it: see [Service.guardGaps].
+// passes over the entity without judging it: see guardGaps.
 func (s *Service) CheckGuard(ctx context.Context, rule metamodel.ValidationRule, e *entity.Entity) Result {
 	res := s.CheckRule(ctx, rule, []*entity.Entity{e}, nil)
 	for _, gap := range s.guardGaps(rule, e, res.nilSelector) {

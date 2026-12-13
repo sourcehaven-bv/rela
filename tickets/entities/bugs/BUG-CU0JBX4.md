@@ -11,7 +11,7 @@ why3: TKT-45B6U09 made a publication depend on the result and reused the engine.
 why4: The engine had no separate outcome for "unknown whether the rule applies", so the gap was not visible in its result type.
 prevention: A selector error is now a reported failure. AM-validation-selector-error-reported pins it in the engine and through a guarded copy.
 started: "2026-12-13"
-status: in-progress
+status: review
 ---
 
 ## Description
@@ -31,6 +31,18 @@ to a rule.
 4. A guard rule on a face may not use `relations:` or `related(...)`, because
 both counted the edges of every face. BUG-8KDJRFP and TKT-GXMOGAZ fixed that.
 
+The reviews of the fix found more ways past a guard:
+
+5. A copy accepts a source that is not of its `from:` type. Guard rules are
+about another type then, so none applies.
+6. A stored value that is not of the declared type reads as empty, so
+`amount>1000` does not apply to "5.000".
+7. An empty value stops a `when_condition` such as `entity.count > 5 or
+entity.status == 'done'`, also when the other side is true.
+8. A filter reads a list of numbers, booleans or dates as an empty list
+(BUG-12LVK86).
+9. An edge whose target cannot be judged counts toward `min` when `max` is set.
+
 ## Expected
 
 - A selector that fails reports the rule as not run on that entity, and the copy
@@ -40,6 +52,9 @@ report it too. An absent value still means the rule does not apply.
 none of it.
 - A guard may use `relations:` and `related(...)`. The general startup check of
 all rules (`validator.CheckRules`) refuses a rule that cannot work.
+- A copy refuses a source of another type as missing.
+- For a guard, a rule that did not really judge the source counts as not run.
+The schema fails to load when a guard names a rule that cannot do so.
 - The guides describe this.
 
 ## Security
