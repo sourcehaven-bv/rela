@@ -367,9 +367,10 @@ decides who reads the record. Give a role a `fields:` block that leaves the
 property out when it may edit the record but not its privacy. The audit lists
 every role that can write such a property.
 
-`related(...)` in another condition, and the tasks of a flow run, do not
-cross into a type that the user reads under a condition. rela refuses such a
-`related(...)` condition for that user, and leaves those tasks out.
+A `related(...)` filter follows the condition too: it counts a record only
+when the user may read it. The same goes for the tasks of a flow run. A record
+that stops meeting the condition counts as not there, so `not related(...)`
+then passes.
 
 ## How field blocks combine across roles
 
