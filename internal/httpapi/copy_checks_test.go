@@ -1,7 +1,6 @@
 package httpapi
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"log/slog"
@@ -20,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 	"github.com/Sourcehaven-BV/rela/internal/validator"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -95,8 +95,9 @@ func copyChecksApp(
 }
 
 // copyChecksAppWithMeta is [copyChecksApp] over a variant of copyChecksMeta.
+// alice also reads the types in extraRead.
 func copyChecksAppWithMeta(
-	t *testing.T, schema string, treatAll bool, visible map[string][]acl.FieldGrant,
+	t *testing.T, schema string, treatAll bool, visible map[string][]acl.FieldGrant, extraRead ...string,
 ) (*App, *acl.Declarative, store.Store) {
 	t.Helper()
 	meta, perr := metamodel.Parse([]byte(schema))
@@ -129,7 +130,7 @@ func copyChecksAppWithMeta(
 	}
 	d := mustNewACL(t, &acl.Policy{
 		Roles: map[string]acl.RoleDef{"r": {
-			Read: []string{"report", "risk"}, Update: []string{"report@draft"},
+			Read: append([]string{"report", "risk"}, extraRead...), Create: []string{"risk"}, Update: []string{"report@draft"},
 			Permissions: []string{"publish"}, Visible: visible,
 		}},
 		Assignments: map[string]string{"alice": "r"},
@@ -290,6 +291,42 @@ func graphRuleSchema(rule string) string {
 		"    to: [risk, secret]\n    scope: content\n  owns:\n    from: [report]\n    to: [risk]\n", 1)
 }
 
+// TestCopyChecks_SourceOfAnotherType pins that a copy refuses a source that is
+// not of its `from:` type. Its guard rules do not apply to such an entity, so
+// the copy would otherwise go through unchecked.
+func TestCopyChecks_SourceOfAnotherType(t *testing.T) {
+	schema := strings.Replace(copyChecksMeta, "  risk:\n", `  memo:
+    label: Memo
+    id_prefix: MEMO
+    faces:
+      draft: {}
+    properties:
+      title: { type: string }
+  risk:
+`, 1) + `  escalate:
+    from: report@draft
+    to: new risk
+    fields: { title: title }
+    guard:
+      permission: publish
+      validations: [risks-treated]
+`
+	app, d, st := copyChecksAppWithMeta(t, schema, false, nil, "memo")
+	if err := st.CreateEntity(t.Context(), &entity.Entity{ID: "MEMO-1", Type: "memo", Face: "draft",
+		Properties: map[string]any{"title": "m"}}); err != nil {
+		t.Fatal(err)
+	}
+	for source, wantType := range map[string]string{"REP-1": "copy_guard_failed", "MEMO-1": "not_found"} {
+		rec := copyAs(t, app, d, "escalate", `{"source_id":"`+source+`","target_id":"RISK-77"}`)
+		if rec.Code < http.StatusBadRequest || !strings.Contains(rec.Body.String(), wantType) {
+			t.Errorf("%s: status = %d, want a %s refusal: %s", source, rec.Code, wantType, rec.Body)
+		}
+	}
+	if _, err := st.GetEntity(t.Context(), entity.Ref{ID: "RISK-77"}); err == nil {
+		t.Fatal("a refused copy wrote the target")
+	}
+}
+
 type fakeRuleChecker struct{ res validator.RuleResult }
 
 func (f fakeRuleChecker) CheckEntity(
@@ -309,20 +346,33 @@ func checkWith(t *testing.T, res validator.RuleResult) []entitymanager.CopyFindi
 	return out
 }
 
-func TestCopyRuleChecker_LogsScriptFailure(t *testing.T) {
-	var buf bytes.Buffer
-	prev := slog.Default()
-	slog.SetDefault(slog.New(slog.NewTextHandler(&buf, nil)))
-	t.Cleanup(func() { slog.SetDefault(prev) })
-
-	checkWith(t, validator.RuleResult{RuleFailures: validator.RuleFailures{
-		ScriptErrors: []*lua.ScriptError{{Path: "validations/ready.lua", LuaPath: "lib/risk.lua", LuaLine: 7, LuaMessage: "boom"}},
-	}})
-
-	for _, want := range []string{"rule=ready", "entity=REP-1", "path=lib/risk.lua", "line=7", "error=boom"} {
-		if !strings.Contains(buf.String(), want) {
-			t.Errorf("log misses %q: %s", want, buf.String())
-		}
+func TestCopyRuleChecker_LogsFailures(t *testing.T) {
+	for _, tc := range []struct {
+		name string
+		f    validator.RuleFailures
+		want []string
+	}{
+		{"script", validator.RuleFailures{ScriptErrors: []*lua.ScriptError{{
+			Path: "validations/ready.lua", LuaPath: "lib/risk.lua", LuaLine: 7, LuaMessage: "boom",
+		}}}, []string{"rule=ready", "entity=REP-1", "path=lib/risk.lua", "line=7", "error=boom"}},
+		{"load error", validator.RuleFailures{LoadErrors: []validator.LoadError{{RuleName: "ready", Message: "bad when"}}},
+			[]string{"rule=ready", "entity=REP-1", "bad when", "unread_rows=0"}},
+		{"long message", validator.RuleFailures{ScriptErrors: []*lua.ScriptError{{
+			LuaMessage: strings.Repeat("x", maxCopyLogRunes) + "TAIL",
+		}}}, []string{"xxx…"}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			logged := logtest.Capture(t, slog.LevelWarn)
+			checkWith(t, validator.RuleResult{RuleFailures: tc.f})
+			for _, want := range tc.want {
+				if !strings.Contains(logged(), want) {
+					t.Errorf("log misses %q: %s", want, logged())
+				}
+			}
+			if strings.Contains(logged(), "TAIL") {
+				t.Error("the message was not cut")
+			}
+		})
 	}
 }
 

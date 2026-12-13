@@ -442,6 +442,9 @@ func (ce *copyEngine) planCopy(
 	if err != nil {
 		return nil, err
 	}
+	if meta := ce.m.deps.Meta; meta.ResolveAlias(src.Type) != meta.ResolveAlias(from.Type) {
+		return nil, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
+	}
 	if err := ce.probeCopyTarget(ctx, plan); err != nil {
 		return nil, err
 	}

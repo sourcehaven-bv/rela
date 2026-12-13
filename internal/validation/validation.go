@@ -79,6 +79,11 @@ type Result struct {
 	RuleFailures
 
 	scriptRules map[*lua.ScriptError]string
+
+	// nilSelector is set when a `when_condition:` stopped at an absent value,
+	// which reads as "the rule does not apply". [Service.CheckGuard] is
+	// stricter.
+	nilSelector bool
 }
 
 // RuleFailures is what a run did not judge: rules that failed to run, and
@@ -562,6 +567,7 @@ func (s *Service) CheckRule(
 		result.Violations = append(result.Violations, entityResult.Violations...)
 		result.addScriptErrors(rule.Name, entityResult.ScriptErrors...)
 		result.LoadErrors = append(result.LoadErrors, entityResult.LoadErrors...)
+		result.nilSelector = result.nilSelector || entityResult.nilSelector
 
 		// If Lua errored on this entity, the runtime may be in an
 		// undefined state (partial coroutines, half-mutated globals).
@@ -631,7 +637,10 @@ type entityResult struct {
 	ScriptErrors   []*lua.ScriptError
 	LoadErrors     []LoadError
 	unreadRelation string
+	nilSelector    bool
 }
+
+const keyWhenCondition = "when_condition"
 
 // selectorFailed is the result for an entity on which the rule's selector key
 // (`when` or `when_condition`) failed with err. An absent value means the
@@ -640,7 +649,7 @@ type entityResult struct {
 // read as "does not apply", it would let a guarded copy through.
 func selectorFailed(rule, key string, e *entity.Entity, err error) entityResult {
 	if errors.Is(err, predicate.ErrNilOperand) {
-		return entityResult{}
+		return entityResult{nilSelector: key == keyWhenCondition}
 	}
 	return entityResult{LoadErrors: []LoadError{{
 		RuleName: rule,
@@ -692,7 +701,7 @@ func (s *Service) checkEntityAgainstRule(
 	if rule.WhenCondition != "" {
 		matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal)
 		if err != nil {
-			return selectorFailed(rule.Name, "when_condition", e, err)
+			return selectorFailed(rule.Name, keyWhenCondition, e, err)
 		}
 		if !matches {
 			return entityResult{}

@@ -10,10 +10,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// TestCheckGuard_OffTypeValue pins that a stored value of the wrong type does
-// not switch a guard rule off by reading as empty, while an empty value still
-// means the rule does not apply.
-func TestCheckGuard_OffTypeValue(t *testing.T) {
+// TestCheckGuard_RuleNotDecided pins that a guard rule that did not really judge
+// the entity is reported as not run, while a rule about an empty value simply
+// does not apply.
+func TestCheckGuard_RuleNotDecided(t *testing.T) {
 	when := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
 		When: []string{"count>1000"}, Then: []string{"title=approved"}}
 	cond := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
@@ -21,6 +21,9 @@ func TestCheckGuard_OffTypeValue(t *testing.T) {
 	equal := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
 		WhenCondition: "entity.count == 5000", Then: []string{"title=approved"}}
 	then := metamodel.ValidationRule{Name: "r", EntityType: "ticket", ThenCondition: "entity.count ~= 5000"}
+	either := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		WhenCondition: "entity.count > 5 or entity.status == 'done'", Then: []string{"title=approved"}}
+	otherType := metamodel.ValidationRule{Name: "r", EntityType: "note", Then: []string{"title=approved"}}
 	for _, tc := range []struct {
 		name           string
 		rule           metamodel.ValidationRule
@@ -36,6 +39,10 @@ func TestCheckGuard_OffTypeValue(t *testing.T) {
 		{"condition absent", cond, nil, false, 0},
 		{"equality off-type", equal, map[string]any{"count": "5.000"}, true, 0},
 		{"then off-type", then, map[string]any{"count": "5.000"}, true, 0},
+		{"or with an empty side", either, map[string]any{"status": "done"}, true, 0},
+		{"or with both sides", either, map[string]any{"status": "done", "count": 1}, false, 1},
+		{"or with nothing set", either, nil, false, 0},
+		{"rule about another type", otherType, nil, true, 0},
 		{"off-type value the rule does not read", when, map[string]any{"count": 1, "due": "soon"}, false, 0},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
@@ -67,5 +74,30 @@ func TestCheckRules_GuardRuleThatNeverRuns(t *testing.T) {
 	problems := CheckRules(meta)
 	if len(problems) != 1 || !strings.Contains(problems[0], `copy "publish"`) || !strings.Contains(problems[0], `"note"`) {
 		t.Fatalf("problems = %v, want one naming the copy and the type", problems)
+	}
+}
+
+// TestCheckRules_GuardTypedListClause pins that a guard cannot use a filter on
+// a list of numbers, dates or booleans, which the filter reads as empty.
+func TestCheckRules_GuardTypedListClause(t *testing.T) {
+	for name, rule := range map[string]metamodel.ValidationRule{
+		"when": {Name: "r", EntityType: "ticket", When: []string{"days=2026-01-01"}, Then: []string{"title!="}},
+		"then": {Name: "r", EntityType: "ticket", Then: []string{"days!="}},
+		"where": {Name: "r", EntityType: "note", Relations: map[string]metamodel.RelationConstraint{
+			"about": {Max: new(0), Where: []string{"days=2026-01-01"}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			meta := ruleCheckMeta(rule)
+			meta.Relations = map[string]metamodel.RelationDef{"about": {From: []string{"note"}, To: []string{"ticket"}}}
+			if problems := CheckRules(meta); len(problems) != 0 {
+				t.Fatalf("an ordinary rule is refused: %v", problems)
+			}
+			meta.Copies = map[string]metamodel.CopyDef{"publish": {From: rule.EntityType + "@draft",
+				Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
+			problems := CheckRules(meta)
+			if len(problems) != 1 || !strings.Contains(problems[0], `"days", a list of date`) {
+				t.Fatalf("problems = %v, want one about the list", problems)
+			}
+		})
 	}
 }

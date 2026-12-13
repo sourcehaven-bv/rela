@@ -3700,8 +3700,10 @@ is always an error.
 A `when:` or `when_condition:` can also fail on a single entity, for example
 when `regex(...)` reads its pattern from a property that holds an invalid one.
 The rule is then reported as not run on that entity, and `rela validate` and
-`rela analyze validations` fail. A condition on an empty property does not
-fail: the rule does not apply to that entity.
+`rela analyze validations` fail. A condition that
+compares an empty property by order, or passes one to a function, does not
+fail: the rule does not apply to that entity. A copy guard is stricter (see
+[Content states](content-states.md)).
 
 Before this check, a broken `then:` clause reported every entity as a
 violation, and a broken `when:` clause made the rule check nothing, both
