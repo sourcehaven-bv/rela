@@ -152,7 +152,7 @@ func CompileViewConditions(
 	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
 		q := cfg.Queries[id]
 		if _, ok := meta.GetEntityDef(q.EntityType); !ok {
-			continue // reported by validateQueries
+			continue
 		}
 		key := ViewConditionKey{ViewConditionQuery, id}
 		compileOne(ev, meta, key, key.String()+".where", q.EntityType, q.Where, programs, &problems)

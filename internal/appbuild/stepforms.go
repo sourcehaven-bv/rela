@@ -16,7 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
-// stepForms maps the name of a app.yaml form that a flow state names
+// stepForms maps the name of an app.yaml form that a flow state names
 // in `form:` to the subject properties a step through it may send: the
 // form's fields that are not hidden, in form order. The checks of a
 // configuration use it; a running step reads its form through

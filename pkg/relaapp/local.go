@@ -287,7 +287,7 @@ func (l *LocalProject) Notices(ctx context.Context, sink NoticeSink) error {
 	return l.p.RunNotifier(runCtx, sink.Notify, sink.Badge)
 }
 
-// WriteSetup writes a app.yaml generated from the schema, named
+// WriteSetup writes an app.yaml generated from the schema, named
 // appName: into the document, or into the project folder. The project is
 // spent afterwards: every call returns [ErrClosed], and the caller opens
 // the project again. It returns [ErrDrainTimeout], writing nothing, when

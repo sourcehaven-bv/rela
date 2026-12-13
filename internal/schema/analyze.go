@@ -217,6 +217,16 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 		}
 	}
 
+	for name, q := range cfg.Queries {
+		if q.EntityType == entityType {
+			refs = append(refs, Reference{
+				File:    "app.yaml",
+				Section: "queries." + name,
+				Kind:    "query",
+			})
+		}
+	}
+
 	// Views
 	for name, view := range cfg.Views {
 		if view.Entry.Type == entityType {

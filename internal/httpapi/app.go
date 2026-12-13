@@ -566,7 +566,7 @@ type App struct {
 	// once by [SetConfigure] before NewRouter.
 	configure http.Handler
 
-	// reloadPaused, while above zero, makes a app.yaml change event a
+	// reloadPaused, while above zero, makes an app.yaml change event a
 	// no-op. See [PauseConfigReload].
 	reloadPaused atomic.Int32
 

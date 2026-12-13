@@ -58,11 +58,14 @@ var _ relaapp.Opener = Opener{}
 // Nil: kc is accepted; secrets are then read from .rela only and the
 // project has no settings.
 func (Opener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
+	if err := httpapi.CheckRenamedEnv(os.Getenv); err != nil {
+		return nil, err
+	}
 	return openBackend(path, kc)
 }
 
 // backend is one opened project: its services, and its data-entry
-// app unless the project still needs a app.yaml.
+// app unless the project still needs an app.yaml.
 type backend struct {
 	opened  string
 	fsys    storage.FS
@@ -196,7 +199,7 @@ func (p *backend) Handler(ui uihost.Builder) http.Handler {
 
 func (p *backend) Close() error { return p.svc.Close() }
 
-// WriteSetup closes the project and writes a app.yaml generated from
+// WriteSetup closes the project and writes an app.yaml generated from
 // its schema: inside the document, or into the project root.
 func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	config := []byte(localproject.GenerateDataEntryConfig(appName, p.svc.Meta()))

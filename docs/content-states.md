@@ -30,7 +30,7 @@ drafts, and publishing will be a single authorized action.
 
 To complete this guide, you will need:
 
-- A rela project with a `schema.yaml`, a `app.yaml`, and an `acl.yaml`.
+- A rela project with a `schema.yaml`, an `app.yaml`, and an `acl.yaml`.
   The [Getting Started guide](getting-started.md) creates one.
 - Familiarity with entity types and relation types in `schema.yaml`. The
   [Schema Reference](schema.md) covers both.

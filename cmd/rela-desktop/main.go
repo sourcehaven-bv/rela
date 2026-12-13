@@ -444,7 +444,7 @@ func (d *Desktop) GetSetupInfo() map[string]any {
 	}
 }
 
-// GenerateDataEntryConfig writes a app.yaml generated from the
+// GenerateDataEntryConfig writes an app.yaml generated from the
 // schema of the project pending setup, then loads it.
 func (d *Desktop) GenerateDataEntryConfig(appName string) string {
 	d.mu.Lock()

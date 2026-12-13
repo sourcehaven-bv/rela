@@ -2800,6 +2800,7 @@ deps:
   config:
     mayDependOn:
       - fswatch
+      - rootfs
       - storage
   rootfs:
     # Only fswatch, for the file watcher behind Subscribe.

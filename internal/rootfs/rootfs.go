@@ -212,6 +212,9 @@ func (d *Dir) openFile(name string) (*os.File, error) {
 		full := filepath.Join(d.path, name)
 		info, err := os.Stat(full)
 		if err != nil {
+			if renamed := CheckRenamed(d.path, name); renamed != nil {
+				return nil, renamed
+			}
 			return nil, err
 		}
 		if err := requireRegular(name, info); err != nil {

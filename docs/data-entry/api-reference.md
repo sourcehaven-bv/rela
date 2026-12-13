@@ -823,7 +823,7 @@ Frames:
 | `live:changed`   | `{"key": "<key>"}`           | no    | A subscribed GET's response changed; re-fetch it     |
 | `ping`           | `{}`                         | yes   | Sent every 25 seconds                                |
 | `refresh`        | `refresh`                    | no    | Files changed; re-fetch everything                   |
-| `config-error`   | `{"file": ..., "error": ...}` | no   | A `app.yaml` reload was rejected              |
+| `config-error`   | `{"file": ..., "error": ...}` | no   | An `app.yaml` reload was rejected              |
 | `config-changed` | `config-changed`             | no    | A Configure save replaced the server; reload the page |
 | `git`, `git:status` | `git`, `{}`               | no    | Git status changed                                   |
 

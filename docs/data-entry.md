@@ -3,12 +3,12 @@
 # Data Entry Web App
 
 The data entry application provides a web-based UI for creating, editing, and browsing entities
-stored in a rela project. It is configured entirely through a `app.yaml` file placed
+stored in a rela project. It is configured entirely through an `app.yaml` file placed
 alongside your `schema.yaml`.
 
 ## Overview
 
-A `app.yaml` file defines:
+An `app.yaml` file defines:
 
 - **App metadata** - Name and description shown in the UI
 - **Git settings** - Protected branches that require pull requests
@@ -26,6 +26,10 @@ A `app.yaml` file defines:
 
 The file drives the entire UI without writing any code. The server reads `app.yaml` and
 your `schema.yaml` together, validates them, and serves a fully functional CRUD application.
+
+> **Renamed.** This file was called `data-entry.yaml`, and `RELA_DEV_USER` was
+> called `RELA_DATAENTRY_USER`. rela refuses a project or environment that has
+> only the old name. Rename the file with `git mv data-entry.yaml app.yaml`.
 
 ### Loading and saving feedback
 
@@ -214,7 +218,7 @@ server processes, see "Multiple writers" in the postgres guide.
 
 ### 1. Create app.yaml
 
-Place a `app.yaml` in your project root (next to `schema.yaml`):
+Place an `app.yaml` in your project root (next to `schema.yaml`):
 
 ```yaml
 version: "1.0"
@@ -3224,6 +3228,86 @@ rows is refused with `invalid_page`. The response's `_actions` holds a
 `create:<type>` entry for each type the caller may create.
 
 `GET /api/v1/{type}?list_id=<id>` refuses a list with several types.
+
+## Queries
+
+A query is a named selection of entities that an app reads by name. rela
+applies the whole selection on the read, so every app that names the query gets
+the same rows. How the rows look (columns, boards, colours) belongs to the app.
+
+```yaml
+queries:
+  open_tickets:
+    entity_type: ticket
+    where: "entity.status ~= 'done'"
+    filters:
+      - property: kind
+        operator: "!="
+        value: spike
+    sort:
+      - property: priority
+        direction: desc
+    marks:
+      late: "entity.due ~= nil and entity.due < today()"
+    params:
+      status: { property: status }
+      late: { mark: late }
+    facets: [status, priority]
+    anchors:
+      - relation: affects
+        direction: outgoing
+```
+
+| Field         | Description                                                                                  |
+| ------------- | -------------------------------------------------------------------------------------------- |
+| `entity_type` | Required. The one type the query reads                                                       |
+| `where`       | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
+| `filters`     | [Static filters](#static-filters), as on a list                                              |
+| `query_scope` | One of the type's [query scopes](#query-scopes). Always applied                              |
+| `sort`        | Default order                                                                                |
+| `marks`       | Named conditions. A param can switch one on                                                  |
+| `params`      | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `facets`      | Properties a request may group by                                                            |
+| `anchors`     | Relations a request may narrow by. `direction` is seen from the row                          |
+
+Names of queries, marks and params start with a lowercase letter and hold only
+lowercase letters, digits and underscores, up to 64 characters. rela checks the
+section when it loads the project and refuses an unknown property, relation,
+scope or operator. A filter needs a value, and a property takes one filter per
+operator; use `where` for anything else. An anchor needs `direction` when the
+type is on both sides of the relation.
+
+### Reading a query
+
+Name the query in `query_id` on the list read of its type:
+
+```http
+GET /api/v1/tickets?query_id=open_tickets&p.status=open&p.status=review
+GET /api/v1/tickets?query_id=open_tickets&p.late=true&group_by=status
+GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
+```
+
+| Parameter           | Description                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| `p.<param>`         | Value of a declared param. Repeat it to match any of several values                 |
+| `via` and `context` | Rows related to entity `context` through the anchor with index `via`, counting from 0 |
+| `group_by`          | One or more declared facets                                                         |
+| `sort`              | A declared facet, a property of the query's `sort:`, or `title`                     |
+| `q`                 | Search text, as on a list read                                                      |
+
+`group_by` takes a single-valued text, enum or date property. Other facets can
+only be sorted by.
+
+A `mark` or `query_scope` param takes `true` or `false`. Paging and the other
+list parameters that do not select rows work as on a list read.
+
+A parameter the query does not declare is refused with `400`. An unknown query,
+or a query of another type, is a `404`. A `context` the reader cannot see gives
+the same `404` as one that does not exist.
+
+**A query is not access control.** Every read still goes through the ACL, and
+anyone who may read the type can also read it without `query_id`. Use `acl.yaml`
+to restrict what a role can see.
 
 ## Views
 
@@ -12297,11 +12381,11 @@ own access, and refuses one that:
 
 Removing or changing an automation that writes what `acl.yaml` decides
 access by is refused too. A schema change is refused when it makes an
-existing automation break one of these rules, and so is a `app.yaml`
+existing automation break one of these rules, and so is an `app.yaml`
 change that adds a field to a flow step's form. Edit such an automation in
 `flows.yaml` directly.
 
-A `app.yaml` change is checked this way only when it changes the
+An `app.yaml` change is checked this way only when it changes the
 fields of a flow step's form. It is also refused when it adds to a step's
 form a property the flow's `outside_edits:` locks in that step's state, or
 when it leaves a step's form unusable. Make such a change in

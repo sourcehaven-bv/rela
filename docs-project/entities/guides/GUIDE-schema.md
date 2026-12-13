@@ -1415,7 +1415,7 @@ store query per page, whatever the page size; send `rollups=false` to leave
 roll-ups out of a list response. A list can filter, sort and group on a
 roll-up. rela then computes the roll-up for every row the list scopes before it
 pages, so such a list is slower on a large type. A kanban board cannot filter
-on a roll-up; a `app.yaml` that tries fails to load.
+on a roll-up; an `app.yaml` that tries fails to load.
 
 **List conditions.** A list `condition:` can read a roll-up, as in
 `entity.held == false`. rela computes the roll-ups the condition reads for the

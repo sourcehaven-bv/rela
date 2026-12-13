@@ -281,7 +281,7 @@ The [Configure space](data-entry.md#configure-space) refuses an
 automation that sets a property a step form edits, as it refuses one
 that sets a property `outside_edits:` locks. It also refuses a
 `app.yaml` edit that adds such a property to a step form. It
-refuses a `app.yaml` edit that adds to a step form a property the
+refuses an `app.yaml` edit that adds to a step form a property the
 flow's `outside_edits:` locks in that step's state, because a step's own
 write is not bound by its run's lock. An edit that leaves every step
 form's fields as they were is not checked against the automations.

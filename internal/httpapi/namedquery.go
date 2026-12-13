@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
@@ -64,10 +65,14 @@ var queryPassThrough = []string{
 // list read. A request without query_id is returned unchanged. The anchor
 // params via and context pass through; [resolvePageScope] narrows by them.
 func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Values) (url.Values, error) {
-	id := in.Get(queryIDParam)
-	if id == "" {
+	ids, named := in[queryIDParam]
+	if !named {
 		return in, nil
 	}
+	if len(ids) != 1 || ids[0] == "" {
+		return nil, fmt.Errorf("%w: query_id must name one query", errQueryParam)
+	}
+	id := ids[0]
 	q, ok := cfg.Queries[id]
 	if !ok || q.EntityType != typeName {
 		return nil, fmt.Errorf("%w %q for %s", errUnknownQuery, id, typeName)
@@ -100,18 +105,12 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 	return out, setQueryParams(out, id, q, in)
 }
 
+// setQueryStatic sets the query's own filters and scope. Config validation
+// refuses an empty filter and a repeated property and operator, so each
+// filter has a key of its own.
 func setQueryStatic(out url.Values, q dataentryconfig.Query) {
 	for _, f := range q.Filters {
-		if f.Property == "" || f.Operator == "" || f.Value == "" {
-			continue
-		}
-		op := filterOperatorParam(f.Operator)
-		key := "filter[" + f.Property + "][" + op + "]"
-		if have := out.Get(key); have != "" {
-			out.Set(key, have+","+f.Value)
-		} else {
-			out.Set(key, f.Value)
-		}
+		out.Set("filter["+f.Property+"]["+filterOperatorParam(f.Operator)+"]", f.Value)
 	}
 	if q.QueryScope != "" {
 		out.Set(QueryScopeParam, q.QueryScope)
@@ -169,6 +168,18 @@ func setQuerySort(out url.Values, q dataentryconfig.Query, requested string) err
 	return nil
 }
 
+// writeNamedQueryError answers a query read [expandNamedQuery] refused.
+func writeNamedQueryError(w http.ResponseWriter, r *http.Request, err error) {
+	if errors.Is(err, errUnknownQuery) {
+		writeV1Error(w, r, http.StatusNotFound, "not_found", err.Error(), "")
+		return
+	}
+	writeV1Error(w, r, http.StatusBadRequest, "invalid_query", err.Error(), "")
+}
+
+// setQueryParams applies the declared params of in. Several values take the
+// array form of the filter: that is its own key, so the query's static `in`
+// filter on the property still applies beside it.
 func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.Values) error {
 	scoped := false
 	for key, vals := range in {
@@ -189,8 +200,6 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 			if len(vals) == 1 {
 				out.Set("filter["+p.Property+"]", vals[0])
 			} else {
-				// The array form is its own key, so the query's static `in`
-				// filter on the property still applies beside it.
 				out["filter["+p.Property+"][in][]"] = vals
 			}
 		case "mark", "query_scope":

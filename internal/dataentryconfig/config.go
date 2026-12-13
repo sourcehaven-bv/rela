@@ -115,7 +115,11 @@ func (d Direction) IsIncoming() bool {
 // (TKT-91BK6F), `header_buttons` (TKT-31822PN), `list_buttons`
 // (TKT-UP0AYVN) and `relation_toggles` (TKT-OQQ48UH) are the most recent.
 //
+// The exported methods are mostly one-line section accessors of the
+// uiconf.Source interface; `queries` (TKT-DWE6MJO) added two.
+//
 //plimsoll:max-fields=36
+//plimsoll:max-exported-methods=22
 type Config struct {
 	Version string                       `yaml:"version"`
 	App     AppConfig                    `yaml:"app"`

@@ -29,7 +29,7 @@ import (
 // baseline lifted out and reported once. This is the O(P·E) case — see the
 // cost note in internal/aclmap.
 //
-// With `--webhook <id>`, it maps a app.yaml webhook as its deliveries
+// With `--webhook <id>`, it maps an app.yaml webhook as its deliveries
 // run, with the `webhook` client ceiling applied, and checks that the hook's
 // mapping is possible. `--expect <file>` turns a single-principal map into a
 // CI check: it diffs the access against the file and exits 1 on any

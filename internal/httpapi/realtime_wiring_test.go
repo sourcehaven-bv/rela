@@ -146,7 +146,7 @@ func TestSetRealtime_ChecksChannels(t *testing.T) {
 	}
 }
 
-// A app.yaml reload whose channels: section names an unknown
+// An app.yaml reload whose channels: section names an unknown
 // channel type is refused with a config-error frame.
 func TestReloadConfig_RefusesInvalidChannels(t *testing.T) {
 	app, fs := setupReloadTestApp(t)
@@ -313,7 +313,7 @@ func busyListYAML(t *testing.T, channelType string) string {
 	return out
 }
 
-// busyKanbanYAML is a app.yaml kanban block whose card shows the
+// busyKanbanYAML is an app.yaml kanban block whose card shows the
 // busy state of channelType.
 func busyKanbanYAML(channelType string) string {
 	return `kanbans:
@@ -330,7 +330,7 @@ func busyKanbanYAML(channelType string) string {
         - busy: ` + channelType + "\n"
 }
 
-// A app.yaml reload checks a busy field against realtime.yaml as
+// An app.yaml reload checks a busy field against realtime.yaml as
 // boot does (AC 8 of TKT-21G6JS): an undeclared channel type is refused
 // and the last good config stays in force, and a declared one is applied.
 func TestReloadConfig_ChecksBusyField(t *testing.T) {

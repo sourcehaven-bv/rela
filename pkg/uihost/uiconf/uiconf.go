@@ -175,7 +175,7 @@ type Config struct {
 // Nil: accepted, and gives the zero Config.
 func New(src Source) *Config { return &Config{src: src} }
 
-// UnmarshalYAML decodes a app.yaml document, without validating it.
+// UnmarshalYAML decodes an app.yaml document, without validating it.
 func (c *Config) UnmarshalYAML(node *yaml.Node) error {
 	var cfg dataentryconfig.Config
 	if err := node.Decode(&cfg); err != nil {

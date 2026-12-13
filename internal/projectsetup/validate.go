@@ -122,7 +122,10 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 
 	// Validate app.yaml if it exists
 	dataEntryPath := filepath.Join(proj.Root, dataentryconfig.ConfigFile)
-	result.DataEntryError = validateDataEntry(dataEntryPath, mm, fs)
+	result.DataEntryError = checkRenamedConfig(proj.Root, fs)
+	if result.DataEntryError == nil {
+		result.DataEntryError = validateDataEntry(dataEntryPath, mm, fs)
+	}
 	if result.DataEntryError == nil {
 		if _, statErr := fs.Stat(dataEntryPath); statErr != nil || mm == nil {
 			result.DataEntrySkipped = true
@@ -139,6 +142,22 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 	result.TransformsError = validateTransformReadPaths(proj.Root, result.Metamodel)
 
 	return result, nil
+}
+
+// checkRenamedConfig refuses a project whose app.yaml still has its old name:
+// to every reader it would otherwise look like a project without one.
+func checkRenamedConfig(root string, fs storage.FS) error {
+	old, ok := config.RenamedFrom(dataentryconfig.ConfigFile)
+	if !ok {
+		return nil
+	}
+	if _, err := fs.Stat(filepath.Join(root, dataentryconfig.ConfigFile)); err == nil {
+		return nil
+	}
+	if _, err := fs.Stat(filepath.Join(root, old)); err == nil {
+		return config.RenamedError(old, dataentryconfig.ConfigFile)
+	}
+	return nil
 }
 
 // validateTransformReadPaths resolves every transform's sandbox.read paths

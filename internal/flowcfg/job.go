@@ -124,7 +124,7 @@ type rawBackoff struct {
 	Max     string   `yaml:"max"`
 }
 
-// actionIDPattern is the grammar of a app.yaml action id.
+// actionIDPattern is the grammar of an app.yaml action id.
 var actionIDPattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // jobLoader compiles job steps for a [loader].

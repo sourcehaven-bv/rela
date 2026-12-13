@@ -325,7 +325,7 @@ func checkDeadPermissions(p *acl.Policy, perms PermissionConsumer) []Finding {
 				Detail: fmt.Sprintf("role %q grants permission %q which nothing references — no "+
 					"role_relations.requires_permission gate, no app.yaml permission: key, "+
 					"and it is not one of rela's built-in permissions; the permission is dead", name, perm),
-				Fix: fmt.Sprintf("reference %q from a requires_permission gate or a app.yaml "+
+				Fix: fmt.Sprintf("reference %q from a requires_permission gate or an app.yaml "+
 					"permission: key, or remove it (check for a typo)", perm),
 			})
 		}

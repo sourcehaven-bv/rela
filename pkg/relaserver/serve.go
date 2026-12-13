@@ -108,6 +108,9 @@ type server struct {
 func newServer(ctx context.Context, f *serverFlags, svc *appbuild.Services, accessLog *slog.Logger) (*server, error) {
 	// Identity sources are mutually exclusive — validate BEFORE building
 	// anything, so a conflicting config never reaches a running server.
+	if err := httpapi.CheckRenamedEnv(os.Getenv); err != nil {
+		return nil, fmt.Errorf("invalid identity configuration: %w", err)
+	}
 	mode, err := validateIdentityFlags(f, os.Getenv(httpapi.EnvDataEntryUserVar))
 	if err != nil {
 		return nil, fmt.Errorf("invalid identity configuration: %w", err)

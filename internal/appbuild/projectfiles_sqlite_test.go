@@ -4,6 +4,7 @@ package appbuild_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -144,6 +145,16 @@ func TestSQLite_CollectProjectConfig(t *testing.T) {
 	}
 	if string(files["schema.yaml"]) != metamodelYAML {
 		t.Error("legacy metamodel.yaml was not stored under schema.yaml")
+	}
+}
+
+// A config file under its old name must not be left out in silence.
+func TestSQLite_CollectRefusesRenamedConfig(t *testing.T) {
+	root := writeMinimalProject(t)
+	writeFile(t, root, "data-entry.yaml", helloCard)
+	_, err := appbuild.CollectProjectConfig(storage.NewSafeFS(storage.NewOsFS()), root)
+	if !errors.Is(err, config.ErrRenamedFile) {
+		t.Fatalf("err = %v, want config.ErrRenamedFile", err)
 	}
 }
 

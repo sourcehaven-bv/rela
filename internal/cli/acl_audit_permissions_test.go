@@ -369,7 +369,7 @@ func TestDataEntryPermissions_NamedDashboardCards(t *testing.T) {
 	}
 }
 
-// realtimeLoader serves a app.yaml with one gated document and the
+// realtimeLoader serves an app.yaml with one gated document and the
 // given realtime.yaml.
 func realtimeLoader(t *testing.T, realtime string) config.Loader {
 	t.Helper()

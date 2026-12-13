@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -29,6 +30,17 @@ import (
 // overrides a cryptographically proven subject is the same downgrade the
 // header fall-through was.
 const EnvDataEntryUserVar = "RELA_DEV_USER"
+
+// CheckRenamedEnv refuses the old name of [EnvDataEntryUserVar] when only
+// that is set. Ignoring it would run the process as another user without a
+// word.
+func CheckRenamedEnv(getenv func(string) string) error {
+	const old = "RELA_DATAENTRY_USER"
+	if getenv(old) == "" || getenv(EnvDataEntryUserVar) != "" {
+		return nil
+	}
+	return fmt.Errorf("$%s is now $%s; set the new name", old, EnvDataEntryUserVar)
+}
 
 // envDataEntryUser is the internal alias kept so existing call sites read
 // naturally; it is the same variable name.

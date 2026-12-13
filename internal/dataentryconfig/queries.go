@@ -99,8 +99,12 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	if !ok {
 		return []string{fmt.Sprintf("%s: unknown entity type %q", prefix, q.EntityType)}
 	}
+	if _, canonical := meta.Entities[q.EntityType]; !canonical {
+		return []string{fmt.Sprintf("%s: %q is an alias; use the name of the entity type", prefix, q.EntityType)}
+	}
 	var errs []string
 	hasProp := func(p string) bool { _, ok := def.Properties[p]; return ok }
+	errs = append(errs, validateQueryFilters(prefix, q.Filters)...)
 	for i, f := range q.Filters {
 		if !hasProp(f.Property) {
 			errs = append(errs, fmt.Sprintf("%s.filters[%d]: unknown property %q", prefix, i, f.Property))
@@ -119,6 +123,9 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 		if !hasProp(s.Property) && !isBuiltinSortField(s.Property) {
 			errs = append(errs, fmt.Sprintf("%s.sort[%d]: unknown property %q", prefix, i, s.Property))
 		}
+		if !validSortDirections[s.Direction] {
+			errs = append(errs, fmt.Sprintf("%s.sort[%d]: invalid direction %q (valid: asc, desc)", prefix, i, s.Direction))
+		}
 	}
 	for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
 		if !queryNamePattern.MatchString(m) {
@@ -135,14 +142,59 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 		}
 	}
 	for i, a := range q.Anchors {
-		if _, ok := meta.GetRelationDef(a.Relation); !ok {
-			errs = append(errs, fmt.Sprintf("%s.anchors[%d]: unknown relation %q", prefix, i, a.Relation))
-		}
-		if a.Direction != "" && a.Direction != DirectionIncoming && a.Direction != DirectionOutgoing {
-			errs = append(errs, fmt.Sprintf("%s.anchors[%d]: direction must be incoming or outgoing", prefix, i))
-		}
+		errs = append(errs, validateQueryAnchor(fmt.Sprintf("%s.anchors[%d]", prefix, i), q.EntityType, a, meta)...)
 	}
 	return errs
+}
+
+// validateQueryFilters refuses static filters a read could not apply as
+// written: one without a value, and a second one with the same property and
+// operator, since a read carries one value per pair. `where:` expresses both.
+func validateQueryFilters(prefix string, filters []FilterConfig) []string {
+	var errs []string
+	seen := map[[2]string]bool{}
+	for i, f := range filters {
+		op := f.Operator
+		if op == "==" {
+			op = "="
+		}
+		if strings.TrimSpace(f.Value) == "" {
+			errs = append(errs, fmt.Sprintf("%s.filters[%d]: value is required; use where: to match an empty property", prefix, i))
+		}
+		if seen[[2]string{f.Property, op}] {
+			errs = append(errs, fmt.Sprintf("%s.filters[%d]: a second %q filter on %q; use where: to combine them",
+				prefix, i, f.Operator, f.Property))
+		}
+		seen[[2]string{f.Property, op}] = true
+	}
+	return errs
+}
+
+// validateQueryAnchor checks that the anchor's relation touches entityType on
+// the side its direction names, so a narrowed read is not always empty.
+func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.Metamodel) []string {
+	def, ok := meta.GetRelationDef(a.Relation)
+	if !ok {
+		return []string{fmt.Sprintf("%s: unknown relation %q", at, a.Relation)}
+	}
+	if a.Direction != "" && a.Direction != DirectionIncoming && a.Direction != DirectionOutgoing {
+		return []string{at + ": direction must be incoming or outgoing"}
+	}
+	if errs := CheckAmbiguousDirection(at, entityType, a.Relation, a.Direction, meta); errs != nil {
+		return errs
+	}
+	dir := a.Direction
+	if dir == "" {
+		dir, _ = InferDirection(entityType, a.Relation, meta)
+	}
+	side := def.From
+	if dir.IsIncoming() {
+		side = def.To
+	}
+	if !slices.Contains(side, entityType) {
+		return []string{fmt.Sprintf("%s: relation %q has no %s side on %q", at, a.Relation, dir, entityType)}
+	}
+	return nil
 }
 
 // queryReservedParams are request parameters a query param may not shadow.
@@ -192,11 +244,6 @@ func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasPr
 	return errs
 }
 
-// isBuiltinSortField reports the entity fields every type sorts by.
-func isBuiltinSortField(p string) bool {
-	switch p {
-	case "id", "title", "created_at", "updated_at":
-		return true
-	}
-	return false
-}
+// isBuiltinSortField reports the sort names every type has besides its
+// properties.
+func isBuiltinSortField(p string) bool { return p == "id" || p == "modified" }
