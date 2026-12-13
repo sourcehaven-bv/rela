@@ -146,7 +146,7 @@ func TestMatchList_DateVariable(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		if _, err := Match(rec, f, def, m); err == nil {
+		if _, err = Match(rec, f, def, m); err == nil {
 			t.Errorf("%s: an unbound variable was accepted", expr)
 		}
 		got, err := Match(rec, BindDateVariables([]*Filter{f}, now)[0], def, m)

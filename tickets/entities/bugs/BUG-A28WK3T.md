@@ -11,7 +11,8 @@ why4: A clause that fails at load was taken for a schema mistake, so no one repo
 why5: The parity test skipped the last step of the path that production uses.
 prevention: TestCompileFilter_ListClauses compiles list clauses as production does and compares them with filter.Match.
 started: "2026-12-13"
-status: in-progress
+completed: "2026-12-13"
+status: done
 ---
 
 `when: ["tags=red"]` on a `string` property with `list: true` stops the schema

@@ -11,7 +11,8 @@ why4: An empty result reads as an ordinary non-match, so nothing showed that the
 why5: The matcher had tests per scalar type, but list tests for text and decimals only.
 prevention: TestMatchList_ElementTypes runs every element type, typed and as text. TestRelationConstraint_WhereOnTypedValues pins the effect on min and max.
 started: "2026-12-13"
-status: in-progress
+completed: "2026-12-13"
+status: done
 ---
 
 `filter.Match` keeps only the string elements of a list. A list property of type
