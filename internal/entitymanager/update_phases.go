@@ -13,7 +13,7 @@ import (
 
 // updateWork is one authorized update of old to e, split into phases so that
 // a caller can run the phases of several writes together. They run in order:
-// compute, judgeFinal, write, followUp. See [Manager.updateCore].
+// compute, judgeFinal, write, followUp. See Manager.updateCore.
 type updateWork struct {
 	m *Manager
 	// old is the stored row. Nil: accepted, for an update of a row that was
@@ -139,7 +139,7 @@ func (u *updateWork) write(
 }
 
 // followUp syncs the relations of the row references and runs the cascade of
-// the automations, after the commit. The cascade writes as [Manager.gated],
+// the automations, after the commit. The cascade writes as Manager.gated,
 // so elevation never reaches a nested cascade (TKT-D8T148).
 func (u *updateWork) followUp(ctx context.Context) (*entity.UpdateResult, error) {
 	if err := syncRowRefs(ctx, u.m, u.e, u.old); err != nil {
