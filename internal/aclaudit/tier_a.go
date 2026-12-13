@@ -25,6 +25,7 @@ func tierA(p *acl.Policy, perms PermissionConsumer) []Finding {
 	f = append(f, checkNameWhitespace(p)...)          // A10
 	f = append(f, checkCeilings(p)...)                // A11 / A12 / A13
 	f = append(f, reportConditionalGrants(p)...)      // A16
+	f = append(f, checkRowGrantPropertyWritable(p)...)
 	return f
 }
 

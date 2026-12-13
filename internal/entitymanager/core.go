@@ -716,7 +716,9 @@ func relationWriteSubject(
 // runs for an edge from fromID (type fromType) with the given tail. It is
 // exported so a caller that answers "may this principal create the edge?"
 // ahead of the write asks the question the write will ask, instead of a copy
-// of it. It reads no store: the answer depends on the schema and the grants.
+// of it. It reads no store. The answer depends on the schema, the grants and,
+// for a type with conditional grants, the stored row of fromID. An empty
+// fromID is an entity that is not stored yet.
 func RelationCreateRequest(
 	meta *metamodel.Metamodel, relType, fromType, fromID string, tail entity.Face,
 ) acl.WriteRequest {

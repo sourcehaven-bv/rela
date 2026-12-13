@@ -261,6 +261,122 @@ The condition applies only to the edge that grants the role. The
 `rela acl audit` lists every conditional grant as an `info` finding, so a
 reviewer sees which access expires.
 
+## Access that depends on a property
+
+An entry of `read:`, `update:` or `delete:` can carry a `when:` condition on
+the entity's own properties. The entry then counts only on the rows that meet
+it. Use it for a privacy field, or for records that are closed to edits after
+a certain status.
+
+```yaml
+roles:
+  everyone:
+    read:
+      - type: initiative
+        when: "entity.privacy == 'everyone'"
+  team-member:
+    read:
+      - type: initiative
+        when: "entity.privacy == 'team'"
+    update:
+      - type: initiative
+        when: "entity.status == 'draft'"
+    delete: [initiative]
+    fields:
+      initiative:
+        - field: title
+        - field: budget
+          when: "entity.phase == 'planning'"
+  owner:
+    read: [initiative]
+    update: [initiative]
+role_relations:
+  owns: {confers: owner, requires_permission: delegate-ownership}
+```
+
+A team member reads the initiatives whose privacy is `team` or `everyone`,
+edits the `team` ones that are still a draft, and deletes the `team` ones.
+The owner of an initiative always reads and edits it. Nobody else learns that
+a private initiative exists.
+
+A plain entry such as `read: [initiative]` still covers every row. One list
+may hold plain entries for some types and conditional entries for others. The
+load fails when one role grants the same rows both ways. An entry may name a
+face: `type: page@draft`.
+
+### What each condition covers
+
+- **`read:` is the outer limit.** A role never changes an entity that the same
+  role cannot read. Above, `delete: [initiative]` covers only the initiatives
+  a team member reads through `team-member`.
+- **`update:` and `delete:` narrow further.** The read condition and the
+  entry's own condition must both hold.
+- **`fields:` and `options:` count only where the role may update the row.**
+  `visible:` counts only where the role reads it.
+- **Roles add up.** A row is readable when one of the user's roles reads it.
+  It is editable when one of them both reads it and updates it.
+- **The condition is judged on the stored row, before the change.** A team
+  member may move a draft to `final`, and cannot edit it afterwards. rela
+  asks again inside the write, so an edit that arrives just after another
+  user closed the record is refused.
+- **Links follow the row they start from.** Adding a relation needs the
+  `update:` condition of the source row, or the `read:` condition when the
+  role's `update:` has none. Removing one needs the `delete:` condition.
+  Here another role of the user may be the one that reads the source row, as
+  an owner role does. A permission from [`relation_grants:`](#granting-relation-writes-without-entity-create)
+  needs only a source row that the role reads. A new entity has no stored
+  values yet, so a link created together with it needs no condition.
+- **Permissions and flow steps follow `read:`.** `permissions:` of a role, and
+  the steps of a flow that name it, count only for an entity that the role
+  reads. `has_role(...)` does not: it is true for every role the user holds.
+- **Undo follows the delete.** Restoring a deleted entity needs the `delete:`
+  grant on the values it had.
+- **`create:` takes no condition.** There is no stored row yet.
+- **`rename:` and `convert:` take no condition of their own.** They follow the
+  `read:` condition, and it must hold on every stored face of the entity. A
+  rename that the role's `update:` entry allows follows that condition too.
+
+A user who may read a row but not change it gets a `403`, and the app does
+not offer the edit. A row the user may not read answers `404`, like one that
+does not exist. The `rela` CLI and stdio MCP check `update:` and `delete:`
+conditions too. Flow triggers do not, as with every other grant.
+
+### What the condition may say
+
+The same rules apply as for [a grant that expires](#a-grant-that-expires),
+with `entity.` in front of the property:
+
+- one comparison, or several joined with `and`;
+- `==` against a non-empty text, on a text or enum property. An enum value
+  must be one the property declares;
+- `==`, `<`, `<=`, `>` or `>=` against `today()` or a date, on a `date`
+  property.
+
+Anything else fails the policy load: `or`, `not`, `related(...)`,
+`current_user`, a list, a number, a roll-up. To give access under either of
+two conditions, write two entries.
+
+The load also fails when the condition reads a property that the same role,
+or a client baseline, hides with `visible:`, because the rows a user sees
+would then give the hidden value away. It fails on a role that combines a
+conditional `read:` with `"*"` in `update:`, `delete:`, `rename:` or
+`convert:`. Name the types instead.
+
+### Before you turn it on
+
+An unset property meets no condition, and a default in `schema.yaml` does not
+count. So fill in the property on existing records first, for example with a
+data migration. `rela acl audit` counts the rows that have no value.
+
+Decide who may change the property itself. Whoever can write `privacy`
+decides who reads the record. Give a role a `fields:` block that leaves the
+property out when it may edit the record but not its privacy. The audit lists
+every role that can write such a property.
+
+`related(...)` in another condition, and the tasks of a flow run, do not
+cross into a type that the user reads under a condition. Such a traversal
+matches nothing for that user.
+
 ## How field blocks combine across roles
 
 A role's `fields:`, `visible:` and `options:` blocks narrow what that role
@@ -538,6 +654,9 @@ allow = (delegate-X satisfied, or not configured)
       AND the client ceiling permits the verb
       AND (a role grants the verb on the source type OR this block does)
 ```
+
+A role with a [conditional grant](#access-that-depends-on-a-property) counts only
+for a source row its conditions admit.
 
 So it cannot let a client escape a `client_baselines:` ceiling, and it cannot
 satisfy a `requires_permission:` delegate gate. A ceiling can let the edge

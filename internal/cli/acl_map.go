@@ -298,7 +298,12 @@ func writeMapAllText(r *aclmap.MapAllResult) {
 	if len(r.EveryoneBaseline) > 0 {
 		out.WriteMessage("  everyone baseline (all principals):")
 		for _, et := range r.EveryoneBaseline {
-			out.WriteMessage("      %s: %s", et.Type, joinVerbs(et.Verbs))
+			if len(et.Verbs) > 0 {
+				out.WriteMessage("      %s: %s", et.Type, joinVerbs(et.Verbs))
+			}
+			for _, verb := range slices.Sorted(maps.Keys(et.Conditional)) {
+				out.WriteMessage("      %s: %s (some rows) when %s", et.Type, verb, et.Conditional[verb])
+			}
 		}
 	}
 
@@ -380,6 +385,9 @@ func writeExtrasText(r *aclmap.MapPrincipalResult) {
 		for _, verb := range slices.Sorted(maps.Keys(ra.Verbs)) {
 			parts = append(parts, verb+" from "+strings.Join(ra.Verbs[verb], ", "))
 		}
+		for _, verb := range slices.Sorted(maps.Keys(ra.Conditional)) {
+			parts = append(parts, verb+" from some "+strings.Join(ra.Conditional[verb], ", "))
+		}
 		out.WriteMessage("      %s: %s", ra.Relation, strings.Join(parts, "; "))
 	}
 }
@@ -423,6 +431,15 @@ func writeTypeAccess(types []aclmap.TypeAccess) {
 		out.WriteMessage("      %s", ta.Type)
 		for _, verb := range slices.Sorted(maps.Keys(ta.Baseline)) {
 			out.WriteMessage("          %s (all %s): %s", verb, ta.Type, joinRoutes(ta.Baseline[verb]))
+		}
+		for _, verb := range slices.Sorted(maps.Keys(ta.Conditional)) {
+			for _, g := range ta.Conditional[verb] {
+				claim := ""
+				if g.Claim != "" {
+					claim = fmt.Sprintf(" (asserted claim %q)", g.Claim)
+				}
+				out.WriteMessage("          %s (some %s): role %s%s when %s", verb, ta.Type, g.Role, claim, g.When)
+			}
 		}
 		for _, face := range slices.Sorted(maps.Keys(ta.Faces)) {
 			out.WriteMessage("          %s (face %s only)", joinVerbs(ta.Faces[face]), face)

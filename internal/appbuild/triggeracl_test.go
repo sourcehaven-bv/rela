@@ -252,6 +252,20 @@ func TestCheckTriggerACL(t *testing.T) {
 			after: trigger("    on: {entity: task, created: true}\n" +
 				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
 			want: []string{"some readers of note may not read task"}},
+		{name: "a created record some readers read under a condition",
+			acl: "  noter:\n    read: [{type: note, when: \"entity.body == 'x'\"}]\n",
+			after: trigger("    on: {entity: task, created: true}\n" +
+				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
+			want: []string{"some readers of note may not read task"}},
+		{name: "a source that some readers read only under a condition",
+			acl: "  noter:\n    read: [note, {type: task, when: \"entity.owner == 'x'\"}]\n",
+			after: trigger("    on: {entity: task, created: true}\n" +
+				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
+			want: []string{"some readers of note may not read task"}},
+		{name: "a property a conditional grant compares",
+			acl:   "  noter:\n    read: [{type: task, when: \"entity.state == 'open'\"}]\n",
+			after: strings.Replace(triggerACLFlows, "state: open", "state: done", 1),
+			want:  []string{"sets task.state, which acl.yaml decides access by"}},
 		{name: "a client ceiling that lets through the created record only",
 			acl: "client_baselines:\n  apps:\n    applies_to: [app]\n    read: [note]\n",
 			after: trigger("    on: {entity: task, created: true}\n" +

@@ -851,10 +851,12 @@ func fieldGranted(role acl.RoleDef, typ string, face entity.Face, prop string) b
 // readersCovered reports whether everyone who may read a created record
 // may also read every face of the record that fired the trigger. A role
 // conferred on single records (role_relations) reads only those, so one
-// that reads created records fails the test.
+// that reads created records fails the test. A role that reads created
+// records under a condition counts as a reader of them, and one that reads
+// the subject under a condition as not reading it (TKT-3X3P163).
 func (j *triggerJudge) readersCovered(created, subject string, faces []entity.Face) bool {
 	for name, role := range j.policy.Roles {
-		if entity.IsManagedName(name) || !acl.GrantsRead(role, created) {
+		if entity.IsManagedName(name) || !acl.GrantsRead(role.Widest(), created) {
 			continue
 		}
 		if j.confersLocally(name) || len(role.Worlds) > 0 {
@@ -927,6 +929,9 @@ func policyWhenWords(p *acl.Policy) map[string]bool {
 		}
 	}
 	for _, role := range p.Roles {
+		for _, g := range role.Rows {
+			add(g.When)
+		}
 		for _, gs := range []map[string][]acl.FieldGrant{role.Fields, role.Visible} {
 			for _, grants := range gs {
 				for _, g := range grants {

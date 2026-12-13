@@ -112,6 +112,11 @@ func (s *alternatingStore) Tx(ctx context.Context, fn func(store.Store) error) e
 	return s.pick().Tx(ctx, fn)
 }
 
+// SoftDelete hands out the capability of one of the two stores.
+func (s *alternatingStore) SoftDelete() store.SoftDeleter {
+	return s.pick().(store.SoftDeleteProvider).SoftDelete()
+}
+
 func (s *alternatingStore) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	return s.pick().CreateEntity(ctx, e)
 }

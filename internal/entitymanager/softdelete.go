@@ -13,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // Soft delete backs the data-entry Undo toast. A soft-deleted entity is
@@ -161,6 +162,7 @@ func softDeleteInTx(
 	if len(inTx) == 0 {
 		return fmt.Errorf("%w: %s", ErrEntityNotFound, id)
 	}
+	authorized.forgetRowDependent(m.deps.ACL)
 	if aErr := m.authorizeFamily(ctx, acl.OpDelete, id, inTx, authorized); aErr != nil {
 		return aErr
 	}
@@ -382,8 +384,8 @@ func restoreInTx(ctx context.Context, m *Manager, tx store.Store, id string, don
 		ids = append(ids, o.ID)
 		faces = append(faces, o.Entities...)
 	}
-	revealed := store.WithRevealed(ctx, ids...)
 	src := markedSource{Store: tx, family: faces}
+	revealed := store.ContextWithTxView(store.WithRevealed(ctx, ids...), src)
 	if authErr := authorizeRestore(revealed, m, src, main); authErr != nil {
 		return authErr
 	}
@@ -522,6 +524,23 @@ func (s markedSource) GetEntity(ctx context.Context, ref entity.Ref) (*entity.En
 		}
 	}
 	return s.Store.GetEntity(ctx, ref)
+}
+
+// MatchingFacesBatch answers for the marked faces too. The grant conditions
+// of a role are asked here, and the store's own query treats a marked row as
+// deleted, so a user whose `delete:` has a `when:` could not undo a delete.
+func (s markedSource) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	out := make([]map[string][]entity.Face, len(probes))
+	for i, p := range probes {
+		faces, err := graphquerynaive.MatchingFaces(ctx, s, p.Query, p.IDs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = faces
+	}
+	return out, nil
 }
 
 // ListEntities adds the marked faces whose id the query names to the live

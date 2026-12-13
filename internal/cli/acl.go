@@ -19,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // ACLCmd groups access-control commands.
@@ -83,7 +84,11 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	if err != nil {
 		return err
 	}
-	findings = aclaudit.Sort(append(findings, hookFindings...))
+	unset, err := auditUnsetRowGrants(context.Background(), svc.Store, policy)
+	if err != nil {
+		return err
+	}
+	findings = aclaudit.Sort(slices.Concat(findings, hookFindings, unset))
 	// The gate sees only the policy findings. Classification findings list
 	// access the operator may well intend, and nothing can suppress one, so
 	// counting them would make --fail-on=any fail every build.
@@ -106,6 +111,28 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 		return errors.NewExitError(1)
 	}
 	return nil
+}
+
+// auditUnsetRowGrants runs A18: it counts the stored rows without a value for
+// a property that a conditional grant compares. Every face is a row.
+func auditUnsetRowGrants(ctx context.Context, st store.Store, policy *acl.Policy) ([]aclaudit.Finding, error) {
+	var out []aclaudit.Finding
+	gating := aclaudit.RowGrantProperties(policy)
+	for _, typ := range slices.Sorted(maps.Keys(gating)) {
+		for _, prop := range gating[typ] {
+			unset, err := store.CountMatched(ctx, st, store.GraphQuery{
+				EntityType: typ, Faces: store.AllFaces(),
+				Props: []store.PropPredicate{{Property: prop, Op: store.PropEqual}},
+			})
+			if err != nil {
+				return nil, fmt.Errorf("count %s rows for the conditional grant check (A18): %w", typ, err)
+			}
+			if unset > 0 {
+				out = append(out, aclaudit.UnsetRowGrantProperty(typ, prop, unset))
+			}
+		}
+	}
+	return out, nil
 }
 
 // auditWebhooks runs A15 over the hooks data-entry.yaml declares. A missing

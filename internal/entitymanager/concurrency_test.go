@@ -97,15 +97,16 @@ func openConcFSStore(t *testing.T) store.Store {
 		// Every type the tests over concBackends write: fsstore refuses
 		// an undeclared one.
 		Schemas: map[string]store.EntityTypeSchema{
-			"checklist": {Plural: "checklists"},
-			"heading":   {Plural: "headings"},
-			"project":   {Plural: "projects"},
-			"todo":      {Plural: "todos"},
-			"control":   {Plural: "controls"},
-			"note":      {Plural: "notes"},
-			"person":    {Plural: "persons"},
-			"policy":    {Plural: "policies"},
-			"risk":      {Plural: "risks"},
+			"checklist":  {Plural: "checklists"},
+			"initiative": {Plural: "initiatives"},
+			"heading":    {Plural: "headings"},
+			"project":    {Plural: "projects"},
+			"todo":       {Plural: "todos"},
+			"control":    {Plural: "controls"},
+			"note":       {Plural: "notes"},
+			"person":     {Plural: "persons"},
+			"policy":     {Plural: "policies"},
+			"risk":       {Plural: "risks"},
 		},
 	})
 	require.NoError(t, err)

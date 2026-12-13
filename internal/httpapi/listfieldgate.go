@@ -494,7 +494,7 @@ func rolesHidingField(policy *acl.Policy, entityType, property string) []string 
 		if !declared {
 			continue
 		}
-		if faces, all := acl.ReadFaces(role, entityType); !all && len(faces) == 0 {
+		if faces, all := acl.ReadFaces(role.Widest(), entityType); !all && len(faces) == 0 {
 			continue
 		}
 		if !slices.ContainsFunc(grants, func(g acl.FieldGrant) bool { return g.Field == property && g.When == "" }) {

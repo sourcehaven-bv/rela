@@ -104,7 +104,6 @@ navigation:
 const screensACL = `roles:
   admin:
     read: [feature]
-    write: [feature]
     permissions: [config:edit]
 assignments:
   ada: admin

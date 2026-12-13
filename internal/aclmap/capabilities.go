@@ -42,6 +42,10 @@ type RelationAccess struct {
 	// Verbs maps each held verb (create, update, delete) to the source entity
 	// types it is held from, sorted.
 	Verbs map[string][]string `json:"verbs"`
+	// Conditional is Verbs for the source types whose edges it may write from
+	// some entities only, because the role reads or changes the type under a
+	// `when:` (TKT-3X3P163). Those types are not in Verbs.
+	Conditional map[string][]string `json:"conditional,omitempty"`
 }
 
 // isZero reports whether no extra capability was requested.
@@ -118,7 +122,7 @@ func (e *Engine) mapFor(
 		if sawNonEveryone {
 			result.EveryoneOnly = false
 		}
-		if len(ta.Baseline) > 0 || len(ta.Exceptions) > 0 || len(ta.Faces) > 0 {
+		if len(ta.Baseline) > 0 || len(ta.Exceptions) > 0 || len(ta.Faces) > 0 || len(ta.Conditional) > 0 {
 			result.Types = append(result.Types, ta)
 		}
 	}
@@ -126,7 +130,7 @@ func (e *Engine) mapFor(
 		return result, nil
 	}
 	result.Permissions = heldPermissions(ctx, req, extras.Permissions)
-	result.Relations = e.writableRelations(ctx, req, extras.Relations)
+	result.Relations = e.writableRelations(req, extras.Relations)
 	return result, nil
 }
 
@@ -160,29 +164,33 @@ var relationOps = []struct {
 // is authorized on every face it declares, as an identity-scoped edge is.
 //
 // Relation writes are decided on the principal's global roles only (see
-// acl's authorizeRelationWrite), so no entity is needed and the answer holds
-// for every edge of that shape.
-func (e *Engine) writableRelations(ctx context.Context, req *acl.Request, rels []RelationType) []RelationAccess {
+// acl's authorizeRelationWrite), so no entity is needed. Where a role's grant
+// depends on the source entity's values, the verb is reported as held on some
+// entities.
+func (e *Engine) writableRelations(req *acl.Request, rels []RelationType) []RelationAccess {
 	sorted := slices.Clone(rels)
 	slices.SortFunc(sorted, func(a, b RelationType) int { return cmp.Compare(a.Name, b.Name) })
 
 	var out []RelationAccess
 	for _, rt := range sorted {
-		verbs := map[string][]string{}
+		verbs, conditional := map[string][]string{}, map[string][]string{}
 		for _, from := range dedupeSorted(rt.From) {
 			for _, ro := range relationOps {
-				d := req.AuthorizeWrite(ctx, acl.WriteRequest{Op: ro.op, Subject: acl.RelationSubject{
+				every, some := acl.RelationWriteReach(req, ro.op, acl.RelationSubject{
 					Type:        rt.Name,
 					FromType:    from,
 					FamilyFaces: e.faces(from),
-				}})
-				if d.Allow {
+				})
+				switch {
+				case every:
 					verbs[string(ro.verb)] = append(verbs[string(ro.verb)], from)
+				case some:
+					conditional[string(ro.verb)] = append(conditional[string(ro.verb)], from)
 				}
 			}
 		}
-		if len(verbs) > 0 {
-			out = append(out, RelationAccess{Relation: rt.Name, Verbs: verbs})
+		if len(verbs)+len(conditional) > 0 {
+			out = append(out, RelationAccess{Relation: rt.Name, Verbs: verbs, Conditional: conditional})
 		}
 	}
 	return out

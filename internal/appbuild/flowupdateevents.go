@@ -153,7 +153,7 @@ func (h *flowUpdateEvents) PrepareUpdate(ctx context.Context, old, e *entity.Ent
 		return context.WithValue(ctx, preparedUpdateKey{}, p), nil
 	}
 	if req, err := box.policy.RequestFrom(ctx); open && err == nil {
-		for _, a := range req.ForEntity(ctx, "", e.ID) {
+		for _, a := range acl.RolesForSubject(ctx, req, e.ID) {
 			p.roles[a.Role] = true
 		}
 	}

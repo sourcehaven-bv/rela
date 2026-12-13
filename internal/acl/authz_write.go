@@ -3,6 +3,7 @@ package acl
 import (
 	"context"
 	"fmt"
+	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
@@ -24,7 +25,7 @@ func (r *Request) authorizeWrite(ctx context.Context, req WriteRequest) Decision
 	case EntitySubject:
 		return r.authorizeEntityWrite(ctx, req.Op, s)
 	case RelationSubject:
-		return r.authorizeRelationWrite(req.Op, s)
+		return r.authorizeRelationWrite(ctx, req.Op, s)
 	default:
 		// Sealed sum (incl. nil Subject): unreachable from any well-formed
 		// caller. Panic so a missing case or a forgotten Subject surfaces
@@ -47,10 +48,11 @@ func (r *Request) authorizeEntityWrite(ctx context.Context, op Op, s EntitySubje
 	if deny := entityPreRoleDenial(r, attrs, op, s); deny != nil {
 		return *deny
 	}
+	rows := RolesOnRow(ctx, r, s.typ, s.id)
 	if s.family {
-		return r.decideFamily(attrs, op, s.typ)
+		return r.decideFamily(attrs, rows, op, s.typ)
 	}
-	return r.decideFromAttrs(attrs, op, s.typ, s.face, "no role grants %s on type %q")
+	return r.decideFromAttrs(attrs, rows, op, s.typ, s.face, "no role grants %s on type %q")
 }
 
 // decideFamily decides op on every face of an entity of type target from
@@ -59,18 +61,18 @@ func (r *Request) authorizeEntityWrite(ctx context.Context, op Op, s EntitySubje
 // The local roles in attrs are conferred through identity-scoped relations
 // only (Policy.validateIdentityStructure refuses a content-scoped conferring
 // relation at load), so a role acquired here applies to the entity as a
-// whole and may authorize a family operation. Write grants carry no `when:`,
-// so nothing here reads a face row.
+// whole and may authorize a family operation. A role that reads the type
+// under a condition grants one only when it reads every stored face.
 //
 // The reason names the type and never a face: the decision does not depend
 // on which faces exist, and a denial must not suggest that it did.
 //
 // The caller has already applied the ceiling, including a conversion's
 // destination check (entityPreRoleDenial).
-func (r *Request) decideFamily(attrs []RoleAttribution, op Op, target string) Decision {
+func (r *Request) decideFamily(attrs []RoleAttribution, rows RowRoles, op Op, target string) Decision {
 	if op == OpRename || op == OpConvert {
 		for _, a := range attrs {
-			role, ok := r.roleFor(a.Role)
+			role, ok := rows.onFamily(a.Role)
 			if !ok {
 				continue
 			}
@@ -118,7 +120,15 @@ func grantsFamilyRename(role RoleDef, target string) bool {
 	return false
 }
 
-func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
+func (r *Request) authorizeRelationWrite(ctx context.Context, op Op, s RelationSubject) Decision {
+	rows, onRow := edgeSource(ctx, r, op, s)
+	return decideRelationWrite(r, op, s, rows, onRow)
+}
+
+// decideRelationWrite is Request.authorizeRelationWrite once the source row
+// has been read: rows is what it says about conditional grants, and onRow is
+// every role the principal holds on it.
+func decideRelationWrite(r *Request, op Op, s RelationSubject, rows RowRoles, onRow []RoleAttribution) Decision {
 	// Delegate-X gate for role-relation writes.
 	if rr, ok := r.d.policy.RoleRelations[s.Type]; ok && rr.RequiresPermission != "" {
 		if !r.holdsPermission(rr.RequiresPermission) {
@@ -138,7 +148,8 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	//
 	// Globals only, never computeForEntity: sourcing this from locally-conferred
 	// roles would let a role conferred ON an entity authorize edges FROM it,
-	// which is the delegate-X inversion in a different dress.
+	// which is the delegate-X inversion in a different dress. onRow holds the
+	// local roles too, but only to judge the source row (RowRoles.allowsEdge).
 	attrs := r.Globals().Attributions
 
 	// The ceiling is checked before any grant, exactly as on the entity path —
@@ -172,8 +183,8 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	tailBlocked := false
 	if s.FromType != "" {
 		perm, ok := r.d.policy.relationPermissionFor(s.Type, op)
-		if ok && r.grantsPermission(attrs, perm) {
-			if r.canUpdateTail(attrs, s) {
+		if ok && r.grantsPermission(rows.edgePermissionHolders(attrs, onRow), perm) {
+			if r.canUpdateTail(attrs, rows, s) {
 				return Decision{
 					Allow:        true,
 					RuleKind:     "relation-grant",
@@ -205,8 +216,7 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 	}
 	var d Decision
 	for _, face := range faces {
-		d = r.decideFromAttrs(attrs, op, s.FromType, face,
-			"no role grants %s on relations from type %q")
+		d = r.decideEdge(attrs, onRow, rows, op, s.FromType, face)
 		if !d.Allow {
 			switch {
 			case family:
@@ -224,11 +234,11 @@ func (r *Request) authorizeRelationWrite(op Op, s RelationSubject) Decision {
 // canUpdateTail reports whether the principal may update the face a
 // content-scoped edge belongs to. The zero tail is an identity edge or a
 // faceless source, which a relation grant covers without a face check.
-func (r *Request) canUpdateTail(attrs []RoleAttribution, s RelationSubject) bool {
+func (r *Request) canUpdateTail(attrs []RoleAttribution, rows RowRoles, s RelationSubject) bool {
 	if s.FromFace.IsImplicit() {
 		return true
 	}
-	return r.decideFromAttrs(attrs, OpUpdate, s.FromType, s.FromFace, "%s %s").Allow
+	return r.decideFromAttrs(attrs, rows, OpUpdate, s.FromType, s.FromFace, "%s %s").Allow
 }
 
 // explainRelationDenial appends the relation_grants path to a denial reason
@@ -258,6 +268,51 @@ func (r *Request) explainRelationDenial(reason string, s RelationSubject, op Op,
 		"(relation_grants.%s)", reason, perm, s.Type)
 }
 
+// edgeSource returns what s's stored source row says about conditional
+// grants, and the roles the principal holds on it. The local roles are read
+// only for a type with conditional grants, and only to judge that row; see
+// RowRoles.allowsEdge. A create without a source id is an edge from an entity
+// that has no id yet, so there is no row to judge.
+func edgeSource(ctx context.Context, r *Request, op Op, s RelationSubject) (rows RowRoles, onRow []RoleAttribution) {
+	globals := r.Globals().Attributions
+	if op == OpCreate && s.FromID == "" {
+		return RolesOnNewRow(r, s.FromType), globals
+	}
+	rows = RolesOnRow(ctx, r, s.FromType, s.FromID)
+	if _, conditional := r.rowConds[s.FromType]; !conditional {
+		return rows, globals
+	}
+	return rows, r.computeForEntity(ctx, s.FromID)
+}
+
+// RelationWriteReach reports whether r may write an edge of s's shape from
+// every stored row of s.FromType, and whether from some of them at least. The
+// two differ only for a type with conditional grants. It is for a report: a
+// write asks [Request.AuthorizeWrite] about its own source.
+func RelationWriteReach(r *Request, op Op, s RelationSubject) (every, some bool) {
+	globals := r.Globals().Attributions
+	every = decideRelationWrite(r, op, s, RolesOnUnknownRow(r, s.FromType), globals).Allow
+	some = every || decideRelationWrite(r, op, s, RolesOnNewRow(r, s.FromType), globals).Allow
+	return every, some
+}
+
+// decideEdge is Request.decideFromAttrs for an edge from the source row at
+// face: attrs are the global roles, onRow all roles on the source entity.
+func (r *Request) decideEdge(
+	attrs, onRow []RoleAttribution, rows RowRoles, op Op, fromType string, face entity.Face,
+) Decision {
+	granting := attrs
+	if _, conditional := r.rowConds[fromType]; conditional {
+		granting = slices.DeleteFunc(slices.Clone(attrs), func(a RoleAttribution) bool {
+			return !rows.allowsEdge(a.Role, onRow, op, face)
+		})
+		rows = RolesOnNewRow(r, fromType)
+	}
+	d := r.decideFromAttrs(granting, rows, op, fromType, face, "no role grants %s on relations from type %q")
+	d.Attributions = attrs
+	return d
+}
+
 // decideFromAttrs returns an allow Decision when any role in `attrs`
 // grants the verb `op` on `target`; otherwise a structured deny with the
 // reason templated against the verb and target.
@@ -267,7 +322,7 @@ func (r *Request) explainRelationDenial(reason string, s RelationSubject, op Op,
 // the resolver considered (AC7). The wire 403 path
 // ([ForbiddenError.Error]) ignores Attributions — only audit reads it.
 func (r *Request) decideFromAttrs(
-	attrs []RoleAttribution, op Op, target string, ptr entity.Face, denyFmt string,
+	attrs []RoleAttribution, rows RowRoles, op Op, target string, ptr entity.Face, denyFmt string,
 ) Decision {
 	// The client ceiling is checked before any role, because it can only
 	// remove: if it denies this verb on this type, no role can grant it. The
@@ -283,7 +338,7 @@ func (r *Request) decideFromAttrs(
 		return *deny
 	}
 	for _, a := range attrs {
-		role, ok := r.roleFor(a.Role)
+		role, ok := rows.at(a.Role, ptr)
 		// coverage-ignore: defensive: attrs come from Declarative.globalRoles/computeForEntity, which already skip
 		// roles not defined in policy.Roles, so ok is always true here
 		if !ok {
