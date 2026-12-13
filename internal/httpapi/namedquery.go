@@ -189,7 +189,9 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 			if len(vals) == 1 {
 				out.Set("filter["+p.Property+"]", vals[0])
 			} else {
-				out.Set("filter["+p.Property+"][in]", strings.Join(vals, ","))
+				// The array form is its own key, so the query's static `in`
+				// filter on the property still applies beside it.
+				out["filter["+p.Property+"][in][]"] = vals
 			}
 		case "mark", "query_scope":
 			on, err := strconv.ParseBool(vals[0])

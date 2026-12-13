@@ -105,6 +105,10 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 		if !hasProp(f.Property) {
 			errs = append(errs, fmt.Sprintf("%s.filters[%d]: unknown property %q", prefix, i, f.Property))
 		}
+		if !validFilterOperators[f.Operator] {
+			errs = append(errs, fmt.Sprintf("%s.filters[%d]: invalid operator %q (valid: %s)",
+				prefix, i, f.Operator, joinMapKeys(validFilterOperators)))
+		}
 	}
 	if q.QueryScope != "" {
 		if _, ok := def.QueryScopes[q.QueryScope]; !ok {
@@ -146,6 +150,7 @@ var queryReservedParams = []string{"page", "per_page", "sort", "via", "context",
 
 func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasProp func(string) bool) []string {
 	var errs []string
+	props := map[string]string{}
 	for _, p := range slices.Sorted(maps.Keys(q.Params)) {
 		pp := q.Params[p]
 		at := fmt.Sprintf("%s.params[%s]", prefix, p)
@@ -167,6 +172,10 @@ func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasPr
 			if !hasProp(pp.Property) {
 				errs = append(errs, fmt.Sprintf("%s: unknown property %q", at, pp.Property))
 			}
+			if other, dup := props[pp.Property]; dup {
+				errs = append(errs, fmt.Sprintf("%s: param %q already filters %q", at, other, pp.Property))
+			}
+			props[pp.Property] = p
 		case "mark":
 			if _, ok := q.Marks[pp.Mark]; !ok {
 				errs = append(errs, fmt.Sprintf("%s: unknown mark %q", at, pp.Mark))

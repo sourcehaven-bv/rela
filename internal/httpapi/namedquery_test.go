@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
 func namedQueryCfg() *dataentryconfig.Config {
@@ -36,7 +37,7 @@ func TestExpandNamedQuery(t *testing.T) {
 		t.Fatalf("expand: %v", err)
 	}
 	want := map[string]string{
-		"filter[status][ne]": "done", "filter[status][in]": "a,b", "query_mark": "overdue",
+		"filter[status][ne]": "done", "filter[status][in][]": "a", "query_mark": "overdue",
 		"query_scope": "mine", "via": "0", "context": "PRJ-1", "sort": "-due", "page": "2", "query_id": "open_tasks",
 	}
 	for k, v := range want {
@@ -46,6 +47,30 @@ func TestExpandNamedQuery(t *testing.T) {
 	}
 	if len(out) != len(want) {
 		t.Errorf("got %d params %v, want %d", len(out), out, len(want))
+	}
+}
+
+// A param narrows the query: the query's own `in` filter on the property
+// stays.
+func TestExpandNamedQueryKeepsStaticIn(t *testing.T) {
+	cfg := namedQueryCfg()
+	q := cfg.Queries["open_tasks"]
+	q.Filters = []dataentryconfig.FilterConfig{{Property: "status", Operator: "in", Value: "a,b"}}
+	cfg.Queries["open_tasks"] = q
+	out, err := expandNamedQuery(cfg, "task", url.Values{"query_id": {"open_tasks"}, "p.status": {"b", "c"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if out.Get("filter[status][in]") != "a,b" || len(out["filter[status][in][]"]) != 2 {
+		t.Errorf("filters = %v", out)
+	}
+	rows := []*entity.Entity{}
+	for _, s := range []string{"a", "b", "c"} {
+		rows = append(rows, &entity.Entity{ID: s, Properties: map[string]any{"status": s}})
+	}
+	got, err := applyV1Filters(rows, gatedListQuery{params: out})
+	if err != nil || len(got) != 1 || got[0].ID != "b" {
+		t.Errorf("rows = %v, %v; want b only", got, err)
 	}
 }
 
