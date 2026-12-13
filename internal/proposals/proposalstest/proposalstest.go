@@ -73,6 +73,10 @@ func RunAll(t *testing.T, newStore Factory) {
 		"RejectAndEditNeedTakeover":  testRejectAndEditNeedTakeover,
 		"TokenIsNeverStored":         testTokenIsNeverStored,
 		"PerIdentityCap":             testPerIdentityCap,
+		"WithdrawFreesNoCap":         testWithdrawFreesNoCap,
+		"DecisionChecksExpiry":       testDecisionChecksExpiry,
+		"StaleFreesNoCap":            testStaleFreesNoCap,
+		"ClaimExtendsExpiry":         testClaimExtendsExpiry,
 		"RefusesForgedAndNUL":        testRefusesForgedAndNUL,
 		"PurgeProposer":              testPurgeProposer,
 		"HookInputChecks":            testHookInputChecks,
@@ -600,7 +604,7 @@ func testMarkStale(t *testing.T, newStore Factory) {
 	require.NoError(t, s.MarkStale(ctx, "T-3", T0))
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
-	assert.Equal(t, proposals.StatusRejected, got.Status, "nothing is left to accept")
+	assert.Equal(t, proposals.StatusStale, got.Status, "nothing is left to accept")
 }
 
 func testPurgeEntity(t *testing.T, newStore Factory) {
@@ -834,6 +838,118 @@ func testPerIdentityCap(t *testing.T, newStore Factory) {
 	cs.Source = "source-new"
 	_, err := s.Create(ctx, cs, T0)
 	require.ErrorIs(t, err, proposals.ErrLimit, "varying the source does not lift the cap")
+}
+
+// testWithdrawFreesNoCap pins that one proposer cannot fill the store by
+// creating and withdrawing, and that the room returns when those expire.
+func testWithdrawFreesNoCap(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	open := []proposals.Status{proposals.StatusOpen}
+	first := create(t, s, NewChangeset(agent, 1))
+	_, err := s.Transition(ctx, first.ID, open, proposals.StatusWithdrawn,
+		T0.Add(proposals.MaxUnreviewedLifetime+day), T0)
+	require.ErrorIs(t, err, proposals.ErrInvalid, "a withdrawal cannot keep content for long")
+	for i := range proposals.MaxOpenPerIdentity {
+		id := first.ID
+		if i > 0 {
+			id = create(t, s, NewChangeset(agent, i+1)).ID
+		}
+		_, err = s.Transition(ctx, id, open, proposals.StatusWithdrawn, T0.Add(day), T0)
+		require.NoError(t, err)
+	}
+	next := NewChangeset(agent, proposals.MaxOpenPerIdentity+1)
+	_, err = s.Create(ctx, next, T0)
+	require.ErrorIs(t, err, proposals.ErrLimit)
+	create(t, s, NewChangeset(other, proposals.MaxOpenPerIdentity+2))
+	later := T0.Add(day)
+	next.Expires = later.Add(day)
+	_, err = s.Create(ctx, next, later)
+	require.NoError(t, err, "expired withdrawals no longer count")
+}
+
+func testDecisionChecksExpiry(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := withOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"))
+	_, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
+	require.NoError(t, err)
+	accepted := []proposals.Result{{Seq: 1, State: proposals.OpAccepted}}
+	for name, expires := range map[string]time.Time{
+		"zero": {}, "past": T0, "too far": T0.Add(proposals.MaxLifetime + day),
+	} {
+		_, err = s.RejectOps(ctx, cs.ID, []int{2}, "alice", expires, T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid, "reject with expiry %s", name)
+	}
+	got, err := s.Get(ctx, cs.ID, T0)
+	require.NoError(t, err)
+	assert.Equal(t, cs.Expires, got.Expires)
+	assert.Equal(t, proposals.StatusSubmitted, got.Status)
+	_, err = s.CompleteOps(ctx, cs.ID, token1, accepted, time.Time{}, T0)
+	require.NoError(t, err, "the apply happened, so its result is recorded")
+	second := claim(2)
+	second.Token = token2
+	_, err = s.ClaimOps(ctx, cs.ID, second, T0)
+	require.NoError(t, err)
+	got, err = s.CompleteOps(ctx, cs.ID, token2, []proposals.Result{{Seq: 2, State: proposals.OpAccepted}},
+		T0.Add(proposals.MaxLifetime+day), T0)
+	require.NoError(t, err)
+	assert.Equal(t, proposals.StatusAccepted, got.Status)
+	assert.Equal(t, T0.Add(proposals.MaxLifetime), got.Expires, "cut to the maximum lifetime")
+
+	last := withOps(t, s, 2, PatchOp("T-3"))
+	_, err = s.ClaimOps(ctx, last.ID, claim(1), T0)
+	require.NoError(t, err)
+	got, err = s.CompleteOps(ctx, last.ID, token1, accepted, time.Time{}, T0)
+	require.NoError(t, err)
+	assert.Equal(t, last.Expires, got.Expires, "an unusable expiry leaves the current one")
+}
+
+// testStaleFreesNoCap pins that deleting the target of an own proposal does
+// not free room: no reviewer decided it.
+func testStaleFreesNoCap(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	for i := range proposals.MaxOpenPerIdentity {
+		cs := NewChangeset(agent, i+1)
+		cs.Source = fmt.Sprintf("source-%d", i)
+		cs.Expires = T0.Add(proposals.MaxLifetime)
+		cs = create(t, s, cs)
+		_, err := s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-1")}, T0)
+		require.NoError(t, err)
+		_, err = s.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
+			cs.Expires, T0)
+		require.NoError(t, err)
+	}
+	require.NoError(t, s.MarkStale(ctx, "T-1", T0))
+	got, err := s.Get(ctx, NewChangeset(agent, 1).ID, T0)
+	require.NoError(t, err)
+	assert.Equal(t, proposals.StatusStale, got.Status)
+	assert.Equal(t, T0.Add(proposals.MaxUnreviewedLifetime), got.Expires)
+	_, err = s.Create(ctx, NewChangeset(agent, proposals.MaxOpenPerIdentity+1), T0)
+	require.ErrorIs(t, err, proposals.ErrLimit)
+	_, err = s.Create(ctx, NewChangeset(agent, 1), T0)
+	require.ErrorIs(t, err, proposals.ErrConflict, "a taken id is reported before a full cap")
+}
+
+func testClaimExtendsExpiry(t *testing.T, newStore Factory) {
+	t.Helper()
+	s := newStore(t)
+	ctx := context.Background()
+	cs := withOps(t, s, 1, PatchOp("T-1"))
+	at := cs.Expires.Add(-time.Second)
+	c := claim(1)
+	c.Until = at.Add(time.Minute)
+	got, err := s.ClaimOps(ctx, cs.ID, c, at)
+	require.NoError(t, err)
+	assert.Equal(t, c.Until, got.Expires)
+	during := cs.Expires.Add(time.Second)
+	_, err = s.CompleteOps(ctx, cs.ID, token1, []proposals.Result{{Seq: 1, State: proposals.OpAccepted}},
+		during.Add(day), during)
+	require.NoError(t, err, "the changeset outlives the claim that applies it")
 }
 
 func testRefusesForgedAndNUL(t *testing.T, newStore Factory) {

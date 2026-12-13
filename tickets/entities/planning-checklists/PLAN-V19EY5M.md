@@ -26,8 +26,8 @@ consumer: a constructor with no caller fails the unused lint.
 Out of scope, each in its own ticket: the service with ACL (TKT-45J3MAF), the
 plan/apply step in entitymanager (TKT-DIQO7D9), the write mode (TKT-TKAKN03),
 the proposing writer (TKT-VZWBK1G), wiring the rename, delete and history-purge
-hooks to the store (TKT-1D3WNR8; this ticket provides and tests `RenameEntity`
-and `DropEntity`), and the tenant export of changesets (TKT-45J3MAF; the store
+hooks to the store (TKT-1D3WNR8; this ticket provides and tests `RenameEntity`,
+`MarkStale` and `PurgeEntity`), and the tenant export of changesets (TKT-45J3MAF; the store
 offers `List` and `Get`, which the export reads).
 
 **Acceptance Criteria:**
@@ -35,7 +35,7 @@ offers `List` and `Get`, which the export reads).
 2. Create, append, get, list, transition, decide, edit, rename, drop and
 expire behave as the `Store` godoc says; refused input changes nothing.
 3. Caps hold under concurrency: 20 goroutines appending to one changeset never
-exceed `MaxOps`; 20 creates by one proposer never exceed `MaxOpenPerProposer`.
+exceed `MaxOps`; 20 creates by one proposer never exceed `MaxOpenPerSource`.
 4. Claiming ops is conditional: of two concurrent claims of one op,
 exactly one wins.
 5. Expired changesets are absent from every read and removed by later writes.
@@ -76,7 +76,8 @@ value keeps that shape (`Base` instead of `Current`).
 
 - `Changeset{ID, Proposer{Identity, User, Tool}, Source, Model, Note, Status,
 Created, Updated, Expires, Ops}`. Status: open, submitted, accepted, rejected,
-partial, withdrawn. The id is minted by the caller (`CS-` plus random), checked
+partial, withdrawn, stale (all ops went stale and none was accepted or
+rejected). The id is minted by the caller (`CS-` plus random), checked
 by `CheckID`.
 - `Op{Seq, Kind, Target entity.Ref, Type, Values []Value, Body *Text,
 BaseVersion, Relation *Relation, Warnings, State, DecidedBy, Decided}`. Kind:
@@ -129,7 +130,8 @@ prune expired changesets first, in pg with `DELETE ... WHERE id IN (SELECT ...
 FOR UPDATE SKIP LOCKED)` before any row lock is taken, so two writes never wait
 on each other's prune. No reaper.
 - Caps (contract constants, enforced by every backend): `MaxOps` 200,
-`MaxOpenPerSource` 20, `MaxChangesets` 2000, `MaxValueBytes` 16 KiB,
+`MaxOpenPerSource` 20, `MaxOpenPerIdentity` 100 (withdrawn and stale changesets
+count too, and expire within `MaxUnreviewedLifetime`, 7 days), `MaxChangesets` 2000, `MaxValueBytes` 16 KiB,
 `MaxTextBytes` 256 KiB, `MaxChangesetBytes` 2 MiB (kept in a stored byte count),
 `MaxWarnings` 20, `MaxNoteRunes` 500, `MaxPage` 200.
 - `Relation.To` is an entity id without a face: a relation's target is always
@@ -139,15 +141,15 @@ content-scoped relation belongs to one face.
 `proposals.Store` is the backend contract, as `lease.Store` is.
 - `kvproposals`: one JSON document under `proposals.json`, mutex plus a
 `Locker`, read-modify-write per call (kvpiles pattern).
-- `pgproposals`: tables `changesets` (the whole changeset as JSONB `doc`, a
+- `pgproposals`: tables `changesets` (the whole changeset as JSON in a BYTEA `doc`, a
 `summary` without op values for list pages, and the filter columns),
 `changeset_refs` (one row per referenced entity id, indexed) and
-`changeset_counters` (one row). One JSONB document per changeset keeps the state
+`changeset_counters` (one row). One JSON document per changeset keeps the state
 machine in Go, shared with the KV backend; ops are at most 200. `Create` locks
 the counter row, which serializes both caps with one lock order; append, claim,
 complete, release, reject and edit lock the changeset row `FOR UPDATE`.
-- appbuild: `proposalsBackend` mirrors `leaseBackend` and
-`pilesBackend`; not yet exposed to any caller (TKT-45J3MAF uses it).
+- appbuild: not wired yet; TKT-45J3MAF adds the backend choice next to
+`leaseBackend` and `pilesBackend`.
 
 Alternatives rejected: one KV key per changeset (state.KV cannot list keys, so
 List would need a second index document that can drift); storing changesets as
@@ -184,10 +186,11 @@ mode (sourcehaven-bv/rela#351). `Append` matches the proposer identity so a
 changeset cannot be extended by another principal even if a caller forgets.
 - Resource exhaustion by a flooding writer: per-changeset, per-proposer and
 per-store caps, enforced atomically.
-- Tenant isolation: pg tables in the tenant schema; advisory lock keys include
-the schema.
-- Data lifecycle: expiry removes changesets; `DropEntity` removes ops of a
-deleted entity; pg tenant erase drops the schema.
+- Tenant isolation: pg tables in the tenant schema. `Create` locks the one
+`changeset_counters` row of that schema; there are no advisory locks.
+- Data lifecycle: expiry removes changesets. `MarkStale` (after a delete)
+keeps the copied content until expiry; only `PurgeEntity` (after a history purge
+or an erasure) and `PurgeProposer` remove it earlier; pg tenant erase drops the schema.
 - Logs: no value or body is logged.
 
 ## Test Plan
