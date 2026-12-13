@@ -466,19 +466,20 @@ func Size(ops []Op) int {
 // is pending or applying at now, and false otherwise. Ops that all went stale
 // give [StatusStale], since no reviewer decided them.
 func DeriveStatus(ops []Op, now time.Time) (Status, bool) {
-	accepted, rejected := 0, 0
+	accepted, stale := 0, 0
 	for _, op := range ops {
 		switch op.EffectiveState(now) {
 		case OpPending, OpApplying:
 			return "", false
 		case OpAccepted:
 			accepted++
+		case OpStale:
+			stale++
 		case OpRejected:
-			rejected++
 		}
 	}
 	switch {
-	case accepted == 0 && rejected == 0:
+	case stale == len(ops):
 		return StatusStale, true
 	case accepted == len(ops):
 		return StatusAccepted, true
