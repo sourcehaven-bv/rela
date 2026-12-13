@@ -484,9 +484,10 @@ func branchRowHolds(ctx context.Context, r Reader, e *entity.Entity, br store.Gr
 // row that still exists from a later one that reuses its id.
 type InstantReader interface {
 	Reader
-	// MadeSinceInstant reports whether the live row ref was inserted after
-	// the read instant on ctx, or no live row ref exists.
-	MadeSinceInstant(ctx context.Context, ref entity.Ref) (bool, error)
+	// HeldIDWhen reports whether the live row ref has held its id since
+	// before written. It is false when that is not known, or no live row
+	// ref exists.
+	HeldIDWhen(ctx context.Context, ref entity.Ref, written time.Time) (bool, error)
 }
 
 // rowToday returns the live row of e's id, type and face, and whether it
@@ -503,8 +504,8 @@ func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Enti
 }
 
 // sameEntity reports whether the entity of e, a row at the read instant on
-// ctx, still holds its id: one of its rows today is older than the instant. A
-// gate reads today's edges by id, and those of a later entity with the same
+// ctx, still holds its id: a live row has held it since before e was written.
+// A gate reads today's edges by id, and those of another entity with the same
 // id say nothing about e. Without a read instant it is true. Like [rowToday]
 // it is false for a reader that is no [InstantReader].
 func sameEntity(ctx context.Context, r Reader, e *entity.Entity) (bool, error) {
@@ -517,8 +518,8 @@ func sameEntity(ctx context.Context, r Reader, e *entity.Entity) (bool, error) {
 	return false, nil
 }
 
-// heldRows yields the live rows of e's id and type at faces that existed at
-// the read instant on ctx.
+// heldRows yields the live rows of e's id and type at faces that have held the
+// id since before e was written.
 func heldRows(
 	ctx context.Context, r Reader, e *entity.Entity, faces store.FaceSelection,
 ) iter.Seq2[*entity.Entity, error] {
@@ -530,11 +531,11 @@ func heldRows(
 		for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
 			Type: e.Type, IDs: []string{e.ID}, Faces: faces,
 		}) {
-			made := false
+			held := true
 			if err == nil {
-				made, err = ir.MadeSinceInstant(ctx, live.Ref())
+				held, err = ir.HeldIDWhen(ctx, live.Ref(), e.UpdatedAt)
 			}
-			if made {
+			if !held && err == nil {
 				continue
 			}
 			if !yield(live, err) || err != nil {

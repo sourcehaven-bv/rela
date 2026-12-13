@@ -35,8 +35,9 @@ status: done
 single read and the reference evaluator. It covers incoming and outgoing
 relations, branches, an absent relation, the endpoint of a traversal and a
 property name that SQLite cannot render. The ids are: deleted and used again,
-the same without a delete version, the same after a case-only rename, kept, and
-kept with one face made again.
+the same without a delete version, the same after a case-only rename, deleted
+with an older entity renamed onto the id, kept, kept with one face made again,
+and renamed before the instant (edited since, and not edited since).
 
 ## Quality
 

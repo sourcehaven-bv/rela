@@ -426,27 +426,17 @@ var migrations = []migration{
 		},
 	},
 	{
-		// v44 → v45: created_at tells a row from a later one with the same id
-		// (BUG-FMNA8LT).
+		// v44 → v45: id_since tells a row from a later one with the same id
+		// (BUG-FMNA8LT). Nothing recorded the insert time before, so a row
+		// from before gets its last write. That can hide its older past from
+		// a reader who depends on a relation, and never shows another one's.
 		to: 45,
 		apply: chain(
-			addColumns([]addedColumn{{"entities", "created_at"}, {"marked_entities", "created_at"}}),
-			sqlSteps(createdAtBackfill("entities"), createdAtBackfill("marked_entities")),
+			addColumns([]addedColumn{{"entities", "id_since"}, {"marked_entities", "id_since"}}),
+			sqlSteps(`UPDATE entities SET id_since = updated_at WHERE id_since IS NULL`,
+				`UPDATE marked_entities SET id_since = updated_at WHERE id_since IS NULL`),
 		),
 	},
-}
-
-// createdAtBackfill sets created_at on the rows of table that have none: the
-// oldest version since the row was last deleted, or else the last write. A
-// time that is too late only hides a past version, it never shows one.
-func createdAtBackfill(table string) string {
-	const at = `COALESCE(v.content_at, v.created_at)`
-	return `UPDATE ` + table + ` SET created_at = COALESCE((
-		SELECT MIN(` + at + `) FROM entity_versions v
-		WHERE v.entity_id = ` + table + `.id AND v.face = ` + table + `.face AND v.op NOT IN ('delete', 'purge')
-		  AND v.vseq > COALESCE((SELECT MAX(d.vseq) FROM entity_versions d
-			WHERE d.entity_id = v.entity_id AND d.face = v.face AND d.op = 'delete'), 0)), updated_at)
-		WHERE created_at IS NULL`
 }
 
 // auditSubjectColumns are the face and lifecycle columns of audit_subjects,

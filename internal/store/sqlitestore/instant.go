@@ -77,23 +77,19 @@ func rewriteAtInstant(ctx context.Context, sqlText string) (string, bool) {
 	if store.ReadsToday(ctx) {
 		return sqlText, true
 	}
-	return storeutil.PrefixCTEs(storeutil.ResolveLive(sqlText, "main", instantText(at)), snapshotCTEs(at)), true
+	return storeutil.PrefixCTEs(storeutil.ResolveLive(sqlText, "main"), snapshotCTEs(at)), true
 }
 
 // naiveReader is the store as [graphquerynaive] reads it.
 type naiveReader struct{ *Store }
 
-// MadeSinceInstant implements [graphquerynaive.InstantReader].
-func (r naiveReader) MadeSinceInstant(ctx context.Context, ref entity.Ref) (bool, error) {
-	at, ok := store.ReadInstant(ctx)
-	if !ok {
-		return false, nil
-	}
-	var made bool
+// HeldIDWhen implements [graphquerynaive.InstantReader].
+func (r naiveReader) HeldIDWhen(ctx context.Context, ref entity.Ref, written time.Time) (bool, error) {
+	var held bool
 	err := r.q().QueryRowContext(store.ReadToday(ctx),
-		`SELECT NOT EXISTS (SELECT 1 FROM main.entities WHERE id = ?1 AND face = ?2 AND created_at <= ?3)`,
-		ref.ID, ref.Face.String(), sqlitedb.FormatTime(at)).Scan(&made)
-	return made, err
+		`SELECT EXISTS (SELECT 1 FROM main.entities WHERE id = ?1 AND face = ?2 AND id_since <= ?3)`,
+		ref.ID, ref.Face.String(), sqlitedb.FormatTime(written)).Scan(&held)
+	return held, err
 }
 
 // snapshotCTEs is the `entities` and `relations` CTE pair for the state at

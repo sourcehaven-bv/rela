@@ -353,11 +353,11 @@ CREATE TABLE IF NOT EXISTS entities (
 	-- (search.IndexText), written by the store with the row. NULL means not
 	-- indexed yet; see searchDDL. Added to older databases by the v22 rung.
 	search_text        TEXT,
-	-- created_at is when the row was inserted. A rename and an undone delete
-	-- keep it. It tells a row from a later one with the same id in a
-	-- point-in-time read. NULL means not known. Added to older databases by
-	-- the v45 rung.
-	created_at         TEXT,
+	-- id_since is since when the row has held its id: an insert and a rename
+	-- set it, an update and an undone delete keep it. A point-in-time read
+	-- uses it to tell an entity from a later one with the same id. NULL means
+	-- not known. Added to older databases by the v45 rung.
+	id_since           TEXT,
 	-- element_* are the row's reconciliation element (TKT-1G2XR1R). NULL
 	-- means not computed yet; see elementDDL. Added to older databases by the
 	-- v34 rung.
@@ -651,7 +651,7 @@ CREATE TABLE IF NOT EXISTS marked_entities (
 	content_hash       TEXT,
 	mention_targets    TEXT,
 	search_text        TEXT,
-	created_at         TEXT,
+	id_since           TEXT,
 	deleted_at  TEXT NOT NULL,
 	deleted_by  TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (id, face)

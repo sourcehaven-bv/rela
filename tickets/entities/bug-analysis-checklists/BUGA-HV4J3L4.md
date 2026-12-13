@@ -31,18 +31,31 @@ Create an entity, take an instant, delete the entity, create another with the
 same id and relate a user to it. A gated read at the instant returned the old
 row.
 
-**Approach:** under a read instant, a gate that reads today's relations also
-requires a live row of the same id and type that is older than the instant
-(`created_at`). A branch on properties uses the same test on its own row. The
-first version of the fix searched the history for a delete. That failed open
-when the delete had no version, and after a rename that only changed the case
-of the id. The age of the live row needs neither. SQLite gains the column;
-postgres had it. Ordinary reads are not changed.
+**Approach:** every row keeps the time since which it has held its id
+(`entities.id_since`). An insert and a rename set it; an update and an undone
+delete keep it. Under a read instant, a gate that reads today's relations
+requires a live row of the same id and type that has held the id since before
+the served row was written. A branch on properties uses the same test on its
+own row. Ordinary reads are not changed.
+
+**Rejected:** searching the history for a delete (a delete can lack a version),
+and the insert time of the live row (a rename onto the id keeps it, and the
+read instant can lie between the two entities).
 
 **Threat:** a reader of the new entity sees content or existence of the old one.
-The check fails closed: an unknown age, or an entity whose rows were all made
-again, hides the past from a reader who depends on a relation.
+Ways to reuse an id: create after delete, rename onto a deleted id (also as
+part of a type conversion), and a rename that only changes the case. The check
+fails closed: an unknown time hides the past from a reader who depends on a
+relation. So does a type change, a restore from history, and on SQLite the past
+before the last write that came before the upgrade.
 
-**Related areas:** branch properties use the same test now. The gate on the
-endpoint of a `related(...)` traversal had the same fault and is fixed here.
-Rename and soft delete keep the age of a row.
+**Remaining:** postgres dates a write by the start of its transaction. When one
+transaction starts, another edits and deletes an entity, and the first then
+creates an entity with the same id, the last state of the old one can pass.
+On postgres, rows from before the upgrade get their insert time or their last
+recorded rename, so a rename that left no version is not seen.
+
+**Severity:** CVSS 3.1 AV:N/AC:H/PR:L/UI:N/S:U/C:L/I:N/A:N, 3.1 (low).
+
+**Related areas:** the gate on the endpoint of a `related(...)` traversal had the
+same fault and is fixed here.

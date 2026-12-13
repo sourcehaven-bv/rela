@@ -252,7 +252,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 			{EntityType: "feature", Faces: world, Any: []store.GraphBranch{{HasInbound: inbound}}},
 		} {
 			var naive []string
-			for e, err := range graphquerynaive.Run(c, madeSince{Store: s}, q) {
+			for e, err := range graphquerynaive.Run(c, laterRows{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -365,7 +365,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 				require.NoError(t, err)
 				stored = append(stored, h.ID)
 			}
-			for e, err := range graphquerynaive.Run(c, madeSince{Store: s}, q) {
+			for e, err := range graphquerynaive.Run(c, laterRows{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -576,7 +576,7 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
 		}}}}
 	var naive []string
-	for e, err := range graphquerynaive.Run(c, madeSince{Store: s, new: []entity.Ref{{ID: "FEAT-4"}}}, q) {
+	for e, err := range graphquerynaive.Run(c, laterRows{Store: s, later: []entity.Ref{{ID: "FEAT-4"}}}, q) {
 		require.NoError(t, err)
 		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
 		naive = append(naive, e.ID)
@@ -598,17 +598,17 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
 }
 
-// madeSince is a store whose rows named in new were inserted after the instant
-// a test reads at. It answers what a SQL backend reads from created_at.
-type madeSince struct {
+// laterRows is a store whose rows named in later took their id after the rows
+// a test reads were written. It answers what a SQL backend reads from id_since.
+type laterRows struct {
 	store.Store
-	new []entity.Ref
+	later []entity.Ref
 }
 
-var _ graphquerynaive.InstantReader = madeSince{}
+var _ graphquerynaive.InstantReader = laterRows{}
 
-func (d madeSince) MadeSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
-	return slices.Contains(d.new, ref), nil
+func (d laterRows) HeldIDWhen(_ context.Context, ref entity.Ref, _ time.Time) (bool, error) {
+	return !slices.Contains(d.later, ref), nil
 }
 
 // reusedIDs is the fixture of [testGateTellsAReusedIDApart]. Of each FEAT-n a
@@ -620,9 +620,12 @@ func (d madeSince) MadeSinceInstant(_ context.Context, ref entity.Ref) (bool, er
 //   - FEAT-3 was kept.
 //   - Of FEAT-4 one face was deleted and made again, and one was kept.
 //   - FEAT-6 was renamed to feat-6, which was deleted. A new entity is FEAT-6.
+//   - FEAT-7 was deleted, and the older OLD-7 was renamed to it.
+//   - FEAT-8 was OLD-8 until a rename before the instant, and was edited after.
+//   - FEAT-9 was OLD-9 until a rename before the instant, and is untouched since.
 type reusedIDs struct {
 	store store.Store
-	naive madeSince
+	naive laterRows
 	at    time.Time
 }
 
@@ -631,7 +634,7 @@ func newReusedIDs(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.S
 	s := f(t)
 	createEntity(t, s, "USR-1", "", "Principal")
 	createEntity(t, s, "FEAT-4", "draft", "old")
-	for _, n := range []string{"1", "2", "3", "4", "6"} {
+	for _, n := range reusedNumbers {
 		face := entity.Face("")
 		if n == "4" {
 			face = "published"
@@ -641,25 +644,29 @@ func newReusedIDs(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.S
 		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "SRC-" + n, Type: "depends-on", To: "FEAT-" + n}, nil)
 		require.NoError(t, err)
 	}
+	createEntity(t, s, "OLD-7", "", "other")
 	sweepNow(t, s)
+	renameWithVersion(t, s, "FEAT-8", "OLD-8", "")
+	renameWithVersion(t, s, "OLD-8", "FEAT-8", "")
+	renameWithVersion(t, s, "FEAT-9", "OLD-9", "")
+	renameWithVersion(t, s, "OLD-9", "FEAT-9", "")
 	at := time.Now()
 	waitPast(at)
+	updateTitle(t, s, "FEAT-8", "newer")
+	deleteWithVersion(t, s, "FEAT-7")
+	renameWithVersion(t, s, "OLD-7", "FEAT-7", "")
 	deleteWithVersion(t, s, "FEAT-1")
 	_, err := s.DeleteFamily(ctx(), "FEAT-2", true)
 	require.NoError(t, err)
 	_, err = s.DeleteFace(ctx(), entity.Ref{ID: "FEAT-4", Face: "published"})
 	require.NoError(t, err)
-	_, err = s.RenameFamily(ctx(), "FEAT-6", "feat-6")
-	require.NoError(t, err)
-	writeVersion(t, versionsOf(t, s), store.VersionInput{
-		EntityID: "feat-6", PrevID: "FEAT-6", Op: store.VersionOpRename, Type: "feature",
-	})
+	renameWithVersion(t, s, "FEAT-6", "feat-6", "")
 	deleteWithVersion(t, s, "feat-6")
 	for _, id := range []string{"FEAT-1", "FEAT-2", "FEAT-6"} {
 		createEntity(t, s, id, "", "new")
 	}
 	createEntity(t, s, "FEAT-4", "published", "new")
-	for _, n := range []string{"1", "2", "3", "4", "6"} {
+	for _, n := range reusedNumbers {
 		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: "FEAT-" + n}, nil)
 		require.NoError(t, err)
 		_, err = s.CreateRelation(ctx(), entity.RelationKey{
@@ -668,10 +675,13 @@ func newReusedIDs(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.S
 		require.NoError(t, err)
 	}
 	sweepNow(t, s)
-	return reusedIDs{store: s, at: at, naive: madeSince{Store: s, new: []entity.Ref{
-		{ID: "FEAT-1"}, {ID: "FEAT-2"}, {ID: "FEAT-4", Face: "published"}, {ID: "FEAT-6"},
+	return reusedIDs{store: s, at: at, naive: laterRows{Store: s, later: []entity.Ref{
+		{ID: "FEAT-1"}, {ID: "FEAT-2"}, {ID: "FEAT-4", Face: "published"}, {ID: "FEAT-6"}, {ID: "FEAT-7"},
 	}}}
 }
+
+// reusedNumbers are the n of the FEAT-n that [reusedIDs] holds.
+var reusedNumbers = []string{"1", "2", "3", "4", "6", "7", "8", "9"}
 
 func faceOfReused(n string) entity.Face {
 	if n == "4" {
@@ -692,7 +702,7 @@ func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testi
 	none := store.RelationPredicate{OfTypes: []string{"blocks"}, Negate: true}
 	gate := member
 	gate.Gate = true
-	kept := []string{"FEAT-3", "FEAT-4", "FEAT-4"}
+	kept := []string{"FEAT-3", "FEAT-4", "FEAT-4", "FEAT-8", "FEAT-9"}
 	tests := map[string]struct {
 		set  func(q *store.GraphQuery)
 		want []string
@@ -706,13 +716,16 @@ func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testi
 			q.Any = []store.GraphBranch{{HasInbound: &member, Props: []store.PropPredicate{
 				{Property: `odd"name`, Op: store.PropNotEqualOrEmpty, Value: "x"},
 			}}}
-		}, []string{"FEAT-3", "FEAT-4"}},
+		}, []string{"FEAT-3", "FEAT-4", "FEAT-8", "FEAT-9"}},
 		"gate on endpoint": {func(q *store.GraphQuery) {
 			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
 				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(), HasInbound: &gate}}}}
-		}, []string{"SRC-3", "SRC-4"}},
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
 	}
-	ids := []string{"FEAT-1", "FEAT-2", "FEAT-3", "FEAT-4", "FEAT-6", "SRC-1", "SRC-2", "SRC-3", "SRC-4", "SRC-6"}
+	var ids []string
+	for _, n := range reusedNumbers {
+		ids = append(ids, "FEAT-"+n, "SRC-"+n)
+	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {
 			q := store.GraphQuery{EntityType: "feature", Faces: store.AllFaces()}
