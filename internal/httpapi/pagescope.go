@@ -246,7 +246,7 @@ func pageTabRowType(cfg *dataentryconfig.Config, tab dataentryconfig.PageTab) st
 // anchor: a hidden, missing or wrongly typed context is the uniform 404.
 func resolveQueryAnchor(
 	ctx context.Context, a *App, query map[string][]string, typeName string,
-) (map[string]bool, *relationOrdering, bool, error) {
+) (ids map[string]bool, order *relationOrdering, scoped bool, err error) {
 	state := a.State()
 	q, ok := state.Cfg.Queries[queryGet(query, queryIDParam)]
 	if !ok || q.EntityType != typeName {
@@ -282,6 +282,6 @@ func resolveQueryAnchor(
 	if e == nil {
 		return nil, nil, false, errPageAnchorNotFound
 	}
-	_, ids, err := anchorReach(ctx, a, state.Meta, e, scope)
+	_, ids, err = anchorReach(ctx, a, state.Meta, e, scope)
 	return ids, nil, true, err
 }

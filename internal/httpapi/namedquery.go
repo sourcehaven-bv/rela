@@ -77,7 +77,7 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 		switch {
 		case key == queryIDParam, key == "sort":
 		case key == groupByParam:
-			for _, f := range strings.Split(in.Get(key), ",") {
+			for f := range strings.SplitSeq(in.Get(key), ",") {
 				if !slices.Contains(q.Facets, f) {
 					return nil, fmt.Errorf("%w: group_by %q is not a facet of query %q", errQueryParam, f, id)
 				}
@@ -147,7 +147,7 @@ func setQuerySort(out url.Values, q dataentryconfig.Query, requested string) err
 		allowed = append(allowed, s.Property)
 	}
 	if requested != "" {
-		for _, part := range strings.Split(requested, ",") {
+		for part := range strings.SplitSeq(requested, ",") {
 			if !slices.Contains(allowed, strings.TrimPrefix(part, "-")) {
 				return fmt.Errorf("%w: sort %q is not a facet or sort of the query", errQueryParam, part)
 			}
@@ -221,7 +221,7 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 func queryAnchorOf(q dataentryconfig.Query, in map[string][]string) (*dataentryconfig.QueryAnchor, error) {
 	a, c := in[anchorParam], in[contextParam]
 	if len(a) == 0 && len(c) == 0 {
-		return nil, nil
+		return nil, nil //nolint:nilnil // no anchor named
 	}
 	i, err := 0, error(nil)
 	if len(a) == 1 {

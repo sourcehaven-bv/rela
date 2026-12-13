@@ -83,7 +83,7 @@ func (c *Config) QuerySection() map[string]Query { return c.Queries }
 
 // validateQueries checks `queries:` against the metamodel.
 func validateQueries(cfg *Config, meta *metamodel.Metamodel) []string {
-	var errs []string
+	errs := make([]string, 0, len(cfg.Queries))
 	for _, name := range slices.Sorted(maps.Keys(cfg.Queries)) {
 		errs = append(errs, validateQuery(name, cfg.Queries[name], meta)...)
 	}

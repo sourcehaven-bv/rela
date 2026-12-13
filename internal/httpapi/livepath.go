@@ -162,7 +162,8 @@ func parseLivePath(raw string, meta *metamodel.Metamodel) (livePath, error) {
 	}
 
 	for k := range query {
-		if !allowed[k] && (lp.shape != liveList || !(liveFilterKey.MatchString(k) || liveQueryParamKey.MatchString(k))) {
+		listKey := lp.shape == liveList && (liveFilterKey.MatchString(k) || liveQueryParamKey.MatchString(k))
+		if !allowed[k] && !listKey {
 			return livePath{}, fmt.Errorf("%w: query parameter %q is not accepted", errLivePath, k)
 		}
 	}
