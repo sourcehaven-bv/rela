@@ -804,24 +804,12 @@ func (r lateGatedReader) ListRelationsPage(
 	return r.reader().ListRelationsPage(ctx, q)
 }
 
-// errNoStrictRelations reports a gated reader without the strict relation
-// read. Every reader gatedScriptReader returns has it, so this is a wiring
-// bug; the tolerant read is never substituted, because a count over edges a
-// faulted gate hid would invent missing relations.
-var errNoStrictRelations = errors.New("dataentry: reader has no strict relation read")
-
 // ListRelationsStrict is ListRelations with gate faults returned as errors
 // ([visibility.ScriptReader.ListRelationsStrict]).
 func (r lateGatedReader) ListRelationsStrict(
 	ctx context.Context, q store.RelationQuery,
 ) iter.Seq2[*entity.Relation, error] {
-	sr, ok := r.reader().(interface {
-		ListRelationsStrict(context.Context, store.RelationQuery) iter.Seq2[*entity.Relation, error]
-	})
-	if !ok {
-		return func(yield func(*entity.Relation, error) bool) { yield(nil, errNoStrictRelations) }
-	}
-	return sr.ListRelationsStrict(ctx, q)
+	return r.reader().ListRelationsStrict(ctx, q)
 }
 
 // writeTargeter resolves the one face a script write edits.

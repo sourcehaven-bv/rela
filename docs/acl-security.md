@@ -2985,10 +2985,10 @@ was written.
 
 So historical redaction does **not** trust the live store for subject-world
 state. Two things change when serializing a snapshot. A grant whose condition
-uses `has_relation` or `count_relations` is denied, also under `not`. And the
-effective role set is reduced to **globals-only** — local roles conferred by live `role_relations` edges and
-ancestor roles inherited via `inherit_roles_through` are dropped, because they
-too come from the live graph and would otherwise let a role conferred *after*
+uses `has_relation`, `count_relations` or `related` is denied, also under
+`not`. And the effective role set is reduced to **globals-only** — local roles
+conferred by live `role_relations` edges and ancestor roles inherited via
+`inherit_roles_through` are dropped, because they too come from the live graph and would otherwise let a role conferred *after*
 capture reveal a field. To keep that reduction from silently defaulting to
 all-visible, a type that any role gates with `visible:` gets a **type-level
 closed-world** in history: every field not affirmatively granted visible by a

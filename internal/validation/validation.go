@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"strings"
@@ -118,6 +119,20 @@ type UnreadRow struct {
 
 func loadFailure(rule, msg string) Result {
 	return Result{RuleFailures: RuleFailures{LoadErrors: []LoadError{{RuleName: rule, Message: msg}}}}
+}
+
+// errRelationsUnread means a relation read failed, so a count is unknown. It
+// carries no cause: checkRelationConstraint logs that.
+var errRelationsUnread = errors.New("relations could not be read")
+
+// relationsUnread is the whole result of a rule whose read of relType failed
+// on some entity. It names no entity and drops what other entities gave. A
+// gated reader fails only where a hidden neighbor may exist, so either one
+// would show the caller which entity has such an edge.
+func relationsUnread(rule, relType string, locked []*entity.Entity) Result {
+	res := loadFailure(rule, fmt.Sprintf("relations %q: %v", relType, errRelationsUnread))
+	res.Unread = unreadRows(rule, locked)
+	return res
 }
 
 func unreadRows(rule string, locked []*entity.Entity) []UnreadRow {
@@ -542,6 +557,9 @@ func (s *Service) CheckRule(
 			traversal = bound(e.ID)
 		}
 		entityResult := s.checkEntityAgainstRule(ctx, e, rule, whenFilters, thenFilters, luaCtx, traversal)
+		if entityResult.unreadRelation != "" {
+			return relationsUnread(rule.Name, entityResult.unreadRelation, locked)
+		}
 		result.Violations = append(result.Violations, entityResult.Violations...)
 		result.addScriptErrors(rule.Name, entityResult.ScriptErrors...)
 		result.LoadErrors = append(result.LoadErrors, entityResult.LoadErrors...)
@@ -605,13 +623,15 @@ func (s *Service) filterCandidates(
 	return candidates, locked
 }
 
-// entityResult is the per-entity outcome of CheckRule. It carries
-// Violations and ScriptErrors but never LoadErrors (those are
-// per-rule, hoisted out of the entity loop).
+// entityResult is the per-entity outcome of CheckRule. LoadErrors holds a
+// relation constraint that could not be evaluated. unreadRelation names a
+// relation type whose read failed, which discards the whole rule's result
+// (see [relationsUnread]).
 type entityResult struct {
-	Violations   []Violation
-	ScriptErrors []*lua.ScriptError
-	LoadErrors   []LoadError
+	Violations     []Violation
+	ScriptErrors   []*lua.ScriptError
+	LoadErrors     []LoadError
+	unreadRelation string
 }
 
 // checkEntityAgainstRule checks if an entity violates the given rule.
@@ -714,6 +734,8 @@ func (s *Service) checkEntityAgainstRule(
 	for _, relType := range slices.Sorted(maps.Keys(rule.Relations)) {
 		detail, ok, err := s.checkRelationConstraint(ctx, e, relType, rule.Relations[relType])
 		switch {
+		case errors.Is(err, errRelationsUnread):
+			return entityResult{unreadRelation: relType}
 		case err != nil:
 			// The check could not run. Reported rather than swallowed:
 			// a gate that silently "passes" because it never ran is
@@ -783,7 +805,9 @@ func (s *Service) checkRelationConstraint(
 	resolveFar := len(whereFilters) > 0 || c.TargetType != ""
 	related, err := s.graph.RelatedEntities(ctx, e.Ref(), relType, dir, resolveFar)
 	if err != nil {
-		return "", false, fmt.Errorf("reading %q relations: %w", relType, err)
+		slog.WarnContext(ctx, "validation: relations could not be read; the rule is not checked",
+			"relation", relType, "entity", e.ID, "err", err)
+		return "", false, errRelationsUnread
 	}
 
 	count := 0

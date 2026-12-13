@@ -89,7 +89,8 @@ func TestRelatedEntities_DirectionSelectsTheEdgeSet(t *testing.T) {
 // The far entity's properties must reach the caller, since `where` matches
 // against them.
 func TestRelatedEntities_CarriesTargetProperties(t *testing.T) {
-	got, err := fixture(t).RelatedEntities(t.Context(), entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, true)
+	subject := entity.Ref{ID: "A"}
+	got, err := fixture(t).RelatedEntities(t.Context(), subject, "has-review", validation.DirectionOutgoing, true)
 	if err != nil {
 		t.Fatalf("RelatedEntities: %v", err)
 	}
@@ -220,7 +221,8 @@ func TestRelatedEntities_NoFarReadsWhenNotRequested(t *testing.T) {
 
 	// And it still reads when asked.
 	cr.gets = 0
-	if _, err := g.RelatedEntities(ctx, entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, true); err != nil {
+	_, err = g.RelatedEntities(ctx, entity.Ref{ID: "A"}, "has-review", validation.DirectionOutgoing, true)
+	if err != nil {
 		t.Fatalf("RelatedEntities(resolveFar): %v", err)
 	}
 	if cr.gets != 2 {

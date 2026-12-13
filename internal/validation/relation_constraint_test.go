@@ -378,3 +378,40 @@ func TestRelationConstraint_MalformedWhereReported(t *testing.T) {
 		t.Fatal("a malformed where filter must be reported as a LoadError")
 	}
 }
+
+// faultingGraph violates nothing for TKT-1 and cannot read TKT-2's relations.
+type faultingGraph struct{}
+
+func (faultingGraph) RelatedEntities(
+	_ context.Context, subject entity.Ref, _ string, _ Direction, _ bool,
+) ([]Related, error) {
+	if subject.ID == "TKT-2" {
+		return nil, errors.New(`row gate left "secret" unanswered`)
+	}
+	return nil, nil
+}
+
+// A failed relation read is reported once for the rule. It names no entity and
+// no cause, and TKT-1's own finding is dropped: its presence next to a missing
+// one for TKT-2 would show which entity has an edge to a hidden row.
+func TestRelationConstraint_ReadFaultNamesNoEntity(t *testing.T) {
+	rule := metamodel.ValidationRule{
+		Name: "needs-review", EntityType: "ticket", Severity: "error",
+		Relations: map[string]metamodel.RelationConstraint{"has-review": {Min: new(1)}},
+	}
+	meta := &metamodel.Metamodel{
+		Entities:    map[string]metamodel.EntityDef{"ticket": {Label: "Ticket"}},
+		Validations: []metamodel.ValidationRule{rule},
+	}
+	rows := []*entity.Entity{
+		{ID: "TKT-1", Type: "ticket"}, {ID: "TKT-2", Type: "ticket"}, {ID: "TKT-3", Type: "ticket"},
+	}
+	got := New(meta, lua.ReadDeps{Meta: meta}).WithGraph(faultingGraph{}).CheckRule(t.Context(), rule, rows, nil)
+	if len(got.Violations) != 0 {
+		t.Errorf("violations = %+v, want none", got.Violations)
+	}
+	want := LoadError{RuleName: "needs-review", Message: `relations "has-review": relations could not be read`}
+	if len(got.LoadErrors) != 1 || got.LoadErrors[0] != want {
+		t.Errorf("load errors = %+v, want only %+v", got.LoadErrors, want)
+	}
+}

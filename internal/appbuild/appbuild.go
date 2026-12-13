@@ -656,7 +656,6 @@ type scriptEntityReaderFamily interface {
 	WriteTarget(ctx context.Context, addr string) (entity.Ref, error)
 	ResolveHeaders(ctx context.Context, refs []entity.Ref) map[entity.Ref]visibility.ResolvedHeader
 	ResolveHeadersErr(ctx context.Context, refs []entity.Ref) (map[entity.Ref]visibility.ResolvedHeader, error)
-	ListRelationsStrict(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
 	CountEntities(ctx context.Context, q store.EntityQuery) (int, error)
 	CountRelations(ctx context.Context, q store.RelationQuery) (int, error)
 	MentionedBy(ctx context.Context, target, after string, limit int) (visibility.MentionPage, error)
