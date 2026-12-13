@@ -10,4 +10,4 @@ status: active
 
 The contract runs against the file and the postgres backend. It checks that a
 withdrawn or stale changeset still counts against its proposer, that a decision
-refuses a bad expiry, and that a claim extends the expiry.
+never stores a bad expiry, and that a claim extends the expiry.

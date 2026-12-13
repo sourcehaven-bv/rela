@@ -134,8 +134,8 @@ func Statuses() []Status {
 func (s Status) Live() bool { return s == StatusOpen || s == StatusSubmitted }
 
 // Undecided reports whether no reviewer has accepted or rejected anything in
-// the changeset: it is live, withdrawn or stale. Only a reviewer can take a
-// changeset out of this set, so a proposer cannot free room under
+// the changeset: it is live, withdrawn or stale. Until it expires, only a
+// reviewer can take a changeset out of this set, so a proposer cannot free room under
 // [MaxOpenPerIdentity] by withdrawing or by deleting what it proposed to
 // change. One source can use up its identity's room; other identities keep
 // theirs.

@@ -27,6 +27,6 @@ is wired.
 
 ## Fix
 
-- Both methods run `CheckExpires`.
-- Withdrawn changesets count against the per-proposer cap, and a withdrawal expires within 7 days.
+- `RejectOps` runs `CheckExpires`. `CompleteOps` cuts a too long expiry and ignores a past one, because the apply already happened.
+- Withdrawn and stale changesets count against the per-proposer cap, and expire within 7 days.
 - The plan matches the code, and TKT-1D3WNR8 records when `PurgeEntity` and `PurgeProposer` are called.
