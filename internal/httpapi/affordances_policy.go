@@ -148,38 +148,18 @@ type storeRelationLookup struct {
 	st store.Store
 }
 
-// OutgoingCounts tallies outgoing edges by type in a single scan.
-func (l storeRelationLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for rel, err := range l.st.ListRelations(ctx, store.RelationQuery{
-		From: fromID, Direction: store.DirectionOutgoing,
-	}) {
-		if err != nil || rel == nil {
-			continue
-		}
-		counts[rel.Type]++
-	}
-	return counts
+// OutgoingCounts tallies the outgoing edges the row at from owns, by type,
+// through [store.OutgoingCountsOf]. A store error is returned.
+func (l storeRelationLookup) OutgoingCounts(ctx context.Context, from entityPkg.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, l.st, from)
 }
 
-// OutgoingCountsBatch tallies outgoing edges by type for every id in one
-// query, so a page of transition verdicts reads the graph once.
+// OutgoingCountsBatch tallies the outgoing edges of every row in one query,
+// so a page of transition verdicts reads the graph once.
 func (l storeRelationLookup) OutgoingCountsBatch(
-	ctx context.Context, fromIDs []string,
-) (map[string]map[string]int, error) {
-	out := make(map[string]map[string]int, len(fromIDs))
-	for rel, err := range l.st.ListRelations(ctx, store.RelationQuery{
-		EntityIDs: fromIDs, Direction: store.DirectionOutgoing,
-	}) {
-		if err != nil {
-			return nil, err
-		}
-		if out[rel.From] == nil {
-			out[rel.From] = map[string]int{}
-		}
-		out[rel.From][rel.Type]++
-	}
-	return out, nil
+	ctx context.Context, from []entityPkg.Ref,
+) (map[entityPkg.Ref]map[string]int, error) {
+	return store.OutgoingCounts(ctx, l.st, from)
 }
 
 func (l storeRelationLookup) HasEdge(ctx context.Context, fromID, relType, toID string) bool {

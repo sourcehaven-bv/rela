@@ -7,6 +7,7 @@ import (
 	"maps"
 	"slices"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/flow"
 	"github.com/Sourcehaven-BV/rela/internal/predicate"
 )
@@ -64,10 +65,11 @@ type PermissionGuard interface {
 // GraphLookup is the narrow graph-query surface a `when:` predicate needs
 // (has_relation / count_relations). Defined at the consumer; the wiring site
 // supplies a snapshot-backed implementation. OutgoingCounts returns, for
-// fromID, relation type → count of outgoing edges, so one scan answers both
-// host functions (mirrors affordances.RelationLookup).
+// the row at from, relation type to count of the outgoing edges the row owns
+// ([entity.Ref.OwnsEdge]), so one scan answers both host functions (mirrors
+// affordances.RelationLookup). An error refuses the move.
 type GraphLookup interface {
-	OutgoingCounts(ctx context.Context, fromID string) map[string]int
+	OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error)
 }
 
 // TraversalBinder answers the `related(...)` traversals of `when:` programs for

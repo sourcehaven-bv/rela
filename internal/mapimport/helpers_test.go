@@ -192,14 +192,8 @@ func aclWorld(t *testing.T, policy, user string) *world {
 // relLookup answers the resolver's relation questions from the store.
 type relLookup struct{ st store.Store }
 
-func (l relLookup) OutgoingCounts(ctx context.Context, fromID string) map[string]int {
-	counts := map[string]int{}
-	for r, err := range l.st.ListRelations(ctx, store.RelationQuery{From: fromID, Direction: store.DirectionOutgoing}) {
-		if err == nil {
-			counts[r.Type]++
-		}
-	}
-	return counts
+func (l relLookup) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
+	return store.OutgoingCountsOf(ctx, l.st, from)
 }
 
 func (l relLookup) HasEdge(ctx context.Context, fromID, relType, toID string) bool {

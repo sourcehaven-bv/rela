@@ -2,6 +2,7 @@ package transitions
 
 import (
 	"context"
+	"errors"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -76,7 +77,7 @@ func evalWhen(
 		return false, err
 	}
 	// coverage-ignore-end
-	gb := &graphBindings{entityID: e.ID, lookup: lookup}
+	gb := &graphBindings{row: e.Ref(), lookup: lookup}
 	// coverage-ignore-start: defensive: SetFunc with a fixed non-empty name and a non-nil FuncFunc never errors
 	if err := b.SetFunc("has_relation", predicate.FuncFunc(gb.hasRelation)); err != nil {
 		return false, err
@@ -115,33 +116,46 @@ func entityRecord(e *entity.Entity, prop string) predicate.Value {
 }
 
 // graphBindings supplies has_relation / count_relations for one evaluation,
-// scanning the graph at most once via the lookup.
+// scanning the graph at most once via the lookup. A lookup error is returned
+// by both host functions, so the move is refused.
 type graphBindings struct {
-	entityID string
-	lookup   GraphLookup
+	row    entity.Ref
+	lookup GraphLookup
 
 	counts map[string]int
+	err    error
 	ready  bool
 }
 
-func (g *graphBindings) outgoing(ctx context.Context) map[string]int {
+// errNoGraphLookup refuses a has_relation or count_relations call when no
+// graph lookup is wired, rather than reading it as no edges.
+var errNoGraphLookup = errors.New("no graph lookup is wired to count relations")
+
+func (g *graphBindings) outgoing(ctx context.Context) (map[string]int, error) {
 	if !g.ready {
+		g.err = errNoGraphLookup
 		if g.lookup != nil {
-			g.counts = g.lookup.OutgoingCounts(ctx, g.entityID)
+			g.counts, g.err = g.lookup.OutgoingCounts(ctx, g.row)
 		}
 		g.ready = true
 	}
-	return g.counts
+	return g.counts, g.err
 }
 
 func (g *graphBindings) hasRelation(ctx context.Context, args []predicate.Value) (predicate.Value, error) {
-	relType := stringArg(args, 1)
-	return predicate.NewBool(g.outgoing(ctx)[relType] > 0), nil
+	counts, err := g.outgoing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return predicate.NewBool(counts[stringArg(args, 1)] > 0), nil
 }
 
 func (g *graphBindings) countRelations(ctx context.Context, args []predicate.Value) (predicate.Value, error) {
-	relType := stringArg(args, 1)
-	return predicate.NewNumber(float64(g.outgoing(ctx)[relType])), nil
+	counts, err := g.outgoing(ctx)
+	if err != nil {
+		return nil, err
+	}
+	return predicate.NewNumber(float64(counts[stringArg(args, 1)])), nil
 }
 
 // stringArg reads the i-th arg as a string, "" if absent/wrong type.

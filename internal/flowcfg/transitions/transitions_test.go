@@ -58,7 +58,9 @@ func (inertGuard) HoldsPermission(_ context.Context, _, _ string) bool { return 
 // fakeLookup answers OutgoingCounts from a fixed map.
 type fakeLookup struct{ counts map[string]int }
 
-func (l fakeLookup) OutgoingCounts(_ context.Context, _ string) map[string]int { return l.counts }
+func (l fakeLookup) OutgoingCounts(_ context.Context, _ entity.Ref) (map[string]int, error) {
+	return l.counts, nil
+}
 
 func mustCompile(t *testing.T, m *metamodel.Metamodel) *Transitions {
 	t.Helper()

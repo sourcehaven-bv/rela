@@ -145,8 +145,10 @@ func newACLWorldOn(t *testing.T, st store.Store) (store.Store, lua.WriteDeps, *a
 // policy uses no relation-dependent predicates.
 type noRelations struct{}
 
-func (noRelations) OutgoingCounts(context.Context, string) map[string]int { return nil }
-func (noRelations) HasEdge(context.Context, string, string, string) bool  { return false }
+func (noRelations) OutgoingCounts(context.Context, entity.Ref) (map[string]int, error) {
+	return map[string]int{}, nil
+}
+func (noRelations) HasEdge(context.Context, string, string, string) bool { return false }
 
 // runAsAlice executes src under the fixture's restricted principal and
 // returns what the script emitted — i.e. what would reach a prompt.
