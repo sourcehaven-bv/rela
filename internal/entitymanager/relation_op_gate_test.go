@@ -16,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
+	"github.com/Sourcehaven-BV/rela/internal/templating"
 )
 
 const edgeGateMetamodel = `version: "1.0"
@@ -70,12 +71,23 @@ func edgeGateFixture(
 	require.NoError(t, err)
 	sink := audit.NewMemory()
 	mgr, err := entitymanager.New(entitymanager.Deps{
-		Store: st, Meta: meta, Templater: nopTemplater{}, Audit: sink, ACL: acl.NopACL{},
+		Store: st, Meta: meta, Templater: partsTemplater{}, Audit: sink, ACL: acl.NopACL{},
 		Transitions: transitions.NoTransitions(), FieldGate: gate,
 		AnchorGuard: entitymanager.NopAnchorGuard{},
 	})
 	require.NoError(t, err)
 	return mgr, st, sink
+}
+
+// partsTemplater gives a task created from the "kit" variant a reference to
+// P-2.
+type partsTemplater struct{ nopTemplater }
+
+func (partsTemplater) EntityTemplate(_ context.Context, typ, variant string) (*templating.Template, error) {
+	if typ != "task" || variant != "kit" {
+		return nil, nil //nolint:nilnil // miss is not an error at this layer
+	}
+	return &templating.Template{Properties: newTask("", "P-2").Properties}, nil
 }
 
 // storedShape lists every entity and edge of st, to compare before and after.
@@ -257,6 +269,21 @@ func TestRelationRules_CascadeDeleteUnaffected(t *testing.T) {
 	require.NoError(t, err)
 	_, err = st.GetRelation(context.Background(), storedEdge)
 	require.ErrorIs(t, err, store.ErrNotFound)
+	require.Empty(t, gate.edgeCalls)
+}
+
+// TestRelationRules_TemplateReferenceUnaffected pins a decided exception: a
+// reference a template supplies is the operator's, on a field-gated handle too.
+func TestRelationRules_TemplateReferenceUnaffected(t *testing.T) {
+	t.Parallel()
+	gate := &recordingGate{edgesDenied: map[string]bool{"create:uses": true}}
+	mgr, st, _ := edgeGateFixture(t, gate)
+	gated := entitymanager.FieldGated(mgr)
+
+	_, err := gated.CreateEntity(writer(), newTask("T-9"), entity.CreateOptions{ID: "T-9", Variant: "kit"})
+	require.NoError(t, err)
+	_, err = st.GetRelation(context.Background(), entity.RelationKey{From: "T-9", Type: "uses", To: "P-2"})
+	require.NoError(t, err)
 	require.Empty(t, gate.edgeCalls)
 }
 

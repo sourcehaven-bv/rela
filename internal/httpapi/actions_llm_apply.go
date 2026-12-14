@@ -153,7 +153,8 @@ func (o actionOps) patchProposed(ctx context.Context, row *entityPkg.Entity, pro
 }
 
 // createProposed creates c and relates it to row, judged by the same
-// affordance check as a create.
+// affordance check as a create. The edge's own checks run first, so an edge
+// the caller may not add creates nothing.
 func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c actionproposal.NewEntity) error {
 	props := make(map[string]any, len(c.Properties))
 	for _, v := range c.Properties {
@@ -167,37 +168,29 @@ func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c 
 	if denial := o.h.affordances.validateCreateFieldWrite(ctx, candidate, props); denial != nil {
 		return fmt.Errorf("new %s: %s: %s", c.Type, denial.Path, denial.Reason)
 	}
-	lc := entitymanager.LinkedCreate{Entity: candidate, RelateType: c.Relation}
+	edge := entitymanager.LinkedCreate{Entity: candidate, RelateType: c.Relation, RelateTo: row.ID}
 	if c.Outgoing {
-		lc.RelateFrom, lc.RelateFromFace = row.ID, row.Face
-	} else {
-		lc.RelateTo = row.ID
+		edge.RelateTo, edge.RelateFrom, edge.RelateFromFace = "", row.ID, row.Face
 	}
-	res, err := entitymanager.CreateLinked(ctx, o.h.gated, lc)
-	if err != nil {
-		return o.proposedCreateError(ctx, c, err)
-	}
-	if res.FollowUpErr != nil {
-		slog.WarnContext(ctx, "llm action: a step after a create failed", "entity", res.Create.Entity.ID)
-		slog.DebugContext(ctx, "llm action: create follow-up error", "entity", res.Create.Entity.ID, "error", res.FollowUpErr)
-	}
-	return nil
-}
-
-// proposedCreateError describes err, the failure of creating c. An entity
-// that stayed without its relation is removed first.
-func (o actionOps) proposedCreateError(ctx context.Context, c actionproposal.NewEntity, err error) error {
-	if kept, ok := errors.AsType[*entitymanager.KeptEntityError](err); ok {
-		if _, delErr := o.h.manager.DeleteEntity(ctx, kept.Entity.ID, true); delErr != nil {
-			return fmt.Errorf("relation %q to new %s %s: %w; the new %s could not be removed: %w",
-				c.Relation, c.Type, kept.Entity.ID, kept.Err, c.Type, delErr)
-		}
-		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, kept.Err)
-	}
-	if _, ok := errors.AsType[*entitymanager.RelationCreateError](err); ok {
+	if err := entitymanager.CheckLinkedRelation(ctx, o.h.gated, edge); err != nil {
 		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, err)
 	}
-	return fmt.Errorf("new %s: %w", c.Type, err)
+	res, err := o.h.gated.CreateEntity(ctx, candidate, entityPkg.CreateOptions{})
+	if err != nil {
+		return fmt.Errorf("new %s: %w", c.Type, err)
+	}
+	key := entityPkg.RelationKey{From: row.ID, FromFace: row.Face, Type: c.Relation, To: res.Entity.ID}
+	if !c.Outgoing {
+		key = entityPkg.RelationKey{From: res.Entity.ID, FromFace: res.Entity.Face, Type: c.Relation, To: row.ID}
+	}
+	if _, err := o.h.gated.CreateRelation(ctx, key, entityPkg.RelationOptions{}); err != nil {
+		if _, delErr := o.h.manager.DeleteEntity(ctx, res.Entity.ID, true); delErr != nil {
+			return fmt.Errorf("relation %q to new %s %s: %w; the new %s could not be removed: %w",
+				c.Relation, c.Type, res.Entity.ID, err, c.Type, delErr)
+		}
+		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, err)
+	}
+	return nil
 }
 
 // message describes a to the caller.

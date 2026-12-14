@@ -94,7 +94,11 @@ func tailSource(ctx context.Context, m *Manager, ref entity.Ref, writing *entity
 	if err != nil {
 		return nil, fmt.Errorf("read relation source: %w", err)
 	}
-	return []relationSource{{row: row}}, nil
+	readable, err := readableRows(ctx, faceGateOf(m), []*entity.Entity{row})
+	if err != nil {
+		return nil, err
+	}
+	return []relationSource{{row: row, hiddenFace: len(readable) == 0}}, nil
 }
 
 // sourceRows returns the stored rows of id, and those the caller can read. A
@@ -210,11 +214,13 @@ func checkAbsentRelationCreate(ctx context.Context, m *Manager, key entity.Relat
 	return checkRelationCreate(ctx, m, key, nil)
 }
 
-// withoutFieldGate is m without its field gate. It keeps bypass_acl, unlike
-// the handle a cascade writes through.
+// withoutFieldGate is m without its field gate. It keeps everything else,
+// unlike the handle a cascade writes through.
 func withoutFieldGate(m *Manager) *Manager {
 	if !m.fieldGate {
 		return m
 	}
-	return &Manager{deps: m.deps, bypassACL: m.bypassACL, cascadeWrite: m.cascadeWrite}
+	c := *m
+	c.fieldGate = false
+	return &c
 }

@@ -66,8 +66,10 @@ type LinkedResult struct {
 // transaction only excludes other writers: an error after the entity is
 // written leaves it written.
 //
-// It checks what [Manager.CreateEntity] and [Manager.CreateRelation] check,
-// as the caller, before anything is written: the create ACL, the field
+// Unlike [Manager.CreateRelation] it raises no relation event and judges no
+// write-enforced relation rule for the new edge. The other checks of
+// [Manager.CreateEntity] and CreateRelation run as the caller, before
+// anything is written: the create ACL, the field
 // gate, the relation ACL, the edge's existing end and the relation-type
 // tuple. In the transaction, still before the entity write, it checks the
 // existing end's cardinality bound and ownership rules, so a full bound
@@ -376,6 +378,20 @@ func prepareLinkedRelation(
 		return entity.RelationKey{}, nil, errors.New(
 			"entitymanager: CreateLinked: set exactly one of RelateTo and RelateFrom")
 	}
+}
+
+// CheckLinkedRelation runs the checks [CreateLinked] makes on lc's edge
+// before anything is written: the relation ACL, the existing end, the types
+// and, on a [FieldGated] handle, the `relations:` rules. It writes nothing but
+// the denied-write record of a refusal. A caller that creates the entity and
+// the edge in two writes asks it first, so that a refused edge leaves no
+// entity behind. The edge's own write asks again, on the stored row.
+func CheckLinkedRelation(ctx context.Context, m *Manager, lc LinkedCreate) error {
+	if lc.Entity == nil {
+		return errors.New("entitymanager: CheckLinkedRelation: entity is nil")
+	}
+	_, _, err := prepareLinkedRelation(withStoreAttribution(ctx), m, lc)
+	return err
 }
 
 // rowToCreate is the row a create of e with opts asks for, before template

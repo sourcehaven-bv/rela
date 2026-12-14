@@ -2067,22 +2067,26 @@ The rules are not asked for:
 
 - edges that other trigger outputs, cascades, templates and a flow's copies add or
   remove, and `_actions` scripts, which act for the operator's configuration;
-- the edges of an entity that is deleted with its relations;
+- the edges of an entity, or of one face of it, that is deleted;
 - edges that a relation's `within:` scope clears after another change;
-- edges that move with an entity when it is converted to another type;
+- edges that a declared conversion moves, replaces or drops;
 - a script running with `allow_acl_bypass`;
 - the `rela` CLI (other than `rela remote pull`) and `rela mcp` over stdio.
 
 The create, update and delete grants apply to these as before.
 
-A CalDAV create in a collection the caller may not add to gets a `403`, and
-no to-do is created. Putting an existing to-do there is answered like any
-other refused CalDAV change: the client gets the stored to-do back. A changed
-title or status in the same request is kept, because it is written first.
+On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
+when a relation rule refuses it. A refused create writes no to-do. Putting an existing to-do in a collection keeps a changed
+title or status from the same request, because that is written first. Some
+clients, such as Thunderbird, move a to-do by adding it to the new collection
+and then removing it from the old one. The `403` on the first step tells the
+client that the move failed. To keep a role from taking to-dos out of a
+collection as well, set `remove: false` next to `create: false`.
 
 A channel output is checked before it runs for the create grant only. Its
 relation rule is asked when the output writes, because a `when:` can depend on
-values that are not known earlier.
+values that are not known earlier. For the same reason the check of a
+`run_as` when `realtime.yaml` loads does not look at relation rules.
 
 **Upgrading.** Earlier versions asked these rules in the data-entry API only.
 Work that writes an edge its principal's rules refuse now fails:

@@ -78,6 +78,11 @@ read (raw) → read gate → IsLocked guard → authorize → field gate → mer
 - The gate constrains **caller-authored** changes only. Automation-derived
   properties are system writes and are deliberately not gated, or a user who
   cannot author `status` could never trigger an automation that sets it.
+- On a `FieldGated` handle the same gate asks the `relations:` rules for
+  every edge the caller adds or removes (`relation_op_gate.go`). A new write
+  that adds or removes a caller's edge calls `checkRelationCreate` or
+  `checkRelationRemove` after the ACL and the read gate of both ends. Cascade
+  deletes, scope clears and type conversions do not ask, on purpose.
 - **Elevation is total**: `bypass_acl` skips the field gate as well as the
   row ACL, and `recordACLBypass` still fires. A half-elevated handle that
   silently drops some property writes is the confusing contract the

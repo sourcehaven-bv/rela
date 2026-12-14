@@ -13,6 +13,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -420,4 +422,57 @@ func TestApplyProposal_RelationRules(t *testing.T) {
 			}
 		})
 	}
+}
+
+// A linked create of an `apply: auto` run raises relation_created and meets
+// the write-enforced rules, and a refused edge removes the new entity. The
+// in-memory store keeps the edge a trigger refused, so the role may delete
+// the ticket's relations too.
+func TestApplyProposal_CreateRunsRelationChecks(t *testing.T) {
+	run := func(t *testing.T, meta *metamodel.Metamodel, rules []triggers.Rule) (concepts int, err error) {
+		t.Helper()
+		a := buildLLMApp(t, llmFixture{
+			meta:   meta,
+			seed:   []*entity.Entity{{ID: "TKT-1", Type: "ticket", Properties: map[string]any{"title": "Login broken"}}},
+			read:   []string{"ticket", "concept"},
+			create: []string{"ticket", "concept"},
+			policy: func(p *acl.Policy) {
+				role := p.Roles["triager"]
+				role.Delete = []string{"concept", "ticket"}
+				p.Roles["triager"] = role
+			},
+			action: autoTriage(), reply: `{}`, triggers: rules,
+		})
+		ctx, err := bindBackgroundRequest(a.bound(t, "alice"), a.app, "")
+		if err != nil {
+			t.Fatal(err)
+		}
+		_, err = actionOps{h: a.app.write}.applyProposal(ctx, &actionproposal.Proposal{
+			Entity: "TKT-1", Create: []actionproposal.NewEntity{{Type: "concept", Relation: "affects", Outgoing: true}},
+		})
+		n, countErr := a.store.CountEntities(context.Background(),
+			store.EntityQuery{Type: "concept", Faces: store.AllFaces()})
+		if countErr != nil {
+			t.Fatal(countErr)
+		}
+		return n, err
+	}
+	t.Run("trigger", func(t *testing.T) {
+		meta := llmMeta(t)
+		n, err := run(t, meta, refusingTrigger(t, meta, "affects"))
+		if err == nil || !strings.Contains(err.Error(), "refused by trigger") {
+			t.Errorf("err = %v, want the trigger's refusal", err)
+		}
+		if n != 0 {
+			t.Errorf("concepts = %d, want the new one removed", n)
+		}
+	})
+	t.Run("write rule", func(t *testing.T) {
+		meta := llmMeta(t)
+		meta.Validations = noEdgeRule(t, "ticket", "affects")
+		n, err := run(t, meta, nil)
+		if err == nil || !strings.Contains(err.Error(), "no-edge") || n != 0 {
+			t.Errorf("err = %v and %d concepts, want the rule's refusal and none", err, n)
+		}
+	})
 }

@@ -1650,7 +1650,9 @@ func TestDynamicCollections_CreateInStaticNeedsNoRelation(t *testing.T) {
 	}
 }
 
-// TestDynamicCollections_FailedLinkRemovesTheOrphan pins the compensation.
+// TestDynamicCollections_FailedLinkRemovesTheOrphan pins that no orphan stays.
+// The compensating delete itself is pinned by
+// TestCalDAV_CreateRunsRelationChecks.
 //
 // If the driver edge cannot be created, the entity must not survive: an entity
 // in the type but in no collection is invisible in every CalDAV view, so the
