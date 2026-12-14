@@ -8,9 +8,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
-// WebhookMapping is what one declarative webhook's data-entry.yaml mapping
+// WebhookMapping is what one declarative webhook's app.yaml mapping
 // touches, in the terms the ACL decides on. The caller derives it from the
 // config, so the engine keeps no data-entry dependency.
 type WebhookMapping struct {
@@ -48,15 +49,18 @@ type WebhookCheck struct {
 	// the hook holds read on the find type; otherwise that need already
 	// explains the failure.
 	HiddenMatchFields []string `json:"hidden_match_fields,omitempty"`
+	// Proposes is set when the hook's baseline says `writes: propose`. The
+	// route then refuses every delivery.
+	Proposes bool `json:"proposes,omitempty"`
 }
 
 // OK reports whether the mapping can run: every need is held and the find
-// can see every match property.
+// can see every match property, and the hook may write live.
 func (c *WebhookCheck) OK() bool {
 	if c == nil {
 		return true
 	}
-	if len(c.HiddenMatchFields) > 0 {
+	if c.Proposes || len(c.HiddenMatchFields) > 0 {
 		return false
 	}
 	for _, n := range c.Needs {
@@ -78,7 +82,7 @@ func (c *WebhookCheck) OK() bool {
 // mapping, when non-nil, adds a [WebhookCheck]. It is computed over the full
 // verb set and the mapping's own types, whatever verbFilter and typeFilter
 // narrow the rest of the report to. The engine does not check that hookID is
-// configured; the caller owns data-entry.yaml.
+// configured; the caller owns app.yaml.
 func (e *Engine) MapWebhook(
 	ctx context.Context, hookID string, mapping *WebhookMapping, verbFilter acl.Verb, typeFilter string,
 	entityTypes []string, extras Extras,
@@ -145,7 +149,7 @@ func (e *Engine) checkWebhook(ctx context.Context, req *acl.Request, m WebhookMa
 		}
 	}
 
-	check := &WebhookCheck{Needs: []WebhookNeed{}}
+	check := &WebhookCheck{Needs: []WebhookNeed{}, Proposes: acl.WriteModeOf(req) != writemode.Live}
 	for _, n := range needs {
 		held, err := e.holdsNeed(ctx, req, n.verb, n.typ, n.face)
 		if err != nil {

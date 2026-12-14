@@ -27,7 +27,7 @@ type TriggerEdit struct {
 	ACL                       []byte
 	SchemaBefore, SchemaAfter []byte
 	FlowsBefore, FlowsAfter   []byte
-	// DataEntryBefore and DataEntryAfter are data-entry.yaml, whose forms a
+	// DataEntryBefore and DataEntryAfter are app.yaml, whose forms a
 	// flow step edits: a trigger may not write what a step form edits.
 	DataEntryBefore, DataEntryAfter []byte
 }
@@ -36,14 +36,14 @@ type TriggerEdit struct {
 // refused.
 type TriggerProblem struct {
 	Trigger string
-	// Form names the data-entry.yaml form whose change is refused. Trigger
+	// Form names the app.yaml form whose change is refused. Trigger
 	// is then empty.
 	Form    string
 	Message string
 }
 
 // triggerProblems asks the TriggerChecker about a save that changes
-// flows.yaml or schema.yaml, or data-entry.yaml while flows.yaml exists. A
+// flows.yaml or schema.yaml, or app.yaml while flows.yaml exists. A
 // schema change can widen what an unchanged trigger fires on, and a form
 // change what a flow step locks, so they are judged too. The answer is a
 // refusal when the checker cannot judge the edit.

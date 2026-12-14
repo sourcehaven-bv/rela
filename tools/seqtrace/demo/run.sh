@@ -147,7 +147,7 @@ cp -R "$SRC/prototypes/perf/project" "$WORK/project"
 if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
     # The perf project has no command, action, transform or sankey. The routes
     # suite needs one of each, so their permission gates run in the trace.
-    cat >>"$WORK/project/data-entry.yaml" <<'YAML'
+    cat >>"$WORK/project/app.yaml" <<'YAML'
 sankeys:
   seqtrace-assignees:
     columns: [[task], [person]]
@@ -244,11 +244,11 @@ YAML
     # A nav entry gated on a permission, so the sidebar asks whether the
     # principal holds it on any entity.
     board='  - {label: "Task board", kanban: task_board}'
-    grep -qxF "$board" "$WORK/project/data-entry.yaml" || die "could not find the task board nav entry"
+    grep -qxF "$board" "$WORK/project/app.yaml" || die "could not find the task board nav entry"
     awk -v board="$board" '
         $0 == board { print "  - {label: \"Task board\", kanban: task_board, permission: publish-policy}"; next }
         { print }
-    ' "$WORK/project/data-entry.yaml" >"$WORK/data-entry.yaml" && mv "$WORK/data-entry.yaml" "$WORK/project/data-entry.yaml"
+    ' "$WORK/project/app.yaml" >"$WORK/app.yaml" && mv "$WORK/app.yaml" "$WORK/project/app.yaml"
 fi
 RELA_DATABASE_URL="$DSN" "$WORK/rela" --project "$WORK/project" dev seed --scale "$SCALE"
 

@@ -442,6 +442,9 @@ func (ce *copyEngine) planCopy(
 	if err != nil {
 		return nil, err
 	}
+	if meta := ce.m.deps.Meta; meta.ResolveAlias(src.Type) != meta.ResolveAlias(from.Type) {
+		return nil, fmt.Errorf("%w: %s", ErrCopySourceMissing, plan.sourceID)
+	}
 	if err := ce.probeCopyTarget(ctx, plan); err != nil {
 		return nil, err
 	}
@@ -649,6 +652,18 @@ func (ce *copyEngine) authorizeCopy(ctx context.Context, plan *copyPlan) error {
 		}
 	}
 
+	op := acl.OpUpdate
+	if plan.created {
+		op = acl.OpCreate
+	}
+	write := acl.WriteRequest{
+		Op:      op,
+		Subject: acl.NewEntitySubject(plan.to.Type, plan.targetID, plan.targetTail),
+	}
+	if err := refuseLiveWrite(ctx, ce.m, write); err != nil {
+		return err
+	}
+
 	// Computed ONCE and reused by the exemption below: the exemption is only
 	// safe because the guard above already ran, and two textually separated
 	// spellings of the same condition could drift apart under a later edit.
@@ -682,14 +697,7 @@ func (ce *copyEngine) authorizeCopy(ctx context.Context, plan *copyPlan) error {
 		plan.guardAuthorizes = true
 		return nil
 	}
-	op := acl.OpUpdate
-	if plan.created {
-		op = acl.OpCreate
-	}
-	return ce.m.authorizeAndAudit(ctx, acl.WriteRequest{
-		Op:      op,
-		Subject: acl.NewEntitySubject(plan.to.Type, plan.targetID, plan.targetTail),
-	})
+	return ce.m.authorizeAndAudit(ctx, write)
 }
 
 // buildCopyTarget merges the source into the target face.

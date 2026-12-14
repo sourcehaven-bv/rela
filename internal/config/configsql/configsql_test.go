@@ -9,6 +9,8 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/config"
+
 	"github.com/Sourcehaven-BV/rela/internal/config/configsql"
 	"github.com/Sourcehaven-BV/rela/internal/sqlitedb"
 )
@@ -294,5 +296,15 @@ func TestLoader_Delete(t *testing.T) {
 	}
 	if err := l.Delete(ctx, "../x"); err == nil {
 		t.Fatal("Delete accepted a traversal")
+	}
+}
+
+func TestLoader_RenamedFile(t *testing.T) {
+	l, ctx := newLoader(t)
+	if err := l.Put(ctx, "data-entry.yaml", []byte("x: 1\n")); err != nil {
+		t.Fatalf("Put: %v", err)
+	}
+	if _, err := l.Load(ctx, "app.yaml"); !errors.Is(err, config.ErrRenamedFile) {
+		t.Errorf("err = %v, want config.ErrRenamedFile", err)
 	}
 }

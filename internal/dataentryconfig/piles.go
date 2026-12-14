@@ -11,7 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 )
 
-// PilesConfig is the `piles:` block of data-entry.yaml (TKT-K3RJLH): what a
+// PilesConfig is the `piles:` block of app.yaml (TKT-K3RJLH): what a
 // pile panel offers. Every key is optional, and so is the block.
 //
 // Piles exist without it. The block only names what the panel's menu offers

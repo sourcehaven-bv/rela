@@ -57,6 +57,7 @@ var hookClassification = map[string]struct{ verdict, reason string }{
 	"Manager.Elevated":                {hookOff, "a cascade handle; cascade writes skip the hook"},
 
 	"Manager.AuthorizeUpdate":         {noWrite, "authorizes only"},
+	"Changesets.Plan":                 {noWrite, "checks a proposed write on a handle that refuses store writes"},
 	"Manager.ValidateCreate":          {noWrite, "validates only"},
 	"CheckCreate":                     {noWrite, "checks only"},
 	"CheckLinkedRelation":             {noWrite, "checks only"},

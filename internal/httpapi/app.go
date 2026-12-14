@@ -534,7 +534,7 @@ type App struct {
 	// broker delivers SSE events to connected browsers for live-reload.
 	broker *eventBroker
 
-	// stopConfigWatch releases the data-entry.yaml subscription. Set by
+	// stopConfigWatch releases the app.yaml subscription. Set by
 	// StartWatching; nil when watching is not active.
 	stopConfigWatch func()
 
@@ -566,7 +566,7 @@ type App struct {
 	// once by [SetConfigure] before NewRouter.
 	configure http.Handler
 
-	// reloadPaused, while above zero, makes a data-entry.yaml change event a
+	// reloadPaused, while above zero, makes an app.yaml change event a
 	// no-op. See [PauseConfigReload].
 	reloadPaused atomic.Int32
 
@@ -638,7 +638,7 @@ type App struct {
 	auditSink audit.Audit
 }
 
-// StopWatching releases the data-entry.yaml subscription started by
+// StopWatching releases the app.yaml subscription started by
 // [App.StartWatching] and stops the change feed for good; open SSE streams
 // keep running without entity changes until the broker closes. The store
 // watcher is not stopped here: the store owns it. An App cannot watch again
@@ -697,7 +697,8 @@ func (a *App) luaWriteDeps() lua.WriteDeps {
 			MailBranding:  mailbrand.Source{Config: a.cfgLoader, KV: a.kv},
 			Seams:         a.luaHost.seams,
 		},
-		EntityManager: a.entityManager,
+		EntityManager:   a.entityManager,
+		RefusalRecorder: refusalRecorder(a.auditSink),
 	})
 }
 
@@ -942,6 +943,15 @@ func elevationRecorder(sink audit.Audit) lua.ElevationRecorder {
 	return audit.NewElevationRecorder(sink)
 }
 
+// refusalRecorder adapts the audit sink onto lua.RefusalRecorder. It returns
+// the interface type for the reason given on elevationRecorder.
+func refusalRecorder(sink audit.Audit) lua.RefusalRecorder {
+	if sink == nil {
+		return nil
+	}
+	return audit.NewRefusalRecorder(sink)
+}
+
 // gatedScriptReader builds the ACL-bound read-out handle from an acl
 // implementation directly (not App.acl), so it can be wired at CONSTRUCTION
 // time — before the App receiver exists — for the validator's read deps. Under
@@ -1124,7 +1134,7 @@ func (a *App) SetCalDAVAliases(s *caldavalias.Service) { a.caldavAliases = s }
 // the router's audit-stamp middleware. Must be called before
 // [App.NewRouter]; later changes do not affect built routers.
 // cmd/rela-server chains [EnvPrincipalResolver] and [HeaderPrincipalResolver]
-// so `$RELA_DATAENTRY_USER` overrides the header, which overrides the
+// so `$RELA_DEV_USER` overrides the header, which overrides the
 // default. Passing nil restores [defaultPrincipalResolver] behavior.
 func (a *App) SetPrincipalResolver(r PrincipalResolver) {
 	a.principalResolver = r
@@ -1508,7 +1518,7 @@ func NewApp(
 	return app, nil
 }
 
-// loadConfig turns the raw bytes of data-entry.yaml into a validated,
+// loadConfig turns the raw bytes of app.yaml into a validated,
 // normalized Config. It is the single pipeline for both startup (NewApp) and
 // hot reload (App.reloadConfig), so a config the server would refuse at boot
 // is refused on reload too (TKT-IMBOK). Deprecated syntax is read through

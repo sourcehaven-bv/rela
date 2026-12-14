@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
+	"maps"
 	"net/http"
 	"reflect"
 	"slices"
@@ -345,8 +347,7 @@ func (b *caldavBackend) linkToDriver(ctx context.Context, collection string, mem
 // updateFromTodo applies a client edit to an existing entity.
 //
 // A not-found from the manager may be a transient fault, so absence is
-// confirmed through entityIsGone before the permanent staleWriteResponse; an
-// unreadable row gets the same answer, so a 503 cannot confirm it exists.
+// confirmed before the permanent 404 (missedWriteResponse).
 // Writing into a dynamic collection adds a membership through attachToDriver,
 // never linkToDriver, whose compensating delete would destroy user data.
 //
@@ -368,13 +369,14 @@ func (b *caldavBackend) updateFromTodo(
 	if ambiguous {
 		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
 	}
-	res, err := b.app.gated.PatchEntity(ctx, addr, withoutUnchanged(ctx, b.app.reader, addr, patch))
+	patch, err = withoutUnchanged(ctx, b, collection, m, in, addr, patch)
+	if err != nil {
+		slog.ErrorContext(ctx, "caldav: comparing a write with the served to-do failed", "err", err)
+		return nil, missedWriteResponse(ctx, b, m, entityID)
+	}
+	res, err := b.app.gated.PatchEntity(ctx, addr, patch)
 	if errors.Is(err, entitymanager.ErrEntityNotFound) || errors.Is(err, store.ErrNotFound) {
-		if b.entityIsGone(ctx, m, entityID) || entityIsHidden(ctx, b.app, entityID) {
-			return nil, staleWriteResponse()
-		}
-		return nil, webdav.NewHTTPError(http.StatusServiceUnavailable,
-			errors.New("caldav: this to-do is temporarily unreadable; retry later"))
+		return nil, missedWriteResponse(ctx, b, m, entityID)
 	}
 	var denied *acl.ForbiddenError
 	_, fieldDenied := errors.AsType[*affordances.FieldWriteError](err)
@@ -501,6 +503,18 @@ func entityIsHidden(ctx context.Context, app *App, addr string) bool {
 		}
 	}
 	return true
+}
+
+// missedWriteResponse answers a write whose row could not be read. A row that
+// is gone or hidden from the caller gets the permanent 404, so the answer
+// does not confirm a hidden row; any other miss is transient and gets a 503,
+// on which the client keeps its edit and retries.
+func missedWriteResponse(ctx context.Context, b *caldavBackend, m *caldavMapper, entityID string) error {
+	if b.entityIsGone(ctx, m, entityID) || entityIsHidden(ctx, b.app, entityID) {
+		return staleWriteResponse()
+	}
+	return webdav.NewHTTPError(http.StatusServiceUnavailable,
+		errors.New("caldav: this to-do is temporarily unreadable; retry later"))
 }
 
 // staleWriteResponse answers a PUT whose alias points at an entity that is gone.
@@ -770,35 +784,89 @@ func (b *caldavBackend) writeAddress(
 	return ref.String(), false, nil
 }
 
-// withoutUnchanged drops from patch the property writes, unsets and body that
-// match the stored row at addr, so the field gate judges only what the client
-// changed. A CalDAV client resends the whole to-do on every update, and its
-// DESCRIPTION round trip may change line endings. Without a readable row the
-// patch is returned whole, and the write answers the miss.
-func withoutUnchanged(ctx context.Context, reader entityReader, addr string, patch entitypkg.Patch) entitypkg.Patch {
+// withoutUnchanged drops from patch every write that leaves the to-do as this
+// principal is served it, so the field gate judges only what the client
+// changed. A CalDAV client resends the whole to-do on every update.
+//
+// The comparison uses only the request and the redacted row; comparing with
+// the raw row would accept a correct guess of a hidden value and refuse a
+// wrong one (BUG-AYE6M99). A hidden property the client did change stays in
+// the patch, so the gate refuses it whatever is stored. Without a stored row
+// the patch is returned whole, and the write answers the miss.
+func withoutUnchanged(
+	ctx context.Context, b *caldavBackend, collection string, m *caldavMapper, in inboundTodo,
+	addr string, patch entitypkg.Patch,
+) (entitypkg.Patch, error) {
 	id, face, err := entitypkg.ParseStateRef(addr)
 	if err != nil {
-		return patch
+		return patch, nil //nolint:nilerr // an unparseable address is a miss, answered by the write
 	}
-	stored, ok := reader.writePrepRow(ctx, entitypkg.Ref{ID: id, Face: face})
-	if !ok {
-		return patch
+	raw, err := b.app.reader.readWritePrep(ctx, entitypkg.Ref{ID: id, Face: face})
+	if errors.Is(err, store.ErrNotFound) {
+		return patch, nil
 	}
-	props := make(map[string]any, len(patch.Properties))
-	for k, v := range patch.Properties {
-		if cur, has := stored.Properties[k]; !has || !sameCalDAVValue(cur, v) {
-			props[k] = v
-		}
+	if err != nil {
+		return entitypkg.Patch{}, err
 	}
-	patch.Properties = props
-	patch.MetaUnset = slices.DeleteFunc(slices.Clone(patch.MetaUnset), func(k string) bool {
-		_, has := stored.Properties[k]
-		return !has
+	ctx = visibility.PrimeTraversals(ctx, b.fieldRedactor(), []*entitypkg.Entity{raw})
+	visible := redactEntityFields(ctx, b.fieldRedactor(), raw)
+	resent, err := resentPatch(ctx, b, collection, m, in, raw, visible)
+	if err != nil {
+		return entitypkg.Patch{}, err
+	}
+	hidden := b.fieldRedactor().HiddenProperties(ctx, raw)
+
+	patch.Properties = maps.Clone(patch.Properties)
+	maps.DeleteFunc(patch.Properties, func(k string, v any) bool {
+		return holdsCalDAVValue(resent.Properties, k, v) || holdsCalDAVValue(visible.Properties, k, v)
 	})
-	if patch.Content != nil && sameCalDAVBody(*patch.Content, stored.Content) {
+	patch.MetaUnset = slices.DeleteFunc(slices.Clone(patch.MetaUnset), func(k string) bool {
+		_, isHidden := hidden[k]
+		_, has := visible.Properties[k]
+		return slices.Contains(resent.MetaUnset, k) || (!isHidden && !has)
+	})
+	sameBody := func(body *string) bool { return body != nil && sameCalDAVBody(*patch.Content, *body) }
+	if patch.Content != nil && (sameBody(&visible.Content) || sameBody(resent.Content)) {
 		patch.Content = nil
 	}
-	return patch
+	return patch, nil
+}
+
+// resentPatch is the patch a client would cause by sending back, unchanged,
+// the fields of in as a GET of raw serves them to this principal. visible is
+// the redacted raw; [caldavBackend.renderObject] redacts raw itself.
+//
+// Two served values need more than a comparison of the mapped result. Two
+// priorities can map to one property value, so PRIORITY counts only when the
+// number is the served one. And a completed to-do without a readable
+// completion time is served with an invented one, which differs per request,
+// so any COMPLETED on it counts as resent.
+func resentPatch(
+	ctx context.Context, b *caldavBackend, collection string, m *caldavMapper, in inboundTodo,
+	raw, visible *entitypkg.Entity,
+) (entitypkg.Patch, error) {
+	obj, err := b.renderObject(ctx, collection, m, raw, "", in.Todo.UID)
+	if err != nil {
+		return entitypkg.Patch{}, err
+	}
+	served, err := todoFromICal(obj.Data)
+	if err != nil {
+		return entitypkg.Patch{}, err
+	}
+	served.sent = maps.Clone(in.sent)
+	if in.Todo.Priority != served.Todo.Priority {
+		delete(served.sent, ical.PropPriority)
+	}
+	if _, known := m.completionTime(visible); !known && !in.Todo.Completed.IsZero() {
+		served.Todo.Completed = in.Todo.Completed
+	}
+	return m.patchFor(served)
+}
+
+// holdsCalDAVValue reports whether props has k with the value v.
+func holdsCalDAVValue(props map[string]any, k string, v any) bool {
+	cur, has := props[k]
+	return has && sameCalDAVValue(cur, v)
 }
 
 // sameCalDAVValue reports whether a value parsed from a VTODO equals the

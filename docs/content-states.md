@@ -30,7 +30,7 @@ drafts, and publishing will be a single authorized action.
 
 To complete this guide, you will need:
 
-- A rela project with a `schema.yaml`, a `data-entry.yaml`, and an `acl.yaml`.
+- A rela project with a `schema.yaml`, an `app.yaml`, and an `acl.yaml`.
   The [Getting Started guide](getting-started.md) creates one.
 - Familiarity with entity types and relation types in `schema.yaml`. The
   [Schema Reference](schema.md) covers both.
@@ -626,7 +626,7 @@ local out = {}
 for _, r in ipairs(rela.get_relations({from = entity.id, type = "covers"})) do
   if r.from_face == entity.face then
     local risk = rela.get_entity(r.to)
-    if risk and not risk:prop("treated") then
+    if not risk or not risk:prop("treated") then
       table.insert(out, {message = r.to .. " has no treatment plan"})
     end
   end
@@ -635,28 +635,49 @@ if #out > 0 then return out end
 ```
 
 `rela.get_relations` returns the edges of every face of the entity, so the
-script keeps the ones on the face it checks (`r.from_face == entity.face`).
+script keeps the ones on the face it checks (`r.from_face == entity.face`). It
+leaves out edges to entities the caller cannot read. `rela.get_entity` returns
+`nil` when a read fails, so the script reports that as a problem too.
 The rules work as follows:
 
 - Each rule must exist and apply to the source type. A rule with `faces:`
-  must list the face the copy reads.
-- On a named face, a rule cannot use `related(...)` in a condition or count
-  edges with `relations:`. Both count the edges of every face of the entity,
-  so the schema fails to load with such a rule. Use a Lua rule there.
+  must list the face the copy reads. A rule without `entity_type:` does not
+  apply when its `when` names a property the source type lacks. The schema
+  fails to load when a guard names a rule that does not apply.
+- A `when`, `then` or `where` clause cannot read a list of numbers, booleans or
+  dates. The schema fails to load with such a rule in a guard. Use a Lua rule.
+- A rule may count edges with `relations:`. An outgoing constraint counts the
+  identity edges and the edges of the face the copy reads. A `related(...)`
+  condition follows identity-scoped relations only; the schema fails to load
+  when a rule follows a content-scoped relation that way. A
+  `related(...)` condition also cannot follow an outgoing relation for a caller
+  who may read the source type only on named faces: the copy is then refused. Use `relations:` for such callers.
 - Filters and conditions are checked when the server starts. A Lua script
   is not checked then; a script that fails refuses the copy.
 - The rules run when the copy is invoked, before anything is written. They
   do not run when the web app decides whether to show the button. The
   button stays available, and pressing it may return the refusal.
 - Every violation refuses the copy, whatever the rule's `severity`. A rule
-  that fails to run, such as a Lua error or a timeout, refuses it too. Its
-  details go to the server log. All rules of one copy share a time limit of
-  ten seconds.
-- The rules read as the caller. They see only the entities and relations the
-  caller may read, so a message can never name something the caller cannot
-  see. It also means an entity the caller cannot read does not stop the copy.
-  Write the rules over entities and relations that everyone who holds the
-  copy permission may read.
+  that fails to run, such as a Lua error or a timeout, refuses it too. So does
+  a `when` or `when_condition` that fails on the source, for example because a
+  property holds an invalid pattern. The details go to the server log. All rules
+  of one copy share a time limit of ten seconds.
+- The copy is also refused when a `when`, `then`, `when_condition` or
+  `then_condition` reads a property whose value is not of the declared type,
+  such as "5.000" for an integer.
+- A `when_condition` that compares an empty property by order, or passes one to
+  a function, cannot be decided. If all the properties it reads are empty, the
+  rule does not apply. Otherwise, or when the condition also uses
+  `related(...)`, the copy is refused. Write
+  `entity.amount ~= nil and entity.amount > 1000` to say that the rule is only
+  about sources with an amount.
+- The rules read as the caller. They see only the entities, relations and
+  properties the caller may read, so a message can never name something the
+  caller cannot see. It also means an entity the caller cannot read does not
+  stop the copy. A property of a related entity that is hidden from the caller
+  looks empty to a rule, which can make the rule pass. Write the rules over
+  entities, relations and properties that everyone who holds the copy
+  permission may read.
 - If the caller may not read a property of the source, the rules are not
   run and the copy is refused. A rule would see the hidden property as empty,
   and could pass because of that.
@@ -666,7 +687,8 @@ The rules work as follows:
 A refused copy answers `422` with type `copy_guard_failed`. Each entry of
 `errors[]` has the rule name as `detail` and the text to show as `message`.
 Its code is `rule` for a violation, or `rule_unchecked` for a rule that could
-not be judged: a script error, a timeout or a hidden property. The refusal holds
+not be judged: a script error, a condition that could not be evaluated, a
+timeout or a hidden property. The refusal holds
 at most 50 entries; each message is cut at 300 characters, and a last entry
 says how many more problems were found. In `_copies`, an offer with `checks: true` has such rules.
 
@@ -746,10 +768,10 @@ would change the default world without anyone noticing. With a single declared
 world the key may be left out, and that world is the default. Lua scripts, the
 MCP server, the CLI, scheduled tasks and validation read in the same world.
 
-`app.default_world` in `data-entry.yaml` is the older spelling. It is now a
+`app.default_world` in `app.yaml` is the older spelling. It is now a
 deprecated alias that must name the same world as the schema, and a
 contradiction fails the load. It does not stand in for the schema key: move
-the value to `schema.yaml` and remove it from `data-entry.yaml`.
+the value to `schema.yaml` and remove it from `app.yaml`.
 
 `default_world` is presentation, not policy. It grants nothing: the world's
 read grant is re-checked on every request exactly as for an explicit `?world=`,
@@ -817,7 +839,7 @@ never chose.
   two or more worlds. Two or three visible worlds show as a row of choices;
   more show as a list. It uses each world's `label`, leaves out worlds with
   `hidden: true` unless the reader is in one, and has no caption of its own.
-  `app.world_switcher: none` in `data-entry.yaml` removes it, for a project
+  `app.world_switcher: none` in `app.yaml` removes it, for a project
   whose worlds are wiring rather than a choice a reader makes. The face
   toggle stays either way.
 - A row or card served a **stand-in** (an entity resolved through
@@ -836,7 +858,7 @@ successful publish, the app shows the copy's `on_success.message` (or just its
 label) and lands per `on_success.landing`: on the face it wrote by default,
 so the draft is then one click away through the face switcher.
 
-Two more `data-entry.yaml` surfaces take a world. A next-action source can set
+Two more `app.yaml` surfaces take a world. A next-action source can set
 `source_world` to decide which world its candidate query runs in and
 `visible_worlds` to decide in which worlds the suggestion is displayed. A
 kanban board is a projection too: each card is one entity at the face the
@@ -1188,7 +1210,7 @@ a face hidden from you, so a refusal does not reveal that one exists.
   `schema.yaml`; before this release the first declared world was used.
 - `deny_worlds` naming the default world is refused at load. To keep a client
   away from content, name the faces in `read:` or use `deny_read`.
-- The deprecated `app.default_world` in `data-entry.yaml` must name the same
+- The deprecated `app.default_world` in `app.yaml` must name the same
   world as the schema, or the load fails. It does not satisfy the
   `default_world` requirement; move it to `schema.yaml`.
 - A bare-id write on a faced type is refused with `face_required`, except

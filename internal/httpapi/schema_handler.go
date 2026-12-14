@@ -454,7 +454,7 @@ func resolveCalendarFieldDirection(
 }
 
 // aboutDescription is the deployment description shown by the SPA's global
-// "About" help (TKT-DUQBD0). The data-entry.yaml `app.description` wins when set
+// "About" help (TKT-DUQBD0). The app.yaml `app.description` wins when set
 // (it is the UI-app-specific text); otherwise it falls back to the metamodel's
 // top-level `description` (the schema-level prose added in TKT-0YBFT8). Empty
 // when neither is set — the SPA hides the About button.

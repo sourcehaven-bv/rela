@@ -315,12 +315,12 @@ func buildPredicatePartsPrefixed(
 	if q.HasInbound != nil {
 		w, ex := buildGatePredicateSQL(b, prefix+"in", *q.HasInbound, typeArg, store.DirectionIncoming, q.Faces)
 		with = append(with, w...)
-		pre = append(pre, existsCond(ex, q.HasInbound.Negate))
+		pre = append(pre, gateCond("e", ex, q.HasInbound.Negate))
 	}
 	if q.HasOutbound != nil {
 		w, ex := buildGatePredicateSQL(b, prefix+"out", *q.HasOutbound, typeArg, store.DirectionOutgoing, q.Faces)
 		with = append(with, w...)
-		pre = append(pre, existsCond(ex, q.HasOutbound.Negate))
+		pre = append(pre, gateCond("e", ex, q.HasOutbound.Negate))
 	}
 	for i, rel := range q.Related {
 		w, ex := buildPredicateSQL(b, prefix+relatedPrefix(i), rel.Pred, typeArg, relatedDirection(rel), q.Faces)
@@ -507,13 +507,13 @@ func buildAnySQL(
 			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_in", prefix, i), *br.HasInbound,
 				typeArg, store.DirectionIncoming, sel)
 			with = append(with, w...)
-			conj = append(conj, existsCond(ex, br.HasInbound.Negate))
+			conj = append(conj, gateCond("e", ex, br.HasInbound.Negate))
 		}
 		if br.HasOutbound != nil {
 			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_out", prefix, i), *br.HasOutbound,
 				typeArg, store.DirectionOutgoing, sel)
 			with = append(with, w...)
-			conj = append(conj, existsCond(ex, br.HasOutbound.Negate))
+			conj = append(conj, gateCond("e", ex, br.HasOutbound.Negate))
 		}
 		if len(br.FaceIn) > 0 {
 			vals := make([]string, len(br.FaceIn))
@@ -544,6 +544,23 @@ func branchPropConds(b *sqlBuilder, props []store.PropPredicate) []string {
 		conds = append(conds, propCondOn(b, row, p))
 	}
 	return conds
+}
+
+// gateCond is [existsCond] for an ACL gate predicate on the candidate row
+// alias. The gate reads today's edges by id, so the row's entity must still
+// hold that id (see [storeutil.SameEntity]).
+func gateCond(alias, body string, negate bool) string {
+	return storeutil.SameEntity(alias) + " AND " + existsCond(body, negate)
+}
+
+// chainedCond is [gateCond] for a chained hop that is a gate on a row at the
+// read instant, and [existsCond] for any other. Inside a gate the row is
+// today's already.
+func chainedCond(b *sqlBuilder, alias, body string, p store.RelationPredicate) string {
+	if p.Gate && !b.live {
+		return gateCond(alias, body, p.Negate)
+	}
+	return existsCond(body, p.Negate)
 }
 
 // existsCond wraps an EXISTS body, negating it for an absence query.
@@ -1091,7 +1108,7 @@ func buildPredicateSQL(
 			}
 			w, ex := nestedPredicateSQL(b, alias, *chain.pred, alias, chain.dir, epSel)
 			with = append(with, w...)
-			existsSB.WriteString(" AND " + existsCond(ex, chain.pred.Negate))
+			existsSB.WriteString(" AND " + chainedCond(b, alias, ex, *chain.pred))
 		}
 	}
 
@@ -1256,7 +1273,7 @@ func nestedPredicateSQL(
 			}
 			w, ex := nestedPredicateSQL(b, alias, *chain.pred, alias, chain.dir, epSel)
 			with = append(with, w...)
-			sb.WriteString(" AND " + existsCond(ex, chain.pred.Negate))
+			sb.WriteString(" AND " + chainedCond(b, alias, ex, *chain.pred))
 		}
 	}
 	return with, sb.String()

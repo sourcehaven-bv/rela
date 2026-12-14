@@ -30,7 +30,7 @@ func newProject(t *testing.T, setUp bool) string {
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
 	if setUp {
-		writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+		writeTestFile(t, root, "app.yaml", testDataEntry)
 	}
 	return root
 }

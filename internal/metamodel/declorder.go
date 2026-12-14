@@ -280,7 +280,7 @@ func validateDefaultWorld(m *Metamodel) []string {
 		if declared := WorldOrderOf(m); len(declared) > 1 {
 			return []string{fmt.Sprintf("worlds: %d worlds are declared (%s) but default_world is not set; "+
 				"add \"default_world: <world>\" so the default does not depend on declaration order "+
-				"(a deprecated app.default_world in data-entry.yaml does not count; move it to schema.yaml)",
+				"(a deprecated app.default_world in app.yaml does not count; move it to schema.yaml)",
 				len(declared), strings.Join(declared, ", "))}
 		}
 		return nil

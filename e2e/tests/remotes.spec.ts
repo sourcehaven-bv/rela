@@ -22,7 +22,7 @@ const test = base.extend({
   },
 });
 
-test.use({ serverEnv: { RELA_DATAENTRY_USER: REMOTE_USERS.syncer } });
+test.use({ serverEnv: { RELA_DEV_USER: REMOTE_USERS.syncer } });
 
 test.describe("remotes", () => {
   test("lists the readable entries and resolves, dismisses and links them", async ({ appPage }) => {

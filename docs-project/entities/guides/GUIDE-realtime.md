@@ -279,7 +279,7 @@ when it was posted, so a change applies from the next post. Messages that
 already count keep counting until you read them.
 
 To hide or fold these types in the web app as well, set `display` in
-`data-entry.yaml`; see "Quiet message types" in the data-entry guide.
+`app.yaml`; see "Quiet message types" in the data-entry guide.
 
 ### List properties
 
@@ -2141,7 +2141,7 @@ so rename the action before you upgrade.
 `rela validate` loads `realtime.yaml` the same way, with `acl.yaml`, so it
 also runs the `run_as` grant check. It prints a `✗` line for a
 `realtime.yaml` that does not load, and a `⚠` line for each warning. When
-`data-entry.yaml` has a `channels:` block, it checks that block against
+`app.yaml` has a `channels:` block, it checks that block against
 the file too, with a `✗` line for each problem.
 
 ## Limits
@@ -2219,7 +2219,7 @@ per move, for 30 minutes after the notice; a claim holds for 90 seconds.
 
 The entity page shows a **Channels** section below the comments. It
 appears only on an entity whose type a channel type attaches to. A channel
-type with `placement: above_relations` in `data-entry.yaml` sits in a
+type with `placement: above_relations` in `app.yaml` sits in a
 second block, before the first view section that does not show the entry
 itself; in a generated view that is the first relation section. A block
 that then holds one channel type is headed with its label (see Channel
@@ -2261,7 +2261,7 @@ channel is archived."; neither has a composer.
 
 Message types that only an agent or a script needs, such as a runner's
 progress notes, can be folded into one line or hidden in the web app with
-`display` in `data-entry.yaml`. See "Quiet message types" in the
+`display` in `app.yaml`. See "Quiet message types" in the
 data-entry guide. Set `unread: false` on the same types in `realtime.yaml`,
 so they do not make the channel unread either.
 
@@ -2313,7 +2313,7 @@ Contained", "Completed · AP notified", "Contained · Paused" or "Stranded ·
 triage", with a **Show all states** button that unfolds the list.
 To fold the list at every width, and show the previous, current and next
 states in its place, set `display: compact` on the session in
-`data-entry.yaml`. See "Compact session header" in the data-entry guide.
+`app.yaml`. See "Compact session header" in the data-entry guide.
 
 The composer lists the message types that would move the session first,
 each marked with an icon. A type that has a decision button on the page
@@ -2482,7 +2482,7 @@ type the mention as a code span. See
 [Mentions and replies](#mentions-and-replies).
 
 Field order, labels and widgets come from the `channels:` block of
-`data-entry.yaml` (see the data-entry guide).
+`app.yaml` (see the data-entry guide).
 
 ## Busy indicator
 
@@ -2497,7 +2497,7 @@ channels the card shows the one longest in its state, the likeliest to
 have stalled, and "+N". With a reduced-motion setting the dots are
 replaced by a still icon.
 
-Turn it on per board with a `busy:` card field in `data-entry.yaml`, or
+Turn it on per board with a `busy:` card field in `app.yaml`, or
 per list with a `busy:` column. Each names a channel type; see "Busy
 cards" and "Busy column example" in the data-entry guide.
 
@@ -3764,13 +3764,13 @@ it out of roles that post on channels other agents act on.
   the previous one keeps working, and open browsers get a `config-error`
   event naming `realtime.yaml`. After a reload that succeeds, open browsers
   get a `refresh` event, so they read `GET /api/v1/_schema/channels` again.
-- After a `realtime.yaml` reload, rela-server reads `data-entry.yaml` from
+- After a `realtime.yaml` reload, rela-server reads `app.yaml` from
   disk again and checks its `channels:` block against the new file (see
   the data-entry guide). The two reloads run one at a time. If
-  `data-entry.yaml` loads, it is put in force with the new `realtime.yaml`.
+  `app.yaml` loads, it is put in force with the new `realtime.yaml`.
   If it does not, the new `realtime.yaml` stays in force, the previous
-  `data-entry.yaml` keeps working, and open browsers get a `config-error`
-  event naming `data-entry.yaml`, with `"applied": "realtime.yaml"`.
+  `app.yaml` keeps working, and open browsers get a `config-error`
+  event naming `app.yaml`, with `"applied": "realtime.yaml"`.
 - A change to `anchor:` of a channel type that has stored channels is
   refused, on reload and when the server starts, because the stored
   channels are keyed by the old anchor. Migrating channels to another

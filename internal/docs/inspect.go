@@ -44,7 +44,7 @@ func requireViewArgs(spec CaptureSpec) error {
 	switch spec.View {
 	case "list", "kanban", "calendar":
 		if spec.List == "" {
-			return fmt.Errorf("view=%q: `list` is required (the view id from data-entry.yaml)", spec.View)
+			return fmt.Errorf("view=%q: `list` is required (the view id from app.yaml)", spec.View)
 		}
 	case "dashboard", "analyze":
 		// Whole-app screens: nothing to name.

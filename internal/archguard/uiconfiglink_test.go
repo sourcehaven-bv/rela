@@ -15,7 +15,7 @@ const (
 )
 
 // TestBinariesLinkUIConfigChecks pins that every binary which can validate
-// data-entry.yaml also links the checks of Deck's `ui.deck:` block
+// app.yaml also links the checks of Deck's `ui.deck:` block
 // (TKT-YW5N8WQ, TKT-HTMV6G1). Without them dataentryconfig.ValidateConfig
 // accepts that block unchecked, with only a warning. rela-server is the
 // exception: it is headless (TKT-ZKO3QA8), so it accepts another UI's block

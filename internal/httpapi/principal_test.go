@@ -196,7 +196,7 @@ func TestHeaderPrincipalResolver_Sanitizes(t *testing.T) {
 	})
 }
 
-// AC5: $RELA_DATAENTRY_USER env override wins over the header.
+// AC5: $RELA_DEV_USER env override wins over the header.
 func TestChainResolvers_EnvWinsOverHeader(t *testing.T) {
 	chain := ChainResolvers(EnvPrincipalResolver(), HeaderPrincipalResolver("X-User"))
 

@@ -7,7 +7,7 @@
  *
  * Loopback-gated fields (source, stack, captured_output) are absent
  * for non-loopback callers unless the operator opted in via
- * data-entry.yaml.
+ * app.yaml.
  */
 export interface ScriptError {
   error: 'script_error'

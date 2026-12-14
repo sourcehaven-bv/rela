@@ -50,6 +50,10 @@ type createCoreOpts struct {
 	// hookPatch is what the before-save hook changed, set by [hookCreate]
 	// outside the store transaction. Nil when no hook ran.
 	hookPatch *entity.Patch
+
+	// allocated is the id an earlier [Changesets.Plan] generated for this
+	// create. It is used as it is. No write path sets it.
+	allocated string
 }
 
 // errCreateUnaudited is a createCore call without a record func: a create
@@ -57,7 +61,8 @@ type createCoreOpts struct {
 var errCreateUnaudited = errors.New("entitymanager: createCore: no audit record func")
 
 // resolveCandidateID returns the ID to use for the candidate entity
-// being built by [buildCandidateEntity]. Three branches:
+// being built by [buildCandidateEntity]. Four branches:
+//   - allocated → used as it is.
 //   - User-supplied ID → validated (manual-ID types only).
 //   - Empty ID + SkipIDGeneration → synthesized placeholder
 //     (dry-run / validation path; no store scan).
@@ -68,6 +73,9 @@ var errCreateUnaudited = errors.New("entitymanager: createCore: no audit record 
 func resolveCandidateID(
 	ctx context.Context, deps Deps, entityType string, entityDef *metamodel.EntityDef, opts createCoreOpts,
 ) (string, error) {
+	if opts.allocated != "" {
+		return opts.allocated, entity.ValidateID(opts.allocated)
+	}
 	if opts.ID != "" {
 		if !entityDef.IsManualID() {
 			return "", customIDNotAllowedError(entityType, entityDef, opts.ID)
@@ -297,6 +305,13 @@ func generateID(ctx context.Context, deps Deps, entityType, prefix string, sprea
 	highest, err := highestIDNumber(ctx, deps.Store, prefix)
 	if err != nil {
 		return "", fmt.Errorf("highest existing ID: %w", err)
+	}
+	if deps.ReservedIDs != nil {
+		reserved, err := deps.ReservedIDs.HighestReserved(ctx, entity.SequentialPrefix(prefix))
+		if err != nil {
+			return "", fmt.Errorf("highest reserved ID: %w", err)
+		}
+		highest = max(highest, reserved)
 	}
 	skip := 0
 	if spread > 1 {

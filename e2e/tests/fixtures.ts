@@ -422,7 +422,7 @@ function buildIfMissing(
 function createTestProject(): string {
   const tmpDir = fs.mkdtempSync(path.join(TMPDIR, "rela-e2e-"));
   fs.writeFileSync(path.join(tmpDir, "schema.yaml"), METAMODEL_YAML);
-  fs.writeFileSync(path.join(tmpDir, "data-entry.yaml"), DATA_ENTRY_YAML);
+  fs.writeFileSync(path.join(tmpDir, "app.yaml"), DATA_ENTRY_YAML);
   fs.mkdirSync(path.join(tmpDir, "entities", "features"), { recursive: true });
   fs.mkdirSync(path.join(tmpDir, "entities", "bugs"), { recursive: true });
   fs.mkdirSync(path.join(tmpDir, "entities", "tasks"), { recursive: true });
@@ -547,7 +547,7 @@ export const PRINCIPAL_HEADER = "X-Forwarded-User";
 
 /** Runs a server in `dir` that takes the principal from PRINCIPAL_HEADER, for
  *  specs where several users act at once (presence, channels). It runs
- *  without $RELA_DATAENTRY_USER, which would win over the header. With an
+ *  without $RELA_DEV_USER, which would win over the header. With an
  *  acl.yaml the readiness probe needs a user, so pass `probeUser`. The
  *  server log is attached when the test fails. */
 export async function serveWithPrincipalHeader(
@@ -560,7 +560,7 @@ export async function serveWithPrincipalHeader(
   const { proc, url, logs } = await spawnServer(
     serverBinary,
     dir,
-    { RELA_DATAENTRY_USER: undefined },
+    { RELA_DEV_USER: undefined },
     ["-principal-header", PRINCIPAL_HEADER],
     probeUser ? { [PRINCIPAL_HEADER]: probeUser } : {},
   );
@@ -622,7 +622,7 @@ export const test = base.extend<TestFixtures, WorkerFixtures>({
     // comment nobody is recorded as writing can never satisfy an *-own
     // permission check, so it could be neither edited nor deleted.
     const { proc, url, logs } = await spawnServer(serverBinary, testProject, {
-      RELA_DATAENTRY_USER: "e2e@example.com",
+      RELA_DEV_USER: "e2e@example.com",
       ...serverEnv,
     });
     try {

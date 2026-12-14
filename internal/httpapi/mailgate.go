@@ -79,7 +79,7 @@ func warnUngatedMailActions(
 	slog.Warn("data-entry: action script appears to call mail.send without the `mail` capability — "+
 		"the send will be DENIED at runtime",
 		"actions", strings.Join(ungated, ", "),
-		"fix", "add `mail: true` to the action's `capabilities:` block in data-entry.yaml",
+		"fix", "add `mail: true` to the action's `capabilities:` block in app.yaml",
 		"docs", "docs/lua-scripting.md")
 }
 

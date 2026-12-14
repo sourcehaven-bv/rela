@@ -49,7 +49,7 @@ const test = base.extend({
     meta = splice(meta, "relations", RELATIONS_YAML);
     fs.writeFileSync(schema, meta);
 
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     fs.writeFileSync(file, splice(fs.readFileSync(file, "utf8"), "kanbans", KANBAN_YAML));
     await use(testProject);
   },

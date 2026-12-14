@@ -36,7 +36,7 @@ import { getSidebar } from '@/api'
 
 /**
  * The pinned rows follow the sidebar's `hidden_builtins`, which the server
- * derives from `builtins:` in data-entry.yaml.
+ * derives from `builtins:` in app.yaml.
  */
 describe('Sidebar built-in rows', () => {
   let router: Router

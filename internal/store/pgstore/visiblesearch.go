@@ -566,13 +566,13 @@ func buildVisibilityDisjunction(
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_in", i), *ts.Query.HasInbound, typeArg,
 					store.DirectionIncoming, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasInbound.Negate))
 			}
 			if ts.Query.HasOutbound != nil {
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_out", i), *ts.Query.HasOutbound, typeArg,
 					store.DirectionOutgoing, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasOutbound.Negate))
 			}
 			// The ACL never fills Related today. It is rendered anyway,
 			// because skipping a field of the gate's query would widen it.

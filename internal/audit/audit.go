@@ -48,6 +48,8 @@ const (
 	// Summary carries the deny rule_kind / rule_id / reason and the
 	// attempted op (one of the Op* above). Forensic: denials answer
 	// "what did this user try to do that they weren't allowed to?"
+	// A record of [WriteModeRefusal] has no Subject, only the operation in
+	// Summary.
 	OpDeniedWrite = "denied-write"
 
 	// OpACLBypass records a write that skipped the ACL deny because it ran
@@ -184,7 +186,7 @@ const (
 
 	// OpConfigEdit records one save from the in-app Configure space
 	// (TKT-F5NGMG), or one it refused: a rewrite of schema.yaml and/or
-	// data-entry.yaml by a principal holding config:edit. Summary carries
+	// app.yaml by a principal holding config:edit. Summary carries
 	// the sha256 of each file before and after, the changed key paths and
 	// the migration file name, never file content. Isolate with
 	// `op == "config-edit"`.

@@ -389,7 +389,7 @@ same ACL gate as `show_entity`:
 
 **Stdio differences.** `rela mcp` has no command sandbox runner. A property
 with a configured `scan_cmd` or command transform therefore rejects every MCP
-upload over stdio. `max_attachment_bytes` in `data-entry.yaml` applies only to
+upload over stdio. `max_attachment_bytes` in `app.yaml` applies only to
 the remote transport; stdio uses the 16 MiB tool limit.
 
 ### Comment Tools
@@ -437,7 +437,7 @@ are not enabled.
 These tools exist only on the remote server (see
 [Remote MCP](#remote-mcp-over-http)). An action runs as the signed-in caller,
 and stdio `rela mcp` has none. They run the data-entry actions defined under
-`actions:` in `data-entry.yaml` (see
+`actions:` in `app.yaml` (see
 [data-entry.md](data-entry.md#actions)).
 
 | Tool | Description | Key Parameters |
@@ -463,7 +463,7 @@ action that answers with a body. An AI action (`llm:`) returns
 accept with `update_entity` and `create_relation`. A script error gives the script path, line,
 message and a correlation id that matches the server log.
 
-The action set follows `data-entry.yaml` reloads; the tools exist even when no
+The action set follows `app.yaml` reloads; the tools exist even when no
 action is defined.
 
 ### Conversion Tools
@@ -1057,6 +1057,19 @@ action tools exist only remotely: they run as the signed-in caller.
   the rest wait before their body is read, so concurrent uploads cannot
   exhaust memory. Smaller requests never wait. The same 22.3 MiB limit applies
   to one message over stdio.
+
+## Proposal mode
+
+In proposal mode every tool that writes is refused and every tool that reads
+works. A refused call returns an error and adds one `denied-write` row to the
+audit log.
+
+- Over stdio: start the server with `rela mcp --propose`.
+- Over HTTP: set `writes: propose` on the client baseline of the caller's
+  principal type in `acl.yaml`. See
+  [Proposal mode](acl-security.md#proposal-mode-writes-propose).
+
+`lua_eval` and `lua_run` count as tools that write, because a script can write.
 
 ## Audit log
 
