@@ -1,20 +1,25 @@
 # gitleaks false positives, one fingerprint per finding, each with a reason.
-# Reviewed 2026-10-18 for the scheduled security scan (security-scan.yml).
+# Reviewed 2026-12-14 for the scheduled security scan (security-scan.yml).
+# A fingerprint starts with a commit hash. After a history rewrite the hashes
+# change and every entry must be updated.
 # Keep reasons free of words such as s-e-c-r-e-t or k-e-y: gitleaks reads
 # this file too, and such a word before a fingerprint is itself a finding.
 
 # Prose in a docs checklist
-eeaa85620b6cd62802fa3e2ec1249afbf855948e:tickets/entities/docs-checklists/DOCS-EHS7A6.md:generic-api-key:13
+2c8a725e3a39d9e91253bd98c63fe4c3a468c143:tickets/entities/docs-checklists/DOCS-EHS7A6.md:generic-api-key:13
 # Prose in a ticket
 48923c67fb1b78bb2887c11d3dc0ec759428a281:tickets/entities/tickets/TKT-ODHV2D.md:generic-api-key:48
 # Docs example: a systemd-creds name
-6a9d65c4de6ee7ea348998715508a6f0f2fdbbdd:docs/lua-scripting.md:generic-api-key:1102
-6a9d65c4de6ee7ea348998715508a6f0f2fdbbdd:docs-project/entities/guides/GUIDE-lua-scripting.md:generic-api-key:1108
-# Test fixture: fixed hex value in a test
-986f5ba603a9df56d473163133dd92999098ec7f:internal/dataentry/webhook_conflict_postgres_test.go:generic-api-key:181
+02f8107d06756277ba2ca2e1cb68c5bb7748621f:docs/lua-scripting.md:generic-api-key:1102
+02f8107d06756277ba2ca2e1cb68c5bb7748621f:docs-project/entities/guides/GUIDE-lua-scripting.md:generic-api-key:1108
+# Test fixture: SHA-256 of the sample string web01.example.com/http
+c212945754ec20cf3b6fe1e068e9b7c6ad560d88:internal/dataentry/webhook_conflict_postgres_test.go:generic-api-key:181
 # Test fixture: attachment storage path
-6d43d38bf5892d5a0a655cf8590d720bcfb6243b:internal/workspace/attachment_filename_test.go:generic-api-key:65
+cb61f050d7b222dc5d8ce5e5280bd504ca67ed74:internal/workspace/attachment_filename_test.go:generic-api-key:65
 # Test fixture: the sample handshake nonce from RFC 6455
-f52410647cf44be1bd2dcffd6ef6e3760559eee1:internal/dataentry/collab_test.go:generic-api-key:369
+8f8b785335998311a70e4190a4eecd1cb8fe2aca:internal/dataentry/collab_test.go:generic-api-key:369
 # Test fixture: made-up hex hash of a queue job
-7baa6433c686ce2c301ec387a09082dccc004de2:internal/jobs/neoqcutover_test.go:generic-api-key:37
+81882b2a05b4d56ae35c7f63790c86cc5ea9f1e1:internal/jobs/neoqcutover_test.go:generic-api-key:37
+# Vendored mermaid 12.3.0 and 12.4.1, same bytes as on npm: minified code
+bb4ad8f1ff6327442fe33082964e0e1c9daf6fff:site/theme/assets/js/mermaid.min.js:generic-api-key:634
+643d452d064ee197dfb8d115f5426466d597c3b2:site/theme/assets/js/mermaid.min.js:generic-api-key:634
