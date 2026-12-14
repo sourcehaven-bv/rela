@@ -2081,9 +2081,15 @@ The rules are not asked for:
 
 The create, update and delete grants apply to these as before.
 
+A new entity that is created together with an edge is judged with its template
+defaults, before anything is written. Values that a trigger sets later can make
+a rule refuse the edge after the entity was created. On CalDAV and in an `llm:`
+action rela then deletes the new entity again as the caller. Without a delete
+grant on the type the entity stays, without the edge, and the error says so.
+
 On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
-when a relation rule refuses it. A refused create writes no to-do. Putting an existing to-do in a collection keeps a changed
-title or status from the same request, because that is written first. Some
+when a relation rule refuses it. Putting an existing to-do in a collection keeps
+a changed title or status from the same request, because that is written first. Some
 clients, such as Thunderbird, move a to-do by adding it to the new collection
 and then removing it from the old one. The `403` on the first step tells the
 client that the move failed. To keep a role from taking to-dos out of a
@@ -2098,11 +2104,13 @@ values that are not known earlier. For the same reason the check of a
 Work that writes an edge its principal's rules refuse now fails:
 
 - A scheduled task, background trigger script or flow step stops with the rule in its
-  error. A flow step that is retried repeats the outputs that succeeded
-  before the refused one.
+  error. A flow step that is retried continues at the refused output.
 - A remote pull reports the row as failed and tries it again on each pull,
   with one `denied-write` record per try, until the rules allow it.
 - A channel output or promote is refused.
+- A relation field whose `when:` would depend on a face the caller cannot read
+  can no longer be written over MCP or by a script. Earlier the answer depended
+  on what that face stores.
 
 Before you upgrade, look in `acl.yaml` for `relations:` grants with
 `create: false`, `remove: false` or a `when:`, and check which of the

@@ -41,7 +41,11 @@ store is unchanged, an open type works. Both calls succeeded before the change.
 create, batch and row references.
 4. `TestCalDAV_RelationRules` goes through the router.
 5. `TestApplyProposal_RelationRules`.
-6. `TestRelationRules_CascadeDeleteUnaffected` and the default handle in 3.
+6. `TestRelationRules_CascadeDeleteUnaffected`,
+`TestRelationRules_ScopeClearUnaffected`,
+`TestRelationRules_TemplateReferenceUnaffected`, `TestConvert_GatesTheCallersValues`
+(with a gate that refuses every edge), `TestGated_DropsFieldGate` for triggers
+and `bypass_acl`, and the default handle in 3.
 7. `TestRelationRules_ManagerAgreesWithWeb` sends each case to the manager and
 to the API. Promotes: `TestPromote_RelationRuleRefuses`.
 

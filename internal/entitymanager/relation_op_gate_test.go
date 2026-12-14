@@ -287,7 +287,32 @@ func TestRelationRules_TemplateReferenceUnaffected(t *testing.T) {
 	require.Empty(t, gate.edgeCalls)
 }
 
-// failingSourceStore fails the read of one entity's faces once armed.
+// TestRelationRules_ScopeClearUnaffected pins a decided exception: the edge a
+// `within:` scope clears after the caller's change is not judged.
+func TestRelationRules_ScopeClearUnaffected(t *testing.T) {
+	t.Parallel()
+	meta, err := metamodel.Parse([]byte(scopedMetamodel))
+	require.NoError(t, err)
+	gate := &recordingGate{edgesDenied: map[string]bool{"remove:under_heading": true}}
+	f := &scopedFixture{st: memstore.New(), log: audit.NewMemory()}
+	f.mgr, err = entitymanager.New(entitymanager.Deps{
+		Store: f.st, Meta: meta, Templater: nopTemplater{}, Audit: f.log, ACL: acl.NopACL{},
+		Transitions: transitions.NoTransitions(), FieldGate: gate, AnchorGuard: entitymanager.NopAnchorGuard{},
+	})
+	require.NoError(t, err)
+	ctx := t.Context()
+	w := f.world(ctx, t)
+	require.NoError(t, f.link(ctx, w.todo, "under_heading", w.h1))
+
+	_, err = entitymanager.FieldGated(f.mgr).ReplaceRelations(ctx,
+		[]entitymanager.RelationCreate{{Key: skey(w.todo, "in_project", w.p2)}},
+		[]entity.RelationKey{skey(w.todo, "in_project", w.p1)})
+	require.NoError(t, err)
+	require.Empty(t, f.targets(ctx, t, w.todo, "under_heading"))
+	require.Len(t, gate.edgeCalls, 2, "only the caller's own two edges: %v", gate.edgeCalls)
+}
+
+// failingSourceStore fails every read of a stored edge once armed.
 type failingSourceStore struct {
 	store.Store
 	armed bool

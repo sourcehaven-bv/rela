@@ -296,12 +296,12 @@ func plannedFamily(b Batch, i int) entityFamily {
 
 // batchSource is the row of the batch entity end names, or nil for an
 // existing one.
-func batchSource(b Batch, end BatchEnd) *entity.Entity {
+func batchSource(ctx context.Context, m *Manager, b Batch, end BatchEnd) (*entity.Entity, error) {
 	if !end.local() {
-		return nil
+		return nil, nil //nolint:nilnil // an existing source is not being written
 	}
 	be := b.Entities[end.Index]
-	return rowToCreate(be.Entity, be.Options)
+	return rowToCreate(ctx, m, be.Entity, be.Options)
 }
 
 // prepareBatchRelation runs the checks of one relation before any batch
@@ -336,7 +336,10 @@ func prepareBatchRelation(
 	}
 	rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, source, srcErr, created)
 	if err == nil {
-		err = checkRelationCreate(ctx, m, key, batchSource(b, br.From))
+		var row *entity.Entity
+		if row, err = batchSource(ctx, m, b, br.From); err == nil {
+			err = checkRelationCreate(ctx, m, key, row)
+		}
 	}
 	var end string
 	if errors.Is(err, ErrEntityNotFound) {

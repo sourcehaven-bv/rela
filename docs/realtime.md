@@ -1719,7 +1719,7 @@ and create the relation. If not, the post is refused with 403
 `session_output_denied`, and nothing is stored. A poster who cannot move
 the session therefore cannot leave a failed write behind. What this check
 cannot see fails after the move instead: a property the poster may not
-write, a validation error, a unique conflict or an illegal state move.
+write, a relation that a `relations:` rule refuses, a validation error, a unique conflict or an illegal state move.
 This check covers a person's or agent's post. A timer's or trigger's move
 is checked when the file loads instead; see
 [Timers and triggers](#timers-and-triggers).

@@ -46,10 +46,11 @@ relations:
   blocks: {label: blocks, from: [ticket], to: [ticket]}
   relates: {label: relates, from: [ticket], to: [ticket]}
   covers: {label: covers, from: [policy], to: [ticket]}
+  cites: {label: cites, from: [policy], to: [ticket], properties: {note: {type: string}}}
 `
 
 // Nobody may add or remove blocks. covers may be added only from a policy
-// titled "open". alice reads the draft face of a policy, bob every face.
+// titled "open", and the note on cites written only from one. alice reads the draft face of a policy, bob every face.
 const relationRulesPolicy = `roles:
   drafter:
     read: [ticket, "policy@draft"]
@@ -63,6 +64,9 @@ const relationRulesPolicy = `roles:
           remove: false
       policy:
         - relation: covers
+          when: "entity.title == 'open'"
+        - relation: cites
+          fields: [{field: note}]
           when: "entity.title == 'open'"
   reader:
     read: [ticket, policy]
@@ -253,6 +257,85 @@ func TestRelationRules_NewFaceJudgesStoredFaces(t *testing.T) {
 		}
 		if err != nil && !strings.Contains(err.Error(), "relation-affordance:not-creatable:covers") {
 			t.Errorf("refused for another reason: %v", err)
+		}
+	}
+}
+
+// TestRelationRules_TemplateDefaultsAreJudged pins that the rules judge a new
+// source with the values its template fills in, before anything is written.
+func TestRelationRules_TemplateDefaultsAreJudged(t *testing.T) {
+	svc, _ := relationRulesServices(t)
+	dir := filepath.Join(svc.Paths().Root, "templates", "entities")
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "policy.md"), []byte("---\ntitle: shut\n---\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	seedRow(t, svc, "ticket", "T-1", "", "target")
+	gated := entitymanager.FieldGated(svc.EntityManager())
+	ctx := boundCtxFrom(context.Background(), t, svc, "bob")
+	opts := entity.CreateOptions{ID: "P-1", Face: "draft"}
+	linked := func(e *entity.Entity) entitymanager.LinkedCreate {
+		return entitymanager.LinkedCreate{Entity: e, Options: opts, RelateType: "covers", RelateTo: "T-1"}
+	}
+	for name, create := range map[string]func(*entity.Entity) error{
+		"check": func(e *entity.Entity) error { return entitymanager.CheckLinkedRelation(ctx, gated, linked(e)) },
+		"linked": func(e *entity.Entity) error {
+			_, err := entitymanager.CreateLinked(ctx, gated, linked(e))
+			return err
+		},
+		"batch": func(e *entity.Entity) error {
+			_, err := entitymanager.CreateBatch(ctx, gated, entitymanager.Batch{
+				Entities: []entitymanager.BatchEntity{{Entity: e, Options: opts}},
+				Relations: []entitymanager.BatchRelation{{
+					From: entitymanager.BatchEnd{Index: 0}, Type: "covers", To: entitymanager.BatchEnd{ID: "T-1"},
+				}},
+			})
+			return err
+		},
+	} {
+		err := create(entity.New("", "policy"))
+		if err == nil || !strings.Contains(err.Error(), "relation-affordance:not-creatable:covers") {
+			t.Errorf("%s: err = %v, want the rule's refusal", name, err)
+		}
+		if n, cErr := svc.Store().CountEntities(ctx, store.EntityQuery{
+			Type: "policy", Faces: store.AllFaces(),
+		}); cErr != nil || n != 0 {
+			t.Errorf("%s: %d policies stored (%v), want none", name, n, cErr)
+		}
+	}
+	open := entity.New("", "policy")
+	open.SetString("title", "open")
+	if _, err := entitymanager.CreateLinked(ctx, gated, linked(open)); err != nil {
+		t.Errorf("a title the rule allows: %v", err)
+	}
+}
+
+// TestRelationRules_FieldOfHiddenFace pins RR-0AGKV9N: a write of a relation
+// field gives a caller who cannot read a face the same refusal whatever that
+// face stores.
+func TestRelationRules_FieldOfHiddenFace(t *testing.T) {
+	svc, _ := relationRulesServices(t)
+	seedRow(t, svc, "ticket", "T-1", "", "target")
+	gated := entitymanager.FieldGated(svc.EntityManager())
+	for _, hidden := range []string{"open", "shut"} {
+		id := "P-" + hidden
+		seedRow(t, svc, "policy", id, "draft", "open")
+		seedRow(t, svc, "policy", id, "published", hidden)
+		key := entity.RelationKey{From: id, Type: "cites", To: "T-1"}
+		if _, err := svc.Store().CreateRelation(context.Background(), key, nil); err != nil {
+			t.Fatal(err)
+		}
+		for user, allowed := range map[string]bool{"alice": false, "bob": hidden == "open"} {
+			_, err := gated.UpdateRelation(boundCtxFrom(context.Background(), t, svc, user), key,
+				entity.RelationOptions{Properties: map[string]any{"note": user}})
+			if allowed != (err == nil) {
+				t.Errorf("%s, published %q: err = %v, want allowed = %v", user, hidden, err, allowed)
+			}
+			if err != nil && !strings.Contains(err.Error(), "relation-affordance:meta-read-only:cites.note") {
+				t.Errorf("%s, published %q: refused for another reason: %v", user, hidden, err)
+			}
 		}
 	}
 }

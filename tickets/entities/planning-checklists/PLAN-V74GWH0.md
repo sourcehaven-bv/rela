@@ -38,7 +38,7 @@ outside the gate), and the `fields:` gate in `rela test` actors.
 4. CalDAV join, move and unlink are refused; editing a to-do that is already
    in the collection still works.
 5. `llm:` with `apply: auto`: an incoming edge from the new entity is refused
-   and the new entity is removed.
+   and the new entity is not written.
 6. Trigger and cascade output, entity delete with cascade, scope clears,
    conversions, the CLI handle and `bypass_acl` write as before.
 7. A source with a face the caller cannot read is judged as the web app judges
@@ -94,8 +94,10 @@ outside the gate), and the `fields:` gate in `rela test` actors.
    one, before the entity write. `syncRowRefs` writes the edges with only the
    field gate dropped. References from templates and create hooks are operator
    output. References an automation sets on update are judged, as on the web.
-6. CalDAV and `llm:` creates ask `CheckLinkedRelation` first, so a refused edge
-   writes nothing. They then create the entity and the edge in two writes,
+6. CalDAV and `llm:` creates ask `CheckLinkedRelation` first, which judges the
+   new row with its template defaults, so a refused edge writes nothing. A
+   trigger on the new entity can still change the answer; the entity is then
+   deleted as the caller, and stays when the caller may not delete it. They then create the entity and the edge in two writes,
    because only `CreateRelation` runs relation triggers and write-enforced
    relation rules. Other CalDAV membership writes and `llm:` relations use the
    gated handle. CalDAV property gating does not change here.

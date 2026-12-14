@@ -362,7 +362,11 @@ func prepareLinkedRelation(
 		if err != nil {
 			return key, nil, err
 		}
-		return key, rel, checkRelationCreate(ctx, m, key, rowToCreate(e, opts))
+		row, err := rowToCreate(ctx, m, e, opts)
+		if err != nil {
+			return key, nil, err
+		}
+		return key, rel, checkRelationCreate(ctx, m, key, row)
 	case lc.RelateFrom != "" && lc.RelateTo == "":
 		key := entity.RelationKey{
 			From: lc.RelateFrom, FromFace: relationTail(m, lc.RelateType, lc.RelateFromFace),
@@ -394,10 +398,24 @@ func CheckLinkedRelation(ctx context.Context, m *Manager, lc LinkedCreate) error
 	return err
 }
 
-// rowToCreate is the row a create of e with opts asks for, before template
-// defaults and automations.
-func rowToCreate(e *entity.Entity, opts entity.CreateOptions) *entity.Entity {
-	return &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties}
+// rowToCreate is the row a create of e with opts stores, with its template
+// defaults and before any hook or automation. The relation rules judge it as
+// the source of an edge, so a default cannot get past them. A handle that is
+// not field-gated judges nothing and gets nil.
+func rowToCreate(
+	ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions,
+) (*entity.Entity, error) {
+	if !fieldGated(m) {
+		return nil, nil //nolint:nilnil // no rule is asked, so no row is needed
+	}
+	def, ok := m.deps.Meta.GetEntityDef(e.Type)
+	if !ok {
+		return nil, fmt.Errorf("unknown entity type: %s", e.Type)
+	}
+	row := entity.New(opts.ID, e.Type)
+	return row, proposeCreate(ctx, m.deps, def, row, createCoreOpts{
+		Face: opts.Face, TemplateVariant: opts.Variant, Properties: e.Properties, Content: e.Content,
+	})
 }
 
 // checkLinkedRelation checks the cardinality bound and the ownership rules

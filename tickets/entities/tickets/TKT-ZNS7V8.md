@@ -4,9 +4,10 @@ type: ticket
 title: Gate relation create and remove rules on every write path
 kind: enhancement
 priority: medium
-effort: s
+effort: m
 started: "2026-12-14"
-status: review
+completed: "2026-12-14"
+status: done
 ---
 
 ## Description
