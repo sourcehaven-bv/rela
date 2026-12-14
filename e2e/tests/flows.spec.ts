@@ -22,7 +22,7 @@ const test = base.extend({
 });
 
 test.describe("flows", () => {
-  test.use({ serverEnv: { RELA_DATAENTRY_USER: FLOW_USERS.hr } });
+  test.use({ serverEnv: { RELA_DEV_USER: FLOW_USERS.hr } });
 
   test("a run started on a person waits for HR, takes the step and finishes", async ({
     appPage,
@@ -50,7 +50,7 @@ test.describe("flows", () => {
 // A person who may start the flow and do its step, but not manage it: a
 // customer completing their own signup.
 test.describe("flows for someone who only does the step", () => {
-  test.use({ serverEnv: { RELA_DATAENTRY_USER: FLOW_USERS.applicant } });
+  test.use({ serverEnv: { RELA_DEV_USER: FLOW_USERS.applicant } });
 
   test("sees a plain step form and none of the flow's workings", async ({ appPage }) => {
     const flows = new FlowsPage(appPage);

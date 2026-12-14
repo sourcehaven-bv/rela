@@ -1067,7 +1067,7 @@ describe('ChannelsPanel', () => {
       expect(strip.find('.rl-busy').exists()).toBe(false)
     })
 
-    // TKT-56TPOTE: data-entry.yaml channels.<type>.session.display turns
+    // TKT-56TPOTE: app.yaml channels.<type>.session.display turns
     // into the stepper's compact prop, and the head's previous state reaches
     // it; without the key the stepper keeps its default.
     it('passes a compact session display and the previous state to the stepper', async () => {

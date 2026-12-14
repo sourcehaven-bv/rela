@@ -15,7 +15,7 @@ func openTestProject(t *testing.T) *relaapp.LocalProject {
 	t.Helper()
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, root, "app.yaml", testDataEntry)
 	if err := relaapp.PrepareProcess(); err != nil {
 		t.Fatal(err)
 	}

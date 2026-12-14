@@ -3,7 +3,7 @@
  * One channels block on an entity page (TKT-91BK6F D7).
  *
  * A page has the block at the end, after the comments, and a block before
- * the first view section that does not show the entry when data-entry.yaml
+ * the first view section that does not show the entry when app.yaml
  * places a channel type there (`channels.<type>.placement:
  * above_relations`, TKT-VXBE16H). `placement` says which block this is; it
  * shows the channel types placed there.

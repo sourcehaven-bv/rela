@@ -97,7 +97,7 @@ usePageTitle(docTitle)
 const backTarget = useBackTarget()
 
 // Edit button config (opt-in per document via the `edit:` block in
-// data-entry.yaml). Absent = no button. Server-side validation guarantees
+// app.yaml). Absent = no button. Server-side validation guarantees
 // `form` references a real form and `label` is non-empty when the block
 // is present.
 //

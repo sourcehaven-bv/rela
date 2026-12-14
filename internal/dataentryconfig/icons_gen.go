@@ -4,7 +4,7 @@
 package dataentryconfig
 
 // ValidIconNames is the allowlist of icon names an author may reference from
-// data-entry.yaml.
+// app.yaml.
 //
 // Derived from the canonical table so it cannot drift from what the SPA can
 // actually render: a name the config accepts but the SPA lacks would validate

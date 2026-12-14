@@ -23,7 +23,7 @@ import (
 )
 
 // validateConfigEditing refuses --config-editing where it would be unsafe or
-// cannot work. envUser is $RELA_DATAENTRY_USER, passed in like
+// cannot work. envUser is $RELA_DEV_USER, passed in like
 // validateIdentityFlags does.
 func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identityMode, envUser string) error {
 	switch {
@@ -38,7 +38,7 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 		return errors.New("needs an identity source (-jwt-*, -principal-header or $" +
 			httpapi.EnvDataEntryUserVar + ")")
 	case mode != identityJWT && f.principalHeader == "" && !isLoopbackHost(f.bind):
-		// $RELA_DATAENTRY_USER verifies nobody: every caller acts as that
+		// $RELA_DEV_USER verifies nobody: every caller acts as that
 		// user. Beyond loopback that hands config:edit to the network.
 		return errors.New("$" + httpapi.EnvDataEntryUserVar +
 			" is not a verified identity; beyond loopback use -jwt-* or -principal-header")
@@ -74,7 +74,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 		return nil, err
 	}
 	slog.Warn("configuration editing is on: principals holding config:edit can change " +
-		"schema.yaml, data-entry.yaml and the flows.yaml triggers, and run data migrations from the browser")
+		"schema.yaml, app.yaml and the flows.yaml triggers, and run data migrations from the browser")
 	return cs.Handler(httpapi.ConfigurePath), nil
 }
 
@@ -89,7 +89,7 @@ func (h configureHost) Record(rec audit.Record) { h.current().svc.Audit().Record
 
 // Validate checks a schema, data-entry and flows.yaml draft the way `rela
 // validate` does: the loaded acl.yaml and realtime.yaml and the draft's
-// flows.yaml triggers and flows against the new schema, and data-entry.yaml's `channels:` section, kanban `busy:` card
+// flows.yaml triggers and flows against the new schema, and app.yaml's `channels:` section, kanban `busy:` card
 // fields and list `busy:` columns against realtime.yaml. Building the candidate
 // server in Prepare is the complete check; this one runs on every preview.
 func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Metamodel, error) {
@@ -108,14 +108,14 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		switch {
 		case errors.As(deErr, &cve):
 			for _, e := range cve.Errors {
-				problems = append(problems, "data-entry.yaml: "+e)
+				problems = append(problems, "app.yaml: "+e)
 			}
 		case errors.As(deErr, &migErr):
 			for _, d := range migErr.Descriptions() {
-				problems = append(problems, "data-entry.yaml: deprecated syntax: "+d)
+				problems = append(problems, "app.yaml: deprecated syntax: "+d)
 			}
 		default:
-			problems = append(problems, "data-entry.yaml: "+deErr.Error())
+			problems = append(problems, "app.yaml: "+deErr.Error())
 		}
 	}
 	svc := h.current().svc
@@ -136,7 +136,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		problems = append(problems, hErr.Error())
 	}
 	// Flows name types, properties, roles, permissions and step forms. The
-	// editor cannot change flows, but a schema or data-entry.yaml change can
+	// editor cannot change flows, but a schema or app.yaml change can
 	// break them. The error text starts with the file name.
 	if fErr := appbuild.CheckFlowsData(flows, dataEntry, meta, policy); fErr != nil {
 		problems = append(problems, fErr.Error())
@@ -151,7 +151,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		// name realtime.yaml's types and properties.
 		errs, _ := projectsetup.CheckChannels(dataEntry, appbuild.RealtimeChannelSchema(rt))
 		for _, e := range errs {
-			problems = append(problems, "data-entry.yaml: "+e)
+			problems = append(problems, "app.yaml: "+e)
 		}
 	}
 	if len(problems) > 0 {

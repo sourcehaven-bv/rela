@@ -39,7 +39,7 @@ calendars:
       - entity_type: keeper
         date: due
 `
-	dataEntryPath := filepath.Join(tmpDir, "data-entry.yaml")
+	dataEntryPath := filepath.Join(tmpDir, "app.yaml")
 	if err := os.WriteFile(dataEntryPath, []byte(dataEntry), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -66,7 +66,7 @@ calendars:
 			Name:  "to-remove",
 			Count: 0,
 			References: []Reference{{
-				File:    "data-entry.yaml",
+				File:    "app.yaml",
 				Section: "calendars.doomed-calendar",
 				Kind:    "calendar",
 			}},

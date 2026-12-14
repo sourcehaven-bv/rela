@@ -184,7 +184,7 @@ const (
 
 	// OpConfigEdit records one save from the in-app Configure space
 	// (TKT-F5NGMG), or one it refused: a rewrite of schema.yaml and/or
-	// data-entry.yaml by a principal holding config:edit. Summary carries
+	// app.yaml by a principal holding config:edit. Summary carries
 	// the sha256 of each file before and after, the changed key paths and
 	// the migration file name, never file content. Isolate with
 	// `op == "config-edit"`.

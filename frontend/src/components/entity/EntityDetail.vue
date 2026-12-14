@@ -499,7 +499,7 @@ const entryContentSection = computed(() => {
 })
 
 // Section ids offered as comment anchor targets (TKT-FIO205). `sectionId` is
-// the operator-authored name from data-entry.yaml, which is why it is anchorable
+// the operator-authored name from app.yaml, which is why it is anchorable
 // at all: it is a NAME, not an offset, so it survives edits to the entity body.
 const commentSectionIds = computed(
   () => viewData.value?.sections?.map((s) => s.sectionId).filter(Boolean) ?? []

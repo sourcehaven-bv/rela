@@ -2,7 +2,7 @@ import type { DotColor } from 'rela-components/types'
 import type { ColorName } from '@/types/config'
 
 /**
- * The bare-hue style classes (`styles:` in data-entry.yaml, served as
+ * The bare-hue style classes (`styles:` in app.yaml, served as
  * `badge-<colour>`). Badge.vue reads `badgeClass`; a board column or list
  * section reads `status`, so a column and a badge for the same value show the
  * same colour. Orange and yellow are distinct: orange keeps the library's
@@ -137,7 +137,7 @@ function dotColorVar(status: DotColor | undefined): string | undefined {
 }
 
 /**
- * The one list of colour names data-entry.yaml accepts, and the dot colour
+ * The one list of colour names app.yaml accepts, and the dot colour
  * each paints. A list group, a calendar, gantt or sankey source and a bare
  * `styles:` colour all take these names. `gray` and `slate` are aliases of
  * grey, `amber` of orange and `violet` of purple. The server holds the same

@@ -15,7 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
-// databaseProject is a project whose schema.yaml and data-entry.yaml live
+// databaseProject is a project whose schema.yaml and app.yaml live
 // only in the database's project_files table.
 func databaseProject(t *testing.T) string {
 	t.Helper()
@@ -24,7 +24,7 @@ func databaseProject(t *testing.T) string {
 	require.NoError(t, err)
 	paths := svc.Paths()
 	require.NoError(t, svc.Close())
-	for name, body := range map[string]string{"schema.yaml": cfgSchema, "data-entry.yaml": cfgDataEntry} {
+	for name, body := range map[string]string{"schema.yaml": cfgSchema, "app.yaml": cfgDataEntry} {
 		require.NoError(t, appbuild.PutProjectConfigFile(context.Background(), paths, name, []byte(body)))
 		require.NoError(t, os.Remove(filepath.Join(dir, name)))
 	}

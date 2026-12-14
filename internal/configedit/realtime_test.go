@@ -9,7 +9,7 @@ import (
 )
 
 // TestSave_RefusesRealtime pins that a Configure save cannot write
-// realtime.yaml. A draft carries only schema.yaml and data-entry.yaml, and
+// realtime.yaml. A draft carries only schema.yaml and app.yaml, and
 // the handler refuses a draft with any other file, so a save that tries to
 // change realtime.yaml is a bad request and writes nothing: its roles and
 // triggers decide who reads and posts into channels, which is not a browser

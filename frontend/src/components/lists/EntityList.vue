@@ -649,7 +649,7 @@ function listExportUrlFor(transform: string): string {
   return listExportUrl(cfg.entity, props.listId, transform, params)
 }
 
-// Admin-authored info regions (markdown from data-entry.yaml, sanitized by
+// Admin-authored info regions (markdown from app.yaml, sanitized by
 // renderMarkdown). `header` is canonical; `description` (previously unused) is a
 // fallback for the top slot, used only when `header` is unset. No refResolver
 // here — the /_config endpoint carries no mentions map, so bare-ID code spans

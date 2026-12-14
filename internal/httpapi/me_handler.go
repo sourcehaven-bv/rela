@@ -114,7 +114,7 @@ func buildMe(ctx context.Context, p principal.Principal, d meDeps) v1.MeResponse
 // mePerson returns the entity the principal resolves to, read through the
 // gated reader, or nil when there is none or it is hidden. A principal user
 // id is an entity id when acl.yaml's principal_property matched one, or when
-// the identity itself names an entity (RELA_DATAENTRY_USER=PERS-...).
+// the identity itself names an entity (RELA_DEV_USER=PERS-...).
 //
 // When acl.yaml declares a user_entity_type, only an entity of that type is a
 // person: a subject that happens to equal some other entity's id is not.

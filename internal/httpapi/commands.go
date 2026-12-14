@@ -767,7 +767,7 @@ func (h *commandHandler) runCommand(ctx context.Context, run commandRun, emit fu
 		return false
 	}
 	// #nosec G702 -- cmd.Script is operator-authored: it comes from the
-	// `commands:` map in the project's data-entry.yaml (dataentryconfig),
+	// `commands:` map in the project's app.yaml (dataentryconfig),
 	// selected by name via commandID. The request may only choose a
 	// registered command key; it never supplies a command, flag, or path.
 	// Request-derived values reach the script only as stdin JSON and

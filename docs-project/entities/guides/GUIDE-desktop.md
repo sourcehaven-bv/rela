@@ -40,7 +40,7 @@ served by `rela-deck`.
 
 A `.rela` document is a single file, for example `Budget.rela`. It holds:
 
-- the schema and every config file (`data-entry.yaml`, `desktop.yaml`,
+- the schema and every config file (`app.yaml`, `desktop.yaml`,
   `scripts/`, `templates/` and the rest);
 - all entities, relations and attachments;
 - comments, version history and app settings.
@@ -59,7 +59,7 @@ Rela copies the template's config into the document. If the template folder has
 an `entities/` folder, its data is copied too. The document does not depend on
 the template afterwards; you can move or delete the template.
 
-If the template has no `data-entry.yaml`, Rela offers to generate one the first
+If the template has no `app.yaml`, Rela offers to generate one the first
 time the document opens. The generated file is stored inside the document.
 
 To turn an existing document back into a folder, or to change its config, use
@@ -261,7 +261,7 @@ several projects open, the badge shows the total.
 ### Conditions
 
 Conditions use the same expression language as list `condition:` in
-`data-entry.yaml`, including `today()` for dates. Two things are not available:
+`app.yaml`, including `today()` for dates. Two things are not available:
 
 - `current_user`: the desktop app has no person record for its user.
 - `related(...)`: conditions see the entity's own properties only.

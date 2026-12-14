@@ -28,7 +28,7 @@ type JobTarget string
 const (
 	// JobScript runs a Lua script under scripts/.
 	JobScript JobTarget = "script"
-	// JobAction runs an action data-entry.yaml declares.
+	// JobAction runs an action app.yaml declares.
 	JobAction JobTarget = "action"
 	// JobWebhook posts the run's ids to a URL (`kind: webhook`).
 	JobWebhook JobTarget = "webhook"
@@ -42,7 +42,7 @@ type Job struct {
 	// Capabilities are what the script may reach, for [JobScript]. An
 	// action declares its own.
 	Capabilities metamodel.Capabilities
-	// Action is the data-entry.yaml action id, for [JobAction].
+	// Action is the app.yaml action id, for [JobAction].
 	Action string
 	// URL is where a webhook posts, for [JobWebhook].
 	URL string
@@ -124,7 +124,7 @@ type rawBackoff struct {
 	Max     string   `yaml:"max"`
 }
 
-// actionIDPattern is the grammar of a data-entry.yaml action id.
+// actionIDPattern is the grammar of an app.yaml action id.
 var actionIDPattern = regexp.MustCompile(`^[a-z0-9_-]{1,64}$`)
 
 // jobLoader compiles job steps for a [loader].

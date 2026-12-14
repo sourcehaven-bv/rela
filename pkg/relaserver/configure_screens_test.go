@@ -117,9 +117,9 @@ func screensServer(t *testing.T) (srv *server, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	for name, body := range map[string]string{
-		"schema.yaml":     screensSchema,
-		"data-entry.yaml": screensDataEntry,
-		"acl.yaml":        screensACL,
+		"schema.yaml": screensSchema,
+		"app.yaml":    screensDataEntry,
+		"acl.yaml":    screensACL,
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
 	}
@@ -214,12 +214,12 @@ func replaceOnce(t *testing.T, s, old, replacement string) string {
 // TestConfigure_AddBoardColumn pins the save behind a board's "Add column"
 // (TKT-1X5G3BP, e2e kanban-add-column "adds a column and keeps it in the
 // schema and the board"): one save adds the value to the inline enum in
-// schema.yaml and the column to the board in data-entry.yaml, touches no
+// schema.yaml and the column to the board in app.yaml, touches no
 // other line, and the new generation serves the third column.
 func TestConfigure_AddBoardColumn(t *testing.T) {
 	srv, dir := screensServer(t)
 	schemaBefore := readProjectFile(t, dir, "schema.yaml")
-	dataEntryBefore := readProjectFile(t, dir, "data-entry.yaml")
+	dataEntryBefore := readProjectFile(t, dir, "app.yaml")
 
 	snap := readConfigSnapshot(t, srv)
 	status := mapAt(t, snap.schema, "entities", "feature", "properties", "status")
@@ -241,7 +241,7 @@ func TestConfigure_AddBoardColumn(t *testing.T) {
 		"        label: Approved\n    card:\n      title: title\n    add_column: true\n",
 		"        label: Approved\n      - value: in_review\n        label: In review\n"+
 			"    card:\n      title: title\n    add_column: true\n")
-	require.Equal(t, wantDataEntry, readProjectFile(t, dir, "data-entry.yaml"))
+	require.Equal(t, wantDataEntry, readProjectFile(t, dir, "app.yaml"))
 
 	next := srv.cur.Load()
 	require.Contains(t, next.svc.Meta().Entities["feature"].Properties["status"].Values, "in_review")
@@ -251,7 +251,7 @@ func TestConfigure_AddBoardColumn(t *testing.T) {
 }
 
 // TestConfigure_ScreenEditsKeepTheRest pins three Configure saves of
-// data-entry.yaml (e2e configure "a board column header is saved to the
+// app.yaml (e2e configure "a board column header is saved to the
 // screens", "a list keeps several sort keys and its filters", "a sidebar
 // group lists the records of a query scope"): the saved keys land where the
 // screen put them, and every other byte of the file stays as it was.
@@ -311,11 +311,11 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, dir := screensServer(t)
-			before := readProjectFile(t, dir, "data-entry.yaml")
+			before := readProjectFile(t, dir, "app.yaml")
 			snap := readConfigSnapshot(t, srv)
 			tc.edit(t, snap.dataEntry)
 			saveConfig(t, srv, snap.version, nil, snap.dataEntry)
-			after := readProjectFile(t, dir, "data-entry.yaml")
+			after := readProjectFile(t, dir, "app.yaml")
 
 			if tc.want != nil {
 				require.Equal(t, tc.want(t, before), after)

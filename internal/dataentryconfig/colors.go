@@ -60,7 +60,7 @@ var kitRamps = map[string][]string{
 	},
 }
 
-// ColorNames is the one list of color names data-entry.yaml accepts, mapped
+// ColorNames is the one list of color names app.yaml accepts, mapped
 // to the hue each paints. Every surface that takes a color reads it: `styles:`
 // and the dashboard matrix through ParseColor, list `group_by` sections,
 // calendar, gantt and sankey sources through ParseNamedColor. A name valid in

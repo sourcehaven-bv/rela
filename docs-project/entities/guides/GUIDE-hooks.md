@@ -24,9 +24,9 @@ The recipes after it are complete and can be copied into a project.
 | A value must be cleaned up before the save, or the save refused with a message | A before-save hook | `flows.yaml` `hooks:`, see [Before-save hooks](flows.md#before-save-hooks) |
 | A write must be refused | A validation rule with `enforce: write` | `schema.yaml`, see [Enforcing a rule on write](schema.md#enforcing-a-rule-on-write-enforce-write) |
 | A value must follow from other values | A `computed:` property | `schema.yaml`, see [Computed properties](schema.md#computed-properties) |
-| A user clicks a button | An action, on a detail page or a list toolbar | `data-entry.yaml` and `actions/`, see [Actions](data-entry.md#actions) |
+| A user clicks a button | An action, on a detail page or a list toolbar | `app.yaml` and `actions/`, see [Actions](data-entry.md#actions) |
 | A time of day or an interval comes round | A scheduled task | `schedules.yaml`, see [Scheduled tasks](scheduled-tasks.md) |
-| An outside system calls rela | A webhook route, or a request-scoped action | `data-entry.yaml`, see [Webhooks](webhooks.md) and [Request-scoped actions](data-entry.md#request-scoped-actions) |
+| An outside system calls rela | A webhook route, or a request-scoped action | `app.yaml`, see [Webhooks](webhooks.md) and [Request-scoped actions](data-entry.md#request-scoped-actions) |
 | A change must reach an outside system | A trigger with a background script and the `http` capability | `flows.yaml`, see [Background scripts](flows.md#background-scripts) |
 | A change must reach a person by mail | A script with the `mail` capability | `.rela/mail.yaml`, see [Outbound mail](mail.md) |
 
@@ -94,7 +94,7 @@ relations:
 ```
 
 Run `rela validate` after each change. It checks `schema.yaml`, `flows.yaml`,
-`data-entry.yaml` and `schedules.yaml`, and names the rule that is wrong.
+`app.yaml` and `schedules.yaml`, and names the rule that is wrong.
 
 ### Send a mail when the status changes
 
@@ -277,7 +277,7 @@ With an `acl.yaml`, give the scheduler's identity a role first. See
 Show a Reopen button on a ticket that is done or archived.
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 actions:
   reopen-ticket:
     label: "Reopen"

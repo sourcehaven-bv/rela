@@ -14,7 +14,7 @@ import (
 )
 
 // Derived indexes (TKT-B51CYD) are expression indexes synthesized from the
-// validated static queries in data-entry.yaml, as pgstore derives them: a
+// validated static queries in app.yaml, as pgstore derives them: a
 // query index serves a static query's scalar equality filters, a list index
 // serves a list page's equality filters plus its sort. Their names carry an
 // owned prefix, and only objects under that prefix are ever dropped.

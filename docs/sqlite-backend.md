@@ -48,7 +48,7 @@ SQLite stores the data. By default the project's schema and configuration are
 read from the filesystem exactly as in every other build:
 
 - `schema.yaml` — the entity/relation schema.
-- `templates/`, `scripts/`, `acl.yaml`, `data-entry.yaml` and the rest —
+- `templates/`, `scripts/`, `acl.yaml`, `app.yaml` and the rest —
   operator-authored configuration.
 - `.rela/` — the per-machine cache, the audit log, and the database itself.
 
@@ -71,7 +71,7 @@ the file you just wrote, and falls back to the stored copy only for files that
 are not on disk.
 
 Only config files are stored: the schema and its includes, the root config
-files (`data-entry.yaml`, `acl.yaml`, `schedules.yaml`, ...) and the files
+files (`app.yaml`, `acl.yaml`, `schedules.yaml`, ...) and the files
 under `scripts/`, `actions/`, `validations/`, `migrations/`, `templates/`,
 `custom/` and `apps/`, and the `.lua` modules under `lib/`. Hidden files are never stored, so `.rela/secrets.yaml`
 stays on the machine. `rela db load` refuses a symlink anywhere in that set,
@@ -182,9 +182,9 @@ entity present and every remark on them left behind.
 
 ## Derived indexes
 
-Startup converges the derived indexes on what `data-entry.yaml` declares:
+Startup converges the derived indexes on what `app.yaml` declares:
 missing ones are created, undeclared ones are dropped. A missing
-`data-entry.yaml` is valid. An invalid or unreadable one skips the reconcile
+`app.yaml` is valid. An invalid or unreadable one skips the reconcile
 and keeps the existing indexes, because dropping them on a half-read file would
 be worse than leaving them stale.
 
@@ -278,7 +278,7 @@ What is copied:
 - Every entity and every face, relation, attachment and comment thread.
 - The runtime state under `.rela/` (user defaults, logo and theme, CalDAV
   aliases, scheduler run times) and the applied-migration record.
-- The project files (`schema.yaml`, `data-entry.yaml`, `templates/`,
+- The project files (`schema.yaml`, `app.yaml`, `templates/`,
   `scripts/` and so on), `.rela/config.yaml`, `mail.yaml`, `ai.yaml`,
   `secrets.yaml` and the audit log.
 

@@ -15,7 +15,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-/** Principals the ACL assigns a role to. `RELA_DATAENTRY_USER` selects one. */
+/** Principals the ACL assigns a role to. `RELA_DEV_USER` selects one. */
 export const FACED_USERS = {
   /** Reads every face and both worlds; writes `policy@draft`; may publish. */
   editor: "editor@example.com",
@@ -293,7 +293,7 @@ const FACED_FILES: Record<string, string> = {
 /** Write the faced project into `dir`, which must exist and be empty. */
 export function writeFacedProject(dir: string): void {
   fs.writeFileSync(path.join(dir, "schema.yaml"), FACED_SCHEMA_YAML);
-  fs.writeFileSync(path.join(dir, "data-entry.yaml"), FACED_DATA_ENTRY_YAML);
+  fs.writeFileSync(path.join(dir, "app.yaml"), FACED_DATA_ENTRY_YAML);
   fs.writeFileSync(path.join(dir, "acl.yaml"), FACED_ACL_YAML);
   fs.mkdirSync(path.join(dir, "actions"), { recursive: true });
   fs.writeFileSync(path.join(dir, "actions", "retire.lua"), FACED_RETIRE_LUA);

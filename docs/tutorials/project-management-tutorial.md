@@ -1220,7 +1220,7 @@ rela graph --file dependencies.png -f png
 
 The command line is one way in. The same project also runs as a web app with
 lists, boards and forms. Download the tutorial's
-[data-entry.yaml](https://github.com/Sourcehaven-BV/rela/blob/develop/tutorials/project-management/project/data-entry.yaml)
+[app.yaml](https://github.com/Sourcehaven-BV/rela/blob/develop/tutorials/project-management/project/app.yaml)
 into your project folder; it configures them. Start the server in the project folder
 and open <http://localhost:8080>:
 

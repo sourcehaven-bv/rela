@@ -65,7 +65,7 @@ func TestCopyProjectSchema(t *testing.T) {
 	t.Parallel()
 	src := t.TempDir()
 	mustWrite(t, filepath.Join(src, "metamodel.yaml"), "version: '1.0'\n")
-	mustWrite(t, filepath.Join(src, "data-entry.yaml"), "name: X\n")
+	mustWrite(t, filepath.Join(src, "app.yaml"), "name: X\n")
 	mustWrite(t, filepath.Join(src, "entities", "ticket", "T-1.md"), "seed\n")
 
 	dst := filepath.Join(t.TempDir(), "proj")
@@ -76,8 +76,8 @@ func TestCopyProjectSchema(t *testing.T) {
 	if _, err := os.Stat(filepath.Join(dst, "metamodel.yaml")); err != nil {
 		t.Error("metamodel.yaml should be copied")
 	}
-	if _, err := os.Stat(filepath.Join(dst, "data-entry.yaml")); err != nil {
-		t.Error("data-entry.yaml should be copied")
+	if _, err := os.Stat(filepath.Join(dst, "app.yaml")); err != nil {
+		t.Error("app.yaml should be copied")
 	}
 	// Entities NOT copied (seeded separately).
 	if _, err := os.Stat(filepath.Join(dst, "entities")); !os.IsNotExist(err) {
