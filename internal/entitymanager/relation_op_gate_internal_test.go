@@ -32,8 +32,8 @@ func TestTailSource_HiddenRow(t *testing.T) {
 	}{{acl.NopACL{}, false}, {hideAllACL{}, true}} {
 		m := &Manager{deps: Deps{Store: st, ACL: tc.gate}, fieldGate: true}
 		got, err := tailSource(context.Background(), m, row.Ref(), nil)
-		if err != nil || len(got) != 1 || got[0].hiddenFace != tc.hidden {
-			t.Errorf("%T: sources = %+v, err = %v, want hiddenFace = %v", tc.gate, got, err, tc.hidden)
+		if err != nil || len(got) != 1 || got[0].HiddenFace != tc.hidden {
+			t.Errorf("%T: sources = %+v, err = %v, want HiddenFace = %v", tc.gate, got, err, tc.hidden)
 		}
 	}
 }

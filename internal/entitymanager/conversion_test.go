@@ -1072,12 +1072,12 @@ func TestConvert_RewritesMentionsAndAuditsThem(t *testing.T) {
 }
 
 func (denyFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, bool, string, map[string]any, []string,
+	context.Context, acl.EdgeSource, string, map[string]any, []string,
 ) error {
 	return nil
 }
 
-func (g denyFieldGate) CheckRelationOp(context.Context, *entity.Entity, bool, string, bool) error {
+func (g denyFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
 	if g.edges {
 		return errFieldDenied
 	}

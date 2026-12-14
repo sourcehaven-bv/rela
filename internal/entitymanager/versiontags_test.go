@@ -672,11 +672,11 @@ func TestVersionTags_HiddenRowReadsAsMissing(t *testing.T) {
 }
 
 func (denyAllFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, bool, string, map[string]any, []string,
+	context.Context, acl.EdgeSource, string, map[string]any, []string,
 ) error {
 	return nil
 }
 
-func (denyAllFieldGate) CheckRelationOp(context.Context, *entity.Entity, bool, string, bool) error {
+func (denyAllFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
 	return nil
 }

@@ -486,10 +486,9 @@ type Deps struct {
 //
 // CheckRelationMetaWrite judges the meta keys a relation create or update of
 // a [FieldGated] handle names, against the relation `fields:` grants of the
-// edge's source row (BUG-O8QP7GX). CheckRelationOp judges adding (create) or
-// removing an edge of relType against the `relations:` rules of source
-// (TKT-ZNS7V8). hiddenFace asks either for the verdict that holds on a face
-// of source's entity the caller cannot read.
+// edge's source row (BUG-O8QP7GX). CheckRelationOp judges adding
+// ([acl.OpCreate]) or removing ([acl.OpDelete]) an edge of relType against
+// the `relations:` rules of source (TKT-ZNS7V8).
 //
 // WriteRecheck returns the part of the CheckFieldWrite verdict on the row e
 // that another writer can change, such as the flow runs on the row
@@ -506,9 +505,9 @@ type FieldWriteGate interface {
 	CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error
 	CheckContentWrite(ctx context.Context, e *entity.Entity) error
 	CheckRelationMetaWrite(
-		ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, set map[string]any, unset []string,
+		ctx context.Context, source acl.EdgeSource, relType string, set map[string]any, unset []string,
 	) error
-	CheckRelationOp(ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, create bool) error
+	CheckRelationOp(ctx context.Context, source acl.EdgeSource, relType string, op acl.Op) error
 }
 
 // AllowAllFieldGate permits every field write. It is the explicit opt-out
@@ -546,13 +545,13 @@ func (AllowAllFieldGate) CheckContentWrite(context.Context, *entity.Entity) erro
 
 // CheckRelationMetaWrite implements [FieldWriteGate] by allowing everything.
 func (AllowAllFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, bool, string, map[string]any, []string,
+	context.Context, acl.EdgeSource, string, map[string]any, []string,
 ) error {
 	return nil
 }
 
 // CheckRelationOp implements [FieldWriteGate] by allowing everything.
-func (AllowAllFieldGate) CheckRelationOp(context.Context, *entity.Entity, bool, string, bool) error {
+func (AllowAllFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
 	return nil
 }
 

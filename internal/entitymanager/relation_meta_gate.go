@@ -43,9 +43,9 @@ func relationMetaDenial(
 		return nil, nil, err
 	}
 	for _, src := range sources {
-		d := m.deps.FieldGate.CheckRelationMetaWrite(ctx, src.row, src.hiddenFace, key.Type, set, unset)
+		d := m.deps.FieldGate.CheckRelationMetaWrite(ctx, src, key.Type, set, unset)
 		if d != nil {
-			return src.row, d, nil
+			return src.Row, d, nil
 		}
 	}
 	return nil, nil, nil

@@ -296,18 +296,17 @@ func (g *WriteGate) CheckCreateFieldWrite(ctx context.Context, e *entity.Entity,
 }
 
 // CheckRelationMetaWrite returns a *[FieldWriteError] for the first meta key
-// of a relType edge from source that the caller may not write, or nil. See
-// [WriteGate.CheckRelationOp] for hiddenFace.
+// of a relType edge from source that the caller may not write, or nil.
 func (g *WriteGate) CheckRelationMetaWrite(
-	ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, set map[string]any, unset []string,
+	ctx context.Context, source acl.EdgeSource, relType string, set map[string]any, unset []string,
 ) error {
-	if source == nil {
+	if source.Row == nil {
 		return errors.New("affordances: relation meta write check without a source")
 	}
 	if len(set) == 0 && len(unset) == 0 {
 		return nil
 	}
-	rv, restricted := g.relationVerdicts(ctx, source, hiddenFace).Types[relType]
+	rv, restricted := g.relationVerdicts(ctx, source).Types[relType]
 	if !restricted {
 		return nil
 	}
@@ -327,37 +326,36 @@ func (g *WriteGate) CheckRelationMetaWrite(
 }
 
 // CheckRelationOp returns a *[FieldWriteError] when the caller may not add
-// (create) or remove a relType edge from source, or nil.
-//
-// With hiddenFace set, source stands for a face of its entity the caller
-// cannot read, and the verdict is the one that holds whatever that face
-// stores ([PolicyResolver.UnconditionalRelationVerdicts]).
+// ([acl.OpCreate]) or remove ([acl.OpDelete]) a relType edge from source, or
+// nil.
 func (g *WriteGate) CheckRelationOp(
-	ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, create bool,
+	ctx context.Context, source acl.EdgeSource, relType string, op acl.Op,
 ) error {
-	if source == nil {
+	if source.Row == nil {
 		return errors.New("affordances: relation write check without a source")
 	}
-	d := CheckRelationOp(g.relationVerdicts(ctx, source, hiddenFace), relType, create)
+	d := CheckRelationOp(g.relationVerdicts(ctx, source), relType, op)
 	if d == nil {
 		return nil
 	}
 	return d
 }
 
-func (g *WriteGate) relationVerdicts(ctx context.Context, source *entity.Entity, hiddenFace bool) RelationVerdicts {
-	if hiddenFace {
-		return g.resolver.UnconditionalRelationVerdicts(ctx, source)
+func (g *WriteGate) relationVerdicts(ctx context.Context, source acl.EdgeSource) RelationVerdicts {
+	if source.HiddenFace {
+		return g.resolver.UnconditionalRelationVerdicts(ctx, source.Row)
 	}
-	return g.resolver.RelationVerdicts(ctx, source)
+	return g.resolver.RelationVerdicts(ctx, source.Row)
 }
 
-// CheckRelationOp is the one rule body for adding (create) or removing a
-// relType edge under v. A relation type v does not name is unrestricted.
+// CheckRelationOp is the one rule body for adding ([acl.OpCreate]) or removing
+// ([acl.OpDelete]) a relType edge under v. A relation type v does not name is
+// unrestricted. Any other op is judged as a remove.
 //
 // Nil: returned when the write is allowed.
-func CheckRelationOp(v RelationVerdicts, relType string, create bool) *FieldWriteError {
+func CheckRelationOp(v RelationVerdicts, relType string, op acl.Op) *FieldWriteError {
 	rv, restricted := v.Types[relType]
+	create := op == acl.OpCreate
 	switch {
 	case !restricted:
 		return nil

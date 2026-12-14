@@ -847,8 +847,11 @@ func (svc affordanceService) validateRelationOp(
 	if src.row == nil {
 		return nil
 	}
-	d := affordances.CheckRelationOp(
-		affordances.RelationVerdicts(svc.verdictsOf(ctx, src)), relType, op == RelationOpCreate)
+	aclOp := acl.OpDelete
+	if op == RelationOpCreate {
+		aclOp = acl.OpCreate
+	}
+	d := affordances.CheckRelationOp(affordances.RelationVerdicts(svc.verdictsOf(ctx, src)), relType, aclOp)
 	if d == nil {
 		return nil
 	}

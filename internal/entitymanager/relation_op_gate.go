@@ -17,15 +17,6 @@ import (
 // caller names are not asked about: trigger outputs, cascades, the edges of
 // a deleted entity, edges a scope clears, and edges a type conversion moves.
 
-// relationSource is one judgement a relation gate makes about an edge's
-// source. hiddenFace makes it the verdict that holds for a face of row's
-// entity the caller cannot read, whatever that face stores. row is the audit
-// subject of a refusal either way.
-type relationSource struct {
-	row        *entity.Entity
-	hiddenFace bool
-}
-
 // everyRowReader answers from the policy alone whether the caller reads
 // every row of a face. [*acl.Declarative] implements it. An ACL with a read
 // gate but without this answer counts every face it did not show as hidden.
@@ -48,12 +39,12 @@ var _ everyRowReader = (*acl.Declarative)(nil)
 // reports a missing source.
 func relationSources(
 	ctx context.Context, m *Manager, key entity.RelationKey, writing *entity.Entity,
-) ([]relationSource, error) {
+) ([]acl.EdgeSource, error) {
 	if !key.FromFace.IsImplicit() {
 		return tailSource(ctx, m, entity.Ref{ID: key.From, Face: key.FromFace}, writing)
 	}
 	if writing != nil && len(metamodel.FaceOrderOf(m.deps.Meta, writing.Type)) == 0 {
-		return []relationSource{{row: writing}}, nil
+		return []acl.EdgeSource{{Row: writing}}, nil
 	}
 	family, rows, err := sourceRows(ctx, m, key.From)
 	if err != nil {
@@ -64,28 +55,28 @@ func relationSources(
 		rows = append([]*entity.Entity{writing}, rows...)
 	}
 	if len(rows) == 0 && len(family) > 0 {
-		return []relationSource{{row: family[0], hiddenFace: true}}, nil
+		return []acl.EdgeSource{{Row: family[0], HiddenFace: true}}, nil
 	}
 	if len(rows) == 0 {
 		return nil, nil
 	}
-	out := make([]relationSource, 0, len(rows)+1)
+	out := make([]acl.EdgeSource, 0, len(rows)+1)
 	for _, e := range rows {
-		out = append(out, relationSource{row: e})
+		out = append(out, acl.EdgeSource{Row: e})
 	}
 	hidden, err := mayHideFace(ctx, m, rows)
 	if err != nil {
 		return nil, err
 	}
 	if hidden {
-		out = append(out, relationSource{row: rows[0], hiddenFace: true})
+		out = append(out, acl.EdgeSource{Row: rows[0], HiddenFace: true})
 	}
 	return out, nil
 }
 
-func tailSource(ctx context.Context, m *Manager, ref entity.Ref, writing *entity.Entity) ([]relationSource, error) {
+func tailSource(ctx context.Context, m *Manager, ref entity.Ref, writing *entity.Entity) ([]acl.EdgeSource, error) {
 	if writing != nil {
-		return []relationSource{{row: writing}}, nil
+		return []acl.EdgeSource{{Row: writing}}, nil
 	}
 	row, err := relationReader(ctx, m).GetEntity(ctx, ref)
 	if errors.Is(err, store.ErrNotFound) {
@@ -98,7 +89,7 @@ func tailSource(ctx context.Context, m *Manager, ref entity.Ref, writing *entity
 	if err != nil {
 		return nil, err
 	}
-	return []relationSource{{row: row, hiddenFace: len(readable) == 0}}, nil
+	return []acl.EdgeSource{{Row: row, HiddenFace: len(readable) == 0}}, nil
 }
 
 // sourceRows returns the stored rows of id, and those the caller can read. A
@@ -157,16 +148,16 @@ func relationReader(ctx context.Context, m *Manager) store.Store {
 // both ends, so a refusal never confirms a hidden entity. A handle that is
 // not field-gated is not asked.
 func checkRelationCreate(ctx context.Context, m *Manager, key entity.RelationKey, writing *entity.Entity) error {
-	return checkRelationOp(ctx, m, key, true, writing)
+	return checkRelationOp(ctx, m, key, acl.OpCreate, writing)
 }
 
 // checkRelationRemove is [checkRelationCreate] for removing the edge at key.
 func checkRelationRemove(ctx context.Context, m *Manager, key entity.RelationKey, writing *entity.Entity) error {
-	return checkRelationOp(ctx, m, key, false, writing)
+	return checkRelationOp(ctx, m, key, acl.OpDelete, writing)
 }
 
 func checkRelationOp(
-	ctx context.Context, m *Manager, key entity.RelationKey, create bool, writing *entity.Entity,
+	ctx context.Context, m *Manager, key entity.RelationKey, op acl.Op, writing *entity.Entity,
 ) error {
 	if !fieldGated(m) {
 		return nil
@@ -176,8 +167,8 @@ func checkRelationOp(
 		return err
 	}
 	for _, src := range sources {
-		if d := m.deps.FieldGate.CheckRelationOp(ctx, src.row, src.hiddenFace, key.Type, create); d != nil {
-			return recordFieldDenial(ctx, m, src.row, d)
+		if d := m.deps.FieldGate.CheckRelationOp(ctx, src, key.Type, op); d != nil {
+			return recordFieldDenial(ctx, m, src.Row, d)
 		}
 	}
 	return nil
