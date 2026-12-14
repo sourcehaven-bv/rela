@@ -48,6 +48,8 @@ const (
 	// Summary carries the deny rule_kind / rule_id / reason and the
 	// attempted op (one of the Op* above). Forensic: denials answer
 	// "what did this user try to do that they weren't allowed to?"
+	// A record of [WriteModeRefusal] has no Subject, only the operation in
+	// Summary.
 	OpDeniedWrite = "denied-write"
 
 	// OpACLBypass records a write that skipped the ACL deny because it ran
