@@ -371,8 +371,8 @@ data migration. `rela acl audit` counts the rows that have no value.
 Decide who may change the property itself. Whoever can write `privacy`
 decides who reads the record. Give a role a `fields:` block that leaves the
 property out when it may edit the record but not its privacy. The audit lists
-every role that can write such a property without a condition. It does not list
-a role that may write it only under a `when:` in its `fields:` block.
+every role that can write such a property, also one that may do so only under a
+`when:`.
 
 A `related(...)` filter follows the condition too: it counts a record only
 when the user may read it. The same goes for the tasks of a flow run. A record

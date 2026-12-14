@@ -24,6 +24,10 @@ roles:
     read: [ticket]
     update: [ticket]
     fields: {ticket: [{field: privacy}]}
+  sometimes:
+    read: [ticket]
+    update: [ticket]
+    fields: {ticket: [{field: privacy, when: "entity.status == 'draft'"}]}
   viewer:
     read: [ticket]
 `))
@@ -37,7 +41,7 @@ roles:
 			subjects = append(subjects, f.Subject)
 		}
 	}
-	require.Equal(t, []string{"member", "mover"}, subjects)
+	require.Equal(t, []string{"member", "mover", "sometimes"}, subjects)
 }
 
 // TestAudit_ConditionalEntriesAreChecked pins that the checks on grant
