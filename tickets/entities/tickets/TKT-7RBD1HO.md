@@ -6,7 +6,8 @@ kind: enhancement
 priority: high
 effort: m
 started: "2026-12-14"
-status: in-progress
+completed: "2026-12-14"
+status: done
 ---
 
 ## Description
@@ -27,9 +28,9 @@ fixed before TKT-45J3MAF turns the store on.
 
 - For a proposer who cannot read all entities of a changeset, no answer differs
 between a hidden entity and a deleted one, while no reviewer accepts a change on
-it. An accepted change shows that its entity existed when the review began. This covers show, list, submit,
-withdraw, opening a changeset, the limits on open changesets, and the moment a
-changeset disappears.
+it. An accepted change shows that its entity existed when the review began. This
+covers show, list, submit, withdraw, opening a changeset, the limits on open
+changesets, and the moment a changeset disappears.
 - The copied content of a deleted entity still goes within the period that the
 purge rules require. A longer retention of the changeset must not keep it.
 - The design looks for other signals of the same kind, such as the result of a
