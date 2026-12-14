@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // compile-time check: the postgres store is a native VisibleSearcher
@@ -54,7 +55,7 @@ func (s *Store) SearchVisible(
 			yield(search.Hit{}, err)
 			return
 		}
-		if err := search.ValidateScope(scope); err != nil {
+		if err := validateGateQueries(scope); err != nil {
 			yield(search.Hit{}, err)
 			return
 		}
@@ -496,6 +497,30 @@ func fieldGrantCond(b *sqlBuilder, prefix string, when store.GraphQuery, typeArg
 		conds = append(conds, "e.face = ANY("+b.arg(faces)+")")
 	}
 	return with, conds
+}
+
+// validateGateQueries checks scope and the shape of every gate query in it,
+// as the other backends do when they run the query. The statement renders the
+// relation predicates and the Any branches of a gate, so a condition in
+// another field is refused instead of dropped, which would widen the gate.
+func validateGateQueries(scope map[string]search.TypeScope) error {
+	if err := search.ValidateScope(scope); err != nil {
+		return err
+	}
+	for typ, ts := range scope {
+		if ts.Query == nil {
+			continue
+		}
+		q := *ts.Query
+		if len(q.Props) > 0 || len(q.Narrowing) > 0 || q.Where != nil {
+			return fmt.Errorf("%w: gate query of %q has a condition outside Any", store.ErrInvalidQuery, typ)
+		}
+		q.Faces = store.AllFaces()
+		if err := graphquerynaive.CheckEndpointShape(q); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // buildVisibilityDisjunction emits the per-type OR-parts of the

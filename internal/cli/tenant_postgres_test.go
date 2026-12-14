@@ -19,6 +19,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
+	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -98,6 +99,7 @@ func TestTenantScheduler_WritesOnlyIntoItsTenant(t *testing.T) {
 	svcA := openTenantForTest(t, root, "org-a")
 	svcB := openTenantForTest(t, root, "org-b")
 	require.Equal(t, schemaA, searchPathSchema(t, svcA), "org-a's services land in org-a's schema")
+	require.Equal(t, schemaB, searchPathSchema(t, svcB), "org-b's services land in org-b's schema")
 
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -129,14 +131,31 @@ func TestTenantScheduler_WritesOnlyIntoItsTenant(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, stateB, "run state must stay in the tenant's own schema")
 
-	// The run's audit records go to org-a's sink only.
-	cacheDir := svcA.Paths().CacheDir
-	entriesA, _ := os.ReadDir(filepath.Join(tenant.AuditRoot(cacheDir), schemaA))
-	assert.NotEmpty(t, entriesA, "the write is audited in org-a's sink")
-	entriesB, _ := os.ReadDir(filepath.Join(tenant.AuditRoot(cacheDir), schemaB))
-	assert.Empty(t, entriesB, "org-b's sink records nothing for org-a's run")
-	_, err = os.Stat(filepath.Join(cacheDir, "audit", time.Now().Format("2006-01-02")+".jsonl"))
-	assert.ErrorIs(t, err, os.ErrNotExist, "nothing is audited in the single-store sink")
+	// Closing writes the audit records that are still queued.
+	require.NoError(t, svcA.Close())
+	require.NoError(t, svcB.Close())
+	var audited []string
+	for _, e := range tenantAuditLog(t, root, "org-a") {
+		if s := e.Record.Subject; e.Record.Op == audit.OpCreateEntity && s != nil {
+			audited = append(audited, s.Type)
+		}
+	}
+	assert.Equal(t, []string{"note"}, audited, "the write is audited in org-a's log")
+	assert.Empty(t, tenantAuditLog(t, root, "org-b"), "org-b's log records nothing for org-a's run")
+	files, err := filepath.Glob(filepath.Join(root, ".rela", "audit", "*.jsonl"))
+	require.NoError(t, err)
+	assert.Empty(t, files, "nothing is audited in the single-store sink")
+}
+
+// tenantAuditLog opens org's services again and returns the records in its
+// database audit log.
+func tenantAuditLog(t *testing.T, root, org string) []audit.Entry {
+	t.Helper()
+	log := openTenantForTest(t, root, org).AuditLog()
+	require.NotNil(t, log, "a tenant keeps its audit log in the database")
+	entries, err := log.Records(t.Context(), 0, 100)
+	require.NoError(t, err)
+	return entries
 }
 
 // searchPathSchema returns the first schema of the services' search_path.

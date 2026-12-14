@@ -29,6 +29,8 @@ import type { Options as RemarkStringifyOptions } from 'remark-stringify'
  */
 export const RELA_STRINGIFY_OPTIONS: RemarkStringifyOptions = {
   // `-` for bullets: what the corpus uses, and what goldmark-markdown emits.
+  // Applies to lists made by a command. A parsed or typed list keeps the marker
+  // it was written with, so editing one item does not rewrite the whole list.
   bullet: '-',
   // `_` for emphasis and `*` for strong, so `**bold**` and `_italic_` survive.
   emphasis: '_',
