@@ -33,25 +33,47 @@ One remaining type reads as `entity_type`. At most 20 types.
 - `where` and each mark compile for every type. A query scope exists on every
 type. An anchor's relation allows every type on the row side, in one direction.
 
+- Load settles abstract names, the one-type case and the anchor's direction, so
+a read does not work them out again. `rela analyze schema` counts every type a
+query names as used.
+
 Read:
 
-- The route serves every query that returns rows. With one type it answers as
-`GET /{plural}?query_id=`. With several it expands the query for each type, runs
-the single-type read and merges the rows (TKT-65XPRD8).
-- It accepts `page`, `per_page`, `sort`, `p.<param>`, `q`, `world`, `as_of`, `via`,
-`context`, `include`, `field_verdicts` and `comment_counts`, and refuses any
-other parameter with 400.
-- `via` and `context` give the ids of the related rows. The read is narrowed to
-those ids and then does not use the store path.
-- Limits: `page` × `per_page` × number of types is at most 10,000 rows (400). A
-read that has to judge rows in Go reads at most 20,000 readable rows, all types
-together (422). The limit applies while reading, before any condition runs.
-- A query's own `sort` on a property that is hidden from the reader is dropped
-for all types. The order is then by id, and `meta.sort_ignored` names the
-property. This also applies to `GET /{plural}?query_id=`, which now gives 400. A
-sort the reader asks for still gives 400, and so does a fixed filter on a hidden
-property, because dropping it would show more rows.
+- The route serves every query that returns rows. It first checks its own list of
+parameters: `page`, `per_page`, `sort`, `p.<param>`, `q`, `world`, `as_of`, `via`,
+`context`, `include`, `field_verdicts` and `comment_counts`. Any other parameter
+gives 400, also one the list read knows, such as `query_mark` or `group_by`.
+- A query with one type then goes to the existing read behind
+`GET /{plural}?query_id=`, unchanged. That read now also takes `as_of`.
+- A query with several types is expanded once. Each type runs the single-type
+read with its own compiled condition, and the rows merge (TKT-65XPRD8). Rows have
+the same extras as on a list read. There is no `_actions`.
+- `via` and `context` are resolved once, to the ids of the related rows. The read
+of each type is narrowed to those ids and then does not use the store path. The
+order of the relation is not used for several types.
+- `sort=title` is allowed for several types only when they declare `title` alike.
+- A query's own `sort` is replaced by `id` when it names a property that is hidden
+from the reader on one of the types. `meta.sort_ignored` lists the property. This
+also applies to `GET /{plural}?query_id=`, which now gives 400. A sort the reader
+asks for still gives 400, and so does a fixed filter on a hidden property, because
+dropping it would show more rows.
 - `GET /{plural}?query_id=` answers 404 for a query with several types.
+
+Limits for a query with several types:
+
+- `page` × `per_page` × number of types is at most 10,000 rows, else 400.
+`has_more` and the links stop at that limit.
+- When the store cannot select the rows itself, rela reads the rows of a type and
+judges them in Go. One request reads at most 20,000 readable rows this way, all
+types together, else 422. rela checks this before the condition of that type
+runs. Rows count when the ACL lets the reader read them, also when the query would
+leave them out.
+- `include` goes at most 3 relations deep (on the new route, for every query).
+- `q` together with `as_of` gives 400 (on the new route, for every query), because
+the search would read every row of each type at that moment.
+
+To keep ordinary queries on the store path, a `where` together with a mark offers
+a store form when each of them does.
 
 ## Security requirements
 
@@ -60,7 +82,8 @@ would not give the same person.
 2. A hidden, missing or wrong-type `context` gives one and the same answer.
 3. Every request parameter is declared by the query or listed above; the rest is
 refused.
-4. One request has a fixed upper bound on rows read and returned.
+4. A read over several types has a fixed upper bound on the rows it judges and
+returns.
 
 A query is presentation, not access control. Anyone who may read a type can also
 read it without the query.
@@ -79,25 +102,42 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | 4 | The dropped sort reveals the hidden value. | The order is by id. The choice depends on the field rule, not on the value. | `TestQueryRows_HiddenDefaultSortFallsBackToID`: changing the value does not change the body |
 | 5 | `context` is used to test whether an item exists. | One gated read, one 404 body. | `TestQueryRows_HiddenContextIsIndistinguishable` |
 | 6 | The anchor is readable but a related row is not, or the store path ignores the anchor. | The ids only narrow the gated read of each type. A read with an id set never uses the store path. | `TestQueryRows_AnchorCountsReadableRowsOnly`, with a query the store path could serve |
+| 6a | A 422 tells how many hidden rows are linked to the context. | The limit counts only rows the ACL lets through, never the linked ids. | `TestQueryRows_HiddenLinksDoNotCount`: more hidden links than the limit answer as none |
 | 7 | `include` returns a hidden row. | Includes pass the ACL, as on a list read. | `TestQueryRows_IncludeHidesRows` |
-| 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. | `TestQueryRows_UncompiledConditionFails` |
-| 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`, `TestQueryRows_AsOf` |
+| 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. A condition is never looked up for a type the query does not read. | `TestQueryRows_UncompiledConditionFails` |
+| 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`; `TestQueryRows_AsOf` on SQLite, because the file store has no history |
 | 10 | One request is expensive. | The limits above. | `TestQueryRows_Limits`: each limit, at and one above |
-| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared` |
-| 12 | An operator shows rows selected by a property that some readers cannot see, without knowing. | The visibility warnings at load also cover the filters, sort, params and facets of queries. | `TestFieldUses_CoversQueries` |
+| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]` |
+| 12 | An operator shows rows selected by a property that some readers cannot see, without knowing. | The visibility warnings at load also cover queries: filters, sort, params, facets, and the properties `where` and marks read. | `TestFieldUses_CoversQueries` |
 
 Remaining risks:
 
 - The names in `meta.sort_ignored` and in errors are configuration, which rela
 does not treat as secret.
-- A read that is too large gives 422. This tells the reader that they can read
-more than 20,000 rows, which the total of a list read also shows.
+- A 422 tells the reader that they can read more than 20,000 rows. The total of a
+list read also shows that.
+- One query can answer 200 for an administrator and 422 for another role, because
+a hidden property can force the read in Go.
+- A query with one type has no limit on the rows it judges, as today.
+- The links of the context, and the rows an `include` loads, have no limit of
+their own, as on a list read.
+- `q` finds at most 1,000 rows per type, as today, so the total can be too low.
 
 ## Acceptance
 
-- The tests above pass on the file store. The ACL tests also pass on PostgreSQL
-and SQLite.
+- The tests above pass on the file store, except `as_of`. The ACL tests also pass
+on PostgreSQL and SQLite.
 - Existing list and query tests pass unchanged, except for the dropped sort.
 - The data entry guide describes `entity_types`, the route, its limits and
-`meta.sort_ignored`.
+`meta.sort_ignored`. It says that a new variant of an abstract type can make a
+query invalid.
+- The comments on `condition:` in the config no longer call a condition that does
+not compile a startup error (issues 455 and 456).
 - `pkg/uihost/uiconf` lets rela-sail read the types of a query.
+
+## Design review
+
+Reviewed on 2026-12-14, before any code was written. The review found no data
+leak in the design. It corrected the limits (rows per type instead of all at
+once, and not the number of linked ids), the order on an anchored read, `as_of`
+for one type, and the rule for `sort=title`. All points are in the text above.
