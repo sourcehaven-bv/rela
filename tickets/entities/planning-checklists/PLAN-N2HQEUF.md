@@ -39,7 +39,7 @@ status: done
 - [x] ~~Alternatives considered~~ (N/A: test-only change)
 - [x] Dependencies identified (packages, APIs, types)
 
-**Technical Approach:** Reuse `newExportApp`, publish a metamodel with a `cp {project}/templates/pdf/header.txt {out}` transform, and point `exportHandler.projectRoot` at a temp dir.
+**Technical Approach:** Reuse `newExportApp`, publish a metamodel with a `cp {project}/templates/pdf/header.txt {out}` transform, and point `app.paths` at a temp dir.
 
 **Files to modify:** `internal/httpapi/export_readpaths_test.go` (new).
 
