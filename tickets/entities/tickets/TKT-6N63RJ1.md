@@ -5,7 +5,7 @@ title: Named queries over several entity types
 kind: enhancement
 priority: medium
 effort: l
-status: planning
+status: review
 ---
 
 ## Description
@@ -67,7 +67,8 @@ Limits for a query with several types:
 judges them in Go. One request reads at most 20,000 readable rows this way, all
 types together, else 422. rela checks this before the condition of that type
 runs. Rows count when the ACL lets the reader read them, also when the query would
-leave them out.
+leave them out in Go. Rows that the store itself removes for a `query_scope` do
+not count, because rela never reads them.
 - `include` goes at most 3 relations deep (on the new route, for every query).
 - `q` together with `as_of` gives 400 (on the new route, for every query), because
 the search would read every row of each type at that moment.
