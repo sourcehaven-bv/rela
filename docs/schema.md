@@ -2595,8 +2595,9 @@ a principal with such a grant fails with HTTP 422 and the error code
 `query_scope_unsupported`, naming the cause. The same scope still works for
 other principals. The cases are:
 
-- the policy declares `inherit_roles_through`, and the principal reads the
-  type a hop lands on through a role relation;
+- the policy declares `inherit_roles_through`, a role relation gives read on
+  the type a hop lands on, and no global role of the principal covers that
+  read;
 - the first hop walks forwards and the principal reads the scope's own type
   only on named faces;
 - the client ceiling hides a compared property.

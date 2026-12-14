@@ -232,10 +232,10 @@ func holdsGlobalRead(r *Request, entityType string) bool {
 // uses (gateHop). A role relation counts through its edge on the subject
 // itself: the inherit_roles_through expansion cannot nest in an endpoint,
 // so directOnly drops it and a subject read only through an ancestor hides
-// its runs. A subject type whose gate cannot fold into an endpoint drops its
-// branch: the answer is an allowlist, so dropping fails closed (RR-YHDXSPL). A run with no
-// `_carries` edge, or whose subject was deleted, matches no branch and is
-// hidden.
+// its runs (TKT-9N9Z17R). A subject type whose gate cannot fold into an
+// endpoint drops its branch: the answer is an allowlist, so dropping fails
+// closed (RR-YHDXSPL). A run with no `_carries` edge, or whose subject was
+// deleted, matches no branch and is hidden.
 //
 // The type-level client ceiling is not consulted for the run type itself:
 // each branch's subject read query applies the ceiling, so an attenuated

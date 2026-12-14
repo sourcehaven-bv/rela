@@ -39,8 +39,8 @@ endpoint and every backend)
 list for ten users, three worlds and a restricted client.
 - AC3: `TestFlowRunReadQuery_ConditionalSubject`, who-can included.
 - AC4: `TestFoldHop_RefusesWhatItCannotCarry` and the two HTTP 422 tests.
-- AC5: `RunEndpointGateTests`, the randomized comparison and the read instant
-cases pass on memory, fs, sqlite and postgres.
+- AC5: `RunEndpointGateTests` passes on memory, fs, sqlite and postgres. The
+randomized comparison and the read instant cases pass on sqlite and postgres.
 - HTTP: `TestQueryScopeTraversal_ConditionalRead` runs the list endpoint with
 `related(...)` and `not related(...)`.
 

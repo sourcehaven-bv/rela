@@ -29,7 +29,8 @@ the user reads, as in a list. Both traversal properties and the gate use it.
 including a conditional one. who-can names the same routes.
 4. A branch that needs inheritance is refused in `related(...)` and loses only
 its inherited part in the run gate.
-5. memory, fs, sqlite and postgres agree, at a read instant too.
+5. memory, fs, sqlite and postgres agree. sqlite and postgres also agree at a
+   read instant, which the other two do not support.
 
 ## Research
 

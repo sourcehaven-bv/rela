@@ -377,7 +377,9 @@ every role that can write such a property, also one that may do so only under a
 A `related(...)` filter follows the condition too: it counts a record only
 when the user may read it. The same goes for the tasks of a flow run. A record
 that stops meeting the condition counts as not there, so `not related(...)`
-then passes.
+then passes. Some policies, such as one with `inherit_roles_through`, cannot be
+combined with such a filter: the request then fails with HTTP 422. See
+[Where `related(...)` works](schema.md#where-related-works) for the cases.
 
 ## How field blocks combine across roles
 
