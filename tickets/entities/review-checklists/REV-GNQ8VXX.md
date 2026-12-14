@@ -14,7 +14,7 @@ status: done
 - [x] All tests pass (`just test`) (one known failure and a longer time limit, see "Test run")
 - [x] Lint clean (`just lint`)
 - [x] Comment lint gate clean (`just comment-lint`)
-- [x] Coverage maintained (`just coverage-check`) (the floors hold; total 83.9%, `httpapi` 89.5%)
+- [x] Coverage maintained (`just coverage-check`) (measured before the recheck: the floors hold; total 83.9%, `httpapi` 89.5%)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -35,13 +35,14 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [x] ~~Run `/code-review` command~~ (N/A: an independent review of the branch was done instead; the fixes for its findings have not had a second review)
-- [x] All critical review-responses addressed (there are none)
+- [x] ~~Run `/code-review` command~~ (N/A: an independent review of the branch was done instead; its fixes had a recheck; the fixes for the recheck have not had a review)
+- [x] All critical review-responses addressed (RR-35A48AI)
 - [x] All significant review-responses addressed
 - [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** all addressed. Significant: RR-TIEW906, RR-TN9WBC9, RR-U59ERMI.
-Minor: RR-HEY25HP, RR-MBIYNXB, RR-73T83WL, RR-YAT1EK0, RR-LFZWHWS.
+**Review Responses:** all addressed. Critical: RR-35A48AI.
+Significant: RR-TIEW906, RR-TN9WBC9, RR-U59ERMI, RR-2YWJ73O, RR-5AOX24Z, RR-015EGZ8.
+Minor: RR-HRYNT8J, RR-LIT2FDV, RR-54325WY, RR-HEY25HP, RR-MBIYNXB, RR-73T83WL, RR-YAT1EK0, RR-LFZWHWS.
 Nits: RR-2B72HOJ, RR-RM97WA7, RR-P2F1NE7, RR-5JV7MDT,
 RR-CWYTKMG, RR-5SU1KZ6, RR-706AJUL, RR-SPP4UIY.
 
@@ -60,15 +61,15 @@ only the `Link` header changed: it now repeats the request.
 4. PASS: the two comments on `condition:` in `internal/dataentryconfig/config.go`.
 5. PASS: `uiconf.Query` is the same type, so it has `EntityTypes` and `RowTypes`.
 
-**Test run:** the whole suite passes with the race detector, except
+**Test run:** the whole suite passes, after the recheck without the race detector, except
 `TestChromeStyle_TargetsShippedClasses` in `cmd/rela-desktop`. That test needs a
 built web client, and it also fails on the base commit in a checkout without one.
 `internal/httpapi` and `internal/store/sqlitestore` passed the limit of 10 minutes
 on a busy machine; they pass with a limit of 60 minutes.
 
-**Not run:** the type check, comment check and tests of the web client, because its
-packages are not installed in this checkout. The change there is one optional field
-in a type.
+**Web client:** the type check, comment check and tests pass on commit 56f6293f3, in a
+copy of the checkout with the locked packages. Later commits do not change the
+web client.
 
 ## Documentation (enhancements only)
 
