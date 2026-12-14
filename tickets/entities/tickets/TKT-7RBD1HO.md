@@ -5,7 +5,8 @@ title: Proposers can infer that a hidden entity was deleted
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-14"
+status: planning
 ---
 
 ## Description

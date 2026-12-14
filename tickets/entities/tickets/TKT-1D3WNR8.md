@@ -23,3 +23,9 @@ status: backlog
 - An erasure of a principal calls `PurgeProposer`.
 - The purge and erasure hooks must ship before TKT-45J3MAF turns the changeset store on, because proposals copy entity content.
 - `PurgeProposer` takes the key of a user (`proposer.UserKeyOf`), not the proposer identity.
+
+## Requirements that the design of TKT-7RBD1HO leaves to this ticket
+
+- A hard delete of a whole entity and a purge call `EraseEntity` through an idempotent job that is retried. It is queued in the transaction of the delete, and runs again after the longest append, so a concurrent append cannot keep a copy.
+- A soft delete erases nothing, because it can be undone. The purge of a soft-deleted entity does.
+- The design decides what the delete of one content state of several does.

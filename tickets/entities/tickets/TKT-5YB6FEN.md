@@ -16,3 +16,5 @@ the defence against AI writers and what it does not cover.
 
 Name the risks that remain: a script with `http` can call rela's public address,
 and a token without a listed `principal_type` writes live.
+
+Also document that an id or a text of a purged entity inside a value of another proposed change, or in the note of a changeset, is not erased.
