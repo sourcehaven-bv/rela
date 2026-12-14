@@ -16,16 +16,6 @@ status: backlog
 - The changeset page flags staleness when the base moves (change feed).
 - Changesets expire after a configurable age.
 
-## Data lifecycle (sourcehaven-bv/rela#407)
+## Split off
 
-- A hard delete, a history purge and an erasure of an entity call `EraseEntity`, which removes the copied content and the id. A soft delete does not.
-- An erasure of a principal calls `PurgeProposer`.
-- The purge and erasure hooks must ship before TKT-45J3MAF turns the changeset store on, because proposals copy entity content.
-- `PurgeProposer` takes the key of a user (`proposer.UserKeyOf`), not the proposer identity.
-
-## Requirements that the design of TKT-7RBD1HO leaves to this ticket
-
-- A hard delete of a whole entity and a purge call `EraseEntity` through an idempotent job that is retried. It is queued in the transaction of the delete, and runs again after the longest append, so a concurrent append cannot keep a copy. It also runs after a claim that was live at the delete has completed, because an op that is being applied can still become an accepted one with its content.
-- A soft delete erases nothing, because it can be undone. The purge of a soft-deleted entity does.
-- The design decides what the delete of one content state of several does.
-- An erasure leaves an audit record: which entity, how many changesets, and by whom, without values.
+TKT-K5NDTA8 connects deletes, purges and renames to the changeset store.
