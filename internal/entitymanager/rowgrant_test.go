@@ -100,6 +100,7 @@ func newRowGrantFixture(t *testing.T, b concBackend) *rowGrantFixture {
 		CopyReadGate:   entitymanager.AllowAllCopyReadGate{},
 		CopyVisibility: allowAllCopyVisibility(t, st),
 		AnchorGuard:    entitymanager.NopAnchorGuard{},
+		ReservedIDs:    reservedIDs{},
 	})
 	require.NoError(t, err)
 	fx.ctx = acltest.Bind(principal.With(t.Context(),
@@ -123,12 +124,6 @@ func (f *rowGrantFixture) row(t *testing.T, id string) *entity.Entity {
 	e, err := f.st.GetEntity(t.Context(), entity.Ref{ID: id})
 	require.NoError(t, err)
 	return e
-}
-
-func requireForbidden(t *testing.T, err error) {
-	t.Helper()
-	var forbidden *acl.ForbiddenError
-	require.ErrorAs(t, err, &forbidden)
 }
 
 func retitle() entity.Patch {
@@ -255,6 +250,33 @@ func TestRowGrants_LinkFromANewEntity(t *testing.T) {
 	})
 	require.NoError(t, err)
 	require.NoError(t, res.FollowUpErr)
+}
+
+// TestRowGrants_PlanAsksTheLiveQuestion pins that a proposal follows the same
+// conditions as a live write, also for a link from an entity that the same
+// proposal creates.
+func TestRowGrants_PlanAsksTheLiveQuestion(t *testing.T) {
+	t.Parallel()
+	f := newRowGrantFixture(t, concBackends[0])
+	planner, err := entitymanager.NewChangesets(f.mgr, &askedEdgeGate{denied: map[string]bool{}})
+	require.NoError(t, err)
+	_, err = planner.Plan(f.ctx, nil, patchOp("I-open", map[string]any{"title": "New"}))
+	require.NoError(t, err)
+	_, err = planner.Plan(f.ctx, nil, patchOp("I-closed", map[string]any{"title": "New"}))
+	requireForbidden(t, err)
+	_, err = planner.Plan(f.ctx, nil, patchOp("I-private", map[string]any{"title": "New"}))
+	require.ErrorIs(t, err, entitymanager.ErrEntityNotFound)
+	_, err = planner.Plan(f.ctx, nil, relateOp("I-closed", "blocks", "I-open"))
+	requireForbidden(t, err)
+
+	created, err := planner.Plan(f.ctx, nil, entitymanager.ChangeOp{
+		Kind: entitymanager.ChangeCreate, Type: "initiative", Ref: row("I-planned"),
+		Values: map[string]any{"title": "Planned", "privacy": "private"},
+	})
+	require.NoError(t, err)
+	created.Op.Seq = 1
+	_, err = planner.Plan(f.ctx, []entitymanager.ChangeOp{created.Op}, relateOp("I-planned", "blocks", "I-open"))
+	require.NoError(t, err)
 }
 
 // TestRowGrants_CascadeCost pins that a cascade asks the conditions of all

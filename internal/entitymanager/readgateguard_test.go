@@ -26,6 +26,9 @@ var readGates = map[string]bool{
 // of readGates themselves. The scan checks that they still do, so a wrapper
 // that lost its gate fails here instead of passing every caller.
 var gateWrappers = map[string]string{
+	"relationSource": "the source of a proposed relation: lookupSource, unless an earlier op of the same " +
+		"proposal creates it",
+	"mergePatch": "a patch's read and merge: requireReadableRow on the row it loads, before it asks the ACL",
 	"readTaskItemSource": "TaskItemConverter's source read: requireReadableRow on the family, " +
 		"then the face gate on the named row",
 }
@@ -48,6 +51,7 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 // call to the ACL, so every caller is checked in turn and a helper on this
 // list cannot hide an ungated caller.
 var callerGates = map[string]string{
+	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
 	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +

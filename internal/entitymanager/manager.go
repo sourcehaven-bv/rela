@@ -105,6 +105,11 @@ type Manager struct {
 	// fieldGate marks a handle whose caller-authored property writes pass
 	// [Deps.FieldGate]. Set only by [FieldGated].
 	fieldGate bool
+
+	// planning marks the handle of [Changesets.Plan]: authorization asks what
+	// the principal may propose. Only [planningHandle] sets it, on a store
+	// that cannot write.
+	planning bool
 }
 
 // elevated returns a throwaway Manager handle whose writes skip the ACL deny.
@@ -268,7 +273,10 @@ var _ autocascade.Mutator = (*Manager)(nil)
 // 25 -> 24 (TKT-GYXOTQC): RenameGuard and CreateHook moved into
 // [Deps.TxHooks], which also takes the new [TxHooks.UpdateHook].
 //
-//plimsoll:max-fields=24
+// 24 -> 25 (TKT-DIQO7D9): [Deps.ReservedIDs]. Id generation reads it on every
+// create, so it is no write hook and fits none of the sub-structs.
+//
+//plimsoll:max-fields=25
 type Deps struct {
 	// Store is the authoritative persistence layer. Required.
 	Store store.Store
@@ -442,6 +450,13 @@ type Deps struct {
 	//
 	// Nil: accepted — the wall clock.
 	Clock func() time.Time
+
+	// ReservedIDs holds the generated ids of open proposals, which a create
+	// skips. Without it a live create takes the id of the oldest proposal,
+	// and that proposal can never be accepted.
+	//
+	// Nil: accepted — no proposals.
+	ReservedIDs ReservedIDs
 
 	// writeRules is the compiled `enforce: write` validation rules of Meta.
 	// [New] compiles it, so no wiring site can forget it.
@@ -807,6 +822,13 @@ func (m *Manager) authorizeAndAudit(ctx context.Context, req acl.WriteRequest) e
 	// cascade handles too.
 	if err := refuseManagedWrite(ctx, m, req); err != nil {
 		return err
+	}
+	if m.planning {
+		decision := acl.DecideProposal(acl.WithoutLocalRolePrime(ctx), m.deps.ACL, req)
+		if !decision.Allow {
+			return &acl.ForbiddenError{Decision: decision}
+		}
+		return nil
 	}
 	if err := refuseLiveWrite(ctx, m, req); err != nil {
 		return err
@@ -1624,96 +1646,8 @@ func patchWithRetry(
 func (m *Manager) patchEntityOnce(
 	ctx context.Context, id string, p entity.Patch, pinToRead bool, fileProp string, pre patchPre,
 ) (*entity.UpdateResult, error) {
-	// RAW read, deliberately ungated: this is write-prep, and the merge
-	// base must be the complete stored entity or hidden properties would
-	// be dropped from the clone and erased on save. Consolidating this
-	// read here is the point of the primitive — consumers no longer hold
-	// a raw store handle of their own.
-	//
-	// The id may be the fused boundary form ("POL-1@published"), so it is
-	// PARSED rather than used as a bare id: a bare id addresses the zero
-	// face, and a type declaring faces stores no row at the zero
-	// coordinate, so the faced form would resolve nothing (BUG-HC6I2T). The authorization below already reads the face
-	// off the stored row, so resolving it here is what makes that correct
-	// rather than accidentally right for unfaced types only.
-	stored, getErr := m.getEntityByRef(ctx, id)
-	if getErr != nil {
-		// Structural, not textual: consumers holding a narrow write
-		// interface (the Lua bindings) must be able to tell this apart
-		// from other hard errors without matching on the message.
-		return nil, newEntityNotFound(id)
-	}
-	// A row the caller cannot read is refused like an absent one, before
-	// the locked check and the ACL check, so neither confirms it exists.
-	if rErr := requireReadableRow(ctx, faceGateOf(m), id, []*entity.Entity{stored}); rErr != nil {
-		if errors.Is(rErr, ErrEntityNotFound) {
-			return nil, newEntityNotFound(id)
-		}
-		return nil, rErr
-	}
-	// The caller's own check runs before the locked check too: a check
-	// that refuses a row like an absent one must not be preceded by an
-	// error that confirms the row exists.
-	if pre.check != nil {
-		if err := pre.check(stored); err != nil {
-			return nil, err
-		}
-	}
-
-	// A locked (git-crypt) entity reads as a shell whose real property
-	// values are unavailable, so merging onto it and saving would persist
-	// the shell OVER the encrypted content — the same erasure this
-	// primitive exists to prevent, via encryption instead of redaction
-	// (RR-0QWLRC). Matches RecreateEntity's guard.
-	if stored.IsLocked() {
-		return nil, fmt.Errorf("entitymanager: PatchEntity: entity %s has inaccessible fields", id)
-	}
-
-	// Face from the STORED entity, not from `id`: `id` may be the fused
-	// boundary form ("POL-1@published"), which stateKey resolves onto the
-	// faced row — so the face actually being written is stored.Face, and
-	// authorizing without it would decide against the default face
-	// (BUG-Y0GNSB).
-	//
-	// stored.Ref(), not `id`: the caller may have passed the fused form
-	// ("POL-4@draft"), and the subject names the id and the face in SEPARATE
-	// fields. Passing the fused string as the ID would make the row-gate key
-	// disagree with every other write path, which names the bare id.
-	//
-	// A grant from AuthorizeUpdate for this very row and principal already
-	// asked this question and audited its denial, so asking again would
-	// only double the ACL work.
-	if !pre.grant.covers(ctx, m, stored) {
-		if err := m.authorizeAndAudit(ctx, entityUpdateRequest(stored.Type, stored.Ref())); err != nil {
-			return nil, err
-		}
-	}
-
-	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
-	if rowErr != nil {
-		return nil, rowErr
-	}
-
-	// Field-level gate, after the row-level decision.
-	if fieldGated(m) {
-		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
-			return nil, err
-		}
-	}
-	if err := checkContentWrite(ctx, m, stored, p.Content, pre.recheck); err != nil {
-		return nil, err
-	}
-	if err := rejectComputedPatch(m.deps, stored.Type, p.Properties, p.MetaUnset); err != nil {
-		return nil, err
-	}
-	if err := rejectFilePatch(m.deps.Meta, stored, p, fileProp); err != nil {
-		return nil, err
-	}
-
-	updated := stored.Clone()
-	p.Apply(updated)
-	pinStoredFileValues(m.deps.Meta, stored, updated, fileProp)
-	if err := rejectExternalRefChanges(m.deps.Meta, stored, updated, p.WriteExternalRefs); err != nil {
+	stored, updated, p, err := mergePatch(ctx, m, id, p, fileProp, pre)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1741,6 +1675,107 @@ func (m *Manager) patchEntityOnce(
 		_ = recordFieldDenial(ctx, m, stored, refused)
 	}
 	return res, err
+}
+
+// mergePatch reads the row id names, runs every check a patch needs before
+// its merged state is judged, and merges p onto the row. It writes nothing.
+// It returns the stored row, the merged one and p with its row ops resolved.
+func mergePatch(
+	ctx context.Context, m *Manager, id string, p entity.Patch, fileProp string, pre patchPre,
+) (stored, updated *entity.Entity, resolved entity.Patch, err error) {
+	// RAW read, deliberately ungated: this is write-prep, and the merge
+	// base must be the complete stored entity or hidden properties would
+	// be dropped from the clone and erased on save. Consolidating this
+	// read here is the point of the primitive — consumers no longer hold
+	// a raw store handle of their own.
+	//
+	// The id may be the fused boundary form ("POL-1@published"), so it is
+	// PARSED rather than used as a bare id: a bare id addresses the zero
+	// face, and a type declaring faces stores no row at the zero
+	// coordinate, so the faced form would resolve nothing (BUG-HC6I2T). The authorization below already reads the face
+	// off the stored row, so resolving it here is what makes that correct
+	// rather than accidentally right for unfaced types only.
+	stored, getErr := m.getEntityByRef(ctx, id)
+	if getErr != nil {
+		// Structural, not textual: consumers holding a narrow write
+		// interface (the Lua bindings) must be able to tell this apart
+		// from other hard errors without matching on the message.
+		return nil, nil, p, newEntityNotFound(id)
+	}
+	// A row the caller cannot read is refused like an absent one, before
+	// the locked check and the ACL check, so neither confirms it exists.
+	if rErr := requireReadableRow(ctx, faceGateOf(m), id, []*entity.Entity{stored}); rErr != nil {
+		if errors.Is(rErr, ErrEntityNotFound) {
+			return nil, nil, p, newEntityNotFound(id)
+		}
+		return nil, nil, p, rErr
+	}
+	// The caller's own check runs before the locked check too: a check
+	// that refuses a row like an absent one must not be preceded by an
+	// error that confirms the row exists.
+	if pre.check != nil {
+		if err := pre.check(stored); err != nil {
+			return nil, nil, p, err
+		}
+	}
+
+	// A locked (git-crypt) entity reads as a shell whose real property
+	// values are unavailable, so merging onto it and saving would persist
+	// the shell OVER the encrypted content — the same erasure this
+	// primitive exists to prevent, via encryption instead of redaction
+	// (RR-0QWLRC). Matches RecreateEntity's guard.
+	if stored.IsLocked() {
+		return nil, nil, p, fmt.Errorf("entitymanager: PatchEntity: entity %s has inaccessible fields", id)
+	}
+
+	// Face from the STORED entity, not from `id`: `id` may be the fused
+	// boundary form ("POL-1@published"), which stateKey resolves onto the
+	// faced row — so the face actually being written is stored.Face, and
+	// authorizing without it would decide against the default face
+	// (BUG-Y0GNSB).
+	//
+	// stored.Ref(), not `id`: the caller may have passed the fused form
+	// ("POL-4@draft"), and the subject names the id and the face in SEPARATE
+	// fields. Passing the fused string as the ID would make the row-gate key
+	// disagree with every other write path, which names the bare id.
+	//
+	// A grant from AuthorizeUpdate for this very row and principal already
+	// asked this question and audited its denial, so asking again would
+	// only double the ACL work.
+	if !pre.grant.covers(ctx, m, stored) {
+		if err := m.authorizeAndAudit(ctx, entityUpdateRequest(stored.Type, stored.Ref())); err != nil {
+			return nil, nil, p, err
+		}
+	}
+
+	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
+	if rowErr != nil {
+		return nil, nil, p, rowErr
+	}
+
+	// Field-level gate, after the row-level decision.
+	if fieldGated(m) {
+		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
+			return nil, nil, p, err
+		}
+	}
+	if err := checkContentWrite(ctx, m, stored, p.Content, pre.recheck); err != nil {
+		return nil, nil, p, err
+	}
+	if err := rejectComputedPatch(m.deps, stored.Type, p.Properties, p.MetaUnset); err != nil {
+		return nil, nil, p, err
+	}
+	if err := rejectFilePatch(m.deps.Meta, stored, p, fileProp); err != nil {
+		return nil, nil, p, err
+	}
+
+	updated = stored.Clone()
+	p.Apply(updated)
+	pinStoredFileValues(m.deps.Meta, stored, updated, fileProp)
+	if err := rejectExternalRefChanges(m.deps.Meta, stored, updated, p.WriteExternalRefs); err != nil {
+		return nil, nil, p, err
+	}
+	return stored, updated, p, nil
 }
 
 // updateCore is the shared post-authorization update pipeline: validate,
@@ -3634,7 +3669,7 @@ func prepareRelationFrom(
 		return nil, fErr
 	}
 	if aclErr := m.authorizeAndAudit(ctx,
-		RelationCreateRequest(m.deps.Meta, relType, source.typ, from, key.FromFace)); aclErr != nil {
+		RelationCreateRequest(m.deps.Meta, relType, source.typ, source.authID(from), key.FromFace)); aclErr != nil {
 		return nil, aclErr
 	}
 
