@@ -3363,7 +3363,12 @@ answers `404` for a query with several types.
 The address takes the params of the query, `page`, `per_page`, `sort`, `q`, `via`
 and `context`, `include`, `field_verdicts`, `comment_counts`, `world` and `as_of`.
 It refuses every other parameter with `400`, also `group_by`. `include` goes at
-most three relations deep, and `q` does not combine with `as_of`.
+most three relations deep. `q` has at most 1,000 characters and does not combine
+with `as_of`. `sort` names each property at most once. A value that is not valid
+text, or a query string rela cannot parse, is a `400`.
+
+The `Link` header gives the first, previous, next and last page of the same
+request.
 
 For a query with several types:
 
