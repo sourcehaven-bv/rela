@@ -95,7 +95,7 @@ func TestErase_RemovesOnlyThatTenant(t *testing.T) {
 		t.Fatalf("reopen tenant B: %v", err)
 	}
 	assertVisible(t, optB.Services, "TKT-org-b", "org-b")
-	if got := tenantAuditRecords(t, optB.Services, 1); len(got) != 1 {
+	if got := tenantAuditRecords(t, optB.Services); len(got) != 1 {
 		t.Errorf("tenant B's audit records = %d, want one", len(got))
 	}
 	if err = optB.Close(); err != nil {
