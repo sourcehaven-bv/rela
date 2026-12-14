@@ -1357,6 +1357,7 @@ deps:
   backendtest:
     mayDependOn:
       - appbuild
+      - audit
       # pgstore: ConnectDirect and the DSN helpers, from the postgres-tagged
       # file only.
       - pgstore
