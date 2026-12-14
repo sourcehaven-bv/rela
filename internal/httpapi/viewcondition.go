@@ -228,6 +228,7 @@ func (a *App) SetViewConditions(fn ViewConditionFunc) error {
 	}
 	a.viewConditions = withConditionRollups(fn, newRollupSource(a))
 	logViewConditionProblems(fn, a.State())
+	warnQueryConditionConflicts(fn, a.State(), a.acl)
 	return nil
 }
 
