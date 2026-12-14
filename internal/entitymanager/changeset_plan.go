@@ -544,9 +544,10 @@ func createdFamily(creates []ChangeOp) entityFamily {
 	return out
 }
 
-// edgeSources is [relationSources] as it would answer after the earlier ops:
-// the rows they create count as rows the caller reads, and the rows they patch
-// have their new values.
+// edgeSources is [relationSources] as it would answer after the earlier ops,
+// with the rows they create and the values they give. A created row counts as
+// a hidden face unless the caller reads every row like it: no stored row can
+// answer whether they will read this one.
 func (p *opPlan) edgeSources(ctx context.Context, key entity.RelationKey) ([]acl.EdgeSource, error) {
 	if !fieldGated(p.m) {
 		return nil, nil
@@ -560,7 +561,7 @@ func (p *opPlan) edgeSources(ctx context.Context, key entity.RelationKey) ([]acl
 	case len(rows) == 0:
 		sources, err = relationSources(ctx, p.m, key, nil)
 	case !key.FromFace.IsImplicit():
-		return []acl.EdgeSource{{Row: rows[0]}}, nil
+		sources = []acl.EdgeSource{{Row: rows[0]}}
 	default:
 		var stored []*entity.Entity
 		if _, stored, err = sourceRows(ctx, p.m, key.From); err != nil {
@@ -568,10 +569,22 @@ func (p *opPlan) edgeSources(ctx context.Context, key entity.RelationKey) ([]acl
 		}
 		sources, err = sourcesOfRows(ctx, p.m, slices.Concat(rows, stored))
 	}
-	for i := range sources {
-		sources[i].Row = p.patched(sources[i].Row)
+	if err != nil {
+		return nil, err
 	}
-	return sources, err
+	for i := range rows {
+		all, readErr := readsEveryRow(ctx, p.m, rows[i].Type, rows[i].Face)
+		if readErr != nil {
+			return nil, readErr
+		}
+		sources[i].HiddenFace = !all
+	}
+	for i := len(rows); i < len(sources); i++ {
+		if sources[i].Row, err = p.patched(ctx, sources[i].Row); err != nil {
+			return nil, err
+		}
+	}
+	return sources, nil
 }
 
 // createdRows returns the rows that the earlier ops create for the source of
@@ -588,11 +601,11 @@ func (p *opPlan) createdRows(ctx context.Context, key entity.RelationKey) ([]*en
 	return rows, nil
 }
 
-// patched returns row with the values the earlier patches give it.
-func (p *opPlan) patched(row *entity.Entity) *entity.Entity {
+// patched returns the stored row with the values the earlier patches give it.
+func (p *opPlan) patched(ctx context.Context, row *entity.Entity) (*entity.Entity, error) {
 	ops := p.sib.patches[row.Ref()]
 	if len(ops) == 0 {
-		return row
+		return row, nil
 	}
 	patch := foldPatches(ops...)
 	out := row.Clone()
@@ -606,7 +619,7 @@ func (p *opPlan) patched(row *entity.Entity) *entity.Entity {
 	if patch.Content != nil {
 		out.Content = *patch.Content
 	}
-	return out
+	return out, p.m.deps.Computed.Evaluate(ctx, out)
 }
 
 func (p *opPlan) checkMeta(

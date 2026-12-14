@@ -116,28 +116,34 @@ func sourceRows(ctx context.Context, m *Manager, id string) (family, readable []
 // among them and that the caller does not read on every row. The answer is
 // the same whether or not such a face is stored. rows is not empty.
 func mayHideFace(ctx context.Context, m *Manager, rows []*entity.Entity) (bool, error) {
-	if faceGateOf(m) == nil {
-		return false, nil
-	}
-	policy, hasPolicy := m.deps.ACL.(everyRowReader)
 	typ := rows[0].Type
 	for _, name := range metamodel.FaceOrderOf(m.deps.Meta, typ) {
 		face := entity.Face(name)
 		if slices.ContainsFunc(rows, func(e *entity.Entity) bool { return e.Face == face }) {
 			continue
 		}
-		if !hasPolicy {
-			return true, nil
-		}
-		all, err := policy.ReadsEveryRow(ctx, typ, face)
-		if err != nil {
-			return false, fmt.Errorf("read gate: %w", err)
-		}
-		if !all {
-			return true, nil
+		if all, err := readsEveryRow(ctx, m, typ, face); err != nil || !all {
+			return err == nil, err
 		}
 	}
 	return false, nil
+}
+
+// readsEveryRow reports whether the caller reads every row of typ on face,
+// whatever it holds. Without a read gate they do.
+func readsEveryRow(ctx context.Context, m *Manager, typ string, face entity.Face) (bool, error) {
+	if faceGateOf(m) == nil {
+		return true, nil
+	}
+	policy, ok := m.deps.ACL.(everyRowReader)
+	if !ok {
+		return false, nil
+	}
+	all, err := policy.ReadsEveryRow(ctx, typ, face)
+	if err != nil {
+		return false, fmt.Errorf("read gate: %w", err)
+	}
+	return all, nil
 }
 
 // relationReader is [endpointReader] for whole rows.

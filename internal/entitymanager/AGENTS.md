@@ -184,8 +184,11 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
 - The caller records a refusal as `denied-write` and limits the rate of calls.
   `Plan` does neither.
 - The `relations:` rules of a proposed edge are the ones a `FieldGated` write
-  asks (`judgeRelationOp`). `edgeSources` judges the source as the earlier ops
-  leave it. Do not add a second relation gate to the planner.
+  asks (`judgeRelationOp`). `edgeSources` judges the source with the rows and
+  values of the earlier ops. A row they create counts as hidden unless the
+  proposer reads every row of its type and face, so a role with a conditional
+  read can be refused an edge that a live write after the create would allow.
+  Do not add a second relation gate to the planner.
 - A new check in an ordinary write belongs in `Plan` too, unless it is in the
   next list.
 - Only the apply checks these, because they depend on several ops, or on what
@@ -194,6 +197,8 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   `enforce: write` rules; channel delete guards; a delete that takes along an
   entity a later op names. A condition that reads stored relations does not
   see the earlier ops, and neither does the check on stored unique values.
+  Whether the proposer may read or write a stored row is judged on its stored
+  values, and a row ref on the stored faces of its source.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 

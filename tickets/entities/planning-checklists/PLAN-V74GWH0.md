@@ -196,6 +196,18 @@ Each refusal asserts the rule id, the audit record and an unchanged store. A
 store or gate error refuses the write.
 
 
+### Planner of proposed changes
+
+Added after proposal mode landed on develop. The planner had its own relation
+gate, which judged every stored face of the source, unreadable ones included.
+
+- The planner asks the same rules as a live write, on the same sources, so a
+  proposal cannot tell a caller what an unreadable face holds.
+- The source is judged with the rows and values that earlier changes in the
+  proposal give it, computed values included. A row they create counts as
+  hidden unless the caller reads every row of its type and face.
+- What only the apply checks is listed in `internal/entitymanager/AGENTS.md`.
+
 ## Risk Assessment
 
 - [x] Technical risks assessed with mitigations

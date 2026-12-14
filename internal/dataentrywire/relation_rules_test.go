@@ -44,15 +44,17 @@ entities:
       published: {}
     properties:
       title: {type: string}
+      loud: {type: string, computed: 'entity.title .. "!"'}
 relations:
   blocks: {label: blocks, from: [ticket], to: [ticket]}
   relates: {label: relates, from: [ticket], to: [ticket]}
   covers: {label: covers, from: [policy], to: [ticket]}
+  echoes: {label: echoes, from: [policy], to: [ticket]}
   cites: {label: cites, from: [policy], to: [ticket], properties: {note: {type: string}}}
 `
 
 // Nobody may add or remove blocks. covers may be added only from a policy
-// titled "open", and the note on cites written only from one. alice reads the draft face of a policy, bob every face.
+// titled "open", echoes by its computed value, and the note on cites written only from one. alice reads the draft face of a policy, bob every face.
 const relationRulesPolicy = `roles:
   drafter:
     read: [ticket, "policy@draft"]
@@ -67,6 +69,8 @@ const relationRulesPolicy = `roles:
       policy:
         - relation: covers
           when: "entity.title == 'open'"
+        - relation: echoes
+          when: "entity.loud == 'open!'"
         - relation: cites
           fields: [{field: note}]
           when: "entity.title == 'open'"
@@ -116,6 +120,9 @@ func seedRow(t *testing.T, svc *appbuild.Services, typ, id string, face entity.F
 	e := entity.New(id, typ)
 	e.Face = face
 	e.SetString("title", title)
+	if typ == "policy" {
+		e.SetString("loud", title+"!")
+	}
 	if err := svc.Store().CreateEntity(context.Background(), e); err != nil {
 		t.Fatalf("seed %s: %v", id, err)
 	}
@@ -229,8 +236,22 @@ func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
 				t.Errorf("a proposal answers %v, the write %v", planErr, err)
 			}
 			if err == nil {
-				if err := svc.Store().DeleteRelation(context.Background(), key); err != nil {
-					t.Fatal(err)
+				if cleanErr := svc.Store().DeleteRelation(context.Background(), key); cleanErr != nil {
+					t.Fatal(cleanErr)
+				}
+			}
+
+			if _, seedErr := svc.Store().CreateRelation(context.Background(), key, nil); seedErr != nil {
+				t.Fatal(seedErr)
+			}
+			_, planErr = planner.Plan(ctx, nil, entitymanager.ChangeOp{Kind: entitymanager.ChangeUnrelate, Relation: key})
+			err = gated.DeleteRelation(ctx, key)
+			if tc.allowed != (err == nil) || fmt.Sprint(planErr) != fmt.Sprint(err) {
+				t.Errorf("remove: the write answers %v, a proposal %v, want allowed = %v", err, planErr, tc.allowed)
+			}
+			if err != nil {
+				if cleanErr := svc.Store().DeleteRelation(context.Background(), key); cleanErr != nil {
+					t.Fatal(cleanErr)
 				}
 			}
 
@@ -314,6 +335,9 @@ func TestRelationRules_PlanFollowsEarlierChanges(t *testing.T) {
 		"new face of a shut row":      {"bob", "P-shut", create("P-shut", "published", "open"), false},
 		"new shut face":               {"bob", "P-open", create("P-open", "published", "shut"), false},
 		"new open face":               {"bob", "P-open", create("P-open", "published", "open"), true},
+		"new face the caller cannot read": {
+			"alice", "P-open", create("P-open", "published", "open"), false,
+		},
 	} {
 		t.Run(name, func(t *testing.T) {
 			ctx := boundCtxFrom(context.Background(), t, svc, tc.user)
@@ -322,15 +346,17 @@ func TestRelationRules_PlanFollowsEarlierChanges(t *testing.T) {
 				t.Fatalf("the earlier change: %v", err)
 			}
 			first.Op.Seq = 1
-			_, err = planner.Plan(ctx, []entitymanager.ChangeOp{first.Op}, entitymanager.ChangeOp{
-				Kind:     entitymanager.ChangeRelate,
-				Relation: entity.RelationKey{From: tc.policy, Type: "covers", To: "T-1"},
-			})
-			if tc.allowed != (err == nil) {
-				t.Errorf("err = %v, want allowed = %v", err, tc.allowed)
-			}
-			if err != nil && !strings.Contains(err.Error(), "relation-affordance:not-creatable:covers") {
-				t.Errorf("refused for another reason: %v", err)
+			for _, rel := range []string{"covers", "echoes"} {
+				_, err = planner.Plan(ctx, []entitymanager.ChangeOp{first.Op}, entitymanager.ChangeOp{
+					Kind:     entitymanager.ChangeRelate,
+					Relation: entity.RelationKey{From: tc.policy, Type: rel, To: "T-1"},
+				})
+				if tc.allowed != (err == nil) {
+					t.Errorf("%s: err = %v, want allowed = %v", rel, err, tc.allowed)
+				}
+				if err != nil && !strings.Contains(err.Error(), "relation-affordance:not-creatable:"+rel) {
+					t.Errorf("%s: refused for another reason: %v", rel, err)
+				}
 			}
 		})
 	}
@@ -406,6 +432,11 @@ func TestRelationRules_TemplateDefaultsAreJudged(t *testing.T) {
 	}
 	open := entity.New("", "policy")
 	open.SetString("title", "open")
+	byComputed := linked(open)
+	byComputed.RelateType = "echoes"
+	if err := entitymanager.CheckLinkedRelation(ctx, gated, byComputed); err != nil {
+		t.Errorf("a computed value the rule allows: %v", err)
+	}
 	if _, err := entitymanager.CreateLinked(ctx, gated, linked(open)); err != nil {
 		t.Errorf("a title the rule allows: %v", err)
 	}

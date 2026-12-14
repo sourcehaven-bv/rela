@@ -399,7 +399,7 @@ func CheckLinkedRelation(ctx context.Context, m *Manager, lc LinkedCreate) error
 }
 
 // rowToCreate is the row a create of e with opts stores, with its template
-// defaults and before any hook or automation. The relation rules judge it as
+// defaults and computed values and before any hook or automation. The relation rules judge it as
 // the source of an edge, so a default cannot get past them. A handle that is
 // not field-gated judges nothing and gets nil.
 func rowToCreate(
@@ -413,9 +413,13 @@ func rowToCreate(
 		return nil, fmt.Errorf("unknown entity type: %s", e.Type)
 	}
 	row := entity.New(opts.ID, e.Type)
-	return row, proposeCreate(ctx, m.deps, def, row, createCoreOpts{
+	if err := proposeCreate(ctx, m.deps, def, row, createCoreOpts{
 		Face: opts.Face, TemplateVariant: opts.Variant, Properties: e.Properties, Content: e.Content,
-	})
+	}); err != nil {
+		return nil, err
+	}
+	canonicalizeStoredProps(m.deps.Meta, row.Type, row.Properties)
+	return row, m.deps.Computed.Evaluate(ctx, row)
 }
 
 // checkLinkedRelation checks the cardinality bound and the ownership rules
