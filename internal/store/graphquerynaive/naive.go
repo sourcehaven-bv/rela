@@ -398,7 +398,8 @@ func skipUnreadable(q store.GraphQuery, err error) bool {
 // through to the next chain coordinate rather than vanishing), and the
 // survivors resolve through [store.ResolveWorldPrimes]. The relation half of
 // a branch is a property of the entity, not of a face, so it is evaluated
-// once per id.
+// once per id. Under a read instant it also asks whether the id is still the
+// row's, which can differ per face, so each row is evaluated.
 //
 // Ranking in the store's ListEntities cannot be used here because a branch
 // filter is per (entity, face) and must run BEFORE that ranking — the SQL
@@ -409,6 +410,7 @@ func collectBranchPrimes(
 ) ([]*entity.Entity, error) {
 	rows := map[string]*entity.Entity{}
 	var cands []store.WorldCandidate
+	_, past := store.ReadInstant(ctx)
 	branchHolds := map[string][]bool{} // per id, per branch: the relation half
 	for e, err := range r.ListEntities(ctx, store.EntityQuery{
 		Type: q.EntityType, IDs: ids, Faces: store.AllFaces(), FaceIn: q.FaceIn,
@@ -420,6 +422,7 @@ func collectBranchPrimes(
 			return nil, err
 		}
 		holds, seen := branchHolds[e.ID]
+		seen = seen && !past
 		if !seen {
 			var hErr error
 			if holds, hErr = branchRelationHolds(ctx, r, e, q); hErr != nil {
@@ -480,13 +483,14 @@ func branchRowHolds(ctx context.Context, r Reader, e *entity.Entity, br store.Gr
 	return matchesProps(today, br.Props)
 }
 
-// InstantReader is a [Reader] that answers reads at an instant. Its version
-// history tells a row that still exists from a later one that reuses its id.
+// InstantReader is a [Reader] that answers reads at an instant. It tells a
+// row that still exists from a later one that reuses its id.
 type InstantReader interface {
 	Reader
-	// DeletedSinceInstant reports whether the row ref was deleted after the
-	// read instant on ctx.
-	DeletedSinceInstant(ctx context.Context, ref entity.Ref) (bool, error)
+	// HeldIDWhen reports whether the live row ref has held its id since
+	// before written. It is false when that is not known, or no live row
+	// ref exists.
+	HeldIDWhen(ctx context.Context, ref entity.Ref, written time.Time) (bool, error)
 }
 
 // rowToday returns the live row of e's id, type and face, and whether it
@@ -496,22 +500,52 @@ func rowToday(ctx context.Context, r Reader, e *entity.Entity) (row *entity.Enti
 	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
 		return e, true, nil
 	}
-	ir, ok := r.(InstantReader)
-	if !ok {
-		return nil, false, nil
-	}
-	if gone, err := ir.DeletedSinceInstant(ctx, e.Ref()); err != nil || gone {
-		return nil, false, err
-	}
-	for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
-		Type: e.Type, IDs: []string{e.ID}, Faces: store.AtFaces(e.Face),
-	}) {
-		if err != nil {
-			return nil, false, err
-		}
-		return live, true, nil
+	for live, err := range heldRows(ctx, r, e, store.AtFaces(e.Face)) {
+		return live, err == nil, err
 	}
 	return nil, false, nil
+}
+
+// sameEntity reports whether the entity of e, a row at the read instant on
+// ctx, still holds its id: a live row has held it since before e was written.
+// A gate reads today's edges by id, and those of another entity with the same
+// id say nothing about e. Without a read instant it is true. Like [rowToday]
+// it is false for a reader that is no [InstantReader].
+func sameEntity(ctx context.Context, r Reader, e *entity.Entity) (bool, error) {
+	if _, bound := store.ReadInstant(ctx); !bound || store.ReadsToday(ctx) {
+		return true, nil
+	}
+	for _, err := range heldRows(ctx, r, e, store.AllFaces()) {
+		return err == nil, err
+	}
+	return false, nil
+}
+
+// heldRows yields the live rows of e's id and type at faces that have held the
+// id since before e was written.
+func heldRows(
+	ctx context.Context, r Reader, e *entity.Entity, faces store.FaceSelection,
+) iter.Seq2[*entity.Entity, error] {
+	return func(yield func(*entity.Entity, error) bool) {
+		ir, ok := r.(InstantReader)
+		if !ok {
+			return
+		}
+		for live, err := range r.ListEntities(store.ReadToday(ctx), store.EntityQuery{
+			Type: e.Type, IDs: []string{e.ID}, Faces: faces,
+		}) {
+			held := true
+			if err == nil {
+				held, err = ir.HeldIDWhen(ctx, live.Ref(), e.UpdatedAt)
+			}
+			if !held && err == nil {
+				continue
+			}
+			if !yield(live, err) || err != nil {
+				return
+			}
+		}
+	}
 }
 
 // branchRelationHolds evaluates the relation half of each branch of q.Any
@@ -533,6 +567,12 @@ func branchRelationHolds(ctx context.Context, r Reader, e *entity.Entity, q stor
 func branchEdgesHold(
 	ctx context.Context, r Reader, e *entity.Entity, br store.GraphBranch, sel store.FaceSelection,
 ) (bool, error) {
+	if br.HasInbound == nil && br.HasOutbound == nil {
+		return true, nil
+	}
+	if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+		return false, err
+	}
 	ctx = store.ReadToday(ctx) // an Any branch is an ACL gate (DEC-TDEF3GD)
 	if br.HasInbound != nil {
 		ok, err := matchesPredicate(ctx, r, e, *br.HasInbound, store.DirectionIncoming, sel)
@@ -565,6 +605,11 @@ func matches(ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery
 	// HasInbound and HasOutbound are the ACL read gate: under a read instant
 	// they read today's edges, as the SQL backends' gate does (DEC-TDEF3GD).
 	gateCtx := store.ReadToday(ctx)
+	if q.HasInbound != nil || q.HasOutbound != nil {
+		if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+			return false, err
+		}
+	}
 	if q.HasInbound != nil {
 		ok, err := matchesPredicate(gateCtx, r, e, *q.HasInbound, store.DirectionIncoming, q.Faces)
 		if err != nil || !ok {
@@ -919,6 +964,9 @@ func matchesPredicateAt(
 	p store.RelationPredicate, dir store.Direction, sel store.FaceSelection, nesting int,
 ) (bool, error) {
 	if p.Gate {
+		if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
+			return false, err
+		}
 		ctx = store.ReadToday(ctx)
 	}
 	endpoints, err := expandSet(ctx, r, p.Endpoints, p.InheritThrough, p.Depth)
