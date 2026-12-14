@@ -47,12 +47,21 @@ Ways to reuse an id: create after delete, rename onto a deleted id (also as
 part of a type conversion), and a rename that only changes the case. The check
 fails closed: an unknown time hides the past from a reader who depends on a
 relation. So does a type change, a restore from history, and on SQLite the past
-before the last write that came before the upgrade.
+before the last write or rename that came before the upgrade.
 
-**Upgrade:** rows get a time that can be later than the real one, never
-earlier, as far as the history tells. Postgres takes the insert time or the last
-recorded rename, also for soft-deleted rows. SQLite recorded no insert time, so
-it takes the last write.
+**Upgrade:** rows get the latest time the database still knows, also
+soft-deleted ones. Postgres takes the insert time, SQLite the last write, because
+it recorded no insert time. A later rename onto the id counts on both. It is
+found by its `rename` version or by the id it retired (`retired_ids`). Before the
+fix SQLite did not change `updated_at` on a rename, so there the last write alone
+is too early for a renamed row.
+
+**Remaining after the upgrade:** a rename that left neither record still gives a
+time that is too early. Its version was not stored, and it either changed only
+the case of the id or came before `retired_ids` existed. A reader of the renamed
+entity can then still read the past of an older entity with that id. The next
+write does not repair this. It is accepted: it needs a reused id, a missed
+version and one of those two kinds of rename.
 
 **Remaining:** postgres dates a write by the start of its transaction, so a write
 that reuses an id can be dated slightly too early when other writes to that id

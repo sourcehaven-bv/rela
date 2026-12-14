@@ -427,16 +427,27 @@ var migrations = []migration{
 	},
 	{
 		// v44 → v45: id_since tells a row from a later one with the same id
-		// (BUG-FMNA8LT). Nothing recorded the insert time before, so a row
-		// from before gets its last write. That can hide its older past from
-		// a reader who depends on a relation, and never shows another one's.
+		// (BUG-FMNA8LT). See [idSinceBackfill].
 		to: 45,
 		apply: chain(
 			addColumns([]addedColumn{{"entities", "id_since"}, {"marked_entities", "id_since"}}),
-			sqlSteps(`UPDATE entities SET id_since = updated_at WHERE id_since IS NULL`,
-				`UPDATE marked_entities SET id_since = updated_at WHERE id_since IS NULL`),
+			sqlSteps(idSinceBackfill("entities"), idSinceBackfill("marked_entities")),
 		),
 	},
+}
+
+// idSinceBackfill dates the rows of table that have no id_since. Nothing
+// recorded the insert, and a rename left updated_at alone, so a row gets the
+// latest of its last write, its last rename version and the last id retired
+// into its id. That can be too late, which hides past from a reader who
+// depends on a relation. It is too early only for a rename that left neither
+// record: a rename whose version was not stored, and that either changed only
+// the case of the id or came before retired_ids existed.
+func idSinceBackfill(table string) string {
+	return `UPDATE ` + table + ` AS e SET id_since = max(e.updated_at,
+		COALESCE((SELECT max(v.created_at) FROM entity_versions v WHERE v.entity_id = e.id AND v.op = 'rename'), ''),
+		COALESCE((SELECT max(r.retired_at) FROM retired_ids r WHERE r.successor = e.id), ''))
+		WHERE e.id_since IS NULL`
 }
 
 // auditSubjectColumns are the face and lifecycle columns of audit_subjects,

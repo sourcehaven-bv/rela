@@ -22,7 +22,7 @@ func TestMigration0057_EntityIDSince(t *testing.T) {
 	}
 	exec(`ALTER TABLE entities DROP COLUMN id_since`)
 	exec(`UPDATE schema_version SET version = 56`)
-	for _, id := range []string{"PLAIN", "RENAMED", "EDITED", "MARKED", "MARKED-PLAIN"} {
+	for _, id := range []string{"PLAIN", "RENAMED", "EDITED", "RETIRED", "MARKED", "MARKED-PLAIN", "MARKED-RETIRED"} {
 		exec(`INSERT INTO entities (id, type, created_at, updated_at) VALUES ($1, 'feature', '2026-01-01', '2026-01-05')`, id)
 	}
 	exec(`INSERT INTO schema_versions (hash, projection) VALUES ('h', '{}')`)
@@ -31,6 +31,8 @@ func TestMigration0057_EntityIDSince(t *testing.T) {
 			principal_user, principal_tool, triggered_by) VALUES ($1, 'rename', 'OLD', 'feature', $2::timestamptz,
 			'', 'h', '', '', '')`, id, at)
 	}
+	exec(`INSERT INTO retired_ids (id, successor, retired_at) VALUES
+		('OLD-1', 'RETIRED', '2026-01-04'), ('OLD-2', 'MARKED-RETIRED', '2026-01-04'), ('OLD-3', 'RENAMED', '2026-01-02')`)
 	exec(`INSERT INTO marked_entities (id, face, deleted_by, row)
 		SELECT id, face, '', to_jsonb(e) FROM entities e WHERE id LIKE 'MARKED%'`)
 	exec(`DELETE FROM entities WHERE id LIKE 'MARKED%'`)
@@ -38,7 +40,7 @@ func TestMigration0057_EntityIDSince(t *testing.T) {
 	require.NoError(t, pgstore.Migrate(ctx, pool))
 	for id, want := range map[string]string{
 		"PLAIN": "2026-01-01", "RENAMED": "2026-01-05", "EDITED": "2026-01-03",
-		"MARKED": "2026-01-05", "MARKED-PLAIN": "2026-01-01",
+		"RETIRED": "2026-01-04", "MARKED": "2026-01-05", "MARKED-PLAIN": "2026-01-01", "MARKED-RETIRED": "2026-01-04",
 	} {
 		var ok bool
 		require.NoError(t, pool.QueryRow(ctx, `SELECT since = $2::timestamptz FROM (
