@@ -106,6 +106,10 @@ outside the gate), and the `fields:` gate in `rela test` actors.
    it stays. A refused re-assertion by a stale edit answers as an ACL refusal
    does.
 
+Residual: the data-entry API and row references of a new entity are judged
+without template defaults, and linked creates do not judge values a hook or
+trigger sets (TKT-95XCNUY).
+
 What stays ungated, and why:
 - Trigger outputs and cascades: operator configuration. They run with
   `cascadeWrite` or through `gated()`, which drops the field gate, as for

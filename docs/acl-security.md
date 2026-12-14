@@ -2075,10 +2075,13 @@ The rules are not asked for:
 
 The create, update and delete grants apply to these as before.
 
-A new entity that is created together with an edge is judged with its template
-defaults, before anything is written. Values that a trigger sets later can make
-a rule refuse the edge after the entity was created. On CalDAV and in an `llm:`
-action rela then deletes the new entity again as the caller. Without a delete
+When a flow or channel output, a promote, CalDAV or an `llm:` action creates an
+entity together with an edge, the new row is judged with its template defaults,
+before anything is written. The data-entry API and references in a `rows`
+property of a new entity are judged on the values that were sent, without
+template defaults. A value that a hook or trigger sets later is not judged for
+outputs and promotes. On CalDAV and in an `llm:` action the edge is judged again
+on the stored entity. If it is refused then, rela deletes the new entity again as the caller. Without a delete
 grant on the type the entity stays, without the edge, and the error says so.
 
 On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
