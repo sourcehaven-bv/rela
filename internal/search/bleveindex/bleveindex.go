@@ -561,8 +561,10 @@ func (idx *Index) SearchAdmitted(
 	}
 	if admit != nil {
 		// Admission needs each candidate's type. In the trivial world the
-		// hits are the whole candidate set, so they carry it themselves.
-		req.Fields = []string{"type", "face"}
+		// hits are the whole candidate set, so they carry it themselves, as
+		// a last sort key: the id has decided the order by then, and a
+		// stored field costs a read of the document per hit.
+		req.Sort = append(req.Sort, &searchpkg.SortField{Field: "type", Type: searchpkg.SortFieldAsString})
 	}
 
 	result, err := idx.index.Search(req)
@@ -682,7 +684,7 @@ func (idx *Index) resolveAdmittedHits(
 		parsed = append(parsed, faceHit{id: id, face: ptr})
 		if w.IsTrivial() {
 			if ptr.IsImplicit() && !seenID[id] {
-				typ, _ := hit.Fields["type"].(string)
+				typ := hit.Sort[len(hit.Sort)-1]
 				cands = append(cands, search.Candidate{ID: id, Type: typ, Face: ptr})
 			}
 		} else if !seenID[id] {

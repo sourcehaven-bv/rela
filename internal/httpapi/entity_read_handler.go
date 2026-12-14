@@ -715,8 +715,13 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	}
 
 	offset := (page - 1) * perPage
+	groupBy := params.Get(groupByParam)
+	var shared *sharedHits
+	if groupBy != "" {
+		shared = &sharedHits{}
+	}
 	entities, total, capped, err := h.queries().searchPage(r.Context(), query,
-		queryOptions{limit: perPage, exactType: typeFilter, offset: offset})
+		queryOptions{limit: perPage, exactType: typeFilter, offset: offset, shared: shared})
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
@@ -759,8 +764,8 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 			Capped:  capped,
 		},
 	}
-	if groupBy := params.Get(groupByParam); groupBy != "" {
-		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy)
+	if groupBy != "" {
+		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy, shared)
 		if err != nil {
 			writeListPipelineError(w, r, err)
 			return

@@ -105,6 +105,11 @@ type gatedListQuery struct {
 	//
 	// Nil: accepted. The number of rows is not limited.
 	budget *rowBudget
+	// texts answers the request's `q` for one type, from one search that all
+	// types of the request share.
+	//
+	// Nil: accepted. The read runs its own search.
+	texts typeTextSearch
 	// relationTargets is what each relation filter value names, keyed by
 	// its query key ([resolveRelationTargets]). The relation pass and the
 	// pushdown both read it, so they decide id or title the same way.

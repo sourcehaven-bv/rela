@@ -103,9 +103,10 @@ func (p *listPipeline) listPage(
 type listBounds struct {
 	// conditions compiles the view conditions of the config.
 	conditions ViewConditionFunc
-	// reach and budget are those of [gatedListQuery].
+	// reach, budget and texts are those of [gatedListQuery].
 	reach  map[string]bool
 	budget *rowBudget
+	texts  typeTextSearch
 }
 
 // listPageIn is listPage against state, captured once by a caller that
@@ -118,7 +119,7 @@ func (p *listPipeline) listPageIn(
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	gated.reach, gated.budget = bounds.reach, bounds.budget
+	gated.reach, gated.budget, gated.texts = bounds.reach, bounds.budget, bounds.texts
 	ctx, n, err := p.narrowing(ctx, bounds.conditions, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err
@@ -216,7 +217,11 @@ func (p *listPipeline) scopedSortedEntitiesScoped(
 		return []*entityPkg.Entity{}, nil, nil
 	}
 
-	searchResult, err := p.queries().freeTextIDsForType(ctx, queryGet(params, "q"), typeName)
+	texts := query.texts
+	if texts == nil {
+		texts = p.queries().sharedTextSearch(ctx, queryGet(params, "q"), []string{typeName})
+	}
+	searchResult, err := texts(typeName)
 	if err != nil {
 		return nil, nil, err
 	}

@@ -399,7 +399,7 @@ func TestV1FilteringNEMultipleValues(t *testing.T) {
 
 // fakeSearcher returns the configured ids for any non-empty Text query.
 // `gotTypes` records the q.Types it received so tests can assert that
-// freeTextIDsForType pins the search to the list's type rather than letting
+// sharedTextSearch pins the search to the list's type rather than letting
 // a stray `type:` token in the query escape that scope.
 //
 // `err`, when non-nil, is yielded once instead of hits — used to test the

@@ -96,7 +96,7 @@ func listRowsRead(listID string, list dataentryconfig.List, query url.Values) mu
 // type runs the single-type pipeline for the first page*perPage rows, under
 // its own read gate, field gate, scope and condition. The rows merge in one
 // order, ties broken by id; without a sort the order is by id. The total
-// sums the gated per-type totals.
+// sums the gated per-type totals. A text search runs once for all types.
 func (p *listPipeline) multiTypeListPage(
 	ctx context.Context, state *Schema, read multiTypeRead, page, perPage int,
 ) ([]*entityPkg.Entity, int, error) {
@@ -110,7 +110,10 @@ func (p *listPipeline) multiTypeListPage(
 	if len(parseSortParam(query)) == 0 {
 		query.Set("sort", idSortKey)
 	}
-	bounds := listBounds{conditions: compileOnce(p.conditions()), reach: read.reach, budget: read.budget}
+	bounds := listBounds{
+		conditions: compileOnce(p.conditions()), reach: read.reach, budget: read.budget,
+		texts: p.queries().sharedTextSearch(ctx, queryGet(query, "q"), read.types),
+	}
 	var merged []*entityPkg.Entity
 	total := 0
 	for _, t := range read.types {
