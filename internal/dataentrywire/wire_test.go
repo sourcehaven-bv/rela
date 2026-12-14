@@ -2,6 +2,7 @@ package dataentrywire_test
 
 import (
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -16,8 +17,10 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -54,10 +57,8 @@ lists:
     entity_type: doc
     condition: "entity.title == 'First'"
 `)
-	writeFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
-	writeFile(t, root, "entities/docs/DOC-2.md", "---\nid: DOC-2\ntype: doc\ntitle: Second\n---\n")
 
-	app := newWiredApp(t, root)
+	app := newWiredApp(t, root, []string{"First", "Second"})
 
 	rec := httptest.NewRecorder()
 	app.NewRouter().ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/docs?list_id=first_only", http.NoBody))
@@ -67,12 +68,14 @@ lists:
 	}
 	require.NoError(t, json.NewDecoder(rec.Body).Decode(&resp))
 	require.Len(t, resp.Data, 1, rec.Body.String())
-	assert.Equal(t, "DOC-1", resp.Data[0].ID)
+	assert.Equal(t, "DOC-001", resp.Data[0].ID)
 }
 
 // newWiredApp builds the data-entry app over the project at root, wired the
-// way every surface wires it, with a desktop principal.
-func newWiredApp(t *testing.T, root string) *httpapi.App {
+// way every surface wires it, with a desktop principal. It creates one doc
+// per title, as DOC-001, DOC-002 and so on. Entity files in root would not do:
+// the postgres build does not read them.
+func newWiredApp(t *testing.T, root string, titles []string, opts ...appbuild.Option) *httpapi.App {
 	t.Helper()
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 	paths, err := project.At(root, fsys)
@@ -81,9 +84,20 @@ func newWiredApp(t *testing.T, root string) *httpapi.App {
 	require.NoError(t, err)
 	svc, err := appbuild.New(appbuild.Config{
 		FS: fsys, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink,
-	}, appbuild.WithACL(acl.NopACL{}))
+		DatabaseURL: backendtest.DSN(t),
+	}, append([]appbuild.Option{appbuild.WithACL(acl.NopACL{})}, opts...)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })
+
+	desktop := principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
+	ctx := principal.With(t.Context(), desktop)
+	for i, title := range titles {
+		e := entity.New("", "doc")
+		e.SetString("title", title)
+		created, cerr := svc.EntityManager().CreateEntity(ctx, e, entity.CreateOptions{})
+		require.NoError(t, cerr)
+		require.Equal(t, fmt.Sprintf("DOC-%03d", i+1), created.Entity.ID)
+	}
 
 	resolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	require.NoError(t, err)
@@ -95,7 +109,7 @@ func newWiredApp(t *testing.T, root string) *httpapi.App {
 	require.NoError(t, err)
 	require.NoError(t, dataentrywire.Services(app, svc))
 	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
-		return principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
+		return desktop
 	})
 	return app
 }
@@ -115,9 +129,7 @@ entities:
         required: true
 `)
 	writeFile(t, root, "app.yaml", "app:\n  name: Test\n")
-	writeFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
-	writeFile(t, root, "entities/docs/DOC-2.md", "---\nid: DOC-2\ntype: doc\ntitle: Second\n---\n")
-	app := newWiredApp(t, root)
+	app := newWiredApp(t, root, []string{"First", "Second"})
 
 	body := `{"ranges":[{"kind":"entity","entities":["doc"],"op":"fingerprint"},` +
 		`{"kind":"entity","entities":["doc"],"op":"list","limit":10}]}`
@@ -131,5 +143,5 @@ entities:
 	assert.Equal(t, uint64(2), *resp.Ranges[0].Count)
 	assert.Len(t, resp.Ranges[0].Fingerprint, 32)
 	require.Len(t, resp.Ranges[1].Elements, 2)
-	assert.Equal(t, "doc/DOC-1", resp.Ranges[1].Elements[0].Address)
+	assert.Equal(t, "doc/DOC-001", resp.Ranges[1].Elements[0].Address)
 }

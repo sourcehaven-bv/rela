@@ -50,10 +50,11 @@ type mappedImportOutput struct {
 	} `json:"result"`
 }
 
-// TestImportMapped_CLI runs `rela import --mapping` on a filesystem
+// TestImportMapped_CLI runs `rela import --mapping` on a new
 // project: a dry run writes nothing, a run writes, and a second run plans
 // nothing.
 func TestImportMapped_CLI(t *testing.T) {
+	setBackendEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "imports"), 0o755))
@@ -113,6 +114,7 @@ func TestImportMapped_CLI(t *testing.T) {
 // cannot hide or rewrite plan lines: the text plan replaces control and
 // bidi runes, and the JSON output escapes them but decodes to the same key.
 func TestImportMapped_ControlCharacters(t *testing.T) {
+	setBackendEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.MkdirAll(filepath.Join(root, "imports"), 0o755))
