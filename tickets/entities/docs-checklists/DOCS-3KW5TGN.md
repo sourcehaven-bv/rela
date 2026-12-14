@@ -19,4 +19,4 @@ status: done
 ## External Documentation
 
 - [x] ~~Changelog entry added~~ (N/A: release notes come from PR titles)
-- [x] API docs updated (if applicable) (docs/data-entry/api-reference.md: `counting hits by group)
+- [x] API docs updated (if applicable) (docs/data-entry/api-reference.md: `Counting hits by group`)
