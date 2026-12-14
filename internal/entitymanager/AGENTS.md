@@ -199,6 +199,9 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   see the earlier ops, and neither does the check on stored unique values.
   Whether the proposer may read or write a stored row is judged on its stored
   values, and a row ref on the stored faces of its source.
+- The apply must ask the `relations:` rules again. An edge can be allowed only
+  because an earlier op patches its source, and `Needs` lists creates, not
+  patches.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 

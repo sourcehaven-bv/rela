@@ -22,3 +22,5 @@ there. Judge the same row on every path.
 
 A value that a before-save hook sets is not judged in a linked or batch create
 either. Decide whether it must be.
+
+The web API also judges the new row without its computed properties.
