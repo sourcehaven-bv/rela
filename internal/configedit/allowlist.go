@@ -15,7 +15,7 @@ type File string
 // `triggers:` only (TKT-ZT2KREN).
 const (
 	SchemaFile    File = "schema.yaml"
-	DataEntryFile File = "data-entry.yaml"
+	DataEntryFile File = "app.yaml"
 	FlowsFile     File = "flows.yaml"
 )
 
@@ -261,6 +261,10 @@ var editable = map[File][]string{
 		"lists.*.condition",
 		"lists.*.create_form",
 		"lists.*.create_forms.*",
+		// Named queries select rows the way a list does: their where and
+		// marks are conditions like lists.*.condition, they only narrow, and
+		// every read still goes through the ACL.
+		"queries.**",
 
 		// Deck's quick entry (TKT-24L1H36) names a form, a list and a desktop
 		// hotkey; it runs no code and grants nothing the form does not.

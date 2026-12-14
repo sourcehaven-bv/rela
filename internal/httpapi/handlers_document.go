@@ -4,7 +4,7 @@ import "time"
 
 // toDocumentRenderConfig converts the YAML-facing DocumentConfig into
 // the internal render config. configID is the key under `documents:` in
-// data-entry.yaml — propagated into the render config so it participates
+// app.yaml — propagated into the render config so it participates
 // in the singleflight/cache key and is exposed to Lua scripts as
 // rela.document.id.
 //

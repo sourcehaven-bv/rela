@@ -98,7 +98,7 @@ func RunMatchingFacesTests(t *testing.T, f Factory) {
 		relate(t, s, "U-both", "owns", "P-1")
 		relate(t, s, "U-both", "reviews", "P-1")
 
-		draft, published := face(t, "draft"), face(t, "published")
+		draft, published := entity.Face("draft"), entity.Face("published")
 		for _, tc := range []struct {
 			who  string
 			want []entity.Face
@@ -135,6 +135,8 @@ func RunMatchingFacesTests(t *testing.T, f Factory) {
 			})
 		}
 	})
+
+	t.Run("AnyBranchPropsPerFaceRow", func(t *testing.T) { testBranchPropsPerFaceRow(t, f) })
 
 	t.Run("BatchAnswersEachProbeLikeMatchingFaces", func(t *testing.T) {
 		s := f(t)
@@ -215,4 +217,33 @@ func RunMatchingFacesTests(t *testing.T, f Factory) {
 			assert.Equal(t, map[string][]entity.Face{id: {entity.ImplicitFace}}, got[i], "probe %d", i)
 		}
 	})
+}
+
+// testBranchPropsPerFaceRow pins that a branch's Props admit each face on its
+// own values, before the world ranks: a private draft does not hide the
+// published face.
+func testBranchPropsPerFaceRow(t *testing.T, f Factory) {
+	t.Helper()
+	s := f(t)
+	draft, published := entity.Face("draft"), entity.Face("published")
+	for fc, privacy := range map[entity.Face]string{draft: "private", published: "everyone"} {
+		e := entity.New("P-1", "page")
+		e.Face = fc
+		e.SetString("privacy", privacy)
+		require.NoError(t, s.CreateEntity(ctx(), e))
+	}
+	q := store.GraphQuery{EntityType: "page", Faces: store.AllFaces(), Any: []store.GraphBranch{{
+		Props: []store.PropPredicate{{Property: "privacy", Op: store.PropEqual, Value: "everyone", Scalar: true}},
+	}}}
+	got, err := s.MatchingFaces(ctx(), q, []string{"P-1"})
+	require.NoError(t, err)
+	assert.Equal(t, []entity.Face{published}, got["P-1"])
+
+	q.Faces = store.InWorld(store.NewWorldScope(map[string]store.TypeResolution{
+		"page": {Chain: []entity.Face{draft, published}, Fallback: store.FallbackExclude},
+	}))
+	got, err = s.MatchingFaces(ctx(), q, []string{"P-1"})
+	require.NoError(t, err)
+	assert.Equal(t, []entity.Face{published}, got["P-1"],
+		"the world falls through to the face the branch admits")
 }

@@ -72,7 +72,7 @@ const test = base.extend({
     const schema = path.join(testProject, "schema.yaml");
     fs.writeFileSync(schema, splice(fs.readFileSync(schema, "utf8"), "relations", CONTAINS_YAML));
 
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     let yaml = fs.readFileSync(file, "utf8");
     yaml = splice(yaml, "kanbans", KANBAN_YAML);
     yaml = splice(yaml, "views", VIEW_YAML);

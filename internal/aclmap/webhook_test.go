@@ -386,6 +386,35 @@ assignments:
 	}
 }
 
+// A hook in proposal mode is refused on every delivery, so its check fails
+// although its grants cover the mapping.
+func TestMapWebhook_ProposingHookFails(t *testing.T) {
+	t.Parallel()
+	const roles = `
+roles:
+  hook: {read: [ticket], create: [ticket]}
+assignments:
+  system:webhook:icinga-alert: hook
+`
+	const propose = "client_baselines: {hooks: {applies_to: [webhook], writes: propose}}\n"
+	for _, tc := range []struct {
+		name, policy string
+		wantOK       bool
+	}{{"live", roles, true}, {"propose", roles + propose, false}} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			res, err := buildWorld(t, tc.policy, nil, nil).eng.MapWebhook(context.Background(), "icinga-alert",
+				&aclmap.WebhookMapping{CreateType: "ticket"}, "", "", []string{"ticket"}, aclmap.Extras{})
+			if err != nil {
+				t.Fatalf("MapWebhook: %v", err)
+			}
+			if got := res.WebhookCheck.OK(); got != tc.wantOK {
+				t.Errorf("check OK = %v, want %v: %+v", got, tc.wantOK, res.WebhookCheck)
+			}
+		})
+	}
+}
+
 func TestMapWebhook_RejectsEmptyID(t *testing.T) {
 	t.Parallel()
 	w := hookWorld(t, hookPolicy)

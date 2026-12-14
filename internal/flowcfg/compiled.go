@@ -341,9 +341,9 @@ func (st State) clone() State {
 // WaitingFor returns the acl.yaml roles the state waits on, in file order.
 func (st State) WaitingFor() []string { return slices.Clone(st.waitingFor) }
 
-// Form returns the data-entry.yaml form a person who does the state's step
+// Form returns the app.yaml form a person who does the state's step
 // fills in (`form:`). Empty: the step has no form. Which properties the form
-// edits is data-entry.yaml's to say; flowcfg only holds the name.
+// edits is app.yaml's to say; flowcfg only holds the name.
 func (st State) Form() string { return st.form }
 
 // Outputs returns what a run writes when it enters the state, in file

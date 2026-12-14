@@ -156,8 +156,7 @@ export const BLOCK_COMMANDS: EditorCommand[] = [
   {
     id: 'taskList',
     label: 'Task list',
-    // The GFM preset ships an input rule for `[ ] ` but no command, so this
-    // names one defined locally in `taskListItem.ts`.
+    // Defined locally in `taskListItem.ts`, not the GFM preset's own toggle.
     command: TOGGLE_TASK_LIST_COMMAND,
     probe: { kind: 'nodeWhere', node: 'list_item', match: (a) => a.checked != null },
     // No `toggleTo`: the command inverts itself, because the three-state

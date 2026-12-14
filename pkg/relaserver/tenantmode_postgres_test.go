@@ -86,9 +86,9 @@ func newTenantDeploymentWith(t *testing.T, extra map[string]string) tenantDeploy
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"schema.yaml":     tenantSchema,
-		"data-entry.yaml": "app:\n  name: Tasks\n",
-		"acl.yaml":        tenantACL,
+		"schema.yaml": tenantSchema,
+		"app.yaml":    "app:\n  name: Tasks\n",
+		"acl.yaml":    tenantACL,
 	}
 	maps.Copy(files, extra)
 	for name, body := range files {
@@ -532,7 +532,7 @@ return {message = "saw: " .. tostring(v)}
 // Lua tools.
 func TestTenantMode_SaaSProfile(t *testing.T) {
 	d := newTenantDeploymentWith(t, map[string]string{
-		"data-entry.yaml":    saasDataEntry,
+		"app.yaml":           saasDataEntry,
 		".rela/secrets.yaml": "token: operator-token\n",
 		"actions/probe.lua":  saasProbeAction,
 		// ada may sync and run the command, so only tenant mode refuses them.

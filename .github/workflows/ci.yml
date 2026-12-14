@@ -1367,6 +1367,8 @@ jobs:
           go test -race -tags postgres ./internal/appbuild/...
           go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
             ./internal/cli/
+          # A tenant's scheduler run and its audit records stay in its own schema.
+          go test -race -tags postgres -run '^TestTenantScheduler_WritesOnlyIntoItsTenant$' ./internal/cli/
           go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
           go test -race -tags postgres ./internal/docscli/
           # docssite builds its scratch schema in the database rela-docs is
@@ -1485,7 +1487,8 @@ jobs:
             ./internal/appbuild/... \
             ./internal/httpapi/... \
             ./internal/desktopnotify/... \
-            ./internal/cli/...
+            ./internal/cli/... \
+            ./pkg/relaserver/...
           # The manager's write-concurrency tests race goroutines on purpose
           # (TKT-WE0S2K), so they run with -race here too.
           go test -race -tags sqlite -run 'TestConcurrency_' ./internal/entitymanager/

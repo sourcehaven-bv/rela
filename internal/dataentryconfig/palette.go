@@ -22,7 +22,7 @@ var ValidBadgeNames = map[string]bool{
 	"red": true, "orange": true, "yellow": true, "teal": true,
 }
 
-// PaletteConfig is the top-level palette configuration in data-entry.yaml.
+// PaletteConfig is the top-level palette configuration in app.yaml.
 type PaletteConfig struct {
 	PaletteColors `yaml:",inline"`
 	Badges        map[string]string `yaml:"badges,omitempty" json:"badges,omitempty"`

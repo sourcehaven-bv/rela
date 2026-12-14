@@ -48,5 +48,16 @@ func TestIsWriteStatement(t *testing.T) {
 
 func TestResolveLive(t *testing.T) {
 	sql := "SELECT 1 FROM " + storeutil.LiveTable("relations") + " r JOIN entities e ON TRUE"
-	require.Equal(t, `SELECT 1 FROM "s".relations r JOIN entities e ON TRUE`, storeutil.ResolveLive(sql, `"s"`))
+	require.Equal(t, `SELECT 1 FROM "s".relations r JOIN entities e ON TRUE`, storeutil.ResolveLive(sql, `"s"`, "'T'"))
+}
+
+func TestResolveLive_LiveRow(t *testing.T) {
+	sql := "SELECT " + storeutil.LiveRow("e") + ".properties ->> 'p' FROM " + storeutil.LiveTable("relations")
+	want := `SELECT (SELECT live_row.properties FROM "a$1".entities live_row` +
+		` WHERE live_row.id = e.id AND live_row.face = e.face AND live_row.type = e.type` +
+		` AND NOT EXISTS (SELECT 1 FROM "a$1".entity_versions gone WHERE gone.entity_id = e.id` +
+		` AND gone.face = e.face AND gone.op IN ('delete', 'purge')` +
+		` AND COALESCE(gone.content_at, gone.created_at) > 'T'))` +
+		` ->> 'p' FROM "a$1".relations`
+	require.Equal(t, want, storeutil.ResolveLive(sql, `"a$1"`, "'T'"))
 }

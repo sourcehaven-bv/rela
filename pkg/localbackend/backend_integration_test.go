@@ -90,11 +90,11 @@ func openTest(t *testing.T, root string) *backend {
 func TestDatabaseProject_FailedLoadReleasesTheDatabase(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", "app: [\n")
+	writeTestFile(t, root, "app.yaml", "app: [\n")
 	_, err := openBackend(root, nil)
 	require.Error(t, err)
 
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, root, "app.yaml", testDataEntry)
 	openTest(t, root)
 }
 
@@ -103,7 +103,7 @@ func TestDatabaseProject_FailedLoadReleasesTheDatabase(t *testing.T) {
 func TestDesktop_ListConditionApplies(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry+`lists:
+	writeTestFile(t, root, "app.yaml", testDataEntry+`lists:
   first_only:
     entity_type: doc
     condition: "entity.title == 'First'"
@@ -128,10 +128,10 @@ func TestDesktop_ListConditionApplies(t *testing.T) {
 // to attribute requests to, which the ACL would refuse.
 func TestDesktop_IgnoresACL(t *testing.T) {
 	t.Setenv("USER", "")
-	t.Setenv("RELA_DATAENTRY_USER", "")
+	t.Setenv("RELA_DEV_USER", "")
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, root, "app.yaml", testDataEntry)
 	writeTestFile(t, root, "acl.yaml", "roles:\n  nobody: {}\n")
 	h := openTest(t, root).Handler(nil)
 
@@ -140,7 +140,7 @@ func TestDesktop_IgnoresACL(t *testing.T) {
 	assert.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 }
 
-// A project with a schema but no data-entry.yaml anywhere still asks for
+// A project with a schema but no app.yaml anywhere still asks for
 // setup.
 func TestDatabaseProject_NeedsSetupWithoutDataEntry(t *testing.T) {
 	root := t.TempDir()
@@ -165,7 +165,7 @@ func TestRunNotifier_HiddenRowGivesNoNotice(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			t.Setenv("RELA_DATAENTRY_USER", "alice")
+			t.Setenv("RELA_DEV_USER", "alice")
 			root := t.TempDir()
 			writeTestFile(t, root, "schema.yaml", notifySchema)
 			writeTestFile(t, root, "desktop.yaml", notifyYAML)

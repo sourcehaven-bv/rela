@@ -99,7 +99,7 @@ const (
 	// capability. Implies [PermCommentDeleteOwn].
 	PermCommentDeleteAny = "comment:delete-any"
 
-	// PermConfigEdit permits rewriting schema.yaml and data-entry.yaml from
+	// PermConfigEdit permits rewriting schema.yaml and app.yaml from
 	// the in-app Configure space (TKT-F5NGMG). It is admin-equivalent: the
 	// holder reshapes the data model every other grant is written against.
 	// So it must be named: a role's `permissions: ["*"]` never matched a
@@ -718,21 +718,54 @@ func (g *RelationGrant) UnmarshalYAML(node *yaml.Node) error {
 //
 // Nil: node is never nil — yaml.v3 only calls UnmarshalYAML with a live node.
 func rejectUnknownGrantKeys(node *yaml.Node, block string, want ...string) error {
+	return rejectUnknownKeys(node, block+" grant", want...)
+}
+
+// rejectUnknownKeys fails when the mapping node of block has a key outside
+// want, naming the key and its line. The keys a YAML merge (`<<:`) brings in
+// are checked the same way.
+//
+// Nil: node is never nil, as for rejectUnknownGrantKeys.
+func rejectUnknownKeys(node *yaml.Node, block string, want ...string) error {
 	if node.Kind != yaml.MappingNode {
 		return nil // let the normal decode produce the type error
 	}
 	for i := 0; i+1 < len(node.Content); i += 2 {
 		key := node.Content[i].Value
+		if node.Content[i].Tag == "!!merge" {
+			if err := rejectUnknownMergedKeys(node.Content[i+1], block, want...); err != nil {
+				return err
+			}
+			continue
+		}
 		if !slices.Contains(want, key) {
 			// Report the source line, not an index: the caller decodes each
 			// grant on its own, so any counter here would number the KEYS of
 			// one mapping and read as if it named the offending grant.
 			return fmt.Errorf(
-				"%s grant at line %d: unknown key %q (want %s)",
+				"%s at line %d: unknown key %q (want %s)",
 				block, node.Content[i].Line, key, strings.Join(want, ", "))
 		}
 	}
 	return nil
+}
+
+// rejectUnknownMergedKeys is [rejectUnknownKeys] for the value of a merge key:
+// a mapping, an alias of one, or a list of these.
+func rejectUnknownMergedKeys(node *yaml.Node, block string, want ...string) error {
+	switch node.Kind {
+	case yaml.AliasNode:
+		return rejectUnknownMergedKeys(node.Alias, block, want...)
+	case yaml.SequenceNode:
+		for _, item := range node.Content {
+			if err := rejectUnknownMergedKeys(item, block, want...); err != nil {
+				return err
+			}
+		}
+		return nil
+	default:
+		return rejectUnknownKeys(node, block, want...)
+	}
 }
 
 // RelationWriteGrant declares, for ONE relation type, the ACL permission that

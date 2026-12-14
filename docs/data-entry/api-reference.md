@@ -823,7 +823,7 @@ Frames:
 | `live:changed`   | `{"key": "<key>"}`           | no    | A subscribed GET's response changed; re-fetch it     |
 | `ping`           | `{}`                         | yes   | Sent every 25 seconds                                |
 | `refresh`        | `refresh`                    | no    | Files changed; re-fetch everything                   |
-| `config-error`   | `{"file": ..., "error": ...}` | no   | A `data-entry.yaml` reload was rejected              |
+| `config-error`   | `{"file": ..., "error": ...}` | no   | An `app.yaml` reload was rejected              |
 | `config-changed` | `config-changed`             | no    | A Configure save replaced the server; reload the page |
 | `git`, `git:status` | `git`, `{}`               | no    | Git status changed                                   |
 
@@ -2063,7 +2063,7 @@ may add to another user's pile, but cannot read it (see the Lua and MCP guides).
 Every route needs an owner identity. A request with no usable identity (the
 `unknown` principal or a `system:*` one) gets 403. `GET /_sidebar` reports this
 as `piles_available`, and carries the operator's `piles:` block from
-`data-entry.yaml` (`actions`, `export`, `toggles`).
+`app.yaml` (`actions`, `export`, `toggles`).
 
 The schema may declare piles every user has (its top-level `piles:`). `GET
 /_piles` creates any the user does not hold yet and lists them first, in schema

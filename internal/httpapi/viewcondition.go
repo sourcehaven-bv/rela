@@ -112,6 +112,12 @@ func requestViewCondition(
 	fn ViewConditionFunc, s *Schema, typeName string, query map[string][]string,
 ) (ViewConditionMatcher, error) {
 	listID, kanbanID := queryGet(query, listIDParam), queryGet(query, kanbanIDParam)
+	if queryGet(query, queryIDParam) != "" {
+		if listID != "" || kanbanID != "" {
+			return nil, errBadViewID
+		}
+		return queryCondition(fn, s, query)
+	}
 	switch {
 	case listID != "" && kanbanID != "":
 		return nil, errBadViewID

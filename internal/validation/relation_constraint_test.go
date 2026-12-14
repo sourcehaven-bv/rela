@@ -275,7 +275,7 @@ func TestRelationConstraint_NoReader(t *testing.T) {
 // critical review-responses") silently becomes "always satisfied": the
 // count stays at 0 precisely because the targets could not be checked.
 // A min gate is conservative when it undercounts, a max gate is not, so
-// an unevaluable target counts as matching whenever Max is set.
+// an unevaluable target counts against Max and never toward Min.
 func TestRelationConstraint_UnevaluableTargetFailsClosed(t *testing.T) {
 	rule := metamodel.ValidationRule{
 		Name:        "no-open-critical",
@@ -413,5 +413,27 @@ func TestRelationConstraint_ReadFaultNamesNoEntity(t *testing.T) {
 	want := LoadError{RuleName: "needs-review", Message: `relations "has-review": relations could not be read`}
 	if len(got.LoadErrors) != 1 || got.LoadErrors[0] != want {
 		t.Errorf("load errors = %+v, want only %+v", got.LoadErrors, want)
+	}
+}
+
+// TestRelationConstraint_UnevaluableTargetNeverHelpsMin pins that a target the
+// `where` cannot be evaluated on does not satisfy `min:`, with or without a
+// `max:` on the same constraint.
+func TestRelationConstraint_UnevaluableTargetNeverHelpsMin(t *testing.T) {
+	for name, c := range map[string]metamodel.RelationConstraint{
+		"min":         {Where: []string{"nonexistent=open"}, Min: new(1)},
+		"min and max": {Where: []string{"nonexistent=open"}, Min: new(1), Max: new(9)},
+	} {
+		t.Run(name, func(t *testing.T) {
+			rule := metamodel.ValidationRule{Name: "r", Description: "needs one", EntityType: "ticket",
+				Relations: map[string]metamodel.RelationConstraint{"has-review-response": c}}
+			entities := []*entity.Entity{tkt("done"), {ID: "RR-1", Type: "review-response",
+				Properties: map[string]any{"status": "open"}}}
+			edges := [][3]string{{"TKT-1", "has-review-response", "RR-1"}}
+			svc := newWithGraph(t, relationWorkspace(t, rule, entities, edges), edges)
+			if res := svc.Check(context.Background(), entities, nil); len(res.Violations) != 1 {
+				t.Fatalf("violations = %+v, want one", res.Violations)
+			}
+		})
 	}
 }

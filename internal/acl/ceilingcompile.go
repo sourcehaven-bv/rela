@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // compiledCeiling is the resolved, per-request ceiling: what a client of a
@@ -44,6 +46,9 @@ type compiledCeiling struct {
 	// compiled from rather than re-deriving it per call. One source of truth,
 	// and no map walk on every field verdict in a list response.
 	baseline ClientBaseline
+
+	// writeMode is the baseline's write mode. No scope changes it.
+	writeMode writemode.Mode
 
 	read, create, update, del verbCeiling
 	permissions               permissionCeiling
@@ -160,6 +165,7 @@ func (p *Policy) ceilingFor(principalType string, scopes []string) compiledCeili
 		active:       true,
 		defaultWorld: p.DefaultWorld(),
 		baseline:     baseline,
+		writeMode:    baseline.WriteMode(),
 		read:         verbCeiling{allow: nilIfUnset(baseline.Read), deny: baseline.DenyRead},
 		create:       verbCeiling{allow: nilIfUnset(baseline.Create), deny: baseline.DenyCreate},
 		update:       verbCeiling{allow: nilIfUnset(baseline.Update), deny: baseline.DenyUpdate},

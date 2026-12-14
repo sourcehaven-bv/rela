@@ -46,7 +46,7 @@ func (c CardFigureSource) CardFigure(ctx context.Context, dashboard, card string
 	dash, ok := s.Cfg.DashboardByName(dashboard)
 	if !ok || dash == nil {
 		if dashboard == "" || dashboard == dataentryconfig.DefaultDashboardName {
-			return nil, fmt.Errorf("%w: data-entry.yaml has no dashboard: block", errCardNotCapturable)
+			return nil, fmt.Errorf("%w: app.yaml has no dashboard: block", errCardNotCapturable)
 		}
 		return nil, fmt.Errorf("%w: no dashboard named %s", errCardNotCapturable, strconv.Quote(dashboard))
 	}

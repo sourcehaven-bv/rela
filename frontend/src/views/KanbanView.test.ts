@@ -417,7 +417,7 @@ describe('KanbanView info regions (header/footer)', () => {
     )
 
     // What this proves: renderMarkdown (marked + DOMPurify) is actually IN the
-    // path between data-entry.yaml and v-html — the markdown was processed
+    // path between app.yaml and v-html — the markdown was processed
     // (<strong> exists, so the config string was not raw-passed to v-html) and
     // a script element did not survive.
     //

@@ -170,7 +170,7 @@ func (f *fakeTriggers) CheckTriggers(_ context.Context, edit TriggerEdit) ([]Tri
 
 func newHarness(t *testing.T, c counts, ready error) *harness {
 	t.Helper()
-	files := memFiles{"schema.yaml": []byte(testSchema), "data-entry.yaml": []byte(testDataEntry)}
+	files := memFiles{"schema.yaml": []byte(testSchema), "app.yaml": []byte(testDataEntry)}
 	act := &fakeActivator{files: files}
 	mem := audit.NewMemory()
 	trig := &fakeTriggers{}

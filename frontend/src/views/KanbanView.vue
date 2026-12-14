@@ -358,7 +358,7 @@ const pageState = computed<'pending' | 'loaded' | 'error'>(() => {
   return loading.value ? 'pending' : 'loaded'
 })
 
-// Admin-authored info regions from data-entry.yaml, rendered as sanitized
+// Admin-authored info regions from app.yaml, rendered as sanitized
 // markdown (renderMarkdown) above and below the board. Shares its resolvers and
 // its .view-info styles with EntityList so both views behave identically.
 const headerHtml = computed(() => renderMarkdown(viewHeaderMarkdown(kanbanConfig.value)))

@@ -5,15 +5,17 @@ title: Proposal write mode in policy
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-13"
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description
 
 Compile a write mode at load, not a runtime deny (acl-ceiling rule).
 
-- `writes: propose` on a `client_baselines` entry; the default config sets it for the agent baseline.
-- A scheduled script that declares the `ai` capability proposes by default; `schedules.yaml` can override either way. Plain scheduled scripts write live.
+- `writes: propose` on a `client_baselines` entry.
+- `writes: live|propose` on a scheduled task. The default is live. The defaults for AI-capable tasks and the agent baseline change in TKT-31MK2KR, once a proposal can be stored and reviewed.
 - Stdio MCP writes live; `--propose` opts in.
 - A principal in proposal mode has no per-call way to write live.
 - `rela acl audit` reports which principals and schedules propose.
@@ -29,7 +31,7 @@ attachment upload and delete, `convert_entity`, `run_action` with `apply: auto`,
 copies, rename, piles and leases writes that touch entities, and any write path
 added later. The refusal is decided from the compiled write mode at the request
 edge, not per tool, and a test lists every write tool and route and asserts it
-either proposes or refuses.
+either proposes or refuses. This ticket refuses; TKT-VZWBK1G adds proposing.
 
 The requirement covers the Lua write bindings as well as tools and routes. A
 scheduled script has no request edge, and `rela.attach_file`, `attach_render`,

@@ -19,6 +19,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/scheduler"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ACLCmd groups access-control commands.
@@ -83,7 +85,11 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	if err != nil {
 		return err
 	}
-	findings = aclaudit.Sort(append(findings, hookFindings...))
+	taskFindings, err := auditSchedules(svc, gate)
+	if err != nil {
+		return err
+	}
+	findings = aclaudit.Sort(slices.Concat(findings, hookFindings, taskFindings))
 	// The gate sees only the policy findings. Classification findings list
 	// access the operator may well intend, and nothing can suppress one, so
 	// counting them would make --fail-on=any fail every build.
@@ -108,7 +114,7 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	return nil
 }
 
-// auditWebhooks runs A15 over the hooks data-entry.yaml declares. A missing
+// auditWebhooks runs A15 over the hooks app.yaml declares. A missing
 // file declares no hooks. A file that cannot be read or parsed is never a
 // silent pass, because zero hooks would read as "no webhooks to cap": with
 // a --fail-on gate it is an error, so CI fails; without one it is a warning.
@@ -123,6 +129,44 @@ func auditWebhooks(svc *readServices, policy *acl.Policy, gate bool) ([]aclaudit
 		return nil, nil
 	}
 	return aclaudit.CheckWebhooks(policy, slices.Sorted(maps.Keys(loaded.cfg.Webhooks))), nil
+}
+
+// auditSchedules runs A18 over the tasks schedules.yaml declares. A file it
+// cannot read is an error under a gate and a warning without one, as for
+// [auditWebhooks].
+func auditSchedules(svc *readServices, gate bool) ([]aclaudit.Finding, error) {
+	tasks, err := proposingTasks(svc.Config)
+	if err != nil {
+		if gate {
+			return nil, fmt.Errorf("read %s for the proposing task check (A18): %w", scheduler.ConfigFile, err)
+		}
+		out.WriteWarning("could not read %s (%v); skipping the proposing task check (A18).", scheduler.ConfigFile, err)
+		return nil, nil
+	}
+	return aclaudit.CheckProposingTasks(tasks), nil
+}
+
+// proposingTasks lists the tasks that propose. A project without schedules.yaml has none.
+func proposingTasks(cfg config.Loader) ([]aclaudit.ProposingTask, error) {
+	data, err := cfg.Load(context.Background(), scheduler.ConfigFile)
+	if stderrors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := scheduler.ParseConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	var tasks []aclaudit.ProposingTask
+	for _, task := range parsed.Tasks {
+		if task.WriteMode() != writemode.Live {
+			caps := task.Capabilities
+			tasks = append(tasks, aclaudit.ProposingTask{Name: task.Name, External: caps.HTTP || caps.Mail || caps.AI})
+		}
+	}
+	return tasks, nil
 }
 
 // resolveFailOn computes the exit-code gate from --fail-on / --exit-code.
@@ -311,7 +355,7 @@ func sortedClone(xs []string) []string {
 	return out
 }
 
-// dataEntryPermissions adapts the project's data-entry.yaml to
+// dataEntryPermissions adapts the project's app.yaml to
 // aclaudit.PermissionConsumer. It lives here (the consumer side) rather than
 // in internal/aclaudit, for the same reason metamodelReader does: aclaudit
 // stays free of a dataentryconfig import and bounded to the one lookup the
@@ -324,7 +368,7 @@ func sortedClone(xs []string) []string {
 type dataEntryPermissions struct {
 	cfg *dataentryconfig.Config
 	// meta supplies the SCHEMA-side consumers. A copy's `guard.permission`
-	// gates publishing and lives in schema.yaml, not data-entry.yaml, so
+	// gates publishing and lives in schema.yaml, not app.yaml, so
 	// collecting only the latter reported every copy guard as dead config and
 	// advised deleting the permission that gates the copy.
 	//
@@ -443,7 +487,7 @@ func navigationPermissions(entries []dataentryconfig.NavigationEntry) []string {
 // by data-entry UI gates and by realtime.yaml, or a nil INTERFACE when either
 // file could not be read. Both are needed: a permission used only by a
 // realtime role would otherwise be reported dead. realtime.yaml is scanned,
-// not validated, like data-entry.yaml: a file that refers to a type the
+// not validated, like app.yaml: a file that refers to a type the
 // schema dropped still names its permissions, so only a file that does not
 // parse as YAML skips the check.
 //
@@ -484,13 +528,13 @@ func (c combinedPermissions) UsedPermissions() []string {
 	return out
 }
 
-// loadDataEntryPermissions reads and parses data-entry.yaml for the audit's
+// loadDataEntryPermissions reads and parses app.yaml for the audit's
 // permission-consumer view. It deliberately does NOT validate the config: the
-// audit's subject is acl.yaml, and a project whose data-entry.yaml is invalid
+// audit's subject is acl.yaml, and a project whose app.yaml is invalid
 // should still get its ACL findings.
 //
 // A missing file returns a consumer over an empty config, NOT nil — "the
-// project has no data-entry.yaml" is complete information (no UI gates exist),
+// project has no app.yaml" is complete information (no UI gates exist),
 // unlike "we could not look", which must suppress the dead-permission check.
 //
 // It reads through the injected [config.Loader] rather than the OS filesystem:

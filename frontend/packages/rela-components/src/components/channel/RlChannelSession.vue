@@ -32,7 +32,7 @@
  * signal: the current item has `aria-current="step"`, a next item has an
  * outline and hidden text, a final item an icon or hidden text.
  *
- * `compact` (data-entry.yaml `channels.<type>.session.display`) folds the
+ * `compact` (app.yaml `channels.<type>.session.display`) folds the
  * list at every width. At 32rem and wider the fold shows a short list in
  * place of the summary: the previous state (`session.previous`, the state
  * the session left), the current state and the next states, each with

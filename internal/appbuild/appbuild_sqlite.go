@@ -98,7 +98,12 @@ func New(cfg Config, opts ...Option) (*Services, error) {
 
 	// nil VisibleSearcher → assemble derives the generic search.NewVisible
 	// wrapper. Only the postgres recipe has a native implementation.
-	return assemble(base, st, searcher, nil, closer, overrides)
+	svc, err := assemble(base, st, searcher, nil, closer, overrides)
+	if err != nil {
+		_ = closer.Close()
+		return nil, err
+	}
+	return svc, nil
 }
 
 // KeepsMarkdownData reports whether the project keeps its data in markdown

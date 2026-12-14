@@ -8,7 +8,7 @@ func init() {
 	Register(&LinkToStringMigration{})
 }
 
-// LinkToStringMigration converts link: true to link: detail in data-entry.yaml.
+// LinkToStringMigration converts link: true to link: detail in app.yaml.
 // This enables the link field to support different link targets:
 //   - "detail" - link to entity detail view (default, replaces true)
 //   - "document/<name>" - link to document preview
@@ -19,7 +19,7 @@ func (m *LinkToStringMigration) Name() string {
 }
 
 func (m *LinkToStringMigration) Description() string {
-	return "Convert link: true to link: detail in data-entry.yaml"
+	return "Convert link: true to link: detail in app.yaml"
 }
 
 func (m *LinkToStringMigration) FileTypes() []FileType {

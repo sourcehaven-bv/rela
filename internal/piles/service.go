@@ -16,6 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/wakeup"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Icons is the allowlist of pile icons. The names are rela-components icon
@@ -171,12 +172,22 @@ func (s *Service) Owner(ctx context.Context) (string, error) {
 	return owner, nil
 }
 
+// writeOwner is [Service.Owner] for a method that writes. It refuses a caller
+// in proposal mode.
+func (s *Service) writeOwner(ctx context.Context) (string, error) {
+	if err := writemode.Refuse(ctx, "piles"); err != nil {
+		return "", err
+	}
+	return s.Owner(ctx)
+}
+
 // List returns the acting user's piles: the declared ones in schema order,
 // then the others, oldest first.
 //
 // Every declared pile is in the answer: one the user does not hold yet is
 // created first. That is the only write a list makes, once per user and
 // declared pile, so a user sees the schema's piles without having made them.
+// A caller in proposal mode makes no write and sees the piles that exist.
 func (s *Service) List(ctx context.Context) ([]Pile, error) {
 	owner, err := s.Owner(ctx)
 	if err != nil {
@@ -186,7 +197,7 @@ func (s *Service) List(ctx context.Context) ([]Pile, error) {
 	if err != nil {
 		return nil, err
 	}
-	if s.ensureDeclared(ctx, owner, ps) {
+	if writemode.From(ctx) == writemode.Live && s.ensureDeclared(ctx, owner, ps) {
 		if ps, err = s.store.ListPiles(ctx, owner); err != nil {
 			return nil, err
 		}
@@ -293,7 +304,7 @@ type CreateRequest struct {
 // Create makes a pile for the acting user.
 func (s *Service) Create(ctx context.Context, req CreateRequest) (_ Pile, err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return Pile{}, err
 	}
@@ -335,7 +346,7 @@ func (s *Service) create(ctx context.Context, owner string, req CreateRequest, m
 // is left unchanged.
 func (s *Service) Update(ctx context.Context, id string, name, icon *string) (_ Pile, err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return Pile{}, err
 	}
@@ -369,7 +380,7 @@ func (s *Service) Update(ctx context.Context, id string, name, icon *string) (_ 
 // Delete removes one of the acting user's piles.
 func (s *Service) Delete(ctx context.Context, id string) (err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return err
 	}
@@ -391,7 +402,7 @@ func (s *Service) Delete(ctx context.Context, id string) (err error) {
 // pile read items go first.
 func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int, err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return 0, err
 	}
@@ -421,7 +432,7 @@ func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int,
 // about which refs were on the pile, so it cannot be used to probe for them.
 func (s *Service) Remove(ctx context.Context, id string, refs []entity.Ref) (err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return err
 	}
@@ -605,7 +616,7 @@ func (s *Service) declaredPile(ctx context.Context, owner string, d Declared) (P
 // nothing about which refs were on the pile.
 func (s *Service) MarkRead(ctx context.Context, id string, refs []entity.Ref, all bool) (err error) {
 	defer func() { s.wakeActing(ctx, err) }()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return err
 	}
@@ -636,7 +647,7 @@ func (s *Service) MarkOpened(ctx context.Context, refs []entity.Ref) error {
 			s.wakeActing(ctx, nil)
 		}
 	}()
-	owner, err := s.Owner(ctx)
+	owner, err := s.writeOwner(ctx)
 	if err != nil {
 		return err
 	}
@@ -773,7 +784,10 @@ func (s *Service) pushTo(
 // pushOwner resolves the push target and reports whether it is another
 // user than the acting one.
 func (s *Service) pushOwner(ctx context.Context, target string) (owner string, foreign bool, err error) {
-	self, selfErr := s.Owner(ctx)
+	self, selfErr := s.writeOwner(ctx)
+	if writemode.From(ctx) != writemode.Live {
+		return "", false, selfErr
+	}
 	if target == "" {
 		return self, false, selfErr
 	}

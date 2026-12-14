@@ -88,7 +88,7 @@ export interface FlowWaiting {
   roles?: string[]
   /** The caller holds one of `roles` on the subject. */
   you_hold: boolean
-  /** The data-entry.yaml form the step is done through. */
+  /** The app.yaml form the step is done through. */
   form?: string
   /** The subject properties a step through `form` may send. */
   fields?: string[]

@@ -63,7 +63,7 @@
  *
  * Two inputs meet at `=~`, and they are not equally trusted:
  *
- * - **The pattern** comes from `data-entry.yaml` — written by an operator who
+ * - **The pattern** comes from `app.yaml` — written by an operator who
  *   already controls the whole form. **Trusted.**
  * - **The value** comes from a binding (`form.*`, `entity.*`) — i.e. whatever
  *   an end user typed. **Untrusted.**

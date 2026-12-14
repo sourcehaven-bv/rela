@@ -16,7 +16,7 @@ import (
 // It goes through DetectMigrations rather than checking schema.yaml against one
 // named migration, so it covers every file type `rela migrate --check` scans and
 // the whole registered migration set. A future migration that forgets the init
-// template — or a starter data-entry.yaml/acl.yaml that falls behind — fails
+// template — or a starter app.yaml/acl.yaml that falls behind — fails
 // here at introduction.
 func TestInitializeWithFS_NeedsNoMigration(t *testing.T) {
 	fs := storage.NewMemFS()

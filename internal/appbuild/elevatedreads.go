@@ -52,6 +52,18 @@ func NewElevationAuditor(sink audit.Audit) lua.ElevationRecorder {
 	return audit.NewElevationRecorder(sink)
 }
 
+// NewRefusalAuditor returns the recorder of script writes refused in proposal
+// mode. It returns the interface type for the reason given on
+// [NewElevationAuditor].
+//
+// Nil: a nil sink returns nil, which records nothing.
+func NewRefusalAuditor(sink audit.Audit) lua.RefusalRecorder {
+	if sink == nil {
+		return nil
+	}
+	return audit.NewRefusalRecorder(sink)
+}
+
 // familiesOption is the resolver option that lists a type's faces in
 // declaration order, from the compiled families scope (TKT-7IZHP0 design
 // §3.1, G18). Every resolver appbuild wires takes it, so a Family reads the

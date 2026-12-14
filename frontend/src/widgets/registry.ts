@@ -62,7 +62,7 @@ const hintKindToWidgetName: Record<WidgetHintKind, string> = {
 }
 
 // Hint kinds served by a dense-only component. These are NOT registered
-// widgets: a registered name is a valid `widget:` override in data-entry.yaml
+// widgets: a registered name is a valid `widget:` override in app.yaml
 // and must match the Go validator's table (TKT-3R7RF3). A dense component has
 // no edit mode, so it must not be selectable there.
 const DENSE_HINT_WIDGETS: Record<Exclude<DenseHintKind, WidgetHintKind>, Component> = {

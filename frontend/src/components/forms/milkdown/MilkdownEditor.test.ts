@@ -442,15 +442,34 @@ describe('MilkdownEditor toolbar availability', () => {
     const w = await mountEditor({ modelValue: '```\ncode\n```\n' })
     expect(disabled(w, 'Bold')).toBe(true)
     expect(disabled(w, 'Italic')).toBe(true)
+    expect(disabled(w, 'Inline code')).toBe(true)
     w.unmount()
   })
 
-  // Milkdown's ToggleInlineCode needs a real range, unlike ToggleStrong which
-  // can arm a stored mark at a collapsed cursor.
-  it('enables inline code only once a range is selected', async () => {
-    const w = await mountEditor({ modelValue: 'hello world\n' })
-    expect(disabled(w, 'Inline code')).toBe(true)
+  // Without a selection the button arms the mark for the next typed text, the
+  // way Bold does. An enabled button that had no effect would be a dead control.
+  it('arms inline code at a cursor, so the next typed text is code', async () => {
+    const w = await mountEditor({ modelValue: 'hello\n' })
+    expect(disabled(w, 'Inline code')).toBe(false)
+    await button(w, 'Inline code').trigger('click')
+    await flushPromises()
+    expect(button(w, 'Inline code').attributes('aria-pressed')).toBe('true')
 
+    const view = (
+      w.vm as unknown as {
+        editorViewForTest: { state: EditorState; dispatch: (tr: unknown) => void }
+      }
+    ).editorViewForTest
+    view.dispatch(view.state.tr.insertText('X'))
+    await flushPromises()
+    expect(
+      (w.vm as unknown as { guardedValue: () => { value: string } }).guardedValue().value
+    ).toBe('`X`hello\n')
+    w.unmount()
+  })
+
+  it('turns a selected range into inline code', async () => {
+    const w = await mountEditor({ modelValue: 'hello world\n' })
     const view = (
       w.vm as unknown as {
         editorViewForTest: { state: EditorState; dispatch: (tr: unknown) => void }
@@ -681,7 +700,6 @@ describe('MilkdownEditor write-back guard, through the component', () => {
   // against had been overwritten with the editor's own output.
   it.each([
     ['a setext heading', 'Title\n=====\n\nsome text\n'],
-    ['star bullets', '* one\n* two\n'],
     ['a star thematic break', 'a\n\n***\n\nb\n'],
     ['loose table padding', '| a | b |\n|---|---|\n| c | d |\n'],
   ])('emits nothing and keeps the original bytes for %s', async (_name, src) => {
@@ -698,14 +716,31 @@ describe('MilkdownEditor write-back guard, through the component', () => {
     w.unmount()
   })
 
-  it('keeps the original bytes for a body that needs no reformatting', async () => {
-    const src = '# Title\n\nsome text\n'
+  it.each([
+    ['a plain body', '# Title\n\nsome text\n'],
+    ['star bullets', '* one\n* two\n'],
+    ['parenthesized numbers', '1) one\n2) two\n'],
+  ])('reports %s as unchanged, because it needs no reformatting', async (_name, src) => {
     const w = await mountEditor({ modelValue: src })
     const guarded = (
       w.vm as unknown as { guardedValue: () => { value: string; verdict: string } }
     ).guardedValue()
     expect(guarded.value).toBe(src)
     expect(guarded.verdict).toBe('unchanged')
+    w.unmount()
+  })
+
+  it('keeps the bullets of a star list when one of its items is edited', async () => {
+    const w = await mountEditor({ modelValue: '* one\n* two\n' })
+    const vm = w.vm as unknown as {
+      editorViewForTest: { state: EditorState; dispatch: (tr: unknown) => void }
+      guardedValue: () => { value: string; verdict: string }
+    }
+    const view = vm.editorViewForTest
+    view.dispatch(view.state.tr.insertText('X', 3))
+    await flushPromises()
+    expect(vm.guardedValue().verdict).toBe('edited')
+    expect(vm.guardedValue().value.trim()).toBe('* Xone\n* two')
     w.unmount()
   })
 
