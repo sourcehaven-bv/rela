@@ -75,7 +75,8 @@ type Proposing struct {
 
 // Proposals returns the proposing side of a transport that writes through
 // [Services.EntityManager] and has no relation gate of its own: stdio MCP and
-// the scheduler. The ACL and every check of the manager still decide.
+// the scheduler. Every check of the manager still applies. The ACL decides for
+// the scheduler; stdio MCP runs without one.
 //
 // Nil: returned without [WithProposals].
 func Proposals(s *Services) *Proposing { return s.proposing }

@@ -82,6 +82,40 @@ func TestRename_FailsClosedOnNonNotFoundFetchError(t *testing.T) {
 	}
 }
 
+// TestPatch_KeepsNonNotFoundFetchError: a failure of the store is not reported
+// as a missing entity, neither by a patch nor by the plan of one.
+func TestPatch_KeepsNonNotFoundFetchError(t *testing.T) {
+	sentinel := errors.New("boom: transient backend error")
+	mgr, err := entitymanager.New(entitymanager.Deps{
+		Store:       &flakyGetStore{Store: memstore.New(), err: sentinel},
+		Meta:        parseMeta(t),
+		Templater:   nopTemplater{},
+		Audit:       audit.Nop{},
+		ACL:         acl.NopACL{},
+		Transitions: transitions.NoTransitions(),
+		FieldGate:   entitymanager.AllowAllFieldGate{},
+		AnchorGuard: entitymanager.NopAnchorGuard{},
+		ReservedIDs: reservedIDs{},
+	})
+	if err != nil {
+		t.Fatalf("entitymanager.New: %v", err)
+	}
+	plan, err := entitymanager.NewChangesets(mgr, &askedEdgeGate{})
+	if err != nil {
+		t.Fatalf("entitymanager.NewChangesets: %v", err)
+	}
+	patch := entity.Patch{Properties: map[string]any{"title": "x"}}
+	_, patchErr := mgr.PatchEntity(context.Background(), "REQ-1", patch)
+	_, planErr := plan.Plan(context.Background(), nil, entitymanager.ChangeOp{
+		Kind: entitymanager.ChangePatch, Ref: entity.Ref{ID: "REQ-1"}, Values: patch.Properties,
+	})
+	for name, got := range map[string]error{"patch": patchErr, "plan": planErr} {
+		if !errors.Is(got, sentinel) || errors.Is(got, entitymanager.ErrEntityNotFound) {
+			t.Errorf("%s: got %v, want the error of the store", name, got)
+		}
+	}
+}
+
 // TestRename_NotFoundStillReturnsTypedError pins that a genuine
 // not-found during the pre-fetch still falls through to renameEntity's
 // ErrEntityNotFound — the fail-closed change must not break the

@@ -656,11 +656,6 @@ func TestWriter_OtherSource(t *testing.T) {
 // longer read looks like one that is gone, also after a rename.
 func TestDescribe_HidesWhatTheCallerCannotRead(t *testing.T) {
 	t.Parallel()
-	const noTickets = `
-roles:
-  agent: {read: [page]}
-assignments: {alice: agent}
-`
 	setup := func(t *testing.T) (context.Context, *fixture, string) {
 		t.Helper()
 		f := newFixture(t)

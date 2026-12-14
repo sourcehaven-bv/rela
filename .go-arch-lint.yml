@@ -2369,6 +2369,9 @@ deps:
       - entitymanager
       - principal
       - proposals
+      # Their refusal errors only: what else the planner returns is a failure.
+      - store
+      - transitions
       # What the caller may still read of the rows its changeset names.
       - visibility
   # Realtime channels (TKT-DD8B6I). The domain package holds value types,

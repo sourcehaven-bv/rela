@@ -604,7 +604,7 @@
   },
   {
     "name": "show_changeset",
-    "description": "List your own proposals, newest first, or the changes in one of them with their state. It shows which properties a change sets, not the values. An entity that you cannot read, or that no longer exists, shows as (not available), and the change then has no state.",
+    "description": "List your own proposals, newest first, or the changes in one of them with their state. It shows which properties a change sets, not the values. An entity that you cannot read, or that no longer exists, shows as (not available). The change then has no state, and a submitted proposal no expiry. The list shows no expiry for submitted proposals, and shows one as submitted when nothing is left to review.",
     "inputSchema": {
       "properties": {
         "after": {

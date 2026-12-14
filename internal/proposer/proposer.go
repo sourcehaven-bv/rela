@@ -22,12 +22,15 @@
 // # Content that is erased meanwhile
 //
 // A proposal copies the stored values it changes, as the base that a reviewer
-// compares with. A purge of an entity removes the copies that are stored, but
-// not those still in memory. So [Writer.Finish] plans the ops of a run again
-// right before it stores them, and every op is planned once more after it is
-// stored. When a row is gone the op is refused. When the row holds something
-// else the op is taken out, and stored again with the new base. A purge that
-// comes later finds it.
+// compares with. A purge of an entity must remove the copies that are stored,
+// with PurgeEntity of the proposal store. Nothing calls that yet (TKT-1D3WNR8).
+//
+// It cannot remove the copies still in memory. So [Writer.Finish] plans the ops
+// of a run again right before it stores them, and every op is planned once more
+// after it is stored. When a row is gone the op is refused. When the row holds
+// something else the op is taken out, and stored again with the new base. A
+// purge that comes later finds it. A run is stored at most three times. When
+// rows still change by then, it fails and nothing stays stored.
 //
 // This is about the bases. A proposed value is what the caller gave, and a
 // script can have copied text into it that it read before the erasure.

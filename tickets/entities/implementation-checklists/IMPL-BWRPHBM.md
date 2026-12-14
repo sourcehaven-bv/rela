@@ -27,13 +27,13 @@ status: done
 
 ## Manual Verification
 
-- [x] Feature manually tested end-to-end
+- [x] ~~Feature manually tested end-to-end~~ (N/A: production has no changeset store yet; end-to-end tests cover it)
 - [x] Each acceptance criterion verified with test scenario from planning
 - [x] Edge cases manually verified
 
 **Verification Evidence:**
 - End-to-end tests through the production wiring on the file store, SQLite and
-Postgres: stdio MCP, HTTP MCP and the scheduler. The graph stays the same, the
+Postgres, with the proposal store in memory: stdio MCP, HTTP MCP and the scheduler. The graph stays the same, the
 changes are stored, and a relation to a proposed entity works.
 - The store conformance suite runs on the file and Postgres backends.
 - The route test covers every registered route under `/api/`.

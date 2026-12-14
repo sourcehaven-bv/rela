@@ -14,6 +14,8 @@ type Summary struct {
 	ID      string
 	Status  proposals.Status
 	Created time.Time
+	// Expires is zero when the caller may not read an entity the changeset
+	// names, see [Writer.Describe], and in a list of submitted ones.
 	Expires time.Time
 	// Changes is the number of ops.
 	Changes int
@@ -142,7 +144,7 @@ func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summar
 		w.recordChangeset(context.WithoutCancel(ctx), s.id, attemptRun, err)
 		return Summary{}, err
 	}
-	return summarize(cs), nil
+	return handedIn(cs, w.deps.Clock.Now()), nil
 }
 
 // finish stores and submits ops, or leaves nothing stored. It plans them again
@@ -250,7 +252,7 @@ func (w *Writer) submitOps(
 // attempt of the run did, or a connection broke after the last step was done.
 func (w *Writer) submitted(ctx context.Context, s *Session) (proposals.Changeset, bool) {
 	cs, err := w.own(ctx, s.proposer, s.source, s.id)
-	return cs, err == nil && cs.Status == proposals.StatusSubmitted
+	return cs, err == nil && (cs.Status == proposals.StatusSubmitted || cs.Status == proposals.StatusStale)
 }
 
 // Submit hands an open changeset of the caller to the reviewers. After that it
@@ -270,7 +272,7 @@ func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error)
 	if err != nil {
 		return Summary{}, w.refused(ctx, id, attemptSubmit, explain(ctx, err, ""))
 	}
-	return summarize(out), nil
+	return handedIn(out, now), nil
 }
 
 // Withdraw takes back a changeset of the caller that is not decided yet. One
@@ -292,8 +294,9 @@ func (w *Writer) withdraw(ctx context.Context, p proposals.Proposer, cs proposal
 			return explain(ctx, err, "")
 		}
 	}
-	_, err := w.deps.Store.Transition(ctx, cs.ID, p, []proposals.Status{proposals.StatusSubmitted},
-		proposals.StatusWithdrawn, now.Add(proposals.MaxUnreviewedLifetime), now)
+	from := []proposals.Status{proposals.StatusSubmitted, proposals.StatusStale}
+	_, err := w.deps.Store.Transition(ctx, cs.ID, p, from, proposals.StatusWithdrawn,
+		now.Add(proposals.MaxUnreviewedLifetime), now)
 	if errors.Is(err, proposals.ErrConflict) {
 		return &RefusedError{
 			Reason: "this proposal can no longer be withdrawn: a person is handling it or has decided on it", Err: err,
@@ -304,7 +307,9 @@ func (w *Writer) withdraw(ctx context.Context, p proposals.Proposer, cs proposal
 }
 
 // List returns one page of the caller's changesets from source, newest first,
-// and the cursor of the next page, empty after the last.
+// and the cursor of the next page, empty after the last. It does not look which
+// entities the caller may read, so it shows every changeset as
+// [Writer.Describe] does when one of them is hidden.
 func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, string, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
@@ -321,7 +326,7 @@ func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, str
 	}
 	out := make([]Summary, len(found))
 	for i, cs := range found {
-		out[i] = Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires}
+		out[i] = veiled(Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires})
 		for _, n := range cs.Counts {
 			out[i].Changes += n
 		}
@@ -376,6 +381,14 @@ func (w *Writer) own(
 		return proposals.Changeset{}, storeErr(proposals.ErrNotFound, "")
 	}
 	return cs, nil
+}
+
+// handedIn is the answer to a caller that submitted cs at now. A changeset
+// whose entities are all gone is stale at once; the answer does not say so.
+func handedIn(cs proposals.Changeset, now time.Time) Summary {
+	out := summarize(cs)
+	out.Status, out.Expires = proposals.StatusSubmitted, now.Add(SubmittedLifetime)
+	return out
 }
 
 func summarize(cs proposals.Changeset) Summary {

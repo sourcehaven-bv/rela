@@ -1703,6 +1703,9 @@ func mergePatch(
 	// off the stored row, so resolving it here is what makes that correct
 	// rather than accidentally right for unfaced types only.
 	stored, getErr := m.getEntityByRef(ctx, id)
+	if getErr != nil && !errors.Is(getErr, store.ErrNotFound) {
+		return nil, nil, p, fmt.Errorf("entitymanager: read %s: %w", id, getErr)
+	}
 	if getErr != nil {
 		// Structural, not textual: consumers holding a narrow write
 		// interface (the Lua bindings) must be able to tell this apart

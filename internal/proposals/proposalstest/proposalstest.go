@@ -675,6 +675,11 @@ func testMarkStale(t *testing.T, newStore Factory) {
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
 	assert.Equal(t, proposals.StatusStale, got.Status, "nothing is left to accept")
+	got, err = s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusStale}, proposals.StatusWithdrawn,
+		T0.Add(day), T0)
+	require.NoError(t, err)
+	assert.Equal(t, proposals.StatusWithdrawn, got.Status)
+	assert.Equal(t, T0.Add(day), got.Expires)
 }
 
 func testPurgeEntity(t *testing.T, newStore Factory) {

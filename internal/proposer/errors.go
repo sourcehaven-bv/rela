@@ -12,8 +12,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // changeRename names a refused rename in the audit log; it is no kind of op.
@@ -24,7 +26,9 @@ const changeRename entitymanager.ChangeKind = "rename"
 const (
 	ruleKindProposal = "proposal"
 	classClosed      = "closed"
+	classInvalid     = "invalid"
 	classLimit       = "limit"
+	classNotFound    = "not-found"
 	classTooLarge    = "too-large"
 )
 
@@ -92,7 +96,7 @@ func explain(ctx context.Context, err error, full string) error {
 	case err == nil:
 		return nil
 	case errors.Is(err, proposals.ErrNotFound):
-		reason, class = reasonNotFound, "not-found"
+		reason, class = reasonNotFound, classNotFound
 	case errors.Is(err, proposals.ErrConflict):
 		reason, class = reasonClosed, classClosed
 	case errors.Is(err, proposals.ErrLimit):
@@ -111,10 +115,17 @@ func explain(ctx context.Context, err error, full string) error {
 
 // recordRefusal writes the denied-write record of a refused proposal. It names
 // what was attempted and the class of the refusal, and no values. A failure of
-// the server and a ctx that was canceled refused nothing.
+// the server and a ctx that was canceled refused nothing. Such a failure goes
+// to the log, unless [failed] wrote it there already.
 func (w *Writer) recordRefusal(ctx context.Context, subject *audit.Subject, attempted string, err error) {
 	summary := refusalSummary(err)
-	if ctx.Err() != nil || summary == "" {
+	if summary == "" {
+		if logged := new(RefusedError); !errors.As(err, &logged) {
+			_ = failed(ctx, "a change could not be checked", err)
+		}
+		return
+	}
+	if ctx.Err() != nil {
 		return
 	}
 	w.deps.Audit.Record(audit.Stamp(ctx, audit.Record{
@@ -148,30 +159,60 @@ func refusalSummary(err error) string {
 	return fmt.Sprintf("denied: proposal refused (rule_kind=%s rule_id=%s)", kind, id)
 }
 
+// refusals are the errors of the planner that refuse a change, with the class
+// of each. An error that is neither here nor a type that [refusalRule] knows is
+// a failure, such as one of the database.
+var refusals = []struct {
+	err   error
+	class string
+}{
+	{acl.ErrForbidden, "forbidden"},
+	{entity.ErrHasRelations, "has-relations"},
+	{entitymanager.ErrEntityNotFound, classNotFound},
+	{entitymanager.ErrRelationNotFound, classNotFound},
+	{store.ErrNotFound, classNotFound},
+	{entitymanager.ErrEntityAlreadyExists, "exists"},
+	{entity.ErrRelationAlreadyExists, "exists"},
+	{entitymanager.ErrFaceRequired, classInvalid},
+	{entitymanager.ErrRelationFaceRequired, classInvalid},
+	{entitymanager.ErrFaceNotDeclared, classInvalid},
+	{entitymanager.ErrCustomIDNotAllowed, classInvalid},
+	{entitymanager.ErrRowOp, classInvalid},
+	{entity.ErrRowOpsShape, classInvalid},
+	{transitions.ErrIllegalTransition, "transition"},
+	{transitions.ErrIllegalEntry, "transition"},
+	{transitions.ErrPreconditionFailed, "transition"},
+}
+
+// refusalRule returns the rule that gave err, and an empty id when err is no
+// refusal.
 func refusalRule(err error) (kind, id string) {
 	var forbidden *acl.ForbiddenError
 	var refused *RefusedError
 	var invalid *entitymanager.ValidationError
 	var clash *entitymanager.PlanRefusedError
-	var missing interface{ EntityNotFound() bool }
+	var computed *entitymanager.ComputedWriteError
+	var file *entitymanager.FileWriteError
+	var edge *entitymanager.InvalidRelationError
 	kind = ruleKindProposal
 	switch {
 	case errors.As(err, &forbidden):
 		return forbidden.Decision.RuleKind, forbidden.Decision.RuleID
-	case errors.Is(err, acl.ErrForbidden):
-		return kind, "forbidden"
-	case errors.Is(err, entity.ErrHasRelations):
-		return kind, "has-relations"
 	case errors.As(err, &refused):
 		return kind, refused.class
-	case errors.As(err, &invalid):
-		return kind, "invalid"
+	case errors.Is(err, context.Canceled), errors.Is(err, context.DeadlineExceeded):
+		return kind, ""
+	case errors.As(err, &invalid), errors.As(err, &computed), errors.As(err, &file), errors.As(err, &edge):
+		return kind, classInvalid
 	case errors.As(err, &clash):
 		return kind, "earlier-change"
-	case errors.As(err, &missing):
-		return kind, "not-found"
 	}
-	return kind, "refused"
+	for _, known := range refusals {
+		if errors.Is(err, known.err) {
+			return kind, known.class
+		}
+	}
+	return kind, ""
 }
 
 // subjectOf names the row of op. The caller chose every part of it, and a

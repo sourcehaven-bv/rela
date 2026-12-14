@@ -64,7 +64,7 @@ script leaves none. A repeated run makes no second one.
 **Technical Approach:**
 
 1. `internal/proposals`
-   - `Append` takes the last seq the caller planned against. When the changeset
+   - `Append` and `RemoveLast` take the revision the caller planned against. When the changeset
 has moved on it returns `ErrChanged`, and the writer plans again.
    - `RemoveLast(id, proposer, source, seq)` removes the op `seq` of an open
 changeset, only when it is the last op, and raises `SeqFloor`.
@@ -122,7 +122,7 @@ with the proposed values on top.
 6. Scheduler
    - `runEngine` opens a buffered session when `writemode.From(ctx)` is proposing
 and a proposer is set, with source `schedule:<task>`.
-   - The changeset id is derived from the run id, so a retry after a crash finds
+   - The changeset id is derived from the task, its `run_as` and the attempt id that the scheduler state keeps until a success, so a retry after a crash finds
 the submitted changeset instead of making a second one.
    - The caps are checked before the script starts, so that a blocked run does not
 repeat AI calls or mail. The message says to review or withdraw first.
@@ -162,11 +162,10 @@ after a crash); joining the newest open changeset over HTTP (mixes clients).
 **Input Sources & Validation:** tool arguments and script calls. They get the
 size checks of the changeset store and all checks of a live write.
 
-- Rate: per proposer identity and process, 300 at once and 5 per second after. The
+- Rate: per proposer identity and process, 300 at once and 5 per second after. A user gets three times that over all clients. Adding to a stored changeset takes two tokens. The
 table of identities is bounded and drops full buckets first.
 - Open changeset: 7 days for MCP. Submitted: 30 days.
-- The caps of the store hold. A schedule whose proposals nobody reviews fails from
-its 21st run on.
+- The caps of the store hold. A schedule fails while 20 of its proposals wait for a review.
 
 **Security-Sensitive Operations:**
 
@@ -174,7 +173,7 @@ its 21st run on.
 | --- | --- |
 | A proposer writes live | `Switch` picks by ctx; `writemode.With` only tightens; the manager refuses a proposing ctx itself; unwired parts refuse |
 | A new tool, route or binding writes live | Unclassified ones are refused; listing tests |
-| Reading or changing another's changeset | Every store method of the proposer matches its identity; foreign, expired and missing answer the same |
+| Reading or changing another's changeset | Every write of the proposer matches its identity, and the writer checks the owner on reads; foreign, expired and missing answer the same |
 | Two clients of one user with different rights | Type and scopes are in the identity; no implicit join over HTTP |
 | An op retargets to a live entity | `Append` and `RemoveLast` fail when the changeset moved on; a create that lost its id stays and blocks what builds on it |
 | Probing hidden data through `Plan` | Same checks and messages as a live write; constant delete warning; audit of every refusal; rate limit |

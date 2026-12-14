@@ -42,3 +42,8 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 
 Accepting must not ship before a release with TKT-OS513VI: in a rolling deploy
 an older binary keeps an old proposer on a row that it edits directly.
+
+## Requirements that the design of TKT-VZWBK1G leaves to this ticket
+
+- Turn the store on with one `appbuild.WithProposals` value per project. A server with several tenants needs one per tenant, and a Configure save must reuse it (`pkg/relaserver/configure_fs.go`).
+- Judge the need for a DPIA and the place of changesets in the export again.

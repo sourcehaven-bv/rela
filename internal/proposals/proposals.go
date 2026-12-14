@@ -162,13 +162,15 @@ func (s Status) Undecided() bool {
 
 // CanTransition reports whether [Store.Transition] may move a changeset from
 // from to to. Only the proposer's own moves are here; the decided statuses
-// are derived by [Store.CompleteOps] and [Store.RejectOps].
+// are derived by [Store.CompleteOps] and [Store.RejectOps]. A stale changeset can
+// be withdrawn like a submitted one, so that a withdrawal does not tell its
+// proposer that an entity it cannot read is gone.
 func CanTransition(from, to Status) bool {
 	switch to {
 	case StatusSubmitted:
 		return from == StatusOpen
 	case StatusWithdrawn:
-		return from == StatusOpen || from == StatusSubmitted
+		return from == StatusOpen || from == StatusSubmitted || from == StatusStale
 	default:
 		return false
 	}
