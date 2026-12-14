@@ -1,7 +1,7 @@
 // Package localproject holds the parts of opening a rela project for one
 // local user that need no project services: discovery, documents, the
 // keychain host config and token store, settings, spaces, the desktop
-// notifier and the generated data-entry.yaml. The desktop's composition
+// notifier and the generated app.yaml. The desktop's composition
 // root builds the services and the data-entry app over these. A network
 // server must never open a project this way.
 package localproject
@@ -40,10 +40,10 @@ func CanonicalPath(path string) (string, error) {
 	return resolved, nil
 }
 
-// Principal is the principal the desktop acts as: $RELA_DATAENTRY_USER, else
+// Principal is the principal the desktop acts as: $RELA_DEV_USER, else
 // the logged-in OS user, with tool desktop.
 func Principal() principal.Principal {
-	if user := os.Getenv("RELA_DATAENTRY_USER"); user != "" {
+	if user := os.Getenv("RELA_DEV_USER"); user != "" {
 		return principal.Principal{User: user, Tool: principal.ToolDesktop}
 	}
 	return principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
@@ -136,7 +136,7 @@ func DiscoverProject(projectDir string) (storage.FS, *project.Context, error) {
 	return fs, projCtx, nil
 }
 
-// GenerateDataEntryConfig creates a minimal data-entry.yaml from the metamodel.
+// GenerateDataEntryConfig creates a minimal app.yaml from the metamodel.
 // Builds a typed structure and marshals via yaml.v3 so every string value is
 // correctly escaped regardless of the characters a user's metamodel contains.
 // It writes no field labels: a label is authored, never derived (DEC-6C1NAA).

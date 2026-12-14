@@ -75,7 +75,7 @@ export interface Config {
    * without piles, which hides every piles affordance.
    */
   piles_available?: boolean
-  /** The `piles:` block of data-entry.yaml; null or absent when not declared. */
+  /** The `piles:` block of app.yaml; null or absent when not declared. */
   piles?: PilesConfig | null
 }
 
@@ -154,7 +154,7 @@ export interface ActionConfig {
 }
 
 export interface AppConfig {
-  /** The data-entry.yaml `ui.deck.quick_entry:` block (TKT-24L1H36), served under `app`. */
+  /** The app.yaml `ui.deck.quick_entry:` block (TKT-24L1H36), served under `app`. */
   quick_entry?: QuickEntryConfig
   name: string
   description?: string
@@ -292,7 +292,7 @@ type ChannelField = Pick<
   'property' | 'label' | 'placeholder' | 'help' | 'widget' | 'span' | 'hidden'
 >
 
-/** One `channels.<channel type>` entry of data-entry.yaml. */
+/** One `channels.<channel type>` entry of app.yaml. */
 export interface ChannelPresentation {
   /**
    * Keyed by message type. `display: cards` shows an object list as cards,
@@ -898,7 +898,7 @@ type CalendarWeekStart = 'monday' | 'sunday'
 
 /** A named palette token; the theme owns what the colour actually is. */
 /**
- * A colour name data-entry.yaml accepts: a hue or one of its aliases. The
+ * A colour name app.yaml accepts: a hue or one of its aliases. The
  * server's ColorNames (internal/dataentryconfig/colors.go) holds the same
  * names; NAMED_COLORS in utils/styleColors.ts maps each to its dot colour.
  */
@@ -1057,7 +1057,7 @@ interface DashboardConfig {
   validation?: ChromeToggle
 }
 
-/** A built-in element's toggle in data-entry.yaml (TKT-31822PN). */
+/** A built-in element's toggle in app.yaml (TKT-31822PN). */
 type ChromeToggle = boolean | { permission: string }
 
 /**
@@ -1573,7 +1573,7 @@ export interface SidebarData {
    * without piles, which hides every piles affordance.
    */
   piles_available?: boolean
-  /** The `piles:` block of data-entry.yaml; null or absent when not declared. */
+  /** The `piles:` block of app.yaml; null or absent when not declared. */
   piles?: PilesConfig | null
   /** The audit views this principal is offered; absent from an older server. */
   audit?: SidebarAudit
@@ -1728,7 +1728,7 @@ export interface SidebarSpace {
 /**
  * A built-in sidebar row, the as-of picker in the sidebar header, or the
  * Shortcuts, Settings and About buttons in the sidebar footer, as `builtins:`
- * in data-entry.yaml names it.
+ * in app.yaml names it.
  */
 export type BuiltinRow =
   | 'search'

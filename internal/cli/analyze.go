@@ -11,6 +11,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/analysis"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/errors"
@@ -982,7 +983,10 @@ func (c *AnalyzeSchemaCmd) Run(svc *readServices) error {
 	if c.Threshold < 0 {
 		return stderrors.New("--threshold must be non-negative")
 	}
-	dataEntry := loadDataEntryConfig(svc)
+	dataEntry, err := loadDataEntryConfig(svc)
+	if err != nil {
+		return err
+	}
 	counter, err := schema.NewStoreCounter(context.Background(), svc.Store, svc.Families)
 	if err != nil {
 		return err
@@ -1007,16 +1011,22 @@ func (c *AnalyzeSchemaCmd) Run(svc *readServices) error {
 	return outputSchemaAnalysis(analysisResult)
 }
 
-func loadDataEntryConfig(svc *readServices) *dataentryconfig.Config {
+// loadDataEntryConfig reads app.yaml, or returns nil when it is absent or
+// does not parse. A file under its old name is an error: without its
+// references, types in use would look unused.
+func loadDataEntryConfig(svc *readServices) (*dataentryconfig.Config, error) {
 	data, err := svc.Config.Load(context.Background(), dataentryconfig.ConfigFile)
+	if stderrors.Is(err, config.ErrRenamedFile) {
+		return nil, err
+	}
 	if err != nil {
-		return nil
+		return nil, nil //nolint:nilnil,nilerr // no config to count references in
 	}
 	var cfg dataentryconfig.Config
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
-		return nil
+		return nil, nil //nolint:nilnil,nilerr // no config to count references in
 	}
-	return &cfg
+	return &cfg, nil
 }
 
 func runSchemaCleanup(svc *readServices, analysisResult *schema.Analysis, dryRun bool) error {

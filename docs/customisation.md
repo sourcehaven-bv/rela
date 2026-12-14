@@ -8,7 +8,7 @@ Create a `custom/` directory in your project:
 ```text
 your-project/
 ├── schema.yaml
-├── data-entry.yaml
+├── app.yaml
 └── custom/
     ├── custom.css      ← optional, injected into the app shell
     ├── custom.js       ← optional, injected into the app shell
@@ -251,7 +251,7 @@ feature.
 To guarantee a stock UI — or to check whether a customisation is causing a bug:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 app:
   disable_custom_injection: true
 ```

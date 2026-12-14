@@ -174,7 +174,7 @@ func TestFlowControl_CompleteStep(t *testing.T) {
 }
 
 // TestFlowControl_StepFormReadPerStep pins that a step reads its form from
-// data-entry.yaml as it is now: an edit applies without a restart, and a
+// app.yaml as it is now: an edit applies without a restart, and a
 // form that can no longer be used refuses the step instead of completing it
 // with nothing written (RR-YNSWLUM, RR-DWWR4SB).
 func TestFlowControl_StepFormReadPerStep(t *testing.T) {
@@ -204,7 +204,7 @@ func TestFlowControl_StepFormReadPerStep(t *testing.T) {
 			alice := flowUser(t, svc, "alice")
 			id, err := ctl.Start(alice, "onboarding", "PER-1")
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(tc.dataEntry), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), []byte(tc.dataEntry), 0o600))
 
 			run, err := ctl.Run(alice, id)
 			require.NoError(t, err)
@@ -843,12 +843,12 @@ func TestFlowControl_CompleteStepFieldFeedback(t *testing.T) {
 	keep := func(s string) string { return s }
 	svc, ctl, root := stepProjectFlowsAt(t, "name", editSchema, keep, keep)
 	// The step's form lets it write name and stage too.
-	forms, err := os.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	forms, err := os.ReadFile(filepath.Join(root, "app.yaml"))
 	require.NoError(t, err)
 	widened := strings.Replace(string(forms), "        help: Tick once every document is in.\n",
 		"        help: Tick once every document is in.\n      - property: name\n      - property: stage\n", 1)
 	require.NotEqual(t, string(forms), widened)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(widened), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), []byte(widened), 0o600))
 	addFlowPerson(t, svc, "PER-1", map[string]any{"name": "ADA", "status": "hired"})
 	alice := flowUser(t, svc, "alice")
 	id, err := ctl.Start(alice, "onboarding", "PER-1")

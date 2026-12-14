@@ -102,7 +102,7 @@ func TestRealtime_AbsentFileIsOff(t *testing.T) {
 	require.False(t, snap.Degraded)
 }
 
-// An invalid realtime.yaml fails the boot, as an invalid data-entry.yaml
+// An invalid realtime.yaml fails the boot, as an invalid app.yaml
 // does, with an error naming the file and key.
 func TestRealtime_InvalidFileFailsBoot(t *testing.T) {
 	root := realtimeProject(t, map[string]string{

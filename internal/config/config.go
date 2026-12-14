@@ -1,6 +1,6 @@
 // Package config provides read-only access to project-root configuration
 // files — the YAML/JSON files users check into their repo alongside
-// schema.yaml (data-entry.yaml, schedules.yaml, and so on).
+// schema.yaml (app.yaml, schedules.yaml, and so on).
 //
 // The Loader interface is the swap boundary. FSLoader is the default
 // backend; remote or embedded deployments plug in by implementing Loader.
@@ -112,7 +112,13 @@ func (l *FSLoader) Load(_ context.Context, name string) ([]byte, error) {
 	if err := validateName(name); err != nil {
 		return nil, err
 	}
-	return l.fs.ReadFile(filepath.Join(l.root, name))
+	data, err := l.fs.ReadFile(filepath.Join(l.root, name))
+	if old, renamed := RenamedFrom(name); renamed && errors.Is(err, fs.ErrNotExist) {
+		if _, serr := l.fs.Stat(filepath.Join(l.root, old)); serr == nil {
+			return nil, RenamedError(old, name)
+		}
+	}
+	return data, err
 }
 
 // List returns the sorted names of the regular files directly under dir.

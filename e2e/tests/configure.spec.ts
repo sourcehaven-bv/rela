@@ -93,7 +93,7 @@ test.describe("Configure", () => {
 
     await expect(configure.toastContainer).toContainText(/saved/i);
     const screens = fs.readFileSync(
-      path.join(testProject, "data-entry.yaml"),
+      path.join(testProject, "app.yaml"),
       "utf8",
     );
     // Other boards share the column value, so look at this board only.
@@ -146,7 +146,7 @@ test.describe("Configure", () => {
     await expect(configure.toastContainer).toContainText(/saved/i);
 
     const screens = fs.readFileSync(
-      path.join(testProject, "data-entry.yaml"),
+      path.join(testProject, "app.yaml"),
       "utf8",
     );
     const features = screens.slice(
@@ -183,7 +183,7 @@ test.describe("Configure", () => {
     await expect(configure.toastContainer).toContainText(/saved/i);
 
     const screens = fs.readFileSync(
-      path.join(testProject, "data-entry.yaml"),
+      path.join(testProject, "app.yaml"),
       "utf8",
     );
     expect(screens).toMatch(

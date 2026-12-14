@@ -92,7 +92,7 @@ const docCacheSubdir = "documents"
 // external config is dataentryconfig.DocumentConfig (YAML), which
 // toDocumentRenderConfig converts.
 type documentRenderConfig struct {
-	// ConfigID is the key under `documents:` in data-entry.yaml. It is
+	// ConfigID is the key under `documents:` in app.yaml. It is
 	// the document identity seen by scripts as rela.document.id, and
 	// participates in the singleflight/cache key so concurrent renders
 	// of different documents against the same entry don't collapse.
@@ -626,7 +626,7 @@ func hashEntities(entities []*entity.Entity) string {
 }
 
 // commandDefaultTimeout is the fallback render timeout for shell-command
-// documents when data-entry.yaml omits `timeout:`. Script-backed documents
+// documents when app.yaml omits `timeout:`. Script-backed documents
 // fall back separately inside script.Engine.ExecuteDocument (via
 // lua.DefaultTimeout). Keeping the default per-renderer prevents a zero
 // value from producing an already-expired context.

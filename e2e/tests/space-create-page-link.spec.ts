@@ -54,10 +54,10 @@ const test = base.extend({
     if (!meta.includes("\nrelations:\n")) throw new Error("fixture schema.yaml has no relations:");
     fs.writeFileSync(schema, meta.replace("\nrelations:\n", `\n${CONTAINS_YAML}`));
 
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     const yaml = fs.readFileSync(file, "utf8");
     const at = yaml.indexOf("\nnavigation:\n");
-    if (at < 0) throw new Error("fixture data-entry.yaml has no navigation:");
+    if (at < 0) throw new Error("fixture app.yaml has no navigation:");
     fs.writeFileSync(file, yaml.slice(0, at + 1) + SPACE_YAML);
     await use(testProject);
   },

@@ -45,7 +45,7 @@ type EntityTypeName = 'ticket' | 'bug' | 'feature' | 'idea'
 const ENTITY_TYPES: EntityTypeName[] = ['ticket', 'bug', 'feature', 'idea']
 
 // Map entity type → its create form ID and list ID. The seed project's
-// data-entry.yaml exposes these as create_${type}.
+// app.yaml exposes these as create_${type}.
 const CREATE_FORM_BY_TYPE: Record<EntityTypeName, string> = {
   ticket: 'create_ticket',
   bug: 'create_bug',

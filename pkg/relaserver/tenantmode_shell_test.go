@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 )
 
-// TestShellConfig hands the tenant shell the shared data-entry.yaml, and
+// TestShellConfig hands the tenant shell the shared app.yaml, and
 // nil without one (BUG-21N3J4N).
 func TestShellConfig(t *testing.T) {
 	cases := []struct {
@@ -29,7 +29,7 @@ func TestShellConfig(t *testing.T) {
 				t.Fatal(err)
 			}
 			if tc.dataEntry != "" {
-				if err := os.WriteFile(filepath.Join(dir, "data-entry.yaml"), []byte(tc.dataEntry), 0o600); err != nil {
+				if err := os.WriteFile(filepath.Join(dir, "app.yaml"), []byte(tc.dataEntry), 0o600); err != nil {
 					t.Fatal(err)
 				}
 			}

@@ -64,7 +64,7 @@ const test = base.extend({
   testProject: async ({ testProject }, use) => {
     fs.writeFileSync(path.join(testProject, "acl.yaml"), ACL_YAML);
     insertAfterKey(path.join(testProject, "schema.yaml"), "entities", CARD_TYPE);
-    insertAfterKey(path.join(testProject, "data-entry.yaml"), "kanbans", BOARD);
+    insertAfterKey(path.join(testProject, "app.yaml"), "kanbans", BOARD);
     await use(testProject);
   },
 });
@@ -83,7 +83,7 @@ test.describe("Kanban add column", () => {
     await kanban.expectColumnCount(3);
     const schema = fs.readFileSync(path.join(testProject, "schema.yaml"), "utf8");
     expect(schema).toMatch(/in_review: In review/);
-    const dataEntry = fs.readFileSync(path.join(testProject, "data-entry.yaml"), "utf8");
+    const dataEntry = fs.readFileSync(path.join(testProject, "app.yaml"), "utf8");
     expect(dataEntry).toMatch(/value: in_review\s+label: In review/);
   });
 
@@ -113,7 +113,7 @@ const testWithoutRight = base.extend({
   testProject: async ({ testProject }, use) => {
     fs.writeFileSync(path.join(testProject, "acl.yaml"), NO_CONFIG_ACL);
     insertAfterKey(path.join(testProject, "schema.yaml"), "entities", CARD_TYPE);
-    insertAfterKey(path.join(testProject, "data-entry.yaml"), "kanbans", BOARD);
+    insertAfterKey(path.join(testProject, "app.yaml"), "kanbans", BOARD);
     await use(testProject);
   },
 });

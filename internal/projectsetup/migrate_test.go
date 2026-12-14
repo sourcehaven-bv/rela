@@ -72,7 +72,7 @@ func TestDetectMigrationsWithFS_UnloadableSchemaUsesNoMetamodelPath(t *testing.T
 		t.Fatalf("write schema: %v", err)
 	}
 	dataEntry := "forms:\n  ticket:\n    entity_type: ticket\n    fields:\n      - property: title\n        widget: text\n"
-	if err := fs.WriteFile(root+"/data-entry.yaml", []byte(dataEntry), 0o644); err != nil {
+	if err := fs.WriteFile(root+"/app.yaml", []byte(dataEntry), 0o644); err != nil {
 		t.Fatalf("write data-entry: %v", err)
 	}
 

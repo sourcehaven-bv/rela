@@ -213,7 +213,7 @@ body { font-family: var(--font); background: var(--bg); color: var(--text);
   <div id="setup-dialog" class="clone-dialog" style="display:none;">
     <h3>Setup Data Entry</h3>
     <p class="auth-hint">
-      This project has a metamodel but no data-entry.yaml configuration.
+      This project has a metamodel but no app.yaml configuration.
     </p>
     <p class="setup-info">
       <strong>Path:</strong> <span id="setup-path"></span><br>

@@ -72,7 +72,7 @@ func TestPlanCleanup_CascadesReferencedTypes(t *testing.T) {
 				Name:  "referenced-type",
 				Count: 0,
 				References: []Reference{
-					{File: "data-entry.yaml", Section: "forms.my-form", Kind: "form"},
+					{File: "app.yaml", Section: "forms.my-form", Kind: "form"},
 				},
 			},
 		},
@@ -92,7 +92,7 @@ func TestPlanCleanup_CascadesReferencedTypes(t *testing.T) {
 		t.Error("expected entity type to be removed")
 	}
 
-	// Form should be cascade-removed from data-entry.yaml
+	// Form should be cascade-removed from app.yaml
 	var foundFormRemoval bool
 	for _, change := range plan.DataEntryChanges {
 		if change.Action == "remove_form" && change.Target == "my-form" {
@@ -135,8 +135,8 @@ func TestPlanCleanup_CascadeMultipleReferences(t *testing.T) {
 				Name:  "multi-ref-type",
 				Count: 0,
 				References: []Reference{
-					{File: "data-entry.yaml", Section: "forms.type-form", Kind: "form"},
-					{File: "data-entry.yaml", Section: "lists.type-list", Kind: "list"},
+					{File: "app.yaml", Section: "forms.type-form", Kind: "form"},
+					{File: "app.yaml", Section: "lists.type-list", Kind: "list"},
 					{File: "metamodel.yaml", Section: "relations.some-rel.from", Kind: "relation_from"},
 				},
 			},
@@ -157,7 +157,7 @@ func TestPlanCleanup_CascadeMultipleReferences(t *testing.T) {
 		t.Error("expected entity type to be removed")
 	}
 
-	// Form and list should be cascade-removed from data-entry.yaml
+	// Form and list should be cascade-removed from app.yaml
 	var foundForm, foundList bool
 	for _, change := range plan.DataEntryChanges {
 		if change.Action == "remove_form" && change.Target == "type-form" {
@@ -391,7 +391,7 @@ func TestExecuteCleanup_CascadeDataEntry(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	// Create data-entry.yaml with form and list for to-remove type
+	// Create app.yaml with form and list for to-remove type
 	dataEntryContent := `forms:
   requirement-form:
     entity_type: requirement
@@ -403,7 +403,7 @@ lists:
   to-remove-list:
     entity_type: to-remove
 `
-	dataEntryPath := filepath.Join(tmpDir, "data-entry.yaml")
+	dataEntryPath := filepath.Join(tmpDir, "app.yaml")
 	if err := os.WriteFile(dataEntryPath, []byte(dataEntryContent), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -413,8 +413,8 @@ lists:
 			{File: "schema.yaml", Action: "remove_entity_type", Target: "to-remove"},
 		},
 		DataEntryChanges: []Change{
-			{File: "data-entry.yaml", Action: "remove_form", Target: "to-remove-form"},
-			{File: "data-entry.yaml", Action: "remove_list", Target: "to-remove-list"},
+			{File: "app.yaml", Action: "remove_form", Target: "to-remove-form"},
+			{File: "app.yaml", Action: "remove_list", Target: "to-remove-list"},
 		},
 	}
 
@@ -431,7 +431,7 @@ lists:
 		t.Error("entity type 'to-remove' should have been removed from metamodel")
 	}
 
-	// Check data-entry.yaml
+	// Check app.yaml
 	dataEntryData, err := os.ReadFile(dataEntryPath)
 	if err != nil {
 		t.Fatal(err)

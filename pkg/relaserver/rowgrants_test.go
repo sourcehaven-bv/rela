@@ -103,7 +103,7 @@ func privacyServer(t *testing.T) *server {
 	t.Helper()
 	dir := t.TempDir()
 	files := map[string]string{
-		"schema.yaml": privacySchema, "data-entry.yaml": privacyDataEntry, "acl.yaml": privacyACL,
+		"schema.yaml": privacySchema, "app.yaml": privacyDataEntry, "acl.yaml": privacyACL,
 		"entities/people/olga.md":          "---\nid: olga\ntype: person\ntitle: Olga\n---\n",
 		"entities/people/tim.md":           "---\nid: tim\ntype: person\ntitle: Tim\n---\n",
 		"entities/people/eve.md":           "---\nid: eve\ntype: person\ntitle: Eve\n---\n",

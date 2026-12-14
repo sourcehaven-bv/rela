@@ -8,7 +8,7 @@ import (
 )
 
 // TestCapabilities_FromRealYAML is the operator's-eye view of TKT-YH52OM: it
-// starts from data-entry.yaml text, not from a Go struct literal, so it proves
+// starts from app.yaml text, not from a Go struct literal, so it proves
 // the documented spelling actually decodes.
 //
 // The three docs that tell operators to write this block (the Lua guide, the
@@ -37,7 +37,7 @@ documents:
 `
 	var cfg Config
 	if err := yaml.Unmarshal([]byte(src), &cfg); err != nil {
-		t.Fatalf("decode data-entry.yaml: %v", err)
+		t.Fatalf("decode app.yaml: %v", err)
 	}
 
 	slack := cfg.Actions["notify_slack"]

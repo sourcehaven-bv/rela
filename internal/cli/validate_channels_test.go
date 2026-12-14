@@ -13,7 +13,7 @@ import (
 )
 
 // TestValidate_ChannelsAgainstRealtime pins the `rela validate` check of
-// data-entry.yaml's channels: section against realtime.yaml, and that a
+// app.yaml's channels: section against realtime.yaml, and that a
 // realtime.yaml that does not load is a failed check, not an abort.
 func TestValidate_ChannelsAgainstRealtime(t *testing.T) {
 	root := seedProject(t)
@@ -26,20 +26,20 @@ func TestValidate_ChannelsAgainstRealtime(t *testing.T) {
 		return reportRealtimeValidation(context.Background(), result, false)
 	}
 	// No channels: section: nothing to check.
-	writeProjectFile(t, root, "data-entry.yaml", "version: \"1.0\"\n")
+	writeProjectFile(t, root, "app.yaml", "version: \"1.0\"\n")
 	require.False(t, check())
 
 	section := "version: \"1.0\"\nchannels:\n  room:\n    messages:\n      text:\n        fields: [{ property: %s }]\n"
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(section, "body"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(section, "body"))
 	require.False(t, check(), "realtime off is a warning")
 
 	writeProjectFile(t, root, "realtime.yaml", stdioRealtimeYAML)
 	require.False(t, check())
 
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(section, "nope"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(section, "nope"))
 	require.True(t, check())
 
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(section, "body"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(section, "body"))
 	writeProjectFile(t, root, "realtime.yaml", "version: 1\nchannel_types: {room: {bogus: 1}}\n")
 	require.True(t, check(), "a broken realtime.yaml is a failed check")
 
@@ -81,7 +81,7 @@ func TestValidate_HiddenCountsUnread(t *testing.T) {
 	}
 	const want = "channels.room.messages.text.display: hidden, but realtime.yaml counts text as unread; " +
 		"set unread: false on channel_types.room.message_types.text"
-	writeProjectFile(t, root, "data-entry.yaml",
+	writeProjectFile(t, root, "app.yaml",
 		"version: \"1.0\"\nchannels:\n  room:\n    messages:\n      text:\n        display: hidden\n")
 	writeProjectFile(t, root, "realtime.yaml", stdioRealtimeYAML)
 	failed, out := check()
@@ -112,7 +112,7 @@ func TestValidate_BusyFieldAgainstRealtime(t *testing.T) {
 		return failed, out
 	}
 	board := "version: \"1.0\"\nkanbans:\n  board:\n    entity_type: item\n    card:\n      fields: [{ busy: %s }]\n"
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(board, "nope"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(board, "nope"))
 	failed, out := check()
 	require.False(t, failed, "realtime off is a warning: %s", out)
 	require.Contains(t, out, "this busy field shows nothing")
@@ -122,7 +122,7 @@ func TestValidate_BusyFieldAgainstRealtime(t *testing.T) {
 	require.True(t, failed, out)
 	require.Contains(t, out, `realtime.yaml declares no channel type "nope"`)
 
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(board, "room"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(board, "room"))
 	failed, out = check()
 	require.True(t, failed, out)
 	require.Contains(t, out, "channel type room declares no session")
@@ -146,7 +146,7 @@ func TestValidate_BusyListColumnWithoutChannels(t *testing.T) {
 	}
 	list := "version: \"1.0\"\nlists:\n  items:\n    entity_type: item\n" +
 		"    columns: [{ property: title }, { busy: %s }]\n"
-	writeProjectFile(t, root, "data-entry.yaml", fmt.Sprintf(list, "nope"))
+	writeProjectFile(t, root, "app.yaml", fmt.Sprintf(list, "nope"))
 	failed, out := check()
 	require.False(t, failed, "realtime off is a warning: %s", out)
 	require.Contains(t, out, "this busy column shows nothing")
@@ -159,7 +159,7 @@ func TestValidate_BusyListColumnWithoutChannels(t *testing.T) {
 
 // TestValidate_RealtimeRunAsGrant pins that `rela validate` loads
 // realtime.yaml, and runs its session run_as grant check, when
-// data-entry.yaml has no channels: section: an ungranted run_as fails the
+// app.yaml has no channels: section: an ungranted run_as fails the
 // command, and granting it passes.
 func TestValidate_RealtimeRunAsGrant(t *testing.T) {
 	root := seedProject(t)

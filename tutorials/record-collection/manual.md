@@ -288,9 +288,9 @@ as `\,`.
 
 ### In the web app
 
-A `data-entry.yaml` puts lists, a board and forms on the same data.
+An `app.yaml` puts lists, a board and forms on the same data.
 Download [the tutorial's
-data-entry.yaml](https://github.com/Sourcehaven-BV/rela/blob/develop/tutorials/record-collection/project/data-entry.yaml)
+app.yaml](https://github.com/Sourcehaven-BV/rela/blob/develop/tutorials/record-collection/project/app.yaml)
 into your project folder. Start the server in the project folder and open
 <http://localhost:8080>:
 

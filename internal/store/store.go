@@ -1156,8 +1156,8 @@ type VersionInput struct {
 	// the live row's columns.
 	Origin Origin
 	// ContentAt is when the captured content became current: the live row's
-	// updated_at for a swept or captured-now version. Zero means the capture
-	// time, which is right for a synchronous rename or delete because it
+	// updated_at for a swept, captured-now or rename version. Zero means the
+	// capture time, which is right for a synchronous delete because it
 	// happens now. Point-in-time reads order versions by it (see
 	// [BindReadInstant]).
 	ContentAt time.Time

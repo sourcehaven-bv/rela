@@ -30,7 +30,7 @@ drafts, and publishing will be a single authorized action.
 
 To complete this guide, you will need:
 
-- A rela project with a `schema.yaml`, a `data-entry.yaml`, and an `acl.yaml`.
+- A rela project with a `schema.yaml`, an `app.yaml`, and an `acl.yaml`.
   The [Getting Started guide](getting-started.md) creates one.
 - Familiarity with entity types and relation types in `schema.yaml`. The
   [Schema Reference](schema.md) covers both.
@@ -768,10 +768,10 @@ would change the default world without anyone noticing. With a single declared
 world the key may be left out, and that world is the default. Lua scripts, the
 MCP server, the CLI, scheduled tasks and validation read in the same world.
 
-`app.default_world` in `data-entry.yaml` is the older spelling. It is now a
+`app.default_world` in `app.yaml` is the older spelling. It is now a
 deprecated alias that must name the same world as the schema, and a
 contradiction fails the load. It does not stand in for the schema key: move
-the value to `schema.yaml` and remove it from `data-entry.yaml`.
+the value to `schema.yaml` and remove it from `app.yaml`.
 
 `default_world` is presentation, not policy. It grants nothing: the world's
 read grant is re-checked on every request exactly as for an explicit `?world=`,
@@ -839,7 +839,7 @@ never chose.
   two or more worlds. Two or three visible worlds show as a row of choices;
   more show as a list. It uses each world's `label`, leaves out worlds with
   `hidden: true` unless the reader is in one, and has no caption of its own.
-  `app.world_switcher: none` in `data-entry.yaml` removes it, for a project
+  `app.world_switcher: none` in `app.yaml` removes it, for a project
   whose worlds are wiring rather than a choice a reader makes. The face
   toggle stays either way.
 - A row or card served a **stand-in** (an entity resolved through
@@ -858,7 +858,7 @@ successful publish, the app shows the copy's `on_success.message` (or just its
 label) and lands per `on_success.landing`: on the face it wrote by default,
 so the draft is then one click away through the face switcher.
 
-Two more `data-entry.yaml` surfaces take a world. A next-action source can set
+Two more `app.yaml` surfaces take a world. A next-action source can set
 `source_world` to decide which world its candidate query runs in and
 `visible_worlds` to decide in which worlds the suggestion is displayed. A
 kanban board is a projection too: each card is one entity at the face the
@@ -1210,7 +1210,7 @@ a face hidden from you, so a refusal does not reveal that one exists.
   `schema.yaml`; before this release the first declared world was used.
 - `deny_worlds` naming the default world is refused at load. To keep a client
   away from content, name the faces in `read:` or use `deny_read`.
-- The deprecated `app.default_world` in `data-entry.yaml` must name the same
+- The deprecated `app.default_world` in `app.yaml` must name the same
   world as the schema, or the load fails. It does not satisfy the
   `default_world` requirement; move it to `schema.yaml`.
 - A bare-id write on a faced type is refused with `face_required`, except

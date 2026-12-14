@@ -107,7 +107,7 @@ func setupReloadTestAppWith(t *testing.T, root, metaYAML string) (*App, *storage
 
 	// Write metamodel and config files
 	_ = fs.WriteFile(ctx.SchemaPath, []byte(metaYAML), 0o644)
-	_ = fs.WriteFile(root+"/data-entry.yaml", []byte(testReloadConfigYAML), 0o644)
+	_ = fs.WriteFile(root+"/app.yaml", []byte(testReloadConfigYAML), 0o644)
 
 	// Write a sample entity
 	_ = fs.WriteFile(ctx.EntitiesDir+"/tickets/TKT-001.md", []byte(`---
@@ -261,7 +261,7 @@ func TestEventBrokerConcurrency(t *testing.T) {
 	}
 }
 
-// simulateReload mimics what the data-entry.yaml subscriber does in
+// simulateReload mimics what the app.yaml subscriber does in
 // production: a config-path event triggers reloadConfig. Other
 // event paths are ignored — entity/relation changes are reconciled by
 // the store's own observer chain (see [App.StartWatching]), not via a
@@ -319,7 +319,7 @@ func TestReloadRejectedConfigKeepsPrevious(t *testing.T) {
 		{
 			name:    "unparsable yaml",
 			config:  "not: valid: yaml: {{{",
-			wantErr: "parsing data-entry.yaml",
+			wantErr: "parsing app.yaml",
 		},
 		{
 			name: "document with both command and script",
@@ -329,7 +329,7 @@ func TestReloadRejectedConfigKeepsPrevious(t *testing.T) {
     command: ["echo", "hi"]
     script: report.lua
 `,
-			wantErr: "invalid data-entry.yaml",
+			wantErr: "invalid app.yaml",
 		},
 		{
 			name: "missing action script",
@@ -394,7 +394,7 @@ func TestReloadAcceptsExistingScripts(t *testing.T) {
 	root := t.TempDir()
 	app, fs := setupReloadTestAppAt(t, root)
 	// Scripts are read through the app's config loader, the same one that
-	// serves data-entry.yaml, so they are written through the same fs.
+	// serves app.yaml, so they are written through the same fs.
 	for dir, file := range map[string]string{"actions": "close.lua", "scripts": "report.lua"} {
 		if err := fs.MkdirAll(filepath.Join(root, dir), 0o755); err != nil {
 			t.Fatal(err)
@@ -468,7 +468,7 @@ func TestReloadConfigBroadcasts(t *testing.T) {
 			name:      "rejected",
 			config:    "not: valid: yaml: {{{",
 			wantEvent: "config-error",
-			wantData:  `"error":"parsing data-entry.yaml`,
+			wantData:  `"error":"parsing app.yaml`,
 		},
 		{
 			name:      "unreadable",

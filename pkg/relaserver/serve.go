@@ -108,6 +108,9 @@ type server struct {
 func newServer(ctx context.Context, f *serverFlags, svc *appbuild.Services, accessLog *slog.Logger) (*server, error) {
 	// Identity sources are mutually exclusive — validate BEFORE building
 	// anything, so a conflicting config never reaches a running server.
+	if err := httpapi.CheckRenamedEnv(os.Getenv); err != nil {
+		return nil, fmt.Errorf("invalid identity configuration: %w", err)
+	}
 	mode, err := validateIdentityFlags(f, os.Getenv(httpapi.EnvDataEntryUserVar))
 	if err != nil {
 		return nil, fmt.Errorf("invalid identity configuration: %w", err)
@@ -206,7 +209,7 @@ func writeFrozen(w http.ResponseWriter) {
 		`"detail":"The configuration is being saved. Try again in a few seconds."}`)
 }
 
-// pause holds g still for a Configure save: it stops reloading data-entry.yaml,
+// pause holds g still for a Configure save: it stops reloading app.yaml,
 // refuses new record writes, waits for running ones, and stops g's scheduler
 // so no task writes while records migrate. resume undoes all of it.
 func (s *server) pause(ctx context.Context, g *generation) (resume func(), err error) {

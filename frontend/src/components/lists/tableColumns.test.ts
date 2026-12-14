@@ -52,7 +52,7 @@ describe('columnKey', () => {
 
   it('ignores the label, so renaming a column keeps its slot', () => {
     // The label is operator-facing prose. If it fed the key, an operator
-    // retitling a column in data-entry.yaml would silently detach its cell
+    // retitling a column in app.yaml would silently detach its cell
     // slot, and the column would go blank rather than error.
     expect(columnKey({ property: 'due', label: 'Due date' })).toBe(
       columnKey({ property: 'due', label: 'Deadline' })

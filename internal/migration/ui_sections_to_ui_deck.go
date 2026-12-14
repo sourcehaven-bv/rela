@@ -10,7 +10,7 @@ func init() {
 	Register(&UISectionsToUIDeckMigration{})
 }
 
-// UISectionsToUIDeckMigration moves the two data-entry.yaml blocks only the
+// UISectionsToUIDeckMigration moves the two app.yaml blocks only the
 // Deck UI reads, `quick_entry:` and `app.about:`, to `ui.deck.quick_entry`
 // and `ui.deck.about` (TKT-HTMV6G1). It moves each key on its own and keeps
 // its comments. A key whose new place is set, or whose path to it is not a

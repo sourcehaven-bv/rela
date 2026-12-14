@@ -65,7 +65,7 @@ type webhookResult struct {
 // would be seven more things reaching into one struct's fields. This holds the
 // three collaborators the pipeline actually needs.
 //
-// The fields are live accessors, not snapshots, because data-entry.yaml is
+// The fields are live accessors, not snapshots, because app.yaml is
 // reloadable and the store/manager are swapped on rebind — capturing them at
 // construction would pin a stale wiring after a reload.
 type webhookRouter struct {

@@ -335,7 +335,7 @@ type Explanation struct {
 	EnteredAt  time.Time
 	// WaitingFor are the roles the state waits on.
 	WaitingFor []string
-	// Form names the data-entry.yaml form of the step, or is empty.
+	// Form names the app.yaml form of the step, or is empty.
 	Form string
 	// Timers are the state's timers with their due times.
 	Timers []TimerDue

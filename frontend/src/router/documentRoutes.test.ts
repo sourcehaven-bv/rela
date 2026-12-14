@@ -3,7 +3,7 @@ import router from './index'
 
 /**
  * The two document route shapes correspond to the two document kinds in
- * data-entry.yaml: entity-anchored (`entity_type:` set) and standalone
+ * app.yaml: entity-anchored (`entity_type:` set) and standalone
  * (no `entity_type:`, reachable from a `document:` navigation entry).
  *
  * Route ORDER matters here — `/document/:name/:entityId` must be declared

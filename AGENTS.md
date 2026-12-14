@@ -251,7 +251,7 @@ your session id or `"$(hostname)-$$"`:
   (a form save that renders every field). If you are writing a _subset_, you
   want `PatchEntity`.
 - **The configuration is not a secret; the data is.** `schema.yaml`,
-  `data-entry.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
+  `app.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
   `templates/` are operator-authored files that live in the repo — routinely a
   public one, as in any open-source app. Their _contents are already disclosed_.
   So list names, view/kanban/document/form/action names, entity and property
