@@ -93,8 +93,14 @@ a store form when each of them does.
 
 The limits of a search come from a measurement on 20,000 rows of 100 words of real
 text, on a busy machine. One word took 2 ms, 50 words 0.25 seconds and one wildcard
-word 0.02 to 0.1 seconds. The slowest search found within the limits took 1.6 seconds. PostgreSQL
-matches the text as a whole, and its time did not grow with the number of words.
+word 0.02 to 0.1 seconds. The slowest search found within the limits took about 1.6
+seconds. PostgreSQL matches the text as a whole, and its time did not grow with the
+number of words.
+
+A request runs its text search once and divides the matches over the types, each
+with its own limit of 1,000. With the same rows over 20 types, a read of 20 types
+took as long as a read of one type: about 1 second for a slow search and less than
+0.1 seconds for one word. PostgreSQL took less than 0.5 seconds for 20 types.
 
 ## Security requirements
 
@@ -119,7 +125,7 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | # | Threat | Measure | Test |
 | --- | --- | --- | --- |
 | 1 | The total or order shows that a type the reader may not read has rows. | Each type is read under its own ACL. A denied type adds no rows, no total and no error. | `TestQueryRows_DeniedTypeAddsNothing`: same body as without rows of that type |
-| 2 | A grant per row applies to one type and is skipped for another. | The single-type read runs unchanged per type. There is no merged store query. | `TestQueryRows_MatchesPerTypeReads`, for several roles; `TestQueryRows_ConditionalGrantHidesRows`, for a grant with a `when:` |
+| 2 | A grant per row applies to one type and is skipped for another. | The single-type read runs unchanged per type. There is no merged store query. Only the text search is shared, and it checks each row under the grants of its own type. | `TestQueryRows_MatchesPerTypeReads`, for several roles; `TestQueryRows_ConditionalGrantHidesRows`, for a grant with a `when:` |
 | 3 | A sort or filter reveals a property that is hidden on one type only. | The field gate runs per type; one refusal refuses the read. | `TestQueryRows_FieldHiddenOnOneType`, for `sort` and a param |
 | 4 | The dropped sort reveals the hidden value. | The order is by id. The choice depends on the field rule, not on the value. | `TestQueryRows_HiddenDefaultSortFallsBackToID`: changing the value does not change the body |
 | 5 | `context` is used to test whether an item exists. | One gated read, one 404 body. | `TestQueryRows_HiddenContextIsIndistinguishable` |
@@ -128,8 +134,8 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | 7 | `include` returns a hidden row. | Includes pass the ACL, as on a list read. | `TestQueryRows_IncludeHidesRows` |
 | 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. A condition is never looked up for a type the query does not read. | `TestQueryRows_UncompiledConditionFails` |
 | 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`; `TestQueryRows_AsOf` on SQLite, because the file store has no history |
-| 10 | One request is expensive. | The limits above. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestTerms` and `TestIndex_SearchLimits` for a search, `TestListReads_RefuseAnUnusableQuery` for its 400; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestQueryRows_StoreCalls` |
-| 10a | A limit on a search tells which words hidden rows hold. | A search is refused on its text only, before the index is read. The index returns every hit, and the ACL comes before any cap on the results. | `TestSearch_AnswerDoesNotDependOnHiddenRows`: same status and body with and without hidden rows, at and over each limit; `TestIndex_SearchLimits`, also on an empty index; `TestIndex_SearchAdmitsEveryHit` |
+| 10 | One request is expensive. | The limits above. A request runs one text search, whatever the number of types. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestTerms` and `TestIndex_SearchLimits` for a search, `TestListReads_RefuseAnUnusableQuery` for its 400; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestTextSearch_RunsOncePerRequest` for 1 and 20 types; `TestQueryRows_StoreCalls` |
+| 10a | The refusal of a search tells which words hidden rows hold. | A search is refused on its text only, before the index is read. No cap on the matches comes before the ACL. | `TestSearch_RefusalDoesNotDependOnHiddenRows`: whether a search is refused, and the status, are the same with and without hidden rows, at and over each limit; `TestIndex_SearchLimits`, also on an empty index; `TestIndex_SearchAdmitsEveryHit` |
 | 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]`, and a malformed query string and invalid text; `TestListReads_RefuseAnUnusableQuery` for every list route |
 | 11a | A link to the next page leads to a wider selection. | A link repeats the path and query of the request, or there is no header. | `TestPaginationLinks_KeepTheSelection`, `TestPaginationLinks_LeavesOutALongHeader`, and `TestQueryRows_AsOf` for an instant |
 | 12 | An operator shows rows selected by a property that some readers cannot see, without knowing. | The visibility warnings at load also cover queries: filters, sort, params, facets, and the properties `where` and marks read. | `TestFieldUses_CoversQueries` |
@@ -146,6 +152,9 @@ a hidden property can force the read in Go.
 - The links of the context, and the rows an `include` loads, have no limit of
 their own, as on a list read.
 - `q` finds at most 1,000 rows per type, as today, so the total can be too low.
+- A search on the file store keeps a short record of every match in memory, about
+1 KB each. There is no cap, because a cap before the ACL would let hidden rows
+take the place of visible ones.
 
 ## Acceptance
 
@@ -169,8 +178,8 @@ for one type, and the rule for `sort=title`. All points are in the text above.
 ## Code review
 
 An independent review on 2026-12-14 found no data leak. Its findings are in the
-review responses. A recheck of the fixes on the same day gave six more, and a
-read of those fixes one. Five faults
-also exist in released routes and are fixed here: BUG-ZH2W6CM (links), BUG-OO17YTB
+review responses. A recheck of the fixes on the same day gave six more, a read of
+those fixes one, and a second recheck four. Five faults also exist in released
+routes and are fixed here: BUG-ZH2W6CM (links), BUG-OO17YTB
 (page number), BUG-KEHU9FP (sort), BUG-TYHEMHJ (search) and BUG-PNSQUSJ (query
 string).

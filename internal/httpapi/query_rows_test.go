@@ -957,11 +957,11 @@ func TestFieldUses_CoversQueries(t *testing.T) {
 	}, fieldUseConflicts(uses, meta, policy))
 }
 
-// TestSearch_AnswerDoesNotDependOnHiddenRows pins that a search answers with
-// the same status and body whether or not rows the reader may not see hold
-// words that match, also just under and over each limit on the text. It sorts
-// /_search by id, so it does not cover the order by relevance.
-func TestSearch_AnswerDoesNotDependOnHiddenRows(t *testing.T) {
+// TestSearch_RefusalDoesNotDependOnHiddenRows pins that a search is refused,
+// or answers with the same rows, whether or not rows the reader may not see
+// hold words that match, also just under and over each limit on the text.
+// It compares the rows of /_search in the order of their id.
+func TestSearch_RefusalDoesNotDependOnHiddenRows(t *testing.T) {
 	words := make([]string, search.MaxTerms+1)
 	for i := range words {
 		words[i] = fmt.Sprintf("hidden%dx", i)

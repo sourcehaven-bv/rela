@@ -1573,15 +1573,13 @@ Key properties:
   (the search handler has no access to the store except through gated
   reads, precisely so gating cannot be forgotten), and the timing edge is what remains after the hard
   part is solved.
-- **Candidate-window caveat (bleve only).** The bleve backend caps
-  candidate retrieval at 10000 hits; on the default build, "true
-  top-1000 of the visible corpus" holds within that window. The
-  linear and postgres backends have no such window. Related load
-  note: a free-text query that also carries property filters defers
-  all truncation until after the filters, so the generic path may
-  load up to the candidate window's worth of entity bodies for one
-  request — in-process on the local backends, but worth knowing
-  when diagnosing search latency on very large projects.
+- **No cap before the access check.** No backend caps the number of
+  matches before the access check, so rows a reader cannot see never
+  take the place of rows they can. The default build keeps a short
+  record of every match in memory for one request, about 1 KB each. A
+  search that matches most rows of a very large project therefore uses
+  more memory and takes longer. A free-text query that also has
+  property filters reads the properties of every match it may show.
 - **Deny short-circuit.** An all-denied principal gets `data: []`
   without the search backend being invoked at all (no latency
   probe); a recording-searcher test pins zero calls — and exactly
