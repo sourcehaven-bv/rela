@@ -205,13 +205,10 @@ func ownPlural(meta *metamodel.Metamodel) func(*entityPkg.Entity) string {
 }
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	asked := r.URL.Query()
-	if asked.Has(queryIDParam) || strings.Contains(r.URL.RawQuery, queryIDParam) {
-		var err error
-		if asked, err = strictQuery(r.URL); err != nil {
-			writeNamedQueryError(w, r, err)
-			return
-		}
+	asked, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
 	}
 	h.serveTypeRows(w, r, typeName, plural, asked, listLink{path: "/api/v1/" + plural, query: asked})
 }
@@ -679,13 +676,18 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	limit, ok := parseSearchLimit(r.URL.Query().Get("limit"))
+	params, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
+	limit, ok := parseSearchLimit(params.Get("limit"))
 	if !ok {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_limit",
 			fmt.Sprintf("limit must be an integer between 1 and %d", maxSearchLimit), "")
 		return
 	}
-	page, ok := parseSearchPage(r.URL.Query().Get("page"))
+	page, ok := parseSearchPage(params.Get("page"))
 	if !ok {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_page",
 			fmt.Sprintf("page must be an integer between 1 and %d", maxSearchPage), "")
@@ -696,18 +698,18 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		perPage = maxSearchResults
 	}
 	meta := h.schema().Meta
-	relCtx, werr := parseSearchRelation(meta, r.URL.Query())
+	relCtx, werr := parseSearchRelation(meta, params)
 	if werr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, werr.Code, werr.Detail, werr.Path)
 		return
 	}
-	query := r.URL.Query().Get("q")
+	query := params.Get("q")
 	if query == "" {
 		writeV1JSON(w, http.StatusOK, v1.LinkListResponse{Data: []v1.LinkRow{}, Meta: v1.ListMeta{}})
 		return
 	}
 
-	typeFilter := r.URL.Query().Get("type")
+	typeFilter := params.Get("type")
 	if _, declared := meta.Entities[typeFilter]; declared {
 		query = "type:" + typeFilter + " " + query
 	}
@@ -720,7 +722,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	if wantContent(r.URL.Query()) {
+	if wantContent(params) {
 		if cErr := loadRowContent(r.Context(), h.services().Store, entities); cErr != nil {
 			writeListPipelineError(w, r, fmt.Errorf("%w: %w", errListLoad, cErr))
 			return
@@ -757,7 +759,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 			Capped:  capped,
 		},
 	}
-	if groupBy := r.URL.Query().Get(groupByParam); groupBy != "" {
+	if groupBy := params.Get(groupByParam); groupBy != "" {
 		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy)
 		if err != nil {
 			writeListPipelineError(w, r, err)

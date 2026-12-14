@@ -139,7 +139,8 @@ const maxSortKeys = 100
 
 // gateListQuery checks every property query filters or sorts on against
 // fields and returns the checked query, or an errPropertyNotVisible error
-// naming the first property the principal does not see on every row.
+// naming the first property the principal does not see on every row. A value
+// that is not valid text is an errBadFilter, on every route that reads a list.
 //
 // isRelationKey identifies the filter keys the relation pass handles; those
 // name a relation, not a property of typeName, and are not checked here.
@@ -147,6 +148,9 @@ func gateListQuery(
 	ctx context.Context, fields fieldVisibility, isRelationKey func(string) bool,
 	typeName string, query map[string][]string,
 ) (gatedListQuery, error) {
+	if err := queryTextError(query); err != nil {
+		return gatedListQuery{}, fmt.Errorf("%w: %w", errBadFilter, err)
+	}
 	if n := len(parseSortParam(query)); n > maxSortKeys {
 		return gatedListQuery{}, fmt.Errorf("%w: sort names %d properties; at most %d", errBadFilter, n, maxSortKeys)
 	}

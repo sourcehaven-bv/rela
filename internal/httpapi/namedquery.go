@@ -88,9 +88,6 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 // expandQuery is [expandNamedQuery] for query q named id. sortsTitle says
 // whether the read may sort on title when q does not name it.
 func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle bool) (url.Values, error) {
-	if err := queryTextError(in); err != nil {
-		return nil, err
-	}
 	out := url.Values{queryIDParam: {id}}
 	for key, vals := range in {
 		switch {
@@ -127,6 +124,9 @@ func strictQuery(u *url.URL) (url.Values, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: the query string is malformed", errQueryParam)
 	}
+	if err := queryTextError(query); err != nil {
+		return nil, fmt.Errorf("%w: %w", errQueryParam, err)
+	}
 	return query, nil
 }
 
@@ -136,7 +136,7 @@ func queryTextError(in url.Values) error {
 	for _, key := range slices.Sorted(maps.Keys(in)) {
 		for _, v := range in[key] {
 			if !utf8.ValidString(v) || strings.ContainsRune(v, 0) {
-				return fmt.Errorf("%w: %s is not valid text", errQueryParam, quoteParam(key))
+				return fmt.Errorf("%s is not valid text", quoteParam(key))
 			}
 		}
 	}
@@ -197,16 +197,10 @@ func setQuerySort(out url.Values, q dataentryconfig.Query, requested string, sor
 		allowed = append(allowed, s.Property)
 	}
 	if requested != "" {
-		seen := map[string]bool{}
 		for part := range strings.SplitSeq(requested, ",") {
-			property := strings.TrimPrefix(part, "-")
-			if !slices.Contains(allowed, property) {
+			if !slices.Contains(allowed, strings.TrimPrefix(part, "-")) {
 				return fmt.Errorf("%w: sort %s is not a facet or sort of the query", errQueryParam, quoteParam(part))
 			}
-			if seen[property] {
-				return fmt.Errorf("%w: sort names %s twice", errQueryParam, quoteParam(property))
-			}
-			seen[property] = true
 		}
 		out.Set("sort", requested)
 		return nil

@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"encoding/json"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -13,6 +14,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
+	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
@@ -139,4 +141,109 @@ func TestListSort_IsBounded(t *testing.T) {
 		rec = getPage(t, h, "/api/v1/"+atLimit+",one_more")
 		require.Equal(t, http.StatusBadRequest, rec.Code, rec.Body.String())
 	}
+}
+
+// TestQuerySort_RepeatedProperty pins that a query whose own sort repeats a
+// property works, also when a client sends that sort back with query_id, and
+// that the first key wins.
+func TestQuerySort_RepeatedProperty(t *testing.T) {
+	st := memstore.New()
+	seeded := newQueryRowsApp(t, st)
+	seeded.seedTasks()
+	seeded.seedIssues()
+	queries := queryRowsQueries()
+	for _, id := range []string{"all", "all_task"} {
+		q := queries[id]
+		q.Sort = []dataentryconfig.SortSpec{{Property: "status"}, {Property: "title"}, {Property: "status", Direction: "desc"}}
+		queries[id] = q
+	}
+	app := newAppFromParts(&Config{Queries: queries}, queryRowsMeta(), newFixture(), appbuildtest.WithStore(st))
+	wireRealViewConditions(t, app)
+	h := uiRouter(app)
+	for _, path := range []string{"tasks?query_id=all_task", "_queries/all_task/rows?x", "_queries/all/rows?x"} {
+		path = strings.TrimSuffix(path, "x")
+		once := getPage(t, h, "/api/v1/"+path+"&sort=status,title")
+		require.Equal(t, http.StatusOK, once.Code, once.Body.String())
+		for _, sort := range []string{"", "&sort=status,title,-status", "&sort=status,-status,title,status"} {
+			rec := getPage(t, h, "/api/v1/"+path+sort)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Equal(t, once.Body.String(), rec.Body.String(), path+sort)
+		}
+	}
+}
+
+// TestPaginationLinks_LeavesOutALongHeader pins that a Link header is at most
+// maxLinkHeader bytes, and that the body still holds the paging facts.
+func TestPaginationLinks_LeavesOutALongHeader(t *testing.T) {
+	h := pagedApp(t)
+	for path, param := range map[string]string{
+		"tasks?": "filter[status][ne]=", "_lists/both/rows?": "filter[status][ne]=",
+		"_lists/tasks/rows?": "filter[status][ne]=",
+		"_queries/all/rows?": "comment_counts=", "_queries/all_task/rows?": "comment_counts=",
+	} {
+		target := func(n int) string {
+			return "/api/v1/" + path + "sort=title&per_page=1&page=2&" + param + strings.Repeat("x", n)
+		}
+		short := getPage(t, h, target(0))
+		require.Equal(t, http.StatusOK, short.Code, short.Body.String())
+		require.Len(t, pageLinks(short), 4)
+		fits := (maxLinkHeader - len(short.Header().Get("Link"))) / 4
+
+		under := getPage(t, h, target(fits))
+		require.Equal(t, http.StatusOK, under.Code, under.Body.String())
+		require.LessOrEqual(t, len(under.Header().Get("Link")), maxLinkHeader)
+		require.Greater(t, len(under.Header().Get("Link")), maxLinkHeader-4)
+
+		over := getPage(t, h, target(fits+1))
+		require.Equal(t, http.StatusOK, over.Code, over.Body.String())
+		require.NotContains(t, over.Header(), "Link")
+		var body struct {
+			Meta struct {
+				Total   int  `json:"total"`
+				Page    int  `json:"page"`
+				PerPage int  `json:"per_page"`
+				HasMore bool `json:"has_more"`
+			} `json:"meta"`
+		}
+		require.NoError(t, json.Unmarshal(over.Body.Bytes(), &body))
+		require.Greater(t, body.Meta.Total, 2)
+		require.Equal(t, 2, body.Meta.Page)
+		require.Equal(t, 1, body.Meta.PerPage)
+		require.True(t, body.Meta.HasMore)
+		require.NotEmpty(t, over.Header().Get("X-Total-Count"))
+	}
+}
+
+// TestListReads_RefuseAnUnusableQuery pins that each route that reads a list
+// answers 400 for a query string it cannot parse, for a value that is not valid
+// text, and for a search text over the limits. None of them drops the part.
+func TestListReads_RefuseAnUnusableQuery(t *testing.T) {
+	h := pagedApp(t)
+	words := make([]string, search.MaxTerms+1)
+	for i := range words {
+		words[i] = fmt.Sprintf("w%d", i)
+	}
+	tooMany := strings.Join(words, "+")
+	position := func(scope string) string {
+		return "_position?id=TASK-1&scope=" + url.QueryEscape(scope)
+	}
+	for _, target := range []string{
+		"tasks?filter[status]=%00", "tasks?filter[status]=%ff", "tasks?filter[status][contains]=a%00",
+		"tasks?filter[status]=hot;x=1", "tasks?filter[status]=%zz", "tasks?q=%00", "tasks?q=" + tooMany,
+		"tasks?query_id=all_task&q=" + tooMany,
+		"_lists/tasks/rows?filter[status]=%00", "_lists/both/rows?filter[status]=%ff",
+		"_lists/both/rows?filter[status]=hot;x=1", "_lists/both/rows?q=" + tooMany,
+		"_queries/all/rows?q=" + tooMany, "_queries/all_task/rows?q=" + tooMany,
+		"_search?q=%00", "_search?q=%ff", "_search?q=a;b", "_search?q=" + tooMany, "_search?q=%22a+%00%22",
+		position(`{"source":"list","type":"task","filters":{"filter[status]":"\u0000"}}`),
+		position(`{"source":"search","q":"` + strings.ReplaceAll(tooMany, "+", " ") + `"}`),
+	} {
+		rec := getPage(t, h, "/api/v1/"+target)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", target, rec.Body)
+	}
+	rec := getPage(t, h, "/api/v1/_search?q="+strings.Join(words[1:], "+"))
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	rec = getPage(t, h, "/api/v1/_search?q="+tooMany)
+	require.Contains(t, rec.Body.String(), "invalid_search")
+	require.Contains(t, rec.Body.String(), "more than 50 different words")
 }

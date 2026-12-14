@@ -144,7 +144,11 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 		writeV1Error(w, r, http.StatusNotFound, "not_found", "Resource not found", "")
 		return
 	}
-	query := r.URL.Query()
+	query, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
 	link := listLink{path: rowsRoute(listRowsPrefix, id), query: query}
 	if !list.IsMultiType() {
 		h.serveOneTypeRows(w, r, state, list.EntityType, listIDParam, id, link)

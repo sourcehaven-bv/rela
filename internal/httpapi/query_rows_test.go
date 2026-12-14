@@ -750,7 +750,7 @@ func TestQueryRows_Limits(t *testing.T) {
 
 	t.Run("q", func(t *testing.T) {
 		for _, id := range []string{"all", "all_task"} {
-			code, body := status(id, "q="+strings.Repeat("%C3%A9", maxQuerySearchLength))
+			code, body := status(id, "q="+strings.Repeat("%C3%A9+", maxQuerySearchLength/2))
 			require.Equal(t, http.StatusOK, code, body)
 			code, _ = status(id, "q="+strings.Repeat("e", maxQuerySearchLength+1))
 			require.Equal(t, http.StatusBadRequest, code)
@@ -835,7 +835,6 @@ func TestQueryRows_RefusesUndeclared(t *testing.T) {
 			"via=0&context=PRJ-1&context=PRJ-2", "p.hot=maybe",
 			"p.status=hot;x=1", "p.status=%zz", "%zz=1", "p.status=hot&q=%zz",
 			"p.status=%00", "p.status=a%00b", "p.status=%ff", "p.status=hot&p.status=%ff", "q=%00", "via=0&context=%00",
-			"sort=title,title", "sort=title,-title", "sort=status,title,status",
 		} {
 			_, rec := app.get(t.Context(), t, "admin", id, query)
 			require.Equal(t, http.StatusBadRequest, rec.Code, "%s?%s: %s", id, query, rec.Body)
@@ -843,7 +842,8 @@ func TestQueryRows_RefusesUndeclared(t *testing.T) {
 	}
 	for _, query := range []string{
 		"query_id=work_task&p.status=hot;x=1", "query_id=work_task&p.status=%zz", "query_id=work_task;x=1",
-		"query_id=work_task&p.status=%00", "query_id=work_task&p.status=%ff", "query_id=work_task&sort=title,title",
+		"query_id=work_task&p.status=%00", "query_id=work_task&p.status=%ff",
+		"query%5Fid=work_task;x=1", "query_id=work_task&p.status=hot;x=1", "%71uery_id=work_task;x", "status=a;b",
 	} {
 		_, rec := listEntitiesAs(principalCtx("admin"), t, app.App, app.acl, "task", "tasks", query)
 		require.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", query, rec.Body)

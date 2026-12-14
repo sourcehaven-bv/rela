@@ -27,6 +27,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
@@ -674,6 +675,8 @@ func writeListPipelineError(w http.ResponseWriter, r *http.Request, err error) {
 			"err", err, "path", r.URL.Path, "method", r.Method)
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_filter",
 			"Invalid filter parameter", err.Error())
+	case errors.Is(err, search.ErrText):
+		writeV1Error(w, r, http.StatusBadRequest, "invalid_search", "Invalid search text", err.Error())
 	case errors.Is(err, errPageTooDeep):
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_page", "Invalid page parameter", err.Error())
 	case errors.Is(err, errReadTooLarge):
@@ -1166,7 +1169,14 @@ func requestedPage(query map[string][]string) (page, perPage int) {
 	return page, perPage
 }
 
-// addPaginationLinks writes the RFC 8288 Link header of one page of link.
+// maxLinkHeader caps the bytes of a Link header. Each link repeats the query
+// of the request, and a proxy with a common buffer of 4 KB for all headers
+// answers 502 when they do not fit.
+const maxLinkHeader = 2048
+
+// addPaginationLinks writes the RFC 8288 Link header of one page of link, or
+// none when it is longer than maxLinkHeader. The meta of the body and the
+// X-headers hold what a client needs to ask another page.
 func addPaginationLinks(w http.ResponseWriter, link listLink, page, perPage, total int) {
 	totalPages := max(1, (total+perPage-1)/perPage)
 	links := []string{fmt.Sprintf("<%s>; rel=\"first\"", link.page(1, perPage))}
@@ -1177,7 +1187,9 @@ func addPaginationLinks(w http.ResponseWriter, link listLink, page, perPage, tot
 		links = append(links, fmt.Sprintf("<%s>; rel=\"next\"", link.page(page+1, perPage)))
 	}
 	links = append(links, fmt.Sprintf("<%s>; rel=\"last\"", link.page(totalPages, perPage)))
-	w.Header().Set("Link", strings.Join(links, ", "))
+	if header := strings.Join(links, ", "); len(header) <= maxLinkHeader {
+		w.Header().Set("Link", header)
+	}
 }
 
 // etagUnresolved is the validator for an entity whose edges could not be
