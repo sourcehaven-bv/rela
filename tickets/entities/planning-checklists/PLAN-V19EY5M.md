@@ -201,7 +201,9 @@ or an erasure) and `PurgeProposer` remove it earlier; pg tenant erase drops the 
 - [x] Integration test approach defined (not just unit tests)
 
 **Test Scenarios:** `proposalstest.RunAll` covers AC1-5 for each backend; pg
-adds schema isolation (AC6); `check_test.go` covers every validator.
+adds schema isolation (AC6); `internal/proposals/proposals_test.go` tests `CheckText`,
+`CheckValues` and `CheckOp` directly, and the other validators run through the
+backend suite.
 
 **Edge Cases:** empty ops list (refused); op on a faced type with a face; append
 after submit (refused); decide with an unknown seq (ErrConflict, nothing
