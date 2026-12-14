@@ -60,4 +60,14 @@ func TestQueryRows_AsOf(t *testing.T) {
 		require.Equal(t, map[string]any{"TKT-1": "New", "TKT-2": "Later", "CMP-1": "Later"}, read(id, nil), id)
 	}
 	require.Equal(t, map[string]any{"TKT-1": "Old"}, read("one", &at))
+
+	seedEntity(app, &entity.Entity{ID: "TKT-3", Type: "ticket", Properties: map[string]any{"title": "Later"}})
+	now := time.Now().UTC().Format(time.RFC3339Nano)
+	for _, path := range []string{"/api/v1/tickets", queryRowsPrefix + "one/rows"} {
+		target := path + "?" + url.Values{AsOfParam: {now}, "per_page": {"1"}}.Encode()
+		next := pageLinks(getPage(t, uiRouter(app), target))["next"]
+		require.Equal(t, path+"?"+url.Values{AsOfParam: {now}, "per_page": {"1"}, "page": {"2"}}.Encode(), next)
+		require.Equal(t, getPage(t, uiRouter(app), target+"&page=2").Body.String(),
+			getPage(t, uiRouter(app), next).Body.String())
+	}
 }

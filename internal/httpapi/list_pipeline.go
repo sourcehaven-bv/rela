@@ -79,7 +79,7 @@ func newListPipeline(app *App) *listPipeline {
 		narrowing: func(
 			ctx context.Context, fn ViewConditionFunc, state *Schema, typeName string, query map[string][]string,
 		) (context.Context, listNarrowing, error) {
-			return resolveNarrowing(ctx, app, fn, state, typeName, query)
+			return resolveListNarrowing(ctx, app, fn, state, typeName, query)
 		},
 		conditions: func() ViewConditionFunc { return app.viewConditions },
 		pageScope: func(

@@ -3,7 +3,6 @@ package httpapi
 import (
 	"cmp"
 	"context"
-	"errors"
 	"fmt"
 	"maps"
 	"net/http"
@@ -27,9 +26,6 @@ const listRowsPrefix = "/api/v1/_lists/"
 // type reads that many rows before the merge, so the cap bounds one
 // request at types × maxMultiTypeWindow rows.
 const maxMultiTypeWindow = 10000
-
-// errListPageTooDeep reports a page past maxMultiTypeWindow.
-var errListPageTooDeep = errors.New("page is too deep for a read of several entity_types")
 
 // multiTypeListParams are the query keys the rows of a list with several
 // types accept, beside `filter[...]`. Any other key is refused, so a
@@ -106,8 +102,8 @@ func (p *listPipeline) multiTypeListPage(
 ) ([]*entityPkg.Entity, int, error) {
 	deepest := cmp.Or(read.window, maxMultiTypeWindow)
 	if page < 1 || perPage < 1 || page > deepest/perPage {
-		return nil, 0, fmt.Errorf("%w: page %d of %d rows exceeds %d rows", errListPageTooDeep,
-			page, perPage, deepest)
+		return nil, 0, fmt.Errorf("%w for a read of several entity_types: page %d of %d rows exceeds %d rows",
+			errPageTooDeep, page, perPage, deepest)
 	}
 	window := page * perPage
 	query := maps.Clone(read.query)
@@ -141,38 +137,39 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 		writeV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 		return
 	}
-	id, ok := listRowsID(r.URL.Path)
+	id, ok := rowsRouteID(r.URL.Path, listRowsPrefix)
 	state := h.schema()
 	list, found := state.Cfg.Lists[id]
 	if !ok || !found {
 		writeV1Error(w, r, http.StatusNotFound, "not_found", "Resource not found", "")
 		return
 	}
+	query := r.URL.Query()
+	link := listLink{path: rowsRoute(listRowsPrefix, id), query: query}
 	if !list.IsMultiType() {
-		h.serveSingleTypeListRows(w, r, state, id, list)
+		h.serveOneTypeRows(w, r, state, list.EntityType, listIDParam, id, link)
 		return
 	}
-	query := r.URL.Query()
 	if err := multiTypeQueryError(state, list, query); err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
-	page, perPage := parseV1Pagination(query)
+	page, perPage, err := parseV1Pagination(query)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 	rows, total, err := h.lists().multiTypeListPage(r.Context(), state, listRowsRead(id, list, query), page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
-	outgoing, incoming, neighbors, err := servedFacePageEdges(
-		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), rows)
+	data, err := h.wireListRows(r.Context(), state, ownPlural(state.Meta), query, false, rows)
 	if err != nil {
 		writeGateError(w, r, err)
 		return
 	}
-	plural := pluralOf(state.Meta)
-	data := h.wireListRows(r.Context(), state, func(e *entityPkg.Entity) string { return plural(e.Type) },
-		query, false, rows, outgoing, incoming, neighbors)
-	setListHeaders(w, r, page, perPage, total, strings.TrimPrefix(listRowsPrefix, "/api/v1/")+id+"/rows")
+	setListHeaders(w, link, page, perPage, total, total)
 	writeV1JSON(w, http.StatusOK, v1.ListResponse{
 		Data:    data,
 		Meta:    v1.ListMeta{Total: total, Page: page, PerPage: perPage, HasMore: (page-1)*perPage+len(rows) < total},
@@ -180,16 +177,15 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 	})
 }
 
-// serveSingleTypeListRows answers the list route for a list with one type
-// through the type-keyed read, naming the list so its condition applies.
-func (h *entityReadHandler) serveSingleTypeListRows(
-	w http.ResponseWriter, r *http.Request, state *Schema, id string, list dataentryconfig.List,
+// serveOneTypeRows answers a rows route whose list or query has one type,
+// through the type-keyed read. param is the request parameter that names the
+// list or query there; the links leave it out.
+func (h *entityReadHandler) serveOneTypeRows(
+	w http.ResponseWriter, r *http.Request, state *Schema, entityType, param, id string, link listLink,
 ) {
-	query := r.URL.Query()
-	query.Set(listIDParam, id)
-	r2 := r.Clone(r.Context())
-	r2.URL.RawQuery = query.Encode()
-	h.handleV1ListEntities(w, r2, list.EntityType, pluralOf(state.Meta)(list.EntityType))
+	query := maps.Clone(link.query)
+	query.Set(param, id)
+	h.serveTypeRows(w, r, entityType, pluralOf(state.Meta)(entityType), query, link)
 }
 
 // multiTypeCreateActions offers `create:<type>` for each type of the list's
@@ -204,10 +200,13 @@ func (h *entityReadHandler) multiTypeCreateActions(ctx context.Context, list dat
 	return out
 }
 
-// listRowsID returns the list id of a list rows path, and false for any
-// other shape.
-func listRowsID(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, listRowsPrefix)
+// rowsRoute is the rows route of id under prefix.
+func rowsRoute(prefix, id string) string { return prefix + id + "/rows" }
+
+// rowsRouteID returns the id of a [rowsRoute] path under prefix, and false for
+// any other shape.
+func rowsRouteID(path, prefix string) (string, bool) {
+	rest, ok := strings.CutPrefix(path, prefix)
 	if !ok {
 		return "", false
 	}

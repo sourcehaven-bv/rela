@@ -118,7 +118,7 @@ func asOfCapablePath(path string) bool {
 	if trimmed == "_search" {
 		return true
 	}
-	if _, ok := queryRowsID("/api/v1/" + trimmed); ok {
+	if _, ok := rowsRouteID("/api/v1/"+trimmed, queryRowsPrefix); ok {
 		return true
 	}
 	if strings.HasPrefix(trimmed, "_documents/") {

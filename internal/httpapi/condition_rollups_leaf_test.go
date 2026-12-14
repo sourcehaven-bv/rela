@@ -125,7 +125,7 @@ func TestListCondition_ProbeLowers(t *testing.T) {
 			t.Run(tc.list+"/"+user, func(t *testing.T) {
 				ctx := gateCtxFor(principalCtx(user), t, d)
 				query := map[string][]string{"list_id": {tc.list}, "sort": {"title"}}
-				_, n, err := resolveListNarrowing(ctx, app, app.State(), "action", query)
+				_, n, err := resolveListNarrowing(ctx, app, app.viewConditions, app.State(), "action", query)
 				if err != nil {
 					t.Fatal(err)
 				}

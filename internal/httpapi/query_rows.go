@@ -7,9 +7,9 @@ import (
 	"net/url"
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
-	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -28,6 +28,8 @@ const (
 	maxQueryJudged = 20000
 	// maxQueryIncludeDepth caps the relations in one path of `include`.
 	maxQueryIncludeDepth = 3
+	// maxQuerySearchLength caps the characters of `q`.
+	maxQuerySearchLength = 1000
 )
 
 // queryRowsParams are the request parameters of the query rows route, beside
@@ -41,15 +43,19 @@ var queryRowsParams = map[string]bool{
 func queryRowsParamError(query url.Values) error {
 	for _, key := range slices.Sorted(maps.Keys(query)) {
 		if !queryRowsParams[key] && !strings.HasPrefix(key, queryParamPfx) {
-			return fmt.Errorf("%w: %q is not supported here", errQueryParam, key)
+			return fmt.Errorf("%w: %s is not supported here", errQueryParam, quoteParam(key))
 		}
 	}
 	for _, include := range query["include"] {
 		for path := range strings.SplitSeq(include, ",") {
 			if strings.Count(path, ".") >= maxQueryIncludeDepth {
-				return fmt.Errorf("%w: include %q is more than %d relations deep", errQueryParam, path, maxQueryIncludeDepth)
+				return fmt.Errorf("%w: include %s is more than %d relations deep",
+					errQueryParam, quoteParam(path), maxQueryIncludeDepth)
 			}
 		}
+	}
+	if utf8.RuneCountInString(query.Get("q")) > maxQuerySearchLength {
+		return fmt.Errorf("%w: q has more than %d characters", errQueryParam, maxQuerySearchLength)
 	}
 	if query.Has("q") && query.Has(AsOfParam) {
 		return fmt.Errorf("%w: give q or %s, not both", errQueryParam, AsOfParam)
@@ -64,35 +70,36 @@ func (h *entityReadHandler) handleV1QueryRows(w http.ResponseWriter, r *http.Req
 		writeV1Error(w, r, http.StatusMethodNotAllowed, "method_not_allowed", "Method not allowed", "")
 		return
 	}
-	id, ok := queryRowsID(r.URL.Path)
+	id, ok := rowsRouteID(r.URL.Path, queryRowsPrefix)
 	state := h.schema()
 	q, found := state.Cfg.Queries[id]
 	if !ok || !found {
 		writeV1Error(w, r, http.StatusNotFound, "not_found", "Resource not found", "")
 		return
 	}
-	query := r.URL.Query()
-	if err := queryRowsParamError(query); err != nil {
+	query, err := strictQuery(r.URL)
+	if err == nil {
+		err = queryRowsParamError(query)
+	}
+	if err != nil {
 		writeNamedQueryError(w, r, err)
 		return
 	}
+	link := listLink{path: rowsRoute(queryRowsPrefix, id), query: query}
 	if q.IsMultiType() {
-		h.serveMultiTypeQueryRows(w, r, state, id, q)
+		h.serveMultiTypeQueryRows(w, r, state, id, q, link)
 		return
 	}
-	query.Set(queryIDParam, id)
-	r2 := r.Clone(r.Context())
-	r2.URL.RawQuery = query.Encode()
-	h.handleV1ListEntities(w, r2, q.EntityType, pluralOf(state.Meta)(q.EntityType))
+	h.serveOneTypeRows(w, r, state, q.EntityType, queryIDParam, id, link)
 }
 
 // serveMultiTypeQueryRows serves the rows of a query with several types. The
 // context of an anchor is read once, and its related ids narrow the read of
 // each type.
 func (h *entityReadHandler) serveMultiTypeQueryRows(
-	w http.ResponseWriter, r *http.Request, state *Schema, id string, q dataentryconfig.Query,
+	w http.ResponseWriter, r *http.Request, state *Schema, id string, q dataentryconfig.Query, link listLink,
 ) {
-	ctx, asked := r.Context(), r.URL.Query()
+	ctx, asked := r.Context(), link.query
 	query, err := expandQuery(id, q, asked, q.SharesProperty(state.Meta, "title"))
 	if err != nil {
 		writeNamedQueryError(w, r, err)
@@ -107,21 +114,22 @@ func (h *entityReadHandler) serveMultiTypeQueryRows(
 	query.Del(anchorParam)
 	query.Del(contextParam)
 
-	page, perPage := parseV1Pagination(query)
+	page, perPage, err := parseV1Pagination(query)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 	read := queryRowsRead(id, q, query, reach)
 	rows, total, err := h.lists().multiTypeListPage(ctx, state, read, page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
-	outgoing, incoming, neighbors, err := servedFacePageEdges(ctx, h.reader(), h.worldNeighbors(), h.visible(), rows)
+	data, err := h.wireListRows(ctx, state, ownPlural(state.Meta), query, false, rows)
 	if err != nil {
 		writeGateError(w, r, err)
 		return
 	}
-	plural := pluralOf(state.Meta)
-	data := h.wireListRows(ctx, state, func(e *entityPkg.Entity) string { return plural(e.Type) },
-		query, false, rows, outgoing, incoming, neighbors)
 	var included map[string]v1.Entity
 	if include := query.Get("include"); include != "" {
 		included = h.resolveV1Includes(ctx, rows, include)
@@ -129,17 +137,20 @@ func (h *entityReadHandler) serveMultiTypeQueryRows(
 	if !h.rowExtras(w, r, query, rows, data) {
 		return
 	}
-	// Links and has_more stop at the deepest page the window allows.
-	reachable := min(total, read.window/perPage*perPage)
-	path := strings.TrimPrefix(queryRowsPrefix, "/api/v1/") + id + "/rows"
-	setListHeaders(w, r, page, perPage, total, path)
-	addPaginationLinks(w, r, page, perPage, reachable, path)
+	reachable := read.reachable(total, perPage)
+	setListHeaders(w, link, page, perPage, reachable, total)
 	writeListResponse(w, v1.ListResponse{
 		Data: data,
 		Meta: v1.ListMeta{
 			Total: total, Page: page, PerPage: perPage, HasMore: page*perPage < reachable, SortIgnored: sortIgnored,
 		},
 	}, included)
+}
+
+// reachable is how many of total rows the pages of the read can reach: the
+// rows up to the deepest page its window allows.
+func (m multiTypeRead) reachable(total, perPage int) int {
+	return min(total, m.window/perPage*perPage)
 }
 
 // queryRowsRead is the read of query q with several entity_types, named id:
@@ -155,18 +166,4 @@ func queryRowsRead(id string, q dataentryconfig.Query, query url.Values, reach m
 		budget: newRowBudget(maxQueryJudged),
 		window: maxQueryWindow / len(q.EntityTypes),
 	}
-}
-
-// queryRowsID returns the query name of a query rows path, and false for any
-// other shape.
-func queryRowsID(path string) (string, bool) {
-	rest, ok := strings.CutPrefix(path, queryRowsPrefix)
-	if !ok {
-		return "", false
-	}
-	id, ok := strings.CutSuffix(rest, "/rows")
-	if !ok || id == "" || strings.Contains(id, "/") {
-		return "", false
-	}
-	return id, true
 }

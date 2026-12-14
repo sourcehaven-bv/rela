@@ -18,6 +18,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
@@ -28,6 +29,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
+	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -39,8 +41,8 @@ var queryRowsStores = map[string]func(t *testing.T) store.Store{
 }
 
 // queryRowsACL has one role per way to see less: a type without a read grant,
-// rows granted one by one, a property hidden on one type, and a context type
-// without a read grant.
+// rows granted one by one, rows granted by a condition, a property hidden on
+// one type, and a context type without a read grant.
 const queryRowsACL = `
 roles:
   admin: {read: ["*"]}
@@ -52,12 +54,18 @@ roles:
     visible:
       issue: [{field: title}, {field: status}]
   contextless: {read: [task, issue]}
+  openreader:
+    read:
+      - project
+      - {type: task, when: "entity.status == 'open'"}
+      - {type: issue, when: "entity.status == 'open'"}
 assignments:
   admin: admin
   taskreader: taskreader
   rowreader: rowreader
   noteless: noteless
   contextless: contextless
+  openreader: openreader
 role_relations:
   viewer-of: {confers: issuereader}
 `
@@ -150,6 +158,7 @@ func openQueryRowsApp(t *testing.T, st store.Store) queryRowsApp {
 	wireRealViewConditions(t, app)
 	var policy acl.Policy
 	require.NoError(t, yaml.Unmarshal([]byte(queryRowsACL), &policy))
+	acltest.CompileRowConditions(t, &policy)
 	d := mustNewACL(t, &policy, app.store)
 	resolver, err := affordances.New(app.Meta(), storeRelationLookup{st: app.store}, d)
 	require.NoError(t, err)
@@ -430,6 +439,111 @@ func TestQueryRows_AnchorCountsReadableRowsOnly(t *testing.T) {
 	}
 }
 
+// readWithin reads the first page of "recent", whose rows rela judges in Go,
+// with limit as the most rows it may read. anchor is the via and context of
+// the request.
+func (a queryRowsApp) readWithin(
+	t *testing.T, user string, limit int, anchor url.Values,
+) (ids []string, total int, err error) {
+	t.Helper()
+	state := a.State()
+	ctx := gateCtxFor(principalCtx(user), t, a.acl)
+	q := state.Cfg.Queries["recent"]
+	reach, err := queryReach(ctx, a.App, state.Meta, q, anchor)
+	require.NoError(t, err)
+	r := queryRowsRead("recent", q, url.Values{"sort": {"modified,id"}}, reach)
+	r.budget = newRowBudget(limit)
+	rows, total, err := a.lists.multiTypeListPage(ctx, state, r, 1, 25)
+	return entityIDs(rows), total, err
+}
+
+// TestQueryRows_ConditionalGrantHidesRows pins that rows a `when:` on the read
+// grant hides change nothing: not the answer, and not the number of rows the
+// reader may still read.
+func TestQueryRows_ConditionalGrantHidesRows(t *testing.T) {
+	requests := []struct{ id, query string }{
+		{"all", ""}, {"work", ""}, {"recent", ""}, {"work", "p.status=hot&p.status=open"},
+		{"all", "via=0&context=PRJ-1"}, {"all", "per_page=1&page=2"},
+	}
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			app := newQueryRowsApp(t, open(t))
+			app.seedRow("TASK-1", "Delta", "open", "n1", "PRJ-1")
+			app.seedRow("TASK-2", "Bravo", "open", "n2", "PRJ-1")
+			app.seedRow("ISS-1", "Charlie", "open", "n3", "PRJ-1")
+			anchors := []url.Values{{}, {anchorParam: {"0"}, contextParam: {"PRJ-1"}}}
+			read := func() (bodies []string) {
+				for _, r := range requests {
+					resp, rec := app.get(t.Context(), t, "openreader", r.id, r.query)
+					require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+					require.Equal(t, 3, resp.Meta.Total, "%s?%s", r.id, r.query)
+					bodies = append(bodies, rec.Body.String(), rec.Header().Get("Link"))
+				}
+				for _, anchor := range anchors {
+					_, total, err := app.readWithin(t, "openreader", 3, anchor)
+					require.NoError(t, err)
+					require.Equal(t, 3, total)
+					_, _, err = app.readWithin(t, "openreader", 2, anchor)
+					require.ErrorIs(t, err, errReadTooLarge)
+				}
+				return bodies
+			}
+			before := read()
+			for i := range 4 {
+				app.seedRow(fmt.Sprintf("TASK-%d", i+3), "Alpha", "hot", "n0", "PRJ-1")
+				app.seedRow(fmt.Sprintf("ISS-%d", i+3), "Alpha", "hot", "n0", "PRJ-1")
+			}
+			require.Equal(t, before, read())
+			require.Equal(t, 11, app.rows(t, "admin", "all", "").Meta.Total, "the hidden rows exist")
+		})
+	}
+}
+
+// TestQueryRows_StoreCalls pins the cost of one page: the number of store
+// calls does not depend on the rows on the page or in the store, and the rows
+// read follow the page when the store can select them, or the rows related to
+// the context. A sort on modified reads every row of the types, up to
+// maxQueryJudged.
+func TestQueryRows_StoreCalls(t *testing.T) {
+	for _, tc := range []struct {
+		id, query string
+		scans     bool
+	}{
+		{id: "all"}, {id: "work"}, {id: "all", query: "include=belongs"},
+		{id: "all", query: "via=0&context=PRJ-1"}, {id: "recent", scans: true},
+	} {
+		for _, user := range []string{"admin", "openreader"} {
+			t.Run(user+"/"+tc.id+"?"+tc.query, func(t *testing.T) {
+				measure := func(rows, pad int) (storetest.Cost, string) {
+					counting := storetest.NewCounting(memstore.New())
+					app := newQueryRowsApp(t, counting)
+					for i := range rows {
+						app.seedRow(fmt.Sprintf("TASK-%04d", i), "A", "open", "", "PRJ-1")
+						app.seedRow(fmt.Sprintf("ISS-%04d", i), "A", "open", "", "PRJ-1")
+					}
+					for i := range pad {
+						app.seedRow(fmt.Sprintf("TASK-9%04d", i), "Z", "open", "", "PRJ-2")
+						app.seedRow(fmt.Sprintf("ISS-9%04d", i), "Z", "open", "", "PRJ-2")
+					}
+					counting.Reset()
+					got := app.rows(t, user, tc.id, tc.query+"&per_page=100")
+					require.GreaterOrEqual(t, len(got.Data), 2*rows)
+					return counting.Cost(), counting.String()
+				}
+				small, smallDetail := measure(10, 0)
+				large, largeDetail := measure(50, 0)
+				require.Equal(t, small.Calls, large.Calls, "%s | %s", smallDetail, largeDetail)
+				if tc.scans {
+					padded, detail := measure(10, storetest.ScaleLarge)
+					require.Equal(t, small.Calls, padded.Calls, "%s | %s", smallDetail, detail)
+					return
+				}
+				storetest.AssertScaleFree(t, func(pad int) (storetest.Cost, string) { return measure(50, pad) })
+			})
+		}
+	}
+}
+
 // TestQueryRows_HiddenLinksDoNotCount pins that the limit on the rows judged
 // counts only rows the reader may read: a context with more hidden rows than
 // the limit answers as one with none.
@@ -441,16 +555,7 @@ func TestQueryRows_HiddenLinksDoNotCount(t *testing.T) {
 			app.seedRow("TASK-1", "One", "open", "", "PRJ-1")
 			app.seedRow("TASK-2", "Two", "open", "", "PRJ-1")
 			read := func(user string, limit int) ([]string, int, error) {
-				state := app.State()
-				ctx := gateCtxFor(principalCtx(user), t, app.acl)
-				q := state.Cfg.Queries["all"]
-				reach, err := queryReach(ctx, app.App, state.Meta, q,
-					url.Values{anchorParam: {"0"}, contextParam: {"PRJ-1"}})
-				require.NoError(t, err)
-				r := queryRowsRead("all", q, url.Values{}, reach)
-				r.budget = newRowBudget(limit)
-				rows, total, err := app.lists.multiTypeListPage(ctx, state, r, 1, 25)
-				return entityIDs(rows), total, err
+				return app.readWithin(t, user, limit, url.Values{anchorParam: {"0"}, contextParam: {"PRJ-1"}})
 			}
 			check := func() {
 				ids, total, err := read("taskreader", 2)
@@ -643,6 +748,15 @@ func TestQueryRows_Limits(t *testing.T) {
 		}
 	})
 
+	t.Run("q", func(t *testing.T) {
+		for _, id := range []string{"all", "all_task"} {
+			code, body := status(id, "q="+strings.Repeat("%C3%A9", maxQuerySearchLength))
+			require.Equal(t, http.StatusOK, code, body)
+			code, _ = status(id, "q="+strings.Repeat("e", maxQuerySearchLength+1))
+			require.Equal(t, http.StatusBadRequest, code)
+		}
+	})
+
 	t.Run("page window", func(t *testing.T) {
 		for query, want := range map[string]int{
 			"per_page=100&page=50":                  http.StatusOK,
@@ -656,6 +770,11 @@ func TestQueryRows_Limits(t *testing.T) {
 		}
 		code, _ := status("all_task", "per_page=100&page=101")
 		require.Equal(t, http.StatusOK, code, "a query with one type has no window")
+		for _, id := range []string{"all_task", "recent_task"} {
+			code, body := status(id, "per_page=2&page=9223372036854775807")
+			require.Equal(t, http.StatusBadRequest, code, body)
+			require.Contains(t, body, "invalid_page")
+		}
 	})
 
 	judged := 0
@@ -714,12 +833,25 @@ func TestQueryRows_RefusesUndeclared(t *testing.T) {
 			"filter[status]=hot", "filter[status][ne]=hot", "query_scope=x", "manual_order=1", "summary=x", "fields=title",
 			"busy=x", "cursor=x", "p.nope=x", "p.=x", "sort=effort", "via=0", "context=PRJ-1", "via=1&context=PRJ-1",
 			"via=0&context=PRJ-1&context=PRJ-2", "p.hot=maybe",
+			"p.status=hot;x=1", "p.status=%zz", "%zz=1", "p.status=hot&q=%zz",
+			"p.status=%00", "p.status=a%00b", "p.status=%ff", "p.status=hot&p.status=%ff", "q=%00", "via=0&context=%00",
+			"sort=title,title", "sort=title,-title", "sort=status,title,status",
 		} {
 			_, rec := app.get(t.Context(), t, "admin", id, query)
 			require.Equal(t, http.StatusBadRequest, rec.Code, "%s?%s: %s", id, query, rec.Body)
 		}
 	}
-	_, rec := app.get(t.Context(), t, "admin", "nope", "")
+	for _, query := range []string{
+		"query_id=work_task&p.status=hot;x=1", "query_id=work_task&p.status=%zz", "query_id=work_task;x=1",
+		"query_id=work_task&p.status=%00", "query_id=work_task&p.status=%ff", "query_id=work_task&sort=title,title",
+	} {
+		_, rec := listEntitiesAs(principalCtx("admin"), t, app.App, app.acl, "task", "tasks", query)
+		require.Equal(t, http.StatusBadRequest, rec.Code, "%s: %s", query, rec.Body)
+	}
+	_, rec := app.get(t.Context(), t, "admin", "work", strings.Repeat("x", 5000)+"=1")
+	require.Equal(t, http.StatusBadRequest, rec.Code)
+	require.Less(t, rec.Body.Len(), 400, "the error shortens the text of the request")
+	_, rec = app.get(t.Context(), t, "admin", "nope", "")
 	require.Equal(t, http.StatusNotFound, rec.Code)
 
 	post := httptest.NewRecorder()

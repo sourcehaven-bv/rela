@@ -10,7 +10,10 @@ import (
 	"fmt"
 	"hash"
 	"log/slog"
+	"maps"
+	"math"
 	"net/http"
+	"net/url"
 	"slices"
 	"strconv"
 	"strings"
@@ -590,10 +593,30 @@ func queryGet(query map[string][]string, key string) string {
 	return ""
 }
 
+// listLink is the address of a list read, without its page: the path the
+// client asked and the query it sent.
+type listLink struct {
+	path  string
+	query url.Values
+}
+
+// page is the address of page n of the read.
+func (l listLink) page(n, perPage int) string {
+	query := maps.Clone(l.query)
+	if query == nil {
+		query = url.Values{}
+	}
+	query.Set("page", strconv.Itoa(n))
+	query.Set("per_page", strconv.Itoa(perPage))
+	return (&url.URL{Path: l.path, RawQuery: query.Encode()}).String()
+}
+
 // setListHeaders sets the pagination headers of a list response: the Link
-// header (RFC 5988) and the X-Total-Count, X-Page and X-Per-Page counts.
-func setListHeaders(w http.ResponseWriter, r *http.Request, page, perPage, total int, plural string) {
-	addPaginationLinks(w, r, page, perPage, total, plural)
+// header (RFC 8288) and the X-Total-Count, X-Page and X-Per-Page counts. The
+// links stop at row reachable, which is total unless the read has a deepest
+// page.
+func setListHeaders(w http.ResponseWriter, link listLink, page, perPage, reachable, total int) {
+	addPaginationLinks(w, link, page, perPage, reachable)
 	w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	w.Header().Set("X-Page", strconv.Itoa(page))
 	w.Header().Set("X-Per-Page", strconv.Itoa(perPage))
@@ -651,7 +674,7 @@ func writeListPipelineError(w http.ResponseWriter, r *http.Request, err error) {
 			"err", err, "path", r.URL.Path, "method", r.Method)
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_filter",
 			"Invalid filter parameter", err.Error())
-	case errors.Is(err, errListPageTooDeep):
+	case errors.Is(err, errPageTooDeep):
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_page", "Invalid page parameter", err.Error())
 	case errors.Is(err, errReadTooLarge):
 		writeV1Error(w, r, http.StatusUnprocessableEntity, "read_too_large", "Too many rows to select from", err.Error())
@@ -1039,7 +1062,9 @@ func applyV1Filters(entities []*entityPkg.Entity, query gatedListQuery) ([]*enti
 
 // parseSortParam parses the `sort=` query param into ordered sort specs:
 // "-created,title" means descending created, then ascending title. Returns nil
-// when no sort was requested.
+// when no sort was requested. A later key on the same property is left out: a
+// row that reaches it ties on that property. A configured sort can repeat one,
+// so it is not refused.
 //
 // Shared by every consumer of the grammar — the list pipeline that APPLIES the
 // sort and the export context that REPORTS it — so the two cannot drift into
@@ -1050,6 +1075,7 @@ func parseSortParam(query map[string][]string) []filter.SortSpec {
 		return nil
 	}
 	var specs []filter.SortSpec
+	seen := map[string]bool{}
 	for part := range strings.SplitSeq(sortParam, ",") {
 		part = strings.TrimSpace(part)
 		if part == "" {
@@ -1060,6 +1086,10 @@ func parseSortParam(query map[string][]string) []filter.SortSpec {
 			spec.Direction = "desc"
 			part = after
 		}
+		if seen[part] {
+			continue
+		}
+		seen[part] = true
 		spec.Property = part
 		specs = append(specs, spec)
 	}
@@ -1107,48 +1137,41 @@ func newEntityQuerySort(
 	return filter.NewQuerySort(specs, defs, meta)
 }
 
-func parseV1Pagination(query map[string][]string) (page, perPage int) {
+// errPageTooDeep reports a page past the deepest one a read serves.
+var errPageTooDeep = errors.New("page is too deep")
+
+// parseV1Pagination returns the page and page size of a list read. A value
+// that is not a positive number gives the default. It reports
+// [errPageTooDeep] when page*perPage does not fit an int, so every caller can
+// compute an offset.
+func parseV1Pagination(query map[string][]string) (page, perPage int, err error) {
 	page = 1
 	perPage = 25
 
-	if vals, ok := query["page"]; ok && len(vals) > 0 {
-		if p, err := strconv.Atoi(vals[0]); err == nil && p > 0 {
-			page = p
-		}
+	if pp, perr := strconv.Atoi(queryGet(query, "per_page")); perr == nil && pp > 0 && pp <= 100 {
+		perPage = pp
 	}
-
-	if vals, ok := query["per_page"]; ok && len(vals) > 0 {
-		if pp, err := strconv.Atoi(vals[0]); err == nil && pp > 0 && pp <= 100 {
-			perPage = pp
-		}
+	p, perr := strconv.Atoi(queryGet(query, "page"))
+	if p > 0 && (perr == nil || errors.Is(perr, strconv.ErrRange)) {
+		page = p
 	}
-
-	return page, perPage
+	if page > math.MaxInt/perPage {
+		return 0, 0, fmt.Errorf("%w: no read has that many rows", errPageTooDeep)
+	}
+	return page, perPage, nil
 }
 
-// addPaginationLinks writes RFC 8288 Link headers for the collection page.
-// Pure data transform over its args — a free function (TKT-N26KLB M5.5).
-func addPaginationLinks(w http.ResponseWriter, _ *http.Request, page, perPage, total int, plural string) {
-	totalPages := (total + perPage - 1) / perPage
-	if totalPages == 0 {
-		totalPages = 1
-	}
-
-	baseURL := "/api/v1/" + plural
-	var links []string
-
-	links = append(links, fmt.Sprintf("<%s?page=1&per_page=%d>; rel=\"first\"", baseURL, perPage))
-
+// addPaginationLinks writes the RFC 8288 Link header of one page of link.
+func addPaginationLinks(w http.ResponseWriter, link listLink, page, perPage, total int) {
+	totalPages := max(1, (total+perPage-1)/perPage)
+	links := []string{fmt.Sprintf("<%s>; rel=\"first\"", link.page(1, perPage))}
 	if page > 1 {
-		links = append(links, fmt.Sprintf("<%s?page=%d&per_page=%d>; rel=\"prev\"", baseURL, page-1, perPage))
+		links = append(links, fmt.Sprintf("<%s>; rel=\"prev\"", link.page(page-1, perPage)))
 	}
-
 	if page < totalPages {
-		links = append(links, fmt.Sprintf("<%s?page=%d&per_page=%d>; rel=\"next\"", baseURL, page+1, perPage))
+		links = append(links, fmt.Sprintf("<%s>; rel=\"next\"", link.page(page+1, perPage)))
 	}
-
-	links = append(links, fmt.Sprintf("<%s?page=%d&per_page=%d>; rel=\"last\"", baseURL, totalPages, perPage))
-
+	links = append(links, fmt.Sprintf("<%s>; rel=\"last\"", link.page(totalPages, perPage)))
 	w.Header().Set("Link", strings.Join(links, ", "))
 }
 

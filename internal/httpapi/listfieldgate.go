@@ -133,6 +133,10 @@ type fieldVisibility interface {
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
 }
 
+// maxSortKeys caps the properties one read sorts on. Each key costs work per
+// row, and PostgreSQL limits the expressions of one query.
+const maxSortKeys = 100
+
 // gateListQuery checks every property query filters or sorts on against
 // fields and returns the checked query, or an errPropertyNotVisible error
 // naming the first property the principal does not see on every row.
@@ -143,6 +147,9 @@ func gateListQuery(
 	ctx context.Context, fields fieldVisibility, isRelationKey func(string) bool,
 	typeName string, query map[string][]string,
 ) (gatedListQuery, error) {
+	if n := len(parseSortParam(query)); n > maxSortKeys {
+		return gatedListQuery{}, fmt.Errorf("%w: sort names %d properties; at most %d", errBadFilter, n, maxSortKeys)
+	}
 	for _, ref := range listQueryProperties(query, isRelationKey) {
 		if !fields.FieldVisibleOnEveryRow(ctx, typeName, ref.property) {
 			return gatedListQuery{}, &propertyNotVisibleError{
@@ -386,15 +393,12 @@ type configuredFieldUse struct {
 
 // listVisibilityConflicts reports, sorted, every configured filter or sort on
 // a declared property that a reader may be refused because the property is
-// hidden from them (BUG-WJSYQT). The surfaces are lists (sort, group_by,
-// filters, filter controls), kanbans (filter controls), named queries
-// (filters, params, facets, sort), calendar sources (date window and
-// `where:`) and sidebar `entities:` entries (sort). A
-// property is reported when a role that reads the type has a `visible:`
-// block that does not grant it without `when:`, or when a client baseline
-// leaves it out of its `visible:` or names it in `redact:`. It is pessimistic
-// like appbuild.QueryScopeVisibilityConflicts: there is no principal at load,
-// so it asks whether ANY role or client could be refused.
+// hidden from them (BUG-WJSYQT); [configuredFieldUses] lists the surfaces. A
+// property is reported when a role that reads the type has a `visible:` block
+// that does not grant it without `when:`, or when a client baseline leaves it
+// out of its `visible:` or names it in `redact:`. It is pessimistic like
+// appbuild.QueryScopeVisibilityConflicts: there is no principal at load, so it
+// asks whether ANY role or client could be refused.
 func listVisibilityConflicts(cfg *Config, meta *metamodel.Metamodel, policy *acl.Policy) []string {
 	return fieldUseConflicts(configuredFieldUses(cfg, meta), meta, policy)
 }

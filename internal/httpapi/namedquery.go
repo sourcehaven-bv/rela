@@ -4,11 +4,13 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"net/http"
 	"net/url"
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
@@ -78,7 +80,7 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 	id := ids[0]
 	q, ok := cfg.Queries[id]
 	if !ok || q.IsMultiType() || q.EntityType != typeName {
-		return nil, fmt.Errorf("%w %q for %s", errUnknownQuery, id, typeName)
+		return nil, fmt.Errorf("%w %s for %s", errUnknownQuery, quoteParam(id), typeName)
 	}
 	return expandQuery(id, q, in, true)
 }
@@ -86,6 +88,9 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 // expandQuery is [expandNamedQuery] for query q named id. sortsTitle says
 // whether the read may sort on title when q does not name it.
 func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle bool) (url.Values, error) {
+	if err := queryTextError(in); err != nil {
+		return nil, err
+	}
 	out := url.Values{queryIDParam: {id}}
 	for key, vals := range in {
 		switch {
@@ -93,7 +98,7 @@ func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle b
 		case key == groupByParam:
 			for f := range strings.SplitSeq(in.Get(key), ",") {
 				if !slices.Contains(q.Facets, f) {
-					return nil, fmt.Errorf("%w: group_by %q is not a facet of query %q", errQueryParam, f, id)
+					return nil, fmt.Errorf("%w: group_by %s is not a facet of query %q", errQueryParam, quoteParam(f), id)
 				}
 			}
 			out[key] = vals
@@ -101,7 +106,7 @@ func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle b
 			out[key] = vals
 		case strings.HasPrefix(key, queryParamPfx):
 		default:
-			return nil, fmt.Errorf("%w: %q is not a parameter of query %q", errQueryParam, key, id)
+			return nil, fmt.Errorf("%w: %s is not a parameter of query %q", errQueryParam, quoteParam(key), id)
 		}
 	}
 	if _, err := queryAnchorOf(q, in); err != nil {
@@ -112,6 +117,39 @@ func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle b
 		return nil, err
 	}
 	return out, setQueryParams(out, id, q, in)
+}
+
+// strictQuery parses the query of u. It refuses a query with a part it cannot
+// parse, which [url.URL.Query] leaves out: a dropped parameter would select
+// more rows than the client asked.
+func strictQuery(u *url.URL) (url.Values, error) {
+	query, err := url.ParseQuery(u.RawQuery)
+	if err != nil {
+		return nil, fmt.Errorf("%w: the query string is malformed", errQueryParam)
+	}
+	return query, nil
+}
+
+// queryTextError refuses a value that is not valid text: PostgreSQL stores no
+// such text, so a read with it fails there.
+func queryTextError(in url.Values) error {
+	for _, key := range slices.Sorted(maps.Keys(in)) {
+		for _, v := range in[key] {
+			if !utf8.ValidString(v) || strings.ContainsRune(v, 0) {
+				return fmt.Errorf("%w: %s is not valid text", errQueryParam, quoteParam(key))
+			}
+		}
+	}
+	return nil
+}
+
+// quoteParam quotes text of a request for an error message, shortened.
+func quoteParam(s string) string {
+	const longest = 64
+	if r := []rune(s); len(r) > longest {
+		s = string(r[:longest]) + "…"
+	}
+	return strconv.Quote(s)
 }
 
 // setQueryStatic sets the query's own filters and scope. Config validation
@@ -159,10 +197,16 @@ func setQuerySort(out url.Values, q dataentryconfig.Query, requested string, sor
 		allowed = append(allowed, s.Property)
 	}
 	if requested != "" {
+		seen := map[string]bool{}
 		for part := range strings.SplitSeq(requested, ",") {
-			if !slices.Contains(allowed, strings.TrimPrefix(part, "-")) {
-				return fmt.Errorf("%w: sort %q is not a facet or sort of the query", errQueryParam, part)
+			property := strings.TrimPrefix(part, "-")
+			if !slices.Contains(allowed, property) {
+				return fmt.Errorf("%w: sort %s is not a facet or sort of the query", errQueryParam, quoteParam(part))
 			}
+			if seen[property] {
+				return fmt.Errorf("%w: sort names %s twice", errQueryParam, quoteParam(property))
+			}
+			seen[property] = true
 		}
 		out.Set("sort", requested)
 		return nil
@@ -228,7 +272,7 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 		}
 		p, ok := q.Params[name]
 		if !ok {
-			return fmt.Errorf("%w: %q is not a parameter of query %q", errQueryParam, name, id)
+			return fmt.Errorf("%w: %s is not a parameter of query %q", errQueryParam, quoteParam(name), id)
 		}
 		vals = nonEmptyValues(vals)
 		if len(vals) == 0 {

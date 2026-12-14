@@ -6,6 +6,7 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
@@ -167,15 +168,19 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 	}
 }
 
-// wireListRows serializes a list's rows with their edges, row fields,
-// versions and world provenance.
+// wireListRows serializes a page's rows with their edges, row fields,
+// versions and world provenance. A failed read is a gate error.
 //
 //archplan:auth=required
 func (h *entityReadHandler) wireListRows(
 	ctx context.Context, state *Schema, plural func(*entityPkg.Entity) string, query map[string][]string,
-	withContent bool,
-	entities []*entityPkg.Entity, outgoing, incoming [][]*entityPkg.Relation, visibleNeighbors map[string]bool,
-) []v1.Entity {
+	withContent bool, entities []*entityPkg.Entity,
+) ([]v1.Entity, error) {
+	outgoing, incoming, visibleNeighbors, err := servedFacePageEdges(
+		ctx, h.reader(), h.worldNeighbors(), h.visible(), entities)
+	if err != nil {
+		return nil, err
+	}
 	data := make([]v1.Entity, 0, len(entities))
 	pageCtx, rowFields := primeRowFields(ctx, h.fields(), entities, query)
 	aff := h.affordances()
@@ -189,11 +194,35 @@ func (h *entityReadHandler) wireListRows(
 		}
 		data = append(data, v1Entity)
 	}
-	return data
+	return data, nil
+}
+
+// ownPlural gives each row the plural of its own type, for a read over
+// several types.
+func ownPlural(meta *metamodel.Metamodel) func(*entityPkg.Entity) string {
+	plural := pluralOf(meta)
+	return func(e *entityPkg.Entity) string { return plural(e.Type) }
 }
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	asked, state, aff := r.URL.Query(), h.schema(), h.affordances()
+	asked := r.URL.Query()
+	if asked.Has(queryIDParam) || strings.Contains(r.URL.RawQuery, queryIDParam) {
+		var err error
+		if asked, err = strictQuery(r.URL); err != nil {
+			writeNamedQueryError(w, r, err)
+			return
+		}
+	}
+	h.serveTypeRows(w, r, typeName, plural, asked, listLink{path: "/api/v1/" + plural, query: asked})
+}
+
+// serveTypeRows answers a list read of one type. asked is the request's query,
+// and link the address the client asked, which differ when another route
+// delegates here.
+func (h *entityReadHandler) serveTypeRows(
+	w http.ResponseWriter, r *http.Request, typeName, plural string, asked url.Values, link listLink,
+) {
+	state, aff := h.schema(), h.affordances()
 	query, qerr := expandNamedQuery(state.Cfg, typeName, asked)
 	if qerr != nil {
 		writeNamedQueryError(w, r, qerr)
@@ -203,7 +232,11 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	if asked.Has(queryIDParam) {
 		sortIgnored = replaceHiddenSort(r.Context(), h.fields(), []string{typeName}, asked, query)
 	}
-	page, perPage := parseV1Pagination(query)
+	page, perPage, perr := parseV1Pagination(query)
+	if perr != nil {
+		writeListPipelineError(w, r, perr)
+		return
+	}
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
@@ -234,15 +267,12 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 
 	includes := query.Get("include")
 
-	outgoingByRow, incomingByRow, visibleNeighbors, werr := servedFacePageEdges(
-		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), entities)
+	data, werr := h.wireListRows(
+		r.Context(), state, func(*entityPkg.Entity) string { return plural }, query, withContent, entities)
 	if werr != nil {
 		writeGateError(w, r, werr)
 		return
 	}
-
-	data := h.wireListRows(r.Context(), state, func(*entityPkg.Entity) string { return plural }, query, withContent,
-		entities, outgoingByRow, incomingByRow, visibleNeighbors)
 	var included map[string]v1.Entity
 
 	if includes != "" {
@@ -270,7 +300,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	if grouped.groups != nil {
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	} else {
-		setListHeaders(w, r, page, perPage, total, plural)
+		setListHeaders(w, link, page, perPage, total, total)
 	}
 
 	if linkable != nil {
