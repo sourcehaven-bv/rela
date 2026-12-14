@@ -37,8 +37,8 @@ clean on the changed packages.
 
 ## Quality
 
-- [x] Code follows project patterns (check similar code) (mirrors flowengine.sameValue)
-- [x] Checked for DRY opportunities (sameValue copies an unexported 6-line helper from flowengine; sharing it would couple the trigger engine to the flow engine) — repeated literals, expressions, or
+- [x] Code follows project patterns (check similar code) (uses entity.SameValue, shared with flowengine)
+- [x] Checked for DRY opportunities (the JSON-equal helper lives in entity.SameValue and both engines use it, so nothing is duplicated; see RR-FLZAAAB) — repeated literals, expressions, or
 patterns extracted to a helper / constant / type where it sharpens the contract
 (don't extract for its own sake; AGENTS.md "three similar lines is better than a
 premature abstraction" still holds)
