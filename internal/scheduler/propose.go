@@ -16,7 +16,7 @@ type RunProposer interface {
 	lua.Mutator
 
 	OpenRun(ctx context.Context, source, id string) (*proposer.Session, error)
-	Finish(ctx context.Context, s *proposer.Session, succeeded bool) (proposer.Summary, error)
+	Finish(ctx context.Context, s *proposer.Session) (proposer.Summary, error)
 }
 
 // proposerProvider is the optional [WorkspaceProvider] capability behind
@@ -66,14 +66,14 @@ func (s *Scheduler) runProposing(
 	if err != nil {
 		return fmt.Errorf("the task did not start: %w", err)
 	}
-	defer func() { _, _ = w.Finish(ctx, session, false) }()
+	defer session.Drop()
 
 	deps.EntityManager, deps.Proposed = w, session
 	runCtx, _ := proposer.WithSession(ctx, session)
 	if runErr := run(runCtx, deps); runErr != nil {
 		return runErr
 	}
-	sum, err := w.Finish(ctx, session, true)
+	sum, err := w.Finish(ctx, session)
 	if err != nil {
 		return fmt.Errorf("the changes of the task were not proposed: %w", err)
 	}

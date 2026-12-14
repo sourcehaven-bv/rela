@@ -62,20 +62,21 @@ func (w *Writer) Describe(ctx context.Context, rows RowReader, source, id string
 	sum := summarize(cs)
 	for _, seen := range named {
 		if !seen {
-			return veiled(sum, hasStale(cs)), out, nil
+			return veiled(sum, staleOps(cs)), out, nil
 		}
 	}
 	return sum, out, nil
 }
 
-// hasStale reports whether an op of cs went stale.
-func hasStale(cs proposals.Changeset) bool {
+// staleOps returns how many ops of cs went stale.
+func staleOps(cs proposals.Changeset) int {
+	n := 0
 	for _, op := range cs.Ops {
 		if op.State == proposals.OpStale {
-			return true
+			n++
 		}
 	}
-	return false
+	return n
 }
 
 // veiled is sum for a caller that may not read every entity the changeset
@@ -83,11 +84,11 @@ func hasStale(cs proposals.Changeset) bool {
 // review, which changes the status and the expiry. So a changeset with a stale
 // op looks submitted, as it does while the entity is still there undecided, and
 // one that was submitted shows no expiry at all.
-func veiled(sum Summary, stale bool) Summary {
+func veiled(sum Summary, stale int) Summary {
 	if sum.Status == proposals.StatusOpen || sum.Status == proposals.StatusWithdrawn {
 		return sum
 	}
-	if stale {
+	if stale > 0 {
 		sum.Status = proposals.StatusSubmitted
 	}
 	sum.Expires = time.Time{}

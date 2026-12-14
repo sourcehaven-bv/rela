@@ -19,7 +19,7 @@ type fakeProposer struct {
 
 	openErr, finishErr error
 	opened             []string
-	finished           []bool
+	finished           int
 }
 
 func (f *fakeProposer) OpenRun(_ context.Context, source, id string) (*proposer.Session, error) {
@@ -30,8 +30,8 @@ func (f *fakeProposer) OpenRun(_ context.Context, source, id string) (*proposer.
 	return &proposer.Session{}, nil
 }
 
-func (f *fakeProposer) Finish(_ context.Context, _ *proposer.Session, ok bool) (proposer.Summary, error) {
-	f.finished = append(f.finished, ok)
+func (f *fakeProposer) Finish(_ context.Context, _ *proposer.Session) (proposer.Summary, error) {
+	f.finished++
 	return proposer.Summary{}, f.finishErr
 }
 
@@ -44,16 +44,16 @@ func TestRunProposing(t *testing.T) {
 		scriptErr          error
 		panics             bool
 		wantRuns           int
-		wantFinished       []bool
+		wantFinished       int
 		wantErr            string
 	}{
-		{name: "success", wantRuns: 1, wantFinished: []bool{true, false}},
-		{name: "script fails", scriptErr: errBoom, wantRuns: 1, wantFinished: []bool{false}, wantErr: "boom"},
-		{name: "script panics", panics: true, wantRuns: 1, wantFinished: []bool{false}},
+		{name: "success", wantRuns: 1, wantFinished: 1},
+		{name: "script fails", scriptErr: errBoom, wantRuns: 1, wantFinished: 0, wantErr: "boom"},
+		{name: "script panics", panics: true, wantRuns: 1, wantFinished: 0},
 		{name: "already proposed", openErr: &proposer.AlreadyProposedError{Changeset: "CS-1"}},
 		{name: "no room", openErr: errors.New("too many wait"), wantErr: "the task did not start: too many wait"},
 		{
-			name: "not stored", finishErr: errBoom, wantRuns: 1, wantFinished: []bool{true, false},
+			name: "not stored", finishErr: errBoom, wantRuns: 1, wantFinished: 1,
 			wantErr: "the changes of the task were not proposed: boom",
 		},
 	}

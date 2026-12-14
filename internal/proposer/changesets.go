@@ -115,25 +115,20 @@ func newChangeset(id string, p proposals.Proposer, source string) proposals.Chan
 	return proposals.Changeset{ID: id, Proposer: p, Source: source, Status: proposals.StatusOpen}
 }
 
-// Finish ends a buffered session. When the script succeeded it stores the ops
-// and submits them in one go, or fails and leaves nothing stored. Otherwise it
-// drops them. It returns the submitted changeset, or the zero Summary when
-// there is none. A second call does nothing.
+// Finish ends the buffered session of a script that succeeded. It stores the ops
+// and submits them in one go, or fails and leaves nothing stored. It returns the
+// submitted changeset, or the zero Summary when there is none. It does nothing
+// after [Session.Drop] or an earlier Finish.
 //
 // The work goes on when ctx is canceled, within a time limit.
-func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summary, error) {
+func (w *Writer) Finish(ctx context.Context, s *Session) (Summary, error) {
 	if s == nil || !s.buffered {
 		return Summary{}, errors.New("proposer: Finish: needs a buffered session")
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	if s.finished {
-		return Summary{}, nil
-	}
-	s.finished = true
-	stored, ops := s.cs.Ops, s.ops
-	s.cs.Ops, s.ops = nil, nil
-	if !succeeded || len(ops) == 0 {
+	stored, ops := s.end()
+	if len(ops) == 0 {
 		return Summary{}, nil
 	}
 	if _, err := s.ownerOn(ctx); err != nil {
@@ -145,6 +140,26 @@ func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summar
 		return Summary{}, err
 	}
 	return handedIn(cs, w.deps.Clock.Now()), nil
+}
+
+// Drop ends the buffered session of a script that failed, and forgets its
+// changes. It does nothing after [Writer.Finish], or on a session that stores
+// each change at once.
+func (s *Session) Drop() {
+	if !s.buffered {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.end()
+}
+
+// end closes the session and returns the changes it held, none after the first
+// call. The caller holds mu.
+func (s *Session) end() ([]proposals.Op, []plannedOp) {
+	stored, ops := s.cs.Ops, s.ops
+	s.finished, s.cs.Ops, s.ops = true, nil, nil
+	return stored, ops
 }
 
 // finish stores and submits ops, or leaves nothing stored. It plans them again
@@ -165,7 +180,11 @@ func (w *Writer) finish(
 				return cs, nil
 			}
 		}
-		if have, ok := w.cleanUp(ctx, s, created); ok {
+		after := w.lookUp
+		if created {
+			after = w.cleanUp
+		}
+		if have, ok := after(ctx, s); ok {
 			return have, nil
 		}
 		if !errors.Is(err, errMoved) {
@@ -191,28 +210,28 @@ func (w *Writer) storeRun(
 	return cs, true, err
 }
 
-// cleanUp removes the changeset of a run that failed, when this attempt created
-// it. The work may have failed because its time was up, so each step here gets
-// its own. It returns the changeset when it turns out to be submitted.
-func (w *Writer) cleanUp(ctx context.Context, s *Session, created bool) (proposals.Changeset, bool) {
-	var discardErr error
-	if created {
-		discardCtx, cancel := cleanupCtx(ctx)
-		defer cancel()
-		discardErr = w.deps.Store.Discard(discardCtx, s.id, s.proposer, s.source, w.deps.Clock.Now())
-		if discardErr == nil || errors.Is(discardErr, proposals.ErrNotFound) {
-			return proposals.Changeset{}, false
-		}
-	}
-	readCtx, cancel := cleanupCtx(ctx)
+// cleanUp removes the changeset that a failed attempt of a run created. The work
+// may have failed because its time was up, so each step here gets its own. It
+// returns the changeset when it turns out to be submitted.
+func (w *Writer) cleanUp(ctx context.Context, s *Session) (proposals.Changeset, bool) {
+	discardCtx, cancel := cleanupCtx(ctx)
 	defer cancel()
-	if have, ok := w.submitted(readCtx, s); ok {
+	err := w.deps.Store.Discard(discardCtx, s.id, s.proposer, s.source, w.deps.Clock.Now())
+	if err == nil || errors.Is(err, proposals.ErrNotFound) {
+		return proposals.Changeset{}, false
+	}
+	if have, ok := w.lookUp(ctx, s); ok {
 		return have, true
 	}
-	if discardErr != nil {
-		_ = failed(readCtx, "a run left a proposal that was not submitted; it expires by itself", discardErr)
-	}
+	_ = failed(discardCtx, "a run left a proposal that was not submitted; it expires by itself", err)
 	return proposals.Changeset{}, false
+}
+
+// lookUp is submitted with a time limit of its own.
+func (w *Writer) lookUp(ctx context.Context, s *Session) (proposals.Changeset, bool) {
+	readCtx, cancel := cleanupCtx(ctx)
+	defer cancel()
+	return w.submitted(readCtx, s)
 }
 
 // submitOps adds stored, the stored form of ops, to the empty cs and submits
@@ -327,7 +346,7 @@ func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, str
 	out := make([]Summary, len(found))
 	for i, cs := range found {
 		out[i] = veiled(Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires},
-			cs.Counts[proposals.OpStale] > 0)
+			cs.Counts[proposals.OpStale])
 		for _, n := range cs.Counts {
 			out[i].Changes += n
 		}
