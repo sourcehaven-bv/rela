@@ -81,11 +81,5 @@ func (g instantGuard) call(ls *lua.LState) int {
 		ls.RaiseError("rela: %s is not available while reading a past instant", g.name)
 		return 0
 	}
-	n := ls.GetTop()
-	ls.Push(g.fn)
-	for i := 1; i <= n; i++ {
-		ls.Push(ls.Get(i))
-	}
-	ls.Call(n, lua.MultRet)
-	return ls.GetTop() - n
+	return callWrapped(ls, g.fn)
 }

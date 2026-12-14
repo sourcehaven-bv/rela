@@ -790,6 +790,8 @@ func (s *Services) LuaWriteDeps() lua.WriteDeps {
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 
@@ -809,6 +811,8 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 

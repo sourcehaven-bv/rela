@@ -962,6 +962,59 @@ every read on those surfaces, so naming it in `deny_worlds` is a load error. A
 it names. To keep a client away from content, name the faces in `read:` or use
 `deny_read`.
 
+### Proposal mode (`writes: propose`)
+
+A client in **proposal mode** reads as before but changes nothing in rela.
+Every write is refused with a message that names the mode.
+
+```yaml
+client_baselines:
+  agents:
+    applies_to: [agent]
+    writes: propose      # live (the default) or propose
+```
+
+rela does not yet store the refused write as a proposal that a person can
+review. That step follows; until then proposal mode is a read-only mode.
+
+- **No scope lifts it.** `writes:` is not accepted in `scope_grants`, so a
+  token cannot return a client to live writes.
+- **It covers every write**, not only entities and relations: comments,
+  attachments, channels, piles, leases, records, flow steps, actions and
+  version tags. Scripts that the client starts are in proposal mode too, and
+  so are `rela.bypass_acl` and copies that a guard permission allows.
+- **It does not cover what leaves rela.** A script with the `http`, `mail`,
+  `ai` or `tokens` capability still uses it. `rela.oauth` can refresh or clear
+  the stored token. A document with a `command:` still runs that command when
+  it is opened, and rela stores the output in its document cache.
+- **`http` is stricter.** It refuses loopback and private addresses, so a
+  script cannot write through rela's own local port. Addresses that the
+  operator opened with `-lua-http-allow` stay open. It ignores the
+  `HTTP_PROXY` and `HTTPS_PROXY` variables. A script can still reach rela's
+  public address. Cap webhooks with a `webhook` baseline, because a webhook
+  needs no token.
+- **It needs a verified principal type.** A baseline matches the type in a
+  verified JWT. A caller whose token has no `principal_type` claim, or a type
+  that no baseline lists, writes live. So does every caller of a server without
+  the JWT gate; `rela-server` warns about that case at startup.
+- **Provision the users first.** Creating a user entity on first login is a
+  write, so it does not happen in proposal mode.
+- Each refusal adds one `denied-write` row to the audit log with
+  `rule_kind=write-mode`.
+
+The other ways into rela have their own switch: `rela mcp --propose` for stdio
+MCP, and `writes: propose` on a task in `schedules.yaml`.
+
+`rela acl map --principal <user> --as <type>` prints the mode. `rela acl audit`
+lists, as facts and not as problems:
+
+- `A17-baseline-proposes`: the clients that are in proposal mode.
+- `A18-proposing-task`: the scheduled tasks that propose, and whether they may
+  still use `http`, `mail` or `ai`.
+
+An unknown key in a client baseline or a scope grant is a load error. A
+misspelled restriction would otherwise restrict nothing.
+
 ### Not a substitute for gating the client itself
 
 stdio MCP has no authentication, so no verified claim exists to key a

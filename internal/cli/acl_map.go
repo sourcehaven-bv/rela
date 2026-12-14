@@ -344,6 +344,9 @@ func writeMapText(r *aclmap.MapPrincipalResult) {
 			out.WriteMessage("%s — no client baseline matches, so access is not capped.", line)
 		} else {
 			out.WriteMessage("%s — client baseline %q is applied below.", line, r.Baseline)
+			if r.Writes != "" {
+				out.WriteMessage("Writes: %s. This client writes nothing live; the write verbs are what it may propose.", r.Writes)
+			}
 		}
 	}
 
@@ -403,6 +406,9 @@ func writeWebhookCheckText(c *aclmap.WebhookCheck) {
 		}
 		out.WriteMessage("      %s %s: %s", n.Verb, target, state)
 		creates = creates || n.Verb == string(acl.VerbCreate)
+	}
+	if c.Proposes {
+		out.WriteMessage("      the hook's baseline says writes: propose, so every delivery is refused")
 	}
 	if len(c.HiddenMatchFields) == 0 {
 		return

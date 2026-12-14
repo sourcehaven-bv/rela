@@ -154,6 +154,9 @@ func enum(values ...string) propOption {
 // an unfiltered answer it takes for a filtered one. A free function, like [setDeps], to keep
 // Server under its plimsoll load line.
 //
+// In proposal mode it refuses every tool outside [readOnlyTools]; see
+// [refuseWriteTool].
+//
 // It returns the wrapped handler, which the watch tool replays, or nil when
 // the server's tool filter keeps the tool out (see [WithToolFilter]).
 func addTool(s *Server, tool *mcpgo.Tool, handler mcpgo.ToolHandler) mcpgo.ToolHandler {
@@ -162,6 +165,9 @@ func addTool(s *Server, tool *mcpgo.Tool, handler mcpgo.ToolHandler) mcpgo.ToolH
 	}
 	known := declaredArguments(tool)
 	wrapped := func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
+		if refused := refuseWriteTool(ctx, s, tool.Name); refused != nil {
+			return refused, nil
+		}
 		var unknown []string
 		for name := range newToolRequest(req).GetArguments() {
 			if _, ok := known[name]; !ok {

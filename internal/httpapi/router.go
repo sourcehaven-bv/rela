@@ -5,8 +5,10 @@ import (
 	"errors"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -16,6 +18,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/readtime"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 )
 
@@ -129,7 +132,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 	inner.HandleFunc("/api/git/sync", a.gitAPI.handleGitSync)
 
 	a.registerAPIV1Routes(inner)
-	inner.HandleFunc("/api/v1/_events/", a.live.handlePut)
+	inner.HandleFunc(eventStreamPrefix, a.live.handlePut)
 
 	registerMCPRoute(inner, a.mcpHandler)
 	if ui != nil {
@@ -173,6 +176,7 @@ func (a *App) NewRouter(opts ...RouterOption) http.Handler {
 
 	if d, ok := a.acl.(*acl.Declarative); ok && d != nil {
 		warnUnmatchedRejectWithoutJWTGate(d.Policy(), a.jwtGate != nil)
+		warnProposeWithoutJWTGate(d.Policy(), a.jwtGate != nil)
 	}
 	handler = responseGates(handler, a)
 	replay := liveReplayChain(a, ui)
@@ -213,6 +217,26 @@ func warnUnmatchedRejectWithoutJWTGate(p *acl.Policy, verifiedIdentity bool) {
 			"lookup is not enabled; the setting has NO effect and unmatched principals are " +
 			"treated as anonymous. Set user_entity_type and principal_property, or remove " +
 			"the key to make the posture explicit.")
+	}
+}
+
+// warnProposeWithoutJWTGate warns when a client baseline says `writes:
+// propose` but no JWT gate is wired. An API caller then has no verified
+// principal type, so no baseline applies and it writes live. A baseline for
+// webhooks alone is fine: the hook route sets that type itself.
+//
+// Nil: accepted; no policy has no baselines.
+func warnProposeWithoutJWTGate(p *acl.Policy, verifiedIdentity bool) {
+	if p == nil || verifiedIdentity {
+		return
+	}
+	for _, name := range slices.Sorted(maps.Keys(p.ClientBaselines)) {
+		b := p.ClientBaselines[name]
+		hooksOnly := !slices.ContainsFunc(b.AppliesTo, func(kind string) bool { return kind != principal.TypeWebhook })
+		if b.WriteMode() != writemode.Live && !hooksOnly {
+			slog.Warn("acl: a client baseline sets writes: propose but no JWT gate is wired; "+
+				"the setting has NO effect on API callers, which write live", "baseline", name)
+		}
 	}
 }
 
@@ -679,16 +703,16 @@ func headlessRoot() http.Handler {
 }
 
 // responseGates wraps h in the middleware that decides what a GET returns:
-// attachACLRequest outermost, then attachWorld, then attachAsOf, so at
-// request time the ACL request exists before the world check reads it, and
-// the read instant is bound last, after identity is resolved on today's
-// state. NewRouter and
-// liveReplayChain both call it, so a live-view replay passes the same gates
+// attachACLRequest outermost, then refuseLiveWrites, attachWorld and
+// attachAsOf. At request time the ACL request exists before the world check
+// reads it, and the read instant is bound last, after identity is resolved on
+// today's state. NewRouter and liveReplayChain both call it, so a live-view replay passes the same gates
 // as the GET it stands for.
 func responseGates(h http.Handler, a *App) http.Handler {
 	h = attachRowRefEdgeGate(h, a)
 	h = attachAsOf(h, a)
 	h = attachWorld(h, a)
+	h = refuseLiveWrites(h, a)
 	if d, ok := a.acl.(*acl.Declarative); ok && d != nil {
 		h = attachACLRequest(h, d, a.jwtGate != nil)
 	}

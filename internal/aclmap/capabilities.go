@@ -9,6 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Extras asks a per-principal map to also report the capabilities that are
@@ -52,7 +53,7 @@ func (x Extras) isZero() bool {
 // MapPrincipalFull is [Engine.MapPrincipalAs] plus the capabilities extras
 // asks for: the permissions the principal holds and the relation types it may
 // write. Both are decided by the runtime gate itself
-// ([acl.Request.HoldsPermission], [acl.Request.AuthorizeWrite]), under the
+// ([acl.Request.HoldsPermission], [acl.AuthorizeProposal]), under the
 // same client ceiling as the entity verbs.
 func (e *Engine) MapPrincipalFull(
 	ctx context.Context, rawPrincipal string, verbFilter acl.Verb, typeFilter string,
@@ -108,6 +109,9 @@ func (e *Engine) mapFor(
 	}
 	result.Verbs = verbStrings(verbs)
 	result.Baseline = acl.CeilingBaseline(req)
+	if mode := acl.WriteModeOf(req); mode != writemode.Live {
+		result.Writes = mode.String()
+	}
 	result.EveryoneOnly = true // cleared as soon as a non-everyone route is found
 
 	for _, typ := range mapTypes(typeFilter, entityTypes) {
@@ -171,7 +175,7 @@ func (e *Engine) writableRelations(ctx context.Context, req *acl.Request, rels [
 		verbs := map[string][]string{}
 		for _, from := range dedupeSorted(rt.From) {
 			for _, ro := range relationOps {
-				d := req.AuthorizeWrite(ctx, acl.WriteRequest{Op: ro.op, Subject: acl.RelationSubject{
+				d := acl.AuthorizeProposal(ctx, req, acl.WriteRequest{Op: ro.op, Subject: acl.RelationSubject{
 					Type:        rt.Name,
 					FromType:    from,
 					FamilyFaces: e.faces(from),
