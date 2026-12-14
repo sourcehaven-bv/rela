@@ -71,16 +71,30 @@ leave them out in Go. Rows that the store itself removes for a `query_scope` do
 not count, because rela never reads them.
 - `include` goes at most 3 relations deep (on the new route, for every query).
 - `q` has at most 1,000 characters (on the new route, for every query).
-- A request names a sort property at most once, and only the query's facets, its
-sort properties and `title`. On other list reads a repeated property is left out,
-because a configured sort can contain one, and more than 100 properties give 400.
-- A page whose offset does not fit an integer gives 400. The list of remote conflicts keeps
-answering an empty page.
+- A search has at most 50 different words of at most 1,000 characters, on every
+route, backend and caller. A repeated word counts once. On the index of the file
+store it also has at most five words with `*` or `?`, of at most 100 characters.
+A word with `*` has at most five wildcards, and a word that starts with a wildcard
+needs three letters in a row (`?`, `??`, `???` and `*` alone are allowed). More
+gives 400, or an error in a script or MCP. No word is left out, because that would
+change the result. The limits depend on the search text only, never on the index.
+- A request sorts only on the query's facets, its sort properties and `title`. On
+every list read a repeated property is left out, because a configured sort can
+contain one, and more than 100 properties give 400.
+- The `Link` header is left out when it is over 2 KB. `meta` holds the total, the
+page and `has_more`.
+- A page whose offset does not fit an integer gives 400. The list of remote
+conflicts keeps answering an empty page.
 - `q` together with `as_of` gives 400 (on the new route, for every query), because
 the search would read every row of each type at that moment.
 
 To keep ordinary queries on the store path, a `where` together with a mark offers
 a store form when each of them does.
+
+The limits of a search come from a measurement on 20,000 rows of 100 words of real
+text, on a busy machine. One word took 2 ms, 50 words 0.25 seconds and one wildcard
+word 0.02 to 0.1 seconds. The slowest search found within the limits took 1.6 seconds. PostgreSQL
+matches the text as a whole, and its time did not grow with the number of words.
 
 ## Security requirements
 
@@ -88,8 +102,8 @@ a store form when each of them does.
 would not give the same person.
 2. A hidden, missing or wrong-type `context` gives one and the same answer.
 3. Every request parameter is declared by the query or listed above; the rest is
-refused. So is a query string that rela cannot parse, a value that is not valid
-text, and a sort that names a property twice.
+refused. So is a query string that rela cannot parse and a value that is not valid
+text.
 4. A read over several types has a fixed upper bound on the rows it judges and
 returns.
 
@@ -114,9 +128,10 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | 7 | `include` returns a hidden row. | Includes pass the ACL, as on a list read. | `TestQueryRows_IncludeHidesRows` |
 | 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. A condition is never looked up for a type the query does not read. | `TestQueryRows_UncompiledConditionFails` |
 | 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`; `TestQueryRows_AsOf` on SQLite, because the file store has no history |
-| 10 | One request is expensive. | The limits above. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestQueryRows_StoreCalls` |
-| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]`, and a malformed query string, invalid text and a repeated sort |
-| 11a | A link to the next page leads to a wider selection. | A link repeats the path and query of the request. | `TestPaginationLinks_KeepTheSelection`, and `TestQueryRows_AsOf` for an instant |
+| 10 | One request is expensive. | The limits above. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestTerms` and `TestIndex_SearchLimits` for a search, `TestListReads_RefuseAnUnusableQuery` for its 400; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestQueryRows_StoreCalls` |
+| 10a | A limit on a search tells which words hidden rows hold. | A search is refused on its text only, before the index is read. The index returns every hit, and the ACL comes before any cap on the results. | `TestSearch_AnswerDoesNotDependOnHiddenRows`: same status and body with and without hidden rows, at and over each limit; `TestIndex_SearchLimits`, also on an empty index; `TestIndex_SearchAdmitsEveryHit` |
+| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]`, and a malformed query string and invalid text; `TestListReads_RefuseAnUnusableQuery` for every list route |
+| 11a | A link to the next page leads to a wider selection. | A link repeats the path and query of the request, or there is no header. | `TestPaginationLinks_KeepTheSelection`, `TestPaginationLinks_LeavesOutALongHeader`, and `TestQueryRows_AsOf` for an instant |
 | 12 | An operator shows rows selected by a property that some readers cannot see, without knowing. | The visibility warnings at load also cover queries: filters, sort, params, facets, and the properties `where` and marks read. | `TestFieldUses_CoversQueries` |
 
 Remaining risks:
@@ -131,8 +146,6 @@ a hidden property can force the read in Go.
 - The links of the context, and the rows an `include` loads, have no limit of
 their own, as on a list read.
 - `q` finds at most 1,000 rows per type, as today, so the total can be too low.
-- `q` has no limit on its length on the typed routes, as today. A long one costs
-more search time there.
 
 ## Acceptance
 
@@ -156,5 +169,8 @@ for one type, and the rule for `sort=title`. All points are in the text above.
 ## Code review
 
 An independent review on 2026-12-14 found no data leak. Its findings are in the
-review responses. Three of them also exist in released routes: BUG-ZH2W6CM (links),
-BUG-OO17YTB (page number) and BUG-KEHU9FP (sort). They are fixed here.
+review responses. A recheck of the fixes on the same day gave six more, and a
+read of those fixes one. Five faults
+also exist in released routes and are fixed here: BUG-ZH2W6CM (links), BUG-OO17YTB
+(page number), BUG-KEHU9FP (sort), BUG-TYHEMHJ (search) and BUG-PNSQUSJ (query
+string).

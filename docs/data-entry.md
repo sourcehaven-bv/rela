@@ -3405,12 +3405,20 @@ configuration, `rela.search` in a script, or `search_entities` in MCP) has at mo
 once. The filters in a search, such as `type:ticket`, do not count.
 
 With the search index of a project in files, `*` in a word stands for any letters
-and `?` for one letter. Such a search has at most 20 of these characters, and the
-words that hold them may stand for at most 1,000 words of the index together. A
-word of only `*` finds everything and does not count for this.
+and `?` for one letter. These limits hold for words with `*` or `?`:
+
+- A search has at most five of them, of at most 100 characters each.
+- A word with `*` has at most five wildcards.
+- A word that starts with a wildcard needs three letters in a row: `*port` works,
+  `*rt` does not.
+
+A word of only `*` finds everything. A word of only `?`, `??` or `???` finds every
+row with a word of that length. These four need no letters.
 
 A search over a limit does not run. The API answers `400` (`invalid_search`), and a
-script or MCP gets an error that names the limit.
+script or MCP gets an error that names the limit. The limits look at the search
+text only, never at the stored rows, so an error tells nothing about rows the
+reader cannot see.
 
 ## Views
 

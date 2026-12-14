@@ -24,6 +24,7 @@ so the next page is a page of another selection. The ACL still applies to it.
 
 ## Fix
 
-Each link repeats the path and the query of the request. Fixed in TKT-6N63RJ1.
+Each link repeats the path and the query of the request. A header over 2 KB is
+left out, because a proxy can refuse it. Fixed in TKT-6N63RJ1.
 
 Found in the review of TKT-6N63RJ1.
