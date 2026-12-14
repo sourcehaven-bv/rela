@@ -153,6 +153,10 @@ type MapPrincipalResult struct {
 	// and no baseline lists it, which leaves the client unrestricted.
 	Baseline string `json:"baseline,omitempty"`
 
+	// Writes is "propose" when the client may not write live; the write
+	// verbs below are then what it may propose. Empty when it writes live.
+	Writes string `json:"writes,omitempty"`
+
 	// Webhook is the hook id when this maps a webhook delivery
 	// ([Engine.MapWebhook]); As is then always "webhook".
 	Webhook string `json:"webhook,omitempty"`

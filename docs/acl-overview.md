@@ -732,6 +732,7 @@ DENY: system:scheduler cannot create a spawnt edge from TERUG-1 (terugkerend).
 | --- | --- | --- |
 | `delegate-permission` | the `requires_permission` gate on a role-relation | grant that permission |
 | `client-ceiling` | a `client_baselines:` attenuation | widen the baseline, or use a scope |
+| `write-mode` | the client is in proposal mode (`writes: propose`) | none; the client may not write live |
 | `role-grant` | no source-type verb grant, and no relation permission held | grant the permission named in the reason |
 
 It exits non-zero on deny, so it works as a CI gate. There is no `read` verb —

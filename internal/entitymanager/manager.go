@@ -808,6 +808,9 @@ func (m *Manager) authorizeAndAudit(ctx context.Context, req acl.WriteRequest) e
 	if err := refuseManagedWrite(ctx, m, req); err != nil {
 		return err
 	}
+	if err := refuseLiveWrite(ctx, m, req); err != nil {
+		return err
+	}
 	if m.cascadeWrite {
 		return nil
 	}

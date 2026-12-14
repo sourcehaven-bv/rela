@@ -697,7 +697,8 @@ func (a *App) luaWriteDeps() lua.WriteDeps {
 			MailBranding:  mailbrand.Source{Config: a.cfgLoader, KV: a.kv},
 			Seams:         a.luaHost.seams,
 		},
-		EntityManager: a.entityManager,
+		EntityManager:   a.entityManager,
+		RefusalRecorder: refusalRecorder(a.auditSink),
 	})
 }
 
@@ -940,6 +941,15 @@ func elevationRecorder(sink audit.Audit) lua.ElevationRecorder {
 		return nil
 	}
 	return audit.NewElevationRecorder(sink)
+}
+
+// refusalRecorder adapts the audit sink onto lua.RefusalRecorder. It returns
+// the interface type for the reason given on elevationRecorder.
+func refusalRecorder(sink audit.Audit) lua.RefusalRecorder {
+	if sink == nil {
+		return nil
+	}
+	return audit.NewRefusalRecorder(sink)
 }
 
 // gatedScriptReader builds the ACL-bound read-out handle from an acl

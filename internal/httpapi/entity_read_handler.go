@@ -143,7 +143,7 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 	case http.MethodGet:
 		h.handleV1ListEntities(w, r, typeName, plural)
 	case http.MethodPost:
-		if r.URL.Query().Get("dry_run") == "true" {
+		if isDryRun(r) {
 			h.write().handleV1DryRunCreate(w, r, typeName, plural)
 			return
 		}

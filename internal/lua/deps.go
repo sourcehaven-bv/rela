@@ -423,6 +423,13 @@ type WriteDeps struct {
 	// than an unrecorded read.
 	ElevationRecorder ElevationRecorder
 
+	// RefusalRecorder is told of each write binding refused in proposal
+	// mode. The entity and relation writes are not among them: the entity
+	// manager refuses and records those.
+	//
+	// Nil: accepted; the binding still refuses, without a record.
+	RefusalRecorder RefusalRecorder
+
 	// ElevatedUpdater backs admin.update_entity (TKT-JA5SABG). It is set
 	// only for a data-entry action that declares `allow_acl_bypass: write`
 	// and `elevated_updates:`, and the handle it gets is limited to those
@@ -489,6 +496,12 @@ type WriteDeps struct {
 // scope the action declared, and any target the caller cannot read.
 type ElevatedUpdater interface {
 	PatchEntity(ctx context.Context, id string, p entity.Patch) (*entity.UpdateResult, error)
+}
+
+// RefusalRecorder receives each write binding that was refused because the
+// script runs in proposal mode.
+type RefusalRecorder interface {
+	RecordRefusedWrite(ctx context.Context, binding string)
 }
 
 // ElevationRecorder receives a notification when a rela.bypass_acl closure

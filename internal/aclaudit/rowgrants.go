@@ -32,7 +32,7 @@ func RowGrantProperties(p *acl.Policy) map[string][]string {
 	return out
 }
 
-// checkRowGrantPropertyWritable is A17, a fact and not a problem: a role can
+// checkRowGrantPropertyWritable is A19, a fact and not a problem: a role can
 // change a property that a conditional grant reads, so it can move a row into
 // or out of another role's reach. A role with a `fields:` block that leaves the property out, or
 // grants it under a `when:`, is not reported.
@@ -50,7 +50,7 @@ func checkRowGrantPropertyWritable(p *acl.Policy) []Finding {
 					continue
 				}
 				f = append(f, Finding{
-					Rule: "A17-row-grant-property-writable", Severity: Info, Subject: name,
+					Rule: "A19-row-grant-property-writable", Severity: Info, Subject: name,
 					Detail: fmt.Sprintf("role %q can change %q on %q, and a `when:` on that property decides "+
 						"who may read or change the row. The condition is judged on the row as stored, so "+
 						"this role can change who has access.", name, prop, typ),
@@ -79,11 +79,11 @@ func writesFreely(role acl.RoleDef, typ, prop string) bool {
 	return !declared
 }
 
-// UnsetRowGrantProperty is A18: rows rows of typ have no value for prop,
+// UnsetRowGrantProperty is A20: rows rows of typ have no value for prop,
 // which a conditional grant compares. No such grant covers those rows.
 func UnsetRowGrantProperty(typ, prop string, rows int) Finding {
 	return Finding{
-		Rule: "A18-row-grant-property-unset", Severity: Low, Subject: typ,
+		Rule: "A20-row-grant-property-unset", Severity: Low, Subject: typ,
 		Detail: fmt.Sprintf("%d row(s) of %q have no value for %q. A `when:` in acl.yaml compares that "+
 			"property, and an empty value matches no condition, so that entry does not cover those rows. "+
 			"A schema default does not count.", rows, typ, prop),

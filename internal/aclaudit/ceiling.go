@@ -6,6 +6,7 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Client-attenuation audit rules (TKT-IAC8TX).
@@ -25,6 +26,7 @@ func checkCeilings(p *acl.Policy) []Finding {
 	f = append(f, checkInertBaseline(p)...)         // A11
 	f = append(f, checkUnreachableScopeGrant(p)...) // A12
 	f = append(f, checkEmptyAppliesTo(p)...)        // A13
+	f = append(f, reportProposingBaselines(p)...)
 	return f
 }
 
@@ -45,6 +47,24 @@ func checkInertBaseline(p *acl.Policy) []Finding {
 				name, quoteJoin(b.AppliesTo)),
 			Fix: "add a restriction (deny_write, redact, visible, deny_read, deny_permissions), " +
 				"or remove the baseline if the client is meant to be unrestricted",
+		})
+	}
+	return f
+}
+
+// A17 — a baseline in proposal mode. Not a problem: it answers "which clients
+// may not write live" for a reviewer.
+func reportProposingBaselines(p *acl.Policy) []Finding {
+	var f []Finding
+	for _, name := range sortedBaselineNames(p) {
+		b := p.ClientBaselines[name]
+		if b.WriteMode() == writemode.Live {
+			continue
+		}
+		f = append(f, Finding{
+			Rule: "A17-baseline-proposes", Severity: Info, Subject: name,
+			Detail: fmt.Sprintf("clients of principal type(s) %s are in proposal mode and write nothing live",
+				quoteJoin(b.AppliesTo)),
 		})
 	}
 	return f

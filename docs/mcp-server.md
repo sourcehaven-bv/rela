@@ -1058,6 +1058,19 @@ action tools exist only remotely: they run as the signed-in caller.
   exhaust memory. Smaller requests never wait. The same 22.3 MiB limit applies
   to one message over stdio.
 
+## Proposal mode
+
+In proposal mode every tool that writes is refused and every tool that reads
+works. A refused call returns an error and adds one `denied-write` row to the
+audit log.
+
+- Over stdio: start the server with `rela mcp --propose`.
+- Over HTTP: set `writes: propose` on the client baseline of the caller's
+  principal type in `acl.yaml`. See
+  [Proposal mode](acl-security.md#proposal-mode-writes-propose).
+
+`lua_eval` and `lua_run` count as tools that write, because a script can write.
+
 ## Audit log
 
 Every entity / relation write performed through MCP tools (including

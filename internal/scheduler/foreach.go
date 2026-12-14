@@ -9,6 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ForEachProvider is the graph-facing capability needed by fan-out. The
@@ -70,7 +71,7 @@ func (s *Scheduler) runExpandJob(ctx context.Context, job jobs.Job) error {
 		return nil
 	}
 
-	children, err := s.expand(ctx, run, occurrence)
+	children, err := s.expand(ctx, run, occurrence, s.jobWriteMode(name, job.Payload))
 	if err != nil {
 		s.finish(ctx, run, err)
 		return err
@@ -83,8 +84,10 @@ func (s *Scheduler) runExpandJob(ctx context.Context, job jobs.Job) error {
 }
 
 // expand does the work of runExpandJob and returns how many children it
-// expects to settle.
-func (s *Scheduler) expand(ctx context.Context, run schedulerstate.Run, occurrence string) (int, error) {
+// expects to settle. The children are queued with mode.
+func (s *Scheduler) expand(
+	ctx context.Context, run schedulerstate.Run, occurrence string, mode writemode.Mode,
+) (int, error) {
 	name := run.Task
 	if occurrence == "" {
 		return 0, errors.New("scheduler: expansion payload requires an occurrence")
@@ -136,6 +139,7 @@ func (s *Scheduler) expand(ctx context.Context, run schedulerstate.Run, occurren
 				payloadRunID:      run.ID,
 				payloadOccurrence: occurrence,
 				payloadSubject:    subject,
+				payloadWrites:     mode.String(),
 			},
 			Retry:          jobs.RetryBounded,
 			IdempotencyKey: run.ID + "/" + subject,
@@ -190,7 +194,7 @@ func (s *Scheduler) runChildJob(ctx context.Context, job jobs.Job) error {
 		return nil
 	}
 
-	err = s.runChild(ctx, name, subject)
+	err = s.runChild(writemode.With(ctx, s.jobWriteMode(name, job.Payload)), name, subject)
 	if err != nil && !job.FinalAttempt() {
 		s.logger.Warn("for_each subject failed, will retry",
 			"task", name, "run_id", runID, "subject", subject, "attempt", job.Attempt, "error", err)

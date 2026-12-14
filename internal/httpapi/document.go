@@ -33,6 +33,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // isFormRoute reports whether the given path targets /form/:id (create)
@@ -237,14 +238,28 @@ func (s *documentService) GetCached(ctx context.Context, entryID, configID strin
 	}
 }
 
+// renderKey names one render for [documentService.Render]: the document, the
+// caller with its client type, scopes and write mode, and the read instant.
+// Each of them can change the output, or whether the render succeeds.
+func renderKey(ctx context.Context, entryID, configID string) string {
+	p := principal.From(ctx)
+	parts := []string{
+		entryID, configID, p.User, p.Tool, p.PrincipalType(), strings.Join(p.Scopes(), " "), writemode.From(ctx).String(),
+	}
+	if at, past := asOfFromContext(ctx); past {
+		parts = append(parts, at.UTC().Format(time.RFC3339Nano))
+	}
+	return strings.Join(parts, "|")
+}
+
 // Render renders a document via the configured renderer (command or
 // script). Singleflight dedupes concurrent requests for the same
 // (entryID, ConfigID) pair — renders of the same entry under *different*
 // document configs proceed in parallel. Command renders cache to disk;
 // script renders do not.
 //
-// The singleflight key includes the config id and the principal, so two
-// configs or two callers never share one render.
+// The singleflight key is [renderKey], so two configs, two users or two
+// clients of one user with other rights never share one render.
 func (s *documentService) Render(
 	ctx context.Context, entryID string, cfg documentRenderConfig,
 ) (*DocumentResult, error) {
@@ -255,12 +270,7 @@ func (s *documentService) Render(
 
 	cacheFile := documentCacheFile(entryID, cfg.ConfigID, contentHash)
 
-	p := principal.From(ctx)
-	sfKey := entryID + "|" + cfg.ConfigID + "|" + p.User + "|" + p.Tool
-	if at, past := asOfFromContext(ctx); past {
-		sfKey += "|" + at.UTC().Format(time.RFC3339Nano)
-	}
-	result, err, _ := s.group.Do(sfKey, func() (any, error) {
+	result, err, _ := s.group.Do(renderKey(ctx, entryID, cfg.ConfigID), func() (any, error) {
 		return s.doRender(ctx, entryID, cfg, entities, contentHash, cacheFile)
 	})
 	if err != nil {

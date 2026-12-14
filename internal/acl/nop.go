@@ -12,7 +12,11 @@ import "context"
 // disable the gate if the wiring forgot a step.
 type NopACL struct{}
 
-// AuthorizeWrite always returns Allow=true.
-func (NopACL) AuthorizeWrite(_ context.Context, _ WriteRequest) Decision {
+// AuthorizeWrite returns Allow=true, except in proposal mode: that mode is set
+// by the caller's configuration, not by a policy, so it holds without one.
+func (NopACL) AuthorizeWrite(ctx context.Context, _ WriteRequest) Decision {
+	if deny := writeModeDenial(ctx, nil); deny != nil {
+		return *deny
+	}
 	return Decision{Allow: true}
 }

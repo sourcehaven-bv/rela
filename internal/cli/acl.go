@@ -19,7 +19,9 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/output"
+	"github.com/Sourcehaven-BV/rela/internal/scheduler"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ACLCmd groups access-control commands.
@@ -88,7 +90,11 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	if err != nil {
 		return err
 	}
-	findings = aclaudit.Sort(slices.Concat(findings, hookFindings, unset))
+	taskFindings, err := auditSchedules(svc, gate)
+	if err != nil {
+		return err
+	}
+	findings = aclaudit.Sort(slices.Concat(findings, hookFindings, unset, taskFindings))
 	// The gate sees only the policy findings. Classification findings list
 	// access the operator may well intend, and nothing can suppress one, so
 	// counting them would make --fail-on=any fail every build.
@@ -113,7 +119,7 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	return nil
 }
 
-// auditUnsetRowGrants runs A18: it counts the stored rows without a value for
+// auditUnsetRowGrants runs A20: it counts the stored rows without a value for
 // a property that a conditional grant compares. Every face is a row.
 func auditUnsetRowGrants(ctx context.Context, st store.Store, policy *acl.Policy) ([]aclaudit.Finding, error) {
 	var out []aclaudit.Finding
@@ -125,7 +131,7 @@ func auditUnsetRowGrants(ctx context.Context, st store.Store, policy *acl.Policy
 				Props: []store.PropPredicate{{Property: prop, Op: store.PropEqual}},
 			})
 			if err != nil {
-				return nil, fmt.Errorf("count %s rows for the conditional grant check (A18): %w", typ, err)
+				return nil, fmt.Errorf("count %s rows for the conditional grant check (A20): %w", typ, err)
 			}
 			if unset > 0 {
 				out = append(out, aclaudit.UnsetRowGrantProperty(typ, prop, unset))
@@ -150,6 +156,44 @@ func auditWebhooks(svc *readServices, policy *acl.Policy, gate bool) ([]aclaudit
 		return nil, nil
 	}
 	return aclaudit.CheckWebhooks(policy, slices.Sorted(maps.Keys(loaded.cfg.Webhooks))), nil
+}
+
+// auditSchedules runs A18 over the tasks schedules.yaml declares. A file it
+// cannot read is an error under a gate and a warning without one, as for
+// [auditWebhooks].
+func auditSchedules(svc *readServices, gate bool) ([]aclaudit.Finding, error) {
+	tasks, err := proposingTasks(svc.Config)
+	if err != nil {
+		if gate {
+			return nil, fmt.Errorf("read %s for the proposing task check (A18): %w", scheduler.ConfigFile, err)
+		}
+		out.WriteWarning("could not read %s (%v); skipping the proposing task check (A18).", scheduler.ConfigFile, err)
+		return nil, nil
+	}
+	return aclaudit.CheckProposingTasks(tasks), nil
+}
+
+// proposingTasks lists the tasks that propose. A project without schedules.yaml has none.
+func proposingTasks(cfg config.Loader) ([]aclaudit.ProposingTask, error) {
+	data, err := cfg.Load(context.Background(), scheduler.ConfigFile)
+	if stderrors.Is(err, os.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, err
+	}
+	parsed, err := scheduler.ParseConfig(data)
+	if err != nil {
+		return nil, err
+	}
+	var tasks []aclaudit.ProposingTask
+	for _, task := range parsed.Tasks {
+		if task.WriteMode() != writemode.Live {
+			caps := task.Capabilities
+			tasks = append(tasks, aclaudit.ProposingTask{Name: task.Name, External: caps.HTTP || caps.Mail || caps.AI})
+		}
+	}
+	return tasks, nil
 }
 
 // resolveFailOn computes the exit-code gate from --fail-on / --exit-code.

@@ -43,7 +43,7 @@ the real server on project files and act as four kinds of user.
 | 5. Writes follow the stored row, 403 or 404 | `TestRowGrants_HTTPWrites`, `TestRowGrants_ReadAndWrite`, `TestRowGrants_RecheckedInTx` |
 | 6. Field blocks count only where the role applies | `TestRowGrants_FieldBlocksNeedTheCondition`, `TestRowGrants_SearchScopeAgreesWithFieldVerdicts` |
 | 9. Load errors | `TestRowGrants_Load`, `TestValidateACLPolicy_RowGrants` |
-| 10, 11. Audit and reports | `TestAudit_A17_RowGrantPropertyWritable`, `TestAuditUnsetRowGrants`, `internal/aclmap/rowgrant_test.go` |
+| 10, 11. Audit and reports | `TestAudit_A19_RowGrantPropertyWritable`, `TestAuditUnsetRowGrants`, `internal/aclmap/rowgrant_test.go` |
 | 12. Fixed store calls per page | `TestQueryBudget_ListPageRowGrantsIsSizeIndependent` at 10 and 50 rows |
 
 ## Quality

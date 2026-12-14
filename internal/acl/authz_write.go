@@ -288,8 +288,12 @@ func edgeSource(ctx context.Context, r *Request, op Op, s RelationSubject) (rows
 // RelationWriteReach reports whether r may write an edge of s's shape from
 // every stored row of s.FromType, and whether from some of them at least. The
 // two differ only for a type with conditional grants. It is for a report: a
-// write asks [Request.AuthorizeWrite] about its own source.
+// write asks [Request.AuthorizeWrite] about its own source. Like
+// [AuthorizeProposal] it does not look at the write mode.
 func RelationWriteReach(r *Request, op Op, s RelationSubject) (every, some bool) {
+	if unmatchedDenial(r) != nil {
+		return false, false
+	}
 	globals := r.Globals().Attributions
 	every = decideRelationWrite(r, op, s, RolesOnUnknownRow(r, s.FromType), globals).Allow
 	some = every || decideRelationWrite(r, op, s, RolesOnNewRow(r, s.FromType), globals).Allow

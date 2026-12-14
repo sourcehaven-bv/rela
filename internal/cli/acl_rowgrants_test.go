@@ -12,7 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
-// TestAuditUnsetRowGrants pins that A18 counts what the store calls empty: a
+// TestAuditUnsetRowGrants pins that A20 counts what the store calls empty: a
 // date that YAML decoded to a time is a value, an absent or empty one is not.
 func TestAuditUnsetRowGrants(t *testing.T) {
 	st, ctx := memstore.New(), context.Background()

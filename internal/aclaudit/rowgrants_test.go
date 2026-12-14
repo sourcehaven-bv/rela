@@ -9,7 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
 )
 
-func TestAudit_A17_RowGrantPropertyWritable(t *testing.T) {
+func TestAudit_A19_RowGrantPropertyWritable(t *testing.T) {
 	t.Parallel()
 	p, err := acl.LoadPolicyBytes([]byte(`
 roles:
@@ -33,7 +33,7 @@ roles:
 
 	var subjects []string
 	for _, f := range Audit(p, nil, allPerms{}) {
-		if f.Rule == "A17-row-grant-property-writable" {
+		if f.Rule == "A19-row-grant-property-writable" {
 			subjects = append(subjects, f.Subject)
 		}
 	}
