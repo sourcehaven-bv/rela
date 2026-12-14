@@ -29,6 +29,9 @@ var bridgeSchemaCounter atomic.Int64
 func TestStoreEventBridgeCrossProcessSSE(t *testing.T) {
 	base := os.Getenv(bridgeTestDBEnv)
 	if base == "" {
+		if os.Getenv("RELA_TEST_DATABASE_REQUIRED") != "" {
+			t.Fatal("RELA_TEST_DATABASE_URL not set but RELA_TEST_DATABASE_REQUIRED is")
+		}
 		t.Skipf("%s not set; skipping cross-process SSE test", bridgeTestDBEnv)
 	}
 

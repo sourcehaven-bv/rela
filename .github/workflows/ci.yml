@@ -123,8 +123,9 @@ jobs:
       # suite without it, plus the concurrency tests under -race in the next
       # step. A push to develop or main runs the whole suite under -race after
       # the merge; post-merge-alert files an issue when that fails. The
-      # Postgres Backend job keeps -race everywhere: its time goes to the
-      # database, and its pgstore step ran no faster without the detector.
+      # Postgres Backend job keeps -race, except for most of internal/httpapi:
+      # its time goes to the database, and its pgstore step ran no faster
+      # without the detector.
       - name: Run tests
         # -shuffle=on randomizes test order to surface inter-test ordering
         # dependencies; the seed is printed on failure for reproduction.
@@ -1133,7 +1134,9 @@ jobs:
 
   postgres-tests:
     name: Postgres Backend (${{ matrix.part }})
-    runs-on: ubuntu-latest
+    # 26.04 for the wiring part: its tests need the command sandbox, which
+    # cannot start on 24.04 (see the sqlite job).
+    runs-on: ${{ matrix.os || 'ubuntu-latest' }}
     strategy:
       fail-fast: false
       matrix:
@@ -1145,6 +1148,8 @@ jobs:
           - part: pgstore-rest
             pgstore-select: '-skip=^(TestConformance$|Test[A-Za-z0-9_]*Explain)'
           - part: others
+          - part: wiring
+            os: ubuntu-26.04
     # The CI database is ephemeral and reachable only from this job's runner —
     # it holds no real data and is torn down with the runner. There is no
     # credential to protect, so the container uses trust auth (no password)
@@ -1193,9 +1198,9 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/.cache/go-build
-          key: go-postgres-${{ matrix.part }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
+          key: go-postgres-${{ matrix.part }}-${{ runner.arch }}-${{ matrix.os || 'ubuntu-latest' }}-${{ steps.setup-go.outputs.go-version }}-${{ hashFiles('go.sum') }}
           restore-keys: |
-            go-postgres-${{ matrix.part }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
+            go-postgres-${{ matrix.part }}-${{ runner.arch }}-${{ matrix.os || 'ubuntu-latest' }}-${{ steps.setup-go.outputs.go-version }}-
 
       # pgstore-rest holds the TestS3* tests, and a skip fails that part.
       - uses: ./.github/actions/minio
@@ -1216,7 +1221,7 @@ jobs:
       # notice. Both are cheap; the failure they prevent (silent backend
       # divergence) is not.
       - name: Run pgstore tests (race) against PostgreSQL
-        if: ${{ matrix.part != 'others' }}
+        if: ${{ startsWith(matrix.part, 'pgstore-') }}
         env:
           PGSTORE_SELECT: ${{ matrix.pgstore-select }}
         run: |
@@ -1318,83 +1323,75 @@ jobs:
           fi
           echo "OK: changeset stores ran against PostgreSQL with no skips."
 
-      # Lua migration graph reads (TKT-ZO6GRZ): the pre-step read rule,
-      # checked against a real pgstore. Untagged, like pgcomments; only the
-      # DSN decides whether the pgstore case runs, so a skip fails the step.
-      - name: Run migration graph-read tests (race) against PostgreSQL
+      # Database-backed stores outside pgstore, and the Lua migration graph
+      # reads (TKT-ZO6GRZ). Untagged, like pgcomments; only the DSN decides
+      # whether they run, so a skip fails the step.
+      - name: Run untagged database suites (race) against PostgreSQL
         if: ${{ matrix.part == 'others' }}
         run: |
           set -euo pipefail
-          go test -race -v -run 'TestLuaReads_' ./internal/datamigration/ 2>&1 | tee migreads-test.log
-          if grep -q -- '--- SKIP' migreads-test.log; then
-            echo "::error::migration graph-read tests SKIPPED in the Postgres Backend job."
-            grep -- '--- SKIP' migreads-test.log
+          go test -race -v ./internal/audit/pgaudit/ ./internal/datamigration/... ./internal/lease/pglease/ \
+            ./internal/piles/pgpiles/ ./internal/records/pgrecords/ 2>&1 \
+            | tee untagged-test.log
+          if grep -q -- '--- SKIP' untagged-test.log; then
+            echo "::error::database suites SKIPPED in the Postgres Backend job."
+            grep -- '--- SKIP' untagged-test.log
             exit 1
           fi
-          echo "OK: migration graph reads ran against PostgreSQL with no skips."
+          echo "OK: untagged database suites ran against PostgreSQL with no skips."
 
-      # The step above covers the STORE under -tags postgres. Nothing covered
-      # the WIRING: `internal/appbuild` and `internal/cli` were compiled with
-      # the tag but never run with it, so every build-agnostic composition-root
-      # test in them (Services fully populated, Close idempotent, acl.yaml
-      # loaded, corrupt CalDAV cache non-fatal) silently regressed on the
-      # postgres build and stayed invisible until someone ran the tagged suite
-      # by hand.
+      - name: Install bubblewrap (command sandbox)
+        if: ${{ matrix.part == 'wiring' }}
+        run: |
+          # Retry the index fetch: the Ubuntu mirror has outages (exit 100).
+          for i in 1 2 3; do
+            sudo apt-get -o Acquire::Retries=5 update && break
+            [ "$i" = 3 ] && exit 1
+            sleep 15
+          done
+          sudo apt-get -o Acquire::Retries=5 install -y bubblewrap
+
+      - name: Verify the sandbox works on this runner
+        if: ${{ matrix.part == 'wiring' }}
+        run: bwrap --unshare-all --ro-bind / / /bin/true
+
+      # Every package outside pgstore and jobs that the postgres tag changes.
+      # Each runs whole: a -run selection leaves out new tests without a sign
+      # (BUG-3KQW7P, BUG-8HT4XN, BUG-TDQ7T2D). TestPostgresTestsRunInCI
+      # (internal/archguard) fails when this job leaves a test out.
       #
-      # These are not backend tests — they assert wiring that must hold on
-      # every backend — so they run against the same database rather than
-      # being excluded. backendtest gives each one a private migrated schema.
+      # Skips are allowed: some cases check boot failures that happen before a
+      # store opens. RELA_TEST_DATABASE_REQUIRED still makes a missing DSN fail.
       #
-      # Skips are tolerated here, unlike the pgstore step: a few cases
-      # deliberately assert boot failures that occur before any store opens and
-      # legitimately need no database. RELA_TEST_DATABASE_REQUIRED (job env)
-      # still turns a MISSING DSN into a hard failure, which is the regression
-      # that actually matters.
-      #
-      # internal/cli and internal/httpapi are scoped with -run rather than run
-      # whole. Both hold tests that shell out through internal/cmdexec, which
-      # fails closed without a working sandbox — and bubblewrap cannot set up its
-      # loopback device on this job's runner ("RTM_NEWADDR: Operation not
-      # permitted"), even with the package installed, unlike the `test` job.
-      # Those tests are backend-independent and already covered there; running
-      # them here would gate the postgres wiring on an unrelated sandbox
-      # capability. The `test` job remains the owner of full-package coverage.
-      #
-      # THE LIST BELOW MUST COVER EVERY PACKAGE WITH A postgres-TAGGED FILE.
-      # That is the rule this step exists to enforce: the original defect
-      # (BUG-3KQW7P) was tag coverage scoped to the package that motivated the
-      # tag (the store) rather than to everything the tag changes, so tagged code
-      # elsewhere compiled on every PR and never ran. Find the current set with:
-      #
-      #   grep -rl '^//go:build postgres' --include='*.go' internal/ cmd/ \
-      #     | xargs -n1 dirname | sort -u
-      #
-      # internal/httpapi earns its place: store_bridge_postgres_test.go holds
-      # TestStoreEventBridgeCrossProcessSSE, the ONLY end-to-end proof that a
-      # write in one process reaches another's SSE feed over LISTEN/NOTIFY —
-      # TKT-WZYWM9's headline feature, and the path TKT-9TOEBH changed the wire
-      # format of. Verified non-vacuous: with remote emission disabled it fails.
+      # -p 1 runs one package at a time. Side by side they need more than the
+      # server's 100 connections.
       - name: Run composition-root wiring tests against PostgreSQL
-        if: ${{ matrix.part == 'others' }}
+        if: ${{ matrix.part == 'wiring' }}
         run: |
           set -euo pipefail
-          go test -race -tags postgres ./internal/appbuild/...
-          go test -race -tags postgres -run 'TestNewMCPServices|TestMCPServices|TestMCPWatcher' \
-            ./internal/cli/
-          # A tenant's scheduler run and its audit records stay in its own schema.
-          go test -race -tags postgres -run '^TestTenantScheduler_WritesOnlyIntoItsTenant$' ./internal/cli/
-          go test -race -tags postgres -run 'TestStoreEventBridge' ./internal/httpapi/
-          go test -race -tags postgres ./internal/docscli/
+          go test -race -tags postgres -p 1 -timeout 20m \
+            ./internal/appbuild/... \
+            ./internal/apptest/ \
+            ./internal/cli/ \
+            ./internal/dataentry/... \
+            ./internal/dataentrywire/ \
+            ./internal/docscli/ \
+            ./internal/entitymanager/ \
+            ./internal/mcp/ \
+            ./internal/mcpwire/ \
+            ./internal/tenant/ \
+            ./internal/tenanthost/ \
+            ./internal/visibility/ \
+            ./pkg/reladocs/ \
+            ./pkg/relaserver/
+          # httpapi is 6 times slower under -race (see the Test job), so it
+          # runs whole without it, and its cross-process and conflict tests
+          # again with it.
+          go test -tags postgres -timeout 20m ./internal/httpapi/
+          go test -race -tags postgres -run 'TestStoreEventBridge|TestWebhookConflict' ./internal/httpapi/
           # docssite builds its scratch schema in the database rela-docs is
           # pointed at, which is RELA_DATABASE_URL in production.
           RELA_DATABASE_URL="$RELA_TEST_DATABASE_URL" go test -race -tags postgres ./internal/docssite/
-          # Tenant isolation over one shared base (TKT-TNT9RS, TKT-5L5O0MZ).
-          go test -race -tags postgres ./internal/tenant/
-          # Write concurrency without a process-wide lock (TKT-WE0S2K): the
-          # manager's check-then-writes and webhook appends, raced within one
-          # process and across two stores on one schema.
-          go test -race -tags postgres -run 'TestConcurrency_' ./internal/entitymanager/
-          go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
 
   postgres:
     name: Postgres Backend

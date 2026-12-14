@@ -6,6 +6,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 )
 
 func TestReladocsMain_BuildsManual(t *testing.T) {
@@ -23,6 +25,9 @@ func TestReladocsMain_BuildsManual(t *testing.T) {
 		t.Fatal(writeErr)
 	}
 	t.Setenv("RELA_DATABASE_URL", "")
+	for k, v := range backendtest.Env(t) {
+		t.Setenv(k, v)
+	}
 	code := Main(context.Background(),
 		[]string{"rela-docs", "--project", project, "build", manual, "--out", out},
 		WithVersion("test"))
