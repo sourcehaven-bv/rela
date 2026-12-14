@@ -3911,7 +3911,7 @@ Each entry under `relations` is keyed by a relation type and supports:
 
 | Field         | Meaning                                                              |
 | ------------- | -------------------------------------------------------------------- |
-| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `when`/`then`. |
+| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `--where`. |
 | `direction`   | `outgoing` (default) counts edges the entity is the SOURCE of; `incoming` counts edges it is the TARGET of. |
 | `target_type` | Restricts the count to far entities of this type. Omit to count every type the relation reaches. |
 | `min`         | Require at least this many matching relations.                      |

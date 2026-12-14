@@ -73,6 +73,8 @@ func TestMatchList_ElementTypes(t *testing.T) {
 		{metamodel.PropertyTypeDecimal, []any{2.5, "2.50"}, "2.5", "2.6", "v>2.4"},
 		{metamodel.PropertyTypeBoolean, []any{true, "true"}, "true", "false", ""},
 		{metamodel.PropertyTypeDate, []any{day, "2026-01-31"}, "2026-01-31", "2026-02-01", "v>2026-01-30"},
+		{metamodel.PropertyTypeDatetime, []any{day, "2026-01-31T00:00:00Z"},
+			"2026-01-31T00:00:00Z", "2026-01-31T00:01:00Z", "v>2026-01-30T23:59:00Z"},
 		{metamodel.PropertyTypeString, []any{"red"}, "red", "blue", "v=r*"},
 		{metamodel.PropertyTypeEnum, []any{"red"}, "red", "blue", "v=~^r"},
 		{"level", []any{"low"}, "low", "high", "v=l*"},
