@@ -81,6 +81,7 @@ the instant.
 These API reads accept `as_of`:
 
 - entity lists, which also feed kanban boards and calendars;
+- the rows of a named query (`/_queries/{name}/rows`);
 - entity detail (`/{plural}/{id}`) and its relations
   (`/{plural}/{id}/relations`);
 - entity views (`/_views/...`);

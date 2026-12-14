@@ -371,8 +371,8 @@ type App struct {
 	// did before conditions existed. That is the safe direction here — a
 	// condition only ever NARROWS a view, so an unwired lookup shows a
 	// superset of the configured view and never anything the ACL would
-	// withhold. It is not safe for the reverse, which is why a condition
-	// that fails to COMPILE is a startup error rather than a silent widening.
+	// withhold. It is not safe for the reverse, which is why a view whose
+	// condition does not compile answers 500 ([errViewConditionNotCompiled]).
 	viewConditions ViewConditionFunc
 	// assignExprs evaluates `assign:` value expressions (TKT-FGE5G3I).
 	assignExprs AssignExprFunc

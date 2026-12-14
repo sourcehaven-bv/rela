@@ -1026,9 +1026,10 @@ type List struct {
 	// filter on a property NAMED that, matches nothing, and goes quiet. The
 	// key is the declaration of intent; do not add dialect sniffing.
 	//
-	// Compiled at config load (conditionlint.CompileViewConditions) against
-	// EntityType, so a condition that does not compile is a startup error
-	// rather than a view that is silently empty forever.
+	// Compiled (conditionlint.CompileViewConditions) against each row type.
+	// `rela validate` refuses a condition that does not compile. The server
+	// starts and logs it, and every read of the view then answers 500, so the
+	// view never shows rows the condition would leave out.
 	//
 	// Note the dialect difference an author will hit: this is Lua
 	// expression syntax, so inequality is `~=` and an unset property is
@@ -2440,12 +2441,13 @@ type ViewTraverse struct {
 	// A separate key from Where for the reason [List.Condition] gives: the
 	// two syntaxes overlap without erroring, so the key declares the dialect.
 	//
-	// Compiled at config load (conditionlint.CompileViewConditions) once per
-	// entity type the step can collect after a `where:` on `type`
-	// ([TraverseConditionTypes]), so a
-	// condition that does not compile is a startup error. Evaluated against
-	// the redacted entity, like a list condition. `related(...)` is refused:
-	// the step runs inside the view's fixpoint loop.
+	// Compiled (conditionlint.CompileViewConditions) once per entity type the
+	// step can collect after a `where:` on `type` ([TraverseConditionTypes]).
+	// `rela validate` refuses a condition that does not compile for one of
+	// them. The server starts and logs it, and a read of the view fails (422)
+	// when the step collects an entity of that type. Evaluated against the
+	// redacted entity, like a list condition. `related(...)` is refused: the
+	// step runs inside the view's fixpoint loop.
 	Condition string `yaml:"condition,omitempty" json:"condition,omitempty"`
 
 	// MentionedBy collects the entities whose body mentions the entry, in

@@ -3264,17 +3264,18 @@ queries:
         direction: outgoing
 ```
 
-| Field         | Description                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `entity_type` | Required. The one type the query reads                                                       |
-| `where`       | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
-| `filters`     | [Static filters](#static-filters), as on a list                                              |
-| `query_scope` | One of the type's [query scopes](#query-scopes). Always applied                              |
-| `sort`        | Default order                                                                                |
-| `marks`       | Named conditions. A param can switch one on                                                  |
-| `params`      | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
-| `facets`      | Properties a request may group by                                                            |
-| `anchors`     | Relations a request may narrow by. `direction` is seen from the row                          |
+| Field          | Description                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `entity_type`  | The type the query reads. Give this or `entity_types`                                        |
+| `entity_types` | The types of a [query over several types](#several-types-in-one-query)                       |
+| `where`        | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
+| `filters`      | [Static filters](#static-filters), as on a list                                              |
+| `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
+| `sort`         | Default order                                                                                |
+| `marks`        | Named conditions. A param can switch one on                                                  |
+| `params`       | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `facets`       | Properties a request may group by                                                            |
+| `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
 
 Names of queries, marks and params start with a lowercase letter and hold only
 lowercase letters, digits and underscores, up to 64 characters. rela checks the
@@ -3313,6 +3314,69 @@ list parameters that do not select rows work as on a list read.
 A parameter the query does not declare is refused with `400`. An unknown query,
 or a query of another type, is a `404`. A `context` the reader cannot see gives
 the same `404` as one that does not exist.
+
+When the query's own `sort` names a property that `visible:` hides from the
+reader, the rows come in order of their id, and `meta.sort_ignored` names the
+property. A sort that the request asks for is refused with `400` instead, and so
+is a query with a filter on a hidden property. At startup rela warns about each
+property a query uses that some role cannot see.
+
+### Several types in one query
+
+List the types in `entity_types` in place of `entity_type`. The rows of all types
+come back as one list, with one order and one total:
+
+```yaml
+queries:
+  my_open_work:
+    entity_types: [ticket, bug]
+    where: "entity.status ~= 'done'"
+    sort:
+      - property: due
+    anchors:
+      - relation: assigned-to
+        direction: outgoing
+```
+
+An abstract type stands for all its variants. A query has at most 20 types. Each
+type must fit the whole query:
+
+- Every property that the query filters, sorts or groups on has the same
+  definition on every type. A roll-up is refused.
+- `where` and each mark are valid for every type, and every type has the
+  `query_scope`.
+- Every type is on the same side of an anchor's relation.
+
+rela checks this when it loads the project. A new variant of an abstract type
+can therefore make an existing query invalid.
+
+Read the rows by the name of the query:
+
+```http
+GET /api/v1/_queries/my_open_work/rows?sort=-due&page=2
+GET /api/v1/_queries/my_open_work/rows?via=0&context=USR-1
+```
+
+This address also serves a query with one type. `GET /api/v1/{type}?query_id=`
+answers `404` for a query with several types.
+
+The address takes the params of the query, `page`, `per_page`, `sort`, `q`, `via`
+and `context`, `include`, `field_verdicts`, `comment_counts`, `world` and `as_of`.
+It refuses every other parameter with `400`, also `group_by`. `include` goes at
+most three relations deep, and `q` does not combine with `as_of`.
+
+For a query with several types:
+
+- `sort=title` needs the same definition of `title` on every type.
+- Without a sort the rows come in order of their id, also with `via`. The manual
+  order of a relation is not used.
+- `page` × `per_page` × the number of types is at most 10,000. A deeper page is a
+  `400`, and `has_more` is `false` on the last page within the limit.
+- The database selects the rows of most queries. Otherwise rela reads the rows of
+  each type and selects them itself. It then reads at most 20,000 rows that the
+  reader can see, and answers `422` (`read_too_large`) when there are more. This
+  can differ per role, because a hidden property can keep the database from
+  selecting the rows. Narrow the query with `filters`, a param or `via`.
 
 **A query is not access control.** Every read still goes through the ACL, and
 anyone who may read the type can also read it without `query_id`. Use `acl.yaml`

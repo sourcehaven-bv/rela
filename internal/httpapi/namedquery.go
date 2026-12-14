@@ -400,7 +400,7 @@ func (a allLowerer) Lower(
 	for _, p := range a.parts {
 		f, none, lowered := p.Lower(ctx, gate)
 		if !lowered {
-			return store.GraphQuery{}, false, false
+			return frag, false, false
 		}
 		empty = empty || none
 		frag.Props = append(frag.Props, f.Props...)
