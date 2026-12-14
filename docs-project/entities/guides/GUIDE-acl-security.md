@@ -498,9 +498,9 @@ An `info` finding is a fact, not a problem, and no `--fail-on` threshold
 counts it. The audit reports one for each `role_relations:` entry with a
 `when:` condition, so a reviewer sees which access expires.
 It also reports one for each role that can write a property which a
-conditional `read:`, `update:` or `delete:` entry compares. Rows without a
-value for such a property are a `low` finding, because no conditional entry
-covers them.
+conditional `read:`, `update:` or `delete:` entry compares. A role that may
+write it only under a `when:` is reported too. Rows without a value for such
+a property are a `low` finding, because no conditional entry covers them.
 
 Use `-o json` for machine-readable output. A clean, well-gated policy
 reports no findings and exits zero.

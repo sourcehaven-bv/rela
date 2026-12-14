@@ -34,8 +34,9 @@ func RowGrantProperties(p *acl.Policy) map[string][]string {
 
 // checkRowGrantPropertyWritable is A19, a fact and not a problem: a role can
 // change a property that a conditional grant reads, so it can move a row into
-// or out of another role's reach. A role with a `fields:` block that leaves the property out, or
-// grants it under a `when:`, is not reported.
+// or out of another role's reach. A grant under a `when:` counts
+// too: the role can still do so on the rows its condition holds for. A role
+// whose `fields:` block leaves the property out is not reported.
 func checkRowGrantPropertyWritable(p *acl.Policy) []Finding {
 	var f []Finding
 	gating := RowGrantProperties(p)
@@ -46,7 +47,7 @@ func checkRowGrantPropertyWritable(p *acl.Policy) []Finding {
 				continue
 			}
 			for _, prop := range gating[typ] {
-				if !writesFreely(role, typ, prop) {
+				if !mayWrite(role, typ, prop) {
 					continue
 				}
 				f = append(f, Finding{
@@ -63,16 +64,16 @@ func checkRowGrantPropertyWritable(p *acl.Policy) []Finding {
 	return f
 }
 
-// writesFreely reports whether role's `fields:` blocks let it write prop on
-// some face of typ without a condition.
-func writesFreely(role acl.RoleDef, typ, prop string) bool {
+// mayWrite reports whether role's `fields:` blocks let it write prop on some
+// face of typ, under a condition or not.
+func mayWrite(role acl.RoleDef, typ, prop string) bool {
 	declared := false
 	for key, grants := range role.Fields {
 		if !acl.GrantKeyApplies(key, typ) {
 			continue
 		}
 		declared = true
-		if slices.ContainsFunc(grants, func(g acl.FieldGrant) bool { return g.Field == prop && g.When == "" }) {
+		if slices.ContainsFunc(grants, func(g acl.FieldGrant) bool { return g.Field == prop }) {
 			return true
 		}
 	}

@@ -5,7 +5,9 @@ title: related() and flow runs over a conditionally read type
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+started: "2026-12-13"
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description
