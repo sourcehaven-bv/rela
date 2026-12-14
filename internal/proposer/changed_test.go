@@ -95,7 +95,7 @@ func TestFinish_RowPurgedMeanwhile(t *testing.T) {
 					} else {
 						change()
 					}
-					got, err := f.w.Finish(ctx, s, true)
+					got, err := f.w.Finish(ctx, s)
 					if recreate {
 						require.NoError(t, err, "it takes the new row as its base")
 						f.requireNewBase(t, got.ID, late)
@@ -178,7 +178,7 @@ func TestFinish_RowEditedMeanwhile(t *testing.T) {
 			} else {
 				edit(t, f)
 			}
-			got, err := f.w.Finish(ctx, s, true)
+			got, err := f.w.Finish(ctx, s)
 			require.NoError(t, err)
 			assert.Empty(t, f.denied())
 			cs := f.stored(t, got.ID)
@@ -227,7 +227,7 @@ func TestFinish_RowEditedMeanwhile(t *testing.T) {
 				assert.NoError(t, editErr)
 			}
 		})
-		_, err = f.w.Finish(ctx, s, true)
+		_, err = f.w.Finish(ctx, s)
 		require.ErrorContains(t, err, "in the meantime")
 		assert.Equal(t, 3, edits, "it tries a few times")
 		f.requireNone(t)
@@ -248,7 +248,7 @@ func TestFinish_RelationsAppeared(t *testing.T) {
 	require.NoError(t, err)
 	_, err = f.st.CreateRelation(ctx, entity.RelationKey{From: "T-1", Type: "depends-on", To: "T-2"}, nil)
 	require.NoError(t, err)
-	_, err = f.w.Finish(ctx, s, true)
+	_, err = f.w.Finish(ctx, s)
 	require.ErrorIs(t, err, entity.ErrHasRelations)
 	f.requireNone(t)
 }
@@ -277,7 +277,7 @@ func TestFinish_ChecksAgain(t *testing.T) {
 	require.NoError(t, err)
 	other.Properties["points"] = 9
 	require.NoError(t, f.st.UpdateEntity(ctx, other), "a property that no op touches")
-	got, err := f.w.Finish(ctx, s, true)
+	got, err := f.w.Finish(ctx, s)
 	require.NoError(t, err)
 	assert.Equal(t, 8, got.Changes)
 	assert.Empty(t, f.denied())
@@ -384,7 +384,7 @@ func TestFinish_CleansUpAfterItsTime(t *testing.T) {
 		f.fill(ctx, t)
 		f.props.set(func(h *hooked) { h.onTransition = slow })
 		synctest.Test(t, func(t *testing.T) {
-			_, err := f.w.Finish(ctx, s, true)
+			_, err := f.w.Finish(ctx, s)
 			require.ErrorIs(t, err, context.DeadlineExceeded)
 		})
 		f.requireNone(t)
@@ -399,7 +399,7 @@ func TestFinish_CleansUpAfterItsTime(t *testing.T) {
 			h.beforeLost = func() { time.Sleep(time.Hour) }
 		})
 		synctest.Test(t, func(t *testing.T) {
-			got, err := f.w.Finish(ctx, s, true)
+			got, err := f.w.Finish(ctx, s)
 			require.NoError(t, err)
 			assert.Equal(t, proposals.StatusSubmitted, got.Status)
 		})
@@ -455,7 +455,7 @@ func TestWriter_RecordsEveryRefusal(t *testing.T) {
 		ctx, s, _ := f.run(t)
 		require.NoError(t, patch(ctx, f))
 		hook(proposals.ErrLimit)(f, s)
-		_, err := f.w.Finish(ctx, s, true)
+		_, err := f.w.Finish(ctx, s)
 		require.ErrorIs(t, err, proposals.ErrLimit)
 		require.Len(t, f.denied(), 1)
 		assert.Equal(t, s.Changeset(), f.denied()[0].Subject.ID)

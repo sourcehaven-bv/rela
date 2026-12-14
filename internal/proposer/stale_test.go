@@ -168,7 +168,7 @@ func TestFinish_StaleAtOnce(t *testing.T) {
 		} else {
 			f.props.onTransition = func() error { f.drop(t); return nil }
 		}
-		got, err := f.w.Finish(ctx, s, true)
+		got, err := f.w.Finish(ctx, s)
 		require.NoError(t, err)
 		assert.Equal(t, proposals.StatusStale, f.stored(t, s.Changeset()).Status)
 		assert.Equal(t, proposals.StatusSubmitted, got.Status)

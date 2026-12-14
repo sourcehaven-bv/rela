@@ -54,7 +54,7 @@ func TestFinish_LargestRun(t *testing.T) {
 	_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
 	require.ErrorContains(t, err, "is full")
 
-	got, err := f.w.Finish(ctx, s, true)
+	got, err := f.w.Finish(ctx, s)
 	require.NoError(t, err)
 	assert.Equal(t, proposals.MaxOps, got.Changes)
 	assert.EqualValues(t, 3*proposals.MaxOps, plan.calls.Load())
