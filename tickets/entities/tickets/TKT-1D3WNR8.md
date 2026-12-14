@@ -28,3 +28,4 @@ status: backlog
 - A hard delete of a whole entity and a purge call `EraseEntity` through an idempotent job that is retried. It is queued in the transaction of the delete, and runs again after the longest append, so a concurrent append cannot keep a copy. It also runs after a claim that was live at the delete has completed, because an op that is being applied can still become an accepted one with its content.
 - A soft delete erases nothing, because it can be undone. The purge of a soft-deleted entity does.
 - The design decides what the delete of one content state of several does.
+- An erasure leaves an audit record: which entity, how many changesets, and by whom, without values.

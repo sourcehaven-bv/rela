@@ -452,15 +452,9 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 			markStale(op, now)
 			changed = true
 		}
-		first, last := ends[0].follows(from), ends[len(ends)-1].follows(from)
-		if !first && !last {
-			continue
-		}
-		changed = true
-		if op.Relation == nil {
-			op.Target.ID = to
-		} else {
-			op.Relation = renamedRelation(*op.Relation, first, last, to)
+		for _, end := range following(ends, from) {
+			renameEnd(op, end, to)
+			changed = true
 		}
 	}
 	if changed {
@@ -475,15 +469,20 @@ func markStale(op *Op, now time.Time) {
 	op.Decided = Instant(now)
 }
 
-// renamedRelation gives the first and the last end of rel the id to.
-func renamedRelation(rel Relation, first, last bool, to string) *Relation {
-	if first {
-		rel.From.ID = to
+// renameEnd gives the end of op the id to. It replaces the relation of op instead
+// of changing it.
+func renameEnd(op *Op, end int, to string) {
+	if op.Relation == nil {
+		op.Target.ID = to
+		return
 	}
-	if last {
+	rel := *op.Relation
+	if end == 0 {
+		rel.From.ID = to
+	} else {
 		rel.To = to
 	}
-	return &rel
+	op.Relation = &rel
 }
 
 // EntityRefs returns the entity ids cs's ops reference, each once, and for

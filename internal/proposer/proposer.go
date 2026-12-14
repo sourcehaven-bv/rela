@@ -22,7 +22,7 @@
 // # Content that is erased meanwhile
 //
 // A proposal copies the stored values it changes, as the base that a reviewer
-// compares with. A delete or a purge of an entity must remove the copies that
+// compares with. A hard delete or a purge of an entity must remove the copies that
 // are stored, with EraseEntity of the proposal store. Nothing calls that yet
 // (TKT-1D3WNR8).
 //
@@ -43,9 +43,11 @@
 // changeset do not change; [Writer.Describe] names neither; and a later op is
 // planned without the ops on that entity, see [proposals.End].
 //
-// Three things are not covered. Time is one. An ordinary write tells some things
+// Four things are not covered. Time is one. An ordinary write tells some things
 // as well, such as that an id or a unique value is taken, and so does a proposal.
-// And a new id of another length changes the size that counts for the limits.
+// A new id of another length changes the size that counts for the limits. And an
+// op that a reviewer accepted shows that its entity existed when the review of it
+// began.
 package proposer
 
 import (

@@ -40,9 +40,9 @@ type opPlan struct {
 
 // Plan checks op as a write by the principal on ctx and returns it ready to
 // store. earlier are the open ops of the same changeset in order, as Plan
-// returned them. The caller leaves out those whose rows the principal cannot
-// read any more, see [Changesets.Readable]: the answer would show what they did
-// to a row. A refusal has the error type the ordinary write gives, or [PlanRefusedError] for a conflict with an earlier op.
+// returned them, without those on a stored row that the principal cannot read any
+// more, see [Changesets.Readable]. A refusal has the error type of the ordinary
+// write, or is a [PlanRefusedError] for a conflict with an earlier op.
 //
 // Plan writes nothing and runs no hook or automation. It records no audit row
 // either: the caller records a refusal as a denied write and limits how often

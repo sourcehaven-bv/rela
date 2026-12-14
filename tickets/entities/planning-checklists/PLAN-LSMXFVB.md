@@ -22,7 +22,7 @@ live write also tells.
 
 **Acceptance Criteria:**
 <!-- Each criterion must have a concrete test scenario -->
-1. No answer differs between a hidden and a deleted entity, over the whole life of a changeset. Test: the table in `internal/proposer`.
+1. No answer differs between a hidden and a deleted entity, over the whole life of a changeset, while no reviewer accepts a change on it. Test: the table in `internal/proposer`.
 2. The content and the id of an erased entity are gone from the stored bytes. Test: the store conformance suite, on file and Postgres.
 3. A proposer who can read everything can still change its own changeset. Test: create and then patch.
 
@@ -56,10 +56,10 @@ they answer differently too.
 
 ### Design
 
-1. **`Erased` beside the state.** One store call, `EraseEntity(ctx, id, now)`, replaces `MarkStale` and `PurgeEntity`. For every op that targets or references the entity, in any state, it erases the content and sets `Erased`. State, claim, seq, status, expiry and revision of the changeset stay. `OpStale` remains for a rename that takes the id of a proposed create, and for the result of an apply.
+1. **`Erased` beside the state.** One store call, `EraseEntity(ctx, id, now)`, replaces `MarkStale` and `PurgeEntity`. For every op that targets or references the entity, in any state, it erases the content and sets `Erased`. State, claim, seq, status, expiry and revision of the changeset stay. A rename marks only a create without a content state stale; otherwise the apply decides. `OpStale` remains for that, and for the result of an apply.
 2. **What is erased:** base and proposed values, body, warnings, base version, and the entity id, on each end that matches. An explicit marker per end says that its id was erased, since an empty ref does not marshal. Kept: kind, type, property names, whether there was a body, and the size that the op had before the first erasure. That size counts for the byte caps.
 3. **An erased op** cannot be claimed or edited. An erased end never matches an id again, also not of an entity created later under the same id. The other end of a relation keeps matching, so a later rename or purge of it still reaches the op; `EntityRefs` leaves out the erased end only. An erased op can be rejected like any op whose effective state is pending; that clears a lapsed claim. A live claim stays; completing or releasing it gives back no content.
-4. **Creates of a new id** that are not accepted are left alone, and so are ops that build on one in the same changeset: no entity had that id. An accepted create is an op on an entity, and is erased. So is a create of another content state of an existing entity. The planner records that on the op, but only when the caller can read the entity then. If not, the op is treated as a create of a new id, as it would be after a delete.
+4. **The proposer's own creates** are left alone, and so are ops that build on one: they hold only what the proposer gave. A patch and a relation store the seq of the create in their changeset that they build on (`Op.Origin`, `FromOrigin`, `ToOrigin`); ids are never compared for this. Append refuses a seq that names no earlier create of that row. A create of another content state of an entity that the caller can read is not an own create (`AddsFace`). If the caller cannot read the entity, it is one, as it would be after a delete. A create stops being own once a reviewer accepted it, or accepted an op that builds on it: the entity is then stored. Accepting any other op that names the same id changes nothing, since that would show that the entity still existed.
 5. **Appending** plans the new op only against earlier ops whose rows the caller can read now. Kept are: creates of a new id, a create of another content state while any state of that entity is readable, and ops that build on a kept create. Hidden and erased ops are left out in the same way, so the answer is the one of the gated reader: not found. A changeset can then hold two creates of one row. Applying both is refused (`foldRow`); the reviewer picks one.
 6. **Describe** treats an erased end as one that the caller cannot read: `(not available)`, no state. `veiled` goes; the status and the expiry no longer depend on a delete.
 
@@ -93,8 +93,9 @@ value that is taken.
 Production has no store yet, so no stored changeset needs a migration.
 
 **Files to modify:** `internal/proposals` with both backends and its conformance
-suite, `internal/proposer`, and `internal/entitymanager` (planner mark and
-`foldRow`).
+suite, `internal/proposer`, `internal/entitymanager` (planner mark and
+`foldRow`), `internal/visibility` (rows of earlier ops), and the texts in
+`internal/mcp` and `internal/lua`.
 
 ## Security Considerations
 
@@ -124,7 +125,7 @@ answer of the gated reader for them.
 
 **Test Scenarios:**
 - Store conformance (file and Postgres): erase for each op kind, each op state and each changeset status; on one end and both ends; twice; a rename after it; content and id are gone from the stored bytes; size, count, status, expiry, revision and claim are unchanged; a claim is refused; a reject settles, also with a lapsed claim; an accepted create; a rename and a purge of the other end.
-- Proposer: one table compares every answer for a hidden and a deleted target over the whole life: each kind of op, a new content state, before and after submit, each kind of later op on the same entity, a new content state of an entity that is hidden at planning, create and then patch of a readable one, a unique value, after each reviewer decision, on withdraw, at 7 and at 30 days, at the caps.
+- Proposer: one table compares every answer for a hidden and a deleted target over the whole life: each kind of op, a new content state, before and after submit, each kind of later op on the same entity, a new content state of an entity that is hidden at planning, create and then patch of a readable one, a unique value, after each reviewer decision, on withdraw, at 7 and at 30 days. A separate test compares the capss.
 
 **Edge Cases:** A relation with one erased end, an erasure that runs twice, a
 lapsed claim, an id that is used again.
@@ -138,8 +139,8 @@ are refused.
 - [x] Security risks assessed (see Security Considerations)
 - [x] Effort estimated (xs/s/m/l/xl)
 
-**Risks:** Another signal is missed: the table test covers every answer, and two
-reviews looked for more. Effort: m.
+**Risks:** Another signal is missed: the table test compares the answers of the
+proposer over many orders of steps, and three reviews looked for more. Effort: m.
 
 ## Documentation Planning
 
