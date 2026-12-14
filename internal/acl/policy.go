@@ -99,7 +99,7 @@ const (
 	// capability. Implies [PermCommentDeleteOwn].
 	PermCommentDeleteAny = "comment:delete-any"
 
-	// PermConfigEdit permits rewriting schema.yaml and data-entry.yaml from
+	// PermConfigEdit permits rewriting schema.yaml and app.yaml from
 	// the in-app Configure space (TKT-F5NGMG). It is admin-equivalent: the
 	// holder reshapes the data model every other grant is written against.
 	// So it must be named: a role's `permissions: ["*"]` never matched a

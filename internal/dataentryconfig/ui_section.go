@@ -11,7 +11,7 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// UISection is one `ui.<name>:` block of data-entry.yaml, owned by the UI
+// UISection is one `ui.<name>:` block of app.yaml, owned by the UI
 // of that name. This package keeps it as raw YAML and leaves its shape and
 // its checks to the UI, so the API does not depend on UI settings. Every
 // decode of a [Config] captures it. The node is not changed after the

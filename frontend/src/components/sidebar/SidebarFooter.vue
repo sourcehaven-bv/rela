@@ -88,7 +88,7 @@ const canRemoteSync = computed(() => me.value?.can_remote_sync === true)
 const { t } = useI18n()
 const appName = computed(() => schemaStore.app?.name || 'rela')
 const appDescription = computed(() => schemaStore.aboutDescription?.trim() || '')
-// The description is authored as markdown (in data-entry.yaml or the metamodel);
+// The description is authored as markdown (in app.yaml or the metamodel);
 // render it so *emphasis*, lists, etc. display. renderMarkdown sanitizes.
 const appDescriptionHtml = computed(() => renderMarkdown(appDescription.value))
 const aboutVersion = computed(() => schemaStore.app?.about?.version?.trim() || '')

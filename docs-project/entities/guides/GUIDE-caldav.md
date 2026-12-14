@@ -47,7 +47,7 @@ assertion in `X-Auth-Assertion`. rela never sees the token.
 
 ## 1. Configure the CalDAV collection
 
-In `data-entry.yaml`:
+In `app.yaml`:
 
 ```yaml
 caldav:

@@ -33,7 +33,8 @@ import type { Options as RemarkStringifyOptions } from 'remark-stringify'
  */
 export const DEFAULT_STRINGIFY_OPTIONS: RemarkStringifyOptions = {
   // `-` for bullets, the most common convention and what most markdown
-  // formatters emit.
+  // formatters emit. Applies to lists made by a command. A parsed or typed list
+  // keeps the marker it was written with.
   bullet: '-',
   // `_` for emphasis and `*` for strong, so `**bold**` and `_italic_` survive.
   emphasis: '_',

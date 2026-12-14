@@ -743,7 +743,7 @@ func TestCheckCardinality_SelfInverseHasNoInverse(t *testing.T) {
 	if len(got) != 1 || got[0].RelationType != "peer" || got[0].Inverse != "" {
 		t.Fatalf("want one peer violation without an inverse, got %+v", got)
 	}
-	if want := "must have at least 1 'peer' relation(s), has 0"; got[0].Message() != want {
+	if want := "must have at least 1 'peer' incoming relation(s), has 0"; got[0].Message() != want {
 		t.Errorf("Message() = %q, want %q", got[0].Message(), want)
 	}
 }

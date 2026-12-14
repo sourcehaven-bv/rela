@@ -9,7 +9,7 @@ func init() {
 }
 
 // CommandAutoOpenMigration removes `auto_open` from every entry in the
-// `commands:` map of data-entry.yaml.
+// `commands:` map of app.yaml.
 //
 // TKT-93FUCV deleted the server-side file launcher the key controlled. A
 // command that reports a file now renders a Download button; there is no
@@ -33,7 +33,7 @@ func (m *CommandAutoOpenMigration) Name() string {
 }
 
 func (m *CommandAutoOpenMigration) Description() string {
-	return "Remove the inert auto_open key from data-entry.yaml commands"
+	return "Remove the inert auto_open key from app.yaml commands"
 }
 
 func (m *CommandAutoOpenMigration) FileTypes() []FileType {

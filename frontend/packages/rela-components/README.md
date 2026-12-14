@@ -275,7 +275,7 @@ Storybook with a filter over the names and descriptions. The set is Lucide
 (ISC), and the names are rela's: `src/components/common/icons.ts` is generated
 from `scripts/icon-defs.json`, whose entries were taken verbatim from rela's
 `internal/dataentryconfig/icondefs`. A name is a public contract with every
-project that authored it in `data-entry.yaml`, so the two vocabularies must not
+project that authored it in `app.yaml`, so the two vocabularies must not
 drift.
 
 ```text
@@ -1019,7 +1019,7 @@ worth knowing.
   without controls.
 
 Field order, labels, help, placeholders, widgets and spans come from the
-`presentation` (data-entry.yaml `channels:`), resolved by
+`presentation` (app.yaml `channels:`), resolved by
 `resolveChannelFields`, so the composer and the property list under a message
 use the same order. A restricted ref renders as "Restricted reference" with no
 id, type, title or link; `ChannelRestrictedRef` has no `id` field to read.

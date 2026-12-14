@@ -194,7 +194,7 @@ func TestStandaloneDocument_UngatedByDefault(t *testing.T) {
 //
 // The deny is a 403 that NAMES the document and the required permission.
 // Which documents exist is not a secret — they are keys in an operator's
-// data-entry.yaml — so there is nothing to conceal and an actionable error
+// app.yaml — so there is nothing to conceal and an actionable error
 // beats a disguised 404. See "The configuration is not a secret; the data is"
 // in the root AGENTS.md.
 func TestStandaloneDocument_PermissionGate(t *testing.T) {
@@ -391,7 +391,7 @@ func TestAnchoredDocument_GateOrderingNoTypeOracle(t *testing.T) {
 // document or not. docs/acl-security.md § "Sidebar menu structure is
 // principal-independent" already recorded this decision — the metamodel is not
 // a secret, and a divergent menu per principal complicates SPA caching for no
-// confidentiality gain. `data-entry.yaml` is an operator-authored file in the
+// confidentiality gain. `app.yaml` is an operator-authored file in the
 // repo, so its keys, script paths and permission names are already disclosed
 // (see "The configuration is not a secret; the data is" in the root
 // AGENTS.md).

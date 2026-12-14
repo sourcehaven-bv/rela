@@ -9,11 +9,11 @@
 // # What it reads
 //
 //   - The accent color, for the button and the top bar. It resolves the
-//     data-entry.yaml `palette:` under the palette saved on the Settings page,
+//     app.yaml `palette:` under the palette saved on the Settings page,
 //     the same layering the web app uses, so mail and app agree. The mail's
 //     neutral tones (card, text, borders) stay mailrender's: they are tuned for
 //     mail clients, and the app's surface colors are not.
-//   - `app.logo` from data-entry.yaml, made absolute by the caller's base URL.
+//   - `app.logo` from app.yaml, made absolute by the caller's base URL.
 //     That address is public by design (it serves the pages shown before a
 //     workspace loads), so a mail client can fetch it. The logo uploaded on the
 //     Settings page is served behind the session and is NOT used: a mail client
@@ -56,13 +56,13 @@ type KVReader interface {
 // Source reads the branding of one project. The zero value has no inputs and
 // returns the defaults.
 type Source struct {
-	// Config reads data-entry.yaml. Nil: no app palette, logo or name.
+	// Config reads app.yaml. Nil: no app palette, logo or name.
 	Config ConfigReader
 	// KV reads the palette saved on the Settings page. Nil: none.
 	KV KVReader
 }
 
-// configDoc is the part of data-entry.yaml this package reads.
+// configDoc is the part of app.yaml this package reads.
 type configDoc struct {
 	App struct {
 		Name string `yaml:"name"`

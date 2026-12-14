@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"maps"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
@@ -54,6 +55,13 @@ const (
 	// dataentryconfig.ListGroupConditionID. It is compiled against the list's
 	// entity type.
 	ViewConditionListGroup ViewConditionKind = "list_groups"
+
+	// ViewConditionQuery is the `where:` of a query, keyed by the query
+	// name, compiled against the query's entity type.
+	ViewConditionQuery ViewConditionKind = "queries"
+	// ViewConditionQueryMark is one of a query's `marks:`, keyed by
+	// dataentryconfig.QueryMarkConditionID.
+	ViewConditionQueryMark ViewConditionKind = "query_marks"
 )
 
 // ViewConditionKey identifies one compiled view condition.
@@ -140,6 +148,19 @@ func CompileViewConditions(
 		key := ViewConditionKey{ViewConditionPageDone, dataentryconfig.PageDoneConditionID(pd.Page, pd.Tab.ID)}
 		name := fmt.Sprintf("pages[%s].tabs[%s].done_when", pd.Page, pd.Tab.ID)
 		compileOne(ev, meta, key, name, pd.EntityType, pd.Tab.DoneWhen, programs, &problems)
+	}
+	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
+		q := cfg.Queries[id]
+		if _, ok := meta.GetEntityDef(q.EntityType); !ok {
+			continue
+		}
+		key := ViewConditionKey{ViewConditionQuery, id}
+		compileOne(ev, meta, key, key.String()+".where", q.EntityType, q.Where, programs, &problems)
+		for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
+			key := ViewConditionKey{ViewConditionQueryMark, dataentryconfig.QueryMarkConditionID(id, m)}
+			name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
+			compileOne(ev, meta, key, name, q.EntityType, q.Marks[m], programs, &problems)
+		}
 	}
 	compileActionConditions(ev, meta, cfg, programs, &problems)
 	compileLLMCandidateConditions(ev, meta, cfg, programs, &problems)
@@ -387,6 +408,11 @@ func entityTypeFor(cfg *dataentryconfig.Config, key ViewConditionKey) string {
 		return et
 	case ViewConditionKanban:
 		return cfg.Kanbans[key.ID].EntityType
+	case ViewConditionQuery:
+		return cfg.Queries[key.ID].EntityType
+	case ViewConditionQueryMark:
+		name, _, _ := strings.Cut(key.ID, "/")
+		return cfg.Queries[name].EntityType
 	case ViewConditionListGroup:
 		return cfg.Lists[dataentryconfig.ListGroupConditionList(key.ID)].EntityType
 	case ViewConditionAction:

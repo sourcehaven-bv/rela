@@ -2,6 +2,7 @@ package validation
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -121,9 +122,8 @@ func TestConditionAbsent_Unchanged(t *testing.T) {
 // TestMalformedConditionIsReported pins that a broken condition is
 // surfaced as a LoadError rather than silently selecting nothing.
 //
-// This matters most for when_condition:. A per-entity eval failure there
-// reads as "no entity qualified", so the rule would check nothing and
-// report clean — a validation rule that silently stopped validating.
+// This matters most for when_condition:. Read as "no entity qualified", a
+// failure there would make the rule check nothing and report clean.
 func TestMalformedConditionIsReported(t *testing.T) {
 	tests := []struct {
 		name string
@@ -167,5 +167,33 @@ func TestMalformedConditionIsReported(t *testing.T) {
 					res.LoadErrors[0].RuleName, tc.rule.Name)
 			}
 		})
+	}
+}
+
+// TestSelectorEvalErrorIsReported pins that a `when_condition:` failing on one
+// entity's values reports the rule as not run on that entity and still judges
+// the others (rela#409). An absent value is no failure: the rule does not
+// apply.
+func TestSelectorEvalErrorIsReported(t *testing.T) {
+	svc := New(condMeta(metamodel.ValidationRule{
+		Name: "match-needs-due", Description: "a matching taak has a due date", EntityType: "taak",
+		WhenCondition: "regex('abc', entity.owner)",
+		Then:          []string{"due!="},
+	}), lua.ReadDeps{World: store.TrivialScope()})
+
+	res := svc.Check(context.Background(), []*entity.Entity{
+		taak("T-1", map[string]any{"owner": "("}),
+		taak("T-2", map[string]any{"owner": "a.c"}),
+		taak("T-3", map[string]any{"owner": "x"}),
+		taak("T-4", map[string]any{}),
+	}, nil)
+
+	if len(res.LoadErrors) != 1 || res.LoadErrors[0].RuleName != "match-needs-due" ||
+		!strings.Contains(res.LoadErrors[0].Message, `when_condition on "T-1"`) {
+
+		t.Errorf("LoadErrors = %+v, want one naming the rule, the key and T-1", res.LoadErrors)
+	}
+	if len(res.Violations) != 1 || res.Violations[0].EntityID != "T-2" {
+		t.Errorf("Violations = %+v, want only T-2", res.Violations)
 	}
 }

@@ -12,7 +12,7 @@ import (
 )
 
 // ActionRunner lists and runs the data-entry actions (`actions:` in
-// data-entry.yaml) for list_actions and run_action (TKT-NW9QSN).
+// app.yaml) for list_actions and run_action (TKT-NW9QSN).
 //
 // The remote wiring passes the data-entry API's own operations, so a tool
 // runs the same permission, entity and `available_on` gates as

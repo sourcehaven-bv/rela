@@ -35,7 +35,7 @@ const defaultCaptureScale = 2
 // CaptureConfig names the card a capture task reads and the record row it
 // writes.
 type CaptureConfig struct {
-	// Dashboard is a name under `dashboards:` in data-entry.yaml, or
+	// Dashboard is a name under `dashboards:` in app.yaml, or
 	// "default" for the `dashboard:` block. Empty means default.
 	Dashboard string `yaml:"dashboard,omitempty"`
 	// Card is the title of the card, unique on that dashboard.

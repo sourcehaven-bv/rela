@@ -20,7 +20,7 @@ const helloCard = "dashboard:\n  cards:\n    - title: Hello\n      display: coun
 
 func writeDataEntry(t *testing.T, root, content string) {
 	t.Helper()
-	if err := os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(content), 0o644); err != nil {
+	if err := os.WriteFile(filepath.Join(root, "app.yaml"), []byte(content), 0o644); err != nil {
 		t.Fatal(err)
 	}
 }

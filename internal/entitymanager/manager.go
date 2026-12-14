@@ -3103,7 +3103,7 @@ func (r *familyRename) record(ctx context.Context, renamed []*entity.Entity) {
 		// so a renamed entity's history is walkable back to its former id. Only
 		// the choke-point knows old->new; a later sweep sees the renamed entity
 		// as an ordinary update and cannot reconstruct this link.
-		rec := VersionRecord{Op: store.VersionOpRename, PrevID: oldID}
+		rec := store.VersionInput{Op: store.VersionOpRename, PrevID: oldID, ContentAt: e.UpdatedAt}
 		if source, ok := r.prevFaces[e.Face]; ok && source != e.Face {
 			rec.PrevFace, rec.HasPrevFace = source, true
 		}

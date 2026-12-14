@@ -47,7 +47,7 @@ entities:
         type: string
         required: true
 `)
-	writeFile(t, root, "data-entry.yaml", `app:
+	writeFile(t, root, "app.yaml", `app:
   name: Test
 lists:
   first_only:
@@ -114,7 +114,7 @@ entities:
         type: string
         required: true
 `)
-	writeFile(t, root, "data-entry.yaml", "app:\n  name: Test\n")
+	writeFile(t, root, "app.yaml", "app:\n  name: Test\n")
 	writeFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 	writeFile(t, root, "entities/docs/DOC-2.md", "---\nid: DOC-2\ntype: doc\ntitle: Second\n---\n")
 	app := newWiredApp(t, root)

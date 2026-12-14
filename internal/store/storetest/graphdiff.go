@@ -610,6 +610,9 @@ func genGraphQuery(rng *rand.Rand) store.GraphQuery {
 				p := genRelation(rng, false)
 				br.HasInbound = &p
 			}
+			for range rng.IntN(3) {
+				br.Props = append(br.Props, genProp(rng))
+			}
 			q.Any = append(q.Any, br)
 		}
 	}

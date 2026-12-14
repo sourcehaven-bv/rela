@@ -16,7 +16,7 @@ rela gives you four kinds of check:
 
 | Command | What it checks |
 | --- | --- |
-| `rela validate` | The config files: `schema.yaml`, `data-entry.yaml`, `flows.yaml` and the rest |
+| `rela validate` | The config files: `schema.yaml`, `app.yaml`, `flows.yaml` and the rest |
 | `rela flow validate` | `flows.yaml` against the schema and `acl.yaml` |
 | `rela analyze` | The data: entities and relations against the schema |
 | `rela test` | Your own test cases, in Lua, on in-memory copies of the app |
@@ -38,7 +38,7 @@ exits with code 1 when a file is invalid.
 $ rela validate
 Validating schema...
   ✓ schema is valid
-Validating data-entry.yaml...
+Validating app.yaml...
   ✗ data-entry config validation errors:
   - form "edit_copy": unknown entity type "cassette"
   - list "shelf": unknown entity type "cassette"
@@ -504,7 +504,7 @@ api{ path = "/api/v1/releases/NOPE", as = "guest", error = "https://rela.dev/err
 `page{}` opens a screen of the web app in a headless browser and checks
 its text. `has` and `absent` need a `region` that says which part of the
 page they are about, such as `list`, `menu`, `main` or `kanban-card`.
-This checks the `shelf` list from `data-entry.yaml`:
+This checks the `shelf` list from `app.yaml`:
 
 ````markdown
 ```rela

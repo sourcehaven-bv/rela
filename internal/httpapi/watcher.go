@@ -154,10 +154,10 @@ func (b *eventBroker) broadcastEvent(event sseEvent) {
 }
 
 // broadcastConfigError tells subscribers that a reload of file
-// (data-entry.yaml or realtime.yaml) was rejected and the previous version of
+// (app.yaml or realtime.yaml) was rejected and the previous version of
 // file is still serving. The frame carries the file name and the error's
 // public message, never a host path. applied names the other file when the
-// same reload put it in force (realtime.yaml applied, data-entry.yaml then
+// same reload put it in force (realtime.yaml applied, app.yaml then
 // refused against it); empty when nothing was applied.
 func (b *eventBroker) broadcastConfigError(file string, ce *configError, applied string) {
 	frame := map[string]string{"file": file, "error": ce.public}
@@ -173,7 +173,7 @@ func (b *eventBroker) broadcastGitStatus() {
 	b.broadcastEvent(sseEvent{Name: "git:status", Data: "{}"})
 }
 
-// StartWatching subscribes to `data-entry.yaml` (and `realtime.yaml` when
+// StartWatching subscribes to `app.yaml` (and `realtime.yaml` when
 // [SetRealtime] wired a holder) and asks the store to watch its own files when
 // it implements [storeWatcher]. The store's observers handle reindexing.
 //
@@ -185,7 +185,7 @@ func (b *eventBroker) broadcastGitStatus() {
 func (a *App) StartWatching() error {
 	// coverage-ignore-start: os-fs-event: startup wiring for file-watcher-backed config subscription, store
 	// watcher, and store-event SSE bridge (project marks it coverage-ignore)
-	// (1) data-entry.yaml subscription.
+	// (1) app.yaml subscription.
 	if sub, ok := a.cfgLoader.(config.Subscriber); ok {
 		stop, err := sub.Subscribe(context.Background(), ConfigFile, func() {
 			if a.reloadPaused.Load() > 0 {
@@ -264,12 +264,12 @@ func (a *App) StartGitFetch() (stop func()) {
 	return a.gitAPI.startFetch()
 }
 
-// configReadFailedMessage is the config-error text sent when data-entry.yaml
+// configReadFailedMessage is the config-error text sent when app.yaml
 // cannot be read at all. The loader's own error is logged but kept off the
 // wire because it can carry the host path of the project directory.
 const configReadFailedMessage = "cannot read " + ConfigFile + "; see the server log"
 
-// configError is a rejected data-entry.yaml reload. It carries the message
+// configError is a rejected app.yaml reload. It carries the message
 // safe to show to a browser separately from the error that is logged.
 type configError struct {
 	public string
@@ -299,7 +299,7 @@ func publicConfigErrorMessage(err error, root string) string {
 	return msg
 }
 
-// reloadConfig re-reads data-entry.yaml, publishes a fresh Schema snapshot
+// reloadConfig re-reads app.yaml, publishes a fresh Schema snapshot
 // atomically, and tells browsers to refresh. Readers observe either the
 // pre-reload or the post-reload snapshot, never a torn state.
 //
@@ -325,7 +325,7 @@ func (a *App) reloadConfig() error {
 	return nil
 }
 
-// readConfig reads data-entry.yaml from disk and checks it, including its
+// readConfig reads app.yaml from disk and checks it, including its
 // `channels:` section against the realtime config in force. The caller
 // holds a.reloadMu. A free function because App's method count is pinned
 // (plimsoll).

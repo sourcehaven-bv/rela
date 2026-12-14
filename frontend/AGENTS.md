@@ -125,7 +125,7 @@ On entity changes, it calls `entitiesStore.invalidateAll()` to refresh cached da
 ### Routing
 
 Routes use dynamic imports for code splitting. Config-driven IDs (e.g., `/list/:id`, `/form/:id`)
-resolve to `data-entry.yaml` configuration from the backend.
+resolve to `app.yaml` configuration from the backend.
 
 ## Lint Configuration
 
@@ -157,7 +157,7 @@ already wrote it in their language (TKT-ZL1QAO). Rules for new code:
   This is accepted rather than holding the whole UI back on the config
   request. The server writes the language and app name into the shell
   (`bootMeta`): a multi-tenant server per tenant, a single-tenant one from
-  `data-entry.yaml`. Those hold until the config loads, so a screen shown
+  `app.yaml`. Those hold until the config loads, so a screen shown
   before it, such as a refused request, uses `app.language`. Before that,
   `schemaStore.app` is a placeholder; see `useShellAppConfig` (BUG-HZS0DGQ).
 - **Write keys literally.** `guards.test.ts` finds unused keys by their text, so

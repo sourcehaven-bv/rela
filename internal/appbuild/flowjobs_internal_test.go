@@ -99,7 +99,7 @@ func TestLoadActions(t *testing.T) {
 	ctx := context.Background()
 	got, err := loadActions(ctx, mapLoader{})
 	require.NoError(t, err)
-	require.Empty(t, got, "an absent data-entry.yaml declares no action")
+	require.Empty(t, got, "an absent app.yaml declares no action")
 
 	got, err = loadActions(ctx, mapLoader{dataentryconfig.ConfigFile: "actions:\n  notify: { script: n.lua }\n"})
 	require.NoError(t, err)

@@ -424,7 +424,7 @@ func TestCheckChannels(t *testing.T) {
 	}
 }
 
-// rela validate refuses data-entry.yaml syntax that rela-server refuses at
+// rela validate refuses app.yaml syntax that rela-server refuses at
 // load, and reports it as the same migration error (TKT-BDKE4K).
 func TestValidateWithFS_DeprecatedDataEntry(t *testing.T) {
 	t.Parallel()
@@ -467,7 +467,7 @@ func TestValidateWithFS_DeprecatedDataEntry(t *testing.T) {
 			}
 			write("schema.yaml", "entities:\n  person:\n    label: Person\n    id_type: manual\n"+
 				"    properties:\n      name: {type: string}\n")
-			write("data-entry.yaml", tc.dataEntry)
+			write("app.yaml", tc.dataEntry)
 
 			result, err := projectsetup.ValidateWithFS(context.Background(), root, fs)
 			if err != nil {
@@ -515,7 +515,7 @@ func TestCheckDataEntry_QuickEntryShortcut(t *testing.T) {
 }
 
 // TestMigrateDataEntry pins the in-memory migration Configure reads
-// data-entry.yaml through (TKT-HTMV6G1).
+// app.yaml through (TKT-HTMV6G1).
 func TestMigrateDataEntry(t *testing.T) {
 	t.Parallel()
 	out, applied, err := projectsetup.MigrateDataEntry([]byte("quick_entry: {form: f}\n"))

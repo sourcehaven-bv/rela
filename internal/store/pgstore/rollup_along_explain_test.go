@@ -124,10 +124,15 @@ func alongPolicyQuery(depth int, srcs ...string) store.RollupQuery {
 var alongPage = []string{"ACT-P1", "ACT-P2", "ACT-P3", "ACT-P4"}
 
 // seedAlongFixture builds the page and pad padding entities around it, in
-// trees of one folder pair, one project, one group and actions.
+// trees of one folder pair, one project, one group and actions. It turns
+// autovacuum off: an index-only scan reads fewer pages after a vacuum, so
+// a run between seeding and measuring would skew the budgets (BUG-W613DJG).
 func seedAlongFixture(t *testing.T, pool *pgxpool.Pool, pad int) {
 	t.Helper()
 	ctx := context.Background()
+	_, err := pool.Exec(ctx, `ALTER TABLE entities SET (autovacuum_enabled = false);
+		ALTER TABLE relations SET (autovacuum_enabled = false)`)
+	require.NoError(t, err)
 	s, err := pgstore.New(pool)
 	require.NoError(t, err)
 	put := func(id, typ, status string) {

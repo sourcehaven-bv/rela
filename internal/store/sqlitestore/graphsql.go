@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
+	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
 // This file renders a store.GraphQuery as one SQLite statement. It mirrors
@@ -283,12 +284,12 @@ func buildPredicatePartsPrefixed(
 	if q.HasInbound != nil {
 		w, ex := buildGatePredicateSQL(b, prefix+"in", *q.HasInbound, seed, store.DirectionIncoming, q.Faces)
 		with = append(with, w...)
-		pre = append(pre, existsCond(ex, q.HasInbound.Negate))
+		pre = append(pre, gateCond("e", ex, q.HasInbound.Negate))
 	}
 	if q.HasOutbound != nil {
 		w, ex := buildGatePredicateSQL(b, prefix+"out", *q.HasOutbound, seed, store.DirectionOutgoing, q.Faces)
 		with = append(with, w...)
-		pre = append(pre, existsCond(ex, q.HasOutbound.Negate))
+		pre = append(pre, gateCond("e", ex, q.HasOutbound.Negate))
 	}
 	for i, rel := range q.Related {
 		dir := store.DirectionOutgoing
@@ -511,13 +512,13 @@ func buildAnySQL(
 			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_in", prefix, i), *br.HasInbound,
 				seed, store.DirectionIncoming, sel)
 			with = append(with, w...)
-			conj = append(conj, existsCond(ex, br.HasInbound.Negate))
+			conj = append(conj, gateCond("e", ex, br.HasInbound.Negate))
 		}
 		if br.HasOutbound != nil {
 			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_out", prefix, i), *br.HasOutbound,
 				seed, store.DirectionOutgoing, sel)
 			with = append(with, w...)
-			conj = append(conj, existsCond(ex, br.HasOutbound.Negate))
+			conj = append(conj, gateCond("e", ex, br.HasOutbound.Negate))
 		}
 		if len(br.FaceIn) > 0 {
 			vals := make([]string, len(br.FaceIn))
@@ -526,12 +527,45 @@ func buildAnySQL(
 			}
 			conj = append(conj, "e.face IN ("+b.jsonList(vals)+")")
 		}
+		conj = append(conj, branchPropConds(b, br.Props)...)
 		if len(conj) == 0 {
 			conj = []string{"1"}
 		}
 		parts = append(parts, "("+strings.Join(conj, " AND ")+")")
 	}
 	return with, "(" + strings.Join(parts, " OR ") + ")"
+}
+
+// branchPropConds renders [store.GraphBranch.Props] on the candidate row as
+// it is today, whatever the read instant (DEC-TDEF3GD). The first condition
+// requires that the row still exists.
+func branchPropConds(b *sqlBuilder, props []store.PropPredicate) []string {
+	if len(props) == 0 {
+		return nil
+	}
+	row := storeutil.LiveRow("e")
+	conds := []string{row + ".properties IS NOT NULL"}
+	for _, p := range props {
+		conds = append(conds, propCondOn(b, row, p))
+	}
+	return conds
+}
+
+// gateCond is [existsCond] for an ACL gate predicate on the candidate row
+// alias. The gate reads today's edges by id, so the row's entity must still
+// hold that id (see [storeutil.SameEntity]).
+func gateCond(alias, body string, negate bool) string {
+	return storeutil.SameEntity(alias) + " AND " + existsCond(body, negate)
+}
+
+// chainedCond is [gateCond] for a chained hop that is a gate on a row at the
+// read instant, and [existsCond] for any other. Inside a gate the row is
+// today's already.
+func chainedCond(b *sqlBuilder, alias, body string, p store.RelationPredicate) string {
+	if p.Gate && !b.live {
+		return gateCond(alias, body, p.Negate)
+	}
+	return existsCond(body, p.Negate)
 }
 
 // existsCond wraps an EXISTS body, negating it for an absence query.
@@ -828,7 +862,7 @@ func endpointMatchSQL(
 		}
 		w, ex := nestedPredicateSQL(b, alias, *chain.pred, chain.dir, sel)
 		with = append(with, w...)
-		sb.WriteString(" AND " + existsCond(ex, chain.pred.Negate))
+		sb.WriteString(" AND " + chainedCond(b, alias, ex, *chain.pred))
 	}
 	return with
 }

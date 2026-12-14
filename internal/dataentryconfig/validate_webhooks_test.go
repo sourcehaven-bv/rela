@@ -376,7 +376,7 @@ func TestValidateWebhooks_ErrorsAreDeterministic(t *testing.T) {
 // at load with "unknown key".
 func TestConfig_WebhooksIsAValidTopLevelKey(t *testing.T) {
 	if !validTopLevelKeys["webhooks"] {
-		t.Fatal("`webhooks` must be a recognized top-level data-entry.yaml key")
+		t.Fatal("`webhooks` must be a recognized top-level app.yaml key")
 	}
 }
 

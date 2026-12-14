@@ -239,17 +239,17 @@ documents:
 	}
 }
 
-// A missing data-entry.yaml is COMPLETE information — the project has no UI
+// A missing app.yaml is COMPLETE information — the project has no UI
 // gates — so it yields a usable consumer, not nil. Returning nil here would
-// suppress A7 for every project that has no data-entry.yaml.
+// suppress A7 for every project that has no app.yaml.
 func TestPermissionConsumerFor_MissingFileIsNotNil(t *testing.T) {
 	t.Parallel()
 	perms, err := permissionConsumerFor(emptyLoader(t), nil)
 	if err != nil {
-		t.Fatalf("missing data-entry.yaml must not error: %v", err)
+		t.Fatalf("missing app.yaml must not error: %v", err)
 	}
 	if perms == nil {
-		t.Fatal("missing data-entry.yaml must yield a consumer, not nil (nil suppresses A7)")
+		t.Fatal("missing app.yaml must yield a consumer, not nil (nil suppresses A7)")
 	}
 	if got := perms.UsedPermissions(); len(got) != 0 {
 		t.Errorf("expected no permissions, got %q", got)
@@ -265,7 +265,7 @@ func TestPermissionConsumerFor_UnreadableConfigYieldsUntypedNil(t *testing.T) {
 	t.Parallel()
 	perms, err := permissionConsumerFor(loaderWith(t, "navigation: [unclosed\n"), nil)
 	if err == nil {
-		t.Fatal("malformed data-entry.yaml must error so the caller can suppress A7")
+		t.Fatal("malformed app.yaml must error so the caller can suppress A7")
 	}
 	if perms != nil {
 		t.Fatalf("expected a nil consumer, got %#v", perms)
@@ -281,7 +281,7 @@ func TestPermissionConsumerFor_UnreadableConfigYieldsUntypedNil(t *testing.T) {
 }
 
 // The adapter must not validate: the audit's subject is acl.yaml, and a
-// project whose data-entry.yaml is invalid should still get its ACL findings.
+// project whose app.yaml is invalid should still get its ACL findings.
 func TestDataEntryPermissions_DoesNotValidateConfig(t *testing.T) {
 	t.Parallel()
 	perms, err := loadDataEntryPermissions(loaderWith(t, `
@@ -298,7 +298,7 @@ navigation:
 	}
 }
 
-// loaderWith returns a config.Loader serving body as data-entry.yaml. It goes
+// loaderWith returns a config.Loader serving body as app.yaml. It goes
 // through storage.MemFS rather than t.TempDir() so the tests exercise the same
 // injected-loader path production uses, without touching disk.
 func loaderWith(t *testing.T, body string) config.Loader {
@@ -326,7 +326,7 @@ func emptyLoader(t *testing.T) config.Loader {
 	return config.NewFSLoader(fs, root)
 }
 
-// A copy's `guard.permission` lives in schema.yaml, not data-entry.yaml, so
+// A copy's `guard.permission` lives in schema.yaml, not app.yaml, so
 // collecting only the data-entry surfaces reported every copy guard as dead
 // config — advising the operator to delete the permission that gates
 // publishing (observed on the shipped worlds prototype, QA F-D).
@@ -369,7 +369,7 @@ func TestDataEntryPermissions_NamedDashboardCards(t *testing.T) {
 	}
 }
 
-// realtimeLoader serves a data-entry.yaml with one gated document and the
+// realtimeLoader serves an app.yaml with one gated document and the
 // given realtime.yaml.
 func realtimeLoader(t *testing.T, realtime string) config.Loader {
 	t.Helper()

@@ -10,7 +10,7 @@ interface MePerson {
 }
 
 /**
- * Pages the login proxy owns, from `account:` in data-entry.yaml. Each is a
+ * Pages the login proxy owns, from `account:` in app.yaml. Each is a
  * host-absolute path or an https URL, opened as a full page load: the proxy,
  * not rela, handles CSRF and confirmation there.
  */

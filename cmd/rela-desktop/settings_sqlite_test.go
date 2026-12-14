@@ -16,7 +16,7 @@ import (
 func TestProjectSettings_OpenProject(t *testing.T) {
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, root, "app.yaml", testDataEntry)
 
 	d := newTestDesktop(t)
 	kc := newFakeKeychain()
@@ -82,7 +82,7 @@ func TestProjectSettings_EditsTheNamedProject(t *testing.T) {
 	first, second := t.TempDir(), t.TempDir()
 	for _, root := range []string{first, second} {
 		writeTestFile(t, root, "schema.yaml", testSchema)
-		writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+		writeTestFile(t, root, "app.yaml", testDataEntry)
 	}
 	d := newTestDesktop(t)
 	d.keychain = newFakeKeychain()

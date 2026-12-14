@@ -38,7 +38,7 @@
 // A logo uploaded on the Settings page is served from an authenticated
 // endpoint, so a mail client could not fetch it: it must be referenced as
 // cid:<LogoCID> and travel with the message as an attached part. A logo that
-// is already public (data-entry.yaml's app.logo) may instead be linked with
+// is already public (app.yaml's app.logo) may instead be linked with
 // LogoURL; the mail client fetches it.
 //
 // Callers must supply raster bytes (PNG/JPEG/WebP) and must NOT pass an SVG
@@ -157,7 +157,7 @@ type Options struct {
 	// LogoURL, when non-empty and LogoCID is empty, is a public address of the
 	// logo: an http(s) URL, or a root-relative path that BaseURL makes
 	// absolute. The mail client fetches it, so it must be reachable without a
-	// session (data-entry.yaml's app.logo is, the Settings-page upload is not).
+	// session (app.yaml's app.logo is, the Settings-page upload is not).
 	// A root-relative path without a BaseURL renders no logo.
 	//
 	// Raster only, for the same reason as LogoCID: a path ending in .svg is
