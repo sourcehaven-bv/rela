@@ -351,11 +351,18 @@ func live(
 // must get the same answers.
 func compareLives(t *testing.T, keeps bool, steps []step) {
 	t.Helper()
+	compareLivesAfter(t, keeps, hide, steps)
+}
+
+// compareLivesAfter is compareLives with the first change after step from.
+func compareLivesAfter(t *testing.T, keeps bool, from step, steps []step) {
+	t.Helper()
 	hidden := live(t, keeps, steps, -1, nil)
-	start := slices.IndexFunc(steps, func(s step) bool { return s.name == hide.name })
-	for _, before := range hidden[:start] {
+	named := func(name string) int { return slices.IndexFunc(steps, func(s step) bool { return s.name == name }) }
+	for _, before := range hidden[:named(hide.name)] {
 		assert.NotContains(t, before, `[null,"`, "the caller could make this change")
 	}
+	start := named(from.name)
 	for what, change := range map[string]func(*life, *testing.T){"deleted": (*life).erase, "renamed": (*life).rename} {
 		for at := start + 1; at < len(steps); at++ {
 			got := live(t, keeps, steps, at, change)
@@ -450,6 +457,27 @@ func TestHiddenLooksDeleted_DuringReview(t *testing.T) {
 			t.Run(name+", "+first, func(t *testing.T) {
 				t.Parallel()
 				compareLives(t, false, slices.Concat(writes(first), []step{submit}, review, after))
+			})
+		}
+	}
+}
+
+// TestHiddenLooksDeleted_AcceptBesideOwn: accepting a change of a lost entity
+// does not show in a create of the same id that the proposer made after the loss.
+// An entity that is gone before the claim cannot be accepted, so the change
+// comes after it.
+func TestHiddenLooksDeleted_AcceptBesideOwn(t *testing.T) {
+	t.Parallel()
+	claim := claims(2)
+	for _, first := range []string{"draft", "relate both", "unrelate to", "delete face", "new face", "relate new"} {
+		for name, end := range map[string][]step{
+			"accepted": {completes(2, proposals.OpAccepted)},
+			"lapsed":   {pass(heldFor), rejects(2)},
+		} {
+			t.Run(first+", "+name, func(t *testing.T) {
+				t.Parallel()
+				compareLivesAfter(t, false, claim, slices.Concat(writes(first), []step{hide},
+					writes("new face", "patch new face"), []step{submit, claim}, end, []step{withdraw}))
 			})
 		}
 	}

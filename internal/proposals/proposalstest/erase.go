@@ -401,8 +401,9 @@ func testEraseByOrigin(t *testing.T, newStore Factory) {
 }
 
 // testEraseAfterDecisions: op 1 adds a content state to an entity, op 2 does so
-// again after the proposer lost sight of it, and op 3 builds on op 2. Once any of
-// them is accepted, all three are about a stored row.
+// again after the proposer lost sight of it, and op 3 builds on op 2. Once op 2 or
+// 3 is accepted, all three are about a stored row. Op 1 says nothing about the
+// others: its acceptance would show the proposer that the entity still existed.
 func testEraseAfterDecisions(t *testing.T, newStore Factory) {
 	t.Helper()
 	ctx := context.Background()
@@ -421,7 +422,8 @@ func testEraseAfterDecisions(t *testing.T, newStore Factory) {
 		{nil, nil, []bool{true, false, false}},
 		{nil, []int{1, 2}, []bool{true, false, false}},
 		{[]int{1, 3}, []int{2}, []bool{true, true, true}},
-		{[]int{1}, []int{2}, []bool{true, true, true}},
+		{[]int{1}, []int{2}, []bool{true, false, false}},
+		{[]int{1}, nil, []bool{true, false, false}},
 		{[]int{2, 3}, []int{1}, []bool{true, true, true}},
 	} {
 		cs := withOps(t, s, i+1, added, again, patch)

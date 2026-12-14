@@ -18,8 +18,8 @@ type End struct {
 	Lookup entity.Ref
 	// Own reports that only the changeset brings the row: a create that was
 	// planned as one of a new entity, or an op that builds on it per
-	// [Op.Origin]. That ends once an accepted op names the id, because then the
-	// entity is stored.
+	// [Op.Origin]. That ends once an accepted op names the id as such an end,
+	// because then the entity is stored.
 	Own bool
 	// Erased reports that the id was erased. Ref and Lookup are then zero.
 	Erased bool
@@ -50,7 +50,8 @@ func Ends(ops []Op) [][]End {
 type history struct {
 	// creates holds the creates by seq.
 	creates map[int]Op
-	// stored holds the ids that an accepted op names.
+	// stored holds the ids of the proposer's own creates that an accepted op
+	// names, see accept.
 	stored map[string]bool
 }
 
@@ -60,13 +61,31 @@ func historyOf(ops []Op) history {
 		if op.Kind == OpCreate {
 			h.creates[op.Seq] = op
 		}
-		if op.State == OpAccepted {
-			for _, id := range opEntityIDs(op) {
-				h.stored[id] = true
-			}
+	}
+	for _, op := range ops {
+		if op.State != OpAccepted {
+			continue
+		}
+		switch r := op.Relation; {
+		case r != nil:
+			h.accept(r.From.ID, r.FromOrigin)
+			h.accept(r.To, r.ToOrigin)
+		case op.Kind == OpCreate:
+			h.accept(op.Target.ID, op.Seq)
+		default:
+			h.accept(op.Target.ID, op.Origin)
 		}
 	}
 	return h
+}
+
+// accept records that an accepted op names id as the entity of create origin.
+// Any other end says nothing here: whether it still names an id depends on an
+// erasure, and the proposer would see that in its own creates.
+func (h history) accept(id string, origin int) {
+	if create, ok := h.creates[origin]; ok && !create.AddsFace {
+		h.stored[id] = true
+	}
 }
 
 // end is the end ref, which builds on create origin.
