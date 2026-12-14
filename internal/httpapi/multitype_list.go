@@ -154,7 +154,7 @@ func (h *entityReadHandler) handleV1ListRows(w http.ResponseWriter, r *http.Requ
 		h.serveOneTypeRows(w, r, state, list.EntityType, listIDParam, id, link)
 		return
 	}
-	if err := multiTypeQueryError(state, list, query); err != nil {
+	if err = multiTypeQueryError(state, list, query); err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}

@@ -982,11 +982,11 @@ func TestSearch_AnswerDoesNotDependOnHiddenRows(t *testing.T) {
 			app.seedRow("TASK-2", "Alpha", "open", "n2 bravo", "PRJ-1")
 			app.seedRow("ISS-1", "Bravo alpha", "open", "n3", "PRJ-1")
 			read := func() map[string]string {
-				app := openQueryRowsApp(t, st)
+				reader := openQueryRowsApp(t, st)
 				bodies := map[string]string{}
 				for text, status := range texts {
 					for _, target := range []string{"_queries/all/rows?q=", "tasks?q=", "_search?q=sort:id+"} {
-						rec := app.search(t, "openreader", target+url.QueryEscape(text))
+						rec := reader.search(t, "openreader", target+url.QueryEscape(text))
 						require.Equal(t, status, rec.Code, "%s%s: %s", target, text, rec.Body)
 						bodies[target+text] = rec.Body.String()
 					}

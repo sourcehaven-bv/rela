@@ -5,6 +5,7 @@ package bleveindex
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -495,7 +496,7 @@ func (idx *Index) SearchAdmitted(
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
-	if err := checkWildcards(words); err != nil {
+	if err = checkWildcards(words); err != nil {
 		return nil, err
 	}
 
@@ -534,11 +535,11 @@ func (idx *Index) SearchAdmitted(
 	if limit > 0 {
 		req.Size = limit
 	} else {
-		docs, err := idx.index.DocCount()
-		if err != nil {
-			return nil, fmt.Errorf("bleveindex: count documents: %w", err)
+		docs, countErr := idx.index.DocCount()
+		if countErr != nil {
+			return nil, fmt.Errorf("bleveindex: count documents: %w", countErr)
 		}
-		req.Size = int(max(docs, 1))
+		req.Size = int(min(max(docs, 1), math.MaxInt32))
 	}
 	// Rank by score, then by id as a tie-break. Ties are common here —
 	// a query like "requirement" matches every entity of that type with

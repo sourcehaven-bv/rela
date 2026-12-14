@@ -38,7 +38,8 @@ func checkWildcards(words []string) error {
 		if !isWildcard(w) || matchesEveryWord(w) {
 			continue
 		}
-		if count++; count > maxWildcardWords {
+		count++
+		if count > maxWildcardWords {
 			return fmt.Errorf("%w: it has more than %d words with * or ?", search.ErrText, maxWildcardWords)
 		}
 		if err := checkWildcardWord(w); err != nil {
