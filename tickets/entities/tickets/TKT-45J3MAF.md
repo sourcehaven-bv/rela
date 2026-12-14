@@ -47,3 +47,4 @@ an older binary keeps an old proposer on a row that it edits directly.
 
 - Turn the store on with one `appbuild.WithProposals` value per project. A server with several tenants needs one per tenant, and a Configure save must reuse it (`pkg/relaserver/configure_fs.go`).
 - Judge the need for a DPIA and the place of changesets in the export again.
+- Do not turn the store on before TKT-7RBD1HO is done: a proposer can still infer that a hidden entity was deleted.

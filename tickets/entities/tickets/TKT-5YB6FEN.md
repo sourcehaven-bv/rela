@@ -16,5 +16,3 @@ the defence against AI writers and what it does not cover.
 
 Name the risks that remain: a script with `http` can call rela's public address,
 and a token without a listed `principal_type` writes live.
-
-Also document that a proposer who may no longer read an entity can conclude that it was deleted from a refused withdrawal, or from a changeset that disappears after 7 days instead of 30.
