@@ -2085,7 +2085,9 @@ with a block that does not list `_content` can no longer change the body of
 a row it may update; add `- field: _content` to keep that. A CalDAV update
 now also checks `fields:` grants for the properties it writes, as MCP does.
 A refused CalDAV update is answered like any other refused CalDAV write: the
-client gets the to-do back unchanged.
+client gets the to-do back unchanged. A value counts as changed when it
+differs from the to-do the caller is served, so a correct guess of a property
+that `visible:` hides is refused like a wrong one.
 
 **Upgrading.** A scheduled task now fails to write a property its principal
 may not write. Grant the task's principal (`system:scheduler`, or its
