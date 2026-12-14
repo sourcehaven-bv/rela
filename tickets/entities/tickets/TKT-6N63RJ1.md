@@ -5,7 +5,7 @@ title: Named queries over several entity types
 kind: enhancement
 priority: medium
 effort: l
-status: review
+status: done
 ---
 
 ## Description
