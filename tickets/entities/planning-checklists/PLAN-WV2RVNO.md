@@ -161,6 +161,6 @@ exists (bwrap in CI, sandbox-exec on macOS).
 - [x] Run `/design-review` before starting implementation
 - [x] All critical/significant findings addressed in plan
 
-**Design Review Findings:** RR-Y4Y9SH4, RR-8NI6EEC (significant, addressed);
-RR-75ZHZIG, RR-4X3GQZT, RR-6KXEUY4, RR-GR8XQKB, RR-TIF2ATB (addressed);
-RR-NJ3YQC0 (deferred, pre-existing).
+**Design Review Findings:** RR-Y4Y9SH4, RR-75ZHZIG (significant, addressed);
+RR-8NI6EEC, RR-4X3GQZT, RR-6KXEUY4, RR-GR8XQKB, RR-NJ3YQC0 (addressed);
+RR-TIF2ATB (deferred, pre-existing).
