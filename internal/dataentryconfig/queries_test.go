@@ -91,6 +91,9 @@ func TestSettleQuery(t *testing.T) {
 	many := make([]string, maxQueryTypes+1)
 	for i := range many {
 		many[i] = string(rune('a' + i))
+		if _, ok := meta.Entities[many[i]]; !ok {
+			meta.Entities[many[i]] = metamodel.EntityDef{}
+		}
 	}
 	load := func(q Query) (Query, []string) {
 		cfg := &Config{Queries: map[string]Query{"q": q}}
@@ -105,6 +108,10 @@ func TestSettleQuery(t *testing.T) {
 	}
 	if q, errs = load(Query{EntityTypes: []string{"a"}}); len(errs) > 0 || q.EntityType != "a" || q.EntityTypes != nil {
 		t.Errorf("one type = %+v, %q", q, errs)
+	}
+
+	if q, errs = load(Query{EntityTypes: many[:maxQueryTypes]}); len(errs) > 0 || len(q.EntityTypes) != 20 {
+		t.Errorf("twenty types = %+v, %q", q, errs)
 	}
 
 	types := []string{"a", "b"}

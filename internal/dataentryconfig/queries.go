@@ -180,6 +180,8 @@ func anchorDirection(types []string, relation string, meta *metamodel.Metamodel)
 	return dir
 }
 
+// validateQuery returns the problems of query q. One type needs to declare a
+// property the query names; several must declare it alike.
 func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	prefix := fmt.Sprintf("queries[%s]", name)
 	if !queryNamePattern.MatchString(name) {
@@ -197,7 +199,6 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 		defs = append(defs, namedDef{name: t, def: def})
 	}
 	var errs []string
-	// One type needs to declare a property; several must declare it alike.
 	propErrs := func(at, p string) []string {
 		if q.IsMultiType() {
 			return sharedPropertyProblem(at, p, defs)
@@ -298,7 +299,9 @@ func validateQueryFilters(prefix string, filters []FilterConfig) []string {
 }
 
 // validateQueryAnchor checks that the anchor's relation touches entityType on
-// the side its direction names, so a narrowed read is not always empty.
+// the side its direction names, so a narrowed read is not always empty. An
+// anchor without a direction is one for which [settleQuery] found no side, or
+// types on different sides.
 func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.Metamodel) []string {
 	def, ok := meta.GetRelationDef(a.Relation)
 	if !ok {
@@ -311,7 +314,7 @@ func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.M
 		return errs
 	}
 	dir := a.Direction
-	if dir == "" { // [settleQuery] found no side, or types on different sides
+	if dir == "" {
 		if _, res := InferDirection(entityType, a.Relation, meta); res == DirectionResolved {
 			return []string{fmt.Sprintf("%s: the entity_types are not all on one side of relation %q; set direction",
 				at, a.Relation)}

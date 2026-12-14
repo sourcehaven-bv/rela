@@ -484,6 +484,11 @@ export interface ListMeta {
   /** The rows are in the reader's own manual order (TKT-AVNEX5T). */
   manual_order?: boolean
   /**
+   * Properties of a named query's own sort that are hidden from the reader.
+   * The rows are then in order of their id.
+   */
+  sort_ignored?: string[]
+  /**
    * Set on a grouped read (`group_by`, TKT-DHT6IZS): each group's total and
    * the ids of its first rows, in group order. `total` is then the sum of
    * the group totals.

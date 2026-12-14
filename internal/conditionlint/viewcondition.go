@@ -56,11 +56,14 @@ const (
 	// entity type.
 	ViewConditionListGroup ViewConditionKind = "list_groups"
 
-	// ViewConditionQuery is the `where:` of a query, keyed by the query
-	// name, compiled against the query's entity type.
+	// ViewConditionQuery is the `where:` of a query, keyed by
+	// [dataentryconfig.Query.ConditionID]: one program per entity type of the
+	// query.
 	ViewConditionQuery ViewConditionKind = "queries"
 	// ViewConditionQueryMark is one of a query's `marks:`, keyed by
-	// dataentryconfig.QueryMarkConditionID.
+	// [dataentryconfig.Query.ConditionID] of its
+	// [dataentryconfig.QueryMarkConditionID]: one program per entity type of
+	// the query.
 	ViewConditionQueryMark ViewConditionKind = "query_marks"
 )
 
@@ -74,19 +77,21 @@ type ViewConditionKey struct {
 func (k ViewConditionKey) String() string { return fmt.Sprintf("%s[%q]", k.Kind, k.ID) }
 
 // CompileViewConditions compiles the `condition:` of every list, kanban and
-// view traverse step, the `when:` of every detail-page action, and every rule
-// of a navigation entry's `status:` and the `done_when:` of every page tab.
+// view traverse step, the `where:` and marks of every query, the `when:` of
+// every detail-page action, and every rule of a navigation entry's `status:`
+// and the `done_when:` of every page tab.
 //
 // Like [CompileNextActions] and unlike [Lint], this is AUTHORITATIVE: the
 // programs returned here are the ones evaluated on the read path, so an
 // expression that compiles will run and one that does not is a real error.
-// Compiling at config load is what makes a bad condition fail at startup
-// instead of silently emptying a view — the failure mode BUG-WHEREWIDE and
-// BUG-F1LTV0 both record, in opposite directions.
+// Compiling at config load is what lets the operator read about a bad
+// condition at startup. The load goes on without it, and a read of that view
+// then fails, rather than showing too few or too many rows (BUG-WHEREWIDE,
+// BUG-F1LTV0).
 //
-// A list or kanban declares exactly one `entity_type`, so the condition is
-// compiled against that type and must succeed. A traverse step can collect
-// several types and compiles once per type (see compileTraverseConditions).
+// A condition compiles once per entity type of its rows, and must succeed for
+// each. A kanban has one type; a list, a query and a traverse step can have
+// several (see compileTraverseConditions).
 //
 // The Env is the request-scoped profile (CompileWithCurrentUser), matching
 // next actions: a view is rendered for one signed-in principal, so a
