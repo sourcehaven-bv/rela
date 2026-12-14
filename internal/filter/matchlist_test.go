@@ -159,11 +159,17 @@ func TestMatchList_DateVariable(t *testing.T) {
 // TestCheckClause_List pins that a value no element can equal is refused when
 // the schema loads, and that a date variable is not.
 func TestCheckClause_List(t *testing.T) {
-	m := &metamodel.Metamodel{}
+	m := &metamodel.Metamodel{Types: map[string]metamodel.CustomType{"level": {Values: []string{"low", "high"}}}}
 	for _, tc := range []struct {
 		typ, expr string
 		ok        bool
 	}{
+		{"level", "v~low", true},
+		{"level", "v=~^l", true},
+		{"level", "v>low", false},
+		{metamodel.PropertyTypeString, "v~red", true},
+		{metamodel.PropertyTypeString, "v<red", false},
+		{metamodel.PropertyTypeInteger, "v~5", false},
 		{metamodel.PropertyTypeInteger, "v=5", true},
 		{metamodel.PropertyTypeInteger, "v=abc", false},
 		{metamodel.PropertyTypeInteger, "v!=", true},

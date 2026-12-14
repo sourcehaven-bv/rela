@@ -188,15 +188,25 @@ func listElemType(propDef *metamodel.PropertyDef) string {
 // an operator the element type does not support, or a value that does not
 // parse as that type, which includes a date variable the caller did not bind.
 func checkListClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
-	typ := listElemType(propDef)
-	if parsedByType(typ) {
-		if err := validateOperatorForType(f.Operator, propDef, m); err != nil {
-			return err
-		}
+	if err := checkListOperator(f.Operator, propDef, m); err != nil {
+		return err
+	}
+	if parsedByType(listElemType(propDef)) {
 		return checkFilterValue(f.Value, propDef)
 	}
-	if isOrdered(f.Operator) {
-		return fmt.Errorf("operator %q not supported for a list of %s", f.Operator, typ)
+	return nil
+}
+
+// checkListOperator returns an error for an operator that the elements of a
+// list do not support. Elements compared as strings, enum values included,
+// support every operator except the ordered ones.
+func checkListOperator(op Operator, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
+	typ := listElemType(propDef)
+	if parsedByType(typ) {
+		return validateOperatorForType(op, propDef, m)
+	}
+	if isOrdered(op) {
+		return fmt.Errorf("operator %q not supported for a list of %s", op, typ)
 	}
 	return nil
 }
@@ -266,7 +276,11 @@ func CheckClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamod
 	if propDef.Type == metamodel.PropertyTypeRows {
 		return fmt.Errorf("%w: %q is a rows property", ErrRowsNotFilterable, f.Property)
 	}
-	if err := validateOperatorForType(f.Operator, propDef, m); err != nil {
+	checkOperator := validateOperatorForType
+	if propDef.List {
+		checkOperator = checkListOperator
+	}
+	if err := checkOperator(f.Operator, propDef, m); err != nil {
 		return err
 	}
 	if f.Value == "" && (f.Operator == OpEqual || f.Operator == OpNotEqual) {

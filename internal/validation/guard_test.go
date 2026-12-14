@@ -76,3 +76,37 @@ func TestCheckRules_GuardRuleThatNeverRuns(t *testing.T) {
 		t.Fatalf("problems = %v, want one naming the copy and the type", problems)
 	}
 }
+
+// TestCheckGuard_TypedList pins that a guard may use a filter on a list of
+// numbers: the schema loads, and a malformed list refuses the copy.
+func TestCheckGuard_TypedList(t *testing.T) {
+	rule := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		When: []string{"counts=5"}, Then: []string{"title=approved"}}
+	meta := ruleCheckMeta(rule)
+	meta.Entities["ticket"].Properties["counts"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeInteger, List: true}
+	meta.Copies = map[string]metamodel.CopyDef{"publish": {From: "ticket@draft",
+		Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
+	if problems := CheckRules(meta); len(problems) != 0 {
+		t.Fatalf("unexpected problems: %v", problems)
+	}
+	svc := New(meta, lua.ReadDeps{World: store.TrivialScope()})
+	for _, tc := range []struct {
+		name           string
+		counts         []any
+		wantUnchecked  bool
+		wantViolations int
+	}{
+		{"rule applies", []any{5}, false, 1},
+		{"rule does not apply", []any{6}, false, 0},
+		{"malformed element", []any{"x"}, true, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			res := svc.CheckGuard(t.Context(), rule, &entity.Entity{ID: "T-1", Type: "ticket",
+				Properties: map[string]any{"counts": tc.counts}})
+			if res.HasErrors() != tc.wantUnchecked || len(res.Violations) != tc.wantViolations {
+				t.Fatalf("errors %+v, violations %+v; want unchecked %v, %d violations",
+					res.LoadErrors, res.Violations, tc.wantUnchecked, tc.wantViolations)
+			}
+		})
+	}
+}

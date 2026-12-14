@@ -143,9 +143,8 @@ func presentGuard(acc string, prop metamodel.PropertyDef) string {
 	return fmt.Sprintf("%s ~= nil and %s ~= '' and ", acc, acc)
 }
 
-// fromFilterList maps a list property's = / != to contains(...). filter
-// only supports = / != on lists (match.go matchList); any ordered/regex
-// op on a list is a transpile error.
+// fromFilterList maps a list property's = / != to contains(...). Only those
+// two are transpiled; any other operator on a list is a transpile error.
 func fromFilterList(acc string, f *filter.Filter) (string, error) {
 	if f.IsGlob {
 		return "", fmt.Errorf("predicatefns: contains compares exactly, not by the wildcard in %q: %w",

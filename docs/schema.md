@@ -3691,7 +3691,9 @@ are:
   of that type (`count>many` on an integer is refused);
 - `when_condition:` and `then_condition:` compile on every type the rule
   applies to, and their `related(...)` calls resolve;
-- a `relations:` block's `where:` clauses parse.
+- every `where:` clause of a `relations:` block parses, does not read a
+  roll-up, uses an operator the property's type supports, and has a value that
+  fits a number, date or boolean property.
 
 A rule without `entity_type:` applies to every type. On such a rule, a `when:`
 clause that names a property a type lacks leaves that type out: the rule does
@@ -3926,7 +3928,8 @@ edge whose far entity cannot be checked counts against `max` and does not count
 toward `min`. Examples are a missing entity and a property in `where` whose
 value is not of the declared type. An edge that another `where` clause excludes
 does not count at all. The schema fails to load when a `where` clause reads a
-roll-up, or compares a number, date or boolean with a value of another type.
+roll-up, uses an operator the property's type does not support, or compares a
+number, date or boolean with a value of another type.
 
 ### Direction and target type
 
