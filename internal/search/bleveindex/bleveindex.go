@@ -488,9 +488,12 @@ func (idx *Index) SearchAdmitted(
 	if !w.IsSet() {
 		return nil, fmt.Errorf("%w: search with an unset world", store.ErrInvalidQuery)
 	}
-	words := strings.Fields(text)
-	if len(words) == 0 {
-		return nil, nil
+	words, err := search.Terms(text)
+	if err != nil || len(words) == 0 {
+		return nil, err
+	}
+	if err := idx.checkWildcards(words); err != nil {
+		return nil, err
 	}
 
 	queries := make([]query.Query, 0, len(words)+2)
@@ -519,7 +522,7 @@ func (idx *Index) SearchAdmitted(
 	queries = append(queries, idPrefix)
 
 	for _, word := range words {
-		queries = append(queries, buildBoostedWordQuery(strings.ToLower(word)))
+		queries = append(queries, buildBoostedWordQuery(word))
 	}
 
 	finalQuery := bleve.NewDisjunctionQuery(queries...)
@@ -777,13 +780,17 @@ func (idx *Index) Close() error {
 	return idx.index.Close()
 }
 
+// buildBoostedWordQuery matches word in each of [boostedFields]. A word of '*'
+// only matches every document, as every document holds a word.
 func buildBoostedWordQuery(word string) query.Query {
-	isWildcard := strings.ContainsAny(word, "*?")
+	if isWildcard(word) && matchesEveryWord(word) {
+		return bleve.NewMatchAllQuery()
+	}
 	queries := make([]query.Query, 0, len(boostedFields))
 
 	for _, f := range boostedFields {
 		var q query.Query
-		if isWildcard {
+		if isWildcard(word) {
 			wq := bleve.NewWildcardQuery(word)
 			wq.SetField(f.field)
 			wq.SetBoost(f.boost)

@@ -420,7 +420,7 @@ components:
 
 # -- Vendors --------------------------------------------------------------
 vendors:
-  bleve:       { in: github.com/blevesearch/bleve/** }
+  bleve:       { in: [github.com/blevesearch/bleve/**, github.com/blevesearch/bleve_index_api] }
   kong:        { in: github.com/alecthomas/kong }
   # Background job queue (TKT-YOED3R). Granted ONLY to internal/jobs, which
   # is the seam that contains it: River serves the postgres tier

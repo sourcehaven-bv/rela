@@ -3,6 +3,7 @@ package storetest
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -219,6 +220,26 @@ func RunVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 			}
 		}
 		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
+	})
+
+	t.Run("RefusesTheSameTextsOnEachBackend", func(t *testing.T) {
+		s, plain, vs := vsf(t)
+		seedVisibleSearchWorld(t, s)
+		scope := map[string]search.TypeScope{"ticket": allow}
+		words := make([]string, search.MaxTerms+1)
+		for i := range words {
+			words[i] = fmt.Sprintf("word%d", i)
+		}
+		for _, text := range []string{strings.Join(words, " "), "alpha\x00", "alpha \xff"} {
+			q := search.Query{Text: text, World: store.TrivialScope()}
+			for _, hits := range []iter.Seq2[search.Hit, error]{vs.SearchVisible(ctx(), q, scope), plain.Search(ctx(), q)} {
+				var streamErr error
+				for _, err := range hits {
+					streamErr = errors.Join(streamErr, err)
+				}
+				require.ErrorIs(t, streamErr, search.ErrText)
+			}
+		}
 	})
 
 	t.Run("MalformedBranchPropsAreInvalid", func(t *testing.T) {
