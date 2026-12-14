@@ -36,10 +36,15 @@ read-only at its own path. macOS needs nothing new: reads are not confined there
 and writes outside the work dir are denied.
 - `{project}` is replaced by the project root, also inside an argument
 (`--lua-filter={project}/x.lua`).
-- Load time and run time: each entry is relative and clean, has no `..` and no
-segment starting with `.`, is not the project root, and does not overlap a data
-location (entities, relations, attachments, records, the database). The
-symlink-resolved path must stay inside the project.
+- Load time (`CheckTransformReadPath`): each entry is an allowlist match, not a
+list of data locations to avoid. It is relative and slash-separated, has no
+`..`, no empty segment and no segment starting with `.`, and lies under
+`templates/` with at least one more segment (`templates/` itself and the
+project root are refused).
+- Run time (`resolveReadPath`): the entry must exist on disk and no part of the
+path may be a symlink; a path whose resolved form differs is refused, even when
+the target stays inside the project. It also refuses a path in or holding a
+nested project, and a dot-named entry in the tree.
 - A file served only from the database (packaged sqlite projects) has no path
 and is out of scope.
 
@@ -57,5 +62,5 @@ bind is not a threat; the checks guard against mistakes.
 - A transform reads a listed project file.
 - A read of a project file outside the list fails (Linux).
 - A write to a listed file fails (Linux and macOS).
-- Load rejects `..`, absolute paths, dot segments, data dirs and the root.
+- Load rejects `..`, absolute paths, dot segments and any path not under `templates/`.
 - `docs/transforms.md` documents the field.
