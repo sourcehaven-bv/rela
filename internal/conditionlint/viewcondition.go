@@ -151,15 +151,20 @@ func CompileViewConditions(
 	}
 	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
 		q := cfg.Queries[id]
-		if _, ok := meta.GetEntityDef(q.EntityType); !ok {
-			continue
-		}
-		key := ViewConditionKey{ViewConditionQuery, id}
-		compileOne(ev, meta, key, key.String()+".where", q.EntityType, q.Where, programs, &problems)
-		for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
-			key := ViewConditionKey{ViewConditionQueryMark, dataentryconfig.QueryMarkConditionID(id, m)}
-			name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
-			compileOne(ev, meta, key, name, q.EntityType, q.Marks[m], programs, &problems)
+		for _, t := range q.RowTypes() {
+			if _, ok := meta.GetEntityDef(t); !ok {
+				continue
+			}
+			key := ViewConditionKey{ViewConditionQuery, q.ConditionID(id, t)}
+			compileOne(ev, meta, key, key.String()+".where", t, q.Where, programs, &problems)
+			for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
+				markID := q.ConditionID(dataentryconfig.QueryMarkConditionID(id, m), t)
+				name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
+				if q.IsMultiType() {
+					name += " for " + t
+				}
+				compileOne(ev, meta, ViewConditionKey{ViewConditionQueryMark, markID}, name, t, q.Marks[m], programs, &problems)
+			}
 		}
 	}
 	compileActionConditions(ev, meta, cfg, programs, &problems)
@@ -408,9 +413,10 @@ func entityTypeFor(cfg *dataentryconfig.Config, key ViewConditionKey) string {
 		return et
 	case ViewConditionKanban:
 		return cfg.Kanbans[key.ID].EntityType
-	case ViewConditionQuery:
-		return cfg.Queries[key.ID].EntityType
-	case ViewConditionQueryMark:
+	case ViewConditionQuery, ViewConditionQueryMark:
+		if _, et, ok := dataentryconfig.SplitListConditionID(key.ID); ok {
+			return et
+		}
 		name, _, _ := strings.Cut(key.ID, "/")
 		return cfg.Queries[name].EntityType
 	case ViewConditionListGroup:
