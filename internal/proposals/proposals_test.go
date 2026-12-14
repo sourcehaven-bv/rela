@@ -74,7 +74,8 @@ func TestDeriveStatus(t *testing.T) {
 		{"mixed", ops(proposals.OpAccepted, proposals.OpStale), proposals.StatusPartial, true},
 		{"pending", ops(proposals.OpAccepted, proposals.OpPending), "", false},
 		{"applying", ops(proposals.OpApplying), "", false},
-		{"no ops", nil, proposals.StatusRejected, true},
+		{"all stale", ops(proposals.OpStale, proposals.OpStale), proposals.StatusStale, true},
+		{"no ops", nil, proposals.StatusStale, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {

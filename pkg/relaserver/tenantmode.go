@@ -499,7 +499,7 @@ func (r *tenantResident) Revoke() { r.retire.Do(func() { httpapi.Retire(r.app) }
 
 // Close tears the tenant down in dependency order: end the app's streams
 // and watchers, stop the workers that read the services, close the
-// services (which closes the tenant's audit sink last) and release the
+// services (which writes the tenant's queued audit records) and release the
 // tenant's schema lock, then close the co-editing connections.
 func (r *tenantResident) Close() error {
 	r.Revoke()

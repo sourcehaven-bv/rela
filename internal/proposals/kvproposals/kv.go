@@ -195,11 +195,11 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 			if have.ID == cs.ID {
 				return proposals.ErrConflict
 			}
-			if !have.Status.Live() || have.Proposer.Identity != cs.Proposer.Identity {
+			if !have.Status.Undecided() || have.Proposer.Identity != cs.Proposer.Identity {
 				continue
 			}
 			perIdentity++
-			if have.Source == cs.Source {
+			if have.Status.Live() && have.Source == cs.Source {
 				perSource++
 			}
 		}

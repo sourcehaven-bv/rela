@@ -27,7 +27,7 @@ func (s *Store) GraphGroupHeaders(
 	sqlText, args, ok := buildGraphGroupSQL(q, spec)
 	if !ok || orderIsInexact(ctx, s.q(), probe) {
 		var rows []store.EntityHeader
-		for h, err := range headersOf(graphquerynaive.Run(ctx, s, probe)) {
+		for h, err := range headersOf(graphquerynaive.Run(ctx, naiveReader{s}, probe)) {
 			if err != nil {
 				return store.GroupPage{}, err
 			}

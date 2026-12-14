@@ -36,9 +36,12 @@ import (
 // it matches, and the inherit-through containment edges both closures climb.
 // Reading containment at the instant instead would let an edge removed since
 // grant access to the past; reading it live fails closed for an entity that
-// has since moved out of reach, been renamed or been deleted. What stays at
-// the instant is the candidate row itself (its properties in a `when:`) and
-// every Related traversal, which is data, not the gate.
+// has since moved out of reach, been renamed or been deleted. An Any branch's
+// Props read the candidate row as it is today too ([storeutil.LiveRow]): a
+// row made private since must not be readable as it was (TKT-FUW942A). What
+// stays at the instant is the candidate row in every other predicate (its
+// properties in a `when:`) and every Related traversal, which is data, not
+// the gate.
 //
 // Writes are refused: Exec and Begin return store.ErrReadOnlyInstant, and so
 // does a data-modifying statement sent through Query or QueryRow.
@@ -133,7 +136,7 @@ func (d *instantDB) rewrite(ctx context.Context, sql string) (string, error) {
 		return "", err
 	}
 	quoted := pgx.Identifier{schema}.Sanitize()
-	return storeutil.PrefixCTEs(storeutil.ResolveLive(sql, quoted), snapshotCTEs(quoted, at)), nil
+	return storeutil.PrefixCTEs(storeutil.ResolveLive(sql, quoted, instantLiteral(at)), snapshotCTEs(quoted, at)), nil
 }
 
 // currentSchema returns the store's schema, resolving it on first use.

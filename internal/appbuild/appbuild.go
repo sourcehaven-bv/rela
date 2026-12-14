@@ -3760,8 +3760,9 @@ func closeJobQueue(q jobs.Queue) {
 }
 
 // Close releases resources held by Services: the per-assembly background
-// services first, then the store (so any in-flight observer callbacks
-// complete), then the search backend.
+// services first, then the audit sink (which still needs the database), then
+// the store (so any in-flight observer callbacks complete), then the search
+// backend, which also closes the database.
 //
 // The job queue is now drained BEFORE the store closes, where it used to be
 // closed after. That ordering is the safer one on its own merits — a job
@@ -3785,6 +3786,16 @@ func (s *Services) Close() error {
 			_ = s.schedulerState.Close()
 		}
 
+		// After every writer of audit records, and before searchCloser,
+		// which closes the database that the sink writes its queue to.
+		// The sink is shared along a reassembly chain, like realtimeLocal,
+		// so it closes here and not in CloseAssembly.
+		if s.sqlAudit != nil {
+			if err := s.sqlAudit.Close(); err != nil {
+				slog.Warn("appbuild: closing the audit sink failed", "error", err)
+			}
+		}
+
 		if s.store != nil {
 			if lc, ok := s.store.(store.Lifecycle); ok {
 				// coverage-ignore-start: defensive: fsstore/memstore Close does not return an error under normal test
@@ -3806,14 +3817,6 @@ func (s *Services) Close() error {
 		}
 		if s.realtimeLocal != nil {
 			s.realtimeLocal.Stop()
-		}
-		// Last: every writer of audit records has stopped above. The SQL
-		// sink is shared along a reassembly chain, like realtimeLocal, so it
-		// closes here and not in CloseAssembly.
-		if s.sqlAudit != nil {
-			if err := s.sqlAudit.Close(); err != nil {
-				slog.Warn("appbuild: closing the audit sink failed", "error", err)
-			}
 		}
 		if s.onClose != nil {
 			s.onClose()

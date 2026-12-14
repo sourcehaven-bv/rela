@@ -2020,6 +2020,9 @@ Relations define how entity types can be connected:
 bound from the to-side entity. When the relation declares an inverse id, the
 finding uses it and names the relation that declares the bound, for example
 `must have at least 1 'part-of' (inverse of 'contains') relation(s), has 0`.
+Without an inverse id, or when the inverse id is the relation's own name, the
+finding says `incoming`:
+`must have at least 1 'contains' incoming relation(s), has 0`.
 With `-o json`, `RelationType` is always the declaring relation and `Inverse`
 holds the inverse id; over MCP the same fields are `relation` and `inverse`.
 

@@ -40,21 +40,26 @@ func (v CardinalityViolation) IsMin() bool {
 	return strings.HasPrefix(v.Constraint, "min_")
 }
 
-// Message renders the violation as a sentence, WITHOUT the entity id.
+// IsIncoming reports whether the violated bound counts the edges that end at
+// the subject rather than those that start from it.
+func (v CardinalityViolation) IsIncoming() bool {
+	return strings.HasSuffix(v.Constraint, "_incoming")
+}
+
+// Message renders the violation as a sentence, WITHOUT the entity id, whose
+// placement differs per surface: the CLI prefixes it ("REQ-002 must have at
+// least ..."), while MCP carries it in its own JSON field. An incoming bound
+// names the inverse id, or says "incoming" when Inverse is empty.
 //
-// The id is omitted because its placement differs per surface: the CLI
-// prefixes it ("REQ-002 must have at least ..."), while the MCP payload
-// carries it in its own JSON field beside this text. Callers that want the
-// CLI form print the id and this, in that order.
-//
-// It lives on the type so the three surfaces that render cardinality —
-// `rela analyze cardinality`, `rela validate --check cardinality`, and the
-// MCP analyze_cardinality tool — cannot drift apart in wording the way the
-// checks themselves had (TKT-CICJSN).
+// It lives on the type so that every surface that renders cardinality words
+// it the same way (TKT-CICJSN).
 func (v CardinalityViolation) Message() string {
 	name := fmt.Sprintf("'%s'", v.RelationType)
-	if v.Inverse != "" {
+	switch {
+	case v.Inverse != "":
 		name = fmt.Sprintf("'%s' (inverse of '%s')", v.Inverse, v.RelationType)
+	case v.IsIncoming():
+		name += " incoming"
 	}
 	if v.IsMin() {
 		return fmt.Sprintf("must have at least %d %s relation(s), has %d", v.Required, name, v.Actual)
