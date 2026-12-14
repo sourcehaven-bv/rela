@@ -55,7 +55,7 @@ func createTask(t *testing.T, srv *server, props map[string]any) string {
 	return e.ID
 }
 
-var sharedACL = strings.Replace(cfgACL, "    write: [task]", "    create: [task]\n    write: [task]", 1)
+var sharedACL = strings.Replace(cfgACL, "    permissions:", "    create: [task]\n    permissions:", 1)
 
 func writeProject(t *testing.T, files map[string]string) string {
 	t.Helper()
