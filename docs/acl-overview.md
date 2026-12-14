@@ -318,11 +318,17 @@ face: `type: page@draft`.
   role's `update:` has none. Removing one needs the `delete:` condition.
   Here another role of the user may be the one that reads the source row, as
   an owner role does. A permission from [`relation_grants:`](#granting-relation-writes-without-entity-create)
-  needs only a source row that the role reads. A new entity has no stored
-  values yet, so a link created together with it needs no condition.
-- **Permissions and flow steps follow `read:`.** `permissions:` of a role, and
-  the steps of a flow that name it, count only for an entity that the role
-  reads. `has_role(...)` does not: it is true for every role the user holds.
+  needs only a source row that one of the user's roles reads. A new entity has
+  no stored values yet, so a link created together with it needs no condition.
+- **Permissions on an entity and flow steps follow `read:`.** Where a
+  permission is checked for one entity, such as a comment permission or the
+  guard on a transition, a role's `permissions:` count only if the role reads
+  that entity. The same holds for the steps of a flow that name the role.
+- **Global permissions do not follow `read:`.** A permission that is checked
+  for the user as a whole, such as `history:read` or `requires_permission:` on
+  a role relation, counts for every row the user reads through any role.
+- **`has_role(...)` does not follow `read:`.** It is true for every role the
+  user holds.
 - **Undo follows the delete.** Restoring a deleted entity needs the `delete:`
   grant on the values it had.
 - **`create:` takes no condition.** There is no stored row yet.
@@ -365,11 +371,15 @@ data migration. `rela acl audit` counts the rows that have no value.
 Decide who may change the property itself. Whoever can write `privacy`
 decides who reads the record. Give a role a `fields:` block that leaves the
 property out when it may edit the record but not its privacy. The audit lists
-every role that can write such a property.
+every role that can write such a property, also one that may do so only under a
+`when:`.
 
-`related(...)` in another condition, and the tasks of a flow run, do not
-cross into a type that the user reads under a condition. rela refuses such a
-`related(...)` condition for that user, and leaves those tasks out.
+A `related(...)` filter follows the condition too: it counts a record only
+when the user may read it. The same goes for the tasks of a flow run. A record
+that stops meeting the condition counts as not there, so `not related(...)`
+then passes. Some policies, such as one with `inherit_roles_through`, cannot be
+combined with such a filter: the request then fails with HTTP 422. See
+[Where `related(...)` works](schema.md#where-related-works) for the cases.
 
 ## How field blocks combine across roles
 

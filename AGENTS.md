@@ -528,9 +528,10 @@ The rules for touching storage, comments, versioning and data migration are in
   `Test*Concurren*`, `Test*Race*` and `Test*Parallel*`, plus subtests with
   those names in the shared conformance suites. A push to `develop` or `main`
   runs the whole suite under `-race` and files an issue when it fails. The
-  Postgres Backend job always runs under `-race`. Name a test that races
-  goroutines on purpose to match, so it gates the merge; a matching subtest
-  under another parent only counts if the script lists its path. Don't add
+  Postgres Backend job runs under `-race`, except most of `internal/httpapi`.
+  Name a test that races goroutines on purpose to match, so it gates the
+  merge; a matching subtest under another parent only counts if the script
+  lists its path. Don't add
   `//go:build !race` tags.
 
 ## Coverage

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -363,4 +364,141 @@ client_baselines:
 	require.False(t, r.HoldsPermissionForEntity(ctx, "D-draft", "tag-docs"),
 		"a ceiling that denies the read must not make the role look unconditional")
 	require.True(t, RolesOnRow(ctx, r, "doc", "D-draft").Withholds("member", VerbRead, ""))
+}
+
+// TestGateTraversal_ReachesWhatAListShows pins that a traversal into a type
+// reaches exactly the entities a list of the type shows the same user, in the
+// same world, for every kind of read grant (TKT-ZG35Z05).
+func TestGateTraversal_ReachesWhatAListShows(t *testing.T) {
+	const src = `
+roles:
+  team:
+    read:
+      - {type: doc, when: "entity.privacy == 'team'"}
+  published: {read: ["doc@published"]}
+  drafts: {read: ["doc@draft"]}
+  final:
+    read:
+      - {type: "doc@draft", when: "entity.status == 'final'"}
+  mixed:
+    read:
+      - doc@published
+      - {type: "doc@draft", when: "entity.privacy == 'team'"}
+  full: {read: [doc]}
+assignments: {tim: team, pat: published, dot: drafts, fay: final, ann: full, mix: mixed}
+role_relations:
+  owns: {confers: full}
+  reviews: {confers: drafts}
+client_baselines:
+  app: {applies_to: [app], deny_update: [doc]}
+`
+	ctx := context.Background()
+	st := memstore.New()
+	add := func(id, typ string, face entity.Face, props map[string]any) {
+		require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: id, Type: typ, Face: face, Properties: props}))
+	}
+	docs := map[string][2]map[string]any{
+		"D-1": {{"privacy": "team", "status": "final"}, {"privacy": "private"}},
+		"D-2": {{"privacy": "private", "status": "draft"}, {"privacy": "team"}},
+		"D-3": {{"privacy": "private", "status": "final"}, nil},
+		"D-4": {nil, {"privacy": "private"}},
+	}
+	for id, faces := range docs {
+		for i, face := range []entity.Face{"draft", "published"} {
+			if faces[i] != nil {
+				add(id, "doc", face, faces[i])
+			}
+		}
+		add("T-"+id, "task", "", nil)
+		_, err := st.CreateRelation(ctx, entity.RelationKey{From: "T-" + id, Type: "about", To: id}, nil)
+		require.NoError(t, err)
+	}
+	users := []string{"tim", "pat", "dot", "fay", "ann", "mix", "olga", "rex", "both", "bob"}
+	for _, id := range users {
+		add(id, "user", "", nil)
+	}
+	for _, k := range []entity.RelationKey{
+		{From: "olga", Type: "owns", To: "D-4"}, {From: "rex", Type: "reviews", To: "D-2"},
+		{From: "both", Type: "owns", To: "D-1"}, {From: "both", Type: "reviews", To: "D-3"},
+		{From: "pat", Type: "reviews", To: "D-3"},
+	} {
+		_, err := st.CreateRelation(ctx, k, nil)
+		require.NoError(t, err)
+	}
+	p, err := loadRowPolicy(src)
+	require.NoError(t, err)
+	d, err := NewDeclarative(p, aclstore.MustNewGraph(st), st)
+	require.NoError(t, err)
+
+	chain := func(faces ...entity.Face) store.WorldScope {
+		return store.NewWorldScope(map[string]store.TypeResolution{"doc": {Chain: faces, Fallback: store.FallbackExclude}})
+	}
+	total := 0
+	for name, world := range map[string]store.WorldScope{
+		"draft first": chain("draft", "published"), "published first": chain("published", "draft"),
+		"published only": chain("published"),
+	} {
+		for i, user := range append(slices.Clone(users), users...) {
+			client := i >= len(users)
+			t.Run(fmt.Sprintf("%s/%s/client %v", name, user, client), func(t *testing.T) {
+				ctx, r := rowRequest(t, d, user)
+				if client {
+					p := principal.VerifiedFrom(user, "test", principal.Claims{PrincipalType: "app"})
+					ctx = principal.With(ctx, p)
+					var oErr error
+					r, oErr = OpenRequest(ctx, d, p)
+					require.NoError(t, oErr)
+				}
+				shown := listedDocs(ctx, t, st, r.ReadQuery(ctx, "doc"), world)
+				for _, status := range []string{"", "final"} {
+					hop := TraversalHop{RelationTypes: []string{"about"}, EntityType: "doc"}
+					var want []string
+					for _, e := range shown {
+						if status == "" || e.Properties["status"] == status {
+							want = append(want, "T-"+e.ID)
+						}
+					}
+					if status != "" {
+						hop.Props = []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: status}}
+					}
+					pred, gErr := r.GateTraversal(ctx, "task", world, hop)
+					if errors.Is(gErr, ErrTraversalDenied) {
+						require.Empty(t, shown)
+						continue
+					}
+					require.NoError(t, gErr)
+					var got []string
+					for e, qErr := range st.GraphQuery(ctx, TraversalQuery("task", hop, pred)) {
+						require.NoError(t, qErr)
+						got = append(got, e.ID)
+					}
+					require.Equal(t, want, got, "status %q", status)
+					total += len(got)
+				}
+			})
+		}
+	}
+	require.Greater(t, total, 20)
+}
+
+// listedDocs is the list of rq's type that a reader of world sees.
+func listedDocs(
+	ctx context.Context, t *testing.T, st store.Store, rq ReadQueryResult, world store.WorldScope,
+) []*entity.Entity {
+	t.Helper()
+	var out []*entity.Entity
+	if rq.DenyAll {
+		return nil
+	}
+	rows := st.ListEntities(ctx, store.EntityQuery{Type: "doc", Faces: store.InWorld(world), FaceIn: rq.Faces})
+	if !rq.AllowAll {
+		q := *rq.Query
+		q.Faces, q.FaceIn = store.InWorld(world), rq.Faces
+		rows = st.GraphQuery(ctx, q)
+	}
+	for e, err := range rows {
+		require.NoError(t, err)
+		out = append(out, e)
+	}
+	return out
 }

@@ -10381,7 +10381,9 @@ more.
 ### The `::rela::` Line Protocol
 
 Commands communicate results by writing lines to stdout with a `::rela::` prefix followed by
-JSON. Lines without the prefix are treated as log output.
+JSON. Lines without the prefix are treated as log output. A line over 64 KiB is
+cut, ends in `[line cut]` and counts as log output. When a command fails, the
+error shows the last 64 KiB of its stderr.
 
 **Message types:**
 
@@ -10415,7 +10417,8 @@ listed, but without a download button — so write output somewhere under the
 project directory (`out/` above), not to `/tmp`.
 
 `label` is what the user sees and the name the file is saved as. It defaults to
-the basename of `path`.
+the basename of `path`, and is cut at 4 KiB. One run gets a download button for
+at most 1,000 files; later files are listed without one.
 
 The server never sends the file's path to the browser. It sends an opaque
 one-time token, and the download endpoint re-checks the command's

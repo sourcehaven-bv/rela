@@ -148,13 +148,16 @@ it in CI.
 
 | Command | Exits with 1 when |
 | --- | --- |
-| `analyze validations` | A rule with `severity: error` fails, or a rule cannot load or run |
-| `analyze all` | The same as `analyze validations` |
+| `analyze validations` | A rule with `severity: error` fails, a rule cannot load or run, or a rule cannot read a row, such as an encrypted file |
+| `analyze all` | The same as `analyze validations`; with `--prose` also when a checker fails |
 | `analyze cardinality` | Never for a finding; only when the check itself fails |
 | `analyze properties` | Never for a finding; only when the check itself fails |
 
 A failed warning rule, a cardinality violation and an invalid property
-value all exit with code 0.
+value all exit with code 0. The exit code is the same with `-o json`.
+
+`analyze validations`, `analyze properties` and `analyze all` exit with 2
+when a file cannot be parsed, because the checks did not see all data.
 
 To gate CI on every finding, ask for JSON with `-o json`. Each check
 reports a `status` of `success`, `warning` or `error`:

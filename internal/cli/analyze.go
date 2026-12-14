@@ -779,27 +779,37 @@ func (c *AnalyzeAllCmd) Run(ctx context.Context, svc *readServices, analyzer *an
 	var prose *proseReport
 	if c.Prose {
 		report, proseErr := collectProse(ctx, svc, "")
-		if proseErr != nil {
+		if proseErr != nil && !analysis.IsIncompleteScan(proseErr) {
 			return proseErr
 		}
+		scanErr = stderrors.Join(scanErr, proseErr)
 		prose = &report
 	}
 	if out.Format == "json" {
-		if jsonErr := writeAnalyzeAllJSON(summary, prose); jsonErr != nil {
+		if jsonErr := writeAnalyzeAllJSON(summary, prose, scanErr != nil); jsonErr != nil {
 			return jsonErr
 		}
-		return firstErr(reportPartialScan(scanErr), proseErr(prose))
+		return firstErr(reportPartialScan(scanErr), validationsErr(summary), proseErr(prose))
 	}
 	writeAnalyzeAllSummary(svc, summary, prose)
-	if sectionErr := runAnalyzeAllSections(ctx, svc, analyzer, *opts); sectionErr != nil {
-		return sectionErr
-	}
+	verdict := runAnalyzeAllSections(ctx, svc, analyzer, *opts)
 	if prose != nil {
 		out.WriteMessage("")
 		out.WriteSectionHeader("Prose Checks")
 		writeProseText(*prose)
 	}
-	return firstErr(reportPartialScan(scanErr), proseErr(prose))
+	if verdict == nil || scanErr != nil {
+		verdict = firstErr(reportPartialScan(scanErr), proseErr(prose))
+	}
+	return verdict
+}
+
+// validationsErr is the exit `rela analyze validations` gives for s.
+func validationsErr(s *analysis.Summary) error {
+	if s.ValidationErrors > 0 || s.NotValidated() > 0 {
+		return errors.NewExitError(exitValidationFailed)
+	}
+	return nil
 }
 
 func proseErr(r *proseReport) error {
@@ -830,6 +840,8 @@ type allAnalysisSummary struct {
 	ValidationWarnings     int `json:"validation_warnings"`
 	ValidationScriptErrors int `json:"validation_script_errors"`
 	ValidationLoadErrors   int `json:"validation_load_errors"`
+	// ValidationUnread is [analysis.Summary.ValidationUnread].
+	ValidationUnread int `json:"validation_rows_not_checked"`
 	// Prose counts prose findings plus failed checker runs; present only
 	// with --prose.
 	Prose *int `json:"prose,omitempty"`
@@ -839,7 +851,9 @@ type allAnalysisSummary struct {
 	ProseEntities []proseEntity `json:"prose_entities,omitempty"`
 }
 
-func writeAnalyzeAllJSON(summary *analysis.Summary, prose *proseReport) error {
+// writeAnalyzeAllJSON writes the summary as JSON. incomplete says that some
+// input could not be read, so the run is an error whatever it counted.
+func writeAnalyzeAllJSON(summary *analysis.Summary, prose *proseReport, incomplete bool) error {
 	jsonSummary := allAnalysisSummary{
 		Orphans:                summary.Orphans,
 		Cardinality:            summary.Cardinality,
@@ -852,6 +866,7 @@ func writeAnalyzeAllJSON(summary *analysis.Summary, prose *proseReport) error {
 		ValidationWarnings:     summary.ValidationWarnings,
 		ValidationScriptErrors: summary.ValidationScriptErrors,
 		ValidationLoadErrors:   summary.ValidationLoadErrors,
+		ValidationUnread:       summary.ValidationUnread,
 	}
 	// Prose findings are advisory: they count as warnings. A failed checker
 	// run is an error, as the command's exit code is.
@@ -861,16 +876,18 @@ func writeAnalyzeAllJSON(summary *analysis.Summary, prose *proseReport) error {
 		jsonSummary.Prose = &proseCount
 		jsonSummary.ProseEntities = prose.Entities
 	}
-	validationFailures := summary.ValidationScriptErrors + summary.ValidationLoadErrors
 	totalIssues := summary.Orphans + summary.Cardinality + summary.States + summary.Duplicates +
 		summary.UniqueViolations + summary.Gaps + summary.PropertyErrors +
-		summary.ValidationErrors + validationFailures
+		summary.ValidationErrors + summary.NotValidated()
 	status := "success"
 	message := "All analyses passed"
 	proseFailed := prose != nil && prose.Errors > 0
-	if summary.ValidationErrors > 0 || summary.PropertyErrors > 0 || validationFailures > 0 || proseFailed {
+	if validationsErr(summary) != nil || summary.PropertyErrors > 0 || proseFailed || incomplete {
 		status = "error"
 		message = fmt.Sprintf("Found %d issues requiring attention", totalIssues)
+		if incomplete {
+			message += "; some input could not be read"
+		}
 	} else if totalIssues > 0 || summary.ValidationWarnings > 0 || proseCount > 0 {
 		status = "warning"
 		message = fmt.Sprintf("Found %d issues and %d warnings", totalIssues, summary.ValidationWarnings+proseCount)
@@ -904,6 +921,10 @@ func writeAnalyzeAllSummary(svc *readServices, summary *analysis.Summary, prose 
 		if summary.ValidationLoadErrors > 0 {
 			summaryItems = append(summaryItems,
 				fmt.Sprintf("Validation Load Errors: %d", summary.ValidationLoadErrors))
+		}
+		if summary.ValidationUnread > 0 {
+			summaryItems = append(summaryItems,
+				fmt.Sprintf("Validation Rows Not Checked: %d", summary.ValidationUnread))
 		}
 	}
 	if prose != nil {
@@ -942,6 +963,9 @@ func runAnalyzeAllSections(
 	// same pre-existing compute-once follow-up as the cardinality note
 	// below.
 	if err := (&AnalyzeStatesCmd{}).Run(ctx, analyzer); err != nil {
+		if analysis.IsIncompleteScan(err) {
+			err = reportPartialScan(err)
+		}
 		errs = append(errs, fmt.Errorf("content-state analysis: %w", err))
 	}
 	out.WriteMessage("")

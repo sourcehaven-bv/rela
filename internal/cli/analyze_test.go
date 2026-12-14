@@ -112,10 +112,7 @@ func TestAnalyzeAll_JSONIncludesScriptAndLoadErrorCounts(t *testing.T) {
 	b := seeder.build(t)
 	buf := withOutput(t, output.FormatJSON)
 
-	cmd := &AnalyzeAllCmd{}
-	if err := cmd.Run(context.Background(), b.read, b.analysis); err != nil {
-		t.Fatalf("analyze all: %v", err)
-	}
+	requireExitCode(t, (&AnalyzeAllCmd{}).Run(context.Background(), b.read, b.analysis), exitValidationFailed)
 
 	var result output.AnalysisResult
 	if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
@@ -136,6 +133,117 @@ func TestAnalyzeAll_JSONIncludesScriptAndLoadErrorCounts(t *testing.T) {
 	}
 	if result.Status != "error" {
 		t.Errorf("Status = %q, want error (rule failures must trigger error status)", result.Status)
+	}
+}
+
+// requireExitCode fails unless err carries want as its exit code; 0 means nil.
+func requireExitCode(t *testing.T, err error, want int) {
+	t.Helper()
+	got := 0
+	var exitErr *errors.ExitError
+	switch {
+	case stderrors.As(err, &exitErr):
+		got = exitErr.Code
+	case err != nil:
+		t.Fatalf("want exit code %d, got %v", want, err)
+	}
+	if got != want {
+		t.Fatalf("exit code = %d, want %d", got, want)
+	}
+}
+
+// TestAnalyzeAll_FormatsAgree pins BUG-3EW0J4P: the exit code, the JSON status
+// and the text summary of `rela analyze all` give one verdict. A property
+// error is the documented exception: status error, exit code 0.
+func TestAnalyzeAll_FormatsAgree(t *testing.T) {
+	meta := &metamodel.Metamodel{
+		Entities: map[string]metamodel.EntityDef{
+			"ticket": {Label: "Ticket", IDPrefix: "TKT-",
+				Properties: map[string]metamodel.PropertyDef{"title": {Type: metamodel.PropertyTypeString}}},
+		},
+		Relations: map[string]metamodel.RelationDef{
+			"blocks": {From: []string{"ticket"}, To: []string{"ticket"},
+				Properties: map[string]metamodel.PropertyDef{"count": {Type: metamodel.PropertyTypeInteger}}},
+		},
+		Validations: []metamodel.ValidationRule{
+			{Name: "needs-title", EntityType: "ticket", Then: []string{"title!="}, Severity: "error"},
+		},
+	}
+	locked := func(e *entity.Entity) { e.Inaccessible = []entity.InaccessibleField{{Name: "title"}} }
+	tests := []struct {
+		name       string
+		title      string
+		edit       func(*entity.Entity)
+		relation   map[string]any
+		scanErr    error
+		wantExit   int
+		wantStatus string
+		wantDetail string
+		wantText   string
+	}{
+		{name: "clean", title: "One", wantStatus: "success", wantText: "Validation Errors: 0"},
+		{name: "row not checked", title: "One", edit: locked, wantExit: exitValidationFailed, wantStatus: "error",
+			wantDetail: "validation_rows_not_checked", wantText: "Validation Rows Not Checked: 1"},
+		{name: "violation", wantExit: exitValidationFailed, wantStatus: "error",
+			wantDetail: "validation_errors", wantText: "Validation Errors: 1"},
+		{name: "relation property", title: "One", relation: map[string]any{"count": "many"}, wantStatus: "error",
+			wantDetail: "properties", wantText: "Properties: 1"},
+		{name: "incomplete scan", title: "One", scanErr: errFrontmatter,
+			wantExit: exitValidationPartial, wantStatus: "error", wantText: "Scan INCOMPLETE"},
+		{name: "incomplete scan with a violation", scanErr: errFrontmatter, wantExit: exitValidationPartial,
+			wantStatus: "error", wantDetail: "validation_errors", wantText: "Validation Errors: 1"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			ctx := context.Background()
+			mem := memstore.New()
+			second := &entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "Two"}}
+			first := &entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{}}
+			if tc.title != "" {
+				first.Properties["title"] = tc.title
+			}
+			if tc.edit != nil {
+				tc.edit(first)
+			}
+			for _, e := range []*entity.Entity{first, second} {
+				if err := mem.CreateEntity(ctx, e); err != nil {
+					t.Fatal(err)
+				}
+			}
+			key := entity.RelationKey{From: first.ID, Type: "blocks", To: second.ID}
+			if _, err := mem.CreateRelation(ctx, key, &store.RelationData{Properties: tc.relation}); err != nil {
+				t.Fatal(err)
+			}
+			st := &truncatingStore{Store: mem, err: tc.scanErr}
+			b, err := newCLIBundles(appbuildtest.New(meta, appbuildtest.WithStore(st)))
+			if err != nil {
+				t.Fatal(err)
+			}
+			st.armed = tc.scanErr != nil
+
+			buf := withOutput(t, output.FormatJSON)
+			requireExitCode(t, (&AnalyzeAllCmd{}).Run(ctx, b.read, b.analysis), tc.wantExit)
+			var result struct {
+				Status  string         `json:"status"`
+				Message string         `json:"message"`
+				Details map[string]any `json:"details"`
+			}
+			if err := json.Unmarshal(buf.Bytes(), &result); err != nil {
+				t.Fatalf("unmarshal %s: %v", buf, err)
+			}
+			if result.Status != tc.wantStatus || strings.Contains(result.Message, "passed") != (tc.wantStatus == "success") {
+				t.Errorf("status %q, message %q; want status %q", result.Status, result.Message, tc.wantStatus)
+			}
+			if tc.wantDetail != "" && result.Details[tc.wantDetail] != float64(1) {
+				t.Errorf("details[%s] = %v, want 1", tc.wantDetail, result.Details[tc.wantDetail])
+			}
+
+			buf = withOutput(t, output.FormatTable)
+			requireExitCode(t, (&AnalyzeAllCmd{}).Run(ctx, b.read, b.analysis), tc.wantExit)
+			if !strings.Contains(buf.String(), tc.wantText) {
+				t.Errorf("text output lacks %q:\n%s", tc.wantText, buf)
+			}
+		})
 	}
 }
 
