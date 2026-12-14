@@ -121,6 +121,24 @@ func (d tenantDeployment) run(t *testing.T, stdin string, args ...string) (code 
 	return code, out.String(), errOut.String()
 }
 
+// eraseOnceClosed runs `tenant erase ARGS` until the tenant is no longer
+// locked. A host closes a revoked tenant in the background, so its lock can
+// outlive Revalidate. Any other result is returned at once, and a tenant that
+// stays locked returns the refusal after the deadline.
+func (d tenantDeployment) eraseOnceClosed(t *testing.T, stdin string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
+	args = append([]string{"erase", "-project", d.dir}, args...)
+	deadline := time.Now().Add(30 * time.Second)
+	for {
+		code, stdout, stderr = d.run(t, stdin, args...)
+		locked := code != 0 && strings.Contains(stderr, tenant.ErrTenantInUse.Error())
+		if !locked || time.Now().After(deadline) {
+			return code, stdout, stderr
+		}
+		time.Sleep(20 * time.Millisecond)
+	}
+}
+
 // host builds tenant mode over the deployment, with the production wiring
 // except for the JWKS-backed verifier.
 func (d tenantDeployment) host(t *testing.T) *tenantHost {
@@ -286,7 +304,7 @@ func TestTenantMode_CreateServeSuspendErase(t *testing.T) {
 	require.NoError(t, err)
 	auditA := filepath.Join(tenant.AuditRoot(filepath.Join(d.dir, ".rela")), schemaA)
 	require.NoError(t, os.MkdirAll(auditA, 0o750))
-	code, out, stderr = d.run(t, "org-a\n", "erase", "-project", d.dir, "org-a")
+	code, out, stderr = d.eraseOnceClosed(t, "org-a\n", "org-a")
 	require.Equal(t, 0, code, stderr)
 	require.Contains(t, out, "dropped")
 	require.NotContains(t, out+stderr, d.base, "the output carries the DSN")
@@ -315,7 +333,7 @@ func TestTenantMode_CreateServeSuspendErase(t *testing.T) {
 	// The host closes it on revalidation, and the erase can then finish.
 	th.registry.Revalidate(t.Context())
 	require.Equal(t, 0, th.registry.Resident())
-	code, _, stderr = d.run(t, "", "erase", "-project", d.dir, "-force", "org-b")
+	code, _, stderr = d.eraseOnceClosed(t, "", "-force", "org-b")
 	require.Equal(t, 0, code, stderr)
 }
 
@@ -422,7 +440,7 @@ func TestTenantMode_LazyProvisioning(t *testing.T) {
 	code, _, _ := d.run(t, "", "erase", "-project", d.dir, "-force", "org-new")
 	require.Equal(t, 1, code, "the erase ran while the host held the tenant")
 	th.registry.Revalidate(t.Context())
-	code, _, stderr := d.run(t, "", "erase", "-project", d.dir, "-force", "org-new")
+	code, _, stderr := d.eraseOnceClosed(t, "", "-force", "org-new")
 	require.Equal(t, 0, code, stderr)
 	after := tenantCall(t, th, "tok-org-new", http.MethodGet, "/api/v1/tasks", nil)
 	require.Equal(t, http.StatusForbidden, after.Code, after.Body.String())
