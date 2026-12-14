@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 	"github.com/stretchr/testify/require"
 
@@ -117,6 +118,37 @@ func TestCrossProcess(t *testing.T) {
 	c.Token = strings.Repeat("d", 32)
 	_, err = b.ClaimOps(ctx, cs.ID, c, proposalstest.T0)
 	require.ErrorIs(t, err, proposals.ErrConflict)
+}
+
+// TestHighestReserved_UsesIndex: every live create of a sequential type runs
+// this query, so it must not read the reserved ids of other prefixes.
+func TestHighestReserved_UsesIndex(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	_, err := pool.Exec(ctx, `
+		INSERT INTO changesets (id, proposer_identity, source, status, created_at, expires_at, doc, summary)
+		VALUES ('CS-1', 'a', 'b', 'open', now(), now() + interval '1 day', '', '')`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `
+		INSERT INTO changeset_refs (changeset_id, entity_id, undecided, reserves)
+		SELECT 'CS-1', CASE WHEN n % 1000 = 0 THEN 'T-' ELSE 'OTHER-' END || n, true, true
+		FROM generate_series(1, 20000) n`)
+	require.NoError(t, err)
+	_, err = pool.Exec(ctx, `ANALYZE changeset_refs`)
+	require.NoError(t, err)
+
+	rows, err := pool.Query(ctx, "EXPLAIN "+pgproposals.HighestReservedSQL,
+		"T-", time.Now(), pgproposals.MaxIDDigits, "T.")
+	require.NoError(t, err)
+	plan, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	require.NoError(t, err)
+	require.Contains(t, strings.Join(plan, "\n"), "changeset_refs_reserved_idx")
+
+	s, err := pgproposals.New(pool)
+	require.NoError(t, err)
+	got, err := s.HighestReserved(ctx, "t", time.Now())
+	require.NoError(t, err)
+	require.Equal(t, 20000, got)
 }
 
 func newScopedPool(t *testing.T) *pgxpool.Pool {

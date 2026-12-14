@@ -20,3 +20,11 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 
 - Base and proposed values in a changeset are shown to a reviewer with the same field-level `visible:` and `redact:` rules as an ordinary read of the target entity. A value the reviewer may not read is redacted in the changeset view, and an op whose values are hidden cannot be accepted or edited by that reviewer.
 - A principal in proposal mode may not accept, reject or edit ops of any changeset, its own or another's. The accept, reject and edit routes refuse it with 403 naming the write mode.
+
+## Requirements from the code review of TKT-DIQO7D9
+
+- `ReservedIDs` is read inside store transactions by batch and linked creates.
+  The adapter must not wait for a second connection of the pool while the
+  transaction holds the write lock.
+- The API has its own response type. `base_version` of a stored op never leaves
+  the server: it is a hash of hidden values too.
