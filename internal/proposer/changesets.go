@@ -180,7 +180,7 @@ func (w *Writer) finish(
 				return cs, nil
 			}
 		}
-		after := w.lookUp
+		after := w.submitted
 		if created {
 			after = w.cleanUp
 		}
@@ -220,18 +220,11 @@ func (w *Writer) cleanUp(ctx context.Context, s *Session) (proposals.Changeset, 
 	if err == nil || errors.Is(err, proposals.ErrNotFound) {
 		return proposals.Changeset{}, false
 	}
-	if have, ok := w.lookUp(ctx, s); ok {
+	if have, ok := w.submitted(ctx, s); ok {
 		return have, true
 	}
 	_ = failed(discardCtx, "a run left a proposal that was not submitted; it expires by itself", err)
 	return proposals.Changeset{}, false
-}
-
-// lookUp is submitted with a time limit of its own.
-func (w *Writer) lookUp(ctx context.Context, s *Session) (proposals.Changeset, bool) {
-	readCtx, cancel := cleanupCtx(ctx)
-	defer cancel()
-	return w.submitted(readCtx, s)
 }
 
 // submitOps adds stored, the stored form of ops, to the empty cs and submits
@@ -268,9 +261,12 @@ func (w *Writer) submitOps(
 }
 
 // submitted returns the changeset of s when it is submitted after all: another
-// attempt of the run did, or a connection broke after the last step was done.
+// attempt of the run did, or a connection broke after the last step was done. It
+// has a time limit of its own.
 func (w *Writer) submitted(ctx context.Context, s *Session) (proposals.Changeset, bool) {
-	cs, err := w.own(ctx, s.proposer, s.source, s.id)
+	readCtx, cancel := cleanupCtx(ctx)
+	defer cancel()
+	cs, err := w.own(readCtx, s.proposer, s.source, s.id)
 	return cs, err == nil && (cs.Status == proposals.StatusSubmitted || cs.Status == proposals.StatusStale)
 }
 
