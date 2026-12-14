@@ -94,7 +94,10 @@ func queryRowsMeta() *metamodel.Metamodel {
 			"project": named("Project", "PRJ-"), "person": named("Person", "PER-"),
 		},
 		Relations: map[string]metamodel.RelationDef{
-			"belongs":   {Label: "belongs", From: []string{"task", "issue"}, To: []string{"project"}},
+			"belongs": {
+				Label: "belongs", From: []string{"task", "issue"}, To: []string{"project"},
+				Orderable: metamodel.OrderableIncoming,
+			},
 			"viewer-of": {Label: "viewer of", From: []string{"person"}, To: []string{"issue"}},
 		},
 	}
@@ -164,7 +167,8 @@ func openQueryRowsApp(t *testing.T, st store.Store) queryRowsApp {
 }
 
 // seedRow stores a row whose type follows from its id and links it to the
-// projects.
+// projects. The manual order of the relation is the reverse of the ids, so a
+// read that follows it shows.
 func (a queryRowsApp) seedRow(id, title, status, note string, projects ...string) {
 	typ := "task"
 	if strings.HasPrefix(id, "ISS-") {
@@ -174,7 +178,11 @@ func (a queryRowsApp) seedRow(id, title, status, note string, projects ...string
 		"title": title, "status": status, "note": note,
 	}})
 	for _, p := range projects {
-		seedRelation(a.App, entity.NewRelation(id, "belongs", p))
+		_, err := a.store.CreateRelation(context.Background(), entity.RelationKey{From: id, Type: "belongs", To: p},
+			&store.RelationData{Properties: map[string]any{metamodel.OrderPropertyIn: 100 - float64(id[len(id)-1])}})
+		if err != nil {
+			panic(err)
+		}
 	}
 }
 
