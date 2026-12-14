@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -28,7 +29,7 @@ const listRowsPrefix = "/api/v1/_lists/"
 const maxMultiTypeWindow = 10000
 
 // errListPageTooDeep reports a page past maxMultiTypeWindow.
-var errListPageTooDeep = errors.New("page is too deep for a list with several entity_types")
+var errListPageTooDeep = errors.New("page is too deep for a read of several entity_types")
 
 // multiTypeListParams are the query keys the rows of a list with several
 // types accept, beside `filter[...]`. Any other key is refused, so a
@@ -73,6 +74,14 @@ type multiTypeRead struct {
 	//
 	// Nil: accepted. The read is not narrowed.
 	reach map[string]bool
+	// budget limits the rows all types together read in Go.
+	//
+	// Nil: accepted. The number of rows is not limited.
+	budget *rowBudget
+	// window caps page*perPage.
+	//
+	// Zero: accepted. The cap is [maxMultiTypeWindow].
+	window int
 }
 
 // listRowsRead is the read of a list with several entity_types: query for
@@ -95,21 +104,23 @@ func listRowsRead(listID string, list dataentryconfig.List, query url.Values) mu
 func (p *listPipeline) multiTypeListPage(
 	ctx context.Context, state *Schema, read multiTypeRead, page, perPage int,
 ) ([]*entityPkg.Entity, int, error) {
-	if page < 1 || perPage < 1 || page > maxMultiTypeWindow/perPage {
+	deepest := cmp.Or(read.window, maxMultiTypeWindow)
+	if page < 1 || perPage < 1 || page > deepest/perPage {
 		return nil, 0, fmt.Errorf("%w: page %d of %d rows exceeds %d rows", errListPageTooDeep,
-			page, perPage, maxMultiTypeWindow)
+			page, perPage, deepest)
 	}
 	window := page * perPage
 	query := maps.Clone(read.query)
 	if len(parseSortParam(query)) == 0 {
 		query.Set("sort", idSortKey)
 	}
+	bounds := listBounds{conditions: compileOnce(p.conditions()), reach: read.reach, budget: read.budget}
 	var merged []*entityPkg.Entity
 	total := 0
 	for _, t := range read.types {
 		typeQuery := maps.Clone(query)
 		read.setType(t, typeQuery)
-		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, read.reach, 1, window)
+		rows, n, _, err := p.listPageIn(ctx, state, t, typeQuery, bounds, 1, window)
 		if err != nil {
 			return nil, 0, err
 		}

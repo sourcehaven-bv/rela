@@ -10,9 +10,12 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // Named queries (`queries:`). A collection read that names `query_id` is
@@ -31,7 +34,7 @@ import (
 //	scope_page, scope_tab, anchor  a page tab scope, as on a list read
 //	group_by=<facet>[,<facet>] group by declared facets
 //	page, per_page, per_group, sort, include, include_content,
-//	field_verdicts, comment_counts, world
+//	field_verdicts, comment_counts, world, as_of
 //
 // The expanded read goes through the ordinary list pipeline, so ACL, the
 // field gate on filters and sorts, and redaction before the condition all
@@ -55,7 +58,7 @@ var (
 // queryPassThrough are the request parameters a query read keeps as is.
 var queryPassThrough = []string{
 	"page", "per_page", "per_group", "include", "include_content", "field_verdicts", "comment_counts", "world",
-	"q", anchorParam, contextParam, "manual_order", "summary",
+	AsOfParam, "q", anchorParam, contextParam, "manual_order", "summary",
 	// A configured page's tab scope narrows a query read as it narrows a
 	// list read: the operator declared it, and it only removes rows.
 	scopePageParam, scopeTabParam, scopeAnchorParam,
@@ -74,9 +77,15 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 	}
 	id := ids[0]
 	q, ok := cfg.Queries[id]
-	if !ok || q.EntityType != typeName {
+	if !ok || q.IsMultiType() || q.EntityType != typeName {
 		return nil, fmt.Errorf("%w %q for %s", errUnknownQuery, id, typeName)
 	}
+	return expandQuery(id, q, in, true)
+}
+
+// expandQuery is [expandNamedQuery] for query q named id. sortsTitle says
+// whether the read may sort on title when q does not name it.
+func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle bool) (url.Values, error) {
 	out := url.Values{queryIDParam: {id}}
 	for key, vals := range in {
 		switch {
@@ -99,7 +108,7 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 		return nil, err
 	}
 	setQueryStatic(out, q)
-	if err := setQuerySort(out, q, in.Get("sort")); err != nil {
+	if err := setQuerySort(out, q, in.Get("sort"), sortsTitle); err != nil {
 		return nil, err
 	}
 	return out, setQueryParams(out, id, q, in)
@@ -139,9 +148,13 @@ func filterOperatorParam(op string) string {
 }
 
 // setQuerySort takes the requested sort when it names only the query's
-// facets, sort properties or title; else the query's default.
-func setQuerySort(out url.Values, q dataentryconfig.Query, requested string) error {
-	allowed := append([]string{"title"}, q.Facets...)
+// facets or sort properties, or title when sortsTitle; else the query's
+// default.
+func setQuerySort(out url.Values, q dataentryconfig.Query, requested string, sortsTitle bool) error {
+	allowed := slices.Clone(q.Facets)
+	if sortsTitle {
+		allowed = append(allowed, "title")
+	}
 	for _, s := range q.Sort {
 		allowed = append(allowed, s.Property)
 	}
@@ -166,6 +179,33 @@ func setQuerySort(out url.Values, q dataentryconfig.Query, requested string) err
 		out.Set("sort", strings.Join(parts, ","))
 	}
 	return nil
+}
+
+// replaceHiddenSort orders a query read by id when the query's own sort names
+// a property the reader does not see on every row of one of types. It returns
+// those properties; asked is the request. A sort the request names stays, so
+// the field gate refuses it. The sort is replaced rather than removed, because
+// a read without one can follow the order of a relation.
+func replaceHiddenSort(
+	ctx context.Context, fields fieldVisibility, types []string, asked, expanded url.Values,
+) (hidden []string) {
+	if asked.Get("sort") != "" {
+		return nil
+	}
+	for _, spec := range parseSortParam(expanded) {
+		if filter.IsVirtualSortProperty(spec.Property) {
+			continue
+		}
+		if slices.ContainsFunc(types, func(t string) bool {
+			return !fields.FieldVisibleOnEveryRow(ctx, t, spec.Property)
+		}) {
+			hidden = append(hidden, spec.Property)
+		}
+	}
+	if len(hidden) > 0 {
+		expanded.Set("sort", idSortKey)
+	}
+	return hidden
 }
 
 // writeNamedQueryError answers a query read [expandNamedQuery] refused.
@@ -252,13 +292,31 @@ func nonEmptyValues(vals []string) []string {
 	return out
 }
 
-// queryCondition resolves the condition of a query read: the query's
-// `where:` and each mark the read switched on, all of which must hold.
-func queryCondition(fn ViewConditionFunc, s *Schema, query map[string][]string) (ViewConditionMatcher, error) {
-	id := queryGet(query, queryIDParam)
-	q, ok := s.Cfg.Queries[id]
-	if !ok {
-		return nil, fmt.Errorf("%w %q", errUnknownQuery, id)
+// queryOfRead returns the query that query_id names in the expanded read of
+// one type, and its name. The read of a query with several types names it as
+// [dataentryconfig.Query.ConditionID] does, so such a query is refused where
+// it was not expanded.
+func queryOfRead(cfg *dataentryconfig.Config, typeName, id string) (string, dataentryconfig.Query, error) {
+	q, ok := cfg.Queries[id]
+	if ok && !q.IsMultiType() && q.EntityType == typeName {
+		return id, q, nil
+	}
+	if name, t, split := dataentryconfig.SplitListConditionID(id); split && t == typeName {
+		if q := cfg.Queries[name]; q.IsMultiType() && slices.Contains(q.EntityTypes, t) {
+			return name, q, nil
+		}
+	}
+	return "", q, fmt.Errorf("%w: unknown query %q for %s", errBadFilter, id, typeName)
+}
+
+// queryCondition resolves the condition of a query read of typeName: the
+// query's `where:` and each mark the read switched on, all of which must hold.
+func queryCondition(
+	fn ViewConditionFunc, s *Schema, typeName string, query map[string][]string,
+) (ViewConditionMatcher, error) {
+	id, q, err := queryOfRead(s.Cfg, typeName, queryGet(query, queryIDParam))
+	if err != nil {
+		return nil, err
 	}
 	var lookup ViewConditionLookup
 	if fn != nil {
@@ -266,9 +324,10 @@ func queryCondition(fn ViewConditionFunc, s *Schema, query map[string][]string) 
 	}
 	var parts []ViewConditionMatcher
 	if q.Where != "" {
-		m := viewConditionFor(lookup, viewKindQuery, id)
+		key := q.ConditionID(id, typeName)
+		m := viewConditionFor(lookup, viewKindQuery, key)
 		if m == nil {
-			return nil, fmt.Errorf("%s[%q]: %w", viewKindQuery, id, errViewConditionNotCompiled)
+			return nil, fmt.Errorf("%s[%q]: %w", viewKindQuery, key, errViewConditionNotCompiled)
 		}
 		parts = append(parts, m)
 	}
@@ -276,7 +335,7 @@ func queryCondition(fn ViewConditionFunc, s *Schema, query map[string][]string) 
 		if _, ok := q.Marks[mark]; !ok {
 			return nil, fmt.Errorf("%w: unknown mark %q", errQueryParam, mark)
 		}
-		key := dataentryconfig.QueryMarkConditionID(id, mark)
+		key := q.ConditionID(dataentryconfig.QueryMarkConditionID(id, mark), typeName)
 		m := viewConditionFor(lookup, viewKindQueryMark, key)
 		if m == nil {
 			return nil, fmt.Errorf("%s[%q]: %w", viewKindQueryMark, key, errViewConditionNotCompiled)
@@ -289,12 +348,69 @@ func queryCondition(fn ViewConditionFunc, s *Schema, query map[string][]string) 
 	case 1:
 		return parts[0], nil
 	}
-	return allMatcher(parts), nil
+	return allOf(parts), nil
 }
 
-// allMatcher holds when every part holds. It offers no store lowering, so a
-// read with more than one condition takes the Go path, which is always
-// correct.
+// allOf returns a matcher that holds when every part holds. It offers a store
+// form when each part does.
+func allOf(parts []ViewConditionMatcher) ViewConditionMatcher {
+	lowerers := make([]viewConditionLowerer, 0, len(parts))
+	for _, p := range parts {
+		l, ok := p.(viewConditionLowerer)
+		if !ok {
+			return allMatcher(parts)
+		}
+		lowerers = append(lowerers, l)
+	}
+	return allLowerer{allMatcher: parts, parts: lowerers}
+}
+
+// allLowerer is an [allMatcher] whose parts each offer a store form.
+type allLowerer struct {
+	allMatcher
+	parts []viewConditionLowerer
+}
+
+// EntityType is the type every part was compiled against, or "" when they
+// differ.
+func (a allLowerer) EntityType() string {
+	t := a.parts[0].EntityType()
+	for _, p := range a.parts {
+		if p.EntityType() != t {
+			return ""
+		}
+	}
+	return t
+}
+
+// EntityAttributes are the entity fields any part reads.
+func (a allLowerer) EntityAttributes() []string {
+	var out []string
+	for _, p := range a.parts {
+		out = append(out, p.EntityAttributes()...)
+	}
+	return out
+}
+
+// Lower ANDs the store forms of the parts. One part without a store form for
+// this principal keeps the whole condition on the Go path.
+func (a allLowerer) Lower(
+	ctx context.Context, gate func(context.Context, string, acl.TraversalHop) (*store.RelationPredicate, error),
+) (frag store.GraphQuery, empty, ok bool) {
+	for _, p := range a.parts {
+		f, none, lowered := p.Lower(ctx, gate)
+		if !lowered {
+			return store.GraphQuery{}, false, false
+		}
+		empty = empty || none
+		frag.Props = append(frag.Props, f.Props...)
+		frag.Related = append(frag.Related, f.Related...)
+		frag.Where = store.AndWhere(frag.Where, f.Where)
+	}
+	return frag, empty, true
+}
+
+// allMatcher holds when every part holds.
 type allMatcher []ViewConditionMatcher
 
 func (a allMatcher) MatchPage(

@@ -9,7 +9,9 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -70,6 +72,10 @@ type entityReadHandler struct {
 	// counts and busy flags on list rows.
 	rowExtras func(w http.ResponseWriter, r *http.Request, query map[string][]string,
 		rows []*entityPkg.Entity, data []v1.Entity) bool
+	// queryReach is [queryReach] bound to the app.
+	queryReach func(
+		ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+	) (map[string]bool, error)
 	// owners is serveOwners bound to the app.
 	owners func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool
 	// relationTarget is handleV1GetRelationTarget bound to the app.
@@ -118,6 +124,11 @@ func newEntityReadHandler(app *App) *entityReadHandler {
 			rows []*entityPkg.Entity, data []v1.Entity,
 		) bool {
 			return serveListRowExtras(w, r, app, query, rows, data)
+		},
+		queryReach: func(
+			ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+		) (map[string]bool, error) {
+			return queryReach(ctx, app, meta, q, query)
 		},
 		owners: func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool {
 			return serveOwners(w, r, app, rows, data)
@@ -182,11 +193,15 @@ func (h *entityReadHandler) wireListRows(
 }
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
-	query, qerr := expandNamedQuery(state.Cfg, typeName, query)
+	asked, state, aff := r.URL.Query(), h.schema(), h.affordances()
+	query, qerr := expandNamedQuery(state.Cfg, typeName, asked)
 	if qerr != nil {
 		writeNamedQueryError(w, r, qerr)
 		return
+	}
+	var sortIgnored []string
+	if asked.Has(queryIDParam) {
+		sortIgnored = replaceHiddenSort(r.Context(), h.fields(), []string{typeName}, asked, query)
 	}
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
@@ -246,6 +261,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 			ManualOrder:     ordering == nil && manualOrderApplies(r.Context(), h.lists(), state, query),
 			Groups:          grouped.groups,
 			GroupsTruncated: grouped.truncated,
+			SortIgnored:     sortIgnored,
 		},
 		Actions: addToolbarActions(r.Context(), state.Cfg, typeName,
 			h.affordances().computeCollectionActions(r.Context(), typeName)),
@@ -265,23 +281,27 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if len(included) > 0 {
-		type listWithIncludes struct {
-			Data     []v1.Entity          `json:"data"`
-			Meta     v1.ListMeta          `json:"meta"`
-			Included map[string]v1.Entity `json:"included,omitempty"`
-			Actions  map[string]bool      `json:"_actions,omitempty"`
-		}
-		writeV1JSON(w, http.StatusOK, listWithIncludes{
-			Data:     resp.Data,
-			Meta:     resp.Meta,
-			Included: included,
-			Actions:  resp.Actions,
-		})
+	writeListResponse(w, resp, included)
+}
+
+// writeListResponse writes resp, with the rows an `include` loaded beside it.
+func writeListResponse(w http.ResponseWriter, resp v1.ListResponse, included map[string]v1.Entity) {
+	if len(included) == 0 {
+		writeV1JSON(w, http.StatusOK, resp)
 		return
 	}
-
-	writeV1JSON(w, http.StatusOK, resp)
+	type listWithIncludes struct {
+		Data     []v1.Entity          `json:"data"`
+		Meta     v1.ListMeta          `json:"meta"`
+		Included map[string]v1.Entity `json:"included,omitempty"`
+		Actions  map[string]bool      `json:"_actions,omitempty"`
+	}
+	writeV1JSON(w, http.StatusOK, listWithIncludes{
+		Data:     resp.Data,
+		Meta:     resp.Meta,
+		Included: included,
+		Actions:  resp.Actions,
+	})
 }
 
 func (h *entityReadHandler) handleV1SingleEntity(

@@ -307,6 +307,7 @@ func TestParseLivePath_ListRows(t *testing.T) {
 		"/api/v1/_lists/inbox/rows?include=implements",
 		"/api/v1/_lists/inbox",
 		"/api/v1/_lists/inbox/rows/extra",
+		"/api/v1/_queries/open_tasks/rows",
 	} {
 		if _, err := parseLivePath(bad, meta); err == nil {
 			t.Errorf("parseLivePath(%q) accepted", bad)

@@ -99,6 +99,11 @@ type gatedListQuery struct {
 	//
 	// Nil: accepted. The read is not narrowed.
 	reach map[string]bool
+	// budget limits the rows the Go path reads. The store path selects the
+	// rows itself and does not use it.
+	//
+	// Nil: accepted. The number of rows is not limited.
+	budget *rowBudget
 	// relationTargets is what each relation filter value names, keyed by
 	// its query key ([resolveRelationTargets]). The relation pass and the
 	// pushdown both read it, so they decide id or title the same way.

@@ -198,12 +198,20 @@ type listNarrowing struct {
 func resolveListNarrowing(
 	ctx context.Context, a *App, state *Schema, typeName string, query map[string][]string,
 ) (context.Context, listNarrowing, error) {
+	return resolveNarrowing(ctx, a, a.viewConditions, state, typeName, query)
+}
+
+// resolveNarrowing is [resolveListNarrowing] with the condition compiler as an
+// argument.
+func resolveNarrowing(
+	ctx context.Context, a *App, fn ViewConditionFunc, state *Schema, typeName string, query map[string][]string,
+) (context.Context, listNarrowing, error) {
 	n := listNarrowing{
 		state:  state,
 		fields: a.fieldResolver,
 	}
 	var err error
-	if n.cond, err = requestViewCondition(a.viewConditions, state, typeName, query); err != nil {
+	if n.cond, err = requestViewCondition(fn, state, typeName, query); err != nil {
 		return ctx, n, err
 	}
 	scopeName, err := queryScopeParam(query)
