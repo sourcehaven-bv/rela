@@ -182,7 +182,10 @@ func TestAnalyses_PropagateIncompleteScan(t *testing.T) {
 			return err
 		}},
 		{"AnalyzeAll", func(s *analysis.Service) error {
-			_, err := s.AnalyzeAll(context.Background(), analysis.Options{})
+			summary, err := s.AnalyzeAll(context.Background(), analysis.Options{})
+			if summary == nil {
+				t.Error("AnalyzeAll returned no summary for an incomplete scan")
+			}
 			return err
 		}},
 	}

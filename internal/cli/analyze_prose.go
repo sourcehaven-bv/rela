@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/analysis"
 	"github.com/Sourcehaven-BV/rela/internal/check"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/natsort"
@@ -63,7 +64,8 @@ func (r proseReport) err() error {
 }
 
 // collectProse runs every analyze-enabled checker over the body of each
-// entity the CLI's world selects, optionally of one type.
+// entity the CLI's world selects, optionally of one type. An
+// [analysis.IncompleteScanError] comes with the report up to that entity.
 func collectProse(ctx context.Context, svc *readServices, typeName string) (proseReport, error) {
 	checkers := check.AnalyzeCheckers(svc.Meta)
 	if len(checkers) == 0 {
@@ -88,7 +90,7 @@ func collectProse(ctx context.Context, svc *readServices, typeName string) (pros
 	q := store.EntityQuery{Type: typeName, Faces: store.InWorld(svc.World)}
 	for e, err := range svc.Store.ListEntities(ctx, q) {
 		if err != nil {
-			return report, fmt.Errorf("list entities: %w", err)
+			return report, &analysis.IncompleteScanError{Op: "list entities for the prose checks", Err: err}
 		}
 		res, err := engine.Check(ctx, checkers, e.Type, e.ID, []byte(e.Content))
 		if err != nil {
