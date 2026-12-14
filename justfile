@@ -302,7 +302,7 @@ test-verbose:
 test-postgres:
     @echo "Running postgres-tagged tests (needs RELA_TEST_DATABASE_URL)..."
     go test -race -tags postgres ./internal/store/pgstore/... ./internal/jobs/... ./internal/proposals/...
-    go test -race -tags postgres -run 'TestConcurrency_|TestFamilyDelete_|TestFamilyRename_' ./internal/entitymanager/
+    go test -race -tags postgres -run 'TestConcurrency_|TestFamilyDelete_|TestFamilyRename_|TestRowGrants_' ./internal/entitymanager/
     go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
     go test -race -tags postgres ./internal/tenant/
 

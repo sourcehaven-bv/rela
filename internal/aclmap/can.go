@@ -65,7 +65,11 @@ func (e *Engine) Can(ctx context.Context, rawPrincipal string, verb acl.Verb, en
 
 	// The everyone role grants every principal; AccessRoutes omits it, so
 	// consult the policy directly. A wildcard ("*") everyone grant counts.
-	if eg := e.resolver.EveryoneGrants(verb, entityType); eg.Granted {
+	everyone, err := e.everyoneOn(ctx, verb, entityType, entityID)
+	if err != nil {
+		return nil, err
+	}
+	if everyone.Granted {
 		result.Everyone = true
 		result.Allowed = true
 	}

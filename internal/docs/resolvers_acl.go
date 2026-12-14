@@ -57,13 +57,12 @@ func (a *aclBindings) luaRolesMatrix(ls *lua.LState) int {
 	}
 	everyoneGrantsAny := false
 	facedRead := false
+	rowGrants := false
 	for _, t := range types {
 		for _, v := range verbs {
 			fmt.Fprintf(&b, "| `%s` | %s |", mdCell(t), v.name)
 			everyoneGrant := hasEveryone && roleGrantsVerb(everyone, v, t)
-			if everyoneGrant {
-				everyoneGrantsAny = true
-			}
+			everyoneGrantsAny = everyoneGrantsAny || everyoneGrant
 			for _, rn := range roles {
 				// Effective grant = the role's own grant OR everyone's.
 				if roleGrantsVerb(a.policy.Roles[rn], v, t) || everyoneGrant {
@@ -73,13 +72,17 @@ func (a *aclBindings) luaRolesMatrix(ls *lua.LState) int {
 					}
 					fmt.Fprintf(&b, " ✓%s |", suffix)
 				} else {
-					b.WriteString("  |")
+					rowGrants = writeWhenCell(&b, matrixWhen(a.policy.Roles[rn], everyone, v, t)) || rowGrants
 				}
 			}
 			b.WriteString("\n")
 		}
 	}
 	b.WriteString("\n")
+	if rowGrants {
+		b.WriteString("_A `✓ when` cell covers only the entities whose stored values meet " +
+			"the condition._\n\n")
+	}
 	if facedRead {
 		b.WriteString("_A `✓ @face` read cell is scoped to that face: the role reads only " +
 			"that version of the entity, not every one._\n\n")
@@ -97,6 +100,32 @@ func (a *aclBindings) luaRolesMatrix(ls *lua.LState) int {
 type verbSpec struct {
 	name string
 	op   acl.Op
+}
+
+// writeWhenCell writes the matrix cell of a verb held under the condition
+// when, or an empty cell for no condition, and reports whether it had one.
+func writeWhenCell(b *strings.Builder, when string) bool {
+	if when == "" {
+		b.WriteString("  |")
+		return false
+	}
+	fmt.Fprintf(b, " ✓ when %s |", mdCell("`"+when+"`"))
+	return true
+}
+
+// matrixWhen is the condition under which role, or the everyone role, holds
+// the verb on rows of typ, or "" when neither does.
+func matrixWhen(role, everyone acl.RoleDef, v verbSpec, typ string) string {
+	verb := acl.Verb(v.name)
+	own, shared := acl.GrantWhen(role, verb, typ), acl.GrantWhen(everyone, verb, typ)
+	switch {
+	case own == "" || own == shared:
+		return shared
+	case shared == "":
+		return own
+	default:
+		return own + " or " + shared
+	}
 }
 
 // roleGrantsVerb reports whether a role grants the given verb on a type,

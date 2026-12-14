@@ -78,6 +78,23 @@ func TestRolesMatrix_EveryoneWideningSuppressesTheFaceSuffix(t *testing.T) {
 	}
 }
 
+// A conditional grant names its condition, so the matrix does not claim that
+// the role reads every entity of the type (TKT-3X3P163).
+func TestRolesMatrix_ConditionalGrantNamesItsCondition(t *testing.T) {
+	t.Parallel()
+	policy := &acl.Policy{Roles: map[string]acl.RoleDef{"reader": {Rows: []acl.RowGrant{
+		{Verb: acl.VerbRead, Entry: "risico", When: "entity.status == 'open'"},
+	}}}}
+	out := build(t, "```rela\nroles_matrix{type=\"risico\"}\n```\n",
+		Options{Meta: fixtureMeta(t), Policy: policy})
+	if row := rowFor(t, out, "read"); !strings.Contains(row, "✓ when `entity.status == 'open'`") {
+		t.Errorf("the read row must name the condition, got:\n%s", row)
+	}
+	if !strings.Contains(out, "covers only the entities whose stored values meet") {
+		t.Errorf("the matrix must explain the conditional cell, got:\n%s", out)
+	}
+}
+
 // The worlds table is the point of the split: worlds are a navigation fact, so
 // they get their own table rather than a column in the verb matrix.
 func TestWorldsMatrix_RendersRoleByWorld(t *testing.T) {

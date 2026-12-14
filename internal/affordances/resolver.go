@@ -526,6 +526,22 @@ func (r *PolicyResolver) CreateFieldVerdicts(ctx context.Context, e *entity.Enti
 	return r.fieldVerdicts(ctx, e, acl.VerbCreate)
 }
 
+// rowRolesFor reads which conditional `read:`, `update:` and `delete:`
+// entries of the roles hold on e (TKT-3X3P163). A row that is not stored yet,
+// and an offline analysis ([WithStaticGrants]), count every condition as met.
+// A past version counts none: its own values would be judged under today's
+// policy.
+func rowRolesFor(ctx context.Context, req *acl.Request, e *entity.Entity, create bool) acl.RowRoles {
+	switch {
+	case create || e.ID == "" || isStaticGrants(ctx):
+		return acl.RolesOnNewRow(req, e.Type)
+	case IsHistoricalSubject(ctx):
+		return acl.RolesOnUnknownRow(req, e.Type)
+	default:
+		return acl.RolesOnRow(ctx, req, e.Type, e.ID)
+	}
+}
+
 // fieldVerdicts computes the field verdicts for e. writeVerb is the verb a
 // role without a `fields:` or `options:` block must hold to contribute every
 // field or option: update for an existing row, create for a new one.
@@ -571,11 +587,11 @@ func (r *PolicyResolver) fieldVerdicts(ctx context.Context, e *entity.Entity, wr
 	writeUniverse := writeUniverseFor(fieldUniverse, writeVerb)
 	enumValues := r.enumOptions(e.Type)
 
-	bc, roles := r.bindingFor(ctx, req, e)
+	bc, roles := r.bindingFor(ctx, req, e, rowRolesFor(ctx, req, e, writeVerb == acl.VerbCreate))
 	if bc != nil {
 		var blockless blocklessRoles
 		for _, role := range roles {
-			blockless.add(role, r.applyRoleBlocks(ctx, bc, role, writable, visible, options))
+			blockless.add(role, r.applyRoleBlocks(ctx, bc, role, writeVerb, writable, visible, options))
 		}
 		blockless.contribute(bc, writeVerb, fieldUniverse, writeUniverse, enumValues, writable, visible, options)
 	}
@@ -668,21 +684,27 @@ type declaredBlocks struct {
 // contributes is decided after every role is folded (see fieldVerdicts). A
 // `type@face` block counts on rows of its face only, beside the bare type
 // block (see grantIndex.rowGrants).
+//
+// Where the role's own `read:` or `update:` condition withholds it, its
+// block still closes the dimension and grants nothing (TKT-3X3P163).
 func (r *PolicyResolver) applyRoleBlocks(
-	ctx context.Context, bc *bindingContext, role string, writable, visible *dimension, options *optionDimension,
+	ctx context.Context, bc *bindingContext, role string, writeVerb acl.Verb,
+	writable, visible *dimension, options *optionDimension,
 ) declaredBlocks {
 	var declared declaredBlocks
+	writes := bc.evaluatorFor(role, writeVerb)
+	reads := bc.evaluatorFor(role, acl.VerbRead)
 	for _, g := range r.grants.rowGrants(role, bc.entity) {
 		if g.declaredFields {
-			r.applyFieldGrants(ctx, bc, role, "read-only", g.fields, writable)
+			r.applyFieldGrants(ctx, writes, role, "read-only", g.fields, writable)
 			declared.fields = true
 		}
 		if g.declaredVisible {
-			r.applyFieldGrants(ctx, bc, role, kindHidden, g.visible, visible)
+			r.applyFieldGrants(ctx, reads, role, kindHidden, g.visible, visible)
 			declared.visible = true
 		}
 		if g.declaredOptions {
-			r.applyOptionGrants(ctx, bc, role, g.options, options)
+			r.applyOptionGrants(ctx, writes, role, g.options, options)
 			declared.options = true
 		}
 	}
@@ -755,7 +777,11 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 	if err != nil {
 		return r.denyAllRelations()
 	}
-	bc, roles := r.bindingFor(ctx, req, e)
+	rows := acl.RolesOnUnknownRow(req, e.Type)
+	if conditional {
+		rows = rowRolesFor(ctx, req, e, false)
+	}
+	bc, roles := r.bindingFor(ctx, req, e, rows)
 	if bc == nil {
 		return out
 	}
@@ -770,21 +796,23 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 			continue
 		}
 		listed := map[string]bool{}
+		on := bc.evaluatorFor(role, acl.VerbUpdate)
 		for _, rg := range g.relations {
 			listed[rg.relation] = true
-			var grantPassed bool
-			var metaPassed map[string]bool
+			holds := rg.program == nil
 			if conditional {
-				grantPassed = r.passes(ctx, bc, rg.program, role)
-				metaPassed = r.metaFieldResults(ctx, bc, role, rg, grantPassed)
-			} else {
-				grantPassed = rg.program == nil
-				metaPassed = unconditionalMetaResults(rg, grantPassed)
+				holds = r.passes(ctx, bc, rg.program, role)
+			}
+			grantPassed := holds && !on.withheld
+			removePassed := holds && !bc.rows.Withholds(role, acl.VerbDelete, e.Face)
+			metaPassed := unconditionalMetaResults(rg, grantPassed)
+			if conditional {
+				metaPassed = r.metaFieldResults(ctx, on, role, rg, grantPassed)
 			}
 			if grantPassed && len(rg.fields) == 0 {
 				lifts.metaOpen[roleRelation{role, rg.relation}] = true
 			}
-			acc.observe(role, rg, grantPassed, metaPassed)
+			acc.observe(role, rg, grantPassed, removePassed, metaPassed)
 		}
 		lifts.listed[role] = listed
 	}
@@ -855,7 +883,7 @@ func (r *PolicyResolver) RelationFieldVerdicts(
 		denied, _ := visible.deny(metaKeys, nil)
 		return denied
 	}
-	bc, roles := r.bindingFor(ctx, req, from)
+	bc, roles := r.bindingFor(ctx, req, from, rowRolesFor(ctx, req, from, false))
 	if bc != nil {
 		var blockless []string
 		for _, role := range roles {
@@ -923,7 +951,7 @@ func RelationMetaRestricted(ctx context.Context, r *PolicyResolver, from *entity
 	if !RelationMetaGated(r, relType) {
 		return false // no role restricts it, so skip binding the row
 	}
-	bc, roles := r.bindingFor(ctx, req, from)
+	bc, roles := r.bindingFor(ctx, req, from, rowRolesFor(ctx, req, from, false))
 	if bc == nil {
 		return false
 	}
@@ -953,9 +981,10 @@ func (r *PolicyResolver) applyRelationVisible(
 		}
 		declared = true
 		visible.optIn(kindHidden)
-		grantPassed := r.passes(ctx, bc, rg.program, role)
+		on := bc.evaluatorFor(role, acl.VerbRead)
+		grantPassed := r.passes(ctx, on, rg.program, role)
 		for _, fg := range rg.visible {
-			if grantPassed && r.passes(ctx, bc, fg.program, role) {
+			if grantPassed && r.passes(ctx, on, fg.program, role) {
 				visible.allow(fg.field)
 			} else {
 				visible.observeDeny(fg.field, role)
@@ -1059,11 +1088,13 @@ func (g requestGuard) HoldsPermission(ctx context.Context, subjectID, permission
 // and builds the binding context shared across grant evaluations for
 // this call. Returns nil bc when no policy roles apply.
 //
+// rows answers the verbs of the roles on e, conditional entries included.
+//
 // Role resolution flows through the operation's [acl.Request]
 // (Request.Globals / Request.ForEntity), which carries group expansion
 // and adds containment inheritance.
 func (r *PolicyResolver) bindingFor(
-	ctx context.Context, req *acl.Request, e *entity.Entity,
+	ctx context.Context, req *acl.Request, e *entity.Entity, rows acl.RowRoles,
 ) (bc *bindingContext, roles []string) {
 	p := principal.From(ctx)
 	global, roles := r.resolveViaDeclarative(ctx, req, e)
@@ -1082,7 +1113,7 @@ func (r *PolicyResolver) bindingFor(
 		lookup:      r.lookup,
 		userID:      p.User,
 		resolver:    r,
-		roleGrants:  req,
+		rows:        rows,
 	}
 	bc.userFuncs = predicatefns.CurrentUserBindings(bc.identity())
 	return bc, roles
@@ -1173,16 +1204,8 @@ func (r *PolicyResolver) resolveViaDeclarative(
 	return global, roles
 }
 
-// roleVerbGrants answers whether a role that applies to a row grants a verb
-// on the row's type and face. FieldVerdicts asks it of a role that declares
-// no block for the type (BUG-Y5UF3K). [*acl.Request] satisfies it with the
-// client ceiling applied.
-type roleVerbGrants interface {
-	RoleGrantsVerbOnFace(role string, verb acl.Verb, entityType string, face entity.Face) bool
-}
-
 // passes reports whether a grant's predicate evaluates true. A nil
-// program is unconditional (true). A predicate runtime error fails
+// program is unconditional (true). On a withheld bc every grant fails. A predicate runtime error fails
 // closed (false) with a slog.Warn for operator visibility (DR-S5). The
 // caller ctx is threaded into Eval (and thus into the host-function
 // calls the predicate makes) so cancellation / deadlines / request
@@ -1190,6 +1213,9 @@ type roleVerbGrants interface {
 func (r *PolicyResolver) passes(
 	ctx context.Context, bc *bindingContext, prog *predicate.Program, role string,
 ) bool {
+	if bc.withheld {
+		return false
+	}
 	if prog == nil || isStaticGrants(ctx) {
 		return true
 	}

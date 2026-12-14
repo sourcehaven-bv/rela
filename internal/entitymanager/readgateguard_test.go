@@ -59,7 +59,11 @@ var callerGates = map[string]string{
 	"checkRowRefs": "called from prepareCreate, which creates the row, and from updateCore, whose " +
 		"entry points gate the row first",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
-	"authorizeTag":      "VersionTags.prepare runs requireReadableRow on the row before calling it",
+	"withRowGrantCheck": "updateCore's entry points gate the row first; a row hidden since then answers 403, " +
+		"which names a row the caller read a moment ago",
+	"authorize": "cascadeSources.authorize: authorizeCascadeRelations judges visibility before it reports " +
+		"a refusal, so a hidden source is not named",
+	"authorizeTag": "VersionTags.prepare runs requireReadableRow on the row before calling it",
 	"authorizeRename": "RenameEntity runs requireReadableRow on the family before it calls " +
 		"familyRename.inTx, which authorizes that family and its renamed copy",
 	"inTx": "familyRename.inTx: RenameEntity gates the family before the transaction",

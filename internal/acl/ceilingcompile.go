@@ -299,9 +299,25 @@ func (c compiledCeiling) clamp(role RoleDef) RoleDef {
 	// OpConvert. The destination is checked per request, in decideFamily.
 	role.Convert = filterTypes(filterTypes(role.Convert, c.update), c.del)
 	role.Delete = filterTypes(role.Delete, c.del)
+	role.Rows = c.filterRows(role.Rows)
 	role.Worlds = filterWorlds(role.Worlds, c.worlds)
 	role.Permissions = filterPermissions(role.Permissions, c.permissions)
 	return role
+}
+
+// filterRows drops the conditional grants whose verb the ceiling withholds on
+// their type.
+func (c compiledCeiling) filterRows(rows []RowGrant) []RowGrant {
+	if len(rows) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(g RowGrant) bool {
+		if g.Verb == VerbRead {
+			return !c.permitsRead(g.Type())
+		}
+		op, ok := g.Verb.op()
+		return !ok || !c.permitsVerb(op, g.Type())
+	})
 }
 
 // filterWorlds intersects a role's world grants with the ceiling's world

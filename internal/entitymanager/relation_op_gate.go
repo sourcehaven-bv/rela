@@ -60,6 +60,12 @@ func relationSources(
 	if len(rows) == 0 {
 		return nil, nil
 	}
+	return sourcesOfRows(ctx, m, rows)
+}
+
+// sourcesOfRows judges an edge of a whole entity on rows, the rows the caller
+// reads, and once for a face they may not read. rows is not empty.
+func sourcesOfRows(ctx context.Context, m *Manager, rows []*entity.Entity) ([]acl.EdgeSource, error) {
 	out := make([]acl.EdgeSource, 0, len(rows)+1)
 	for _, e := range rows {
 		out = append(out, acl.EdgeSource{Row: e})
@@ -166,8 +172,14 @@ func checkRelationOp(
 	if err != nil {
 		return err
 	}
+	return judgeRelationOp(ctx, m, sources, key.Type, op)
+}
+
+func judgeRelationOp(
+	ctx context.Context, m *Manager, sources []acl.EdgeSource, relType string, op acl.Op,
+) error {
 	for _, src := range sources {
-		if d := m.deps.FieldGate.CheckRelationOp(ctx, src, key.Type, op); d != nil {
+		if d := m.deps.FieldGate.CheckRelationOp(ctx, src, relType, op); d != nil {
 			return recordFieldDenial(ctx, m, src.Row, d)
 		}
 	}

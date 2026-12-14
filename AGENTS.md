@@ -149,6 +149,18 @@ your session id or `"$(hostname)-$$"`:
   callback back. `TestSearchFieldScope_AgreesWithFieldVerdicts` pins the
   compiled scope to `FieldVerdicts`; `storetest.RunFieldScopeSearchTests` pins
   every backend.
+- **Whether a role applies to a row can depend on the row (TKT-3X3P163).** A
+  `read:`, `update:` or `delete:` entry may carry a `when:` on the entity's
+  stored properties. `acl.RoleDef.Rows` holds those entries, apart from the
+  plain verb lists, so code that reads only `role.Read` or
+  `Request.RoleGrantsVerbOnFace` misses them and fails closed. Decide about a
+  stored row with `acl.RolesOnRow`, about a create with
+  `acl.RolesOnNewRow`, and about a past version with
+  `acl.RolesOnUnknownRow`. `RoleDef.Widest` is for reports and load checks
+  that ask "can this ever be allowed", never for a decision. In a store
+  query the condition goes in `GraphQuery.Any` branches, not in the top-level
+  `Props`. A write whose verdict depends on the row
+  (`acl.WriteDependsOnRow`) is authorized again inside its transaction.
 - **Read-out paths go through visibility wrappers, base readers stay ungated.**
   Read-side ACL (entity row-gating + field-level `visible:` redaction) is
   enforced by `internal/visibility` decorators (`Reader`, the tracer decorator)

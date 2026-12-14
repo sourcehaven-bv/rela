@@ -183,6 +183,9 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
 
 - The caller records a refusal as `denied-write` and limits the rate of calls.
   `Plan` does neither.
+- The `relations:` rules of a proposed edge are the ones a `FieldGated` write
+  asks (`judgeRelationOp`). `edgeSources` judges the source as the earlier ops
+  leave it. Do not add a second relation gate to the planner.
 - A new check in an ordinary write belongs in `Plan` too, unless it is in the
   next list.
 - Only the apply checks these, because they depend on several ops, or on what

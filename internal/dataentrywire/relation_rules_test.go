@@ -5,6 +5,7 @@ package dataentrywire
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -18,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -89,7 +91,7 @@ func relationRulesServices(t *testing.T) (*appbuild.Services, *audit.Memory) {
 	}
 	for name, body := range map[string]string{
 		project.SchemaFile: relationRulesSchema, "acl.yaml": relationRulesPolicy,
-		"data-entry.yaml": "app:\n  name: Test\n",
+		"app.yaml": "app:\n  name: Test\n",
 	} {
 		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
 			t.Fatal(err)
@@ -182,8 +184,8 @@ func TestRemoteMCP_RelationRules(t *testing.T) {
 	}
 }
 
-// TestRelationRules_ManagerAgreesWithWeb pins that the field-gated manager
-// and the data-entry API give the same answer for an edge of a whole faced
+// TestRelationRules_ManagerAgreesWithWeb pins that the field-gated manager,
+// the planner of proposed changes and the data-entry API give the same answer for an edge of a whole faced
 // entity. A caller who cannot read a face gets the same refusal whether or not
 // that face is stored.
 func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
@@ -196,6 +198,8 @@ func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
 	seedRow(t, svc, "policy", "P-draft-only", "draft", "open")
 	seedRow(t, svc, "policy", "P-draft-shut", "draft", "shut")
 	gated := entitymanager.FieldGated(svc.EntityManager())
+
+	planner := relationPlanner(t, svc)
 
 	for _, tc := range []struct {
 		user, policy string
@@ -213,12 +217,16 @@ func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
 		t.Run(tc.user+" "+tc.policy, func(t *testing.T) {
 			ctx := boundCtxFrom(context.Background(), t, svc, tc.user)
 			key := entity.RelationKey{From: tc.policy, Type: "covers", To: "T-1"}
+			_, planErr := planner.Plan(ctx, nil, entitymanager.ChangeOp{Kind: entitymanager.ChangeRelate, Relation: key})
 			_, err := gated.CreateRelation(ctx, key, entity.RelationOptions{})
 			if tc.allowed != (err == nil) {
 				t.Errorf("manager: err = %v, want allowed = %v", err, tc.allowed)
 			}
 			if err != nil && !strings.Contains(err.Error(), "relation-affordance:not-creatable:covers") {
 				t.Errorf("manager refused for another reason: %v", err)
+			}
+			if fmt.Sprint(planErr) != fmt.Sprint(err) {
+				t.Errorf("a proposal answers %v, the write %v", planErr, err)
 			}
 			if err == nil {
 				if err := svc.Store().DeleteRelation(context.Background(), key); err != nil {
@@ -232,6 +240,97 @@ func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
 			}
 			if code >= http.StatusBadRequest && !strings.Contains(body, "relation-affordance:not-creatable:covers") {
 				t.Errorf("web refused for another reason: %d %s", code, body)
+			}
+		})
+	}
+}
+
+type noReservedIDs struct{}
+
+func (noReservedIDs) HighestReserved(context.Context, string) (int, error) { return 0, nil }
+
+// relationPlanner plans proposed changes on the store and policy of svc.
+func relationPlanner(t *testing.T, svc *appbuild.Services) *entitymanager.Changesets {
+	t.Helper()
+	gate, err := appbuild.BuildFieldWriteGate(svc.Meta(), svc.Store(), svc.ACL())
+	if err != nil {
+		t.Fatal(err)
+	}
+	machines, err := transitions.CompileTransitions(svc.Meta())
+	if err != nil {
+		t.Fatal(err)
+	}
+	visible, err := entitymanager.NewAllowAllCopyVisibility(svc.Store())
+	if err != nil {
+		t.Fatal(err)
+	}
+	mgr, err := entitymanager.New(entitymanager.Deps{
+		Store: svc.Store(), Meta: svc.Meta(), Templater: svc.Templater(), Audit: audit.Nop{}, ACL: svc.ACL(),
+		FieldGate: gate, Transitions: machines,
+		AnchorGuard: entitymanager.NopAnchorGuard{}, ReservedIDs: noReservedIDs{},
+		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: visible,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	planner, err := entitymanager.NewChangesets(mgr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return planner
+}
+
+// TestRelationRules_PlanFollowsEarlierChanges pins that a proposed edge is
+// judged on its source as the earlier changes of the proposal leave it, as a
+// live write after them would be.
+func TestRelationRules_PlanFollowsEarlierChanges(t *testing.T) {
+	svc, _ := relationRulesServices(t)
+	seedRow(t, svc, "ticket", "T-1", "", "target")
+	for _, title := range []string{"open", "shut"} {
+		seedRow(t, svc, "policy", "P-"+title, "draft", title)
+	}
+	planner := relationPlanner(t, svc)
+	create := func(id string, face entity.Face, title string) entitymanager.ChangeOp {
+		return entitymanager.ChangeOp{
+			Kind: entitymanager.ChangeCreate, Type: "policy",
+			Ref: entity.Ref{ID: id, Face: face}, Values: map[string]any{"title": title},
+		}
+	}
+	patch := func(id, title string) entitymanager.ChangeOp {
+		op := create(id, "draft", title)
+		op.Kind, op.Type = entitymanager.ChangePatch, ""
+		return op
+	}
+	for name, tc := range map[string]struct {
+		user, policy string
+		earlier      entitymanager.ChangeOp
+		allowed      bool
+	}{
+		"patched to open":             {"bob", "P-shut", patch("P-shut", "open"), true},
+		"patched to shut":             {"bob", "P-open", patch("P-open", "shut"), false},
+		"new open row":                {"bob", "P-new", create("P-new", "draft", "open"), true},
+		"new shut row":                {"bob", "P-new", create("P-new", "draft", "shut"), false},
+		"new row, face may be hidden": {"alice", "P-new", create("P-new", "draft", "open"), false},
+		"new face of a shut row":      {"bob", "P-shut", create("P-shut", "published", "open"), false},
+		"new shut face":               {"bob", "P-open", create("P-open", "published", "shut"), false},
+		"new open face":               {"bob", "P-open", create("P-open", "published", "open"), true},
+	} {
+		t.Run(name, func(t *testing.T) {
+			ctx := boundCtxFrom(context.Background(), t, svc, tc.user)
+			first, err := planner.Plan(ctx, nil, tc.earlier)
+			if err != nil {
+				t.Fatalf("the earlier change: %v", err)
+			}
+			first.Op.Seq = 1
+			_, err = planner.Plan(ctx, []entitymanager.ChangeOp{first.Op}, entitymanager.ChangeOp{
+				Kind:     entitymanager.ChangeRelate,
+				Relation: entity.RelationKey{From: tc.policy, Type: "covers", To: "T-1"},
+			})
+			if tc.allowed != (err == nil) {
+				t.Errorf("err = %v, want allowed = %v", err, tc.allowed)
+			}
+			if err != nil && !strings.Contains(err.Error(), "relation-affordance:not-creatable:covers") {
+				t.Errorf("refused for another reason: %v", err)
 			}
 		})
 	}

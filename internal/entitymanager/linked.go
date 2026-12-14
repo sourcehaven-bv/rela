@@ -75,9 +75,9 @@ type LinkedResult struct {
 // existing end's cardinality bound and ownership rules, so a full bound
 // writes nothing on a store that cannot roll back. The relation ACL runs
 // before the new entity has an id. That is sound
-// because a relation write is decided from the source type and the
-// caller's global roles only, never from the source id (pinned by
-// acl.TestRelationWrite_DecisionIgnoresSourceID).
+// because the create of an edge without a source id is decided from the
+// source type and the caller's global roles only: there is no stored row
+// whose values a grant's `when:` could read.
 //
 // The audit records of the entity and the edge are written in the
 // transaction, each after its row. The alias notification, the automations

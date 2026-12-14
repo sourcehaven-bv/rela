@@ -497,6 +497,10 @@ deliberate, reviewed reason to tolerate the lower-severity findings.
 An `info` finding is a fact, not a problem, and no `--fail-on` threshold
 counts it. The audit reports one for each `role_relations:` entry with a
 `when:` condition, so a reviewer sees which access expires.
+It also reports one for each role that can write a property which a
+conditional `read:`, `update:` or `delete:` entry compares. Rows without a
+value for such a property are a `low` finding, because no conditional entry
+covers them.
 
 Use `-o json` for machine-readable output. A clean, well-gated policy
 reports no findings and exits zero.
@@ -2175,6 +2179,48 @@ Before you upgrade, look in `acl.yaml` for `relations:` grants with
 principals above hold those roles. To allow the write, give the principal a
 role that allows the edge, or move the write into another trigger output, such as `relate`. As with
 fields, a relation is writable when any role the principal holds allows it.
+
+## Row access by property value
+
+A `when:` on a `read:`, `update:` or `delete:` entry makes access depend on
+the row's own stored values. The grammar and the rules for a policy author
+are in the [overview](acl-overview.md#access-that-depends-on-a-property).
+This section lists what the gates guarantee.
+
+- **One query decides every read.** The condition becomes part of the row
+  gate's store query. Lists, totals, search, `?include=`, gantt charts,
+  roll-ups and single reads all use that query, so a hidden row is left out
+  before anything is counted or added up.
+- **Each face is judged on its own values.** A private draft does not hide a
+  published face that meets the condition.
+- **The load is strict.** A condition the store cannot answer exactly fails
+  the load, and so does an unknown key in a role. A mistyped key was ignored
+  before; now it is an error. An older rela binary refuses a policy with a
+  conditional entry rather than reading it as a plain one.
+- **Writes are judged twice.** The check before the write decides the answer.
+  Inside the write's transaction rela asks again about the row as it is then.
+  This covers updates, deletes, soft deletes and renames. A copy onto an
+  existing entity fails when that entity changed since the check. A relation
+  write is not judged again: a source row that changes in the same instant is
+  judged on its earlier values.
+- **Past versions.** A read at an earlier moment judges the condition on the
+  row as it is now. An entity deleted since then is hidden from a role that
+  reads its type under a condition. Field blocks of such a role grant nothing
+  on a past version.
+- **Failure closes.** When the store cannot answer a condition, no
+  conditional grant counts.
+- **A client ceiling only removes.** A baseline that denies a type does not
+  turn a conditional role into an unconditional one.
+
+The condition property now carries access control. Its value is written
+through the ordinary field gate, so the `fields:` limits of
+[MCP and scripts](#field-write-grants-on-mcp-and-scheduled-scripts) apply:
+the `rela` CLI, stdio MCP and triggers do not check `fields:`. A trigger in
+the Configure space may not write a property that a condition reads.
+
+Changing the property can widen access. A user who may write `privacy` on a
+row can open it to everyone who holds the matching role. An update that hides
+the row from its own writer is allowed.
 
 ## `related(...)` in a grant's `when:`
 
