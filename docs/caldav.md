@@ -263,6 +263,20 @@ to-do can still save the fields it may write. `read_only:` is the right tool for
 however well-behaved, gets to own the title" — the write still succeeds for the
 fields a client legitimately owns.
 
+**A hidden property.** When a role's `visible:` block hides a mapped property,
+the client gets the to-do without its value: an empty text, no date, or an open
+to-do for a hidden status. "Unchanged" means equal to that to-do. A client that
+sends it back can still save the other fields, and the hidden value stays. A
+change to the hidden property refuses the whole update, also when the new value
+happens to equal the stored one, so a caller cannot find the value by guessing.
+A field in `read_only:` is still discarded without a refusal.
+
+A caller who cannot see the status property can therefore not complete a to-do.
+A caller who cannot see the `completed_at:` property cannot reopen one, and
+cannot complete one when the client also sends a completion time, as most
+clients do. A completion time sent for a to-do that is already completed is
+ignored when the caller has no stored one to see.
+
 **Neither refuses the write on the wire.** A denied CalDAV update answers `2xx`
 carrying the entity **as it actually stands**, with the `ETag` suppressed — the
 same shape `read_only:` uses, and the same one Apple's CalendarServer uses for

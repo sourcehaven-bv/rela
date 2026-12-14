@@ -2554,8 +2554,8 @@ kanbans:
       title: title
 ```
 
-**A condition that does not compile is a startup error**, naming the view and
-the offending attribute:
+**`rela validate` refuses a condition that does not compile**, naming the view
+and the offending attribute:
 
 ```text
 view condition errors:
@@ -2565,13 +2565,11 @@ view condition errors:
 
 (One line in the real output; wrapped here to fit.)
 
-That is deliberate — a filter that silently matches nothing is far harder to
-notice than a server that refuses to start.
-
-A condition that stops compiling after a hot reload of `app.yaml` does
-not stop the server. The problem is logged once per reload, and that list or
-kanban answers with an error (HTTP 500) until the condition is fixed. It never
-falls back to showing every row. Other lists keep their conditions.
+The server does not check this before it starts. At startup and after each
+reload of `app.yaml` it logs the problem, and that list or kanban answers with
+an error (HTTP 500) until the condition is fixed. It never falls back to showing
+every row. Other lists keep their conditions. Run `rela validate` before you
+deploy a change.
 
 #### It is a different language from `filters:`
 
@@ -3280,9 +3278,11 @@ queries:
 Names of queries, marks and params start with a lowercase letter and hold only
 lowercase letters, digits and underscores, up to 64 characters. rela checks the
 section when it loads the project and refuses an unknown property, relation,
-scope or operator. A filter needs a value, and a property takes one filter per
-operator; use `where` for anything else. An anchor needs `direction` when the
-type is on both sides of the relation.
+scope or operator. A `where` or mark that does not compile is refused by
+`rela validate` only: the server starts, logs the problem, and answers a read
+that uses the condition with HTTP 500. A filter needs a value, and a property
+takes one filter per operator; use `where` for anything else. An anchor needs
+`direction` when the type is on both sides of the relation.
 
 ### Reading a query
 
@@ -8537,8 +8537,8 @@ The button appears only when all of these hold:
   language as a list's [`condition:`](#conditions-condition). If it reads a
   property that `visible:` hides from the user, the action is not offered to
   them at all, so a test such as `entity.status ~= 'approved'` cannot pass on
-  a value they cannot see. `related(...)` is not available here. An
-  expression that does not compile is a startup error.
+  a value they cannot see. `related(...)` is not available here.
+  `rela validate` refuses an expression that does not compile.
 - **`permission`**, if given, is held by the user. It is a global named
   permission from a role's `permissions:` list in `acl.yaml`, as on commands
   and documents. As there, the name is not checked against `acl.yaml` at

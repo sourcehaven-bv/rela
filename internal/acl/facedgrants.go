@@ -57,6 +57,7 @@ func (p *Policy) validateFacedWriteGrants(meta MetamodelView, refused map[string
 			list []string
 		}{
 			{"create", role.Create}, {"update", role.Update}, {"delete", role.Delete},
+			{"update", role.rowEntries(VerbUpdate)}, {"delete", role.rowEntries(VerbDelete)},
 		} {
 			errs = append(errs, facedWriteGrantErrors(meta, refused, name, verb.name, verb.list)...)
 		}

@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -80,6 +81,8 @@ func RunAll(t *testing.T, newStore Factory) {
 		"RefusesForgedAndNUL":        testRefusesForgedAndNUL,
 		"PurgeProposer":              testPurgeProposer,
 		"HookInputChecks":            testHookInputChecks,
+		"ReservedIDs":                testReservedIDs,
+		"ReservationEnds":            testReservationEnds,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -97,6 +100,8 @@ func RunConcurrency(t *testing.T, newStore Factory) {
 		"ClaimOneWins": testConcurrentClaimOneWins,
 		"AppendCap":    testConcurrentAppendCap,
 		"CreateCap":    testConcurrentCreateCap,
+		"SameID":       testConcurrentSameID,
+		"CreateAppend": testConcurrentCreateAppend,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -119,6 +124,18 @@ func PatchOp(target string) proposals.Op {
 		Kind: proposals.OpPatch, Target: faceless(target), Type: "task", BaseVersion: "v1",
 		Values: []proposals.Value{{Property: "title", Base: json.RawMessage(`"old"`), Proposed: json.RawMessage(`"new"`)}},
 	}
+}
+
+// CreateOp returns a valid create op whose id target rela generated.
+func CreateOp(target string) proposals.Op {
+	return proposals.Op{Kind: proposals.OpCreate, Type: "ticket", Target: faceless(target), Generated: true}
+}
+
+// ChosenIDOp is [CreateOp] with an id the proposer chose.
+func ChosenIDOp(target string) proposals.Op {
+	op := CreateOp(target)
+	op.Generated = false
+	return op
 }
 
 // RelateOp returns a valid relate op from from to to.
@@ -1016,4 +1033,140 @@ func testHookInputChecks(t *testing.T, newStore Factory) {
 func faceless(id string) entity.Ref {
 	e := entity.Entity{ID: id}
 	return e.Ref()
+}
+
+func requireHighest(ctx context.Context, t *testing.T, s proposals.Store, prefix string, want int, now time.Time) {
+	t.Helper()
+	got, err := s.HighestReserved(ctx, prefix, now)
+	require.NoError(t, err)
+	require.Equal(t, want, got, "highest reserved number of %s", prefix)
+}
+
+func testReservedIDs(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	s := newStore(t)
+	requireHighest(ctx, t, s, "T", 0, T0)
+	first := create(t, s, NewChangeset(agent, 1))
+	ops := []proposals.Op{
+		CreateOp("T-9"), CreateOp("T-010"), CreateOp("t-0012"), CreateOp("TX-99"), CreateOp("T-13a"),
+		CreateOp("T-99999999999999999999"), CreateOp("T-1000000000000000000"), PatchOp("T-50"), RelateOp("T-60", "T-61"),
+		ChosenIDOp("T-777"),
+	}
+	_, err := s.Append(ctx, first.ID, agent, first.Source, ops, T0)
+	require.NoError(t, err)
+	for prefix, want := range map[string]int{"T": 12, "T-": 12, "t": 12, "TX": 99, "%": 0} {
+		requireHighest(ctx, t, s, prefix, want, T0)
+	}
+
+	second := create(t, s, NewChangeset(other, 2))
+	for name, id := range map[string]string{"same id": "T-9", "other case": "T-0012"} {
+		_, err = s.Append(ctx, second.ID, other, second.Source, []proposals.Op{PatchOp("A-1"), CreateOp(id)}, T0)
+		require.ErrorIs(t, err, proposals.ErrIDTaken, name)
+	}
+	_, err = s.Append(ctx, second.ID, other, second.Source, []proposals.Op{CreateOp("N-1"), CreateOp("n-1")}, T0)
+	require.ErrorIs(t, err, proposals.ErrIDTaken, "twice in one append")
+	got, err := s.Get(ctx, second.ID, T0)
+	require.NoError(t, err)
+	assert.Empty(t, got.Ops, "a refused append stores nothing")
+	_, err = s.Append(ctx, first.ID, agent, first.Source, []proposals.Op{CreateOp("T-9")}, T0)
+	require.ErrorIs(t, err, proposals.ErrIDTaken, "twice in one changeset")
+	_, err = s.Append(ctx, second.ID, other, second.Source, []proposals.Op{PatchOp("T-9"), CreateOp("T-14")}, T0)
+	require.NoError(t, err, "a patch of a proposed id is no create")
+	_, err = s.Append(ctx, second.ID, other, second.Source, []proposals.Op{ChosenIDOp("T-777"), ChosenIDOp("T-9")}, T0)
+	require.NoError(t, err, "a chosen id holds nothing, and is refused only when it is applied")
+}
+
+func testReservationEnds(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	later := T0.Add(time.Minute)
+	ends := map[string]func(t *testing.T, s proposals.Store, cs proposals.Changeset) time.Time{
+		"withdrawn": func(t *testing.T, s proposals.Store, cs proposals.Changeset) time.Time {
+			t.Helper()
+			_, err := s.Transition(ctx, cs.ID, []proposals.Status{proposals.StatusSubmitted},
+				proposals.StatusWithdrawn, later.Add(day), later)
+			require.NoError(t, err)
+			return later
+		},
+		"rejected": func(t *testing.T, s proposals.Store, cs proposals.Changeset) time.Time {
+			t.Helper()
+			_, err := s.RejectOps(ctx, cs.ID, []int{1}, "alice", later.Add(day), later)
+			require.NoError(t, err)
+			return later
+		},
+		"expired": func(_ *testing.T, _ proposals.Store, cs proposals.Changeset) time.Time {
+			return cs.Expires.Add(time.Second)
+		},
+	}
+	for name, end := range ends {
+		t.Run(name, func(t *testing.T) {
+			s := newStore(t)
+			const held = 7
+			cs := withOps(t, s, 1, CreateOp("T-7"), PatchOp("A-1")) //nolint:contextcheck // seeds the store
+			requireHighest(ctx, t, s, "T", held, later)
+			now := end(t, s, cs)
+			requireHighest(ctx, t, s, "T", 0, now)
+			next := NewChangeset(other, 2)
+			next.Expires = now.Add(day)
+			_, err := s.Create(ctx, next, now)
+			require.NoError(t, err)
+			_, err = s.Append(ctx, next.ID, other, next.Source, []proposals.Op{CreateOp("T-7")}, now)
+			require.NoError(t, err, "the id is free again")
+		})
+	}
+}
+
+func testConcurrentSameID(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	s := newStore(t)
+	const racers = 8
+	sets := make([]proposals.Changeset, 0, racers)
+	for n := range racers {
+		sets = append(sets, create(t, s, NewChangeset(agent, n+1)))
+	}
+	var wg sync.WaitGroup
+	var won atomic.Int32
+	for _, cs := range sets {
+		wg.Go(func() {
+			_, err := s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{CreateOp("T-1")}, T0)
+			switch {
+			case err == nil:
+				won.Add(1)
+			case !errors.Is(err, proposals.ErrIDTaken):
+				t.Errorf("append: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	assert.Equal(t, int32(1), won.Load())
+}
+
+// testConcurrentCreateAppend runs the two writes that both serialize on a
+// store-wide lock. A wrong lock order shows as a deadlock error or a timeout.
+func testConcurrentCreateAppend(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	s := newStore(t)
+	const rounds = 8
+	cs := create(t, s, NewChangeset(agent, 1))
+	var wg sync.WaitGroup
+	for n := range rounds {
+		wg.Go(func() {
+			_, err := s.Append(ctx, cs.ID, agent, cs.Source, []proposals.Op{CreateOp(fmt.Sprintf("T-%d", n))}, T0)
+			if err != nil {
+				t.Errorf("append: %v", err)
+			}
+		})
+		wg.Go(func() {
+			if _, err := s.Create(ctx, NewChangeset(other, rounds+n), T0); err != nil {
+				t.Errorf("create: %v", err)
+			}
+		})
+	}
+	wg.Wait()
+	got, err := s.Get(ctx, cs.ID, T0)
+	require.NoError(t, err)
+	assert.Len(t, got.Ops, rounds)
 }

@@ -48,7 +48,9 @@ type localRolePrimeKey struct{}
 // The prime belongs to the ctx, not to the [Request]. The Request lives for a
 // whole HTTP request, writes included, and a write may create a conferring
 // edge; a read path primes its own ctx, so a later write never sees an answer
-// computed before it. Only read paths should call this.
+// computed before it. Only read paths should call this, and a write that
+// judges many rows inside its own transaction, on a ctx from
+// [WithoutLocalRolePrime].
 //
 // It primes the Request bound at the request edge, checked as
 // [Declarative.RequestFrom] checks it, so the checks that resolve that
@@ -67,6 +69,7 @@ func PrimeLocalRoles(ctx context.Context, ids []string) context.Context {
 	if _, err := r.d.RequestFrom(ctx); err != nil {
 		return ctx
 	}
+	ctx = primeRowFacts(ctx, r, ids)
 	b, ok := r.d.graph.(edgeBatcher)
 	if !ok {
 		return ctx
@@ -103,6 +106,9 @@ func PrimeLocalRoles(ctx context.Context, ids []string) context.Context {
 // authorizes on it: a prime is a snapshot taken before the write, and a
 // write path that inherited a primed ctx must not decide on it.
 func WithoutLocalRolePrime(ctx context.Context) context.Context {
+	if ctx.Value(rowFactsPrimeKey{}) != nil {
+		ctx = context.WithValue(ctx, rowFactsPrimeKey{}, (*rowFactsPrime)(nil))
+	}
 	if ctx.Value(localRolePrimeKey{}) == nil {
 		return ctx
 	}
