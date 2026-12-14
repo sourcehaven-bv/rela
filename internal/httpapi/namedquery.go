@@ -196,9 +196,8 @@ func replaceHiddenSort(
 		if filter.IsVirtualSortProperty(spec.Property) {
 			continue
 		}
-		if slices.ContainsFunc(types, func(t string) bool {
-			return !fields.FieldVisibleOnEveryRow(ctx, t, spec.Property)
-		}) {
+		hides := func(t string) bool { return !fields.FieldVisibleOnEveryRow(ctx, t, spec.Property) }
+		if slices.ContainsFunc(types, hides) {
 			hidden = append(hidden, spec.Property)
 		}
 	}
@@ -302,8 +301,8 @@ func queryOfRead(cfg *dataentryconfig.Config, typeName, id string) (string, data
 		return id, q, nil
 	}
 	if name, t, split := dataentryconfig.SplitListConditionID(id); split && t == typeName {
-		if q := cfg.Queries[name]; q.IsMultiType() && slices.Contains(q.EntityTypes, t) {
-			return name, q, nil
+		if multi := cfg.Queries[name]; multi.IsMultiType() && slices.Contains(multi.EntityTypes, t) {
+			return name, multi, nil
 		}
 	}
 	return "", q, fmt.Errorf("%w: unknown query %q for %s", errBadFilter, id, typeName)

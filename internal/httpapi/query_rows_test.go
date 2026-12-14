@@ -6,7 +6,6 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
-	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -37,13 +36,6 @@ import (
 // build.
 var queryRowsStores = map[string]func(t *testing.T) store.Store{
 	"memory": func(*testing.T) store.Store { return memstore.New() },
-}
-
-func eachQueryRowsStore(t *testing.T, test func(t *testing.T, st store.Store)) {
-	t.Helper()
-	for _, name := range slices.Sorted(maps.Keys(queryRowsStores)) {
-		t.Run(name, func(t *testing.T) { test(t, queryRowsStores[name](t)) })
-	}
 }
 
 // queryRowsACL has one role per way to see less: a type without a read grant,
@@ -237,23 +229,26 @@ func TestQueryRows_DeniedTypeAddsNothing(t *testing.T) {
 		{"by_note", ""},
 		{"all", "include=belongs"},
 	}
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		before := make([]string, len(requests))
-		for i, r := range requests {
-			resp, rec := app.get(t.Context(), t, "taskreader", r.id, r.query)
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.NotEmpty(t, resp.Data, "%v pins nothing without rows", r)
-			before[i] = rec.Body.String()
-		}
-		app.seedIssues()
-		for i, r := range requests {
-			_, rec := app.get(t.Context(), t, "taskreader", r.id, r.query)
-			require.Equal(t, before[i], rec.Body.String(), "%s?%s", r.id, r.query)
-		}
-		require.Equal(t, 8, app.rows(t, "admin", "all", "").Meta.Total, "the issues exist")
-	})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			before := make([]string, len(requests))
+			for i, r := range requests {
+				resp, rec := app.get(t.Context(), t, "taskreader", r.id, r.query)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.NotEmpty(t, resp.Data, "%v pins nothing without rows", r)
+				before[i] = rec.Body.String()
+			}
+			app.seedIssues()
+			for i, r := range requests {
+				_, rec := app.get(t.Context(), t, "taskreader", r.id, r.query)
+				require.Equal(t, before[i], rec.Body.String(), "%s?%s", r.id, r.query)
+			}
+			require.Equal(t, 8, app.rows(t, "admin", "all", "").Meta.Total, "the issues exist")
+		})
+	}
 }
 
 // TestQueryRows_MatchesPerTypeReads pins that a query over several types gives
@@ -271,42 +266,45 @@ func TestQueryRows_MatchesPerTypeReads(t *testing.T) {
 		{"all", "q=Alpha"},
 		{"all", "q=Alpha&via=0&context=PRJ-1"},
 	}
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		app = openQueryRowsApp(t, st)
-		require.Equal(t, 2, app.rows(t, "admin", "all", "q=Alpha").Meta.Total, "the search finds rows")
-		for _, user := range []string{"admin", "taskreader", "rowreader", "noteless"} {
-			for _, r := range requests {
-				t.Run(user+"/"+r.id+"?"+r.query, func(t *testing.T) {
-					perType := app.rows(t, user, r.id+"_task", r.query+"&sort="+sortOf(r.query))
-					issues := app.rows(t, user, r.id+"_issue", r.query+"&sort="+sortOf(r.query))
-					want := append(perType.Data, issues.Data...)
-					total := perType.Meta.Total + issues.Meta.Total
-					desc := strings.Contains(r.query, "-title")
-					slices.SortFunc(want, func(a, b v1.Entity) int {
-						c := cmp.Compare(a.Properties["title"].(string), b.Properties["title"].(string))
-						if desc {
-							c = -c
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			app = openQueryRowsApp(t, st)
+			require.Equal(t, 2, app.rows(t, "admin", "all", "q=Alpha").Meta.Total, "the search finds rows")
+			for _, user := range []string{"admin", "taskreader", "rowreader", "noteless"} {
+				for _, r := range requests {
+					t.Run(user+"/"+r.id+"?"+r.query, func(t *testing.T) {
+						perType := app.rows(t, user, r.id+"_task", r.query+"&sort="+sortOf(r.query))
+						issues := app.rows(t, user, r.id+"_issue", r.query+"&sort="+sortOf(r.query))
+						want := slices.Concat(perType.Data, issues.Data)
+						total := perType.Meta.Total + issues.Meta.Total
+						desc := strings.Contains(r.query, "-title")
+						slices.SortFunc(want, func(a, b v1.Entity) int {
+							c := cmp.Compare(a.Properties["title"].(string), b.Properties["title"].(string))
+							if desc {
+								c = -c
+							}
+							return cmp.Or(c, cmp.Compare(a.ID, b.ID))
+						})
+						for page := 1; page <= len(want)/2+2; page++ {
+							got := app.rows(t, user, r.id, fmt.Sprintf("%s&per_page=2&page=%d", r.query, page))
+							require.Equal(t, total, got.Meta.Total, "total")
+							start := min((page-1)*2, len(want))
+							end := min(start+2, len(want))
+							require.Equal(t, end < len(want), got.Meta.HasMore, "has_more on page %d", page)
+							require.Len(t, got.Data, end-start)
+							for i, row := range want[start:end] {
+								require.Equal(t, row, got.Data[i], "page %d row %d", page, i)
+							}
 						}
-						return cmp.Or(c, cmp.Compare(a.ID, b.ID))
 					})
-					for page := 1; page <= len(want)/2+2; page++ {
-						got := app.rows(t, user, r.id, fmt.Sprintf("%s&per_page=2&page=%d", r.query, page))
-						require.Equal(t, total, got.Meta.Total, "total")
-						start := min((page-1)*2, len(want))
-						end := min(start+2, len(want))
-						require.Equal(t, end < len(want), got.Meta.HasMore, "has_more on page %d", page)
-						require.Len(t, got.Data, end-start)
-						for i, row := range want[start:end] {
-							require.Equal(t, row, got.Data[i], "page %d row %d", page, i)
-						}
-					}
-				})
+				}
 			}
-		}
-	})
+		})
+	}
 }
 
 // sortOf is the sort a request without one gets from the query.
@@ -320,16 +318,19 @@ func sortOf(query string) string {
 // TestQueryRows_FieldHiddenOnOneType pins that a sort or param on a property
 // hidden on one of the types is refused, as on the read of that type.
 func TestQueryRows_FieldHiddenOnOneType(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		for _, query := range []string{"sort=note", "sort=-note", "sort=title,note", "p.note=n9", "p.note=n1&p.note=n9"} {
-			_, rec := app.get(t.Context(), t, "noteless", "work", query)
-			assertUnreadablePropertyRejected(t, rec, "note")
-			require.NotEmpty(t, app.rows(t, "admin", "work", query).Data, query)
-		}
-	})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			for _, query := range []string{"sort=note", "sort=-note", "sort=title,note", "p.note=n9", "p.note=n1&p.note=n9"} {
+				_, rec := app.get(t.Context(), t, "noteless", "work", query)
+				assertUnreadablePropertyRejected(t, rec, "note")
+				require.NotEmpty(t, app.rows(t, "admin", "work", query).Data, query)
+			}
+		})
+	}
 }
 
 var updatedStamp = regexp.MustCompile(`"_updated":"[^"]*"`)
@@ -338,143 +339,158 @@ var updatedStamp = regexp.MustCompile(`"_updated":"[^"]*"`)
 // sort names a hidden property gives the rows in order of their id and says
 // so, and that the hidden value changes nothing.
 func TestQueryRows_HiddenDefaultSortFallsBackToID(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		requests := []struct {
-			id, query string
-			want      []string
-		}{
-			{"by_note", "", []string{"ISS-1", "ISS-2", "ISS-3", "ISS-4", "TASK-1", "TASK-2", "TASK-3", "TASK-4"}},
-			{"by_note", "via=0&context=PRJ-1", []string{"ISS-1", "ISS-2", "TASK-1", "TASK-2", "TASK-3"}},
-			{"by_note_issue", "", []string{"ISS-1", "ISS-2", "ISS-3", "ISS-4"}},
-			{"by_note_issue", "via=0&context=PRJ-1", []string{"ISS-1", "ISS-2"}},
-		}
-		bodies := make([]string, len(requests))
-		read := func(i int) string {
-			r := requests[i]
-			resp, rec := app.get(t.Context(), t, "noteless", r.id, r.query)
-			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-			require.Equal(t, r.want, rowIDs(resp), "%s?%s", r.id, r.query)
-			require.Equal(t, []string{"note"}, resp.Meta.SortIgnored)
-			return updatedStamp.ReplaceAllString(rec.Body.String(), "")
-		}
-		for i := range requests {
-			bodies[i] = read(i)
-		}
-		e, err := st.GetEntity(t.Context(), entity.Ref{ID: "ISS-1"})
-		require.NoError(t, err)
-		e.Properties["note"] = "a0"
-		require.NoError(t, st.UpdateEntity(t.Context(), e))
-		for i := range requests {
-			require.Equal(t, bodies[i], read(i))
-		}
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			requests := []struct {
+				id, query string
+				want      []string
+			}{
+				{"by_note", "", []string{"ISS-1", "ISS-2", "ISS-3", "ISS-4", "TASK-1", "TASK-2", "TASK-3", "TASK-4"}},
+				{"by_note", "via=0&context=PRJ-1", []string{"ISS-1", "ISS-2", "TASK-1", "TASK-2", "TASK-3"}},
+				{"by_note_issue", "", []string{"ISS-1", "ISS-2", "ISS-3", "ISS-4"}},
+				{"by_note_issue", "via=0&context=PRJ-1", []string{"ISS-1", "ISS-2"}},
+			}
+			bodies := make([]string, len(requests))
+			read := func(i int) string {
+				r := requests[i]
+				resp, rec := app.get(t.Context(), t, "noteless", r.id, r.query)
+				require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+				require.Equal(t, r.want, rowIDs(resp), "%s?%s", r.id, r.query)
+				require.Equal(t, []string{"note"}, resp.Meta.SortIgnored)
+				return updatedStamp.ReplaceAllString(rec.Body.String(), "")
+			}
+			for i := range requests {
+				bodies[i] = read(i)
+			}
+			e, err := st.GetEntity(t.Context(), entity.Ref{ID: "ISS-1"})
+			require.NoError(t, err)
+			e.Properties["note"] = "a0"
+			require.NoError(t, st.UpdateEntity(t.Context(), e))
+			for i := range requests {
+				require.Equal(t, bodies[i], read(i))
+			}
 
-		seen := app.rows(t, "admin", "by_note", "")
-		require.Equal(t, "ISS-1", seen.Data[0].ID, "the admin sees the order by note")
-		require.Empty(t, seen.Meta.SortIgnored)
-		_, rec := app.get(t.Context(), t, "noteless", "by_note", "sort=note")
-		assertUnreadablePropertyRejected(t, rec, "note")
-	})
+			seen := app.rows(t, "admin", "by_note", "")
+			require.Equal(t, "ISS-1", seen.Data[0].ID, "the admin sees the order by note")
+			require.Empty(t, seen.Meta.SortIgnored)
+			_, rec := app.get(t.Context(), t, "noteless", "by_note", "sort=note")
+			assertUnreadablePropertyRejected(t, rec, "note")
+		})
+	}
 }
 
 // TestQueryRows_HiddenContextIsIndistinguishable pins that a context the
 // reader may not read, one that does not exist and one of another type give
 // the same answer.
 func TestQueryRows_HiddenContextIsIndistinguishable(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		var bodies []string
-		for _, context := range []string{"PRJ-1", "PRJ-404", "TASK-1", "rowreader", "PRJ-1@x"} {
-			_, rec := app.get(t.Context(), t, "contextless", "all", "via=0&context="+url.QueryEscape(context))
-			require.Equal(t, http.StatusNotFound, rec.Code, context)
-			bodies = append(bodies, rec.Body.String())
-		}
-		for _, b := range bodies {
-			require.Equal(t, bodies[0], b)
-		}
-		require.NotEmpty(t, app.rows(t, "admin", "all", "via=0&context=PRJ-1").Data)
-	})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			var bodies []string
+			for _, context := range []string{"PRJ-1", "PRJ-404", "TASK-1", "rowreader", "PRJ-1@x"} {
+				_, rec := app.get(t.Context(), t, "contextless", "all", "via=0&context="+url.QueryEscape(context))
+				require.Equal(t, http.StatusNotFound, rec.Code, context)
+				bodies = append(bodies, rec.Body.String())
+			}
+			for _, b := range bodies {
+				require.Equal(t, bodies[0], b)
+			}
+			require.NotEmpty(t, app.rows(t, "admin", "all", "via=0&context=PRJ-1").Data)
+		})
+	}
 }
 
 // TestQueryRows_AnchorCountsReadableRowsOnly pins that the rows and total of a
 // read with a context are those related to it that the reader may read. The
 // query has no condition, so only the context keeps it off the store path.
 func TestQueryRows_AnchorCountsReadableRowsOnly(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		for user, want := range map[string][]string{
-			"admin":      {"ISS-2", "TASK-2", "ISS-1", "TASK-1", "TASK-3"},
-			"rowreader":  {"TASK-2", "ISS-1", "TASK-1", "TASK-3"},
-			"taskreader": {"TASK-2", "TASK-1", "TASK-3"},
-		} {
-			got := app.rows(t, user, "all", "via=0&context=PRJ-1")
-			require.Equal(t, want, rowIDs(got), user)
-			require.Equal(t, len(want), got.Meta.Total, user)
-		}
-	})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			for user, want := range map[string][]string{
+				"admin":      {"ISS-2", "TASK-2", "ISS-1", "TASK-1", "TASK-3"},
+				"rowreader":  {"TASK-2", "ISS-1", "TASK-1", "TASK-3"},
+				"taskreader": {"TASK-2", "TASK-1", "TASK-3"},
+			} {
+				got := app.rows(t, user, "all", "via=0&context=PRJ-1")
+				require.Equal(t, want, rowIDs(got), user)
+				require.Equal(t, len(want), got.Meta.Total, user)
+			}
+		})
+	}
 }
 
 // TestQueryRows_HiddenLinksDoNotCount pins that the limit on the rows judged
 // counts only rows the reader may read: a context with more hidden rows than
 // the limit answers as one with none.
 func TestQueryRows_HiddenLinksDoNotCount(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedRow("TASK-1", "One", "open", "", "PRJ-1")
-		app.seedRow("TASK-2", "Two", "open", "", "PRJ-1")
-		read := func(user string, limit int) ([]string, int, error) {
-			state := app.State()
-			ctx := gateCtxFor(principalCtx(user), t, app.acl)
-			q := state.Cfg.Queries["all"]
-			reach, err := queryReach(ctx, app.App, state.Meta, q,
-				url.Values{anchorParam: {"0"}, contextParam: {"PRJ-1"}})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedRow("TASK-1", "One", "open", "", "PRJ-1")
+			app.seedRow("TASK-2", "Two", "open", "", "PRJ-1")
+			read := func(user string, limit int) ([]string, int, error) {
+				state := app.State()
+				ctx := gateCtxFor(principalCtx(user), t, app.acl)
+				q := state.Cfg.Queries["all"]
+				reach, err := queryReach(ctx, app.App, state.Meta, q,
+					url.Values{anchorParam: {"0"}, contextParam: {"PRJ-1"}})
+				require.NoError(t, err)
+				r := queryRowsRead("all", q, url.Values{}, reach)
+				r.budget = newRowBudget(limit)
+				rows, total, err := app.lists.multiTypeListPage(ctx, state, r, 1, 25)
+				return entityIDs(rows), total, err
+			}
+			check := func() {
+				ids, total, err := read("taskreader", 2)
+				require.NoError(t, err)
+				require.Equal(t, []string{"TASK-1", "TASK-2"}, ids)
+				require.Equal(t, 2, total)
+				_, _, err = read("taskreader", 1)
+				require.ErrorIs(t, err, errReadTooLarge)
+			}
+			check()
+			for i := range 5 {
+				app.seedRow(fmt.Sprintf("ISS-%d", i+1), "Hidden", "open", "", "PRJ-1")
+			}
+			check()
+			_, _, err := read("admin", 6)
+			require.ErrorIs(t, err, errReadTooLarge, "the limit is shared by the types")
+			_, total, err := read("admin", 7)
 			require.NoError(t, err)
-			r := queryRowsRead("all", q, url.Values{}, reach)
-			r.budget = newRowBudget(limit)
-			rows, total, err := app.lists.multiTypeListPage(ctx, state, r, 1, 25)
-			return entityIDs(rows), total, err
-		}
-		check := func() {
-			ids, total, err := read("taskreader", 2)
-			require.NoError(t, err)
-			require.Equal(t, []string{"TASK-1", "TASK-2"}, ids)
-			require.Equal(t, 2, total)
-			_, _, err = read("taskreader", 1)
-			require.ErrorIs(t, err, errReadTooLarge)
-		}
-		check()
-		for i := range 5 {
-			app.seedRow(fmt.Sprintf("ISS-%d", i+1), "Hidden", "open", "", "PRJ-1")
-		}
-		check()
-		_, _, err := read("admin", 6)
-		require.ErrorIs(t, err, errReadTooLarge, "the limit is shared by the types")
-		_, total, err := read("admin", 7)
-		require.NoError(t, err)
-		require.Equal(t, 7, total)
-	})
+			require.Equal(t, 7, total)
+		})
+	}
 }
 
 // TestQueryRows_IncludeHidesRows pins that an include leaves out a related row
 // the reader may not read.
 func TestQueryRows_IncludeHidesRows(t *testing.T) {
-	eachQueryRowsStore(t, func(t *testing.T, st store.Store) {
-		app := newQueryRowsApp(t, st)
-		app.seedTasks()
-		app.seedIssues()
-		_, rec := app.get(t.Context(), t, "contextless", "all", "include=belongs")
-		require.Equal(t, http.StatusOK, rec.Code)
-		require.NotContains(t, rec.Body.String(), "PRJ-")
-		require.NotContains(t, rec.Body.String(), "included")
-		_, rec = app.get(t.Context(), t, "admin", "all", "include=belongs")
-		require.Contains(t, rec.Body.String(), "Project PRJ-1")
-	})
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedTasks()
+			app.seedIssues()
+			_, rec := app.get(t.Context(), t, "contextless", "all", "include=belongs")
+			require.Equal(t, http.StatusOK, rec.Code)
+			require.NotContains(t, rec.Body.String(), "PRJ-")
+			require.NotContains(t, rec.Body.String(), "included")
+			_, rec = app.get(t.Context(), t, "admin", "all", "include=belongs")
+			require.Contains(t, rec.Body.String(), "Project PRJ-1")
+		})
+	}
 }
 
 // TestQueryRows_UncompiledConditionFails pins that a condition that compiles

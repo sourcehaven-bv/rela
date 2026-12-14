@@ -226,22 +226,8 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	if q.QueryScope != "" {
 		errs = append(errs, scopeErrs(prefix, q.QueryScope)...)
 	}
-	for i, s := range q.Sort {
-		if !isBuiltinSortField(s.Property) {
-			errs = append(errs, propErrs(fmt.Sprintf("%s.sort[%d]", prefix, i), s.Property)...)
-		}
-		if !validSortDirections[s.Direction] {
-			errs = append(errs, fmt.Sprintf("%s.sort[%d]: invalid direction %q (valid: asc, desc)", prefix, i, s.Direction))
-		}
-	}
-	for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
-		if !queryNamePattern.MatchString(m) {
-			errs = append(errs, fmt.Sprintf("%s.marks[%s]: name must match %s", prefix, m, queryNamePattern))
-		}
-		if strings.TrimSpace(q.Marks[m]) == "" {
-			errs = append(errs, fmt.Sprintf("%s.marks[%s]: condition is required", prefix, m))
-		}
-	}
+	errs = append(errs, validateQuerySort(prefix, q.Sort, propErrs)...)
+	errs = append(errs, validateQueryMarks(prefix, q.Marks)...)
 	errs = append(errs, validateQueryParams(prefix, q, propErrs, scopeErrs)...)
 	for i, f := range q.Facets {
 		errs = append(errs, propErrs(fmt.Sprintf("%s.facets[%d]", prefix, i), f)...)
@@ -253,6 +239,36 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 				errs = append(errs, e...)
 				break
 			}
+		}
+	}
+	return errs
+}
+
+// validateQuerySort checks the default sort. propErrs checks one property
+// against the types of the query.
+func validateQuerySort(prefix string, sort []SortSpec, propErrs func(at, p string) []string) []string {
+	var errs []string
+	for i, s := range sort {
+		if !isBuiltinSortField(s.Property) {
+			errs = append(errs, propErrs(fmt.Sprintf("%s.sort[%d]", prefix, i), s.Property)...)
+		}
+		if !validSortDirections[s.Direction] {
+			errs = append(errs, fmt.Sprintf("%s.sort[%d]: invalid direction %q (valid: asc, desc)", prefix, i, s.Direction))
+		}
+	}
+	return errs
+}
+
+// validateQueryMarks checks the names of the marks and that each has a
+// condition. Package conditionlint compiles the conditions.
+func validateQueryMarks(prefix string, marks map[string]string) []string {
+	var errs []string
+	for _, m := range slices.Sorted(maps.Keys(marks)) {
+		if !queryNamePattern.MatchString(m) {
+			errs = append(errs, fmt.Sprintf("%s.marks[%s]: name must match %s", prefix, m, queryNamePattern))
+		}
+		if strings.TrimSpace(marks[m]) == "" {
+			errs = append(errs, fmt.Sprintf("%s.marks[%s]: condition is required", prefix, m))
 		}
 	}
 	return errs

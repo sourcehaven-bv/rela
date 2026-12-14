@@ -149,24 +149,7 @@ func CompileViewConditions(
 		name := fmt.Sprintf("pages[%s].tabs[%s].done_when", pd.Page, pd.Tab.ID)
 		compileOne(ev, meta, key, name, pd.EntityType, pd.Tab.DoneWhen, programs, &problems)
 	}
-	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
-		q := cfg.Queries[id]
-		for _, t := range q.RowTypes() {
-			if _, ok := meta.GetEntityDef(t); !ok {
-				continue
-			}
-			key := ViewConditionKey{ViewConditionQuery, q.ConditionID(id, t)}
-			compileOne(ev, meta, key, key.String()+".where", t, q.Where, programs, &problems)
-			for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
-				markID := q.ConditionID(dataentryconfig.QueryMarkConditionID(id, m), t)
-				name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
-				if q.IsMultiType() {
-					name += " for " + t
-				}
-				compileOne(ev, meta, ViewConditionKey{ViewConditionQueryMark, markID}, name, t, q.Marks[m], programs, &problems)
-			}
-		}
-	}
+	compileQueryConditions(ev, meta, cfg, programs, &problems)
 	compileActionConditions(ev, meta, cfg, programs, &problems)
 	compileLLMCandidateConditions(ev, meta, cfg, programs, &problems)
 	compileTraverseConditions(ev, meta, cfg, programs, &problems)
@@ -177,6 +160,33 @@ func CompileViewConditions(
 		programs = nil
 	}
 	return programs, problems
+}
+
+// compileQueryConditions compiles the `where:` and the marks of each named
+// query, once per type of its rows.
+func compileQueryConditions(
+	ev *predicatefns.Evaluator, meta *metamodel.Metamodel, cfg *dataentryconfig.Config,
+	programs map[ViewConditionKey]*predicate.Program, problems *[]string,
+) {
+	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
+		q := cfg.Queries[id]
+		for _, t := range q.RowTypes() {
+			if _, ok := meta.GetEntityDef(t); !ok {
+				continue
+			}
+			key := ViewConditionKey{ViewConditionQuery, q.ConditionID(id, t)}
+			compileOne(ev, meta, key, key.String()+".where", t, q.Where, programs, problems)
+			for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
+				markID := q.ConditionID(dataentryconfig.QueryMarkConditionID(id, m), t)
+				name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
+				if q.IsMultiType() {
+					name += " for " + t
+				}
+				key := ViewConditionKey{ViewConditionQueryMark, markID}
+				compileOne(ev, meta, key, name, t, q.Marks[m], programs, problems)
+			}
+		}
+	}
 }
 
 // compileActionConditions compiles each detail-page action's `when:` once per
