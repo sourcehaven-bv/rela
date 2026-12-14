@@ -45,8 +45,8 @@ on the row's own values (for example a classification) is not checked again
 against today's row. Search compiles the same rules into its field scope.
 
 A `related(...)` traversal is data, so it reads the edges at the instant.
-The read gate folded onto its endpoint is marked
-(`store.RelationPredicate.Gate`) and reads today's edges like any other
+The read gate folded onto its endpoint
+(`store.EndpointPredicate.Any`) reads today's edges like any other
 gate, in SQL on both backends and in SQLite's Go fallback
 (`store.ReadToday`). The storetest subtest
 `GateFoldedIntoATraversalReadsToday` pins it.

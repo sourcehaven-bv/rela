@@ -177,7 +177,13 @@ func newScopePushdownAppOn(t *testing.T, base store.Store) (*App, *acl.Declarati
 			seedRelation(app, &entity.Relation{From: "bob", Type: "editor-of", To: id})
 		}
 	}
-	d := mustNewACL(t, &acl.Policy{
+	d := mustNewACL(t, scopePushdownPolicy(), app.store)
+	setTestACL(t, app, d)
+	return app, d, counting
+}
+
+func scopePushdownPolicy() *acl.Policy {
+	return &acl.Policy{
 		Roles: map[string]acl.RoleDef{
 			"all":      {Read: []string{"ticket", "feature", "user"}},
 			"browse":   {Read: []string{"feature", "user"}},
@@ -187,9 +193,7 @@ func newScopePushdownAppOn(t *testing.T, base store.Store) (*App, *acl.Declarati
 		},
 		RoleRelations: map[string]acl.RoleRelationDef{"editor-of": {Confers: "editor"}},
 		Assignments:   map[string]string{"alice": "all", "bob": "browse", "dave": "tickets", "erin": "features"},
-	}, app.store)
-	setTestACL(t, app, d)
-	return app, d, counting
+	}
 }
 
 func TestListPushdown_ScopeMatchesGoPath(t *testing.T) {
@@ -299,11 +303,15 @@ func TestListPushdown_DeniedTraversalIsEmptyWithoutAScan(t *testing.T) {
 }
 
 // A traversal the gate refuses must fail the request as the Go path does,
-// never answer an empty page. For bob, the chain lands on ticket, which he
-// reads through editor-of, and then walks backwards: GateTraversal refuses
-// that shape, so Lower declines and the Go path reports the 422.
+// never answer an empty page. bob reads tickets through editor-of in a policy
+// that inherits roles: GateTraversal refuses that read, so Lower declines and
+// the Go path reports the 422.
 func TestListPushdown_RefusedTraversalFailsTheRequest(t *testing.T) {
-	app, d, _ := newScopePushdownApp(t)
+	app, _, _ := newScopePushdownApp(t)
+	p := scopePushdownPolicy()
+	p.InheritRolesThrough = []string{"implements"}
+	d := mustNewACL(t, p, app.store)
+	setTestACL(t, app, d)
 	_, rec := listEntitiesAs(principalCtx("bob"), t, app, d, "feature", "features", "query_scope=impl-reported")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "query_scope_unsupported") {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)

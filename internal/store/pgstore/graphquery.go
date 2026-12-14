@@ -500,45 +500,78 @@ func buildNarrowingSQL(b *sqlBuilder, branches []store.NarrowBranch) string {
 func buildAnySQL(
 	b *sqlBuilder, prefix string, branches []store.GraphBranch, typeArg string, sel store.FaceSelection,
 ) (with []string, cond string) {
+	cond = branchesCond(b, "e", branches, func(i int, p store.RelationPredicate, dir store.Direction) string {
+		side := "in"
+		if dir == store.DirectionOutgoing {
+			side = "out"
+		}
+		w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_%s", prefix, i, side), p, typeArg, dir, sel)
+		with = append(with, w...)
+		return gateCond("e", ex, p.Negate)
+	})
+	return with, cond
+}
+
+// endpointAnySQL renders [store.EndpointPredicate.Any] on the endpoint row
+// aliased alias. Every relation of a branch reads today's edges. Inside a gate
+// that row is today's already, so it needs no check that the id is still its.
+func endpointAnySQL(
+	b *sqlBuilder, alias string, branches []store.GraphBranch, sel store.FaceSelection,
+) string {
+	return branchesCond(b, alias, branches, func(_ int, p store.RelationPredicate, dir store.Direction) string {
+		outer := b.live
+		b.live = true
+		defer func() { b.live = outer }()
+		_, ex := nestedPredicateSQL(b, alias, p, alias, dir, sel)
+		if outer {
+			return existsCond(ex, p.Negate)
+		}
+		return gateCond(alias, ex, p.Negate)
+	})
+}
+
+// branchesCond renders branches on the row aliased alias as one disjunction.
+// edge renders the condition of one relation of branch i.
+func branchesCond(
+	b *sqlBuilder, alias string, branches []store.GraphBranch,
+	edge func(i int, p store.RelationPredicate, dir store.Direction) string,
+) string {
 	parts := make([]string, 0, len(branches))
 	for i, br := range branches {
 		var conj []string
 		if br.HasInbound != nil {
-			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_in", prefix, i), *br.HasInbound,
-				typeArg, store.DirectionIncoming, sel)
-			with = append(with, w...)
-			conj = append(conj, gateCond("e", ex, br.HasInbound.Negate))
+			conj = append(conj, edge(i, *br.HasInbound, store.DirectionIncoming))
 		}
 		if br.HasOutbound != nil {
-			w, ex := buildGatePredicateSQL(b, fmt.Sprintf("%s%d_out", prefix, i), *br.HasOutbound,
-				typeArg, store.DirectionOutgoing, sel)
-			with = append(with, w...)
-			conj = append(conj, gateCond("e", ex, br.HasOutbound.Negate))
+			conj = append(conj, edge(i, *br.HasOutbound, store.DirectionOutgoing))
 		}
 		if len(br.FaceIn) > 0 {
 			vals := make([]string, len(br.FaceIn))
 			for j, f := range br.FaceIn {
 				vals[j] = f.String()
 			}
-			conj = append(conj, "e.face = ANY("+b.arg(vals)+")")
+			conj = append(conj, alias+".face = ANY("+b.arg(vals)+")")
 		}
-		conj = append(conj, branchPropConds(b, br.Props)...)
+		conj = append(conj, branchPropConds(b, alias, br.Props)...)
 		if len(conj) == 0 {
 			conj = []string{"TRUE"}
 		}
 		parts = append(parts, "("+strings.Join(conj, " AND ")+")")
 	}
-	return with, "(" + strings.Join(parts, " OR ") + ")"
+	return "(" + strings.Join(parts, " OR ") + ")"
 }
 
-// branchPropConds renders [store.GraphBranch.Props] on the candidate row as
-// it is today, whatever the read instant (DEC-TDEF3GD). The first condition
-// requires that the row still exists.
-func branchPropConds(b *sqlBuilder, props []store.PropPredicate) []string {
+// branchPropConds renders [store.GraphBranch.Props] on the row aliased alias
+// as it is today, whatever the read instant (DEC-TDEF3GD). The first condition
+// requires that the row still exists. A row inside a gate is today's already.
+func branchPropConds(b *sqlBuilder, alias string, props []store.PropPredicate) []string {
 	if len(props) == 0 {
 		return nil
 	}
-	row := storeutil.LiveRow("e")
+	row := alias
+	if !b.live {
+		row = storeutil.LiveRow(alias)
+	}
 	conds := []string{row + ".properties IS NOT NULL"}
 	for _, p := range props {
 		conds = append(conds, propCondOn(b, row, p))
@@ -551,16 +584,6 @@ func branchPropConds(b *sqlBuilder, props []store.PropPredicate) []string {
 // hold that id (see [storeutil.SameEntity]).
 func gateCond(alias, body string, negate bool) string {
 	return storeutil.SameEntity(alias) + " AND " + existsCond(body, negate)
-}
-
-// chainedCond is [gateCond] for a chained hop that is a gate on a row at the
-// read instant, and [existsCond] for any other. Inside a gate the row is
-// today's already.
-func chainedCond(b *sqlBuilder, alias, body string, p store.RelationPredicate) string {
-	if p.Gate && !b.live {
-		return gateCond(alias, body, p.Negate)
-	}
-	return existsCond(body, p.Negate)
 }
 
 // existsCond wraps an EXISTS body, negating it for an absence query.
@@ -1064,7 +1087,7 @@ func buildPredicateSQL(
 	}
 	existsSB.WriteString("WHERE ")
 	if p.EndpointMatch != nil {
-		existsSB.WriteString(endpointHopCond(b, prefix+"_ep", epSel))
+		existsSB.WriteString(endpointHopCond(b, prefix+"_ep", p.EndpointMatch, epSel))
 	}
 	if len(p.OfTypes) > 0 {
 		typesArg := b.arg(p.OfTypes)
@@ -1108,7 +1131,7 @@ func buildPredicateSQL(
 			}
 			w, ex := nestedPredicateSQL(b, alias, *chain.pred, alias, chain.dir, epSel)
 			with = append(with, w...)
-			existsSB.WriteString(" AND " + chainedCond(b, alias, ex, *chain.pred))
+			existsSB.WriteString(" AND " + existsCond(ex, chain.pred.Negate))
 		}
 	}
 
@@ -1166,14 +1189,41 @@ func entityClosureSQL(b *sqlBuilder, prefix string, p store.RelationPredicate, t
 }
 
 // endpointHopCond is the leading conjunct of an endpoint-match hop: the edge
-// is identity-scoped, and the endpoint row is the one sel reads. See
+// is identity-scoped, and the endpoint row is the one sel reads and m's gate
+// admits. See
 // [store.RelationPredicate.EndpointMatch].
-func endpointHopCond(b *sqlBuilder, endpointAlias string, sel store.FaceSelection) string {
+func endpointHopCond(
+	b *sqlBuilder, alias string, m *store.EndpointPredicate, sel store.FaceSelection,
+) string {
 	out := "r.from_face = '' AND "
-	if c := endpointFaceCond(b, endpointAlias, sel); c != "" {
+	if c := endpointFaceCond(b, alias, m.Any, sel); c != "" {
 		out += c + " AND "
 	}
+	if len(m.Any) > 0 {
+		out += endpointAnySQL(b, alias, m.Any, sel) + " AND "
+	}
 	return out
+}
+
+// rivalGate renders what gate asks of rival, another face of an endpoint row
+// that gate admits, or "" when it asks nothing more. The edges of a gate hold
+// for the whole entity, so a gate of relations alone asks only that rival's id
+// is still its own: that can differ per face under a read instant. Any other
+// gate is rendered again, so each level of nested gates doubles the statement;
+// the depth cap bounds that.
+func rivalGate(b *sqlBuilder, rival string, gate []store.GraphBranch, sel store.FaceSelection) string {
+	trims, free := false, len(gate) == 0
+	for _, br := range gate {
+		trims = trims || len(br.FaceIn) > 0 || len(br.Props) > 0
+		free = free || br.HasInbound == nil && br.HasOutbound == nil
+	}
+	switch {
+	case trims:
+		return " AND " + endpointAnySQL(b, rival, gate, sel)
+	case free || b.live:
+		return ""
+	}
+	return " AND " + storeutil.SameEntity(rival)
 }
 
 // endpointFaceCond renders the face an endpoint alias is read at under sel,
@@ -1181,15 +1231,23 @@ func endpointHopCond(b *sqlBuilder, endpointAlias string, sel store.FaceSelectio
 // must be its family's prime: a candidate no better-ranked candidate of the
 // same id beats. Candidates of one family never tie on rank (a chain lists
 // each face once), so the strict comparison picks exactly one row.
-func endpointFaceCond(b *sqlBuilder, alias string, sel store.FaceSelection) string {
-	if w, ok := sel.World(); ok && !w.IsTrivial() {
-		rival := alias + "_w"
-		rank, cand := worldSQL(w, alias, &b.args)
-		rivalRank, rivalCand := worldSQL(w, rival, &b.args)
-		return "(" + cand + " AND NOT EXISTS (SELECT 1 FROM " + b.entitiesTable() + " " + rival + " WHERE " + rival + ".id = " +
-			alias + ".id AND " + rivalCand + " AND (" + rivalRank + ") < (" + rank + ")))"
+//
+// gate is the endpoint's read gate. It trims the faces before the rank, so a
+// face it does not admit is no rival.
+func endpointFaceCond(
+	b *sqlBuilder, alias string, gate []store.GraphBranch, sel store.FaceSelection,
+) string {
+	w, ok := sel.World()
+	if !ok || w.IsTrivial() {
+		return faceSelectionCond(sel, alias, &b.args)
 	}
-	return faceSelectionCond(sel, alias, &b.args)
+	rival := alias + "_w"
+	rank, cand := worldSQL(w, alias, &b.args)
+	rivalRank, rivalCand := worldSQL(w, rival, &b.args)
+	rivalCand += rivalGate(b, rival, gate, sel)
+	return "(" + cand + " AND NOT EXISTS (SELECT 1 FROM " + b.entitiesTable() + " " + rival +
+		" WHERE " + rival + ".id = " + alias + ".id AND " + rivalCand +
+		" AND (" + rivalRank + ") < (" + rank + ")))"
 }
 
 // endpointSelection is the selection an endpoint match is evaluated at: its
@@ -1222,11 +1280,6 @@ func nestedPredicateSQL(
 	b *sqlBuilder, prefix string, p store.RelationPredicate, candidateAlias string, dir store.Direction,
 	sel store.FaceSelection,
 ) (with []string, exists string) {
-	if p.Gate {
-		prev := b.live
-		b.live = true
-		defer func() { b.live = prev }()
-	}
 	endpointCol, entityCol := "r.from_id", "r.to_id"
 	if dir == store.DirectionOutgoing {
 		endpointCol, entityCol = "r.to_id", "r.from_id"
@@ -1241,7 +1294,7 @@ func nestedPredicateSQL(
 	}
 	sb.WriteString("WHERE ")
 	if p.EndpointMatch != nil {
-		sb.WriteString(endpointHopCond(b, alias, epSel))
+		sb.WriteString(endpointHopCond(b, alias, p.EndpointMatch, epSel))
 	}
 	if len(p.OfTypes) > 0 {
 		fmt.Fprintf(&sb, "r.rel_type = ANY(%s) AND ", b.arg(p.OfTypes))
@@ -1273,7 +1326,7 @@ func nestedPredicateSQL(
 			}
 			w, ex := nestedPredicateSQL(b, alias, *chain.pred, alias, chain.dir, epSel)
 			with = append(with, w...)
-			sb.WriteString(" AND " + chainedCond(b, alias, ex, *chain.pred))
+			sb.WriteString(" AND " + existsCond(ex, chain.pred.Negate))
 		}
 	}
 	return with, sb.String()

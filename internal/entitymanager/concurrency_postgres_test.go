@@ -41,6 +41,9 @@ func concPGSchema(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("RELA_TEST_DATABASE_URL")
 	if base == "" {
+		if os.Getenv("RELA_TEST_DATABASE_REQUIRED") != "" {
+			t.Fatal("RELA_TEST_DATABASE_URL not set but RELA_TEST_DATABASE_REQUIRED is")
+		}
 		t.Skip("RELA_TEST_DATABASE_URL not set")
 	}
 	schema := fmt.Sprintf("relaconc_%d_%d", os.Getpid(), concSchemaCounter.Add(1))

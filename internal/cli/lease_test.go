@@ -50,10 +50,11 @@ func leaseCtx() context.Context {
 	return principal.With(context.Background(), principal.Principal{User: "ops", Tool: principal.ToolCLI})
 }
 
-// newLeaseProject writes a filesystem project with one doc and returns its
-// root and the doc id, as ids[0].
+// newLeaseProject writes a project with one doc and returns its root and the
+// doc id, as ids[0]. The project stays on one store for the whole test.
 func newLeaseProject(t *testing.T) (root string, ids []string) {
 	t.Helper()
+	setBackendEnv(t)
 	root = t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(leaseCLIMetamodel), 0o600))
