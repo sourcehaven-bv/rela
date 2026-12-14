@@ -79,6 +79,11 @@ type Result struct {
 	RuleFailures
 
 	scriptRules map[*lua.ScriptError]string
+
+	// nilSelector is set when a `when_condition:` stopped at an absent value,
+	// which reads as "the rule does not apply". [Service.CheckGuard] is
+	// stricter.
+	nilSelector bool
 }
 
 // RuleFailures is what a run did not judge: rules that failed to run, and
@@ -87,7 +92,8 @@ type RuleFailures struct {
 	// ScriptErrors describe Lua failures (compile, runtime, timeout,
 	// contract), each with the path, line and source slice to render.
 	ScriptErrors []*lua.ScriptError
-	// LoadErrors describe rules whose config or script could not be loaded.
+	// LoadErrors describe rules whose config or script could not be loaded,
+	// or whose condition could not be evaluated on an entity.
 	LoadErrors []LoadError
 	// Unread lists the rows a rule applies to but could not read, such as
 	// git-crypt files without the key (TKT-C9CCC13).
@@ -300,9 +306,7 @@ func (s *Service) checkTraversals(entityType string, prog *predicate.Program) er
 
 // ruleTraversals answers the rule's `related(...)` traversals for every
 // candidate, once per entity type over all of that type's candidates, before
-// any entity is evaluated. That ordering is what keeps a traversal failure
-// loud: answered per entity, an error in `when_condition:` would silently
-// skip the rule for that entity.
+// any entity is evaluated, so a traversal failure is reported once per type.
 //
 // A row on a named face is answered by its id like any other. A condition
 // follows identity-scoped relations only, whose edges belong to the whole
@@ -563,6 +567,7 @@ func (s *Service) CheckRule(
 		result.Violations = append(result.Violations, entityResult.Violations...)
 		result.addScriptErrors(rule.Name, entityResult.ScriptErrors...)
 		result.LoadErrors = append(result.LoadErrors, entityResult.LoadErrors...)
+		result.nilSelector = result.nilSelector || entityResult.nilSelector
 
 		// If Lua errored on this entity, the runtime may be in an
 		// undefined state (partial coroutines, half-mutated globals).
@@ -624,7 +629,7 @@ func (s *Service) filterCandidates(
 }
 
 // entityResult is the per-entity outcome of CheckRule. LoadErrors holds a
-// relation constraint that could not be evaluated. unreadRelation names a
+// selector or relation constraint that could not be evaluated. unreadRelation names a
 // relation type whose read failed, which discards the whole rule's result
 // (see [relationsUnread]).
 type entityResult struct {
@@ -632,6 +637,52 @@ type entityResult struct {
 	ScriptErrors   []*lua.ScriptError
 	LoadErrors     []LoadError
 	unreadRelation string
+	nilSelector    bool
+}
+
+const keyWhenCondition = "when_condition"
+
+// selectorFailed is the result for an entity on which the rule's selector key
+// (`when` or `when_condition`) failed with err. An absent value means the
+// rule does not apply ([predicate.ErrNilOperand]). After any other failure it
+// is unknown whether the rule applies, so the rule is reported as not run:
+// read as "does not apply", it would let a guarded copy through.
+func selectorFailed(rule, key string, e *entity.Entity, err error) entityResult {
+	if errors.Is(err, predicate.ErrNilOperand) {
+		return entityResult{nilSelector: key == keyWhenCondition}
+	}
+	return entityResult{LoadErrors: []LoadError{{
+		RuleName: rule,
+		Message:  fmt.Sprintf("%s on %q: %v", key, e.ID, err),
+	}}}
+}
+
+// selects reports whether rule's `when:` clauses and `when_condition:` both
+// match e. When one fails, the result says so and the rule does not apply.
+//
+// `when_condition:` is compiled as written. Parsed as a filter clause, it
+// would name a property that does not exist and select nothing.
+func (s *Service) selects(
+	ctx context.Context, e *entity.Entity, rule metamodel.ValidationRule,
+	whenFilters []*filter.Filter, traversal predicate.TraversalFunc,
+) (bool, entityResult) {
+	if len(whenFilters) > 0 {
+		matches, err := s.matchFilters(ctx, e, whenFilters)
+		if err != nil {
+			return false, selectorFailed(rule.Name, "when", e, err)
+		}
+		if !matches {
+			return false, entityResult{}
+		}
+	}
+	if rule.WhenCondition == "" {
+		return true, entityResult{}
+	}
+	matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal)
+	if err != nil {
+		return false, selectorFailed(rule.Name, keyWhenCondition, e, err)
+	}
+	return matches, entityResult{}
 }
 
 // checkEntityAgainstRule checks if an entity violates the given rule.
@@ -659,22 +710,8 @@ func (s *Service) checkEntityAgainstRule(
 		return entityResult{}
 	}
 
-	// Check 'when' conditions - if they don't match, rule doesn't apply.
-	// Evaluated through the predicate condition engine (TKT-J4IR1G): the
-	// filter clauses are transpiled + compiled once and cached.
-	if len(whenFilters) > 0 {
-		if matches, err := s.matchFilters(ctx, e, whenFilters); err != nil || !matches {
-			return entityResult{}
-		}
-	}
-	// `when_condition:` is a predicate EXPRESSION, ANDed with the filter
-	// clauses above. It is kept as source and compiled as written —
-	// routing it through filter.Parse would silently reinterpret it as a
-	// filter on a nonexistent property and select nothing.
-	if rule.WhenCondition != "" {
-		if matches, err := s.matchCondition(ctx, e, rule.WhenCondition, traversal); err != nil || !matches {
-			return entityResult{}
-		}
+	if applies, failed := s.selects(ctx, e, rule, whenFilters, traversal); !applies {
+		return failed
 	}
 
 	// Check 'then' conditions - if they don't satisfy, it's a violation.
@@ -810,38 +847,44 @@ func (s *Service) checkRelationConstraint(
 		return "", false, errRelationsUnread
 	}
 
-	count := 0
+	known, unknown := 0, 0
 	for _, rel := range related {
-		if s.countsToward(rel, c, whereFilters, resolveFar) {
-			count++
+		switch s.judgeEdge(rel, c, whereFilters, resolveFar) {
+		case edgeMatches:
+			known++
+		case edgeUnknown:
+			unknown++
+		case edgeExcluded:
 		}
 	}
 
 	constraintDesc := describeRelationConstraint(relType, c)
-	if c.Min != nil && count < *c.Min {
+	if c.Min != nil && known < *c.Min {
 		return fmt.Sprintf("requires at least %d %s relation(s), has %d",
-			*c.Min, constraintDesc, count), false, nil
+			*c.Min, constraintDesc, known), false, nil
 	}
-	if c.Max != nil && count > *c.Max {
+	if c.Max != nil && known+unknown > *c.Max {
 		return fmt.Sprintf("must have at most %d %s relation(s), has %d",
-			*c.Max, constraintDesc, count), false, nil
+			*c.Max, constraintDesc, known+unknown), false, nil
 	}
 	return "", true, nil
 }
 
-// countsToward reports whether one edge counts toward a constraint's bound.
+// edgeVerdict says whether one edge matches a relation constraint's filters.
+type edgeVerdict int
+
+const (
+	edgeExcluded edgeVerdict = iota
+	edgeMatches
+	// edgeUnknown is an edge whose far entity could not be judged.
+	edgeUnknown
+)
+
+// judgeEdge decides whether one edge matches c's type and property filters.
 //
-// The per-edge decision, extracted so the three concerns it balances stay
-// legible: the type filter, the property filters, and what to do about an
-// edge whose far entity could not be read.
-//
-// # Each bound fails closed
-//
-// An edge we cannot evaluate must not be silently dropped. Dropping it
-// undercounts, which is conservative for Min (the gate still fires) but
-// ANTI-conservative for Max: a `max: 0` gate would report "satisfied"
-// precisely because the edges it was meant to catch could not be checked. So
-// an unevaluable edge counts whenever Max is set, and is skipped otherwise.
+// Each bound fails closed on an unknown edge: it counts against `max:` and
+// does not count toward `min:`. Either way around, a gate would report
+// "satisfied" because the edges it is about could not be checked.
 //
 // That covers the edges that REACH here: dangling references and `where`
 // clauses the far type cannot answer. Edges whose endpoints the acting
@@ -849,40 +892,43 @@ func (s *Service) checkRelationConstraint(
 // upstream — which is deliberate and documented on
 // [metamodel.RelationConstraint]: a gate speaks about the visible graph, not
 // the whole one.
-func (s *Service) countsToward(
+func (s *Service) judgeEdge(
 	rel Related, c metamodel.RelationConstraint, whereFilters []*filter.Filter, resolveFar bool,
-) bool {
+) edgeVerdict {
 	// Nothing was read, so there is nothing to filter on: every edge counts,
 	// exactly as before this seam existed.
 	if !resolveFar {
-		return true
+		return edgeMatches
 	}
-	failClosed := c.Max != nil
 
 	// A type filter is answered from the edge's own far type. An UNRESOLVED
 	// edge has none, so it cannot be shown to be excluded and falls through
 	// to the fail-closed decision rather than being dropped here — dropping
 	// it would be the undercount a `max:` bound reads as success.
 	if !rel.Resolved {
-		return failClosed
+		return edgeUnknown
 	}
 	if c.TargetType != "" && !s.sameEntityType(rel.Type, c.TargetType) {
-		return false
+		return edgeExcluded
 	}
 	if len(whereFilters) == 0 {
-		return true
+		return edgeMatches
 	}
 
 	targetDef, ok := s.deps.Meta.GetEntityDef(rel.Type)
 	if !ok {
-		return failClosed
+		return edgeUnknown
 	}
 	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
 	matches, err := filter.MatchAll(rec, whereFilters, targetDef, s.deps.Meta)
-	if err != nil {
-		return failClosed
+	switch {
+	case err != nil:
+		return edgeUnknown
+	case matches:
+		return edgeMatches
+	default:
+		return edgeExcluded
 	}
-	return matches
 }
 
 // sameEntityType reports whether two type names denote the same declared

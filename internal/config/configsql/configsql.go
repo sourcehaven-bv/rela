@@ -1,5 +1,5 @@
 // Package configsql serves a project's operator-authored config — schema.yaml,
-// data-entry.yaml, acl.yaml, scripts/, templates/, custom/ — from a SQL table
+// app.yaml, acl.yaml, scripts/, templates/, custom/ — from a SQL table
 // rather than from files on disk. It is what lets a single database file be a
 // complete, shippable rela project rather than the data half of one.
 //
@@ -75,6 +75,11 @@ func (l *Loader) Load(ctx context.Context, name string) ([]byte, error) {
 		`SELECT content FROM project_files WHERE path = ?`, name,
 	).Scan(&content)
 	if errors.Is(err, sql.ErrNoRows) {
+		if old, renamed := config.RenamedFrom(name); renamed {
+			if _, oerr := l.Load(ctx, old); oerr == nil {
+				return nil, config.RenamedError(old, name)
+			}
+		}
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	if err != nil {

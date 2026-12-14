@@ -183,11 +183,11 @@ func TestDir_SubscribeFollowsTheName(t *testing.T) {
 		change   func(root string) error
 		want     bool
 	}{
-		{name: "file created after subscribe", change: writeTo("data-entry.yaml"), want: true},
+		{name: "file created after subscribe", change: writeTo("app.yaml"), want: true},
 		{
 			name:     "file removed after subscribe",
 			existing: true,
-			change:   func(root string) error { return os.Remove(filepath.Join(root, "data-entry.yaml")) },
+			change:   func(root string) error { return os.Remove(filepath.Join(root, "app.yaml")) },
 			want:     true,
 		},
 		{name: "sibling file changed", change: writeTo("acl.yaml"), want: false},
@@ -196,10 +196,10 @@ func TestDir_SubscribeFollowsTheName(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			root := project(t)
 			if tc.existing {
-				write(t, root, "data-entry.yaml", "old")
+				write(t, root, "app.yaml", "old")
 			}
 			changed := make(chan struct{}, 1)
-			stop, err := rootfs.New(root).Subscribe(context.Background(), "data-entry.yaml", func() {
+			stop, err := rootfs.New(root).Subscribe(context.Background(), "app.yaml", func() {
 				select {
 				case changed <- struct{}{}:
 				default:
@@ -243,9 +243,9 @@ func TestDir_AreaContainment(t *testing.T) {
 		t.Fatal(err)
 	}
 	outside := t.TempDir()
-	write(t, outside, "data-entry.yaml", "shared")
+	write(t, outside, "app.yaml", "shared")
 	write(t, outside, "area/x.lua", "x")
-	if err := os.Symlink(filepath.Join(outside, "data-entry.yaml"), filepath.Join(root, "data-entry.yaml")); err != nil {
+	if err := os.Symlink(filepath.Join(outside, "app.yaml"), filepath.Join(root, "app.yaml")); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.Symlink(filepath.Join(outside, "area"), filepath.Join(root, "actions")); err != nil {
@@ -257,8 +257,8 @@ func TestDir_AreaContainment(t *testing.T) {
 	if got, err := d.Load(ctx, "scripts/lib/u.lua"); err != nil || string(got) != "u" {
 		t.Errorf("Load(scripts/lib/u.lua) = %q, %v; want the file its symlink names", got, err)
 	}
-	if got, err := d.Load(ctx, "data-entry.yaml"); err != nil || string(got) != "shared" {
-		t.Errorf("Load(data-entry.yaml) = %q, %v; want the shared file", got, err)
+	if got, err := d.Load(ctx, "app.yaml"); err != nil || string(got) != "shared" {
+		t.Errorf("Load(app.yaml) = %q, %v; want the shared file", got, err)
 	}
 	if _, err := d.Load(ctx, "actions/x.lua"); err == nil || errors.Is(err, fs.ErrNotExist) {
 		t.Errorf("Load through a symlinked area = %v; want a containment error", err)

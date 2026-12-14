@@ -128,7 +128,7 @@ cat "$WORK/schema.yaml"          | vm bash -c 'sudo tee /var/lib/rela/project/sc
 cat "$WORK/rela-server.service"  | vm bash -c 'sudo tee /etc/systemd/system/rela-server.service >/dev/null'
 vm bash -s <<'DEPLOY'
 set -euo pipefail
-sudo tee /var/lib/rela/project/data-entry.yaml >/dev/null <<'YAML'
+sudo tee /var/lib/rela/project/app.yaml >/dev/null <<'YAML'
 version: "1.0"
 app:
   name: "ClamAV Scan Test"

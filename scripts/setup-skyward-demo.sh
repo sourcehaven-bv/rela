@@ -251,8 +251,8 @@ relations:
     to: [location, item]
 METAMODEL_EOF
 
-# data-entry.yaml
-cat > data-entry.yaml << 'DATAENTRY_EOF'
+# app.yaml
+cat > app.yaml << 'DATAENTRY_EOF'
 app:
   title: Skyward Chronicles
   subtitle: Game Design Document

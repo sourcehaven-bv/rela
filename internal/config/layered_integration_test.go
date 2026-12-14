@@ -25,8 +25,8 @@ func TestLayered_DiskWinsOverBakedConfig(t *testing.T) {
 	if err := os.MkdirAll(filepath.Join(root, "scripts"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	// On disk: an edited data-entry.yaml and one script.
-	if err := os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte("from: disk\n"), 0o644); err != nil {
+	// On disk: an edited app.yaml and one script.
+	if err := os.WriteFile(filepath.Join(root, "app.yaml"), []byte("from: disk\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := os.WriteFile(filepath.Join(root, "scripts", "edited.lua"), []byte("-- disk"), 0o644); err != nil {
@@ -34,7 +34,7 @@ func TestLayered_DiskWinsOverBakedConfig(t *testing.T) {
 	}
 
 	baked := mapLoader{
-		"data-entry.yaml":    []byte("from: database\n"),
+		"app.yaml":           []byte("from: database\n"),
 		"schema.yaml":        []byte("from: database\n"),
 		"scripts/edited.lua": []byte("-- database"),
 		"scripts/baked.lua":  []byte("-- database"),
@@ -47,7 +47,7 @@ func TestLayered_DiskWinsOverBakedConfig(t *testing.T) {
 	ctx := context.Background()
 
 	// The file the operator edited wins.
-	got, err := loader.Load(ctx, "data-entry.yaml")
+	got, err := loader.Load(ctx, "app.yaml")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}

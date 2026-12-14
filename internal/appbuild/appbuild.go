@@ -15,7 +15,7 @@
 //   - lua.Cache: an implementation detail of *script.Engine. Callers
 //     that need it ask the engine via [Services.ScriptEngine].
 //   - File watching: each domain owns its own watch story
-//     (fsstore self-watches; httpapi subscribes to data-entry.yaml).
+//     (fsstore self-watches; httpapi subscribes to app.yaml).
 //     [Services] has no watcher methods.
 package appbuild
 
@@ -515,7 +515,7 @@ func (s *Services) ScriptEngine() *script.Engine { return s.scriptEngine }
 func (s *Services) Config() config.Loader { return s.cfgLoader }
 
 // ProjectFiles returns the loader for the project's operator-authored files:
-// data-entry.yaml and the other root config, scripts/, actions/,
+// app.yaml and the other root config, scripts/, actions/,
 // validations/, custom/ and apps/. Unlike [Services.Config] it always reads
 // the disk with os.Root containment, and on the sqlite build it also serves
 // the files the project's database carries (FEAT-UP14BT).
@@ -790,6 +790,8 @@ func (s *Services) LuaWriteDeps() lua.WriteDeps {
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 
@@ -809,6 +811,8 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 
@@ -2657,7 +2661,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 		return nil, err
 	}
 
-	// An invalid realtime.yaml fails the boot too, as data-entry.yaml does.
+	// An invalid realtime.yaml fails the boot too, as app.yaml does.
 	rt, err := newRealtimeConfig(cfg, &o, aclPolicy, meta)
 	if err != nil {
 		return nil, err
@@ -3293,7 +3297,7 @@ func assembleServices(
 	}
 
 	// Reconcile the derived schema (the database builds; a no-op elsewhere):
-	// derive query and list indexes from data-entry.yaml (both), and on
+	// derive query and list indexes from app.yaml (both), and on
 	// postgres synthesize the metamodel's `unique: true` properties into
 	// partial unique indexes so uniqueness is enforced atomically, publishing
 	// the current unique pairs so a violation can be attributed to a property

@@ -56,7 +56,7 @@ Copy [`examples/idp-sync.lua`](../examples/idp-sync.lua) into your project's
 `actions/` directory, and register it:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 actions:
   idp-sync:
     label: "Sync a user from the IdP"

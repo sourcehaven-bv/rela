@@ -202,7 +202,7 @@ quick_entry:
 }
 
 func TestUISectionsToUIDeck_Registered(t *testing.T) {
-	m, err := MigrateBytes("data-entry.yaml", []byte("quick_entry: {form: f}\n"), FileTypeDataEntry, nil)
+	m, err := MigrateBytes("app.yaml", []byte("quick_entry: {form: f}\n"), FileTypeDataEntry, nil)
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -187,7 +187,7 @@ Two kinds, discriminated by `DocumentConfig.IsStandalone()` (empty
   denied caller must not be able to trigger an expensive Lua aggregation.
 - **Deny with a 403 that NAMES the document and permission.** Do not disguise
   it as the unknown-document 404: which documents exist is not a secret (they
-  are `data-entry.yaml` keys — see "The configuration is not a secret; the data
+  are `app.yaml` keys — see "The configuration is not a secret; the data
   is" in the root AGENTS.md), and an opaque denial is unsupportable at scale.
   The uniform 404 is for **entity ids**, where existence genuinely is secret.
 - **`/_config` is a UI route** (TKT-YW5N8WQ). rela-deck's `internal/dataentry`

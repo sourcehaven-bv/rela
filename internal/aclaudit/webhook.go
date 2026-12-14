@@ -14,7 +14,7 @@ import (
 // driven by an external system; the baseline is what bounds it below its
 // role.
 //
-// hookIDs are the keys under `webhooks:` in data-entry.yaml. The caller
+// hookIDs are the keys under `webhooks:` in app.yaml. The caller
 // supplies them, so this package stays free of a data-entry import. A
 // baseline that covers `webhook` but restricts nothing is A11's finding, not
 // this one.

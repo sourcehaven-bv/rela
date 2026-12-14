@@ -189,7 +189,7 @@ for human web users. Two opt-in sources can replace the placeholder:
 - **`--principal-header X-Forwarded-User`** (or any header name) on
   `rela-server`. The middleware reads the named header on every
   request and stamps its value as `principal.user`.
-- **`$RELA_DATAENTRY_USER`** env var, set on the `rela-server`
+- **`$RELA_DEV_USER`** env var, set on the `rela-server`
   process. Useful for local development where there's no proxy.
   The env value wins over the header. It cannot be combined with
   `--jwt-*` — see *Mutually exclusive* below.
@@ -218,9 +218,9 @@ unchanged and still supported; it is simply the weaker of the two.
 an `unknown` caller, so every `/api/` request without a user answers
 401 `unauthenticated`. The error detail names the settings that
 supply an identity. When `acl.yaml` is loaded and neither
-`--principal-header`, `$RELA_DATAENTRY_USER` nor `--jwt-*` is set,
-`rela-server` also logs a warning at startup. For local use, set `$RELA_DATAENTRY_USER`; anywhere else,
-configure `--jwt-*`. Every caller acts as the `$RELA_DATAENTRY_USER`
+`--principal-header`, `$RELA_DEV_USER` nor `--jwt-*` is set,
+`rela-server` also logs a warning at startup. For local use, set `$RELA_DEV_USER`; anywhere else,
+configure `--jwt-*`. Every caller acts as the `$RELA_DEV_USER`
 user, so `rela-server` warns when it is set on a bind beyond
 loopback.
 
@@ -246,7 +246,7 @@ So a `system:`-prefixed username arriving from a **request** is refused:
 | Source | Result |
 | --- | --- |
 | `--principal-header` value | **403** on `/api/`, logged |
-| `$RELA_DATAENTRY_USER` | **403** on `/api/`, logged |
+| `$RELA_DEV_USER` | **403** on `/api/`, logged |
 | Verified JWT `sub` (incl. remote MCP) | **denied**, logged |
 
 A valid signature proves your IdP *issued* the subject; it does not prove
@@ -351,7 +351,7 @@ that models neither orgs nor roles works unchanged.
 | `roles` | array of strings | `asserted_role_assignments`, and the account menu's `admin.role` filter. |
 
 The account menu (`GET /api/v1/_me`, and the `account:` block in
-`data-entry.yaml`) only displays these claims. See GUIDE-data-entry, "Account
+`app.yaml`) only displays these claims. See GUIDE-data-entry, "Account
 menu".
 
 - **`roles`** (array of strings) can grant `acl.yaml` roles via
@@ -373,7 +373,7 @@ lifetime. See GUIDE-acl-security.
 
 **Mutually exclusive — JWT identity is the only identity source.**
 Setting `--jwt-*` together with `--principal-header`, or with
-`$RELA_DATAENTRY_USER` in the environment, is a **startup error**.
+`$RELA_DEV_USER` in the environment, is a **startup error**.
 `rela-server` refuses to boot rather than run with both.
 
 This is deliberate. These sources used to be layered in one resolver
@@ -740,7 +740,7 @@ server logs each one once at startup.
 | Feature | In tenant mode |
 | --- | --- |
 | Lua `http.*` | Strict address policy: only public addresses, plus the destinations in `-lua-http-allow`. Startup fails if the strict policy is not installed. |
-| `commands:` in `data-entry.yaml` | Off. `POST /api/command/...` answers 403 with code `commands_disabled_in_tenant_mode`. The UI offers no command buttons. |
+| `commands:` in `app.yaml` | Off. `POST /api/command/...` answers 403 with code `commands_disabled_in_tenant_mode`. The UI offers no command buttons. |
 | `/api/git/sync` | Off. Sync answers "git not configured" and the status reports git as unavailable. |
 | `.rela/secrets.yaml`, `.rela/ai.yaml` | Withheld unless `-tenant-shared-host-config` is set, also after a schema reload |
 | `.rela/mail.yaml` | Shared, with its SMTP password |
@@ -913,7 +913,7 @@ for testing.
 
 ### Configured commands are remote-code-execution by design
 
-The `commands` section of `data-entry.yaml` lets you wire up arbitrary
+The `commands` section of `app.yaml` lets you wire up arbitrary
 shell scripts that run with your user privileges. Be careful what you put
 there. The `/api/command/` endpoint is `POST`-only and protected by the
 Origin allowlist, but the scripts themselves are still trusted code.
@@ -1007,7 +1007,7 @@ Two related gaps, both deliberate and tracked:
 is on, `/api/v1/_configure` lets a principal holding `config:edit` do three
 things:
 
-- rewrite `schema.yaml` and `data-entry.yaml`;
+- rewrite `schema.yaml` and `app.yaml`;
 - run data migrations that rewrite stored records without per-record ACL
   checks;
 - switch the running server to the new configuration.
@@ -1020,8 +1020,8 @@ The server refuses to start the feature without two safeguards:
 - **An `acl.yaml`.** Without one, every principal holds every permission, so
   anyone who can reach the server could edit the configuration.
 - **An identity source** (`-jwt-*`, `-principal-header`, or
-  `$RELA_DATAENTRY_USER`). The permission check needs to know who is asking.
-  The Configure API refuses an unknown principal. `$RELA_DATAENTRY_USER` is
+  `$RELA_DEV_USER`). The permission check needs to know who is asking.
+  The Configure API refuses an unknown principal. `$RELA_DEV_USER` is
   accepted on a loopback bind only: it verifies nobody, so beyond loopback it
   would give `config:edit` to everyone who can reach the server.
 

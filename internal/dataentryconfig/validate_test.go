@@ -12,7 +12,7 @@ import (
 )
 
 // TestValidTopLevelKeysMatchConfigStruct guards the same drift class as
-// BUG-5XIN07 (the metamodel loader's whitelist), applied to data-entry.yaml:
+// BUG-5XIN07 (the metamodel loader's whitelist), applied to app.yaml:
 // validTopLevelKeys is a hand-maintained duplicate of the Config struct's
 // top-level yaml tags, so a newly-added field could be silently rejected by
 // checkUnknownKeys. This asserts every top-level yaml tag on Config is

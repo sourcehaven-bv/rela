@@ -78,7 +78,7 @@ type Metamodel struct {
 	// them, and with more than one it is required: an order-derived default
 	// would change when someone sorts `worlds:`. With none declared it may
 	// only be [DefaultWorldName]. [EffectiveDefaultWorld] applies those
-	// rules. `app.default_world` in data-entry.yaml is a deprecated alias
+	// rules. `app.default_world` in app.yaml is a deprecated alias
 	// that must match the effective value.
 	DefaultWorld string `yaml:"default_world,omitempty"`
 

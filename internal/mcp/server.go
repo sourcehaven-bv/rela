@@ -44,6 +44,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/tracer"
 	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Deps is the focused bundle of backend services the MCP server needs.
@@ -460,6 +461,8 @@ type Server struct {
 	// assertedBy is the OS user behind a `--run-as` principal; see
 	// [WithAssertedBy].
 	assertedBy string
+	// writeMode is the mode every call runs in; see [WithWriteMode].
+	writeMode writemode.Mode
 
 	// luaTools registers lua_eval / lua_run. Off unless the wiring
 	// asks for it with [WithLuaTools]; see that option for why.
@@ -624,6 +627,13 @@ func WithAssertedBy(user string) Option {
 	return func(s *Server) { s.assertedBy = user }
 }
 
+// WithWriteMode runs every call of the server in mode m. The stdio command
+// passes it for `rela mcp --propose`. It only tightens: a caller whose client
+// baseline proposes stays in that mode.
+func WithWriteMode(m writemode.Mode) Option {
+	return func(s *Server) { s.writeMode = m }
+}
+
 // WithLuaTools registers the Lua scripting tools (lua_eval,
 // lua_run). Only the stdio wiring passes it.
 //
@@ -670,6 +680,7 @@ func (s *Server) principalMiddleware(next mcpgo.MethodHandler) mcpgo.MethodHandl
 		if snap != nil {
 			ctx = withSnapshot(ctx, snap)
 		}
+		ctx = writemode.With(ctx, s.writeMode)
 		if _, stamped := principal.Stamped(ctx); stamped {
 			return next(ctx, method, req)
 		}

@@ -48,7 +48,7 @@ func TestDatabaseFileName_MatchesAppbuild(t *testing.T) {
 func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	src := t.TempDir()
 	writeTestFile(t, src, "schema.yaml", testSchema)
-	writeTestFile(t, src, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, src, "app.yaml", testDataEntry)
 	writeTestFile(t, src, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 
 	root := t.TempDir()
@@ -64,7 +64,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 
 	p, err := openBackend(root, nil)
 	require.NoError(t, err)
-	require.False(t, p.NeedsSetup(), "data-entry.yaml comes from the database")
+	require.False(t, p.NeedsSetup(), "app.yaml comes from the database")
 	_, err = ExportConfig(context.Background(), root, t.TempDir())
 	require.ErrorIs(t, err, localproject.ErrInUse, "the open project holds the database")
 	require.NoError(t, p.Close())
@@ -80,7 +80,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	_, err = ExportData(ctx, root, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
-	assert.FileExists(t, filepath.Join(out, "data-entry.yaml"))
+	assert.FileExists(t, filepath.Join(out, "app.yaml"))
 	assert.FileExists(t, filepath.Join(out, "entities", "docs", "DOC-1.md"))
 
 	_, err = ExportConfig(ctx, root, out)
@@ -92,7 +92,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 }
 
 // A project whose schema lives only in its database, with no
-// data-entry.yaml, can still be set up: setup reads the schema the services
+// app.yaml, can still be set up: setup reads the schema the services
 // loaded, not the disk.
 func TestDatabaseProject_SetupFromDatabaseSchema(t *testing.T) {
 	src := t.TempDir()
@@ -121,7 +121,7 @@ func TestNewDocumentFromTemplate(t *testing.T) {
 	useTestDocumentsRoot(t)
 	tmpl := t.TempDir()
 	writeTestFile(t, tmpl, "schema.yaml", testSchema)
-	writeTestFile(t, tmpl, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, tmpl, "app.yaml", testDataEntry)
 	writeTestFile(t, tmpl, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 
 	dir := t.TempDir()
@@ -154,7 +154,7 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	dir := t.TempDir()
 
 	noSchema := t.TempDir()
-	writeTestFile(t, noSchema, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, noSchema, "app.yaml", testDataEntry)
 	dest := filepath.Join(dir, "A.rela")
 	require.ErrorContains(t, NewDocument(context.Background(), noSchema, dest), "no schema.yaml")
 	assert.NoFileExists(t, dest)
@@ -167,7 +167,7 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	assert.NoFileExists(t, dest, "a failed creation leaves no half-made document")
 }
 
-// A document with no data-entry.yaml is set up inside the document, so the
+// A document with no app.yaml is set up inside the document, so the
 // generated config travels with it.
 func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	useTestDocumentsRoot(t)
@@ -184,5 +184,5 @@ func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	reopened := openTest(t, dest)
 	require.False(t, reopened.NeedsSetup())
 	assert.Equal(t, "Notes", reopened.Name())
-	assert.NoFileExists(t, filepath.Join(dir, "data-entry.yaml"))
+	assert.NoFileExists(t, filepath.Join(dir, "app.yaml"))
 }

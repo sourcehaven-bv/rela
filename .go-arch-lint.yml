@@ -402,6 +402,7 @@ components:
   natsort:          { in: internal/natsort }
   # The read time of one operation, on ctx (conditional grants judge it).
   readtime:         { in: internal/readtime }
+  writemode:        { in: internal/writemode }
 
 # -- Vendors --------------------------------------------------------------
 vendors:
@@ -497,7 +498,7 @@ vendors:
   singleflight: { in: golang.org/x/sync/singleflight }
   semaphore:   { in: golang.org/x/sync/semaphore }
   ximage:      { in: [golang.org/x/image, golang.org/x/image/**] }
-  # BCP 47 parsing for `app.language` in data-entry.yaml (TKT-ZL1QAO).
+  # BCP 47 parsing for `app.language` in app.yaml (TKT-ZL1QAO).
   xlanguage:   { in: golang.org/x/text/language }
   # NFC check of a login mention (TKT-6RXAC0).
   xnorm:       { in: golang.org/x/text/unicode/norm }
@@ -528,6 +529,7 @@ commonComponents:
   - errors
   - natsort
   - readtime
+  - writemode
 
 commonVendors:
   - yaml
@@ -808,7 +810,7 @@ deps:
     mayDependOn:
       - apiwire
       - uiconf
-  # uiconf: aliases of the data-entry.yaml types the UI reads.
+  # uiconf: aliases of the app.yaml types the UI reads.
   uiconf:
     mayDependOn:
       - dataentryconfig
@@ -1846,7 +1848,7 @@ deps:
       - uihost
       - metamodel
       - project
-  # configedit edits schema.yaml and data-entry.yaml for the Configure space
+  # configedit edits schema.yaml and app.yaml for the Configure space
   # (TKT-F5NGMG). It knows files, the metamodel and the migration file format;
   # validation, counting, migration state and the rebuild come in through its
   # own small interfaces, which the composition root implements. httpapi
@@ -2604,7 +2606,7 @@ deps:
       - dataentryconfig
       - filter
       - metamodel
-      # It reads data-entry.yaml through the same in-memory migration as the
+      # It reads app.yaml through the same in-memory migration as the
       # server, so deprecated syntax derives the indexes the server serves.
       - migration
       - predicate
@@ -2728,6 +2730,7 @@ deps:
   config:
     mayDependOn:
       - fswatch
+      - rootfs
       - storage
   rootfs:
     # Only fswatch, for the file watcher behind Subscribe.
