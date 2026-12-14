@@ -11,7 +11,7 @@ status: in-progress
 ## Automated Checks
 
 - [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
+- [x] Lint clean (`just lint`)
 - [x] Comment lint gate clean (`just comment-lint`)
 - [ ] Coverage maintained (`just coverage-check`)
 
