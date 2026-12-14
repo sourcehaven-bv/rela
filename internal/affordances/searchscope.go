@@ -279,8 +279,9 @@ func (c *fieldScopeCompiler) globalFieldGrants(roles []string) []search.FieldGra
 	var out []search.FieldGrant
 	var unconditional []string
 	for _, role := range roles {
+		rows, conditional := c.readRows(role)
 		for _, fg := range c.grants[grantKey{role: role, entityType: c.entityType}].visible {
-			if fg.program == nil {
+			if fg.program == nil && !conditional {
 				unconditional = append(unconditional, fg.field)
 				continue
 			}
@@ -288,11 +289,38 @@ func (c *fieldScopeCompiler) globalFieldGrants(roles []string) []search.FieldGra
 			if !ok || (c.historical && len(when.Related) > 0) {
 				continue
 			}
-			out = append(out, search.FieldGrant{Fields: []string{fg.field}, When: when})
+			out = append(out, onRows([]string{fg.field}, when, rows)...)
 		}
 	}
 	if len(unconditional) > 0 {
 		out = append(out, search.FieldGrant{Fields: slices.Compact(slices.Sorted(slices.Values(unconditional)))})
+	}
+	return out
+}
+
+// readRows returns the rows a role with a conditional `read:` on the type
+// reads (TKT-3X3P163), or one unrestricted entry for any other role. The
+// role's grants count on those rows only. A historical read judges no
+// condition, so such a role then reads nothing.
+func (c *fieldScopeCompiler) readRows(role string) (rows []acl.ReadableRows, conditional bool) {
+	rows, conditional = acl.ReadConditions(c.req, role, c.entityType)
+	if !conditional {
+		return []acl.ReadableRows{{}}, false
+	}
+	if c.historical {
+		return slices.DeleteFunc(rows, func(rc acl.ReadableRows) bool { return len(rc.Props) > 0 }), true
+	}
+	return rows, true
+}
+
+// onRows returns the grant of fields where when holds on one of rows.
+func onRows(fields []string, when *store.GraphQuery, rows []acl.ReadableRows) []search.FieldGrant {
+	out := make([]search.FieldGrant, 0, len(rows))
+	for _, rc := range rows {
+		q := *when
+		q.Props = slices.Concat(when.Props, rc.Props)
+		q.FaceIn = rc.Faces
+		out = append(out, search.FieldGrant{Fields: fields, When: &q})
 	}
 	return out
 }
@@ -309,6 +337,7 @@ func (c *fieldScopeCompiler) localFieldGrants(locals []localRole) []search.Field
 		// union, so the field shows where any of them holds.
 		for _, pred := range lr.held {
 			held := store.DirectedRelation{Incoming: true, Pred: pred}
+			rows, _ := c.readRows(lr.name)
 			var unconditional []string
 			for _, fg := range c.grants[grantKey{role: lr.name, entityType: c.entityType}].visible {
 				if fg.program == nil {
@@ -320,15 +349,12 @@ func (c *fieldScopeCompiler) localFieldGrants(locals []localRole) []search.Field
 					continue
 				}
 				when.Related = append(when.Related, held)
-				out = append(out, search.FieldGrant{Fields: []string{fg.field}, When: when})
+				out = append(out, onRows([]string{fg.field}, when, rows)...)
 			}
 			if len(unconditional) > 0 {
-				out = append(out, search.FieldGrant{
-					Fields: slices.Compact(slices.Sorted(slices.Values(unconditional))),
-					When: &store.GraphQuery{
-						EntityType: c.entityType, Faces: store.AllFaces(), Related: []store.DirectedRelation{held},
-					},
-				})
+				out = append(out, onRows(slices.Compact(slices.Sorted(slices.Values(unconditional))), &store.GraphQuery{
+					EntityType: c.entityType, Faces: store.AllFaces(), Related: []store.DirectedRelation{held},
+				}, rows)...)
 			}
 		}
 	}
@@ -353,6 +379,10 @@ func (c *fieldScopeCompiler) blocklessFieldGrants(
 		read := slices.DeleteFunc(slices.Clone(faces), func(f entity.Face) bool {
 			return !c.req.RoleGrantsVerbOnFace(role, acl.VerbRead, entityType, f)
 		})
+		if rows, conditional := c.readRows(role); conditional {
+			grants = append(grants, c.conditionalOpenGrants(role, universe, rows)...)
+			continue
+		}
 		if len(read) == 0 {
 			continue
 		}
@@ -386,6 +416,27 @@ func (c *fieldScopeCompiler) blocklessFieldGrants(
 		}
 	}
 	return grants, openEverywhere
+}
+
+// conditionalOpenGrants is the contribution of a role without a `visible:`
+// block that reads the type conditionally: every field, on the rows it reads.
+func (c *fieldScopeCompiler) conditionalOpenGrants(
+	role string, universe []string, rows []acl.ReadableRows,
+) []search.FieldGrant {
+	q := store.GraphQuery{EntityType: c.entityType, Faces: store.AllFaces()}
+	if c.isGlobal[role] {
+		return onRows(universe, &q, rows)
+	}
+	preds, ok := c.req.LocalRolePredicates(role)
+	if !ok || c.historical {
+		return nil
+	}
+	var out []search.FieldGrant
+	for _, held := range preds {
+		q.Related = []store.DirectedRelation{{Incoming: true, Pred: held}}
+		out = append(out, onRows(universe, &q, rows)...)
+	}
+	return out
 }
 
 // sortedRoleNames returns the policy's role names in a stable order.
@@ -439,8 +490,13 @@ func (c *fieldScopeCompiler) visibleRoles() []string {
 // of a subject gets the same answer (TKT-IASYDD4). The query carries no
 // FaceIn, so a page filter can AND it into a store query
 // (store.GraphQuery.RowCond, TKT-9BKVQ9I).
+//
+// Nil: prog is accepted; it holds on every row.
 func (c *fieldScopeCompiler) lowerWhen(prog *predicate.Program) (*store.GraphQuery, bool) {
 	entityType := c.entityType
+	if prog == nil {
+		return &store.GraphQuery{EntityType: entityType, Faces: store.AllFaces()}, true
+	}
 	lowered, ok := queryplan.LowerScope(prog, c.meta, entityType, c.identity)
 	if !ok {
 		return nil, false

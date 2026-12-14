@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
@@ -80,6 +81,10 @@ type EveryoneGrant struct {
 	// an exact type match — worth surfacing because it means the grant
 	// covers every type, not just this one.
 	Wildcard bool
+	// When is the condition of a grant that covers only some rows
+	// (TKT-3X3P163). Granted is then false: the role does not hold the verb
+	// on the type as a whole.
+	When string
 }
 
 // EveryoneGrants reports whether the built-in "everyone" role grants
@@ -110,6 +115,9 @@ type AssertedGrant struct {
 	Claim    string
 	Role     string
 	Wildcard bool
+	// When is set on a mapping whose role holds the verb only on the rows
+	// the condition covers.
+	When string
 }
 
 // AssertedGrants reports every asserted_role_assignments mapping that grants
@@ -127,9 +135,9 @@ func (d *Declarative) AssertedGrants(verb Verb, entityType string) []AssertedGra
 			if !declared {
 				continue
 			}
-			if g := grantForRole(role, verb, entityType); g.Granted {
+			if g := grantForRole(role, verb, entityType); g.Granted || g.When != "" {
 				out = append(out, AssertedGrant{
-					Claim: claim, Role: name, Wildcard: g.Wildcard,
+					Claim: claim, Role: name, Wildcard: g.Wildcard, When: g.When,
 				})
 			}
 		}
@@ -162,6 +170,16 @@ func ClampedEveryoneGrants(r *Request, verb Verb, entityType string) EveryoneGra
 	return grantForRole(role, verb, entityType)
 }
 
+// ClampedGrantWhen is [GrantWhen] for the named role under r's client
+// ceiling, or "" when the role or the ceiling grants nothing there.
+func ClampedGrantWhen(r *Request, role string, verb Verb, entityType string) string {
+	def, ok := r.roleFor(role)
+	if !ok || !r.ceilingPermitsVerb(verb, entityType) || grantForRole(def, verb, entityType).Granted {
+		return ""
+	}
+	return GrantWhen(def, verb, entityType)
+}
+
 // ClampedAssertedGrants is [Declarative.AssertedGrants] for r's principal,
 // with the client ceiling applied the same way as in [ClampedEveryoneGrants].
 func ClampedAssertedGrants(r *Request, verb Verb, entityType string) []AssertedGrant {
@@ -174,8 +192,10 @@ func ClampedAssertedGrants(r *Request, verb Verb, entityType string) []AssertedG
 		if !ok {
 			continue
 		}
-		if clamped := grantForRole(role, verb, entityType); clamped.Granted {
-			out = append(out, AssertedGrant{Claim: g.Claim, Role: g.Role, Wildcard: clamped.Wildcard})
+		if clamped := grantForRole(role, verb, entityType); clamped.Granted || clamped.When != "" {
+			out = append(out, AssertedGrant{
+				Claim: g.Claim, Role: g.Role, Wildcard: clamped.Wildcard, When: clamped.When,
+			})
 		}
 	}
 	return out
@@ -221,7 +241,63 @@ func grantForRole(role RoleDef, verb Verb, entityType string) EveryoneGrant {
 			return EveryoneGrant{Granted: true}
 		}
 	}
-	return EveryoneGrant{}
+	return EveryoneGrant{When: GrantWhen(role, verb, entityType)}
+}
+
+// GrantWhen returns the condition under which role holds verb on rows of
+// entityType, or "" when it holds the verb on every row or on none. A write
+// entry also carries the role's read condition, because a role never changes
+// a row it does not read. The text is for a person who reads a report.
+func GrantWhen(role RoleDef, verb Verb, entityType string) string {
+	reads := whenText(role.rowsFor(VerbRead, entityType))
+	if verb == VerbRead {
+		return reads
+	}
+	writes := role.rowsFor(verb, entityType)
+	if len(writes) == 0 {
+		return ""
+	}
+	if readFaces, all := roleReadFaces(role, entityType); all || len(readFaces) > 0 {
+		reads = ""
+	}
+	own := whenText(writes)
+	switch {
+	case own == "":
+		return reads
+	case reads == "" || reads == own:
+		return own
+	default:
+		return "(" + reads + ") and (" + own + ")"
+	}
+}
+
+// whenText joins the conditions of grants. An entry without one covers every
+// row, so the joined condition is then empty.
+func whenText(grants []RowGrant) string {
+	var whens []string
+	for _, g := range grants {
+		if g.When == "" {
+			return ""
+		}
+		if !slices.Contains(whens, g.When) {
+			whens = append(whens, g.When)
+		}
+	}
+	return strings.Join(whens, " or ")
+}
+
+// RoleGrantsOnEntity reports whether the named role holds verb on the stored
+// entity id, its conditions judged on the entity's rows. Like
+// [Request.AccessRoutes] it decides a read on any stored face and a write on
+// the faceless row.
+func RoleGrantsOnEntity(ctx context.Context, r *Request, role string, verb Verb, entityType, id string) bool {
+	rows := RolesOnRow(ctx, r, entityType, id)
+	if verb != VerbRead {
+		return rows.Grants(role, verb, "")
+	}
+	def, ok := r.roleFor(role)
+	return ok && r.ceilingPermitsVerb(verb, entityType) &&
+		(roleGrantsRead(def, entityType) || rows.readsSomeFace(def))
 }
 
 // AccessRoutes returns the attributions by which this Request's
@@ -321,6 +397,7 @@ func (r *Request) grantingAttributions(
 		return nil
 	}
 
+	rows := RolesOnRow(ctx, r, entityType, entityID)
 	var out []RoleAttribution
 	for _, a := range attrs {
 		if a.Role == EveryoneRole {
@@ -335,9 +412,10 @@ func (r *Request) grantingAttributions(
 		}
 		var granted bool
 		if isWrite {
-			granted = grantsVerb(role, op, entityType)
+			onRow, _ := rows.at(a.Role, "")
+			granted = grantsVerb(onRow, op, entityType)
 		} else {
-			granted = roleGrantsRead(role, entityType)
+			granted = roleGrantsRead(role, entityType) || rows.readsSomeFace(role)
 		}
 		if granted {
 			out = append(out, a)

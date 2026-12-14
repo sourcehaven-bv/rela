@@ -42,6 +42,9 @@ type MapAllResult struct {
 type EveryoneType struct {
 	Type  string   `json:"type"`
 	Verbs []string `json:"verbs"`
+	// Conditional maps a verb the role holds on some rows only to the
+	// condition those rows meet. Such a verb is not in Verbs.
+	Conditional map[string]string `json:"conditional,omitempty"`
 }
 
 // MapAll computes the whole-graph effective-access inventory: it
@@ -120,14 +123,21 @@ func (e *Engine) everyoneBaseline(verbs []acl.Verb, types []string) []EveryoneTy
 	var out []EveryoneType
 	for _, typ := range types {
 		var granted []string
+		var conditional map[string]string
 		for _, verb := range verbs {
-			if e.resolver.EveryoneGrants(verb, typ).Granted {
+			eg := e.resolver.EveryoneGrants(verb, typ)
+			if eg.Granted {
 				granted = append(granted, string(verb))
+			} else if eg.When != "" {
+				if conditional == nil {
+					conditional = map[string]string{}
+				}
+				conditional[string(verb)] = eg.When
 			}
 		}
-		if len(granted) > 0 {
+		if len(granted) > 0 || len(conditional) > 0 {
 			slices.Sort(granted)
-			out = append(out, EveryoneType{Type: typ, Verbs: granted})
+			out = append(out, EveryoneType{Type: typ, Verbs: granted, Conditional: conditional})
 		}
 	}
 	return out
@@ -155,7 +165,13 @@ func stripEveryoneBaseline(pr *MapPrincipalResult) {
 				ta.Baseline[verb] = filtered
 			}
 		}
-		if len(ta.Baseline) > 0 || len(ta.Exceptions) > 0 || len(ta.Faces) > 0 {
+		for verb, grants := range ta.Conditional {
+			grants = slices.DeleteFunc(grants, func(g RowGrant) bool { return g.Role == acl.EveryoneRole })
+			if ta.Conditional[verb] = grants; len(grants) == 0 {
+				delete(ta.Conditional, verb)
+			}
+		}
+		if len(ta.Baseline) > 0 || len(ta.Exceptions) > 0 || len(ta.Faces) > 0 || len(ta.Conditional) > 0 {
 			kept = append(kept, ta)
 		}
 	}
@@ -171,6 +187,9 @@ func grantSources(pr *MapPrincipalResult) int {
 	for _, ta := range pr.Types {
 		for _, routes := range ta.Baseline {
 			n += len(routes)
+		}
+		for _, grants := range ta.Conditional {
+			n += len(grants)
 		}
 		for _, ex := range ta.Exceptions {
 			for _, routes := range ex.Extra {

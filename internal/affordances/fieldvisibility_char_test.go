@@ -137,6 +137,7 @@ func newFieldWorld(
 	if err != nil {
 		t.Fatalf("LoadPolicyBytes: %v", err)
 	}
+	acltest.CompileRowConditions(t, policy)
 	ms := memstore.New()
 	for _, p := range []string{"alice", "bob", "carol", "dave", "rita", "pia"} {
 		mustCreateEntity(t, ms, p, "person")
@@ -397,6 +398,13 @@ client_baselines:
     visible:
       ticket: [status, code, phantom]
 `)
+	requireScopeAgrees(t, w)
+}
+
+// requireScopeAgrees runs the differential of
+// [TestSearchFieldScope_AgreesWithFieldVerdicts] on w.
+func requireScopeAgrees(t *testing.T, w fieldWorld) {
+	t.Helper()
 	type ctxCase struct {
 		name string
 		ctx  func(t *testing.T) context.Context

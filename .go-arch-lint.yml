@@ -2000,6 +2000,8 @@ deps:
       - metamodel
       - principal
       - transitions
+      # A restore judges grant conditions on rows the store still hides.
+      - graphquerynaive
       - store
       - templating
       - writerule

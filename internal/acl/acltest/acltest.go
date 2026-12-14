@@ -5,6 +5,8 @@ package acltest
 
 import (
 	"context"
+	"fmt"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -63,4 +65,25 @@ func BindVerified(ctx context.Context, tb testing.TB, d *acl.Declarative) contex
 		tb.Fatalf("acltest.BindVerified(%q): %v", principal.From(ctx).User, err)
 	}
 	return acl.WithRequest(principal.With(ctx, id.Principal()), req)
+}
+
+// CompileRowConditions compiles the `when:` of every conditional `read:`,
+// `update:` and `delete:` entry of p, standing in for the compiler the wiring
+// site supplies. It knows one form: an AND of `entity.<prop> == '<value>'`.
+func CompileRowConditions(tb testing.TB, p *acl.Policy) {
+	tb.Helper()
+	err := acl.CompileRowConditions(p, func(_, source string) (*acl.GrantCondition, error) {
+		cond := &acl.GrantCondition{}
+		for term := range strings.SplitSeq(source, " and ") {
+			prop, value, ok := strings.Cut(strings.TrimPrefix(strings.TrimSpace(term), "entity."), " == ")
+			if !ok {
+				return nil, fmt.Errorf("acltest: cannot compile %q", source)
+			}
+			cond.Terms = append(cond.Terms, acl.GrantTerm{Property: prop, Op: acl.GrantEq, Literal: strings.Trim(value, "'")})
+		}
+		return cond, nil
+	})
+	if err != nil {
+		tb.Fatalf("acltest: CompileRowConditions: %v", err)
+	}
 }
