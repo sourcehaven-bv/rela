@@ -254,6 +254,15 @@ export function getErrorMessage(err: unknown, fallback?: string): string {
 }
 
 /**
+ * Why rela refused a search text, such as a wildcard with too few letters, or
+ * '' for any other failure. A search box shows it instead of its general line,
+ * because the user can change the text.
+ */
+export function refusedSearchReason(err: unknown): string {
+  return err instanceof ApiError && err.code === 'invalid_search' ? getErrorMessage(err) : ''
+}
+
+/**
  * Extract the script-failure envelope from a caught rejection, for
  * routing to ScriptErrorPanel. Accepts both the normalized ApiError and
  * a bare envelope (e.g. from code paths outside the shared client).
