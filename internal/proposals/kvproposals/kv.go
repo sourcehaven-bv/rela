@@ -403,20 +403,12 @@ func (s *Store) RenameEntity(ctx context.Context, from, to string, now time.Time
 	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyRename(cs, from, to, now) })
 }
 
-// MarkStale implements [proposals.Store.MarkStale].
-func (s *Store) MarkStale(ctx context.Context, id string, now time.Time) error {
+// EraseEntity implements [proposals.Store.EraseEntity].
+func (s *Store) EraseEntity(ctx context.Context, id string, now time.Time) error {
 	if err := proposals.CheckEntityID(id); err != nil {
 		return err
 	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyMarkStale(cs, id, now) })
-}
-
-// PurgeEntity implements [proposals.Store.PurgeEntity].
-func (s *Store) PurgeEntity(ctx context.Context, id string, now time.Time) error {
-	if err := proposals.CheckEntityID(id); err != nil {
-		return err
-	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyPurge(cs, id, now) })
+	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyErase(cs, id) })
 }
 
 // PurgeProposer implements [proposals.Store.PurgeProposer].

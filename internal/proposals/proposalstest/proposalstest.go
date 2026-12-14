@@ -72,10 +72,20 @@ func RunAll(t *testing.T, newStore Factory) {
 		"ListFiltersAndPages":        testListFiltersAndPages,
 		"ExpiredIsGone":              testExpiredIsGone,
 		"RenameEntity":               testRenameEntity,
-		"MarkStale":                  testMarkStale,
-		"PurgeEntity":                testPurgeEntity,
+		"StaleByRename":              testStaleByRename,
+		"EraseEntity":                testEraseEntity,
+		"EraseKeepsStatus":           testEraseKeepsStatus,
+		"EraseClaimed":               testEraseClaimed,
+		"EraseRefuses":               testEraseRefuses,
+		"EraseOtherEnd":              testEraseOtherEnd,
+		"EraseLeavesOwnCreates":      testEraseLeavesOwnCreates,
+		"EraseByOrigin":              testEraseByOrigin,
+		"EraseAfterDecisions":        testEraseAfterDecisions,
+		"RenameSkipsOwnCreates":      testRenameSkipsOwnCreates,
+		"OriginIsAnEarlierCreate":    testOriginIsAnEarlierCreate,
+		"EraseCountsInCaps":          testEraseCountsInCaps,
 		"RoundTripsValues":           testRoundTripsValues,
-		"AppendAfterPurgeNewSeqs":    testAppendAfterPurgeNewSeqs,
+		"AppendAfterEraseNewSeqs":    testAppendAfterEraseNewSeqs,
 		"WithdrawWaitsForClaim":      testWithdrawWaitsForClaim,
 		"RejectAndEditNeedTakeover":  testRejectAndEditNeedTakeover,
 		"TokenIsNeverStored":         testTokenIsNeverStored,
@@ -114,6 +124,7 @@ func RunConcurrency(t *testing.T, newStore Factory) {
 		"CreateAppend":  testConcurrentCreateAppend,
 		"AppendOneWins": testConcurrentAppendOneWins,
 		"RemoveLast":    testConcurrentRemoveLast,
+		"Erase":         testConcurrentErase,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -652,49 +663,31 @@ func testRenameEntity(t *testing.T, newStore Factory) {
 	assert.Equal(t, "T-NEW", got.Ops[0].Target.ID)
 	assert.Equal(t, "T-NEW", got.Ops[1].Relation.To)
 	assert.Equal(t, proposals.OpStale, got.Ops[2].State, "a create on the new id cannot apply")
-	assert.False(t, got.Ops[2].Renamed, "the proposer gave this id")
 	require.NoError(t, s.RenameEntity(ctx, "T-NEW", "T-LAST", T0))
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
-	assert.Equal(t, "T-LAST", got.Ops[2].Target.ID)
-	assert.True(t, got.Ops[2].Renamed, "the create followed the rename")
-	assert.False(t, got.Ops[0].Renamed, "that is only for a create")
+	assert.Equal(t, "T-LAST", got.Ops[0].Target.ID)
+	assert.Equal(t, "T-LAST", got.Ops[1].Relation.To)
+	assert.Equal(t, "T-NEW", got.Ops[2].Target.ID, "the create only shares the id")
 }
 
-func testMarkStale(t *testing.T, newStore Factory) {
+// testStaleByRename pins that a create whose id a rename takes goes stale, and
+// what that does to the changeset.
+func testStaleByRename(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
-	cs := withOps(t, s, 1, PatchOp("T-1"), RelateOp("T-2", "T-1"), PatchOp("T-3"))
-	require.NoError(t, s.MarkStale(ctx, "T-1", T0))
+	cs := withOps(t, s, 1, ChosenIDOp("T-7"))
+	require.NoError(t, s.RenameEntity(ctx, "T-1", "T-7", T0))
 	got, err := s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
-	assert.Equal(t, []proposals.OpState{proposals.OpStale, proposals.OpStale, proposals.OpPending}, states(got, T0))
-	assert.JSONEq(t, `"new"`, string(got.Ops[0].Values[0].Proposed), "content stays for the reviewer")
-	require.NoError(t, s.MarkStale(ctx, "T-3", T0))
-	got, err = s.Get(ctx, cs.ID, T0)
-	require.NoError(t, err)
+	assert.Equal(t, []proposals.OpState{proposals.OpStale}, states(got, T0))
 	assert.Equal(t, proposals.StatusStale, got.Status, "nothing is left to accept")
 	got, err = s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusStale}, proposals.StatusWithdrawn,
 		T0.Add(day), T0)
 	require.NoError(t, err)
 	assert.Equal(t, proposals.StatusWithdrawn, got.Status)
 	assert.Equal(t, T0.Add(day), got.Expires)
-}
-
-func testPurgeEntity(t *testing.T, newStore Factory) {
-	t.Helper()
-	s := newStore(t)
-	ctx := context.Background()
-	cs := withOps(t, s, 1, PatchOp("T-1"), RelateOp("T-2", "T-1"), PatchOp("T-3"))
-	require.NoError(t, s.PurgeEntity(ctx, "T-1", T0))
-	got, err := s.Get(ctx, cs.ID, T0)
-	require.NoError(t, err)
-	require.Len(t, got.Ops, 1)
-	assert.Equal(t, 3, got.Ops[0].Seq, "seqs of the remaining ops are kept")
-	byEntity, _, err := s.List(ctx, proposals.Filter{Entity: "T-1"}, proposals.Page{}, T0)
-	require.NoError(t, err)
-	assert.Empty(t, byEntity)
 }
 
 func testConcurrentClaimOneWins(t *testing.T, newStore Factory) {
@@ -816,15 +809,15 @@ func mustFace(t *testing.T, name string) entity.Face {
 	return f
 }
 
-func testAppendAfterPurgeNewSeqs(t *testing.T, newStore Factory) {
+func testAppendAfterEraseNewSeqs(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
 	ctx := context.Background()
 	cs := openWithOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"), PatchOp("T-3"))
-	require.NoError(t, s.PurgeEntity(ctx, "T-3", T0))
-	got, err := add(ctx, s, cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-4")}, T0)
-	require.NoError(t, err)
-	assert.Equal(t, []int{1, 2, 4}, seqs(got), "a purged seq is never reused")
+	require.NoError(t, s.EraseEntity(ctx, "T-3", T0))
+	got, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{PatchOp("T-4")}, T0)
+	require.NoError(t, err, "the caller does not notice the erasure")
+	assert.Equal(t, []int{1, 2, 3, 4}, seqs(got))
 }
 
 func testWithdrawWaitsForClaim(t *testing.T, newStore Factory) {
@@ -978,8 +971,8 @@ func testDecisionChecksExpiry(t *testing.T, newStore Factory) {
 	assert.Equal(t, last.Expires, got.Expires, "an unusable expiry leaves the current one")
 }
 
-// testStaleFreesNoCap pins that deleting the target of an own proposal does
-// not free room: no reviewer decided it.
+// testStaleFreesNoCap pins that a stale proposal does not free room: no reviewer
+// decided it.
 func testStaleFreesNoCap(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
@@ -989,13 +982,13 @@ func testStaleFreesNoCap(t *testing.T, newStore Factory) {
 		cs.Source = fmt.Sprintf("source-%d", i)
 		cs.Expires = T0.Add(proposals.MaxLifetime)
 		cs = create(t, s, cs)
-		_, err := add(ctx, s, cs.ID, agent, cs.Source, []proposals.Op{PatchOp("T-1")}, T0)
+		_, err := add(ctx, s, cs.ID, agent, cs.Source, []proposals.Op{ChosenIDOp("T-1")}, T0)
 		require.NoError(t, err)
 		_, err = s.Transition(ctx, cs.ID, agent, []proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted,
 			cs.Expires, T0)
 		require.NoError(t, err)
 	}
-	require.NoError(t, s.MarkStale(ctx, "T-1", T0))
+	require.NoError(t, s.RenameEntity(ctx, "T-0", "T-1", T0))
 	got, err := s.Get(ctx, NewChangeset(agent, 1).ID, T0)
 	require.NoError(t, err)
 	assert.Equal(t, proposals.StatusStale, got.Status)
@@ -1029,9 +1022,25 @@ func testRefusesForgedAndNUL(t *testing.T, newStore Factory) {
 	ctx := context.Background()
 	cs := create(t, s, NewChangeset(agent, 1))
 	cases := map[string]proposals.Op{
-		"decided time": func() proposals.Op { o := PatchOp("T-1"); o.Decided = T0; return o }(),
-		"edited time":  func() proposals.Op { o := PatchOp("T-1"); o.Edited = T0; return o }(),
-		"claim until":  func() proposals.Op { o := PatchOp("T-1"); o.ClaimUntil = T0; return o }(),
+		"erased":      func() proposals.Op { o := PatchOp("T-1"); o.Erased = true; return o }(),
+		"erased size": func() proposals.Op { o := PatchOp("T-1"); o.ErasedBytes = -1; return o }(),
+		"erased id":   func() proposals.Op { o := PatchOp("T-1"); o.TargetErased = true; return o }(),
+		"erased from": func() proposals.Op { o := RelateOp("T-1", "T-2"); o.Relation.FromErased = true; return o }(),
+		"erased to":   func() proposals.Op { o := RelateOp("T-1", "T-2"); o.Relation.ToErased = true; return o }(),
+		"origin":      func() proposals.Op { o := PatchOp("T-1"); o.Origin = -1; return o }(),
+		"no origin":   func() proposals.Op { o := PatchOp("T-1"); o.Origin = 1; return o }(),
+		"of create":   func() proposals.Op { o := ChosenIDOp("T-1"); o.Origin = 1; return o }(),
+		"of unrelate": func() proposals.Op {
+			o := RelateOp("T-1", "T-2")
+			o.Kind, o.Relation.ToOrigin = proposals.OpUnrelate, 1
+			return o
+		}(),
+		"no from origin": func() proposals.Op { o := RelateOp("T-1", "T-2"); o.Relation.FromOrigin = 1; return o }(),
+		"no to origin":   func() proposals.Op { o := RelateOp("T-1", "T-2"); o.Relation.ToOrigin = 1; return o }(),
+		"added face":     func() proposals.Op { o := PatchOp("T-1"); o.AddsFace = true; return o }(),
+		"decided time":   func() proposals.Op { o := PatchOp("T-1"); o.Decided = T0; return o }(),
+		"edited time":    func() proposals.Op { o := PatchOp("T-1"); o.Edited = T0; return o }(),
+		"claim until":    func() proposals.Op { o := PatchOp("T-1"); o.ClaimUntil = T0; return o }(),
 		"nul in body": func() proposals.Op {
 			o := PatchOp("T-1")
 			o.Body = &proposals.Text{Base: "a", Proposed: "a\x00b"}
@@ -1087,8 +1096,9 @@ func testHookInputChecks(t *testing.T, newStore Factory) {
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-1", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-2@draft", T0), proposals.ErrInvalid)
-	require.ErrorIs(t, s.MarkStale(ctx, "", T0), proposals.ErrInvalid)
-	require.ErrorIs(t, s.PurgeEntity(ctx, "bad id", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.EraseEntity(ctx, "", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.EraseEntity(ctx, "bad id", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.EraseEntity(ctx, "T-1@draft", T0), proposals.ErrInvalid)
 }
 
 // faceless is the address of an entity of a type without faces, as the
@@ -1253,33 +1263,21 @@ func testAppendChanged(t *testing.T, newStore Factory) {
 	last, err := appendAt(first.Revision, "T-2")
 	require.NoError(t, err)
 
-	want := []int{1, 2}
-	for _, hook := range []struct {
-		name string
-		run  func() error
-		want []int
-	}{
-		{"rename", func() error { return s.RenameEntity(ctx, "T-1", "T-9", T0) }, []int{1, 2}},
-		{"stale", func() error { return s.MarkStale(ctx, "T-9", T0) }, []int{1, 2}},
-		{"purge", func() error { return s.PurgeEntity(ctx, "T-9", T0) }, []int{2}},
-	} {
-		require.NoError(t, hook.run(), hook.name)
-		_, err = appendAt(last.Revision, "T-3")
-		require.ErrorIs(t, err, proposals.ErrChanged, "%s of an earlier op", hook.name)
-		_, err = s.RemoveLast(ctx, cs.ID, agent, cs.Source, last.Revision, 2, T0)
-		require.ErrorIs(t, err, proposals.ErrChanged, "%s of an earlier op", hook.name)
-		last, err = s.Get(ctx, cs.ID, T0)
-		require.NoError(t, err)
-		want = hook.want
-		assert.Equal(t, want, seqs(last), "a refused write changes nothing")
-	}
+	require.NoError(t, s.RenameEntity(ctx, "T-1", "T-9", T0))
+	_, err = appendAt(last.Revision, "T-3")
+	require.ErrorIs(t, err, proposals.ErrChanged, "a rename of an earlier op")
+	_, err = s.RemoveLast(ctx, cs.ID, agent, cs.Source, last.Revision, 2, T0)
+	require.ErrorIs(t, err, proposals.ErrChanged, "a rename of an earlier op")
+	last, err = s.Get(ctx, cs.ID, T0)
+	require.NoError(t, err)
+	assert.Equal(t, []int{1, 2}, seqs(last), "a refused write changes nothing")
 	last, err = appendAt(last.Revision, "T-3")
 	require.NoError(t, err)
-	assert.Equal(t, append(want, 3), seqs(last), "no seq is reused")
+	assert.Equal(t, []int{1, 2, 3}, seqs(last))
 }
 
 // testRevisionGoesUp pins that every method that changes a changeset raises
-// its revision.
+// its revision. An erasure is the exception, see testEraseEntity.
 func testRevisionGoesUp(t *testing.T, newStore Factory) {
 	t.Helper()
 	s := newStore(t)
@@ -1311,8 +1309,6 @@ func testRevisionGoesUp(t *testing.T, newStore Factory) {
 			return err
 		}},
 		{"rename", func() error { return s.RenameEntity(ctx, "T-3", "T-9", T0) }},
-		{"stale", func() error { return s.MarkStale(ctx, "T-9", T0) }},
-		{"purge", func() error { return s.PurgeEntity(ctx, "T-9", T0) }},
 	} {
 		require.NoError(t, step.run(), step.name)
 		got, err := s.Get(ctx, cs.ID, T0)

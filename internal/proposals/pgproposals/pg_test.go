@@ -206,3 +206,18 @@ func adminConn(t *testing.T) *pgxpool.Pool {
 func quoteIdent(name string) string {
 	return `"` + strings.ReplaceAll(name, `"`, `""`) + `"`
 }
+
+// TestEraseEntity_AtRest reads the document, the summary and the index rows.
+func TestEraseEntity_AtRest(t *testing.T) {
+	pool := newScopedPool(t)
+	s, err := pgproposals.New(pool)
+	require.NoError(t, err)
+	proposalstest.RunErasedAtRest(t, s, func() string {
+		var raw string
+		require.NoError(t, pool.QueryRow(context.Background(), `
+			SELECT string_agg(convert_from(doc, 'UTF8') || convert_from(summary, 'UTF8'), ' ')
+			       || (SELECT string_agg(entity_id, ' ') FROM changeset_refs)
+			FROM changesets`).Scan(&raw))
+		return raw
+	})
+}

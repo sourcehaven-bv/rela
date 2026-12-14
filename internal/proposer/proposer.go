@@ -22,18 +22,30 @@
 // # Content that is erased meanwhile
 //
 // A proposal copies the stored values it changes, as the base that a reviewer
-// compares with. A purge of an entity must remove the copies that are stored,
-// with PurgeEntity of the proposal store. Nothing calls that yet (TKT-1D3WNR8).
+// compares with. A delete or a purge of an entity must remove the copies that
+// are stored, with EraseEntity of the proposal store. Nothing calls that yet
+// (TKT-1D3WNR8).
 //
 // It cannot remove the copies still in memory. So [Writer.Finish] plans the ops
 // of a run again right before it stores them, and every op is planned once more
 // after it is stored. When a row is gone the op is refused. When the row holds
-// something else the op is taken out, and stored again with the new base. A
-// purge that comes later finds it. A run is stored at most three times. When
+// something else the op is taken out, and stored again with the new base. An
+// erasure that comes later finds it. A run is stored at most three times. When
 // rows still change by then, it fails and nothing stays stored.
 //
 // This is about the bases. A proposed value is what the caller gave, and a
 // script can have copied text into it that it read before the erasure.
+//
+// # An entity that the proposer cannot read any more
+//
+// Such an entity is hidden, or it is gone. The answers of this package are the
+// same for both, and for one that got another id: the status and the expiry of the
+// changeset do not change; [Writer.Describe] names neither; and a later op is
+// planned without the ops on that entity, see [proposals.End].
+//
+// Three things are not covered. Time is one. An ordinary write tells some things
+// as well, such as that an id or a unique value is taken, and so does a proposal.
+// And a new id of another length changes the size that counts for the limits.
 package proposer
 
 import (
@@ -67,9 +79,10 @@ const (
 	finishTimeout = 2 * time.Minute
 )
 
-// Planner checks one op as a write by the principal on ctx.
-// [entitymanager.Changesets] implements it.
+// Planner checks one op as a write by the principal on ctx, and says which of
+// refs that principal can read. [entitymanager.Changesets] implements it.
 type Planner interface {
+	Readable(ctx context.Context, refs []entity.Ref) (map[entity.Ref]bool, error)
 	Plan(
 		ctx context.Context, earlier []entitymanager.ChangeOp, op entitymanager.ChangeOp,
 	) (entitymanager.PlannedOp, error)

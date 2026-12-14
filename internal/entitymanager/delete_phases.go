@@ -262,7 +262,7 @@ func prepareFaceDelete(
 		return nil, err
 	}
 	gate := faceGateOf(m)
-	if rErr := requireReadableRow(ctx, gate, id, []*entity.Entity{current}); rErr != nil {
+	if rErr := requireReadableRow(ctx, gate, entity.FormatStateRef(id, face), []*entity.Entity{current}); rErr != nil {
 		return nil, rErr
 	}
 	d := &faceDeletion{m: m, id: id, face: face, cascade: cascade, pre: pre, current: current}

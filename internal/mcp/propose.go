@@ -88,7 +88,10 @@ func (k *keptSession) open(ctx context.Context, w ProposalWriter, source, id str
 		return named, err
 	}
 	if k.session != nil && k.session.Stored() {
-		_, err := w.OpenChangeset(ctx, source, k.session.Changeset())
+		now, err := w.OpenChangeset(ctx, source, k.session.Changeset())
+		if err == nil {
+			err = k.session.Refresh(now)
+		}
 		ended := errors.Is(err, proposals.ErrNotFound) || errors.Is(err, proposals.ErrConflict)
 		if ended {
 			k.session = nil
@@ -183,7 +186,7 @@ func proposeCall(
 	if err != nil {
 		return errorResult(err.Error()), nil
 	}
-	rows, err := visibility.WithCreatedRows(snap.deps.Store, session.Created)
+	rows, err := visibility.WithCreatedRows(snap.deps.Store, session)
 	if err != nil { // coverage-ignore: both arguments are set
 		return errorResult(err.Error()), nil
 	}
@@ -250,10 +253,12 @@ func (p proposalReader) Family(ctx context.Context, id string) (visibility.Famil
 // Resolve returns the stored row, or the new row at addr.
 func (p proposalReader) Resolve(ctx context.Context, addr string) (*entity.Entity, error) {
 	e, err := p.GraphReader.Resolve(ctx, addr)
-	if errors.Is(err, store.ErrNotFound) {
-		if row := p.rows.Row(addr); row != nil {
-			return row, nil
-		}
+	if !errors.Is(err, store.ErrNotFound) {
+		return e, err
 	}
-	return e, err
+	row, rowErr := p.rows.Row(ctx, addr)
+	if row == nil && rowErr == nil {
+		rowErr = err
+	}
+	return row, rowErr
 }

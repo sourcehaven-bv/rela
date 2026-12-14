@@ -3,7 +3,6 @@ package proposer
 import (
 	"context"
 	"errors"
-	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
@@ -11,7 +10,7 @@ import (
 )
 
 // hiddenTarget stands for an entity that the caller cannot read, or that does
-// not exist any more. The two look the same.
+// not exist any more. The two look the same, see [proposals.End].
 const hiddenTarget = "(not available)"
 
 // RowReader answers which entities the caller may read, from headers only.
@@ -51,70 +50,21 @@ func (w *Writer) Describe(ctx context.Context, rows RowReader, source, id string
 	if err != nil {
 		return Summary{}, nil, asRefusal(ctx, err)
 	}
-	named, err := namedRows(ctx, rows, cs)
+	ends := proposals.Ends(cs.Ops)
+	seen, err := readableRows(ctx, rows, lookups(ends))
 	if err != nil {
 		return Summary{}, nil, failed(ctx, "the proposal could not be read; try again later", err)
 	}
 	out := make([]Change, len(cs.Ops))
 	for i, op := range cs.Ops {
-		out[i] = changeOf(op, named)
+		out[i] = changeOf(op, ends[i], seen)
 	}
-	sum := summarize(cs)
-	for _, seen := range named {
-		if !seen {
-			return veiled(sum, staleOps(cs)), out, nil
-		}
-	}
-	return sum, out, nil
+	return summarize(cs), out, nil
 }
 
-// staleOps returns how many ops of cs went stale.
-func staleOps(cs proposals.Changeset) int {
-	n := 0
-	for _, op := range cs.Ops {
-		if op.State == proposals.OpStale {
-			n++
-		}
-	}
-	return n
-}
-
-// veiled is sum for a caller that may not read every entity the changeset
-// names. An entity that is gone makes its ops stale, and that can finish the
-// review, which changes the status and the expiry. So a changeset with a stale
-// op looks submitted, as it does while the entity is still there undecided, and
-// one that was submitted shows no expiry at all.
-func veiled(sum Summary, stale int) Summary {
-	if sum.Status == proposals.StatusOpen || sum.Status == proposals.StatusWithdrawn {
-		return sum
-	}
-	if stale > 0 {
-		sum.Status = proposals.StatusSubmitted
-	}
-	sum.Expires = time.Time{}
-	return sum
-}
-
-// refsOf returns the rows that op names: its target, or both ends.
-func refsOf(op proposals.Op) []entity.Ref {
-	if r := op.Relation; r != nil {
-		return []entity.Ref{r.From, {ID: r.To, Face: entity.ImplicitFace}}
-	}
-	return []entity.Ref{op.Target}
-}
-
-// namedRows returns the rows of cs that its proposer may see: those that rows
-// reads, and those that cs itself still has to create. A create whose id was
-// changed by a rename of a stored entity is not the latter.
-func namedRows(ctx context.Context, rows RowReader, cs proposals.Changeset) (map[entity.Ref]bool, error) {
-	refs := make([]entity.Ref, 0, 2*len(cs.Ops))
-	own := map[entity.Ref]bool{}
-	for _, op := range cs.Ops {
-		refs = append(refs, refsOf(op)...)
-		if op.Kind == proposals.OpCreate && op.State != proposals.OpAccepted && !op.Renamed {
-			own[op.Target], own[entity.Ref{ID: op.Target.ID, Face: entity.ImplicitFace}] = true, true
-		}
-	}
+// readableRows returns those of refs that rows reads. A ref without a face is
+// the entity.
+func readableRows(ctx context.Context, rows RowReader, refs []entity.Ref) (map[entity.Ref]bool, error) {
 	found, err := rows.ResolveHeadersErr(ctx, refs)
 	if err != nil {
 		return nil, err
@@ -122,18 +72,17 @@ func namedRows(ctx context.Context, rows RowReader, cs proposals.Changeset) (map
 	out := make(map[entity.Ref]bool, len(refs))
 	for _, ref := range refs {
 		h := found[ref]
-		out[ref] = own[ref] || h.Served() || ref.Face.IsImplicit() && h.Family
+		out[ref] = h.Served() || ref.Face.IsImplicit() && h.Family
 	}
 	return out, nil
 }
 
-func changeOf(op proposals.Op, named map[entity.Ref]bool) Change {
+func changeOf(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) Change {
 	out := Change{Op: op.Seq, Kind: string(op.Kind), Type: op.Type, Body: op.Body != nil, State: op.State}
-	refs := refsOf(op)
-	texts := make([]string, len(refs))
-	for i, ref := range refs {
-		texts[i] = ref.String()
-		if !named[ref] {
+	texts := make([]string, len(ends))
+	for i, end := range ends {
+		texts[i] = end.Ref.String()
+		if !available(end, seen) {
 			texts[i], out.State = hiddenTarget, ""
 		}
 	}

@@ -60,6 +60,7 @@ var hookClassification = map[string]struct{ verdict, reason string }{
 	"Manager.AuthorizeUpdate":         {noWrite, "authorizes only"},
 	"Changesets.Plan":                 {noWrite, "checks a proposed write on a handle that refuses store writes"},
 	"Changesets.PreviewDelete":        {noWrite, "reads only"},
+	"Changesets.Readable":             {noWrite, "reads only"},
 	"Manager.ValidateCreate":          {noWrite, "validates only"},
 	"CheckCreate":                     {noWrite, "checks only"},
 	"CheckUpdateFields":               {noWrite, "checks only"},

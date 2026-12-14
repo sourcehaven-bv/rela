@@ -28,8 +28,8 @@ func encodeOp(p entitymanager.PlannedOp) (proposals.Op, error) {
 		return proposals.Op{}, err
 	}
 	out := proposals.Op{
-		Kind: proposals.OpKind(op.Kind), BaseVersion: p.BaseVersion, Generated: op.Generated,
-		Warnings: storedWarnings(p.Warnings),
+		Kind: proposals.OpKind(op.Kind), BaseVersion: p.BaseVersion, Generated: op.Generated, AddsFace: op.AddsFace,
+		Origin: op.Origin, Warnings: storedWarnings(p.Warnings),
 	}
 	if op.Content != nil {
 		out.Body = &proposals.Text{Proposed: *op.Content}
@@ -40,8 +40,10 @@ func encodeOp(p entitymanager.PlannedOp) (proposals.Op, error) {
 	if op.Kind == entitymanager.ChangeRelate || op.Kind == entitymanager.ChangeUnrelate {
 		out.Relation = &proposals.Relation{
 			Type: op.Relation.Type, To: op.Relation.To, Values: values,
-			From: entity.Ref{ID: op.Relation.From, Face: op.Relation.FromFace},
+			From:       entity.Ref{ID: op.Relation.From, Face: op.Relation.FromFace},
+			FromOrigin: op.Origin, ToOrigin: op.ToOrigin,
 		}
+		out.Origin = 0
 		return out, nil
 	}
 	out.Target, out.Type, out.Values = op.Ref, op.Type, values
@@ -125,12 +127,14 @@ func validText(v reflect.Value) bool {
 func decodeOp(op proposals.Op) (entitymanager.ChangeOp, error) {
 	out := entitymanager.ChangeOp{
 		Seq: op.Seq, Kind: entitymanager.ChangeKind(op.Kind), Type: op.Type, Ref: op.Target, Generated: op.Generated,
+		AddsFace: op.AddsFace, Origin: op.Origin,
 	}
 	values := op.Values
 	if op.Relation != nil {
 		out.Relation = entity.RelationKey{
 			From: op.Relation.From.ID, FromFace: op.Relation.From.Face, Type: op.Relation.Type, To: op.Relation.To,
 		}
+		out.Origin, out.ToOrigin = op.Relation.FromOrigin, op.Relation.ToOrigin
 		values = op.Relation.Values
 	}
 	for _, v := range values {

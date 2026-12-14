@@ -98,7 +98,11 @@ func (w *Writer) record(ctx context.Context, s *Session, ask request) (proposed,
 	for range maxAttempts {
 		var planned entitymanager.PlannedOp
 		var op proposals.Op
-		if planned, op, err = w.plan(ctx, s.earlier(), ask); err != nil {
+		var before []entitymanager.ChangeOp
+		if before, err = known(ctx, w.deps.Planner, s.ops); err != nil {
+			break
+		}
+		if planned, op, err = w.plan(ctx, before, ask); err != nil {
 			break
 		}
 		if err = w.add(ctx, s, op); err == nil {
@@ -120,7 +124,7 @@ func (w *Writer) record(ctx context.Context, s *Session, ask request) (proposed,
 		}
 	}
 	if isNew {
-		w.dropEmpty(ctx, s)
+		dropEmpty(ctx, w.deps, s)
 	}
 	return proposed{}, asRefusal(ctx, err)
 }
@@ -169,11 +173,11 @@ func (e *storeError) Error() string { return e.err.Error() }
 
 func (e *storeError) Unwrap() error { return e.err }
 
-// plan checks ask against the earlier ops and returns it in both forms.
+// plan checks ask against before, the earlier ops per known, and returns it in both forms.
 func (w *Writer) plan(
-	ctx context.Context, earlier []entitymanager.ChangeOp, ask request,
+	ctx context.Context, before []entitymanager.ChangeOp, ask request,
 ) (entitymanager.PlannedOp, proposals.Op, error) {
-	planned, err := w.deps.Planner.Plan(ctx, earlier, ask.op)
+	planned, err := w.deps.Planner.Plan(ctx, before, ask.op)
 	if err != nil {
 		return entitymanager.PlannedOp{}, proposals.Op{}, err
 	}
@@ -193,6 +197,63 @@ func (w *Writer) plan(
 		}
 	}
 	return planned, op, nil
+}
+
+// known returns the ops that a later one is planned against: those that name
+// only what the caller can read now, and what the changeset itself creates. One
+// on a hidden, deleted or erased entity is left out, and the gated reader then
+// answers about that entity.
+func known(ctx context.Context, planner Planner, ops []plannedOp) ([]entitymanager.ChangeOp, error) {
+	ends := proposals.Ends(shapes(ops))
+	seen, err := readable(ctx, planner, lookups(ends))
+	if err != nil {
+		return nil, err
+	}
+	out := make([]entitymanager.ChangeOp, 0, len(ops))
+	for i, op := range ops {
+		if allAvailable(ends[i], seen) {
+			out = append(out, op.ChangeOp)
+		}
+	}
+	return out, nil
+}
+
+// readable returns which of refs the caller can read now. No answer is kept for
+// a later call, because the caller can have lost the right by then.
+func readable(ctx context.Context, planner Planner, refs []entity.Ref) (map[entity.Ref]bool, error) {
+	if len(refs) == 0 {
+		return map[entity.Ref]bool{}, nil
+	}
+	return planner.Readable(ctx, refs)
+}
+
+func shapes(ops []plannedOp) []proposals.Op {
+	out := make([]proposals.Op, len(ops))
+	for i, op := range ops {
+		out[i] = op.shape()
+	}
+	return out
+}
+
+func allAvailable(ends []proposals.End, seen map[entity.Ref]bool) bool {
+	return !slices.ContainsFunc(ends, func(end proposals.End) bool { return !available(end, seen) })
+}
+
+// lookups returns the refs whose readability decides about ends.
+func lookups(ends [][]proposals.End) []entity.Ref {
+	var out []entity.Ref
+	for _, end := range slices.Concat(ends...) {
+		if !end.Own && !end.Erased {
+			out = append(out, end.Lookup)
+		}
+	}
+	return out
+}
+
+// available reports whether the proposer may know of end. seen holds the refs
+// that it can read.
+func available(end proposals.End, seen map[entity.Ref]bool) bool {
+	return !end.Erased && (end.Own || seen[end.Lookup])
 }
 
 // add puts op at the end of s: in memory for a buffered session, and otherwise
@@ -216,7 +277,13 @@ func (w *Writer) add(ctx context.Context, s *Session, op proposals.Op) error {
 		return storeErr(err, reasonFull)
 	}
 	s.cs = cs
+	s.ops = slices.DeleteFunc(s.ops, func(have plannedOp) bool { return erasedIn(cs, have.Seq) })
 	return nil
+}
+
+// erasedIn reports whether op seq of cs was erased.
+func erasedIn(cs proposals.Changeset, seq int) bool {
+	return slices.ContainsFunc(cs.Ops, func(op proposals.Op) bool { return op.Seq == seq && op.Erased })
 }
 
 func storeErr(err error, full string) error {
@@ -235,7 +302,11 @@ func (w *Writer) confirm(ctx context.Context, s *Session) error {
 		return nil
 	}
 	last := len(s.ops) - 1
-	_, _, same, cause := w.planAgain(ctx, s.ops[:last], s.ops[last], s.cs.Ops[len(s.cs.Ops)-1])
+	same := false
+	before, cause := known(ctx, w.deps.Planner, s.ops[:last])
+	if cause == nil {
+		_, _, same, cause = w.planAgain(ctx, before, s.ops[last], s.cs.Ops[len(s.cs.Ops)-1])
+	}
 	if cause == nil && same {
 		return nil
 	}
@@ -254,25 +325,26 @@ func (w *Writer) confirm(ctx context.Context, s *Session) error {
 }
 
 // planAgain plans op once more, as the caller gave it. have is its stored form.
-// It returns both forms as they were, with same true, when the op still copies
-// the same stored content, and the new ones otherwise. After the append this
-// closes the time since the plan: from then on a purge finds the op, and a live
+// It returns both forms as they were, with same true, when the op is still on the
+// same create or stored row and copies the same content, and the new ones otherwise. After the append this
+// closes the time since the plan: from then on an erasure finds the op, and a live
 // create cannot take a generated id any more.
 //
 // The error is that of the planner when the op is not possible any more, and
 // [proposals.ErrIDTaken] for a generated id that was taken.
 func (w *Writer) planAgain(
-	ctx context.Context, earlier []plannedOp, op plannedOp, have proposals.Op,
+	ctx context.Context, before []entitymanager.ChangeOp, op plannedOp, have proposals.Op,
 ) (next plannedOp, stored proposals.Op, same bool, err error) {
-	again, fresh, err := w.plan(ctx, changeOps(earlier), op.ask)
+	again, fresh, err := w.plan(ctx, before, op.ask)
 	if err != nil {
 		return op, have, false, err
 	}
-	if op.Kind == entitymanager.ChangeCreate {
+	switch {
+	case op.Kind == entitymanager.ChangeCreate && fresh.AddsFace == have.AddsFace:
 		return op, have, true, recheckID(ctx, w.deps.IDs, op.ChangeOp)
-	}
-	ownRow := func(e plannedOp) bool { return e.Kind == entitymanager.ChangeCreate && e.Ref == op.Ref }
-	if slices.ContainsFunc(earlier, ownRow) || sameBase(fresh, have) {
+	case op.Kind != entitymanager.ChangeCreate && sameSource(again.Op, op.ChangeOp) &&
+		(fresh.Origin != 0 || sameBase(fresh, have)):
+
 		return op, have, true, nil
 	}
 	again.Op.Seq = op.Seq
@@ -281,17 +353,31 @@ func (w *Writer) planAgain(
 }
 
 // planAllAgain is planAgain for the ops of a run, each against the new form of
-// those before it.
+// those before it. It asks once what the caller can read. The new form of an op
+// can need the entity where the old one needed the row, so it asks for both.
 func (w *Writer) planAllAgain(
 	ctx context.Context, ops []plannedOp, have []proposals.Op,
 ) (next []plannedOp, stored []proposals.Op, same bool, err error) {
+	ends := slices.Concat(proposals.Ends(shapes(ops))...)
+	refs := make([]entity.Ref, 0, 2*len(ends))
+	for _, end := range ends {
+		refs = append(refs, end.Lookup, entity.Ref{ID: end.Ref.ID, Face: entity.ImplicitFace})
+	}
+	seen, err := readable(ctx, w.deps.Planner, refs)
+	if err != nil {
+		return nil, nil, false, err
+	}
 	same = true
+	var before []entitymanager.ChangeOp
 	for i, op := range ops {
-		again, raw, kept, err := w.planAgain(ctx, next, op, have[i])
+		again, raw, kept, err := w.planAgain(ctx, before, op, have[i])
 		if err != nil {
 			return nil, nil, false, err
 		}
 		next, stored, same = append(next, again), append(stored, raw), same && kept
+		if allAvailable(proposals.Ends(shapes(next))[i], seen) {
+			before = append(before, again.ChangeOp)
+		}
 	}
 	return next, stored, same, nil
 }
@@ -310,6 +396,11 @@ func recheckID(ctx context.Context, ids IDs, op entitymanager.ChangeOp) error {
 	return nil
 }
 
+// sameSource reports whether a and b build on the same creates.
+func sameSource(a, b entitymanager.ChangeOp) bool {
+	return a.Origin == b.Origin && a.ToOrigin == b.ToOrigin
+}
+
 // sameBase reports whether a and b, two plans of one op, copied the same
 // stored content.
 func sameBase(a, b proposals.Op) bool {
@@ -325,8 +416,7 @@ func sameBase(a, b proposals.Op) bool {
 }
 
 // undo takes op seq out of the stored changeset, also when someone else changed
-// another op meanwhile. An op that is gone already, because a purge removed it,
-// is fine.
+// another op meanwhile. An op that is gone already is fine.
 func (w *Writer) undo(ctx context.Context, s *Session, seq int) error {
 	for range maxAttempts {
 		cs, err := w.deps.Store.RemoveLast(ctx, s.id, s.proposer, s.source, s.cs.Revision, seq, w.deps.Clock.Now())
@@ -376,13 +466,13 @@ func (w *Writer) reload(ctx context.Context, s *Session) error {
 }
 
 // dropEmpty removes a changeset that this call created and that got no op.
-func (w *Writer) dropEmpty(ctx context.Context, s *Session) {
+func dropEmpty(ctx context.Context, deps Deps, s *Session) {
 	if !s.stored || len(s.cs.Ops) > 0 {
 		return
 	}
 	undoCtx, cancel := cleanupCtx(ctx)
 	defer cancel()
-	err := w.deps.Store.Discard(undoCtx, s.id, s.proposer, s.source, w.deps.Clock.Now())
+	err := deps.Store.Discard(undoCtx, s.id, s.proposer, s.source, deps.Clock.Now())
 	if err != nil {
 		_ = failed(undoCtx, "an empty proposal was left behind", err)
 		return
