@@ -94,12 +94,15 @@ outside the gate), and the `fields:` gate in `rela test` actors.
    one, before the entity write. `syncRowRefs` writes the edges with only the
    field gate dropped. References from templates and create hooks are operator
    output. References an automation sets on update are judged, as on the web.
-6. CalDAV and `llm:` creates use `CreateLinked` on the gated handle, so a
-   refused edge writes nothing. Other CalDAV membership writes and `llm:`
-   relations use the gated handle. CalDAV creates pass an empty `Authored`:
-   their property gating does not change here.
-7. A refused CalDAV join on an edit answers as an ACL refusal does; the
-   property change made before it stays.
+6. CalDAV and `llm:` creates ask `CheckLinkedRelation` first, so a refused edge
+   writes nothing. They then create the entity and the edge in two writes,
+   because only `CreateRelation` runs relation triggers and write-enforced
+   relation rules. Other CalDAV membership writes and `llm:` relations use the
+   gated handle. CalDAV property gating does not change here.
+7. A CalDAV join that a relation rule refuses answers 403. A success would make
+   a moving client remove the old membership. The property change made before
+   it stays. A refused re-assertion by a stale edit answers as an ACL refusal
+   does.
 
 What stays ungated, and why:
 - Trigger outputs and cascades: operator configuration. They run with
