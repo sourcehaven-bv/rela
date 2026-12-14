@@ -27,6 +27,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
+	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -216,6 +217,23 @@ func (a queryRowsApp) get(
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), rec.Body.String())
 	}
 	return resp, rec
+}
+
+// search reads target, a path of one of the three routes with a search text.
+func (a queryRowsApp) search(t *testing.T, user, target string) *httptest.ResponseRecorder {
+	t.Helper()
+	ctx := gateCtxFor(principal.With(t.Context(), principal.Principal{User: user, Tool: principal.ToolDataEntry}), t, a.acl)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/"+target, http.NoBody).WithContext(ctx)
+	rec := httptest.NewRecorder()
+	switch path, _, _ := strings.Cut(target, "?"); path {
+	case "_search":
+		a.entities.handleV1Search(rec, req)
+	case "tasks":
+		a.entities.handleV1ListEntities(rec, req, "task", "tasks")
+	default:
+		a.entities.handleV1QueryRows(rec, req)
+	}
+	return rec
 }
 
 func (a queryRowsApp) rows(t *testing.T, user, id, query string) v1.ListResponse {
@@ -937,4 +955,54 @@ func TestFieldUses_CoversQueries(t *testing.T) {
 		"query \"where\" selects rows by \"status\", which role(s) viewer can hide with `visible:`; " +
 			"a reader who sees it only through those roles gets the rows that match without its value",
 	}, fieldUseConflicts(uses, meta, policy))
+}
+
+// TestSearch_AnswerDoesNotDependOnHiddenRows pins that a search answers with
+// the same status and body whether or not rows the reader may not see hold
+// words that match, also just under and over each limit on the text. It sorts
+// /_search by id, so it does not cover the order by relevance.
+func TestSearch_AnswerDoesNotDependOnHiddenRows(t *testing.T) {
+	words := make([]string, search.MaxTerms+1)
+	for i := range words {
+		words[i] = fmt.Sprintf("hidden%dx", i)
+	}
+	texts := map[string]int{
+		"hid*": 200, "*idd*": 200, "?idden1x": 200, "alpha* hid* *idd* hidden? a*": 200,
+		"alpha* hid* *idd* hidden? a* b*": 400, "*id*": 400, "????": 400, "???": 200, "*": 200,
+		"a" + strings.Repeat("?", 99): 200, "a" + strings.Repeat("?", 100): 400,
+		"*idd????": 200, "*idd?????": 400, "hidden1x": 200, "alpha hidden1x hid* ?": 200,
+		strings.Join(words[1:], " "): 200, strings.Join(words, " "): 400,
+		strings.Repeat("a", 1000): 200, strings.Repeat("a", 1001): 400,
+	}
+	for name, open := range queryRowsStores {
+		t.Run(name, func(t *testing.T) {
+			st := open(t)
+			app := newQueryRowsApp(t, st)
+			app.seedRow("TASK-1", "Alpha beta", "open", "n1", "PRJ-1")
+			app.seedRow("TASK-2", "Alpha", "open", "n2 bravo", "PRJ-1")
+			app.seedRow("ISS-1", "Bravo alpha", "open", "n3", "PRJ-1")
+			read := func() map[string]string {
+				app := openQueryRowsApp(t, st)
+				bodies := map[string]string{}
+				for text, status := range texts {
+					for _, target := range []string{"_queries/all/rows?q=", "tasks?q=", "_search?q=sort:id+"} {
+						rec := app.search(t, "openreader", target+url.QueryEscape(text))
+						require.Equal(t, status, rec.Code, "%s%s: %s", target, text, rec.Body)
+						bodies[target+text] = rec.Body.String()
+					}
+				}
+				return bodies
+			}
+			before := read()
+			for i, w := range words {
+				var note strings.Builder
+				for j := range 40 {
+					fmt.Fprintf(&note, "%s%d ", w, j)
+				}
+				app.seedRow(fmt.Sprintf("TASK-%d", i+3), w+" alpha", "hot", note.String(), "PRJ-1")
+				app.seedRow(fmt.Sprintf("ISS-%d", i+3), w, "hot", w+" beta", "PRJ-1")
+			}
+			require.Equal(t, before, read())
+		})
+	}
 }

@@ -482,6 +482,9 @@ var _ search.AdmittingBackend = (*Index)(nil)
 // admit trimming each matched entity's family before the world ranks it.
 // The families of every matched id are admitted in ONE call, so the cost of
 // admission does not grow with the number of hits.
+//
+// Without a limit it returns every hit. A cap here would count faces before
+// admit runs, so faces the reader may not see would push out ones they may.
 func (idx *Index) SearchAdmitted(
 	text string, limit int, w store.WorldScope, admit search.AdmitFunc,
 ) ([]search.Face, error) {
@@ -492,7 +495,7 @@ func (idx *Index) SearchAdmitted(
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
-	if err := idx.checkWildcards(words); err != nil {
+	if err := checkWildcards(words); err != nil {
 		return nil, err
 	}
 
@@ -531,7 +534,11 @@ func (idx *Index) SearchAdmitted(
 	if limit > 0 {
 		req.Size = limit
 	} else {
-		req.Size = 10000 // practical upper bound
+		docs, err := idx.index.DocCount()
+		if err != nil {
+			return nil, fmt.Errorf("bleveindex: count documents: %w", err)
+		}
+		req.Size = int(max(docs, 1))
 	}
 	// Rank by score, then by id as a tie-break. Ties are common here —
 	// a query like "requirement" matches every entity of that type with

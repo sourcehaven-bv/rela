@@ -2,6 +2,7 @@ package bleveindex_test
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -30,39 +31,48 @@ func wordsIndex(t *testing.T, n int) *bleveindex.Index {
 }
 
 // TestIndex_SearchLimits pins that a search over a limit is refused, not cut,
-// and that a search at the limit runs.
+// and that a search at the limit runs. The answer is the same on an empty
+// index: a refusal must not tell which words the index holds.
 func TestIndex_SearchLimits(t *testing.T) {
-	idx := wordsIndex(t, 1000)
-	run := func(text string) (int, error) {
-		faces, err := idx.Search(text, 0, store.TrivialScope())
-		return len(faces), err
-	}
-	for text, want := range map[string]int{
-		"w*":                          1000,
-		"w* w*":                       1000,
-		"*":                           1000,
-		"* ** w1*":                    1000,
-		"zeb*":                        1,
-		"*" + strings.Repeat("?", 19): 0,
-	} {
-		n, err := run(text)
-		require.NoError(t, err, text)
-		require.Equal(t, want, n, text)
-	}
-	for _, text := range []string{
-		"w* z*", "?*", strings.Repeat("?", 21), strings.Repeat("*a", 500), "zeb* ?a?b?c?d?e?f?g?h?i?j ?k?l?m?n?o?p?q?r?s?t",
-	} {
-		_, err := run(text)
-		require.ErrorIs(t, err, search.ErrText, text)
-	}
+	full, empty := wordsIndex(t, 30), newTestIndex(t)
 	terms := make([]string, search.MaxTerms+1)
 	for i := range terms {
 		terms[i] = fmt.Sprintf("unknown%dx", i)
 	}
-	_, err := run(strings.Join(terms, " "))
-	require.ErrorIs(t, err, search.ErrText)
-	_, err = run(strings.Join(terms[1:], " "))
-	require.NoError(t, err)
+	for text, want := range map[string]int{
+		"w*":                               30,
+		"* **":                             30,
+		"*":                                30,
+		"zeb*":                             1,
+		"*ebr*":                            1,
+		"?ebr*":                            1,
+		"z*b*a":                            1,
+		"zebr?":                            1,
+		"?":                                30,
+		"zebr? zebra?":                     1,
+		"*abc????":                         0,
+		"a" + strings.Repeat("?", 99):      0,
+		strings.Repeat("a", 99) + "*":      0,
+		"a* b* c* d* zeb* * **":            30,
+		strings.Repeat("\U0001F600", 1000): 0,
+		strings.Join(terms[1:], " "):       0,
+	} {
+		faces, err := full.Search(text, 0, store.TrivialScope())
+		require.NoError(t, err, text)
+		require.Len(t, faces, want, text)
+		faces, err = empty.Search(text, 0, store.TrivialScope())
+		require.NoError(t, err, text)
+		require.Empty(t, faces)
+	}
+	for _, text := range []string{
+		"*eb*", "?*", "*z", "*e*b*r*", "abc*?????", "*abc?????", strings.Repeat("*a", 500),
+		strings.Repeat("a", 100) + "*", "a" + strings.Repeat("?", 100), "????", "?a?b?", "a* b* c* d* e* f*", "a? b? c? d? e? f?", strings.Join(terms, " "),
+	} {
+		_, err := full.Search(text, 0, store.TrivialScope())
+		require.ErrorIs(t, err, search.ErrText, text)
+		_, err = empty.Search(text, 0, store.TrivialScope())
+		require.ErrorIs(t, err, search.ErrText, text)
+	}
 }
 
 // TestIndex_RepeatedTerm pins that a repeated word changes neither the hits
@@ -75,4 +85,24 @@ func TestIndex_RepeatedTerm(t *testing.T) {
 	again, err := idx.Search("w1 zebra"+strings.Repeat(" ZEBRA w1", 2000), 0, store.TrivialScope())
 	require.NoError(t, err)
 	require.Equal(t, once, again)
+}
+
+// TestIndex_SearchAdmitsEveryHit pins that faces the reader may not see do not
+// push out a face they may, however many match and rank higher.
+func TestIndex_SearchAdmitsEveryHit(t *testing.T) {
+	const hidden = 10_000
+	idx := newTestIndex(t)
+	rows := make([]*entity.Entity, hidden+1)
+	for i := range rows {
+		rows[i] = entity.New(fmt.Sprintf("E-%05d", i), "note")
+		rows[i].SetString("title", "zebra")
+	}
+	_, err := idx.IndexBatch(rows)
+	require.NoError(t, err)
+	last := rows[hidden].ID
+	faces, err := idx.SearchAdmitted("zebra", 0, store.TrivialScope(), func(all []search.Candidate) ([]search.Candidate, error) {
+		return slices.DeleteFunc(all, func(f search.Candidate) bool { return f.ID != last }), nil
+	})
+	require.NoError(t, err)
+	require.Len(t, faces, 1)
 }
