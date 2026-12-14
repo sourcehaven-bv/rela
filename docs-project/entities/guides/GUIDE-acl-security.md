@@ -1430,7 +1430,7 @@ Every pagination surface derives from the post-filter total:
 `data.length`, `meta.total`, `meta.has_more`, `X-Total-Count`,
 `X-Page`, `X-Per-Page`, and the `Link` header rels — `rel="next"` is
 absent when no *visible* next page exists, even when hidden pages
-exist after it.
+exist after it. A `Link` header over 2 KB is left out.
 
 ### Invariants downstream maintainers MUST preserve (aggregates)
 

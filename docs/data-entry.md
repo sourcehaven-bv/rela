@@ -3358,11 +3358,8 @@ The address takes the params of the query, `page`, `per_page`, `sort`, `q`, `via
 and `context`, `include`, `field_verdicts`, `comment_counts`, `world` and `as_of`.
 It refuses every other parameter with `400`, also `group_by`. `include` goes at
 most three relations deep. `q` has at most 1,000 characters and does not combine
-with `as_of`. `sort` names each property at most once. A value that is not valid
-text, or a query string rela cannot parse, is a `400`.
-
-The `Link` header gives the first, previous, next and last page of the same
-request.
+with `as_of`. See [Limits of a list read](#limits-of-a-list-read) for the limits
+that hold on every address with rows.
 
 For a query with several types:
 
@@ -3380,6 +3377,40 @@ For a query with several types:
 **A query is not access control.** Every read still goes through the ACL, and
 anyone who may read the type can also read it without `query_id`. Use `acl.yaml`
 to restrict what a role can see.
+
+### Limits of a list read
+
+These rules hold for `GET /api/v1/{type}`, `/api/v1/_lists/{id}/rows` and
+`/api/v1/_queries/{id}/rows`. A request that breaks one gets a `400`, unless the
+table says otherwise.
+
+| Part | Rule |
+| ---- | ---- |
+| Query string | rela must be able to parse it, and every value must be valid UTF-8 text without a NUL character |
+| `sort` | At most 100 different properties. When it names a property again, only the first counts |
+| `page` | `page` × `per_page` must fit a 64-bit number (`invalid_page`). A smaller page past the end is empty |
+| `q` | See [Limits of a search](#limits-of-a-search) |
+
+The `Link` header gives the first, previous, next and last page of the same
+request. rela leaves the header out when it is longer than 2 KB, because a proxy
+can refuse a long header. `meta` in the answer always holds `total`, `page`,
+`per_page` and `has_more`. Use those to ask the next page: repeat the request with
+another `page`.
+
+### Limits of a search
+
+A search text (`q` on a list read or on `/api/v1/_search`, a `query:` in the
+configuration, `rela.search` in a script, or `search_entities` in MCP) has at most
+50 different words of at most 1,000 characters. A word that is repeated counts
+once. The filters in a search, such as `type:ticket`, do not count.
+
+With the search index of a project in files, `*` in a word stands for any letters
+and `?` for one letter. Such a search has at most 20 of these characters, and the
+words that hold them may stand for at most 1,000 words of the index together. A
+word of only `*` finds everything and does not count for this.
+
+A search over a limit does not run. The API answers `400` (`invalid_search`), and a
+script or MCP gets an error that names the limit.
 
 ## Views
 
