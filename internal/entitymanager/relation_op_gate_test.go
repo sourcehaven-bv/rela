@@ -130,8 +130,9 @@ type edgeWrite struct {
 func edgeWrites() []edgeWrite {
 	linked := func(lc entitymanager.LinkedCreate) func(context.Context, *entitymanager.Manager) error {
 		return func(ctx context.Context, m *entitymanager.Manager) error {
-			lc.Entity, lc.Options.ID = newTask("T-9"), "T-9"
-			_, err := entitymanager.CreateLinked(ctx, m, lc)
+			own := lc
+			own.Entity, own.Options.ID = newTask("T-9"), "T-9"
+			_, err := entitymanager.CreateLinked(ctx, m, own)
 			return err
 		}
 	}
