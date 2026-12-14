@@ -2363,10 +2363,14 @@ deps:
   proposer:
     mayDependOn:
       - acl
+      # The refusal of a field, which is recorded as a live write records it.
+      - affordances
       - audit
       - entitymanager
       - principal
       - proposals
+      # What the caller may still read of the rows its changeset names.
+      - visibility
   # Realtime channels (TKT-DD8B6I). The domain package holds value types,
   # validation and the Store contract; entity is for faces and refs. No
   # channels package depends on store: a channel is not graph content, and
