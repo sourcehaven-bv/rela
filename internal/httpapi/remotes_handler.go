@@ -328,11 +328,7 @@ func (h *remotesHandler) conflicts(w http.ResponseWriter, r *http.Request, name 
 			counts[e.Reason]++
 		}
 	}
-	page, perPage, err := parseV1Pagination(r.URL.Query())
-	if err != nil {
-		writeListPipelineError(w, r, err)
-		return
-	}
+	page, perPage := requestedPage(r.URL.Query())
 	out := remoteConflictPage{Data: []remoteEntryWire{}, Total: len(visible), Page: page, PerPage: perPage,
 		Counts: counts}
 	if page-1 < (len(visible)+perPage-1)/perPage {

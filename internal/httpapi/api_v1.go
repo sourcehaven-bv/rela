@@ -1140,25 +1140,30 @@ func newEntityQuerySort(
 // errPageTooDeep reports a page past the deepest one a read serves.
 var errPageTooDeep = errors.New("page is too deep")
 
-// parseV1Pagination returns the page and page size of a list read. A value
-// that is not a positive number gives the default. It reports
-// [errPageTooDeep] when page*perPage does not fit an int, so every caller can
-// compute an offset.
+// parseV1Pagination returns the page and page size of a list read, as
+// [requestedPage] does. It reports [errPageTooDeep] when page*perPage does not
+// fit an int, so its callers can compute an offset.
 func parseV1Pagination(query map[string][]string) (page, perPage int, err error) {
-	page = 1
-	perPage = 25
-
-	if pp, perr := strconv.Atoi(queryGet(query, "per_page")); perr == nil && pp > 0 && pp <= 100 {
-		perPage = pp
-	}
-	p, perr := strconv.Atoi(queryGet(query, "page"))
-	if p > 0 && (perr == nil || errors.Is(perr, strconv.ErrRange)) {
-		page = p
-	}
+	page, perPage = requestedPage(query)
 	if page > math.MaxInt/perPage {
 		return 0, 0, fmt.Errorf("%w: no read has that many rows", errPageTooDeep)
 	}
 	return page, perPage, nil
+}
+
+// requestedPage returns the `page` and `per_page` of query. A value that is
+// not a positive number gives the default, and a page that does not fit an
+// int gives the largest one. The offset of the page can overflow, so most
+// callers need [parseV1Pagination].
+func requestedPage(query map[string][]string) (page, perPage int) {
+	page, perPage = 1, 25
+	if pp, err := strconv.Atoi(queryGet(query, "per_page")); err == nil && pp > 0 && pp <= 100 {
+		perPage = pp
+	}
+	if p, err := strconv.Atoi(queryGet(query, "page")); p > 0 && (err == nil || errors.Is(err, strconv.ErrRange)) {
+		page = p
+	}
+	return page, perPage
 }
 
 // addPaginationLinks writes the RFC 8288 Link header of one page of link.
