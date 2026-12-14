@@ -41,10 +41,13 @@ list of data locations to avoid. It is relative and slash-separated, has no
 `..`, no empty segment and no segment starting with `.`, and lies under
 `templates/` with at least one more segment (`templates/` itself and the
 project root are refused).
-- Run time (`resolveReadPath`): the entry must exist on disk and no part of the
-path may be a symlink; a path whose resolved form differs is refused, even when
-the target stays inside the project. It also refuses a path in or holding a
-nested project, and a dot-named entry in the tree.
+- Run time (`resolveReadPath`): the entry must exist on disk, no part of its
+path may be a symlink (even one that stays inside the project), and no
+directory above it up to `templates/` may hold a project marker.
+- Run time (`checkReadTree`): walks the entry without following symlinks and
+refuses a dot-named entry, a project marker, and more than `maxReadEntries`
+(4096) entries over all of a transform's read paths. A symlink inside the
+tree is not refused; it is not followed.
 - A file served only from the database (packaged sqlite projects) has no path
 and is out of scope.
 
