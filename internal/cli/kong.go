@@ -120,7 +120,10 @@ type GlobalFlags struct {
 //
 // Raised 53 → 54 for `records` (TKT-EV8U8T4), a verb family like `lease`.
 //
-//plimsoll:max-fields=54
+// Raised 54 → 55 for `proposals` (TKT-K5NDTA8), a verb family of its own, like
+// `lease`.
+//
+//plimsoll:max-fields=55
 type CLI struct {
 	GlobalFlags `embed:""`
 
@@ -197,6 +200,7 @@ type CLI struct {
 	Lease                LeaseCmd                `cmd:"" help:"Claim, renew, release and list advisory leases on entities."`
 	Channel              ChannelCmd              `cmd:"" help:"List, read, post to and watch the realtime channels on an entity."`
 	Reconcile            ReconcileCmd            `cmd:"" help:"Compare this project with a remote rela."`
+	Proposals            ProposalsCmd            `cmd:"" help:"Maintain the changes that automated writers proposed."`
 	Remote               RemoteCmd               `cmd:"" help:"Pull from the remotes in remotes.yaml."`
 }
 
@@ -362,7 +366,8 @@ func requiresProject(cmd string) bool {
 		"rename", "analyze", "acl", "attach", "attachments", "gc", "renumber",
 		"sync", "history", "restore", "secrets",
 		"relation-history", "relation-restore", "history-tag", "history-purge", "relation-history-purge",
-		"dev", "token", "audit", "lease", "records", "channel", "reconcile", "remote":
+		"dev", "token", "audit", "lease", "records", "channel", "reconcile", "remote",
+		"proposals":
 		return true
 	case "migrate":
 		// Bare `rela migrate` (config-file migration) deliberately gets NO

@@ -126,6 +126,9 @@ func assertMarkedHidden(t *testing.T, s store.Store, attachments bool) {
 	taken, err = s.IDTakenFolded(c, "feat-009", "FEAT-009")
 	require.NoError(t, err)
 	assert.False(t, taken, "IDTakenFolded must skip the marked family named by except")
+	spelled, err := s.StoredSpellings(c, []string{"feat-009"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"feat-009": "FEAT-009"}, spelled, "StoredSpellings must find a marked id")
 
 	gq := store.GraphQuery{EntityType: "feature", Faces: store.InWorld(store.TrivialScope())}
 	assert.Equal(t, []string{"FEAT-002"}, entityIDs(t, s.GraphQuery(c, gq)), "GraphQuery")

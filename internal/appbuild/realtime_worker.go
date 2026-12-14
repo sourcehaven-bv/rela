@@ -15,6 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
@@ -27,7 +28,8 @@ import (
 // this process, and the triggers (a round every [realtime.TriggerTick]
 // while entities changed, a reconcile every [realtime.TriggerReconcile]),
 // and the session timers (a round at the due times it learns, at least
-// once a minute; see [realtime.TimerSchedule]).
+// once a minute; see [realtime.TimerSchedule]). With a proposal store it also
+// runs the [proposals.Sweeper], every minute.
 //
 // With several rela-server processes on one database, one leads: it holds
 // the worker lock for as long as it runs, and does all of this work. The
@@ -164,10 +166,23 @@ type anchorExistence struct {
 // Faces implements [realtime.AnchorExistence] with one header read for ids
 // and, on a store that soft-deletes, one read of the marked families.
 func (a anchorExistence) Faces(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
-	want := make(map[string]bool, len(ids))
-	for _, id := range ids {
-		want[id] = true
+	out, err := a.live(ctx, ids)
+	if err != nil {
+		return nil, err
 	}
+	marked, err := a.marked(ctx, ids)
+	if err != nil {
+		return nil, err
+	}
+	for id, faces := range marked {
+		out[id] = append(out[id], faces...)
+	}
+	return out, nil
+}
+
+// live returns the faces of the live rows of ids.
+func (a anchorExistence) live(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
+	want := idSet(ids)
 	out := map[string][]entity.Face{}
 	q := store.EntityQuery{IDs: ids, Faces: store.AllFaces()}
 	for h, err := range store.ListEntityHeaders(ctx, a.st, q) {
@@ -178,15 +193,22 @@ func (a anchorExistence) Faces(ctx context.Context, ids []string) (map[string][]
 			out[h.ID] = append(out[h.ID], h.Face)
 		}
 	}
+	return out, nil
+}
+
+// marked returns the faces of the soft-deleted rows of ids.
+func (a anchorExistence) marked(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
+	out := map[string][]entity.Face{}
 	sd, ok := a.st.(store.SoftDeleteProvider)
 	if !ok {
 		return out, nil
 	}
-	marked, err := sd.SoftDelete().ListMarked(ctx)
+	families, err := sd.SoftDelete().ListMarked(ctx)
 	if err != nil {
 		return nil, err
 	}
-	for _, m := range marked {
+	want := idSet(ids)
+	for _, m := range families {
 		if !want[m.ID] {
 			continue
 		}
@@ -195,6 +217,14 @@ func (a anchorExistence) Faces(ctx context.Context, ids []string) (map[string][]
 		}
 	}
 	return out, nil
+}
+
+func idSet(ids []string) map[string]bool {
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out
 }
 
 // leaderLock takes the worker lock if it is free and returns at once. It
@@ -253,11 +283,13 @@ type realtimeWorker struct {
 	triggers *realtime.Triggers
 	timers   *realtime.Timers
 	outputs  outputsRound
-	dueWake  *realtime.DueWake
-	changes  store.Watcher
-	lock     leaderLock
-	wake     <-chan struct{}
-	takeover time.Duration
+	// proposals is nil without a proposal store.
+	proposals *proposals.Sweeper
+	dueWake   *realtime.DueWake
+	changes   store.Watcher
+	lock      leaderLock
+	wake      <-chan struct{}
+	takeover  time.Duration
 	// leading is set while this process leads; the event drain notes
 	// changes only then.
 	leading atomic.Bool
@@ -282,6 +314,8 @@ type realtimeWorkerParts struct {
 	timers   *realtime.Timers
 	// outputs retries the session outputs marks no request runs.
 	outputs outputsRound
+	// proposals sweeps the proposals, nil without a proposal store.
+	proposals *proposals.Sweeper
 	// dueWake reports the due times writes store, so a timer round can run
 	// before its planned time.
 	dueWake *realtime.DueWake
@@ -293,7 +327,7 @@ type realtimeWorkerParts struct {
 
 // newRealtimeWorker returns the worker over p.
 //
-// Nil: every field of p is rejected.
+// Nil: every field of p is rejected, except proposals.
 func newRealtimeWorker(p realtimeWorkerParts) (*realtimeWorker, error) {
 	if p.sweeper == nil || p.triggers == nil || p.timers == nil || p.outputs == nil || p.dueWake == nil ||
 		p.changes == nil || p.lock == nil || p.wake == nil {
@@ -303,8 +337,8 @@ func newRealtimeWorker(p realtimeWorkerParts) (*realtimeWorker, error) {
 	}
 	return &realtimeWorker{
 		sweeper: p.sweeper, triggers: p.triggers, timers: p.timers, outputs: p.outputs, dueWake: p.dueWake,
-		changes: p.changes,
-		lock:    p.lock, wake: p.wake,
+		changes: p.changes, proposals: p.proposals,
+		lock: p.lock, wake: p.wake,
 		takeover: realtimeTakeoverInterval, life: newWorkerLife(),
 	}, nil
 }
@@ -355,6 +389,10 @@ func buildRealtimeWorker(
 	if err != nil {
 		return nil, err
 	}
+	proposalSweep, err := newProposalSweeper(base, st)
+	if err != nil {
+		return nil, err
+	}
 	cacheDir := ""
 	if base.cfg.Paths != nil {
 		cacheDir = base.cfg.Paths.CacheDir
@@ -365,7 +403,8 @@ func buildRealtimeWorker(
 	}
 	return newRealtimeWorker(realtimeWorkerParts{
 		sweeper: sweeper, triggers: triggers, timers: timers, outputs: outputs, dueWake: refs.dueWake,
-		changes: st, lock: l, wake: refs.channelTombs.wake,
+		proposals: proposalSweep,
+		changes:   st, lock: l, wake: refs.channelTombs.wake,
 	})
 }
 
@@ -503,8 +542,8 @@ func (w *realtimeWorker) drain(ctx context.Context, events <-chan store.Event) {
 // at start, then the lifecycle sweep, the purge poll and the session
 // outputs runner every minute, full
 // retention every hour, the purge poll on every wake, a trigger round on
-// every tick that has work, a trigger reconcile on its timer, and a timer
-// round when the [realtime.TimerSchedule] says. The trigger engine and the timer loop
+// every tick that has work, a trigger reconcile on its timer, the proposal
+// sweep every minute, and a timer round when the [realtime.TimerSchedule] says. The trigger engine and the timer loop
 // start and end with nothing in memory, so they never act on what they
 // held while another process led. Outputs rounds run beside the loop and
 // end with the lead. The due-wake noted before the lead is dropped, because
@@ -512,12 +551,10 @@ func (w *realtimeWorker) drain(ctx context.Context, events <-chan store.Event) {
 func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) error) {
 	ctx = principal.With(ctx, principal.Principal{User: principal.UserRealtime, Tool: principal.ToolRealtime})
 	w.leading.Store(true)
-	w.triggers.Reset()
-	w.timers.Reset()
+	w.forget()
 	defer func() {
 		w.leading.Store(false)
-		w.triggers.Reset()
-		w.timers.Reset()
+		w.forget()
 	}()
 	ctx, cancel := context.WithCancel(ctx)
 	var rounds sync.WaitGroup
@@ -528,6 +565,7 @@ func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) e
 	slog.Info("realtime worker: this process leads")
 	w.retention(ctx)
 	w.lifecycle(ctx)
+	w.sweepProposals(ctx)
 	w.reconcile(ctx, &rounds)
 	w.dueWake.Take()
 	sched := w.timerRound(ctx, &rounds)
@@ -569,6 +607,7 @@ func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) e
 		case <-minute.C:
 			w.lifecycle(ctx)
 			w.purge(ctx)
+			w.sweepProposals(ctx)
 			w.startOutputs(ctx, &rounds)
 		case <-hour.C:
 			w.retention(ctx)
@@ -582,6 +621,30 @@ func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) e
 				timer.Reset(sched.Delay(time.Now()))
 			}
 		}
+	}
+}
+
+// forget drops what the engines hold in memory, see [realtimeWorker.lead].
+func (w *realtimeWorker) forget() {
+	w.triggers.Reset()
+	w.timers.Reset()
+	if w.proposals != nil {
+		w.proposals.Reset()
+	}
+}
+
+// sweepProposals runs one tick of the proposal sweep, which decides itself whether
+// anything is due.
+func (w *realtimeWorker) sweepProposals(ctx context.Context) {
+	if w.proposals == nil {
+		return
+	}
+	rep, err := w.proposals.Tick(ctx)
+	if err != nil && ctx.Err() == nil {
+		slog.Warn("proposals: sweep failed", "error", err)
+	}
+	if rep != (proposals.SweepReport{}) {
+		slog.Info("proposals: swept", "renamed", rep.Renamed, "erased", rep.Erased)
 	}
 }
 

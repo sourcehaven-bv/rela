@@ -49,16 +49,27 @@ func IdentityOf(p principal.Principal, source string) (string, error) {
 
 // UserKeyOf returns the key of the user of p, whatever client, scopes or
 // claims it comes in with: a hash of the user and the organization.
-// [principal.Identity] also has the client and the name before resolution. An
-// erasure of a person passes the key to [proposals.Store.PurgeProposer]; it
-// needs only the resolved user and the organization id.
+// [principal.Identity] also has the client and the name before resolution.
 //
 // Errors are those of [IdentityOf].
 func UserKeyOf(p principal.Principal) (string, error) {
 	if err := checkPrincipal(p); err != nil {
 		return "", err
 	}
-	return hashOf("user", p.User, p.OrgID())
+	return UserKey(p.User, p.OrgID())
+}
+
+// UserKey is [UserKeyOf] for a caller that has no principal of that user, such as an
+// erasure of the person. user is the resolved user, and orgID is empty for one
+// without an organization. The key goes to [proposals.Upkeep.PurgeProposer].
+func UserKey(user, orgID string) (string, error) {
+	if user == "" || user == principal.Unknown {
+		return "", ErrNoPrincipal
+	}
+	if !utf8.ValidString(user) || !utf8.ValidString(orgID) {
+		return "", errName
+	}
+	return hashOf("user", user, orgID)
 }
 
 func hashOf(parts ...any) (string, error) {

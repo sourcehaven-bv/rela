@@ -296,15 +296,16 @@ func (c *MigrateDataCmd) Run(ctx context.Context, svc *writeServices) error {
 	}
 
 	runner, err := datamigration.NewRunner(datamigration.Deps{
-		Store:    svc.Store,
-		Meta:     svc.Meta,
-		State:    svc.State,
-		MigState: svc.MigState,
-		Audit:    svc.Audit,
-		ScriptFS: scriptFS,
-		Versions: versionCaptureFor(svc),
-		Comments: svc.Comments,
-		Lock:     lock,
+		Store:     svc.Store,
+		Meta:      svc.Meta,
+		State:     svc.State,
+		MigState:  svc.MigState,
+		Audit:     svc.Audit,
+		ScriptFS:  scriptFS,
+		Versions:  versionCaptureFor(svc),
+		Comments:  svc.Comments,
+		Proposals: svc.Proposals,
+		Lock:      lock,
 	})
 	if err != nil {
 		return err
@@ -363,15 +364,16 @@ func (c *MigrateGCCmd) Run(ctx context.Context, svc *writeServices) error {
 		return err
 	}
 	gc, err := datamigration.NewGC(datamigration.GCDeps{
-		Store:    svc.Store,
-		Meta:     func() *metamodel.Metamodel { return svc.Meta },
-		State:    svc.State,
-		Audit:    svc.Audit,
-		Verdicts: gate,
-		Versions: versionCaptureFor(svc),
-		Comments: svc.Comments,
-		Grace:    c.Grace,
-		Lock:     lock,
+		Store:     svc.Store,
+		Meta:      func() *metamodel.Metamodel { return svc.Meta },
+		State:     svc.State,
+		Audit:     svc.Audit,
+		Verdicts:  gate,
+		Versions:  versionCaptureFor(svc),
+		Comments:  svc.Comments,
+		Proposals: svc.Proposals,
+		Grace:     c.Grace,
+		Lock:      lock,
 	})
 	if err != nil {
 		return err
@@ -445,12 +447,13 @@ type MigrateAdoptFaceCmd struct {
 // Run executes `rela migrate adopt-face`.
 func (c *MigrateAdoptFaceCmd) Run(ctx context.Context, svc *writeServices) error {
 	res, err := datamigration.Adopt(ctx, datamigration.AdoptDeps{
-		Store:    svc.Store,
-		Meta:     svc.Meta,
-		Audit:    svc.Audit,
-		Versions: versionCaptureFor(svc),
-		Comments: svc.Comments,
-		Lock:     migrationLock(svc),
+		Store:     svc.Store,
+		Meta:      svc.Meta,
+		Audit:     svc.Audit,
+		Versions:  versionCaptureFor(svc),
+		Comments:  svc.Comments,
+		Proposals: svc.Proposals,
+		Lock:      migrationLock(svc),
 	}, datamigration.AdoptRequest{
 		Entity:   c.Entity,
 		Property: c.Property,

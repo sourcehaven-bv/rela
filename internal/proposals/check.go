@@ -144,6 +144,31 @@ func CheckEntityID(id string) error {
 	return nil
 }
 
+// CheckEntityRef validates the address of an entity, or of one face of it, that is
+// passed to a hook.
+func CheckEntityRef(ref entity.Ref) error {
+	if ref.ID == "" {
+		return invalid("an entity reference needs an id")
+	}
+	return checkRef(ref)
+}
+
+// CheckMoveFace validates the input of [Upkeep.MoveFace].
+func CheckMoveFace(id string, from, to entity.Face) error {
+	if from == to {
+		return invalid("a move needs two different faces")
+	}
+	if err := CheckEntityRef(entity.Ref{ID: id, Face: from}); err != nil {
+		return err
+	}
+	return CheckEntityRef(entity.Ref{ID: id, Face: to})
+}
+
+// CheckRelationKey validates the key of a relation that is passed to a hook.
+func CheckRelationKey(key entity.RelationKey) error {
+	return checkRelationOp(Op{Kind: OpUnrelate, Relation: &Relation{Type: key.Type, From: key.Tail(), To: key.To}})
+}
+
 // CheckOps validates ops passed to [Store.Append]: at least one, each per
 // [CheckOp]. Seq, state, claim, decision and erasure fields are set by the store
 // and must be zero.

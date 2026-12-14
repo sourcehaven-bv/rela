@@ -90,5 +90,7 @@ func (f Filter) Matches(cs Changeset) bool {
 	if len(f.Statuses) > 0 && !slices.Contains(f.Statuses, cs.Status) {
 		return false
 	}
-	return f.Entity == "" || EntityRefs(cs)[f.Entity]
+	return f.Entity == "" || slices.ContainsFunc(IndexRefs(cs), func(r IndexedRef) bool {
+		return r.Undecided && r.Ref.ID == f.Entity
+	})
 }

@@ -805,6 +805,11 @@ A committed purge also erases the deleted state that waiting `on.deleted`
 trigger jobs hold for the entity, so those jobs end without running (see
 [Running a script when an entity is deleted](flows.md#running-a-script-when-an-entity-is-deleted)).
 
+In a project with proposals, a committed purge also erases the copies of the
+entity's content that proposals hold, also when the entity still exists. The
+dry run tells how many proposals that is. If this last step fails, run the
+command again: it erases the copies even when no version is left.
+
 Purge **refuses** while the live row still holds the content (unless
 `--force-live`), **refuses** a row a version tag points at (unless
 `--force-tags`), and **refuses** a rename row. It is one necessary step, not
@@ -844,6 +849,33 @@ rela relation-history-purge <from> <type> <to> (--vseq N | --content-hash H | --
 
 ```bash
 rela relation-history-purge TKT-42 blocks TKT-99 --all --reason "erase per request" --commit
+```
+
+A committed purge also erases the copies of the relation's content that
+proposals hold.
+
+---
+
+### rela proposals forget-user
+
+Remove every proposal that the automated writers of one person made, decided
+ones too. Use it for an erasure request. The proposals are gone for good. It
+needs a project that keeps proposals, and shell access to it.
+
+```bash
+rela proposals forget-user <user> [--org ID]
+```
+
+**Arguments / flags:**
+
+- `user`: the user, as the audit log names them
+- `--org ID`: the organization id of the user, when they sign in through an
+  organization. The same name in another organization is another user
+
+**Examples:**
+
+```bash
+rela proposals forget-user alice@example.com --org org-42
 ```
 
 ---

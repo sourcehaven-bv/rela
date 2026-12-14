@@ -395,7 +395,7 @@ func (s *renameFaceStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 	if err := captureMoves(ctx, x.Store, x.capture, moves, s.scopes); err != nil {
 		return res, err
 	}
-	return res, applyMoves(ctx, x.Store, x.comments, moves, s.scopes)
+	return res, applyMoves(ctx, x.Store, x.refs, moves, s.scopes)
 }
 
 // sameContent reports whether two rows carry the same type, properties and
@@ -566,7 +566,7 @@ func (s *migrateFaceStep) Run(ctx context.Context, x *Exec) (StepResult, error) 
 	if err := captureMoves(ctx, x.Store, x.capture, plan.moves, s.scopes); err != nil {
 		return res, err
 	}
-	return res, plan.apply(ctx, x.Store, x.comments, s.scopes)
+	return res, plan.apply(ctx, x.Store, x.refs, s.scopes)
 }
 
 // faceMove is one row and the face it is headed for. Shared by everything that
@@ -603,8 +603,9 @@ type faceMove struct {
 // Takes the store rather than the *Exec the steps hold: `adopt-face` runs the
 // same moves outside a migration and so has no Exec to hand over.
 func applyMoves(
-	ctx context.Context, st store.Store, threads CommentThreads, moves []faceMove, scopes relationScopes,
+	ctx context.Context, st store.Store, refs sideRefs, moves []faceMove, scopes relationScopes,
 ) error {
+	threads := refs.comments
 	for start := 0; start < len(moves); start += updateBatchSize {
 		batch := moves[start:min(start+updateBatchSize, len(moves))]
 		// Refuse a collision before any thread moves: FaceMoved would merge
@@ -637,6 +638,7 @@ func applyMoves(
 			}
 			return err
 		}
+		refs.rowsMoved(ctx, batch)
 		// Again after the commit, for a comment posted at the old face while
 		// the batch ran. A re-run no longer lists these rows, so this is the
 		// last chance to move it. FaceMoved finds an empty source otherwise.
@@ -1474,6 +1476,7 @@ func (s *dropEntitiesStep) Run(ctx context.Context, x *Exec) (StepResult, error)
 			return res, err
 		}
 		captureCascaded(ctx, x, del, &res)
+		x.refs.entityDropped(ctx, id)
 		// Again after the delete: the migration lock does not hold off a
 		// live comment write, and one posted while the row was still
 		// readable would otherwise outlive it and pass to the next entity

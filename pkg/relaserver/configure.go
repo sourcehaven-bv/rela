@@ -298,15 +298,20 @@ func (c *candidate) Migrate(ctx context.Context) (int, error) {
 		capture = v
 	}
 	lock := datamigration.LockFor(svc.Store(), svc.Paths().CacheDir)
+	var proposalRefs datamigration.ProposalRefs
+	if k := appbuild.ProposalUpkeep(svc); k != nil {
+		proposalRefs = k
+	}
 	runner, err := datamigration.NewRunner(datamigration.Deps{
-		Store:    svc.Store(),
-		Meta:     svc.Meta(),
-		State:    svc.State(),
-		MigState: svc.MigState(),
-		Audit:    svc.Audit(),
-		ScriptFS: fsys,
-		Versions: capture,
-		Lock:     lock,
+		Store:     svc.Store(),
+		Meta:      svc.Meta(),
+		State:     svc.State(),
+		MigState:  svc.MigState(),
+		Audit:     svc.Audit(),
+		ScriptFS:  fsys,
+		Versions:  capture,
+		Proposals: proposalRefs,
+		Lock:      lock,
 	})
 	if err != nil {
 		return 0, fmt.Errorf("%w: %v", configedit.ErrMigrationNotStarted, err) //nolint:errorlint // one %w is the category

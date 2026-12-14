@@ -2,8 +2,10 @@ package sqlitestore
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -25,6 +27,41 @@ func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, err
 			WHERE (lower(id) = lower(?1) OR lower(successor) = lower(?1)) AND lower(successor) <> lower(?2))`,
 		id, except).Scan(&taken)
 	return taken, err
+}
+
+// StoredSpellings implements store.FoldedIDReader over the lower(id) indexes.
+func (s *Store) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+	var stored []string
+	for batch := range slices.Chunk(ids, successorsBatch) {
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = storeutil.FoldID(id)
+		}
+		in := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := s.q().QueryContext(ctx, `
+			SELECT id FROM entities WHERE lower(id) IN (`+in+`)
+			UNION SELECT id FROM marked_entities WHERE lower(id) IN (`+in+`)`, slices.Concat(args, args)...)
+		if err != nil {
+			return nil, fmt.Errorf("sqlitestore: stored spellings: %w", err)
+		}
+		if stored, err = appendIDs(stored, rows); err != nil {
+			return nil, fmt.Errorf("sqlitestore: stored spellings: %w", err)
+		}
+	}
+	return storeutil.Spellings(ids, slices.Values(stored)), nil
+}
+
+// appendIDs appends the one text column of rows to ids and closes rows.
+func appendIDs(ids []string, rows *sql.Rows) ([]string, error) {
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, err
+		}
+		ids = append(ids, id)
+	}
+	return ids, rows.Err()
 }
 
 // HighestID returns the highest number among the ids in the series of

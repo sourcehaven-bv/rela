@@ -157,7 +157,7 @@ func (l *life) erase(t *testing.T) {
 	for _, id := range targets {
 		_, err := l.f.st.DeleteFamily(ctx, id, true)
 		require.NoError(t, err)
-		require.NoError(t, l.f.props.EraseEntity(ctx, id, l.f.clock.Now()))
+		require.NoError(t, eraseEntity(ctx, l.f.props, id, l.f.clock.Now()))
 	}
 }
 

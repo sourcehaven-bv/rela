@@ -108,8 +108,8 @@ func (p *adoptionPlan) notes(property string) []string {
 // create-then-delete pair, and carrying the source row's outgoing edges across
 // so the delete does not destroy them (BUG-TOX8U4) — are not ones this path
 // may quietly do without.
-func (p *adoptionPlan) apply(ctx context.Context, st store.Store, threads CommentThreads, scopes relationScopes) error {
-	return applyMoves(ctx, st, threads, p.moves, scopes)
+func (p *adoptionPlan) apply(ctx context.Context, st store.Store, refs sideRefs, scopes relationScopes) error {
+	return applyMoves(ctx, st, refs, p.moves, scopes)
 }
 
 // AdoptDeps are the collaborators [Adopt] needs.
@@ -119,7 +119,9 @@ type AdoptDeps struct {
 	Audit    audit.Audit
 	Versions VersionCapture
 	Comments CommentThreads
-	Lock     MigrationLock
+	// Proposals is set only in a build that can hold proposals.
+	Proposals ProposalRefs
+	Lock      MigrationLock
 }
 
 // AdoptRequest names the rows to adopt and where they go.
@@ -200,7 +202,8 @@ func Adopt(ctx context.Context, deps AdoptDeps, req AdoptRequest) (*AdoptResult,
 	if err := captureMoves(ctx, deps.Store, vc, plan.moves, scopes); err != nil {
 		return res, err
 	}
-	if err := plan.apply(ctx, deps.Store, deps.Comments, scopes); err != nil {
+	refs := sideRefs{comments: deps.Comments, proposals: deps.Proposals}
+	if err := plan.apply(ctx, deps.Store, refs, scopes); err != nil {
 		return res, err
 	}
 	auditAdopt(ctx, deps.Audit, p, req, res.Affected)

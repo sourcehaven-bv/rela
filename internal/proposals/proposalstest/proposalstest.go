@@ -103,6 +103,11 @@ func RunAll(t *testing.T, newStore Factory) {
 		"PlainCharacters":            testPlainCharacters,
 		"PerUserCap":                 testPerUserCap,
 		"RefusesInvalidUTF8":         testRefusesInvalidUTF8,
+		"EraseOneState":              testEraseOneState,
+		"MoveFace":                   testMoveFace,
+		"MoveImplicitFace":           testMoveImplicitFace,
+		"EraseRelation":              testEraseRelation,
+		"StoredRefs":                 testStoredRefs,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -814,7 +819,7 @@ func testAppendAfterEraseNewSeqs(t *testing.T, newStore Factory) {
 	s := newStore(t)
 	ctx := context.Background()
 	cs := openWithOps(t, s, 1, PatchOp("T-1"), PatchOp("T-2"), PatchOp("T-3"))
-	require.NoError(t, s.EraseEntity(ctx, "T-3", T0))
+	erase(ctx, t, s, faceless("T-3"), T0)
 	got, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{PatchOp("T-4")}, T0)
 	require.NoError(t, err, "the caller does not notice the erasure")
 	assert.Equal(t, []int{1, 2, 3, 4}, seqs(got))
@@ -1079,14 +1084,16 @@ func testPurgeProposer(t *testing.T, newStore Factory) {
 	theirs := NewChangeset(agent, 3)
 	theirs.Proposer.UserKey = "user-other"
 	theirs = create(t, s, theirs)
-	require.NoError(t, s.PurgeProposer(ctx, agent.UserKey))
+	purge(ctx, t, s, agent.UserKey, 2)
 	for _, cs := range []proposals.Changeset{mine, client} {
 		_, err := s.Get(ctx, cs.ID, T0)
 		require.ErrorIs(t, err, proposals.ErrNotFound)
 	}
 	_, err := s.Get(ctx, theirs.ID, T0)
 	require.NoError(t, err)
-	require.ErrorIs(t, s.PurgeProposer(ctx, ""), proposals.ErrInvalid)
+	purge(ctx, t, s, agent.UserKey, 0)
+	_, err = s.PurgeProposer(ctx, "")
+	require.ErrorIs(t, err, proposals.ErrInvalid)
 }
 
 func testHookInputChecks(t *testing.T, newStore Factory) {
@@ -1096,9 +1103,19 @@ func testHookInputChecks(t *testing.T, newStore Factory) {
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-1", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "", T0), proposals.ErrInvalid)
 	require.ErrorIs(t, s.RenameEntity(ctx, "T-1", "T-2@draft", T0), proposals.ErrInvalid)
-	require.ErrorIs(t, s.EraseEntity(ctx, "", T0), proposals.ErrInvalid)
-	require.ErrorIs(t, s.EraseEntity(ctx, "bad id", T0), proposals.ErrInvalid)
-	require.ErrorIs(t, s.EraseEntity(ctx, "T-1@draft", T0), proposals.ErrInvalid)
+	for _, ref := range []entity.Ref{faceless(""), faceless("bad id"), faceless("T-1@draft")} {
+		_, err := s.EraseEntity(ctx, ref, T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid)
+		_, err = s.CountErasable(ctx, ref, T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid)
+		require.ErrorIs(t, s.MoveFace(ctx, ref.ID, "", "draft", T0), proposals.ErrInvalid)
+	}
+	require.ErrorIs(t, s.MoveFace(ctx, "T-1", "draft", "draft", T0), proposals.ErrInvalid)
+	for _, key := range []entity.RelationKey{{}, {From: "T-1", FromFace: entity.ImplicitFace, To: "T-2"},
+		{From: "T-1", FromFace: entity.ImplicitFace, Type: "blocks"}} {
+		_, err := s.EraseRelation(ctx, key, T0)
+		require.ErrorIs(t, err, proposals.ErrInvalid)
+	}
 }
 
 // faceless is the address of an entity of a type without faces, as the
@@ -1368,7 +1385,8 @@ func testPerUserCap(t *testing.T, newStore Factory) {
 	_, err = s.Create(ctx, by("task-new", "schedule:new"), T0)
 	require.NoError(t, err, "a scheduled task is not stopped by others of its user")
 	create(t, s, NewChangeset(other, next+1))
-	require.NoError(t, s.PurgeProposer(ctx, agent.UserKey))
+	_, err = s.PurgeProposer(ctx, agent.UserKey)
+	require.NoError(t, err)
 	got, err := s.Usage(ctx, other, "mcp", T0)
 	require.NoError(t, err)
 	assert.Equal(t, 1, got.Total, "an erasure finds every identity of the user")

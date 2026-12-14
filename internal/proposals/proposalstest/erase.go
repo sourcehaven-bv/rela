@@ -133,7 +133,7 @@ func testEraseEntity(t *testing.T, newStore Factory) {
 			require.Contains(t, rawOf(t, s, before.ID, T0), secret)
 			later := T0.Add(time.Hour)
 			for range 2 {
-				require.NoError(t, s.EraseEntity(ctx, gone, later))
+				erase(ctx, t, s, faceless(gone), later)
 				got, err := s.Get(ctx, before.ID, later)
 				require.NoError(t, err)
 				requireErased(t, before, got)
@@ -203,7 +203,7 @@ func testEraseKeepsStatus(t *testing.T, newStore Factory) {
 			before, err := s.Get(ctx, cs.ID, T0)
 			require.NoError(t, err)
 			require.Equal(t, want, before.Status)
-			require.NoError(t, s.EraseEntity(ctx, gone, T0))
+			erase(ctx, t, s, faceless(gone), T0)
 			got, err := s.Get(ctx, cs.ID, T0)
 			require.NoError(t, err)
 			requireErased(t, before, got)
@@ -217,7 +217,7 @@ func testEraseKeepsStatus(t *testing.T, newStore Factory) {
 		before, err = s.CompleteOps(ctx, before.ID, token1, []proposals.Result{{Seq: 1, State: accepted}},
 			before.Expires, T0)
 		require.NoError(t, err)
-		require.NoError(t, s.EraseEntity(ctx, gone, T0))
+		erase(ctx, t, s, faceless(gone), T0)
 		got, err := s.Get(ctx, before.ID, T0)
 		require.NoError(t, err)
 		requireErased(t, before, got)
@@ -254,7 +254,7 @@ func testEraseClaimed(t *testing.T, newStore Factory) {
 			cs := withOps(t, s, n, op)
 			before, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
 			require.NoError(t, err)
-			require.NoError(t, s.EraseEntity(ctx, gone, T0))
+			erase(ctx, t, s, faceless(gone), T0)
 			got, err := s.Get(ctx, cs.ID, T0)
 			require.NoError(t, err)
 			requireErased(t, before, got)
@@ -284,7 +284,7 @@ func testEraseRefuses(t *testing.T, newStore Factory) {
 	ctx := context.Background()
 	s := newStore(t)
 	cs := withOps(t, s, 1, erasable(t)["patch"], PatchOp("T-3"))
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	_, err := s.ClaimOps(ctx, cs.ID, claim(1), T0)
 	require.ErrorIs(t, err, proposals.ErrConflict)
 	_, err = s.ClaimOps(ctx, cs.ID, claim(1, 2), T0)
@@ -312,7 +312,7 @@ func testEraseOtherEnd(t *testing.T, newStore Factory) {
 	ops := erasable(t)
 	cs := withOps(t, s, 1, ops["relate from"], ops["relate to"])
 	size := proposals.Size(cs.Ops)
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	require.NoError(t, s.RenameEntity(ctx, "T-2", "T-2000", T0))
 	got, err := s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
@@ -324,7 +324,7 @@ func testEraseOtherEnd(t *testing.T, newStore Factory) {
 	require.NoError(t, err)
 	assert.Len(t, found, 1)
 
-	require.NoError(t, s.EraseEntity(ctx, "T-2000", T0))
+	erase(ctx, t, s, faceless("T-2000"), T0)
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
 	assert.Equal(t, size+grown, proposals.Size(got.Ops))
@@ -353,7 +353,7 @@ func testEraseLeavesOwnCreates(t *testing.T, newStore Factory) {
 	onCreate, toCreate := on(draft), RelateOp("T-2", gone)
 	onCreate.Origin, toCreate.Relation.ToOrigin = 3, 3
 	cs := withOps(t, s, 1, RelateOp("T-2", gone), on(draft), own, onCreate, toCreate, on(live))
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	got, err := s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
 	erased := make([]bool, len(got.Ops))
@@ -365,7 +365,7 @@ func testEraseLeavesOwnCreates(t *testing.T, newStore Factory) {
 
 	_, err = s.RejectOps(ctx, cs.ID, []int{3}, "bob", T0.Add(day), T0)
 	require.NoError(t, err)
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
 	assert.Equal(t, gone, got.Ops[2].Target.ID)
@@ -388,7 +388,7 @@ func testEraseByOrigin(t *testing.T, newStore Factory) {
 			}
 			require.NoError(t, s.RenameEntity(ctx, "T-1", gone, T0))
 			require.Contains(t, rawOf(t, s, cs.ID, T0), secret)
-			require.NoError(t, s.EraseEntity(ctx, gone, T0))
+			erase(ctx, t, s, faceless(gone), T0)
 			assert.NotContains(t, rawOf(t, s, cs.ID, T0), secret)
 			got, err := s.Get(ctx, cs.ID, T0)
 			require.NoError(t, err)
@@ -441,7 +441,7 @@ func testEraseAfterDecisions(t *testing.T, newStore Factory) {
 			_, err = s.CompleteOps(ctx, cs.ID, token1, results, T0.Add(day), T0)
 			require.NoError(t, err)
 		}
-		require.NoError(t, s.EraseEntity(ctx, gone, T0))
+		erase(ctx, t, s, faceless(gone), T0)
 		got, err := s.Get(ctx, cs.ID, T0)
 		require.NoError(t, err)
 		erased := make([]bool, 0, len(got.Ops))
@@ -510,7 +510,7 @@ func testOriginIsAnEarlierCreate(t *testing.T, newStore Factory) {
 		_, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{op}, T0)
 		require.ErrorIs(t, err, proposals.ErrInvalid, name)
 	}
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	_, err := s.Append(ctx, cs.ID, agent, cs.Source, cs.Revision, []proposals.Op{patch("draft", 1)}, T0)
 	require.ErrorIs(t, err, proposals.ErrChanged, "the caller did not know that the create was erased")
 }
@@ -532,7 +532,7 @@ func testEraseCountsInCaps(t *testing.T, newStore Factory) {
 	}
 	before, err := s.Usage(ctx, agent, cs.Source, T0)
 	require.NoError(t, err)
-	require.NoError(t, s.EraseEntity(ctx, gone, T0))
+	erase(ctx, t, s, faceless(gone), T0)
 	after, err := s.Usage(ctx, agent, cs.Source, T0)
 	require.NoError(t, err)
 	assert.Equal(t, before, after)
@@ -552,7 +552,10 @@ func testConcurrentErase(t *testing.T, newStore Factory) {
 	const rounds = 10
 	var wg sync.WaitGroup
 	for i := range rounds {
-		wg.Go(func() { assert.NoError(t, s.EraseEntity(ctx, gone, T0)) })
+		wg.Go(func() {
+			_, err := s.EraseEntity(ctx, faceless(gone), T0)
+			assert.NoError(t, err)
+		})
 		wg.Go(func() {
 			_, err := add(ctx, s, open.ID, agent, open.Source, []proposals.Op{PatchOp(fmt.Sprintf("T-%d", i))}, T0)
 			assert.NoError(t, err)
@@ -594,7 +597,7 @@ func RunErasedAtRest(t *testing.T, s proposals.Store, raw func() string) {
 	require.NoError(t, err)
 	require.Contains(t, raw(), secret)
 	require.Contains(t, raw(), gone)
-	require.NoError(t, s.EraseEntity(ctx, gone, T0.Add(time.Hour)))
+	erase(ctx, t, s, faceless(gone), T0.Add(time.Hour))
 	assert.NotContains(t, raw(), secret)
 	assert.NotContains(t, raw(), gone)
 	assert.Contains(t, raw(), "T-3")

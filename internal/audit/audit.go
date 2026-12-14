@@ -250,6 +250,13 @@ const (
 	// role names.
 	OpIDPRolesSet = "idp-roles-set"
 
+	// OpEraseProposals records that open or kept proposals lost what they held
+	// of an entity, one face of it or a relation, or that the proposals of one
+	// user were removed (TKT-K5NDTA8). The subject is that entity or relation,
+	// and absent for a user. The summary gives the number of changesets and the
+	// cause: delete, purge, sweep or forget-user. It never holds a value.
+	OpEraseProposals = "erase-proposals"
+
 	// OpRemoteResolve, OpRemoteDismiss and OpRemoteLink record a change to
 	// a remote's conflict list (TKT-0FMYPEZ): a resolve to one side, a
 	// dismiss of the entries the latest rule left, and the link of an

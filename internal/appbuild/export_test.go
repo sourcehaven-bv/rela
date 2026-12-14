@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/sqlflowrun"
 	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -138,3 +139,17 @@ func (q *captureQueue) Enqueue(_ context.Context, j jobs.Job) error {
 // ProposalLimiter returns the rate limiter that s shares with its successors.
 // Test-only.
 func ProposalLimiter(s *Services) *proposer.Limiter { return s.base.opts.seams.proposals.limiter }
+
+// ProposalSweepTick runs one tick of the proposal sweep that s's realtime worker
+// runs, without its lock. ok is false when s has none. The worker must not be
+// running. Test-only: it lets a test drive the sweep with its own clock.
+func ProposalSweepTick(ctx context.Context, s *Services) (rep proposals.SweepReport, ok bool, err error) {
+	if s.realtimeWorker == nil || s.realtimeWorker.proposals == nil {
+		return proposals.SweepReport{}, false, nil
+	}
+	rep, err = s.realtimeWorker.proposals.Tick(ctx)
+	return rep, true, err
+}
+
+// ProposalRows returns the questions that the proposal sweep asks of st. Test-only.
+func ProposalRows(st store.Store) (proposals.StoredRows, error) { return newStoredRows(st) }

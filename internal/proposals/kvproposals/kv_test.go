@@ -2,10 +2,12 @@ package kvproposals
 
 import (
 	"context"
+	"os"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
@@ -85,4 +87,22 @@ func TestEraseEntity_AtRest(t *testing.T) {
 		require.NoError(t, getErr)
 		return string(raw)
 	})
+}
+
+// TestUpkeep_WritesNothingWithoutAChange: every delete in the graph runs the
+// hook, so a project without proposals must not get a document from it.
+func TestUpkeep_WritesNothingWithoutAChange(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	kv := newMemKV(t)
+	s, err := New(kv, filelock.ProcessPrivate{})
+	require.NoError(t, err)
+	n, err := s.EraseEntity(ctx, entity.Ref{ID: "T-1"}, proposalstest.T0)
+	require.NoError(t, err)
+	require.Zero(t, n)
+	require.NoError(t, s.RenameEntity(ctx, "T-1", "T-2", proposalstest.T0))
+	_, err = s.PurgeProposer(ctx, "someone")
+	require.NoError(t, err)
+	_, err = kv.Get(ctx, StateKey)
+	require.ErrorIs(t, err, os.ErrNotExist)
 }

@@ -215,6 +215,12 @@ type FoldedIDReader interface {
 	// are the ids create and rename refuse. An empty except excludes
 	// nothing.
 	IDTakenFolded(ctx context.Context, id, except string) (bool, error)
+	// StoredSpellings returns, for each of ids that a live or a soft-deleted
+	// entity has under ASCII case folding, the id as that entity spells it.
+	// A rename that changes only the case retires nothing, so a reference
+	// with the old spelling finds its entity here. It is a fixed number of
+	// reads for a batch, and reads no content.
+	StoredSpellings(ctx context.Context, ids []string) (map[string]string, error)
 }
 
 // FamilyReplacer is the optional store capability used by an entity

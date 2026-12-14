@@ -53,8 +53,25 @@ type CommentThreads interface {
 	EntityDeleted(ctx context.Context, entityID string) error
 }
 
+// ProposalRefs keeps the open proposals at the address of the content they
+// change when a migration moves or deletes rows (TKT-K5NDTA8). Like
+// [CommentThreads] they live outside the graph, and a migration writes below
+// the hook that they follow otherwise.
+//
+// It is called once, after the rows changed, and an error is only logged. Moved
+// or erased first, the proposals of a row that then stays would be lost. What a
+// crash leaves behind is found by the sweep over the proposals.
+//
+// Nil: accepted: nothing can be proposed in this build.
+type ProposalRefs interface {
+	// FaceMoved moves the proposals on a row to the face it was relocated to.
+	FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) error
+	// EntityDeleted erases what the proposals hold of a deleted entity.
+	EntityDeleted(ctx context.Context, entityID string) error
+}
+
 // Deps are the runner's collaborators. Store, Meta, State, Audit, ScriptFS
-// and Lock are required; Versions (pg only) and Comments are optional.
+// and Lock are required; Versions (pg only), Comments and Proposals are optional.
 type Deps struct {
 	Store store.Store
 	Meta  *metamodel.Metamodel
@@ -69,6 +86,8 @@ type Deps struct {
 	ScriptFS fs.FS // project root, for `lua:` step scripts
 	Versions VersionCapture
 	Comments CommentThreads
+	// Proposals is set only in a build that can hold proposals.
+	Proposals ProposalRefs
 	// Lock serializes apply runs against every other migration/GC writer on
 	// the same store (TKT-CPCBR7); build it with [LockFor]. Required even
 	// though dry-runs never touch it: a destructive path must not lose its
@@ -166,7 +185,7 @@ func (r *Runner) Run(ctx context.Context, plan []*File, apply bool) (*RunResult,
 			ScriptFS: r.deps.ScriptFS,
 			Computed: r.computed,
 			capture:  r.newCapturer(f.Name),
-			comments: r.deps.Comments,
+			refs:     sideRefs{comments: r.deps.Comments, proposals: r.deps.Proposals},
 		}
 		fr := FileResult{Name: f.Name}
 		for _, step := range f.Steps {
@@ -229,6 +248,35 @@ func (r *Runner) auditFile(ctx context.Context, p principal.Principal, f *File, 
 
 // ---- execution context shared by steps ----
 
+// sideRefs are the stores outside the graph that refer to rows by address.
+type sideRefs struct {
+	comments  CommentThreads
+	proposals ProposalRefs
+}
+
+// rowsMoved moves the proposals along with a batch of rows whose move is
+// committed.
+func (r sideRefs) rowsMoved(ctx context.Context, batch []faceMove) {
+	if r.proposals == nil {
+		return
+	}
+	for _, m := range batch {
+		if err := r.proposals.FaceMoved(ctx, m.e.Type, m.e.ID, m.e.Face, entity.Face(m.to)); err != nil {
+			slog.Error("datamigration: the proposals did not follow a moved row", "id", m.e.ID, "error", err)
+		}
+	}
+}
+
+// entityDropped erases what the proposals hold of an entity that is deleted.
+func (r sideRefs) entityDropped(ctx context.Context, id string) {
+	if r.proposals == nil {
+		return
+	}
+	if err := r.proposals.EntityDeleted(ctx, id); err != nil {
+		slog.Error("datamigration: the proposals did not follow a deleted entity", "id", id, "error", err)
+	}
+}
+
 // Exec is the per-file execution context handed to every step.
 type Exec struct {
 	Store    store.Store
@@ -236,7 +284,7 @@ type Exec struct {
 	ScriptFS fs.FS
 	Computed *computed.Set
 	capture  *capturer
-	comments CommentThreads
+	refs     sideRefs
 
 	// claimed holds, per entity type, the ids a filtered rename_entity_type
 	// would move in a dry run. A later step of the same split leaves them
@@ -372,10 +420,10 @@ func (x *Exec) captureRelationDelete(ctx context.Context, rel *entity.Relation) 
 // readable. A failure is a hard error for the reason captureEntityDelete
 // gives: the step aborts and a re-run retries.
 func (x *Exec) dropThreads(ctx context.Context, entityID string) error {
-	if x.comments == nil {
+	if x.refs.comments == nil {
 		return nil
 	}
-	if err := x.comments.EntityDeleted(ctx, entityID); err != nil {
+	if err := x.refs.comments.EntityDeleted(ctx, entityID); err != nil {
 		return fmt.Errorf("%s: drop comment threads: %w", entityID, err)
 	}
 	return nil

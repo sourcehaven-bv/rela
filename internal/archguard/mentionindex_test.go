@@ -9,8 +9,9 @@ import (
 
 // mentionIndexOwners may name store.MentionIndex and store.RetiredIDs: the
 // store packages define and implement them, and visibility is their one
-// gated reader.
-var mentionIndexOwners = []string{"internal/store/", "internal/visibility/"}
+// gated reader. The sweep over the proposals maps retired ids for the system and
+// shows no one what it reads.
+var mentionIndexOwners = []string{"internal/store/", "internal/visibility/", "internal/appbuild/proposalkeeper.go"}
 
 // mentionIndexUses returns every reference to the raw mention index: the
 // MentionIndex type or a MentionSources call, and the RetiredIDs type or a
