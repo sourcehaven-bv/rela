@@ -70,7 +70,8 @@ describe('the shared editor preset', () => {
   // outcome and so where a divergent preset would show up.
   it.each([
     ['setext heading', 'Title\n=====\n\nBody.\n', '# Title\n\nBody.\n'],
-    ['star bullets', '* one\n* two\n', '- one\n- two\n'],
+    ['star bullets', '* one\n* two\n', '* one\n* two\n'],
+    ['parenthesized numbers', '1) one\n2) two\n', '1) one\n2) two\n'],
     ['nested list', '- one\n  - nested\n- two\n', '- one\n  - nested\n- two\n'],
     ['task list', '- [ ] todo\n- [x] done\n', '- [ ] todo\n- [x] done\n'],
     [
@@ -81,7 +82,7 @@ describe('the shared editor preset', () => {
     ['thematic break', 'a\n\n***\n\nb\n', 'a\n\n---\n\nb\n'],
     ['fenced code', '```go\nx := 1\n```\n', '```go\nx := 1\n```\n'],
     ['entity reference', 'See `TKT-ABC` here.\n', 'See `TKT-ABC` here.\n'],
-  ])('normalizes %s the same way for every editor', async (_name, input, expected) => {
+  ])('writes %s the same way for every editor', async (_name, input, expected) => {
     expect(await throughPreset(input)).toBe(expected)
   })
 
