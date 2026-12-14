@@ -496,7 +496,8 @@ func (idx *Index) SearchAdmitted(
 	if err != nil || len(words) == 0 {
 		return nil, err
 	}
-	if err = checkWildcards(words); err != nil {
+	err = checkWildcards(words)
+	if err != nil {
 		return nil, err
 	}
 
@@ -539,7 +540,7 @@ func (idx *Index) SearchAdmitted(
 		if countErr != nil {
 			return nil, fmt.Errorf("bleveindex: count documents: %w", countErr)
 		}
-		req.Size = int(min(max(docs, 1), math.MaxInt32))
+		req.Size = int(min(max(docs, 1), math.MaxInt32)) //nolint:gosec // G115: capped at MaxInt32
 	}
 	// Rank by score, then by id as a tie-break. Ties are common here —
 	// a query like "requirement" matches every entity of that type with
