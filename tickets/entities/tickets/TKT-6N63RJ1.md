@@ -70,6 +70,12 @@ runs. Rows count when the ACL lets the reader read them, also when the query wou
 leave them out in Go. Rows that the store itself removes for a `query_scope` do
 not count, because rela never reads them.
 - `include` goes at most 3 relations deep (on the new route, for every query).
+- `q` has at most 1,000 characters (on the new route, for every query).
+- A request names a sort property at most once, and only the query's facets, its
+sort properties and `title`. On other list reads a repeated property is left out,
+because a configured sort can contain one, and more than 100 properties give 400.
+- A page whose offset does not fit an integer gives 400. The list of remote conflicts keeps
+answering an empty page.
 - `q` together with `as_of` gives 400 (on the new route, for every query), because
 the search would read every row of each type at that moment.
 
@@ -82,7 +88,8 @@ a store form when each of them does.
 would not give the same person.
 2. A hidden, missing or wrong-type `context` gives one and the same answer.
 3. Every request parameter is declared by the query or listed above; the rest is
-refused.
+refused. So is a query string that rela cannot parse, a value that is not valid
+text, and a sort that names a property twice.
 4. A read over several types has a fixed upper bound on the rows it judges and
 returns.
 
@@ -98,7 +105,7 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | # | Threat | Measure | Test |
 | --- | --- | --- | --- |
 | 1 | The total or order shows that a type the reader may not read has rows. | Each type is read under its own ACL. A denied type adds no rows, no total and no error. | `TestQueryRows_DeniedTypeAddsNothing`: same body as without rows of that type |
-| 2 | A grant per row applies to one type and is skipped for another. | The single-type read runs unchanged per type. There is no merged store query. | `TestQueryRows_MatchesPerTypeReads`, for several roles |
+| 2 | A grant per row applies to one type and is skipped for another. | The single-type read runs unchanged per type. There is no merged store query. | `TestQueryRows_MatchesPerTypeReads`, for several roles; `TestQueryRows_ConditionalGrantHidesRows`, for a grant with a `when:` |
 | 3 | A sort or filter reveals a property that is hidden on one type only. | The field gate runs per type; one refusal refuses the read. | `TestQueryRows_FieldHiddenOnOneType`, for `sort` and a param |
 | 4 | The dropped sort reveals the hidden value. | The order is by id. The choice depends on the field rule, not on the value. | `TestQueryRows_HiddenDefaultSortFallsBackToID`: changing the value does not change the body |
 | 5 | `context` is used to test whether an item exists. | One gated read, one 404 body. | `TestQueryRows_HiddenContextIsIndistinguishable` |
@@ -107,8 +114,9 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | 7 | `include` returns a hidden row. | Includes pass the ACL, as on a list read. | `TestQueryRows_IncludeHidesRows` |
 | 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. A condition is never looked up for a type the query does not read. | `TestQueryRows_UncompiledConditionFails` |
 | 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`; `TestQueryRows_AsOf` on SQLite, because the file store has no history |
-| 10 | One request is expensive. | The limits above. | `TestQueryRows_Limits`: each limit, at and one above |
-| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]` |
+| 10 | One request is expensive. | The limits above. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestQueryRows_StoreCalls` |
+| 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]`, and a malformed query string, invalid text and a repeated sort |
+| 11a | A link to the next page leads to a wider selection. | A link repeats the path and query of the request. | `TestPaginationLinks_KeepTheSelection`, and `TestQueryRows_AsOf` for an instant |
 | 12 | An operator shows rows selected by a property that some readers cannot see, without knowing. | The visibility warnings at load also cover queries: filters, sort, params, facets, and the properties `where` and marks read. | `TestFieldUses_CoversQueries` |
 
 Remaining risks:
@@ -123,6 +131,8 @@ a hidden property can force the read in Go.
 - The links of the context, and the rows an `include` loads, have no limit of
 their own, as on a list read.
 - `q` finds at most 1,000 rows per type, as today, so the total can be too low.
+- `q` has no limit on its length on the typed routes, as today. A long one costs
+more search time there.
 
 ## Acceptance
 
@@ -142,3 +152,9 @@ Reviewed on 2026-12-14, before any code was written. The review found no data
 leak in the design. It corrected the limits (rows per type instead of all at
 once, and not the number of linked ids), the order on an anchored read, `as_of`
 for one type, and the rule for `sort=title`. All points are in the text above.
+
+## Code review
+
+An independent review on 2026-12-14 found no data leak. Its findings are in the
+review responses. Three of them also exist in released routes: BUG-ZH2W6CM (links),
+BUG-OO17YTB (page number) and BUG-KEHU9FP (sort). They are fixed here.
