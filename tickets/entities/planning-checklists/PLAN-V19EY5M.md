@@ -132,7 +132,7 @@ on each other's prune. No reaper.
 - Caps (contract constants, enforced by every backend): `MaxOps` 200,
 `MaxOpenPerSource` 20, `MaxOpenPerIdentity` 100 (withdrawn and stale changesets
 count too, and expire within `MaxUnreviewedLifetime`, 7 days), `MaxChangesets` 2000, `MaxValueBytes` 16 KiB,
-`MaxTextBytes` 256 KiB, `MaxChangesetBytes` 2 MiB (kept in a stored byte count),
+`MaxTextBytes` 256 KiB, `MaxChangesetBytes` 2 MiB (computed as `Size(ops)` when ops are added or edited),
 `MaxWarnings` 20, `MaxNoteRunes` 500, `MaxPage` 200.
 - `Relation.To` is an entity id without a face: a relation's target is always
 the entity (content-states guide, step 3). `From` is a `Ref` because a
