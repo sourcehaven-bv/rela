@@ -2,7 +2,8 @@
 id: REV-GNQ8VXX
 type: review-checklist
 title: 'Review: named queries over several entity types'
-status: pending
+started: "2026-12-14"
+status: in-progress
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -11,7 +12,7 @@ status: pending
 
 - [ ] All tests pass (`just test`)
 - [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
+- [x] Comment lint gate clean (`just comment-lint`)
 - [ ] Coverage maintained (`just coverage-check`)
 
 **Comment findings.** `just comment-report` lists the advisory rules
@@ -38,26 +39,36 @@ unexplained suppression is a finding nobody can re-evaluate later.
 - [ ] All significant review-responses addressed
 - [ ] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:** none yet; the code review has not been done.
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
 **Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+
+1. PASS: the tests of the threat table pass on the memory store, and those that
+take a store also on SQLite and PostgreSQL. `as_of` is tested on SQLite.
+2. PASS: the existing list, query and golden tests pass; no recorded answer
+changed.
+3. PASS: GUIDE-data-entry, section "Queries".
+4. PASS: the two comments on `condition:` in `internal/dataentryconfig/config.go`.
+5. PASS: `uiconf.Query` is the same type, so it has `EntityTypes` and `RowTypes`.
+
+**Test run:** `go test ./...` passes except `TestChromeStyle_TargetsShippedClasses`
+in `cmd/rela-desktop`. That test needs a built web client, and it also fails on the
+base commit in a checkout without one.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] Docs-checklist created and linked via `has-docs`
+- [x] User-facing documentation updated
+- [x] Docs-checklist marked as done
 
-**Docs Checklist:** <!-- e.g., DOCS-xxxx -->
+**Docs Checklist:** DOCS-NK9SLZR
 
 ## Final Checks
 
