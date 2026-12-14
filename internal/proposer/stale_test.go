@@ -115,28 +115,43 @@ func TestDescribe_OwnCreateShowsStale(t *testing.T) {
 	assert.Equal(t, t0.Add(proposals.MaxUnreviewedLifetime), sum.Expires)
 }
 
-// TestDescribe_DecidedHidesExpiry: a delete can also be what ended the review
-// of a changeset of which a person rejected the rest.
-func TestDescribe_DecidedHidesExpiry(t *testing.T) {
+// TestDescribe_DeleteEndsReview: a delete can end the review of a changeset of
+// which a person decided the rest. It looks as undecided as with a hidden entity
+// that still exists. Without a delete, the decision shows.
+func TestDescribe_DeleteEndsReview(t *testing.T) {
 	t.Parallel()
-	f := newFixture(t)
-	ctx, s, _ := f.open(t)
-	for _, id := range []string{"T-1", "T-2"} {
-		_, err := f.w.PatchEntity(ctx, id, setTitle("x"))
+	look := func(t *testing.T, policy string, reject []int, gone bool) proposer.Summary {
+		t.Helper()
+		f := newFixture(t)
+		ctx, s, _ := f.open(t)
+		for _, id := range []string{"T-1", "T-2"} {
+			_, err := f.w.PatchEntity(ctx, id, setTitle("x"))
+			require.NoError(t, err)
+		}
+		_, err := f.w.Submit(ctx, source, s.Changeset())
 		require.NoError(t, err)
+		_, err = f.props.RejectOps(ctx, s.Changeset(), reject, "carol", t0.Add(time.Hour), t0)
+		require.NoError(t, err)
+		if gone {
+			f.drop(t)
+		}
+		sum, _, err := f.w.Describe(ctx, f.rows(t, policy), source, s.Changeset())
+		require.NoError(t, err)
+		found, _, err := f.w.List(ctx, source, "")
+		require.NoError(t, err)
+		assert.Equal(t, []proposer.Summary{sum}, found)
+		sum.ID = ""
+		return sum
 	}
-	_, err := f.w.Submit(ctx, source, s.Changeset())
-	require.NoError(t, err)
-	_, err = f.props.RejectOps(ctx, s.Changeset(), []int{2}, "carol", t0.Add(time.Hour), t0)
-	require.NoError(t, err)
-	f.drop(t)
-	sum, _, err := f.w.Describe(ctx, f.rows(t, policyYAML), source, s.Changeset())
-	require.NoError(t, err)
-	assert.Equal(t, proposals.StatusRejected, sum.Status)
-	assert.Zero(t, sum.Expires)
-	found, _, err := f.w.List(ctx, source, "")
-	require.NoError(t, err)
-	assert.Equal(t, []proposer.Summary{sum}, found)
+	hidden := look(t, noTickets, []int{2}, false)
+	assert.Equal(t, proposals.StatusSubmitted, hidden.Status)
+	assert.Zero(t, hidden.Expires)
+	assert.Equal(t, hidden, look(t, policyYAML, []int{2}, true), "deleted")
+	assert.Equal(t, hidden, look(t, noTickets, []int{2}, true), "deleted while hidden")
+
+	decided := look(t, noTickets, []int{1, 2}, false)
+	assert.Equal(t, proposals.StatusRejected, decided.Status)
+	assert.Zero(t, decided.Expires)
 }
 
 // TestFinish_StaleAtOnce: the answer about a run does not tell either, also

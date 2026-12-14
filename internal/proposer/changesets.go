@@ -326,7 +326,8 @@ func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, str
 	}
 	out := make([]Summary, len(found))
 	for i, cs := range found {
-		out[i] = veiled(Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires})
+		out[i] = veiled(Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires},
+			cs.Counts[proposals.OpStale] > 0)
 		for _, n := range cs.Counts {
 			out[i].Changes += n
 		}

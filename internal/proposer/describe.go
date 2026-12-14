@@ -62,24 +62,33 @@ func (w *Writer) Describe(ctx context.Context, rows RowReader, source, id string
 	sum := summarize(cs)
 	for _, seen := range named {
 		if !seen {
-			return veiled(sum), out, nil
+			return veiled(sum, hasStale(cs)), out, nil
 		}
 	}
 	return sum, out, nil
 }
 
+// hasStale reports whether an op of cs went stale.
+func hasStale(cs proposals.Changeset) bool {
+	for _, op := range cs.Ops {
+		if op.State == proposals.OpStale {
+			return true
+		}
+	}
+	return false
+}
+
 // veiled is sum for a caller that may not read every entity the changeset
-// names. An entity that is gone can make a submitted changeset stale or finish
-// its review, which changes the status and the expiry. So a stale changeset
-// looks submitted, and one that was submitted shows no expiry at all, whether
-// the entity still exists or not.
-func veiled(sum Summary) Summary {
-	switch sum.Status {
-	case proposals.StatusOpen, proposals.StatusWithdrawn:
+// names. An entity that is gone makes its ops stale, and that can finish the
+// review, which changes the status and the expiry. So a changeset with a stale
+// op looks submitted, as it does while the entity is still there undecided, and
+// one that was submitted shows no expiry at all.
+func veiled(sum Summary, stale bool) Summary {
+	if sum.Status == proposals.StatusOpen || sum.Status == proposals.StatusWithdrawn {
 		return sum
-	case proposals.StatusStale:
+	}
+	if stale {
 		sum.Status = proposals.StatusSubmitted
-	case proposals.StatusSubmitted, proposals.StatusAccepted, proposals.StatusRejected, proposals.StatusPartial:
 	}
 	sum.Expires = time.Time{}
 	return sum

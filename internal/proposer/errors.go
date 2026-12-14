@@ -161,7 +161,8 @@ func refusalSummary(err error) string {
 
 // refusals are the errors of the planner that refuse a change, with the class
 // of each. An error that is neither here nor a type that [refusalRule] knows is
-// a failure, such as one of the database.
+// a failure, such as one of the database. TestRefusals_Complete fails for an
+// error of the entity manager that is not classed.
 var refusals = []struct {
 	err   error
 	class string
@@ -177,6 +178,15 @@ var refusals = []struct {
 	{entitymanager.ErrRelationFaceRequired, classInvalid},
 	{entitymanager.ErrFaceNotDeclared, classInvalid},
 	{entitymanager.ErrCustomIDNotAllowed, classInvalid},
+	{entitymanager.ErrTypeImmutable, classInvalid},
+	{entitymanager.ErrFaceImmutable, classInvalid},
+	{entitymanager.ErrRelationNotOrderable, classInvalid},
+	{entitymanager.ErrInvalidOrderPosition, classInvalid},
+	{entitymanager.ErrOrderRefNotSibling, classInvalid},
+	{entity.ErrCardinalityExceeded, "cardinality"},
+	{entitymanager.ErrOwningRule, "owning"},
+	{entitymanager.ErrRelationTriggerCheck, "trigger"},
+	{entitymanager.ErrTriggerDepthExceeded, "trigger"},
 	{entitymanager.ErrRowOp, classInvalid},
 	{entity.ErrRowOpsShape, classInvalid},
 	{transitions.ErrIllegalTransition, "transition"},
@@ -194,6 +204,7 @@ func refusalRule(err error) (kind, id string) {
 	var computed *entitymanager.ComputedWriteError
 	var file *entitymanager.FileWriteError
 	var edge *entitymanager.InvalidRelationError
+	var anchored *entitymanager.AnchorBlockedError
 	kind = ruleKindProposal
 	switch {
 	case errors.As(err, &forbidden):
@@ -206,11 +217,20 @@ func refusalRule(err error) (kind, id string) {
 		return kind, classInvalid
 	case errors.As(err, &clash):
 		return kind, "earlier-change"
+	case errors.As(err, &anchored):
+		return kind, "channel-attached"
 	}
 	for _, known := range refusals {
 		if errors.Is(err, known.err) {
 			return kind, known.class
 		}
+	}
+	switch entitymanager.ClassifyCreateError(err) {
+	case entitymanager.CreateErrForbidden:
+		return kind, "forbidden"
+	case entitymanager.CreateErrConflict, entitymanager.CreateErrFace, entitymanager.CreateErrInvalid:
+		return kind, classInvalid
+	case entitymanager.CreateErrUnknown:
 	}
 	return kind, ""
 }
