@@ -190,10 +190,11 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   ordinary write does. So every delete gets the same warning. The caller refuses
   a delete without cascade when `PlannedOp.TakesRelations` is set.
 - The caller leaves out the earlier ops on a row that the proposer cannot read
-  now, except on rows that the changeset itself creates; `Changesets.Readable` says which. `Plan` answers from the earlier ops
-  before it asks the gate, so such an op would tell a hidden row from a deleted
-  one. For the same reason `ChangeOp.AddsFace` marks a create of another face
-  of a stored entity only when the proposer can read that entity.
+  now, except on rows that the changeset itself creates; `Changesets.Readable`
+  says which. `Plan` answers from the earlier ops before it asks the gate, so
+  such an op would tell a hidden row from a deleted one. For the same reason
+  `ChangeOp.AddsFace` marks a create of another face of a stored entity only
+  when the proposer can read that entity.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 
