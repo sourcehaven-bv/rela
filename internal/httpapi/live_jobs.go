@@ -162,19 +162,18 @@ func (j *commandJob) add(msg CommandMessage) {
 		}
 		return
 	case "error":
-		j.errText = msg.Text
+		j.errText = keepEnd(msg.Text, commandErrorMaxBytes)
 		j.addLineLocked("Error: " + msg.Text)
 	default:
 		j.addLineLocked(msg.Text)
 	}
 }
 
+// addLineLocked keeps the lines of line. It clones each one, so a kept line
+// does not hold on to the longer text it was cut from.
 func (j *commandJob) addLineLocked(line string) {
 	for l := range strings.SplitSeq(line, "\n") {
-		if len(l) > jobMaxLineBytes {
-			l = l[:jobMaxLineBytes]
-		}
-		j.lines = append(j.lines, l)
+		j.lines = append(j.lines, strings.Clone(keepStart(l, jobMaxLineBytes)))
 	}
 	if over := len(j.lines) - jobMaxLines; over > 0 {
 		j.dropped += over

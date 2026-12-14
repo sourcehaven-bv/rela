@@ -87,7 +87,7 @@ context ids are validated as on the stream route; a job id must be base64url of
 | A caller runs a command they may not run. | The same authorizer as the stream route, before anything runs (403). |
 | A caller reads or cancels another's job. | Every job route checks the owner (SameIdentity) and answers the uniform 404 otherwise. For the anonymous identity of open mode the id is the capability: 128 random bits, never listed. |
 | Runaway processes. | A job ends at 30 minutes or when the App stops (SIGINT, then kill after the grace). |
-| Memory. | At most 1,000 lines of 4 KiB and 50 files per job; at most 8 kept jobs per identity and 64 in all. |
+| Memory. | At most 1,000 lines of 4 KiB, 64 KiB of error text and 50 files per job; at most 8 kept jobs per identity and 64 in all. |
 | Load from live followers. | A job wakes only its own topic; followers replay under the round cap and budget; `after` lets a client read only new lines. |
 | Several instances. | A job lives in the process that started it; another process answers the uniform 404 (documented). |
 | A side effect outside jobs.Queue (.agents/rules/jobs.md). | A job runs the same operator-authored command the stream route already runs inline on request; it is not a side effect of a write path, and it is bounded by the running caps and the deadline. Accepted exception. |
