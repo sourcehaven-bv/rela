@@ -24,10 +24,10 @@ import (
 
 type recordedVersions struct {
 	mu   sync.Mutex
-	recs []entitymanager.VersionRecord
+	recs []store.VersionInput
 }
 
-func (r *recordedVersions) RecordVersion(_ context.Context, v entitymanager.VersionRecord) error {
+func (r *recordedVersions) RecordVersion(_ context.Context, v store.VersionInput) error {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	r.recs = append(r.recs, v)
