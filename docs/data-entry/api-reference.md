@@ -1507,8 +1507,8 @@ signal letting the SPA distinguish "evaluated, no deviations" from
 list `_content`. A PATCH whose `content` differs from the stored body then
 returns 403 with rule `field-affordance:read-only:_content`. A create does not
 judge the body, so the dry-run response (`?dry_run=true`, below) never carries
-the key. The `201` response of a create or clone does carry it: it describes
-the new row as an update would judge it.
+the key. The `201` response of a create or clone carries it under the same
+condition, because it describes the new row as an update would judge it.
 
 ### Hidden fields and `_redacted`
 
