@@ -194,7 +194,7 @@ func prepareLinkedCreate(ctx context.Context, m *Manager, lc LinkedCreate) (*lin
 	if lc.RelateType != "" {
 		var err error
 		if t.key, t.rel, err = prepareLinkedRelation(ctx, m, lc); err != nil {
-			return nil, err
+			return nil, &RelationCreateError{Key: t.key, Err: err}
 		}
 		if scopeErr := t.scope.prepass(ctx, m, []entity.RelationKey{t.key}, nil); scopeErr != nil {
 			return nil, scopeErr
@@ -357,7 +357,10 @@ func prepareLinkedRelation(
 			From: opts.ID, FromFace: relationTail(m, lc.RelateType, opts.Face), Type: lc.RelateType, To: lc.RelateTo,
 		}
 		rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, created, nil, nil)
-		return key, rel, err
+		if err != nil {
+			return key, nil, err
+		}
+		return key, rel, checkRelationCreate(ctx, m, key, rowToCreate(e, opts))
 	case lc.RelateFrom != "" && lc.RelateTo == "":
 		key := entity.RelationKey{
 			From: lc.RelateFrom, FromFace: relationTail(m, lc.RelateType, lc.RelateFromFace),
@@ -365,11 +368,20 @@ func prepareLinkedRelation(
 		}
 		source, srcErr := lookupSource(ctx, m, key.From, key.FromFace)
 		rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, source, srcErr, &created)
-		return key, rel, err
+		if err != nil {
+			return key, nil, err
+		}
+		return key, rel, checkRelationCreate(ctx, m, key, nil)
 	default:
 		return entity.RelationKey{}, nil, errors.New(
 			"entitymanager: CreateLinked: set exactly one of RelateTo and RelateFrom")
 	}
+}
+
+// rowToCreate is the row a create of e with opts asks for, before template
+// defaults and automations.
+func rowToCreate(e *entity.Entity, opts entity.CreateOptions) *entity.Entity {
+	return &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties}
 }
 
 // checkLinkedRelation checks the cardinality bound and the ownership rules
@@ -422,7 +434,8 @@ func CheckUpdateFields(ctx context.Context, m *Manager, row *entity.Entity, set 
 // the caller on ctx, without writing or auditing: an affordance probe
 // like [CheckCreate]. It reads no store, so it names no stored row and
 // needs no read gate; a refusal is the *[acl.ForbiddenError] the write
-// would return.
+// would return. It does not ask the `relations:` rules: their `when:` reads
+// values the caller may not have yet. The write asks them.
 func CheckRelate(ctx context.Context, m *Manager, relType, fromType string, fromFace entity.Face) error {
 	return m.authorizeAndAudit(withAffordanceProbe(ctx),
 		RelationCreateRequest(m.deps.Meta, relType, fromType, "", relationTail(m, relType, fromFace)))

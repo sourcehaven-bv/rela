@@ -364,3 +364,60 @@ func TestLLMActionRunner_WorldWithoutGrant(t *testing.T) {
 	}
 	a.unchanged(t)
 }
+
+// The writes of an `apply: auto` run follow the caller's `relations:` rules
+// (TKT-ZNS7V8), also for an edge from the new entity, which no proposal check
+// can judge beforehand. A refused edge creates nothing.
+func TestApplyProposal_RelationRules(t *testing.T) {
+	closed := func(typ string) func(*acl.Policy) {
+		return func(p *acl.Policy) {
+			no := false
+			role := p.Roles["triager"]
+			role.Relations = map[string][]acl.RelationGrant{typ: {{Relation: "affects", Create: &no}}}
+			p.Roles["triager"] = role
+		}
+	}
+	for _, tc := range []struct {
+		name, entity string
+		proposal     actionproposal.Proposal
+	}{
+		{"relate", "TKT-1", actionproposal.Proposal{
+			Relate: []actionproposal.Relation{{Relation: "affects", To: "CON-1"}}}},
+		{"create, edge from the subject", "TKT-1", actionproposal.Proposal{
+			Create: []actionproposal.NewEntity{{Type: "concept", Relation: "affects", Outgoing: true}}}},
+		{"create, edge from the new entity", "CON-1", actionproposal.Proposal{
+			Create: []actionproposal.NewEntity{{Type: "ticket", Relation: "affects"}}}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			run := func(policy func(*acl.Policy)) (llmApp, int, error) {
+				a := newAutoLLMAppWith(t, `{}`, []string{"concept"}, autoTriage(), policy)
+				ctx, err := bindBackgroundRequest(a.bound(t, "alice"), a.app, "")
+				if err != nil {
+					t.Fatal(err)
+				}
+				p := tc.proposal
+				p.Entity = tc.entity
+				_, err = actionOps{h: a.app.write}.applyProposal(ctx, &p)
+				rels, countErr := a.store.CountRelations(context.Background(), store.RelationQuery{})
+				if countErr != nil {
+					t.Fatal(countErr)
+				}
+				return a, rels, err
+			}
+			a, rels, err := run(closed("ticket"))
+			if err == nil || !strings.Contains(err.Error(), "relation-affordance:not-creatable:affects") {
+				t.Errorf("err = %v, want the relation rule", err)
+			}
+			n, countErr := a.store.CountEntities(context.Background(), store.EntityQuery{Faces: store.AllFaces()})
+			if countErr != nil {
+				t.Fatal(countErr)
+			}
+			if rels != 1 || n != 3 {
+				t.Errorf("stored %d relations and %d entities, want the seeded 1 and 3", rels, n)
+			}
+			if _, rels, err := run(nil); err != nil || rels != 2 {
+				t.Errorf("without the rule: %d relations, err %v", rels, err)
+			}
+		})
+	}
+}

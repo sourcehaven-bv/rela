@@ -272,10 +272,10 @@ type App struct {
 	// sub-interface they need rather than type-asserting the store.
 	versions      store.VersionService
 	entityManager appEntityWriter
-	// gatedPatcher is entityManager behind the caller's field grants
-	// ([entitymanager.FieldGated]), for the patch paths whose handler does
-	// not check fields itself: CalDAV updates and accepted suggestions.
-	gatedPatcher suggestionPatcher
+	// gated is entityManager behind the caller's field and relation rules
+	// ([entitymanager.FieldGated]), for the writes whose handler does not
+	// check them itself: CalDAV and accepted suggestions.
+	gated *entitymanager.Manager
 
 	// versionTags backs the version tag bindings (TKT-VO6VG9): writer writes
 	// through the entitymanager and reaches action scripts only; reader
@@ -1269,7 +1269,7 @@ func NewApp(
 		store:             st,
 		versions:          versions,
 		entityManager:     em,
-		gatedPatcher:      entitymanager.FieldGated(em),
+		gated:             entitymanager.FieldGated(em),
 		recreator:         entitymanager.Recreator{M: em},
 		searcher:          searcher,
 		visibleSearcher:   visibleSearcher,
@@ -1430,7 +1430,7 @@ func NewApp(
 	app.export = export
 	app.export.probeTransforms()
 
-	app.comments = newCommentsHandler(app, app.gatedPatcher)
+	app.comments = newCommentsHandler(app, app.gated)
 
 	pilesH, pilesErr := newPilesHandler(app)
 	if pilesErr != nil {
@@ -1462,6 +1462,7 @@ func NewApp(
 		rollups:        newRollupSource(app),
 		store:          st,
 		manager:        grantedManager{em},
+		gated:          app.gated,
 		softDeletes:    softDeletesFor(em),
 		ifMatchDeletes: entitymanager.IfMatchDeletes{M: em},
 

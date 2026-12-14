@@ -24,6 +24,10 @@ const (
 	// RuleRelationMetaReadOnly refuses a relation meta write; its path is
 	// "<relation type>.<meta key>".
 	RuleRelationMetaReadOnly FieldWriteRule = "relation-affordance:meta-read-only"
+	// RuleRelationNotCreatable and RuleRelationNotRemovable refuse adding or
+	// removing an edge; their path is the relation type.
+	RuleRelationNotCreatable FieldWriteRule = "relation-affordance:not-creatable"
+	RuleRelationNotRemovable FieldWriteRule = "relation-affordance:not-removable"
 )
 
 // FieldWriteError is a refused property write. Path is the property name,
@@ -42,6 +46,12 @@ func (d *FieldWriteError) RuleID() string {
 		return string(d.Rule)
 	}
 	return string(d.Rule) + ":" + d.Path
+}
+
+// RefusesEdge reports whether d refuses adding or removing an edge, rather
+// than writing a property of an entity or a relation.
+func (d *FieldWriteError) RefusesEdge() bool {
+	return d.Rule == RuleRelationNotCreatable || d.Rule == RuleRelationNotRemovable
 }
 
 func (d *FieldWriteError) Error() string {
@@ -286,10 +296,10 @@ func (g *WriteGate) CheckCreateFieldWrite(ctx context.Context, e *entity.Entity,
 }
 
 // CheckRelationMetaWrite returns a *[FieldWriteError] for the first meta key
-// of a relType edge from source that the caller may not write, or nil. It
-// reads the verdict [PolicyResolver.RelationVerdicts] gives source.
+// of a relType edge from source that the caller may not write, or nil. See
+// [WriteGate.CheckRelationOp] for hiddenFace.
 func (g *WriteGate) CheckRelationMetaWrite(
-	ctx context.Context, source *entity.Entity, relType string, set map[string]any, unset []string,
+	ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, set map[string]any, unset []string,
 ) error {
 	if source == nil {
 		return errors.New("affordances: relation meta write check without a source")
@@ -297,7 +307,7 @@ func (g *WriteGate) CheckRelationMetaWrite(
 	if len(set) == 0 && len(unset) == 0 {
 		return nil
 	}
-	rv, restricted := g.resolver.RelationVerdicts(ctx, source).Types[relType]
+	rv, restricted := g.relationVerdicts(ctx, source, hiddenFace).Types[relType]
 	if !restricted {
 		return nil
 	}
@@ -311,6 +321,57 @@ func (g *WriteGate) CheckRelationMetaWrite(
 			Path:        relType + "." + key,
 			Reason:      fmt.Sprintf("relation meta %q of %q is read-only for this principal", key, relType),
 			Attribution: rv.Attribution["fields."+key],
+		}
+	}
+	return nil
+}
+
+// CheckRelationOp returns a *[FieldWriteError] when the caller may not add
+// (create) or remove a relType edge from source, or nil.
+//
+// With hiddenFace set, source stands for a face of its entity the caller
+// cannot read, and the verdict is the one that holds whatever that face
+// stores ([PolicyResolver.UnconditionalRelationVerdicts]).
+func (g *WriteGate) CheckRelationOp(
+	ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, create bool,
+) error {
+	if source == nil {
+		return errors.New("affordances: relation write check without a source")
+	}
+	d := CheckRelationOp(g.relationVerdicts(ctx, source, hiddenFace), relType, create)
+	if d == nil {
+		return nil
+	}
+	return d
+}
+
+func (g *WriteGate) relationVerdicts(ctx context.Context, source *entity.Entity, hiddenFace bool) RelationVerdicts {
+	if hiddenFace {
+		return g.resolver.UnconditionalRelationVerdicts(ctx, source)
+	}
+	return g.resolver.RelationVerdicts(ctx, source)
+}
+
+// CheckRelationOp is the one rule body for adding (create) or removing a
+// relType edge under v. A relation type v does not name is unrestricted.
+//
+// Nil: returned when the write is allowed.
+func CheckRelationOp(v RelationVerdicts, relType string, create bool) *FieldWriteError {
+	rv, restricted := v.Types[relType]
+	switch {
+	case !restricted:
+		return nil
+	case create && !rv.Creatable:
+		return &FieldWriteError{
+			Rule: RuleRelationNotCreatable, Path: relType,
+			Reason:      fmt.Sprintf("relation %q is not creatable", relType),
+			Attribution: rv.Attribution["create"],
+		}
+	case !create && !rv.Removable:
+		return &FieldWriteError{
+			Rule: RuleRelationNotRemovable, Path: relType,
+			Reason:      fmt.Sprintf("relation %q is not removable", relType),
+			Attribution: rv.Attribution["remove"],
 		}
 	}
 	return nil

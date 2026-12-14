@@ -144,7 +144,11 @@ func promoteDenial(class entitymanager.CreateErrorClass, err error) *realtime.De
 			d.Rule = forbidden.Decision.RuleID
 		}
 		if fieldWrite, ok := errors.AsType[*affordances.FieldWriteError](err); ok {
-			d.Title, d.Rule = "the promote writes a field the caller may not write", fieldWrite.RuleID()
+			d.Rule = fieldWrite.RuleID()
+			d.Title = "the promote writes a field the caller may not write"
+			if fieldWrite.RefusesEdge() {
+				d.Title = "the promote adds a relation the caller may not add"
+			}
 		}
 		return d
 	case entitymanager.CreateErrConflict:

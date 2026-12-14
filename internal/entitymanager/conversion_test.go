@@ -1065,8 +1065,12 @@ func TestConvert_RewritesMentionsAndAuditsThem(t *testing.T) {
 }
 
 func (denyFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, string, map[string]any, []string,
+	context.Context, *entity.Entity, bool, string, map[string]any, []string,
 ) error {
+	return nil
+}
+
+func (denyFieldGate) CheckRelationOp(context.Context, *entity.Entity, bool, string, bool) error {
 	return nil
 }
 

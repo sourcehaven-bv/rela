@@ -119,7 +119,7 @@ func (o actionOps) applyProposal(ctx context.Context, p *actionproposal.Proposal
 	}
 	for _, r := range p.Relate {
 		key := entityPkg.RelationKey{From: row.ID, FromFace: row.Face, Type: r.Relation, To: r.To}
-		_, err := o.h.manager.CreateRelation(ctx, key, entityPkg.RelationOptions{})
+		_, err := o.h.gated.CreateRelation(ctx, key, entityPkg.RelationOptions{})
 		switch {
 		case errors.Is(err, entitymanager.ErrRelationAlreadyExists):
 			continue
@@ -143,12 +143,12 @@ func (o actionOps) patchProposed(ctx context.Context, row *entityPkg.Entity, pro
 	if denial := o.h.affordances.validateFieldWrite(ctx, row, props, nil); denial != nil {
 		return fmt.Errorf("%s: %s", denial.Path, denial.Reason)
 	}
-	grant, err := o.h.manager.AuthorizeUpdate(ctx, row)
+	grant, err := o.h.gated.AuthorizeUpdate(ctx, row)
 	if err != nil {
 		return err
 	}
 	patch := entityPkg.Patch{Properties: props, ExpectedVersion: string(store.VersionOf(row))}
-	_, err = o.h.manager.PatchGranted(ctx, grant, entityPkg.FormatStateRef(row.ID, row.Face), patch)
+	_, err = grant.PatchEntity(ctx, entityPkg.FormatStateRef(row.ID, row.Face), patch)
 	return err
 }
 
@@ -167,22 +167,37 @@ func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c 
 	if denial := o.h.affordances.validateCreateFieldWrite(ctx, candidate, props); denial != nil {
 		return fmt.Errorf("new %s: %s: %s", c.Type, denial.Path, denial.Reason)
 	}
-	res, err := o.h.manager.CreateEntity(ctx, candidate, entityPkg.CreateOptions{})
+	lc := entitymanager.LinkedCreate{Entity: candidate, RelateType: c.Relation}
+	if c.Outgoing {
+		lc.RelateFrom, lc.RelateFromFace = row.ID, row.Face
+	} else {
+		lc.RelateTo = row.ID
+	}
+	res, err := entitymanager.CreateLinked(ctx, o.h.gated, lc)
 	if err != nil {
-		return fmt.Errorf("new %s: %w", c.Type, err)
+		return o.proposedCreateError(ctx, c, err)
 	}
-	key := entityPkg.RelationKey{From: row.ID, FromFace: row.Face, Type: c.Relation, To: res.Entity.ID}
-	if !c.Outgoing {
-		key = entityPkg.RelationKey{From: res.Entity.ID, FromFace: res.Entity.Face, Type: c.Relation, To: row.ID}
-	}
-	if _, err := o.h.manager.CreateRelation(ctx, key, entityPkg.RelationOptions{}); err != nil {
-		if _, delErr := o.h.manager.DeleteEntity(ctx, res.Entity.ID, true); delErr != nil {
-			return fmt.Errorf("relation %q to new %s %s: %w; the new %s could not be removed: %w",
-				c.Relation, c.Type, res.Entity.ID, err, c.Type, delErr)
-		}
-		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, err)
+	if res.FollowUpErr != nil {
+		slog.WarnContext(ctx, "llm action: a step after a create failed", "entity", res.Create.Entity.ID)
+		slog.DebugContext(ctx, "llm action: create follow-up error", "entity", res.Create.Entity.ID, "error", res.FollowUpErr)
 	}
 	return nil
+}
+
+// proposedCreateError describes err, the failure of creating c. An entity
+// that stayed without its relation is removed first.
+func (o actionOps) proposedCreateError(ctx context.Context, c actionproposal.NewEntity, err error) error {
+	if kept, ok := errors.AsType[*entitymanager.KeptEntityError](err); ok {
+		if _, delErr := o.h.manager.DeleteEntity(ctx, kept.Entity.ID, true); delErr != nil {
+			return fmt.Errorf("relation %q to new %s %s: %w; the new %s could not be removed: %w",
+				c.Relation, c.Type, kept.Entity.ID, kept.Err, c.Type, delErr)
+		}
+		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, kept.Err)
+	}
+	if _, ok := errors.AsType[*entitymanager.RelationCreateError](err); ok {
+		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, err)
+	}
+	return fmt.Errorf("new %s: %w", c.Type, err)
 }
 
 // message describes a to the caller.

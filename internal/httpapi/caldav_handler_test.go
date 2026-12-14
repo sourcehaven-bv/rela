@@ -1673,7 +1673,7 @@ func TestDynamicCollections_FailedLinkRemovesTheOrphan(t *testing.T) {
 	app.State().Cfg.CalDAV.Dynamic["project_tasks"] = dyn
 
 	b := &caldavBackend{app: app, baseURL: "https://example.test"}
-	before := countStoredEntities(t, app, "task")
+	before := countStoredTasks(t, app)
 
 	if _, err := b.PutCalendarObject(t.Context(),
 		b.calendarPath("project_tasks--PRJ-1")+"ORPHAN.ics",
@@ -1681,17 +1681,17 @@ func TestDynamicCollections_FailedLinkRemovesTheOrphan(t *testing.T) {
 		t.Fatal("a create whose driver link fails must not report success")
 	}
 
-	if after := countStoredEntities(t, app, "task"); after != before {
+	if after := countStoredTasks(t, app); after != before {
 		t.Errorf("the entity survived a failed link (%d → %d tasks) — it exists in "+
 			"no collection, so the user cannot see or fix it", before, after)
 	}
 }
 
-// countStoredEntities counts stored entities of a type.
-func countStoredEntities(t *testing.T, app *App, typ string) int {
+// countStoredTasks counts the stored tasks.
+func countStoredTasks(t *testing.T, app *App) int {
 	t.Helper()
 	n := 0
-	for e, err := range app.Services().Store.ListEntities(t.Context(), store.EntityQuery{Type: typ, Faces: store.InWorld(store.TrivialScope())}) {
+	for e, err := range app.Services().Store.ListEntities(t.Context(), store.EntityQuery{Type: "task", Faces: store.InWorld(store.TrivialScope())}) {
 		if err != nil {
 			t.Fatalf("ListEntities: %v", err)
 		}

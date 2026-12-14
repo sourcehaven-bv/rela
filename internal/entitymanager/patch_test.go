@@ -448,6 +448,30 @@ type recordingGate struct {
 	// contentDenied refuses a body change; contentCalls counts the asks.
 	contentDenied bool
 	contentCalls  int
+	// edgesDenied refuses CheckRelationOp for the named "create:<type>" or
+	// "remove:<type>"; edgeCalls lists the asks, as those names.
+	edgesDenied map[string]bool
+	edgeCalls   []string
+}
+
+// CheckRelationOp records the ask and refuses the operations g.edgesDenied
+// names.
+func (g *recordingGate) CheckRelationOp(
+	_ context.Context, source *entity.Entity, hiddenFace bool, relType string, create bool,
+) error {
+	op := "remove:" + relType
+	if create {
+		op = "create:" + relType
+	}
+	call := op + " " + source.Ref().String()
+	if hiddenFace {
+		call += " hidden"
+	}
+	g.edgeCalls = append(g.edgeCalls, call)
+	if g.edgesDenied[op] {
+		return errors.New("relation denied: " + op)
+	}
+	return nil
 }
 
 // CheckContentWrite refuses when g.contentDenied is set.
@@ -904,7 +928,7 @@ func TestPatchEntity_LockedEntityRefused(t *testing.T) {
 // CheckRelationMetaWrite records a relation meta check and refuses a denied
 // key like CheckFieldWrite.
 func (g *recordingGate) CheckRelationMetaWrite(
-	ctx context.Context, source *entity.Entity, _ string, set map[string]any, unset []string,
+	ctx context.Context, source *entity.Entity, _ bool, _ string, set map[string]any, unset []string,
 ) error {
 	g.relCalls++
 	g.relSource = source

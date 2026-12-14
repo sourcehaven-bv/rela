@@ -24,7 +24,7 @@ type sourceMetaGate struct {
 }
 
 func (g *sourceMetaGate) CheckRelationMetaWrite(
-	_ context.Context, source *entity.Entity, _ string, set map[string]any, unset []string,
+	_ context.Context, source *entity.Entity, _ bool, _ string, set map[string]any, unset []string,
 ) error {
 	g.judged = append(g.judged, source.ID)
 	if !g.denySources[source.ID] {

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"reflect"
 	"slices"
@@ -147,7 +148,7 @@ func (b *caldavBackend) currentETag(
 // id, so the alias links them. It is written AFTER the entity exists. A
 // denied create answers notFoundHere, the same 404 as every "nothing here",
 // so a caller cannot tell "create refused" from "resource exists but hidden".
-// In a dynamic collection the entity is linked through linkToDriver.
+// In a dynamic collection the entity and its membership are one write.
 func (b *caldavBackend) createFromTodo(
 	ctx context.Context, collection, href string, m *caldavMapper, in inboundTodo,
 ) (*caldav.CalendarObject, error) {
@@ -159,27 +160,19 @@ func (b *caldavBackend) createFromTodo(
 	if patch.Content != nil {
 		newEntity.Content = *patch.Content
 	}
-	created, err := b.app.entityManager.CreateEntity(ctx, newEntity, entitypkg.CreateOptions{})
+	created, err := b.createMember(ctx, collection, newEntity)
 	if err != nil {
-		var denied *acl.ForbiddenError
-		if errors.As(err, &denied) {
-			return nil, notFoundHere()
-		}
-		return nil, caldavWriteError(err)
+		return nil, err
 	}
 
-	if linkErr := b.linkToDriver(ctx, collection, created.Entity.Ref()); linkErr != nil {
-		return nil, linkErr
-	}
-
-	obj, err := b.renderObject(ctx, collection, m, created.Entity, href, in.Todo.UID)
+	obj, err := b.renderObject(ctx, collection, m, created, href, in.Todo.UID)
 	if err != nil {
 		return nil, err
 	}
 	if err := b.app.caldavAliases.Put(ctx, caldavalias.Alias{
 		Principal:  aliasPrincipal(ctx),
 		Collection: collection, Href: href, UID: in.Todo.UID,
-		EntityID: created.Entity.Ref().String(),
+		EntityID: created.Ref().String(),
 	}); err != nil {
 		return nil, fmt.Errorf("caldav: record alias: %w", err)
 	}
@@ -193,7 +186,7 @@ func (b *caldavBackend) createFromTodo(
 // With joining set, a single-valued membership leaves the other collection
 // (see singleMemberships). Without it, the membership is only re-asserted, so
 // a stale edit cannot move the entity back. It has NO side effect on the
-// entity; linkToDriver and updateFromTodo decide what a failure undoes.
+// entity; a new entity gets its membership from createMember instead.
 func (b *caldavBackend) attachToDriver(
 	ctx context.Context, collection string, member entitypkg.Ref, joining bool,
 ) error {
@@ -211,10 +204,10 @@ func (b *caldavBackend) attachToDriver(
 	}
 	var err error
 	if len(others) > 0 {
-		_, err = b.app.entityManager.ReplaceRelations(ctx,
+		_, err = b.app.gated.ReplaceRelations(ctx,
 			[]entitymanager.RelationCreate{{Key: key}}, others)
 	} else {
-		_, err = b.app.entityManager.CreateRelation(ctx, key, entitypkg.RelationOptions{})
+		_, err = b.app.gated.CreateRelation(ctx, key, entitypkg.RelationOptions{})
 	}
 	if err == nil || errors.Is(err, entitymanager.ErrRelationAlreadyExists) {
 		return nil
@@ -292,23 +285,51 @@ func (b *caldavBackend) membershipKey(
 	return entitypkg.RelationKey{From: member.ID, FromFace: tail, Type: dyn.Relation, To: driverID}
 }
 
-// linkToDriver attaches a NEWLY CREATED entity to its dynamic collection and
-// deletes that entity, non-cascading, if the edge cannot be made. Membership
-// IS the relation, so an entity without it would be an invisible orphan.
+// createMember creates e and, in a dynamic collection, the relation that
+// makes it a member, as one write. Membership IS the relation, so an entity
+// without it would be an invisible orphan.
 //
-// ONLY the create flow may call this. On an edit the entity is arbitrarily old
-// and holds the user's data, so the update flow calls attachToDriver directly.
-// If the compensating delete itself fails, the error says so.
-func (b *caldavBackend) linkToDriver(ctx context.Context, collection string, member entitypkg.Ref) error {
-	entityID := member.ID
-	err := b.attachToDriver(ctx, collection, member, true)
-	if err == nil {
-		return nil
+// The store of one local user cannot roll back. There an entity that stayed
+// without its membership is deleted, non-cascading, and a failed delete is
+// in the error. The caller's `relations:` rules apply; the `fields:` rules of
+// a create do not, so no property counts as authored.
+func (b *caldavBackend) createMember(
+	ctx context.Context, collection string, e *entitypkg.Entity,
+) (*entitypkg.Entity, error) {
+	lc := entitymanager.LinkedCreate{Entity: e, Authored: map[string]any{}}
+	if dyn, driverID, ok := b.resolveDynamic(ctx, collection); ok {
+		lc.RelateType = dyn.Relation
+		if dyn.Direction.IsIncoming() {
+			lc.RelateFrom = driverID
+		} else {
+			lc.RelateTo = driverID
+		}
 	}
-	if _, delErr := b.app.entityManager.DeleteEntity(ctx, entityID, false); delErr != nil {
-		return fmt.Errorf(
-			"caldav: linking %s to collection %q failed (%w), and removing the now-orphaned entity "+
-				"also failed (%v) — it exists in no collection", entityID, collection, err, delErr)
+	res, err := entitymanager.CreateLinked(ctx, b.app.gated, lc)
+	if err != nil {
+		return nil, createMemberError(ctx, b.app, collection, err)
+	}
+	if res.FollowUpErr != nil {
+		slog.WarnContext(ctx, "caldav: a step after a create failed", "entity", res.Create.Entity.ID)
+		slog.DebugContext(ctx, "caldav: create follow-up error", "entity", res.Create.Entity.ID, "error", res.FollowUpErr)
+	}
+	return res.Create.Entity, nil
+}
+
+// createMemberError maps a failure of createMember. Only a
+// refused entity create answers notFoundHere; a refused membership is a 403.
+func createMemberError(ctx context.Context, app *App, collection string, err error) error {
+	if kept, ok := errors.AsType[*entitymanager.KeptEntityError](err); ok {
+		if _, delErr := app.entityManager.DeleteEntity(ctx, kept.Entity.ID, false); delErr != nil {
+			return fmt.Errorf(
+				"caldav: linking %s to collection %q failed (%w), and removing the now-orphaned entity "+
+					"also failed (%v): it exists in no collection", kept.Entity.ID, collection, kept.Err, delErr)
+		}
+		return caldavWriteError(kept.Err)
+	}
+	_, edge := errors.AsType[*entitymanager.RelationCreateError](err)
+	if _, denied := errors.AsType[*acl.ForbiddenError](err); denied && !edge {
+		return notFoundHere()
 	}
 	return caldavWriteError(err)
 }
@@ -319,7 +340,7 @@ func (b *caldavBackend) linkToDriver(ctx context.Context, collection string, mem
 // confirmed through entityIsGone before the permanent staleWriteResponse; an
 // unreadable row gets the same answer, so a 503 cannot confirm it exists.
 // Writing into a dynamic collection adds a membership through attachToDriver,
-// never linkToDriver, whose compensating delete would destroy user data.
+// which never deletes the entity when the membership is refused.
 func (b *caldavBackend) updateFromTodo(
 	ctx context.Context, collection, href string, m *caldavMapper, in inboundTodo, entityID string,
 	joining bool,
@@ -335,7 +356,7 @@ func (b *caldavBackend) updateFromTodo(
 	if ambiguous {
 		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
 	}
-	res, err := b.app.gatedPatcher.PatchEntity(ctx, addr, withoutUnchanged(ctx, b.app.reader, addr, patch))
+	res, err := b.app.gated.PatchEntity(ctx, addr, withoutUnchanged(ctx, b.app.reader, addr, patch))
 	if errors.Is(err, entitymanager.ErrEntityNotFound) || errors.Is(err, store.ErrNotFound) {
 		if b.entityIsGone(ctx, m, entityID) || entityIsHidden(ctx, b.app, entityID) {
 			return nil, staleWriteResponse()
@@ -353,9 +374,10 @@ func (b *caldavBackend) updateFromTodo(
 	}
 
 	if linkErr := b.attachToDriver(ctx, collection, res.Entity.Ref(), joining); linkErr != nil {
-		var linkDenied *acl.ForbiddenError
+		_, linkDenied := errors.AsType[*acl.ForbiddenError](linkErr)
+		_, ruleDenied := errors.AsType[*affordances.FieldWriteError](linkErr)
 		_, overBound := errors.AsType[*entitymanager.CardinalityError](linkErr)
-		if errors.As(linkErr, &linkDenied) || overBound {
+		if linkDenied || ruleDenied || overBound {
 			return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
 		}
 		return nil, caldavWriteError(linkErr)
@@ -506,7 +528,7 @@ func (b *caldavBackend) unlinkFromDriver(
 		return false, false, err
 	}
 	key := b.membershipKey(dyn, driverID, member)
-	if delErr := b.app.entityManager.DeleteRelation(ctx, key); delErr != nil {
+	if delErr := b.app.gated.DeleteRelation(ctx, key); delErr != nil {
 		if errors.Is(delErr, store.ErrNotFound) {
 			return unlinkMissing(ctx, b.app, dyn, entityID)
 		}

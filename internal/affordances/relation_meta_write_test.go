@@ -95,7 +95,7 @@ func TestWriteGate_RelationMetaFollowsTheAllowlist(t *testing.T) {
 		t.Fatalf("NewWriteGate: %v", err)
 	}
 	carl := userCtx(t, w.decl, "carl")
-	if err := gate.CheckRelationMetaWrite(carl, unionTicket(), "cites", map[string]any{"note": "x"}, nil); err != nil {
+	if err := gate.CheckRelationMetaWrite(carl, unionTicket(), false, "cites", map[string]any{"note": "x"}, nil); err != nil {
 		t.Errorf("granted key refused: %v", err)
 	}
 	for name, tc := range map[string]struct {
@@ -105,13 +105,13 @@ func TestWriteGate_RelationMetaFollowsTheAllowlist(t *testing.T) {
 		"set":   {set: map[string]any{"free-form": "x"}},
 		"unset": {unset: []string{"free-form"}},
 	} {
-		err := gate.CheckRelationMetaWrite(carl, unionTicket(), "cites", tc.set, tc.unset)
+		err := gate.CheckRelationMetaWrite(carl, unionTicket(), false, "cites", tc.set, tc.unset)
 		var d *affordances.FieldWriteError
 		if !errors.As(err, &d) || d.RuleID() != "relation-affordance:meta-read-only:cites.free-form" {
 			t.Errorf("%s of an ungranted key = %v, want the meta-read-only rule", name, err)
 		}
 	}
-	if err := gate.CheckRelationMetaWrite(userCtx(t, w.decl, "ulla"), unionTicket(), "cites",
+	if err := gate.CheckRelationMetaWrite(userCtx(t, w.decl, "ulla"), unionTicket(), false, "cites",
 		map[string]any{"free-form": "x"}, nil); err != nil {
 		t.Errorf("role union: %v", err)
 	}

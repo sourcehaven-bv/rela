@@ -102,8 +102,8 @@ type Manager struct {
 	// elevated one. Set only by cascadeHost, on a throwaway handle.
 	cascadeWrite bool
 
-	// fieldGate marks a handle whose caller-authored property writes pass
-	// [Deps.FieldGate]. Set only by [FieldGated].
+	// fieldGate marks a handle whose caller-authored property and edge
+	// writes pass [Deps.FieldGate]. Set only by [FieldGated].
 	fieldGate bool
 }
 
@@ -139,12 +139,12 @@ func (m *Manager) gated() *Manager {
 }
 
 // FieldGated returns a handle on m's deps whose caller-authored property
-// writes pass [Deps.FieldGate] (TKT-0XL8MF). Hand it to a surface that
-// writes for a principal and has no field check of its own: MCP on
-// rela-server and scheduled Lua. The default handle skips the gate, because
-// its callers either check fields themselves (the data-entry API's
-// validateFieldWrite) or act for the operator or the system (the CLI,
-// provisioning, CalDAV mapping, operator-declared actions).
+// writes (TKT-0XL8MF), and whose adding and removing of edges (TKT-ZNS7V8),
+// pass [Deps.FieldGate]. Hand it to a surface that writes for a principal
+// and has no check of its own: MCP on rela-server, scheduled Lua, CalDAV
+// memberships. The default handle skips the gate, because its callers either
+// check themselves (the data-entry API's handlers) or act for the operator
+// or the system (the CLI, provisioning, operator-declared actions).
 //
 // The handle does not pass its gating to an automation cascade it triggers:
 // cascades dispatch through gated(), which drops it, so automation output
@@ -486,7 +486,10 @@ type Deps struct {
 //
 // CheckRelationMetaWrite judges the meta keys a relation create or update of
 // a [FieldGated] handle names, against the relation `fields:` grants of the
-// edge's source row (BUG-O8QP7GX).
+// edge's source row (BUG-O8QP7GX). CheckRelationOp judges adding (create) or
+// removing an edge of relType against the `relations:` rules of source
+// (TKT-ZNS7V8). hiddenFace asks either for the verdict that holds on a face
+// of source's entity the caller cannot read.
 //
 // WriteRecheck returns the part of the CheckFieldWrite verdict on the row e
 // that another writer can change, such as the flow runs on the row
@@ -503,8 +506,9 @@ type FieldWriteGate interface {
 	CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error
 	CheckContentWrite(ctx context.Context, e *entity.Entity) error
 	CheckRelationMetaWrite(
-		ctx context.Context, source *entity.Entity, relType string, set map[string]any, unset []string,
+		ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, set map[string]any, unset []string,
 	) error
+	CheckRelationOp(ctx context.Context, source *entity.Entity, hiddenFace bool, relType string, create bool) error
 }
 
 // AllowAllFieldGate permits every field write. It is the explicit opt-out
@@ -542,8 +546,13 @@ func (AllowAllFieldGate) CheckContentWrite(context.Context, *entity.Entity) erro
 
 // CheckRelationMetaWrite implements [FieldWriteGate] by allowing everything.
 func (AllowAllFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, string, map[string]any, []string,
+	context.Context, *entity.Entity, bool, string, map[string]any, []string,
 ) error {
+	return nil
+}
+
+// CheckRelationOp implements [FieldWriteGate] by allowing everything.
+func (AllowAllFieldGate) CheckRelationOp(context.Context, *entity.Entity, bool, string, bool) error {
 	return nil
 }
 
@@ -3529,6 +3538,9 @@ func (m *Manager) CreateRelation(
 		return nil, fmt.Errorf("%w: %s --%s--> %s", ErrRelationAlreadyExists,
 			entity.FormatStateRef(key.From, key.FromFace), key.Type, key.To)
 	}
+	if err := checkRelationCreate(ctx, m, key, nil); err != nil {
+		return nil, err
+	}
 
 	// Auto-assign managed order properties (_order_out / _order_in) when
 	// the relation type declares the side orderable. Overrides any
@@ -3893,6 +3905,12 @@ func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, exp
 			return srcErr
 		}
 		return fmt.Errorf("delete relation: %w", store.ErrNotFound)
+	}
+	if gateErr := checkStoredRelationRemove(ctx, m, key); gateErr != nil {
+		if errors.Is(gateErr, store.ErrNotFound) {
+			return fmt.Errorf("delete relation: %w", gateErr)
+		}
+		return gateErr
 	}
 	ctx, err := spendRelationBudget(ctx, m.deps, triggers.EventRelationRemoved, relType)
 	if err != nil {

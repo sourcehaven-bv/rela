@@ -15,10 +15,8 @@ import (
 
 // checkRelationMetaWrite asks the [FieldWriteGate] whether the ctx principal
 // may write the named meta keys of the relation at key, and records a
-// refusal as a denied write. The gate judges the edge's source row: the
-// tail's row, or every row of the source when the edge belongs to the whole
-// entity (an implicit tail on a faced source), as httpapi does
-// (BUG-O8QP7GX). Only a [FieldGated] handle runs it.
+// refusal as a denied write. The gate judges the edge's [relationSources],
+// as httpapi does (BUG-O8QP7GX). Only a [FieldGated] handle runs it.
 //
 // A plain function: Manager is at its method cap.
 func checkRelationMetaWrite(
@@ -40,24 +38,14 @@ func relationMetaDenial(
 	if !fieldGated(m) || (len(set) == 0 && len(unset) == 0) {
 		return nil, nil, nil
 	}
-	family, err := lookupFamily(ctx, m.deps.Store, key.From)
+	sources, err := relationSources(ctx, m, key, nil)
 	if err != nil {
 		return nil, nil, err
 	}
-	faces := family.faces
-	if !key.FromFace.IsImplicit() {
-		faces = []entity.Face{key.FromFace}
-	}
-	for _, face := range faces {
-		row, gErr := m.deps.Store.GetEntity(ctx, entity.Ref{ID: family.id, Face: face})
-		if gErr != nil {
-			if errors.Is(gErr, store.ErrNotFound) {
-				continue // the write's own lookup reports a missing source
-			}
-			return nil, nil, gErr
-		}
-		if d := m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, key.Type, set, unset); d != nil {
-			return row, d, nil
+	for _, src := range sources {
+		d := m.deps.FieldGate.CheckRelationMetaWrite(ctx, src.row, src.hiddenFace, key.Type, set, unset)
+		if d != nil {
+			return src.row, d, nil
 		}
 	}
 	return nil, nil, nil
