@@ -3410,6 +3410,12 @@
       "reason": "By design: one load-modify-save wrapper per backend (KV document under a file lock, postgres row under FOR UPDATE). The state machine they wrap is shared in proposals (the Apply functions); a single operation cannot hold both backends' locks.",
       "at": "2026-12-12T13:00:00Z",
       "title": "2 components (kvproposals, pgproposals) each write their own mutate for Changeset, a type of proposals."
+    },
+    "concepts.missing_operation-3a4015f98175": {
+      "state": "accepted",
+      "reason": "By design, as for mutate: one loop per backend under its own lock (KV document under a file lock, postgres rows under FOR UPDATE). What it does to a changeset is shared in proposals (the Apply functions).",
+      "at": "2026-12-14T15:00:00Z",
+      "title": "2 components (kvproposals, pgproposals) each write their own each for Changeset, a type of proposals."
     }
   },
   "labels": {},
