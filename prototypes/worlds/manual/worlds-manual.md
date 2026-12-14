@@ -458,7 +458,7 @@ honest instead of invisible.
 Everything above is declared, not coded. Three files:
 
 - **`schema.yaml`** — which faces a type has, and which worlds select them.
-- **`data-entry.yaml`** — which screens exist, and which world each opens in.
+- **`app.yaml`** — which screens exist, and which world each opens in.
 - **`acl.yaml`** — who may read which world.
 
 The `worlds:` block is the whole feature. A world names a `select:` chain and

@@ -191,7 +191,7 @@ func TestQuickEntryAccel(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			root := t.TempDir()
 			writeTestFile(t, root, "schema.yaml", testSchema)
-			writeTestFile(t, root, "data-entry.yaml", testDataEntry+form+block)
+			writeTestFile(t, root, "app.yaml", testDataEntry+form+block)
 			require.NoError(t, relaapp.PrepareProcess())
 			lp, err := relaapp.OpenLocal(context.Background(), localbackend.Opener{}, root)
 			require.NoError(t, err)

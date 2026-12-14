@@ -62,23 +62,44 @@ var liveRowProperties = regexp.MustCompile(regexp.QuoteMeta(liveRowMarker) + `(\
 // reads the live row under a read instant. Without an instant it is the
 // column as written, so an index on it still serves. Only `.properties` may
 // be read through it. The column is NULL when the row no longer exists, or
-// when it was deleted after the instant: a row with the same id today is then
-// another entity, whose values say nothing about the one at the instant.
+// when it took the id after the alias row was written: it then belongs to
+// another entity, whose values say nothing about the alias row.
 func LiveRow(alias string) string { return liveRowMarker + alias }
 
 // liveRowQuery reads the live properties of the candidate row aliased ${1}.
 const liveRowQuery = `(SELECT live_row.properties FROM {S}.entities live_row` +
 	` WHERE live_row.id = ${1}.id AND live_row.face = ${1}.face AND live_row.type = ${1}.type` +
-	` AND NOT EXISTS (SELECT 1 FROM {S}.entity_versions gone WHERE gone.entity_id = ${1}.id` +
-	` AND gone.face = ${1}.face AND gone.op IN ('delete', 'purge')` +
-	` AND COALESCE(gone.content_at, gone.created_at) > {T}))`
+	` AND live_row.id_since <= ${1}.updated_at)`
+
+// sameEntityMarker ends a TRUE that a read instant turns into the check that
+// the candidate row's entity still holds its id.
+const sameEntityMarker = "/*rela:same-entity*/"
+
+// sameEntityCond matches a [SameEntity] condition.
+var sameEntityCond = regexp.MustCompile(`\(TRUE/\*rela:row (\w+)\*/` + regexp.QuoteMeta(sameEntityMarker) + `\)`)
+
+// SameEntity renders the condition that alias, a row of `entities`, belongs
+// to the entity that holds its id today. A gate that reads today's edges of
+// the id needs it: under a read instant the edges of another entity with the
+// same id say nothing about the row. It is TRUE without an instant. The proof
+// is a live row that has held the id since before the alias row was written
+// (`id_since`, set by an insert and by a rename). It is compared with that
+// write and not with the instant, which may lie between the two entities.
+func SameEntity(alias string) string {
+	return "(TRUE/*rela:row " + alias + "*/" + sameEntityMarker + ")"
+}
+
+// sameEntityQuery is [SameEntity] for the row aliased ${1} under an instant.
+const sameEntityQuery = `EXISTS (SELECT 1 FROM {S}.entities held WHERE held.id = ${1}.id` +
+	` AND held.type = ${1}.type AND held.id_since <= ${1}.updated_at)`
 
 // ResolveLive qualifies every [LiveTable] name in sql with qualifier (an
 // already quoted schema name), so it bypasses the snapshot CTEs, and reads
-// every [LiveRow] property from the qualified live table. at is the instant
-// as a SQL literal.
-func ResolveLive(sql, qualifier, at string) string {
-	r := strings.NewReplacer("{S}", strings.ReplaceAll(qualifier, "$", "$$"), "{T}", at)
+// every [LiveRow] property from the qualified live table. It turns every
+// [SameEntity] into its check.
+func ResolveLive(sql, qualifier string) string {
+	r := strings.NewReplacer("{S}", strings.ReplaceAll(qualifier, "$", "$$"))
+	sql = sameEntityCond.ReplaceAllString(sql, r.Replace(sameEntityQuery))
 	sql = liveRowProperties.ReplaceAllString(sql, r.Replace(liveRowQuery))
 	return strings.ReplaceAll(sql, liveMarker, qualifier+".")
 }

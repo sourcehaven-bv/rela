@@ -13,7 +13,7 @@ import (
 )
 
 // TestLoadConfig_OldUISectionsServeUnchanged pins TKT-HTMV6G1's first
-// acceptance criterion: a data-entry.yaml with the old top-level
+// acceptance criterion: an app.yaml with the old top-level
 // quick_entry: and app.about: loads through the in-memory migration, and
 // /api/v1/_config still serves both, from Deck's ui.deck block.
 func TestLoadConfig_OldUISectionsServeUnchanged(t *testing.T) {

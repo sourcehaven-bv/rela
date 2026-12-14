@@ -1,5 +1,5 @@
 // Package httpapi is rela's HTTP API (/api/v1, events, remote MCP), driven
-// by the metamodel and a project's data-entry.yaml. The data-entry web UI
+// by the metamodel and a project's app.yaml. The data-entry web UI
 // lives in internal/dataentry and plugs in through [WithUI].
 //
 // Configuration types and validation logic live in the dataentryconfig package

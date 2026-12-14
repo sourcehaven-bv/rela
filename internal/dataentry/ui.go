@@ -172,7 +172,7 @@ func EmbeddedBuildID() string {
 // The four shells are precomputed, and which one to serve is chosen per
 // request by an existence check, so adding custom.css needs no restart. boot
 // names the app and its language and is rewritten per request, because
-// data-entry.yaml is reloadable.
+// app.yaml is reloadable.
 func spaHandlerWithCustom(fsys fs.FS, custom *customAssets, boot func() ShellBoot) http.Handler {
 	return http.HandlerFunc(spaShell{fsys: fsys, custom: custom, boot: boot, fallback: spaHandler(fsys)}.handleShell)
 }

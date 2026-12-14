@@ -23,7 +23,7 @@ import (
 // the real scheduler.
 //
 // These tests pin the rejection on every request-path source: the proxy header
-// and $RELA_DATAENTRY_USER (via stampAuditPrincipal) and the verified assertion
+// and $RELA_DEV_USER (via stampAuditPrincipal) and the verified assertion
 // (via verifiedPrincipal, reached through the production JWT gate).
 
 // reservedUsers spans the two live constants, an identity that does not exist

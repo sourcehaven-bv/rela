@@ -71,7 +71,7 @@ const test = base.extend({
         .replace(STATUS_TYPE, STATUS_TYPE_LABELLED)
         .replace(ESTIMATE, `${ESTIMATE}      deadline:\n        type: date\n`),
     );
-    fs.appendFileSync(path.join(testProject, "data-entry.yaml"), DASHBOARD_YAML);
+    fs.appendFileSync(path.join(testProject, "app.yaml"), DASHBOARD_YAML);
     await use(testProject);
   },
 });

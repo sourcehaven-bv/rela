@@ -101,7 +101,7 @@ const triggerACLFlows = `triggers:
 `
 
 // triggerACLStepFlow is a flow over task whose open state waits for an
-// editor's step through the task_check form of data-entry.yaml.
+// editor's step through the task_check form of app.yaml.
 const triggerACLStepFlow = `flows:
   check:
     label: Check
@@ -117,7 +117,7 @@ const triggerACLStepFlow = `flows:
         final: true
 `
 
-// stepForm returns data-entry.yaml with the task_check form editing fields.
+// stepForm returns app.yaml with the task_check form editing fields.
 func stepForm(fields ...string) string {
 	if len(fields) == 0 {
 		return "forms:\n  task_check:\n    entity_type: task\n    fields: []\n"
@@ -152,7 +152,7 @@ func TestCheckTriggerACL(t *testing.T) {
 		acl           string // appended to triggerACLBase
 		schemaAfter   string // replaces the schema after the edit when set
 		before, after string
-		// dataEntryBefore and dataEntry are data-entry.yaml before and after;
+		// dataEntryBefore and dataEntry are app.yaml before and after;
 		// dataEntryBefore defaults to dataEntry.
 		dataEntryBefore, dataEntry string
 		editor                     fakeEditor
@@ -417,7 +417,7 @@ func TestRequestEditor_RejectsNil(t *testing.T) {
 	}
 }
 
-// TestCheckTriggerACL_StepFormEdits pins how an edit of data-entry.yaml
+// TestCheckTriggerACL_StepFormEdits pins how an edit of app.yaml
 // alone is judged: only a change to what a step may send is judged, and a
 // form may not add a property the flow locks in the step's state
 // (RR-3IMPOH2, RR-BZASHNZ).

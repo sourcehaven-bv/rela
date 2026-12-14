@@ -33,7 +33,7 @@ export interface EntityEventData {
  * Payload of a `config-error` SSE event: a reload of `file` was rejected and
  * the server keeps serving its previous version (TKT-IMBOK). `applied` names
  * a file the same reload did put in force: realtime.yaml was applied, and
- * data-entry.yaml then did not load against it.
+ * app.yaml then did not load against it.
  */
 interface ConfigErrorData {
   file: string
@@ -204,7 +204,7 @@ export function useEvents() {
         entitiesStore.invalidateAll()
         invalidateWhenVisible(queryCache, { key: entityKeys.root }).catch(() => {})
         runWhenVisible('git-status', () => gitStore.fetchStatus().catch(() => {}))
-        // Also sent when data-entry.yaml reloads, so components holding
+        // Also sent when app.yaml reloads, so components holding
         // config-derived state (the sidebar) can refetch it. No type: the
         // event is not about one.
         eventHandlers.get('refresh')?.forEach((handler) => handler({ type: '' }))

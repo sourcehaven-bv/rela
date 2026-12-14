@@ -176,7 +176,7 @@ func TestAnalyze_WithDataEntryConfig(t *testing.T) {
 
 	result := Analyze(meta, c, dataEntry, nil, 0)
 
-	// requirement should have references in data-entry.yaml
+	// requirement should have references in app.yaml
 	var reqUsage *TypeUsage
 	for i := range result.UnusedEntityTypes {
 		if result.UnusedEntityTypes[i].Name == "requirement" {

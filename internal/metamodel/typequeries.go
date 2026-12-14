@@ -6,7 +6,7 @@ import (
 )
 
 // The queries below answer schema questions that config files ask about the
-// entity types they name: flows.yaml triggers and data-entry.yaml both scope
+// entity types they name: flows.yaml triggers and app.yaml both scope
 // settings by type, face and copy. Each takes a nil Metamodel as an empty
 // schema, so a caller that checks before the schema loads gets "not
 // declared" rather than a panic.

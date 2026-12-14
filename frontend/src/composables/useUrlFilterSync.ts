@@ -11,7 +11,7 @@
  *   and re-reads from the query when the change isn't our own write. The
  *   signature comparison is self-healing: even if a write fails or the user's
  *   change collides with a static filter, the next external nav resets it.
- * - Static filters (from `data-entry.yaml` `filters:`) take precedence over URL
+ * - Static filters (from `app.yaml` `filters:`) take precedence over URL
  *   filters; collisions log a warning and the URL filter is dropped (silent
  *   zero-result traps are worse than a console warning).
  *
@@ -63,13 +63,13 @@ export function useUrlFilterSync(opts: UseUrlFilterSyncOptions) {
     for (const prop of Object.keys(fromUrl)) {
       if (blocked.has(prop)) {
         // The collision check locks the WHOLE property, not a specific
-        // operator — a static `filter[date][gte]` in data-entry.yaml blocks
+        // operator — a static `filter[date][gte]` in app.yaml blocks
         // any URL filter on `date`, including `[lte]`. If you need range
         // filters combined with static scope, define both bounds in
-        // data-entry.yaml rather than via URL.
+        // app.yaml rather than via URL.
         console.warn(
           `useUrlFilterSync: URL filter for "${prop}" ignored ` +
-            `(property is locked by a static \`filters:\` entry in data-entry.yaml; ` +
+            `(property is locked by a static \`filters:\` entry in app.yaml; ` +
             `static filters lock the whole property, not individual operators)`,
         )
         delete fromUrl[prop]

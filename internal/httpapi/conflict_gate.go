@@ -236,7 +236,7 @@ func conflictsReadable(ctx context.Context, vr visibleReader, ids []conflictIden
 // not a secret, so naming one discloses nothing.
 var conflictConfigFiles = map[string]bool{
 	project.SchemaFile: true, project.LegacySchemaFile: true,
-	"data-entry.yaml": true, "desktop.yaml": true, "acl.yaml": true, "schedules.yaml": true,
+	"app.yaml": true, "desktop.yaml": true, "acl.yaml": true, "schedules.yaml": true,
 	"subscriptions.yaml": true, "mail-templates.yaml": true, "classification.yaml": true,
 	"realtime.yaml": true, "flows.yaml": true,
 }

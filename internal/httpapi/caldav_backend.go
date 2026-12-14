@@ -550,7 +550,7 @@ func (b *caldavBackend) GetCalendarObject(
 // reached in practice — refusing is the correct answer, not an omission.
 func (b *caldavBackend) CreateCalendar(context.Context, *caldav.Calendar) error {
 	return webdav.NewHTTPError(http.StatusMethodNotAllowed,
-		errors.New("caldav: collections are declared in data-entry.yaml, not created by clients"))
+		errors.New("caldav: collections are declared in app.yaml, not created by clients"))
 }
 
 // watermarkCTag derives the ctag from the store's entity-type watermark instead

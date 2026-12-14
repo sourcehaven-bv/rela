@@ -7,7 +7,7 @@
  * the types that may reply. With nothing to offer it renders nothing; the
  * caller decides what to say instead.
  *
- * The fields follow the presentation (data-entry.yaml `channels:`) through
+ * The fields follow the presentation (app.yaml `channels:`) through
  * `resolveChannelFields`: listed order, labels, help, placeholders, widgets
  * and spans, hidden fields left out, the rest required-first then by name.
  * A list property has no field: agents post lists, and an edit sends a

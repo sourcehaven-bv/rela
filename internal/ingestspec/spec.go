@@ -1,5 +1,5 @@
 // Package ingestspec declares the find / create / then mapping that turns an
-// inbound record into entity writes. A declarative webhook (data-entry.yaml
+// inbound record into entity writes. A declarative webhook (app.yaml
 // `webhooks:`) is one source of records; package ingest runs the mapping.
 //
 // Near-leaf on purpose: config packages embed these types, and must not pull

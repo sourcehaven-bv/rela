@@ -96,13 +96,13 @@ type Waiting struct {
 	Roles []string `json:"roles,omitempty"`
 	// YouHold reports whether the caller holds one of Roles on the subject.
 	YouHold bool `json:"you_hold"`
-	// Form names the data-entry.yaml form of the step.
+	// Form names the app.yaml form of the step.
 	Form string `json:"form,omitempty"`
 	// Fields are the subject properties a step may send: the form's fields
 	// that are not hidden.
 	Fields []string `json:"fields,omitempty"`
 	// FormProblem says why the step's form cannot be used, such as a form
-	// data-entry.yaml no longer declares. The step is then refused.
+	// app.yaml no longer declares. The step is then refused.
 	FormProblem string   `json:"form_problem,omitempty"`
 	Timers      []Timer  `json:"timers,omitempty"`
 	Branches    []Branch `json:"branches,omitempty"`

@@ -5,7 +5,7 @@
 -- the notification to its markdown body, and answers with a status Icinga can
 -- act on.
 --
--- Wire it up in data-entry.yaml:
+-- Wire it up in app.yaml:
 --
 --   actions:
 --     icinga-alert:

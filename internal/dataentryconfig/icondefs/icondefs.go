@@ -49,7 +49,7 @@ const NoIcon = "none"
 
 // IconDef is one entry in the icon set.
 type IconDef struct {
-	// Name is the config-facing identifier authors write in data-entry.yaml.
+	// Name is the config-facing identifier authors write in app.yaml.
 	// Lowercase kebab-case. This is a public contract — renaming one breaks
 	// every project that authored it.
 	Name string

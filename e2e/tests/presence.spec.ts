@@ -4,7 +4,7 @@ import { LeaseClient, PresencePage } from "../pages/presence.page";
 
 // Presence avatars and the claim badge (TKT-IMBF7U), seen by two people at
 // once. Each user is a browser context the proxy header identifies; the
-// server runs without $RELA_DATAENTRY_USER, which would win over the header
+// server runs without $RELA_DEV_USER, which would win over the header
 // and make both contexts the same user.
 
 const HEADER = PRINCIPAL_HEADER;

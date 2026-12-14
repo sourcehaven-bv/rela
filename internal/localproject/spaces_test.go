@@ -29,10 +29,10 @@ func TestProjectSpaces(t *testing.T) {
 		{name: "no loader", loader: nil},
 		{name: "no file", loader: fakeLoader{}},
 		{name: "read error", loader: failingLoader{}},
-		{name: "bad yaml", loader: fakeLoader{"data-entry.yaml": "spaces: ["}},
+		{name: "bad yaml", loader: fakeLoader{"app.yaml": "spaces: ["}},
 		{
 			name:   "spaces in order, unnamed dropped",
-			loader: fakeLoader{"data-entry.yaml": "spaces:\n  - id: a\n    label: Alpha\n  - label: none\n  - id: b\n"},
+			loader: fakeLoader{"app.yaml": "spaces:\n  - id: a\n    label: Alpha\n  - label: none\n  - id: b\n"},
 			want:   []Space{{ID: "a", Label: "Alpha"}, {ID: "b"}},
 		},
 	}

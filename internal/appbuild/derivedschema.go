@@ -22,7 +22,7 @@ import (
 // destructive.
 //
 // It reads through the config seam rather than the filesystem. A packaged
-// project carries data-entry.yaml in its database, and reading the file
+// project carries app.yaml in its database, and reading the file
 // directly would find nothing there, silently dropping every derived index.
 func staticIndexSpecs(
 	ctx context.Context, meta *metamodel.Metamodel, cfg config.Loader,

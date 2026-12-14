@@ -1,4 +1,4 @@
--- pgstore schema, version 57: ids reserved by proposed creates (TKT-DIQO7D9).
+-- pgstore schema, version 58: ids reserved by proposed creates (TKT-DIQO7D9).
 --
 -- A proposed create holds the id rela generated for it until a reviewer
 -- decides. Generation of sequential ids skips those ids, so a later generated id

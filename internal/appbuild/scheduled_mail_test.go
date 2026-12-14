@@ -69,7 +69,7 @@ func TestRunScheduledTemplateSendsRenderedRecipientMessage(t *testing.T) {
 	require.Contains(t, string(messages[0].HTML), "#4772fb", "no app palette: rela's accent")
 
 	// The app's accent and public logo reach the mail.
-	svc.cfgLoader.(staticConfig)["data-entry.yaml"] = []byte("app:\n  logo: /_custom/logo.png\npalette:\n  accent: \"#e11d48\"\n")
+	svc.cfgLoader.(staticConfig)["app.yaml"] = []byte("app:\n  logo: /_custom/logo.png\npalette:\n  accent: \"#e11d48\"\n")
 	require.NoError(t, svc.Scheduler().RunScheduledTemplate(t.Context(), "digest", recipient.ID))
 	branded := string(sender.Messages()[1].HTML)
 	require.Contains(t, branded, "#e11d48")

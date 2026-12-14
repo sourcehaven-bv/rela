@@ -39,7 +39,7 @@ func StaticShell(boot ShellBoot) http.Handler {
 }
 
 // ShellBoot is what the tenant-free shell says about the app before any
-// tenant config can load, read from the shared data-entry.yaml. A
+// tenant config can load, read from the shared app.yaml. A
 // multi-tenant server shows its "setting up" screen from this shell, so
 // without the name and language that screen reads "rela" and follows the
 // browser's language (BUG-21N3J4N). The pages for a suspended or archived
@@ -72,7 +72,7 @@ type ShellBoot struct {
 	ReadOnlyText string
 }
 
-// ShellBootFrom reads a [ShellBoot] from the bytes of data-entry.yaml. Only
+// ShellBootFrom reads a [ShellBoot] from the bytes of app.yaml. Only
 // the `app:` and `account:` blocks are read. A value that fails the config
 // load's own check is dropped, so a typo there cannot break the shell; the
 // full config load reports it.
@@ -138,13 +138,13 @@ func shellLink(s string) string {
 
 // TenantShell is the page tenant mode serves before a tenant is chosen:
 // [StaticShell] with the app name and language from dataEntryYAML, the
-// shared data-entry.yaml. A file it cannot parse leaves the shell as built
+// shared app.yaml. A file it cannot parse leaves the shell as built
 // and is logged; nil means the project has none.
 func TenantShell(dataEntryYAML []byte) http.Handler {
 	return StaticShell(tenantShellBoot(dataEntryYAML))
 }
 
-// tenantShellBoot reads the shell boot from data-entry.yaml bytes. Missing or
+// tenantShellBoot reads the shell boot from app.yaml bytes. Missing or
 // unreadable bytes give an empty boot.
 func tenantShellBoot(dataEntryYAML []byte) ShellBoot {
 	if dataEntryYAML == nil {

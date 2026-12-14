@@ -48,7 +48,7 @@ assignments:
 
 const test = base.extend({
   testProject: async ({ testProject }, use) => {
-    fs.appendFileSync(path.join(testProject, 'data-entry.yaml'), CHROME_YAML);
+    fs.appendFileSync(path.join(testProject, 'app.yaml'), CHROME_YAML);
     await use(testProject);
   },
 });

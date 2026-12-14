@@ -1243,7 +1243,7 @@ const templateOptions = computed(() =>
 //
 // The reset is CLEAN. A field or relation carries its value into the next
 // record only if the operator marked it `keep_on_add_another` in
-// data-entry.yaml. That default is the safe direction: a wrongly-cleared field
+// app.yaml. That default is the safe direction: a wrongly-cleared field
 // costs one re-entry, while a wrongly-kept one silently writes a stale value
 // into every subsequent record.
 //
@@ -3348,7 +3348,7 @@ defineExpose({
 }
 
 /* Same 12-column layout grid as the detail page (TKT-5V8704), so `span:` in
- * data-entry.yaml means the same thing on a form as in a view section. Forms
+ * app.yaml means the same thing on a form as in a view section. Forms
  * were already single-column via flex-column; the grid preserves that for
  * unspanned fields while letting an author group related ones onto a row. */
 .form-fields {

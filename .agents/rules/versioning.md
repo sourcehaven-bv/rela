@@ -133,9 +133,13 @@ paths:
   gate's relation reads are live: the role edge, its endpoint rows and the
   inherit-through containment edges, so access lost since fails closed. The
   gate's relations read no value of the candidate row, and an `Any` branch's
-  `Props` read today's row (`storeutil.LiveRow`, none when the row was
-  deleted since), so a row that still exists passes only as today's gate admits it; an entity deleted since has no edges and
-  shows only through a global read role (`ACLGateJudgesTheRowToday`). A new
+  `Props` read today's row (`storeutil.LiveRow`, none when that row
+  took the id after the served row was written), so a row that still exists passes only as
+  today's gate admits it. The relations of a later entity with the same id do
+  not count (`storeutil.SameEntity`, through `gateCond` in both backends): the
+  id must have a live row that has held it since before the served row was
+  written (`entities.id_since`, set by an insert and by a rename). An
+  entity deleted since has no edges and shows only through a global read role (`ACLGateJudgesTheRowToday`). A new
   gate path must use the gate builder. Field visibility follows the history
   endpoint (`affordances.WithHistoricalSubject`, set by the `?as_of=`
   middleware): only global roles show fields, and a `visible:` grant whose
