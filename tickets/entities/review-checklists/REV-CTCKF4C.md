@@ -3,7 +3,8 @@ id: REV-CTCKF4C
 type: review-checklist
 title: 'Review: Proposing writer for MCP and Lua'
 started: "2026-12-14"
-status: in-progress
+completed: "2026-12-14"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
@@ -39,15 +40,16 @@ unexplained suppression is a finding nobody can re-evaluate later.
 - [x] All significant review-responses addressed
 - [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** all `review-response` entities linked to the ticket; none is open.
+**Review Responses:** all `review-response` entities linked to the ticket; none
+is open.
 
 ## Acceptance Verification
 
 - [x] Each acceptance criterion tested (reference planning checklist)
 - [x] Test evidence documented in implementation checklist
 
-**Acceptance Status:**
-PASS for all six criteria. See the implementation checklist.
+**Acceptance Status:** PASS for all six criteria. See the implementation
+checklist.
 
 ## Documentation (enhancements only)
 
