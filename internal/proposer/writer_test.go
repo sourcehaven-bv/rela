@@ -263,7 +263,7 @@ func TestWriter_OnlyTheSessionOwner(t *testing.T) {
 		assert.Empty(t, call.Receipts())
 		_, err = f.w.OpenChangeset(other, source, s.Changeset())
 		require.ErrorIs(t, err, proposals.ErrNotFound, name)
-		_, _, err = f.w.Describe(other, source, s.Changeset())
+		_, _, err = f.w.Describe(other, f.rows(t, policyYAML), source, s.Changeset())
 		require.ErrorIs(t, err, proposals.ErrNotFound, name)
 		_, err = f.w.Submit(other, source, s.Changeset())
 		require.ErrorIs(t, err, proposals.ErrNotFound, name)

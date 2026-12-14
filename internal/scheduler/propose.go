@@ -4,7 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
@@ -55,10 +54,10 @@ func (s *Scheduler) runProposing(
 	if err != nil {
 		return err
 	}
-	if task.attemptKey == "" {
-		return fmt.Errorf("scheduler: task %q proposes without a key for its run", task.Name)
+	if task.attempt == "" {
+		return fmt.Errorf("scheduler: task %q proposes without the attempt of its run", task.Name)
 	}
-	session, err := w.OpenRun(ctx, source, proposer.RunChangesetID(task.attemptKey))
+	session, err := w.OpenRun(ctx, source, proposer.RunChangesetID(attemptKey(task)))
 	if done, ok := errors.AsType[*proposer.AlreadyProposedError](err); ok {
 		s.logger.Info("run skipped, an earlier attempt already submitted its proposal",
 			"task", task.Name, "changeset", done.Changeset)
@@ -82,12 +81,10 @@ func (s *Scheduler) runProposing(
 	return nil
 }
 
-// attemptKeyOf returns a key that a run shares with its retries, and with no
-// later scheduled run. A retry gets a new run id, so that cannot serve. What
-// changes exactly when a run succeeds is lastRun, the start of the last
-// successful run; a failure, a lost run and a restart leave it alone.
+// attemptKey returns a key that a run shares with its retries, and with no
+// later scheduled run. A retry gets a new run id, so that cannot serve.
 //
 // The identity is part of the key, because a proposal belongs to it.
-func attemptKeyOf(task TaskConfig, lastRun time.Time) string {
-	return fmt.Sprintf("%q %q %s", task.Name, task.RunAs, lastRun.UTC().Format(time.RFC3339Nano))
+func attemptKey(task TaskConfig) string {
+	return fmt.Sprintf("%q %q %s", task.Name, task.RunAs, task.attempt)
 }

@@ -98,12 +98,12 @@ func (w *Writer) record(ctx context.Context, s *Session, ask request) (proposed,
 	for range maxAttempts {
 		var planned entitymanager.PlannedOp
 		var op proposals.Op
-		if planned, op, err = w.plan(ctx, s, ask); err != nil {
+		if planned, op, err = w.plan(ctx, s.earlier(), ask); err != nil {
 			break
 		}
 		if err = w.add(ctx, s, op); err == nil {
 			planned.Op.Seq = proposals.LastSeq(s.cs.Ops)
-			s.ops = append(s.ops, newPlannedOp(planned.Op, ask.op))
+			s.ops = append(s.ops, newPlannedOp(planned.Op, ask))
 			err = w.confirm(ctx, s)
 		}
 		if err == nil {
@@ -125,10 +125,14 @@ func (w *Writer) record(ctx context.Context, s *Session, ask request) (proposed,
 	return proposed{}, asRefusal(ctx, err)
 }
 
-// newPlannedOp keeps with op how the caller asked for it.
-func newPlannedOp(op, asked entitymanager.ChangeOp) plannedOp {
-	asked.Ref, asked.Type = op.Ref, op.Type
-	return plannedOp{ChangeOp: op, derived: slices.Collect(maps.Keys(asked.Rows)), asked: asked}
+// newPlannedOp keeps with op how the caller asked for it. A create whose id
+// rela chose stays without one, because a caller may not choose it.
+func newPlannedOp(op entitymanager.ChangeOp, ask request) plannedOp {
+	if !op.Generated {
+		ask.op.Ref = op.Ref
+	}
+	ask.op.Values = cloneValues(ask.op.Values)
+	return plannedOp{ChangeOp: op, derived: slices.Collect(maps.Keys(ask.op.Rows)), ask: ask}
 }
 
 // tryAgain reports whether the op was not recorded because another write came
@@ -165,11 +169,11 @@ func (e *storeError) Error() string { return e.err.Error() }
 
 func (e *storeError) Unwrap() error { return e.err }
 
-// plan checks ask against the ops of s and returns it in both forms.
+// plan checks ask against the earlier ops and returns it in both forms.
 func (w *Writer) plan(
-	ctx context.Context, s *Session, ask request,
+	ctx context.Context, earlier []entitymanager.ChangeOp, ask request,
 ) (entitymanager.PlannedOp, proposals.Op, error) {
-	planned, err := w.deps.Planner.Plan(ctx, s.earlier(), ask.op)
+	planned, err := w.deps.Planner.Plan(ctx, earlier, ask.op)
 	if err != nil {
 		return entitymanager.PlannedOp{}, proposals.Op{}, err
 	}
@@ -223,7 +227,7 @@ func storeErr(err error, full string) error {
 }
 
 // confirm checks the last op of s again now that it is stored, see
-// recheck. When something changed it takes the op out again, and the
+// planAgain. When something changed it takes the op out again, and the
 // error is one to try again on. An op that cannot be taken out, because a later
 // one came in, stays: the apply refuses it and all that builds on it.
 func (w *Writer) confirm(ctx context.Context, s *Session) error {
@@ -231,8 +235,8 @@ func (w *Writer) confirm(ctx context.Context, s *Session) error {
 		return nil
 	}
 	last := len(s.ops) - 1
-	cause := w.recheck(ctx, s.ops[:last], s.ops[last], s.cs.Ops[len(s.cs.Ops)-1])
-	if cause == nil {
+	_, _, same, cause := w.planAgain(ctx, s.ops[:last], s.ops[last], s.cs.Ops[len(s.cs.Ops)-1])
+	if cause == nil && same {
 		return nil
 	}
 	seq := s.ops[last].Seq
@@ -249,40 +253,54 @@ func (w *Writer) confirm(ctx context.Context, s *Session) error {
 	return errMoved
 }
 
-// recheck checks that a stored op still is what the planner returns, which
-// closes the time between the plan and the append. After the append a purge
-// finds the op, and a live create cannot take a generated id any more.
+// planAgain plans op once more, as the caller gave it. have is its stored form.
+// It returns both forms as they were, with same true, when the op still copies
+// the same stored content, and the new ones otherwise. After the append this
+// closes the time since the plan: from then on a purge finds the op, and a live
+// create cannot take a generated id any more.
 //
-// It returns [proposals.ErrIDTaken] for a generated id that was taken,
-// [errMoved] when the row holds something else than the op copied from it, and
-// the error of the planner when the op is not possible any more.
-func (w *Writer) recheck(ctx context.Context, earlier []plannedOp, op plannedOp, stored proposals.Op) error {
+// The error is that of the planner when the op is not possible any more, and
+// [proposals.ErrIDTaken] for a generated id that was taken.
+func (w *Writer) planAgain(
+	ctx context.Context, earlier []plannedOp, op plannedOp, have proposals.Op,
+) (next plannedOp, stored proposals.Op, same bool, err error) {
+	again, fresh, err := w.plan(ctx, changeOps(earlier), op.ask)
+	if err != nil {
+		return op, have, false, err
+	}
 	if op.Kind == entitymanager.ChangeCreate {
-		return w.recheckID(ctx, op.ChangeOp)
+		return op, have, true, recheckID(ctx, w.deps.IDs, op.ChangeOp)
 	}
 	ownRow := func(e plannedOp) bool { return e.Kind == entitymanager.ChangeCreate && e.Ref == op.Ref }
-	if op.Kind == entitymanager.ChangePatch && slices.ContainsFunc(earlier, ownRow) {
-		return nil
+	if slices.ContainsFunc(earlier, ownRow) || sameBase(fresh, have) {
+		return op, have, true, nil
 	}
-	again, err := w.deps.Planner.Plan(ctx, changeOps(earlier), op.asked)
-	if err != nil {
-		return err
-	}
-	fresh, err := encodeOp(again)
-	if err != nil {
-		return err
-	}
-	if !sameBase(fresh, stored) {
-		return errMoved
-	}
-	return nil
+	again.Op.Seq = op.Seq
+	next = newPlannedOp(again.Op, op.ask)
+	return next, fresh, false, nil
 }
 
-func (w *Writer) recheckID(ctx context.Context, op entitymanager.ChangeOp) error {
+// planAllAgain is planAgain for the ops of a run, each against the new form of
+// those before it.
+func (w *Writer) planAllAgain(
+	ctx context.Context, ops []plannedOp, have []proposals.Op,
+) (next []plannedOp, stored []proposals.Op, same bool, err error) {
+	same = true
+	for i, op := range ops {
+		again, raw, kept, err := w.planAgain(ctx, next, op, have[i])
+		if err != nil {
+			return nil, nil, false, err
+		}
+		next, stored, same = append(next, again), append(stored, raw), same && kept
+	}
+	return next, stored, same, nil
+}
+
+func recheckID(ctx context.Context, ids IDs, op entitymanager.ChangeOp) error {
 	if !op.Generated {
 		return nil
 	}
-	taken, err := w.deps.IDs.IDTakenFolded(ctx, op.Ref.ID, "")
+	taken, err := ids.IDTakenFolded(ctx, op.Ref.ID, "")
 	if err != nil {
 		return failed(ctx, "the server could not check the new id; nothing was proposed, so try again", err)
 	}
@@ -295,7 +313,7 @@ func (w *Writer) recheckID(ctx context.Context, op entitymanager.ChangeOp) error
 // sameBase reports whether a and b, two plans of one op, copied the same
 // stored content.
 func sameBase(a, b proposals.Op) bool {
-	if a.BaseVersion != b.BaseVersion || (a.Body == nil) != (b.Body == nil) || len(a.Values) != len(b.Values) {
+	if a.Type != b.Type || a.BaseVersion != b.BaseVersion || (a.Body == nil) != (b.Body == nil) {
 		return false
 	}
 	if a.Body != nil && a.Body.Base != b.Body.Base {
@@ -318,7 +336,7 @@ func (w *Writer) undo(ctx context.Context, s *Session, seq int) error {
 		if !errors.Is(err, proposals.ErrChanged) {
 			return err
 		}
-		if cs, err = w.own(ctx, s.proposer, s.id); err != nil {
+		if cs, err = w.own(ctx, s.proposer, s.source, s.id); err != nil {
 			return err
 		}
 		if adoptErr := s.adopt(cs); adoptErr != nil {
@@ -341,11 +359,11 @@ func (w *Writer) reload(ctx context.Context, s *Session) error {
 	if s.buffered {
 		return proposals.ErrConflict
 	}
-	cs, err := w.own(ctx, s.proposer, s.id)
+	cs, err := w.own(ctx, s.proposer, s.source, s.id)
 	if err != nil {
 		return err
 	}
-	if cs.Status != proposals.StatusOpen || cs.Source != s.source {
+	if cs.Status != proposals.StatusOpen {
 		return storeErr(proposals.ErrConflict, "")
 	}
 	if len(cs.Ops) >= proposals.MaxOps {

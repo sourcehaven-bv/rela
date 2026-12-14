@@ -607,7 +607,6 @@ func (s *Scheduler) dueReason(
 func (s *Scheduler) queueRun(
 	ctx context.Context, task TaskConfig, ts schedulerstate.TaskState, reason string, now time.Time,
 ) {
-	task.attemptKey = attemptKeyOf(task, ts.LastRun)
 	run := schedulerstate.Run{
 		ID:         uuid.NewString(),
 		Task:       task.Name,

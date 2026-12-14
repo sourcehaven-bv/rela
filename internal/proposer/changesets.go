@@ -19,50 +19,42 @@ type Summary struct {
 	Changes int
 }
 
-// Change is one op of a changeset as its proposer may see it later. It holds
-// no values, because those can be stored ones or a reviewer's edit.
-type Change struct {
-	Op         int
-	Kind       string
-	Type       string
-	Target     string
-	Properties []string
-	Body       bool
-	State      proposals.OpState
-}
-
 // The calls about a whole changeset, as the audit log names them.
 const (
+	attemptOpen     = "open"
 	attemptRun      = "run"
 	attemptSubmit   = "submit"
 	attemptWithdraw = "withdraw"
 )
 
-// OpenChangeset returns a stored session of the principal on ctx. source is
-// the label of where the changes come from. With an empty id the session has a
-// new changeset, which is stored with its first op. The transport chooses
-// source; a client must not, because a schedule has room of its own. Otherwise id must be an
-// open changeset of the same principal and source.
+// OpenChangeset returns a stored session of the principal on ctx. With an empty
+// id the session has a new changeset, which is stored with its first op.
+// Otherwise id must be an open changeset of the same principal and source, and
+// the call takes a token of the rate limit.
+//
+// source is the label of where the changes come from. The transport chooses
+// it; a client must not, because a schedule has room of its own.
 func (w *Writer) OpenChangeset(ctx context.Context, source, id string) (*Session, error) {
+	if id != "" {
+		return w.reopen(ctx, source, id)
+	}
 	p, err := proposerOn(ctx, source)
 	if err != nil {
 		return nil, err
 	}
-	if id == "" {
-		if id, err = randomChangesetID(); err != nil {
-			return nil, err
-		}
-		return newSession(newChangeset(id, p, source)), nil
+	if id, err = randomChangesetID(); err != nil {
+		return nil, err
 	}
-	cs, err := w.own(ctx, p, id)
+	return newSession(newChangeset(id, p, source)), nil
+}
+
+func (w *Writer) reopen(ctx context.Context, source, id string) (*Session, error) {
+	_, cs, err := w.take(ctx, source, id, attemptOpen)
 	if err != nil {
-		return nil, asRefusal(ctx, err)
-	}
-	if cs.Source != source {
-		return nil, explain(ctx, proposals.ErrNotFound, "")
+		return nil, err
 	}
 	if cs.Status != proposals.StatusOpen {
-		return nil, explain(ctx, proposals.ErrConflict, "")
+		return nil, w.refused(ctx, id, attemptOpen, explain(ctx, proposals.ErrConflict, ""))
 	}
 	s := newSession(cs)
 	s.stored = true
@@ -93,7 +85,7 @@ func (w *Writer) openRun(ctx context.Context, source, id string) (*Session, erro
 	if err != nil {
 		return nil, err
 	}
-	cs, err := w.own(ctx, p, id)
+	cs, err := w.own(ctx, p, source, id)
 	switch {
 	case errors.Is(err, proposals.ErrNotFound):
 	case err != nil:
@@ -101,7 +93,7 @@ func (w *Writer) openRun(ctx context.Context, source, id string) (*Session, erro
 	case cs.Status != proposals.StatusOpen:
 		return nil, &AlreadyProposedError{Changeset: id}
 	default:
-		if err = w.deps.Store.Discard(ctx, id, p, cs.Source, w.deps.Clock.Now()); err != nil {
+		if err = w.deps.Store.Discard(ctx, id, p, source, w.deps.Clock.Now()); err != nil {
 			return nil, explain(ctx, err, "")
 		}
 	}
@@ -153,31 +145,48 @@ func (w *Writer) Finish(ctx context.Context, s *Session, succeeded bool) (Summar
 	return summarize(cs), nil
 }
 
-// finish stores and submits ops, or leaves nothing stored. What it finds
-// submitted after a failure counts as done: another attempt of the run did it, or
-// a connection broke after the last step.
+// finish stores and submits ops, or leaves nothing stored. It plans them again
+// first, because a run can take long: another write may have changed a row, and
+// a reviewer compares with what is there now. When a row changes while the ops
+// are stored, it does so again, at most [maxAttempts] times.
 func (w *Writer) finish(
 	ctx context.Context, s *Session, stored []proposals.Op, ops []plannedOp,
 ) (proposals.Changeset, error) {
 	workCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), finishTimeout)
 	defer cancel()
+	var err error
+	for range maxAttempts {
+		var created bool
+		if ops, stored, _, err = w.planAllAgain(workCtx, ops, stored); err == nil {
+			var cs proposals.Changeset
+			if cs, created, err = w.storeRun(workCtx, s, stored, ops); err == nil {
+				return cs, nil
+			}
+		}
+		if have, ok := w.cleanUp(ctx, s, created); ok {
+			return have, nil
+		}
+		if !errors.Is(err, errMoved) {
+			break
+		}
+	}
+	return proposals.Changeset{}, asRefusal(workCtx, err)
+}
+
+// storeRun stores and submits ops, whose stored form is stored. created reports
+// that there is a changeset to clean up after an error. The error is
+// [errMoved] when a row changed since the ops were planned.
+func (w *Writer) storeRun(
+	ctx context.Context, s *Session, stored []proposals.Op, ops []plannedOp,
+) (cs proposals.Changeset, created bool, err error) {
 	now := w.deps.Clock.Now()
 	fresh := newChangeset(s.id, s.proposer, s.source)
 	fresh.Expires = now.Add(runLifetime)
-	fresh, err := w.deps.Store.Create(workCtx, fresh, now)
-	created := err == nil
-	if created {
-		var cs proposals.Changeset
-		if cs, err = w.submitOps(workCtx, fresh, stored, ops, now); err == nil {
-			return cs, nil
-		}
-	} else {
-		err = storeErr(err, reasonWaiting)
+	if fresh, err = w.deps.Store.Create(ctx, fresh, now); err != nil {
+		return proposals.Changeset{}, false, storeErr(err, reasonWaiting)
 	}
-	if have, ok := w.cleanUp(ctx, s, created); ok {
-		return have, nil
-	}
-	return proposals.Changeset{}, asRefusal(workCtx, err)
+	cs, err = w.submitOps(ctx, fresh, stored, ops, now)
+	return cs, true, err
 }
 
 // cleanUp removes the changeset of a run that failed, when this attempt created
@@ -205,8 +214,9 @@ func (w *Writer) cleanUp(ctx context.Context, s *Session, created bool) (proposa
 }
 
 // submitOps adds stored, the stored form of ops, to the empty cs and submits
-// it. In between it checks every op again, see recheck, because a run can
-// take long.
+// it. In between it checks every op once more, see planAgain. It also looks
+// whether someone else changed the changeset: a purge takes out an op that
+// names the row, also when the op copied nothing from it.
 func (w *Writer) submitOps(
 	ctx context.Context, cs proposals.Changeset, stored []proposals.Op, ops []plannedOp, now time.Time,
 ) (proposals.Changeset, error) {
@@ -214,15 +224,22 @@ func (w *Writer) submitOps(
 	for i := range bare {
 		bare[i].Seq, bare[i].State = 0, ""
 	}
-	if _, err := w.deps.Store.Append(
-		ctx, cs.ID, cs.Proposer, cs.Source, cs.Revision, bare, now,
-	); err != nil {
+	full, err := w.deps.Store.Append(ctx, cs.ID, cs.Proposer, cs.Source, cs.Revision, bare, now)
+	if err != nil {
 		return proposals.Changeset{}, storeErr(err, reasonFull)
 	}
-	for i, op := range ops {
-		if err := w.recheck(ctx, ops[:i], op, stored[i]); err != nil {
-			return proposals.Changeset{}, err
-		}
+	_, _, same, err := w.planAllAgain(ctx, ops, stored)
+	if err != nil {
+		return proposals.Changeset{}, err
+	}
+	have, err := w.own(ctx, cs.Proposer, cs.Source, cs.ID)
+	switch {
+	case errors.Is(err, proposals.ErrNotFound):
+		return proposals.Changeset{}, errMoved
+	case err != nil:
+		return proposals.Changeset{}, err
+	case !same || have.Revision != full.Revision:
+		return proposals.Changeset{}, errMoved
 	}
 	out, err := w.deps.Store.Transition(ctx, cs.ID, cs.Proposer, []proposals.Status{proposals.StatusOpen},
 		proposals.StatusSubmitted, now.Add(SubmittedLifetime), now)
@@ -232,7 +249,7 @@ func (w *Writer) submitOps(
 // submitted returns the changeset of s when it is submitted after all: another
 // attempt of the run did, or a connection broke after the last step was done.
 func (w *Writer) submitted(ctx context.Context, s *Session) (proposals.Changeset, bool) {
-	cs, err := w.own(ctx, s.proposer, s.id)
+	cs, err := w.own(ctx, s.proposer, s.source, s.id)
 	return cs, err == nil && cs.Status == proposals.StatusSubmitted
 }
 
@@ -244,13 +261,14 @@ func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error)
 		return Summary{}, err
 	}
 	if cs.Status == proposals.StatusOpen && len(cs.Ops) == 0 {
-		return Summary{}, &RefusedError{Reason: "this proposal has no changes to submit"}
+		return Summary{}, w.refused(ctx, id, attemptSubmit,
+			&RefusedError{Reason: "this proposal has no changes to submit", class: "empty"})
 	}
 	now := w.deps.Clock.Now()
 	out, err := w.deps.Store.Transition(ctx, id, p, []proposals.Status{proposals.StatusOpen},
 		proposals.StatusSubmitted, now.Add(SubmittedLifetime), now)
 	if err != nil {
-		return Summary{}, explain(ctx, err, "")
+		return Summary{}, w.refused(ctx, id, attemptSubmit, explain(ctx, err, ""))
 	}
 	return summarize(out), nil
 }
@@ -263,32 +281,37 @@ func (w *Writer) Withdraw(ctx context.Context, source, id string) error {
 	if err != nil {
 		return err
 	}
+	return w.refused(ctx, id, attemptWithdraw, w.withdraw(ctx, p, cs))
+}
+
+func (w *Writer) withdraw(ctx context.Context, p proposals.Proposer, cs proposals.Changeset) error {
 	now := w.deps.Clock.Now()
 	if cs.Status == proposals.StatusOpen {
-		err = w.deps.Store.Discard(ctx, id, p, cs.Source, now)
+		err := w.deps.Store.Discard(ctx, cs.ID, p, cs.Source, now)
 		if !errors.Is(err, proposals.ErrConflict) {
 			return explain(ctx, err, "")
 		}
 	}
-	_, err = w.deps.Store.Transition(ctx, id, p, []proposals.Status{proposals.StatusSubmitted},
+	_, err := w.deps.Store.Transition(ctx, cs.ID, p, []proposals.Status{proposals.StatusSubmitted},
 		proposals.StatusWithdrawn, now.Add(proposals.MaxUnreviewedLifetime), now)
 	if errors.Is(err, proposals.ErrConflict) {
 		return &RefusedError{
 			Reason: "this proposal can no longer be withdrawn: a person is handling it or has decided on it", Err: err,
+			class: classClosed,
 		}
 	}
 	return explain(ctx, err, "")
 }
 
-// List returns one page of the caller's changesets, newest first, and the
-// cursor of the next page, empty after the last.
+// List returns one page of the caller's changesets from source, newest first,
+// and the cursor of the next page, empty after the last.
 func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, string, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
 		return nil, "", err
 	}
 	const page = 50
-	found, next, err := w.deps.Store.List(ctx, proposals.Filter{Proposer: p.Identity},
+	found, next, err := w.deps.Store.List(ctx, proposals.Filter{Proposer: p.Identity, Source: source},
 		proposals.Page{After: after, Limit: page}, w.deps.Clock.Now())
 	if errors.Is(err, proposals.ErrInvalid) {
 		return nil, "", &RefusedError{Reason: "this page does not exist; start again at the first page", Err: err}
@@ -306,31 +329,14 @@ func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, str
 	return out, next, nil
 }
 
-// Describe returns one changeset of the caller and its changes.
-func (w *Writer) Describe(ctx context.Context, source, id string) (Summary, []Change, error) {
-	p, err := proposerOn(ctx, source)
-	if err != nil {
-		return Summary{}, nil, err
-	}
-	cs, err := w.own(ctx, p, id)
-	if err != nil {
-		return Summary{}, nil, asRefusal(ctx, err)
-	}
-	out := make([]Change, len(cs.Ops))
-	for i, op := range cs.Ops {
-		out[i] = changeOf(op)
-	}
-	return summarize(cs), out, nil
-}
-
-// take is the common start of a call that moves a changeset on: it takes one
-// token of the rate limit and loads the changeset.
+// take is the common start of a call about an existing changeset: it takes one
+// token of the rate limit and loads the changeset. It records a refusal.
 func (w *Writer) take(
 	ctx context.Context, source, id, attempted string,
 ) (proposals.Proposer, proposals.Changeset, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
-		return proposals.Proposer{}, proposals.Changeset{}, err
+		return proposals.Proposer{}, proposals.Changeset{}, w.refused(ctx, id, attempted, err)
 	}
 	if ok, report := w.deps.Limiter.allow(p, source, w.deps.Clock.Now()); !ok {
 		limited := rateRefusal()
@@ -339,13 +345,26 @@ func (w *Writer) take(
 		}
 		return p, proposals.Changeset{}, limited
 	}
-	cs, err := w.own(ctx, p, id)
-	return p, cs, asRefusal(ctx, err)
+	cs, err := w.own(ctx, p, source, id)
+	return p, cs, w.refused(ctx, id, attempted, asRefusal(ctx, err))
 }
 
-// own loads a changeset of p. The store's Get does not match the proposer, so
-// this is where a foreign changeset becomes one that does not exist.
-func (w *Writer) own(ctx context.Context, p proposals.Proposer, id string) (proposals.Changeset, error) {
+// refused records the refusal err of a call about changeset id, not more often
+// than the limit for records allows, and returns err.
+//
+// Nil: accepted for err, and records nothing.
+func (w *Writer) refused(ctx context.Context, id, attempted string, err error) error {
+	if err != nil && w.deps.Limiter.allowRecord(userKeyOn(ctx), w.deps.Clock.Now()) {
+		w.recordChangeset(ctx, id, attempted, err)
+	}
+	return err
+}
+
+// own loads a changeset that p proposed through source. The store's Get matches
+// neither, so this is where a foreign changeset becomes one that does not exist.
+func (w *Writer) own(
+	ctx context.Context, p proposals.Proposer, source, id string,
+) (proposals.Changeset, error) {
 	if proposals.CheckID(id) != nil {
 		return proposals.Changeset{}, storeErr(proposals.ErrNotFound, "")
 	}
@@ -353,7 +372,7 @@ func (w *Writer) own(ctx context.Context, p proposals.Proposer, id string) (prop
 	if err != nil {
 		return proposals.Changeset{}, storeErr(err, "")
 	}
-	if cs.Proposer.Identity != p.Identity {
+	if cs.Proposer.Identity != p.Identity || cs.Source != source {
 		return proposals.Changeset{}, storeErr(proposals.ErrNotFound, "")
 	}
 	return cs, nil
@@ -361,19 +380,4 @@ func (w *Writer) own(ctx context.Context, p proposals.Proposer, id string) (prop
 
 func summarize(cs proposals.Changeset) Summary {
 	return Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires, Changes: len(cs.Ops)}
-}
-
-func changeOf(op proposals.Op) Change {
-	out := Change{
-		Op: op.Seq, Kind: string(op.Kind), Type: op.Type, Target: op.Target.String(), Body: op.Body != nil,
-		State: op.State,
-	}
-	values := op.Values
-	if r := op.Relation; r != nil {
-		out.Type, out.Target, values = r.Type, relationTarget(r.From, r.Type, r.To), r.Values
-	}
-	for _, v := range values {
-		out.Properties = append(out.Properties, v.Property)
-	}
-	return out
 }

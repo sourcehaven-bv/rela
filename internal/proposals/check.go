@@ -159,10 +159,10 @@ func CheckOps(ops []Op) error {
 
 // CheckOp validates the shape of one proposed op.
 func CheckOp(op Op) error {
-	if op.Seq != 0 || op.State != "" || op.ClaimHash != "" || op.DecidedBy != "" || op.EditedBy != "" ||
+	if op.Seq != 0 || op.State != "" || op.Renamed || op.ClaimHash != "" || op.DecidedBy != "" || op.EditedBy != "" ||
 		!op.ClaimUntil.IsZero() || !op.Decided.IsZero() || !op.Edited.IsZero() {
 
-		return invalid("seq, state, claim, decision and edit fields are set by the store")
+		return invalid("seq, state, rename, claim, decision and edit fields are set by the store")
 	}
 	if err := checkOpShape(op); err != nil {
 		return err

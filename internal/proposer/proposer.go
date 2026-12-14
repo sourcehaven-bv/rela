@@ -21,15 +21,23 @@
 //
 // # Content that is erased meanwhile
 //
-// A proposal copies what it changes. A purge of an entity removes the copies
-// that are stored, but not those still in memory. So once an op is stored, it
-// is planned a second time. When its row is gone, or no longer holds what the
-// op copied, the op is taken out again. A purge that comes later finds it.
+// A proposal copies the stored values it changes, as the base that a reviewer
+// compares with. A purge of an entity removes the copies that are stored, but
+// not those still in memory. So [Writer.Finish] plans the ops of a run again
+// right before it stores them, and every op is planned once more after it is
+// stored. When a row is gone the op is refused. When the row holds something
+// else the op is taken out, and stored again with the new base. A purge that
+// comes later finds it.
+//
+// This is about the bases. A proposed value is what the caller gave, and a
+// script can have copied text into it that it read before the erasure.
 package proposer
 
 import (
 	"context"
 	"errors"
+	"maps"
+	"slices"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
@@ -47,12 +55,13 @@ const (
 	// runLifetime covers the moment between storing and submitting the ops of
 	// a buffered session. What a crash leaves there expires soon.
 	runLifetime = time.Hour
-	// maxAttempts is how often one op is planned when others write too.
+	// maxAttempts is how often one op, or one run, is stored when others write
+	// too.
 	maxAttempts = 3
 	// undoTimeout and finishTimeout bound the store work that goes on after
 	// the caller's ctx is done.
 	undoTimeout   = 10 * time.Second
-	finishTimeout = time.Minute
+	finishTimeout = 2 * time.Minute
 )
 
 // Planner checks one op as a write by the principal on ctx.
@@ -186,7 +195,7 @@ func (w *Writer) PatchEntity(ctx context.Context, id string, p entity.Patch) (*e
 	ref, parseErr := entity.ParseRef(id)
 	ask := request{op: entitymanager.ChangeOp{
 		Kind: entitymanager.ChangePatch, Ref: ref, Values: without(p.Properties, p.MetaUnset),
-		Unset: p.MetaUnset, Content: p.Content, Rows: p.Rows,
+		Unset: p.MetaUnset, Content: p.Content, Rows: keyedInserts(p.Rows),
 	}}
 	switch {
 	case parseErr != nil:
@@ -295,6 +304,23 @@ func supplied(op entitymanager.ChangeOp, rows map[string][]entity.RowOp) *entity
 		e.Content = *op.Content
 	}
 	return e
+}
+
+// keyedInserts returns rows with a key for each new row, so that a row keeps
+// its key when the op is planned again. A later op can name it.
+func keyedInserts(rows map[string][]entity.RowOp) map[string][]entity.RowOp {
+	out := make(map[string][]entity.RowOp, len(rows))
+	for name, ops := range rows {
+		ops = slices.Clone(ops)
+		for i := range ops {
+			ops[i].Values = maps.Clone(ops[i].Values)
+			if ops[i].Op == entity.RowInsert && ops[i].Key == "" {
+				ops[i].Key = entitymanager.NewRowKey()
+			}
+		}
+		out[name] = ops
+	}
+	return out
 }
 
 func cloneValues(in map[string]any) map[string]any {

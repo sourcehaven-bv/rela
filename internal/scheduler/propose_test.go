@@ -37,7 +37,7 @@ func (f *fakeProposer) Finish(_ context.Context, _ *proposer.Session, ok bool) (
 
 func TestRunProposing(t *testing.T) {
 	t.Parallel()
-	task := TaskConfig{Name: "nightly", Script: "n.lua", attemptKey: "k"}
+	task := TaskConfig{Name: "nightly", Script: "n.lua", attempt: "r0"}
 	tests := []struct {
 		name               string
 		openErr, finishErr error
@@ -85,15 +85,15 @@ func TestRunProposing(t *testing.T) {
 			}
 			assert.Equal(t, tc.wantRuns, runs)
 			assert.Equal(t, tc.wantFinished, w.finished)
-			assert.Equal(t, []string{"schedule:nightly " + proposer.RunChangesetID("k")}, w.opened)
+			assert.Equal(t, []string{"schedule:nightly " + proposer.RunChangesetID(attemptKey(task))}, w.opened)
 		})
 	}
-	t.Run("no key", func(t *testing.T) {
+	t.Run("no attempt", func(t *testing.T) {
 		t.Parallel()
 		s, _, _ := newTestScheduler(t, newMockWorkspace(t), t0, task)
 		w := &fakeProposer{}
 		err := s.runProposing(context.Background(), w, TaskConfig{Name: "nightly"}, lua.WriteDeps{}, nil)
-		require.ErrorContains(t, err, "without a key")
+		require.ErrorContains(t, err, "without the attempt")
 		assert.Empty(t, w.opened)
 	})
 }
@@ -108,7 +108,7 @@ func TestAttemptKey(t *testing.T) {
 	var keys []string
 	var fail error
 	s.engineRunner = func(_ context.Context, task TaskConfig) error {
-		keys = append(keys, task.attemptKey)
+		keys = append(keys, attemptKey(task))
 		return fail
 	}
 	step := func(wait time.Duration) {
@@ -136,8 +136,26 @@ func TestAttemptKey(t *testing.T) {
 	assert.NotEqual(t, keys[2], keys[3])
 	assert.NotEqual(t, keys[3], keys[4])
 
+	task.attempt = "r0"
 	other := task
 	other.RunAs = "system:other"
-	assert.NotEqual(t, attemptKeyOf(task, t0), attemptKeyOf(other, t0))
-	assert.Equal(t, "run-1", attemptKeyFrom(map[string]any{}, "run-1"), "a job of an older release")
+	assert.NotEqual(t, attemptKey(task), attemptKey(other))
+}
+
+// TestAttemptKey_StateGone pins that a run of a task whose state is gone does
+// not share the key of an earlier run.
+func TestAttemptKey_StateGone(t *testing.T) {
+	t.Parallel()
+	keys := map[string]bool{}
+	for range 2 {
+		task := TaskConfig{Name: "t", Script: "t.lua", Every: intervalSchedule(time.Hour), Writes: "propose"}
+		s, q, _ := newTestScheduler(t, newMockWorkspace(t), t0, task)
+		s.engineRunner = func(_ context.Context, task TaskConfig) error {
+			keys[attemptKey(task)] = true
+			return nil
+		}
+		s.tick(context.Background())
+		require.NoError(t, q.deliver(t, q.take()[0]))
+	}
+	assert.Len(t, keys, 2)
 }

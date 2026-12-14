@@ -260,10 +260,13 @@ type Op struct {
 	BaseVersion string `json:"base_version,omitempty"`
 	// Generated reports that rela chose the id of a create. Only a generated
 	// id is reserved, see [ReservedIDs].
-	Generated bool      `json:"generated,omitempty"`
-	Relation  *Relation `json:"relation,omitempty"`
-	Warnings  []string  `json:"warnings,omitempty"`
-	State     OpState   `json:"state"`
+	Generated bool `json:"generated,omitempty"`
+	// Renamed reports that the target of a create followed the rename of a
+	// stored entity, so its id is not the one the proposer gave.
+	Renamed  bool      `json:"renamed,omitempty"`
+	Relation *Relation `json:"relation,omitempty"`
+	Warnings []string  `json:"warnings,omitempty"`
+	State    OpState   `json:"state"`
 	// ClaimHash and ClaimUntil are set while State is applying. The hash is
 	// [HashToken] of the claimant's token; the token itself is never stored.
 	ClaimHash  string    `json:"claim_hash,omitempty"`
@@ -322,8 +325,9 @@ type Summary struct {
 
 // Filter narrows [Store.List]. Zero fields do not narrow.
 type Filter struct {
-	// Proposer matches [Proposer.Identity].
+	// Proposer matches [Proposer.Identity], and Source [Changeset.Source].
 	Proposer string
+	Source   string
 	Statuses []Status
 	// Entity matches changesets with an undecided op (pending or applying)
 	// whose target or relation endpoint is this entity id.

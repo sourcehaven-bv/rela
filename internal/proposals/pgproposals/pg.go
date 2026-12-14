@@ -487,13 +487,15 @@ func (s *Store) List(
 		SELECT summary FROM changesets c
 		WHERE expires_at > $1
 		  AND ($2 = '' OR proposer_identity = $2)
+		  AND ($9 = '' OR source = $9)
 		  AND (cardinality($3::text[]) = 0 OR status = ANY($3))
 		  AND ($4 = '' OR EXISTS (
 		        SELECT 1 FROM changeset_refs r WHERE r.changeset_id = c.id AND r.entity_id = $4 AND r.undecided))
 		  AND (NOT $5 OR (created_at, id) < ($6, $7))
 		ORDER BY created_at DESC, id DESC
 		LIMIT $8`,
-		proposals.Instant(now), f.Proposer, statuses, f.Entity, hasAfter, after.Created, after.ID, limit+1)
+		proposals.Instant(now), f.Proposer, statuses, f.Entity, hasAfter, after.Created, after.ID, limit+1,
+		f.Source)
 	if err != nil {
 		return nil, "", fmt.Errorf("pgproposals: list: %w", err)
 	}

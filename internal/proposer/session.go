@@ -41,13 +41,21 @@ type plannedOp struct {
 	// derived names the values that were computed from stored rows, which the
 	// proposer may not be able to read.
 	derived []string
-	// asked is the op as the caller gave it, for the row that was planned. Only
-	// the session that planned the op has it.
-	asked entitymanager.ChangeOp
+	// ask is the write as the caller gave it, for the row that was planned.
+	// Only the session that planned the op has it.
+	ask request
 }
 
 func newSession(cs proposals.Changeset) *Session {
 	return &Session{id: cs.ID, source: cs.Source, proposer: cs.Proposer, cs: cs}
+}
+
+// Stored reports whether the store holds the changeset. That can be so without
+// a receipt, when a change failed and could not be taken back.
+func (s *Session) Stored() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.stored
 }
 
 // Changeset returns the id of the changeset. It is fixed from the start, also

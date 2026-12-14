@@ -44,7 +44,8 @@ func changesetOption(s *Server) []toolOption {
 func toolShowChangeset() *mcpgo.Tool {
 	return newTool("show_changeset",
 		withDescription("List your own proposals, newest first, or the changes in one of them with their state. "+
-			"It shows which properties a change sets, not the values."),
+			"It shows which properties a change sets, not the values. An entity that you cannot read, or that no longer "+
+			"exists, shows as (not available), and the change then has no state."),
 		withString(changesetArg, description("Proposal id. Leave it out to list your proposals")),
 		withString("after", description("Only for the list: the `next` of the previous page")),
 	)
@@ -67,6 +68,8 @@ func toolWithdrawChangeset() *mcpgo.Tool {
 // changesetCall is a call of a changeset tool.
 type changesetCall struct {
 	w      ProposalWriter
+	rows   proposer.RowReader
+	kept   *keptSession
 	source string
 	id     string
 	args   toolRequest
@@ -78,11 +81,13 @@ func changesetTool(
 	s *Server, handle func(ctx context.Context, c changesetCall) (*mcpgo.CallToolResult, error),
 ) mcpgo.ToolHandler {
 	return func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
-		w := snapshotFor(ctx, s).deps.Proposals
-		if w == nil {
+		deps := snapshotFor(ctx, s).deps
+		if deps.Proposals == nil {
 			return errorResult("this server no longer takes proposals"), nil
 		}
-		c := changesetCall{w: w, source: changesetSource(s), args: newToolRequest(req)}
+		c := changesetCall{
+			w: deps.Proposals, rows: deps.Store, kept: s.kept, source: changesetSource(s), args: newToolRequest(req),
+		}
 		var err error
 		if c.id, err = changesetOf(c.args); err != nil {
 			return errorResult(err.Error()), nil
@@ -103,6 +108,7 @@ func submitChangeset(ctx context.Context, c changesetCall) (*mcpgo.CallToolResul
 	if err != nil {
 		return nil, err
 	}
+	c.kept.drop(c.id)
 	return textResult(fmt.Sprintf("Submitted proposal %s with %d change(s). A person reviews it; "+
 		"show_changeset shows the state. A next change goes into a new proposal.", sum.ID, sum.Changes)), nil
 }
@@ -114,6 +120,7 @@ func withdrawChangeset(ctx context.Context, c changesetCall) (*mcpgo.CallToolRes
 	if err := c.w.Withdraw(ctx, c.source, c.id); err != nil {
 		return nil, err
 	}
+	c.kept.drop(c.id)
 	return textResult("Withdrew proposal " + c.id), nil
 }
 
@@ -136,7 +143,7 @@ type changeView struct {
 	Target     string   `json:"target"`
 	Properties []string `json:"properties,omitempty"`
 	Body       bool     `json:"body,omitempty"`
-	State      string   `json:"state"`
+	State      string   `json:"state,omitempty"`
 }
 
 type changesetPage struct {
@@ -156,7 +163,7 @@ func showChangeset(ctx context.Context, c changesetCall) (*mcpgo.CallToolResult,
 		}
 		return jsonResult(page), nil
 	}
-	sum, changes, err := c.w.Describe(ctx, c.source, c.id)
+	sum, changes, err := c.w.Describe(ctx, c.rows, c.source, c.id)
 	if err != nil {
 		return nil, err
 	}

@@ -2,8 +2,10 @@ package proposer_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 	"testing/synctest"
@@ -12,10 +14,13 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
 // purge removes T-1 as an erasure does: the entity, and then every proposal
@@ -85,13 +90,16 @@ func TestFinish_RowPurgedMeanwhile(t *testing.T) {
 						change = func() { f.purgeAndRecreate(t) }
 					}
 					if late {
-						f.props.set(func(h *hooked) { h.afterAppend = change })
+						run := once(change)
+						f.props.set(func(h *hooked) { h.afterAppend = func() { _ = run() } })
 					} else {
 						change()
 					}
 					got, err := f.w.Finish(ctx, s, true)
-					if recreate && name == "relate" {
-						require.True(t, late || err == nil, "it copied nothing of the old row")
+					if recreate {
+						require.NoError(t, err, "it takes the new row as its base")
+						f.requireNewBase(t, got.ID, late)
+						assert.Empty(t, f.denied())
 						return
 					}
 					require.Error(t, err)
@@ -104,6 +112,145 @@ func TestFinish_RowPurgedMeanwhile(t *testing.T) {
 			}
 		}
 	}
+}
+
+// requireNewBase checks that the one op of changeset id copied from the second
+// T-1, and that nothing of the first one was stored after its erasure.
+func (f *fixture) requireNewBase(t *testing.T, id string, late bool) {
+	t.Helper()
+	cs := f.stored(t, id)
+	assert.Equal(t, proposals.StatusSubmitted, cs.Status)
+	require.Len(t, cs.Ops, 1)
+	after := f.props.appended
+	if late {
+		require.Len(t, after, 2)
+		if cs.Ops[0].Kind == proposals.OpDelete {
+			assert.NotEqual(t, after[0][0].BaseVersion, cs.Ops[0].BaseVersion)
+		}
+		after = after[1:]
+	}
+	raw, err := json.Marshal([]any{after, cs})
+	require.NoError(t, err)
+	assert.NotContains(t, string(raw), "stored ", "content of the erased row")
+	for _, v := range cs.Ops[0].Values {
+		assert.JSONEq(t, `"second title"`, string(v.Base))
+	}
+	if body := cs.Ops[0].Body; body != nil {
+		assert.Equal(t, "second body", body.Base)
+	}
+}
+
+// TestFinish_RowEditedMeanwhile: an ordinary edit does not end the run. The ops
+// are planned again as the script gave them, so the proposal starts from the
+// edited row and does not undo the edit.
+func TestFinish_RowEditedMeanwhile(t *testing.T) {
+	t.Parallel()
+	type steps = []map[string]any
+	edit := func(t *testing.T, f *fixture) {
+		t.Helper()
+		_, err := f.mgr.PatchEntity(f.live(t), "T-1", entity.Patch{
+			Properties: map[string]any{"title": "edited title"},
+			Rows: map[string][]entity.RowOp{"steps": {
+				{Op: entity.RowUpdate, Key: "a", Values: map[string]any{"text": "edited step"}},
+				{Op: entity.RowInsert, Key: "b", Values: map[string]any{"text": "live step"}},
+			}},
+		})
+		require.NoError(t, err)
+	}
+	for _, late := range []bool{false, true} {
+		t.Run(fmt.Sprintf("after the append %t", late), func(t *testing.T) {
+			t.Parallel()
+			f := newFixture(t)
+			ctx, s, call := f.run(t)
+			f.fill(ctx, t)
+			for _, text := range []string{"one", "two"} {
+				_, err := f.w.PatchEntity(ctx, "T-1", entity.Patch{
+					Properties: map[string]any{"title": text},
+					Rows: map[string][]entity.RowOp{
+						"steps": {{Op: entity.RowInsert, Values: map[string]any{"text": text}}},
+					},
+				})
+				require.NoError(t, err)
+			}
+			if late {
+				run := once(func() { edit(t, f) })
+				f.props.set(func(h *hooked) { h.afterAppend = func() { _ = run() } })
+			} else {
+				edit(t, f)
+			}
+			got, err := f.w.Finish(ctx, s, true)
+			require.NoError(t, err)
+			assert.Empty(t, f.denied())
+			cs := f.stored(t, got.ID)
+			require.Len(t, cs.Ops, 5)
+			for i, r := range call.Receipts() {
+				assert.Equal(t, r.Op, cs.Ops[i].Seq)
+			}
+			proposed := func(op proposals.Op) (title string, rows steps) {
+				require.Len(t, op.Values, 2)
+				require.NoError(t, json.Unmarshal(op.Values[0].Proposed, &rows))
+				require.NoError(t, json.Unmarshal(op.Values[1].Proposed, &title))
+				return title, rows
+			}
+			first, second := cs.Ops[3], cs.Ops[4]
+			assert.JSONEq(t, `"edited title"`, string(first.Values[1].Base), "the reviewer sees what is there now")
+			assert.Contains(t, string(first.Values[0].Base), "edited step")
+			title, rows := proposed(first)
+			assert.Equal(t, "one", title)
+			require.Len(t, rows, 3)
+			assert.Equal(t, "edited step", rows[0]["text"], "the edit stays")
+			assert.Equal(t, "live step", rows[1]["text"])
+			assert.Equal(t, "one", rows[2]["text"])
+			assert.Equal(t, first.Values[0].Proposed, second.Values[0].Base, "the second builds on the first")
+			title, after := proposed(second)
+			assert.Equal(t, "two", title)
+			require.Len(t, after, 4)
+			if late {
+				require.Len(t, f.props.appended, 2)
+				_, before := proposed(f.props.appended[0][3])
+				assert.Equal(t, before[1]["key"], rows[2]["key"], "a new row keeps its key")
+			}
+		})
+	}
+
+	t.Run("every time", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx, s, _ := f.run(t)
+		_, err := f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+		require.NoError(t, err)
+		edits := 0
+		f.props.set(func(h *hooked) {
+			h.afterAppend = func() {
+				edits++
+				_, editErr := f.mgr.PatchEntity(f.live(t), "T-1", setTitle(fmt.Sprint("edit ", edits)))
+				assert.NoError(t, editErr)
+			}
+		})
+		_, err = f.w.Finish(ctx, s, true)
+		require.ErrorContains(t, err, "in the meantime")
+		assert.Equal(t, 3, edits, "it tries a few times")
+		f.requireNone(t)
+		require.Len(t, f.denied(), 1)
+		assert.Contains(t, f.denied()[0].Summary, "rule_id=changed)")
+	})
+}
+
+// TestFinish_RelationsAppeared: a delete that takes no relations is refused once
+// it would.
+func TestFinish_RelationsAppeared(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	require.NoError(t, f.st.DeleteRelation(context.Background(),
+		entity.RelationKey{From: "T-1", Type: "depends-on", To: "T-2"}))
+	ctx, s, _ := f.run(t)
+	_, err := f.w.DeleteEntity(ctx, "T-2", false)
+	require.NoError(t, err)
+	_, err = f.st.CreateRelation(ctx, entity.RelationKey{From: "T-1", Type: "depends-on", To: "T-2"}, nil)
+	require.NoError(t, err)
+	_, err = f.w.Finish(ctx, s, true)
+	require.ErrorIs(t, err, entity.ErrHasRelations)
+	f.requireNone(t)
 }
 
 // TestFinish_ChecksAgain: the second check passes what did not change.
@@ -377,11 +524,16 @@ func TestWriter_AuditIsBounded(t *testing.T) {
 	assert.Len(t, f.denied(), before+1, "another user is still recorded")
 }
 
-// TestSubmit_RateLimitIsRecorded: submit and withdraw share the limit, and the
-// first call that meets it is the one that is recorded.
+// TestSubmit_RateLimitIsRecorded: open, submit and withdraw share the limit,
+// and the first call that meets it is recorded. So are the refusals before it,
+// up to their own limit.
 func TestSubmit_RateLimitIsRecorded(t *testing.T) {
 	t.Parallel()
 	for name, do := range map[string]func(ctx context.Context, f *fixture) error{
+		"open": func(ctx context.Context, f *fixture) error {
+			_, err := f.w.OpenChangeset(ctx, source, "CS-NONE22")
+			return err
+		},
 		"submit": func(ctx context.Context, f *fixture) error {
 			_, err := f.w.Submit(ctx, source, "CS-NONE22")
 			return err
@@ -398,11 +550,212 @@ func TestSubmit_RateLimitIsRecorded(t *testing.T) {
 			for range 3 {
 				require.ErrorContains(t, do(ctx, f), "too many")
 			}
-			require.Len(t, f.denied(), 1)
-			assert.Contains(t, f.denied()[0].Summary, "rule_id=rate-limit) attempted propose:"+name)
-			assert.Equal(t, "CS-NONE22", f.denied()[0].Subject.ID)
+			const recorded = 20
+			require.Len(t, f.denied(), recorded+1)
+			for i, r := range f.denied() {
+				want := "rule_id=not-found) attempted propose:" + name
+				if i == recorded {
+					want = "rule_id=rate-limit) attempted propose:" + name
+				}
+				assert.Contains(t, r.Summary, want)
+				assert.Equal(t, "CS-NONE22", r.Subject.ID)
+			}
 		})
 	}
+}
+
+// TestWriter_RecordsChangesetRefusals: a refusal of a call about a whole
+// changeset is recorded once.
+func TestWriter_RecordsChangesetRefusals(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx, s, _ := f.open(t)
+	_, err := f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+	require.NoError(t, err)
+	id, owner := s.Changeset(), f.stored(t, s.Changeset()).Proposer
+	_, err = f.props.RemoveLast(ctx, id, owner, source, f.stored(t, id).Revision, 1, t0)
+	require.NoError(t, err)
+	seen := 0
+	expect := func(err error, want string) {
+		t.Helper()
+		require.Error(t, err)
+		seen++
+		require.Len(t, f.denied(), seen)
+		assert.Contains(t, f.denied()[seen-1].Summary, want)
+		assert.Equal(t, id, f.denied()[seen-1].Subject.ID)
+	}
+	_, err = f.w.Submit(ctx, source, id)
+	expect(err, "rule_id=empty) attempted propose:submit")
+	_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+	require.NoError(t, err)
+	_, err = f.w.Submit(ctx, source, id)
+	require.NoError(t, err)
+	_, err = f.w.Submit(ctx, source, id)
+	expect(err, "rule_id=closed) attempted propose:submit")
+	_, err = f.w.OpenChangeset(ctx, source, id)
+	expect(err, "rule_id=closed) attempted propose:open")
+	require.NoError(t, f.w.Withdraw(ctx, source, id))
+	expect(f.w.Withdraw(ctx, source, id), "rule_id=closed) attempted propose:withdraw")
+}
+
+// refusingPlanner refuses every op with err.
+type refusingPlanner struct{ err error }
+
+func (p refusingPlanner) Plan(
+	context.Context, []entitymanager.ChangeOp, entitymanager.ChangeOp,
+) (entitymanager.PlannedOp, error) {
+	return entitymanager.PlannedOp{}, p.err
+}
+
+// TestWriter_RecordsTheField: the record of a refused field names the rule and
+// the field, as that of a live write does.
+func TestWriter_RecordsTheField(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	refusal := &affordances.FieldWriteError{
+		Rule: affordances.RuleFieldReadOnly, Path: "title", Reason: "field is read-only", Attribution: "role agent",
+	}
+	f.deps.Planner = refusingPlanner{err: refusal}
+	w, err := proposer.New(f.deps)
+	require.NoError(t, err)
+	ctx, _, _ := f.open(t)
+	_, err = w.PatchEntity(ctx, "T-1", setTitle("x"))
+	require.ErrorIs(t, err, refusal)
+	require.Len(t, f.denied(), 1)
+	assert.Equal(t, refusal.AuditSummary()+" attempted propose:patch", f.denied()[0].Summary)
+	assert.Contains(t, f.denied()[0].Summary, "rule_kind=affordance rule_id="+refusal.RuleID())
+}
+
+// TestWriter_OtherSource: a changeset that came in through another transport
+// does not exist for this one.
+func TestWriter_OtherSource(t *testing.T) {
+	t.Parallel()
+	f := newFixture(t)
+	ctx, s, _ := f.open(t)
+	_, err := f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+	require.NoError(t, err)
+	const other = "mcp-stdio"
+	id := s.Changeset()
+	_, err = f.w.OpenChangeset(ctx, other, id)
+	require.ErrorIs(t, err, proposals.ErrNotFound)
+	_, err = f.w.Submit(ctx, other, id)
+	require.ErrorIs(t, err, proposals.ErrNotFound)
+	require.ErrorIs(t, f.w.Withdraw(ctx, other, id), proposals.ErrNotFound)
+	_, _, err = f.w.Describe(ctx, f.rows(t, policyYAML), other, id)
+	require.ErrorIs(t, err, proposals.ErrNotFound)
+	found, _, err := f.w.List(ctx, other, "")
+	require.NoError(t, err)
+	assert.Empty(t, found)
+	found, _, err = f.w.List(ctx, source, "")
+	require.NoError(t, err)
+	assert.Len(t, found, 1)
+	assert.Equal(t, proposals.StatusOpen, f.stored(t, id).Status)
+}
+
+// TestDescribe_HidesWhatTheCallerCannotRead: an entity that the caller can no
+// longer read looks like one that is gone, also after a rename.
+func TestDescribe_HidesWhatTheCallerCannotRead(t *testing.T) {
+	t.Parallel()
+	const noTickets = `
+roles:
+  agent: {read: [page]}
+assignments: {alice: agent}
+`
+	setup := func(t *testing.T) (context.Context, *fixture, string) {
+		t.Helper()
+		f := newFixture(t)
+		ctx, s, _ := f.open(t)
+		_, err := f.w.CreateEntity(ctx, ticket("mine"), entity.CreateOptions{})
+		require.NoError(t, err)
+		_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+		require.NoError(t, err)
+		_, err = f.w.CreateRelation(ctx, entity.RelationKey{From: "T-003", Type: "depends-on", To: "T-1"},
+			entity.RelationOptions{})
+		require.NoError(t, err)
+		_, err = f.w.PatchEntity(ctx, "P-1@draft", setTitle("x"))
+		require.NoError(t, err)
+		return ctx, f, s.Changeset()
+	}
+	describe := func(t *testing.T, ctx context.Context, f *fixture, policy, id string) []proposer.Change {
+		t.Helper()
+		_, changes, err := f.w.Describe(ctx, f.rows(t, policy), source, id)
+		require.NoError(t, err)
+		return changes
+	}
+	const gone = "(not available)"
+	want := []proposer.Change{
+		{Op: 1, Kind: "create", Type: "ticket", Target: "T-003", Properties: []string{"title"}, State: proposals.OpPending},
+		{Op: 2, Kind: "patch", Type: "ticket", Target: "T-1", Properties: []string{"title"}, State: proposals.OpPending},
+		{Op: 3, Kind: "relate", Type: "depends-on", Target: "T-003 depends-on T-1", State: proposals.OpPending},
+		{Op: 4, Kind: "patch", Type: "page", Target: "P-1@draft", Properties: []string{"title"}, State: proposals.OpPending},
+	}
+	hidden := slices.Clone(want)
+	hidden[1].Target, hidden[1].State = gone, ""
+	hidden[2].Target, hidden[2].State = "T-003 depends-on "+gone, ""
+
+	t.Run("not readable", func(t *testing.T) {
+		t.Parallel()
+		ctx, f, id := setup(t)
+		assert.Equal(t, want, describe(t, ctx, f, policyYAML, id))
+		assert.Equal(t, hidden, describe(t, ctx, f, noTickets, id))
+		_, err := f.st.RenameFamily(ctx, "T-1", "T-9")
+		require.NoError(t, err)
+		require.NoError(t, f.props.RenameEntity(ctx, "T-1", "T-9", t0))
+		assert.Equal(t, hidden, describe(t, ctx, f, noTickets, id), "a rename does not show")
+	})
+	t.Run("deleted", func(t *testing.T) {
+		t.Parallel()
+		ctx, f, id := setup(t)
+		_, err := f.st.DeleteFamily(ctx, "T-1", true)
+		require.NoError(t, err)
+		require.NoError(t, f.props.MarkStale(ctx, "T-1", t0))
+		assert.Equal(t, hidden, describe(t, ctx, f, policyYAML, id))
+	})
+	t.Run("a new entity with a face", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx, s, _ := f.open(t)
+		_, err := f.w.CreateEntity(ctx, &entity.Entity{Type: "page", Properties: map[string]any{"title": "x"}},
+			entity.CreateOptions{ID: "P-7", Face: "draft"})
+		require.NoError(t, err)
+		got := describe(t, ctx, f, strings.Replace(noTickets, "page", "ticket", 1), s.Changeset())
+		assert.Equal(t, "P-7@draft", got[0].Target, "the caller chose it")
+		assert.Equal(t, proposals.OpPending, got[0].State)
+	})
+	t.Run("a new face of a renamed entity", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		_, err := f.st.DeleteFace(context.Background(), entity.Ref{ID: "P-1", Face: "published"})
+		require.NoError(t, err)
+		ctx, s, _ := f.open(t)
+		_, err = f.w.CreateEntity(ctx, &entity.Entity{Type: "page", Properties: map[string]any{"title": "x"}},
+			entity.CreateOptions{ID: "P-1", Face: "published"})
+		require.NoError(t, err)
+		_, err = f.st.RenameFamily(ctx, "P-1", "P-9")
+		require.NoError(t, err)
+		require.NoError(t, f.props.RenameEntity(ctx, "P-1", "P-9", t0))
+		nothing := strings.Replace(noTickets, "page", "ticket", 1)
+		got := describe(t, ctx, f, nothing, s.Changeset())
+		assert.Equal(t, gone, got[0].Target)
+		assert.Empty(t, got[0].State)
+	})
+	t.Run("the store fails", func(t *testing.T) {
+		t.Parallel()
+		ctx, f, id := setup(t)
+		_, _, err := f.w.Describe(ctx, brokenRows{}, source, id)
+		require.ErrorContains(t, err, "could not be read")
+		assert.NotContains(t, err.Error(), "connection")
+		_, _, err = f.w.Describe(ctx, nil, source, id)
+		require.Error(t, err)
+	})
+}
+
+type brokenRows struct{}
+
+func (brokenRows) ResolveHeadersErr(
+	context.Context, []entity.Ref,
+) (map[entity.Ref]visibility.ResolvedHeader, error) {
+	return nil, errors.New("connection reset")
 }
 
 // TestWriter_RefusesInvalidUTF8: the JSON encoder would replace it, and the

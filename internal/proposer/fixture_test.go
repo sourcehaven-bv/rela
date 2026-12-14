@@ -28,6 +28,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
@@ -167,6 +168,8 @@ type hooked struct {
 	// beforeLost runs before that failure.
 	beforeLost func()
 	creates    int
+	// appended holds the ops of every append that was done.
+	appended [][]proposals.Op
 }
 
 func (h *hooked) set(fn func(h *hooked)) {
@@ -199,6 +202,7 @@ func (h *hooked) Append(
 	cs, err := h.Store.Append(ctx, id, p, source, revision, ops, now)
 	if err == nil {
 		h.mu.Lock()
+		h.appended = append(h.appended, ops)
 		fn := h.afterAppend
 		h.mu.Unlock()
 		if fn != nil {
@@ -354,6 +358,33 @@ func (f *fixture) stored(t *testing.T, id string) proposals.Changeset {
 	cs, err := f.props.Get(context.Background(), id, f.clock.Now())
 	require.NoError(t, err)
 	return cs
+}
+
+// rows reads the graph as the principal on ctx may under policy.
+func (f *fixture) rows(t *testing.T, policy string) proposer.RowReader {
+	t.Helper()
+	parsed, err := acl.LoadPolicyBytes([]byte(policy))
+	require.NoError(t, err)
+	d, err := acl.NewDeclarative(parsed, aclstore.MustNewGraph(f.st), f.st)
+	require.NoError(t, err)
+	gate, err := visibility.NewDeclarativeGate(d, store.TrivialScope())
+	require.NoError(t, err)
+	resolver, err := visibility.NewResolver(gate, visibility.NopRedactor{}, f.st)
+	require.NoError(t, err)
+	return boundRows{resolver: resolver, bind: func(ctx context.Context) context.Context {
+		return acltest.Bind(ctx, t, d)
+	}}
+}
+
+type boundRows struct {
+	resolver *visibility.Resolver
+	bind     func(context.Context) context.Context
+}
+
+func (r boundRows) ResolveHeadersErr(
+	ctx context.Context, refs []entity.Ref,
+) (map[entity.Ref]visibility.ResolvedHeader, error) {
+	return r.resolver.ResolveHeadersErr(r.bind(ctx), visibility.WorldOf(store.TrivialScope()), refs)
 }
 
 func (f *fixture) requireNone(t *testing.T) {

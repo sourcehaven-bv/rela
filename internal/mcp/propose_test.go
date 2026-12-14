@@ -8,6 +8,7 @@ import (
 	"slices"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -18,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -37,9 +39,14 @@ func (openEdges) RelationRemovable(context.Context, *entity.Entity, string) (boo
 
 // newProposingDeps is [newTestDeps] with a proposer over its entity manager,
 // as the wiring makes one.
-func newProposingDeps(t *testing.T, meta *metamodel.Metamodel, st *memstore.MemStore) Deps {
+func newProposingDeps(
+	t *testing.T, meta *metamodel.Metamodel, st *memstore.MemStore, wrap ...func(proposals.Store) proposals.Store,
+) Deps {
 	t.Helper()
 	kept := appbuildtest.ProposalStore(t)
+	for _, w := range wrap {
+		kept = w(kept)
+	}
 	deps := newTestDeps(t, meta, st, appbuildtest.WithReservedIDs(kept))
 	mgr, ok := deps.EntityManager.(*entitymanager.Manager)
 	require.True(t, ok)
@@ -161,6 +168,100 @@ func TestPropose_Stdio(t *testing.T) {
 	assert.NotContains(t, []string{first, second}, third)
 }
 
+// TestPropose_StdioNamedChangeset pins that a call that names another own
+// proposal makes that the one the next call adds to, as the answer says.
+func TestPropose_StdioNamedChangeset(t *testing.T) {
+	t.Parallel()
+	f := newProposeFixture(t)
+	srv, other := f.server(t, "alice", WithKeptChangeset()), f.server(t, "alice", WithKeptChangeset())
+	first := propose(t, srv, "create_entity", createRequirement+`}`)
+	second := propose(t, other, "create_entity", createRequirement+`}`)
+	require.NotEqual(t, first, second)
+
+	text, isErr := callTool(t, srv, "create_entity", createRequirement+`,"changeset":"`+second+`"}`)
+	require.False(t, isErr, text)
+	assert.Contains(t, text, "of proposal "+second)
+	assert.Contains(t, text, "Your next change goes into the same proposal")
+	assert.Equal(t, second, propose(t, srv, "create_entity", createRequirement+`}`))
+
+	refused(t, srv, "create_entity", createRequirement+`,"changeset":"CS-ZZZZZZ"}`)
+	assert.Equal(t, second, propose(t, srv, "create_entity", createRequirement+`}`), "a failed call changes nothing")
+	text, isErr = callTool(t, srv, "withdraw_changeset", `{"changeset":"`+second+`"}`)
+	require.False(t, isErr, text)
+	assert.Contains(t, refused(t, srv, "create_entity", createRequirement+`,"changeset":"`+second+`"}`), "no proposal")
+	assert.NotContains(t, []string{first, second}, propose(t, srv, "create_entity", createRequirement+`}`))
+}
+
+// stuckStore stores the first op, deletes its entity and then refuses to take
+// the op out, so that its call fails and leaves a stored changeset.
+type stuckStore struct {
+	proposals.Store
+
+	gone func()
+	id   string
+}
+
+func (s *stuckStore) Append(
+	ctx context.Context, id string, p proposals.Proposer, source string, revision int64, ops []proposals.Op, now time.Time,
+) (proposals.Changeset, error) {
+	cs, err := s.Store.Append(ctx, id, p, source, revision, ops, now)
+	if s.id == "" {
+		s.id = id
+		s.gone()
+	}
+	return cs, err
+}
+
+func (s *stuckStore) RemoveLast(
+	context.Context, string, proposals.Proposer, string, int64, int, time.Time,
+) (proposals.Changeset, error) {
+	return proposals.Changeset{}, errors.New("connection reset")
+}
+
+// TestPropose_StdioStoredWithoutReceipt pins that a proposal that was stored by
+// a failed call is replaced once it is gone.
+func TestPropose_StdioStoredWithoutReceipt(t *testing.T) {
+	t.Parallel()
+	meta, st := makeTestFixture(t)
+	stuck := &stuckStore{gone: func() {
+		_, err := st.DeleteFamily(context.Background(), "REQ-001", true)
+		assert.NoError(t, err)
+	}}
+	f := proposeFixture{st: st, deps: newProposingDeps(t, meta, st, func(kept proposals.Store) proposals.Store {
+		stuck.Store = kept
+		return stuck
+	})}
+	srv := f.server(t, "alice", WithKeptChangeset())
+	refused(t, srv, "update_entity", `{"id":"REQ-001","properties":{"title":"x"}}`)
+	require.NotEmpty(t, stuck.id)
+	text, isErr := callTool(t, f.server(t, "alice", WithKeptChangeset()), "withdraw_changeset",
+		`{"changeset":"`+stuck.id+`"}`)
+	require.False(t, isErr, text)
+	assert.NotEqual(t, stuck.id, propose(t, srv, "create_entity", createRequirement+`}`))
+}
+
+// TestPropose_ShowHidesWhatIsGone pins that show_changeset reads the rows it
+// names as the caller does.
+func TestPropose_ShowHidesWhatIsGone(t *testing.T) {
+	t.Parallel()
+	f := newProposeFixture(t)
+	srv := f.server(t, "alice")
+	id := propose(t, srv, "update_entity", `{"id":"REQ-001","properties":{"title":"x"}}`)
+	show := func() string {
+		t.Helper()
+		text, isErr := callTool(t, srv, "show_changeset", `{"changeset":"`+id+`"}`)
+		require.False(t, isErr, text)
+		return text
+	}
+	assert.Contains(t, show(), `"REQ-001"`)
+	assert.Contains(t, show(), `"state"`)
+	_, err := f.st.DeleteFamily(t.Context(), "REQ-001", true)
+	require.NoError(t, err)
+	assert.NotContains(t, show(), "REQ-001")
+	assert.NotContains(t, show(), `"state"`)
+	assert.Contains(t, show(), "(not available)")
+}
+
 // TestPropose_StdioConcurrentCalls pins that the first calls of a stdio client
 // share one proposal when they come in together.
 func TestPropose_StdioConcurrentCalls(t *testing.T) {
@@ -207,7 +308,14 @@ func TestPropose_ForeignLooksMissing(t *testing.T) {
 	})
 	t.Run("own, over another transport", func(t *testing.T) {
 		t.Parallel()
-		same(t, f.server(t, "alice", WithKeptChangeset()), "create_entity", createRequirement+`,`)
+		stdio := f.server(t, "alice", WithKeptChangeset())
+		same(t, stdio, "create_entity", createRequirement+`,`)
+		for _, tool := range []string{"show_changeset", "submit_changeset", "withdraw_changeset"} {
+			same(t, stdio, tool, `{`)
+		}
+		text, isErr := callTool(t, stdio, "show_changeset", `{}`)
+		require.False(t, isErr, text)
+		assert.NotContains(t, text, id)
 	})
 }
 

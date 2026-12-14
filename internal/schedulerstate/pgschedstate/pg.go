@@ -9,7 +9,8 @@
 // # Tables
 //
 // scheduler_tasks, scheduler_runs and scheduler_run_children are created by the
-// pgstore migration ladder (0017_scheduler_runs.sql), in the tenant's schema.
+// pgstore migration ladder (0017_scheduler_runs.sql and
+// 0060_scheduler_attempt.sql), in the tenant's schema.
 // This package never creates or migrates them, and it does not import
 // internal/store: it takes an injected handle, like pgcomments.
 //
@@ -19,6 +20,13 @@
 // creation locks only the task row, and checks for an active run with a plain
 // read before inserting, so it never waits on a run another transaction is
 // ending. That keeps the two orders from deadlocking.
+//
+// # Attempts and older nodes
+//
+// During a rolling deploy a node of an older release also ends runs, and it
+// does not know scheduler_tasks.attempt. So the row keeps, in attempt_after,
+// the last_run at which the attempt was made. A success moves last_run, and an
+// attempt whose attempt_after is another instant counts as none.
 package pgschedstate
 
 import (
@@ -73,7 +81,10 @@ func New(db DBTX) (*Store, error) {
 var _ schedulerstate.Store = (*Store)(nil)
 
 const runColumns = `id, task, status, created_at, started_at, finished_at, lease_until,
-	node, error, occurrence, children, children_settled, children_failed`
+	node, error, occurrence, attempt, children, children_settled, children_failed`
+
+// validAttempt is the task's attempt, or empty when a success ended it.
+const validAttempt = `CASE WHEN attempt_after IS NOT DISTINCT FROM last_run THEN attempt ELSE '' END`
 
 const activeStatuses = `('queued', 'running')`
 
@@ -85,7 +96,7 @@ func (s *Store) Load(ctx context.Context, tasks []string) (map[string]schedulers
 	out := make(map[string]schedulerstate.TaskState, len(tasks))
 
 	rows, err := s.db.Query(ctx, `
-		SELECT task, last_run, failures, next_retry, version
+		SELECT task, last_run, failures, next_retry, version, `+validAttempt+`
 		FROM scheduler_tasks WHERE task = ANY($1)`, tasks)
 	if err != nil {
 		return nil, fmt.Errorf("pgschedstate: load tasks: %w", err)
@@ -96,7 +107,8 @@ func (s *Store) Load(ctx context.Context, tasks []string) (map[string]schedulers
 			lastRun, nextRetry *time.Time
 			ts                 schedulerstate.TaskState
 		)
-		if scanErr := rows.Scan(&name, &lastRun, &ts.Failures, &nextRetry, &ts.Version); scanErr != nil {
+		scanErr := rows.Scan(&name, &lastRun, &ts.Failures, &nextRetry, &ts.Version, &ts.Attempt)
+		if scanErr != nil {
 			rows.Close()
 			return nil, fmt.Errorf("pgschedstate: scan task: %w", scanErr)
 		}
@@ -184,9 +196,14 @@ func (s *Store) CreateRun(ctx context.Context, run schedulerstate.Run, expectVer
 			return schedulerstate.ErrStale
 		}
 
-		_, err := tx.Exec(ctx, `
-			INSERT INTO scheduler_runs (id, task, status, created_at, lease_until, occurrence)
-			VALUES ($1, $2, 'queued', $3, $4, $5)`, run.ID, run.Task, run.CreatedAt, run.LeaseUntil, run.Occurrence)
+		attempt, err := ensureAttempt(ctx, tx, run)
+		if err != nil {
+			return err
+		}
+		_, err = tx.Exec(ctx, `
+			INSERT INTO scheduler_runs (id, task, status, created_at, lease_until, occurrence, attempt)
+			VALUES ($1, $2, 'queued', $3, $4, $5, $6)`,
+			run.ID, run.Task, run.CreatedAt, run.LeaseUntil, run.Occurrence, attempt)
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" && pgErr.ConstraintName == "scheduler_runs_one_active" {
 			return schedulerstate.ErrRunActive
@@ -205,10 +222,24 @@ func (s *Store) StartRun(
 	if s.closed.Load() {
 		return schedulerstate.Run{}, schedulerstate.ErrClosed
 	}
-	runs, err := queryRuns(ctx, s.db, `
-		UPDATE scheduler_runs SET status = 'running', started_at = $2, node = $3, lease_until = $4
-		WHERE id = $1 AND status = 'queued'
-		RETURNING `+runColumns, id, now, node, leaseUntil)
+	var runs []schedulerstate.Run
+	err := s.inTx(ctx, func(tx pgx.Tx) (err error) {
+		runs, err = queryRuns(ctx, tx, `
+			UPDATE scheduler_runs SET status = 'running', started_at = $2, node = $3, lease_until = $4
+			WHERE id = $1 AND status = 'queued'
+			RETURNING `+runColumns, id, now, node, leaseUntil)
+		if err != nil || len(runs) == 0 || runs[0].Attempt != "" {
+			return err
+		}
+		if runs[0].Attempt, err = ensureAttempt(ctx, tx, runs[0]); err != nil {
+			return err
+		}
+		if _, err = tx.Exec(ctx, `UPDATE scheduler_runs SET attempt = $2 WHERE id = $1`,
+			id, runs[0].Attempt); err != nil {
+			return fmt.Errorf("pgschedstate: record attempt of %q: %w", id, err)
+		}
+		return nil
+	})
 	if err != nil {
 		return schedulerstate.Run{}, err
 	}
@@ -381,8 +412,9 @@ func (s *Store) FinishRun(
 			if run.Status != schedulerstate.RunAbandoned || out.Error != "" {
 				return nil
 			}
-			_, fin.LateSuccess, err = applyOutcome(ctx, tx, run, out, policy)
-			return err
+			ts, changed, applyErr := applyOutcome(ctx, tx, run, out, policy)
+			fin.LateSuccess = changed && ts.LastRun.Equal(run.CreatedAt)
+			return applyErr
 		}
 		fin, err = finish(ctx, tx, run, out, run.Status, policy)
 		return err
@@ -509,24 +541,40 @@ func applyOutcome(
 		ts                 schedulerstate.TaskState
 		lastRun, nextRetry *time.Time
 	)
-	if err := tx.QueryRow(ctx, `SELECT last_run, failures, next_retry, version
+	if err := tx.QueryRow(ctx, `SELECT last_run, failures, next_retry, version, `+validAttempt+`
 		FROM scheduler_tasks WHERE task = $1 FOR UPDATE`, run.Task).
-		Scan(&lastRun, &ts.Failures, &nextRetry, &ts.Version); err != nil {
+		Scan(&lastRun, &ts.Failures, &nextRetry, &ts.Version, &ts.Attempt); err != nil {
 		return ts, false, fmt.Errorf("pgschedstate: lock task %q: %w", run.Task, err)
 	}
 	ts.LastRun, ts.NextRetry = timeOf(lastRun), timeOf(nextRetry)
 
-	next, changed := schedulerstate.ApplyOutcome(ts, run.CreatedAt, out, policy)
+	next, changed := schedulerstate.ApplyOutcome(ts, run, out, policy)
 	if changed {
 		if _, err := tx.Exec(ctx, `
-			UPDATE scheduler_tasks SET last_run = $2, failures = $3, next_retry = $4, version = $5, touched_at = $6
+			UPDATE scheduler_tasks SET last_run = $2, failures = $3, next_retry = $4, version = $5, touched_at = $6,
+				attempt = $7, attempt_after = $2
 			WHERE task = $1`,
 			run.Task, nullTime(next.LastRun), next.Failures, nullTime(next.NextRetry), next.Version, out.At,
+			next.Attempt,
 		); err != nil {
 			return ts, false, fmt.Errorf("pgschedstate: record outcome of %q: %w", run.Task, err)
 		}
 	}
 	return next, changed, nil
+}
+
+// ensureAttempt returns the attempt id of run's task, and makes run's own id it
+// when there is none. It locks the task row.
+func ensureAttempt(ctx context.Context, tx pgx.Tx, run schedulerstate.Run) (string, error) {
+	var attempt string
+	err := tx.QueryRow(ctx, `
+		UPDATE scheduler_tasks SET attempt = COALESCE(NULLIF(`+validAttempt+`, ''), $2), attempt_after = last_run
+		WHERE task = $1
+		RETURNING attempt`, run.Task, run.ID).Scan(&attempt)
+	if err != nil {
+		return "", fmt.Errorf("pgschedstate: attempt of %q: %w", run.Task, err)
+	}
+	return attempt, nil
 }
 
 // getRun reads one run, locking it when forUpdate is set.
@@ -561,7 +609,8 @@ func queryRuns(ctx context.Context, q querier, sql string, args ...any) ([]sched
 			started, finishedAt *time.Time
 		)
 		if err := rows.Scan(&r.ID, &r.Task, &status, &r.CreatedAt, &started, &finishedAt, &r.LeaseUntil,
-			&r.Node, &r.Error, &r.Occurrence, &r.Children, &r.ChildrenSettled, &r.ChildrenFailed); err != nil {
+			&r.Node, &r.Error, &r.Occurrence, &r.Attempt, &r.Children, &r.ChildrenSettled,
+			&r.ChildrenFailed); err != nil {
 			return nil, fmt.Errorf("pgschedstate: scan run: %w", err)
 		}
 		r.Status = schedulerstate.RunStatus(status)

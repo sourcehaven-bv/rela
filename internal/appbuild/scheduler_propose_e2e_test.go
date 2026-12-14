@@ -2,8 +2,10 @@ package appbuild_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -17,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/scheduler"
+	"github.com/Sourcehaven-BV/rela/internal/schedulerstate"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 )
 
@@ -123,30 +126,62 @@ func TestScheduler_Propose_FailedScriptStoresNothing(t *testing.T) {
 	assert.Empty(t, allChangesets(t, kept))
 }
 
-// TestScheduler_Propose_RepeatedRun repeats a run whose outcome was lost
-// after it submitted its changes. The repeat succeeds without running the
-// script.
-func TestScheduler_Propose_RepeatedRun(t *testing.T) {
+// losingWorkspace is a scheduler workspace whose run store loses the first
+// outcome, as when the process dies after the proposal was stored.
+type losingWorkspace struct {
+	*appbuild.SchedulerWorkspace
+	runs *losingRuns
+}
+
+func (w losingWorkspace) SchedulerState() schedulerstate.Store { return w.runs }
+
+type losingRuns struct {
+	schedulerstate.Store
+	lost atomic.Bool
+}
+
+func (r *losingRuns) FinishRun(
+	ctx context.Context, id string, out schedulerstate.Outcome, policy schedulerstate.RetryPolicy,
+) (schedulerstate.Finished, error) {
+	if r.lost.CompareAndSwap(false, true) {
+		return schedulerstate.Finished{}, errors.New("the database is gone")
+	}
+	return r.Store.FinishRun(ctx, id, out, policy)
+}
+
+// TestScheduler_Propose_LostOutcome repeats a run whose outcome was lost after
+// it submitted its changes. The repeat succeeds without running the script.
+// When the state of the task is gone too, the next run is a new one.
+func TestScheduler_Propose_LostOutcome(t *testing.T) {
 	root, svc, kept := proposingProject(t, proposeScript)
 	ctx := context.Background()
 	data, err := svc.Config().Load(ctx, scheduler.ConfigFile)
 	require.NoError(t, err)
 	cfg, err := scheduler.ParseConfig(data)
 	require.NoError(t, err)
-	s, err := scheduler.NewWithQueue(cfg, script.NewEngine(), svc.Scheduler(), appbuild.MustIdentityBinder(svc),
+	runs := &losingRuns{Store: svc.Scheduler().SchedulerState()}
+	s, err := scheduler.NewWithQueue(cfg, script.NewEngine(),
+		losingWorkspace{SchedulerWorkspace: svc.Scheduler(), runs: runs}, appbuild.MustIdentityBinder(svc),
 		discardTestLogger())
 	require.NoError(t, err)
-	settled := func() bool { return schedulerSettled(svc) }
-	runUntil(t, s, settled, "the first run did not complete")
+	runUntil(t, s, runs.lost.Load, "the first run did not complete")
 	require.Len(t, allChangesets(t, kept), 1)
+	require.NotNil(t, tickState(t, svc).Active, "nobody knows that the run ended")
 
-	_, err = svc.Scheduler().SchedulerState().Prune(ctx, time.Now().Add(time.Hour))
+	reaped, err := runs.Reap(ctx, time.Now().Add(time.Hour), func(int) time.Duration { return -2 * time.Hour })
 	require.NoError(t, err)
+	require.Len(t, reaped, 1)
 	source := filepath.Join(root, "scripts", "tick.lua")
 	require.NoError(t, os.WriteFile(source, []byte(`error("ran again")`), 0o600))
-	runUntil(t, s, settled, "the repeated run did not complete")
-	assert.Zero(t, tickState(t, svc).Failures, "the script must not run again")
+	succeeded := func() bool { return !tickState(t, svc).LastRun.IsZero() }
+	runUntil(t, s, succeeded, "the repeated run did not succeed")
 	assert.Len(t, allChangesets(t, kept), 1)
+
+	_, err = runs.Prune(ctx, time.Now().Add(time.Hour))
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(source, []byte(proposeScript), 0o600))
+	runUntil(t, s, succeeded, "the new run did not succeed")
+	assert.Len(t, allChangesets(t, kept), 2, "a new run is no retry")
 }
 
 // TestReassembly_KeepsProposals pins that a config reload keeps the proposals

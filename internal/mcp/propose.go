@@ -25,13 +25,16 @@ type ProposalWriter interface {
 	Submit(ctx context.Context, source, id string) (proposer.Summary, error)
 	Withdraw(ctx context.Context, source, id string) error
 	List(ctx context.Context, source, after string) ([]proposer.Summary, string, error)
-	Describe(ctx context.Context, source, id string) (proposer.Summary, []proposer.Change, error)
+	Describe(
+		ctx context.Context, rows proposer.RowReader, source, id string,
+	) (proposer.Summary, []proposer.Change, error)
 }
 
 // changesetArg names the argument that says which proposal a call is about.
 const changesetArg = "changeset"
 
-// The source labels of a changeset. They differ because stdio has no policy.
+// The source labels of a changeset. They differ because stdio has no policy: a
+// changeset that was planned there is not one to go on with over HTTP.
 const (
 	sourceHTTP  = "mcp"
 	sourceStdio = "mcp-stdio"
@@ -49,12 +52,11 @@ var proposingTools = map[string]bool{
 var changesetTools = map[string]bool{"submit_changeset": true, "withdraw_changeset": true}
 
 // keptSession is the changeset that a stdio server adds to when a call names
-// none. It lives on the [Server], so a reload keeps it.
+// none: the last one that a call opened. It lives on the [Server], so a reload
+// keeps it.
 type keptSession struct {
 	mu      sync.Mutex
 	session *proposer.Session
-	// used reports that the changeset has been stored.
-	used bool
 }
 
 // WithKeptChangeset makes the server keep one changeset for its whole life: a
@@ -72,18 +74,26 @@ func changesetSource(s *Server) string {
 	return sourceHTTP
 }
 
-// open returns the kept session. It starts a new one when there is none, or
-// when the kept one is submitted, withdrawn or expired.
-func (k *keptSession) open(ctx context.Context, w ProposalWriter, source string) (*proposer.Session, error) {
+// open returns the session of the changeset id, and keeps it. With an empty id
+// that is the kept one, or a new one when there is none or when the kept one is
+// submitted, withdrawn or expired.
+func (k *keptSession) open(ctx context.Context, w ProposalWriter, source, id string) (*proposer.Session, error) {
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	if k.session != nil && k.used {
+	if id != "" && (k.session == nil || k.session.Changeset() != id) {
+		named, err := w.OpenChangeset(ctx, source, id)
+		if err == nil {
+			k.session = named
+		}
+		return named, err
+	}
+	if k.session != nil && k.session.Stored() {
 		_, err := w.OpenChangeset(ctx, source, k.session.Changeset())
-		switch {
-		case err == nil:
-		case errors.Is(err, proposals.ErrNotFound), errors.Is(err, proposals.ErrConflict):
+		ended := errors.Is(err, proposals.ErrNotFound) || errors.Is(err, proposals.ErrConflict)
+		if ended {
 			k.session = nil
-		default:
+		}
+		if err != nil && (id != "" || !ended) {
 			return nil, err
 		}
 	}
@@ -92,23 +102,38 @@ func (k *keptSession) open(ctx context.Context, w ProposalWriter, source string)
 		if err != nil {
 			return nil, err
 		}
-		k.session, k.used = fresh, false
+		k.session = fresh
 	}
 	return k.session, nil
 }
 
-// markUsed notes that session has a stored change.
-func (k *keptSession) markUsed(session *proposer.Session) {
+// holds reports whether the next call without a changeset adds to session.
+func (k *keptSession) holds(session *proposer.Session) bool {
+	if k == nil {
+		return false
+	}
 	k.mu.Lock()
 	defer k.mu.Unlock()
-	k.used = k.used || k.session == session
+	return k.session == session
+}
+
+// drop forgets the changeset id, which takes no more changes.
+func (k *keptSession) drop(id string) {
+	if k == nil {
+		return
+	}
+	k.mu.Lock()
+	defer k.mu.Unlock()
+	if k.session != nil && k.session.Changeset() == id {
+		k.session = nil
+	}
 }
 
 // openSession returns the session of a call that names the changeset id, or
 // none.
 func openSession(ctx context.Context, s *Server, w ProposalWriter, id string) (*proposer.Session, error) {
-	if id == "" && s.kept != nil {
-		return s.kept.open(ctx, w, changesetSource(s))
+	if s.kept != nil {
+		return s.kept.open(ctx, w, changesetSource(s), id)
 	}
 	return w.OpenChangeset(ctx, changesetSource(s), id)
 }
@@ -174,14 +199,11 @@ func proposeCall(
 		}
 		return errorResult("nothing was proposed and nothing was written"), nil
 	}
-	if s.kept != nil {
-		s.kept.markUsed(session)
-	}
 	if handlerErr != nil {
 		s.logger.WarnContext(ctx, "mcp: a tool failed after its change was proposed",
 			"changeset", session.Changeset(), "err", handlerErr)
 	}
-	return textResult(receiptText(snap, s.kept != nil, receipts)), nil
+	return textResult(receiptText(snap, s.kept.holds(session), receipts)), nil
 }
 
 // receiptText tells the client what was proposed and how to go on. It holds

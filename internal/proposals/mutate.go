@@ -445,6 +445,7 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 		}
 		if op.Target.ID == from {
 			op.Target.ID = to
+			op.Renamed = op.Kind == OpCreate
 			changed = true
 		}
 		if op.Relation != nil {

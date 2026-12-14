@@ -603,6 +603,12 @@ func testListFiltersAndPages(t *testing.T, newStore Factory) {
 		}
 	}
 	assert.Equal(t, []string{"CS-000003", "CS-000002", "CS-000001"}, seen)
+	bySource, _, err := s.List(ctx, proposals.Filter{Source: page[0].Source}, proposals.Page{}, now)
+	require.NoError(t, err)
+	assert.NotEmpty(t, bySource)
+	bySource, _, err = s.List(ctx, proposals.Filter{Source: "nothing"}, proposals.Page{}, now)
+	require.NoError(t, err)
+	assert.Empty(t, bySource)
 	byEntity, _, err := s.List(ctx, proposals.Filter{Entity: "T-9"}, proposals.Page{}, now)
 	require.NoError(t, err)
 	require.Len(t, byEntity, 1)
@@ -646,6 +652,13 @@ func testRenameEntity(t *testing.T, newStore Factory) {
 	assert.Equal(t, "T-NEW", got.Ops[0].Target.ID)
 	assert.Equal(t, "T-NEW", got.Ops[1].Relation.To)
 	assert.Equal(t, proposals.OpStale, got.Ops[2].State, "a create on the new id cannot apply")
+	assert.False(t, got.Ops[2].Renamed, "the proposer gave this id")
+	require.NoError(t, s.RenameEntity(ctx, "T-NEW", "T-LAST", T0))
+	got, err = s.Get(ctx, cs.ID, T0)
+	require.NoError(t, err)
+	assert.Equal(t, "T-LAST", got.Ops[2].Target.ID)
+	assert.True(t, got.Ops[2].Renamed, "the create followed the rename")
+	assert.False(t, got.Ops[0].Renamed, "that is only for a create")
 }
 
 func testMarkStale(t *testing.T, newStore Factory) {

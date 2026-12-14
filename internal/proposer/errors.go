@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -112,14 +113,14 @@ func explain(ctx context.Context, err error, full string) error {
 // what was attempted and the class of the refusal, and no values. A failure of
 // the server and a ctx that was canceled refused nothing.
 func (w *Writer) recordRefusal(ctx context.Context, subject *audit.Subject, attempted string, err error) {
-	kind, id := refusalRule(err)
-	if ctx.Err() != nil || id == "" && kind == ruleKindProposal {
+	summary := refusalSummary(err)
+	if ctx.Err() != nil || summary == "" {
 		return
 	}
 	w.deps.Audit.Record(audit.Stamp(ctx, audit.Record{
 		Time: w.deps.Clock.Now().UTC().Truncate(time.Microsecond), Op: audit.OpDeniedWrite, Subject: subject,
 		Principal: principal.From(ctx), TriggeredBy: audit.TriggeredByFrom(ctx), AssertedBy: audit.AssertedByFrom(ctx),
-		Summary: fmt.Sprintf("denied: proposal refused (rule_kind=%s rule_id=%s) attempted propose:%s", kind, id, attempted),
+		Summary: summary + " attempted propose:" + attempted,
 	}))
 }
 
@@ -131,6 +132,20 @@ func (w *Writer) recordOp(ctx context.Context, op entitymanager.ChangeOp, err er
 // recordChangeset is recordRefusal for a call about a whole changeset.
 func (w *Writer) recordChangeset(ctx context.Context, id, attempted string, err error) {
 	w.recordRefusal(ctx, &audit.Subject{Kind: "proposal", ID: cleanText(id, proposals.MaxLabelRunes)}, attempted, err)
+}
+
+// refusalSummary says which rule gave err: for a field as the record of a live
+// write does, which names the field. It is empty for what is no refusal.
+func refusalSummary(err error) string {
+	var field *affordances.FieldWriteError
+	if errors.As(err, &field) {
+		return field.AuditSummary()
+	}
+	kind, id := refusalRule(err)
+	if id == "" && kind == ruleKindProposal {
+		return ""
+	}
+	return fmt.Sprintf("denied: proposal refused (rule_kind=%s rule_id=%s)", kind, id)
 }
 
 func refusalRule(err error) (kind, id string) {

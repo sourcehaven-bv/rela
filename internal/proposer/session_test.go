@@ -230,7 +230,7 @@ func TestSubmitAndWithdraw(t *testing.T) {
 	_, err = f.props.EditOp(ctx, id, 1, []proposals.Value{{Property: "title", Proposed: []byte(`"secret edit"`)}}, nil,
 		"carol", t0)
 	require.NoError(t, err)
-	_, changes, err := f.w.Describe(ctx, source, id)
+	_, changes, err := f.w.Describe(ctx, f.rows(t, policyYAML), source, id)
 	require.NoError(t, err)
 	assert.Equal(t, []proposer.Change{{
 		Op: 1, Kind: "patch", Type: "ticket", Target: "T-1", Properties: []string{"title", "points"},
@@ -244,7 +244,7 @@ func TestSubmitAndWithdraw(t *testing.T) {
 
 	ctx, s, _ = f.open(t)
 	require.NoError(t, f.w.DeleteRelation(ctx, entity.RelationKey{From: "T-1", Type: "depends-on", To: "T-2"}))
-	_, changes, err = f.w.Describe(ctx, source, s.Changeset())
+	_, changes, err = f.w.Describe(ctx, f.rows(t, policyYAML), source, s.Changeset())
 	require.NoError(t, err)
 	assert.Equal(t, "T-1 depends-on T-2", changes[0].Target)
 	list, next, err := f.w.List(ctx, source, "")
@@ -255,7 +255,7 @@ func TestSubmitAndWithdraw(t *testing.T) {
 	require.ErrorContains(t, err, "first page")
 	assert.Equal(t, 1, list[0].Changes)
 	require.NoError(t, f.w.Withdraw(ctx, source, s.Changeset()))
-	_, _, err = f.w.Describe(ctx, source, s.Changeset())
+	_, _, err = f.w.Describe(ctx, f.rows(t, policyYAML), source, s.Changeset())
 	require.ErrorIs(t, err, proposals.ErrNotFound, "one that was never submitted is removed")
 }
 

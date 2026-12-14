@@ -91,9 +91,9 @@ type TaskConfig struct {
 	// read from schedules.yaml: only [AddRemotes] sets it.
 	Remote *remotesync.Mapping `yaml:"-"`
 
-	// attemptKey identifies a queued run of a script and its retries; see
-	// [attemptKeyOf]. Empty in a loaded config.
-	attemptKey string
+	// attempt is the attempt id of the run that executes the task. Empty in a
+	// loaded config.
+	attempt string
 }
 
 // ForEachConfig selects the entities a scheduled task runs as.

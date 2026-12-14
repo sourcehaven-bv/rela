@@ -60,7 +60,6 @@ const (
 	payloadSecrets   = "capability_secrets"
 	payloadTokens    = "capability_tokens"
 	payloadWrites    = "writes"
-	payloadAttempt   = "attempt_key"
 )
 
 // UseQueue routes script execution through q.
@@ -164,7 +163,6 @@ func (s *Scheduler) jobFor(task TaskConfig, runID string, now time.Time) (jobs.J
 			payloadSecrets:   append([]string(nil), secrets...),
 			payloadTokens:    append([]string(nil), tokens...),
 			payloadWrites:    task.WriteMode().String(),
-			payloadAttempt:   task.attemptKey,
 		},
 		Retry:          jobs.RetryNever,
 		IdempotencyKey: runID,
@@ -205,7 +203,7 @@ func (s *Scheduler) runTaskJob(ctx context.Context, job jobs.Job) error {
 		if taskCtx, err = s.taskContext(ctx, name, runAs); err == nil {
 			err = s.runEngine(writemode.With(taskCtx, s.jobWriteMode(name, job.Payload)), TaskConfig{
 				Name: name, Script: script, RunAs: runAs, Capabilities: capabilitiesFromPayload(job.Payload),
-				attemptKey: attemptKeyFrom(job.Payload, runID),
+				attempt: run.Attempt,
 			})
 		}
 	}
@@ -235,16 +233,6 @@ func (s *Scheduler) jobWriteMode(name string, payload map[string]any) writemode.
 		mode = mode.Stricter(current.WriteMode())
 	}
 	return mode
-}
-
-// attemptKeyFrom returns the key of a queued run; see [attemptKeyOf]. A job
-// queued by an older release has none and gets its run id, which a retry does
-// not share.
-func attemptKeyFrom(payload map[string]any, runID string) string {
-	if key, _ := payload[payloadAttempt].(string); key != "" {
-		return key
-	}
-	return runID
 }
 
 // capabilitiesFromPayload restores the authorization snapshot captured when
