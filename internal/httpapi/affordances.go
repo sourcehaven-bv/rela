@@ -847,32 +847,15 @@ func (svc affordanceService) validateRelationOp(
 	if src.row == nil {
 		return nil
 	}
-	v := svc.verdictsOf(ctx, src)
-	rv, ok := v.Types[relType]
-	if !ok {
+	aclOp := acl.OpDelete
+	if op == RelationOpCreate {
+		aclOp = acl.OpCreate
+	}
+	d := affordances.CheckRelationOp(affordances.RelationVerdicts(svc.verdictsOf(ctx, src)), relType, aclOp)
+	if d == nil {
 		return nil
 	}
-	switch op {
-	case RelationOpCreate:
-		if !rv.Creatable {
-			return &AffordanceDenialError{
-				Rule:        RuleRelationNotCreatable,
-				Path:        relType,
-				Reason:      fmt.Sprintf("relation %q is not creatable", relType),
-				Attribution: rv.Attribution["create"],
-			}
-		}
-	case RelationOpRemove:
-		if !rv.Removable {
-			return &AffordanceDenialError{
-				Rule:        RuleRelationNotRemovable,
-				Path:        relType,
-				Reason:      fmt.Sprintf("relation %q is not removable", relType),
-				Attribution: rv.Attribution["remove"],
-			}
-		}
-	}
-	return nil
+	return fieldWriteDenial(d)
 }
 
 // validateRelationsModernAffordances reports the first

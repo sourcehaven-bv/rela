@@ -96,8 +96,8 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 }
 
 // RowRefEdgeGate is the relation affordance gate of a transport that has
-// one. A row ref write may not add or remove an edge the caller could not
-// add or remove by hand through that transport.
+// one, for a handle that is not [FieldGated]. A row ref write may not add or
+// remove an edge the caller could not add or remove by hand.
 type RowRefEdgeGate interface {
 	RelationCreatable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
 	RelationRemovable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
@@ -111,7 +111,13 @@ func WithRowRefEdgeGate(ctx context.Context, gate RowRefEdgeGate) context.Contex
 	return context.WithValue(ctx, rowRefEdgeGateKey{}, gate)
 }
 
+// checkRowRefEdgeGate asks the relation rules about the edges d adds, judged
+// on e, and removes, judged on old. A [FieldGated] handle asks its own gate
+// and no transport's.
 func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity, d rowRefDelta) error {
+	if fieldGated(m) {
+		return checkRowRefRules(ctx, m, e, old, d)
+	}
 	gate, _ := ctx.Value(rowRefEdgeGateKey{}).(RowRefEdgeGate)
 	if gate == nil {
 		return nil
@@ -133,6 +139,19 @@ func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity,
 		if !ok {
 			return auditRowRefDenial(ctx, m, acl.OpDelete, d, e, rowRefEdgeDenied(d.ref, "remove"))
 		}
+	}
+	return nil
+}
+
+func checkRowRefRules(ctx context.Context, m *Manager, e, old *entity.Entity, d rowRefDelta) error {
+	key := entity.RelationKey{From: e.ID, FromFace: relationTail(m, d.ref.Relation, e.Face), Type: d.ref.Relation}
+	if len(d.add) > 0 {
+		if err := checkRelationCreate(ctx, m, key, e); err != nil {
+			return err
+		}
+	}
+	if len(d.remove) > 0 && old != nil {
+		return checkRelationRemove(ctx, m, key, old)
 	}
 	return nil
 }
@@ -250,7 +269,11 @@ func rowRefInvalid(ref metamodel.RowRef, msg string) error {
 // relation write. They are not in the entity's transaction; an edge that
 // already exists or is already gone is not an error. Re-saving the same value
 // does not repair a partial sync: the deltas compare stored values, not edges.
+//
+// The relation rules are not asked again: [checkRowRefs] judged the caller's
+// references, and those of a template or create hook are the operator's.
 func syncRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
+	m = withoutFieldGate(m)
 	var before map[string]any
 	if old != nil {
 		before = old.Properties

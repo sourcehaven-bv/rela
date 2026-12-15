@@ -238,6 +238,20 @@ func (d *Declarative) ReadableFacesByType(
 	return ReadableFacesByType(ctx, r, idsByType)
 }
 
+// ReadsEveryRow reports whether the principal on ctx reads every row of
+// entityType on face, whatever the row holds and whether or not one is
+// stored ([ReadQueryResult.ReadsEveryRow]). It reads no row, so its answer
+// never shows that a row exists.
+//
+//archplan:guard=authz reason="policy-only read question for a write's hidden faces"
+func (d *Declarative) ReadsEveryRow(ctx context.Context, entityType string, face entity.Face) (bool, error) {
+	r, err := d.RequestFrom(ctx)
+	if err != nil {
+		return false, err
+	}
+	return r.ReadQuery(ctx, entityType).ReadsEveryRow(face), nil
+}
+
 // RequestFrom returns the per-operation [Request] the operation's edge
 // attached to ctx via [WithRequest]. It fails closed:
 //
