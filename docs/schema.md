@@ -3638,8 +3638,9 @@ load errors.
 In the data-entry app and over MCP, rules are checked with the reader's
 access. The row is then chosen among the faces the reader may read, so a
 reader who sees only the draft face is shown the draft. A `related()`
-condition on a type the reader reads only on named faces cannot be answered,
-and the rule reports that it did not run.
+condition cannot be answered when its first relation is outgoing and the
+reader reads the rule's own type only on named faces. The rule then reports
+that it did not run.
 
 A row that cannot be decrypted, such as a git-crypt file in a checkout
 without the key, is not judged, because its properties cannot be read. The
