@@ -41,6 +41,9 @@ func concPGSchema(t *testing.T) string {
 	t.Helper()
 	base := os.Getenv("RELA_TEST_DATABASE_URL")
 	if base == "" {
+		if os.Getenv("RELA_TEST_DATABASE_REQUIRED") != "" {
+			t.Fatal("RELA_TEST_DATABASE_URL not set but RELA_TEST_DATABASE_REQUIRED is")
+		}
 		t.Skip("RELA_TEST_DATABASE_URL not set")
 	}
 	schema := fmt.Sprintf("relaconc_%d_%d", os.Getpid(), concSchemaCounter.Add(1))
@@ -110,6 +113,11 @@ func (s *alternatingStore) TxRollsBack() bool { return true }
 
 func (s *alternatingStore) Tx(ctx context.Context, fn func(store.Store) error) error {
 	return s.pick().Tx(ctx, fn)
+}
+
+// SoftDelete hands out the capability of one of the two stores.
+func (s *alternatingStore) SoftDelete() store.SoftDeleter {
+	return s.pick().(store.SoftDeleteProvider).SoftDelete()
 }
 
 func (s *alternatingStore) CreateEntity(ctx context.Context, e *entity.Entity) error {

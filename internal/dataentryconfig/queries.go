@@ -20,8 +20,13 @@ import (
 // A query is presentation, not authorization, like a list's `condition:`:
 // ACL and field visibility still apply to every read.
 type Query struct {
-	// EntityType is the one type the query reads.
-	EntityType string `yaml:"entity_type" json:"entity_type"`
+	// EntityType is the type the query reads. It is empty when the query
+	// reads several; see EntityTypes.
+	EntityType string `yaml:"entity_type,omitempty" json:"entity_type,omitempty"`
+	// EntityTypes replaces `entity_type`. An abstract type stands for its
+	// variants. After load it holds two or more concrete types, or is empty:
+	// a set that expands to one type becomes the EntityType.
+	EntityTypes []string `yaml:"entity_types,omitempty" json:"entity_types,omitempty"`
 	// Where is a condition expression over the entity, in the dialect of a
 	// list's `condition:`. Empty: no condition.
 	Where string `yaml:"where,omitempty" json:"-"`
@@ -75,74 +80,197 @@ type QueryAnchor struct {
 // appears in request parameters, so it stays plain.
 var queryNamePattern = regexp.MustCompile(`^[a-z][a-z0-9_]{0,63}$`)
 
-// QueryMarkConditionID is the condition id of mark of query.
+// maxQueryTypes caps the types of one query, since a read of it runs once per
+// type.
+const maxQueryTypes = 20
+
+// IsMultiType reports whether the query reads several entity types.
+func (q Query) IsMultiType() bool { return len(q.EntityTypes) > 1 }
+
+// RowTypes returns the entity types the query reads.
+func (q Query) RowTypes() []string {
+	if q.IsMultiType() {
+		return slices.Clone(q.EntityTypes)
+	}
+	return []string{q.EntityType}
+}
+
+// SharesProperty reports whether every type of q declares prop alike and
+// stores it, as [List.SharesProperty] does for a list.
+func (q Query) SharesProperty(meta *metamodel.Metamodel, prop string) bool {
+	return typesShareProperty(meta, q.RowTypes(), prop)
+}
+
+// ConditionID is the id a condition of q compiles under for rows of
+// entityType, given the condition's own id: the query's name, or
+// [QueryMarkConditionID]. A query with one type compiles under id itself.
+func (q Query) ConditionID(id, entityType string) string {
+	if q.IsMultiType() {
+		return ListConditionID(id, entityType)
+	}
+	return id
+}
+
+// QueryMarkConditionID is the condition id of mark of query. Neither name can
+// hold a slash or colon ([queryNamePattern]), so ids stay unambiguous.
 func QueryMarkConditionID(query, mark string) string { return query + "/" + mark }
 
 // QuerySection is the `queries:` block.
 func (c *Config) QuerySection() map[string]Query { return c.Queries }
 
-// validateQueries checks `queries:` against the metamodel.
+// validateQueries settles the types and anchor directions of each query in
+// cfg and checks `queries:` against the metamodel.
 func validateQueries(cfg *Config, meta *metamodel.Metamodel) []string {
 	errs := make([]string, 0, len(cfg.Queries))
 	for _, name := range slices.Sorted(maps.Keys(cfg.Queries)) {
-		errs = append(errs, validateQuery(name, cfg.Queries[name], meta)...)
+		q, err := settleQuery(cfg.Queries[name], meta)
+		if err != "" {
+			errs = append(errs, fmt.Sprintf("queries[%s]: %s", name, err))
+			continue
+		}
+		cfg.Queries[name] = q
+		errs = append(errs, validateQuery(name, q, meta)...)
 	}
 	return errs
 }
 
+// settleQuery expands the abstract names in `entity_types`, makes a set of one
+// type the query's `entity_type`, and fills in each anchor direction that the
+// types leave no doubt about. It returns what is wrong with the types, if
+// anything.
+func settleQuery(q Query, meta *metamodel.Metamodel) (settled Query, problem string) {
+	if q.EntityTypes != nil {
+		if q.EntityType != "" {
+			return q, "sets both entity_type and entity_types; use one"
+		}
+		if dup := duplicateListType(meta, q.EntityTypes); dup != "" {
+			return q, fmt.Sprintf("entity_types names %q more than once (directly or through an abstract type)", dup)
+		}
+		switch types := metamodel.ExpandTypeNames(meta, q.EntityTypes); {
+		case len(types) == 0:
+			return q, "entity_types is empty"
+		case len(types) > maxQueryTypes:
+			return q, fmt.Sprintf("entity_types gives %d types; the limit is %d", len(types), maxQueryTypes)
+		case len(types) == 1:
+			q.EntityType, q.EntityTypes = types[0], nil
+		default:
+			q.EntityTypes = types
+		}
+	}
+	q.Anchors = slices.Clone(q.Anchors)
+	for i, a := range q.Anchors {
+		if a.Direction == "" {
+			q.Anchors[i].Direction = anchorDirection(q.RowTypes(), a.Relation, meta)
+		}
+	}
+	return q, ""
+}
+
+// anchorDirection is the one side of relation that every type is on, or ""
+// when a type is on both sides or on none, or the types differ.
+func anchorDirection(types []string, relation string, meta *metamodel.Metamodel) Direction {
+	var dir Direction
+	for _, t := range types {
+		d, res := InferDirection(t, relation, meta)
+		if res != DirectionResolved || dir != "" && d != dir {
+			return ""
+		}
+		dir = d
+	}
+	return dir
+}
+
+// validateQuery returns the problems of query q. One type needs to declare a
+// property the query names; several must declare it alike.
 func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	prefix := fmt.Sprintf("queries[%s]", name)
 	if !queryNamePattern.MatchString(name) {
 		return []string{prefix + ": name must match " + queryNamePattern.String()}
 	}
-	def, ok := meta.GetEntityDef(q.EntityType)
-	if !ok {
-		return []string{fmt.Sprintf("%s: unknown entity type %q", prefix, q.EntityType)}
-	}
-	if _, canonical := meta.Entities[q.EntityType]; !canonical {
-		return []string{fmt.Sprintf("%s: %q is an alias; use the name of the entity type", prefix, q.EntityType)}
+	defs := make([]namedDef, 0, len(q.RowTypes()))
+	for _, t := range q.RowTypes() {
+		def, ok := meta.GetEntityDef(t)
+		if !ok {
+			return []string{fmt.Sprintf("%s: unknown entity type %q", prefix, t)}
+		}
+		if _, canonical := meta.Entities[t]; !canonical {
+			return []string{fmt.Sprintf("%s: %q is an alias; use the name of the entity type", prefix, t)}
+		}
+		defs = append(defs, namedDef{name: t, def: def})
 	}
 	var errs []string
-	hasProp := func(p string) bool { _, ok := def.Properties[p]; return ok }
+	propErrs := func(at, p string) []string {
+		if q.IsMultiType() {
+			return sharedPropertyProblem(at, p, defs)
+		}
+		if _, ok := defs[0].def.Properties[p]; !ok {
+			return []string{fmt.Sprintf("%s: unknown property %q", at, p)}
+		}
+		return nil
+	}
+	scopeErrs := func(at, scope string) []string {
+		for _, d := range defs {
+			if _, ok := d.def.QueryScopes[scope]; !ok {
+				return []string{fmt.Sprintf("%s: unknown query_scope %q on %q", at, scope, d.name)}
+			}
+		}
+		return nil
+	}
 	errs = append(errs, validateQueryFilters(prefix, q.Filters)...)
 	for i, f := range q.Filters {
-		if !hasProp(f.Property) {
-			errs = append(errs, fmt.Sprintf("%s.filters[%d]: unknown property %q", prefix, i, f.Property))
-		}
+		errs = append(errs, propErrs(fmt.Sprintf("%s.filters[%d]", prefix, i), f.Property)...)
 		if !validFilterOperators[f.Operator] {
 			errs = append(errs, fmt.Sprintf("%s.filters[%d]: invalid operator %q (valid: %s)",
 				prefix, i, f.Operator, joinMapKeys(validFilterOperators)))
 		}
 	}
 	if q.QueryScope != "" {
-		if _, ok := def.QueryScopes[q.QueryScope]; !ok {
-			errs = append(errs, fmt.Sprintf("%s: unknown query_scope %q", prefix, q.QueryScope))
+		errs = append(errs, scopeErrs(prefix, q.QueryScope)...)
+	}
+	errs = append(errs, validateQuerySort(prefix, q.Sort, propErrs)...)
+	errs = append(errs, validateQueryMarks(prefix, q.Marks)...)
+	errs = append(errs, validateQueryParams(prefix, q, propErrs, scopeErrs)...)
+	for i, f := range q.Facets {
+		errs = append(errs, propErrs(fmt.Sprintf("%s.facets[%d]", prefix, i), f)...)
+	}
+	for i, a := range q.Anchors {
+		at := fmt.Sprintf("%s.anchors[%d]", prefix, i)
+		for _, t := range q.RowTypes() {
+			if e := validateQueryAnchor(at, t, a, meta); e != nil {
+				errs = append(errs, e...)
+				break
+			}
 		}
 	}
-	for i, s := range q.Sort {
-		if !hasProp(s.Property) && !isBuiltinSortField(s.Property) {
-			errs = append(errs, fmt.Sprintf("%s.sort[%d]: unknown property %q", prefix, i, s.Property))
+	return errs
+}
+
+// validateQuerySort checks the default sort. propErrs checks one property
+// against the types of the query.
+func validateQuerySort(prefix string, sort []SortSpec, propErrs func(at, p string) []string) []string {
+	var errs []string
+	for i, s := range sort {
+		if !isBuiltinSortField(s.Property) {
+			errs = append(errs, propErrs(fmt.Sprintf("%s.sort[%d]", prefix, i), s.Property)...)
 		}
 		if !validSortDirections[s.Direction] {
 			errs = append(errs, fmt.Sprintf("%s.sort[%d]: invalid direction %q (valid: asc, desc)", prefix, i, s.Direction))
 		}
 	}
-	for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
+	return errs
+}
+
+// validateQueryMarks checks the names of the marks and that each has a
+// condition. Package conditionlint compiles the conditions.
+func validateQueryMarks(prefix string, marks map[string]string) []string {
+	var errs []string
+	for _, m := range slices.Sorted(maps.Keys(marks)) {
 		if !queryNamePattern.MatchString(m) {
 			errs = append(errs, fmt.Sprintf("%s.marks[%s]: name must match %s", prefix, m, queryNamePattern))
 		}
-		if strings.TrimSpace(q.Marks[m]) == "" {
+		if strings.TrimSpace(marks[m]) == "" {
 			errs = append(errs, fmt.Sprintf("%s.marks[%s]: condition is required", prefix, m))
 		}
-	}
-	errs = append(errs, validateQueryParams(prefix, q, def, hasProp)...)
-	for i, f := range q.Facets {
-		if !hasProp(f) {
-			errs = append(errs, fmt.Sprintf("%s.facets[%d]: unknown property %q", prefix, i, f))
-		}
-	}
-	for i, a := range q.Anchors {
-		errs = append(errs, validateQueryAnchor(fmt.Sprintf("%s.anchors[%d]", prefix, i), q.EntityType, a, meta)...)
 	}
 	return errs
 }
@@ -171,7 +299,9 @@ func validateQueryFilters(prefix string, filters []FilterConfig) []string {
 }
 
 // validateQueryAnchor checks that the anchor's relation touches entityType on
-// the side its direction names, so a narrowed read is not always empty.
+// the side its direction names, so a narrowed read is not always empty. An
+// anchor without a direction is one for which [settleQuery] found no side, or
+// types on different sides.
 func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.Metamodel) []string {
 	def, ok := meta.GetRelationDef(a.Relation)
 	if !ok {
@@ -185,7 +315,11 @@ func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.M
 	}
 	dir := a.Direction
 	if dir == "" {
-		dir, _ = InferDirection(entityType, a.Relation, meta)
+		if _, res := InferDirection(entityType, a.Relation, meta); res == DirectionResolved {
+			return []string{fmt.Sprintf("%s: the entity_types are not all on one side of relation %q; set direction",
+				at, a.Relation)}
+		}
+		dir = DirectionOutgoing
 	}
 	side := def.From
 	if dir.IsIncoming() {
@@ -200,7 +334,7 @@ func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.M
 // queryReservedParams are request parameters a query param may not shadow.
 var queryReservedParams = []string{"page", "per_page", "sort", "via", "context", "world", "include", "q", "group_by"}
 
-func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasProp func(string) bool) []string {
+func validateQueryParams(prefix string, q Query, propErrs, scopeErrs func(at, name string) []string) []string {
 	var errs []string
 	props := map[string]string{}
 	for _, p := range slices.Sorted(maps.Keys(q.Params)) {
@@ -221,9 +355,7 @@ func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasPr
 		}
 		switch pp.Kind() {
 		case "property":
-			if !hasProp(pp.Property) {
-				errs = append(errs, fmt.Sprintf("%s: unknown property %q", at, pp.Property))
-			}
+			errs = append(errs, propErrs(at, pp.Property)...)
 			if other, dup := props[pp.Property]; dup {
 				errs = append(errs, fmt.Sprintf("%s: param %q already filters %q", at, other, pp.Property))
 			}
@@ -233,9 +365,7 @@ func validateQueryParams(prefix string, q Query, def *metamodel.EntityDef, hasPr
 				errs = append(errs, fmt.Sprintf("%s: unknown mark %q", at, pp.Mark))
 			}
 		default:
-			if _, ok := def.QueryScopes[pp.QueryScope]; !ok {
-				errs = append(errs, fmt.Sprintf("%s: unknown query_scope %q", at, pp.QueryScope))
-			}
+			errs = append(errs, scopeErrs(at, pp.QueryScope)...)
 			if q.QueryScope != "" {
 				errs = append(errs, at+": a query with a fixed query_scope cannot take a query_scope param")
 			}

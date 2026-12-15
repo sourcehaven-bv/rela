@@ -442,3 +442,80 @@ inherit_roles_through: [part-of]
 		}
 	}
 }
+
+// A run follows every direct read its subject has: a condition on the
+// subject's own values, and a role through any of several relations
+// (TKT-ZG35Z05). An inherited role still does not count. who-can agrees.
+func TestFlowRunReadQuery_ConditionalSubject(t *testing.T) {
+	p, err := acl.LoadPolicyBytes([]byte(`
+roles:
+  triager:
+    read:
+      - {type: ticket, when: "entity.status == 'open'"}
+  owner: { read: [ticket] }
+assignments: { dave: triager, alice: triager }
+role_relations:
+  owns: { confers: owner }
+  follows: { confers: owner }
+inherit_roles_through: [part-of]
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := &acl.GrantCondition{Terms: []acl.GrantTerm{{Property: "status", Op: acl.GrantEq, Literal: "open"}}}
+	if err = acl.CompileRowConditions(p, func(_, _ string) (*acl.GrantCondition, error) { return open, nil }); err != nil {
+		t.Fatal(err)
+	}
+	f := newFlowFixture(t, flowPolicy)
+	if err = p.ValidateAgainstMetamodel(flowMeta()); err != nil {
+		t.Fatal(err)
+	}
+	if f.d, err = acl.NewDeclarative(p, aclstore.MustNewGraph(f.store), f.store); err != nil {
+		t.Fatal(err)
+	}
+	opened := entity.New("TKT-2", "ticket")
+	opened.Properties = map[string]any{"status": "open"}
+	if err = f.store.UpdateEntity(t.Context(), opened); err != nil {
+		t.Fatal(err)
+	}
+	for _, id := range []string{"TKT-3", "TKT-4"} {
+		if err = f.store.CreateEntity(t.Context(), entity.New(id, "ticket")); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for run, subject := range map[string]string{"RUN-5": "TKT-3", "RUN-6": "TKT-4"} {
+		if err = f.store.CreateEntity(t.Context(), entity.New(run, entity.FlowRunType)); err != nil {
+			t.Fatal(err)
+		}
+		if _, err = f.store.CreateRelation(t.Context(),
+			entity.RelationKey{From: run, Type: entity.CarriesRelation, To: subject}, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, k := range []entity.RelationKey{
+		{From: "alice", Type: "follows", To: "TKT-3"}, {From: "TKT-4", Type: "part-of", To: "TKT-1"},
+	} {
+		if _, err = f.store.CreateRelation(t.Context(), k, nil); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if ok, rErr := f.request(t, "alice").PermitsRead(t.Context(), "ticket", "TKT-4"); rErr != nil || !ok {
+		t.Fatalf("PermitsRead(TKT-4) = %v, %v; want true through inheritance", ok, rErr)
+	}
+	for user, want := range map[string][]string{
+		"dave": {"RUN-2"}, "alice": {"RUN-1", "RUN-2", "RUN-5"}, "bob": nil,
+	} {
+		if got := f.visibleRuns(t, user); !slices.Equal(got, want) {
+			t.Errorf("%s sees %v, want %v", user, got, want)
+		}
+		for _, run := range []string{"RUN-1", "RUN-2", "RUN-3", "RUN-4", "RUN-5", "RUN-6"} {
+			attrs, rErr := f.request(t, user).AccessRoutes(t.Context(), acl.VerbRead, entity.FlowRunType, run)
+			if rErr != nil {
+				t.Fatal(rErr)
+			}
+			if got := len(attrs) > 0; got != slices.Contains(want, run) {
+				t.Errorf("who-can names %s for %s = %v, visible %v", user, run, got, want)
+			}
+		}
+	}
+}

@@ -516,11 +516,16 @@ func (p *opPlan) relationSource(
 ) (source entityFamily, created []ChangeOp, err error) {
 	created = p.sib.created(key.From, key.FromFace)
 	if len(created) > 0 && !key.FromFace.IsImplicit() {
-		return createdFamily(created), created, nil
+		source = createdFamily(created)
+		headers, headErr := store.FamilyHeaders(ctx, p.m.deps.Store, key.From)
+		source.planned = len(headers) == 0
+		return source, created, headErr
 	}
 	source, err = lookupSource(ctx, p.m, key.From, key.FromFace)
 	if len(created) > 0 && errors.Is(err, store.ErrNotFound) {
-		return createdFamily(created), created, nil
+		source = createdFamily(created)
+		source.planned = true
+		return source, created, nil
 	}
 	return source, nil, err
 }

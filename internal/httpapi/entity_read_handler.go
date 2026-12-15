@@ -6,10 +6,13 @@ import (
 	"log/slog"
 	"maps"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -70,6 +73,10 @@ type entityReadHandler struct {
 	// counts and busy flags on list rows.
 	rowExtras func(w http.ResponseWriter, r *http.Request, query map[string][]string,
 		rows []*entityPkg.Entity, data []v1.Entity) bool
+	// queryReach is [queryReach] bound to the app.
+	queryReach func(
+		ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+	) (map[string]bool, error)
 	// owners is serveOwners bound to the app.
 	owners func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool
 	// relationTarget is handleV1GetRelationTarget bound to the app.
@@ -119,6 +126,11 @@ func newEntityReadHandler(app *App) *entityReadHandler {
 		) bool {
 			return serveListRowExtras(w, r, app, query, rows, data)
 		},
+		queryReach: func(
+			ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+		) (map[string]bool, error) {
+			return queryReach(ctx, app, meta, q, query)
+		},
 		owners: func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool {
 			return serveOwners(w, r, app, rows, data)
 		},
@@ -156,15 +168,19 @@ func (h *entityReadHandler) handleV1EntityCollection(w http.ResponseWriter, r *h
 	}
 }
 
-// wireListRows serializes a list's rows with their edges, row fields,
-// versions and world provenance.
+// wireListRows serializes a page's rows with their edges, row fields,
+// versions and world provenance. A failed read is a gate error.
 //
 //archplan:auth=required
 func (h *entityReadHandler) wireListRows(
 	ctx context.Context, state *Schema, plural func(*entityPkg.Entity) string, query map[string][]string,
-	withContent bool,
-	entities []*entityPkg.Entity, outgoing, incoming [][]*entityPkg.Relation, visibleNeighbors map[string]bool,
-) []v1.Entity {
+	withContent bool, entities []*entityPkg.Entity,
+) ([]v1.Entity, error) {
+	outgoing, incoming, visibleNeighbors, err := servedFacePageEdges(
+		ctx, h.reader(), h.worldNeighbors(), h.visible(), entities)
+	if err != nil {
+		return nil, err
+	}
 	data := make([]v1.Entity, 0, len(entities))
 	pageCtx, rowFields := primeRowFields(ctx, h.fields(), entities, query)
 	aff := h.affordances()
@@ -178,17 +194,46 @@ func (h *entityReadHandler) wireListRows(
 		}
 		data = append(data, v1Entity)
 	}
-	return data
+	return data, nil
+}
+
+// ownPlural gives each row the plural of its own type, for a read over
+// several types.
+func ownPlural(meta *metamodel.Metamodel) func(*entityPkg.Entity) string {
+	plural := pluralOf(meta)
+	return func(e *entityPkg.Entity) string { return plural(e.Type) }
 }
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
-	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
-	query, qerr := expandNamedQuery(state.Cfg, typeName, query)
+	asked, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
+	h.serveTypeRows(w, r, typeName, plural, asked, listLink{path: "/api/v1/" + plural, query: asked})
+}
+
+// serveTypeRows answers a list read of one type. asked is the request's query,
+// and link the address the client asked, which differ when another route
+// delegates here.
+func (h *entityReadHandler) serveTypeRows(
+	w http.ResponseWriter, r *http.Request, typeName, plural string, asked url.Values, link listLink,
+) {
+	state, aff := h.schema(), h.affordances()
+	query, qerr := expandNamedQuery(state.Cfg, typeName, asked)
 	if qerr != nil {
 		writeNamedQueryError(w, r, qerr)
 		return
 	}
-	page, perPage := parseV1Pagination(query)
+	var sortIgnored []string
+	if asked.Has(queryIDParam) {
+		sortIgnored = replaceHiddenSort(r.Context(), h.fields(), []string{typeName}, asked, query)
+	}
+	page, perPage, perr := parseV1Pagination(query)
+	if perr != nil {
+		writeListPipelineError(w, r, perr)
+		return
+	}
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
@@ -219,15 +264,12 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 
 	includes := query.Get("include")
 
-	outgoingByRow, incomingByRow, visibleNeighbors, werr := servedFacePageEdges(
-		r.Context(), h.reader(), h.worldNeighbors(), h.visible(), entities)
+	data, werr := h.wireListRows(
+		r.Context(), state, func(*entityPkg.Entity) string { return plural }, query, withContent, entities)
 	if werr != nil {
 		writeGateError(w, r, werr)
 		return
 	}
-
-	data := h.wireListRows(r.Context(), state, func(*entityPkg.Entity) string { return plural }, query, withContent,
-		entities, outgoingByRow, incomingByRow, visibleNeighbors)
 	var included map[string]v1.Entity
 
 	if includes != "" {
@@ -246,6 +288,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 			ManualOrder:     ordering == nil && manualOrderApplies(r.Context(), h.lists(), state, query),
 			Groups:          grouped.groups,
 			GroupsTruncated: grouped.truncated,
+			SortIgnored:     sortIgnored,
 		},
 		Actions: addToolbarActions(r.Context(), state.Cfg, typeName,
 			h.affordances().computeCollectionActions(r.Context(), typeName)),
@@ -254,7 +297,7 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	if grouped.groups != nil {
 		w.Header().Set("X-Total-Count", strconv.Itoa(total))
 	} else {
-		setListHeaders(w, r, page, perPage, total, plural)
+		setListHeaders(w, link, page, perPage, total, total)
 	}
 
 	if linkable != nil {
@@ -265,23 +308,27 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 		return
 	}
 
-	if len(included) > 0 {
-		type listWithIncludes struct {
-			Data     []v1.Entity          `json:"data"`
-			Meta     v1.ListMeta          `json:"meta"`
-			Included map[string]v1.Entity `json:"included,omitempty"`
-			Actions  map[string]bool      `json:"_actions,omitempty"`
-		}
-		writeV1JSON(w, http.StatusOK, listWithIncludes{
-			Data:     resp.Data,
-			Meta:     resp.Meta,
-			Included: included,
-			Actions:  resp.Actions,
-		})
+	writeListResponse(w, resp, included)
+}
+
+// writeListResponse writes resp, with the rows an `include` loaded beside it.
+func writeListResponse(w http.ResponseWriter, resp v1.ListResponse, included map[string]v1.Entity) {
+	if len(included) == 0 {
+		writeV1JSON(w, http.StatusOK, resp)
 		return
 	}
-
-	writeV1JSON(w, http.StatusOK, resp)
+	type listWithIncludes struct {
+		Data     []v1.Entity          `json:"data"`
+		Meta     v1.ListMeta          `json:"meta"`
+		Included map[string]v1.Entity `json:"included,omitempty"`
+		Actions  map[string]bool      `json:"_actions,omitempty"`
+	}
+	writeV1JSON(w, http.StatusOK, listWithIncludes{
+		Data:     resp.Data,
+		Meta:     resp.Meta,
+		Included: included,
+		Actions:  resp.Actions,
+	})
 }
 
 func (h *entityReadHandler) handleV1SingleEntity(
@@ -629,13 +676,18 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	limit, ok := parseSearchLimit(r.URL.Query().Get("limit"))
+	params, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
+	limit, ok := parseSearchLimit(params.Get("limit"))
 	if !ok {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_limit",
 			fmt.Sprintf("limit must be an integer between 1 and %d", maxSearchLimit), "")
 		return
 	}
-	page, ok := parseSearchPage(r.URL.Query().Get("page"))
+	page, ok := parseSearchPage(params.Get("page"))
 	if !ok {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_page",
 			fmt.Sprintf("page must be an integer between 1 and %d", maxSearchPage), "")
@@ -646,31 +698,36 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		perPage = maxSearchResults
 	}
 	meta := h.schema().Meta
-	relCtx, werr := parseSearchRelation(meta, r.URL.Query())
+	relCtx, werr := parseSearchRelation(meta, params)
 	if werr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, werr.Code, werr.Detail, werr.Path)
 		return
 	}
-	query := r.URL.Query().Get("q")
+	query := params.Get("q")
 	if query == "" {
 		writeV1JSON(w, http.StatusOK, v1.LinkListResponse{Data: []v1.LinkRow{}, Meta: v1.ListMeta{}})
 		return
 	}
 
-	typeFilter := r.URL.Query().Get("type")
+	typeFilter := params.Get("type")
 	if _, declared := meta.Entities[typeFilter]; declared {
 		query = "type:" + typeFilter + " " + query
 	}
 
 	offset := (page - 1) * perPage
+	groupBy := params.Get(groupByParam)
+	var shared *sharedHits
+	if groupBy != "" {
+		shared = &sharedHits{}
+	}
 	entities, total, capped, err := h.queries().searchPage(r.Context(), query,
-		queryOptions{limit: perPage, exactType: typeFilter, offset: offset})
+		queryOptions{limit: perPage, exactType: typeFilter, offset: offset, shared: shared})
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
 
-	if wantContent(r.URL.Query()) {
+	if wantContent(params) {
 		if cErr := loadRowContent(r.Context(), h.services().Store, entities); cErr != nil {
 			writeListPipelineError(w, r, fmt.Errorf("%w: %w", errListLoad, cErr))
 			return
@@ -682,17 +739,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	data := make([]v1.Entity, 0, len(entities))
-	pageCtx := primeVerdicts(r.Context(), h.fields(), entities)
-	for _, e := range entities {
-		entityDef := meta.Entities[e.Type]
-		plural := entityDef.GetPlural(e.Type)
-		row := h.serializer().forWireRelated(pageCtx, e, nil, nil, nil, meta, plural)
-		if !worldScopeFrom(r.Context()).IsTrivial() {
-			row.World = worldProvenance(r.Context(), e)
-		}
-		data = append(data, row)
-	}
+	data := h.searchRows(r.Context(), meta, entities)
 	if !h.owners(w, r, entities, data) {
 		return
 	}
@@ -707,8 +754,8 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 			Capped:  capped,
 		},
 	}
-	if groupBy := r.URL.Query().Get(groupByParam); groupBy != "" {
-		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy)
+	if groupBy != "" {
+		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy, shared)
 		if err != nil {
 			writeListPipelineError(w, r, err)
 			return
@@ -716,6 +763,24 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeV1JSON(w, http.StatusOK, resp)
+}
+
+// searchRows is the wire form of the rows of one search page, in order.
+func (h *entityReadHandler) searchRows(
+	ctx context.Context, meta *metamodel.Metamodel, entities []*entityPkg.Entity,
+) []v1.Entity {
+	data := make([]v1.Entity, 0, len(entities))
+	pageCtx := primeVerdicts(ctx, h.fields(), entities)
+	for _, e := range entities {
+		entityDef := meta.Entities[e.Type]
+		plural := entityDef.GetPlural(e.Type)
+		row := h.serializer().forWireRelated(pageCtx, e, nil, nil, nil, meta, plural)
+		if !worldScopeFrom(ctx).IsTrivial() {
+			row.World = worldProvenance(ctx, e)
+		}
+		data = append(data, row)
+	}
+	return data
 }
 
 // resolveV1Includes expands `?include=` for a set of rows into the

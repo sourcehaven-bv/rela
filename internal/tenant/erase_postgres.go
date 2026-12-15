@@ -182,6 +182,7 @@ func refuseUnerasedObjects(ctx context.Context, conn *pgx.Conn, schema string) e
 		return nil
 	}
 	var used bool
+	// nosemgrep: pgx-sqli -- pgx.Identifier quotes the schema; a table name cannot be a bound parameter.
 	if err := conn.QueryRow(ctx, "SELECT EXISTS (SELECT 1 FROM "+pgx.Identifier{schema, "attachments"}.Sanitize()+
 		" WHERE object_sha256 IS NOT NULL)").Scan(&used); err != nil {
 		return fmt.Errorf("check attachment objects: %w", err)

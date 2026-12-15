@@ -57,9 +57,10 @@ Out:
 **Technical Approach:**
 
 1. Add the optional interface `visibility.BatchRowGate` with `ReadableFacesByType(ctx, idsByType) (map[string]acl.FaceVerdicts, error)`.
-Add the helper `visibility.ReadableFacesByType(ctx, gate RowGate, idsByType)`.
+Add the helper `visibility.RowVerdictsByType(ctx, gate RowGate, idsByType)`.
 It uses the batch method when the gate has one. Otherwise it loops
-`ReadableFacesMany` in sorted type order and returns the first error.
+`ReadableFacesMany` in sorted type order and joins the per-type errors with
+`errors.Join`. Either way the result holds every answered type, also on error.
 2. Implement the batch method on the production gates:
    - `DeclarativeGate`: `RequestFrom`, then `acl.ReadableFacesByType`.
    - httpapi `aclReadGate`: `acl.ReadableFacesByType` on its request.
@@ -70,7 +71,7 @@ query.
    - Lenient callers log once and drop the unanswered types.
    - Strict callers (`conflictsReadable`, `EndpointsReadableErr`) return the error.
    - `gateHeaders` makes the batch call first, then the face-set lookup per type. `onGateErr` runs once per type that is unanswered or whose face set failed.
-4. `primeRowRefs` calls `acl.ReadableFacesByType` directly, because it holds an `*acl.Request`. It memoizes only the answered types.
+4. `primeRowRefs` calls `acl.ReadableFacesByType` directly, because it holds an `*acl.Request`. It memoizes a type the call left unanswered as unreadable, so the page asks the store once on a gate error.
 5. Guards against a silently lost batch method:
    - compile checks on `DeclarativeGate`, `ctxRowGate` and `aclReadGate`;
    - a test that the gate the request carries is a `BatchRowGate`;
@@ -114,7 +115,7 @@ Logs keep today's fields (type and count) and include no ids.
 1. Visibility budget: a `DeclarativeGate` over a `storetest.Counting` store, with relation-scoped grants on three types.
    - `EndpointsReadable` over relations between those types makes exactly one `MatchingFacesBatch` call and no `MatchingFaces` calls, at 10 and 50 relations.
    - `PolicyReader` listing does the same.
-2. Helper: the fallback over a plain `RowGate` matches the per-type answers, and an error from one type fails the whole call.
+2. Helper: a plain `RowGate` takes the per-type fallback, and an error for one type leaves the other types answered (`TestResolver_ResolveHeadersRowGateErrorHidesOnlyItsType`). The batch path keeps the fixed-verdict types next to the error (`TestReadableFacesByType_FailedBatchKeepsFixedTypes`).
 3. httpapi: golden files show the store-call change with equal or lower totals. The existing conflict, history-origin and view gate tests stay green.
 4. affordances: the existing row-ref tests pass, and one test counts a single gate store call for two target types.
 
@@ -123,7 +124,7 @@ for a type (denied); a family stored under two types (dropped before the gate,
 as today).
 
 **Negative Tests:**
-- A gate error drops every type (visibility and httpapi).
+- A gate error drops only the unanswered types, on the batch path and the per-type fallback (`testFilterGateError`, `TestResolver_ResolveHeadersRowGateErrorHidesOnlyItsType`).
 - `EndpointsReadableErr` returns the error.
 - No Request gives `ErrNoIdentity`.
 
@@ -134,7 +135,7 @@ as today).
 - [x] Effort estimated (xs/s/m/l/xl)
 
 **Risks:**
-- A test double that asserts per-type error isolation. Mitigation: update it to the batch rule, and record the rule in the doc comments.
+- A test double that asserts per-type error isolation. Mitigation: the rule stays per type, since only unanswered types drop. `testFilterGateError` runs on the batch path and on a per-type gate, and the rule is in the doc comments.
 - Effort: m.
 
 ## Documentation Planning

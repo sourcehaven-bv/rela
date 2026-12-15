@@ -613,6 +613,18 @@ type entityFamily struct {
 	id    string
 	typ   string
 	faces []entity.Face
+	// planned is set when no face is stored yet: an earlier op of a changeset
+	// creates the entity.
+	planned bool
+}
+
+// authID is the id an authorization of an edge from f names: none for a
+// planned entity, so that conditional grants judge it as a new one.
+func (f entityFamily) authID(id string) string {
+	if f.planned {
+		return ""
+	}
+	return id
 }
 
 // lookupFamilies reads the families of ids in one header query, keyed by id.
@@ -731,7 +743,9 @@ func relationWriteSubject(
 // runs for an edge from fromID (type fromType) with the given tail. It is
 // exported so a caller that answers "may this principal create the edge?"
 // ahead of the write asks the question the write will ask, instead of a copy
-// of it. It reads no store: the answer depends on the schema and the grants.
+// of it. It reads no store. The answer depends on the schema, the grants and,
+// for a type with conditional grants, the stored row of fromID. An empty
+// fromID is an entity that is not stored yet.
 func RelationCreateRequest(
 	meta *metamodel.Metamodel, relType, fromType, fromID string, tail entity.Face,
 ) acl.WriteRequest {

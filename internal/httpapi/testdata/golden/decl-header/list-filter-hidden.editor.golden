@@ -2,7 +2,7 @@ request: GET /api/v1/tickets/?filter[secret][contains]=brav
 identity: header editor@example.test
 status: 200
 header X-Total-Count: 1
-header Link: </api/v1/tickets?page=1&per_page=25>; rel="first", </api/v1/tickets?page=1&per_page=25>; rel="last"
+header Link: </api/v1/tickets?filter%5Bsecret%5D%5Bcontains%5D=brav&page=1&per_page=25>; rel="first", </api/v1/tickets?filter%5Bsecret%5D%5Bcontains%5D=brav&page=1&per_page=25>; rel="last"
 reads: GraphQueryHeaders=2 ListEntityHeaders=1 ListRelations=3 MatchingFaces=1
 breadth: ListEntityHeaders=2/1 ListRelations=2/3 MatchingFaces=1/1
 bodies: GraphQuery=4/2 ListEntityHeaders=0/1

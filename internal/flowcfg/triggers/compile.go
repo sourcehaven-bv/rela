@@ -301,7 +301,8 @@ func (e *Engine) matchClause(ctx context.Context, c clause, ent *entity.Entity) 
 		return err == nil && m
 	case clauseLegacy:
 		rec := filter.Record{ID: ent.ID, Type: ent.Type, Properties: ent.Properties}
-		m, err := filter.Match(rec, c.filter, &c.prop, e.meta)
+		bound := filter.BindDateVariables([]*filter.Filter{c.filter}, e.evaluator().ReadTime(ctx))
+		m, err := filter.Match(rec, bound[0], &c.prop, e.meta)
 		return err == nil && m
 	default:
 		return matchSimple(ent.Properties[c.filter.Property], c.filter)

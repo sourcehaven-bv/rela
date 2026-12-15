@@ -5,6 +5,7 @@ package bleveindex
 import (
 	"errors"
 	"fmt"
+	"math"
 	"os"
 	"slices"
 	"strings"
@@ -482,15 +483,22 @@ var _ search.AdmittingBackend = (*Index)(nil)
 // admit trimming each matched entity's family before the world ranks it.
 // The families of every matched id are admitted in ONE call, so the cost of
 // admission does not grow with the number of hits.
+//
+// Without a limit it returns every hit. A cap here would count faces before
+// admit runs, so faces the reader may not see would push out ones they may.
 func (idx *Index) SearchAdmitted(
 	text string, limit int, w store.WorldScope, admit search.AdmitFunc,
 ) ([]search.Face, error) {
 	if !w.IsSet() {
 		return nil, fmt.Errorf("%w: search with an unset world", store.ErrInvalidQuery)
 	}
-	words := strings.Fields(text)
-	if len(words) == 0 {
-		return nil, nil
+	words, err := search.Terms(text)
+	if err != nil || len(words) == 0 {
+		return nil, err
+	}
+	err = checkWildcards(words)
+	if err != nil {
+		return nil, err
 	}
 
 	queries := make([]query.Query, 0, len(words)+2)
@@ -519,7 +527,7 @@ func (idx *Index) SearchAdmitted(
 	queries = append(queries, idPrefix)
 
 	for _, word := range words {
-		queries = append(queries, buildBoostedWordQuery(strings.ToLower(word)))
+		queries = append(queries, buildBoostedWordQuery(word))
 	}
 
 	finalQuery := bleve.NewDisjunctionQuery(queries...)
@@ -528,7 +536,11 @@ func (idx *Index) SearchAdmitted(
 	if limit > 0 {
 		req.Size = limit
 	} else {
-		req.Size = 10000 // practical upper bound
+		docs, countErr := idx.index.DocCount()
+		if countErr != nil {
+			return nil, fmt.Errorf("bleveindex: count documents: %w", countErr)
+		}
+		req.Size = int(min(max(docs, 1), math.MaxInt32)) //nolint:gosec // G115: capped at MaxInt32
 	}
 	// Rank by score, then by id as a tie-break. Ties are common here —
 	// a query like "requirement" matches every entity of that type with
@@ -549,8 +561,10 @@ func (idx *Index) SearchAdmitted(
 	}
 	if admit != nil {
 		// Admission needs each candidate's type. In the trivial world the
-		// hits are the whole candidate set, so they carry it themselves.
-		req.Fields = []string{"type", "face"}
+		// hits are the whole candidate set, so they carry it themselves, as
+		// a last sort key: the id has decided the order by then, and a
+		// stored field costs a read of the document per hit.
+		req.Sort = append(req.Sort, &searchpkg.SortField{Field: "type", Type: searchpkg.SortFieldAsString})
 	}
 
 	result, err := idx.index.Search(req)
@@ -670,7 +684,7 @@ func (idx *Index) resolveAdmittedHits(
 		parsed = append(parsed, faceHit{id: id, face: ptr})
 		if w.IsTrivial() {
 			if ptr.IsImplicit() && !seenID[id] {
-				typ, _ := hit.Fields["type"].(string)
+				typ := hit.Sort[len(hit.Sort)-1]
 				cands = append(cands, search.Candidate{ID: id, Type: typ, Face: ptr})
 			}
 		} else if !seenID[id] {
@@ -777,13 +791,17 @@ func (idx *Index) Close() error {
 	return idx.index.Close()
 }
 
+// buildBoostedWordQuery matches word in each of [boostedFields]. A word of '*'
+// only matches every document, as every document holds a word.
 func buildBoostedWordQuery(word string) query.Query {
-	isWildcard := strings.ContainsAny(word, "*?")
+	if isWildcard(word) && matchesEveryWord(word) {
+		return bleve.NewMatchAllQuery()
+	}
 	queries := make([]query.Query, 0, len(boostedFields))
 
 	for _, f := range boostedFields {
 		var q query.Query
-		if isWildcard {
+		if isWildcard(word) {
 			wq := bleve.NewWildcardQuery(word)
 			wq.SetField(f.field)
 			wq.SetBoost(f.boost)

@@ -122,21 +122,46 @@ func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 			return err
 		}
 	}
-	for _, next := range []*store.RelationPredicate{
-		p.EndpointMatch.HasInbound, p.EndpointMatch.HasOutbound,
-	} {
-		if next == nil {
-			continue
+	return checkEndpointChain(p.EndpointMatch, nesting+1)
+}
+
+// checkEndpointChain validates the hops and the gate m carries. Its
+// relations sit at the given nesting.
+func checkEndpointChain(m *store.EndpointPredicate, nesting int) error {
+	if m.Any != nil && (len(m.Any) == 0 || m.EntityType == "") {
+		return fmt.Errorf("%w: an endpoint gate needs an entity type and at least one branch", store.ErrInvalidQuery)
+	}
+	for _, br := range m.Any {
+		if err := store.ValidatePropPredicates(br.Props); err != nil {
+			return err
 		}
+	}
+	for _, next := range endpointRelations(m) {
 		if len(next.InheritThrough) > 0 || len(next.EntityInheritThrough) > 0 {
-			return errors.New(
-				"graphquerynaive: inheritance expansion is not supported on a nested endpoint match")
+			return errNestedInheritance
 		}
-		if err := checkEndpointShape(next, nesting+1); err != nil {
+		if err := checkEndpointShape(next, nesting); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// errNestedInheritance refuses an inheritance expansion on a nested hop. The
+// SQL backends cannot emit one there, and the same policy must not gate
+// differently per backend.
+var errNestedInheritance = errors.New(
+	"graphquerynaive: inheritance expansion is not supported on a nested endpoint match")
+
+// endpointRelations lists the relation predicates m carries, in its chained
+// hops and in its gate.
+func endpointRelations(m *store.EndpointPredicate) []*store.RelationPredicate {
+	all := make([]*store.RelationPredicate, 0, 2+2*len(m.Any))
+	all = append(all, m.HasInbound, m.HasOutbound)
+	for _, br := range m.Any {
+		all = append(all, br.HasInbound, br.HasOutbound)
+	}
+	return slices.DeleteFunc(all, func(p *store.RelationPredicate) bool { return p == nil })
 }
 
 // DepthCap bounds every transitive walk performed by the naive
@@ -360,8 +385,15 @@ func MatchingFaces(ctx context.Context, r Reader, q store.GraphQuery, ids []stri
 // granted `read: [page@published]` would match the draft face here while the
 // plain list beside it correctly hid it.
 func collectByType(ctx context.Context, r Reader, q store.GraphQuery, ids []string) ([]*entity.Entity, error) {
+	return collectByTypeAt(ctx, r, q, ids, 0)
+}
+
+// collectByTypeAt is [collectByType] for rows at an endpoint nesting level.
+func collectByTypeAt(
+	ctx context.Context, r Reader, q store.GraphQuery, ids []string, nesting int,
+) ([]*entity.Entity, error) {
 	if w, ok := q.Faces.World(); ok && len(q.Any) > 0 && !w.IsTrivial() {
-		return collectBranchPrimes(ctx, r, q, w, ids)
+		return collectBranchPrimes(ctx, r, q, w, ids, nesting)
 	}
 	var out []*entity.Entity
 	for e, err := range r.ListEntities(ctx, store.EntityQuery{
@@ -406,7 +438,7 @@ func skipUnreadable(q store.GraphQuery, err error) bool {
 // backends put it in the same WHERE clause the world's DISTINCT ON ranks
 // over, and this is the in-Go equivalent.
 func collectBranchPrimes(
-	ctx context.Context, r Reader, q store.GraphQuery, w store.WorldScope, ids []string,
+	ctx context.Context, r Reader, q store.GraphQuery, w store.WorldScope, ids []string, nesting int,
 ) ([]*entity.Entity, error) {
 	rows := map[string]*entity.Entity{}
 	var cands []store.WorldCandidate
@@ -425,7 +457,7 @@ func collectBranchPrimes(
 		seen = seen && !past
 		if !seen {
 			var hErr error
-			if holds, hErr = branchRelationHolds(ctx, r, e, q); hErr != nil {
+			if holds, hErr = branchRelationHolds(ctx, r, e, q, nesting); hErr != nil {
 				return nil, hErr
 			}
 			branchHolds[e.ID] = holds
@@ -550,10 +582,12 @@ func heldRows(
 
 // branchRelationHolds evaluates the relation half of each branch of q.Any
 // for e. A branch without one holds.
-func branchRelationHolds(ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery) ([]bool, error) {
+func branchRelationHolds(
+	ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery, nesting int,
+) ([]bool, error) {
 	holds := make([]bool, len(q.Any))
 	for i, br := range q.Any {
-		ok, err := branchEdgesHold(ctx, r, e, br, q.Faces)
+		ok, err := branchEdgesHold(ctx, r, e, br, q.Faces, nesting)
 		if err != nil {
 			return nil, err
 		}
@@ -565,7 +599,7 @@ func branchRelationHolds(ctx context.Context, r Reader, e *entity.Entity, q stor
 // branchEdgesHold reports whether both relation halves of br hold for e. A
 // half that is nil holds.
 func branchEdgesHold(
-	ctx context.Context, r Reader, e *entity.Entity, br store.GraphBranch, sel store.FaceSelection,
+	ctx context.Context, r Reader, e *entity.Entity, br store.GraphBranch, sel store.FaceSelection, nesting int,
 ) (bool, error) {
 	if br.HasInbound == nil && br.HasOutbound == nil {
 		return true, nil
@@ -575,13 +609,13 @@ func branchEdgesHold(
 	}
 	ctx = store.ReadToday(ctx) // an Any branch is an ACL gate (DEC-TDEF3GD)
 	if br.HasInbound != nil {
-		ok, err := matchesPredicate(ctx, r, e, *br.HasInbound, store.DirectionIncoming, sel)
+		ok, err := matchesPredicateAt(ctx, r, e, *br.HasInbound, store.DirectionIncoming, sel, nesting)
 		if err != nil || !ok {
 			return false, err
 		}
 	}
 	if br.HasOutbound != nil {
-		ok, err := matchesPredicate(ctx, r, e, *br.HasOutbound, store.DirectionOutgoing, sel)
+		ok, err := matchesPredicateAt(ctx, r, e, *br.HasOutbound, store.DirectionOutgoing, sel, nesting)
 		if err != nil || !ok {
 			return false, err
 		}
@@ -641,7 +675,7 @@ func matches(ctx context.Context, r Reader, e *entity.Entity, q store.GraphQuery
 		// Under a world the candidates were already branch-filtered before
 		// ranking (collectBranchPrimes); re-checking the prime here is a
 		// no-op there and the whole check for the default world.
-		return matchesAny(ctx, r, e, q.Any, q.Faces)
+		return matchesAny(ctx, r, e, q.Any, q.Faces, 0)
 	}
 	return true, nil
 }
@@ -720,7 +754,7 @@ func matchesNarrowing(e *entity.Entity, branches []store.NarrowBranch) (bool, er
 
 // matchesAny reports whether at least one branch holds for e's stored face.
 func matchesAny(
-	ctx context.Context, r Reader, e *entity.Entity, branches []store.GraphBranch, sel store.FaceSelection,
+	ctx context.Context, r Reader, e *entity.Entity, branches []store.GraphBranch, sel store.FaceSelection, nesting int,
 ) (bool, error) {
 	for _, br := range branches {
 		ok, err := branchRowHolds(ctx, r, e, br)
@@ -730,7 +764,7 @@ func matchesAny(
 		if !ok {
 			continue
 		}
-		if ok, err = branchEdgesHold(ctx, r, e, br, sel); err != nil || ok {
+		if ok, err = branchEdgesHold(ctx, r, e, br, sel, nesting); err != nil || ok {
 			return ok, err
 		}
 	}
@@ -963,12 +997,6 @@ func matchesPredicateAt(
 	ctx context.Context, r Reader, e *entity.Entity,
 	p store.RelationPredicate, dir store.Direction, sel store.FaceSelection, nesting int,
 ) (bool, error) {
-	if p.Gate {
-		if ok, err := sameEntity(ctx, r, e); err != nil || !ok {
-			return false, err
-		}
-		ctx = store.ReadToday(ctx)
-	}
 	endpoints, err := expandSet(ctx, r, p.Endpoints, p.InheritThrough, p.Depth)
 	if err != nil {
 		return false, err
@@ -1101,18 +1129,9 @@ func matchesEndpoint(
 		return false, fmt.Errorf(
 			"graphquerynaive: endpoint match nested deeper than %d hops", depthCap)
 	}
-	// The SQL backends cannot emit an inheritance expansion on a NESTED hop
-	// (see pgstore.checkEndpointNesting). This backend could — expandSet is
-	// right there — but doing so would make the same policy and principal gate
-	// differently per backend, which for an ACL-folded predicate is worse than
-	// refusing. Refuse in both, so the store contract has one answer.
-	for _, next := range []*store.RelationPredicate{p.HasInbound, p.HasOutbound} {
-		if next == nil {
-			continue
-		}
+	for _, next := range endpointRelations(p) {
 		if len(next.InheritThrough) > 0 || len(next.EntityInheritThrough) > 0 {
-			return false, errors.New(
-				"graphquerynaive: inheritance expansion is not supported on a nested endpoint match")
+			return false, errNestedInheritance
 		}
 	}
 	// The endpoint's own selection wins; otherwise it inherits the enclosing
@@ -1122,18 +1141,40 @@ func matchesEndpoint(
 	if !p.Faces.IsZero() {
 		sel = p.Faces
 	}
-	for found, err := range r.ListEntities(ctx, store.EntityQuery{
-		Type: p.EntityType, IDs: []string{id}, Faces: sel,
-	}) {
-		if err != nil {
-			return false, err
-		}
-		ok, err := matchesEndpointRow(ctx, r, found, p, sel, nesting)
-		if err != nil || ok {
+	rows, err := endpointRows(ctx, r, id, p, sel, nesting)
+	if err != nil {
+		return false, err
+	}
+	for _, row := range rows {
+		if ok, err := matchesEndpointRow(ctx, r, row, p, sel, nesting); err != nil || ok {
 			return ok, err
 		}
 	}
 	return false, nil
+}
+
+// endpointRows returns the rows of id that sel reads and p.Any admits. The
+// branches trim the faces before a world ranks them, as [collectByType] does
+// for the rows a query returns.
+func endpointRows(
+	ctx context.Context, r Reader, id string, p *store.EndpointPredicate, sel store.FaceSelection, nesting int,
+) ([]*entity.Entity, error) {
+	q := store.GraphQuery{EntityType: p.EntityType, Faces: sel, Any: p.Any}
+	rows, err := collectByTypeAt(ctx, r, q, []string{id}, nesting+1)
+	if err != nil || len(p.Any) == 0 {
+		return rows, err
+	}
+	admitted := rows[:0]
+	for _, row := range rows {
+		ok, err := matchesAny(ctx, r, row, p.Any, sel, nesting+1)
+		if err != nil {
+			return nil, err
+		}
+		if ok {
+			admitted = append(admitted, row)
+		}
+	}
+	return admitted, nil
 }
 
 // matchesEndpointRow tests one stored row of an endpoint against p: its own

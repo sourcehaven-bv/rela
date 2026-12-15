@@ -24,17 +24,15 @@ func Match(rec Record, filter *Filter, propDef *metamodel.PropertyDef, m *metamo
 	val := rec.Properties[filter.Property]
 
 	// Handle list types (multi-select) - check if any element matches
-	if list, ok := val.([]string); ok {
-		return matchList(list, filter, propDef, m)
-	}
-	if list, ok := val.([]any); ok {
-		strList := make([]string, 0, len(list))
-		for _, item := range list {
-			if s, ok := item.(string); ok {
-				strList = append(strList, s)
-			}
+	switch list := val.(type) {
+	case []string:
+		elems := make([]any, len(list))
+		for i, item := range list {
+			elems[i] = item
 		}
-		return matchList(strList, filter, propDef, m)
+		return matchList(elems, filter, propDef, m)
+	case []any:
+		return matchList(list, filter, propDef, m)
 	}
 
 	// Emptiness is decided by internal/propmatch — the single authoritative
@@ -116,50 +114,136 @@ func EnumValues(m *metamodel.Metamodel, pd metamodel.PropertyDef) ([]string, boo
 	return nil, false
 }
 
-// matchList checks if any element in a list matches the filter.
-// For = operator: returns true if ANY element equals the filter value
-// For != operator: returns true if NO element equals the filter value
-func matchList(list []string, filter *Filter, propDef *metamodel.PropertyDef, _ *metamodel.Metamodel) (bool, error) {
-	// An empty list is empty in the same sense an absent key is —
-	// delegated to propmatch so this path cannot drift from the scalar
-	// one (or from the store-side pushdown, which answers the same
-	// predicate on the same data).
-	if len(list) == 0 {
-		if filter.Operator == OpEqual || filter.Operator == OpNotEqual {
-			op := propmatch.OpEqual
-			if filter.Operator == OpNotEqual {
-				op = propmatch.OpNotEqual
-			}
-			return propmatch.Decide([]string{}, op, filter.Value) == propmatch.Match, nil
+// matchList compares a list with the filter, each element by the property's
+// declared type. != holds when no element equals the value, and every other
+// operator when any element matches. An empty list and an empty filter value
+// follow [propmatch.Decide], as for a scalar.
+//
+// An element that is not of the declared type matches nothing. On a property
+// declared as one value it is an error when no element matches, as it is for
+// a malformed scalar.
+func matchList(list []any, filter *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) (bool, error) {
+	equality := filter.Operator == OpEqual || filter.Operator == OpNotEqual
+	if len(list) == 0 || (equality && filter.Value == "") {
+		if !equality {
+			return false, nil
 		}
-		return false, nil
+		op := propmatch.OpEqual
+		if filter.Operator == OpNotEqual {
+			op = propmatch.OpNotEqual
+		}
+		return propmatch.Decide(list, op, filter.Value) == propmatch.Match, nil
+	}
+	if err := checkListClause(filter, propDef, m); err != nil {
+		return false, err
 	}
 
-	// A decimal list compares by number, so "2.50" is a member of
-	// ["2.5"].
-	if propDef != nil && propDef.Type == metamodel.PropertyTypeDecimal {
-		return matchDecimalList(list, filter)
-	}
-
-	// For != operator, we want to return true only if NO element matches
+	elem := *filter
 	if filter.Operator == OpNotEqual {
-		if slices.Contains(list, filter.Value) {
-			return false, nil // Found a match, so != is false
-		}
-		return true, nil // No element matched, so != is true
+		elem.Operator = OpEqual
 	}
-
-	// For all other operators, check if ANY element matches
-	for _, s := range list {
-		matched, err := matchString(s, filter)
+	var malformed error
+	found := slices.ContainsFunc(list, func(item any) bool {
+		matched, err := matchElement(item, &elem, propDef)
 		if err != nil {
-			return false, err
+			malformed = err
 		}
-		if matched {
-			return true, nil
-		}
+		return err == nil && matched
+	})
+	if !found && malformed != nil && propDef != nil && !propDef.List {
+		return false, malformed
 	}
-	return false, nil
+	return found != (filter.Operator == OpNotEqual), nil
+}
+
+// matchElement compares one list element by the declared type. An enum or
+// custom type compares as a string, without a check that the filter value is
+// one of its values.
+func matchElement(item any, filter *Filter, propDef *metamodel.PropertyDef) (bool, error) {
+	switch listElemType(propDef) {
+	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
+		return matchDate(item, filter, propDef)
+	case metamodel.PropertyTypeInteger:
+		return matchInteger(item, filter)
+	case metamodel.PropertyTypeDecimal:
+		return matchDecimal(item, filter)
+	case metamodel.PropertyTypeBoolean:
+		return matchBoolean(item, filter)
+	default:
+		return matchString(item, filter)
+	}
+}
+
+// listElemType is the declared type of a list's elements.
+//
+// Nil: accepted — a property without a definition compares as a string.
+func listElemType(propDef *metamodel.PropertyDef) string {
+	if propDef == nil {
+		return metamodel.PropertyTypeString
+	}
+	return propDef.Type
+}
+
+// checkListClause returns the error a clause gives on every non-empty list:
+// an operator the element type does not support, or a value that does not
+// parse as that type, which includes a date variable the caller did not bind.
+func checkListClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
+	if err := checkListOperator(f.Operator, propDef, m); err != nil {
+		return err
+	}
+	if parsedByType(listElemType(propDef)) {
+		return checkFilterValue(f.Value, propDef)
+	}
+	return nil
+}
+
+// checkListOperator returns an error for an operator that the elements of a
+// list do not support. Elements compared as strings, enum values included,
+// support every operator except the ordered ones.
+func checkListOperator(op Operator, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
+	typ := listElemType(propDef)
+	if parsedByType(typ) {
+		return validateOperatorForType(op, propDef, m)
+	}
+	if isOrdered(op) {
+		return fmt.Errorf("operator %q not supported for a list of %s", op, typ)
+	}
+	return nil
+}
+
+func isOrdered(op Operator) bool {
+	return op == OpLess || op == OpLessEqual || op == OpGreater || op == OpGreaterEqual
+}
+
+// parsedByType reports whether a filter value on a property of type typ is
+// parsed, rather than compared as a string.
+func parsedByType(typ string) bool {
+	switch typ {
+	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime, metamodel.PropertyTypeInteger,
+		metamodel.PropertyTypeDecimal, metamodel.PropertyTypeBoolean:
+		return true
+	}
+	return false
+}
+
+// checkFilterValue returns an error when value does not parse as a number,
+// date or boolean property's type. Any value suits another type.
+func checkFilterValue(value string, propDef *metamodel.PropertyDef) error {
+	var err error
+	switch propDef.Type {
+	case metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
+		_, err = metamodel.ParseDateValue(value, propDef)
+	case metamodel.PropertyTypeInteger:
+		_, err = metamodel.ParseIntegerValue(value)
+	case metamodel.PropertyTypeDecimal:
+		_, _, err = metamodel.ParseDecimal(value)
+	case metamodel.PropertyTypeBoolean:
+		_, err = metamodel.ParseBooleanValue(value)
+	}
+	if err != nil {
+		return fmt.Errorf("invalid %s %q in filter: %w", propDef.Type, value, err)
+	}
+	return nil
 }
 
 // MatchAll checks if a record matches all filters (AND semantics).
@@ -184,13 +268,32 @@ func MatchAll(
 }
 
 // CheckClause returns the error [Match] gives f on every non-empty value of
-// a property declared as propDef: a rows property, or an operator its type
-// does not support. Nil when f can match.
+// a property declared as propDef: a rows property, an operator its type does
+// not support, or a value that does not parse as a number, date or boolean
+// type. A date variable is accepted, because the caller binds it later (see
+// [BindDateVariables]). Nil when f can match.
 func CheckClause(f *Filter, propDef *metamodel.PropertyDef, m *metamodel.Metamodel) error {
 	if propDef.Type == metamodel.PropertyTypeRows {
 		return fmt.Errorf("%w: %q is a rows property", ErrRowsNotFilterable, f.Property)
 	}
-	return validateOperatorForType(f.Operator, propDef, m)
+	checkOperator := validateOperatorForType
+	if propDef.List {
+		checkOperator = checkListOperator
+	}
+	if err := checkOperator(f.Operator, propDef, m); err != nil {
+		return err
+	}
+	if f.Value == "" && (f.Operator == OpEqual || f.Operator == OpNotEqual) {
+		return nil
+	}
+	if _, ok := DateVariable(f.Value); ok && isDateType(propDef.Type) {
+		return nil
+	}
+	return checkFilterValue(f.Value, propDef)
+}
+
+func isDateType(typ string) bool {
+	return typ == metamodel.PropertyTypeDate || typ == metamodel.PropertyTypeDatetime
 }
 
 // validateOperatorForType checks if an operator is valid for a property type
@@ -395,39 +498,6 @@ func matchDecimal(val any, filter *Filter) (bool, error) {
 		return false, fmt.Errorf("invalid decimal in filter %q: %w", filter.Value, err)
 	}
 	return decideOrdered(filter.Operator, entityVal.Cmp(filterVal), "decimal")
-}
-
-// matchDecimalList matches a list of decimals: = holds when any element
-// equals the value, != when none does, and an ordered operator when any
-// element satisfies it.
-func matchDecimalList(list []string, filter *Filter) (bool, error) {
-	filterVal, _, err := metamodel.ParseDecimal(filter.Value)
-	if err != nil {
-		return false, fmt.Errorf("invalid decimal in filter %q: %w", filter.Value, err)
-	}
-	op := filter.Operator
-	if op == OpNotEqual {
-		op = OpEqual
-	}
-	found := false
-	for _, s := range list {
-		r, _, err := metamodel.ParseDecimal(s)
-		if err != nil {
-			continue
-		}
-		ok, err := decideOrdered(op, r.Cmp(filterVal), "decimal")
-		if err != nil {
-			return false, err
-		}
-		if ok {
-			found = true
-			break
-		}
-	}
-	if filter.Operator == OpNotEqual {
-		return !found, nil
-	}
-	return found, nil
 }
 
 // decideOrdered applies a comparison operator to the result of a

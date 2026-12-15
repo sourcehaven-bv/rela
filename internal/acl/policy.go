@@ -544,6 +544,11 @@ type RoleDef struct {
 	// [compiledCeiling.permitsWorld].
 	Worlds []string `yaml:"-"`
 
+	// Rows holds the grants that apply to some rows of a type only. They are
+	// split out of Read, Update and Delete at load, so every consumer of
+	// those lists keeps seeing unconditional grants; see [RowGrant].
+	Rows []RowGrant `yaml:"-"`
+
 	Fields    map[string][]FieldGrant    `yaml:"fields"`
 	Visible   map[string][]FieldGrant    `yaml:"visible"`
 	Options   map[string][]OptionGrant   `yaml:"options"`
@@ -560,7 +565,7 @@ type RoleDef struct {
 // keeping its own copy; its A2/A3 checks reference the same notion.
 func (r RoleDef) IsPrivileged() bool {
 	return len(r.Create) > 0 || len(r.Update) > 0 || len(r.Delete) > 0 || len(r.Rename) > 0 || len(r.Convert) > 0 ||
-		len(r.Permissions) > 0
+		len(r.Permissions) > 0 || slices.ContainsFunc(r.Rows, func(g RowGrant) bool { return g.Verb != VerbRead })
 }
 
 // grantsVerb reports whether the role may perform op on entity type
@@ -1413,6 +1418,10 @@ func (p *Policy) Validate() error {
 	if err := p.validateStateGrants(); err != nil {
 		return err
 	}
+	normalizeRowGrants(p)
+	if err := validateRowGrants(p); err != nil {
+		return err
+	}
 	p.normalizeRelationWriteGrants()
 
 	if err := validateManagedNames(p); err != nil {
@@ -1644,6 +1653,10 @@ func (p *Policy) ValidateAgainstMetamodel(meta MetamodelView) error {
 	// compiled evaluator see only concrete types.
 	if err := expandAbstractTypes(p, meta); err != nil {
 		return err
+	}
+	normalizeRowGrants(p)
+	if err := validateRowGrants(p); err != nil {
+		return fmt.Errorf("acl: %w", err)
 	}
 	injectFlowEngine(p, meta)
 	prop := strings.TrimSpace(p.PrincipalProperty)

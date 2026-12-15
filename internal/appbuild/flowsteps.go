@@ -126,7 +126,8 @@ func (c *FlowControl) callerOf(ctx context.Context) (*caller, error) {
 }
 
 // holds returns whether the caller holds role on subjectID: globally or
-// through a role relation. Without acl.yaml every role is held.
+// through a role relation, and not where the role's conditional `read:` fails
+// on the subject. Without acl.yaml every role is held.
 func (cl *caller) holds(ctx context.Context, subjectID string) func(string) bool {
 	if cl.req == nil {
 		return func(string) bool { return true }
@@ -134,7 +135,7 @@ func (cl *caller) holds(ctx context.Context, subjectID string) func(string) bool
 	set, ok := cl.roles[subjectID]
 	if !ok {
 		set = map[string]bool{}
-		for _, a := range cl.req.ForEntity(ctx, "", subjectID) {
+		for _, a := range acl.RolesForSubject(ctx, cl.req, subjectID) {
 			set[a.Role] = true
 		}
 		cl.roles[subjectID] = set

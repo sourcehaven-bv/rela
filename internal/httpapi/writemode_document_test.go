@@ -15,24 +15,36 @@ import (
 )
 
 func TestRenderKey(t *testing.T) {
-	client := func(kind string, scopes ...string) context.Context {
-		return principal.With(context.Background(), principal.VerifiedFrom("alice", principal.ToolDataEntry,
-			principal.Claims{PrincipalType: kind, Scopes: scopes}))
+	caller := func(user string, c principal.Claims) context.Context {
+		return principal.With(context.Background(), principal.VerifiedFrom(user, principal.ToolDataEntry, c))
 	}
+	user := caller("alice", principal.Claims{PrincipalType: "user"})
+	agent := caller("alice", principal.Claims{PrincipalType: "agent"})
 	keys := map[string]string{
-		"user":          renderKey(client("user"), "T-1", "doc"),
-		"agent":         renderKey(client("agent"), "T-1", "doc"),
-		"agent, scoped": renderKey(client("agent", "tickets:read"), "T-1", "doc"),
-		"agent, proposing": renderKey(
-			writemode.With(client("agent"), writemode.Propose), "T-1", "doc"),
-		"other document": renderKey(client("user"), "T-1", "doc2"),
+		"user":             renderKey(user, "T-1", "doc"),
+		"other user":       renderKey(caller("bob", principal.Claims{PrincipalType: "user"}), "T-1", "doc"),
+		"other document":   renderKey(user, "T-1", "doc2"),
+		"agent":            renderKey(agent, "T-1", "doc"),
+		"agent, proposing": renderKey(writemode.With(agent, writemode.Propose), "T-1", "doc"),
+	}
+	for name, c := range map[string]principal.Claims{
+		"one scope":        {Scopes: []string{"a"}},
+		"one role":         {Roles: []string{"a"}},
+		"two roles":        {Roles: []string{"a", "b"}},
+		"a role with both": {Roles: []string{"a b"}},
+		"a role, quoted":   {Roles: []string{`a" "b`}},
+		"organization":     {OrgID: "a"},
+	} {
+		c.PrincipalType = "user"
+		keys[name] = renderKey(caller("alice", c), "T-1", "doc")
 	}
 	seen := map[string]string{}
 	for name, key := range keys {
 		assert.Empty(t, seen[key], "%s shares a render", name)
 		seen[key] = name
 	}
-	assert.Equal(t, keys["user"], renderKey(client("user"), "T-1", "doc"))
+	assert.Equal(t, keys["user"], renderKey(user, "T-1", "doc"))
+	assert.NotEqual(t, renderKey(user, "T-1|x", "doc"), renderKey(user, "T-1", "x|doc"), "a separator in an id")
 }
 
 // modeEngine refuses in proposal mode, as a script that writes does, and holds

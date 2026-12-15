@@ -317,7 +317,7 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 	srv, dir := configServer(t)
 	// acl.yaml is not edited in the app; the save's rebuild reads it from disk.
 	acl := strings.Replace(strings.ReplaceAll(cfgACL, "[task]", "[task, project]"),
-		"    write:", "    create: [project]\n    write:", 1)
+		"    permissions:", "    create: [project]\n    permissions:", 1)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte(acl), 0o644))
 
 	version, schema := snapshotSchema(t, srv)

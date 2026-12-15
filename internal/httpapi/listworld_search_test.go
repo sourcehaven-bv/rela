@@ -181,7 +181,7 @@ func TestListSearch_EntityWithNoFaceInTheWorldIsAbsent(t *testing.T) {
 // deleted, which is a green test covering no code.
 //
 // So both are asserted separately. The handler claim is the property a reader
-// of the API cares about; the seam claim is that freeTextIDsForType is safe ON
+// of the API cares about; the seam claim is that sharedTextSearch is safe ON
 // ITS OWN, which is what stops a future caller (one without the early return)
 // from turning a denied world into a full default-world search. That is not
 // hypothetical framing: a denied handle carries the ZERO scope, because
@@ -195,9 +195,9 @@ func TestListSearch_DeniedWorldFindsNothing(t *testing.T) {
 	// default world, so an unscoped run is visible as a non-empty id set.
 	denied := withWorld(withReadGate(aliceCtx(), nopReadGate{}),
 		worldHandle{name: "published", denied: true})
-	res, err := app.queries.freeTextIDsForType(denied, "sardine", "ticket")
+	res, err := app.queries.sharedTextSearch(denied, "sardine", []string{"ticket"})("ticket")
 	if err != nil {
-		t.Fatalf("freeTextIDsForType: %v", err)
+		t.Fatalf("sharedTextSearch: %v", err)
 	}
 	if !res.HasFilter {
 		t.Fatal("a denied world must still report HasFilter — the caller " +

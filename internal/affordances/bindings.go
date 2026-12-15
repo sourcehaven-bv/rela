@@ -56,9 +56,12 @@ type bindingContext struct {
 	globalRoles map[string]bool
 	lookup      RelationLookup
 	resolver    *PolicyResolver
-	// roleGrants answers whether a role in entityRoles holds a verb on the
+	// rows answers whether a role in entityRoles holds a verb on the
 	// entity's type and face, under the request's client ceiling.
-	roleGrants roleVerbGrants
+	rows acl.RowRoles
+	// withheld makes every grant evaluated with this context fail. Only
+	// [bindingContext.evaluatorFor] sets it, on a copy.
+	withheld bool
 	// userID is the principal's identity as it appears on role-relation
 	// edges and current_user.id.
 	userID string
@@ -79,7 +82,19 @@ type bindingContext struct {
 // roleHoldsVerb reports whether role, which applies to the entity, holds verb
 // on the entity's type and face.
 func (bc *bindingContext) roleHoldsVerb(role string, verb acl.Verb) bool {
-	return bc.roleGrants.RoleGrantsVerbOnFace(role, verb, bc.entity.Type, bc.entity.Face)
+	return bc.rows.Grants(role, verb, bc.entity.Face)
+}
+
+// evaluatorFor returns the context role's field and relation grants are
+// judged with: bc itself, or a copy that fails every grant when the role's
+// own condition for verb does not hold on the row.
+func (bc *bindingContext) evaluatorFor(role string, verb acl.Verb) *bindingContext {
+	if !bc.rows.Withholds(role, verb, bc.entity.Face) {
+		return bc
+	}
+	closed := *bc
+	closed.withheld = true
+	return &closed
 }
 
 // verbMemo returns roleHoldsVerb for one verb, remembering each role's

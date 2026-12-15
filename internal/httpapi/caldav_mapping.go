@@ -181,18 +181,25 @@ func (m *caldavMapper) applyCompletionToTodo(e *entitypkg.Entity, td *calfeed.To
 		td.Status = calfeed.TodoNeedsAction
 		return
 	}
-	at := td.Due
-	if comp.CompletedAt != "" {
-		if def, ok := m.propertyDef(comp.CompletedAt); ok {
-			if parsed, parsedOK := entityTimeValue(e, comp.CompletedAt, &def); parsedOK {
-				at = parsed
-			}
-		}
+	at, known := m.completionTime(e)
+	if !known {
+		at = td.Due
 	}
 	if at.IsZero() {
 		at = time.Now().UTC()
 	}
 	td.Complete(at)
+}
+
+// completionTime reads the property `completed_at:` maps. ok is false when
+// the collection maps none or e has no valid value for it.
+func (m *caldavMapper) completionTime(e *entitypkg.Entity) (at time.Time, ok bool) {
+	comp := m.cfg.Completion
+	if comp == nil || comp.CompletedAt == "" {
+		return time.Time{}, false
+	}
+	at, _, ok = m.parseDateProperty(e, comp.CompletedAt)
+	return at, ok
 }
 
 // patchFor converts an inbound to-do into the property changes it implies.

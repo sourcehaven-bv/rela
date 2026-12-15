@@ -367,12 +367,9 @@ type App struct {
 	// compiler lives above this package, and arch-lint forbids httpapi importing
 	// conditionlint or predicate.
 	//
-	// Nil when no deployment wired it, which means every view behaves as it
-	// did before conditions existed. That is the safe direction here — a
-	// condition only ever NARROWS a view, so an unwired lookup shows a
-	// superset of the configured view and never anything the ACL would
-	// withhold. It is not safe for the reverse, which is why a condition
-	// that fails to COMPILE is a startup error rather than a silent widening.
+	// When this is nil or a declared condition does not compile, the view
+	// fails closed: a list or kanban answers 500, a view with a traverse
+	// condition 422.
 	viewConditions ViewConditionFunc
 	// assignExprs evaluates `assign:` value expressions (TKT-FGE5G3I).
 	assignExprs AssignExprFunc

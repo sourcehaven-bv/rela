@@ -275,3 +275,34 @@ func TestListSharesProperty_RefusesRollups(t *testing.T) {
 		t.Error("stored on one type and rolled up on the other is not alike")
 	}
 }
+
+// TestValidateConfig_MultiTypeQuery pins that a query's types are settled at
+// load: an abstract type stands for its variants, in order.
+func TestValidateConfig_MultiTypeQuery(t *testing.T) {
+	cfg, err := validateMultiType(t, `
+queries:
+  checks: { entity_types: [task, bug], sort: [{property: title}] }
+  blocked: { entity_types: [ticket, bug], facets: [status], anchors: [{relation: blocks, direction: incoming}] }
+`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := cfg.Queries["checks"].EntityTypes; !slices.Equal(got, []string{"isms.task", "ops.check", "bug"}) {
+		t.Errorf("entity_types = %v", got)
+	}
+	for query, want := range map[string]string{
+		"{ entity_types: [task, isms.task] }":                                                    `names "isms.task" more than once`,
+		"{ entity_type: task }":                                                                  `"task"`,
+		"{ entity_types: [ticket, bug], sort: [{property: priority}] }":                          `property "priority" differs`,
+		"{ entity_types: [ticket, bug], query_scope: open }":                                     `unknown query_scope "open" on "bug"`,
+		"{ entity_types: [ticket, bug], anchors: [{relation: blocks}] }":                         "blocks",
+		"{ entity_types: [ticket, bug], params: { p: { property: due } } }":                      `property "due" is not declared on bug`,
+		"{ entity_types: [ticket, bug], params: { p: { query_scope: open } } }":                  `unknown query_scope "open" on "bug"`,
+		"{ entity_types: [ticket, bug], filters: [{property: due, operator: \"=\", value: x}] }": `"due" is not declared on bug`,
+	} {
+		_, err := validateMultiType(t, "\nqueries:\n  q: "+query+"\n")
+		if err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("%s: error = %v, want %q", query, err, want)
+		}
+	}
+}

@@ -13,7 +13,7 @@ import (
 
 // updateWork is one authorized update of old to e, split into phases so that
 // a caller can run the phases of several writes together. They run in order:
-// compute, judgeFinal, write, followUp. See Manager.updateCore.
+// compute, judgeFinal, saveUpdate, followUp. See Manager.updateCore.
 type updateWork struct {
 	m *Manager
 	// old is the stored row. Nil: accepted, for an update of a row that was
@@ -104,7 +104,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 	return checkRowRefs(ctx, u.m, u.e, u.old)
 }
 
-// write stores e with its unique check, relation rules, audit record and
+// saveUpdate stores e with its unique check, relation rules, audit record and
 // update hook, in one transaction where there is one. The unique check leaves
 // out e itself, so saving an unchanged value is no conflict. A replace joined to this update
 // ([PatchWithRelations]) is checked and written in the same transaction; its
@@ -114,7 +114,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 // The caller runs followUp and then op.finish on the returned ctx, which
 // carries what the update hook prepared. After an error it runs op.finish only.
 // Nil: never returned for the operation, also on an error.
-func (u *updateWork) write(
+func (u *updateWork) saveUpdate(
 	ctx context.Context, txCheck func(context.Context) error,
 ) (context.Context, *createOp, error) {
 	txCheck = chainTxChecks(txCheck, relationRuleCheck(u.m.deps, u.old, u.e))
@@ -122,6 +122,7 @@ func (u *updateWork) write(
 	if err != nil {
 		return ctx, &createOp{}, err
 	}
+	txCheck, settle := withRowGrantCheck(prepared, u.m, u.e.Type, entityUpdateRequest(u.e.Type, u.e.Ref()), txCheck)
 	summary := updateSummary(u.old, u.e, u.authored, u.hook)
 	save := updateWrite(u.m, u.e, u.old, u.expectedVersion, summary)
 	joined := joinedFor(prepared, u.e.ID)
@@ -129,7 +130,7 @@ func (u *updateWork) write(
 		txCheck = chainTxChecks(joined.check, txCheck)
 		save = joined.after(save)
 	}
-	if err := writeChecked(prepared, u.m.deps, u.e, u.e.ID, txCheck, save); err != nil {
+	if err := settle(writeChecked(prepared, u.m.deps, u.e, u.e.ID, txCheck, save)); err != nil {
 		return prepared, op, updateWriteError(err, u.hook)
 	}
 	if joined != nil {
@@ -139,7 +140,7 @@ func (u *updateWork) write(
 }
 
 // followUp syncs the relations of the row references and runs the cascade of
-// the automations, after write. When the update joined the transaction of its
+// the automations, after saveUpdate. When the update joined the transaction of its
 // caller, that one has not committed yet. The cascade writes as Manager.gated,
 // so elevation never reaches a nested cascade (TKT-D8T148).
 func (u *updateWork) followUp(ctx context.Context) (*entity.UpdateResult, error) {
