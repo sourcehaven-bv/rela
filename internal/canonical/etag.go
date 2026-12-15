@@ -12,16 +12,21 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
+// BodyField names the body in hidden. It is the field name acl.yaml uses
+// for it.
+const BodyField = "_content"
+
 // EntityETag is the validator of e as a caller sees it: e without the
-// properties named in hidden or in e.Redacted, its raw body, and edges, the
-// edges served with it. A hidden value never reaches the hash, so the
+// properties named in hidden or in e.Redacted, its raw body unless hidden
+// names [BodyField], and edges, the edges served with it. A hidden value never reaches the hash, so the
 // validator cannot be used to test guesses of it. It formats the body, so do
 // not use it on a list path.
 //
 // The data-entry API serves it as the ETag, and the changeset review hands it
 // out with nil edges as the version of a row.
 func EntityETag(e *entity.Entity, hidden map[string]struct{}, edges []*entity.Relation) string {
-	return ViewETag(SumEntity(entityView(e, hidden)), e.Content, edges)
+	view := entityView(e, hidden)
+	return ViewETag(SumEntity(view), view.Content, edges)
 }
 
 // ViewETag is the validator for a row whose view hash is view, served with
@@ -64,13 +69,17 @@ func etagField(h hash.Hash, s string) {
 }
 
 // entityView returns e without the properties named in hidden or in
-// e.Redacted. It never mutates e. e.Redacted is the redacting reader's own
+// e.Redacted, and without its body when either names [BodyField]. It never
+// mutates e. e.Redacted is the redacting reader's own
 // record of what it withheld; removing both keeps a hidden value out of the
 // hash if the two ever diverge.
 func entityView(e *entity.Entity, hidden map[string]struct{}) entity.Entity {
 	view := *e
 	if len(hidden) == 0 && len(e.Redacted) == 0 {
 		return view
+	}
+	if _, h := hidden[BodyField]; h || e.IsRedacted(BodyField) {
+		view.Content = ""
 	}
 	view.Properties = make(map[string]any, len(e.Properties))
 	for k, v := range e.Properties {

@@ -3,6 +3,7 @@ package affordances_test
 import (
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
 )
 
@@ -33,5 +34,8 @@ assignments:
 	}
 	if _, ok := got["title"]; ok {
 		t.Error("title is hidden")
+	}
+	if _, ok := got[acl.ContentField]; ok {
+		t.Error("a visible: block hides the body; canonical.EntityETag must then drop it")
 	}
 }
