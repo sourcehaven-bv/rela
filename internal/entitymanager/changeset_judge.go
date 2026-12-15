@@ -48,7 +48,10 @@ type applyRelations struct {
 	seqOf    map[entity.RelationKey]int
 	editedBy map[entity.RelationKey]string
 	// ends are the stored ends of the relations to create, with their type.
-	ends     map[string]string
+	ends map[string]string
+	// sources are the stored source rows that the relation rules judged and
+	// the selection does not write, with the version they were judged on.
+	sources  map[entity.Ref]store.EntityVersion
 	lineage  map[entity.RelationKey]int64
 	deleted  []*entity.Relation
 	commits  *commitList
@@ -198,7 +201,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 func (a *applyRun) judgeRelations(ctx context.Context) error {
 	a.relations = applyRelations{
 		seqOf: map[entity.RelationKey]int{}, editedBy: map[entity.RelationKey]string{},
-		ends: map[string]string{}, commits: &commitList{},
+		ends: map[string]string{}, sources: map[entity.Ref]store.EntityVersion{}, commits: &commitList{},
 		rp: relationReplace{m: a.m, leaving: map[entity.RelationKey]bool{}},
 	}
 	r := &a.relations
@@ -366,7 +369,11 @@ func (a *applyRun) edgeSources(ctx context.Context, p *opPlan, key entity.Relati
 		return nil, err
 	}
 	for i := range sources {
-		sources[i].Row = a.asWritten(sources[i].Row)
+		written := a.asWritten(sources[i].Row)
+		if written == sources[i].Row && !a.isCandidate(written) {
+			a.relations.sources[written.Ref()] = store.VersionOf(written)
+		}
+		sources[i].Row = written
 	}
 	return sources, nil
 }
@@ -379,6 +386,11 @@ func (a *applyRun) asWritten(row *entity.Entity) *entity.Entity {
 		}
 	}
 	return row
+}
+
+// isCandidate reports whether row is the row of a create in the selection.
+func (a *applyRun) isCandidate(row *entity.Entity) bool {
+	return slices.ContainsFunc(a.creates, func(c *applyCreate) bool { return c.candidate == row })
 }
 
 // candidates returns the rows that the creates in ops will write.

@@ -936,11 +936,11 @@ func newLaneRuleFixture(t *testing.T) *applyFixture {
 	return f
 }
 
-// setLane writes the lane of id straight to the store, as another writer
+// setLane writes the lane of T-1 straight to the store, as another writer
 // between the plan and the apply.
-func (f *applyFixture) setLane(t *testing.T, id, lane string) {
+func (f *applyFixture) setLane(t *testing.T, lane string) {
 	t.Helper()
-	e := f.get(t, row(id))
+	e := f.get(t, row("T-1"))
 	e.Properties["lane"] = lane
 	require.NoError(t, f.st.UpdateEntity(context.Background(), e))
 }
@@ -965,7 +965,7 @@ func TestApply_EdgeRulesSeeTheSelection(t *testing.T) {
 	})
 	t.Run("a later patch of the source", func(t *testing.T) {
 		f := newLaneRuleFixture(t)
-		f.setLane(t, "T-1", "fast")
+		f.setLane(t, "fast")
 		ops := f.propose(t, relateOp("T-1", "depends-on", "T-3"), patchOp("T-1", set("lane", "slow")))
 		_, err := f.apply(ops)
 		assert.Equal(t, []int{1}, refusedOps(t, err))
@@ -987,12 +987,46 @@ func TestApply_EdgeRuleChangedSincePlan(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newLaneRuleFixture(t)
-			f.setLane(t, "T-1", "fast")
+			f.setLane(t, "fast")
 			if tc.stored {
 				f.seedEdge(t, "T-1", "depends-on", "T-3")
 			}
 			ops := f.propose(t, patchOp("T-2", set("title", "fine")), tc.op)
-			f.setLane(t, "T-1", "slow")
+			f.setLane(t, "slow")
+			before := len(f.auditOps(audit.OpDeniedWrite))
+			_, err := f.apply(ops)
+			assert.Equal(t, []int{2}, refusedOps(t, err))
+			refusal, ok := errors.AsType[*affordances.FieldWriteError](err)
+			require.True(t, ok, "want a field write refusal, got %v", err)
+			assert.True(t, refusal.RefusesEdge())
+			assert.Len(t, f.auditOps(audit.OpDeniedWrite), before+1)
+			assert.Equal(t, tc.stored, f.hasEdge("T-1", "depends-on", "T-3"))
+			assert.Equal(t, "Two", f.get(t, row("T-2")).Properties["title"])
+		})
+	}
+}
+
+// TestApply_EdgeSourceChangedBeforeTheTransaction pins that the transaction
+// compares the stored source rows that the relation rules judged: a change
+// after the judge makes the apply judge again, which refuses.
+func TestApply_EdgeSourceChangedBeforeTheTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored bool
+		op     entitymanager.ChangeOp
+	}{
+		{"add", false, relateOp("T-1", "depends-on", "T-3")},
+		{"remove", true, unrelateOp("T-1", "depends-on", "T-3")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLaneRuleFixture(t)
+			f.setLane(t, "fast")
+			if tc.stored {
+				f.seedEdge(t, "T-1", "depends-on", "T-3")
+			}
+			ops := f.propose(t, patchOp("T-2", set("title", "fine")), tc.op)
+			var once sync.Once
+			f.hooks.onCall = func() { once.Do(func() { f.setLane(t, "slow") }) }
 			before := len(f.auditOps(audit.OpDeniedWrite))
 			_, err := f.apply(ops)
 			assert.Equal(t, []int{2}, refusedOps(t, err))
