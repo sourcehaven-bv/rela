@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
@@ -74,27 +73,24 @@ type Proposing struct {
 }
 
 // Proposals returns the proposing side of a transport that writes through
-// [Services.EntityManager] and has no relation gate of its own: stdio MCP and
-// the scheduler. Every check of the manager still applies. The ACL decides for
-// the scheduler; stdio MCP runs without one.
+// [Services.EntityManager]: stdio MCP and the scheduler. Every check of the
+// manager still applies, its relation rules included. The ACL decides for the
+// scheduler; stdio MCP runs without one.
 //
 // Nil: returned without [WithProposals].
 func Proposals(s *Services) *Proposing { return s.proposing }
 
-// ProposalsThrough is [Proposals] for a transport with its own live writer and
-// relation gate. A relation that edges refuses cannot be proposed either.
+// ProposalsThrough is [Proposals] for a transport with its own live writer.
+// The planner asks the same relation rules as a live write.
 //
-// Nil: returned without [WithProposals], and with an error. live and edges are
-// rejected.
+// Nil: returned without [WithProposals], and with an error. live is rejected.
 //
 //nolint:nilnil // nil without an error is the documented answer when nothing can be proposed
-func ProposalsThrough(
-	s *Services, live proposer.Mutations, edges entitymanager.RowRefEdgeGate,
-) (*Proposing, error) {
+func ProposalsThrough(s *Services, live proposer.Mutations) (*Proposing, error) {
 	if s.base == nil || s.base.opts.seams.proposals.store == nil {
 		return nil, nil
 	}
-	planner, err := entitymanager.NewChangesets(s.entityManager, edges)
+	planner, err := entitymanager.NewChangesets(s.entityManager)
 	if err != nil {
 		return nil, fmt.Errorf("appbuild: proposals: %w", err)
 	}
@@ -117,14 +113,3 @@ func ProposalsThrough(
 type proposalClock func() time.Time
 
 func (c proposalClock) Now() time.Time { return c() }
-
-// noEdgeGate is the relation gate of a transport that has none.
-type noEdgeGate struct{}
-
-func (noEdgeGate) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
-func (noEdgeGate) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}

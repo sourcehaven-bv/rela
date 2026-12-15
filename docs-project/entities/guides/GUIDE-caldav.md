@@ -299,11 +299,15 @@ and `404` would delete a to-do that still exists. See
 for the wire evidence.
 
 The consequence to be aware of: **a CalDAV client cannot be used to probe
-permissions.** A refused write is indistinguishable from an accepted one by
+permissions to change a field.** A refused write is indistinguishable from an accepted one by
 status alone. Anything needing an authoritative answer uses the HTTP API, which
 still answers `403`.
 
-A denied **create** is the exception — it answers `404`, because there is no
+A refusal by a `relations:` rule is an exception: adding a to-do to a
+collection or taking it out of one answers `403`. See
+[Relation rules on every write path](acl-security.md#relation-rules-on-every-write-path).
+
+A denied **create** is another exception — it answers `404`, because there is no
 stored entity to serve back and nothing exists at that href. That leaves no
 divergent local copy, since the client's item never became a server resource.
 

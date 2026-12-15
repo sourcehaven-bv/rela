@@ -264,7 +264,8 @@ func (w *applyWrite) writeAll() error {
 }
 
 // requireUnchanged fails with [errApplyStale] when a row or relation that was
-// judged is different now.
+// judged is different now. That includes the stored source rows that the
+// relation rules judged.
 func (w *applyWrite) requireUnchanged() error {
 	ctx := w.in(w.relations.prepared(), w.relations.commits)
 	for _, d := range w.deletes {
@@ -276,6 +277,21 @@ func (w *applyWrite) requireUnchanged() error {
 		now, err := w.view.GetEntity(ctx, u.ref)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && store.VersionOf(now) != store.VersionOf(u.stored)) {
 			return u.wrap(errApplyStale)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return w.requireSameRelations(ctx)
+}
+
+// requireSameRelations is [applyWrite.requireUnchanged] for the relations,
+// their ends and the source rows that the relation rules judged.
+func (w *applyWrite) requireSameRelations(ctx context.Context) error {
+	for ref, version := range w.relations.sources {
+		now, err := w.view.GetEntity(ctx, ref)
+		if errors.Is(err, store.ErrNotFound) || (err == nil && store.VersionOf(now) != version) {
+			return errApplyStale
 		}
 		if err != nil {
 			return err

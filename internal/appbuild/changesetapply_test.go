@@ -11,12 +11,17 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
+	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/script"
+	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -68,6 +73,7 @@ relations:
   in_project: {from: [ticket], to: [project]}
   memo_in: {from: [memo], to: [project]}
   fast_track: {from: [ticket], to: [project]}
+  watches: {from: [ticket], to: [project]}
 `
 
 const applyTriggers = `triggers:
@@ -86,7 +92,8 @@ const applyTriggers = `triggers:
 `
 
 // applyPolicy gives bob no right to update tickets but through a project they
-// manage, and carol the permission to approve only there. dave reads
+// manage, and carol the permission to approve only there. carol may neither
+// add nor remove watches. dave reads
 // tickets only through a project.
 const applyPolicy = `inherit_roles_through: [in_project, memo_in]
 roles:
@@ -99,6 +106,11 @@ roles:
     create: [ticket]
     update: [ticket]
     delete: [ticket]
+    relations:
+      ticket:
+        - relation: watches
+          create: false
+          remove: false
   blind:
     read: [project, person]
     create: [ticket]
@@ -116,25 +128,30 @@ role_relations:
     requires_permission: never
 `
 
-type anyEdge struct{}
-
-func (anyEdge) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
-func (anyEdge) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
 // applyProject is a project with T-1 and T-2, and P-1, which all
 // three manage.
 func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string, ops ...entitymanager.ApplyOp) error) {
+	t.Helper()
+	svc, apply, _ = auditedApplyProject(t)
+	return svc, apply
+}
+
+// auditedApplyProject is [applyProject] with the memory sink of its audit log.
+func auditedApplyProject(t *testing.T) (
+	svc *appbuild.Services, apply func(user string, ops ...entitymanager.ApplyOp) error, sink *audit.Memory,
+) {
 	t.Helper()
 	root := t.TempDir()
 	writeMetamodelBody(t, root, applySchema)
 	writePolicy(t, root, applyPolicy)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "flows.yaml"), []byte(applyTriggers), 0o600))
-	svc, err := appbuildOnDiskWithOpts(t, root, appbuild.WithProposals(appbuildtest.ProposalStore(t)))
+	fs := storage.NewSafeFS(storage.NewOsFS())
+	paths, err := project.Discover(root, fs)
+	require.NoError(t, err)
+	sink = audit.NewMemory()
+	svc, err = appbuild.New(appbuild.Config{
+		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink, DatabaseURL: backendtest.DSN(t),
+	}, appbuild.WithProposals(appbuildtest.ProposalStore(t)))
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })
 	ctx := context.Background()
@@ -153,7 +170,7 @@ func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string,
 		_, err = svc.Store().CreateRelation(ctx, entity.RelationKey{From: from, Type: "manages", To: "P-1"}, nil)
 		require.NoError(t, err)
 	}
-	cs, err := entitymanager.NewChangesets(svc.EntityManager(), anyEdge{})
+	cs, err := entitymanager.NewChangesets(svc.EntityManager())
 	require.NoError(t, err)
 	return svc, func(user string, ops ...entitymanager.ApplyOp) error {
 		for i := range ops {
@@ -164,7 +181,7 @@ func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string,
 			Record: func(context.Context, store.Store, []entitymanager.ApplyOutcome) error { return nil },
 		})
 		return aErr
-	}
+	}, sink
 }
 
 func inProject(kind entitymanager.ChangeKind, from string) entitymanager.ApplyOp {
@@ -285,4 +302,49 @@ func TestChangesetApply_UnreadableCreatedRow(t *testing.T) {
 		inProject(entitymanager.ChangeRelate, "T-9"))
 	require.Error(t, err)
 	assert.Equal(t, []int{2}, seqsOf(t, err))
+}
+
+// TestChangesetApply_RelationRules pins that the `relations:` rules of
+// acl.yaml refuse a relate and an unrelate in the apply, through the
+// production wiring, with one denied-write record and nothing written.
+func TestChangesetApply_RelationRules(t *testing.T) {
+	key := entity.RelationKey{From: "T-1", Type: "watches", To: "P-1"}
+	for _, tc := range []struct {
+		name   string
+		kind   entitymanager.ChangeKind
+		stored bool
+	}{
+		{"relate", entitymanager.ChangeRelate, false},
+		{"unrelate", entitymanager.ChangeUnrelate, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, apply, sink := auditedApplyProject(t)
+			ctx := context.Background()
+			if tc.stored {
+				_, err := svc.Store().CreateRelation(ctx, key, nil)
+				require.NoError(t, err)
+			}
+			before := len(deniedWrites(t, svc, sink))
+			err := apply("carol", entitymanager.ApplyOp{ChangeOp: entitymanager.ChangeOp{Kind: tc.kind, Relation: key}})
+			assert.Equal(t, []int{1}, seqsOf(t, err))
+			refusal, ok := errors.AsType[*affordances.FieldWriteError](err)
+			require.True(t, ok, "want a field write refusal, got %v", err)
+			assert.True(t, refusal.RefusesEdge())
+			assert.Len(t, deniedWrites(t, svc, sink), before+1)
+			_, gErr := svc.Store().GetRelation(ctx, key)
+			assert.Equal(t, tc.stored, gErr == nil, "the relation is as it was: %v", gErr)
+		})
+	}
+}
+
+// deniedWrites returns the denied-write records of the audit log.
+func deniedWrites(t *testing.T, svc *appbuild.Services, sink *audit.Memory) []audit.Record {
+	t.Helper()
+	var out []audit.Record
+	for _, r := range auditOf(t, svc, sink) {
+		if r.Op == audit.OpDeniedWrite {
+			out = append(out, r)
+		}
+	}
+	return out
 }

@@ -118,24 +118,21 @@ type ReservedIDs interface {
 
 // Changesets plans changeset ops on top of a [Manager].
 type Changesets struct {
-	m     *Manager
-	edges RowRefEdgeGate
+	m *Manager
 }
 
-// NewChangesets returns the planner of m. edges is the relation gate of the
-// transport the proposal comes in through.
+// NewChangesets returns the planner of m. It judges relations by the rules
+// that a write of a [FieldGated] handle asks.
 //
-// Nil: rejected for both, and for a manager without [Deps.ReservedIDs].
-func NewChangesets(m *Manager, edges RowRefEdgeGate) (*Changesets, error) {
+// Nil: rejected, and so is a manager without [Deps.ReservedIDs].
+func NewChangesets(m *Manager) (*Changesets, error) {
 	switch {
 	case m == nil:
 		return nil, errors.New("entitymanager: NewChangesets: manager is required")
-	case edges == nil:
-		return nil, errors.New("entitymanager: NewChangesets: edge gate is required")
 	case m.deps.ReservedIDs == nil:
 		return nil, errors.New("entitymanager: NewChangesets: the manager needs ReservedIDs")
 	}
-	return &Changesets{m: m, edges: edges}, nil
+	return &Changesets{m: m}, nil
 }
 
 // planningHandle returns a copy of m that plans writes: it asks what the

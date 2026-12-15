@@ -25,6 +25,10 @@ const (
 	// RuleRelationMetaReadOnly refuses a relation meta write; its path is
 	// "<relation type>.<meta key>".
 	RuleRelationMetaReadOnly FieldWriteRule = "relation-affordance:meta-read-only"
+	// RuleRelationNotCreatable and RuleRelationNotRemovable refuse adding or
+	// removing an edge; their path is the relation type.
+	RuleRelationNotCreatable FieldWriteRule = "relation-affordance:not-creatable"
+	RuleRelationNotRemovable FieldWriteRule = "relation-affordance:not-removable"
 )
 
 // FieldWriteError is a refused property write. Path is the property name,
@@ -43,6 +47,12 @@ func (d *FieldWriteError) RuleID() string {
 		return string(d.Rule)
 	}
 	return string(d.Rule) + ":" + d.Path
+}
+
+// RefusesEdge reports whether d refuses adding or removing an edge, rather
+// than writing a property of an entity or a relation.
+func (d *FieldWriteError) RefusesEdge() bool {
+	return d.Rule == RuleRelationNotCreatable || d.Rule == RuleRelationNotRemovable
 }
 
 func (d *FieldWriteError) Error() string {
@@ -293,18 +303,17 @@ func (g *WriteGate) CheckCreateFieldWrite(ctx context.Context, e *entity.Entity,
 }
 
 // CheckRelationMetaWrite returns a *[FieldWriteError] for the first meta key
-// of a relType edge from source that the caller may not write, or nil. It
-// reads the verdict [PolicyResolver.RelationVerdicts] gives source.
+// of a relType edge from source that the caller may not write, or nil.
 func (g *WriteGate) CheckRelationMetaWrite(
-	ctx context.Context, source *entity.Entity, relType string, set map[string]any, unset []string,
+	ctx context.Context, source acl.EdgeSource, relType string, set map[string]any, unset []string,
 ) error {
-	if source == nil {
+	if source.Row == nil {
 		return errors.New("affordances: relation meta write check without a source")
 	}
 	if len(set) == 0 && len(unset) == 0 {
 		return nil
 	}
-	rv, restricted := g.resolver.RelationVerdicts(ctx, source).Types[relType]
+	rv, restricted := g.relationVerdicts(ctx, source).Types[relType]
 	if !restricted {
 		return nil
 	}
@@ -318,6 +327,56 @@ func (g *WriteGate) CheckRelationMetaWrite(
 			Path:        relType + "." + key,
 			Reason:      fmt.Sprintf("relation meta %q of %q is read-only for this principal", key, relType),
 			Attribution: rv.Attribution["fields."+key],
+		}
+	}
+	return nil
+}
+
+// CheckRelationOp returns a *[FieldWriteError] when the caller may not add
+// ([acl.OpCreate]) or remove ([acl.OpDelete]) a relType edge from source, or
+// nil.
+func (g *WriteGate) CheckRelationOp(
+	ctx context.Context, source acl.EdgeSource, relType string, op acl.Op,
+) error {
+	if source.Row == nil {
+		return errors.New("affordances: relation write check without a source")
+	}
+	d := CheckRelationOp(g.relationVerdicts(ctx, source), relType, op)
+	if d == nil {
+		return nil
+	}
+	return d
+}
+
+func (g *WriteGate) relationVerdicts(ctx context.Context, source acl.EdgeSource) RelationVerdicts {
+	if source.HiddenFace {
+		return g.resolver.UnconditionalRelationVerdicts(ctx, source.Row)
+	}
+	return g.resolver.RelationVerdicts(ctx, source.Row)
+}
+
+// CheckRelationOp is the one rule body for adding ([acl.OpCreate]) or removing
+// ([acl.OpDelete]) a relType edge under v. A relation type v does not name is
+// unrestricted. Any other op is judged as a remove.
+//
+// Nil: returned when the write is allowed.
+func CheckRelationOp(v RelationVerdicts, relType string, op acl.Op) *FieldWriteError {
+	rv, restricted := v.Types[relType]
+	create := op == acl.OpCreate
+	switch {
+	case !restricted:
+		return nil
+	case create && !rv.Creatable:
+		return &FieldWriteError{
+			Rule: RuleRelationNotCreatable, Path: relType,
+			Reason:      fmt.Sprintf("relation %q is not creatable", relType),
+			Attribution: rv.Attribution["create"],
+		}
+	case !create && !rv.Removable:
+		return &FieldWriteError{
+			Rule: RuleRelationNotRemovable, Path: relType,
+			Reason:      fmt.Sprintf("relation %q is not removable", relType),
+			Attribution: rv.Attribution["remove"],
 		}
 	}
 	return nil

@@ -421,8 +421,12 @@ func TestConvert_EnforcesUniqueOnTheTarget(t *testing.T) {
 	}
 }
 
-// denyFieldGate refuses any create that sets field.
-type denyFieldGate struct{ field string }
+// denyFieldGate refuses any create that sets field, and every edge when
+// edges is set.
+type denyFieldGate struct {
+	field string
+	edges bool
+}
 
 var errFieldDenied = errors.New("field write denied")
 
@@ -455,13 +459,16 @@ func TestConvert_GatesTheCallersValues(t *testing.T) {
 		want  error
 	}{
 		{"denied field supplied", map[string]any{"code": "C-1"}, errFieldDenied},
-		// Mapped values are the operator's, so the gate does not judge them.
+		// Mapped values and moved edges are the operator's, so the gate
+		// does not judge them.
 		{"only mapped values", nil, nil},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			f := newConversionFixture(t, conversionOptions{fieldGate: denyFieldGate{field: "code"}})
+			f := newConversionFixture(t, conversionOptions{fieldGate: denyFieldGate{field: "code", edges: true}})
 			f.seed(t, "NOTE-1", "note", map[string]any{"title": "Quick note", "body": "mapped"})
+			f.seed(t, "PEER-1", "peer", map[string]any{"title": "Peer"})
+			f.link(t, "NOTE-1", "watched-by", "PEER-1")
 			_, err := f.conv.Convert(context.Background(), entitymanager.ConversionRequest{
 				Definition: "note-to-task", SourceID: "NOTE-1", Properties: tc.props,
 			})
@@ -1067,8 +1074,15 @@ func TestConvert_RewritesMentionsAndAuditsThem(t *testing.T) {
 }
 
 func (denyFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, string, map[string]any, []string,
+	context.Context, acl.EdgeSource, string, map[string]any, []string,
 ) error {
+	return nil
+}
+
+func (g denyFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
+	if g.edges {
+		return errFieldDenied
+	}
 	return nil
 }
 
