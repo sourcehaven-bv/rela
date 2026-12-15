@@ -259,20 +259,52 @@ func resolveQueryAnchor(
 ) (ids map[string]bool, order *relationOrdering, scoped bool, err error) {
 	state := a.State()
 	q, ok := state.Cfg.Queries[queryGet(query, queryIDParam)]
-	if !ok || q.EntityType != typeName {
+	if !ok || q.IsMultiType() || q.EntityType != typeName {
 		return nil, nil, false, fmt.Errorf("%w: unknown query", errBadFilter)
 	}
+	e, scope, err := queryContext(ctx, a, state.Meta, q, query)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope)
+	return ids, order, err == nil, err
+}
+
+// queryReach returns the ids of the rows related to the context a read of q
+// names, or nil when it names none. The ids can be hidden from the reader:
+// they only narrow a gated read.
+func queryReach(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (map[string]bool, error) {
+	if len(query[anchorParam]) == 0 && len(query[contextParam]) == 0 {
+		return nil, nil //nolint:nilnil // nil is the documented "not narrowed"
+	}
+	e, scope, err := queryContext(ctx, a, meta, q, query)
+	if err != nil {
+		return nil, err
+	}
+	_, ids, err := anchorReach(ctx, a, meta, e, scope)
+	return ids, err
+}
+
+// queryContext reads the context entity of a read of q through the gated read
+// of a page anchor. It also returns the relation of the anchor `via` names, in
+// the direction from the context to the rows.
+func queryContext(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (*entityPkg.Entity, dataentryconfig.PageTabScope, error) {
+	none := dataentryconfig.PageTabScope{}
 	an, err := queryAnchorOf(q, query)
 	if err != nil || an == nil {
-		return nil, nil, false, fmt.Errorf("%w: %w", errBadFilter, err)
+		return nil, none, fmt.Errorf("%w: %w", errBadFilter, err)
 	}
-	def, ok := state.Meta.GetRelationDef(an.Relation)
+	def, ok := meta.GetRelationDef(an.Relation)
 	if !ok {
-		return nil, nil, false, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
+		return nil, none, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
 	}
 	rowDir := an.Direction
 	if rowDir == "" {
-		rowDir, _ = dataentryconfig.InferDirection(typeName, an.Relation, state.Meta)
+		rowDir, _ = dataentryconfig.InferDirection(q.RowTypes()[0], an.Relation, meta)
 	}
 	scope := dataentryconfig.PageTabScope{Relation: an.Relation, Direction: dataentryconfig.DirectionOutgoing}
 	ends := def.From
@@ -280,18 +312,14 @@ func resolveQueryAnchor(
 		scope.Direction, ends = dataentryconfig.DirectionIncoming, def.To
 	}
 	id := query[contextParam][0]
-	var e *entityPkg.Entity
 	for _, t := range ends {
-		if e, err = readPageAnchor(ctx, a, t, id); err == nil {
-			break
+		e, err := readPageAnchor(ctx, a, t, id)
+		if err == nil {
+			return e, scope, nil
 		}
 		if !errors.Is(err, errPageAnchorNotFound) {
-			return nil, nil, false, err
+			return nil, none, err
 		}
 	}
-	if e == nil {
-		return nil, nil, false, errPageAnchorNotFound
-	}
-	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope)
-	return ids, order, err == nil, err
+	return nil, none, errPageAnchorNotFound
 }

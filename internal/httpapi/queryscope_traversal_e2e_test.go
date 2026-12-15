@@ -91,7 +91,13 @@ func newTraversalScopeApp(t *testing.T, schema string) *App {
 
 func traversalScopePolicy(t *testing.T, app *App) *acl.Declarative {
 	t.Helper()
-	d := mustNewACL(t, &acl.Policy{
+	d := mustNewACL(t, traversalScopeRoles(), app.store)
+	setTestACL(t, app, d)
+	return d
+}
+
+func traversalScopeRoles() *acl.Policy {
+	return &acl.Policy{
 		Roles: map[string]acl.RoleDef{
 			"all":      {Read: []string{"feature", "ticket", "user"}},
 			"features": {Read: []string{"feature", "user"}},
@@ -99,9 +105,7 @@ func traversalScopePolicy(t *testing.T, app *App) *acl.Declarative {
 		},
 		RoleRelations: map[string]acl.RoleRelationDef{"editor-of": {Confers: "editor"}},
 		Assignments:   map[string]string{"alice": "all", "bob": "features", "carol": "features"},
-	}, app.store)
-	setTestACL(t, app, d)
-	return d
+	}
 }
 
 func traversalScopeIDs(t *testing.T, app *App, d *acl.Declarative, user, scope string) []string {
@@ -194,19 +198,50 @@ func scopeListIDsFor(t *testing.T, app *App, typeName, plural, rawQuery string) 
 	return idsFromListBody(t, rec)
 }
 
-// A chain the gate cannot place for THIS principal is refused as a named
-// 422, not a generic 500. bob reads tickets through editor-of, which occupies
-// the ticket's inbound slot the second incoming hop needs; alice reads them
-// plainly, so the same scope works for her.
+// A chain whose second hop is incoming too keeps bob's role gate on the ticket
+// beside that hop. A read granted only through inheritance cannot be gated in
+// a traversal, and is refused as a named 422, not a generic 500.
 func TestQueryScopeTraversal_UnsupportedForPrincipalIs422(t *testing.T) {
 	app := newTraversalScopeApp(t, traversalScopeSchema)
 	d := traversalScopePolicy(t, app)
-
-	if got := traversalScopeIDs(t, app, d, "alice", "reported"); strings.Join(got, ",") != "FEAT-1" {
-		t.Errorf("alice reported = %v, want [FEAT-1]", got)
+	for _, user := range []string{"alice", "bob"} {
+		if got := traversalScopeIDs(t, app, d, user, "reported"); strings.Join(got, ",") != "FEAT-1" {
+			t.Errorf("%s reported = %v, want [FEAT-1]", user, got)
+		}
 	}
-	_, rec := listEntitiesAs(principalCtx("bob"), t, app, d, "feature", "features", "query_scope=reported")
+
+	p := traversalScopeRoles()
+	p.InheritRolesThrough = []string{"implements"}
+	d = mustNewACL(t, p, app.store)
+	setTestACL(t, app, d)
+	_, rec := listEntitiesAs(principalCtx("bob"), t, app, d, "feature", "features", "query_scope=busy")
 	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "query_scope_unsupported") {
-		t.Fatalf("bob reported: %d %s; want 422 query_scope_unsupported", rec.Code, rec.Body)
+		t.Fatalf("bob busy: %d %s; want 422 query_scope_unsupported", rec.Code, rec.Body)
+	}
+}
+
+// A ticket counts for a conditional reader only while it meets the condition
+// (TKT-ZG35Z05). One they may not read is nonexistent, so `not related(...)`
+// keeps its feature.
+func TestQueryScopeTraversal_ConditionalRead(t *testing.T) {
+	app := newTraversalScopeApp(t, traversalScopeSchema)
+	p := &acl.Policy{
+		Roles: map[string]acl.RoleDef{"triager": {
+			Read: []string{"feature"},
+			Rows: []acl.RowGrant{{Verb: acl.VerbRead, Entry: "ticket", When: "entity.title == 'a'"}},
+		}},
+		Assignments: map[string]string{"dave": "triager"},
+	}
+	if err := acl.CompileRowConditions(p, func(_, _ string) (*acl.GrantCondition, error) {
+		return &acl.GrantCondition{Terms: []acl.GrantTerm{{Property: "title", Op: acl.GrantEq, Literal: "a"}}}, nil
+	}); err != nil {
+		t.Fatal(err)
+	}
+	d := mustNewACL(t, p, app.store)
+	setTestACL(t, app, d)
+	for scope, want := range map[string]string{"busy": "FEAT-1", "idle": "FEAT-2,FEAT-3"} {
+		if got := strings.Join(traversalScopeIDs(t, app, d, "dave", scope), ","); got != want {
+			t.Errorf("%s = %s, want %s", scope, got, want)
+		}
 	}
 }

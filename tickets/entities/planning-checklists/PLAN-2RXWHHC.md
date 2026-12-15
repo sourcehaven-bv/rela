@@ -20,7 +20,7 @@ exclusion with a floor. Out: the hardening items in TKT-VCE30IJ.
 
 **Acceptance Criteria:**
 1. The Test job runs the s3blob tests without skipping; a missing server fails them (`RELA_TEST_S3_REQUIRED`).
-2. The Postgres Backend job runs `TestS3*` in pgstore-rest and the s3blob suite in others; a skip fails the step.
+2. The pgstore-rest part of the Postgres Backend job runs `TestS3*`, and a skip fails the step; the s3blob suite runs in the Test job (criterion 1).
 3. `.testcoverage.yml` no longer excludes s3blob and sets a floor below the measured 76%.
 
 ## Research

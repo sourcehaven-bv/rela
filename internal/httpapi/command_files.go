@@ -5,6 +5,7 @@ import (
 	"encoding/base64"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 )
@@ -13,6 +14,10 @@ import (
 // store. Surfaced as a logged error and a file message with no download link,
 // never as a failed command run.
 var errNoCommandFileStore = errors.New("command file store not configured")
+
+// errTooManyCommandFiles is returned by mint once a run holds
+// commandFilesPerRun tokens. mint logs once, when the run reaches the limit.
+var errTooManyCommandFiles = errors.New("too many files in one command run")
 
 // commandFileTTL bounds how long a minted download token stays usable after
 // its run finishes.
@@ -184,6 +189,9 @@ func (s *commandFileStore) mint(
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	if len(s.byRun[runKey]) >= commandFilesPerRun {
+		return "", errTooManyCommandFiles
+	}
 	s.sweepLocked()
 
 	s.byToken[token] = commandFileEntry{
@@ -193,6 +201,9 @@ func (s *commandFileStore) mint(
 		expires: s.now().Add(commandFileMaxLifetime),
 	}
 	s.byRun[runKey] = append(s.byRun[runKey], token)
+	if len(s.byRun[runKey]) == commandFilesPerRun {
+		slog.Warn("dataentry: command run reached its limit of download links", "run", runKey, "limit", commandFilesPerRun)
+	}
 	return token, nil
 }
 

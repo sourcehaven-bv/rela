@@ -254,8 +254,9 @@ func (c *Config) ActionKeys() map[string]string {
 	return c.src.ActionKeys()
 }
 
-// Queries is the `queries:` block: the named selections an app reads with
-// `query_id`. The map is shared; callers must not change it.
+// Queries is the `queries:` block: the named selections an app reads at
+// /api/v1/_queries/{id}/rows, or with `query_id` on the read of the type when
+// the query has one. The map is shared; callers must not change it.
 func (c *Config) Queries() map[string]Query {
 	if c == nil || c.src == nil {
 		return nil

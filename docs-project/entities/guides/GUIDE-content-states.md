@@ -650,8 +650,6 @@ The rules work as follows:
   must list the face the copy reads. A rule without `entity_type:` does not
   apply when its `when` names a property the source type lacks. The schema
   fails to load when a guard names a rule that does not apply.
-- A `when`, `then` or `where` clause cannot read a list of numbers, booleans or
-  dates. The schema fails to load with such a rule in a guard. Use a Lua rule.
 - A rule may count edges with `relations:`. An outgoing constraint counts the
   identity edges and the edges of the face the copy reads. A `related(...)`
   condition follows identity-scoped relations only; the schema fails to load

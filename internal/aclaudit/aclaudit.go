@@ -299,6 +299,7 @@ func splitStateGrant(entry string) (typeName, face string, isState bool) {
 
 // verbLists returns the grant lists of a role for iteration.
 func verbLists(r acl.RoleDef) map[string][]string {
+	r = r.Widest()
 	return map[string][]string{
 		"create":  r.Create,
 		"update":  r.Update,

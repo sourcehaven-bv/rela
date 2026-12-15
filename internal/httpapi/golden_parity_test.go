@@ -272,6 +272,9 @@ var goldenReads = []goldenEndpoint{
 	{slug: "list-rows-multi-page2", method: http.MethodGet,
 		path: "/api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2"},
 	{slug: "list-rows-unknown", method: http.MethodGet, path: "/api/v1/_lists/nope/rows"},
+	{slug: "query-rows-multi", method: http.MethodGet, path: "/api/v1/_queries/everything/rows"},
+	// budget is hidden from a watcher, so the order falls back to the id.
+	{slug: "query-rows-hidden-sort", method: http.MethodGet, path: "/api/v1/_queries/by_budget/rows"},
 	{slug: "analyze", method: http.MethodGet, path: "/api/v1/_analyze"},
 	{slug: "next-action", method: http.MethodGet, path: "/api/v1/_next_action"},
 	// All three arrays are built in map order; BUG-E0CZZL tracks it.

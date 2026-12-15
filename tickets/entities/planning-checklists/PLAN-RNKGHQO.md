@@ -45,10 +45,9 @@ shows pressed while it exists, removes it on the next click, and a 403 leaves
 state unchanged with an error. Test: SPA unit test; httpapi config payload test;
 manual run.
 5. Misconfiguration fails at load: inverse name or wrong source type in a
-relation rule, `end`/`about` outside a relation rule, `about: target` on a faced
-target, a write output on a `commented` rule, a `via` path without property that
-does not end on the person type, an invalid relation toggle. Test: table-driven
-load tests.
+relation rule, `end`/`about` outside a relation rule, a write output on a
+`commented` rule, a `via` path without property that does not end on the person
+type, an invalid relation toggle. Test: table-driven load tests.
 
 ## Research
 
@@ -99,8 +98,9 @@ Alternatives rejected: a `side: target` key on `on:` that fires the whole rule
 on the relation's target (changes `entity:`, `{{new.*}}`, `set` for a whole
 rule; `about`/`end` are local to notify); calling the trigger engine from the
 comment HTTP/MCP handlers (misses future callers); a `Manager.CommentAdded`
-method (grows the write-path god object and couples comments to audit); pushing
-every face for a faced target (duplicates, picks faces without author intent).
+method (grows the write-path god object and couples comments to audit).
+`about: target` on a faced target is not an error: it pushes every stored row
+of the target (`RecipientFinder.Rows`).
 
 **Files to modify:** internal/metamodel (notify action types),
 internal/flowcfg/triggers/{notify,parse,check,schemacheck,compile,engine,types}.go,

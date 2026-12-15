@@ -1027,8 +1027,9 @@ type List struct {
 	// key is the declaration of intent; do not add dialect sniffing.
 	//
 	// Compiled at config load (conditionlint.CompileViewConditions) against
-	// EntityType, so a condition that does not compile is a startup error
-	// rather than a view that is silently empty forever.
+	// EntityType. `rela validate` refuses a condition that does not compile.
+	// The server logs it and still starts, and that view answers HTTP 500
+	// rather than showing unfiltered rows.
 	//
 	// Note the dialect difference an author will hit: this is Lua
 	// expression syntax, so inequality is `~=` and an unset property is
@@ -2442,8 +2443,8 @@ type ViewTraverse struct {
 	//
 	// Compiled at config load (conditionlint.CompileViewConditions) once per
 	// entity type the step can collect after a `where:` on `type`
-	// ([TraverseConditionTypes]), so a
-	// condition that does not compile is a startup error. Evaluated against
+	// ([TraverseConditionTypes]). `rela validate` refuses a condition that
+	// does not compile; the server logs it and the view fails. Evaluated against
 	// the redacted entity, like a list condition. `related(...)` is refused:
 	// the step runs inside the view's fixpoint loop.
 	Condition string `yaml:"condition,omitempty" json:"condition,omitempty"`

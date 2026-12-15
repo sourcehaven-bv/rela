@@ -25,6 +25,7 @@
  */
 import { reactive, readonly, watch, type DeepReadonly } from 'vue'
 import { ApiError, getEntity, listRecentlyModified, searchEntities } from '@/api'
+import { refusedSearchReason } from '@/api/errors'
 import { useWorld } from '@/composables/useWorld'
 import { useSchemaStore } from '@/stores/schema'
 import type { Entity } from '@/types'
@@ -270,6 +271,7 @@ export function useMentionMenu(transport: MentionTransport): MentionMenuControll
     // axios can cancel, so the signal is passed through and an abort is not
     // reported to the user as a failed search.
     abortable: true,
+    refusedReason: refusedSearchReason,
     shouldSearch: (query) => {
       const p = plan(query)
       return p.starting || p.search !== null

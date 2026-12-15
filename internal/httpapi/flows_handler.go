@@ -144,7 +144,11 @@ func (h *flowsHandler) handleV1Flows(w http.ResponseWriter, r *http.Request) {
 
 func (h *flowsHandler) tasks(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	page, perPage := parseV1Pagination(q)
+	page, perPage, err := parseV1Pagination(q)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 	out, err := h.svc.Tasks(r.Context(), q.Get("flow"), page, perPage)
 	if err != nil {
 		writeFlowError(w, r, err)
@@ -186,7 +190,11 @@ func (h *flowsHandler) runs(w http.ResponseWriter, r *http.Request) {
 		})
 		return
 	}
-	page, perPage := parseV1Pagination(q)
+	page, perPage, err := parseV1Pagination(q)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 	out, err := h.svc.RunList(r.Context(), q.Get("flow"), q.Get("status"), page, perPage)
 	if err != nil {
 		writeFlowError(w, r, err)

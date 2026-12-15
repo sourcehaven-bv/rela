@@ -263,9 +263,13 @@ func (r *Request) HoldsPermission(_ context.Context, perm string) bool {
 // per-subject scope comes from whether a role-relation confers the granting
 // role for this entity — resolved here, not baked into the permission.
 //
+// A role whose conditional `read:` fails on every stored face of the entity
+// does not count (TKT-3X3P163).
+//
 //archplan:guard=authz reason="checks a config-declared permission"
 func (r *Request) HoldsPermissionForEntity(ctx context.Context, entityID, perm string) bool {
-	return r.grantsPermission(r.computeForEntity(ctx, entityID), perm)
+	attrs := r.computeForEntity(ctx, entityID)
+	return r.grantsPermission(attrs, perm) && r.grantsPermission(rolesApplyingTo(ctx, r, entityID, attrs), perm)
 }
 
 // holdsPermission reports whether any role in the principal's global

@@ -11,6 +11,7 @@ import {
   toApiError,
   getErrorMessage,
   getScriptError,
+  refusedSearchReason,
   shouldDropHeldContent,
   type ProblemDetail,
 } from './errors'
@@ -316,6 +317,19 @@ describe('getErrorMessage in the interface language (TKT-ZL1QAO)', () => {
     expect(getErrorMessage(normalizeApiError(axiosErrorWith(scriptEnvelope, 403)))).toBe(
       normalizeApiError(axiosErrorWith(scriptEnvelope, 403)).message
     )
+  })
+})
+
+describe('refusedSearchReason', () => {
+  const refusal = (code: string) =>
+    normalizeApiError(
+      axiosErrorWith({ type: `https://rela.dev/errors/${code}`, title: 'No', status: 400, detail: 'too short' }, 400)
+    )
+
+  it('gives the reason of a refused search only', () => {
+    expect(refusedSearchReason(refusal('invalid_search'))).toBe('too short')
+    expect(refusedSearchReason(refusal('invalid_query'))).toBe('')
+    expect(refusedSearchReason(new Error('network down'))).toBe('')
   })
 })
 

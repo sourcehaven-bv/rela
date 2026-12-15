@@ -149,7 +149,7 @@ paths:
   traversals and the row's own properties in every other predicate stay at the
   instant; a `related(...)`
   traversal rides in `Related` (`acl.TraversalQuery`), and the read gate
-  `GateTraversal` folds onto its endpoint is marked `RelationPredicate.Gate`,
+  `GateTraversal` folds onto its endpoint is `EndpointPredicate.Any`,
   which renders live too. A backend that evaluates a gate with separate store
   reads (graphquerynaive) runs them under `store.ReadToday`, which the seam
   answers from the live tables while still refusing writes

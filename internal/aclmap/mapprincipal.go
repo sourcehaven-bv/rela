@@ -97,6 +97,19 @@ type TypeAccess struct {
 	// baseline already holds type-wide is not repeated here. Face grants that
 	// arrive through an entity-local role are not listed.
 	Faces map[string][]string `json:"faces,omitempty"`
+	// Conditional maps a verb to the type-level grants that cover only the
+	// rows a `when:` holds for (TKT-3X3P163). They are not in Baseline, and
+	// the entities they cover are not listed as exceptions.
+	Conditional map[string][]RowGrant `json:"conditional,omitempty"`
+}
+
+// RowGrant is a role's grant of a verb on the rows of a type that meet When.
+type RowGrant struct {
+	Role string `json:"role"`
+	When string `json:"when"`
+	// Claim is set when the role comes from an asserted claim, which this
+	// principal may not hold.
+	Claim string `json:"claim,omitempty"`
 }
 
 // EntityException is one entity that grants the principal MORE than its
@@ -262,7 +275,42 @@ func (e *Engine) typeAccess(
 		ta.Baseline = baseline
 	}
 	ta.Exceptions = exceptions
-	return ta, baseNonEveryone || exNonEveryone, nil
+	ta.Conditional = conditionalGrants(req, typ, verbs)
+	ownCondition := false
+	for _, grants := range ta.Conditional {
+		ownCondition = ownCondition || slices.ContainsFunc(grants, func(g RowGrant) bool {
+			return g.Role != acl.EveryoneRole && g.Claim == ""
+		})
+	}
+	return ta, baseNonEveryone || exNonEveryone || ownCondition, nil
+}
+
+// conditionalGrants lists the type-level roles of the principal that hold a
+// verb on some rows of typ only. The roles are those Engine.typeBaseline
+// asks: global and group roles, the everyone role, and asserted roles unless
+// the principal is a webhook.
+func conditionalGrants(req *acl.Request, typ string, verbs []acl.Verb) map[string][]RowGrant {
+	out := map[string][]RowGrant{}
+	add := func(verb acl.Verb, g RowGrant) {
+		if g.When != "" && !slices.Contains(out[string(verb)], g) {
+			out[string(verb)] = append(out[string(verb)], g)
+		}
+	}
+	for _, verb := range verbs {
+		for _, a := range req.Globals().Attributions {
+			add(verb, RowGrant{Role: a.Role, When: acl.ClampedGrantWhen(req, a.Role, verb, typ)})
+		}
+		if principal.IsWebhookUser(req.Principal().User) {
+			continue
+		}
+		for _, ag := range acl.ClampedAssertedGrants(req, verb, typ) {
+			add(verb, RowGrant{Role: ag.Role, Claim: ag.Claim, When: ag.When})
+		}
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
 }
 
 // splitFaces decides a faced type per declared face, the way the runtime
@@ -360,6 +408,9 @@ func (e *Engine) typeBaseline(
 			asserted = acl.ClampedAssertedGrants(req, verb, typ)
 		}
 		for _, ag := range asserted {
+			if ag.When != "" {
+				continue
+			}
 			addBaseline(baseline, seen, string(verb),
 				Route{Kind: "asserted", Role: ag.Role, Claim: ag.Claim})
 		}

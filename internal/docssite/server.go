@@ -340,7 +340,7 @@ func buildRoleAssignee(projectDir string) func(role string) principal.Principal 
 func pickDefaultUser(pol *acl.Policy, byRole map[string]string) string {
 	var best string
 	for _, name := range sortedRoleNames(pol.Roles) {
-		role := pol.Roles[name]
+		role := pol.Roles[name].Widest()
 		if len(role.Update) == 0 {
 			continue
 		}

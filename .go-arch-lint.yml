@@ -1357,6 +1357,7 @@ deps:
   backendtest:
     mayDependOn:
       - appbuild
+      - audit
       # pgstore: ConnectDirect and the DSN helpers, from the postgres-tagged
       # file only.
       - pgstore
@@ -2000,6 +2001,8 @@ deps:
       - metamodel
       - principal
       - transitions
+      # A restore judges grant conditions on rows the store still hides.
+      - graphquerynaive
       - store
       - templating
       - writerule

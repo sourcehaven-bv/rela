@@ -351,7 +351,9 @@ func publishConfig(a *App, cfg *Config) {
 	meta := a.Meta()
 	warnListVisibilityConflicts(cfg, meta, a.acl)
 
-	logViewConditionProblems(a.viewConditions, a.schema.Reload(cfg, meta, true))
+	s := a.schema.Reload(cfg, meta, true)
+	logViewConditionProblems(a.viewConditions, s)
+	warnQueryConditionConflicts(a.viewConditions, s, a.acl)
 
 	if err := a.palette.Reresolve(cfg.Palette); err != nil {
 		slog.Warn("watcher: keeping previous user palette",

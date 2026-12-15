@@ -56,11 +56,14 @@ const (
 	// entity type.
 	ViewConditionListGroup ViewConditionKind = "list_groups"
 
-	// ViewConditionQuery is the `where:` of a query, keyed by the query
-	// name, compiled against the query's entity type.
+	// ViewConditionQuery is the `where:` of a query, keyed by
+	// [dataentryconfig.Query.ConditionID]: one program per entity type of the
+	// query.
 	ViewConditionQuery ViewConditionKind = "queries"
 	// ViewConditionQueryMark is one of a query's `marks:`, keyed by
-	// dataentryconfig.QueryMarkConditionID.
+	// [dataentryconfig.Query.ConditionID] of its
+	// [dataentryconfig.QueryMarkConditionID]: one program per entity type of
+	// the query.
 	ViewConditionQueryMark ViewConditionKind = "query_marks"
 )
 
@@ -74,19 +77,21 @@ type ViewConditionKey struct {
 func (k ViewConditionKey) String() string { return fmt.Sprintf("%s[%q]", k.Kind, k.ID) }
 
 // CompileViewConditions compiles the `condition:` of every list, kanban and
-// view traverse step, the `when:` of every detail-page action, and every rule
-// of a navigation entry's `status:` and the `done_when:` of every page tab.
+// view traverse step, the `where:` and marks of every query, the `when:` of
+// every detail-page action, and every rule of a navigation entry's `status:`
+// and the `done_when:` of every page tab.
 //
 // Like [CompileNextActions] and unlike [Lint], this is AUTHORITATIVE: the
 // programs returned here are the ones evaluated on the read path, so an
 // expression that compiles will run and one that does not is a real error.
-// Compiling at config load is what makes a bad condition fail at startup
-// instead of silently emptying a view — the failure mode BUG-WHEREWIDE and
-// BUG-F1LTV0 both record, in opposite directions.
+// Compiling at config load is what lets the operator read about a bad
+// condition at startup. The load goes on without it, and a read of that view
+// then fails, rather than showing too few or too many rows (BUG-WHEREWIDE,
+// BUG-F1LTV0).
 //
-// A list or kanban declares exactly one `entity_type`, so the condition is
-// compiled against that type and must succeed. A traverse step can collect
-// several types and compiles once per type (see compileTraverseConditions).
+// A condition compiles once per entity type of its rows, and must succeed for
+// each. A kanban has one type; a list, a query and a traverse step can have
+// several (see compileTraverseConditions).
 //
 // The Env is the request-scoped profile (CompileWithCurrentUser), matching
 // next actions: a view is rendered for one signed-in principal, so a
@@ -149,19 +154,7 @@ func CompileViewConditions(
 		name := fmt.Sprintf("pages[%s].tabs[%s].done_when", pd.Page, pd.Tab.ID)
 		compileOne(ev, meta, key, name, pd.EntityType, pd.Tab.DoneWhen, programs, &problems)
 	}
-	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
-		q := cfg.Queries[id]
-		if _, ok := meta.GetEntityDef(q.EntityType); !ok {
-			continue
-		}
-		key := ViewConditionKey{ViewConditionQuery, id}
-		compileOne(ev, meta, key, key.String()+".where", q.EntityType, q.Where, programs, &problems)
-		for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
-			key := ViewConditionKey{ViewConditionQueryMark, dataentryconfig.QueryMarkConditionID(id, m)}
-			name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
-			compileOne(ev, meta, key, name, q.EntityType, q.Marks[m], programs, &problems)
-		}
-	}
+	compileQueryConditions(ev, meta, cfg, programs, &problems)
 	compileActionConditions(ev, meta, cfg, programs, &problems)
 	compileLLMCandidateConditions(ev, meta, cfg, programs, &problems)
 	compileTraverseConditions(ev, meta, cfg, programs, &problems)
@@ -172,6 +165,33 @@ func CompileViewConditions(
 		programs = nil
 	}
 	return programs, problems
+}
+
+// compileQueryConditions compiles the `where:` and the marks of each named
+// query, once per type of its rows.
+func compileQueryConditions(
+	ev *predicatefns.Evaluator, meta *metamodel.Metamodel, cfg *dataentryconfig.Config,
+	programs map[ViewConditionKey]*predicate.Program, problems *[]string,
+) {
+	for _, id := range slices.Sorted(maps.Keys(cfg.Queries)) {
+		q := cfg.Queries[id]
+		for _, t := range q.RowTypes() {
+			if _, ok := meta.GetEntityDef(t); !ok {
+				continue
+			}
+			key := ViewConditionKey{ViewConditionQuery, q.ConditionID(id, t)}
+			compileOne(ev, meta, key, key.String()+".where", t, q.Where, programs, problems)
+			for _, m := range slices.Sorted(maps.Keys(q.Marks)) {
+				markID := q.ConditionID(dataentryconfig.QueryMarkConditionID(id, m), t)
+				name := fmt.Sprintf("queries[%q].marks[%s]", id, m)
+				if q.IsMultiType() {
+					name += " for " + t
+				}
+				key := ViewConditionKey{ViewConditionQueryMark, markID}
+				compileOne(ev, meta, key, name, t, q.Marks[m], programs, problems)
+			}
+		}
+	}
 }
 
 // compileActionConditions compiles each detail-page action's `when:` once per
@@ -408,9 +428,10 @@ func entityTypeFor(cfg *dataentryconfig.Config, key ViewConditionKey) string {
 		return et
 	case ViewConditionKanban:
 		return cfg.Kanbans[key.ID].EntityType
-	case ViewConditionQuery:
-		return cfg.Queries[key.ID].EntityType
-	case ViewConditionQueryMark:
+	case ViewConditionQuery, ViewConditionQueryMark:
+		if _, et, ok := dataentryconfig.SplitListConditionID(key.ID); ok {
+			return et
+		}
 		name, _, _ := strings.Cut(key.ID, "/")
 		return cfg.Queries[name].EntityType
 	case ViewConditionListGroup:

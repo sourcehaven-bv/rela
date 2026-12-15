@@ -96,6 +96,8 @@ func TestWorldCapablePath(t *testing.T) {
 			"the side panel shares executeView but was never scoped; it passes defaultViewWorld()"},
 		{"/api/v1/_documents/report", false, "document render and its cache key are world-blind"},
 		{"/api/v1/_position", true, "position recomputes a search or list page's set in its world (BUG-SMPOZB)"},
+		{"/api/v1/_queries/mine/rows", true, "each type of the query is read in the request's world (TKT-6N63RJ1)"},
+		{"/api/v1/_queries/mine", false, "only the rows of a query are served"},
 		{"/api/v1/_page_status", true, "a step is judged over the rows its list shows in the world (TKT-MWZF0UO)"},
 		{"/api/v1/_dashboard/card", true, "a list card counts the list's rows in the world (TKT-2SGPJZ)"},
 		{"/api/v1/_dashboard", false, "only the card value is named"},

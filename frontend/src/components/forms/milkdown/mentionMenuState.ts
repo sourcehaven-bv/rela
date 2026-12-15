@@ -27,6 +27,9 @@ import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 export const MIN_SEARCH_LEN = 2
 const MAX_RESULTS = 20
 
+/** The snapshot's `errorMsg` for a failed search without a reason of its own. */
+export const SEARCH_FAILED = 'Search failed'
+
 /** The menu's observable state. Plain data, so any renderer can read it. */
 export interface MentionMenuSnapshot<T> {
   /** True while the menu should be on screen. */
@@ -94,6 +97,12 @@ export interface MentionMenuOptions<T> {
    * as `ticket:fa`, and keeps the starting list in its own order.
    */
   rank?: (items: T[], query: string) => T[]
+  /**
+   * The reason a search was refused, or '' for another failure.
+   *
+   * Defaults to no reason: the menu then shows its general line.
+   */
+  refusedReason?: (err: unknown) => string
   /** Called after every state change, so the renderer can repaint. */
   onChange?: () => void
   /**
@@ -167,7 +176,7 @@ export function createMentionMenuMachine<T extends { id?: string }>(
       if ((err as { name?: string })?.name === 'AbortError') return
       if (disposed || gen !== generation) return
       state.items = []
-      state.errorMsg = 'Search failed'
+      state.errorMsg = options.refusedReason?.(err) || SEARCH_FAILED
     } finally {
       if (!disposed && gen === generation) {
         state.loading = false
