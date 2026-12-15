@@ -58,6 +58,10 @@ move to `realtime_localchannels_test.go` (group 1).
 discovery now gets the backend from `backendtest.Options`.
 - `pkg/relaserver/server_helpers_test.go` (new): the server helpers these
 files share with the Configure tests. `configure_helpers_test.go` keeps its tag.
+- `internal/dataentrywire/relation_rules_test.go`: its setup now
+  passes `backendtest.DSN`. It reads denied writes through
+  `backendtest.AuditRecords`, because the database builds keep the audit log
+  in the database rather than in the memory sink.
 
 Group 1, left as they are:
 
@@ -90,11 +94,6 @@ The postgres build refuses config editing
 without postgres.
 - `pkg/relaserver/watcher_gitcrypt_test.go`: how fsstore reads a locked
 git-crypt file.
-
-- `internal/dataentrywire/relation_rules_test.go` (group 2): its setup now
-  passes `backendtest.DSN`. It reads denied writes through
-  `backendtest.AuditRecords`, because the database builds keep the audit log
-  in the database rather than in the memory sink.
 
 No test failed on postgres because of a difference in behavior.
 
