@@ -103,7 +103,10 @@ func (e *ResolutionError) Unwrap() error {
 	return nil
 }
 
-const reasonUnreadable = "cannot be judged by a reviewer who cannot read it"
+const (
+	reasonUnreadable = "cannot be judged by a reviewer who cannot read it"
+	reasonUnwritable = "cannot be applied by a reviewer who may not change it"
+)
 
 // Check judges the selection sel as [Changesets.Apply] would now, and writes
 // nothing. Ops outside the selection are not judged. It is a report: like an

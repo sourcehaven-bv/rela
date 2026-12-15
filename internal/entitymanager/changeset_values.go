@@ -1,6 +1,7 @@
 package entitymanager
 
 import (
+	"errors"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/bodyhunk"
@@ -17,16 +18,18 @@ type rowStates struct {
 	// text is the body to write when the body applies.
 	text string
 	// masked holds the keys of [foldedRow.by] that are conflicts because the
-	// reviewer may not read or write them.
-	masked map[string]bool
+	// reviewer may not read or write them, with the reason.
+	masked map[string]string
+	// budget pays for the body diffs of the run.
+	budget *bodyhunk.Budget
 	// keptLive holds the keys that a keep-live resolution left out.
 	keptLive   []string
 	resolvedBy []string
 }
 
 func (st *rowStates) reason(key string) string {
-	if st.masked[key] {
-		return reasonUnreadable
+	if reason, ok := st.masked[key]; ok {
+		return reason
 	}
 	return reasonChanged
 }
@@ -34,25 +37,29 @@ func (st *rowStates) reason(key string) string {
 // judgeValues compares the selected values of row with stored. A key in
 // masked is a conflict before any comparison, so its stored value cannot
 // change the outcome. A resolution counts while stored is at its version.
-func judgeValues(row *foldedRow, stored *entity.Entity, masked map[string]bool) *rowStates {
-	st := &rowStates{props: map[string]CheckState{}, masked: masked}
+func judgeValues(
+	row *foldedRow, stored *entity.Entity, masked map[string]string, budget *bodyhunk.Budget,
+) (*rowStates, error) {
+	st := &rowStates{props: map[string]CheckState{}, masked: masked, budget: budget}
 	version := string(store.VersionOf(stored))
 	for name := range row.chain {
 		st.props[name] = st.judgeProperty(row, name, stored, version)
 	}
 	if row.patch.Content != nil {
-		st.judgeBody(row, stored.Content, version)
+		if err := st.judgeBody(row, stored.Content, version); err != nil {
+			return nil, err
+		}
 	}
 	slices.Sort(st.resolvedBy)
 	st.resolvedBy = slices.Compact(st.resolvedBy)
-	return st
+	return st, nil
 }
 
 func (st *rowStates) judgeProperty(row *foldedRow, name string, stored *entity.Entity, version string) CheckState {
 	live := stored.Properties[name]
 	r, resolved := resolutionOf(row, name, 0, version)
 	switch {
-	case st.masked[name]:
+	case st.masked[name] != "":
 		return CheckConflict
 	case resolved && r.Choice == KeepLive:
 		st.use(r)
@@ -71,11 +78,11 @@ func (st *rowStates) judgeProperty(row *foldedRow, name string, stored *entity.E
 
 // judgeBody judges the body as a whole first: live equal to the proposed text
 // is already there, live equal to a base applies whole. Else it judges hunks.
-func (st *rowStates) judgeBody(row *foldedRow, live, version string) {
+func (st *rowStates) judgeBody(row *foldedRow, live, version string) error {
 	final := *row.patch.Content
 	r, resolved := resolutionOf(row, bodyKey, 0, version)
 	switch {
-	case st.masked[bodyKey]:
+	case st.masked[bodyKey] != "":
 		st.body = &BodyCheck{State: CheckConflict}
 	case resolved && r.Choice == KeepLive:
 		st.use(r)
@@ -89,20 +96,28 @@ func (st *rowStates) judgeBody(row *foldedRow, live, version string) {
 		st.use(r)
 		st.body, st.text = &BodyCheck{State: CheckApplies}, final
 	default:
-		st.judgeHunks(row, live, version)
+		return st.judgeHunks(row, live, version)
 	}
+	return nil
 }
 
 // judgeHunks relocates the hunks from the first selected base to the final
 // text onto live. A body that bodyhunk cannot split, or whose line endings
 // differ, is one conflict. A hunk resolution counts only when one selected op
 // changes the body, because the hunks of a chain depend on the selection.
-func (st *rowStates) judgeHunks(row *foldedRow, live, version string) {
+func (st *rowStates) judgeHunks(row *foldedRow, live, version string) error {
 	base, final := row.bodies[0], *row.patch.Content
-	hunks, err := bodyhunk.Diff(base, final)
-	if err != nil || !bodyhunk.SameLineEndings(live, base) || !bodyhunk.SameLineEndings(live, final) {
+	hunks, err := st.budget.Diff(base, final)
+	switch {
+	case errors.Is(err, bodyhunk.ErrTooLarge), errors.Is(err, bodyhunk.ErrLineEndings),
+		errors.Is(err, bodyhunk.ErrAmbiguous):
 		st.body = &BodyCheck{State: CheckConflict}
-		return
+		return nil
+	case err != nil:
+		return err
+	case !bodyhunk.SameLineEndings(live, base) || !bodyhunk.SameLineEndings(live, final):
+		st.body = &BodyCheck{State: CheckConflict}
+		return nil
 	}
 	kept := map[int]Resolution{}
 	for i := range hunks {
@@ -130,6 +145,7 @@ func (st *rowStates) judgeHunks(row *foldedRow, live, version string) {
 		body.State, st.text = CheckApplies, text
 	}
 	st.body = body
+	return nil
 }
 
 func (st *rowStates) use(r Resolution) { st.resolvedBy = append(st.resolvedBy, r.By) }

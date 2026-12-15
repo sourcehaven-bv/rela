@@ -3,6 +3,7 @@ package entitymanager_test
 import (
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 
@@ -453,4 +454,39 @@ func TestCheck_ResolvedByStaysOffOtherWrites(t *testing.T) {
 		require.NotEmpty(t, updates)
 		assert.Empty(t, updates[len(updates)-1].ProposedBy.ResolvedBy)
 	})
+}
+
+// TestCheck_SharedDiffBudget pins that the body diffs of one Check share
+// [entitymanager.MaxBodyEdits]: past it, a body is judged as one unit.
+func TestCheck_SharedDiffBudget(t *testing.T) {
+	f := newApplyFixture(t, concBackends[0].open(t))
+	f.as(t, "alice", writemode.Live)
+	var inserted strings.Builder
+	for i := range entitymanager.MaxBodyEdits / 8 {
+		fmt.Fprintf(&inserted, "- new %d\n", i)
+	}
+	base := "- one\n- two\n"
+	proposed, live := "- one\n"+inserted.String()+"- two\n", base+"- live"
+	var changes []entitymanager.ChangeOp
+	for range 10 {
+		e, err := f.mgr.CreateEntity(f.ctx, &entity.Entity{Type: "ticket", Content: base,
+			Properties: map[string]any{"title": "t"}}, entity.CreateOptions{})
+		require.NoError(t, err)
+		changes = append(changes, withText(patchOp(e.Entity.ID, nil), proposed))
+	}
+	ops := f.propose(t, changes...)
+	for _, op := range ops {
+		_, err := f.mgr.PatchEntity(f.ctx, op.Ref.ID, entity.Patch{Content: &live})
+		require.NoError(t, err)
+	}
+	var whole, split int
+	for _, c := range f.check(t, ops) {
+		if len(c.Rows[0].Body.Hunks) == 0 {
+			whole++
+		} else {
+			split++
+		}
+	}
+	assert.Equal(t, 8, split, "the bodies within the budget are split")
+	assert.Equal(t, 2, whole, "the bodies past the budget are one unit")
 }

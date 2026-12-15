@@ -69,9 +69,13 @@ func (a *applyRun) judge(ctx context.Context) error {
 	}
 	var changed []*applyUpdate
 	for _, u := range a.updates {
-		if a.judgeChange(a.as(ctx, u.editedBy), u) {
+		write, err := a.judgeChange(a.as(ctx, u.editedBy), u)
+		switch {
+		case err != nil:
+			return err
+		case write:
 			changed = append(changed, u)
-		} else {
+		default:
 			a.done(OutcomeAlready, nil, u.seqs...)
 		}
 	}
@@ -163,7 +167,7 @@ func requireFreeRow(ctx context.Context, st store.Store, e *entity.Entity) error
 // judgeChange runs the gates on every value the patches name, and compares
 // the stored values with their bases only after that, masked by what the
 // reviewer may read. It reports whether there is something to write.
-func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
+func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) (bool, error) {
 	stored, updated, gated, err := mergeRow(ctx, a, u)
 	if err == nil && stored.Type != u.typ {
 		err = &ChangeConflictError{Reason: "the entity has another type now"}
@@ -171,19 +175,26 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 	if err != nil {
 		a.refuseRow(u.foldedRow, err)
 		a.report.note(u, nil, nil, nil)
-		return true
+		return true, nil
 	}
 	hidden := hiddenFields(ctx, a.m, stored)
-	for name := range hidden {
-		gated[name] = true
+	masked := make(map[string]string, len(gated)+len(hidden))
+	for name := range gated {
+		masked[name] = reasonUnwritable
 	}
-	states := judgeValues(u.foldedRow, stored, gated)
+	for name := range hidden {
+		masked[name] = reasonUnreadable
+	}
+	states, err := judgeValues(u.foldedRow, stored, masked, a.diffs)
+	if err != nil {
+		return false, err
+	}
 	a.report.note(u, stored, hidden, states)
 	if !a.keepChanges(u.foldedRow, stored, updated, states) {
 		if u.resolvedBy != "" {
 			a.resolved[u.ref] = store.VersionOf(stored)
 		}
-		return false
+		return false, nil
 	}
 	u.stored, u.updated = stored, updated
 	if err = checkRowRefs(ctx, a.m, updated, stored); err != nil {
@@ -198,7 +209,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 			a.refuse(seq, err)
 		}
 	}
-	return true
+	return true, nil
 }
 
 // mergeRow is [mergePatch] for the patch of u in the run a. A Check takes a property the

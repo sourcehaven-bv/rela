@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/bodyhunk"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -240,6 +241,7 @@ func newApplyRun(m *Manager, req ApplyRequest) *applyRun {
 	return &applyRun{
 		m: &Manager{deps: deps, fieldGate: m.fieldGate}, req: req,
 		refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}, resolved: map[entity.Ref]store.EntityVersion{},
+		diffs: bodyhunk.NewBudget(MaxBodyEdits),
 	}
 }
 
@@ -323,6 +325,10 @@ func (op ApplyOp) checkApplicable() error {
 
 func (op ChangeOp) onEdge() bool { return op.Kind == ChangeRelate || op.Kind == ChangeUnrelate }
 
+// MaxBodyEdits caps the edit distance that the body diffs of one Check or
+// Apply attempt spend together. A body past it is judged as one unit.
+const MaxBodyEdits = 4 * bodyhunk.MaxEdits
+
 // applyRun is one attempt of [Changesets.Apply]. Its steps run in the order
 // fold, judge, prepareWrites, storeAll, followUp.
 type applyRun struct {
@@ -346,6 +352,8 @@ type applyRun struct {
 	// resolved holds the version of each row that a reviewer's resolution
 	// left with nothing to write, as it was judged.
 	resolved map[entity.Ref]store.EntityVersion
+	// diffs pays for every body diff of the run, see [MaxBodyEdits].
+	diffs *bodyhunk.Budget
 }
 
 // applyUnit is the part every kind of write shares.
