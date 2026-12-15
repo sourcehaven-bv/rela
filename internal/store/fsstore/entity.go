@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"os"
 	"slices"
+	"strings"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -816,14 +817,43 @@ func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string
 		if r.To == oldID {
 			r.To = newID
 		}
+		oldKey := s.layout.relationFileKeyMeta(rm)
+		newKey := s.layout.relationFileKeyMeta(relationMeta{From: r.From, Type: r.Type, To: r.To, FromFace: r.FromFace})
+		removeOld, err := moveForRewrite(s, oldKey, newKey)
+		if err != nil {
+			return err
+		}
 		if writeErr := s.writeRelation(r); writeErr != nil {
 			return writeErr
 		}
-		oldKey := s.layout.relationFileKeyMeta(rm)
-		_ = s.rooted.Remove(oldKey)
-		s.echoes.Forget(s.layout.absPath(oldKey))
+		if removeOld {
+			_ = s.rooted.Remove(oldKey)
+			s.echoes.Forget(s.layout.absPath(oldKey))
+		}
 	}
 	return nil
+}
+
+// moveForRewrite prepares oldKey to be rewritten as newKey. It reports
+// whether the caller must remove oldKey after writing newKey.
+//
+// Keys that differ only in case name one file on a case-insensitive disk
+// (BUG-XU5O0WO), so removing the old key after the write would delete the
+// only copy. Such a file is renamed to the new spelling first and then
+// rewritten in place; the rename works on both kinds of disk, and at no
+// moment is the file missing.
+func moveForRewrite(s *FSStore, oldKey, newKey string) (removeOld bool, err error) {
+	if oldKey == newKey {
+		return false, nil
+	}
+	if !strings.EqualFold(oldKey, newKey) {
+		return true, nil
+	}
+	if err := s.rooted.Rename(oldKey, newKey); err != nil {
+		return false, fmt.Errorf("fsstore: rename %s to %s: %w", oldKey, newKey, err)
+	}
+	s.echoes.Forget(s.layout.absPath(oldKey))
+	return false, nil
 }
 
 // rekeyEntityIndex moves every state of family onto newID in the entity
@@ -837,6 +867,37 @@ func rekeyEntityIndex(s *FSStore, family []entityMeta, newID string) {
 		s.entities[newKey] = entityMeta{ID: newID, Type: meta.Type, Face: meta.Face}
 		s.entityOrder = storeutil.SortedInsertFunc(s.entityOrder, newKey, storeutil.CompareStateKeys)
 	}
+}
+
+// writeRenamedStates loads every state of family, re-ids it to newID and
+// writes it. It returns the written states and the old keys the caller
+// must remove once the relations are rewritten (see
+// moveForRewrite).
+func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entity.Entity, []string, error) {
+	renamedStates := make([]*entity.Entity, 0, len(family))
+	staleKeys := make([]string, 0, len(family))
+	for _, meta := range family {
+		e, err := s.loadEntityMeta(meta)
+		if err != nil {
+			return nil, nil, err
+		}
+		renamed := e.Clone()
+		renamed.ID = newID
+		renamed.UpdatedAt = time.Now()
+		oldKey := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
+		removeOld, err := moveForRewrite(s, oldKey, s.layout.entityFileKey(meta.Type, stateKey(newID, meta.Face)))
+		if err != nil {
+			return nil, nil, err
+		}
+		if removeOld {
+			staleKeys = append(staleKeys, oldKey)
+		}
+		if err := s.writeEntity(renamed); err != nil {
+			return nil, nil, err
+		}
+		renamedStates = append(renamedStates, renamed)
+	}
+	return renamedStates, staleKeys, nil
 }
 
 func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.RenameResult, error) {
@@ -867,22 +928,12 @@ func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.R
 		return nil, err
 	}
 
-	// Load, re-id, and write every state; remember the default state
-	// for the observers.
+	renamedStates, staleKeys, err := writeRenamedStates(s, family, newID)
+	if err != nil {
+		return nil, err
+	}
 	var renamedDefault *entity.Entity
-	renamedStates := make([]*entity.Entity, 0, len(family))
-	for _, meta := range family {
-		e, err := s.loadEntityMeta(meta)
-		if err != nil {
-			return nil, err
-		}
-		renamed := e.Clone()
-		renamed.ID = newID
-		renamed.UpdatedAt = time.Now()
-		if err := s.writeEntity(renamed); err != nil {
-			return nil, err
-		}
-		renamedStates = append(renamedStates, renamed)
+	for _, renamed := range renamedStates {
 		if renamed.Face.IsImplicit() {
 			renamedDefault = renamed
 		}
@@ -892,9 +943,7 @@ func (s *FSStore) renameEntity(_ context.Context, oldID, newID string) (*store.R
 		return nil, err
 	}
 
-	// Delete old entity files.
-	for _, meta := range family {
-		oldKey := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
+	for _, oldKey := range staleKeys {
 		_ = s.rooted.Remove(oldKey)
 		s.echoes.Forget(s.layout.absPath(oldKey))
 	}
