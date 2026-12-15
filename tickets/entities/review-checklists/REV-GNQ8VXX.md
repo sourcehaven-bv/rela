@@ -62,15 +62,15 @@ only the `Link` header changed: it now repeats the request.
 4. PASS: the two comments on `condition:` in `internal/dataentryconfig/config.go`.
 5. PASS: `uiconf.Query` is the same type, so it has `EntityTypes` and `RowTypes`.
 
-**Test run:** the whole suite passes, after the recheck without the race detector, except
-`TestChromeStyle_TargetsShippedClasses` in `cmd/rela-desktop`. That test needs a
+**Test run:** the whole suite passes with the race detector and coverage (total 86.0%),
+except `TestChromeStyle_TargetsShippedClasses` in `cmd/rela-desktop`. That test needs a
 built web client, and it also fails on the base commit in a checkout without one.
-`internal/httpapi` and `internal/store/sqlitestore` passed the limit of 10 minutes
-on a busy machine; they pass with a limit of 60 minutes.
+The suite ran with a limit of 120 minutes on a busy machine. In the PostgreSQL run,
+one test failed once because the server had too many clients; the package passed
+when run again.
 
-**Web client:** the type check, comment check and tests pass on commit 56f6293f3, in a
-copy of the checkout with the locked packages. Later commits do not change the
-web client.
+**Web client:** the type check, lint, comment check and all tests pass on the
+current changes, in a copy of the checkout with the locked packages.
 
 ## Documentation (enhancements only)
 
