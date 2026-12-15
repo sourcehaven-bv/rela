@@ -283,6 +283,37 @@ func BenchmarkDiffWorstCase(b *testing.B) {
 			}
 		})
 	}
+	repeated := strings.Repeat("x ", 128*1024) + "\n"
+	changed := strings.Repeat("x y ", 64*1024) + "\n"
+	b.Run("repetitive tokens", func(b *testing.B) {
+		b.SetBytes(int64(len(repeated)))
+		for b.Loop() {
+			if _, err := Diff(repeated, changed); !errors.Is(err, ErrTooLarge) {
+				b.Fatalf("err = %v", err)
+			}
+		}
+	})
+}
+
+// TestBudget pins that diffs paid from one budget stop at its total, and that
+// a failed diff spends its share.
+func TestBudget(t *testing.T) {
+	b := NewBudget(6)
+	if _, err := b.Diff("a\nb\n", "a\nB\n"); err != nil {
+		t.Fatalf("first diff: %v", err)
+	}
+	if _, err := b.Diff("a\nb\nc\nd\n", "A\nB\nC\nD\n"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("second diff: err = %v, want ErrTooLarge", err)
+	}
+	if _, err := b.Diff("a\n", "b\n"); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("after the budget: err = %v, want ErrTooLarge", err)
+	}
+	if hunks, err := b.Diff("same\n", "same\n"); err != nil || hunks != nil {
+		t.Fatalf("an unchanged body costs nothing: %v %v", hunks, err)
+	}
+	if _, err := NewBudget(MaxEdits * 4).Diff(alternating("a", "b", 4000), alternating("c", "d", 4000)); !errors.Is(err, ErrTooLarge) {
+		t.Fatalf("one diff stays under MaxEdits: err = %v", err)
+	}
 }
 
 func alternating(x, y string, n int) string {

@@ -16,13 +16,29 @@ import (
 // be placed back on base itself. With a nil error, applying every hunk to
 // base yields proposed.
 func Diff(base, proposed string) ([]Hunk, error) {
+	return NewBudget(MaxEdits).Diff(base, proposed)
+}
+
+// Budget caps the edit distance that several diffs spend together, so that a
+// caller diffing many bodies does bounded work in all. Each diff also stays
+// under [MaxEdits].
+type Budget struct{ left int }
+
+// NewBudget returns a Budget of edits edits.
+func NewBudget(edits int) *Budget { return &Budget{left: edits} }
+
+// Diff is [Diff] paid from b. A diff that passes the budget returns
+// [ErrTooLarge] and spends what was left of its share.
+func (b *Budget) Diff(base, proposed string) ([]Hunk, error) {
 	if !sameLineEndings(base, proposed) {
 		return nil, ErrLineEndings
 	}
 	if base == proposed {
 		return nil, nil
 	}
-	regions, err := diffRegions(base, proposed)
+	limit := min(MaxEdits, b.left)
+	regions, spent, err := diffRegions(base, proposed, limit)
+	b.left -= spent
 	if err != nil {
 		return nil, err
 	}
@@ -72,29 +88,31 @@ type region struct {
 	repl       string
 }
 
-func diffRegions(base, proposed string) ([]region, error) {
+// diffRegions diffs within limit edits and returns how many it spent: all of
+// limit when it passes a cap.
+func diffRegions(base, proposed string, limit int) ([]region, int, error) {
 	if strings.Count(base, "\n") > MaxLines || strings.Count(proposed, "\n") > MaxLines {
-		return nil, ErrTooLarge
+		return nil, 0, ErrTooLarge
 	}
 	a, b := splitLines(base), splitLines(proposed)
 	if len(a) > MaxLines || len(b) > MaxLines {
-		return nil, ErrTooLarge
+		return nil, 0, ErrTooLarge
 	}
-	groups, d, ok := diffTokens(a, b, MaxEdits)
+	groups, d, ok := diffTokens(a, b, limit)
 	if !ok {
-		return nil, ErrTooLarge
+		return nil, limit, ErrTooLarge
 	}
 	r := refiner{
 		base: base, proposed: proposed,
 		aOff: offsets(a), bOff: offsets(b),
-		budget: MaxEdits - d,
+		budget: limit - d,
 	}
 	for _, g := range groups {
 		if err := r.add(g); err != nil {
-			return nil, err
+			return nil, limit, err
 		}
 	}
-	return r.regions, nil
+	return r.regions, limit - r.budget, nil
 }
 
 func splitLines(s string) []string {
