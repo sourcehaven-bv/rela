@@ -635,6 +635,7 @@ func applyMoves(
 			return nil
 		})
 		if err != nil {
+			err = errors.Join(err, refs.batchFailed(ctx, st, batch))
 			if threads != nil {
 				return fmt.Errorf("%w (the comment threads of this batch already moved; "+
 					"re-run to move the rows after them)", err)

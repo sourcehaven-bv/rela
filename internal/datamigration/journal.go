@@ -94,41 +94,65 @@ func journaled(batch []faceMove) []JournaledMove {
 // journal. A run calls it under the migration lock, so a move whose row is not at
 // its new face never committed. On an error the journal stays.
 func (j moveJournal) settle(ctx context.Context, st store.Store, refs ProposalRefs) error {
-	if err := followMoves(ctx, j, st, refs); err != nil {
+	failed, err := followMoves(ctx, j, st, refs)
+	if err != nil {
+		return err
+	}
+	errs := make([]error, len(failed))
+	for i, f := range failed {
+		errs[i] = f.Err
+	}
+	if err := errors.Join(errs...); err != nil {
 		return err
 	}
 	return j.write(ctx, nil)
 }
 
+// FailedMove is a journaled move whose proposals could not follow.
+type FailedMove struct {
+	JournaledMove
+	Err error
+}
+
 // FollowJournaledMoves moves the proposals of each journaled move whose row is at
 // its new face and gone from its old one. It writes nothing to the journal. The
 // sweep over the proposals calls it before it erases, so that it does not take a
-// moved row for a deleted one.
+// moved row for a deleted one. It goes on past a move that fails, and returns
+// those. The error is for a journal it cannot read: then it followed nothing.
 //
 // Nil: rejected for every argument.
-func FollowJournaledMoves(ctx context.Context, kv state.KV, st store.Store, refs ProposalRefs) error {
+func FollowJournaledMoves(ctx context.Context, kv state.KV, st store.Store, refs ProposalRefs) ([]FailedMove, error) {
 	if kv == nil || st == nil || refs == nil {
-		return errors.New("datamigration: FollowJournaledMoves needs a state store, a store and the proposals")
+		return nil, errors.New("datamigration: FollowJournaledMoves needs a state store, a store and the proposals")
 	}
 	return followMoves(ctx, moveJournal{kv: kv}, st, refs)
 }
 
-func followMoves(ctx context.Context, j moveJournal, st store.Store, refs ProposalRefs) error {
+func followMoves(ctx context.Context, j moveJournal, st store.Store, refs ProposalRefs) ([]FailedMove, error) {
 	moves, err := j.read(ctx)
 	if err != nil {
-		return err
+		return nil, err
 	}
+	var failed []FailedMove
 	for _, m := range moves {
-		done, err := moveCommitted(ctx, st, m)
-		if err != nil {
-			return err
+		if err := followMove(ctx, st, refs, m); err != nil {
+			failed = append(failed, FailedMove{JournaledMove: m, Err: err})
 		}
-		if !done {
-			continue
-		}
-		if err := refs.FaceMoved(ctx, m.Type, m.ID, m.From, m.To); err != nil {
-			return fmt.Errorf("datamigration: the proposals did not follow %s: %w", m.ID, err)
-		}
+	}
+	return failed, nil
+}
+
+// followMove moves the proposals of m when its row is at its new face only.
+func followMove(ctx context.Context, st store.Store, refs ProposalRefs, m JournaledMove) error {
+	done, err := moveCommitted(ctx, st, m)
+	if err != nil {
+		return fmt.Errorf("datamigration: look at the row of %s: %w", m.ID, err)
+	}
+	if !done {
+		return nil
+	}
+	if err := refs.FaceMoved(ctx, m.Type, m.ID, m.From, m.To); err != nil {
+		return fmt.Errorf("datamigration: the proposals did not follow %s: %w", m.ID, err)
 	}
 	return nil
 }

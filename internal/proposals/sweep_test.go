@@ -327,3 +327,32 @@ func TestSweeper_Wait(t *testing.T) {
 	assert.Zero(t, w.tick(t, s, proposals.LongLook-time.Minute).Erased)
 	assert.Equal(t, 1, w.tick(t, s, time.Minute).Erased)
 }
+
+// TestSweeper_Held pins that a held row is not erased but stays a suspect, and
+// that a tick whose Held fails does nothing.
+func TestSweeper_Held(t *testing.T) {
+	w := &sweepWorld{now: time.Unix(1_800_000_000, 0), stored: map[entity.Ref]bool{}, fail: map[string]error{},
+		refs: []entity.Ref{refOf(t, "T-1@draft"), refOf(t, "T-2")}}
+	var held []entity.Ref
+	var heldErr error
+	s, err := proposals.NewSweeper(proposals.SweepDeps{
+		Store: w, Rows: w, Clock: func() time.Time { return w.now },
+		Erased: func(_ context.Context, ref entity.Ref, _ int) { w.erased = append(w.erased, ref) },
+		Held:   func(context.Context) ([]entity.Ref, error) { return held, heldErr },
+	})
+	require.NoError(t, err)
+	w.tick(t, s, 0)
+	held = []entity.Ref{refOf(t, "T-1@draft")}
+	assert.Equal(t, 1, w.tick(t, s, proposals.SecondLook).Erased)
+	assert.Equal(t, []entity.Ref{refOf(t, "T-2")}, w.erased)
+
+	heldErr, held = errors.New("the journal cannot be read"), nil
+	w.calls = nil
+	w.now = w.now.Add(proposals.SecondLook)
+	_, err = s.Tick(t.Context())
+	require.ErrorIs(t, err, heldErr)
+	assert.Empty(t, w.calls)
+
+	heldErr = nil
+	assert.Equal(t, 1, w.tick(t, s, 0).Erased, "still a suspect")
+}

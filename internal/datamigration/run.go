@@ -309,6 +309,24 @@ func (r sideRefs) rowsMoved(ctx context.Context, batch []faceMove) error {
 	return r.moves.remove(ctx, batch)
 }
 
+// batchFailed settles the journal after the transaction of batch failed. A backend
+// without rollback can have moved some rows: their proposals follow. Then the
+// batch leaves the journal, so a later row at the same address is not taken for
+// this move. After an error the journal keeps the batch.
+func (r sideRefs) batchFailed(ctx context.Context, st store.Store, batch []faceMove) error {
+	if r.proposals == nil {
+		return nil
+	}
+	var errs []error
+	for _, m := range journaled(batch) {
+		errs = append(errs, followMove(ctx, st, r.proposals, m))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	return r.moves.remove(ctx, batch)
+}
+
 // entityDropped erases what the proposals hold of an entity that is deleted.
 func (r sideRefs) entityDropped(ctx context.Context, id string) error {
 	if r.proposals == nil {

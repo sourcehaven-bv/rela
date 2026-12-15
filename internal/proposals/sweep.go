@@ -20,7 +20,9 @@ const (
 	SecondLook = time.Minute
 	// LongLook replaces [SecondLook] for an entity store whose rows can leave
 	// and come back without a write, such as files that a git branch switch
-	// removes and brings back.
+	// removes and brings back. The sweeper counts it in memory, and
+	// [Sweeper.Reset] starts it again. So a process that restarts or regains
+	// the lead more often than this erases nothing there; the hooks still do.
 	LongLook = 24 * time.Hour
 	// recheckChunk is how many rows the last look before an erasure reads at once.
 	recheckChunk = 16
@@ -58,6 +60,12 @@ type SweepDeps struct {
 	// Wait is how long a row must be gone before its erasure. Zero is
 	// [SecondLook].
 	Wait time.Duration
+	// Held runs at the start of each tick. It returns the rows that this tick
+	// must not erase, as they may have moved. After an error the tick does
+	// nothing.
+	//
+	// Nil: accepted; then no row is held.
+	Held func(ctx context.Context) ([]entity.Ref, error)
 }
 
 // Sweeper finds what the changesets still hold of entities that are gone or
@@ -75,6 +83,8 @@ type Sweeper struct {
 	scanned time.Time
 	// suspects are the rows that were gone, and since when.
 	suspects map[entity.Ref]time.Time
+	// held are the rows that [SweepDeps.Held] gave for this tick.
+	held []entity.Ref
 }
 
 // SweepReport counts what one [Sweeper.Tick] did.
@@ -110,6 +120,14 @@ func (s *Sweeper) Reset() {
 // next tick goes on where this one stopped.
 func (s *Sweeper) Tick(ctx context.Context) (SweepReport, error) {
 	var rep SweepReport
+	s.held = nil
+	if s.Held != nil {
+		held, err := s.Held(ctx)
+		if err != nil {
+			return rep, fmt.Errorf("proposals: sweep: %w", err)
+		}
+		s.held = held
+	}
 	err := s.lookAgain(ctx, &rep)
 	if now := s.Clock(); s.scanned.IsZero() || now.Sub(s.scanned) >= SweepInterval {
 		scanErr := s.scan(ctx, &rep)
@@ -202,7 +220,7 @@ func (s *Sweeper) erase(ctx context.Context, refs []entity.Ref, rep *SweepReport
 	s.suspect(gone)
 	var errs []error
 	for _, ref := range gone {
-		if !slices.Contains(refs, ref) {
+		if !slices.Contains(refs, ref) || slices.Contains(s.held, ref) {
 			continue
 		}
 		n, err := s.Store.EraseEntity(ctx, ref, s.Clock())

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -196,22 +197,6 @@ func (k *ProposalKeeper) record(
 	})
 }
 
-// proposalSweep is the [proposals.Sweeper] that first carries out the face moves
-// that a data migration journaled and left. Until it can, it erases nothing: a row
-// whose move the proposals did not follow would look deleted.
-type proposalSweep struct {
-	*proposals.Sweeper
-	follow func(ctx context.Context) error
-}
-
-// Tick follows the journaled moves, and then runs one tick of the sweep.
-func (s *proposalSweep) Tick(ctx context.Context) (proposals.SweepReport, error) {
-	if err := s.follow(ctx); err != nil {
-		return proposals.SweepReport{}, fmt.Errorf("proposals: sweep: %w", err)
-	}
-	return s.Sweeper.Tick(ctx)
-}
-
 // newProposalSweeper returns the sweep over the proposals of base and the entities of
 // st. kv holds the journal of moves of the data migrations.
 //
@@ -219,7 +204,7 @@ func (s *proposalSweep) Tick(ctx context.Context) (proposals.SweepReport, error)
 // to sweep then. kv and st are rejected otherwise.
 //
 //nolint:nilnil // nil without an error is the documented answer without a proposal store
-func newProposalSweeper(base *SharedBase, st store.Store, kv state.KV) (*proposalSweep, error) {
+func newProposalSweeper(base *SharedBase, st store.Store, kv state.KV) (*proposals.Sweeper, error) {
 	k := newProposalKeeper(base)
 	if k == nil {
 		return nil, nil
@@ -231,17 +216,30 @@ func newProposalSweeper(base *SharedBase, st store.Store, kv state.KV) (*proposa
 	if err != nil {
 		return nil, err
 	}
-	sweeper, err := proposals.NewSweeper(proposals.SweepDeps{
+	return proposals.NewSweeper(proposals.SweepDeps{
 		Store: k.store, Rows: rows, Clock: k.now, Wait: proposalSweepWait(st),
 		Erased: func(ctx context.Context, ref entity.Ref, n int) {
 			k.record(ctx, entitySubject(ref), n, causeSweep, "")
 		},
+		Held: func(ctx context.Context) ([]entity.Ref, error) { return followJournal(ctx, kv, st, k) },
 	})
+}
+
+// followJournal carries out the face moves that a data migration journaled and
+// left, and returns the old rows of those it could not carry out. The sweep does
+// not erase those rows: they may have moved.
+func followJournal(ctx context.Context, kv state.KV, st store.Store, k *ProposalKeeper) ([]entity.Ref, error) {
+	failed, err := datamigration.FollowJournaledMoves(ctx, kv, st, k)
 	if err != nil {
 		return nil, err
 	}
-	follow := func(ctx context.Context) error { return datamigration.FollowJournaledMoves(ctx, kv, st, k) }
-	return &proposalSweep{Sweeper: sweeper, follow: follow}, nil
+	held := make([]entity.Ref, len(failed))
+	for i, f := range failed {
+		slog.Error("proposals: a journaled move did not follow; its old row is kept",
+			"id", f.ID, "from", f.From, "to", f.To, "error", f.Err)
+		held[i] = entity.Ref{ID: f.ID, Face: f.From}
+	}
+	return held, nil
 }
 
 // proposalSweepWait is how long a row of st must be gone before the sweep erases

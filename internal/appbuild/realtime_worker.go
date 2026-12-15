@@ -270,7 +270,7 @@ type realtimeWorker struct {
 	timers   *realtime.Timers
 	outputs  outputsRound
 	// proposals is nil without a proposal store.
-	proposals *proposalSweep
+	proposals *proposals.Sweeper
 	// proposalEvery is the time between two ticks of the proposal sweep.
 	proposalEvery time.Duration
 	dueWake       *realtime.DueWake
@@ -303,7 +303,7 @@ type realtimeWorkerParts struct {
 	// outputs retries the session outputs marks no request runs.
 	outputs outputsRound
 	// proposals sweeps the proposals, nil without a proposal store.
-	proposals *proposalSweep
+	proposals *proposals.Sweeper
 	// dueWake reports the due times writes store, so a timer round can run
 	// before its planned time.
 	dueWake *realtime.DueWake

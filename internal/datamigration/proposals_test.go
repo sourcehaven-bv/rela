@@ -26,12 +26,17 @@ type recordedRefs struct {
 	st    store.Store
 	fail  error
 	calls []string
+	// failFor is an id whose moves fail, whatever fail is.
+	failFor string
 }
 
 func (r *recordedRefs) FaceMoved(ctx context.Context, typ, id string, from, to entity.Face) error {
 	_, err := r.st.GetEntity(ctx, entity.Ref{ID: id, Face: to})
 	require.NoError(r.t, err, "the row must be at its new content state already")
 	r.calls = append(r.calls, fmt.Sprintf("%s %s %s>%s", typ, id, from, to))
+	if id == r.failFor {
+		return errFailFor
+	}
 	return r.fail
 }
 
@@ -119,40 +124,48 @@ func assertNoJournal(t *testing.T, kv state.KV) {
 	assert.True(t, os.IsNotExist(err), "the journal is empty: %v", err)
 }
 
-// stopsAfterTx commits each batch and then fails, as a process that stops between
-// the commit and the proposals.
-type stopsAfterTx struct{ store.Store }
+var errFailFor = errors.New("this move fails")
 
-var errStopped = errors.New("the process stopped")
+// appliesThenFails applies each batch and then fails, as a backend without
+// rollback whose transaction breaks after its writes.
+type appliesThenFails struct{ store.Store }
 
-func (s stopsAfterTx) Tx(ctx context.Context, fn func(store.Store) error) error {
+func (s appliesThenFails) Tx(ctx context.Context, fn func(store.Store) error) error {
 	if err := s.Store.Tx(ctx, fn); err != nil {
 		return err
 	}
-	return errStopped
+	return errTxDown
 }
 
-// TestJournal_FollowsALostMove: a batch commits and the process stops before the
-// proposals follow. The sweep, and the next run, find the moves in the journal.
-// A move that did not commit is not followed.
+// TestJournal_FollowsALostMove: a batch commits and the proposals do not follow.
+// The sweep, and the next run, find the moves in the journal. A move that did not
+// commit is not followed, and one that fails does not stop the others.
 func TestJournal_FollowsALostMove(t *testing.T) {
 	st := seedStore(t)
 	kv := newFakeKV()
-	refs := &recordedRefs{t: t, st: st}
+	down := errors.New("down")
+	refs := &recordedRefs{t: t, st: st, fail: down}
 	f := mustParse(t, testName("faces"), mustFileYAML(t, metaV1(), facedV1(), migrateTaskFaces))
-	r := newTestRunner(t, Deps{Store: stopsAfterTx{st}, State: kv, Audit: audit.NewMemory(), Proposals: refs})
+	r := newTestRunner(t, Deps{Store: st, State: kv, Audit: audit.NewMemory(), Proposals: refs})
 	_, err := r.Run(t.Context(), []*File{f}, true)
-	require.ErrorIs(t, err, errStopped)
-	assert.Empty(t, refs.calls)
+	require.ErrorIs(t, err, down)
+	refs.fail, refs.calls, refs.failFor = nil, nil, "TSK-2"
 
 	require.NoError(t, (moveJournal{kv: kv}).add(t.Context(), []faceMove{{
 		e: &entity.Entity{ID: "TSK-9", Type: "task", Face: "draft"}, to: "published",
 	}}))
-	require.NoError(t, FollowJournaledMoves(t.Context(), kv, st, refs))
+	failed, err := FollowJournaledMoves(t.Context(), kv, st, refs)
+	require.NoError(t, err)
 	want := []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"}
 	assert.Equal(t, want, refs.sorted(), "not TSK-9, whose row is not at its new face")
-	refs.calls = nil
-	require.NoError(t, FollowJournaledMoves(t.Context(), kv, st, refs))
+	require.Len(t, failed, 1)
+	assert.Equal(t, "TSK-2", failed[0].ID)
+	require.ErrorIs(t, failed[0].Err, errFailFor)
+
+	refs.calls, refs.failFor = nil, ""
+	failed, err = FollowJournaledMoves(t.Context(), kv, st, refs)
+	require.NoError(t, err)
+	assert.Empty(t, failed)
 	assert.Equal(t, want, refs.sorted(), "the sweep writes nothing, so it follows them again")
 
 	refs.calls = nil
@@ -161,7 +174,35 @@ func TestJournal_FollowsALostMove(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, want, refs.sorted())
 	assertNoJournal(t, kv)
-	require.Error(t, FollowJournaledMoves(t.Context(), nil, st, refs))
+	_, err = FollowJournaledMoves(t.Context(), nil, st, refs)
+	require.Error(t, err)
+}
+
+// TestJournal_FailedBatch: a batch whose transaction fails leaves the journal. On
+// a backend without rollback the moves that were written are followed first. A
+// stale entry could later move ops onto another row at the same address.
+func TestJournal_FailedBatch(t *testing.T) {
+	for name, wrap := range map[string]func(store.Store) store.Store{
+		"rolled back": func(st store.Store) store.Store { return &txFailsOnce{Store: st} },
+		"applied":     func(st store.Store) store.Store { return appliesThenFails{st} },
+	} {
+		t.Run(name, func(t *testing.T) {
+			st := seedStore(t)
+			kv := newFakeKV()
+			refs := &recordedRefs{t: t, st: st}
+			f := mustParse(t, testName("faces"), mustFileYAML(t, metaV1(), facedV1(), migrateTaskFaces))
+			r := newTestRunner(t, Deps{Store: wrap(st), State: kv, Audit: audit.NewMemory(), Proposals: refs})
+			_, err := r.Run(t.Context(), []*File{f}, true)
+			require.ErrorIs(t, err, errTxDown)
+			assertNoJournal(t, kv)
+			if name == "applied" {
+				want := []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"}
+				assert.Equal(t, want, refs.sorted())
+				return
+			}
+			assert.Empty(t, refs.calls)
+		})
+	}
 }
 
 // A row that stays, because its move failed, keeps its proposals.
