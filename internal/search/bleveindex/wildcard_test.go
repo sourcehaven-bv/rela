@@ -88,7 +88,7 @@ func TestIndex_RepeatedTerm(t *testing.T) {
 }
 
 // TestIndex_SearchAdmitsEveryHit pins that faces the reader may not see do not
-// push out a face they may, however many match and rank higher.
+// push out a face they may, however many match.
 func TestIndex_SearchAdmitsEveryHit(t *testing.T) {
 	const hidden = 10_000
 	idx := newTestIndex(t)

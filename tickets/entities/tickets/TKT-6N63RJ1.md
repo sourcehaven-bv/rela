@@ -124,7 +124,7 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 
 | # | Threat | Measure | Test |
 | --- | --- | --- | --- |
-| 1 | The total or order shows that a type the reader may not read has rows. | Each type is read under its own ACL. A denied type adds no rows, no total and no error. | `TestQueryRows_DeniedTypeAddsNothing`: same body as without rows of that type |
+| 1 | The rows or the total show that a type the reader may not read has rows. | Each type is read under its own ACL. A denied type adds no rows, no total and no error. | `TestQueryRows_DeniedTypeAddsNothing`: a sorted and paged read gives the same body as without rows of that type |
 | 2 | A grant per row applies to one type and is skipped for another. | The single-type read runs unchanged per type. There is no merged store query. Only the text search is shared, and it checks each row under the grants of its own type. | `TestQueryRows_MatchesPerTypeReads`, for several roles; `TestQueryRows_ConditionalGrantHidesRows`, for a grant with a `when:` |
 | 3 | A sort or filter reveals a property that is hidden on one type only. | The field gate runs per type; one refusal refuses the read. | `TestQueryRows_FieldHiddenOnOneType`, for `sort` and a param |
 | 4 | The dropped sort reveals the hidden value. | The order is by id. The choice depends on the field rule, not on the value. | `TestQueryRows_HiddenDefaultSortFallsBackToID`: changing the value does not change the body |
