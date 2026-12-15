@@ -175,7 +175,7 @@ func (s *Sweeper) suspect(refs []entity.Ref) {
 func (s *Sweeper) lookAgain(ctx context.Context, rep *SweepReport) error {
 	now := s.Clock()
 	var due []entity.Ref
-	for _, ref := range slices.SortedFunc(maps.Keys(s.suspects), CompareRefs) {
+	for _, ref := range slices.SortedFunc(maps.Keys(s.suspects), entity.CompareRefs) {
 		if now.Sub(s.suspects[ref]) >= s.Wait {
 			due = append(due, ref)
 		}

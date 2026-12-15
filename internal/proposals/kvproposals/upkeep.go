@@ -14,18 +14,18 @@ type upkeep struct{ documents }
 
 var _ proposals.Upkeep = (*upkeep)(nil)
 
-// each applies fn to every live changeset, writes back those it changed and
-// returns how many. It drops the expired ones, and leaves the document alone when
-// there is nothing to write.
-func (s *upkeep) each(ctx context.Context, now time.Time, fn func(cs *proposals.Changeset) bool) (int, error) {
+// each applies fn to every live changeset and writes back those it changed. It
+// drops the expired ones, and leaves the document alone when there is nothing to
+// write.
+func (s *upkeep) each(ctx context.Context, now time.Time, fn func(cs *proposals.Changeset) bool) error {
 	unlock, err := s.lock(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	defer unlock()
 	d, err := s.load(ctx)
 	if err != nil {
-		return 0, err
+		return err
 	}
 	live, changed := liveOnly(d.Changesets, now), 0
 	for i := range live {
@@ -36,10 +36,10 @@ func (s *upkeep) each(ctx context.Context, now time.Time, fn func(cs *proposals.
 		}
 	}
 	if changed == 0 && len(live) == len(d.Changesets) {
-		return 0, nil
+		return nil
 	}
 	d.Changesets = live
-	return changed, s.flush(ctx, d)
+	return s.flush(ctx, d)
 }
 
 // RenameEntity implements [proposals.Upkeep.RenameEntity].
@@ -47,8 +47,7 @@ func (s *upkeep) RenameEntity(ctx context.Context, from, to string, now time.Tim
 	if err := proposals.CheckRename(from, to); err != nil {
 		return err
 	}
-	_, err := s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyRename(cs, from, to, now) })
-	return err
+	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyRename(cs, from, to, now) })
 }
 
 // MoveFaces implements [proposals.Upkeep.MoveFaces].
@@ -56,7 +55,7 @@ func (s *upkeep) MoveFaces(ctx context.Context, id string, moves map[entity.Face
 	if err := proposals.CheckMoveFaces(id, moves); err != nil {
 		return err
 	}
-	_, err := s.each(ctx, now, func(cs *proposals.Changeset) bool {
+	err := s.each(ctx, now, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyMoveFaces(cs, id, moves, now)
 	})
 	return err
@@ -67,7 +66,11 @@ func (s *upkeep) EraseEntity(ctx context.Context, ref entity.Ref, now time.Time)
 	if err := proposals.CheckEntityRef(ref); err != nil {
 		return 0, err
 	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyErase(cs, ref) })
+	n := 0
+	err := s.each(ctx, now, proposals.Counted(&n, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyErase(cs, ref)
+	}))
+	return n, err
 }
 
 // CountErasable implements [proposals.Upkeep.CountErasable].
@@ -93,7 +96,11 @@ func (s *upkeep) EraseRelation(ctx context.Context, key entity.RelationKey, now 
 	if err := proposals.CheckRelationKey(key); err != nil {
 		return 0, err
 	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyEraseRelation(cs, key) })
+	n := 0
+	err := s.each(ctx, now, proposals.Counted(&n, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyEraseRelation(cs, key)
+	}))
+	return n, err
 }
 
 // StoredRefs implements [proposals.Upkeep.StoredRefs]. The document is one value, so
@@ -111,12 +118,12 @@ func (s *upkeep) StoredRefs(ctx context.Context, after entity.Ref, limit int) ([
 	var refs []entity.Ref
 	for _, cs := range d.Changesets {
 		for _, r := range proposals.IndexRefs(cs) {
-			if !r.Own && proposals.CompareRefs(r.Ref, after) > 0 {
+			if !r.Own && entity.CompareRefs(r.Ref, after) > 0 {
 				refs = append(refs, r.Ref)
 			}
 		}
 	}
-	slices.SortFunc(refs, proposals.CompareRefs)
+	slices.SortFunc(refs, entity.CompareRefs)
 	refs = slices.Compact(refs)
 	return refs[:min(len(refs), proposals.ClampLimit(limit))], nil
 }

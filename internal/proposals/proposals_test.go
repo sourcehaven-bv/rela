@@ -147,7 +147,7 @@ func TestCheckOp_RefusesErasureFields(t *testing.T) {
 		{"erased", func(op *proposals.Op) { op.Erased = true }},
 		{"target erased", func(op *proposals.Op) { op.TargetErased = true }},
 		{"erased bytes", func(op *proposals.Op) { op.ErasedBytes = 10 }},
-		{"moved bytes", func(op *proposals.Op) { op.MovedBytes = -10 }},
+		{"size shift", func(op *proposals.Op) { op.SizeShift = -10 }},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

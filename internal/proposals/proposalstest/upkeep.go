@@ -113,7 +113,7 @@ func testMoveFace(t *testing.T, newStore Factory) {
 	rel := *want[1].Relation
 	rel.From.Face = live
 	want[1].Relation = &rel
-	want[0].MovedBytes, want[1].MovedBytes = len(draft)-len(live), len(draft)-len(live)
+	want[0].SizeShift, want[1].SizeShift = len(draft)-len(live), len(draft)-len(live)
 	assert.Equal(t, want, got.Ops)
 	same, err := s.Get(ctx, untouched.ID, T0)
 	require.NoError(t, err)

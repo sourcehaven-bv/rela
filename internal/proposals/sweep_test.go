@@ -40,9 +40,9 @@ func (w *sweepWorld) StoredRefs(_ context.Context, after entity.Ref, limit int) 
 		return nil, err
 	}
 	refs := slices.DeleteFunc(slices.Clone(w.refs), func(r entity.Ref) bool {
-		return proposals.CompareRefs(r, after) <= 0
+		return entity.CompareRefs(r, after) <= 0
 	})
-	slices.SortFunc(refs, proposals.CompareRefs)
+	slices.SortFunc(refs, entity.CompareRefs)
 	return refs[:min(len(refs), limit)], nil
 }
 
