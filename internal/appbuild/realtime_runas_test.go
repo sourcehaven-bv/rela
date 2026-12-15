@@ -1,5 +1,3 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package appbuild_test
 
 import (
