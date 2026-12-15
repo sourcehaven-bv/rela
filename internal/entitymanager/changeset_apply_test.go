@@ -967,9 +967,12 @@ func TestApply_EdgeRulesSeeTheSelection(t *testing.T) {
 		f := newLaneRuleFixture(t)
 		f.setLane(t, "fast")
 		ops := f.propose(t, relateOp("T-1", "depends-on", "T-3"), patchOp("T-1", set("lane", "slow")))
+		before := len(f.auditOps(audit.OpDeniedWrite))
 		_, err := f.apply(ops)
 		assert.Equal(t, []int{1}, refusedOps(t, err))
+		assert.Len(t, f.auditOps(audit.OpDeniedWrite), before+1)
 		assert.False(t, f.hasEdge("T-1", "depends-on", "T-3"))
+		assert.Equal(t, "fast", f.get(t, row("T-1")).Properties["lane"], "the patch is not written")
 	})
 }
 
