@@ -9,7 +9,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// decodeConfig reads doc as a data-entry.yaml, without rela's validation.
+// decodeConfig reads doc as an app.yaml, without rela's validation.
 func decodeConfig(t *testing.T, doc string) *uiconf.Config {
 	t.Helper()
 	var cfg uiconf.Config

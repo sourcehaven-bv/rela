@@ -1,7 +1,7 @@
 /**
  * Where the channel types of an entity sit on its page (TKT-VXBE16H).
  *
- * `channels.<type>.placement` in data-entry.yaml moves a channel type from
+ * `channels.<type>.placement` in app.yaml moves a channel type from
  * the channels block at the end of the page to a block before the first
  * view section that does not show the entry. Channel types with the same
  * placement share one block.

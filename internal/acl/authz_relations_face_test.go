@@ -1,6 +1,7 @@
 package acl
 
 import (
+	"context"
 	"strings"
 	"testing"
 
@@ -67,7 +68,7 @@ func TestRelationWrite_IdentityEdgeUsesFamilyRule(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := mustRequest(t, d, tc.user).authorizeRelationWrite(OpCreate, tc.subject)
+			got := mustRequest(t, d, tc.user).authorizeRelationWrite(context.Background(), OpCreate, tc.subject)
 			if got.Allow != tc.allow {
 				t.Fatalf("allow = %v, want %v (%s)", got.Allow, tc.allow, got.Reason)
 			}
@@ -102,7 +103,7 @@ func TestRelationGrant_DoesNotReachAnUnwritableTail(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			got := mustRequest(t, d, tc.user).authorizeRelationWrite(OpCreate, tc.subject)
+			got := mustRequest(t, d, tc.user).authorizeRelationWrite(context.Background(), OpCreate, tc.subject)
 			if got.Allow != tc.allow {
 				t.Fatalf("allow = %v, want %v (%s)", got.Allow, tc.allow, got.Reason)
 			}

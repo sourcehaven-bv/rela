@@ -54,7 +54,7 @@ export async function runBatchAction(id: string, addresses: string[]): Promise<A
 }
 
 /**
- * Run a server-side action by ID. Actions are configured in data-entry.yaml
+ * Run a server-side action by ID. Actions are configured in app.yaml
  * and execute Lua scripts. Returns the script's response (redirect URL or
  * toast message). May return null for 204 No Content responses.
  *

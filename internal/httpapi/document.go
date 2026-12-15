@@ -92,7 +92,7 @@ const docCacheSubdir = "documents"
 // external config is dataentryconfig.DocumentConfig (YAML), which
 // toDocumentRenderConfig converts.
 type documentRenderConfig struct {
-	// ConfigID is the key under `documents:` in data-entry.yaml. It is
+	// ConfigID is the key under `documents:` in app.yaml. It is
 	// the document identity seen by scripts as rela.document.id, and
 	// participates in the singleflight/cache key so concurrent renders
 	// of different documents against the same entry don't collapse.
@@ -239,17 +239,19 @@ func (s *documentService) GetCached(ctx context.Context, entryID, configID strin
 }
 
 // renderKey names one render for [documentService.Render]: the document, the
-// caller with its client type, scopes and write mode, and the read instant.
-// Each of them can change the output, or whether the render succeeds.
+// caller with its client type, scopes, organization, roles and write mode, and
+// the read instant. Each of them can change the output, or whether the render
+// succeeds. The parts are quoted, so a separator inside one cannot make two keys
+// equal.
 func renderKey(ctx context.Context, entryID, configID string) string {
 	p := principal.From(ctx)
 	parts := []string{
-		entryID, configID, p.User, p.Tool, p.PrincipalType(), strings.Join(p.Scopes(), " "), writemode.From(ctx).String(),
+		entryID, configID, p.User, p.Tool, p.PrincipalType(), p.OrgID(), writemode.From(ctx).String(),
 	}
 	if at, past := asOfFromContext(ctx); past {
 		parts = append(parts, at.UTC().Format(time.RFC3339Nano))
 	}
-	return strings.Join(parts, "|")
+	return fmt.Sprintf("%q %q %q", parts, p.Scopes(), p.Roles())
 }
 
 // Render renders a document via the configured renderer (command or
@@ -626,7 +628,7 @@ func hashEntities(entities []*entity.Entity) string {
 }
 
 // commandDefaultTimeout is the fallback render timeout for shell-command
-// documents when data-entry.yaml omits `timeout:`. Script-backed documents
+// documents when app.yaml omits `timeout:`. Script-backed documents
 // fall back separately inside script.Engine.ExecuteDocument (via
 // lua.DefaultTimeout). Keeping the default per-renderer prevents a zero
 // value from producing an already-expired context.

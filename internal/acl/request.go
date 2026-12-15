@@ -3,6 +3,7 @@ package acl
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
@@ -64,6 +65,9 @@ type Request struct {
 	// conds is the role relations' `when:` conditions bound to the
 	// identity's read time, once. See [GrantCondition].
 	conds grantConds
+	// rowConds is the conditions of the roles' own entries, bound to the
+	// same read time. See [RowGrant].
+	rowConds rowConds
 	// relationRoles memoises the roles the principal holds through a role
 	// relation on some entity.
 	relationRoles heldRelationRoles
@@ -90,6 +94,7 @@ func (d *Declarative) ForIdentity(id Identity) (*Request, error) {
 		ceiling:           d.policy.ceilingFor(p.PrincipalType(), p.Scopes()),
 		unmatchedVerified: id.unmatched && id.verified,
 		conds:             bindGrantConds(d.policy, id.at),
+		rowConds:          bindRowConds(d.policy, id.at),
 	}, nil
 }
 
@@ -118,11 +123,47 @@ func (r *Request) UnmatchedVerified() bool { return r.unmatchedVerified }
 // The returned RoleDef holds plain allowlists; the runtime never learns the
 // word "deny". See ceiling.go for why that is load-bearing.
 func (r *Request) roleFor(name string) (RoleDef, bool) {
+	return roleWith(r, name, func(role RoleDef) RoleDef { return role })
+}
+
+// declaredRows returns the conditional entries of the named role on
+// entityType as acl.yaml declares them, before the client ceiling. Whether a
+// role depends on a row's values is a fact about the role: a ceiling that
+// removes the entry must not make the role look unconditional.
+func declaredRows(r *Request, name, entityType string) []RowGrant {
+	var out []RowGrant
+	for _, g := range r.d.policy.Roles[name].Rows {
+		if g.Type() == entityType {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// readsConditionally reports whether the named role declares a conditional
+// `read:` on entityType. See [declaredRows].
+func readsConditionally(r *Request, name, entityType string) bool {
+	return r.d.policy.Roles[name].ReadsConditionally(entityType)
+}
+
+// writesConditionally is [readsConditionally] for an entry of a write verb
+// with a `when:` of its own.
+func writesConditionally(r *Request, name string, verb Verb, entityType string) bool {
+	return slices.ContainsFunc(declaredRows(r, name, entityType), func(g RowGrant) bool {
+		return g.Verb == verb && g.When != ""
+	})
+}
+
+// roleWith is Request.roleFor with edit applied to the declared role first.
+// [RowRoles] uses it to add the conditional grants that hold on a row, so the
+// ceiling narrows those as it narrows the plain ones. edit must not write
+// into the role's slices; they belong to the policy.
+func roleWith(r *Request, name string, edit func(RoleDef) RoleDef) (RoleDef, bool) {
 	role, ok := r.d.policy.Roles[name]
 	if !ok {
 		return RoleDef{}, false
 	}
-	return r.ceiling.clamp(role), true
+	return r.ceiling.clamp(edit(role)), true
 }
 
 // Globals returns the principal's global role set, computed at
@@ -237,6 +278,7 @@ func RetoolRequest(r *Request, tool string) *Request {
 		ceiling:           r.d.policy.ceilingFor(p.PrincipalType(), p.Scopes()),
 		unmatchedVerified: r.unmatchedVerified,
 		conds:             r.conds,
+		rowConds:          r.rowConds,
 	}
 }
 

@@ -22,7 +22,7 @@ import (
 type fakeOpener struct{}
 
 func (fakeOpener) Open(path string, _ Keychain) (Backend, error) {
-	_, err := os.Stat(filepath.Join(path, "data-entry.yaml"))
+	_, err := os.Stat(filepath.Join(path, "app.yaml"))
 	return &fakeBackend{root: path, needsSetup: err != nil}, nil
 }
 
@@ -67,7 +67,7 @@ func (f *fakeBackend) RunNotifier(ctx context.Context, _ func(Notice), badge fun
 }
 
 func (f *fakeBackend) WriteSetup(context.Context, string) error {
-	return os.WriteFile(filepath.Join(f.root, "data-entry.yaml"), []byte("app:\n  name: Notes\n"), 0o600)
+	return os.WriteFile(filepath.Join(f.root, "app.yaml"), []byte("app:\n  name: Notes\n"), 0o600)
 }
 
 // newProject returns a project root that is set up, or not.
@@ -75,7 +75,7 @@ func newProject(t *testing.T, setUp bool) string {
 	t.Helper()
 	root := t.TempDir()
 	if setUp {
-		require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte("app: {}\n"), 0o600))
+		require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), []byte("app: {}\n"), 0o600))
 	}
 	return root
 }
@@ -241,7 +241,7 @@ func TestLocalProject_DrainTimeout(t *testing.T) {
 				require.ErrorIs(t, err, ErrDrainTimeout)
 			}
 			if tc.setup {
-				_, statErr := os.Stat(filepath.Join(root, "data-entry.yaml"))
+				_, statErr := os.Stat(filepath.Join(root, "app.yaml"))
 				assert.Equal(t, tc.honorsCtx, statErr == nil, "setup is written only after the drain")
 			}
 			close(unblock)

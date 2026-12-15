@@ -58,6 +58,7 @@ var callerGates = map[string]string{
 	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
 	"prepareChange":           "applyRun.prepareWrites calls it; applyRun.judgeChange ran mergePatch on the row",
 	"prepareWrites":           "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
+	"writeUpdate":             "applyWrite.writeAll calls it; applyRun.judgeChange ran mergePatch on the row",
 	"writeDeletes":            "applyWrite.writeAll calls it; applyRun.judgeDeletes gated the rows",
 	"storeAll":                "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
 	"writeAll":                "applyRun.storeAll calls it, after applyRun.judge gated every stored row",
@@ -69,7 +70,12 @@ var callerGates = map[string]string{
 	"checkRowRefs": "called from prepareCreate, which creates the row, and from judgeFinal, after " +
 		"updateCore's entry points gated the row",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
-	"authorizeTag":      "VersionTags.prepare runs requireReadableRow on the row before calling it",
+	"withRowGrantCheck": "updateCore's entry points gate the row first; a row hidden since then answers 403, " +
+		"which names a row the caller read a moment ago",
+	"saveUpdate": "updateCore calls it, whose entry points gate the row first",
+	"authorize": "cascadeSources.authorize: authorizeCascadeRelations judges visibility before it reports " +
+		"a refusal, so a hidden source is not named",
+	"authorizeTag": "VersionTags.prepare runs requireReadableRow on the row before calling it",
 	"authorizeRename": "RenameEntity runs requireReadableRow on the family before it calls " +
 		"familyRename.inTx, which authorizes that family and its renamed copy",
 	"inTx": "familyRename.inTx: RenameEntity gates the family before the transaction",

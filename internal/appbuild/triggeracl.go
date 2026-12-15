@@ -81,12 +81,12 @@ func (e requestEditor) Grants(role string, verb acl.Verb, entityType string, fac
 //     record read more widely than the edited trigger's subject, through a
 //     record it creates.
 //
-// An edit of data-entry.yaml alone is judged only when it changes what a
+// An edit of app.yaml alone is judged only when it changes what a
 // step form lets a step send. It is refused when it adds a property that
 // the flow's `outside_edits:` locks in the state of that step: a step's own
 // write passes its run's lock.
 //
-// A changed trigger is judged whole. When schema.yaml or data-entry.yaml
+// A changed trigger is judged whole. When schema.yaml or app.yaml
 // changes, an unchanged trigger is refused only for what the change adds.
 // The policy is parsed from the bytes given and checked against each schema,
 // so an abstract or wildcard grant covers the types the draft adds.
@@ -145,7 +145,7 @@ func CheckTriggerACL(in configedit.TriggerEdit, editor TriggerEditor) ([]confige
 	return out.list, nil
 }
 
-// judgeFormEdit judges an edit of data-entry.yaml alone by what it
+// judgeFormEdit judges an edit of app.yaml alone by what it
 // changes in the step forms. done reports that the edit needs no more
 // judging: it leaves every step as it was, out already refuses it, or err
 // says it could not be judged.
@@ -159,7 +159,7 @@ func judgeFormEdit(in configedit.TriggerEdit, out *triggerProblems) (bool, error
 	return same || len(out.list) > 0 || err != nil, err
 }
 
-// stepFormChange judges an edit of data-entry.yaml alone, as
+// stepFormChange judges an edit of app.yaml alone, as
 // [CheckTriggerACL] describes: same reports that every step may send what
 // it could before, and out gets a problem for each locked property a form
 // adds to a step.
@@ -206,7 +206,7 @@ func stepFormChange(in configedit.TriggerEdit, out *triggerProblems) (bool, erro
 				if f.OutsideEdits().Rule(st.Name, prop).Kind != flowcfg.EditAllow {
 					out.addForm(name, fmt.Sprintf("Form %q adds %q to the step of flow %q in state %q, where the "+
 						"flow's outside_edits lock it. A step writes past that lock, so this change is made in "+
-						"data-entry.yaml directly.", name, prop, f.Name(), st.Name))
+						"app.yaml directly.", name, prop, f.Name(), st.Name))
 				}
 			}
 			if len(after.fields(name)) != len(before.fields(name)) {
@@ -217,7 +217,7 @@ func stepFormChange(in configedit.TriggerEdit, out *triggerProblems) (bool, erro
 	return same, nil
 }
 
-// stepFormsOf resolves the step forms of flows against data-entry.yaml data.
+// stepFormsOf resolves the step forms of flows against app.yaml data.
 func stepFormsOf(flows *flowcfg.Compiled, data []byte, meta *metamodel.Metamodel) (stepForms, error) {
 	forms, err := parseForms(data)
 	if err != nil {
@@ -288,7 +288,7 @@ func newTriggerJudge(aclData, schema, flows, dataEntry []byte, editor TriggerEdi
 // does not let an outside edit change, each with the flow's name: a
 // property its `outside_edits:` denies or puts behind a permission in some
 // state, or one a state's step form edits. A trigger writes as an outside
-// edit without that gate. dataEntry is data-entry.yaml, which declares the
+// edit without that gate. dataEntry is app.yaml, which declares the
 // step forms.
 func flowLocks(flows, dataEntry []byte, meta *metamodel.Metamodel,
 	policy *acl.Policy) (map[string]map[string]string, error) {
@@ -851,10 +851,12 @@ func fieldGranted(role acl.RoleDef, typ string, face entity.Face, prop string) b
 // readersCovered reports whether everyone who may read a created record
 // may also read every face of the record that fired the trigger. A role
 // conferred on single records (role_relations) reads only those, so one
-// that reads created records fails the test.
+// that reads created records fails the test. A role that reads created
+// records under a condition counts as a reader of them, and one that reads
+// the subject under a condition as not reading it (TKT-3X3P163).
 func (j *triggerJudge) readersCovered(created, subject string, faces []entity.Face) bool {
 	for name, role := range j.policy.Roles {
-		if entity.IsManagedName(name) || !acl.GrantsRead(role, created) {
+		if entity.IsManagedName(name) || !acl.GrantsRead(role.Widest(), created) {
 			continue
 		}
 		if j.confersLocally(name) || len(role.Worlds) > 0 {
@@ -927,6 +929,9 @@ func policyWhenWords(p *acl.Policy) map[string]bool {
 		}
 	}
 	for _, role := range p.Roles {
+		for _, g := range role.Rows {
+			add(g.When)
+		}
 		for _, gs := range []map[string][]acl.FieldGrant{role.Fields, role.Visible} {
 			for _, grants := range gs {
 				for _, g := range grants {

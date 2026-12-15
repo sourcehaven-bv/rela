@@ -273,7 +273,7 @@ of its variants. This holds in every configuration file:
 | ----------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `schema.yaml`     | relation `from:` and `to:`, validation `entity_type:`, `comments.on:`, world overrides                                                                         |
 | `acl.yaml`        | a role's `create:`, `update:`, `delete:`, `convert:`, `rename:`, `read:`, `fields:`, `visible:`, `options:` and `relations:`; ceiling lists, `visible:` and `redact:` |
-| `data-entry.yaml` | `available_on.entity_types` on actions and commands, a space's `create:`, pile toggles, `entity_views:`, and a section's per-type field and column maps   |
+| `app.yaml` | `available_on.entity_types` on actions and commands, a space's `create:`, pile toggles, `entity_views:`, and a section's per-type field and column maps   |
 | `flows.yaml`      | a trigger's `on.entity:`                                                                                                                                       |
 
 When a type-keyed setting names both the abstract type and one of its
@@ -1415,7 +1415,7 @@ store query per page, whatever the page size; send `rollups=false` to leave
 roll-ups out of a list response. A list can filter, sort and group on a
 roll-up. rela then computes the roll-up for every row the list scopes before it
 pages, so such a list is slower on a large type. A kanban board cannot filter
-on a roll-up; a `data-entry.yaml` that tries fails to load.
+on a roll-up; an `app.yaml` that tries fails to load.
 
 **List conditions.** A list `condition:` can read a roll-up, as in
 `entity.held == false`. rela computes the roll-ups the condition reads for the
@@ -2020,6 +2020,9 @@ Relations define how entity types can be connected:
 bound from the to-side entity. When the relation declares an inverse id, the
 finding uses it and names the relation that declares the bound, for example
 `must have at least 1 'part-of' (inverse of 'contains') relation(s), has 0`.
+Without an inverse id, or when the inverse id is the relation's own name, the
+finding says `incoming`:
+`must have at least 1 'contains' incoming relation(s), has 0`.
 With `-o json`, `RelationType` is always the declaring relation and `Inverse`
 holds the inverse id; over MCP the same fields are `relation` and `inverse`.
 
@@ -2598,15 +2601,12 @@ a principal with such a grant fails with HTTP 422 and the error code
 `query_scope_unsupported`, naming the cause. The same scope still works for
 other principals. The cases are:
 
-- the principal reads the type a hop lands on only on named faces, or only
-  through `inherit_roles_through`;
+- the policy declares `inherit_roles_through`, a role relation gives read on
+  the type a hop lands on, and no global role of the principal covers that
+  read;
 - the first hop walks forwards and the principal reads the scope's own type
   only on named faces;
-- the principal's read of a type is a disjunction, for example from several
-  `scope_grants`;
-- the client ceiling hides a compared property;
-- a hop lands on a type that the principal reads through a role relation,
-  such as `editor-of`, and the next hop walks backwards.
+- the client ceiling hides a compared property.
 
 On the PostgreSQL and SQLite backends each property constraint gets a derived
 index on the final entity type, so the filter does not scan every row of that
@@ -2680,7 +2680,7 @@ query scope:
 - uses `related(...)` on a property that some role in `acl.yaml` cannot see
   unconditionally.
 
-A `query_scope:` in `data-entry.yaml` naming a scope the type does not declare
+A `query_scope:` in `app.yaml` naming a scope the type does not declare
 is refused when that config loads, listing the names the type does declare. It
 never falls back to unfiltered: the difference between a typo that shows
 nothing and a typo that shows archived records to everyone is the whole point.
@@ -2842,7 +2842,7 @@ a world:
 
 Beside declared worlds, every place that names a world refuses `default`,
 because no world has that name: `on_absent.redirect`, a copy's
-`landing.world`, `default_world:`, and in `data-entry.yaml` a list's
+`landing.world`, `default_world:`, and in `app.yaml` a list's
 `create_world`, a next action's `source_world` and `visible_worlds`, and
 `app.default_world`. The configuration is used as written, so `default` is
 never quietly read as some other world. In `acl.yaml`, a `world:default` grant
@@ -2874,7 +2874,7 @@ principal's grants, so a bare id resolves to the first face in the default
 world that the principal may read.
 
 The data-entry web app lands a request without `?world=` in the world this key
-names. `app.default_world` in `data-entry.yaml` is a deprecated alias: it must
+names. `app.default_world` in `app.yaml` is a deprecated alias: it must
 name the same world as this key (or as the only declared world when this key
 is unset), and otherwise the configuration does not load. It does not satisfy
 the requirement above; a schema with several worlds needs the key itself (see
@@ -3438,6 +3438,12 @@ rela list control --where "status=implemented" --where "applicability=applicable
 | `>=`     | Greater than or equal       | `date`, `datetime`, `integer` |
 | `=~`     | Regex match                 | `string`, `enum`, `<custom>` |
 
+On a list property, each element is compared by the property's type. `!=`
+matches when no element equals the value; the other operators match when any
+element does. An empty list matches `=` without a value only. Wildcards and `=~`
+work on lists of strings and enum values, not on lists of numbers, dates or
+booleans.
+
 `=~` matches any part of the value and is case-sensitive: `niveau=~hoog`
 also matches `zeer_hoog`. Anchor the pattern (`^hoog$`) for a whole value. On
 an enum, a pattern is not checked against the allowed values, so a misspelled
@@ -3688,7 +3694,9 @@ are:
   of that type (`count>many` on an integer is refused);
 - `when_condition:` and `then_condition:` compile on every type the rule
   applies to, and their `related(...)` calls resolve;
-- a `relations:` block's `where:` clauses parse.
+- every `where:` clause of a `relations:` block parses, does not read a
+  roll-up, uses an operator the property's type supports, and has a value that
+  fits a number, date or boolean property.
 
 A rule without `entity_type:` applies to every type. On such a rule, a `when:`
 clause that names a property a type lacks leaves that type out: the rule does
@@ -3696,6 +3704,14 @@ not apply to it. The rule's other clauses and conditions must then work on
 every type that remains, and a `when:` that leaves out every type is refused.
 On a rule with `entity_type:` there is no such exclusion: an unknown property
 is always an error.
+
+A `when:` or `when_condition:` can also fail on a single entity, for example
+when `regex(...)` reads its pattern from a property that holds an invalid one.
+The rule is then reported as not run on that entity, and `rela validate` and
+`rela analyze validations` fail. A condition that
+compares an empty property by order, or passes one to a function, does not
+fail: the rule does not apply to that entity. A copy guard is stricter (see
+[Content states](content-states.md)).
 
 Before this check, a broken `then:` clause reported every entity as a
 violation, and a broken `when:` clause made the rule check nothing, both
@@ -3769,7 +3785,8 @@ validations:
 
 ### Filter Operators in Validations
 
-Validation rules support all the same operators as `--where` filters:
+Validation rules support the same operators as `--where` filters, except that
+`when:` and `then:` accept only `=` and `!=` on a list of strings or enum values:
 
 | Operator | Example                | Description                                       |
 | -------- | ---------------------- | ------------------------------------------------- |
@@ -3897,7 +3914,7 @@ Each entry under `relations` is keyed by a relation type and supports:
 
 | Field         | Meaning                                                              |
 | ------------- | -------------------------------------------------------------------- |
-| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `when`/`then`. |
+| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `--where`. |
 | `direction`   | `outgoing` (default) counts edges the entity is the SOURCE of; `incoming` counts edges it is the TARGET of. |
 | `target_type` | Restricts the count to far entities of this type. Omit to count every type the relation reaches. |
 | `min`         | Require at least this many matching relations.                      |
@@ -3909,7 +3926,13 @@ violation when the count falls outside `[min, max]`. It runs only for entities
 that match `when`.
 
 Counting is per **edge**, not per distinct far entity: two edges to the same
-entity count two.
+entity count two. When the constraint has a `where` or `target_type`, an
+edge whose far entity cannot be checked counts against `max` and does not count
+toward `min`. Examples are a missing entity and a property in `where` whose
+value is not of the declared type. An edge that another `where` clause excludes
+does not count at all. The schema fails to load when a `where` clause reads a
+roll-up, uses an operator the property's type does not support, or compares a
+number, date or boolean with a value of another type.
 
 ### Direction and target type
 
@@ -4220,7 +4243,7 @@ Found 2 errors, 1 warnings across 2 rules
 
 With `-o json`, the result lists violations in `details` and the rules that did
 not run in `errors`. Each error has the rule's `name` as `rule`, a `kind`
-(`load` when the rule could not start, `script` when its Lua failed on one
+(`load` when the rule could not start or its `when` failed on one entity, `script` when its Lua failed on one
 entity), the `entity_id` for a script error, and a `message`. The status is
 `error` and the exit code 1 whenever `errors` is not empty; the result never
 says the rules passed. `rela validate --check validations -o json` and the MCP

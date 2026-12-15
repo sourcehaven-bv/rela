@@ -32,7 +32,7 @@ export interface TreeMap {
 export type TreeValue = TreeScalar | TreeMap | TreeValue[]
 
 /** The files the Configure space edits, as the server names them. */
-export type ConfigFile = 'schema.yaml' | 'data-entry.yaml' | 'flows.yaml'
+export type ConfigFile = 'schema.yaml' | 'app.yaml' | 'flows.yaml'
 
 /** `GET /_configure`: the files as trees, with their version. */
 export interface ConfigSnapshot {

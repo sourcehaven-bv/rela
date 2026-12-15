@@ -2,7 +2,7 @@
  * Turning an author-supplied icon name into a glyph.
  *
  * Sidebar entries are the one surface whose icon is chosen in project config
- * (`data-entry.yaml`) rather than in this library's own code. Everywhere else —
+ * (`app.yaml`) rather than in this library's own code. Everywhere else —
  * buttons, empty states, meta items — the name is written by a developer and
  * `IconName` already makes a wrong one a type error.
  *

@@ -550,7 +550,7 @@ func entityChanged(event Event) bool {
 // matchesPropertyChange reports whether an update changed the trigger's
 // property and satisfies its `from:` and `becomes:`. Values compare
 // type-aware: 1 and 1.0 are the same value, a decimal compares by number,
-// and absent to set is a change.
+// also inside a list, and absent to set is a change.
 func (e *Engine) matchesPropertyChange(trigger Trigger, event Event) bool {
 	if event.Entity == nil {
 		return false
@@ -602,14 +602,43 @@ func setValue(e *entity.Entity, name string) any {
 }
 
 // sameValue is [entity.SameValue], except that a decimal compares by
-// number, so "12.50" and 12.5 are the same value.
+// number, so "12.50" and 12.5 are the same value. Two lists of decimals are
+// the same when their elements are, in the same order.
 func sameValue(a, b any, decimal bool) bool {
-	if decimal && a != nil && b != nil {
-		if cmp, ok := metamodel.CompareDecimals(a, b); ok {
-			return cmp == 0
-		}
+	if !decimal {
+		return entity.SameValue(a, b)
+	}
+	listA, okA := listElements(a)
+	listB, okB := listElements(b)
+	if okA && okB {
+		return slices.EqualFunc(listA, listB, sameDecimal)
+	}
+	return sameDecimal(a, b)
+}
+
+// sameDecimal compares two single values by number, or with
+// [entity.SameValue] when either is not a decimal.
+func sameDecimal(a, b any) bool {
+	if cmp, ok := metamodel.CompareDecimals(a, b); ok {
+		return cmp == 0
 	}
 	return entity.SameValue(a, b)
+}
+
+// listElements returns the elements of a stored list value. ok is false
+// when v is not a list.
+func listElements(v any) (elems []any, ok bool) {
+	switch list := v.(type) {
+	case []any:
+		return list, true
+	case []string:
+		elems = make([]any, len(list))
+		for i, s := range list {
+			elems[i] = s
+		}
+		return elems, true
+	}
+	return nil, false
 }
 
 // matchesScalar reports whether v equals want, a `from:` or `becomes:`

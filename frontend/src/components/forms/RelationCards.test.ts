@@ -30,6 +30,7 @@ vi.mock('@/api', async () => {
 })
 
 import { getEntityRelations, getEntity, searchEntities } from '@/api'
+import { refusedSearch, REFUSED_SEARCH_REASON } from '@/test/refusedSearch'
 import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 
 function seedSchema() {
@@ -94,7 +95,7 @@ async function mountCards(opts: {
     label: 'Implements',
     widget: 'cards',
     // Declare meta properties on the field so the inline-edit input
-    // renders inside each card. Matches data-entry.yaml usage.
+    // renders inside each card. Matches app.yaml usage.
     properties: [{ property: 'note', label: 'Note' }],
     ...opts.extra,
   } as never
@@ -259,6 +260,17 @@ describe('RelationCards affordance plumbing', () => {
     expect(row.exists()).toBe(true)
     expect(row.text()).toBe('Pseudoniem API')
     expect(row.text()).not.toBe('FEAT-DO-1')
+    wrapper.unmount()
+  })
+
+  it('shows why rela refused the search', async () => {
+    ;(searchEntities as ReturnType<typeof vi.fn>).mockRejectedValue(refusedSearch())
+    const wrapper = await mountCards({})
+    await wrapper.find('button.add-btn').trigger('click')
+    await wrapper.find('input.search-input').setValue('*re')
+    await new Promise((r) => setTimeout(r, SEARCH_DEBOUNCE_MS + 50))
+    await flushPromises()
+    expect(wrapper.find('.search-empty').text()).toBe(REFUSED_SEARCH_REASON)
     wrapper.unmount()
   })
 })

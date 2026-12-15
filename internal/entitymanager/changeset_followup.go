@@ -96,7 +96,7 @@ func (a *applyFollowUp) followUpdate(u *applyUpdate) {
 // version records the version of the row at ref as the transaction left it.
 func (a *applyFollowUp) version(ctx context.Context, op store.VersionOp, ref entity.Ref) {
 	if e, ok := a.final[ref]; ok {
-		recordVersion(ctx, a.m, VersionRecord{Op: op}, e)
+		recordVersion(ctx, a.m, store.VersionInput{Op: op}, e)
 		delete(a.final, ref)
 	}
 }

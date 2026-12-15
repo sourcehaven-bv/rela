@@ -227,8 +227,8 @@ func (s *Set) Reads() []Read {
 // when-condition matches; it is violated when a then-condition does not hold
 // or fails to evaluate.
 //
-// A when-condition that fails to evaluate fails closed, unlike in `rela
-// validate`: the rule applies and is violated. The one exception is a
+// A when-condition that fails to evaluate fails closed: the rule applies and
+// is violated, where `rela validate` reports the rule as not run. The one exception is a
 // condition whose properties are all unset on e, which leaves the rule out,
 // so `amount > 10000` does not refuse a record without an amount. A value the
 // type check turned into nil (a string on an integer property) is set, so it

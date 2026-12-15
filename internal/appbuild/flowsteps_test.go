@@ -174,7 +174,7 @@ func TestFlowControl_CompleteStep(t *testing.T) {
 }
 
 // TestFlowControl_StepFormReadPerStep pins that a step reads its form from
-// data-entry.yaml as it is now: an edit applies without a restart, and a
+// app.yaml as it is now: an edit applies without a restart, and a
 // form that can no longer be used refuses the step instead of completing it
 // with nothing written (RR-YNSWLUM, RR-DWWR4SB).
 func TestFlowControl_StepFormReadPerStep(t *testing.T) {
@@ -204,7 +204,7 @@ func TestFlowControl_StepFormReadPerStep(t *testing.T) {
 			alice := flowUser(t, svc, "alice")
 			id, err := ctl.Start(alice, "onboarding", "PER-1")
 			require.NoError(t, err)
-			require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(tc.dataEntry), 0o600))
+			require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), []byte(tc.dataEntry), 0o600))
 
 			run, err := ctl.Run(alice, id)
 			require.NoError(t, err)
@@ -403,6 +403,34 @@ func TestFlowControl_RoleRelationWithInheritance(t *testing.T) {
 	got, err := ctl.Complete(dan, id, run.Generation, map[string]any{"documents": true})
 	require.NoError(t, err)
 	require.True(t, got.Moved)
+}
+
+// TestFlowControl_ConditionalRole pins that a role does not count for a step
+// on a subject that its conditional `read:` leaves out, also when another
+// role lets the user read and update that subject.
+func TestFlowControl_ConditionalRole(t *testing.T) {
+	svc, ctl := stepProjectEdit(t, "name", func(p string) string {
+		return strings.Replace(p, "  hr:\n    read: [person, task]\n",
+			"  everyone:\n    read: [person, task]\n    update: [person]\n"+
+				"  hr:\n    read: [task, {type: person, when: \"entity.name == 'Ada'\"}]\n", 1)
+	})
+	addFlowPerson(t, svc, "PER-1", map[string]any{"name": "Ada"})
+	alice := flowUser(t, svc, "alice")
+	id, err := ctl.Start(alice, "onboarding", "PER-1")
+	require.NoError(t, err)
+	run, err := ctl.Run(alice, id)
+	require.NoError(t, err)
+	require.True(t, run.Waiting.YouHold)
+
+	subj, err := svc.Store().GetEntity(context.Background(), entity.Ref{ID: "PER-1"})
+	require.NoError(t, err)
+	subj.Properties["name"] = "Bea"
+	require.NoError(t, svc.Store().UpdateEntity(context.Background(), subj))
+	run, err = ctl.Run(alice, id)
+	require.NoError(t, err)
+	require.False(t, run.Waiting.YouHold)
+	_, err = ctl.Complete(alice, id, run.Generation, map[string]any{"documents": true})
+	require.ErrorIs(t, err, flowview.ErrForbidden)
 }
 
 // TestFlowControl_Startable pins which flows a caller may start on a
@@ -815,12 +843,12 @@ func TestFlowControl_CompleteStepFieldFeedback(t *testing.T) {
 	keep := func(s string) string { return s }
 	svc, ctl, root := stepProjectFlowsAt(t, "name", editSchema, keep, keep)
 	// The step's form lets it write name and stage too.
-	forms, err := os.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	forms, err := os.ReadFile(filepath.Join(root, "app.yaml"))
 	require.NoError(t, err)
 	widened := strings.Replace(string(forms), "        help: Tick once every document is in.\n",
 		"        help: Tick once every document is in.\n      - property: name\n      - property: stage\n", 1)
 	require.NotEqual(t, string(forms), widened)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(widened), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), []byte(widened), 0o600))
 	addFlowPerson(t, svc, "PER-1", map[string]any{"name": "ADA", "status": "hired"})
 	alice := flowUser(t, svc, "alice")
 	id, err := ctl.Start(alice, "onboarding", "PER-1")

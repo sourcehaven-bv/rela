@@ -31,6 +31,8 @@ const searchFuzziness = 1
 //     the field's standard-analyzer tokens. A word with '*' or '?' matches
 //     as a whole-token wildcard; any other word within one rune edit.
 //
+// A text that no search runs matches no field.
+//
 // It must not report a field the search did not match on. A field scope
 // keeps a hit when a visible field matched, so an extra visible field would
 // return a hit whose real match was a hidden property. An earlier version
@@ -39,8 +41,8 @@ const searchFuzziness = 1
 // two edits from it, and the word "foo,bar" analyzes to "foo" and "bar" while
 // bleve matches the raw word.
 func (idx *Index) MatchedFields(e *entity.Entity, text string) map[string]struct{} {
-	words := strings.Fields(strings.ToLower(text))
-	if len(words) == 0 {
+	words, err := search.Terms(text)
+	if err != nil || len(words) == 0 {
 		return nil
 	}
 	analyzer := idx.textAnalyzer()
@@ -114,7 +116,7 @@ var wildcardReplacer = strings.NewReplacer(
 func newWordMatcher(words []string) wordMatcher {
 	var m wordMatcher
 	for _, w := range words {
-		if !strings.ContainsAny(w, "*?") {
+		if !isWildcard(w) {
 			m.fuzzy = append(m.fuzzy, []rune(w))
 			continue
 		}

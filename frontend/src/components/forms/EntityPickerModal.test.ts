@@ -7,6 +7,7 @@ import { useSchemaStore } from '@/stores/schema'
 import { _resetModalStack, isAnyModalOpen } from '@/composables/modalStack'
 import { searchEntities } from '@/api'
 import type { Entity, ListResponse } from '@/types'
+import { refusedSearch, REFUSED_SEARCH_REASON } from '@/test/refusedSearch'
 import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 
 vi.mock('@/api', async () => {
@@ -162,6 +163,17 @@ describe('EntityPickerModal', () => {
         limit: 50,
       })
       expect(options()).toHaveLength(1)
+    })
+
+    it('shows why rela refused the search, and a general line otherwise', async () => {
+      const hint = () => document.querySelector('.entity-picker-error')?.textContent
+      factory()
+      searchSpy.mockRejectedValueOnce(refusedSearch())
+      await typeQuery('*re')
+      expect(hint()).toBe(REFUSED_SEARCH_REASON)
+      searchSpy.mockRejectedValueOnce(new Error('network down'))
+      await typeQuery('rep')
+      expect(hint()).toBe('Search failed')
     })
 
     it('passes a single allowed type to the search', async () => {

@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/acl/acltest"
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/comments/memcomments"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -240,4 +241,31 @@ func TestQueryBudget_CommentCountsAreOneCallPerPage(t *testing.T) {
 		counting := run(10, pad)
 		return counting.Cost(), counting.String()
 	})
+}
+
+// TestCommentCounts_ConditionalRole pins that a count is served only on rows
+// where the role that grants `comment:read` applies, in one batched read.
+func TestCommentCounts_ConditionalRole(t *testing.T) {
+	policy, err := acl.LoadPolicyBytes([]byte(`
+roles:
+  commenter:
+    read: [{type: ticket, when: "entity.status == 'open'"}]
+    permissions: [comment:read]
+  everyone: {read: [ticket]}
+assignments: {alice: commenter}
+`))
+	require.NoError(t, err)
+	acltest.CompileRowConditions(t, policy)
+	app := commentCountsApp(t)
+	e, err := app.store.GetEntity(t.Context(), entity.Ref{ID: "TKT-001"})
+	require.NoError(t, err)
+	e.Properties["status"] = "closed"
+	require.NoError(t, app.store.UpdateEntity(t.Context(), e))
+	d := mustNewACL(t, policy, app.store)
+	setTestACL(t, app, d)
+
+	resp, rec := listEntitiesAs(principalCtx("alice"), t, app, d, "ticket", "tickets", "comment_counts=1")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	zero := 0
+	require.Equal(t, map[string]*int{"TKT-001": nil, "TKT-002": &zero}, commentCountsByID(resp))
 }

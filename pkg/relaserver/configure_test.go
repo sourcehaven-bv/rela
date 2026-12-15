@@ -36,7 +36,7 @@ func newConfigProject(t *testing.T) string {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"schema.yaml":               cfgSchema,
-		"data-entry.yaml":           cfgDataEntry,
+		"app.yaml":                  cfgDataEntry,
 		"acl.yaml":                  cfgACL,
 		"entities/tasks/TSK-001.md": cfgTask,
 	} {
@@ -167,7 +167,7 @@ func TestValidateConfigEditing(t *testing.T) {
 	}{
 		{name: "header identity", dir: withACL, flags: serverFlags{principalHeader: "X-User"}},
 		{name: "env identity", dir: withACL, flags: serverFlags{bind: "127.0.0.1"}, envUser: "ada"},
-		// RELA_DATAENTRY_USER verifies nobody, so it must not reach the network.
+		// RELA_DEV_USER verifies nobody, so it must not reach the network.
 		{name: "env identity beyond loopback", dir: withACL, flags: serverFlags{bind: "0.0.0.0"}, envUser: "ada",
 			wantErr: "not a verified identity"},
 		{name: "header identity beyond loopback", dir: withACL,
@@ -317,7 +317,7 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 	srv, dir := configServer(t)
 	// acl.yaml is not edited in the app; the save's rebuild reads it from disk.
 	acl := strings.Replace(strings.ReplaceAll(cfgACL, "[task]", "[task, project]"),
-		"    write:", "    create: [project]\n    write:", 1)
+		"    permissions:", "    create: [project]\n    permissions:", 1)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte(acl), 0o644))
 
 	version, schema := snapshotSchema(t, srv)
@@ -466,7 +466,7 @@ func TestConfigure_RealtimeAgainstCandidateSchema(t *testing.T) {
 }
 
 // TestConfigure_ChannelsAgainstRealtime pins that the Configure preview
-// checks data-entry.yaml's channels: section against realtime.yaml.
+// checks app.yaml's channels: section against realtime.yaml.
 func TestConfigure_ChannelsAgainstRealtime(t *testing.T) {
 	srv, dir := configServer(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "realtime.yaml"), []byte(cfgRealtime), 0o644))
@@ -481,7 +481,7 @@ func TestConfigure_ChannelsAgainstRealtime(t *testing.T) {
 	var verr *configedit.ValidationError
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
-	require.Contains(t, verr.Problems[0], `data-entry.yaml: channels.room.messages.note.fields[0]: message type note declares no property "nope"`)
+	require.Contains(t, verr.Problems[0], `app.yaml: channels.room.messages.note.fields[0]: message type note declares no property "nope"`)
 }
 
 // TestConfigure_BusyFieldAgainstRealtime pins that a Configure save checks
@@ -499,7 +499,7 @@ func TestConfigure_BusyFieldAgainstRealtime(t *testing.T) {
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
 	require.Contains(t, verr.Problems[0],
-		`data-entry.yaml: kanban "board": card.fields[0]: realtime.yaml declares no channel type "nope"`)
+		`app.yaml: kanban "board": card.fields[0]: realtime.yaml declares no channel type "nope"`)
 
 	list := cfgDataEntry + "lists:\n  tasks:\n    entity_type: task\n" +
 		"    columns: [{ property: title }, { busy: nope }]\n"
@@ -507,11 +507,11 @@ func TestConfigure_BusyFieldAgainstRealtime(t *testing.T) {
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
 	require.Contains(t, verr.Problems[0],
-		`data-entry.yaml: list "tasks": column[1]: realtime.yaml declares no channel type "nope"`)
+		`app.yaml: list "tasks": column[1]: realtime.yaml declares no channel type "nope"`)
 }
 
 // TestConfigure_DeprecatedDataEntry pins that the Configure preview reports
-// deprecated data-entry.yaml syntax as one problem per detection. It names
+// deprecated app.yaml syntax as one problem per detection. It names
 // the fix rather than `rela migrate`, which rewrites files on disk and cannot
 // change an edit that is not saved yet (TKT-BDKE4K).
 func TestConfigure_DeprecatedDataEntry(t *testing.T) {
@@ -521,7 +521,7 @@ func TestConfigure_DeprecatedDataEntry(t *testing.T) {
 	var verr *configedit.ValidationError
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
-	require.Equal(t, "data-entry.yaml: deprecated syntax: Convert link: true to link: detail in data-entry.yaml",
+	require.Equal(t, "app.yaml: deprecated syntax: Convert link: true to link: detail in app.yaml",
 		verr.Problems[0])
 }
 

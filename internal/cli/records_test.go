@@ -35,6 +35,7 @@ func TestRecordsRequiresProject(t *testing.T) {
 }
 
 func TestRecordsCLI(t *testing.T) {
+	setBackendEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(recordsCLIMetamodel), 0o600))
@@ -88,6 +89,7 @@ func TestRecordsCLI(t *testing.T) {
 }
 
 func TestRecordsCLI_Refusals(t *testing.T) {
+	setBackendEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(recordsCLIMetamodel), 0o600))
@@ -117,6 +119,7 @@ func TestRecordsCLI_Refusals(t *testing.T) {
 }
 
 func TestRecordsCLI_NoRecordTypes(t *testing.T) {
+	setBackendEnv(t)
 	root := t.TempDir()
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(leaseCLIMetamodel), 0o600))

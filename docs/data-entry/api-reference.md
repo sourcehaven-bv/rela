@@ -366,8 +366,10 @@ the server process that started it; on another process its id answers 404.
 At most 4 jobs run per caller and 32 in all (429 `too_many_jobs` above
 that), and a finished job stays readable for 15 minutes, while you keep at
 most 8 jobs (64 in all; the oldest finished goes first). Output lines are
-cut at 4 KiB and a run lists at most 50 files. `/api/v1/_jobs/{job}`
-is a live path: its output wakes your subscription to it.
+cut at 4 KiB and then end in `[line cut]`. `error` holds at most the last
+64 KiB of stderr; a longer text starts with `[earlier output cut]`. A run
+lists at most 50 files. `/api/v1/_jobs/{job}` is a live path: its output
+wakes your subscription to it.
 
 ## Analysis (`_analyze`)
 
@@ -823,7 +825,7 @@ Frames:
 | `live:changed`   | `{"key": "<key>"}`           | no    | A subscribed GET's response changed; re-fetch it     |
 | `ping`           | `{}`                         | yes   | Sent every 25 seconds                                |
 | `refresh`        | `refresh`                    | no    | Files changed; re-fetch everything                   |
-| `config-error`   | `{"file": ..., "error": ...}` | no   | A `data-entry.yaml` reload was rejected              |
+| `config-error`   | `{"file": ..., "error": ...}` | no   | An `app.yaml` reload was rejected              |
 | `config-changed` | `config-changed`             | no    | A Configure save replaced the server; reload the page |
 | `git`, `git:status` | `git`, `{}`               | no    | Git status changed                                   |
 
@@ -1503,8 +1505,10 @@ signal letting the SPA distinguish "evaluated, no deviations" from
 `_fields._content` is the verdict on changing the body. It appears as
 `{ "writable": false }` when a `fields:` block applies to the row and does not
 list `_content`. A PATCH whose `content` differs from the stored body then
-returns 403 with rule `field-affordance:read-only:_content`. Create responses
-never carry it, because a create does not judge the body.
+returns 403 with rule `field-affordance:read-only:_content`. A create does not
+judge the body, so the dry-run response (`?dry_run=true`, below) never carries
+the key. The `201` response of a create or clone carries it under the same
+condition, because it describes the new row as an update would judge it.
 
 ### Hidden fields and `_redacted`
 
@@ -2063,7 +2067,7 @@ may add to another user's pile, but cannot read it (see the Lua and MCP guides).
 Every route needs an owner identity. A request with no usable identity (the
 `unknown` principal or a `system:*` one) gets 403. `GET /_sidebar` reports this
 as `piles_available`, and carries the operator's `piles:` block from
-`data-entry.yaml` (`actions`, `export`, `toggles`).
+`app.yaml` (`actions`, `export`, `toggles`).
 
 The schema may declare piles every user has (its top-level `piles:`). `GET
 /_piles` creates any the user does not hold yet and lists them first, in schema

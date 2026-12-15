@@ -49,6 +49,8 @@ func TestAsOfCapablePath(t *testing.T) {
 		"/api/v1/_views/ticket/TKT-1":        true,
 		"/api/v1/_dashboard/card":            true,
 		"/api/v1/_search":                    true,
+		"/api/v1/_queries/mine/rows":         true,
+		"/api/v1/_queries/mine":              false,
 		"/api/v1/_analyze":                   false,
 		"/api/v1/tickets/_export":            false,
 		"/api/v1/tickets/TKT-1/x":            false,

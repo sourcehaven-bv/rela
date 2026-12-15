@@ -328,9 +328,7 @@ func AndFilters(meta *metamodel.Metamodel, def *metamodel.EntityDef, filters []*
 		if i > 0 {
 			b.WriteString(" and ")
 		}
-		b.WriteString("(")
 		b.WriteString(src)
-		b.WriteString(")")
 	}
 	return b.String(), nil
 }

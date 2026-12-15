@@ -84,7 +84,7 @@ func changedLines(before, after string) []string {
 }
 
 func TestApply_UnchangedTreeIsByteIdentical(t *testing.T) {
-	for _, name := range []string{"testdata/schema.yaml", "testdata/data-entry.yaml"} {
+	for _, name := range []string{"testdata/schema.yaml", "testdata/app.yaml"} {
 		t.Run(name, func(t *testing.T) {
 			src, err := os.ReadFile(name)
 			if err != nil {
@@ -106,7 +106,7 @@ func TestApply_EditsTouchOnlyTheirLines(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	dataEntry, err := os.ReadFile("testdata/data-entry.yaml")
+	dataEntry, err := os.ReadFile("testdata/app.yaml")
 	if err != nil {
 		t.Fatal(err)
 	}

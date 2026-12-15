@@ -453,7 +453,7 @@ func (w *applyWrite) writeUpdate(u *applyUpdate) error {
 			return err
 		}
 	}
-	_, _, err := u.work.write(ctx, nil)
+	_, _, err := u.work.saveUpdate(ctx, nil)
 	return err
 }
 

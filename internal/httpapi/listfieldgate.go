@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -99,6 +100,16 @@ type gatedListQuery struct {
 	//
 	// Nil: accepted. The read is not narrowed.
 	reach map[string]bool
+	// budget limits the rows the Go path reads. The store path selects the
+	// rows itself and does not use it.
+	//
+	// Nil: accepted. The number of rows is not limited.
+	budget *rowBudget
+	// texts answers the request's `q` for one type, from one search that all
+	// types of the request share.
+	//
+	// Nil: accepted. The read runs its own search.
+	texts typeTextSearch
 	// relationTargets is what each relation filter value names, keyed by
 	// its query key ([resolveRelationTargets]). The relation pass and the
 	// pushdown both read it, so they decide id or title the same way.
@@ -127,9 +138,14 @@ type fieldVisibility interface {
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
 }
 
+// maxSortKeys caps the properties one read sorts on. Each key costs work per
+// row, and PostgreSQL limits the expressions of one query.
+const maxSortKeys = 100
+
 // gateListQuery checks every property query filters or sorts on against
 // fields and returns the checked query, or an errPropertyNotVisible error
-// naming the first property the principal does not see on every row.
+// naming the first property the principal does not see on every row. A value
+// that is not valid text is an errBadFilter, on every route that reads a list.
 //
 // isRelationKey identifies the filter keys the relation pass handles; those
 // name a relation, not a property of typeName, and are not checked here.
@@ -137,6 +153,12 @@ func gateListQuery(
 	ctx context.Context, fields fieldVisibility, isRelationKey func(string) bool,
 	typeName string, query map[string][]string,
 ) (gatedListQuery, error) {
+	if err := queryTextError(query); err != nil {
+		return gatedListQuery{}, fmt.Errorf("%w: %w", errBadFilter, err)
+	}
+	if n := len(parseSortParam(query)); n > maxSortKeys {
+		return gatedListQuery{}, fmt.Errorf("%w: sort names %d properties; at most %d", errBadFilter, n, maxSortKeys)
+	}
 	for _, ref := range listQueryProperties(query, isRelationKey) {
 		if !fields.FieldVisibleOnEveryRow(ctx, typeName, ref.property) {
 			return gatedListQuery{}, &propertyNotVisibleError{
@@ -370,24 +392,34 @@ type configuredFieldUse struct {
 	surface    string // e.g. `list "tickets"`
 	entityType string
 	property   string
+	// verb and effect say how the surface uses the property and what a
+	// reader who does not see it gets.
+	//
+	// Empty: accepted. The surface sorts, groups or filters, and the reader
+	// gets a 400.
+	verb, effect string
 }
 
 // listVisibilityConflicts reports, sorted, every configured filter or sort on
 // a declared property that a reader may be refused because the property is
-// hidden from them (BUG-WJSYQT). The surfaces are lists (sort, group_by,
-// filters, filter controls), kanbans (filter controls), calendar sources
-// (date window and `where:`) and sidebar `entities:` entries (sort). A
-// property is reported when a role that reads the type has a `visible:`
-// block that does not grant it without `when:`, or when a client baseline
-// leaves it out of its `visible:` or names it in `redact:`. It is pessimistic
-// like appbuild.QueryScopeVisibilityConflicts: there is no principal at load,
-// so it asks whether ANY role or client could be refused.
+// hidden from them (BUG-WJSYQT); [configuredFieldUses] lists the surfaces. A
+// property is reported when a role that reads the type has a `visible:` block
+// that does not grant it without `when:`, or when a client baseline leaves it
+// out of its `visible:` or names it in `redact:`. It is pessimistic like
+// appbuild.QueryScopeVisibilityConflicts: there is no principal at load, so it
+// asks whether ANY role or client could be refused.
 func listVisibilityConflicts(cfg *Config, meta *metamodel.Metamodel, policy *acl.Policy) []string {
+	return fieldUseConflicts(configuredFieldUses(cfg, meta), meta, policy)
+}
+
+// fieldUseConflicts reports, sorted, the uses of a property that some role or
+// client baseline hides.
+func fieldUseConflicts(uses []configuredFieldUse, meta *metamodel.Metamodel, policy *acl.Policy) []string {
 	if policy == nil {
 		return nil
 	}
 	var out []string
-	for _, use := range configuredFieldUses(cfg, meta) {
+	for _, use := range uses {
 		def, ok := meta.GetEntityDef(use.entityType)
 		if !ok {
 			continue
@@ -395,17 +427,19 @@ func listVisibilityConflicts(cfg *Config, meta *metamodel.Metamodel, policy *acl
 		if _, declared := def.Properties[use.property]; !declared {
 			continue
 		}
+		verb := cmp.Or(use.verb, "sorts, groups or filters on")
+		effect := cmp.Or(use.effect, "gets 400 property_not_visible there")
 		if roles := rolesHidingField(policy, use.entityType, use.property); len(roles) > 0 {
 			out = append(out, fmt.Sprintf(
-				"%s sorts, groups or filters on %q, which role(s) %s can hide with `visible:`; "+
-					"a reader who sees it only through those roles gets 400 property_not_visible there",
-				use.surface, use.property, strings.Join(roles, ", ")))
+				"%s %s %q, which role(s) %s can hide with `visible:`; "+
+					"a reader who sees it only through those roles %s",
+				use.surface, verb, use.property, strings.Join(roles, ", "), effect))
 		}
 		if baselines := baselinesHidingField(policy, use.entityType, use.property); len(baselines) > 0 {
 			out = append(out, fmt.Sprintf(
-				"%s sorts, groups or filters on %q, which client baseline(s) %s hide; "+
-					"a client under those baselines gets 400 property_not_visible there",
-				use.surface, use.property, strings.Join(baselines, ", ")))
+				"%s %s %q, which client baseline(s) %s hide; "+
+					"a client under those baselines %s",
+				use.surface, verb, use.property, strings.Join(baselines, ", "), effect))
 		}
 	}
 	slices.Sort(out)
@@ -437,6 +471,9 @@ func configuredFieldUses(cfg *Config, meta *metamodel.Metamodel) []configuredFie
 			}
 		}
 	}
+	for id, q := range cfg.Queries {
+		uses = append(uses, queryFieldUses(id, q)...)
+	}
 	for calendarID, calendar := range cfg.Calendars {
 		surface := fmt.Sprintf("calendar %q", calendarID)
 		for _, source := range calendar.Sources {
@@ -451,6 +488,85 @@ func configuredFieldUses(cfg *Config, meta *metamodel.Metamodel) []configuredFie
 	for _, nav := range dataentryconfig.AllNavEntitiesEntries(cfg) {
 		for _, spec := range dataentryconfig.EffectiveNavSort(nav, meta) {
 			add(fmt.Sprintf("sidebar entities %q", nav.Entities), nav.Entities, spec.Property)
+		}
+	}
+	return uses
+}
+
+// queryFieldUses returns the properties query q, named id, reads from each of
+// its types through its filters, params, facets and sort.
+func queryFieldUses(id string, q dataentryconfig.Query) []configuredFieldUse {
+	var uses []configuredFieldUse
+	surface := fmt.Sprintf("query %q", id)
+	add := func(property, verb, effect string) {
+		if property == "" || filter.IsVirtualSortProperty(property) {
+			return
+		}
+		for _, t := range q.RowTypes() {
+			uses = append(uses, configuredFieldUse{
+				surface: surface, entityType: t, property: property, verb: verb, effect: effect,
+			})
+		}
+	}
+	for _, f := range q.Filters {
+		add(f.Property, "", "")
+	}
+	for _, p := range q.Params {
+		add(p.Property, "", "")
+	}
+	for _, facet := range q.Facets {
+		add(facet, "", "")
+	}
+	for _, s := range q.Sort {
+		add(s.Property, "sorts by default on", "gets the rows in order of their id")
+	}
+	return uses
+}
+
+// warnQueryConditionConflicts logs one warning per property that the `where:`
+// or a mark of a named query reads and some role or client baseline hides. A
+// condition judges the redacted row, so such a reader gets other rows, not an
+// error. It runs when the conditions compile: at start and on each reload.
+func warnQueryConditionConflicts(fn ViewConditionFunc, s *Schema, aclImpl acl.ACL) {
+	d, ok := aclImpl.(*acl.Declarative)
+	if !ok || fn == nil || s == nil || s.Cfg == nil || s.Meta == nil {
+		return
+	}
+	for _, msg := range fieldUseConflicts(queryConditionUses(fn, s), s.Meta, d.Policy()) {
+		slog.Warn("data-entry config warning", "detail", msg)
+	}
+}
+
+// queryConditionUses returns the properties the compiled conditions of every
+// named query read.
+func queryConditionUses(fn ViewConditionFunc, s *Schema) []configuredFieldUse {
+	lookup, _ := fn(s.Cfg, s.Meta)
+	if lookup == nil {
+		return nil
+	}
+	var uses []configuredFieldUse
+	for id, q := range s.Cfg.Queries {
+		for _, t := range q.RowTypes() {
+			add := func(kind, conditionID string) {
+				m, ok := lookup(kind, q.ConditionID(conditionID, t))
+				if !ok {
+					return
+				}
+				attrs, ok := m.(conditionAttributes)
+				if !ok {
+					return
+				}
+				for _, property := range attrs.EntityAttributes() {
+					uses = append(uses, configuredFieldUse{
+						surface: fmt.Sprintf("query %q", id), entityType: t, property: property,
+						verb: "selects rows by", effect: "gets the rows that match without its value",
+					})
+				}
+			}
+			add(viewKindQuery, id)
+			for mark := range q.Marks {
+				add(viewKindQueryMark, dataentryconfig.QueryMarkConditionID(id, mark))
+			}
 		}
 	}
 	return uses
@@ -494,7 +610,7 @@ func rolesHidingField(policy *acl.Policy, entityType, property string) []string 
 		if !declared {
 			continue
 		}
-		if faces, all := acl.ReadFaces(role, entityType); !all && len(faces) == 0 {
+		if faces, all := acl.ReadFaces(role.Widest(), entityType); !all && len(faces) == 0 {
 			continue
 		}
 		if !slices.ContainsFunc(grants, func(g acl.FieldGrant) bool { return g.Field == property && g.When == "" }) {

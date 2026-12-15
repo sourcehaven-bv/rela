@@ -2,6 +2,7 @@ package acl
 
 import (
 	"context"
+	"maps"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -99,6 +100,10 @@ func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryRes
 	}
 
 	conferring, facesByRel, allByRel, faceUnion, allFaces := readConferring(r, entityType)
+	if rows := conditionalReadBranches(r, globals, entityType); len(rows) > 0 {
+		branches := conferredBranches(r, globals.Members, conferring, facesByRel, allByRel)
+		return conditionalRead(entityType, dedupeFaces(globalFaces), append(branches, rows...))
+	}
 	if anyGlobal {
 		return globalFacesRead(r, globals.Members, entityType, dedupeFaces(globalFaces),
 			conferring, facesByRel, allByRel, faceUnion, allFaces)
@@ -170,6 +175,72 @@ func (r *Request) readQuery(ctx context.Context, entityType string) ReadQueryRes
 		return ReadQueryResult{Query: q}
 	}
 	return ReadQueryResult{Query: q, Faces: dedupeFaces(faceUnion)}
+}
+
+// conditionalReadBranches returns one branch per conditional `read:` entry of
+// entityType that a role of the principal holds (TKT-3X3P163): the rows that
+// meet the condition, and for a conferred role also the role's own edge. The
+// store judges each branch on the candidate row itself, so the list, the
+// count, the search and the single read all agree.
+func conditionalReadBranches(r *Request, globals GlobalRoles, entityType string) []store.GraphBranch {
+	conds := r.rowConds[entityType]
+	if len(conds) == 0 {
+		return nil
+	}
+	var out []store.GraphBranch
+	add := func(role RoleDef, edge *store.RelationPredicate) {
+		for _, g := range role.rowsFor(VerbRead, entityType) {
+			cond := conds[g.When]
+			if !cond.ok || len(cond.preds) == 0 {
+				continue
+			}
+			br := store.GraphBranch{HasInbound: edge, Props: cond.preds}
+			if _, face, named, _ := parseStateGrant(g.Entry); named {
+				br.FaceIn = []entity.Face{face}
+			}
+			out = append(out, br)
+		}
+	}
+	for _, a := range globals.Attributions {
+		if role, ok := r.roleFor(a.Role); ok {
+			add(role, nil)
+		}
+	}
+	for _, relType := range slices.Sorted(maps.Keys(r.d.policy.RoleRelations)) {
+		role, ok := r.roleFor(r.d.policy.RoleRelations[relType].Confers)
+		if !ok || !role.ReadsConditionally(entityType) {
+			continue
+		}
+		props, live := r.conds.edge(relType)
+		edge, reachable := conferredEdge(r.d.policy, globals.Members, []string{relType})
+		if !live || !reachable {
+			continue
+		}
+		edge.EdgeProps = props
+		add(role, edge)
+	}
+	return out
+}
+
+// conditionalRead composes the read when some branch carries a condition on
+// the row. everyRow is the faces a global role reads on every row.
+func conditionalRead(entityType string, everyRow []entity.Face, branches []store.GraphBranch) ReadQueryResult {
+	if len(everyRow) > 0 {
+		branches = append([]store.GraphBranch{{FaceIn: everyRow}}, branches...)
+	}
+	out := ReadQueryResult{
+		Query:         &store.GraphQuery{EntityType: entityType, SkipUnreadable: true, Any: branches},
+		everyRowFaces: everyRow,
+	}
+	var union []entity.Face
+	for _, b := range branches {
+		if len(b.FaceIn) == 0 {
+			return out
+		}
+		union = append(union, b.FaceIn...)
+	}
+	out.Faces = dedupeFaces(union)
+	return out
 }
 
 // conferredBranches returns one [store.GraphBranch] per conferring relation:

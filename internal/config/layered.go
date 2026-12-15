@@ -109,7 +109,7 @@ func (l *layered) List(ctx context.Context, dir string) ([]string, error) {
 // Without this, wrapping an FSLoader would silently disable live config
 // reload: [Subscriber] is an optional interface consumers type-assert for,
 // so the decorator would fail the assertion with no compile error and no
-// test failure — an operator editing data-entry.yaml would simply see
+// test failure — an operator editing app.yaml would simply see
 // nothing happen. That directly undercuts the disk-first premise, which
 // exists so an operator's edit is the one that takes effect.
 //

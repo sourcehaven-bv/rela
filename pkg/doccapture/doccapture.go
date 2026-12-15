@@ -43,10 +43,10 @@ type Shot struct {
 	// Type is the entity type; Entity is the entity id to render.
 	Type   string
 	Entity string
-	// Form is the data-entry.yaml form id; empty means edit_<type> or
+	// Form is the app.yaml form id; empty means edit_<type> or
 	// new_<type>.
 	Form string
-	// List is the data-entry.yaml list id.
+	// List is the app.yaml list id.
 	List string
 	// Query is the search term for View=="search".
 	Query string

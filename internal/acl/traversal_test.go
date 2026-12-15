@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/aclstore"
@@ -173,21 +174,23 @@ func TestGateTraversal_GatesEveryHopOfAChain(t *testing.T) {
 	}
 }
 
-// A face-restricted read cannot be expressed by an EndpointPredicate, so the
-// gate refuses rather than traversing through states the principal may not
-// read. Unsupported, not denied: the type is partly readable, so "no match"
-// would be wrong under a negation.
-func TestGateTraversal_RefusedWhenReadIsFaceRestricted(t *testing.T) {
+// A face-restricted read folds into a gate on those faces.
+func TestGateTraversal_FaceRestrictedReadGatesTheFaces(t *testing.T) {
 	d, ctx := gateFixture(t, &Policy{
 		Roles: map[string]RoleDef{
 			"reader": {Read: []string{"ticket", "concept@published"}},
 		},
 		Assignments: map[string]string{"alice": "reader"},
 	})
-	if _, err := requestFor(ctx, t, d, "alice").GateTraversal(ctx, "ticket", store.TrivialScope(), TraversalHop{
+	got, err := requestFor(ctx, t, d, "alice").GateTraversal(ctx, "ticket", store.TrivialScope(), TraversalHop{
 		EntityType: "concept",
-	}); !errors.Is(err, ErrTraversalUnsupported) {
-		t.Fatalf("a face-restricted read must refuse traversal, got err=%v", err)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := []store.GraphBranch{{FaceIn: []entity.Face{"published"}}}
+	if !reflect.DeepEqual(got.EndpointMatch.Any, want) {
+		t.Fatalf("gate = %+v, want %+v", got.EndpointMatch.Any, want)
 	}
 }
 
@@ -468,31 +471,23 @@ func TestGateTraversal_ChainPlacesEachHopByDirection(t *testing.T) {
 	}
 }
 
-// A chained incoming hop into a type whose read gate already occupies the
-// inbound slot must be refused, and must never overwrite that gate.
-func TestGateTraversal_ChainedIncomingHopCollidingWithTheReadGateIsRefused(t *testing.T) {
+// A chained incoming hop into a type whose read gate also reads incoming
+// edges keeps both: the hop in the inbound slot and the gate in Any.
+func TestGateTraversal_ChainedIncomingHopKeepsTheReadGate(t *testing.T) {
 	d, ctx := gateFixture(t, relationGrantedConcepts(false))
-	req := requestFor(ctx, t, d, "bob")
-	_, err := req.GateTraversal(ctx, "ticket", store.TrivialScope(), TraversalHop{
+	got, err := requestFor(ctx, t, d, "bob").GateTraversal(ctx, "ticket", store.TrivialScope(), TraversalHop{
 		RelationTypes: []string{"requires"}, EntityType: "concept",
 		Next: &TraversalHop{RelationTypes: []string{"about"}, Incoming: true, EntityType: "ticket"},
 	})
-	if !errors.Is(err, ErrTraversalUnsupported) {
-		t.Fatalf("expected ErrTraversalUnsupported, got %v", err)
-	}
-
-	// The same landing type with no chained incoming hop keeps its gate.
-	got, err := req.GateTraversal(ctx, "ticket", store.TrivialScope(), TraversalHop{RelationTypes: []string{"requires"}, EntityType: "concept"})
 	if err != nil {
 		t.Fatal(err)
 	}
-	inb := got.EndpointMatch.HasInbound
-	if inb == nil || len(inb.OfTypes) != 1 || inb.OfTypes[0] != "editor-of" {
-		t.Fatalf("the concept read gate must ride on the endpoint, got %+v", got.EndpointMatch)
+	m := got.EndpointMatch
+	if m.HasInbound == nil || !slices.Equal(m.HasInbound.OfTypes, []string{"about"}) {
+		t.Fatalf("the chained hop must sit in the inbound slot, got %+v", m)
 	}
-	if !inb.Gate || got.Gate {
-		t.Fatalf("only the folded read gate is marked Gate (it reads today under an instant): hop %v, gate %v",
-			got.Gate, inb.Gate)
+	if len(m.Any) != 1 || m.Any[0].HasInbound == nil || !slices.Equal(m.Any[0].HasInbound.OfTypes, []string{"editor-of"}) {
+		t.Fatalf("the concept read gate must ride on the endpoint, got %+v", m)
 	}
 }
 
@@ -546,18 +541,47 @@ func TestGateTraversal_OutgoingFromFaceRestrictedCandidateIsRefused(t *testing.T
 // A read-query field gateHop does not fold would be dropped silently, leaving
 // the traversal wider than a plain read. It must be refused instead.
 func TestFoldsIntoEndpoint(t *testing.T) {
+	edge := &store.RelationPredicate{OfTypes: []string{"editor-of"}}
 	ok := store.GraphQuery{
-		EntityType: "concept",
-		Props:      []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: "x"}},
-		HasInbound: &store.RelationPredicate{OfTypes: []string{"editor-of"}},
+		EntityType: "concept", HasInbound: edge,
+		Any: []store.GraphBranch{{HasInbound: edge}}, SkipUnreadable: true,
 	}
-	if !foldsIntoEndpoint(ok) {
-		t.Fatal("EntityType, Props and HasInbound must fold")
+	if !foldsIntoEndpoint(ok) || !foldsIntoEndpoint(store.GraphQuery{HasInbound: edge, HasOutbound: edge}) {
+		t.Fatal("the type, the edges and Any must fold")
 	}
 	wider := ok
-	wider.HasOutbound = &store.RelationPredicate{OfTypes: []string{"about"}}
+	wider.Props = []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: "x"}}
 	if foldsIntoEndpoint(wider) {
-		t.Fatal("HasOutbound must not fold")
+		t.Fatal("Props must not fold")
+	}
+}
+
+// foldHop refuses a read query whose shape would admit more rows in an
+// endpoint than in a list.
+func TestFoldHop_RefusesWhatItCannotCarry(t *testing.T) {
+	edge := &store.RelationPredicate{OfTypes: []string{"owns"}, Endpoints: []string{"bob"}}
+	inherited := *edge
+	inherited.EntityInheritThrough = []string{"contains"}
+	published := []entity.Face{"published"}
+	for name, rq := range map[string]ReadQueryResult{
+		"no query":       {},
+		"no constraint":  {Query: &store.GraphQuery{EntityType: "x"}},
+		"own properties": {Query: &store.GraphQuery{Props: []store.PropPredicate{{Property: "a"}}, HasInbound: edge}},
+		"edge beside branches": {Query: &store.GraphQuery{
+			HasOutbound: edge, Any: []store.GraphBranch{{HasInbound: edge}},
+		}},
+		"inheritance":              {Query: &store.GraphQuery{HasInbound: &inherited}},
+		"inheritance in a branch":  {Query: &store.GraphQuery{Any: []store.GraphBranch{{HasInbound: edge}, {HasInbound: &inherited}}}},
+		"faces outside the branch": {Faces: published, Query: &store.GraphQuery{Any: []store.GraphBranch{{HasInbound: edge}}}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			if m, err := foldHop(TraversalHop{EntityType: "x"}, rq); !errors.Is(err, ErrTraversalUnsupported) {
+				t.Fatalf("foldHop = %+v, %v; want ErrTraversalUnsupported", m, err)
+			}
+		})
+	}
+	if _, err := foldHop(TraversalHop{EntityType: "x"}, ReadQueryResult{AllowAll: true, Faces: []entity.Face{}}); !errors.Is(err, ErrTraversalDenied) {
+		t.Fatalf("a read of no face: %v; want ErrTraversalDenied", err)
 	}
 }
 

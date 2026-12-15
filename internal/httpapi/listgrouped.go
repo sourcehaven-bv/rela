@@ -241,7 +241,7 @@ func (p *listPipeline) listGroups(
 	if err != nil {
 		return groupedRows{}, err
 	}
-	ctx, n, err := p.narrowing(ctx, state, typeName, query)
+	ctx, n, err := p.narrowing(ctx, p.conditions(), state, typeName, query)
 	if err != nil {
 		return groupedRows{}, err
 	}

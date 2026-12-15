@@ -235,7 +235,7 @@ func copyProjectSchema(src, dst string) error {
 	}
 	for _, name := range []string{
 		"schema.yaml", "metamodel.yaml",
-		"data-entry.yaml", "acl.yaml", "schedules.yaml", "realtime.yaml",
+		"app.yaml", "acl.yaml", "schedules.yaml", "realtime.yaml",
 	} {
 		if err := copyIfExists(filepath.Join(src, name), filepath.Join(dst, name)); err != nil {
 			return err
@@ -340,7 +340,7 @@ func buildRoleAssignee(projectDir string) func(role string) principal.Principal 
 func pickDefaultUser(pol *acl.Policy, byRole map[string]string) string {
 	var best string
 	for _, name := range sortedRoleNames(pol.Roles) {
-		role := pol.Roles[name]
+		role := pol.Roles[name].Widest()
 		if len(role.Update) == 0 {
 			continue
 		}

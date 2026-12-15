@@ -329,7 +329,7 @@ func WithExternalRefWrites() Option {
 // documentMode is what the document options set on a [Runtime].
 type documentMode struct {
 	on    bool   // rela.document populated, rela.output becomes a warning
-	id    string // data-entry.yaml documents: key, exposed as rela.document.id
+	id    string // app.yaml documents: key, exposed as rela.document.id
 	entry string // ID of the entity being rendered, exposed as rela.document.entry_id
 }
 
@@ -338,7 +338,7 @@ type documentMode struct {
 // rela.mode = "document" so scripts can branch on context; also changes
 // rela.output behavior to emit a warning line (the captured stdout is the
 // rendered document, so JSON noise in-band is almost certainly a mistake).
-// documentID is the key under documents: in data-entry.yaml; entryID is
+// documentID is the key under documents: in app.yaml; entryID is
 // the ID of the entity being rendered.
 func WithDocumentMode(documentID, entryID string) Option {
 	return func(r *Runtime) {
@@ -349,7 +349,7 @@ func WithDocumentMode(documentID, entryID string) Option {
 }
 
 // WithStandaloneDocumentMode marks the runtime as rendering a STANDALONE
-// document — one declared without an `entity_type:` in data-entry.yaml, whose
+// document — one declared without an `entity_type:` in app.yaml, whose
 // content is company-wide rather than about a single entity (TKT-M1AX6P). It
 // sets document mode, so stdout capture and the rela.output warning behave
 // exactly as for an entity render.

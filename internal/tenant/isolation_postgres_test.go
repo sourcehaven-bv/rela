@@ -17,12 +17,10 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/audit/sqlaudit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -309,12 +307,12 @@ func TestTenantIsolation_OwnAuditAndScriptEngine(t *testing.T) {
 		schemaA: {leaseA.Value().Services, "TKT-A1"},
 		schemaB: {leaseB.Value().Services, "TKT-B1"},
 	} {
-		got := tenantAuditRecords(t, c.svc, 1)
+		got := tenantAuditRecords(t, c.svc)
 		if len(got) != 1 {
 			t.Fatalf("CROSS-TENANT AUDIT: %s holds %d records, want 1: %+v", name, len(got), got)
 		}
-		if s := got[0].Record.Subject; s == nil || s.ID != c.want {
-			t.Errorf("%s audit lacks its own record %s: %+v", name, c.want, got[0].Record)
+		if s := got[0].Subject; s == nil || s.ID != c.want {
+			t.Errorf("%s audit lacks its own record %s: %+v", name, c.want, got[0])
 		}
 	}
 }
@@ -444,30 +442,12 @@ func TestTenantIsolation_MissingSchemaRefused(t *testing.T) {
 	}
 }
 
-// tenantAuditRecords reads a tenant's database audit log. The writer is
-// asynchronous, so it waits until want records have landed, then reads once
-// more after a pause so a stray extra record would show.
-func tenantAuditRecords(t *testing.T, svc *appbuild.Services, want int) []sqlaudit.Entry {
+// tenantAuditRecords reads a tenant's database audit log.
+func tenantAuditRecords(t *testing.T, svc *appbuild.Services) []audit.Record {
 	t.Helper()
-	log := svc.AuditLog()
-	if log == nil {
+	recs, ok := backendtest.AuditRecords(t, svc)
+	if !ok {
 		t.Fatal("postgres services have no database audit log")
 	}
-	var got []sqlaudit.Entry
-	for range 50 {
-		var err error
-		if got, err = log.Records(t.Context(), 0, 100); err != nil {
-			t.Fatalf("Records: %v", err)
-		}
-		if len(got) >= want {
-			break
-		}
-		time.Sleep(100 * time.Millisecond)
-	}
-	time.Sleep(200 * time.Millisecond)
-	got, err := log.Records(t.Context(), 0, 100)
-	if err != nil {
-		t.Fatalf("Records: %v", err)
-	}
-	return got
+	return recs
 }

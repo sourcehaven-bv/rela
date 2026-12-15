@@ -111,7 +111,7 @@ Alternatives rejected:
   one face at the same time.
 
 **Files to modify:** `internal/audit`, `internal/store`,
-`internal/store/pgstore` (migration 0058), `internal/store/sqlitestore`,
+`internal/store/pgstore` (migration 0059), `internal/store/sqlitestore`,
 `internal/sqlitedb`, `internal/entitymanager` (`attribution.go`, the version
 hooks), `internal/appbuild` (`automationjobs.go`, the version recorders),
 `internal/httpapi` (history), `internal/cli` (history), `internal/lua` (history), `frontend`,
@@ -197,7 +197,7 @@ sets attribution.
 A rolling deploy on postgres: an older binary updates a row and keeps the old
 `proposal`, or captures a version without it. So the release that can accept
 changes must come after the release with this ticket (requirement on
-TKT-45J3MAF, which adds the first caller). Migration 0058 only adds nullable
+TKT-45J3MAF, which adds the first caller). Migration 0059 only adds nullable
 columns with `IF NOT EXISTS`: a short exclusive lock, which waits for running
 transactions, as with earlier migrations. Effort: m.
 

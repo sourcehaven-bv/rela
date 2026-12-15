@@ -14,7 +14,7 @@
 import * as fs from "fs";
 import * as path from "path";
 
-/** Principals the ACL assigns a role to. `RELA_DATAENTRY_USER` selects one. */
+/** Principals the ACL assigns a role to. `RELA_DEV_USER` selects one. */
 export const FLOW_USERS = {
   /** Holds `hr`: reads and updates persons and may start onboarding. */
   hr: "hr@example.com",
@@ -146,7 +146,7 @@ function personFile(id: string, name: string): string {
 /** Write the flows project into `dir`, which must exist and be empty. */
 export function writeFlowsProject(dir: string): void {
   fs.writeFileSync(path.join(dir, "schema.yaml"), FLOW_SCHEMA_YAML);
-  fs.writeFileSync(path.join(dir, "data-entry.yaml"), FLOW_DATA_ENTRY_YAML);
+  fs.writeFileSync(path.join(dir, "app.yaml"), FLOW_DATA_ENTRY_YAML);
   fs.writeFileSync(path.join(dir, "acl.yaml"), FLOW_ACL_YAML);
   fs.writeFileSync(path.join(dir, "flows.yaml"), FLOW_FLOWS_YAML);
   const file = path.join(dir, "entities", "persons", `${FLOW_SEED.person.id}.md`);

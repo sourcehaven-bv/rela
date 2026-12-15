@@ -20,7 +20,7 @@ relations that is one store query per row (RR-1XBLRL).
 
 ## Approach
 
-- **Store**: a `MatchingFacesByType` method that checks one gate query per type
+- **Store**: a `MatchingFacesBatch` method that checks one gate query per type
 against one id set in a single call. pgstore and sqlitestore answer it in one
 SQL statement; fsstore and memstore loop over the types.
 - **acl**: `Declarative.ReadableFacesByType(ctx, idsByType)` resolves the bound

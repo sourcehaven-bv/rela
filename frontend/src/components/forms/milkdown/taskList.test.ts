@@ -18,7 +18,11 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { mount, flushPromises } from '@vue/test-utils'
 import { TextSelection } from '@milkdown/kit/prose/state'
 import type { EditorState } from '@milkdown/kit/prose/state'
+import { commonmark } from '@milkdown/kit/preset/commonmark'
+import { gfm } from '@milkdown/kit/preset/gfm'
 import MilkdownEditor from './MilkdownEditor.vue'
+import { TOGGLE_TASK_LIST_COMMAND } from './taskListItem'
+import { TOGGLE_TASK_LIST_COMMAND as LIBRARY_TOGGLE_TASK_LIST_COMMAND } from 'rela-components/components/editor/taskListItem'
 
 const searchEntities = vi.fn()
 vi.mock('@/api', () => ({
@@ -135,22 +139,20 @@ describe('task list rendering', () => {
     w.unmount()
   })
 
-  // Spellings the serializer normalizes: `*` becomes `-`, and `[X]` becomes
-  // `[x]`. The write-back guard must classify that as churn and hand back the
-  // ORIGINAL bytes, or opening one of these entities and saving it would
-  // rewrite markers the author chose. This is the guard's job rather than the
-  // node view's, but a task list is a case it has to cover.
+  // Opening and saving one of these must hand back the ORIGINAL bytes. A list
+  // keeps its own bullet through the round trip. `[X]` is rewritten to `[x]`, so
+  // there the write-back guard has to classify the change as churn.
   it.each([
-    ['a star bullet', '* [ ] star\n'],
-    ['an uppercase marker', '- [X] upper\n'],
-  ])('suppresses churn from %s', async (_label, src) => {
+    ['a star bullet', '* [ ] star\n', 'unchanged'],
+    ['an uppercase marker', '- [X] upper\n', 'churn-suppressed'],
+  ])('keeps the original bytes for %s', async (_label, src, verdict) => {
     const w = await mountEditor({ modelValue: src })
     expect(checkboxes(w).length).toBe(1)
     expect(w.emitted('update:modelValue')).toBeUndefined()
     const guarded = (
       w.vm as unknown as { guardedValue: () => { value: string; verdict: string } }
     ).guardedValue()
-    expect(guarded.verdict).toBe('churn-suppressed')
+    expect(guarded.verdict).toBe(verdict)
     expect(guarded.value).toBe(src)
     w.unmount()
   })
@@ -280,6 +282,18 @@ describe('task list command', () => {
     expect(emitted(w)).toBe('- todo')
     expect(checkboxes(w).length).toBe(0)
     w.unmount()
+  })
+
+  // Commands are looked up by name and the first registration wins, so a preset
+  // that starts shipping the same name silently replaces ours (BUG-ABX41W2).
+  it.each([
+    ['this editor', TOGGLE_TASK_LIST_COMMAND],
+    ['the component library', LIBRARY_TOGGLE_TASK_LIST_COMMAND],
+  ])('uses a command name in %s that no Milkdown preset registers', (_label, command) => {
+    const presetNames = (plugins: readonly unknown[]) =>
+      plugins.map((p) => (p as { key?: { name?: string } }).key?.name)
+    expect(presetNames(gfm)).toContain('ToggleTaskList')
+    expect(presetNames([...commonmark, ...gfm])).not.toContain(command)
   })
 
   it('keeps a checked item pressed, and reverting it drops the checkbox', async () => {

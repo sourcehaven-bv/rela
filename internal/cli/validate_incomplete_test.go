@@ -72,7 +72,9 @@ func validateFixtureMeta(t *testing.T) *metamodel.Metamodel {
 	t.Helper()
 	meta := &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{
-			"bug": {Label: "Bug", IDPrefix: "BUG-"},
+			"bug": {Label: "Bug", IDPrefix: "BUG-", Properties: map[string]metamodel.PropertyDef{
+				"status": {Type: metamodel.PropertyTypeString},
+			}},
 		},
 		Validations: []metamodel.ValidationRule{{
 			Name:        "bug-not-bad",

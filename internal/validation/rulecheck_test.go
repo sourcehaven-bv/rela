@@ -217,3 +217,31 @@ func TestResultErrors_ScriptErrorsOfTwoRules(t *testing.T) {
 		t.Fatalf("want each script error under its own rule, got %+v", got)
 	}
 }
+
+// TestCheckRules_RelationWhere pins that a `where:` clause that can never be
+// judged is refused when the schema loads.
+func TestCheckRules_RelationWhere(t *testing.T) {
+	for where, want := range map[string]string{
+		"status=done":   "",
+		"count>5":       "",
+		"count>":        "invalid integer",
+		"count=abc":     "invalid integer",
+		"total>5":       "roll-up",
+		"due<$today":    "",
+		"due<soon":      "invalid date",
+		"undeclared=1":  "",
+		"status=~^done": "",
+	} {
+		t.Run(where, func(t *testing.T) {
+			meta := ruleCheckMeta(metamodel.ValidationRule{Name: "r", EntityType: "note",
+				Relations: map[string]metamodel.RelationConstraint{"about": {Where: []string{where}, Max: new(0)}}})
+			meta.Relations = map[string]metamodel.RelationDef{"about": {From: []string{"note"}, To: []string{"ticket"}}}
+			meta.Entities["ticket"].Properties["total"] = metamodel.PropertyDef{
+				Type: metamodel.PropertyTypeInteger, Rollup: &metamodel.RollupDef{}}
+			got := strings.Join(CheckRules(meta), "\n")
+			if (got == "") != (want == "") || !strings.Contains(got, want) {
+				t.Fatalf("problems = %q, want %q", got, want)
+			}
+		})
+	}
+}

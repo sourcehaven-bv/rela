@@ -27,9 +27,9 @@ const sseConfigChanged = "config-changed"
 // (plimsoll), and this is one-shot wiring.
 func SetConfigure(a *App, h http.Handler) { a.configure = h }
 
-// PauseConfigReload makes the app ignore changes to data-entry.yaml until
+// PauseConfigReload makes the app ignore changes to app.yaml until
 // resume is called. The Configure save writes schema.yaml and
-// data-entry.yaml one after the other, and must not have the running app
+// app.yaml one after the other, and must not have the running app
 // reload a half-written pair.
 func PauseConfigReload(a *App) (resume func()) {
 	a.reloadPaused.Add(1)

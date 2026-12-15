@@ -135,6 +135,13 @@ func NewDeclarative(p *Policy, g Graph, fm FaceMatcher, opts ...DeclarativeOptio
 	if err := checkGrantConditions(p); err != nil {
 		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
 	}
+	normalizeRowGrants(p)
+	if err := validateRowGrants(p); err != nil {
+		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
+	}
+	if err := checkRowConditions(p); err != nil {
+		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
+	}
 	d := &Declarative{policy: p, graph: g, faceMatcher: fm}
 	for _, opt := range opts {
 		opt(d)
