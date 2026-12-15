@@ -150,6 +150,12 @@ func TestAuthorizeProposal_UnmatchedPrincipal(t *testing.T) {
 	denied := acl.AuthorizeProposal(ctx, unmatched, create)
 	assert.False(t, denied.Allow)
 	assert.Equal(t, "unmatched-principal", denied.RuleKind)
+
+	edge := acl.RelationSubject{Type: "blocks", FromType: "ticket"}
+	every, _ := acl.RelationWriteReach(matched, acl.OpCreate, edge)
+	assert.True(t, every)
+	_, some := acl.RelationWriteReach(unmatched, acl.OpCreate, edge)
+	assert.False(t, some)
 }
 
 // TestRestrictionKeys_MatchTheStruct fails when an axis is added to

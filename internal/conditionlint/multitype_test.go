@@ -56,3 +56,35 @@ func TestViewConditionMatchers_MultiTypeListBindsItsType(t *testing.T) {
 	require.True(t, ok)
 	require.Equal(t, "bug", m.EntityType())
 }
+
+// TestCompileViewConditions_MultiTypeQueryPerType pins that the `where:` and
+// each mark of a query compile for each of its types, under an id per type, and
+// that a problem on one type names it.
+func TestCompileViewConditions_MultiTypeQueryPerType(t *testing.T) {
+	types := []string{"ticket", "bug"}
+	q := dataentryconfig.Query{
+		EntityTypes: types, Where: "entity.status ~= 'done'", Marks: map[string]string{"late": "entity.status == 'late'"},
+	}
+	cfg := &dataentryconfig.Config{Queries: map[string]dataentryconfig.Query{"mine": q}}
+	lookup, problems := ViewConditionMatchers(cfg, multiTypeMeta())
+	require.Empty(t, problems)
+	for _, typ := range types {
+		for kind, id := range map[ViewConditionKind]string{
+			ViewConditionQuery: "mine", ViewConditionQueryMark: dataentryconfig.QueryMarkConditionID("mine", "late"),
+		} {
+			m, ok := lookup(string(kind), q.ConditionID(id, typ))
+			require.True(t, ok, "%s for %s", id, typ)
+			require.Equal(t, typ, m.EntityType())
+			_, ok = lookup(string(kind), id)
+			require.False(t, ok, "%s without a type", id)
+		}
+	}
+
+	q.Where, q.Marks = "entity.due ~= nil", map[string]string{"late": "entity.due ~= nil"}
+	cfg.Queries["mine"] = q
+	_, problems = CompileViewConditions(cfg, multiTypeMeta())
+	require.Len(t, problems, 2)
+	for _, p := range problems {
+		require.Contains(t, p, `entity type "bug"`)
+	}
+}

@@ -1,6 +1,6 @@
 // Package pgproposals is the PostgreSQL-backed [proposals.Store].
 //
-// A changeset is one row (migrations 0056 and 0059) holding the whole changeset as
+// A changeset is one row (migrations 0056 and 0060) holding the whole changeset as
 // JSONB, with the columns its queries filter on beside it, and one
 // changeset_refs row per entity id its ops reference. Every write loads the
 // row FOR UPDATE, applies one of the proposals.Apply functions and writes the

@@ -101,7 +101,7 @@ const triggerACLFlows = `triggers:
 `
 
 // triggerACLStepFlow is a flow over task whose open state waits for an
-// editor's step through the task_check form of data-entry.yaml.
+// editor's step through the task_check form of app.yaml.
 const triggerACLStepFlow = `flows:
   check:
     label: Check
@@ -117,7 +117,7 @@ const triggerACLStepFlow = `flows:
         final: true
 `
 
-// stepForm returns data-entry.yaml with the task_check form editing fields.
+// stepForm returns app.yaml with the task_check form editing fields.
 func stepForm(fields ...string) string {
 	if len(fields) == 0 {
 		return "forms:\n  task_check:\n    entity_type: task\n    fields: []\n"
@@ -152,7 +152,7 @@ func TestCheckTriggerACL(t *testing.T) {
 		acl           string // appended to triggerACLBase
 		schemaAfter   string // replaces the schema after the edit when set
 		before, after string
-		// dataEntryBefore and dataEntry are data-entry.yaml before and after;
+		// dataEntryBefore and dataEntry are app.yaml before and after;
 		// dataEntryBefore defaults to dataEntry.
 		dataEntryBefore, dataEntry string
 		editor                     fakeEditor
@@ -252,6 +252,20 @@ func TestCheckTriggerACL(t *testing.T) {
 			after: trigger("    on: {entity: task, created: true}\n" +
 				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
 			want: []string{"some readers of note may not read task"}},
+		{name: "a created record some readers read under a condition",
+			acl: "  noter:\n    read: [{type: note, when: \"entity.body == 'x'\"}]\n",
+			after: trigger("    on: {entity: task, created: true}\n" +
+				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
+			want: []string{"some readers of note may not read task"}},
+		{name: "a source that some readers read only under a condition",
+			acl: "  noter:\n    read: [note, {type: task, when: \"entity.owner == 'x'\"}]\n",
+			after: trigger("    on: {entity: task, created: true}\n" +
+				"    outputs:\n      - create: {type: note, relate: {type: about, from: subject}}\n"),
+			want: []string{"some readers of note may not read task"}},
+		{name: "a property a conditional grant compares",
+			acl:   "  noter:\n    read: [{type: task, when: \"entity.state == 'open'\"}]\n",
+			after: strings.Replace(triggerACLFlows, "state: open", "state: done", 1),
+			want:  []string{"sets task.state, which acl.yaml decides access by"}},
 		{name: "a client ceiling that lets through the created record only",
 			acl: "client_baselines:\n  apps:\n    applies_to: [app]\n    read: [note]\n",
 			after: trigger("    on: {entity: task, created: true}\n" +
@@ -417,7 +431,7 @@ func TestRequestEditor_RejectsNil(t *testing.T) {
 	}
 }
 
-// TestCheckTriggerACL_StepFormEdits pins how an edit of data-entry.yaml
+// TestCheckTriggerACL_StepFormEdits pins how an edit of app.yaml
 // alone is judged: only a change to what a step may send is judged, and a
 // form may not add a property the flow locks in the step's state
 // (RR-3IMPOH2, RR-BZASHNZ).

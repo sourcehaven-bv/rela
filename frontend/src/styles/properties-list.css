@@ -17,7 +17,7 @@
  * THE LAYOUT MODEL (TKT-5V8704)
  * A 12-column grid. Every item spans all 12 by default — one field per row,
  * a single column to scan down. An author opts fields onto a shared row by
- * declaring `span:` in data-entry.yaml, which arrives as a `--field-span`
+ * declaring `span:` in app.yaml, which arrives as a `--field-span`
  * custom property (see FieldGrid's span helper).
  *
  * The old layout was `flex-wrap` with a min-width, which meant ADJACENCY WAS

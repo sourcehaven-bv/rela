@@ -1,7 +1,7 @@
 package httpapi
 
 import (
-	"bufio"
+	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -767,7 +767,7 @@ func (h *commandHandler) runCommand(ctx context.Context, run commandRun, emit fu
 		return false
 	}
 	// #nosec G702 -- cmd.Script is operator-authored: it comes from the
-	// `commands:` map in the project's data-entry.yaml (dataentryconfig),
+	// `commands:` map in the project's app.yaml (dataentryconfig),
 	// selected by name via commandID. The request may only choose a
 	// registered command key; it never supplies a command, flag, or path.
 	// Request-derived values reach the script only as stdin JSON and
@@ -800,33 +800,24 @@ func (h *commandHandler) runCommand(ctx context.Context, run commandRun, emit fu
 	defer runningCommands.Delete(run.execID)
 	defer h.files.release(run.runKey)
 
-	var stderrBuf strings.Builder
+	var stderrTail tailBuffer
 	stderrDone := make(chan struct{})
 	go func() {
 		defer close(stderrDone)
-		scanner := bufio.NewScanner(stderr)
-		for scanner.Scan() {
-			stderrBuf.WriteString(scanner.Text())
-			stderrBuf.WriteString("\n")
-		}
+		_, _ = io.Copy(&stderrTail, stderr)
 	}()
 
-	scanner := bufio.NewScanner(stdout)
-	for scanner.Scan() {
-		msg := parseCommandOutput(scanner.Text())
+	readLines(stdout, func(line string) {
+		msg := parseCommandOutput(line)
 		if msg.Type == "file" {
 			msg = h.mintFileToken(run.runKey, run.commandID, run.cmd, msg)
 		}
 		emit(msg)
-	}
+	})
 
 	<-stderrDone
 	if waitErr := proc.Wait(); waitErr != nil {
-		errText := "Command failed"
-		if stderrBuf.Len() > 0 {
-			errText = strings.TrimSpace(stderrBuf.String())
-		}
-		return fail(errText)
+		return fail(cmp.Or(stderrTail.String(), "Command failed"))
 	}
 	return true
 }
@@ -883,6 +874,7 @@ func (h *commandHandler) mintFileToken(
 	if label == "" {
 		label = filepath.Base(msg.Path)
 	}
+	label = strings.Clone(keepStart(label, commandLabelMaxBytes))
 
 	resolved, err := containProjectPath(h.projectRoot(), msg.Path)
 	if err != nil {
@@ -899,6 +891,9 @@ func (h *commandHandler) mintFileToken(
 	}
 
 	token, err := h.files.mint(runKey, resolved, label, cmd)
+	if errors.Is(err, errTooManyCommandFiles) {
+		return CommandMessage{Type: msg.Type, Label: label}
+	}
 	if err != nil {
 		slog.Error("dataentry: minting command file token failed",
 			"err", err, "command", commandID, "run", runKey)

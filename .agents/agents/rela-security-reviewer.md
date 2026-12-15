@@ -190,7 +190,7 @@ actual files — these are a map, not a substitute for reading the code.
 ### Config vs. secrets (avoid false positives here)
 
 - **The configuration is not a secret; the data is.** `schema.yaml`,
-  `data-entry.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
+  `app.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
   `templates/` are operator-authored and routinely public. List names, view
   names, entity/property names, `permission:` values, `script:` paths and
   `command:` strings are **not** confidential. Do **not** raise findings about

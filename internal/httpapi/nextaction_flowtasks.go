@@ -83,7 +83,7 @@ func (f flowTaskSource) candidates(
 // flow when names is empty, oldest first. One call per flow, because the
 // task call reads a bounded number of candidates and a flow filter narrows
 // them. A name flows.yaml does not declare is logged and skipped: flows.yaml
-// and data-entry.yaml reload separately, so load time cannot check it.
+// and app.yaml reload separately, so load time cannot check it.
 func flowTasksFor(
 	ctx context.Context, svc FlowService, names []string, subjectType map[string]string,
 ) ([]flowview.Task, error) {

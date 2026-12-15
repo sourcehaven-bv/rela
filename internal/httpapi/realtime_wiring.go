@@ -25,10 +25,10 @@ type realtimeReloader interface {
 }
 
 // SetRealtime gives the app the realtime configuration holder whose file
-// it watches, and checks data-entry.yaml's `channels:` section, kanban
+// it watches, and checks app.yaml's `channels:` section, kanban
 // `busy:` card fields and list `busy:` columns against it: an entry that
 // names what realtime.yaml does not declare fails the boot, as any other
-// invalid data-entry.yaml does. Call it before StartWatching.
+// invalid app.yaml does. Call it before StartWatching.
 // A free function because App's method count is pinned (plimsoll).
 //
 // Nil: r is rejected — an app without realtime simply does not call this.
@@ -48,14 +48,14 @@ func SetRealtime(a *App, r realtimeReloader) error {
 // checkChannelsPresentation checks cfg's `channels:` section, kanban busy
 // fields and list busy columns against the realtime config r holds now.
 // It logs the warnings and returns the errors as one error naming
-// data-entry.yaml. With r nil there is nothing to check against.
+// app.yaml. With r nil there is nothing to check against.
 func checkChannelsPresentation(cfg *Config, r realtimeReloader) error {
 	if r == nil {
 		return nil
 	}
 	errs, warnings := dataentryconfig.ValidateChannels(cfg, r.ChannelSchema())
 	for _, w := range warnings {
-		slog.Warn("data-entry.yaml realtime presentation", "warning", w)
+		slog.Warn("app.yaml realtime presentation", "warning", w)
 	}
 	if len(errs) == 0 {
 		return nil
@@ -65,7 +65,7 @@ func checkChannelsPresentation(cfg *Config, r realtimeReloader) error {
 
 // watchRealtime subscribes to realtime.yaml when a holder is set. A change
 // event while a Configure save is in progress is ignored, as for
-// data-entry.yaml.
+// app.yaml.
 //
 // coverage-ignore-func: requires real filesystem events via the file watcher
 func watchRealtime(a *App, sub config.Subscriber) error {
@@ -86,7 +86,7 @@ func watchRealtime(a *App, sub config.Subscriber) error {
 }
 
 // reloadRealtime re-reads realtime.yaml. An accepted file runs a full live
-// round and sends browsers a refresh frame; it also re-checks data-entry.yaml
+// round and sends browsers a refresh frame; it also re-checks app.yaml
 // so save order does not matter, and a failure there keeps realtime.yaml in
 // force with a config-error frame. A rejected file keeps the old config and
 // returns a *configError, with a config-error frame stripped of the host
@@ -109,7 +109,7 @@ func reloadRealtime(a *App) error {
 	if a.State() != nil {
 		cfg, ce := readConfig(a)
 		if ce != nil {
-			slog.Warn("realtime.yaml applied; data-entry.yaml does not load against it", "error", ce.err)
+			slog.Warn("realtime.yaml applied; app.yaml does not load against it", "error", ce.err)
 			a.broker.broadcastConfigError(ConfigFile, ce, realtimeFile)
 		} else {
 			publishConfig(a, cfg)

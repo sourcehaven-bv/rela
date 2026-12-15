@@ -69,6 +69,9 @@ func conflictTestSchema(tb testing.TB) (pool *pgxpool.Pool, dsn string) {
 	tb.Helper()
 	base := os.Getenv("RELA_TEST_DATABASE_URL")
 	if base == "" {
+		if os.Getenv("RELA_TEST_DATABASE_REQUIRED") != "" {
+			tb.Fatal("RELA_TEST_DATABASE_URL not set but RELA_TEST_DATABASE_REQUIRED is")
+		}
 		tb.Skip("RELA_TEST_DATABASE_URL not set; skipping webhook conflict tests")
 	}
 

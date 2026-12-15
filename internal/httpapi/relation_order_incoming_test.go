@@ -107,6 +107,42 @@ func TestRelationOrder_IncomingTab(t *testing.T) {
 	}
 }
 
+// A query read narrowed by an anchor keeps the relation's order, as the page
+// tab over the same relation does. The query's own sort wins over it.
+func TestRelationOrder_QueryAnchor(t *testing.T) {
+	for name, tt := range map[string]struct {
+		mode      metamodel.OrderableMode
+		querySort []dataentryconfig.SortSpec
+		query     string
+		want      []string
+		ordered   bool
+	}{
+		"relation order":     {metamodel.OrderableIncoming, nil, "", []string{"REC-Z", "REC-X", "REC-M", "REC-Y"}, true},
+		"second page":        {metamodel.OrderableIncoming, nil, "&per_page=2&page=2", []string{"REC-M", "REC-Y"}, true},
+		"requested sort":     {metamodel.OrderableIncoming, nil, "&sort=title", []string{"REC-M", "REC-X", "REC-Y", "REC-Z"}, false},
+		"sort of the query":  {metamodel.OrderableIncoming, []dataentryconfig.SortSpec{{Property: "title"}}, "", []string{"REC-M", "REC-X", "REC-Y", "REC-Z"}, false},
+		"other side ordered": {metamodel.OrderableOutgoing, nil, "&sort=title", []string{"REC-M", "REC-X", "REC-Y", "REC-Z"}, false},
+	} {
+		t.Run(name, func(t *testing.T) {
+			app := newIncomingTabApp(t, tt.mode)
+			next := *app.State()
+			cfg := *next.Cfg
+			cfg.Queries = map[string]dataentryconfig.Query{"recipes": {
+				EntityType: "recipe", Sort: tt.querySort,
+				Anchors: []dataentryconfig.QueryAnchor{
+					{Relation: "has-step", Direction: dataentryconfig.DirectionOutgoing},
+				},
+			}}
+			next.Cfg = &cfg
+			app.schema.Publish(&next)
+			resp, rec := listUngated(t, app, "recipes", "recipe", "query_id=recipes&via=0&context=STP-001"+tt.query)
+			require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+			require.Equal(t, tt.want, listedIDs(resp))
+			require.Equal(t, tt.ordered, resp.Meta.RelationOrder != nil)
+		})
+	}
+}
+
 // denyUpdateFrom refuses an update of a relation from one source and allows
 // everything else.
 type denyUpdateFrom struct {

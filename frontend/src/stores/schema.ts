@@ -71,7 +71,7 @@ export const useSchemaStore = defineStore('schema', () => {
   // The relay process the page was served by (AppConfig.collab_epoch).
   const collabEpoch = ref<string>('')
   const forms = ref<Map<string, FormConfig>>(new Map())
-  /** data-entry.yaml `channels:`, keyed by channel type (TKT-91BK6F). */
+  /** app.yaml `channels:`, keyed by channel type (TKT-91BK6F). */
   const channelPresentations = ref<Map<string, ChannelPresentation>>(new Map())
   const lists = ref<Map<string, ListConfig>>(new Map())
   /** `pages:` from `/_config`, for what a drop on a page's entry assigns. */
@@ -100,7 +100,7 @@ export const useSchemaStore = defineStore('schema', () => {
   const navigation = ref<NavigationEntry[]>([])
   const app = ref<AppConfig>({ name: 'rela' })
   // The deployment description for the global "About" help (TKT-DUQBD0): the
-  // data-entry.yaml app.description, falling back to the metamodel description.
+  // app.yaml app.description, falling back to the metamodel description.
   // Distinct from app.description so SettingsView's one-liner is unaffected.
   const aboutDescription = ref('')
   const styles = ref<Record<string, Record<string, string>>>({})
@@ -589,7 +589,7 @@ export const useSchemaStore = defineStore('schema', () => {
 
   /**
    * Re-reads the `channels:` presentation from `/_config` on its own, for
-   * a page that shows channels: a `refresh` (data-entry.yaml or
+   * a page that shows channels: a `refresh` (app.yaml or
    * realtime.yaml changed) reaches the channel descriptor, and this keeps
    * the presentation in step with it. A failed read keeps what is held.
    */

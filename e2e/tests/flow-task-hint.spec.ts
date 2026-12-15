@@ -45,7 +45,7 @@ const test = base.extend({
           "    id_type: sequential\n    display_property: name\n",
         ),
       );
-      const file = path.join(dir, "data-entry.yaml");
+      const file = path.join(dir, "app.yaml");
       const yaml = fs.readFileSync(file, "utf8");
       if (!yaml.includes("\nnavigation:\n"))
         throw new Error("fixture YAML has no navigation:");
@@ -63,7 +63,7 @@ const test = base.extend({
   },
 });
 
-test.use({ serverEnv: { RELA_DATAENTRY_USER: FLOW_USERS.hr } });
+test.use({ serverEnv: { RELA_DEV_USER: FLOW_USERS.hr } });
 
 const MESSAGE = `Complete ${FLOW_SEED.states.collect} for ${FLOW_SEED.person.name}`;
 

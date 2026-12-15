@@ -7,7 +7,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
-// AboutConfig is `ui.deck.about:` in data-entry.yaml: what the About dialog in
+// AboutConfig is `ui.deck.about:` in app.yaml: what the About dialog in
 // the sidebar footer shows besides the app name and description. Both keys
 // are optional. The About button shows when the description, the version or
 // a link is set, so a deployment with none of them has no empty dialog.

@@ -168,7 +168,7 @@ func (l *versionLog) started() {
 	}
 }
 
-func (l *versionLog) RecordVersion(ctx context.Context, v entitymanager.VersionRecord) error {
+func (l *versionLog) RecordVersion(ctx context.Context, v store.VersionInput) error {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	l.started()

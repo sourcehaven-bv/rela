@@ -57,7 +57,7 @@ type Host struct {
 	// Files reads the operator's custom/ directory. Names are relative to it.
 	Files ProjectFiles
 	// State returns the current configuration. Call it per request, because
-	// data-entry.yaml is reloadable.
+	// app.yaml is reloadable.
 	State func() Snapshot
 	// Look and Edit read and save the shared look of the UI.
 	Look AppearanceReads

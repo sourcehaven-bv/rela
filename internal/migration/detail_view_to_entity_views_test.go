@@ -302,8 +302,8 @@ func TestDetailViewToEntityViewsMigration_Idempotent(t *testing.T) {
 
 // TestDetailViewToEntityViews_InTreeConfigs_AlreadyMigrated guards against
 // regressions where a contributor adds a new lists.<id>.detail_view to an
-// in-tree data-entry.yaml without re-running the migration. The CI test
-// walks the repo for data-entry.yaml files and asserts Detect()=false on
+// in-tree app.yaml without re-running the migration. The CI test
+// walks the repo for app.yaml files and asserts Detect()=false on
 // each. Excludes prototypes/data-entry/catalog/ which has unrelated
 // pre-existing pending migrations (no detail_view in that file).
 func TestDetailViewToEntityViews_InTreeConfigs_AlreadyMigrated(t *testing.T) {
@@ -324,7 +324,7 @@ func TestDetailViewToEntityViews_InTreeConfigs_AlreadyMigrated(t *testing.T) {
 		if info.IsDir() && skipDirs[info.Name()] {
 			return filepath.SkipDir
 		}
-		if info.IsDir() || info.Name() != "data-entry.yaml" {
+		if info.IsDir() || info.Name() != "app.yaml" {
 			return nil
 		}
 		data, readErr := os.ReadFile(path)

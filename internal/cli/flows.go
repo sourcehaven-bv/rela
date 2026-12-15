@@ -133,7 +133,7 @@ func (c *FlowValidateCmd) validateFile(ctx context.Context, svc *readServices) e
 		out.WriteWarning("%s", w)
 	}
 	// The server refuses to build the flow engine when a step names an
-	// action or form data-entry.yaml cannot supply, so this checks it too.
+	// action or form app.yaml cannot supply, so this checks it too.
 	if refErr := appbuild.CheckFlowDataEntry(ctx, flows, svc.Config, svc.Meta); refErr != nil {
 		out.WriteError("%s", refErr)
 		return fmt.Errorf("%s: %w", flowcfg.FileName, refErr)

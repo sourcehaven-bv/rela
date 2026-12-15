@@ -139,6 +139,8 @@ func RunGraphQueryTests(t *testing.T, f Factory) {
 		require.Equal(t, []string{"RUN-3"}, got)
 	})
 
+	t.Run("Any_Props_branches", func(t *testing.T) { testBranchProps(t, f) })
+
 	// The shape a role relation produces: the subject's row gate is an
 	// inbound edge from the reader, nested in the `_carries` endpoint
 	// (alice reads TKT-1 because she owns it, so she reads RUN-1).
@@ -1169,4 +1171,52 @@ func runGraphQuery(t *testing.T, s store.Store, q store.GraphQuery) []string {
 	}
 	slices.Sort(ids)
 	return ids
+}
+
+// testBranchProps pins GraphBranch.Props, the shape of a role that reads only
+// the rows with a property value (TKT-FUW942A). An absent, null, empty or
+// list value never equals a Scalar literal.
+func testBranchProps(t *testing.T, f Factory) {
+	t.Helper()
+	s := f(t)
+	for id, props := range map[string]map[string]any{
+		"TKT-1": {"privacy": "everyone"},
+		"TKT-2": {"privacy": "team"},
+		"TKT-3": {"privacy": "team"},
+		"TKT-4": {"privacy": "private"},
+		"TKT-5": {},
+		"TKT-6": {"privacy": ""},
+		"TKT-7": {"privacy": nil},
+		"TKT-8": {"privacy": []any{"everyone", "private"}},
+	} {
+		seedEntityWithProps(t, s, "ticket", id, props)
+	}
+	seedGraphQueryEntities(t, s, "person", "alice")
+	for _, id := range []string{"TKT-2", "TKT-4"} {
+		mustRel(t, s, "alice", "covers", id)
+	}
+	is := func(v string) []store.PropPredicate {
+		return []store.PropPredicate{{Property: "privacy", Op: store.PropEqual, Value: v, Scalar: true}}
+	}
+	covers := &store.RelationPredicate{Endpoints: []string{"alice"}, OfTypes: []string{"covers"}}
+	q := store.GraphQuery{
+		EntityType: "ticket",
+		Faces:      store.InWorld(store.TrivialScope()),
+		Any: []store.GraphBranch{
+			{Props: is("everyone")},
+			{HasInbound: covers, Props: is("team")},
+		},
+	}
+	require.Equal(t, []string{"TKT-1", "TKT-2"}, runGraphQuery(t, s, q))
+	matched, _, err := s.GraphCount(context.Background(), q)
+	require.NoError(t, err)
+	require.Equal(t, 2, matched)
+
+	q.Any = []store.GraphBranch{{Props: append(is("team"),
+		store.PropPredicate{Property: "privacy", Op: store.PropEqual, Value: "everyone", Scalar: true})}}
+	require.Empty(t, runGraphQuery(t, s, q), "the Props of one branch are ANDed")
+
+	q.Any = []store.GraphBranch{{Props: []store.PropPredicate{{Property: "privacy", Op: store.PropOp(9999), Value: "x"}}}}
+	_, _, err = s.GraphCount(context.Background(), q)
+	require.ErrorIs(t, err, store.ErrInvalidQuery)
 }

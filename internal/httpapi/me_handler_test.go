@@ -108,7 +108,7 @@ func TestMe_SubjectOnly(t *testing.T) {
 	assert.JSONEq(t, `{"user": "usr_1", "can_edit_settings": true}`, body)
 }
 
-// RELA_DATAENTRY_USER stamps a plain principal naming an entity id. It
+// RELA_DEV_USER stamps a plain principal naming an entity id. It
 // carries no claims, but the person entity still resolves.
 func TestMe_EnvUserNamingAnEntity(t *testing.T) {
 	app := newTestAppV1(t)

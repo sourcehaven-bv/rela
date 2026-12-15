@@ -6,7 +6,7 @@ import { join } from 'node:path';
 /**
  * Query-driven entity lists in the sidebar (TKT-PEKL8L).
  *
- * The group is added by rewriting data-entry.yaml while the page is open, so
+ * The group is added by rewriting app.yaml while the page is open, so
  * the config reload's `refresh` event is what makes it appear. That is the
  * path an operator takes, and it pins that the sidebar refetches its
  * definition without a page reload.
@@ -16,7 +16,7 @@ test.describe('Sidebar entities entries', () => {
 
   /** Prepend an `entities:` group to the fixture's navigation. */
   const addEntitiesGroup = (projectDir: string) => {
-    const file = join(projectDir, 'data-entry.yaml');
+    const file = join(projectDir, 'app.yaml');
     const yaml = readFileSync(file, 'utf8');
     expect(yaml).toContain('\nnavigation:\n');
     writeFileSync(

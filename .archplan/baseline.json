@@ -154,7 +154,7 @@
     },
     "concepts.data_clump-60786dfe159e": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields property, relation, render, span, style_from and widget appear together in 4 types across 4 components."
     },
@@ -226,37 +226,37 @@
     },
     "concepts.data_clump-7379882ea04c": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields anchor, q, query_scope, scope_page, scope_tab and sort appear together in 3 types across 3 components."
     },
     "concepts.data_clump-2b71c66b3459": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields columns, create_form, description, edit_form, filter_controls, … and query_scope appear together in 3 types across 3 components."
     },
     "concepts.data_clump-ed4e902984e3": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields property, relation, span and widget appear together in 5 types across 5 components."
     },
     "concepts.data_clump-d40f97d9fc8e": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields description, id_prefix, id_type, plural and properties appear together in 4 types across 4 components."
     },
     "concepts.data_clump-10917886808f": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields entity_id, entity_type and face appear together in 8 types across 7 components."
     },
     "concepts.data_clump-aa093680751f": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields property, span and widget appear together in 8 types across 6 components."
     },
@@ -286,13 +286,13 @@
     },
     "concepts.data_clump-6988d6ffeeef": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields border_color, color, description, id_prefix, id_type, … and properties appear together in 3 types across 3 components."
     },
     "concepts.data_clump-5724091f80fc": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields help, hidden, placeholder, property, span, … and widget appear together in 3 types across 3 components."
     },
@@ -328,7 +328,7 @@
     },
     "concepts.data_clump-b87dc3e520e1": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields from, op, prev_from, prev_to, to and triggered_by appear together in 3 types across 3 components."
     },
@@ -394,7 +394,7 @@
     },
     "concepts.data_clump-9cd53c3146fa": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields content, op, principal_tool, principal_user, projection, … and triggered_by appear together in 4 types across 2 components."
     },
@@ -436,25 +436,25 @@
     },
     "concepts.data_clump-7bd1238eb34e": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-11-07T22:30:00Z",
       "title": "The fields clear_when_hidden, default, help, hidden, hint, … and widget appear together in 3 types across 2 components."
     },
     "concepts.data_clump-20c13558b80a": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-11-07T22:30:00Z",
       "title": "The fields direction, help, hint, keep_on_add_another, properties, … and widget appear together in 2 types across 2 components."
     },
     "concepts.data_clump-6312e7d9a91e": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields columns, create_form, edit_form, filter_controls, filters, … and query_scope appear together in 3 types across 2 components."
     },
     "concepts.data_clump-6e1c6d70ec0f": {
       "state": "accepted",
-      "reason": "Design: entitymanager declares the version record it needs and appbuild maps it to the store's input, so the two mirror each other (consumer-side interfaces). TKT-OS513VI's proposal field brought the shared set to ten.",
+      "reason": "Design: the version input and the rows of each backend carry the same fields; TKT-OS513VI adds proposal to them.",
       "at": "2026-12-13T19:50:00Z",
       "title": "The fields face, has_prev_face, op, prev_face, prev_id, … and triggered_by appear together in 3 types across 2 components."
     },
@@ -514,19 +514,19 @@
     },
     "concepts.data_clump-2c68bc5c3acd": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields border_color, color, default_sort, description, faces, … and properties appear together in 2 types across 2 components."
     },
     "concepts.data_clump-a1a92900b3e6": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields border_color, color, description, display_property, id_prefix, … and properties appear together in 2 types across 2 components."
     },
     "concepts.data_clump-8087f61a3e64": {
       "state": "accepted",
-      "reason": "Design: entitymanager declares the version record it needs and appbuild maps it to the store's input, so the two mirror each other (consumer-side interfaces). TKT-OS513VI's proposal field brought the shared set to ten.",
+      "reason": "Design: the version input and the rows of each backend carry the same fields; TKT-OS513VI adds proposal to them.",
       "at": "2026-12-13T19:50:00Z",
       "title": "The fields from, op, prev_from, prev_to, principal_tool, … and triggered_by appear together in 2 types across 2 components."
     },
@@ -598,13 +598,13 @@
     },
     "concepts.data_clump-4a4461f4bbb5": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields add_info, display, empty_message, entities, fields, … and section_id appear together in 2 types across 2 components."
     },
     "concepts.data_clump-3aff6065873f": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields columns, condition, create_form, description, detail_view, … and sort appear together in 2 types across 2 components."
     },
@@ -868,7 +868,7 @@
     },
     "concepts.data_clump-9d399722310f": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-10-28T13:29:06Z",
       "title": "The fields attachments, entities, entity_order, marked, mu, … and tx_mu appear together in 2 types across 2 components."
     },
@@ -2561,61 +2561,67 @@
     },
     "concepts.data_clump-5a64215ee778": {
       "state": "accepted",
-      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-UP0AYVN added list_buttons to both, which made the shared fields a new clump.",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-UP0AYVN added list_buttons to both, which made the shared fields a new clump.",
       "at": "2026-11-19T12:00:00Z",
+      "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
+    },
+    "concepts.data_clump-b6c8ae81291b": {
+      "state": "accepted",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-DWE6MJO added queries to app.yaml only, since clients read a query by name; that took the shared fields below the share at which this check skips two types as synonyms.",
+      "at": "2026-12-13T14:00:00Z",
       "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
     },
     "concepts.data_clump-20d34b0c29c1": {
       "state": "accepted",
-      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-2MDJRGW added sankeys to both, which grew the shared fields.",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-2MDJRGW added sankeys to both, which grew the shared fields.",
       "at": "2026-11-22T12:00:00Z",
       "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
     },
     "types.fields-85ca4a9b646f": {
       "state": "accepted",
-      "reason": "Design: the SPA Config type mirrors data-entry.yaml, one key per view kind. TKT-2MDJRGW added sankeys.",
+      "reason": "Design: the SPA Config type mirrors app.yaml, one key per view kind. TKT-2MDJRGW added sankeys.",
       "at": "2026-11-22T12:00:00Z",
       "title": "types/config.Config has 25 fields."
     },
     "concepts.data_clump-aa284ee842d3": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the id moved when TKT-14FBF1R embedded SectionVisibility in ViewSection.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the id moved when TKT-14FBF1R embedded SectionVisibility in ViewSection.",
       "at": "2026-11-19T00:10:00Z",
       "title": "The fields columns, display, empty_message, fields, heading, … and totals appear together in 3 types across 3 components."
     },
     "concepts.data_clump-bc995f935e51": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose.",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
       "at": "2026-11-04T10:10:00Z",
       "title": "The fields columns, create, display, empty_message, fields, … and totals appear together in 2 types across 2 components."
     },
     "concepts.data_clump-9ba8a6b2f7fe": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
       "at": "2026-11-04T15:30:00Z",
       "title": "The fields columns, create_form, description, edit_form, filter_controls, … and title appear together in 3 types across 3 components."
     },
     "concepts.data_clump-645b4cf315ad": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
       "at": "2026-11-04T15:30:00Z",
       "title": "The fields display, group_by, limit, list, query and title appear together in 3 types across 3 components."
     },
     "concepts.data_clump-c5f2b2b8cd5c": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
       "at": "2026-11-04T15:30:00Z",
       "title": "The fields columns, create_form, edit_form, filter_controls, filters, … and title appear together in 3 types across 2 components."
     },
     "concepts.data_clump-ffb364413b93": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
       "at": "2026-11-04T15:30:00Z",
       "title": "The fields entity_id, entity_type and title appear together in 7 types across 6 components."
     },
     "concepts.data_clump-8db1df412d32": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Accepted before under other ids; the ids moved when TKT-BO8CYG9 added types, and the types in the clump are unchanged.",
       "at": "2026-11-04T15:30:00Z",
       "title": "The fields columns, condition, create_form, description, detail_view, … and title appear together in 2 types across 2 components."
     },
@@ -2753,7 +2759,7 @@
     },
     "concepts.data_clump-bad832861811": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. Kanban boards gained actions (TKT-I2SRNWR), as lists have.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. Kanban boards gained actions (TKT-I2SRNWR), as lists have.",
       "at": "2026-11-14T12:00:00Z",
       "title": "The fields actions, columns, create_form, edit_form, filter_controls, … and title appear together in 3 types across 2 components."
     },
@@ -2789,7 +2795,7 @@
     },
     "concepts.data_clump-cda0a05425a8": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-3VLKP3D added primary to ListColumn, which renamed this clump.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. TKT-3VLKP3D added primary to ListColumn, which renamed this clump.",
       "at": "2026-11-21T12:30:00Z",
       "title": "The fields busy, face, link, property, relation and sortable appear together in 3 types across 3 components."
     },
@@ -2837,7 +2843,7 @@
     },
     "concepts.data_clump-d7d6b811fa2b": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. BUG-ST02A0S added empty_message to lists, which renamed this clump.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. BUG-ST02A0S added empty_message to lists, which renamed this clump.",
       "at": "2026-11-21T21:00:00Z",
       "title": "The fields columns, create_form, description, edit_form, empty_message, … and title appear together in 3 types across 3 components."
     },
@@ -2849,7 +2855,7 @@
     },
     "concepts.data_clump-5c8c800bec51": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. BUG-ST02A0S added empty_message to lists, which renamed this clump.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. BUG-ST02A0S added empty_message to lists, which renamed this clump.",
       "at": "2026-11-21T21:00:00Z",
       "title": "The fields columns, condition, create_form, description, detail_view, … and title appear together in 2 types across 2 components."
     },
@@ -2867,13 +2873,13 @@
     },
     "concepts.data_clump-86e9f1288f25": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. The id moved when TKT-FGE5G3I added assign to ListConfig; the shared fields are unchanged.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. The id moved when TKT-FGE5G3I added assign to ListConfig; the shared fields are unchanged.",
       "at": "2026-11-24T12:00:00Z",
       "title": "The fields create_form, edit_form, filter_controls, footer, header and title appear together in 5 types across 3 components."
     },
     "concepts.data_clump-d25c425bb7fe": {
       "state": "accepted",
-      "reason": "Design: the wire AppConfig and the SPA type mirror app: in data-entry.yaml on purpose. BUG-YI096TR added app.languages.",
+      "reason": "Design: the wire AppConfig and the SPA type mirror app: in app.yaml on purpose. BUG-YI096TR added app.languages.",
       "at": "2026-11-23T12:45:00Z",
       "title": "The fields about, default_world, description, language, languages and world_switcher appear together in 3 types across 3 components."
     },
@@ -3377,19 +3383,19 @@
     },
     "concepts.data_clump-9e5128e51057": {
       "state": "accepted",
-      "reason": "Design: config shapes mirror data-entry.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
+      "reason": "Design: config shapes mirror app.yaml on purpose. TKT-GCDCD17 added the grid navigation kind to both NavigationEntry types, which renamed this clump.",
       "at": "2026-11-30T17:30:00Z",
       "title": "The fields action, calendar, collapsed, dashboard, document, … and sort appear together in 2 types across 2 components."
     },
     "concepts.data_clump-4d69850e1ada": {
       "state": "accepted",
-      "reason": "Design: the wire Config mirrors data-entry.yaml on purpose. TKT-GCDCD17 added grids to both, which grew the shared fields.",
+      "reason": "Design: the wire Config mirrors app.yaml on purpose. TKT-GCDCD17 added grids to both, which grew the shared fields.",
       "at": "2026-11-30T17:30:00Z",
       "title": "The fields actions, app, builtins, calendars, channels, … and views appear together in 2 types across 2 components."
     },
     "types.fields-7da9445a7def": {
       "state": "accepted",
-      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids.",
+      "reason": "Design: the wire Config mirrors app.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids.",
       "at": "2026-11-30T17:30:00Z",
       "title": "internal/apiwire/v1.Config has 25 fields."
     },
@@ -3401,7 +3407,7 @@
     },
     "types.fields-6297a7361354": {
       "state": "accepted",
-      "reason": "Design: the wire Config mirrors data-entry.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids. Moved to pkg/apiwire by TKT-6VRU16Q.",
+      "reason": "Design: the wire Config mirrors app.yaml, one key per view kind; plimsoll pins it at 25. TKT-GCDCD17 added grids. Moved to pkg/apiwire by TKT-6VRU16Q.",
       "at": "2026-11-30T17:30:00Z",
       "title": "pkg/apiwire/v1.Config has 25 fields."
     },
@@ -3410,6 +3416,18 @@
       "reason": "By design: one load-modify-save wrapper per backend (KV document under a file lock, postgres row under FOR UPDATE). The state machine they wrap is shared in proposals (the Apply functions); a single operation cannot hold both backends' locks.",
       "at": "2026-12-12T13:00:00Z",
       "title": "2 components (kvproposals, pgproposals) each write their own mutate for Changeset, a type of proposals."
+    },
+    "concepts.data_clump-5960006f9b89": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "The fields face, has_prev_face, op, prev_face, prev_id, … and triggered_by appear together in 3 types across 2 components."
+    },
+    "concepts.data_clump-6beabc95e300": {
+      "state": "accepted",
+      "reason": "Design: config shapes mirror app.yaml on purpose.",
+      "at": "2026-10-28T13:29:06Z",
+      "title": "The fields from, op, prev_from, prev_to, principal_tool, … and triggered_by appear together in 2 types across 2 components."
     }
   },
   "labels": {},
@@ -3422,7 +3440,7 @@
       "weight.types": 4044,
       "weight.concepts": 7236,
       "weight.boundaries": 1435,
-      "weight.data": 1299,
+      "weight.data": 1317,
       "weight.security": 2064,
       "largest_tangle": 14,
       "cycle_edges": 67,
@@ -3432,6 +3450,17 @@
     "min_weight": 0,
     "at": "2026-11-17T03:00:00Z",
     "log": [
+      {
+        "at": "2026-12-13T21:00:00Z",
+        "change": "loosen",
+        "reason": "BUG-FMNA8LT: the SQLite migration fills id_since for soft-deleted rows, so sqlitedb also writes marked_entities and its accepted shared-table finding weighs more; no new finding",
+        "metrics": {
+          "weight.data": [
+            1299,
+            1317
+          ]
+        }
+      },
       {
         "at": "2026-12-04T09:00:00Z",
         "change": "loosen",
@@ -3875,7 +3904,7 @@
       {
         "at": "2026-11-22T12:00:00Z",
         "change": "loosen",
-        "reason": "TKT-2MDJRGW: the sankeys key makes the SPA Config type 25 fields; it mirrors data-entry.yaml on purpose",
+        "reason": "TKT-2MDJRGW: the sankeys key makes the SPA Config type 25 fields; it mirrors app.yaml on purpose",
         "metrics": {
           "weight.types": [
             3975,
@@ -3897,7 +3926,7 @@
       {
         "at": "2026-11-30T17:00:00Z",
         "change": "loosen",
-        "reason": "TKT-GCDCD17: the grids key makes the apiwire Config type 25 fields; it mirrors data-entry.yaml on purpose. weight.structure and weight.security keep the traced values.",
+        "reason": "TKT-GCDCD17: the grids key makes the apiwire Config type 25 fields; it mirrors app.yaml on purpose. weight.structure and weight.security keep the traced values.",
         "metrics": {
           "weight.types": [
             4020,

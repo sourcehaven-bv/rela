@@ -1,6 +1,7 @@
 package predicatefns
 
 import (
+	"slices"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -65,6 +66,28 @@ func coerceProp(meta *metamodel.Metamodel, prop *metamodel.PropertyDef, raw any)
 		return coerceList(meta, prop, raw)
 	}
 	return coerceScalar(meta, prop, raw)
+}
+
+// OffType reports whether raw is set but not a value of prop's declared type,
+// so that [EntityRecord] binds it, or an element of it, as nil. A property
+// whose type predicate cannot model is never off-type.
+func OffType(meta *metamodel.Metamodel, prop *metamodel.PropertyDef, raw any) bool {
+	if metamodel.IsEmptyValue(raw) {
+		return false
+	}
+	if _, ok := ScalarTypeForProp(meta, prop); !ok {
+		return false
+	}
+	bound := coerceProp(meta, prop, raw)
+	if list, ok := bound.(predicate.List); ok {
+		return slices.ContainsFunc(list.Elems(), isNil)
+	}
+	return isNil(bound)
+}
+
+func isNil(v predicate.Value) bool {
+	_, ok := v.(predicate.Nil)
+	return ok
 }
 
 // coerceList binds a list property. A bare scalar reads as a one-element

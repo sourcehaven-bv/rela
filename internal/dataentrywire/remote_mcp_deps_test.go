@@ -1,12 +1,8 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
 	"context"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -14,11 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/attachment"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
 	relamcp "github.com/Sourcehaven-BV/rela/internal/mcp"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 const depsMetamodel = `version: "1.0"
@@ -46,29 +38,7 @@ assignments:
 // test catches a wiring site that hands out a raw handle instead. It also
 // pins that the remote server offers no Lua tools (BUG-RIJR6R).
 func TestRemoteMCPDeps_UsesGatedHandles(t *testing.T) {
-	root := t.TempDir()
-	for _, d := range []string{"entities", "relations", filepath.Join(".rela", "audit")} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range map[string]string{"metamodel.yaml": depsMetamodel, "acl.yaml": depsPolicy} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.Discover(root, fs)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
-	})
-	if err != nil {
-		t.Fatalf("appbuild.New: %v", err)
-	}
-	defer svc.Close()
+	_, svc := projectServices(t, map[string]string{"metamodel.yaml": depsMetamodel, "acl.yaml": depsPolicy})
 
 	deps, err := RemoteMCPDeps(svc, testHost(t, svc))
 	if err != nil {

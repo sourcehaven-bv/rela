@@ -47,6 +47,7 @@ func expandAbstractTypes(p *Policy, meta MetamodelView) error {
 		role.Convert = ex.list(role.Convert)
 		role.Rename = ex.list(role.Rename)
 		role.Read = ex.list(role.Read)
+		role.Rows = ex.rows(role.Rows)
 		role.Fields = expandOverride(ex, role.Fields)
 		role.Visible = expandOverride(ex, role.Visible)
 		role.Options = expandOverride(ex, role.Options)
@@ -69,6 +70,7 @@ func expandAbstractTypes(p *Policy, meta MetamodelView) error {
 func namesAbstractType(p *Policy, ex typeExpander) bool {
 	for _, role := range p.Roles {
 		if ex.anyAbstract(role.Create, role.Update, role.Delete, role.Convert, role.Rename, role.Read) ||
+			slices.ContainsFunc(role.Rows, func(g RowGrant) bool { return ex.names(g.Type()) != nil }) ||
 			hasAbstractKey(ex, role.Fields) || hasAbstractKey(ex, role.Visible) ||
 			hasAbstractKey(ex, role.Options) || hasAbstractKey(ex, role.Relations) {
 
@@ -139,6 +141,20 @@ func (ex typeExpander) list(in []string) []string {
 		}
 		for _, v := range variants {
 			out = appendUnique(out, v+suffix)
+		}
+	}
+	return out
+}
+
+// rows expands each conditional entry as list does. A variant named both
+// itself and through its abstract type keeps both entries: grants add up, so
+// it is granted where either condition holds.
+func (ex typeExpander) rows(in []RowGrant) []RowGrant {
+	var out []RowGrant
+	for _, g := range in {
+		for _, entry := range ex.list([]string{g.Entry}) {
+			g.Entry = entry
+			out = append(out, g)
 		}
 	}
 	return out

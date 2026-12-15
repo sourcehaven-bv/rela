@@ -45,10 +45,12 @@ type listPipeline struct {
 	// relation-filter classification.
 	gate func(ctx context.Context, state *Schema, typeName string, query map[string][]string) (gatedListQuery, error)
 	// narrowing is resolveListNarrowing bound to the app: the list
-	// `condition:` and the query scope.
+	// `condition:` and the query scope, compiled by fn.
 	narrowing func(
-		ctx context.Context, state *Schema, typeName string, query map[string][]string,
+		ctx context.Context, fn ViewConditionFunc, state *Schema, typeName string, query map[string][]string,
 	) (context.Context, listNarrowing, error)
+	// conditions returns the compiler of `condition:`, or nil when not wired.
+	conditions func() ViewConditionFunc
 	// listOrder returns the manual-order store, or nil when not wired.
 	listOrder func() listOrderStore
 	// pageScope is resolvePageScope bound to the app.
@@ -75,10 +77,11 @@ func newListPipeline(app *App) *listPipeline {
 			return gateAppListQuery(ctx, app, state, typeName, query)
 		},
 		narrowing: func(
-			ctx context.Context, state *Schema, typeName string, query map[string][]string,
+			ctx context.Context, fn ViewConditionFunc, state *Schema, typeName string, query map[string][]string,
 		) (context.Context, listNarrowing, error) {
-			return resolveListNarrowing(ctx, app, state, typeName, query)
+			return resolveListNarrowing(ctx, app, fn, state, typeName, query)
 		},
+		conditions: func() ViewConditionFunc { return app.viewConditions },
 		pageScope: func(
 			ctx context.Context, query map[string][]string, typeName string,
 		) (map[string]bool, *relationOrdering, bool, error) {
@@ -93,19 +96,31 @@ func newListPipeline(app *App) *listPipeline {
 func (p *listPipeline) listPage(
 	ctx context.Context, typeName string, query map[string][]string, page, perPage int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
-	return p.listPageIn(ctx, p.schema(), typeName, query, page, perPage)
+	return p.listPageIn(ctx, p.schema(), typeName, query, listBounds{conditions: p.conditions()}, page, perPage)
+}
+
+// listBounds is what the per-type reads of one request share.
+type listBounds struct {
+	// conditions compiles the view conditions of the config.
+	conditions ViewConditionFunc
+	// reach, budget and texts are those of [gatedListQuery].
+	reach  map[string]bool
+	budget *rowBudget
+	texts  typeTextSearch
 }
 
 // listPageIn is listPage against state, captured once by a caller that
 // reads several types in one request.
 func (p *listPipeline) listPageIn(
-	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
+	ctx context.Context, state *Schema, typeName string, query map[string][]string,
+	bounds listBounds, page, perPage int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
 	gated, err := p.gate(ctx, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err
 	}
-	ctx, n, err := p.narrowing(ctx, state, typeName, query)
+	gated.reach, gated.budget, gated.texts = bounds.reach, bounds.budget, bounds.texts
+	ctx, n, err := p.narrowing(ctx, bounds.conditions, state, typeName, query)
 	if err != nil {
 		return nil, 0, nil, err
 	}
@@ -202,7 +217,11 @@ func (p *listPipeline) scopedSortedEntitiesScoped(
 		return []*entityPkg.Entity{}, nil, nil
 	}
 
-	searchResult, err := p.queries().freeTextIDsForType(ctx, queryGet(params, "q"), typeName)
+	texts := query.texts
+	if texts == nil {
+		texts = p.queries().sharedTextSearch(ctx, queryGet(params, "q"), []string{typeName})
+	}
+	searchResult, err := texts(typeName)
 	if err != nil {
 		return nil, nil, err
 	}
@@ -215,6 +234,7 @@ func (p *listPipeline) scopedSortedEntitiesScoped(
 		Scope:       scope.Scope,
 		ScopeProps:  scope.Props,
 		ScopeFilter: scope.Filter,
+		Budget:      query.budget,
 	}
 	var entities []*entityPkg.Entity
 	if byIDs {
@@ -251,10 +271,15 @@ func (p *listPipeline) scopedSortedEntitiesScoped(
 // scanType reads every row of req.Type the principal may read, for a list
 // request that names no ids: the Go pipeline then filters, sorts and counts
 // the whole set. Its cost grows with the type; TKT-5SXPBL1 pushes the shapes
-// that still come here into the store.
+// that still come here into the store. A req with a Budget reads no more rows
+// than that.
 func (p *listPipeline) scanType(
 	ctx context.Context, rqr acl.ReadQueryResult, req scopeRequest,
 ) ([]*entityPkg.Entity, error) {
+	if req.Budget != nil {
+		headers, err := budgetedHeaders(ctx, p.services(), rqr, req)
+		return headerEntities(headers), err
+	}
 	q, errClass, withheld, err := scopedQuery(ctx, rqr, req)
 	if err != nil {
 		return nil, err
@@ -337,7 +362,7 @@ func (p *listPipeline) applyRelationFilters(
 func (p *listPipeline) scopeListCondition(
 	ctx context.Context, typeName string, query url.Values, rows []*entityPkg.Entity,
 ) ([]*entityPkg.Entity, error) {
-	ctx, n, err := p.narrowing(ctx, p.schema(), typeName, query)
+	ctx, n, err := p.narrowing(ctx, p.conditions(), p.schema(), typeName, query)
 	if err != nil || n.cond == nil {
 		return rows, err
 	}

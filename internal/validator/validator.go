@@ -313,11 +313,12 @@ func (v *GenericValidator) loadCandidates(ctx context.Context, entityTypes ...st
 
 // CheckEntity runs one rule against one entity, with the same reads and
 // traversals as [GenericValidator.CheckRuleFull] but without listing the
-// rule's types. A copy guard uses it to check the face it copies.
+// rule's types. A copy guard uses it to check the face it copies, so it is
+// strict about stored values: see [validation.Service.CheckGuard].
 func (v *GenericValidator) CheckEntity(
 	ctx context.Context, rule metamodel.ValidationRule, e *entity.Entity,
 ) RuleResult {
-	return ruleResultOf(v.svc.CheckRule(ctx, rule, []*entity.Entity{e}, nil))
+	return ruleResultOf(v.svc.CheckGuard(ctx, rule, e))
 }
 
 // ruleResultOf converts the validation service's result of one rule.

@@ -40,7 +40,7 @@ assignments:
 function withPolicy(role: 'customer' | 'staff') {
   return test.extend({
     testProject: async ({ testProject }, use) => {
-      const cfgPath = path.join(testProject, 'data-entry.yaml');
+      const cfgPath = path.join(testProject, 'app.yaml');
       const cfg = fs.readFileSync(cfgPath, 'utf8');
       const gated = cfg.replace('      - heading: "Classification"', STAFF_SECTION);
       if (gated === cfg) throw new Error('fixture task view has no Classification section');

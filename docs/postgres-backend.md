@@ -159,7 +159,7 @@ idempotent and self-correcting — a hand-dropped index is recreated on the
 next start — and in the steady state (nothing changed) it does no work.
 
 PostgreSQL also derives ordinary B-tree indexes from eligible static queries in
-`data-entry.yaml`. Dashboard cards, global next-action queries, and `pick_one`
+`app.yaml`. Dashboard cards, global next-action queries, and `pick_one`
 option queries qualify when they target exactly one entity type and all pushed
 filters are non-empty equality checks on declared, scalar string-shaped
 properties (`string`, `enum`, `date`, `datetime`, or a custom type). rela
@@ -189,7 +189,7 @@ Runtime and URL queries are not observed. Free text, relations, sorting, glob,
 not-equal, empty-value, list-valued, and non-string filters do not produce an
 index. Query indexes are recalculated only at startup or by `rela db reconcile`,
 so restart or reconcile after changing static query configuration. A missing
-`data-entry.yaml` is valid; an invalid or unreadable file aborts reconciliation
+`app.yaml` is valid; an invalid or unreadable file aborts reconciliation
 without dropping existing rela-owned query indexes.
 
 ### When a constraint can't be enforced
@@ -897,7 +897,7 @@ co-editing streams, so open browser tabs do not hold the shutdown for its
 whole grace period. It then closes the tenants in parallel.
 
 Every tenant shares the project configuration (`schema.yaml`,
-`data-entry.yaml`, `acl.yaml`, scripts). Each tenant has its own store,
+`app.yaml`, `acl.yaml`, scripts). Each tenant has its own store,
 search, live updates, co-editing rooms, Lua cache and audit log
 (`.rela/audit/tenants/<schema>/`).
 
@@ -915,7 +915,7 @@ How a request is routed:
 
 No refusal falls back to a default store. Tenant mode needs JWT identity
 (`-jwt-issuer`, `-jwt-audience`, `-jwt-jwks-url`). It refuses
-`-principal-header`, `$RELA_DATAENTRY_USER` and `--config-editing`, and it
+`-principal-header`, `$RELA_DEV_USER` and `--config-editing`, and it
 refuses to start on a build other than postgres. It also refuses to start
 when the control table does not exist yet: create a tenant first.
 
@@ -1031,11 +1031,11 @@ so the web app's start-up read gets no 404 there.
 
 The "setting up" screen loads before any tenant exists, so it cannot read
 the tenant's config. The server reads `app.name` and `app.language` from
-the shared `data-entry.yaml` once at startup and writes them into that
+the shared `app.yaml` once at startup and writes them into that
 page: the tab title is the app name, and the screen uses the app language
 unless the user chose a language on the Settings page. A project's
 `custom/` files are not served there. A single-tenant server writes the
-same two values into its page from its own `data-entry.yaml`, so a screen
+same two values into its page from its own `app.yaml`, so a screen
 shown before the config loads also uses the app language.
 
 The web app replaces every screen with a full page when the server refuses
@@ -1060,7 +1060,7 @@ say. `account.contact_email` adds a mail link to a contact address.
 on the suspended and the archived page, and `account.read_only_text` the
 text of the read-only banner. The server writes these values into the page, because the workspace
 refuses its config; a multi-tenant server reads them from the shared
-`data-entry.yaml`.
+`app.yaml`.
 
 Sign in again is a full page navigation to the `login_url` of the 401 body,
 when it is a local path on the same site, and otherwise a reload of the page, which

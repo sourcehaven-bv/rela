@@ -3,6 +3,7 @@ package triggers
 import (
 	"context"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
@@ -128,6 +129,30 @@ func TestEngine_WhenCondition_UntranspilableClauseKeepsLegacyVerdict(t *testing.
 	if result.PropertiesSet["status"] == "escalated" {
 		t.Error("regex on an integer property must NOT fire (filter.Match rejects it); " +
 			"the string-fallback verdict flip is not fixed")
+	}
+}
+
+// TestEngine_WhenCondition_DateListVariable pins that a date variable in a
+// clause on a list of dates is bound to the engine's clock.
+func TestEngine_WhenCondition_DateListVariable(t *testing.T) {
+	meta := intPropMeta()
+	meta.Entities["bug"].Properties["days"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeDate, List: true}
+	today := time.Date(2026, 1, 31, 0, 0, 0, 0, time.UTC)
+	for clause, want := range map[string]bool{
+		"days=$today": true, "days!=$today": false, "days=$tomorrow": false, "days!=$tomorrow": true,
+	} {
+		t.Run(clause, func(t *testing.T) {
+			rule := newAutomation().OnCreate("bug").When(clause).Set("status", "escalated").Build()
+			engine, err := New(meta, []Rule{rule}, WithClock(func() time.Time { return today.Add(9 * time.Hour) }))
+			if err != nil {
+				t.Fatal(err)
+			}
+			ent := buildEntity(testutil.Entity("bug").With("days", []any{today}))
+			result := engine.Process(context.Background(), Event{Type: EventEntityCreated, Entity: ent})
+			if fired := result.PropertiesSet["status"] == "escalated"; fired != want {
+				t.Errorf("fired = %v, want %v", fired, want)
+			}
+		})
 	}
 }
 

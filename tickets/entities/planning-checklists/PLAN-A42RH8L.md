@@ -181,7 +181,7 @@ of the reviewer.
 | A change the reviewer left out or edited is applied | Chain rule in step 1 |
 | The proposer accepts its own change | Proposal mode refused in Apply itself |
 | The reviewer gets rights it lacks | Field-gated manager; every check of the ordinary write; `WriteRecheck` in the transaction |
-| A relation in the selection grants the right for its own trigger, or for a guarded transition | Stored rows are judged on the state from before the transaction, created rows before the relations are written |
+| A relation in the selection grants the right for its own trigger, or for a guarded transition | Stored rows are judged on the state from before the transaction, created rows before the relations are written. This does not hold on the file and memory stores: they have no separate state from before the transaction, so the current state is judged there |
 | A moved relation clears others unseen | `ClearsError` until agreed; a fixed warning about hidden ones |
 | Applies wait for each other on a small pool | Tested with six applies on two connections |
 | A conflict reveals a hidden value | Compare after the gates; the error names the property |

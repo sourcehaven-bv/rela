@@ -34,7 +34,7 @@ dashboards:
 
 const test = base.extend({
   testProject: async ({ testProject }, use) => {
-    fs.appendFileSync(path.join(testProject, "data-entry.yaml"), WIDTH_YAML);
+    fs.appendFileSync(path.join(testProject, "app.yaml"), WIDTH_YAML);
     await use(testProject);
   },
 });

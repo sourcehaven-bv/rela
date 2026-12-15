@@ -37,7 +37,7 @@ status: done
 - `TestAttachFile_SizeLimitApplies`, `TestAttachFile_RejectedFileIsAudited`.
 - `TestAttachFile_OutsideRequestIsGated`: schedule/flow-style bound ctx; unbound ctx refused.
 - `TestAttachFile_*` in internal/lua: argument misuse raises, refusal returns nil+err, absent without filer, refused in a store transaction.
-- `TestAttachFileHolder`, `TestScheduledLuaWriteDeps_CarriesAttachFile`: schedules and flow steps get the binding.
+- `TestAttachFileHolder`, `TestScheduledLuaWriteDeps_CarriesAttachmentBindings`: schedules and flow steps get the binding.
 
 ## Quality
 

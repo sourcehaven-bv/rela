@@ -33,7 +33,13 @@ non-string value, so old and new were both "" and the rule never matched.
 
 ## Fix
 
-Compare the values type-aware: equal when they are deep-equal or encode to the
-same JSON, so 1 and 1.0 are the same value. Absent, null and "" mean not set.
-`becomes:` and `from:` match a non-string value against the YAML scalar read as
-JSON, or as a bool.
+Compare the values type-aware: a decimal property compares by number first
+(`metamodel.CompareDecimals`), otherwise values are equal when they are
+deep-equal or encode to the same JSON, so 1 and 1.0 are the same value. A list
+of decimals uses the deep-equal or JSON comparison. Absent, null and "" mean not set.
+`becomes:` and `from:` match against the YAML scalar as follows. A decimal
+property compares by number through `metamodel.CompareDecimals`, so "12.50" and
+12.5 are the same. A string value matches the scalar exactly, and a bool matches
+`true` or `false` in any case. Any other number is compared with
+`CompareDecimals` too. Only when that does not apply, as for a list, is the
+scalar read as JSON and compared with `entity.SameValue`.

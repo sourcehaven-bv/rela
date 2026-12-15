@@ -26,11 +26,19 @@ func caldavAppWithFieldsBlock(t *testing.T) *App {
 	tasks.Description = dataentryconfig.CalDAVDescriptionBody
 	app.State().Cfg.CalDAV.Static["tasks"] = tasks
 	all := []string{"task"}
+	bindCalDAVRole(t, app, acl.RoleDef{
+		Read: all, Update: all,
+		Fields: map[string][]acl.FieldGrant{"task": {{Field: "status"}}},
+	})
+	return app
+}
+
+// bindCalDAVRole rewires app so every request is alice, holding only role,
+// with one policy behind the read gate, the redactor and the field gate.
+func bindCalDAVRole(t *testing.T, app *App, role acl.RoleDef) {
+	t.Helper()
 	d := mustNewACL(t, &acl.Policy{
-		Roles: map[string]acl.RoleDef{"signer": {
-			Read: all, Update: all,
-			Fields: map[string][]acl.FieldGrant{"task": {{Field: "status"}}},
-		}},
+		Roles:       map[string]acl.RoleDef{"signer": role},
 		Assignments: map[string]string{hiddenCalDAVUser: "signer"},
 	}, app.store)
 	meta := app.State().Meta
@@ -46,7 +54,6 @@ func caldavAppWithFieldsBlock(t *testing.T) *App {
 	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
 		return principal.Principal{User: hiddenCalDAVUser, Tool: principal.ToolDataEntry}
 	})
-	return app
 }
 
 func caldavTodo(uid, summary, status, description string) string {

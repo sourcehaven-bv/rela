@@ -1821,7 +1821,7 @@ func (m *Manager) updateCore(
 	if err := u.judgeFinal(ctx); err != nil {
 		return nil, err
 	}
-	ctx, op, err := u.write(ctx, txCheck)
+	ctx, op, err := u.saveUpdate(ctx, txCheck)
 	defer op.finish(ctx, m.deps, err)
 	if err != nil {
 		return nil, err
@@ -1892,6 +1892,8 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 // across a handful of types costs a handful of checks. Without the dedup a
 // denied cascade on a 5,000-edge entity would also write 5,000 denied-write
 // audit rows for ONE refused operation, burying the signal it exists to give.
+// A type with conditional grants is also a function of the source row; see
+// cascadeSources for how its sources are asked.
 //
 // Note the asymmetry with the live write path: DeleteRelation authorizes
 // against the SOURCE entity's type, so an incoming edge is checked against its
@@ -1919,48 +1921,35 @@ func (m *Manager) authorizeCascadeRelations(
 	// subject must get the same answer, or the hidden-edge rule below would
 	// depend on which of two equal edges came first.
 	decided := make(map[subject]error)
-	// One lookup per source id, not per edge: every face of a family has the
-	// same type, so a hub's thousands of edges from a few sources cost a few
-	// reads.
-	familyOf := make(map[string]entityFamily)
+	sources, err := readCascadeSources(ctx, m, tx, incoming, outgoing)
+	if err != nil {
+		return err
+	}
 
 	check := func(rel *entity.Relation) error {
 		if rel == nil {
 			return nil
 		}
-		// Resolve through the TX view, not the outer store. The whole point of
-		// running in a transaction is that the authorized set and the deleted
-		// set are derived under one serialization; reading the type that the
-		// decision is MADE ON from outside it would undercut exactly that. On
-		// pgstore the outer handle is the pool, so this would also take a
-		// second connection while the first is held.
-		//
-		// An unresolvable source yields an empty FromType, which fails
-		// closed. A store error aborts the delete, unlike the live relation
-		// writes, which still proceed with an empty type: both refuse, but
-		// only this one reports the real cause.
-		fam, known := familyOf[rel.From]
-		if !known {
-			var err error
-			fam, err = lookupFamily(ctx, tx, rel.From)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return fmt.Errorf("resolve source of %s --%s--> %s: %w",
-					entity.FormatStateRef(rel.From, rel.FromFace), rel.Type, rel.To, err)
-			}
-			familyOf[rel.From] = fam
-		}
+		fam := sources.families[rel.From]
 		sub := relationWriteSubject(m.deps.Meta, rel.Type, fam, "", rel.FromFace)
 		key := subject{
 			relType: rel.Type, fromType: sub.FromType, fromFace: rel.FromFace,
 			familyFaces: fmt.Sprint(sub.FamilyFaces),
+		}
+		if sources.rowDependent[rel.From] {
+			err := sources.authorize(rel.From, sub)
+			if err != nil && decided[key] == nil {
+				decided[key] = err
+				recordDenied(ctx, m, err, acl.WriteRequest{Op: acl.OpDelete, Subject: sub})
+			}
+			return err
 		}
 		if err, done := decided[key]; done {
 			return err
 		}
 
 		// FromID is deliberately EMPTY. The decision is a pure function of
-		// (relation type, source type, source face, op) — FromID is never
-		// read by any branch of authorizeRelationWrite — so one check stands
+		// (relation type, source type, source face, op), so one check stands
 		// for every edge sharing that tuple. Stamping one arbitrary id into
 		// the audit row would make it look like a claim about that specific
 		// entity: a forensic query for another source in the same class
@@ -2061,6 +2050,7 @@ func (m *Manager) deleteEntityInTx(
 	// Re-read the family under the transaction and authorize any face that
 	// appeared since the caller's check: the store deletes the family it
 	// re-derives here, not the one the caller saw (BUG-1YN750).
+	authorized.forgetRowDependent(m.deps.ACL)
 	family, fErr := familyRows(ctx, tx, id)
 	if fErr != nil {
 		return nil, nil, fmt.Errorf("list faces of %q: %w", id, fErr)
@@ -3025,6 +3015,7 @@ func (r *familyRename) inTx(
 	if mErr := requireManualID(r.m.deps.Meta, family); mErr != nil {
 		return nil, nil, mErr
 	}
+	r.authorized.forgetRowDependent(r.m.deps.ACL)
 	if aErr := r.m.authorizeRename(ctx, r.oldID, family, r.authorized); aErr != nil {
 		return nil, nil, aErr
 	}
@@ -3116,7 +3107,7 @@ func (r *familyRename) record(ctx context.Context, renamed []*entity.Entity) {
 		// so a renamed entity's history is walkable back to its former id. Only
 		// the choke-point knows old->new; a later sweep sees the renamed entity
 		// as an ordinary update and cannot reconstruct this link.
-		rec := VersionRecord{Op: store.VersionOpRename, PrevID: oldID}
+		rec := store.VersionInput{Op: store.VersionOpRename, PrevID: oldID, ContentAt: e.UpdatedAt}
 		if source, ok := r.prevFaces[e.Face]; ok && source != e.Face {
 			rec.PrevFace, rec.HasPrevFace = source, true
 		}
@@ -3326,7 +3317,7 @@ func prepareRelationFrom(
 		return nil, fErr
 	}
 	if aclErr := m.authorizeAndAudit(ctx,
-		RelationCreateRequest(m.deps.Meta, relType, source.typ, from, key.FromFace)); aclErr != nil {
+		RelationCreateRequest(m.deps.Meta, relType, source.typ, source.authID(from), key.FromFace)); aclErr != nil {
 		return nil, aclErr
 	}
 
@@ -3631,7 +3622,8 @@ func relTypeIsOrdered(meta *metamodel.Metamodel, relType string) bool {
 // or unique conflict as a refusal, anything else wrapped.
 func updateWriteError(err error, hook hookApplied) error {
 	var invalid *ValidationError
-	if errors.As(err, &invalid) {
+	var forbidden *acl.ForbiddenError
+	if errors.As(err, &invalid) || errors.As(err, &forbidden) {
 		return err
 	}
 	// A derived unique-property index can reject an update whose (possibly

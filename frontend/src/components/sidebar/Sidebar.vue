@@ -450,7 +450,7 @@ function handleKeydownAll(e: KeyboardEvent) {
   }
 }
 
-// A `refresh` is sent when data-entry.yaml reloads. Refetching keeps an
+// A `refresh` is sent when app.yaml reloads. Refetching keeps an
 // `entities:` entry from requesting a scope the new config removed, which
 // would otherwise show "Could not load" until a full page reload.
 const { on: onEvent } = useEvents()

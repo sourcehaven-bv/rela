@@ -266,10 +266,10 @@ describe('isEditable', () => {
     ['schema.yaml', ['entities', 'ticket', 'id_type'], false],
     ['schema.yaml', ['types', 'status', 'values', 2], true],
     ['schema.yaml', ['relations', 'implements', 'inverse'], false],
-    ['data-entry.yaml', ['navigation', 0, 'items', 1, 'label'], true],
-    ['data-entry.yaml', ['navigation', 0, 'permission'], false],
-    ['data-entry.yaml', ['forms', 'f', 'fields', 0, 'span'], true],
-    ['data-entry.yaml', ['spaces', 0, 'label'], true],
+    ['app.yaml', ['navigation', 0, 'items', 1, 'label'], true],
+    ['app.yaml', ['navigation', 0, 'permission'], false],
+    ['app.yaml', ['forms', 'f', 'fields', 0, 'span'], true],
+    ['app.yaml', ['spaces', 0, 'label'], true],
   ] as const)('%s %j is %s', (file, path, expected) => {
     expect(isEditable(editable, file, [...path])).toBe(expected)
   })

@@ -121,7 +121,7 @@ type MCPHost struct {
 
 	// Actions runs the data-entry API's action operations for the MCP action
 	// tools (TKT-NW9QSN). Set whenever the App serves writes: the action set
-	// reloads with data-entry.yaml, so the tools exist even while it is
+	// reloads with app.yaml, so the tools exist even while it is
 	// empty.
 	//
 	// Nil: the tools are not registered.

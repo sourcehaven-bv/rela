@@ -38,7 +38,7 @@ status: done
 4. `TestConfigure_AddBoardColumn` (both files byte-exact; next generation serves the column).
 5. `TestConfigure_ScreenEditsKeepTheRest` (three edits; rest of data-entry.yaml byte-identical).
 6. `TestWatcher_GitCryptLockAndUnlock` (search drops the locked entity, old values not served, unlock restores and reindexes).
-7. No test: the run view's waiting roles, branches and guard are served to every reader by design (`flowview.Actions.Manage` doc); only `Actions.Cancel` and `Job.Error` depend on the manage permission, which `TestFlowControl_ManagePermission` covers. The e2e spec checked UI hiding.
+7. No test: the run view's waiting roles, branches and guard are served to every reader by design (`flowview.Actions.Manage` doc); only `Actions.Cancel`, `Actions.Retry`, `Job.Error` and `Tasks.Failed` depend on the manage permission. `TestFlowControl_ManagePermission` covers `Manage`, `Cancel` and `Retry`; `Job.Error` and `Tasks.Failed` are covered in `internal/appbuild/flow_jobs_test.go` and `internal/appbuild/flowsteps_withhold_internal_test.go`. The e2e spec checked UI hiding.
 Every assertion was break-checked.
 
 ## Quality

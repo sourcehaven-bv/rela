@@ -79,7 +79,7 @@ const test = base.extend({
     meta = splice(meta, "relations", RELATIONS_YAML);
     fs.writeFileSync(schema, meta);
 
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     let yaml = fs.readFileSync(file, "utf8");
     yaml = splice(yaml, "kanbans", KANBAN_YAML);
     yaml = splice(yaml, "navigation", `${PAGES_YAML}\nnavigation:\n`);

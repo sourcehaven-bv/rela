@@ -16,7 +16,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
-// stepForms maps the name of a data-entry.yaml form that a flow state names
+// stepForms maps the name of an app.yaml form that a flow state names
 // in `form:` to the subject properties a step through it may send: the
 // form's fields that are not hidden, in form order. The checks of a
 // configuration use it; a running step reads its form through
@@ -37,17 +37,17 @@ func (f stepForms) fields(name string) []string {
 	return slices.Clone(f[name])
 }
 
-// errStepForm marks a step whose form cannot be used: data-entry.yaml no
+// errStepForm marks a step whose form cannot be used: app.yaml no
 // longer declares it, or no longer lets a step write through it. The step
 // is refused rather than completed with nothing written.
 var errStepForm = errors.New("the step's form cannot be used")
 
-// stepFormSource reads the step forms from data-entry.yaml as it is when a
-// step is shown or completed. So an edit of data-entry.yaml applies to the
+// stepFormSource reads the step forms from app.yaml as it is when a
+// step is shown or completed. So an edit of app.yaml applies to the
 // next step without a restart, and a run pinned to an older flow version
 // finds the form its state names.
 type stepFormSource struct {
-	// cfg reads data-entry.yaml. Nil: accepted; then no form is declared.
+	// cfg reads app.yaml. Nil: accepted; then no form is declared.
 	cfg  config.Loader
 	meta *metamodel.Metamodel
 }
@@ -69,7 +69,7 @@ func (s stepFormSource) load(ctx context.Context) stepFormSet {
 	return stepFormSet{forms: forms, meta: s.meta, err: err}
 }
 
-// formReadError is a failure to read data-entry.yaml, as opposed to a
+// formReadError is a failure to read app.yaml, as opposed to a
 // failure to parse it.
 type formReadError struct{ cause error }
 
@@ -79,7 +79,7 @@ func (e *formReadError) Error() string {
 
 func (e *formReadError) Unwrap() error { return e.cause }
 
-// stepFormSet is data-entry.yaml's forms as one operation read them.
+// stepFormSet is app.yaml's forms as one operation read them.
 type stepFormSet struct {
 	forms map[string]dataentryconfig.Form
 	meta  *metamodel.Metamodel
@@ -107,7 +107,7 @@ func (s stepFormSet) fields(name, subject string) ([]string, error) {
 	return out, nil
 }
 
-// parseForms reads the forms of data-entry.yaml. Empty data declares none.
+// parseForms reads the forms of app.yaml. Empty data declares none.
 func parseForms(data []byte) (map[string]dataentryconfig.Form, error) {
 	var doc struct {
 		Forms map[string]dataentryconfig.Form `yaml:"forms"`
@@ -121,7 +121,7 @@ func parseForms(data []byte) (map[string]dataentryconfig.Form, error) {
 	return doc.Forms, nil
 }
 
-// loadForms reads the forms of data-entry.yaml through cfg. An absent file
+// loadForms reads the forms of app.yaml through cfg. An absent file
 // declares none.
 func loadForms(ctx context.Context, cfg config.Loader) (map[string]dataentryconfig.Form, error) {
 	data, err := cfg.Load(ctx, dataentryconfig.ConfigFile)
@@ -136,7 +136,7 @@ func loadForms(ctx context.Context, cfg config.Loader) (map[string]dataentryconf
 
 // resolveStepForms checks the `form:` of every state of flows against forms
 // and returns the properties each named form lets a step send. It refuses a
-// form data-entry.yaml does not declare, one for another type than the
+// form app.yaml does not declare, one for another type than the
 // flow's subject, and one a step cannot write through (see [stepForms]).
 func resolveStepForms(flows *flowcfg.Compiled, forms map[string]dataentryconfig.Form,
 	meta *metamodel.Metamodel) (stepForms, error) {
@@ -204,7 +204,7 @@ func stepFormFields(name string, form dataentryconfig.Form, subject string,
 	return out, nil
 }
 
-// checkFlowForms resolves the step forms of flows against data-entry.yaml,
+// checkFlowForms resolves the step forms of flows against app.yaml,
 // read through cfg. It reads the file only when some state names a form.
 func checkFlowForms(ctx context.Context, flows *flowcfg.Compiled, cfg config.Loader,
 	meta *metamodel.Metamodel) error {
@@ -234,7 +234,7 @@ func namesForm(flows *flowcfg.Compiled) bool {
 	return false
 }
 
-// CheckFlowDataEntry checks what the flows of flows name in data-entry.yaml,
+// CheckFlowDataEntry checks what the flows of flows name in app.yaml,
 // read through cfg: the actions of job steps and the forms of steps. The
 // server refuses to build the flow engine on the same errors, so `rela flow
 // validate` reports them before an upgrade or a deploy.

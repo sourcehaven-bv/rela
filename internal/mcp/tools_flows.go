@@ -68,7 +68,7 @@ func toolListFlowTasks() *mcpgo.Tool {
 func toolShowFlowRun() *mcpgo.Tool {
 	return newTool("show_flow_run",
 		withDescription("Show a flow run and why it waits: the roles it waits for and whether you hold one, "+
-			"the data-entry.yaml form of a step and the properties it accepts (`waiting.form`, "+
+			"the app.yaml form of a step and the properties it accepts (`waiting.form`, "+
 			"`waiting.fields`, or `waiting.form_problem` when the form cannot be used), its timers and "+
 			"due times, the change branches and whether their guards "+
 			"hold now, a failing output step, and the timeline. `_actions.complete` says "+
@@ -85,7 +85,7 @@ func toolCompleteFlowStep() *mcpgo.Tool {
 			"as you, then move the run along the first change branch whose guard holds. You need a role "+
 			"the state waits for, and every property must be in `waiting.fields`, the fields of the state's "+
 			"form. rela validates the values as it does any entity edit. It does not "+
-			"check the form's own `required:` or `required_when:`, so read the form in data-entry.yaml "+
+			"check the form's own `required:` or `required_when:`, so read the form in app.yaml "+
 			"and send what it asks for. "+
 			"Pass the generation show_flow_run returned: a run that moved on since is refused. "+
 			"Result: {written,moved,state,finished,problem}. problem is set when the step was taken "+

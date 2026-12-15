@@ -9,7 +9,6 @@ import (
 	"regexp"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -133,16 +132,17 @@ func TestSession_HandoffAndClaim(t *testing.T) {
 	cs := appbuild.ChannelService(svc)
 	toHandedOver(t, svc)
 	require.Equal(t, "USR-2", dlOwner(t, svc))
-	require.Eventually(t, func() bool {
-		for _, rec := range auditRecords(t, svc, root) {
-			if rec.Op == audit.OpUpdateEntity && rec.Subject != nil && rec.Subject.ID == "DL-1" &&
-				strings.HasPrefix(rec.TriggeredBy, "session:DL-1/breach-response/contained->handed-over") {
+	ownerWrites := 0
+	for _, rec := range auditRecords(t, svc, root) {
+		if rec.Op == audit.OpUpdateEntity && rec.Subject != nil && rec.Subject.ID == "DL-1" &&
+			strings.HasPrefix(rec.TriggeredBy, "session:DL-1/breach-response/contained->handed-over") {
 
-				return rec.Principal.User == "USR-1" && rec.Principal.Tool == principal.ToolRealtime
-			}
+			ownerWrites++
+			require.Equal(t, "USR-1", rec.Principal.User)
+			require.Equal(t, principal.ToolRealtime, rec.Principal.Tool)
 		}
-		return false
-	}, 5*time.Second, 10*time.Millisecond, "the owner write is audited as USR-1")
+	}
+	require.Equal(t, 1, ownerWrites, "the owner write is audited once")
 
 	usr2 := promoteAs(t, svc, "USR-2")
 	got, err := cs.Session(usr2, breach)
