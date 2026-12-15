@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
@@ -100,4 +101,28 @@ func TestPromoteError(t *testing.T) {
 func TestNewManagerPromoter_RejectsNil(t *testing.T) {
 	_, err := newManagerPromoter(nil, nil)
 	require.Error(t, err)
+}
+
+// TestRelationRuleRefusal_Messages pins that a refused edge (TKT-ZNS7V8) is
+// reported as a refused relation, not as a field the caller may not write.
+func TestRelationRuleRefusal_Messages(t *testing.T) {
+	const rule = "relation-affordance:not-creatable:affects"
+	err := fmt.Errorf("write: %w", &affordances.FieldWriteError{
+		Rule: affordances.RuleRelationNotCreatable, Path: "affects", Reason: "not creatable",
+	})
+
+	promoted := classifyPromote(err)
+	require.NotNil(t, promoted)
+	require.Equal(t, http.StatusForbidden, promoted.Status)
+	require.Equal(t, rule, promoted.Rule)
+	require.Contains(t, promoted.Title, "relation")
+
+	checked := outputCheckDenial(err)
+	require.Equal(t, rule, checked.Rule)
+	require.NotContains(t, checked.Title, "field")
+
+	require.Equal(t, realtime.OutputCodeForbidden, classifiedFailure(err).Code)
+	field := &affordances.FieldWriteError{Rule: affordances.RuleFieldReadOnly, Path: "status"}
+	require.Equal(t, realtime.OutputCodeFieldDenied, classifiedFailure(field).Code)
+	require.Contains(t, outputCheckDenial(field).Title, "field")
 }

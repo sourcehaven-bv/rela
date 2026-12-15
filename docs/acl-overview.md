@@ -464,7 +464,9 @@ roles:
 
 A principal who is both `editor` and `triager` may add and remove `blocks`
 edges: the editor's grants cover them, and the triager's block cannot take
-that away. The rule that a role conferred on the row does not count applies
+that away. These rules hold on every path that writes for a caller; see
+[Relation rules on every write path](acl-security.md#relation-rules-on-every-write-path).
+The rule that a role conferred on the row does not count applies
 only to a conferred role that names no grant for the relation type. A
 conferred role whose own grant for the type passes still counts for create,
 remove and the meta fields it lists (BUG-J788RRX).

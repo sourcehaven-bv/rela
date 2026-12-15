@@ -16,19 +16,14 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// ruleKindProposedEdge is the RuleKind of a proposed relation that the
-// relation gate of the transport refuses.
-const ruleKindProposedEdge = "relation-affordance"
-
 // warningDeletesRelations is the code of the warning that a proposed delete
 // removes relations, and the entities it owns, along with the entity.
 const warningDeletesRelations = "delete_takes_relations"
 
 // opPlan plans one op. m is a planning handle, so nothing it calls can write.
 type opPlan struct {
-	m     *Manager
-	edges RowRefEdgeGate
-	sib   siblings
+	m   *Manager
+	sib siblings
 	// self is the planned create that the checks run for again, when a later
 	// op builds on it. Zero for a new create.
 	self entity.Ref
@@ -49,8 +44,7 @@ func (c *Changesets) Plan(ctx context.Context, earlier []ChangeOp, op ChangeOp) 
 	sib := newSiblings(earlier)
 	m := planningHandle(c.m)
 	m.deps.ReservedIDs = withSiblings{ReservedIDs: c.m.deps.ReservedIDs, sib: sib}
-	p := &opPlan{m: m, edges: c.edges, sib: sib}
-	ctx = WithRowRefEdgeGate(ctx, c.edges)
+	p := &opPlan{m: m, sib: sib}
 	if err := op.checkShape(); err != nil {
 		return PlannedOp{}, err
 	}
@@ -345,19 +339,11 @@ func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if _, err = prepareRelationFrom(ctx, p.m, key, opts, source, srcErr, target); err != nil {
 		return PlannedOp{}, err
 	}
-	rows, err := p.sourceRows(ctx, key, source, created)
+	sources, err := p.edgeSources(ctx, key)
 	if err != nil {
 		return PlannedOp{}, err
 	}
-	err = requireEdge(ctx, p.edges.RelationCreatable, rows, key.Type, "create")
-	if err != nil {
-		return PlannedOp{}, err
-	}
-	if len(created) > 0 {
-		err = p.checkCreatedMeta(ctx, rows, key.Type, op.Values)
-	} else {
-		err = checkRelationMetaWrite(ctx, p.m, key, op.Values, nil)
-	}
+	err = p.checkMeta(ctx, sources, key.Type, op.Values)
 	if err != nil {
 		return PlannedOp{}, err
 	}
@@ -365,6 +351,9 @@ func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 		return PlannedOp{}, fmt.Errorf("%w: %s --%s--> %s", ErrRelationAlreadyExists,
 			entity.FormatStateRef(key.From, key.FromFace), key.Type, key.To)
 	} else if !errors.Is(err, store.ErrNotFound) {
+		return PlannedOp{}, err
+	}
+	if err := judgeRelationOp(ctx, p.m, sources, key.Type, acl.OpCreate); err != nil {
 		return PlannedOp{}, err
 	}
 	var needs []int
@@ -397,11 +386,11 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if err != nil {
 		return PlannedOp{}, fmt.Errorf("delete relation: %w", err)
 	}
-	rows, err := p.sourceRows(ctx, key, source, nil)
+	sources, err := p.edgeSources(ctx, key)
 	if err != nil {
 		return PlannedOp{}, err
 	}
-	if err := requireEdge(ctx, p.edges.RelationRemovable, rows, key.Type, "remove"); err != nil {
+	if err := judgeRelationOp(ctx, p.m, sources, key.Type, acl.OpDelete); err != nil {
 		return PlannedOp{}, err
 	}
 	return PlannedOp{Op: ChangeOp{Kind: ChangeUnrelate, Relation: key}}, nil
@@ -501,71 +490,92 @@ func createdFamily(creates []ChangeOp) entityFamily {
 	return out
 }
 
-// sourceRows returns the rows of a relation's source that its gates judge:
-// those the creates in created make, or else the stored face the tail of key
-// names, or every stored face without one. It is never empty without an error.
-func (p *opPlan) sourceRows(
-	ctx context.Context, key entity.RelationKey, source entityFamily, created []ChangeOp,
-) ([]*entity.Entity, error) {
-	if len(created) > 0 {
-		rows := make([]*entity.Entity, 0, len(created))
-		for _, op := range created {
-			row, _, err := p.again(ctx, op, slices.Concat([]ChangeOp{op}, p.sib.patches[op.Ref]))
-			if err != nil {
-				return nil, err
-			}
-			rows = append(rows, row)
+// edgeSources is [relationSources] as it would answer after the earlier ops,
+// with the rows they create and the values they give. A created row counts as
+// a hidden face unless the caller reads every row like it: no stored row can
+// answer whether they will read this one.
+func (p *opPlan) edgeSources(ctx context.Context, key entity.RelationKey) ([]acl.EdgeSource, error) {
+	if !fieldGated(p.m) {
+		return nil, nil
+	}
+	rows, err := p.createdRows(ctx, key)
+	if err != nil {
+		return nil, err
+	}
+	var sources []acl.EdgeSource
+	switch {
+	case len(rows) == 0:
+		sources, err = relationSources(ctx, p.m, key, nil)
+	case !key.FromFace.IsImplicit():
+		sources = []acl.EdgeSource{{Row: rows[0]}}
+	default:
+		var stored []*entity.Entity
+		if _, stored, err = sourceRows(ctx, p.m, key.From); err != nil {
+			return nil, err
 		}
-		return rows, nil
+		sources, err = sourcesOfRows(ctx, p.m, slices.Concat(rows, stored))
 	}
-	faces := source.faces
-	if !key.FromFace.IsImplicit() {
-		faces = []entity.Face{key.FromFace}
+	if err != nil {
+		return nil, err
 	}
-	rows := make([]*entity.Entity, 0, len(faces))
-	for _, face := range faces {
-		row, err := p.m.deps.Store.GetEntity(ctx, entity.Ref{ID: source.id, Face: face})
+	for i := range rows {
+		all, readErr := readsEveryRow(ctx, p.m, rows[i].Type, rows[i].Face)
+		if readErr != nil {
+			return nil, readErr
+		}
+		sources[i].HiddenFace = !all
+	}
+	for i := len(rows); i < len(sources); i++ {
+		if sources[i].Row, err = p.patched(ctx, sources[i].Row); err != nil {
+			return nil, err
+		}
+	}
+	return sources, nil
+}
+
+// createdRows returns the rows that the earlier ops create for the source of
+// key, with the patches of those rows.
+func (p *opPlan) createdRows(ctx context.Context, key entity.RelationKey) ([]*entity.Entity, error) {
+	var rows []*entity.Entity
+	for _, op := range p.sib.created(key.From, key.FromFace) {
+		row, _, err := p.again(ctx, op, slices.Concat([]ChangeOp{op}, p.sib.patches[op.Ref]))
 		if err != nil {
 			return nil, err
 		}
 		rows = append(rows, row)
 	}
-	if len(rows) == 0 {
-		return nil, store.ErrNotFound
-	}
 	return rows, nil
 }
 
-// requireEdge asks the relation gate of the transport about each row in from.
-// The manager's own checks ran first, so a caller the gate refuses may hear
-// that an end is missing, which those checks tell an ordinary writer too.
-func requireEdge(
-	ctx context.Context, allowed func(context.Context, *entity.Entity, string) (bool, error),
-	from []*entity.Entity, relType, verb string,
-) error {
-	for _, row := range from {
-		ok, err := allowed(ctx, row, relType)
-		if err != nil {
-			return err
-		}
-		if !ok {
-			return &acl.ForbiddenError{Decision: acl.Decision{
-				Reason:   "you may not " + verb + " " + relType + " relations here",
-				RuleKind: ruleKindProposedEdge, RuleID: relType,
-			}}
-		}
+// patched returns the stored row with the values the earlier patches give it.
+func (p *opPlan) patched(ctx context.Context, row *entity.Entity) (*entity.Entity, error) {
+	ops := p.sib.patches[row.Ref()]
+	if len(ops) == 0 {
+		return row, nil
 	}
-	return nil
+	patch := foldPatches(ops...)
+	out := row.Clone()
+	if out.Properties == nil {
+		out.Properties = map[string]any{}
+	}
+	maps.Copy(out.Properties, patch.Properties)
+	for _, name := range patch.MetaUnset {
+		delete(out.Properties, name)
+	}
+	if patch.Content != nil {
+		out.Content = *patch.Content
+	}
+	return out, p.m.deps.Computed.Evaluate(ctx, out)
 }
 
-func (p *opPlan) checkCreatedMeta(
-	ctx context.Context, rows []*entity.Entity, relType string, set map[string]any,
+func (p *opPlan) checkMeta(
+	ctx context.Context, sources []acl.EdgeSource, relType string, set map[string]any,
 ) error {
 	if len(set) == 0 {
 		return nil
 	}
-	for _, row := range rows {
-		if err := p.m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, relType, set, nil); err != nil {
+	for _, src := range sources {
+		if err := p.m.deps.FieldGate.CheckRelationMetaWrite(ctx, src, relType, set, nil); err != nil {
 			return err
 		}
 	}
