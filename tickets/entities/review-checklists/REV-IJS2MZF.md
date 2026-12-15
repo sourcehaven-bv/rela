@@ -54,7 +54,7 @@ RR-2BV5Y7U (nit, wont-fix).
 - ACL and field gates apply: PASS (TestAttachFile_Refusals, OutsideRequestIsGated).
 - Size and MIME limits apply: PASS (SizeLimitApplies, Refusals, SniffContradicts).
 - Refusals return nil, err; misuse raises: PASS (lua ArgumentMisuseRaises, ErrorIsReturned).
-- Flow steps and schedules get the binding: PASS (TestScheduledLuaWriteDeps_CarriesAttachFile).
+- Flow steps and schedules get the binding: PASS (TestScheduledLuaWriteDeps_CarriesAttachmentBindings).
 
 ## Documentation (enhancements only)
 
