@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
@@ -90,6 +91,10 @@ func (r *Reviewer) Resolve(ctx context.Context, req ResolveRequest) error {
 			class: classInvalid}
 	}
 	version, err := r.deps.Checker.CheckResolution(ctx, cs.Ops[i].Target, req.Property, req.Validator)
+	if errors.Is(err, entitymanager.ErrEntityNotFound) {
+		return &RefusedError{Reason: "the entity of this change does not exist or cannot be read", Err: entitymanager.ErrEntityNotFound,
+			class: classNotFound}
+	}
 	if err != nil {
 		return err
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -162,6 +163,15 @@ func TestResolve_Refuses(t *testing.T) {
 		ask.Property, ask.Hunk = "", 1
 		require.Error(t, r.Resolve(f.bob(t), ask))
 	})
+	t.Run("an unreadable row is not named", func(t *testing.T) {
+		f, _, ask := setup(t)
+		r, err := proposer.NewReviewer(proposer.ReviewDeps{Checker: goneRow{}, Store: f.props, Clock: f.clock})
+		require.NoError(t, err)
+		err = r.Resolve(f.bob(t), ask)
+		require.ErrorIs(t, err, entitymanager.ErrEntityNotFound)
+		assert.NotContains(t, err.Error(), "T-1")
+		assert.Empty(t, f.stored(t, ask.Changeset).Ops[0].Resolved)
+	})
 	t.Run("nobody", func(t *testing.T) {
 		_, r, ask := setup(t)
 		assert.ErrorIs(t, r.Resolve(context.Background(), ask), proposer.ErrNoPrincipal)
@@ -226,4 +236,12 @@ func TestApplyOpsOf_CarriesResolutions(t *testing.T) {
 	cs.Ops[0].State = proposals.OpRejected
 	_, err = proposer.ApplyOpsOf(cs, []int{cs.Ops[0].Seq})
 	require.Error(t, err)
+}
+
+// goneRow answers as the entity manager does for a row the reviewer cannot
+// read.
+type goneRow struct{}
+
+func (goneRow) CheckResolution(_ context.Context, ref entity.Ref, _, _ string) (string, error) {
+	return "", fmt.Errorf("%w: %s", entitymanager.ErrEntityNotFound, ref.ID)
 }
