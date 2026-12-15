@@ -1,11 +1,7 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package relaserver
 
 import (
 	"context"
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -36,14 +32,11 @@ func TestNewServer_AffordanceProfileWithFieldRules(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Setenv("RELA_AFFORDANCE_PROFILE", tc.profile)
-			dir := newConfigProject(t)
-			require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte(tc.acl), 0o644))
 			f := &serverFlags{
-				projectDir: dir, bind: "127.0.0.1", port: "8080",
+				projectDir: writeServerProject(t, tc.acl), bind: "127.0.0.1", port: "8080",
 				principalHeader: "X-User", jwtHeader: "X-Auth-Assertion",
 			}
-			svc, err := discoverProject(f)
-			require.NoError(t, err)
+			svc := discoverOnBackend(t, f)
 			t.Cleanup(func() { _ = svc.Close() })
 			srv, err := newServer(context.Background(), f, svc, nil)
 			if tc.refused {
