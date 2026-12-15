@@ -512,9 +512,8 @@ func errDeletedEarlier(id string) error {
 func (p *opPlan) relationSource(
 	ctx context.Context, key entity.RelationKey,
 ) (source entityFamily, created []ChangeOp, err error) {
-	created = p.sib.created(key.From, key.FromFace)
+	created = sourceCreates(p.sib, key)
 	if len(created) > 0 && !key.FromFace.IsImplicit() {
-		created = created[len(created)-1:]
 		source = createdFamily(created)
 		headers, headErr := store.FamilyHeaders(ctx, p.m.deps.Store, key.From)
 		source.planned = len(headers) == 0
@@ -611,14 +610,15 @@ func (p *opPlan) createdRows(ctx context.Context, key entity.RelationKey) ([]*en
 	return rows, nil
 }
 
-// sourceCreates returns the earlier creates of the source of key. For a named
-// face only the last one counts: an earlier op deleted the ones before it.
+// sourceCreates returns the earlier creates of the source of key, the last
+// one of each face: an earlier op deleted the ones before it.
 func sourceCreates(sib siblings, key entity.RelationKey) []ChangeOp {
-	created := sib.created(key.From, key.FromFace)
-	if len(created) > 1 && !key.FromFace.IsImplicit() {
-		created = created[len(created)-1:]
+	var out []ChangeOp
+	for _, op := range sib.created(key.From, key.FromFace) {
+		out = slices.DeleteFunc(out, func(o ChangeOp) bool { return o.Ref == op.Ref })
+		out = append(out, op)
 	}
-	return created
+	return out
 }
 
 // patched returns the stored row with the values the earlier patches give it.
