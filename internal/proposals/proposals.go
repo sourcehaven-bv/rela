@@ -264,7 +264,8 @@ type Erasure struct {
 	MovedBytes int `json:"moved_bytes,omitempty"`
 }
 
-// Op is one proposed write.
+// Op is one proposed write. It is a store document, never served to a client
+// as is: BaseVersion and [Resolution.Version] must stay on the server.
 //
 // Target is the entity a create, patch or delete acts on; a create's id is
 // allocated when it is proposed, so later ops can refer to it. Type is the

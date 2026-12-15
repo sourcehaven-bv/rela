@@ -29,6 +29,10 @@ const MaxResolvedHunk = 200
 // a proposer never sees it, and a reviewer gets the caller-view validator
 // instead. Any write to the row voids the resolution, because the version no
 // longer matches.
+//
+// Resolution is a store document, like [Op]: neither is ever served to a
+// client. A transport that shows resolutions (TKT-45J3MAF) maps them to its
+// own type without Version.
 type Resolution struct {
 	// Property names the property; empty is the body.
 	Property string `json:"property,omitempty"`
