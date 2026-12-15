@@ -10,7 +10,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/canonical"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -66,4 +68,10 @@ func openFor(t *testing.T, svc *appbuild.Services, kept proposals.Store) time.Du
 // proposal store refuses.
 func TestProposalLifetimeCaps(t *testing.T) {
 	assert.Equal(t, proposals.MaxLifetime, metamodel.MaxProposalLifetime)
+}
+
+// TestBodyFieldNames pins the body's name in a validator to the one acl.yaml
+// uses, so a hidden body never goes back into the hash.
+func TestBodyFieldNames(t *testing.T) {
+	assert.Equal(t, acl.ContentField, canonical.BodyField)
 }

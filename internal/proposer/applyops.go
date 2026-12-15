@@ -12,7 +12,8 @@ import (
 // Check take them, with the pending ops in selected marked selected. It
 // carries the stored base, the reviewer who edited each op and the reviewers'
 // resolutions. A TakeAlong digest is the reviewer's, so the caller sets it.
-// It refuses a selected seq that is not a pending op with its values.
+// It refuses a selected seq whose op is not pending; a seq the changeset does
+// not have selects nothing.
 func ApplyOpsOf(cs proposals.Changeset, selected []int) ([]entitymanager.ApplyOp, error) {
 	out := make([]entitymanager.ApplyOp, 0, len(cs.Ops))
 	for _, op := range cs.Ops {

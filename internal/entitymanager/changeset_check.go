@@ -114,6 +114,10 @@ const (
 // rather than an error. Properties and a body the reviewer on ctx cannot read
 // are conflicts whatever their values, so editing an op and checking it
 // again cannot test guesses. An error is about the selection as a whole.
+//
+// The bodies of one run share a diff budget, so whether a body is judged by
+// hunks or as one unit depends on the other bodies in sel. Apply judges its own
+// selection again; where it falls back to one unit it is the stricter of the two.
 func (c *Changesets) Check(ctx context.Context, sel []ApplyOp) ([]OpCheck, error) {
 	ctx = withAffordanceProbe(ctx)
 	m := checkingHandle(FieldGated(c.m))
