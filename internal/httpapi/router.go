@@ -735,18 +735,13 @@ func responseGates(h http.Handler, a *App) http.Handler {
 // relation write, so a rows cell cannot add or remove an edge a relation
 // PATCH would refuse (TKT-9KSM2MR).
 func attachRowRefEdgeGate(next http.Handler, a *App) http.Handler {
-	gate := relationGate(a)
-	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		next.ServeHTTP(w, r.WithContext(entitymanager.WithRowRefEdgeGate(r.Context(), gate)))
-	})
-}
-
-// relationGate is the gate of a relation write that is not a relation request.
-func relationGate(a *App) copyEdgeGate {
-	return copyEdgeGate{
+	gate := copyEdgeGate{
 		affordances: func() affordanceService { return a.affordances },
 		visible:     a.visibleReader,
 	}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		next.ServeHTTP(w, r.WithContext(entitymanager.WithRowRefEdgeGate(r.Context(), gate)))
+	})
 }
 
 // attachReadTime stamps the request's read time on its context (see

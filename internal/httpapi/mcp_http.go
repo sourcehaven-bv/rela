@@ -105,13 +105,6 @@ type MCPHost struct {
 	// per call because the schema hot-reloads.
 	DefaultWorld func() string
 
-	// RelationGate is the gate a relation write on the data-entry API passes,
-	// for a relation that an MCP client proposes.
-	//
-	// Nil: accepted while nothing can be proposed (no
-	// appbuild.WithProposals); the MCP wiring rejects it otherwise.
-	RelationGate entitymanager.RowRefEdgeGate
-
 	// Comments runs the data-entry API's comment operations for the MCP
 	// comment tools (TKT-QIQO1W).
 	//
@@ -165,7 +158,6 @@ func mcpHost(a *App) MCPHost {
 			return mcpWorldReadable(ctx, a, name)
 		},
 		DefaultWorld: func() string { return effectiveDefaultWorld(a) },
-		RelationGate: relationGate(a),
 		Comments:     mcpComments(a.comments),
 		Actions:      mcpActions(a.write),
 	}

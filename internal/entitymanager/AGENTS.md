@@ -78,6 +78,11 @@ read (raw) → read gate → IsLocked guard → authorize → field gate → mer
 - The gate constrains **caller-authored** changes only. Automation-derived
   properties are system writes and are deliberately not gated, or a user who
   cannot author `status` could never trigger an automation that sets it.
+- On a `FieldGated` handle the same gate asks the `relations:` rules for
+  every edge the caller adds or removes (`relation_op_gate.go`). A new write
+  that adds or removes a caller's edge calls `checkRelationCreate` or
+  `checkRelationRemove` after the ACL and the read gate of both ends. Cascade
+  deletes, scope clears and type conversions do not ask, on purpose.
 - **Elevation is total**: `bypass_acl` skips the field gate as well as the
   row ACL, and `recordACLBypass` still fires. A half-elevated handle that
   silently drops some property writes is the confusing contract the
@@ -178,6 +183,12 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
 
 - The caller records a refusal as `denied-write` and limits the rate of calls.
   `Plan` does neither.
+- The `relations:` rules of a proposed edge are the ones a `FieldGated` write
+  asks (`judgeRelationOp`). `edgeSources` judges the source with the rows and
+  values of the earlier ops. A row they create counts as hidden unless the
+  proposer reads every row of its type and face, so a role with a conditional
+  read can be refused an edge that a live write after the create would allow.
+  Do not add a second relation gate to the planner.
 - A new check in an ordinary write belongs in `Plan` too, unless it is in the
   next list.
 - Only the apply checks these, because they depend on several ops, or on what
@@ -186,6 +197,8 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   `enforce: write` rules; channel delete guards; a delete that takes along an
   entity a later op names. A condition that reads stored relations does not
   see the earlier ops, and neither does the check on stored unique values.
+  Whether the proposer may read or write a stored row is judged on its stored
+  values, and a row ref on the stored faces of its source.
 - A refusal and a warning of `Plan` must not say more about hidden data than the
   ordinary write does. So every delete gets the same warning. The caller refuses
   a delete without cascade when `PlannedOp.TakesRelations` is set.
@@ -195,6 +208,9 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   such an op would tell a hidden row from a deleted one. For the same reason
   `ChangeOp.AddsFace` marks a create of another face of a stored entity only
   when the proposer can read that entity.
+- The apply must ask the `relations:` rules again. An edge can be allowed only
+  because an earlier op patches its source, and `Needs` lists creates, not
+  patches.
 - Only ids that rela generated are reserved. A proposer must not be able to
   move the numbering of live creates by choosing an id.
 
@@ -233,6 +249,11 @@ Rules for changes here:
   names the reviewer who edited that op.
 - Bounds, scopes, ownership and relation rules are judged over all relations and
   updated rows together, before the first of them is written.
+- Step 2 asks the `relations:` rules of every relate and unrelate again
+  (`applyRun.edgeSources`). It judges the source as the selection writes it:
+  the candidate of a create, the updated row of a patch. So a patch in the
+  selection can allow an edge, or refuse it, whatever its place in the order.
+  Row refs are judged by the manager's own gate.
 - Step 4 marks its ctx with `store.ContextReadsView` where a rule must see the
   selection. The ACL graph and the `related(...)` binder then read the open
   transaction. A trigger on a stored row stays unmarked, as on an ordinary

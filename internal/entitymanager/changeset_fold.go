@@ -80,10 +80,17 @@ func refusedProperties(err error) []string {
 		out = append(out, g.Prop)
 	}
 	var denied interface{ DeniedProperty() string }
-	if errors.As(err, &denied) {
+	if errors.As(err, &denied) && !refusesEdge(err) {
 		out = append(out, denied.DeniedProperty())
 	}
 	return out
+}
+
+// refusesEdge reports whether err refuses adding or removing an edge. Such a
+// refusal names a relation type, not a property of the row.
+func refusesEdge(err error) bool {
+	var edge interface{ RefusesEdge() bool }
+	return errors.As(err, &edge) && edge.RefusesEdge()
 }
 
 // topProperty returns the property that a path into a row or list starts with.

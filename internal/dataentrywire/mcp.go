@@ -140,7 +140,7 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 	if recs := appbuild.Records(svc); recs != nil {
 		deps.Records = recs
 	}
-	if err := wireProposals(&deps, svc, host); err != nil {
+	if err := wireProposals(&deps, svc); err != nil {
 		return relamcp.Deps{}, err
 	}
 	if host.Actions != nil {
@@ -171,12 +171,10 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 }
 
 // wireProposals lets a client in proposal mode propose its writes. They pass
-// the field gate of its live writes, and the relation gate of the data-entry
-// API as well. A live create_relation or delete_relation over MCP does not pass
-// the latter, so a proposal is stricter there. Without [appbuild.WithProposals]
-// this changes nothing.
-func wireProposals(deps *relamcp.Deps, svc *appbuild.Services, host httpapi.MCPHost) error {
-	p, err := appbuild.ProposalsThrough(svc, appbuild.FieldGatedEntityManager(svc), host.RelationGate)
+// the field gate and the relation rules of its live writes. Without
+// [appbuild.WithProposals] this changes nothing.
+func wireProposals(deps *relamcp.Deps, svc *appbuild.Services) error {
+	p, err := appbuild.ProposalsThrough(svc, appbuild.FieldGatedEntityManager(svc))
 	if err != nil {
 		return err
 	}

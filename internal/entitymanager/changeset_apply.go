@@ -204,14 +204,14 @@ func keptWrites(err error) bool {
 }
 
 func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest) (*ApplyResult, error) {
-	ctx, cancel := context.WithCancelCause(WithRowRefEdgeGate(ctx, c.edges))
+	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
 	deps := m.deps
 	if deps.TransitionGuard != nil {
 		deps.TransitionGuard = &judgedGuard{inner: deps.TransitionGuard, held: map[[2]string]bool{}}
 	}
 	m = &Manager{deps: deps, fieldGate: m.fieldGate}
-	a := &applyRun{m: m, edges: c.edges, req: req, refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}}
+	a := &applyRun{m: m, req: req, refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}}
 	a.fold()
 	if err := a.refusal(); err != nil {
 		return nil, err
@@ -309,9 +309,8 @@ func (op ChangeOp) onEdge() bool { return op.Kind == ChangeRelate || op.Kind == 
 // applyRun is one attempt of [Changesets.Apply]. Its steps run in the order
 // fold, judge, prepareWrites, storeAll, followUp.
 type applyRun struct {
-	m     *Manager
-	edges RowRefEdgeGate
-	req   ApplyRequest
+	m   *Manager
+	req ApplyRequest
 
 	refused map[int]error
 	outcome map[int]*ApplyOutcome

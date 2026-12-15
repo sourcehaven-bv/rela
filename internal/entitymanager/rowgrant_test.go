@@ -258,7 +258,7 @@ func TestRowGrants_LinkFromANewEntity(t *testing.T) {
 func TestRowGrants_PlanAsksTheLiveQuestion(t *testing.T) {
 	t.Parallel()
 	f := newRowGrantFixture(t, concBackends[0])
-	planner, err := entitymanager.NewChangesets(f.mgr, &askedEdgeGate{denied: map[string]bool{}})
+	planner, err := entitymanager.NewChangesets(f.mgr)
 	require.NoError(t, err)
 	_, err = planner.Plan(f.ctx, nil, patchOp("I-open", map[string]any{"title": "New"}))
 	require.NoError(t, err)
