@@ -134,7 +134,7 @@ who is trusted but can make mistakes. No new write path and no new stored data.
 | 7 | `include` returns a hidden row. | Includes pass the ACL, as on a list read. | `TestQueryRows_IncludeHidesRows` |
 | 8 | A condition that did not compile for one type lets its rows through. | The read fails for the whole query. A condition is never looked up for a type the query does not read. | `TestQueryRows_UncompiledConditionFails` |
 | 9 | `world` or `as_of` applies to one type only, or not at all. | The route is declared for both, and each per-type read takes them from the request. | `TestQueryRows_UnderAWorld`; `TestQueryRows_AsOf` on SQLite, because the file store has no history |
-| 10 | One request is expensive. | The limits above. A request runs one text search, whatever the number of types. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestTerms` and `TestIndex_SearchLimits` for a search, `TestListReads_RefuseAnUnusableQuery` for its 400; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestTextSearch_RunsOncePerRequest` for 1 and 20 types; `TestQueryRows_StoreCalls` |
+| 10 | One request is expensive. | The limits above. A request runs one text search, whatever the number of types. Loading the matched rows still grows with the number of types. The number of store calls does not depend on the rows. | `TestQueryRows_Limits`: the limits of the route, at and one above; `TestTerms` and `TestIndex_SearchLimits` for a search, `TestListReads_RefuseAnUnusableQuery` for its 400; `TestListSort_IsBounded`; `TestPagination_RefusesAPageThatOverflows`; `TestTextSearch_RunsOncePerRequest` for 1 and 20 types; `TestQueryRows_StoreCalls` |
 | 10a | The refusal of a search tells which words hidden rows hold. | A search is refused on its text only, before the index is read. No cap on the matches comes before the ACL. | `TestSearch_RefusalDoesNotDependOnHiddenRows`: whether a search is refused, and the status, are the same with and without hidden rows, at and over each limit; `TestIndex_SearchLimits`, also on an empty index; `TestIndex_SearchAdmitsEveryHit` |
 | 11 | An undeclared parameter widens or changes the selection. | Refused with 400. | `TestQueryRows_RefusesUndeclared`: among others `query_id`, `query_mark`, `list_id`, `scope_page`, `group_by`, `include_content`, `relation` and `filter[...]`, and a malformed query string and invalid text; `TestListReads_RefuseAnUnusableQuery` for every list route |
 | 11a | A link to the next page leads to a wider selection. | A link repeats the path and query of the request, or there is no header. | `TestPaginationLinks_KeepTheSelection`, `TestPaginationLinks_LeavesOutALongHeader`, and `TestQueryRows_AsOf` for an instant |
@@ -155,6 +155,8 @@ their own, as on a list read.
 - A search on the file store keeps a short record of every match in memory, about
 1 KB each. There is no cap, because a cap before the ACL would let hidden rows
 take the place of visible ones.
+- A broad search over a query with many types loads up to 1,000 matched rows
+for each type, so it costs more than the same search over one type.
 
 ## Acceptance
 
