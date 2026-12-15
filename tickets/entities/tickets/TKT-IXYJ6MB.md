@@ -91,7 +91,10 @@ without postgres.
 - `pkg/relaserver/watcher_gitcrypt_test.go`: how fsstore reads a locked
 git-crypt file.
 
-`internal/dataentrywire/relation_rules_test.go` is not on develop yet (PR 445).
+- `internal/dataentrywire/relation_rules_test.go` (group 2): its setup now
+  passes `backendtest.DSN`. It reads denied writes through
+  `backendtest.AuditRecords`, because the database builds keep the audit log
+  in the database rather than in the memory sink.
 
 No test failed on postgres because of a difference in behavior.
 
