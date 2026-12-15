@@ -477,8 +477,8 @@ func (s *FSStore) parseEntityFromPath(data []byte, path string) (*entity.Entity,
 // index holds under another case (BUG-XU5O0WO). After a case-only rename a
 // case-insensitive disk still opens the old name, so its event must not
 // index it again: a later delete of that ghost would remove the real file.
-// The directory is listed only when key is unknown and a case variant is
-// indexed, so ordinary events pay one map lookup and one scan at most.
+// An event for an unknown key scans the whole index for a case variant;
+// the directory is listed only when one is found.
 func staleCaseAlias[V any](s *FSStore, index map[string]V, key, path string) bool {
 	if _, ok := index[key]; ok {
 		return false
