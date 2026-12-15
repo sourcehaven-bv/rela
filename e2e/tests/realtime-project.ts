@@ -605,13 +605,13 @@ export const BUSY_BOARD = {
 } as const;
 
 /**
- * Adds BUSY_BOARD to the data-entry.yaml written by the fixture, and an
+ * Adds BUSY_BOARD to the app.yaml written by the fixture, and an
  * `owner` string property to `feature` in its schema.yaml.
  */
 export function addBusyBoard(dir: string): void {
   addFeatureOwner(dir);
 
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
   const board = `kanbans:
   ${BUSY_BOARD.id}:
@@ -628,43 +628,43 @@ export function addBusyBoard(dir: string): void {
       fields:
         - busy: ${ROOM.type}
 `;
-  if (!/^kanbans:\n/m.test(yaml)) throw new Error("addBusyBoard: data-entry.yaml has no kanbans block");
+  if (!/^kanbans:\n/m.test(yaml)) throw new Error("addBusyBoard: app.yaml has no kanbans block");
   writeAtomic(file, yaml.replace(/^kanbans:\n/m, board));
 }
 
 /**
  * Gives ROOM a compact session header (TKT-56TPOTE): adds
- * `channels.room.session.display: compact` to the data-entry.yaml written by
+ * `channels.room.session.display: compact` to the app.yaml written by
  * the fixture.
  */
 export function addCompactSession(dir: string): void {
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
-  if (/^channels:/m.test(yaml)) throw new Error("addCompactSession: data-entry.yaml already has a channels block");
+  if (/^channels:/m.test(yaml)) throw new Error("addCompactSession: app.yaml already has a channels block");
   writeAtomic(file, `${yaml.trimEnd()}\nchannels:\n  ${ROOM.type}:\n    session:\n      display: compact\n`);
 }
 
 /**
  * Places ROOM above the relations on the entity page (TKT-VXBE16H): adds
- * `channels.room.placement: above_relations` to the data-entry.yaml written
+ * `channels.room.placement: above_relations` to the app.yaml written
  * by the fixture.
  */
 export function addRoomAboveRelations(dir: string): void {
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
-  if (/^channels:/m.test(yaml)) throw new Error("addRoomAboveRelations: data-entry.yaml already has a channels block");
+  if (/^channels:/m.test(yaml)) throw new Error("addRoomAboveRelations: app.yaml already has a channels block");
   writeAtomic(file, `${yaml.trimEnd()}\nchannels:\n  ${ROOM.type}:\n    placement: above_relations\n`);
 }
 
 /**
  * Makes QUIET's progress and step types quiet (TKT-LKIVLR2): adds
  * `display: collapsed` for both under `channels.room.messages` in the
- * data-entry.yaml written by the fixture.
+ * app.yaml written by the fixture.
  */
 export function addQuietRun(dir: string): void {
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
-  if (/^channels:/m.test(yaml)) throw new Error("addQuietRun: data-entry.yaml already has a channels block");
+  if (/^channels:/m.test(yaml)) throw new Error("addQuietRun: app.yaml already has a channels block");
   const messages = [QUIET.progressType, QUIET.stepType].map((t) => `      ${t}:\n        display: collapsed\n`).join("");
   writeAtomic(file, `${yaml.trimEnd()}\nchannels:\n  ${ROOM.type}:\n    messages:\n${messages}`);
 }
@@ -672,13 +672,13 @@ export function addQuietRun(dir: string): void {
 /**
  * Marks QUIET's progress and step types as types people do not post
  * (TKT-WC63SNN): adds `offer: false` for both under `channels.room.messages`
- * in the data-entry.yaml written by the fixture. Their messages stay in
+ * in the app.yaml written by the fixture. Their messages stay in
  * full view.
  */
 export function addOfferFalse(dir: string): void {
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
-  if (/^channels:/m.test(yaml)) throw new Error("addOfferFalse: data-entry.yaml already has a channels block");
+  if (/^channels:/m.test(yaml)) throw new Error("addOfferFalse: app.yaml already has a channels block");
   const messages = [QUIET.progressType, QUIET.stepType].map((t) => `      ${t}:\n        offer: false\n`).join("");
   writeAtomic(file, `${yaml.trimEnd()}\nchannels:\n  ${ROOM.type}:\n    messages:\n${messages}`);
 }
@@ -686,12 +686,12 @@ export function addOfferFalse(dir: string): void {
 /**
  * Shows the options of ASKED's question type as cards (TKT-GR1MXL5): adds
  * `display: cards` for it under `channels.room.messages` in the
- * data-entry.yaml written by the fixture.
+ * app.yaml written by the fixture.
  */
 export function addQuestionCards(dir: string): void {
-  const file = path.join(dir, "data-entry.yaml");
+  const file = path.join(dir, "app.yaml");
   const yaml = fs.readFileSync(file, "utf8");
-  if (/^channels:/m.test(yaml)) throw new Error("addQuestionCards: data-entry.yaml already has a channels block");
+  if (/^channels:/m.test(yaml)) throw new Error("addQuestionCards: app.yaml already has a channels block");
   const cards =
     `      ${ASKED.askType}:\n        display: cards\n        cards:\n` +
     `          items: ${ASKED.optionsProperty}\n          body: question\n          title: label\n` +

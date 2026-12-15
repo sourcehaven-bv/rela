@@ -5,7 +5,7 @@ title: The Postgres CI step covers every postgres-tagged package
 kind: ci
 location: .github/workflows/ci.yml (Postgres Backend → "Run composition-root wiring tests against PostgreSQL")
 status: active
-description: 'Extends AM-postgres-tagged-wiring-tests from appbuild+cli to every package holding a postgres-tagged file — adding internal/dataentry and internal/docscli, which CI compiled on every PR and never ran. The load-bearing addition is internal/dataentry: TestStoreEventBridgeCrossProcessSSE is the only end-to-end proof that a write in one process reaches another process''s SSE feed over LISTEN/NOTIFY (TKT-WZYWM9), on the payload path TKT-9TOEBH rewrote. Verified non-vacuous by mutation: with l.store.emit(fe.ev) removed from the pgstore listener, the step fails in 5.2s; unmutated it passes under -race. The step carries the enumerating grep inline so a future tagged package is visibly in or out of the list rather than silently omitted.'
+description: 'Extends AM-postgres-tagged-wiring-tests from appbuild+cli to every package holding a postgres-tagged file — adding internal/httpapi and internal/docscli, which CI compiled on every PR and never ran. The load-bearing addition is internal/httpapi: TestStoreEventBridgeCrossProcessSSE is the only end-to-end proof that a write in one process reaches another process''s SSE feed over LISTEN/NOTIFY (TKT-WZYWM9), on the payload path TKT-9TOEBH rewrote. Verified non-vacuous by mutation: with l.store.emit(fe.ev) removed from the pgstore listener, the step fails in 5.2s; unmutated it passes under -race. TestPostgresTestsRunInCI fails when the job leaves out a test that needs the postgres build or a database.'
 ---
 
 ## What it catches
@@ -16,14 +16,12 @@ live-reload in a multi-process postgres deployment. Before this, that path had
 and no job ran tagged tests outside `pgstore` and (since BUG-3KQW7P)
 `appbuild`/`cli`.
 
-## Known limitation
+## How it is enforced
 
-The completeness property — "the step's package list equals the set of
-postgres-tagged packages" — is enforced by a documented invariant and an inline
-grep recipe, **not** by an executing check. A new tagged package still relies on
-its author reading the comment.
+`TestPostgresTestsRunInCI` in `internal/archguard` reads the `go test` commands
+of the postgres job in `ci.yml`. It fails when that job does not select a test
+of a package that
 
-A guard test comparing the two sets would close that, but it needs a home
-outside any tagged package (it must run on the default build to be useful) and
-would have to parse the workflow YAML. Deliberately not built here; recorded on
-BUG-8HT4XN as the stronger follow-up rather than pretended.
+- has a build constraint on the `postgres` tag,
+- links `internal/appbuild` into its tests, or
+- reads `RELA_TEST_DATABASE_URL` in a test (BUG-TDQ7T2D).

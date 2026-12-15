@@ -132,7 +132,7 @@ on each other's prune. No reaper.
 - Caps (contract constants, enforced by every backend): `MaxOps` 200,
 `MaxOpenPerSource` 20, `MaxOpenPerIdentity` 100 (withdrawn and stale changesets
 count too, and expire within `MaxUnreviewedLifetime`, 7 days), `MaxChangesets` 2000, `MaxValueBytes` 16 KiB,
-`MaxTextBytes` 256 KiB, `MaxChangesetBytes` 2 MiB (kept in a stored byte count),
+`MaxTextBytes` 256 KiB, `MaxChangesetBytes` 2 MiB (computed as `Size(ops)` when ops are added or edited),
 `MaxWarnings` 20, `MaxNoteRunes` 500, `MaxPage` 200.
 - `Relation.To` is an entity id without a face: a relation's target is always
 the entity (content-states guide, step 3). `From` is a `Ref` because a
@@ -201,7 +201,9 @@ or an erasure) and `PurgeProposer` remove it earlier; pg tenant erase drops the 
 - [x] Integration test approach defined (not just unit tests)
 
 **Test Scenarios:** `proposalstest.RunAll` covers AC1-5 for each backend; pg
-adds schema isolation (AC6); `check_test.go` covers every validator.
+adds schema isolation (AC6); `internal/proposals/proposals_test.go` tests `CheckText`,
+`CheckValues` and `CheckOp` directly, and the other validators run through the
+backend suite.
 
 **Edge Cases:** empty ops list (refused); op on a faced type with a face; append
 after submit (refused); decide with an unknown seq (ErrConflict, nothing

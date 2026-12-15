@@ -291,7 +291,8 @@ func (d *faceDeletion) guardDelete(ctx context.Context) error {
 	return nil
 }
 
-// writeDelete authorizes again when the type changed since the first read. The
+// writeDelete authorizes again when the type changed since the first read, or
+// when the row's own values decide the verdict (TKT-3X3P163). The
 // store decides again whether this is the last face; an edge it removed that
 // was not authorized fails the delete, which a transactional store rolls back.
 func (d *faceDeletion) writeDelete(ctx context.Context, tx store.Store) error {
@@ -302,7 +303,7 @@ func (d *faceDeletion) writeDelete(ctx context.Context, tx store.Store) error {
 	if err != nil {
 		return err
 	}
-	if inTx.Type != d.current.Type {
+	if inTx.Type != d.current.Type || acl.WriteDependsOnRow(d.m.deps.ACL, inTx.Type) {
 		if aErr := d.authorizeFaceDelete(ctx, inTx); aErr != nil {
 			return aErr
 		}

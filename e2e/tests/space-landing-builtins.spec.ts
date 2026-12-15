@@ -36,10 +36,10 @@ const SPACES_YAML = `spaces:
 
 const test = base.extend({
   testProject: async ({ testProject }, use) => {
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     const yaml = fs.readFileSync(file, "utf8");
     const at = yaml.indexOf("\nnavigation:\n");
-    if (at < 0) throw new Error("fixture data-entry.yaml has no navigation:");
+    if (at < 0) throw new Error("fixture app.yaml has no navigation:");
     fs.writeFileSync(file, yaml.slice(0, at + 1) + SPACES_YAML);
     await use(testProject);
   },

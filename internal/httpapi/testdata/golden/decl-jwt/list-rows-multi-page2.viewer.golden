@@ -2,7 +2,7 @@ request: GET /api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2
 identity: signed assertion for viewer@example.test
 status: 200
 header X-Total-Count: 7
-header Link: </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="first", </api/v1/_lists/everything/rows?page=1&per_page=2>; rel="prev", </api/v1/_lists/everything/rows?page=3&per_page=2>; rel="next", </api/v1/_lists/everything/rows?page=4&per_page=2>; rel="last"
+header Link: </api/v1/_lists/everything/rows?page=1&per_page=2&sort=-title>; rel="first", </api/v1/_lists/everything/rows?page=1&per_page=2&sort=-title>; rel="prev", </api/v1/_lists/everything/rows?page=3&per_page=2&sort=-title>; rel="next", </api/v1/_lists/everything/rows?page=4&per_page=2&sort=-title>; rel="last"
 reads: CountMatched=2 GraphQueryHeaders=3 ListEntityHeaders=1 ListRelations=3 MatchingFaces=1 MatchingFacesBatch=1
 breadth: ListEntityHeaders=3/1 ListRelations=4/3 MatchingFaces=1/1 MatchingFacesBatch=1/1
 bodies: GraphQuery=2/3 ListEntityHeaders=0/1

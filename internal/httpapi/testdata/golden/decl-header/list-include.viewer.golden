@@ -2,7 +2,7 @@ request: GET /api/v1/tickets/?include=*
 identity: header viewer@example.test
 status: 200
 header X-Total-Count: 3
-header Link: </api/v1/tickets?page=1&per_page=25>; rel="first", </api/v1/tickets?page=1&per_page=25>; rel="last"
+header Link: </api/v1/tickets?include=%2A&page=1&per_page=25>; rel="first", </api/v1/tickets?include=%2A&page=1&per_page=25>; rel="last"
 reads: CountMatched=1 GraphQueryHeaders=2 ListEntityHeaders=2 ListRelations=5 MatchingFaces=2 MatchingFacesBatch=3
 breadth: ListEntityHeaders=12/2 ListRelations=13/5 MatchingFaces=5/2 MatchingFacesBatch=8/3
 bodies: GraphQuery=2/2 ListEntityHeaders=0/2

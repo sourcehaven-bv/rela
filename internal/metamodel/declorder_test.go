@@ -205,7 +205,7 @@ func TestDefaultWorldKey(t *testing.T) {
 			wantErr: `worlds: 2 worlds are declared (published, editorial) but default_world is not set; ` +
 				`add "default_world: <world>" so the default does not depend on declaration order`},
 		{name: "unset with two worlds names the alias", worlds: twoWorldsNoDefault,
-			wantErr: `a deprecated app.default_world in data-entry.yaml does not count; move it to schema.yaml`},
+			wantErr: `a deprecated app.default_world in app.yaml does not count; move it to schema.yaml`},
 		{name: "unset with three worlds", worlds: twoWorldsNoDefault + "  site:\n    select: published\n",
 			wantErr: `worlds: 3 worlds are declared (published, editorial, site) but default_world is not set`},
 		{name: "unset with one world", worlds: oneWorld},

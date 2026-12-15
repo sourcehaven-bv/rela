@@ -40,7 +40,7 @@ export function builtinTypeLabel(type: string): string | undefined {
 
 /**
  * The colours the picker offers, as data-entry styles name them. A kit shade
- * (`red/700`) or an operator colour is written in data-entry.yaml; the picker
+ * (`red/700`) or an operator colour is written in app.yaml; the picker
  * keeps such a value and previews it by its hue.
  */
 export const OPTION_COLORS = [

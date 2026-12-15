@@ -892,7 +892,7 @@ func rekeyStateFamily(
 	ctx context.Context, tx pgx.Tx, oldID, newID string,
 ) (states []*entity.Entity, renamed *entity.Entity, err error) {
 	states, err = scanEntities(ctx, tx,
-		`UPDATE entities SET id = $2, updated_at = now(), seq = nextval('rela_seq')
+		`UPDATE entities SET id = $2, updated_at = now(), id_since = now(), seq = nextval('rela_seq')
 		 WHERE id = $1
 		 RETURNING id, type, face, properties, content, updated_at`, oldID, newID)
 	if err != nil {

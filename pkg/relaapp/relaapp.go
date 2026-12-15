@@ -4,7 +4,7 @@
 // notifications. It never serves a network listener: its handler refuses a
 // request that arrives through a net/http server.
 //
-// Requests run as the desktop user: $RELA_DATAENTRY_USER when set, else
+// Requests run as the desktop user: $RELA_DEV_USER when set, else
 // the system user. Commands run ungated, because the host is the user's
 // own machine. The project's acl.yaml, if any, still applies to that user,
 // and notices are row-gated for that user. Secrets live in the OS keychain.
@@ -27,7 +27,7 @@ var (
 	// ErrClosed is returned by every operation on a closed project, and on
 	// a project whose setup was written.
 	ErrClosed = errors.New("relaapp: project closed")
-	// ErrNeedsSetup is returned by operations that need data-entry.yaml
+	// ErrNeedsSetup is returned by operations that need app.yaml
 	// while the project has none; see [LocalProject.WriteSetup].
 	ErrNeedsSetup = errors.New("relaapp: project needs setup")
 	// ErrNotPrepared is returned by [OpenLocal] before [PrepareProcess] ran.
@@ -68,7 +68,7 @@ var (
 // another principal, and sets up the environment external commands run
 // in. Call it once at startup; later calls return the first result.
 //
-// RELA_DATAENTRY_USER stays allowed. It names the local user requests run
+// RELA_DEV_USER stays allowed. It names the local user requests run
 // as, and whoever sets it is the same OS account that owns the project
 // files, so it grants nothing that account lacks.
 func PrepareProcess() error {

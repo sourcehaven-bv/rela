@@ -3,6 +3,7 @@ package mcp
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"log/slog"
 	"slices"
 	"strings"
@@ -12,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
 )
@@ -397,6 +399,24 @@ func TestHandleSearchEntities(t *testing.T) {
 	// Should match REQ-001, REQ-003, and DEC-001 (all have status=accepted)
 	if len(entities) < 1 {
 		t.Errorf("expected at least 1 match, got %d", len(entities))
+	}
+}
+
+// TestHandleSearchEntities_RefusedText pins that a search over a limit is an
+// error that says which limit, not a result without the rest of the words.
+func TestHandleSearchEntities_RefusedText(t *testing.T) {
+	t.Parallel()
+	s := makeTestServer(t)
+	var text strings.Builder
+	for i := range search.MaxTerms + 1 {
+		fmt.Fprintf(&text, "word%d ", i)
+	}
+	result, err := s.handleSearchEntities(context.Background(), makeToolRequest(map[string]any{"query": text.String()}))
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+	if got := getResultText(t, result); !result.IsError || !strings.Contains(got, "more than 50 different words") {
+		t.Errorf("want an error that names the limit, got %q", got)
 	}
 }
 

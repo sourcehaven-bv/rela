@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -184,6 +185,43 @@ func TestAnalyzeAll_ProseOnlyWithFlag(t *testing.T) {
 	for _, w := range []string{"Prose: 2", "Prose Checks", "PROC-1 (procedure)"} {
 		if !strings.Contains(buf.String(), w) {
 			t.Errorf("output lacks %q:\n%s", w, buf)
+		}
+	}
+}
+
+// TestAnalyzeAll_ProseKeepsReport pins BUG-3EW0J4P: an unreadable file or a
+// failed rule does not cost the prose findings already collected.
+func TestAnalyzeAll_ProseKeepsReport(t *testing.T) {
+	failingRule := []metamodel.ValidationRule{
+		{Name: "never", EntityType: "procedure", Then: []string{"title=none"}, Severity: "error"},
+	}
+	tests := []struct {
+		name     string
+		rules    []metamodel.ValidationRule
+		scanErr  error
+		wantExit int
+	}{
+		{name: "failed rule", rules: failingRule, wantExit: exitValidationFailed},
+		{name: "incomplete scan", scanErr: errFrontmatter, wantExit: exitValidationPartial},
+	}
+	for _, tc := range tests {
+		for _, format := range []output.Format{output.FormatJSON, output.FormatTable} {
+			t.Run(tc.name+" "+string(format), func(t *testing.T) {
+				seeded := proseCLIBundles(t, map[string]metamodel.CheckerDef{"fake": fakeProseChecker})
+				meta := seeded.read.Meta
+				meta.Validations = tc.rules
+				st := &truncatingStore{Store: seeded.read.Store, err: tc.scanErr}
+				b, err := newCLIBundles(appbuildtest.New(meta, appbuildtest.WithStore(st)))
+				if err != nil {
+					t.Fatal(err)
+				}
+				st.armed = tc.scanErr != nil
+				buf := withOutput(t, format)
+				requireExitCode(t, (&AnalyzeAllCmd{Prose: true}).Run(context.Background(), b.read, b.analysis), tc.wantExit)
+				if !strings.Contains(buf.String(), "PROC-1") || !strings.Contains(buf.String(), "Fake.Absolute") {
+					t.Errorf("output lacks the prose finding on PROC-1:\n%s", buf)
+				}
+			})
 		}
 	}
 }

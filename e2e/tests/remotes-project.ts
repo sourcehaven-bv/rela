@@ -144,7 +144,7 @@ function entity(dir: string, plural: string, type: string, id: string, title: st
 /** Write the remotes project into `dir`, which must exist and be empty. */
 export function writeRemotesProject(dir: string): void {
   fs.writeFileSync(path.join(dir, "schema.yaml"), SCHEMA_YAML);
-  fs.writeFileSync(path.join(dir, "data-entry.yaml"), DATA_ENTRY_YAML);
+  fs.writeFileSync(path.join(dir, "app.yaml"), DATA_ENTRY_YAML);
   fs.writeFileSync(path.join(dir, "acl.yaml"), ACL_YAML);
   fs.writeFileSync(path.join(dir, "remotes.yaml"), REMOTES_YAML);
   entity(dir, "requirements", "requirement", REMOTE_SEED.both.id, REMOTE_SEED.both.title);

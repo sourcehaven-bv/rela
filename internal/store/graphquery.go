@@ -279,10 +279,18 @@ func GraphQueryHeaders(ctx context.Context, gq GraphQueryer, q GraphQuery) iter.
 // HasOutbound reads the entity's outgoing edges. The ACL uses it to gate a
 // flow run by the subject it carries (TKT-BC5G8RP): one branch per subject
 // type, each with that type's row gate in its endpoint.
+//
+// Props are the row's own properties, ANDed with the rest of the branch
+// (TKT-FUW942A). They trim the candidate faces before the world ranks them,
+// as FaceIn does and [GraphQuery.Props] does not: each face is admitted on
+// its own values. Like the edges of a branch they are read from today's row
+// under a read instant, so a row that no longer matches is hidden in the past
+// too, and a row deleted since matches no Props.
 type GraphBranch struct {
 	HasInbound  *RelationPredicate
 	HasOutbound *RelationPredicate
 	FaceIn      []entity.Face
+	Props       []PropPredicate
 }
 
 // NarrowBranch is one arm of [GraphQuery.Narrowing]: a conjunction of
@@ -936,14 +944,6 @@ type RelationPredicate struct {
 	// that counts only while a condition holds (TKT-TKSCSBT), so the
 	// condition must not leak onto containment hops.
 	EdgeProps []PropPredicate
-
-	// Gate marks a predicate that is an ACL read gate folded onto a
-	// traversal's endpoint ([EndpointPredicate.HasInbound], set by
-	// acl.Request.GateTraversal). Under a read instant ([BindReadInstant]) a
-	// gate reads today's edges and rows, like a top-level HasInbound or Any
-	// branch, while the traversal around it reads the instant (DEC-TDEF3GD).
-	// Outside an instant it changes nothing.
-	Gate bool
 }
 
 // EndpointPredicate constrains the entity on the far side of a relation: its
@@ -983,6 +983,19 @@ type EndpointPredicate struct {
 	// the same meaning they have on [GraphQuery]. Nil means no constraint.
 	HasInbound  *RelationPredicate
 	HasOutbound *RelationPredicate
+
+	// Any is the ACL read gate of the endpoint, with the meaning of
+	// [GraphQuery.Any]: the rows of EntityType, which must be set, that at
+	// least one branch admits (TKT-ZG35Z05). A branch trims the endpoint's
+	// faces before the world ranks them, so the endpoint is read at the face
+	// a list of the type shows this reader. Under a read instant every branch
+	// reads today's edges and row, while Props, HasInbound and HasOutbound
+	// above read the instant (DEC-TDEF3GD).
+	//
+	// Nil is no gate. A set but empty Any is refused: read as no gate it
+	// would admit every row. So is a branch relation with an inheritance
+	// expansion, as on any nested hop.
+	Any []GraphBranch
 }
 
 // GraphQueryer is the read-side interface for graph-shape queries.

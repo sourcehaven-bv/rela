@@ -27,7 +27,7 @@ type Backend interface {
 	Name() string
 	NeedsSetup() bool
 	Schema() uihost.SchemaSummary
-	// UIConfig is the loaded data-entry.yaml; nil while the project needs
+	// UIConfig is the loaded app.yaml; nil while the project needs
 	// setup.
 	UIConfig() *uiconf.Config
 	Spaces(ctx context.Context) []Space
@@ -38,7 +38,7 @@ type Backend interface {
 	// RunNotifier evaluates desktop.yaml as the desktop user until ctx
 	// ends.
 	RunNotifier(ctx context.Context, notify func(Notice), badge func(count int)) error
-	// WriteSetup closes the project and writes a generated data-entry.yaml.
+	// WriteSetup closes the project and writes a generated app.yaml.
 	WriteSetup(ctx context.Context, appName string) error
 	// Settings fails with [ErrNoKeychain] on a project opened without a
 	// keychain.

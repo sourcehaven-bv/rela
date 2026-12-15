@@ -188,7 +188,7 @@ func (j *LLMActionJobs) EnqueueLLMAction(
 }
 
 // registerLLMActionJobs registers the job handler on q. It registers even
-// when no action applies itself, because data-entry.yaml is reloaded while
+// when no action applies itself, because app.yaml is reloaded while
 // the process runs.
 func registerLLMActionJobs(
 	q jobs.Registrar, h *llmActionHolder, ident llmIdentity, kv state.KV,

@@ -397,6 +397,11 @@ type Query struct {
 	Sort    []SortClause     // ordering (ignored when Text is set)
 	Limit   int              // max results (0 = no limit)
 
+	// LimitPerType is the most results of each entity type (0 = no limit).
+	// Only a [VisibleSearcher] applies it, after the scope; a plain
+	// [Service] refuses it.
+	LimitPerType int
+
 	// World is the resolution scope: which face of each entity this
 	// search looks at. It is required: the unset zero value is
 	// [store.ErrInvalidQuery] (see [ValidateQuery]).

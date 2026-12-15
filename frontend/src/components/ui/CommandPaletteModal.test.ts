@@ -7,6 +7,7 @@ import CommandPaletteModal from './CommandPaletteModal.vue'
 import { useSchemaStore } from '@/stores/schema'
 import { _resetModalStack, isAnyModalOpen } from '@/composables/modalStack'
 import { searchEntities } from '@/api'
+import { refusedSearch, REFUSED_SEARCH_REASON } from '@/test/refusedSearch'
 import type { Entity, ListResponse } from '@/types'
 import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 
@@ -349,6 +350,14 @@ describe('CommandPaletteModal', () => {
       await typeQuery('foo')
 
       expect(dom.hint()).toBe('Search failed')
+    })
+
+    it('shows why rela refused the search', async () => {
+      searchSpy.mockRejectedValueOnce(refusedSearch())
+      factory()
+      await typeQuery('*re')
+
+      expect(dom.hint()).toBe(REFUSED_SEARCH_REASON)
     })
 
     it('keeps previous results visible while a refetch is in flight', async () => {

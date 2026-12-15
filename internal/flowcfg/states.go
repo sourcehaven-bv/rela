@@ -155,8 +155,8 @@ func (l *loader) branchTargets(key string, raw rawTargets, b *Branch, f *Flow) {
 	b.Fork = slices.Clone(raw.States)
 }
 
-// form checks a state's `form:`: the data-entry.yaml form of a step, on a
-// state that waits for someone. Whether data-entry.yaml declares it, and for
+// form checks a state's `form:`: the app.yaml form of a step, on a
+// state that waits for someone. Whether app.yaml declares it, and for
 // the subject type, is checked where both files are loaded.
 func (l *loader) form(key string, raw *rawState) string {
 	switch {

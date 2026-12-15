@@ -47,7 +47,7 @@ func WithCollab(buildID string) Option {
 }
 
 // WithTenantShell sets the page tenant mode serves outside /api/ before a
-// tenant is chosen. rela passes the shared data-entry.yaml, or nil when the
+// tenant is chosen. rela passes the shared app.yaml, or nil when the
 // project has none. It needs [WithUI]. Nil: rejected — Main exits 2.
 func WithTenantShell(shell func(dataEntryYAML []byte) http.Handler) Option {
 	return func(o *uiOptions) { o.tenantShell, o.shellSet = shell, true }

@@ -206,7 +206,7 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 
 // wireGoldenIdentity installs the identity source the way
 // wirePrincipalResolvers in cmd/rela-server does, minus the environment
-// resolver: a developer's RELA_DATAENTRY_USER must not change the corpus.
+// resolver: a developer's RELA_DEV_USER must not change the corpus.
 func wireGoldenIdentity(t *testing.T, app *httpapi.App, jwt bool) {
 	t.Helper()
 	if jwt {

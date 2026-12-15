@@ -254,6 +254,15 @@ export function getErrorMessage(err: unknown, fallback?: string): string {
 }
 
 /**
+ * Why rela refused a search text, such as a wildcard with too few letters, or
+ * '' for any other failure. A search box shows it instead of its general line,
+ * because the user can change the text.
+ */
+export function refusedSearchReason(err: unknown): string {
+  return err instanceof ApiError && err.code === 'invalid_search' ? getErrorMessage(err) : ''
+}
+
+/**
  * Extract the script-failure envelope from a caught rejection, for
  * routing to ScriptErrorPanel. Accepts both the normalized ApiError and
  * a bare envelope (e.g. from code paths outside the shared client).
@@ -284,7 +293,7 @@ export function getScriptError(err: unknown): ScriptError | null {
  * refused config-declared capability.
  *
  * That 404 therefore sweeps in two non-denials, knowingly: an entity someone
- * genuinely deleted, and a document key dropped from data-entry.yaml (which
+ * genuinely deleted, and a document key dropped from app.yaml (which
  * carries a distinct `document_not_found` code and is NOT confidential by
  * rela's config-is-not-a-secret rule). Both are content that no longer exists,
  * so clearing the view is the right answer for them anyway — the cost of the

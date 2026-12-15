@@ -89,6 +89,12 @@ func (s *Service) Search(ctx context.Context, q Query) iter.Seq2[Hit, error] {
 		}
 	}
 
+	if q.LimitPerType > 0 {
+		return func(yield func(Hit, error) bool) {
+			yield(Hit{}, fmt.Errorf("%w: only a visible search has a limit per type", store.ErrInvalidQuery))
+		}
+	}
+
 	if q.Text == "" {
 		return s.listAll(ctx, q)
 	}

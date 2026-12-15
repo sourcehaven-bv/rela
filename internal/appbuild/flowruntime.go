@@ -154,7 +154,7 @@ func buildFlowEngine(s *Services, runs flowrun.Store) (*flowengine.Engine, asIde
 			return nil, nil, err
 		}
 	} else if namesForm(flows) {
-		return nil, nil, errors.New("flows: a state names a form:, and there is no data-entry.yaml to read it from")
+		return nil, nil, errors.New("flows: a state names a form:, and there is no app.yaml to read it from")
 	}
 	// Only a long-running process queues attempts: a one-shot one would
 	// exit before its queue ran them.

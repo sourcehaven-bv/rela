@@ -12,7 +12,7 @@ func init() {
 	Register(&ViewsByEntityTypeMigration{})
 }
 
-// ViewsByEntityTypeMigration normalises data-entry.yaml so each entity
+// ViewsByEntityTypeMigration normalises app.yaml so each entity
 // type has at most one view, addressed directly by entity type. It:
 //
 //   - re-keys the `views:` map from a free-form view ID to the view's

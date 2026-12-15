@@ -52,13 +52,26 @@ func (e *Engine) WhoCan(ctx context.Context, verb acl.Verb, entityID string) (*W
 		EntityType:    entityType,
 	}
 
-	eg := e.resolver.EveryoneGrants(verb, entityType)
+	eg, err := e.everyoneOn(ctx, verb, entityType, entityID)
+	if err != nil {
+		return nil, err
+	}
 	result.Everyone = Everyone{Granted: eg.Granted, Wildcard: eg.Wildcard}
 
 	// Reported in their own section, never merged into Everyone: the holders
 	// of a claim are not enumerable from the graph, so claiming they are
 	// "everyone" would be a false — and dangerously reassuring — statement.
-	for _, ag := range e.resolver.AssertedGrants(verb, entityType) {
+	asserted := e.resolver.AssertedGrants(verb, entityType)
+	for _, ag := range asserted {
+		if ag.When != "" {
+			holds, hErr := e.roleHoldsOn(ctx, ag.Role, verb, entityType, entityID)
+			if hErr != nil {
+				return nil, hErr
+			}
+			if !holds {
+				continue
+			}
+		}
 		result.Conditional = append(result.Conditional, ConditionalGrant{
 			Claim: ag.Claim, Role: ag.Role, Wildcard: ag.Wildcard,
 		})
@@ -205,4 +218,30 @@ func lessRoute(a, b Route) bool {
 	// routes differing only by claim compare equal and the artifact ordering
 	// becomes input-dependent.
 	return a.Claim < b.Claim
+}
+
+// everyoneOn is the everyone role's grant of verb on one entity. A grant
+// under a condition counts when the entity meets it.
+func (e *Engine) everyoneOn(
+	ctx context.Context, verb acl.Verb, entityType, entityID string,
+) (acl.EveryoneGrant, error) {
+	eg := e.resolver.EveryoneGrants(verb, entityType)
+	if eg.Granted || eg.When == "" {
+		return eg, nil
+	}
+	holds, err := e.roleHoldsOn(ctx, acl.EveryoneRole, verb, entityType, entityID)
+	eg.Granted = holds
+	return eg, err
+}
+
+// roleHoldsOn reports whether role holds verb on the stored entity. The
+// answer is about the role, so the request names no real principal.
+func (e *Engine) roleHoldsOn(
+	ctx context.Context, role string, verb acl.Verb, entityType, entityID string,
+) (bool, error) {
+	req, err := e.requestFor(ctx, principal.Principal{User: role, Tool: principal.ToolCLI})
+	if err != nil {
+		return false, fmt.Errorf("aclmap: open resolver for role %q: %w", role, err)
+	}
+	return acl.RoleGrantsOnEntity(ctx, req, role, verb, entityType, entityID), nil
 }

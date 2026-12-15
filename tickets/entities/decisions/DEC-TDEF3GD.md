@@ -17,13 +17,23 @@ endpoint rows and the inherit-through edges. Access lost since the instant
 therefore fails closed. World grants are today's.
 
 The project owner chose to fail closed: a row that still exists must pass
-today's read gate. The gate reads no value of the row itself, only today's
-edges and endpoint rows by the row's id and face, so this holds by
-construction. An entity deleted since the instant has no edges today. A
+today's read gate. A role relation in the gate reads no value of the row
+itself, only today's edges and endpoint rows by the row's id and face, so this
+holds by construction. A condition on the row's own properties in the gate
+(`store.GraphBranch.Props`, TKT-FUW942A) reads today's row. A live row that
+took its id after the served row was written belongs to another entity, or to a
+face that was deleted and made again, so it matches nothing. An entity deleted
+since the instant has no edges today, and the edges of a later entity with the
+same id do not count (BUG-FMNA8LT): the id must have a live row of the same
+type that has held it since before the served row was written
+(`entities.id_since`). An insert and a rename set that time; an update and an
+undone delete keep it. So an entity whose rows were all made again, also by a
+restore from history, or whose type changed, counts as another one, and its
+earlier past is closed to this reader. A
 reader who reaches it only through a role relation does not see it; a reader
 with a global read role does, with its values at the instant. The storetest
-subtests `ACLGateReadsTodaysEdges` and `ACLGateJudgesTheRowToday` pin both
-cases on PostgreSQL and SQLite.
+subtests `ACLGateReadsTodaysEdges`, `ACLGateJudgesTheRowToday` and the one for
+branch properties pin these cases on PostgreSQL and SQLite.
 
 Field (`visible:`) visibility follows the history endpoint's fail-closed rules
 (`affordances.WithHistoricalSubject`, TKT-73C6B2). Only roles held globally
@@ -35,8 +45,8 @@ on the row's own values (for example a classification) is not checked again
 against today's row. Search compiles the same rules into its field scope.
 
 A `related(...)` traversal is data, so it reads the edges at the instant.
-The read gate folded onto its endpoint is marked
-(`store.RelationPredicate.Gate`) and reads today's edges like any other
+The read gate folded onto its endpoint
+(`store.EndpointPredicate.Any`) reads today's edges like any other
 gate, in SQL on both backends and in SQLite's Go fallback
 (`store.ReadToday`). The storetest subtest
 `GateFoldedIntoATraversalReadsToday` pins it.

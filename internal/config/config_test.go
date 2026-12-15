@@ -19,7 +19,7 @@ func TestFSLoader_Load_RoundTrip(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := []byte("app:\n  name: Test\n")
-	if err := fs.WriteFile("/project/data-entry.yaml", want, 0o644); err != nil {
+	if err := fs.WriteFile("/project/app.yaml", want, 0o644); err != nil {
 		t.Fatal(err)
 	}
 	if err := fs.WriteFile("/project/sub/nested.yaml", []byte("x: 1\n"), 0o644); err != nil {
@@ -28,7 +28,7 @@ func TestFSLoader_Load_RoundTrip(t *testing.T) {
 
 	l := config.NewFSLoader(fs, "/project")
 
-	got, err := l.Load(context.Background(), "data-entry.yaml")
+	got, err := l.Load(context.Background(), "app.yaml")
 	if err != nil {
 		t.Fatalf("Load: %v", err)
 	}
@@ -93,7 +93,7 @@ func TestFSLoader_Load_RejectsUnsafeNames(t *testing.T) {
 func TestFSLoader_Subscribe(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	path := filepath.Join(dir, "data-entry.yaml")
+	path := filepath.Join(dir, "app.yaml")
 	if err := os.WriteFile(path, []byte("a: 1\n"), 0o644); err != nil {
 		t.Fatal(err)
 	}
@@ -107,7 +107,7 @@ func TestFSLoader_Subscribe(t *testing.T) {
 	// A valid subscription returns a working stop function. Event
 	// delivery itself is the watcher's contract, tested in
 	// internal/storage — no sleeps here.
-	stop, err := l.Subscribe(context.Background(), "data-entry.yaml", func() {})
+	stop, err := l.Subscribe(context.Background(), "app.yaml", func() {})
 	if err != nil {
 		t.Fatalf("Subscribe: %v", err)
 	}

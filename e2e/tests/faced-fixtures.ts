@@ -183,7 +183,7 @@ export const facedTest = test.extend<FacedFixtures>({
     serveFaced(
       serverBinary,
       testProject,
-      { RELA_DATAENTRY_USER: facedUser },
+      { RELA_DEV_USER: facedUser },
       "rela-deck.log",
       testInfo,
       use,
@@ -199,7 +199,7 @@ export const facedPgTest = postgresTest.extend<FacedFixtures>({
     serveFaced(
       serverBinary,
       testProject,
-      { RELA_DATABASE_URL: pgDsnForSchema(pgSchema), RELA_DATAENTRY_USER: facedUser },
+      { RELA_DATABASE_URL: pgDsnForSchema(pgSchema), RELA_DEV_USER: facedUser },
       "rela-deck-postgres.log",
       testInfo,
       use,

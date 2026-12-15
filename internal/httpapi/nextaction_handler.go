@@ -79,7 +79,7 @@ type nextActionHandler struct {
 	//
 	// Takes the live config + metamodel rather than a prebuilt lookup: both
 	// reload at runtime, and a lookup captured at boot would evaluate a stale
-	// condition after an operator edits data-entry.yaml. Nil when no
+	// condition after an operator edits app.yaml. Nil when no
 	// deployment wired it — sources declaring a condition then fail engine
 	// construction rather than silently matching everything.
 	matchers NextActionMatcherFunc

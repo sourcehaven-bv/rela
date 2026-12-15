@@ -47,7 +47,7 @@ func (m *ACLBypassEnumMigration) Description() string {
 // data-entry file is where the key is new (documents, TKT-Y3JVFK) and no
 // legacy value can exist yet.
 //
-// data-entry.yaml is listed anyway because an operator who writes
+// app.yaml is listed anyway because an operator who writes
 // `allow_acl_bypass: true` there — the natural mistake, since that was the
 // spelling for the whole life of TKT-D8T148 — gets a hard config-load error
 // whose message says to run `rela migrate`. A migration that skipped the file

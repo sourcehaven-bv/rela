@@ -456,7 +456,8 @@ func EraseSchemaObjects(ctx context.Context, blobs BlobCollector, scopeID, schem
 
 // BlobSweep runs [BlobMaintenance.CollectGarbage] on a fixed interval, so the
 // bytes of a deleted or replaced attachment leave the bucket within one
-// interval without an operator job. Several processes on one database may
+// interval plus the minimum age without an operator job. A failed run or a
+// busy object waits for the next run. Several processes on one database may
 // each run one: the object lock makes their runs safe together.
 type BlobSweep struct {
 	loop *bgloop.Loop

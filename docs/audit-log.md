@@ -210,7 +210,7 @@ Every record is one line of JSON:
 | `create-relation`, `update-relation`, `delete-relation` | Relation writes |
 | `append-records` | One append of record rows, a ledger reversal included. Subject has kind `record`, the record type and the first row id; the summary names the row count, the last row id, the owners and any ledger transactions. See [Records](records.md) |
 | `update-record`, `delete-record` | A change to or delete of one row of a mutable record type. The summary names the changed fields, never their values |
-| `denied-write` | A write that the ACL or [proposal mode](acl-security.md#proposal-mode-writes-propose) refused, or an upload the attachment policy refused. Subject names the would-be target; the summary carries the rule that fired |
+| `denied-write` | A write that the ACL or [proposal mode](acl-security.md#proposal-mode-writes-propose) refused, or an upload the attachment policy refused. Subject names the would-be target; the summary carries the rule that fired. A refusal by proposal mode before the write reaches the entity manager has no Subject: the summary names the MCP tool, the script function, or the method and path of the request |
 | `acl-bypass`, `acl-bypass-read` | A write or read that skipped the ACL through an elevated script handle (`rela.bypass_acl`). The principal is the REAL triggering identity |
 | `acl-query` | An effective-access query (`rela acl who-can`) — who asked, when, and about which entity. **The answer is deliberately not recorded**: it is a list of principals and their access routes, so logging it would duplicate the disclosure rather than record it |
 | `purge-version` | An operator hard-delete of version history for compliance redaction. Never contains the purged content |
@@ -292,7 +292,7 @@ startup and stamps it on every audit record. If `$USER` is unset,
 The data-entry server stamps `Principal.User` from one of these
 sources, in order:
 
-1. `$RELA_DATAENTRY_USER` (process-wide env override — local-dev
+1. `$RELA_DEV_USER` (process-wide env override — local-dev
    escape hatch).
 2. The HTTP header named by `--principal-header` on `rela-server`
    (typically `X-Forwarded-User`, set by an SSO reverse proxy like
@@ -566,7 +566,7 @@ cannot be paged, so it offers neither.
   response still carries the raw names, which are configuration, not data.
   The global audit view keeps the raw values.
 
-  The tab follows `header_buttons.history` in `data-entry.yaml`: where that
+  The tab follows `header_buttons.history` in `app.yaml`: where that
   hides the History button, it hides the Changes tab as well. Use it to keep
   the list from customers, for example with
   `history: {permission: staff.manage}`. Like the button, this is a UX

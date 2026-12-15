@@ -11,7 +11,7 @@ import (
 // form fields (TKT-5V8704).
 //
 // The rule is LOUD rather than clamping. This codebase validates
-// data-entry.yaml strictly at load — checkUnknownKeys even suggests
+// app.yaml strictly at load — checkUnknownKeys even suggests
 // corrections for typo'd keys — so silently rendering `span: 13` as full width
 // would leave an author with a layout that ignores what they wrote and no
 // diagnostic to grep for. That is the failure mode the strict validator

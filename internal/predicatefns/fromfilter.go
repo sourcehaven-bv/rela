@@ -17,7 +17,7 @@ var ErrUnknownProperty = errors.New("unknown property")
 
 // ErrNotTranspilable marks a [FromFilter] error for a clause the legacy
 // filter matcher accepts but no predicate expresses exactly: fuzzy with a
-// wildcard, or a property type predicate does not model. Every other
+// wildcard, a wildcard on a list, or a property type predicate does not model. Every other
 // FromFilter error is a mistake in the clause.
 var ErrNotTranspilable = errors.New("not transpilable")
 
@@ -43,8 +43,11 @@ var ErrNotTranspilable = errors.New("not transpilable")
 //
 //	prop=value   -> entity.prop ~= nil and entity.prop == <value>
 //	prop!=value  -> entity.prop ~= nil and entity.prop ~= <value>
-//	prop=        -> entity.prop == nil or entity.prop == ''  (see emptyValueForm)
+//	prop=        -> (entity.prop == nil or entity.prop == '')  (see emptyValueForm)
 //	prop!=       -> entity.prop ~= nil and entity.prop ~= ''
+//
+// The result can be joined to another with `and` as it is. It is not wrapped
+// in parentheses, because predicate refuses them around a bare call.
 //
 // User values are escaped as Lua string literals via luaStringLiteral so
 // a value containing a quote/backslash/newline cannot break out of the
@@ -103,7 +106,7 @@ func emptyValueForm(acc string, prop metamodel.PropertyDef, f *filter.Filter) (s
 		if typed {
 			return acc + " == nil", true
 		}
-		return fmt.Sprintf("%s == nil or %s == ''", acc, acc), true
+		return fmt.Sprintf("(%s == nil or %s == '')", acc, acc), true
 	case filter.OpNotEqual:
 		if prop.List {
 			return fmt.Sprintf("%s(%s) > 0", FuncLen, acc), true
@@ -140,10 +143,13 @@ func presentGuard(acc string, prop metamodel.PropertyDef) string {
 	return fmt.Sprintf("%s ~= nil and %s ~= '' and ", acc, acc)
 }
 
-// fromFilterList maps a list property's = / != to contains(...). filter
-// only supports = / != on lists (match.go matchList); any ordered/regex
-// op on a list is a transpile error.
+// fromFilterList maps a list property's = / != to contains(...). Only those
+// two are transpiled; any other operator on a list is a transpile error.
 func fromFilterList(acc string, f *filter.Filter) (string, error) {
+	if f.IsGlob {
+		return "", fmt.Errorf("predicatefns: contains compares exactly, not by the wildcard in %q: %w",
+			f.Value, ErrNotTranspilable)
+	}
 	elem := luaStringLiteral(f.Value)
 	switch f.Operator {
 	case filter.OpEqual:

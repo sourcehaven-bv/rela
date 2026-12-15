@@ -11,7 +11,7 @@ func init() {
 }
 
 // SortConfigListMigration converts the sort config from a single mapping object
-// to a list (sequence) format in data-entry.yaml files.
+// to a list (sequence) format in app.yaml files.
 //
 // Before:
 //

@@ -62,7 +62,7 @@ func TestValidateIdentityFlags(t *testing.T) {
 			wantErr: true,
 		},
 		{
-			name:    "jwt + $RELA_DATAENTRY_USER → error (env would override a verified subject)",
+			name:    "jwt + $RELA_DEV_USER → error (env would override a verified subject)",
 			flags:   jwtFlags,
 			envUser: "jeroen",
 			wantErr: true,

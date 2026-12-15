@@ -56,7 +56,7 @@ type FlowControl struct {
 	raw store.Store
 	// writer writes a step's values as the caller, through the field gate.
 	writer *entitymanager.Manager
-	// forms bounds what a step may send, per data-entry.yaml form.
+	// forms bounds what a step may send, per app.yaml form.
 	forms stepFormSource
 	now   func() time.Time
 }

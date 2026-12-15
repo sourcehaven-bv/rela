@@ -14,7 +14,7 @@ status: done
 - [x] Scope defined (what's in/out documented below)
 - [x] Acceptance criteria documented with specific test scenarios
 
-**Scope:** In: the startup check `cmdexec.CheckProjectNotExposed` also refuses when the project's active secrets file (`.rela/secrets.yaml`, or the systemd credential that replaces it) lies under a path every confined command can read: the Linux system paths and the operator read paths. Out: entity files of an fs project under `/usr` (single local user; not a server layout), host-config secrets shared across tenants, macOS (reads are not confined).
+**Scope:** In: the startup check `cmdexec.CheckProjectNotExposed` also refuses when a secrets file of the project (`.rela/secrets.yaml` when it is a regular file, and the systemd credential rela reads in its place) lies under a path every confined command can read: the Linux system paths and the operator read paths. Out: entity files of an fs project under `/usr` (single local user; not a server layout), host-config secrets shared across tenants, macOS (reads are not confined).
 
 **Acceptance Criteria:**
 1. A project with `.rela/secrets.yaml` under a system read path is refused, and the error names systemd credentials.
@@ -32,7 +32,7 @@ status: done
 
 **Research Doc:** N/A
 
-**Existing Solutions:** `CheckProjectNotExposed`, `withResolved` and `within` in `internal/cmdexec/sandbox_options.go`; `secrets.sourcePath` picks the active source.
+**Existing Solutions:** `CheckProjectNotExposed`, `withResolved` and `within` in `internal/cmdexec/sandbox_options.go`; `secrets.sourcePath` picks the systemd credential when one exists.
 
 ## Approach
 
@@ -41,7 +41,7 @@ status: done
 - [x] Alternatives considered (document why rejected)
 - [x] Dependencies identified (packages, APIs, types)
 
-**Technical Approach:** Add `secrets.ActiveProjectFile(root)`, which returns the active secrets file when it is a regular file. `CheckProjectNotExposed` ends with `checkSecretsNotExposed`, which compares that file, symlinks resolved, against `sandboxSystemPaths` (the Linux system paths; empty elsewhere) and every purpose's operator list.
+**Technical Approach:** Add `secrets.ProjectFiles(root)`, which returns both secrets files on disk: `.rela/secrets.yaml` when it is a regular file, and the systemd credential when one exists. A `secrets.yaml` left behind after a move to a credential is still returned, because it still holds secrets. `CheckProjectNotExposed` ends with `checkSecretsNotExposed`, which compares each of those files, symlinks resolved, against `sandboxSystemPaths` (the Linux system paths; empty elsewhere) and every purpose's operator list.
 
 **Alternatives:** Hiding the project directory inside the sandbox (needs cmdexec to know the project per run); refusing every project under a system path (breaks projects whose secrets already come from systemd credentials). Jeroen chose the failsafe on the secrets file.
 
@@ -67,7 +67,7 @@ status: done
 - [x] Negative test cases defined (invalid input, error conditions)
 - [x] Integration test approach defined (not just unit tests)
 
-**Test Scenarios:** `TestCheckProjectNotExposed_SecretsUnderReadablePath` covers criteria 1 to 4 with an overridden system path list. `TestActiveProjectFile` covers the source selection.
+**Test Scenarios:** `TestCheckProjectNotExposed_Secrets` covers criteria 1 to 4 with an overridden system path list; it also covers a credential with a leftover `secrets.yaml` and a `secrets.yaml` symlinked into a system path. `TestProjectFiles` covers which files are returned.
 
 **Edge Cases:** No project root; no secrets file; a directory in place of the file; a credential present.
 

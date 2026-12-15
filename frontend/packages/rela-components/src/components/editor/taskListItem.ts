@@ -15,9 +15,8 @@
  * the item's first child, which is the shape markdown renderers already
  * produce. Matching their DOM rather than styling Milkdown's data attributes
  * is deliberate: one stylesheet then governs both the editor and the rendered
- * view, so the two cannot drift. The preset also ships no task-list command,
- * only an input rule, so `toggleTaskListCommand` supplies the toolbar's
- * inverse.
+ * view, so the two cannot drift. `toggleTaskListCommand` supplies the
+ * toolbar's command.
  */
 import { $command, $view } from '@milkdown/kit/utils'
 import { listItemSchema } from '@milkdown/kit/preset/commonmark'
@@ -31,8 +30,14 @@ import type {
   ViewMutationRecord,
 } from '@milkdown/kit/prose/view'
 
-/** Command slice name, referenced by `editorCommands.ts`. */
-export const TOGGLE_TASK_LIST_COMMAND = 'ToggleTaskList'
+/**
+ * Command slice name, referenced by `editorCommands.ts`.
+ *
+ * Prefixed because the GFM preset registers its own `ToggleTaskList` since
+ * Milkdown 7.24.0, and a string lookup returns the first registration. That
+ * one lifts a reverted task out of the list; ours keeps it as a plain bullet.
+ */
+export const TOGGLE_TASK_LIST_COMMAND = 'RelaToggleTaskList'
 
 /**
  * Whether a `list_item` node is a task item.
@@ -262,8 +267,8 @@ function selectedListItems(state: EditorView['state']): Array<{ pos: number; nod
 /**
  * Toggles the items the selection touches between task items and plain ones.
  *
- * The preset offers only `wrapInTaskListInputRule` (typing `[ ] ` inside an
- * existing item), so the toolbar and `/` menu need this inverse. The three-state
+ * The preset's own `ToggleTaskList` lifts a reverted item out of its list, so
+ * the toolbar and `/` menu use this one instead. The three-state
  * attribute is why the toggle lives inside the command instead of being
  * expressed as a `toggleTo` slice name: from `null` it goes to `false`, and from
  * EITHER `false` or `true` back to `null`, so a ticked item reverts in one press

@@ -991,7 +991,7 @@ const fakeLineageID = 42
 
 type conversionHooks struct {
 	renamed     [][2]string
-	versions    []entitymanager.VersionRecord
+	versions    []store.VersionInput
 	relVersions []entitymanager.RelationVersionRecord
 	faceMoves   []faceMove
 }
@@ -1008,7 +1008,7 @@ func (h *conversionHooks) FacesMoved(_ context.Context, typ, _ string, moves map
 	}
 	return nil
 }
-func (h *conversionHooks) RecordVersion(_ context.Context, v entitymanager.VersionRecord) error {
+func (h *conversionHooks) RecordVersion(_ context.Context, v store.VersionInput) error {
 	h.versions = append(h.versions, v)
 	return nil
 }

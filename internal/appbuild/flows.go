@@ -38,7 +38,7 @@ func LoadFlows(ctx context.Context, r configReader, meta *metamodel.Metamodel,
 // CheckFlowsData compiles the `flows:` section of flows.yaml content against
 // meta and policy, as a server build does, and returns the compile error.
 // It also checks each state's step form against the forms of dataEntry,
-// data-entry.yaml's content. The error text starts with the file name.
+// app.yaml's content. The error text starts with the file name.
 // Both need not be on disk yet, such as a Configure draft; nil, or a file
 // without `flows:`, passes.
 //
@@ -57,7 +57,7 @@ func CheckFlowsData(data, dataEntry []byte, meta *metamodel.Metamodel, policy *a
 	}
 	forms, err := parseForms(dataEntry)
 	if err != nil {
-		return nil //nolint:nilerr // data-entry.yaml's own check reports a parse error
+		return nil //nolint:nilerr // app.yaml's own check reports a parse error
 	}
 	if _, err := resolveStepForms(compiled, forms, m); err != nil {
 		return fmt.Errorf("%s: %w", flowcfg.FileName, err)

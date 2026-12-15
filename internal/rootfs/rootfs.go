@@ -44,9 +44,9 @@ import (
 // an error, never [fs.ErrNotExist], so a layered loader does not fall
 // through to another source and hide it.
 //
-// A top-level file (schema.yaml, data-entry.yaml, ...) is read as the
+// A top-level file (schema.yaml, app.yaml, ...) is read as the
 // filesystem loader always read it, following symlinks: an operator may
-// share one data-entry.yaml between projects.
+// share one app.yaml between projects.
 //
 // Only regular files are read, so a FIFO cannot block a request.
 //
@@ -138,7 +138,7 @@ func (d *Dir) Stat(_ context.Context, name string) (fs.FileInfo, error) {
 }
 
 // Subscribe watches the named file and calls onChange after each change,
-// debounced. It satisfies config.Subscriber, which is how data-entry.yaml is
+// debounced. It satisfies config.Subscriber, which is how app.yaml is
 // reloaded live.
 //
 // It watches the file's directory and filters on the name, because a watch
@@ -212,6 +212,9 @@ func (d *Dir) openFile(name string) (*os.File, error) {
 		full := filepath.Join(d.path, name)
 		info, err := os.Stat(full)
 		if err != nil {
+			if renamed := CheckRenamed(d.path, name); renamed != nil {
+				return nil, renamed
+			}
 			return nil, err
 		}
 		if err := requireRegular(name, info); err != nil {

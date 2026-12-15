@@ -132,6 +132,16 @@ type Summary struct {
 	ValidationWarnings     int
 	ValidationScriptErrors int
 	ValidationLoadErrors   int
+	// ValidationUnread counts the rows a rule applies to but could not read,
+	// once per rule.
+	ValidationUnread int
+}
+
+// NotValidated counts what the validation rules did not judge: rules that
+// failed to run and rows they could not read. Above zero, the run is not a
+// pass, as with [validation.RuleFailures.HasErrors].
+func (s *Summary) NotValidated() int {
+	return s.ValidationScriptErrors + s.ValidationLoadErrors + s.ValidationUnread
 }
 
 // Deps is the dependency bundle [New] requires.
@@ -536,15 +546,13 @@ func (s *Service) AnalyzeAll(ctx context.Context, opts Options) (*Summary, error
 	if err != nil {
 		return nil, err
 	}
-	states, err := s.CheckStates(ctx, opts)
-	if err != nil {
-		return nil, err
-	}
 
 	// Each analysis rescans, so each can independently report an
 	// incomplete read; join them so the caller learns about every file it
 	// could not read rather than only the first.
 	var scanErrs []error
+	states, err := s.CheckStates(ctx, opts)
+	scanErrs = append(scanErrs, err)
 	orphans, err := s.FindOrphansWithScope(ctx, opts)
 	scanErrs = append(scanErrs, err)
 	duplicates, err := s.FindDuplicates(ctx, opts)
@@ -573,12 +581,16 @@ func (s *Service) AnalyzeAll(ctx context.Context, opts Options) (*Summary, error
 		}
 		summary.PropertyErrors += len(pe.Errors)
 	}
+	for _, re := range schema.ValidateRelationProperties(ctx, s.deps.Store, s.deps.Meta) {
+		summary.PropertyErrors += len(re.Errors)
+	}
 
 	result, err := s.RunValidations(ctx, opts)
 	scanErrs = append(scanErrs, err)
 	summary.ValidationErrors, summary.ValidationWarnings = validation.CountBySeverity(result.Violations)
 	summary.ValidationScriptErrors = len(result.ScriptErrors)
 	summary.ValidationLoadErrors = len(result.LoadErrors)
+	summary.ValidationUnread = len(result.Unread)
 
 	return summary, errors.Join(scanErrs...)
 }

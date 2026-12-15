@@ -42,7 +42,6 @@ const cfgDataEntry = `app:
 const cfgACL = `roles:
   admin:
     read: [task]
-    write: [task]
     permissions: [config:edit]
   viewer:
     read: [task]

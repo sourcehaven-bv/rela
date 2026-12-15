@@ -39,7 +39,7 @@ func TestResolveStepForms(t *testing.T) {
 	yes := true
 	tests := []struct {
 		name string
-		form *dataentryconfig.Form // nil: data-entry.yaml declares no collect_documents
+		form *dataentryconfig.Form // nil: app.yaml declares no collect_documents
 		want []string
 		err  string
 	}{
@@ -87,7 +87,7 @@ func TestResolveStepForms(t *testing.T) {
 func TestStepForms_Fields(t *testing.T) {
 	forms := stepForms{"f": {"a"}}
 	require.Nil(t, forms.fields(""), "a state without a form accepts nothing")
-	require.Nil(t, forms.fields("gone"), "a form data-entry.yaml no longer declares accepts nothing")
+	require.Nil(t, forms.fields("gone"), "a form app.yaml no longer declares accepts nothing")
 	got := forms.fields("f")
 	got[0] = "b"
 	require.Equal(t, []string{"a"}, forms["f"], "fields returns a copy")
@@ -100,14 +100,14 @@ func TestCheckFlowDataEntry(t *testing.T) {
 
 	require.NoError(t, CheckFlowDataEntry(ctx, flows, mapLoader{dataentryconfig.ConfigFile: form}, meta))
 	require.ErrorContains(t, CheckFlowDataEntry(ctx, flows, mapLoader{}, meta),
-		`declares no form "collect_documents"`, "an absent data-entry.yaml declares no form")
+		`declares no form "collect_documents"`, "an absent app.yaml declares no form")
 	require.ErrorContains(t, CheckFlowDataEntry(ctx, flows, mapLoader{dataentryconfig.ConfigFile: "forms: ["}, meta),
-		"parse data-entry.yaml")
+		"parse app.yaml")
 	require.NoError(t, CheckFlowDataEntry(ctx, nil, mapLoader{}, meta), "no flows name nothing")
 }
 
 // TestStepFormSet_Fields pins that a step resolves its form from
-// data-entry.yaml directly, so a form that only an older flow version names
+// app.yaml directly, so a form that only an older flow version names
 // still serves the runs pinned to it (RR-707GV2F), and that a form that
 // cannot be used is an error, never an empty step (RR-DWWR4SB).
 func TestStepFormSet_Fields(t *testing.T) {
@@ -134,7 +134,7 @@ func TestStepFormSet_Fields(t *testing.T) {
 	_, err = set.fields("old_form", "task")
 	require.ErrorIs(t, err, errStepForm)
 	_, err = stepFormSource{meta: meta}.load(context.Background()).fields("old_form", "person")
-	require.ErrorIs(t, err, errStepForm, "no data-entry.yaml declares no form")
+	require.ErrorIs(t, err, errStepForm, "no app.yaml declares no form")
 }
 
 func TestCheckFlowsData_StepForms(t *testing.T) {
@@ -149,7 +149,7 @@ func TestCheckFlowsData_StepForms(t *testing.T) {
 	require.NoError(t, err)
 	flows := read("flows.yaml")
 
-	require.NoError(t, CheckFlowsData(flows, read("data-entry.yaml"), meta, policy))
+	require.NoError(t, CheckFlowsData(flows, read("app.yaml"), meta, policy))
 
 	err = CheckFlowsData(flows, []byte("forms: {}\n"), meta, policy)
 	require.ErrorContains(t, err, `flows.yaml: flow "onboarding" state "collect"`)
@@ -159,20 +159,20 @@ func TestCheckFlowsData_StepForms(t *testing.T) {
 	require.ErrorContains(t, CheckFlowsData(flows, wrongType, meta, policy), `edits "task"`)
 
 	require.NoError(t, CheckFlowsData(flows, []byte("forms: [\n"), meta, policy),
-		"data-entry.yaml's own check reports a parse error")
+		"app.yaml's own check reports a parse error")
 }
 
 // failingLoader fails every read with an error that names a server path.
 type failingLoader struct{}
 
 func (failingLoader) Load(context.Context, string) ([]byte, error) {
-	return nil, errors.New("open /srv/secret/project/data-entry.yaml: permission denied")
+	return nil, errors.New("open /srv/secret/project/app.yaml: permission denied")
 }
 
 func (failingLoader) List(context.Context, string) ([]string, error) { return nil, nil }
 
 // TestStepFormSource_ReadErrorNamesNoPath pins that a run reader sees a
-// fixed message when data-entry.yaml cannot be read, not the raw cause.
+// fixed message when app.yaml cannot be read, not the raw cause.
 func TestStepFormSource_ReadErrorNamesNoPath(t *testing.T) {
 	_, meta := stepFormSample(t)
 	_, err := stepFormSource{cfg: failingLoader{}, meta: meta}.load(context.Background()).
