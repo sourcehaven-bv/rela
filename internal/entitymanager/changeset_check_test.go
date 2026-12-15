@@ -373,3 +373,16 @@ func TestCheck_ResolvedByStaysOffOtherWrites(t *testing.T) {
 	require.NotEmpty(t, updates)
 	assert.Empty(t, updates[len(updates)-1].ProposedBy.ResolvedBy)
 }
+
+// opaqueGate is a field gate that cannot say what the caller may read.
+type opaqueGate struct{ entitymanager.FieldWriteGate }
+
+// TestCheck_OpaqueGateFailsClosed pins that a field gate without read
+// verdicts makes every value a conflict.
+func TestCheck_OpaqueGateFailsClosed(t *testing.T) {
+	f := newApplyFixtureWith(t, concBackends[0].open(t), opaqueGate{entitymanager.AllowAllFieldGate{}})
+	ops := f.propose(t, withText(patchOp("T-1", set("title", "b")), "new"))
+	assert.Equal(t, []string{"1:conflict", "1.title:conflict", "1.body:conflict"}, states(f.check(t, ops)))
+	_, err := f.apply(ops)
+	requireConflict(t, err, "title")
+}
