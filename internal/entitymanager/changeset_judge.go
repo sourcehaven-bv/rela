@@ -369,7 +369,7 @@ func (a *applyRun) edgeSources(ctx context.Context, p *opPlan, key entity.Relati
 		return nil, err
 	}
 	for i := range sources {
-		written := a.asWritten(sources[i].Row)
+		written := asWritten(a.updates, sources[i].Row)
 		if written == sources[i].Row && !a.isCandidate(written) {
 			a.relations.sources[written.Ref()] = store.VersionOf(written)
 		}
@@ -378,9 +378,9 @@ func (a *applyRun) edgeSources(ctx context.Context, p *opPlan, key entity.Relati
 	return sources, nil
 }
 
-// asWritten returns the row that the selection writes in place of row, or row.
-func (a *applyRun) asWritten(row *entity.Entity) *entity.Entity {
-	for _, u := range a.updates {
+// asWritten returns the row that updates write in place of row, or row.
+func asWritten(updates []*applyUpdate, row *entity.Entity) *entity.Entity {
+	for _, u := range updates {
 		if u.ref == row.Ref() && u.updated != nil {
 			return u.updated
 		}
