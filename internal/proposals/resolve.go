@@ -95,8 +95,7 @@ func ApplyResolve(cs *Changeset, seq int, revision int64, r Resolution, now time
 		return invalid("a resolution names a property or the body of its op")
 	}
 	r.At = Instant(now)
-	resolved := slices.DeleteFunc(slices.Clone(op.Resolved), r.sameConflict)
-	op.Resolved = append(resolved, r)
+	op.Resolved = append(slices.DeleteFunc(slices.Clone(op.Resolved), r.sameConflict), r)
 	ops := slices.Clone(cs.Ops)
 	ops[idx[0]] = op
 	cs.Ops = ops

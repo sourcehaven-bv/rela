@@ -27,10 +27,10 @@ var _ proposer.ResolutionChecker = (*entitymanager.Changesets)(nil)
 // build adds its own.
 var reviewStores = map[string]func(t *testing.T) proposals.Store{"kv": newKVProposals}
 
-// reviewer returns a live ctx of user, bound to the fixture's policy.
-func (f *fixture) reviewer(t *testing.T, user string) context.Context {
+// bob returns a live ctx of bob, bound to the fixture's policy.
+func (f *fixture) bob(t *testing.T) context.Context {
 	t.Helper()
-	ctx := principal.With(context.Background(), principal.Principal{User: user, Tool: principal.ToolMCP})
+	ctx := principal.With(context.Background(), principal.Principal{User: "bob", Tool: principal.ToolMCP})
 	return acltest.Bind(ctx, t, f.acl)
 }
 
@@ -91,7 +91,7 @@ func TestResolve_EndToEnd(t *testing.T) {
 			f := newFixtureWith(t, open(t))
 			cs := f.conflicted(t)
 			r, checker := f.newReviewer(t)
-			bob := f.reviewer(t, "bob")
+			bob := f.bob(t)
 			checks, err := checker.Check(bob, selection(cs))
 			require.NoError(t, err)
 			require.Equal(t, entitymanager.CheckConflict, checks[0].Outcome)
@@ -137,7 +137,7 @@ func TestResolve_Refuses(t *testing.T) {
 		f := newFixture(t)
 		cs := f.conflicted(t)
 		r, checker := f.newReviewer(t)
-		checks, err := checker.Check(f.reviewer(t, "bob"), selection(cs))
+		checks, err := checker.Check(f.bob(t), selection(cs))
 		require.NoError(t, err)
 		return f, r, proposer.ResolveRequest{
 			Changeset: cs.ID, Revision: cs.Revision, Seq: 1, Property: "title",
@@ -150,7 +150,7 @@ func TestResolve_Refuses(t *testing.T) {
 	}
 	t.Run("proposal mode", func(t *testing.T) {
 		f, r, ask := setup(t)
-		err := r.Resolve(writemode.With(f.reviewer(t, "bob"), writemode.Propose), ask)
+		err := r.Resolve(writemode.With(f.bob(t), writemode.Propose), ask)
 		_, forbidden := errors.AsType[*acl.ForbiddenError](err)
 		assert.True(t, forbidden, "got %v", err)
 		assert.Empty(t, f.stored(t, ask.Changeset).Ops[0].Resolved)
@@ -159,21 +159,21 @@ func TestResolve_Refuses(t *testing.T) {
 		f, r, ask := setup(t)
 		_, err := f.mgr.PatchEntity(f.live(t), "T-1", entity.Patch{Properties: map[string]any{"points": 9}})
 		require.NoError(t, err)
-		err = r.Resolve(f.reviewer(t, "bob"), ask)
-		assert.ErrorIs(t, err, store.ErrConflict)
+		err = r.Resolve(f.bob(t), ask)
+		require.ErrorIs(t, err, store.ErrConflict)
 		assert.NotContains(t, err.Error(), raw(f))
 	})
 	t.Run("a changeset changed since the reviewer saw it", func(t *testing.T) {
 		f, r, ask := setup(t)
 		ask.Revision--
 		var refused *proposer.RefusedError
-		require.ErrorAs(t, r.Resolve(f.reviewer(t, "bob"), ask), &refused)
+		require.ErrorAs(t, r.Resolve(f.bob(t), ask), &refused)
 		assert.ErrorIs(t, refused, proposals.ErrChanged)
 	})
 	t.Run("one hunk taken", func(t *testing.T) {
 		f, r, ask := setup(t)
 		ask.Property, ask.Hunk = "", 1
-		require.Error(t, r.Resolve(f.reviewer(t, "bob"), ask))
+		require.Error(t, r.Resolve(f.bob(t), ask))
 	})
 	t.Run("nobody", func(t *testing.T) {
 		_, r, ask := setup(t)
@@ -183,7 +183,7 @@ func TestResolve_Refuses(t *testing.T) {
 		f, r, ask := setup(t)
 		ask.Changeset = "CS-NONE22"
 		var refused *proposer.RefusedError
-		require.ErrorAs(t, r.Resolve(f.reviewer(t, "bob"), ask), &refused)
+		require.ErrorAs(t, r.Resolve(f.bob(t), ask), &refused)
 	})
 }
 
@@ -193,7 +193,7 @@ func TestResolve_NotInTheProposersView(t *testing.T) {
 	f := newFixture(t)
 	cs := f.conflicted(t)
 	r, checker := f.newReviewer(t)
-	bob := f.reviewer(t, "bob")
+	bob := f.bob(t)
 	checks, err := checker.Check(bob, selection(cs))
 	require.NoError(t, err)
 	require.NoError(t, r.Resolve(bob, proposer.ResolveRequest{

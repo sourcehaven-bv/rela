@@ -305,6 +305,7 @@ func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity, s
 				updated.Properties[name] = live
 			}
 			continue
+		case CheckApplies:
 		}
 		if sets {
 			patch.Properties[name] = final
@@ -325,6 +326,7 @@ func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity, s
 		case CheckApplies:
 			text := st.text
 			patch.Content, updated.Content = &text, text
+		case CheckAlready:
 		}
 	}
 	slices.Sort(patch.MetaUnset)

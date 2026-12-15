@@ -3,6 +3,7 @@ package entitymanager_test
 import (
 	"encoding/json"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -43,18 +44,16 @@ func states(checks []entitymanager.OpCheck) []string {
 				out = append(out, string(rune('0'+c.Seq))+"."+p.Property+":"+string(p.State))
 			}
 			if r.Body != nil {
-				body := string(rune('0'+c.Seq)) + ".body:" + string(r.Body.State)
+				parts := []string{string(rune('0'+c.Seq)) + ".body:" + string(r.Body.State)}
 				for _, h := range r.Body.Hunks {
-					body += " " + string(h)
+					parts = append(parts, string(h))
 				}
-				out = append(out, body)
+				out = append(out, strings.Join(parts, " "))
 			}
 		}
 	}
 	return out
 }
-
-func textPtr(s string) *string { return &s }
 
 func TestCheck_States(t *testing.T) {
 	const base = "one\ntwo\nthree\nfour\nfive\n"
@@ -84,21 +83,21 @@ func TestCheck_States(t *testing.T) {
 			"ONE\ntwo\nthree\nfour\nfive\n")},
 			before: func(t *testing.T, f *applyFixture) {
 				t.Helper()
-				f.livePatch(t, nil, textPtr("one\ntwo\nthree\nfour\nFIVE\n"))
+				f.livePatch(t, nil, new("one\ntwo\nthree\nfour\nFIVE\n"))
 			},
 			want: []string{"1:applies", "1.body:applies applies"}},
 		{name: "hunks conflict", ops: []entitymanager.ChangeOp{withText(patchOp("T-1", nil),
 			"ONE\ntwo\nthree\nfour\nFive\n")},
 			before: func(t *testing.T, f *applyFixture) {
 				t.Helper()
-				f.livePatch(t, nil, textPtr("one\ntwo\nthree\nfour\nFIVE\n"))
+				f.livePatch(t, nil, new("one\ntwo\nthree\nfour\nFIVE\n"))
 			},
 			want: []string{"1:conflict", "1.body:conflict applies conflict"}},
 		{name: "line endings differ", ops: []entitymanager.ChangeOp{withText(patchOp("T-1", nil),
 			"ONE\ntwo\nthree\nfour\nfive\n")},
 			before: func(t *testing.T, f *applyFixture) {
 				t.Helper()
-				f.livePatch(t, nil, textPtr("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n"))
+				f.livePatch(t, nil, new("one\r\ntwo\r\nthree\r\nfour\r\nfive\r\n"))
 			},
 			want: []string{"1:conflict", "1.body:conflict"}},
 		{name: "relation and create", ops: []entitymanager.ChangeOp{createTicket("n"), relateOp("T-1", "in_project", "P-1")},
@@ -106,7 +105,7 @@ func TestCheck_States(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			f := newApplyFixture(t, concBackends[0].open(t))
-			f.livePatch(t, nil, textPtr(base))
+			f.livePatch(t, nil, new(base))
 			ops := f.propose(t, tc.ops...)
 			if tc.edit != nil {
 				tc.edit(ops)
@@ -244,7 +243,7 @@ func TestCheckResolution(t *testing.T) {
 		f, _ := setup(t)
 		_, hidden := f.cs.CheckResolution(f.ctx, row("V-1"), "title", "x")
 		_, missing := f.cs.CheckResolution(f.ctx, row("V-9"), "title", "x")
-		assert.ErrorIs(t, hidden, entitymanager.ErrEntityNotFound)
+		require.ErrorIs(t, hidden, entitymanager.ErrEntityNotFound)
 		assert.Equal(t, redactID(hidden.Error()), redactID(missing.Error()))
 	})
 }
@@ -338,9 +337,9 @@ func TestApply_Resolutions(t *testing.T) {
 	})
 	t.Run("keep live on a hunk", func(t *testing.T) {
 		f := newApplyFixture(t, concBackends[0].open(t))
-		f.livePatch(t, nil, textPtr("one\ntwo\nthree\nfour\nfive\n"))
+		f.livePatch(t, nil, new("one\ntwo\nthree\nfour\nfive\n"))
 		ops := f.propose(t, withText(patchOp("T-1", nil), "ONE\ntwo\nthree\nfour\nFive\n"))
-		f.livePatch(t, nil, textPtr("one\ntwo\nthree\nfour\nFIVE\n"))
+		f.livePatch(t, nil, new("one\ntwo\nthree\nfour\nFIVE\n"))
 		f.resolve(t, ops, 0, "", 2, entitymanager.KeepLive, "alice")
 		assert.Equal(t, []string{"1:applies", "1.body:applies applies already"}, states(f.check(t, ops)))
 		assert.Equal(t, []string{"applied"}, f.mustApply(t, ops))
@@ -349,7 +348,7 @@ func TestApply_Resolutions(t *testing.T) {
 	t.Run("take proposed on the whole body", func(t *testing.T) {
 		f := newApplyFixture(t, concBackends[0].open(t))
 		ops := f.propose(t, withText(patchOp("T-1", nil), "mine"))
-		f.livePatch(t, nil, textPtr("theirs"))
+		f.livePatch(t, nil, new("theirs"))
 		f.resolve(t, ops, 0, "", 0, entitymanager.TakeProposed, "alice")
 		assert.Equal(t, []string{"applied"}, f.mustApply(t, ops))
 		assert.Equal(t, "mine", f.get(t, row("T-1")).Content)
