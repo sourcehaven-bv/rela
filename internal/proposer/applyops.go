@@ -48,11 +48,13 @@ func applyState(op proposals.Op) entitymanager.ChangeState {
 	return entitymanager.ChangeOther
 }
 
+// basesOf returns the stored bases of a patch. Nil: returned for another
+// kind, and for a patch without bases.
 func basesOf(op proposals.Op) (map[string]any, error) {
-	if op.Kind != proposals.OpPatch {
-		return nil, nil
-	}
 	var out map[string]any
+	if op.Kind != proposals.OpPatch {
+		return out, nil
+	}
 	for _, v := range op.Values {
 		if len(v.Base) == 0 {
 			continue
