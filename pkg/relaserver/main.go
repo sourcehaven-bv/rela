@@ -79,7 +79,7 @@ type serverFlags struct {
 	webhookAudience string
 	webhookAction   string
 	// configEditing mounts the Configure API (TKT-F5NGMG): principals
-	// holding config:edit may change schema.yaml and data-entry.yaml from
+	// holding config:edit may change schema.yaml and app.yaml from
 	// the browser. Off by default; see [validateConfigEditing].
 	configEditing bool
 	// tenant holds the tenant-mode switch and limits (TKT-HF5KE12).
@@ -143,7 +143,7 @@ func parseFlags(args []string) (f *serverFlags, code int) {
 	flag.StringVar(&f.principalHeader, "principal-header", "",
 		"HTTP header to read for audit Principal.User (e.g. X-Forwarded-User). "+
 			"Default empty: do not read any header. Operators can override per-process via "+
-			"$RELA_DATAENTRY_USER (wins over the header). "+
+			"$RELA_DEV_USER (wins over the header). "+
 			"WARNING: the header is only as trustworthy as the upstream proxy that sets it. "+
 			"See docs/server-security.md.")
 	flag.BoolVar(&f.readOnly, "read-only", false,
@@ -178,7 +178,7 @@ func parseFlags(args []string) (f *serverFlags, code int) {
 	registerAIFlags(flag, f)
 	flag.BoolVar(&f.configEditing, "config-editing", os.Getenv("RELA_CONFIG_EDITING") == "1",
 		"Let principals holding the config:edit permission change the data model and "+
-			"screens (schema.yaml, data-entry.yaml) from the browser. A save rewrites the "+
+			"screens (schema.yaml, app.yaml) from the browser. A save rewrites the "+
 			"files, runs the data migration it needs, and switches the running server over. "+
 			"Requires an acl.yaml and an identity source; refused with --read-only and on "+
 			"the sqlite and postgres builds. Also enabled by RELA_CONFIG_EDITING=1.")
@@ -302,7 +302,7 @@ func envOr(key, def string) string {
 type identityMode int
 
 const (
-	// identityHeader is the legacy chain: $RELA_DATAENTRY_USER, then the
+	// identityHeader is the legacy chain: $RELA_DEV_USER, then the
 	// proxy-trusted --principal-header, then "unknown". Fails OPEN by design
 	// (an absent header yields "unknown", not a denial) and is unchanged.
 	identityHeader identityMode = iota
@@ -321,7 +321,7 @@ const (
 // trusted-header identity, and it keeps serving as if nothing changed. That is an
 // attacker-triggerable auth downgrade, so the combination is refused at startup
 // rather than warned about: the downgrade happens per-request, long after anyone
-// is reading startup logs. The same reasoning applies to $RELA_DATAENTRY_USER,
+// is reading startup logs. The same reasoning applies to $RELA_DEV_USER,
 // which would override a cryptographically proven subject with an env var.
 //
 // envUser is passed in rather than read from the environment so this stays a pure
@@ -366,7 +366,7 @@ func validateIdentityFlags(f *serverFlags, envUser string) (identityMode, error)
 }
 
 // hasIdentitySource reports whether a request can carry a user identity: JWT
-// identity, a principal header, or $RELA_DATAENTRY_USER. The env resolver
+// identity, a principal header, or $RELA_DEV_USER. The env resolver
 // trims the value, so a blank one counts as unset.
 func hasIdentitySource(mode identityMode, f *serverFlags, envUser string) bool {
 	return mode == identityJWT || f.principalHeader != "" || strings.TrimSpace(envUser) != ""
@@ -381,7 +381,7 @@ func warnUnidentifiedACL(mode identityMode, f *serverFlags, envUser string, hasA
 
 // wirePrincipalResolvers installs the identity source on the app, per mode.
 //
-// identityHeader keeps the legacy chain: $RELA_DATAENTRY_USER, then the plain
+// identityHeader keeps the legacy chain: $RELA_DEV_USER, then the plain
 // header, then "unknown". identityJWT installs the fail-closed gate INSTEAD of a
 // resolver chain — the JWT resolver is deliberately not chained, because with a
 // single exclusive source there is nothing to fall through to.
@@ -609,11 +609,6 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 		return 1
 	}
 
-	// No svc.Close(): rela-server is a daemon — it runs until the process exits,
-	// at which point the OS reclaims file descriptors and goroutines. Per-project
-	// Close() *is* required in long-running hosts that switch projects (see
-	// rela-desktop); this is the daemon-lifetime case. A Configure save closes
-	// the services it replaces.
 	svc, err := discoverProject(f) //nolint:contextcheck // discovery takes no ctx; it reads local files only
 	if err != nil {
 		slog.Error("failed to initialize project services", "error", err)
@@ -645,6 +640,7 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 		slog.Warn("closing co-editing connections", "error", cerr)
 	}
 	cancel()
+	srv.close(closeLimit)
 	if serveErr != nil {
 		slog.Error("server stopped", "error", serveErr)
 		return 1
@@ -682,12 +678,23 @@ func serveUntilSignal(ctx context.Context, srv *http.Server) error {
 	case <-ctx.Done():
 		slog.Info("shutting down", "reason", context.Cause(ctx).Error())
 	}
-	shutdownCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), shutdownGrace)
-	defer cancel()
-	return srv.Shutdown(shutdownCtx)
+	return shutDown(context.WithoutCancel(ctx), srv, shutdownGrace)
 }
 
 // coverage-ignore-end
+
+// shutDown stops srv and gives running requests grace to finish. It then
+// cancels the rest, so that none keeps a database connection that closing
+// the services waits for.
+func shutDown(ctx context.Context, srv *http.Server, grace time.Duration) error {
+	ctx, cancel := context.WithTimeout(ctx, grace)
+	defer cancel()
+	err := srv.Shutdown(ctx)
+	if err != nil {
+		_ = srv.Close()
+	}
+	return err
+}
 
 // newHTTPServer serves the data-entry handler with cleartext HTTP/2
 // alongside HTTP/1.1. Go's http.Server only negotiates HTTP/2 automatically
@@ -891,7 +898,7 @@ func nativeHalyardClients(bind, devUser string) bool {
 
 func closeServices(svc *appbuild.Services) {
 	if err := svc.Close(); err != nil {
-		slog.Warn("closing unused services", "error", err)
+		slog.Warn("closing services", "error", err)
 	}
 }
 

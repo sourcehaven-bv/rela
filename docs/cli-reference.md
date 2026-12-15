@@ -1597,7 +1597,7 @@ An entity counts once, however many faces it stores.
 | `--dry-run`   | Preview cleanup changes without modifying files               |
 
 The cleanup operation only removes types that have no instances AND no references in
-configuration files (data-entry.yaml, validations, flows.yaml triggers). Types referenced in
+configuration files (app.yaml, validations, flows.yaml triggers). Types referenced in
 forms, lists, views, or validations will not be removed even if they have zero instances.
 
 #### rela analyze all
@@ -1812,7 +1812,7 @@ and `migrate --check` exits non-zero until you do.
 
 **When to use:**
 
-After an upgrade, rela still loads `schema.yaml` and `data-entry.yaml` that
+After an upgrade, rela still loads `schema.yaml` and `app.yaml` that
 use deprecated syntax. It applies the same migrations in memory, leaves the
 files unchanged, and logs a warning on each load:
 
@@ -2639,7 +2639,7 @@ Validate project configuration files.
 rela validate
 ```
 
-Checks `schema.yaml`, `data-entry.yaml` and, when the project has one,
+Checks `schema.yaml`, `app.yaml` and, when the project has one,
 `flows.yaml` (its flows and its [triggers](flows.md#load-checks)) for:
 
 - Unknown/misspelled keys
@@ -2768,14 +2768,14 @@ section covers the flags documented in this reference.
 
 | Flag | Description |
 | ---- | ----------- |
-| `--config-editing` | Turn on the in-app [Configure space](data-entry.md#configure-space). Principals holding `config:edit` can then change `schema.yaml`, `data-entry.yaml` and the `flows.yaml` triggers from the browser. Off by default. Env: `RELA_CONFIG_EDITING=1`. |
+| `--config-editing` | Turn on the in-app [Configure space](data-entry.md#configure-space). Principals holding `config:edit` can then change `schema.yaml`, `app.yaml` and the `flows.yaml` triggers from the browser. Off by default. Env: `RELA_CONFIG_EDITING=1`. |
 
 The server refuses to start with `--config-editing` when any of these is true:
 
 - it also runs with `--read-only`;
 - the project has no `acl.yaml`;
 - it has no identity source (`-jwt-*` flags, `--principal-header`, or
-  `$RELA_DATAENTRY_USER`);
+  `$RELA_DEV_USER`);
 - it is the PostgreSQL build;
 - the schema file is the legacy `metamodel.yaml`.
 

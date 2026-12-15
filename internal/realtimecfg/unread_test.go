@@ -55,11 +55,11 @@ func TestParse_Unread(t *testing.T) {
 		{
 			name: "quiet", line: "        quiet: true\n", key: mtKey + ".quiet",
 			reason: "use unread: false to keep the type out of unread counts; to fold or hide it in the web app, " +
-				"use display in data-entry.yaml",
+				"use display in app.yaml",
 		},
 		{
 			name: "display", line: "        display: hidden\n", key: mtKey + ".display",
-			reason: "display belongs in data-entry.yaml: channels.<type>.messages.<mt>.display",
+			reason: "display belongs in app.yaml: channels.<type>.messages.<mt>.display",
 		},
 	} {
 		t.Run(tc.name, func(t *testing.T) {

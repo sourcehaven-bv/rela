@@ -1,5 +1,5 @@
 /* Admin-authored info regions (header/footer markdown) on list and kanban
-   views, authored in data-entry.yaml. Rendered HTML is sanitized by
+   views, authored in app.yaml. Rendered HTML is sanitized by
    renderMarkdown; these styles only govern typography/spacing.
 
    Global rather than component-scoped so both EntityList and KanbanView render

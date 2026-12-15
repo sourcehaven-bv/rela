@@ -29,7 +29,7 @@ export function isUiLanguage(value: unknown): value is UiLanguage {
 export interface LanguageInputs {
   /** The user's own choice from the Settings page, if any. */
   user?: string | null
-  /** The project default, `app.language` in data-entry.yaml. */
+  /** The project default, `app.language` in app.yaml. */
   project?: string | null
   /** The browser's preferred languages, most preferred first. */
   browser: readonly string[]

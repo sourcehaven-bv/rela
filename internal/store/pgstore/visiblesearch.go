@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // compile-time check: the postgres store is a native VisibleSearcher
@@ -54,7 +55,7 @@ func (s *Store) SearchVisible(
 			yield(search.Hit{}, err)
 			return
 		}
-		if err := search.ValidateScope(scope); err != nil {
+		if err := validateGateQueries(scope); err != nil {
 			yield(search.Hit{}, err)
 			return
 		}
@@ -498,6 +499,30 @@ func fieldGrantCond(b *sqlBuilder, prefix string, when store.GraphQuery, typeArg
 	return with, conds
 }
 
+// validateGateQueries checks scope and the shape of every gate query in it,
+// as the other backends do when they run the query. The statement renders the
+// relation predicates and the Any branches of a gate, so a condition in
+// another field is refused instead of dropped, which would widen the gate.
+func validateGateQueries(scope map[string]search.TypeScope) error {
+	if err := search.ValidateScope(scope); err != nil {
+		return err
+	}
+	for typ, ts := range scope {
+		if ts.Query == nil {
+			continue
+		}
+		q := *ts.Query
+		if len(q.Props) > 0 || len(q.Narrowing) > 0 || q.Where != nil {
+			return fmt.Errorf("%w: gate query of %q has a condition outside Any", store.ErrInvalidQuery, typ)
+		}
+		q.Faces = store.AllFaces()
+		if err := graphquerynaive.CheckEndpointShape(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // buildVisibilityDisjunction emits the per-type OR-parts of the
 // visibility clause: a bare type test for AllowAll entries, type test
 // + EXISTS chain for Query entries, nothing for deny entries. Scope
@@ -541,13 +566,13 @@ func buildVisibilityDisjunction(
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_in", i), *ts.Query.HasInbound, typeArg,
 					store.DirectionIncoming, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasInbound.Negate))
 			}
 			if ts.Query.HasOutbound != nil {
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_out", i), *ts.Query.HasOutbound, typeArg,
 					store.DirectionOutgoing, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasOutbound.Negate))
 			}
 			// The ACL never fills Related today. It is rendered anyway,
 			// because skipping a field of the gate's query would widen it.

@@ -221,6 +221,20 @@ func RunVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
 	})
 
+	t.Run("MalformedBranchPropsAreInvalid", func(t *testing.T) {
+		s, _, vs := vsf(t)
+		seedVisibleSearchWorld(t, s)
+		scope := map[string]search.TypeScope{"ticket": {Query: &store.GraphQuery{
+			EntityType: "ticket",
+			Any:        []store.GraphBranch{{Props: []store.PropPredicate{{Property: "title", Op: store.PropEqualOrEmpty}}}},
+		}}}
+		var streamErr error
+		for _, err := range vs.SearchVisible(ctx(), search.Query{Text: "alpha", World: store.TrivialScope()}, scope) {
+			streamErr = errors.Join(streamErr, err)
+		}
+		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
+	})
+
 	t.Run("WildcardQueryIsInvalid", func(t *testing.T) {
 		s, _, vs := vsf(t)
 		seedVisibleSearchWorld(t, s)
@@ -415,6 +429,20 @@ func RunFacedVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 		scope := map[string]search.TypeScope{"policy": {Query: reviewerOnPublished()}}
 		got := collectHits(t, vs.SearchVisible(ctx(), search.Query{Text: "alpha", World: world}, scope))
 		requireFaces(t, map[string]entity.Face{"POL-1": published}, got)
+	})
+
+	t.Run("BranchPropsGateAHitOnItsOwnFaceRow", func(t *testing.T) {
+		s, _, vs := vsf(t)
+		seed(t, s)
+		scope := map[string]search.TypeScope{"policy": {Query: &store.GraphQuery{
+			EntityType: "policy",
+			Any: []store.GraphBranch{{Props: []store.PropPredicate{
+				{Property: "title", Op: store.PropEqual, Value: "alpha final", Scalar: true},
+			}}},
+		}}}
+		got := collectHits(t, vs.SearchVisible(ctx(), search.Query{Text: "alpha", World: world}, scope))
+		requireFaces(t, map[string]entity.Face{"POL-1": published}, got)
+		require.Empty(t, collectHits(t, vs.SearchVisible(ctx(), search.Query{Text: "sketch", World: world}, scope)))
 	})
 
 	t.Run("DeniedFaceIsNeverMatched", func(t *testing.T) {

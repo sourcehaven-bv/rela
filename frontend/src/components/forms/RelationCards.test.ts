@@ -94,7 +94,7 @@ async function mountCards(opts: {
     label: 'Implements',
     widget: 'cards',
     // Declare meta properties on the field so the inline-edit input
-    // renders inside each card. Matches data-entry.yaml usage.
+    // renders inside each card. Matches app.yaml usage.
     properties: [{ property: 'note', label: 'Note' }],
     ...opts.extra,
   } as never

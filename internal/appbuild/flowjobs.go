@@ -218,7 +218,7 @@ func (r *flowJobRunner) runScript(ctx context.Context, call flowengine.JobCall) 
 	}))
 }
 
-// runAction runs the action as data-entry.yaml declares it now: a reload
+// runAction runs the action as app.yaml declares it now: a reload
 // that removed or changed the action applies to the next attempt.
 func (r *flowJobRunner) runAction(ctx context.Context, call flowengine.JobCall) error {
 	actions, err := loadActions(ctx, r.cfg)
@@ -227,7 +227,7 @@ func (r *flowJobRunner) runAction(ctx context.Context, call flowengine.JobCall) 
 	}
 	a, ok := actions[call.Job.Action]
 	if !ok {
-		return flowengine.Permanent(fmt.Errorf("flows: data-entry.yaml declares no action %q", call.Job.Action))
+		return flowengine.Permanent(fmt.Errorf("flows: app.yaml declares no action %q", call.Job.Action))
 	}
 	if uerr := flowActionUsable(call.Job.Action, a, ""); uerr != nil {
 		return flowengine.Permanent(uerr)
@@ -447,7 +447,7 @@ func luaCaps(c metamodel.Capabilities) lua.Capabilities {
 	return lua.Capabilities{HTTP: http, AI: ai, Mail: mail, WriteFile: writeFile, Secrets: secrets, Tokens: tokens}
 }
 
-// loadActions reads the actions of data-entry.yaml. An absent file
+// loadActions reads the actions of app.yaml. An absent file
 // declares none.
 func loadActions(ctx context.Context, cfg config.Loader) (map[string]dataentryconfig.Action, error) {
 	data, err := cfg.Load(ctx, dataentryconfig.ConfigFile)
@@ -505,7 +505,7 @@ func flowLLMActionUsable(id string, a dataentryconfig.Action, subject string) er
 }
 
 // checkFlowActions refuses flows whose job steps name an action
-// data-entry.yaml does not declare, or one a job step cannot run.
+// app.yaml does not declare, or one a job step cannot run.
 func checkFlowActions(ctx context.Context, flows *flowcfg.Compiled, cfg config.Loader) error {
 	var actions map[string]dataentryconfig.Action
 	loaded := false
@@ -524,7 +524,7 @@ func checkFlowActions(ctx context.Context, flows *flowcfg.Compiled, cfg config.L
 			}
 			a, ok := actions[job.Action]
 			if !ok {
-				return fmt.Errorf("flow %q state %q: data-entry.yaml declares no action %q", f.Name(), st.Name,
+				return fmt.Errorf("flow %q state %q: app.yaml declares no action %q", f.Name(), st.Name,
 					job.Action)
 			}
 			if err := flowActionUsable(job.Action, a, f.Subject()); err != nil {

@@ -1,7 +1,7 @@
 // Package datamigration migrates STORED CONTENT when the schema's data shape
 // changes (TKT-0C57FS). It is distinct from the two other things called
 // "migration" in this codebase: internal/migration rewrites operator CONFIG
-// files (schema.yaml/data-entry.yaml/acl.yaml syntax upgrades), and
+// files (schema.yaml/app.yaml/acl.yaml syntax upgrades), and
 // pgstore.Migrate applies SQL DDL. Both run before anything here does.
 //
 // # Model

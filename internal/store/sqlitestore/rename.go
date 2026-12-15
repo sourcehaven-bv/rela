@@ -6,9 +6,11 @@ import (
 	"fmt"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
+	"github.com/Sourcehaven-BV/rela/internal/sqlitedb"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
@@ -162,7 +164,9 @@ func (s *Store) renameLocked(
 		return err
 	}
 
-	if _, err := s.write(ctx, `UPDATE entities SET id = ? WHERE id = ?`, newID, oldID); err != nil {
+	renamedAt := sqlitedb.FormatTime(time.Now())
+	if _, err := s.write(ctx, `UPDATE entities SET id = ?, updated_at = ?, id_since = ? WHERE id = ?`,
+		newID, renamedAt, renamedAt, oldID); err != nil {
 		return fmt.Errorf("sqlitestore: rename %s: %w", oldID, err)
 	}
 	// The search text starts with the id, so each face gets it anew.

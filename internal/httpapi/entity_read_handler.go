@@ -183,6 +183,11 @@ func (h *entityReadHandler) wireListRows(
 
 func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.Request, typeName, plural string) {
 	query, state, aff := r.URL.Query(), h.schema(), h.affordances()
+	query, qerr := expandNamedQuery(state.Cfg, typeName, query)
+	if qerr != nil {
+		writeNamedQueryError(w, r, qerr)
+		return
+	}
 	page, perPage := parseV1Pagination(query)
 	relCtx, relErr := parseSearchRelation(state.Meta, query)
 	if relErr != nil {

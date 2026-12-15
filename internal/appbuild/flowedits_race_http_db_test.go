@@ -44,9 +44,9 @@ func raceDataEntry(t *testing.T) (*appbuild.Services, http.Handler) {
 	writeMetamodelBody(t, root, strings.Replace(string(schema), documents,
 		documents+"      scan:\n        type: file\n", 1))
 	// Keep the step forms the sample flows name.
-	forms, err := os.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	forms, err := os.ReadFile(filepath.Join(root, "app.yaml"))
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"),
+	require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"),
 		append([]byte("app:\n  name: Race\n"), forms...), 0o600))
 	svc, _ := outsideEditsProjectIn(t, root, "scan")
 

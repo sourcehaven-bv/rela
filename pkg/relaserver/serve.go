@@ -108,6 +108,9 @@ type server struct {
 func newServer(ctx context.Context, f *serverFlags, svc *appbuild.Services, accessLog *slog.Logger) (*server, error) {
 	// Identity sources are mutually exclusive — validate BEFORE building
 	// anything, so a conflicting config never reaches a running server.
+	if err := httpapi.CheckRenamedEnv(os.Getenv); err != nil {
+		return nil, fmt.Errorf("invalid identity configuration: %w", err)
+	}
 	mode, err := validateIdentityFlags(f, os.Getenv(httpapi.EnvDataEntryUserVar))
 	if err != nil {
 		return nil, fmt.Errorf("invalid identity configuration: %w", err)
@@ -206,7 +209,7 @@ func writeFrozen(w http.ResponseWriter) {
 		`"detail":"The configuration is being saved. Try again in a few seconds."}`)
 }
 
-// pause holds g still for a Configure save: it stops reloading data-entry.yaml,
+// pause holds g still for a Configure save: it stops reloading app.yaml,
 // refuses new record writes, waits for running ones, and stops g's scheduler
 // so no task writes while records migrate. resume undoes all of it.
 func (s *server) pause(ctx context.Context, g *generation) (resume func(), err error) {
@@ -384,6 +387,38 @@ func (g *generation) haltScheduler() {
 	if stop != nil {
 		stop()
 		<-done
+	}
+}
+
+// closeLimit bounds how long a stopping server waits for its services to
+// close. It leaves room for the audit sink's own limit.
+const closeLimit = 15 * time.Second
+
+// close stops the serving generation and closes its services, so the process
+// does not exit with audit records still queued. Replaced generations go
+// first, because they may share the audit sink. It gives up after limit and
+// reports whether everything closed. Call it once, after the listener has
+// stopped.
+func (s *server) close(limit time.Duration) bool {
+	s.mu.Lock()
+	g, retiring := s.cur.Load(), s.retiring
+	s.mu.Unlock()
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		if retiring != nil {
+			<-retiring
+		}
+		g.haltScheduler()
+		g.app.StopWatching()
+		closeServices(g.svc)
+	}()
+	select {
+	case <-done:
+		return true
+	case <-time.After(limit):
+		slog.Warn("stopping before the services closed; queued audit records may be lost", "waited", limit)
+		return false
 	}
 }
 

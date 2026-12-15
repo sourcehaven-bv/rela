@@ -41,7 +41,7 @@ entities:
         type: string
         required: true
 `)
-	writeFile(t, root, "data-entry.yaml", `app:
+	writeFile(t, root, "app.yaml", `app:
   name: Test
 actions:
   probe:

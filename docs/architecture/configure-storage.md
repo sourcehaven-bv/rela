@@ -3,7 +3,7 @@
 ## Problem
 
 The Configure API (`/api/v1/_configure`) edits `schema.yaml`,
-`data-entry.yaml`, the `flows.yaml` triggers and writes migration files. Until
+`app.yaml`, the `flows.yaml` triggers and writes migration files. Until
 now `--config-editing` refused every build except the filesystem build. Two
 things blocked the others.
 

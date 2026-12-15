@@ -156,7 +156,7 @@ export function snapshot(version = 'v1'): ConfigSnapshot {
         'types.*.values.[]',
         'relations.*.inverse.id',
       ],
-      'data-entry.yaml': ['nav.label', 'forms.*.fields.[].**', 'spaces.[].label'],
+      'app.yaml': ['nav.label', 'forms.*.fields.[].**', 'spaces.[].label'],
     },
   }
 }

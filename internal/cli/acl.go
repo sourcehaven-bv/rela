@@ -114,7 +114,7 @@ func (c *ACLAuditCmd) Run(svc *readServices) error {
 	return nil
 }
 
-// auditWebhooks runs A15 over the hooks data-entry.yaml declares. A missing
+// auditWebhooks runs A15 over the hooks app.yaml declares. A missing
 // file declares no hooks. A file that cannot be read or parsed is never a
 // silent pass, because zero hooks would read as "no webhooks to cap": with
 // a --fail-on gate it is an error, so CI fails; without one it is a warning.
@@ -355,7 +355,7 @@ func sortedClone(xs []string) []string {
 	return out
 }
 
-// dataEntryPermissions adapts the project's data-entry.yaml to
+// dataEntryPermissions adapts the project's app.yaml to
 // aclaudit.PermissionConsumer. It lives here (the consumer side) rather than
 // in internal/aclaudit, for the same reason metamodelReader does: aclaudit
 // stays free of a dataentryconfig import and bounded to the one lookup the
@@ -368,7 +368,7 @@ func sortedClone(xs []string) []string {
 type dataEntryPermissions struct {
 	cfg *dataentryconfig.Config
 	// meta supplies the SCHEMA-side consumers. A copy's `guard.permission`
-	// gates publishing and lives in schema.yaml, not data-entry.yaml, so
+	// gates publishing and lives in schema.yaml, not app.yaml, so
 	// collecting only the latter reported every copy guard as dead config and
 	// advised deleting the permission that gates the copy.
 	//
@@ -487,7 +487,7 @@ func navigationPermissions(entries []dataentryconfig.NavigationEntry) []string {
 // by data-entry UI gates and by realtime.yaml, or a nil INTERFACE when either
 // file could not be read. Both are needed: a permission used only by a
 // realtime role would otherwise be reported dead. realtime.yaml is scanned,
-// not validated, like data-entry.yaml: a file that refers to a type the
+// not validated, like app.yaml: a file that refers to a type the
 // schema dropped still names its permissions, so only a file that does not
 // parse as YAML skips the check.
 //
@@ -528,13 +528,13 @@ func (c combinedPermissions) UsedPermissions() []string {
 	return out
 }
 
-// loadDataEntryPermissions reads and parses data-entry.yaml for the audit's
+// loadDataEntryPermissions reads and parses app.yaml for the audit's
 // permission-consumer view. It deliberately does NOT validate the config: the
-// audit's subject is acl.yaml, and a project whose data-entry.yaml is invalid
+// audit's subject is acl.yaml, and a project whose app.yaml is invalid
 // should still get its ACL findings.
 //
 // A missing file returns a consumer over an empty config, NOT nil — "the
-// project has no data-entry.yaml" is complete information (no UI gates exist),
+// project has no app.yaml" is complete information (no UI gates exist),
 // unlike "we could not look", which must suppress the dead-permission check.
 //
 // It reads through the injected [config.Loader] rather than the OS filesystem:

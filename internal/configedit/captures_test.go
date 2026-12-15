@@ -38,7 +38,7 @@ const captureSchedules = `tasks:
 func newCaptureHarness(t *testing.T, schedules string) *harness {
 	t.Helper()
 	h := newHarness(t, counts{}, nil)
-	h.files["data-entry.yaml"] = []byte(captureDataEntry)
+	h.files["app.yaml"] = []byte(captureDataEntry)
 	if schedules != "" {
 		h.files[schedulesFile] = []byte(schedules)
 	}
@@ -110,7 +110,7 @@ func TestSave_CapturedCard(t *testing.T) {
 func TestSave_CapturedCardSchema(t *testing.T) {
 	sched := strings.Replace(captureSchedules, "card: Open tasks", "card: Notes", 1)
 	h := newCaptureHarness(t, sched)
-	h.files["data-entry.yaml"] = []byte(captureDataEntry + `    - title: Notes
+	h.files["app.yaml"] = []byte(captureDataEntry + `    - title: Notes
       list: tasks
       display: max
       property: notes
@@ -142,7 +142,7 @@ func TestSave_CapturedCardSchema(t *testing.T) {
 // computes, so its definition is pinned too.
 func TestSave_CapturedCardListCondition(t *testing.T) {
 	h := newCaptureHarness(t, captureSchedules)
-	h.files["data-entry.yaml"] = []byte(strings.Replace(captureDataEntry,
+	h.files["app.yaml"] = []byte(strings.Replace(captureDataEntry,
 		"  tasks:\n    entity_type: task\n",
 		"  tasks:\n    entity_type: task\n    condition: state == 'open'\n", 1))
 	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
@@ -196,7 +196,7 @@ func TestSave_CapturedCardTransitive(t *testing.T) {
 		"      notes:\n        type: string\n",
 		"      notes:\n        type: string\n        description: copied from state\n"+
 			"      score:\n        type: integer\n        description: length of notes\n", 1))
-	h.files["data-entry.yaml"] = []byte(captureDataEntry + `    - title: Score
+	h.files["app.yaml"] = []byte(captureDataEntry + `    - title: Score
       list: others
       display: max
       property: score
@@ -229,7 +229,7 @@ func TestSave_CapturedCardRawConditionText(t *testing.T) {
 	for _, cond := range []string{"|\n      true &&\n      state == 'open'", `"1<state"`, `"true&&state"`} {
 		t.Run(cond, func(t *testing.T) {
 			h := newCaptureHarness(t, captureSchedules)
-			h.files["data-entry.yaml"] = []byte(strings.Replace(captureDataEntry,
+			h.files["app.yaml"] = []byte(strings.Replace(captureDataEntry,
 				"  tasks:\n    entity_type: task\n",
 				"  tasks:\n    entity_type: task\n    condition: "+cond+"\n", 1))
 			res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {

@@ -68,7 +68,7 @@ func (r *ValidateResult) HasErrors() bool {
 		r.RemotesError != nil || r.ImportsError != nil || r.TransformsError != nil
 }
 
-// Validate validates project configuration files (metamodel.yaml, data-entry.yaml)
+// Validate validates project configuration files (metamodel.yaml, app.yaml)
 // without loading the full graph. Use this for the `rela validate` command.
 // If startDir is empty, it uses the current working directory.
 func Validate(ctx context.Context, startDir string) (*ValidateResult, error) {
@@ -120,9 +120,12 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 		}
 	}
 
-	// Validate data-entry.yaml if it exists
+	// Validate app.yaml if it exists
 	dataEntryPath := filepath.Join(proj.Root, dataentryconfig.ConfigFile)
-	result.DataEntryError = validateDataEntry(dataEntryPath, mm, fs)
+	result.DataEntryError = checkRenamedConfig(proj.Root, fs)
+	if result.DataEntryError == nil {
+		result.DataEntryError = validateDataEntry(dataEntryPath, mm, fs)
+	}
 	if result.DataEntryError == nil {
 		if _, statErr := fs.Stat(dataEntryPath); statErr != nil || mm == nil {
 			result.DataEntrySkipped = true
@@ -139,6 +142,22 @@ func ValidateWithFS(ctx context.Context, startDir string, fs storage.FS) (*Valid
 	result.TransformsError = validateTransformReadPaths(proj.Root, result.Metamodel)
 
 	return result, nil
+}
+
+// checkRenamedConfig refuses a project whose app.yaml still has its old name:
+// to every reader it would otherwise look like a project without one.
+func checkRenamedConfig(root string, fs storage.FS) error {
+	old, ok := config.RenamedFrom(dataentryconfig.ConfigFile)
+	if !ok {
+		return nil
+	}
+	if _, err := fs.Stat(filepath.Join(root, dataentryconfig.ConfigFile)); err == nil {
+		return nil
+	}
+	if _, err := fs.Stat(filepath.Join(root, old)); err == nil {
+		return config.RenamedError(old, dataentryconfig.ConfigFile)
+	}
+	return nil
 }
 
 // validateTransformReadPaths resolves every transform's sandbox.read paths
@@ -295,7 +314,7 @@ func validateTemplateReferences(
 	return nil
 }
 
-// validateDataEntry validates the data-entry.yaml file.
+// validateDataEntry validates the app.yaml file.
 // Returns nil if file doesn't exist or metamodel is nil (validation skipped).
 func validateDataEntry(path string, mm *metamodel.Metamodel, fs storage.FS) error {
 	if mm == nil {
@@ -314,7 +333,7 @@ func validateDataEntry(path string, mm *metamodel.Metamodel, fs storage.FS) erro
 	return CheckDataEntry(data, mm)
 }
 
-// MigrateDataEntry rewrites deprecated syntax in data-entry.yaml content in
+// MigrateDataEntry rewrites deprecated syntax in app.yaml content in
 // memory, as the server does when it loads the file, and names the
 // migrations it applied. Nothing is written.
 func MigrateDataEntry(data []byte) (migrated []byte, applied []string, err error) {
@@ -328,7 +347,7 @@ func MigrateDataEntry(data []byte) (migrated []byte, applied []string, err error
 	return m.Data, applied, nil
 }
 
-// CheckDataEntry validates data-entry.yaml content against mm the way
+// CheckDataEntry validates app.yaml content against mm the way
 // `rela validate` does: structure, references, and every condition the
 // server compiles.
 //
@@ -385,7 +404,7 @@ func fileExists(path string, fs storage.FS) (bool, error) {
 	return false, err
 }
 
-// CheckChannels checks data-entry.yaml's `channels:` section, kanban
+// CheckChannels checks app.yaml's `channels:` section, kanban
 // `busy:` card fields and list `busy:` columns against the realtime
 // configuration schema describes (nil: realtime off). A file that does not
 // parse is left to [CheckDataEntry].
@@ -397,7 +416,7 @@ func CheckChannels(data []byte, schema dataentryconfig.ChannelSchema) (errs, war
 	return dataentryconfig.ValidateChannels(cfg, schema)
 }
 
-// HasRealtimePresentation reports whether data-entry.yaml content says
+// HasRealtimePresentation reports whether app.yaml content says
 // anything that must be checked against realtime.yaml: a non-empty
 // `channels:` section, a kanban card field with `busy:` (TKT-21G6JS) or a
 // list column with `busy:` (TKT-TU3XH4).

@@ -140,7 +140,7 @@ func (c *DBStatusCmd) Run() error {
 // DBReconcileCmd converges the database's derived-schema objects, creating
 // missing ones and dropping ones no longer declared: partial unique indexes
 // from the metamodel's `unique: true` properties (TKT-3Q0GP1, postgres only)
-// and query and list indexes from data-entry.yaml (both database builds).
+// and query and list indexes from app.yaml (both database builds).
 //
 // This is the explicit operator affordance for the same reconciliation that
 // runs automatically at store-open. Its trust boundary is the operator shell
