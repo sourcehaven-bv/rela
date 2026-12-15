@@ -128,6 +128,9 @@ components:
   mailbrand:        { in: internal/mailbrand }
   # HTML <-> markdown for sync connectors (TKT-LAMZ8F). A leaf like mailrender.
   htmlmd:           { in: internal/htmlmd }
+  # Body hunks of a proposed change and their exact relocation onto the live
+  # body (TKT-1D3WNR8). A pure leaf: no internal deps, stdlib only.
+  bodyhunk:         { in: internal/bodyhunk }
   # Hardened XML decoding (stdlib only) and the feed parser on top of it. Both
   # are pure leaves: rela.xml / rela.feed in Lua and the feed importer share
   # them, so every caller decodes untrusted XML under the same limits.
