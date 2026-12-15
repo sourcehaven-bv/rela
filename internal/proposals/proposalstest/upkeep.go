@@ -104,7 +104,7 @@ func testMoveFace(t *testing.T, newStore Factory) {
 	cs := withOps(t, s, 1, onFace(draft), fromFace(draft, gone), PatchOp(gone), RelateOp("T-2", gone))
 	untouched := withOps(t, s, 2, added)
 
-	require.NoError(t, s.MoveFace(ctx, gone, draft, live, T0.Add(time.Minute)))
+	require.NoError(t, s.MoveFaces(ctx, gone, map[entity.Face]entity.Face{draft: live}, T0.Add(time.Minute)))
 	got, err := s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
 	assert.Greater(t, got.Revision, cs.Revision)
@@ -113,6 +113,7 @@ func testMoveFace(t *testing.T, newStore Factory) {
 	rel := *want[1].Relation
 	rel.From.Face = live
 	want[1].Relation = &rel
+	want[0].MovedBytes, want[1].MovedBytes = len(draft)-len(live), len(draft)-len(live)
 	assert.Equal(t, want, got.Ops)
 	same, err := s.Get(ctx, untouched.ID, T0)
 	require.NoError(t, err)
@@ -130,10 +131,45 @@ func testMoveImplicitFace(t *testing.T, newStore Factory) {
 	s := newStore(t)
 	draft := mustFace(t, "draft")
 	cs := withOps(t, s, 1, PatchOp(gone), RelateOp(gone, "T-2"))
-	require.NoError(t, s.MoveFace(ctx, gone, entity.ImplicitFace, draft, T0))
+	require.NoError(t, s.MoveFaces(ctx, gone, map[entity.Face]entity.Face{entity.ImplicitFace: draft}, T0))
 	ops := opsOf(ctx, t, s, cs.ID)
 	assert.Equal(t, entity.Ref{ID: gone, Face: draft}, ops[0].Target)
 	assert.Equal(t, faceless(gone), ops[1].Relation.From)
+}
+
+// testSwapFaces pins that one call moves each op once, so two states can trade
+// places, and a chain moves each op one step.
+func testSwapFaces(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	s := newStore(t)
+	draft, live, old := mustFace(t, "draft"), mustFace(t, "live"), mustFace(t, "old")
+	swap := withOps(t, s, 1, onFace(draft), onFace(live))
+	chain := withOps(t, s, 2, onFace(draft), onFace(live))
+	require.NoError(t, s.MoveFaces(ctx, gone, map[entity.Face]entity.Face{draft: live, live: draft}, T0))
+	ops := opsOf(ctx, t, s, swap.ID)
+	assert.Equal(t, []entity.Face{live, draft}, []entity.Face{ops[0].Target.Face, ops[1].Target.Face})
+	require.NoError(t, s.MoveFaces(ctx, gone, map[entity.Face]entity.Face{live: old, draft: live}, T0))
+	ops = opsOf(ctx, t, s, chain.ID)
+	assert.Equal(t, []entity.Face{old, live}, []entity.Face{ops[0].Target.Face, ops[1].Target.Face})
+}
+
+// testMoveKeepsTheSize pins that a rename and a move leave the size that the caps
+// count, so a proposer cannot learn from it that a hidden row moved.
+func testMoveKeepsTheSize(t *testing.T, newStore Factory) {
+	t.Helper()
+	ctx := context.Background()
+	s := newStore(t)
+	cs := withOps(t, s, 1, onFace(mustFace(t, "draft")), fromFace(mustFace(t, "draft"), "T-2"), RelateOp("T-2", gone))
+	want := proposals.Size(cs.Ops)
+	require.NoError(t, s.MoveFaces(ctx, gone, map[entity.Face]entity.Face{"draft": "published"}, T0))
+	assert.Equal(t, want, proposals.Size(opsOf(ctx, t, s, cs.ID)))
+	require.NoError(t, s.RenameEntity(ctx, gone, "A-LONGER-ID", T0))
+	ops := opsOf(ctx, t, s, cs.ID)
+	assert.Equal(t, "A-LONGER-ID", ops[2].Relation.To)
+	assert.Equal(t, want, proposals.Size(ops))
+	require.NoError(t, s.RenameEntity(ctx, "A-LONGER-ID", "A-1", T0))
+	assert.Equal(t, want, proposals.Size(opsOf(ctx, t, s, cs.ID)))
 }
 
 // testEraseRelation pins that only the ops on that relation lose their content,

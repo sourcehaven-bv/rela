@@ -48,15 +48,15 @@ type HistoryPurgeCmd struct {
 // whether or not the backend keeps versions. The proposals are erased also when no
 // version matches, so a purge that failed on them can be run again.
 func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws scheduler.WorkspaceProvider) error {
+	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
+		return err
+	}
 	if svc.Versions == nil {
 		out.WriteMessage("The active storage backend does not support version purge " +
 			"(history purge needs the PostgreSQL or SQLite build).")
 		return c.purgeWithoutVersions(ctx, svc, ws)
 	}
 	var purger store.VersionPurger = svc.Versions
-	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
-		return err
-	}
 	// ONE face's lineage: --all erases that face's history and no other.
 	ref, err := historyAddress(ctx, svc.Store, svc.Meta, svc.Versions, c.ID)
 	if err != nil {
@@ -103,7 +103,7 @@ func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws schedu
 			return err
 		}
 	}
-	return purgeProposals(ctx, svc.Proposals, ref)
+	return purgeProposals(ctx, svc.Proposals, ref, c.Reason)
 }
 
 // purgeWithoutVersions is the purge on a backend that keeps no versions: only the
@@ -127,7 +127,7 @@ func (c *HistoryPurgeCmd) purgeWithoutVersions(
 		return nil
 	}
 	purgeRemoteCopies(ctx, ws, ref.ID)
-	return purgeProposals(ctx, svc.Proposals, ref)
+	return purgeProposals(ctx, svc.Proposals, ref, c.Reason)
 }
 
 // purgeEntityVersions does the real, destructive purge that the operator
@@ -207,15 +207,15 @@ type RelationHistoryPurgeCmd struct {
 
 // Run dispatches `rela relation-history-purge <from> <type> <to> ...`.
 func (c *RelationHistoryPurgeCmd) Run(ctx context.Context, svc *writeServices) error {
+	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
+		return err
+	}
 	if svc.Versions == nil {
 		out.WriteMessage("The active storage backend does not support relation version purge " +
 			"(history purge needs the PostgreSQL or SQLite build).")
 		return c.purgeWithoutVersions(ctx, svc)
 	}
 	var purger store.RelationVersionPurger = svc.Versions
-	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
-		return err
-	}
 	if c.Lifetime != 0 && c.AllLifetimes {
 		return errors.New("--lifetime and --all-lifetimes are mutually exclusive")
 	}
@@ -273,12 +273,13 @@ func (c *RelationHistoryPurgeCmd) Run(ctx context.Context, svc *writeServices) e
 		out.WriteMessage("Cancelled")
 		return nil
 	}
-	if len(res.Targets) > 0 {
-		if err := purgeRelationVersions(ctx, svc, purger, req, key); err != nil {
-			return err
-		}
+	if err := purgeRelationProposals(ctx, svc.Proposals, req.Key, c.Reason); err != nil {
+		return err
 	}
-	return purgeRelationProposals(ctx, svc.Proposals, req.Key)
+	if len(res.Targets) == 0 {
+		return nil
+	}
+	return purgeRelationVersions(ctx, svc, purger, req, key)
 }
 
 // purgeWithoutVersions is the purge on a backend that keeps no versions.
@@ -298,7 +299,7 @@ func (c *RelationHistoryPurgeCmd) purgeWithoutVersions(ctx context.Context, svc 
 		return nil
 	}
 	return purgeRelationProposals(ctx, svc.Proposals,
-		entity.RelationKey{From: from, FromFace: fromFace, Type: c.Type, To: c.To})
+		entity.RelationKey{From: from, FromFace: fromFace, Type: c.Type, To: c.To}, c.Reason)
 }
 
 // purgeRelationVersions does the real, destructive purge that the operator

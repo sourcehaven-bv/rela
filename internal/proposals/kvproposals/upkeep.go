@@ -51,13 +51,13 @@ func (s *upkeep) RenameEntity(ctx context.Context, from, to string, now time.Tim
 	return err
 }
 
-// MoveFace implements [proposals.Upkeep.MoveFace].
-func (s *upkeep) MoveFace(ctx context.Context, id string, from, to entity.Face, now time.Time) error {
-	if err := proposals.CheckMoveFace(id, from, to); err != nil {
+// MoveFaces implements [proposals.Upkeep.MoveFaces].
+func (s *upkeep) MoveFaces(ctx context.Context, id string, moves map[entity.Face]entity.Face, now time.Time) error {
+	if err := proposals.CheckMoveFaces(id, moves); err != nil {
 		return err
 	}
 	_, err := s.each(ctx, now, func(cs *proposals.Changeset) bool {
-		return proposals.ApplyMoveFace(cs, id, from, to, now)
+		return proposals.ApplyMoveFaces(cs, id, moves, now)
 	})
 	return err
 }

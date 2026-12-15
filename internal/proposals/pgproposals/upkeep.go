@@ -83,13 +83,13 @@ func (s *upkeep) RenameEntity(ctx context.Context, from, to string, now time.Tim
 	return err
 }
 
-// MoveFace implements [proposals.Upkeep.MoveFace].
-func (s *upkeep) MoveFace(ctx context.Context, id string, from, to entity.Face, now time.Time) error {
-	if err := proposals.CheckMoveFace(id, from, to); err != nil {
+// MoveFaces implements [proposals.Upkeep.MoveFaces].
+func (s *upkeep) MoveFaces(ctx context.Context, id string, moves map[entity.Face]entity.Face, now time.Time) error {
+	if err := proposals.CheckMoveFaces(id, moves); err != nil {
 		return err
 	}
 	_, err := s.each(ctx, []string{id}, func(cs *proposals.Changeset) bool {
-		return proposals.ApplyMoveFace(cs, id, from, to, now)
+		return proposals.ApplyMoveFaces(cs, id, moves, now)
 	})
 	return err
 }
@@ -158,9 +158,18 @@ func (s *upkeep) PurgeProposer(ctx context.Context, userKey string) (int, error)
 	if err := proposals.CheckUserKey(userKey); err != nil {
 		return 0, err
 	}
-	tag, err := s.db.Exec(ctx, `DELETE FROM changesets WHERE proposer_user = $1`, userKey)
+	n := 0
+	err := s.inTx(ctx, func(tx pgx.Tx) error {
+		if _, err := tx.Exec(ctx,
+			`SELECT 1 FROM changesets WHERE proposer_user = $1 ORDER BY id FOR UPDATE`, userKey); err != nil {
+			return err
+		}
+		tag, err := tx.Exec(ctx, `DELETE FROM changesets WHERE proposer_user = $1`, userKey)
+		n = int(tag.RowsAffected())
+		return err
+	})
 	if err != nil {
 		return 0, fmt.Errorf("pgproposals: purge proposer: %w", err)
 	}
-	return int(tag.RowsAffected()), nil
+	return n, nil
 }

@@ -47,12 +47,17 @@ entities:
   page:
     label: Page
     id_type: manual
-    faces: {draft: {label: Draft}, live: {label: Live}}
+    faces: {draft: {label: Draft}, live: {label: Live}, old: {label: Old}}
     properties: {title: {type: string, required: true}}
   article:
     label: Article
     id_type: manual
-    faces: {concept: {label: Concept}, final: {label: Final}}
+    faces: {concept: {label: Concept}, final: {label: Final}, old: {label: Old}}
+    properties: {title: {type: string, required: true}}
+  sheet:
+    label: Sheet
+    id_type: manual
+    faces: {draft: {label: Draft}, live: {label: Live}, old: {label: Old}}
     properties: {title: {type: string, required: true}}
 relations:
   has_step: {from: [note], to: [step], owning: true}
@@ -63,7 +68,13 @@ conversions:
     to: article
     fields: {title: "{{source.title}}"}
     relations: {depends-on: drop}
-    faces: {draft: [concept], live: [final]}
+    faces: {draft: [concept], live: [final], old: [old]}
+  page-to-sheet:
+    from: page
+    to: sheet
+    fields: {title: "{{source.title}}"}
+    relations: {depends-on: drop}
+    faces: {draft: [live], live: [old], old: [draft]}
 `
 
 // secretTitle is the stored value that every proposal of these tests copied.
@@ -231,6 +242,9 @@ func (p *keeperProject) erasures(t *testing.T) []string {
 	return out
 }
 
+// wait is how long a row must be gone before the sweep erases it.
+func (p *keeperProject) wait() time.Duration { return appbuild.ProposalSweepWait(p.svc.Store()) }
+
 func (p *keeperProject) tick(t *testing.T, d time.Duration) proposals.SweepReport {
 	t.Helper()
 	p.elapsed.Add(int64(d))
@@ -327,6 +341,18 @@ func TestProposals_FollowTheManager(t *testing.T) {
 				require.NoError(t, err)
 			},
 		},
+		"conversion that chains the states": {
+			ops: []string{"P-1@draft", "P-1@live"}, held: []string{"Q-1@live", "Q-1@old"}, erasures: []string{},
+			write: func(t *testing.T, p *keeperProject) {
+				t.Helper()
+				conv, err := entitymanager.NewConverter(p.svc.EntityManager())
+				require.NoError(t, err)
+				_, err = conv.Convert(p.ctx(t), entitymanager.ConversionRequest{
+					Definition: "page-to-sheet", SourceID: "P-1", SourceFace: "draft", TargetID: "Q-1",
+				})
+				require.NoError(t, err)
+			},
+		},
 	}
 	for name, tc := range cases {
 		t.Run(name, func(t *testing.T) {
@@ -365,7 +391,7 @@ func TestProposals_FollowEveryHook(t *testing.T) {
 		"EntityRenamed":      "followed",
 		"EntityDeleted":      "followed",
 		"EntityFaceDeleted":  "followed",
-		"FaceMoved":          "followed",
+		"FacesMoved":         "followed",
 		"EntityCreated":      "nothing: a proposal never follows an id to a new entity, its copy is erased",
 		"EntityStateDeleted": "nothing: it also runs on a soft delete, which keeps the copy",
 		"EntityPurged":       "nothing: EntityDeleted runs on the same purge",
@@ -436,6 +462,7 @@ func TestProposalSweep_LostHook(t *testing.T) {
 				t.Helper()
 				_, err := p.svc.Store().DeleteFace(t.Context(), mustRef(t, "P-1@draft"))
 				require.NoError(t, err)
+				p.seed(t, "page", "P-1@old")
 			},
 		},
 	}
@@ -449,7 +476,7 @@ func TestProposalSweep_LostHook(t *testing.T) {
 			tc.write(t, p)
 			p.tick(t, 0)
 			assert.Empty(t, p.erasures(t), "one look erases nothing")
-			p.tick(t, proposals.SecondLook)
+			p.tick(t, p.wait())
 			if _, ok := p.svc.Store().(store.RetiredIDs); !ok && tc.heldWithoutRenames != nil {
 				tc.held = tc.heldWithoutRenames
 			}
@@ -488,9 +515,38 @@ func TestProposalSweep_WritesAfterTheErasure(t *testing.T) {
 	require.Equal(t, []string{"N-1", "N-5"}, p.held(t))
 
 	p.tick(t, 0)
-	p.tick(t, proposals.SecondLook)
+	p.tick(t, p.wait())
 	assert.Empty(t, p.held(t))
 	p.requireNoCopies(t)
+}
+
+// TestProposalSweep_FilesComeBack: a git branch switch removes the files of rows and
+// a switch back restores them, with no write in between. On a store that records
+// no renames, the sweep waits a day before it takes them for deleted.
+func TestProposalSweep_FilesComeBack(t *testing.T) {
+	p := newKeeperProject(t)
+	if _, ok := p.svc.Store().(store.RetiredIDs); ok {
+		t.Skip("rows of this store leave only by a write")
+	}
+	p.seed(t, "note", "N-1")
+	p.propose(t, patchOf(t, "N-1"))
+	saved, err := p.svc.Store().GetEntity(t.Context(), mustRef(t, "N-1"))
+	require.NoError(t, err)
+	_, err = p.svc.Store().DeleteFamily(t.Context(), "N-1", true)
+	require.NoError(t, err)
+	p.tick(t, 0)
+	p.tick(t, proposals.SecondLook)
+	p.tick(t, proposals.SweepInterval)
+	assert.Empty(t, p.erasures(t))
+	require.NoError(t, p.svc.Store().CreateEntity(t.Context(), saved))
+	p.tick(t, proposals.LongLook)
+	assert.Equal(t, []string{"N-1"}, p.held(t))
+
+	_, err = p.svc.Store().DeleteFamily(t.Context(), "N-1", true)
+	require.NoError(t, err)
+	p.tick(t, proposals.SweepInterval)
+	p.tick(t, proposals.LongLook)
+	assert.Empty(t, p.held(t), "gone for a day")
 }
 
 // TestProposalSweep_Keeps pins what is not gone, over several sweeps: a proposed
@@ -640,6 +696,85 @@ func TestProposalSweep_RunsInTheLeader(t *testing.T) {
 	}
 	cancel()
 	<-done
+}
+
+// runWorker runs the realtime worker of p, which leads while lead is set.
+func runWorker(t *testing.T, p *keeperProject, lead *atomic.Bool) {
+	t.Helper()
+	appbuild.LeadOnCue(p.svc, lead, 5*time.Millisecond)
+	ctx, cancel := context.WithCancel(t.Context())
+	done := appbuild.RunRealtimeWorker(ctx, p.svc)
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+}
+
+// erasedWithin moves the clock by step, at most steps times, until N-1 has no
+// proposals.
+func (p *keeperProject) erasedWithin(t *testing.T, step time.Duration, steps int) bool {
+	t.Helper()
+	for range steps + 1 {
+		if within(300*time.Millisecond, func() bool { return len(p.held(t)) == 0 }) {
+			return true
+		}
+		p.elapsed.Add(int64(step))
+	}
+	return false
+}
+
+// within reports whether cond holds before d passes.
+func within(d time.Duration, cond func() bool) bool {
+	tick := time.NewTicker(5 * time.Millisecond)
+	defer tick.Stop()
+	deadline := time.After(d)
+	for !cond() {
+		select {
+		case <-deadline:
+			return cond()
+		case <-tick.C:
+		}
+	}
+	return true
+}
+
+// TestProposalSweep_RepeatsInTheLeader pins that the leader sweeps again later,
+// not only when it starts to lead.
+func TestProposalSweep_RepeatsInTheLeader(t *testing.T) {
+	p := newKeeperProject(t)
+	p.seed(t, "note", "N-1")
+	p.propose(t, patchOf(t, "N-1"))
+	var lead atomic.Bool
+	lead.Store(true)
+	runWorker(t, p, &lead)
+	require.Eventually(t, func() bool { return appbuild.Leading(p.svc) }, 30*time.Second, 5*time.Millisecond)
+	_, err := p.svc.Store().DeleteFamily(t.Context(), "N-1", true)
+	require.NoError(t, err)
+	step := max(p.wait(), proposals.SweepInterval)
+	assert.True(t, p.erasedWithin(t, step, 3), "the leader did not sweep again")
+}
+
+// TestProposalSweep_ForgetsOnANewLead pins that a process that leads again scans at
+// once: another process can have led in between.
+func TestProposalSweep_ForgetsOnANewLead(t *testing.T) {
+	p := newKeeperProject(t)
+	if p.wait() >= proposals.SweepInterval {
+		t.Skip("the wait is longer than a scan interval here, so the next scan comes first")
+	}
+	p.seed(t, "note", "N-1")
+	p.propose(t, patchOf(t, "N-1"))
+	var lead atomic.Bool
+	lead.Store(true)
+	runWorker(t, p, &lead)
+	require.Eventually(t, func() bool { return appbuild.Leading(p.svc) }, 30*time.Second, 5*time.Millisecond)
+	lead.Store(false)
+	require.Eventually(t, func() bool { return !appbuild.Leading(p.svc) }, 30*time.Second, 5*time.Millisecond)
+	_, err := p.svc.Store().DeleteFamily(t.Context(), "N-1", true)
+	require.NoError(t, err)
+	lead.Store(true)
+	require.Eventually(t, func() bool { return appbuild.Leading(p.svc) }, 30*time.Second, 5*time.Millisecond)
+	steps := int((proposals.SweepInterval - 2*time.Minute) / time.Minute)
+	assert.True(t, p.erasedWithin(t, time.Minute, steps), "the new lead did not scan at once")
 }
 
 // TestProposalSweep_ConcurrentWrites runs the sweep beside deletes, renames and

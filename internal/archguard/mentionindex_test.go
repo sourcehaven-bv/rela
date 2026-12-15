@@ -9,20 +9,22 @@ import (
 
 // mentionIndexOwners may name store.MentionIndex and store.RetiredIDs: the
 // store packages define and implement them, and visibility is their one
-// gated reader. The sweep over the proposals maps retired ids for the system and
-// shows no one what it reads.
-var mentionIndexOwners = []string{"internal/store/", "internal/visibility/", "internal/appbuild/proposalkeeper.go"}
+// gated reader. The sweep over the proposals maps retired ids and spellings for
+// the system and shows no one what it reads.
+var mentionIndexOwners = []string{
+	"internal/store/", "internal/visibility/", "internal/appbuild/proposalkeeper.go", "internal/proposals/sweep.go",
+}
 
 // mentionIndexUses returns every reference to the raw mention index: the
 // MentionIndex type or a MentionSources call, and the RetiredIDs type or a
 // Successors call, which map an id to its successor whatever the reader may
-// see.
+// see, and a StoredSpellings call, which tells that an id is stored.
 func mentionIndexUses(fset *token.FileSet, file *ast.File) []token.Position {
 	var found []token.Position
 	ast.Inspect(file, func(n ast.Node) bool {
 		if sel, ok := n.(*ast.SelectorExpr); ok {
 			if name := sel.Sel.Name; name == "MentionIndex" || name == "MentionSources" ||
-				name == "RetiredIDs" || name == "Successors" {
+				name == "RetiredIDs" || name == "Successors" || name == "StoredSpellings" {
 
 				found = append(found, fset.Position(sel.Sel.Pos()))
 			}

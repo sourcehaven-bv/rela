@@ -153,15 +153,23 @@ func CheckEntityRef(ref entity.Ref) error {
 	return checkRef(ref)
 }
 
-// CheckMoveFace validates the input of [Upkeep.MoveFace].
-func CheckMoveFace(id string, from, to entity.Face) error {
-	if from == to {
-		return invalid("a move needs two different faces")
+// CheckMoveFaces validates the input of [Upkeep.MoveFaces].
+func CheckMoveFaces(id string, moves map[entity.Face]entity.Face) error {
+	if len(moves) == 0 {
+		return invalid("a move needs a face to move")
 	}
-	if err := CheckEntityRef(entity.Ref{ID: id, Face: from}); err != nil {
-		return err
+	for from, to := range moves {
+		if from == to {
+			return invalid("a move needs two different faces")
+		}
+		if err := CheckEntityRef(entity.Ref{ID: id, Face: from}); err != nil {
+			return err
+		}
+		if err := CheckEntityRef(entity.Ref{ID: id, Face: to}); err != nil {
+			return err
+		}
 	}
-	return CheckEntityRef(entity.Ref{ID: id, Face: to})
+	return nil
 }
 
 // CheckRelationKey validates the key of a relation that is passed to a hook.
@@ -191,7 +199,7 @@ func CheckOp(op Op) error {
 
 		return invalid("seq, state, claim, decision and edit fields are set by the store")
 	}
-	if op.Erased || op.TargetErased || op.ErasedBytes != 0 ||
+	if op.Erased || op.TargetErased || op.ErasedBytes != 0 || op.MovedBytes != 0 ||
 		op.Relation != nil && (op.Relation.FromErased || op.Relation.ToErased) {
 
 		return invalid("the fields of an erasure are set by the store")

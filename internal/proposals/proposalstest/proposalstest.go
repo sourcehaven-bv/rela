@@ -106,6 +106,8 @@ func RunAll(t *testing.T, newStore Factory) {
 		"EraseOneState":              testEraseOneState,
 		"MoveFace":                   testMoveFace,
 		"MoveImplicitFace":           testMoveImplicitFace,
+		"SwapFaces":                  testSwapFaces,
+		"MoveKeepsTheSize":           testMoveKeepsTheSize,
 		"EraseRelation":              testEraseRelation,
 		"StoredRefs":                 testStoredRefs,
 	}
@@ -1108,9 +1110,10 @@ func testHookInputChecks(t *testing.T, newStore Factory) {
 		require.ErrorIs(t, err, proposals.ErrInvalid)
 		_, err = s.CountErasable(ctx, ref, T0)
 		require.ErrorIs(t, err, proposals.ErrInvalid)
-		require.ErrorIs(t, s.MoveFace(ctx, ref.ID, "", "draft", T0), proposals.ErrInvalid)
+		require.ErrorIs(t, s.MoveFaces(ctx, ref.ID, map[entity.Face]entity.Face{"": "draft"}, T0), proposals.ErrInvalid)
 	}
-	require.ErrorIs(t, s.MoveFace(ctx, "T-1", "draft", "draft", T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.MoveFaces(ctx, "T-1", map[entity.Face]entity.Face{"draft": "draft"}, T0), proposals.ErrInvalid)
+	require.ErrorIs(t, s.MoveFaces(ctx, "T-1", nil, T0), proposals.ErrInvalid)
 	for _, key := range []entity.RelationKey{{}, {From: "T-1", FromFace: entity.ImplicitFace, To: "T-2"},
 		{From: "T-1", FromFace: entity.ImplicitFace, Type: "blocks"}} {
 		_, err := s.EraseRelation(ctx, key, T0)

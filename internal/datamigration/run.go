@@ -58,9 +58,11 @@ type CommentThreads interface {
 // [CommentThreads] they live outside the graph, and a migration writes below
 // the hook that they follow otherwise.
 //
-// It is called once, after the rows changed, and an error is only logged. Moved
-// or erased first, the proposals of a row that then stays would be lost. What a
-// crash leaves behind is found by the sweep over the proposals.
+// It is called after the rows changed, and an error fails the run. Moved or
+// erased first, the proposals of a row that then stays would be lost. A move is
+// journaled in [Deps.State] before its batch commits, so a run that stops before
+// the proposals followed leaves it for the next run and for the sweep over the
+// proposals ([FollowJournaledMoves]).
 //
 // Nil: accepted: nothing can be proposed in this build.
 type ProposalRefs interface {
@@ -178,6 +180,15 @@ func (r *Runner) Run(ctx context.Context, plan []*File, apply bool) (*RunResult,
 	}
 	res.ValidationBefore = len(before)
 
+	refs, err := newSideRefs(r.deps.Comments, r.deps.Proposals, r.deps.State)
+	if err != nil {
+		return nil, err
+	}
+	if apply {
+		if err := refs.settle(ctx, r.deps.Store); err != nil {
+			return nil, err
+		}
+	}
 	for _, f := range plan {
 		x := &Exec{
 			Store:    r.deps.Store,
@@ -185,7 +196,7 @@ func (r *Runner) Run(ctx context.Context, plan []*File, apply bool) (*RunResult,
 			ScriptFS: r.deps.ScriptFS,
 			Computed: r.computed,
 			capture:  r.newCapturer(f.Name),
-			refs:     sideRefs{comments: r.deps.Comments, proposals: r.deps.Proposals},
+			refs:     refs,
 		}
 		fr := FileResult{Name: f.Name}
 		for _, step := range f.Steps {
@@ -252,29 +263,61 @@ func (r *Runner) auditFile(ctx context.Context, p principal.Principal, f *File, 
 type sideRefs struct {
 	comments  CommentThreads
 	proposals ProposalRefs
+	// moves is where the moves wait for the proposals to follow. It is set
+	// when proposals is.
+	moves moveJournal
+}
+
+// newSideRefs returns the side stores of a run. kv holds the journal of moves.
+//
+// Nil: accepted for comments and proposals; kv is rejected with proposals.
+func newSideRefs(comments CommentThreads, proposals ProposalRefs, kv state.KV) (sideRefs, error) {
+	if proposals != nil && kv == nil {
+		return sideRefs{}, errors.New("datamigration: the proposals need a state store for the move journal")
+	}
+	return sideRefs{comments: comments, proposals: proposals, moves: moveJournal{kv: kv}}, nil
+}
+
+// settle carries out the moves that an earlier run journaled and left.
+func (r sideRefs) settle(ctx context.Context, st store.Store) error {
+	if r.proposals == nil {
+		return nil
+	}
+	return r.moves.settle(ctx, st, r.proposals)
+}
+
+// movesPlanned journals the moves of a batch before its transaction.
+func (r sideRefs) movesPlanned(ctx context.Context, batch []faceMove) error {
+	if r.proposals == nil {
+		return nil
+	}
+	return r.moves.add(ctx, batch)
 }
 
 // rowsMoved moves the proposals along with a batch of rows whose move is
-// committed.
-func (r sideRefs) rowsMoved(ctx context.Context, batch []faceMove) {
+// committed, and then drops the batch from the journal. After an error the
+// journal keeps it.
+func (r sideRefs) rowsMoved(ctx context.Context, batch []faceMove) error {
 	if r.proposals == nil {
-		return
+		return nil
 	}
 	for _, m := range batch {
 		if err := r.proposals.FaceMoved(ctx, m.e.Type, m.e.ID, m.e.Face, entity.Face(m.to)); err != nil {
-			slog.Error("datamigration: the proposals did not follow a moved row", "id", m.e.ID, "error", err)
+			return fmt.Errorf("%s: the proposals did not follow the moved row; run again: %w", m.e.ID, err)
 		}
 	}
+	return r.moves.remove(ctx, batch)
 }
 
 // entityDropped erases what the proposals hold of an entity that is deleted.
-func (r sideRefs) entityDropped(ctx context.Context, id string) {
+func (r sideRefs) entityDropped(ctx context.Context, id string) error {
 	if r.proposals == nil {
-		return
+		return nil
 	}
 	if err := r.proposals.EntityDeleted(ctx, id); err != nil {
-		slog.Error("datamigration: the proposals did not follow a deleted entity", "id", id, "error", err)
+		return fmt.Errorf("%s: the proposals still hold the deleted entity: %w", id, err)
 	}
+	return nil
 }
 
 // Exec is the per-file execution context handed to every step.

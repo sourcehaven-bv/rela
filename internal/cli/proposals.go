@@ -12,8 +12,8 @@ import (
 // proposalEraser erases what the proposals hold of content that is purged.
 type proposalEraser interface {
 	Count(ctx context.Context, ref entity.Ref) (int, error)
-	Purge(ctx context.Context, ref entity.Ref) (int, error)
-	PurgeRelation(ctx context.Context, key entity.RelationKey) (int, error)
+	Purge(ctx context.Context, ref entity.Ref, reason string) (int, error)
+	PurgeRelation(ctx context.Context, key entity.RelationKey, reason string) (int, error)
 }
 
 // proposalForgetter removes the proposals of one user.
@@ -81,22 +81,22 @@ func reportProposals(ctx context.Context, p proposalEraser, ref entity.Ref) (int
 // is left.
 //
 // Nil: accepted for p.
-func purgeProposals(ctx context.Context, p proposalEraser, ref entity.Ref) error {
+func purgeProposals(ctx context.Context, p proposalEraser, ref entity.Ref, reason string) error {
 	if p == nil {
 		return nil
 	}
-	n, err := p.Purge(ctx, ref)
+	n, err := p.Purge(ctx, ref, reason)
 	return reportPurgedProposals(n, err, ref.String())
 }
 
 // purgeRelationProposals is [purgeProposals] for a relation.
 //
 // Nil: accepted for p.
-func purgeRelationProposals(ctx context.Context, p proposalEraser, key entity.RelationKey) error {
+func purgeRelationProposals(ctx context.Context, p proposalEraser, key entity.RelationKey, reason string) error {
 	if p == nil {
 		return nil
 	}
-	n, err := p.PurgeRelation(ctx, key)
+	n, err := p.PurgeRelation(ctx, key, reason)
 	return reportPurgedProposals(n, err, key.String())
 }
 

@@ -293,3 +293,37 @@ func TestNewSweeper_RejectsNil(t *testing.T) {
 		})
 	}
 }
+
+// TestSweeper_RecheckReadsPerChunk pins that the last look before the erasure
+// reads the store once per small chunk of rows, not once per row.
+func TestSweeper_RecheckReadsPerChunk(t *testing.T) {
+	gone := make([]string, 40)
+	for i := range gone {
+		gone[i] = fmt.Sprintf("T-%d", i)
+	}
+	w, s := newSweepWorld(t, nil, gone)
+	w.tick(t, s, 0)
+	w.calls = nil
+	assert.Equal(t, proposals.SweepReport{Erased: len(gone)}, w.tick(t, s, proposals.SecondLook))
+	misses := 0
+	for _, c := range w.calls {
+		if c == "missing" {
+			misses++
+		}
+	}
+	assert.LessOrEqual(t, misses, 4, "one read of the batch, and one per chunk of 16")
+}
+
+// TestSweeper_Wait pins that a store can ask for a longer absence.
+func TestSweeper_Wait(t *testing.T) {
+	w := &sweepWorld{now: time.Unix(1_800_000_000, 0), stored: map[entity.Ref]bool{}, fail: map[string]error{},
+		refs: []entity.Ref{refOf(t, "T-1")}}
+	s, err := proposals.NewSweeper(proposals.SweepDeps{
+		Store: w, Rows: w, Clock: func() time.Time { return w.now }, Wait: proposals.LongLook,
+		Erased: func(_ context.Context, ref entity.Ref, _ int) { w.erased = append(w.erased, ref) },
+	})
+	require.NoError(t, err)
+	w.tick(t, s, 0)
+	assert.Zero(t, w.tick(t, s, proposals.LongLook-time.Minute).Erased)
+	assert.Equal(t, 1, w.tick(t, s, time.Minute).Erased)
+}

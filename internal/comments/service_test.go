@@ -479,6 +479,35 @@ func TestFaceMoved(t *testing.T) {
 		require.Equal(t, "posted mid-move", left[0].Body)
 	})
 
+	t.Run("one call moves each comment once", func(t *testing.T) {
+		svc, st := newService(t)
+		at := func(face entity.Face) comments.Target {
+			return comments.Target{Type: "ticket", ID: "TKT-1", Face: face}
+		}
+		for _, face := range []entity.Face{"draft", "live"} {
+			_, err := svc.Add(aliceCtx(), at(face), comments.AddRequest{Anchor: propAnchor(), Body: "on " + face.String()})
+			require.NoError(t, err)
+		}
+		bodies := func(face entity.Face) []string {
+			got, err := st.List(aliceCtx(), at(face))
+			require.NoError(t, err)
+			out := []string{}
+			for _, c := range got {
+				out = append(out, c.Body)
+			}
+			return out
+		}
+		swap := map[entity.Face]entity.Face{"draft": "live", "live": "draft"}
+		require.NoError(t, svc.FacesMoved(aliceCtx(), "ticket", "TKT-1", swap))
+		require.Equal(t, []string{"on live"}, bodies("draft"))
+		require.Equal(t, []string{"on draft"}, bodies("live"))
+		chain := map[entity.Face]entity.Face{"live": "old", "draft": "live"}
+		require.NoError(t, svc.FacesMoved(aliceCtx(), "ticket", "TKT-1", chain))
+		require.Equal(t, []string{}, bodies("draft"))
+		require.Equal(t, []string{"on live"}, bodies("live"))
+		require.Equal(t, []string{"on draft"}, bodies("old"))
+	})
+
 	t.Run("same face is a no-op", func(t *testing.T) {
 		svc, st, _ := seed(t)
 		require.NoError(t, svc.FaceMoved(aliceCtx(), "ticket", "TKT-1", "", ""))

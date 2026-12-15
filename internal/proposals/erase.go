@@ -172,6 +172,7 @@ func (h history) end(l link) End {
 // cannot tell. A caller that has to notice it looks at [Erasure].
 func ApplyErase(cs *Changeset, ref entity.Ref) bool {
 	changed := false
+	pinned := storedCreates(cs.Ops)
 	for i, ends := range Ends(cs.Ops) {
 		gone := following(ends, ref)
 		if len(gone) == 0 {
@@ -180,7 +181,25 @@ func ApplyErase(cs *Changeset, ref entity.Ref) bool {
 		cs.Ops[i] = erased(cs.Ops[i], gone)
 		changed = true
 	}
+	for _, i := range pinned {
+		cs.Ops[i].AddsFace = changed
+	}
 	return changed
+}
+
+// storedCreates returns the indexes of the creates that are not the proposer's own
+// because an accepted op stored their entity. An erasure may blank the id of that
+// op, so [ApplyErase] marks them as adding a state: else they would look like the
+// proposer's own again.
+func storedCreates(ops []Op) []int {
+	h := historyOf(ops)
+	var out []int
+	for i, op := range ops {
+		if op.Kind == OpCreate && op.State != OpAccepted && !op.AddsFace && h.stored[op.Target.ID] {
+			out = append(out, i)
+		}
+	}
+	return out
 }
 
 // ApplyEraseRelation erases the content of the ops of cs on the relation key per
@@ -201,32 +220,41 @@ func ApplyEraseRelation(cs *Changeset, key entity.RelationKey) bool {
 	return changed
 }
 
-// ApplyMoveFace moves the ops of cs from one face of entity id to another per
-// [Upkeep.MoveFace] and reports whether cs changed.
-func ApplyMoveFace(cs *Changeset, id string, from, to entity.Face, now time.Time) bool {
-	row := entity.Ref{ID: id, Face: from}
+// ApplyMoveFaces moves the ops of cs between the faces of entity id per
+// [Upkeep.MoveFaces] and reports whether cs changed.
+func ApplyMoveFaces(cs *Changeset, id string, moves map[entity.Face]entity.Face, now time.Time) bool {
 	changed := false
 	for i, ends := range Ends(cs.Ops) {
 		op := &cs.Ops[i]
-		if end := ends[0]; end.Ref != row || end.Lookup != row || !end.about(row) {
+		from := ends[0].Ref.Face
+		to, ok := moves[from]
+		row := entity.Ref{ID: id, Face: from}
+		if !ok || ends[0].Ref != row || ends[0].Lookup != row || !ends[0].about(row) {
 			continue
 		}
-		switch {
-		case op.Relation == nil:
-			op.Target.Face = to
-		case from.IsImplicit():
+		if op.Relation != nil && from.IsImplicit() {
 			continue
-		default:
+		}
+		size := op.Size()
+		if op.Relation == nil {
+			op.Target.Face = to
+		} else {
 			rel := *op.Relation
 			rel.From.Face = to
 			op.Relation = &rel
 		}
+		keepSize(op, size)
 		changed = true
 	}
 	if changed {
 		touch(cs, now)
 	}
 	return changed
+}
+
+// keepSize makes op count as size again after its ids or faces changed.
+func keepSize(op *Op, size int) {
+	op.MovedBytes -= op.Size() - size
 }
 
 // erased is op without its content, and without the ids of its ends gone.

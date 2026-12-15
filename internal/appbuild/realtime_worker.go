@@ -198,25 +198,11 @@ func (a anchorExistence) live(ctx context.Context, ids []string) (map[string][]e
 
 // marked returns the faces of the soft-deleted rows of ids.
 func (a anchorExistence) marked(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
-	out := map[string][]entity.Face{}
 	sd, ok := a.st.(store.SoftDeleteProvider)
 	if !ok {
-		return out, nil
+		return map[string][]entity.Face{}, nil
 	}
-	families, err := sd.SoftDelete().ListMarked(ctx)
-	if err != nil {
-		return nil, err
-	}
-	want := idSet(ids)
-	for _, m := range families {
-		if !want[m.ID] {
-			continue
-		}
-		for _, e := range m.Entities {
-			out[m.ID] = append(out[m.ID], e.Face)
-		}
-	}
-	return out, nil
+	return sd.SoftDelete().MarkedFaces(ctx, ids)
 }
 
 func idSet(ids []string) map[string]bool {
@@ -284,12 +270,14 @@ type realtimeWorker struct {
 	timers   *realtime.Timers
 	outputs  outputsRound
 	// proposals is nil without a proposal store.
-	proposals *proposals.Sweeper
-	dueWake   *realtime.DueWake
-	changes   store.Watcher
-	lock      leaderLock
-	wake      <-chan struct{}
-	takeover  time.Duration
+	proposals *proposalSweep
+	// proposalEvery is the time between two ticks of the proposal sweep.
+	proposalEvery time.Duration
+	dueWake       *realtime.DueWake
+	changes       store.Watcher
+	lock          leaderLock
+	wake          <-chan struct{}
+	takeover      time.Duration
 	// leading is set while this process leads; the event drain notes
 	// changes only then.
 	leading atomic.Bool
@@ -315,7 +303,7 @@ type realtimeWorkerParts struct {
 	// outputs retries the session outputs marks no request runs.
 	outputs outputsRound
 	// proposals sweeps the proposals, nil without a proposal store.
-	proposals *proposals.Sweeper
+	proposals *proposalSweep
 	// dueWake reports the due times writes store, so a timer round can run
 	// before its planned time.
 	dueWake *realtime.DueWake
@@ -339,7 +327,7 @@ func newRealtimeWorker(p realtimeWorkerParts) (*realtimeWorker, error) {
 		sweeper: p.sweeper, triggers: p.triggers, timers: p.timers, outputs: p.outputs, dueWake: p.dueWake,
 		changes: p.changes, proposals: p.proposals,
 		lock: p.lock, wake: p.wake,
-		takeover: realtimeTakeoverInterval, life: newWorkerLife(),
+		takeover: realtimeTakeoverInterval, proposalEvery: realtimeLifecycleInterval, life: newWorkerLife(),
 	}, nil
 }
 
@@ -389,7 +377,7 @@ func buildRealtimeWorker(
 	if err != nil {
 		return nil, err
 	}
-	proposalSweep, err := newProposalSweeper(base, st)
+	proposalSweep, err := newProposalSweeper(base, st, kv)
 	if err != nil {
 		return nil, err
 	}
@@ -581,6 +569,8 @@ func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) e
 	defer reconcile.Stop()
 	verify := time.NewTicker(w.takeover)
 	defer verify.Stop()
+	sweep := time.NewTicker(w.proposalEvery)
+	defer sweep.Stop()
 	for {
 		select {
 		case <-ctx.Done():
@@ -607,8 +597,9 @@ func (w *realtimeWorker) lead(ctx context.Context, check func(context.Context) e
 		case <-minute.C:
 			w.lifecycle(ctx)
 			w.purge(ctx)
-			w.sweepProposals(ctx)
 			w.startOutputs(ctx, &rounds)
+		case <-sweep.C:
+			w.sweepProposals(ctx)
 		case <-hour.C:
 			w.retention(ctx)
 		case <-w.wake:

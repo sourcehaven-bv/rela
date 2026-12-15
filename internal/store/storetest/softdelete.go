@@ -209,6 +209,11 @@ func RunSoftDeleteTests(t *testing.T, f Factory, sf SearchFactory, attachments b
 		require.Len(t, marked[0].Entities, 2)
 		assert.True(t, marked[0].Entities[0].Face.IsImplicit(), "default face first")
 		assert.Equal(t, "Marked", marked[0].Entities[0].GetString("title"))
+
+		faces, err := sd.MarkedFaces(ctx(), []string{"FEAT-009", "FEAT-002", "feat-009"})
+		require.NoError(t, err)
+		require.Len(t, faces, 1, "only the marked id, as it is stored")
+		assert.ElementsMatch(t, []entity.Face{marked[0].Entities[0].Face, marked[0].Entities[1].Face}, faces["FEAT-009"])
 	})
 
 	t.Run("MarkedIDIsHeld", func(t *testing.T) {

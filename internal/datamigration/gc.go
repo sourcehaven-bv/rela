@@ -189,7 +189,7 @@ func (g *GC) Tick(ctx context.Context, apply bool) (*GCResult, error) {
 // names, reusing the migration step executors — same capture, same batching.
 func (g *GC) collect(ctx context.Context, key, kind string, apply bool) (int, error) {
 	x := &Exec{Store: g.deps.Store, Apply: apply, capture: g.newCapturer(),
-		refs: sideRefs{comments: g.deps.Comments, proposals: g.deps.Proposals}}
+		refs: sideRefs{comments: g.deps.Comments, proposals: g.deps.Proposals, moves: moveJournal{kv: g.deps.State}}}
 	var (
 		sr  StepResult
 		err error

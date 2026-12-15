@@ -7,6 +7,7 @@ import (
 	"encoding/base32"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 	"strings"
 	"time"
@@ -282,36 +283,96 @@ func (s *Service) EntityFaceDeleted(ctx context.Context, entityID string, face e
 // [MaxPerTarget] is not enforced: merging into an occupied destination may
 // exceed it. The cap limits what a client can post; refusing here would
 // strand comments mid-migration instead, which is worse than a long thread.
-func (s *Service) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) (err error) {
+func (s *Service) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) error {
+	return s.FacesMoved(ctx, entityType, entityID, map[entity.Face]entity.Face{from: to})
+}
+
+// FacesMoved is [Service.FaceMoved] for every face in moves at once, as a
+// conversion maps them. Each comment moves once, so moves may swap or chain
+// faces: all threads are read first, every comment is added at its
+// destination, and only then are the listed comments deleted at their source.
+func (s *Service) FacesMoved(
+	ctx context.Context, entityType, entityID string, moves map[entity.Face]entity.Face,
+) (err error) {
 	defer func() { s.wakeOnSuccess(err, entityID) }()
-	if from == to {
-		return nil
-	}
-	src := Target{Type: entityType, ID: entityID, Face: from}
-	dst := Target{Type: entityType, ID: entityID, Face: to}
-	arriving, err := s.store.List(ctx, src)
+	moves = maps.Clone(moves)
+	maps.DeleteFunc(moves, func(from, to entity.Face) bool { return from == to })
+	m := faceMoves{s: s, entityType: entityType, entityID: entityID, moves: moves}
+	listed, err := m.list(ctx)
 	if err != nil {
 		return err
 	}
-	if len(arriving) == 0 {
-		return nil
-	}
-	occupying, err := s.store.List(ctx, dst)
+	arrived, err := m.add(ctx, listed)
 	if err != nil {
 		return err
 	}
-	present := make(map[string]struct{}, len(occupying))
-	for _, c := range occupying {
-		present[c.ID] = struct{}{}
-	}
-	for _, c := range arriving {
-		if _, ok := present[c.ID]; !ok {
-			if aErr := s.store.Add(ctx, dst, c); aErr != nil {
-				return aErr
+	return m.remove(ctx, listed, arrived)
+}
+
+// faceMoves is one call of [Service.FacesMoved]; no move maps a face to itself.
+type faceMoves struct {
+	s                    *Service
+	entityType, entityID string
+	moves                map[entity.Face]entity.Face
+}
+
+// placed is a comment id at a face.
+type placed struct {
+	face entity.Face
+	id   string
+}
+
+func (m faceMoves) target(face entity.Face) Target {
+	return Target{Type: m.entityType, ID: m.entityID, Face: face}
+}
+
+// list reads the thread of every face that a move names.
+func (m faceMoves) list(ctx context.Context) (map[entity.Face][]Comment, error) {
+	listed := map[entity.Face][]Comment{}
+	for from, to := range m.moves {
+		for _, face := range []entity.Face{from, to} {
+			if _, ok := listed[face]; ok {
+				continue
 			}
+			thread, err := m.s.store.List(ctx, m.target(face))
+			if err != nil {
+				return nil, err
+			}
+			listed[face] = thread
 		}
-		if dErr := s.store.Delete(ctx, src, c.ID); dErr != nil && !errors.Is(dErr, ErrNotFound) {
-			return dErr
+	}
+	return listed, nil
+}
+
+// add puts each listed comment at its destination, unless one with its id is
+// there, and returns where comments arrived.
+func (m faceMoves) add(ctx context.Context, listed map[entity.Face][]Comment) (map[placed]bool, error) {
+	arrived := map[placed]bool{}
+	for from, to := range m.moves {
+		for _, c := range listed[from] {
+			if slices.ContainsFunc(listed[to], func(o Comment) bool { return o.ID == c.ID }) {
+				continue
+			}
+			if err := m.s.store.Add(ctx, m.target(to), c); err != nil {
+				return nil, err
+			}
+			arrived[placed{to, c.ID}] = true
+		}
+	}
+	return arrived, nil
+}
+
+// remove deletes each listed comment at its source, except one that another
+// move just put there.
+func (m faceMoves) remove(ctx context.Context, listed map[entity.Face][]Comment, arrived map[placed]bool) error {
+	for from := range m.moves {
+		for _, c := range listed[from] {
+			if arrived[placed{from, c.ID}] {
+				continue
+			}
+			if err := m.s.store.Delete(ctx, m.target(from), c.ID); err != nil && !errors.Is(err, ErrNotFound) {
+				return err
+			}
 		}
 	}
 	return nil

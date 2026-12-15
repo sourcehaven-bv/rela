@@ -3,6 +3,7 @@ package appbuild
 import (
 	"context"
 	"errors"
+	"sync/atomic"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -153,3 +154,30 @@ func ProposalSweepTick(ctx context.Context, s *Services) (rep proposals.SweepRep
 
 // ProposalRows returns the questions that the proposal sweep asks of st. Test-only.
 func ProposalRows(st store.Store) (proposals.StoredRows, error) { return newStoredRows(st) }
+
+// ProposalSweepWait is how long a row of st must be gone before the sweep erases it.
+func ProposalSweepWait(st store.Store) time.Duration { return proposalSweepWait(st) }
+
+// LeadOnCue makes the realtime worker of s lead only while lead is set, check that
+// every step, and tick the proposal sweep every step. Call it before
+// [RunRealtimeWorker]. Test-only.
+func LeadOnCue(s *Services, lead *atomic.Bool, step time.Duration) {
+	w := s.realtimeWorker
+	w.takeover, w.proposalEvery = step, step
+	lost := errors.New("the lead was taken away")
+	w.lock = func(context.Context) (heldLock, bool, error) {
+		if !lead.Load() {
+			return heldLock{}, false, nil
+		}
+		check := func(context.Context) error {
+			if lead.Load() {
+				return nil
+			}
+			return lost
+		}
+		return heldLock{release: func() {}, check: check}, true, nil
+	}
+}
+
+// Leading reports whether the realtime worker of s leads now. Test-only.
+func Leading(s *Services) bool { return s.realtimeWorker.leading.Load() }

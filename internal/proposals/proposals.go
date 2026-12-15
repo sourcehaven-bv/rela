@@ -258,6 +258,10 @@ type Erasure struct {
 	TargetErased bool `json:"target_erased,omitempty"`
 	// ErasedBytes is how much [Op.Size] lost, so that the caps count the same.
 	ErasedBytes int `json:"erased_bytes,omitempty"`
+	// MovedBytes is how much [Op.Size] lost to [Upkeep.RenameEntity] and
+	// [Upkeep.MoveFaces]. It is negative when an id or a face got longer. So the
+	// caps count the same, and the proposer cannot tell that a hidden row moved.
+	MovedBytes int `json:"moved_bytes,omitempty"`
 }
 
 // Op is one proposed write.
@@ -408,12 +412,13 @@ type Upkeep interface {
 	// can still be free, and the apply decides. Property values that hold entity
 	// ids are not rewritten.
 	RenameEntity(ctx context.Context, from, to string, now time.Time) error
-	// MoveFace moves the ops on the content state from of entity id to the
-	// state to, after the stored row moved. It reaches what [Upkeep.EraseEntity] would
-	// of that state, so a proposed state that is not stored stays, and the apply
-	// decides on it. With the implicit face as from it leaves the relations: the
-	// source of one can be the entity itself.
-	MoveFace(ctx context.Context, id string, from, to entity.Face, now time.Time) error
+	// MoveFaces moves the ops on each content state of entity id that moves
+	// names to the state it maps to, after the stored rows moved. Each op moves
+	// once, so moves may swap or chain states. It reaches what
+	// [Upkeep.EraseEntity] would of a state, so a proposed state that is not
+	// stored stays, and the apply decides on it. With the implicit face as a
+	// source it leaves the relations: the source of one can be the entity itself.
+	MoveFaces(ctx context.Context, id string, moves map[entity.Face]entity.Face, now time.Time) error
 	// EraseEntity erases what the ops hold of the row ref, after a hard delete or a
 	// purge of it. The implicit face means the whole entity, and another face only
 	// the ops whose [End.Lookup] is that content state. It reaches every op that
@@ -577,8 +582,8 @@ func (op Op) References(id string) bool {
 // Size is the number of bytes op counts against [MaxChangesetBytes]: every
 // string and value it carries, or carried before it was erased.
 func (op Op) Size() int {
-	n := op.ErasedBytes + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) +
-		valuesSize(op.Values)
+	n := op.ErasedBytes + op.MovedBytes + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) +
+		len(op.BaseVersion) + valuesSize(op.Values)
 	if op.Body != nil {
 		n += len(op.Body.Base) + len(op.Body.Proposed)
 	}

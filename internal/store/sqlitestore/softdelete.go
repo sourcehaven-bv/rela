@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 	"time"
 
@@ -195,6 +196,39 @@ func (d softDeleter) ListMarked(ctx context.Context) ([]store.MarkedEntity, erro
 		return nil, fmt.Errorf("sqlitestore: list marked: %w", err)
 	}
 	return out, nil
+}
+
+func (d softDeleter) MarkedFaces(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
+	out := map[string][]entity.Face{}
+	for batch := range slices.Chunk(ids, successorsBatch) {
+		args := make([]any, len(batch))
+		for i, id := range batch {
+			args[i] = id
+		}
+		in := strings.TrimSuffix(strings.Repeat("?,", len(batch)), ",")
+		rows, err := d.s.q().QueryContext(ctx,
+			`SELECT id, face FROM marked_entities WHERE id IN (`+in+`) ORDER BY id, face`, args...)
+		if err != nil {
+			return nil, fmt.Errorf("sqlitestore: marked faces: %w", err)
+		}
+		if err := appendFaces(out, rows); err != nil {
+			return nil, fmt.Errorf("sqlitestore: marked faces: %w", err)
+		}
+	}
+	return out, nil
+}
+
+// appendFaces adds the id and face columns of rows to faces and closes rows.
+func appendFaces(faces map[string][]entity.Face, rows *sql.Rows) error {
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var id, face string
+		if err := rows.Scan(&id, &face); err != nil {
+			return err
+		}
+		faces[id] = append(faces[id], entity.Face(face))
+	}
+	return rows.Err()
 }
 
 func (d softDeleter) PurgeMarked(ctx context.Context, id string) (*store.DeleteResult, error) {

@@ -192,6 +192,21 @@ func (d softDeleter) ListMarked(_ context.Context) ([]store.MarkedEntity, error)
 	return out, nil
 }
 
+func (d softDeleter) MarkedFaces(_ context.Context, ids []string) (map[string][]entity.Face, error) {
+	m := d.m
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	out := map[string][]entity.Face{}
+	for _, id := range ids {
+		if fam, ok := m.marked[id]; ok {
+			for _, e := range sortedEntities(fam.entities) {
+				out[id] = append(out[id], e.Face)
+			}
+		}
+	}
+	return out, nil
+}
+
 func (d softDeleter) PurgeMarked(_ context.Context, id string) (*store.DeleteResult, error) {
 	defer d.lock()()
 	m := d.m

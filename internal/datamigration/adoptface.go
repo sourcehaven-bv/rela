@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -121,7 +122,9 @@ type AdoptDeps struct {
 	Comments CommentThreads
 	// Proposals is set only in a build that can hold proposals.
 	Proposals ProposalRefs
-	Lock      MigrationLock
+	// State holds the journal of moves; required with Proposals.
+	State state.KV
+	Lock  MigrationLock
 }
 
 // AdoptRequest names the rows to adopt and where they go.
@@ -199,10 +202,16 @@ func Adopt(ctx context.Context, deps AdoptDeps, req AdoptRequest) (*AdoptResult,
 	// synchronously first, exactly as the runner's delete steps do.
 	scopes := scopesOfMeta(deps.Meta)
 	vc := newCapturer(deps.Versions, deps.Meta, adoptTool, adoptTriggeredBy)
-	if err := captureMoves(ctx, deps.Store, vc, plan.moves, scopes); err != nil {
+	if captureErr := captureMoves(ctx, deps.Store, vc, plan.moves, scopes); captureErr != nil {
+		return res, captureErr
+	}
+	refs, err := newSideRefs(deps.Comments, deps.Proposals, deps.State)
+	if err != nil {
 		return res, err
 	}
-	refs := sideRefs{comments: deps.Comments, proposals: deps.Proposals}
+	if err := refs.settle(ctx, deps.Store); err != nil {
+		return res, err
+	}
 	if err := plan.apply(ctx, deps.Store, refs, scopes); err != nil {
 		return res, err
 	}

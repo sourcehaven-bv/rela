@@ -318,8 +318,7 @@ func testEraseOtherEnd(t *testing.T, newStore Factory) {
 	require.NoError(t, err)
 	assert.Equal(t, "T-2000", got.Ops[0].Relation.To)
 	assert.Equal(t, "T-2000", got.Ops[1].Relation.From.ID)
-	grown := len(got.Ops) * (len("T-2000") - len("T-2"))
-	assert.Equal(t, size+grown, proposals.Size(got.Ops), "as if it was not erased")
+	assert.Equal(t, size, proposals.Size(got.Ops), "a rename keeps the size")
 	found, _, err := s.List(ctx, proposals.Filter{Entity: "T-2000"}, proposals.Page{}, T0)
 	require.NoError(t, err)
 	assert.Len(t, found, 1)
@@ -327,7 +326,7 @@ func testEraseOtherEnd(t *testing.T, newStore Factory) {
 	erase(ctx, t, s, faceless("T-2000"), T0)
 	got, err = s.Get(ctx, cs.ID, T0)
 	require.NoError(t, err)
-	assert.Equal(t, size+grown, proposals.Size(got.Ops))
+	assert.Equal(t, size, proposals.Size(got.Ops))
 	for _, op := range got.Ops {
 		assert.True(t, op.Relation.FromErased && op.Relation.ToErased)
 	}

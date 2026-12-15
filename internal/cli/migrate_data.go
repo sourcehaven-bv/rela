@@ -453,6 +453,7 @@ func (c *MigrateAdoptFaceCmd) Run(ctx context.Context, svc *writeServices) error
 		Versions:  versionCaptureFor(svc),
 		Comments:  svc.Comments,
 		Proposals: svc.Proposals,
+		State:     svc.State,
 		Lock:      migrationLock(svc),
 	}, datamigration.AdoptRequest{
 		Entity:   c.Entity,

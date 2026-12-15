@@ -23,6 +23,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/script"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 const keptSchema = `
@@ -146,18 +147,91 @@ func TestHistoryPurge_ErasesProposals(t *testing.T) {
 	assert.NotContains(t, got, "proposal(s)")
 }
 
-// failsOnce refuses the first erasure.
+// failsOnce refuses the first erasure, and records the reasons it is given.
 type failsOnce struct {
 	proposalKeeper
-	failed bool
+	failed  bool
+	reasons []string
 }
 
-func (f *failsOnce) Purge(ctx context.Context, ref entity.Ref) (int, error) {
-	if !f.failed {
-		f.failed = true
-		return 0, errors.New("the store is down")
+func (f *failsOnce) fail(reason string) error {
+	f.reasons = append(f.reasons, reason)
+	if f.failed {
+		return nil
 	}
-	return f.proposalKeeper.Purge(ctx, ref)
+	f.failed = true
+	return errors.New("the store is down")
+}
+
+func (f *failsOnce) Purge(ctx context.Context, ref entity.Ref, reason string) (int, error) {
+	if err := f.fail(reason); err != nil {
+		return 0, err
+	}
+	return f.proposalKeeper.Purge(ctx, ref, reason)
+}
+
+func (f *failsOnce) PurgeRelation(ctx context.Context, key entity.RelationKey, reason string) (int, error) {
+	if err := f.fail(reason); err != nil {
+		return 0, err
+	}
+	return f.proposalKeeper.PurgeRelation(ctx, key, reason)
+}
+
+// TestRelationHistoryPurge_ProposalsFirst: a purge that fails on the proposals
+// leaves the versions. A run again then reaches the same lifetime.
+func TestRelationHistoryPurge_ProposalsFirst(t *testing.T) {
+	k := newKeptCLI(t)
+	if k.write.Versions == nil {
+		t.Skip("this backend keeps no versions")
+	}
+	k.seed(t, "item", "ITEM-1")
+	k.seed(t, "item", "ITEM-2")
+	key := entity.RelationKey{From: "ITEM-1", FromFace: entity.ImplicitFace, Type: "follows", To: "ITEM-2"}
+	_, err := k.write.EntityManager.CreateRelation(keptCtx(t), key, entity.RelationOptions{})
+	require.NoError(t, err)
+	require.NoError(t, k.write.EntityManager.DeleteRelation(keptCtx(t), key))
+	versions := func() int {
+		metas, listErr := k.write.Versions.ListRelationVersions(t.Context(), store.RelationHistoryQuery{Key: key})
+		require.NoError(t, listErr)
+		return len(metas)
+	}
+	before := versions()
+	require.Positive(t, before)
+	failing := &failsOnce{proposalKeeper: k.write.Proposals}
+	k.write.Proposals = failing
+	cmd := RelationHistoryPurgeCmd{
+		From: "ITEM-1", Type: "follows", To: "ITEM-2", All: true, Reason: "request", Commit: true, Yes: true,
+		Lifetime: 1,
+	}
+	_, err = k.run(t, cmd.Run)
+	require.ErrorContains(t, err, "run the purge again")
+	assert.Equal(t, before, versions(), "nothing is purged when the proposals fail")
+	_, err = k.run(t, cmd.Run)
+	require.NoError(t, err)
+	assert.Equal(t, []string{"request", "request"}, failing.reasons)
+}
+
+// TestHistoryPurge_ChecksFlagsFirst: also without versions, a purge needs a
+// reason and one selector, and the reason reaches the erasure.
+func TestHistoryPurge_ChecksFlagsFirst(t *testing.T) {
+	k := newKeptCLI(t)
+	k.seed(t, "item", "ITEM-1")
+	k.propose(t, bot, proposalstest.PatchOp("ITEM-1"))
+	failing := &failsOnce{proposalKeeper: k.write.Proposals, failed: true}
+	k.write.Proposals = failing
+	run := func(cmd HistoryPurgeCmd) error {
+		_, err := k.run(t, func(ctx context.Context, svc *writeServices) error { return cmd.Run(ctx, svc, nil) })
+		return err
+	}
+	require.ErrorContains(t, run(HistoryPurgeCmd{ID: "ITEM-1", All: true, Commit: true, Yes: true}), "--reason")
+	require.ErrorContains(t, run(HistoryPurgeCmd{ID: "ITEM-1", Reason: "r", Commit: true, Yes: true}), "exactly one")
+	relation := RelationHistoryPurgeCmd{From: "ITEM-1", Type: "follows", To: "ITEM-2", Commit: true, Yes: true}
+	_, err := k.run(t, relation.Run)
+	require.ErrorContains(t, err, "--reason")
+	assert.Empty(t, failing.reasons)
+	require.NoError(t, run(HistoryPurgeCmd{ID: "ITEM-1", All: true, Reason: "dpo-7", Commit: true, Yes: true,
+		ForceLive: true}))
+	assert.Equal(t, []string{"dpo-7"}, failing.reasons)
 }
 
 // TestHistoryPurge_AgainAfterAFailure: the first run removes the versions and then

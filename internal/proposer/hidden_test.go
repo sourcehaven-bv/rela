@@ -55,6 +55,8 @@ type life struct {
 	id      string
 	policy  string
 	answers []string
+	// page reports that the page P-7, which the changeset creates, is stored.
+	page bool
 }
 
 type step struct {
@@ -154,12 +156,39 @@ var hide = step{"hide", func(t *testing.T, l *life) any {
 func (l *life) erase(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
+	l.erasePage(t)
 	for _, id := range targets {
 		_, err := l.f.st.DeleteFamily(ctx, id, true)
 		require.NoError(t, err)
 		require.NoError(t, eraseEntity(ctx, l.f.props, id, l.f.clock.Now()))
 	}
 }
+
+// erasePage deletes the draft of P-7, its only stored state. The manager then
+// calls the hook of the state before the hook of the entity.
+func (l *life) erasePage(t *testing.T) {
+	t.Helper()
+	if !l.page {
+		return
+	}
+	ctx, now := context.Background(), l.f.clock.Now()
+	draft := entity.Ref{ID: "P-7", Face: "draft"}
+	_, err := l.f.st.DeleteFamily(ctx, draft.ID, true)
+	require.NoError(t, err)
+	_, err = l.f.props.EraseEntity(ctx, draft, now)
+	require.NoError(t, err)
+	require.NoError(t, eraseEntity(ctx, l.f.props, draft.ID, now))
+	l.page = false
+}
+
+// storePage stores the draft of P-7, as accepting op 2 does.
+var storePage = step{"store page", func(t *testing.T, l *life) any {
+	t.Helper()
+	require.NoError(t, l.f.st.CreateEntity(context.Background(),
+		&entity.Entity{ID: "P-7", Type: "page", Face: "draft", Properties: map[string]any{"title": "new"}}))
+	l.page = true
+	return nil
+}}
 
 // keep leaves the targets as they are.
 func (*life) keep(*testing.T) {}
@@ -215,6 +244,16 @@ func asks() map[string]ask {
 		},
 		"delete face": func(ctx context.Context, w *proposer.Writer) error {
 			_, err := w.DeleteEntityFace(ctx, "P-3", "draft", true)
+			return err
+		},
+		"new page": func(ctx context.Context, w *proposer.Writer) error {
+			_, err := w.CreateEntity(ctx, &entity.Entity{Type: "page", Properties: map[string]any{"title": "new"}},
+				entity.CreateOptions{ID: "P-7", Face: "draft"})
+			return err
+		},
+		"new page published": func(ctx context.Context, w *proposer.Writer) error {
+			_, err := w.CreateEntity(ctx, &entity.Entity{Type: "page", Properties: map[string]any{"title": "out"}},
+				entity.CreateOptions{ID: "P-7", Face: "published"})
 			return err
 		},
 		"new face": func(ctx context.Context, w *proposer.Writer) error {
@@ -434,6 +473,12 @@ func TestHiddenLooksDeleted(t *testing.T) {
 			})
 		}
 	}
+	t.Run("one state of a new entity accepted", func(t *testing.T) {
+		t.Parallel()
+		accepted := []step{submit, claims(2), completes(2, proposals.OpAccepted), storePage}
+		compareLives(t, false, slices.Concat(writes("new page", "new page published"), accepted,
+			[]step{hide}, ends()["left open"], []step{withdraw}))
+	})
 	t.Run("hidden from the start", func(t *testing.T) {
 		t.Parallel()
 		compareLives(t, false, slices.Concat([]step{hide}, again, later, ends()["all rejected"]))

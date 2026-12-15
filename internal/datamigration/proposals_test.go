@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"os"
 	"slices"
 	"testing"
 	"time"
@@ -14,6 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -50,22 +52,25 @@ func withoutPersons() *metamodel.Metamodel {
 }
 
 // TestMigration_ProposalsFollow runs each step that moves or deletes rows, with a
-// proposal store that works and with one that fails. A failure never stops the
-// migration, because the sweep finds what is left.
+// proposal store that works and with one that fails. A failure fails the run, and
+// the next run carries out the journaled moves.
 func TestMigration_ProposalsFollow(t *testing.T) {
 	cases := map[string]struct {
 		from, to *metamodel.Metamodel
 		steps    string
 		want     []string
+		// again is what the run after a failure tells.
+		again []string
 	}{
 		"rename_face": {
 			from: facedMeta("en", "nl"), to: facedMeta("en", "nl-be"),
 			steps: "  - rename_face: {entity: task, from: nl, to: nl-be}\n",
-			want:  []string{"task TSK-1 nl>nl-be"},
+			want:  []string{"task TSK-1 nl>nl-be"}, again: []string{"task TSK-1 nl>nl-be"},
 		},
 		"migrate_face": {
 			from: metaV1(), to: facedV1(), steps: migrateTaskFaces,
-			want: []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"},
+			want:  []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"},
+			again: []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"},
 		},
 		"drop_entities": {
 			from: metaV1(), to: withoutPersons(), steps: "  - drop_entities: {type: person}\n",
@@ -82,19 +87,81 @@ func TestMigration_ProposalsFollow(t *testing.T) {
 					}))
 				}
 				refs := &recordedRefs{t: t, st: st, fail: fail}
+				kv := newFakeKV()
 				f := mustParse(t, testName("step"), mustFileYAML(t, tc.from, tc.to, tc.steps))
 				r := newTestRunner(t, Deps{
-					Store: st, Meta: tc.to, State: newFakeKV(), Audit: audit.NewMemory(), Proposals: refs,
+					Store: st, Meta: tc.to, State: kv, Audit: audit.NewMemory(), Proposals: refs,
 				})
 				_, err := r.Run(t.Context(), []*File{f}, false)
 				require.NoError(t, err)
 				assert.Empty(t, refs.calls, "a dry run tells nothing")
 				_, err = r.Run(t.Context(), []*File{f}, true)
+				if fail == nil {
+					require.NoError(t, err)
+					assert.Equal(t, tc.want, refs.sorted())
+					assertNoJournal(t, kv)
+					return
+				}
+				require.ErrorIs(t, err, fail)
+				refs.fail, refs.calls = nil, nil
+				_, err = r.Run(t.Context(), []*File{f}, true)
 				require.NoError(t, err)
-				assert.Equal(t, tc.want, refs.sorted())
+				assert.Equal(t, tc.again, refs.sorted())
+				assertNoJournal(t, kv)
 			})
 		}
 	}
+}
+
+func assertNoJournal(t *testing.T, kv state.KV) {
+	t.Helper()
+	_, err := kv.Get(t.Context(), moveJournalKey)
+	assert.True(t, os.IsNotExist(err), "the journal is empty: %v", err)
+}
+
+// stopsAfterTx commits each batch and then fails, as a process that stops between
+// the commit and the proposals.
+type stopsAfterTx struct{ store.Store }
+
+var errStopped = errors.New("the process stopped")
+
+func (s stopsAfterTx) Tx(ctx context.Context, fn func(store.Store) error) error {
+	if err := s.Store.Tx(ctx, fn); err != nil {
+		return err
+	}
+	return errStopped
+}
+
+// TestJournal_FollowsALostMove: a batch commits and the process stops before the
+// proposals follow. The sweep, and the next run, find the moves in the journal.
+// A move that did not commit is not followed.
+func TestJournal_FollowsALostMove(t *testing.T) {
+	st := seedStore(t)
+	kv := newFakeKV()
+	refs := &recordedRefs{t: t, st: st}
+	f := mustParse(t, testName("faces"), mustFileYAML(t, metaV1(), facedV1(), migrateTaskFaces))
+	r := newTestRunner(t, Deps{Store: stopsAfterTx{st}, State: kv, Audit: audit.NewMemory(), Proposals: refs})
+	_, err := r.Run(t.Context(), []*File{f}, true)
+	require.ErrorIs(t, err, errStopped)
+	assert.Empty(t, refs.calls)
+
+	require.NoError(t, (moveJournal{kv: kv}).add(t.Context(), []faceMove{{
+		e: &entity.Entity{ID: "TSK-9", Type: "task", Face: "draft"}, to: "published",
+	}}))
+	require.NoError(t, FollowJournaledMoves(t.Context(), kv, st, refs))
+	want := []string{"task TSK-1 >draft", "task TSK-2 >draft", "task TSK-3 >published"}
+	assert.Equal(t, want, refs.sorted(), "not TSK-9, whose row is not at its new face")
+	refs.calls = nil
+	require.NoError(t, FollowJournaledMoves(t.Context(), kv, st, refs))
+	assert.Equal(t, want, refs.sorted(), "the sweep writes nothing, so it follows them again")
+
+	refs.calls = nil
+	r = newTestRunner(t, Deps{Store: st, State: kv, Audit: audit.NewMemory(), Proposals: refs})
+	_, err = r.Run(t.Context(), []*File{f}, true)
+	require.NoError(t, err)
+	assert.Equal(t, want, refs.sorted())
+	assertNoJournal(t, kv)
+	require.Error(t, FollowJournaledMoves(t.Context(), nil, st, refs))
 }
 
 // A row that stays, because its move failed, keeps its proposals.
@@ -113,7 +180,11 @@ func TestAdopt_ProposalsFollow(t *testing.T) {
 	deps := adoptDeps(t, st, "draft", "published")
 	refs := &recordedRefs{t: t, st: st}
 	deps.Proposals = refs
-	_, err := Adopt(t.Context(), deps, AdoptRequest{
+	_, err := Adopt(t.Context(), deps, AdoptRequest{Entity: "task", Property: "status", Apply: true,
+		Mapping: map[string]string{"open": "draft"}})
+	require.ErrorContains(t, err, "state store", "the proposals need the journal")
+	deps.State = newFakeKV()
+	_, err = Adopt(t.Context(), deps, AdoptRequest{
 		Entity: "task", Property: "status", Apply: true,
 		Mapping: map[string]string{"open": "draft", "wip": "draft", "done": "published"},
 	})

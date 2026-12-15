@@ -10,10 +10,12 @@
 // # Locks
 //
 // Create locks the single changeset_counters row first; that serializes the
-// caps. Every write first prunes expired rows with SKIP LOCKED, so it never
-// waits on a row another write holds. A write to one changeset locks that row
-// only, and an append that creates entities with generated ids then locks the
-// counter row too. Discard deletes its row without the counter row, as prune
+// caps. A write to one changeset locks that row first, and only then prunes
+// expired rows with SKIP LOCKED. So it holds no other row while it waits, and
+// never waits for a row another write holds. Pruning first would hold an
+// expired row while waiting for its own, and a hook that locks both in id order
+// would wait on it in turn. An append that creates entities with generated ids
+// then locks the counter row too. Discard deletes its row without the counter row, as prune
 // does. So a write that holds the counter row must never wait for a
 // changeset row, or two writes wait on each other; Create does not. The entity
 // hooks lock the rows they change in id order and never take the counter row.
@@ -296,11 +298,8 @@ func (s *Store) mutateTx(
 	return out, err
 }
 
-// lockLive prunes, and loads the live changeset id under its row lock.
+// lockLive loads the live changeset id under its row lock, and then prunes.
 func lockLive(ctx context.Context, tx pgx.Tx, id string, now time.Time) (proposals.Changeset, error) {
-	if err := prune(ctx, tx, now); err != nil {
-		return proposals.Changeset{}, err
-	}
 	var raw []byte
 	err := tx.QueryRow(ctx, `SELECT doc FROM changesets WHERE id = $1 AND expires_at > $2 FOR UPDATE`,
 		id, now).Scan(&raw)
@@ -309,6 +308,9 @@ func lockLive(ctx context.Context, tx pgx.Tx, id string, now time.Time) (proposa
 	}
 	if err != nil {
 		return proposals.Changeset{}, fmt.Errorf("pgproposals: load: %w", err)
+	}
+	if err := prune(ctx, tx, now); err != nil {
+		return proposals.Changeset{}, err
 	}
 	return decode(raw)
 }

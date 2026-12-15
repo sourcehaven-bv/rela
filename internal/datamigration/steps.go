@@ -622,6 +622,9 @@ func applyMoves(
 		if err := moveThreads(ctx, threads, batch); err != nil {
 			return err
 		}
+		if err := refs.movesPlanned(ctx, batch); err != nil {
+			return err
+		}
 		err := st.Tx(ctx, func(s store.Store) error {
 			txCtx := store.ContextInTx(ctx)
 			for _, m := range batch {
@@ -638,7 +641,9 @@ func applyMoves(
 			}
 			return err
 		}
-		refs.rowsMoved(ctx, batch)
+		if err := refs.rowsMoved(ctx, batch); err != nil {
+			return err
+		}
 		// Again after the commit, for a comment posted at the old face while
 		// the batch ran. A re-run no longer lists these rows, so this is the
 		// last chance to move it. FaceMoved finds an empty source otherwise.
@@ -1476,7 +1481,9 @@ func (s *dropEntitiesStep) Run(ctx context.Context, x *Exec) (StepResult, error)
 			return res, err
 		}
 		captureCascaded(ctx, x, del, &res)
-		x.refs.entityDropped(ctx, id)
+		if err := x.refs.entityDropped(ctx, id); err != nil {
+			return res, err
+		}
 		// Again after the delete: the migration lock does not hold off a
 		// live comment write, and one posted while the row was still
 		// readable would otherwise outlive it and pass to the next entity

@@ -1002,8 +1002,10 @@ func (h *conversionHooks) EntityRenamed(_ context.Context, oldID, newID string) 
 }
 func (*conversionHooks) EntityDeleted(context.Context, string) error                  { return nil }
 func (*conversionHooks) EntityFaceDeleted(context.Context, string, entity.Face) error { return nil }
-func (h *conversionHooks) FaceMoved(_ context.Context, typ, _ string, from, to entity.Face) error {
-	h.faceMoves = append(h.faceMoves, faceMove{typ, from, to})
+func (h *conversionHooks) FacesMoved(_ context.Context, typ, _ string, moves map[entity.Face]entity.Face) error {
+	for _, from := range slices.Sorted(maps.Keys(moves)) {
+		h.faceMoves = append(h.faceMoves, faceMove{typ, from, moves[from]})
+	}
 	return nil
 }
 func (h *conversionHooks) RecordVersion(_ context.Context, v entitymanager.VersionRecord) error {

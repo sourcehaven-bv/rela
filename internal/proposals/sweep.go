@@ -18,6 +18,12 @@ const (
 	// It is longer than the hook of a write may take, so a hook that still runs
 	// gets to do the work.
 	SecondLook = time.Minute
+	// LongLook replaces [SecondLook] for an entity store whose rows can leave
+	// and come back without a write, such as files that a git branch switch
+	// removes and brings back.
+	LongLook = 24 * time.Hour
+	// recheckChunk is how many rows the last look before an erasure reads at once.
+	recheckChunk = 16
 )
 
 // SweepStore is the part of a [Store] that the [Sweeper] uses.
@@ -49,6 +55,9 @@ type SweepDeps struct {
 	// Erased is told of each row whose ops lost their content, and in how many
 	// changesets.
 	Erased func(ctx context.Context, ref entity.Ref, changesets int)
+	// Wait is how long a row must be gone before its erasure. Zero is
+	// [SecondLook].
+	Wait time.Duration
 }
 
 // Sweeper finds what the changesets still hold of entities that are gone or
@@ -82,6 +91,9 @@ type SweepReport struct {
 func NewSweeper(d SweepDeps) (*Sweeper, error) {
 	if d.Store == nil || d.Rows == nil || d.Clock == nil || d.Erased == nil {
 		return nil, errors.New("proposals: NewSweeper: store, rows, clock and erased are required")
+	}
+	if d.Wait == 0 {
+		d.Wait = SecondLook
 	}
 	return &Sweeper{SweepDeps: d, suspects: map[entity.Ref]time.Time{}}, nil
 }
@@ -139,14 +151,14 @@ func (s *Sweeper) suspect(refs []entity.Ref) {
 	}
 }
 
-// lookAgain erases the suspects that are still gone after [SecondLook], and drops
-// the others. A row that it only now finds gone, behind a rename, becomes a suspect
+// lookAgain erases the suspects that are still gone after [SweepDeps.Wait], and
+// drops the others. A row that it only now finds gone, behind a rename, becomes a suspect
 // itself.
 func (s *Sweeper) lookAgain(ctx context.Context, rep *SweepReport) error {
 	now := s.Clock()
 	var due []entity.Ref
 	for _, ref := range slices.SortedFunc(maps.Keys(s.suspects), CompareRefs) {
-		if now.Sub(s.suspects[ref]) >= SecondLook {
+		if now.Sub(s.suspects[ref]) >= s.Wait {
 			due = append(due, ref)
 		}
 	}
@@ -162,43 +174,49 @@ func (s *Sweeper) lookAgain(ctx context.Context, rep *SweepReport) error {
 			}
 		}
 		s.suspect(gone)
-		for _, ref := range gone {
-			if !slices.Contains(batch, ref) {
-				continue
-			}
-			if err := s.erase(ctx, ref, rep); err != nil {
+		due := slices.DeleteFunc(gone, func(ref entity.Ref) bool { return !slices.Contains(batch, ref) })
+		for chunk := range slices.Chunk(due, recheckChunk) {
+			if err := s.erase(ctx, chunk, rep); err != nil {
 				errs = append(errs, err)
 			}
-		}
-		if ctx.Err() != nil {
-			break
+			if ctx.Err() != nil {
+				return errors.Join(errs...)
+			}
 		}
 	}
 	return errors.Join(errs...)
 }
 
-// erase erases ref when it is still gone at this moment. A failure leaves it a
-// suspect.
-func (s *Sweeper) erase(ctx context.Context, ref entity.Ref, rep *SweepReport) error {
-	gone, err := s.resolve(ctx, []entity.Ref{ref}, rep)
+// erase erases those of refs that are still gone at this moment. A failure leaves
+// a ref a suspect.
+func (s *Sweeper) erase(ctx context.Context, refs []entity.Ref, rep *SweepReport) error {
+	gone, err := s.resolve(ctx, refs, rep)
 	if err != nil {
 		return err
 	}
-	if !slices.Contains(gone, ref) {
+	for _, ref := range refs {
+		if !slices.Contains(gone, ref) {
+			delete(s.suspects, ref)
+		}
+	}
+	s.suspect(gone)
+	var errs []error
+	for _, ref := range gone {
+		if !slices.Contains(refs, ref) {
+			continue
+		}
+		n, err := s.Store.EraseEntity(ctx, ref, s.Clock())
+		if err != nil {
+			errs = append(errs, fmt.Errorf("proposals: sweep: erase: %w", err))
+			continue
+		}
 		delete(s.suspects, ref)
-		s.suspect(gone)
-		return nil
+		if n > 0 {
+			rep.Erased++
+			s.Erased(ctx, ref, n)
+		}
 	}
-	n, err := s.Store.EraseEntity(ctx, ref, s.Clock())
-	if err != nil {
-		return fmt.Errorf("proposals: sweep: erase: %w", err)
-	}
-	delete(s.suspects, ref)
-	if n > 0 {
-		rep.Erased++
-		s.Erased(ctx, ref, n)
-	}
-	return nil
+	return errors.Join(errs...)
 }
 
 // resolve returns those of refs that are gone. One whose entity only has another

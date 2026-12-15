@@ -452,10 +452,12 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 			markStale(op, now)
 			changed = true
 		}
+		size := op.Size()
 		for _, end := range following(ends, entity.Ref{ID: from, Face: entity.ImplicitFace}) {
 			renameEnd(op, end, to)
 			changed = true
 		}
+		keepSize(op, size)
 	}
 	if changed {
 		settleKeepingExpiry(cs, now)
