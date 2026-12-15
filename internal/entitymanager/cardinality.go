@@ -141,8 +141,8 @@ func (e *InvalidRelationError) TypeNotAllowedCode() string {
 	return ""
 }
 
-// RelationCreateError is a refused create of [Manager.ReplaceRelations],
-// naming the edge. It wraps the refusal, so errors.Is and errors.As see
+// RelationCreateError is a refused edge of [Manager.ReplaceRelations] or
+// [CreateLinked], naming the edge. It wraps the refusal, so errors.Is and errors.As see
 // through it, and its text is the refusal's.
 type RelationCreateError struct {
 	Key entity.RelationKey
@@ -360,6 +360,9 @@ func (rp *relationReplace) prepare(ctx context.Context) error {
 			}
 			continue
 		}
+		if err == nil {
+			err = checkAbsentRelationCreate(ctx, m, c.Key)
+		}
 		if err != nil {
 			return &RelationCreateError{Key: c.Key, Err: err}
 		}
@@ -404,6 +407,9 @@ func (rp *relationReplace) prepareRemoves(ctx context.Context) error {
 		if aclErr := m.authorizeAndAudit(ctx,
 			RelationDeleteRequest(m.deps.Meta, r.Type, source.typ, r.From, r.FromFace)); aclErr != nil {
 			return aclErr
+		}
+		if srcErr == nil {
+			srcErr = checkStoredRelationRemove(ctx, m, r)
 		}
 		if errors.Is(srcErr, store.ErrNotFound) {
 			delete(rp.leaving, r)

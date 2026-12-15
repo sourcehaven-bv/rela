@@ -294,6 +294,16 @@ func plannedFamily(b Batch, i int) entityFamily {
 	return entityFamily{id: be.Options.ID, typ: be.Entity.Type, faces: []entity.Face{be.Options.Face}}
 }
 
+// batchSource is the row of the batch entity end names, or nil for an
+// existing one.
+func batchSource(ctx context.Context, m *Manager, b Batch, end BatchEnd) (*entity.Entity, error) {
+	if !end.local() {
+		return nil, nil //nolint:nilnil // an existing source is not being written
+	}
+	be := b.Entities[end.Index]
+	return rowToCreate(ctx, m, be.Entity, be.Options)
+}
+
 // prepareBatchRelation runs the checks of one relation before any batch
 // entity has an id. It returns the key and relation with a batch end's id
 // still blank, unless the caller chose that id, and on a missing or hidden
@@ -325,6 +335,12 @@ func prepareBatchRelation(
 		key.To = br.To.ID
 	}
 	rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, source, srcErr, created)
+	if err == nil {
+		var row *entity.Entity
+		if row, err = batchSource(ctx, m, b, br.From); err == nil {
+			err = checkRelationCreate(ctx, m, key, row)
+		}
+	}
 	var end string
 	if errors.Is(err, ErrEntityNotFound) {
 		// Only an existing end is looked up, and the source first.

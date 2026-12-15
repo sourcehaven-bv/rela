@@ -379,7 +379,7 @@
   "internal/entitymanager/order.go": 2,
   "internal/entitymanager/owning.go": 10,
   "internal/entitymanager/recreate.go": 10,
-  "internal/entitymanager/relation_meta_gate.go": 3,
+  "internal/entitymanager/relation_meta_gate.go": 2,
   "internal/entitymanager/relationrules.go": 2,
   "internal/entitymanager/rename.go": 1,
   "internal/entitymanager/scoped.go": 2,
