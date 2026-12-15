@@ -1,5 +1,3 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
@@ -9,10 +7,6 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 var flowToolNames = []string{"list_flow_tasks", "show_flow_run", "complete_flow_step"}
@@ -20,34 +14,16 @@ var flowToolNames = []string{"list_flow_tasks", "show_flow_run", "complete_flow_
 // flowServices builds the onboarding sample of flowcfg's testdata.
 func flowServices(t *testing.T) *appbuild.Services {
 	t.Helper()
-	root := t.TempDir()
-	for _, d := range []string{"entities", "relations", filepath.Join(".rela", "audit")} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
+	files := map[string]string{}
 	for src, dst := range map[string]string{"schema.yaml": "metamodel.yaml", "acl.yaml": "acl.yaml",
 		"flows.yaml": "flows.yaml", "app.yaml": "app.yaml"} {
 		data, err := os.ReadFile(filepath.Join("..", "flowcfg", "testdata", src))
 		if err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(root, dst), data, 0o600); err != nil {
-			t.Fatal(err)
-		}
+		files[dst] = string(data)
 	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.Discover(root, fs)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
-	})
-	if err != nil {
-		t.Fatalf("appbuild.New: %v", err)
-	}
-	t.Cleanup(func() { _ = svc.Close() })
+	_, svc := projectServices(t, files)
 	return svc
 }
 
