@@ -265,7 +265,7 @@ func (w *applyWrite) writeAll() error {
 
 // requireUnchanged fails with [errApplyStale] when a row or relation that was
 // judged is different now. That includes the stored source rows that the
-// relation rules judged.
+// relation rules judged, and the rows a resolution left unwritten.
 func (w *applyWrite) requireUnchanged() error {
 	ctx := w.in(w.relations.prepared(), w.relations.commits)
 	for _, d := range w.deletes {
@@ -282,20 +282,32 @@ func (w *applyWrite) requireUnchanged() error {
 			return err
 		}
 	}
+	if err := sameVersions(ctx, w.view, w.resolved); err != nil {
+		return err
+	}
 	return w.requireSameRelations(ctx)
 }
 
-// requireSameRelations is [applyWrite.requireUnchanged] for the relations,
-// their ends and the source rows that the relation rules judged.
-func (w *applyWrite) requireSameRelations(ctx context.Context) error {
-	for ref, version := range w.relations.sources {
-		now, err := w.view.GetEntity(ctx, ref)
+// sameVersions fails with [errApplyStale] when a row of versions is gone or
+// has another version in view.
+func sameVersions(ctx context.Context, view store.Store, versions map[entity.Ref]store.EntityVersion) error {
+	for ref, version := range versions {
+		now, err := view.GetEntity(ctx, ref)
 		if errors.Is(err, store.ErrNotFound) || (err == nil && store.VersionOf(now) != version) {
 			return errApplyStale
 		}
 		if err != nil {
 			return err
 		}
+	}
+	return nil
+}
+
+// requireSameRelations is [applyWrite.requireUnchanged] for the relations,
+// their ends and the source rows that the relation rules judged.
+func (w *applyWrite) requireSameRelations(ctx context.Context) error {
+	if err := sameVersions(ctx, w.view, w.relations.sources); err != nil {
+		return err
 	}
 	for id, typ := range w.relations.ends {
 		family, err := lookupFamily(ctx, w.view, id)

@@ -239,7 +239,7 @@ func newApplyRun(m *Manager, req ApplyRequest) *applyRun {
 	}
 	return &applyRun{
 		m: &Manager{deps: deps, fieldGate: m.fieldGate}, req: req,
-		refused: map[int]error{}, outcome: map[int]*ApplyOutcome{},
+		refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}, resolved: map[entity.Ref]store.EntityVersion{},
 	}
 }
 
@@ -343,6 +343,9 @@ type applyRun struct {
 	// report collects the judged rows of a [Changesets.Check]. Nil: the run
 	// applies.
 	report checkReport
+	// resolved holds the version of each row that a reviewer's resolution
+	// left with nothing to write, as it was judged.
+	resolved map[entity.Ref]store.EntityVersion
 }
 
 // applyUnit is the part every kind of write shares.

@@ -180,6 +180,9 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 	states := judgeValues(u.foldedRow, stored, gated)
 	a.report.note(u, stored, hidden, states)
 	if !a.keepChanges(u.foldedRow, stored, updated, states) {
+		if u.resolvedBy != "" {
+			a.resolved[u.ref] = store.VersionOf(stored)
+		}
 		return false
 	}
 	u.stored, u.updated = stored, updated
