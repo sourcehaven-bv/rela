@@ -1505,8 +1505,10 @@ signal letting the SPA distinguish "evaluated, no deviations" from
 `_fields._content` is the verdict on changing the body. It appears as
 `{ "writable": false }` when a `fields:` block applies to the row and does not
 list `_content`. A PATCH whose `content` differs from the stored body then
-returns 403 with rule `field-affordance:read-only:_content`. Create responses
-never carry it, because a create does not judge the body.
+returns 403 with rule `field-affordance:read-only:_content`. A create does not
+judge the body, so the dry-run response (`?dry_run=true`, below) never carries
+the key. The `201` response of a create or clone carries it under the same
+condition, because it describes the new row as an update would judge it.
 
 ### Hidden fields and `_redacted`
 

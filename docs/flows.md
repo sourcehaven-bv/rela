@@ -1533,7 +1533,7 @@ sends no notification and logs a warning for each one.
 - A path reaches at most 1000 entities, and one output notifies at most 200
   people. rela takes the specs in the order written, so put the most
   important first. It skips further recipients and logs it.
-- A pile keeps one item per entity. Declare the pile with
+- A pile keeps one item per entity and content state. Declare the pile with
   `on_repeat: bump` to move the item back to the top, unread, with the new
   reason and the new actor when the same entity is notified again.
 - Like `add_to_pile`, the output is best-effort. A failure is logged with the
@@ -1631,8 +1631,8 @@ event key. `where:`, `when:` and `faces:` work as on other rules. Editing,
 resolving or deleting a comment fires nothing.
 
 A user who may comment on an entity can make its watchers' piles move. A
-pile keeps one item per entity and evicts read items first, so this cannot
-grow a pile past one item per entity.
+pile keeps one item per entity and content state and evicts read items
+first, so this cannot grow a pile past one item per entity and content state.
 
 A recipient sees the item when they may read the entity, even without the
 `comment:read` permission. They learn that someone commented and who, but
