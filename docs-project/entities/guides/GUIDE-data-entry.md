@@ -3571,8 +3571,9 @@ traverse:
   `to:` types of a `follow:` relation, the `from:` types of a
   `follow_incoming:` relation, and every type for `mentioned_by`. A `where:`
   on `type` runs first and narrows that set. If the condition does not
-  compile for one of the types, `rela validate` and the server refuse the
-  config and name the view, the step and the type.
+  compile for one of the types, `rela validate` refuses the config and names
+  the view, the step and the type. The server logs the same message and
+  starts, and the view then fails with an error.
 - A property that another collected type declares, but this entity's type
   does not, reads as `nil`. So `entity.status == 'gereed'` is false for a type
   without a status, and `entity.status ~= 'gereed'` is true. Note the

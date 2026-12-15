@@ -2442,8 +2442,8 @@ type ViewTraverse struct {
 	//
 	// Compiled at config load (conditionlint.CompileViewConditions) once per
 	// entity type the step can collect after a `where:` on `type`
-	// ([TraverseConditionTypes]), so a
-	// condition that does not compile is a startup error. Evaluated against
+	// ([TraverseConditionTypes]). `rela validate` refuses a condition that
+	// does not compile; the server logs it and the view fails. Evaluated against
 	// the redacted entity, like a list condition. `related(...)` is refused:
 	// the step runs inside the view's fixpoint loop.
 	Condition string `yaml:"condition,omitempty" json:"condition,omitempty"`
