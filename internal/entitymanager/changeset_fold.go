@@ -2,6 +2,7 @@ package entitymanager
 
 import (
 	"errors"
+	"maps"
 	"slices"
 	"strings"
 
@@ -31,6 +32,11 @@ type foldedRow struct {
 	chain  map[string][]any
 	bodies []string
 	by     map[string][]int
+	// resolved holds the resolutions of the first selected op of each chain,
+	// by property; the body is under [bodyKey]. Only a stored row has them.
+	resolved map[string][]Resolution
+	// resolvedBy names the reviewers whose resolutions the judge used.
+	resolvedBy string
 }
 
 // bodyKey is the key of the body in [foldedRow.by], as the field gate and the
@@ -168,6 +174,7 @@ func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 	row := &foldedRow{
 		applyUnit: applyUnit{commits: &commitList{}},
 		ref:       ops[0].Ref, chain: map[string][]any{}, by: map[string][]int{},
+		resolved: map[string][]Resolution{},
 	}
 	var selected []ChangeOp
 	var editors []string
@@ -232,6 +239,7 @@ func (a *applyRun) chainProperty(row *foldedRow, ops []ApplyOp, name string) {
 			}
 			row.chain[name] = append(row.chain[name], op.Base[name])
 		}
+		row.noteResolutions(name, op, name)
 		row.by[name] = append(row.by[name], op.Seq)
 		current, known = value, true
 	}
@@ -260,28 +268,43 @@ func (a *applyRun) chainBody(row *foldedRow, ops []ApplyOp) {
 			}
 			row.bodies = append(row.bodies, base)
 		}
+		row.noteResolutions(bodyKey, op, "")
 		row.by[bodyKey] = append(row.by[bodyKey], op.Seq)
 		current, known = *op.Content, true
 	}
 }
 
-// keepChanges drops from row's patch what stored already holds, and puts the
-// stored value back in updated. It refuses a property whose stored value is
-// none that the ops build on. It reports whether a change is left.
-func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity) bool {
+// noteResolutions keeps the resolutions of op about property when op is the
+// first selected op of key's chain on a stored row. A later op's own
+// resolutions do not count: the first op of a chain decides.
+func (row *foldedRow) noteResolutions(key string, op ApplyOp, property string) {
+	if row.create != nil || op.Kind != ChangePatch || len(row.by[key]) > 0 {
+		return
+	}
+	for _, r := range op.Resolved {
+		if r.Property == property {
+			row.resolved[key] = append(row.resolved[key], r)
+		}
+	}
+}
+
+// keepChanges refuses what st judged a conflict, drops from row's patch what
+// stored already holds or a reviewer chose to keep, and puts the stored value
+// back in updated. A keep-live resolution refuses the later ops of its chain.
+// It reports whether a change is left.
+func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity, st *rowStates) bool {
 	patch := entity.Patch{Properties: map[string]any{}}
-	for name, chain := range row.chain {
+	for _, name := range slices.Sorted(maps.Keys(row.chain)) {
 		final, sets := row.patch.Properties[name]
-		live, has := stored.Properties[name]
-		switch {
-		case entity.SameValue(live, final):
+		switch st.props[name] {
+		case CheckConflict:
+			a.refuse(row.by[name][0], &ChangeConflictError{Property: name, Reason: st.reason(name)})
+		case CheckAlready:
 			delete(updated.Properties, name)
-			if has {
+			if live, has := stored.Properties[name]; has {
 				updated.Properties[name] = live
 			}
 			continue
-		case !slices.ContainsFunc(chain, func(base any) bool { return entity.SameValue(live, base) }):
-			a.refuse(row.by[name][0], &ChangeConflictError{Property: name, Reason: reasonChanged})
 		}
 		if sets {
 			patch.Properties[name] = final
@@ -289,13 +312,32 @@ func (a *applyRun) keepChanges(row *foldedRow, stored, updated *entity.Entity) b
 			patch.MetaUnset = append(patch.MetaUnset, name)
 		}
 	}
-	if body := row.patch.Content; body != nil && *body != stored.Content {
-		patch.Content = body
-		if !slices.Contains(row.bodies, stored.Content) {
-			a.refuse(row.by[bodyKey][0], &ChangeConflictError{Reason: "the text " + reasonChanged})
+	for _, key := range st.keptLive {
+		for _, seq := range row.by[key][1:] {
+			a.refuse(seq, chainBroken(key))
+		}
+	}
+	updated.Content = stored.Content
+	if body := st.body; body != nil {
+		switch body.State {
+		case CheckConflict:
+			a.refuse(row.by[bodyKey][0], &ChangeConflictError{Reason: "the text " + st.reason(bodyKey)})
+		case CheckApplies:
+			text := st.text
+			patch.Content, updated.Content = &text, text
 		}
 	}
 	slices.Sort(patch.MetaUnset)
 	row.patch = patch
+	row.resolvedBy = strings.Join(st.resolvedBy, ", ")
 	return len(patch.Properties)+len(patch.MetaUnset) > 0 || patch.Content != nil
+}
+
+// chainBroken refuses a later op of the chain of key, a key of
+// [foldedRow.by].
+func chainBroken(key string) error {
+	if key == bodyKey {
+		return &ChangeConflictError{Reason: "the text " + reasonChainBroken}
+	}
+	return &ChangeConflictError{Property: key, Reason: reasonChainBroken}
 }

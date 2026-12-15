@@ -26,7 +26,7 @@ func (a *applyRun) prepareWrites(ctx context.Context) error {
 		}
 	}
 	for _, u := range a.updates {
-		if err := a.prepareChange(a.as(ctx, u.editedBy), u); err != nil {
+		if err := a.prepareChange(a.credit(ctx, u.editedBy, u.resolvedBy), u); err != nil {
 			return u.wrap(err)
 		}
 	}

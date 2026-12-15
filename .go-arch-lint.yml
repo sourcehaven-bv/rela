@@ -2007,6 +2007,10 @@ deps:
       - acl
       - audit
       - autocascade
+      # Exact body hunks for a changeset's body at apply (TKT-1D3WNR8).
+      - bodyhunk
+      # The caller-view validator that changeset Check hands out.
+      - canonical
       - triggers
       - computed
       # The rename's mention rewrite, carried into converted rows (TKT-J6GISC3).

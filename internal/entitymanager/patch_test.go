@@ -454,6 +454,21 @@ type recordingGate struct {
 	// "remove:<type>"; edgeCalls lists the asks, as those names.
 	edgesDenied map[string]bool
 	edgeCalls   []string
+	// hidden names the fields HiddenFields reports.
+	hidden map[string]bool
+}
+
+// HiddenFields reports the fields g.hidden names.
+func (g *recordingGate) HiddenFields(context.Context, *entity.Entity) map[string]struct{} {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	out := map[string]struct{}{}
+	for name, h := range g.hidden {
+		if h {
+			out[name] = struct{}{}
+		}
+	}
+	return out
 }
 
 // CheckRelationOp records the ask and refuses the operations g.edgesDenied

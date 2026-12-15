@@ -26,6 +26,8 @@ var hookClassification = map[string]struct{ verdict, reason string }{
 	"CreateBatch":                     {hookOn, "a caller's creates, hooked in prepareBatch"},
 	"CreateLinked":                    {hookOn, "a caller's create, hooked in prepareLinkedCreate"},
 	"Changesets.Apply":                {hookOn, "the accepted creates and patches, hooked in applyRun.prepareWrites"},
+	"Changesets.Check":                {noWrite, "judges a selection on a store that refuses writes"},
+	"Changesets.CheckResolution":      {noWrite, "reads one row"},
 	"ScopedUpdates.PatchEntity":       {hookOn, "goes through Manager.PatchEntity"},
 	"UpdateGrant.PatchEntity":         {hookOn, "goes through patchEntity, as Manager.PatchEntity"},
 	"PatchWithRelations":              {hookOn, "goes through patchEntity, as Manager.PatchEntity"},

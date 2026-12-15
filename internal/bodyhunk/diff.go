@@ -52,6 +52,12 @@ func endingOf(s string) lineEnding {
 	}
 }
 
+// SameLineEndings reports whether a and b can be split into hunks together:
+// neither mixes LF and CRLF, and they use the same one when both have line
+// breaks. [Diff] checks base against proposed; a caller checks the live text
+// against both.
+func SameLineEndings(a, b string) bool { return sameLineEndings(a, b) }
+
 func sameLineEndings(a, b string) bool {
 	ea, eb := endingOf(a), endingOf(b)
 	if ea == endingMixed || eb == endingMixed {

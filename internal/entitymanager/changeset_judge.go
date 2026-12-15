@@ -161,24 +161,26 @@ func requireFreeRow(ctx context.Context, st store.Store, e *entity.Entity) error
 }
 
 // judgeChange runs the gates on every value the patches name, and compares
-// the stored values with their bases only after that. It reports whether
-// there is something to write.
+// the stored values with their bases only after that, masked by what the
+// reviewer may read. It reports whether there is something to write.
 func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
-	stored, updated, _, err := mergePatch(
-		ctx, a.m, entity.FormatStateRef(u.ref.ID, u.ref.Face), u.patch, "", patchPre{})
+	stored, updated, gated, err := a.mergeRow(ctx, u)
+	if err == nil && stored.Type != u.typ {
+		err = &ChangeConflictError{Reason: "the entity has another type now"}
+	}
 	if err != nil {
 		a.refuseRow(u.foldedRow, err)
+		a.noteRow(u, nil, nil, nil)
 		return true
 	}
-	if stored.Type != u.typ {
-		a.refuseRow(u.foldedRow, &ChangeConflictError{Reason: "the entity has another type now"})
-		return true
+	hidden := hiddenFields(ctx, a.m, stored)
+	for name := range hidden {
+		gated[name] = true
 	}
-	if !a.keepChanges(u.foldedRow, stored, updated) {
+	states := judgeValues(u.foldedRow, stored, gated)
+	a.noteRow(u, stored, hidden, states)
+	if !a.keepChanges(u.foldedRow, stored, updated, states) {
 		return false
-	}
-	if u.patch.Content == nil {
-		updated.Content = stored.Content
 	}
 	u.stored, u.updated = stored, updated
 	if err = checkRowRefs(ctx, a.m, updated, stored); err != nil {
@@ -194,6 +196,62 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 		}
 	}
 	return true
+}
+
+// mergeRow is [mergePatch] for the patch of u. A Check takes a property the
+// field gate refuses out of the patch and asks again, so that the refusal is a
+// conflict of that property only; gated returns those properties.
+func (a *applyRun) mergeRow(
+	ctx context.Context, u *applyUpdate,
+) (stored, updated *entity.Entity, gated map[string]bool, err error) {
+	gated = map[string]bool{}
+	patch := u.patch
+	addr := entity.FormatStateRef(u.ref.ID, u.ref.Face)
+	for {
+		stored, updated, _, err = mergePatch(ctx, a.m, addr, patch, "", patchPre{})
+		name := gatedProperty(err, patch)
+		if a.report == nil || name == "" || gated[name] {
+			return stored, updated, gated, err
+		}
+		gated[name] = true
+		patch = withoutKey(patch, name)
+	}
+}
+
+// gatedProperty returns the key of [foldedRow.by] that the field gate's
+// refusal err names, when patch holds it.
+func gatedProperty(err error, patch entity.Patch) string {
+	if err == nil || !isFieldRefusal(err) {
+		return ""
+	}
+	for _, name := range refusedProperties(err) {
+		if _, sets := patch.Properties[name]; sets || slices.Contains(patch.MetaUnset, name) {
+			return name
+		}
+		if name == bodyKey && patch.Content != nil {
+			return name
+		}
+	}
+	return ""
+}
+
+// isFieldRefusal reports whether err is a refusal of the field gate, not of
+// the row.
+func isFieldRefusal(err error) bool {
+	var denied interface{ DeniedProperty() string }
+	return errors.As(err, &denied)
+}
+
+// withoutKey returns p without the key of [foldedRow.by] name.
+func withoutKey(p entity.Patch, name string) entity.Patch {
+	if name == bodyKey {
+		p.Content = nil
+		return p
+	}
+	p.Properties = maps.Clone(p.Properties)
+	delete(p.Properties, name)
+	p.MetaUnset = slices.DeleteFunc(slices.Clone(p.MetaUnset), func(n string) bool { return n == name })
+	return p
 }
 
 // judgeRelations authorizes the relates and unrelates and collects what is
@@ -227,7 +285,7 @@ func (a *applyRun) judgeRelations(ctx context.Context) error {
 			r.seqOf[op.Relation], r.editedBy[op.Relation] = op.Seq, op.EditedBy
 		}
 	}
-	if r.empty() || len(a.refused) > 0 {
+	if r.empty() || len(a.refused) > 0 || a.report != nil {
 		return nil
 	}
 	return a.judgeClears(a.as(ctx, ""))
