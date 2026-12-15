@@ -240,6 +240,11 @@ Rules for changes here:
   names the reviewer who edited that op.
 - Bounds, scopes, ownership and relation rules are judged over all relations and
   updated rows together, before the first of them is written.
+- Step 2 asks the `relations:` rules of every relate and unrelate again
+  (`applyRun.edgeSources`). It judges the source as the selection writes it:
+  the candidate of a create, the updated row of a patch. So a patch in the
+  selection can allow an edge, or refuse it, whatever its place in the order.
+  Row refs are judged by the manager's own gate.
 - Step 4 marks its ctx with `store.ContextReadsView` where a rule must see the
   selection. The ACL graph and the `related(...)` binder then read the open
   transaction. A trigger on a stored row stays unmarked, as on an ordinary

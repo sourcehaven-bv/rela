@@ -469,6 +469,8 @@ func (g *recordingGate) CheckRelationOp(
 	if source.HiddenFace {
 		call += " hidden"
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.edgeCalls = append(g.edgeCalls, call)
 	if g.edgesDenied[name] {
 		return errors.New("relation denied: " + name)

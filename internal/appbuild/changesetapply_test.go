@@ -119,16 +119,6 @@ type noReserved struct{}
 
 func (noReserved) HighestReserved(context.Context, string) (int, error) { return 0, nil }
 
-type anyEdge struct{}
-
-func (anyEdge) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
-func (anyEdge) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
 // applyProject is a project with T-1 and T-2, and P-1, which all
 // three manage.
 func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string, ops ...entitymanager.ApplyOp) error) {
@@ -156,7 +146,7 @@ func applyProject(t *testing.T) (svc *appbuild.Services, apply func(user string,
 		_, err = svc.Store().CreateRelation(ctx, entity.RelationKey{From: from, Type: "manages", To: "P-1"}, nil)
 		require.NoError(t, err)
 	}
-	cs, err := entitymanager.NewChangesets(svc.EntityManager(), anyEdge{})
+	cs, err := entitymanager.NewChangesets(svc.EntityManager())
 	require.NoError(t, err)
 	return svc, func(user string, ops ...entitymanager.ApplyOp) error {
 		for i := range ops {
