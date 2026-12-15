@@ -302,6 +302,11 @@ type Op struct {
 	ClaimUntil time.Time `json:"claim_until,omitzero"`
 	DecidedBy  string    `json:"decided_by,omitempty"`
 	Decided    time.Time `json:"decided,omitzero"`
+	Review
+}
+
+// Review is what reviewers did to an op before applying it.
+type Review struct {
 	// EditedBy and Edited record a reviewer who changed the proposed side.
 	EditedBy string    `json:"edited_by,omitempty"`
 	Edited   time.Time `json:"edited,omitzero"`

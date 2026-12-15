@@ -342,7 +342,7 @@ type applyRun struct {
 	final map[entity.Ref]*entity.Entity
 	// report collects the judged rows of a [Changesets.Check]. Nil: the run
 	// applies.
-	report map[entity.Ref]*judgedRow
+	report checkReport
 }
 
 // applyUnit is the part every kind of write shares.
@@ -440,13 +440,12 @@ func (a *applyRun) outcomes() []ApplyOutcome {
 // as returns ctx for the writes of a unit: attributed to the principal on
 // ctx, the proposer, and the reviewer who edited the values.
 func (a *applyRun) as(ctx context.Context, editedBy string) context.Context {
-	return a.credit(ctx, editedBy, "")
+	return credit(ctx, a.req.Proposer, editedBy, "")
 }
 
-// credit is [applyRun.as] that also names the reviewers whose resolutions
-// the write follows.
-func (a *applyRun) credit(ctx context.Context, editedBy, resolvedBy string) context.Context {
-	p := a.req.Proposer
+// credit returns ctx for a write that applies a change of proposal p, edited
+// by editedBy, that follows the resolutions of resolvedBy.
+func credit(ctx context.Context, p audit.Proposal, editedBy, resolvedBy string) context.Context {
 	p.EditedBy, p.ResolvedBy = editedBy, resolvedBy
 	return withStoreAttribution(audit.WithProposal(ctx, p))
 }

@@ -164,13 +164,13 @@ func requireFreeRow(ctx context.Context, st store.Store, e *entity.Entity) error
 // the stored values with their bases only after that, masked by what the
 // reviewer may read. It reports whether there is something to write.
 func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
-	stored, updated, gated, err := a.mergeRow(ctx, u)
+	stored, updated, gated, err := mergeRow(ctx, a, u)
 	if err == nil && stored.Type != u.typ {
 		err = &ChangeConflictError{Reason: "the entity has another type now"}
 	}
 	if err != nil {
 		a.refuseRow(u.foldedRow, err)
-		a.noteRow(u, nil, nil, nil)
+		a.report.note(u, nil, nil, nil)
 		return true
 	}
 	hidden := hiddenFields(ctx, a.m, stored)
@@ -178,7 +178,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 		gated[name] = true
 	}
 	states := judgeValues(u.foldedRow, stored, gated)
-	a.noteRow(u, stored, hidden, states)
+	a.report.note(u, stored, hidden, states)
 	if !a.keepChanges(u.foldedRow, stored, updated, states) {
 		return false
 	}
@@ -198,11 +198,11 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 	return true
 }
 
-// mergeRow is [mergePatch] for the patch of u. A Check takes a property the
+// mergeRow is [mergePatch] for the patch of u in the run a. A Check takes a property the
 // field gate refuses out of the patch and asks again, so that the refusal is a
 // conflict of that property only; gated returns those properties.
-func (a *applyRun) mergeRow(
-	ctx context.Context, u *applyUpdate,
+func mergeRow(
+	ctx context.Context, a *applyRun, u *applyUpdate,
 ) (stored, updated *entity.Entity, gated map[string]bool, err error) {
 	gated = map[string]bool{}
 	patch := u.patch

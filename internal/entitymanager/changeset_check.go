@@ -123,12 +123,12 @@ func (c *Changesets) Check(ctx context.Context, sel []ApplyOp) ([]OpCheck, error
 		return nil, err
 	}
 	a := newApplyRun(m, ApplyRequest{Ops: sel})
-	a.report = map[entity.Ref]*judgedRow{}
+	a.report = checkReport{}
 	a.fold()
 	if err := a.judge(ctx); err != nil {
 		return nil, err
 	}
-	return a.checks(), nil
+	return checksOf(a), nil
 }
 
 // checkingHandle returns a copy of m for [Changesets.Check]: it records
@@ -160,20 +160,24 @@ func (j *judgedRow) body() *BodyCheck {
 	return j.states.body
 }
 
-// noteRow records the row u was judged on, for the report.
-func (a *applyRun) noteRow(u *applyUpdate, stored *entity.Entity, hidden map[string]struct{}, st *rowStates) {
-	if a.report == nil {
+// checkReport holds the judged rows of a Check run, by ref. Nil: the run
+// applies.
+type checkReport map[entity.Ref]*judgedRow
+
+// note records the row u was judged on. It does nothing on a nil report.
+func (r checkReport) note(u *applyUpdate, stored *entity.Entity, hidden map[string]struct{}, st *rowStates) {
+	if r == nil {
 		return
 	}
 	j := &judgedRow{states: st}
 	if stored != nil {
 		j.version = canonical.EntityETag(stored, hidden, nil)
 	}
-	a.report[u.ref] = j
+	r[u.ref] = j
 }
 
-// checks returns the report of a Check run.
-func (a *applyRun) checks() []OpCheck {
+// checksOf returns the report of the Check run a.
+func checksOf(a *applyRun) []OpCheck {
 	var out []OpCheck
 	for _, op := range a.req.Ops {
 		if op.State != ChangeSelected {
@@ -190,13 +194,13 @@ func (a *applyRun) checks() []OpCheck {
 			}
 			oc.Rows = []RowCheck{rc}
 		}
-		oc.Outcome = a.outcomeOf(op, oc.Rows)
+		oc.Outcome = outcomeOf(a, op, oc.Rows)
 		out = append(out, oc)
 	}
 	return out
 }
 
-func (a *applyRun) outcomeOf(op ApplyOp, rows []RowCheck) CheckState {
+func outcomeOf(a *applyRun, op ApplyOp, rows []RowCheck) CheckState {
 	if _, refused := a.refused[op.Seq]; refused {
 		return CheckConflict
 	}
