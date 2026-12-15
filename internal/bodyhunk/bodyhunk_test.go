@@ -311,7 +311,7 @@ func TestBudget(t *testing.T) {
 	if hunks, err := b.Diff("same\n", "same\n"); err != nil || hunks != nil {
 		t.Fatalf("an unchanged body costs nothing: %v %v", hunks, err)
 	}
-	if _, err := NewBudget(MaxEdits * 4).Diff(alternating("a", "b", 4000), alternating("c", "d", 4000)); !errors.Is(err, ErrTooLarge) {
+	if _, err := NewBudget(MaxEdits*4).Diff(alternating("a", "b", 4000), alternating("c", "d", 4000)); !errors.Is(err, ErrTooLarge) {
 		t.Fatalf("one diff stays under MaxEdits: err = %v", err)
 	}
 }
