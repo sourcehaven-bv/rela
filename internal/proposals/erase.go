@@ -254,7 +254,7 @@ func ApplyMoveFaces(cs *Changeset, id string, moves map[entity.Face]entity.Face,
 
 // keepSize makes op count as size again after its ids or faces changed.
 func keepSize(op *Op, size int) {
-	op.MovedBytes -= op.Size() - size
+	op.SizeShift -= op.Size() - size
 }
 
 // erased is op without its content, and without the ids of its ends gone.
@@ -292,4 +292,15 @@ func erasedValues(vs []Value) []Value {
 		out = append(out, Value{Property: v.Property})
 	}
 	return out
+}
+
+// Counted returns apply, counting in n the changesets it changes.
+func Counted(n *int, apply func(cs *Changeset) bool) func(cs *Changeset) bool {
+	return func(cs *Changeset) bool {
+		if !apply(cs) {
+			return false
+		}
+		*n++
+		return true
+	}
 }

@@ -199,7 +199,7 @@ func CheckOp(op Op) error {
 
 		return invalid("seq, state, claim, decision and edit fields are set by the store")
 	}
-	if op.Erased || op.TargetErased || op.ErasedBytes != 0 || op.MovedBytes != 0 ||
+	if op.Erased || op.TargetErased || op.ErasedBytes != 0 || op.SizeShift != 0 ||
 		op.Relation != nil && (op.Relation.FromErased || op.Relation.ToErased) {
 
 		return invalid("the fields of an erasure are set by the store")

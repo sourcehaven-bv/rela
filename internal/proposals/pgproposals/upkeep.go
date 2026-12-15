@@ -46,11 +46,10 @@ func loadDocs(ctx context.Context, q rowsQuerier, query string, ids []string) ([
 	return out, nil
 }
 
-// each applies fn to every changeset that names any of ids, in id order,
-// saves those it changed and returns how many.
-func (s *upkeep) each(ctx context.Context, ids []string, fn func(cs *proposals.Changeset) bool) (int, error) {
-	changed := 0
-	err := s.inTx(ctx, func(tx pgx.Tx) error {
+// each applies fn to every changeset that names any of ids, in id order, and
+// saves those it changed.
+func (s *upkeep) each(ctx context.Context, ids []string, fn func(cs *proposals.Changeset) bool) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
 		all, err := loadDocs(ctx, tx, selectNaming+` FOR UPDATE`, ids)
 		if err != nil {
 			return err
@@ -62,14 +61,9 @@ func (s *upkeep) each(ctx context.Context, ids []string, fn func(cs *proposals.C
 			if err := save(ctx, tx, cs); err != nil {
 				return err
 			}
-			changed++
 		}
 		return nil
 	})
-	if err != nil {
-		return 0, err
-	}
-	return changed, nil
 }
 
 // RenameEntity implements [proposals.Upkeep.RenameEntity].
@@ -77,10 +71,9 @@ func (s *upkeep) RenameEntity(ctx context.Context, from, to string, now time.Tim
 	if err := proposals.CheckRename(from, to); err != nil {
 		return err
 	}
-	_, err := s.each(ctx, []string{from, to}, func(cs *proposals.Changeset) bool {
+	return s.each(ctx, []string{from, to}, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyRename(cs, from, to, now)
 	})
-	return err
 }
 
 // MoveFaces implements [proposals.Upkeep.MoveFaces].
@@ -88,10 +81,9 @@ func (s *upkeep) MoveFaces(ctx context.Context, id string, moves map[entity.Face
 	if err := proposals.CheckMoveFaces(id, moves); err != nil {
 		return err
 	}
-	_, err := s.each(ctx, []string{id}, func(cs *proposals.Changeset) bool {
+	return s.each(ctx, []string{id}, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyMoveFaces(cs, id, moves, now)
 	})
-	return err
 }
 
 // EraseEntity implements [proposals.Upkeep.EraseEntity].
@@ -99,7 +91,11 @@ func (s *upkeep) EraseEntity(ctx context.Context, ref entity.Ref, _ time.Time) (
 	if err := proposals.CheckEntityRef(ref); err != nil {
 		return 0, err
 	}
-	return s.each(ctx, []string{ref.ID}, func(cs *proposals.Changeset) bool { return proposals.ApplyErase(cs, ref) })
+	n := 0
+	err := s.each(ctx, []string{ref.ID}, proposals.Counted(&n, func(cs *proposals.Changeset) bool {
+		return proposals.ApplyErase(cs, ref)
+	}))
+	return n, err
 }
 
 // CountErasable implements [proposals.Upkeep.CountErasable].
@@ -125,9 +121,11 @@ func (s *upkeep) EraseRelation(ctx context.Context, key entity.RelationKey, _ ti
 	if err := proposals.CheckRelationKey(key); err != nil {
 		return 0, err
 	}
-	return s.each(ctx, []string{key.From}, func(cs *proposals.Changeset) bool {
+	n := 0
+	err := s.each(ctx, []string{key.From}, proposals.Counted(&n, func(cs *proposals.Changeset) bool {
 		return proposals.ApplyEraseRelation(cs, key)
-	})
+	}))
+	return n, err
 }
 
 // storedRefsSQL reads one page of refs from changeset_refs_sweep_idx alone.

@@ -41,7 +41,6 @@
 package proposals
 
 import (
-	"cmp"
 	"context"
 	"encoding/json"
 	"errors"
@@ -258,10 +257,10 @@ type Erasure struct {
 	TargetErased bool `json:"target_erased,omitempty"`
 	// ErasedBytes is how much [Op.Size] lost, so that the caps count the same.
 	ErasedBytes int `json:"erased_bytes,omitempty"`
-	// MovedBytes is how much [Op.Size] lost to [Upkeep.RenameEntity] and
+	// SizeShift is how many bytes [Op.Size] lost to [Upkeep.RenameEntity] and
 	// [Upkeep.MoveFaces]. It is negative when an id or a face got longer. So the
 	// caps count the same, and the proposer cannot tell that a hidden row moved.
-	MovedBytes int `json:"moved_bytes,omitempty"`
+	SizeShift int `json:"size_shift,omitempty"`
 }
 
 // Op is one proposed write.
@@ -440,17 +439,12 @@ type Upkeep interface {
 	EraseRelation(ctx context.Context, key entity.RelationKey, now time.Time) (int, error)
 	// StoredRefs returns one page of the rows that the ops of any stored changeset
 	// name, also of an expired one: each [End.Lookup] once, in the order of
-	// [CompareRefs], without those that are [End.Own]. A page starts after after,
+	// [entity.CompareRefs], without those that are [End.Own]. A page starts after after,
 	// and a page shorter than limit is the last. A zero after gives the first.
 	StoredRefs(ctx context.Context, after entity.Ref, limit int) ([]entity.Ref, error)
 	// PurgeProposer removes every changeset of the user with userKey, see
 	// [Proposer.UserKey], for an erasure of that person.
 	PurgeProposer(ctx context.Context, userKey string) (int, error)
-}
-
-// CompareRefs orders refs by id and then by face, both byte-wise.
-func CompareRefs(a, b entity.Ref) int {
-	return cmp.Or(cmp.Compare(a.ID, b.ID), cmp.Compare(a.Face, b.Face))
 }
 
 // Store is the backend contract for changesets.
@@ -582,7 +576,7 @@ func (op Op) References(id string) bool {
 // Size is the number of bytes op counts against [MaxChangesetBytes]: every
 // string and value it carries, or carried before it was erased.
 func (op Op) Size() int {
-	n := op.ErasedBytes + op.MovedBytes + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) +
+	n := op.ErasedBytes + op.SizeShift + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) +
 		len(op.BaseVersion) + valuesSize(op.Values)
 	if op.Body != nil {
 		n += len(op.Body.Base) + len(op.Body.Proposed)
