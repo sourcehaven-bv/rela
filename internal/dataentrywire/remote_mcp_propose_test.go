@@ -93,8 +93,9 @@ func (tt tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 // remoteProposals is a rela-server with the remote MCP endpoint, as
 // pkg/relaserver builds it, plus opts.
 type remoteProposals struct {
-	svc *appbuild.Services
-	url string
+	svc   *appbuild.Services
+	url   string
+	audit *audit.Memory
 }
 
 func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
@@ -106,8 +107,9 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 	paths, err := project.At(root, fsys)
 	require.NoError(t, err)
+	sink := audit.NewMemory()
 	svc, err := appbuild.New(appbuild.Config{
-		FS: fsys, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
+		FS: fsys, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink,
 		DatabaseURL: backendtest.DSN(t),
 	}, opts...)
 	require.NoError(t, err)
@@ -134,7 +136,7 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 	require.NoError(t, dataentrywire.RemoteMCP(app, svc, "test"))
 	ts := httptest.NewServer(app.NewRouter())
 	t.Cleanup(ts.Close)
-	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath}
+	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath, audit: sink}
 }
 
 // callAs calls tool with token and returns the text and whether it is an
@@ -186,6 +188,28 @@ func (r remoteProposals) graph(t *testing.T) (entities, relations int) {
 	return entities, relations
 }
 
+// deniedRelations returns the denied-write records about a relation of relType.
+// A database build writes them to its own log, after the call returns.
+func (r remoteProposals) deniedRelations(t *testing.T, relType string) []audit.Record {
+	t.Helper()
+	records := r.audit.Records()
+	if log := r.svc.AuditLog(); log != nil {
+		entries, err := log.Records(t.Context(), 0, 1000)
+		require.NoError(t, err)
+		records = records[:0]
+		for _, e := range entries {
+			records = append(records, e.Record)
+		}
+	}
+	var out []audit.Record
+	for _, rec := range records {
+		if rec.Op == audit.OpDeniedWrite && rec.Subject != nil && rec.Subject.RelationType == relType {
+			out = append(out, rec)
+		}
+	}
+	return out
+}
+
 func ticketArgs(extra map[string]any) map[string]any {
 	args := map[string]any{"type": "ticket", "properties": map[string]any{"title": "New"}}
 	maps.Copy(args, extra)
@@ -209,8 +233,12 @@ func TestRemoteMCP_Propose(t *testing.T) {
 
 	assert.Contains(t, r.refused(t, "alice", "update_entity",
 		map[string]any{"id": "TKT-001", "properties": map[string]any{"note": "x"}, "changeset": id}), "note")
-	r.refused(t, "alice", "create_relation",
-		map[string]any{"from": created, "type": "follows", "to": "TKT-001", "changeset": id})
+	assert.Contains(t, r.refused(t, "alice", "create_relation",
+		map[string]any{"from": created, "type": "follows", "to": "TKT-001", "changeset": id}),
+		"relation-affordance:not-creatable:follows")
+	assert.EventuallyWithT(t, func(c *assert.CollectT) {
+		assert.Len(c, r.deniedRelations(t, "follows"), 1, "one denied write for the refused edge")
+	}, 5*time.Second, 20*time.Millisecond)
 
 	missing := map[string]any{"changeset": "CS-ZZZZZZ"}
 	for _, token := range []string{"bob", "alice-scoped"} {

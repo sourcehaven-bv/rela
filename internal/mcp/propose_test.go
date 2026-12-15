@@ -26,17 +26,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
-// openEdges is the relation gate of a transport without one.
-type openEdges struct{}
-
-func (openEdges) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
-func (openEdges) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
 // newProposingDeps is [newTestDeps] with a proposer over its entity manager,
 // as the wiring makes one.
 func newProposingDeps(
@@ -50,7 +39,7 @@ func newProposingDeps(
 	deps := newTestDeps(t, meta, st, appbuildtest.WithReservedIDs(kept))
 	mgr, ok := deps.EntityManager.(*entitymanager.Manager)
 	require.True(t, ok)
-	planner, err := entitymanager.NewChangesets(mgr, openEdges{})
+	planner, err := entitymanager.NewChangesets(mgr)
 	require.NoError(t, err)
 	w, err := proposer.New(proposer.Deps{
 		Planner: planner, Store: kept, IDs: st, Audit: audit.Nop{}, Limiter: proposer.NewLimiter(),

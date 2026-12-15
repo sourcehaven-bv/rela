@@ -316,8 +316,8 @@ type Services struct {
 	// finishAssembly over entityManager. See [VersionTags].
 	versionTags *entitymanager.VersionTags
 
-	// proposing is the proposing side of a transport without a relation gate,
-	// built in finishAssembly. Nil without [WithProposals]; see [Proposals].
+	// proposing is the proposing side of a transport that writes through
+	// entityManager, built in finishAssembly. Nil without [WithProposals]; see [Proposals].
 	proposing *Proposing
 
 	// attachRender backs rela.attach_render for the scripts these services
@@ -3438,7 +3438,7 @@ func finishAssembly(
 		return nil, err
 	}
 	s.versionTags = tags
-	if s.proposing, err = ProposalsThrough(s, s.entityManager, noEdgeGate{}); err != nil {
+	if s.proposing, err = ProposalsThrough(s, s.entityManager); err != nil {
 		return nil, err
 	}
 	// The realtime outputs runner writes through the manager the channel

@@ -100,7 +100,7 @@ func TestPatch_KeepsNonNotFoundFetchError(t *testing.T) {
 	if err != nil {
 		t.Fatalf("entitymanager.New: %v", err)
 	}
-	plan, err := entitymanager.NewChangesets(mgr, &askedEdgeGate{})
+	plan, err := entitymanager.NewChangesets(mgr)
 	if err != nil {
 		t.Fatalf("entitymanager.NewChangesets: %v", err)
 	}

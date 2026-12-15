@@ -132,16 +132,6 @@ func (templater) RelationTemplate(context.Context, string) (*templating.Template
 	return nil, nil //nolint:nilnil // miss is not an error at this layer
 }
 
-type allowEdges struct{}
-
-func (allowEdges) RelationCreatable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
-func (allowEdges) RelationRemovable(context.Context, *entity.Entity, string) (bool, error) {
-	return true, nil
-}
-
 // reserved answers from the proposal store, as production does.
 type reserved struct {
 	store proposals.Store
@@ -297,7 +287,7 @@ func newFixture(t *testing.T) *fixture {
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: seesAll,
 	})
 	require.NoError(t, err)
-	plan, err := entitymanager.NewChangesets(f.mgr, allowEdges{})
+	plan, err := entitymanager.NewChangesets(f.mgr)
 	require.NoError(t, err)
 	f.deps = proposer.Deps{
 		Planner: plan, Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock,
