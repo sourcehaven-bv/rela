@@ -286,16 +286,27 @@ type fixture struct {
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
-	ctx := context.Background()
-	f := &fixture{st: memstore.New(), aud: audit.NewMemory(), clock: &clock{now: t0}}
-	var err error
-	f.meta, err = metamodel.Parse([]byte(metaYAML))
-	require.NoError(t, err)
+	return newFixtureWith(t, newKVProposals(t))
+}
+
+func newKVProposals(t *testing.T) proposals.Store {
+	t.Helper()
 	fs := storage.NewMemFS()
 	require.NoError(t, fs.MkdirAll("/root", 0o755))
 	root, err := storage.NewRootedFS(fs, "/root")
 	require.NoError(t, err)
-	f.kv, err = kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
+	kv, err := kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
+	require.NoError(t, err)
+	return kv
+}
+
+// newFixtureWith is [newFixture] on the proposal store props.
+func newFixtureWith(t *testing.T, props proposals.Store) *fixture {
+	t.Helper()
+	ctx := context.Background()
+	f := &fixture{st: memstore.New(), aud: audit.NewMemory(), clock: &clock{now: t0}, kv: props}
+	var err error
+	f.meta, err = metamodel.Parse([]byte(metaYAML))
 	require.NoError(t, err)
 	f.props = &hooked{Store: f.kv}
 	f.deps = proposer.Deps{Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock,
