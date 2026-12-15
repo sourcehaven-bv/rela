@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
@@ -106,6 +107,21 @@ var errBadViewID = errors.New("invalid view parameter: give list_id or kanban_id
 // caller's error path, without that detail.
 var errViewConditionNotCompiled = errors.New("view condition does not compile")
 
+// compileOnce returns fn for one request against one schema: every call gets
+// the result of the first.
+func compileOnce(fn ViewConditionFunc) ViewConditionFunc {
+	if fn == nil {
+		return nil
+	}
+	var once sync.Once
+	var lookup ViewConditionLookup
+	var problems []string
+	return func(cfg *dataentryconfig.Config, meta *metamodel.Metamodel) (ViewConditionLookup, []string) {
+		once.Do(func() { lookup, problems = fn(cfg, meta) })
+		return lookup, problems
+	}
+}
+
 // requestViewCondition resolves the condition of the list or kanban a
 // collection read names, or nil when it names neither.
 func requestViewCondition(
@@ -116,7 +132,7 @@ func requestViewCondition(
 		if listID != "" || kanbanID != "" {
 			return nil, errBadViewID
 		}
-		return queryCondition(fn, s, query)
+		return queryCondition(fn, s, typeName, query)
 	}
 	switch {
 	case listID != "" && kanbanID != "":
@@ -212,12 +228,14 @@ func (a *App) SetViewConditions(fn ViewConditionFunc) error {
 	}
 	a.viewConditions = withConditionRollups(fn, newRollupSource(a))
 	logViewConditionProblems(fn, a.State())
+	warnQueryConditionConflicts(fn, a.State(), a.acl)
 	return nil
 }
 
 // viewCondition resolves the matcher for one view against the CURRENT config
-// and metamodel. It compiles per call, because both reload at runtime; the
-// Evaluator memoizes programs, so this is cheap next to the store read.
+// and metamodel. Each call compiles every condition of the config, because
+// both reload at runtime; a request that resolves several conditions passes a
+// [compileOnce] function.
 //
 // Nil with no error means the view declares no condition. A view whose
 // declared condition did not compile returns [errViewConditionNotCompiled],

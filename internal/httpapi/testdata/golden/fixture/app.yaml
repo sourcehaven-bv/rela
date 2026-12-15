@@ -40,6 +40,16 @@ lists:
       - {property: title, sortable: true, link: detail}
     sort:
       - {property: title, direction: asc}
+queries:
+  everything:
+    entity_types: [ticket, person]
+    where: "entity.title ~= 'none'"
+    sort:
+      - {property: title, direction: asc}
+  by_budget:
+    entity_type: ticket
+    sort:
+      - {property: budget, direction: asc}
 forms:
   ticket_form:
     entity_type: ticket

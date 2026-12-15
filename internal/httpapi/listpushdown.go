@@ -194,16 +194,16 @@ type listNarrowing struct {
 // resolveListNarrowing resolves both narrowings and stamps the query identity
 // on ctx when either is present: both may name `current_user`, the scope
 // binds before the store read and the condition runs in Go afterwards
-// against this ctx. The bind is idempotent.
+// against this ctx. The bind is idempotent. fn compiles the view conditions.
 func resolveListNarrowing(
-	ctx context.Context, a *App, state *Schema, typeName string, query map[string][]string,
+	ctx context.Context, a *App, fn ViewConditionFunc, state *Schema, typeName string, query map[string][]string,
 ) (context.Context, listNarrowing, error) {
 	n := listNarrowing{
 		state:  state,
 		fields: a.fieldResolver,
 	}
 	var err error
-	if n.cond, err = requestViewCondition(a.viewConditions, state, typeName, query); err != nil {
+	if n.cond, err = requestViewCondition(fn, state, typeName, query); err != nil {
 		return ctx, n, err
 	}
 	scopeName, err := queryScopeParam(query)

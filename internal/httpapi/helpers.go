@@ -466,7 +466,7 @@ func visibleEntitiesOfTypeWindow(
 	return entities, err
 }
 
-// freeTextIDsForTypeResult is what freeTextIDsForType returns: the set of
+// freeTextIDsForTypeResult is what a [typeTextSearch] returns: the set of
 // matching ids when the searcher succeeded, plus a flag distinguishing
 // "empty / non-free-text query, skip intersection" from "real result."
 type freeTextIDsForTypeResult struct {
@@ -480,8 +480,9 @@ type freeTextIDsForTypeResult struct {
 // limit, free text or structured (TKT-T0DK37).
 const maxSearchResults = 1000
 
-// freeTextIDs runs an ACL-scoped search for a parsed SearchQuery under world
-// scope w and returns the matching ids. Backend failures surface.
+// freeTextIDs runs one ACL-scoped search for a parsed SearchQuery under world
+// scope w and returns the matching ids per entity type, at most limit of each
+// of sq.EntityTypes. Backend failures surface.
 //
 // It searches through [visibility.SearchScoped], so a hit that matched only a
 // hidden property is dropped; otherwise `?q=<guess>` would confirm a hidden
@@ -492,19 +493,22 @@ const maxSearchResults = 1000
 func freeTextIDs(
 	ctx context.Context, vs search.VisibleSearcher, fields visibility.FieldScoper,
 	sq *searchparser.SearchQuery, scope map[string]search.TypeScope, w store.WorldScope, limit int,
-) (map[string]struct{}, error) {
+) (map[string]map[string]struct{}, error) {
 	parts := make([]string, 0, len(sq.FreeTextWords)+len(sq.FreeTextPhrases))
 	parts = append(parts, sq.FreeTextWords...)
 	for _, p := range sq.FreeTextPhrases {
 		parts = append(parts, `"`+p+`"`)
 	}
 	q := search.Query{
-		Text:  strings.Join(parts, " "),
-		Types: sq.EntityTypes,
-		Limit: limit,
-		World: w,
+		Text:         strings.Join(parts, " "),
+		Types:        sq.EntityTypes,
+		LimitPerType: limit,
+		World:        w,
 	}
-	ids := make(map[string]struct{})
+	ids := make(map[string]map[string]struct{}, len(sq.EntityTypes))
+	for _, typ := range sq.EntityTypes {
+		ids[typ] = map[string]struct{}{}
+	}
 	for hit, err := range visibility.SearchScoped(ctx, vs, ctxRowGate{}, fields, q, scope, sq.EntityTypes) {
 		if err != nil {
 			if errors.Is(err, search.ErrScope) {
@@ -512,7 +516,9 @@ func freeTextIDs(
 			}
 			return nil, fmt.Errorf("free-text search: %w", err)
 		}
-		ids[hit.ID] = struct{}{}
+		if of, asked := ids[hit.Type]; asked {
+			of[hit.ID] = struct{}{}
+		}
 	}
 	return ids, nil
 }
