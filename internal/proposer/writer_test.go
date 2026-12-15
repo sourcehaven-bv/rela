@@ -80,7 +80,7 @@ func TestWriter_RoundTrip(t *testing.T) {
 	cs := f.stored(t, s.Changeset())
 	assert.Equal(t, "alice", cs.Proposer.User)
 	assert.Equal(t, proposals.StatusOpen, cs.Status)
-	assert.Equal(t, t0.Add(proposer.OpenLifetime), cs.Expires)
+	assert.Equal(t, t0.Add(openFor), cs.Expires)
 	require.Len(t, cs.Ops, 6)
 	assert.True(t, cs.Ops[0].Generated)
 	assert.JSONEq(t, `"stored title"`, string(cs.Ops[1].Values[0].Base), "the reviewer sees the old value")
@@ -302,7 +302,7 @@ func TestWriter_ForeignExpiredAndMissingAnswerTheSame(t *testing.T) {
 	open(bob, s.Changeset())
 	open(ctx, "CS-NOSUCHID")
 	open(ctx, "not an id")
-	f.clock.pass(proposer.OpenLifetime)
+	f.clock.pass(openFor)
 	open(ctx, s.Changeset())
 	assert.Len(t, texts, 1)
 }

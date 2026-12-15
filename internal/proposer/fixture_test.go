@@ -298,7 +298,9 @@ func newFixture(t *testing.T) *fixture {
 	f.kv, err = kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
 	require.NoError(t, err)
 	f.props = &hooked{Store: f.kv}
-	f.deps = proposer.Deps{Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock}
+	f.deps = proposer.Deps{Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock,
+		Lifetimes: func() (time.Duration, time.Duration) { return openFor, submittedFor },
+	}
 	f.load(t, policyYAML)
 
 	for _, e := range []*entity.Entity{
@@ -443,3 +445,11 @@ func ticket(title string) *entity.Entity {
 func setTitle(title string) entity.Patch {
 	return entity.Patch{Properties: map[string]any{"title": title}}
 }
+
+// openFor and submittedFor are the lifetimes the fixture configures. They
+// differ from the schema defaults, so a test that sees them proves the writer
+// asked [proposer.Deps.Lifetimes].
+const (
+	openFor      = 3 * 24 * time.Hour
+	submittedFor = 11 * 24 * time.Hour
+)

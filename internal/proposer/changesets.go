@@ -256,7 +256,7 @@ func (w *Writer) submitOps(
 		return proposals.Changeset{}, errMoved
 	}
 	out, err := w.deps.Store.Transition(ctx, cs.ID, cs.Proposer, []proposals.Status{proposals.StatusOpen},
-		proposals.StatusSubmitted, now.Add(SubmittedLifetime), now)
+		proposals.StatusSubmitted, now.Add(submittedFor(w.deps.Lifetimes)), now)
 	return out, storeErr(err, "")
 }
 
@@ -283,7 +283,7 @@ func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error)
 	}
 	now := w.deps.Clock.Now()
 	out, err := w.deps.Store.Transition(ctx, id, p, []proposals.Status{proposals.StatusOpen},
-		proposals.StatusSubmitted, now.Add(SubmittedLifetime), now)
+		proposals.StatusSubmitted, now.Add(submittedFor(w.deps.Lifetimes)), now)
 	if err != nil {
 		return Summary{}, w.refused(ctx, id, attemptSubmit, explain(ctx, err, ""))
 	}
@@ -398,4 +398,10 @@ func (w *Writer) own(
 
 func summarize(cs proposals.Changeset) Summary {
 	return Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires, Changes: len(cs.Ops)}
+}
+
+// submittedFor is how long a changeset submitted now waits for review.
+func submittedFor(l Lifetimes) time.Duration {
+	_, submitted := l()
+	return submitted
 }
