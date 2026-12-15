@@ -10,7 +10,7 @@ why2: The write-then-remove order was chosen for crash safety (the old copy stay
 why3: Every fsstore test runs on MemFS or a Linux directory, which distinguish case. The conformance case RenameToOwnCaseVariantIsAllowed only checks the in-memory index, which fsstore updates correctly, so the lost file never showed.
 why4: There was no test double for a case-insensitive disk, so no test could reproduce how macOS and Windows behave, even though most local fsstore users run on them.
 why5: Disk semantics that differ per OS (case folding) were not part of the store contract tests; a file path rule was verified only on the disk of the CI runner.
-prevention: storage.CaseInsensitiveFS copies the APFS rules, and TestConformance_CaseInsensitiveDisk runs the whole store conformance suite on it, so any write path that loses a file under a case variant fails on Linux CI. RenameToOwnCaseVariantKeepsContent checks the content and relations after a case-only rename on every backend.
+prevention: storagetest.CaseInsensitiveFS copies the APFS rules, and TestConformance_CaseInsensitiveDisk runs the whole store conformance suite on it, so any write path that loses a file under a case variant fails on Linux CI. RenameToOwnCaseVariantKeepsContent checks the content and relations after a case-only rename on every backend.
 started: "2026-12-15"
 completed: "2026-12-15"
 status: done

@@ -1,4 +1,5 @@
-package storage
+// Package storagetest holds storage.FS fakes for tests.
+package storagetest
 
 import (
 	"io"
@@ -6,12 +7,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 // CaseInsensitiveFS wraps an FS so that names differing only in case name
-// the same file, as on the default disks of macOS and Windows. It lets a
-// test on a case-sensitive disk (Linux CI, MemFS) show a bug that only a
-// case-insensitive disk triggers.
+// the same file, as on the default file systems of macOS and Windows. It
+// lets a test on a case-sensitive file system (Linux CI, MemFS) show a bug
+// that only a case-insensitive one triggers.
 //
 // It copies the behavior of APFS that matters to a store. A name resolves
 // to the existing entry whose name folds to it. Writing to an existing
@@ -24,11 +27,11 @@ import (
 // such as entity ids and faces. A lookup and the action that follows are
 // not atomic.
 type CaseInsensitiveFS struct {
-	FS FS
+	FS storage.FS
 }
 
 // NewCaseInsensitiveFS wraps inner.
-func NewCaseInsensitiveFS(inner FS) *CaseInsensitiveFS {
+func NewCaseInsensitiveFS(inner storage.FS) *CaseInsensitiveFS {
 	return &CaseInsensitiveFS{FS: inner}
 }
 

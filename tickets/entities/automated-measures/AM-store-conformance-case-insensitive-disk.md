@@ -2,9 +2,9 @@
 id: AM-store-conformance-case-insensitive-disk
 type: automated-measure
 title: Store conformance suite runs on a case-insensitive disk
-description: fsstore runs storetest.RunAll a second time on storage.CaseInsensitiveFS, a fake that copies the APFS case-folding rules. A write path that removes or misses a file under a case variant fails on any OS, including Linux CI.
+description: fsstore runs storetest.RunAll a second time on storagetest.CaseInsensitiveFS, a fake that copies the APFS case-folding rules. A write path that removes or misses a file under a case variant fails on any OS, including Linux CI.
 kind: test
-location: internal/store/fsstore (TestConformance_CaseInsensitiveDisk); internal/storage (CaseInsensitiveFS)
+location: internal/store/fsstore (TestConformance_CaseInsensitiveDisk); internal/storage/storagetest (CaseInsensitiveFS)
 status: proposed
 ---
 

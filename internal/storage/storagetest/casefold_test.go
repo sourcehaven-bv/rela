@@ -1,4 +1,4 @@
-package storage_test
+package storagetest_test
 
 import (
 	"io"
@@ -9,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 )
 
 func names(t *testing.T, fsys storage.FS, dir string) []string {
@@ -25,9 +26,9 @@ func names(t *testing.T, fsys storage.FS, dir string) []string {
 // TestCaseInsensitiveFS pins the APFS rules the fake copies, measured on
 // macOS with os.Rename and os.WriteFile.
 func TestCaseInsensitiveFS(t *testing.T) {
-	newFS := func(t *testing.T) *storage.CaseInsensitiveFS {
+	newFS := func(t *testing.T) *storagetest.CaseInsensitiveFS {
 		t.Helper()
-		c := storage.NewCaseInsensitiveFS(storage.NewMemFS())
+		c := storagetest.NewCaseInsensitiveFS(storage.NewMemFS())
 		require.NoError(t, c.MkdirAll("/Dir/sub", 0o755))
 		require.NoError(t, c.WriteFile("/Dir/REQ-a.md", []byte("a"), 0o644))
 		return c

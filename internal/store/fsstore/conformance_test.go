@@ -7,6 +7,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -72,7 +73,7 @@ func TestConformance(t *testing.T) {
 func TestConformance_CaseInsensitiveDisk(t *testing.T) {
 	open := func(t *testing.T, obs ...store.EntityObserver) store.Store {
 		t.Helper()
-		fsys := storage.NewSafeFS(storage.NewCaseInsensitiveFS(storage.NewMemFS()))
+		fsys := storage.NewSafeFS(storagetest.NewCaseInsensitiveFS(storage.NewMemFS()))
 		rooted, err := storage.NewRootedFS(fsys, "/")
 		require.NoError(t, err)
 		cfg := newConfig(storage.NewMemFS())

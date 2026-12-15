@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -29,7 +30,7 @@ type caseDisk struct {
 
 var caseDisks = []caseDisk{
 	{"case-insensitive fake", func(*testing.T) (storage.FS, string) {
-		return storage.NewSafeFS(storage.NewCaseInsensitiveFS(storage.NewMemFS())), "/"
+		return storage.NewSafeFS(storagetest.NewCaseInsensitiveFS(storage.NewMemFS())), "/"
 	}},
 	{"real directory", func(t *testing.T) (storage.FS, string) {
 		t.Helper()
@@ -205,7 +206,7 @@ func (f failWrites) WriteFile(p string, data []byte, perm os.FileMode) error {
 // index still finds it.
 func TestRenameFamily_CaseOnly_FailedWriteRenamesBack(t *testing.T) {
 	ctx := context.Background()
-	inner := storage.NewCaseInsensitiveFS(storage.NewMemFS())
+	inner := storagetest.NewCaseInsensitiveFS(storage.NewMemFS())
 	s := openCaseStore(t, inner, "/")
 	e := entity.New("REQ-a", "requirement")
 	e.Properties["title"] = "Keep me"

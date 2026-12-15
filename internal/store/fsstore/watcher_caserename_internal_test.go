@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -18,7 +19,7 @@ import (
 // name, and its event must not bring back the old entity or relation.
 func TestWatcher_CaseOnlyRename_IgnoresOldSpelling(t *testing.T) {
 	ctx := context.Background()
-	fsys := storage.NewCaseInsensitiveFS(storage.NewMemFS())
+	fsys := storagetest.NewCaseInsensitiveFS(storage.NewMemFS())
 	rooted, err := storage.NewRootedFS(fsys, "/")
 	require.NoError(t, err)
 	s, err := New(Config{
