@@ -376,6 +376,15 @@ func (s *Store) RejectOps(
 	})
 }
 
+// ResolveOp implements [proposals.Store.ResolveOp].
+func (s *Store) ResolveOp(
+	ctx context.Context, id string, seq int, revision int64, r proposals.Resolution, now time.Time,
+) (proposals.Changeset, error) {
+	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
+		return proposals.ApplyResolve(cs, seq, revision, r, now)
+	})
+}
+
 // EditOp implements [proposals.Store.EditOp].
 func (s *Store) EditOp(
 	ctx context.Context, id string, seq int, vs []proposals.Value, body *string, by string, now time.Time,

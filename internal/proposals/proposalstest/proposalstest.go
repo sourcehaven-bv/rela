@@ -110,6 +110,10 @@ func RunAll(t *testing.T, newStore Factory) {
 		"MoveKeepsTheSize":           testMoveKeepsTheSize,
 		"EraseRelation":              testEraseRelation,
 		"StoredRefs":                 testStoredRefs,
+		"ResolveRecords":             testResolveRecords,
+		"ResolveRefuses":             testResolveRefuses,
+		"ResolvedClearedByEdit":      testResolvedClearedByEdit,
+		"ResolvedClearedByErase":     testResolvedClearedByErase,
 	}
 	for name, fn := range tests {
 		t.Run(name, func(t *testing.T) {
