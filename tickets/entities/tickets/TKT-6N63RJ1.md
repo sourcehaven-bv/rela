@@ -181,7 +181,7 @@ for one type, and the rule for `sort=title`. All points are in the text above.
 
 An independent review on 2026-12-14 found no data leak. Its findings are in the
 review responses. A recheck of the fixes on the same day gave six more, a read of
-those fixes one, and a second recheck four. Five faults also exist in released
+those fixes one, and a second recheck four. Six faults also exist in released
 routes and are fixed here: BUG-ZH2W6CM (links), BUG-OO17YTB
-(page number), BUG-KEHU9FP (sort), BUG-TYHEMHJ (search) and BUG-PNSQUSJ (query
-string).
+(page number), BUG-KEHU9FP (sort), BUG-TYHEMHJ (search), BUG-YSABFZY (hit cap)
+and BUG-PNSQUSJ (query string).
