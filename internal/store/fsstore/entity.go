@@ -803,7 +803,7 @@ func (s *FSStore) emitFamilyDeleted(family []entityMeta, related []relationMeta)
 
 // rewriteRelationFiles rewrites every relation file in metas, moving
 // endpoints from oldID to newID; the tail face rides along
-// unchanged. Old files are removed after the new ones are written.
+// unchanged. Each file is moved by rewriteAs.
 func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string) error {
 	for _, rm := range metas {
 		r, loadErr := s.loadRelationMeta(rm)
@@ -819,12 +819,9 @@ func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string
 		}
 		oldKey := s.layout.relationFileKeyMeta(rm)
 		newKey := s.layout.relationFileKeyMeta(relationMeta{From: r.From, Type: r.Type, To: r.To, FromFace: r.FromFace})
-		removeOld, err := moveForRewrite(s, oldKey, newKey)
+		removeOld, err := rewriteAs(s, oldKey, newKey, func() error { return s.writeRelation(r) })
 		if err != nil {
 			return err
-		}
-		if writeErr := s.writeRelation(r); writeErr != nil {
-			return writeErr
 		}
 		if removeOld {
 			_ = s.rooted.Remove(oldKey)
@@ -834,25 +831,32 @@ func (s *FSStore) rewriteRelationFiles(metas []relationMeta, oldID, newID string
 	return nil
 }
 
-// moveForRewrite prepares oldKey to be rewritten as newKey. It reports
-// whether the caller must remove oldKey after writing newKey.
+// rewriteAs writes the file at oldKey as newKey through write, which
+// writes newKey. It reports whether the caller must remove oldKey later.
 //
 // Keys that differ only in case name one file on a case-insensitive disk
-// (BUG-XU5O0WO), so removing the old key after the write would delete the
-// only copy. Such a file is renamed to the new spelling first and then
-// rewritten in place; the rename works on both kinds of disk, and at no
-// moment is the file missing.
-func moveForRewrite(s *FSStore, oldKey, newKey string) (removeOld bool, err error) {
-	if oldKey == newKey {
-		return false, nil
-	}
+// (BUG-XU5O0WO), so removing oldKey after the write would delete the only
+// copy. Such a file is renamed to newKey first and then rewritten in place.
+// The rename works on both kinds of disk, the file is never missing, and a
+// failed write renames it back so the disk still matches the index.
+func rewriteAs(s *FSStore, oldKey, newKey string, write func() error) (removeOld bool, err error) {
 	if !strings.EqualFold(oldKey, newKey) {
-		return true, nil
+		return true, write()
 	}
-	if err := s.rooted.Rename(oldKey, newKey); err != nil {
-		return false, fmt.Errorf("fsstore: rename %s to %s: %w", oldKey, newKey, err)
+	if oldKey != newKey {
+		if err := s.rooted.Rename(oldKey, newKey); err != nil {
+			return false, fmt.Errorf("fsstore: rename %s to %s: %w", oldKey, newKey, err)
+		}
+		s.echoes.Forget(s.layout.absPath(oldKey))
 	}
-	s.echoes.Forget(s.layout.absPath(oldKey))
+	if err := write(); err != nil {
+		if oldKey != newKey {
+			if undoErr := s.rooted.Rename(newKey, oldKey); undoErr != nil {
+				err = errors.Join(err, fmt.Errorf("fsstore: undo rename of %s: %w", oldKey, undoErr))
+			}
+		}
+		return false, err
+	}
 	return false, nil
 }
 
@@ -871,8 +875,7 @@ func rekeyEntityIndex(s *FSStore, family []entityMeta, newID string) {
 
 // writeRenamedStates loads every state of family, re-ids it to newID and
 // writes it. It returns the written states and the old keys the caller
-// must remove once the relations are rewritten (see
-// moveForRewrite).
+// must remove once the relations are rewritten (see rewriteAs).
 func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entity.Entity, []string, error) {
 	renamedStates := make([]*entity.Entity, 0, len(family))
 	staleKeys := make([]string, 0, len(family))
@@ -885,15 +888,13 @@ func writeRenamedStates(s *FSStore, family []entityMeta, newID string) ([]*entit
 		renamed.ID = newID
 		renamed.UpdatedAt = time.Now()
 		oldKey := s.layout.entityFileKey(meta.Type, stateKey(meta.ID, meta.Face))
-		removeOld, err := moveForRewrite(s, oldKey, s.layout.entityFileKey(meta.Type, stateKey(newID, meta.Face)))
+		newKey := s.layout.entityFileKey(meta.Type, stateKey(newID, meta.Face))
+		removeOld, err := rewriteAs(s, oldKey, newKey, func() error { return s.writeEntity(renamed) })
 		if err != nil {
 			return nil, nil, err
 		}
 		if removeOld {
 			staleKeys = append(staleKeys, oldKey)
-		}
-		if err := s.writeEntity(renamed); err != nil {
-			return nil, nil, err
 		}
 		renamedStates = append(renamedStates, renamed)
 	}

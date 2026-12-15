@@ -12,7 +12,8 @@ why4: There was no test double for a case-insensitive disk, so no test could rep
 why5: Disk semantics that differ per OS (case folding) were not part of the store contract tests; a file path rule was verified only on the disk of the CI runner.
 prevention: storage.CaseInsensitiveFS copies the APFS rules, and TestConformance_CaseInsensitiveDisk runs the whole store conformance suite on it, so any write path that loses a file under a case variant fails on Linux CI. RenameToOwnCaseVariantKeepsContent checks the content and relations after a case-only rename on every backend.
 started: "2026-12-15"
-status: review
+completed: "2026-12-15"
+status: done
 ---
 
 ## Reproduction
@@ -35,13 +36,19 @@ are equal, so the remove deleted the file just written.
 
 ## Fix
 
-`moveForRewrite` decides per file. Equal keys: write only. Keys that differ only
-in case: rename the file to the new spelling first, then rewrite it in place,
-and never remove the old name. Other keys: write the new file, then remove the
-old one, as before. The rename works on both kinds of disk, and the file is
-never missing. A crash between the rename and the rewrite leaves a file whose
-name has the new id; the open scan takes the id from the file name, so the
-entity loads under the new id.
+`rewriteAs` decides per file. Equal keys: write only. Keys that differ only in
+case: rename the file to the new spelling first, then rewrite it in place, and
+never remove the old name. Other keys: write the new file, then remove the old
+one, as before. The rename works on both kinds of disk, and the file is never
+missing. A crash between the rename and the rewrite leaves a file whose name has
+the new id; the open scan takes the id from the file name, so the entity loads
+under the new id. If the rewrite fails, the file is renamed back.
+
+The file watcher also needed a fix. After a case-only rename the disk still
+opens the old name, so the event for it re-indexed the old relation, and a
+delete of that ghost would remove the real file. The watcher now ignores an
+event for a name that the index holds only under another case and that the
+directory does not list.
 
 ## Related areas checked
 

@@ -18,6 +18,11 @@ import (
 // entry keeps that entry's spelling. Renaming an entry onto a case variant
 // of its own name changes the spelling; renaming it onto another entry that
 // folds to the target replaces that entry and keeps its spelling.
+//
+// It folds case with strings.EqualFold. It does not model Unicode
+// normalization, which APFS also ignores in names, so it fits ASCII names
+// such as entity ids and faces. A lookup and the action that follows are
+// not atomic.
 type CaseInsensitiveFS struct {
 	FS FS
 }

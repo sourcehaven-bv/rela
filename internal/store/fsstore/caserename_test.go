@@ -2,7 +2,9 @@ package fsstore_test
 
 import (
 	"context"
+	"errors"
 	"io/fs"
+	"os"
 	"path"
 	"slices"
 	"strings"
@@ -157,7 +159,8 @@ func TestRenameFamily_SameID_KeepsFile(t *testing.T) {
 			defer func() { require.NoError(t, s.Close()) }()
 
 			require.NoError(t, s.CreateEntity(ctx, entity.New("REQ-a", "requirement")))
-			_, _ = s.RenameFamily(ctx, "REQ-a", "REQ-a")
+			_, err := s.RenameFamily(ctx, "REQ-a", "REQ-a")
+			require.NoError(t, err)
 			assert.Equal(t, []string{"entities/requirements/REQ-a.md"}, diskFiles(t, fsys, root))
 		})
 	}
@@ -182,4 +185,40 @@ func TestReplaceEntityFamily_CaseInsensitiveDisk(t *testing.T) {
 			assert.Equal(t, []string{path.Join("entities", "solutions", "REQ-a.md")}, diskFiles(t, fsys, root))
 		})
 	}
+}
+
+// failWrites fails every WriteFile whose path contains substr.
+type failWrites struct {
+	storage.FS
+	substr string
+}
+
+func (f failWrites) WriteFile(p string, data []byte, perm os.FileMode) error {
+	if strings.Contains(p, f.substr) {
+		return errors.New("simulated full disk")
+	}
+	return f.FS.WriteFile(p, data, perm)
+}
+
+// TestRenameFamily_CaseOnly_FailedWriteRenamesBack pins that a case-only
+// rename whose rewrite fails leaves the file under its old name, where the
+// index still finds it.
+func TestRenameFamily_CaseOnly_FailedWriteRenamesBack(t *testing.T) {
+	ctx := context.Background()
+	inner := storage.NewCaseInsensitiveFS(storage.NewMemFS())
+	s := openCaseStore(t, inner, "/")
+	e := entity.New("REQ-a", "requirement")
+	e.Properties["title"] = "Keep me"
+	require.NoError(t, s.CreateEntity(ctx, e))
+	require.NoError(t, s.Close())
+
+	s = openCaseStore(t, failWrites{FS: inner, substr: "REQ-A"}, "/")
+	defer func() { require.NoError(t, s.Close()) }()
+	_, err := s.RenameFamily(ctx, "REQ-a", "REQ-A")
+	require.Error(t, err)
+
+	assert.Equal(t, []string{"entities/requirements/REQ-a.md"}, diskFiles(t, inner, "/"))
+	got, err := s.GetEntity(ctx, entity.Ref{ID: "REQ-a"})
+	require.NoError(t, err)
+	assert.Equal(t, "Keep me", got.Properties["title"])
 }

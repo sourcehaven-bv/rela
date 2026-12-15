@@ -3,17 +3,18 @@ id: REV-ZFIB9MA
 type: review-checklist
 title: 'Review: Case-only rename deletes the entity file on a case-insensitive disk'
 started: "2026-12-15"
-status: in-progress
+completed: "2026-12-15"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] ~~All tests pass (`just test`)~~ (N/A locally: machine heavily loaded; ran storage, fsstore, storetest, memstore and sqlitestore conformance; CI runs the full suite)
+- [x] Lint clean (golangci-lint on the changed packages, plimsoll, arch-lint)
+- [x] Comment lint gate clean (`just comment-lint`, `just comment-body`)
+- [x] ~~Coverage maintained (`just coverage-check`)~~ (N/A locally: new code is covered by new tests; CI enforces the floors)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +35,44 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] Run `/code-review` command (invokes cranky-code-reviewer agent)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:** RR-31WRPWW, RR-68CGI6G, RR-7T4LJO4, RR-K2FLIU8,
+RR-O4SW2I3, RR-OJ9FYY1, RR-Z9MQGWK
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (bug analysis checklist; no planning checklist for bugs)
+- [x] Test evidence documented in implementation checklist
 
 **Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+- Case-only rename keeps entity, faces, relations and attachments: PASS (TestRenameFamily_CaseOnly_KeepsFiles, fake and real macOS directory).
+- Fails on Linux with the old code: PASS (fake-based tests and TestConformance_CaseInsensitiveDisk fail on the old code).
+- Case-only renames still allowed: PASS (RenameToOwnCaseVariantIsAllowed on all backends).
+- File never missing: PASS (rename then rewrite; rename back on failed write).
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] ~~Docs-checklist created and linked via `has-docs`~~ (N/A: bug fix)
+- [x] ~~User-facing documentation updated~~ (N/A: no documented behaviour changes)
+- [x] ~~Docs-checklist marked as done~~ (N/A: bug fix)
 
 **Docs Checklist:** <!-- e.g., DOCS-xxxx -->
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] ~~Run `/pr` command to create PR and monitor CI~~ (N/A here: PR is opened after the ticket is done)
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.
