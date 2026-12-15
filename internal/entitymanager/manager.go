@@ -505,6 +505,10 @@ type Deps struct {
 // ([acl.OpCreate]) or removing ([acl.OpDelete]) an edge of relType against
 // the `relations:` rules of source (TKT-ZNS7V8).
 //
+// HiddenFields names the fields of the stored row e that the caller cannot
+// read: properties, and [acl.ContentField] for the body. A changeset review
+// compares only the others.
+//
 // WriteRecheck returns the part of the CheckFieldWrite verdict on the row e
 // that another writer can change, such as the flow runs on the row
 // (TKT-XI7IDBS). The manager calls it before the write's store transaction
@@ -523,6 +527,7 @@ type FieldWriteGate interface {
 		ctx context.Context, source acl.EdgeSource, relType string, set map[string]any, unset []string,
 	) error
 	CheckRelationOp(ctx context.Context, source acl.EdgeSource, relType string, op acl.Op) error
+	HiddenFields(ctx context.Context, e *entity.Entity) map[string]struct{}
 }
 
 // AllowAllFieldGate permits every field write. It is the explicit opt-out

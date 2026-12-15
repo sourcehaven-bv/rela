@@ -3,10 +3,8 @@ package entitymanager
 import (
 	"context"
 	"errors"
-	"maps"
 	"slices"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/canonical"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -269,33 +267,12 @@ func (c *Changesets) CheckResolution(ctx context.Context, ref entity.Ref, proper
 	return string(store.VersionOf(stored)), nil
 }
 
-// fieldReadGate is the part of a [FieldWriteGate] that names the fields of a
-// row the principal on ctx cannot read: properties, and [acl.ContentField]
-// for the body.
-type fieldReadGate interface {
-	HiddenFields(ctx context.Context, e *entity.Entity) map[string]struct{}
-}
-
 // hiddenFields returns the fields of e that the principal on ctx cannot read.
-// A field gate that cannot tell hides every field, so the comparisons of a
-// changeset fail closed.
 func hiddenFields(ctx context.Context, m *Manager, e *entity.Entity) map[string]struct{} {
 	if !fieldGated(m) {
 		return nil
 	}
-	if gate, ok := m.deps.FieldGate.(fieldReadGate); ok {
-		return gate.HiddenFields(ctx, e)
-	}
-	out := map[string]struct{}{acl.ContentField: {}}
-	for name := range e.Properties {
-		out[name] = struct{}{}
-	}
-	if def, ok := m.deps.Meta.Entities[e.Type]; ok {
-		for name := range maps.Keys(def.Properties) {
-			out[name] = struct{}{}
-		}
-	}
-	return out
+	return m.deps.FieldGate.HiddenFields(ctx, e)
 }
 
 // HiddenFields implements the read part of [FieldWriteGate]: nothing is

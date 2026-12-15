@@ -10,6 +10,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/canonical"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -210,6 +211,20 @@ func TestCheck_NoRawVersion(t *testing.T) {
 	assert.NotContains(t, string(out), raw)
 }
 
+// TestCheck_HiddenBodyVersion pins that the version of a row whose body the
+// reviewer cannot read stays the same when the stored body changes.
+func TestCheck_HiddenBodyVersion(t *testing.T) {
+	assert.Equal(t, acl.ContentField, canonical.BodyField)
+	f := newApplyFixture(t, concBackends[0].open(t))
+	ops := f.propose(t, patchOp("T-1", set("title", "b")))
+	f.fields.hidden = map[string]bool{acl.ContentField: true}
+	before := f.check(t, ops)[0].Rows[0].Version
+	f.livePatch(t, nil, new("another body\n"))
+	assert.Equal(t, before, f.check(t, ops)[0].Rows[0].Version)
+	f.fields.hidden = nil
+	assert.NotEqual(t, before, f.check(t, ops)[0].Rows[0].Version)
+}
+
 func TestCheckResolution(t *testing.T) {
 	setup := func(t *testing.T) (*applyFixture, string) {
 		t.Helper()
@@ -371,17 +386,4 @@ func TestCheck_ResolvedByStaysOffOtherWrites(t *testing.T) {
 	updates := f.auditOps(audit.OpUpdateEntity)
 	require.NotEmpty(t, updates)
 	assert.Empty(t, updates[len(updates)-1].ProposedBy.ResolvedBy)
-}
-
-// opaqueGate is a field gate that cannot say what the caller may read.
-type opaqueGate struct{ entitymanager.FieldWriteGate }
-
-// TestCheck_OpaqueGateFailsClosed pins that a field gate without read
-// verdicts makes every value a conflict.
-func TestCheck_OpaqueGateFailsClosed(t *testing.T) {
-	f := newApplyFixtureWith(t, concBackends[0].open(t), opaqueGate{entitymanager.AllowAllFieldGate{}})
-	ops := f.propose(t, withText(patchOp("T-1", set("title", "b")), "new"))
-	assert.Equal(t, []string{"1:conflict", "1.title:conflict", "1.body:conflict"}, states(f.check(t, ops)))
-	_, err := f.apply(ops)
-	requireConflict(t, err, "title")
 }
