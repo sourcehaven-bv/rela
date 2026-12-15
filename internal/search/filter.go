@@ -23,11 +23,15 @@ var ErrOrderedFilterUnsupported = errors.New(
 
 // ValidateQuery rejects a query no search implementation may run: an unset
 // [Query.World] ([store.ErrInvalidQuery], as for an unset scope in a store
-// query) or a filter [ValidateFilters] refuses. Every Searcher and
+// query), a text [Terms] refuses ([ErrText]) or a filter [ValidateFilters]
+// refuses. Every Searcher and
 // VisibleSearcher calls it before any backend or scope work.
 func ValidateQuery(q Query) error {
 	if !q.World.IsSet() {
 		return fmt.Errorf("%w: search query without a world (set Query.World)", store.ErrInvalidQuery)
+	}
+	if _, err := Terms(q.Text); err != nil {
+		return err
 	}
 	return ValidateFilters(q.Filters)
 }

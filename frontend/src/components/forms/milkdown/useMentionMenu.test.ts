@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { useMentionMenu, type MentionTransport } from './useMentionMenu'
 import type { MentionTypeInfo } from './mentionPlan'
 import type { Entity } from '@/types'
+import { refusedSearch, REFUSED_SEARCH_REASON } from '@/test/refusedSearch'
 import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 
 vi.mock('@/api', () => ({
@@ -216,6 +217,14 @@ describe('useMentionMenu', () => {
       await settle()
       expect(m.state.items).toEqual([])
       expect(m.state.errorMsg).not.toBe('')
+    })
+
+    it('keeps the reason rela refused a search', async () => {
+      const { m, search } = setup()
+      search.mockRejectedValueOnce(refusedSearch())
+      m.setQuery('*abcd')
+      await settle()
+      expect(m.state.errorMsg).toBe(REFUSED_SEARCH_REASON)
     })
 
     it('stops updating after dispose', async () => {

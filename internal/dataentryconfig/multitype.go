@@ -287,14 +287,13 @@ func sharedPropertyProblem(at, prop string, defs []namedDef) []string {
 		}
 		switch {
 		case pd.Type == metamodel.PropertyTypeRows:
-			return []string{fmt.Sprintf("%s names rows property %q, which a list cannot use", at, prop)}
+			return []string{fmt.Sprintf("%s names rows property %q, which cannot be used here", at, prop)}
 		case pd.Rollup != nil:
-			return []string{fmt.Sprintf("%s: rollup property %q cannot be used on a list with several entity_types",
-				at, prop)}
+			return []string{fmt.Sprintf("%s: rollup property %q cannot be used with several entity_types", at, prop)}
 		case first == nil:
 			first = &pd
 		case !samePropertyShape(*first, pd):
-			return []string{fmt.Sprintf("%s: property %q differs between the list's entity_types "+
+			return []string{fmt.Sprintf("%s: property %q differs between the entity_types "+
 				"(type, list, format or enum values)", at, prop)}
 		}
 	}
@@ -408,8 +407,12 @@ func SplitListConditionID(id string) (listID, entityType string, ok bool) {
 // order, and no roll-up. Rows of different types can then be filtered and
 // sorted on prop as one set.
 func (l List) SharesProperty(meta *metamodel.Metamodel, prop string) bool {
-	defs := make([]namedDef, 0, len(l.RowTypes()))
-	for _, t := range l.RowTypes() {
+	return typesShareProperty(meta, l.RowTypes(), prop)
+}
+
+func typesShareProperty(meta *metamodel.Metamodel, types []string, prop string) bool {
+	defs := make([]namedDef, 0, len(types))
+	for _, t := range types {
 		def, ok := meta.GetEntityDef(t)
 		if !ok {
 			return false

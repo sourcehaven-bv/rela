@@ -8,7 +8,7 @@ import { RouterLink, useRouter } from 'vue-router'
 import SlimSelect from 'slim-select/vue'
 import 'slim-select/styles'
 import { useSchemaStore } from '@/stores'
-import { getEntityRelations, searchEntities, getEntity, getErrorMessage } from '@/api'
+import { getEntityRelations, searchEntities, getEntity, getErrorMessage, refusedSearchReason } from '@/api'
 import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 import { entityDisplayTitle } from '@/utils/entityDisplay'
 import InlineCreateFormModal from './InlineCreateFormModal.vue'
@@ -72,6 +72,7 @@ const showAddSearch = ref(false)
 const searchQuery = ref('')
 const searchResults = ref<Entity[]>([])
 const searching = ref(false)
+const refusedReason = ref('')
 const selectedTarget = ref<Entity | null>(null)
 const newMeta = ref<Record<string, unknown>>({})
 
@@ -370,6 +371,7 @@ async function searchType(q: string, type: string): Promise<Entity[]> {
 
 async function doSearch(q: string) {
   searching.value = true
+  refusedReason.value = ''
   try {
     const responses = await Promise.all(targetTypes.value.map((type) => searchType(q, type)))
     const allResults = responses.flat()
@@ -379,8 +381,9 @@ async function doSearch(q: string) {
     searchResults.value = allResults.filter(
       (e) => !linkedIds.has(candidateKey(e)) && e.id !== props.entityId
     )
-  } catch {
+  } catch (err) {
     searchResults.value = []
+    refusedReason.value = refusedSearchReason(err)
   } finally {
     searching.value = false
   }
@@ -763,7 +766,7 @@ function onDragEnd() {
         </div>
 
         <div v-else-if="searchQuery && !searching" class="search-empty">
-          {{ t('form.relation.noMatches') }}
+          {{ refusedReason || t('form.relation.noMatches') }}
         </div>
 
         <!-- Create a target that doesn't exist yet (TKT-OMUD56). -->

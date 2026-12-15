@@ -42,7 +42,12 @@ func (h *exportHandler) handleV1ExportList(w http.ResponseWriter, r *http.Reques
 	if !ok {
 		return
 	}
-	renderer, err := h.listExportRenderer(r.Context(), typeName, r.URL.Query())
+	query, err := strictQuery(r.URL)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
+	renderer, err := h.listExportRenderer(r.Context(), typeName, query)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return

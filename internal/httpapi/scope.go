@@ -206,7 +206,7 @@ func storePosition(
 	if err != nil {
 		return nil, false
 	}
-	ctx, n, err := resolveListNarrowing(r.Context(), a, state, scope.Type, query)
+	ctx, n, err := resolveListNarrowing(r.Context(), a, a.viewConditions, state, scope.Type, query)
 	if err != nil {
 		return nil, false
 	}
