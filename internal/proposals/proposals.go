@@ -101,6 +101,9 @@ var (
 	// ErrFull reports a store that already holds [MaxChangesets] live
 	// changesets. The message names no proposer.
 	ErrFull = errors.New("proposals: changeset store is full")
+	// ErrIDTaken reports an appended create whose generated id another
+	// proposal holds. The caller allocates another id and tries again.
+	ErrIDTaken = errors.New("proposals: the id is held by another proposal")
 	// ErrInvalid reports invalid input; the wrapped message names the rule,
 	// never the value.
 	ErrInvalid = errors.New("proposals: invalid input")
@@ -228,16 +231,21 @@ type Relation struct {
 // target the proposer saw, for patch and delete. Relation is set exactly for
 // relate and unrelate.
 type Op struct {
-	Seq         int        `json:"seq"`
-	Kind        OpKind     `json:"kind"`
-	Target      entity.Ref `json:"target,omitzero"`
-	Type        string     `json:"type,omitempty"`
-	Values      []Value    `json:"values,omitempty"`
-	Body        *Text      `json:"body,omitempty"`
-	BaseVersion string     `json:"base_version,omitempty"`
-	Relation    *Relation  `json:"relation,omitempty"`
-	Warnings    []string   `json:"warnings,omitempty"`
-	State       OpState    `json:"state"`
+	Seq    int        `json:"seq"`
+	Kind   OpKind     `json:"kind"`
+	Target entity.Ref `json:"target,omitzero"`
+	Type   string     `json:"type,omitempty"`
+	Values []Value    `json:"values,omitempty"`
+	Body   *Text      `json:"body,omitempty"`
+	// BaseVersion identifies the rows a delete removes. It is a plain hash of
+	// every stored value, hidden ones included, so it never leaves the server.
+	BaseVersion string `json:"base_version,omitempty"`
+	// Generated reports that rela chose the id of a create. Only a generated
+	// id is reserved, see [ReservedIDs].
+	Generated bool      `json:"generated,omitempty"`
+	Relation  *Relation `json:"relation,omitempty"`
+	Warnings  []string  `json:"warnings,omitempty"`
+	State     OpState   `json:"state"`
 	// ClaimHash and ClaimUntil are set while State is applying. The hash is
 	// [HashToken] of the claimant's token; the token itself is never stored.
 	ClaimHash  string    `json:"claim_hash,omitempty"`
@@ -339,6 +347,11 @@ type Store interface {
 	// List returns live changesets matching f, newest first by created time
 	// then id, and the cursor of the next page, empty after the last.
 	List(ctx context.Context, f Filter, pg Page, now time.Time) ([]Summary, string, error)
+	// HighestReserved returns the highest number that a reserved id holds in
+	// the series of prefix, as [entity.SequentialNumber] matches it, and 0
+	// when there is none. It ignores a number above [MaxReservedNumber]. See
+	// [ReservedIDs].
+	HighestReserved(ctx context.Context, prefix string, now time.Time) (int, error)
 	// Transition moves a changeset from one of from to to, when
 	// [CanTransition] allows it, and sets its Expires. A status not in from
 	// is [ErrConflict]; a withdrawal that expires past

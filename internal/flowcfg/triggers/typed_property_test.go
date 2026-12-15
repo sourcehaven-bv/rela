@@ -23,6 +23,9 @@ entities:
     properties:
       n: {type: integer}
       d: {type: decimal}
+      ds: {type: decimal, list: true}
+      ns: {type: integer, list: true}
+      rs: {type: rows, rows: {max: 5, fields: {price: {type: decimal}}}}
       ok: {type: boolean}
       tags: {type: string, list: true}
 `, `
@@ -60,6 +63,15 @@ triggers:
   tags-becomes:
     on: {entity: meter, property: tags, becomes: '["a", "b"]'}
     outputs: [{script: {file: tags-becomes.lua}}]
+  ds-any:
+    on: {entity: meter, property: ds}
+    outputs: [{script: {file: ds-any.lua}}]
+  ns-any:
+    on: {entity: meter, property: ns}
+    outputs: [{script: {file: ns-any.lua}}]
+  rs-any:
+    on: {entity: meter, property: rs}
+    outputs: [{script: {file: rs-any.lua}}]
   tags-any:
     on: {entity: meter, property: tags}
     outputs: [{script: {file: tags-any.lua}}]
@@ -98,6 +110,27 @@ triggers:
 		{"decimal text becomes", map[string]any{"d": "1.5"}, map[string]any{"d": "2.50"}, []string{"d-becomes.lua"}},
 		{"decimal text rewritten", map[string]any{"d": "12.50"}, map[string]any{"d": "12.5"}, nil},
 		{"decimal text as float64", map[string]any{"d": "12.5"}, map[string]any{"d": 12.5}, nil},
+		{"decimal list rewritten", map[string]any{"ds": []any{"12.50", "3"}}, map[string]any{"ds": []any{"12.5", "3.0"}}, nil},
+		{"decimal list as float64", map[string]any{"ds": []string{"12.50"}}, map[string]any{"ds": []any{12.5}}, nil},
+		{"decimal list element change", map[string]any{"ds": []any{"12.50", "3"}}, map[string]any{"ds": []any{"12.5", "4"}},
+			[]string{"ds-any.lua"}},
+		{"decimal list reordered", map[string]any{"ds": []any{"1", "2"}}, map[string]any{"ds": []any{"2", "1"}},
+			[]string{"ds-any.lua"}},
+		{"decimal list longer", map[string]any{"ds": []any{"1"}}, map[string]any{"ds": []any{"1.0", "1.0"}},
+			[]string{"ds-any.lua"}},
+		{"decimal list shorter", map[string]any{"ds": []any{"1", "2"}}, map[string]any{"ds": []any{"1.0"}},
+			[]string{"ds-any.lua"}},
+		{"decimal list same malformed element", map[string]any{"ds": []any{"x", "1.0"}},
+			map[string]any{"ds": []any{"x", "1"}}, nil},
+		{"decimal list other malformed element", map[string]any{"ds": []any{"x"}}, map[string]any{"ds": []any{"y"}},
+			[]string{"ds-any.lua"}},
+		{"decimal list to one value", map[string]any{"ds": []any{"1"}}, map[string]any{"ds": "1"},
+			[]string{"ds-any.lua"}},
+		{"integer list as float64", map[string]any{"ns": []any{int64(5)}}, map[string]any{"ns": []any{5.0}}, nil},
+		{"integer list change", map[string]any{"ns": []any{5}}, map[string]any{"ns": []any{6}}, []string{"ns-any.lua"}},
+		{"decimal in rows compares as text", map[string]any{"rs": []any{map[string]any{"price": "12.50"}}},
+			map[string]any{"rs": []any{map[string]any{"price": "12.5"}}}, []string{"rs-any.lua"}},
+		{"decimal list set", nil, map[string]any{"ds": []any{"1"}}, []string{"ds-any.lua"}},
 		{"large integer exact", map[string]any{"n": int64(1)}, map[string]any{"n": int64(9007199254740993)},
 			[]string{"big-becomes.lua", "n-any.lua"}},
 		{"large integer off by one", map[string]any{"n": int64(1)}, map[string]any{"n": int64(9007199254740992)},

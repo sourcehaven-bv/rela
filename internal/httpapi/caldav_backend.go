@@ -442,9 +442,10 @@ func (b *caldavBackend) fieldRedactor() visibility.FieldRedactor {
 
 // redactEntityFields returns a copy of e with `visible:`-hidden properties
 // removed, or e unchanged when nothing is hidden. It never mutates e, which
-// comes from the shared store snapshot. Content is cleared too when the
-// collection maps DESCRIPTION to the body and a property is hidden, since
-// `visible:` has no vocabulary for the body.
+// comes from the shared store snapshot. Content is cleared too when a property
+// named `body` is hidden. That never covers a `description: body` collection:
+// `visible:` names declared properties only, and config validation refuses a
+// property named `body` next to that mapping.
 func redactEntityFields(
 	ctx context.Context, r visibility.FieldRedactor, e *entitypkg.Entity,
 ) *entitypkg.Entity {

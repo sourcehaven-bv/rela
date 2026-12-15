@@ -405,6 +405,34 @@ func TestFlowControl_RoleRelationWithInheritance(t *testing.T) {
 	require.True(t, got.Moved)
 }
 
+// TestFlowControl_ConditionalRole pins that a role does not count for a step
+// on a subject that its conditional `read:` leaves out, also when another
+// role lets the user read and update that subject.
+func TestFlowControl_ConditionalRole(t *testing.T) {
+	svc, ctl := stepProjectEdit(t, "name", func(p string) string {
+		return strings.Replace(p, "  hr:\n    read: [person, task]\n",
+			"  everyone:\n    read: [person, task]\n    update: [person]\n"+
+				"  hr:\n    read: [task, {type: person, when: \"entity.name == 'Ada'\"}]\n", 1)
+	})
+	addFlowPerson(t, svc, "PER-1", map[string]any{"name": "Ada"})
+	alice := flowUser(t, svc, "alice")
+	id, err := ctl.Start(alice, "onboarding", "PER-1")
+	require.NoError(t, err)
+	run, err := ctl.Run(alice, id)
+	require.NoError(t, err)
+	require.True(t, run.Waiting.YouHold)
+
+	subj, err := svc.Store().GetEntity(context.Background(), entity.Ref{ID: "PER-1"})
+	require.NoError(t, err)
+	subj.Properties["name"] = "Bea"
+	require.NoError(t, svc.Store().UpdateEntity(context.Background(), subj))
+	run, err = ctl.Run(alice, id)
+	require.NoError(t, err)
+	require.False(t, run.Waiting.YouHold)
+	_, err = ctl.Complete(alice, id, run.Generation, map[string]any{"documents": true})
+	require.ErrorIs(t, err, flowview.ErrForbidden)
+}
+
 // TestFlowControl_Startable pins which flows a caller may start on a
 // subject: those whose manual start permission the caller holds for it,
 // also while a run is open; a subject the caller cannot read is not found.

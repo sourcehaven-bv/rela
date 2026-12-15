@@ -1117,7 +1117,7 @@ func facesRestricted(p *acl.Policy, entityType string) bool {
 		if len(role.Worlds) > 0 {
 			return true
 		}
-		for _, key := range role.Read {
+		for _, key := range role.Widest().Read {
 			if strings.HasPrefix(key, entityType+"@") {
 				return true
 			}

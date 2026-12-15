@@ -1,24 +1,16 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
 	"context"
 	"errors"
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
@@ -81,29 +73,7 @@ assignments:
 // word "retention" so one search can reach all three.
 func newWorldServices(t *testing.T) *appbuild.Services {
 	t.Helper()
-	root := t.TempDir()
-	for _, d := range []string{"entities", "relations", filepath.Join(".rela", "audit")} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range map[string]string{"metamodel.yaml": worldMetamodel, "acl.yaml": worldPolicy} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.Discover(root, fs)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
-	})
-	if err != nil {
-		t.Fatalf("appbuild.New: %v", err)
-	}
-	t.Cleanup(func() { _ = svc.Close() })
+	_, svc := projectServices(t, map[string]string{"metamodel.yaml": worldMetamodel, "acl.yaml": worldPolicy})
 
 	adopted, err := entity.ParseFace("adopted")
 	if err != nil {

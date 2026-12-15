@@ -129,7 +129,7 @@ func roleGrantsWorldRead(role RoleDef, world, defaultWorld string) bool {
 	if world == "" || world == defaultWorld {
 		// The default world is the absence of a world grant. Any read
 		// grant at all covers it; holding none covers nothing.
-		return len(role.Read) > 0
+		return len(role.Read) > 0 || len(role.rowEntries(VerbRead)) > 0
 	}
 	return slices.Contains(role.Worlds, world)
 }

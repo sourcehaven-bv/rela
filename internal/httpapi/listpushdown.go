@@ -226,13 +226,13 @@ func resolveListNarrowing(
 // reports a narrowing whose traversal the gate denied, so no row matches.
 // Every narrowing must be one the store applies exactly
 // (queryplan.LowerCondition), or a store-side page would have wrong counts and
-// boundaries. A page scope or a roll-up filter or sort declines. Declining is
-// always correct, only slower. The scope is lowered before the condition, as
-// the Go path applies it first.
+// boundaries. A page scope, a reach, or a roll-up filter or sort declines.
+// Declining is always correct, only slower. The scope is lowered before the
+// condition, as the Go path applies it first.
 func (n listNarrowing) pushdownPlan(
 	ctx context.Context, typeName string, query gatedListQuery, page, perPage int,
 ) (plan listPlan, empty, ok bool) {
-	if hasPageScope(query.params) || worldFromContext(ctx).blocksAllReads() ||
+	if hasPageScope(query.params) || query.reach != nil || worldFromContext(ctx).blocksAllReads() ||
 		queriedRollups(n.state.Meta, typeName, query) != nil {
 
 		return listPlan{}, false, false
@@ -298,9 +298,8 @@ func pushableRelationFilter(
 // `related(...)`: `ne` negates it, a denied `eq` empties the page and a
 // denied `ne` adds nothing. A filter [pushableRelationFilter] refuses, or
 // any other refusal, keeps the Go path. So does a target type with
-// faces unless the principal reads it whole: the store tests the world's
-// first face of the target, while the Go path drops unreadable faces before
-// the world ranks them, so a hidden first face would split the two paths.
+// faces unless the principal reads it whole: no test yet compares the two
+// paths for that case.
 func lowerRelationFilters(
 	ctx context.Context, state *Schema, typeName string, q gatedListQuery,
 ) (frag store.GraphQuery, empty, ok bool) {
@@ -311,10 +310,10 @@ func lowerRelationFilters(
 		if err != nil || fk.arrayForm || !pushableRelationFilter(state.Meta, q, key, fk, q.params[key]) {
 			return store.GraphQuery{}, false, false
 		}
-		if metamodel.HasFaces(state.Meta, target.entityType) &&
-			!readGateFromContext(ctx).ReadQuery(ctx, target.entityType).AllowAll {
-
-			return store.GraphQuery{}, false, false
+		if metamodel.HasFaces(state.Meta, target.entityType) {
+			if rq := readGateFromContext(ctx).ReadQuery(ctx, target.entityType); !rq.AllowAll || rq.Faces != nil {
+				return store.GraphQuery{}, false, false
+			}
 		}
 		direction, _ := state.Cfg.RelationFilterDirection(typeName, fk.property)
 		hop := acl.TraversalHop{

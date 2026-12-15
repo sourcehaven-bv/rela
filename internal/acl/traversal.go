@@ -57,10 +57,9 @@ type TraversalHop struct {
 var ErrTraversalDenied = errors.New("acl: traversal denied")
 
 // ErrTraversalUnsupported reports that a traversal cannot be gated for this
-// principal: the far type is only PARTLY readable in a way an endpoint
-// predicate cannot express (a face restriction, a disjunctive ceiling, a read
-// granted through inheritance), or the property is one the principal may not
-// filter on.
+// principal: the far type is readable in a way an endpoint predicate cannot
+// express (a read granted through inheritance), or the property is one the
+// principal may not filter on.
 //
 // Distinct from [ErrTraversalDenied] because "no match" is NOT a safe
 // reading here: under `not related(...)` it would match every candidate and
@@ -131,11 +130,7 @@ func lowerTraversal(
 			slot = &match.HasInbound
 		}
 		if *slot != nil {
-			// The endpoint's read query already constrains its inbound
-			// edges, and EndpointPredicate has one slot per direction.
-			// Overwriting would drop that row gate; there is no field to
-			// merge into. Refuse.
-			return nil, fmt.Errorf("%w: chained incoming hop into %q collides with its read gate",
+			return nil, fmt.Errorf("%w: chained hop out of %q finds its edge slot taken",
 				ErrTraversalUnsupported, hop.EntityType)
 		}
 		*slot = nested
@@ -193,8 +188,8 @@ func lowerTraversal(
 // [store.RelationPredicate]), which every face of the candidate shares, so
 // no face's content edges are read. A candidate type readable only on named
 // faces is still refused; the check is conservative and kept as is. An
-// incoming first hop reads the far entity's edges, and the hop gate already
-// refuses a face-restricted far type.
+// endpoint type readable on some faces is read at those faces only: the gate's
+// branches trim the faces before the world ranks them, as in a list.
 //
 //archplan:guard=authz reason="gates each hop of a relation traversal"
 func (r *Request) GateTraversal(
@@ -257,69 +252,74 @@ func (r *Request) gateHop(ctx context.Context, hop TraversalHop) (*store.Endpoin
 }
 
 // foldHop folds rq, the read query of hop.EntityType, into hop's endpoint
-// filter, or refuses a read query an endpoint cannot carry.
+// filter, or refuses a read query an endpoint cannot carry. The rows rq admits
+// become the endpoint's Any, so the traversal reaches exactly the rows, at
+// exactly the faces, that a list of the type shows.
 func foldHop(hop TraversalHop, rq ReadQueryResult) (*store.EndpointPredicate, error) {
 	if rq.DenyAll {
 		return nil, ErrTraversalDenied
 	}
-	// A face-restricted read means only SOME content states of the endpoint
-	// are readable. The traversal stamps the request world on the endpoint,
-	// not a face ceiling, so it cannot express the restriction. Checked before the query is
-	// folded so the refusal cannot be reached with a half-built predicate.
-	if len(rq.Faces) > 0 {
-		return nil, fmt.Errorf("%w: read of %q is face-restricted", ErrTraversalUnsupported, hop.EntityType)
+	match := &store.EndpointPredicate{EntityType: hop.EntityType, Props: slices.Clone(hop.Props)}
+	if rq.AllowAll {
+		if rq.Faces != nil && len(rq.Faces) == 0 {
+			return nil, ErrTraversalDenied
+		}
+		if len(rq.Faces) > 0 {
+			match.Any = []store.GraphBranch{{FaceIn: slices.Clone(rq.Faces)}}
+		}
+		return match, nil
 	}
-	// A disjunctive authorization ceiling cannot be expressed inside a single
-	// endpoint predicate without flattening it into an OR that
-	// EndpointPredicate has no field for.
-	if !rq.AllowAll && rq.Query != nil && len(rq.Query.Any) > 0 {
-		return nil, fmt.Errorf("%w: read of %q is a disjunction", ErrTraversalUnsupported, hop.EntityType)
-	}
-	if !rq.AllowAll && rq.Query != nil && !foldsIntoEndpoint(*rq.Query) {
+	if rq.Query == nil || !foldsIntoEndpoint(*rq.Query) {
 		return nil, fmt.Errorf("%w: read of %q constrains more than an endpoint can carry",
 			ErrTraversalUnsupported, hop.EntityType)
 	}
-
-	// COPY the caller's props rather than aliasing them. `append` onto the
-	// caller's slice may write into its spare capacity, so a TraversalHop
-	// reused across two gate calls would have one call's ACL predicates
-	// silently overwritten by the next — and the surviving predicate would
-	// be the WRONG principal's.
-	props := make([]store.PropPredicate, len(hop.Props), len(hop.Props)+len(readQueryProps(rq)))
-	copy(props, hop.Props)
-	match := &store.EndpointPredicate{EntityType: hop.EntityType, Props: props}
-
-	// Fold the parts of the read query that constrain WHICH ROWS are
-	// readable. AllowAll contributes nothing, which is correct rather than an
-	// omission.
-	if !rq.AllowAll && rq.Query != nil {
-		match.Props = append(match.Props, rq.Query.Props...)
-		if inb := rq.Query.HasInbound; inb != nil {
-			if len(inb.InheritThrough) > 0 || len(inb.EntityInheritThrough) > 0 {
-				// See rule 3: this sits in a nested position on every hop,
-				// where every backend refuses the expansion.
-				return nil, fmt.Errorf("%w: read of %q is granted through inheritance",
-					ErrTraversalUnsupported, hop.EntityType)
-			}
-			// A copy marked as a gate: under a read instant it reads
-			// today's edges while the hop reads the instant (DEC-TDEF3GD).
-			gate := *inb
-			gate.Gate = true
-			match.HasInbound = &gate
-		}
+	branches, err := readBranches(rq)
+	if err != nil {
+		return nil, fmt.Errorf("%w: read of %q %w", ErrTraversalUnsupported, hop.EntityType, err)
 	}
+	match.Any = branches
 	return match, nil
 }
 
-// foldsIntoEndpoint reports whether a read query uses only the fields gateHop
-// folds into an endpoint (EntityType, Props, HasInbound). Anything else is a
-// constraint the traversal would silently drop, leaving it wider than a plain
-// read, so a new GraphQuery field is refused here until gateHop handles it.
+// readBranches returns the branches a read query admits rows by. A query
+// without Any is one branch of its own edges. With Any, HasInbound is only the
+// union of the branches' edges (see readQuery), so the branches replace it.
+// It errors when a branch could admit more in an endpoint than in a list.
+func readBranches(rq ReadQueryResult) ([]store.GraphBranch, error) {
+	branches := slices.Clone(rq.Query.Any)
+	if len(branches) == 0 {
+		if rq.Query.HasInbound == nil && rq.Query.HasOutbound == nil {
+			return nil, errors.New("names no constraint")
+		}
+		branches = []store.GraphBranch{{
+			HasInbound: rq.Query.HasInbound, HasOutbound: rq.Query.HasOutbound, FaceIn: slices.Clone(rq.Faces),
+		}}
+	}
+	for _, br := range branches {
+		if len(rq.Faces) > 0 && len(br.FaceIn) == 0 {
+			return nil, errors.New("is face-restricted outside its branches")
+		}
+		for _, p := range []*store.RelationPredicate{br.HasInbound, br.HasOutbound} {
+			if p != nil && (len(p.InheritThrough) > 0 || len(p.EntityInheritThrough) > 0) {
+				return nil, errors.New("is granted through inheritance")
+			}
+		}
+	}
+	return branches, nil
+}
+
+// foldsIntoEndpoint reports whether a read query uses only the fields foldHop
+// folds into an endpoint. Anything else is a constraint the traversal would
+// silently drop, leaving it wider than a plain read, so a new GraphQuery field
+// is refused here until foldHop handles it.
 func foldsIntoEndpoint(q store.GraphQuery) bool {
 	// SkipUnreadable does not survive the fold, and that is the safe side:
 	// an endpoint never skips an unreadable row, so a traversal over one
 	// fails instead of reading "not related" (BUG-HTSW37Q).
-	q.EntityType, q.Props, q.HasInbound, q.SkipUnreadable = "", nil, nil, false
+	if len(q.Any) > 0 && q.HasOutbound != nil {
+		return false
+	}
+	q.EntityType, q.HasInbound, q.HasOutbound, q.Any, q.SkipUnreadable = "", nil, nil, nil, false
 	return reflect.ValueOf(q).IsZero()
 }
 
@@ -472,13 +472,4 @@ func ceilingHidesField(c FieldCeiling, property string) bool {
 		return true
 	}
 	return c.Visible != nil && !slices.Contains(c.Visible, property)
-}
-
-// readQueryProps returns the read query's own property predicates, or nil.
-// Used only to size the copy in GateTraversal.
-func readQueryProps(rq ReadQueryResult) []store.PropPredicate {
-	if rq.AllowAll || rq.Query == nil {
-		return nil
-	}
-	return rq.Query.Props
 }

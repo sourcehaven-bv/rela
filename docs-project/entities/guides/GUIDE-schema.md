@@ -2601,15 +2601,12 @@ a principal with such a grant fails with HTTP 422 and the error code
 `query_scope_unsupported`, naming the cause. The same scope still works for
 other principals. The cases are:
 
-- the principal reads the type a hop lands on only on named faces, or only
-  through `inherit_roles_through`;
+- the policy declares `inherit_roles_through`, a role relation gives read on
+  the type a hop lands on, and no global role of the principal covers that
+  read;
 - the first hop walks forwards and the principal reads the scope's own type
   only on named faces;
-- the principal's read of a type is a disjunction, for example from several
-  `scope_grants`;
-- the client ceiling hides a compared property;
-- a hop lands on a type that the principal reads through a role relation,
-  such as `editor-of`, and the next hop walks backwards.
+- the client ceiling hides a compared property.
 
 On the PostgreSQL and SQLite backends each property constraint gets a derived
 index on the final entity type, so the filter does not scan every row of that

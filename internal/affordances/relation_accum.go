@@ -54,32 +54,28 @@ func newRelationAccumulator() *relationAccumulator {
 }
 
 // observe folds one role's compiled relation grant into the union.
-// grantPassed is whether the grant's whole-grant predicate evaluated
-// true; a failed predicate denies create/remove for this role's
+// createPassed and removePassed are whether the grant's whole-grant
+// predicate evaluated true and the role's own condition holds on the row, for
+// `update:` and `delete:`. A false one denies that dimension for this role's
 // contribution (but other roles may still grant). metaPassed carries
 // per-meta-field pass results (field → allowed), already AND-ed with
-// grantPassed by the resolver.
+// createPassed by the resolver.
 func (a *relationAccumulator) observe(
-	role string, rg compiledRelationGrant, grantPassed bool, metaPassed map[string]bool,
+	role string, rg compiledRelationGrant, createPassed, removePassed bool, metaPassed map[string]bool,
 ) {
 	rt := rg.relation
 	a.optedInTypes[rt] = true
 
 	// create/remove default to true when the grant exists and its
 	// predicate passes; an explicit false denies for this role.
-	if grantPassed {
-		if create := rg.create == nil || *rg.create; create {
-			a.creatable[rt] = true
-		} else {
-			a.recordDeny(rt, "create", role)
-		}
-		if remove := rg.remove == nil || *rg.remove; remove {
-			a.removable[rt] = true
-		} else {
-			a.recordDeny(rt, "remove", role)
-		}
+	if createPassed && (rg.create == nil || *rg.create) {
+		a.creatable[rt] = true
 	} else {
 		a.recordDeny(rt, "create", role)
+	}
+	if removePassed && (rg.remove == nil || *rg.remove) {
+		a.removable[rt] = true
+	} else {
 		a.recordDeny(rt, "remove", role)
 	}
 
@@ -267,16 +263,24 @@ func (l relationLifts) apply(acc *relationAccumulator, holds func(role, rt strin
 // declares. A content-scoped edge belongs to one face: a conditional verdict
 // asks about the row's face. An unconditional verdict stands in for faces the
 // caller cannot read, so it asks about every declared face for both scopes.
+// A role whose own condition withholds it on the row holds no verb there.
 func relationVerbHolder(
 	meta *metamodel.Metamodel, bc *bindingContext, conditional bool,
 ) func(role, rt string, verb acl.Verb) bool {
 	faces := metamodel.FacesOf(meta, bc.entity.Type)
 	return func(role, rt string, verb acl.Verb) bool {
+		condition := acl.VerbUpdate
+		if verb == acl.VerbDelete {
+			condition = acl.VerbDelete
+		}
+		if bc.rows.Withholds(role, condition, bc.entity.Face) {
+			return false
+		}
 		if len(faces) == 0 || (conditional && metamodel.IsContentScoped(meta, rt)) {
 			return bc.roleHoldsVerb(role, verb)
 		}
 		for _, face := range faces {
-			if !bc.roleGrants.RoleGrantsVerbOnFace(role, verb, bc.entity.Type, face) {
+			if !bc.rows.Grants(role, verb, face) {
 				return false
 			}
 		}

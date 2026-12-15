@@ -202,12 +202,22 @@ test-verbose:
 # NUL byte in the dedupe fingerprint that PostgreSQL rejects outright, and an
 # attempt counter kept in the job payload, which the memory backend preserves
 # and postgres discards (so RetryNever ran four times).
+#
+# The packages are those of CI's "Postgres Backend" job in ci.yml.
 test-postgres:
-    @echo "Running postgres-tagged tests (needs RELA_TEST_DATABASE_URL)..."
+    @echo "Running postgres tests (needs RELA_TEST_DATABASE_URL)..."
     go test -race -tags postgres ./internal/store/pgstore/... ./internal/jobs/...
-    go test -race -tags postgres -run 'TestConcurrency_|TestFamilyDelete_|TestFamilyRename_' ./internal/entitymanager/
-    go test -race -tags postgres -run 'TestWebhookConflict' ./internal/httpapi/
-    go test -race -tags postgres ./internal/tenant/
+    go test -race ./internal/comments/... ./internal/schedulerstate/... ./internal/flowrun/... \
+        ./internal/channels/pgchannels/ ./internal/audit/pgaudit/ ./internal/datamigration/... \
+        ./internal/lease/pglease/ ./internal/piles/pgpiles/ ./internal/proposals/... \
+        ./internal/records/pgrecords/
+    go test -race -tags postgres -p 1 -timeout 20m ./internal/appbuild/... ./internal/apptest/ \
+        ./internal/cli/ ./internal/dataentrywire/ ./internal/docscli/ \
+        ./internal/entitymanager/ ./internal/mcp/ ./internal/mcpwire/ ./internal/tenant/ \
+        ./internal/tenanthost/ ./internal/visibility/ ./pkg/reladocs/ ./pkg/relaserver/
+    go test -tags postgres -timeout 20m ./internal/httpapi/
+    go test -race -tags postgres -run 'TestStoreEventBridge|TestWebhookConflict' ./internal/httpapi/
+    RELA_DATABASE_URL="$RELA_TEST_DATABASE_URL" go test -race -tags postgres ./internal/docssite/
 
 # Run the attachment scan tests against a REAL clamd (needs clamav-daemon
 # running locally). Every other scan test substitutes a stub `sh -c` command,
