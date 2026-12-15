@@ -328,7 +328,8 @@ const maxQueryWindows = 3
 // freeTextRows is the rows of a free-text query under its relevance cap, from
 // opts.shared when the caller reads the query more than once.
 func (q *queryService) freeTextRows(
-	ctx context.Context, svc Services, sq *searchparser.SearchQuery, scope map[string]search.TypeScope, opts queryOptions,
+	ctx context.Context, svc Services, sq *searchparser.SearchQuery,
+	scope map[string]search.TypeScope, opts queryOptions,
 ) ([]*entity.Entity, error) {
 	run := func(capN int) ([]*entity.Entity, error) {
 		return q.runVisibleFreeTextSearch(ctx, svc, sq, scope, capN)

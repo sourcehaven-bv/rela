@@ -739,17 +739,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		return
 	}
 
-	data := make([]v1.Entity, 0, len(entities))
-	pageCtx := primeVerdicts(r.Context(), h.fields(), entities)
-	for _, e := range entities {
-		entityDef := meta.Entities[e.Type]
-		plural := entityDef.GetPlural(e.Type)
-		row := h.serializer().forWireRelated(pageCtx, e, nil, nil, nil, meta, plural)
-		if !worldScopeFrom(r.Context()).IsTrivial() {
-			row.World = worldProvenance(r.Context(), e)
-		}
-		data = append(data, row)
-	}
+	data := h.searchRows(r.Context(), meta, entities)
 	if !h.owners(w, r, entities, data) {
 		return
 	}
@@ -773,6 +763,24 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	}
 
 	writeV1JSON(w, http.StatusOK, resp)
+}
+
+// searchRows is the wire form of the rows of one search page, in order.
+func (h *entityReadHandler) searchRows(
+	ctx context.Context, meta *metamodel.Metamodel, entities []*entityPkg.Entity,
+) []v1.Entity {
+	data := make([]v1.Entity, 0, len(entities))
+	pageCtx := primeVerdicts(ctx, h.fields(), entities)
+	for _, e := range entities {
+		entityDef := meta.Entities[e.Type]
+		plural := entityDef.GetPlural(e.Type)
+		row := h.serializer().forWireRelated(pageCtx, e, nil, nil, nil, meta, plural)
+		if !worldScopeFrom(ctx).IsTrivial() {
+			row.World = worldProvenance(ctx, e)
+		}
+		data = append(data, row)
+	}
+	return data
 }
 
 // resolveV1Includes expands `?include=` for a set of rows into the

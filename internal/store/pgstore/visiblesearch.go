@@ -110,13 +110,7 @@ func visiblePages(
 ) iter.Seq2[[]*entity.Entity, error] {
 	return func(yield func([]*entity.Entity, error) bool) {
 		gated := q.Text != "" && fieldGated(scope)
-		size := int(iteratorPageSize.Load())
-		if q.Limit > 0 && q.Limit < size && len(q.Filters) == 0 && !gated {
-			size = q.Limit
-		}
-		if q.LimitPerType > 0 {
-			size *= perTypePageFactor
-		}
+		size := visiblePageSize(q, gated)
 		var after *visibleKey
 		for {
 			rows, anyVisible, err := readVisiblePage(ctx, db, q, scope, after, size)
@@ -151,6 +145,19 @@ func visiblePages(
 			}
 		}
 	}
+}
+
+// visiblePageSize is how many rows visiblePages reads at once. gated reports
+// whether the field check runs.
+func visiblePageSize(q search.Query, gated bool) int {
+	size := int(iteratorPageSize.Load())
+	if q.LimitPerType > 0 {
+		size *= perTypePageFactor
+	}
+	if q.Limit > 0 && len(q.Filters) == 0 && !gated {
+		size = min(size, q.Limit)
+	}
+	return size
 }
 
 // perTypePageFactor is how much larger the page of a visible search with a
