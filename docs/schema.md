@@ -4475,6 +4475,27 @@ ordinary pile they can rename or delete.
 
 `piles:` is allowed only in the root schema file, not in an included file.
 
+## Proposal lifetimes
+
+A changeset of proposal mode copies entity content, so it expires. The
+top-level `proposals:` block sets how long:
+
+```yaml
+proposals:
+  open_for: 7d
+  submitted_for: 30d
+```
+
+| Key             | Default | Meaning                                                   |
+| --------------- | ------- | --------------------------------------------------------- |
+| `open_for`      | `7d`    | How long a changeset stays open before it is submitted.   |
+| `submitted_for` | `30d`   | How long a submitted changeset waits for a review.        |
+
+Both take a Go duration such as `12h`, or whole days or weeks such as `7d` or
+`2w`. Each is at most `366d`; a longer or unreadable value fails the schema
+load. A changed value applies to changesets opened or submitted after the
+schema reloads; existing expiries stay.
+
 ## Automations
 
 Rules that run when an entity changes are now declared in `flows.yaml`
