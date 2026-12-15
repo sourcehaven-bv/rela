@@ -34,7 +34,7 @@ status: done
 **Verification Evidence:**
 
 - The commands of both changed CI steps pass locally, copied from `ci.yml`, on
-Postgres 17 with 100 connections. The six untagged suites had no skips. The
+Postgres 17 with 100 connections. The five untagged suites had no skips. The
 wiring step used at most 54 connections.
 - `TestPostgresTestsRunInCI` fails on the old workflow. It named the skipped
 packages, and also `internal/tenanthost`, `internal/apptest` and `pkg/reladocs`.

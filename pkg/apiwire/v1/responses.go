@@ -512,6 +512,10 @@ type ListMeta struct {
 	// ManualOrder says the rows are in the caller's own order of a list
 	// with `order: manual` (TKT-AVNEX5T), so the reader may drag them.
 	ManualOrder bool `json:"manual_order,omitempty"`
+	// SortIgnored names the properties of a named query's own sort that are
+	// hidden from the caller. The rows are then in order of their id. A sort
+	// the request asks for is refused instead.
+	SortIgnored []string `json:"sort_ignored,omitempty"`
 	// Groups is set on a grouped read (`group_by`): one entry per group in
 	// group order, each with its total and the ids of its first rows, which
 	// Data holds in the same order. Total is then the sum of the group

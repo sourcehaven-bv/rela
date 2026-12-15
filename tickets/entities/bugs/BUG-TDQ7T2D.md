@@ -38,9 +38,10 @@ Other tests pass, but no CI job runs them on postgres. Most of
 `internal/cli/tenant_postgres_test.go` is an example: it only compiles with the
 `postgres` tag, so it runs nowhere.
 
-Six database suites have no build tag. They skip without a database, so they
-never ran in CI either: `pgaudit`, `pglease`, `pgpiles`, `pgproposals`,
-`pgrecords` and `pgmigstate`.
+Five database suites have no build tag. They skip without a database, so they
+never ran in CI either: `pgaudit`, `pglease`, `pgpiles`, `pgrecords` and
+`pgmigstate`. `pgproposals` already ran, in the "others" part of the postgres
+job, and failed on a skip.
 
 `pkg/reladocs` also fails on the postgres build. `pkg/localbackend` does too,
 but only the desktop app uses it, and that is never built for postgres.

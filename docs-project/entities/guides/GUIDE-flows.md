@@ -1148,10 +1148,13 @@ narrow the rule. A rule without an event key never fires.
 
 `property` works on every property type, not only strings. A number counts
 as unchanged when only its form changes: `5` written back as `5.0` fires
-nothing, and neither does a decimal `12.50` written back as `12.5`. A value
-that is set where it was absent, or removed, is a change. An empty string or
-an empty list counts as absent. For a number or a boolean, write `becomes`
-and `from` as a plain YAML value, such as `becomes: 5` or `becomes: true`.
+nothing, and neither does a decimal `12.50` written back as `12.5`. The same
+holds for a list of numbers; adding, removing or reordering elements is a
+change. A decimal in a `rows` property compares as text, so there `12.50` to
+`12.5` is a change. A value that is set where it was absent, or removed, is a
+change. An empty string or an empty list counts as absent. For a number or a
+boolean, write `becomes` and `from` as a plain YAML value, such as `becomes: 5`
+or `becomes: true`.
 Quoting makes no difference: `becomes: "5"` also matches the number 5. A
 value that does not fit the property's type, such as `becomes: five` on an
 integer, is not rejected when the file loads; it matches no number.
@@ -1536,7 +1539,7 @@ sends no notification and logs a warning for each one.
 - A path reaches at most 1000 entities, and one output notifies at most 200
   people. rela takes the specs in the order written, so put the most
   important first. It skips further recipients and logs it.
-- A pile keeps one item per entity. Declare the pile with
+- A pile keeps one item per entity and content state. Declare the pile with
   `on_repeat: bump` to move the item back to the top, unread, with the new
   reason and the new actor when the same entity is notified again.
 - Like `add_to_pile`, the output is best-effort. A failure is logged with the
@@ -1634,8 +1637,8 @@ event key. `where:`, `when:` and `faces:` work as on other rules. Editing,
 resolving or deleting a comment fires nothing.
 
 A user who may comment on an entity can make its watchers' piles move. A
-pile keeps one item per entity and evicts read items first, so this cannot
-grow a pile past one item per entity.
+pile keeps one item per entity and content state and evicts read items
+first, so this cannot grow a pile past one item per entity and content state.
 
 A recipient sees the item when they may read the entity, even without the
 `comment:read` permission. They learn that someone commented and who, but

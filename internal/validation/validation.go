@@ -919,16 +919,48 @@ func (s *Service) judgeEdge(
 	if !ok {
 		return edgeUnknown
 	}
-	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
-	matches, err := filter.MatchAll(rec, whereFilters, targetDef, s.deps.Meta)
-	switch {
-	case err != nil:
-		return edgeUnknown
-	case matches:
-		return edgeMatches
-	default:
-		return edgeExcluded
+	return s.judgeWhere(rel, targetDef, whereFilters)
+}
+
+// judgeWhere ANDs the `where` clauses on the far entity. A clause that does
+// not match excludes the edge, whatever the others say. Otherwise the edge is
+// unknown when a clause could not be judged.
+func (s *Service) judgeWhere(rel Related, def *metamodel.EntityDef, where []*filter.Filter) edgeVerdict {
+	verdict := edgeMatches
+	for _, f := range where {
+		switch s.judgeClause(rel, def, f) {
+		case edgeExcluded:
+			return edgeExcluded
+		case edgeUnknown:
+			verdict = edgeUnknown
+		case edgeMatches:
+		}
 	}
+	return verdict
+}
+
+// judgeClause judges one `where` clause. A value that is not of the declared
+// type settles it only when the clause tests for an empty value, or when some
+// element of a list matches. `!=` is settled by no element matching, which a
+// malformed element leaves open.
+func (s *Service) judgeClause(rel Related, def *metamodel.EntityDef, f *filter.Filter) edgeVerdict {
+	prop, ok := def.Properties[f.Property]
+	if !ok {
+		return edgeUnknown
+	}
+	rec := filter.Record{ID: rel.ID, Type: rel.Type, Properties: rel.Properties}
+	matches, err := filter.Match(rec, f, &prop, s.deps.Meta)
+	if err != nil {
+		return edgeUnknown
+	}
+	found := matches != (f.Operator == filter.OpNotEqual)
+	if !found && f.Value != "" && predicatefns.OffType(s.deps.Meta, &prop, rel.Properties[f.Property]) {
+		return edgeUnknown
+	}
+	if matches {
+		return edgeMatches
+	}
+	return edgeExcluded
 }
 
 // sameEntityType reports whether two type names denote the same declared

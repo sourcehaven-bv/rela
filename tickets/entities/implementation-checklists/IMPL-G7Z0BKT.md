@@ -38,7 +38,7 @@ TestDetachFile_ActionRemovesTheFile (removal, update audit, idempotent second
 call), TestDetachFile_Refusals, TestDetachFile_FieldGates,
 TestDetachFile_DenialIsAudited, TestDetachFile_BypassDoesNotWiden,
 TestDetachFile_OutsideRequestIsGated, TestDetachFile_OtherFaceKeepsSharedBytes,
-TestDetachFileHolder, TestScheduledLuaWriteDeps_CarriesAttachFile.
+TestDetachFileHolder, TestScheduledLuaWriteDeps_CarriesAttachmentBindings.
 
 ## Quality
 

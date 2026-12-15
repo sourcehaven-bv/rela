@@ -1220,10 +1220,8 @@ func TestRedactEntityFields_HidesProperties(t *testing.T) {
 	}
 }
 
-// TestRedactEntityFields_HidingBodyClearsContent pins the body case. `visible:`
-// names properties and has no vocabulary for the markdown body, so a collection
-// mapping `description: body` would otherwise leak exactly what a `body`
-// redaction was asked to hide.
+// TestRedactEntityFields_HidingBodyClearsContent pins that hiding a property
+// named `body` clears the content.
 func TestRedactEntityFields_HidingBodyClearsContent(t *testing.T) {
 	e := entity.New("TSK-1", "task")
 	e.Properties = map[string]any{"title": "Buy milk"}

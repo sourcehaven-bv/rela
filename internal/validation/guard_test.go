@@ -77,26 +77,35 @@ func TestCheckRules_GuardRuleThatNeverRuns(t *testing.T) {
 	}
 }
 
-// TestCheckRules_GuardTypedListClause pins that a guard cannot use a filter on
-// a list of numbers, dates or booleans, which the filter reads as empty.
-func TestCheckRules_GuardTypedListClause(t *testing.T) {
-	for name, rule := range map[string]metamodel.ValidationRule{
-		"when": {Name: "r", EntityType: "ticket", When: []string{"days=2026-01-01"}, Then: []string{"title!="}},
-		"then": {Name: "r", EntityType: "ticket", Then: []string{"days!="}},
-		"where": {Name: "r", EntityType: "note", Relations: map[string]metamodel.RelationConstraint{
-			"about": {Max: new(0), Where: []string{"days=2026-01-01"}}}},
+// TestCheckGuard_TypedList pins that a guard may use a filter on a list of
+// numbers: the schema loads, and a malformed list refuses the copy.
+func TestCheckGuard_TypedList(t *testing.T) {
+	rule := metamodel.ValidationRule{Name: "r", EntityType: "ticket",
+		When: []string{"counts=5"}, Then: []string{"title=approved"}}
+	meta := ruleCheckMeta(rule)
+	meta.Entities["ticket"].Properties["counts"] = metamodel.PropertyDef{Type: metamodel.PropertyTypeInteger, List: true}
+	meta.Copies = map[string]metamodel.CopyDef{"publish": {From: "ticket@draft",
+		Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
+	if problems := CheckRules(meta); len(problems) != 0 {
+		t.Fatalf("unexpected problems: %v", problems)
+	}
+	svc := New(meta, lua.ReadDeps{World: store.TrivialScope()})
+	for _, tc := range []struct {
+		name           string
+		counts         []any
+		wantUnchecked  bool
+		wantViolations int
+	}{
+		{"rule applies", []any{5}, false, 1},
+		{"rule does not apply", []any{6}, false, 0},
+		{"malformed element", []any{"x"}, true, 0},
 	} {
-		t.Run(name, func(t *testing.T) {
-			meta := ruleCheckMeta(rule)
-			meta.Relations = map[string]metamodel.RelationDef{"about": {From: []string{"note"}, To: []string{"ticket"}}}
-			if problems := CheckRules(meta); len(problems) != 0 {
-				t.Fatalf("an ordinary rule is refused: %v", problems)
-			}
-			meta.Copies = map[string]metamodel.CopyDef{"publish": {From: rule.EntityType + "@draft",
-				Guard: metamodel.CopyGuard{Validations: []string{"r"}}}}
-			problems := CheckRules(meta)
-			if len(problems) != 1 || !strings.Contains(problems[0], `"days", a list of date`) {
-				t.Fatalf("problems = %v, want one about the list", problems)
+		t.Run(tc.name, func(t *testing.T) {
+			res := svc.CheckGuard(t.Context(), rule, &entity.Entity{ID: "T-1", Type: "ticket",
+				Properties: map[string]any{"counts": tc.counts}})
+			if res.HasErrors() != tc.wantUnchecked || len(res.Violations) != tc.wantViolations {
+				t.Fatalf("errors %+v, violations %+v; want unchecked %v, %d violations",
+					res.LoadErrors, res.Violations, tc.wantUnchecked, tc.wantViolations)
 			}
 		})
 	}

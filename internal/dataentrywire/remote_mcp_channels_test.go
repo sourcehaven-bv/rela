@@ -1,5 +1,3 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
@@ -15,10 +13,6 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/attachment"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 const channelsRealtime = `version: 1
@@ -47,34 +41,11 @@ const channelsRealtimeWithNotes = channelsRealtime + `  notes:
 // its root and services.
 func channelsServices(t *testing.T, realtimeYAML string) (string, *appbuild.Services) {
 	t.Helper()
-	root := t.TempDir()
-	for _, d := range []string{"entities", "relations", filepath.Join(".rela", "audit")} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
 	files := map[string]string{"metamodel.yaml": depsMetamodel, "acl.yaml": depsPolicy}
 	if realtimeYAML != "" {
 		files["realtime.yaml"] = realtimeYAML
 	}
-	for name, body := range files {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.Discover(root, fs)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
-	})
-	if err != nil {
-		t.Fatalf("appbuild.New: %v", err)
-	}
-	t.Cleanup(func() { _ = svc.Close() })
-	return root, svc
+	return projectServices(t, files)
 }
 
 // TestRemoteMCPDeps_Channels pins the remote channel wiring: the tools use

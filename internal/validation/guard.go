@@ -98,9 +98,9 @@ func (s *Service) offTypeReads(rule metamodel.ValidationRule, e *entity.Entity) 
 	return off, nil
 }
 
-// guardProblems reports each rule a copy guard names that could let a copy
-// through without judging it: [whenExcludes] leaves out the type the copy
-// reads, or a filter clause reads a list whose elements it cannot compare.
+// guardProblems reports each copy whose guard names a rule that
+// [whenExcludes] leaves out for the type the copy reads. The rule would never
+// run there, so the guard would let every copy through.
 func guardProblems(meta *metamodel.Metamodel, ev *predicatefns.Evaluator) []string {
 	var problems []string
 	for _, name := range slices.Sorted(maps.Keys(meta.Copies)) {
@@ -114,68 +114,12 @@ func guardProblems(meta *metamodel.Metamodel, ev *predicatefns.Evaluator) []stri
 			if !ok {
 				continue
 			}
-			for _, p := range guardRuleProblems(meta, ev, rule, from.Type) {
-				problems = append(problems, fmt.Sprintf("copy %q: guard.validations: %q on %q: %s",
-					name, ruleName, from.Type, p))
+			when, err := filter.ParseAll(rule.When)
+			if err == nil && whenExcludes(ev, rule, from.Type, when) {
+				problems = append(problems, fmt.Sprintf("copy %q: guard.validations: %q never runs on %q: "+
+					"its when: names a property the type does not declare", name, ruleName, from.Type))
 			}
 		}
 	}
 	return problems
-}
-
-func guardRuleProblems(
-	meta *metamodel.Metamodel, ev *predicatefns.Evaluator, rule *metamodel.ValidationRule, typ string,
-) []string {
-	var problems []string
-	if when, err := filter.ParseAll(rule.When); err == nil && whenExcludes(ev, rule, typ, when) {
-		problems = append(problems, "never runs, because its when: names a property the type does not declare")
-	}
-	problems = append(problems, typedListClauses(meta, rule.When, []string{typ})...)
-	problems = append(problems, typedListClauses(meta, rule.Then, []string{typ})...)
-	for _, rel := range slices.Sorted(maps.Keys(rule.Relations)) {
-		c, def := rule.Relations[rel], meta.Relations[rel]
-		far := def.To
-		if c.IsIncoming() {
-			far = def.From
-		}
-		if c.TargetType != "" {
-			far = []string{c.TargetType}
-		}
-		problems = append(problems, typedListClauses(meta, c.Where, far)...)
-	}
-	return problems
-}
-
-// typedListClauses reports the clauses that read a list of numbers, booleans
-// or dates on one of types. [filter.Match] compares only string elements and
-// takes a list of other elements for an empty one.
-func typedListClauses(meta *metamodel.Metamodel, clauses, types []string) []string {
-	filters, err := filter.ParseAll(clauses)
-	if err != nil {
-		return nil
-	}
-	var problems []string
-	for _, f := range filters {
-		for _, typ := range types {
-			def, ok := meta.GetEntityDef(typ)
-			if !ok {
-				continue
-			}
-			if prop := def.Properties[f.Property]; prop.List && typedElements(prop.Type) {
-				problems = append(problems, fmt.Sprintf("a filter cannot compare %q, a list of %s; use a Lua rule",
-					f.Property, prop.Type))
-				break
-			}
-		}
-	}
-	return problems
-}
-
-func typedElements(propType string) bool {
-	switch propType {
-	case metamodel.PropertyTypeInteger, metamodel.PropertyTypeDecimal, metamodel.PropertyTypeBoolean,
-		metamodel.PropertyTypeDate, metamodel.PropertyTypeDatetime:
-		return true
-	}
-	return false
 }
