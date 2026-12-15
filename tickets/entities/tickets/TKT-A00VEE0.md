@@ -5,6 +5,7 @@ title: Apply accepted changeset ops in one transaction
 kind: enhancement
 priority: high
 effort: l
+started: "2026-12-13"
 status: backlog
 ---
 
@@ -34,3 +35,6 @@ See DEC-IVGE7QW.
 Plan leaves these to the apply: `enforce: write` rules, refusals by before-save
 hooks, strict validation, and channel delete guards. An op on an entity that a
 selected delete takes along fails.
+
+TKT-45J3MAF takes the digest, the claim and the audit of rejects. TKT-OS513VI
+takes the provenance.
