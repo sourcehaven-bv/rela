@@ -128,7 +128,7 @@ export type ChannelWidget =
 
 /**
  * How one property is presented: one entry of a message type's `fields:` in
- * data-entry.yaml. Every key but `property` is optional.
+ * app.yaml. Every key but `property` is optional.
  */
 export interface ChannelFieldPresentation {
   property: string
@@ -149,7 +149,7 @@ export interface ChannelFieldPresentation {
 export type ChannelMessageDisplay = 'collapsed' | 'hidden'
 
 /**
- * What `display: cards` shows (data-entry.yaml `cards:`): each item of the
+ * What `display: cards` shows (app.yaml `cards:`): each item of the
  * object list `items` as a card. `body` is a string or markdown property of
  * the message, shown above the cards. `title`, `plus`, `minus` and `badge`
  * name fields of the items: the heading, the points for and against, and a
@@ -182,7 +182,7 @@ export interface ChannelMessagePresentation {
   cards?: ChannelMessageCards
 }
 
-/** The presentation of one channel type: data-entry.yaml `channels.<type>`. */
+/** The presentation of one channel type: app.yaml `channels.<type>`. */
 export interface ChannelPresentation {
   /** Keyed by message type. */
   messages?: Record<string, ChannelMessagePresentation | undefined>

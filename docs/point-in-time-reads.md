@@ -63,7 +63,18 @@ Access control is today's. The instant changes which rows exist, not who is
 asking or what the policy says. A row you cannot read today stays hidden in
 the past too. Access you lost since the instant does not let you read the
 past either. A record deleted since the instant has no relations today, so
-you see it only if you may read every record of its type.
+you see it only if you may read every record of its type. Relations of a later
+record with the same id do not count. Restoring a deleted record from its
+history makes a new record, so the same holds for its past before the restore.
+The same goes for its past before its type was changed. On SQLite it also goes
+for the time before the last change or rename that a record got under rela
+v26.12.5 or older.
+
+Two records can have had the same id if one was renamed onto the id of a deleted
+one. The upgrade tells them apart by the history of that rename. If rela
+v26.12.5 or older stored no history for it, and the rename changed only the case
+of the id or is from before rela kept retired ids, the past of the deleted
+record counts as the past of the renamed one.
 
 A filter that follows a relation, such as `related(...)` in a list
 condition, follows the relations as they stood at the instant. Whether you
@@ -81,6 +92,7 @@ the instant.
 These API reads accept `as_of`:
 
 - entity lists, which also feed kanban boards and calendars;
+- the rows of a named query (`/_queries/{name}/rows`);
 - entity detail (`/{plural}/{id}`) and its relations
   (`/{plural}/{id}/relations`);
 - entity views (`/_views/...`);

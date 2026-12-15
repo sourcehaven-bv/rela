@@ -53,12 +53,20 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 		ids = append(ids, fmt.Sprintf("ITM-%02d", i))
 	}
 
-	fails := 0
+	fails, gatedOut := 0, 0
 	var valid []store.GraphQuery
 	for i := range graphDiffQueries {
 		rng := rand.New(rand.NewPCG(uint64(i), 0xB51C))
 		q := genGraphQuery(rng)
-		for _, variant := range []store.GraphQuery{q, widenToEmpty(q)} {
+		gated, open := gatedHop(rand.New(rand.NewPCG(uint64(i), 0x35E5)))
+		through, err := graphquerynaive.MatchingFaces(c, ref, gated, ids)
+		require.NoError(t, err)
+		without, err := graphquerynaive.MatchingFaces(c, ref, open, ids)
+		require.NoError(t, err)
+		if !maps.Equal(faceCounts(through), faceCounts(without)) {
+			gatedOut++
+		}
+		for _, variant := range []store.GraphQuery{q, widenToEmpty(q), gated} {
 			if msg := diffGraphQuery(c, ref, s, variant, ids); msg != "" {
 				fails++
 				t.Errorf("query %d: %s\nquery: %+v", i, msg, variant)
@@ -71,6 +79,7 @@ func RunGraphDifferential(t *testing.T, f Factory) {
 			valid = append(valid, q)
 		}
 	}
+	require.Greater(t, gatedOut, graphDiffQueries/10, "too few gates change an answer")
 	diffMatchingFacesBatches(t, c, ref, s, valid, ids)
 }
 
@@ -609,6 +618,9 @@ func genGraphQuery(rng *rand.Rand) store.GraphQuery {
 			if rng.IntN(2) == 0 {
 				p := genRelation(rng, false)
 				br.HasInbound = &p
+			}
+			for range rng.IntN(3) {
+				br.Props = append(br.Props, genProp(rng))
 			}
 			q.Any = append(q.Any, br)
 		}

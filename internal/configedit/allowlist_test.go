@@ -348,7 +348,7 @@ func TestCheckEdit_NamedDashboards(t *testing.T) {
 // The real files must pass unchanged, and a list item moved around keeps
 // passing as long as only its editable keys differ.
 func TestCheckEdit_RealFilesUnchanged(t *testing.T) {
-	for file, name := range map[File]string{SchemaFile: "testdata/schema.yaml", DataEntryFile: "testdata/data-entry.yaml"} {
+	for file, name := range map[File]string{SchemaFile: "testdata/schema.yaml", DataEntryFile: "testdata/app.yaml"} {
 		src, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)

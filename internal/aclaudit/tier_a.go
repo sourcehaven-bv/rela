@@ -25,6 +25,7 @@ func tierA(p *acl.Policy, perms PermissionConsumer) []Finding {
 	f = append(f, checkNameWhitespace(p)...)          // A10
 	f = append(f, checkCeilings(p)...)                // A11 / A12 / A13
 	f = append(f, reportConditionalGrants(p)...)      // A16
+	f = append(f, checkRowGrantPropertyWritable(p)...)
 	return f
 }
 
@@ -323,9 +324,9 @@ func checkDeadPermissions(p *acl.Policy, perms PermissionConsumer) []Finding {
 			f = append(f, Finding{
 				Rule: "A7-dead-permission", Severity: Low, Subject: name,
 				Detail: fmt.Sprintf("role %q grants permission %q which nothing references — no "+
-					"role_relations.requires_permission gate, no data-entry.yaml permission: key, "+
+					"role_relations.requires_permission gate, no app.yaml permission: key, "+
 					"and it is not one of rela's built-in permissions; the permission is dead", name, perm),
-				Fix: fmt.Sprintf("reference %q from a requires_permission gate or a data-entry.yaml "+
+				Fix: fmt.Sprintf("reference %q from a requires_permission gate or an app.yaml "+
 					"permission: key, or remove it (check for a typo)", perm),
 			})
 		}

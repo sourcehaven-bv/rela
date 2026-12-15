@@ -101,7 +101,7 @@ func (e *Engine) ExecuteFileWithCapabilities(ctx context.Context, path string, d
 // return_to query param; legacy edit:// / create:// schemes pass through
 // unchanged with a warning.
 //
-// documentID is the key under documents: in data-entry.yaml (exposed to
+// documentID is the key under documents: in app.yaml (exposed to
 // the script as rela.document.id). entryID is the ID of the entity being
 // rendered (exposed as rela.document.entry_id). timeout overrides the
 // default lua timeout when non-zero.
@@ -133,7 +133,7 @@ func (e *Engine) ExecuteDocument(
 // Output handling is identical to [Engine.ExecuteDocument]; the difference is
 // that rela.document.entry_id is Lua nil.
 //
-// documentID is the key under documents: in data-entry.yaml (exposed as
+// documentID is the key under documents: in app.yaml (exposed as
 // rela.document.id). timeout overrides the default lua timeout when non-zero.
 //
 // A separate method rather than ExecuteDocument with an empty entryID, for the
@@ -269,7 +269,7 @@ func (e *Engine) execute(ctx context.Context, code string, deps lua.WriteDeps, s
 
 // CheckDocumentScriptExists verifies a document script can be loaded.
 // Used at config-load time (httpapi.NewApp) to fail fast when a
-// data-entry.yaml `documents:` entry points at a missing or malformed
+// app.yaml `documents:` entry points at a missing or malformed
 // script, instead of deferring the error to the first HTTP render.
 // Mirrors CheckActionScriptExists.
 func CheckDocumentScriptExists(ctx context.Context, files lua.ProjectFiles, scriptPath string) error {

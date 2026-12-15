@@ -4,6 +4,7 @@ package appbuild_test
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
 	"slices"
@@ -122,7 +123,7 @@ func TestSQLite_BakedACLIsRead(t *testing.T) {
 
 func TestSQLite_CollectProjectConfig(t *testing.T) {
 	root := writeMinimalProject(t)
-	writeFile(t, root, "data-entry.yaml", helloCard)
+	writeFile(t, root, "app.yaml", helloCard)
 	writeFile(t, root, "scripts/docs/report.lua", "return 1\n")
 	writeFile(t, root, "scripts/.hidden.lua", "return 2\n")
 	writeFile(t, root, "templates/entities/doc.md", "---\n---\n")
@@ -138,12 +139,22 @@ func TestSQLite_CollectProjectConfig(t *testing.T) {
 		got = append(got, name)
 	}
 	slices.Sort(got)
-	want := []string{"data-entry.yaml", "schema.yaml", "scripts/docs/report.lua", "templates/entities/doc.md"}
+	want := []string{"app.yaml", "schema.yaml", "scripts/docs/report.lua", "templates/entities/doc.md"}
 	if !slices.Equal(got, want) {
 		t.Fatalf("collected %v, want %v", got, want)
 	}
 	if string(files["schema.yaml"]) != metamodelYAML {
 		t.Error("legacy metamodel.yaml was not stored under schema.yaml")
+	}
+}
+
+// A config file under its old name must not be left out in silence.
+func TestSQLite_CollectRefusesRenamedConfig(t *testing.T) {
+	root := writeMinimalProject(t)
+	writeFile(t, root, "data-entry.yaml", helloCard)
+	_, err := appbuild.CollectProjectConfig(storage.NewSafeFS(storage.NewOsFS()), root)
+	if !errors.Is(err, config.ErrRenamedFile) {
+		t.Fatalf("err = %v, want config.ErrRenamedFile", err)
 	}
 }
 
@@ -170,7 +181,7 @@ func TestSQLite_LoadReplacesTheSet(t *testing.T) {
 
 func TestSQLite_DumpRoundTripsAndRefusesOverwrite(t *testing.T) {
 	root := writeMinimalProject(t)
-	writeFile(t, root, "data-entry.yaml", helloCard)
+	writeFile(t, root, "app.yaml", helloCard)
 	writeFile(t, root, "scripts/docs/report.lua", "return 1\n")
 	bake(t, root)
 
@@ -180,7 +191,7 @@ func TestSQLite_DumpRoundTripsAndRefusesOverwrite(t *testing.T) {
 	}
 	for rel, want := range map[string]string{
 		"schema.yaml":             metamodelYAML,
-		"data-entry.yaml":         helloCard,
+		"app.yaml":                helloCard,
 		"scripts/docs/report.lua": "return 1\n",
 	} {
 		got, err := os.ReadFile(filepath.Join(out, rel))

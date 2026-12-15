@@ -26,6 +26,10 @@ const (
 	maxCopyFindingRunes = 300
 )
 
+// maxCopyLogRunes bounds one error in the server log. A caller can repeat the
+// copy, and an error can quote a value of the source.
+const maxCopyLogRunes = 1000
+
 // entityRuleChecker runs one validation rule against one entity.
 type entityRuleChecker interface {
 	CheckEntity(ctx context.Context, rule metamodel.ValidationRule, e *entityPkg.Entity) validator.RuleResult
@@ -80,14 +84,29 @@ func (c copyRuleChecker) CheckCopySource(
 		res := checker.CheckEntity(ctx, rule, e)
 		out = append(out, copyFindings(rule, res)...)
 		if res.HasErrors() {
-			slog.Warn("dataentry: copy validation rule could not run", "rule", rule.Name, "entity", e.ID,
-				"script_errors", len(res.ScriptErrors), "load_errors", fmt.Sprint(res.LoadErrors),
-				"unread_rows", len(res.Unread))
+			logRuleFailures(rule.Name, e.ID, res.RuleFailures)
 			out = append(out, uncheckedFindings([]metamodel.ValidationRule{rule},
 				"The rule %q could not be checked.")...)
 		}
 	}
 	return boundFindings(out), nil
+}
+
+// logRuleFailures writes why rule could not judge the copy source id to the
+// server log, one line per script error. The caller gets none of it.
+func logRuleFailures(rule, id string, f validator.RuleFailures) {
+	for _, se := range f.ScriptErrors {
+		path := se.Path
+		if se.LuaPath != "" {
+			path = se.LuaPath
+		}
+		slog.Warn("dataentry: copy validation script failed", "rule", rule, "entity", id,
+			"path", path, "line", se.LuaLine, "error", truncateRunes(se.LuaMessage, maxCopyLogRunes))
+	}
+	if len(f.LoadErrors) > 0 || len(f.Unread) > 0 {
+		slog.Warn("dataentry: copy validation rule could not run", "rule", rule, "entity", id,
+			"load_errors", truncateRunes(fmt.Sprint(f.LoadErrors), maxCopyLogRunes), "unread_rows", len(f.Unread))
+	}
 }
 
 // boundFindings caps the number of findings and the length of each message.
@@ -102,12 +121,18 @@ func boundFindings(in []entitymanager.CopyFinding) []entitymanager.CopyFinding {
 			})
 			break
 		}
-		if r := []rune(f.Message); len(r) > maxCopyFindingRunes {
-			f.Message = string(r[:maxCopyFindingRunes]) + "…"
-		}
+		f.Message = truncateRunes(f.Message, maxCopyFindingRunes)
 		out = append(out, f)
 	}
 	return out
+}
+
+// truncateRunes cuts s to limit runes and marks the cut.
+func truncateRunes(s string, limit int) string {
+	if r := []rune(s); len(r) > limit {
+		return string(r[:limit]) + "…"
+	}
+	return s
 }
 
 // uncheckedFindings returns one unchecked finding per rule, with format

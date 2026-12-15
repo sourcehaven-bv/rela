@@ -109,6 +109,37 @@ type queryOptions struct {
 	// offset is how many leading results searchPage skips: the rows of the
 	// pages before the one /_search serves. Only searchPage reads it.
 	offset int
+	// shared keeps the rows a free-text query found for a second read of the
+	// same query in the same request.
+	//
+	// Nil: accepted. The read runs its own search.
+	shared *sharedHits
+}
+
+// sharedHits holds the rows of one free-text query, up to one past
+// maxSearchResults when no property filter follows. It is for one request and
+// not for concurrent use.
+type sharedHits struct {
+	rows []*entity.Entity
+	done bool
+}
+
+// get returns the first capN rows, or all of them when capN is zero. search
+// runs at the first call only, with the largest cap [freeTextLimit] gives.
+func (s *sharedHits) get(
+	capN int, search func(capN int) ([]*entity.Entity, error),
+) ([]*entity.Entity, error) {
+	if !s.done {
+		rows, err := search(maxSearchResults + 1)
+		if err != nil {
+			return nil, err
+		}
+		s.rows, s.done = rows, true
+	}
+	if capN > 0 && len(s.rows) > capN {
+		return slices.Clone(s.rows[:capN]), nil
+	}
+	return slices.Clone(s.rows), nil
 }
 
 // freeTextLimit is the relevance cap for a free-text search. It is
@@ -180,7 +211,7 @@ func (q *queryService) executeQueryCut(
 
 	var candidates []*entity.Entity
 	if sq.HasFreeText() {
-		candidates, err = q.runVisibleFreeTextSearch(ctx, svc, sq, scope, freeTextLimit(sq, opts))
+		candidates, err = q.freeTextRows(ctx, svc, sq, scope, opts)
 		if cut = len(candidates) > maxSearchResults; cut {
 			candidates = candidates[:maxSearchResults]
 		}
@@ -294,6 +325,25 @@ func (q *queryService) firstNByTypes(
 // type before it reads the rest of the type at once.
 const maxQueryWindows = 3
 
+// freeTextRows is the rows of a free-text query under its relevance cap, from
+// opts.shared when the caller reads the query more than once.
+func (q *queryService) freeTextRows(
+	ctx context.Context, svc Services, sq *searchparser.SearchQuery,
+	scope map[string]search.TypeScope, opts queryOptions,
+) ([]*entity.Entity, error) {
+	run := func(capN int) ([]*entity.Entity, error) {
+		return q.runVisibleFreeTextSearch(ctx, svc, sq, scope, capN)
+	}
+	capN := freeTextLimit(sq, opts)
+	if opts.shared == nil {
+		return run(capN)
+	}
+	if len(sq.PropertyFilters) > 0 {
+		capN = 0
+	}
+	return opts.shared.get(capN, run)
+}
+
 // runVisibleFreeTextSearch is executeQuery's free-text branch: the
 // same phrase re-quoting as runFreeTextSearchE, routed through the
 // ACL-scoped searcher. The backend-side limit is only set when no
@@ -347,39 +397,56 @@ func (q *queryService) runVisibleFreeTextSearch(
 	return out, nil
 }
 
-// freeTextIDsForType runs a free-text search constrained to the given type
-// and returns the matching ids. A query without free-text words returns
-// HasFilter=false; any `type:` token is ignored. Searcher errors are
-// returned, never an empty match. The search is world-scoped off ctx, which
-// makes `?q=` safe to combine with `?world=`: text matches only the face the
-// world resolves, and an excluded entity cannot appear.
-func (q *queryService) freeTextIDsForType(
-	ctx context.Context, query, typeName string,
-) (freeTextIDsForTypeResult, error) {
+// typeTextSearch returns the ids of one entity type that a text search found.
+type typeTextSearch func(typeName string) (freeTextIDsForTypeResult, error)
+
+// sharedTextSearch runs one free-text search constrained to types and answers
+// per type. A query without free-text words gives HasFilter=false; any `type:`
+// token is ignored. Searcher errors are returned, never an empty match. The
+// search is world-scoped off ctx, which makes `?q=` safe to combine with
+// `?world=`: text matches only the face the world resolves, and an excluded
+// entity cannot appear.
+//
+// The search runs at the first call of the result, and a type that is not in
+// types has no matches. Each type has its own limit of maxSearchResults, so a
+// type with many matches takes none from another. The result is for one
+// request and not for concurrent use.
+func (q *queryService) sharedTextSearch(ctx context.Context, query string, types []string) typeTextSearch {
+	var found map[string]map[string]struct{}
+	var filtered, done bool
+	var err error
+	return func(typeName string) (freeTextIDsForTypeResult, error) {
+		if !done {
+			found, filtered, err = q.freeTextIDsByType(ctx, query, types)
+			done = true
+		}
+		return freeTextIDsForTypeResult{IDs: found[typeName], HasFilter: filtered}, err
+	}
+}
+
+// freeTextIDsByType runs the search of [queryService.sharedTextSearch].
+// filtered is false when query has no free text.
+func (q *queryService) freeTextIDsByType(
+	ctx context.Context, query string, types []string,
+) (ids map[string]map[string]struct{}, filtered bool, err error) {
 	query = strings.TrimSpace(query)
 	if query == "" {
-		return freeTextIDsForTypeResult{}, nil
+		return nil, false, nil
 	}
 	sq := parseSearchQuery(ctx, query)
 	if sq.IsEmpty() || !sq.HasFreeText() {
-		return freeTextIDsForTypeResult{}, nil
+		return nil, false, nil
 	}
-	sq.EntityTypes = []string{typeName}
-
 	if worldFromContext(ctx).blocksAllReads() {
-		return freeTextIDsForTypeResult{IDs: nil, HasFilter: true}, nil
+		return nil, true, nil
 	}
-
-	scope := readGateFromContext(ctx).SearchScope(ctx, sq.EntityTypes)
+	scope := readGateFromContext(ctx).SearchScope(ctx, types)
 	if len(scope) == 0 {
-		return freeTextIDsForTypeResult{IDs: map[string]struct{}{}, HasFilter: true}, nil
+		return nil, true, nil
 	}
-	ids, err := freeTextIDs(ctx, q.visibleSearcher(), q.fields(), sq, scope,
-		worldScopeFrom(ctx), maxSearchResults)
-	if err != nil {
-		return freeTextIDsForTypeResult{}, err
-	}
-	return freeTextIDsForTypeResult{IDs: ids, HasFilter: true}, nil
+	sq.EntityTypes = types
+	ids, err = freeTextIDs(ctx, q.visibleSearcher(), q.fields(), sq, scope, worldScopeFrom(ctx), maxSearchResults)
+	return ids, true, err
 }
 
 // sortEntitiesMulti orders search results by the shared query-sort rule, so a

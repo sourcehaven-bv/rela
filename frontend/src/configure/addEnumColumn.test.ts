@@ -38,7 +38,7 @@ describe('addEnumColumn', () => {
       'in_review',
     ])
     expect(getIn(edit.draft.schema, [...stagePath, 'labels', 'in_review'])).toBe('In review')
-    // The board lists no columns, so data-entry.yaml is left alone.
+    // The board lists no columns, so app.yaml is left alone.
     expect(edit.draft.data_entry).toBeUndefined()
     // The snapshot itself is untouched.
     expect(getIn(snap.schema, [...stagePath, 'values'])).toEqual(['open', 'decided'])

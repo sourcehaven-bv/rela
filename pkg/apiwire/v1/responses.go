@@ -512,6 +512,10 @@ type ListMeta struct {
 	// ManualOrder says the rows are in the caller's own order of a list
 	// with `order: manual` (TKT-AVNEX5T), so the reader may drag them.
 	ManualOrder bool `json:"manual_order,omitempty"`
+	// SortIgnored names the properties of a named query's own sort that are
+	// hidden from the caller. The rows are then in order of their id. A sort
+	// the request asks for is refused instead.
+	SortIgnored []string `json:"sort_ignored,omitempty"`
 	// Groups is set on a grouped read (`group_by`): one entry per group in
 	// group order, each with its total and the ids of its first rows, which
 	// Data holds in the same order. Total is then the sum of the group
@@ -969,7 +973,7 @@ type CustomType struct {
 
 // Config is the JSON representation of the UI config.
 //
-// It mirrors the top-level keys of data-entry.yaml, so a new key raises the
+// It mirrors the top-level keys of app.yaml, so a new key raises the
 // pin by one; `builtins` (TKT-JEAR2UA) and `relation_toggles` (TKT-OQQ48UH)
 // are the most recent.
 //
@@ -977,7 +981,7 @@ type CustomType struct {
 type Config struct {
 	App AppConfig `json:"app"`
 	// AboutDescription is the deployment description shown by the SPA's global
-	// "About" help (TKT-DUQBD0): the data-entry.yaml `app.description`, falling
+	// "About" help (TKT-DUQBD0): the app.yaml `app.description`, falling
 	// back to the metamodel's top-level `description`. Distinct from
 	// AppConfig.Description (which SettingsView renders as a plain one-liner) so
 	// a multi-paragraph markdown metamodel description doesn't leak into that
@@ -985,7 +989,7 @@ type Config struct {
 	AboutDescription string                          `json:"about_description,omitempty"`
 	Styles           map[string]map[string]string    `json:"styles"`
 	Forms            map[string]dataentryconfig.Form `json:"forms"`
-	// Channels is the data-entry.yaml `channels:` block: the field order,
+	// Channels is the app.yaml `channels:` block: the field order,
 	// labels and widgets of each channel message type, keyed by channel
 	// type. The structure comes from `GET /api/v1/_schema/channels`.
 	Channels    map[string]dataentryconfig.ChannelPresentation `json:"channels,omitempty"`
@@ -1019,13 +1023,13 @@ type Config struct {
 	// "no useACL() composable": the SPA renders what the server computed.
 	NextActionBands []dataentryconfig.NextActionBand `json:"next_action_bands,omitempty"`
 
-	// Piles is the data-entry.yaml `piles:` block (TKT-K3RJLH): the actions
+	// Piles is the app.yaml `piles:` block (TKT-K3RJLH): the actions
 	// and transforms a pile panel offers. Null when the block is absent.
 	// Whether THIS principal may use piles is on `_sidebar`
 	// ([SidebarResponse.PilesAvailable]).
 	Piles *dataentryconfig.PilesConfig `json:"piles"`
 
-	// RelationToggles are the data-entry.yaml `relation_toggles:` buttons,
+	// RelationToggles are the app.yaml `relation_toggles:` buttons,
 	// sorted by name, each with the relation resolved as stored. Never
 	// null.
 	RelationToggles []RelationToggle `json:"relation_toggles"`
@@ -1050,7 +1054,7 @@ type RelationToggle struct {
 	EntityIsSource bool   `json:"entity_is_source"`
 }
 
-// List is a list of data-entry.yaml as served to the SPA: the operator's
+// List is a list of app.yaml as served to the SPA: the operator's
 // config plus what the server derives for it.
 type List struct {
 	dataentryconfig.List
@@ -1124,11 +1128,11 @@ type AppConfig struct {
 	// a client served by an earlier process is refused rather than refilling
 	// a room with its old document.
 	CollabEpoch string `json:"collab_epoch,omitempty"`
-	// About is data-entry.yaml's `ui.deck.about:`: the version and links the About dialog shows
+	// About is app.yaml's `ui.deck.about:`: the version and links the About dialog shows
 	// below the description. Absent when neither is configured. A link the
 	// server cannot serve safely is left out.
 	About *AppAbout `json:"about,omitempty"`
-	// QuickEntry is data-entry.yaml's `ui.deck.quick_entry:` block
+	// QuickEntry is app.yaml's `ui.deck.quick_entry:` block
 	// (TKT-24L1H36). It rides in `app` because it configures the whole app,
 	// not one view, and it keeps Config at its field pin.
 	QuickEntry *QuickEntry `json:"quick_entry,omitempty"`
@@ -1728,13 +1732,13 @@ type SidebarResponse struct {
 	// absent.
 	Piles *dataentryconfig.PilesConfig `json:"piles"`
 	// HeaderButtons says which built-in buttons the entity page header shows
-	// this principal: `header_buttons:` of data-entry.yaml, resolved for the
+	// this principal: `header_buttons:` of app.yaml, resolved for the
 	// caller (TKT-31822PN). It rides here for the reason PilesAvailable
 	// does. A UX filter, not access control: the history and pile APIs keep
 	// their own ACL.
 	HeaderButtons SidebarHeaderButtons `json:"header_buttons"`
 	// ListButtons says which built-in buttons lists and search results
-	// show this principal: `list_buttons:` of data-entry.yaml, resolved
+	// show this principal: `list_buttons:` of app.yaml, resolved
 	// like HeaderButtons.
 	ListButtons SidebarListButtons `json:"list_buttons"`
 	// Audit says which audit views the SPA offers (TKT-X1ZFO04). A UI hint,

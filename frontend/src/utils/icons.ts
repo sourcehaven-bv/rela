@@ -1,6 +1,6 @@
 /** Icon resolution — the ONLY place a config string becomes an icon component.
  *
- * Icon names arrive from project-authored data-entry.yaml (navigation entries,
+ * Icon names arrive from project-authored app.yaml (navigation entries,
  * kanban columns/swimlanes). Resolution is a STATIC ALLOWLIST lookup, never
  * dynamic component resolution from the string: a config value must never be
  * able to name an arbitrary component. Unknown names fall back to a default

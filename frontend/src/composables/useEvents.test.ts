@@ -296,27 +296,27 @@ describe('useEvents', () => {
       lastSource!._emit(
         'config-error',
         JSON.stringify({
-          file: 'data-entry.yaml',
-          error: 'invalid data-entry.yaml: action "close": script not found',
+          file: 'app.yaml',
+          error: 'invalid app.yaml: action "close": script not found',
         })
       )
 
       expect(mockUIError).toHaveBeenCalledTimes(1)
       expect(mockUIError.mock.calls[0][0]).toContain('previous version is still in use')
       expect(mockUIError.mock.calls[0][0]).toContain(
-        'data-entry.yaml: invalid data-entry.yaml: action "close"'
+        'app.yaml: invalid app.yaml: action "close"'
       )
       expect(spy).not.toHaveBeenCalled()
       expect(mockEntitiesInvalidateAll).not.toHaveBeenCalled()
     })
 
-    it('says which file was applied when a realtime.yaml reload leaves data-entry.yaml behind', async () => {
+    it('says which file was applied when a realtime.yaml reload leaves app.yaml behind', async () => {
       await mountConnected()
 
       lastSource!._emit(
         'config-error',
         JSON.stringify({
-          file: 'data-entry.yaml',
+          file: 'app.yaml',
           applied: 'realtime.yaml',
           error: 'channels.room: realtime.yaml declares no channel type "room"',
         })
@@ -324,9 +324,9 @@ describe('useEvents', () => {
 
       const text = mockUIError.mock.calls[0][0] as string
       expect(text).toContain(
-        'realtime.yaml was applied, but data-entry.yaml does not load against it'
+        'realtime.yaml was applied, but app.yaml does not load against it'
       )
-      expect(text).toContain('the previous data-entry.yaml is still in use')
+      expect(text).toContain('the previous app.yaml is still in use')
       expect(text).not.toContain('Configuration not reloaded')
     })
 

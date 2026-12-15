@@ -29,7 +29,7 @@ function startsWith(path: string[], prefix: string[]): boolean {
 
 /** A navigation entry has the same keys wherever it sits, so its path becomes `nav.…`. */
 function normalize(file: ConfigFile, path: string[]): string[] {
-  if (file !== 'data-entry.yaml') return path
+  if (file !== 'app.yaml') return path
   for (const prefix of NAV_PREFIXES) {
     if (!startsWith(path, prefix)) continue
     let rest = path.slice(prefix.length)
@@ -84,7 +84,7 @@ export function problemRoute(problem: ConfigProblem): string {
   if (problem.file === 'flows.yaml') {
     return a === 'triggers' && b ? configureRoute.automation(b) : configureRoute.automations()
   }
-  if (problem.file === 'data-entry.yaml') {
+  if (problem.file === 'app.yaml') {
     switch (a) {
       case 'forms':
         return b ? configureRoute.form(b) : configureRoute.forms()

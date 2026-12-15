@@ -12,7 +12,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 		},
 	},
 	modulePath + "/internal/dataentryconfig": {
-		reason: "data-entry.yaml sections returned by uiconf.Config and apiwire/v1.Config: configuration, not a collaborator",
+		reason: "app.yaml sections returned by uiconf.Config and apiwire/v1.Config: configuration, not a collaborator",
 		types: []string{
 			"AccountAdminLink", "AccountConfig", "Action", "ActionConfirm", "ActionOrder", "ActionRequest",
 			"ActionScope", "ActionStyle", "AppConfig", "AppPages", "Assign", "AssignValue", "BuiltinConfig",
@@ -28,7 +28,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 			"LLMRelatedInput", "List", "ListBuckets", "ListColumn", "ListGroup",
 			"ListGroupBy", "ListTypes", "MessageCards", "MessageDisplay", "MessagePresentation", "NavItemsChildren", "NavItemsFrom", "NavItemsInitial", "NavItemsStatus", "NavPlacement", "NavStatusRule",
 			"NavigationEntry", "NextActionBand", "NextActionProminence", "OperatorColor", "Page", "PageHeader", "PageMode", "PageTab",
-			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig", "QuickCreate",
+			"PageTabScope", "PaletteColors", "PaletteConfig", "PileToggle", "PilesConfig", "Query", "QueryAnchor", "QueryParam", "QuickCreate",
 			"RelationProperty", "ResolvedPalette", "Sankey", "SankeyPips", "SankeyType", "SectionCreate",
 			"SectionCreateTarget", "SectionPresentation", "SectionRowParts", "SectionTotal",
 			"SectionVisibility", "SessionDisplay", "SessionPresentation", "SidePanelConfig", "SortSpec",

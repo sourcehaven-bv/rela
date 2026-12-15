@@ -143,7 +143,7 @@ func refuseTenantDeployment(ctx context.Context, projectDir string, getenv func(
 // testable on every build.
 //
 // Tenant mode routes by the verified `org_id`, so it needs JWT identity: a
-// proxy header or $RELA_DATAENTRY_USER carries no verified org.
+// proxy header or $RELA_DEV_USER carries no verified org.
 // validateIdentityFlags already refuses those next to -jwt-*. Configure is
 // refused because a save rebuilds one generation over one store, and tenant
 // mode has many.
@@ -210,7 +210,7 @@ func (s *server) noteTenantRestrictions(app *httpapi.App) {
 	gitWasOn := httpapi.DisableGitSync(app)
 	s.tenantNotice.Do(func() {
 		if n := len(app.Cfg().Commands); n > 0 || gitWasOn {
-			slog.Warn("tenant mode: data-entry.yaml features are turned off",
+			slog.Warn("tenant mode: app.yaml features are turned off",
 				"commands", n, "git_sync", gitWasOn)
 		}
 	})
@@ -499,7 +499,7 @@ func (r *tenantResident) Revoke() { r.retire.Do(func() { httpapi.Retire(r.app) }
 
 // Close tears the tenant down in dependency order: end the app's streams
 // and watchers, stop the workers that read the services, close the
-// services (which closes the tenant's audit sink last) and release the
+// services (which writes the tenant's queued audit records) and release the
 // tenant's schema lock, then close the co-editing connections.
 func (r *tenantResident) Close() error {
 	r.Revoke()
@@ -716,7 +716,7 @@ func newTenantHost(ctx context.Context, f *serverFlags, accessLog *slog.Logger) 
 	return th, nil
 }
 
-// shellConfig reads the shared data-entry.yaml the tenant-free shell shows
+// shellConfig reads the shared app.yaml the tenant-free shell shows
 // its app name and language from. It loads that one file only, so the UI
 // gets no project reader. A missing or unreadable file gives nil: the
 // tenants' own config load reports a broken file.

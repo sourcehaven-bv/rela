@@ -10,7 +10,7 @@
 //
 // scheduler_tasks, scheduler_runs and scheduler_run_children are created by the
 // pgstore migration ladder (0017_scheduler_runs.sql and
-// 0060_scheduler_attempt.sql), in the tenant's schema.
+// 0061_scheduler_attempt.sql), in the tenant's schema.
 // This package never creates or migrates them, and it does not import
 // internal/store: it takes an injected handle, like pgcomments.
 //

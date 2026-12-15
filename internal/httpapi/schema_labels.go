@@ -10,7 +10,7 @@ import (
 // gives its property or relation, so a list, a view and a form name a
 // property the same way unless the operator chose otherwise. Forms and the
 // Changes list always used the schema label; columns and view fields used
-// the raw property name, so operators repeated labels in data-entry.yaml
+// the raw property name, so operators repeated labels in app.yaml
 // and the copies drifted ("Status" in a form, "Account status" on the
 // page). The schema label is authored too, so this keeps DEC-6C1NAA: no
 // label is derived. The raw name stays the last resort.

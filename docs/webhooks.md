@@ -1,6 +1,6 @@
 # Declarative webhook routes
 
-Map an inbound HTTP request onto entity writes from `data-entry.yaml`, without
+Map an inbound HTTP request onto entity writes from `app.yaml`, without
 writing Lua. The common integration shapes — a monitoring alert, a form post, an
 upstream event — are all the same small pipeline.
 
@@ -572,6 +572,8 @@ The file format:
 - `permissions` lists named permissions.
 - `relations` maps a relation type to `create`, `update` or `delete`, each
   with the source types it may be written from.
+  `update:some` means from some entities of that type only, because a `when:`
+  decides which.
 - A section you leave out expects nothing.
 
 The comparison does not cover:

@@ -3,7 +3,7 @@ import { ref, computed, watch, onMounted, onBeforeUnmount, nextTick } from 'vue'
 import { usePageTitle } from '@/composables/useDocumentTitle'
 import { RouterLink, useRoute, useRouter, type RouteLocationRaw } from 'vue-router'
 import { I18nT, useI18n } from 'vue-i18n'
-import { searchEntities } from '@/api'
+import { refusedSearchReason, searchEntities } from '@/api'
 import { useSchemaStore } from '@/stores'
 import { parseFilterQueryParams } from '@/utils/filters'
 import { entityDisplayTitle } from '@/utils/entityDisplay'
@@ -58,6 +58,7 @@ function resultAddresses(): string[] {
 const loading = ref(false)
 const searched = ref(false)
 const loadError = ref(false)
+const refusedReason = ref('')
 
 // pageState mirrors DynamicForm's `form-state-*` contract so a screenshot can
 // wait for this screen. A search is "loaded" once a query has actually run:
@@ -156,6 +157,7 @@ async function search() {
   loading.value = true
   searched.value = true
   loadError.value = false
+  refusedReason.value = ''
 
   try {
     const response = await searchEntities(searchQuery, { world: worldParam.value })
@@ -170,6 +172,7 @@ async function search() {
     truncatedTotal.value = undefined
     capped.value = false
     loadError.value = true
+    refusedReason.value = refusedSearchReason(err)
   } finally {
     loading.value = false
   }
@@ -555,7 +558,16 @@ watch(
          than being replaced by a spinner — the keep-previous-content rule.
          A re-search therefore never blanks the list. -->
     <RlEmptyState
-      v-if="searched && !loading && results.length === 0"
+      v-if="loadError && !loading"
+      class="empty-state"
+      icon="search"
+      role="alert"
+      :title="t('editor.mention.searchFailed')"
+      :description="refusedReason"
+    />
+
+    <RlEmptyState
+      v-else-if="searched && !loading && results.length === 0"
       class="empty-state"
       icon="search"
       :title="t('search.noResults', { query })"

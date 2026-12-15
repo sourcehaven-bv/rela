@@ -542,7 +542,7 @@ func loadTriggerRules(ctx context.Context, cfg configLoader, meta *metamodel.Met
 	return rules
 }
 
-// loadDataEntryConfig loads data-entry.yaml if it exists.
+// loadDataEntryConfig loads app.yaml if it exists.
 func (s *Server) loadDataEntryConfig(ctx context.Context) *dataentryconfig.Config {
 	data, err := snapshotFor(ctx, s).deps.Config.Load(ctx, dataentryconfig.ConfigFile)
 	if err != nil {

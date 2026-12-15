@@ -37,7 +37,7 @@ type FileType string
 
 const (
 	FileTypeMetamodel FileType = "metamodel"  // metamodel.yaml
-	FileTypeDataEntry FileType = "data-entry" // data-entry.yaml
+	FileTypeDataEntry FileType = "data-entry" // app.yaml
 	FileTypeACL       FileType = "acl"        // acl.yaml
 	FileTypeFlows     FileType = "flows"      // flows.yaml
 )

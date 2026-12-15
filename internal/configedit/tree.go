@@ -1,5 +1,5 @@
 // Package configedit edits a project's configuration files (schema.yaml and
-// data-entry.yaml) on behalf of the in-app Configure space (TKT-F5NGMG).
+// app.yaml) on behalf of the in-app Configure space (TKT-F5NGMG).
 //
 // The browser edits the two files as plain trees and sends the whole edited
 // tree back. This package turns a YAML file into such a tree, checks that an

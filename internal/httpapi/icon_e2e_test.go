@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 )
 
-// TestIconNoneEndToEnd walks a real data-entry.yaml fragment from YAML through
+// TestIconNoneEndToEnd walks a real app.yaml fragment from YAML through
 // config validation to the sidebar wire payload.
 //
 // The three unit-level pieces (parse, validate, convert) each pass on their own

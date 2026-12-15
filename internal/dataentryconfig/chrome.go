@@ -159,7 +159,7 @@ func (t ChromeToggle) wire() any {
 	}
 }
 
-// HeaderButtonsConfig is the `header_buttons:` block of data-entry.yaml: which
+// HeaderButtonsConfig is the `header_buttons:` block of app.yaml: which
 // built-in buttons the header of an entity page shows (TKT-31822PN). Every
 // key is optional, and so is the block; an absent key shows its button as
 // before.
@@ -194,7 +194,7 @@ func headerButtonsUnknownKeys(data []byte) []string {
 	return unknownKeysIn("header_buttons", raw.HeaderButtons, headerButtonsKeys)
 }
 
-// ListButtonsConfig is the `list_buttons:` block of data-entry.yaml: which
+// ListButtonsConfig is the `list_buttons:` block of app.yaml: which
 // built-in buttons lists and search results offer. Every key is optional, and
 // so is the block; an absent key shows its button as before.
 //
@@ -224,7 +224,7 @@ type PageChrome struct {
 	EntityPanels EntityPanelsConfig `yaml:"entity_panels,omitempty" json:"entity_panels,omitzero"`
 }
 
-// EntityPanelsConfig is the `entity_panels:` block of data-entry.yaml, at
+// EntityPanelsConfig is the `entity_panels:` block of app.yaml, at
 // the top level and on a space: which built-in panels an entity page shows.
 // Every key is optional, and so is the block; an absent key shows its panel
 // as before.

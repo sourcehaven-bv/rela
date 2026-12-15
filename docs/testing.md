@@ -10,7 +10,7 @@ rela gives you four kinds of check:
 
 | Command | What it checks |
 | --- | --- |
-| `rela validate` | The config files: `schema.yaml`, `data-entry.yaml`, `flows.yaml` and the rest |
+| `rela validate` | The config files: `schema.yaml`, `app.yaml`, `flows.yaml` and the rest |
 | `rela flow validate` | `flows.yaml` against the schema and `acl.yaml` |
 | `rela analyze` | The data: entities and relations against the schema |
 | `rela test` | Your own test cases, in Lua, on in-memory copies of the app |
@@ -32,7 +32,7 @@ exits with code 1 when a file is invalid.
 $ rela validate
 Validating schema...
   ✓ schema is valid
-Validating data-entry.yaml...
+Validating app.yaml...
   ✗ data-entry config validation errors:
   - form "edit_copy": unknown entity type "cassette"
   - list "shelf": unknown entity type "cassette"
@@ -142,13 +142,21 @@ it in CI.
 
 | Command | Exits with 1 when |
 | --- | --- |
-| `analyze validations` | A rule with `severity: error` fails, or a rule cannot load or run |
-| `analyze all` | The same as `analyze validations` |
+| `analyze validations` | A rule with `severity: error` fails, a rule cannot load or run, or a rule cannot read a row, such as an encrypted file |
+| `analyze all` | The same as `analyze validations`; with `--prose` also when a checker fails |
 | `analyze cardinality` | Never for a finding; only when the check itself fails |
 | `analyze properties` | Never for a finding; only when the check itself fails |
 
 A failed warning rule, a cardinality violation and an invalid property
-value all exit with code 0.
+value all exit with code 0. The exit code is the same with `-o json`.
+
+`analyze validations` and `analyze properties` exit with 2 when an entity
+file cannot be parsed, because the checks did not see all data.
+`analyze validations` does this only when the schema has validation rules.
+Both skip a relation file that cannot be parsed and exit with 0.
+`analyze all` exits with 2 for an entity file and for a relation file.
+With `-o json`, `properties` and `validations` can still report a `status`
+of `success`, so only the exit code shows the unread file.
 
 To gate CI on every finding, ask for JSON with `-o json`. Each check
 reports a `status` of `success`, `warning` or `error`:
@@ -166,11 +174,14 @@ $ rela analyze all -o json | jq -c '{status, message, count}'
 {"status":"error","message":"Found 5 issues requiring attention","count":6}
 ```
 
-Fail the job when the status is not `success`:
+Fail the job when the status is not `success` or `rela` exits with a code
+other than 0. `set -o pipefail` makes the pipeline return the exit code of
+`rela` rather than that of `jq`:
 
 ```bash
+set -o pipefail
 for check in cardinality properties validations; do
-  status=$(rela analyze "$check" -o json | jq -r .status)
+  status=$(rela analyze "$check" -o json | jq -r .status) || status="$status, exit $?"
   echo "$check: $status"
   [ "$status" = success ] || exit 1
 done
@@ -498,7 +509,7 @@ api{ path = "/api/v1/releases/NOPE", as = "guest", error = "https://rela.dev/err
 `page{}` opens a screen of the web app in a headless browser and checks
 its text. `has` and `absent` need a `region` that says which part of the
 page they are about, such as `list`, `menu`, `main` or `kanban-card`.
-This checks the `shelf` list from `data-entry.yaml`:
+This checks the `shelf` list from `app.yaml`:
 
 ````markdown
 ```rela
@@ -597,9 +608,10 @@ jobs:
         run: rela flow validate
 
       - name: Analyze data
+        shell: bash
         run: |
           for check in cardinality properties validations; do
-            status=$(rela analyze "$check" -o json | jq -r .status)
+            status=$(rela analyze "$check" -o json | jq -r .status) || status="$status, exit $?"
             echo "$check: $status"
             [ "$status" = success ] || { rela analyze "$check"; exit 1; }
           done
@@ -612,7 +624,8 @@ jobs:
 ```
 
 The analyze step prints the readable report before it fails, so the log
-shows what to fix.
+shows what to fix. `shell: bash` makes GitHub run the step with
+`set -o pipefail`, which the exit code check needs.
 
 Pin a release in place of `@latest` when you want the same checks on
 every run.

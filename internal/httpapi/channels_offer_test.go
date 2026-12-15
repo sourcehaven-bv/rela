@@ -12,7 +12,7 @@ import (
 )
 
 // notOffered marks each type of each channel `offer: false` in app's
-// data-entry config, as data-entry.yaml `channels:` does.
+// data-entry config, as app.yaml `channels:` does.
 func notOffered(app *App, types map[string][]string) {
 	offer := false
 	channelsCfg := map[string]dataentryconfig.ChannelPresentation{}

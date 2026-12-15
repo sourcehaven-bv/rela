@@ -2,7 +2,7 @@ request: GET /api/v1/policies/?world=published
 identity: header outsider@example.test
 status: 200
 header X-Total-Count: 0
-header Link: </api/v1/policies?page=1&per_page=25>; rel="first", </api/v1/policies?page=1&per_page=25>; rel="last"
+header Link: </api/v1/policies?page=1&per_page=25&world=published>; rel="first", </api/v1/policies?page=1&per_page=25&world=published>; rel="last"
 reads: GraphQueryHeaders=1 ListRelations=1
 breadth: ListRelations=0/1
 bodies: GraphQuery=0/1

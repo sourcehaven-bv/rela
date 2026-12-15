@@ -30,9 +30,9 @@ var maxSearchGroupRows = 20000
 // text within its relevance cap, the rest refused over maxSearchGroupRows
 // (at most that many plus one are read, whatever its sort or types). A hidden
 // value counts in no group and sets partial. Nothing is cached; an
-// undeclared property is errBadGroup.
+// undeclared property is errBadGroup. shared is [queryOptions.shared].
 func (h *entityReadHandler) searchGroups(
-	ctx context.Context, query, exactType, property string,
+	ctx context.Context, query, exactType, property string, shared *sharedHits,
 ) (groups []v1.ListGroup, partial bool, err error) {
 	svc := h.services()
 	if !declaredAnywhere(svc.Meta, property) {
@@ -48,7 +48,7 @@ func (h *entityReadHandler) searchGroups(
 		}
 	}
 	freeText := parseSearchQuery(ctx, query).HasFreeText()
-	opts := queryOptions{exactType: exactType}
+	opts := queryOptions{exactType: exactType, shared: shared}
 	if !freeText {
 		opts.firstN, opts.unordered = maxSearchGroupRows+1, true
 	}

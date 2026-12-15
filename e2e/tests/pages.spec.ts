@@ -110,9 +110,9 @@ assignments:
 
 const test = base.extend({
   testProject: async ({ testProject }, use) => {
-    const file = path.join(testProject, "data-entry.yaml");
+    const file = path.join(testProject, "app.yaml");
     const yaml = fs.readFileSync(file, "utf8");
-    if (!yaml.includes("\nnavigation:\n")) throw new Error("fixture data-entry.yaml has no navigation:");
+    if (!yaml.includes("\nnavigation:\n")) throw new Error("fixture app.yaml has no navigation:");
     fs.writeFileSync(file, yaml.replace("\nnavigation:\n", `\n${PAGE_NAV}`) + PAGES_YAML);
     fs.writeFileSync(path.join(testProject, "acl.yaml"), ACL_YAML);
     await use(testProject);

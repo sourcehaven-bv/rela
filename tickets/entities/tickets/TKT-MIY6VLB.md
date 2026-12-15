@@ -31,6 +31,6 @@ the answers are ORed.
 - `queryplan.LowerCondition` lowers it to an `or` of per-type leaves.
 - `queryplan.LowerScope` (`visible:` `when:`) refuses it and points to `type=`,
 since a `visible:` condition admits no `or`.
-- Index derivation derives one index per target type.
+- Index derivation derives none: there is no property constraint, so nothing to index.
 - An intermediate union hop and a union hop with property constraints stay
 refused.

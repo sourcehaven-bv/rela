@@ -102,7 +102,7 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 	root := t.TempDir()
 	writeFile(t, root, "schema.yaml", proposeSchema)
 	writeFile(t, root, "acl.yaml", proposePolicy)
-	writeFile(t, root, "data-entry.yaml", "app:\n  name: Test\n")
+	writeFile(t, root, "app.yaml", "app:\n  name: Test\n")
 	fsys := storage.NewSafeFS(storage.NewOsFS())
 	paths, err := project.At(root, fsys)
 	require.NoError(t, err)

@@ -135,7 +135,7 @@ describe('FlowStepForm', () => {
 
   it('shows why a step whose form cannot be used and offers no Complete', async () => {
     const r = run()
-    r.waiting = { ...r.waiting!, form_problem: 'data-entry.yaml declares no form "review"' }
+    r.waiting = { ...r.waiting!, form_problem: 'app.yaml declares no form "review"' }
     const wrapper = mountForm(r)
     await flushPromises()
     expect(wrapper.find('[data-testid="flow-step-form-unusable"]').exists()).toBe(true)

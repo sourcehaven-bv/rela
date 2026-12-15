@@ -37,6 +37,12 @@ var errPageAnchorNotFound = errors.New("page anchor not found")
 // list pushdown declines on this before resolution, since a scoped request
 // narrows the population the store would otherwise page and count.
 func hasPageScope(query map[string][]string) bool {
+	return len(query[anchorParam]) > 0 || len(query[contextParam]) > 0 ||
+		len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
+}
+
+// hasTabScope reports whether the request names a page tab scope.
+func hasTabScope(query map[string][]string) bool {
 	return len(query[scopePageParam]) > 0 || len(query[scopeTabParam]) > 0 || len(query[scopeAnchorParam]) > 0
 }
 
@@ -53,6 +59,12 @@ func resolvePageScope(
 ) (ids map[string]bool, ordering *relationOrdering, active bool, err error) {
 	if !hasPageScope(query) {
 		return nil, nil, false, nil
+	}
+	if len(query[queryIDParam]) > 0 && (len(query[anchorParam]) > 0 || len(query[contextParam]) > 0) {
+		if hasTabScope(query) {
+			return nil, nil, false, fmt.Errorf("%w: a query read narrows by via or by a page tab, not both", errBadFilter)
+		}
+		return resolveQueryAnchor(ctx, a, query, typeName)
 	}
 	pageID, tabID, anchor, err := pageScopeParams(query)
 	if err != nil {
@@ -77,19 +89,29 @@ func resolvePageScope(
 	if err != nil {
 		return nil, nil, false, err
 	}
-	dir := tab.Scope.ResolvedDirection(page.EntityType, state.Meta)
-	rels, ids, err := anchorReach(ctx, a, state.Meta, e, *tab.Scope)
+	ids, ordering, err = anchorRows(ctx, a, state.Meta, query, e, *tab.Scope)
+	return ids, ordering, err == nil, err
+}
+
+// anchorRows returns the ids [anchorReach] gives and, when the request names
+// no sort and the relation is orderable on the anchor's side, their order.
+func anchorRows(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, query map[string][]string,
+	e *entityPkg.Entity, sc dataentryconfig.PageTabScope,
+) (map[string]bool, *relationOrdering, error) {
+	rels, ids, err := anchorReach(ctx, a, meta, e, sc)
 	if err != nil {
-		return nil, nil, false, err
+		return nil, nil, err
 	}
-	if len(parseSortParam(query)) == 0 && orderPropertyOf(state.Meta, tab.Scope.Relation, dir.IsIncoming()) != "" {
-		ordering, err = newRelationOrdering(ctx, a.affordances, state.Meta, e, tab.Scope.Relation,
-			dir.IsIncoming(), rels)
-		if err != nil {
-			return nil, nil, false, fmt.Errorf("%w: %w", errACLListQuery, err)
-		}
+	incoming := sc.ResolvedDirection(e.Type, meta).IsIncoming()
+	if len(parseSortParam(query)) > 0 || orderPropertyOf(meta, sc.Relation, incoming) == "" {
+		return ids, nil, nil
 	}
-	return ids, ordering, true, nil
+	ordering, err := newRelationOrdering(ctx, a.affordances, meta, e, sc.Relation, incoming, rels)
+	if err != nil {
+		return nil, nil, fmt.Errorf("%w: %w", errACLListQuery, err)
+	}
+	return ids, ordering, nil
 }
 
 // readPageAnchor reads the anchor of an entity page tab or an entity
@@ -225,4 +247,79 @@ func pageTabRowType(cfg *dataentryconfig.Config, tab dataentryconfig.PageTab) st
 	default:
 		return ""
 	}
+}
+
+// resolveQueryAnchor is [resolvePageScope] for a named query read that
+// narrows by one of the query's anchors (via=<i>&context=<id>). The
+// anchor's direction is the row's, so the scope from the context is the
+// opposite one. The context goes through the same gated read as a page
+// anchor: a hidden, missing or wrongly typed context is the uniform 404.
+func resolveQueryAnchor(
+	ctx context.Context, a *App, query map[string][]string, typeName string,
+) (ids map[string]bool, order *relationOrdering, scoped bool, err error) {
+	state := a.State()
+	q, ok := state.Cfg.Queries[queryGet(query, queryIDParam)]
+	if !ok || q.IsMultiType() || q.EntityType != typeName {
+		return nil, nil, false, fmt.Errorf("%w: unknown query", errBadFilter)
+	}
+	e, scope, err := queryContext(ctx, a, state.Meta, q, query)
+	if err != nil {
+		return nil, nil, false, err
+	}
+	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope)
+	return ids, order, err == nil, err
+}
+
+// queryReach returns the ids of the rows related to the context a read of q
+// names, or nil when it names none. The ids can be hidden from the reader:
+// they only narrow a gated read.
+func queryReach(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (map[string]bool, error) {
+	if len(query[anchorParam]) == 0 && len(query[contextParam]) == 0 {
+		return nil, nil //nolint:nilnil // nil is the documented "not narrowed"
+	}
+	e, scope, err := queryContext(ctx, a, meta, q, query)
+	if err != nil {
+		return nil, err
+	}
+	_, ids, err := anchorReach(ctx, a, meta, e, scope)
+	return ids, err
+}
+
+// queryContext reads the context entity of a read of q through the gated read
+// of a page anchor. It also returns the relation of the anchor `via` names, in
+// the direction from the context to the rows.
+func queryContext(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (*entityPkg.Entity, dataentryconfig.PageTabScope, error) {
+	none := dataentryconfig.PageTabScope{}
+	an, err := queryAnchorOf(q, query)
+	if err != nil || an == nil {
+		return nil, none, fmt.Errorf("%w: %w", errBadFilter, err)
+	}
+	def, ok := meta.GetRelationDef(an.Relation)
+	if !ok {
+		return nil, none, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
+	}
+	rowDir := an.Direction
+	if rowDir == "" {
+		rowDir, _ = dataentryconfig.InferDirection(q.RowTypes()[0], an.Relation, meta)
+	}
+	scope := dataentryconfig.PageTabScope{Relation: an.Relation, Direction: dataentryconfig.DirectionOutgoing}
+	ends := def.From
+	if !rowDir.IsIncoming() {
+		scope.Direction, ends = dataentryconfig.DirectionIncoming, def.To
+	}
+	id := query[contextParam][0]
+	for _, t := range ends {
+		e, err := readPageAnchor(ctx, a, t, id)
+		if err == nil {
+			return e, scope, nil
+		}
+		if !errors.Is(err, errPageAnchorNotFound) {
+			return nil, none, err
+		}
+	}
+	return nil, none, errPageAnchorNotFound
 }

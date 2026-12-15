@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * The items of a message's object list as cards: `display: cards` in
- * data-entry.yaml (TKT-GR1MXL5). Generic: `cards` names the properties and
+ * app.yaml (TKT-GR1MXL5). Generic: `cards` names the properties and
  * fields, and nothing here knows what they mean.
  *
  * `cards.body`, a string or markdown property of the message, shows above

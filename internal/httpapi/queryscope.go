@@ -204,7 +204,7 @@ func bindQueryIdentity(ctx context.Context, r resolvedQueryScope) (context.Conte
 // empty one, since "" is a name that does not resolve.
 //
 // That the client is a required participant is worth stating plainly: a
-// `query_scope:` in data-entry.yaml validates, and derives an index, whether
+// `query_scope:` in app.yaml validates, and derives an index, whether
 // or not anything sends it. It shipped inert once for exactly that reason.
 const QueryScopeParam = "query_scope"
 

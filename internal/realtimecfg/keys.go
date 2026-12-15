@@ -46,8 +46,8 @@ var refusedKeys = []struct {
 	{"channel_types.*.message_types.*.states", "use in: the session states in which the type may be posted"},
 	{"channel_types.*.message_types.*.from", "use in: the session states in which the type may be posted"},
 	{"channel_types.*.message_types.*.quiet", "use unread: false to keep the type out of unread counts; " +
-		"to fold or hide it in the web app, use display in data-entry.yaml"},
-	{"channel_types.*.message_types.*.display", "display belongs in data-entry.yaml: " +
+		"to fold or hide it in the web app, use display in app.yaml"},
+	{"channel_types.*.message_types.*.display", "display belongs in app.yaml: " +
 		"channels.<type>.messages.<mt>.display"},
 	{"channel_types.*.message_types.*.decision_button.label", "the type's decision button reads as the " +
 		"message type's label; for another text, add a button: to the entry"},

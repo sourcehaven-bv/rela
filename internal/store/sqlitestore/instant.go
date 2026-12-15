@@ -6,6 +6,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/sqlitedb"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
@@ -23,7 +24,8 @@ import (
 //
 // The ACL read gate reads the live tables, as in pgstore (see its instant.go
 // for the rule and the choice to read containment edges live too): its
-// [storeutil.LiveTable] names become `main.relations` and `main.entities`.
+// [storeutil.LiveTable] names become `main.relations` and `main.entities`, and
+// a [storeutil.LiveRow] reads the candidate row as it is today.
 //
 // Writes are refused: ExecContext returns store.ErrReadOnlyInstant, and so
 // does [Store.Tx]. The instant is rendered as a literal by Go from a
@@ -78,6 +80,18 @@ func rewriteAtInstant(ctx context.Context, sqlText string) (string, bool) {
 	return storeutil.PrefixCTEs(storeutil.ResolveLive(sqlText, "main"), snapshotCTEs(at)), true
 }
 
+// naiveReader is the store as [graphquerynaive] reads it.
+type naiveReader struct{ *Store }
+
+// HeldIDWhen implements [graphquerynaive.InstantReader].
+func (r naiveReader) HeldIDWhen(ctx context.Context, ref entity.Ref, written time.Time) (bool, error) {
+	var held bool
+	err := r.q().QueryRowContext(store.ReadToday(ctx),
+		`SELECT EXISTS (SELECT 1 FROM main.entities WHERE id = ?1 AND face = ?2 AND id_since <= ?3)`,
+		ref.ID, ref.Face.String(), sqlitedb.FormatTime(written)).Scan(&held)
+	return held, err
+}
+
 // snapshotCTEs is the `entities` and `relations` CTE pair for the state at
 // at. The rule is the one documented on store.BindReadInstant.
 //
@@ -88,9 +102,11 @@ func rewriteAtInstant(ctx context.Context, sqlText string) (string, bool) {
 // property values and body; SQLite's lower() folds ASCII only, so text
 // matching under an instant must not rely on it for other letters.
 func snapshotCTEs(at time.Time) string {
-	t := "'" + sqlitedb.FormatTime(at) + "'"
-	return strings.ReplaceAll(snapshotTemplate, "{T}", t)
+	return strings.ReplaceAll(snapshotTemplate, "{T}", instantText(at))
 }
+
+// instantText renders at as a SQL literal.
+func instantText(at time.Time) string { return "'" + sqlitedb.FormatTime(at) + "'" }
 
 const snapshotTemplate = `entities AS NOT MATERIALIZED (
   SELECT l.id, l.face, l.type, l.properties, l.content, l.updated_at,

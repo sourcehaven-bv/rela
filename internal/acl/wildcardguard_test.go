@@ -27,6 +27,7 @@ var wildcardSites = map[string]struct {
 	"ceilingcompile.go":    {7, "client ceilings only narrow; a ceiling naming a managed type is refused at load"},
 	"facedgrants.go":       {4, "load-time validation of faced write grants; grants nothing"},
 	"policy.go":            {1, "builds a denial hint string"},
+	"rowgrant.go":          {4, "load-time refusal of a conditional wildcard; grants nothing"},
 	"rolerelationreach.go": {2, "matches a schema relation's From list, not a grant"},
 	"traversal.go":         {1, "a visible key \"*\" restricts fields; it grants nothing"},
 	"visiblealias.go":      {1, "skips the wildcard key while checking names; grants nothing"},

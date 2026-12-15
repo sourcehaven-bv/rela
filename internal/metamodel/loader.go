@@ -2288,7 +2288,7 @@ func validateRuleFaceOnType(m *Metamodel, ruleName, face, typ string) []string {
 // metamodels already use dashes and internal spaces in entity and property
 // names, so an allowlist would reject valid existing schemas. `query_scopes:`
 // is new, so no config can break — and the name is a REFERENCE token: it
-// appears as `query_scope:` in data-entry.yaml and is the obvious candidate
+// appears as `query_scope:` in app.yaml and is the obvious candidate
 // for a `?query_scope=` parameter when the SPA grows a scope switcher.
 //
 // RR-3JRSFV deferred exactly this tightening for world names, on the grounds

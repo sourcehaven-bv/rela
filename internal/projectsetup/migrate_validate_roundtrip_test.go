@@ -68,7 +68,7 @@ relations:
 	if err := fs.WriteFile(filepath.Join(root, "schema.yaml"), []byte(schema), 0o644); err != nil {
 		t.Fatalf("write schema: %v", err)
 	}
-	if err := fs.WriteFile(filepath.Join(root, "data-entry.yaml"), []byte(dataEntry), 0o644); err != nil {
+	if err := fs.WriteFile(filepath.Join(root, "app.yaml"), []byte(dataEntry), 0o644); err != nil {
 		t.Fatalf("write data-entry: %v", err)
 	}
 
@@ -92,9 +92,9 @@ relations:
 		t.Fatalf("validate after: %v", err)
 	}
 	if after.HasErrors() {
-		migrated, _ := fs.ReadFile(filepath.Join(root, "data-entry.yaml"))
+		migrated, _ := fs.ReadFile(filepath.Join(root, "app.yaml"))
 		t.Errorf("migrate turned a valid project into an invalid one.\n"+
-			"metamodel error: %v\ndata-entry error: %v\nmigrated data-entry.yaml:\n%s",
+			"metamodel error: %v\ndata-entry error: %v\nmigrated app.yaml:\n%s",
 			after.MetamodelError, after.DataEntryError, migrated)
 	}
 
@@ -102,14 +102,14 @@ relations:
 	// itself but that re-running the tool reported "No migrations needed" while
 	// leaving the damage — so a second pass must be a fixed point, for every
 	// registered migration, not just the one this fixture exercises.
-	firstPass, err := fs.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	firstPass, err := fs.ReadFile(filepath.Join(root, "app.yaml"))
 	if err != nil {
 		t.Fatalf("read after first migrate: %v", err)
 	}
 	if _, secondErr := projectsetup.MigrateWithFS(root, fs); secondErr != nil {
 		t.Fatalf("second migrate: %v", secondErr)
 	}
-	secondPass, err := fs.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	secondPass, err := fs.ReadFile(filepath.Join(root, "app.yaml"))
 	if err != nil {
 		t.Fatalf("read after second migrate: %v", err)
 	}

@@ -476,7 +476,7 @@ func TestCustomAssetExists_MatchesOpen(t *testing.T) {
 }
 
 // TestCustomAssets_EnabledIsReadPerRequest pins that disable_custom_injection
-// is consulted live rather than snapshotted at construction. data-entry.yaml is
+// is consulted live rather than snapshotted at construction. app.yaml is
 // reloadable, so a snapshot would leave a running server honoring a stale
 // value — the operator flips the flag, reloads, and nothing changes.
 func TestCustomAssets_EnabledIsReadPerRequest(t *testing.T) {

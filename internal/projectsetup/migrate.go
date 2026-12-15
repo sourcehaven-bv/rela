@@ -91,6 +91,9 @@ func loadMigrationMetamodel(ctx *project.Context, fs storage.FS) migration.Metam
 
 // detectMigrationsIn is the shared body, taking an already-discovered project.
 func detectMigrationsIn(ctx *project.Context, fs storage.FS) ([]MigrateDetection, error) {
+	if err := checkRenamedConfig(ctx.Root, fs); err != nil {
+		return nil, err
+	}
 	mm := loadMigrationMetamodel(ctx, fs)
 
 	files := getMigrateFiles(ctx)
@@ -136,6 +139,10 @@ func MigrateWithFS(startDir string, fs storage.FS) (*MigrateResult, error) {
 	ctx, err := project.Discover(startDir, fs)
 	if err != nil {
 		return nil, errors.New("no project found: run 'rela init' to create one")
+	}
+
+	if renamedErr := checkRenamedConfig(ctx.Root, fs); renamedErr != nil {
+		return nil, renamedErr
 	}
 
 	// Rename the schema file BEFORE anything reads ctx.SchemaPath. Ordering is

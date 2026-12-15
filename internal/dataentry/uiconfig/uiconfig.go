@@ -1,4 +1,4 @@
-// Package uiconfig reads Deck's block of data-entry.yaml, `ui.deck:`, which
+// Package uiconfig reads Deck's block of app.yaml, `ui.deck:`, which
 // holds `quick_entry:` and `about:`. The API config package keeps the block
 // as a raw [uiconf.UISection]; this package gives it its shape and its
 // checks, and registers those checks with [uiconf.RegisterUI] under the
@@ -19,7 +19,7 @@ func init() {
 	uiconf.RegisterUI(UIName, validate)
 }
 
-// Config is Deck's part of one data-entry.yaml.
+// Config is Deck's part of one app.yaml.
 type Config struct {
 	// QuickEntry is nil when `ui.deck.quick_entry:` is not set.
 	QuickEntry *QuickEntry

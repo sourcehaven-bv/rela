@@ -1,6 +1,6 @@
 // Package schema provides analysis and cleanup utilities for metamodel schemas.
 // It can identify unused entity types, relation types, and custom types,
-// and clean them up from metamodel.yaml and data-entry.yaml.
+// and clean them up from metamodel.yaml and app.yaml.
 package schema
 
 import (
@@ -41,7 +41,7 @@ type TypeUsage struct {
 
 // Reference describes where a type is referenced.
 type Reference struct {
-	File    string `json:"file"`    // "metamodel.yaml", "data-entry.yaml"
+	File    string `json:"file"`    // "metamodel.yaml", "app.yaml"
 	Section string `json:"section"` // e.g., "forms.ticket", "entities.ticket.properties.status"
 	Kind    string `json:"kind"`    // "form", "list", "view", "kanban", "calendar", "validation", "trigger", "property", "relation_from", "relation_to"
 }
@@ -183,23 +183,29 @@ func findEntityTypeReferences(
 		}
 	}
 
-	// Check data-entry.yaml
+	// Check app.yaml
 	if dataEntry != nil {
-		refs = append(refs, findEntityTypeInDataEntry(entityType, dataEntry)...)
+		refs = append(refs, findEntityTypeInDataEntry(entityType, meta, dataEntry)...)
 	}
 
 	return refs
 }
 
-// findEntityTypeInDataEntry finds references to an entity type in data-entry.yaml.
-func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) []Reference {
+// findEntityTypeInDataEntry finds references to an entity type in app.yaml.
+// cfg is as written: `entity_types` can still name an abstract type.
+func findEntityTypeInDataEntry(
+	entityType string, meta *metamodel.Metamodel, cfg *dataentryconfig.Config,
+) []Reference {
 	var refs []Reference
+	reads := func(one string, several []string) bool {
+		return one == entityType || slices.Contains(metamodel.ExpandTypeNames(meta, several), entityType)
+	}
 
 	// Forms
 	for name, form := range cfg.Forms {
 		if form.EntityType == entityType {
 			refs = append(refs, Reference{
-				File:    "data-entry.yaml",
+				File:    "app.yaml",
 				Section: "forms." + name,
 				Kind:    "form",
 			})
@@ -208,11 +214,21 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 
 	// Lists
 	for name, list := range cfg.Lists {
-		if slices.Contains(list.RowTypes(), entityType) {
+		if reads(list.EntityType, list.EntityTypes) {
 			refs = append(refs, Reference{
-				File:    "data-entry.yaml",
+				File:    "app.yaml",
 				Section: "lists." + name,
 				Kind:    "list",
+			})
+		}
+	}
+
+	for name, q := range cfg.Queries {
+		if reads(q.EntityType, q.EntityTypes) {
+			refs = append(refs, Reference{
+				File:    "app.yaml",
+				Section: "queries." + name,
+				Kind:    "query",
 			})
 		}
 	}
@@ -221,7 +237,7 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 	for name, view := range cfg.Views {
 		if view.Entry.Type == entityType {
 			refs = append(refs, Reference{
-				File:    "data-entry.yaml",
+				File:    "app.yaml",
 				Section: "views." + name,
 				Kind:    "view",
 			})
@@ -232,7 +248,7 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 	for name, kanban := range cfg.Kanbans {
 		if kanban.EntityType == entityType {
 			refs = append(refs, Reference{
-				File:    "data-entry.yaml",
+				File:    "app.yaml",
 				Section: "kanbans." + name,
 				Kind:    "kanban",
 			})
@@ -245,7 +261,7 @@ func findEntityTypeInDataEntry(entityType string, cfg *dataentryconfig.Config) [
 		for _, src := range cal.Sources {
 			if src.EntityType == entityType {
 				refs = append(refs, Reference{
-					File:    "data-entry.yaml",
+					File:    "app.yaml",
 					Section: "calendars." + name,
 					Kind:    "calendar",
 				})
@@ -285,7 +301,7 @@ func findRelationTypeReferences(
 		}
 	}
 
-	// Check data-entry.yaml
+	// Check app.yaml
 	if dataEntry != nil {
 		refs = append(refs, findRelationTypeInDataEntry(relationType, dataEntry)...)
 	}
@@ -293,7 +309,7 @@ func findRelationTypeReferences(
 	return refs
 }
 
-// findRelationTypeInDataEntry finds references to a relation type in data-entry.yaml.
+// findRelationTypeInDataEntry finds references to a relation type in app.yaml.
 func findRelationTypeInDataEntry(relationType string, cfg *dataentryconfig.Config) []Reference {
 	refs := make([]Reference, 0) //nolint:prealloc // capacity unknown
 	refs = append(refs, findRelationInForms(relationType, cfg.Forms)...)
@@ -309,7 +325,7 @@ func findRelationInForms(relationType string, forms map[string]dataentryconfig.F
 		for _, rel := range form.Relations {
 			if rel.Relation == relationType {
 				refs = append(refs, Reference{
-					File:    "data-entry.yaml",
+					File:    "app.yaml",
 					Section: "forms." + formName + ".relations",
 					Kind:    "form",
 				})
@@ -319,7 +335,7 @@ func findRelationInForms(relationType string, forms map[string]dataentryconfig.F
 			for _, t := range form.SidePanel.Traverse {
 				if t.Follow == relationType || t.FollowIncoming == relationType {
 					refs = append(refs, Reference{
-						File:    "data-entry.yaml",
+						File:    "app.yaml",
 						Section: "forms." + formName + ".side_panel.traverse",
 						Kind:    "form",
 					})
@@ -337,7 +353,7 @@ func findRelationInLists(relationType string, lists map[string]dataentryconfig.L
 		for _, col := range list.Columns {
 			if col.Relation == relationType {
 				refs = append(refs, Reference{
-					File:    "data-entry.yaml",
+					File:    "app.yaml",
 					Section: "lists." + listName + ".columns",
 					Kind:    "list",
 				})
@@ -346,7 +362,7 @@ func findRelationInLists(relationType string, lists map[string]dataentryconfig.L
 		for _, fc := range list.FilterControls {
 			if fc.Relation == relationType {
 				refs = append(refs, Reference{
-					File:    "data-entry.yaml",
+					File:    "app.yaml",
 					Section: "lists." + listName + ".filter_controls",
 					Kind:    "list",
 				})
@@ -363,7 +379,7 @@ func findRelationInDataEntryViews(relationType string, cfgViews map[string]datae
 		for _, t := range view.Traverse {
 			if t.Follow == relationType || t.FollowIncoming == relationType {
 				refs = append(refs, Reference{
-					File:    "data-entry.yaml",
+					File:    "app.yaml",
 					Section: "views." + viewName + ".traverse",
 					Kind:    "view",
 				})

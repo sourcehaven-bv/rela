@@ -18,7 +18,7 @@ under one of them, such as /usr/src/app, exposes its .rela/secrets.yaml to every
 converter, and an entity body can embed that file in an export.
 
 As a failsafe, the startup check that already refuses operator read paths
-covering the project also refuses when the active secrets file
-(.rela/secrets.yaml or the systemd credential) lies under a path the sandbox can
+covering the project also refuses when a secrets file of the project
+(.rela/secrets.yaml, or the systemd credential) lies under a path the sandbox can
 read. The error points to systemd credentials. macOS does not confine reads, so
 the check does not apply there.

@@ -30,8 +30,8 @@
 // # Callers do not all route every shape here
 //
 // [internal/filter] intercepts list-valued properties before delegating
-// (it has richer per-operator list handling for regex/fuzzy), so only
-// its empty-list case reaches [Decide]. The store backends, by
+// (it compares each element by the declared type), so only an empty list
+// and an empty filter value reach [Decide]. The store backends, by
 // contrast, route every shape through here. Both must agree — the
 // storetest conformance suite's Props_value_shapes case pins scalars,
 // lists, empty lists, ints and bools across backends.

@@ -232,12 +232,10 @@ func holdsGlobalRead(r *Request, entityType string) bool {
 // uses (gateHop). A role relation counts through its edge on the subject
 // itself: the inherit_roles_through expansion cannot nest in an endpoint,
 // so directOnly drops it and a subject read only through an ancestor hides
-// its runs. A subject type whose gate still cannot fold into an endpoint
-// (a face-split role relation, or several conferring relations of which
-// one has `when:`) drops its branch: the answer is an allowlist, so
-// dropping fails closed (RR-YHDXSPL, TKT-9N9Z17R). A run with no
-// `_carries` edge, or whose subject was deleted, matches no branch and is
-// hidden.
+// its runs (TKT-9N9Z17R). A subject type whose gate cannot fold into an
+// endpoint drops its branch: the answer is an allowlist, so dropping fails
+// closed (RR-YHDXSPL). A run with no `_carries` edge, or whose subject was
+// deleted, matches no branch and is hidden.
 //
 // The type-level client ceiling is not consulted for the run type itself:
 // each branch's subject read query applies the ceiling, so an attenuated
@@ -285,25 +283,31 @@ func runSubjectHop(ctx context.Context, r *Request, t string) (*store.EndpointPr
 // inherited reads (BUG-A7QDXU1). The result only narrows the gate, so
 // it fails closed: a subject read only through an ancestor still hides its
 // runs.
-//
-// Only the top-level HasInbound is narrowed. Any branches keep their
-// expansion, which is safe because foldHop refuses a query with Any. A
-// negated predicate is returned unchanged: without the expansion it would
-// match more rows, and foldHop refuses it as it is.
 func directOnly(rq ReadQueryResult) ReadQueryResult {
-	if rq.Query == nil || rq.Query.HasInbound == nil {
-		return rq
-	}
-	inb := *rq.Query.HasInbound
-	if inb.Negate || (len(inb.InheritThrough) == 0 && len(inb.EntityInheritThrough) == 0) {
+	if rq.Query == nil {
 		return rq
 	}
 	q := *rq.Query
-	inb.InheritThrough, inb.Depth = nil, 0
-	inb.EntityInheritThrough, inb.EntityDepth = nil, 0
-	q.HasInbound = &inb
+	q.HasInbound = directEdge(q.HasInbound)
+	q.Any = slices.Clone(q.Any)
+	for i := range q.Any {
+		q.Any[i].HasInbound = directEdge(q.Any[i].HasInbound)
+	}
 	rq.Query = &q
 	return rq
+}
+
+// directEdge is p without its inheritance expansion. A negated predicate is
+// returned unchanged: without the expansion it would match more rows, and
+// foldHop refuses it as it is.
+func directEdge(p *store.RelationPredicate) *store.RelationPredicate {
+	if p == nil || p.Negate {
+		return p
+	}
+	direct := *p
+	direct.InheritThrough, direct.Depth = nil, 0
+	direct.EntityInheritThrough, direct.EntityDepth = nil, 0
+	return &direct
 }
 
 // flowRunReadRoutes reports why a reader may read a flow run: a run is read

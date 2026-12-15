@@ -302,7 +302,7 @@ func insertBefore(s, marker, tag string) string {
 // and the precomputed shells), and nothing here needs the rest of App.
 type customAssets struct {
 	files projectAssets
-	// enabled is read per request rather than snapshotted: data-entry.yaml is
+	// enabled is read per request rather than snapshotted: app.yaml is
 	// reloadable, so caching the flag at construction would leave a running
 	// server honoring a stale disable_custom_injection.
 	enabled  func() bool

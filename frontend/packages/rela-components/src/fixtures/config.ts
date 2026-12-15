@@ -1,6 +1,6 @@
 /**
  * Sample configuration for the "Configure" mockups, taken from rela's own
- * ticket tracker (`tickets/schema.yaml` and `tickets/data-entry.yaml`).
+ * ticket tracker (`tickets/schema.yaml` and `tickets/app.yaml`).
  *
  * Everything is named the way the screens name it, not the way the files do:
  * an enum type is a "choice list", a validation is a "rule". The files are an

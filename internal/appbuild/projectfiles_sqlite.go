@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/config/configsql"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -25,7 +26,7 @@ import (
 // configRootFiles are the project-root config files a database carries,
 // besides the schema file and its includes.
 var configRootFiles = []string{
-	"data-entry.yaml",
+	"app.yaml",
 	"desktop.yaml",
 	"acl.yaml",
 	"schedules.yaml",
@@ -104,6 +105,9 @@ func CollectProjectConfig(fsys storage.FS, dir string) (map[string][]byte, error
 		delete(files, name)
 	}
 	for _, name := range configRootFiles {
+		if err := config.CheckRenamed(dir, name); err != nil {
+			return nil, err
+		}
 		abs := filepath.Join(dir, name)
 		if _, err := os.Lstat(abs); errors.Is(err, os.ErrNotExist) {
 			continue
