@@ -48,25 +48,12 @@ func (f *fixture) conflicted(t *testing.T) proposals.Changeset {
 	return f.stored(t, s.Changeset())
 }
 
-// selection is the one op of cs as Apply takes it, with the stored
-// resolutions.
-func selection(cs proposals.Changeset) []entitymanager.ApplyOp {
-	op := cs.Ops[0]
-	var resolved []entitymanager.Resolution
-	for _, r := range op.Resolved {
-		resolved = append(resolved, entitymanager.Resolution{
-			Property: r.Property, Hunk: r.Hunk, Choice: entitymanager.ResolveChoice(r.Choice),
-			Version: r.Version, By: r.By,
-		})
-	}
-	return []entitymanager.ApplyOp{{
-		ChangeOp: entitymanager.ChangeOp{
-			Seq: op.Seq, Kind: entitymanager.ChangePatch, Type: op.Type, Ref: op.Target,
-			Values: map[string]any{"title": "proposed"},
-		},
-		State: entitymanager.ChangeSelected, Base: map[string]any{"title": "stored title"},
-		Resolved: resolved,
-	}}
+// selection is cs as Apply takes it, with its first op selected.
+func selection(t *testing.T, cs proposals.Changeset) []entitymanager.ApplyOp {
+	t.Helper()
+	ops, err := proposer.ApplyOpsOf(cs, []int{cs.Ops[0].Seq})
+	require.NoError(t, err)
+	return ops
 }
 
 func (f *fixture) newReviewer(t *testing.T) (*proposer.Reviewer, *entitymanager.Changesets) {
@@ -92,7 +79,7 @@ func TestResolve_EndToEnd(t *testing.T) {
 			cs := f.conflicted(t)
 			r, checker := f.newReviewer(t)
 			bob := f.bob(t)
-			checks, err := checker.Check(bob, selection(cs))
+			checks, err := checker.Check(bob, selection(t, cs))
 			require.NoError(t, err)
 			require.Equal(t, entitymanager.CheckConflict, checks[0].Outcome)
 			validator := checks[0].Rows[0].Version
@@ -113,7 +100,7 @@ func TestResolve_EndToEnd(t *testing.T) {
 
 			res, err := checker.Apply(f.live(t), entitymanager.ApplyRequest{
 				Proposer: audit.Proposal{Changeset: cs.ID, User: "alice", Tool: "mcp"},
-				Ops:      selection(f.stored(t, cs.ID)),
+				Ops:      selection(t, f.stored(t, cs.ID)),
 				Record:   func(context.Context, store.Store, []entitymanager.ApplyOutcome) error { return nil },
 			})
 			require.NoError(t, err)
@@ -137,7 +124,7 @@ func TestResolve_Refuses(t *testing.T) {
 		f := newFixture(t)
 		cs := f.conflicted(t)
 		r, checker := f.newReviewer(t)
-		checks, err := checker.Check(f.bob(t), selection(cs))
+		checks, err := checker.Check(f.bob(t), selection(t, cs))
 		require.NoError(t, err)
 		return f, r, proposer.ResolveRequest{
 			Changeset: cs.ID, Revision: cs.Revision, Seq: 1, Property: "title",
@@ -194,7 +181,7 @@ func TestResolve_NotInTheProposersView(t *testing.T) {
 	cs := f.conflicted(t)
 	r, checker := f.newReviewer(t)
 	bob := f.bob(t)
-	checks, err := checker.Check(bob, selection(cs))
+	checks, err := checker.Check(bob, selection(t, cs))
 	require.NoError(t, err)
 	require.NoError(t, r.Resolve(bob, proposer.ResolveRequest{
 		Changeset: cs.ID, Revision: cs.Revision, Seq: 1, Property: "title",
@@ -208,4 +195,35 @@ func TestResolve_NotInTheProposersView(t *testing.T) {
 	assert.NotContains(t, string(out), version)
 	assert.NotContains(t, string(out), "bob")
 	assert.NotContains(t, string(out), "keep-live")
+}
+
+// TestApplyOpsOf_CarriesResolutions pins that the stored resolutions reach
+// Apply whole.
+func TestApplyOpsOf_CarriesResolutions(t *testing.T) {
+	f := newFixture(t)
+	cs := f.conflicted(t)
+	ops := selection(t, cs)
+	require.Len(t, ops, 1)
+	assert.Equal(t, entitymanager.ChangeSelected, ops[0].State)
+	assert.Equal(t, map[string]any{"title": "stored title"}, ops[0].Base)
+	assert.Equal(t, map[string]any{"title": "proposed"}, ops[0].Values)
+	assert.Empty(t, ops[0].Resolved)
+
+	cs.Ops[0].Resolved = []proposals.Resolution{
+		{Property: "title", Choice: proposals.ChoiceKeepLive, Version: "raw", By: "bob"},
+		{Hunk: 2, Choice: proposals.ChoiceKeepLive, Version: "raw2", By: "carol"},
+	}
+	ops = selection(t, cs)
+	assert.Equal(t, []entitymanager.Resolution{
+		{Property: "title", Choice: entitymanager.KeepLive, Version: "raw", By: "bob"},
+		{Hunk: 2, Choice: entitymanager.KeepLive, Version: "raw2", By: "carol"},
+	}, ops[0].Resolved)
+	cs.Ops[0].Resolved[0].Choice = proposals.ChoiceTakeProposed
+	assert.Equal(t, entitymanager.TakeProposed, selection(t, cs)[0].Resolved[0].Choice)
+
+	_, err := proposer.ApplyOpsOf(cs, []int{9})
+	require.NoError(t, err, "a seq that is not there selects nothing")
+	cs.Ops[0].State = proposals.OpRejected
+	_, err = proposer.ApplyOpsOf(cs, []int{cs.Ops[0].Seq})
+	require.Error(t, err)
 }
