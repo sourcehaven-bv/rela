@@ -19,6 +19,8 @@
 // does. So a write that holds the counter row must never wait for a
 // changeset row, or two writes wait on each other; Create does not. The entity
 // hooks lock the rows they change in id order and never take the counter row.
+// They and PurgeProposer do not prune; expired rows go at the next write that
+// does.
 //
 // The document is stored as bytes, not JSONB, so a value comes back exactly
 // as it was proposed: JSONB would reorder keys and change its size.
