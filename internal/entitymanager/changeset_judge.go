@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
+	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -47,7 +48,10 @@ type applyRelations struct {
 	seqOf    map[entity.RelationKey]int
 	editedBy map[entity.RelationKey]string
 	// ends are the stored ends of the relations to create, with their type.
-	ends     map[string]string
+	ends map[string]string
+	// sources are the stored source rows that the relation rules judged and
+	// the selection does not write, with the version they were judged on.
+	sources  map[entity.Ref]store.EntityVersion
 	lineage  map[entity.RelationKey]int64
 	deleted  []*entity.Relation
 	commits  *commitList
@@ -197,7 +201,7 @@ func (a *applyRun) judgeChange(ctx context.Context, u *applyUpdate) bool {
 func (a *applyRun) judgeRelations(ctx context.Context) error {
 	a.relations = applyRelations{
 		seqOf: map[entity.RelationKey]int{}, editedBy: map[entity.RelationKey]string{},
-		ends: map[string]string{}, commits: &commitList{},
+		ends: map[string]string{}, sources: map[entity.Ref]store.EntityVersion{}, commits: &commitList{},
 		rp: relationReplace{m: a.m, leaving: map[entity.RelationKey]bool{}},
 	}
 	r := &a.relations
@@ -268,7 +272,7 @@ func (a *applyRun) relationPlan() *opPlan {
 	for _, c := range a.creates {
 		ops = append(ops, c.create.ChangeOp)
 	}
-	return &opPlan{m: a.m, edges: a.edges, sib: newSiblings(ops)}
+	return &opPlan{m: a.m, sib: newSiblings(ops)}
 }
 
 // judgeRelate runs the checks of a relation create and reports whether the
@@ -288,18 +292,15 @@ func (a *applyRun) judgeRelate(ctx context.Context, p *opPlan, op ApplyOp) (bool
 	if err != nil {
 		return false, err
 	}
-	rows := a.candidates(created)
-	if len(created) == 0 {
-		if rows, err = p.sourceRows(ctx, key, source, nil); err != nil {
-			return false, err
-		}
+	sources, err := a.edgeSources(ctx, p, key)
+	if err != nil {
+		return false, err
 	}
-	req := RelationCreateRequest(a.m.deps.Meta, key.Type, source.typ, key.From, key.FromFace)
-	if eErr := a.requireEdge(ctx, a.edges.RelationCreatable, rows, "create", req); eErr != nil {
-		return false, eErr
+	if err := judgeRelationOp(ctx, a.m, sources, key.Type, acl.OpCreate); err != nil {
+		return false, err
 	}
-	if mErr := a.checkMeta(ctx, op, rows, len(created) > 0); mErr != nil {
-		return false, mErr
+	if err := a.checkMeta(ctx, sources, key.Type, op.Values); err != nil {
+		return false, err
 	}
 	if _, gErr := a.m.deps.Store.GetRelation(ctx, key); gErr == nil {
 		return false, nil
@@ -322,21 +323,74 @@ func (a *applyRun) judgeRelate(ctx context.Context, p *opPlan, op ApplyOp) (bool
 	return true, nil
 }
 
-// checkMeta asks the field gate about the relation's own properties.
-func (a *applyRun) checkMeta(ctx context.Context, op ApplyOp, rows []*entity.Entity, created bool) error {
-	if !created {
-		return checkRelationMetaWrite(ctx, a.m, op.Relation, op.Values, nil)
-	}
-	if len(op.Values) == 0 {
+// checkMeta asks the field gate about the relation's own properties, on each
+// source the relation rules judge.
+func (a *applyRun) checkMeta(ctx context.Context, sources []acl.EdgeSource, relType string, set map[string]any) error {
+	if len(set) == 0 {
 		return nil
 	}
-	for _, row := range rows {
-		err := a.m.deps.FieldGate.CheckRelationMetaWrite(ctx, row, op.Relation.Type, op.Values, nil)
-		if err != nil {
-			return recordFieldDenial(ctx, a.m, row, err)
+	for _, src := range sources {
+		if err := a.m.deps.FieldGate.CheckRelationMetaWrite(ctx, src, relType, set, nil); err != nil {
+			return recordFieldDenial(ctx, a.m, src.Row, err)
 		}
 	}
 	return nil
+}
+
+// edgeSources is [relationSources] for an edge of the selection. The rows
+// that the selection creates and updates are judged as it writes them, in
+// place of the stored rows. The relation rules are asked again at the apply:
+// an edge may be allowed only because a patch in the selection changes its
+// source, and the state may have changed since the plan. Without a field
+// gate nothing is judged.
+func (a *applyRun) edgeSources(ctx context.Context, p *opPlan, key entity.RelationKey) ([]acl.EdgeSource, error) {
+	if !fieldGated(a.m) {
+		return nil, nil
+	}
+	rows := a.candidates(p.sib.created(key.From, key.FromFace))
+	var sources []acl.EdgeSource
+	var err error
+	switch {
+	case len(rows) == 0:
+		sources, err = relationSources(ctx, a.m, key, nil)
+	case !key.FromFace.IsImplicit() || len(metamodel.FaceOrderOf(a.m.deps.Meta, rows[0].Type)) == 0:
+		sources = []acl.EdgeSource{{Row: rows[0]}}
+	default:
+		var stored []*entity.Entity
+		if _, stored, err = sourceRows(ctx, a.m, key.From); err != nil {
+			return nil, err
+		}
+		stored = slices.DeleteFunc(stored, func(e *entity.Entity) bool {
+			return slices.ContainsFunc(rows, func(c *entity.Entity) bool { return c.Face == e.Face })
+		})
+		sources, err = sourcesOfRows(ctx, a.m, slices.Concat(rows, stored))
+	}
+	if err != nil {
+		return nil, err
+	}
+	for i := range sources {
+		written := a.asWritten(sources[i].Row)
+		if written == sources[i].Row && !a.isCandidate(written) {
+			a.relations.sources[written.Ref()] = store.VersionOf(written)
+		}
+		sources[i].Row = written
+	}
+	return sources, nil
+}
+
+// asWritten returns the row that the selection writes in place of row, or row.
+func (a *applyRun) asWritten(row *entity.Entity) *entity.Entity {
+	for _, u := range a.updates {
+		if u.ref == row.Ref() && u.updated != nil {
+			return u.updated
+		}
+	}
+	return row
+}
+
+// isCandidate reports whether row is the row of a create in the selection.
+func (a *applyRun) isCandidate(row *entity.Entity) bool {
+	return slices.ContainsFunc(a.creates, func(c *applyCreate) bool { return c.candidate == row })
 }
 
 // candidates returns the rows that the creates in ops will write.
@@ -371,12 +425,12 @@ func (a *applyRun) judgeUnrelate(ctx context.Context, p *opPlan, op ApplyOp) (bo
 	if err != nil {
 		return false, fmt.Errorf("delete relation: %w", err)
 	}
-	rows, err := p.sourceRows(ctx, key, source, nil)
+	sources, err := a.edgeSources(ctx, p, key)
 	if err != nil {
 		return false, err
 	}
-	if eErr := a.requireEdge(ctx, a.edges.RelationRemovable, rows, "remove", req); eErr != nil {
-		return false, eErr
+	if err := judgeRelationOp(ctx, a.m, sources, key.Type, acl.OpDelete); err != nil {
+		return false, err
 	}
 	if _, gErr := a.m.deps.Store.GetRelation(ctx, key); errors.Is(gErr, store.ErrNotFound) {
 		return false, nil
@@ -386,20 +440,4 @@ func (a *applyRun) judgeUnrelate(ctx context.Context, p *opPlan, op ApplyOp) (bo
 	a.relations.rp.removes = append(a.relations.rp.removes, key)
 	a.relations.rp.leaving[key] = true
 	return true, nil
-}
-
-// requireEdge is [requireEdge] with a denied-write record for a refusal.
-func (a *applyRun) requireEdge(
-	ctx context.Context, allowed func(context.Context, *entity.Entity, string) (bool, error),
-	from []*entity.Entity, verb string, req acl.WriteRequest,
-) error {
-	relType := ""
-	if s, ok := req.Subject.(acl.RelationSubject); ok {
-		relType = s.Type
-	}
-	err := requireEdge(ctx, allowed, from, relType, verb)
-	if denied, ok := errors.AsType[*acl.ForbiddenError](err); ok {
-		a.m.deps.Audit.Record(deniedWriteRecord(ctx, denied.Decision, req))
-	}
-	return err
 }

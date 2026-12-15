@@ -128,7 +128,9 @@ principal, the rule and the attempted op. What changes is only what the *client*
 is told — and it is told the truth in the representation. The trade-off is that
 a CalDAV client cannot be used to probe permissions; the HTTP API still answers
 `403`. A denied **create** still answers `404`, since nothing exists at that
-href to serve back.
+href to serve back. Adding a to-do to a collection, or taking it out of one,
+answers `403` when a `relations:` rule refuses it. A success would make
+Thunderbird finish a move by deleting the to-do from the old collection.
 
 The table above records behaviour observed against `403`, before that change.
 

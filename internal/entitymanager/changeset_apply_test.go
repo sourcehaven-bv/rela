@@ -15,6 +15,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/aclstore"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/autocascade"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -208,7 +209,6 @@ type applyFixture struct {
 	recordErr error
 	clears    []entity.RelationKey
 	panics    bool
-	edges     *askedEdgeGate
 }
 
 // countingHooks is a before-save hook that changes nothing.
@@ -240,7 +240,7 @@ func eachBackend(t *testing.T, fn func(t *testing.T, f *applyFixture)) {
 
 func newApplyFixture(t *testing.T, st store.Store) *applyFixture {
 	t.Helper()
-	fields := &recordingGate{denied: map[string]bool{}}
+	fields := &recordingGate{denied: map[string]bool{}, edgesDenied: map[string]bool{}}
 	f := newApplyFixtureWith(t, st, fields)
 	f.fields = fields
 	return f
@@ -277,8 +277,7 @@ func newApplyFixtureWith(t *testing.T, st store.Store, fields entitymanager.Fiel
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, st),
 	})
 	require.NoError(t, err)
-	f.edges = &askedEdgeGate{denied: map[string]bool{}}
-	f.cs, err = entitymanager.NewChangesets(f.mgr, f.edges)
+	f.cs, err = entitymanager.NewChangesets(f.mgr)
 	require.NoError(t, err)
 	ctx := context.Background()
 	for _, e := range []*entity.Entity{
@@ -890,10 +889,10 @@ func TestApply_Gates(t *testing.T) {
 		{"property of a create", createTicket("b"), func(f *applyFixture) { f.fields.denied["title"] = true }},
 		{"body", withBody, func(f *applyFixture) { f.fields.contentDenied = true }},
 		{"relation to add", relateOp("T-1", "depends-on", "T-3"), func(f *applyFixture) {
-			f.edges.denied["create depends-on"] = true
+			f.fields.edgesDenied["create:depends-on"] = true
 		}},
 		{"relation to remove", unrelateOp("T-1", "blocked-by", "T-3"), func(f *applyFixture) {
-			f.edges.denied["remove blocked-by"] = true
+			f.fields.edgesDenied["remove:blocked-by"] = true
 		}},
 		{"relation property", withWhy, func(f *applyFixture) { f.fields.denied["why"] = true }},
 	} {
@@ -932,6 +931,136 @@ func TestApply_Gates(t *testing.T) {
 		require.Error(t, missing)
 		assert.Equal(t, redactID(hidden.Error()), redactID(missing.Error()))
 	})
+}
+
+// laneRule refuses adding or removing depends-on from a ticket whose lane is
+// not "fast", as a `relations:` rule with a condition on the source does.
+type laneRule struct{ *recordingGate }
+
+func (g laneRule) CheckRelationOp(ctx context.Context, source acl.EdgeSource, relType string, op acl.Op) error {
+	if relType != "depends-on" || source.Row.Properties["lane"] == "fast" {
+		return g.recordingGate.CheckRelationOp(ctx, source, relType, op)
+	}
+	rule := affordances.RuleRelationNotCreatable
+	if op == acl.OpDelete {
+		rule = affordances.RuleRelationNotRemovable
+	}
+	return &affordances.FieldWriteError{Rule: rule, Path: relType, Reason: "the lane is not fast"}
+}
+
+func newLaneRuleFixture(t *testing.T) *applyFixture {
+	t.Helper()
+	fields := &recordingGate{denied: map[string]bool{}, edgesDenied: map[string]bool{}}
+	f := newApplyFixtureWith(t, concBackends[0].open(t), laneRule{fields})
+	f.fields = fields
+	return f
+}
+
+// setLane writes the lane of T-1 straight to the store, as another writer
+// between the plan and the apply.
+func (f *applyFixture) setLane(t *testing.T, lane string) {
+	t.Helper()
+	e := f.get(t, row("T-1"))
+	e.Properties["lane"] = lane
+	require.NoError(t, f.st.UpdateEntity(context.Background(), e))
+}
+
+// TestApply_EdgeRulesSeeTheSelection pins that the apply judges an edge on
+// its source as the selection writes it: a patch or a create in the same
+// changeset can be what allows the edge, or what refuses it.
+func TestApply_EdgeRulesSeeTheSelection(t *testing.T) {
+	t.Run("an earlier patch of the source", func(t *testing.T) {
+		f := newLaneRuleFixture(t)
+		ops := f.propose(t, patchOp("T-1", set("lane", "fast")), relateOp("T-1", "depends-on", "T-3"))
+		assert.Equal(t, []string{"applied", "applied"}, f.mustApply(t, ops))
+		assert.True(t, f.hasEdge("T-1", "depends-on", "T-3"))
+	})
+	t.Run("a create of the source", func(t *testing.T) {
+		f := newLaneRuleFixture(t)
+		create := createTicket("Fast")
+		create.Values["lane"] = "fast"
+		ops := f.propose(t, create, relateOp(newID, "depends-on", "T-3"))
+		assert.Equal(t, []string{"applied", "applied"}, f.mustApply(t, ops))
+		assert.True(t, f.hasEdge(ops[0].Ref.ID, "depends-on", "T-3"))
+	})
+	t.Run("a later patch of the source", func(t *testing.T) {
+		f := newLaneRuleFixture(t)
+		f.setLane(t, "fast")
+		ops := f.propose(t, relateOp("T-1", "depends-on", "T-3"), patchOp("T-1", set("lane", "slow")))
+		before := len(f.auditOps(audit.OpDeniedWrite))
+		_, err := f.apply(ops)
+		assert.Equal(t, []int{1}, refusedOps(t, err))
+		assert.Len(t, f.auditOps(audit.OpDeniedWrite), before+1)
+		assert.False(t, f.hasEdge("T-1", "depends-on", "T-3"))
+		assert.Equal(t, "fast", f.get(t, row("T-1")).Properties["lane"], "the patch is not written")
+	})
+}
+
+// TestApply_EdgeRuleChangedSincePlan pins that the apply asks the relation
+// rules again: the plan allowed the edge, and the source changed before the
+// apply. The refusal is the field gate's, with one denied-write record.
+func TestApply_EdgeRuleChangedSincePlan(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored bool
+		op     entitymanager.ChangeOp
+	}{
+		{"add", false, relateOp("T-1", "depends-on", "T-3")},
+		{"remove", true, unrelateOp("T-1", "depends-on", "T-3")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLaneRuleFixture(t)
+			f.setLane(t, "fast")
+			if tc.stored {
+				f.seedEdge(t, "T-1", "depends-on", "T-3")
+			}
+			ops := f.propose(t, patchOp("T-2", set("title", "fine")), tc.op)
+			f.setLane(t, "slow")
+			before := len(f.auditOps(audit.OpDeniedWrite))
+			_, err := f.apply(ops)
+			assert.Equal(t, []int{2}, refusedOps(t, err))
+			refusal, ok := errors.AsType[*affordances.FieldWriteError](err)
+			require.True(t, ok, "want a field write refusal, got %v", err)
+			assert.True(t, refusal.RefusesEdge())
+			assert.Len(t, f.auditOps(audit.OpDeniedWrite), before+1)
+			assert.Equal(t, tc.stored, f.hasEdge("T-1", "depends-on", "T-3"))
+			assert.Equal(t, "Two", f.get(t, row("T-2")).Properties["title"])
+		})
+	}
+}
+
+// TestApply_EdgeSourceChangedBeforeTheTransaction pins that the transaction
+// compares the stored source rows that the relation rules judged: a change
+// after the judge makes the apply judge again, which refuses.
+func TestApply_EdgeSourceChangedBeforeTheTransaction(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		stored bool
+		op     entitymanager.ChangeOp
+	}{
+		{"add", false, relateOp("T-1", "depends-on", "T-3")},
+		{"remove", true, unrelateOp("T-1", "depends-on", "T-3")},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newLaneRuleFixture(t)
+			f.setLane(t, "fast")
+			if tc.stored {
+				f.seedEdge(t, "T-1", "depends-on", "T-3")
+			}
+			ops := f.propose(t, patchOp("T-2", set("title", "fine")), tc.op)
+			var once sync.Once
+			f.hooks.onCall = func() { once.Do(func() { f.setLane(t, "slow") }) }
+			before := len(f.auditOps(audit.OpDeniedWrite))
+			_, err := f.apply(ops)
+			assert.Equal(t, []int{2}, refusedOps(t, err))
+			refusal, ok := errors.AsType[*affordances.FieldWriteError](err)
+			require.True(t, ok, "want a field write refusal, got %v", err)
+			assert.True(t, refusal.RefusesEdge())
+			assert.Len(t, f.auditOps(audit.OpDeniedWrite), before+1)
+			assert.Equal(t, tc.stored, f.hasEdge("T-1", "depends-on", "T-3"))
+			assert.Equal(t, "Two", f.get(t, row("T-2")).Properties["title"])
+		})
+	}
 }
 
 // TestApply_Rollback pins that a failure in the transaction leaves nothing

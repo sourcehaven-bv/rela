@@ -431,7 +431,10 @@ func outputCheckDenial(err error) *realtime.DenialError {
 		d.Rule = forbidden.Decision.RuleID
 	}
 	if fieldWrite, ok := errors.AsType[*affordances.FieldWriteError](err); ok {
-		d.Title, d.Rule = "a field the poster may not write", fieldWrite.RuleID()
+		d.Rule = fieldWrite.RuleID()
+		if !fieldWrite.RefusesEdge() {
+			d.Title = "a field the poster may not write"
+		}
 	}
 	return d
 }
@@ -478,7 +481,7 @@ func createFailure(err error, wroteNothing bool) error {
 // classifiedFailure is the final failure of a refusal both writes share,
 // or nil for an error that is not one.
 func classifiedFailure(err error) *realtime.OutputError {
-	if _, ok := errors.AsType[*affordances.FieldWriteError](err); ok {
+	if d, ok := errors.AsType[*affordances.FieldWriteError](err); ok && !d.RefusesEdge() {
 		return &realtime.OutputError{Code: realtime.OutputCodeFieldDenied}
 	}
 	if entitymanager.IsUniqueViolation(err) {

@@ -201,6 +201,9 @@ type writeHandler struct {
 	rollups rollupSource
 	store   store.Store
 	manager entityMutator
+	// gated is the manager behind the caller's field and relation rules,
+	// for the writes of an `apply: auto` action, which no handler checks.
+	gated *entitymanager.Manager
 	// softDeletes backs the Undo toast; nil when the store cannot
 	// soft-delete. See softDeleter.
 	softDeletes softDeleter

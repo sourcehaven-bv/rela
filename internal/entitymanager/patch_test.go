@@ -450,6 +450,32 @@ type recordingGate struct {
 	// contentDenied refuses a body change; contentCalls counts the asks.
 	contentDenied bool
 	contentCalls  int
+	// edgesDenied refuses CheckRelationOp for the named "create:<type>" or
+	// "remove:<type>"; edgeCalls lists the asks, as those names.
+	edgesDenied map[string]bool
+	edgeCalls   []string
+}
+
+// CheckRelationOp records the ask and refuses the operations g.edgesDenied
+// names.
+func (g *recordingGate) CheckRelationOp(
+	_ context.Context, source acl.EdgeSource, relType string, op acl.Op,
+) error {
+	name := "remove:" + relType
+	if op == acl.OpCreate {
+		name = "create:" + relType
+	}
+	call := name + " " + source.Row.Ref().String()
+	if source.HiddenFace {
+		call += " hidden"
+	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	g.edgeCalls = append(g.edgeCalls, call)
+	if g.edgesDenied[name] {
+		return errors.New("relation denied: " + name)
+	}
+	return nil
 }
 
 // deniedFieldError is the refusal of one property, which it names.
@@ -916,14 +942,14 @@ func TestPatchEntity_LockedEntityRefused(t *testing.T) {
 // CheckRelationMetaWrite records a relation meta check and refuses a denied
 // key like CheckFieldWrite.
 func (g *recordingGate) CheckRelationMetaWrite(
-	ctx context.Context, source *entity.Entity, _ string, set map[string]any, unset []string,
+	ctx context.Context, source acl.EdgeSource, _ string, set map[string]any, unset []string,
 ) error {
 	g.relCalls++
-	g.relSource = source
+	g.relSource = source.Row
 	if g.onRel != nil {
 		g.onRel()
 	}
-	return g.CheckFieldWrite(ctx, source, set, unset)
+	return g.CheckFieldWrite(ctx, source.Row, set, unset)
 }
 
 // TestRelationMeta_FieldGateJudgesCallerMeta pins BUG-O8QP7GX below the HTTP
