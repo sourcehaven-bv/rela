@@ -297,9 +297,9 @@ func (g *WriteGate) CheckContentWrite(ctx context.Context, e *entity.Entity) err
 }
 
 // HiddenFields returns the fields of the existing row e that the caller on
-// ctx cannot read: those its `visible:` grants hide, and [acl.ContentField]
-// when the body is hidden. A changeset's review compares only what is not
-// hidden here.
+// ctx cannot read: those its `visible:` grants hide. `visible:` covers declared
+// properties only, so the body is never among them today. A changeset's review
+// compares only what is not hidden here.
 func (g *WriteGate) HiddenFields(ctx context.Context, e *entity.Entity) map[string]struct{} {
 	out := map[string]struct{}{}
 	for name, visible := range g.resolver.FieldVerdicts(ForVisibility(ctx), e).Visible {

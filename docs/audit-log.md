@@ -394,6 +394,7 @@ the `principal` of the write. `proposed_by` names the proposal:
 | `identity`  | The proposer as the ACL resolved it |
 | `user` / `tool` | The proposer's user and tool |
 | `edited_by` | Optional. The reviewer who changed the proposed value before it was accepted |
+| `resolved_by` | Optional. The reviewer who settled a conflict of the change, by keeping the live value or taking the proposed one |
 
 A write that an automation, a cascade or a background job makes because of the
 accepted change carries `proposed_by` too, with these exceptions:
