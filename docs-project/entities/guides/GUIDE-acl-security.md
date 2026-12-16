@@ -984,8 +984,8 @@ client_baselines:
     writes: propose      # live (the default) or propose
 ```
 
-rela does not yet store the refused write as a proposal that a person can
-review. That step follows; until then proposal mode is a read-only mode.
+A remote MCP client in proposal mode stores its writes as a changeset that a
+person can review. See [Changesets](#changesets) for what a changeset holds.
 
 - **No scope lifts it.** `writes:` is not accepted in `scope_grants`, so a
   token cannot return a client to live writes.
@@ -2402,6 +2402,47 @@ that rolls back (SQLite, PostgreSQL); other stores answer 501.
   write's own transaction. An id used again later starts with no rows.
 - **Scripts and agents may call it without a browser origin,** like the
   batch route. A request with a cookie keeps the same-origin check.
+
+## Changesets
+
+A changeset is a set of proposed changes that waits for review. Every
+assembly has a proposal store: the tenant schema on PostgreSQL, the cache
+directory on the other backends. A server without a cache directory logs an
+error and stores no proposals.
+
+- **Proposers read only their own.** `/api/v1/_changesets/mine` lists the
+  changesets of the caller, matched on the user, the client and the scopes.
+  Every other changeset answers the same `404` as one that does not exist.
+- **The proposer view has no values.** It shows kinds, types, property
+  names and review states. A target the caller cannot read now shows as not
+  available, with no state, and the count is one total. So polling the
+  changeset does not tell what happened to a row the caller lost access to.
+- **No hash leaves the server.** The stored version hashes cover hidden
+  values too, so no route and no export serves them, nor the review claims or
+  the proposer's user key.
+- **Tenants do not share proposals.** On PostgreSQL each tenant schema has its
+  own changesets and reserved ids.
+
+### Personal data in changesets
+
+A changeset copies entity values as the proposer saw them, and names the
+proposer. It stays in the same database and tenant schema as the entities.
+
+- **Retention is bounded.** A changeset that waits for review expires after
+  at most 7 days, and every changeset after at most 366 days.
+- **Erasure follows the entities.** Deleting or purging an entity erases its
+  values from changesets. `rela proposals forget-user` removes the
+  changesets they proposed.
+- **There are no new recipients**, and the audit log names a changeset
+  without its content.
+- **An export is outside erasure.** `rela export --all` writes the
+  changesets with their values and proposer names. What is erased later
+  stays in an export file made earlier.
+
+rela as the vendor needs no separate DPIA for changesets: they hold the same
+data as the entities, in the same place, with bounded retention. An operator
+who lets AI clients write proposals about personal data should cover those
+writers and their changesets in their own DPIA and processing record.
 
 ## Reconcile
 

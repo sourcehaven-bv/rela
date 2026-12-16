@@ -268,7 +268,9 @@ func TestRelationRules_ManagerAgreesWithWeb(t *testing.T) {
 
 type noReservedIDs struct{}
 
-func (noReservedIDs) HighestReserved(context.Context, store.Store, string) (int, error) { return 0, nil }
+func (noReservedIDs) HighestReserved(context.Context, store.Store, string) (int, error) {
+	return 0, nil
+}
 
 // relationPlanner plans proposed changes on the store and policy of svc.
 func relationPlanner(t *testing.T, svc *appbuild.Services) *entitymanager.Changesets {
