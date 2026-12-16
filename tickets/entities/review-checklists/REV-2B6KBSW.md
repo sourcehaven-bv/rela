@@ -3,17 +3,17 @@ id: REV-2B6KBSW
 type: review-checklist
 title: 'Review: Relation param for named queries'
 started: "2026-12-16"
-status: in-progress
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Automated Checks
 
-- [ ] All tests pass (`just test`)
-- [ ] Lint clean (`just lint`)
-- [ ] Comment lint gate clean (`just comment-lint`)
-- [ ] Coverage maintained (`just coverage-check`)
+- [x] All tests pass (`just test`)
+- [x] Lint clean (`just lint`)
+- [x] Comment lint gate clean (`just comment-lint`)
+- [x] Coverage maintained (`just coverage-check`)
 
 **Comment findings.** `just comment-report` lists the advisory rules
 (duplication, nil-contract, param-contract, restatement). They are not a merge
@@ -34,41 +34,53 @@ unexplained suppression is a finding nobody can re-evaluate later.
 
 ## Code Review
 
-- [ ] Run `/code-review` command (invokes cranky-code-reviewer agent)
-- [ ] All critical review-responses addressed
-- [ ] All significant review-responses addressed
-- [ ] Self-reviewed the diff for unrelated changes
+- [x] Run `/code-review` command (invokes cranky-code-reviewer agent)
+- [x] All critical review-responses addressed
+- [x] All significant review-responses addressed
+- [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** <!-- List IDs of review-response entities created, e.g.,
-RR-xxxx -->
+**Review Responses:** RR-F0G06J4 (critical); RR-TZNZHB9, RR-ZCMJFTD,
+RR-ZN5QK4B, RR-TMCYT9V (significant); RR-TPOFEJT (minor); RR-4HEUHKV,
+RR-HPDI8JD, RR-X141NDA, RR-UCLATWQ (nits). All addressed. A recheck review
+found nothing that must change before merge; its six small points are fixed.
+
+**Check results.** `just lint` gives 0 issues on all tag sets. Comment lint,
+comment-body, arch lint, docs check, markdown lint and coverage pass. Tests pass
+on memory, SQLite and PostgreSQL. In the full race suite two tests fail on
+develop too: `TestChromeStyle_TargetsShippedClasses` needs a built SPA, and
+`TestBuild_StateRows_WarnAtStartup` fails when run with `-count` above 1.
 
 ## Acceptance Verification
 
-- [ ] Each acceptance criterion tested (reference planning checklist)
-- [ ] Test evidence documented in implementation checklist
+- [x] Each acceptance criterion tested (reference planning checklist)
+- [x] Test evidence documented in implementation checklist
 
-**Acceptance Status:**
-<!-- For each acceptance criterion, state PASS/FAIL with evidence -->
+**Acceptance Status:** Tests PASS: TestQueryParam_* (hidden equals missing,
+every route, readable rows only, anchor intersect, limits, tab scope, store
+read), TestRelationParamIDs_StopsAtTheLimit, TestLiveQuery_RelationParam,
+TestQueryParam_RelationAsOf (SQLite, PostgreSQL),
+TestValidateQueries_RelationParam. Existing query, list and anchor tests PASS.
+Docs and API snapshot PASS. Evidence in IMPL-1YT3Q26.
 
 ## Documentation (enhancements only)
 
 Skip this section for bugs and internal refactors.
 
-- [ ] Docs-checklist created and linked via `has-docs`
-- [ ] User-facing documentation updated
-- [ ] Docs-checklist marked as done
+- [x] Docs-checklist created and linked via `has-docs`
+- [x] User-facing documentation updated
+- [x] Docs-checklist marked as done
 
-**Docs Checklist:** <!-- e.g., DOCS-xxxx -->
+**Docs Checklist:** DOCS-8VSX8M2
 
 ## Final Checks
 
-- [ ] Commit message explains the why, not just what
-- [ ] No TODOs or FIXMEs left unaddressed
-- [ ] Ready for another developer to use
+- [x] Commit message explains the why, not just what
+- [x] No TODOs or FIXMEs left unaddressed
+- [x] Ready for another developer to use
 
 ## Pull Request
 
-- [ ] Run `/pr` command to create PR and monitor CI
+- [x] Run `/pr` command to create PR and monitor CI
 
 <!--
 Deliberately NOT tracked here: the PR URL and whether CI passed.
