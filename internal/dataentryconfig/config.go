@@ -2495,6 +2495,12 @@ type ViewSection struct {
 	// its rows, out of the page: hide_empty, permission, hide_type and hide_id.
 	SectionPresentation `yaml:",inline"`
 
+	// HideEmptyFields asks the entity page to leave out the fields that have
+	// no value, with a toggle to show them. Only on a `display: properties`
+	// section with `source: entry`. The edit form still shows every field.
+	// Presentation only: every field is still sent, and the client decides.
+	HideEmptyFields bool `yaml:"hide_empty_fields,omitempty" json:"hide_empty_fields,omitempty"`
+
 	// Children names a SECOND collection to nest under each row of Source,
 	// making this section two levels deep. Required by `display: nested` and
 	// meaningless without it.

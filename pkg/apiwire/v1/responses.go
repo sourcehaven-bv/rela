@@ -1979,16 +1979,24 @@ type ViewSection struct {
 	// from the entry, which is already gated for the reader.
 	Totals []SectionTotal `json:"totals,omitempty"`
 
-	// Hide names the row parts a list, cards, content or nested section
-	// leaves off: [SectionHideType] for `hide_type`, [SectionHideID] for
-	// `hide_id`. Presentation only; omitted when empty.
+	// Hide names what the section leaves off the page: the row parts a
+	// list, cards, content or nested section drops ([SectionHideType] for
+	// `hide_type`, [SectionHideID] for `hide_id`), and for an entry
+	// properties section the fields without a value
+	// ([SectionHideEmptyFields] for `hide_empty_fields`). Presentation only;
+	// omitted when empty.
 	Hide []string `json:"hide,omitempty"`
 }
 
 // Values of [ViewSection.Hide].
+//
+// SectionHideEmptyFields asks the client to leave out the fields of an entry
+// properties section that have no value. Every field still travels, so a
+// client can offer to show them; one that ignores the value shows them all.
 const (
-	SectionHideType = "type"
-	SectionHideID   = "id"
+	SectionHideType        = "type"
+	SectionHideID          = "id"
+	SectionHideEmptyFields = "empty_fields"
 )
 
 // SectionTotal is one line of [ViewSection.Totals].
