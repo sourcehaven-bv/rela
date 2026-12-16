@@ -1,14 +1,20 @@
 ---
 id: TKT-45J3MAF
 type: ticket
-title: HTTP API for changesets
+title: Changeset store on, and read routes
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-16"
+status: in-progress
 ---
 
 ## Description
+
+**Scope after the split:** this ticket turns the changeset store on and adds the
+list and show routes. TKT-OBC57KU takes the decision routes (check, edit,
+resolve, accept, reject, close) and TKT-GRYBHQK the push to a reviewer pile.
+Requirements below that belong to those routes move with them.
 
 Endpoints to list, show, edit an op, accept a selection and reject changesets.
 
@@ -24,10 +30,10 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 ## Requirements from the code review of TKT-DIQO7D9
 
 - `ReservedIDs` is read inside store transactions by batch and linked creates.
-  The adapter must not wait for a second connection of the pool while the
-  transaction holds the write lock.
+The adapter must not wait for a second connection of the pool while the
+transaction holds the write lock.
 - The API has its own response type. `base_version` of a stored op never leaves
-  the server: it is a hash of hidden values too.
+the server: it is a hash of hidden values too.
 
 ## Requirements that the design of TKT-A00VEE0 leaves to this ticket
 
