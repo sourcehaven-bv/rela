@@ -28,6 +28,9 @@ type proposalsShared struct {
 	// asks for held ids inside its own transaction. Nil when store serves every
 	// view.
 	join func(ctx context.Context, view store.Store) (proposals.Store, error)
+	// off reports that the backend has no place for proposals. A
+	// re-assembly keeps it, so the error is logged once.
+	off bool
 }
 
 // on returns the proposal store to ask on view.
@@ -62,7 +65,7 @@ func WithProposals(store proposals.Store) Option {
 // Nil: ignored; assembly picks the store.
 func WithProposalsFrom(prev *Services) Option {
 	return func(o *options) {
-		if prev != nil && prev.proposals.store != nil {
+		if prev != nil && (prev.proposals.store != nil || prev.proposals.off) {
 			o.seams.proposals = prev.proposals
 		}
 	}
@@ -72,18 +75,18 @@ func WithProposalsFrom(prev *Services) Option {
 // predecessor's on a re-assembly, else the [WithProposals] one, else the
 // backend of st (see [proposalBackend]).
 //
-// Zero: returned when st has no place to keep proposals; nothing can be
-// proposed then.
+// Off: returned, with no store, when st has no place to keep proposals;
+// nothing can be proposed then.
 func proposalsFor(base *SharedBase, st store.Store) (proposalsShared, error) {
-	if base.proposals.store != nil {
+	if base.proposals.store != nil || base.proposals.off {
 		return base.proposals, nil
 	}
-	if base.opts.seams.proposals.store != nil {
+	if base.opts.seams.proposals.store != nil || base.opts.seams.proposals.off {
 		return base.opts.seams.proposals, nil
 	}
 	shared, err := proposalBackend(base.cfg.FS, base.cfg.Paths, st)
 	if err != nil || shared.store == nil {
-		return proposalsShared{}, err
+		return shared, err
 	}
 	shared.limiter = proposer.NewLimiter()
 	return shared, nil
@@ -94,7 +97,7 @@ func proposalsFor(base *SharedBase, st store.Store) (proposalsShared, error) {
 // node-local cache directory, as for piles. An in-memory project without a
 // cache directory keeps them in memory.
 //
-// Zero: returned with an error log when a project on disk has no cache
+// Off: returned, with an error log, when a project on disk has no cache
 // directory. Proposals in memory would lose the ids they hold on a restart,
 // and a later create could take one.
 func proposalBackend(fs storage.FS, paths *project.Context, st store.Store) (proposalsShared, error) {
@@ -108,7 +111,7 @@ func proposalBackend(fs storage.FS, paths *project.Context, st store.Store) (pro
 	if _, nop := localKV.(nopKV); nop {
 		if !inMemoryFS(fs) {
 			slog.Error("proposals: no cache directory; the proposal store is off and nothing can be proposed")
-			return proposalsShared{}, nil
+			return proposalsShared{off: true}, nil
 		}
 		localKV = memoryKV()
 	}

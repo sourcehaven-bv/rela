@@ -21,6 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/pgproposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/script"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // proposalStoreFor returns the postgres proposal store in the schema of dsn, on a
@@ -96,6 +97,18 @@ func TestProposals_TenantsKeepTheirOwn(t *testing.T) {
 	live := principal.With(ctx, principal.Principal{User: "alice", Tool: "test"})
 	assert.Equal(t, "JOB-001", createJob(live, t, b), "the other tenant's held id is free here")
 	assert.Equal(t, "JOB-002", createJob(live, t, a), "the held id is skipped")
+
+	require.NoError(t, a.Store().Tx(ctx, func(view store.Store) error {
+		n, err := appbuild.HeldIDsOn(ctx, a, view, "JOB-")
+		require.NoError(t, err)
+		assert.Equal(t, 1, n, "a's own transaction reads a's held ids")
+		return nil
+	}))
+	require.NoError(t, b.Store().Tx(ctx, func(view store.Store) error {
+		_, err := appbuild.HeldIDsOn(ctx, a, view, "JOB-")
+		assert.ErrorContains(t, err, "another store", "b's transaction may not read a's held ids")
+		return nil
+	}))
 }
 
 // TestProposals_HeldIDsOnTheTransaction pins that a create of generated ids in

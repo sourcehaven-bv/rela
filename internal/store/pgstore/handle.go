@@ -38,3 +38,16 @@ func TxHandleFor(view store.Store) DBTX {
 	}
 	return h
 }
+
+// SameStore reports whether view is st itself or a view that st's [Store.Tx]
+// handed its callback, so that a service bound to st may join view's
+// transaction. It compares the store instance, not the schema, and runs no
+// query. Decorator layers on either side are looked through.
+func SameStore(view, st store.Store) bool {
+	v, ok := store.Innermost(view).(*Store)
+	if !ok {
+		return false
+	}
+	s, ok := store.Innermost(st).(*Store)
+	return ok && v.originID == s.originID
+}

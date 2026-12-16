@@ -4,70 +4,53 @@ package appbuild
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"log/slog"
 
-	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
-	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/pgproposals"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/pgstore"
 )
 
+// errOtherStore refuses a transaction of another tenant's store.
+var errOtherStore = errors.New("appbuild: proposals: a transaction of another store asked for held ids")
+
 // storeProposalsFor returns the database proposal store in the schema of st,
-// so each tenant keeps its own. A store that is not a pgstore gets one in
-// memory and an error log, for the reason storePilesFor gives. It reads the
-// schema once, here, so that no later call needs a second connection.
+// so each tenant keeps its own. A store that is not a pgstore has no place
+// for them: the proposal store is then off, with an error log, for the reason
+// proposalBackend gives for a project without a cache directory.
 func storeProposalsFor(st store.Store) (proposalsShared, bool, error) {
 	db := pgstore.HandleFor(st)
 	if db == nil {
-		slog.Error("proposals: store is not a pgstore; proposals are kept in memory and lost on restart")
-		return proposalsShared{store: memoryProposals()}, true, nil
-	}
-	schema, err := pgproposals.Schema(context.Background(), db)
-	if err != nil {
-		return proposalsShared{}, true, err
+		slog.Error("proposals: store is not a pgstore; the proposal store is off and nothing can be proposed")
+		return proposalsShared{off: true}, true, nil
 	}
 	pool, err := pgproposals.New(db)
 	if err != nil { // coverage-ignore: unreachable: db is non-nil here
 		panic(err)
 	}
-	j := txProposals{pool: pool, schema: schema}
+	j := txProposals{pool: pool, home: st}
 	return proposalsShared{store: pool, join: j.on}, true, nil
 }
 
 // txProposals gives the proposal store on the connection of a transaction of
 // the entity store, so a create inside it needs no second connection.
 type txProposals struct {
-	pool   proposals.Store
-	schema string
+	pool proposals.Store
+	home store.Store
 }
 
 // on returns the store on the transaction of view, or the pool's store when
-// view is not in a transaction. It refuses a transaction in another schema:
+// view is not in a transaction. It refuses a transaction of another store:
 // that is another tenant's.
-func (t txProposals) on(ctx context.Context, view store.Store) (proposals.Store, error) {
+func (t txProposals) on(_ context.Context, view store.Store) (proposals.Store, error) {
 	tx := pgstore.TxHandleFor(view)
 	if tx == nil {
 		return t.pool, nil
 	}
-	theirs, err := pgproposals.Schema(ctx, tx)
-	if err != nil {
-		return nil, err
-	}
-	if theirs != t.schema {
-		return nil, fmt.Errorf("appbuild: proposals: a transaction in schema %q asked the store of schema %q",
-			theirs, t.schema)
+	if !pgstore.SameStore(view, t.home) {
+		return nil, errOtherStore
 	}
 	return pgproposals.New(tx)
-}
-
-// memoryProposals returns a KV proposal store in process memory.
-func memoryProposals() proposals.Store {
-	s, err := kvproposals.New(memoryKV(), filelock.ProcessPrivate{})
-	if err != nil { // coverage-ignore: unreachable: both arguments are non-nil
-		panic(err)
-	}
-	return s
 }

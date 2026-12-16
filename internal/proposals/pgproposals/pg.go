@@ -67,16 +67,6 @@ type Store struct{ upkeep }
 
 var _ proposals.Store = (*Store)(nil)
 
-// Schema returns the schema that db resolves unqualified tables in, the
-// tenant whose changesets a store on db reads.
-func Schema(ctx context.Context, db DBTX) (string, error) {
-	var schema string
-	if err := db.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
-		return "", fmt.Errorf("pgproposals: current schema: %w", err)
-	}
-	return schema, nil
-}
-
 // New constructs a Store over db.
 //
 // Nil: rejected, so a wiring mistake fails at construction rather than at the
