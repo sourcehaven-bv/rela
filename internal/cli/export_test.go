@@ -512,3 +512,29 @@ func TestExportAllData_Changesets(t *testing.T) {
 		})
 	}
 }
+
+// vanishing lists one changeset that is gone when it is read.
+type vanishing struct{}
+
+func (vanishing) List(
+	context.Context, proposals.Filter, proposals.Page, time.Time,
+) ([]proposals.Summary, string, error) {
+	return []proposals.Summary{{ID: "CS-000001"}}, "", nil
+}
+
+func (vanishing) Get(context.Context, string, time.Time) (proposals.Changeset, error) {
+	return proposals.Changeset{}, proposals.ErrNotFound
+}
+
+func TestExportAllData_ChangesetGoneMeanwhile(t *testing.T) {
+	svc, _ := setupExportGraph(t)
+	svc.Changesets = vanishing{}
+	cmd := &ExportCmd{Format: "json", All: true}
+	output, err := captureStdout(t, func() error { return cmd.exportAllData(context.Background(), svc) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output, `"changesets"`) {
+		t.Errorf("a changeset that went is not exported:\n%s", output)
+	}
+}

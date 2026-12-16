@@ -3,6 +3,7 @@ package cli
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"slices"
 	"strings"
@@ -70,7 +71,8 @@ type ExportChangeRelation struct {
 }
 
 // allChangesets reads every stored changeset from the raw proposal store,
-// as allRecords reads the record store, ordered by id.
+// as allRecords reads the record store, ordered by id. A changeset that goes
+// between the list and its read is left out.
 func allChangesets(ctx context.Context, svc *readServices) ([]ExportChangeset, error) {
 	if svc.Changesets == nil {
 		return nil, nil
@@ -86,6 +88,9 @@ func allChangesets(ctx context.Context, svc *readServices) ([]ExportChangeset, e
 		}
 		for _, sum := range page {
 			cs, err := svc.Changesets.Get(ctx, sum.ID, now)
+			if errors.Is(err, proposals.ErrNotFound) {
+				continue
+			}
 			if err != nil {
 				return nil, fmt.Errorf("export changeset %s: %w", sum.ID, err)
 			}
