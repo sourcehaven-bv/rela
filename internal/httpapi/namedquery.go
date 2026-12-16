@@ -342,7 +342,8 @@ func relationParamIDs(q dataentryconfig.Query, in map[string][]string) (map[stri
 				if id == "" || seen[id] {
 					continue
 				}
-				if count++; count > maxRelationParamIDs {
+				count++
+				if count > maxRelationParamIDs {
 					return nil, fmt.Errorf("%w: the relation params name more than %d ids",
 						errQueryParam, maxRelationParamIDs)
 				}

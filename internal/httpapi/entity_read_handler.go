@@ -222,6 +222,17 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	h.serveTypeRows(w, r, typeName, plural, asked, listLink{path: "/api/v1/" + plural, query: asked})
 }
 
+// namedQueryReach is [queryParamReach] for the query a typed read names in
+// query_id, or nil when it names none.
+func (h *entityReadHandler) namedQueryReach(
+	ctx context.Context, state *Schema, asked url.Values,
+) (map[string]bool, error) {
+	if !asked.Has(queryIDParam) {
+		return nil, nil //nolint:nilnil // nil is the documented "not narrowed"
+	}
+	return h.queryParamReach(ctx, state.Meta, state.Cfg.Queries[asked.Get(queryIDParam)], asked)
+}
+
 // serveTypeRows answers a list read of one type. asked is the request's query,
 // and link the address the client asked, which differ when another route
 // delegates here.
@@ -248,14 +259,10 @@ func (h *entityReadHandler) serveTypeRows(
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
 	}
-	var reach map[string]bool
-	if asked.Has(queryIDParam) {
-		q := state.Cfg.Queries[asked.Get(queryIDParam)]
-		var rerr error
-		if reach, rerr = h.queryParamReach(r.Context(), state.Meta, q, asked); rerr != nil {
-			writeListPipelineError(w, r, rerr)
-			return
-		}
+	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
+	if rerr != nil {
+		writeListPipelineError(w, r, rerr)
+		return
 	}
 	grouped, err := h.listRows(r.Context(), state, typeName, query, reach, page, perPage)
 	if err != nil {
