@@ -17,4 +17,4 @@ the plan of TKT-45J3MAF.
 
 ## Decision (Jeroen, 2026-12-16)
 
-A changeset from a script with no person behind it goes to the person ids listed in `schema.yaml` under `proposals: reviewers:`. When the list is empty, nobody gets it, and rela warns when the schema loads. Classify the new key in the Configure allowlist.
+The push is configured in `flows.yaml`, through the existing notification system, not with a fixed list of person ids. A new trigger event fires when a changeset is submitted (`on: { changeset: submitted }`, optionally limited with `entity:` to changesets that touch a type). Its outputs are `notify` outputs with the existing recipient specs (`property`, `via`, `end`), worked out from the entities the changeset touches. It applies to every submitted changeset, from a script or a person. Each recipient sees only the ops they may review. This replaces the earlier `proposals: reviewers:` list.
