@@ -56,7 +56,7 @@ func TestSectionHideEmptyFields_RefusedInSidePanel(t *testing.T) {
 				Fields:     []FormField{{Property: "title"}},
 				SidePanel: &SidePanelConfig{
 					Sections: []ViewSection{
-						{Heading: "Details", Source: "entry", Display: "properties", HideEmptyFields: true},
+						{Heading: "Details", Source: "entry", Display: "properties", SectionPresentation: SectionPresentation{HideEmptyFields: true}},
 					},
 				},
 			},

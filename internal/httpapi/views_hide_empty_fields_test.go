@@ -4,6 +4,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -14,7 +15,7 @@ func TestView_HideEmptyFieldsPassthrough(t *testing.T) {
 	app, d := mentionedByApp(t, "ticket", "feature")
 	fields := []ViewSectionField{{Property: "title"}, {Property: "status"}}
 	app.Cfg().Views["fv"] = ViewConfig{Entry: ViewEntry{Type: "feature"}, Sections: []ViewSection{
-		{Heading: "Details", Source: "entry", Display: "properties", Fields: fields, HideEmptyFields: true},
+		{Heading: "Details", Source: "entry", Display: "properties", Fields: fields, SectionPresentation: dataentryconfig.SectionPresentation{HideEmptyFields: true}},
 		{Heading: "All", Source: "entry", Display: "properties", Fields: fields},
 	}}
 	got := featureView(t, app, d)
