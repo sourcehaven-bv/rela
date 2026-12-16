@@ -6,7 +6,7 @@ kind: enhancement
 priority: medium
 effort: m
 started: "2026-12-15"
-status: planning
+status: ready
 ---
 
 ## Description
@@ -84,10 +84,17 @@ enqueue happens at boot. A last-run marker in `state.KV` makes the job return
 early when it ran less than 24 h ago, so restarts do not skip days.
 - A run stops before the queue's 15-minute handler cap and re-enqueues itself
 when a batch came back full.
+- Each run ends by enqueuing its next run 24 hours later as a scheduled job.
+`jobs.Job` gets a `RunAfter` field for this: River `ScheduledAt` on the durable
+queue, a timer on the memory queue.
 - Tenant mode: one `retention.yaml` for all tenants (tenants share the project
-directory). The job runs per open tenant against that tenant's schema, like
-other tenant maintenance. Tenants that are not open do not run it. (Open: see
-questions.)
+directory). The job runs per tenant against that tenant's schema. Tenants that
+are not open are opened for maintenance by the existing tenant sweep
+(`internal/tenant/sweep.go`): it already opens a tenant whose `river_job` table
+holds a due scheduled job, so the scheduled next run is enough and no tenant
+code changes. The sweep opens at most 2 tenants per minute, so up to about 2880
+idle tenants per day get their daily run; more than that lags and the docs say
+so.
 - A run that fails the same way three times in a row logs at error level;
 `ErrChainBroken` from the audit log logs at error level at once.
 
@@ -136,7 +143,7 @@ records also hold content.
 | T2 | Someone with repo write access shortens retention to erase evidence | Opt-out not in the file. 7-day delay for shortening, logged and in the report. Every run writes an audit record; the newest rows are never inside the cutoff. Configure cannot edit the file. |
 | T3 | Audit pruning breaks the hash chain | Reuse `Prune` with a seq cap; each call anchors. `rela audit verify` passes after a capped multi-call prune (test). |
 | T5 | Two servers prune at once | Durable queue, fixed idempotency key; `Prune` takes the chain lock per call. |
-| T7 | Tenant mode prunes the wrong tenant | Run per open tenant against its own schema; shared config. Test with two tenants and different data. |
+| T7 | Tenant mode prunes the wrong tenant, or skips idle tenants | Run per tenant against its own schema; shared config; idle tenants opened by the sweep through the scheduled next run. Tests: two tenants with different data, and an evicted tenant pruned after the sweep opens it. |
 | T8 | The fs job deletes files outside the audit directory | `os.Root`, exact filename pattern, `Lstat`, no path from config. |
 | T9 | Content leaks through the job's logs or audit record | Counts only. |
 
@@ -149,6 +156,7 @@ records, retention per classification class.
 enforces the audit floor; shortening waits 7 days.
 - Audit retention prunes in capped calls on pg and sqlite, and day files on
 fs; `rela audit verify` passes afterwards.
-- The job runs after restarts, per open tenant, and within the 15-minute cap.
+- The job runs after restarts, within the 15-minute cap, and per tenant,
+including tenants that were evicted.
 - `rela retention report` lists every store, with dry-run counts.
 - Docs guide published.
