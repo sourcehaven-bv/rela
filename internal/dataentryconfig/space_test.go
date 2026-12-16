@@ -90,6 +90,14 @@ func TestValidateSpaces(t *testing.T) {
 			nil,
 			`spaces[crm].quick_create: 4 entries (at most 3)`,
 		},
+		{"after_create open", space(func(sp *Space) { sp.AfterCreate = "open" }), nil, ""},
+		{"after_create stay", space(func(sp *Space) { sp.AfterCreate = "stay" }), nil, ""},
+		{
+			"after_create unknown",
+			space(func(sp *Space) { sp.AfterCreate = "modal" }),
+			nil,
+			`spaces[crm].after_create: unknown value "modal" (want "open" or "stay")`,
+		},
 		{
 			"home with weight",
 			space(func(sp *Space) {
