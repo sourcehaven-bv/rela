@@ -268,9 +268,10 @@ func (l *Loader) Rename(ctx context.Context, from, to string) error {
 	if n == 1 {
 		return nil
 	}
-	_, err = l.Load(ctx, from)
+	var one int
+	err = l.db.QueryRowContext(ctx, `SELECT 1 FROM project_files WHERE path = ?`, from).Scan(&one)
 	switch {
-	case errors.Is(err, fs.ErrNotExist):
+	case errors.Is(err, sql.ErrNoRows):
 		return fmt.Errorf("%w: %q", ErrNotStored, from)
 	case err != nil:
 		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
