@@ -136,15 +136,6 @@ func proposalsLocker(fs storage.FS, paths *project.Context) (kvproposals.Locker,
 	return filelock.New(filepath.Join(paths.CacheDir, proposalsLockFile))
 }
 
-// memoryProposals returns a KV proposal store in process memory.
-func memoryProposals() proposals.Store {
-	s, err := kvproposals.New(memoryKV(), filelock.ProcessPrivate{})
-	if err != nil { // coverage-ignore: unreachable: both arguments are non-nil
-		panic(err)
-	}
-	return s
-}
-
 // reservedIDs is the manager's view of p.
 //
 // Nil: returned when p has no store.

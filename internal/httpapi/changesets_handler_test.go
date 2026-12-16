@@ -120,14 +120,14 @@ func (f changesetFixture) propose(t *testing.T, user string, n int, ops ...propo
 	now := time.Now()
 	cs := proposalstest.NewChangeset(who, n)
 	cs.Source, cs.Expires = proposer.SourceRemoteMCP, now.Add(24*time.Hour)
-	stored, err := f.kept.Store.Create(context.Background(), cs, now)
+	stored, err := f.kept.Create(context.Background(), cs, now)
 	require.NoError(t, err)
-	_, err = f.kept.Store.Append(context.Background(), cs.ID, who, cs.Source, stored.Revision, ops, now)
+	_, err = f.kept.Append(context.Background(), cs.ID, who, cs.Source, stored.Revision, ops, now)
 	require.NoError(t, err)
-	_, err = f.kept.Store.Transition(context.Background(), cs.ID, who,
+	_, err = f.kept.Transition(context.Background(), cs.ID, who,
 		[]proposals.Status{proposals.StatusOpen}, proposals.StatusSubmitted, cs.Expires, now)
 	require.NoError(t, err)
-	_, err = f.kept.Store.Transition(context.Background(), cs.ID, who,
+	_, err = f.kept.Transition(context.Background(), cs.ID, who,
 		[]proposals.Status{proposals.StatusSubmitted}, proposals.StatusWithdrawn, cs.Expires, now)
 	require.NoError(t, err)
 	return cs.ID
@@ -140,7 +140,7 @@ func (f changesetFixture) get(t *testing.T, user, path string, mode writemode.Mo
 		ctx = gateCtxFor(principalCtx(user), t, f.d)
 	}
 	ctx = writemode.With(ctx, mode)
-	req := httptest.NewRequest(http.MethodGet, path, nil).WithContext(ctx)
+	req := httptest.NewRequest(http.MethodGet, path, http.NoBody).WithContext(ctx)
 	rec := httptest.NewRecorder()
 	f.app.changesets.handleV1Changesets(rec, req)
 	return rec
@@ -201,7 +201,7 @@ func TestChangesetAPI_RefusesWithoutIdentity(t *testing.T) {
 
 func TestChangesetAPI_OnlyGet(t *testing.T) {
 	f := newChangesetFixture(t, 1)
-	req := httptest.NewRequest(http.MethodPost, ownChangesetsPath, nil).
+	req := httptest.NewRequest(http.MethodPost, ownChangesetsPath, http.NoBody).
 		WithContext(gateCtxFor(principalCtx("P1"), t, f.d))
 	rec := httptest.NewRecorder()
 	f.app.changesets.handleV1Changesets(rec, req)
@@ -211,7 +211,7 @@ func TestChangesetAPI_OnlyGet(t *testing.T) {
 func TestChangesetAPI_AbsentWithoutStore(t *testing.T) {
 	var h *changesetsHandler
 	rec := httptest.NewRecorder()
-	h.handleV1Changesets(rec, httptest.NewRequest(http.MethodGet, ownChangesetsPath, nil))
+	h.handleV1Changesets(rec, httptest.NewRequest(http.MethodGet, ownChangesetsPath, http.NoBody))
 	assert.Equal(t, http.StatusNotFound, rec.Code)
 }
 
@@ -266,4 +266,17 @@ func TestChangesetAPI_ListBudget(t *testing.T) {
 	assert.Equal(t, smallStored, largeStored)
 	assert.Equal(t, smallEntities, largeEntities)
 	assert.Equal(t, 1, largeStored)
+}
+
+// TestChangesetAPI_ToolIsMCP pins that the proposer routes read as the MCP
+// client, whose changesets they show, and that no other route does.
+func TestChangesetAPI_ToolIsMCP(t *testing.T) {
+	for path, want := range map[string]string{
+		ownChangesetsPath:                principal.ToolMCP,
+		ownChangesetsPath + "/CS-AAAAAA": principal.ToolMCP,
+		ownChangesetsPath + "-other":     principal.ToolDataEntry,
+		changesetsPath:                   principal.ToolDataEntry,
+	} {
+		assert.Equal(t, want, toolForPath(path), path)
+	}
 }

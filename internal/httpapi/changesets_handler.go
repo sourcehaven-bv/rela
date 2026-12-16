@@ -30,7 +30,9 @@ const (
 // source), so the MCP tools and these routes agree.
 type ChangesetReader interface {
 	List(ctx context.Context, source, after string) ([]proposer.Summary, string, error)
-	Describe(ctx context.Context, rows proposer.RowReader, source, id string) (proposer.Summary, []proposer.Change, error)
+	Describe(
+		ctx context.Context, rows proposer.RowReader, source, id string,
+	) (proposer.Summary, []proposer.Change, error)
 }
 
 // changesetResolver resolves headers in a world, as the row gate allows.

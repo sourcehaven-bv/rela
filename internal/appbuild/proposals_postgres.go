@@ -7,7 +7,9 @@ import (
 	"fmt"
 	"log/slog"
 
+	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
+	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/pgproposals"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/pgstore"
@@ -59,4 +61,13 @@ func (t txProposals) on(ctx context.Context, view store.Store) (proposals.Store,
 			theirs, t.schema)
 	}
 	return pgproposals.New(tx)
+}
+
+// memoryProposals returns a KV proposal store in process memory.
+func memoryProposals() proposals.Store {
+	s, err := kvproposals.New(memoryKV(), filelock.ProcessPrivate{})
+	if err != nil { // coverage-ignore: unreachable: both arguments are non-nil
+		panic(err)
+	}
+	return s
 }

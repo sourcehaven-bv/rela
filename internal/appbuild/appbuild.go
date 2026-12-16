@@ -2954,8 +2954,8 @@ type backgroundServices struct {
 // call, so Close needs no nil checks beyond the ones it already has.
 func startBackgroundServices(
 	base *SharedBase, st store.Store, stateKV state.KV, migState datamigration.StateStore,
-	cfgLoader config.Loader, versions store.VersionService, commentSvc *comments.Service,
-	keeper *ProposalKeeper, mgr *entitymanager.Manager, q jobs.Client, host lua.HostConfig,
+	cfgLoader config.Loader, versions store.VersionService, refs *refHolders,
+	mgr *entitymanager.Manager, q jobs.Client, host lua.HostConfig,
 ) backgroundServices {
 	cfg := base.cfg
 
@@ -2964,7 +2964,7 @@ func startBackgroundServices(
 		envDuration("RELA_SOFT_DELETE_GC_INTERVAL", defaultSoftDeleteGCInterval))
 
 	gcStop, reevaluateGate := startDataMigration(
-		stateKV, migState, base.meta, st, cfg.Audit, versions, commentSvc, keeper,
+		stateKV, migState, base.meta, st, cfg.Audit, versions, refs.comments, refs.proposals,
 		migrationLockDir(cfg), hasMigrationsVia(cfgLoader),
 	)
 
@@ -3343,8 +3343,7 @@ func assembleServices(
 	// (TKT-0C57FS). Never fails boot; the stop func is torn down in Close —
 	// per-assembled, like the search closer.
 	background := startBackgroundServices(
-		base, st, stateKV, migState, cfgLoader, versions, refs.comments, refs.proposals, mgr, jobQueue,
-		readDeps.Host)
+		base, st, stateKV, migState, cfgLoader, versions, &refs, mgr, jobQueue, readDeps.Host)
 	defer func() {
 		if retErr != nil {
 			background.stop()

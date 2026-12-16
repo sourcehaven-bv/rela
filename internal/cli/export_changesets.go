@@ -152,28 +152,26 @@ func valuesToExport(vs []proposals.Value) ([]ExportChangeValue, error) {
 	}
 	out := make([]ExportChangeValue, len(vs))
 	for i, v := range vs {
-		base, err := decodeValue(v.Base)
-		if err != nil {
+		out[i] = ExportChangeValue{Property: v.Property, Unset: v.Unset}
+		if err := decodeValue(v.Base, &out[i].Base); err != nil {
 			return nil, err
 		}
-		proposed, err := decodeValue(v.Proposed)
-		if err != nil {
+		if err := decodeValue(v.Proposed, &out[i].Proposed); err != nil {
 			return nil, err
 		}
-		out[i] = ExportChangeValue{Property: v.Property, Base: base, Proposed: proposed, Unset: v.Unset}
 	}
 	return out, nil
 }
 
-func decodeValue(raw json.RawMessage) (any, error) {
+// decodeValue decodes a stored value into v. An absent value leaves v nil.
+func decodeValue(raw json.RawMessage, v *any) error {
 	if len(raw) == 0 {
-		return nil, nil
+		return nil
 	}
-	var v any
-	if err := json.Unmarshal(raw, &v); err != nil {
-		return nil, fmt.Errorf("value: %w", err)
+	if err := json.Unmarshal(raw, v); err != nil {
+		return fmt.Errorf("value: %w", err)
 	}
-	return v, nil
+	return nil
 }
 
 func timeOrNil(t time.Time) *time.Time {

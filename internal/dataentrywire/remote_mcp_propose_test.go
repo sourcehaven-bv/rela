@@ -282,15 +282,14 @@ func TestRemoteMCP_ProposeLiveClient(t *testing.T) {
 }
 
 // get sends a GET of path with token and decodes the JSON answer.
-func (r remoteProposals) get(t *testing.T, token, path string) (int, map[string]any) {
+func (r remoteProposals) get(t *testing.T, token, path string) (status int, body map[string]any) {
 	t.Helper()
-	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+path, nil)
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+path, http.NoBody)
 	require.NoError(t, err)
 	req.Header.Set(assertionHeader, token)
 	resp, err := http.DefaultClient.Do(req)
 	require.NoError(t, err)
 	defer func() { _ = resp.Body.Close() }()
-	var body map[string]any
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
 	return resp.StatusCode, body
 }
@@ -313,9 +312,13 @@ func TestChangesetAPI_RemoteMCP(t *testing.T) {
 	require.Equal(t, http.StatusOK, status, cs)
 	assert.Len(t, cs["ops"], 1)
 
+	theirs, _ := r.propose(t, "bob", "create_entity", ticketArgs(nil))
 	status, other := r.get(t, "bob", "/api/v1/_changesets/mine")
 	require.Equal(t, http.StatusOK, status, other)
-	assert.Empty(t, other["changesets"])
+	found, ok = other["changesets"].([]any)
+	require.True(t, ok, other)
+	require.Len(t, found, 1, "only bob's own")
+	assert.Equal(t, theirs, found[0].(map[string]any)["id"])
 	foreign, _ := r.get(t, "bob", "/api/v1/_changesets/mine/"+id)
 	missing, _ := r.get(t, "bob", "/api/v1/_changesets/mine/CS-ZZZZZZ")
 	assert.Equal(t, http.StatusNotFound, foreign)
