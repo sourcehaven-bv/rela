@@ -35,6 +35,8 @@ func (w *sweepWorld) call(name string) error {
 	return w.fail[name]
 }
 
+func (w *sweepWorld) Prune(context.Context, time.Time) error { return nil }
+
 func (w *sweepWorld) StoredRefs(_ context.Context, after entity.Ref, limit int) ([]entity.Ref, error) {
 	if err := w.call("refs"); err != nil {
 		return nil, err

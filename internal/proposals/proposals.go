@@ -421,6 +421,8 @@ type Usage struct {
 // happens to the entities. The methods that return a number give that of the
 // changesets they changed, and 0 when there was nothing left to do.
 type Upkeep interface {
+	// Prune removes expired changesets, skipping locked rows until a later pass.
+	Prune(ctx context.Context, now time.Time) error
 	// RenameEntity rewrites op targets and relation endpoints from from to
 	// to, after a rename. It skips what the changeset itself creates, see
 	// [End.Own]: that only shares the id. A pending create of to becomes stale when

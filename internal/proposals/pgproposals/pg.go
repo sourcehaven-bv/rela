@@ -120,7 +120,7 @@ func (s *Store) Create(ctx context.Context, cs proposals.Changeset, now time.Tim
 }
 
 // prune removes expired changesets that no other transaction holds.
-func prune(ctx context.Context, tx pgx.Tx, now time.Time) error {
+func prune(ctx context.Context, tx DBTX, now time.Time) error {
 	if _, err := tx.Exec(ctx, `
 		DELETE FROM changesets WHERE id IN (
 			SELECT id FROM changesets WHERE expires_at <= $1 FOR UPDATE SKIP LOCKED)`, now); err != nil {

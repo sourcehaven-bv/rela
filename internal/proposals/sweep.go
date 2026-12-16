@@ -30,6 +30,8 @@ const (
 
 // SweepStore is the part of a [Store] that the [Sweeper] uses.
 type SweepStore interface {
+	// Prune removes expired changesets, skipping locked rows until a later pass.
+	Prune(ctx context.Context, now time.Time) error
 	StoredRefs(ctx context.Context, after entity.Ref, limit int) ([]entity.Ref, error)
 	RenameEntity(ctx context.Context, from, to string, now time.Time) error
 	EraseEntity(ctx context.Context, ref entity.Ref, now time.Time) (int, error)
@@ -130,7 +132,8 @@ func (s *Sweeper) Tick(ctx context.Context) (SweepReport, error) {
 	}
 	err := s.lookAgain(ctx, &rep)
 	if now := s.Clock(); s.scanned.IsZero() || now.Sub(s.scanned) >= SweepInterval {
-		scanErr := s.scan(ctx, &rep)
+		pruneErr := s.Store.Prune(ctx, now)
+		scanErr := errors.Join(pruneErr, s.scan(ctx, &rep))
 		if scanErr == nil {
 			s.scanned = now
 		}

@@ -42,6 +42,11 @@ func (s *upkeep) each(ctx context.Context, now time.Time, fn func(cs *proposals.
 	return s.flush(ctx, d)
 }
 
+// Prune implements [proposals.Upkeep.Prune].
+func (s *upkeep) Prune(ctx context.Context, now time.Time) error {
+	return s.each(ctx, now, func(*proposals.Changeset) bool { return false })
+}
+
 // RenameEntity implements [proposals.Upkeep.RenameEntity].
 func (s *upkeep) RenameEntity(ctx context.Context, from, to string, now time.Time) error {
 	if err := proposals.CheckRename(from, to); err != nil {
