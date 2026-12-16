@@ -1,13 +1,7 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -50,13 +44,12 @@ asserted_role_assignments:
 assignments:
   system:provisioner: admin
 `)
-	for id, email := range map[string]string{"PER-1": "a@x", "PER-2": "b@x", "PER-3": "c@x"} {
-		writeFile(t, filepath.Join(root, "entities", "persons", id+".md"),
-			"---\nid: "+id+"\ntype: person\nemail: "+email+"\n---\n")
-	}
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	for id, email := range map[string]string{"PER-1": "a@x", "PER-2": "b@x", "PER-3": "c@x"} {
+		seedEntity(t, svc, id, "person", map[string]any{"email": email})
+	}
 
 	ctx := context.Background()
 	roles := appbuild.IDPRoles(svc)

@@ -1,5 +1,3 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
@@ -16,6 +14,7 @@ import (
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
@@ -107,7 +106,9 @@ func relationRulesServices(t *testing.T) (*appbuild.Services, *audit.Memory) {
 		t.Fatalf("Discover: %v", err)
 	}
 	sink := audit.NewMemory()
-	svc, err := appbuild.New(appbuild.Config{FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink})
+	svc, err := appbuild.New(appbuild.Config{
+		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink, DatabaseURL: backendtest.DSN(t),
+	})
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
@@ -128,9 +129,14 @@ func seedRow(t *testing.T, svc *appbuild.Services, typ, id string, face entity.F
 	}
 }
 
-func deniedRules(sink *audit.Memory) []audit.Record {
+func deniedRules(t *testing.T, svc *appbuild.Services, sink *audit.Memory) []audit.Record {
+	t.Helper()
+	recs, ok := backendtest.AuditRecords(t, svc)
+	if !ok {
+		recs = sink.Records()
+	}
 	var out []audit.Record
-	for _, r := range sink.Records() {
+	for _, r := range recs {
 		if r.Op == audit.OpDeniedWrite {
 			out = append(out, r)
 		}
@@ -171,7 +177,7 @@ func TestRemoteMCP_RelationRules(t *testing.T) {
 		if res := call(tc.tool, "blocks", tc.to); !res.IsError {
 			t.Errorf("%s succeeded: %s", tc.tool, toolText(res))
 		}
-		denied := deniedRules(sink)
+		denied := deniedRules(t, svc, sink)
 		if len(denied) != i+1 || !strings.Contains(denied[i].Summary, tc.rule) {
 			t.Errorf("%s: denied-write records = %+v, want one more naming %s", tc.tool, denied, tc.rule)
 		}
