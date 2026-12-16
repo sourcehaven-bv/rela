@@ -52,7 +52,7 @@ type changesetsHandler struct {
 
 // SetChangesets installs the reader of the proposer routes. The changesets
 // read are those proposed over the remote MCP endpoint by the same user,
-// organisation, principal type and scopes; toolForPath gives these routes the
+// organization, principal type and scopes; toolForPath gives these routes the
 // MCP tool so the keys match. No client id is in the key. A package function
 // because App is at its plimsoll method cap. Call it before serving.
 //

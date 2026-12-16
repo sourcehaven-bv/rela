@@ -2406,7 +2406,7 @@ error once and stores no proposals: a server without a cache directory, or a
 PostgreSQL build whose entity store is not a PostgreSQL store.
 
 - **Proposers read only their own.** `/api/v1/_changesets/mine` lists the
-  changesets of the caller, matched on the user, organisation, principal
+  changesets of the caller, matched on the user, organization, principal
   type and scopes. There is no client id in that key: two clients that
   share all four read each other's changesets. Every other changeset
   answers the same `404` as one that does not exist.

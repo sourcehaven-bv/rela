@@ -17,6 +17,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 )
 
 // TestProposals_OffWithoutCacheDir pins that a project on disk without a cache
@@ -56,9 +57,7 @@ func TestProposals_OffWithoutCacheDir(t *testing.T) {
 func countErrors(t *testing.T) func() int {
 	t.Helper()
 	h := &errorCounter{}
-	prev := slog.Default()
-	slog.SetDefault(slog.New(h))
-	t.Cleanup(func() { slog.SetDefault(prev) })
+	logtest.SetDefault(t, h)
 	return h.count
 }
 

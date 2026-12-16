@@ -1089,7 +1089,7 @@ use them.
 | `GET /api/v1/_changesets/mine/{id}` | One of your changesets with its changes. |
 
 A changeset is yours when it was proposed over remote MCP by the same user,
-organisation, principal type and scopes. rela does not tell two clients apart
+organization, principal type and scopes. rela does not tell two clients apart
 when they share all four, so such clients read each other's changesets. A
 changeset that differs in any of them, or that does not exist, answers the
 same `404`. A request without a signed-in
