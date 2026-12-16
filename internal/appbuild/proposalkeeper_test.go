@@ -669,7 +669,7 @@ func TestProposalSweep_RunsInTheLeader(t *testing.T) {
 	p.respell(t, "N-1", "n-1")
 	signal := &signalingStore{Store: p.props, renamed: make(chan string, 1)}
 	base, err := appbuild.NewSharedBase(p.svc.Base().Config(),
-		appbuild.WithProposals(signal), appbuild.WithBackgroundAutomationJobs())
+		appbuild.WithProposals(signal), appbuild.WithBackgroundAutomationJobs(), appbuild.WithClock(p.now))
 	require.NoError(t, err)
 	svc, err := base.Assemble(p.svc.Store(), p.svc.Searcher(), p.svc.VisibleSearcher(), nil)
 	require.NoError(t, err)

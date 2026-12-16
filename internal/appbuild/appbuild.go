@@ -2375,6 +2375,14 @@ type SharedBase struct {
 	// [flowConfigPolicy]). The engine compiles older run versions against
 	// it too. Nil when the project has no acl.yaml.
 	flowsPolicy *acl.Policy
+	reassemblyState
+	// validationMode is the deployment's validation policy, resolved once
+	// per base by [validationModeFor] so a bad value fails the boot.
+	validationMode entitymanager.ValidationMode
+}
+
+// reassemblyState groups the resources carried across a configuration reload.
+type reassemblyState struct {
 	// reassembly marks a base built to re-assemble against an ALREADY-OPEN
 	// store, so [assemble] skips the store-open-only steps. Set by
 	// [SharedBase.ForReassembly]; false for a base that will open its own store.
@@ -2414,9 +2422,6 @@ type SharedBase struct {
 	// re-assembly, so one sink serves the whole reassembly chain. Nil
 	// otherwise; [withSQLAudit] then builds one on a database tier.
 	sqlAudit *sqlaudit.Sink
-	// validationMode is the deployment's validation policy, resolved once
-	// per base by [validationModeFor] so a bad value fails the boot.
-	validationMode entitymanager.ValidationMode
 }
 
 // attachmentLocker is the predecessor's attachment lock on a re-assembly,
