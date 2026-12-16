@@ -28,6 +28,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -279,4 +280,41 @@ func TestChangesetAPI_ToolIsMCP(t *testing.T) {
 	} {
 		assert.Equal(t, want, toolForPath(path), path)
 	}
+}
+
+// countedResolver counts the header batches of the describe route.
+type countedResolver struct {
+	changesetResolver
+	batches int
+}
+
+func (c *countedResolver) ResolveHeadersErr(
+	ctx context.Context, w visibility.World, refs []entity.Ref,
+) (map[entity.Ref]visibility.ResolvedHeader, error) {
+	c.batches++
+	return c.changesetResolver.ResolveHeadersErr(ctx, w, refs)
+}
+
+// TestChangesetAPI_DescribeBudget pins that showing a changeset resolves its
+// targets in one batch, whatever the number of ops.
+func TestChangesetAPI_DescribeBudget(t *testing.T) {
+	measure := func(n int) (batches, entities int) {
+		f := newChangesetFixture(t, n)
+		ops := make([]proposals.Op, n)
+		for i := range ops {
+			ops[i] = proposalstest.PatchOp(fmt.Sprintf("TKT-%04d", i+1))
+		}
+		id := f.propose(t, "P1", 1, ops...)
+		counted := &countedResolver{changesetResolver: f.app.changesets.resolver}
+		f.app.changesets.resolver = counted
+		before := f.ctr()
+		rec := f.get(t, "P1", ownChangesetsPath+"/"+id, writemode.Live)
+		require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+		return counted.batches, f.ctr() - before
+	}
+	oneBatches, oneEntities := measure(1)
+	manyBatches, manyEntities := measure(50)
+	assert.Equal(t, 1, oneBatches)
+	assert.Equal(t, 1, manyBatches)
+	assert.Equal(t, oneEntities, manyEntities)
 }
