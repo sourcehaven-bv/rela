@@ -7,8 +7,6 @@ import (
 	"fmt"
 	"log/slog"
 
-	"github.com/jackc/pgx/v5"
-
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/pgproposals"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -25,7 +23,7 @@ func storeProposalsFor(st store.Store) (proposalsShared, bool, error) {
 		slog.Error("proposals: store is not a pgstore; proposals are kept in memory and lost on restart")
 		return proposalsShared{store: memoryProposals()}, true, nil
 	}
-	schema, err := currentSchema(context.Background(), db)
+	schema, err := pgproposals.Schema(context.Background(), db)
 	if err != nil {
 		return proposalsShared{}, true, err
 	}
@@ -52,7 +50,7 @@ func (t txProposals) on(ctx context.Context, view store.Store) (proposals.Store,
 	if tx == nil {
 		return t.pool, nil
 	}
-	theirs, err := currentSchema(ctx, tx)
+	theirs, err := pgproposals.Schema(ctx, tx)
 	if err != nil {
 		return nil, err
 	}
@@ -61,17 +59,4 @@ func (t txProposals) on(ctx context.Context, view store.Store) (proposals.Store,
 			theirs, t.schema)
 	}
 	return pgproposals.New(tx)
-}
-
-// schemaQuerier is what currentSchema needs of a connection.
-type schemaQuerier interface {
-	QueryRow(ctx context.Context, sql string, args ...any) pgx.Row
-}
-
-func currentSchema(ctx context.Context, db schemaQuerier) (string, error) {
-	var schema string
-	if err := db.QueryRow(ctx, `SELECT current_schema()`).Scan(&schema); err != nil {
-		return "", fmt.Errorf("appbuild: proposals: current schema: %w", err)
-	}
-	return schema, nil
 }

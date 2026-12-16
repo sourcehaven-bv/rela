@@ -762,6 +762,8 @@ deps:
       - dataentryconfig
       # records: `rela export --all` writes every record row (records.Each).
       - records
+      # proposals: `rela export --all` writes every stored changeset.
+      - proposals
       - sqlitedb
       - datamigration
       - entitymanager
