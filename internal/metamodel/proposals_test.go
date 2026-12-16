@@ -1,7 +1,6 @@
 package metamodel_test
 
 import (
-	"strings"
 	"testing"
 	"time"
 
@@ -31,7 +30,7 @@ func TestProposalLifetimes(t *testing.T) {
 			m, err := metamodel.Parse([]byte("version: \"1\"\nentities:\n  note:\n    label: Note\n    id_prefix: \"N-\"\n    properties:\n      title: {type: string}\n" + tc.block))
 			if tc.err != "" {
 				require.Error(t, err)
-				assert.True(t, strings.Contains(err.Error(), tc.err), err.Error())
+				assert.Contains(t, err.Error(), tc.err)
 				return
 			}
 			require.NoError(t, err)
