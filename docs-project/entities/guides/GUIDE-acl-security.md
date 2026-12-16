@@ -2147,8 +2147,9 @@ outputs and promotes. On CalDAV and in an `llm:` action the edge is judged again
 on the stored entity. If it is refused then, rela deletes the new entity again as the caller. Without a delete
 grant on the type the entity stays, without the edge, and the error says so.
 
-On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
-when a relation rule refuses it. Putting an existing to-do in a collection keeps
+On CalDAV, adding a to-do to a collection gets a `403` whenever the write is
+refused, by a relation rule, the ACL or a limit on memberships. Removing it
+from one gets a `403` when a relation rule refuses it. Putting an existing to-do in a collection keeps
 a changed title or status from the same request, because that is written first. Some
 clients, such as Thunderbird, move a to-do by adding it to the new collection
 and then removing it from the old one. The `403` on the first step tells the
