@@ -4414,6 +4414,7 @@ entity_views:
 | `duplicate`   | mapping | Narrows what a duplicate of this type copies — see below |
 | `mentioned_by_panel` | bool | `false` hides the built-in "Mentioned by" panel on this type's page |
 | `mentioned_by_hide_id` | bool | `true` leaves the entity ID off the rows of that panel |
+| `change_log` | mapping | Shapes the Changes tab of this type's page — see below |
 
 An entry may carry any of these fields. An entry that declares none is a
 load error, since it configures nothing. The former `detail_view` field is
@@ -4424,6 +4425,42 @@ The "Mentioned by" panel lists the entities whose body mentions the one on the
 page. It is shown by default. It is hidden when `mentioned_by_panel` is
 `false`, and when the type's view collects backlinks itself through a
 [`mentioned_by` step](#backlinks-mentioned_by).
+
+#### Change log
+
+`change_log` shapes the Changes tab on this type's entity page. The server
+applies it to `GET /api/v1/_changes/<type>/<id>`, so every client gets the
+same list.
+
+```yaml
+entity_views:
+  ticket:
+    change_log:
+      combine_within: 10m
+      hide_properties: [sync_hash]
+      hide_system: true
+      show_values: true
+```
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `combine_within` | duration | Combines consecutive updates by the same person, tool and trigger into one entry while the entry spans at most this long. From `1s` to `24h`; empty or `0` combines nothing. |
+| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties is left out. |
+| `hide_system` | bool | Leaves out changes by `system:*` and `integration:*` identities and by the identity provider webhook. |
+| `show_values` | bool | Shows the old and new value of each changed property. Default `true`. |
+
+A combined entry carries `count`, `first_seq` and `first_time`, and lists
+every property its updates changed. A combined property shows the value
+before the first update and after the last one.
+
+Values are kept at write time, beside the audit record, on the SQLite and
+PostgreSQL backends; see [the audit log guide](audit-log.md). A property
+shows its values only when the reader may see its past values on every row
+of the type. Otherwise the entry names the property without values, or
+leaves it out where the reader may not see it at all.
+
+These settings only leave changes out or combine them. They are not access
+control: the global audit view and `/api/v1/_audit` still show every record.
 
 #### Mentions after a rename
 

@@ -274,6 +274,11 @@ type FieldVerdictResolver interface {
 	// a resolver missing it would otherwise default to "visible" and reopen
 	// the hidden-value oracle (BUG-WJSYQT).
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
+	// FieldValueVisibleOnEveryRow is FieldVisibleOnEveryRow under the
+	// rules of a historical snapshot. The change list serves a past value
+	// of a property only when it holds (TKT-60J7BMC). Required for the same
+	// reason: a missing method must not default to "visible".
+	FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
 	// SearchFieldScope is the search form of FieldVerdicts: what the
 	// resolver hides on an entity read, compiled for a search over
 	// entityType. Required for the same reason as FieldVisibleOnEveryRow:

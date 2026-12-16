@@ -211,7 +211,7 @@ func writeRelationTriggerSet(
 		if _, uErr := st.UpdateEntityIf(ctx, next, pinned); uErr != nil {
 			return uErr
 		}
-		if aErr := m.recordEntityAudit(ctx, st, audit.OpUpdateEntity, next, summary); aErr != nil {
+		if aErr := m.recordUpdateAudit(ctx, st, stored, next, summary); aErr != nil {
 			return aErr
 		}
 		return runUpdateHook(ctx, deps, st, stored, next)

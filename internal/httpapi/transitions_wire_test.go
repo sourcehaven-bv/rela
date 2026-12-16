@@ -321,3 +321,8 @@ func TestTransitionsWire_ReadOnlyFieldNotAllowed(t *testing.T) {
 		t.Errorf("guarded move = %+v, want its guard reason kept", got[1])
 	}
 }
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (f fakeTransitionResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return f.FieldVisibleOnEveryRow(ctx, entityType, property)
+}
