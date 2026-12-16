@@ -789,7 +789,7 @@ func testRoundTripsValues(t *testing.T, newStore Factory) {
 	ctx := context.Background()
 	op := proposals.Op{
 		Kind: proposals.OpPatch, Target: entity.Ref{ID: "P-1", Face: mustFace(t, "draft")}, Type: "policy",
-		BaseVersion: "abc", Warnings: []string{"title is long"},
+		BaseVersion: "abc", Warnings: []proposals.Warning{{Code: "too_long", Path: "/properties/title", Detail: "title is long"}},
 		Values: []proposals.Value{
 			{Property: "owner", Base: json.RawMessage(`"x"`), Unset: true},
 			{Property: "tags", Proposed: json.RawMessage(`{"z": 1,  "a":[ "b" ]}`)},
@@ -807,7 +807,8 @@ func testRoundTripsValues(t *testing.T, newStore Factory) {
 	stored := got.Ops[0].Values[1].Proposed
 	assert.Len(t, stored, len(`{"z":1,"a":["b"]}`), "compacted")
 	assert.Less(t, bytes.Index(stored, []byte(`"z"`)), bytes.Index(stored, []byte(`"a"`)), "key order kept")
-	assert.Equal(t, []string{"title is long"}, got.Ops[0].Warnings)
+	assert.Equal(t, []proposals.Warning{{Code: "too_long", Path: "/properties/title", Detail: "title is long"}},
+		got.Ops[0].Warnings)
 	assert.Equal(t, "abc", got.Ops[0].BaseVersion)
 	assert.Equal(t, rel.Relation.From, got.Ops[1].Relation.From)
 	assert.JSONEq(t, `3`, string(got.Ops[1].Relation.Values[0].Proposed))

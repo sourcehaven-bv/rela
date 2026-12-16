@@ -191,26 +191,33 @@ func plainNumbers(v any) any {
 	return v
 }
 
-// storedWarnings returns the warnings as the store takes them: cleaned, cut
-// and at most [proposals.MaxWarnings]. The receipt has the full ones.
-func storedWarnings(ws []entity.Warning) []string {
+// moreWarnings is the code of the last stored warning when an op had more
+// than [proposals.MaxWarnings].
+const moreWarnings = "more_warnings"
+
+// storedWarnings returns the warnings as the store takes them: code, path and
+// detail cleaned and cut, and at most [proposals.MaxWarnings]. The receipt has
+// the full ones.
+func storedWarnings(ws []entity.Warning) []proposals.Warning {
 	if len(ws) == 0 {
 		return nil
 	}
-	out := make([]string, 0, min(len(ws), proposals.MaxWarnings))
+	out := make([]proposals.Warning, 0, min(len(ws), proposals.MaxWarnings))
 	for i, w := range ws {
 		if i == proposals.MaxWarnings-1 && len(ws) > proposals.MaxWarnings {
-			out = append(out, fmt.Sprintf("and %d more warnings", len(ws)-i))
+			out = append(out, proposals.Warning{
+				Code: moreWarnings, Detail: fmt.Sprintf("and %d more warnings", len(ws)-i),
+			})
 			break
 		}
-		text := w.Detail
-		if text == "" {
-			text = w.Code
+		code := cleanText(w.Code, proposals.MaxLabelRunes)
+		if code == "" {
+			code = "warning"
 		}
-		if w.Path != "" {
-			text = w.Path + ": " + text
-		}
-		out = append(out, cleanText(text, proposals.MaxNoteRunes))
+		out = append(out, proposals.Warning{
+			Code: code, Path: cleanText(w.Path, proposals.MaxLabelRunes),
+			Detail: cleanText(w.Detail, proposals.MaxNoteRunes),
+		})
 	}
 	return out
 }

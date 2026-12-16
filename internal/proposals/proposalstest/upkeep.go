@@ -182,7 +182,7 @@ func testEraseRelation(t *testing.T, newStore Factory) {
 	text := json.RawMessage(`"` + secret + `"`)
 	full := func(op proposals.Op) proposals.Op {
 		op.Relation.Values = []proposals.Value{{Property: "why", Proposed: text}}
-		op.Body, op.Warnings = &proposals.Text{Proposed: secret}, []string{secret}
+		op.Body, op.Warnings = &proposals.Text{Proposed: secret}, []proposals.Warning{{Code: "w", Detail: secret}}
 		return op
 	}
 	otherType := RelateOp(gone, "T-2")

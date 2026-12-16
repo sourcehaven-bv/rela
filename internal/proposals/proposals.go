@@ -263,6 +263,14 @@ type Erasure struct {
 	SizeShift int `json:"size_shift,omitempty"`
 }
 
+// Warning is a validation warning of an op. It is kept in parts, so a reviewer
+// can be shown only the warnings whose Path is a property they may see.
+type Warning struct {
+	Code   string `json:"code"`
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // Op is one proposed write. It is a store document, never served to a client
 // as is: BaseVersion and [Resolution.Version] must stay on the server.
 //
@@ -294,7 +302,7 @@ type Op struct {
 	AddsFace bool `json:"adds_face,omitempty"`
 	Erasure
 	Relation *Relation `json:"relation,omitempty"`
-	Warnings []string  `json:"warnings,omitempty"`
+	Warnings []Warning `json:"warnings,omitempty"`
 	State    OpState   `json:"state"`
 	// ClaimHash and ClaimUntil are set while State is applying. The hash is
 	// [HashToken] of the claimant's token; the token itself is never stored.
@@ -601,7 +609,7 @@ func (op Op) Size() int {
 		n += len(r.Type) + len(r.From.ID) + len(r.From.Face) + len(r.To) + valuesSize(r.Values)
 	}
 	for _, w := range op.Warnings {
-		n += len(w)
+		n += len(w.Code) + len(w.Path) + len(w.Detail)
 	}
 	return n
 }
