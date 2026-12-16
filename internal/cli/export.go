@@ -65,6 +65,10 @@ type FullExport struct {
 	// no longer declares, ordered by type, owner and then (ts, id). Absent
 	// when there are none.
 	Records []records.Record `json:"records,omitempty" yaml:"records,omitempty"`
+	// Changesets holds every stored changeset, ordered by id. Absent when
+	// there are none. It copies base values and proposer names out of the
+	// reach of a later erasure, as Records does.
+	Changesets []ExportChangeset `json:"changesets,omitempty" yaml:"changesets,omitempty"`
 }
 
 // recordReader is the part of the record store the export reads.
@@ -184,7 +188,13 @@ func (c *ExportCmd) exportAllData(ctx context.Context, svc *readServices) error 
 	if err != nil {
 		return err
 	}
-	fullExport := FullExport{Entities: exportEntities, Relations: exportRelations, Records: exportRecords}
+	exportChangesets, err := allChangesets(ctx, svc)
+	if err != nil {
+		return err
+	}
+	fullExport := FullExport{
+		Entities: exportEntities, Relations: exportRelations, Records: exportRecords, Changesets: exportChangesets,
+	}
 
 	switch c.Format {
 	case "json":

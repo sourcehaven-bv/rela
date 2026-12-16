@@ -141,10 +141,6 @@ func (q *captureQueue) Enqueue(_ context.Context, j jobs.Job) error {
 // Test-only.
 func ProposalLimiter(s *Services) *proposer.Limiter { return s.proposals.limiter }
 
-// ProposalStore returns the proposal store that s shares with its successors,
-// nil when s has none. Test-only.
-func ProposalStore(s *Services) proposals.Store { return s.proposals.store }
-
 // ProposalSweepTick runs one tick of the proposal sweep that s's realtime worker
 // runs, without its lock. ok is false when s has none. The worker must not be
 // running. Test-only: it lets a test drive the sweep with its own clock.
