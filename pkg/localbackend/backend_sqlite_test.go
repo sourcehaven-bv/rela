@@ -238,7 +238,7 @@ func TestRenameOldConfig_Folder(t *testing.T) {
 	renamed, err = RenameOldConfig(ctx, root)
 	assert.False(t, renamed)
 	require.ErrorIs(t, err, config.ErrRenamedFile)
-	assert.NotErrorIs(t, err, config.ErrRenamedStored)
+	require.NotErrorIs(t, err, config.ErrRenamedStored)
 
 	db := t.TempDir()
 	writeTestFile(t, db, "schema.yaml", testSchema)
