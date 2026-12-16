@@ -71,6 +71,9 @@ type Host struct {
 	// with 405 a write from a context whose edge request was a read; no
 	// handler runs. It never serves a UI's own MountAPI routes or the
 	// event stream.
+	// A Configure save or migration must run synchronously as the only
+	// write of its UI request. The server suspends the enclosing write
+	// count while the call waits for other writers to finish.
 	API http.RoundTripper
 	// Watch streams live changes to subs for the principal on ctx, which
 	// must come from a request that passed the /api/ edge less than

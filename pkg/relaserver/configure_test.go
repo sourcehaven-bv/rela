@@ -13,6 +13,7 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
@@ -194,6 +195,30 @@ func TestValidateConfigEditing(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+// A UI posts to its own route and calls Configure through the host's
+// loopback transport with the same context. Only the outer POST is counted.
+func TestPause_NestedConfigure(t *testing.T) {
+	srv, _ := configServer(t)
+	g := srv.cur.Load()
+	configure := nestedConfigure(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		assert.Zero(t, g.writes.Load())
+		assert.Positive(t, g.inflight.Load())
+		resume, err := srv.pause(r.Context(), g)
+		if assert.NoError(t, err) {
+			resume()
+		}
+	}))
+	// Dispatch through the serving generation, as a mounted UI would.
+	g.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.EqualValues(t, 1, g.writes.Load())
+		req := httptest.NewRequestWithContext(r.Context(), http.MethodPost, httpapi.ConfigurePath+"/save", http.NoBody)
+		configure.ServeHTTP(w, req)
+		assert.EqualValues(t, 1, g.writes.Load())
+	})
+	require.True(t, g.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/submit", http.NoBody)))
+	require.Zero(t, g.writes.Load())
 }
 
 // TestPause_HoldsRecordWrites pins the write freeze a save puts on the
