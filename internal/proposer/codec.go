@@ -215,11 +215,20 @@ func storedWarnings(ws []entity.Warning) []proposals.Warning {
 			code = "warning"
 		}
 		out = append(out, proposals.Warning{
-			Code: code, Path: cleanText(w.Path, proposals.MaxLabelRunes),
-			Detail: cleanText(w.Detail, proposals.MaxNoteRunes),
+			Code: code, Path: storedPath(w.Path), Detail: cleanText(w.Detail, proposals.MaxNoteRunes),
 		})
 	}
 	return out
+}
+
+// storedPath is the path of a warning as stored, or empty when the path is too
+// long to keep whole: a cut path would point at another place.
+func storedPath(path string) string {
+	clean := cleanText(path, proposals.MaxLabelRunes+1)
+	if utf8.RuneCountInString(clean) > proposals.MaxLabelRunes {
+		return ""
+	}
+	return clean
 }
 
 // cleanText makes s pass [proposals.CheckText] with limit: control characters

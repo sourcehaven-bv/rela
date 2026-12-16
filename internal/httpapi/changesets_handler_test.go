@@ -194,9 +194,11 @@ func TestChangesetAPI_RefusesWithoutIdentity(t *testing.T) {
 	f := newChangesetFixture(t, 1)
 	f.propose(t, "P1", 1)
 	for _, path := range []string{ownChangesetsPath, ownChangesetsPath + "/CS-000001"} {
-		rec := f.get(t, "", path, writemode.Live)
-		assert.Equal(t, http.StatusForbidden, rec.Code, path)
-		assert.Contains(t, rec.Body.String(), "no_identity")
+		for _, user := range []string{"", "P1\xff"} {
+			rec := f.get(t, user, path, writemode.Live)
+			assert.Equal(t, http.StatusForbidden, rec.Code, "%s as %q", path, user)
+			assert.Contains(t, rec.Body.String(), "no_identity")
+		}
 	}
 }
 
@@ -217,7 +219,8 @@ func TestChangesetAPI_AbsentWithoutStore(t *testing.T) {
 }
 
 // TestChangesetAPI_NoHiddenKeys walks the JSON of both routes: a version, a
-// claim or the user key would tell the caller about values or other clients.
+// claim, a value or a key of the proposer would tell the caller about hidden
+// values or other clients.
 func TestChangesetAPI_NoHiddenKeys(t *testing.T) {
 	f := newChangesetFixture(t, 1)
 	id := f.propose(t, "P1", 1, proposalstest.PatchOp("TKT-0001"))
@@ -227,8 +230,10 @@ func TestChangesetAPI_NoHiddenKeys(t *testing.T) {
 		var doc any
 		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &doc))
 		for _, key := range allJSONKeys(doc) {
-			assert.NotContains(t, []string{"version", "base_version", "claim_hash", "proposer_user", "user_key"}, key,
-				path)
+			assert.NotContains(t, []string{
+				"version", "base_version", "claim_hash", "claim_until", "proposer_user", "user_key", "identity",
+				"values", "base", "proposed", "warnings", "resolved",
+			}, key, path)
 		}
 	}
 }

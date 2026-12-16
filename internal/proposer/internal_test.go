@@ -179,6 +179,11 @@ func TestStoredWarnings(t *testing.T) {
 	assert.Equal(t, proposals.Warning{Code: moreWarnings, Detail: "and 6 more warnings"}, got[proposals.MaxWarnings-1])
 	assert.Len(t, storedWarnings(ws[:proposals.MaxWarnings]), proposals.MaxWarnings)
 	assert.Equal(t, []proposals.Warning{{Code: "c"}}, storedWarnings([]entity.Warning{{Code: "c"}}))
+
+	fits := "/" + strings.Repeat("a", proposals.MaxLabelRunes-1)
+	long := storedWarnings([]entity.Warning{{Code: "c", Path: fits}, {Code: "c", Path: fits + "b"}})
+	assert.Equal(t, fits, long[0].Path, "a path that fits is kept whole")
+	assert.Empty(t, long[1].Path, "a path too long is dropped, not cut")
 }
 
 func TestLimiter(t *testing.T) {
