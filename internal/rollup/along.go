@@ -43,12 +43,7 @@ func (a *Along) Lowers() bool {
 
 // Segment is one segment of an along walk: the canonical relation, the
 // direction walked, whether it repeats, and the entity types it reaches.
-type Segment struct {
-	Relation   string
-	SourceIsTo bool
-	Repeat     bool
-	Reaches    []string
-}
+type Segment = metamodel.AlongStep
 
 // Node is the compiled condition of one visited type. It reads only the
 // visited entity's stored properties, with their declared defaults filled
@@ -231,9 +226,7 @@ func compileSegments(
 // SegmentsOf converts resolved along steps to walk segments.
 func SegmentsOf(steps []metamodel.AlongStep) []Segment {
 	segs := make([]Segment, len(steps))
-	for i, s := range steps {
-		segs[i] = Segment{Relation: s.Relation, SourceIsTo: s.SourceIsTo, Repeat: s.Repeat, Reaches: s.Reaches}
-	}
+	copy(segs, steps)
 	return segs
 }
 

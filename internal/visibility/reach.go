@@ -7,18 +7,9 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// Reach returns the ids of the entities of rowType that the walk along
-// visits from source, in the reader's world (TKT-EEPNKCM). It is the walk
-// of an `along:` roll-up with the same gates: every entity the walk reaches
-// is gated by the reader's read query for its type, so an entity the reader
-// cannot read is not visited and the walk does not go on through it. An
-// entity of rowType is in the result when the walk reaches it at a node of
-// rowType; the source itself never is.
-//
-// overCap reports a walk over its row or hop cap ([store.AlongRowCap],
-// [store.AlongHopCap]); ids is then nil, never a truncated set. The ids
-// only narrow a gated read: the caller still gates and redacts every row.
-// The walk is one store call; on postgres and SQLite one statement.
+// Reach returns readable rowType IDs visited from source, excluding source.
+// The walk stops at unreadable entities. Callers still gate and redact rows.
+// Exceeding the row or hop cap returns nil IDs and overCap, never partial results.
 //
 // Nil: a nil Rollups or a nil along reaches nothing.
 func (r *Rollups) Reach(
