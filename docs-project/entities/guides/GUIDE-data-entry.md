@@ -680,8 +680,8 @@ is `purple`.
 
 This is the one list of color names. Every key that takes a color accepts
 every hue and alias: `styles:`, a list group's `color`, and the `color` of a
-calendar, gantt or sankey source. Only `styles:` and the dashboard matrix also
-take a shade or your own name.
+calendar, gantt or sankey source. `styles:`, the dashboard matrix and a list
+group's `color` also take a shade or your own name.
 
 Every hue except `purple` has the shades `50`, `100`, `200`, `300`, `400`,
 `500`, `600`, `700`, `800` and `900`. `50` is the lightest and `900` the
@@ -2984,7 +2984,7 @@ lists:
 | Key        | Type   | Description |
 |------------|--------|-------------|
 | `property` | string | The property to group by. Required. It must be a single value, not a `list: true` property. |
-| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (a hue or alias from [Color names](#color-names)). Needs an enum property. |
+| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (any [color name](#color-names): a hue such as `red`, a shade such as `red/700`, or a name under `palette.colors`). Needs an enum property. |
 | `buckets`  | string or map | `relative` groups a date by how far away it is; a map such as `{ by: month }` groups it by calendar unit. See [Date buckets](#date-buckets). |
 | `labels`   | map    | Section titles for the date buckets. Only with `buckets`. |
 | `max_rows` | int    | How many rows the list loads, from 1 to 2000. Default 500. |
