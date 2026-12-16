@@ -436,8 +436,10 @@ func collectionJoin(
 	if !ok {
 		return false, false, nil
 	}
-	key := b.membershipKey(dyn, driverID, entitypkg.Ref{ID: entityID})
-	q := store.RelationQuery{From: key.From, To: key.To, Type: key.Type}
+	q := store.RelationQuery{From: entityID, To: driverID, Type: dyn.Relation}
+	if dyn.Direction.IsIncoming() {
+		q.From, q.To = driverID, entityID
+	}
 	for _, err := range b.app.Services().Store.ListRelations(ctx, q) {
 		if err != nil {
 			return false, false, fmt.Errorf("caldav: read membership: %w", err)
