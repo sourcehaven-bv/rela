@@ -1,12 +1,12 @@
-// Package configedit edits a project's configuration files (schema.yaml and
-// app.yaml) on behalf of the in-app Configure space (TKT-F5NGMG).
+// Package configtree is the plain-tree form of rela's configuration files
+// and the allowlist that classifies a change to them.
 //
-// The browser edits the two files as plain trees and sends the whole edited
-// tree back. This package turns a YAML file into such a tree, checks that an
-// edited tree only touches what the Configure space may change, and merges it
-// back into the file's YAML syntax tree so comments and untouched lines stay
-// as the author wrote them.
-package configedit
+// A YAML file becomes a tree of *Map, []any and scalars, with key order and
+// list origins kept. [Diff] walks two trees and classifies every change as
+// editable, locked or protective; [CheckEdit] keeps the changes the Configure
+// space may not make. The package imports nothing from rela, so both the
+// Configure space and the config pipeline can use it.
+package configtree
 
 import (
 	"bytes"
@@ -126,15 +126,16 @@ func FromYAML(doc *yaml.Node) (any, error) {
 		}
 		return items, nil
 	case yaml.ScalarNode:
-		return scalarValue(doc), nil
+		return ScalarValue(doc), nil
 	case yaml.AliasNode:
 		return nil, fmt.Errorf("line %d: anchors and aliases are not supported", doc.Line)
 	}
 	return nil, fmt.Errorf("line %d: unsupported YAML node", doc.Line)
 }
 
-// scalarValue is the tree value of a scalar node.
-func scalarValue(n *yaml.Node) any {
+// ScalarValue is the tree value of a scalar node. JSON has no infinity or
+// NaN, so those floats keep the text the author wrote.
+func ScalarValue(n *yaml.Node) any {
 	switch n.ShortTag() {
 	case "!!null":
 		return nil
@@ -150,7 +151,6 @@ func scalarValue(n *yaml.Node) any {
 		}
 	case "!!float":
 		var f float64
-		// JSON has no infinity or NaN; those keep the text the author wrote.
 		if err := n.Decode(&f); err == nil && !math.IsInf(f, 0) && !math.IsNaN(f) {
 			return json.Number(strconv.FormatFloat(f, 'g', -1, 64))
 		}
@@ -185,7 +185,7 @@ func UnmarshalTree(raw json.RawMessage) (any, error) {
 // thousand nodes and nest a dozen deep; these bound the work a request can
 // cause well above that.
 const (
-	maxDepth = 64
+	MaxDepth = 64
 	maxNodes = 200_000
 )
 
@@ -196,8 +196,8 @@ type decoder struct {
 }
 
 func decodeValue(dec *decoder, depth int) (any, error) {
-	if depth > maxDepth {
-		return nil, fmt.Errorf("the tree nests deeper than %d levels", maxDepth)
+	if depth > MaxDepth {
+		return nil, fmt.Errorf("the tree nests deeper than %d levels", MaxDepth)
 	}
 	dec.nodes++
 	if dec.nodes > maxNodes {
@@ -276,7 +276,7 @@ func decodeMap(dec *decoder, depth int) (any, error) {
 	if !sawPairs {
 		return nil, fmt.Errorf("a mapping must be written as {%q: [[key, value], ...]}", mapMarker)
 	}
-	if _, err := dec.Token(); err != nil { // closing }
+	if _, err := dec.Token(); err != nil {
 		return nil, err
 	}
 	return m, nil
@@ -285,6 +285,9 @@ func decodeMap(dec *decoder, depth int) (any, error) {
 // maxOrigin bounds "$i"; no configuration list comes near it.
 const maxOrigin = 1 << 20
 
+// decodePairs reads a mapping's [key, value] pairs. It refuses the key "<<":
+// written out, it is a YAML merge key, which would graft its value onto the
+// mapping one level up from where it is checked.
 func decodePairs(dec *decoder, m *Map, depth int) error {
 	if tok, err := dec.Token(); err != nil || tok != json.Delim('[') {
 		return errors.New("a mapping's pairs must be an array")
@@ -306,9 +309,6 @@ func decodePairs(dec *decoder, m *Map, depth int) error {
 			return fmt.Errorf("duplicate key %q", key)
 		}
 		if key == "<<" {
-			// Written out, this key is a YAML merge key, which would graft
-			// its value onto the mapping one level up from where it is
-			// checked.
 			return errors.New("merge keys (<<) are not supported")
 		}
 		seen[key] = true
@@ -322,6 +322,6 @@ func decodePairs(dec *decoder, m *Map, depth int) error {
 		m.Keys = append(m.Keys, key)
 		m.Values = append(m.Values, v)
 	}
-	_, err := dec.Token() // closing ]
+	_, err := dec.Token()
 	return err
 }

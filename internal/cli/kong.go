@@ -120,7 +120,10 @@ type GlobalFlags struct {
 //
 // Raised 53 → 54 for `records` (TKT-EV8U8T4), a verb family like `lease`.
 //
-//plimsoll:max-fields=54
+// Raised 54 → 55 for `config` (TKT-I38VRBP), the read-only view of the config
+// pipeline; a verb family like `acl`.
+//
+//plimsoll:max-fields=55
 type CLI struct {
 	GlobalFlags `embed:""`
 
@@ -173,6 +176,7 @@ type CLI struct {
 	Template  TemplateCmd  `cmd:"" help:"Manage entity and relation templates."`
 	Analyze   AnalyzeCmd   `cmd:"" help:"Analyze the entity graph."`
 	ACL       ACLCmd       `cmd:"" name:"acl" help:"Audit the ACL policy (acl.yaml)."`
+	Config    ConfigCmd    `cmd:"" help:"Show how the configuration is built from its steps (read-only)."`
 	Rename    RenameCmd    `cmd:"" help:"Rename entities or relations."`
 	History   HistoryCmd   `cmd:"" help:"Show an entity's version history (postgres build)."`
 	Restore   RestoreCmd   `cmd:"" help:"Restore an entity to a past version (postgres build)."`
@@ -359,7 +363,7 @@ func requiresProject(cmd string) bool {
 	case "show", "list", "trace", "graph", "export", "render", "fmt", "schema",
 		"template", "create", "update", "delete", "link", "unlink",
 		"detach", "import", "normalize", "script", "scheduler",
-		"rename", "analyze", "acl", "attach", "attachments", "gc", "renumber",
+		"rename", "analyze", "acl", "config", "attach", "attachments", "gc", "renumber",
 		"sync", "history", "restore", "secrets",
 		"relation-history", "relation-restore", "history-tag", "history-purge", "relation-history-purge",
 		"dev", "token", "audit", "lease", "records", "channel", "reconcile", "remote":

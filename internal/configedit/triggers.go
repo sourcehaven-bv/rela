@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 // TriggerChecker judges a change to the flows.yaml triggers against the
@@ -62,7 +64,7 @@ func (s *Service) triggerProblems(ctx context.Context, cur *current, p *prepared
 	})
 	if err != nil {
 		return []Problem{{
-			Code: "acl_trigger", File: FlowsFile, Path: triggersKey,
+			Code: "acl_trigger", File: configtree.FlowsFile, Path: triggersKey,
 			Message: fmt.Sprintf("The automations could not be checked against acl.yaml (%v), "+
 				"so this change is made in flows.yaml directly.", err),
 		}}
@@ -71,12 +73,12 @@ func (s *Service) triggerProblems(ctx context.Context, cur *current, p *prepared
 	for _, f := range found {
 		if f.Form != "" {
 			out = append(out, Problem{
-				Code: "step_form", File: DataEntryFile, Path: "forms." + f.Form, Value: f.Form, Message: f.Message,
+				Code: "step_form", File: configtree.DataEntryFile, Path: "forms." + f.Form, Value: f.Form, Message: f.Message,
 			})
 			continue
 		}
 		out = append(out, Problem{
-			Code: "acl_trigger", File: FlowsFile, Path: triggersKey + "." + f.Trigger, Value: f.Trigger,
+			Code: "acl_trigger", File: configtree.FlowsFile, Path: triggersKey + "." + f.Trigger, Value: f.Trigger,
 			Message: f.Message,
 		})
 	}

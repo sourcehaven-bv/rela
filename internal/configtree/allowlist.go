@@ -1,4 +1,4 @@
-package configedit
+package configtree
 
 import (
 	"cmp"
@@ -747,6 +747,54 @@ func holdsEditable(file File, path []string) bool {
 	return anyMatch(editable[file], normalize(file, path), prefixOf)
 }
 
+// Kind says what happened at a path.
+type Kind string
+
+// The kinds of change [Diff] reports.
+const (
+	Added     Kind = "added"
+	Changed   Kind = "changed"
+	Removed   Kind = "removed"
+	Reordered Kind = "reordered"
+)
+
+// Class says who may make a change.
+type Class string
+
+// The classes of change. Editable is what the Configure space may make.
+// Locked is everything else that adds or changes config, code included.
+// Protective removes or loosens a restriction.
+const (
+	Editable   Class = "editable"
+	Locked     Class = "locked"
+	Protective Class = "protective"
+)
+
+// A Change is one difference between two trees of a file.
+type Change struct {
+	File File `json:"file"`
+	// Path is the dotted path with list indexes, as [Violation.Path].
+	Path string `json:"path"`
+	// Ref is the same path with a list item named by its first identity
+	// key ("[label=Tickets]"), or by its index in brackets when it has none.
+	Ref   string `json:"ref"`
+	Kind  Kind   `json:"kind"`
+	Class Class  `json:"class"`
+}
+
+// IdentityKeys are the keys that name an item in a configuration list, in the
+// order they are tried.
+var IdentityKeys = []string{"name", "id", "property", "relation", "group", "label", "entity", "list", "form"}
+
+// Diff compares two trees of file and returns every change, classified, in
+// the order the walk meets them. A file with no allowlist classifies every
+// change as locked.
+func Diff(file File, before, after any) []Change {
+	w := walker{file: file}
+	w.diff(loc{}, before, after)
+	return w.out
+}
+
 // A Violation is an edit the Configure space may not make.
 type Violation struct {
 	File File   `json:"file"`
@@ -758,33 +806,67 @@ type Violation struct {
 // CheckEdit compares an edited tree with the file's current tree and returns
 // every change the allowlist refuses, in path order.
 func CheckEdit(file File, before, after any) []Violation {
-	c := checker{file: file}
-	c.diff(nil, nil, before, after)
-	slices.SortFunc(c.out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
-	return c.out
+	var out []Violation
+	for _, c := range Diff(file, before, after) {
+		if c.Class != Editable {
+			out = append(out, Violation{File: c.File, Path: c.Path, Change: string(c.Kind)})
+		}
+	}
+	slices.SortFunc(out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
+	return out
 }
 
-type checker struct {
+// loc is where the walk is: path in pattern form (list items as "[]"),
+// display with list indexes, and ref with list items named.
+type loc struct {
+	path, display, ref []string
+}
+
+func (l loc) key(k string) loc {
+	return loc{path: with(l.path, k), display: with(l.display, k), ref: with(l.ref, k)}
+}
+
+func (l loc) item(i int, v any) loc {
+	return loc{path: with(l.path, "[]"), display: with(l.display, strconv.Itoa(i)), ref: with(l.ref, itemRef(i, v))}
+}
+
+func itemRef(i int, v any) string {
+	if m, ok := v.(*Map); ok {
+		for _, k := range IdentityKeys {
+			if name, ok := m.Get(k); ok {
+				if s, ok := name.(string); ok && s != "" {
+					return "[" + k + "=" + s + "]"
+				}
+			}
+		}
+	}
+	return "[" + strconv.Itoa(i) + "]"
+}
+
+type walker struct {
 	file File
-	out  []Violation
+	out  []Change
 }
 
-func (c *checker) refuse(display []string, change string) {
-	c.out = append(c.out, Violation{File: c.file, Path: strings.Join(display, "."), Change: change})
+func (w *walker) emit(l loc, kind Kind, class Class) {
+	w.out = append(w.out, Change{
+		File: w.file, Path: strings.Join(l.display, "."), Ref: strings.Join(l.ref, "."),
+		Kind: kind, Class: class,
+	})
 }
 
-// checkPinned refuses a change to a pinned key of an item that held a key
+// checkPinned locks a change to a pinned key of an item that held a key
 // pinning it before the edit.
-func (c *checker) checkPinned(path, display []string, before, after *Map) {
-	for _, p := range pinned[c.file] {
-		if !match(strings.Split(p.item, "."), normalize(c.file, path)) || !holdsAny(c.file, path, before, p.by) {
+func (w *walker) checkPinned(l loc, before, after *Map) {
+	for _, p := range pinned[w.file] {
+		if !match(strings.Split(p.item, "."), normalize(w.file, l.path)) || !holdsAny(w.file, l.path, before, p.by) {
 			continue
 		}
 		for _, k := range p.keys {
 			old, _ := before.Get(k)
 			now, _ := after.Get(k)
-			if !reflect.DeepEqual(stripped(old), stripped(now)) {
-				c.refuse(with(display, k), "changed")
+			if !reflect.DeepEqual(StripOrigins(old), StripOrigins(now)) {
+				w.emit(l.key(k), Changed, Locked)
 			}
 		}
 		for _, k := range p.order {
@@ -794,9 +876,9 @@ func (c *checker) checkPinned(path, display []string, before, after *Map) {
 			items, _ := now.([]any)
 			switch {
 			case !originsInOrder(items):
-				c.refuse(with(display, k), "reordered")
+				w.emit(l.key(k), Reordered, Locked)
 			case !originsIntact(items, len(was)):
-				c.refuse(with(display, k), "changed")
+				w.emit(l.key(k), Changed, Locked)
 			}
 		}
 	}
@@ -868,150 +950,161 @@ func keysInOrder(before, after *Map) bool {
 	return true
 }
 
-// diff walks both trees together. path is the pattern form (list items as
-// "[]"); display is the same path with list indexes, for messages.
-func (c *checker) diff(path, display []string, before, after any) {
+// diff walks both trees together.
+func (w *walker) diff(l loc, before, after any) {
 	bm, bIsMap := before.(*Map)
 	am, aIsMap := after.(*Map)
 	if bIsMap && aIsMap {
-		if anyMatch(ordered[c.file], normalize(c.file, path), match) &&
-			(!keysInOrder(bm, am) || !newKeysLast(bm, am)) {
-
-			c.refuse(display, "reordered")
-		}
-		c.checkPinned(path, display, bm, am)
-		for i, k := range am.Keys {
-			old, ok := bm.Get(k)
-			if !ok {
-				c.added(with(path, k), with(display, k), am.Values[i])
-				continue
-			}
-			c.diff(with(path, k), with(display, k), old, am.Values[i])
-		}
-		for i, k := range bm.Keys {
-			if _, ok := am.Get(k); !ok {
-				c.removed(with(path, k), with(display, k), bm.Values[i])
-			}
-		}
+		w.diffMap(l, bm, am)
 		return
 	}
 	bl, bIsList := before.([]any)
 	al, aIsList := after.([]any)
 	if bIsList && aIsList {
-		c.diffList(path, display, bl, al)
+		w.diffList(l, bl, al)
 		return
 	}
-	if reflect.DeepEqual(stripped(before), stripped(after)) {
+	if reflect.DeepEqual(StripOrigins(before), StripOrigins(after)) {
 		return
 	}
-	if isEditable(c.file, path) {
-		// An editable value may change freely, but a mapping or list put
-		// in its place brings keys of its own, and those are checked.
-		if isContainer(after) && !isContainer(before) {
-			c.added(path, display, after)
+	if isEditable(w.file, l.path) {
+		w.editableValue(l, before, after)
+		return
+	}
+	switch {
+	case before == nil:
+		w.added(l, after)
+	case after == nil:
+		w.removed(l, before)
+	case !isContainer(before) && !isContainer(after):
+		w.emit(l, Changed, Locked)
+	default:
+		w.removed(l, before)
+		w.added(l, after)
+	}
+}
+
+func (w *walker) diffMap(l loc, before, after *Map) {
+	if anyMatch(ordered[w.file], normalize(w.file, l.path), match) &&
+		(!keysInOrder(before, after) || !newKeysLast(before, after)) {
+
+		w.emit(l, Reordered, Locked)
+	}
+	w.checkPinned(l, before, after)
+	for i, k := range after.Keys {
+		old, ok := before.Get(k)
+		if !ok {
+			w.added(l.key(k), after.Values[i])
+			continue
 		}
-		return
+		w.diff(l.key(k), old, after.Values[i])
 	}
-	if before == nil {
-		c.added(path, display, after)
-		return
+	for i, k := range before.Keys {
+		if _, ok := after.Get(k); !ok {
+			w.removed(l.key(k), before.Values[i])
+		}
 	}
-	if after == nil {
-		c.removed(path, display, before)
-		return
+}
+
+// editableValue records a change of an editable value. A mapping or list put
+// in the place of a plain value brings keys of its own, and those are checked.
+func (w *walker) editableValue(l loc, before, after any) {
+	switch {
+	case isContainer(after) && !isContainer(before):
+		w.added(l, after)
+	case before == nil:
+		w.emit(l, Added, Editable)
+	case after == nil:
+		w.emit(l, Removed, Editable)
+	default:
+		w.emit(l, Changed, Editable)
 	}
-	if !isContainer(before) && !isContainer(after) {
-		c.refuse(display, "changed")
-		return
-	}
-	c.removed(path, display, before)
-	c.added(path, display, after)
 }
 
 // diffList pairs items by the index they were read at; an item without one
 // is new, and an old item nothing points at was removed. A list of plain
 // values is one value as far as the allowlist is concerned.
-func (c *checker) diffList(path, display []string, before, after []any) {
-	itemPath := with(path, "[]")
+func (w *walker) diffList(l loc, before, after []any) {
 	if scalarList(before) && scalarList(after) {
-		if !reflect.DeepEqual(before, after) && !isEditable(c.file, itemPath) {
-			c.refuse(display, "changed")
+		if reflect.DeepEqual(before, after) {
+			return
 		}
+		w.emit(l, Changed, classOf(isEditable(w.file, with(l.path, "[]"))))
 		return
 	}
 	claimed := make([]bool, len(before))
 	for i, item := range after {
-		at := with(display, strconv.Itoa(i))
 		if m, ok := item.(*Map); ok && m.HasOrigin && m.Origin < len(before) && !claimed[m.Origin] {
 			claimed[m.Origin] = true
-			c.diff(itemPath, at, before[m.Origin], item)
+			w.diff(l.item(i, item), before[m.Origin], item)
 			continue
 		}
-		c.added(itemPath, at, item)
+		w.added(l.item(i, item), item)
 	}
 	for i, item := range before {
 		if !claimed[i] {
-			c.removed(itemPath, with(display, strconv.Itoa(i)), item)
+			w.removed(l.item(i, item), item)
 		}
 	}
 }
 
-// added checks every key a new value brings.
-func (c *checker) added(path, display []string, v any) {
+// added classifies every key a new value brings.
+func (w *walker) added(l loc, v any) {
 	switch t := v.(type) {
 	case *Map:
-		if len(t.Keys) == 0 && !holdsEditable(c.file, path) {
-			c.refuse(display, "added")
+		if len(t.Keys) == 0 {
+			w.emit(l, Added, classOf(holdsEditable(w.file, l.path)))
 		}
 		for i, k := range t.Keys {
-			c.added(with(path, k), with(display, k), t.Values[i])
+			w.added(l.key(k), t.Values[i])
 		}
 	case []any:
 		if scalarList(t) {
-			if !isEditable(c.file, with(path, "[]")) {
-				c.refuse(display, "added")
-			}
+			w.emit(l, Added, classOf(isEditable(w.file, with(l.path, "[]"))))
 			return
 		}
 		for i, item := range t {
-			c.added(with(path, "[]"), with(display, strconv.Itoa(i)), item)
+			w.added(l.item(i, item), item)
 		}
 	default:
-		if !isEditable(c.file, path) {
-			c.refuse(display, "added")
-		}
+		w.emit(l, Added, classOf(isEditable(w.file, l.path)))
 	}
 }
 
-func (c *checker) removed(path, display []string, v any) {
-	if holdsProtective(c.file, path, v) {
-		c.refuse(display, "removed")
-		return
+func (w *walker) removed(l loc, v any) {
+	switch {
+	case holdsProtective(w.file, l.path, v):
+		w.emit(l, Removed, Protective)
+	case isEditable(w.file, l.path):
+		w.emit(l, Removed, Editable)
+	case isContainer(v) && holdsEditable(w.file, l.path):
+		w.emit(l, Removed, Editable)
+	default:
+		w.emit(l, Removed, Locked)
 	}
-	if isEditable(c.file, path) {
-		return
+}
+
+func classOf(editable bool) Class {
+	if editable {
+		return Editable
 	}
-	switch v.(type) {
-	case *Map, []any:
-		if holdsEditable(c.file, path) {
-			return
-		}
-	}
-	c.refuse(display, "removed")
+	return Locked
 }
 
 // maxChangedPaths caps how many paths changedPaths reports, so one large
 // edit cannot make an audit record unbounded.
 const maxChangedPaths = 50
 
-// changedPaths lists where after differs from before, as dotted paths: the
+// ChangedPaths lists where after differs from before, as dotted paths: the
 // deepest mapping key whose value differs, with a list counted as one value.
-// It ends in "…" when more than maxChangedPaths differ.
-func changedPaths(before, after any, path []string) []string {
+// It ends in "…" when more than maxChangedPaths differ. A mapping whose kept
+// keys moved is reported as "<path> (order)": key order is behavior in places
+// (trigger firing order) and layout everywhere else.
+func ChangedPaths(before, after any, path []string) []string {
 	bm, bIsMap := before.(*Map)
 	am, aIsMap := after.(*Map)
 	if !bIsMap || !aIsMap {
-		if reflect.DeepEqual(stripped(before), stripped(after)) {
+		if reflect.DeepEqual(StripOrigins(before), StripOrigins(after)) {
 			return nil
 		}
 		return []string{strings.Join(path, ".")}
@@ -1029,13 +1122,11 @@ func changedPaths(before, after any, path []string) []string {
 		}
 	}
 	if !keysInOrder(bm, am) {
-		// Key order is behavior in places (trigger firing order), and
-		// layout everywhere else; either way the record says it moved.
 		add([]string{strings.TrimPrefix(strings.Join(path, ".")+" (order)", " ")})
 	}
 	for i, k := range am.Keys {
 		old, _ := bm.Get(k)
-		add(changedPaths(old, am.Values[i], with(path, k)))
+		add(ChangedPaths(old, am.Values[i], with(path, k)))
 	}
 	for _, k := range bm.Keys {
 		if _, ok := am.Get(k); !ok {
@@ -1063,20 +1154,20 @@ func scalarList(items []any) bool {
 	return true
 }
 
-// stripped drops list origins, which differ between two reads of the same
+// StripOrigins drops list origins, which differ between two reads of the same
 // content once an item before them was removed.
-func stripped(v any) any {
+func StripOrigins(v any) any {
 	switch t := v.(type) {
 	case *Map:
 		out := &Map{Keys: t.Keys, Values: make([]any, len(t.Values))}
 		for i, c := range t.Values {
-			out.Values[i] = stripped(c)
+			out.Values[i] = StripOrigins(c)
 		}
 		return out
 	case []any:
 		out := make([]any, len(t))
 		for i, c := range t {
-			out[i] = stripped(c)
+			out[i] = StripOrigins(c)
 		}
 		return out
 	}
@@ -1087,4 +1178,14 @@ func with(path []string, key string) []string {
 	out := make([]string, len(path), len(path)+1)
 	copy(out, path)
 	return append(out, key)
+}
+
+// EditablePatterns returns a copy of the editable patterns per file, for a
+// client that greys out what it may not change.
+func EditablePatterns() map[File][]string {
+	out := make(map[File][]string, len(editable))
+	for f, patterns := range editable {
+		out[f] = slices.Clone(patterns)
+	}
+	return out
 }

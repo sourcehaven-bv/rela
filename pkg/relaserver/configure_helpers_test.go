@@ -12,7 +12,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -85,7 +85,7 @@ func call(t *testing.T, srv *server, user, method, path string, body any) *httpt
 
 // snapshotSchema reads the Configure snapshot and returns its version and
 // schema tree.
-func snapshotSchema(t *testing.T, srv *server) (string, *configedit.Map) {
+func snapshotSchema(t *testing.T, srv *server) (string, *configtree.Map) {
 	t.Helper()
 	rec := call(t, srv, "ada", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -94,21 +94,21 @@ func snapshotSchema(t *testing.T, srv *server) (string, *configedit.Map) {
 		Schema  json.RawMessage `json:"schema"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &snap))
-	tree, err := configedit.UnmarshalTree(snap.Schema)
+	tree, err := configtree.UnmarshalTree(snap.Schema)
 	require.NoError(t, err)
-	return snap.Version, tree.(*configedit.Map)
+	return snap.Version, tree.(*configtree.Map)
 }
 
-func taskProperties(t *testing.T, schema *configedit.Map) *configedit.Map {
+func taskProperties(t *testing.T, schema *configtree.Map) *configtree.Map {
 	t.Helper()
 	ents, _ := schema.Get("entities")
-	task, _ := ents.(*configedit.Map).Get("task")
-	props, _ := task.(*configedit.Map).Get("properties")
-	return props.(*configedit.Map)
+	task, _ := ents.(*configtree.Map).Get("task")
+	props, _ := task.(*configtree.Map).Get("properties")
+	return props.(*configtree.Map)
 }
 
-func mapOf(kv ...any) *configedit.Map {
-	m := &configedit.Map{}
+func mapOf(kv ...any) *configtree.Map {
+	m := &configtree.Map{}
 	for i := 0; i < len(kv); i += 2 {
 		m.Set(kv[i].(string), kv[i+1])
 	}

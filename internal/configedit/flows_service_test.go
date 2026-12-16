@@ -6,6 +6,8 @@ import (
 	"errors"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 const testFlows = `# Triggers fire in document order.
@@ -21,13 +23,13 @@ flows:
 `
 
 // flowsDraft edits the flows.yaml tree with fn and wraps it in a Draft.
-func (h *harness) flowsDraft(t *testing.T, fn func(flows *Map)) *Draft {
+func (h *harness) flowsDraft(t *testing.T, fn func(flows *configtree.Map)) *Draft {
 	t.Helper()
 	snap, err := h.svc.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	flows := snap.Flows.(*Map)
+	flows := snap.Flows.(*configtree.Map)
 	fn(flows)
 	raw, err := json.Marshal(flows)
 	if err != nil {
@@ -36,30 +38,30 @@ func (h *harness) flowsDraft(t *testing.T, fn func(flows *Map)) *Draft {
 	return &Draft{BaseVersion: snap.Version, Flows: raw}
 }
 
-func stampOn(flows *Map) *Map {
+func stampOn(flows *configtree.Map) *configtree.Map {
 	tr, _ := flows.Get("triggers")
-	r, _ := tr.(*Map).Get("stamp")
-	on, _ := r.(*Map).Get("on")
-	return on.(*Map)
+	r, _ := tr.(*configtree.Map).Get("stamp")
+	on, _ := r.(*configtree.Map).Get("on")
+	return on.(*configtree.Map)
 }
 
-func stampSet(flows *Map) *Map {
+func stampSet(flows *configtree.Map) *configtree.Map {
 	tr, _ := flows.Get("triggers")
-	r, _ := tr.(*Map).Get("stamp")
-	outs, _ := r.(*Map).Get("outputs")
-	set, _ := outs.([]any)[0].(*Map).Get("set")
-	props, _ := set.(*Map).Get("properties")
-	return props.(*Map)
+	r, _ := tr.(*configtree.Map).Get("stamp")
+	outs, _ := r.(*configtree.Map).Get("outputs")
+	set, _ := outs.([]any)[0].(*configtree.Map).Get("set")
+	props, _ := set.(*configtree.Map).Get("properties")
+	return props.(*configtree.Map)
 }
 
 // addStamp adds a trigger to a flows.yaml without one.
-func addStamp(f *Map) {
-	f.Set("triggers", &Map{Keys: []string{"stamp"}, Values: []any{&Map{
+func addStamp(f *configtree.Map) {
+	f.Set("triggers", &configtree.Map{Keys: []string{"stamp"}, Values: []any{&configtree.Map{
 		Keys: []string{"on", "outputs"},
 		Values: []any{
-			&Map{Keys: []string{"entity", "created"}, Values: []any{"task", true}},
-			[]any{&Map{Keys: []string{"set"}, Values: []any{
-				&Map{Keys: []string{"properties"}, Values: []any{&Map{Keys: []string{"state"}, Values: []any{"open"}}}},
+			&configtree.Map{Keys: []string{"entity", "created"}, Values: []any{"task", true}},
+			[]any{&configtree.Map{Keys: []string{"set"}, Values: []any{
+				&configtree.Map{Keys: []string{"properties"}, Values: []any{&configtree.Map{Keys: []string{"state"}, Values: []any{"open"}}}},
 			}}},
 		},
 	}}})
@@ -72,7 +74,7 @@ func TestSave_FlowsOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	d := h.flowsDraft(t, func(f *Map) { stampOn(f).Set("updated", true) })
+	d := h.flowsDraft(t, func(f *configtree.Map) { stampOn(f).Set("updated", true) })
 	res, err := h.svc.Save(context.Background(), d)
 	if err != nil {
 		t.Fatal(err)
@@ -107,7 +109,7 @@ func TestSave_CreatesFlowsFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if m, ok := snap.Flows.(*Map); !ok || len(m.Keys) != 0 {
+	if m, ok := snap.Flows.(*configtree.Map); !ok || len(m.Keys) != 0 {
 		t.Fatalf("absent flows.yaml reads as %#v", snap.Flows)
 	}
 	d := h.flowsDraft(t, addStamp)
@@ -128,7 +130,7 @@ func TestSave_CreatesFlowsFile(t *testing.T) {
 // flows.yaml.
 func TestSave_EmptyDraftLeavesFlowsAbsent(t *testing.T) {
 	h := newHarness(t, counts{}, nil)
-	d := h.flowsDraft(t, func(f *Map) { f.Set("triggers", &Map{}) })
+	d := h.flowsDraft(t, func(f *configtree.Map) { f.Set("triggers", &configtree.Map{}) })
 	if _, err := h.svc.Save(context.Background(), d); err != nil {
 		t.Fatal(err)
 	}
@@ -144,15 +146,15 @@ func TestSave_FlowsRefusals(t *testing.T) {
 		name     string
 		problems []TriggerProblem
 		err      error
-		edit     func(*Map)
+		edit     func(*configtree.Map)
 		want     string
 	}{
-		{"broken trigger", nil, nil, func(f *Map) { stampOn(f).Set("property", "no_such_property") }, "invalid"},
-		{"locked key", nil, nil, func(f *Map) { stampOn(f).Set("deleted", true) }, "locked"},
+		{"broken trigger", nil, nil, func(f *configtree.Map) { stampOn(f).Set("property", "no_such_property") }, "invalid"},
+		{"locked key", nil, nil, func(f *configtree.Map) { stampOn(f).Set("deleted", true) }, "locked"},
 		{"refused by the ACL check", []TriggerProblem{{Trigger: "stamp", Message: "no"}}, nil,
-			func(f *Map) { stampSet(f).Set("owner", "me") }, "acl_trigger"},
+			func(f *configtree.Map) { stampSet(f).Set("owner", "me") }, "acl_trigger"},
 		{"the ACL check fails", nil, errors.New("acl.yaml is absent or empty"),
-			func(f *Map) { stampSet(f).Set("owner", "me") }, "acl_trigger"},
+			func(f *configtree.Map) { stampSet(f).Set("owner", "me") }, "acl_trigger"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -184,10 +186,10 @@ func TestSave_FlowsRefusals(t *testing.T) {
 // files as read and as saved. A data-entry edit is not judged when there is no
 // flows.yaml, since no step form can name it.
 func TestPreview_TriggerCheckInput(t *testing.T) {
-	relabel := func(s *Map) {
+	relabel := func(s *configtree.Map) {
 		e, _ := s.Get("entities")
-		task, _ := e.(*Map).Get("task")
-		task.(*Map).Set("label", "Job")
+		task, _ := e.(*configtree.Map).Get("task")
+		task.(*configtree.Map).Set("label", "Job")
 	}
 	dataEntryOnly := func(t *testing.T, h *harness) *Draft {
 		t.Helper()
@@ -195,9 +197,9 @@ func TestPreview_TriggerCheckInput(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
-		de := snap.DataEntry.(*Map)
+		de := snap.DataEntry.(*configtree.Map)
 		app, _ := de.Get("app")
-		app.(*Map).Set("name", "Other")
+		app.(*configtree.Map).Set("name", "Other")
 		raw, err := json.Marshal(de)
 		if err != nil {
 			t.Fatal(err)
@@ -213,7 +215,7 @@ func TestPreview_TriggerCheckInput(t *testing.T) {
 	}{
 		{"flows only", func(t *testing.T, h *harness) *Draft {
 			t.Helper()
-			return h.flowsDraft(t, func(f *Map) { stampOn(f).Set("updated", true) })
+			return h.flowsDraft(t, func(f *configtree.Map) { stampOn(f).Set("updated", true) })
 		}, false, true, false},
 		{"schema only", func(t *testing.T, h *harness) *Draft {
 			t.Helper()
@@ -270,7 +272,7 @@ func TestSave_PrepareFailureRestoresFlows(t *testing.T) {
 	h = newHarness(t, counts{}, nil)
 	h.files["flows.yaml"] = []byte(testFlows)
 	h.act.prepareErr = &ValidationError{Problems: []string{"boom"}}
-	d = h.flowsDraft(t, func(f *Map) { stampOn(f).Set("updated", true) })
+	d = h.flowsDraft(t, func(f *configtree.Map) { stampOn(f).Set("updated", true) })
 	if res, err := h.svc.Save(context.Background(), d); err != nil || res.Saved {
 		t.Fatalf("res=%+v err=%v", res, err)
 	}

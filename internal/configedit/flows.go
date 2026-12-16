@@ -2,6 +2,8 @@ package configedit
 
 import (
 	"gopkg.in/yaml.v3"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 // The top-level keys of flows.yaml that a problem can point at.
@@ -20,7 +22,7 @@ func flowsProblems(cur *current, written []byte) []Problem {
 	now, errNow := flowsSection(written)
 	if errWas != nil || errNow != nil || was != now {
 		return []Problem{{
-			Code: "unsupported_change", File: FlowsFile, Path: flowsKey,
+			Code: "unsupported_change", File: configtree.FlowsFile, Path: flowsKey,
 			Message: "Saving this would rewrite the flows: section of flows.yaml. Edit flows.yaml directly.",
 		}}
 	}
@@ -61,7 +63,7 @@ func withoutComments(n *yaml.Node) *yaml.Node {
 // holdsNoValue reports whether v is made of empty mappings and lists only.
 func holdsNoValue(v any) bool {
 	switch t := v.(type) {
-	case *Map:
+	case *configtree.Map:
 		for _, x := range t.Values {
 			if !holdsNoValue(x) {
 				return false
