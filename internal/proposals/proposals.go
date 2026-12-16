@@ -215,11 +215,14 @@ type Proposer struct {
 // Value is one property of an op. Base is the value the proposer could see
 // when it proposed, or null when unset or for a create. Proposed is the new
 // value; Unset proposes removing the property, and then Proposed is empty.
-type Value struct {
-	Property string          `json:"property"`
-	Base     json.RawMessage `json:"base,omitempty"`
-	Proposed json.RawMessage `json:"proposed,omitempty"`
-	Unset    bool            `json:"unset,omitempty"`
+type Value = PropertyChange[json.RawMessage]
+
+// PropertyChange holds either stored JSON or decoded values for export.
+type PropertyChange[T any] struct {
+	Property string `json:"property" yaml:"property"`
+	Base     T      `json:"base,omitempty" yaml:"base,omitempty"`
+	Proposed T      `json:"proposed,omitempty" yaml:"proposed,omitempty"`
+	Unset    bool   `json:"unset,omitempty" yaml:"unset,omitempty"`
 }
 
 // Text is a proposed body. Both sides are kept whole; hunks are computed when

@@ -55,12 +55,7 @@ type ExportChangesetOp struct {
 
 // ExportChangeValue is one property of an op: the value the proposer saw and
 // the one it proposed.
-type ExportChangeValue struct {
-	Property string `json:"property" yaml:"property"`
-	Base     any    `json:"base,omitempty" yaml:"base,omitempty"`
-	Proposed any    `json:"proposed,omitempty" yaml:"proposed,omitempty"`
-	Unset    bool   `json:"unset,omitempty" yaml:"unset,omitempty"`
-}
+type ExportChangeValue = proposals.PropertyChange[any]
 
 // ExportChangeRelation is the relation of a relate or unrelate op.
 type ExportChangeRelation struct {
