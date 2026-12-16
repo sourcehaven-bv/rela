@@ -585,6 +585,8 @@ func sidebarPages(
 			case sc == nil:
 			case sc.Root:
 				wire.Scope = "root"
+			case sc.IsWalk():
+				wire.Scope = "along"
 			default:
 				wire.Scope = "relation"
 				wire.Relation = sc.Relation

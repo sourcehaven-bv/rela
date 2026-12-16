@@ -78,6 +78,12 @@ describe('tabIsRelationOrdered', () => {
   it('is true for one outgoing link over an outgoing-orderable relation', () => {
     expect(tabIsRelationOrdered(page('outgoing'), 'tasks', relations(true))).toBe(true)
   })
+
+  it('is false for a tab scoped by a walk, whose rows come from many edges', () => {
+    const walk = page('outgoing')
+    walk.tabs[0].scope = 'along'
+    expect(tabIsRelationOrdered(walk, 'tasks', relations(true))).toBe(false)
+  })
   it('is true for one incoming link over an incoming-orderable relation', () => {
     expect(tabIsRelationOrdered(page('incoming'), 'tasks', relations(false, true))).toBe(true)
   })

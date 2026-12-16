@@ -64,6 +64,7 @@ const topicPage: SidebarPage = {
   badge: 'gezondheid',
   tabs: [
     { id: 'board', label: 'Board', view: 'kanban', target: 'taken_bord', scope: 'relation', relation: 'bestaat_uit', direction: 'outgoing' },
+    { id: 'alle', label: 'Alle taken', view: 'list', target: 'taken', scope: 'along' },
     { id: 'tijdlijn', label: 'Tijdlijn', view: 'gantt', target: 'portfolio', scope: 'root' },
     { id: 'rapport', label: 'Rapport', view: 'document', target: 'topic_rapport', scope: 'root' },
     { id: 'stand', label: 'Stand', view: 'dashboard', target: 'topic_stand', scope: 'root' },
@@ -144,6 +145,14 @@ describe('PageView on an entity page', () => {
     })
     const gantt = await mountPage({ page: 'topic', entity: 'TOP-1', tab: 'tijdlijn' })
     expect(viewProps(gantt, 'GanttView')).toEqual({ id: 'portfolio', root: 'TOP-1' })
+  })
+
+  it('hands a walk tab the page scope, as a relation tab', async () => {
+    getEntityMock.mockResolvedValue({ id: 'TOP-1', type: 'topic', properties: {} })
+    const list = await mountPage({ page: 'topic', entity: 'TOP-1', tab: 'alle' })
+    expect(viewProps(list, 'ListView')).toEqual({
+      id: 'taken', pageScope: { page: 'topic', tab: 'alle', entity: 'TOP-1', ref: 'TOP-1' },
+    })
   })
 
   it('hands a document tab the anchor as its entry and a dashboard tab the anchor to count for', async () => {

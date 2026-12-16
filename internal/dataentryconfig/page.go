@@ -150,11 +150,17 @@ type PageTab struct {
 
 // PageTabScope says how a tab of an entity page narrows to the anchor.
 //
-// Written as `scope: root` or as a mapping `scope: {relation, direction}`:
+// Written as `scope: root`, as a mapping `scope: {relation, direction}`, or
+// as a mapping `scope: {along, max_depth}`:
 //   - Relation (list and kanban tabs) keeps the rows the anchor reaches over
 //     that relation. Direction is from the anchor's point of view, as in view
 //     sections: outgoing means anchor --relation--> row. Left out, it is
 //     inferred from the metamodel like every other relation binding.
+//   - Along (list and kanban tabs) keeps every row of the tab's type that a
+//     walk from the anchor visits (TKT-EEPNKCM). It lists relation segments
+//     in the syntax of an `along:` roll-up; a `*` segment repeats, so it
+//     reaches descendants at any depth up to MaxDepth hops. See
+//     [ResolveWalk].
 //   - Root starts the tab at the anchor. A gantt tab draws the timeline from
 //     the anchor down, as a drill into the anchor does. A document tab
 //     renders an entity-anchored document with the anchor as its entry. A
@@ -170,6 +176,75 @@ type PageTabScope struct {
 	Root      bool      `yaml:"-" json:"root,omitempty"`
 	Relation  string    `yaml:"relation,omitempty" json:"relation,omitempty"`
 	Direction Direction `yaml:"direction,omitempty" json:"direction,omitempty"`
+	Along     []string  `yaml:"along,omitempty" json:"along,omitempty"`
+	// MaxDepth caps the hops of an Along walk, from 1 to [MaxWalkDepth].
+	// Required when a segment repeats; left out, it is the number of
+	// segments.
+	MaxDepth int `yaml:"max_depth,omitempty" json:"max_depth,omitempty"`
+}
+
+// MaxWalkDepth is the most hops an Along scope may take. It is the store's
+// cap on one walk (store.MaxAlongDepth).
+const MaxWalkDepth = 32
+
+// IsWalk reports whether the scope is the Along form.
+func (s PageTabScope) IsWalk() bool { return len(s.Along) > 0 }
+
+// IsRelation reports whether the scope narrows to the anchor's rows, by one
+// relation or by a walk, rather than starting at the anchor.
+func (s PageTabScope) IsRelation() bool { return !s.Root && (s.Relation != "" || s.IsWalk()) }
+
+// ResolveWalk resolves the Along scope s from the anchor's type: its steps,
+// the hop cap, and every problem that keeps it from loading. A tab's walk
+// fans out (a repeated segment may walk to every child) and infers the
+// direction of a canonical relation name as a one-relation scope does. A
+// function, not a method, so that [metamodel.AlongStep] stays off the
+// method set of [PageTabScope], which the public packages reach.
+func ResolveWalk(
+	s PageTabScope, anchorType string, meta *metamodel.Metamodel,
+) (steps []metamodel.AlongStep, depth int, problems []string) {
+	steps, _, problems = metamodel.ResolveAlong(meta, anchorType, s.Along,
+		metamodel.AlongRules{FanOut: true, InferIncoming: true})
+	repeats, once := 0, 0
+	for _, raw := range s.Along {
+		if _, r := metamodel.ParseAlongSegment(raw); r {
+			repeats++
+		} else {
+			once++
+		}
+	}
+	depth = s.MaxDepth
+	switch {
+	case depth == 0 && repeats > 0:
+		problems = append(problems, fmt.Sprintf("a repeated segment needs max_depth, from 1 to %d", MaxWalkDepth))
+	case depth == 0:
+		depth = once
+	case depth < 1 || depth > MaxWalkDepth:
+		problems = append(problems, fmt.Sprintf("max_depth %d is outside 1 to %d", depth, MaxWalkDepth))
+	case depth < once:
+		problems = append(problems, fmt.Sprintf("max_depth %d is less than the %d segments walked once, "+
+			"so the walk never reaches its end", depth, once))
+	}
+	if len(s.Along) > MaxWalkDepth {
+		problems = append(problems, fmt.Sprintf("along lists %d segments; the most is %d", len(s.Along), MaxWalkDepth))
+	}
+	return steps, depth, problems
+}
+
+// WalkEndTypes returns the types the last segments of a resolved walk
+// reach: the types a row of the tab can have where the walk may end.
+func WalkEndTypes(steps []metamodel.AlongStep) map[string]bool {
+	repeats := make([]bool, len(steps))
+	for i, s := range steps {
+		repeats[i] = s.Repeat
+	}
+	out := map[string]bool{}
+	for _, j := range metamodel.AlongEnds(repeats) {
+		for _, t := range steps[j].Reaches {
+			out[t] = true
+		}
+	}
+	return out
 }
 
 // PageScopeRoot is the scalar form of a gantt tab's scope.
@@ -180,15 +255,17 @@ func (s *PageTabScope) UnmarshalYAML(value *yaml.Node) error {
 	switch value.Kind {
 	case yaml.ScalarNode:
 		if strings.TrimSpace(value.Value) != PageScopeRoot {
-			return fmt.Errorf("invalid scope at line %d: %q (must be %q or a mapping with relation and direction)",
+			return fmt.Errorf("invalid scope at line %d: %q (must be %q or a mapping with relation or along)",
 				value.Line, value.Value, PageScopeRoot)
 		}
 		*s = PageTabScope{Root: true}
 		return nil
 	case yaml.MappingNode:
 		for i := 0; i+1 < len(value.Content); i += 2 {
-			if key := value.Content[i].Value; key != "relation" && key != "direction" {
-				return fmt.Errorf("invalid scope at line %d: unknown key %q (valid: direction, relation)",
+			switch key := value.Content[i].Value; key {
+			case "relation", "direction", "along", "max_depth":
+			default:
+				return fmt.Errorf("invalid scope at line %d: unknown key %q (valid: along, direction, max_depth, relation)",
 					value.Content[i].Line, key)
 			}
 		}
@@ -552,17 +629,78 @@ func validateRelationScope(cfg *Config, meta *metamodel.Metamodel, name, anchorT
 		return []string{name + ": scope is required on an entity page (set scope: {relation, direction})"}
 	case sc.Root:
 		return []string{name + ": scope: root is only for a gantt tab (a list or kanban needs a relation)"}
-	case sc.Relation == "":
-		return []string{name + ": scope.relation is required"}
+	case !sc.IsRelation():
+		return []string{name + ": scope.relation or scope.along is required"}
 	}
 	if cfg.IsMultiTypeList(tab.List) {
+		if sc.IsWalk() {
+			return []string{name + ": scope.along needs a list of one entity type"}
+		}
 		return nil
 	}
 	rowType := cfg.Lists[tab.List].EntityType
 	if tab.Kanban != "" {
 		rowType = cfg.Kanbans[tab.Kanban].EntityType
 	}
-	return checkAnchorRelation(meta, name, anchorType, rowType, *sc)
+	return checkAnchorScope(meta, name, anchorType, rowType, *sc)
+}
+
+// checkAnchorScope checks a relation or walk scope of a list, kanban or
+// dashboard card against the anchor and row types.
+func checkAnchorScope(meta *metamodel.Metamodel, name, anchorType, rowType string, sc PageTabScope) []string {
+	if sc.IsWalk() {
+		return checkAnchorWalk(meta, name, anchorType, rowType, sc)
+	}
+	return checkAnchorRelation(meta, name, anchorType, rowType, sc)
+}
+
+// checkAnchorWalk checks an along scope: it takes no relation or direction,
+// every segment resolves from the anchor type, the depth is in range, and a
+// segment the walk may end on reaches the row type, so the rows are not
+// always empty.
+func checkAnchorWalk(meta *metamodel.Metamodel, name, anchorType, rowType string, sc PageTabScope) []string {
+	if sc.Relation != "" || sc.Direction != "" {
+		return []string{name + ": scope.along cannot be combined with scope.relation or scope.direction"}
+	}
+	if meta == nil || rowType == "" {
+		return nil
+	}
+	steps, _, problems := ResolveWalk(sc, anchorType, meta)
+	errs := make([]string, 0, len(problems))
+	for _, p := range problems {
+		errs = append(errs, name+": scope: "+p)
+	}
+	if len(errs) > 0 {
+		return errs
+	}
+	if !WalkEndTypes(steps)[rowType] {
+		return []string{fmt.Sprintf("%s: scope.along %v does not end at %q, the tab's entity type",
+			name, sc.Along, rowType)}
+	}
+	if mid := walkMidSegment(steps, rowType); mid >= 0 {
+		return []string{fmt.Sprintf("%s: scope.along segment %q reaches %q before the walk can end; "+
+			"the rows are the %q entities reached by the last segments only",
+			name, sc.Along[mid], rowType, rowType)}
+	}
+	return nil
+}
+
+// walkMidSegment returns the first segment that reaches rowType but that
+// the walk cannot end on, or -1. The store judges whether a visit is a row
+// at the entity's first arrival, so a row type reached mid-walk would list
+// the entities on the way rather than those at the end.
+func walkMidSegment(steps []metamodel.AlongStep, rowType string) int {
+	repeats := make([]bool, len(steps))
+	for i, s := range steps {
+		repeats[i] = s.Repeat
+	}
+	ends := metamodel.AlongEnds(repeats)
+	for j, s := range steps {
+		if !slices.Contains(ends, j) && slices.Contains(s.Reaches, rowType) {
+			return j
+		}
+	}
+	return -1
 }
 
 // checkAnchorRelation checks that a relation scope connects the anchor type

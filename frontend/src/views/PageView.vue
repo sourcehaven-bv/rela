@@ -246,7 +246,7 @@ const viewProps = computed((): Record<string, unknown> => {
   if (!tab?.target) return {}
   const key = tab.view === 'document' || tab.view === 'dashboard' ? 'name' : 'id'
   const out: Record<string, unknown> = { [key]: tab.target }
-  if (anchorId.value && tab.scope === 'relation') {
+  if (anchorId.value && (tab.scope === 'relation' || tab.scope === 'along')) {
     out.pageScope = {
       page: props.page,
       tab: tab.id,
