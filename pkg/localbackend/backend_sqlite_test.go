@@ -218,20 +218,49 @@ func TestRenameOldConfig_Document(t *testing.T) {
 	assert.False(t, renamed, "nothing left to rename")
 }
 
-// TestRenameOldConfig_Folder pins that a folder project without a database
-// has nothing to rename, and that an old name on disk is not mistaken for a
-// stored one.
+// TestRenameOldConfig_Folder pins the folder cases: no database means
+// nothing to rename, an old name on disk is refused with its own error, and
+// a database that stores the old name is renamed.
 func TestRenameOldConfig_Folder(t *testing.T) {
 	useTestDocumentsRoot(t)
+	ctx := context.Background()
+
 	root := t.TempDir()
 	writeTestFile(t, root, "schema.yaml", testSchema)
-	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	renamed, err := RenameOldConfig(ctx, root)
+	require.NoError(t, err)
+	assert.False(t, renamed, "no database")
 
-	_, err := openBackend(root, nil)
+	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	_, err = openBackend(root, nil)
 	require.Error(t, err)
 	assert.False(t, IsOldConfigInDatabase(err), "a file on disk is renamed on disk")
-
-	renamed, err := RenameOldConfig(context.Background(), root)
+	renamed, err = RenameOldConfig(ctx, root)
 	assert.False(t, renamed)
-	assert.ErrorIs(t, err, config.ErrRenamedFile)
+	require.ErrorIs(t, err, config.ErrRenamedFile)
+	assert.NotErrorIs(t, err, config.ErrRenamedStored)
+
+	db := t.TempDir()
+	writeTestFile(t, db, "schema.yaml", testSchema)
+	writeTestFile(t, db, "app.yaml", testDataEntry)
+	p, err := openBackend(db, nil)
+	require.NoError(t, err)
+	require.NoError(t, p.Close())
+	_, paths, err := localproject.DiscoverProject(db)
+	require.NoError(t, err)
+	require.NoError(t, appbuild.PutProjectConfigFile(ctx, paths, "data-entry.yaml", []byte(testDataEntry)))
+	renamed, err = RenameOldConfig(ctx, db)
+	require.NoError(t, err)
+	assert.True(t, renamed, "the stored old name is renamed")
+}
+
+// TestRenameOldConfig_InUse pins that a document open elsewhere is refused.
+func TestRenameOldConfig_InUse(t *testing.T) {
+	ctx := context.Background()
+	dest := t.TempDir() + "/Notes.rela"
+	require.NoError(t, NewDocument(ctx, newProject(t, true), dest))
+	l := openLocal(t, dest)
+	_, err := RenameOldConfig(ctx, dest)
+	require.ErrorIs(t, err, localproject.ErrInUse)
+	require.NoError(t, l.Close())
 }

@@ -23,7 +23,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/ai"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/desktopnotify"
 	"github.com/Sourcehaven-BV/rela/internal/hostconfig"
@@ -380,5 +379,5 @@ func startBackground(
 //
 // Nil: accepted — no error is no refusal.
 func IsOldConfigInDatabase(err error) bool {
-	return errors.Is(err, config.ErrRenamedStored)
+	return errors.Is(err, appbuild.ErrRenamedStored)
 }

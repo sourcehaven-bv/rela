@@ -237,13 +237,17 @@ func (l *Loader) Put(ctx context.Context, name string, content []byte) error {
 	return nil
 }
 
+// ErrNotStored is returned by [Loader.Rename] when the old name is not
+// stored. It matches [fs.ErrNotExist].
+var ErrNotStored = fmt.Errorf("configsql: project file not stored: %w", fs.ErrNotExist)
+
 // ErrStoredExists is returned by [Loader.Rename] when the new name is
 // already stored.
 var ErrStoredExists = errors.New("configsql: project file already stored")
 
 // Rename moves the stored file from to to, in one statement that never
-// replaces a stored to. A from that is not stored returns an
-// [fs.ErrNotExist]-compatible error, a stored to [ErrStoredExists].
+// replaces a stored to. A from that is not stored returns [ErrNotStored],
+// a stored to [ErrStoredExists].
 func (l *Loader) Rename(ctx context.Context, from, to string) error {
 	for _, name := range []string{from, to} {
 		if err := validatePath(name); err != nil {
@@ -257,11 +261,19 @@ func (l *Loader) Rename(ctx context.Context, from, to string) error {
 	if err != nil {
 		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
 	}
-	if n, err := res.RowsAffected(); err != nil || n == 1 {
-		return err
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
 	}
-	if _, err := l.Load(ctx, from); err != nil {
-		return &fs.PathError{Op: "rename", Path: from, Err: fs.ErrNotExist}
+	if n == 1 {
+		return nil
+	}
+	_, err = l.Load(ctx, from)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return fmt.Errorf("%w: %q", ErrNotStored, from)
+	case err != nil:
+		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
 	}
 	return fmt.Errorf("%w: %q", ErrStoredExists, to)
 }

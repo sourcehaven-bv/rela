@@ -31,13 +31,13 @@ func RenamedNames() []string {
 // ErrRenamedStored reports a project database that stores a config file
 // under its old name only. It matches [ErrRenamedFile], and tells a caller
 // that a file rename cannot fix it.
-var ErrRenamedStored = fmt.Errorf("%w in the project database", ErrRenamedFile)
+var ErrRenamedStored = fmt.Errorf("%w: stored under its old name in the project database", ErrRenamedFile)
 
 // RenamedStoredError is the error for a project database that stores old but
 // not name.
 func RenamedStoredError(old, name string) error {
-	return fmt.Errorf("%w: %s is now %s; rela desktop offers to rename it when it opens the project",
-		ErrRenamedStored, old, name)
+	return fmt.Errorf("%w: %s is now %s; Rela Desktop offers to rename it, or run rela db dump, "+
+		"rename the file and run rela db load", ErrRenamedStored, old, name)
 }
 
 // RenamedFrom is the old name of config file name, if it was renamed.

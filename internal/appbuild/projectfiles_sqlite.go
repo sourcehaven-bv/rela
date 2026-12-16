@@ -352,19 +352,38 @@ func PutProjectConfigFile(ctx context.Context, paths *project.Context, name stri
 	return loader.Put(ctx, name, content)
 }
 
-// RenameProjectConfigFile renames a config file stored in the project's
-// database; see [configsql.Loader.Rename].
-func RenameProjectConfigFile(ctx context.Context, paths *project.Context, from, to string) error {
+// RenameOldProjectConfig renames each config file that the project's
+// database stores under its old name only, and returns the new names. A file
+// whose new name is stored too is left alone: the new one is read. An old
+// name on disk is refused with its own error, because disk is read first.
+func RenameOldProjectConfig(ctx context.Context, paths *project.Context) ([]string, error) {
+	for _, name := range config.RenamedNames() {
+		if err := config.CheckRenamed(paths.Root, name); err != nil {
+			return nil, err
+		}
+	}
 	db, err := openExistingDatabase(ctx, paths)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer func() { _ = db.Close() }()
 	loader, err := configsql.New(db.DB())
 	if err != nil {
-		return err
+		return nil, err
 	}
-	return loader.Rename(ctx, from, to)
+	var renamed []string
+	for _, name := range config.RenamedNames() {
+		old, _ := config.RenamedFrom(name)
+		err := loader.Rename(ctx, old, name)
+		switch {
+		case err == nil:
+			renamed = append(renamed, name)
+		case errors.Is(err, configsql.ErrNotStored), errors.Is(err, configsql.ErrStoredExists):
+		default:
+			return renamed, err
+		}
+	}
+	return renamed, nil
 }
 
 // DumpProjectConfig writes the config the project's database carries into

@@ -3,119 +3,112 @@ id: PLAN-Q25VFM6
 type: planning-checklist
 title: 'Planning: Rename the old config file inside a project database'
 started: "2026-12-16"
-status: in-progress
+completed: "2026-12-16"
+status: done
 ---
 
 <!-- @managed: agent-workflow v1 -->
 
 ## Understanding
 
-- [ ] Problem/requirements clearly understood
-- [ ] Scope defined (what's in/out documented below)
-- [ ] Acceptance criteria documented with specific test scenarios
+- [x] Problem/requirements clearly understood
+- [x] Scope defined (what's in/out documented below)
+- [x] Acceptance criteria documented with specific test scenarios
 
-**Scope:**
-<!-- Document explicitly what IS and IS NOT in scope -->
+**Scope:** In: a rela API that renames a stored `data-entry.yaml` to `app.yaml`
+in a project database, and an error that tells a stored old name from one on
+disk. Out: the desktop dialog that calls it (rela-deck), and a `rela db` command
+for it.
 
 **Acceptance Criteria:**
-<!-- Each criterion must have a concrete test scenario -->
-1. ...
+1. A document that stores only `data-entry.yaml` is refused with an error that `IsOldConfigInDatabase` recognizes, and opens after `RenameOldConfig` (TestRenameOldConfig_Document).
+2. The rename never replaces a stored `app.yaml` and reports a missing source (TestLoader_Rename).
+3. A folder without a database has nothing to rename; an old name on disk is refused with the disk error; a stored old name in a folder database is renamed (TestRenameOldConfig_Folder).
+4. A document open elsewhere is refused (TestRenameOldConfig_InUse).
 
 ## Research
 
-- [ ] For larger features: run `/research` to create a structured research doc
-- [ ] Searched for existing libraries that solve this problem
-- [ ] Checked codebase for similar patterns or reusable code
-- [ ] Looked for reference implementations in other projects
-- [ ] Reviewed relevant rela concepts for prior art
+- [x] ~~For larger features: run `/research` to create a structured research doc~~ (N/A: small change)
+- [x] ~~Searched for existing libraries that solve this problem~~ (N/A: one SQL statement)
+- [x] Checked codebase for similar patterns or reusable code
+- [x] ~~Looked for reference implementations in other projects~~ (N/A: follows the File > Project Database actions)
+- [x] Reviewed relevant rela concepts for prior art
 
-**Research Doc:** <!-- Link RES-xxxx if created, or N/A for small changes -->
+**Research Doc:** N/A
 
-**Existing Solutions:**
-<!-- Document what you found:
-- Libraries considered (with pros/cons, why chosen or rejected)
-- Similar patterns in codebase (file:line references)
-- Reference implementations that inspired the approach
-- Relevant concepts from rela-docs or rela-issues-and-design-tickets
--->
+**Existing Solutions:** `appbuild.PutProjectConfigFile` and the `runDatabaseOp`
+actions in `pkg/localbackend` open the closed project's database the same way;
+`rootfs.RenamedFrom` holds the renamed pairs.
 
 ## Approach
 
-- [ ] Technical approach chosen and documented
-- [ ] Approach builds on existing patterns (not reinventing)
-- [ ] Alternatives considered (document why rejected)
-- [ ] Dependencies identified (packages, APIs, types)
+- [x] Technical approach chosen and documented
+- [x] Approach builds on existing patterns (not reinventing)
+- [x] Alternatives considered (document why rejected)
+- [x] Dependencies identified (packages, APIs, types)
 
-**Technical Approach:**
-<!-- Document the approach with enough detail that implementation is mechanical -->
+**Technical Approach:** `configsql.Loader.Rename` is one UPDATE guarded by NOT
+EXISTS. `appbuild.RenameOldProjectConfig` opens the database once and renames
+every pair from `rootfs`. `localbackend.RenameOldConfig` finds the project,
+refuses an old name on disk, and maps a missing database to nothing renamed.
+`configsql.Load` reports a stored old name with `ErrRenamedStored`.
 
-**Files to modify:**
-<!-- List specific files that will change -->
+Rejected: renaming automatically on open (changes a user's document without
+asking); a transaction that reads and then writes (lock upgrade can fail).
+
+**Files to modify:** `internal/rootfs/renamed.go`, `internal/config/renamed.go`,
+`internal/config/configsql/configsql.go`,
+`internal/appbuild/projectfiles_sqlite.go`, `pkg/localbackend/backend*.go`, the
+pkg API golden, the desktop guide.
 
 ## Security Considerations
 
-- [ ] Input sources identified (user input, config, external APIs)
-- [ ] Input validation approach defined (allowlist preferred over blocklist)
-- [ ] Security-sensitive operations identified (file access, auth, crypto)
-- [ ] Error handling doesn't leak sensitive information
+- [x] Input sources identified (user input, config, external APIs)
+- [x] Input validation approach defined (allowlist preferred over blocklist)
+- [x] Security-sensitive operations identified (file access, auth, crypto)
+- [x] Error handling doesn't leak sensitive information
 
-**Input Sources & Validation:**
-<!-- For each input: source, validation approach, what happens on invalid input -->
+**Input Sources & Validation:** `path` from the desktop; names only from the
+fixed `rootfs` pairs, validated by `validatePath`.
 
-**Security-Sensitive Operations:**
-<!-- List operations and how they're protected -->
+**Security-Sensitive Operations:** One row's path changes in the project
+database, under the project's exclusive lock; no content is read, written or
+logged.
 
 ## Test Plan
 
-- [ ] Test scenarios documented for each acceptance criterion
-- [ ] Edge cases identified and documented
-- [ ] Negative test cases defined (invalid input, error conditions)
-- [ ] Integration test approach defined (not just unit tests)
+- [x] Test scenarios documented for each acceptance criterion
+- [x] Edge cases identified and documented
+- [x] Negative test cases defined (invalid input, error conditions)
+- [x] Integration test approach defined (not just unit tests)
 
-**Test Scenarios:**
-<!-- Map each acceptance criterion to how it will be tested -->
+**Test Scenarios:** See the acceptance criteria; the localbackend tests open
+real documents.
 
-**Edge Cases:**
-<!-- List specific edge cases and expected behavior. Consider:
-- Empty/null/missing values
-- Boundary values (0, -1, MAX_INT)
-- Special characters, unicode, null bytes
-- Concurrent access
-- Resource exhaustion
--->
+**Edge Cases:** both names stored; no database; old name on disk; invalid paths;
+a cancelled context.
 
-**Negative Tests:**
-<!-- What should fail? How should it fail? -->
+**Negative Tests:** stored target, missing source, invalid path, open elsewhere,
+read error.
 
 ## Risk Assessment
 
-- [ ] Technical risks assessed with mitigations
-- [ ] Security risks assessed (see Security Considerations)
-- [ ] Effort estimated (xs/s/m/l/xl)
+- [x] Technical risks assessed with mitigations
+- [x] Security risks assessed (see Security Considerations)
+- [x] Effort estimated (xs/s/m/l/xl)
 
-**Risks:**
-<!-- List risks and how they will be mitigated -->
+**Risks:** None beyond the reviewed ones. Effort: s.
 
 ## Documentation Planning
 
-For enhancements: identify what documentation needs updating.
+- [x] User-facing docs identified (skip if internal refactor)
+- [x] Docs-checklist will be created when entering implementation
 
-- [ ] User-facing docs identified (skip if internal refactor)
-- [ ] Docs-checklist will be created when entering implementation
-
-**Documentation Impact:**
-<!-- Which docs need updating? Check all that apply:
-- [ ] docs/metamodel.md - New metamodel features
-- [ ] docs/cli-reference.md - New/changed commands
-- [ ] docs/data-entry.md - UI changes
-- [ ] AGENTS.md - New patterns or conventions
-- [ ] README.md - Project-level changes
-- [ ] N/A - Internal change, no user-facing docs needed
--->
+**Documentation Impact:** GUIDE-desktop: the rename offer.
 
 ## Design Review
 
-- [ ] Run `/design-review` before starting implementation
-- [ ] All critical/significant findings addressed in plan
+- [x] Run `/design-review` before starting implementation
+- [x] All critical/significant findings addressed in plan
 
-**Design Review Findings:** <!-- List review-response IDs, e.g., RR-xxxx -->
+**Design Review Findings:** RR-5Q3WG01, RR-RKM5MKV, RR-8EAMB1K, RR-XXXVNRI

@@ -6,7 +6,7 @@ kind: enhancement
 priority: high
 effort: s
 started: "2026-12-16"
-status: planning
+status: in-progress
 ---
 
 ## Description
@@ -21,8 +21,9 @@ name from an earlier config import.
 
 Add `localbackend.RenameOldConfig(ctx, path)`. It renames the stored
 `data-entry.yaml` to `app.yaml` in the database of the closed project opened
-from `path`, in one transaction, and refuses when `app.yaml` is already stored.
-The desktop calls it after the user agrees.
+from `path`, in one statement. When `app.yaml` is already stored it changes
+nothing: the stored `app.yaml` is read and the old row is left alone. The
+desktop calls it after the user agrees.
 
 ## Threat model
 
@@ -31,7 +32,7 @@ recent list or Finder behind it. The function opens only the project database
 found from that path, as the other database actions do.
 - The names are fixed: only the pairs that rela itself renamed
 (`rootfs.RenamedFrom`). A caller cannot rename any other stored file.
-- The rename is one transaction. It never replaces a stored `app.yaml` and
+- The rename is one statement. It never replaces a stored `app.yaml` and
 leaves the database unchanged on any error.
 - The project's exclusive lock refuses a database that is open elsewhere.
 - No content is read, written or logged; only the row's path changes.
