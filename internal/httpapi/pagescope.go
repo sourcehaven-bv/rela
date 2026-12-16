@@ -354,6 +354,10 @@ func queryParamReach(
 	var reach map[string]bool
 	for _, name := range slices.Sorted(maps.Keys(byParam)) {
 		an := q.Params[name].Anchor()
+		if an.Direction == "" {
+			// Config load settles it; a read never guesses the side.
+			return nil, fmt.Errorf("%w: param %q of the query has no direction", errBadFilter, name)
+		}
 		rows := map[string]bool{}
 		for _, id := range byParam[name] {
 			e, scope, err := relatedItem(ctx, a, meta, q, an, id)

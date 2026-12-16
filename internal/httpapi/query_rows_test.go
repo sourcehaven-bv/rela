@@ -133,6 +133,7 @@ func queryRowsQueries() map[string]dataentryconfig.Query {
 		},
 		"recent":  {Sort: []dataentryconfig.SortSpec{{Property: "modified", Direction: "desc"}}},
 		"by_note": {Sort: []dataentryconfig.SortSpec{{Property: "note"}}},
+		"plain":   {},
 	} {
 		q.Anchors = []dataentryconfig.QueryAnchor{{Relation: "belongs", Direction: dataentryconfig.DirectionOutgoing}}
 		q.Params = maps.Clone(q.Params)

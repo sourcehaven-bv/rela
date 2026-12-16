@@ -119,7 +119,7 @@ const (
 	BucketsRelativeWeeks = dataentryconfig.BucketsRelativeWeeks
 )
 
-// Values of [QueryParam.Kind].
+// Values the Kind method of a [QueryParam] gives.
 const (
 	QueryParamProperty   = dataentryconfig.QueryParamProperty
 	QueryParamMark       = dataentryconfig.QueryParamMark

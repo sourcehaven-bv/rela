@@ -235,15 +235,8 @@ func (h *entityReadHandler) serveTypeRows(
 		return
 	}
 	var sortIgnored []string
-	var reach map[string]bool
 	if asked.Has(queryIDParam) {
 		sortIgnored = replaceHiddenSort(r.Context(), h.fields(), []string{typeName}, asked, query)
-		q := state.Cfg.Queries[asked.Get(queryIDParam)]
-		var err error
-		if reach, err = h.queryParamReach(r.Context(), state.Meta, q, asked); err != nil {
-			writeListPipelineError(w, r, err)
-			return
-		}
 	}
 	page, perPage, perr := parseV1Pagination(query)
 	if perr != nil {
@@ -254,6 +247,15 @@ func (h *entityReadHandler) serveTypeRows(
 	if relErr != nil {
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
+	}
+	var reach map[string]bool
+	if asked.Has(queryIDParam) {
+		q := state.Cfg.Queries[asked.Get(queryIDParam)]
+		var rerr error
+		if reach, rerr = h.queryParamReach(r.Context(), state.Meta, q, asked); rerr != nil {
+			writeListPipelineError(w, r, rerr)
+			return
+		}
 	}
 	grouped, err := h.listRows(r.Context(), state, typeName, query, reach, page, perPage)
 	if err != nil {

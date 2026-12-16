@@ -246,7 +246,7 @@ type appEntityWriter interface {
 // and /_commands moved onto commandHandler (72 -> 62).
 //
 // The entity read side moved off App in two parts (62 -> 42). The list
-// pipeline (listPageIn, scopedSortedEntities, applyRelationFilters, and the
+// pipeline (listPage, scopedSortedEntities, applyRelationFilters, and the
 // former package functions scopedSortedEntitiesScoped and scopeListCondition)
 // moved to listPipeline, which its consumers outside the entity routes (nav,
 // dashboard, export, gantt, next-action) now call directly. The entity routes,

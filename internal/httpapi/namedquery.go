@@ -277,7 +277,7 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 		}
 		switch p.Kind() {
 		case dataentryconfig.QueryParamRelation:
-			// The handler narrows the read by these; see queryParamReach.
+			continue
 		case dataentryconfig.QueryParamProperty:
 			if len(vals) == 1 {
 				out.Set("filter["+p.Property+"]", vals[0])
@@ -320,7 +320,8 @@ const (
 // param name. A value may hold several ids, separated by commas; an entity id
 // holds none. Ids are trimmed, empty ones are left out, and a repeated id
 // counts once. A param without ids is not in the result. The limits depend on
-// the request text only.
+// the request text only, and the scan stops at the first id over a limit, so
+// a long value costs no more than the ids before it.
 func relationParamIDs(q dataentryconfig.Query, in map[string][]string) (map[string][]string, error) {
 	out := map[string][]string{}
 	count := 0
@@ -330,6 +331,7 @@ func relationParamIDs(q dataentryconfig.Query, in map[string][]string) (map[stri
 			continue
 		}
 		var ids []string
+		seen := map[string]bool{}
 		for _, v := range in[key] {
 			for id := range strings.SplitSeq(v, ",") {
 				id = strings.TrimSpace(id)
@@ -337,13 +339,16 @@ func relationParamIDs(q dataentryconfig.Query, in map[string][]string) (map[stri
 					return nil, fmt.Errorf("%w: an id of %s is longer than %d bytes",
 						errQueryParam, quoteParam(key), maxRelationParamIDBytes)
 				}
-				if id != "" && !slices.Contains(ids, id) {
-					ids = append(ids, id)
+				if id == "" || seen[id] {
+					continue
 				}
+				if count++; count > maxRelationParamIDs {
+					return nil, fmt.Errorf("%w: the relation params name more than %d ids",
+						errQueryParam, maxRelationParamIDs)
+				}
+				seen[id] = true
+				ids = append(ids, id)
 			}
-		}
-		if count += len(ids); count > maxRelationParamIDs {
-			return nil, fmt.Errorf("%w: the relation params name more than %d ids", errQueryParam, maxRelationParamIDs)
 		}
 		if len(ids) > 0 {
 			out[name] = ids

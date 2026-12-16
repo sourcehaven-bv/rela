@@ -260,12 +260,8 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	}
 	errs = append(errs, validateQuerySort(prefix, q.Sort, propErrs)...)
 	errs = append(errs, validateQueryMarks(prefix, q.Marks)...)
-	errs = append(errs, validateQueryParams(prefix, q, propErrs, scopeErrs)...)
-	for _, p := range slices.Sorted(maps.Keys(q.Params)) {
-		if q.Params[p].Kind() == QueryParamRelation {
-			errs = append(errs, validateAnchorTypes(fmt.Sprintf("%s.params[%s]", prefix, p), q, q.Params[p].Anchor(), meta)...)
-		}
-	}
+	anchorErrs := func(at string, a QueryAnchor) []string { return validateAnchorTypes(at, q, a, meta) }
+	errs = append(errs, validateQueryParams(prefix, q, propErrs, scopeErrs, anchorErrs)...)
 	for i, f := range q.Facets {
 		errs = append(errs, propErrs(fmt.Sprintf("%s.facets[%d]", prefix, i), f)...)
 	}
@@ -376,7 +372,13 @@ func validateQueryAnchor(at, entityType string, a QueryAnchor, meta *metamodel.M
 // queryReservedParams are request parameters a query param may not shadow.
 var queryReservedParams = []string{"page", "per_page", "sort", "via", "context", "world", "include", "q", "group_by"}
 
-func validateQueryParams(prefix string, q Query, propErrs, scopeErrs func(at, name string) []string) []string {
+// validateQueryParams checks the params of q. propErrs, scopeErrs and
+// anchorErrs check a property, a query scope and a relation against the types
+// of q.
+func validateQueryParams(
+	prefix string, q Query, propErrs, scopeErrs func(at, name string) []string,
+	anchorErrs func(at string, a QueryAnchor) []string,
+) []string {
 	var errs []string
 	props := map[string]string{}
 	for _, p := range slices.Sorted(maps.Keys(q.Params)) {
@@ -401,7 +403,7 @@ func validateQueryParams(prefix string, q Query, propErrs, scopeErrs func(at, na
 		}
 		switch pp.Kind() {
 		case QueryParamRelation:
-			// validateQuery checks the relation against the types.
+			errs = append(errs, anchorErrs(at, pp.Anchor())...)
 		case QueryParamProperty:
 			errs = append(errs, propErrs(at, pp.Property)...)
 			if other, dup := props[pp.Property]; dup {

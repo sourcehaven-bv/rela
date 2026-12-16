@@ -103,8 +103,8 @@ a relation param, on any store backend.
 3. An edge counts only when the reader could see it on the item: an incoming
 edge from a row the reader may read at that face, an outgoing edge that the
 item's face owns. This is the rule of anchors.
-4. The cost of one request has a fixed bound that depends only on the request
-text.
+4. The number of item reads and relation queries of one request has a fixed
+bound that depends only on the request text.
 5. Only declared params are accepted, as before.
 
 ## Threat model
@@ -117,13 +117,13 @@ make mistakes. No new write path and no stored data.
 | --- | --- | --- | --- |
 | 1 | The param tests whether an item exists that the reader may not see. | One gated read per id. Hidden, missing, malformed and wrong-type ids add no rows and give no error. | `TestQueryParam_HiddenRelatedItemEqualsMissing`: hidden, missing, malformed, wrong-type, unrelated, own-type, linked over another relation, and `ID@face` of a hidden face give byte-identical bodies on `/rows` (one and several types) and on the typed read, on the file store, SQLite and PostgreSQL |
 | 2 | The item is readable, but a linked row is not; it shows up or counts. | The ids only narrow the gated read of each type, under that type's ACL and grants per row. | `TestQueryParam_RelationCountsReadableRowsOnly`, with a type the reader cannot read and a row hidden by a `when:` grant, on all three backends |
-| 3 | The store path ignores the id set and returns every row. | A read with a relation param declines the store path, as a read with an anchor. | `TestQueryParam_RelationNarrowsStoreRead`: a query the store path could serve |
-| 4 | An edge the reader cannot see counts. | `anchorReach` filters incoming edges by the readable source and outgoing edges by the item's face. | `TestQueryParam_RelationUsesAnchorReach`: an edge from a hidden row adds nothing |
-| 5 | A title is matched instead of an id. | Only ids are looked up. | `TestQueryParam_RelationNeverMatchesTitles` |
-| 6 | One request is expensive. | At most 20 ids of at most 256 characters, else 400, checked before any read. | `TestQueryParam_RelationLimits`: at and one above each limit; duplicates count once |
+| 3 | The store path ignores the id set and returns every row. | A read with a relation param declines the store path, as a read with an anchor. | `TestQueryParam_RelationNarrowsStoreRead`: the store path serves the read without the param, and not with it |
+| 4 | An edge the reader cannot see counts. | `anchorReach` filters incoming edges by the readable source and outgoing edges by the item's face. | `TestQueryParam_RelationCountsReadableRowsOnly`: a param over the anchor's relation gives the rows of the anchor for every role; the edge rules of `anchorReach` are pinned by `TestQueryRows_HiddenLinksDoNotCount` and the page scope tests |
+| 5 | A title is matched instead of an id. | Only ids are looked up. | `TestQueryParam_HiddenRelatedItemEqualsMissing`: the titles of a readable and a hidden person match nothing |
+| 6 | One request is expensive. | At most 20 ids of at most 256 characters, else 400, checked before any read. | `TestQueryParam_RelationLimits`: at and one above each limit; duplicates count once. `TestQueryParam_RelationLimitsStopEarly`: a value of 100,000 ids is refused quickly |
 | 6a | A read at an instant (`as_of`) counts an edge as it is now. | The item and its edges are read at the instant of the request, as for an anchor. | `TestQueryParam_RelationAsOf` on SQLite |
 | 7 | The refusal of a limit says something about hidden items. | The limits depend on the request text only. | Covered by test 6: the ids in it do not exist |
-| 8 | The param combines with the anchor by widening. | Every set narrows; the read keeps rows that are in all of them. | `TestQueryParam_RelationAndAnchorIntersect` |
+| 8 | The param combines with the anchor by widening. | Every set narrows; the read keeps rows that are in all of them. | `TestQueryParam_RelationAndAnchorIntersect`, `TestQueryParam_RelationNarrowsATabScope` |
 | 9 | A config mistake makes the param match nothing or the wrong side. | Load refuses an unknown relation, a wrong direction, a relation that does not reach every type, and an ambiguous one. | `TestValidateQueries_RelationParam` |
 | 9a | A route or a new param kind skips the param, so the read is not narrowed. | `Kind` names each kind explicitly, and an unknown kind is an error on the read. The params are resolved in one function that both routes call. | `TestQueryParam_RelationNarrowsEveryRoute`: the typed read, a grouped read, `/rows` with one type and with several; and ids that all miss give `total: 0` on each |
 | 10 | A live frame shows that a hidden item or edge changed. | The live subscription replays the read as the subscriber and sends a frame only when the answer changed. Nothing new: an anchor works the same way. | `TestLiveQuery_RelationParam`: a visible edge added and removed sends a frame; a hidden one does not |
@@ -157,3 +157,11 @@ set for ids that all miss, names every param kind explicitly, settles the
 direction at load, counts the limits after splitting and trimming, and adds
 tests for every route, `as_of` and live. The notes on cost and the remaining
 risks were corrected.
+
+## Code review
+
+An independent review on 2026-12-16 found no data leak and no route that skips
+the param. It found that the id limit ran only after the whole value was split,
+so a long value cost seconds of CPU; the scan now stops at the first id over a
+limit. Its other findings, on tests, the read order, docs and comments, are in
+the review responses. All are addressed.

@@ -4,13 +4,19 @@ import (
 	"encoding/json"
 	"fmt"
 	"net/http"
+	"net/http/httptest"
 	"net/url"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
+	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -58,16 +64,27 @@ func (a queryRowsApp) readRoute(
 	t *testing.T, user, route, ps string,
 ) (resp v1.ListResponse, body string, code int) {
 	t.Helper()
-	rec := a.search(t, user, route+ps)
-	if rec.Code == http.StatusOK {
-		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), rec.Body.String())
-	}
+	resp, rec := a.readRouteRec(t, user, route, ps)
 	return resp, rec.Body.String(), rec.Code
 }
 
+// readRouteRec is readRoute with the whole answer.
+func (a queryRowsApp) readRouteRec(
+	t *testing.T, user, route, ps string,
+) (v1.ListResponse, *httptest.ResponseRecorder) {
+	t.Helper()
+	rec := a.search(t, user, route+ps)
+	var resp v1.ListResponse
+	if rec.Code == http.StatusOK {
+		require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &resp), rec.Body.String())
+	}
+	return resp, rec
+}
+
 // TestQueryParam_HiddenRelatedItemEqualsMissing pins that a relation param is
-// no existence test: an id of a hidden item gives the same answer as a
-// missing, malformed, wrongly typed or unrelated one, on every route.
+// no existence test: an id of a hidden item gives the same answer, body and
+// headers, as a missing, malformed, wrongly typed or unrelated one, on every
+// route. "Ann" and "Secret" are titles of people: a title matches nothing.
 func TestQueryParam_HiddenRelatedItemEqualsMissing(t *testing.T) {
 	ids := []string{
 		"PER-2", "PER-404", "a/b", "PER-2@x", "PRJ-1", "TASK-2", "PER-3", "rowreader", "Secret", "Ann",
@@ -76,15 +93,22 @@ func TestQueryParam_HiddenRelatedItemEqualsMissing(t *testing.T) {
 		t.Run(name, func(t *testing.T) {
 			app := relParamApp(t, name)
 			for _, route := range relParamRoutes {
-				var bodies []string
-				for _, id := range ids {
-					resp, body, code := app.readRoute(t, "staff", route, "p.who="+url.QueryEscape(id))
-					require.Equal(t, http.StatusOK, code, "%s %s: %s", route, id, body)
-					require.Zero(t, resp.Meta.Total, "%s %s", route, id)
-					bodies = append(bodies, body)
+				type answer struct {
+					body   string
+					header http.Header
 				}
-				for i, b := range bodies {
-					require.Equal(t, bodies[0], b, "%s: %s differs from %s", route, ids[i], ids[0])
+				var answers []answer
+				for _, id := range ids {
+					resp, rec := app.readRouteRec(t, "staff", route, "p.who="+url.QueryEscape(id))
+					require.Equal(t, http.StatusOK, rec.Code, "%s %s: %s", route, id, rec.Body)
+					require.Zero(t, resp.Meta.Total, "%s %s", route, id)
+					// The links repeat the request, so they name the id itself.
+					header := rec.Header().Clone()
+					header.Set("Link", strings.ReplaceAll(header.Get("Link"), url.QueryEscape(id), "ID"))
+					answers = append(answers, answer{rec.Body.String(), header})
+				}
+				for i, a := range answers {
+					require.Equal(t, answers[0], a, "%s: %s differs from %s", route, ids[i], ids[0])
 				}
 				resp, _, _ := app.readRoute(t, "admin", route, "p.who=PER-2")
 				require.Equal(t, 1, resp.Meta.Total, "%s: the hidden person has a task", route)
@@ -172,9 +196,15 @@ func TestQueryParam_RelationAndAnchorIntersect(t *testing.T) {
 				require.ElementsMatch(t, want, rowIDs(got), query)
 				require.Equal(t, len(want), got.Meta.Total, query)
 			}
-			// On a read of one type the order of the anchor's relation stays.
-			got := app.rows(t, "admin", "recent_task", "via=0&context=PRJ-1&p.proj=PRJ-1,PRJ-2&sort=")
-			require.Equal(t, rowIDs(app.rows(t, "admin", "recent_task", "via=0&context=PRJ-1&sort=")), rowIDs(got))
+			// On a read of one type the order of the anchor's relation stays
+			// for the rows the param keeps.
+			byAnchor := app.rows(t, "admin", "plain_task", "via=0&context=PRJ-1")
+			require.NotNil(t, byAnchor.Meta.RelationOrder)
+			require.Len(t, byAnchor.Data, 3)
+			got := app.rows(t, "admin", "plain_task", "via=0&context=PRJ-1&p.who=PER-1,PER-2")
+			want := slices.DeleteFunc(rowIDs(byAnchor), func(id string) bool { return id == "TASK-3" })
+			require.Equal(t, want, rowIDs(got))
+			require.NotNil(t, got.Meta.RelationOrder)
 		})
 	}
 }
@@ -214,4 +244,62 @@ func TestQueryParam_RelationLimits(t *testing.T) {
 			}
 		}
 	}
+}
+
+// TestQueryParam_RelationNarrowsATabScope pins that the param narrows a typed
+// read that a page tab scopes, like the anchor of a query.
+func TestQueryParam_RelationNarrowsATabScope(t *testing.T) {
+	app := relParamApp(t, "memory")
+	installPagesConfig(app.App, map[string]dataentryconfig.List{"tasks": {EntityType: "task"}},
+		map[string]dataentryconfig.Page{"proj": {
+			PageHeader: dataentryconfig.PageHeader{Label: "Project", EntityType: "project"},
+			Tabs: []dataentryconfig.PageTab{{ID: "tasks", Label: "Tasks", List: "tasks", Scope: &dataentryconfig.PageTabScope{
+				Relation: "belongs", Direction: dataentryconfig.DirectionIncoming,
+			}}},
+		}}, nil)
+	for ps, want := range map[string][]string{
+		"anchor=PRJ-1":                   {"TASK-1", "TASK-2", "TASK-3"},
+		"anchor=PRJ-1&p.who=PER-1":       {"TASK-1"},
+		"anchor=PRJ-1&p.who=PER-1,PER-2": {"TASK-1", "TASK-2"},
+		"anchor=PRJ-2&p.who=PER-1":       {},
+		"anchor=PRJ-1&p.who=PER-404":     {},
+	} {
+		resp, body, code := app.readRoute(t, "admin", "tasks?query_id=all_task&scope_page=proj&scope_tab=tasks&", ps)
+		require.Equal(t, http.StatusOK, code, "%s: %s", ps, body)
+		require.ElementsMatch(t, want, rowIDs(resp), ps)
+	}
+}
+
+// TestQueryParam_RelationNarrowsStoreRead pins that a read the store path
+// serves without the param leaves that path when the param names ids, so
+// the store does not return rows the param leaves out.
+func TestQueryParam_RelationNarrowsStoreRead(t *testing.T) {
+	counting := storetest.NewCounting(memstore.New())
+	app := newQueryRowsApp(t, counting)
+	app.seedTasks()
+	app.seedPeople()
+	const route = "tasks?query_id=all_task&"
+	counting.Reset()
+	all, _, _ := app.readRoute(t, "admin", route, "")
+	require.Len(t, all.Data, 4)
+	require.Positive(t, counting.Calls()["CountMatched"], "the store selects the rows: %s", counting)
+	counting.Reset()
+	resp, _, _ := app.readRoute(t, "admin", route, "p.who=PER-1")
+	require.Equal(t, []string{"TASK-1"}, rowIDs(resp))
+	require.Equal(t, 1, resp.Meta.Total)
+	require.Zero(t, counting.Calls()["CountMatched"], "the param keeps the read off the store path: %s", counting)
+}
+
+// TestQueryParam_RelationLimitsStopEarly pins that a value with far more ids
+// than the limit is refused without its cost growing with its length.
+func TestQueryParam_RelationLimitsStopEarly(t *testing.T) {
+	app := relParamApp(t, "memory")
+	ids := make([]string, 100_000)
+	for i := range ids {
+		ids[i] = fmt.Sprintf("P%d", i)
+	}
+	start := time.Now()
+	_, body, code := app.readRoute(t, "staff", "_queries/all/rows?", "p.who="+strings.Join(ids, ","))
+	require.Equal(t, http.StatusBadRequest, code, body)
+	require.Less(t, time.Since(start), 2*time.Second)
 }

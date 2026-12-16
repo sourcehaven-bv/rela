@@ -3313,14 +3313,17 @@ orderable on the side of `context` and neither the request nor the query sorts.
 
 A `mark` or `query_scope` param takes `true` or `false`.
 
-A `relation` param takes ids of related items, separated by commas. It keeps
-the rows that are linked to one of them over the relation. `direction` is seen
-from the row, as on an anchor: `incoming` means the relation points to the row.
-The param works like a second anchor. It narrows the rows of `via`, of a page
-tab and of the other params, and it never compares titles. An id the reader
-cannot see, an id that does not exist and an id of another type all keep no
-rows, the same as an item without links. A request names at most 20 ids in
-all relation params, each of at most 256 bytes; more is a `400`. Paging and the other
+A `relation` param takes ids of related items, separated by commas, or the
+param repeated. It keeps the rows that are linked to one of them over the
+relation. `direction` is seen from the row, as on an anchor: `incoming` means
+the relation points to the row. An id may name a face, as `context` can. The
+param works like a second anchor. It narrows the rows of `via`, of a page tab
+and of the other params, and it never compares titles. An id the reader cannot
+see, an id that does not exist and an id of another type add no rows, the same
+as an item without links. A param without ids does not narrow the rows. A
+request names at most 20 ids in all relation params, each of at most 256
+bytes; more is a `400`. `GET /api/v1/_queries/{id}/rows` takes the param as
+well. Paging and the other
 list parameters that do not select rows work as on a list read.
 
 A parameter the query does not declare is refused with `400`. An unknown query,
