@@ -6,7 +6,8 @@ kind: enhancement
 priority: medium
 effort: l
 started: "2026-12-16"
-status: in-progress
+completed: "2026-12-16"
+status: done
 description: Build the config as an ordered pipeline of steps over the config data model, with a per-step diff, classification and provenance; the host is the only step
 ---
 
