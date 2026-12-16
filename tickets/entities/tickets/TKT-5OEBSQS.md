@@ -5,7 +5,7 @@ title: 'History retention: prune version rows per lifecycle'
 kind: enhancement
 priority: medium
 effort: l
-status: ready
+status: backlog
 ---
 
 ## Description

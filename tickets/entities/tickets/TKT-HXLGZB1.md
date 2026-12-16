@@ -6,7 +6,7 @@ kind: enhancement
 priority: medium
 effort: m
 started: "2026-12-15"
-status: ready
+status: backlog
 ---
 
 ## Description
