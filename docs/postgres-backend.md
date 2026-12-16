@@ -541,7 +541,10 @@ that carried no principal) fall back to the `version-sweep` system principal
 rather than guessing; they self-heal on their next attributed edit. A rename
 only re-keys incident relations, so those keep their last *content* editor. One
 limit today: if two different people edit the same entity within one debounce
-window, the single collapsed version is attributed to the last of them. This all
+window, the single collapsed version is attributed to the last of them. A version
+whose write came from an accepted [proposal](audit-log.md#proposed_by-accepted-proposals)
+also names the proposer, under the same limit: a direct edit in the same window
+leaves a version without a proposer, while the audit log keeps both records. This all
 inherits the same trust model as the [audit log](audit-log.md) — attribution is
 only as strong as your deployment's identity front door, so use a verifying
 (JWT) principal source where version attribution matters for accountability.

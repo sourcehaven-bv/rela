@@ -72,7 +72,8 @@ const (
 // the script come from the live flows.yaml rules, so a stale or redelivered job
 // cannot run anything the configuration no longer declares. Every run starts
 // from a fresh context: nothing of the saver's request reaches the job except
-// the saver's name, which the audit label records as data.
+// the saver's name and the proposal the save came from, which the audit log
+// records as data.
 type automationJobs struct {
 	rules []triggers.Rule
 	kv    state.KV
@@ -167,6 +168,10 @@ type automationJobPayload struct {
 	Hops       int
 	// By is the user whose save triggered the job, for the audit label.
 	By string
+	// Proposal is the accepted changeset that save came from, for the record
+	// only; zero for a direct save. A queued run may handle a later save than
+	// the one that queued it ([proposalOfRun]).
+	Proposal audit.Proposal
 	// Last is the raw final state of the face an `on.deleted` trigger fired
 	// for (TKT-Q0AQ840); nil for every other trigger. The face is gone, so
 	// the job cannot read it from the store. Like the other fields it grants
@@ -201,6 +206,9 @@ func (p automationJobPayload) toMap() map[string]any {
 		"automation": p.Automation, "lua_file": p.LuaFile,
 		"id": p.ID, "face": string(p.Face), "hops": p.Hops, "by": p.By,
 	}
+	if s := encodeProposal(p.Proposal); s != "" {
+		m["proposal"] = s
+	}
 	if p.Handle != "" {
 		m["handle"], m["sealed"] = p.Handle, p.Sealed
 	}
@@ -212,7 +220,7 @@ func payloadFromMap(m map[string]any) (automationJobPayload, error) {
 	p := automationJobPayload{
 		Automation: str("automation"), LuaFile: str("lua_file"),
 		ID: str("id"), Face: entity.Face(str("face")), By: str("by"),
-		Handle: str("handle"), Sealed: str("sealed"),
+		Handle: str("handle"), Sealed: str("sealed"), Proposal: decodeProposal(str("proposal")),
 	}
 	// A JSON round-trip turns the int into a float64.
 	switch h := m["hops"].(type) {
@@ -272,6 +280,7 @@ func (a *automationJobs) schedule(ctx context.Context, p automationJobPayload) e
 	}
 	hops, _ := ctx.Value(jobHopsKey{}).(int)
 	p.Hops = hops + 1
+	p.Proposal = jobProposal(ctx)
 	if p.Hops > maxAutomationJobHops {
 		return fmt.Errorf("automation %q: background jobs triggered each other %d times; not scheduling %s again",
 			p.Automation, maxAutomationJobHops, p.LuaFile)
@@ -290,7 +299,7 @@ func (a *automationJobs) schedule(ctx context.Context, p automationJobPayload) e
 		// never collapsed into another job and needs no trigger token.
 		return a.enqueue(ctx, p, act)
 	}
-	token, err := a.recordTrigger(ctx, p.key(), p.Hops)
+	token, err := a.recordTrigger(ctx, p.key(), p.Hops, p.Proposal.Changeset)
 	if err != nil {
 		return fmt.Errorf("automation %q: record trigger: %w", p.Automation, err)
 	}
@@ -531,6 +540,7 @@ func (a *automationJobs) run(ctx context.Context, p automationJobPayload) error 
 	}
 	ctx = principal.With(ctx, principal.Principal{User: user, Tool: principal.ToolAutomationJob})
 	ctx = audit.WithTriggeredBy(ctx, label)
+	ctx = audit.WithProposal(ctx, p.Proposal)
 	ctx = context.WithValue(ctx, runningJobsKey{}, append(slices.Clone(runningJobs(ctx)), key))
 	// Queue mode overrides this per run with the hop count of the trigger
 	// it handles; a foreground run handles only its own trigger.
@@ -561,6 +571,7 @@ func (a *automationJobs) run(ctx context.Context, p automationJobPayload) error 
 		// count and outlast maxAutomationJobHops (BUG-WKL0M2).
 		p.Hops = max(p.Hops, tokenHops(before))
 		runCtx := context.WithValue(ctx, jobHopsKey{}, p.Hops)
+		runCtx = audit.WithProposal(runCtx, proposalOfRun(p.Proposal, before))
 		if runErr := a.runOnce(runCtx, p, act, user); runErr != nil {
 			return runErr
 		}
@@ -735,7 +746,9 @@ func handledKey(jobKey string) string { return tokenKey(jobKey) + "-handled" }
 // unrelated save between two reruns would lower a chain's count
 // (BUG-WKL0M2). A fresh save may therefore inherit a chain's count, which
 // errs toward stopping early.
-func (a *automationJobs) recordTrigger(ctx context.Context, key string, hops int) ([]byte, error) {
+func (a *automationJobs) recordTrigger(
+	ctx context.Context, key string, hops int, changeset string,
+) ([]byte, error) {
 	a.tokenMu.Lock()
 	defer a.tokenMu.Unlock()
 	current, err := a.token(ctx, key)
@@ -751,19 +764,19 @@ func (a *automationJobs) recordTrigger(ctx context.Context, key string, hops int
 			hops = max(hops, tokenHops(current))
 		}
 	}
-	token := newToken(hops)
+	token := newToken(hops, changeset)
 	if err := a.kv.Put(ctx, tokenKey(key), token); err != nil {
 		return nil, err
 	}
 	return token, nil
 }
 
-// newToken returns a fresh trigger token that ends in the trigger's hop
-// count, which [tokenHops] reads back.
-func newToken(hops int) []byte {
+// newToken returns a fresh trigger token with the trigger's hop count and
+// changeset, which [tokenHops] and [tokenChangeset] read back.
+func newToken(hops int, changeset string) []byte {
 	b := make([]byte, 16)
 	_, _ = rand.Read(b) // never fails (crypto/rand)
-	return fmt.Appendf(nil, "%s/%d", hex.EncodeToString(b), hops)
+	return formatToken(hex.EncodeToString(b), changeset, hops)
 }
 
 // tokenHops returns the hop count in a token from [newToken]. A token

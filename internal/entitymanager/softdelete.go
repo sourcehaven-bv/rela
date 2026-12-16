@@ -71,6 +71,7 @@ func SoftDeleteEntity(ctx context.Context, m *Manager, id string) (*entity.Delet
 // softDeleteFamily is [SoftDeleteEntity], conditional on pre: the version
 // compare runs inside the mark's transaction.
 func softDeleteFamily(ctx context.Context, m *Manager, id string, pre deleteExpect) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	d, err := prepareSoftDelete(ctx, m, id, pre)
 	if err != nil {
 		return nil, err
@@ -273,6 +274,7 @@ func findMarked(ctx context.Context, sd store.SoftDeleteProvider, id string) (st
 // The caller is responsible for the read gate: whether this principal may
 // learn that id exists at all. See the data-entry restore handler.
 func RestoreEntity(ctx context.Context, m *Manager, id string) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	if !SupportsSoftDelete(m) {
 		return nil, ErrSoftDeleteUnsupported
 	}

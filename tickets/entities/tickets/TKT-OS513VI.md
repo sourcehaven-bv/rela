@@ -5,14 +5,16 @@ title: Record the proposer in audit and version history
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+started: "2026-12-13"
+completed: "2026-12-13"
+status: done
 ---
 
 ## Description
 
 Record who proposed a change when a reviewer accepts it (DEC-IVGE7QW).
 
-- A `store.Origin` kind names the changeset and the proposer in version history.
+- Version history of entities and relations names the changeset and the proposer, next to `store.Origin`.
 - `audit.Record` gets `ProposedBy`, with the identity, user and tool of the proposer, and who edited the op.
 - Both are read from the ctx, so a write by an automation or trigger of the accepted change carries them too.
 - A background job carries the changeset and proposer in its payload. The queue carries no ctx values.

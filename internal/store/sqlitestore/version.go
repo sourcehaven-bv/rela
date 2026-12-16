@@ -149,18 +149,19 @@ func insertVersion(ctx context.Context, q querier, in store.VersionInput, conten
 		prevFace = &face
 	}
 	o := originColumns(in.Origin)
+	o.proposal = in.Proposal.Column()
 	const ins = `
 		INSERT INTO entity_versions
 		    (entity_id, face, op, prev_id, prev_face, type, content, properties, content_hash,
 		     schema_hash, principal_user, principal_tool, triggered_by,
 		     origin_kind, origin_source, origin_source_face, origin_source_type,
-		     origin_definition, created_at, content_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		     origin_definition, proposal, created_at, content_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	res, err := q.ExecContext(ctx, ins,
 		in.EntityID, string(in.Face), string(in.Op), prev, prevFace, in.Type, in.Content,
 		props, contentHash, in.SchemaHash,
 		in.PrincipalUser, in.PrincipalTool, in.TriggeredBy,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition,
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, o.proposal,
 		now, contentAt(in.ContentAt, now))
 	if err != nil {
 		return 0, fmt.Errorf("sqlitestore: insert entity version: %w", err)
@@ -186,11 +187,14 @@ type originCols struct {
 	sourceFace *string
 	sourceType *string
 	definition *string
+	// proposal is the stored [store.Proposal], the same write's other
+	// provenance column. originColumns and scanOrigin leave it alone.
+	proposal *string
 }
 
 // originColumnCount is how many columns an originCols occupies, for sizing scan
 // argument slices.
-const originColumnCount = 5
+const originColumnCount = 6
 
 // originColumns splits a [store.Origin] into its nullable SQL values. A zero
 // Origin is all-NULL — the "direct edit" encoding — and an empty component of a
@@ -221,7 +225,15 @@ func originColumns(o store.Origin) originCols {
 // scanTargets returns the scan destinations for the origin columns, in the
 // order originColumns emits them.
 func (c *originCols) scanTargets() []any {
-	return []any{&c.kind, &c.source, &c.sourceFace, &c.sourceType, &c.definition}
+	return []any{&c.kind, &c.source, &c.sourceFace, &c.sourceType, &c.definition, &c.proposal}
+}
+
+// originValues returns the provenance columns for the store.Origin and the
+// store.Proposal on ctx. A direct write is all-NULL, so it clears both.
+func originValues(ctx context.Context) originCols {
+	c := originColumns(store.OriginFrom(ctx))
+	c.proposal = store.ProposalFrom(ctx).Column()
+	return c
 }
 
 // scanOrigin assembles a [store.Origin] from its nullable columns. All-NULL
@@ -348,7 +360,7 @@ func listLineage(ctx context.Context, q querier, ref entity.Ref) ([]storeutil.Li
 		SELECT ev.vseq, ev.op, ev.prev_id, ev.prev_face, ev.type, ev.content_hash, ev.schema_hash,
 		       ev.principal_user, ev.principal_tool, ev.triggered_by, ev.face,
 		       ev.origin_kind, ev.origin_source, ev.origin_source_face,
-		       ev.origin_source_type, ev.origin_definition,
+		       ev.origin_source_type, ev.origin_definition, ev.proposal,
 		       ev.created_at, ev.entity_id, min(lin.hi)
 		FROM entity_versions ev` + lineageJoin + `
 		GROUP BY ev.vseq
@@ -419,7 +431,7 @@ func (v *VersionStore) GetVersion(
 		SELECT ev.op, ev.prev_id, ev.prev_face, ev.type, ev.content_hash, ev.schema_hash,
 		       ev.principal_user, ev.principal_tool, ev.triggered_by, ev.face,
 		       ev.origin_kind, ev.origin_source, ev.origin_source_face,
-		       ev.origin_source_type, ev.origin_definition,
+		       ev.origin_source_type, ev.origin_definition, ev.proposal,
 		       ev.created_at, ev.content, ev.properties, sv.projection
 		FROM entity_versions ev` + lineageJoin + `
 		JOIN schema_versions sv ON sv.hash = ev.schema_hash
@@ -468,6 +480,7 @@ func (v *VersionStore) GetVersion(
 	snap.Face = entity.Face(face)
 	snap.Op = store.VersionOp(op)
 	snap.Origin = scanOrigin(oc)
+	snap.Proposal = store.ParseProposal(oc.proposal)
 	if prev != nil {
 		snap.PrevID = *prev
 	}
@@ -511,6 +524,7 @@ func scanLineageRow(row scanner) (storeutil.LineageRow, error) {
 	m.Op = store.VersionOp(op)
 	m.Face = entity.Face(face)
 	m.Origin = scanOrigin(oc)
+	m.Proposal = store.ParseProposal(oc.proposal)
 	if prev != nil {
 		m.PrevID = *prev
 	}

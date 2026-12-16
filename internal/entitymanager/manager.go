@@ -2143,6 +2143,7 @@ func (m *Manager) DeleteEntity(ctx context.Context, id string, cascade bool) (*e
 func deleteFamily(
 	ctx context.Context, m *Manager, id string, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	d, err := prepareFamilyDelete(ctx, m, id, cascade, pre)
 	if err != nil {
 		return nil, err
@@ -2727,6 +2728,7 @@ func (m *Manager) DeleteEntityFace(
 func deleteFace(
 	ctx context.Context, m *Manager, id string, face entity.Face, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	d, err := prepareFaceDelete(ctx, m, id, face, cascade, pre)
 	if err != nil {
 		return nil, err
@@ -2851,6 +2853,7 @@ func requireAuthorizedEdges(deleted []*entity.Relation, authorized ...[]*entity.
 func (m *Manager) RenameEntity(
 	ctx context.Context, oldID, newID string, opts entity.RenameOptions,
 ) (*entity.RenameResult, error) {
+	ctx = withStoreAttribution(ctx)
 	// A rename re-keys the whole FAMILY (store.RenameEntity takes no face),
 	// hidden faces included, so it is authorized at family level: by a
 	// `rename:` grant on a faced type, never by the faces this entity stores
@@ -3546,6 +3549,7 @@ func (m *Manager) DeleteRelation(ctx context.Context, key entity.RelationKey) er
 // conditional on the relation's version, compared inside the delete's
 // transaction ([deleteRelationIfVersion]).
 func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, expect store.EntityVersion) error {
+	ctx = withStoreAttribution(ctx)
 	from, face, relType := key.From, key.FromFace, key.Type
 	if err := validTail(face); err != nil {
 		return err

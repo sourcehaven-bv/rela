@@ -3605,6 +3605,7 @@ func (r relationVersionRecorder) RecordRelationVersion(
 		PrincipalUser: v.PrincipalUser,
 		PrincipalTool: v.PrincipalTool,
 		TriggeredBy:   v.TriggeredBy,
+		Proposal:      v.Proposal,
 	})
 }
 

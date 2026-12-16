@@ -66,8 +66,9 @@ func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int,
 		`UPDATE relations
 		    SET from_id = to_id, to_id = from_id,
 		        updated_at = now(), seq = nextval('rela_seq'),
-		        last_edited_by_user = $2, last_edited_by_tool = $3
-		  WHERE rel_type = $1 AND from_id <> to_id`, relType, editorUser, editorTool)
+		        last_edited_by_user = $2, last_edited_by_tool = $3, proposal = $4
+		  WHERE rel_type = $1 AND from_id <> to_id`, relType, editorUser, editorTool,
+		store.ProposalFrom(ctx).Column())
 	if err != nil {
 		var pgErr *pgconn.PgError
 		if errors.As(err, &pgErr) && pgErr.Code == "23505" {
