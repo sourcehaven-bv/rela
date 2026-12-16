@@ -63,7 +63,7 @@ assignments:
   alice: editor
   bob: editor
 client_baselines:
-  agents: {applies_to: [agent], writes: propose}
+  agents: {applies_to: [agent, bot], writes: propose}
 scope_grants:
   "tickets:read": {read: [ticket]}
 `
@@ -132,6 +132,7 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 		Verifier: stubTokens{
 			"alice": agent("alice"), "alice-scoped": agent("alice", "tickets:read"), "bob": agent("bob"),
 			"alice-live": {Subject: "alice"},
+			"alice-bot":  {Subject: "alice", PrincipalType: "bot"},
 		},
 	}))
 	require.NoError(t, dataentrywire.RemoteMCP(app, svc, "test"))
@@ -323,4 +324,25 @@ func TestChangesetAPI_RemoteMCP(t *testing.T) {
 	missing, _ := r.get(t, "bob", "/api/v1/_changesets/mine/CS-ZZZZZZ")
 	assert.Equal(t, http.StatusNotFound, foreign)
 	assert.Equal(t, missing, foreign)
+}
+
+// TestChangesetAPI_KeyedOnTypeAndScopes pins that the same user with other
+// scopes, or with another principal type, does not read the changesets of the
+// other, in both directions.
+func TestChangesetAPI_KeyedOnTypeAndScopes(t *testing.T) {
+	r := newRemoteProposals(t)
+	ids := map[string]string{}
+	for _, token := range []string{"alice", "alice-scoped", "alice-bot"} {
+		ids[token], _ = r.propose(t, token, "create_entity", ticketArgs(nil))
+	}
+	for reader := range ids {
+		for owner, id := range ids {
+			status, _ := r.get(t, reader, "/api/v1/_changesets/mine/"+id)
+			want := http.StatusNotFound
+			if reader == owner {
+				want = http.StatusOK
+			}
+			assert.Equal(t, want, status, "%s reads the changeset of %s", reader, owner)
+		}
+	}
 }

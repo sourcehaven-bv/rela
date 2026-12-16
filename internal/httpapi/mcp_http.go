@@ -43,8 +43,8 @@ func toolForPath(p string) string {
 }
 
 // isOwnChangesetsPath reports whether p is a proposer route of the
-// changesets. Those show what a client proposed over the MCP endpoint, and a
-// changeset belongs to the client name it was proposed under, so they are
+// changesets. Those show what was proposed over the MCP endpoint, and the
+// key of a changeset includes the tool it was proposed with, so they are
 // attributed to [principal.ToolMCP] too.
 func isOwnChangesetsPath(p string) bool {
 	return p == ownChangesetsPath || strings.HasPrefix(p, ownChangesetsPath+"/")

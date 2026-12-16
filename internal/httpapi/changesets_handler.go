@@ -51,9 +51,10 @@ type changesetsHandler struct {
 }
 
 // SetChangesets installs the reader of the proposer routes. The changesets
-// read are those of the remote MCP endpoint, whose requests carry the same
-// client name (see toolForPath). A package function because App is at its
-// plimsoll method cap. Call it before serving.
+// read are those proposed over the remote MCP endpoint by the same user,
+// organisation, principal type and scopes; toolForPath gives these routes the
+// MCP tool so the keys match. No client id is in the key. A package function
+// because App is at its plimsoll method cap. Call it before serving.
 //
 // Nil: rejected — a deployment without a proposal store does not call it.
 func SetChangesets(a *App, reader ChangesetReader) error {
