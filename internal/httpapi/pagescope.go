@@ -284,11 +284,7 @@ func walkLinks(
 	if len(problems) > 0 || len(steps) == 0 || !slices.Contains(steps[0].Reaches, rowType) {
 		return nil
 	}
-	repeats := make([]bool, len(steps))
-	for i, st := range steps {
-		repeats[i] = st.Repeat
-	}
-	if !slices.Contains(metamodel.AlongEnds(repeats), 0) {
+	if !slices.Contains(metamodel.AlongStepEnds(steps), 0) {
 		return nil
 	}
 	dir := dataentryconfig.DirectionOutgoing

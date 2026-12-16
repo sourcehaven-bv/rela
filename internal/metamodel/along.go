@@ -24,15 +24,18 @@ type AlongRules struct {
 	// walks down to every descendant.
 	FanOut bool
 	// InferIncoming lets a canonical relation name walk from its to side
-	// when the previous step cannot stand on its from side but can stand on
-	// its to side, as a one-relation `scope:` infers its direction.
+	// when no type the walk stands on is on its from side. Where a type is
+	// on both sides, as on a self-relation, the canonical name walks from
+	// the from side and the inverse name walks the other way. Types split
+	// across the two sides are refused: one direction would miss edges.
 	InferIncoming bool
 }
 
 // ResolveAlong resolves the segments of an `along:` walk over m that starts
-// at entities of type from. A function, not a method: its types stay off the
-// method set of [Metamodel], which the public packages reach. reach holds every type a segment reaches. problems
-// is nil when every segment resolved; each problem names its segment.
+// at entities of type from. reach holds every type a segment reaches.
+// problems is nil when every segment resolved; each problem names its
+// segment. A function, not a method: its types stay off the method set of
+// [Metamodel], which the public packages reach.
 func ResolveAlong(
 	m *Metamodel, from string, along []string, rules AlongRules,
 ) (steps []AlongStep, reach map[string]bool, problems []string) {
@@ -95,6 +98,15 @@ func AlongEnds(repeats []bool) []int {
 	return out
 }
 
+// AlongStepEnds is [AlongEnds] over resolved steps.
+func AlongStepEnds(steps []AlongStep) []int {
+	repeats := make([]bool, len(steps))
+	for i, s := range steps {
+		repeats[i] = s.Repeat
+	}
+	return AlongEnds(repeats)
+}
+
 // resolveAlongStep resolves one segment name, standing on any of the types
 // in before, or says why it cannot be walked.
 func resolveAlongStep(
@@ -115,8 +127,11 @@ func resolveAlongStep(
 	standsOn := func(side []string) bool {
 		return len(side) == 0 || slices.ContainsFunc(before, func(t string) bool { return slices.Contains(side, t) })
 	}
-	if rules.InferIncoming && !incoming && !standsOn(def.From) && standsOn(def.To) {
-		incoming = true
+	if rules.InferIncoming && !incoming {
+		var problem string
+		if incoming, problem = inferIncoming(def, relType, before); problem != "" {
+			return AlongStep{}, problem
+		}
 	}
 	near, far := def.From, def.To
 	if incoming {
@@ -146,6 +161,30 @@ func resolveAlongStep(
 	}
 	return AlongStep{Relation: relType, SourceIsTo: incoming, Repeat: repeat,
 		Reaches: slices.Sorted(slices.Values(far))}, ""
+}
+
+// inferIncoming decides whether a canonical name walks from its to side
+// (see [AlongRules.InferIncoming]), or says why the walk is refused.
+func inferIncoming(def *RelationDef, name string, before []string) (incoming bool, problem string) {
+	on := func(side []string) func(string) bool {
+		return func(t string) bool { return len(side) == 0 || slices.Contains(side, t) }
+	}
+	onFrom, onTo := on(def.From), on(def.To)
+	var toOnly []string
+	for _, t := range before {
+		if onTo(t) && !onFrom(t) {
+			toOnly = append(toOnly, t)
+		}
+	}
+	switch {
+	case !slices.ContainsFunc(before, onFrom):
+		return slices.ContainsFunc(before, onTo), ""
+	case len(toOnly) > 0:
+		return false, fmt.Sprintf("the types it starts from sit on different sides of %q (%s only on the to side); "+
+			"split the walk or name the inverse", name,
+			strings.Join(slices.Compact(slices.Sorted(slices.Values(toOnly))), ", "))
+	}
+	return false, ""
 }
 
 // repeatProblem says why a repeated segment cannot be walked, or "".

@@ -2860,7 +2860,7 @@ func validateEntityDashboard(cfg *Config, meta *metamodel.Metamodel, prefix stri
 			errs = append(errs, at+": scope is required on an entity dashboard (set scope: {relation, direction})")
 		case sc.Root:
 			errs = append(errs, at+": scope: root is not allowed on a card (a card needs a relation)")
-		case !sc.IsRelation():
+		case !sc.NarrowsToAnchor():
 			errs = append(errs, at+": scope.relation or scope.along is required")
 		case cfg.IsMultiTypeList(card.List) && sc.IsWalk():
 			errs = append(errs, at+": scope.along needs a list of one entity type")

@@ -184,20 +184,22 @@ type PageTabScope struct {
 }
 
 // MaxWalkDepth is the most hops an Along scope may take. It is the store's
-// cap on one walk (store.MaxAlongDepth).
+// cap on one walk (store.MaxAlongDepth); a test in httpapi pins the two.
 const MaxWalkDepth = 32
 
 // IsWalk reports whether the scope is the Along form.
 func (s PageTabScope) IsWalk() bool { return len(s.Along) > 0 }
 
-// IsRelation reports whether the scope narrows to the anchor's rows, by one
+// NarrowsToAnchor reports whether the scope narrows to the anchor's rows, by one
 // relation or by a walk, rather than starting at the anchor.
-func (s PageTabScope) IsRelation() bool { return !s.Root && (s.Relation != "" || s.IsWalk()) }
+func (s PageTabScope) NarrowsToAnchor() bool { return !s.Root && (s.Relation != "" || s.IsWalk()) }
 
 // ResolveWalk resolves the Along scope s from the anchor's type: its steps,
 // the hop cap, and every problem that keeps it from loading. A tab's walk
 // fans out (a repeated segment may walk to every child) and infers the
-// direction of a canonical relation name as a one-relation scope does. A
+// direction of a canonical relation name by [metamodel.AlongRules]
+// InferIncoming: unlike a one-relation scope, a self-relation is not
+// ambiguous, because the inverse name walks the other way. A
 // function, not a method, so that [metamodel.AlongStep] stays off the
 // method set of [PageTabScope], which the public packages reach.
 func ResolveWalk(
@@ -234,12 +236,8 @@ func ResolveWalk(
 // WalkEndTypes returns the types the last segments of a resolved walk
 // reach: the types a row of the tab can have where the walk may end.
 func WalkEndTypes(steps []metamodel.AlongStep) map[string]bool {
-	repeats := make([]bool, len(steps))
-	for i, s := range steps {
-		repeats[i] = s.Repeat
-	}
 	out := map[string]bool{}
-	for _, j := range metamodel.AlongEnds(repeats) {
+	for _, j := range metamodel.AlongStepEnds(steps) {
 		for _, t := range steps[j].Reaches {
 			out[t] = true
 		}
@@ -629,7 +627,7 @@ func validateRelationScope(cfg *Config, meta *metamodel.Metamodel, name, anchorT
 		return []string{name + ": scope is required on an entity page (set scope: {relation, direction})"}
 	case sc.Root:
 		return []string{name + ": scope: root is only for a gantt tab (a list or kanban needs a relation)"}
-	case !sc.IsRelation():
+	case !sc.NarrowsToAnchor():
 		return []string{name + ": scope.relation or scope.along is required"}
 	}
 	if cfg.IsMultiTypeList(tab.List) {
@@ -690,11 +688,7 @@ func checkAnchorWalk(meta *metamodel.Metamodel, name, anchorType, rowType string
 // at the entity's first arrival, so a row type reached mid-walk would list
 // the entities on the way rather than those at the end.
 func walkMidSegment(steps []metamodel.AlongStep, rowType string) int {
-	repeats := make([]bool, len(steps))
-	for i, s := range steps {
-		repeats[i] = s.Repeat
-	}
-	ends := metamodel.AlongEnds(repeats)
+	ends := metamodel.AlongStepEnds(steps)
 	for j, s := range steps {
 		if !slices.Contains(ends, j) && slices.Contains(s.Reaches, rowType) {
 			return j
