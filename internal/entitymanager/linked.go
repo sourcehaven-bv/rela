@@ -408,6 +408,13 @@ func rowToCreate(
 	if !fieldGated(m) {
 		return nil, nil //nolint:nilnil // no rule is asked, so no row is needed
 	}
+	return newRow(ctx, m, e, opts)
+}
+
+// newRow is the row a create of e with opts stores before its triggers run:
+// the template, the caller's values over it, and the computed values. The
+// `relations:` rules judge a new source row by it.
+func newRow(ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions) (*entity.Entity, error) {
 	def, ok := m.deps.Meta.GetEntityDef(e.Type)
 	if !ok {
 		return nil, fmt.Errorf("unknown entity type: %s", e.Type)

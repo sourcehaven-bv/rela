@@ -101,7 +101,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 	if err := u.enforce(ctx); err != nil {
 		return err
 	}
-	return checkRowRefs(ctx, u.m, u.e, u.old)
+	return checkRowRefs(ctx, u.m, u.e, u.old, nil)
 }
 
 // enforce checks the transitions from old to e.

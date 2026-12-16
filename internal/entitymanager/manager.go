@@ -1114,8 +1114,7 @@ func prepareCreate(
 			return err
 		}
 	}
-	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
-		nil); err != nil {
+	if err := checkNewRowRefs(ctx, m, e, opts); err != nil {
 		return err
 	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
