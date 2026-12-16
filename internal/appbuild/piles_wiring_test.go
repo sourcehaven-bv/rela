@@ -1,13 +1,6 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -53,14 +46,10 @@ func TestPiles_CascadeWiring(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodelBody(t, root, pileAutomationMetamodel)
 	writeProjectFile(t, root, "flows.yaml", pileAutomationFlows)
-	tickets := filepath.Join(root, "entities", "tickets")
-	require.NoError(t, os.MkdirAll(tickets, 0o755))
-	require.NoError(t, os.WriteFile(filepath.Join(tickets, "TKT-1.md"),
-		[]byte("---\nid: TKT-1\ntype: ticket\ntitle: Old\n---\n"), 0o600))
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "TKT-1", "ticket", map[string]any{"title": "Old"})
 
 	ctx := bobCtx(t, svc, principal.ToolDataEntry)
 	res, err := svc.EntityManager().PatchEntity(ctx, "TKT-1", entity.Patch{

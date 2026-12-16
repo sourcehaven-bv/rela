@@ -1,15 +1,3 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// Excludes sqlite for the same reason it excludes postgres: these tests seed a
-// project by WRITING MARKDOWN FILES to disk, which only fsstore reads back. On
-// a database backend the entity simply is not there, so the failure would look
-// like an ACL-redaction bug rather than a fixture that does not apply.
-//
-// The redaction behavior under test is backend-agnostic — it lives in
-// internal/visibility decorators applied at the wiring site — so covering it on
-// one backend is sufficient. What is fsstore-specific is only how the fixture
-// gets into the store.
-
 package appbuild_test
 
 import (
@@ -59,23 +47,20 @@ assignments:
   bob: viewer
 `
 
-// writeRedactionProject lays down a project whose policy redacts a field, plus
-// one entity carrying a value that must not escape.
+// writeRedactionProject lays down a project whose policy redacts a field.
+// [seedAlice] adds the entity carrying a value that must not escape.
 func writeRedactionProject(t *testing.T) string {
 	t.Helper()
 	root := t.TempDir()
 	writeMetamodelBody(t, root, redactionMetamodel)
 	writePolicy(t, root, redactionPolicy)
-
-	dir := filepath.Join(root, "entities", "people")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n"
-	if err := os.WriteFile(filepath.Join(dir, "PERS-1.md"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
 	return root
+}
+
+// seedAlice stores PERS-1, whose salary the redaction policy hides.
+func seedAlice(t *testing.T, svc *appbuild.Services) {
+	t.Helper()
+	seedEntity(t, svc, "PERS-1", "person", map[string]any{"name": "Alice", "salary": "99000"})
 }
 
 // bobCtx returns a ctx carrying the principal the policy assigns to `viewer`,
@@ -104,6 +89,7 @@ func TestGatedReads_RedactsHiddenField(t *testing.T) {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	got, err := svc.GatedReads().Reader.Resolve(bobCtx(t, svc, principal.ToolMCP), "PERS-1")
 	if err != nil {
@@ -133,6 +119,7 @@ func TestScheduledLuaWriteDeps_RedactsHiddenField(t *testing.T) {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	deps := svc.Scheduler().ScheduledLuaWriteDeps()
 	if deps.VisibleReader == nil {
@@ -163,20 +150,12 @@ func TestNoPolicy_RedactorHidesNothing(t *testing.T) {
 	writeMetamodelBody(t, root, redactionMetamodel)
 	// deliberately no acl.yaml
 
-	dir := filepath.Join(root, "entities", "people")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n"
-	if err := os.WriteFile(filepath.Join(dir, "PERS-1.md"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	got, err := svc.GatedReads().Reader.Resolve(bobCtx(t, svc, principal.ToolMCP), "PERS-1")
 	if err != nil {
@@ -206,20 +185,12 @@ assignments:
   bob: viewer
 `)
 
-	dir := filepath.Join(root, "entities", "people")
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	body := "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n"
-	if err := os.WriteFile(filepath.Join(dir, "PERS-1.md"), []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	got, err := svc.GatedReads().Reader.Resolve(bobCtx(t, svc, principal.ToolMCP), "PERS-1")
 	if err != nil {
@@ -246,6 +217,7 @@ func TestGatedReads_RedactsOnListPath(t *testing.T) {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	seen := 0
 	for e, err := range svc.GatedReads().Reader.ListEntities(
@@ -349,28 +321,13 @@ assignments:
   bob: viewer
 `)
 
-	people := filepath.Join(root, "entities", "people")
-	if err := os.MkdirAll(people, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	person := "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n"
-	if err := os.WriteFile(filepath.Join(people, "PERS-1.md"), []byte(person), 0o600); err != nil {
-		t.Fatal(err)
-	}
-	tickets := filepath.Join(root, "entities", "tickets")
-	if err := os.MkdirAll(tickets, 0o755); err != nil {
-		t.Fatal(err)
-	}
-	ticket := "---\nid: TKT-1\ntype: ticket\ntitle: Old\n---\n"
-	if err := os.WriteFile(filepath.Join(tickets, "TKT-1.md"), []byte(ticket), 0o600); err != nil {
-		t.Fatal(err)
-	}
-
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
+	seedEntity(t, svc, "TKT-1", "ticket", map[string]any{"title": "Old"})
 
 	ctx := bobCtx(t, svc, principal.ToolDataEntry)
 	res, err := svc.EntityManager().PatchEntity(ctx, "TKT-1", entity.Patch{
@@ -424,6 +381,7 @@ func TestGatedReads_SearchDropsHiddenFieldMatch(t *testing.T) {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	s := svc.GatedReads().Searcher
 	if _, ok := s.(*visibility.Searcher); !ok {
@@ -482,25 +440,15 @@ relations:
     to: [person]
 `)
 	writePolicy(t, root, redactionPolicy)
-	for path, body := range map[string]string{
-		"entities/people/PERS-1.md":           "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n",
-		"entities/teams/TEAM-1.md":            "---\nid: TEAM-1\ntype: team\nname: Core\n---\n",
-		"relations/TEAM-1--member--PERS-1.md": "---\nfrom: TEAM-1\nrelation: member\nto: PERS-1\n---\n",
-	} {
-		full := filepath.Join(root, path)
-		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
-			t.Fatal(err)
-		}
-		if err := os.WriteFile(full, []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
 
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
+	seedEntity(t, svc, "TEAM-1", "team", map[string]any{"name": "Core"})
+	seedRelation(t, svc, "TEAM-1", "member", "PERS-1")
 
 	ev := predicatefns.NewEvaluator(svc.Meta())
 	ctx := bobCtx(t, svc, principal.ToolMCP)
@@ -538,6 +486,7 @@ func TestScheduledLuaWriteDeps_CarriesAttachmentBindings(t *testing.T) {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	seedAlice(t, svc)
 
 	deps := svc.Scheduler().ScheduledLuaWriteDeps()
 	if deps.AttachFile == nil {
