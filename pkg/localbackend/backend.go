@@ -224,7 +224,7 @@ func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) 
 	if err != nil {
 		return nil, err
 	}
-	if err := p.app.StartWatching(); err != nil {
+	if err := p.app.StartWatching(); err != nil { //nolint:contextcheck // StopWatching owns cancellation.
 		p.app.StopWatching()
 		return nil, err
 	}
