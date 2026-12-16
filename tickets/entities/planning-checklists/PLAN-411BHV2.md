@@ -1,7 +1,7 @@
 ---
 id: PLAN-411BHV2
 type: planning-checklist
-title: 'Planning: Retention periods: retention.yaml, history and audit retention jobs, and a report'
+title: 'Planning: Retention periods: retention.yaml, audit retention job and a report'
 started: "2026-12-15"
 status: in-progress
 ---

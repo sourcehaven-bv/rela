@@ -1,5 +1,5 @@
 ---
-from: TKT-HXLGZB1
+from: TKT-5OEBSQS
 relation: has-review-response
-to: RR-9L2MMPQ
+to: RR-RY47U6W
 ---
