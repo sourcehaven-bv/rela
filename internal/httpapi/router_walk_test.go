@@ -182,7 +182,9 @@ var routerWalkProbes = []routerWalkProbe{
 	// Changesets: no proposal store is wired in the fixture, so the handler
 	// answers its own JSON 404.
 	{http.MethodGet, "/api/v1/_changesets", "/api/v1/_changesets", http.StatusNotFound, ""},
-	{http.MethodGet, "/api/v1/_changesets/", "/api/v1/_changesets/mine", http.StatusNotFound, ""},
+	{http.MethodGet, "/api/v1/_changesets/mine", "/api/v1/_changesets/mine", http.StatusNotFound, ""},
+	{http.MethodGet, "/api/v1/_changesets/mine/{id}", "/api/v1/_changesets/mine/CS-AAAAAA",
+		http.StatusNotFound, ""},
 	// Piles: no service is wired in the fixture, so the handler answers
 	// its own JSON 404.
 	{http.MethodGet, "/api/v1/_piles", "/api/v1/_piles", http.StatusNotFound, ""},

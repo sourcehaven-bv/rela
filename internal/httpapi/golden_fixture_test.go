@@ -22,13 +22,18 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentry"
 	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/piles/kvpiles"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
+	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
+	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -139,7 +144,9 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	if err != nil {
 		t.Fatalf("comments service: %v", err)
 	}
+	kept := seedGoldenProposals(t)
 	opts := []appbuildtest.Option{
+		appbuildtest.WithProposals(kept),
 		appbuildtest.WithFS(fsys, paths),
 		appbuildtest.WithStore(calls),
 		appbuildtest.WithComments(commentSvc),
@@ -182,6 +189,9 @@ func newGoldenApp(t *testing.T, v goldenVariant) *goldenApp {
 	}
 	if err := dataentrywire.Services(app, svc); err != nil {
 		t.Fatalf("wire services: %v", err)
+	}
+	if err := httpapi.SetChangesets(app, goldenProposer(t, svc, kept)); err != nil {
+		t.Fatalf("wire changesets: %v", err)
 	}
 	if err := app.SetSecurityConfig(httpapi.SecurityConfig{BindAddress: goldenHost}); err != nil {
 		t.Fatalf("security config: %v", err)
@@ -604,3 +614,49 @@ func (v *goldenVersions) PurgeRelationVersions(
 }
 
 var _ store.VersionService = (*goldenVersions)(nil)
+
+// goldenClock is the corpus clock for proposals.
+type goldenClock struct{}
+
+func (goldenClock) Now() time.Time { return goldenEpoch }
+
+// seedGoldenProposals is a proposal store that holds one changeset of a user
+// who is none of the corpus principals, so every corpus principal sees an
+// empty list and a 404 for its id.
+func seedGoldenProposals(t *testing.T) proposals.Store {
+	t.Helper()
+	kept := appbuildtest.ProposalStore(t)
+	other := principal.Principal{User: "nobody", Tool: principal.ToolMCP}
+	identity, err := proposer.IdentityOf(other, proposer.SourceRemoteMCP)
+	if err != nil {
+		t.Fatalf("identity: %v", err)
+	}
+	userKey, err := proposer.UserKeyOf(other)
+	if err != nil {
+		t.Fatalf("user key: %v", err)
+	}
+	cs := proposalstest.NewChangeset(
+		proposals.Proposer{Identity: identity, UserKey: userKey, User: other.User, Tool: other.Tool}, 1)
+	cs.Source, cs.Expires = proposer.SourceRemoteMCP, goldenEpoch.Add(24*time.Hour)
+	if _, err := kept.Create(context.Background(), cs, goldenEpoch); err != nil {
+		t.Fatalf("seed changeset: %v", err)
+	}
+	return kept
+}
+
+// goldenProposer is the proposer over kept, on the corpus clock.
+func goldenProposer(t *testing.T, svc *appbuild.Services, kept proposals.Store) *proposer.Writer {
+	t.Helper()
+	planner, err := entitymanager.NewChangesets(svc.EntityManager())
+	if err != nil {
+		t.Fatalf("planner: %v", err)
+	}
+	w, err := proposer.New(proposer.Deps{
+		Planner: planner, Store: kept, IDs: svc.Store(), Audit: svc.Audit(), Limiter: proposer.NewLimiter(),
+		Clock: goldenClock{}, Lifetimes: svc.Meta().ProposalLifetimes,
+	})
+	if err != nil {
+		t.Fatalf("proposer: %v", err)
+	}
+	return w
+}

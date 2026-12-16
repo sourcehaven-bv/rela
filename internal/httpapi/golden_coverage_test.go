@@ -232,8 +232,6 @@ const (
 		"server enables no relay, and collab_test.go covers admission"
 	exemptFlows = "the corpus project declares no flows, so the routes answer 404 to every method; " +
 		"flows_handler_test.go covers their statuses and bodies"
-	exemptChangesets = "the corpus app wires no proposal store, so the routes answer 404 to every " +
-		"method; changesets_handler_test.go covers their statuses and bodies"
 	exemptRecords = "the corpus project declares no record types, so the routes answer 404 to every " +
 		"method; records_handler_test.go covers their statuses and bodies"
 	exemptRealtime = "the corpus project has no realtime service, so the routes answer 404 to every " +
@@ -282,8 +280,6 @@ var goldenMethodExemptions = map[string]string{
 	"* /api/v1/_records/{type}/_aggregate":   exemptRecords,
 	"* /api/v1/_records/{type}/_reverse":     exemptRecords,
 	"* /api/v1/_records/{type}/_transaction": exemptRecords,
-	"* /api/v1/_changesets":                  exemptChangesets,
-	"* /api/v1/_changesets/":                 exemptChangesets,
 
 	// Features the corpus project does not use.
 	"* /api/v1/{plural}/{id}/_channels":                                           exemptRealtime,
