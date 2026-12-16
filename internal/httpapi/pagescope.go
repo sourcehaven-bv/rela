@@ -299,16 +299,16 @@ func queryContext(
 	if err != nil || an == nil {
 		return nil, none, fmt.Errorf("%w: %w", errBadFilter, err)
 	}
-	return relatedItem(ctx, a, meta, q, *an, query[contextParam][0])
+	return relatedItem(ctx, a, meta, *an, query[contextParam][0])
 }
 
-// relatedItem reads item id on the far side of anchor an of q through the
+// relatedItem reads item id on the far side of anchor an through the
 // gated read of a page anchor, and returns the relation in the direction from
 // the item to the rows. A hidden, missing, malformed or wrongly typed id is
-// errPageAnchorNotFound.
+// errPageAnchorNotFound. Config load settles the direction of every anchor
+// and param, so a read never guesses the side; an empty one is errBadFilter.
 func relatedItem(
-	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query,
-	an dataentryconfig.QueryAnchor, id string,
+	ctx context.Context, a *App, meta *metamodel.Metamodel, an dataentryconfig.QueryAnchor, id string,
 ) (*entityPkg.Entity, dataentryconfig.PageTabScope, error) {
 	none := dataentryconfig.PageTabScope{}
 	def, ok := meta.GetRelationDef(an.Relation)
@@ -317,7 +317,7 @@ func relatedItem(
 	}
 	rowDir := an.Direction
 	if rowDir == "" {
-		rowDir, _ = dataentryconfig.InferDirection(q.RowTypes()[0], an.Relation, meta)
+		return nil, none, fmt.Errorf("%w: relation %q of the query has no direction", errBadFilter, an.Relation)
 	}
 	scope := dataentryconfig.PageTabScope{Relation: an.Relation, Direction: dataentryconfig.DirectionOutgoing}
 	ends := def.From
@@ -354,13 +354,9 @@ func queryParamReach(
 	var reach map[string]bool
 	for _, name := range slices.Sorted(maps.Keys(byParam)) {
 		an := q.Params[name].Anchor()
-		if an.Direction == "" {
-			// Config load settles it; a read never guesses the side.
-			return nil, fmt.Errorf("%w: param %q of the query has no direction", errBadFilter, name)
-		}
 		rows := map[string]bool{}
 		for _, id := range byParam[name] {
-			e, scope, err := relatedItem(ctx, a, meta, q, an, id)
+			e, scope, err := relatedItem(ctx, a, meta, an, id)
 			if errors.Is(err, errPageAnchorNotFound) {
 				continue
 			}

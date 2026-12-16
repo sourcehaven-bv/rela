@@ -9,7 +9,6 @@ import (
 	"slices"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
@@ -290,16 +289,29 @@ func TestQueryParam_RelationNarrowsStoreRead(t *testing.T) {
 	require.Zero(t, counting.Calls()["CountMatched"], "the param keeps the read off the store path: %s", counting)
 }
 
-// TestQueryParam_RelationLimitsStopEarly pins that a value with far more ids
-// than the limit is refused without its cost growing with its length.
-func TestQueryParam_RelationLimitsStopEarly(t *testing.T) {
-	app := relParamApp(t, "memory")
-	ids := make([]string, 100_000)
+// TestRelationParamIDs_StopsAtTheLimit pins that the scan of a value stops at
+// the first id over a limit: an id after it, which would be refused too, is
+// never reached, so the error names the first limit passed.
+func TestRelationParamIDs_StopsAtTheLimit(t *testing.T) {
+	q := dataentryconfig.Query{Params: map[string]dataentryconfig.QueryParam{
+		"who": {Relation: "assigned", Direction: dataentryconfig.DirectionIncoming},
+	}}
+	ids := make([]string, maxRelationParamIDs+1)
 	for i := range ids {
 		ids[i] = fmt.Sprintf("P%d", i)
 	}
-	start := time.Now()
-	_, body, code := app.readRoute(t, "staff", "_queries/all/rows?", "p.who="+strings.Join(ids, ","))
-	require.Equal(t, http.StatusBadRequest, code, body)
-	require.Less(t, time.Since(start), 2*time.Second)
+	long := strings.Repeat("x", maxRelationParamIDBytes+1)
+	tail := strings.Repeat(",y", 100_000)
+
+	_, err := relationParamIDs(q, map[string][]string{"p.who": {strings.Join(ids, ",") + "," + long + tail}})
+	require.ErrorIs(t, err, errQueryParam)
+	require.Contains(t, err.Error(), "more than 20 ids")
+
+	_, err = relationParamIDs(q, map[string][]string{"p.who": {"P1," + long + "," + strings.Join(ids, ",") + tail}})
+	require.ErrorIs(t, err, errQueryParam)
+	require.Contains(t, err.Error(), "longer than 256 bytes")
+
+	got, err := relationParamIDs(q, map[string][]string{"p.who": {" P1 ,P1,, P2", "P2,P3"}, "p.other": {"P9"}})
+	require.NoError(t, err)
+	require.Equal(t, map[string][]string{"who": {"P1", "P2", "P3"}}, got)
 }

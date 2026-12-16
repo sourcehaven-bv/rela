@@ -6,7 +6,7 @@ kind: enhancement
 priority: medium
 effort: s
 started: "2026-12-16"
-status: in-progress
+status: review
 ---
 
 ## Description
@@ -104,7 +104,7 @@ a relation param, on any store backend.
 edge from a row the reader may read at that face, an outgoing edge that the
 item's face owns. This is the rule of anchors.
 4. The number of item reads and relation queries of one request has a fixed
-bound that depends only on the request text.
+bound that depends only on the request text and the schema.
 5. Only declared params are accepted, as before.
 
 ## Threat model
@@ -120,7 +120,7 @@ make mistakes. No new write path and no stored data.
 | 3 | The store path ignores the id set and returns every row. | A read with a relation param declines the store path, as a read with an anchor. | `TestQueryParam_RelationNarrowsStoreRead`: the store path serves the read without the param, and not with it |
 | 4 | An edge the reader cannot see counts. | `anchorReach` filters incoming edges by the readable source and outgoing edges by the item's face. | `TestQueryParam_RelationCountsReadableRowsOnly`: a param over the anchor's relation gives the rows of the anchor for every role; the edge rules of `anchorReach` are pinned by `TestQueryRows_HiddenLinksDoNotCount` and the page scope tests |
 | 5 | A title is matched instead of an id. | Only ids are looked up. | `TestQueryParam_HiddenRelatedItemEqualsMissing`: the titles of a readable and a hidden person match nothing |
-| 6 | One request is expensive. | At most 20 ids of at most 256 characters, else 400, checked before any read. | `TestQueryParam_RelationLimits`: at and one above each limit; duplicates count once. `TestQueryParam_RelationLimitsStopEarly`: a value of 100,000 ids is refused quickly |
+| 6 | One request is expensive. | At most 20 ids of at most 256 bytes, else 400, checked before any read. The scan stops at the first id over a limit. | `TestQueryParam_RelationLimits`: at and one above each limit; duplicates count once. `TestRelationParamIDs_StopsAtTheLimit`: an id over a limit before a long tail |
 | 6a | A read at an instant (`as_of`) counts an edge as it is now. | The item and its edges are read at the instant of the request, as for an anchor. | `TestQueryParam_RelationAsOf` on SQLite |
 | 7 | The refusal of a limit says something about hidden items. | The limits depend on the request text only. | Covered by test 6: the ids in it do not exist |
 | 8 | The param combines with the anchor by widening. | Every set narrows; the read keeps rows that are in all of them. | `TestQueryParam_RelationAndAnchorIntersect`, `TestQueryParam_RelationNarrowsATabScope` |
@@ -165,3 +165,9 @@ the param. It found that the id limit ran only after the whole value was split,
 so a long value cost seconds of CPU; the scan now stops at the first id over a
 limit. Its other findings, on tests, the read order, docs and comments, are in
 the review responses. All are addressed.
+
+A recheck of the fixes on the same day found nothing that must change. Its small
+points were fixed: paging is checked before the items are read on the rows
+route, a read refuses an anchor or param without a direction instead of guessing
+it, the limit test checks the early stop directly, and the guide, a comment and
+requirement 4 were corrected.

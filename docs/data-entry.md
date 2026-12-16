@@ -3277,8 +3277,8 @@ scope or operator. A `where` or mark that does not compile is refused by
 `rela validate` only: the server starts, logs the problem, and answers a read
 that uses the condition with HTTP 500. A filter needs a value, and a property
 takes one filter per operator; use `where` for anything else. An anchor or a
-relation param needs `direction` when the type is on both sides of the
-relation.
+relation param needs `direction` when a type is on both sides of the relation,
+or when the query's types are on different sides.
 
 ### Reading a query
 

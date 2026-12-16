@@ -53,7 +53,7 @@ func handleV1NavItems(a *App, w http.ResponseWriter, r *http.Request) {
 // navItemsFor returns the entries of one generated group: the first rows of
 // its list, as the list shows them to this principal.
 //
-// The rows come from listPage, the list endpoint's own pipeline, so they are
+// The rows come from firstPage, the list endpoint's own pipeline, so they are
 // exactly the list's rows: row-gated, scoped, filtered, conditioned and
 // ordered, and paged in the store when the list allows it. Each row is
 // redacted once before its title is taken, so a hidden display property
