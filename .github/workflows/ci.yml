@@ -1502,7 +1502,7 @@ jobs:
             ./pkg/relaserver/...
           # The manager's write-concurrency tests race goroutines on purpose
           # (TKT-WE0S2K), so they run with -race here too.
-          go test -race -tags sqlite -run 'TestConcurrency_' ./internal/entitymanager/
+          go test -race -tags sqlite -run 'TestConcurrency_|TestApply_' ./internal/entitymanager/
 
   headless:
     name: Headless Server

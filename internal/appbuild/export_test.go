@@ -133,3 +133,8 @@ func (q *captureQueue) Enqueue(_ context.Context, j jobs.Job) error {
 	q.jobs = append(q.jobs, j)
 	return nil
 }
+
+// WithReservedIDs sets the ids that open proposals hold.
+func WithReservedIDs(r entitymanager.ReservedIDs) Option {
+	return func(o *options) { o.seams.reservedIDs = r }
+}

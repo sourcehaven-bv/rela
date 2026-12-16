@@ -197,11 +197,16 @@ relations:
 		var got store.RelationVersionMeta
 		require.Eventually(t, func() bool {
 			metas, lErr := svc.Versions().ListRelationVersions(context.Background(), store.RelationHistoryQuery{Key: k})
-			if lErr != nil || len(metas) == 0 {
+			if lErr != nil {
 				return false
 			}
-			got = metas[len(metas)-1]
-			return got.Op == op
+			for i := len(metas) - 1; i >= 0; i-- {
+				if metas[i].Op == op {
+					got = metas[i]
+					return true
+				}
+			}
+			return false
 		}, 5*time.Second, 20*time.Millisecond, "no %s version of %s", op, k)
 		return got
 	}
