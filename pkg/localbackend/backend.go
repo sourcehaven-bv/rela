@@ -372,3 +372,12 @@ func startBackground(
 	}()
 	return done
 }
+
+// IsOldConfigInDatabase reports whether err refuses a project because its
+// database stores a config file under its old name only, which
+// [RenameOldConfig] fixes.
+//
+// Nil: accepted — no error is no refusal.
+func IsOldConfigInDatabase(err error) bool {
+	return errors.Is(err, appbuild.ErrRenamedStored)
+}

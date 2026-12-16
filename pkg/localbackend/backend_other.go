@@ -18,6 +18,11 @@ func storeDocumentConfig(context.Context, string, string, []byte) error {
 	return localproject.ErrNeedsSQLite
 }
 
+// RenameOldConfig refuses: only the sqlite build has a project database.
+func RenameOldConfig(context.Context, string) (bool, error) {
+	return false, localproject.ErrNeedsSQLite
+}
+
 // The database actions refuse: only the sqlite build has a project
 // database.
 func ImportConfig(context.Context, string, string) (string, error) {

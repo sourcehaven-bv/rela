@@ -4,9 +4,11 @@ func github.com/Sourcehaven-BV/rela/pkg/localbackend.ExportConfig(context.Contex
 func github.com/Sourcehaven-BV/rela/pkg/localbackend.ExportData(context.Context, string, string) (string, error)
 func github.com/Sourcehaven-BV/rela/pkg/localbackend.ImportConfig(context.Context, string, string) (string, error)
 func github.com/Sourcehaven-BV/rela/pkg/localbackend.ImportData(context.Context, string, string) (string, error)
+func github.com/Sourcehaven-BV/rela/pkg/localbackend.IsOldConfigInDatabase(err error) bool
 func github.com/Sourcehaven-BV/rela/pkg/localbackend.NewDocument(context.Context, string, string) error
 type github.com/Sourcehaven-BV/rela/pkg/localbackend.Opener struct{}
 	func (github.com/Sourcehaven-BV/rela/pkg/localbackend.Opener).Open(path string, kc github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain) (github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend, error)
+func github.com/Sourcehaven-BV/rela/pkg/localbackend.RenameOldConfig(context.Context, string) (bool, error)
 
 // Reached named types
 
