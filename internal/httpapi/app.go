@@ -343,6 +343,10 @@ type App struct {
 	// which is the "feature absent" signal; its methods accept a nil
 	// receiver.
 	records *recordsHandler
+	// changesets owns the proposer's changeset routes (TKT-45J3MAF). Nil
+	// until [SetChangesets], which is the "feature absent" signal; its
+	// methods accept a nil receiver.
+	changesets *changesetsHandler
 	// auditRead owns the audit routes (TKT-X1ZFO04). Nil until
 	// [SetAuditLog], which is the "feature absent" signal.
 	auditRead *auditHandler

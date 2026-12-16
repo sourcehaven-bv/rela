@@ -206,6 +206,13 @@ func wireOptionalStores(app *httpapi.App, svc *appbuild.Services) error {
 		}
 	}
 
+	// Without a proposal store the changeset routes answer 404.
+	if p := appbuild.Proposals(svc); p != nil {
+		if err := httpapi.SetChangesets(app, p.Writer); err != nil {
+			return fmt.Errorf("wire changesets: %w", err)
+		}
+	}
+
 	// Without record types in the schema the record routes answer 404.
 	if rs := appbuild.Records(svc); rs != nil {
 		if err := httpapi.SetRecords(app, rs, appbuild.LuaRecords(svc)); err != nil {

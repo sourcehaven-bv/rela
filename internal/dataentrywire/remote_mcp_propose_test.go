@@ -2,6 +2,7 @@ package dataentrywire_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -27,7 +28,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 const proposeSchema = `version: "1.0"
@@ -95,6 +95,7 @@ func (tt tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 type remoteProposals struct {
 	svc   *appbuild.Services
 	url   string
+	base  string
 	audit *audit.Memory
 }
 
@@ -136,7 +137,7 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 	require.NoError(t, dataentrywire.RemoteMCP(app, svc, "test"))
 	ts := httptest.NewServer(app.NewRouter())
 	t.Cleanup(ts.Close)
-	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath, audit: sink}
+	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath, base: ts.URL, audit: sink}
 }
 
 // callAs calls tool with token and returns the text and whether it is an
@@ -280,9 +281,43 @@ func TestRemoteMCP_ProposeLiveClient(t *testing.T) {
 	assert.Equal(t, 1, entities)
 }
 
-func TestRemoteMCP_ProposeOff(t *testing.T) {
+// get sends a GET of path with token and decodes the JSON answer.
+func (r remoteProposals) get(t *testing.T, token, path string) (int, map[string]any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+path, nil)
+	require.NoError(t, err)
+	req.Header.Set(assertionHeader, token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	var body map[string]any
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	return resp.StatusCode, body
+}
+
+// TestChangesetAPI_RemoteMCP pins that a client in proposal mode sees over the
+// HTTP API what it proposed over the MCP endpoint, with the proposal store
+// that every assembly has, and that another client does not.
+func TestChangesetAPI_RemoteMCP(t *testing.T) {
 	r := newRemoteProposals(t)
-	assert.Contains(t, r.refused(t, "alice", "create_entity", ticketArgs(nil)), writemode.Reason)
-	entities, _ := r.graph(t)
-	assert.Zero(t, entities)
+	id, _ := r.propose(t, "alice", "create_entity", ticketArgs(nil))
+
+	status, list := r.get(t, "alice", "/api/v1/_changesets/mine")
+	require.Equal(t, http.StatusOK, status, list)
+	found, ok := list["changesets"].([]any)
+	require.True(t, ok, list)
+	require.Len(t, found, 1)
+	assert.Equal(t, id, found[0].(map[string]any)["id"])
+
+	status, cs := r.get(t, "alice", "/api/v1/_changesets/mine/"+id)
+	require.Equal(t, http.StatusOK, status, cs)
+	assert.Len(t, cs["ops"], 1)
+
+	status, other := r.get(t, "bob", "/api/v1/_changesets/mine")
+	require.Equal(t, http.StatusOK, status, other)
+	assert.Empty(t, other["changesets"])
+	foreign, _ := r.get(t, "bob", "/api/v1/_changesets/mine/"+id)
+	missing, _ := r.get(t, "bob", "/api/v1/_changesets/mine/CS-ZZZZZZ")
+	assert.Equal(t, http.StatusNotFound, foreign)
+	assert.Equal(t, missing, foreign)
 }

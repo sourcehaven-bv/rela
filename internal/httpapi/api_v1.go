@@ -191,6 +191,12 @@ func (a *App) registerAPIV1Routes(mux *http.ServeMux) {
 	mux.HandleFunc("/api/v1/_comments/", a.comments.handleV1Comments)
 	mux.HandleFunc("/api/v1/_piles", a.piles.handleV1Piles)
 	mux.HandleFunc("/api/v1/_piles/", a.piles.handleV1Piles)
+	mux.HandleFunc(changesetsPath, func(w http.ResponseWriter, r *http.Request) {
+		a.changesets.handleV1Changesets(w, r)
+	})
+	mux.HandleFunc(changesetsPath+"/", func(w http.ResponseWriter, r *http.Request) {
+		a.changesets.handleV1Changesets(w, r)
+	})
 	mux.HandleFunc(inboxPath, func(w http.ResponseWriter, r *http.Request) {
 		a.channels.handleV1Inbox(w, r, a.State().Meta)
 	})

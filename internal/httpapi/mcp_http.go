@@ -27,18 +27,27 @@ import (
 const MCPPath = "/api/v1/_mcp"
 
 // toolForPath returns the audit Tool for the surface a request arrived on:
-// [principal.ToolMCP] for the remote MCP endpoint and its prefix,
+// [principal.ToolMCP] for the remote MCP endpoint and its prefix and for the
+// proposer's changeset routes (see isOwnChangesetsPath),
 // [principal.ToolHalyard] for the Halyard UI, else [principal.ToolDataEntry]. The Tool must be decided before the
 // [principal.VerifiedFrom] projection, which cannot be changed afterwards
 // without dropping the asserted roles.
 func toolForPath(p string) string {
-	if p == MCPPath || strings.HasPrefix(p, MCPPath+"/") {
+	if p == MCPPath || strings.HasPrefix(p, MCPPath+"/") || isOwnChangesetsPath(p) {
 		return principal.ToolMCP
 	}
 	if isHalyardPath(p) {
 		return principal.ToolHalyard
 	}
 	return principal.ToolDataEntry
+}
+
+// isOwnChangesetsPath reports whether p is a proposer route of the
+// changesets. Those show what a client proposed over the MCP endpoint, and a
+// changeset belongs to the client name it was proposed under, so they are
+// attributed to [principal.ToolMCP] too.
+func isOwnChangesetsPath(p string) bool {
+	return p == ownChangesetsPath || strings.HasPrefix(p, ownChangesetsPath+"/")
 }
 
 // isHalyardPath reports whether p is under [uihost.HalyardPath], whose

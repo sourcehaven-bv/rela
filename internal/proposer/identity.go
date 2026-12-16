@@ -17,6 +17,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
 
+// SourceRemoteMCP is the source label of the changesets that a client of the
+// remote MCP endpoint proposes. The proposer routes of the HTTP API read the
+// changesets of this source.
+const SourceRemoteMCP = "mcp"
+
 // idBytes gives a changeset id of 16 characters.
 const idBytes = 10
 
