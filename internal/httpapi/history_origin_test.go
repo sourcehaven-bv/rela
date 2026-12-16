@@ -2,10 +2,17 @@ package httpapi
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
+	"fmt"
+	"net/http"
+	"net/http/httptest"
+	"reflect"
+	"strings"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility/visibilitytest"
@@ -184,5 +191,61 @@ func TestGateOriginSources_FaceLabelNeedsThatFace(t *testing.T) {
 	}
 	if got[1] != "POL-1@published" {
 		t.Errorf("published source = %q, want %q", got[1], "POL-1@published")
+	}
+}
+
+// TestHistory_ProposedBy: the timeline and a single version name the proposer
+// of an accepted change, and a direct write has no such key (TKT-OS513VI).
+func TestHistory_ProposedBy(t *testing.T) {
+	f := newFixture()
+	tkt := entity.New("TKT-1", "ticket")
+	f.AddNode(tkt)
+	app := newAppFromParts(nil, testMeta(), f)
+	direct, proposed := snapshot("ticket", "a", nil), snapshot("ticket", "b", nil)
+	proposed.Version = 2
+	proposed.Proposal = store.Proposal{Changeset: "CS-1", User: "bot", Tool: "mcp"}
+	app.versions = historyStore{versions: map[string][]store.VersionSnapshot{"TKT-1": {direct, proposed}}}
+	want := map[string]any{"changeset": "CS-1", "user": "bot", "tool": "mcp"}
+
+	var list struct {
+		Versions []map[string]any `json:"versions"`
+	}
+	if err := json.Unmarshal(doHistoryGet(app, "ticket", "TKT-1").Body.Bytes(), &list); err != nil {
+		t.Fatal(err)
+	}
+	if len(list.Versions) != 2 {
+		t.Fatalf("versions = %v, want 2", list.Versions)
+	}
+	if _, has := list.Versions[0]["proposed_by"]; has {
+		t.Errorf("a direct write must omit proposed_by: %v", list.Versions[0])
+	}
+	if got := list.Versions[1]["proposed_by"]; !reflect.DeepEqual(got, any(want)) {
+		t.Errorf("timeline proposed_by = %v, want %v", got, want)
+	}
+
+	var one map[string]any
+	if err := json.Unmarshal(doHistoryGet(app, "ticket", "TKT-1/2").Body.Bytes(), &one); err != nil {
+		t.Fatal(err)
+	}
+	if !reflect.DeepEqual(one["proposed_by"], any(want)) {
+		t.Errorf("version proposed_by = %v, want %v", one["proposed_by"], want)
+	}
+}
+
+func TestRelationHistory_ProposedBy(t *testing.T) {
+	app := newRelHistoryApp(t)
+	rel := app.versions.(relHistoryStore)
+	key := bareRelKey("DEC-1", "addresses", "REQ-1")
+	n := len(rel.versions[key])
+	rel.versions[key][n-1].Proposal = store.Proposal{Changeset: "CS-1", User: "bot", Tool: "mcp"}
+	for _, suffix := range []string{"", fmt.Sprintf("/%d", n)} {
+		req := httptest.NewRequest(http.MethodGet,
+			"/api/v1/_relation_history/decision/DEC-1/addresses/REQ-1"+suffix, http.NoBody)
+		gate := perEndpointGate{allow: map[string]bool{"DEC-1": true, "REQ-1": true}}
+		rec := httptest.NewRecorder()
+		handleV1RelationHistory(app, rec, req.WithContext(withReadGate(context.Background(), gate)))
+		if got := strings.Count(rec.Body.String(), `"proposed_by":{"changeset":"CS-1","tool":"mcp","user":"bot"}`); got != 1 {
+			t.Errorf("%q names the proposer %d times, want 1: %s", suffix, got, rec.Body.String())
+		}
 	}
 }

@@ -2138,17 +2138,24 @@ The rules are not asked for:
 
 The create, update and delete grants apply to these as before.
 
-When a flow or channel output, a promote, CalDAV or an `llm:` action creates an
-entity together with an edge, the new row is judged with its template defaults
-and computed values, before anything is written. The data-entry API and
-references in a `rows` property of a new entity are judged on the values that
-were sent, without template defaults or computed values. A value that a hook or trigger sets later is not judged for
-outputs and promotes. On CalDAV and in an `llm:` action the edge is judged again
-on the stored entity. If it is refused then, rela deletes the new entity again as the caller. Without a delete
-grant on the type the entity stays, without the edge, and the error says so.
+When an entity is created together with an edge, the new row is judged with
+its template defaults and computed values, before anything is written. This
+holds for flow and channel outputs, promotes, CalDAV, `llm:` actions, the
+data-entry API (relations in a create body and in a batch), and references in
+a `rows` property of a new entity. The values the caller sends replace the
+template defaults. A value that a hook or trigger sets during the create is not
+judged before the write. Write a rule on the values the caller or the template
+sets, not on a value a trigger derives from them. A reference that only the
+template puts in a `rows` property is not judged, as listed above.
 
-On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
-when a relation rule refuses it. Putting an existing to-do in a collection keeps
+On CalDAV and in an `llm:` action the edge is judged again on the stored
+entity. If it is refused then, rela deletes the new entity again as the
+caller. Without a delete grant on the type the entity stays, without the edge,
+and the error says so.
+
+On CalDAV, adding a to-do to a collection gets a `403` whenever the write is
+refused, by a relation rule, the ACL or a limit on memberships. Removing it
+from one gets a `403` when a relation rule refuses it. Putting an existing to-do in a collection keeps
 a changed title or status from the same request, because that is written first. Some
 clients, such as Thunderbird, move a to-do by adding it to the new collection
 and then removing it from the old one. The `403` on the first step tells the
@@ -3076,7 +3083,9 @@ is read-gated on the same principles as everything else:
   from a nonexistent id — history is never a side channel for reading a hidden
   entity's content. Every returned snapshot is run through the same serializer
   redaction as a live read, so `visible:`-denied properties never appear in a
-  historical version either.
+  historical version either. A version names its author and, when the change was
+  proposed, the proposer and the changeset id. It does not show the proposer's
+  resolved identity or the reviewer who edited the proposal.
 - **Deleted-entity history** has no live entity to evaluate a per-entity verdict
   against (the conferring relations are gone), so it is gated on a global named
   permission, **`history:read`**. Grant it via a role's `permissions:` list,

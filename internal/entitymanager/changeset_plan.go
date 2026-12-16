@@ -129,26 +129,13 @@ func (p *opPlan) checkPlannedUnique(e *entity.Entity) error {
 	return nil
 }
 
-// requireFree refuses a row that exists or that an earlier op creates, and an
-// id that another entity holds: in other case, or with another type. The store
-// refuses the same on a create.
+// requireFree is [requireFreeRow] that also refuses a row that an earlier op
+// creates.
 func (p *opPlan) requireFree(ctx context.Context, e *entity.Entity) error {
-	headers, err := store.FamilyHeaders(ctx, p.m.deps.Store, e.ID)
-	if err != nil {
-		return err
-	}
-	taken := slices.ContainsFunc(headers, func(h store.EntityHeader) bool {
-		return h.Face == e.Face || h.Type != e.Type
-	})
-	if len(headers) == 0 {
-		if taken, err = p.m.deps.Store.IDTakenFolded(ctx, e.ID, ""); err != nil {
-			return err
-		}
-	}
-	if taken || p.plannedElsewhere(e) {
+	if p.plannedElsewhere(e) {
 		return fmt.Errorf("%w: %s", ErrEntityAlreadyExists, entity.FormatStateRef(e.ID, e.Face))
 	}
-	return nil
+	return requireFreeRow(ctx, p.m.deps.Store, e)
 }
 
 // plannedElsewhere reports whether an earlier create clashes with e. The
@@ -286,7 +273,7 @@ func (p *opPlan) judgeUpdate(
 	); err != nil {
 		return nil, p.m.mapTransitionError(ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err)
 	}
-	if err := checkRowRefs(ctx, p.m, updated, stored); err != nil {
+	if err := checkRowRefs(ctx, p.m, updated, stored, nil); err != nil {
 		return nil, err
 	}
 	if err := checkUniqueProperties(ctx, deps.Meta, deps.Store, updated, updated.ID); err != nil {
@@ -310,91 +297,21 @@ func (p *opPlan) remove(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if p.sib.mentions(id) {
 		return PlannedOp{}, refusePlan("an earlier change in this proposal already touches %s; withdraw that first", id)
 	}
-	var rows []*entity.Entity
-	var taken bool
-	var err error
-	if op.Ref.Face.IsImplicit() {
-		rows, taken, err = p.familyDelete(ctx, id)
-	} else {
-		rows, taken, err = p.faceDelete(ctx, id, op.Ref.Face)
-	}
+	takes, err := judgeDelete(ctx, p.m, op.Ref)
 	if err != nil {
 		return PlannedOp{}, err
 	}
-	out := PlannedOp{Op: ChangeOp{Kind: ChangeDelete, Type: rows[0].Type, Ref: op.Ref}, BaseVersion: rowsVersion(rows)}
-	if taken {
+	typ := takes.rows[0].Type
+	if op.Ref.Face.IsImplicit() && len(p.m.deps.Meta.Entities[typ].Faces) > 0 {
+		return PlannedOp{}, refusePlan("%s has faces; propose to delete each face by itself", id)
+	}
+	out := PlannedOp{Op: ChangeOp{Kind: ChangeDelete, Type: typ, Ref: op.Ref}, BaseVersion: rowsVersion(takes.rows)}
+	if len(takes.relations) > 0 {
 		out.Warnings = []entity.Warning{{
 			Code: warningDeletesRelations, Detail: "the relations of " + id + " are deleted with it",
 		}}
 	}
 	return out, nil
-}
-
-func (p *opPlan) familyDelete(ctx context.Context, id string) (rows []*entity.Entity, relations bool, err error) {
-	st := p.m.deps.Store
-	rows, err = familyRows(ctx, st, id)
-	if err != nil {
-		return nil, false, err
-	}
-	if len(rows) == 0 {
-		return nil, false, fmt.Errorf("%w: %s", ErrEntityNotFound, id)
-	}
-	err = requireReadableRow(ctx, faceGateOf(p.m), id, rows)
-	if err != nil {
-		return nil, false, err
-	}
-	err = p.m.authorizeFamily(ctx, acl.OpDelete, id, rows, familyAuthorization{})
-	if err != nil {
-		return nil, false, err
-	}
-	incoming, err := collectIncidentRelations(ctx, st, id, store.DirectionIncoming)
-	if err != nil {
-		return nil, false, err
-	}
-	outgoing, err := collectIncidentRelations(ctx, st, id, store.DirectionOutgoing)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := p.m.authorizeCascadeRelations(ctx, st, id, nil, incoming, outgoing); err != nil {
-		return nil, false, err
-	}
-	if _, err := prepareOwnedDeletes(ctx, p.m, st, id, outgoing); err != nil {
-		return nil, false, err
-	}
-	return rows, len(incoming)+len(outgoing) > 0, nil
-}
-
-func (p *opPlan) faceDelete(
-	ctx context.Context, id string, face entity.Face,
-) (rows []*entity.Entity, relations bool, err error) {
-	st, gate := p.m.deps.Store, faceGateOf(p.m)
-	row, err := readFaceToDelete(ctx, st, id, face)
-	if err != nil {
-		return nil, false, err
-	}
-	rows = []*entity.Entity{row}
-	err = requireReadableRow(ctx, gate, id, rows)
-	if err != nil {
-		return nil, false, err
-	}
-	err = p.m.authorizeAndAudit(ctx, acl.WriteRequest{
-		Op: acl.OpDelete, Subject: acl.NewEntitySubject(row.Type, id, face),
-	})
-	if err != nil {
-		return nil, false, err
-	}
-	readable, err := readableSiblingFaces(ctx, gate, st, id, face)
-	if err != nil {
-		return nil, false, err
-	}
-	incoming, outgoing, _, _, err := faceDeleteEdges(ctx, st, id, face, readable)
-	if err != nil {
-		return nil, false, err
-	}
-	if err := p.m.authorizeCascadeRelations(ctx, st, id, nil, incoming, outgoing); err != nil {
-		return nil, false, err
-	}
-	return rows, len(incoming)+len(outgoing) > 0, nil
 }
 
 // rowsVersion identifies the stored state of rows, whatever their order.
@@ -410,7 +327,7 @@ func rowsVersion(rows []*entity.Entity) string {
 
 func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	key := op.Relation
-	if err := p.requireOpenEdge(key); err != nil {
+	if err := p.requireOpenEdge(ctx, key); err != nil {
 		return PlannedOp{}, err
 	}
 	source, created, srcErr := p.relationSource(ctx, key)
@@ -452,7 +369,7 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if err := validTail(key.FromFace); err != nil {
 		return PlannedOp{}, err
 	}
-	if err := p.requireOpenEdge(key); err != nil {
+	if err := p.requireOpenEdge(ctx, key); err != nil {
 		return PlannedOp{}, err
 	}
 	source, err := lookupSource(ctx, p.m, key.From, key.FromFace)
@@ -479,9 +396,38 @@ func (p *opPlan) unrelate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	return PlannedOp{Op: ChangeOp{Kind: ChangeUnrelate, Relation: key}}, nil
 }
 
+// lastFaceGone reports whether the earlier ops delete every face of id that
+// the caller can read, and create none.
+func (p *opPlan) lastFaceGone(ctx context.Context, id string) (bool, error) {
+	if !slices.ContainsFunc(p.sib.deletes, func(d entity.Ref) bool { return d.ID == id }) ||
+		len(p.sib.created(id, entity.ImplicitFace)) > 0 {
+
+		return false, nil
+	}
+	readable, err := readableSiblingFaces(ctx, faceGateOf(p.m), p.m.deps.Store, id, entity.ImplicitFace)
+	if err != nil {
+		return false, err
+	}
+	for face, ok := range readable {
+		if ok && !p.sib.gone(id, face) {
+			return false, nil
+		}
+	}
+	return true, nil
+}
+
 // requireOpenEdge refuses a relation that an earlier op adds or removes, and
 // one whose ends an earlier op deletes.
-func (p *opPlan) requireOpenEdge(key entity.RelationKey) error {
+func (p *opPlan) requireOpenEdge(ctx context.Context, key entity.RelationKey) error {
+	for _, id := range []string{key.From, key.To} {
+		last, err := p.lastFaceGone(ctx, id)
+		if err != nil {
+			return err
+		}
+		if last {
+			return errDeletedEarlier(id)
+		}
+	}
 	switch {
 	case p.sib.edges[key]:
 		return refusePlan("an earlier change in this proposal already adds or removes this relation; withdraw that first")

@@ -1114,8 +1114,7 @@ func prepareCreate(
 			return err
 		}
 	}
-	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
-		nil); err != nil {
+	if err := checkNewRowRefs(ctx, m, e, opts); err != nil {
 		return err
 	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
@@ -1194,43 +1193,50 @@ func createFollowUps(
 		Entity: created,
 	})
 	if autoResult.HasWrites() {
-		// A compare-and-swap onto the stored row, not a write of `created`:
-		// a concurrent patch that landed after createCore must survive. The
-		// unique constraint is re-enforced against the POST-automation values
-		// inside the same write, so an automation that sets a `unique`
-		// property cannot write a duplicate natural key (the create path must
-		// not be the weaker one). It is an update, never an upsert: createCore
-		// already persisted the row (BUG-ZWTDH9).
-		//
 		// A refusal here (a unique collision, or a rule declared
 		// `enforce: write` that the automation's values break) leaves the
 		// row createCore stored, without the automation's values. The error
 		// says so, so a caller does not retry and create a second row.
-		written, err := writeAutomationProperties(ctx, m.deps, created, autoResult.Writes(), nil)
-		if err != nil {
+		if err := writeCreateAutomation(ctx, m.deps, result, autoResult); err != nil {
 			return result, &KeptEntityError{Entity: created, Err: err}
 		}
-		created = written
-		result.Entity = created
-		// Recompute warnings against the post-automation state
-		// (DEC-HWZHA). The pre-write warnings from createCore reflect
-		// the entity before automation set any properties.
-		//
-		// Advisory on every deployment: the row is already stored, so a
-		// strict refusal here could not undo it. A soft condition an
-		// on-create automation introduces is reported, not refused.
-		v := metamodel.NewValidator(m.deps.Meta)
-		if errs := v.ValidateEntity(created.ID, created.Type, created.Properties); len(errs) > 0 {
-			_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
-		}
 	}
-	result.AutomationWarnings = autoResult.Warnings
-	result.AutomationErrors = autoResult.Errors
+	return cascadeCreate(ctx, m, result, autoResult)
+}
+
+// writeCreateAutomation stores the values of auto, the on-create automations
+// of result.Entity, and reports the warnings on the new state (DEC-HWZHA). They
+// are reported on every deployment, never refused. It compares and swaps onto
+// the stored row, so a concurrent patch survives, and checks unique values
+// again in the same write (BUG-ZWTDH9).
+func writeCreateAutomation(
+	ctx context.Context, deps Deps, result *entity.CreateResult, auto *triggers.Result,
+) error {
+	written, err := writeAutomationProperties(ctx, deps, result.Entity, auto.Writes(), nil)
+	if err != nil {
+		return err
+	}
+	result.Entity = written
+	errs := metamodel.NewValidator(deps.Meta).ValidateEntity(written.ID, written.Type, written.Properties)
+	if len(errs) > 0 {
+		_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
+	}
+	return nil
+}
+
+// cascadeCreate runs the cascade of auto, the on-create automations of
+// result.Entity whose values are already stored.
+func cascadeCreate(
+	ctx context.Context, m *Manager, result *entity.CreateResult, auto *triggers.Result,
+) (*entity.CreateResult, error) {
+	created := result.Entity
+	result.AutomationWarnings = append(result.AutomationWarnings, auto.Warnings...)
+	result.AutomationErrors = append(result.AutomationErrors, auto.Errors...)
 
 	outcome, cascadeErr := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 		Trigger:    created,
 		OldTrigger: nil,
-		Result:     autoResult,
+		Result:     auto,
 		Scripts:    m.deps.ScriptRunner,
 		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
 	})
@@ -2143,6 +2149,7 @@ func (m *Manager) DeleteEntity(ctx context.Context, id string, cascade bool) (*e
 func deleteFamily(
 	ctx context.Context, m *Manager, id string, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	d, err := prepareFamilyDelete(ctx, m, id, cascade, pre)
 	if err != nil {
 		return nil, err
@@ -2727,6 +2734,7 @@ func (m *Manager) DeleteEntityFace(
 func deleteFace(
 	ctx context.Context, m *Manager, id string, face entity.Face, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	d, err := prepareFaceDelete(ctx, m, id, face, cascade, pre)
 	if err != nil {
 		return nil, err
@@ -2851,6 +2859,7 @@ func requireAuthorizedEdges(deleted []*entity.Relation, authorized ...[]*entity.
 func (m *Manager) RenameEntity(
 	ctx context.Context, oldID, newID string, opts entity.RenameOptions,
 ) (*entity.RenameResult, error) {
+	ctx = withStoreAttribution(ctx)
 	// A rename re-keys the whole FAMILY (store.RenameEntity takes no face),
 	// hidden faces included, so it is authorized at family level: by a
 	// `rename:` grant on a faced type, never by the faces this entity stores
@@ -3546,6 +3555,7 @@ func (m *Manager) DeleteRelation(ctx context.Context, key entity.RelationKey) er
 // conditional on the relation's version, compared inside the delete's
 // transaction ([deleteRelationIfVersion]).
 func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, expect store.EntityVersion) error {
+	ctx = withStoreAttribution(ctx)
 	from, face, relType := key.From, key.FromFace, key.Type
 	if err := validTail(face); err != nil {
 		return err

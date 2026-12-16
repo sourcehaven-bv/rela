@@ -12,7 +12,7 @@ import (
 // schemaVersion is the shape of the tables this binary expects. Bump it
 // whenever schemaSQL changes shape, and append the step that carries an
 // existing database forward to [migrations].
-const schemaVersion = 45
+const schemaVersion = 46
 
 // SchemaVersion reports the table shape this binary expects, so the CLI can
 // show a real number rather than prose.
@@ -434,6 +434,20 @@ var migrations = []migration{
 			sqlSteps(idSinceBackfill("entities"), idSinceBackfill("marked_entities")),
 		),
 	},
+	{
+		// v45 → v46: who proposed a row's most recent write, and the write a
+		// version captured (TKT-OS513VI). Older rows read as direct writes.
+		to:    46,
+		apply: addColumns(proposalColumns),
+	},
+}
+
+// proposalColumns hold a write's store.Proposal, matching pgstore migration
+// 0059. The marked tables carry it through a soft delete and restore.
+var proposalColumns = []addedColumn{
+	{"entities", "proposal"}, {"relations", "proposal"},
+	{"marked_entities", "proposal"}, {"marked_relations", "proposal"},
+	{"entity_versions", "proposal"}, {"relation_versions", "proposal"},
 }
 
 // idSinceBackfill dates the rows of table that have no id_since. Nothing

@@ -34,6 +34,17 @@ func originWire(o store.Origin, visibleSource string) map[string]any {
 	return m
 }
 
+// proposalWire renders who proposed a version's write, or nil for a direct
+// one, so the key is omitted. It is shown wherever the version's author is:
+// a reader of the version may see both names. The changeset id opens nothing;
+// reading the changeset has a gate of its own.
+func proposalWire(p store.Proposal) map[string]string {
+	if p.IsZero() {
+		return nil
+	}
+	return map[string]string{"changeset": p.Changeset, "user": p.User, "tool": p.Tool}
+}
+
 // gateOriginSources resolves which version origins may name their source entity,
 // returning source labels keyed by meta index; an absent index renders no
 // source. origin_source is an entity id, and entity existence is secret, so an

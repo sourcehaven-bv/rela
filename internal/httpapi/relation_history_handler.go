@@ -255,6 +255,9 @@ func serveRelationHistoryTimeline(
 		if m.TriggeredBy != "" {
 			row["triggered_by"] = m.TriggeredBy
 		}
+		if p := proposalWire(m.Proposal); p != nil {
+			row["proposed_by"] = p
+		}
 		versions = append(versions, row)
 	}
 	writeV1JSON(w, http.StatusOK, map[string]any{
@@ -308,7 +311,7 @@ func serveRelationHistoryVersion(
 		"from": snap.From, "type": snap.Type, "to": snap.To,
 		"content": snap.Content, "meta": meta,
 	}
-	writeV1JSON(w, http.StatusOK, map[string]any{
+	payload := map[string]any{
 		"from":       q.Key.From,
 		"type":       q.Key.Type,
 		"to":         q.Key.To,
@@ -317,7 +320,11 @@ func serveRelationHistoryVersion(
 		"created_at": snap.CreatedAt,
 		"principal":  map[string]string{"user": snap.PrincipalUser, "tool": snap.PrincipalTool},
 		"relation":   row,
-	})
+	}
+	if p := proposalWire(snap.Proposal); p != nil {
+		payload["proposed_by"] = p
+	}
+	writeV1JSON(w, http.StatusOK, payload)
 }
 
 // restoreRelationHistoryVersion restores a relation's content + properties to a

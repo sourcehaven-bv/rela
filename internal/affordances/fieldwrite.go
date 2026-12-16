@@ -7,6 +7,7 @@ import (
 	"log/slog"
 	"maps"
 	"slices"
+	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -56,6 +57,12 @@ func (d *FieldWriteError) RefusesEdge() bool {
 
 func (d *FieldWriteError) Error() string {
 	return d.RuleID() + ": " + d.Reason
+}
+
+// DeniedProperty returns the property the refusal is about, without the option.
+func (d *FieldWriteError) DeniedProperty() string {
+	name, _, _ := strings.Cut(d.Path, "=")
+	return name
 }
 
 // AuditSummary is the denied-write audit summary, in the format httpapi

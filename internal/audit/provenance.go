@@ -35,11 +35,15 @@ func FlowStepFrom(ctx context.Context) (FlowStep, bool) {
 	return s, ok
 }
 
-// Stamp copies the [FlowStep] carried by ctx, if any, onto rec. The
-// entity manager stamps every entity and relation write record with it.
+// Stamp copies the [FlowStep] and the [Proposal] carried by ctx, if any,
+// onto rec. The entity manager stamps every entity and relation write record
+// with them.
 func Stamp(ctx context.Context, rec Record) Record {
 	if s, ok := FlowStepFrom(ctx); ok {
 		rec.Flow, rec.Run, rec.Step, rec.By = s.Flow, s.Run, s.Step, s.By
+	}
+	if p := ProposalFrom(ctx); !p.IsZero() {
+		rec.ProposedBy = &p
 	}
 	return rec
 }

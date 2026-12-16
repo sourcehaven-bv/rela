@@ -241,11 +241,12 @@ func (s *Store) CreateRelation(
 	editorUser, editorTool := store.AttributionColumns(ctx)
 	if _, err = s.write(ctx, `INSERT INTO relations
 		(from_id, from_face, rel_type, to_id, properties, content, updated_at,
-		 last_edited_by_user, last_edited_by_tool, rel_record_id,
+		 last_edited_by_user, last_edited_by_tool, proposal, rel_record_id,
 		 element_hash, element_fp0, element_fp1, element_fp2, element_fp3)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT next FROM rel_record_seq WHERE id = 1), ?, ?, ?, ?, ?)`,
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, (SELECT next FROM rel_record_seq WHERE id = 1), ?, ?, ?, ?, ?)`,
 		k.From, string(k.FromFace), k.Type, k.To, props, content, sqlitedb.FormatTime(now),
-		editorUser, editorTool, el.Hash, el.Limbs[0], el.Limbs[1], el.Limbs[2], el.Limbs[3]); err != nil {
+		editorUser, editorTool, store.ProposalFrom(ctx).Column(),
+		el.Hash, el.Limbs[0], el.Limbs[1], el.Limbs[2], el.Limbs[3]); err != nil {
 		if isUniqueViolation(err) {
 			return nil, fmt.Errorf("sqlitestore: create relation: %w", store.ErrConflict)
 		}
@@ -285,10 +286,10 @@ func (s *Store) UpdateRelation(
 	el := reconcile.RelationRowColumns(k, readProps, data.Content)
 	editorUser, editorTool := store.AttributionColumns(ctx)
 	res, err := s.write(ctx, `UPDATE relations SET properties = ?, content = ?, updated_at = ?,
-		    last_edited_by_user = ?, last_edited_by_tool = ?,
+		    last_edited_by_user = ?, last_edited_by_tool = ?, proposal = ?,
 		    element_hash = ?, element_fp0 = ?, element_fp1 = ?, element_fp2 = ?, element_fp3 = ?
 		WHERE from_id = ? AND rel_type = ? AND to_id = ? AND from_face = ?`,
-		props, data.Content, sqlitedb.FormatTime(time.Now()), editorUser, editorTool,
+		props, data.Content, sqlitedb.FormatTime(time.Now()), editorUser, editorTool, store.ProposalFrom(ctx).Column(),
 		el.Hash, el.Limbs[0], el.Limbs[1], el.Limbs[2], el.Limbs[3],
 		k.From, k.Type, k.To, string(k.FromFace))
 	if err != nil {

@@ -251,6 +251,9 @@ type relationReplace struct {
 	rels    []*entity.Relation          // one per create, set by prepare
 	// scope is the out-of-scope edges the replace clears (TKT-5GK80Q9).
 	scope scopeClears
+	// attribute adds who the write of one relation is recorded for. Nil: every
+	// write is recorded as its ctx says.
+	attribute func(context.Context, entity.RelationKey) context.Context
 }
 
 // createKeys returns the keys of the edges rp creates.
@@ -265,13 +268,17 @@ func (rp *relationReplace) createKeys() []entity.RelationKey {
 // audit writes the records of the replace on view: deleted, the edges it
 // removed, then the edges it created.
 func (rp *relationReplace) audit(ctx context.Context, view store.Store, deleted []*entity.Relation) error {
+	attribute := rp.attribute
+	if attribute == nil {
+		attribute = func(ctx context.Context, _ entity.RelationKey) context.Context { return ctx }
+	}
 	for _, r := range deleted {
-		if err := rp.m.recordRelationAudit(ctx, view, audit.OpDeleteRelation, r, "deleted"); err != nil {
+		if err := rp.m.recordRelationAudit(attribute(ctx, r.Identity()), view, audit.OpDeleteRelation, r, "deleted"); err != nil {
 			return err
 		}
 	}
 	for _, rel := range rp.rels {
-		if err := rp.m.recordRelationAudit(ctx, view, audit.OpCreateRelation, rel, "created"); err != nil {
+		if err := rp.m.recordRelationAudit(attribute(ctx, rel.Identity()), view, audit.OpCreateRelation, rel, "created"); err != nil {
 			return err
 		}
 	}
@@ -463,16 +470,16 @@ func lineageIDs(
 // (the file and memory stores would deadlock), and a Tx that fails must leave
 // no version behind.
 func (rp *relationReplace) write(ctx context.Context, view store.Store) ([]*entity.Relation, error) {
-	if err := rp.check(ctx, view, ""); err != nil {
+	if err := rp.check(ctx, view); err != nil {
 		return nil, err
 	}
 	return rp.apply(ctx, view)
 }
 
 // check runs the checks of write on view and writes nothing. The relation
-// rules of the entity skip names are not judged; an update joined to this
+// rules of the entities in skip are not judged; an update joined to this
 // replace judges them on the entity's new state (see [PatchWithRelations]).
-func (rp *relationReplace) check(ctx context.Context, view store.Store, skip string) error {
+func (rp *relationReplace) check(ctx context.Context, view store.Store, skip ...string) error {
 	// The scope check comes first: the edges it clears leave with the
 	// replace's removes, so they do not count against a bound below.
 	for _, r := range rp.scope.cleared {
@@ -500,7 +507,7 @@ func (rp *relationReplace) check(ctx context.Context, view store.Store, skip str
 	}
 	removes := slices.Concat(rp.removes, cleared)
 	if relationWritesChecked(rp.m.deps, slices.Concat(pending, removes)...) {
-		return checkRelationRulesExcept(ctx, rp.m.deps, view, pending, removes, skip)
+		return checkRelationRulesExcept(ctx, rp.m.deps, view, pending, removes, skip...)
 	}
 	return nil
 }

@@ -113,6 +113,14 @@ func (x *scopeIndex) touches(keys ...entity.RelationKey) bool {
 	return false
 }
 
+// clears reports whether a change of a relation of type relType can delete
+// relations that are scoped to it.
+func (x *scopeIndex) clears(relType string) bool {
+	return x != nil && slices.ContainsFunc(x.byScope[relType], func(name string) bool {
+		return x.scoped[name].onChange == metamodel.ScopeChangeClear
+	})
+}
+
 // scopeRefusal is the refusal for an out-of-scope edge of s. It names only
 // schema, so it is the same for every caller and every entity.
 func scopeRefusal(s scopedRel) *ValidationError {
@@ -345,6 +353,9 @@ func ownedByAny(
 	return false, nil
 }
 
+// errClearAppeared is the refusal of a clear that the pre-pass did not see.
+var errClearAppeared = fmt.Errorf("scope check: an edge to clear appeared during the write: %w", store.ErrConflict)
+
 // scopeClears is one write's clears: the pre-pass made before its
 // transaction, and what the transaction decided.
 type scopeClears struct {
@@ -413,7 +424,7 @@ func (c *scopeClears) decide(
 	for i, r := range clears {
 		keys[i] = r.Identity()
 		if _, ok := c.pre[keys[i]]; !ok {
-			return nil, fmt.Errorf("scope check: an edge to clear appeared during the write: %w", store.ErrConflict)
+			return nil, errClearAppeared
 		}
 	}
 	if err := authorizeClears(ctx, m, view, clears); err != nil {

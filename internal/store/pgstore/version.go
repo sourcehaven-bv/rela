@@ -71,21 +71,22 @@ func insertVersion(ctx context.Context, q DBTX, in store.VersionInput, contentHa
 		prevFace = &value
 	}
 	o := originColumns(in.Origin)
+	o.proposal = in.Proposal.Column()
 	const ins = `
 		INSERT INTO entity_versions
 		    (entity_id, face, op, prev_id, prev_face, type, content, properties, content_hash,
 		     schema_hash, principal_user, principal_tool, triggered_by,
 		     origin_kind, origin_source, origin_source_face, origin_source_type,
-		     origin_definition, content_at)
-		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18,
-		        COALESCE($19::timestamptz, now()))
+		     origin_definition, proposal, content_at)
+		VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19,
+		        COALESCE($20::timestamptz, now()))
 		RETURNING vseq`
 	var vseq int64
 	err = q.QueryRow(ctx, ins,
 		in.EntityID, string(in.Face), string(in.Op), prev, prevFace, in.Type, in.Content,
 		props, contentHash,
 		in.SchemaHash, in.PrincipalUser, in.PrincipalTool, in.TriggeredBy,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, contentAtArg(in.ContentAt)).Scan(&vseq)
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, o.proposal, contentAtArg(in.ContentAt)).Scan(&vseq)
 	return vseq, err
 }
 
@@ -99,6 +100,9 @@ type originCols struct {
 	sourceFace *string
 	sourceType *string
 	definition *string
+	// proposal is the stored [store.Proposal], the same write's other
+	// provenance column. originColumns and scanOrigin leave it alone.
+	proposal *string
 }
 
 // originColumns splits a store.Origin into its nullable SQL values. A zero
@@ -151,12 +155,12 @@ func scanOrigin(c originCols) store.Origin {
 
 // originColumnCount is how many SQL columns an originCols occupies, so callers
 // can size a scan-target slice without calling scanTargets twice.
-const originColumnCount = 5
+const originColumnCount = 6
 
 // scanTargets returns the address list for scanning origin columns, in
 // the column order every SELECT in this package uses.
 func (c *originCols) scanTargets() []any {
-	return []any{&c.kind, &c.source, &c.sourceFace, &c.sourceType, &c.definition}
+	return []any{&c.kind, &c.source, &c.sourceFace, &c.sourceType, &c.definition, &c.proposal}
 }
 
 // contentHashOf hashes a version's content the same way the live entity is
@@ -289,7 +293,7 @@ func listLineage(ctx context.Context, q DBTX, ref entity.Ref) ([]storeutil.Linea
 		SELECT ev.vseq, ev.op, ev.prev_id, ev.prev_face, ev.type, ev.content_hash, ev.schema_hash,
 		       ev.principal_user, ev.principal_tool, ev.triggered_by, ev.face,
 		       ev.origin_kind, ev.origin_source, ev.origin_source_face,
-		       ev.origin_source_type, ev.origin_definition,
+		       ev.origin_source_type, ev.origin_definition, ev.proposal,
 		       ev.created_at, ev.entity_id, seg.hi
 		FROM seg JOIN entity_versions ev ON ev.vseq = seg.vseq
 		ORDER BY ev.vseq ASC`
@@ -353,7 +357,7 @@ func (v *VersionStore) GetVersion(
 		SELECT ev.op, ev.prev_id, ev.prev_face, ev.type, ev.content_hash, ev.schema_hash,
 		       ev.principal_user, ev.principal_tool, ev.triggered_by, ev.face,
 		       ev.origin_kind, ev.origin_source, ev.origin_source_face,
-		       ev.origin_source_type, ev.origin_definition,
+		       ev.origin_source_type, ev.origin_definition, ev.proposal,
 		       ev.created_at,
 		       ev.content, ev.properties, sv.projection
 		FROM entity_versions ev` + lineageWhere() + `
@@ -387,6 +391,7 @@ func (v *VersionStore) GetVersion(
 	snap.Face = entity.Face(face)
 	snap.Op = store.VersionOp(op)
 	snap.Origin = scanOrigin(oc)
+	snap.Proposal = store.ParseProposal(oc.proposal)
 	if prev != nil {
 		snap.PrevID = *prev
 	}
@@ -427,6 +432,7 @@ func scanLineageRow(row scanner) (storeutil.LineageRow, error) {
 	m.Op = store.VersionOp(op)
 	m.Face = entity.Face(face)
 	m.Origin = scanOrigin(oc)
+	m.Proposal = store.ParseProposal(oc.proposal)
 	if prev != nil {
 		m.PrevID = *prev
 	}
