@@ -352,6 +352,10 @@ func TestValidateListGroupColors(t *testing.T) {
 		{name: "unknown shade", color: "red/750", wantErr: "shade must be one of"},
 		{name: "purple has no shades", color: "purple/500", wantErr: `"purple" has no shades`},
 		{name: "undefined operator color", color: "accent-dark", wantErr: `unknown color "accent-dark"`},
+		{name: "line separator", color: "red\u2028/700", wantErr: `\u2028`},
+		{name: "css metacharacters", color: "red;background:url(x)", wantErr: "unknown color"},
+		{name: "path-like shade", color: "red/700/../x", wantErr: "shade must be one of"},
+		{name: "very long name", color: strings.Repeat("a", 1<<20), wantErr: "unknown color"},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
