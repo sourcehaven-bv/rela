@@ -474,7 +474,7 @@ var locked = map[File][]string{
 		// Not in the Configure space yet: entity dashboards and their card
 		// scopes, which pair with pages: (also locked).
 		"dashboard.entity_type", "dashboards.*.entity_type",
-		"dashboard.cards.[].scope.*", "dashboards.*.cards.[].scope.*",
+		"dashboard.cards.[].scope.**", "dashboards.*.cards.[].scope.**",
 		"lists.*.actions.**", "lists.*.toolbar_actions.**", "lists.*.export_render",
 		// Not in the Configure space yet: list assign defaults (TKT-FGE5G3I).
 		"lists.*.assign.**",
