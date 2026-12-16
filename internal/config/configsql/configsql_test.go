@@ -308,3 +308,36 @@ func TestLoader_RenamedFile(t *testing.T) {
 		t.Errorf("err = %v, want config.ErrRenamedFile", err)
 	}
 }
+
+// TestLoader_Rename pins that a rename moves the stored file, never
+// replaces a stored target, and reports a missing source.
+func TestLoader_Rename(t *testing.T) {
+	l, ctx := newLoader(t)
+	if err := l.Put(ctx, "data-entry.yaml", []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := l.Load(ctx, "app.yaml"); !errors.Is(err, config.ErrRenamedStored) {
+		t.Fatalf("err = %v, want config.ErrRenamedStored", err)
+	}
+	if err := l.Rename(ctx, "data-entry.yaml", "app.yaml"); err != nil {
+		t.Fatalf("Rename: %v", err)
+	}
+	if got, err := l.Load(ctx, "app.yaml"); err != nil || string(got) != "old" {
+		t.Fatalf("app.yaml = %q, %v", got, err)
+	}
+	if err := l.Rename(ctx, "data-entry.yaml", "app.yaml"); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing source: err = %v, want fs.ErrNotExist", err)
+	}
+	if err := l.Put(ctx, "data-entry.yaml", []byte("second")); err != nil {
+		t.Fatal(err)
+	}
+	if err := l.Rename(ctx, "data-entry.yaml", "app.yaml"); !errors.Is(err, configsql.ErrStoredExists) {
+		t.Errorf("stored target: err = %v, want ErrStoredExists", err)
+	}
+	if got, _ := l.Load(ctx, "app.yaml"); string(got) != "old" {
+		t.Errorf("app.yaml = %q, want it kept", got)
+	}
+	if err := l.Rename(ctx, "../x", "app.yaml"); err == nil {
+		t.Error("an invalid path was accepted")
+	}
+}

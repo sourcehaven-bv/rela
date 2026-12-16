@@ -12,6 +12,8 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/config"
+	"github.com/Sourcehaven-BV/rela/internal/config/configsql"
 	"github.com/Sourcehaven-BV/rela/internal/fsimport"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -67,6 +69,36 @@ func storeDocumentConfig(ctx context.Context, path, name string, content []byte)
 		return err
 	}
 	return appbuild.PutProjectConfigFile(ctx, paths, name, content)
+}
+
+// RenameOldConfig renames each config file that the database of the closed
+// project opened from path stores under its old name only, such as
+// data-entry.yaml to app.yaml. It reports whether it renamed one. A project
+// without a database has nothing to rename, and a file on disk under the old
+// name is left to the user, because the disk copy is read first.
+func RenameOldConfig(ctx context.Context, path string) (bool, error) {
+	_, paths, err := localproject.DiscoverProject(path)
+	if err != nil {
+		return false, err
+	}
+	renamed := false
+	for _, name := range config.RenamedNames() {
+		old, _ := config.RenamedFrom(name)
+		if err := config.CheckRenamed(paths.Root, name); err != nil {
+			return false, err
+		}
+		err := appbuild.RenameProjectConfigFile(ctx, paths, old, name)
+		switch {
+		case err == nil:
+			renamed = true
+		case errors.Is(err, appbuild.ErrNoDatabase):
+			return false, nil
+		case errors.Is(err, fs.ErrNotExist), errors.Is(err, configsql.ErrStoredExists):
+		default:
+			return renamed, localproject.InUse(err)
+		}
+	}
+	return renamed, nil
 }
 
 // databaseOp is one import or export against a project's database. It

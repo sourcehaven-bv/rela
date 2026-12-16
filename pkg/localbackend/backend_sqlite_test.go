@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -185,4 +186,52 @@ func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	require.False(t, reopened.NeedsSetup())
 	assert.Equal(t, "Notes", reopened.Name())
 	assert.NoFileExists(t, filepath.Join(dir, "app.yaml"))
+}
+
+// TestRenameOldConfig_Document pins that a document storing the old config
+// name is refused with an error the desktop can recognize, and opens once
+// RenameOldConfig renamed the stored file.
+func TestRenameOldConfig_Document(t *testing.T) {
+	useTestDocumentsRoot(t)
+	ctx := context.Background()
+	tmpl := t.TempDir()
+	writeTestFile(t, tmpl, "schema.yaml", testSchema)
+	dest := filepath.Join(t.TempDir(), "Old.rela")
+	require.NoError(t, NewDocument(ctx, tmpl, dest))
+	require.NoError(t, storeDocumentConfig(ctx, dest, "data-entry.yaml", []byte(testDataEntry)))
+
+	_, err := openBackend(dest, nil)
+	require.Error(t, err)
+	assert.True(t, IsOldConfigInDatabase(err), "err = %v", err)
+
+	renamed, err := RenameOldConfig(ctx, dest)
+	require.NoError(t, err)
+	assert.True(t, renamed)
+
+	p, err := openBackend(dest, nil)
+	require.NoError(t, err)
+	assert.False(t, p.NeedsSetup())
+	require.NoError(t, p.Close())
+
+	renamed, err = RenameOldConfig(ctx, dest)
+	require.NoError(t, err)
+	assert.False(t, renamed, "nothing left to rename")
+}
+
+// TestRenameOldConfig_Folder pins that a folder project without a database
+// has nothing to rename, and that an old name on disk is not mistaken for a
+// stored one.
+func TestRenameOldConfig_Folder(t *testing.T) {
+	useTestDocumentsRoot(t)
+	root := t.TempDir()
+	writeTestFile(t, root, "schema.yaml", testSchema)
+	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+
+	_, err := openBackend(root, nil)
+	require.Error(t, err)
+	assert.False(t, IsOldConfigInDatabase(err), "a file on disk is renamed on disk")
+
+	renamed, err := RenameOldConfig(context.Background(), root)
+	assert.False(t, renamed)
+	assert.ErrorIs(t, err, config.ErrRenamedFile)
 }

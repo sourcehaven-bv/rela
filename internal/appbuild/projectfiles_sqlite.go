@@ -352,6 +352,21 @@ func PutProjectConfigFile(ctx context.Context, paths *project.Context, name stri
 	return loader.Put(ctx, name, content)
 }
 
+// RenameProjectConfigFile renames a config file stored in the project's
+// database; see [configsql.Loader.Rename].
+func RenameProjectConfigFile(ctx context.Context, paths *project.Context, from, to string) error {
+	db, err := openExistingDatabase(ctx, paths)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = db.Close() }()
+	loader, err := configsql.New(db.DB())
+	if err != nil {
+		return err
+	}
+	return loader.Rename(ctx, from, to)
+}
+
 // DumpProjectConfig writes the config the project's database carries into
 // dir, and returns the written paths. Without overwrite it refuses before
 // writing anything if any target file already exists.

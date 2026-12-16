@@ -4,8 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 )
 
 // renamedFiles maps a config file to the name it had before. A project that
@@ -19,6 +21,24 @@ var renamedFiles = map[string]string{
 // name only. It is not an [fs.ErrNotExist], so a layered loader surfaces it
 // rather than falling through.
 var ErrRenamedFile = errors.New("config file renamed")
+
+// RenamedNames returns the current names of every renamed config file,
+// sorted.
+func RenamedNames() []string {
+	return slices.Sorted(maps.Keys(renamedFiles))
+}
+
+// ErrRenamedStored reports a project database that stores a config file
+// under its old name only. It matches [ErrRenamedFile], and tells a caller
+// that a file rename cannot fix it.
+var ErrRenamedStored = fmt.Errorf("%w in the project database", ErrRenamedFile)
+
+// RenamedStoredError is the error for a project database that stores old but
+// not name.
+func RenamedStoredError(old, name string) error {
+	return fmt.Errorf("%w: %s is now %s; rela desktop offers to rename it when it opens the project",
+		ErrRenamedStored, old, name)
+}
 
 // RenamedFrom is the old name of config file name, if it was renamed.
 func RenamedFrom(name string) (string, bool) {
