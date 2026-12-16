@@ -5,7 +5,7 @@ title: Exact change-listener catch-up on postgres (xid8 + snapshot xmin)
 kind: enhancement
 priority: medium
 effort: m
-status: ready
+status: backlog
 ---
 
 ## Description

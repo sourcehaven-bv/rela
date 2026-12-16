@@ -5,7 +5,7 @@ title: Hold the postgres audit chain lock only at the end of a write transaction
 kind: enhancement
 priority: medium
 effort: s
-status: ready
+status: backlog
 ---
 
 ## Description
