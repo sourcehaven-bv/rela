@@ -154,7 +154,7 @@ func (st *rowStates) use(r Resolution) { st.resolvedBy = append(st.resolvedBy, r
 // row at version.
 func resolutionOf(row *foldedRow, key string, hunk int, version string) (Resolution, bool) {
 	for _, r := range row.resolved[key] {
-		if r.Hunk == hunk && r.Version != "" && r.Version == version {
+		if r.Conflict.Hunk == hunk && r.Version != "" && r.Version == version {
 			return r, true
 		}
 	}

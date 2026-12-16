@@ -282,7 +282,7 @@ func (row *foldedRow) noteResolutions(key string, op ApplyOp, property string) {
 		return
 	}
 	for _, r := range op.Resolved {
-		if r.Property == property {
+		if r.Conflict.Property == property {
 			row.resolved[key] = append(row.resolved[key], r)
 		}
 	}

@@ -79,7 +79,7 @@ func resolutionsOf(rs []proposals.Resolution) []entitymanager.Resolution {
 	out := make([]entitymanager.Resolution, 0, len(rs))
 	for _, r := range rs {
 		out = append(out, entitymanager.Resolution{
-			Property: r.Property, Hunk: r.Hunk, Choice: entitymanager.ResolveChoice(r.Choice),
+			Conflict: entitymanager.Conflict{Property: r.Property, Hunk: r.Hunk}, Choice: entitymanager.ResolveChoice(r.Choice),
 			Version: r.Version, By: r.By,
 		})
 	}

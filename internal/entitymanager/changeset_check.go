@@ -76,14 +76,19 @@ const (
 // [Changesets.CheckResolution] returned. Version covers hidden values, so it
 // must never leave the server.
 type Resolution struct {
+	Conflict Conflict
+	Choice   ResolveChoice
+	Version  string `json:"-"`
+	// By is the reviewer who resolved it.
+	By string
+}
+
+// Conflict names one conflict of an op.
+type Conflict struct {
 	// Property names the property; empty is the body.
 	Property string
 	// Hunk is the 1-based hunk of the body, and 0 the whole body.
-	Hunk    int
-	Choice  ResolveChoice
-	Version string `json:"-"`
-	// By is the reviewer who resolved it.
-	By string
+	Hunk int
 }
 
 // ResolutionError refuses a resolution. Stale reports that the row changed

@@ -225,8 +225,8 @@ func TestApplyOpsOf_CarriesResolutions(t *testing.T) {
 	}
 	ops = selection(t, cs)
 	assert.Equal(t, []entitymanager.Resolution{
-		{Property: "title", Choice: entitymanager.KeepLive, Version: "raw", By: "bob"},
-		{Hunk: 2, Choice: entitymanager.KeepLive, Version: "raw2", By: "carol"},
+		{Conflict: entitymanager.Conflict{Property: "title"}, Choice: entitymanager.KeepLive, Version: "raw", By: "bob"},
+		{Conflict: entitymanager.Conflict{Hunk: 2}, Choice: entitymanager.KeepLive, Version: "raw2", By: "carol"},
 	}, ops[0].Resolved)
 	cs.Ops[0].Resolved[0].Choice = proposals.ChoiceTakeProposed
 	assert.Equal(t, entitymanager.TakeProposed, selection(t, cs)[0].Resolved[0].Choice)

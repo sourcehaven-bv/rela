@@ -10,7 +10,7 @@ type span struct {
 	hunk, start, end int
 }
 
-// Apply splices the kept hunks into live and reports a [State] per hunk.
+// Apply splices the hunks that chosen keeps into live and reports a [State] per hunk.
 // Every kept hunk is located on the original live text: Prefix+Old+Suffix
 // must occur byte for byte exactly once, and the replaced span is the Old
 // part. Kept hunks whose replaced spans overlap or touch are all conflicts.
@@ -18,18 +18,18 @@ type span struct {
 // can match text that another one inserted. Text outside the applied spans
 // is never changed.
 //
-// Nil keep: accepted, and keeps every hunk.
-func Apply(live string, hunks []Hunk, keep func(i int) bool) (string, []State) {
+// Nil chosen: accepted, and keeps every hunk.
+func Apply(live string, hunks []Hunk, chosen func(i int) bool) (string, []State) {
 	states := make([]State, len(hunks))
-	spans := locateKept(live, hunks, keep, states)
+	spans := locateKept(live, hunks, chosen, states)
 	markTouching(spans, states)
 	return splice(live, hunks, spans, states), states
 }
 
-func locateKept(live string, hunks []Hunk, keep func(i int) bool, states []State) []span {
+func locateKept(live string, hunks []Hunk, chosen func(i int) bool, states []State) []span {
 	var spans []span
 	for i, h := range hunks {
-		if keep != nil && !keep(i) {
+		if chosen != nil && !chosen(i) {
 			states[i] = Skipped
 			continue
 		}

@@ -237,7 +237,8 @@ func TestCheck_NoRawVersion(t *testing.T) {
 		resolved, err := f.cs.CheckResolution(f.ctx, row("T-1"), "title", version)
 		require.NoError(t, err)
 		assert.Equal(t, raw, resolved, "the raw version is for the store only")
-		out, err = json.Marshal(entitymanager.Resolution{Property: "title", Version: resolved})
+		title := entitymanager.Conflict{Property: "title"}
+		out, err = json.Marshal(entitymanager.Resolution{Conflict: title, Version: resolved})
 		require.NoError(t, err)
 		assert.NotContains(t, string(out), raw)
 	})
@@ -308,7 +309,8 @@ func (f *applyFixture) resolve(
 	raw, err := f.cs.CheckResolution(f.ctx, ops[i].Ref, property, version)
 	require.NoError(t, err)
 	ops[i].Resolved = append(ops[i].Resolved, entitymanager.Resolution{
-		Property: property, Hunk: hunk, Choice: choice, Version: raw, By: by,
+		Conflict: entitymanager.Conflict{Property: property, Hunk: hunk},
+		Choice:   choice, Version: raw, By: by,
 	})
 }
 
