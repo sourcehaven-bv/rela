@@ -90,13 +90,12 @@ func newListPipeline(app *App) *listPipeline {
 	}
 }
 
-// listPage returns one page of the list plus the scoped total. A request the
-// store can page by itself (listpushdown.go) costs one count and one bounded
-// read; everything else takes the whole-type Go pipeline and slices it.
-func (p *listPipeline) listPage(
-	ctx context.Context, typeName string, query map[string][]string, page, perPage int,
+// firstPage is [listPipeline.listPageIn] for the first limit rows, against
+// the current schema.
+func (p *listPipeline) firstPage(
+	ctx context.Context, typeName string, query map[string][]string, limit int,
 ) (rows []*entityPkg.Entity, total int, ordering *relationOrdering, err error) {
-	return p.listPageIn(ctx, p.schema(), typeName, query, listBounds{conditions: p.conditions()}, page, perPage)
+	return p.listPageIn(ctx, p.schema(), typeName, query, listBounds{conditions: p.conditions()}, 1, limit)
 }
 
 // listBounds is what the per-type reads of one request share.
@@ -109,8 +108,11 @@ type listBounds struct {
 	texts  typeTextSearch
 }
 
-// listPageIn is listPage against state, captured once by a caller that
-// reads several types in one request.
+// listPageIn returns one page of the list plus the scoped total, read against
+// state, which a caller that reads several types in one request captures once.
+// A request the store can page by itself (listpushdown.go) costs one count and
+// one bounded read; everything else takes the whole-type Go pipeline and
+// slices it.
 func (p *listPipeline) listPageIn(
 	ctx context.Context, state *Schema, typeName string, query map[string][]string,
 	bounds listBounds, page, perPage int,
@@ -190,7 +192,7 @@ func (p *listPipeline) scopedSortedEntities(
 
 // scopedSortedEntitiesScoped is [listPipeline.scopedSortedEntities] with the query
 // scope already resolved, for callers that resolved it to decide something
-// else first (listPage uses it to gate the pushdown). It also returns the
+// else first (listPageIn uses it to gate the pushdown). It also returns the
 // relation ordering a page-scoped request was sorted by, if any; see
 // [resolvePageScope]. The query is a [gatedListQuery], so every property it
 // filters or sorts on is one the principal sees on every row.
@@ -355,7 +357,7 @@ func (p *listPipeline) applyRelationFilters(
 }
 
 // scopeListCondition narrows a list scope's rows by the `condition:` of the
-// list its `list_id` names, as listPage does for the list's own page: after
+// list its `list_id` names, as listPageIn does for the list's own page: after
 // the row gate and every filter, so the position and total describe the rows
 // the list shows. Rows pass unchanged when no list is named or the list has
 // no condition.

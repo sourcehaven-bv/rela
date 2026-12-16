@@ -71,3 +71,5 @@ func TestQueryRows_AsOf(t *testing.T) {
 			getPage(t, uiRouter(app), next).Body.String())
 	}
 }
+
+func TestQueryParam_RelationAsOf(t *testing.T) { testRelationParamAsOf(t, sqliteStore(t)) }

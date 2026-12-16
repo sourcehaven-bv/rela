@@ -49,25 +49,49 @@ type Query struct {
 	Anchors []QueryAnchor `yaml:"anchors,omitempty" json:"anchors,omitempty"`
 }
 
-// QueryParam is one declared parameter of a [Query]. Exactly one field is
-// set. A property param takes values of the property; a mark or query
-// scope param is a boolean that switches the mark or scope on.
+// QueryParam is one declared parameter of a [Query]. Exactly one of
+// Property, Mark, QueryScope and Relation is set. A property param takes
+// values of the property; a mark or query scope param is a boolean that
+// switches the mark or scope on. A relation param takes ids of related items
+// and keeps the rows linked to one of them over Relation; Direction is the
+// side of the row, as on a [QueryAnchor].
 type QueryParam struct {
-	Property   string `yaml:"property,omitempty" json:"property,omitempty"`
-	Mark       string `yaml:"mark,omitempty" json:"mark,omitempty"`
-	QueryScope string `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
+	Property   string    `yaml:"property,omitempty" json:"property,omitempty"`
+	Mark       string    `yaml:"mark,omitempty" json:"mark,omitempty"`
+	QueryScope string    `yaml:"query_scope,omitempty" json:"query_scope,omitempty"`
+	Relation   string    `yaml:"relation,omitempty" json:"relation,omitempty"`
+	Direction  Direction `yaml:"direction,omitempty" json:"direction,omitempty"`
 }
 
-// Kind is "property", "mark" or "query_scope".
+// The kinds of a [QueryParam].
+const (
+	QueryParamProperty   = "property"
+	QueryParamMark       = "mark"
+	QueryParamQueryScope = "query_scope"
+	QueryParamRelation   = "relation"
+)
+
+// Kind is one of the QueryParam* kinds, or "" when no field is set. Config
+// load refuses a param without exactly one kind.
 func (p QueryParam) Kind() string {
 	switch {
+	case p.Relation != "":
+		return QueryParamRelation
 	case p.Property != "":
-		return "property"
+		return QueryParamProperty
 	case p.Mark != "":
-		return "mark"
+		return QueryParamMark
+	case p.QueryScope != "":
+		return QueryParamQueryScope
 	default:
-		return "query_scope"
+		return ""
 	}
+}
+
+// Anchor is the relation of a relation param as a [QueryAnchor], so the
+// checks and the read of an anchor apply to it.
+func (p QueryParam) Anchor() QueryAnchor {
+	return QueryAnchor{Relation: p.Relation, Direction: p.Direction}
 }
 
 // QueryAnchor is one relation a [Query] may be narrowed by.
@@ -163,6 +187,13 @@ func settleQuery(q Query, meta *metamodel.Metamodel) (settled Query, problem str
 			q.Anchors[i].Direction = anchorDirection(q.RowTypes(), a.Relation, meta)
 		}
 	}
+	q.Params = maps.Clone(q.Params)
+	for name, p := range q.Params {
+		if p.Relation != "" && p.Direction == "" {
+			p.Direction = anchorDirection(q.RowTypes(), p.Relation, meta)
+			q.Params[name] = p
+		}
+	}
 	return q, ""
 }
 
@@ -230,19 +261,30 @@ func validateQuery(name string, q Query, meta *metamodel.Metamodel) []string {
 	errs = append(errs, validateQuerySort(prefix, q.Sort, propErrs)...)
 	errs = append(errs, validateQueryMarks(prefix, q.Marks)...)
 	errs = append(errs, validateQueryParams(prefix, q, propErrs, scopeErrs)...)
+	for _, p := range slices.Sorted(maps.Keys(q.Params)) {
+		if q.Params[p].Kind() == QueryParamRelation {
+			errs = append(errs, validateAnchorTypes(fmt.Sprintf("%s.params[%s]", prefix, p), q, q.Params[p].Anchor(), meta)...)
+		}
+	}
 	for i, f := range q.Facets {
 		errs = append(errs, propErrs(fmt.Sprintf("%s.facets[%d]", prefix, i), f)...)
 	}
 	for i, a := range q.Anchors {
-		at := fmt.Sprintf("%s.anchors[%d]", prefix, i)
-		for _, t := range q.RowTypes() {
-			if e := validateQueryAnchor(at, t, a, meta); e != nil {
-				errs = append(errs, e...)
-				break
-			}
-		}
+		errs = append(errs, validateAnchorTypes(fmt.Sprintf("%s.anchors[%d]", prefix, i), q, a, meta)...)
 	}
 	return errs
+}
+
+// validateAnchorTypes checks anchor a, or the relation of a relation param,
+// against every type of q. It gives the problem of the first type that has
+// one.
+func validateAnchorTypes(at string, q Query, a QueryAnchor, meta *metamodel.Metamodel) []string {
+	for _, t := range q.RowTypes() {
+		if e := validateQueryAnchor(at, t, a, meta); e != nil {
+			return e
+		}
+	}
+	return nil
 }
 
 // validateQuerySort checks the default sort. propErrs checks one property
@@ -344,23 +386,29 @@ func validateQueryParams(prefix string, q Query, propErrs, scopeErrs func(at, na
 			errs = append(errs, at+": name must match "+queryNamePattern.String()+" and not be reserved")
 		}
 		set := 0
-		for _, s := range []string{pp.Property, pp.Mark, pp.QueryScope} {
+		for _, s := range []string{pp.Property, pp.Mark, pp.QueryScope, pp.Relation} {
 			if s != "" {
 				set++
 			}
 		}
 		if set != 1 {
-			errs = append(errs, at+": set exactly one of property, mark, query_scope")
+			errs = append(errs, at+": set exactly one of property, mark, query_scope, relation")
+			continue
+		}
+		if pp.Direction != "" && pp.Relation == "" {
+			errs = append(errs, at+": direction belongs to a relation param")
 			continue
 		}
 		switch pp.Kind() {
-		case "property":
+		case QueryParamRelation:
+			// validateQuery checks the relation against the types.
+		case QueryParamProperty:
 			errs = append(errs, propErrs(at, pp.Property)...)
 			if other, dup := props[pp.Property]; dup {
 				errs = append(errs, fmt.Sprintf("%s: param %q already filters %q", at, other, pp.Property))
 			}
 			props[pp.Property] = p
-		case "mark":
+		case QueryParamMark:
 			if _, ok := q.Marks[pp.Mark]; !ok {
 				errs = append(errs, fmt.Sprintf("%s: unknown mark %q", at, pp.Mark))
 			}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
@@ -298,6 +299,18 @@ func queryContext(
 	if err != nil || an == nil {
 		return nil, none, fmt.Errorf("%w: %w", errBadFilter, err)
 	}
+	return relatedItem(ctx, a, meta, q, *an, query[contextParam][0])
+}
+
+// relatedItem reads item id on the far side of anchor an of q through the
+// gated read of a page anchor, and returns the relation in the direction from
+// the item to the rows. A hidden, missing, malformed or wrongly typed id is
+// errPageAnchorNotFound.
+func relatedItem(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query,
+	an dataentryconfig.QueryAnchor, id string,
+) (*entityPkg.Entity, dataentryconfig.PageTabScope, error) {
+	none := dataentryconfig.PageTabScope{}
 	def, ok := meta.GetRelationDef(an.Relation)
 	if !ok {
 		return nil, none, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
@@ -311,7 +324,6 @@ func queryContext(
 	if !rowDir.IsIncoming() {
 		scope.Direction, ends = dataentryconfig.DirectionIncoming, def.To
 	}
-	id := query[contextParam][0]
 	for _, t := range ends {
 		e, err := readPageAnchor(ctx, a, t, id)
 		if err == nil {
@@ -322,4 +334,60 @@ func queryContext(
 		}
 	}
 	return nil, none, errPageAnchorNotFound
+}
+
+// queryParamReach returns the ids of the rows the relation params of a read
+// of q keep: per param the rows linked to any of its items, and of several
+// params the rows in all of them. It returns nil when no relation param names
+// an id. A param with ids always gives a set, so ids that all miss give an
+// empty set, which keeps no rows. A hidden, missing, malformed or wrongly
+// typed item adds no rows and no error, so the answer is the same as for an
+// item without links. The ids can be hidden from the reader: they only narrow
+// a gated read.
+func queryParamReach(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (map[string]bool, error) {
+	byParam, err := relationParamIDs(q, query)
+	if err != nil {
+		return nil, err
+	}
+	var reach map[string]bool
+	for _, name := range slices.Sorted(maps.Keys(byParam)) {
+		an := q.Params[name].Anchor()
+		rows := map[string]bool{}
+		for _, id := range byParam[name] {
+			e, scope, err := relatedItem(ctx, a, meta, q, an, id)
+			if errors.Is(err, errPageAnchorNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			_, linked, err := anchorReach(ctx, a, meta, e, scope)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(rows, linked)
+		}
+		reach = intersectReach(reach, rows)
+	}
+	return reach, nil
+}
+
+// intersectReach is the rows in both id sets, where nil means "not
+// narrowed". It is nil only when both are.
+func intersectReach(a, b map[string]bool) map[string]bool {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	out := make(map[string]bool, min(len(a), len(b)))
+	for id, ok := range a {
+		if ok && b[id] {
+			out[id] = true
+		}
+	}
+	return out
 }

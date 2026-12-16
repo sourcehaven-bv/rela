@@ -68,10 +68,10 @@ func navItemsFor(
 	}
 	limit := from.EffectiveLimit()
 	query := navItemsListQuery(from.List, listCfg)
-	rows, total, _, err := a.lists.listPage(ctx, listCfg.EntityType, query, 1, limit)
+	rows, total, _, err := a.lists.firstPage(ctx, listCfg.EntityType, query, limit)
 	if refusal, ok := errors.AsType[*propertyNotVisibleError](err); ok && refusal.use == "sort" {
 		delete(query, "sort")
-		rows, total, _, err = a.lists.listPage(ctx, listCfg.EntityType, query, 1, limit)
+		rows, total, _, err = a.lists.firstPage(ctx, listCfg.EntityType, query, limit)
 	}
 	if err != nil {
 		return v1.NavItemList{}, err

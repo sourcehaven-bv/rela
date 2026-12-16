@@ -3250,6 +3250,7 @@ queries:
     params:
       status: { property: status }
       late: { mark: late }
+      owner: { relation: assigned-to, direction: outgoing }
     facets: [status, priority]
     anchors:
       - relation: affects
@@ -3265,7 +3266,7 @@ queries:
 | `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
 | `sort`         | Default order                                                                                |
 | `marks`        | Named conditions. A param can switch one on                                                  |
-| `params`       | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `params`       | Parameters a request may set. Each names one `property`, `mark`, `query_scope` or `relation` |
 | `facets`       | Properties a request may group by                                                            |
 | `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
 
@@ -3275,8 +3276,9 @@ section when it loads the project and refuses an unknown property, relation,
 scope or operator. A `where` or mark that does not compile is refused by
 `rela validate` only: the server starts, logs the problem, and answers a read
 that uses the condition with HTTP 500. A filter needs a value, and a property
-takes one filter per operator; use `where` for anything else. An anchor needs
-`direction` when the type is on both sides of the relation.
+takes one filter per operator; use `where` for anything else. An anchor or a
+relation param needs `direction` when the type is on both sides of the
+relation.
 
 ### Reading a query
 
@@ -3286,6 +3288,7 @@ Name the query in `query_id` on the list read of its type:
 GET /api/v1/tickets?query_id=open_tickets&p.status=open&p.status=review
 GET /api/v1/tickets?query_id=open_tickets&p.late=true&group_by=status
 GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
+GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 ```
 
 | Parameter           | Description                                                                         |
@@ -3302,7 +3305,16 @@ only be sorted by.
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
-A `mark` or `query_scope` param takes `true` or `false`. Paging and the other
+A `mark` or `query_scope` param takes `true` or `false`.
+
+A `relation` param takes ids of related items, separated by commas. It keeps
+the rows that are linked to one of them over the relation. `direction` is seen
+from the row, as on an anchor: `incoming` means the relation points to the row.
+The param works like a second anchor. It narrows the rows of `via`, of a page
+tab and of the other params, and it never compares titles. An id the reader
+cannot see, an id that does not exist and an id of another type all keep no
+rows, the same as an item without links. A request names at most 20 ids in
+all relation params, each of at most 256 bytes; more is a `400`. Paging and the other
 list parameters that do not select rows work as on a list read.
 
 A parameter the query does not declare is refused with `400`. An unknown query,

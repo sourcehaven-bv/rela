@@ -111,6 +111,12 @@ func (h *entityReadHandler) serveMultiTypeQueryRows(
 		writeListPipelineError(w, r, err)
 		return
 	}
+	byParams, err := h.queryParamReach(ctx, state.Meta, q, asked)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
+	reach = intersectReach(reach, byParams)
 	query.Del(anchorParam)
 	query.Del(contextParam)
 

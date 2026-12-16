@@ -119,6 +119,14 @@ const (
 	BucketsRelativeWeeks = dataentryconfig.BucketsRelativeWeeks
 )
 
+// Values of [QueryParam.Kind].
+const (
+	QueryParamProperty   = dataentryconfig.QueryParamProperty
+	QueryParamMark       = dataentryconfig.QueryParamMark
+	QueryParamQueryScope = dataentryconfig.QueryParamQueryScope
+	QueryParamRelation   = dataentryconfig.QueryParamRelation
+)
+
 // DefaultDashboard refers to the default dashboard.
 const DefaultDashboard = dataentryconfig.DefaultDashboard
 
