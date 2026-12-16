@@ -212,7 +212,7 @@ func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	return os.WriteFile(filepath.Join(p.paths.Root, httpapi.ConfigFile), config, 0o644)
 }
 
-// StartBackground starts the scheduler, lease watcher, realtime worker,
+// StartBackground starts file watching, the scheduler, lease watcher, realtime worker,
 // flow worker and channel hint follower. All stop with ctx; the returned
 // channel closes once all have, and is awaited before the services close.
 func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) {
@@ -224,7 +224,18 @@ func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) 
 	if err != nil {
 		return nil, err
 	}
-	return startBackground(ctx, p.svc, bind, cards), nil
+	if err := p.app.StartWatching(); err != nil {
+		p.app.StopWatching()
+		return nil, err
+	}
+	workers := startBackground(ctx, p.svc, bind, cards)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-workers
+		p.app.StopWatching()
+	}()
+	return done, nil
 }
 
 // RunNotifier evaluates desktop.yaml for the project until ctx ends. It
