@@ -811,6 +811,8 @@ func TestPlan_Delete(t *testing.T) {
 	requireForbidden(t, err)
 	_, err = f.planAll(deleteOp(row("P-1")))
 	requireForbidden(t, err)
+	_, err = f.planAll(deleteOp(row("P-2")))
+	requireRefused(t, err, "each face by itself")
 }
 
 func TestPlan_AsksTheGates(t *testing.T) {

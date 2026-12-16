@@ -5,6 +5,7 @@ import (
 	"errors"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
@@ -428,6 +429,7 @@ func TestPatch_ApplyOnNilMap(t *testing.T) {
 // what it was asked about, so tests can assert BOTH the decision and that
 // the gate was consulted at all.
 type recordingGate struct {
+	mu     sync.Mutex // guards what the gate records
 	denied map[string]bool
 	calls  int
 	// createCalls counts the calls that came through CheckCreateFieldWrite.
@@ -467,12 +469,20 @@ func (g *recordingGate) CheckRelationOp(
 	if source.HiddenFace {
 		call += " hidden"
 	}
+	g.mu.Lock()
+	defer g.mu.Unlock()
 	g.edgeCalls = append(g.edgeCalls, call)
 	if g.edgesDenied[name] {
 		return errors.New("relation denied: " + name)
 	}
 	return nil
 }
+
+// deniedFieldError is the refusal of one property, which it names.
+type deniedFieldError string
+
+func (d deniedFieldError) Error() string          { return "field write denied: " + string(d) }
+func (d deniedFieldError) DeniedProperty() string { return string(d) }
 
 // CheckContentWrite refuses when g.contentDenied is set.
 func (g *recordingGate) CheckContentWrite(context.Context, *entity.Entity) error {
@@ -495,26 +505,30 @@ func (g *recordingGate) WriteRecheck(
 
 // CheckCreateFieldWrite records a create check like CheckFieldWrite.
 func (g *recordingGate) CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error {
+	g.mu.Lock()
 	g.createCalls++
+	g.mu.Unlock()
 	return g.CheckFieldWrite(ctx, e, set, nil)
 }
 
 func (g *recordingGate) CheckFieldWrite(
 	ctx context.Context, _ *entity.Entity, set map[string]any, unset []string,
 ) error {
+	g.mu.Lock()
 	g.calls++
 	g.lastSet, g.lastUn = set, unset
+	g.mu.Unlock()
 	if g.onCheck != nil {
 		defer g.onCheck(ctx)
 	}
 	for k := range set {
 		if g.denied[k] {
-			return errors.New("field write denied: " + k)
+			return deniedFieldError(k)
 		}
 	}
 	for _, k := range unset {
 		if g.denied[k] {
-			return errors.New("field unset denied: " + k)
+			return deniedFieldError(k)
 		}
 	}
 	return nil

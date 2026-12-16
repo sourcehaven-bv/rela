@@ -36,6 +36,9 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 - The results are recorded in the transaction of the apply, on its connection.
 - A reject is audited, without content. It is refused for a principal in proposal mode, and without a changeset id or proposer.
 - The review warns when an op starts a scripted automation, or one with elevated rights.
+- `PreviewDelete` tells whether a delete is possible. The route limits its rate and writes a `denied-write` record when it is refused.
+- A `ClearsError` is shown to the reviewer as the relations that also go. The accept call sends the ones the reviewer agrees to in `Clears`.
+- `WithReservedIDs` in `internal/appbuild/export_test.go` goes when the services set `ReservedIDs` themselves.
 
 Accepting must not ship before a release with TKT-OS513VI: in a rolling deploy
 an older binary keeps an old proposer on a row that it edits directly.

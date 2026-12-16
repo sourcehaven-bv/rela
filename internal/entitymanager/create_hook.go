@@ -160,6 +160,9 @@ type txScope struct {
 	commits *commitList
 	batch   *txBatch
 	held    *heldAudit
+	// triggers is what a changeset apply decided before it wrote relations.
+	// Nil for every other write.
+	triggers *triggerWrites
 }
 
 type txScopeKey struct{}

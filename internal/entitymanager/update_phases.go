@@ -30,6 +30,9 @@ type updateWork struct {
 	// authored holds the values of e before the hook, for the audit summary.
 	authored map[string]any
 	hook     hookApplied
+	// rulesJudged reports that the caller judged the relation rules, together
+	// with other writes.
+	rulesJudged bool
 }
 
 // compute runs the save hook when runHook is set, then the normalization,
@@ -95,13 +98,17 @@ func (u *updateWork) validate() []*metamodel.ValidationError {
 // the values after the automations. Every update through updateCore passes
 // here, so none can skip a guard or a precondition (TKT-E4LW2).
 func (u *updateWork) judgeFinal(ctx context.Context) error {
-	deps := u.m.deps
-	if err := deps.Transitions.EnforceUpdate(
-		ctx, u.old, u.e, deps.TransitionGuard, deps.TransitionGraph,
-	); err != nil {
-		return u.m.mapTransitionError(ctx, acl.NewEntitySubject(u.e.Type, u.e.ID, u.e.Face), err)
+	if err := u.enforce(ctx); err != nil {
+		return err
 	}
 	return checkRowRefs(ctx, u.m, u.e, u.old, nil)
+}
+
+// enforce checks the transitions from old to e.
+func (u *updateWork) enforce(ctx context.Context) error {
+	deps := u.m.deps
+	err := deps.Transitions.EnforceUpdate(ctx, u.old, u.e, deps.TransitionGuard, deps.TransitionGraph)
+	return u.m.mapTransitionError(ctx, acl.NewEntitySubject(u.e.Type, u.e.ID, u.e.Face), err)
 }
 
 // saveUpdate stores e with its unique check, relation rules, audit record and
@@ -117,7 +124,9 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 func (u *updateWork) saveUpdate(
 	ctx context.Context, txCheck func(context.Context) error,
 ) (context.Context, *createOp, error) {
-	txCheck = chainTxChecks(txCheck, relationRuleCheck(u.m.deps, u.old, u.e))
+	if !u.rulesJudged {
+		txCheck = chainTxChecks(txCheck, relationRuleCheck(u.m.deps, u.old, u.e))
+	}
 	prepared, op, txCheck, err := beginUpdate(ctx, u.m.deps, u.old, u.e, txCheck)
 	if err != nil {
 		return ctx, &createOp{}, err

@@ -56,6 +56,12 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 // list cannot hide an ungated caller.
 var callerGates = map[string]string{
 	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
+	"prepareChange":           "applyRun.prepareWrites calls it; applyRun.judgeChange ran mergePatch on the row",
+	"prepareWrites":           "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
+	"writeUpdate":             "applyWrite.writeAll calls it; applyRun.judgeChange ran mergePatch on the row",
+	"writeDeletes":            "applyWrite.writeAll calls it; applyRun.judgeDeletes gated the rows",
+	"storeAll":                "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
+	"writeAll":                "applyRun.storeAll calls it, after applyRun.judge gated every stored row",
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
 	"judgeFinal":              "updateCore calls it, whose entry points gate the row first",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
@@ -108,6 +114,7 @@ var callerGates = map[string]string{
 // to one of these does not count as asking the ACL. Adding a name is a
 // deliberate exception.
 var noReadGateNeeded = map[string]string{
+	"applyOnce":     "Changesets.Apply's steps: applyRun.judge, which runs first, gates every stored row by kind",
 	"prepareCreate": "CreateEntity's checks: creates a row; no stored row exists for a 403 to confirm",
 	"CheckCreate":   "probes CreateEntity's type-level create question; it names no stored row",
 	"CheckRelate":   "probes CreateLinked's edge question for a new entity; it names no stored row",
