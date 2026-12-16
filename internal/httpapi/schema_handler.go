@@ -266,9 +266,14 @@ func resolveConfigDirection(
 func resolveListDirections(
 	s *Schema, lists map[string]dataentryconfig.List, conditionReads func(listID string) map[string]bool,
 ) map[string]v1.List {
+	var operator map[string]dataentryconfig.OperatorColor
+	if s.Cfg != nil {
+		operator = s.Cfg.OperatorColors()
+	}
 	out := make(map[string]v1.List, len(lists))
 	for id, list := range lists {
 		l := list
+		l.GroupBy = dataentryconfig.ResolveListGroupClasses(l.GroupBy, operator)
 		if len(l.Columns) > 0 {
 			cols := make([]dataentryconfig.ListColumn, len(l.Columns))
 			copy(cols, l.Columns)
