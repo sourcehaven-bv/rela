@@ -286,7 +286,7 @@ func (p *opPlan) judgeUpdate(
 	); err != nil {
 		return nil, p.m.mapTransitionError(ctx, acl.NewEntitySubject(updated.Type, updated.ID, updated.Face), err)
 	}
-	if err := checkRowRefs(ctx, p.m, updated, stored); err != nil {
+	if err := checkRowRefs(ctx, p.m, updated, stored, nil); err != nil {
 		return nil, err
 	}
 	if err := checkUniqueProperties(ctx, deps.Meta, deps.Store, updated, updated.ID); err != nil {

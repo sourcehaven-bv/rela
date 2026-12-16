@@ -101,7 +101,7 @@ func (u *updateWork) judgeFinal(ctx context.Context) error {
 	); err != nil {
 		return u.m.mapTransitionError(ctx, acl.NewEntitySubject(u.e.Type, u.e.ID, u.e.Face), err)
 	}
-	return checkRowRefs(ctx, u.m, u.e, u.old)
+	return checkRowRefs(ctx, u.m, u.e, u.old, nil)
 }
 
 // saveUpdate stores e with its unique check, relation rules, audit record and

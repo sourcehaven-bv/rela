@@ -44,16 +44,27 @@ entities:
     properties:
       title: {type: string}
       loud: {type: string, computed: 'entity.title .. "!"'}
+      lines:
+        type: rows
+        rows:
+          max: 10
+          fields:
+            item: {type: string}
+          refs:
+            item: guards
 relations:
   blocks: {label: blocks, from: [ticket], to: [ticket]}
   relates: {label: relates, from: [ticket], to: [ticket]}
   covers: {label: covers, from: [policy], to: [ticket]}
   echoes: {label: echoes, from: [policy], to: [ticket]}
   cites: {label: cites, from: [policy], to: [ticket], properties: {note: {type: string}}}
+  guards: {label: guards, from: [policy], to: [ticket]}
+  warns: {label: warns, from: [policy], to: [ticket]}
 `
 
 // Nobody may add or remove blocks. covers may be added only from a policy
-// titled "open", echoes by its computed value, and the note on cites written only from one. alice reads the draft face of a policy, bob every face.
+// titled "open", echoes by its computed value, guards and warns unless the
+// title or the computed value is shut, and the note on cites written only from one. alice reads the draft face of a policy, bob every face.
 const relationRulesPolicy = `roles:
   drafter:
     read: [ticket, "policy@draft"]
@@ -73,6 +84,10 @@ const relationRulesPolicy = `roles:
         - relation: cites
           fields: [{field: note}]
           when: "entity.title == 'open'"
+        - relation: guards
+          when: "entity.title ~= 'shut'"
+        - relation: warns
+          when: "entity.loud ~= 'shut!'"
   reader:
     read: [ticket, policy]
     create: [ticket, "policy@draft", "policy@published"]
@@ -480,6 +495,11 @@ func webCreateRelation(
 	t *testing.T, svc *appbuild.Services, user string, key entity.RelationKey,
 ) (code int, body string) {
 	t.Helper()
+	return webPost(t, svc, user, "/api/v1/policies/"+key.From+"/relations/"+key.Type, `{"id":"`+key.To+`"}`)
+}
+
+func webPost(t *testing.T, svc *appbuild.Services, user, path, body string) (code int, out string) {
+	t.Helper()
 	resolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	if err != nil {
 		t.Fatal(err)
@@ -498,10 +518,67 @@ func webCreateRelation(
 	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
 		return principal.Principal{User: user, Tool: principal.ToolDataEntry}
 	})
-	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost,
-		"/api/v1/policies/"+key.From+"/relations/"+key.Type, strings.NewReader(`{"id":"`+key.To+`"}`))
+	r := httptest.NewRequestWithContext(t.Context(), http.MethodPost, path, strings.NewReader(body))
 	r.Header.Set("Content-Type", "application/json")
 	w := httptest.NewRecorder()
 	app.NewRouter().ServeHTTP(w, r)
 	return w.Code, w.Body.String()
+}
+
+// TestRelationRules_WebCreateJudgesTemplateDefaults pins TKT-95XCNUY: a web
+// API create judges the new source with its template defaults and computed
+// values, for relations in the body, in a batch and in a rows property, and
+// refuses before anything is written. A value the caller sends still decides.
+func TestRelationRules_WebCreateJudgesTemplateDefaults(t *testing.T) {
+	guards := `"relations":{"guards":{"data":[{"type":"ticket","id":"T-1"}]}}`
+	for _, tc := range []struct {
+		name, path, body string
+		allowed          bool
+	}{
+		{"relations in the body", "/api/v1/policies", `{"id":"P-1","face":"draft",` + guards + `}`, false},
+		{"a computed value", "/api/v1/policies",
+			`{"id":"P-1","face":"draft","relations":{"warns":{"data":[{"type":"ticket","id":"T-1"}]}}}`, false},
+		{"a batch", "/api/v1/_batch", `{"entities":[{"ref":"p","type":"policy","id":"P-1","face":"draft"}],` +
+			`"relations":[{"from":{"ref":"p"},"type":"guards","to":{"id":"T-1"}}]}`, false},
+		{"a rows reference", "/api/v1/policies",
+			`{"id":"P-1","face":"draft","properties":{"lines":[{"item":"T-1"}]}}`, false},
+		{"a batch with the caller's value", "/api/v1/_batch", `{"entities":[{"ref":"p","type":"policy",` +
+			`"id":"P-1","face":"draft","properties":{"title":"open"}}],` +
+			`"relations":[{"from":{"ref":"p"},"type":"guards","to":{"id":"T-1"}}]}`, true},
+		{"a rows reference with the caller's value", "/api/v1/policies",
+			`{"id":"P-1","face":"draft","properties":{"title":"open","lines":[{"item":"T-1"}]}}`, true},
+		{"the caller's value", "/api/v1/policies",
+			`{"id":"P-1","face":"draft","properties":{"title":"open"},` + guards + `}`, true},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _ := relationRulesServices(t)
+			dir := filepath.Join(svc.Paths().Root, "templates", "entities")
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				t.Fatal(err)
+			}
+			if err := os.WriteFile(filepath.Join(dir, "policy.md"), []byte("---\ntitle: shut\n---\n"), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			seedRow(t, svc, "ticket", "T-1", "", "target")
+			code, body := webPost(t, svc, "bob", tc.path, tc.body)
+			if code == http.StatusNotImplemented {
+				t.Skip("this backend has no atomic batch; the postgres job runs it")
+			}
+			n, err := svc.Store().CountEntities(context.Background(), store.EntityQuery{
+				Type: "policy", Faces: store.AllFaces(),
+			})
+			if err != nil {
+				t.Fatal(err)
+			}
+			if tc.allowed {
+				if code >= http.StatusBadRequest || n != 1 {
+					t.Errorf("POST = %d, %d policies: %s", code, n, body)
+				}
+				return
+			}
+			if code != http.StatusForbidden || n != 0 {
+				t.Errorf("POST = %d, %d policies stored, want 403 and none: %s", code, n, body)
+			}
+		})
+	}
 }

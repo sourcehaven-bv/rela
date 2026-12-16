@@ -59,10 +59,11 @@ var callerGates = map[string]string{
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
 	"judgeFinal":              "updateCore calls it, whose entry points gate the row first",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
-	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
+	"probeRowRefEdge": "checkRowRefs runs it from checkNewRowRefs (prepareCreate), which creates the row, and from " +
 		"judgeFinal, after updateCore's entry points gated the row",
-	"checkRowRefs": "called from prepareCreate, which creates the row, and from judgeFinal, after " +
+	"checkRowRefs": "called from checkNewRowRefs and from judgeFinal, after " +
 		"updateCore's entry points gated the row",
+	"checkNewRowRefs":   "called from prepareCreate, which creates the row; there is no stored row to gate",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
 	"withRowGrantCheck": "updateCore's entry points gate the row first; a row hidden since then answers 403, " +
 		"which names a row the caller read a moment ago",
