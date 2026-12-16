@@ -40,8 +40,8 @@ type SchedulerWorkspace struct {
 	mail           *mailRuntime
 	// clock is the assembly's clock ([WithClock]), or the wall clock.
 	clock func() time.Time
-	// proposing takes the writes of a task in proposal mode. Nil without
-	// [WithProposals].
+	// proposing takes the writes of a task in proposal mode. Nil when the
+	// assembly has no proposal store.
 	proposing *Proposing
 	// writeDeps builds the per-task Lua bundle. A closure because the bundle
 	// is assembled from most of Services; see [SchedulerWorkspace.ScheduledLuaWriteDeps].
@@ -131,7 +131,7 @@ func (w *SchedulerWorkspace) Jobs() jobs.Client { return w.jobQueue }
 
 // RunProposer returns what records the writes of a task in proposal mode.
 //
-// Nil: returned without [WithProposals]. Every write of such a task is then
+// Nil: returned when the assembly has no proposal store. Every write of such a task is then
 // refused.
 func (w *SchedulerWorkspace) RunProposer() scheduler.RunProposer {
 	if w.proposing == nil {

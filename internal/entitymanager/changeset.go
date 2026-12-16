@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // Changesets hold writes that an automated writer proposes and a person
@@ -107,13 +108,16 @@ func refusePlan(format string, args ...any) error {
 // neither a later proposal nor a live create takes one.
 //
 // A batch or linked create asks it inside its store transaction, where
-// waiting for a second database connection can stall every writer. An
-// implementation on the store's pool must avoid that.
+// waiting for a second database connection can stall every writer. So each
+// call gets the store view the id is generated on: inside a transaction that
+// is the transaction's view, and an implementation on the store's pool
+// queries on its connection.
 type ReservedIDs interface {
 	// HighestReserved returns the highest number that a generated id of an
 	// undecided proposed create holds in the series of prefix, and 0 when there is none. It
-	// matches ids as [entity.SequentialNumber] does.
-	HighestReserved(ctx context.Context, prefix string) (int, error)
+	// matches ids as [entity.SequentialNumber] does. st is the view the id is
+	// generated on.
+	HighestReserved(ctx context.Context, st store.Store, prefix string) (int, error)
 }
 
 // Changesets plans changeset ops on top of a [Manager].
@@ -262,8 +266,8 @@ type withSiblings struct {
 	sib siblings
 }
 
-func (w withSiblings) HighestReserved(ctx context.Context, prefix string) (int, error) {
-	n, err := w.ReservedIDs.HighestReserved(ctx, prefix)
+func (w withSiblings) HighestReserved(ctx context.Context, st store.Store, prefix string) (int, error) {
+	n, err := w.ReservedIDs.HighestReserved(ctx, st, prefix)
 	return max(n, w.sib.highest(prefix)), err
 }
 

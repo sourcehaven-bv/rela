@@ -411,18 +411,6 @@ func TestProposals_FollowEveryHook(t *testing.T) {
 	assert.ElementsMatch(t, slices.Collect(maps.Keys(want)), methods)
 }
 
-func TestProposalUpkeep_WithoutProposals(t *testing.T) {
-	root := t.TempDir()
-	writeMetamodelBody(t, root, keeperSchema)
-	svc, err := appbuildOnDiskWithOpts(t, root, appbuild.WithBackgroundAutomationJobs())
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = svc.Close() })
-	assert.Nil(t, appbuild.ProposalUpkeep(svc))
-	_, ok, err := appbuild.ProposalSweepTick(t.Context(), svc)
-	require.NoError(t, err)
-	assert.False(t, ok)
-}
-
 // TestProposalSweep_LostHook changes the rows below the manager, as when the
 // process stopped between the commit and the hook.
 func TestProposalSweep_LostHook(t *testing.T) {

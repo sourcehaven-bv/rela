@@ -121,7 +121,7 @@ assignments:
 
 type reservedIDs map[string]int
 
-func (r reservedIDs) HighestReserved(_ context.Context, prefix string) (int, error) {
+func (r reservedIDs) HighestReserved(_ context.Context, _ store.Store, prefix string) (int, error) {
 	return r[prefix], nil
 }
 
