@@ -38,3 +38,7 @@ selected delete takes along fails.
 
 TKT-45J3MAF takes the digest, the claim and the audit of rejects. TKT-OS513VI
 takes the provenance.
+
+The follow-up of an accepted change captures the version at once, as a version
+tag does. Otherwise a direct edit inside the quiet window would leave history
+without the proposer.

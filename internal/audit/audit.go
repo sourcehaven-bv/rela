@@ -345,6 +345,9 @@ type Record struct {
 	// Source is the kind of actor that produced the record ([SourceOf]).
 	// The sinks fill it in when it is empty.
 	Source string `json:"source,omitempty"`
+	// ProposedBy names the accepted changeset the write comes from (see
+	// [WithProposal]); nil for a direct write.
+	ProposedBy *Proposal `json:"proposed_by,omitempty"`
 }
 
 // SubjectQuery names the records a database log's ForEntity reads: those of one face

@@ -36,3 +36,6 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 - The results are recorded in the transaction of the apply, on its connection.
 - A reject is audited, without content. It is refused for a principal in proposal mode, and without a changeset id or proposer.
 - The review warns when an op starts a scripted automation, or one with elevated rights.
+
+Accepting must not ship before a release with TKT-OS513VI: in a rolling deploy
+an older binary keeps an old proposer on a row that it edits directly.

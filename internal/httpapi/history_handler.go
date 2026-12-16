@@ -158,6 +158,9 @@ func serveHistoryTimeline(
 		if o := originWire(m.Origin, sources[i]); o != nil {
 			row["origin"] = o
 		}
+		if p := proposalWire(m.Proposal); p != nil {
+			row["proposed_by"] = p
+		}
 		versions = append(versions, row)
 	}
 	rule, position := resolutionRuleAt(worldFromContext(ctx).scope, typeName, face)
@@ -244,6 +247,9 @@ func serveHistoryVersion(a *App,
 	sources := gateOriginSources(ctx, readGateFromContext(ctx), []store.VersionMeta{snap.VersionMeta})
 	if o := originWire(snap.Origin, sources[0]); o != nil {
 		payload["origin"] = o
+	}
+	if p := proposalWire(snap.Proposal); p != nil {
+		payload["proposed_by"] = p
 	}
 	writeV1JSON(w, http.StatusOK, payload)
 }

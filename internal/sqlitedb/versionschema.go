@@ -107,6 +107,7 @@ CREATE TABLE IF NOT EXISTS entity_versions (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	created_at         TEXT NOT NULL,
 	content_at         TEXT
 ) STRICT;
@@ -169,6 +170,7 @@ CREATE TABLE IF NOT EXISTS relation_versions (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	created_at         TEXT NOT NULL,
 	content_at         TEXT
 ) STRICT;

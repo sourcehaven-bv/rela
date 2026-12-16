@@ -301,3 +301,25 @@ func TestHistory_FormerTypeNeedsSchemaAndLifecycle(t *testing.T) {
 		t.Errorf("no schema: err = %v, want version_unreadable", err)
 	}
 }
+
+// TestHistory_ProposedBy: a version of an accepted proposal names the
+// proposer, and a direct write has no such field.
+func TestHistory_ProposedBy(t *testing.T) {
+	proposed := snapshot(2, "person", map[string]any{"name": "Ann"})
+	proposed.Proposal = store.Proposal{Changeset: "CS-1", User: "bot", Tool: "mcp"}
+	st := historyStore{Store: memstore.New(), versions: map[string][]store.VersionSnapshot{
+		"P-1": {snapshot(1, "person", map[string]any{"name": "Ann"}), proposed},
+	}}
+	_, deps, decl := newACLWorldOn(t, st)
+	out := runAsAlice(t, decl, deps, `
+local h = rela.history("P-1")
+rela.output("direct=" .. tostring(h[1].proposed_by))
+local by = h[2].proposed_by
+rela.output(by.changeset .. " " .. by.user .. " " .. by.tool)
+`)
+	for _, want := range []string{"direct=nil", "CS-1 bot mcp"} {
+		if !strings.Contains(out, want) {
+			t.Errorf("output lacks %q:\n%s", want, out)
+		}
+	}
+}

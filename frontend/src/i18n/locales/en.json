@@ -403,6 +403,7 @@
     "unknownUser": "unknown",
     "originFrom": "{kind} from {source}",
     "originDefinition": "{origin} ({definition})",
+    "proposedBy": "proposed by {user}",
     "op": {
       "create": "create",
       "update": "update",

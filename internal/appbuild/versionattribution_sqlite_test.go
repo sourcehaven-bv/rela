@@ -11,6 +11,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -107,4 +108,118 @@ func TestSQLiteSweptCopyNamesItsSource(t *testing.T) {
 	require.Equal(t, "note-from-page", metas[0].Origin.Definition)
 	require.Equal(t, source+"@live", metas[0].Origin.SourceLabel())
 	require.Equal(t, "alice", metas[0].PrincipalUser)
+}
+
+// TestSQLiteVersionsNameTheProposer is TKT-OS513VI end to end: a change made
+// under an accepted proposal reaches history with the reviewer as author and
+// the proposer beside it, swept (create) and captured at once (delete).
+func TestSQLiteVersionsNameTheProposer(t *testing.T) {
+	t.Setenv("RELA_VERSION_SWEEP_INTERVAL", "20ms")
+	t.Setenv("RELA_VERSION_SWEEP_IDLE", "1ms")
+	svc, err := discover(t, writeMinimalProject(t))
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+
+	ctx := audit.WithProposal(
+		principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolDataEntry}),
+		audit.Proposal{Changeset: "CS-1", Identity: "bot-id", User: "bot", Tool: principal.ToolMCP})
+	e := entity.New("", "doc")
+	e.SetString("title", "proposed")
+	created, err := svc.EntityManager().CreateEntity(ctx, e, entity.CreateOptions{})
+	require.NoError(t, err)
+	ref := entity.Ref{ID: created.Entity.ID}
+	versions := func(n int) []store.VersionMeta {
+		t.Helper()
+		var metas []store.VersionMeta
+		require.Eventually(t, func() bool {
+			metas, err = svc.Versions().ListVersions(context.Background(), ref)
+			return err == nil && len(metas) == n
+		}, 5*time.Second, 20*time.Millisecond)
+		return metas
+	}
+	versions(1)
+	_, err = svc.EntityManager().DeleteEntity(ctx, ref.ID, true)
+	require.NoError(t, err)
+	for _, m := range versions(2) {
+		require.Equal(t, store.Proposal{Changeset: "CS-1", User: "bot", Tool: principal.ToolMCP}, m.Proposal, m.Op)
+		require.Equal(t, "alice", m.PrincipalUser)
+	}
+}
+
+// TestSQLiteRelationVersionsNameTheProposer covers what the manager captures
+// for relations under an accepted proposal: the removal of an edge, the
+// source update that removal triggers, and the re-keyed edge of a rename.
+func TestSQLiteRelationVersionsNameTheProposer(t *testing.T) {
+	t.Setenv("RELA_VERSION_SWEEP_INTERVAL", "20ms")
+	t.Setenv("RELA_VERSION_SWEEP_IDLE", "1ms")
+	root := writeMinimalProject(t)
+	require.NoError(t, os.WriteFile(filepath.Join(root, "metamodel.yaml"), []byte(`version: "1.0"
+entities:
+  task:
+    label: Task
+    id_type: manual
+    properties:
+      title: {type: string}
+      linked: {type: string}
+relations:
+  needs: {from: [task], to: [task]}
+`), 0o644))
+	writeFile(t, root, "flows.yaml", `triggers:
+  mark-unlinked:
+    on: {relation_removed: needs}
+    outputs:
+      - set: {properties: {linked: "no"}}
+`)
+	svc, err := discover(t, root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	m := svc.EntityManager()
+
+	direct := principal.With(context.Background(), principal.Principal{User: "carol", Tool: principal.ToolCLI})
+	ctx := audit.WithProposal(
+		principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolDataEntry}),
+		audit.Proposal{Changeset: "CS-1", User: "bot", Tool: principal.ToolMCP})
+	want := store.Proposal{Changeset: "CS-1", User: "bot", Tool: principal.ToolMCP}
+	for _, id := range []string{"T-1", "T-2", "T-3"} {
+		e := entity.New("", "task")
+		e.SetString("title", id)
+		_, err = m.CreateEntity(direct, e, entity.CreateOptions{ID: id})
+		require.NoError(t, err)
+	}
+	removed := entity.RelationKey{From: "T-1", Type: "needs", To: "T-2"}
+	kept := entity.RelationKey{From: "T-1", Type: "needs", To: "T-3"}
+	for _, k := range []entity.RelationKey{removed, kept} {
+		_, err = m.CreateRelation(direct, k, entity.RelationOptions{})
+		require.NoError(t, err)
+	}
+	last := func(k entity.RelationKey, op store.VersionOp) store.RelationVersionMeta {
+		t.Helper()
+		var got store.RelationVersionMeta
+		require.Eventually(t, func() bool {
+			metas, lErr := svc.Versions().ListRelationVersions(context.Background(), store.RelationHistoryQuery{Key: k})
+			if lErr != nil || len(metas) == 0 {
+				return false
+			}
+			got = metas[len(metas)-1]
+			return got.Op == op
+		}, 5*time.Second, 20*time.Millisecond, "no %s version of %s", op, k)
+		return got
+	}
+	require.Zero(t, last(removed, store.VersionOpCreate).Proposal)
+
+	require.NoError(t, m.DeleteRelation(ctx, removed))
+	require.Equal(t, want, last(removed, store.VersionOpDelete).Proposal)
+	var source []store.VersionMeta
+	require.Eventually(t, func() bool {
+		source, err = svc.Versions().ListVersions(context.Background(), entity.Ref{ID: "T-1"})
+		return err == nil && len(source) > 0 && source[len(source)-1].Op == store.VersionOpUpdate
+	}, 5*time.Second, 20*time.Millisecond, "the trigger's update of T-1 was never captured")
+	update := source[len(source)-1]
+	require.Equal(t, want, update.Proposal)
+	require.Equal(t, "alice", update.PrincipalUser, "the trigger's update has an author")
+
+	_, err = m.RenameEntity(ctx, "T-3", "T-30", entity.RenameOptions{})
+	require.NoError(t, err)
+	kept.To = "T-30"
+	require.Equal(t, want, last(kept, store.VersionOpRename).Proposal)
 }

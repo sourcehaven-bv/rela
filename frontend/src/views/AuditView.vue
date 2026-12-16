@@ -95,7 +95,19 @@ onBeforeUnmount(() => controller?.abort())
             <td>
               <time :datetime="e.record.time">{{ formatInstant(e.record.time) }}</time>
             </td>
-            <td>{{ e.record.principal?.user || e.record.principal?.tool }}</td>
+            <td>
+              {{ e.record.principal?.user || e.record.principal?.tool }}
+              <span
+                v-if="e.record.proposed_by"
+                data-testid="audit-proposed-by"
+                :title="e.record.proposed_by.changeset"
+                >{{
+                  t('history.proposedBy', {
+                    user: e.record.proposed_by.user || t('history.unknownUser'),
+                  })
+                }}</span
+              >
+            </td>
             <td>{{ e.record.op }}</td>
             <td>{{ describeSubject(e.record) }}</td>
             <td>{{ e.record.summary }}</td>

@@ -59,7 +59,7 @@ func AttachmentRejected(ctx context.Context, entityType, entityID, property, fil
 func AttachRendered(
 	ctx context.Context, entityType, entityID, face, property, fileName, sha256 string, size int64, source string,
 ) Record {
-	return Record{
+	return Stamp(ctx, Record{
 		Time:        time.Now().UTC(),
 		Op:          OpAttachRender,
 		Subject:     &Subject{Kind: "entity", Type: entityType, ID: entityID, Face: face},
@@ -68,7 +68,7 @@ func AttachRendered(
 		AssertedBy:  AssertedByFrom(ctx),
 		Summary: fmt.Sprintf("property=%q file=%q sha256=%s size=%d %s",
 			property, fileName, sha256, size, source),
-	}
+	})
 }
 
 // ChannelFileRejected returns the record for a file posted with a channel
