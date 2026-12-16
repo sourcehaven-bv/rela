@@ -93,6 +93,12 @@ func TestValidateSpaces(t *testing.T) {
 		{"after_create open", space(func(sp *Space) { sp.AfterCreate = "open" }), nil, ""},
 		{"after_create stay", space(func(sp *Space) { sp.AfterCreate = "stay" }), nil, ""},
 		{
+			"after_create with a line separator",
+			space(func(sp *Space) { sp.AfterCreate = "stay\u2028" }),
+			nil,
+			`spaces[crm].after_create: unknown value "stay\u2028"`,
+		},
+		{
 			"after_create unknown",
 			space(func(sp *Space) { sp.AfterCreate = "modal" }),
 			nil,
