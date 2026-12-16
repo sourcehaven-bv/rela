@@ -1,8 +1,8 @@
 ---
 id: BUG-XROGFIL
 type: bug
-title: Desktop local backend misses external file changes
-description: Local desktop workers did not start the file watcher or the store event bridge.
+title: Restore file watching in the extracted local backend
+description: Follow-up to BUG-FODX82 after the desktop split. The shared local backend now owns starting and stopping the file watcher and event bridge.
 priority: medium
 effort: s
 status: backlog
