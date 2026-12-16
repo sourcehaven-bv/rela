@@ -1,4 +1,4 @@
-//go:build !postgres
+//go:build !postgres && !sqlite
 
 package appbuild_test
 
@@ -17,7 +17,7 @@ import (
 
 // TestProposals_OffWithoutCacheDir pins that a project on disk without a cache
 // directory runs without a proposal store. One in memory would lose the ids it
-// holds on a restart.
+// holds on a restart. The sqlite build refuses to open without one.
 func TestProposals_OffWithoutCacheDir(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodelBody(t, root, keeperSchema)
