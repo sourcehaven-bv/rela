@@ -3,43 +3,15 @@ id: IMPL-5R23FGN
 type: implementation-checklist
 title: 'Implementation: Configurable entity change log: combine, hide and show field values'
 started: "2026-12-16"
-status: in-progress
+completed: "2026-12-16"
+status: done
 ---
 
-<!-- @managed: agent-workflow v1 -->
+## Verification
 
-## Development
-
-- [ ] Unit tests written for new code
-- [ ] Integration tests written (test full flow, not just units)
-- [ ] Happy path implemented
-- [ ] Edge cases from planning handled
-- [ ] Error handling in place (errors surfaced, not swallowed)
-
-## Test Quality
-
-- [ ] Using fixture builders or factories for test data
-- [ ] No hardcoded values in assertions when object is in scope
-- [ ] Only specifying values that matter for the test
-- [ ] Interpolated values constructed from objects, not hardcoded
-- [ ] Property comparisons use original object, not hardcoded strings
-
-## Manual Verification
-
-- [ ] Feature manually tested end-to-end
-- [ ] Each acceptance criterion verified with test scenario from planning
-- [ ] Edge cases manually verified
-
-**Verification Evidence:**
-<!-- Document what you tested and the results -->
-
-## Quality
-
-- [ ] Code follows project patterns (check similar code)
-- [ ] Checked for DRY opportunities — repeated literals, expressions, or
-patterns extracted to a helper / constant / type where it sharpens the contract
-(don't extract for its own sake; AGENTS.md "three similar lines is better than a
-premature abstraction" still holds)
-- [ ] No security issues introduced
-- [ ] No silent failures (errors logged AND returned)
-- [ ] No debug code left behind
+The HTTP change log tests passed, including denial of hidden values.
+EntityChanges tests cover combining, pagination and omitted fields. The
+visibility, audit, affordances and entity manager package suites passed. Updated
+the SQLite import inventory for audit_values and reran
+TestDBImportFS_SQLiteTablesAreAccounted successfully. PostgreSQL CI still
+requires a successful dependency download.

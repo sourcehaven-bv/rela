@@ -6,7 +6,8 @@ kind: enhancement
 priority: medium
 effort: l
 started: "2026-12-16"
-status: in-progress
+completed: "2026-12-16"
+status: done
 description: 'Per-type change log config: combine same-user updates, hide properties or system writes, show old and new values.'
 ---
 

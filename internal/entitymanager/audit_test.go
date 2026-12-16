@@ -697,7 +697,7 @@ func TestAudit_IfExistsReplaceUsesCascadeLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEntity checklist: %v", err)
 	}
-	if _, err := mgr.CreateRelation(context.Background(),
+	if _, err = mgr.CreateRelation(context.Background(),
 		entity.RelationKey{From: req.Entity.ID, Type: "has-checklist", To: cl.Entity.ID}, entity.RelationOptions{}); err != nil {
 		t.Fatalf("CreateRelation: %v", err)
 	}
