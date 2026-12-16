@@ -19,6 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -175,6 +176,8 @@ type llmFixture struct {
 	// policyFields, when set, resolves field verdicts through the policy
 	// itself instead of the default stub.
 	policyFields bool
+	// triggers are the project's trigger rules.
+	triggers []triggers.Rule
 }
 
 func buildLLMApp(t *testing.T, fx llmFixture) llmApp {
@@ -211,7 +214,7 @@ func buildLLMApp(t *testing.T, fx llmFixture) llmApp {
 	}
 	decl := mustNewACL(t, pol, st)
 	svc := appbuildtest.New(meta, appbuildtest.WithFS(fs, paths), appbuildtest.WithStore(st),
-		appbuildtest.WithDeclarative(decl))
+		appbuildtest.WithDeclarative(decl), appbuildtest.WithTriggers(fx.triggers))
 	app := newAppFromParts(&Config{}, nil, newFixture())
 	rebindApp(app, fs, paths, svc)
 	setTestACL(t, app, decl)

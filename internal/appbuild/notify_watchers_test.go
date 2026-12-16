@@ -1,13 +1,7 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
 	"context"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -87,21 +81,16 @@ func TestNotify_WatchersAndAssignees(t *testing.T) {
   P-4: admin
   P-5: people-only
 `)
-	writeFile(t, filepath.Join(root, "entities", "tasks", "T-1.md"), "---\nid: T-1\ntype: task\nstatus: open\n---\n")
-	for _, p := range []string{"P-1", "P-2", "P-3", "P-4", "P-5"} {
-		writeFile(t, filepath.Join(root, "entities", "people", p+".md"),
-			"---\nid: "+p+"\ntype: person\nemail: "+p+"@example.com\n---\n")
-	}
-	writeFile(t, filepath.Join(root, "relations", "P-1--responsible-for--T-1.md"),
-		"---\nfrom: P-1\nrelation: responsible-for\nto: T-1\n---\n")
-	writeFile(t, filepath.Join(root, "relations", "T-1--watched-by--P-2.md"),
-		"---\nfrom: T-1\nrelation: watched-by\nto: P-2\n---\n")
-	writeFile(t, filepath.Join(root, "relations", "T-1--watched-by--P-5.md"),
-		"---\nfrom: T-1\nrelation: watched-by\nto: P-5\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "T-1", "task", map[string]any{"status": "open"})
+	for _, p := range []string{"P-1", "P-2", "P-3", "P-4", "P-5"} {
+		seedEntity(t, svc, p, "person", map[string]any{"email": p + "@example.com"})
+	}
+	seedRelation(t, svc, "P-1", "responsible-for", "T-1")
+	seedRelation(t, svc, "T-1", "watched-by", "P-2")
+	seedRelation(t, svc, "T-1", "watched-by", "P-5")
 
 	as := func(id string) context.Context {
 		return boundAs(t, svc, principal.Principal{User: id, RawUser: id + "@example.com", Tool: principal.ToolCLI})
