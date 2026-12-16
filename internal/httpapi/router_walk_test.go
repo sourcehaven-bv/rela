@@ -179,7 +179,7 @@ var routerWalkProbes = []routerWalkProbe{
 		"/api/v1/_comments/ticket/TKT-001/c1", http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_comments/{type}/{id}/{comment}/accept",
 		"/api/v1/_comments/ticket/TKT-001/c1/accept", http.StatusNotFound, ""},
-	// Changesets: no proposal store is wired in the fixture, so the handler
+	// Changesets: this router-walk fixture wires no proposal store, so the handler
 	// answers its own JSON 404.
 	{http.MethodGet, "/api/v1/_changesets", "/api/v1/_changesets", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_changesets/mine", "/api/v1/_changesets/mine", http.StatusNotFound, ""},
