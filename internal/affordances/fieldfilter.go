@@ -40,7 +40,7 @@ import (
 // property is refused when no [acl.Request] is bound to ctx, as FieldVerdicts
 // denies every field then.
 func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
-	return r.fieldOnEveryRow(ctx, entityType, property, false)
+	return fieldOnEveryRow(ctx, r, entityType, property, false)
 }
 
 // FieldValueVisibleOnEveryRow is [PolicyResolver.FieldVisibleOnEveryRow]
@@ -51,13 +51,13 @@ func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType,
 // value only when it holds (TKT-60J7BMC), so a value is never shown that
 // `/_history` would redact on some row of the type.
 func (r *PolicyResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
-	return r.fieldOnEveryRow(ctx, entityType, property, true)
+	return fieldOnEveryRow(ctx, r, entityType, property, true)
 }
 
 // fieldOnEveryRow is the shared check; historical drops the own grant of
 // an admitting role the principal does not hold globally, as history
 // resolves only global roles.
-func (r *PolicyResolver) fieldOnEveryRow(ctx context.Context, entityType, property string, historical bool) bool {
+func fieldOnEveryRow(ctx context.Context, r *PolicyResolver, entityType, property string, historical bool) bool {
 	if r.policy == nil {
 		return true
 	}
@@ -68,7 +68,7 @@ func (r *PolicyResolver) fieldOnEveryRow(ctx context.Context, entityType, proper
 	if _, declared := def.Properties[property]; !declared {
 		return true
 	}
-	globals, ceiling, req, err := r.globalRoleScope(ctx, entityType)
+	globals, ceiling, req, err := globalRoleScope(ctx, r, entityType)
 	if err != nil || ceiling.Hides(property) {
 		return false
 	}
@@ -129,8 +129,8 @@ func declaredFaces[V any](faces map[string]V) []entity.Face {
 // field ceiling for entityType from the operation's [acl.Request], the way
 // [PolicyResolver.FieldVerdicts] does. The Request also answers the role verb
 // check. It fails when no Request is bound to ctx.
-func (r *PolicyResolver) globalRoleScope(
-	ctx context.Context, entityType string,
+func globalRoleScope(
+	ctx context.Context, r *PolicyResolver, entityType string,
 ) (roles []string, ceiling acl.FieldCeiling, req *acl.Request, err error) {
 	req, err = r.requestFor(ctx)
 	if err != nil {

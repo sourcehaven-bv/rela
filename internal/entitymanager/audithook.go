@@ -45,14 +45,14 @@ func (m *Manager) recordEntityAudit(
 // recordUpdateAudit emits the update_entity record of a write from old to
 // e, with the old and new values of the properties that changed
 // ([audit.Record.Values]). The summary names only those properties.
-func (m *Manager) recordUpdateAudit(
-	ctx context.Context, st store.Store, old, e *entity.Entity, summary string,
+func recordUpdateAudit(
+	ctx context.Context, deps Deps, st store.Store, old, e *entity.Entity, summary string,
 ) error {
 	var oldProps map[string]any
 	if old != nil {
 		oldProps = old.Properties
 	}
-	return emitWrite(ctx, m.deps, st, audit.Stamp(ctx, audit.Record{
+	return emitWrite(ctx, deps, st, audit.Stamp(ctx, audit.Record{
 		Time: time.Now().UTC(),
 		Op:   audit.OpUpdateEntity,
 		Subject: &audit.Subject{
