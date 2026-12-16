@@ -32,3 +32,7 @@ The reviewer list and show routes move here, with the review permission (open qu
 - pg summary heads are computed in `Summarize` from link fields kept in the reduced ops, with a summary-version column for older rows.
 - Warnings are served only as codes whose path is visible.
 - Decide which view a caller who is both proposer and reviewer gets.
+
+## Decision (Jeroen, 2026-12-16)
+
+Reviewing needs the new ACL permission `proposals:review`, plus the usual row rights for each op. Close checks only this permission on the changeset.
