@@ -757,6 +757,12 @@ func layoutFields(name string) []string {
 	return fields
 }
 
+type walker struct {
+	layouts []string
+	file    File
+	out     []Change
+}
+
 func (w *walker) layoutMatch(path []string, fn func([]string, []string) bool) bool {
 	if w.file != DataEntryFile || len(w.layouts) == 0 || len(path) < 4 || path[0] != "ui" {
 		return false
@@ -880,12 +886,6 @@ func itemRef(i int, v any) string {
 		}
 	}
 	return "[" + strconv.Itoa(i) + "]"
-}
-
-type walker struct {
-	layouts []string
-	file    File
-	out     []Change
 }
 
 func (w *walker) emit(l loc, kind Kind, class Class) {
