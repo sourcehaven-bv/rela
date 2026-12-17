@@ -1,21 +1,28 @@
 // Package pgproposals is the PostgreSQL-backed [proposals.Store].
 //
-// A changeset occupies one row with its encoded document and query columns.
-// Each entity id referenced by its operations has a changeset_refs row.
-// Updates lock the changeset FOR UPDATE and save the document and its refs
-// in the same transaction. Both backends share the proposals.Apply rules.
+// A changeset row holds the encoded document in a BYTEA column instead of
+// JSONB, with the columns its queries filter on beside it, and one
+// changeset_refs row per entity id its ops reference. Every write loads the
+// row FOR UPDATE, applies one of the proposals.Apply functions and writes the
+// row and its refs back in the same transaction, so the rules are the ones
+// the KV backend runs.
 //
 // # Locks
 //
-// Create and lockLive prune expired rows with SKIP LOCKED. RenameEntity,
-// EraseEntity and PurgeProposer skip pruning. The entity hooks lock affected
-// rows in id order, including expired rows still present, without taking the
-// counter lock.
+// Only Create and writes that call lockLive prune expired rows.
+// RenameEntity, EraseEntity and PurgeProposer skip pruning. The entity hooks
+// can update expired rows that have yet to be pruned.
 //
-// Create locks the changeset_counters row to serialize cap checks. An append
-// that generates ids locks its changeset before taking the counter lock.
-// To avoid deadlock, Create must never wait for a changeset while holding
-// the counter lock. Discard deletes its row without taking the counter lock.
+// # Create and single-changeset writes
+//
+// Create locks the single changeset_counters row first; that serializes the
+// caps. Every write first prunes expired rows with SKIP LOCKED, so it never
+// waits on a row another write holds. A write to one changeset locks that row
+// only, and an append that creates entities with generated ids then locks the
+// counter row too. Discard deletes its row without the counter row, as prune
+// does. So a write that holds the counter row must never wait for a
+// changeset row, or two writes wait on each other; Create does not. The entity
+// hooks lock the rows they change in id order and never take the counter row.
 //
 // The document is stored as bytes, not JSONB, so a value comes back exactly
 // as it was proposed: JSONB would reorder keys and change its size.
