@@ -42,11 +42,12 @@ import (
 // field gate on filters and sorts, and redaction before the condition all
 // apply unchanged.
 const (
-	queryIDParam   = "query_id"
-	queryMarkParam = "query_mark"
-	queryParamPfx  = "p."
-	anchorParam    = "via"
-	contextParam   = "context"
+	presentationListParam = "presentation_list"
+	queryIDParam          = "query_id"
+	queryMarkParam        = "query_mark"
+	queryParamPfx         = "p."
+	anchorParam           = "via"
+	contextParam          = "context"
 
 	viewKindQuery     = "queries"
 	viewKindQueryMark = "query_marks"
@@ -82,7 +83,22 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 	if !ok || q.IsMultiType() || q.EntityType != typeName {
 		return nil, fmt.Errorf("%w %s for %s", errUnknownQuery, quoteParam(id), typeName)
 	}
-	return expandQuery(id, q, in, true)
+	if !in.Has(presentationListParam) {
+		return expandQuery(id, q, in, true)
+	}
+	names := in[presentationListParam]
+	list := cfg.Lists[in.Get(presentationListParam)]
+	if len(names) != 1 || names[0] == "" || list.EntityType != typeName || list.IsMultiType() {
+		return nil, fmt.Errorf("%w: presentation_list must name one list of %s", errQueryParam, typeName)
+	}
+	params := maps.Clone(in)
+	delete(params, presentationListParam)
+	out, err := expandQuery(id, q, params, true)
+	if err != nil {
+		return nil, err
+	}
+	out[presentationListParam] = names
+	return out, nil
 }
 
 // expandQuery is [expandNamedQuery] for query q named id. sortsTitle says
@@ -524,4 +540,14 @@ func (a allMatcher) MatchPage(
 		}
 	}
 	return out, nil
+}
+
+// presentationList selects the source of computed groups and private order.
+// The query alone selects rows. Never forward a presentation id as list_id,
+// which would also select the list condition.
+func presentationList(query map[string][]string) string {
+	if queryGet(query, queryIDParam) != "" {
+		return queryGet(query, presentationListParam)
+	}
+	return queryGet(query, listIDParam)
 }
