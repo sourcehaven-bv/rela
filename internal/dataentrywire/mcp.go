@@ -140,6 +140,9 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 	if recs := appbuild.Records(svc); recs != nil {
 		deps.Records = recs
 	}
+	if err := wireProposals(&deps, svc); err != nil {
+		return relamcp.Deps{}, err
+	}
 	if host.Actions != nil {
 		deps.Commands.Actions = host.Actions
 	}
@@ -165,6 +168,20 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 		}
 	}
 	return deps, nil
+}
+
+// wireProposals lets a client in proposal mode propose its writes. They pass
+// the field gate and the relation rules of its live writes. Without
+// [appbuild.WithProposals] this changes nothing.
+func wireProposals(deps *relamcp.Deps, svc *appbuild.Services) error {
+	p, err := appbuild.ProposalsThrough(svc, appbuild.FieldGatedEntityManager(svc))
+	if err != nil {
+		return err
+	}
+	if p != nil {
+		deps.EntityManager, deps.Proposals = p.Mutations, p.Writer
+	}
+	return nil
 }
 
 // remoteChannelPoll is how often a remote watch replays its read_channel

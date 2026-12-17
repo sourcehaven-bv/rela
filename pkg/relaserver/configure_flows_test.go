@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -25,7 +26,7 @@ const cfgFlows = `triggers:
 
 // flowsDraft reads the Configure snapshot, edits its flows.yaml tree with
 // fn and returns the draft.
-func flowsDraft(t *testing.T, srv *server, fn func(trigger *configedit.Map)) configedit.Draft {
+func flowsDraft(t *testing.T, srv *server, fn func(trigger *configtree.Map)) configedit.Draft {
 	t.Helper()
 	rec := call(t, srv, "ada", http.MethodGet, httpapi.ConfigurePath, nil)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
@@ -34,11 +35,11 @@ func flowsDraft(t *testing.T, srv *server, fn func(trigger *configedit.Map)) con
 		Flows   json.RawMessage `json:"flows"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &snap))
-	tree, err := configedit.UnmarshalTree(snap.Flows)
+	tree, err := configtree.UnmarshalTree(snap.Flows)
 	require.NoError(t, err)
-	trs, _ := tree.(*configedit.Map).Get("triggers")
-	tr, _ := trs.(*configedit.Map).Get("open-new")
-	fn(tr.(*configedit.Map))
+	trs, _ := tree.(*configtree.Map).Get("triggers")
+	tr, _ := trs.(*configtree.Map).Get("open-new")
+	fn(tr.(*configtree.Map))
 	raw, err := json.Marshal(tree)
 	require.NoError(t, err)
 	return configedit.Draft{BaseVersion: snap.Version, Flows: raw}
@@ -52,12 +53,12 @@ func TestConfigure_FlowsTrigger(t *testing.T) {
 	path := filepath.Join(dir, "flows.yaml")
 	require.NoError(t, os.WriteFile(path, []byte(cfgFlows), 0o644))
 
-	broken := flowsDraft(t, srv, func(tr *configedit.Map) {
-		check := &configedit.Map{}
+	broken := flowsDraft(t, srv, func(tr *configtree.Map) {
+		check := &configtree.Map{}
 		check.Set("where", "title!=")
 		check.Set("severity", "fatal")
 		check.Set("message", "needs a title")
-		out := &configedit.Map{}
+		out := &configtree.Map{}
 		out.Set("check", check)
 		outs, _ := tr.Get("outputs")
 		tr.Set("outputs", append(outs.([]any), out))
@@ -76,7 +77,7 @@ func TestConfigure_FlowsTrigger(t *testing.T) {
 	require.Equal(t, cfgFlows, string(got))
 
 	first := srv.cur.Load()
-	valid := flowsDraft(t, srv, func(tr *configedit.Map) { tr.Set("description", "Open every new task") })
+	valid := flowsDraft(t, srv, func(tr *configtree.Map) { tr.Set("description", "Open every new task") })
 	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save", valid)
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	got, err = os.ReadFile(path)
@@ -103,13 +104,13 @@ assignments:
   ada: admin
   bob: viewer
 `
-	setTo := func(prop, value string) func(*configedit.Map) {
-		return func(tr *configedit.Map) {
-			props := &configedit.Map{}
+	setTo := func(prop, value string) func(*configtree.Map) {
+		return func(tr *configtree.Map) {
+			props := &configtree.Map{}
 			props.Set(prop, value)
-			set := &configedit.Map{}
+			set := &configtree.Map{}
 			set.Set("properties", props)
-			out := &configedit.Map{}
+			out := &configtree.Map{}
 			out.Set("set", set)
 			tr.Set("outputs", []any{out})
 		}
@@ -117,7 +118,7 @@ assignments:
 	tests := []struct {
 		name string
 		acl  string
-		edit func(*configedit.Map)
+		edit func(*configtree.Map)
 		want string // a refusal message part; empty when the save passes
 	}{
 		{"a write the editor may not make", cfgACL, setTo("state", "done"), "may not change yourself"},

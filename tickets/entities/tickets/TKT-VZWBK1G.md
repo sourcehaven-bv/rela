@@ -4,8 +4,10 @@ type: ticket
 title: Proposing writer for MCP and Lua
 kind: enhancement
 priority: high
-effort: m
-status: backlog
+effort: l
+started: "2026-12-13"
+completed: "2026-12-14"
+status: done
 ---
 
 ## Description
@@ -42,7 +44,7 @@ lists every write binding next to every write tool and route
 ## Requirements from the code review of TKT-DIQO7D9
 
 - After `Append`, check that the generated id is still free in the entity
-  store. If a live create took it, withdraw the op and plan again.
+store. If a live create took it, withdraw the op and plan again.
 - Copy `ChangeOp.Generated` to `proposals.Op.Generated`. Only such ids are
-  reserved.
+reserved.
 - Check the size limits of the changeset store on an op before `Plan` runs.

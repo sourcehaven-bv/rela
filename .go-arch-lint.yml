@@ -158,6 +158,12 @@ components:
   computed:         { in: internal/computed }
   datamigration:    { in: internal/datamigration }
   configedit:       { in: internal/configedit }
+  # The plain-tree form of config files and the allowlist that classifies a
+  # change (FEAT-39K5JBN). A leaf: Configure and the config pipeline share it.
+  configtree:       { in: internal/configtree }
+  # The config pipeline: ordered steps over the config file set, each step's
+  # changes classified (FEAT-39K5JBN).
+  configpipe:       { in: internal/configpipe }
   filemigstate:     { in: internal/datamigration/filemigstate }
   memmigstate:      { in: internal/datamigration/memmigstate }
   pgmigstate:       { in: internal/datamigration/pgmigstate }
@@ -249,6 +255,7 @@ components:
   localproject:     { in: internal/localproject }
   # The keychain host config, secrets and settings of a local project.
   keychainhost:     { in: internal/keychainhost }
+  viewconfig:       { in: pkg/uihost/viewconfig }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -301,6 +308,7 @@ components:
   proposals:        { in: internal/proposals }
   kvproposals:      { in: internal/proposals/kvproposals }
   pgproposals:      { in: internal/proposals/pgproposals }
+  proposer:         { in: internal/proposer }
   # IdP-asserted roles per subject, for background jobs (TKT-IZL6NX8).
   idproles:         { in: internal/idproles }
   # Realtime channels (TKT-DD8B6I): message logs anchored to an entity.
@@ -606,6 +614,7 @@ deps:
       - cmdexec
       - config
       - configedit
+      - configtree
       - httpapi
       - uiconf
       - uihost
@@ -722,6 +731,9 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # rela config steps/diff/blame (FEAT-39K5JBN).
+      - configpipe
+      - configtree
       # s3cfg, s3blob: object storage for attachment bytes (s3blob only
       # from postgres-tagged files).
       - s3blob
@@ -877,6 +889,7 @@ deps:
       - dataentryconfig
   httpapi:
     mayDependOn:
+      - viewconfig
       # mailbrand.Source: the app's look for mail.render in action scripts.
       - mailbrand
       - actionproposal
@@ -1018,6 +1031,7 @@ deps:
       - ygo
   dataentryconfig:
     mayDependOn:
+      - viewconfig
       - filter
       - git
       - icondefs
@@ -1067,6 +1081,9 @@ deps:
   # as a plain string rather than a *project.Context.
   mcp:
     mayDependOn:
+      # Turns the writes of a client in proposal mode into a changeset.
+      - proposals
+      - proposer
       # The record tools (TKT-EV8U8T4) take and return the record types.
       - records
       - actionproposal
@@ -1148,6 +1165,8 @@ deps:
   # any tag, so both backends' deps must be allow-listed here.
   appbuild:
     mayDependOn:
+      # Wires the proposing side of each transport (WithProposals).
+      - proposer
       # s3cfg, s3blob: object storage for attachment bytes (s3blob only
       # from postgres-tagged files).
       - s3blob
@@ -1403,6 +1422,10 @@ deps:
       - xtimerate
   appbuildtest:
     mayDependOn:
+      # Only for ProposalStore, the in-memory store of a proposal test.
+      - filelock
+      - proposals
+      - kvproposals
       - acl
       - lock
       - appbuild
@@ -1930,9 +1953,13 @@ deps:
   configedit:
     mayDependOn:
       - audit
+      - configtree
       - datamigration
       - metamodel
       - principal
+  configpipe:
+    mayDependOn:
+      - configtree
   datamigration:
     mayDependOn:
       - audit
@@ -2351,6 +2378,23 @@ deps:
       - proposals
     canUse:
       - pgx
+  # The proposing writer (TKT-VZWBK1G): plans the writes of a caller in
+  # proposal mode and records them as a changeset. It names the store and the
+  # sink it needs itself, and gets no entity store: only the id check.
+  proposer:
+    mayDependOn:
+      - acl
+      # The refusal of a field, which is recorded as a live write records it.
+      - affordances
+      - audit
+      - entitymanager
+      - principal
+      - proposals
+      # Their refusal errors only: what else the planner returns is a failure.
+      - store
+      - transitions
+      # What the caller may still read of the rows its changeset names.
+      - visibility
   # Realtime channels (TKT-DD8B6I). The domain package holds value types,
   # validation and the Store contract; entity is for faces and refs. No
   # channels package depends on store: a channel is not graph content, and
@@ -2621,6 +2665,8 @@ deps:
   scheduler:
     mayDependOn:
       - audit
+      # Records the writes of a task in proposal mode.
+      - proposer
       - jobs
       - config
       # Subscription tasks: the poll, its ingest deps and the raw store

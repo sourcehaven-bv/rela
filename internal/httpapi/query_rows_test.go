@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"iter"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -55,6 +56,13 @@ roles:
     visible:
       issue: [{field: title}, {field: status}]
   contextless: {read: [task, issue]}
+  personreader: {read: [task, project, person]}
+  staff:
+    read:
+      - task
+      - issue
+      - project
+      - {type: person, when: "entity.status == 'public'"}
   openreader:
     read:
       - project
@@ -67,6 +75,8 @@ assignments:
   noteless: noteless
   contextless: contextless
   openreader: openreader
+  staff: staff
+  personreader: personreader
 role_relations:
   viewer-of: {confers: issuereader}
 `
@@ -89,10 +99,12 @@ func queryRowsMeta() *metamodel.Metamodel {
 			Properties: map[string]metamodel.PropertyDef{"title": {Type: "string", Required: true}},
 		}
 	}
+	person := named("Person", "PER-")
+	person.Properties["status"] = metamodel.PropertyDef{Type: "string"}
 	return &metamodel.Metamodel{
 		Entities: map[string]metamodel.EntityDef{
 			"task": task, "issue": row("Issue", "ISS-"),
-			"project": named("Project", "PRJ-"), "person": named("Person", "PER-"),
+			"project": named("Project", "PRJ-"), "person": person,
 		},
 		Relations: map[string]metamodel.RelationDef{
 			"belongs": {
@@ -100,6 +112,7 @@ func queryRowsMeta() *metamodel.Metamodel {
 				Orderable: metamodel.OrderableIncoming,
 			},
 			"viewer-of": {Label: "viewer of", From: []string{"person"}, To: []string{"issue"}},
+			"assigned":  {Label: "assigned", From: []string{"person"}, To: []string{"task", "issue"}},
 		},
 	}
 }
@@ -120,8 +133,15 @@ func queryRowsQueries() map[string]dataentryconfig.Query {
 		},
 		"recent":  {Sort: []dataentryconfig.SortSpec{{Property: "modified", Direction: "desc"}}},
 		"by_note": {Sort: []dataentryconfig.SortSpec{{Property: "note"}}},
+		"plain":   {},
 	} {
 		q.Anchors = []dataentryconfig.QueryAnchor{{Relation: "belongs", Direction: dataentryconfig.DirectionOutgoing}}
+		q.Params = maps.Clone(q.Params)
+		if q.Params == nil {
+			q.Params = map[string]dataentryconfig.QueryParam{}
+		}
+		q.Params["who"] = dataentryconfig.QueryParam{Relation: "assigned", Direction: dataentryconfig.DirectionIncoming}
+		q.Params["proj"] = dataentryconfig.QueryParam{Relation: "belongs", Direction: dataentryconfig.DirectionOutgoing}
 		for _, t := range []string{"task", "issue"} {
 			one := q
 			one.EntityType = t

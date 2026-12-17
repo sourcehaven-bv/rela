@@ -334,3 +334,8 @@ func (fieldsByTypeResolver) UnconditionalRelationVerdicts(context.Context, *enti
 func (r fieldsByTypeResolver) FieldVisibleOnEveryRow(_ context.Context, entityType, property string) bool {
 	return r[entityType].IsVisible(property)
 }
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (r fieldsByTypeResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
+}

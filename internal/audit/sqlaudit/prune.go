@@ -68,6 +68,9 @@ func (l *Log) Prune(ctx context.Context, cutoff time.Time, rec audit.Record) (Pr
 		if err != nil {
 			return l.errf("prune: set anchor: %w", err)
 		}
+		if _, err = q.Exec(ctx, `DELETE FROM audit_values WHERE seq <= ?`, last); err != nil {
+			return l.errf("prune: %w", err)
+		}
 		if _, err = q.Exec(ctx, `DELETE FROM audit_subjects WHERE seq <= ?`, last); err != nil {
 			return l.errf("prune: %w", err)
 		}

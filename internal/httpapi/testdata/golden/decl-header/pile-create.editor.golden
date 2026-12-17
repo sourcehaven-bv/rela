@@ -13,6 +13,7 @@ body:
   "count": 2,
   "created": "<now>",
   "updated": "<now>",
+  "movable": true,
   "items": [
     {
       "id": "TKT-1",

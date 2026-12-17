@@ -200,6 +200,7 @@ func TestDBImportFS_SQLiteTablesAreAccounted(t *testing.T) {
 		"retired_ids":        "nothing to copy: an fs rename rewrites mentions and retires no id",
 		"audit_log":          "not copied: the fs log is JSONL; `rela audit import .rela/audit/` appends it",
 		"audit_subjects":     "index of audit_log",
+		"audit_values":       "not copied: field values belong to the database audit log",
 		"audit_anchor":       "set by the first prune",
 		"flow_runs":          "copied: unfinished runs, with their headers",
 		"flow_definitions":   "copied: the definition of each copied run's version",

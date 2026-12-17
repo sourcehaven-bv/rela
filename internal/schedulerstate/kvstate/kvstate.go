@@ -114,6 +114,7 @@ type taskRecord struct {
 	Failures  int       `json:"failures,omitempty"`
 	NextRetry time.Time `json:"next_retry,omitzero"`
 	Version   int64     `json:"version,omitempty"`
+	Attempt   string    `json:"attempt,omitempty"`
 	// Touched is when the record last changed, for Prune.
 	Touched time.Time `json:"touched,omitzero"`
 }
@@ -139,14 +140,14 @@ func subjectKey(run, subject string) string {
 
 func (r taskRecord) state() schedulerstate.TaskState {
 	return schedulerstate.TaskState{
-		LastRun: r.LastRun, Failures: r.Failures, NextRetry: r.NextRetry, Version: r.Version,
+		LastRun: r.LastRun, Failures: r.Failures, NextRetry: r.NextRetry, Version: r.Version, Attempt: r.Attempt,
 	}
 }
 
 func recordOf(ts schedulerstate.TaskState, touched time.Time) taskRecord {
 	return taskRecord{
 		LastRun: ts.LastRun, Failures: ts.Failures, NextRetry: ts.NextRetry,
-		Version: ts.Version, Touched: touched,
+		Version: ts.Version, Attempt: ts.Attempt, Touched: touched,
 	}
 }
 
@@ -213,6 +214,7 @@ func (s *Store) CreateRun(ctx context.Context, run schedulerstate.Run, expectVer
 			return false, fmt.Errorf("kvstate: run %q already exists", run.ID)
 		}
 		run.Status = schedulerstate.RunQueued
+		run.Attempt = doc.attempt(run)
 		doc.Runs[run.ID] = &runRecord{Run: run}
 		return true, nil
 	})
@@ -236,6 +238,9 @@ func (s *Store) StartRun(
 		rec.StartedAt = now
 		rec.Node = node
 		rec.LeaseUntil = leaseUntil
+		if rec.Attempt == "" {
+			rec.Attempt = doc.attempt(rec.Run)
+		}
 		out = rec.Run
 		return true, nil
 	})
@@ -399,10 +404,10 @@ func (s *Store) FinishRun(
 			if rec.Status != schedulerstate.RunAbandoned || out.Error != "" {
 				return false, nil
 			}
-			ts, changed := schedulerstate.ApplyOutcome(doc.Tasks[rec.Task].state(), rec.CreatedAt, out, policy)
+			ts, changed := schedulerstate.ApplyOutcome(doc.Tasks[rec.Task].state(), rec.Run, out, policy)
 			if changed {
 				doc.Tasks[rec.Task] = recordOf(ts, out.At)
-				fin.LateSuccess = true
+				fin.LateSuccess = ts.LastRun.Equal(rec.CreatedAt)
 			}
 			return changed, nil
 		}
@@ -490,7 +495,7 @@ func (doc *document) finish(
 	rec.FinishedAt = out.At
 	rec.Error = out.Error
 
-	ts, changed := schedulerstate.ApplyOutcome(doc.Tasks[rec.Task].state(), rec.CreatedAt, out, policy)
+	ts, changed := schedulerstate.ApplyOutcome(doc.Tasks[rec.Task].state(), rec.Run, out, policy)
 	if changed {
 		doc.Tasks[rec.Task] = recordOf(ts, out.At)
 	}
@@ -502,6 +507,20 @@ func (doc *document) finish(
 		fin.NextRetry = ts.NextRetry
 	}
 	return fin
+}
+
+// attempt returns the attempt id of run's task, which run's own id becomes when
+// there is none.
+func (doc *document) attempt(run schedulerstate.Run) string {
+	rec, ok := doc.Tasks[run.Task]
+	if rec.Attempt == "" {
+		rec.Attempt = run.ID
+		if !ok {
+			rec.Touched = run.CreatedAt
+		}
+		doc.Tasks[run.Task] = rec
+	}
+	return rec.Attempt
 }
 
 // activeRun returns the task's queued or running run, if any.

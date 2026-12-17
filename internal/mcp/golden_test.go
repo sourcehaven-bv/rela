@@ -127,7 +127,7 @@ func newGoldenServer(t *testing.T) *Server {
 	}
 
 	_, pf := newFakePiles(t)
-	srv, err := NewServer(newTestDeps(t, meta, st), "test",
+	srv, err := NewServer(newProposingDeps(t, meta, st), "test",
 		WithPrincipal(principal.Principal{User: "tester", Tool: principal.ToolMCP}), WithLuaTools(),
 		WithPiles(pf, pf))
 	if err != nil {

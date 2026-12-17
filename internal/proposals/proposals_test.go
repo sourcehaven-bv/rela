@@ -42,6 +42,8 @@ func TestCanTransition(t *testing.T) {
 		{proposals.StatusOpen, proposals.StatusSubmitted, true},
 		{proposals.StatusOpen, proposals.StatusWithdrawn, true},
 		{proposals.StatusSubmitted, proposals.StatusWithdrawn, true},
+		{proposals.StatusStale, proposals.StatusWithdrawn, true},
+		{proposals.StatusStale, proposals.StatusSubmitted, false},
 		{proposals.StatusSubmitted, proposals.StatusOpen, false},
 		{proposals.StatusWithdrawn, proposals.StatusSubmitted, false},
 		{proposals.StatusOpen, proposals.StatusAccepted, false},

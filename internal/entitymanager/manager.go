@@ -1710,6 +1710,9 @@ func mergePatch(
 	// off the stored row, so resolving it here is what makes that correct
 	// rather than accidentally right for unfaced types only.
 	stored, getErr := m.getEntityByRef(ctx, id)
+	if getErr != nil && !errors.Is(getErr, store.ErrNotFound) {
+		return nil, nil, p, fmt.Errorf("entitymanager: read %s: %w", id, getErr)
+	}
 	if getErr != nil {
 		// Structural, not textual: consumers holding a narrow write
 		// interface (the Lua bindings) must be able to tell this apart
@@ -1881,7 +1884,7 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 		}
 		// The record joins the write's transaction (DEC-U78WD7Y), before
 		// the cascade runs.
-		if aerr := m.recordEntityAudit(ctx, st, audit.OpUpdateEntity, e, summary); aerr != nil {
+		if aerr := recordUpdateAudit(ctx, m.deps, st, oldEntity, e, summary); aerr != nil {
 			return aerr
 		}
 		return runUpdateHook(ctx, m.deps, st, prior, e)

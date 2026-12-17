@@ -31,6 +31,8 @@ func newGroupedListApp(
 	t.Helper()
 	app, c, _, ctx := newBudgetAppOn(t, n, memstore.New())
 	app.Cfg().Lists["grouped"] = groupedList
+	app.Cfg().Lists["people"] = dataentryconfig.List{EntityType: "person"}
+	app.Cfg().Queries = map[string]dataentryconfig.Query{"all": {EntityType: "ticket"}}
 	wireRealViewConditions(t, app)
 	role := acl.RoleDef{Read: []string{"*"}}
 	if visible != nil {
@@ -144,6 +146,28 @@ func TestListGroups_NoFallbackLeavesRowUngrouped(t *testing.T) {
 		}
 		if row.Group != want {
 			t.Errorf("%s: _group = %q, want %q", row.ID, row.Group, want)
+		}
+	}
+}
+
+func TestListGroups_NamedQuery(t *testing.T) {
+	_, list := newGroupedListApp(t, 10, []acl.FieldGrant{{Field: "title"}})
+	for _, id := range []string{"people", "unknown", "", "grouped&presentation_list=people"} {
+		if _, code := list("query_id=all&presentation_list=" + id); code != http.StatusBadRequest {
+			t.Errorf("presentation %q: got %d", id, code)
+		}
+	}
+	resp, code := list("query_id=all&presentation_list=grouped&per_page=4&page=2")
+	if code != http.StatusOK || len(resp.Data) != 4 {
+		t.Fatalf("got %d, %d rows", code, len(resp.Data))
+	}
+	for _, row := range resp.Data {
+		var i int
+		if _, err := fmt.Sscanf(row.ID, "TKT-%04d", &i); err != nil {
+			t.Fatal(err)
+		}
+		if want := wantGroup(i, false); row.Group != want {
+			t.Errorf("%s: got %q want %q", row.ID, row.Group, want)
 		}
 	}
 }

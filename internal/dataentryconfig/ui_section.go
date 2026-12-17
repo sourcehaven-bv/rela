@@ -61,6 +61,7 @@ type UIValidator func(sec UISection, cfg *Config) []string
 type registeredUI struct {
 	name     string
 	validate UIValidator
+	layouts  bool
 }
 
 var linkedUI atomic.Pointer[registeredUI]
@@ -76,13 +77,30 @@ func validUIName(name string) bool { return uiNamePattern.MatchString(name) }
 //
 // Nil: rejected — a nil check would let the UI's block through.
 func RegisterUI(name string, v UIValidator) {
+	registerUI(name, v, false)
+}
+
+// RegisterLayoutUI links a validator that also checks screen and group layouts.
+func RegisterLayoutUI(name string, v UIValidator) {
+	registerUI(name, v, true)
+}
+
+// LayoutUI returns the name whose layout fields Configure may edit, or "".
+func LayoutUI() string {
+	if ui := linkedUI.Load(); ui != nil && ui.layouts {
+		return ui.name
+	}
+	return ""
+}
+
+func registerUI(name string, v UIValidator, layouts bool) {
 	if !validUIName(name) {
 		panic(fmt.Sprintf("dataentryconfig: bad UI name %q", name))
 	}
 	if v == nil {
 		panic("dataentryconfig: nil UIValidator")
 	}
-	if !linkedUI.CompareAndSwap(nil, &registeredUI{name: name, validate: v}) {
+	if !linkedUI.CompareAndSwap(nil, &registeredUI{name: name, validate: v, layouts: layouts}) {
 		panic("dataentryconfig: a UI is already registered")
 	}
 }

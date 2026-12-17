@@ -96,6 +96,9 @@ func (s *Scheduler) expand(
 	if !ok || task.ForEach == nil {
 		return 0, fmt.Errorf("scheduler: expansion task %q is no longer configured for_each", name)
 	}
+	if mode != writemode.Live && task.Script != "" {
+		return 0, errForEachProposes
+	}
 	provider, ok := s.ws.(ForEachProvider)
 	if !ok {
 		return 0, errors.New("scheduler: workspace provides no for_each graph capabilities")
@@ -239,6 +242,9 @@ func (s *Scheduler) runChild(ctx context.Context, name, subject string) error {
 			return fmt.Errorf("scheduler: run template %q: %w", task.Template, err)
 		}
 		return nil
+	}
+	if writemode.From(childCtx) != writemode.Live {
+		return errForEachProposes
 	}
 	return s.runEngine(childCtx, task)
 }

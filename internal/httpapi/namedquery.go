@@ -42,11 +42,12 @@ import (
 // field gate on filters and sorts, and redaction before the condition all
 // apply unchanged.
 const (
-	queryIDParam   = "query_id"
-	queryMarkParam = "query_mark"
-	queryParamPfx  = "p."
-	anchorParam    = "via"
-	contextParam   = "context"
+	presentationListParam = "presentation_list"
+	queryIDParam          = "query_id"
+	queryMarkParam        = "query_mark"
+	queryParamPfx         = "p."
+	anchorParam           = "via"
+	contextParam          = "context"
 
 	viewKindQuery     = "queries"
 	viewKindQueryMark = "query_marks"
@@ -82,7 +83,22 @@ func expandNamedQuery(cfg *dataentryconfig.Config, typeName string, in url.Value
 	if !ok || q.IsMultiType() || q.EntityType != typeName {
 		return nil, fmt.Errorf("%w %s for %s", errUnknownQuery, quoteParam(id), typeName)
 	}
-	return expandQuery(id, q, in, true)
+	if !in.Has(presentationListParam) {
+		return expandQuery(id, q, in, true)
+	}
+	names := in[presentationListParam]
+	list := cfg.Lists[in.Get(presentationListParam)]
+	if len(names) != 1 || names[0] == "" || list.EntityType != typeName || list.IsMultiType() {
+		return nil, fmt.Errorf("%w: presentation_list must name one list of %s", errQueryParam, typeName)
+	}
+	params := maps.Clone(in)
+	delete(params, presentationListParam)
+	out, err := expandQuery(id, q, params, true)
+	if err != nil {
+		return nil, err
+	}
+	out[presentationListParam] = names
+	return out, nil
 }
 
 // expandQuery is [expandNamedQuery] for query q named id. sortsTitle says
@@ -107,6 +123,9 @@ func expandQuery(id string, q dataentryconfig.Query, in url.Values, sortsTitle b
 		}
 	}
 	if _, err := queryAnchorOf(q, in); err != nil {
+		return nil, err
+	}
+	if _, err := relationParamIDs(q, in); err != nil {
 		return nil, err
 	}
 	setQueryStatic(out, q)
@@ -273,13 +292,15 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 			continue
 		}
 		switch p.Kind() {
-		case "property":
+		case dataentryconfig.QueryParamRelation:
+			continue
+		case dataentryconfig.QueryParamProperty:
 			if len(vals) == 1 {
 				out.Set("filter["+p.Property+"]", vals[0])
 			} else {
 				out["filter["+p.Property+"][in][]"] = vals
 			}
-		case "mark", "query_scope":
+		case dataentryconfig.QueryParamMark, dataentryconfig.QueryParamQueryScope:
 			on, err := strconv.ParseBool(vals[0])
 			if err != nil || len(vals) > 1 {
 				return fmt.Errorf("%w: %q takes true or false", errQueryParam, name)
@@ -287,7 +308,7 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 			if !on {
 				continue
 			}
-			if p.Kind() == "mark" {
+			if p.Kind() == dataentryconfig.QueryParamMark {
 				out.Add(queryMarkParam, p.Mark)
 				continue
 			}
@@ -296,9 +317,61 @@ func setQueryParams(out url.Values, id string, q dataentryconfig.Query, in url.V
 			}
 			scoped = true
 			out.Set(QueryScopeParam, p.QueryScope)
+		default:
+			return fmt.Errorf("%w: param %q of query %q has no kind", errQueryParam, name, id)
 		}
 	}
 	return nil
+}
+
+const (
+	// maxRelationParamIDs caps the ids in all relation params of one read:
+	// each costs a gated read and a relation query.
+	maxRelationParamIDs = 20
+	// maxRelationParamIDBytes caps the length of one id of a relation param.
+	maxRelationParamIDBytes = 256
+)
+
+// relationParamIDs returns the ids each relation param of q names in in, by
+// param name. A value may hold several ids, separated by commas; an entity id
+// holds none. Ids are trimmed, empty ones are left out, and a repeated id
+// counts once. A param without ids is not in the result. The limits depend on
+// the request text only, and the scan stops at the first id over a limit, so
+// a long value costs no more than the ids before it.
+func relationParamIDs(q dataentryconfig.Query, in map[string][]string) (map[string][]string, error) {
+	out := map[string][]string{}
+	count := 0
+	for _, key := range slices.Sorted(maps.Keys(in)) {
+		name, ok := strings.CutPrefix(key, queryParamPfx)
+		if !ok || q.Params[name].Kind() != dataentryconfig.QueryParamRelation {
+			continue
+		}
+		var ids []string
+		seen := map[string]bool{}
+		for _, v := range in[key] {
+			for id := range strings.SplitSeq(v, ",") {
+				id = strings.TrimSpace(id)
+				if len(id) > maxRelationParamIDBytes {
+					return nil, fmt.Errorf("%w: an id of %s is longer than %d bytes",
+						errQueryParam, quoteParam(key), maxRelationParamIDBytes)
+				}
+				if id == "" || seen[id] {
+					continue
+				}
+				count++
+				if count > maxRelationParamIDs {
+					return nil, fmt.Errorf("%w: the relation params name more than %d ids",
+						errQueryParam, maxRelationParamIDs)
+				}
+				seen[id] = true
+				ids = append(ids, id)
+			}
+		}
+		if len(ids) > 0 {
+			out[name] = ids
+		}
+	}
+	return out, nil
 }
 
 // queryAnchorOf is the anchor a query read narrows by, or nil when it
@@ -467,4 +540,14 @@ func (a allMatcher) MatchPage(
 		}
 	}
 	return out, nil
+}
+
+// presentationList selects the source of computed groups and private order.
+// The query alone selects rows. Never forward a presentation id as list_id,
+// which would also select the list condition.
+func presentationList(query map[string][]string) string {
+	if queryGet(query, queryIDParam) != "" {
+		return queryGet(query, presentationListParam)
+	}
+	return queryGet(query, listIDParam)
 }
