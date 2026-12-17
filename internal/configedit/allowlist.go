@@ -764,6 +764,12 @@ func editableSnapshot(layoutUI string) map[File][]string {
 	return out
 }
 
+type checker struct {
+	layouts []string
+	file    File
+	out     []Violation
+}
+
 func (c *checker) layoutMatch(path []string, fn func([]string, []string) bool) bool {
 	if c.file != DataEntryFile || len(c.layouts) == 0 || len(path) < 4 || path[0] != "ui" {
 		return false
@@ -803,12 +809,6 @@ func checkEdit(file File, before, after any, layoutUI string) []Violation {
 	c.diff(nil, nil, before, after)
 	slices.SortFunc(c.out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
 	return c.out
-}
-
-type checker struct {
-	layouts []string
-	file    File
-	out     []Violation
 }
 
 func (c *checker) refuse(display []string, change string) {
