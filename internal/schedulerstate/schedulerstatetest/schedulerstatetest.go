@@ -43,6 +43,9 @@ func RunAll(t *testing.T, newStore NewStore) {
 		{"SuccessStampsCreatedAtAndClearsLadder", testSuccessStampsCreatedAtAndClearsLadder},
 		{"FailureAdvancesLadder", testFailureAdvancesLadder},
 		{"LockOnlyRunLeavesTaskState", testLockOnlyRunLeavesTaskState},
+		{"AttemptIsSharedUntilSuccess", testAttemptIsSharedUntilSuccess},
+		{"AttemptEndsWithItsOwnSuccess", testAttemptEndsWithItsOwnSuccess},
+		{"AttemptIsNewWhenTheStateIsGone", testAttemptIsNewWhenTheStateIsGone},
 		{"FinishRunIsIdempotent", testFinishRunIsIdempotent},
 		{"QueuedRunCanFinish", testQueuedRunCanFinish},
 		{"ReapAbandonsOnlyExpiredRuns", testReapAbandonsOnlyExpiredRuns},
@@ -136,6 +139,79 @@ func testLockOnlyRunLeavesTaskState(t *testing.T, s schedulerstate.Store) {
 	require.Equal(t, before.LastRun, after.LastRun, "a lock-only run must not count as a pull")
 	require.Equal(t, 0, after.Failures, "a lock-only run must not climb the retry ladder")
 	require.True(t, after.NextRetry.IsZero())
+}
+
+// startAttempt creates and starts a run, and returns the attempt it belongs to.
+func startAttempt(t *testing.T, s schedulerstate.Store, id string, created time.Time) string {
+	t.Helper()
+	ctx := context.Background()
+	got, err := s.Load(ctx, []string{"task"})
+	require.NoError(t, err)
+	run := newRun("task", id)
+	run.CreatedAt, run.LeaseUntil = created, created.Add(lease)
+	require.NoError(t, s.CreateRun(ctx, run, got["task"].Version))
+	started, err := s.StartRun(ctx, id, "node-a", created, created.Add(lease))
+	require.NoError(t, err)
+	require.Equal(t, load(t, s, "task").Attempt, started.Attempt)
+	return started.Attempt
+}
+
+func testAttemptIsSharedUntilSuccess(t *testing.T, s schedulerstate.Store) {
+	t.Helper()
+	ctx := context.Background()
+	at := base
+	next := func() time.Time { at = at.Add(time.Hour); return at }
+	require.Equal(t, "r1", startAttempt(t, s, "r1", at), "the first run gives its id")
+	_, err := s.FinishRun(ctx, "r1", schedulerstate.Outcome{Error: "boom", At: at}, ladder)
+	require.NoError(t, err)
+	require.Equal(t, "r1", startAttempt(t, s, "r2", next()), "after a failure")
+	reaped, err := s.Reap(ctx, next(), ladder)
+	require.NoError(t, err)
+	require.Len(t, reaped, 1)
+	require.Equal(t, "r1", startAttempt(t, s, "r3", next()), "after a lost run")
+	_, err = s.FinishRun(ctx, "r3", schedulerstate.Outcome{At: at, LockOnly: true}, ladder)
+	require.NoError(t, err)
+	require.Equal(t, "r1", startAttempt(t, s, "r4", next()), "after a run that only held the lock")
+
+	_, err = s.FinishRun(ctx, "r4", schedulerstate.Outcome{At: at}, ladder)
+	require.NoError(t, err)
+	require.Empty(t, load(t, s, "task").Attempt)
+	require.Equal(t, "r5", startAttempt(t, s, "r5", next()), "a success ends the attempt")
+}
+
+func testAttemptEndsWithItsOwnSuccess(t *testing.T, s schedulerstate.Store) {
+	t.Helper()
+	ctx := context.Background()
+	startAttempt(t, s, "r1", base)
+	_, err := s.Reap(ctx, base.Add(time.Hour), ladder)
+	require.NoError(t, err)
+	startAttempt(t, s, "r2", base.Add(2*time.Hour))
+	_, err = s.FinishRun(ctx, "r2", schedulerstate.Outcome{At: base.Add(2 * time.Hour)}, ladder)
+	require.NoError(t, err)
+
+	earlier := base.Add(time.Hour + time.Minute)
+	require.Equal(t, "r3", startAttempt(t, s, "r3", earlier), "the clock jumped back")
+	late, err := s.FinishRun(ctx, "r1", schedulerstate.Outcome{At: base.Add(3 * time.Hour)}, ladder)
+	require.NoError(t, err)
+	require.False(t, late.LateSuccess)
+	require.Equal(t, "r3", load(t, s, "task").Attempt, "a late success leaves the attempt of a later run")
+
+	_, err = s.FinishRun(ctx, "r3", schedulerstate.Outcome{At: earlier}, ladder)
+	require.NoError(t, err)
+	require.True(t, load(t, s, "task").LastRun.Equal(base.Add(2*time.Hour)))
+	require.Equal(t, "r4", startAttempt(t, s, "r4", earlier.Add(time.Minute)), "also when LastRun did not move")
+}
+
+func testAttemptIsNewWhenTheStateIsGone(t *testing.T, s schedulerstate.Store) {
+	t.Helper()
+	ctx := context.Background()
+	startAttempt(t, s, "r1", base)
+	_, err := s.FinishRun(ctx, "r1", schedulerstate.Outcome{Error: "boom", At: base}, ladder)
+	require.NoError(t, err)
+	removed, err := s.Prune(ctx, base.Add(day))
+	require.NoError(t, err)
+	require.Equal(t, []string{"task"}, removed)
+	require.Equal(t, "r2", startAttempt(t, s, "r2", base.Add(2*day)))
 }
 
 func testLoadMissingIsAbsentNotZero(t *testing.T, s schedulerstate.Store) {

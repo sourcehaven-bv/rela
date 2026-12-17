@@ -54,6 +54,11 @@ func captureFrom(ctx context.Context) *writeCapture {
 	return c
 }
 
+// WantsWriteToken reports whether ctx comes from [VersionTags.WriteAsSeen]. A
+// writer that does not store at once, such as one that proposes, can neither
+// compare the expectation nor give a token, so it must refuse such a ctx.
+func WantsWriteToken(ctx context.Context) bool { return captureFrom(ctx) != nil }
+
 // claimExpectation hands the caller's expectation to the first PatchEntity
 // under ctx and to no later one: automations and cascades reuse ctx for
 // writes to other entities, which the caller expected nothing of.

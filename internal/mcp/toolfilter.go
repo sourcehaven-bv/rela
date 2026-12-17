@@ -26,9 +26,9 @@ var knownToolNames = map[string]bool{
 	"lua_eval": true, "lua_run": true, "mark_read": true, "post_message": true, "post_messages": true,
 	"read_attachment": true, "read_channel": true, "read_message_file": true, "read_session": true,
 	"release_lease": true, "remove_from_pile": true, "remove_message": true, "rename_entity": true,
-	"renew_lease": true, "run_action": true, "schema": true, "search_entities": true, "show_entity": true,
-	"show_flow_run": true, "show_pile": true, "trace": true, "update_comment": true, "update_entity": true,
-	"watch": true,
+	"renew_lease": true, "run_action": true, "schema": true, "search_entities": true, "show_changeset": true,
+	"show_entity": true, "show_flow_run": true, "show_pile": true, "submit_changeset": true, "trace": true,
+	"update_comment": true, "update_entity": true, "watch": true, "withdraw_changeset": true,
 }
 
 // toolFilter decides which tools a server registers. The remote endpoint

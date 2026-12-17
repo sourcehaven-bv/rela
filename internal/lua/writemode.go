@@ -12,8 +12,10 @@ import (
 
 // modeGuarded names the rela.* bindings that write somewhere the entity
 // manager does not see: attachments, records, version tags and project files.
-// They refuse in proposal mode. The entity and relation writes, the elevated
-// ones included, reach the entity manager, which refuses and records them.
+// They refuse in proposal mode. The entity and relation writes go to
+// [WriteDeps.EntityManager], which proposes them where the wiring supports it
+// and otherwise refuses. The elevated writes always reach the entity manager,
+// which refuses. Both record a refusal.
 // TestEveryBindingIsClassified pins that a new binding is put in a group.
 var modeGuarded = []string{
 	"attach_file", "detach_file", "attach_render", "append_records",

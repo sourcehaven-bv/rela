@@ -40,6 +40,9 @@ type SchedulerWorkspace struct {
 	mail           *mailRuntime
 	// clock is the assembly's clock ([WithClock]), or the wall clock.
 	clock func() time.Time
+	// proposing takes the writes of a task in proposal mode. Nil without
+	// [WithProposals].
+	proposing *Proposing
 	// writeDeps builds the per-task Lua bundle. A closure because the bundle
 	// is assembled from most of Services; see [SchedulerWorkspace.ScheduledLuaWriteDeps].
 	writeDeps func() lua.WriteDeps
@@ -48,8 +51,8 @@ type SchedulerWorkspace struct {
 // The scheduler type-asserts every capability past WorkspaceProvider, so a
 // missing method would silently disable a feature rather than fail to
 // compile. These pin each one; the anonymous interface mirrors the
-// scheduler's unexported jobQueueProvider, metaProvider, auditProvider and
-// rawStoreProvider.
+// scheduler's unexported jobQueueProvider, metaProvider, auditProvider,
+// rawStoreProvider and proposerProvider.
 var (
 	_ scheduler.WorkspaceProvider = (*SchedulerWorkspace)(nil)
 	_ scheduler.ForEachProvider   = (*SchedulerWorkspace)(nil)
@@ -59,6 +62,7 @@ var (
 		Meta() *metamodel.Metamodel
 		Audit() audit.Audit
 		Store() store.Store
+		RunProposer() scheduler.RunProposer
 	} = (*SchedulerWorkspace)(nil)
 )
 
@@ -81,6 +85,7 @@ func (s *Services) Scheduler() *SchedulerWorkspace {
 		idpRoles:       s.idpRoles,
 		mail:           s.mail,
 		clock:          servicesClock(s),
+		proposing:      Proposals(s),
 		writeDeps: func() lua.WriteDeps {
 			deps := s.luaWriteDepsFor(s.fieldReads)
 			deps.EntityManager = FieldGatedEntityManager(s)
@@ -123,6 +128,17 @@ func (w *SchedulerWorkspace) Store() store.Store { return w.store }
 // queue, since a nil queue would turn every Enqueue into a panic at the
 // call site rather than a wiring error here.
 func (w *SchedulerWorkspace) Jobs() jobs.Client { return w.jobQueue }
+
+// RunProposer returns what records the writes of a task in proposal mode.
+//
+// Nil: returned without [WithProposals]. Every write of such a task is then
+// refused.
+func (w *SchedulerWorkspace) RunProposer() scheduler.RunProposer {
+	if w.proposing == nil {
+		return nil
+	}
+	return w.proposing.Writer
+}
 
 // SchedulerState returns the scheduler's task and run records. The backend
 // matches the job queue's reach: postgres when the queue is durable, kvstate

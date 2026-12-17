@@ -199,6 +199,9 @@ copy may ask it; `TestProposalDecisionCallers` pins the files that do.
   see the earlier ops, and neither does the check on stored unique values.
   Whether the proposer may read or write a stored row is judged on its stored
   values, and a row ref on the stored faces of its source.
+- A refusal and a warning of `Plan` must not say more about hidden data than the
+  ordinary write does. So every delete gets the same warning. The caller refuses
+  a delete without cascade when `PlannedOp.TakesRelations` is set.
 - The apply must ask the `relations:` rules again. An edge can be allowed only
   because an earlier op patches its source, and `Needs` lists creates, not
   patches.
