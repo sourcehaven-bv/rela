@@ -66,6 +66,14 @@ linters:
     - wastedassign
     - whitespace
   settings:
+    modernize:
+      # Keep the pre-Go 1.27 lint policy. These new style checks would
+      # rewrite unrelated code across the repository during a toolchain bump.
+      disable:
+        - embedlit
+        - errorsastype
+        - slicesbackward
+        - slicesclip
     depguard:
       rules:
         no-stdlib-log:
@@ -280,6 +288,12 @@ linters:
       - legacy
       - std-error-handling
     rules:
+      # These four providers always return a store under the postgres tag
+      # and always return nil in other builds. The shared callers need both paths.
+      - linters: [staticcheck]
+        path: ^internal/appbuild/(channels|leases|piles|records)\.go$
+        text: 'SA4023'
+        source: 'store(Channels|Leases|Piles|Records)For\(st\); (s|backend) != nil'
       - linters:
           - dupl
           - errcheck

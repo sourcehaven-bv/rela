@@ -74,6 +74,7 @@ func (h *appearanceAPI) handleAPIGetThemeLogo(w http.ResponseWriter, _ *http.Req
 func (h *appearanceAPI) handleAPIPutThemeLogo(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxLogoUploadBytes)
 
+	//nolint:gosec // G120: MaxBytesReader limits the body before parsing.
 	if err := r.ParseMultipartForm(maxLogoUploadBytes); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {

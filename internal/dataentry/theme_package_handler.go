@@ -73,6 +73,7 @@ func (h *appearanceAPI) handleAPIThemeImport(w http.ResponseWriter, r *http.Requ
 	}
 
 	r.Body = http.MaxBytesReader(w, r.Body, maxThemeUploadBytes)
+	//nolint:gosec // G120: MaxBytesReader limits the body before parsing.
 	if err := r.ParseMultipartForm(themePackageMaxBytes + 16*1024); err != nil {
 		var maxErr *http.MaxBytesError
 		if errors.As(err, &maxErr) {

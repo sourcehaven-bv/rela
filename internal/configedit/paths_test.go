@@ -50,7 +50,7 @@ func yamlPaths(t reflect.Type) []string {
 		fields := 0
 		for f := range t.Fields() {
 			tag := f.Tag.Get("yaml")
-			name := strings.Split(tag, ",")[0]
+			name, _, _ := strings.Cut(tag, ",")
 			if tag == "-" || (!f.IsExported() && !f.Anonymous) {
 				continue
 			}
