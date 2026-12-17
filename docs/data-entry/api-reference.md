@@ -1830,7 +1830,7 @@ carries three extra fields:
 | ----- | ----- | ------- |
 | `hideMentionedByPanel` | response | `true` when the page should leave out the built-in panel: the view collects backlinks, or `entity_views.<type>.mentioned_by_panel` is `false`. Omitted otherwise. |
 | `hideMentionedByID` | response | `true` when `entity_views.<type>.mentioned_by_hide_id` is set: the panel leaves the entity ID off its rows. Omitted otherwise. |
-| `hide` | section | The row parts the section leaves off: `"type"` for `hide_type`, `"id"` for `hide_id`. Presentation only. Omitted when empty. |
+| `hide` | section | What the section leaves off: `"type"` for `hide_type` and `"id"` for `hide_id` (row parts), `"empty_fields"` for `hide_empty_fields` (fields without a value; every field is still sent). Presentation only. Omitted when empty. |
 | `incomplete` | section | `true` when the section's backlinks collection holds only part of the matching sources. Omitted otherwise. |
 | `entityType`, `columns` | `groups[]` | Set on each group of a `columns_by_type` table. The group's rows are of `entityType`, and their cells are positional over the group's `columns`. |
 
@@ -2106,7 +2106,7 @@ interface PileItem {
 }
 
 interface Pile extends PileSummary {
-  items: PileItem[] // newest first, readable items only
+  items: PileItem[] // stack order, readable items only
 }
 ```
 
@@ -2120,6 +2120,7 @@ interface Pile extends PileSummary {
 | PATCH | `/_piles/{id}` | `{name?, icon?}` | 200 `Pile` |
 | DELETE | `/_piles/{id}` | | 204 |
 | POST | `/_piles/{id}/items` | `{items: string[]}` | 200 `{added: number}` |
+| POST | `/_piles/{id}/items/_move` | `{item: string, before?: string, after?: string}` | 204 |
 | POST | `/_piles/{id}/items/_remove` | `{items: string[]}` | 204 |
 | POST | `/_piles/{id}/items/_read` | `{items: string[]}` | 204 |
 | POST | `/_piles/{id}/_read_all` | | 204 |
@@ -2129,8 +2130,15 @@ interface Pile extends PileSummary {
 `items` holds addresses (`ID` or `ID@face`), at most 500 per request. Reads
 accept `?world=`; writes refuse it.
 
+A personal pile with `movable: true` supports `_move`. Send the item's
+address and exactly one different neighbor
+in `before` or `after`. Use the addresses returned by this pile, including
+any face. Both items must be readable by the owner. Missing and hidden
+items give the same 404. Declared piles keep their automatic order.
+Moving an item preserves the time it was added and affects only this pile.
+
 Limits: 50 piles per user and 500 items per pile. An add that goes past 500
-drops the oldest items. A push from another user never drops items: it adds
+drops items from the bottom in the current pile order. A push from another user never drops items: it adds
 only what fits.
 
 ### What a response never reveals

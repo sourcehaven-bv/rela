@@ -66,6 +66,10 @@ func (h *pilesHandler) handleV1Piles(w http.ResponseWriter, r *http.Request) {
 			return
 		}
 		h.addItems(w, r, parts[0])
+	case len(parts) == 3 && parts[1] == "items" && parts[2] == "_move":
+		if allowMethod(w, r, http.MethodPost) {
+			h.moveItem(w, r, parts[0])
+		}
 	case len(parts) == 3 && parts[1] == "items" && parts[2] == "_remove":
 		if !allowMethod(w, r, http.MethodPost) {
 			return
@@ -401,6 +405,7 @@ func (h *pilesHandler) writePile(w http.ResponseWriter, r *http.Request, status 
 	decl, _ := h.svc.Declaration(p)
 	meta := h.meta()
 	out := v1.Pile{PileSummary: h.pileSummary(p, rows), Items: make([]v1.PileItem, len(rows))}
+	out.Movable = !out.Locked && out.Key == ""
 	for i, row := range rows {
 		out.Items[i] = v1.PileItem{
 			ID:      row.ref.ID,
@@ -494,4 +499,40 @@ func writePilesError(w http.ResponseWriter, r *http.Request, err error) {
 		writeV1Error(w, r, http.StatusInternalServerError, "piles_failed", "Piles request failed",
 			"check server logs")
 	}
+}
+
+// moveItem accepts only the exact addresses published on the caller's pile.
+func (h *pilesHandler) moveItem(w http.ResponseWriter, r *http.Request, id string) {
+	var req v1.PileMoveRequest
+	if !decodePilesBody(w, r, &req) {
+		return
+	}
+	if req.Item == "" || (req.Before == "") == (req.After == "") {
+		writeV1Error(w, r, http.StatusBadRequest, "invalid_request", "Supply an item and one neighbor", "")
+		return
+	}
+	p, err := h.svc.Get(r.Context(), id)
+	if err != nil {
+		writePilesError(w, r, err)
+		return
+	}
+	rows, err := h.readableItems(r.Context(), p)
+	if err != nil {
+		writeGateError(w, r, err)
+		return
+	}
+	visible := make(map[string]entityPkg.Ref, len(rows))
+	for _, row := range rows {
+		visible[row.ref.String()] = row.item.Ref
+	}
+	m := piles.Move{Item: visible[req.Item], Neighbor: visible[req.Before+req.After], After: req.After != ""}
+	if m.Item.IsZero() || m.Neighbor.IsZero() {
+		writeItemNotFound(w, r)
+		return
+	}
+	if err = h.svc.MoveItem(r.Context(), id, m); err != nil {
+		writePilesError(w, r, err)
+		return
+	}
+	w.WriteHeader(http.StatusNoContent)
 }

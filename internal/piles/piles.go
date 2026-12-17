@@ -21,8 +21,8 @@
 //
 // # Ordering and limits
 //
-// A pile is a stack: items come back newest first. A pile holds at most
-// [MaxItems] items; the owner's own add past that evicts the oldest in the
+// A pile is a stack: new items go on top. A pile holds at most
+// [MaxItems] items; the owner's own add past that evicts the bottom item in the
 // same atomic step, so adding never fails on size. A push into another user's
 // pile never evicts (see [Overflow]). A user holds at most [MaxPiles] piles,
 // of which pushes by others may create at most [MaxForeignPiles].
@@ -61,7 +61,7 @@ const (
 	// only they can fill: others cannot use up an owner's pile cap.
 	MaxForeignPiles = 25
 	// MaxItems is the number of items one pile holds. Adding past it evicts
-	// the oldest items.
+	// items from the bottom.
 	MaxItems = 500
 	// MaxNameRunes bounds a pile name.
 	MaxNameRunes = 80
@@ -110,9 +110,9 @@ const (
 	// what the owner collected. It is the zero value, so a forgotten choice
 	// fails toward keeping data.
 	KeepExisting Overflow = iota
-	// EvictOldest adds every fresh ref and drops the oldest items past the
+	// EvictBottom adds every fresh ref and drops the bottom items past the
 	// cap. Only the owner's own adds use it.
-	EvictOldest
+	EvictBottom
 	// EvictReadFirst adds every fresh ref and, past the cap, drops read items
 	// before unread ones, the oldest first within each. Declared piles use it
 	// for every add, a push by another user included: a declared pile is
@@ -151,12 +151,12 @@ type Pile struct {
 	Icon    string
 	Created time.Time
 	Updated time.Time
-	// Items are newest first. Hidden or since-deleted entities are still
+	// Items are in pile order. Hidden or since-deleted entities are still
 	// here; filtering is the reader's job, never the store's.
 	Items []Item
 }
 
-// Refs returns the refs of p's items, newest first.
+// Refs returns the refs of p's items in pile order.
 func (p Pile) Refs() []entity.Ref {
 	out := make([]entity.Ref, len(p.Items))
 	for i, it := range p.Items {
@@ -218,6 +218,9 @@ type Store interface {
 	// opts.MaxItems is opts.Overflow's choice, decided in the same atomic
 	// step as the add.
 	AddItems(ctx context.Context, owner, id string, refs []entity.Ref, opts AddOptions) (added int, err error)
+	// MoveItem reorders one personal pile atomically. Declared piles return
+	// ErrLocked. A missing item or neighbor returns ErrNotFound.
+	MoveItem(ctx context.Context, owner, id string, m Move) error
 	// RemoveItems drops refs from the pile. Refs not on it are ignored.
 	RemoveItems(ctx context.Context, owner, id string, refs []entity.Ref) error
 	// MarkRead stamps the unread items naming refs with now, or every unread

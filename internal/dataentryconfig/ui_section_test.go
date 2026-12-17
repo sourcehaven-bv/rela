@@ -241,3 +241,15 @@ func TestRegisterUI_Twice(t *testing.T) {
 	}()
 	RegisterUI("other", ok)
 }
+
+func TestRegisterLayoutUI(t *testing.T) {
+	prev := linkedUI.Swap(nil)
+	t.Cleanup(func() { linkedUI.Store(prev) })
+	if LayoutUI() != "" {
+		t.Fatal("unlinked UI exposed layouts")
+	}
+	RegisterLayoutUI("planner", func(UISection, *Config) []string { return nil })
+	if LayoutUI() != "planner" {
+		t.Fatal("missing configured layouts")
+	}
+}

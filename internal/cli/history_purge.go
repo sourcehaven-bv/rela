@@ -102,6 +102,7 @@ func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws schedu
 	}
 	auditPurge(ctx, svc.Audit, p, audit.Subject{Kind: "entity", ID: ref.ID}, ref.Face, final, c.Reason)
 	out.WriteSuccess("Purged %d version row(s) for %s. This is irreversible.", final.Purged, target)
+	purgeAuditValues(ctx, svc.AuditLog, ref, c.All)
 	purgeRemoteCopies(ctx, ws, ref.ID)
 	// Pending `on.deleted` jobs hold the entity's last state too; erasing
 	// their keys makes it unreadable (TKT-RJS3KKJ). The version purge stands
@@ -123,6 +124,22 @@ func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws schedu
 		out.WriteInfo("Wrote a purge tombstone (a live row still held the content); the sweep will not re-capture it.")
 	}
 	return nil
+}
+
+// purgeAuditValues erases, with --all, the property values the audit log
+// kept for ref's change list (TKT-60J7BMC); the records stay. A failure is
+// reported, not returned: the version purge stands, and the command can be
+// run again.
+func purgeAuditValues(ctx context.Context, log auditLog, ref entity.Ref, all bool) {
+	if !all || log == nil {
+		return
+	}
+	n, err := log.PurgeValues(ctx, ref.ID, ref.Face.String())
+	if err != nil {
+		out.WriteWarning("Could not erase the change-log values of %s: %v", ref.String(), err)
+		return
+	}
+	out.WriteInfo("Erased the change-log values of %d audit record(s).", n)
 }
 
 // purgeRemoteCopies drops the superseded entries of entity id, with the

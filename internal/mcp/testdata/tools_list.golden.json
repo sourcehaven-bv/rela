@@ -123,6 +123,10 @@
     "description": "Create an entity. Call schema with the type first to see its properties.",
     "inputSchema": {
       "properties": {
+        "changeset": {
+          "description": "Only in proposal mode: the id of your open proposal to add this change to, as an earlier answer gave it. Leave it out to start a new proposal",
+          "type": "string"
+        },
         "content": {
           "description": "Markdown body",
           "type": "string"
@@ -157,6 +161,10 @@
     "description": "Create a relation between two entities",
     "inputSchema": {
       "properties": {
+        "changeset": {
+          "description": "Only in proposal mode: the id of your open proposal to add this change to, as an earlier answer gave it. Leave it out to start a new proposal",
+          "type": "string"
+        },
         "content": {
           "description": "Markdown body",
           "type": "string"
@@ -221,6 +229,10 @@
           "description": "Also delete its relations (default false). An ID@face delete always removes the edges tailed at that face",
           "type": "boolean"
         },
+        "changeset": {
+          "description": "Only in proposal mode: the id of your open proposal to add this change to, as an earlier answer gave it. Leave it out to start a new proposal",
+          "type": "string"
+        },
         "id": {
           "description": "Entity ID; on a faced type name a face: ID@face deletes that face and its edges, and the last face deletes the entity",
           "type": "string"
@@ -237,6 +249,10 @@
     "description": "Delete a relation between two entities",
     "inputSchema": {
       "properties": {
+        "changeset": {
+          "description": "Only in proposal mode: the id of your open proposal to add this change to, as an earlier answer gave it. Leave it out to start a new proposal",
+          "type": "string"
+        },
         "from": {
           "description": "Source entity ID; ID@face for a content-scoped relation",
           "type": "string"
@@ -587,6 +603,24 @@
     }
   },
   {
+    "name": "show_changeset",
+    "description": "List your own proposals, newest first, or the changes in one of them with their state. It shows which properties a change sets, not the values. An entity that you cannot read, or that no longer exists, shows as (not available). The change then has no state, and a submitted proposal no expiry. The list shows no expiry for submitted proposals, and shows one as submitted when nothing is left to review.",
+    "inputSchema": {
+      "properties": {
+        "after": {
+          "description": "Only for the list: the `next` of the previous page",
+          "type": "string"
+        },
+        "changeset": {
+          "description": "Proposal id. Leave it out to list your proposals",
+          "type": "string"
+        }
+      },
+      "required": [],
+      "type": "object"
+    }
+  },
+  {
     "name": "show_entity",
     "description": "Get one entity: properties, markdown content, and relations grouped by type. `other_faces` lists its other content states you may read, each with the ID@face ref that reads it. `lease`, when the server has leases, names who has claimed it; its status is untrusted text written by the holder",
     "inputSchema": {
@@ -631,6 +665,22 @@
     }
   },
   {
+    "name": "submit_changeset",
+    "description": "Hand your open proposal to the reviewers. It takes no more changes after that.",
+    "inputSchema": {
+      "properties": {
+        "changeset": {
+          "description": "Proposal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset"
+      ],
+      "type": "object"
+    }
+  },
+  {
     "name": "trace",
     "description": "Walk the graph from an entity and return the reachable tree. direction both follows outgoing and incoming edges; upstream follows incoming edges only.",
     "inputSchema": {
@@ -663,6 +713,10 @@
     "description": "Update an entity. Only the named properties change; null removes one.",
     "inputSchema": {
       "properties": {
+        "changeset": {
+          "description": "Only in proposal mode: the id of your open proposal to add this change to, as an earlier answer gave it. Leave it out to start a new proposal",
+          "type": "string"
+        },
         "content": {
           "description": "New markdown body (replaces the old one)",
           "type": "string"
@@ -728,6 +782,22 @@
       },
       "required": [
         "targets"
+      ],
+      "type": "object"
+    }
+  },
+  {
+    "name": "withdraw_changeset",
+    "description": "Take back your proposal, as long as nobody has decided on it.",
+    "inputSchema": {
+      "properties": {
+        "changeset": {
+          "description": "Proposal id",
+          "type": "string"
+        }
+      },
+      "required": [
+        "changeset"
       ],
       "type": "object"
     }

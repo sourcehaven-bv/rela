@@ -369,7 +369,7 @@ func dispatchWebhookAction(ctx context.Context, h *writeHandler, rec *webhookRec
 	}
 
 	ctx = principal.With(ctx, principal.Principal{
-		User: idpWebhookUserPrefix + claims.Event,
+		User: principal.IDPWebhookPrefix + claims.Event,
 		Tool: principal.ToolWebhookReceiver,
 	})
 	ctx, err := acl.BindRequest(readtime.Ensure(ctx, nowFunc), h.acl())

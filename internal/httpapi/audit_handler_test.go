@@ -19,7 +19,18 @@ import (
 // it was asked.
 type fakeAuditLog struct {
 	entries []audit.Entry
+	values  map[int64][]audit.FieldChange
 	queries []audit.SubjectQuery
+}
+
+func (f *fakeAuditLog) Values(_ context.Context, seqs []int64) (map[int64][]audit.FieldChange, error) {
+	out := map[int64][]audit.FieldChange{}
+	for _, s := range seqs {
+		if v, ok := f.values[s]; ok {
+			out[s] = v
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeAuditLog) ForEntity(

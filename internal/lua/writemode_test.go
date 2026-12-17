@@ -66,9 +66,10 @@ func collectFunctions(prefix string, tbl *lua.LTable, out map[string]bool) {
 	})
 }
 
-// refusedByManager are the graph writes. The entity manager refuses them in
-// proposal mode and records the attempt, so the runtime does not wrap them.
-var refusedByManager = []string{
+// proposingBindings are the graph writes. In proposal mode the writer behind
+// them proposes, or refuses where nothing can be proposed, so the runtime does
+// not wrap them.
+var proposingBindings = []string{
 	"rela.create_entity", "rela.update_entity", "rela.delete_entity",
 	"rela.create_relation", "rela.delete_relation",
 }
@@ -176,7 +177,7 @@ func refusedByGuard() []string {
 // what it does in proposal mode: refuse it in modeGuarded, or list it here.
 func TestEveryBindingIsClassified(t *testing.T) {
 	registered := registeredBindings(fullWriter(context.Background(), t, nil))
-	known := slices.Concat(refusedByGuard(), refusedByManager, allowedBindings)
+	known := slices.Concat(refusedByGuard(), proposingBindings, allowedBindings)
 	for _, name := range registered {
 		if slices.ContainsFunc(pureModules, func(m string) bool { return strings.HasPrefix(name, m) }) {
 			continue

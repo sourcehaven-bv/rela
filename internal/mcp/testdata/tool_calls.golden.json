@@ -156,6 +156,12 @@
     "text": "[{\"id\":\"REQ-001\",\"type\":\"requirement\",\"title\":\"First requirement\",\"status\":\"accepted\"},{\"id\":\"REQ-002\",\"type\":\"requirement\",\"title\":\"Second requirement\",\"status\":\"draft\"},{\"id\":\"REQ-003\",\"type\":\"requirement\",\"title\":\"Third requirement\",\"status\":\"accepted\"}]"
   },
   {
+    "tool": "show_changeset",
+    "args": "{}",
+    "isError": false,
+    "text": "{\n  \"changesets\": []\n}"
+  },
+  {
     "tool": "show_entity",
     "args": "{\"id\":\"REQ-001\"}",
     "isError": false,
@@ -166,6 +172,12 @@
     "args": "{\"pile\":\"Mine\"}",
     "isError": false,
     "text": "{\"id\":\"PIL-AAAA\",\"name\":\"Mine\",\"icon\":\"star\",\"count\":2,\"items\":[{\"id\":\"REQ-002\",\"type\":\"requirement\",\"title\":\"Second requirement\",\"address\":\"REQ-002\"},{\"id\":\"REQ-001\",\"type\":\"requirement\",\"title\":\"First requirement\",\"address\":\"REQ-001\"}]}"
+  },
+  {
+    "tool": "submit_changeset",
+    "args": "{\"changeset\":\"CS-000001\"}",
+    "isError": true,
+    "text": "you have no proposal with this id, or it has expired; start a new one"
   },
   {
     "tool": "trace",
@@ -184,5 +196,11 @@
     "args": "{\"targets\":[{\"tool\":\"search_entities\",\"args\":{\"query\":\"x\"}}]}",
     "isError": true,
     "text": "targets[0]: tool must be one of show_entity, list_entities, list_relations, list_comments"
+  },
+  {
+    "tool": "withdraw_changeset",
+    "args": "{\"changeset\":\"CS-000001\"}",
+    "isError": true,
+    "text": "you have no proposal with this id, or it has expired; start a new one"
   }
 ]

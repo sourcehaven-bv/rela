@@ -1676,6 +1676,10 @@ type SidebarResponse struct {
 	// the principal may create and for which a create form resolves. A UI
 	// hint, like InlineCreate; the create endpoint re-authorizes.
 	Create []SidebarCreate `json:"create,omitempty"`
+	// AfterCreate is "stay" when the current space keeps the user on the
+	// page after a create from its Create menu or a sidebar group's "+".
+	// Empty: the UI opens the new entity.
+	AfterCreate string `json:"after_create,omitempty"`
 	// QuickCreate is the current space's `quick_create:` actions, filtered
 	// as Create is, in config order. A UI hint; the create endpoint
 	// re-authorizes.
@@ -1981,16 +1985,24 @@ type ViewSection struct {
 	// from the entry, which is already gated for the reader.
 	Totals []SectionTotal `json:"totals,omitempty"`
 
-	// Hide names the row parts a list, cards, content or nested section
-	// leaves off: [SectionHideType] for `hide_type`, [SectionHideID] for
-	// `hide_id`. Presentation only; omitted when empty.
+	// Hide names what the section leaves off the page: the row parts a
+	// list, cards, content or nested section drops ([SectionHideType] for
+	// `hide_type`, [SectionHideID] for `hide_id`), and for an entry
+	// properties section the fields without a value
+	// ([SectionHideEmptyFields] for `hide_empty_fields`). Presentation only;
+	// omitted when empty.
 	Hide []string `json:"hide,omitempty"`
 }
 
 // Values of [ViewSection.Hide].
+//
+// SectionHideEmptyFields asks the client to leave out the fields of an entry
+// properties section that have no value. Every field still travels, so a
+// client can offer to show them; one that ignores the value shows them all.
 const (
-	SectionHideType = "type"
-	SectionHideID   = "id"
+	SectionHideType        = "type"
+	SectionHideID          = "id"
+	SectionHideEmptyFields = "empty_fields"
 )
 
 // SectionTotal is one line of [ViewSection.Totals].

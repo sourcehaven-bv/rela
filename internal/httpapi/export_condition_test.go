@@ -14,7 +14,7 @@ import (
 //
 // handleV1ExportList reads through scopedSortedEntities, which applies the
 // ACL, the filters, the sort and the query scope — but the view `condition:`
-// is applied in listPage, one layer above. So an export of a conditioned list
+// is applied in listPageIn, one layer above. So an export of a conditioned list
 // emitted rows the list itself excludes, and the export handler's own comment
 // ("Reuses the exact read path the list view uses, so export can't widen past
 // the view") was not true of the condition.

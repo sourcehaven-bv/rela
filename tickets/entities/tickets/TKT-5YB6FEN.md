@@ -13,3 +13,6 @@ status: backlog
 A guide for proposal mode (configuring the write mode, reviewing changesets) in
 docs-project, and a section in the ACL security guide on why proposal mode is
 the defence against AI writers and what it does not cover.
+
+Name the risks that remain: a script with `http` can call rela's public address,
+and a token without a listed `principal_type` writes live.

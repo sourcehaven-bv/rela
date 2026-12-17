@@ -653,3 +653,35 @@ func TestPiles_WriteThroughWorldMiddleware(t *testing.T) {
 		t.Fatalf("items = %v", addresses(got))
 	}
 }
+
+func TestPiles_MoveWithinReadablePile(t *testing.T) {
+	app, d := newPilesApp(t)
+	p := createPile(t, app, d, "alice", "Order", "FEAT-1", "POL-1@draft", "POL-1@published")
+	if !p.Movable {
+		t.Fatal("personal pile missing move capability")
+	}
+	policyOnly := pilesPolicy(t, app.store, "policy")
+	for _, tc := range []struct {
+		user string
+		acl  *acl.Declarative
+		body string
+		want int
+	}{
+		{"alice", d, `{"item":"POL-1@published","before":"FEAT-1"}`, http.StatusNoContent},
+		{"alice", d, `{"item":"POL-1@draft","after":"POL-1@published"}`, http.StatusNoContent},
+		{"alice", policyOnly, `{"item":"FEAT-1","before":"POL-1@draft"}`, http.StatusNotFound},
+		{"alice", policyOnly, `{"item":"POL-1@draft","after":"FEAT-1"}`, http.StatusNotFound},
+		{"alice", d, `{"item":"POL-1","before":"FEAT-1"}`, http.StatusNotFound},
+		{"alice", d, `{"item":"FEAT-1","after":"POL-1@draft","before":"POL-1@published"}`, http.StatusBadRequest},
+		{"bob", d, `{"item":"FEAT-1","before":"POL-1@draft"}`, http.StatusNotFound},
+	} {
+		rec := doPile(t, app, pileCall{user: tc.user, d: tc.acl, method: http.MethodPost, path: pilesPath + "/" + p.ID + "/items/_move", body: tc.body})
+		if rec.Code != tc.want {
+			t.Errorf("%s %s: %d %s", tc.user, tc.body, rec.Code, rec.Body)
+		}
+	}
+	got := decodePile(t, doPile(t, app, pileCall{user: "alice", d: d, method: http.MethodGet, path: pilesPath + "/" + p.ID}))
+	if strings.Join(addresses(got), ",") != "POL-1@published,POL-1@draft,FEAT-1" {
+		t.Errorf("order: %v", addresses(got))
+	}
+}

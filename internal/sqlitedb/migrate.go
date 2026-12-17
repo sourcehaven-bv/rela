@@ -12,7 +12,7 @@ import (
 // schemaVersion is the shape of the tables this binary expects. Bump it
 // whenever schemaSQL changes shape, and append the step that carries an
 // existing database forward to [migrations].
-const schemaVersion = 46
+const schemaVersion = 47
 
 // SchemaVersion reports the table shape this binary expects, so the CLI can
 // show a real number rather than prose.
@@ -439,6 +439,12 @@ var migrations = []migration{
 		// version captured (TKT-OS513VI). Older rows read as direct writes.
 		to:    46,
 		apply: addColumns(proposalColumns),
+	},
+	{
+		// v46 → v47: the values of audited property changes (TKT-60J7BMC).
+		// A new table; older records have no values.
+		to:    47,
+		apply: sqlSteps(auditValuesDDL),
 	},
 }
 
