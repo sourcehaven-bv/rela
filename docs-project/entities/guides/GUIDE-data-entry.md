@@ -3308,6 +3308,14 @@ GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
