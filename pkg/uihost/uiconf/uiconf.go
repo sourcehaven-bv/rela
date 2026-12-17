@@ -92,6 +92,10 @@ type (
 	Form = dataentryconfig.Form
 	// FormField is one field of a [Form].
 	FormField = dataentryconfig.FormField
+	// FormStep groups fields and relations behind one visibility condition.
+	FormStep = dataentryconfig.FormStep
+	// FormRelation describes a link offered by a form.
+	FormRelation = dataentryconfig.FormRelation
 	// ChannelPresentation is one entry of `channels:`.
 	ChannelPresentation = dataentryconfig.ChannelPresentation
 	// Query is one entry of `queries:`: a named selection rela applies on
