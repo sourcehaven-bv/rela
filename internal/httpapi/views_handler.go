@@ -766,9 +766,7 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	case entry.List != "":
 		item.Href = "/list/" + entry.List
 		item.Icon = derived.List
-		if entry.Open == dataentryconfig.NavOpenFlyout {
-			item.Flyout = &v1.SidebarFlyout{List: entry.List}
-		}
+		item.Flyout = sidebarFlyout(entry.Open, v1.SidebarFlyout{List: entry.List})
 	case entry.Kanban != "":
 		item.Href = "/kanban/" + entry.Kanban
 		item.Icon = derived.Kanban
@@ -789,9 +787,7 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 		item.Icon = derived.Dashboard
 	case entry.Dashboard.IsSet():
 		item.Href = "/dashboard/" + entry.Dashboard.Name()
-		if entry.Open == dataentryconfig.NavOpenFlyout {
-			item.Flyout = &v1.SidebarFlyout{Dashboard: entry.Dashboard.Name()}
-		}
+		item.Flyout = sidebarFlyout(entry.Open, v1.SidebarFlyout{Dashboard: entry.Dashboard.Name()})
 		item.Icon = derived.Dashboard
 	case entry.Search:
 		item.Href = "/search"
@@ -835,6 +831,13 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	}
 
 	return item
+}
+
+func sidebarFlyout(open string, target v1.SidebarFlyout) *v1.SidebarFlyout {
+	if open != dataentryconfig.NavOpenFlyout {
+		return nil
+	}
+	return &target
 }
 
 // sidebarWeight is the sidebar weight of an entry placed at p: main only for
