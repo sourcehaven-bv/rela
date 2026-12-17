@@ -3,7 +3,7 @@
 # Variables
 build_dir := "bin"
 # Keep these in sync with .github/workflows/ci.yml (lint and arch-lint jobs).
-golangci_lint_version := "v2.11.4"
+golangci_lint_version := "v2.13.0"
 go_arch_lint_version := "v1.15.0"
 # Each golangci-lint run type-checks the whole module and can use GBs of RAM.
 # GOMEMLIMIT makes Go free memory sooner; --allow-serial-runners makes a second

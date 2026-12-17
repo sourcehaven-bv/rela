@@ -67,6 +67,8 @@ func normalizeValue(v any, typ string) (out any, changed int, err error) {
 			changed += n
 		}
 		return list, changed, nil
+	case map[any]any:
+		return nil, 0, fmt.Errorf("map keys must be strings")
 	case map[string]any:
 		m := make(map[string]any, len(val))
 		for k, item := range val {
