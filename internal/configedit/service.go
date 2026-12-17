@@ -219,7 +219,7 @@ func (s *Service) Snapshot() (*Snapshot, error) {
 	}
 	return &Snapshot{
 		Version: cur.version(), Schema: cur.schemaTree, DataEntry: cur.dataEntryTree, Flows: cur.flowsTree,
-		Editable: editable,
+		Editable: editableSnapshot(),
 	}, nil
 }
 

@@ -158,6 +158,21 @@ func RegisterUI(name string, v UIValidator) {
 	})
 }
 
+// RegisterLayoutUI works like [RegisterUI] and allows Configure to edit
+// area fields in screens.*.layout and groups.* under this UI. The validator
+// must check area ids, destinations, spans and presentations on save.
+//
+// Nil: rejected, as for [RegisterUI].
+func RegisterLayoutUI(name string, v UIValidator) {
+	if v == nil {
+		dataentryconfig.RegisterLayoutUI(name, nil)
+		return
+	}
+	dataentryconfig.RegisterLayoutUI(name, func(sec UISection, cfg *dataentryconfig.Config) []string {
+		return v(sec, New(cfg))
+	})
+}
+
 // UIMessagePath puts the path of `ui.<name>:` before msg, a message
 // relative to that block, by the rule [RegisterUI] applies.
 func UIMessagePath(name, msg string) string { return dataentryconfig.UIMessagePath(name, msg) }

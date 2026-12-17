@@ -2,10 +2,13 @@ package configedit
 
 import (
 	"cmp"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 )
 
 // File names the configuration file a tree belongs to.
@@ -738,14 +741,49 @@ func anyMatch(patterns, path []string, fn func(pattern, path []string) bool) boo
 	return false
 }
 
+// An opt-in UI can expose the area vocabulary. Never infer permission
+// to delete an entire screen (which may contain unrelated locked settings).
+func layoutFields(name string) []string {
+	if name == "" {
+		return nil
+	}
+	var fields []string
+	for _, base := range []string{"screens.*.layout.[]", "groups.*.[]"} {
+		prefix := "ui." + name + "." + base + "."
+		for _, key := range []string{"id", "use", "view", "label", "entity", "select"} {
+			fields = append(fields, prefix+key)
+		}
+		for _, size := range []string{"slim", "compact", "medium", "expanded", "wide"} {
+			fields = append(fields, prefix+"span."+size, prefix+"presentation."+size)
+		}
+	}
+	return fields
+}
+
+func editableSnapshot() map[File][]string {
+	out := maps.Clone(editable)
+	out[DataEntryFile] = slices.Concat(out[DataEntryFile], layoutFields(dataentryconfig.LayoutUI()))
+	return out
+}
+
+func layoutMatch(file File, path []string, fn func([]string, []string) bool) bool {
+	if file != DataEntryFile || len(path) < 4 || path[0] != "ui" || path[1] != dataentryconfig.LayoutUI() {
+		return false
+	}
+	if path[2] != "groups" && (path[2] != "screens" || len(path) < 5 || path[4] != "layout") {
+		return false
+	}
+	return anyMatch(layoutFields(path[1]), path, fn)
+}
+
 func isEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), match)
+	return anyMatch(editable[file], normalize(file, path), match) || layoutMatch(file, path, match)
 }
 
 // holdsEditable reports whether something under path is editable, which is
 // what makes removing the whole of it allowed.
 func holdsEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), prefixOf)
+	return anyMatch(editable[file], normalize(file, path), prefixOf) || layoutMatch(file, path, prefixOf)
 }
 
 // A Violation is an edit the Configure space may not make.

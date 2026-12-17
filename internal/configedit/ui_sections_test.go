@@ -190,3 +190,21 @@ func TestAllowlist_UISections(t *testing.T) {
 		})
 	}
 }
+
+func TestLayoutFields(t *testing.T) {
+	if layoutFields("") != nil {
+		t.Fatal("unregistered UI")
+	}
+	fields := layoutFields("planner")
+	for path, want := range map[string]bool{
+		"ui.planner.screens.work.layout.[].span.slim": true,
+		"ui.planner.groups.tasks.[].select":           true,
+		"ui.planner.screens.work.layout.[].script":    false,
+		"ui.planner.screens.work.actions":             false,
+		"ui.other.groups.tasks.[].id":                 false,
+	} {
+		if anyMatch(fields, strings.Split(path, "."), match) != want {
+			t.Error(path)
+		}
+	}
+}

@@ -167,3 +167,16 @@ func TestInvalidFormConditions(t *testing.T) {
 		}
 	}
 }
+
+func TestRegisterLayoutUIRefusesInvalidRegistration(t *testing.T) {
+	for _, v := range []UIValidator{nil, func(UISection, *Config) []string { return nil }} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("accepted a nil validator or second UI")
+				}
+			}()
+			RegisterLayoutUI("other", v)
+		}()
+	}
+}

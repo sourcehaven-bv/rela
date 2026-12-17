@@ -63,6 +63,7 @@ const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamMark untyped st
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamProperty untyped string
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamQueryScope untyped string
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamRelation untyped string
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.RegisterLayoutUI(name string, v github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator)
 func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.RegisterUI(name string, v github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator)
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Sankey = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Sankey
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.SortSpec = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.SortSpec
