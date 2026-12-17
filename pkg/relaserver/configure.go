@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
@@ -75,7 +76,35 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	slog.Warn("configuration editing is on: principals holding config:edit can change " +
 		"schema.yaml, app.yaml and the flows.yaml triggers, and run data migrations from the browser")
-	return cs.Handler(httpapi.ConfigurePath), nil
+	return nestedConfigure(cs.Handler(httpapi.ConfigurePath)), nil
+}
+
+type recordWriteKey struct{}
+
+type recordWrite struct {
+	g         *generation
+	suspended atomic.Bool
+}
+
+// nestedConfigure handles synchronous UI loopback saves. The enclosing
+// submit is itself waiting for this call, so counting it as a record writer
+// would make the drain wait for itself. Suspend that one count before the
+// save mutex (two simultaneous submits must both leave the drain). Keep
+// inflight untouched so retirement still waits for the UI response.
+// A UI must issue save or migrate as its only write in a submission.
+func nestedConfigure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		write, _ := r.Context().Value(recordWriteKey{}).(*recordWrite)
+		exclusive := r.URL.Path == httpapi.ConfigurePath+"/save" || r.URL.Path == httpapi.ConfigurePath+"/migrate"
+		if write != nil && exclusive && r.Method == http.MethodPost && write.suspended.CompareAndSwap(false, true) {
+			write.g.writes.Add(-1)
+			defer func() {
+				write.g.writes.Add(1)
+				write.suspended.Store(false)
+			}()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // configureHost gives the Configure API what it needs from the running

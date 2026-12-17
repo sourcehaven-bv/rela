@@ -681,8 +681,8 @@ is `purple`.
 
 This is the one list of color names. Every key that takes a color accepts
 every hue and alias: `styles:`, a list group's `color`, and the `color` of a
-calendar, gantt or sankey source. Only `styles:` and the dashboard matrix also
-take a shade or your own name.
+calendar, gantt or sankey source. `styles:`, the dashboard matrix and a list
+group's `color` also take a shade or your own name.
 
 Every hue except `purple` has the shades `50`, `100`, `200`, `300`, `400`,
 `500`, `600`, `700`, `800` and `900`. `50` is the lightest and `900` the
@@ -2985,7 +2985,7 @@ lists:
 | Key        | Type   | Description |
 |------------|--------|-------------|
 | `property` | string | The property to group by. Required. It must be a single value, not a `list: true` property. |
-| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (a hue or alias from [Color names](#color-names)). Needs an enum property. |
+| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (any [color name](#color-names): a hue such as `red`, a shade such as `red/700`, or a name under `palette.colors`). Needs an enum property. |
 | `buckets`  | string or map | `relative` groups a date by how far away it is; a map such as `{ by: month }` groups it by calendar unit. See [Date buckets](#date-buckets). |
 | `labels`   | map    | Section titles for the date buckets. Only with `buckets`. |
 | `max_rows` | int    | How many rows the list loads, from 1 to 2000. Default 500. |
@@ -7192,7 +7192,7 @@ navigation:
 | `page`      | An [entity page](#entity-pages) for the list's entity type. An entry opens that page for its entity. Without `page`, an entry opens the entity's detail view. |
 | `limit`     | The most entries to show, from 1 to 50. The default is 20. |
 | `initial`   | A letter badge in front of each entry. Set `property` for the first letter of one of the row's properties, or `relation` for the first letter of a related entity's title, such as the owner. `direction` picks the side of the relation, and is needed only when the relation connects the type to itself. |
-| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
+| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. In a space with [`after_create: stay`](#spaces) the current page stays instead. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
 | `status`    | A count of related rows on each entry. See [Counts and children](#counts-and-children). |
 | `children`  | Related rows one level under each entry. See [Counts and children](#counts-and-children). |
 
@@ -7521,6 +7521,7 @@ spaces:
 | `permission` | no       | Hide the space from the switcher for users who lack this ACL permission |
 | `home`       | no       | The page the space opens on: one navigation destination |
 | `create`     | no       | Entity types the Create menu offers in this space, in order |
+| `after_create` | no     | `open` (default) or `stay`: where the app goes after a create; see below |
 | `quick_create` | no     | Up to three quick create actions; see below |
 | `navigation` | no       | The space's sidebar, in the same shape as [Navigation](#navigation) |
 | `builtins`   | no       | Hide or gate the built-in sidebar rows in this space; see [Built-in sidebar rows](#built-in-sidebar-rows-builtins) |
@@ -7582,6 +7583,26 @@ the view's own order. A type the space does not create is not added. On an
 narrows to the types it can link, then orders them by the open tab. The
 entity view (`/entity/<type>/<id>`) and documents keep `create:` order. There
 is no setting for this.
+
+**`after_create:`** says where the app goes after an item is created from
+the space's Create menu or from the "+" of a sidebar group:
+
+| Value            | After a create                                                   |
+| ---------------- | ---------------------------------------------------------------- |
+| `open` (default) | The new item's page opens                                         |
+| `stay`           | The current page stays and refreshes. A message names the new item and has an Open button |
+
+Both values create in a dialog over the current page. This is a different
+setting from a section's `create: { flow: }`, which chooses between that
+dialog (`modal`) and a full-page form (`page`).
+
+```yaml
+spaces:
+  - id: projects
+    label: "Projects"
+    create: [task, project]
+    after_create: stay
+```
 
 **`permission:`** keeps a space out of the switcher of a user who does not hold
 the permission. It works like `permission:` on a navigation entry. It is a
@@ -7663,6 +7684,8 @@ With spaces configured, the response has three more fields:
   page the space opens on, as a path without the space prefix.
 - `space` is the id of the current space.
 - `create` is the current space's Create menu. It is left out when empty.
+- `after_create` is `"stay"` when the current space sets `after_create: stay`.
+  It is left out otherwise.
 - `navigation` is the current space's navigation, filtered as usual.
 
 Without `spaces:` none of these fields appear.
@@ -7884,7 +7907,9 @@ The relation for a created type is chosen as follows:
    in two directions counts as two.
 
 The relation is chosen when the create dialog opens. Each item made with
-"Create & add another" is linked too.
+"Create & add another" is linked too. With
+[`after_create: stay`](#spaces) the page stays open and the tab shows the new
+item; otherwise the new item's page opens.
 
 On an entity page, the Create menu offers only the types it can link by these
 rules. A type for which no link is made is left out, so the offer can change
