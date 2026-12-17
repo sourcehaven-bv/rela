@@ -33,14 +33,17 @@ const (
 	// BuiltinAbout is the About button in the sidebar footer. It shows only
 	// when the About dialog has something to say; this can only hide it
 	// further.
-	BuiltinAbout BuiltinRow = "about"
+	BuiltinAbout     BuiltinRow = "about"
+	BuiltinNavFilter BuiltinRow = "nav_filter"
+	BuiltinTheme     BuiltinRow = "theme"
+	BuiltinPiles     BuiltinRow = "piles"
 )
 
 // BuiltinRows lists every built-in row in sidebar order, then the as-of
 // picker and the footer buttons.
 var BuiltinRows = []BuiltinRow{
 	BuiltinSearch, BuiltinInbox, BuiltinFlowTasks, BuiltinFlowRuns, BuiltinAnalysis, BuiltinAsOf,
-	BuiltinShortcuts, BuiltinSettings, BuiltinAbout,
+	BuiltinShortcuts, BuiltinSettings, BuiltinAbout, BuiltinNavFilter, BuiltinTheme, BuiltinPiles,
 }
 
 // BuiltinConfig says whether one built-in sidebar row is shown.

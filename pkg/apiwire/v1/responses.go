@@ -1356,7 +1356,8 @@ type SidebarEntities struct {
 
 // SidebarFlyout names the view a sidebar entry opens as a flyout.
 type SidebarFlyout struct {
-	List string `json:"list"`
+	List      string `json:"list,omitempty"`
+	Dashboard string `json:"dashboard,omitempty"`
 }
 
 // NavStatusResponse is the body of GET /api/v1/_nav_status: the status each
