@@ -13,6 +13,7 @@ body:
   "count": 1,
   "created": "2025-03-01T09:00:00Z",
   "updated": "2025-03-01T09:00:00Z",
+  "movable": true,
   "items": [
     {
       "id": "TKT-1",
