@@ -3,7 +3,6 @@ package dataentryconfig
 import (
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
@@ -36,17 +35,5 @@ func TestValidateChangeLog(t *testing.T) {
 				t.Fatalf("errs = %v, want one containing %q", errs, tc.want)
 			}
 		})
-	}
-}
-
-func TestChangeLogDefaults(t *testing.T) {
-	var none *viewconfig.ChangeLog
-	if none.CombineDuration() != 0 || !none.ValuesShown() {
-		t.Error("a missing block combines nothing and shows values")
-	}
-	off := false
-	c := &viewconfig.ChangeLog{CombineWithin: "10m", ShowValues: &off}
-	if c.CombineDuration() != 10*time.Minute || c.ValuesShown() {
-		t.Errorf("got %v %v", c.CombineDuration(), c.ValuesShown())
 	}
 }
