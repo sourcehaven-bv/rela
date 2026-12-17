@@ -1,5 +1,6 @@
 import type { RowMove } from 'rela-components/components/table/types'
 import type { moveRelation } from '@/api/entities'
+import { PAGE_TAB_SCOPE } from '@/types'
 import type { RelationOrder, RelationPosition, RelationType, SidebarPage } from '@/types'
 
 /**
@@ -17,7 +18,7 @@ export function tabIsRelationOrdered(
 ): boolean {
   const pageTab = page?.tabs.find((t) => t.id === tab)
   const links = pageTab?.links
-  if (pageTab?.scope === 'along' || links?.length !== 1) return false
+  if (pageTab?.scope === PAGE_TAB_SCOPE.along || links?.length !== 1) return false
   const [link] = links
   const orderable = relations.get(link.relation)?.orderable
   return link.direction === 'incoming' ? orderable?.incoming === true : orderable?.outgoing === true

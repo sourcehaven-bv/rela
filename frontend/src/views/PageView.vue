@@ -68,6 +68,7 @@ import { entityDisplayTitle } from '@/utils/entityDisplay'
 import { entityRef } from '@/utils/entityRef'
 import { isInputFocused } from '@/utils/dom'
 import { pageTabPath, routeTabId } from '@/utils/pageContext'
+import { PAGE_TAB_SCOPE } from '@/types'
 import type { PageScope, PageTabView, SidebarPageTab } from '@/types'
 
 const props = defineProps<{
@@ -246,14 +247,17 @@ const viewProps = computed((): Record<string, unknown> => {
   if (!tab?.target) return {}
   const key = tab.view === 'document' || tab.view === 'dashboard' ? 'name' : 'id'
   const out: Record<string, unknown> = { [key]: tab.target }
-  if (anchorId.value && (tab.scope === 'relation' || tab.scope === 'along')) {
+  if (
+    anchorId.value &&
+    (tab.scope === PAGE_TAB_SCOPE.relation || tab.scope === PAGE_TAB_SCOPE.along)
+  ) {
     out.pageScope = {
       page: props.page,
       tab: tab.id,
       entity: anchorId.value,
       ...(anchor.value ? { ref: entityRef(anchor.value) } : {}),
     }
-  } else if (anchorId.value && tab.scope === 'root') {
+  } else if (anchorId.value && tab.scope === PAGE_TAB_SCOPE.root) {
     // A root tab starts at the anchor: a timeline's root, a document's
     // entry entity, or the entity a dashboard counts for.
     const rootProp = rootProps[tab.view] ?? 'root'

@@ -1635,6 +1635,12 @@ export type PageTabView =
   | 'dashboard'
   | 'detail'
 
+export const PAGE_TAB_SCOPE = {
+  relation: 'relation',
+  along: 'along',
+  root: 'root',
+} as const
+
 /** One tab of a page that this principal may see. */
 export interface SidebarPageTab {
   id: string
@@ -1650,7 +1656,7 @@ export interface SidebarPageTab {
    * reaches, `root` starts a gantt at the entity. The server applies the
    * narrowing from its own config; the SPA only names the tab.
    */
-  scope?: 'relation' | 'along' | 'root'
+  scope?: (typeof PAGE_TAB_SCOPE)[keyof typeof PAGE_TAB_SCOPE]
   relation?: string
   direction?: 'outgoing' | 'incoming'
   /** The question shown above the view on a steps page. */
