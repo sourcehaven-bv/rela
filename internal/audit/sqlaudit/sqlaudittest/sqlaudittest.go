@@ -8,6 +8,8 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"maps"
+	"slices"
 	"sync"
 	"testing"
 	"time"
@@ -67,6 +69,8 @@ func RunAll(t *testing.T, newHarness func(t *testing.T) Harness) {
 		{"SinkDrainsOnClose", testSinkDrainsOnClose},
 		{"VerifyPagesLongLog", testVerifyPagesLongLog},
 		{"ConcurrentAppends", testConcurrentAppends},
+		{"ValuesStayOutOfTheChain", testValuesStayOutOfTheChain},
+		{"PruneDropsValues", testPruneDropsValues},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -714,4 +718,48 @@ func testConcurrentAppends(t *testing.T, h Harness) {
 		require.NoError(t, err)
 	}
 	require.Equal(t, int64(workers*perWorker), verifyOK(t, h.Log).Rows)
+}
+
+// withValues returns rec(i) carrying a status change from "open" to "done".
+func withValues(i int) audit.Record {
+	r := rec(i)
+	r.Values = audit.FieldChanges(map[string]any{"status": "open"}, map[string]any{"status": "done"},
+		[]string{"status"})
+	return r
+}
+
+// testValuesStayOutOfTheChain: a record's values are kept beside its row,
+// read back by seq, never in the hashed doc, and erasable without breaking
+// the chain (TKT-60J7BMC).
+func testValuesStayOutOfTheChain(t *testing.T, h Harness) {
+	ctx := context.Background()
+	require.NoError(t, h.Log.Append(ctx, withValues(1)))
+	require.NoError(t, h.Log.Append(ctx, rec(2)))
+
+	require.NotContains(t, string(readRow(t, h, 1).Doc), `"done"`, "values must not enter the hashed doc")
+	got, err := h.Log.Values(ctx, []int64{1, 2, 99})
+	require.NoError(t, err)
+	require.Equal(t, map[int64][]audit.FieldChange{1: {
+		{Name: "status", Old: json.RawMessage(`"open"`), New: json.RawMessage(`"done"`)},
+	}}, got)
+
+	n, err := h.Log.PurgeValues(ctx, "CTL-1", "")
+	require.NoError(t, err)
+	require.Equal(t, int64(1), n)
+	got, err = h.Log.Values(ctx, []int64{1})
+	require.NoError(t, err)
+	require.Empty(t, got)
+	verifyOK(t, h.Log)
+}
+
+// testPruneDropsValues: a prune deletes the values of the rows it deletes.
+func testPruneDropsValues(t *testing.T, h Harness) {
+	ctx := context.Background()
+	require.NoError(t, clockAt(h, t0).Append(ctx, withValues(1)))
+	require.NoError(t, clockAt(h, t0.Add(48*time.Hour)).Append(ctx, withValues(2)))
+	_, err := clockAt(h, t0.Add(72*time.Hour)).Prune(ctx, t0.Add(24*time.Hour), rec(0))
+	require.NoError(t, err)
+	got, err := h.Log.Values(ctx, []int64{1, 2})
+	require.NoError(t, err)
+	require.Equal(t, []int64{2}, slices.Collect(maps.Keys(got)))
 }

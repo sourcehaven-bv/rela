@@ -121,7 +121,7 @@ func TestAudit_AC1_EntityUpdateRecordsChangedPropertyNames(t *testing.T) {
 	updated := res.Entity.Clone()
 	updated.SetString("title", "Modified")
 	updated.SetString("status", "accepted")
-	if _, err := mgr.UpdateEntity(context.Background(), updated); err != nil {
+	if _, err = mgr.UpdateEntity(context.Background(), updated); err != nil {
 		t.Fatalf("UpdateEntity: %v", err)
 	}
 
@@ -146,6 +146,36 @@ func TestAudit_AC1_EntityUpdateRecordsChangedPropertyNames(t *testing.T) {
 	// Values must NOT appear (secret-leak defense).
 	if strings.Contains(updateRec.Summary, "Modified") || strings.Contains(updateRec.Summary, "accepted") {
 		t.Errorf("Summary leaks property values: %q", updateRec.Summary)
+	}
+	// They travel beside the record instead, for the gated change list
+	// (TKT-60J7BMC), and stay out of its JSON.
+	got := map[string]audit.FieldChange{}
+	for _, fc := range updateRec.Values {
+		got[fc.Name] = fc
+	}
+	if string(got["title"].Old) != `"Initial"` || string(got["title"].New) != `"Modified"` {
+		t.Errorf("title values = %+v", got["title"])
+	}
+	if string(got["status"].New) != `"accepted"` {
+		t.Errorf("status values = %+v", got["status"])
+	}
+	doc, err := json.Marshal(updateRec)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(string(doc), "Modified") {
+		t.Errorf("record JSON carries values: %s", doc)
+	}
+}
+
+// TestAudit_FieldChangesElidesLargeValues: a value over the cap is kept as
+// elided, not stored.
+func TestAudit_FieldChangesElidesLargeValues(t *testing.T) {
+	t.Parallel()
+	big := strings.Repeat("x", audit.MaxFieldValueBytes)
+	got := audit.FieldChanges(map[string]any{"body": "a"}, map[string]any{"body": big}, []string{"body"})
+	if len(got) != 1 || !got[0].Elided || got[0].Old != nil || got[0].New != nil {
+		t.Errorf("FieldChanges = %+v, want one elided change", got)
 	}
 }
 
@@ -667,7 +697,7 @@ func TestAudit_IfExistsReplaceUsesCascadeLabel(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateEntity checklist: %v", err)
 	}
-	if _, err := mgr.CreateRelation(context.Background(),
+	if _, err = mgr.CreateRelation(context.Background(),
 		entity.RelationKey{From: req.Entity.ID, Type: "has-checklist", To: cl.Entity.ID}, entity.RelationOptions{}); err != nil {
 		t.Fatalf("CreateRelation: %v", err)
 	}
@@ -677,7 +707,7 @@ func TestAudit_IfExistsReplaceUsesCascadeLabel(t *testing.T) {
 	// Drive the replace via UpdateEntity → automation → cascade.
 	updated := req.Entity.Clone()
 	updated.SetString("status", "accepted")
-	if _, err := mgr.UpdateEntity(context.Background(), updated); err != nil {
+	if _, err = mgr.UpdateEntity(context.Background(), updated); err != nil {
 		t.Fatalf("UpdateEntity: %v", err)
 	}
 

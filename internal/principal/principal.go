@@ -610,6 +610,10 @@ func ValidSystemName(name string) bool {
 // a `system:`-shaped subject cannot use it as an acting identity.
 const ReservedPrefix = "system:"
 
+// IDPWebhookPrefix is the user prefix the identity provider webhook runs
+// as: `webhook:<event>`. It is not reserved, but it names no person.
+const IDPWebhookPrefix = "webhook:"
+
 // IntegrationPrefix namespaces the identities connectors run as
 // (TKT-01KZSO): `integration:basecamp` is the Basecamp connector. An operator
 // names one as `run_as` on a scheduled task or a background automation

@@ -249,6 +249,7 @@ components:
   localproject:     { in: internal/localproject }
   # The keychain host config, secrets and settings of a local project.
   keychainhost:     { in: internal/keychainhost }
+  viewconfig:       { in: pkg/uihost/viewconfig }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -878,6 +879,7 @@ deps:
       - dataentryconfig
   httpapi:
     mayDependOn:
+      - viewconfig
       # mailbrand.Source: the app's look for mail.render in action scripts.
       - mailbrand
       - actionproposal
@@ -1019,6 +1021,7 @@ deps:
       - ygo
   dataentryconfig:
     mayDependOn:
+      - viewconfig
       - filter
       - git
       - icondefs
