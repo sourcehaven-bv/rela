@@ -103,8 +103,10 @@ type Candidate interface {
 	Discard()
 }
 
-// Deps are the Service's collaborators, all required.
+// Deps supplies the Service's required collaborators and the optional layout UI.
 type Deps struct {
+	// LayoutUI names the registered layout validator. Empty keeps layouts locked.
+	LayoutUI   string
 	Files      Files
 	Validator  Validator
 	Counter    Counter
@@ -219,7 +221,7 @@ func (s *Service) Snapshot() (*Snapshot, error) {
 	}
 	return &Snapshot{
 		Version: cur.version(), Schema: cur.schemaTree, DataEntry: cur.dataEntryTree, Flows: cur.flowsTree,
-		Editable: editableSnapshot(),
+		Editable: editableSnapshot(s.deps.LayoutUI),
 	}, nil
 }
 
@@ -555,7 +557,7 @@ func (p *prepared) version(cur *current) string {
 // applyDraft applies each edited file of d to p, and records what changed
 // and what may not be edited. It returns the edited flows.yaml tree, or nil
 // when flows.yaml is not edited.
-func (p *prepared) applyDraft(cur *current, d *Draft) (any, error) {
+func (p *prepared) applyDraft(cur *current, d *Draft, layoutUI string) (any, error) {
 	var flowsAfter any
 	for _, f := range []struct {
 		file   File
@@ -588,7 +590,7 @@ func (p *prepared) applyDraft(cur *current, d *Draft) (any, error) {
 		for _, path := range changedPaths(f.before, after, nil) {
 			p.changed = append(p.changed, string(f.file)+":"+path)
 		}
-		for _, v := range CheckEdit(f.file, f.before, after) {
+		for _, v := range checkEdit(f.file, f.before, after, layoutUI) {
 			p.problems = append(p.problems, Problem{
 				Code: "locked", File: v.File, Path: v.Path,
 				Message: fmt.Sprintf("%s cannot be %s in the app; edit %s directly.", v.Path, v.Change, v.File),
@@ -611,7 +613,7 @@ func (s *Service) prepare(ctx context.Context, cur *current, d *Draft) (*prepare
 	}
 	p := &prepared{schema: cur.schema, dataEntry: cur.dataEntry, flows: cur.flowsBytes()}
 
-	flowsAfter, err := p.applyDraft(cur, d)
+	flowsAfter, err := p.applyDraft(cur, d, s.deps.LayoutUI)
 	if err != nil {
 		return nil, err
 	}

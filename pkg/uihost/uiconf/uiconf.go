@@ -173,6 +173,10 @@ func RegisterLayoutUI(name string, v UIValidator) {
 	})
 }
 
+// LayoutUI returns the name registered with [RegisterLayoutUI], or an
+// empty string when the linked UI does not opt in to editable layouts.
+func LayoutUI() string { return dataentryconfig.LayoutUI() }
+
 // UIMessagePath puts the path of `ui.<name>:` before msg, a message
 // relative to that block, by the rule [RegisterUI] applies.
 func UIMessagePath(name, msg string) string { return dataentryconfig.UIMessagePath(name, msg) }

@@ -39,6 +39,7 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.GanttSource = github.com/S
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Grid = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Grid
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Kanban = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Kanban
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.KanbanCardField = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.KanbanCardField
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.LayoutUI() string
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.List = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.List
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListColumn = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListColumn
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListGroup = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListGroup

@@ -208,3 +208,14 @@ func TestLayoutFields(t *testing.T) {
 		}
 	}
 }
+
+func TestLayoutEditsRequireMatchingUI(t *testing.T) {
+	before := treeOf(t, `{"ui":{"planner":{"screens":{"work":{"layout":[{"id":"a","label":"A"}]}}}}}`)
+	after := treeOf(t, `{"ui":{"planner":{"screens":{"work":{"layout":[{"id":"a","label":"B"}]}}}}}`)
+	for _, name := range []string{"", "other", "planner"} {
+		got := checkEdit(DataEntryFile, before, after, name)
+		if (len(got) == 0) != (name == "planner") {
+			t.Errorf("UI %q, refusals %v", name, got)
+		}
+	}
+}
