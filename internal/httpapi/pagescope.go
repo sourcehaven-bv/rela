@@ -11,7 +11,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
@@ -207,8 +206,8 @@ func anchorWalk(
 	if err != nil {
 		return nil, fmt.Errorf("%w: page scope: %w", errListLoad, err)
 	}
-	along := &rollup.Along{Segments: rollup.SegmentsOf(steps), MaxDepth: depth}
-	ids, over, err := r.WithRowCap(pageWalkRowCap).Reach(ctx, along, e.ID, rowType, worldScopeFrom(ctx))
+	ids, over, err := r.WithRowCap(pageWalkRowCap).Reach(
+		ctx, steps, depth, e.ID, rowType, worldScopeFrom(ctx))
 	switch {
 	case err != nil:
 		return nil, fmt.Errorf("%w: page scope: %w", errACLListQuery, err)

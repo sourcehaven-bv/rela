@@ -220,14 +220,7 @@ func compileSegments(
 	for _, p := range stepProblems {
 		problems = append(problems, fmt.Sprintf("%s: %s", at, p))
 	}
-	return SegmentsOf(steps), reach, problems
-}
-
-// SegmentsOf converts resolved along steps to walk segments.
-func SegmentsOf(steps []metamodel.AlongStep) []Segment {
-	segs := make([]Segment, len(steps))
-	copy(segs, steps)
-	return segs
+	return steps, reach, problems
 }
 
 // compileNode compiles one visited type's condition, or says why it is

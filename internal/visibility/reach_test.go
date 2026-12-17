@@ -40,7 +40,7 @@ func reachWalk(t *testing.T, depth int, along ...string) *rollup.Along {
 	if problems != nil {
 		t.Fatal(problems)
 	}
-	return &rollup.Along{Segments: rollup.SegmentsOf(steps), MaxDepth: depth}
+	return &rollup.Along{Segments: steps, MaxDepth: depth}
 }
 
 type reachStore struct {
@@ -113,7 +113,8 @@ func reach(
 	if err != nil {
 		t.Fatal(err)
 	}
-	ids, over, err := r.WithRowCap(rowCap).Reach(context.Background(), along, "INI-1", "task", store.TrivialScope())
+	ids, over, err := r.WithRowCap(rowCap).Reach(
+		context.Background(), along.Segments, along.MaxDepth, "INI-1", "task", store.TrivialScope())
 	if err != nil {
 		t.Fatal(err)
 	}
