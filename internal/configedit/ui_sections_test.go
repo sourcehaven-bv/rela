@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/migration"
 )
 
@@ -45,14 +46,14 @@ func TestSave_OldUILayoutWritesUIDeck(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	de := snap.DataEntry.(*Map)
+	de := snap.DataEntry.(*configtree.Map)
 	if _, ok := de.Get("quick_entry"); ok {
 		t.Fatal("the snapshot shows the old layout")
 	}
 	ui, _ := de.Get("ui")
-	deck, _ := ui.(*Map).Get("deck")
-	qe, _ := deck.(*Map).Get("quick_entry")
-	qe.(*Map).Set("form", "g")
+	deck, _ := ui.(*configtree.Map).Get("deck")
+	qe, _ := deck.(*configtree.Map).Get("quick_entry")
+	qe.(*configtree.Map).Set("form", "g")
 	raw, err := json.Marshal(de)
 	if err != nil {
 		t.Fatal(err)
@@ -87,7 +88,7 @@ func TestSave_OldUILayoutWritesUIDeck(t *testing.T) {
 func TestSave_UnmigratedAuditHasNoMigrationNote(t *testing.T) {
 	h := newHarness(t, counts{}, nil)
 	h.svc.deps.MigrateDataEntry = migrateDataEntry
-	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) { s.Set("description", "x") }))
+	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) { s.Set("description", "x") }))
 	if err != nil || !res.Saved {
 		t.Fatalf("save = %+v, %v", res, err)
 	}
@@ -148,74 +149,5 @@ func TestRead_MigrationErrorIsUnsupported(t *testing.T) {
 	h.svc.deps.MigrateDataEntry = func([]byte) ([]byte, []string, error) { return nil, nil, context.Canceled }
 	if _, err := h.svc.Snapshot(); err == nil || !strings.Contains(err.Error(), "cannot be edited") {
 		t.Fatalf("err = %v", err)
-	}
-}
-
-// TestAllowlist_UISections pins design decision 4: only
-// ui.deck.quick_entry is editable, and no UI block can be removed.
-func TestAllowlist_UISections(t *testing.T) {
-	cases := []struct {
-		name, before, after string
-		refused             string
-	}{
-		{"edit quick entry form", `{"ui":{"deck":{"quick_entry":{"form":"a"}}}}`,
-			`{"ui":{"deck":{"quick_entry":{"form":"b"}}}}`, ""},
-		{"add quick entry", `{}`, `{"ui":{"deck":{"quick_entry":{"form":"b","list":"l"}}}}`, ""},
-		{"remove quick entry", `{"ui":{"deck":{"quick_entry":{"form":"a"},"about":{"version":"1"}}}}`,
-			`{"ui":{"deck":{"about":{"version":"1"}}}}`, ""},
-		{"clear quick entry list", `{"ui":{"deck":{"quick_entry":{"form":"a","list":"l"}}}}`,
-			`{"ui":{"deck":{"quick_entry":{"form":"a"}}}}`, ""},
-		{"edit about version", `{"ui":{"deck":{"about":{"version":"1"}}}}`,
-			`{"ui":{"deck":{"about":{"version":"2"}}}}`, "ui.deck.about.version"},
-		{"add another UI's key", `{}`, `{"ui":{"x":{"y":1}}}`, "ui.x.y"},
-		{"edit another UI's key", `{"ui":{"x":{"y":1}}}`, `{"ui":{"x":{"y":2}}}`, "ui.x.y"},
-		{"remove ui", `{"ui":{"deck":{"quick_entry":{"form":"a"}}}}`, `{}`, "ui"},
-		{"remove ui.deck", `{"ui":{"deck":{"quick_entry":{"form":"a"}},"x":{"y":1}}}`,
-			`{"ui":{"x":{"y":1}}}`, "ui.deck"},
-		{"remove another UI", `{"ui":{"deck":{"quick_entry":{"form":"a"}},"sail":{"y":1}}}`,
-			`{"ui":{"deck":{"quick_entry":{"form":"a"}}}}`, "ui.sail"},
-	}
-	for _, tc := range cases {
-		t.Run(tc.name, func(t *testing.T) {
-			got := CheckEdit(DataEntryFile, treeOf(t, tc.before), treeOf(t, tc.after))
-			if tc.refused == "" {
-				if len(got) != 0 {
-					t.Fatalf("refused %+v", got)
-				}
-				return
-			}
-			if len(got) != 1 || got[0].Path != tc.refused {
-				t.Fatalf("got %+v, want one refusal of %s", got, tc.refused)
-			}
-		})
-	}
-}
-
-func TestLayoutFields(t *testing.T) {
-	if layoutFields("") != nil {
-		t.Fatal("unregistered UI")
-	}
-	fields := layoutFields("planner")
-	for path, want := range map[string]bool{
-		"ui.planner.screens.work.layout.[].span.slim": true,
-		"ui.planner.groups.tasks.[].select":           true,
-		"ui.planner.screens.work.layout.[].script":    false,
-		"ui.planner.screens.work.actions":             false,
-		"ui.other.groups.tasks.[].id":                 false,
-	} {
-		if anyMatch(fields, strings.Split(path, "."), match) != want {
-			t.Error(path)
-		}
-	}
-}
-
-func TestLayoutEditsRequireMatchingUI(t *testing.T) {
-	before := treeOf(t, `{"ui":{"planner":{"screens":{"work":{"layout":[{"id":"a","label":"A"}]}}}}}`)
-	after := treeOf(t, `{"ui":{"planner":{"screens":{"work":{"layout":[{"id":"a","label":"B"}]}}}}}`)
-	for _, name := range []string{"", "other", "planner"} {
-		got := checkEdit(DataEntryFile, before, after, name)
-		if (len(got) == 0) != (name == "planner") {
-			t.Errorf("UI %q, refusals %v", name, got)
-		}
 	}
 }

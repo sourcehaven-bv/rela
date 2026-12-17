@@ -5,6 +5,8 @@ import (
 	"encoding/json"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 const captureDataEntry = `app:
@@ -46,20 +48,20 @@ func newCaptureHarness(t *testing.T, schedules string) *harness {
 }
 
 // cardAt returns the dashboard card at index i of a data-entry tree.
-func cardAt(de *Map, i int) *Map {
+func cardAt(de *configtree.Map, i int) *configtree.Map {
 	dash, _ := de.Get("dashboard")
-	cards, _ := dash.(*Map).Get("cards")
-	return cards.([]any)[i].(*Map)
+	cards, _ := dash.(*configtree.Map).Get("cards")
+	return cards.([]any)[i].(*configtree.Map)
 }
 
 // dataEntryDraft edits the data-entry tree with fn and wraps it in a Draft.
-func (h *harness) dataEntryDraft(t *testing.T, fn func(de *Map)) *Draft {
+func (h *harness) dataEntryDraft(t *testing.T, fn func(de *configtree.Map)) *Draft {
 	t.Helper()
 	snap, err := h.svc.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	de := snap.DataEntry.(*Map)
+	de := snap.DataEntry.(*configtree.Map)
 	fn(de)
 	raw, err := json.Marshal(de)
 	if err != nil {
@@ -72,21 +74,24 @@ func TestSave_CapturedCard(t *testing.T) {
 	tests := []struct {
 		name      string
 		schedules string
-		edit      func(*Map)
+		edit      func(*configtree.Map)
 		refused   bool
 	}{
 		{"a captured card's display", captureSchedules,
-			func(de *Map) { cardAt(de, 0).Set("display", "sum"); cardAt(de, 0).Set("property", "title") }, true},
+			func(de *configtree.Map) { cardAt(de, 0).Set("display", "sum"); cardAt(de, 0).Set("property", "title") }, true},
 		{"its title moved to another card", captureSchedules,
-			func(de *Map) { cardAt(de, 0).Set("title", "Was open"); cardAt(de, 1).Set("title", "Open tasks") }, true},
+			func(de *configtree.Map) {
+				cardAt(de, 0).Set("title", "Was open")
+				cardAt(de, 1).Set("title", "Open tasks")
+			}, true},
 		{"a second card with its title", captureSchedules,
-			func(de *Map) { cardAt(de, 1).Set("title", "Open tasks") }, true},
+			func(de *configtree.Map) { cardAt(de, 1).Set("title", "Open tasks") }, true},
 		{"another card", captureSchedules,
-			func(de *Map) { cardAt(de, 1).Set("display", "ratio") }, false},
+			func(de *configtree.Map) { cardAt(de, 1).Set("display", "ratio") }, false},
 		{"no schedules.yaml", "",
-			func(de *Map) { cardAt(de, 0).Set("display", "ratio") }, false},
+			func(de *configtree.Map) { cardAt(de, 0).Set("display", "ratio") }, false},
 		{"schedules.yaml that does not parse", "tasks: [",
-			func(de *Map) { cardAt(de, 1).Set("display", "ratio") }, true},
+			func(de *configtree.Map) { cardAt(de, 1).Set("display", "ratio") }, true},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -115,9 +120,9 @@ func TestSave_CapturedCardSchema(t *testing.T) {
       display: max
       property: notes
 `)
-	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		notes, _ := taskProps(s).Get("notes")
-		notes.(*Map).Set("description", "free text")
+		notes.(*configtree.Map).Set("description", "free text")
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -126,9 +131,9 @@ func TestSave_CapturedCardSchema(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 
-	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		state, _ := taskProps(s).Get("state")
-		state.(*Map).Set("description", "where it is")
+		state.(*configtree.Map).Set("description", "where it is")
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -145,9 +150,9 @@ func TestSave_CapturedCardListCondition(t *testing.T) {
 	h.files["app.yaml"] = []byte(strings.Replace(captureDataEntry,
 		"  tasks:\n    entity_type: task\n",
 		"  tasks:\n    entity_type: task\n    condition: state == 'open'\n", 1))
-	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		state, _ := taskProps(s).Get("state")
-		state.(*Map).Set("description", "where it is")
+		state.(*configtree.Map).Set("description", "where it is")
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -156,9 +161,9 @@ func TestSave_CapturedCardListCondition(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 
-	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		notes, _ := taskProps(s).Get("notes")
-		notes.(*Map).Set("description", "free text")
+		notes.(*configtree.Map).Set("description", "free text")
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -172,12 +177,12 @@ func TestSave_CapturedCardListCondition(t *testing.T) {
 // changes the captured figure.
 func TestSave_CapturedCardDefaultScope(t *testing.T) {
 	h := newCaptureHarness(t, captureSchedules)
-	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		e, _ := s.Get("entities")
-		task, _ := e.(*Map).Get("task")
-		scopes := &Map{}
+		task, _ := e.(*configtree.Map).Get("task")
+		scopes := &configtree.Map{}
 		scopes.Set("default", "entity.state == 'open'")
-		task.(*Map).Set("query_scopes", scopes)
+		task.(*configtree.Map).Set("query_scopes", scopes)
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -201,9 +206,9 @@ func TestSave_CapturedCardTransitive(t *testing.T) {
       display: max
       property: score
 `)
-	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+	res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 		state, _ := taskProps(s).Get("state")
-		state.(*Map).Set("description", "where it is")
+		state.(*configtree.Map).Set("description", "where it is")
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -212,8 +217,8 @@ func TestSave_CapturedCardTransitive(t *testing.T) {
 		t.Fatalf("result = %+v", res)
 	}
 
-	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
-		taskProps(s).Set("estimate", &Map{Keys: []string{"type"}, Values: []any{"integer"}})
+	res, err = h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
+		taskProps(s).Set("estimate", &configtree.Map{Keys: []string{"type"}, Values: []any{"integer"}})
 	}))
 	if err != nil {
 		t.Fatal(err)
@@ -232,9 +237,9 @@ func TestSave_CapturedCardRawConditionText(t *testing.T) {
 			h.files["app.yaml"] = []byte(strings.Replace(captureDataEntry,
 				"  tasks:\n    entity_type: task\n",
 				"  tasks:\n    entity_type: task\n    condition: "+cond+"\n", 1))
-			res, err := h.svc.Save(context.Background(), h.draft(t, func(s *Map) {
+			res, err := h.svc.Save(context.Background(), h.draft(t, func(s *configtree.Map) {
 				state, _ := taskProps(s).Get("state")
-				state.(*Map).Set("description", "where it is")
+				state.(*configtree.Map).Set("description", "where it is")
 			}))
 			if err != nil {
 				t.Fatal(err)

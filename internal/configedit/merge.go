@@ -8,20 +8,16 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
+
 	"gopkg.in/yaml.v3"
 )
-
-// identityKeys are the keys that name an item in a configuration list, in the
-// order they are tried. A list item is matched to its old self by the first
-// of these it carries, so reordering a list moves each item's YAML node, and
-// its comments, along with it.
-var identityKeys = []string{"name", "id", "property", "relation", "group", "label", "entity", "list", "form"}
 
 // Apply applies an edited tree to a YAML file and returns the new contents.
 //
 // Nodes whose value did not change are reused as they are, so their comments
 // and quoting survive. A mapping takes its key order from the tree; a list
-// matches items by identity (see identityKeys) and otherwise by position.
+// matches items by identity (see configtree.IdentityKeys) and otherwise by position.
 // The result is then laid back over the original text (see keepLayout), so
 // blank lines and every untouched line stay byte-identical.
 func Apply(original []byte, tree any) ([]byte, error) {
@@ -80,8 +76,8 @@ func readsBackAs(text string, tree any) bool {
 // are ignored, and numbers compare by value, since 1.0 is written as 1.
 func equalTree(a, b any) bool {
 	switch x := a.(type) {
-	case *Map:
-		y, ok := b.(*Map)
+	case *configtree.Map:
+		y, ok := b.(*configtree.Map)
 		if !ok || len(x.Keys) != len(y.Keys) {
 			return false
 		}
@@ -119,7 +115,7 @@ func parseTree(text string) (any, error) {
 	if err := yaml.Unmarshal([]byte(text), &doc); err != nil {
 		return nil, err
 	}
-	return FromYAML(&doc)
+	return configtree.FromYAML(&doc)
 }
 
 // encode writes a document with a two-space indent, the indent rela's files
@@ -139,7 +135,7 @@ func encode(doc *yaml.Node) (string, error) {
 
 func mergeValue(old *yaml.Node, v any) (*yaml.Node, error) {
 	switch t := v.(type) {
-	case *Map:
+	case *configtree.Map:
 		if old != nil && old.Kind == yaml.MappingNode {
 			return mergeMap(old, t)
 		}
@@ -168,7 +164,7 @@ func mergeValue(old *yaml.Node, v any) (*yaml.Node, error) {
 	}
 }
 
-func mergeMap(old *yaml.Node, m *Map) (*yaml.Node, error) {
+func mergeMap(old *yaml.Node, m *configtree.Map) (*yaml.Node, error) {
 	oldPairs := make(map[string][2]*yaml.Node, len(old.Content)/2)
 	for i := 0; i+1 < len(old.Content); i += 2 {
 		oldPairs[old.Content[i].Value] = [2]*yaml.Node{old.Content[i], old.Content[i+1]}
@@ -230,7 +226,7 @@ func matchItems(oldItems []*yaml.Node, items []any) []int {
 	}
 	// The index an item had when the file was read is the surest match.
 	for i, item := range items {
-		if m, ok := item.(*Map); ok && m.HasOrigin && m.Origin < len(oldItems) && !used[m.Origin] {
+		if m, ok := item.(*configtree.Map); ok && m.HasOrigin && m.Origin < len(oldItems) && !used[m.Origin] {
 			matches[i], used[m.Origin] = m.Origin, true
 		}
 	}
@@ -268,7 +264,7 @@ func nodeIdentity(n *yaml.Node) (string, bool) {
 	if n.Kind != yaml.MappingNode {
 		return "", false
 	}
-	for _, key := range identityKeys {
+	for _, key := range configtree.IdentityKeys {
 		for i := 0; i+1 < len(n.Content); i += 2 {
 			if n.Content[i].Value == key && n.Content[i+1].Kind == yaml.ScalarNode {
 				return key + "=" + n.Content[i+1].Value, true
@@ -284,8 +280,8 @@ func treeIdentity(v any) (string, bool) {
 		return "=" + t, true
 	case json.Number:
 		return "=" + t.String(), true
-	case *Map:
-		for _, key := range identityKeys {
+	case *configtree.Map:
+		for _, key := range configtree.IdentityKeys {
 			if val, ok := t.Get(key); ok {
 				switch s := val.(type) {
 				case string:
@@ -302,7 +298,7 @@ func treeIdentity(v any) (string, bool) {
 // sameScalar reports whether a scalar node already holds the tree value, so
 // the node, with its quoting and comments, can be kept.
 func sameScalar(n *yaml.Node, v any) bool {
-	old := scalarValue(n)
+	old := configtree.ScalarValue(n)
 	switch a := old.(type) {
 	case json.Number:
 		b, ok := v.(json.Number)
@@ -346,7 +342,7 @@ func newNode(v any) (*yaml.Node, error) {
 			n.Content = append(n.Content, c)
 		}
 		return n, nil
-	case *Map:
+	case *configtree.Map:
 		n := &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"}
 		for i, key := range t.Keys {
 			c, err := newNode(t.Values[i])

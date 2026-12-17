@@ -23,6 +23,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -181,9 +182,9 @@ func TestConfigure_RemoteMCPChannelsFollowSave(t *testing.T) {
 		Schema  json.RawMessage `json:"schema"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &snap))
-	tree, err := configedit.UnmarshalTree(snap.Schema)
+	tree, err := configtree.UnmarshalTree(snap.Schema)
 	require.NoError(t, err)
-	schema := tree.(*configedit.Map)
+	schema := tree.(*configtree.Map)
 	taskProperties(t, schema).Set("due", mapOf("type", "date"))
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)

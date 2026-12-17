@@ -1,4 +1,4 @@
-package configedit
+package configtree
 
 import (
 	"os"
@@ -348,7 +348,7 @@ func TestCheckEdit_NamedDashboards(t *testing.T) {
 // The real files must pass unchanged, and a list item moved around keeps
 // passing as long as only its editable keys differ.
 func TestCheckEdit_RealFilesUnchanged(t *testing.T) {
-	for file, name := range map[File]string{SchemaFile: "testdata/schema.yaml", DataEntryFile: "testdata/app.yaml"} {
+	for file, name := range map[File]string{SchemaFile: "../configedit/testdata/schema.yaml", DataEntryFile: "../configedit/testdata/app.yaml"} {
 		src, err := os.ReadFile(name)
 		if err != nil {
 			t.Fatal(err)
@@ -363,7 +363,7 @@ func TestCheckEdit_RealFilesUnchanged(t *testing.T) {
 func TestChangedPaths(t *testing.T) {
 	before := treeOf(t, "a:\n  b: 1\n  c: [x]\nd: 2\n")
 	after := treeOf(t, "a:\n  b: 2\n  c: [x, y]\ne: 3\n")
-	got := strings.Join(changedPaths(before, after, nil), " ")
+	got := strings.Join(ChangedPaths(before, after, nil), " ")
 	if want := "a.b a.c e d"; got != want {
 		t.Fatalf("got %q, want %q", got, want)
 	}

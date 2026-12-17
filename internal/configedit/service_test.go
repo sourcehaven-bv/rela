@@ -14,6 +14,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
@@ -187,13 +188,13 @@ func newHarness(t *testing.T, c counts, ready error) *harness {
 }
 
 // draft edits the schema tree with fn and wraps it in a Draft.
-func (h *harness) draft(t *testing.T, fn func(schema *Map)) *Draft {
+func (h *harness) draft(t *testing.T, fn func(schema *configtree.Map)) *Draft {
 	t.Helper()
 	snap, err := h.svc.Snapshot()
 	if err != nil {
 		t.Fatal(err)
 	}
-	schema := snap.Schema.(*Map)
+	schema := snap.Schema.(*configtree.Map)
 	fn(schema)
 	raw, err := json.Marshal(schema)
 	if err != nil {
@@ -202,22 +203,22 @@ func (h *harness) draft(t *testing.T, fn func(schema *Map)) *Draft {
 	return &Draft{BaseVersion: snap.Version, Schema: raw}
 }
 
-func taskProps(schema *Map) *Map {
+func taskProps(schema *configtree.Map) *configtree.Map {
 	e, _ := schema.Get("entities")
-	task, _ := e.(*Map).Get("task")
-	props, _ := task.(*Map).Get("properties")
-	return props.(*Map)
+	task, _ := e.(*configtree.Map).Get("task")
+	props, _ := task.(*configtree.Map).Get("properties")
+	return props.(*configtree.Map)
 }
 
-func setStatusValues(vals ...any) func(*Map) {
-	return func(schema *Map) {
+func setStatusValues(vals ...any) func(*configtree.Map) {
+	return func(schema *configtree.Map) {
 		types, _ := schema.Get("types")
-		st, _ := types.(*Map).Get("status")
-		st.(*Map).Set("values", vals)
+		st, _ := types.(*configtree.Map).Get("status")
+		st.(*configtree.Map).Set("values", vals)
 	}
 }
 
-func renameNotes(schema *Map) {
+func renameNotes(schema *configtree.Map) {
 	props := taskProps(schema)
 	for i, k := range props.Keys {
 		if k == "notes" {
@@ -236,10 +237,10 @@ func codes(ps []Problem) string {
 
 func TestSave_LabelChangeNeedsNoMigration(t *testing.T) {
 	h := newHarness(t, counts{}, nil)
-	d := h.draft(t, func(s *Map) {
+	d := h.draft(t, func(s *configtree.Map) {
 		e, _ := s.Get("entities")
-		task, _ := e.(*Map).Get("task")
-		task.(*Map).Set("label", "Job")
+		task, _ := e.(*configtree.Map).Get("task")
+		task.(*configtree.Map).Set("label", "Job")
 	})
 	res, err := h.svc.Save(context.Background(), d)
 	if err != nil {
@@ -311,17 +312,17 @@ func TestSave_Refusals(t *testing.T) {
 		name   string
 		acl    string
 		ready  error
-		edit   func(*Map)
+		edit   func(*configtree.Map)
 		rename []Rename
 		want   string
 	}{
-		{"locked key", "", nil, func(s *Map) {
+		{"locked key", "", nil, func(s *configtree.Map) {
 			e, _ := s.Get("entities")
-			task, _ := e.(*Map).Get("task")
-			task.(*Map).Set("scan_cmd", "rm -rf /")
+			task, _ := e.(*configtree.Map).Get("task")
+			task.(*configtree.Map).Set("scan_cmd", "rm -rf /")
 		}, nil, "locked"},
-		{"invalid schema", "", nil, func(s *Map) {
-			taskProps(s).Set("notes", &Map{Keys: []string{"type"}, Values: []any{"no-such-type"}})
+		{"invalid schema", "", nil, func(s *configtree.Map) {
+			taskProps(s).Set("notes", &configtree.Map{Keys: []string{"type"}, Values: []any{"no-such-type"}})
 		}, nil, "invalid"},
 		{"acl names removed property", "roles:\n  r:\n    redact: {task: [notes]}\n", nil,
 			renameNotes, []Rename{{EntityType: "task", From: "notes", To: "remarks"}}, "acl_reference"},
@@ -450,8 +451,8 @@ func TestSave_MigrationFailureRollsForward(t *testing.T) {
 func TestSave_BusyWritesRefuse(t *testing.T) {
 	h := newHarness(t, nil, nil)
 	h.act.pauseErr = errors.New("2 writes still running")
-	_, err := h.svc.Save(context.Background(), h.draft(t, func(schema *Map) {
-		taskProps(schema).Set("due", &Map{Keys: []string{"type"}, Values: []any{"date"}})
+	_, err := h.svc.Save(context.Background(), h.draft(t, func(schema *configtree.Map) {
+		taskProps(schema).Set("due", &configtree.Map{Keys: []string{"type"}, Values: []any{"date"}})
 	}))
 	if !errors.Is(err, ErrBusy) || string(h.files["schema.yaml"]) != testSchema {
 		t.Fatalf("err=%v", err)
