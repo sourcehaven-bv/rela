@@ -118,12 +118,12 @@ func (h *changesetsHandler) describe(w http.ResponseWriter, r *http.Request, id 
 	}
 	out := v1.Changeset{ChangesetSummary: changesetSummaryWire(sum), Ops: make([]v1.ChangesetOp, len(changes))}
 	for i, c := range changes {
-		props := c.Properties
+		props := c.PropertyNames
 		if props == nil {
 			props = []string{}
 		}
 		out.Ops[i] = v1.ChangesetOp{
-			Seq: c.Op, Kind: c.Kind, Type: c.Type, Target: c.Target, Properties: props, Body: c.Body,
+			Seq: c.Op, Kind: c.Kind, Type: c.Type, Target: c.Target, Properties: props, Body: c.ChangesBody,
 			State: string(c.State),
 		}
 	}
