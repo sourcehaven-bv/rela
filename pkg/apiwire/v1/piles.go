@@ -54,10 +54,12 @@ type PileItem struct {
 	Reason string `json:"reason,omitempty"`
 }
 
-// Pile is one pile with its readable items, newest first.
+// Pile is one pile with its readable items in pile order.
 type Pile struct {
 	PileSummary
-	Items []PileItem `json:"items"`
+	// Movable allows the owner to reorder visible items within this pile.
+	Movable bool       `json:"movable,omitempty"`
+	Items   []PileItem `json:"items"`
 }
 
 // PileList is the `GET /_piles` response: the owner's piles, oldest first,
@@ -92,4 +94,12 @@ type PileItemsRequest struct {
 // were new on the pile. It never says what an add evicted.
 type PileAdded struct {
 	Added int `json:"added"`
+}
+
+// PileMoveRequest places one item next to another using their pile addresses.
+// Set exactly one of Before and After.
+type PileMoveRequest struct {
+	Item   string `json:"item"`
+	Before string `json:"before,omitempty"`
+	After  string `json:"after,omitempty"`
 }

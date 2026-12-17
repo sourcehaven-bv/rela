@@ -2,6 +2,7 @@ package configedit
 
 import (
 	"cmp"
+	"maps"
 	"reflect"
 	"slices"
 	"strconv"
@@ -738,14 +739,55 @@ func anyMatch(patterns, path []string, fn func(pattern, path []string) bool) boo
 	return false
 }
 
-func isEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), match)
+// An opt-in UI can expose the area vocabulary. Never infer permission
+// to delete an entire screen (which may contain unrelated locked settings).
+func layoutFields(name string) []string {
+	if name == "" {
+		return nil
+	}
+	var fields []string
+	for _, base := range []string{"screens.*.layout.[]", "groups.*.[]"} {
+		prefix := "ui." + name + "." + base + "."
+		for _, key := range []string{"id", "use", "view", "label", "entity", "select"} {
+			fields = append(fields, prefix+key)
+		}
+		for _, size := range []string{"slim", "compact", "medium", "expanded", "wide"} {
+			fields = append(fields, prefix+"span."+size, prefix+"presentation."+size)
+		}
+	}
+	return fields
+}
+
+func editableSnapshot(layoutUI string) map[File][]string {
+	out := maps.Clone(editable)
+	out[DataEntryFile] = slices.Concat(out[DataEntryFile], layoutFields(layoutUI))
+	return out
+}
+
+type checker struct {
+	layouts []string
+	file    File
+	out     []Violation
+}
+
+func (c *checker) layoutMatch(path []string, fn func([]string, []string) bool) bool {
+	if c.file != DataEntryFile || len(c.layouts) == 0 || len(path) < 4 || path[0] != "ui" {
+		return false
+	}
+	if path[2] != "groups" && (path[2] != "screens" || len(path) < 5 || path[4] != "layout") {
+		return false
+	}
+	return anyMatch(c.layouts, path, fn)
+}
+
+func (c *checker) isEditable(path []string) bool {
+	return anyMatch(editable[c.file], normalize(c.file, path), match) || c.layoutMatch(path, match)
 }
 
 // holdsEditable reports whether something under path is editable, which is
 // what makes removing the whole of it allowed.
-func holdsEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), prefixOf)
+func (c *checker) holdsEditable(path []string) bool {
+	return anyMatch(editable[c.file], normalize(c.file, path), prefixOf) || c.layoutMatch(path, prefixOf)
 }
 
 // A Violation is an edit the Configure space may not make.
@@ -759,15 +801,14 @@ type Violation struct {
 // CheckEdit compares an edited tree with the file's current tree and returns
 // every change the allowlist refuses, in path order.
 func CheckEdit(file File, before, after any) []Violation {
-	c := checker{file: file}
+	return checkEdit(file, before, after, "")
+}
+
+func checkEdit(file File, before, after any, layoutUI string) []Violation {
+	c := checker{file: file, layouts: layoutFields(layoutUI)}
 	c.diff(nil, nil, before, after)
 	slices.SortFunc(c.out, func(a, b Violation) int { return cmp.Compare(a.Path, b.Path) })
 	return c.out
-}
-
-type checker struct {
-	file File
-	out  []Violation
 }
 
 func (c *checker) refuse(display []string, change string) {
@@ -905,7 +946,7 @@ func (c *checker) diff(path, display []string, before, after any) {
 	if reflect.DeepEqual(stripped(before), stripped(after)) {
 		return
 	}
-	if isEditable(c.file, path) {
+	if c.isEditable(path) {
 		// An editable value may change freely, but a mapping or list put
 		// in its place brings keys of its own, and those are checked.
 		if isContainer(after) && !isContainer(before) {
@@ -935,7 +976,7 @@ func (c *checker) diff(path, display []string, before, after any) {
 func (c *checker) diffList(path, display []string, before, after []any) {
 	itemPath := with(path, "[]")
 	if scalarList(before) && scalarList(after) {
-		if !reflect.DeepEqual(before, after) && !isEditable(c.file, itemPath) {
+		if !reflect.DeepEqual(before, after) && !c.isEditable(itemPath) {
 			c.refuse(display, "changed")
 		}
 		return
@@ -961,7 +1002,7 @@ func (c *checker) diffList(path, display []string, before, after []any) {
 func (c *checker) added(path, display []string, v any) {
 	switch t := v.(type) {
 	case *Map:
-		if len(t.Keys) == 0 && !holdsEditable(c.file, path) {
+		if len(t.Keys) == 0 && !c.holdsEditable(path) {
 			c.refuse(display, "added")
 		}
 		for i, k := range t.Keys {
@@ -969,7 +1010,7 @@ func (c *checker) added(path, display []string, v any) {
 		}
 	case []any:
 		if scalarList(t) {
-			if !isEditable(c.file, with(path, "[]")) {
+			if !c.isEditable(with(path, "[]")) {
 				c.refuse(display, "added")
 			}
 			return
@@ -978,7 +1019,7 @@ func (c *checker) added(path, display []string, v any) {
 			c.added(with(path, "[]"), with(display, strconv.Itoa(i)), item)
 		}
 	default:
-		if !isEditable(c.file, path) {
+		if !c.isEditable(path) {
 			c.refuse(display, "added")
 		}
 	}
@@ -989,12 +1030,12 @@ func (c *checker) removed(path, display []string, v any) {
 		c.refuse(display, "removed")
 		return
 	}
-	if isEditable(c.file, path) {
+	if c.isEditable(path) {
 		return
 	}
 	switch v.(type) {
 	case *Map, []any:
-		if holdsEditable(c.file, path) {
+		if c.holdsEditable(path) {
 			return
 		}
 	}

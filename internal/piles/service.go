@@ -398,7 +398,7 @@ func (s *Service) Delete(ctx context.Context, id string) (err error) {
 }
 
 // Add puts refs on top of one of the acting user's piles and reports how
-// many were new. The oldest items past [MaxItems] are evicted; on a declared
+// many were new. The bottom items past [MaxItems] are evicted; on a declared
 // pile read items go first.
 func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int, err error) {
 	defer func() { s.wakeActing(ctx, err) }()
@@ -418,7 +418,7 @@ func (s *Service) Add(ctx context.Context, id string, refs []entity.Ref) (_ int,
 		return 0, err
 	}
 	now := s.now().UTC()
-	opts := AddOptions{Now: now, MaxItems: MaxItems, Overflow: EvictOldest}
+	opts := AddOptions{Now: now, MaxItems: MaxItems, Overflow: EvictBottom}
 	if d, ok := s.declaration(p); ok {
 		if err := s.prune(ctx, p, d, now); err != nil {
 			return 0, err
@@ -754,7 +754,7 @@ type pushLimits struct {
 }
 
 var (
-	ownPush     = pushLimits{maxPiles: MaxPiles, overflow: EvictOldest}
+	ownPush     = pushLimits{maxPiles: MaxPiles, overflow: EvictBottom}
 	foreignPush = pushLimits{maxPiles: MaxForeignPiles, overflow: KeepExisting}
 )
 

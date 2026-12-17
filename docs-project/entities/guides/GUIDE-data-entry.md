@@ -3308,6 +3308,14 @@ GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
@@ -9360,8 +9368,11 @@ want to come back to: tickets to review, risks to discuss in a meeting, or
 search results to export. Each user keeps their own piles. Nobody else can
 see them.
 
-A pile is a stack. The newest item is at the top, and adding an item that is
-already on the pile does not add it again.
+New items go to the top of a pile. Adding an item that is already there
+does not add it again. In clients with a **Move** action, place one item
+before or after another in your own pile. Its added date stays the same.
+This affects only that pile. It leaves project priorities and everyone
+else's piles unchanged. Declared piles keep their automatic order.
 
 ### Adding to a pile
 
@@ -9394,7 +9405,7 @@ ignores case.
 
 Piles appear in the sidebar with a count of their items. The Piles group shows
 once you have a pile, so make your first one with **Add to pile**. Open a pile
-to see its items grouped by type, newest first. From there you can:
+to see its items in pile order within each type. From there you can:
 
 - tick items and remove them. **Undo** puts them back, at the top of the pile
   rather than where they were;
@@ -9542,9 +9553,9 @@ relation, an unknown icon and an unknown key.
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
-- A pile holds at most 500 items. When you add to a full pile, the oldest
-  items are dropped, so the pile keeps the 500 newest. An add never fails
-  because the pile is full. A declared pile drops read items first.
+- A pile holds at most 500 items. When you add to a full personal pile,
+  items drop off the bottom in the order you set. This removes them from
+  the pile only. A declared pile drops read items first.
 - A push by someone else follows stricter limits; see Privacy below.
 - Renaming an entity keeps it on every pile under its new id. Deleting an
   entity removes it from every pile. Deleting one face removes only that face.

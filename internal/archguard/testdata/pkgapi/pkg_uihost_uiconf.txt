@@ -29,12 +29,17 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Direction = github.com/Sou
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.DocumentConfig = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.DocumentConfig
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FilterControl = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FilterControl
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Form = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Form
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormCondition(ctx context.Context, expr string, kinds map[string]string, values map[string]string) (bool, error)
+type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormExpr struct{Op string "json:\"op\""; Text string "json:\"text,omitempty\""; Args []github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormExpr "json:\"args,omitempty\""}
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormField = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormField
+type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormRelation = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormRelation
+type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormStep = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormStep
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Gantt = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Gantt
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.GanttSource = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.GanttSource
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Grid = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Grid
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Kanban = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Kanban
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.KanbanCardField = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.KanbanCardField
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.LayoutUI() string
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.List = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.List
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListColumn = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListColumn
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListGroup = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ListGroup
@@ -51,6 +56,7 @@ type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Page = github.com/Sourceha
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PageHeader = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PageHeader
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PageTabScope = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PageTabScope
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.PaletteConfig
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.ParseFormExpr(source string, kinds map[string]string) (github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.FormExpr, error)
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Query = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Query
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryAnchor = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryAnchor
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParam = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParam
@@ -58,6 +64,7 @@ const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamMark untyped st
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamProperty untyped string
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamQueryScope untyped string
 const github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.QueryParamRelation untyped string
+func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.RegisterLayoutUI(name string, v github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator)
 func github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.RegisterUI(name string, v github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.UIValidator)
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Sankey = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.Sankey
 type github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.SortSpec = github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf.SortSpec

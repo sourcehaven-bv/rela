@@ -21,6 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // validateConfigEditing refuses --config-editing where it would be unsafe or
@@ -62,6 +63,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	h := configureHost{s: s}
 	cs, err := configedit.NewService(configedit.Deps{
+		LayoutUI:         uiconf.LayoutUI(),
 		Files:            files,
 		Validator:        h,
 		Counter:          h,

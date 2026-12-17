@@ -179,7 +179,7 @@ func (s *Store) onePile(ctx context.Context, query string, args ...any) (piles.P
 	return p, nil
 }
 
-// items returns one pile's items, newest first.
+// items returns one pile's items in pile order.
 func (s *Store) items(ctx context.Context, pileID string) ([]piles.Item, error) {
 	rows, err := s.db.Query(ctx, `
 		SELECT pile_id, `+itemColumns+` FROM pile_items
@@ -620,4 +620,54 @@ func split(refs []entity.Ref) (ids, faces []string) {
 		ids[i], faces[i] = r.ID, string(r.Face)
 	}
 	return ids, faces
+}
+
+// MoveItem permutes the existing sequence numbers under the same owner lock
+// as AddItems. Lock the item rows against concurrent removals too.
+func (s *Store) MoveItem(ctx context.Context, owner, id string, m piles.Move) error {
+	return s.inTx(ctx, func(tx pgx.Tx) error {
+		if err := lockOwner(ctx, tx, owner); err != nil {
+			return err
+		}
+		var key string
+		err := tx.QueryRow(ctx, `SELECT key FROM piles WHERE owner=$1 AND id=$2 FOR UPDATE`, owner, id).Scan(&key)
+		switch {
+		case errors.Is(err, pgx.ErrNoRows):
+			return piles.ErrNotFound
+		case err != nil:
+			return fmt.Errorf("pgpiles: lock pile: %w", err)
+		case key != "":
+			return piles.ErrLocked
+		}
+		rows, err := tx.Query(ctx, `SELECT entity_id, face, seq FROM pile_items WHERE pile_id=$1 ORDER BY seq DESC FOR UPDATE`, id)
+		if err != nil {
+			return fmt.Errorf("pgpiles: load order: %w", err)
+		}
+		defer rows.Close()
+		var refs []entity.Ref
+		var seq []int64
+		for rows.Next() {
+			var ref entity.Ref
+			var pos int64
+			if err = rows.Scan(&ref.ID, &ref.Face, &pos); err != nil {
+				return fmt.Errorf("pgpiles: read order: %w", err)
+			}
+			refs = append(refs, ref)
+			seq = append(seq, pos)
+		}
+		if err = rows.Err(); err != nil {
+			return fmt.Errorf("pgpiles: read items: %w", err)
+		}
+		if moveErr := piles.Place(refs, func(r entity.Ref) entity.Ref { return r }, m); moveErr != nil {
+			return moveErr
+		}
+		ids, faces := split(refs)
+		_, err = tx.Exec(ctx, `UPDATE pile_items i SET seq=r.seq
+   FROM unnest($2::text[], $3::text[], $4::bigint[]) AS r(entity_id, face, seq)
+   WHERE i.pile_id=$1 AND i.entity_id=r.entity_id AND i.face=r.face AND i.seq<>r.seq`, id, ids, faces, seq)
+		if err != nil {
+			return fmt.Errorf("pgpiles: move item: %w", err)
+		}
+		return nil
+	})
 }
