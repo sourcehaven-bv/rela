@@ -351,6 +351,7 @@ var editable = map[File][]string{
 		"spaces.[].label",
 		"spaces.[].icon",
 		"spaces.[].create.[]",
+		"spaces.[].after_create",
 		"spaces.[].quick_create.[].type",
 		"spaces.[].quick_create.[].label",
 

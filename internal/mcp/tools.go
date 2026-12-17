@@ -22,9 +22,9 @@ func (s *Server) registerTools() {
 	addTool(s, toolListWorlds(), func(ctx context.Context, _ *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		return handleListWorlds(ctx, snapshotFor(ctx, s).deps), nil
 	})
-	addTool(s, toolCreateEntity(), s.handleCreateEntity)
-	addTool(s, toolUpdateEntity(), s.handleUpdateEntity)
-	addTool(s, toolDeleteEntity(), s.handleDeleteEntity)
+	addTool(s, toolCreateEntity(changesetOption(s)...), proposing(s, s.handleCreateEntity))
+	addTool(s, toolUpdateEntity(changesetOption(s)...), proposing(s, s.handleUpdateEntity))
+	addTool(s, toolDeleteEntity(changesetOption(s)...), proposing(s, s.handleDeleteEntity))
 	addTool(s, toolRenameEntity(), s.handleRenameEntity)
 
 	// Relation tools
@@ -38,8 +38,8 @@ func (s *Server) registerTools() {
 	maps.DeleteFunc(reads, func(_ string, h mcpgo.ToolHandler) bool { return h == nil })
 	s.watch = newWatchHandler(s, reads)
 	addTool(s, toolWatch(s.watch.names), s.watch.handle)
-	addTool(s, toolCreateRelation(), s.handleCreateRelation)
-	addTool(s, toolDeleteRelation(), s.handleDeleteRelation)
+	addTool(s, toolCreateRelation(changesetOption(s)...), proposing(s, s.handleCreateRelation))
+	addTool(s, toolDeleteRelation(changesetOption(s)...), proposing(s, s.handleDeleteRelation))
 
 	// Graph tools
 	addTool(s, toolTrace(), bind(s, selTrace, traceHandler.handleTrace))
@@ -66,6 +66,7 @@ func (s *Server) registerTools() {
 
 	// Lease tools: only when the wiring supplies a lease service.
 	registerLeaseTools(s)
+	registerChangesetTools(s)
 
 	// Record tools: only when the wiring supplies a record service.
 	registerRecordTools(s)
@@ -140,36 +141,36 @@ func toolSearchEntities() *mcpgo.Tool {
 	)
 }
 
-func toolCreateEntity() *mcpgo.Tool {
-	return newTool("create_entity",
+func toolCreateEntity(extra ...toolOption) *mcpgo.Tool {
+	return newTool("create_entity", append([]toolOption{
 		withDescription("Create an entity. Call schema with the type first to see its properties."),
 		withString("type", required(), description("Entity type")),
 		withObject("properties", required(), description("Property map")),
 		withString("content", description("Markdown body")),
 		withString("id", description("Custom ID (only for types with id_type manual)")),
 		withString("face", description("Face to create; required for a type that declares faces")),
-	)
+	}, extra...)...)
 }
 
-func toolUpdateEntity() *mcpgo.Tool {
-	return newTool("update_entity",
+func toolUpdateEntity(extra ...toolOption) *mcpgo.Tool {
+	return newTool("update_entity", append([]toolOption{
 		withDescription("Update an entity. Only the named properties change; null removes one."),
 		withString("id", required(), description("Entity ID, or ID@face for one face of a faced type")),
 		withObject("properties", description("Properties to set; null removes")),
 		withString("content", description("New markdown body (replaces the old one)")),
 		withObject("rows", description("Row ops for rows properties: {prop: [{op: insert|update|remove, "+
 			"key, before, values}]}. update merges values (null removes a cell); keys come from the stored rows")),
-	)
+	}, extra...)...)
 }
 
-func toolDeleteEntity() *mcpgo.Tool {
-	return newTool("delete_entity",
+func toolDeleteEntity(extra ...toolOption) *mcpgo.Tool {
+	return newTool("delete_entity", append([]toolOption{
 		withDescription("Delete an entity, or one face of it"),
 		withString("id", required(), description("Entity ID; on a faced type name a face: ID@face deletes that face and its edges, "+
 			"and the last face deletes the entity")),
 		withBoolean("cascade", description("Also delete its relations (default false). "+
 			"An ID@face delete always removes the edges tailed at that face")),
-	)
+	}, extra...)...)
 }
 
 func toolRenameEntity() *mcpgo.Tool {
@@ -193,24 +194,24 @@ func toolListRelations() *mcpgo.Tool {
 	)
 }
 
-func toolCreateRelation() *mcpgo.Tool {
-	return newTool("create_relation",
+func toolCreateRelation(extra ...toolOption) *mcpgo.Tool {
+	return newTool("create_relation", append([]toolOption{
 		withDescription("Create a relation between two entities"),
 		withString("from", required(), description("Source entity ID; ID@face for a content-scoped relation")),
 		withString("type", required(), description("Relation type")),
 		withString("to", required(), description("Target entity ID")),
 		withString("content", description("Markdown body")),
 		withObject("properties", description("Property map")),
-	)
+	}, extra...)...)
 }
 
-func toolDeleteRelation() *mcpgo.Tool {
-	return newTool("delete_relation",
+func toolDeleteRelation(extra ...toolOption) *mcpgo.Tool {
+	return newTool("delete_relation", append([]toolOption{
 		withDescription("Delete a relation between two entities"),
 		withString("from", required(), description("Source entity ID; ID@face for a content-scoped relation")),
 		withString("type", required(), description("Relation type")),
 		withString("to", required(), description("Target entity ID")),
-	)
+	}, extra...)...)
 }
 
 func toolTrace() *mcpgo.Tool {

@@ -1500,6 +1500,7 @@ jobs:
             ./internal/desktopnotify/... \
             ./internal/cli/... \
             ./pkg/relaserver/...
+          go test -tags sqlite -run 'TestRemoteMCP_Propose' ./internal/dataentrywire/
           # The manager's write-concurrency tests race goroutines on purpose
           # (TKT-WE0S2K), so they run with -race here too.
           go test -race -tags sqlite -run 'TestConcurrency_|TestApply_' ./internal/entitymanager/

@@ -1,4 +1,4 @@
--- 0060_audit_values.sql: the old and new values of the properties an
+-- 0062_audit_values.sql: the old and new values of the properties an
 -- update_entity audit record names (TKT-60J7BMC).
 --
 -- One row per audit_log row that has values; doc is a JSON array of

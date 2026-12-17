@@ -43,6 +43,21 @@ func (c *McpCmd) writeMode() writemode.Mode {
 	return writemode.Live
 }
 
+// newStdioServer builds the server of `rela mcp` for identity. The process has
+// one client, so its proposed changes go into one changeset until that client
+// submits or withdraws it.
+//
+// The piles are those of the startup services. A schema reload shares their
+// backend (ForReassembly) and rebuilds only the owner check, which under the
+// NopACL here never has a person mapping to change. The flow tools resolve the
+// current services per call, so a step after a reload writes through those.
+func newStdioServer(svc *mcpServices, identity localIdentity, mode writemode.Mode) (*relamcp.Server, error) {
+	return relamcp.NewServer(svc.Deps(), Version,
+		relamcp.WithPrincipal(identity.Principal), relamcp.WithAssertedBy(identity.AssertedBy),
+		relamcp.WithLuaTools(), relamcp.WithWriteMode(mode), relamcp.WithKeptChangeset(),
+		mcpwire.Piles(svc.current()), mcpwire.CurrentFlows(svc.current))
+}
+
 // Run dispatches `rela mcp`.
 func (c *McpCmd) Run(identity localIdentity) error {
 	// coverage-ignore-start: external-tool: starts the MCP stdio server (blocking Serve loop over os.Stdin/os.Stdout);
@@ -59,16 +74,7 @@ func (c *McpCmd) Run(identity localIdentity) error {
 	}
 	defer svc.Close()
 
-	srv, srvErr := relamcp.NewServer(svc.Deps(), Version,
-		relamcp.WithPrincipal(identity.Principal), relamcp.WithAssertedBy(identity.AssertedBy),
-		relamcp.WithLuaTools(), relamcp.WithWriteMode(c.writeMode()),
-		// Bound to the startup piles service. A schema reload shares its
-		// backend (ForReassembly) and rebuilds only the owner check, which
-		// under the MCP server's NopACL never has person mapping to change.
-		mcpwire.Piles(svc.current()),
-		// The flow tools resolve the current assembly per call, so a step
-		// after a schema reload writes through the reloaded manager.
-		mcpwire.CurrentFlows(svc.current))
+	srv, srvErr := newStdioServer(svc, identity, c.writeMode())
 	if srvErr != nil {
 		return fmt.Errorf("mcp startup: %w", srvErr)
 	}

@@ -55,7 +55,7 @@ type scopeRequest struct {
 	// superset optimisation rather than the filter itself.
 	//
 	// A list page does not come here at all when its scope lowers exactly
-	// (TKT-XKCNCL): listPage narrows its store query with
+	// (TKT-XKCNCL): listPageIn narrows its store query with
 	// resolvedQueryScope.lower instead, and this Go pass is the fallback
 	// for scopes that do not lower.
 	//

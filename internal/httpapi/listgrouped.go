@@ -230,17 +230,21 @@ type groupedRows struct {
 	summaries [][]v1.GroupSummary
 }
 
-// listGroups is [listPipeline.listPage] for a grouped read. A request the
+// listGroups is [listPipeline.listPageIn] for a grouped read. A request the
 // store can page answers in one grouped read of the pushed query; any other,
 // and any that needs every row of a group ([groupRequest.needsEveryRow]),
-// groups the Go pipeline's full, gated, sorted set.
+// groups the Go pipeline's full, gated, sorted set. A non-nil reach narrows
+// the rows to those ids, as on [gatedListQuery], and keeps the read off the
+// store path.
 func (p *listPipeline) listGroups(
-	ctx context.Context, state *Schema, typeName string, query map[string][]string, req groupRequest,
+	ctx context.Context, state *Schema, typeName string, query map[string][]string, reach map[string]bool,
+	req groupRequest,
 ) (groupedRows, error) {
 	gated, err := p.gate(ctx, state, typeName, query)
 	if err != nil {
 		return groupedRows{}, err
 	}
+	gated.reach = reach
 	ctx, n, err := p.narrowing(ctx, p.conditions(), state, typeName, query)
 	if err != nil {
 		return groupedRows{}, err

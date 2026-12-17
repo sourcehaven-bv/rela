@@ -84,6 +84,9 @@ func (f Filter) Matches(cs Changeset) bool {
 	if f.Proposer != "" && cs.Proposer.Identity != f.Proposer {
 		return false
 	}
+	if f.Source != "" && cs.Source != f.Source {
+		return false
+	}
 	if len(f.Statuses) > 0 && !slices.Contains(f.Statuses, cs.Status) {
 		return false
 	}

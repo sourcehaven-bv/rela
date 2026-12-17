@@ -2497,8 +2497,9 @@ type ViewSection struct {
 	EmptyMessage string             `yaml:"empty_message,omitempty" json:"empty_message,omitempty"`
 	Link         string             `yaml:"link,omitempty" json:"link,omitempty"`
 
-	// SectionPresentation holds the keys that leave the section, or parts of
-	// its rows, out of the page: hide_empty, permission, hide_type and hide_id.
+	// SectionPresentation holds the keys that leave the section, parts of its
+	// rows, or its empty fields out of the page: hide_empty, permission,
+	// hide_type, hide_id and hide_empty_fields.
 	SectionPresentation `yaml:",inline"`
 
 	// Children names a SECOND collection to nest under each row of Source,
@@ -2592,8 +2593,8 @@ type ViewSection struct {
 }
 
 // SectionPresentation groups the inline parts of a [ViewSection] that leave
-// things out of the page. Both parts are embedded inline, so their keys sit
-// directly on the section in YAML and JSON.
+// things out of the page. It is embedded inline, so its keys sit directly on
+// the section in YAML and JSON.
 type SectionPresentation struct {
 	// SectionVisibility holds the keys that leave the section out of the page
 	// for some readers: hide_empty and permission.
@@ -2602,6 +2603,12 @@ type SectionPresentation struct {
 	// SectionRowParts holds the keys that leave parts off each row:
 	// hide_type and hide_id.
 	SectionRowParts `yaml:",inline"`
+
+	// HideEmptyFields asks the entity page to leave out the fields that have
+	// no value, with a toggle to show them. Only on a `display: properties`
+	// section with `source: entry`. The edit form still shows every field.
+	// Presentation only: every field is still sent, and the client decides.
+	HideEmptyFields bool `yaml:"hide_empty_fields,omitempty" json:"hide_empty_fields,omitempty"`
 }
 
 // SectionRowParts is the part of a [ViewSection] that leaves the entity type

@@ -203,6 +203,7 @@ func (s *Scheduler) runTaskJob(ctx context.Context, job jobs.Job) error {
 		if taskCtx, err = s.taskContext(ctx, name, runAs); err == nil {
 			err = s.runEngine(writemode.With(taskCtx, s.jobWriteMode(name, job.Payload)), TaskConfig{
 				Name: name, Script: script, RunAs: runAs, Capabilities: capabilitiesFromPayload(job.Payload),
+				attempt: run.Attempt,
 			})
 		}
 	}
