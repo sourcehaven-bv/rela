@@ -129,7 +129,7 @@ func TestValidatePages(t *testing.T) {
 			[]NavigationEntry{{Label: "T", Page: "tickets", Status: []NavStatusRule{{Tone: "new", Label: "x"}}}}, nil,
 			`navigation "T": status on a page entry needs the page's first tab to be a list`},
 		{"flyout on a page entry", pages(nil), []NavigationEntry{{Label: "T", Page: "tickets", NavPlacement: NavPlacement{Open: NavOpenFlyout}}}, nil,
-			`navigation "T": open: flyout is only supported on a list entry`},
+			`navigation "T": open: flyout is only supported on a list entry or named dashboard`},
 		{"space home is a page", pages(nil), nil,
 			[]Space{{ID: "crm", Label: "CRM", Home: &NavigationEntry{Page: "tickets"}}}, ""},
 		{"space home names an unknown page", pages(nil), nil,

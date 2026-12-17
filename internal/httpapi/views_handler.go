@@ -789,6 +789,9 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 		item.Icon = derived.Dashboard
 	case entry.Dashboard.IsSet():
 		item.Href = "/dashboard/" + entry.Dashboard.Name()
+		if entry.Open == dataentryconfig.NavOpenFlyout {
+			item.Flyout = &v1.SidebarFlyout{Dashboard: entry.Dashboard.Name()}
+		}
 		item.Icon = derived.Dashboard
 	case entry.Search:
 		item.Href = "/search"
