@@ -2080,6 +2080,42 @@ rela schema --graphviz --constraints  # DOT with cardinality
 
 ---
 
+### rela config
+
+Show how the project's configuration is built. The configuration is built by
+an ordered list of steps. Today there is one step, `host`: the project's own
+files (`schema.yaml` and its includes, `app.yaml`, `acl.yaml`, `flows.yaml`,
+`schedules.yaml`, `mail-templates.yaml`). Model packages will add steps after
+it. Every subcommand only reads.
+
+Each change is classified with the same allowlist the Configure space uses:
+
+- `editable`: a change the Configure space may make, such as a label;
+- `locked`: any other change, including code (`script:`, `command:`);
+- `protective`: a change that removes or loosens a restriction, such as a
+  navigation entry's `permission:`.
+
+Files without an allowlist (`acl.yaml`, `schedules.yaml`,
+`mail-templates.yaml`) classify every change as `locked`.
+
+```bash
+# Steps, with counts of added (+), changed (~) and removed (-) paths
+rela config steps
+
+# The changes one step made; filter by file or class
+rela config diff host
+rela config diff host --file app.yaml --class locked
+
+# Which steps wrote a path, in order. Use <file>:<path> or a bare path.
+# A list item shows as its index or by its first identity key:
+# app.yaml:navigation.[label=Tickets]
+rela config blame app.yaml:navigation.0
+rela config blame entities.ticket
+```
+
+All three accept `-o json`. A file that cannot be diffed, such as one that
+uses YAML anchors, is reported as a problem; it still loads as before.
+
 ### rela gc
 
 Remove orphaned files left behind by interrupted writes.

@@ -19,6 +19,7 @@ import (
 	"gopkg.in/yaml.v3"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -179,7 +180,7 @@ type Snapshot struct {
 	Flows Tree `json:"flows"`
 	// Editable lists the key patterns the Configure space may change, so the
 	// browser can show what it can edit (see the allowlist).
-	Editable map[File][]string `json:"editable"`
+	Editable map[configtree.File][]string `json:"editable"`
 }
 
 // Draft is an edited configuration the browser sends back.
@@ -221,7 +222,7 @@ func (s *Service) Snapshot() (*Snapshot, error) {
 	}
 	return &Snapshot{
 		Version: cur.version(), Schema: cur.schemaTree, DataEntry: cur.dataEntryTree, Flows: cur.flowsTree,
-		Editable: editableSnapshot(s.deps.LayoutUI),
+		Editable: configtree.EditableWithLayout(s.deps.LayoutUI),
 	}, nil
 }
 
@@ -453,19 +454,19 @@ func versionOf(schema, dataEntry, flows []byte) string {
 func (s *Service) read() (*current, error) {
 	c := &current{}
 	var err error
-	if c.schema, err = s.deps.Files.ReadFile(string(SchemaFile)); err != nil {
+	if c.schema, err = s.deps.Files.ReadFile(string(configtree.SchemaFile)); err != nil {
 		return nil, err
 	}
-	if c.dataEntryRead, err = s.deps.Files.ReadFile(string(DataEntryFile)); err != nil {
+	if c.dataEntryRead, err = s.deps.Files.ReadFile(string(configtree.DataEntryFile)); err != nil {
 		return nil, err
 	}
 	if c.dataEntry, c.dataEntryMigrations, err = s.deps.MigrateDataEntry(c.dataEntryRead); err != nil {
-		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, DataEntryFile, err) //nolint:errorlint // one %w is the category
+		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, configtree.DataEntryFile, err) //nolint:errorlint // one %w is the category
 	}
 	if c.acl, err = s.deps.Files.ReadFile(aclFile); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		return nil, err
 	}
-	switch c.flows, err = s.deps.Files.ReadFile(string(FlowsFile)); {
+	switch c.flows, err = s.deps.Files.ReadFile(string(configtree.FlowsFile)); {
 	case err == nil:
 		c.flowsExists = true
 	case errors.Is(err, fs.ErrNotExist):
@@ -473,20 +474,20 @@ func (s *Service) read() (*current, error) {
 	default:
 		return nil, err
 	}
-	if c.flowsTree, err = treeOfFile(FlowsFile, c.flows); err != nil {
+	if c.flowsTree, err = treeOfFile(configtree.FlowsFile, c.flows); err != nil {
 		return nil, err
 	}
 	if c.flowsTree == nil {
 		// An absent or empty flows.yaml is an empty mapping to edit.
-		c.flowsTree = &Map{}
+		c.flowsTree = &configtree.Map{}
 	}
-	if c.schemaTree, err = treeOfFile(SchemaFile, c.schema); err != nil {
+	if c.schemaTree, err = treeOfFile(configtree.SchemaFile, c.schema); err != nil {
 		return nil, err
 	}
-	if c.dataEntryTree, err = treeOfFile(DataEntryFile, c.dataEntry); err != nil {
+	if c.dataEntryTree, err = treeOfFile(configtree.DataEntryFile, c.dataEntry); err != nil {
 		return nil, err
 	}
-	if m, ok := c.schemaTree.(*Map); ok {
+	if m, ok := c.schemaTree.(*configtree.Map); ok {
 		if _, has := m.Get("includes"); has {
 			return nil, fmt.Errorf("%w: schema.yaml uses includes", ErrUnsupported)
 		}
@@ -494,7 +495,7 @@ func (s *Service) read() (*current, error) {
 	return c, nil
 }
 
-func treeOfFile(file File, src []byte) (any, error) {
+func treeOfFile(file configtree.File, src []byte) (any, error) {
 	var doc yaml.Node
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, file, err) //nolint:errorlint // one %w is the category
@@ -502,7 +503,7 @@ func treeOfFile(file File, src []byte) (any, error) {
 	if doc.Kind == 0 {
 		return nil, nil //nolint:nilnil // an empty file is the null tree
 	}
-	tree, err := FromYAML(&doc)
+	tree, err := configtree.FromYAML(&doc)
 	if err != nil {
 		return nil, fmt.Errorf("%w: %s: %v", ErrUnsupported, file, err) //nolint:errorlint // one %w is the category
 	}
@@ -560,37 +561,37 @@ func (p *prepared) version(cur *current) string {
 func (p *prepared) applyDraft(cur *current, d *Draft, layoutUI string) (any, error) {
 	var flowsAfter any
 	for _, f := range []struct {
-		file   File
+		file   configtree.File
 		raw    json.RawMessage
 		before any
 		src    []byte
 		out    *[]byte
 		tree   *any
 	}{
-		{SchemaFile, d.Schema, cur.schemaTree, cur.schema, &p.schema, nil},
-		{DataEntryFile, d.DataEntry, cur.dataEntryTree, cur.dataEntry, &p.dataEntry, nil},
-		{FlowsFile, d.Flows, cur.flowsTree, cur.flows, &p.flows, &flowsAfter},
+		{configtree.SchemaFile, d.Schema, cur.schemaTree, cur.schema, &p.schema, nil},
+		{configtree.DataEntryFile, d.DataEntry, cur.dataEntryTree, cur.dataEntry, &p.dataEntry, nil},
+		{configtree.FlowsFile, d.Flows, cur.flowsTree, cur.flows, &p.flows, &flowsAfter},
 	} {
-		after, err := UnmarshalTree(f.raw)
+		after, err := configtree.UnmarshalTree(f.raw)
 		if err != nil {
 			return nil, fmt.Errorf("%w: %s: %v", ErrBadDraft, f.file, err) //nolint:errorlint // category
 		}
 		if after == nil {
 			continue // not edited
 		}
-		if f.file == FlowsFile && !cur.flowsExists && holdsNoValue(after) {
+		if f.file == configtree.FlowsFile && !cur.flowsExists && holdsNoValue(after) {
 			continue // an empty draft does not create flows.yaml
 		}
-		if _, ok := after.(*Map); !ok {
+		if _, ok := after.(*configtree.Map); !ok {
 			return nil, fmt.Errorf("%w: %s must be a mapping", ErrBadDraft, f.file)
 		}
 		if f.tree != nil {
 			*f.tree = after
 		}
-		for _, path := range changedPaths(f.before, after, nil) {
+		for _, path := range configtree.ChangedPaths(f.before, after, nil) {
 			p.changed = append(p.changed, string(f.file)+":"+path)
 		}
-		for _, v := range checkEdit(f.file, f.before, after, layoutUI) {
+		for _, v := range configtree.CheckEditWithLayout(f.file, f.before, after, layoutUI) {
 			p.problems = append(p.problems, Problem{
 				Code: "locked", File: v.File, Path: v.Path,
 				Message: fmt.Sprintf("%s cannot be %s in the app; edit %s directly.", v.Path, v.Change, v.File),
@@ -698,18 +699,18 @@ func (s *Service) write(w *writer, cur *current, p *prepared) error {
 		}
 	}
 	if !bytes.Equal(p.schema, cur.schema) {
-		if err := w.write(string(SchemaFile), cur.schema, p.schema); err != nil {
+		if err := w.write(string(configtree.SchemaFile), cur.schema, p.schema); err != nil {
 			return err
 		}
 	}
 	if !bytes.Equal(p.dataEntry, cur.dataEntryRead) {
-		if err := w.write(string(DataEntryFile), cur.dataEntryRead, p.dataEntry); err != nil {
+		if err := w.write(string(configtree.DataEntryFile), cur.dataEntryRead, p.dataEntry); err != nil {
 			return err
 		}
 	}
 	if p.flowsChanged(cur) {
 		// Absent when read: nil expects it to be absent still.
-		if err := w.write(string(FlowsFile), cur.flowsBytes(), p.flows); err != nil {
+		if err := w.write(string(configtree.FlowsFile), cur.flowsBytes(), p.flows); err != nil {
 			return err
 		}
 	}

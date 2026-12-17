@@ -17,6 +17,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
@@ -305,8 +306,8 @@ func TestConfigure_RemoveUsedOptionMigrates(t *testing.T) {
 
 	version, schema := snapshotSchema(t, srv)
 	types, _ := schema.Get("types")
-	st, _ := types.(*configedit.Map).Get("status")
-	st.(*configedit.Map).Set("values", []any{"open", "done"})
+	st, _ := types.(*configtree.Map).Get("status")
+	st.(*configtree.Map).Set("values", []any{"open", "done"})
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
 	draft := configedit.Draft{
@@ -347,7 +348,7 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 
 	version, schema := snapshotSchema(t, srv)
 	entities, _ := schema.Get("entities")
-	entities.(*configedit.Map).Set("project", mapOf(
+	entities.(*configtree.Map).Set("project", mapOf(
 		"label", "Project", "plural", "projects", "id_prefix", "PRJ", "id_type", "sequential",
 		"properties", mapOf("title", mapOf("type", "string", "required", true)),
 	))

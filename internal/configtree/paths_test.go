@@ -1,4 +1,4 @@
-package configedit
+package configtree
 
 import (
 	"os"

@@ -8,6 +8,8 @@ import (
 	"strings"
 
 	"gopkg.in/yaml.v3"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 // schedulesFile holds the capture tasks. It is operator-only: the Configure
@@ -49,7 +51,7 @@ func (s *Service) captureProblems(cur *current, p *prepared) []Problem {
 	}
 	if err != nil {
 		return []Problem{{
-			Code: "captured_card", File: DataEntryFile,
+			Code: "captured_card", File: configtree.DataEntryFile,
 			Message: fmt.Sprintf("%s could not be read (%v), so it is not known which dashboard cards a "+
 				"capture task stores. Fix %s, or make this change in the files directly.", schedulesFile, err,
 				schedulesFile),
@@ -66,7 +68,7 @@ func (s *Service) captureProblems(cur *current, p *prepared) []Problem {
 			continue
 		}
 		out = append(out, Problem{
-			Code: "captured_card", File: DataEntryFile, Value: t.Capture.Card,
+			Code: "captured_card", File: configtree.DataEntryFile, Value: t.Capture.Card,
 			Message: fmt.Sprintf("The card %q is stored by the capture task %q in %s, so this card, its list "+
 				"and the schema it reads are changed in the files directly.", t.Capture.Card, t.Name, schedulesFile),
 		})
