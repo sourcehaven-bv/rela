@@ -13,9 +13,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/access"
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 const (
@@ -175,11 +176,11 @@ func handleV1Changes(a *App, w http.ResponseWriter, r *http.Request) {
 // `entity_views.<type>.change_log` block, or the default (every record,
 // one entry each, with values) without one (TKT-60J7BMC).
 func changesPresentation(cfg *Config, typeName string) visibility.ChangesPresentation {
-	var c *dataentryconfig.ChangeLogConfig
+	var c *viewconfig.ChangeLog
 	if cfg != nil {
 		c = cfg.EntityViews[typeName].ChangeLog
 	}
-	p := visibility.ChangesPresentation{CombineWithin: c.CombineDuration(), ShowValues: c.ValuesShown()}
+	p := visibility.ChangesPresentation{MergeWindow: c.CombineDuration(), IncludeValues: c.ValuesShown()}
 	if c != nil {
 		p.HideProperties, p.HideSystem = c.HideProperties, c.HideSystem
 	}

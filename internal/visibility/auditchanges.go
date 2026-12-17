@@ -112,18 +112,18 @@ type FieldValues struct {
 // combines the ones the reader may see; the ACL gate runs first and is not
 // affected by it.
 type ChangesPresentation struct {
-	// CombineWithin combines consecutive updates by the same user, tool and
+	// MergeWindow combines consecutive updates by the same user, tool and
 	// trigger into one entry while it spans at most this long. Zero
 	// combines nothing.
-	CombineWithin time.Duration
+	MergeWindow time.Duration
 	// HideProperties are left out of update entries; an update left with
 	// no property is left out.
 	HideProperties []string
 	// HideSystem leaves out records written by a system actor
 	// ([SystemActor]).
 	HideSystem bool
-	// ShowValues adds [ChangeRecord.Fields] with old and new values.
-	ShowValues bool
+	// IncludeValues adds [ChangeRecord.Fields] with old and new values.
+	IncludeValues bool
 }
 
 // ChangesQuery names the entity face whose changes [EntityChanges] reads.
@@ -217,7 +217,7 @@ func EntityChanges(
 			if !ok {
 				continue
 			}
-			if n := len(out); n > 0 && out[n-1].joins(rec, q.Present.CombineWithin) {
+			if n := len(out); n > 0 && out[n-1].joins(rec, q.Present.MergeWindow) {
 				out[n-1].add(rec, names)
 				continue
 			}

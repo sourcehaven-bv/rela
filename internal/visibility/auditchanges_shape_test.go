@@ -58,7 +58,7 @@ func TestEntityChanges_ValuesOfVisibleFieldsOnly(t *testing.T) {
 	src.entries = []audit.Entry{update(src, 2, "alice", 1, "salary", "status", "title")}
 	fields := valueFields{hidden: map[string]bool{"salary": true}, noValues: map[string]bool{"title": true}}
 	page, _, err := visibility.EntityChanges(context.Background(), src, readableSet{"DOC-1": "doc"}, fields,
-		docQuery(10, visibility.ChangesPresentation{ShowValues: true}))
+		docQuery(10, visibility.ChangesPresentation{IncludeValues: true}))
 	require.NoError(t, err)
 	require.Len(t, page, 1)
 	require.Equal(t, "updated: status,title", page[0].Summary)
@@ -81,7 +81,7 @@ func TestEntityChanges_ElidedOrMissingValues(t *testing.T) {
 	src.values[2] = []audit.FieldChange{{Name: "body", Elided: true}}
 	delete(src.values, 3)
 	page, _, err := visibility.EntityChanges(context.Background(), src, readableSet{"DOC-1": "doc"}, allFields{},
-		docQuery(10, visibility.ChangesPresentation{ShowValues: true}))
+		docQuery(10, visibility.ChangesPresentation{IncludeValues: true}))
 	require.NoError(t, err)
 	require.Equal(t, []visibility.ChangedField{{Name: "status"}}, page[0].Fields)
 	require.Equal(t, []visibility.ChangedField{{Name: "body"}}, page[1].Fields)
@@ -104,7 +104,7 @@ func TestEntityChanges_Combines(t *testing.T) {
 		update(src, 1, "bob", 1, "status"),
 	}
 	page, next, err := visibility.EntityChanges(context.Background(), src, readableSet{"DOC-1": "doc"}, allFields{},
-		docQuery(10, visibility.ChangesPresentation{CombineWithin: 5 * time.Minute, ShowValues: true}))
+		docQuery(10, visibility.ChangesPresentation{MergeWindow: 5 * time.Minute, IncludeValues: true}))
 	require.NoError(t, err)
 	require.Zero(t, next)
 	require.Equal(t, []int64{6, 5, 2, 1}, changeSeqs(page))
@@ -133,7 +133,7 @@ func TestEntityChanges_CombinedPageCursor(t *testing.T) {
 		update(src, 2, "alice", 10, "status"),
 		update(src, 1, "carol", 1, "status"),
 	}
-	q := docQuery(2, visibility.ChangesPresentation{CombineWithin: 5 * time.Minute})
+	q := docQuery(2, visibility.ChangesPresentation{MergeWindow: 5 * time.Minute})
 	page, next, err := visibility.EntityChanges(context.Background(), src, readableSet{"DOC-1": "doc"}, allFields{}, q)
 	require.NoError(t, err)
 	require.Equal(t, []int64{5, 4}, changeSeqs(page))

@@ -53,7 +53,7 @@ func recordUpdateAudit(
 		oldProps = old.Properties
 	}
 	return emitWrite(ctx, deps, st, audit.Stamp(ctx, audit.Record{
-		Time: time.Now().UTC(),
+		Time: deps.Clock().UTC(),
 		Op:   audit.OpUpdateEntity,
 		Subject: &audit.Subject{
 			Kind: "entity",

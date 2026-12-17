@@ -21,6 +21,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/git"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/yamlscalar"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 // ConfigFile is the conventional filename for data-entry configuration within a rela project.
@@ -229,7 +231,7 @@ type EntityViewConfig struct {
 
 	// ChangeLog shapes the change log on this type's entity page
 	// (TKT-60J7BMC).
-	ChangeLog *ChangeLogConfig `yaml:"change_log,omitempty" json:"change_log,omitempty"`
+	ChangeLog *viewconfig.ChangeLog `yaml:"change_log,omitempty" json:"change_log,omitempty"`
 }
 
 // DuplicateConfig narrows what the Duplicate affordance copies from a source

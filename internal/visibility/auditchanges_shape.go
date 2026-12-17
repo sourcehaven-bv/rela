@@ -67,13 +67,13 @@ func (c *changeEntry) names() []string {
 
 // finishEntries turns the entries of a page into records: a combined entry
 // gets its count, first record and the union of its properties, and with
-// [ChangesPresentation.ShowValues] every update gets its fields, with the
+// [ChangesPresentation.IncludeValues] every update gets its fields, with the
 // values the reader may see read in one batch.
 func finishEntries(
 	ctx context.Context, src AuditEntries, fields FieldVisibility, q ChangesQuery, entries []*changeEntry,
 ) ([]ChangeRecord, error) {
 	var values map[int64][]audit.FieldChange
-	if q.Present.ShowValues {
+	if q.Present.IncludeValues {
 		var err error
 		if values, err = src.Values(ctx, valueSeqs(entries)); err != nil {
 			return nil, err
@@ -91,7 +91,7 @@ func finishEntries(
 				rec.Summary = updatedPrefix + strings.Join(names, ",")
 			}
 		}
-		if q.Present.ShowValues && len(names) > 0 {
+		if q.Present.IncludeValues && len(names) > 0 {
 			rec.Fields = c.fields(ctx, fields, rec.Subject, names, values)
 		}
 		out = append(out, rec)

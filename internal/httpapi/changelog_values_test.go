@@ -16,6 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 // changeLogACL hides priority from viewers on every ticket, and from
@@ -152,7 +154,7 @@ func TestChangeLog_Config(t *testing.T) {
 	log.entries = append([]audit.Entry{sys}, log.entries...)
 	off := false
 	app.Cfg().EntityViews = map[string]dataentryconfig.EntityViewConfig{
-		"ticket": {ChangeLog: &dataentryconfig.ChangeLogConfig{HideSystem: true, ShowValues: &off}},
+		"ticket": {ChangeLog: &viewconfig.ChangeLog{HideSystem: true, ShowValues: &off}},
 	}
 
 	body, _ := changesAs(t, app, "bob")
