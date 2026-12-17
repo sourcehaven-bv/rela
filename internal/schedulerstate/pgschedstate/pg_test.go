@@ -8,6 +8,7 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
+	"time"
 
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -40,6 +41,51 @@ func TestConformance(t *testing.T) {
 		require.NoError(t, err)
 		return store
 	})
+}
+
+// TestAttempt_OlderNodeInARollingDeploy pins that a node which does not know
+// the attempt can end one, and can queue a run of one.
+func TestAttempt_OlderNodeInARollingDeploy(t *testing.T) {
+	ctx := context.Background()
+	pool := newScopedPool(t)
+	store, err := pgschedstate.New(pool)
+	require.NoError(t, err)
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	create := func(id string, version int64) {
+		t.Helper()
+		require.NoError(t, store.CreateRun(ctx,
+			schedulerstate.Run{ID: id, Task: "t", CreatedAt: now, LeaseUntil: now.Add(time.Hour)}, version))
+	}
+	attempt := func() string {
+		t.Helper()
+		got, loadErr := store.Load(ctx, []string{"t"})
+		require.NoError(t, loadErr)
+		return got["t"].Attempt
+	}
+	exec := func(sql string, args ...any) {
+		t.Helper()
+		_, execErr := pool.Exec(ctx, sql, args...)
+		require.NoError(t, execErr)
+	}
+
+	create("r1", 0)
+	require.Equal(t, "r1", attempt())
+	exec(`UPDATE scheduler_runs SET status = 'succeeded', finished_at = $1 WHERE id = 'r1'`, now)
+	exec(`UPDATE scheduler_tasks SET last_run = $1, version = 1, touched_at = $1 WHERE task = 't'`, now)
+	require.Empty(t, attempt(), "an older node recorded a success")
+
+	exec(`INSERT INTO scheduler_runs (id, task, status, created_at, lease_until) VALUES ('r2', 't', 'queued', $1, $1)`, now)
+	run, err := store.StartRun(ctx, "r2", "node", now, now.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, "r2", run.Attempt)
+	require.Equal(t, "r2", attempt())
+	_, err = store.FinishRun(ctx, "r2", schedulerstate.Outcome{Error: "boom", At: now},
+		func(int) time.Duration { return time.Minute })
+	require.NoError(t, err)
+	create("r3", 2)
+	run, err = store.StartRun(ctx, "r3", "node", now, now.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, "r2", run.Attempt)
 }
 
 func TestNewRejectsNilHandle(t *testing.T) {

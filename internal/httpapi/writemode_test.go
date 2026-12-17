@@ -62,44 +62,84 @@ func graphSnapshot(t *testing.T, st store.Store) []string {
 	return out
 }
 
+// The methods the write mode test sends. CalDAV clients and go-webdav use
+// the ones net/http has no name for; MKCALENDAR, LOCK, UNLOCK and ACL are
+// methods no handler serves today, which the gate must refuse all the same.
+var (
+	readMethods = []string{
+		http.MethodGet, http.MethodHead, http.MethodOptions, "PROPFIND", "REPORT",
+	}
+	writeMethods = []string{
+		http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete,
+		"PROPPATCH", "MKCOL", "MKCALENDAR", "COPY", "MOVE", "LOCK", "UNLOCK", "ACL",
+	}
+)
+
+// computingRequests are the writing methods that change nothing, so the gate
+// lets them through.
+var computingRequests = map[string]bool{
+	"POST /api/v1/_reconcile":                             true,
+	"POST /api/v1/_reconcile?dry_run=true":                true,
+	"POST /api/v1/_mcp":                                   true,
+	"POST /api/v1/_mcp?dry_run=true":                      true,
+	"PUT /api/v1/_events/nope/subscriptions":              true,
+	"PUT /api/v1/_events/nope/subscriptions?dry_run=true": true,
+	"POST /api/v1/tickets/?dry_run=true":                  true,
+}
+
 // TestWriteMode_EveryRouteRefuses sends every method to every API route as a
 // proposing client. A writing method is refused unless it is one of the
 // requests that only compute, and no request changes the graph.
+// TestRouterWalk_EveryRegisteredRouteHasAProbe keeps the routes complete.
 func TestWriteMode_EveryRouteRefuses(t *testing.T) {
 	app, router, sink := proposingApp(t)
 	before := graphSnapshot(t, app.store)
-	computes := map[string]bool{
-		"POST /api/v1/_reconcile":                true,
-		"POST /api/v1/_mcp":                      true,
-		"PUT /api/v1/_events/nope/subscriptions": true,
-		"POST /api/v1/tickets/?dry_run=true":     true,
-	}
-	seen := map[string]bool{}
-	for _, probe := range routerWalkProbes {
-		if probe.skipWalk == skipSSE || seen[probe.path] {
-			continue
-		}
-		seen[probe.path] = true
+	for _, probe := range writeModeProbes() {
 		sep := "?"
 		if strings.Contains(probe.path, "?") {
 			sep = "&"
 		}
 		for _, path := range []string{probe.path, probe.path + sep + "dry_run=true"} {
-			for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodPut, http.MethodPatch, http.MethodDelete} {
-				name := method + " " + path
+			for _, method := range writeMethods {
 				rows := len(sink.Records())
-				rec := proposingRequest(router, method, path, `{"properties":{"title":"hijack"}}`)
-				refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "proposal_mode")
-				open := method == http.MethodGet || computes[name] || computes[strings.TrimSuffix(name, "?dry_run=true")]
-				assert.Equal(t, !open, refused, "%s = %d %.120s", name, rec.Code, rec.Body)
-				if refused {
-					require.Len(t, sink.Records(), rows+1, name)
+				open := computingRequests[method+" "+path]
+				assertWriteModeAnswer(t, router, method, path, open)
+				if !open {
+					require.Len(t, sink.Records(), rows+1, "%s %s", method, path)
 					assert.Equal(t, audit.OpDeniedWrite, sink.Records()[rows].Op)
 				}
+			}
+			if probe.skipWalk == skipSSE {
+				continue
+			}
+			for _, method := range readMethods {
+				assertWriteModeAnswer(t, router, method, path, true)
 			}
 		}
 	}
 	assert.Equal(t, before, graphSnapshot(t, app.store))
+}
+
+// writeModeProbes returns the first probe of each path.
+func writeModeProbes() []routerWalkProbe {
+	seen := map[string]bool{}
+	var out []routerWalkProbe
+	for _, probe := range routerWalkProbes {
+		if !seen[probe.path] {
+			seen[probe.path] = true
+			out = append(out, probe)
+		}
+	}
+	return out
+}
+
+// assertWriteModeAnswer sends one request as the proposing client and checks
+// whether the write mode gate refuses it.
+func assertWriteModeAnswer(t *testing.T, router http.Handler, method, path string, open bool) {
+	t.Helper()
+	rec := proposingRequest(router, method, path, `{"properties":{"title":"hijack"}}`)
+	refused := rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "proposal_mode")
+	assert.Equal(t, !open, refused, "%s %s = %d %.120s", method, path, rec.Code, rec.Body)
 }
 
 // TestWriteMode_AffordancesShowNoLiveWrite pins what the UI offers.

@@ -55,8 +55,9 @@ import (
 // it to [NewServer]; tests build a Deps literal directly.
 //
 // 20 → 21 for Records (TKT-EV8U8T4): one optional capability, like Leases.
+// 21 → 22 for Proposals (TKT-VZWBK1G): the same.
 //
-//plimsoll:max-fields=21
+//plimsoll:max-fields=22
 type Deps struct {
 	// Store is the READ handle for every MCP read surface — tools,
 	// resources, prompts and analyze alike. It is deliberately
@@ -137,6 +138,16 @@ type Deps struct {
 	// Records to nil leaves them answering that the project has no record
 	// types.
 	Records RecordService
+
+	// Proposals backs the writes of a client in proposal mode and the
+	// changeset tools. Wiring that sets it passes an EntityManager that
+	// sends the writes of such a client to the same proposals.
+	//
+	// Nil: accepted. Such a client is refused every write, no changeset tool
+	// is registered and no tool takes a `changeset`. Wiring assigns it only
+	// when the service exists. A reload that takes it to nil makes the
+	// registered tools refuse.
+	Proposals ProposalWriter
 
 	// BindIdentity is the request-edge step the server runs after it stamps
 	// its fallback principal (see [WithPrincipal]): it resolves that
@@ -463,6 +474,9 @@ type Server struct {
 	assertedBy string
 	// writeMode is the mode every call runs in; see [WithWriteMode].
 	writeMode writemode.Mode
+	// kept is the changeset of a server for one client; see
+	// [WithKeptChangeset]. Nil: a call without a changeset starts a new one.
+	kept *keptSession
 
 	// luaTools registers lua_eval / lua_run. Off unless the wiring
 	// asks for it with [WithLuaTools]; see that option for why.
@@ -742,7 +756,7 @@ func NewServer(deps Deps, version string, opts ...Option) (*Server, error) {
 	mcpServer := mcpgo.NewServer(
 		&mcpgo.Implementation{Name: "rela", Version: version},
 		&mcpgo.ServerOptions{
-			Instructions: serverInstructions(deps.Meta, s.channelTools),
+			Instructions: serverInstructions(deps.Meta, s.channelTools, deps.Proposals != nil),
 		},
 	)
 
@@ -781,8 +795,8 @@ func noticeInstruction(meta *metamodel.Metamodel) string {
 // It is built at construction: a schema hot-reload (TKT-NU247U) does not
 // renegotiate the session, so a type added later appears in the schema tool
 // but not here. With the channel tools registered, it adds the rule for
-// their untrusted content.
-func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
+// their untrusted content, and with proposals what `PROPOSED` means.
+func serverInstructions(meta *metamodel.Metamodel, channels, proposals bool) string {
 	types := meta.EntityTypes()
 	natsort.Strings(types)
 	var b strings.Builder
@@ -802,6 +816,9 @@ func serverInstructions(meta *metamodel.Metamodel, channels bool) string {
 		"To wait for changes instead of polling, use watch.")
 	if channels {
 		b.WriteString(channelInstruction)
+	}
+	if proposals {
+		b.WriteString(proposalInstruction)
 	}
 	return b.String()
 }

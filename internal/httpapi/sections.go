@@ -484,7 +484,7 @@ func (h *viewsHandler) buildSections(ctx context.Context, sections []ViewSection
 			hideEmpty:    sec.HideEmpty,
 			source:       sec.Source,
 			totals:       sec.Totals,
-			hide:         sectionHide(sec.HideType, sec.HideID),
+			hide:         sectionHide(sec.HideType, sec.HideID, sec.HideEmptyFields),
 		}
 
 		if sec.Source == "entry" {

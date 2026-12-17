@@ -1,6 +1,18 @@
 {
   "version": 1,
   "findings": {
+    "boundaries.stability-dc72bf3253e4": {
+      "state": "accepted",
+      "reason": "Design: proposals holds the shared types of a changeset and the store interface. The proposer, MCP, the wiring and the storage backends need those types.",
+      "at": "2026-12-14T09:27:23Z",
+      "title": "proposals is in the zone of pain: 6 components depend on it, and it has few abstractions to change behind."
+    },
+    "boundaries.misplaced_file-6277d4f6c3f5": {
+      "state": "accepted",
+      "reason": "Design: the scheduler decides when a run proposes and what a retry is. The file wraps a run in a session of the proposer.",
+      "at": "2026-12-14T09:27:23Z",
+      "title": "scheduler/propose.go in scheduler has most of its links to proposer (weighted links: 3.0 to proposer, 0.9 to scheduler)."
+    },
     "concepts.data_clump-6d5b8a49d306": {
       "state": "accepted",
       "reason": "Design: apiwire's EntityType mirrors metamodel.EntityDef on purpose, as the rule against leaking storage types asks. TKT-STH1MTV's notice field brought the shared set to ten.",

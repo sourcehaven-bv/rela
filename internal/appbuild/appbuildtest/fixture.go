@@ -62,6 +62,7 @@ type testConfig struct {
 	channels    *appbuild.ChannelCollaborators
 	outputs     realtime.OutputWriter
 	triggers    []triggers.Rule
+	reserved    entitymanager.ReservedIDs
 }
 
 // auditOrNop is the configured audit sink, or [audit.Nop] when none was set.
@@ -326,6 +327,7 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		CopyVisibility:   tw.Visibility,
 		AttachmentLocker: lock.For(st),
 		AnchorGuard:      entitymanager.NopAnchorGuard{},
+		ReservedIDs:      cfg.reserved,
 	})
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: build entitymanager: %v", err))
@@ -354,7 +356,6 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		panic(fmt.Sprintf("appbuildtest.New: build validator: %v", err))
 	}
 
-	cfg.channels = channelsWithOutputs(cfg.channels, cfg.outputs)
 	svc, err := appbuild.NewFromCollaborators(appbuild.Collaborators{
 		FS:            cfg.fs,
 		Paths:         cfg.paths,
@@ -373,7 +374,7 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		Declarative:   cfg.declarative,
 		Audit:         auditSink,
 		Comments:      cfg.comments,
-		Channels:      cfg.channels,
+		Channels:      channelsWithOutputs(cfg.channels, cfg.outputs),
 		Piles:         cfg.piles,
 	})
 	if err != nil {

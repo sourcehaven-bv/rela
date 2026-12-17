@@ -234,6 +234,14 @@ const (
 		"flows_handler_test.go covers their statuses and bodies"
 	exemptRecords = "the corpus project declares no record types, so the routes answer 404 to every " +
 		"method; records_handler_test.go covers their statuses and bodies"
+	exemptRealtime = "the corpus project has no realtime service, so the routes answer 404 to every " +
+		"method; channels_handler_test.go and inbox_handler_test.go cover their statuses and bodies"
+	exemptRemotes = "the corpus project syncs with no remote; remotes_handler_test.go covers the " +
+		"statuses and bodies"
+	exemptConversions = "the corpus schema declares no conversions, so the routes answer 404; " +
+		"conversions_handler_test.go and taskitemconversions_handler_test.go cover them"
+	exemptAuditRead = "the corpus app wires no audit reader, so the routes answer 404; " +
+		"audit_handler_test.go covers their statuses and bodies"
 )
 
 // goldenUnsweptRoutes are the patterns the sweep does not send to, with the
@@ -272,6 +280,35 @@ var goldenMethodExemptions = map[string]string{
 	"* /api/v1/_records/{type}/_aggregate":   exemptRecords,
 	"* /api/v1/_records/{type}/_reverse":     exemptRecords,
 	"* /api/v1/_records/{type}/_transaction": exemptRecords,
+
+	// Features the corpus project does not use.
+	"* /api/v1/{plural}/{id}/_channels":                                           exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}":                                 exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/{name}":                          exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/_batch":                          exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/_lifecycle/{op}":                 exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/_read":                           exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/_typing":                         exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/messages":                        exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/messages/{seq}":                  exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/messages/{seq}/_action":          exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/messages/{seq}/_action/{action}": exemptRealtime,
+	"* /api/v1/{plural}/{id}/_channels/{channel}/messages/{seq}/files/{file}":     exemptRealtime,
+	"* /api/v1/_inbox":                                  exemptRealtime,
+	"* /api/v1/_inbox/summary":                          exemptRealtime,
+	"* /api/v1/_remotes":                                exemptRemotes,
+	"* /api/v1/_remotes/{remote}/conflicts":             exemptRemotes,
+	"* /api/v1/_remotes/{remote}/conflicts/{act}":       exemptRemotes,
+	"* /api/v1/_conversions/{name}":                     exemptConversions,
+	"* /api/v1/_conversions/{name}/preflight":           exemptConversions,
+	"* /api/v1/_task_item_conversions/{name}":           exemptConversions,
+	"* /api/v1/_task_item_conversions/{name}/preflight": exemptConversions,
+	"* /api/v1/_audit":                                  exemptAuditRead,
+	"* /api/v1/_changes/{type}/{id}":                    exemptAuditRead,
+	"* /api/v1/_list_order":                             "no manual list in the golden project; covered by manual_order_test.go",
+	"* /api/v1/_dashboard/card":                         "no list card on the golden dashboard; covered by dashboard_card_test.go",
+	"* /api/v1/_page_status":                            "no pages in the golden project; covered by page_status_test.go",
+	"* /api/v1/_sankeys/{sankey}":                       "no sankeys in the golden project; covered by sankey_handler_test.go",
 	"GET /api/v1/_tenant": "a constant single-tenant status that reads no entity and is the same for " +
 		"every principal; TestTenantStatus_SingleTenant pins it",
 	"GET /api/v1/_conflicts/resolve": "reads the conflicted file named resolve, which is the " +

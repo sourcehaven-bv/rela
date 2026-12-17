@@ -10,6 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/sqlflowrun"
 	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -134,7 +135,6 @@ func (q *captureQueue) Enqueue(_ context.Context, j jobs.Job) error {
 	return nil
 }
 
-// WithReservedIDs sets the ids that open proposals hold.
-func WithReservedIDs(r entitymanager.ReservedIDs) Option {
-	return func(o *options) { o.seams.reservedIDs = r }
-}
+// ProposalLimiter returns the rate limiter that s shares with its successors.
+// Test-only.
+func ProposalLimiter(s *Services) *proposer.Limiter { return s.base.opts.seams.proposals.limiter }

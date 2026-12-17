@@ -1077,9 +1077,12 @@ func hideMentionedByPanel(cfg *Config, view ViewConfig) bool {
 	return false
 }
 
-// sectionHide lists the row parts a section leaves off, for [v1.ViewSection.Hide].
-func sectionHide(hideType, hideID bool) []string {
+// sectionHide lists what a section leaves off, for [v1.ViewSection.Hide].
+func sectionHide(hideType, hideID, hideEmptyFields bool) []string {
 	var hide []string
+	if hideEmptyFields {
+		hide = append(hide, v1.SectionHideEmptyFields)
+	}
 	if hideType {
 		hide = append(hide, v1.SectionHideType)
 	}

@@ -53,7 +53,7 @@ func handleV1NavItems(a *App, w http.ResponseWriter, r *http.Request) {
 // navItemsFor returns the entries of one generated group: the first rows of
 // its list, as the list shows them to this principal.
 //
-// The rows come from listPage, the list endpoint's own pipeline, so they are
+// The rows come from firstPage, the list endpoint's own pipeline, so they are
 // exactly the list's rows: row-gated, scoped, filtered, conditioned and
 // ordered, and paged in the store when the list allows it. Each row is
 // redacted once before its title is taken, so a hidden display property
@@ -68,10 +68,10 @@ func navItemsFor(
 	}
 	limit := from.EffectiveLimit()
 	query := navItemsListQuery(from.List, listCfg)
-	rows, total, _, err := a.lists.listPage(ctx, listCfg.EntityType, query, 1, limit)
+	rows, total, _, err := a.lists.firstPage(ctx, listCfg.EntityType, query, limit)
 	if refusal, ok := errors.AsType[*propertyNotVisibleError](err); ok && refusal.use == "sort" {
 		delete(query, "sort")
-		rows, total, _, err = a.lists.listPage(ctx, listCfg.EntityType, query, 1, limit)
+		rows, total, _, err = a.lists.firstPage(ctx, listCfg.EntityType, query, limit)
 	}
 	if err != nil {
 		return v1.NavItemList{}, err
