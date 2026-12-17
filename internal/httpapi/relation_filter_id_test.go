@@ -187,7 +187,7 @@ func assertRelationIDPushdown(t *testing.T, app *App) {
 				if err != nil {
 					t.Fatal(err)
 				}
-				nctx, n, err := resolveListNarrowing(ctx, app, state, "taak", query)
+				nctx, n, err := resolveListNarrowing(ctx, app, app.viewConditions, state, "taak", query)
 				if err != nil {
 					t.Fatal(err)
 				}

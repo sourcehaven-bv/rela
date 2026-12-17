@@ -66,8 +66,10 @@ type LinkedResult struct {
 // transaction only excludes other writers: an error after the entity is
 // written leaves it written.
 //
-// It checks what [Manager.CreateEntity] and [Manager.CreateRelation] check,
-// as the caller, before anything is written: the create ACL, the field
+// Unlike [Manager.CreateRelation] it raises no relation event and judges no
+// write-enforced relation rule for the new edge. The other checks of
+// [Manager.CreateEntity] and CreateRelation run as the caller, before
+// anything is written: the create ACL, the field
 // gate, the relation ACL, the edge's existing end and the relation-type
 // tuple. In the transaction, still before the entity write, it checks the
 // existing end's cardinality bound and ownership rules, so a full bound
@@ -194,7 +196,7 @@ func prepareLinkedCreate(ctx context.Context, m *Manager, lc LinkedCreate) (*lin
 	if lc.RelateType != "" {
 		var err error
 		if t.key, t.rel, err = prepareLinkedRelation(ctx, m, lc); err != nil {
-			return nil, err
+			return nil, &RelationCreateError{Key: t.key, Err: err}
 		}
 		if scopeErr := t.scope.prepass(ctx, m, []entity.RelationKey{t.key}, nil); scopeErr != nil {
 			return nil, scopeErr
@@ -357,7 +359,14 @@ func prepareLinkedRelation(
 			From: opts.ID, FromFace: relationTail(m, lc.RelateType, opts.Face), Type: lc.RelateType, To: lc.RelateTo,
 		}
 		rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, created, nil, nil)
-		return key, rel, err
+		if err != nil {
+			return key, nil, err
+		}
+		row, err := rowToCreate(ctx, m, e, opts)
+		if err != nil {
+			return key, nil, err
+		}
+		return key, rel, checkRelationCreate(ctx, m, key, row)
 	case lc.RelateFrom != "" && lc.RelateTo == "":
 		key := entity.RelationKey{
 			From: lc.RelateFrom, FromFace: relationTail(m, lc.RelateType, lc.RelateFromFace),
@@ -365,11 +374,59 @@ func prepareLinkedRelation(
 		}
 		source, srcErr := lookupSource(ctx, m, key.From, key.FromFace)
 		rel, err := prepareRelationFrom(ctx, m, key, entity.RelationOptions{}, source, srcErr, &created)
-		return key, rel, err
+		if err != nil {
+			return key, nil, err
+		}
+		return key, rel, checkRelationCreate(ctx, m, key, nil)
 	default:
 		return entity.RelationKey{}, nil, errors.New(
 			"entitymanager: CreateLinked: set exactly one of RelateTo and RelateFrom")
 	}
+}
+
+// CheckLinkedRelation runs the checks [CreateLinked] makes on lc's edge
+// before anything is written: the relation ACL, the existing end, the types
+// and, on a [FieldGated] handle, the `relations:` rules. It writes nothing but
+// the denied-write record of a refusal. A caller that creates the entity and
+// the edge in two writes asks it first, so that a refused edge leaves no
+// entity behind. The edge's own write asks again, on the stored row.
+func CheckLinkedRelation(ctx context.Context, m *Manager, lc LinkedCreate) error {
+	if lc.Entity == nil {
+		return errors.New("entitymanager: CheckLinkedRelation: entity is nil")
+	}
+	_, _, err := prepareLinkedRelation(withStoreAttribution(ctx), m, lc)
+	return err
+}
+
+// rowToCreate is the row a create of e with opts stores, with its template
+// defaults and computed values and before any hook or automation. The relation rules judge it as
+// the source of an edge, so a default cannot get past them. A handle that is
+// not field-gated judges nothing and gets nil.
+func rowToCreate(
+	ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions,
+) (*entity.Entity, error) {
+	if !fieldGated(m) {
+		return nil, nil //nolint:nilnil // no rule is asked, so no row is needed
+	}
+	return newRow(ctx, m, e, opts)
+}
+
+// newRow is the row a create of e with opts stores before its triggers run:
+// the template, the caller's values over it, and the computed values. The
+// `relations:` rules judge a new source row by it.
+func newRow(ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions) (*entity.Entity, error) {
+	def, ok := m.deps.Meta.GetEntityDef(e.Type)
+	if !ok {
+		return nil, fmt.Errorf("unknown entity type: %s", e.Type)
+	}
+	row := entity.New(opts.ID, e.Type)
+	if err := proposeCreate(ctx, m.deps, def, row, createCoreOpts{
+		Face: opts.Face, TemplateVariant: opts.Variant, Properties: e.Properties, Content: e.Content,
+	}); err != nil {
+		return nil, err
+	}
+	canonicalizeStoredProps(m.deps.Meta, row.Type, row.Properties)
+	return row, m.deps.Computed.Evaluate(ctx, row)
 }
 
 // checkLinkedRelation checks the cardinality bound and the ownership rules
@@ -422,7 +479,8 @@ func CheckUpdateFields(ctx context.Context, m *Manager, row *entity.Entity, set 
 // the caller on ctx, without writing or auditing: an affordance probe
 // like [CheckCreate]. It reads no store, so it names no stored row and
 // needs no read gate; a refusal is the *[acl.ForbiddenError] the write
-// would return.
+// would return. It does not ask the `relations:` rules: their `when:` reads
+// values the caller may not have yet. The write asks them.
 func CheckRelate(ctx context.Context, m *Manager, relType, fromType string, fromFace entity.Face) error {
 	return m.authorizeAndAudit(withAffordanceProbe(ctx),
 		RelationCreateRequest(m.deps.Meta, relType, fromType, "", relationTail(m, relType, fromFace)))

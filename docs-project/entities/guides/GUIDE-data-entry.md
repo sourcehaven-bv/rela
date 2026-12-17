@@ -680,8 +680,8 @@ is `purple`.
 
 This is the one list of color names. Every key that takes a color accepts
 every hue and alias: `styles:`, a list group's `color`, and the `color` of a
-calendar, gantt or sankey source. Only `styles:` and the dashboard matrix also
-take a shade or your own name.
+calendar, gantt or sankey source. `styles:`, the dashboard matrix and a list
+group's `color` also take a shade or your own name.
 
 Every hue except `purple` has the shades `50`, `100`, `200`, `300`, `400`,
 `500`, `600`, `700`, `800` and `900`. `50` is the lightest and `900` the
@@ -2984,7 +2984,7 @@ lists:
 | Key        | Type   | Description |
 |------------|--------|-------------|
 | `property` | string | The property to group by. Required. It must be a single value, not a `list: true` property. |
-| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (a hue or alias from [Color names](#color-names)). Needs an enum property. |
+| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (any [color name](#color-names): a hue such as `red`, a shade such as `red/700`, or a name under `palette.colors`). Needs an enum property. |
 | `buckets`  | string or map | `relative` groups a date by how far away it is; a map such as `{ by: month }` groups it by calendar unit. See [Date buckets](#date-buckets). |
 | `labels`   | map    | Section titles for the date buckets. Only with `buckets`. |
 | `max_rows` | int    | How many rows the list loads, from 1 to 2000. Default 500. |
@@ -3262,17 +3262,18 @@ queries:
         direction: outgoing
 ```
 
-| Field         | Description                                                                                  |
-| ------------- | -------------------------------------------------------------------------------------------- |
-| `entity_type` | Required. The one type the query reads                                                       |
-| `where`       | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
-| `filters`     | [Static filters](#static-filters), as on a list                                              |
-| `query_scope` | One of the type's [query scopes](#query-scopes). Always applied                              |
-| `sort`        | Default order                                                                                |
-| `marks`       | Named conditions. A param can switch one on                                                  |
-| `params`      | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
-| `facets`      | Properties a request may group by                                                            |
-| `anchors`     | Relations a request may narrow by. `direction` is seen from the row                          |
+| Field          | Description                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `entity_type`  | The type the query reads. Give this or `entity_types`                                        |
+| `entity_types` | The types of a [query over several types](#several-types-in-one-query)                       |
+| `where`        | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
+| `filters`      | [Static filters](#static-filters), as on a list                                              |
+| `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
+| `sort`         | Default order                                                                                |
+| `marks`        | Named conditions. A param can switch one on                                                  |
+| `params`       | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `facets`       | Properties a request may group by                                                            |
+| `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
 
 Names of queries, marks and params start with a lowercase letter and hold only
 lowercase letters, digits and underscores, up to 64 characters. rela checks the
@@ -3314,9 +3315,116 @@ A parameter the query does not declare is refused with `400`. An unknown query,
 or a query of another type, is a `404`. A `context` the reader cannot see gives
 the same `404` as one that does not exist.
 
+When the query's own `sort` names a property that `visible:` hides from the
+reader, the rows come in order of their id, and `meta.sort_ignored` names the
+property. A sort that the request asks for is refused with `400` instead, and so
+is a query with a filter on a hidden property. At startup rela warns about each
+property a query uses that some role cannot see.
+
+### Several types in one query
+
+List the types in `entity_types` in place of `entity_type`. The rows of all types
+come back as one list, with one order and one total:
+
+```yaml
+queries:
+  my_open_work:
+    entity_types: [ticket, bug]
+    where: "entity.status ~= 'done'"
+    sort:
+      - property: due
+    anchors:
+      - relation: assigned-to
+        direction: outgoing
+```
+
+An abstract type stands for all its variants. A query has at most 20 types. Each
+type must fit the whole query:
+
+- Every property that the query filters, sorts or groups on has the same
+  definition on every type. A roll-up is refused.
+- `where` and each mark are valid for every type, and every type has the
+  `query_scope`.
+- Every type is on the same side of an anchor's relation.
+
+rela checks this when it loads the project. A new variant of an abstract type
+can therefore make an existing query invalid.
+
+Read the rows by the name of the query:
+
+```http
+GET /api/v1/_queries/my_open_work/rows?sort=-due&page=2
+GET /api/v1/_queries/my_open_work/rows?via=0&context=USR-1
+```
+
+This address also serves a query with one type. `GET /api/v1/{type}?query_id=`
+answers `404` for a query with several types.
+
+The address takes the params of the query, `page`, `per_page`, `sort`, `q`, `via`
+and `context`, `include`, `field_verdicts`, `comment_counts`, `world` and `as_of`.
+It refuses every other parameter with `400`, also `group_by`. `include` goes at
+most three relations deep. `q` has at most 1,000 characters and does not combine
+with `as_of`. See [Limits of a list read](#limits-of-a-list-read) for the limits
+that hold on every address with rows.
+
+For a query with several types:
+
+- `sort=title` needs the same definition of `title` on every type.
+- Without a sort the rows come in order of their id, also with `via`. The manual
+  order of a relation is not used.
+- `page` × `per_page` × the number of types is at most 10,000. A deeper page is a
+  `400`, and `has_more` is `false` on the last page within the limit.
+- The database selects the rows of most queries. Otherwise rela reads the rows of
+  each type and selects them itself. It then reads at most 20,000 rows that the
+  reader can see, and answers `422` (`read_too_large`) when there are more. This
+  can differ per role, because a hidden property can keep the database from
+  selecting the rows. Narrow the query with `filters`, a param or `via`.
+
 **A query is not access control.** Every read still goes through the ACL, and
 anyone who may read the type can also read it without `query_id`. Use `acl.yaml`
 to restrict what a role can see.
+
+### Limits of a list read
+
+These rules hold for `GET /api/v1/{type}`, `/api/v1/_lists/{id}/rows` and
+`/api/v1/_queries/{id}/rows`. A request that breaks one gets a `400`, unless the
+table says otherwise.
+
+| Part | Rule |
+| ---- | ---- |
+| Query string | rela must be able to parse it, and every value must be valid UTF-8 text without a NUL character |
+| `sort` | At most 100 different properties. When it names a property again, only the first counts |
+| `page` | `page` × `per_page` must fit a 64-bit number (`invalid_page`). A smaller page past the end is empty |
+| `q` | See [Limits of a search](#limits-of-a-search) |
+
+The `Link` header gives the first, previous, next and last page of the same
+request. rela leaves the header out when it is longer than 2 KB, because a proxy
+can refuse a long header. `meta` in the answer always holds `total`, `page`,
+`per_page` and `has_more`. Use those to ask the next page: repeat the request with
+another `page`.
+
+### Limits of a search
+
+A search text (`q` on a list read or on `/api/v1/_search`, a `query:` in the
+configuration, `rela.search` in a script, or `search_entities` in MCP) has at most
+50 different words of at most 1,000 characters. A word that is repeated counts
+once. The filters in a search, such as `type:ticket`, do not count.
+
+With the search index of a project in files, `*` in a word stands for any letters
+and `?` for one letter. These limits hold for words with `*` or `?`:
+
+- A search has at most five of them, of at most 100 characters each.
+- A word with `*` has at most five wildcards.
+- A word that starts with a wildcard needs three letters in a row: `*port` works,
+  `*rt` does not.
+
+A word of only `*` finds everything. A word of only `?`, `??` or `???` finds every
+row with a word of that length. These four need no letters.
+
+A search over a limit does not run. The API answers `400` (`invalid_search`), and a
+script or MCP gets an error that names the limit. The limits look at the search
+text only, never at the stored rows, so an error tells nothing about rows the
+reader cannot see.
 
 ## Views
 
@@ -7083,7 +7191,7 @@ navigation:
 | `page`      | An [entity page](#entity-pages) for the list's entity type. An entry opens that page for its entity. Without `page`, an entry opens the entity's detail view. |
 | `limit`     | The most entries to show, from 1 to 50. The default is 20. |
 | `initial`   | A letter badge in front of each entry. Set `property` for the first letter of one of the row's properties, or `relation` for the first letter of a related entity's title, such as the owner. `direction` picks the side of the relation, and is needed only when the relation connects the type to itself. |
-| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
+| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. In a space with [`after_create: stay`](#spaces) the current page stays instead. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
 | `status`    | A count of related rows on each entry. See [Counts and children](#counts-and-children). |
 | `children`  | Related rows one level under each entry. See [Counts and children](#counts-and-children). |
 
@@ -7412,6 +7520,7 @@ spaces:
 | `permission` | no       | Hide the space from the switcher for users who lack this ACL permission |
 | `home`       | no       | The page the space opens on: one navigation destination |
 | `create`     | no       | Entity types the Create menu offers in this space, in order |
+| `after_create` | no     | `open` (default) or `stay`: where the app goes after a create; see below |
 | `quick_create` | no     | Up to three quick create actions; see below |
 | `navigation` | no       | The space's sidebar, in the same shape as [Navigation](#navigation) |
 | `builtins`   | no       | Hide or gate the built-in sidebar rows in this space; see [Built-in sidebar rows](#built-in-sidebar-rows-builtins) |
@@ -7473,6 +7582,26 @@ the view's own order. A type the space does not create is not added. On an
 narrows to the types it can link, then orders them by the open tab. The
 entity view (`/entity/<type>/<id>`) and documents keep `create:` order. There
 is no setting for this.
+
+**`after_create:`** says where the app goes after an item is created from
+the space's Create menu or from the "+" of a sidebar group:
+
+| Value            | After a create                                                   |
+| ---------------- | ---------------------------------------------------------------- |
+| `open` (default) | The new item's page opens                                         |
+| `stay`           | The current page stays and refreshes. A message names the new item and has an Open button |
+
+Both values create in a dialog over the current page. This is a different
+setting from a section's `create: { flow: }`, which chooses between that
+dialog (`modal`) and a full-page form (`page`).
+
+```yaml
+spaces:
+  - id: projects
+    label: "Projects"
+    create: [task, project]
+    after_create: stay
+```
 
 **`permission:`** keeps a space out of the switcher of a user who does not hold
 the permission. It works like `permission:` on a navigation entry. It is a
@@ -7554,6 +7683,8 @@ With spaces configured, the response has three more fields:
   page the space opens on, as a path without the space prefix.
 - `space` is the id of the current space.
 - `create` is the current space's Create menu. It is left out when empty.
+- `after_create` is `"stay"` when the current space sets `after_create: stay`.
+  It is left out otherwise.
 - `navigation` is the current space's navigation, filtered as usual.
 
 Without `spaces:` none of these fields appear.
@@ -7775,7 +7906,9 @@ The relation for a created type is chosen as follows:
    in two directions counts as two.
 
 The relation is chosen when the create dialog opens. Each item made with
-"Create & add another" is linked too.
+"Create & add another" is linked too. With
+[`after_create: stay`](#spaces) the page stays open and the tab shows the new
+item; otherwise the new item's page opens.
 
 On an entity page, the Create menu offers only the types it can link by these
 rules. A type for which no link is made is left out, so the offer can change

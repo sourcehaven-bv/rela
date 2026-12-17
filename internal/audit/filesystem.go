@@ -249,6 +249,10 @@ func sanitize(rec Record) Record {
 	rec.Step = clean(rec.Step)
 	rec.By = clean(rec.By)
 	rec.Source = clean(rec.Source)
+	if rec.ProposedBy != nil {
+		p := rec.ProposedBy.cleaned()
+		rec.ProposedBy = &p
+	}
 	return rec
 }
 

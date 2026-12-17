@@ -4,6 +4,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { createRouter, createWebHistory, type Router } from 'vue-router'
 import SearchView from './SearchView.vue'
 import { useSchemaStore } from '@/stores/schema'
+import { refusedSearch, REFUSED_SEARCH_REASON } from '@/test/refusedSearch'
 import { resetPilesState } from '@/composables/usePiles'
 
 // "Add results to pile" follows `list_buttons.add_to_pile`, as the list's bulk
@@ -86,6 +87,17 @@ describe('SearchView: Add results to pile', () => {
     })
     const capped = (await mountSearch(false)).find('.results-count').text()
     expect(capped).not.toBe(plain)
+  })
+
+  it('shows why rela refused the search, not an empty result', async () => {
+    searchEntitiesMock.mockRejectedValue(refusedSearch())
+    vi.spyOn(console, 'error').mockImplementation(() => {})
+    wrapper = mount(SearchView, {
+      global: { plugins: [router], stubs: { AdHocFilterMenu: true, EntityDetailPanel: true } },
+    })
+    await flushPromises()
+    expect(wrapper.find('.empty-state').text()).toContain('Search failed')
+    expect(wrapper.find('.empty-state').text()).toContain(REFUSED_SEARCH_REASON)
   })
 
   it('leaves it out when list_buttons hides it', async () => {

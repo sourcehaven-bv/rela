@@ -22,7 +22,7 @@ import { SEARCH_DEBOUNCE_MS } from '@/utils/searchTiming'
 import { entityDisplayTitle } from '@/utils/entityDisplay'
 import { useSchemaStore } from '@/stores'
 import { useModalStack } from '@/composables/modalStack'
-import { isCancelledFetch } from '@/api/errors'
+import { isCancelledFetch, refusedSearchReason } from '@/api/errors'
 import { useWorld } from '@/composables/useWorld'
 import type { Entity } from '@/types'
 import RlSpinner from 'rela-components/components/common/RlSpinner.vue'
@@ -131,7 +131,7 @@ async function runSearch(q: string): Promise<void> {
     scrollHighlightedIntoView()
   } catch (err: unknown) {
     if (isCancelledFetch(err)) return
-    errorMsg.value = t('editor.mention.searchFailed')
+    errorMsg.value = refusedSearchReason(err) || t('editor.mention.searchFailed')
   } finally {
     loading.value = false
   }

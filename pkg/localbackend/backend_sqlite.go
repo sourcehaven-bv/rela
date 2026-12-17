@@ -69,6 +69,23 @@ func storeDocumentConfig(ctx context.Context, path, name string, content []byte)
 	return appbuild.PutProjectConfigFile(ctx, paths, name, content)
 }
 
+// RenameOldConfig renames each config file that the database of the closed
+// project opened from path stores under its old name only, such as
+// data-entry.yaml to app.yaml. It reports whether it renamed one. A project
+// without a database has nothing to rename. An old name on disk is refused
+// with its own error, because the disk copy is read first.
+func RenameOldConfig(ctx context.Context, path string) (bool, error) {
+	_, paths, err := localproject.DiscoverProject(path)
+	if err != nil {
+		return false, err
+	}
+	renamed, err := appbuild.RenameOldProjectConfig(ctx, paths)
+	if errors.Is(err, appbuild.ErrNoDatabase) {
+		return false, nil
+	}
+	return len(renamed) > 0, localproject.InUse(err)
+}
+
 // databaseOp is one import or export against a project's database. It
 // returns a one-line summary for the user.
 type databaseOp func(ctx context.Context, fsys storage.FS, paths *project.Context) (string, error)

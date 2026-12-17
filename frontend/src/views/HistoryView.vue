@@ -16,11 +16,7 @@ import { entityDisplayTitle } from '@/utils/entityDisplay'
 import { getErrorMessage, ApiError } from '@/api/errors'
 import { listVersions, getVersion, restoreVersion, type VersionMeta } from '@/api/history'
 import { getEntity as fetchEntity } from '@/api/entities'
-import {
-  propertyDiff,
-  versionOpLabel as opLabel,
-  type PropertyChange,
-} from '@/utils/lineDiff'
+import { propertyDiff, versionOpLabel as opLabel, type PropertyChange } from '@/utils/lineDiff'
 import { useVersionSelectionSync, type Side } from '@/composables/useVersionSelectionSync'
 import { isEnumPropertyDef } from '@/utils/format'
 import Badge from '@/components/ui/Badge.vue'
@@ -391,6 +387,15 @@ onMounted(load)
                 })
               }}</span>
               <span v-if="m.triggered_by" class="timeline-note">{{ m.triggered_by }}</span>
+              <span
+                v-if="m.proposed_by"
+                class="timeline-note"
+                data-testid="version-proposed-by"
+                :title="m.proposed_by.changeset"
+                >{{
+                  t('history.proposedBy', { user: m.proposed_by.user || t('history.unknownUser') })
+                }}</span
+              >
               <!--
                 Provenance sits BESIDE the op badge, never in place of it: a
                 copy is still a create or an update. Rendered only when the

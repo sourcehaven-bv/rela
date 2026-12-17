@@ -28,10 +28,7 @@ type fieldMatchProvenance interface {
 //
 // Candidates are fetched UNCAPPED (inner Limit 0) and q.Limit is
 // applied after visibility filtering, per the VisibleSearcher
-// contract. Note the bleve backend maps limit ≤ 0 to a practical
-// 10000-candidate ceiling — within that window restricted principals
-// get their true top-K; beyond it the bound is documented in the ACL
-// security guide.
+// contract, so a hidden row never takes the place of a visible one.
 type Visible struct {
 	inner  Searcher
 	gq     store.GraphQueryer
@@ -78,16 +75,16 @@ func NewVisible(inner Searcher, gq store.GraphQueryer) (*Visible, error) {
 }
 
 // SearchVisible yields the hits the scope admits, in backend order, at most
-// q.Limit of them. A type whose scope entry carries [TypeScope.Fields] keeps a
+// q.Limit of them, and at most q.LimitPerType of each type. A type whose scope entry carries [TypeScope.Fields] keeps a
 // hit only when [FieldScope.AdmitsMatch] does, so a search cannot confirm a
 // hidden property's value by returning its entity; the limit counts the hits
 // that survive.
 //
 // Without a field check (no text, or no type with [TypeScope.Fields]) the
-// hits stream: the search stops once q.Limit hits were yielded, so a limited
+// hits stream: the search stops once the limits are reached, so a limited
 // search with no text reads about a page (TKT-D9UO9Y4). With a field check it
-// first collects every hit the scope admits, uncapped (see [Visible] for the
-// backend's own candidate bound), so memory grows with that hit list. The
+// first collects every hit the scope admits, uncapped, so memory grows with
+// that hit list. The
 // field check then runs on it in pages of 256 hits, and stops once q.Limit
 // hits survived. A page costs one entity read, and one
 // [store.GraphQueryer.MatchingFaces] per conditional grant per type in the
@@ -127,8 +124,8 @@ func (v *Visible) SearchVisible(
 }
 
 // fieldCheckedHits collects the admitted hits of a text search, then yields
-// those whose match the field check keeps, a page at a time, until q.Limit
-// of them were yielded.
+// those whose match the field check keeps, a page at a time, until the limits
+// of q are reached. A hit of a type at its limit is not checked.
 func (v *Visible) fieldCheckedHits(
 	ctx context.Context, q Query, scope map[string]TypeScope, yield func(Hit, error) bool,
 ) {
@@ -141,39 +138,52 @@ func (v *Visible) fieldCheckedHits(
 		hits = append(hits, h)
 	}
 	emitted := 0
-	pageSize := v.page
-	for start := 0; start < len(hits); start += pageSize {
-		page, err := v.fieldVisible(ctx, q, scope, hits[start:min(start+pageSize, len(hits))])
+	perType := NewTypeLimit(q)
+	for len(hits) > 0 && !perType.Done() {
+		var batch []Hit
+		for len(hits) > 0 && len(batch) < v.page {
+			if !perType.Full(hits[0].Type) {
+				batch = append(batch, hits[0])
+			}
+			hits = hits[1:]
+		}
+		page, err := v.fieldVisible(ctx, q, scope, batch)
 		if err != nil {
 			yield(Hit{}, err)
 			return
 		}
 		for _, h := range page {
-			if q.Limit > 0 && emitted >= q.Limit {
+			if perType.Full(h.Type) {
+				continue
+			}
+			if q.Limit > 0 && emitted >= q.Limit || !yield(h, nil) {
 				return
 			}
-			if !yield(h, nil) {
-				return
-			}
+			perType.Add(h.Type)
 			emitted++
 		}
 	}
 }
 
-// streamHits yields the admitted hits of q until q.Limit of them were
-// yielded, then stops the search.
+// streamHits yields the admitted hits of q until its limits are reached, then
+// stops the search.
 func (v *Visible) streamHits(ctx context.Context, q Query, scope map[string]TypeScope, yield func(Hit, error) bool) {
 	emitted := 0
+	perType := NewTypeLimit(q)
 	for h, err := range v.admittedHits(ctx, q, scope) {
 		if err != nil {
 			yield(Hit{}, err)
 			return
 		}
+		if perType.Full(h.Type) {
+			continue
+		}
 		if !yield(h, nil) {
 			return
 		}
+		perType.Add(h.Type)
 		emitted++
-		if q.Limit > 0 && emitted >= q.Limit {
+		if q.Limit > 0 && emitted >= q.Limit || perType.Done() {
 			return
 		}
 	}
@@ -292,7 +302,7 @@ func (v *Visible) grantRows(
 func (v *Visible) admittedHits(ctx context.Context, q Query, scope map[string]TypeScope) iter.Seq2[Hit, error] {
 	adm := &admission{ctx: ctx, gq: v.gq, scope: scope, admitted: make(map[faceKey]struct{})}
 	inner := q
-	inner.Limit = 0
+	inner.Limit, inner.LimitPerType = 0, 0
 	inner.Admit = adm.admit
 	if len(inner.Types) == 0 {
 		// Rows of a type the scope denies are never admitted, so a type-less

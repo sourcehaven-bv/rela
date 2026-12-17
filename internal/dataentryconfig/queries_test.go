@@ -72,3 +72,64 @@ func TestValidateQueriesRefusesUnworkable(t *testing.T) {
 		}
 	}
 }
+
+// TestSettleQuery pins what a query reads after load: a set of one becomes
+// entity_type and an anchor gets its direction.
+func TestSettleQuery(t *testing.T) {
+	meta := &metamodel.Metamodel{
+		Entities: map[string]metamodel.EntityDef{
+			"a": {Properties: map[string]metamodel.PropertyDef{"status": {Type: "string"}, "n": {Type: "integer"}}},
+			"b": {Properties: map[string]metamodel.PropertyDef{"status": {Type: "string"}, "n": {Type: "string"}}},
+			"c": {},
+		},
+		Relations: map[string]metamodel.RelationDef{
+			"serves":  {From: []string{"a", "b"}, To: []string{"c"}},
+			"differs": {From: []string{"a"}, To: []string{"b"}},
+			"one":     {From: []string{"a"}, To: []string{"c"}},
+		},
+	}
+	many := make([]string, maxQueryTypes+1)
+	for i := range many {
+		many[i] = string(rune('a' + i))
+		if _, ok := meta.Entities[many[i]]; !ok {
+			meta.Entities[many[i]] = metamodel.EntityDef{}
+		}
+	}
+	load := func(q Query) (Query, []string) {
+		cfg := &Config{Queries: map[string]Query{"q": q}}
+		errs := validateQueries(cfg, meta)
+		return cfg.Queries["q"], errs
+	}
+
+	q, errs := load(Query{EntityTypes: []string{"a", "b"}, Facets: []string{"status"}, Sort: []SortSpec{{Property: "modified"}},
+		Anchors: []QueryAnchor{{Relation: "serves"}}})
+	if len(errs) > 0 || !q.IsMultiType() || q.Anchors[0].Direction != DirectionOutgoing {
+		t.Errorf("several types = %+v, %q", q, errs)
+	}
+	if q, errs = load(Query{EntityTypes: []string{"a"}}); len(errs) > 0 || q.EntityType != "a" || q.EntityTypes != nil {
+		t.Errorf("one type = %+v, %q", q, errs)
+	}
+
+	if q, errs = load(Query{EntityTypes: many[:maxQueryTypes]}); len(errs) > 0 || len(q.EntityTypes) != 20 {
+		t.Errorf("twenty types = %+v, %q", q, errs)
+	}
+
+	types := []string{"a", "b"}
+	for want, q := range map[string]Query{
+		"sets both":                       {EntityType: "a", EntityTypes: types},
+		`names "a" more than once`:        {EntityTypes: []string{"a", "a"}},
+		"entity_types is empty":           {EntityTypes: []string{}},
+		"gives 21 types":                  {EntityTypes: many},
+		`unknown entity type "x"`:         {EntityTypes: []string{"a", "x"}},
+		`property "n" differs`:            {EntityTypes: types, Facets: []string{"n"}},
+		`params[p]: property "n" differs`: {EntityTypes: types, Params: map[string]QueryParam{"p": {Property: "n"}}},
+		`"status" is not declared on c`:   {EntityTypes: []string{"a", "c"}, Sort: []SortSpec{{Property: "status"}}},
+		`unknown query_scope "s" on "a"`:  {EntityTypes: types, QueryScope: "s"},
+		"not all on one side":             {EntityTypes: types, Anchors: []QueryAnchor{{Relation: "differs"}}},
+		`no outgoing side on "b"`:         {EntityTypes: types, Anchors: []QueryAnchor{{Relation: "one", Direction: "outgoing"}}},
+	} {
+		if _, errs := load(q); len(errs) != 1 || !strings.Contains(errs[0], want) {
+			t.Errorf("errors = %q, want one with %q", errs, want)
+		}
+	}
+}

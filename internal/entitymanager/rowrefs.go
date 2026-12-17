@@ -59,7 +59,10 @@ func missingFrom(ids, in []string) []string {
 // relation rule is asked about a target the writer cannot read: stored refs
 // ([refuseHiddenStoredRefs]), then added ids ([checkAddedRefs]), then the
 // edge creates and deletes the sync will make ([probeRowRefEdge]).
-func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
+func checkRowRefs(ctx context.Context, m *Manager, e, old, judged *entity.Entity) error {
+	if judged == nil {
+		judged = e
+	}
 	var before map[string]any
 	if old != nil {
 		before = old.Properties
@@ -88,7 +91,7 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 				return err
 			}
 		}
-		if err := checkRowRefEdgeGate(ctx, m, e, old, d); err != nil {
+		if err := checkRowRefEdgeGate(ctx, m, judged, old, d); err != nil {
 			return err
 		}
 	}
@@ -96,8 +99,8 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 }
 
 // RowRefEdgeGate is the relation affordance gate of a transport that has
-// one. A row ref write may not add or remove an edge the caller could not
-// add or remove by hand through that transport.
+// one, for a handle that is not [FieldGated]. A row ref write may not add or
+// remove an edge the caller could not add or remove by hand.
 type RowRefEdgeGate interface {
 	RelationCreatable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
 	RelationRemovable(ctx context.Context, from *entity.Entity, relType string) (bool, error)
@@ -111,7 +114,13 @@ func WithRowRefEdgeGate(ctx context.Context, gate RowRefEdgeGate) context.Contex
 	return context.WithValue(ctx, rowRefEdgeGateKey{}, gate)
 }
 
+// checkRowRefEdgeGate asks the relation rules about the edges d adds, judged
+// on e, and removes, judged on old. A [FieldGated] handle asks its own gate
+// and no transport's.
 func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity, d rowRefDelta) error {
+	if fieldGated(m) {
+		return checkRowRefRules(ctx, m, e, old, d)
+	}
 	gate, _ := ctx.Value(rowRefEdgeGateKey{}).(RowRefEdgeGate)
 	if gate == nil {
 		return nil
@@ -135,6 +144,36 @@ func checkRowRefEdgeGate(ctx context.Context, m *Manager, e, old *entity.Entity,
 		}
 	}
 	return nil
+}
+
+func checkRowRefRules(ctx context.Context, m *Manager, e, old *entity.Entity, d rowRefDelta) error {
+	key := entity.RelationKey{From: e.ID, FromFace: relationTail(m, d.ref.Relation, e.Face), Type: d.ref.Relation}
+	if len(d.add) > 0 {
+		if err := checkRelationCreate(ctx, m, key, e); err != nil {
+			return err
+		}
+	}
+	if len(d.remove) > 0 && old != nil {
+		return checkRelationRemove(ctx, m, key, old)
+	}
+	return nil
+}
+
+// checkNewRowRefs checks the refs in the rows properties of a new entity e.
+// Which refs are added comes from the caller's values; the `relations:` rules
+// judge the row the create stores (newRow), so a template default or a
+// computed value they read counts.
+func checkNewRowRefs(ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions) error {
+	if len(rowRefDeltas(m.deps.Meta, e.Type, nil, e.Properties)) == 0 {
+		return nil
+	}
+	caller := &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties}
+	row, err := newRow(ctx, m, e, opts)
+	if err != nil {
+		return err
+	}
+	row.ID, row.Face = opts.ID, opts.Face
+	return checkRowRefs(ctx, m, caller, nil, row)
 }
 
 // auditRowRefDenial records a refusal err of a row ref write as a
@@ -250,7 +289,11 @@ func rowRefInvalid(ref metamodel.RowRef, msg string) error {
 // relation write. They are not in the entity's transaction; an edge that
 // already exists or is already gone is not an error. Re-saving the same value
 // does not repair a partial sync: the deltas compare stored values, not edges.
+//
+// The relation rules are not asked again: [checkRowRefs] judged the caller's
+// references, and those of a template or create hook are the operator's.
 func syncRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
+	m = withoutFieldGate(m)
 	var before map[string]any
 	if old != nil {
 		before = old.Properties

@@ -55,7 +55,7 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 	}
 
 	editorUser, editorTool := store.AttributionColumns(ctx)
-	origin := originColumns(store.OriginFrom(ctx))
+	origin := originValues(ctx)
 	stored := make([]*entity.Entity, 0, len(replacements))
 	events := make([]store.Event, 0, len(replacements)+len(emptied))
 	for i, replacement := range replacements {
@@ -68,11 +68,12 @@ func (s *Store) ReplaceEntityFamily(ctx context.Context, id string, replacements
 		updated := time.Now()
 		res, err := s.write(ctx, `UPDATE entities SET face = ?, type = ?, properties = ?, content = ?, updated_at = ?,
 				last_edited_by_user = ?, last_edited_by_tool = ?, origin_kind = ?, origin_source = ?,
-				origin_source_face = ?, origin_source_type = ?, origin_definition = ?, mention_targets = ?
+				origin_source_face = ?, origin_source_type = ?, origin_definition = ?, proposal = ?,
+				mention_targets = ?
 				WHERE id = ? AND face = ?`,
 			string(e.Face), e.Type, props, e.Content, sqlitedb.FormatTime(updated),
 			editorUser, editorTool, origin.kind, origin.source, origin.sourceFace, origin.sourceType,
-			origin.definition, mentionTargetsJSON(e.Content), id, string(temporary))
+			origin.definition, origin.proposal, mentionTargetsJSON(e.Content), id, string(temporary))
 		if err != nil {
 			if isUniqueViolation(err) {
 				return store.ErrConflict

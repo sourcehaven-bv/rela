@@ -32,7 +32,7 @@ func TestPosition_StoreMatchesGoPath(t *testing.T) {
 			ctx := gateCtxFor(aliceCtx(), t, d)
 			query := scope.toQuery()
 
-			_, n, err := resolveListNarrowing(ctx, app, app.State(), scope.Type, query)
+			_, n, err := resolveListNarrowing(ctx, app, app.viewConditions, app.State(), scope.Type, query)
 			if err != nil {
 				t.Fatal(err)
 			}

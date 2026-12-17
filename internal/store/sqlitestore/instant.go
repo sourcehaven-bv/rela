@@ -111,7 +111,7 @@ func instantText(at time.Time) string { return "'" + sqlitedb.FormatTime(at) + "
 const snapshotTemplate = `entities AS NOT MATERIALIZED (
   SELECT l.id, l.face, l.type, l.properties, l.content, l.updated_at,
          l.last_edited_by_user, l.last_edited_by_tool,
-         l.origin_kind, l.origin_source, l.origin_source_face, l.origin_source_type, l.origin_definition,
+         l.origin_kind, l.origin_source, l.origin_source_face, l.origin_source_type, l.origin_definition, l.proposal,
          l.content_hash, l.mention_targets, l.search_text,
          l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3
   FROM main.entities l
@@ -122,7 +122,7 @@ const snapshotTemplate = `entities AS NOT MATERIALIZED (
   UNION ALL
   SELECT v.entity_id, v.face, v.type, v.properties, v.content, v.at,
          NULLIF(v.principal_user, ''), NULLIF(v.principal_tool, ''),
-         v.origin_kind, v.origin_source, v.origin_source_face, v.origin_source_type, v.origin_definition,
+         v.origin_kind, v.origin_source, v.origin_source_face, v.origin_source_type, v.origin_definition, v.proposal,
          NULL, NULL,
          lower(v.entity_id) || char(10) ||
            COALESCE((SELECT group_concat(lower(p.value), char(10))
@@ -151,7 +151,7 @@ const snapshotTemplate = `entities AS NOT MATERIALIZED (
 ),
 relations AS NOT MATERIALIZED (
   SELECT l.from_id, l.from_face, l.rel_type, l.to_id, l.properties, l.content, l.updated_at,
-         l.rel_record_id, l.last_edited_by_user, l.last_edited_by_tool, l.content_hash,
+         l.rel_record_id, l.last_edited_by_user, l.last_edited_by_tool, l.proposal, l.content_hash,
          l.element_hash, l.element_fp0, l.element_fp1, l.element_fp2, l.element_fp3
   FROM main.relations l
   WHERE l.updated_at <= {T}
@@ -160,7 +160,7 @@ relations AS NOT MATERIALIZED (
                       AND COALESCE(x.content_at, x.created_at) > {T})
   UNION ALL
   SELECT v.from_id, v.from_face, v.rel_type, v.to_id, v.properties, v.content, v.at,
-         v.rel_record_id, NULLIF(v.principal_user, ''), NULLIF(v.principal_tool, ''), NULL,
+         v.rel_record_id, NULLIF(v.principal_user, ''), NULLIF(v.principal_tool, ''), v.proposal, NULL,
          NULL, NULL, NULL, NULL, NULL
   FROM (SELECT x.*, COALESCE(x.content_at, x.created_at) AS at,
                ROW_NUMBER() OVER (PARTITION BY x.rel_record_id

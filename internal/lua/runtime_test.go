@@ -311,6 +311,10 @@ var _ search.Searcher = (*mockSearcher)(nil)
 
 func (s *mockSearcher) Search(ctx context.Context, q search.Query) iter.Seq2[search.Hit, error] {
 	return func(yield func(search.Hit, error) bool) {
+		if err := search.ValidateQuery(q); err != nil {
+			yield(search.Hit{}, err)
+			return
+		}
 		query := strings.ToLower(q.Text)
 		count := 0
 		for e, err := range s.ws.store.ListEntities(ctx, store.EntityQuery{Faces: store.InWorld(store.TrivialScope())}) {
@@ -755,6 +759,31 @@ func TestWriteFile_AbsolutePathOutside(t *testing.T) {
 	err := r.RunString(script)
 	if err == nil {
 		t.Fatal("Expected error for absolute path")
+	}
+}
+
+// TestSearch_RefusedText pins that rela.search raises an error that says why
+// a text is refused.
+func TestSearch_RefusedText(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	r := NewWriter(newMockWorkspace(t).services("/tmp"), &buf)
+	defer r.Close()
+	script := `
+local words = {}
+for i = 1, 51 do words[i] = "word" .. i end
+local ok, err = pcall(rela.search, table.concat(words, " "))
+rela.output({ok = ok, err = tostring(err)})
+`
+	tmpFile := filepath.Join(t.TempDir(), "test.lua")
+	if err := os.WriteFile(tmpFile, []byte(script), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := r.RunFile(tmpFile, nil); err != nil {
+		t.Fatalf("RunFile failed: %v", err)
+	}
+	if got := buf.String(); !strings.Contains(got, "more than 50 different words") || strings.Contains(got, "true") {
+		t.Errorf("want an error that names the limit, got %q", got)
 	}
 }
 

@@ -80,15 +80,17 @@ func fakeGateDeleted(_ context.Context, _ any, last *entity.Entity) (*entity.Ent
 // fakeJobRunner records runs. The first run blocks on gate when one is
 // set; during, when set, runs inside every run.
 type fakeJobRunner struct {
-	mu      sync.Mutex
-	runs    []principal.Principal
-	labels  []string
-	files   []string
-	hops    []int
-	seen    []*entity.Entity
-	started chan struct{}
-	gate    chan struct{}
-	during  func(ctx context.Context, path string)
+	mu     sync.Mutex
+	runs   []principal.Principal
+	labels []string
+	files  []string
+	hops   []int
+	// proposals holds the proposal each run's ctx named.
+	proposals []audit.Proposal
+	seen      []*entity.Entity
+	started   chan struct{}
+	gate      chan struct{}
+	during    func(ctx context.Context, path string)
 	// err, when set, is what every run returns.
 	err error
 }
@@ -109,6 +111,7 @@ func (f *fakeJobRunner) ExecuteFile(ctx context.Context, path string, _ lua.Writ
 	f.files = append(f.files, path)
 	hops, _ := ctx.Value(jobHopsKey{}).(int)
 	f.hops = append(f.hops, hops)
+	f.proposals = append(f.proposals, audit.ProposalFrom(ctx))
 	first := len(f.runs) == 1
 	f.mu.Unlock()
 	if first && f.started != nil {
@@ -353,14 +356,14 @@ func TestAutomationJobs_UnhandledTriggerKeepsHops(t *testing.T) {
 	ctx := context.Background()
 	a := newTestJobs(t, jobsRules(""), startedQueue(t), &fakeJobRunner{})
 	key := note1Key()
-	_, err := a.recordTrigger(ctx, key, 7)
+	_, err := a.recordTrigger(ctx, key, 7, "")
 	require.NoError(t, err)
-	tok, err := a.recordTrigger(ctx, key, 1)
+	tok, err := a.recordTrigger(ctx, key, 1, "")
 	require.NoError(t, err)
 	require.Equal(t, 7, tokenHops(string(tok)), "unhandled: the chain's count stays")
 
 	require.NoError(t, a.kv.Put(ctx, handledKey(key), tok))
-	tok, err = a.recordTrigger(ctx, key, 1)
+	tok, err = a.recordTrigger(ctx, key, 1, "")
 	require.NoError(t, err)
 	require.Equal(t, 1, tokenHops(string(tok)), "handled: a new trigger starts its own count")
 }
@@ -370,7 +373,7 @@ func TestTokenHops(t *testing.T) {
 		token string
 		want  int
 	}{
-		{string(newToken(3)), 3},
+		{string(newToken(3, "CS/1.x")), 3},
 		{"0123abcd", 0}, // written before tokens carried a count
 		{"0123abcd/x", 0},
 		{"0123abcd/", 0},
@@ -417,7 +420,10 @@ func TestAutomationJobs_PayloadSelectsOnly(t *testing.T) {
 // TestAutomationJobs_PayloadRoundTrip: the payload survives a JSON trip,
 // which turns the hop count into a float64.
 func TestAutomationJobs_PayloadRoundTrip(t *testing.T) {
-	p := automationJobPayload{Automation: "push", LuaFile: "push.lua", ID: "NOTE-1", Face: "draft", Hops: 3, By: "alice"}
+	p := automationJobPayload{
+		Automation: "push", LuaFile: "push.lua", ID: "NOTE-1", Face: "draft", Hops: 3, By: "alice",
+		Proposal: audit.Proposal{Changeset: "CS-1", User: "bot"},
+	}
 	m := p.toMap()
 	m["hops"] = float64(3)
 	got, err := payloadFromMap(m)

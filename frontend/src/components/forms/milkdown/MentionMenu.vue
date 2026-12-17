@@ -15,6 +15,7 @@ import { computed, useId, type DeepReadonly } from 'vue'
 import { useI18n } from 'vue-i18n'
 import { entityDisplayTitle } from '@/utils/entityDisplay'
 import type { Entity } from '@/types'
+import { SEARCH_FAILED } from './mentionMenuState'
 import type { MentionMenuState } from './useMentionMenu'
 
 const props = defineProps<{
@@ -96,9 +97,9 @@ const entityNote = computed(() => {
   if (!s.searches) return s.typeItems.length === 0 ? t('editor.mention.typeToSearch') : ''
   if (s.pending) return t('editor.mention.searching')
   // `errorMsg` is set by the shared state module, which `<rela-editor>` also
-  // runs without vue-i18n; its only failure is a failed search, so the SPA
-  // shows that in the interface language.
-  if (s.errorMsg) return t('editor.mention.searchFailed')
+  // runs without vue-i18n, so the SPA shows its general line in the interface
+  // language. Any other text is the reason rela refused the search.
+  if (s.errorMsg) return s.errorMsg === SEARCH_FAILED ? t('editor.mention.searchFailed') : s.errorMsg
   return s.starting ? t('editor.mention.typeToSearch') : t('editor.mention.noMatches')
 })
 

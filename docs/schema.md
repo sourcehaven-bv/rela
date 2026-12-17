@@ -3432,6 +3432,12 @@ rela list control --where "status=implemented" --where "applicability=applicable
 | `>=`     | Greater than or equal       | `date`, `datetime`, `integer` |
 | `=~`     | Regex match                 | `string`, `enum`, `<custom>` |
 
+On a list property, each element is compared by the property's type. `!=`
+matches when no element equals the value; the other operators match when any
+element does. An empty list matches `=` without a value only. Wildcards and `=~`
+work on lists of strings and enum values, not on lists of numbers, dates or
+booleans.
+
 `=~` matches any part of the value and is case-sensitive: `niveau=~hoog`
 also matches `zeer_hoog`. Anchor the pattern (`^hoog$`) for a whole value. On
 an enum, a pattern is not checked against the allowed values, so a misspelled
@@ -3632,8 +3638,9 @@ load errors.
 In the data-entry app and over MCP, rules are checked with the reader's
 access. The row is then chosen among the faces the reader may read, so a
 reader who sees only the draft face is shown the draft. A `related()`
-condition on a type the reader reads only on named faces cannot be answered,
-and the rule reports that it did not run.
+condition cannot be answered when its first relation is outgoing and the
+reader reads the rule's own type only on named faces. The rule then reports
+that it did not run.
 
 A row that cannot be decrypted, such as a git-crypt file in a checkout
 without the key, is not judged, because its properties cannot be read. The
@@ -3682,7 +3689,9 @@ are:
   of that type (`count>many` on an integer is refused);
 - `when_condition:` and `then_condition:` compile on every type the rule
   applies to, and their `related(...)` calls resolve;
-- a `relations:` block's `where:` clauses parse.
+- every `where:` clause of a `relations:` block parses, does not read a
+  roll-up, uses an operator the property's type supports, and has a value that
+  fits a number, date or boolean property.
 
 A rule without `entity_type:` applies to every type. On such a rule, a `when:`
 clause that names a property a type lacks leaves that type out: the rule does
@@ -3771,7 +3780,8 @@ validations:
 
 ### Filter Operators in Validations
 
-Validation rules support all the same operators as `--where` filters:
+Validation rules support the same operators as `--where` filters, except that
+`when:` and `then:` accept only `=` and `!=` on a list of strings or enum values:
 
 | Operator | Example                | Description                                       |
 | -------- | ---------------------- | ------------------------------------------------- |
@@ -3899,7 +3909,7 @@ Each entry under `relations` is keyed by a relation type and supports:
 
 | Field         | Meaning                                                              |
 | ------------- | -------------------------------------------------------------------- |
-| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `when`/`then`. |
+| `where`       | Filters on the **far** entity's properties (ANDed). Omit to count every one. Uses the same operators as `--where`. |
 | `direction`   | `outgoing` (default) counts edges the entity is the SOURCE of; `incoming` counts edges it is the TARGET of. |
 | `target_type` | Restricts the count to far entities of this type. Omit to count every type the relation reaches. |
 | `min`         | Require at least this many matching relations.                      |
@@ -3913,8 +3923,11 @@ that match `when`.
 Counting is per **edge**, not per distinct far entity: two edges to the same
 entity count two. When the constraint has a `where` or `target_type`, an
 edge whose far entity cannot be checked counts against `max` and does not count
-toward `min`. Examples are a missing entity and a value that `where` cannot
-compare.
+toward `min`. Examples are a missing entity and a property in `where` whose
+value is not of the declared type. An edge that another `where` clause excludes
+does not count at all. The schema fails to load when a `where` clause reads a
+roll-up, uses an operator the property's type does not support, or compares a
+number, date or boolean with a value of another type.
 
 ### Direction and target type
 

@@ -113,12 +113,12 @@ func insertRelationVersion(
 		INSERT INTO relation_versions
 		    (rel_record_id, op, from_id, from_face, rel_type, to_id, prev_from, prev_to,
 		     content, properties, content_hash, schema_hash,
-		     principal_user, principal_tool, triggered_by, created_at, content_at)
-		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+		     principal_user, principal_tool, triggered_by, proposal, created_at, content_at)
+		VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
 	_, err = q.ExecContext(ctx, ins,
 		in.RecordID, string(in.Op), in.Key.From, string(in.Key.FromFace), in.Key.Type, in.Key.To,
 		prevFrom, prevTo, in.Content, props, contentHash, in.SchemaHash,
-		in.PrincipalUser, in.PrincipalTool, in.TriggeredBy, now, contentAt(in.ContentAt, now))
+		in.PrincipalUser, in.PrincipalTool, in.TriggeredBy, in.Proposal.Column(), now, contentAt(in.ContentAt, now))
 	if err != nil {
 		return fmt.Errorf("sqlitestore: insert relation version: %w", err)
 	}
@@ -345,7 +345,7 @@ func (v *VersionStore) ListRelationVersions(
 	sel := `
 		SELECT vseq, op, from_id, rel_type, to_id, prev_from, prev_to,
 		       content_hash, schema_hash, principal_user, principal_tool,
-		       triggered_by, created_at
+		       triggered_by, proposal, created_at
 		FROM relation_versions
 		WHERE rel_record_id IN (` + ph + `)
 		ORDER BY vseq ASC`
@@ -390,7 +390,7 @@ func (v *VersionStore) GetRelationVersion(
 	sel := `
 		SELECT rv.op, rv.from_id, rv.rel_type, rv.to_id, rv.prev_from, rv.prev_to,
 		       rv.content_hash, rv.schema_hash, rv.principal_user, rv.principal_tool,
-		       rv.triggered_by, rv.created_at, rv.content, rv.properties, sv.projection
+		       rv.triggered_by, rv.proposal, rv.created_at, rv.content, rv.properties, sv.projection
 		FROM relation_versions rv
 		JOIN schema_versions sv ON sv.hash = rv.schema_hash
 		WHERE rv.rel_record_id IN (` + ph + `)
@@ -404,12 +404,13 @@ func (v *VersionStore) GetRelationVersion(
 		op       string
 		prevFrom *string
 		prevTo   *string
+		proposal *string
 		props    string
 		created  string
 	)
 	err = row.Scan(&op, &snap.From, &snap.Type, &snap.To, &prevFrom, &prevTo,
 		&snap.ContentHash, &snap.SchemaHash, &snap.PrincipalUser, &snap.PrincipalTool,
-		&snap.TriggeredBy, &created, &snap.Content, &props, &snap.Projection)
+		&snap.TriggeredBy, &proposal, &created, &snap.Content, &props, &snap.Projection)
 	if errors.Is(err, sql.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}
@@ -419,6 +420,7 @@ func (v *VersionStore) GetRelationVersion(
 
 	snap.Version = version
 	snap.Op = store.VersionOp(op)
+	snap.Proposal = store.ParseProposal(proposal)
 	if prevFrom != nil {
 		snap.PrevFrom = *prevFrom
 	}
@@ -581,14 +583,16 @@ func scanRelationVersionMeta(row scanner) (store.RelationVersionMeta, error) {
 		op       string
 		prevFrom *string
 		prevTo   *string
+		proposal *string
 		created  string
 	)
 	if err := row.Scan(&vseq, &op, &m.From, &m.Type, &m.To, &prevFrom, &prevTo,
 		&m.ContentHash, &m.SchemaHash, &m.PrincipalUser, &m.PrincipalTool,
-		&m.TriggeredBy, &created); err != nil {
+		&m.TriggeredBy, &proposal, &created); err != nil {
 		return store.RelationVersionMeta{}, err
 	}
 	m.Op = store.VersionOp(op)
+	m.Proposal = store.ParseProposal(proposal)
 	if prevFrom != nil {
 		m.PrevFrom = *prevFrom
 	}

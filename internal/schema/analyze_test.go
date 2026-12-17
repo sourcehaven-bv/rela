@@ -1,12 +1,15 @@
 package schema
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 // mockCounter implements TypeCounter for tests.
@@ -371,6 +374,43 @@ func TestAnalyze_SortsResults(t *testing.T) {
 	for i, usage := range result.UnusedEntityTypes {
 		if usage.Name != expected[i] {
 			t.Errorf("index %d: expected %s, got %s", i, expected[i], usage.Name)
+		}
+	}
+}
+
+// TestAnalyze_CountsEveryTypeOfAQuery pins that a type is in use when a query
+// names it among several, or names the abstract type it is a variant of.
+func TestAnalyze_CountsEveryTypeOfAQuery(t *testing.T) {
+	dir := t.TempDir()
+	for name, content := range map[string]string{
+		"schema.yaml": `
+version: "1.0"
+includes: [ops.yaml]
+entities:
+  ticket: { label: Ticket, id_prefix: "TKT-", properties: { title: { type: string, required: true } } }
+  bug: { label: Bug, id_prefix: "BUG-", properties: { title: { type: string, required: true } } }
+  task: { abstract: true, label: Task, properties: { title: { type: string, required: true } } }
+`,
+		"ops.yaml": `
+namespace: ops
+entities:
+  check: { extends: task, label: Check, id_prefix: "CHK-" }
+`,
+	} {
+		if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	meta, _, err := metamodel.Load(filepath.Join(dir, "schema.yaml"), storage.NewOsFS())
+	if err != nil {
+		t.Fatal(err)
+	}
+	cfg := &dataentryconfig.Config{Queries: map[string]dataentryconfig.Query{
+		"mine": {EntityTypes: []string{"ticket", "task"}},
+	}}
+	for typ, want := range map[string]int{"ticket": 1, "ops.check": 1, "bug": 0} {
+		if got := findEntityTypeInDataEntry(typ, meta, cfg); len(got) != want {
+			t.Errorf("%s: references = %v, want %d", typ, got, want)
 		}
 	}
 }

@@ -512,6 +512,10 @@ type ListMeta struct {
 	// ManualOrder says the rows are in the caller's own order of a list
 	// with `order: manual` (TKT-AVNEX5T), so the reader may drag them.
 	ManualOrder bool `json:"manual_order,omitempty"`
+	// SortIgnored names the properties of a named query's own sort that are
+	// hidden from the caller. The rows are then in order of their id. A sort
+	// the request asks for is refused instead.
+	SortIgnored []string `json:"sort_ignored,omitempty"`
 	// Groups is set on a grouped read (`group_by`): one entry per group in
 	// group order, each with its total and the ids of its first rows, which
 	// Data holds in the same order. Total is then the sum of the group
@@ -1670,6 +1674,10 @@ type SidebarResponse struct {
 	// the principal may create and for which a create form resolves. A UI
 	// hint, like InlineCreate; the create endpoint re-authorizes.
 	Create []SidebarCreate `json:"create,omitempty"`
+	// AfterCreate is "stay" when the current space keeps the user on the
+	// page after a create from its Create menu or a sidebar group's "+".
+	// Empty: the UI opens the new entity.
+	AfterCreate string `json:"after_create,omitempty"`
 	// QuickCreate is the current space's `quick_create:` actions, filtered
 	// as Create is, in config order. A UI hint; the create endpoint
 	// re-authorizes.

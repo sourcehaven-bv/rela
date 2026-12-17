@@ -125,21 +125,6 @@ func (r reservedIDs) HighestReserved(_ context.Context, prefix string) (int, err
 	return r[prefix], nil
 }
 
-type askedEdgeGate struct {
-	denied map[string]bool
-	asked  []entity.Ref
-}
-
-func (g *askedEdgeGate) RelationCreatable(_ context.Context, from *entity.Entity, relType string) (bool, error) {
-	g.asked = append(g.asked, from.Ref())
-	return !g.denied["create "+relType], nil
-}
-
-func (g *askedEdgeGate) RelationRemovable(_ context.Context, from *entity.Entity, relType string) (bool, error) {
-	g.asked = append(g.asked, from.Ref())
-	return !g.denied["remove "+relType], nil
-}
-
 type laneTemplater struct{ nopTemplater }
 
 func (laneTemplater) EntityTemplate(_ context.Context, typ, _ string) (*templating.Template, error) {
@@ -155,7 +140,6 @@ type changesetFixture struct {
 	plan     *entitymanager.Changesets
 	aud      *audit.Memory
 	fields   *recordingGate
-	edges    *askedEdgeGate
 	reserved reservedIDs
 	policy   *acl.Declarative
 	// ctx carries the bound identity of the user and the write mode.
@@ -189,7 +173,7 @@ func newChangesetFixtureWith(t *testing.T, policyYAML string, a acl.ACL) changes
 	}
 	f := changesetFixture{
 		st: &countingStore{Store: mem}, aud: audit.NewMemory(),
-		fields: &recordingGate{denied: map[string]bool{}}, edges: &askedEdgeGate{denied: map[string]bool{}},
+		fields:   &recordingGate{denied: map[string]bool{}, edgesDenied: map[string]bool{}},
 		reserved: reservedIDs{}, policy: d,
 	}
 	machines, err := transitions.CompileTransitions(meta)
@@ -201,7 +185,7 @@ func newChangesetFixtureWith(t *testing.T, policyYAML string, a acl.ACL) changes
 		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: allowAllCopyVisibility(t, mem),
 	})
 	require.NoError(t, err)
-	f.plan, err = entitymanager.NewChangesets(f.mgr, f.edges)
+	f.plan, err = entitymanager.NewChangesets(f.mgr)
 	require.NoError(t, err)
 	for _, e := range []*entity.Entity{
 		{ID: "T-1", Type: "ticket", Content: "old body", Properties: map[string]any{
@@ -276,11 +260,9 @@ func TestNewChangesets_RejectsMissing(t *testing.T) {
 	t.Parallel()
 	f := newChangesetFixture(t, "alice", writemode.Live)
 	mgr, _ := newPatchManager(t, f.fields)
-	_, err := entitymanager.NewChangesets(nil, f.edges)
+	_, err := entitymanager.NewChangesets(nil)
 	require.Error(t, err)
-	_, err = entitymanager.NewChangesets(f.mgr, nil)
-	require.Error(t, err)
-	_, err = entitymanager.NewChangesets(mgr, f.edges)
+	_, err = entitymanager.NewChangesets(mgr)
 	require.ErrorContains(t, err, "ReservedIDs")
 }
 
@@ -767,9 +749,9 @@ func TestPlan_BuildsOnPlannedCreate(t *testing.T) {
 	}
 	require.NotNil(t, f.fields.relSource)
 
-	f.edges.denied["create depends-on"] = true
+	f.fields.edgesDenied["create:depends-on"] = true
 	_, err = plan(relateOp(id, "depends-on", "T-1"))
-	requireForbidden(t, err)
+	require.ErrorContains(t, err, "relation denied: create:depends-on")
 }
 
 func requireRefused(t *testing.T, err error, why string) {
@@ -829,6 +811,8 @@ func TestPlan_Delete(t *testing.T) {
 	requireForbidden(t, err)
 	_, err = f.planAll(deleteOp(row("P-1")))
 	requireForbidden(t, err)
+	_, err = f.planAll(deleteOp(row("P-2")))
+	requireRefused(t, err, "each face by itself")
 }
 
 func TestPlan_AsksTheGates(t *testing.T) {
@@ -850,12 +834,12 @@ func TestPlan_AsksTheGates(t *testing.T) {
 		require.Error(t, err, name)
 	}
 
-	f.edges.denied["create depends-on"], f.edges.denied["remove depends-on"] = true, true
+	f.fields.edgesDenied["create:depends-on"], f.fields.edgesDenied["remove:depends-on"] = true, true
 	_, err := f.planAll(relateOp("T-2", "depends-on", "T-1"))
-	requireForbidden(t, err)
+	require.ErrorContains(t, err, "relation denied: create:depends-on")
 	_, err = f.planAll(unrelateOp("T-1", "depends-on", "T-2"))
-	requireForbidden(t, err)
-	assert.Equal(t, []entity.Ref{row("T-2"), row("T-1")}, f.edges.asked, "each edge is judged on its source")
+	require.ErrorContains(t, err, "relation denied: remove:depends-on")
+	assert.Equal(t, []string{"create:depends-on T-2", "remove:depends-on T-1"}, f.fields.edgeCalls)
 }
 
 func TestPlan_UnknownKind(t *testing.T) {

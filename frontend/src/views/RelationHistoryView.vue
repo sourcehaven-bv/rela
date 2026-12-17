@@ -17,11 +17,7 @@ import {
   restoreRelationVersion,
   type RelationVersionMeta,
 } from '@/api/history'
-import {
-  propertyDiff,
-  versionOpLabel as opLabel,
-  type PropertyChange,
-} from '@/utils/lineDiff'
+import { propertyDiff, versionOpLabel as opLabel, type PropertyChange } from '@/utils/lineDiff'
 import { useVersionSelectionSync, type Side } from '@/composables/useVersionSelectionSync'
 
 const { t } = useI18n()
@@ -264,6 +260,15 @@ onMounted(load)
                 }}
               </span>
               <span v-if="m.triggered_by" class="timeline-note">{{ m.triggered_by }}</span>
+              <span
+                v-if="m.proposed_by"
+                class="timeline-note"
+                data-testid="version-proposed-by"
+                :title="m.proposed_by.changeset"
+                >{{
+                  t('history.proposedBy', { user: m.proposed_by.user || t('history.unknownUser') })
+                }}</span
+              >
             </button>
             <!--
               `loading` rather than `disabled`: a restore is an explicit action,

@@ -1,13 +1,9 @@
-//go:build !postgres
-
 package dataentrywire
 
 import (
 	"context"
 	"net/http"
 	"net/http/httptest"
-	"os"
-	"path/filepath"
 	"strings"
 	"testing"
 
@@ -15,11 +11,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/attachment"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 const fieldGateMetamodel = `version: "1.0"
@@ -94,29 +87,7 @@ func TestRemoteMCP_UpdateEntityHonorsFieldGrants(t *testing.T) {
 
 func fieldGateMCPServices(t *testing.T) *appbuild.Services {
 	t.Helper()
-	root := t.TempDir()
-	for _, d := range []string{"entities", "relations", filepath.Join(".rela", "audit")} {
-		if err := os.MkdirAll(filepath.Join(root, d), 0o755); err != nil {
-			t.Fatal(err)
-		}
-	}
-	for name, body := range map[string]string{project.SchemaFile: fieldGateMetamodel, "acl.yaml": fieldGatePolicy} {
-		if err := os.WriteFile(filepath.Join(root, name), []byte(body), 0o600); err != nil {
-			t.Fatal(err)
-		}
-	}
-	fs := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.Discover(root, fs)
-	if err != nil {
-		t.Fatalf("Discover: %v", err)
-	}
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
-	})
-	if err != nil {
-		t.Fatalf("appbuild.New: %v", err)
-	}
-	t.Cleanup(func() { _ = svc.Close() })
+	_, svc := projectServices(t, map[string]string{project.SchemaFile: fieldGateMetamodel, "acl.yaml": fieldGatePolicy})
 	return svc
 }
 
