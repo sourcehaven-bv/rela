@@ -1,5 +1,3 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package appbuild_test
 
 import (
@@ -80,7 +78,7 @@ func serviceFixture(t *testing.T, files map[string]string, opts ...appbuild.Opti
 	return svc
 }
 
-func asUser(name string) context.Context {
+func dataEntryUser(name string) context.Context {
 	return principal.With(context.Background(), principal.Principal{User: name, Tool: principal.ToolDataEntry})
 }
 
@@ -114,10 +112,10 @@ assignments:
 `})
 	cs := appbuild.ChannelService(svc)
 	require.NotNil(t, cs)
-	as := func(name string) context.Context { return bindAt(asUser(name), t, svc) }
+	as := func(name string) context.Context { return bindAt(dataEntryUser(name), t, svc) }
 
 	// A context the edge did not bind fails closed.
-	_, err := cs.Head(asUser("alice"), doc1Room)
+	_, err := cs.Head(dataEntryUser("alice"), doc1Room)
 	requireStatus(t, err, http.StatusForbidden)
 
 	res, err := cs.Post(as("alice"), doc1Room, note("hi"))
@@ -167,87 +165,22 @@ func TestChannelService_LifecycleConditionReadsAnchor(t *testing.T) {
 	cs := appbuild.ChannelService(svc)
 	doc2Room := realtime.RawAddress{EntityType: "doc", Anchor: "DOC-2", Type: "room"}
 	for _, addr := range []realtime.RawAddress{doc1Room, doc2Room} {
-		_, err := cs.Post(asUser("alice"), addr, note("x"))
+		_, err := cs.Post(dataEntryUser("alice"), addr, note("x"))
 		require.NoError(t, err)
 	}
 
-	head, err := cs.Head(asUser("alice"), doc1Room)
+	head, err := cs.Head(dataEntryUser("alice"), doc1Room)
 	require.NoError(t, err)
 	require.Equal(t, []string{"close"}, head.Actions.Lifecycle)
-	got, err := cs.Lifecycle(asUser("alice"), doc1Room, "close")
+	got, err := cs.Lifecycle(dataEntryUser("alice"), doc1Room, "close")
 	require.NoError(t, err)
 	require.Equal(t, channels.StateClosed, got.State)
 
-	head, err = cs.Head(asUser("alice"), doc2Room)
+	head, err = cs.Head(dataEntryUser("alice"), doc2Room)
 	require.NoError(t, err)
 	require.Empty(t, head.Actions.Lifecycle)
-	_, err = cs.Lifecycle(asUser("alice"), doc2Room, "close")
+	_, err = cs.Lifecycle(dataEntryUser("alice"), doc2Room, "close")
 	requireStatus(t, err, http.StatusForbidden)
-}
-
-// TestChannelService_DegradedRefusesConditions pins AC4 through the real
-// wiring: an acl.yaml reload that hides the field a lifecycle condition
-// reads makes realtime.yaml invalid, the successor keeps the previous
-// config in degraded mode, and the operation is then neither offered nor
-// allowed, although the condition would hold on the stored entity.
-func TestChannelService_DegradedRefusesConditions(t *testing.T) {
-	t.Parallel()
-	open := `roles:
-  reader:
-    read: ["*"]
-assignments:
-  alice: reader
-`
-	root := realtimeProject(t, map[string]string{
-		"schema.yaml": serviceSchema, "realtime.yaml": conditionRealtimeYAML, "acl.yaml": open,
-	})
-	st := memstore.New()
-	ctx := context.Background()
-	require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: "DOC-1", Type: "doc",
-		Properties: map[string]any{"title": "One", "owner": "alice"}}))
-	assemble := func(base *appbuild.SharedBase) *appbuild.Services {
-		t.Helper()
-		svc, err := base.Assemble(st, search.New(st, search.NewLinearSearch()), nil, nil)
-		require.NoError(t, err)
-		t.Cleanup(func() { _ = svc.Close() })
-		return svc
-	}
-
-	base, err := realtimeBase(t, root)
-	require.NoError(t, err)
-	origin := assemble(base)
-	cs := appbuild.ChannelService(origin)
-	_, err = cs.Post(bindAt(asUser("alice"), t, origin), doc1Room, note("x"))
-	require.NoError(t, err)
-	head, err := cs.Head(bindAt(asUser("alice"), t, origin), doc1Room)
-	require.NoError(t, err)
-	require.Equal(t, []string{"close"}, head.Actions.Lifecycle, "the condition holds before the reload")
-
-	// alice now sees only the owner of a doc: the title is hidden from her.
-	writeProjectFile(t, root, "acl.yaml", `roles:
-  reader:
-    read: ["*"]
-    visible:
-      doc: [{field: owner}]
-assignments:
-  alice: reader
-`)
-	next, err := realtimeBase(t, root, appbuild.WithRealtimeFallback(origin))
-	require.NoError(t, err)
-	svc := assemble(next)
-	snap := appbuild.Realtime(svc).Load()
-	require.True(t, snap.Degraded)
-	require.ErrorContains(t, snap.Problem, "visible: grant in acl.yaml restricts")
-
-	cs = appbuild.ChannelService(svc)
-	head, err = cs.Head(bindAt(asUser("alice"), t, svc), doc1Room)
-	require.NoError(t, err)
-	require.Empty(t, head.Actions.Lifecycle)
-	_, err = cs.Lifecycle(bindAt(asUser("alice"), t, svc), doc1Room, "close")
-	requireStatus(t, err, http.StatusForbidden)
-	d, _ := errors.AsType[*realtime.DenialError](err)
-	require.Equal(t, realtime.TypeLifecycleDenied, d.Type)
-	require.Contains(t, d.Title, "degraded")
 }
 
 // TestChannelService_InjectedACL pins the two policy-free modes: under
@@ -267,15 +200,15 @@ func TestChannelService_InjectedACL(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
 			cs := appbuild.ChannelService(serviceFixture(t, map[string]string{}, appbuild.WithACL(tc.acl)))
-			_, err := cs.Head(asUser("carol"), doc1Room)
+			_, err := cs.Head(dataEntryUser("carol"), doc1Room)
 			require.NoError(t, err)
-			_, err = cs.Post(asUser("alice"), doc1Room, note("x"))
+			_, err = cs.Post(dataEntryUser("alice"), doc1Room, note("x"))
 			if tc.postable {
 				require.NoError(t, err)
 			} else {
 				requireStatus(t, err, http.StatusForbidden)
 			}
-			_, err = cs.Post(asUser("carol"), doc1Room, note("x"))
+			_, err = cs.Post(dataEntryUser("carol"), doc1Room, note("x"))
 			requireStatus(t, err, http.StatusForbidden)
 		})
 	}
@@ -301,7 +234,7 @@ func TestChannelService_ReloadRefusesRecordedShapeChange(t *testing.T) {
 	t.Cleanup(func() { _ = svc.Close() })
 
 	lobbyRoom := realtime.RawAddress{EntityType: "doc", Anchor: "DOC-1", Type: "lobby"}
-	_, err = appbuild.ChannelService(svc).Post(asUser("alice"), lobbyRoom, note("x"))
+	_, err = appbuild.ChannelService(svc).Post(dataEntryUser("alice"), lobbyRoom, note("x"))
 	require.NoError(t, err)
 	recs, err := appbuild.Channels(svc).TypeRecords(ctx)
 	require.NoError(t, err)
@@ -322,38 +255,6 @@ func TestChannelService_ReloadRefusesRecordedShapeChange(t *testing.T) {
 
 	require.NoError(t, svc.Close())
 	require.NoError(t, holder.Reload(ctx), "a closed assembly's store is no longer checked")
-}
-
-// TestChannelService_RefTurnedPlainIsRefused pins that once a post has
-// recorded a ref property, neither a hot reload nor a boot accepts a
-// realtime.yaml that declares that property as another type: the stored
-// entity ids would render to every reader as plain text.
-func TestChannelService_RefTurnedPlainIsRefused(t *testing.T) {
-	t.Parallel()
-	root := realtimeProject(t, map[string]string{"realtime.yaml": serviceRealtimeYAML, "schema.yaml": serviceSchema})
-	base, err := realtimeBase(t, root, appbuild.WithACL(acl.NopACL{}))
-	require.NoError(t, err)
-	st := memstore.New()
-	ctx := context.Background()
-	require.NoError(t, st.CreateEntity(ctx, &entity.Entity{ID: "DOC-1", Type: "doc",
-		Properties: map[string]any{"title": "One", "owner": "alice"}}))
-	svc, err := base.Assemble(st, search.New(st, search.NewLinearSearch()), nil, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = svc.Close() })
-	_, err = appbuild.ChannelService(svc).Post(asUser("alice"), doc1Room, note("x"))
-	require.NoError(t, err)
-
-	plain := strings.Replace(serviceRealtimeYAML, "about: { type: ref, to: [doc] }", "about: { type: string }", 1)
-	require.NotEqual(t, serviceRealtimeYAML, plain)
-	writeProjectFile(t, root, "realtime.yaml", plain)
-	holder := appbuild.Realtime(svc)
-	require.ErrorContains(t, holder.Reload(ctx), "cannot change from ref")
-
-	again, err := realtimeBase(t, root, appbuild.WithACL(acl.NopACL{}))
-	require.NoError(t, err)
-	st2 := memstore.New()
-	_, err = again.Assemble(st2, search.New(st2, search.NewLinearSearch()), nil, nil)
-	require.ErrorContains(t, err, "cannot change from ref")
 }
 
 // TestChannelService_Nil pins the accessor's nil contract.

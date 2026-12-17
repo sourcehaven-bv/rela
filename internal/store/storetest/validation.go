@@ -128,6 +128,30 @@ func RunValidationTests(t *testing.T, f Factory) {
 		assert.Equal(t, "ABC", got.ID)
 	})
 
+	t.Run("RenameToOwnCaseVariantKeepsContent", func(t *testing.T) {
+		s := f(t)
+
+		e := entity.New("abc", "t")
+		e.SetString("title", "Keep me")
+		e.Content = "Body."
+		require.NoError(t, s.CreateEntity(ctx(), e))
+		require.NoError(t, s.CreateEntity(ctx(), entity.New("other", "t")))
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "other", Type: "requires", To: "abc"},
+			&store.RelationData{Content: "edge"})
+		require.NoError(t, err)
+
+		_, err = s.RenameFamily(ctx(), "abc", "ABC")
+		require.NoError(t, err)
+
+		got, err := s.GetEntity(ctx(), entity.Ref{ID: "ABC"})
+		require.NoError(t, err)
+		assert.Equal(t, "Keep me", got.GetString("title"))
+		assert.Equal(t, "Body.", strings.TrimSpace(got.Content))
+		r, err := s.GetRelation(ctx(), entity.RelationKey{From: "other", Type: "requires", To: "ABC"})
+		require.NoError(t, err)
+		assert.Equal(t, "edge", strings.TrimSpace(r.Content))
+	})
+
 	// Invalid UTF-8 in a property value must be REFUSED, identically, by
 	// every backend (BUG-X7ICNM). Before this rule fsstore refused it (YAML
 	// cannot represent it), pgstore and sqlitestore silently substituted

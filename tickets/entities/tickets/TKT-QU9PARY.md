@@ -5,7 +5,9 @@ title: Answer a refused CalDAV move so the client does not drop the to-do
 kind: enhancement
 priority: medium
 effort: s
-status: backlog
+started: "2026-12-16"
+completed: "2026-12-16"
+status: done
 ---
 
 ## Description

@@ -159,7 +159,7 @@ func handleV1ListOrder(a *App, w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_json", "Invalid JSON body", jsonErr.Error())
 		return
 	}
-	rows, _, _, err := a.lists.listPage(r.Context(), l.EntityType, query, 1, math.MaxInt32)
+	rows, _, _, err := a.lists.firstPage(r.Context(), l.EntityType, query, math.MaxInt32)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return

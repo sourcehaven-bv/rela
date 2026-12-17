@@ -1,13 +1,7 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -60,13 +54,11 @@ entities:
 relations: {}
 `)
 	writePolicy(t, root, pileOwnerPolicy)
-	writeFile(t, filepath.Join(root, "entities", "tickets", "T-1.md"), "---\nid: T-1\ntype: ticket\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "people", "P-1.md"),
-		"---\nid: P-1\ntype: person\nemail: p1@example.com\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "T-1", "ticket", nil)
+	seedEntity(t, svc, "P-1", "person", map[string]any{"email": "p1@example.com"})
 	push := piles.PushRequest{Owner: "P-1", Pile: "Inbox", Create: true, Refs: []entity.Ref{{ID: "T-1"}}}
 
 	_, err = svc.Piles().Push(systemCtx(t, svc, principal.UserScheduler), push)
@@ -133,13 +125,11 @@ relations: {}
       - add_to_pile: {pile: Inbox, owner: "{{new.assignee}}"}
 `)
 	writePolicy(t, root, pileLifecyclePolicy)
-	writeFile(t, filepath.Join(root, "entities", "tickets", "T-1.md"), "---\nid: T-1\ntype: ticket\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "people", "P-1.md"),
-		"---\nid: P-1\ntype: person\nemail: p1@example.com\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "T-1", "ticket", nil)
+	seedEntity(t, svc, "P-1", "person", map[string]any{"email": "p1@example.com"})
 	admin := systemCtx(t, svc, principal.UserProvisioner)
 	ownerCtx := func(id string) context.Context {
 		return boundAs(t, svc, principal.Principal{User: id, RawUser: "p1@example.com", Tool: principal.ToolCLI})

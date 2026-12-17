@@ -449,6 +449,17 @@ func validateSectionHideIdentity(viewID string, i int, s ViewSection) []string {
 	return nil
 }
 
+// validateSectionHideEmptyFields refuses `hide_empty_fields` outside an entry
+// properties section, the only one whose fields are the entry's own.
+func validateSectionHideEmptyFields(viewID string, i int, s ViewSection) []string {
+	if !s.HideEmptyFields || (s.Source == "entry" && s.Display == "properties") {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"view %q: section[%d] sets hide_empty_fields, which only applies to a "+
+			"properties section with source: entry", viewID, i)}
+}
+
 // validateSectionHideEmpty refuses `hide_empty` (TKT-JT101B) where it contradicts the
 // rest of the section. Each refusal names the conflicting key, because the
 // alternative is a section that silently does one of the two things the
@@ -480,7 +491,8 @@ func validateSectionHideEmpty(viewID string, i int, s ViewSection) []string {
 	switch s.Source {
 	case "entry":
 		errs = append(errs, fmt.Sprintf(
-			"view %q: section[%d] sets hide_empty on source: entry, which is never empty",
+			"view %q: section[%d] sets hide_empty on source: entry, which is never empty; "+
+				"use hide_empty_fields to leave out its empty fields",
 			viewID, i))
 	case "":
 		errs = append(errs, fmt.Sprintf(
@@ -982,6 +994,11 @@ func validateSidePanelSections(formID string, panel *SidePanelConfig) []string {
 		if sec.HideType || sec.HideID {
 			errs = append(errs, fmt.Sprintf(
 				"form %q: side_panel section[%d] sets hide_type or hide_id, which a side panel does not support",
+				formID, i))
+		}
+		if sec.HideEmptyFields {
+			errs = append(errs, fmt.Sprintf(
+				"form %q: side_panel section[%d] sets hide_empty_fields, which a side panel does not support",
 				formID, i))
 		}
 		if sec.Permission != "" {
@@ -2046,6 +2063,7 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 			// wrong regardless of whether its source collection resolves.
 			errs = append(errs, validateSectionCreate(viewID, i, s, view, cfg, meta)...)
 			errs = append(errs, validateSectionHideEmpty(viewID, i, s)...)
+			errs = append(errs, validateSectionHideEmptyFields(viewID, i, s)...)
 			errs = append(errs, validateSectionHideIdentity(viewID, i, s)...)
 
 			// Spans are checked unconditionally — deliberately NOT inside the

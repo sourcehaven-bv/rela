@@ -1,13 +1,6 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// Same build constraint as fieldredaction_test.go: the fixture is written as
-// markdown files, which only fsstore reads back.
-
 package appbuild_test
 
 import (
-	"os"
-	"path/filepath"
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -32,20 +25,13 @@ func TestCeilingOnlyPolicy_RedactsField(t *testing.T) {
 			writeMetamodelBody(t, root, redactionMetamodel)
 			writePolicy(t, root, "roles:\n  viewer:\n    read: [\"*\"]\nassignments:\n  bob: viewer\n"+
 				"client_baselines:\n  apps:\n    applies_to: [app]\n"+tc.baseline)
-			dir := filepath.Join(root, "entities", "people")
-			if err := os.MkdirAll(dir, 0o755); err != nil {
-				t.Fatal(err)
-			}
-			body := "---\nid: PERS-1\ntype: person\nname: Alice\nsalary: \"99000\"\n---\n"
-			if err := os.WriteFile(filepath.Join(dir, "PERS-1.md"), []byte(body), 0o600); err != nil {
-				t.Fatal(err)
-			}
 
 			svc, err := appbuildOnDisk(t, root)
 			if err != nil {
 				t.Fatalf("appbuild.New: %v", err)
 			}
 			defer svc.Close()
+			seedAlice(t, svc)
 
 			app := boundAs(t, svc, principal.VerifiedFrom("bob", principal.ToolMCP,
 				principal.Claims{PrincipalType: "app"}))

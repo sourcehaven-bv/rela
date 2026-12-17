@@ -3,10 +3,8 @@
 package relaserver
 
 import (
-	"bytes"
 	"encoding/json"
 	"net/http"
-	"net/http/httptest"
 	"testing"
 	"time"
 
@@ -15,40 +13,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
-
-const cfgSchema = `version: "1.0"
-types:
-  status:
-    values: [open, doing, done]
-entities:
-  task:
-    label: Task
-    id_prefix: TSK
-    id_type: sequential
-    properties:
-      title:
-        type: string
-        required: true
-      notes:
-        type: string
-      state:
-        type: status
-`
-
-const cfgDataEntry = `app:
-  name: Tasks
-`
-
-const cfgACL = `roles:
-  admin:
-    read: [task]
-    permissions: [config:edit]
-  viewer:
-    read: [task]
-assignments:
-  ada: admin
-  bob: viewer
-`
 
 func waitRetired(t *testing.T, srv *server) {
 	t.Helper()
@@ -63,24 +27,6 @@ func waitRetired(t *testing.T, srv *server) {
 	case <-time.After(drainLimit + 5*time.Second):
 		t.Fatal("the replaced generation was not retired")
 	}
-}
-
-func call(t *testing.T, srv *server, user, method, path string, body any) *httptest.ResponseRecorder {
-	t.Helper()
-	var buf bytes.Buffer
-	if body != nil {
-		require.NoError(t, json.NewEncoder(&buf).Encode(body))
-	}
-	req := httptest.NewRequest(method, path, &buf)
-	req.Host = srv.addr
-	req.Header.Set("Origin", "http://"+srv.addr)
-	req.Header.Set("Content-Type", "application/json")
-	if user != "" {
-		req.Header.Set("X-User", user)
-	}
-	rec := httptest.NewRecorder()
-	srv.ServeHTTP(rec, req)
-	return rec
 }
 
 // snapshotSchema reads the Configure snapshot and returns its version and

@@ -35,7 +35,7 @@ type exportHandler struct {
 	//
 	// Injected rather than reached through App for the same reason
 	// scopedEntities is. It is a SEPARATE step from scopedEntities because the
-	// condition is applied above it (in listPage), so an export that only
+	// condition is applied above it (in listPageIn), so an export that only
 	// called the shared read path emitted rows the list excludes.
 	//
 	// It returns nil when the list declares no condition. It returns

@@ -308,3 +308,75 @@ func TestLoader_RenamedFile(t *testing.T) {
 		t.Errorf("err = %v, want config.ErrRenamedFile", err)
 	}
 }
+
+// TestLoader_Rename pins that a rename moves the stored file, never
+// replaces a stored target, reports a missing source, and refuses an
+// invalid path.
+func TestLoader_Rename(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		stored   map[string]string
+		from, to string
+		wantErr  error
+		wantApp  string
+	}{
+		{"moves", map[string]string{"data-entry.yaml": "old"}, "data-entry.yaml", "app.yaml", nil, "old"},
+		{"missing source", nil, "data-entry.yaml", "app.yaml", configsql.ErrNotStored, ""},
+		{"stored target kept", map[string]string{"data-entry.yaml": "old", "app.yaml": "new"},
+			"data-entry.yaml", "app.yaml", configsql.ErrStoredExists, "new"},
+		{"invalid from", nil, "../x", "app.yaml", errAny, ""},
+		{"invalid to", map[string]string{"data-entry.yaml": "old"}, "data-entry.yaml", "/abs", errAny, ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			l, ctx := newLoader(t)
+			for name, content := range tc.stored {
+				if err := l.Put(ctx, name, []byte(content)); err != nil {
+					t.Fatal(err)
+				}
+			}
+			err := l.Rename(ctx, tc.from, tc.to)
+			switch {
+			case tc.wantErr == nil && err != nil:
+				t.Fatalf("Rename: %v", err)
+			case errors.Is(tc.wantErr, errAny) && err == nil:
+				t.Fatal("an invalid path was accepted")
+			case tc.wantErr != nil && !errors.Is(tc.wantErr, errAny) && !errors.Is(err, tc.wantErr):
+				t.Fatalf("err = %v, want %v", err, tc.wantErr)
+			}
+			if tc.wantApp != "" {
+				if got, err := l.Load(ctx, "app.yaml"); err != nil || string(got) != tc.wantApp {
+					t.Errorf("app.yaml = %q, %v; want %q", got, err, tc.wantApp)
+				}
+			}
+		})
+	}
+}
+
+// errAny marks a case that only needs some error.
+var errAny = errors.New("any error")
+
+// TestLoader_StoredOldName pins that a database storing only the old name is
+// refused with [config.ErrRenamedStored], which still matches
+// [config.ErrRenamedFile].
+func TestLoader_StoredOldName(t *testing.T) {
+	l, ctx := newLoader(t)
+	if err := l.Put(ctx, "data-entry.yaml", []byte("old")); err != nil {
+		t.Fatal(err)
+	}
+	_, err := l.Load(ctx, "app.yaml")
+	if !errors.Is(err, config.ErrRenamedStored) || !errors.Is(err, config.ErrRenamedFile) {
+		t.Fatalf("err = %v, want config.ErrRenamedStored", err)
+	}
+}
+
+// TestLoader_RenameReadError pins that a failed check after an unchanged
+// row is reported, not taken for a missing source.
+func TestLoader_RenameReadError(t *testing.T) {
+	l, ctx := newLoader(t)
+	cancelled, cancel := context.WithCancel(ctx)
+	cancel()
+	err := l.Rename(cancelled, "data-entry.yaml", "app.yaml")
+	if err == nil || errors.Is(err, fs.ErrNotExist) {
+		t.Fatalf("err = %v, want a read error", err)
+	}
+}

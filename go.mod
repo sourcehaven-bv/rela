@@ -44,7 +44,7 @@ require (
 	github.com/wneessen/go-mail v0.8.2
 	github.com/yuin/goldmark v1.8.7
 	github.com/yuin/gopher-lua v1.1.2
-	github.com/zalando/go-keyring v0.2.8
+	github.com/zalando/go-keyring v0.2.9
 	go.uber.org/goleak v1.3.0
 	golang.org/x/image v0.49.0
 	golang.org/x/net v0.65.0
