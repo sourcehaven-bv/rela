@@ -1407,8 +1407,10 @@ type SidebarPage struct {
 //
 // Scope is set on a tab of an entity page: "relation" when the view keeps the
 // rows the anchor reaches over Relation in Direction ("outgoing" or
-// "incoming", from the anchor's side), "root" when a gantt starts at the
-// anchor. The SPA uses Relation and Direction to link a new row to the
+// "incoming", from the anchor's side), "along" when it keeps the rows a walk
+// from the anchor reaches (Relation and Direction are then empty), "root"
+// when a gantt starts at the anchor. The SPA sends the page scope for
+// "relation" and "along" alike, and uses Links to link a new row to the
 // anchor; the server narrows the rows from its own config, never from these.
 //
 // Prompt is the question shown above the view on a steps page.

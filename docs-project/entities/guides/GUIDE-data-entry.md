@@ -4847,7 +4847,7 @@ dashboard:
 | `width`      | string | `normal` (default), `wide` or `full`: how much of the row the card takes    |
 | `hide_empty` | bool   | Leave the card out when its list or query has no rows for the reader. Not on a `line` card |
 | `permission` | string | Hide this card from principals who do not hold the named ACL permission     |
-| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows |
+| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows, or `{ along, max_depth }` ([rows along a path](#rows-along-a-path)) |
 
 ### Hiding an empty card (`hide_empty:`)
 
@@ -7894,6 +7894,8 @@ Every tab of an entity page needs a `scope:`:
   when the relation connects the two types one way only. The list's own
   filters, `query_scope:` and the user's filters still apply, and so does
   `group_by:`. The rows are always a subset of what the user may read.
+- A `list:` or `kanban:` tab can also take `{ along, max_depth }` to show rows
+  further away than one relation. See [Rows along a path](#rows-along-a-path).
 - A `gantt:` tab takes `scope: root`. The timeline starts at the entity. The
   entity's type must be one of the timeline's `sources:`, and one of its
   `hierarchy:` relations must start from that type.
@@ -7906,6 +7908,59 @@ Every tab of an entity page needs a `scope:`:
   detail view, the same screen as `/entity/<type>/<id>`, with its actions.
   A page has at most one detail tab.
 - An entity page cannot show a calendar or the default dashboard.
+
+#### Rows along a path
+
+A `list:` or `kanban:` tab can show rows that are more than one relation away
+from the page's entity. Name the relations to follow in `along:`. A relation
+with a `*` after its name is followed zero or more times, so it reaches
+children, their children, and so on.
+
+An initiative page, for example, can list the tasks of every project under the
+initiative, with all their subtasks:
+
+```yaml
+pages:
+  initiative:
+    entity_type: initiative
+    label: Initiative
+    tabs:
+      - { id: tasks, label: All tasks, list: open_tasks,
+          scope: { along: [contains, has-task, subtask*], max_depth: 6 } }
+```
+
+- `along:` lists relation names in the order they are followed, starting at
+  the page's entity. The syntax is the one of an
+  [`along:` roll-up](schema.md#roll-up-properties). A relation is followed from
+  its `from` side to its `to` side. When the step before it can only stand on
+  the relation's `to` side, it is followed the other way. Use the relation's
+  `inverse:` name to follow it against its direction explicitly.
+- `max_depth:` is the most relations one path may follow, from 1 to 32. It is
+  required when a segment has a `*`. Without a `*` it defaults to the number of
+  segments.
+- The rows are the entities of the tab's type that the path reaches with its
+  last segment, or with an earlier segment that only `*` segments follow. An
+  entity reached by two paths shows once. A cycle ends.
+- The tab's type may not appear earlier on the path. `[has-task, blocks]` on a
+  project page is refused for a task list, because the project's own tasks
+  would be mixed with the tasks they block.
+- Each entity on the way is checked with the user's read access. The path
+  stops at an entity the user may not read, so nothing below it shows or
+  counts. An entity with no version in the user's [world](#worlds-in-the-web-app-and-api) also stops
+  the path.
+- The list's filters, `query_scope:`, `condition:`, sort and grouping apply as
+  on a one-relation tab. The rows are not in relation order.
+- A path follows identity-scoped relations only. A content-scoped or symmetric
+  relation is refused when the configuration loads, and so is a list with more
+  than one entity type.
+- A path that would reach more than 50,000 entities, or follow more than
+  50,000 edges from one entity in one step, is refused with `422
+  read_too_large` rather than shown in part.
+- A row created on the tab is linked to the page's entity when its first
+  segment reaches the tab's type and the path may end there, as with
+  `[subtask*]` on a task page. Otherwise the new row is not linked.
+
+A card of an [entity dashboard](#entity-dashboards) takes the same `scope:`.
 
 #### The detail screen as a page
 

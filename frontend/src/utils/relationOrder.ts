@@ -1,11 +1,13 @@
 import type { RowMove } from 'rela-components/components/table/types'
 import type { moveRelation } from '@/api/entities'
+import { PAGE_TAB_SCOPE_ALONG } from '@/types'
 import type { RelationOrder, RelationPosition, RelationType, SidebarPage } from '@/types'
 
 /**
  * Whether a tab of an entity page lists its rows in relation order: its
  * single link runs from the anchor over a relation orderable on the link's
- * side. The server makes the same decision for the same tab; the client needs
+ * side. A tab scoped by a walk (`along`) is never: its rows come from many
+ * edges. The server makes the same decision for the same tab; the client needs
  * it before the first read, to leave the list's `default_sort` out of it,
  * because a sort sent with the read would replace the relation order.
  */
@@ -14,8 +16,9 @@ export function tabIsRelationOrdered(
   tab: string,
   relations: ReadonlyMap<string, RelationType>
 ): boolean {
-  const links = page?.tabs.find((t) => t.id === tab)?.links
-  if (links?.length !== 1) return false
+  const pageTab = page?.tabs.find((t) => t.id === tab)
+  const links = pageTab?.links
+  if (pageTab?.scope === PAGE_TAB_SCOPE_ALONG || links?.length !== 1) return false
   const [link] = links
   const orderable = relations.get(link.relation)?.orderable
   return link.direction === 'incoming' ? orderable?.incoming === true : orderable?.outgoing === true

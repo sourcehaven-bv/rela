@@ -565,6 +565,12 @@ func visiblePageTabs(ctx context.Context, aclImpl acl.ACL, page dataentryconfig.
 	return out
 }
 
+const (
+	tabScopeRoot     = "root"
+	tabScopeAlong    = "along"
+	tabScopeRelation = "relation"
+)
+
 // sidebarPages returns every page with the tabs this principal may see. All
 // pages are served, not only those in the current navigation, because a
 // bookmarked page URL is reachable from any space. Nil without `pages:`.
@@ -587,9 +593,11 @@ func sidebarPages(
 			switch sc := tab.Scope; {
 			case sc == nil:
 			case sc.Root:
-				wire.Scope = "root"
+				wire.Scope = tabScopeRoot
+			case sc.IsWalk():
+				wire.Scope = tabScopeAlong
 			default:
-				wire.Scope = "relation"
+				wire.Scope = tabScopeRelation
 				wire.Relation = sc.Relation
 				wire.Direction = string(sc.ResolvedDirection(page.EntityType, meta))
 			}

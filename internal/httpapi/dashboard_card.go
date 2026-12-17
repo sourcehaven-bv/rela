@@ -103,10 +103,10 @@ func cardReach(
 	if anchor == nil {
 		return nil, nil //nolint:nilnil // a nil reach means the card is not narrowed
 	}
-	if card.Scope == nil || card.Scope.Root || card.Scope.Relation == "" {
+	if card.Scope == nil || !card.Scope.NarrowsToAnchor() {
 		return nil, fmt.Errorf("%w: card %q of an entity dashboard has no relation scope", errListLoad, card.Title)
 	}
-	_, ids, err := anchorReach(ctx, a, s.Meta, anchor, *card.Scope)
+	_, ids, err := anchorReach(ctx, a, s.Meta, anchor, *card.Scope, s.Cfg.Lists[card.List].EntityType)
 	return ids, err
 }
 

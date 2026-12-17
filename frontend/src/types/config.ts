@@ -1635,6 +1635,9 @@ export type PageTabView =
   | 'dashboard'
   | 'detail'
 
+/** A walk scope spans multiple edges, so it cannot use a single relation's row order. */
+export const PAGE_TAB_SCOPE_ALONG = 'along'
+
 /** One tab of a page that this principal may see. */
 export interface SidebarPageTab {
   id: string
@@ -1646,10 +1649,11 @@ export interface SidebarPageTab {
   /**
    * How a tab of an entity page narrows to the page's entity: `relation`
    * keeps the rows the entity reaches over `relation` in `direction` (from
-   * the entity's side), `root` starts a gantt at the entity. The server
-   * applies the narrowing from its own config; the SPA only names the tab.
+   * the entity's side), `along` keeps the rows a walk from the entity
+   * reaches, `root` starts a gantt at the entity. The server applies the
+   * narrowing from its own config; the SPA only names the tab.
    */
-  scope?: 'relation' | 'root'
+  scope?: 'relation' | typeof PAGE_TAB_SCOPE_ALONG | 'root'
   relation?: string
   direction?: 'outgoing' | 'incoming'
   /** The question shown above the view on a steps page. */
