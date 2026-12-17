@@ -178,6 +178,37 @@ relations:
 		}
 	})
 
+	t.Run("list group colors get their style class", func(t *testing.T) {
+		withPalette := &Schema{Meta: mm, Cfg: &dec.Config{Palette: &dec.PaletteConfig{
+			Colors: map[string]dec.OperatorColor{"brand": {Light: "#0f6e5c"}},
+		}}}
+		lists := map[string]dec.List{
+			"projects": {
+				EntityType: "project",
+				GroupBy: &dec.ListGroupBy{Property: "status", Groups: []dec.ListGroup{
+					{Value: "a", Color: "red"},
+					{Value: "b", Color: "red/700"},
+					{Value: "c", Color: "brand"},
+				}},
+			},
+		}
+		got := resolveListDirections(withPalette, lists, nil)
+
+		groups := got["projects"].GroupBy.Groups
+		want := []string{"badge-red", "kit-red-700", "custom-brand"}
+		if len(groups) != len(want) {
+			t.Fatalf("got %d groups, want %d", len(groups), len(want))
+		}
+		for i, g := range groups {
+			if g.Class != want[i] {
+				t.Errorf("group %q class = %q, want %q", g.Value, g.Class, want[i])
+			}
+		}
+		if c := lists["projects"].GroupBy.Groups[1].Class; c != "" {
+			t.Errorf("source config was mutated: class = %q, want empty", c)
+		}
+	})
+
 	t.Run("calendar event fields and filter controls", func(t *testing.T) {
 		calendars := map[string]dec.Calendar{
 			"schedule": {

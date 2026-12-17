@@ -1,6 +1,7 @@
 package configtree
 
 import (
+	"bytes"
 	"encoding/json"
 	"math/rand/v2"
 	"os"
@@ -63,7 +64,7 @@ func TestCheckEdit_GoldenParity(t *testing.T) {
 	for i := range got {
 		g, _ := json.Marshal(got[i])
 		w, _ := json.Marshal(want[i])
-		if string(g) != string(w) {
+		if !bytes.Equal(g, w) {
 			t.Errorf("case %d differs:\n got  %s\n want %s", i, g, w)
 		}
 	}

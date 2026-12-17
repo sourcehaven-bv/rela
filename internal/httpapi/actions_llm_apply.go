@@ -119,7 +119,7 @@ func (o actionOps) applyProposal(ctx context.Context, p *actionproposal.Proposal
 	}
 	for _, r := range p.Relate {
 		key := entityPkg.RelationKey{From: row.ID, FromFace: row.Face, Type: r.Relation, To: r.To}
-		_, err := o.h.manager.CreateRelation(ctx, key, entityPkg.RelationOptions{})
+		_, err := o.h.gated.CreateRelation(ctx, key, entityPkg.RelationOptions{})
 		switch {
 		case errors.Is(err, entitymanager.ErrRelationAlreadyExists):
 			continue
@@ -143,17 +143,18 @@ func (o actionOps) patchProposed(ctx context.Context, row *entityPkg.Entity, pro
 	if denial := o.h.affordances.validateFieldWrite(ctx, row, props, nil); denial != nil {
 		return fmt.Errorf("%s: %s", denial.Path, denial.Reason)
 	}
-	grant, err := o.h.manager.AuthorizeUpdate(ctx, row)
+	grant, err := o.h.gated.AuthorizeUpdate(ctx, row)
 	if err != nil {
 		return err
 	}
 	patch := entityPkg.Patch{Properties: props, ExpectedVersion: string(store.VersionOf(row))}
-	_, err = o.h.manager.PatchGranted(ctx, grant, entityPkg.FormatStateRef(row.ID, row.Face), patch)
+	_, err = grant.PatchEntity(ctx, entityPkg.FormatStateRef(row.ID, row.Face), patch)
 	return err
 }
 
 // createProposed creates c and relates it to row, judged by the same
-// affordance check as a create.
+// affordance check as a create. The edge's own checks run first, so an edge
+// the caller may not add creates nothing.
 func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c actionproposal.NewEntity) error {
 	props := make(map[string]any, len(c.Properties))
 	for _, v := range c.Properties {
@@ -167,7 +168,14 @@ func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c 
 	if denial := o.h.affordances.validateCreateFieldWrite(ctx, candidate, props); denial != nil {
 		return fmt.Errorf("new %s: %s: %s", c.Type, denial.Path, denial.Reason)
 	}
-	res, err := o.h.manager.CreateEntity(ctx, candidate, entityPkg.CreateOptions{})
+	edge := entitymanager.LinkedCreate{Entity: candidate, RelateType: c.Relation, RelateTo: row.ID}
+	if c.Outgoing {
+		edge.RelateTo, edge.RelateFrom, edge.RelateFromFace = "", row.ID, row.Face
+	}
+	if err := entitymanager.CheckLinkedRelation(ctx, o.h.gated, edge); err != nil {
+		return fmt.Errorf("relation %q to new %s: %w", c.Relation, c.Type, err)
+	}
+	res, err := o.h.gated.CreateEntity(ctx, candidate, entityPkg.CreateOptions{})
 	if err != nil {
 		return fmt.Errorf("new %s: %w", c.Type, err)
 	}
@@ -175,7 +183,7 @@ func (o actionOps) createProposed(ctx context.Context, row *entityPkg.Entity, c 
 	if !c.Outgoing {
 		key = entityPkg.RelationKey{From: res.Entity.ID, FromFace: res.Entity.Face, Type: c.Relation, To: row.ID}
 	}
-	if _, err := o.h.manager.CreateRelation(ctx, key, entityPkg.RelationOptions{}); err != nil {
+	if _, err := o.h.gated.CreateRelation(ctx, key, entityPkg.RelationOptions{}); err != nil {
 		if _, delErr := o.h.manager.DeleteEntity(ctx, res.Entity.ID, true); delErr != nil {
 			return fmt.Errorf("relation %q to new %s %s: %w; the new %s could not be removed: %w",
 				c.Relation, c.Type, res.Entity.ID, err, c.Type, delErr)

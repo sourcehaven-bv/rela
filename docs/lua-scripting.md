@@ -528,7 +528,8 @@ because a script comparing against an old version would read "no history" as
 Each row of `rela.history` has `version`, `op` (`create`, `update`, `rename`,
 `delete`, or `purge` for a row whose content an operator purged), `type`, `face`, `created_at` (RFC 3339), `user`, `tool`,
 `triggered_by`, `prev_id` (set by a rename) and `tags` (the names of the
-version tags that point at it). There is no content hash: the
+version tags that point at it). A version that comes from an accepted proposal
+also has `proposed_by`, a table with `changeset`, `user` and `tool`. There is no content hash: the
 stored one covers fields the script may not see.
 `rela.get_version` returns the same table as `rela.get_entity`, plus `version`;
 its `mod_time` is when that version was captured. The table is the version as

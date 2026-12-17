@@ -65,6 +65,7 @@ func recordVersion(ctx context.Context, m *Manager, rec store.VersionInput, e *e
 	rec.SchemaHash, rec.Projection = proj.Hash(), projJSON
 	rec.PrincipalUser, rec.PrincipalTool = p.User, p.Tool
 	rec.TriggeredBy = audit.TriggeredByFrom(ctx)
+	rec.Proposal = storeProposal(ctx)
 	if err := m.deps.VersionRecorder.RecordVersion(ctx, rec); err != nil {
 		slog.Error("version.record_failed", "op", op, "id", e.ID, "error", err)
 	}
@@ -108,6 +109,7 @@ type RelationVersionRecord struct {
 	PrincipalUser string
 	PrincipalTool string
 	TriggeredBy   string
+	Proposal      store.Proposal // zero for a direct write
 
 	// RecordID is the edge's surrogate lineage id, read while its row still
 	// existed. Zero asks the store to resolve it from the key, which is only
@@ -163,6 +165,7 @@ func (m *Manager) recordRelationVersion(
 		PrincipalUser: p.User,
 		PrincipalTool: p.Tool,
 		TriggeredBy:   tb,
+		Proposal:      storeProposal(ctx),
 		RecordID:      recordID,
 	}
 	if err := m.deps.RelationVersionRecorder.RecordRelationVersion(ctx, rec); err != nil {

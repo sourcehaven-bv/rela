@@ -2068,8 +2068,8 @@ It does not cover:
 - the `rela` CLI and `rela mcp` over stdio, whose user can edit the data
   files directly;
 - a script running with `allow_acl_bypass`;
-- relation grants (`relations:`) and attachment writes over MCP, which are
-  checked on the data-entry API only;
+- attachment writes, which need only the update grant on the row, on every
+  surface;
 - copies (`fields: all`) and conversions, which replace the target's body
   without a `_content` check. Guard any copy into a face whose body a
   `fields:` block keeps read-only.
@@ -2093,6 +2093,91 @@ writable when any role the principal holds allows it: a role with a
 one allows every field if it may update the type. So either name the field
 in a `fields:` block of one of the principal's roles, or give the principal
 a role that may update the type and has no `fields:` block for it.
+
+## Relation rules on every write path
+
+A role's `relations:` rules decide who may add (`create`) and remove
+(`remove`) an edge from a row. They hold on every path that writes for a
+caller:
+
+- the data-entry API;
+- MCP on `rela-server`;
+- scheduled Lua tasks and trigger scripts with `background: true`;
+- flow outputs, channel outputs and promotes;
+- pulls from a remote, scheduled or with `rela remote pull`;
+- CalDAV, where putting a to-do in a collection, moving it or taking it out
+  adds or removes the collection's relation;
+- `llm:` actions with `apply: auto`;
+- references in a `rows` property that add or remove edges (`refs:`).
+
+A refused write names the rule that fired,
+`relation-affordance:not-creatable:<type>` or
+`relation-affordance:not-removable:<type>`, and leaves a `denied-write` audit
+record. An edge that already exists, or is already gone, gets its usual
+answer before the rule is asked.
+
+An edge of a whole faced entity must be allowed on each of its faces. A face
+the caller cannot read counts as refused unless the rule allows it without
+looking at the row, so the answer does not show whether that face exists.
+
+The rules are not asked for:
+
+- edges that other trigger outputs, cascades, templates and a flow's copies add or
+  remove, and `_actions` scripts, which act for the operator's configuration;
+- the edges of an entity, or of one face of it, that is deleted;
+- edges that a relation's `within:` scope clears after another change;
+- edges that a declared conversion moves, replaces or drops;
+- a script running with `allow_acl_bypass`;
+- the `rela` CLI (other than `rela remote pull`) and `rela mcp` over stdio.
+
+The create, update and delete grants apply to these as before.
+
+When an entity is created together with an edge, the new row is judged with
+its template defaults and computed values, before anything is written. This
+holds for flow and channel outputs, promotes, CalDAV, `llm:` actions, the
+data-entry API (relations in a create body and in a batch), and references in
+a `rows` property of a new entity. The values the caller sends replace the
+template defaults. A value that a hook or trigger sets during the create is not
+judged before the write. Write a rule on the values the caller or the template
+sets, not on a value a trigger derives from them. A reference that only the
+template puts in a `rows` property is not judged, as listed above.
+
+On CalDAV and in an `llm:` action the edge is judged again on the stored
+entity. If it is refused then, rela deletes the new entity again as the
+caller. Without a delete grant on the type the entity stays, without the edge,
+and the error says so.
+
+On CalDAV, adding a to-do to a collection gets a `403` whenever the write is
+refused, by a relation rule, the ACL or a limit on memberships. Removing it
+from one gets a `403` when a relation rule refuses it. Putting an existing to-do in a collection keeps
+a changed title or status from the same request, because that is written first. Some
+clients, such as Thunderbird, move a to-do by adding it to the new collection
+and then removing it from the old one. The `403` on the first step tells the
+client that the move failed. To keep a role from taking to-dos out of a
+collection as well, set `remove: false` next to `create: false`.
+
+A channel output is checked before it runs for the create grant only. Its
+relation rule is asked when the output writes, because a `when:` can depend on
+values that are not known earlier. For the same reason the check of a
+`run_as` when `realtime.yaml` loads does not look at relation rules.
+
+**Upgrading.** Earlier versions asked these rules in the data-entry API only.
+Work that writes an edge its principal's rules refuse now fails:
+
+- A scheduled task, background trigger script or flow step stops with the rule in its
+  error. A flow step that is retried continues at the refused output.
+- A remote pull reports the row as failed and tries it again on each pull,
+  with one `denied-write` record per try, until the rules allow it.
+- A channel output or promote is refused.
+- A relation field whose `when:` would depend on a face the caller cannot read
+  can no longer be written over MCP or by a script. Earlier the answer depended
+  on what that face stores.
+
+Before you upgrade, look in `acl.yaml` for `relations:` grants with
+`create: false`, `remove: false` or a `when:`, and check which of the
+principals above hold those roles. To allow the write, give the principal a
+role that allows the edge, or move the write into another trigger output, such as `relate`. As with
+fields, a relation is writable when any role the principal holds allows it.
 
 ## Row access by property value
 
@@ -2992,7 +3077,9 @@ is read-gated on the same principles as everything else:
   from a nonexistent id — history is never a side channel for reading a hidden
   entity's content. Every returned snapshot is run through the same serializer
   redaction as a live read, so `visible:`-denied properties never appear in a
-  historical version either.
+  historical version either. A version names its author and, when the change was
+  proposed, the proposer and the changeset id. It does not show the proposer's
+  resolved identity or the reviewer who edited the proposal.
 - **Deleted-entity history** has no live entity to evaluate a per-entity verdict
   against (the conferring relations are gone), so it is gated on a global named
   permission, **`history:read`**. Grant it via a role's `permissions:` list,

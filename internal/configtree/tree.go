@@ -20,6 +20,11 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
+// MapValues holds one decoded child per key in a Map, in key order.
+// A child is a *Map, a []any sequence, a scalar or nil. Only mappings
+// carry origin metadata, including mappings nested in sequences.
+type MapValues []any
+
 // Map is a YAML mapping with its key order kept. Key order is meaningful in
 // rela's configuration: the order of an entity type's properties is the order
 // forms and the detail page start from.
@@ -29,7 +34,7 @@ import (
 // ("1", "2") ahead of the others whatever order they arrived in.
 type Map struct {
 	Keys   []string
-	Values []any
+	Values MapValues
 
 	// Origin is the index this mapping had in its list when the file was
 	// read, sent as "$i" beside "$m". Items in rela's lists often have no

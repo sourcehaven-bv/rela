@@ -351,6 +351,7 @@ var editable = map[File][]string{
 		"spaces.[].label",
 		"spaces.[].icon",
 		"spaces.[].create.[]",
+		"spaces.[].after_create",
 		"spaces.[].quick_create.[].type",
 		"spaces.[].quick_create.[].label",
 
@@ -1159,19 +1160,19 @@ func scalarList(items []any) bool {
 func StripOrigins(v any) any {
 	switch t := v.(type) {
 	case *Map:
-		out := &Map{Keys: t.Keys, Values: make([]any, len(t.Values))}
-		for i, c := range t.Values {
-			out.Values[i] = StripOrigins(c)
-		}
-		return out
+		return &Map{Keys: t.Keys, Values: t.Values.withoutOrigins()}
 	case []any:
-		out := make([]any, len(t))
-		for i, c := range t {
-			out[i] = StripOrigins(c)
-		}
-		return out
+		return MapValues(t).withoutOrigins()
 	}
 	return v
+}
+
+func (values MapValues) withoutOrigins() []any {
+	out := make([]any, len(values))
+	for i, child := range values {
+		out[i] = StripOrigins(child)
+	}
+	return out
 }
 
 func with(path []string, key string) []string {

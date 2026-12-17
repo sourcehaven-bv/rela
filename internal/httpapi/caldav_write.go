@@ -69,7 +69,7 @@ func (b *caldavBackend) PutCalendarObject(
 	if entityID == "" {
 		return b.createFromTodo(ctx, name, href, m, in)
 	}
-	return b.updateFromTodo(ctx, name, href, m, in, entityID, !hasExisting)
+	return b.updateFromTodo(ctx, name, href, m, in, entityID, hasExisting)
 }
 
 // checkPreconditions enforces If-Match / If-None-Match, so a client that has
@@ -149,7 +149,7 @@ func (b *caldavBackend) currentETag(
 // id, so the alias links them. It is written AFTER the entity exists. A
 // denied create answers notFoundHere, the same 404 as every "nothing here",
 // so a caller cannot tell "create refused" from "resource exists but hidden".
-// In a dynamic collection the entity is linked through linkToDriver.
+// createMember makes the entity and its membership of a dynamic collection.
 func (b *caldavBackend) createFromTodo(
 	ctx context.Context, collection, href string, m *caldavMapper, in inboundTodo,
 ) (*caldav.CalendarObject, error) {
@@ -161,27 +161,19 @@ func (b *caldavBackend) createFromTodo(
 	if patch.Content != nil {
 		newEntity.Content = *patch.Content
 	}
-	created, err := b.app.entityManager.CreateEntity(ctx, newEntity, entitypkg.CreateOptions{})
+	created, err := createMember(ctx, b, collection, newEntity)
 	if err != nil {
-		var denied *acl.ForbiddenError
-		if errors.As(err, &denied) {
-			return nil, notFoundHere()
-		}
-		return nil, caldavWriteError(err)
+		return nil, err
 	}
 
-	if linkErr := b.linkToDriver(ctx, collection, created.Entity.Ref()); linkErr != nil {
-		return nil, linkErr
-	}
-
-	obj, err := b.renderObject(ctx, collection, m, created.Entity, href, in.Todo.UID)
+	obj, err := b.renderObject(ctx, collection, m, created, href, in.Todo.UID)
 	if err != nil {
 		return nil, err
 	}
 	if err := b.app.caldavAliases.Put(ctx, caldavalias.Alias{
 		Principal:  aliasPrincipal(ctx),
 		Collection: collection, Href: href, UID: in.Todo.UID,
-		EntityID: created.Entity.Ref().String(),
+		EntityID: created.Ref().String(),
 	}); err != nil {
 		return nil, fmt.Errorf("caldav: record alias: %w", err)
 	}
@@ -213,10 +205,10 @@ func (b *caldavBackend) attachToDriver(
 	}
 	var err error
 	if len(others) > 0 {
-		_, err = b.app.entityManager.ReplaceRelations(ctx,
+		_, err = b.app.gated.ReplaceRelations(ctx,
 			[]entitymanager.RelationCreate{{Key: key}}, others)
 	} else {
-		_, err = b.app.entityManager.CreateRelation(ctx, key, entitypkg.RelationOptions{})
+		_, err = b.app.gated.CreateRelation(ctx, key, entitypkg.RelationOptions{})
 	}
 	if err == nil || errors.Is(err, entitymanager.ErrRelationAlreadyExists) {
 		return nil
@@ -294,6 +286,43 @@ func (b *caldavBackend) membershipKey(
 	return entitypkg.RelationKey{From: member.ID, FromFace: tail, Type: dyn.Relation, To: driverID}
 }
 
+// createMember creates e for a collection. In a dynamic one the membership's
+// own checks run first, so a membership the caller may not add refuses the
+// to-do before it is written. They are skipped when the entity create itself
+// is refused, which answers for both.
+//
+// The caller's `relations:` rules apply, also to references in e's rows. The
+// `fields:` rules of a create do not, so no property counts as authored.
+func createMember(
+	ctx context.Context, b *caldavBackend, collection string, e *entitypkg.Entity,
+) (*entitypkg.Entity, error) {
+	lc := entitymanager.LinkedCreate{Entity: e, Authored: map[string]any{}}
+	dyn, driverID, dynamic := b.resolveDynamic(ctx, collection)
+	if dynamic && entitymanager.CheckCreate(ctx, b.app.gated, e.Type, "") == nil {
+		edge := entitymanager.LinkedCreate{Entity: e, RelateType: dyn.Relation, RelateTo: driverID}
+		if dyn.Direction.IsIncoming() {
+			edge.RelateTo, edge.RelateFrom = "", driverID
+		}
+		if err := entitymanager.CheckLinkedRelation(ctx, b.app.gated, edge); err != nil {
+			return nil, caldavWriteError(err)
+		}
+	}
+	res, err := entitymanager.CreateLinked(ctx, b.app.gated, lc)
+	if err != nil {
+		if _, denied := errors.AsType[*acl.ForbiddenError](err); denied {
+			return nil, notFoundHere()
+		}
+		return nil, caldavWriteError(err)
+	}
+	if res.FollowUpErr != nil {
+		return nil, caldavWriteError(res.FollowUpErr)
+	}
+	if err := b.linkToDriver(ctx, collection, res.Create.Entity.Ref()); err != nil {
+		return nil, err
+	}
+	return res.Create.Entity, nil
+}
+
 // linkToDriver attaches a NEWLY CREATED entity to its dynamic collection and
 // deletes that entity, non-cascading, if the edge cannot be made. Membership
 // IS the relation, so an entity without it would be an invisible orphan.
@@ -318,12 +347,16 @@ func (b *caldavBackend) linkToDriver(ctx context.Context, collection string, mem
 // updateFromTodo applies a client edit to an existing entity.
 //
 // A not-found from the manager may be a transient fault, so absence is
-// confirmed before the permanent 404 (missedWriteResponse).
-// Writing into a dynamic collection adds a membership through attachToDriver,
-// never linkToDriver, whose compensating delete would destroy user data.
+// confirmed before the permanent 404 (missedWriteResponse). A refused edit is
+// answered by serving the stored to-do (refusedWriteResponse). A PUT that
+// joins the collection (collectionJoin) answers every refusal with
+// refusedJoin: a client moves a to-do by PUT here and DELETE there, and after
+// a success that DELETE would remove its last membership. The membership is
+// added through attachToDriver, never linkToDriver, whose compensating delete
+// would destroy user data.
 func (b *caldavBackend) updateFromTodo(
 	ctx context.Context, collection, href string, m *caldavMapper, in inboundTodo, entityID string,
-	joining bool,
+	aliased bool,
 ) (*caldav.CalendarObject, error) {
 	patch, err := m.patchFor(in)
 	if err != nil {
@@ -333,34 +366,44 @@ func (b *caldavBackend) updateFromTodo(
 	if err != nil {
 		return nil, caldavWriteError(err)
 	}
-	if ambiguous {
+	joining, missing, err := collectionJoin(ctx, b, collection, entityID, aliased)
+	if err != nil {
+		return nil, caldavWriteError(err)
+	}
+	refused := func() (*caldav.CalendarObject, error) {
+		if joining {
+			return nil, refusedJoin()
+		}
 		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
+	}
+	if ambiguous {
+		return refused()
 	}
 	patch, err = withoutUnchanged(ctx, b, collection, m, in, addr, patch)
 	if err != nil {
 		slog.ErrorContext(ctx, "caldav: comparing a write with the served to-do failed", "err", err)
 		return nil, missedWriteResponse(ctx, b, m, entityID)
 	}
-	res, err := b.app.gatedPatcher.PatchEntity(ctx, addr, patch)
+	res, err := b.app.gated.PatchEntity(ctx, addr, patch)
 	if errors.Is(err, entitymanager.ErrEntityNotFound) || errors.Is(err, store.ErrNotFound) {
 		return nil, missedWriteResponse(ctx, b, m, entityID)
 	}
 	var denied *acl.ForbiddenError
 	_, fieldDenied := errors.AsType[*affordances.FieldWriteError](err)
 	if errors.As(err, &denied) || fieldDenied {
-		return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
+		return refused()
 	}
 	if err != nil {
 		return nil, caldavWriteError(err)
 	}
 
-	if linkErr := b.attachToDriver(ctx, collection, res.Entity.Ref(), joining); linkErr != nil {
-		var linkDenied *acl.ForbiddenError
-		_, overBound := errors.AsType[*entitymanager.CardinalityError](linkErr)
-		if errors.As(linkErr, &linkDenied) || overBound {
-			return b.refusedWriteResponse(ctx, collection, href, m, in, entityID)
+	if missing {
+		if linkErr := b.attachToDriver(ctx, collection, res.Entity.Ref(), joining); linkErr != nil {
+			if isRefusal(linkErr) {
+				return refused()
+			}
+			return nil, caldavWriteError(linkErr)
 		}
-		return nil, caldavWriteError(linkErr)
 	}
 
 	obj, err := b.renderObject(ctx, collection, m, res.Entity, href, in.Todo.UID)
@@ -378,6 +421,48 @@ func (b *caldavBackend) updateFromTodo(
 		obj.ETag = ""
 	}
 	return obj, nil
+}
+
+// collectionJoin reports whether a PUT of entityID into a dynamic collection
+// finds no stored membership (missing), and whether it then joins: the href
+// has no alias. A href the caller wrote before belongs to a client that last
+// saw the to-do here; its PUT only re-asserts the membership, so a stale edit
+// cannot move the to-do back. Any stored edge counts, at any face, as it does
+// in the collection's listing (dynamicMembers).
+func collectionJoin(
+	ctx context.Context, b *caldavBackend, collection, entityID string, aliased bool,
+) (joining, missing bool, err error) {
+	dyn, driverID, ok := b.resolveDynamic(ctx, collection)
+	if !ok {
+		return false, false, nil
+	}
+	q := store.RelationQuery{From: entityID, To: driverID, Type: dyn.Relation}
+	if dyn.Direction.IsIncoming() {
+		q.From, q.To = driverID, entityID
+	}
+	for _, err := range b.app.Services().Store.ListRelations(ctx, q) {
+		if err != nil {
+			return false, false, fmt.Errorf("caldav: read membership: %w", err)
+		}
+		return false, false, nil
+	}
+	return !aliased, true, nil
+}
+
+// refusedJoin is the answer to a PUT that may not add the to-do to the
+// collection. It is the same for every cause, so it does not tell an ACL
+// refusal from a bound that an unreadable edge fills.
+func refusedJoin() error {
+	return webdav.NewHTTPError(http.StatusForbidden, errors.New("caldav: this to-do cannot be added to this collection"))
+}
+
+// isRefusal reports whether err refuses a write: the ACL, a `relations:`
+// rule or a cardinality bound.
+func isRefusal(err error) bool {
+	_, denied := errors.AsType[*acl.ForbiddenError](err)
+	_, ruleDenied := errors.AsType[*affordances.FieldWriteError](err)
+	_, overBound := errors.AsType[*entitymanager.CardinalityError](err)
+	return denied || ruleDenied || overBound
 }
 
 // refusedWriteResponse answers a DENIED write by accepting it and serving the
@@ -520,7 +605,7 @@ func (b *caldavBackend) unlinkFromDriver(
 		return false, false, err
 	}
 	key := b.membershipKey(dyn, driverID, member)
-	if delErr := b.app.entityManager.DeleteRelation(ctx, key); delErr != nil {
+	if delErr := b.app.gated.DeleteRelation(ctx, key); delErr != nil {
 		if errors.Is(delErr, store.ErrNotFound) {
 			return unlinkMissing(ctx, b.app, dyn, entityID)
 		}

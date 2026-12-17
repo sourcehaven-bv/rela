@@ -107,6 +107,10 @@ func openConcFSStore(t *testing.T) store.Store {
 			"person":     {Plural: "persons"},
 			"policy":     {Plural: "policies"},
 			"risk":       {Plural: "risks"},
+			"ticket":     {Plural: "tickets"},
+			"step":       {Plural: "steps"},
+			"page":       {Plural: "pages"},
+			"vault":      {Plural: "vaults"},
 		},
 	})
 	require.NoError(t, err)

@@ -160,9 +160,9 @@ func (s *Store) CreateRelation(
 	editorUser, editorTool := store.AttributionColumns(ctx)
 	const q = `
 		INSERT INTO relations (from_id, from_face, rel_type, to_id, properties, content, updated_at,
-		                       last_edited_by_user, last_edited_by_tool,
+		                       last_edited_by_user, last_edited_by_tool, proposal,
 		                       element_hash, element_fp0, element_fp1, element_fp2, element_fp3)
-		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13)
+		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14)
 		ON CONFLICT (from_id, from_face, rel_type, to_id) DO NOTHING
 		RETURNING from_id, from_face, rel_type, to_id, properties, content, updated_at`
 	readProps, err := unmarshalProps(rawProps)
@@ -171,7 +171,7 @@ func (s *Store) CreateRelation(
 	}
 	el := reconcile.RelationRowColumns(k, readProps, content)
 	r, err := scanRelation(tx.QueryRow(ctx, q, append([]any{k.From, string(k.FromFace), k.Type, k.To, rawProps, content,
-		editorUser, editorTool}, reconcile.ColumnArgs(el)...)...))
+		editorUser, editorTool, store.ProposalFrom(ctx).Column()}, reconcile.ColumnArgs(el)...)...))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrConflict
 	}
@@ -212,7 +212,8 @@ func (s *Store) UpdateRelation(
 		UPDATE relations
 		SET properties = $4, content = $5, updated_at = now(), seq = nextval('rela_seq'),
 		    last_edited_by_user = $6, last_edited_by_tool = $7,
-		    element_hash = $9, element_fp0 = $10, element_fp1 = $11, element_fp2 = $12, element_fp3 = $13
+		    proposal = $9,
+		    element_hash = $10, element_fp0 = $11, element_fp1 = $12, element_fp2 = $13, element_fp3 = $14
 		WHERE from_id = $1 AND rel_type = $2 AND to_id = $3 AND from_face = $8
 		RETURNING from_id, from_face, rel_type, to_id, properties, content, updated_at, element_hash IS NULL`
 	readProps, err := unmarshalProps(rawProps)
@@ -222,7 +223,8 @@ func (s *Store) UpdateRelation(
 	el := reconcile.RelationRowColumns(k, readProps, data.Content)
 	var cleared bool
 	r, err := scanRelation(rowPlus{tx.QueryRow(ctx, q, append([]any{k.From, k.Type, k.To, rawProps, data.Content,
-		editorUser, editorTool, string(k.FromFace)}, reconcile.ColumnArgs(el)...)...), []any{&cleared}})
+		editorUser, editorTool, string(k.FromFace), store.ProposalFrom(ctx).Column()},
+		reconcile.ColumnArgs(el)...)...), []any{&cleared}})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return nil, store.ErrNotFound
 	}

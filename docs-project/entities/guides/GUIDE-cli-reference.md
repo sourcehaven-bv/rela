@@ -628,7 +628,8 @@ of a faced entity is refused, and the error lists the faces the id has.
 
 Each timeline row shows the version number, timestamp, operation
 (create/update/rename/delete), and the principal (user + tool) that made the
-change. Reading a deleted entity's history requires the `history:read`
+change. For a change that came from an accepted proposal it also shows the
+proposer and the changeset. Reading a deleted entity's history requires the `history:read`
 permission (see the ACL guide).
 
 **Examples:**
@@ -694,7 +695,8 @@ rela relation-history <from> <type> <to> [--version N]
   piping to an external diff tool, instead of the timeline
 
 Each row shows the version, timestamp, operation (create/update/rename/delete),
-and principal. A rename row shows the pre-rename endpoints so a renamed edge's
+and principal. For a change that came from an accepted proposal it also shows
+the proposer and the changeset. A rename row shows the pre-rename endpoints so a renamed edge's
 history reads as one continuous timeline. Reading a relation's history requires
 read access to **both** endpoints (a deleted relation requires `history:read`).
 

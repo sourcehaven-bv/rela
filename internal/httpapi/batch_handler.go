@@ -72,6 +72,7 @@ func newBatchHandler(app *App, st store.Store, em *entitymanager.Manager) *batch
 type batchPlan struct {
 	req        v1.BatchRequest
 	candidates []*entityPkg.Entity
+	judged     []*entityPkg.Entity
 	batch      entitymanager.Batch
 }
 
@@ -303,6 +304,12 @@ func (h *batchHandler) gate(w http.ResponseWriter, r *http.Request, meta *metamo
 			return false
 		}
 	}
+	if len(plan.batch.Relations) > 0 {
+		if err := h.judgeRows(ctx, plan); err != nil {
+			h.writeBatchError(w, r, plan, err)
+			return false
+		}
+	}
 	for j, br := range plan.batch.Relations {
 		sources, err := h.relationSources(ctx, meta, plan, br)
 		if err != nil {
@@ -317,6 +324,23 @@ func (h *batchHandler) gate(w http.ResponseWriter, r *http.Request, meta *metamo
 	return true
 }
 
+// judgeRows fills plan.judged with the row each batch entity stores before its
+// triggers run, as the manager's batch judges it (the template, the caller's
+// values and the computed values). The dry-run id is cleared, so no stored row
+// of that id is read as the new entity's.
+func (h *batchHandler) judgeRows(ctx context.Context, plan *batchPlan) error {
+	plan.judged = make([]*entityPkg.Entity, len(plan.batch.Entities))
+	for i, be := range plan.batch.Entities {
+		row, _, err := h.manager.ValidateCreate(ctx, be.Entity, be.Options)
+		if err != nil {
+			return &entitymanager.BatchOpError{Kind: entitymanager.BatchOpEntity, Index: i, Err: err}
+		}
+		row.ID, row.Face = "", plan.candidates[i].Face
+		plan.judged[i] = row
+	}
+	return nil
+}
+
 // relationSources is what gates a create of br, as on a single create: a
 // batch entity as the source is judged as its candidate; an existing source
 // is read through the gated reader, with the edge's head as the path entity
@@ -326,11 +350,11 @@ func (h *batchHandler) relationSources(
 	ctx context.Context, meta *metamodel.Metamodel, plan *batchPlan, br entitymanager.BatchRelation,
 ) ([]relationSource, error) {
 	if br.From.ID == "" {
-		return h.affordances.relationSources(ctx, plan.candidates[br.From.Index], entityPkg.Ref{}, "", br.Type)
+		return h.affordances.relationSources(ctx, plan.judged[br.From.Index], entityPkg.Ref{}, "", br.Type)
 	}
 	var head *entityPkg.Entity
 	if br.To.ID == "" {
-		head = plan.candidates[br.To.Index]
+		head = plan.judged[br.To.Index]
 	}
 	tail := br.From.Face
 	if !metamodel.IsContentScoped(meta, br.Type) {

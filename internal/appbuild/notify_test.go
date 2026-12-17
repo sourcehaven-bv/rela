@@ -1,12 +1,6 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/require"
@@ -80,29 +74,20 @@ func TestNotify_ProjectOwnerLearnsOfCompletedTask(t *testing.T) {
   P-2: admin
   P-3: admin
 `)
-	writeFile(t, filepath.Join(root, "entities", "projects", "PRJ-1.md"),
-		"---\nid: PRJ-1\ntype: project\nowner: P-1\n---\n")
-	for _, id := range []string{"T-1", "T-2"} {
-		writeFile(t, filepath.Join(root, "entities", "tasks", id+".md"),
-			"---\nid: "+id+"\ntype: task\nstatus: open\n---\n")
-		writeFile(t, filepath.Join(root, "relations", id+"--part-of--PRJ-1.md"),
-			"---\nfrom: "+id+"\nrelation: part-of\nto: PRJ-1\n---\n")
-	}
-	// T-1 is also part of a team; its owner is no project owner and hears nothing.
-	writeFile(t, filepath.Join(root, "entities", "teams", "TEAM-1.md"),
-		"---\nid: TEAM-1\ntype: team\nowner: P-3\n---\n")
-	writeFile(t, filepath.Join(root, "relations", "T-1--part-of--TEAM-1.md"),
-		"---\nfrom: T-1\nrelation: part-of\nto: TEAM-1\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "people", "P-3.md"),
-		"---\nid: P-3\ntype: person\nemail: lead@example.com\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "people", "P-1.md"),
-		"---\nid: P-1\ntype: person\nemail: owner@example.com\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "people", "P-2.md"),
-		"---\nid: P-2\ntype: person\nemail: worker@example.com\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "PRJ-1", "project", map[string]any{"owner": "P-1"})
+	for _, id := range []string{"T-1", "T-2"} {
+		seedEntity(t, svc, id, "task", map[string]any{"status": "open"})
+		seedRelation(t, svc, id, "part-of", "PRJ-1")
+	}
+	// T-1 is also part of a team; its owner is no project owner and hears nothing.
+	seedEntity(t, svc, "TEAM-1", "team", map[string]any{"owner": "P-3"})
+	seedRelation(t, svc, "T-1", "part-of", "TEAM-1")
+	seedEntity(t, svc, "P-3", "person", map[string]any{"email": "lead@example.com"})
+	seedEntity(t, svc, "P-1", "person", map[string]any{"email": "owner@example.com"})
+	seedEntity(t, svc, "P-2", "person", map[string]any{"email": "worker@example.com"})
 
 	owner := boundAs(t, svc, principal.Principal{User: "P-1", RawUser: "owner@example.com", Tool: principal.ToolCLI})
 	worker := boundAs(t, svc, principal.Principal{User: "P-2", RawUser: "worker@example.com", Tool: principal.ToolCLI})

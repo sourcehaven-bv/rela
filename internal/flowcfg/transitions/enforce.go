@@ -64,12 +64,17 @@ func (s *Transitions) EnforceUpdate(
 	// failure is not an error here: it fails the first edge that needs it, as
 	// a precondition error, like any other `when:` evaluation error.
 	traversal := s.bindTraversals(ctx, updated, whens)
+	var unmet error
 	for _, mv := range moves {
-		if err := applyMove(ctx, mv.m, mv.prop, mv.from, mv.to, updated, guard, lookup, traversal); err != nil {
+		err := applyMove(ctx, mv.m, mv.prop, mv.from, mv.to, updated, guard, lookup, traversal)
+		if err != nil && !errors.Is(err, ErrPreconditionFailed) {
 			return err
 		}
+		if unmet == nil {
+			unmet = err
+		}
 	}
-	return nil
+	return unmet
 }
 
 // edgeTraversal carries the answer to an entity's `related(...)` into

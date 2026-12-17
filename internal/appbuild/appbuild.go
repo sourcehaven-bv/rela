@@ -1613,7 +1613,7 @@ func buildAutomation(
 	if len(rules) == 0 {
 		return nil, nil, nil
 	}
-	traversals, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, st)
+	traversals, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, store.ReadsView(st))
 	if err != nil {
 		return nil, nil, fmt.Errorf("build automation engine: %w", err)
 	}
@@ -1938,13 +1938,17 @@ func buildACL(policy *acl.Policy, st store.Store) (acl.ACL, *acl.Declarative, er
 	// GraphQueryer or this compiles while the read gate silently uses
 	// the wrong store.
 	//
+	// Both read through store.ReadsView, so a write that marks its ctx is
+	// judged on its own open transaction.
+	//
 	// WithPrincipalLookup supplies the store-backed resolver for the
 	// `principal_property` substitution; NewDeclarative requires it iff
 	// the policy enables that lookup (else it is an inert dependency).
 	// coverage-ignore-start: defensive: the adapters only reject a nil store, and NewDeclarative only errors on nil
 	// policy/graph/queryer or a missing principal lookup; policy is non-nil (guarded above), st is the assembled
 	// store, and WithPrincipalLookup is always supplied
-	graph, err := aclstore.NewGraph(st)
+	reads := store.ReadsView(st)
+	graph, err := aclstore.NewGraph(reads)
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build acl graph: %w", err)
 	}
@@ -1952,7 +1956,7 @@ func buildACL(policy *acl.Policy, st store.Store) (acl.ACL, *acl.Declarative, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build principal lookup: %w", err)
 	}
-	d, err := acl.NewDeclarative(policy, graph, st, acl.WithPrincipalLookup(lookup))
+	d, err := acl.NewDeclarative(policy, graph, reads, acl.WithPrincipalLookup(lookup))
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build acl.Declarative: %w", err)
 	}
@@ -2890,6 +2894,7 @@ func buildEntityManager(
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),
+		ReservedIDs:    base.opts.seams.reservedIDs,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build entitymanager: %w", err)
@@ -3605,6 +3610,7 @@ func (r relationVersionRecorder) RecordRelationVersion(
 		PrincipalUser: v.PrincipalUser,
 		PrincipalTool: v.PrincipalTool,
 		TriggeredBy:   v.TriggeredBy,
+		Proposal:      v.Proposal,
 	})
 }
 
@@ -3988,7 +3994,7 @@ func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*
 // operator- and system-trust paths. It cannot fail: meta and st are required
 // by every caller before it gets here.
 func ungatedBinder(meta *metamodel.Metamodel, st store.Store) *relresolve.Binder {
-	b, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, st)
+	b, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, store.ReadsView(st))
 	if err != nil {
 		// coverage-ignore: invariant: meta and st are non-nil at every call site
 		panic(err)

@@ -1674,6 +1674,10 @@ type SidebarResponse struct {
 	// the principal may create and for which a create form resolves. A UI
 	// hint, like InlineCreate; the create endpoint re-authorizes.
 	Create []SidebarCreate `json:"create,omitempty"`
+	// AfterCreate is "stay" when the current space keeps the user on the
+	// page after a create from its Create menu or a sidebar group's "+".
+	// Empty: the UI opens the new entity.
+	AfterCreate string `json:"after_create,omitempty"`
 	// QuickCreate is the current space's `quick_create:` actions, filtered
 	// as Create is, in config order. A UI hint; the create endpoint
 	// re-authorizes.

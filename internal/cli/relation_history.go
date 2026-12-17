@@ -143,6 +143,7 @@ func (c *RelationHistoryCmd) printTimeline(
 		if m.TriggeredBy != "" {
 			line += "  [" + m.TriggeredBy + "]"
 		}
+		line += proposalNote(m.Proposal)
 		out.WriteInfo("%s", line)
 	}
 	// Footer: signal that older deleted lifetimes exist (only for the newest view).
@@ -175,6 +176,9 @@ func (c *RelationHistoryCmd) printSnapshot(
 		"principal":  map[string]string{"user": snap.PrincipalUser, "tool": snap.PrincipalTool},
 		"content":    snap.Content,
 		"properties": snap.Properties,
+	}
+	if p := snap.Proposal; !p.IsZero() {
+		payload["proposed_by"] = p
 	}
 	enc := json.NewEncoder(out.Out)
 	enc.SetIndent("", "  ")

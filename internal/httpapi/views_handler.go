@@ -258,6 +258,9 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 			resp.Space = sp.ID
 			resp.Navigation = sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)
 			resp.Create, resp.QuickCreate = h.spaceCreate(ctx, sp)
+			if sp.AfterCreate == dataentryconfig.SpaceAfterCreateStay {
+				resp.AfterCreate = dataentryconfig.SpaceAfterCreateStay
+			}
 			resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, sp.Builtins, sp.Navigation)
 			resp.PhoneHiddenBuiltins = sp.Builtins.HiddenOnPhone()
 		}

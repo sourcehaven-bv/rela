@@ -85,6 +85,7 @@ func rec(i int) audit.Record {
 		Principal:  principal.Principal{User: "alice", Tool: principal.ToolCLI},
 		AssertedBy: "ci-runner",
 		Summary:    "updated: status",
+		ProposedBy: &audit.Proposal{Changeset: "CS-1", Identity: "bot", User: "bot", Tool: "mcp"},
 	}
 }
 
