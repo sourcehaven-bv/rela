@@ -51,7 +51,7 @@
   },
   "devDependencies": {
     "@chromatic-com/storybook": "^5.6.0",
-    "@milkdown/kit": "^7.24.0",
+    "@milkdown/kit": "^7.25.0",
     "@storybook/addon-a11y": "^10.6.10",
     "@storybook/addon-docs": "^10.6.9",
     "@storybook/addon-onboarding": "^10.6.10",
@@ -71,6 +71,6 @@
     "vue-tsc": "^3.4.1"
   },
   "peerDependencies": {
-    "@milkdown/kit": "^7.24.0"
+    "@milkdown/kit": "^7.25.0"
   }
 }
