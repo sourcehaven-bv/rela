@@ -3256,6 +3256,7 @@ queries:
     params:
       status: { property: status }
       late: { mark: late }
+      owner: { relation: assigned-to, direction: outgoing }
     facets: [status, priority]
     anchors:
       - relation: affects
@@ -3271,7 +3272,7 @@ queries:
 | `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
 | `sort`         | Default order                                                                                |
 | `marks`        | Named conditions. A param can switch one on                                                  |
-| `params`       | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `params`       | Parameters a request may set. Each names one `property`, `mark`, `query_scope` or `relation` |
 | `facets`       | Properties a request may group by                                                            |
 | `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
 
@@ -3281,8 +3282,9 @@ section when it loads the project and refuses an unknown property, relation,
 scope or operator. A `where` or mark that does not compile is refused by
 `rela validate` only: the server starts, logs the problem, and answers a read
 that uses the condition with HTTP 500. A filter needs a value, and a property
-takes one filter per operator; use `where` for anything else. An anchor needs
-`direction` when the type is on both sides of the relation.
+takes one filter per operator; use `where` for anything else. An anchor or a
+relation param needs `direction` when a type is on both sides of the relation,
+or when the query's types are on different sides.
 
 ### Reading a query
 
@@ -3292,6 +3294,7 @@ Name the query in `query_id` on the list read of its type:
 GET /api/v1/tickets?query_id=open_tickets&p.status=open&p.status=review
 GET /api/v1/tickets?query_id=open_tickets&p.late=true&group_by=status
 GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
+GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 ```
 
 | Parameter           | Description                                                                         |
@@ -3305,10 +3308,30 @@ GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
-A `mark` or `query_scope` param takes `true` or `false`. Paging and the other
+A `mark` or `query_scope` param takes `true` or `false`.
+
+A `relation` param takes ids of related items, separated by commas, or the
+param repeated. It keeps the rows that are linked to one of them over the
+relation. `direction` is seen from the row, as on an anchor: `incoming` means
+the relation points to the row. An id may name a face, as `context` can. The
+param works like a second anchor. It narrows the rows of `via`, of a page tab
+and of the other params, and it never compares titles. An id the reader cannot
+see, an id that does not exist and an id of another type add no rows, the same
+as an item without links. A param without ids does not narrow the rows. A
+request names at most 20 ids in all relation params, each of at most 256
+bytes; more is a `400`. `GET /api/v1/_queries/{id}/rows` takes the param as
+well. Paging and the other
 list parameters that do not select rows work as on a list read.
 
 A parameter the query does not declare is refused with `400`. An unknown query,
@@ -3750,6 +3773,7 @@ sections:
 | `group_by`      | string | Property to group entities by                           |
 | `empty_message` | string | Text shown when the collection is empty                 |
 | `hide_empty`    | bool   | Leave the section out when the collection is empty (see below) |
+| `hide_empty_fields` | bool | Leave out fields without a value (`properties` on `source: entry`; see below) |
 | `hide_type`     | bool   | Leave the entity type label off the rows (`list`, `cards`, `content`; see below) |
 | `hide_id`       | bool   | Leave the entity ID off the rows (`list`, `cards`, `content`, `nested`; see below) |
 | `permission`    | string | Show the section only to holders of this permission (see below) |
@@ -4009,6 +4033,42 @@ one.
 - **Without `source:`.** The section has no collection to check.
 - **In a form's `side_panel`.** The side panel does not support it. Its
   sections carry Add and Link buttons, which would disappear with the section.
+
+### Hiding empty fields
+
+A `properties` section shows every field it lists, and a field without a
+value shows as "Empty". Set `hide_empty_fields: true` to leave those fields
+out of the entity page:
+
+```yaml
+sections:
+  - heading: Details
+    source: entry
+    display: properties
+    hide_empty_fields: true
+    fields:
+      - property: status
+      - property: due_date
+      - property: customer_reference
+```
+
+A field counts as empty when it has no value, a blank text, or an empty list.
+`false` and `0` are values. A file field with an attachment is not empty, and a
+relation field is empty when it shows no targets. A field stays on the page
+when it has comments, when it is locked by git-crypt, and in an editable
+section when it is required.
+
+Below the fields, a button shows the hidden fields, and hides them again. The
+browser remembers the choice for every page. A field the page showed with a
+value, or that you edited, stays while you are on the entity, so clearing it
+in place does not make it disappear. The edit form always shows every field.
+
+A field that `visible:` hides from the reader counts as empty. The page shows
+such a field as "Empty" without this key, so it hides with the fields that
+have no value.
+
+Config load refuses `hide_empty_fields` on any other section and in a form's
+`side_panel`.
 
 ### Sections the reader cannot use
 
@@ -9308,8 +9368,11 @@ want to come back to: tickets to review, risks to discuss in a meeting, or
 search results to export. Each user keeps their own piles. Nobody else can
 see them.
 
-A pile is a stack. The newest item is at the top, and adding an item that is
-already on the pile does not add it again.
+New items go to the top of a pile. Adding an item that is already there
+does not add it again. In clients with a **Move** action, place one item
+before or after another in your own pile. Its added date stays the same.
+This affects only that pile. It leaves project priorities and everyone
+else's piles unchanged. Declared piles keep their automatic order.
 
 ### Adding to a pile
 
@@ -9342,7 +9405,7 @@ ignores case.
 
 Piles appear in the sidebar with a count of their items. The Piles group shows
 once you have a pile, so make your first one with **Add to pile**. Open a pile
-to see its items grouped by type, newest first. From there you can:
+to see its items in pile order within each type. From there you can:
 
 - tick items and remove them. **Undo** puts them back, at the top of the pile
   rather than where they were;
@@ -9490,9 +9553,9 @@ relation, an unknown icon and an unknown key.
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
-- A pile holds at most 500 items. When you add to a full pile, the oldest
-  items are dropped, so the pile keeps the 500 newest. An add never fails
-  because the pile is full. A declared pile drops read items first.
+- A pile holds at most 500 items. When you add to a full personal pile,
+  items drop off the bottom in the order you set. This removes them from
+  the pile only. A declared pile drops read items first.
 - A push by someone else follows stricter limits; see Privacy below.
 - Renaming an entity keeps it on every pile under its new id. Deleting an
   entity removes it from every pile. Deleting one face removes only that face.

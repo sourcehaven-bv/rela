@@ -178,3 +178,29 @@ func TestManualOrder_Grouped(t *testing.T) {
 	got, _ := e.ids(t, "alice", q)
 	require.Equal(t, []string{"TKT-1", "TKT-3", "TKT-4", "TKT-2"}, got)
 }
+
+func TestManualOrder_NamedQuery(t *testing.T) {
+	e := newManualEnv(t, readerPolicy(), "TKT-1", "TKT-2", "TKT-3", "TKT-4")
+	e.app.Cfg().Queries = map[string]dataentryconfig.Query{
+		"assigned": {EntityType: "ticket", Params: map[string]dataentryconfig.QueryParam{"who": {Property: "owner"}}},
+	}
+	const query = "query_id=assigned&p.who=alice&presentation_list=todo&manual_order=1&sort=title"
+	for _, body := range []string{
+		`{"id":"TKT-2","before":"TKT-1"}`,
+		`{"id":"TKT-1","before":"TKT-4"}`,
+	} {
+		rec := e.move(t, query, body)
+		require.Equal(t, http.StatusNotFound, rec.Code, rec.Body.String())
+	}
+	rec := e.move(t, query, `{"id":"TKT-3","before":"TKT-1"}`)
+	require.Equal(t, http.StatusNoContent, rec.Code, rec.Body.String())
+	got, manual := e.ids(t, "alice", query+"&per_page=1")
+	require.True(t, manual)
+	require.Equal(t, []string{"TKT-3"}, got)
+	got, _ = e.ids(t, "bob", query)
+	require.Equal(t, []string{"TKT-1", "TKT-3"}, got)
+	for _, suffix := range []string{"&list_id=todo", "&p.fake=x", "&presentation_list=todo", "&q=%zz"} {
+		rec = e.move(t, query+suffix, `{"id":"TKT-1","before":"TKT-3"}`)
+		require.Equal(t, http.StatusBadRequest, rec.Code, suffix)
+	}
+}

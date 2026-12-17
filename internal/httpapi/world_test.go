@@ -106,6 +106,7 @@ func TestWorldCapablePath(t *testing.T) {
 		{"/api/v1/_piles/PIL-ABCD", true, "one pile's items resolve in the request's world"},
 		{"/api/v1/_piles/PIL-ABCD/_export", true, "the export is the same rows as the pile GET"},
 		{"/api/v1/_piles/PIL-ABCD/items", false, "an add is a write; only the read shapes are named"},
+		{"/api/v1/_piles/PIL-ABCD/items/_move", false, "moving an item is a write"},
 		{"/api/v1/_piles/PIL-ABCD/items/_remove", false, "a removal is a write"},
 		{"/api/v1/_piles/", true, "a trailing slash is the list, which the handler serves as such"},
 		{"/api/v1/_piles/PIL-ABCD/_other", false, "the match is exact, not a prefix"},

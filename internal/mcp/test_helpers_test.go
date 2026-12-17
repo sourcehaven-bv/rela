@@ -26,10 +26,10 @@ import (
 // the caller-supplied store, so entities seeded before construction
 // are searchable; writes during the test do not reach the index
 // (same semantics as the previous fixture).
-func newTestDeps(t *testing.T, meta *metamodel.Metamodel, st store.Store) Deps {
+func newTestDeps(t *testing.T, meta *metamodel.Metamodel, st store.Store, opts ...appbuildtest.Option) Deps {
 	t.Helper()
 
-	svc := appbuildtest.New(meta, appbuildtest.WithStore(st))
+	svc := appbuildtest.New(meta, append([]appbuildtest.Option{appbuildtest.WithStore(st)}, opts...)...)
 	t.Cleanup(func() { _ = svc.Close() })
 
 	deps := Deps{

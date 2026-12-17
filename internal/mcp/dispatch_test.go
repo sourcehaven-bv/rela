@@ -37,7 +37,7 @@ func newDispatchServer(t *testing.T) *Server {
 
 	meta, st := makeTestFixture(t)
 	_, pf := newFakePiles(t)
-	srv, err := NewServer(newTestDeps(t, meta, st), "test",
+	srv, err := NewServer(newProposingDeps(t, meta, st), "test",
 		WithPrincipal(principal.Principal{User: "tester", Tool: principal.ToolMCP}), WithLuaTools(),
 		WithPiles(pf, pf))
 	if err != nil {
@@ -184,12 +184,16 @@ var toolCalls = map[string]struct {
 	"list_relations":  {args: `{}`},
 	"create_relation": {args: `{"from":"DEC-001","type":"addresses","to":"REQ-002"}`},
 	"delete_relation": {args: `{"from":"DEC-001","type":"addresses","to":"REQ-001"}`},
-	"trace":           {args: `{"id":"REQ-001","max_depth":3}`},
-	"find_path":       {args: `{"from":"DEC-001","to":"REQ-001"}`},
-	"analyze":         {args: `{"check":"orphans"}`},
-	"schema":          {args: `{"type":"requirement"}`},
-	"lua_eval":        {args: `{"code":"return 1"}`},
-	"lua_run":         {args: `{"path":"missing.lua"}`, wantErr: true}, // no scripts dir in fixture
+	// A live client has no proposals.
+	"show_changeset":     {args: `{}`},
+	"submit_changeset":   {args: `{"changeset":"CS-000001"}`, wantErr: true},
+	"withdraw_changeset": {args: `{"changeset":"CS-000001"}`, wantErr: true},
+	"trace":              {args: `{"id":"REQ-001","max_depth":3}`},
+	"find_path":          {args: `{"from":"DEC-001","to":"REQ-001"}`},
+	"analyze":            {args: `{"check":"orphans"}`},
+	"schema":             {args: `{"type":"requirement"}`},
+	"lua_eval":           {args: `{"code":"return 1"}`},
+	"lua_run":            {args: `{"path":"missing.lua"}`, wantErr: true}, // no scripts dir in fixture
 	// The shared fixture declares no file property; these three decode their
 	// arguments and fail the property check. tools_attachment_test.go covers
 	// the behavior.

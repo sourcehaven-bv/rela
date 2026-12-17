@@ -1986,7 +1986,7 @@ func (r *Runtime) luaCreateEntity(ls *lua.LState) int {
 		return 0
 	}
 
-	ls.Push(writtenEntityTable(ctx, ls, r.deps.VisibleReader, result.Entity))
+	ls.Push(writtenEntityTable(ctx, ls, withProposed(r.deps.VisibleReader, r.deps.Proposed), result.Entity))
 	ls.Push(WarningsToTable(ls, result.Warnings))
 	ls.Push(writeTokenValue(ctx, "rela.create_entity", token, result.Entity))
 	return 3
@@ -2154,7 +2154,7 @@ func (r *Runtime) luaUpdateEntity(ls *lua.LState) int {
 
 	patch.Rows = opts.Rows
 
-	rd, ok := r.reader(ls, "rela.update_entity")
+	rd, ok := writeReader(r, ls, "rela.update_entity")
 	if !ok {
 		return 0
 	}
@@ -2188,7 +2188,7 @@ func (r *Runtime) luaUpdateEntity(ls *lua.LState) int {
 		return 0
 	}
 
-	ls.Push(writtenEntityTable(ctx, ls, r.deps.VisibleReader, result.Entity))
+	ls.Push(writtenEntityTable(ctx, ls, withProposed(r.deps.VisibleReader, r.deps.Proposed), result.Entity))
 	ls.Push(WarningsToTable(ls, result.Warnings))
 	ls.Push(writeTokenValue(ctx, "rela.update_entity", token, result.Entity))
 	return 3
@@ -2296,7 +2296,7 @@ func (r *Runtime) luaDeleteEntity(ls *lua.LState) int {
 	cascade := ls.OptBool(2, false)
 
 	ctx := r.callerCtx()
-	rd, ok := r.reader(ls, "rela.delete_entity")
+	rd, ok := writeReader(r, ls, "rela.delete_entity")
 	if !ok {
 		return 0
 	}
@@ -2369,7 +2369,7 @@ func (r *Runtime) luaCreateRelation(ls *lua.LState) int {
 		return 0
 	}
 	ctx := r.callerCtx()
-	if rd, ok := r.reader(ls, "rela.create_relation"); !ok || !gateWriteTarget(ctx, ls, rd, source, to) {
+	if rd, ok := writeReader(r, ls, "rela.create_relation"); !ok || !gateWriteTarget(ctx, ls, rd, source, to) {
 		return 0
 	}
 	rel, err := r.deps.EntityManager.CreateRelation(ctx,
@@ -2411,7 +2411,7 @@ func (r *Runtime) luaDeleteRelation(ls *lua.LState) int {
 		return 0
 	}
 	ctx := r.callerCtx()
-	if rd, ok := r.reader(ls, "rela.delete_relation"); !ok || !gateWriteTarget(ctx, ls, rd, source, to) {
+	if rd, ok := writeReader(r, ls, "rela.delete_relation"); !ok || !gateWriteTarget(ctx, ls, rd, source, to) {
 		return 0
 	}
 	key := entity.RelationKey{From: from, FromFace: opts.Face, Type: relType, To: to}

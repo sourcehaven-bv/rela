@@ -2,10 +2,12 @@ package scheduler
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
@@ -22,6 +24,15 @@ func TestParseConfig_Writes(t *testing.T) {
 		{"unknown", "{name: a, script: a.lua, every: day, writes: no}", 0, "unknown write mode"},
 		{"misspelled key", "{name: a, script: a.lua, every: day, write: propose}", 0, "field write not found"},
 		{"template", "{name: a, template: a.md, every: day, for_each: {entity_type: t}, writes: propose}", 0, "needs a script"},
+		{
+			"for_each", "{name: a, script: a.lua, every: day, for_each: {entity_type: t}, writes: propose}", 0,
+			"cannot be combined with for_each",
+		},
+		{
+			"name too long", "{name: " + strings.Repeat("a", 300) + ", script: a.lua, every: day, writes: propose}", 0,
+			"a task that proposes has a name of at most",
+		},
+		{"long name of a live task", "{name: " + strings.Repeat("a", 300) + ", script: a.lua, every: day}", writemode.Live, ""},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -83,25 +94,41 @@ func TestRunTaskJob_WriteMode(t *testing.T) {
 	}
 }
 
-// TestForEach_ChildWriteMode switches the task to live after the run was
-// queued and again after its children were: both keep the queued mode.
-func TestForEach_ChildWriteMode(t *testing.T) {
+// TestForEach_CannotPropose pins that a for_each script refuses to start in
+// proposal mode, however it got there: a task switched to propose, and a
+// client baseline of the subject.
+func TestForEach_CannotPropose(t *testing.T) {
 	t.Parallel()
-	ws := newForEachWorkspace(t, "P-1")
-	task := digestTask()
-	task.Writes = "propose"
-	s, q, _ := newTestScheduler(t, ws, t0, task)
-	var got []writemode.Mode
-	s.engineRunner = func(ctx context.Context, _ TaskConfig) error {
-		got = append(got, writemode.From(ctx))
-		return nil
+	t.Run("expansion", func(t *testing.T) {
+		t.Parallel()
+		ws := newForEachWorkspace(t, "P-1")
+		s, q, _ := newTestScheduler(t, ws, t0, digestTask())
+		s.tick(context.Background())
+		task := digestTask()
+		task.Writes = "propose"
+		s.config.Store(&Config{Tasks: []TaskConfig{task}})
+		require.ErrorIs(t, q.deliver(t, q.take()[0]), errForEachProposes)
+		require.Empty(t, q.take(), "no child is queued")
+	})
+	t.Run("child", func(t *testing.T) {
+		t.Parallel()
+		ws := newForEachWorkspace(t, "P-1")
+		s, q, _ := newTestScheduler(t, ws, t0, digestTask())
+		rec := &recorder{}
+		s.engineRunner = rec.run
+		s.bind = proposeAsSubject
+		s.tick(context.Background())
+		require.NoError(t, q.deliver(t, q.take()[0]))
+		require.ErrorIs(t, q.deliver(t, q.take()[0]), errForEachProposes)
+		require.Zero(t, rec.count())
+	})
+}
+
+// proposeAsSubject binds the subject of the for_each tests in proposal mode, as
+// a client baseline does.
+func proposeAsSubject(ctx context.Context) (context.Context, error) {
+	if principal.From(ctx).User == "user:P-1" {
+		ctx = writemode.With(ctx, writemode.Propose)
 	}
-	s.tick(context.Background())
-	live := digestTask()
-	s.config.Store(&Config{Tasks: []TaskConfig{live}})
-	require.NoError(t, q.deliver(t, q.take()[0]))
-	for _, child := range q.take() {
-		require.NoError(t, q.deliver(t, child))
-	}
-	require.Equal(t, []writemode.Mode{writemode.Propose}, got)
+	return ctx, nil
 }

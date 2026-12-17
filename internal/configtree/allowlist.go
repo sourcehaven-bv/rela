@@ -738,14 +738,43 @@ func anyMatch(patterns, path []string, fn func(pattern, path []string) bool) boo
 	return false
 }
 
-func isEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), match)
+// An opt-in UI can expose the area vocabulary. Never infer permission
+// to delete an entire screen (which may contain unrelated locked settings).
+func layoutFields(name string) []string {
+	if name == "" {
+		return nil
+	}
+	var fields []string
+	for _, base := range []string{"screens.*.layout.[]", "groups.*.[]"} {
+		prefix := "ui." + name + "." + base + "."
+		for _, key := range []string{"id", "use", "view", "label", "entity", "select"} {
+			fields = append(fields, prefix+key)
+		}
+		for _, size := range []string{"slim", "compact", "medium", "expanded", "wide"} {
+			fields = append(fields, prefix+"span."+size, prefix+"presentation."+size)
+		}
+	}
+	return fields
+}
+
+func (w *walker) layoutMatch(path []string, fn func([]string, []string) bool) bool {
+	if w.file != DataEntryFile || len(w.layouts) == 0 || len(path) < 4 || path[0] != "ui" {
+		return false
+	}
+	if path[2] != "groups" && (path[2] != "screens" || len(path) < 5 || path[4] != "layout") {
+		return false
+	}
+	return anyMatch(w.layouts, path, fn)
+}
+
+func (w *walker) isEditable(path []string) bool {
+	return anyMatch(editable[w.file], normalize(w.file, path), match) || w.layoutMatch(path, match)
 }
 
 // holdsEditable reports whether something under path is editable, which is
 // what makes removing the whole of it allowed.
-func holdsEditable(file File, path []string) bool {
-	return anyMatch(editable[file], normalize(file, path), prefixOf)
+func (w *walker) holdsEditable(path []string) bool {
+	return anyMatch(editable[w.file], normalize(w.file, path), prefixOf) || w.layoutMatch(path, prefixOf)
 }
 
 // Kind says what happened at a path.
@@ -791,7 +820,11 @@ var IdentityKeys = []string{"name", "id", "property", "relation", "group", "labe
 // the order the walk meets them. A file with no allowlist classifies every
 // change as locked.
 func Diff(file File, before, after any) []Change {
-	w := walker{file: file}
+	return diff(file, before, after, "")
+}
+
+func diff(file File, before, after any, layoutUI string) []Change {
+	w := walker{file: file, layouts: layoutFields(layoutUI)}
 	w.diff(loc{}, before, after)
 	return w.out
 }
@@ -807,8 +840,13 @@ type Violation struct {
 // CheckEdit compares an edited tree with the file's current tree and returns
 // every change the allowlist refuses, in path order.
 func CheckEdit(file File, before, after any) []Violation {
+	return CheckEditWithLayout(file, before, after, "")
+}
+
+// CheckEditWithLayout enables layout fields only for the registered UI.
+func CheckEditWithLayout(file File, before, after any, layoutUI string) []Violation {
 	var out []Violation
-	for _, c := range Diff(file, before, after) {
+	for _, c := range diff(file, before, after, layoutUI) {
 		if c.Class != Editable {
 			out = append(out, Violation{File: c.File, Path: c.Path, Change: string(c.Kind)})
 		}
@@ -845,8 +883,9 @@ func itemRef(i int, v any) string {
 }
 
 type walker struct {
-	file File
-	out  []Change
+	layouts []string
+	file    File
+	out     []Change
 }
 
 func (w *walker) emit(l loc, kind Kind, class Class) {
@@ -968,7 +1007,7 @@ func (w *walker) diff(l loc, before, after any) {
 	if reflect.DeepEqual(StripOrigins(before), StripOrigins(after)) {
 		return
 	}
-	if isEditable(w.file, l.path) {
+	if w.isEditable(l.path) {
 		w.editableValue(l, before, after)
 		return
 	}
@@ -1030,7 +1069,7 @@ func (w *walker) diffList(l loc, before, after []any) {
 		if reflect.DeepEqual(before, after) {
 			return
 		}
-		w.emit(l, Changed, classOf(isEditable(w.file, with(l.path, "[]"))))
+		w.emit(l, Changed, classOf(w.isEditable(with(l.path, "[]"))))
 		return
 	}
 	claimed := make([]bool, len(before))
@@ -1054,21 +1093,21 @@ func (w *walker) added(l loc, v any) {
 	switch t := v.(type) {
 	case *Map:
 		if len(t.Keys) == 0 {
-			w.emit(l, Added, classOf(holdsEditable(w.file, l.path)))
+			w.emit(l, Added, classOf(w.holdsEditable(l.path)))
 		}
 		for i, k := range t.Keys {
 			w.added(l.key(k), t.Values[i])
 		}
 	case []any:
 		if scalarList(t) {
-			w.emit(l, Added, classOf(isEditable(w.file, with(l.path, "[]"))))
+			w.emit(l, Added, classOf(w.isEditable(with(l.path, "[]"))))
 			return
 		}
 		for i, item := range t {
 			w.added(l.item(i, item), item)
 		}
 	default:
-		w.emit(l, Added, classOf(isEditable(w.file, l.path)))
+		w.emit(l, Added, classOf(w.isEditable(l.path)))
 	}
 }
 
@@ -1076,9 +1115,9 @@ func (w *walker) removed(l loc, v any) {
 	switch {
 	case holdsProtective(w.file, l.path, v):
 		w.emit(l, Removed, Protective)
-	case isEditable(w.file, l.path):
+	case w.isEditable(l.path):
 		w.emit(l, Removed, Editable)
-	case isContainer(v) && holdsEditable(w.file, l.path):
+	case isContainer(v) && w.holdsEditable(l.path):
 		w.emit(l, Removed, Editable)
 	default:
 		w.emit(l, Removed, Locked)
@@ -1188,5 +1227,12 @@ func EditablePatterns() map[File][]string {
 	for f, patterns := range editable {
 		out[f] = slices.Clone(patterns)
 	}
+	return out
+}
+
+// EditableWithLayout includes the registered UI's layout fields in the snapshot.
+func EditableWithLayout(layoutUI string) map[File][]string {
+	out := EditablePatterns()
+	out[DataEntryFile] = append(out[DataEntryFile], layoutFields(layoutUI)...)
 	return out
 }

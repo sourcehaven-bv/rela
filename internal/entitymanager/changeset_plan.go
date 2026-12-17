@@ -16,9 +16,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
-// warningDeletesRelations is the code of the warning that a proposed delete
-// removes relations, and the entities it owns, along with the entity.
-const warningDeletesRelations = "delete_takes_relations"
+// Every proposed delete gets this warning. It says nothing about the entity at
+// hand, because the proposer may not be able to see all its relations.
+const (
+	warningDeletesRelations = "delete_takes_relations"
+	deletesRelations        = "a delete also removes the relations of what it deletes, and what that owns, " +
+		"including items that you cannot see"
+)
 
 // opPlan plans one op. m is a planning handle, so nothing it calls can write.
 type opPlan struct {
@@ -295,7 +299,8 @@ func (p *opPlan) judgeUpdate(
 func (p *opPlan) remove(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	id := op.Ref.ID
 	if p.sib.mentions(id) {
-		return PlannedOp{}, refusePlan("an earlier change in this proposal already touches %s; withdraw that first", id)
+		return PlannedOp{}, refusePlan(
+			"an earlier change in this proposal already touches %s; propose the delete in another one", id)
 	}
 	takes, err := judgeDelete(ctx, p.m, op.Ref)
 	if err != nil {
@@ -305,13 +310,11 @@ func (p *opPlan) remove(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	if op.Ref.Face.IsImplicit() && len(p.m.deps.Meta.Entities[typ].Faces) > 0 {
 		return PlannedOp{}, refusePlan("%s has faces; propose to delete each face by itself", id)
 	}
-	out := PlannedOp{Op: ChangeOp{Kind: ChangeDelete, Type: typ, Ref: op.Ref}, BaseVersion: rowsVersion(takes.rows)}
-	if len(takes.relations) > 0 {
-		out.Warnings = []entity.Warning{{
-			Code: warningDeletesRelations, Detail: "the relations of " + id + " are deleted with it",
-		}}
-	}
-	return out, nil
+	return PlannedOp{
+		Op: ChangeOp{Kind: ChangeDelete, Type: typ, Ref: op.Ref}, BaseVersion: rowsVersion(takes.rows),
+		TakesRelations: takes.whole && len(takes.relations) > 0,
+		Warnings:       []entity.Warning{{Code: warningDeletesRelations, Detail: deletesRelations}},
+	}, nil
 }
 
 // rowsVersion identifies the stored state of rows, whatever their order.
@@ -430,7 +433,8 @@ func (p *opPlan) requireOpenEdge(ctx context.Context, key entity.RelationKey) er
 	}
 	switch {
 	case p.sib.edges[key]:
-		return refusePlan("an earlier change in this proposal already adds or removes this relation; withdraw that first")
+		return refusePlan(
+			"an earlier change in this proposal already adds or removes this relation; propose this in another one")
 	case p.sib.gone(key.From, key.FromFace):
 		return errDeletedEarlier(key.From)
 	case p.sib.gone(key.To, entity.ImplicitFace):
@@ -440,7 +444,7 @@ func (p *opPlan) requireOpenEdge(ctx context.Context, key entity.RelationKey) er
 }
 
 func errDeletedEarlier(id string) error {
-	return refusePlan("an earlier change in this proposal deletes %s; withdraw that first", id)
+	return refusePlan("an earlier change in this proposal deletes %s, so it cannot use or change that", id)
 }
 
 // relationSource looks up the source of a relation: the face that

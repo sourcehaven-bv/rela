@@ -58,7 +58,7 @@ func TestSecondHandleSeesWrites(t *testing.T) {
 	b, err := New(kv, filelock.ProcessPrivate{})
 	require.NoError(t, err)
 	ctx := context.Background()
-	cs, err := a.Create(ctx, proposalstest.NewChangeset(proposals.Proposer{Identity: "x"}, 1), proposalstest.T0)
+	cs, err := a.Create(ctx, proposalstest.NewChangeset(proposals.Proposer{Identity: "x", UserKey: "x"}, 1), proposalstest.T0)
 	require.NoError(t, err)
 	got, err := b.Get(ctx, cs.ID, proposalstest.T0)
 	require.NoError(t, err)
