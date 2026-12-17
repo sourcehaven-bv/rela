@@ -7,6 +7,8 @@ package appbuild_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,19 +16,19 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
-// seedTickets stores TKT-001 with the title rows names for each face,
-// through a first build over root, and closes that build. The next build
-// over the same backend boots over the rows.
+// seedTickets writes TKT-001 and closes the store before the startup check.
+// Sorting puts the implicit face first. The filesystem store refuses to
+// create it once a named face has claimed the id.
 func seedTickets(t *testing.T, dsn, root string, rows map[entity.Face]string) {
 	t.Helper()
 	svc, err := newOnDisk(t, dsn, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
-	for face, title := range rows {
+	for _, face := range slices.Sorted(maps.Keys(rows)) {
 		e := entity.New("TKT-001", "ticket")
 		e.Face = face
-		e.Properties["title"] = title
+		e.Properties["title"] = rows[face]
 		if err := svc.Store().CreateEntity(context.Background(), e); err != nil {
 			t.Fatalf("seed TKT-001@%s: %v", face, err)
 		}
