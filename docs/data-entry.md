@@ -3744,6 +3744,7 @@ sections:
 | `group_by`      | string | Property to group entities by                           |
 | `empty_message` | string | Text shown when the collection is empty                 |
 | `hide_empty`    | bool   | Leave the section out when the collection is empty (see below) |
+| `hide_empty_fields` | bool | Leave out fields without a value (`properties` on `source: entry`; see below) |
 | `hide_type`     | bool   | Leave the entity type label off the rows (`list`, `cards`, `content`; see below) |
 | `hide_id`       | bool   | Leave the entity ID off the rows (`list`, `cards`, `content`, `nested`; see below) |
 | `permission`    | string | Show the section only to holders of this permission (see below) |
@@ -4003,6 +4004,42 @@ one.
 - **Without `source:`.** The section has no collection to check.
 - **In a form's `side_panel`.** The side panel does not support it. Its
   sections carry Add and Link buttons, which would disappear with the section.
+
+### Hiding empty fields
+
+A `properties` section shows every field it lists, and a field without a
+value shows as "Empty". Set `hide_empty_fields: true` to leave those fields
+out of the entity page:
+
+```yaml
+sections:
+  - heading: Details
+    source: entry
+    display: properties
+    hide_empty_fields: true
+    fields:
+      - property: status
+      - property: due_date
+      - property: customer_reference
+```
+
+A field counts as empty when it has no value, a blank text, or an empty list.
+`false` and `0` are values. A file field with an attachment is not empty, and a
+relation field is empty when it shows no targets. A field stays on the page
+when it has comments, when it is locked by git-crypt, and in an editable
+section when it is required.
+
+Below the fields, a button shows the hidden fields, and hides them again. The
+browser remembers the choice for every page. A field the page showed with a
+value, or that you edited, stays while you are on the entity, so clearing it
+in place does not make it disappear. The edit form always shows every field.
+
+A field that `visible:` hides from the reader counts as empty. The page shows
+such a field as "Empty" without this key, so it hides with the fields that
+have no value.
+
+Config load refuses `hide_empty_fields` on any other section and in a form's
+`side_panel`.
 
 ### Sections the reader cannot use
 
