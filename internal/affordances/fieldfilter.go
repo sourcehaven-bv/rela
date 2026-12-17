@@ -40,6 +40,24 @@ import (
 // property is refused when no [acl.Request] is bound to ctx, as FieldVerdicts
 // denies every field then.
 func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return fieldOnEveryRow(ctx, r, entityType, property, false)
+}
+
+// FieldValueVisibleOnEveryRow is [PolicyResolver.FieldVisibleOnEveryRow]
+// under the rules of a historical snapshot ([WithHistoricalSubject]): a
+// role that a `role_relations` entry confers no longer shows a field
+// itself, so on every face such a role can admit the field must be shown
+// by a global role that counts on every row. The change list serves a past
+// value only when it holds (TKT-60J7BMC), so a value is never shown that
+// `/_history` would redact on some row of the type.
+func (r *PolicyResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return fieldOnEveryRow(ctx, r, entityType, property, true)
+}
+
+// fieldOnEveryRow is the shared check; historical drops the own grant of
+// an admitting role the principal does not hold globally, as history
+// resolves only global roles.
+func fieldOnEveryRow(ctx context.Context, r *PolicyResolver, entityType, property string, historical bool) bool {
 	if r.policy == nil {
 		return true
 	}
@@ -50,7 +68,7 @@ func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType,
 	if _, declared := def.Properties[property]; !declared {
 		return true
 	}
-	globals, ceiling, req, err := r.globalRoleScope(ctx, entityType)
+	globals, ceiling, req, err := globalRoleScope(ctx, r, entityType)
 	if err != nil || ceiling.Hides(property) {
 		return false
 	}
@@ -73,7 +91,8 @@ func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType,
 	widest := acl.RolesOnNewRow(req, entityType)
 	shownWhereRead := func(role string) bool {
 		return !slices.ContainsFunc(faces, func(face entity.Face) bool {
-			return widest.Grants(role, acl.VerbRead, face) && !shows(role) &&
+			ownShow := shows(role) && (!historical || slices.Contains(globals, role))
+			return widest.Grants(role, acl.VerbRead, face) && !ownShow &&
 				!slices.ContainsFunc(everyRow, func(other string) bool {
 					return shows(other) && req.RoleGrantsVerbOnFace(other, acl.VerbRead, entityType, face)
 				})
@@ -110,8 +129,8 @@ func declaredFaces[V any](faces map[string]V) []entity.Face {
 // field ceiling for entityType from the operation's [acl.Request], the way
 // [PolicyResolver.FieldVerdicts] does. The Request also answers the role verb
 // check. It fails when no Request is bound to ctx.
-func (r *PolicyResolver) globalRoleScope(
-	ctx context.Context, entityType string,
+func globalRoleScope(
+	ctx context.Context, r *PolicyResolver, entityType string,
 ) (roles []string, ceiling acl.FieldCeiling, req *acl.Request, err error) {
 	req, err = r.requestFor(ctx)
 	if err != nil {

@@ -456,6 +456,8 @@ Subsystems (see each package's doc comment for details):
 | `internal/autocascade`      | Cascade orchestration (runs automation side-effects)                                                       |
 | `internal/ai`               | OpenAI-compatible LLM provider (used from Lua)                                                             |
 | `internal/migration`        | Schema migrations for project YAML files                                                                   |
+| `internal/configtree`       | Plain-tree form of config files; the allowlist classifying a change (editable/locked/protective)         |
+| `internal/configpipe`       | Config pipeline: ordered steps over the config file set, per-step classified changes (`rela config`)      |
 | `internal/cmdexec`          | Safe external-command core (argv, no shell, `{in}`/`{out}`, timeout, cap) shared by attachment + transform |
 | `internal/transform`        | View-export engine: markdown `Renderer` → external-tool format conversion (the `transforms:` registry)     |
 | `internal/check`            | Prose-check engine: runs the `checkers:` registry over entity bodies, one finding shape for every tool     |

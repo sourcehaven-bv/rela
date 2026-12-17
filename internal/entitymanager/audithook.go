@@ -42,6 +42,33 @@ func (m *Manager) recordEntityAudit(
 	}))
 }
 
+// recordUpdateAudit emits the update_entity record of a write from old to
+// e, with the old and new values of the properties that changed
+// ([audit.Record.Values]). The summary names only those properties.
+func recordUpdateAudit(
+	ctx context.Context, deps Deps, st store.Store, old, e *entity.Entity, summary string,
+) error {
+	var oldProps map[string]any
+	if old != nil {
+		oldProps = old.Properties
+	}
+	return emitWrite(ctx, deps, st, audit.Stamp(ctx, audit.Record{
+		Time: deps.Clock().UTC(),
+		Op:   audit.OpUpdateEntity,
+		Subject: &audit.Subject{
+			Kind: "entity",
+			Type: e.Type,
+			ID:   e.ID,
+			Face: e.Face.String(),
+		},
+		Principal:   principal.From(ctx),
+		TriggeredBy: audit.TriggeredByFrom(ctx),
+		AssertedBy:  audit.AssertedByFrom(ctx),
+		Summary:     summary,
+		Values:      audit.FieldChanges(oldProps, e.Properties, changedNames(oldProps, e.Properties)),
+	}))
+}
+
 // recordRelationAudit emits one audit record for a relation create /
 // update / delete success.
 func (m *Manager) recordRelationAudit(
@@ -180,6 +207,12 @@ func cloneProperties(props map[string]any) map[string]any {
 // stringification is good enough for change detection in summaries —
 // we're not relying on this for correctness elsewhere.
 func changedPropertyNames(oldProps, newProps map[string]any) string {
+	return strings.Join(changedNames(oldProps, newProps), ",")
+}
+
+// changedNames returns the sorted names of the properties that changed
+// between old and new, as [changedPropertyNames] judges them.
+func changedNames(oldProps, newProps map[string]any) []string {
 	seen := make(map[string]bool, len(oldProps)+len(newProps))
 	for k := range oldProps {
 		seen[k] = true
@@ -194,5 +227,5 @@ func changedPropertyNames(oldProps, newProps map[string]any) string {
 		}
 	}
 	slices.Sort(changed)
-	return strings.Join(changed, ",")
+	return changed
 }

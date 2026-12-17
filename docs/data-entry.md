@@ -3303,6 +3303,14 @@ GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
@@ -4461,6 +4469,7 @@ entity_views:
 | `duplicate`   | mapping | Narrows what a duplicate of this type copies — see below |
 | `mentioned_by_panel` | bool | `false` hides the built-in "Mentioned by" panel on this type's page |
 | `mentioned_by_hide_id` | bool | `true` leaves the entity ID off the rows of that panel |
+| `change_log` | mapping | Shapes the Changes tab of this type's page — see below |
 
 An entry may carry any of these fields. An entry that declares none is a
 load error, since it configures nothing. The former `detail_view` field is
@@ -4471,6 +4480,42 @@ The "Mentioned by" panel lists the entities whose body mentions the one on the
 page. It is shown by default. It is hidden when `mentioned_by_panel` is
 `false`, and when the type's view collects backlinks itself through a
 [`mentioned_by` step](#backlinks-mentioned_by).
+
+#### Change log
+
+`change_log` shapes the Changes tab on this type's entity page. The server
+applies it to `GET /api/v1/_changes/<type>/<id>`, so every client gets the
+same list.
+
+```yaml
+entity_views:
+  ticket:
+    change_log:
+      combine_within: 10m
+      hide_properties: [sync_hash]
+      hide_system: true
+      show_values: true
+```
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `combine_within` | duration | Combines consecutive updates by the same person, tool and trigger into one entry while the entry spans at most this long. From `1s` to `24h`; empty or `0` combines nothing. |
+| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties is left out. |
+| `hide_system` | bool | Leaves out changes by `system:*` and `integration:*` identities and by the identity provider webhook. |
+| `show_values` | bool | Shows the old and new value of each changed property. Default `true`. |
+
+A combined entry carries `count`, `first_seq` and `first_time`, and lists
+every property its updates changed. A combined property shows the value
+before the first update and after the last one.
+
+Values are kept at write time, beside the audit record, on the SQLite and
+PostgreSQL backends; see [the audit log guide](audit-log.md). A property
+shows its values only when the reader may see its past values on every row
+of the type. Otherwise the entry names the property without values, or
+leaves it out where the reader may not see it at all.
+
+These settings only leave changes out or combine them. They are not access
+control: the global audit view and `/api/v1/_audit` still show every record.
 
 #### Mentions after a rename
 
@@ -4797,7 +4842,7 @@ dashboard:
 | `width`      | string | `normal` (default), `wide` or `full`: how much of the row the card takes    |
 | `hide_empty` | bool   | Leave the card out when its list or query has no rows for the reader. Not on a `line` card |
 | `permission` | string | Hide this card from principals who do not hold the named ACL permission     |
-| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows |
+| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows, or `{ along, max_depth }` ([rows along a path](#rows-along-a-path)) |
 
 ### Hiding an empty card (`hide_empty:`)
 
@@ -7844,6 +7889,8 @@ Every tab of an entity page needs a `scope:`:
   when the relation connects the two types one way only. The list's own
   filters, `query_scope:` and the user's filters still apply, and so does
   `group_by:`. The rows are always a subset of what the user may read.
+- A `list:` or `kanban:` tab can also take `{ along, max_depth }` to show rows
+  further away than one relation. See [Rows along a path](#rows-along-a-path).
 - A `gantt:` tab takes `scope: root`. The timeline starts at the entity. The
   entity's type must be one of the timeline's `sources:`, and one of its
   `hierarchy:` relations must start from that type.
@@ -7856,6 +7903,59 @@ Every tab of an entity page needs a `scope:`:
   detail view, the same screen as `/entity/<type>/<id>`, with its actions.
   A page has at most one detail tab.
 - An entity page cannot show a calendar or the default dashboard.
+
+#### Rows along a path
+
+A `list:` or `kanban:` tab can show rows that are more than one relation away
+from the page's entity. Name the relations to follow in `along:`. A relation
+with a `*` after its name is followed zero or more times, so it reaches
+children, their children, and so on.
+
+An initiative page, for example, can list the tasks of every project under the
+initiative, with all their subtasks:
+
+```yaml
+pages:
+  initiative:
+    entity_type: initiative
+    label: Initiative
+    tabs:
+      - { id: tasks, label: All tasks, list: open_tasks,
+          scope: { along: [contains, has-task, subtask*], max_depth: 6 } }
+```
+
+- `along:` lists relation names in the order they are followed, starting at
+  the page's entity. The syntax is the one of an
+  [`along:` roll-up](schema.md#roll-up-properties). A relation is followed from
+  its `from` side to its `to` side. When the step before it can only stand on
+  the relation's `to` side, it is followed the other way. Use the relation's
+  `inverse:` name to follow it against its direction explicitly.
+- `max_depth:` is the most relations one path may follow, from 1 to 32. It is
+  required when a segment has a `*`. Without a `*` it defaults to the number of
+  segments.
+- The rows are the entities of the tab's type that the path reaches with its
+  last segment, or with an earlier segment that only `*` segments follow. An
+  entity reached by two paths shows once. A cycle ends.
+- The tab's type may not appear earlier on the path. `[has-task, blocks]` on a
+  project page is refused for a task list, because the project's own tasks
+  would be mixed with the tasks they block.
+- Each entity on the way is checked with the user's read access. The path
+  stops at an entity the user may not read, so nothing below it shows or
+  counts. An entity with no version in the user's [world](#worlds-in-the-web-app-and-api) also stops
+  the path.
+- The list's filters, `query_scope:`, `condition:`, sort and grouping apply as
+  on a one-relation tab. The rows are not in relation order.
+- A path follows identity-scoped relations only. A content-scoped or symmetric
+  relation is refused when the configuration loads, and so is a list with more
+  than one entity type.
+- A path that would reach more than 50,000 entities, or follow more than
+  50,000 edges from one entity in one step, is refused with `422
+  read_too_large` rather than shown in part.
+- A row created on the tab is linked to the page's entity when its first
+  segment reaches the tab's type and the path may end there, as with
+  `[subtask*]` on a task page. Otherwise the new row is not linked.
+
+A card of an [entity dashboard](#entity-dashboards) takes the same `scope:`.
 
 #### The detail screen as a page
 
@@ -9355,8 +9455,11 @@ want to come back to: tickets to review, risks to discuss in a meeting, or
 search results to export. Each user keeps their own piles. Nobody else can
 see them.
 
-A pile is a stack. The newest item is at the top, and adding an item that is
-already on the pile does not add it again.
+New items go to the top of a pile. Adding an item that is already there
+does not add it again. In clients with a **Move** action, place one item
+before or after another in your own pile. Its added date stays the same.
+This affects only that pile. It leaves project priorities and everyone
+else's piles unchanged. Declared piles keep their automatic order.
 
 ### Adding to a pile
 
@@ -9389,7 +9492,7 @@ ignores case.
 
 Piles appear in the sidebar with a count of their items. The Piles group shows
 once you have a pile, so make your first one with **Add to pile**. Open a pile
-to see its items grouped by type, newest first. From there you can:
+to see its items in pile order within each type. From there you can:
 
 - tick items and remove them. **Undo** puts them back, at the top of the pile
   rather than where they were;
@@ -9537,9 +9640,9 @@ relation, an unknown icon and an unknown key.
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
-- A pile holds at most 500 items. When you add to a full pile, the oldest
-  items are dropped, so the pile keeps the 500 newest. An add never fails
-  because the pile is full. A declared pile drops read items first.
+- A pile holds at most 500 items. When you add to a full personal pile,
+  items drop off the bottom in the order you set. This removes them from
+  the pile only. A declared pile drops read items first.
 - A push by someone else follows stricter limits; see Privacy below.
 - Renaming an entity keeps it on every pile under its new id. Deleting an
   entity removes it from every pile. Deleting one face removes only that face.

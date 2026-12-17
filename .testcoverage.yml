@@ -111,6 +111,11 @@ override:
   - path: ^internal/configedit$
     threshold: 70
 
+  # The Configure allowlist and the classifier the config pipeline gates on
+  # (FEAT-39K5JBN): a security gate, so pinned above the default floor.
+  - path: ^internal/configtree$
+    threshold: 80
+
   # Below the default floor — explicit lower floors so the gap is
   # visible. Raise these as tests are added; don't lower without reason.
   - path: ^internal/git$

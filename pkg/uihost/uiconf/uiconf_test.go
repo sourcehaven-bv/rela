@@ -1,6 +1,7 @@
 package uiconf
 
 import (
+	"strings"
 	"testing"
 
 	"gopkg.in/yaml.v3"
@@ -110,5 +111,72 @@ func TestZeroConfig(t *testing.T) {
 		if _, _, ok := cfg.ListAssign("x"); ok {
 			t.Error("ListAssign on zero Config reports a list")
 		}
+	}
+}
+
+func TestFormCondition(t *testing.T) {
+	kinds := map[string]string{"active": "boolean", "count": "integer", "score": "decimal", "title": "string", "empty": "string"}
+	values := map[string]string{"active": "true", "count": "3", "score": "1.5", "title": "Open", "secret": "hidden"}
+	for _, tc := range []struct {
+		expr       string
+		want, fail bool
+	}{
+		{"(form.empty or 'anon') == 'anon'", true, false},
+		{"not (form.score >= 2) and form.count <= 3", true, false},
+		{"form.empty > 0", false, false},
+		{"form.active and 'yes' or 'no' == 'yes'", true, false},
+		{"form.count ~= 4 and form.title != 'Done'", true, false},
+		{"form.count < '10' and form.score > 0", true, false},
+		{"form.title == 'Open' and form.active", true, false},
+		{"form.active == true and form.count >= 3", true, false},
+		{"form.score < 2 and form.title == 'Open'", true, false},
+		{"form.title == 'done' or form.active == false", false, false},
+		{"form.empty == nil", true, false},
+		{"form.secret == 'hidden'", false, true},
+		{"form.title ==", false, true},
+		{"related(form, 'owns', {})", false, true},
+		{"form.count == 3", true, false},
+		{"form.active == 'true'", true, false},
+		{"form.count == '3'", true, false},
+		{"form.title =~ '^Op'", true, false},
+	} {
+		t.Run(tc.expr, func(t *testing.T) {
+			got, err := FormCondition(t.Context(), tc.expr, kinds, values)
+			if (err != nil) != tc.fail || got != tc.want {
+				t.Fatalf("got %v, %v", got, err)
+			}
+		})
+	}
+	for _, bad := range []string{"NaN", "Inf", "oops"} {
+		values["count"] = bad
+		if _, err := FormCondition(t.Context(), "form.count > 1", kinds, values); err == nil {
+			t.Errorf("accepted %q", bad)
+		}
+	}
+}
+
+func TestInvalidFormConditions(t *testing.T) {
+	kinds := map[string]string{"title": "string", "constructor": "string"}
+	for _, source := range []string{
+		"", "(", "(true", "true false", "form.constructor", "form.title()", "form[title]", "form.title =~ form.title",
+		"form.title =~ '['", "form.title =~ '" + strings.Repeat("x", 201) + "'", "form.title == 'oops",
+		strings.Repeat("not ", 501) + "true", strings.Repeat("x", 32769),
+	} {
+		if _, err := ParseFormExpr(source, kinds); err == nil {
+			t.Errorf("accepted %.80q", source)
+		}
+	}
+}
+
+func TestRegisterLayoutUIRefusesInvalidRegistration(t *testing.T) {
+	for _, v := range []UIValidator{nil, func(UISection, *Config) []string { return nil }} {
+		func() {
+			defer func() {
+				if recover() == nil {
+					t.Error("accepted a nil validator or second UI")
+				}
+			}()
+			RegisterLayoutUI("other", v)
+		}()
 	}
 }

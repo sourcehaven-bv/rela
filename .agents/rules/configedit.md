@@ -1,6 +1,8 @@
 ---
 paths:
   - "internal/configedit/**"
+  - "internal/configtree/**"
+  - "internal/configpipe/**"
   - "pkg/relaserver/**"
 ---
 
@@ -61,3 +63,11 @@ paths:
   (`configure_shared.go`, docs/architecture/configure-storage.md). Do not make `App` fields
   swappable instead. httpapi takes the Configure API as a plain `http.Handler` and must not import
   `configedit` (arch-lint).
+
+- **The allowlist lives in `internal/configtree`** (FEAT-39K5JBN), a leaf
+  that imports nothing from rela. `configtree.Diff` classifies every change
+  as editable, locked or protective; `CheckEdit` is the filter that keeps
+  the non-editable ones, so Configure and the config pipeline
+  (`internal/configpipe`) judge a change the same way. A file without
+  patterns classifies everything as locked. Change the classification in
+  one place, never in a second differ.

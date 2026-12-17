@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -128,8 +129,8 @@ func screensServer(t *testing.T) (srv *server, dir string) {
 // configSnapshot is the Configure snapshot as the browser reads it.
 type configSnapshot struct {
 	version   string
-	schema    *configedit.Map
-	dataEntry *configedit.Map
+	schema    *configtree.Map
+	dataEntry *configtree.Map
 }
 
 func readConfigSnapshot(t *testing.T, srv *server) configSnapshot {
@@ -142,16 +143,16 @@ func readConfigSnapshot(t *testing.T, srv *server) configSnapshot {
 		DataEntry json.RawMessage `json:"data_entry"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
-	schema, err := configedit.UnmarshalTree(raw.Schema)
+	schema, err := configtree.UnmarshalTree(raw.Schema)
 	require.NoError(t, err)
-	dataEntry, err := configedit.UnmarshalTree(raw.DataEntry)
+	dataEntry, err := configtree.UnmarshalTree(raw.DataEntry)
 	require.NoError(t, err)
-	return configSnapshot{version: raw.Version, schema: schema.(*configedit.Map), dataEntry: dataEntry.(*configedit.Map)}
+	return configSnapshot{version: raw.Version, schema: schema.(*configtree.Map), dataEntry: dataEntry.(*configtree.Map)}
 }
 
 // saveConfig posts one Configure save with the trees that are set and
 // requires it to be saved.
-func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *configedit.Map) {
+func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *configtree.Map) {
 	t.Helper()
 	draft := configedit.Draft{BaseVersion: version}
 	if schema != nil {
@@ -174,20 +175,20 @@ func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *co
 	require.False(t, res.Incomplete)
 }
 
-func mapAt(t *testing.T, m *configedit.Map, path ...string) *configedit.Map {
+func mapAt(t *testing.T, m *configtree.Map, path ...string) *configtree.Map {
 	t.Helper()
 	cur := m
 	for _, key := range path {
 		v, ok := cur.Get(key)
 		require.True(t, ok, "missing %s in %v", key, path)
-		next, ok := v.(*configedit.Map)
+		next, ok := v.(*configtree.Map)
 		require.True(t, ok, "%s in %v is not a mapping", key, path)
 		cur = next
 	}
 	return cur
 }
 
-func appendItem(t *testing.T, m *configedit.Map, key string, item any) {
+func appendItem(t *testing.T, m *configtree.Map, key string, item any) {
 	t.Helper()
 	v, ok := m.Get(key)
 	require.True(t, ok, "missing %s", key)
@@ -257,7 +258,7 @@ func TestConfigure_AddBoardColumn(t *testing.T) {
 func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	tests := []struct {
 		name  string
-		edit  func(t *testing.T, dataEntry *configedit.Map)
+		edit  func(t *testing.T, dataEntry *configtree.Map)
 		added string
 		want  func(t *testing.T, before string) string
 		// after and before are the lines that bound the block the added
@@ -266,10 +267,10 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	}{
 		{
 			name: "board column label",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				v, _ := mapAt(t, dataEntry, "kanbans", "feature-board").Get("columns")
-				v.([]any)[1].(*configedit.Map).Set("label", "Signed off")
+				v.([]any)[1].(*configtree.Map).Set("label", "Signed off")
 			},
 			want: func(t *testing.T, before string) string {
 				t.Helper()
@@ -280,7 +281,7 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 		},
 		{
 			name: "list sort keys, query scope and filters",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				features := mapAt(t, dataEntry, "lists", "features")
 				features.Set("sort", []any{
@@ -298,7 +299,7 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 		},
 		{
 			name: "sidebar group of a query scope",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				appendItem(t, dataEntry, "navigation", mapOf("group", "In flight",
 					"items", []any{mapOf("entities", "feature", "query_scope", "in_flight")}))

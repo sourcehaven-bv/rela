@@ -179,6 +179,8 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_piles", "/api/v1/_piles", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}", "/api/v1/_piles/PIL-ABCD", http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items", "/api/v1/_piles/PIL-ABCD/items", http.StatusNotFound, ""},
+	{http.MethodPost, "/api/v1/_piles/{id}/items/_move", "/api/v1/_piles/PIL-ABCD/items/_move",
+		http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items/_remove", "/api/v1/_piles/PIL-ABCD/items/_remove",
 		http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}/_export", "/api/v1/_piles/PIL-ABCD/_export", http.StatusNotFound, ""},

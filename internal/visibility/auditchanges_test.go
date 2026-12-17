@@ -160,8 +160,21 @@ func TestTriggerKind(t *testing.T) {
 // fakeEntries serves ForEntity from a fixed newest-first list, applying the
 // face, op and cursor filters, and counts its calls.
 type fakeEntries struct {
-	entries []audit.Entry
-	calls   int
+	entries    []audit.Entry
+	values     map[int64][]audit.FieldChange
+	calls      int
+	valueReads int
+}
+
+func (f *fakeEntries) Values(_ context.Context, seqs []int64) (map[int64][]audit.FieldChange, error) {
+	f.valueReads++
+	out := map[int64][]audit.FieldChange{}
+	for _, s := range seqs {
+		if v, ok := f.values[s]; ok {
+			out[s] = v
+		}
+	}
+	return out, nil
 }
 
 func (f *fakeEntries) ForEntity(_ context.Context, q audit.SubjectQuery, before int64, limit int) ([]audit.Entry, error) {
@@ -322,11 +335,17 @@ type allFields struct{}
 
 func (allFields) FieldVisibleOnEveryRow(context.Context, string, string) bool { return true }
 
+func (allFields) FieldValueVisibleOnEveryRow(context.Context, string, string) bool { return true }
+
 // hiddenFields hides the named properties of every type.
 type hiddenFields map[string]bool
 
 func (h hiddenFields) FieldVisibleOnEveryRow(_ context.Context, _, property string) bool {
 	return !h[property]
+}
+
+func (h hiddenFields) FieldValueVisibleOnEveryRow(ctx context.Context, typ, property string) bool {
+	return h.FieldVisibleOnEveryRow(ctx, typ, property)
 }
 
 // TestEntityChanges_SummaryNamesNoHiddenProperty: an update summary names

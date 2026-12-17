@@ -16,11 +16,13 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // validateConfigEditing refuses --config-editing where it would be unsafe or
@@ -45,7 +47,7 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 			" is not a verified identity; beyond loopback use -jwt-* or -principal-header")
 	case svc.Paths().SchemaIsLegacy:
 		return fmt.Errorf("the schema file is %s; rename it to %s first",
-			svc.Paths().SchemaPath, configedit.SchemaFile)
+			svc.Paths().SchemaPath, configtree.SchemaFile)
 	}
 	return nil
 }
@@ -62,6 +64,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	h := configureHost{s: s}
 	cs, err := configedit.NewService(configedit.Deps{
+		LayoutUI:         uiconf.LayoutUI(),
 		Files:            files,
 		Validator:        h,
 		Counter:          h,
