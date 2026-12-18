@@ -97,7 +97,6 @@ func TestScanTreeSkipsTestsAndVendoredDirs(t *testing.T) {
 	root := writeTree(t, map[string]string{
 		"a.go":               commentedFunc,
 		"a_test.go":          commentedFunc,
-		"frontend/b.go":      commentedFunc,
 		"testdata/c.go":      commentedFunc,
 		"internal/sub/d.go":  commentedFunc,
 		"internal/sub/e.txt": "not go",

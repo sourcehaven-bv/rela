@@ -43,31 +43,8 @@ builds:
     flags:
       - -trimpath
 
-  # rela-deck: the server with the web UI under the product's name
-  # (DEC-QN21QLD). rela-server is the same server without the UI.
-  - id: rela-deck
-    main: ./cmd/rela-deck
-    binary: rela-deck
-    env:
-      - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    ldflags:
-      - -s -w
-    flags:
-      - -trimpath
-
-  # rela-docs: renders Markdown manuals with rela Lua islands (incl. live
-  # screenshot{} captures). Kept a separate binary because screenshot{} links
-  # chromedp (~15 MB) via internal/docscapture — weight the default rela /
-  # rela-server binaries never carry. Default (filesystem) build only:
-  # screenshot{} fails loud on the postgres build (it would seed the live DB),
-  # so there is no rela-docs-postgres variant.
+  # rela-docs: renders Markdown manuals with rela Lua islands. Default
+  # (filesystem) build only; there is no rela-docs-postgres variant.
   - id: rela-docs
     main: ./cmd/rela-docs
     binary: rela-docs
@@ -112,24 +89,6 @@ builds:
   - id: rela-server-postgres
     main: ./cmd/rela-server
     binary: rela-server-postgres
-    env:
-      - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    ldflags:
-      - -s -w
-    flags:
-      - -trimpath
-      - -tags=postgres
-
-  - id: rela-deck-postgres
-    main: ./cmd/rela-deck
-    binary: rela-deck-postgres
     env:
       - CGO_ENABLED=0
     goos:
@@ -190,24 +149,6 @@ builds:
       - -trimpath
       - -tags=sqlite
 
-  - id: rela-deck-sqlite
-    main: ./cmd/rela-deck
-    binary: rela-deck-sqlite
-    env:
-      - CGO_ENABLED=0
-    goos:
-      - linux
-      - darwin
-      - windows
-    goarch:
-      - amd64
-      - arm64
-    ldflags:
-      - -s -w
-    flags:
-      - -trimpath
-      - -tags=sqlite
-
   # The rela-headless-* archives from before rela-server became headless
   # (TKT-ZKO3QA8). Their binaries are now the same as rela-server-sqlite and
   # rela-server-postgres. They ship for one more release so download scripts
@@ -249,14 +190,13 @@ builds:
       - -tags=postgres
 
 archives:
-  # Default (filesystem) binaries: rela, rela-server, rela-deck and rela-docs bundled together,
+  # Default (filesystem) binaries: rela, rela-server and rela-docs bundled together,
   # keeping the historical archive name so existing download URLs/scripts
   # keep working.
   - id: default
     ids:
       - rela
       - rela-server
-      - rela-deck
       - rela-docs
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
@@ -274,7 +214,6 @@ archives:
     ids:
       - rela-postgres
       - rela-server-postgres
-      - rela-deck-postgres
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-postgres_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -292,7 +231,6 @@ archives:
     ids:
       - rela-sqlite
       - rela-server-sqlite
-      - rela-deck-sqlite
     formats: [tar.gz]
     name_template: "{{ .ProjectName }}-sqlite_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
     format_overrides:
@@ -383,25 +321,15 @@ release:
     ## rela-server serves no web UI
 
     `rela-server` (and `rela-server-postgres`, `rela-server-sqlite`) now serves
-    the API, live events and remote MCP without the web UI. Run `rela-deck`
-    (`rela-deck-postgres`, `rela-deck-sqlite`) for the web UI. It takes the
-    same flags and environment and ships in the same archives.
+    the API, live events and remote MCP without the web UI. The web UI and
+    the desktop app now live in
+    [rela-deck](https://github.com/sourcehaven-bv/rela-deck) and are released
+    from there.
 
     The `rela-headless-*` archives ship for the last time in this release.
     Their binaries are the same as `rela-server-postgres` and
     `rela-server-sqlite`; switch download scripts to the `rela-postgres_*` and
     `rela-sqlite_*` archives.
-
-    ## macOS Desktop App
-
-    The macOS desktop app is ad-hoc signed. After opening the DMG and dragging the app
-    to Applications, macOS Gatekeeper may block it. To allow it to run:
-
-    ```bash
-    xattr -cr "/Applications/Rela Desktop.app"
-    ```
-
-    Alternatively, right-click the app and select **Open**, then confirm in the dialog.
 
 # Homebrew tap (optional - uncomment when you have a homebrew-tap repo)
 # brews:

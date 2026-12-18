@@ -1,6 +1,7 @@
 package dataentryconfig
 
 import (
+	"reflect"
 	"strings"
 	"testing"
 
@@ -129,7 +130,7 @@ func TestValidatePages(t *testing.T) {
 			[]NavigationEntry{{Label: "T", Page: "tickets", Status: []NavStatusRule{{Tone: "new", Label: "x"}}}}, nil,
 			`navigation "T": status on a page entry needs the page's first tab to be a list`},
 		{"flyout on a page entry", pages(nil), []NavigationEntry{{Label: "T", Page: "tickets", NavPlacement: NavPlacement{Open: NavOpenFlyout}}}, nil,
-			`navigation "T": open: flyout is only supported on a list entry`},
+			`navigation "T": open: flyout is only supported on a list entry or named dashboard`},
 		{"space home is a page", pages(nil), nil,
 			[]Space{{ID: "crm", Label: "CRM", Home: &NavigationEntry{Page: "tickets"}}}, ""},
 		{"space home names an unknown page", pages(nil), nil,
@@ -316,6 +317,38 @@ func TestValidateEntityPages(t *testing.T) {
 		{"ambiguous direction", map[string]Page{"tk": {PageHeader: PageHeader{Label: "T", EntityType: "ticket"}, Tabs: []PageTab{
 			{ID: "a", Label: "A", List: "tickets", Scope: &PageTabScope{Relation: "blocks"}},
 		}}}, nil, "pages[tk].tabs[a]: scope needs an explicit `direction:`"},
+		{"walk scope", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}, MaxDepth: 5} }), nil, ""},
+		{"walk scope on a kanban", page(func(p *Page) { p.Tabs[1].Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}, MaxDepth: 5} }), nil, ""},
+		{"walk of one segment needs no depth", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to"}, MaxDepth: 0} }), nil, ""},
+		{"walk repeat without depth", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}, MaxDepth: 0} }), nil,
+			"pages[cat].tabs[table]: scope: a repeated segment needs max_depth, from 1 to 32"},
+		{"walk depth over the cap", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}, MaxDepth: 33} }), nil,
+			"scope: max_depth 33 is outside 1 to 32"},
+		{"walk depth below its segments", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to", "blocks"}, MaxDepth: 1} }), nil,
+			"scope: max_depth 1 is less than the 2 segments walked once"},
+		{"walk with a relation", page(func(p *Page) {
+			p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to"}, Relation: "belongs-to"}
+		}), nil, "scope.along cannot be combined with scope.relation or scope.direction"},
+		{"walk over an unknown relation", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"nope"}, MaxDepth: 0} }), nil,
+			`scope: along segment "nope": unknown relation "nope"`},
+		{"walk that cannot stand on its near side", page(func(p *Page) { p.Tabs[0].Scope = &PageTabScope{Along: []string{"blocks"}, MaxDepth: 0} }), nil,
+			`scope: along segment "blocks": its near side (ticket) accepts none of category`},
+		{"walk that misses the row type", page(func(p *Page) {
+			p.Tabs[0].List = "cats"
+			p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to"}, MaxDepth: 0}
+		}), nil, `scope.along [belongs-to] does not end at "category"`},
+		{"walk that reaches the row type mid-way", page(func(p *Page) {
+			p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to", "relates-to"}, MaxDepth: 0}
+		}), nil,
+			`scope.along segment "belongs-to" reaches "ticket" before the walk can end`},
+		{"walk on a multi-type list", page(func(p *Page) {
+			p.Tabs[0].List = "mixed"
+			p.Tabs[0].Scope = &PageTabScope{Along: []string{"belongs-to"}, MaxDepth: 0}
+		}),
+			func(c *Config) {
+				c.Lists["mixed"] = List{ListTypes: ListTypes{EntityTypes: []string{"ticket", "category"}}}
+			},
+			"scope.along needs a list of one entity type"},
 		{"detail tab", page(func(p *Page) {
 			p.Tabs = append(p.Tabs, PageTab{ID: "detail", Label: "Detail", Detail: true, Scope: root})
 		}), nil, ""},
@@ -437,7 +470,8 @@ func TestValidateEntityPages(t *testing.T) {
 	}
 }
 
-// `scope:` takes `root` or a relation mapping; anything else is a load error.
+// `scope:` takes `root`, a relation mapping or an along mapping; anything
+// else is a load error.
 func TestPageTabScope_UnmarshalYAML(t *testing.T) {
 	cases := []struct {
 		name    string
@@ -449,6 +483,8 @@ func TestPageTabScope_UnmarshalYAML(t *testing.T) {
 		{"relation", `{relation: bestaat_uit, direction: outgoing}`,
 			PageTabScope{Relation: "bestaat_uit", Direction: DirectionOutgoing}, ""},
 		{"relation without direction", `{relation: bestaat_uit}`, PageTabScope{Relation: "bestaat_uit"}, ""},
+		{"along", `{along: [contains, "subtask*"], max_depth: 4}`,
+			PageTabScope{Along: []string{"contains", "subtask*"}, MaxDepth: 4}, ""},
 		{"other scalar", `all`, PageTabScope{}, `invalid scope at line 1: "all"`},
 		{"unknown key", `{relation: x, dir: outgoing}`, PageTabScope{}, `unknown key "dir"`},
 		{"bad direction", `{relation: x, direction: up}`, PageTabScope{}, `invalid direction "up"`},
@@ -467,7 +503,7 @@ func TestPageTabScope_UnmarshalYAML(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			if got != tc.want {
+			if !reflect.DeepEqual(got, tc.want) {
 				t.Errorf("got %+v, want %+v", got, tc.want)
 			}
 		})

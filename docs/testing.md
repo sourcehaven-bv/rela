@@ -507,7 +507,7 @@ api{ path = "/api/v1/releases/NOPE", as = "guest", error = "https://rela.dev/err
 ```
 
 `page{}` opens a screen of the web app in a headless browser and checks
-its text. `has` and `absent` need a `region` that says which part of the
+its text. It runs in `rela-deck-docs`, not in `rela-docs`. `has` and `absent` need a `region` that says which part of the
 page they are about, such as `list`, `menu`, `main` or `kanban-card`.
 This checks the `shelf` list from `app.yaml`:
 
@@ -536,8 +536,9 @@ alone fails the build, because it would pass whatever the data is.
 
 ### Screenshots
 
-`screenshot{}` captures a screen of the web app for a seeded entity. It
-can draw arrows to fields and crop to them. The image is written next to
+`screenshot{}` captures a screen of the web app for a seeded entity. Like
+`page{}`, it runs in `rela-deck-docs`. It can draw arrows to fields and crop
+to them. The image is written next to
 the output file:
 
 ````markdown
@@ -554,7 +555,7 @@ screenshot{
 ````
 
 ```text
-$ rela-docs build manual/shot.md --out out/shot.md
+$ rela-deck-docs build manual/shot.md --out out/shot.md
 $ ls out
 copy-form.png  shot.md
 ```
@@ -564,10 +565,11 @@ copy-form.png  shot.md
 | Island | Needs |
 | --- | --- |
 | Tables, diagrams, `shows`, `refuses`, `permits`, `api` | Only `rela-docs` |
-| `page`, `screenshot` | Chrome or Chromium, and a `rela-docs` built with the web app inside (`just build-docs`) |
+| `page`, `screenshot` | Chrome or Chromium, and `rela-deck-docs` from the [rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository |
 
-A manual without `page{}` or `screenshot{}` never starts a browser. When
-the browser or the web app is missing, those islands fail the build.
+A manual without `page{}` or `screenshot{}` never starts a browser.
+`rela-docs` fails those islands with a clear error. In `rela-deck-docs`, they
+fail the build when the browser is missing.
 They never write a placeholder.
 
 Use `--strict` to also fail when an island produces nothing.
@@ -630,6 +632,6 @@ shows what to fix. `shell: bash` makes GitHub run the step with
 Pin a release in place of `@latest` when you want the same checks on
 every run.
 
-To check `page{}` and `screenshot{}` in CI as well, build `rela-docs`
-from the rela repository with `just build-docs`, and install Chrome on the
+To check `page{}` and `screenshot{}` in CI as well, build the manual with
+`rela-deck-docs` from the rela-deck repository, and install Chrome on the
 runner.

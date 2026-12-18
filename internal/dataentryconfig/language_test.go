@@ -1,9 +1,6 @@
 package dataentryconfig
 
 import (
-	"os"
-	"path/filepath"
-	"slices"
 	"strings"
 	"testing"
 )
@@ -94,29 +91,6 @@ func TestValidateApp_Languages(t *testing.T) {
 	errs := validateApp(cfg, nil)
 	if len(errs) != 1 || !strings.HasPrefix(errs[0], "app.languages: ") {
 		t.Fatalf("validateApp(languages=[de]) = %v, want one app.languages error", errs)
-	}
-}
-
-// TestSupportedUILanguagesMatchLocaleFiles pins SupportedUILanguages to the
-// SPA's message files on disk. A language added on one side only would either
-// pass validation and render English, or never be selectable from config.
-func TestSupportedUILanguagesMatchLocaleFiles(t *testing.T) {
-	dir := filepath.Join("..", "..", "frontend", "src", "i18n", "locales")
-	entries, err := os.ReadDir(dir)
-	if err != nil {
-		t.Fatalf("read %s: %v", dir, err)
-	}
-	var onDisk []string
-	for _, e := range entries {
-		if name, ok := strings.CutSuffix(e.Name(), ".json"); ok && !e.IsDir() {
-			onDisk = append(onDisk, name)
-		}
-	}
-	want := slices.Clone(SupportedUILanguages)
-	slices.Sort(want)
-	slices.Sort(onDisk)
-	if !slices.Equal(onDisk, want) {
-		t.Fatalf("locale files %v, SupportedUILanguages %v: add or remove the language on both sides", onDisk, want)
 	}
 }
 

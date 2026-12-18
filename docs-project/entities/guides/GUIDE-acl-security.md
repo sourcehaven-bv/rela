@@ -1510,6 +1510,18 @@ row the reader can see affects how long the request takes, and whether a
 row passes the edge ceiling. This is an accepted residual: the signal is
 coarse, and a timeout or a ceiling fails closed.
 
+**An entity page tab scoped by `along:` walks the same way** (TKT-EEPNKCM).
+The walk runs in one store statement from the page's entity, and every entity
+it reaches is gated with the reader's read query, so it does not go on
+through an entity the reader cannot read. The ids it returns only narrow the
+list read, which gates and redacts every row again. Over the row cap or the
+edge ceiling the request fails with `422 read_too_large` instead of leaving a
+value out. The 422 is the coarse signal named above, now explicit: the reader
+learns that one step from an entity they can read follows more than 50,000
+edges, hidden ends included. The reader picks the page's entity but not the
+path, which is configuration. A timeout is an error, as for a roll-up
+condition the store answers.
+
 **A `visible:` `when:` cannot read a roll-up.** The policy fails to load with
 an error naming the property. The roll-up is computed through the read gate,
 so a gate that read it would be circular.

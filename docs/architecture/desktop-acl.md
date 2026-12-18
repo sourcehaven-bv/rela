@@ -6,7 +6,8 @@ rather than around it. The decision is DEC-QNZSC6.
 
 ## Goal
 
-The desktop app wires `acl.NopACL{}` (`cmd/rela-desktop/hostconfig.go`). The
+The desktop app wires `acl.NopACL{}` (`cmd/rela-desktop/hostconfig.go` in the
+rela-deck repository). The
 reason still holds: the user owns the machine and the files, so an ACL could
 not restrict them.
 

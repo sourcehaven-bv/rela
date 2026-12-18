@@ -56,7 +56,17 @@ func TestValidateEntityDashboards(t *testing.T) {
 		}, `card[0] "Tickets": scope: root is not allowed on a card`},
 		{"card without relation", func(c *Config) {
 			c.Dashboards["cat"].Cards[0] = card(func(c *DashboardCard) { c.Scope = &PageTabScope{} })
-		}, `card[0] "Tickets": scope.relation is required`},
+		}, `card[0] "Tickets": scope.relation or scope.along is required`},
+		{"card with a walk", func(c *Config) {
+			c.Dashboards["cat"].Cards[0] = card(func(c *DashboardCard) {
+				c.Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}, MaxDepth: 4}
+			})
+		}, ""},
+		{"card with a walk that repeats without a depth", func(c *Config) {
+			c.Dashboards["cat"].Cards[0] = card(func(c *DashboardCard) {
+				c.Scope = &PageTabScope{Along: []string{"belongs-to", "blocks*"}}
+			})
+		}, `card[0] "Tickets": scope: a repeated segment needs max_depth`},
 		{"query card", func(c *Config) {
 			c.Dashboards["cat"].Cards[0] = card(func(c *DashboardCard) { c.List = ""; c.Query = "type:ticket" })
 		}, `card[0] "Tickets": a card of an entity dashboard needs list:`},

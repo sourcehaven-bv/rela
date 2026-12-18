@@ -260,7 +260,9 @@ func TestPageScope_SidebarWire(t *testing.T) {
 // to the anchor over: a relation tab's scope for its row type, and a root
 // gantt tab's hierarchy relations from the anchor type to each drawn child.
 func TestPageScope_TabLinks(t *testing.T) {
-	meta := &metamodel.Metamodel{Relations: map[string]metamodel.RelationDef{
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
+		"topic": {}, "task": {}, "note": {}, "project": {},
+	}, Relations: map[string]metamodel.RelationDef{
 		"contains":  {From: []string{"topic"}, To: []string{"task", "note"}},
 		"subtopic":  {From: []string{"topic"}, To: []string{"topic"}},
 		"has-task":  {From: []string{"project"}, To: []string{"task"}},
@@ -286,6 +288,26 @@ func TestPageScope_TabLinks(t *testing.T) {
 				Relation: "contains", Direction: dataentryconfig.DirectionOutgoing,
 			}},
 			want: []v1.SidebarPageLink{{Type: "task", Relation: "contains", Direction: "outgoing"}},
+		},
+		{
+			name: "walk tab links over its first step when the walk may end there",
+			tab: dataentryconfig.PageTab{List: "tasks", Scope: &dataentryconfig.PageTabScope{
+				Along: []string{"contains", "blocks*"}, MaxDepth: 4,
+			}},
+			want: []v1.SidebarPageLink{{Type: "task", Relation: "contains", Direction: "outgoing"}},
+		},
+		{
+			name: "walk tab resolves an incoming first step",
+			tab: dataentryconfig.PageTab{Kanban: "notes", Scope: &dataentryconfig.PageTabScope{
+				Along: []string{"discusses"},
+			}},
+			want: []v1.SidebarPageLink{{Type: "note", Relation: "discusses", Direction: "incoming"}},
+		},
+		{
+			name: "walk tab whose rows are not one step away has no link",
+			tab: dataentryconfig.PageTab{List: "tasks", Scope: &dataentryconfig.PageTabScope{
+				Along: []string{"subtopic*", "contains"}, MaxDepth: 4,
+			}},
 		},
 		{
 			name: "kanban tab resolves an incoming scope",

@@ -2,11 +2,7 @@
   "name": "rela",
   "model": ".archplan/model.archmodel.json",
   "export": [
-    "just archplan-export {out}",
-    {
-      "cmd": "just archplan export-ts -C frontend -o {out}",
-      "prefix": "web"
-    }
+    "just archplan-export {out}"
   ],
   "port": 8765,
   "layers": [
@@ -14,7 +10,6 @@
       "name": "Entry points",
       "components": [
         "cmdCli",
-        "cmdDesktop",
         "cmdDocs",
         "cmdGenIcons",
         "cmdServer",
@@ -34,16 +29,13 @@
       "name": "Web / UI layer",
       "components": [
         "httpapi",
-        "dataentry",
         "dataentrywire",
         "desktop",
         "desktopnotify",
         "docs",
-        "docscapture",
         "keychainhost",
         "localproject",
-        "mcpwire",
-        "dataentryuiconfig"
+        "mcpwire"
       ]
     },
     {
