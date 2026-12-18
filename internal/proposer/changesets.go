@@ -14,8 +14,6 @@ type Summary struct {
 	ID      string
 	Status  proposals.Status
 	Created time.Time
-	// Expires is zero when the caller may not read an entity the changeset
-	// names, see [Writer.Describe], and in a list of submitted ones.
 	Expires time.Time
 	// Changes is the number of ops.
 	Changes int
@@ -139,7 +137,7 @@ func (w *Writer) Finish(ctx context.Context, s *Session) (Summary, error) {
 		w.recordChangeset(context.WithoutCancel(ctx), s.id, attemptRun, err)
 		return Summary{}, err
 	}
-	return handedIn(cs, w.deps.Clock.Now()), nil
+	return summarize(cs), nil
 }
 
 // Drop ends the buffered session of a script that failed, and forgets its
@@ -229,8 +227,8 @@ func (w *Writer) cleanUp(ctx context.Context, s *Session) (proposals.Changeset, 
 
 // submitOps adds stored, the stored form of ops, to the empty cs and submits
 // it. In between it checks every op once more, see planAgain. It also looks
-// whether someone else changed the changeset: a purge takes out an op that
-// names the row, also when the op copied nothing from it.
+// whether someone else changed the changeset, or erased an op. An erasure does
+// not raise the revision, and can reach an op that copied nothing from the row.
 func (w *Writer) submitOps(
 	ctx context.Context, cs proposals.Changeset, stored []proposals.Op, ops []plannedOp, now time.Time,
 ) (proposals.Changeset, error) {
@@ -252,7 +250,9 @@ func (w *Writer) submitOps(
 		return proposals.Changeset{}, errMoved
 	case err != nil:
 		return proposals.Changeset{}, err
-	case !same || have.Revision != full.Revision:
+	case !same || have.Revision != full.Revision ||
+		slices.ContainsFunc(have.Ops, func(op proposals.Op) bool { return op.Erased }):
+
 		return proposals.Changeset{}, errMoved
 	}
 	out, err := w.deps.Store.Transition(ctx, cs.ID, cs.Proposer, []proposals.Status{proposals.StatusOpen},
@@ -287,7 +287,7 @@ func (w *Writer) Submit(ctx context.Context, source, id string) (Summary, error)
 	if err != nil {
 		return Summary{}, w.refused(ctx, id, attemptSubmit, explain(ctx, err, ""))
 	}
-	return handedIn(out, now), nil
+	return summarize(out), nil
 }
 
 // Withdraw takes back a changeset of the caller that is not decided yet. One
@@ -322,9 +322,7 @@ func (w *Writer) withdraw(ctx context.Context, p proposals.Proposer, cs proposal
 }
 
 // List returns one page of the caller's changesets from source, newest first,
-// and the cursor of the next page, empty after the last. It does not look which
-// entities the caller may read, so it shows every changeset as
-// [Writer.Describe] does when one of them is hidden.
+// and the cursor of the next page, empty after the last.
 func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, string, error) {
 	p, err := proposerOn(ctx, source)
 	if err != nil {
@@ -341,8 +339,7 @@ func (w *Writer) List(ctx context.Context, source, after string) ([]Summary, str
 	}
 	out := make([]Summary, len(found))
 	for i, cs := range found {
-		out[i] = veiled(Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires},
-			cs.Counts[proposals.OpStale])
+		out[i] = Summary{ID: cs.ID, Status: cs.Status, Created: cs.Created, Expires: cs.Expires}
 		for _, n := range cs.Counts {
 			out[i].Changes += n
 		}
@@ -397,14 +394,6 @@ func (w *Writer) own(
 		return proposals.Changeset{}, storeErr(proposals.ErrNotFound, "")
 	}
 	return cs, nil
-}
-
-// handedIn is the answer to a caller that submitted cs at now. A changeset
-// whose entities are all gone is stale at once; the answer does not say so.
-func handedIn(cs proposals.Changeset, now time.Time) Summary {
-	out := summarize(cs)
-	out.Status, out.Expires = proposals.StatusSubmitted, now.Add(SubmittedLifetime)
-	return out
 }
 
 func summarize(cs proposals.Changeset) Summary {

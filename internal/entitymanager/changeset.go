@@ -47,6 +47,16 @@ type ChangeOp struct {
 	// on a create, whatever the caller gives, and reads it nowhere else. Only a generated id is reserved: a
 	// proposer must not be able to move the numbering of live creates.
 	Generated bool
+	// AddsFace reports that a create adds a content state to an entity that the
+	// caller can read. Plan sets it as it sets Generated. It is false for an
+	// entity that the caller cannot read, as for one that does not exist, so that
+	// nothing that depends on it tells the two apart.
+	AddsFace bool
+	// Origin is the seq of the earlier create that makes the row of a patch or the
+	// source of a relation, and ToOrigin that of its target. 0 is a stored one.
+	// Plan sets them, whatever the caller gives.
+	Origin   int
+	ToOrigin int
 	// Prefix and Variant are the id prefix and the template of a create.
 	Prefix  string
 	Variant string
@@ -162,6 +172,18 @@ func newSiblings(earlier []ChangeOp) siblings {
 		}
 	}
 	return s
+}
+
+// patchesOf returns the earlier patches of row ref that build on create origin,
+// or on the stored row when origin is 0.
+func (s siblings) patchesOf(ref entity.Ref, origin int) []ChangeOp {
+	var out []ChangeOp
+	for _, op := range s.patches[ref] {
+		if op.Origin == origin {
+			out = append(out, op)
+		}
+	}
+	return out
 }
 
 // gone reports whether an earlier op deletes entity id, or its given face.

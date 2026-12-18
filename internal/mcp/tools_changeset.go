@@ -45,8 +45,7 @@ func toolShowChangeset() *mcpgo.Tool {
 	return newTool("show_changeset",
 		withDescription("List your own proposals, newest first, or the changes in one of them with their state. "+
 			"It shows which properties a change sets, not the values. An entity that you cannot read, or that no longer "+
-			"exists, shows as (not available). The change then has no state, and a submitted proposal no expiry. "+
-			"The list shows no expiry for submitted proposals, and shows one as submitted when nothing is left to review."),
+			"exists, shows as (not available). The change then has no state."),
 		withString(changesetArg, description("Proposal id. Leave it out to list your proposals")),
 		withString("after", description("Only for the list: the `next` of the previous page")),
 	)

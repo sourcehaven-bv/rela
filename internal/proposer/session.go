@@ -1,6 +1,7 @@
 package proposer
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"slices"
@@ -130,13 +131,31 @@ func (s *Session) ownerOn(ctx context.Context) (proposals.Proposer, error) {
 	return p, nil
 }
 
+// Refresh gives s what from holds, a later read of the same changeset. An
+// erasure does not raise the revision, so without this a session that is kept
+// would go on with an op that has no content any more.
+func (s *Session) Refresh(from *Session) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if from.id != s.id || from.cs.Revision < s.cs.Revision {
+		return nil
+	}
+	return s.adopt(from.cs)
+}
+
 // adopt makes cs the state of s. The ops come from cs, because someone else can
-// have renamed or removed what they name. Only which values were derived is not
-// stored, so that stays as s knows it.
+// have renamed or erased what they name. Only which values were derived is not
+// stored, so that stays as s knows it. An op that builds on a create that cannot
+// be accepted any more goes with that create.
 func (s *Session) adopt(cs proposals.Changeset) error {
 	ops := make([]plannedOp, 0, len(cs.Ops))
+	out := map[int]bool{}
 	for _, op := range cs.Ops {
-		if op.State != proposals.OpPending {
+		rel := cmp.Or(op.Relation, &proposals.Relation{})
+		if op.State != proposals.OpPending || op.Erased ||
+			out[op.Origin] || out[rel.FromOrigin] || out[rel.ToOrigin] {
+
+			out[op.Seq] = true
 			continue
 		}
 		decoded, err := decodeOp(op)
@@ -166,38 +185,59 @@ func rowsValues(values map[string]any) []string {
 	return out
 }
 
-// earlier returns the ops that the next one is planned against.
-func (s *Session) earlier() []entitymanager.ChangeOp { return changeOps(s.ops) }
-
-func changeOps(ops []plannedOp) []entitymanager.ChangeOp {
-	out := make([]entitymanager.ChangeOp, len(ops))
-	for i, op := range ops {
-		out[i] = op.ChangeOp
+// shape is op as [proposals.Ends] looks at it, without the content.
+func (op plannedOp) shape() proposals.Op {
+	out := proposals.Op{
+		Seq: op.Seq, Kind: proposals.OpKind(op.Kind), Target: op.Ref, AddsFace: op.AddsFace, Origin: op.Origin,
+		State: proposals.OpPending,
+	}
+	if key := op.Relation; key != (entity.RelationKey{}) {
+		from := entity.Ref{ID: key.From, Face: key.FromFace}
+		out.Relation = &proposals.Relation{
+			From: from, Type: key.Type, To: key.To, FromOrigin: op.Origin, ToOrigin: op.ToOrigin,
+		}
+		out.Origin = 0
 	}
 	return out
 }
 
 // Created returns the rows of entity id that the changeset creates, one per
 // face, with the later changes applied. They hold only what the proposer gave:
-// no defaults and no computed values. A stored entity can have other faces, so
-// a caller that resolves a bare id looks at both.
+// no defaults and no computed values. Rows that add a face to a stored entity
+// are in [Session.CreatedFaces].
 func (s *Session) Created(id string) []*entity.Entity {
+	entities, _ := s.created(id)
+	return entities
+}
+
+// CreatedFaces is [Session.Created] for the rows that add a face to an entity
+// that was stored. Nobody who cannot read that entity now may see them: they
+// would tell whether it was hidden or deleted.
+func (s *Session) CreatedFaces(id string) []*entity.Entity {
+	_, faces := s.created(id)
+	return faces
+}
+
+func (s *Session) created(id string) (entities, faces []*entity.Entity) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	var out []*entity.Entity
+	bySeq := map[int]*entity.Entity{}
 	for _, op := range s.ops {
 		switch {
 		case op.Ref.ID != id:
 		case op.Kind == entitymanager.ChangeCreate:
-			out = append(out, supplied(op.ChangeOp, nil))
-		case op.Kind == entitymanager.ChangePatch:
-			i := slices.IndexFunc(out, func(e *entity.Entity) bool { return e.Ref() == op.Ref })
-			if i >= 0 {
-				op.applyTo(out[i], op.Values)
+			row := supplied(op.ChangeOp, nil)
+			bySeq[op.Seq] = row
+			if op.AddsFace {
+				faces = append(faces, row)
+			} else {
+				entities = append(entities, row)
 			}
+		case op.Kind == entitymanager.ChangePatch && bySeq[op.Origin] != nil:
+			op.applyTo(bySeq[op.Origin], op.Values)
 		}
 	}
-	return out
+	return entities, faces
 }
 
 // Overlay returns row with the changes that the changeset makes to it. row is

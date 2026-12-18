@@ -197,7 +197,7 @@ func judgeFaceDelete(ctx context.Context, m *Manager, ref entity.Ref) (deleteTak
 		return deleteTakes{}, err
 	}
 	rows := []*entity.Entity{row}
-	if rErr := requireReadableRow(ctx, gate, ref.ID, rows); rErr != nil {
+	if rErr := requireReadableRow(ctx, gate, entity.FormatStateRef(ref.ID, ref.Face), rows); rErr != nil {
 		return deleteTakes{}, rErr
 	}
 	if aErr := m.authorizeAndAudit(ctx, acl.WriteRequest{

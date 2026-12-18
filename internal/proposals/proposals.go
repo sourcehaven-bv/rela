@@ -152,8 +152,7 @@ func (s Status) Live() bool { return s == StatusOpen || s == StatusSubmitted }
 
 // Undecided reports whether no reviewer has accepted or rejected anything in
 // the changeset: it is live, withdrawn or stale. A proposer cannot free room
-// under [MaxOpenPerIdentity] by withdrawing, or by deleting what it proposed to
-// change. It can do so only by [Store.Discard] of a changeset it never
+// under [MaxOpenPerIdentity] by withdrawing. It can do so only by [Store.Discard] of a changeset it never
 // submitted, which nobody was asked to review and which leaves nothing stored.
 // One source can use up its identity's room; other identities keep theirs.
 func (s Status) Undecided() bool {
@@ -163,8 +162,7 @@ func (s Status) Undecided() bool {
 // CanTransition reports whether [Store.Transition] may move a changeset from
 // from to to. Only the proposer's own moves are here; the decided statuses
 // are derived by [Store.CompleteOps] and [Store.RejectOps]. A stale changeset can
-// be withdrawn like a submitted one, so that a withdrawal does not tell its
-// proposer that an entity it cannot read is gone.
+// be withdrawn like a submitted one, because nobody decided on it.
 func CanTransition(from, to Status) bool {
 	switch to {
 	case StatusSubmitted:
@@ -237,9 +235,28 @@ type Text struct {
 // an entity id: a relation's target is always the entity, never one face.
 type Relation struct {
 	Type   string     `json:"type"`
-	From   entity.Ref `json:"from"`
-	To     string     `json:"to"`
+	From   entity.Ref `json:"from,omitzero"`
+	To     string     `json:"to,omitempty"`
 	Values []Value    `json:"values,omitempty"`
+	// FromOrigin and ToOrigin are [Op.Origin] for the two ends of a new relation.
+	FromOrigin int `json:"from_origin,omitempty"`
+	ToOrigin   int `json:"to_origin,omitempty"`
+	// FromErased and ToErased report that [Store.EraseEntity] took out the id of
+	// that end, which is then empty and matches no entity again.
+	FromErased bool `json:"from_erased,omitempty"`
+	ToErased   bool `json:"to_erased,omitempty"`
+}
+
+// Erasure is what [Store.EraseEntity] leaves on an op. The state of the op does
+// not tell that it was erased, because the proposer sees the state.
+type Erasure struct {
+	// Erased reports that the content went.
+	Erased bool `json:"erased,omitempty"`
+	// TargetErased reports that the id of the target went too. For a relation
+	// see [Relation.FromErased].
+	TargetErased bool `json:"target_erased,omitempty"`
+	// ErasedBytes is how much [Op.Size] lost, so that the caps count the same.
+	ErasedBytes int `json:"erased_bytes,omitempty"`
 }
 
 // Op is one proposed write.
@@ -263,9 +280,14 @@ type Op struct {
 	// Generated reports that rela chose the id of a create. Only a generated
 	// id is reserved, see [ReservedIDs].
 	Generated bool `json:"generated,omitempty"`
-	// Renamed reports that the target of a create followed the rename of a
-	// stored entity, so its id is not the one the proposer gave.
-	Renamed  bool      `json:"renamed,omitempty"`
+	// Origin is the seq of the earlier create in this changeset that a patch
+	// changes, and 0 when the patch is on a stored row. The planner knows it; an id
+	// alone does not tell, because a rename can give a stored entity that id.
+	Origin int `json:"origin,omitempty"`
+	// AddsFace reports that a create adds a content state to an entity that the
+	// proposer could read when it proposed this. See [End.Own].
+	AddsFace bool `json:"adds_face,omitempty"`
+	Erasure
 	Relation *Relation `json:"relation,omitempty"`
 	Warnings []string  `json:"warnings,omitempty"`
 	State    OpState   `json:"state"`
@@ -295,11 +317,12 @@ type Changeset struct {
 	Updated time.Time `json:"updated"`
 	Expires time.Time `json:"expires"`
 	Ops     []Op      `json:"ops"`
-	// SeqFloor is the highest seq of an op that was purged or removed from the
-	// changeset, so a later append never reuses it.
+	// SeqFloor is the highest seq of an op that was removed from the changeset, so
+	// a later append never reuses it.
 	SeqFloor int `json:"seq_floor,omitempty"`
 	// Revision goes up with every change of the changeset or its ops, so a
-	// proposer notices a change by someone else, such as a rename or a purge.
+	// proposer notices a change by someone else, such as a rename. An erasure does
+	// not raise it.
 	Revision int64 `json:"revision"`
 }
 
@@ -444,8 +467,9 @@ type Store interface {
 	ReleaseOps(ctx context.Context, id, token string, now time.Time) error
 	// RejectOps moves the named ops of a submitted changeset, each stored as
 	// pending, to rejected, all or none, and derives the status as
-	// CompleteOps does. An op under a claim is taken over first. An expiry
-	// that fails [CheckExpires] is [ErrInvalid].
+	// CompleteOps does. An op under a claim is taken over first, except that an
+	// erased op is rejected when its claim lapsed. An expiry that fails
+	// [CheckExpires] is [ErrInvalid].
 	RejectOps(ctx context.Context, id string, seqs []int, by string, expires, now time.Time) (Changeset, error)
 	// EditOp replaces the proposed side of a pending op's values and body in
 	// a submitted changeset, keeping each base, and records by as editor.
@@ -455,18 +479,24 @@ type Store interface {
 		ctx context.Context, id string, seq int, vs []Value, body *string, by string, now time.Time,
 	) (Changeset, error)
 	// RenameEntity rewrites op targets and relation endpoints from from to
-	// to, after a rename. A pending create op whose target is to becomes
-	// stale. Property values that hold entity ids are not rewritten.
+	// to, after a rename. It skips what the changeset itself creates, see
+	// [End.Own]: that only shares the id. A pending create of to becomes stale when
+	// it has no content state, because its row is taken then. With one, the row
+	// can still be free, and the apply decides. Property values that hold entity
+	// ids are not rewritten.
 	RenameEntity(ctx context.Context, from, to string, now time.Time) error
-	// MarkStale moves pending ops that target or reference entity id to
-	// stale, after a delete. Their content stays until the changeset
-	// expires, at most [MaxUnreviewedLifetime] later when all its ops are
-	// stale.
-	MarkStale(ctx context.Context, id string, now time.Time) error
-	// PurgeEntity removes every op that targets or references entity id,
-	// base values included, after a history purge or an erasure. It reaches
-	// expired changesets too.
-	PurgeEntity(ctx context.Context, id string, now time.Time) error
+	// EraseEntity erases what the ops hold of entity id, after a hard delete or a
+	// purge of it. It reaches every op that names the entity, in any state and
+	// any changeset, and takes out the values, the body, the warnings, the base
+	// version and the id. The shape of the op, its size, its state and claim, and
+	// the status, expiry and revision of the changeset stay, so that a proposer
+	// who lost sight of the entity does not see the erasure. An erased op can be
+	// rejected, but not claimed or edited, and its erased id matches nothing again.
+	//
+	// It leaves alone a create of a new entity that is not accepted, and what
+	// builds on it, see [End.Own]. Those hold only what the proposer gave. That
+	// includes a create planned on an entity that the proposer could not read.
+	EraseEntity(ctx context.Context, id string, now time.Time) error
 	// PurgeProposer removes every changeset of the user with userKey, see
 	// [Proposer.UserKey], for an erasure of that person.
 	PurgeProposer(ctx context.Context, userKey string) error
@@ -513,9 +543,10 @@ func (op Op) References(id string) bool {
 }
 
 // Size is the number of bytes op counts against [MaxChangesetBytes]: every
-// string and value it carries.
+// string and value it carries, or carried before it was erased.
 func (op Op) Size() int {
-	n := len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) + valuesSize(op.Values)
+	n := op.ErasedBytes + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) +
+		valuesSize(op.Values)
 	if op.Body != nil {
 		n += len(op.Body.Base) + len(op.Body.Proposed)
 	}

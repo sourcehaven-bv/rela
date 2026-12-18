@@ -74,3 +74,15 @@ func TestCorruptDocumentIsAnError(t *testing.T) {
 	_, err = s.Get(context.Background(), "CS-000001", proposalstest.T0)
 	require.ErrorContains(t, err, "not valid JSON")
 }
+
+func TestEraseEntity_AtRest(t *testing.T) {
+	t.Parallel()
+	kv := newMemKV(t)
+	s, err := New(kv, filelock.ProcessPrivate{})
+	require.NoError(t, err)
+	proposalstest.RunErasedAtRest(t, s, func() string {
+		raw, getErr := kv.Get(context.Background(), StateKey)
+		require.NoError(t, getErr)
+		return string(raw)
+	})
+}

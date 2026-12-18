@@ -2,8 +2,10 @@ package proposals
 
 import (
 	"bytes"
+	"cmp"
 	"encoding/json"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -143,8 +145,8 @@ func CheckEntityID(id string) error {
 }
 
 // CheckOps validates ops passed to [Store.Append]: at least one, each per
-// [CheckOp]. Seq, state, claim and decision fields are set by the store and
-// must be zero.
+// [CheckOp]. Seq, state, claim, decision and erasure fields are set by the store
+// and must be zero.
 func CheckOps(ops []Op) error {
 	if len(ops) == 0 {
 		return invalid("append needs at least one op")
@@ -159,10 +161,26 @@ func CheckOps(ops []Op) error {
 
 // CheckOp validates the shape of one proposed op.
 func CheckOp(op Op) error {
-	if op.Seq != 0 || op.State != "" || op.Renamed || op.ClaimHash != "" || op.DecidedBy != "" || op.EditedBy != "" ||
+	if op.Seq != 0 || op.State != "" || op.ClaimHash != "" || op.DecidedBy != "" || op.EditedBy != "" ||
 		!op.ClaimUntil.IsZero() || !op.Decided.IsZero() || !op.Edited.IsZero() {
 
-		return invalid("seq, state, rename, claim, decision and edit fields are set by the store")
+		return invalid("seq, state, claim, decision and edit fields are set by the store")
+	}
+	if op.Erased || op.TargetErased || op.ErasedBytes != 0 ||
+		op.Relation != nil && (op.Relation.FromErased || op.Relation.ToErased) {
+
+		return invalid("the fields of an erasure are set by the store")
+	}
+	if op.AddsFace && op.Kind != OpCreate {
+		return invalid("only a create adds a content state")
+	}
+	if op.Origin < 0 || op.Origin > 0 && op.Kind != OpPatch {
+		return invalid("only a patch builds on an earlier create")
+	}
+	if r := op.Relation; r != nil && (r.FromOrigin < 0 || r.ToOrigin < 0 ||
+		r.FromOrigin+r.ToOrigin > 0 && op.Kind != OpRelate) {
+
+		return invalid("only a new relation builds on an earlier create")
 	}
 	if err := checkOpShape(op); err != nil {
 		return err
@@ -176,6 +194,34 @@ func CheckOp(op Op) error {
 		}
 	}
 	return CheckText("base version", op.BaseVersion, MaxLabelRunes)
+}
+
+// checkOrigins checks that each origin of op, the last of ops, names an earlier
+// create of the row that op is on. It returns [ErrChanged] for a create that was
+// erased: the revision does not show that, so the caller could not know.
+func checkOrigins(ops []Op) error {
+	op := ops[len(ops)-1]
+	if r := op.Relation; r != nil {
+		to := entity.Ref{ID: r.To, Face: entity.ImplicitFace}
+		return cmp.Or(checkOrigin(ops, r.FromOrigin, r.From), checkOrigin(ops, r.ToOrigin, to))
+	}
+	return checkOrigin(ops, op.Origin, op.Target)
+}
+
+func checkOrigin(ops []Op, origin int, ref entity.Ref) error {
+	if origin == 0 {
+		return nil
+	}
+	i := slices.IndexFunc(ops[:len(ops)-1], func(op Op) bool { return op.Seq == origin && op.Kind == OpCreate })
+	switch {
+	case i < 0:
+		return invalid("an op builds on an earlier create of the same changeset")
+	case ops[i].TargetErased:
+		return ErrChanged
+	case ops[i].Target != ref && (ops[i].Target.ID != ref.ID || !ref.Face.IsImplicit()):
+		return invalid("an op builds on a create of its own row")
+	}
+	return nil
 }
 
 func checkOpShape(op Op) error {

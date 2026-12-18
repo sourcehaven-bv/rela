@@ -1421,3 +1421,37 @@ func TestApply_SoftDeletedStaysTaken(t *testing.T) {
 		assert.Equal(t, []int{1}, refusedOps(t, err))
 	})
 }
+
+// TestApply_TwoCreatesOfOneRow: the reviewer picks one of two creates, with the
+// changes on it.
+func TestApply_TwoCreatesOfOneRow(t *testing.T) {
+	eachBackend(t, func(t *testing.T, f *applyFixture) {
+		t.Helper()
+		one := f.propose(t, createTicket("one"), patchOp(newID, map[string]any{"title": "one, changed"}))
+		two := f.propose(t, createTicket("two"), patchOp(newID, map[string]any{"title": "two, changed"}))
+		id := one[0].Ref.ID
+		ops := slices.Concat(one, two)
+		for i := range ops {
+			ops[i].Seq, ops[i].Ref.ID = i+1, id
+		}
+		pick := func(seqs ...int) []entitymanager.ApplyOp {
+			out := slices.Clone(ops)
+			for i := range out {
+				out[i].State = entitymanager.ChangeOther
+				if slices.Contains(seqs, out[i].Seq) {
+					out[i].State = entitymanager.ChangeSelected
+				}
+			}
+			return out
+		}
+		_, err := f.apply(pick(1, 2, 3, 4))
+		assert.Contains(t, refusedOps(t, err), 3)
+		_, err = f.apply(pick(1, 3))
+		assert.Equal(t, []int{3}, refusedOps(t, err))
+		failed, _ := errors.AsType[*entitymanager.ApplyError](err)
+		require.ErrorContains(t, failed.Ops[0].Err, "accept only one of them")
+		assert.True(t, f.gone(id))
+		f.mustApply(t, pick(3, 4))
+		assert.Equal(t, "two, changed", f.get(t, row(id)).GetString("title"))
+	})
+}

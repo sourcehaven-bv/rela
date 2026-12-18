@@ -80,7 +80,32 @@ entities:
       published: {label: Published}
     properties:
       title: {type: string}
+  note:
+    label: Note
+    plural: notes
+    id_prefix: "N-"
+    id_type: manual
+    properties:
+      title: {type: string}
+  asset:
+    label: Asset
+    plural: assets
+    id_prefix: "A-"
+    id_type: sequential
+    properties:
+      title: {type: string}
+      code: {type: string, unique: true}
 relations:
+  about:
+    label: about
+    from: [ticket]
+    to: [note]
+  uses:
+    label: uses
+    from: [ticket, asset, page]
+    to: [ticket, asset, page]
+    properties:
+      why: {type: string}
   depends-on:
     label: depends on
     from: [ticket]
@@ -92,10 +117,10 @@ relations:
 const policyYAML = `
 roles:
   agent:
-    read: ["ticket", "page"]
-    create: ["ticket", "page@draft", "page@published"]
-    update: ["ticket", "page@draft", "page@published"]
-    delete: ["ticket", "page@draft", "page@published"]
+    read: ["ticket", "page", "note"]
+    create: ["ticket", "note", "page@draft", "page@published"]
+    update: ["ticket", "note", "page@draft", "page@published"]
+    delete: ["ticket", "note", "page@draft", "page@published"]
 assignments:
   alice: agent
   bob: agent
@@ -254,46 +279,27 @@ type fixture struct {
 	deps  proposer.Deps
 	mgr   *entitymanager.Manager
 	w     *proposer.Writer
+
+	meta *metamodel.Metamodel
+	kv   proposals.Store
 }
 
 func newFixture(t *testing.T) *fixture {
 	t.Helper()
 	ctx := context.Background()
 	f := &fixture{st: memstore.New(), aud: audit.NewMemory(), clock: &clock{now: t0}}
-	meta, err := metamodel.Parse([]byte(metaYAML))
+	var err error
+	f.meta, err = metamodel.Parse([]byte(metaYAML))
 	require.NoError(t, err)
-	policy, err := acl.LoadPolicyBytes([]byte(policyYAML))
-	require.NoError(t, err)
-	f.acl, err = acl.NewDeclarative(policy, aclstore.MustNewGraph(f.st), f.st,
-		acl.WithPrincipalLookup(aclstore.MustNewPrincipalLookup(f.st)))
-	require.NoError(t, err)
-
 	fs := storage.NewMemFS()
 	require.NoError(t, fs.MkdirAll("/root", 0o755))
 	root, err := storage.NewRootedFS(fs, "/root")
 	require.NoError(t, err)
-	kv, err := kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
+	f.kv, err = kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
 	require.NoError(t, err)
-	f.props = &hooked{Store: kv}
-
-	seesAll, err := entitymanager.NewAllowAllCopyVisibility(f.st)
-	require.NoError(t, err)
-	machines, err := transitions.CompileTransitions(meta)
-	require.NoError(t, err)
-	f.mgr, err = entitymanager.New(entitymanager.Deps{
-		Store: f.st, Meta: meta, Templater: templater{}, Audit: f.aud, ACL: f.acl, Transitions: machines,
-		FieldGate: entitymanager.AllowAllFieldGate{}, AnchorGuard: entitymanager.NopAnchorGuard{},
-		ReservedIDs:  reserved{store: kv, clock: f.clock},
-		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: seesAll,
-	})
-	require.NoError(t, err)
-	plan, err := entitymanager.NewChangesets(f.mgr)
-	require.NoError(t, err)
-	f.deps = proposer.Deps{
-		Planner: plan, Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock,
-	}
-	f.w, err = proposer.New(f.deps)
-	require.NoError(t, err)
+	f.props = &hooked{Store: f.kv}
+	f.deps = proposer.Deps{Store: f.props, IDs: f.st, Audit: f.aud, Limiter: proposer.NewLimiter(), Clock: f.clock}
+	f.load(t, policyYAML)
 
 	for _, e := range []*entity.Entity{
 		{ID: "T-1", Type: "ticket", Content: "stored body", Properties: map[string]any{
@@ -301,6 +307,7 @@ func newFixture(t *testing.T) *fixture {
 			"steps": []any{map[string]any{"key": "a", "text": "stored step"}},
 		}},
 		{ID: "T-2", Type: "ticket", Properties: map[string]any{"title": "Two"}},
+		{ID: "N-1", Type: "note", Properties: map[string]any{"title": "Note"}},
 		{ID: "V-1", Type: "vault", Properties: map[string]any{"title": "Hidden"}},
 		{ID: "P-1", Type: "page", Face: "draft", Properties: map[string]any{"title": "Draft"}},
 		{ID: "P-1", Type: "page", Face: "published", Properties: map[string]any{"title": "Live"}},
@@ -312,6 +319,31 @@ func newFixture(t *testing.T) *fixture {
 	_, err = f.st.CreateRelation(ctx, entity.RelationKey{From: "T-1", Type: "depends-on", To: "T-2"}, nil)
 	require.NoError(t, err)
 	return f
+}
+
+// load makes the manager and the writer again with policy, as a reload does.
+func (f *fixture) load(t *testing.T, policy string) {
+	t.Helper()
+	parsed, err := acl.LoadPolicyBytes([]byte(policy))
+	require.NoError(t, err)
+	f.acl, err = acl.NewDeclarative(parsed, aclstore.MustNewGraph(f.st), f.st,
+		acl.WithPrincipalLookup(aclstore.MustNewPrincipalLookup(f.st)))
+	require.NoError(t, err)
+	seesAll, err := entitymanager.NewAllowAllCopyVisibility(f.st)
+	require.NoError(t, err)
+	machines, err := transitions.CompileTransitions(f.meta)
+	require.NoError(t, err)
+	f.mgr, err = entitymanager.New(entitymanager.Deps{
+		Store: f.st, Meta: f.meta, Templater: templater{}, Audit: f.aud, ACL: f.acl, Transitions: machines,
+		FieldGate: entitymanager.AllowAllFieldGate{}, AnchorGuard: entitymanager.NopAnchorGuard{},
+		ReservedIDs:  reserved{store: f.kv, clock: f.clock},
+		CopyReadGate: entitymanager.AllowAllCopyReadGate{}, CopyVisibility: seesAll,
+	})
+	require.NoError(t, err)
+	f.deps.Planner, err = entitymanager.NewChangesets(f.mgr)
+	require.NoError(t, err)
+	f.w, err = proposer.New(f.deps)
+	require.NoError(t, err)
 }
 
 // as returns a ctx for p in proposal mode.
@@ -351,7 +383,7 @@ func (f *fixture) stored(t *testing.T, id string) proposals.Changeset {
 }
 
 // rows reads the graph as the principal on ctx may under policy.
-func (f *fixture) rows(t *testing.T, policy string) proposer.RowReader {
+func (f *fixture) rows(t *testing.T, policy string) boundRows {
 	t.Helper()
 	parsed, err := acl.LoadPolicyBytes([]byte(policy))
 	require.NoError(t, err)
@@ -359,22 +391,32 @@ func (f *fixture) rows(t *testing.T, policy string) proposer.RowReader {
 	require.NoError(t, err)
 	gate, err := visibility.NewDeclarativeGate(d, store.TrivialScope())
 	require.NoError(t, err)
-	resolver, err := visibility.NewResolver(gate, visibility.NopRedactor{}, f.st)
+	reader, err := visibility.NewPolicyReader(gate, visibility.NopRedactor{}, f.st)
 	require.NoError(t, err)
-	return boundRows{resolver: resolver, bind: func(ctx context.Context) context.Context {
+	rows, err := visibility.NewScriptReader(reader, f.st, nil)
+	require.NoError(t, err)
+	return boundRows{reader: rows.WithWorld(visibility.WorldOf(store.TrivialScope())), bind: func(ctx context.Context) context.Context {
 		return acltest.Bind(ctx, t, d)
 	}}
 }
 
 type boundRows struct {
-	resolver *visibility.Resolver
-	bind     func(context.Context) context.Context
+	reader *visibility.ScriptReader
+	bind   func(context.Context) context.Context
+}
+
+func (r boundRows) WriteTarget(ctx context.Context, addr string) (entity.Ref, error) {
+	return r.reader.WriteTarget(r.bind(ctx), addr)
+}
+
+func (r boundRows) Family(ctx context.Context, id string) (visibility.Family, bool, error) {
+	return r.reader.Family(r.bind(ctx), id)
 }
 
 func (r boundRows) ResolveHeadersErr(
 	ctx context.Context, refs []entity.Ref,
 ) (map[entity.Ref]visibility.ResolvedHeader, error) {
-	return r.resolver.ResolveHeadersErr(r.bind(ctx), visibility.WorldOf(store.TrivialScope()), refs)
+	return r.reader.ResolveHeadersErr(r.bind(ctx), refs)
 }
 
 func (f *fixture) requireNone(t *testing.T) {

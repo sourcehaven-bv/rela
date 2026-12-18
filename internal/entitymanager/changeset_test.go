@@ -550,6 +550,108 @@ func TestPlan_Faces(t *testing.T) {
 	require.Error(t, err, "no op creates that face")
 }
 
+// TestPlan_AddsFace: only a caller who can read the entity gets the mark on a
+// create of another face. Without it the op looks as it does after a delete.
+func TestPlan_AddsFace(t *testing.T) {
+	t.Parallel()
+	const create = entitymanager.ChangeCreate
+	sees, blind := newChangesetFixture(t, "carol", writemode.Propose), newChangesetFixtureWith(t, `
+roles: {agent: {read: [ticket], create: ["page@published"]}}
+assignments: {alice: agent}
+`, nil)
+	ctx := principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolMCP})
+	blind.ctx = entitymanager.BindAs(writemode.With(ctx, writemode.Propose), t, blind.mgr)
+
+	assert.True(t, sees.mustPlan(t, pageOp(create, "P-2", "published", "x")).Op.AddsFace)
+	assert.False(t, sees.mustPlan(t, pageOp(create, "P-9", "published", "x")).Op.AddsFace)
+	assert.False(t, sees.mustPlan(t, pageOp(create, "P-9", "draft", "x"), pageOp(create, "P-9", "published", "x")).Op.AddsFace,
+		"the other face is not stored")
+	assert.False(t, blind.mustPlan(t, pageOp(create, "P-2", "published", "x")).Op.AddsFace)
+	lie := pageOp(create, "P-9", "published", "x")
+	lie.AddsFace = true
+	assert.False(t, sees.mustPlan(t, lie).Op.AddsFace, "the caller does not set it")
+}
+
+// TestPlan_Origin: an op names the create that it builds on, and nothing when
+// its row is stored.
+func TestPlan_Origin(t *testing.T) {
+	t.Parallel()
+	const create, patch = entitymanager.ChangeCreate, entitymanager.ChangePatch
+	f := newChangesetFixture(t, "carol", writemode.Propose)
+	lie := pageOp(patch, "P-2", "draft", "x")
+	lie.Origin, lie.ToOrigin = 7, 7
+	got := f.mustPlan(t, lie).Op
+	assert.Equal(t, []int{0, 0}, []int{got.Origin, got.ToOrigin}, "the caller does not set it")
+
+	got = f.mustPlan(t, pageOp(create, "P-9", "draft", "a"), pageOp(create, "P-9", "published", "b"),
+		pageOp(patch, "P-9", "published", "c")).Op
+	assert.Equal(t, 2, got.Origin)
+
+	added := f.mustPlan(t, pageOp(create, "P-2", "published", "seen")).Op
+	again := added
+	added.Seq, again.Seq, again.AddsFace = 1, 2, false
+	first := pageOp(patch, "P-2", "published", "on the first")
+	first.Seq, first.Origin = 3, 1
+	planned, err := f.plan.Plan(f.ctx, []entitymanager.ChangeOp{added, again, first},
+		pageOp(patch, "P-2", "published", "x"))
+	require.NoError(t, err)
+	assert.Equal(t, 2, planned.Op.Origin, "the last create of the row")
+	assert.Equal(t, []int{2}, planned.Needs)
+	assert.Equal(t, map[string]any{"title": "seen"}, planned.Base, "not what a patch of the other one gives")
+
+	other := pageOp(patch, "P-2", "draft", "on a create that is gone")
+	other.Seq, other.Origin = 2, 1
+	planned, err = f.plan.Plan(f.ctx, []entitymanager.ChangeOp{other}, pageOp(patch, "P-2", "draft", "x"))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]any{"title": "Second"}, planned.Base)
+
+	alice := newChangesetFixture(t, "alice", writemode.Propose)
+	got = alice.mustPlan(t, createTicket("a"), createTicket("b"), relateOp("T-003", "depends-on", "T-004")).Op
+	assert.Equal(t, []int{1, 2}, []int{got.Origin, got.ToOrigin})
+	got = alice.mustPlan(t, createTicket("a"), relateOp("T-2", "depends-on", "T-1")).Op
+	assert.Equal(t, []int{0, 0}, []int{got.Origin, got.ToOrigin})
+}
+
+// TestDeleteFace_HiddenEqualsMissing: both a write and a plan name the face they
+// were asked for, whether it is hidden or not there.
+func TestDeleteFace_HiddenEqualsMissing(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixtureWith(t, `
+roles: {agent: {read: [ticket]}}
+assignments: {alice: agent}
+`, nil)
+	ctx := principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolMCP})
+	ctx = entitymanager.BindAs(ctx, t, f.mgr)
+	f.ctx = writemode.With(ctx, writemode.Propose)
+	for _, id := range []string{"P-2", "P-9"} {
+		_, err := f.mgr.DeleteEntityFace(ctx, id, "draft", true)
+		require.ErrorIs(t, err, entitymanager.ErrEntityNotFound)
+		require.EqualError(t, err, "entity not found: "+id+"@draft")
+		_, err = f.planAll(deleteOp(entity.Ref{ID: id, Face: "draft"}))
+		require.EqualError(t, err, "entity not found: "+id+"@draft")
+	}
+}
+
+func TestChangesets_Readable(t *testing.T) {
+	t.Parallel()
+	f := newChangesetFixture(t, "alice", writemode.Propose)
+	want := map[entity.Ref]bool{
+		row("T-1"): true, row("P-1"): true, {ID: "P-1", Face: "draft"}: true, {ID: "P-1", Face: "published"}: true,
+	}
+	refs := []entity.Ref{row("V-1"), row("V-2"), row("T-404"), {ID: "P-2", Face: "published"}}
+	for ref := range want {
+		refs = append(refs, ref)
+	}
+	got, err := f.plan.Readable(f.ctx, refs)
+	require.NoError(t, err)
+	for _, ref := range refs {
+		assert.Equal(t, want[ref], got[ref], ref.String())
+	}
+	got, err = f.plan.Readable(f.ctx, nil)
+	require.NoError(t, err)
+	assert.Empty(t, got)
+}
+
 func TestPlan_UniqueAcrossOps(t *testing.T) {
 	t.Parallel()
 	f := newChangesetFixture(t, "alice", writemode.Propose)

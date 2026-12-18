@@ -13,6 +13,7 @@ import (
 const (
 	reasonChainBroken = "builds on another change that is not selected or was edited"
 	reasonChanged     = "was changed after this change was proposed"
+	reasonTwoCreates  = "another selected change creates the same entity; accept only one of them"
 )
 
 // foldedRow is the combined effect of the selected ops on one row.
@@ -161,7 +162,8 @@ func (a *applyRun) requireCreate(seq int, id string, face entity.Face) {
 }
 
 // foldRow merges the selected ops among ops, all on one row and in order.
-// It returns nil when none is selected.
+// It returns nil when none is selected. It refuses two creates: a proposer who
+// lost sight of an entity can propose the same new face of it again.
 func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 	row := &foldedRow{
 		applyUnit: applyUnit{commits: &commitList{}},
@@ -174,6 +176,9 @@ func (a *applyRun) foldRow(ops []ApplyOp) *foldedRow {
 			continue
 		}
 		if op.Kind == ChangeCreate {
+			if row.create != nil {
+				a.refuse(op.Seq, &ChangeConflictError{Reason: reasonTwoCreates})
+			}
 			row.create = &ops[i]
 		}
 		row.typ = op.Type

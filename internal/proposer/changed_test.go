@@ -23,14 +23,14 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
-// purge removes T-1 as an erasure does: the entity, and then every proposal
-// that holds its content.
+// purge removes T-1 as an erasure does: the entity, and then the content that
+// the proposals hold of it.
 func (f *fixture) purge(t *testing.T) {
 	t.Helper()
 	ctx := context.Background()
 	_, err := f.st.DeleteFamily(ctx, "T-1", true)
 	require.NoError(t, err)
-	require.NoError(t, f.props.PurgeEntity(ctx, "T-1", f.clock.Now()))
+	require.NoError(t, f.props.EraseEntity(ctx, "T-1", f.clock.Now()))
 }
 
 func (f *fixture) purgeAndRecreate(t *testing.T) {
@@ -334,18 +334,41 @@ func TestWriter_RowPurgedMeanwhile(t *testing.T) {
 // that is not the last one, and goes on from what is stored.
 func TestWriter_OtherOpChanged(t *testing.T) {
 	t.Parallel()
-	t.Run("purged", func(t *testing.T) {
+	t.Run("erased and made again", func(t *testing.T) {
 		t.Parallel()
 		f := newFixture(t)
 		ctx, s, _ := f.open(t)
-		f.fill(ctx, t)
-		require.NoError(t, f.props.PurgeEntity(ctx, "T-003", t0))
-		_, err := f.w.PatchEntity(ctx, "T-003", setTitle("x"))
-		var missing lua404
-		require.ErrorAs(t, err, &missing, "it does not build on an op that is gone")
-		assert.Empty(t, s.Created("T-003"))
-		assert.Len(t, s.Created("T-004"), 1)
-		assert.Len(t, f.stored(t, s.Changeset()).Ops, 1)
+		_, err := f.w.PatchEntity(ctx, "T-1", setTitle("old proposal"))
+		require.NoError(t, err)
+		f.purgeAndRecreate(t)
+		_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+		require.NoError(t, err)
+		ops := f.stored(t, s.Changeset()).Ops
+		last := ops[len(ops)-1]
+		assert.JSONEq(t, `"second title"`, string(last.Values[0].Base), "it does not build on an op that was erased")
+	})
+	t.Run("erased delete", func(t *testing.T) {
+		t.Parallel()
+		f := newFixture(t)
+		ctx, s, _ := f.open(t)
+		_, err := f.w.DeleteEntity(ctx, "T-1", true)
+		require.NoError(t, err)
+		f.purgeAndRecreate(t)
+		again, err := f.w.OpenChangeset(ctx, source, s.Changeset())
+		require.NoError(t, err)
+		other, err := f.w.OpenChangeset(ctx, source, "")
+		require.NoError(t, err)
+		on, _ := proposer.WithSession(ctx, other)
+		for range 3 {
+			_, err = f.w.PatchEntity(on, "T-2", setTitle("y"))
+			require.NoError(t, err)
+		}
+		require.NoError(t, s.Refresh(other), "another changeset changes nothing")
+		_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+		require.ErrorContains(t, err, "deletes T-1")
+		require.NoError(t, s.Refresh(again))
+		_, err = f.w.PatchEntity(ctx, "T-1", setTitle("x"))
+		require.NoError(t, err, "the session no longer has the delete")
 	})
 	t.Run("renamed", func(t *testing.T) {
 		t.Parallel()
@@ -601,6 +624,10 @@ func TestWriter_RecordsChangesetRefusals(t *testing.T) {
 // refusingPlanner refuses every op with err.
 type refusingPlanner struct{ err error }
 
+func (refusingPlanner) Readable(context.Context, []entity.Ref) (map[entity.Ref]bool, error) {
+	return map[entity.Ref]bool{}, nil
+}
+
 func (p refusingPlanner) Plan(
 	context.Context, []entitymanager.ChangeOp, entitymanager.ChangeOp,
 ) (entitymanager.PlannedOp, error) {
@@ -703,7 +730,7 @@ func TestDescribe_HidesWhatTheCallerCannotRead(t *testing.T) {
 		ctx, f, id := setup(t)
 		_, err := f.st.DeleteFamily(ctx, "T-1", true)
 		require.NoError(t, err)
-		require.NoError(t, f.props.MarkStale(ctx, "T-1", t0))
+		require.NoError(t, f.props.EraseEntity(ctx, "T-1", t0))
 		assert.Equal(t, hidden, describe(t, ctx, f, policyYAML, id))
 	})
 	t.Run("a new entity with a face", func(t *testing.T) {

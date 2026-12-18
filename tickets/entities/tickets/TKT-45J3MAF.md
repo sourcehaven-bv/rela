@@ -48,3 +48,6 @@ an older binary keeps an old proposer on a row that it edits directly.
 - Turn the store on with one `appbuild.WithProposals` value per project. A server with several tenants needs one per tenant, and a Configure save must reuse it (`pkg/relaserver/configure_fs.go`).
 - Judge the need for a DPIA and the place of changesets in the export again.
 - Do not turn the store on before TKT-7RBD1HO is done: a proposer can still infer that a hidden entity was deleted.
+- A reviewer can close a changeset. The right to do so is checked on the changeset, not on its targets. It rejects every undecided op, and answers the same for a hidden and an erased op.
+- A relation in a changeset is judged by the same rules as a live one, both when it is proposed and when it is applied (TKT-ZNS7V8). `checkRelationCreate` and `checkRelationRemove` of the entity manager answer, with the planned row when the changeset also writes the source. The `edges` gate of `NewChangesets` then goes. A test compares a live write and a proposal per rule. This belongs in the pull request that first has both changes.
+- An apply that finds its target deleted does not mark the op stale in a way that the proposer sees. It stays undecided, as with a hidden target.

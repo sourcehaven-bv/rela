@@ -71,6 +71,8 @@ func (f *proposingFake) Created(id string) []*entity.Entity {
 	return nil
 }
 
+func (*proposingFake) CreatedFaces(string) []*entity.Entity { return nil }
+
 func (f *proposingFake) Overlay(row *entity.Entity) *entity.Entity {
 	out := row.Clone()
 	maps.Copy(out.Properties, f.patches[row.ID])

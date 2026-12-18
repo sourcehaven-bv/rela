@@ -9,6 +9,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
 // The Apply functions are the state machine every backend shares. Each
@@ -22,7 +24,7 @@ import (
 // slow reviewer's late completion can never land on content nobody applied.
 
 // touch records that cs changed at now. Every change goes through it, because
-// [ErrChanged] depends on the revision.
+// [ErrChanged] depends on the revision. Only [ApplyErase] does not.
 func touch(cs *Changeset, now time.Time) {
 	cs.Updated = Instant(now)
 	cs.Revision++
@@ -57,13 +59,17 @@ func ApplyAppend(cs *Changeset, p Proposer, source string, revision int64, ops [
 	if Size(cs.Ops)+Size(ops) > MaxChangesetBytes {
 		return ErrLimit
 	}
-	next := max(LastSeq(cs.Ops), cs.SeqFloor)
+	next, all := max(LastSeq(cs.Ops), cs.SeqFloor), slices.Clone(cs.Ops)
 	for _, op := range ops {
 		next++
 		op.Seq = next
 		op.State = OpPending
-		cs.Ops = append(cs.Ops, compactOp(op))
+		all = append(all, compactOp(op))
+		if err := checkOrigins(all); err != nil {
+			return err
+		}
 	}
+	cs.Ops = all
 	touch(cs, now)
 	return nil
 }
@@ -208,7 +214,7 @@ func ApplyClaim(cs *Changeset, c Claim, now time.Time) error {
 	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := indexesIn(cs, c.Seqs, func(op Op) bool { return op.EffectiveState(now) == OpPending })
+	idx, err := indexesIn(cs, c.Seqs, func(op Op) bool { return op.EffectiveState(now) == OpPending && !op.Erased })
 	if err != nil {
 		return err
 	}
@@ -339,7 +345,8 @@ func ApplyRelease(cs *Changeset, token string, now time.Time) (bool, error) {
 	return found, nil
 }
 
-// ApplyReject rejects ops per [Store.RejectOps].
+// ApplyReject rejects ops per [Store.RejectOps]. An erased op cannot be claimed,
+// so nobody can take over its lapsed claim. The reject clears that claim.
 func ApplyReject(cs *Changeset, seqs []int, by string, expires, now time.Time) error {
 	if err := checkSeqs(seqs); err != nil {
 		return err
@@ -353,11 +360,14 @@ func ApplyReject(cs *Changeset, seqs []int, by string, expires, now time.Time) e
 	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := indexesIn(cs, seqs, storedPending)
+	idx, err := indexesIn(cs, seqs, func(op Op) bool {
+		return op.State == OpPending || op.Erased && op.EffectiveState(now) == OpPending
+	})
 	if err != nil {
 		return err
 	}
 	for _, i := range idx {
+		clearClaim(&cs.Ops[i])
 		cs.Ops[i].State = OpRejected
 		cs.Ops[i].DecidedBy = by
 		cs.Ops[i].Decided = Instant(now)
@@ -365,8 +375,6 @@ func ApplyReject(cs *Changeset, seqs []int, by string, expires, now time.Time) e
 	settle(cs, expires, now)
 	return nil
 }
-
-func storedPending(op Op) bool { return op.State == OpPending }
 
 // ApplyEdit edits a pending op per [Store.EditOp].
 func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now time.Time) error {
@@ -379,7 +387,7 @@ func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now 
 	if cs.Status != StatusSubmitted {
 		return ErrConflict
 	}
-	idx, err := indexesIn(cs, []int{seq}, storedPending)
+	idx, err := indexesIn(cs, []int{seq}, func(op Op) bool { return op.State == OpPending && !op.Erased })
 	if err != nil {
 		return err
 	}
@@ -437,19 +445,16 @@ func editedOp(op Op, vs []Value, body *string) (Op, error) {
 // whether cs changed.
 func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 	changed := false
-	for i := range cs.Ops {
+	taken := entity.Ref{ID: to, Face: entity.ImplicitFace}
+	for i, ends := range Ends(cs.Ops) {
 		op := &cs.Ops[i]
-		if op.Kind == OpCreate && op.Target.ID == to && op.EffectiveState(now) == OpPending {
+		if op.Kind == OpCreate && op.Target == taken && op.EffectiveState(now) == OpPending {
 			markStale(op, now)
 			changed = true
 		}
-		if op.Target.ID == from {
-			op.Target.ID = to
-			op.Renamed = op.Kind == OpCreate
+		for _, end := range following(ends, from) {
+			renameEnd(op, end, to)
 			changed = true
-		}
-		if op.Relation != nil {
-			changed = renameRelation(op, from, to) || changed
 		}
 	}
 	if changed {
@@ -464,55 +469,25 @@ func markStale(op *Op, now time.Time) {
 	op.Decided = Instant(now)
 }
 
-func renameRelation(op *Op, from, to string) bool {
-	if op.Relation.From.ID != from && op.Relation.To != from {
-		return false
+// renameEnd gives the end of op the id to. It replaces the relation of op instead
+// of changing it.
+func renameEnd(op *Op, end int, to string) {
+	if op.Relation == nil {
+		op.Target.ID = to
+		return
 	}
 	rel := *op.Relation
-	if rel.From.ID == from {
+	if end == 0 {
 		rel.From.ID = to
-	}
-	if rel.To == from {
+	} else {
 		rel.To = to
 	}
 	op.Relation = &rel
-	return true
-}
-
-// ApplyMarkStale marks pending ops that reference id stale per
-// [Store.MarkStale] and reports whether cs changed.
-func ApplyMarkStale(cs *Changeset, id string, now time.Time) bool {
-	changed := false
-	for i := range cs.Ops {
-		if !cs.Ops[i].References(id) || cs.Ops[i].EffectiveState(now) != OpPending {
-			continue
-		}
-		markStale(&cs.Ops[i], now)
-		changed = true
-	}
-	if changed {
-		settleKeepingExpiry(cs, now)
-	}
-	return changed
-}
-
-// ApplyPurge removes every op that references id per [Store.PurgeEntity]
-// and reports whether cs changed. Seqs of the remaining ops are kept, and new
-// ops are numbered after the highest seq ever used.
-func ApplyPurge(cs *Changeset, id string, now time.Time) bool {
-	kept := slices.DeleteFunc(slices.Clone(cs.Ops), func(op Op) bool { return op.References(id) })
-	if len(kept) == len(cs.Ops) {
-		return false
-	}
-	cs.SeqFloor = max(cs.SeqFloor, LastSeq(cs.Ops))
-	cs.Ops = kept
-	settleKeepingExpiry(cs, now)
-	return true
 }
 
 // EntityRefs returns the entity ids cs's ops reference, each once, and for
-// each whether an undecided op (pending or applying) references it. It does
-// not depend on the time, so a backend can store it.
+// each whether an undecided op (pending or applying) references it. An erased id
+// is not among them. It does not depend on the time, so a backend can store it.
 func EntityRefs(cs Changeset) map[string]bool {
 	refs := map[string]bool{}
 	for _, op := range cs.Ops {
@@ -541,7 +516,8 @@ func ReservedIDs(cs Changeset) []string {
 	}
 	var ids []string
 	for _, op := range cs.Ops {
-		if op.Generated && op.Kind == OpCreate && (op.State == OpPending || op.State == OpApplying) {
+		undecided := op.State == OpPending || op.State == OpApplying
+		if op.Generated && op.Kind == OpCreate && undecided && !op.TargetErased {
 			ids = append(ids, op.Target.ID)
 		}
 	}
@@ -578,10 +554,11 @@ func GeneratedIDs(ops []Op) []string {
 }
 
 func opEntityIDs(op Op) []string {
+	ids := []string{op.Target.ID}
 	if op.Relation != nil {
-		return []string{op.Relation.From.ID, op.Relation.To}
+		ids = []string{op.Relation.From.ID, op.Relation.To}
 	}
-	return []string{op.Target.ID}
+	return slices.DeleteFunc(ids, func(id string) bool { return id == "" })
 }
 
 func indexesIn(cs *Changeset, seqs []int, ok func(Op) bool) ([]int, error) {

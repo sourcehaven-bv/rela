@@ -2,6 +2,7 @@ package visibility_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -13,6 +14,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
+// newRows are rows by entity id.
+type newRows struct{ created, faces map[string][]*entity.Entity }
+
+func (r newRows) Created(id string) []*entity.Entity { return r.created[id] }
+
+func (r newRows) CreatedFaces(id string) []*entity.Entity { return r.faces[id] }
+
+// TestCreatedRows: P-9 is an entity that the caller cannot read, and to which it
+// adds a face.
 func TestCreatedRows(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -23,13 +33,18 @@ func TestCreatedRows(t *testing.T) {
 	} {
 		require.NoError(t, st.CreateEntity(ctx, e))
 	}
-	made := map[string][]*entity.Entity{
-		"T-2": {{ID: "T-2", Type: "ticket"}},
-		"P-1": {{ID: "P-1", Type: "page", Face: "draft"}},
-		"P-2": {{ID: "P-2", Type: "page", Face: "draft"}},
+	made := newRows{
+		created: map[string][]*entity.Entity{
+			"T-2": {{ID: "T-2", Type: "ticket"}},
+			"P-2": {{ID: "P-2", Type: "page", Face: "draft"}},
+		},
+		faces: map[string][]*entity.Entity{
+			"P-1": {{ID: "P-1", Type: "page", Face: "draft"}},
+			"P-9": {{ID: "P-9", Type: "page", Face: "draft"}},
+		},
 	}
 	stored := visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope()))
-	rows, err := visibility.WithCreatedRows(stored, func(id string) []*entity.Entity { return made[id] })
+	rows, err := visibility.WithCreatedRows(stored, made)
 	require.NoError(t, err)
 
 	for addr, want := range map[string]string{
@@ -40,7 +55,7 @@ func TestCreatedRows(t *testing.T) {
 		require.NoError(t, targetErr, addr)
 		assert.Equal(t, want, ref.String())
 	}
-	for _, addr := range []string{"T-3", "P-2@published", "T-2@draft", "T-2@", ""} {
+	for _, addr := range []string{"T-3", "P-2@published", "T-2@draft", "T-2@", "", "P-9", "P-9@draft"} {
 		_, targetErr := rows.WriteTarget(ctx, addr)
 		require.Error(t, targetErr, addr)
 	}
@@ -55,13 +70,40 @@ func TestCreatedRows(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.Equal(t, "ticket", fam.Type)
-	_, ok, err = rows.Family(ctx, "T-3")
-	require.NoError(t, err)
-	assert.False(t, ok)
+	for _, id := range []string{"T-3", "P-9"} {
+		_, ok, err = rows.Family(ctx, id)
+		require.NoError(t, err)
+		assert.False(t, ok)
+	}
 
-	assert.Equal(t, "ticket", rows.Row("T-2").Type)
-	assert.Nil(t, rows.Row("T-1"), "a stored row is not a new one")
-	assert.Nil(t, rows.Row("@"), "not an address")
+	for addr, want := range map[string]bool{
+		"T-2": true, "P-1@draft": true, "T-1": false, "@": false, "P-9@draft": false, "P-1@published": false,
+	} {
+		row, rowErr := rows.Row(ctx, addr)
+		require.NoError(t, rowErr)
+		assert.Equal(t, want, row != nil, addr)
+	}
 	_, err = visibility.WithCreatedRows(nil, nil)
 	require.Error(t, err)
+}
+
+// failingLookup fails every answer about the stored rows.
+type failingLookup struct{ visibility.WriteLookup }
+
+func (failingLookup) Family(context.Context, string) (visibility.Family, bool, error) {
+	return visibility.Family{}, false, errors.New("asked the store")
+}
+
+// TestCreatedRows_RowAsksOnlyForNewOnes: without a new row there is nothing that
+// the stored ones decide about.
+func TestCreatedRows_RowAsksOnlyForNewOnes(t *testing.T) {
+	t.Parallel()
+	made := newRows{faces: map[string][]*entity.Entity{"P-1": {{ID: "P-1", Type: "page", Face: "draft"}}}}
+	rows, err := visibility.WithCreatedRows(failingLookup{}, made)
+	require.NoError(t, err)
+	row, err := rows.Row(context.Background(), "T-1")
+	require.NoError(t, err)
+	assert.Nil(t, row)
+	_, err = rows.Row(context.Background(), "P-1@draft")
+	require.Error(t, err, "a failed read is not the answer that there is none")
 }

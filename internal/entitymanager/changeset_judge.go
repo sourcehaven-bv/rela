@@ -347,7 +347,7 @@ func (a *applyRun) edgeSources(ctx context.Context, p *opPlan, key entity.Relati
 	if !fieldGated(a.m) {
 		return nil, nil
 	}
-	rows := a.candidates(p.sib.created(key.From, key.FromFace))
+	rows := a.candidates(sourceCreates(p.sib, key))
 	var sources []acl.EdgeSource
 	var err error
 	switch {

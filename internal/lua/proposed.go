@@ -14,9 +14,7 @@ import (
 // ProposedRows is what a script proposed so far, which no store has yet.
 // The session of package proposer implements it.
 type ProposedRows interface {
-	// Created returns the rows of entity id that the script creates, one per
-	// face, with its later changes.
-	Created(id string) []*entity.Entity
+	visibility.NewRows
 	// Overlay returns a copy of row, as the script may read it, with the
 	// changes the script makes to it. It shows no withheld value.
 	Overlay(row *entity.Entity) *entity.Entity
@@ -41,7 +39,7 @@ func withProposed(rd EntityReader, rows ProposedRows) EntityReader {
 	if rows == nil || !ok {
 		return rd
 	}
-	created, err := visibility.WithCreatedRows(lookup, rows.Created)
+	created, err := visibility.WithCreatedRows(lookup, rows)
 	if err != nil { // coverage-ignore: both arguments are set
 		return rd
 	}
@@ -64,8 +62,12 @@ func (p proposedReader) GetAddress(ctx context.Context, addr string) (*entity.En
 	if err == nil {
 		return p.rows.Overlay(e), nil
 	}
-	if row := p.Row(addr); row != nil && errors.Is(err, store.ErrNotFound) {
-		return row, nil
+	if !errors.Is(err, store.ErrNotFound) {
+		return nil, err
 	}
-	return nil, err
+	row, rowErr := p.Row(ctx, addr)
+	if row == nil && rowErr == nil {
+		rowErr = err
+	}
+	return row, rowErr
 }

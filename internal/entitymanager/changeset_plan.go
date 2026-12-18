@@ -35,8 +35,9 @@ type opPlan struct {
 
 // Plan checks op as a write by the principal on ctx and returns it ready to
 // store. earlier are the open ops of the same changeset in order, as Plan
-// returned them. A refusal has the error type the ordinary write
-// gives, or [PlanRefusedError] for a conflict with an earlier op.
+// returned them, without those on a stored row that the principal cannot read any
+// more, see [Changesets.Readable]. A refusal has the error type of the ordinary
+// write, or is a [PlanRefusedError] for a conflict with an earlier op.
 //
 // Plan writes nothing and runs no hook or automation. It records no audit row
 // either: the caller records a refusal as a denied write and limits how often
@@ -52,6 +53,7 @@ func (c *Changesets) Plan(ctx context.Context, earlier []ChangeOp, op ChangeOp) 
 	if err := op.checkShape(); err != nil {
 		return PlannedOp{}, err
 	}
+	op.Origin, op.ToOrigin = 0, 0
 	switch op.Kind {
 	case ChangeCreate:
 		return p.create(ctx, op)
@@ -67,6 +69,44 @@ func (c *Changesets) Plan(ctx context.Context, earlier []ChangeOp, op ChangeOp) 
 	return PlannedOp{}, fmt.Errorf("entitymanager: Plan: unknown kind %q", op.Kind)
 }
 
+// Readable returns those of refs that are stored and that the principal on ctx
+// can read. A ref without a face is the entity: one readable face is enough. It
+// reads all of them in one query.
+func (c *Changesets) Readable(ctx context.Context, refs []entity.Ref) (map[entity.Ref]bool, error) {
+	return readableRefs(ctx, c.m, refs)
+}
+
+func readableRefs(ctx context.Context, m *Manager, refs []entity.Ref) (map[entity.Ref]bool, error) {
+	ids := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		ids = append(ids, ref.ID)
+	}
+	slices.Sort(ids)
+	families, err := lookupFamilies(ctx, m.deps.Store, slices.Compact(ids))
+	if err != nil {
+		return nil, err
+	}
+	gate, set := faceGateOf(m), readableFaceSet(nil)
+	if gate != nil && len(families) > 0 {
+		found := slices.Collect(maps.Values(families))
+		byType := idsByType(found, func(f entityFamily) (string, string) { return f.typ, f.id })
+		if set, err = askFaceGate(ctx, gate, byType); err != nil {
+			return nil, err
+		}
+	}
+	out := make(map[entity.Ref]bool, len(refs))
+	for _, ref := range refs {
+		fam := families[ref.ID]
+		if slices.ContainsFunc(fam.faces, func(face entity.Face) bool {
+			return (ref.Face.IsImplicit() || face == ref.Face) && (gate == nil || set.readable(fam.typ, fam.id, face))
+		}) {
+
+			out[ref] = true
+		}
+	}
+	return out, nil
+}
+
 func (p *opPlan) create(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 	op.Generated = op.Ref.ID == ""
 	e, warnings, err := p.candidate(ctx, op, "")
@@ -74,8 +114,21 @@ func (p *opPlan) create(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 		return PlannedOp{}, err
 	}
 	op.Ref = e.Ref()
+	if op.AddsFace, err = p.addsFace(ctx, e); err != nil {
+		return PlannedOp{}, err
+	}
 	op.Values = pickValues(e.Properties, slices.Collect(maps.Keys(op.Values))...)
 	return PlannedOp{Op: op, Warnings: warnings}, nil
+}
+
+// addsFace reports whether the entity of the new row e is stored and readable.
+func (p *opPlan) addsFace(ctx context.Context, e *entity.Entity) (bool, error) {
+	if e.Face.IsImplicit() {
+		return false, nil
+	}
+	family := entity.Ref{ID: e.ID, Face: entity.ImplicitFace}
+	readable, err := readableRefs(ctx, p.m, []entity.Ref{family})
+	return readable[family], err
 }
 
 // candidate runs the checks of a create of op and returns the entity it would
@@ -154,14 +207,14 @@ func (p *opPlan) plannedElsewhere(e *entity.Entity) bool {
 }
 
 func (p *opPlan) patch(ctx context.Context, op ChangeOp) (PlannedOp, error) {
-	if i := slices.IndexFunc(p.sib.creates, func(c ChangeOp) bool { return c.Ref == op.Ref }); i >= 0 {
-		return p.patchCreated(ctx, p.sib.creates[i], op)
+	if created := p.sib.created(op.Ref.ID, op.Ref.Face); len(created) > 0 && created[len(created)-1].Ref == op.Ref {
+		return p.patchCreated(ctx, created[len(created)-1], op)
 	}
 	if p.sib.gone(op.Ref.ID, op.Ref.Face) {
 		return PlannedOp{}, errDeletedEarlier(op.Ref.ID)
 	}
 	id := entity.FormatStateRef(op.Ref.ID, op.Ref.Face)
-	earlier := p.sib.patches[op.Ref]
+	earlier := p.sib.patchesOf(op.Ref, 0)
 	var before *entity.Entity
 	if len(earlier) > 0 {
 		_, planned, _, err := mergePatch(ctx, p.m, id, foldPatches(earlier...), "", patchPre{})
@@ -193,8 +246,8 @@ func (p *opPlan) patch(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 // patchCreated plans a patch of an entity that the earlier op created
 // creates. Both are accepted as one create, so the result is judged as one.
 func (p *opPlan) patchCreated(ctx context.Context, created, op ChangeOp) (PlannedOp, error) {
-	op.Type = created.Type
-	earlier := slices.Concat([]ChangeOp{created}, p.sib.patches[created.Ref])
+	op.Type, op.Origin = created.Type, created.Seq
+	earlier := slices.Concat([]ChangeOp{created}, p.sib.patchesOf(created.Ref, created.Seq))
 	before, _, err := p.again(ctx, created, earlier)
 	if err != nil {
 		return PlannedOp{}, err
@@ -364,6 +417,12 @@ func (p *opPlan) relate(ctx context.Context, op ChangeOp) (PlannedOp, error) {
 		needs = append(needs, need.Seq)
 	}
 	slices.Sort(needs)
+	if len(created) > 0 {
+		op.Origin = created[0].Seq
+	}
+	if len(head) > 0 {
+		op.ToOrigin = head[0].Seq
+	}
 	return PlannedOp{Op: op, Needs: slices.Compact(needs)}, nil
 }
 
@@ -453,7 +512,7 @@ func errDeletedEarlier(id string) error {
 func (p *opPlan) relationSource(
 	ctx context.Context, key entity.RelationKey,
 ) (source entityFamily, created []ChangeOp, err error) {
-	created = p.sib.created(key.From, key.FromFace)
+	created = sourceCreates(p.sib, key)
 	if len(created) > 0 && !key.FromFace.IsImplicit() {
 		source = createdFamily(created)
 		headers, headErr := store.FamilyHeaders(ctx, p.m.deps.Store, key.From)
@@ -541,8 +600,8 @@ func (p *opPlan) edgeSources(ctx context.Context, key entity.RelationKey) ([]acl
 // key, with the patches of those rows.
 func (p *opPlan) createdRows(ctx context.Context, key entity.RelationKey) ([]*entity.Entity, error) {
 	var rows []*entity.Entity
-	for _, op := range p.sib.created(key.From, key.FromFace) {
-		row, _, err := p.again(ctx, op, slices.Concat([]ChangeOp{op}, p.sib.patches[op.Ref]))
+	for _, op := range sourceCreates(p.sib, key) {
+		row, _, err := p.again(ctx, op, slices.Concat([]ChangeOp{op}, p.sib.patchesOf(op.Ref, op.Seq)))
 		if err != nil {
 			return nil, err
 		}
@@ -551,9 +610,20 @@ func (p *opPlan) createdRows(ctx context.Context, key entity.RelationKey) ([]*en
 	return rows, nil
 }
 
+// sourceCreates returns the earlier creates of the source of key, the last
+// one of each face: an earlier op deleted the ones before it.
+func sourceCreates(sib siblings, key entity.RelationKey) []ChangeOp {
+	var out []ChangeOp
+	for _, op := range sib.created(key.From, key.FromFace) {
+		out = slices.DeleteFunc(out, func(o ChangeOp) bool { return o.Ref == op.Ref })
+		out = append(out, op)
+	}
+	return out
+}
+
 // patched returns the stored row with the values the earlier patches give it.
 func (p *opPlan) patched(ctx context.Context, row *entity.Entity) (*entity.Entity, error) {
-	ops := p.sib.patches[row.Ref()]
+	ops := p.sib.patchesOf(row.Ref(), 0)
 	if len(ops) == 0 {
 		return row, nil
 	}

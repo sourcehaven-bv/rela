@@ -2463,8 +2463,8 @@ func requireVisibleTarget(ctx context.Context, m *Manager, to string) (entityFam
 // requireReadableRow reports [ErrEntityNotFound] when family holds rows but
 // gate admits none of them, so a hidden entity is refused exactly like an
 // absent one. An empty family passes: the caller's own not-found path
-// reports it.
-func requireReadableRow(ctx context.Context, gate faceReadGate, id string, family []*entity.Entity) error {
+// reports it. addr is how that path names the entity or the face.
+func requireReadableRow(ctx context.Context, gate faceReadGate, addr string, family []*entity.Entity) error {
 	if len(family) == 0 {
 		return nil
 	}
@@ -2473,7 +2473,7 @@ func requireReadableRow(ctx context.Context, gate faceReadGate, id string, famil
 		return err
 	}
 	if len(readable) == 0 {
-		return fmt.Errorf("%w: %s", ErrEntityNotFound, id)
+		return fmt.Errorf("%w: %s", ErrEntityNotFound, addr)
 	}
 	return nil
 }

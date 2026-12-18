@@ -383,6 +383,39 @@ func TestRelationRules_PlanFollowsEarlierChanges(t *testing.T) {
 	}
 }
 
+// TestRelationRules_PlanJudgesTheLastCreate pins that a face the changeset
+// creates twice is judged by its last create and the patches on it only.
+func TestRelationRules_PlanJudgesTheLastCreate(t *testing.T) {
+	svc, _ := relationRulesServices(t)
+	seedRow(t, svc, "ticket", "T-1", "", "target")
+	planner := relationPlanner(t, svc)
+	ctx := boundCtxFrom(context.Background(), t, svc, "bob")
+	ref := entity.Ref{ID: "P-new", Face: "draft"}
+	op := func(kind entitymanager.ChangeKind, title string) entitymanager.ChangeOp {
+		planned, err := planner.Plan(ctx, nil, entitymanager.ChangeOp{
+			Kind: entitymanager.ChangeCreate, Type: "policy", Ref: ref, Values: map[string]any{"title": title},
+		})
+		if err != nil {
+			t.Fatalf("create %s: %v", title, err)
+		}
+		planned.Op.Kind = kind
+		return planned.Op
+	}
+	shut, open, patch := op(entitymanager.ChangeCreate, "shut"), op(entitymanager.ChangeCreate, "open"),
+		op(entitymanager.ChangePatch, "shut")
+	shut.Seq, open.Seq, patch.Seq, patch.Origin = 1, 2, 3, 1
+	open.AddsFace, patch.Type = false, ""
+	earlier := []entitymanager.ChangeOp{shut, open, patch}
+	for _, rel := range []string{"covers", "echoes"} {
+		_, err := planner.Plan(ctx, earlier, entitymanager.ChangeOp{
+			Kind: entitymanager.ChangeRelate, Relation: entity.RelationKey{From: "P-new", Type: rel, To: "T-1"},
+		})
+		if err != nil {
+			t.Errorf("%s: the last create is open, but: %v", rel, err)
+		}
+	}
+}
+
 // TestRelationRules_NewFaceJudgesStoredFaces pins that a linked create of a
 // new face of an existing entity is judged on the stored face too.
 func TestRelationRules_NewFaceJudgesStoredFaces(t *testing.T) {
