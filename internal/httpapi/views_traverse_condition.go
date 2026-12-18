@@ -36,8 +36,8 @@ type traverseFilter struct {
 }
 
 // newTraverseFilter resolves the compiled traverse conditions for view. A
-// view without conditions compiles nothing. A view with one fails when no
-// compiler is wired or the conditions do not compile.
+// view with conditions needs a program lookup. Missing per-type programs
+// fail later, when the step needs them.
 func newTraverseFilter(h *viewsHandler, view ViewConfig) (*traverseFilter, error) {
 	f := &traverseFilter{schema: h.schema(), redactor: h.redactor(), store: h.store}
 	if !hasTraverseCondition(view) {

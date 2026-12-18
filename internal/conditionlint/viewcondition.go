@@ -85,9 +85,9 @@ func (k ViewConditionKey) String() string { return fmt.Sprintf("%s[%q]", k.Kind,
 // programs returned here are the ones evaluated on the read path, so an
 // expression that compiles will run and one that does not is a real error.
 // Compiling at config load is what lets the operator read about a bad
-// condition at startup. The load goes on without it, and a read of that view
-// then fails, rather than showing too few or too many rows (BUG-WHEREWIDE,
-// BUG-F1LTV0).
+// condition at startup. Loading continues. A read fails when it needs a
+// missing program. A traverse step with a partial lookup needs programs
+// only for types it collects (BUG-WHEREWIDE, BUG-F1LTV0).
 //
 // A condition compiles once per entity type of its rows, and must succeed for
 // each. A kanban has one type; a list, a query and a traverse step can have

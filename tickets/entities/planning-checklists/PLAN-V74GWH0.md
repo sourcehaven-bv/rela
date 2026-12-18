@@ -21,8 +21,8 @@ data-entry handlers: MCP on rela-server, scheduled Lua, background triggers,
 flow and channel outputs, remote pulls, row references, CalDAV memberships and
 `llm:` actions with `apply: auto`.
 
-Out: attachment writes (split to their own ticket; both surfaces have the same
-row check today), `_actions` scripts, the CLI and stdio MCP (documented as
+Out: attachment writes (the API checks the file property grant; MCP only
+checks row update and is tracked in TKT-QCOPW30), `_actions` scripts, the CLI and stdio MCP (documented as
 outside the gate), and the `fields:` gate in `rela test` actors.
 
 
