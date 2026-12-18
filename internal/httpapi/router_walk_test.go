@@ -106,7 +106,7 @@ const (
 		"cannot tell from an unregistered route; the POST probe covers the registration"
 	skipMCP = "the walk fixture has no JWT gate, so the remote MCP route is not mounted; " +
 		"TestMCPActions_ThroughTheRemoteMount and the golden corpus cover it"
-	skipUIOwned    = "internal/dataentry serves this route; TestUI_MountAPIRoutes and the golden corpus cover it"
+	skipUIOwned    = "rela-deck serves this route; the golden corpus covers the part rela computes"
 	skipConversion = "the walk fixture wires no conversions, so the route is not mounted; " +
 		"conversions_handler_test.go and taskitemconversions_handler_test.go cover it"
 )
@@ -158,11 +158,6 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_git/status", "/api/v1/_git/status", 0, ""},
 	{http.MethodPost, "/api/v1/_git/sync", "/api/v1/_git/sync", 0, ""},
 	{http.MethodGet, "/api/v1/_config", "/api/v1/_config", 0, skipUIOwned},
-	{http.MethodGet, "/api/v1/_settings", "/api/v1/_settings", 0, skipUIOwned},
-	{http.MethodGet, "/api/v1/_palette", "/api/v1/_palette", 0, skipUIOwned},
-	{http.MethodGet, "/api/v1/_theme/logo", "/api/v1/_theme/logo", 0, skipUIOwned},
-	{http.MethodGet, "/api/v1/_theme/export", "/api/v1/_theme/export", 0, skipUIOwned},
-	{http.MethodPost, "/api/v1/_theme/import", "/api/v1/_theme/import", 0, skipUIOwned},
 	{http.MethodGet, "/api/v1/_sidepanel/{form}/{id}", "/api/v1/_sidepanel/ticket/TKT-001", 0, ""},
 	{http.MethodGet, "/api/v1/_sidebar", "/api/v1/_sidebar", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_nav_status", "/api/v1/_nav_status", http.StatusOK, ""},
@@ -190,6 +185,8 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_piles", "/api/v1/_piles", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}", "/api/v1/_piles/PIL-ABCD", http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items", "/api/v1/_piles/PIL-ABCD/items", http.StatusNotFound, ""},
+	{http.MethodPost, "/api/v1/_piles/{id}/items/_move", "/api/v1/_piles/PIL-ABCD/items/_move",
+		http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items/_remove", "/api/v1/_piles/PIL-ABCD/items/_remove",
 		http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}/_export", "/api/v1/_piles/PIL-ABCD/_export", http.StatusNotFound, ""},

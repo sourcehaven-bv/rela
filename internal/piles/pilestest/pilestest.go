@@ -105,6 +105,25 @@ func RunAll(t *testing.T, f Factory) {
 	t.Run("Isolation", func(t *testing.T) { RunIsolationTests(t, f) })
 	t.Run("Items", func(t *testing.T) { RunItemTests(t, f) })
 	t.Run("Faces", func(t *testing.T) { RunFaceTests(t, f) })
+	t.Run("Move", func(t *testing.T) {
+		ctx := t.Context()
+		s := f(t)
+		items := refs("A", "B", "C")
+		p := create(ctx, t, s, alice, "Mine", at(1), items, bigCap)
+		other := create(ctx, t, s, alice, "Other", at(1), items, bigCap)
+		locked := createKeyed(ctx, t, s, alice, items)
+		m := piles.Move{Item: bare("A"), Neighbor: bare("C"), After: true}
+		require.ErrorIs(t, s.MoveItem(ctx, bob, p.ID, m), piles.ErrNotFound)
+		require.ErrorIs(t, s.MoveItem(ctx, alice, locked.ID, m), piles.ErrLocked)
+		require.NoError(t, s.MoveItem(ctx, alice, p.ID, m))
+		require.Equal(t, refs("B", "C", "A"), mustGet(ctx, t, s, alice, p.ID))
+		require.Equal(t, items, mustGet(ctx, t, s, alice, other.ID))
+		m.After = false
+		require.NoError(t, s.MoveItem(ctx, alice, p.ID, m))
+		m.Neighbor = bare("unknown")
+		require.ErrorIs(t, s.MoveItem(ctx, alice, p.ID, m), piles.ErrNotFound)
+		require.Equal(t, refs("B", "A", "C"), mustGet(ctx, t, s, alice, p.ID))
+	})
 	t.Run("Lifecycle", func(t *testing.T) { RunLifecycleTests(t, f) })
 	t.Run("Owners", func(t *testing.T) { RunOwnerTests(t, f) })
 	t.Run("Concurrency", func(t *testing.T) { RunConcurrencyTests(t, f) })
@@ -235,7 +254,7 @@ func RunIsolationTests(t *testing.T, f Factory) {
 	require.NoError(t, err)
 	require.Empty(t, list, "ListPiles")
 	require.ErrorIs(t, s.UpdatePile(ctx, bob, p.ID, "Mine", "star", at(2)), piles.ErrNotFound, "UpdatePile")
-	_, err = s.AddItems(ctx, bob, p.ID, refs("B"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictOldest})
+	_, err = s.AddItems(ctx, bob, p.ID, refs("B"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictBottom})
 	require.ErrorIs(t, err, piles.ErrNotFound, "AddItems")
 	require.ErrorIs(t, s.RemoveItems(ctx, bob, p.ID, refs("A")), piles.ErrNotFound, "RemoveItems")
 	require.ErrorIs(t, s.DeletePile(ctx, bob, p.ID), piles.ErrNotFound, "DeletePile")
@@ -262,7 +281,7 @@ func RunItemTests(t *testing.T, f Factory) {
 			require.True(t, it.Added.Equal(at(1)), "created items carry the pile's creation time")
 		}
 
-		added, err := s.AddItems(ctx, alice, p.ID, refs("C", "D"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictOldest})
+		added, err := s.AddItems(ctx, alice, p.ID, refs("C", "D"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 2, added)
 		got, err := s.GetPile(ctx, alice, p.ID)
@@ -275,27 +294,42 @@ func RunItemTests(t *testing.T, f Factory) {
 		s := f(t)
 		p := create(ctx, t, s, alice, "Stack", at(1), refs("A", "B", "C"), bigCap)
 
-		added, err := s.AddItems(ctx, alice, p.ID, refs("C"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictOldest})
+		added, err := s.AddItems(ctx, alice, p.ID, refs("C"), piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 0, added)
 		require.Equal(t, refs("A", "B", "C"), mustGet(ctx, t, s, alice, p.ID))
 
-		added, err = s.AddItems(ctx, alice, p.ID, refs("D", "B", "D"), piles.AddOptions{Now: at(3), MaxItems: bigCap, Overflow: piles.EvictOldest})
+		added, err = s.AddItems(ctx, alice, p.ID, refs("D", "B", "D"), piles.AddOptions{Now: at(3), MaxItems: bigCap, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 1, added, "only D is new, and once")
 		require.Equal(t, refs("D", "A", "B", "C"), mustGet(ctx, t, s, alice, p.ID))
 	})
 
-	t.Run("adding past the cap evicts the oldest", func(t *testing.T) {
+	t.Run("promoting the oldest item protects it at capacity", func(t *testing.T) {
+		s := f(t)
+		p := create(ctx, t, s, alice, "Stack", at(1), refs("A"), 3)
+		add := func(when int, ids ...string) {
+			t.Helper()
+			opts := piles.AddOptions{Now: at(when), MaxItems: 3, Overflow: piles.EvictBottom}
+			_, err := s.AddItems(ctx, alice, p.ID, refs(ids...), opts)
+			require.NoError(t, err)
+		}
+		add(2, "B", "C")
+		require.NoError(t, s.MoveItem(ctx, alice, p.ID, piles.Move{Item: bare("A"), Neighbor: bare("B")}))
+		add(3, "D")
+		require.Equal(t, refs("D", "A", "B"), mustGet(ctx, t, s, alice, p.ID))
+	})
+
+	t.Run("adding past the cap drops the bottom", func(t *testing.T) {
 		s := f(t)
 		p := create(ctx, t, s, alice, "Stack", at(1), refs("A", "B", "C"), 3)
 
-		added, err := s.AddItems(ctx, alice, p.ID, refs("D"), piles.AddOptions{Now: at(2), MaxItems: 3, Overflow: piles.EvictOldest})
+		added, err := s.AddItems(ctx, alice, p.ID, refs("D"), piles.AddOptions{Now: at(2), MaxItems: 3, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 1, added)
 		require.Equal(t, refs("D", "A", "B"), mustGet(ctx, t, s, alice, p.ID))
 
-		added, err = s.AddItems(ctx, alice, p.ID, refs("E", "F", "G", "H"), piles.AddOptions{Now: at(3), MaxItems: 3, Overflow: piles.EvictOldest})
+		added, err = s.AddItems(ctx, alice, p.ID, refs("E", "F", "G", "H"), piles.AddOptions{Now: at(3), MaxItems: 3, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 3, added, "refs past the cap in one call are dropped, not added and evicted")
 		require.Equal(t, refs("E", "F", "G"), mustGet(ctx, t, s, alice, p.ID))
@@ -322,7 +356,7 @@ func RunItemTests(t *testing.T, f Factory) {
 
 	t.Run("adding to a missing pile is not found", func(t *testing.T) {
 		s := f(t)
-		_, err := s.AddItems(ctx, alice, "PIL-MISSING1", refs("A"), piles.AddOptions{Now: at(1), MaxItems: bigCap, Overflow: piles.EvictOldest})
+		_, err := s.AddItems(ctx, alice, "PIL-MISSING1", refs("A"), piles.AddOptions{Now: at(1), MaxItems: bigCap, Overflow: piles.EvictBottom})
 		require.ErrorIs(t, err, piles.ErrNotFound)
 	})
 }
@@ -335,7 +369,7 @@ func RunFaceTests(t *testing.T, f Factory) {
 	t.Run("each face is its own item", func(t *testing.T) {
 		s := f(t)
 		p := create(ctx, t, s, alice, "Faces", at(1), nil, bigCap)
-		added, err := s.AddItems(ctx, alice, p.ID, []entity.Ref{bare("X"), ref("X", draft)}, piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictOldest})
+		added, err := s.AddItems(ctx, alice, p.ID, []entity.Ref{bare("X"), ref("X", draft)}, piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictBottom})
 		require.NoError(t, err)
 		require.Equal(t, 2, added)
 		require.Equal(t, []entity.Ref{bare("X"), ref("X", draft)}, mustGet(ctx, t, s, alice, p.ID))
@@ -496,7 +530,7 @@ func RunConcurrencyTests(t *testing.T, f Factory) {
 		for i := range workers {
 			wg.Go(func() {
 				_, err := s.AddItems(ctx, alice, p.ID, refs(fmt.Sprintf("R-%d", i)),
-					piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictOldest})
+					piles.AddOptions{Now: at(2), MaxItems: bigCap, Overflow: piles.EvictBottom})
 				errs <- err
 			})
 		}
@@ -551,7 +585,7 @@ func RunConcurrencyTests(t *testing.T, f Factory) {
 		for i := range workers {
 			wg.Go(func() {
 				_, err := s.AddItems(ctx, alice, p.ID, refs(fmt.Sprintf("R-%d", i)),
-					piles.AddOptions{Now: at(2), MaxItems: maxItems, Overflow: piles.EvictOldest})
+					piles.AddOptions{Now: at(2), MaxItems: maxItems, Overflow: piles.EvictBottom})
 				errs <- err
 			})
 		}

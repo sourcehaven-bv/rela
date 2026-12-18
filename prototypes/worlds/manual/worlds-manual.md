@@ -914,7 +914,7 @@ genuinely different histories, so the page names which face it is showing.
 
 Version history is a capability of the **postgres backend** — `HistoryReader`
 is implemented by `pgstore` and by nothing else — so the figures below come
-from a build of this manual against PostgreSQL (`just docs-visual-postgres`).
+from a build of this manual against PostgreSQL with a postgres build of `rela-deck-docs`.
 On the filesystem backend the same page reports that history is unavailable,
 which is a truthful answer rather than an empty timeline.
 

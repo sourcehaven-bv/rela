@@ -7,15 +7,14 @@ import (
 	"testing"
 )
 
-// TestUIRoutes_FullBuildServesThemOnTheAPIMux pins that a full build serves
-// every API route only the UI calls, and that each passes the API mux's
-// middleware: a mount on the outer mux would lose the no-store header
-// (TKT-9A12WUZ).
+// TestUIRoutes_FullBuildServesThemOnTheAPIMux pins that a router with a UI
+// serves every API route rela builds for the UI, and that each passes the API
+// mux's middleware: a mount on the outer mux would lose the no-store header
+// (TKT-9A12WUZ). rela-deck's own routes (appearance, theme) are tested there.
 func TestUIRoutes_FullBuildServesThemOnTheAPIMux(t *testing.T) {
 	g := newGoldenApp(t, goldenNopVariant)
 	for _, p := range []string{
-		"/api/v1/_settings", "/api/v1/_palette", "/api/v1/_theme/logo", "/api/v1/_theme/export",
-		"/api/v1/_theme/import", "/api/v1/_sidebar", "/api/v1/_sidepanel/ticket_form/TKT-1",
+		"/api/v1/_config", "/api/v1/_sidebar", "/api/v1/_sidepanel/ticket_form/TKT-1",
 		"/api/v1/_nav_status", "/api/v1/_nav_items", "/api/v1/_page_status", "/api/v1/_dashboard",
 		"/api/v1/_dashboard/card",
 	} {

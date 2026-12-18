@@ -1,0 +1,8 @@
+{
+  "name": "rela-site",
+  "private": true,
+  "description": "Browser libraries served by the site. site/hooks/mermaid.py copies them into the build.",
+  "dependencies": {
+    "mermaid": "12.4.1"
+  }
+}

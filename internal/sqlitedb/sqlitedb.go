@@ -451,6 +451,7 @@ CREATE INDEX IF NOT EXISTS attachments_entity_idx ON attachments(entity_id);
 ` + recordsDDL + `
 ` + recordsOwnerDDL + `
 ` + auditLogDDL + `
+` + auditValuesDDL + `
 ` + searchKeyDDL
 
 // recordsDDL holds the record store (sqlrecords, TKT-J7Q9C4K): typed rows
@@ -563,6 +564,16 @@ CREATE TABLE IF NOT EXISTS audit_anchor (
 	seq       INTEGER NOT NULL,
 	hash      TEXT NOT NULL,
 	pruned_at INTEGER NOT NULL
+) STRICT;`
+
+// auditValuesDDL holds the old and new values of the properties an
+// update_entity record names (TKT-60J7BMC), beside the hash chain, as
+// pgstore migration 0060 does. Shared between schemaSQL and the v46 to v47
+// rung.
+const auditValuesDDL = `
+CREATE TABLE IF NOT EXISTS audit_values (
+	seq INTEGER NOT NULL PRIMARY KEY,
+	doc TEXT NOT NULL
 ) STRICT;`
 
 // auditSubjectStartsDDL indexes the audit subject rows that begin a

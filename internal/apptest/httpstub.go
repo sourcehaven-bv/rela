@@ -469,6 +469,7 @@ func formFields(req *http.Request, body []byte) (url.Values, bool) {
 	case "multipart/form-data":
 		r := req.Clone(req.Context())
 		r.Body = io.NopCloser(bytes.NewReader(body))
+		//nolint:gosec // G120: the recorded request body is capped at maxStubBody before matching.
 		if err := r.ParseMultipartForm(maxStubBody); err != nil {
 			return nil, false
 		}

@@ -15,3 +15,8 @@ func init() {
 		return openPGStore(t, dsn)
 	}
 }
+
+func TestQueryParam_RelationAsOf(t *testing.T) {
+	_, dsn := conflictTestSchema(t)
+	testRelationParamAsOf(t, openPGStore(t, dsn))
+}

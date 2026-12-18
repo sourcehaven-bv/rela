@@ -160,7 +160,6 @@ func sweepConfigFromEnv() store.SweepConfig {
 			// The value is worth echoing: this is an operator debugging their
 			// own typo'd RELA_VERSION_SWEEP_* setting, and a warning that
 			// withholds the rejected value is much harder to act on.
-			//nolint:gosec // G706: constant message, user data as an escaped attribute
 			slog.Warn("appbuild: ignoring invalid sweep duration",
 				"env", env, "value", v, "error", err)
 			return 0

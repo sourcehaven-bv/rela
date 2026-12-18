@@ -106,19 +106,25 @@ func (h *entityReadHandler) serveMultiTypeQueryRows(
 		return
 	}
 	sortIgnored := replaceHiddenSort(ctx, h.fields(), q.EntityTypes, asked, query)
-	reach, err := h.queryReach(ctx, state.Meta, q, query)
-	if err != nil {
-		writeListPipelineError(w, r, err)
-		return
-	}
-	query.Del(anchorParam)
-	query.Del(contextParam)
-
 	page, perPage, err := parseV1Pagination(query)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
 	}
+	reach, err := h.queryReach(ctx, state.Meta, q, query)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
+	byParams, err := h.queryParamReach(ctx, state.Meta, q, asked)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
+	reach = intersectReach(reach, byParams)
+	query.Del(anchorParam)
+	query.Del(contextParam)
+
 	read := queryRowsRead(id, q, query, reach)
 	rows, total, err := h.lists().multiTypeListPage(ctx, state, read, page, perPage)
 	if err != nil {

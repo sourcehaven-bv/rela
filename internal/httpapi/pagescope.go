@@ -4,12 +4,16 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"slices"
+	"strings"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -89,7 +93,7 @@ func resolvePageScope(
 	if err != nil {
 		return nil, nil, false, err
 	}
-	ids, ordering, err = anchorRows(ctx, a, state.Meta, query, e, *tab.Scope)
+	ids, ordering, err = anchorRows(ctx, a, state.Meta, query, e, *tab.Scope, typeName)
 	return ids, ordering, err == nil, err
 }
 
@@ -97,11 +101,14 @@ func resolvePageScope(
 // no sort and the relation is orderable on the anchor's side, their order.
 func anchorRows(
 	ctx context.Context, a *App, meta *metamodel.Metamodel, query map[string][]string,
-	e *entityPkg.Entity, sc dataentryconfig.PageTabScope,
+	e *entityPkg.Entity, sc dataentryconfig.PageTabScope, rowType string,
 ) (map[string]bool, *relationOrdering, error) {
-	rels, ids, err := anchorReach(ctx, a, meta, e, sc)
+	rels, ids, err := anchorReach(ctx, a, meta, e, sc, rowType)
 	if err != nil {
 		return nil, nil, err
+	}
+	if sc.IsWalk() {
+		return ids, nil, nil
 	}
 	incoming := sc.ResolvedDirection(e.Type, meta).IsIncoming()
 	if len(parseSortParam(query)) > 0 || orderPropertyOf(meta, sc.Relation, incoming) == "" {
@@ -130,14 +137,20 @@ func readPageAnchor(ctx context.Context, a *App, anchorType, anchor string) (*en
 }
 
 // anchorReach returns the edges of the scope's relation at the anchor and the
-// ids at their other end. An outgoing scope keeps only edges the anchor's
+// ids at their other end. An `along:` scope returns no edges and the ids of
+// [anchorWalk]; rowType is the type of the rows it keeps. An outgoing scope keeps only edges the anchor's
 // face owns; an incoming scope keeps only edges whose source the reader may
 // read at the tail face, so a row is never reached through an unreadable
 // face. The ids are a narrowing to intersect with gated rows. Cost: ONE
 // relation query plus one batched endpoint gate.
 func anchorReach(
 	ctx context.Context, a *App, meta *metamodel.Metamodel, e *entityPkg.Entity, sc dataentryconfig.PageTabScope,
+	rowType string,
 ) ([]*entityPkg.Relation, map[string]bool, error) {
+	if sc.IsWalk() {
+		ids, err := anchorWalk(ctx, a, meta, e, sc, rowType)
+		return nil, ids, err
+	}
 	dir := sc.ResolvedDirection(e.Type, meta)
 	q := store.RelationQuery{EntityIDs: []string{e.ID}, Type: sc.Relation, Direction: relationDirection(dir)}
 	var rels []*entityPkg.Relation
@@ -164,6 +177,50 @@ func anchorReach(
 		}
 	}
 	return rels, ids, nil
+}
+
+// pageWalkRowCap caps the gated rows one page scope walk may hold. A test
+// lowers it to reach the cap with a small graph.
+var pageWalkRowCap = store.AlongRowCap
+
+// anchorWalk returns the ids of the rows an `along:` scope reaches from the
+// anchor (TKT-EEPNKCM): every entity of the tab's row type the walk visits
+// at a segment it may end on, each hop gated by the request's read gate in
+// its world ([visibility.Rollups.Reach]). A walk over its cap is
+// errReadTooLarge, never a truncated list. Cost: ONE store call, one
+// statement on postgres and SQLite, whatever the number of rows.
+func anchorWalk(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, e *entityPkg.Entity, sc dataentryconfig.PageTabScope,
+	rowType string,
+) (map[string]bool, error) {
+	if worldFromContext(ctx).blocksAllReads() {
+		return map[string]bool{}, nil
+	}
+	steps, depth, problems := dataentryconfig.ResolveWalk(sc, e.Type, meta)
+	if len(problems) > 0 {
+		return nil, fmt.Errorf("%w: page scope: %s", errListLoad, strings.Join(problems, "; "))
+	}
+	gate := visibility.ReadQueryFunc(func(ctx context.Context, t string) (acl.ReadQueryResult, error) {
+		return readGateFromContext(ctx).ReadQuery(ctx, t), nil
+	})
+	r, err := visibility.NewRollups(nil, a.store, gate, a.fieldResolver)
+	if err != nil {
+		return nil, fmt.Errorf("%w: page scope: %w", errListLoad, err)
+	}
+	ids, over, err := r.WithRowCap(pageWalkRowCap).Reach(
+		ctx, steps, depth, e.ID, rowType, worldScopeFrom(ctx))
+	switch {
+	case err != nil:
+		return nil, fmt.Errorf("%w: page scope: %w", errACLListQuery, err)
+	case over:
+		return nil, fmt.Errorf("%w: the page scope walk reaches more than %d rows or %d edges in one hop",
+			errReadTooLarge, pageWalkRowCap, store.AlongHopCap)
+	}
+	out := make(map[string]bool, len(ids))
+	for _, id := range ids {
+		out[id] = true
+	}
+	return out, nil
 }
 
 // pageScopeParams reads the three parameters. All three are required once
@@ -199,6 +256,8 @@ func pageTabLinks(
 		return nil
 	case sc.Root:
 		return ganttRootLinks(cfg, meta, anchorType, tab.Gantt)
+	case sc.IsWalk():
+		return walkLinks(meta, anchorType, pageTabRowType(cfg, tab), *sc)
 	default:
 		rowType := pageTabRowType(cfg, tab)
 		if rowType == "" {
@@ -208,6 +267,31 @@ func pageTabLinks(
 			Type: rowType, Relation: sc.Relation, Direction: string(sc.ResolvedDirection(anchorType, meta)),
 		}}
 	}
+}
+
+// walkLinks returns the link of an `along:` tab: its first step, when a row
+// linked to the anchor over that step alone is one the tab shows. That holds
+// when the first step reaches the row type and the walk may end after it.
+// Otherwise a new row would need an entity between it and the anchor, and
+// the tab offers no link.
+func walkLinks(
+	meta *metamodel.Metamodel, anchorType, rowType string, sc dataentryconfig.PageTabScope,
+) []v1.SidebarPageLink {
+	if meta == nil || rowType == "" {
+		return nil
+	}
+	steps, _, problems := dataentryconfig.ResolveWalk(sc, anchorType, meta)
+	if len(problems) > 0 || len(steps) == 0 || !slices.Contains(steps[0].Reaches, rowType) {
+		return nil
+	}
+	if !slices.Contains(metamodel.AlongStepEnds(steps), 0) {
+		return nil
+	}
+	dir := dataentryconfig.DirectionOutgoing
+	if steps[0].SourceIsTo {
+		dir = dataentryconfig.DirectionIncoming
+	}
+	return []v1.SidebarPageLink{{Type: rowType, Relation: steps[0].Relation, Direction: string(dir)}}
 }
 
 // ganttRootLinks returns the links of a gantt tab rooted at the anchor: each
@@ -266,7 +350,7 @@ func resolveQueryAnchor(
 	if err != nil {
 		return nil, nil, false, err
 	}
-	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope)
+	ids, order, err = anchorRows(ctx, a, state.Meta, query, e, scope, typeName)
 	return ids, order, err == nil, err
 }
 
@@ -283,7 +367,7 @@ func queryReach(
 	if err != nil {
 		return nil, err
 	}
-	_, ids, err := anchorReach(ctx, a, meta, e, scope)
+	_, ids, err := anchorReach(ctx, a, meta, e, scope, q.EntityType)
 	return ids, err
 }
 
@@ -298,20 +382,31 @@ func queryContext(
 	if err != nil || an == nil {
 		return nil, none, fmt.Errorf("%w: %w", errBadFilter, err)
 	}
+	return relatedItem(ctx, a, meta, *an, query[contextParam][0])
+}
+
+// relatedItem reads item id on the far side of anchor an through the
+// gated read of a page anchor, and returns the relation in the direction from
+// the item to the rows. A hidden, missing, malformed or wrongly typed id is
+// errPageAnchorNotFound. Config load settles the direction of every anchor
+// and param, so a read never guesses the side; an empty one is errBadFilter.
+func relatedItem(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, an dataentryconfig.QueryAnchor, id string,
+) (*entityPkg.Entity, dataentryconfig.PageTabScope, error) {
+	none := dataentryconfig.PageTabScope{}
 	def, ok := meta.GetRelationDef(an.Relation)
 	if !ok {
 		return nil, none, fmt.Errorf("%w: unknown relation %q", errBadFilter, an.Relation)
 	}
 	rowDir := an.Direction
 	if rowDir == "" {
-		rowDir, _ = dataentryconfig.InferDirection(q.RowTypes()[0], an.Relation, meta)
+		return nil, none, fmt.Errorf("%w: relation %q of the query has no direction", errBadFilter, an.Relation)
 	}
 	scope := dataentryconfig.PageTabScope{Relation: an.Relation, Direction: dataentryconfig.DirectionOutgoing}
 	ends := def.From
 	if !rowDir.IsIncoming() {
 		scope.Direction, ends = dataentryconfig.DirectionIncoming, def.To
 	}
-	id := query[contextParam][0]
 	for _, t := range ends {
 		e, err := readPageAnchor(ctx, a, t, id)
 		if err == nil {
@@ -322,4 +417,60 @@ func queryContext(
 		}
 	}
 	return nil, none, errPageAnchorNotFound
+}
+
+// queryParamReach returns the ids of the rows the relation params of a read
+// of q keep: per param the rows linked to any of its items, and of several
+// params the rows in all of them. It returns nil when no relation param names
+// an id. A param with ids always gives a set, so ids that all miss give an
+// empty set, which keeps no rows. A hidden, missing, malformed or wrongly
+// typed item adds no rows and no error, so the answer is the same as for an
+// item without links. The ids can be hidden from the reader: they only narrow
+// a gated read.
+func queryParamReach(
+	ctx context.Context, a *App, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+) (map[string]bool, error) {
+	byParam, err := relationParamIDs(q, query)
+	if err != nil {
+		return nil, err
+	}
+	var reach map[string]bool
+	for _, name := range slices.Sorted(maps.Keys(byParam)) {
+		an := q.Params[name].Anchor()
+		rows := map[string]bool{}
+		for _, id := range byParam[name] {
+			e, scope, err := relatedItem(ctx, a, meta, an, id)
+			if errors.Is(err, errPageAnchorNotFound) {
+				continue
+			}
+			if err != nil {
+				return nil, err
+			}
+			_, linked, err := anchorReach(ctx, a, meta, e, scope, q.EntityType)
+			if err != nil {
+				return nil, err
+			}
+			maps.Copy(rows, linked)
+		}
+		reach = intersectReach(reach, rows)
+	}
+	return reach, nil
+}
+
+// intersectReach is the rows in both id sets, where nil means "not
+// narrowed". It is nil only when both are.
+func intersectReach(a, b map[string]bool) map[string]bool {
+	switch {
+	case a == nil:
+		return b
+	case b == nil:
+		return a
+	}
+	out := make(map[string]bool, min(len(a), len(b)))
+	for id, ok := range a {
+		if ok && b[id] {
+			out[id] = true
+		}
+	}
+	return out
 }

@@ -395,11 +395,11 @@ func ListConditionID(listID, entityType string) string {
 // SplitListConditionID reverses [ListConditionID]. An entity type holds no
 // colon, so the last one separates the two.
 func SplitListConditionID(id string) (listID, entityType string, ok bool) {
-	i := strings.LastIndex(id, ":")
-	if i < 0 {
+	listID, entityType, ok = strings.CutLast(id, ":")
+	if !ok {
 		return "", "", false
 	}
-	return id[:i], id[i+1:], true
+	return listID, entityType, true
 }
 
 // SharesProperty reports whether every row type of l declares prop alike

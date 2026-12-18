@@ -3,8 +3,9 @@
 Releases are produced entirely by the `Release` workflow
 (`.github/workflows/release.yml`) when a `v*` tag is pushed. GoReleaser
 builds the binaries (default + `postgres` variants, all OSes) and
-**creates the GitHub release itself** from the tag, then the `desktop`
-job attaches the installers.
+**creates the GitHub release itself** from the tag. The desktop app and the
+web UI are released from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository.
 
 ## Do not pre-create the GitHub release
 
@@ -118,7 +119,7 @@ the Actions tab. Pick the tag as the ref, not a branch:
 gh workflow run release.yml --ref v26.12.0
 ```
 
-GoReleaser and the desktop jobs need the tagged commit, and the npm jobs skip
+GoReleaser needs the tagged commit, and the npm jobs skip
 a run whose ref is not the released tag.
 
 ## Why a release can silently produce no assets
@@ -150,19 +151,18 @@ gh release view v26.7.0 --json assets --jq '[.assets[].name]'
 ```
 
 Expected to include `rela_<ver>_<os>_<arch>.tar.gz` **and**
-`rela-postgres_<ver>_<os>_<arch>.tar.gz` (`.zip` on Windows), plus the
-desktop installers and `checksums.txt`.
+`rela-postgres_<ver>_<os>_<arch>.tar.gz` (`.zip` on Windows), plus
+`checksums.txt`.
 
 Each GoReleaser archive also has a CycloneDX JSON SBOM next to it, named
 `<archive>.cdx.json` (for example
 `rela-postgres_<ver>_linux_amd64.tar.gz.cdx.json`). The `sbom` job in
-`release.yml` makes them with syft, at the version pinned there. The desktop
-installers have no SBOM.
+`release.yml` makes them with syft, at the version pinned there.
 
 ## npm package
 
 The `npm-pack` and `npm-publish` jobs publish the TypeScript client
-`@sourcehaven-bv/rela-client` (`frontend/packages/rela-client`) at the server
+`@sourcehaven-bv/rela-client` (`clients/rela-client`) at the server
 version: tag `v26.12.0` publishes `26.12.0`. Prerelease tags are not
 published. The jobs run only when the repository variable `NPM_PUBLISH` is
 `true`.
@@ -183,8 +183,7 @@ admin. npm `trust` needs npm 11.15 or later.
 
    ```bash
    npm login   # two-factor authentication
-   (cd frontend && npm ci)
-   cd frontend/packages/rela-client && npm run build && npm publish
+   cd clients/rela-client && npm ci && npm run build && npm publish
    ```
 
 2. Trust this workflow as publisher, and forbid token publishing:

@@ -5,7 +5,9 @@ title: Judge relation rules with template defaults in the web API and for row re
 kind: enhancement
 priority: medium
 effort: s
-status: backlog
+started: "2026-12-16"
+completed: "2026-12-16"
+status: done
 ---
 
 ## Description

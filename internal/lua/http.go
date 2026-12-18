@@ -97,7 +97,7 @@ type httpBindings struct {
 // neither call is a request-input SSRF.
 func (h httpBindings) do(req *http.Request) (*http.Response, error) {
 	if h.client != nil {
-		return h.client.Do(req) //nolint:gosec // G704: script-chosen URL behind the operator-granted http capability.
+		return h.client.Do(req)
 	}
 	client := sharedHTTPClient.Load()
 	if writemode.From(req.Context()) != writemode.Live {
@@ -107,7 +107,7 @@ func (h httpBindings) do(req *http.Request) (*http.Response, error) {
 		}
 		client = strict
 	}
-	return client.Do(req) //nolint:gosec // G704: script-chosen URL behind the operator-granted http capability.
+	return client.Do(req)
 }
 
 // registerHTTPModule installs the top-level `http` global with `request`

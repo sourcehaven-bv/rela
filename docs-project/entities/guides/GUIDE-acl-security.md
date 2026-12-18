@@ -1510,6 +1510,18 @@ row the reader can see affects how long the request takes, and whether a
 row passes the edge ceiling. This is an accepted residual: the signal is
 coarse, and a timeout or a ceiling fails closed.
 
+**An entity page tab scoped by `along:` walks the same way** (TKT-EEPNKCM).
+The walk runs in one store statement from the page's entity, and every entity
+it reaches is gated with the reader's read query, so it does not go on
+through an entity the reader cannot read. The ids it returns only narrow the
+list read, which gates and redacts every row again. Over the row cap or the
+edge ceiling the request fails with `422 read_too_large` instead of leaving a
+value out. The 422 is the coarse signal named above, now explicit: the reader
+learns that one step from an entity they can read follows more than 50,000
+edges, hidden ends included. The reader picks the page's entity but not the
+path, which is configuration. A timeout is an error, as for a roll-up
+condition the store answers.
+
 **A `visible:` `when:` cannot read a roll-up.** The policy fails to load with
 an error naming the property. The roll-up is computed through the read gate,
 so a gate that read it would be circular.
@@ -2138,17 +2150,24 @@ The rules are not asked for:
 
 The create, update and delete grants apply to these as before.
 
-When a flow or channel output, a promote, CalDAV or an `llm:` action creates an
-entity together with an edge, the new row is judged with its template defaults
-and computed values, before anything is written. The data-entry API and
-references in a `rows` property of a new entity are judged on the values that
-were sent, without template defaults or computed values. A value that a hook or trigger sets later is not judged for
-outputs and promotes. On CalDAV and in an `llm:` action the edge is judged again
-on the stored entity. If it is refused then, rela deletes the new entity again as the caller. Without a delete
-grant on the type the entity stays, without the edge, and the error says so.
+When an entity is created together with an edge, the new row is judged with
+its template defaults and computed values, before anything is written. This
+holds for flow and channel outputs, promotes, CalDAV, `llm:` actions, the
+data-entry API (relations in a create body and in a batch), and references in
+a `rows` property of a new entity. The values the caller sends replace the
+template defaults. A value that a hook or trigger sets during the create is not
+judged before the write. Write a rule on the values the caller or the template
+sets, not on a value a trigger derives from them. A reference that only the
+template puts in a `rows` property is not judged, as listed above.
 
-On CalDAV, adding a to-do to a collection or removing it from one gets a `403`
-when a relation rule refuses it. Putting an existing to-do in a collection keeps
+On CalDAV and in an `llm:` action the edge is judged again on the stored
+entity. If it is refused then, rela deletes the new entity again as the
+caller. Without a delete grant on the type the entity stays, without the edge,
+and the error says so.
+
+On CalDAV, adding a to-do to a collection gets a `403` whenever the write is
+refused, by a relation rule, the ACL or a limit on memberships. Removing it
+from one gets a `403` when a relation rule refuses it. Putting an existing to-do in a collection keeps
 a changed title or status from the same request, because that is written first. Some
 clients, such as Thunderbird, move a to-do by adding it to the new collection
 and then removing it from the old one. The `403` on the first step tells the

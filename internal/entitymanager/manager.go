@@ -1119,8 +1119,7 @@ func prepareCreate(
 			return err
 		}
 	}
-	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
-		nil); err != nil {
+	if err := checkNewRowRefs(ctx, m, e, opts); err != nil {
 		return err
 	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
@@ -1890,7 +1889,7 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 		}
 		// The record joins the write's transaction (DEC-U78WD7Y), before
 		// the cascade runs.
-		if aerr := m.recordEntityAudit(ctx, st, audit.OpUpdateEntity, e, summary); aerr != nil {
+		if aerr := recordUpdateAudit(ctx, m.deps, st, oldEntity, e, summary); aerr != nil {
 			return aerr
 		}
 		return runUpdateHook(ctx, m.deps, st, prior, e)

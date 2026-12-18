@@ -241,15 +241,8 @@ func queryScopeParam(query map[string][]string) (string, error) {
 	return values[0], nil
 }
 
-// AdaptQueryScopes turns a composition-root scope resolver into the seam this
-// package declares.
-//
-// Generic over the concrete type because internal/appbuild cannot name
-// [QueryScopeResolver] — httpapi's own tests import appbuild, so the edge
-// would close a cycle (arch-lint forbids it). The constraint restates the
-// interface structurally, so a root that satisfies the shape satisfies the
-// seam without either package importing the other's types.
-func AdaptQueryScopes[R interface {
+// queryScopeSource is the structural constraint shared by the scope adapter and its builder.
+type queryScopeSource interface {
 	Resolve(entityType, name string) (any, []store.PropPredicate, bool)
 	Filter(
 		ctx context.Context, scope any, entityType string, headers []store.EntityHeader,
@@ -261,7 +254,19 @@ func AdaptQueryScopes[R interface {
 		gate func(context.Context, string, acl.TraversalHop) (*store.RelationPredicate, error),
 	) (frag store.GraphQuery, empty, ok bool)
 	StampQueryIdentity(ctx context.Context) (context.Context, error)
-}](build func(*dataentryconfig.Config, *metamodel.Metamodel) (R, []string)) QueryScopeResolverFunc {
+}
+
+// AdaptQueryScopes turns a composition-root scope resolver into the seam this
+// package declares.
+//
+// Generic over the concrete type because internal/appbuild cannot name
+// [QueryScopeResolver] — httpapi's own tests import appbuild, so the edge
+// would close a cycle (arch-lint forbids it). The constraint restates the
+// interface structurally, so a root that satisfies the shape satisfies the
+// seam without either package importing the other's types.
+func AdaptQueryScopes[R queryScopeSource](
+	build func(*dataentryconfig.Config, *metamodel.Metamodel) (R, []string),
+) QueryScopeResolverFunc {
 	return func(cfg *dataentryconfig.Config, meta *metamodel.Metamodel) (QueryScopeResolver, []string) {
 		r, problems := build(cfg, meta)
 		if len(problems) > 0 {
@@ -275,19 +280,7 @@ func AdaptQueryScopes[R interface {
 	}
 }
 
-type adaptedQueryScopes[R interface {
-	Resolve(entityType, name string) (any, []store.PropPredicate, bool)
-	Filter(
-		ctx context.Context, scope any, entityType string, headers []store.EntityHeader,
-		gate func(context.Context, string, acl.TraversalHop) (*store.RelationPredicate, error),
-		match func(context.Context, store.GraphQuery, []string) (map[string]bool, error),
-	) ([]store.EntityHeader, error)
-	Lower(
-		ctx context.Context, scope any, entityType string,
-		gate func(context.Context, string, acl.TraversalHop) (*store.RelationPredicate, error),
-	) (frag store.GraphQuery, empty, ok bool)
-	StampQueryIdentity(ctx context.Context) (context.Context, error)
-}] struct{ r R }
+type adaptedQueryScopes[R queryScopeSource] struct{ r R }
 
 func (a adaptedQueryScopes[R]) Resolve(
 	entityType, name string,

@@ -1,10 +1,8 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package relaserver
 
 import (
+	"context"
 	"encoding/json"
-	"fmt"
 	"net/http"
 	"os"
 	"path/filepath"
@@ -14,6 +12,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -99,17 +99,33 @@ role_relations:
   owns: {confers: owner}
 `
 
+// privacyServer starts a server over the privacy project, with its rows
+// seeded through the store before the server starts.
 func privacyServer(t *testing.T) *server {
 	t.Helper()
 	dir := t.TempDir()
-	files := map[string]string{
+	for name, body := range map[string]string{
 		"schema.yaml": privacySchema, "app.yaml": privacyDataEntry, "acl.yaml": privacyACL,
-		"entities/people/olga.md":          "---\nid: olga\ntype: person\ntitle: Olga\n---\n",
-		"entities/people/tim.md":           "---\nid: tim\ntype: person\ntitle: Tim\n---\n",
-		"entities/people/eve.md":           "---\nid: eve\ntype: person\ntitle: Eve\n---\n",
-		"entities/programs/PRG-1.md":       "---\nid: PRG-1\ntype: program\ntitle: Program\n---\n",
-		"relations/olga--owns--INI-own.md": "---\nfrom: olga\nrelation: owns\nto: INI-own\n---\n",
+	} {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
 	}
+	f := &serverFlags{
+		projectDir: dir, bind: "127.0.0.1", port: "8080",
+		principalHeader: "X-User", jwtHeader: "X-Auth-Assertion",
+	}
+	svc := discoverOnBackend(t, f)
+	seed := func(e *entity.Entity) {
+		require.NoError(t, svc.Store().CreateEntity(context.Background(), e))
+	}
+	relate := func(from, typ, to string) {
+		_, err := svc.Store().CreateRelation(context.Background(),
+			entity.RelationKey{From: from, Type: typ, To: to}, &store.RelationData{})
+		require.NoError(t, err)
+	}
+	for id, title := range map[string]string{"olga": "Olga", "tim": "Tim", "eve": "Eve"} {
+		seed(&entity.Entity{ID: id, Type: "person", Properties: map[string]any{"title": title}})
+	}
+	seed(&entity.Entity{ID: "PRG-1", Type: "program", Properties: map[string]any{"title": "Program"}})
 	for id, row := range map[string]struct{ privacy, phase, until string }{
 		"INI-own":   {"private", "draft", "2027-12-31"},
 		"INI-draft": {"team", "draft", "2027-03-01"},
@@ -117,22 +133,17 @@ func privacyServer(t *testing.T) *server {
 		"INI-all":   {"everyone", "draft", "2027-02-01"},
 		"INI-unset": {"", "draft", "2028-12-31"},
 	} {
-		privacy := ""
-		if row.privacy != "" {
-			privacy = "privacy: " + row.privacy + "\n"
+		props := map[string]any{
+			"title": "Secretplan " + id, "phase": row.phase, "from": "2027-01-01", "until": row.until,
 		}
-		files["entities/initiatives/"+id+".md"] = fmt.Sprintf(
-			"---\nid: %s\ntype: initiative\ntitle: Secretplan %s\n%sphase: %s\nfrom: \"2027-01-01\"\nuntil: %q\n---\n",
-			id, id, privacy, row.phase, row.until)
-		files["relations/PRG-1--contains--"+id+".md"] = fmt.Sprintf(
-			"---\nfrom: PRG-1\nrelation: contains\nto: %s\n---\n", id)
+		if row.privacy != "" {
+			props["privacy"] = row.privacy
+		}
+		seed(&entity.Entity{ID: id, Type: "initiative", Properties: props})
+		relate("PRG-1", "contains", id)
 	}
-	for name, body := range files {
-		p := filepath.Join(dir, name)
-		require.NoError(t, os.MkdirAll(filepath.Dir(p), 0o755))
-		require.NoError(t, os.WriteFile(p, []byte(body), 0o644))
-	}
-	return startConfigServer(t, dir)
+	relate("olga", "owns", "INI-own")
+	return startServer(t, f, svc)
 }
 
 func getJSON(t *testing.T, srv *server, user, path string, into any) string {

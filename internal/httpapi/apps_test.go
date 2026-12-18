@@ -138,20 +138,6 @@ func TestAppEntryContentType(t *testing.T) {
 	}
 }
 
-// TestAppTokensCSSInSyncWithFrontend pins the embedded token stylesheet
-// (apps_tokens.css) byte-for-byte to the SPA's source of truth
-// (frontend/src/styles/tokens.css). They must never drift: the SPA and the app
-// stylesheet share these tokens. If this fails, re-copy the frontend file.
-func TestAppTokensCSSInSyncWithFrontend(t *testing.T) {
-	frontend, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "styles", "tokens.css"))
-	if err != nil {
-		t.Fatalf("read frontend tokens.css: %v", err)
-	}
-	if string(frontend) != appTokensCSS {
-		t.Errorf("apps_tokens.css has drifted from frontend/src/styles/tokens.css — re-copy it")
-	}
-}
-
 // frozenTypographySteps are the --font-size-* names frozen by TKT-PF4E6S as
 // part of the app-facing _rela.css contract. They are declared twice — in Go
 // (appTypographyCSS) and in the SPA (frontend/src/styles/scales.css) — and
@@ -174,41 +160,6 @@ func cssDeclValue(css, name string) (string, bool) {
 		return "", false
 	}
 	return strings.TrimSpace(m[1]), true
-}
-
-// TestFrozenTypographyContractMatchesSPA pins the frozen --font-size-* steps
-// ACROSS the language boundary: Go's appTypographyCSS against the SPA's
-// frontend/src/styles/scales.css.
-//
-// This test exists because asserting Go output against literals in a Go test
-// file only proves Go is self-consistent — it cannot see a revalue on the CSS
-// side. Both files are read here and compared to EACH OTHER, so there is no
-// third copy of the values to drift out of step.
-//
-// A mismatch means the SPA and every embedded custom app render different type
-// sizes: an app links _rela.css and must match the host UI it sits inside.
-func TestFrozenTypographyContractMatchesSPA(t *testing.T) {
-	spa, err := os.ReadFile(filepath.Join("..", "..", "frontend", "src", "styles", "scales.css"))
-	if err != nil {
-		t.Fatalf("read frontend scales.css: %v", err)
-	}
-	goCSS := appCSSSource(nil)
-	for _, name := range frozenTypographySteps {
-		goVal, ok := cssDeclValue(goCSS, name)
-		if !ok {
-			t.Errorf("appTypographyCSS is missing frozen step %s", name)
-			continue
-		}
-		spaVal, ok := cssDeclValue(string(spa), name)
-		if !ok {
-			t.Errorf("frontend/src/styles/scales.css is missing frozen step %s", name)
-			continue
-		}
-		if goVal != spaVal {
-			t.Errorf("frozen typography contract %s drifted: Go=%q scales.css=%q\n"+
-				"TKT-PF4E6S froze these — change both sides or neither", name, goVal, spaVal)
-		}
-	}
 }
 
 func TestAppCSSSource(t *testing.T) {

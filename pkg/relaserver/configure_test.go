@@ -13,10 +13,12 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
@@ -219,6 +221,30 @@ func TestValidateConfigEditing(t *testing.T) {
 	}
 }
 
+// A UI posts to its own route and calls Configure through the host's
+// loopback transport with the same context. Only the outer POST is counted.
+func TestPause_NestedConfigure(t *testing.T) {
+	srv, _ := configServer(t)
+	g := srv.cur.Load()
+	configure := nestedConfigure(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		assert.Zero(t, g.writes.Load())
+		assert.Positive(t, g.inflight.Load())
+		resume, err := srv.pause(r.Context(), g)
+		if assert.NoError(t, err) {
+			resume()
+		}
+	}))
+	// Dispatch through the serving generation, as a mounted UI would.
+	g.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.EqualValues(t, 1, g.writes.Load())
+		req := httptest.NewRequestWithContext(r.Context(), http.MethodPost, httpapi.ConfigurePath+"/save", http.NoBody)
+		configure.ServeHTTP(w, req)
+		assert.EqualValues(t, 1, g.writes.Load())
+	})
+	require.True(t, g.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/submit", http.NoBody)))
+	require.Zero(t, g.writes.Load())
+}
+
 // TestPause_HoldsRecordWrites pins the write freeze a save puts on the
 // serving generation: writes get 503, reads and the Configure API pass, and
 // resume lifts it.
@@ -303,8 +329,8 @@ func TestConfigure_RemoveUsedOptionMigrates(t *testing.T) {
 
 	version, schema := snapshotSchema(t, srv)
 	types, _ := schema.Get("types")
-	st, _ := types.(*configedit.Map).Get("status")
-	st.(*configedit.Map).Set("values", []any{"open", "done"})
+	st, _ := types.(*configtree.Map).Get("status")
+	st.(*configtree.Map).Set("values", []any{"open", "done"})
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
 	draft := configedit.Draft{
@@ -345,7 +371,7 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 
 	version, schema := snapshotSchema(t, srv)
 	entities, _ := schema.Get("entities")
-	entities.(*configedit.Map).Set("project", mapOf(
+	entities.(*configtree.Map).Set("project", mapOf(
 		"label", "Project", "plural", "projects", "id_prefix", "PRJ", "id_type", "sequential",
 		"properties", mapOf("title", mapOf("type", "string", "required", true)),
 	))

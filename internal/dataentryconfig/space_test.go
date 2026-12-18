@@ -90,6 +90,20 @@ func TestValidateSpaces(t *testing.T) {
 			nil,
 			`spaces[crm].quick_create: 4 entries (at most 3)`,
 		},
+		{"after_create open", space(func(sp *Space) { sp.AfterCreate = "open" }), nil, ""},
+		{"after_create stay", space(func(sp *Space) { sp.AfterCreate = "stay" }), nil, ""},
+		{
+			"after_create with a line separator",
+			space(func(sp *Space) { sp.AfterCreate = "stay\u2028" }),
+			nil,
+			`spaces[crm].after_create: unknown value "stay\u2028"`,
+		},
+		{
+			"after_create unknown",
+			space(func(sp *Space) { sp.AfterCreate = "modal" }),
+			nil,
+			`spaces[crm].after_create: unknown value "modal" (want "open" or "stay")`,
+		},
 		{
 			"home with weight",
 			space(func(sp *Space) {
@@ -173,7 +187,7 @@ func TestValidateSpaces(t *testing.T) {
 				sp.Navigation = []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}, NavPlacement: NavPlacement{Open: NavOpenFlyout}}}
 			}),
 			nil,
-			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry`,
+			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry or named dashboard`,
 		},
 		{
 			"space nav status with an unknown tone",

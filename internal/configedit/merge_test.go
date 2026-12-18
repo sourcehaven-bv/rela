@@ -10,6 +10,8 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
+
 	"gopkg.in/yaml.v3"
 )
 
@@ -19,7 +21,7 @@ func readTree(t *testing.T, src []byte) any {
 	if err := yaml.Unmarshal(src, &doc); err != nil {
 		t.Fatal(err)
 	}
-	tree, err := FromYAML(&doc)
+	tree, err := configtree.FromYAML(&doc)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -33,18 +35,18 @@ func wire(t *testing.T, tree any) any {
 	if err != nil {
 		t.Fatal(err)
 	}
-	back, err := DecodeJSON(bytes.NewReader(raw))
+	back, err := configtree.DecodeJSON(bytes.NewReader(raw))
 	if err != nil {
 		t.Fatal(err)
 	}
 	return back
 }
 
-func child(t *testing.T, tree any, path ...string) *Map {
+func child(t *testing.T, tree any, path ...string) *configtree.Map {
 	t.Helper()
 	cur := tree
 	for _, key := range path {
-		m, ok := cur.(*Map)
+		m, ok := cur.(*configtree.Map)
 		if !ok {
 			t.Fatalf("%s: not a mapping", key)
 		}
@@ -54,7 +56,7 @@ func child(t *testing.T, tree any, path ...string) *Map {
 		}
 		cur = v
 	}
-	m, ok := cur.(*Map)
+	m, ok := cur.(*configtree.Map)
 	if !ok {
 		t.Fatalf("%v: not a mapping", path)
 	}
@@ -161,7 +163,7 @@ func TestApply_EditsTouchOnlyTheirLines(t *testing.T) {
 			edit: func(t *testing.T, tree any) {
 				t.Helper()
 				props := child(t, tree, "entities", "ticket", "properties")
-				due := &Map{}
+				due := &configtree.Map{}
 				due.Set("type", "date")
 				props.Set("due", due)
 			},
@@ -223,7 +225,7 @@ func indexOf(keys []string, k string) int {
 // stripOrigins clears list origins, which renumber when an item is removed.
 func stripOrigins(v any) any {
 	switch t := v.(type) {
-	case *Map:
+	case *configtree.Map:
 		t.HasOrigin, t.Origin = false, 0
 		for _, c := range t.Values {
 			stripOrigins(c)
@@ -248,9 +250,9 @@ func mustJSON(t *testing.T, v any) string {
 func TestApply_OriginKeepsARenamedItemsComments(t *testing.T) {
 	src := []byte("nav:\n  # first entry\n  - label: Tickets\n    list: all\n  # second entry\n  - label: Ideas\n    list: ideas\n")
 	tree := wire(t, readTree(t, src))
-	nav, _ := tree.(*Map).Get("nav")
+	nav, _ := tree.(*configtree.Map).Get("nav")
 	list := nav.([]any)
-	list[0].(*Map).Set("label", "Work")
+	list[0].(*configtree.Map).Set("label", "Work")
 	list[0], list[1] = list[1], list[0]
 	out, err := Apply(src, wire(t, tree))
 	if err != nil {
@@ -273,10 +275,10 @@ func TestDecodeJSON_Rejects(t *testing.T) {
 		"negative origin": `{"$m": [], "$i": -1}`,
 		"string origin":   `{"$m": [], "$i": "0"}`,
 		"origin only":     `{"$i": 0}`,
-		"too deep":        strings.Repeat("[", maxDepth+2) + strings.Repeat("]", maxDepth+2),
+		"too deep":        strings.Repeat("[", configtree.MaxDepth+2) + strings.Repeat("]", configtree.MaxDepth+2),
 	} {
 		t.Run(name, func(t *testing.T) {
-			if _, err := DecodeJSON(strings.NewReader(in)); err == nil {
+			if _, err := configtree.DecodeJSON(strings.NewReader(in)); err == nil {
 				t.Fatal("accepted")
 			}
 		})
@@ -293,7 +295,7 @@ func TestFromYAML_RejectsAliases(t *testing.T) {
 			if err := yaml.Unmarshal([]byte(in), &doc); err != nil {
 				t.Fatal(err)
 			}
-			if _, err := FromYAML(&doc); err == nil {
+			if _, err := configtree.FromYAML(&doc); err == nil {
 				t.Fatal("accepted")
 			}
 		})
@@ -301,7 +303,7 @@ func TestFromYAML_RejectsAliases(t *testing.T) {
 }
 
 func TestApply_NewStringsStayStrings(t *testing.T) {
-	m := &Map{}
+	m := &configtree.Map{}
 	for _, s := range []string{"yes", "1.0", "null", "2026-01-01", "~", "0x1F", "true", "a: b", "- x", "#c"} {
 		m.Set("k"+s, s)
 	}
@@ -338,14 +340,14 @@ func TestApply_WritesWhatWasChecked(t *testing.T) {
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			tree := readTree(t, []byte(tc.src)).(*Map)
+			tree := readTree(t, []byte(tc.src)).(*configtree.Map)
 			tree.Set("w", "9")
 			out, err := Apply([]byte(tc.src), wire(t, tree))
 			if err != nil {
 				t.Fatal(err)
 			}
 			got := readTree(t, out)
-			if !reflect.DeepEqual(stripped(got), stripped(tree)) {
+			if !reflect.DeepEqual(configtree.StripOrigins(got), configtree.StripOrigins(tree)) {
 				t.Fatalf("written file does not hold the edited tree:\n%s", out)
 			}
 		})
@@ -363,12 +365,12 @@ func TestFromYAML_NonFiniteFloatsStayText(t *testing.T) {
 // decoder refuses it, and Apply refuses a tree that does not read back as
 // itself, which is what a merge key would do.
 func TestMergeKeysAreRefused(t *testing.T) {
-	if _, err := DecodeJSON(strings.NewReader(`{"$m":[["<<",{"$m":[["scan","off"]]}]]}`)); err == nil {
+	if _, err := configtree.DecodeJSON(strings.NewReader(`{"$m":[["<<",{"$m":[["scan","off"]]}]]}`)); err == nil {
 		t.Fatal("decoder accepted a merge key")
 	}
-	tree := &Map{}
-	tree.Set("lists", &Map{Keys: []string{"<<"}, Values: []any{
-		&Map{Keys: []string{"all"}, Values: []any{&Map{Keys: []string{"export_render"}, Values: []any{"x.lua"}}}},
+	tree := &configtree.Map{}
+	tree.Set("lists", &configtree.Map{Keys: []string{"<<"}, Values: []any{
+		&configtree.Map{Keys: []string{"all"}, Values: []any{&configtree.Map{Keys: []string{"export_render"}, Values: []any{"x.lua"}}}},
 	}})
 	if _, err := Apply([]byte("lists: {}\n"), tree); !errors.Is(err, ErrBadDraft) {
 		t.Fatalf("Apply wrote a merge key: %v", err)

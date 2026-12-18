@@ -77,7 +77,7 @@ type storedPile struct {
 	Icon    string    `json:"icon"`
 	Created time.Time `json:"created"`
 	Updated time.Time `json:"updated"`
-	// Items are newest first.
+	// Items are in pile order.
 	Items []storedItem `json:"items"`
 }
 
@@ -416,8 +416,8 @@ func mergeTop(refs []entity.Ref, fresh, bumped []storedItem) []storedItem {
 	return out
 }
 
-// evict cuts items, newest first, to limit. [piles.EvictReadFirst] drops
-// read items before unread ones; every other overflow drops the oldest. The
+// evict cuts items in pile order, to limit. [piles.EvictReadFirst] drops
+// read items before unread ones; every other overflow drops the bottom item. The
 // survivors keep their order.
 func evict(items []storedItem, limit int, overflow piles.Overflow) []storedItem {
 	if len(items) <= limit {
@@ -642,5 +642,20 @@ func (s *Store) DeleteFace(ctx context.Context, id string, face entity.Face) err
 			changed = changed || len(d.Piles[pi].Items) != n
 		}
 		return changed, nil
+	})
+}
+
+// MoveItem changes the stack order without rewriting item metadata.
+func (s *Store) MoveItem(ctx context.Context, owner, id string, m piles.Move) error {
+	return s.write(ctx, func(d *document) (bool, error) {
+		i := d.find(owner, id)
+		if i < 0 {
+			return false, piles.ErrNotFound
+		}
+		if d.Piles[i].Key != "" {
+			return false, piles.ErrLocked
+		}
+		err := piles.Place(d.Piles[i].Items, storedItem.ref, m)
+		return err == nil, err
 	})
 }

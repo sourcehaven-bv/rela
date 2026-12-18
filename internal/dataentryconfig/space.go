@@ -41,6 +41,12 @@ type Space struct {
 	// Create lists the entity types the space's Create menu offers, in order.
 	Create []string `yaml:"create,omitempty" json:"create,omitempty"`
 
+	// AfterCreate says where the UI goes after a create from the space's
+	// Create menu or a sidebar group's "+": [SpaceAfterCreateOpen] (the
+	// default, also when empty) opens the new entity, [SpaceAfterCreateStay]
+	// keeps the current page. A UI choice only; it authorizes nothing.
+	AfterCreate string `yaml:"after_create,omitempty" json:"after_create,omitempty"`
+
 	// QuickCreate lists the quick actions of the space's sidebar: create
 	// actions a phone shows as a "+" on its Home tab. Each type must also be
 	// in Create, and there are at most [QuickCreateMax]. Nil: accepted,
@@ -69,6 +75,12 @@ type QuickCreate struct {
 	// "New" and the type's label, in the interface language.
 	Label string `yaml:"label,omitempty" json:"label,omitempty"`
 }
+
+// Values for [Space.AfterCreate].
+const (
+	SpaceAfterCreateOpen = "open"
+	SpaceAfterCreateStay = "stay"
+)
 
 // QuickCreateMax is the most quick actions a space may have, as many as a
 // phone shows.
@@ -139,6 +151,7 @@ func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 		}
 		errs = append(errs, validateIconName(sp.Icon, name)...)
 		errs = append(errs, validateSpaceCreate(sp, name, meta)...)
+		errs = append(errs, validateSpaceAfterCreate(sp, name)...)
 		errs = append(errs, validateSpaceQuickCreate(sp, name, meta)...)
 		if sp.Home != nil {
 			errs = append(errs, validateSpaceHome(*sp.Home, name+".home", cfg)...)
@@ -163,6 +176,17 @@ func validateSpaceCreate(sp Space, name string, meta *metamodel.Metamodel) []str
 		listed[typ] = true
 	}
 	return errs
+}
+
+// validateSpaceAfterCreate checks that `after_create:` is empty, "open" or
+// "stay".
+func validateSpaceAfterCreate(sp Space, name string) []string {
+	switch sp.AfterCreate {
+	case "", SpaceAfterCreateOpen, SpaceAfterCreateStay:
+		return nil
+	}
+	return []string{fmt.Sprintf("%s.after_create: unknown value %q (want %q or %q)",
+		name, sp.AfterCreate, SpaceAfterCreateOpen, SpaceAfterCreateStay)}
 }
 
 // validateSpaceQuickCreate checks `quick_create:`: at most [QuickCreateMax]
