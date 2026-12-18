@@ -123,8 +123,8 @@ func mutableACLCaller(t *testing.T, svc *appbuild.Services, user string) context
 // tier, where it replaces the configured sink, else from sink.
 func auditOf(t *testing.T, svc *appbuild.Services, sink *audit.Memory) []audit.Record {
 	t.Helper()
-	if log := svc.AuditLog(); log != nil {
-		return settledSQLAudit(t, log)
+	if recs, ok := backendtest.AuditRecords(t, svc); ok {
+		return recs
 	}
 	return sink.Records()
 }

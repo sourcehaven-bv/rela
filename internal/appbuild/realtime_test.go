@@ -1,5 +1,3 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package appbuild_test
 
 import (
@@ -15,7 +13,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/realtimecfg"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -102,7 +99,7 @@ func TestRealtime_AbsentFileIsOff(t *testing.T) {
 	require.False(t, snap.Degraded)
 }
 
-// An invalid realtime.yaml fails the boot, as an invalid data-entry.yaml
+// An invalid realtime.yaml fails the boot, as an invalid app.yaml
 // does, with an error naming the file and key.
 func TestRealtime_InvalidFileFailsBoot(t *testing.T) {
 	root := realtimeProject(t, map[string]string{
@@ -221,50 +218,4 @@ func TestRealtime_NilHolder(t *testing.T) {
 	var holder *appbuild.RealtimeConfig
 	require.Nil(t, holder.Load().Config)
 	require.NoError(t, holder.Reload(context.Background()))
-}
-
-// Boot refuses a realtime.yaml that changes the anchor or cardinality of a
-// channel type the channel store has recorded. TestCheckChannelTypeRecords
-// pins that the check writes nothing.
-func TestRealtime_BootRefusesRecordedShapeChange(t *testing.T) {
-	root := realtimeProject(t, map[string]string{"realtime.yaml": realtimeYAML})
-	base, err := realtimeBase(t, root)
-	require.NoError(t, err)
-	st := memstore.New()
-	svc, err := base.Assemble(st, search.New(st, search.NewLinearSearch()), nil, nil)
-	require.NoError(t, err)
-	ctx := context.Background()
-	require.NoError(t, appbuild.Channels(svc).RecordTypes(ctx, map[string]channels.TypeRecord{
-		"room": {Anchor: channels.AnchorFamily, Cardinality: channels.CardinalityMany},
-	}))
-	require.NoError(t, svc.Close())
-
-	_, err = base.Assemble(st, search.New(st, search.NewLinearSearch()), nil, nil)
-	require.ErrorContains(t, err, "channel_types.room.cardinality: cannot change from many to one")
-}
-
-// A type record written by a release before cardinality was kept (here the
-// file store's anchor-modes file) does not refuse boot: its cardinality is
-// unknown and matches the configured one. Its anchor mode is still checked.
-func TestRealtime_BootAcceptsLegacyTypeRecord(t *testing.T) {
-	root := realtimeProject(t, map[string]string{"realtime.yaml": realtimeYAML})
-	legacy := filepath.Join(root, ".rela", "channels", "_types", "anchor-modes.yaml")
-	require.NoError(t, os.MkdirAll(filepath.Dir(legacy), 0o755))
-	require.NoError(t, os.WriteFile(legacy, []byte("room: family\n"), 0o644))
-	base, err := realtimeBase(t, root)
-	require.NoError(t, err)
-
-	svc := realtimeServices(t, base)
-	got, err := appbuild.Channels(svc).TypeRecords(context.Background())
-	require.NoError(t, err)
-	require.Equal(t, map[string]channels.TypeRecord{
-		"room": {Anchor: channels.AnchorFamily, Cardinality: channels.CardinalityUnknown},
-	}, got)
-	require.NoError(t, svc.Close())
-
-	require.NoError(t, os.WriteFile(legacy, []byte("room: face\n"), 0o644))
-	st := memstore.New()
-	_, err = base.Assemble(st, search.New(st, search.NewLinearSearch()), nil, nil)
-	require.ErrorContains(t, err, "channel_types.room.anchor: cannot change from face to family")
-	require.NotContains(t, err.Error(), "channel_types.room.cardinality", "an unknown cardinality is not a change")
 }

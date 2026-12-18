@@ -1,0 +1,5 @@
+package github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig
+
+type github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig.ChangeLog struct{CombineWithin string "yaml:\"combine_within,omitempty\" json:\"combine_within,omitempty\""; HideProperties []string "yaml:\"hide_properties,omitempty\" json:\"hide_properties,omitempty\""; HideSystem bool "yaml:\"hide_system,omitempty\" json:\"hide_system,omitempty\""; ShowValues *bool "yaml:\"show_values,omitempty\" json:\"show_values,omitempty\""}
+	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig.ChangeLog).CombineDuration() time.Duration
+	func (*github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig.ChangeLog).ValuesShown() bool

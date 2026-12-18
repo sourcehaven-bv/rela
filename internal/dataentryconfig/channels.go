@@ -10,7 +10,7 @@ import (
 )
 
 // ChannelPresentation is one entry of the `channels:` block of
-// data-entry.yaml, keyed by channel type: how the SPA presents the message
+// app.yaml, keyed by channel type: how the SPA presents the message
 // types realtime.yaml declares. realtime.yaml stays structural, as
 // schema.yaml does for entities; this block holds the field order, labels
 // and widgets, as `forms:` does.
@@ -322,7 +322,7 @@ func channelFieldKeyErrors(prefix string, field map[string]any) []string {
 	return errs
 }
 
-// ValidateChannels checks what data-entry.yaml says about realtime.yaml.
+// ValidateChannels checks what app.yaml says about realtime.yaml.
 //
 // The `channels:` block: every channel type, message type and property must
 // exist, a widget must suit its property's type, and a required property

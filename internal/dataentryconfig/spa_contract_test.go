@@ -11,7 +11,7 @@ import (
 )
 
 // spaContract is what the web UI must agree with: names this package accepts
-// in data-entry.yaml that the SPA renders or binds. rela-deck's tests read
+// in app.yaml that the SPA renders or binds. rela-deck's tests read
 // testdata/spa_contract.json from the pinned rela module and compare it with
 // the SPA (its locale files, NAMED_COLORS, BUCKET_ORDER and the list keyboard
 // handler). A name on one side only validates here and does nothing there.

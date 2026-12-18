@@ -266,9 +266,14 @@ func resolveConfigDirection(
 func resolveListDirections(
 	s *Schema, lists map[string]dataentryconfig.List, conditionReads func(listID string) map[string]bool,
 ) map[string]v1.List {
+	var operator map[string]dataentryconfig.OperatorColor
+	if s.Cfg != nil {
+		operator = s.Cfg.OperatorColors()
+	}
 	out := make(map[string]v1.List, len(lists))
 	for id, list := range lists {
 		l := list
+		l.GroupBy = dataentryconfig.ResolveListGroupClasses(l.GroupBy, operator)
 		if len(l.Columns) > 0 {
 			cols := make([]dataentryconfig.ListColumn, len(l.Columns))
 			copy(cols, l.Columns)
@@ -454,7 +459,7 @@ func resolveCalendarFieldDirection(
 }
 
 // aboutDescription is the deployment description shown by the SPA's global
-// "About" help (TKT-DUQBD0). The data-entry.yaml `app.description` wins when set
+// "About" help (TKT-DUQBD0). The app.yaml `app.description` wins when set
 // (it is the UI-app-specific text); otherwise it falls back to the metamodel's
 // top-level `description` (the schema-level prose added in TKT-0YBFT8). Empty
 // when neither is set — the SPA hides the About button.

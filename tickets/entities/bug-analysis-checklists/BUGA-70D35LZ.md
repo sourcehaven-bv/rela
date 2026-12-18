@@ -38,10 +38,12 @@ the type, condition compile. Only a clause the predicate engine cannot express
 but the legacy matcher accepts keeps the fallback (sentinel
 `predicatefns.ErrNotTranspilable`). For a rule without `entity_type:`, a `when:`
 property a type lacks excludes that type. `rela validate`, the app build and
-Configure call it, so a broken rule refuses the schema. `validation.ErrorReport`
-builds one `RuleError` list; `rela analyze validations -o json`, `rela validate
--o json` and MCP `analyze` carry it as `errors` and never report "passed" when a
-rule did not run. Unknown `has_relation`/`count_relations` errors name
+Configure call it, so a broken rule refuses the schema. `validation.Result.Errors()`
+builds one `RuleError` list from the load errors, script errors and unread rows;
+`rela analyze validations -o json` and `rela validate -o json` carry it as
+`errors`, and MCP `analyze` builds the same list with
+`validator.RuleResult.Errors`. None of them report "passed" when a rule did not
+run. Unknown `has_relation`/`count_relations` errors name
 `related(...)` and `relations:`.
 
 Tests: CheckRules table test; one test per JSON/MCP surface with a failing rule.

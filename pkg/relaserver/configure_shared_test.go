@@ -55,7 +55,7 @@ func createTask(t *testing.T, srv *server, props map[string]any) string {
 	return e.ID
 }
 
-var sharedACL = strings.Replace(cfgACL, "    write: [task]", "    create: [task]\n    write: [task]", 1)
+var sharedACL = strings.Replace(cfgACL, "    permissions:", "    create: [task]\n    permissions:", 1)
 
 func writeProject(t *testing.T, files map[string]string) string {
 	t.Helper()
@@ -69,7 +69,7 @@ func writeProject(t *testing.T, files map[string]string) string {
 func diskProject(t *testing.T) string {
 	t.Helper()
 	return writeProject(t, map[string]string{
-		"schema.yaml": cfgSchema, "data-entry.yaml": cfgDataEntry, "acl.yaml": sharedACL,
+		"schema.yaml": cfgSchema, "app.yaml": cfgDataEntry, "acl.yaml": sharedACL,
 	})
 }
 

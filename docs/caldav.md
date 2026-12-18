@@ -41,7 +41,7 @@ assertion in `X-Auth-Assertion`. rela never sees the token.
 
 ## 1. Configure the CalDAV collection
 
-In `data-entry.yaml`:
+In `app.yaml`:
 
 ```yaml
 caldav:
@@ -263,6 +263,20 @@ to-do can still save the fields it may write. `read_only:` is the right tool for
 however well-behaved, gets to own the title" — the write still succeeds for the
 fields a client legitimately owns.
 
+**A hidden property.** When a role's `visible:` block hides a mapped property,
+the client gets the to-do without its value: an empty text, no date, or an open
+to-do for a hidden status. "Unchanged" means equal to that to-do. A client that
+sends it back can still save the other fields, and the hidden value stays. A
+change to the hidden property refuses the whole update, also when the new value
+happens to equal the stored one, so a caller cannot find the value by guessing.
+A field in `read_only:` is still discarded without a refusal.
+
+A caller who cannot see the status property can therefore not complete a to-do.
+A caller who cannot see the `completed_at:` property cannot reopen one, and
+cannot complete one when the client also sends a completion time, as most
+clients do. A completion time sent for a to-do that is already completed is
+ignored when the caller has no stored one to see.
+
 **Neither refuses the write on the wire.** A denied CalDAV update answers `2xx`
 carrying the entity **as it actually stands**, with the `ETag` suppressed — the
 same shape `read_only:` uses, and the same one Apple's CalendarServer uses for
@@ -279,11 +293,15 @@ and `404` would delete a to-do that still exists. See
 for the wire evidence.
 
 The consequence to be aware of: **a CalDAV client cannot be used to probe
-permissions.** A refused write is indistinguishable from an accepted one by
+permissions to change a field.** A refused write is indistinguishable from an accepted one by
 status alone. Anything needing an authoritative answer uses the HTTP API, which
 still answers `403`.
 
-A denied **create** is the exception — it answers `404`, because there is no
+A refusal by a `relations:` rule is an exception: adding a to-do to a
+collection or taking it out of one answers `403`. See
+[Relation rules on every write path](acl-security.md#relation-rules-on-every-write-path).
+
+A denied **create** is another exception — it answers `404`, because there is no
 stored entity to serve back and nothing exists at that href. That leaves no
 divergent local copy, since the client's item never became a server resource.
 

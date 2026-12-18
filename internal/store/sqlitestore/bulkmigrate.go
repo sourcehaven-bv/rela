@@ -44,9 +44,9 @@ func (s *Store) SwapRelationEndpoints(ctx context.Context, relType string) (int,
 	editorUser, editorTool := store.AttributionColumns(ctx)
 	res, err := s.write(ctx,
 		`UPDATE relations SET from_id = to_id, to_id = from_id, updated_at = ?,
-		        last_edited_by_user = ?, last_edited_by_tool = ?
+		        last_edited_by_user = ?, last_edited_by_tool = ?, proposal = ?
 		  WHERE rel_type = ? AND from_id <> to_id`,
-		sqlitedb.FormatTime(time.Now()), editorUser, editorTool, relType)
+		sqlitedb.FormatTime(time.Now()), editorUser, editorTool, store.ProposalFrom(ctx).Column(), relType)
 	if err != nil {
 		if isUniqueViolation(err) {
 			return 0, fmt.Errorf(

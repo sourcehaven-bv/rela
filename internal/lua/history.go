@@ -208,5 +208,12 @@ func versionToTable(ls *lua.LState, m store.VersionMeta) *lua.LTable {
 		tags.Append(lua.LString(name))
 	}
 	t.RawSetString("tags", tags)
+	if p := m.Proposal; !p.IsZero() {
+		by := ls.NewTable()
+		by.RawSetString("changeset", lua.LString(p.Changeset))
+		by.RawSetString("user", lua.LString(p.User))
+		by.RawSetString("tool", lua.LString(p.Tool))
+		t.RawSetString("proposed_by", by)
+	}
 	return t
 }

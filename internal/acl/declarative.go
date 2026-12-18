@@ -135,6 +135,13 @@ func NewDeclarative(p *Policy, g Graph, fm FaceMatcher, opts ...DeclarativeOptio
 	if err := checkGrantConditions(p); err != nil {
 		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
 	}
+	normalizeRowGrants(p)
+	if err := validateRowGrants(p); err != nil {
+		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
+	}
+	if err := checkRowConditions(p); err != nil {
+		return nil, fmt.Errorf("acl: NewDeclarative: %w", err)
+	}
 	d := &Declarative{policy: p, graph: g, faceMatcher: fm}
 	for _, opt := range opts {
 		opt(d)
@@ -229,6 +236,20 @@ func (d *Declarative) ReadableFacesByType(
 		return nil, err
 	}
 	return ReadableFacesByType(ctx, r, idsByType)
+}
+
+// ReadsEveryRow reports whether the principal on ctx reads every row of
+// entityType on face, whatever the row holds and whether or not one is
+// stored ([ReadQueryResult.ReadsEveryRow]). It reads no row, so its answer
+// never shows that a row exists.
+//
+//archplan:guard=authz reason="policy-only read question for a write's hidden faces"
+func (d *Declarative) ReadsEveryRow(ctx context.Context, entityType string, face entity.Face) (bool, error) {
+	r, err := d.RequestFrom(ctx)
+	if err != nil {
+		return false, err
+	}
+	return r.ReadQuery(ctx, entityType).ReadsEveryRow(face), nil
 }
 
 // RequestFrom returns the per-operation [Request] the operation's edge

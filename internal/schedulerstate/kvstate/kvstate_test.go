@@ -80,3 +80,22 @@ func TestEndedRunsAreCapped(t *testing.T) {
 	require.Contains(t, doc.Runs, "r24", "the newest runs are the ones kept")
 	require.NotContains(t, doc.Runs, "r14")
 }
+
+// TestStartRun_OfAnOlderRelease pins that a run which an older release queued
+// gets the attempt of its task.
+func TestStartRun_OfAnOlderRelease(t *testing.T) {
+	ctx := context.Background()
+	kv := newKV(t)
+	require.NoError(t, kv.Put(ctx, kvstate.StateKey, []byte(`{"tasks":{"t":{"failures":1}},
+		"runs":{"r1":{"ID":"r1","Task":"t","Status":"queued"}}}`)))
+	store, err := kvstate.New(kv)
+	require.NoError(t, err)
+	now := time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
+	run, err := store.StartRun(ctx, "r1", "node", now, now.Add(time.Hour))
+	require.NoError(t, err)
+	require.Equal(t, "r1", run.Attempt)
+	got, err := store.Load(ctx, []string{"t"})
+	require.NoError(t, err)
+	require.Equal(t, "r1", got["t"].Attempt)
+	require.Equal(t, 1, got["t"].Failures)
+}

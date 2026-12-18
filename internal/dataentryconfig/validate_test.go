@@ -12,7 +12,7 @@ import (
 )
 
 // TestValidTopLevelKeysMatchConfigStruct guards the same drift class as
-// BUG-5XIN07 (the metamodel loader's whitelist), applied to data-entry.yaml:
+// BUG-5XIN07 (the metamodel loader's whitelist), applied to app.yaml:
 // validTopLevelKeys is a hand-maintained duplicate of the Config struct's
 // top-level yaml tags, so a newly-added field could be silently rejected by
 // checkUnknownKeys. This asserts every top-level yaml tag on Config is
@@ -2018,7 +2018,7 @@ func TestValidateNavigation_Open(t *testing.T) {
 		{
 			"flyout on a non-list entry",
 			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, NavPlacement: NavPlacement{Open: "flyout"}}},
-			`navigation "Settings": open: flyout is only supported on a list entry`,
+			`navigation "Settings": open: flyout is only supported on a list entry or named dashboard`,
 		},
 		{
 			"unknown value",
@@ -3767,6 +3767,15 @@ func TestValidateApp_WorldSwitcher(t *testing.T) {
 			!strings.Contains(errs[0], `"header" or "none"`) {
 
 			t.Errorf("validateWorldSwitcher(%q) = %v, want one error naming the key and the values", v, errs)
+		}
+	}
+}
+
+func TestDashboardFlyoutDestination(t *testing.T) {
+	for _, d := range []DashboardRef{"mine", DefaultDashboard, ""} {
+		entry := NavigationEntry{Dashboard: d, NavPlacement: NavPlacement{Open: NavOpenFlyout}}
+		if ok := len(validateNavOpen(entry, "Mine")) == 0; ok != (d == "mine") {
+			t.Errorf("dashboard %q allowed = %v", d, ok)
 		}
 	}
 }

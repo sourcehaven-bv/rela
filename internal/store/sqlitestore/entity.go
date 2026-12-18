@@ -142,21 +142,22 @@ func (s *Store) createEntityLocked(ctx context.Context, e *entity.Entity) error 
 	el := reconcile.EntityRowColumns(e.Ref(), e.Type, readProps, e.Content)
 
 	editorUser, editorTool := store.AttributionColumns(ctx)
-	o := originColumns(store.OriginFrom(ctx))
+	o := originValues(ctx)
 	// The NOT EXISTS clauses keep a soft-deleted id held until it is purged,
 	// and a retired id or its successor held for good. They sit in the INSERT itself so no
 	// mark can land between probe and write.
-	res, err := s.write(ctx, `INSERT INTO entities (id, face, type, properties, content, updated_at,
+	res, err := s.write(ctx, `INSERT INTO entities (id, face, type, properties, content, updated_at, id_since,
 		                      last_edited_by_user, last_edited_by_tool,
 		                      origin_kind, origin_source, origin_source_face,
-		                      origin_source_type, origin_definition, mention_targets, search_text,
+		                      origin_source_type, origin_definition, proposal, mention_targets, search_text,
 		                      element_hash, element_fp0, element_fp1, element_fp2, element_fp3)
-		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+		SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
 		WHERE NOT EXISTS (SELECT 1 FROM marked_entities WHERE lower(id) = lower(?))
 		  AND NOT EXISTS (SELECT 1 FROM retired_ids
 		                  WHERE lower(id) = lower(?) OR lower(successor) = lower(?))`,
-		e.ID, string(e.Face), e.Type, props, e.Content, sqlitedb.FormatTime(updated), editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, mentionTargetsJSON(e.Content),
+		e.ID, string(e.Face), e.Type, props, e.Content, sqlitedb.FormatTime(updated),
+		sqlitedb.FormatTime(updated), editorUser, editorTool,
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, o.proposal, mentionTargetsJSON(e.Content),
 		search.IndexText(e), el.Hash, el.Limbs[0], el.Limbs[1], el.Limbs[2], el.Limbs[3], e.ID, e.ID, e.ID)
 	var inserted int64
 	if err == nil {
@@ -217,15 +218,16 @@ func (s *Store) UpdateEntity(ctx context.Context, e *entity.Entity) error {
 	// Every update restamps the origin, so an unmarked write clears a copy
 	// marker: the columns describe the most recent write (see store.Origin).
 	editorUser, editorTool := store.AttributionColumns(ctx)
-	o := originColumns(store.OriginFrom(ctx))
+	o := originValues(ctx)
 	res, err := s.write(ctx, `UPDATE entities SET type = ?, properties = ?, content = ?, updated_at = ?,
 		    last_edited_by_user = ?, last_edited_by_tool = ?,
 		    origin_kind = ?, origin_source = ?, origin_source_face = ?,
-		    origin_source_type = ?, origin_definition = ?, mention_targets = ?, search_text = ?,
+		    origin_source_type = ?, origin_definition = ?, proposal = ?, mention_targets = ?, search_text = ?,
 		    element_hash = ?, element_fp0 = ?, element_fp1 = ?, element_fp2 = ?, element_fp3 = ?
 		WHERE id = ? AND face = ?`,
 		e.Type, props, e.Content, sqlitedb.FormatTime(updated), editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, mentionTargetsJSON(e.Content), search.IndexText(e),
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, o.proposal,
+		mentionTargetsJSON(e.Content), search.IndexText(e),
 		el.Hash, el.Limbs[0], el.Limbs[1], el.Limbs[2], el.Limbs[3],
 		e.ID, string(e.Face))
 	if err != nil {

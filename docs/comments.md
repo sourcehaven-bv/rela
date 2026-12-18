@@ -138,7 +138,7 @@ A comment is refused when the request has no resolvable identity, rather than
 being stored as `unknown`. A comment nobody is recorded as having written could
 never satisfy an `-own` check, so its author could neither edit nor delete it.
 
-If you run rela-server without authentication, set `RELA_DATAENTRY_USER` or
+If you run rela-server without authentication, set `RELA_DEV_USER` or
 point `-principal-header` at whatever your proxy injects.
 
 ## The three anchor kinds
@@ -155,7 +155,7 @@ hover when it has none.
 ### Section
 
 Attaches to a view section by its operator-authored `sectionId` from
-`data-entry.yaml`. Also a name, so also drift-free.
+`app.yaml`. Also a name, so also drift-free.
 
 ### Text range
 

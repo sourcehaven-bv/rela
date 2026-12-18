@@ -49,3 +49,11 @@ func TestNavEntryWeight(t *testing.T) {
 		t.Errorf("flyout entry Weight = %q", got.Weight)
 	}
 }
+
+func TestNamedDashboardFlyout(t *testing.T) {
+	entry := dataentryconfig.NavigationEntry{Dashboard: "mine", NavPlacement: dataentryconfig.NavPlacement{Open: "flyout"}}
+	got := navEntryToSidebarItem(entry, nil)
+	if got.Href != "/dashboard/mine" || got.Flyout == nil || got.Flyout.Dashboard != "mine" || got.Flyout.List != "" {
+		t.Fatalf("dashboard: %+v", got)
+	}
+}

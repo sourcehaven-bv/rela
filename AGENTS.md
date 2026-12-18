@@ -149,6 +149,18 @@ your session id or `"$(hostname)-$$"`:
   callback back. `TestSearchFieldScope_AgreesWithFieldVerdicts` pins the
   compiled scope to `FieldVerdicts`; `storetest.RunFieldScopeSearchTests` pins
   every backend.
+- **Whether a role applies to a row can depend on the row (TKT-3X3P163).** A
+  `read:`, `update:` or `delete:` entry may carry a `when:` on the entity's
+  stored properties. `acl.RoleDef.Rows` holds those entries, apart from the
+  plain verb lists, so code that reads only `role.Read` or
+  `Request.RoleGrantsVerbOnFace` misses them and fails closed. Decide about a
+  stored row with `acl.RolesOnRow`, about a create with
+  `acl.RolesOnNewRow`, and about a past version with
+  `acl.RolesOnUnknownRow`. `RoleDef.Widest` is for reports and load checks
+  that ask "can this ever be allowed", never for a decision. In a store
+  query the condition goes in `GraphQuery.Any` branches, not in the top-level
+  `Props`. A write whose verdict depends on the row
+  (`acl.WriteDependsOnRow`) is authorized again inside its transaction.
 - **Read-out paths go through visibility wrappers, base readers stay ungated.**
   Read-side ACL (entity row-gating + field-level `visible:` redaction) is
   enforced by `internal/visibility` decorators (`Reader`, the tracer decorator)
@@ -239,7 +251,7 @@ your session id or `"$(hostname)-$$"`:
   (a form save that renders every field). If you are writing a _subset_, you
   want `PatchEntity`.
 - **The configuration is not a secret; the data is.** `schema.yaml`,
-  `data-entry.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
+  `app.yaml`, `acl.yaml`, `schedules.yaml`, `scripts/`, `actions/`,
   `templates/` are operator-authored files that live in the repo — routinely a
   public one, as in any open-source app. Their _contents are already disclosed_.
   So list names, view/kanban/document/form/action names, entity and property
@@ -444,6 +456,8 @@ Subsystems (see each package's doc comment for details):
 | `internal/autocascade`      | Cascade orchestration (runs automation side-effects)                                                       |
 | `internal/ai`               | OpenAI-compatible LLM provider (used from Lua)                                                             |
 | `internal/migration`        | Schema migrations for project YAML files                                                                   |
+| `internal/configtree`       | Plain-tree form of config files; the allowlist classifying a change (editable/locked/protective)         |
+| `internal/configpipe`       | Config pipeline: ordered steps over the config file set, per-step classified changes (`rela config`)      |
 | `internal/cmdexec`          | Safe external-command core (argv, no shell, `{in}`/`{out}`, timeout, cap) shared by attachment + transform |
 | `internal/transform`        | View-export engine: markdown `Renderer` → external-tool format conversion (the `transforms:` registry)     |
 | `internal/check`            | Prose-check engine: runs the `checkers:` registry over entity bodies, one finding shape for every tool     |
@@ -520,9 +534,10 @@ The rules for touching storage, comments, versioning and data migration are in
   `Test*Concurren*`, `Test*Race*` and `Test*Parallel*`, plus subtests with
   those names in the shared conformance suites. A push to `develop` or `main`
   runs the whole suite under `-race` and files an issue when it fails. The
-  Postgres Backend job always runs under `-race`. Name a test that races
-  goroutines on purpose to match, so it gates the merge; a matching subtest
-  under another parent only counts if the script lists its path. Don't add
+  Postgres Backend job runs under `-race`, except most of `internal/httpapi`.
+  Name a test that races goroutines on purpose to match, so it gates the
+  merge; a matching subtest under another parent only counts if the script
+  lists its path. Don't add
   `//go:build !race` tags.
 
 ## Coverage

@@ -111,8 +111,10 @@ func (s *mcpServices) current() *appbuild.Services {
 // [openProject]. In tenant mode the operator who can launch `rela mcp`
 // already holds the base DSN, so the trust boundary is unchanged, but the
 // session opens only the named tenant's store.
-func newMCPServices(startDir, org, runAs string) (*mcpServices, error) {
-	svc, closer, err := openProject(startDir, org, appbuild.WithACL(acl.NopACL{}))
+//
+// Production passes no opts. A test passes [appbuild.WithProposals].
+func newMCPServices(startDir, org, runAs string, opts ...appbuild.Option) (*mcpServices, error) {
+	svc, closer, err := openProject(startDir, org, append(opts, appbuild.WithACL(acl.NopACL{}))...)
 	if err != nil {
 		return nil, err
 	}
@@ -457,6 +459,9 @@ func (s *mcpServices) deps(svc *appbuild.Services) relamcp.Deps {
 	// Assigned only when set, like Leases above.
 	if recs := appbuild.Records(svc); recs != nil {
 		deps.Records = recs
+	}
+	if p := appbuild.Proposals(svc); p != nil {
+		deps.EntityManager, deps.Proposals = p.Mutations, p.Writer
 	}
 	deps.Channels = channelDeps(svc)
 	// NewConverter only refuses a nil manager.

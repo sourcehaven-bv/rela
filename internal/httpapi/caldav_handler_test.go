@@ -1220,10 +1220,8 @@ func TestRedactEntityFields_HidesProperties(t *testing.T) {
 	}
 }
 
-// TestRedactEntityFields_HidingBodyClearsContent pins the body case. `visible:`
-// names properties and has no vocabulary for the markdown body, so a collection
-// mapping `description: body` would otherwise leak exactly what a `body`
-// redaction was asked to hide.
+// TestRedactEntityFields_HidingBodyClearsContent pins that hiding a property
+// named `body` clears the content.
 func TestRedactEntityFields_HidingBodyClearsContent(t *testing.T) {
 	e := entity.New("TSK-1", "task")
 	e.Properties = map[string]any{"title": "Buy milk"}
@@ -1650,7 +1648,9 @@ func TestDynamicCollections_CreateInStaticNeedsNoRelation(t *testing.T) {
 	}
 }
 
-// TestDynamicCollections_FailedLinkRemovesTheOrphan pins the compensation.
+// TestDynamicCollections_FailedLinkRemovesTheOrphan pins that no orphan stays.
+// The compensating delete itself is pinned by
+// TestCalDAV_CreateRunsRelationChecks.
 //
 // If the driver edge cannot be created, the entity must not survive: an entity
 // in the type but in no collection is invisible in every CalDAV view, so the
@@ -1673,7 +1673,7 @@ func TestDynamicCollections_FailedLinkRemovesTheOrphan(t *testing.T) {
 	app.State().Cfg.CalDAV.Dynamic["project_tasks"] = dyn
 
 	b := &caldavBackend{app: app, baseURL: "https://example.test"}
-	before := countStoredEntities(t, app, "task")
+	before := countStoredTasks(t, app)
 
 	if _, err := b.PutCalendarObject(t.Context(),
 		b.calendarPath("project_tasks--PRJ-1")+"ORPHAN.ics",
@@ -1681,17 +1681,17 @@ func TestDynamicCollections_FailedLinkRemovesTheOrphan(t *testing.T) {
 		t.Fatal("a create whose driver link fails must not report success")
 	}
 
-	if after := countStoredEntities(t, app, "task"); after != before {
+	if after := countStoredTasks(t, app); after != before {
 		t.Errorf("the entity survived a failed link (%d → %d tasks) — it exists in "+
 			"no collection, so the user cannot see or fix it", before, after)
 	}
 }
 
-// countStoredEntities counts stored entities of a type.
-func countStoredEntities(t *testing.T, app *App, typ string) int {
+// countStoredTasks counts the stored tasks.
+func countStoredTasks(t *testing.T, app *App) int {
 	t.Helper()
 	n := 0
-	for e, err := range app.Services().Store.ListEntities(t.Context(), store.EntityQuery{Type: typ, Faces: store.InWorld(store.TrivialScope())}) {
+	for e, err := range app.Services().Store.ListEntities(t.Context(), store.EntityQuery{Type: "task", Faces: store.InWorld(store.TrivialScope())}) {
 		if err != nil {
 			t.Fatalf("ListEntities: %v", err)
 		}

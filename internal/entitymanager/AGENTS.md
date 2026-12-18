@@ -78,6 +78,11 @@ read (raw) → read gate → IsLocked guard → authorize → field gate → mer
 - The gate constrains **caller-authored** changes only. Automation-derived
   properties are system writes and are deliberately not gated, or a user who
   cannot author `status` could never trigger an automation that sets it.
+- On a `FieldGated` handle the same gate asks the `relations:` rules for
+  every edge the caller adds or removes (`relation_op_gate.go`). A new write
+  that adds or removes a caller's edge calls `checkRelationCreate` or
+  `checkRelationRemove` after the ACL and the read gate of both ends. Cascade
+  deletes, scope clears and type conversions do not ask, on purpose.
 - **Elevation is total**: `bypass_acl` skips the field gate as well as the
   row ACL, and `recordACLBypass` still fires. A half-elevated handle that
   silently drops some property writes is the confusing contract the
@@ -168,6 +173,106 @@ wiring boundary is explicit.
   with the size of a result set (banned) or is it a fixed, single-subject
   computation the caller explicitly requested (fine)? Don't cite this rule to
   block the latter.
+
+## Planning a changeset op
+
+`Changesets.Plan` (`changeset_plan.go`) checks a proposed write as its proposer
+and writes nothing. It runs on a copy of the manager whose store refuses
+writes, and it asks `acl.DecideProposal` instead of `AuthorizeWrite`. Only that
+copy may ask it; `TestProposalDecisionCallers` pins the files that do.
+
+- The caller records a refusal as `denied-write` and limits the rate of calls.
+  `Plan` does neither.
+- The `relations:` rules of a proposed edge are the ones a `FieldGated` write
+  asks (`judgeRelationOp`). `edgeSources` judges the source with the rows and
+  values of the earlier ops. A row they create counts as hidden unless the
+  proposer reads every row of its type and face, so a role with a conditional
+  read can be refused an edge that a live write after the create would allow.
+  Do not add a second relation gate to the planner.
+- A new check in an ordinary write belongs in `Plan` too, unless it is in the
+  next list.
+- Only the apply checks these, because they depend on several ops, or on what
+  a hook or an automation does: refusals by before-save hooks; the soft
+  findings that strict validation refuses, which Plan returns as warnings; relation rules, bounds, scopes and ownership;
+  `enforce: write` rules; channel delete guards; a delete that takes along an
+  entity a later op names. A condition that reads stored relations does not
+  see the earlier ops, and neither does the check on stored unique values.
+  Whether the proposer may read or write a stored row is judged on its stored
+  values, and a row ref on the stored faces of its source.
+- A refusal and a warning of `Plan` must not say more about hidden data than the
+  ordinary write does. So every delete gets the same warning. The caller refuses
+  a delete without cascade when `PlannedOp.TakesRelations` is set.
+- The apply must ask the `relations:` rules again. An edge can be allowed only
+  because an earlier op patches its source, and `Needs` lists creates, not
+  patches.
+- Only ids that rela generated are reserved. A proposer must not be able to
+  move the numbering of live creates by choosing an id.
+
+## Applying a changeset
+
+`Changesets.Apply` (`changeset_apply.go`) writes the ops that a reviewer
+accepted, as that reviewer, in one store transaction. The caller passes all ops
+of the changeset with their state, and a `Record` callback that stores the
+outcomes in the same transaction. The steps run in this order:
+
+1. **fold** (`changeset_fold.go`): merge the ops per row, on op data only. Each op must
+   build on the value of the selected op before it. So a change that the
+   reviewer left out or edited never comes back through a later one. Step 2
+   compares the first patch of a created row with what the create gives.
+2. **judge** (`changeset_judge.go`, `changeset_deletes.go`): every check of who
+   the reviewer is and what is stored. No hook runs before all of them pass. Only
+   the rights of relation triggers are decided later, in step 4, because they need
+   the created rows. Stored
+   values are compared with the proposed base only after the gates, and a
+   conflict names the property, never a value.
+3. **prepareWrites** (`changeset_write.go`): hooks, automations that set values, and
+   validation. The channel guards go last, and every later failure undoes them.
+4. **storeAll**: one `auditTx` with a time limit. It first compares
+   the judged rows, relations and deletes with the transaction's state. A difference judges the
+   selection again, once.
+5. **followUp** (`changeset_followup.go`): versions, aliases, cascades, relations from
+   references in rows, and queued functions. These are not in the transaction. A
+   failure is logged. For a create or update it also shows as a code on the
+   outcome.
+
+Rules for changes here:
+
+- A new check in an ordinary write belongs in step 2 when it asks about the
+  reviewer, and in step 4 when it counts relations or several rows.
+- Every write needs its own ctx from `applyRun.as`, because the proposal on it
+  names the reviewer who edited that op.
+- Bounds, scopes, ownership and relation rules are judged over all relations and
+  updated rows together, before the first of them is written.
+- Step 2 asks the `relations:` rules of every relate and unrelate again
+  (`applyRun.edgeSources`). It judges the source as the selection writes it:
+  the candidate of a create, the updated row of a patch. So a patch in the
+  selection can allow an edge, or refuse it, whatever its place in the order.
+  Row refs are judged by the manager's own gate.
+- Step 4 marks its ctx with `store.ContextReadsView` where a rule must see the
+  selection. The ACL graph and the `related(...)` binder then read the open
+  transaction. A trigger on a stored row stays unmarked, as on an ordinary
+  relation write. A new reader that a condition uses must be wired through
+  `store.ReadsView` too.
+- A relation in the selection neither grants nor takes away a right that the
+  selection needs. The gates of step 2 read the state from before the
+  transaction. `judgedGuard` and `triggerWrites` (`changeset_decided.go`) do the
+  same for what step 4 still asks: the permission of a transition, and the right
+  of a trigger to write a row. That is decided per row, because a selection can
+  create one face of an entity whose other face is stored. A `when:` condition
+  does see the selection. A store that cannot roll back has no separate earlier
+  state, so there a trigger is judged on the current one.
+- A relation that goes only because another one changes (`on_change: clear`)
+  must be listed in `ApplyRequest.Clears` when the reviewer can see it.
+  Otherwise the apply fails with a `ClearsError`. One that the reviewer cannot
+  see is deleted as on an ordinary write. Each relation that can have such an
+  effect gets the same warning, so it does not tell whether one was there.
+- Versions are recorded from the rows as they are at the end of the transaction
+  (`readFinal`), so they include what a trigger wrote.
+- Report a refusal through `refuseRow`, which names the ops that hold the
+  refused value. Do not refuse every op on the row.
+- A store that cannot roll back keeps what was written before a failure.
+  `ApplyError.Written` names the ops that stayed as a whole.
+- CI runs the tests named `TestApply_` on SQLite and Postgres too.
 
 See `docs/server-security.md` (schema reference), `.ignored/acl-design.md` (design
 rationale, four-layer model: users → groups → roles → local roles), and

@@ -13,6 +13,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -48,7 +49,7 @@ func TestDatabaseFileName_MatchesAppbuild(t *testing.T) {
 func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	src := t.TempDir()
 	writeTestFile(t, src, "schema.yaml", testSchema)
-	writeTestFile(t, src, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, src, "app.yaml", testDataEntry)
 	writeTestFile(t, src, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 
 	root := t.TempDir()
@@ -64,7 +65,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 
 	p, err := openBackend(root, nil)
 	require.NoError(t, err)
-	require.False(t, p.NeedsSetup(), "data-entry.yaml comes from the database")
+	require.False(t, p.NeedsSetup(), "app.yaml comes from the database")
 	_, err = ExportConfig(context.Background(), root, t.TempDir())
 	require.ErrorIs(t, err, localproject.ErrInUse, "the open project holds the database")
 	require.NoError(t, p.Close())
@@ -80,7 +81,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 	_, err = ExportData(ctx, root, out)
 	require.NoError(t, err)
 	assert.FileExists(t, filepath.Join(out, "schema.yaml"))
-	assert.FileExists(t, filepath.Join(out, "data-entry.yaml"))
+	assert.FileExists(t, filepath.Join(out, "app.yaml"))
 	assert.FileExists(t, filepath.Join(out, "entities", "docs", "DOC-1.md"))
 
 	_, err = ExportConfig(ctx, root, out)
@@ -92,7 +93,7 @@ func TestDatabaseProject_OpensAndRoundTrips(t *testing.T) {
 }
 
 // A project whose schema lives only in its database, with no
-// data-entry.yaml, can still be set up: setup reads the schema the services
+// app.yaml, can still be set up: setup reads the schema the services
 // loaded, not the disk.
 func TestDatabaseProject_SetupFromDatabaseSchema(t *testing.T) {
 	src := t.TempDir()
@@ -121,7 +122,7 @@ func TestNewDocumentFromTemplate(t *testing.T) {
 	useTestDocumentsRoot(t)
 	tmpl := t.TempDir()
 	writeTestFile(t, tmpl, "schema.yaml", testSchema)
-	writeTestFile(t, tmpl, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, tmpl, "app.yaml", testDataEntry)
 	writeTestFile(t, tmpl, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 
 	dir := t.TempDir()
@@ -154,7 +155,7 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	dir := t.TempDir()
 
 	noSchema := t.TempDir()
-	writeTestFile(t, noSchema, "data-entry.yaml", testDataEntry)
+	writeTestFile(t, noSchema, "app.yaml", testDataEntry)
 	dest := filepath.Join(dir, "A.rela")
 	require.ErrorContains(t, NewDocument(context.Background(), noSchema, dest), "no schema.yaml")
 	assert.NoFileExists(t, dest)
@@ -167,7 +168,7 @@ func TestNewDocumentFromTemplate_RefusesAndCleansUp(t *testing.T) {
 	assert.NoFileExists(t, dest, "a failed creation leaves no half-made document")
 }
 
-// A document with no data-entry.yaml is set up inside the document, so the
+// A document with no app.yaml is set up inside the document, so the
 // generated config travels with it.
 func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	useTestDocumentsRoot(t)
@@ -184,5 +185,82 @@ func TestDocument_SetupStoresConfigInside(t *testing.T) {
 	reopened := openTest(t, dest)
 	require.False(t, reopened.NeedsSetup())
 	assert.Equal(t, "Notes", reopened.Name())
-	assert.NoFileExists(t, filepath.Join(dir, "data-entry.yaml"))
+	assert.NoFileExists(t, filepath.Join(dir, "app.yaml"))
+}
+
+// TestRenameOldConfig_Document pins that a document storing the old config
+// name is refused with an error the desktop can recognize, and opens once
+// RenameOldConfig renamed the stored file.
+func TestRenameOldConfig_Document(t *testing.T) {
+	useTestDocumentsRoot(t)
+	ctx := context.Background()
+	tmpl := t.TempDir()
+	writeTestFile(t, tmpl, "schema.yaml", testSchema)
+	dest := filepath.Join(t.TempDir(), "Old.rela")
+	require.NoError(t, NewDocument(ctx, tmpl, dest))
+	require.NoError(t, storeDocumentConfig(ctx, dest, "data-entry.yaml", []byte(testDataEntry)))
+
+	_, err := openBackend(dest, nil)
+	require.Error(t, err)
+	assert.True(t, IsOldConfigInDatabase(err), "err = %v", err)
+
+	renamed, err := RenameOldConfig(ctx, dest)
+	require.NoError(t, err)
+	assert.True(t, renamed)
+
+	p, err := openBackend(dest, nil)
+	require.NoError(t, err)
+	assert.False(t, p.NeedsSetup())
+	require.NoError(t, p.Close())
+
+	renamed, err = RenameOldConfig(ctx, dest)
+	require.NoError(t, err)
+	assert.False(t, renamed, "nothing left to rename")
+}
+
+// TestRenameOldConfig_Folder pins the folder cases: no database means
+// nothing to rename, an old name on disk is refused with its own error, and
+// a database that stores the old name is renamed.
+func TestRenameOldConfig_Folder(t *testing.T) {
+	useTestDocumentsRoot(t)
+	ctx := context.Background()
+
+	root := t.TempDir()
+	writeTestFile(t, root, "schema.yaml", testSchema)
+	renamed, err := RenameOldConfig(ctx, root)
+	require.NoError(t, err)
+	assert.False(t, renamed, "no database")
+
+	writeTestFile(t, root, "data-entry.yaml", testDataEntry)
+	_, err = openBackend(root, nil)
+	require.Error(t, err)
+	assert.False(t, IsOldConfigInDatabase(err), "a file on disk is renamed on disk")
+	renamed, err = RenameOldConfig(ctx, root)
+	assert.False(t, renamed)
+	require.ErrorIs(t, err, config.ErrRenamedFile)
+	require.NotErrorIs(t, err, config.ErrRenamedStored)
+
+	db := t.TempDir()
+	writeTestFile(t, db, "schema.yaml", testSchema)
+	writeTestFile(t, db, "app.yaml", testDataEntry)
+	p, err := openBackend(db, nil)
+	require.NoError(t, err)
+	require.NoError(t, p.Close())
+	_, paths, err := localproject.DiscoverProject(db)
+	require.NoError(t, err)
+	require.NoError(t, appbuild.PutProjectConfigFile(ctx, paths, "data-entry.yaml", []byte(testDataEntry)))
+	renamed, err = RenameOldConfig(ctx, db)
+	require.NoError(t, err)
+	assert.True(t, renamed, "the stored old name is renamed")
+}
+
+// TestRenameOldConfig_InUse pins that a document open elsewhere is refused.
+func TestRenameOldConfig_InUse(t *testing.T) {
+	ctx := context.Background()
+	dest := t.TempDir() + "/Notes.rela"
+	require.NoError(t, NewDocument(ctx, newProject(t, true), dest))
+	l := openLocal(t, dest)
+	_, err := RenameOldConfig(ctx, dest)
+	require.ErrorIs(t, err, localproject.ErrInUse)
+	require.NoError(t, l.Close())
 }

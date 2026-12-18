@@ -1,5 +1,5 @@
 // Package configsql serves a project's operator-authored config — schema.yaml,
-// data-entry.yaml, acl.yaml, scripts/, templates/, custom/ — from a SQL table
+// app.yaml, acl.yaml, scripts/, templates/, custom/ — from a SQL table
 // rather than from files on disk. It is what lets a single database file be a
 // complete, shippable rela project rather than the data half of one.
 //
@@ -75,6 +75,11 @@ func (l *Loader) Load(ctx context.Context, name string) ([]byte, error) {
 		`SELECT content FROM project_files WHERE path = ?`, name,
 	).Scan(&content)
 	if errors.Is(err, sql.ErrNoRows) {
+		if old, renamed := config.RenamedFrom(name); renamed {
+			if _, oerr := l.Load(ctx, old); oerr == nil {
+				return nil, config.RenamedStoredError(old, name)
+			}
+		}
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	if err != nil {
@@ -230,6 +235,48 @@ func (l *Loader) Put(ctx context.Context, name string, content []byte) error {
 		return fmt.Errorf("configsql: write project file %q: %w", name, err)
 	}
 	return nil
+}
+
+// ErrNotStored is returned by [Loader.Rename] when the old name is not
+// stored. It matches [fs.ErrNotExist].
+var ErrNotStored = fmt.Errorf("configsql: project file not stored: %w", fs.ErrNotExist)
+
+// ErrStoredExists is returned by [Loader.Rename] when the new name is
+// already stored.
+var ErrStoredExists = errors.New("configsql: project file already stored")
+
+// Rename moves the stored file from to to, in one statement that never
+// replaces a stored to. A from that is not stored returns [ErrNotStored],
+// a stored to [ErrStoredExists].
+func (l *Loader) Rename(ctx context.Context, from, to string) error {
+	for _, name := range []string{from, to} {
+		if err := validatePath(name); err != nil {
+			return err
+		}
+	}
+	res, err := l.db.ExecContext(ctx,
+		`UPDATE project_files SET path = ?, updated_at = ?
+		 WHERE path = ? AND NOT EXISTS (SELECT 1 FROM project_files WHERE path = ?)`,
+		to, time.Now().UTC().Format(timeFmt), from, to)
+	if err != nil {
+		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
+	}
+	n, err := res.RowsAffected()
+	if err != nil {
+		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
+	}
+	if n == 1 {
+		return nil
+	}
+	var one int
+	err = l.db.QueryRowContext(ctx, `SELECT 1 FROM project_files WHERE path = ?`, from).Scan(&one)
+	switch {
+	case errors.Is(err, sql.ErrNoRows):
+		return fmt.Errorf("%w: %q", ErrNotStored, from)
+	case err != nil:
+		return fmt.Errorf("configsql: rename project file %q: %w", from, err)
+	}
+	return fmt.Errorf("%w: %q", ErrStoredExists, to)
 }
 
 // Delete removes the stored file name. A name that is not stored is not

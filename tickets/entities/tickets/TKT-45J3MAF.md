@@ -20,3 +20,31 @@ Endpoints to list, show, edit an op, accept a selection and reject changesets.
 
 - Base and proposed values in a changeset are shown to a reviewer with the same field-level `visible:` and `redact:` rules as an ordinary read of the target entity. A value the reviewer may not read is redacted in the changeset view, and an op whose values are hidden cannot be accepted or edited by that reviewer.
 - A principal in proposal mode may not accept, reject or edit ops of any changeset, its own or another's. The accept, reject and edit routes refuse it with 403 naming the write mode.
+
+## Requirements from the code review of TKT-DIQO7D9
+
+- `ReservedIDs` is read inside store transactions by batch and linked creates.
+  The adapter must not wait for a second connection of the pool while the
+  transaction holds the write lock.
+- The API has its own response type. `base_version` of a stored op never leaves
+  the server: it is a hash of hidden values too.
+
+## Requirements that the design of TKT-A00VEE0 leaves to this ticket
+
+- The accept call names, per op, a digest of what the reviewer saw, with the visible properties of a relation to remove. It is compared after `ClaimOps`.
+- The route holds a claim while it applies. Recording the results fails when the claim token no longer matches.
+- The results are recorded in the transaction of the apply, on its connection.
+- A reject is audited, without content. It is refused for a principal in proposal mode, and without a changeset id or proposer.
+- The review warns when an op starts a scripted automation, or one with elevated rights.
+- `PreviewDelete` tells whether a delete is possible. The route limits its rate and writes a `denied-write` record when it is refused.
+- A `ClearsError` is shown to the reviewer as the relations that also go. The accept call sends the ones the reviewer agrees to in `Clears`.
+- `WithReservedIDs` in `internal/appbuild/export_test.go` goes when the services set `ReservedIDs` themselves.
+
+Accepting must not ship before a release with TKT-OS513VI: in a rolling deploy
+an older binary keeps an old proposer on a row that it edits directly.
+
+## Requirements that the design of TKT-VZWBK1G leaves to this ticket
+
+- Turn the store on with one `appbuild.WithProposals` value per project. A server with several tenants needs one per tenant, and a Configure save must reuse it (`pkg/relaserver/configure_fs.go`).
+- Judge the need for a DPIA and the place of changesets in the export again.
+- Do not turn the store on before TKT-7RBD1HO is done: a proposer can still infer that a hidden entity was deleted.

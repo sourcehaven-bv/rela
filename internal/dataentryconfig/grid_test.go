@@ -103,7 +103,7 @@ func TestRecordGridExampleValidates(t *testing.T) {
 	require.NoError(t, err)
 	meta, err := metamodel.Parse(schema)
 	require.NoError(t, err)
-	data, err := os.ReadFile(filepath.Join(dir, "data-entry.yaml"))
+	data, err := os.ReadFile(filepath.Join(dir, "app.yaml"))
 	require.NoError(t, err)
 	var cfg Config
 	require.NoError(t, yaml.Unmarshal(data, &cfg))

@@ -32,7 +32,7 @@ status: done
 - [x] Edge cases manually verified
 
 **Verification Evidence:**
-- TestCheckRule_SkipsLockedRows fails with the locked skip disabled and passes with it.
+- TestCheckRule_LockedRowsReportedNotJudged fails with the locked split disabled and passes with it: the locked row is never judged and is reported as not checked.
 - TestPerEntity_LockedPrimeJudgesReadableFace: a locked adopted face is skipped and the concept face judged.
 - TestPerEntity_FallbackToFamilies: an unscoped faced type is judged once, on its first declared face.
 - TestNewEntityRowPicker: a trivial families scope over a faced schema, an unset scope and a nil schema are refused; a faceless schema with trivial scopes is accepted.

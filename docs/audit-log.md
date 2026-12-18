@@ -198,6 +198,7 @@ Every record is one line of JSON:
 | `summary`     | One-line human-readable summary; for updates names *which* properties changed but never their values (secret-leak defense) |
 | `flow` / `run` / `step` | Optional. The flow, the run's id and the step, for a write a flow step made. See "`source` and flow steps" below |
 | `by`          | Optional. The user who started or cancelled the run by hand, for a write a flow step made on that request |
+| `proposed_by` | Optional. The proposal a write comes from. See "`proposed_by`: accepted proposals" below |
 | `source`      | The kind of actor that produced the record: `flow`, `automation`, `schedule`, `cascade`, `restore`, `renumber`, `rename`, `convert` or `channel`, else the principal's tool |
 
 ### Operations
@@ -209,7 +210,7 @@ Every record is one line of JSON:
 | `create-relation`, `update-relation`, `delete-relation` | Relation writes |
 | `append-records` | One append of record rows, a ledger reversal included. Subject has kind `record`, the record type and the first row id; the summary names the row count, the last row id, the owners and any ledger transactions. See [Records](records.md) |
 | `update-record`, `delete-record` | A change to or delete of one row of a mutable record type. The summary names the changed fields, never their values |
-| `denied-write` | A write the ACL refused, or an upload the attachment policy refused. Subject names the would-be target; the summary carries the rule that fired |
+| `denied-write` | A write that the ACL or [proposal mode](acl-security.md#proposal-mode-writes-propose) refused, or an upload the attachment policy refused. Subject names the would-be target; the summary carries the rule that fired. A refusal by proposal mode before the write reaches the entity manager has no Subject: the summary names the MCP tool, the script function, or the method and path of the request |
 | `acl-bypass`, `acl-bypass-read` | A write or read that skipped the ACL through an elevated script handle (`rela.bypass_acl`). The principal is the REAL triggering identity |
 | `acl-query` | An effective-access query (`rela acl who-can`) — who asked, when, and about which entity. **The answer is deliberately not recorded**: it is a list of principals and their access routes, so logging it would duplicate the disclosure rather than record it |
 | `purge-version` | An operator hard-delete of version history for compliance redaction. Never contains the purged content |
@@ -290,7 +291,7 @@ startup and stamps it on every audit record. If `$USER` is unset,
 The data-entry server stamps `Principal.User` from one of these
 sources, in order:
 
-1. `$RELA_DATAENTRY_USER` (process-wide env override — local-dev
+1. `$RELA_DEV_USER` (process-wide env override — local-dev
    escape hatch).
 2. The HTTP header named by `--principal-header` on `rela-server`
    (typically `X-Forwarded-User`, set by an SSO reverse proxy like
@@ -380,6 +381,31 @@ stack. The enclosing label is kept, so every row a scheduled task
 produced (including the ones a trigger cascaded underneath it)
 answers `triggered_by == "schedule:<task>"`. Querying "what did last
 night's run do?" therefore returns the complete set.
+
+## `proposed_by`: accepted proposals
+
+When a reviewer accepts a change that someone else proposed, the reviewer is
+the `principal` of the write. `proposed_by` names the proposal:
+
+| Field       | Meaning |
+| ----------- | ------- |
+| `changeset` | The id of the changeset the change was proposed in |
+| `identity`  | The proposer as the ACL resolved it |
+| `user` / `tool` | The proposer's user and tool |
+| `edited_by` | Optional. The reviewer who changed the proposed value before it was accepted |
+
+A write that an automation, a cascade or a background job makes because of the
+accepted change carries `proposed_by` too, with these exceptions:
+
+- A background job leaves out `edited_by`. One run of a job can cover several
+  saves. It then names the latest save: nothing when that was a direct save, and
+  only the `changeset` when it belongs to another proposal than the save that
+  queued the job. The other records of that changeset name the proposer.
+- Steps of a flow that the change started do not carry it. Their `run` leads to
+  the record that created the run.
+
+Any other write without `proposed_by` was made directly. This version of rela
+records the field but has no way yet to accept a change.
 
 ## `source` and flow steps
 
@@ -539,7 +565,23 @@ cannot be paged, so it offers neither.
   response still carries the raw names, which are configuration, not data.
   The global audit view keeps the raw values.
 
-  The tab follows `header_buttons.history` in `data-entry.yaml`: where that
+  An update lists its changed properties in `fields`, each with its old and
+  new value (`values`) where the reader may see them (TKT-60J7BMC). The
+  values are kept at write time in the `audit_values` table, in the same
+  transaction as the record. They are not part of the record, so they are
+  not in the hash chain, the JSONL file or the global audit view. A value is
+  shown only when the reader sees the property's past values on every row
+  of the type: a global role must show it without a `when:` condition,
+  because history ignores roles a relation confers. A value whose JSON is
+  larger than 2 KiB is not kept, and records from before this feature have
+  none; those properties are listed without values. A prune deletes the
+  values with their records, and `rela history-purge --all` erases the
+  values of the purged face while keeping the records. The entity type's
+  `entity_views.<type>.change_log` block in `app.yaml` can combine updates,
+  hide properties or system changes, and turn values off; see the data
+  entry guide.
+
+  The tab follows `header_buttons.history` in `app.yaml`: where that
   hides the History button, it hides the Changes tab as well. Use it to keep
   the list from customers, for example with
   `history: {permission: staff.manage}`. Like the button, this is a UX

@@ -13,6 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 )
 
 // Soft delete backs the data-entry Undo toast. A soft-deleted entity is
@@ -70,59 +71,12 @@ func SoftDeleteEntity(ctx context.Context, m *Manager, id string) (*entity.Delet
 // softDeleteFamily is [SoftDeleteEntity], conditional on pre: the version
 // compare runs inside the mark's transaction.
 func softDeleteFamily(ctx context.Context, m *Manager, id string, pre deleteExpect) (*entity.DeleteResult, error) {
-	if !SupportsSoftDelete(m) {
-		return nil, ErrSoftDeleteUnsupported
-	}
-	// The principal needs the delete grant on every face, as DeleteEntity
-	// requires: the mark removes them all.
-	family, err := familyRows(ctx, m.deps.Store, id)
+	ctx = withStoreAttribution(ctx)
+	d, err := prepareSoftDelete(ctx, m, id, pre)
 	if err != nil {
 		return nil, err
 	}
-	if len(family) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrEntityNotFound, id)
-	}
-	if rErr := requireReadableRow(ctx, faceGateOf(m), id, family); rErr != nil {
-		return nil, rErr
-	}
-	authorized := make(familyAuthorization, len(family))
-	if aclErr := m.authorizeFamily(ctx, acl.OpDelete, id, family, authorized); aclErr != nil {
-		return nil, aclErr
-	}
-	// The rows stay restorable, so the channels stay; only a block refuses.
-	if gErr := checkSoftDelete(ctx, m, id); gErr != nil {
-		return nil, gErr
-	}
-
-	// Collect, authorize and mark under one serialization, for the reason
-	// DeleteEntity gives: an edge added between an outside check and the mark
-	// would go without authorization.
-	var marked familyChange
-	txErr := auditTx(ctx, m.deps, true, func(txCtx context.Context, tx store.Store) error {
-		if pErr := pre.check(txCtx, tx); pErr != nil {
-			return pErr
-		}
-		if sErr := softDeleteInTx(txCtx, m, tx, id, authorized, &marked); sErr != nil {
-			return sErr
-		}
-		return auditSoftDelete(txCtx, m, tx, id, family[0], marked)
-	})
-	if txErr != nil {
-		// fs and mem cannot roll back, so a failure on a later mark leaves
-		// the earlier ones in place. Record those, as DeleteEntity records a
-		// partial cascade (issue #929); a mark that was rolled back left its
-		// faces live and is recorded as nothing. Only the best-effort sink is
-		// wired on such a store, and it never fails.
-		if !store.TxRollsBack(m.deps.Store) {
-			marked.keep(func(r *store.DeleteResult) bool {
-				return !facesStillStored(ctx, m.deps.Store, r.DeletedEntities)
-			})
-			_ = auditSoftDelete(ctx, m, m.deps.Store, id, family[0], marked)
-			recordSoftDelete(ctx, m, family[0], marked)
-		}
-		return nil, txErr
-	}
-	return recordSoftDelete(ctx, m, family[0], marked), nil
+	return runDeletion(ctx, m, d)
 }
 
 // familyChange is what one soft delete or restore changed: the entity named
@@ -153,7 +107,7 @@ func softDeleteInTx(
 	ctx context.Context, m *Manager, tx store.Store, id string, authorized familyAuthorization, done *familyChange,
 ) error {
 	// The family is re-read and re-authorized inside the serialization, for
-	// the reason DeleteEntity gives.
+	// the reason [familyDeletion] gives.
 	inTx, err := familyRows(ctx, tx, id)
 	if err != nil {
 		return err
@@ -161,6 +115,7 @@ func softDeleteInTx(
 	if len(inTx) == 0 {
 		return fmt.Errorf("%w: %s", ErrEntityNotFound, id)
 	}
+	authorized.forgetRowDependent(m.deps.ACL)
 	if aErr := m.authorizeFamily(ctx, acl.OpDelete, id, inTx, authorized); aErr != nil {
 		return aErr
 	}
@@ -310,7 +265,7 @@ func findMarked(ctx context.Context, sd store.SoftDeleteProvider, id string) (st
 // The checks run under [store.WithRevealed], because the entity's relations
 // are hidden while it is marked: a local role is resolved from them, and the
 // cascade check has to see them. They run in the same transaction as the
-// unmark, for the reason SoftDeleteEntity collects and marks in one.
+// unmark, for the reason [familyDeletion] gives.
 //
 // The owned entities the delete took along come back with it, under the same
 // checks (TKT-QO14GB). A restore that would bring back an owning edge the live
@@ -319,6 +274,7 @@ func findMarked(ctx context.Context, sd store.SoftDeleteProvider, id string) (st
 // The caller is responsible for the read gate: whether this principal may
 // learn that id exists at all. See the data-entry restore handler.
 func RestoreEntity(ctx context.Context, m *Manager, id string) (*entity.DeleteResult, error) {
+	ctx = withStoreAttribution(ctx)
 	if !SupportsSoftDelete(m) {
 		return nil, ErrSoftDeleteUnsupported
 	}
@@ -382,8 +338,8 @@ func restoreInTx(ctx context.Context, m *Manager, tx store.Store, id string, don
 		ids = append(ids, o.ID)
 		faces = append(faces, o.Entities...)
 	}
-	revealed := store.WithRevealed(ctx, ids...)
 	src := markedSource{Store: tx, family: faces}
+	revealed := store.ContextWithTxView(store.WithRevealed(ctx, ids...), src)
 	if authErr := authorizeRestore(revealed, m, src, main); authErr != nil {
 		return authErr
 	}
@@ -522,6 +478,23 @@ func (s markedSource) GetEntity(ctx context.Context, ref entity.Ref) (*entity.En
 		}
 	}
 	return s.Store.GetEntity(ctx, ref)
+}
+
+// MatchingFacesBatch answers for the marked faces too. The grant conditions
+// of a role are asked here, and the store's own query treats a marked row as
+// deleted, so a user whose `delete:` has a `when:` could not undo a delete.
+func (s markedSource) MatchingFacesBatch(
+	ctx context.Context, probes []store.FaceProbe,
+) ([]map[string][]entity.Face, error) {
+	out := make([]map[string][]entity.Face, len(probes))
+	for i, p := range probes {
+		faces, err := graphquerynaive.MatchingFaces(ctx, s, p.Query, p.IDs)
+		if err != nil {
+			return nil, err
+		}
+		out[i] = faces
+	}
+	return out, nil
 }
 
 // ListEntities adds the marked faces whose id the query names to the live

@@ -468,6 +468,8 @@ func (r byTypeResolver) UnconditionalRelationVerdicts(ctx context.Context, e *en
 }
 func (r byTypeResolver) FieldVisibleOnEveryRow(context.Context, string, string) bool { return true }
 
+func (byTypeResolver) FieldValueVisibleOnEveryRow(context.Context, string, string) bool { return true }
+
 func (byTypeResolver) SearchFieldScope(context.Context, string) (*search.FieldScope, error) {
 	return nil, errNoSearchForm
 }
@@ -967,4 +969,9 @@ func TestCreateFieldVerdicts_RoutesToCreateCapability(t *testing.T) {
 			}
 		})
 	}
+}
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (f fakeResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return f.FieldVisibleOnEveryRow(ctx, entityType, property)
 }

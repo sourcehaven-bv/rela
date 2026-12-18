@@ -6,6 +6,7 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -24,10 +25,10 @@ type sourceMetaGate struct {
 }
 
 func (g *sourceMetaGate) CheckRelationMetaWrite(
-	_ context.Context, source *entity.Entity, _ string, set map[string]any, unset []string,
+	_ context.Context, source acl.EdgeSource, _ string, set map[string]any, unset []string,
 ) error {
-	g.judged = append(g.judged, source.ID)
-	if !g.denySources[source.ID] {
+	g.judged = append(g.judged, source.Row.ID)
+	if !g.denySources[source.Row.ID] {
 		return nil
 	}
 	if _, ok := set[g.denyKey]; ok || slices.Contains(unset, g.denyKey) {

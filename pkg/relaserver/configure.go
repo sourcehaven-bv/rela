@@ -9,21 +9,24 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // validateConfigEditing refuses --config-editing where it would be unsafe or
-// cannot work. envUser is $RELA_DATAENTRY_USER, passed in like
+// cannot work. envUser is $RELA_DEV_USER, passed in like
 // validateIdentityFlags does.
 func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identityMode, envUser string) error {
 	switch {
@@ -38,13 +41,13 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 		return errors.New("needs an identity source (-jwt-*, -principal-header or $" +
 			httpapi.EnvDataEntryUserVar + ")")
 	case mode != identityJWT && f.principalHeader == "" && !isLoopbackHost(f.bind):
-		// $RELA_DATAENTRY_USER verifies nobody: every caller acts as that
+		// $RELA_DEV_USER verifies nobody: every caller acts as that
 		// user. Beyond loopback that hands config:edit to the network.
 		return errors.New("$" + httpapi.EnvDataEntryUserVar +
 			" is not a verified identity; beyond loopback use -jwt-* or -principal-header")
 	case svc.Paths().SchemaIsLegacy:
 		return fmt.Errorf("the schema file is %s; rename it to %s first",
-			svc.Paths().SchemaPath, configedit.SchemaFile)
+			svc.Paths().SchemaPath, configtree.SchemaFile)
 	}
 	return nil
 }
@@ -61,6 +64,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	h := configureHost{s: s}
 	cs, err := configedit.NewService(configedit.Deps{
+		LayoutUI:         uiconf.LayoutUI(),
 		Files:            files,
 		Validator:        h,
 		Counter:          h,
@@ -74,8 +78,36 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 		return nil, err
 	}
 	slog.Warn("configuration editing is on: principals holding config:edit can change " +
-		"schema.yaml, data-entry.yaml and the flows.yaml triggers, and run data migrations from the browser")
-	return cs.Handler(httpapi.ConfigurePath), nil
+		"schema.yaml, app.yaml and the flows.yaml triggers, and run data migrations from the browser")
+	return nestedConfigure(cs.Handler(httpapi.ConfigurePath)), nil
+}
+
+type recordWriteKey struct{}
+
+type recordWrite struct {
+	g         *generation
+	suspended atomic.Bool
+}
+
+// nestedConfigure handles synchronous UI loopback saves. The enclosing
+// submit is itself waiting for this call, so counting it as a record writer
+// would make the drain wait for itself. Suspend that one count before the
+// save mutex (two simultaneous submits must both leave the drain). Keep
+// inflight untouched so retirement still waits for the UI response.
+// A UI must issue save or migrate as its only write in a submission.
+func nestedConfigure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		write, _ := r.Context().Value(recordWriteKey{}).(*recordWrite)
+		exclusive := r.URL.Path == httpapi.ConfigurePath+"/save" || r.URL.Path == httpapi.ConfigurePath+"/migrate"
+		if write != nil && exclusive && r.Method == http.MethodPost && write.suspended.CompareAndSwap(false, true) {
+			write.g.writes.Add(-1)
+			defer func() {
+				write.g.writes.Add(1)
+				write.suspended.Store(false)
+			}()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // configureHost gives the Configure API what it needs from the running
@@ -89,7 +121,7 @@ func (h configureHost) Record(rec audit.Record) { h.current().svc.Audit().Record
 
 // Validate checks a schema, data-entry and flows.yaml draft the way `rela
 // validate` does: the loaded acl.yaml and realtime.yaml and the draft's
-// flows.yaml triggers and flows against the new schema, and data-entry.yaml's `channels:` section, kanban `busy:` card
+// flows.yaml triggers and flows against the new schema, and app.yaml's `channels:` section, kanban `busy:` card
 // fields and list `busy:` columns against realtime.yaml. Building the candidate
 // server in Prepare is the complete check; this one runs on every preview.
 func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Metamodel, error) {
@@ -108,14 +140,14 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		switch {
 		case errors.As(deErr, &cve):
 			for _, e := range cve.Errors {
-				problems = append(problems, "data-entry.yaml: "+e)
+				problems = append(problems, "app.yaml: "+e)
 			}
 		case errors.As(deErr, &migErr):
 			for _, d := range migErr.Descriptions() {
-				problems = append(problems, "data-entry.yaml: deprecated syntax: "+d)
+				problems = append(problems, "app.yaml: deprecated syntax: "+d)
 			}
 		default:
-			problems = append(problems, "data-entry.yaml: "+deErr.Error())
+			problems = append(problems, "app.yaml: "+deErr.Error())
 		}
 	}
 	svc := h.current().svc
@@ -136,7 +168,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		problems = append(problems, hErr.Error())
 	}
 	// Flows name types, properties, roles, permissions and step forms. The
-	// editor cannot change flows, but a schema or data-entry.yaml change can
+	// editor cannot change flows, but a schema or app.yaml change can
 	// break them. The error text starts with the file name.
 	if fErr := appbuild.CheckFlowsData(flows, dataEntry, meta, policy); fErr != nil {
 		problems = append(problems, fErr.Error())
@@ -151,7 +183,7 @@ func (h configureHost) Validate(schema, dataEntry, flows []byte) (*metamodel.Met
 		// name realtime.yaml's types and properties.
 		errs, _ := projectsetup.CheckChannels(dataEntry, appbuild.RealtimeChannelSchema(rt))
 		for _, e := range errs {
-			problems = append(problems, "data-entry.yaml: "+e)
+			problems = append(problems, "app.yaml: "+e)
 		}
 	}
 	if len(problems) > 0 {

@@ -35,7 +35,7 @@ import (
 //     piles, leases, channels and the IdP role document. Lock files for an
 //     in-memory FS are process-private, so none is created on disk.
 //   - Operator-authored config (schema.yaml, acl.yaml, scripts, templates,
-//     data-entry.yaml) is read from root through [rootfs], the seam the
+//     app.yaml) is read from root through [rootfs], the seam the
 //     sqlite recipe uses for config carried in its database.
 //   - Audit records go to an [audit.Memory].
 //

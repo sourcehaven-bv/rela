@@ -433,10 +433,10 @@ func TestChannelToolDescriptions_Notice(t *testing.T) {
 			t.Errorf("%s description lacks the notice", name)
 		}
 	}
-	if !strings.Contains(serverInstructions(f.meta, true), "untrusted user data") {
+	if !strings.Contains(serverInstructions(f.meta, true, false), "untrusted user data") {
 		t.Error("server instructions lack the channel rule")
 	}
-	if strings.Contains(serverInstructions(f.meta, false), "Channel tools") {
+	if strings.Contains(serverInstructions(f.meta, false, false), "Channel tools") {
 		t.Error("server instructions mention channels with realtime off")
 	}
 }

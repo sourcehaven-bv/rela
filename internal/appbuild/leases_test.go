@@ -1,13 +1,7 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
 	"context"
-	"path/filepath"
 	"testing"
 	"time"
 
@@ -83,12 +77,11 @@ entities:
 relations: {}
 `)
 	writePolicy(t, root, leasePolicy)
-	writeFile(t, filepath.Join(root, "entities", "tickets", "T-1.md"), "---\nid: T-1\ntype: ticket\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "secrets", "S-1.md"), "---\nid: S-1\ntype: secret\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "T-1", "ticket", nil)
+	seedEntity(t, svc, "S-1", "secret", nil)
 	leases := appbuild.Leases(svc)
 	require.NotNil(t, leases)
 
@@ -200,12 +193,11 @@ client_baselines:
     applies_to: [app]
     deny_read: [secret]
 `)
-	writeFile(t, filepath.Join(root, "entities", "tickets", "T-1.md"), "---\nid: T-1\ntype: ticket\n---\n")
-	writeFile(t, filepath.Join(root, "entities", "secrets", "S-1.md"), "---\nid: S-1\ntype: secret\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	require.NoError(t, err)
 	defer svc.Close()
+	seedEntity(t, svc, "T-1", "ticket", nil)
+	seedEntity(t, svc, "S-1", "secret", nil)
 	leases := appbuild.Leases(svc)
 
 	browser := bindAt(principal.With(context.Background(),

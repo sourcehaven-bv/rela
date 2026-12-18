@@ -3,6 +3,7 @@ package storetest
 import (
 	"errors"
 	"fmt"
+	"iter"
 	"math/rand/v2"
 	"slices"
 	"strings"
@@ -219,6 +220,26 @@ func RunVisibleSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 			}
 		}
 		require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
+	})
+
+	t.Run("RefusesTheSameTextsOnEachBackend", func(t *testing.T) {
+		s, plain, vs := vsf(t)
+		seedVisibleSearchWorld(t, s)
+		scope := map[string]search.TypeScope{"ticket": allow}
+		words := make([]string, search.MaxTerms+1)
+		for i := range words {
+			words[i] = fmt.Sprintf("word%d", i)
+		}
+		for _, text := range []string{strings.Join(words, " "), "alpha\x00", "alpha \xff"} {
+			q := search.Query{Text: text, World: store.TrivialScope()}
+			for _, hits := range []iter.Seq2[search.Hit, error]{vs.SearchVisible(ctx(), q, scope), plain.Search(ctx(), q)} {
+				var streamErr error
+				for _, err := range hits {
+					streamErr = errors.Join(streamErr, err)
+				}
+				require.ErrorIs(t, streamErr, search.ErrText)
+			}
+		}
 	})
 
 	t.Run("MalformedBranchPropsAreInvalid", func(t *testing.T) {
@@ -637,6 +658,50 @@ func RunFieldScopeSearchTests(t *testing.T, vsf VisibleSearchFactory) {
 		seedVisibleFieldWorld(t, s)
 		require.Empty(t, run(t, vs, q("zeta777"), map[string]search.TypeScope{}),
 			"an empty scope denies everything before the field check")
+	})
+
+	t.Run("LimitPerTypeEqualsOneSearchPerType", func(t *testing.T) {
+		s, plain, vs := vsf(t)
+		seedVisibleFieldWorld(t, s)
+		for i := range 9 {
+			for _, typ := range []string{"ticket", "memo", "doc"} {
+				e := entity.New(fmt.Sprintf("%s-L%d", strings.ToUpper(typ), i), typ)
+				e.SetString("title", strings.Repeat("filler ", i%4)+"limitword")
+				if i%3 == 0 {
+					e.Properties = map[string]any{"title": "other", "code": "limitword"}
+				}
+				require.NoError(t, s.CreateEntity(ctx(), e))
+			}
+		}
+		scope := tickets(codeHidden())
+		scope["memo"] = search.TypeScope{AllowAll: true}
+		types := []string{"doc", "memo", "ticket"}
+		for _, limit := range []int{1, 2, 5, 100} {
+			query := q("limitword")
+			query.Types, query.LimitPerType = types, limit
+			shared := map[string][]search.Hit{}
+			for _, h := range run(t, vs, query, scope) {
+				shared[h.Type] = append(shared[h.Type], h)
+			}
+			for _, typ := range types {
+				one := q("limitword")
+				one.Types, one.Limit = []string{typ}, limit
+				want := run(t, vs, one, scope)
+				require.Equal(t, want, shared[typ], "%s, at most %d", typ, limit)
+			}
+			require.Len(t, shared["memo"], min(limit, 9))
+			require.Len(t, shared["ticket"], min(limit, 6))
+			require.Empty(t, shared["doc"])
+		}
+		query := q("limitword")
+		query.LimitPerType = 1
+		var streamErr error
+		for _, err := range plain.Search(ctx(), query) {
+			streamErr = errors.Join(streamErr, err)
+		}
+		if _, native := plain.(*search.Service); native {
+			require.ErrorIs(t, streamErr, store.ErrInvalidQuery)
+		}
 	})
 
 	t.Run("OtherTypesUngated", func(t *testing.T) {

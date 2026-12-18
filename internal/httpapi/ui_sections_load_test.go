@@ -6,7 +6,7 @@ import (
 )
 
 // TestLoadConfig_OldUISectionsMoveToDeck pins TKT-HTMV6G1's first acceptance
-// criterion on the rela side: a data-entry.yaml with the old top-level
+// criterion on the rela side: an app.yaml with the old top-level
 // quick_entry: and app.about: loads through the in-memory migration into the
 // ui.deck block. rela-deck tests that /api/v1/_config serves them.
 func TestLoadConfig_OldUISectionsMoveToDeck(t *testing.T) {

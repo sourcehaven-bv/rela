@@ -83,9 +83,13 @@ func classificationViewFor(
 	ctx context.Context, policy *acl.Policy, meta *metamodel.Metamodel, shape classification.Shape,
 	v classificationView,
 ) (classification.View, error) {
-	// A copy whose only assignment is the audit user holding v.role. The roles
-	// themselves are shared, unchanged.
+	// A copy whose only assignment is the audit user holding v.role, with
+	// every conditional grant widened to the rows it can cover at most.
 	p := *policy
+	p.Roles = make(map[string]acl.RoleDef, len(policy.Roles))
+	for name, role := range policy.Roles {
+		p.Roles[name] = role.Widest()
+	}
 	p.Assignments = map[string]string{}
 	p.AssertedRoles = nil
 	// The synthetic principal is already a user id; with no lookup to

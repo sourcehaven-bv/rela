@@ -33,6 +33,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // isFormRoute reports whether the given path targets /form/:id (create)
@@ -91,7 +92,7 @@ const docCacheSubdir = "documents"
 // external config is dataentryconfig.DocumentConfig (YAML), which
 // toDocumentRenderConfig converts.
 type documentRenderConfig struct {
-	// ConfigID is the key under `documents:` in data-entry.yaml. It is
+	// ConfigID is the key under `documents:` in app.yaml. It is
 	// the document identity seen by scripts as rela.document.id, and
 	// participates in the singleflight/cache key so concurrent renders
 	// of different documents against the same entry don't collapse.
@@ -237,14 +238,30 @@ func (s *documentService) GetCached(ctx context.Context, entryID, configID strin
 	}
 }
 
+// renderKey names one render for [documentService.Render]: the document, the
+// caller with its client type, scopes, organization, roles and write mode, and
+// the read instant. Each of them can change the output, or whether the render
+// succeeds. The parts are quoted, so a separator inside one cannot make two keys
+// equal.
+func renderKey(ctx context.Context, entryID, configID string) string {
+	p := principal.From(ctx)
+	parts := []string{
+		entryID, configID, p.User, p.Tool, p.PrincipalType(), p.OrgID(), writemode.From(ctx).String(),
+	}
+	if at, past := asOfFromContext(ctx); past {
+		parts = append(parts, at.UTC().Format(time.RFC3339Nano))
+	}
+	return fmt.Sprintf("%q %q %q", parts, p.Scopes(), p.Roles())
+}
+
 // Render renders a document via the configured renderer (command or
 // script). Singleflight dedupes concurrent requests for the same
 // (entryID, ConfigID) pair — renders of the same entry under *different*
 // document configs proceed in parallel. Command renders cache to disk;
 // script renders do not.
 //
-// The singleflight key includes the config id and the principal, so two
-// configs or two callers never share one render.
+// The singleflight key is [renderKey], so two configs, two users or two
+// clients of one user with other rights never share one render.
 func (s *documentService) Render(
 	ctx context.Context, entryID string, cfg documentRenderConfig,
 ) (*DocumentResult, error) {
@@ -255,12 +272,7 @@ func (s *documentService) Render(
 
 	cacheFile := documentCacheFile(entryID, cfg.ConfigID, contentHash)
 
-	p := principal.From(ctx)
-	sfKey := entryID + "|" + cfg.ConfigID + "|" + p.User + "|" + p.Tool
-	if at, past := asOfFromContext(ctx); past {
-		sfKey += "|" + at.UTC().Format(time.RFC3339Nano)
-	}
-	result, err, _ := s.group.Do(sfKey, func() (any, error) {
+	result, err, _ := s.group.Do(renderKey(ctx, entryID, cfg.ConfigID), func() (any, error) {
 		return s.doRender(ctx, entryID, cfg, entities, contentHash, cacheFile)
 	})
 	if err != nil {
@@ -616,7 +628,7 @@ func hashEntities(entities []*entity.Entity) string {
 }
 
 // commandDefaultTimeout is the fallback render timeout for shell-command
-// documents when data-entry.yaml omits `timeout:`. Script-backed documents
+// documents when app.yaml omits `timeout:`. Script-backed documents
 // fall back separately inside script.Engine.ExecuteDocument (via
 // lua.DefaultTimeout). Keeping the default per-renderer prevents a zero
 // value from producing an already-expired context.

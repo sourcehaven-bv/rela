@@ -26,6 +26,13 @@ var readGates = map[string]bool{
 // of readGates themselves. The scan checks that they still do, so a wrapper
 // that lost its gate fails here instead of passing every caller.
 var gateWrappers = map[string]string{
+	"familyToDelete":      "the read of every delete of a whole entity: requireReadableRow on the family",
+	"prepareFamilyDelete": "familyToDelete, before anything else",
+	"prepareSoftDelete":   "familyToDelete, before anything else but the support check",
+	"prepareFaceDelete":   "requireReadableRow on the face, before it asks the ACL",
+	"relationSource": "the source of a proposed relation: lookupSource, unless an earlier op of the same " +
+		"proposal creates it",
+	"mergePatch": "a patch's read and merge: requireReadableRow on the row it loads, before it asks the ACL",
 	"readTaskItemSource": "TaskItemConverter's source read: requireReadableRow on the family, " +
 		"then the face gate on the named row",
 }
@@ -48,14 +55,28 @@ var authorizers = []string{"authorizeAndAudit", "AuthorizeWrite"}
 // call to the ACL, so every caller is checked in turn and a helper on this
 // list cannot hide an ungated caller.
 var callerGates = map[string]string{
+	"judgeUpdate":             "opPlan.patch runs mergePatch, which gates the stored row, before it",
+	"prepareChange":           "applyRun.prepareWrites calls it; applyRun.judgeChange ran mergePatch on the row",
+	"prepareWrites":           "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
+	"writeUpdate":             "applyWrite.writeAll calls it; applyRun.judgeChange ran mergePatch on the row",
+	"writeDeletes":            "applyWrite.writeAll calls it; applyRun.judgeDeletes gated the rows",
+	"storeAll":                "applyRun.applyOnce calls it after applyRun.judge gated every stored row",
+	"writeAll":                "applyRun.storeAll calls it, after applyRun.judge gated every stored row",
 	"updateKeepingFileValues": "UpdateEntity gates the stored row before it calls it",
+	"judgeFinal":              "updateCore calls it, whose entry points gate the row first",
 	"updateCore":              "UpdateEntity, PatchEntity and RecreateEntity gate the stored row before they call it",
-	"probeRowRefEdge": "checkRowRefs runs it from prepareCreate, which creates the row, and from " +
-		"updateCore, whose entry points gate the row first",
-	"checkRowRefs": "called from prepareCreate, which creates the row, and from updateCore, whose " +
-		"entry points gate the row first",
+	"probeRowRefEdge": "checkRowRefs runs it from checkNewRowRefs (prepareCreate), which creates the row, and from " +
+		"judgeFinal, after updateCore's entry points gated the row",
+	"checkRowRefs": "called from checkNewRowRefs and from judgeFinal, after " +
+		"updateCore's entry points gated the row",
+	"checkNewRowRefs":   "called from prepareCreate, which creates the row; there is no stored row to gate",
 	"authorizeAndAudit": "the authorizer itself: it calls ACL.AuthorizeWrite",
-	"authorizeTag":      "VersionTags.prepare runs requireReadableRow on the row before calling it",
+	"withRowGrantCheck": "updateCore's entry points gate the row first; a row hidden since then answers 403, " +
+		"which names a row the caller read a moment ago",
+	"saveUpdate": "updateCore calls it, whose entry points gate the row first",
+	"authorize": "cascadeSources.authorize: authorizeCascadeRelations judges visibility before it reports " +
+		"a refusal, so a hidden source is not named",
+	"authorizeTag": "VersionTags.prepare runs requireReadableRow on the row before calling it",
 	"authorizeRename": "RenameEntity runs requireReadableRow on the family before it calls " +
 		"familyRename.inTx, which authorizes that family and its renamed copy",
 	"inTx": "familyRename.inTx: RenameEntity gates the family before the transaction",
@@ -63,6 +84,10 @@ var callerGates = map[string]string{
 		"reach rows through a gated owner, and restores leave the gate to RestoreEntity's caller",
 	"authorizeCascadeRelations": "authorizes the edges a gated delete destroys; the deleted row was " +
 		"gated by the delete's entry point",
+	"runDeletion":         "each entry point builds the deletion with a prepare function, which runs the read gate",
+	"guardDelete":         "runDeletion calls it on a deletion whose prepare function ran the read gate",
+	"writeDelete":         "runDeletion calls it on a deletion whose prepare function ran the read gate",
+	"authorizeFaceDelete": "prepareFaceDelete runs requireReadableRow before it; writeDelete follows prepareFaceDelete",
 	"deleteEntityInTx":    "DeleteEntity runs requireReadableRow on the family before the transaction",
 	"softDeleteInTx":      "SoftDeleteEntity runs requireReadableRow on the family before the transaction",
 	"prepareOwnedDeletes": "owned rows are reached through the owner, which the delete gated",
@@ -89,6 +114,7 @@ var callerGates = map[string]string{
 // to one of these does not count as asking the ACL. Adding a name is a
 // deliberate exception.
 var noReadGateNeeded = map[string]string{
+	"applyOnce":     "Changesets.Apply's steps: applyRun.judge, which runs first, gates every stored row by kind",
 	"prepareCreate": "CreateEntity's checks: creates a row; no stored row exists for a 403 to confirm",
 	"CheckCreate":   "probes CreateEntity's type-level create question; it names no stored row",
 	"CheckRelate":   "probes CreateLinked's edge question for a new entity; it names no stored row",
@@ -214,6 +240,10 @@ func (m *Manager) GatedHelperCaller(ctx context.Context) error {
 	return m.helper(ctx)
 }
 
+func (m *Manager) MethodValue(ctx context.Context) error {
+	return m.store.Tx(ctx, m.helper)
+}
+
 func (m *Manager) terminal(ctx context.Context) error {
 	return m.authorizeAndAudit(ctx, req)
 }
@@ -234,10 +264,10 @@ func (m *Manager) TerminalCaller(ctx context.Context) error {
 	for _, b := range res.bad {
 		got = append(got, b[strings.Index(b, "(")+1:len(b)-1])
 	}
-	if want := "Planted,Closure,Direct,EmptyGate,HelperCaller"; strings.Join(got, ",") != want {
+	if want := "Planted,Closure,Direct,EmptyGate,HelperCaller,MethodValue"; strings.Join(got, ",") != want {
 		t.Errorf("ungated = %v, want %s: the gate after the call must not count, a call inside a "+
 			"closure belongs to its enclosing function, a direct AuthorizeWrite counts, an empty-family "+
-			"gate does not gate, and a caller of a listed helper is checked too", got, want)
+			"gate does not gate, and a caller of a listed helper, or one that passes it as a method value, is checked too", got, want)
 	}
 	if len(res.emptyGates) != 2 {
 		t.Errorf("empty gates = %v, want the nil family and the zero entityFamily", res.emptyGates)
@@ -262,6 +292,20 @@ type gateFacts struct {
 type namedCall struct {
 	callee string
 	pos    token.Pos
+}
+
+// passedMethods returns the methods that call takes as arguments. The callee
+// may run them, so they count as called here. Not seen are a plain function
+// passed by name, which the scan cannot tell from a variable, and a function
+// that is first stored in a variable or a field.
+func passedMethods(call *ast.CallExpr) []namedCall {
+	var out []namedCall
+	for _, arg := range call.Args {
+		if sel, ok := arg.(*ast.SelectorExpr); ok {
+			out = append(out, namedCall{sel.Sel.Name, sel.Pos()})
+		}
+	}
+	return out
 }
 
 // scanReadGates checks every top-level function in files. A call to an
@@ -297,6 +341,7 @@ func scanReadGates(
 					return true
 				}
 				facts.calls = append(facts.calls, namedCall{name, call.Pos()})
+				facts.calls = append(facts.calls, passedMethods(call)...)
 				return true
 			})
 			if facts.firstGate.IsValid() {

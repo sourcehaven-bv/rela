@@ -45,6 +45,7 @@ type auditLog interface {
 	HashAt(ctx context.Context, seq int64) (string, bool, error)
 	Prune(ctx context.Context, cutoff time.Time, rec audit.Record) (sqlaudit.Pruned, error)
 	Import(ctx context.Context, recs iter.Seq2[audit.Record, error], rec audit.Record, summary string) (int64, error)
+	PurgeValues(ctx context.Context, entityID, face string) (int64, error)
 }
 
 // auditLogOf returns svc's database audit log, or nil (not a nil

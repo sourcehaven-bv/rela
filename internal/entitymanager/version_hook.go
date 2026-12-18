@@ -27,37 +27,12 @@ type VersionRecorder interface {
 	// RecordVersion persists one entity version. proj is the render-schema
 	// projection JSON the snapshot was taken under and projHash its content
 	// hash (from metamodel.NewRenderProjection(meta).Hash()).
-	RecordVersion(ctx context.Context, v VersionRecord) error
-}
-
-// VersionRecord is one entity version to capture: the snapshot state, the op,
-// the rename predecessor id (rename only), attribution, and the render-schema
-// projection the snapshot was taken under.
-type VersionRecord struct {
-	EntityID string
-	// Face is the content state (face) this record captures; zero is the
-	// default face (TKT-C1XUA8).
-	Face   entity.Face
-	Op     store.VersionOp
-	PrevID string // rename only: the entity's former id
-	// PrevFace is the face a conversion moved this row from. It counts only
-	// when HasPrevFace is set, because the zero face is a real face; the pair
-	// mirrors store.VersionInput.
-	PrevFace      entity.Face
-	HasPrevFace   bool
-	Type          string
-	Content       string
-	Properties    map[string]any
-	SchemaHash    string
-	Projection    []byte
-	PrincipalUser string
-	PrincipalTool string
-	TriggeredBy   string
+	RecordVersion(ctx context.Context, v store.VersionInput) error
 }
 
 // recordDeleteVersion captures e's pre-delete state as a delete version.
 func (m *Manager) recordDeleteVersion(ctx context.Context, e *entity.Entity) {
-	recordVersion(ctx, m, VersionRecord{Op: store.VersionOpDelete}, e)
+	recordVersion(ctx, m, store.VersionInput{Op: store.VersionOpDelete}, e)
 }
 
 // recordVersion fills rec from e's current state and dispatches it to the
@@ -66,7 +41,7 @@ func (m *Manager) recordDeleteVersion(ctx context.Context, e *entity.Entity) {
 // Attribution is read from ctx exactly like audit — never from a
 // caller-supplied field — so a version row cannot carry a forged principal.
 // Failure is logged, never propagated: versioning must not block a write.
-func recordVersion(ctx context.Context, m *Manager, rec VersionRecord, e *entity.Entity) {
+func recordVersion(ctx context.Context, m *Manager, rec store.VersionInput, e *entity.Entity) {
 	if m.deps.VersionRecorder == nil {
 		return
 	}
@@ -90,6 +65,7 @@ func recordVersion(ctx context.Context, m *Manager, rec VersionRecord, e *entity
 	rec.SchemaHash, rec.Projection = proj.Hash(), projJSON
 	rec.PrincipalUser, rec.PrincipalTool = p.User, p.Tool
 	rec.TriggeredBy = audit.TriggeredByFrom(ctx)
+	rec.Proposal = storeProposal(ctx)
 	if err := m.deps.VersionRecorder.RecordVersion(ctx, rec); err != nil {
 		slog.Error("version.record_failed", "op", op, "id", e.ID, "error", err)
 	}
@@ -133,6 +109,7 @@ type RelationVersionRecord struct {
 	PrincipalUser string
 	PrincipalTool string
 	TriggeredBy   string
+	Proposal      store.Proposal // zero for a direct write
 
 	// RecordID is the edge's surrogate lineage id, read while its row still
 	// existed. Zero asks the store to resolve it from the key, which is only
@@ -155,7 +132,7 @@ func (m *Manager) recordRelationVersion(
 		return
 	}
 	// PER-TAIL (TKT-JAROC3): the skip is gone. The tail travels on the record
-	// below, exactly as the face travels on an entity's VersionRecord, so the
+	// below, exactly as the face travels on an entity's store.VersionInput, so the
 	// store resolves the state-tailed edge's OWN lineage rather than the
 	// default tail's. Before this, a faced capture had to be dropped — a
 	// triple with no face names the default tail, so filing it would have
@@ -188,6 +165,7 @@ func (m *Manager) recordRelationVersion(
 		PrincipalUser: p.User,
 		PrincipalTool: p.Tool,
 		TriggeredBy:   tb,
+		Proposal:      storeProposal(ctx),
 		RecordID:      recordID,
 	}
 	if err := m.deps.RelationVersionRecorder.RecordRelationVersion(ctx, rec); err != nil {

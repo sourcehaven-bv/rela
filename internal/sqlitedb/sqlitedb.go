@@ -341,6 +341,7 @@ CREATE TABLE IF NOT EXISTS entities (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	-- content_hash is the canonical hash the version sweep last computed for
 	-- this row; NULL means not known. See contentHashDDL. Added to older
 	-- databases by the v14 rung.
@@ -353,6 +354,11 @@ CREATE TABLE IF NOT EXISTS entities (
 	-- (search.IndexText), written by the store with the row. NULL means not
 	-- indexed yet; see searchDDL. Added to older databases by the v22 rung.
 	search_text        TEXT,
+	-- id_since is since when the row has held its id: an insert and a rename
+	-- set it, an update and an undone delete keep it. A point-in-time read
+	-- uses it to tell an entity from a later one with the same id. NULL means
+	-- not known. Added to older databases by the v45 rung.
+	id_since           TEXT,
 	-- element_* are the row's reconciliation element (TKT-1G2XR1R). NULL
 	-- means not computed yet; see elementDDL. Added to older databases by the
 	-- v34 rung.
@@ -408,6 +414,7 @@ CREATE TABLE IF NOT EXISTS relations (
 	-- Same meaning as on entities.
 	last_edited_by_user TEXT,
 	last_edited_by_tool TEXT,
+	proposal TEXT,
 	content_hash        TEXT,
 	-- Same meaning as on entities.
 	element_hash        TEXT,
@@ -444,6 +451,7 @@ CREATE INDEX IF NOT EXISTS attachments_entity_idx ON attachments(entity_id);
 ` + recordsDDL + `
 ` + recordsOwnerDDL + `
 ` + auditLogDDL + `
+` + auditValuesDDL + `
 ` + searchKeyDDL
 
 // recordsDDL holds the record store (sqlrecords, TKT-J7Q9C4K): typed rows
@@ -558,6 +566,16 @@ CREATE TABLE IF NOT EXISTS audit_anchor (
 	pruned_at INTEGER NOT NULL
 ) STRICT;`
 
+// auditValuesDDL holds the old and new values of the properties an
+// update_entity record names (TKT-60J7BMC), beside the hash chain, as
+// pgstore migration 0060 does. Shared between schemaSQL and the v46 to v47
+// rung.
+const auditValuesDDL = `
+CREATE TABLE IF NOT EXISTS audit_values (
+	seq INTEGER NOT NULL PRIMARY KEY,
+	doc TEXT NOT NULL
+) STRICT;`
+
 // auditSubjectStartsDDL indexes the audit subject rows that begin a
 // lifecycle, which a per-entity read starts from (TKT-X1ZFO04). pgstore
 // migration 0053 has the same index. It runs after the ladder, not in
@@ -643,9 +661,11 @@ CREATE TABLE IF NOT EXISTS marked_entities (
 	origin_source_face TEXT,
 	origin_source_type TEXT,
 	origin_definition  TEXT,
+	proposal           TEXT,
 	content_hash       TEXT,
 	mention_targets    TEXT,
 	search_text        TEXT,
+	id_since           TEXT,
 	deleted_at  TEXT NOT NULL,
 	deleted_by  TEXT NOT NULL DEFAULT '',
 	PRIMARY KEY (id, face)
@@ -667,6 +687,7 @@ CREATE TABLE IF NOT EXISTS marked_relations (
 	rel_record_id INTEGER NOT NULL DEFAULT 0,
 	last_edited_by_user TEXT,
 	last_edited_by_tool TEXT,
+	proposal TEXT,
 	content_hash        TEXT,
 	PRIMARY KEY (from_id, from_face, rel_type, to_id)
 ) STRICT;
@@ -834,7 +855,7 @@ const entitiesTypeIDFaceIndexDDL = `
 CREATE INDEX IF NOT EXISTS entities_type_id_face_idx ON entities(type, id, face);`
 
 // projectFilesDDL carries the operator-authored config — schema.yaml,
-// data-entry.yaml, acl.yaml, scripts/, templates/, custom/ — so a single
+// app.yaml, acl.yaml, scripts/, templates/, custom/ — so a single
 // database file can be a complete, shippable rela project rather than the data
 // half of one.
 //

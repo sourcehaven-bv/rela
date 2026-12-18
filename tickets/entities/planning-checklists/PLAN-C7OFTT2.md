@@ -29,8 +29,11 @@ Frontend, E2E, Rela Tickets.
 rela-deck-sqlite, rela-deck-docs and the desktop app (checked on a tag).
 3. rela has no internal/dataentry, cmd/rela-deck, cmd/rela-desktop,
 internal/docscapture, e2e/ or frontend/ (rela-client moves to
-clients/rela-client), and no UI tickets.
-4. rela CI is green without the Frontend and E2E jobs.
+clients/rela-client), and no UI-only tickets. Shared tickets stay in rela.
+4. rela CI passes without the SPA build and UI E2E suite. The original
+plan removed both job names. Branch protection requires Frontend, so that job
+now checks the standalone client and server-side contract fixtures. The SPA
+build and UI E2E tests run in rela-deck.
 
 ## Research
 
@@ -77,8 +80,9 @@ UI tickets.
 - [x] Security-sensitive operations identified (file access, auth, crypto)
 - [x] Error handling doesn't leak sensitive information
 
-**Input Sources & Validation:** No request path changes. Every ACL gate is in
-the API, which stays in rela.
+**Input Sources & Validation:** The server API stays in rela with its existing
+authorization checks. This split adds no API input. The UI host moves to
+rela-deck and needs its own integration checks against the pinned API.
 
 **Security-Sensitive Operations:** rela-deck workflows: Dependabot auto-merge
 pinned to the approved head commit; staging builds only for same-repository PRs;

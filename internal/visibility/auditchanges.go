@@ -2,13 +2,16 @@ package visibility
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
 
 // ChangeOps are the audit ops a per-entity change list shows: the writes that
@@ -32,11 +35,13 @@ var ChangeOps = []string{
 }
 
 // AuditEntries is the ungated audit source [EntityChanges] reads: one face
-// of an entity's records, newest first, paged by seq, and the record that
-// began that face's latest lifecycle. sqlaudit.Log implements it.
+// of an entity's records, newest first, paged by seq, the record that
+// began that face's latest lifecycle, and the property values kept beside
+// records ([audit.Record.Values]). sqlaudit.Log implements it.
 type AuditEntries interface {
 	ForEntity(ctx context.Context, q audit.SubjectQuery, before int64, limit int) ([]audit.Entry, error)
 	LifecycleStart(ctx context.Context, q audit.SubjectQuery) (audit.Entry, bool, error)
+	Values(ctx context.Context, seqs []int64) (map[int64][]audit.FieldChange, error)
 }
 
 // ReadableIDs answers which of ids the principal may read some face of, with
@@ -49,8 +54,12 @@ type ReadableIDs interface {
 // row of a type. A change list names a changed property only when it does,
 // because a summary that names a hidden property tells when its value
 // changed.
+//
+// FieldValueVisibleOnEveryRow answers the same under the rules of a
+// historical snapshot. A change list shows a past value only when it holds.
 type FieldVisibility interface {
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
+	FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
 }
 
 // ChangeRecord is one entry of an entity's change list as a reader may see
@@ -71,6 +80,50 @@ type ChangeRecord struct {
 	Tool    string         `json:"tool,omitempty"`
 	Summary string         `json:"summary,omitempty"`
 	Trigger string         `json:"trigger,omitempty"`
+	// Count is the number of records a combined entry stands for; absent
+	// for a single record. Seq and Time are then the newest record's, and
+	// FirstSeq and FirstTime the oldest's.
+	Count     int        `json:"count,omitempty"`
+	FirstSeq  int64      `json:"first_seq,omitempty"`
+	FirstTime *time.Time `json:"first_time,omitempty"`
+	// Fields lists the properties an update changed, the same names as
+	// Summary, when the change list shows values. A field carries Values
+	// only where the reader may see them and the log kept them.
+	Fields []ChangedField `json:"fields,omitempty"`
+}
+
+// ChangedField is one property an update entry changed.
+type ChangedField struct {
+	Name string `json:"name"`
+	// Values is absent when the old and new value are not shown: hidden from
+	// the reader, too large to keep, or written before values were kept.
+	Values *FieldValues `json:"values,omitempty"`
+}
+
+// FieldValues is a property's value before and after an entry, as JSON;
+// null for an unset property.
+type FieldValues struct {
+	Old json.RawMessage `json:"old"`
+	New json.RawMessage `json:"new"`
+}
+
+// ChangesPresentation shapes a change list for one entity type, from the
+// operator's configuration (TKT-60J7BMC). It only leaves records out or
+// combines the ones the reader may see; the ACL gate runs first and is not
+// affected by it.
+type ChangesPresentation struct {
+	// MergeWindow combines consecutive updates by the same user, tool and
+	// trigger into one entry while it spans at most this long. Zero
+	// combines nothing.
+	MergeWindow time.Duration
+	// HideProperties are left out of update entries; an update left with
+	// no property is left out.
+	HideProperties []string
+	// HideSystem leaves out records written by a system actor
+	// ([SystemActor]).
+	HideSystem bool
+	// IncludeValues adds [ChangeRecord.Fields] with old and new values.
+	IncludeValues bool
 }
 
 // ChangesQuery names the entity face whose changes [EntityChanges] reads.
@@ -85,6 +138,16 @@ type ChangesQuery struct {
 	// Live reports that q.Ref is a live entity of q.Type. A deleted face
 	// is shown only when the log holds the record that started it as q.Type.
 	Live bool
+	// Present shapes the list; the zero value shows every record the
+	// reader may see, one entry each, without values.
+	Present ChangesPresentation
+}
+
+// SystemActor reports whether user is a system actor rather than a person:
+// a reserved identity (`system:*`, `integration:*`) or an identity provider
+// webhook (`webhook:<event>`).
+func SystemActor(user string) bool {
+	return principal.IsReserved(user) || strings.HasPrefix(user, principal.IDPWebhookPrefix)
 }
 
 // changeScanRounds caps the source reads one page makes while records it
@@ -135,11 +198,10 @@ func EntityChanges(
 		return nil, 0, fmt.Errorf("visibility: change list limit %d is below 1", q.Limit)
 	}
 	eq := audit.SubjectQuery{ID: q.Ref.ID, Face: q.Ref.Face.String(), Ops: ChangeOps}
-	ok, err := startedAs(ctx, src, eq, q)
-	if err != nil || !ok {
+	if ok, err := startedAs(ctx, src, eq, q); err != nil || !ok {
 		return nil, 0, err
 	}
-	var out []ChangeRecord
+	var out []*changeEntry
 	before := q.Before
 	for range changeScanRounds {
 		entries, err := src.ForEntity(ctx, eq, before, q.Limit+1)
@@ -151,23 +213,31 @@ func EntityChanges(
 			return nil, 0, err
 		}
 		for _, e := range shown {
-			rec, ok := changeRecord(ctx, fields, e)
+			rec, names, ok := changeRecord(ctx, fields, e, q.Present)
 			if !ok {
 				continue
 			}
-			if len(out) == q.Limit {
-				return out, out[len(out)-1].Seq, nil
+			if n := len(out); n > 0 && out[n-1].joins(rec, q.Present.MergeWindow) {
+				out[n-1].add(rec, names)
+				continue
 			}
-			out = append(out, rec)
+			if len(out) == q.Limit {
+				page, err := finishEntries(ctx, src, fields, q, out)
+				return page, out[len(out)-1].oldestSeq(), err
+			}
+			out = append(out, newEntry(rec, names))
 		}
 		if len(entries) <= q.Limit {
-			return out, 0, nil
+			page, err := finishEntries(ctx, src, fields, q, out)
+			return page, 0, err
 		}
 		before = entries[len(entries)-1].Seq
 	}
 	// The scan stopped at its cap with more to read: continue after the
-	// last record read, shown or not.
-	return out, before, nil
+	// last record read, shown or not. A combined entry may go on on the
+	// next page, as a second entry.
+	page, err := finishEntries(ctx, src, fields, q, out)
+	return page, before, err
 }
 
 // startedAs reports whether q.Ref's change list may be served as q.Type: the
@@ -316,19 +386,31 @@ func isLineage(rec audit.Record, s *audit.Subject, id string) bool {
 	return s == rec.Before && rec.After != nil && rec.After.ID == id
 }
 
-// changeRecord builds the reader's view of e, or reports false when the
-// reader may not see it at all: a renumber of siblings, or an update of
-// properties all hidden or managed.
-func changeRecord(ctx context.Context, fields FieldVisibility, e audit.Entry) (ChangeRecord, bool) {
+// changeRecord builds the reader's view of e and the properties it names,
+// or reports false when the reader may not see it at all: a renumber of
+// siblings, or an update of properties all hidden or managed. The
+// presentation then leaves out a system actor's record or an update of
+// hidden properties only.
+func changeRecord(
+	ctx context.Context, fields FieldVisibility, e audit.Entry, present ChangesPresentation,
+) (ChangeRecord, []string, bool) {
 	r := e.Record
 	if strings.HasPrefix(r.TriggeredBy, renumberTrigger) {
-		return ChangeRecord{}, false
+		return ChangeRecord{}, nil, false
+	}
+	if present.HideSystem && SystemActor(r.Principal.User) {
+		return ChangeRecord{}, nil, false
 	}
 	summary := ChangeSummary(r.Summary)
+	var names []string
 	if props, found := strings.CutPrefix(summary, updatedPrefix); found {
 		var ok bool
-		if summary, ok = visibleUpdate(ctx, fields, r.Subject, props); !ok {
-			return ChangeRecord{}, false
+		if names, ok = visibleUpdate(ctx, fields, r.Subject, props, present.HideProperties); !ok {
+			return ChangeRecord{}, nil, false
+		}
+		summary = "updated"
+		if len(names) > 0 {
+			summary = updatedPrefix + strings.Join(names, ",")
 		}
 	}
 	if summary == "" && (r.Op == audit.OpUpdateEntity || r.Op == audit.OpUpdateRelation) {
@@ -346,7 +428,7 @@ func changeRecord(ctx context.Context, fields FieldVisibility, e audit.Entry) (C
 		Tool:    r.Principal.Tool,
 		Summary: summary,
 		Trigger: TriggerKind(r.TriggeredBy),
-	}, true
+	}, names, true
 }
 
 func copySubject(s *audit.Subject) *audit.Subject {
@@ -362,26 +444,29 @@ func copySubject(s *audit.Subject) *audit.Subject {
 // updatedPrefix starts the summary of an update that lists its properties.
 const updatedPrefix = "updated: "
 
-// visibleUpdate returns the summary of an update that changed props, naming
-// only the properties the principal sees on every row of the subject's type
-// and that rela does not manage. It reports false when that leaves none: the
-// record then tells only when a value the reader may not see changed.
-// A relation's properties are never named: their visibility is judged per
-// relation, which this list does not do.
-func visibleUpdate(ctx context.Context, fields FieldVisibility, subject *audit.Subject, props string) (string, bool) {
+// visibleUpdate returns the properties of an update that changed props
+// that the principal sees on every row of the subject's type, that rela does
+// not manage and that the presentation does not hide. It reports false when
+// that leaves none: the record then tells only when a value the reader may
+// not see changed, or only a hidden property changed. A relation's
+// properties are never named: their visibility is judged per relation,
+// which this list does not do, so a relation update names none.
+func visibleUpdate(
+	ctx context.Context, fields FieldVisibility, subject *audit.Subject, props string, hidden []string,
+) ([]string, bool) {
 	if subject == nil || !subject.IsEntity() {
-		return "updated", true
+		return nil, true
 	}
 	var shown []string
 	for p := range strings.SplitSeq(props, ",") {
-		if !entity.IsManagedName(p) && fields.FieldVisibleOnEveryRow(ctx, subject.Type, p) {
+		if entity.IsManagedName(p) || slices.Contains(hidden, p) {
+			continue
+		}
+		if fields.FieldVisibleOnEveryRow(ctx, subject.Type, p) {
 			shown = append(shown, p)
 		}
 	}
-	if len(shown) == 0 {
-		return "", false
-	}
-	return updatedPrefix + strings.Join(shown, ","), true
+	return shown, len(shown) > 0
 }
 
 // name is a configuration name: a property, type, face, conversion or

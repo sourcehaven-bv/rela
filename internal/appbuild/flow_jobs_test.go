@@ -128,7 +128,7 @@ func jobProject(t *testing.T, hook *hookServer) *appbuild.Services {
 	return svc
 }
 
-// buildJobProject builds the job project with dataEntry as data-entry.yaml.
+// buildJobProject builds the job project with dataEntry as app.yaml.
 func buildJobProject(t *testing.T, hook *hookServer, dataEntry string) (*appbuild.Services, error) {
 	t.Helper()
 	srv := httptest.NewServer(hook)
@@ -145,9 +145,9 @@ func buildJobProject(t *testing.T, hook *hookServer, dataEntry string) (*appbuil
 	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o750))
 	require.NoError(t, os.WriteFile(filepath.Join(root, ".rela", "secrets.yaml"), []byte("hook_key: s3cret\n"), 0o600))
 	// Keep the sample's step forms beside the actions under test.
-	forms, err := os.ReadFile(filepath.Join(root, "data-entry.yaml"))
+	forms, err := os.ReadFile(filepath.Join(root, "app.yaml"))
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "data-entry.yaml"), append(forms, dataEntry...), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "app.yaml"), append(forms, dataEntry...), 0o600))
 	// alice reads every run, as an operator looking at the run list; bob
 	// manages the runs through onboarding.start.
 	policy, err := os.ReadFile(filepath.Join(root, "acl.yaml"))
@@ -242,7 +242,7 @@ func TestFlowJob_ActionRunsAsRunAs(t *testing.T) {
 }
 
 // TestFlowJob_UnknownActionRefusesTheBuild pins the load check: a job step
-// that names an action data-entry.yaml lacks, or one a job cannot run,
+// that names an action app.yaml lacks, or one a job cannot run,
 // stops the build.
 func TestFlowJob_UnknownActionRefusesTheBuild(t *testing.T) {
 	for name, dataEntry := range map[string]string{

@@ -274,6 +274,11 @@ type FieldVerdictResolver interface {
 	// a resolver missing it would otherwise default to "visible" and reopen
 	// the hidden-value oracle (BUG-WJSYQT).
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
+	// FieldValueVisibleOnEveryRow is FieldVisibleOnEveryRow under the
+	// rules of a historical snapshot. The change list serves a past value
+	// of a property only when it holds (TKT-60J7BMC). Required for the same
+	// reason: a missing method must not default to "visible".
+	FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
 	// SearchFieldScope is the search form of FieldVerdicts: what the
 	// resolver hides on an entity read, compiled for a search over
 	// entityType. Required for the same reason as FieldVisibleOnEveryRow:
@@ -847,32 +852,15 @@ func (svc affordanceService) validateRelationOp(
 	if src.row == nil {
 		return nil
 	}
-	v := svc.verdictsOf(ctx, src)
-	rv, ok := v.Types[relType]
-	if !ok {
+	aclOp := acl.OpDelete
+	if op == RelationOpCreate {
+		aclOp = acl.OpCreate
+	}
+	d := affordances.CheckRelationOp(affordances.RelationVerdicts(svc.verdictsOf(ctx, src)), relType, aclOp)
+	if d == nil {
 		return nil
 	}
-	switch op {
-	case RelationOpCreate:
-		if !rv.Creatable {
-			return &AffordanceDenialError{
-				Rule:        RuleRelationNotCreatable,
-				Path:        relType,
-				Reason:      fmt.Sprintf("relation %q is not creatable", relType),
-				Attribution: rv.Attribution["create"],
-			}
-		}
-	case RelationOpRemove:
-		if !rv.Removable {
-			return &AffordanceDenialError{
-				Rule:        RuleRelationNotRemovable,
-				Path:        relType,
-				Reason:      fmt.Sprintf("relation %q is not removable", relType),
-				Attribution: rv.Attribution["remove"],
-			}
-		}
-	}
-	return nil
+	return fieldWriteDenial(d)
 }
 
 // validateRelationsModernAffordances reports the first

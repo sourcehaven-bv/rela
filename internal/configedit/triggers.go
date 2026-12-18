@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 )
 
 // TriggerChecker judges a change to the flows.yaml triggers against the
@@ -27,7 +29,7 @@ type TriggerEdit struct {
 	ACL                       []byte
 	SchemaBefore, SchemaAfter []byte
 	FlowsBefore, FlowsAfter   []byte
-	// DataEntryBefore and DataEntryAfter are data-entry.yaml, whose forms a
+	// DataEntryBefore and DataEntryAfter are app.yaml, whose forms a
 	// flow step edits: a trigger may not write what a step form edits.
 	DataEntryBefore, DataEntryAfter []byte
 }
@@ -36,14 +38,14 @@ type TriggerEdit struct {
 // refused.
 type TriggerProblem struct {
 	Trigger string
-	// Form names the data-entry.yaml form whose change is refused. Trigger
+	// Form names the app.yaml form whose change is refused. Trigger
 	// is then empty.
 	Form    string
 	Message string
 }
 
 // triggerProblems asks the TriggerChecker about a save that changes
-// flows.yaml or schema.yaml, or data-entry.yaml while flows.yaml exists. A
+// flows.yaml or schema.yaml, or app.yaml while flows.yaml exists. A
 // schema change can widen what an unchanged trigger fires on, and a form
 // change what a flow step locks, so they are judged too. The answer is a
 // refusal when the checker cannot judge the edit.
@@ -62,7 +64,7 @@ func (s *Service) triggerProblems(ctx context.Context, cur *current, p *prepared
 	})
 	if err != nil {
 		return []Problem{{
-			Code: "acl_trigger", File: FlowsFile, Path: triggersKey,
+			Code: "acl_trigger", File: configtree.FlowsFile, Path: triggersKey,
 			Message: fmt.Sprintf("The automations could not be checked against acl.yaml (%v), "+
 				"so this change is made in flows.yaml directly.", err),
 		}}
@@ -71,12 +73,12 @@ func (s *Service) triggerProblems(ctx context.Context, cur *current, p *prepared
 	for _, f := range found {
 		if f.Form != "" {
 			out = append(out, Problem{
-				Code: "step_form", File: DataEntryFile, Path: "forms." + f.Form, Value: f.Form, Message: f.Message,
+				Code: "step_form", File: configtree.DataEntryFile, Path: "forms." + f.Form, Value: f.Form, Message: f.Message,
 			})
 			continue
 		}
 		out = append(out, Problem{
-			Code: "acl_trigger", File: FlowsFile, Path: triggersKey + "." + f.Trigger, Value: f.Trigger,
+			Code: "acl_trigger", File: configtree.FlowsFile, Path: triggersKey + "." + f.Trigger, Value: f.Trigger,
 			Message: f.Message,
 		})
 	}

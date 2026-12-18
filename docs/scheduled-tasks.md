@@ -170,7 +170,7 @@ Notes:
 - **`system:` identities cannot be asserted over the API.** The grant above
   is reachable only by the scheduler process itself. rela reserves the whole
   `system:` namespace at the HTTP boundary: a proxy header, a
-  `RELA_DATAENTRY_USER` value, or even a validly signed identity assertion
+  `RELA_DEV_USER` value, or even a validly signed identity assertion
   naming `system:scheduler` is refused with a 403 and logged, so a wide
   `read: ["*"]` grant here cannot be borrowed by a web or MCP caller. `run_as`
   in this file is unaffected — it is operator-authored config, read
@@ -312,6 +312,34 @@ AI, mail, secrets, OAuth tokens and file writing are granted per task with a
 - **File writing**: `rela.write_file()` (to the output directory)
 
 See the [Lua Scripting guide](lua-scripting.md) for the full API reference.
+
+### Proposal mode (`writes`)
+
+A task with `writes: propose` reads as usual but changes nothing in rela. Each
+write in its script fails with an error that names the mode. The default is
+`writes: live`.
+
+```yaml
+tasks:
+  - name: suggest-labels
+    script: suggest-labels.lua
+    every: day
+    writes: propose
+```
+
+- `writes: propose` needs a `script:`. A template or capture task only writes,
+  so the configuration is refused.
+- `writes: propose` cannot be combined with `for_each`, and the configuration is
+  refused. When a client baseline puts one subject of a live `for_each` task in
+  proposal mode, the script does not run for that subject and the run fails.
+- A queued run uses the stricter of two modes: the one it was queued with and
+  the one the task has now. Switching a task to `propose` therefore also covers
+  runs that are already queued.
+- `http`, `mail`, `ai` and `rela.oauth` still act at once. `rela acl audit`
+  lists the proposing tasks and which of them may act outside rela.
+
+rela does not yet store the refused write as a proposal. See
+[Proposal mode](acl-security.md#proposal-mode-writes-propose).
 
 ## Missed Run Detection
 

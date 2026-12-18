@@ -28,6 +28,7 @@ func runRollupAlongTests(t *testing.T, f Factory) {
 		"incoming_and_extremes": alongIncomingAndExtremes,
 		"invalid":               alongInvalid,
 		"visits":                alongVisits,
+		"descendants":           alongDescendants,
 		"differential":          alongDifferential,
 	} {
 		t.Run(name, func(t *testing.T) { run(t, f(t)) })
@@ -284,4 +285,52 @@ func alongInvalid(t *testing.T, s store.Store) {
 		_, err := store.Rollup(ctx(), s, q)
 		require.ErrorIs(t, err, store.ErrInvalidQuery, name)
 	}
+}
+
+// alongDescendants is the walk of an entity page tab scoped by `along:`
+// (TKT-EEPNKCM): down a tree, fanning out at every hop, through chained
+// segments and a repeated one with a cycle. Every visited action counts
+// (an empty And), and only the visits come back. PRJ-2 fails its gate, so
+// the walk does not go through it: ACT-5 under it is not visited, though
+// ACT-5 itself passes its gate. The cycle ACT-2 -> ACT-3 -> ACT-2 visits
+// each once; ACT-4 is five hops from FLD-1, outside a depth of four.
+func alongDescendants(t *testing.T, s store.Store) {
+	alongSeed(t, s, "folder", "active", "FLD-1")
+	alongSeed(t, s, "project", "active", "PRJ-1")
+	alongSeed(t, s, "project", "secret", "PRJ-2")
+	alongSeed(t, s, "action", "open", "ACT-1", "ACT-2", "ACT-3", "ACT-4", "ACT-5")
+	mustRel(t, s, "PRJ-1", "in_folder", "FLD-1")
+	mustRel(t, s, "PRJ-2", "in_folder", "FLD-1")
+	mustRel(t, s, "ACT-1", "child_of", "PRJ-1")
+	mustRel(t, s, "ACT-5", "child_of", "PRJ-2")
+	alongChain(t, s, "subtask", "ACT-1", "ACT-2", "ACT-3", "ACT-2")
+	mustRel(t, s, "ACT-3", "subtask", "ACT-4")
+	visible := store.GraphQuery{EntityType: "project", Faces: alongWorld,
+		Props: []store.PropPredicate{{Property: "status", Op: store.PropEqual, Value: "active", Scalar: true}}}
+	every := store.AndCond()
+	walk := func(depth int) store.RollupQuery {
+		return store.RollupQuery{Sources: []string{"FLD-1"}, Func: store.RollupCount, Along: &store.AlongWalk{
+			MaxDepth: depth, Visits: true,
+			Segments: []store.AlongSegment{
+				{Relation: "in_folder", SourceIsTo: true, Through: map[string]store.AlongNode{
+					"project": {Gate: visible},
+				}},
+				{Relation: "child_of", SourceIsTo: true, Through: map[string]store.AlongNode{
+					"action": alongNode("action", alongWorld, &every),
+				}},
+				{Relation: "subtask", Repeat: true, Through: map[string]store.AlongNode{
+					"action": alongNode("action", alongWorld, &every),
+				}},
+			},
+		}}
+	}
+	visits := func(ids ...string) store.RollupResult {
+		res := store.RollupResult{Count: len(ids)}
+		for _, id := range ids {
+			res.Visits = append(res.Visits, store.AlongVisit{ID: id, Type: "action"})
+		}
+		return res
+	}
+	requireRollup(t, s, walk(4), map[string]store.RollupResult{"FLD-1": visits("ACT-1", "ACT-2", "ACT-3")})
+	requireRollup(t, s, walk(5), map[string]store.RollupResult{"FLD-1": visits("ACT-1", "ACT-2", "ACT-3", "ACT-4")})
 }

@@ -622,7 +622,8 @@ of a faced entity is refused, and the error lists the faces the id has.
 
 Each timeline row shows the version number, timestamp, operation
 (create/update/rename/delete), and the principal (user + tool) that made the
-change. Reading a deleted entity's history requires the `history:read`
+change. For a change that came from an accepted proposal it also shows the
+proposer and the changeset. Reading a deleted entity's history requires the `history:read`
 permission (see the ACL guide).
 
 **Examples:**
@@ -688,7 +689,8 @@ rela relation-history <from> <type> <to> [--version N]
   piping to an external diff tool, instead of the timeline
 
 Each row shows the version, timestamp, operation (create/update/rename/delete),
-and principal. A rename row shows the pre-rename endpoints so a renamed edge's
+and principal. For a change that came from an accepted proposal it also shows
+the proposer and the changeset. A rename row shows the pre-rename endpoints so a renamed edge's
 history reads as one continuous timeline. Reading a relation's history requires
 read access to **both** endpoints (a deleted relation requires `history:read`).
 
@@ -1595,7 +1597,7 @@ An entity counts once, however many faces it stores.
 | `--dry-run`   | Preview cleanup changes without modifying files               |
 
 The cleanup operation only removes types that have no instances AND no references in
-configuration files (data-entry.yaml, validations, flows.yaml triggers). Types referenced in
+configuration files (app.yaml, validations, flows.yaml triggers). Types referenced in
 forms, lists, views, or validations will not be removed even if they have zero instances.
 
 #### rela analyze all
@@ -1617,6 +1619,9 @@ Start the MCP (Model Context Protocol) server over stdio.
 ```bash
 rela mcp
 ```
+
+`rela mcp --propose` starts the server in proposal mode: it refuses every tool
+call that would write. See [MCP server](mcp-server.md#proposal-mode).
 
 Exposes rela's capabilities to AI coding agents and other MCP-compatible
 clients. The server runs on stdin/stdout using JSON-RPC and provides:
@@ -1807,7 +1812,7 @@ and `migrate --check` exits non-zero until you do.
 
 **When to use:**
 
-After an upgrade, rela still loads `schema.yaml` and `data-entry.yaml` that
+After an upgrade, rela still loads `schema.yaml` and `app.yaml` that
 use deprecated syntax. It applies the same migrations in memory, leaves the
 files unchanged, and logs a warning on each load:
 
@@ -2068,6 +2073,42 @@ rela schema --graphviz --constraints  # DOT with cardinality
 ```
 
 ---
+
+### rela config
+
+Show how the project's configuration is built. The configuration is built by
+an ordered list of steps. Today there is one step, `host`: the project's own
+files (`schema.yaml` and its includes, `app.yaml`, `acl.yaml`, `flows.yaml`,
+`schedules.yaml`, `mail-templates.yaml`). Model packages will add steps after
+it. Every subcommand only reads.
+
+Each change is classified with the same allowlist the Configure space uses:
+
+- `editable`: a change the Configure space may make, such as a label;
+- `locked`: any other change, including code (`script:`, `command:`);
+- `protective`: a change that removes or loosens a restriction, such as a
+  navigation entry's `permission:`.
+
+Files without an allowlist (`acl.yaml`, `schedules.yaml`,
+`mail-templates.yaml`) classify every change as `locked`.
+
+```bash
+# Steps, with counts of added (+), changed (~) and removed (-) paths
+rela config steps
+
+# The changes one step made; filter by file or class
+rela config diff host
+rela config diff host --file app.yaml --class locked
+
+# Which steps wrote a path, in order. Use <file>:<path> or a bare path.
+# A list item shows as its index or by its first identity key:
+# app.yaml:navigation.[label=Tickets]
+rela config blame app.yaml:navigation.0
+rela config blame entities.ticket
+```
+
+All three accept `-o json`. A file that cannot be diffed, such as one that
+uses YAML anchors, is reported as a problem; it still loads as before.
 
 ### rela gc
 
@@ -2634,7 +2675,7 @@ Validate project configuration files.
 rela validate
 ```
 
-Checks `schema.yaml`, `data-entry.yaml` and, when the project has one,
+Checks `schema.yaml`, `app.yaml` and, when the project has one,
 `flows.yaml` (its flows and its [triggers](flows.md#load-checks)) for:
 
 - Unknown/misspelled keys
@@ -2764,14 +2805,14 @@ section covers the flags documented in this reference.
 
 | Flag | Description |
 | ---- | ----------- |
-| `--config-editing` | Turn on the in-app [Configure space](data-entry.md#configure-space). Principals holding `config:edit` can then change `schema.yaml`, `data-entry.yaml` and the `flows.yaml` triggers from the browser. Off by default. Env: `RELA_CONFIG_EDITING=1`. |
+| `--config-editing` | Turn on the in-app [Configure space](data-entry.md#configure-space). Principals holding `config:edit` can then change `schema.yaml`, `app.yaml` and the `flows.yaml` triggers from the browser. Off by default. Env: `RELA_CONFIG_EDITING=1`. |
 
 The server refuses to start with `--config-editing` when any of these is true:
 
 - it also runs with `--read-only`;
 - the project has no `acl.yaml`;
 - it has no identity source (`-jwt-*` flags, `--principal-header`, or
-  `$RELA_DATAENTRY_USER`);
+  `$RELA_DEV_USER`);
 - it is the PostgreSQL build;
 - the schema file is the legacy `metamodel.yaml`.
 

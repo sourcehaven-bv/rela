@@ -258,6 +258,9 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 			resp.Space = sp.ID
 			resp.Navigation = sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)
 			resp.Create, resp.QuickCreate = h.spaceCreate(ctx, sp)
+			if sp.AfterCreate == dataentryconfig.SpaceAfterCreateStay {
+				resp.AfterCreate = dataentryconfig.SpaceAfterCreateStay
+			}
 			resp.HiddenBuiltins = hiddenBuiltins(ctx, aclImpl, sp.Builtins, sp.Navigation)
 			resp.PhoneHiddenBuiltins = sp.Builtins.HiddenOnPhone()
 		}
@@ -562,6 +565,12 @@ func visiblePageTabs(ctx context.Context, aclImpl acl.ACL, page dataentryconfig.
 	return out
 }
 
+const (
+	tabScopeRoot     = "root"
+	tabScopeAlong    = "along"
+	tabScopeRelation = "relation"
+)
+
 // sidebarPages returns every page with the tabs this principal may see. All
 // pages are served, not only those in the current navigation, because a
 // bookmarked page URL is reachable from any space. Nil without `pages:`.
@@ -584,9 +593,11 @@ func sidebarPages(
 			switch sc := tab.Scope; {
 			case sc == nil:
 			case sc.Root:
-				wire.Scope = "root"
+				wire.Scope = tabScopeRoot
+			case sc.IsWalk():
+				wire.Scope = tabScopeAlong
 			default:
-				wire.Scope = "relation"
+				wire.Scope = tabScopeRelation
 				wire.Relation = sc.Relation
 				wire.Direction = string(sc.ResolvedDirection(page.EntityType, meta))
 			}
@@ -763,9 +774,7 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	case entry.List != "":
 		item.Href = "/list/" + entry.List
 		item.Icon = derived.List
-		if entry.Open == dataentryconfig.NavOpenFlyout {
-			item.Flyout = &v1.SidebarFlyout{List: entry.List}
-		}
+		item.Flyout = sidebarFlyout(entry.Open, v1.SidebarFlyout{List: entry.List})
 	case entry.Kanban != "":
 		item.Href = "/kanban/" + entry.Kanban
 		item.Icon = derived.Kanban
@@ -786,6 +795,7 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 		item.Icon = derived.Dashboard
 	case entry.Dashboard.IsSet():
 		item.Href = "/dashboard/" + entry.Dashboard.Name()
+		item.Flyout = sidebarFlyout(entry.Open, v1.SidebarFlyout{Dashboard: entry.Dashboard.Name()})
 		item.Icon = derived.Dashboard
 	case entry.Search:
 		item.Href = "/search"
@@ -829,6 +839,13 @@ func navEntryToSidebarItem(entry dataentryconfig.NavigationEntry, meta *metamode
 	}
 
 	return item
+}
+
+func sidebarFlyout(open string, target v1.SidebarFlyout) *v1.SidebarFlyout {
+	if open != dataentryconfig.NavOpenFlyout {
+		return nil
+	}
+	return &target
 }
 
 // sidebarWeight is the sidebar weight of an entry placed at p: main only for
@@ -1074,9 +1091,12 @@ func hideMentionedByPanel(cfg *Config, view ViewConfig) bool {
 	return false
 }
 
-// sectionHide lists the row parts a section leaves off, for [v1.ViewSection.Hide].
-func sectionHide(hideType, hideID bool) []string {
+// sectionHide lists what a section leaves off, for [v1.ViewSection.Hide].
+func sectionHide(hideType, hideID, hideEmptyFields bool) []string {
 	var hide []string
+	if hideEmptyFields {
+		hide = append(hide, v1.SectionHideEmptyFields)
+	}
 	if hideType {
 		hide = append(hide, v1.SectionHideType)
 	}

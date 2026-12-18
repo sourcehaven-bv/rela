@@ -15,6 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 const (
@@ -156,6 +158,7 @@ func handleV1Changes(a *App, w http.ResponseWriter, r *http.Request) {
 	page, next, err := visibility.EntityChanges(r.Context(), h.log, readable, a.fieldResolver,
 		visibility.ChangesQuery{
 			Ref: subject.ref, Type: typeName, Before: before, Limit: limit, Live: subject.live != nil,
+			Present: changesPresentation(a.Cfg(), typeName),
 		})
 	if err != nil {
 		writeGateError(w, r, err)
@@ -167,6 +170,21 @@ func handleV1Changes(a *App, w http.ResponseWriter, r *http.Request) {
 	writeV1JSON(w, http.StatusOK, changesResponse{
 		Changes: page, NextBefore: next, Titles: changeTitles(r.Context(), a, subject.ref.ID, page),
 	})
+}
+
+// changesPresentation returns how typeName's change log is shaped: its
+// `entity_views.<type>.change_log` block, or the default (every record,
+// one entry each, with values) without one (TKT-60J7BMC).
+func changesPresentation(cfg *Config, typeName string) visibility.ChangesPresentation {
+	var c *viewconfig.ChangeLog
+	if cfg != nil {
+		c = cfg.EntityViews[typeName].ChangeLog
+	}
+	p := visibility.ChangesPresentation{MergeWindow: c.CombineDuration(), IncludeValues: c.ValuesShown()}
+	if c != nil {
+		p.HideProperties, p.HideSystem = c.HideProperties, c.HideSystem
+	}
+	return p
 }
 
 // changeTitles resolves, in one batch, the titles of the far ends of the
@@ -218,18 +236,10 @@ func changeTitles(ctx context.Context, a *App, self string, page []visibility.Ch
 	return out
 }
 
-// idpWebhookUserPrefix is the [principal.Principal.User] prefix the
-// identity provider webhook runs as: `webhook:<event>`.
-const idpWebhookUserPrefix = "webhook:"
-
 // actorMayBeEntity reports whether a record's user is worth looking up as an
-// entity id: not empty, not "unknown", and not a reserved or webhook
-// identity.
+// entity id: not empty, not "unknown", and not a system actor.
 func actorMayBeEntity(user string) bool {
-	if user == "" || user == "unknown" || principal.IsReserved(user) {
-		return false
-	}
-	return !strings.HasPrefix(user, idpWebhookUserPrefix)
+	return user != "" && user != "unknown" && !visibility.SystemActor(user)
 }
 
 // readableIDs adapts a readableTypes function to [visibility.ReadableIDs].

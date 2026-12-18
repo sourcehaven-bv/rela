@@ -3,6 +3,7 @@ package entitymanager
 import (
 	"context"
 
+	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -19,12 +20,24 @@ import (
 // ctx unchanged so backends persist NULL authorship and the version sweep
 // falls back to its system principal (RR-U964M0 — a literal "unknown" in the
 // columns would defeat that fallback).
+//
+// The proposer of an accepted change travels the same way ([storeProposal]),
+// whether the principal is known or not.
 func withStoreAttribution(ctx context.Context) context.Context {
+	ctx = store.WithProposal(ctx, storeProposal(ctx))
 	p := principal.From(ctx)
 	if p.IsZero() || (p.User == "unknown" && p.Tool == "unknown") {
 		return ctx
 	}
 	return store.WithAttribution(ctx, store.Attribution{User: p.User, Tool: p.Tool})
+}
+
+// storeProposal is the part of the audit log's [audit.Proposal] that version
+// history keeps. Who edited the proposed value and the proposer's resolved
+// identity stay in the audit log.
+func storeProposal(ctx context.Context) store.Proposal {
+	p := audit.ProposalFrom(ctx)
+	return store.Proposal{Changeset: p.Changeset, User: p.User, Tool: p.Tool}
 }
 
 // withCopyOrigin marks ctx as producing writes from a declared copy

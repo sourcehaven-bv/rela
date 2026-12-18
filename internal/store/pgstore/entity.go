@@ -300,8 +300,8 @@ func (s *Store) HighestID(ctx context.Context, prefix string) (int, error) {
 
 // --- EntityWriter ---
 
-// originValues returns the origin_* SQL values for the boundary-populated
-// store.Origin on ctx. A zero Origin maps to four NULLs, never to empty
+// originValues returns the origin_* and proposal SQL values for the
+// boundary-populated store.Origin and store.Proposal on ctx. A zero Origin maps to NULLs, never to empty
 // strings or a placeholder kind: NULL is the "direct edit" encoding a reader
 // distinguishes a hand edit by, exactly as NULL last_edited_by_* is the
 // "unknown editor" encoding (0006 / RR-U964M0).
@@ -310,7 +310,9 @@ func (s *Store) HighestID(ctx context.Context, prefix string) (int, error) {
 // stamped origin. That is intended — the columns describe the most recent
 // write, so a hand edit of a copied row stops the row claiming to be a copy.
 func originValues(ctx context.Context) originCols {
-	return originColumns(store.OriginFrom(ctx))
+	c := originColumns(store.OriginFrom(ctx))
+	c.proposal = store.ProposalFrom(ctx).Column()
+	return c
 }
 
 // CreateEntity inserts a new entity. Returns store.ErrConflict if the ID
@@ -405,9 +407,10 @@ func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
 		                      origin_kind, origin_source, origin_source_face,
 		                      origin_source_type, origin_definition,
 		                      mention_targets, mentions_hash,
+		                      proposal,
 		                      element_hash, element_fp0, element_fp1, element_fp2, element_fp3)
 		VALUES ($1, $2, $3, $4, $5, $6, now(), $7, $8, $9, $10, $11, $12, $13, $14, $15,
-		        $16, $17, $18, $19, $20)
+		        $16, $17, $18, $19, $20, $21)
 		ON CONFLICT (id, face) DO NOTHING
 		RETURNING updated_at`
 	readProps, err := unmarshalProps(props)
@@ -419,7 +422,7 @@ func (s *Store) CreateEntity(ctx context.Context, e *entity.Entity) error {
 	var updatedAt time.Time
 	err = tx.QueryRow(ctx, q, append([]any{e.ID, e.Face, e.Type, props, e.Content, entitySearchText(e),
 		editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash},
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash, o.proposal},
 		reconcile.ColumnArgs(el)...)...).Scan(&updatedAt)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return store.ErrConflict
@@ -536,7 +539,8 @@ func (s *Store) updateEntityIf(
 		    origin_kind = $9, origin_source = $10, origin_source_face = $11,
 		    origin_source_type = $12, origin_definition = $13,
 		    mention_targets = $14, mentions_hash = $15,
-		    element_hash = $16, element_fp0 = $17, element_fp1 = $18, element_fp2 = $19, element_fp3 = $20
+		    proposal = $16,
+		    element_hash = $17, element_fp0 = $18, element_fp1 = $19, element_fp2 = $20, element_fp3 = $21
 		WHERE id = $1 AND face = $2
 		RETURNING updated_at, element_hash IS NULL`
 	readProps, err := unmarshalProps(props)
@@ -551,7 +555,8 @@ func (s *Store) updateEntityIf(
 	)
 	err = tx.QueryRow(ctx, q, append([]any{e.ID, e.Face, e.Type, props, e.Content, entitySearchText(e),
 		editorUser, editorTool,
-		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash}, reconcile.ColumnArgs(el)...)...).
+		o.kind, o.source, o.sourceFace, o.sourceType, o.definition, targets, hash, o.proposal},
+		reconcile.ColumnArgs(el)...)...).
 		Scan(&updatedAt, &cleared)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return "", store.ErrNotFound
@@ -867,7 +872,7 @@ func rekeyStateFamily(
 	ctx context.Context, tx pgx.Tx, oldID, newID string,
 ) (states []*entity.Entity, renamed *entity.Entity, err error) {
 	states, err = scanEntities(ctx, tx,
-		`UPDATE entities SET id = $2, updated_at = now(), seq = nextval('rela_seq')
+		`UPDATE entities SET id = $2, updated_at = now(), id_since = now(), seq = nextval('rela_seq')
 		 WHERE id = $1
 		 RETURNING id, type, face, properties, content, updated_at`, oldID, newID)
 	if err != nil {

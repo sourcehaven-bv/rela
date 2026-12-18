@@ -2,6 +2,7 @@ package httpapi
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -54,7 +55,7 @@ type scopeRequest struct {
 	// superset optimisation rather than the filter itself.
 	//
 	// A list page does not come here at all when its scope lowers exactly
-	// (TKT-XKCNCL): listPage narrows its store query with
+	// (TKT-XKCNCL): listPageIn narrows its store query with
 	// resolvedQueryScope.lower instead, and this Go pass is the fallback
 	// for scopes that do not lower.
 	//
@@ -79,6 +80,12 @@ type scopeRequest struct {
 	// read, so a window of the store's rows is not a window of the result.
 	Limit, Offset int
 
+	// Budget counts the rows the store returned, before Scope removes any,
+	// and fails the read with [errReadTooLarge] when they exceed it.
+	//
+	// Nil: accepted. The number of rows is not limited.
+	Budget *rowBudget
+
 	// ScopeFilter applies Scope to the rows the store returned. Supplied by
 	// the caller because this package may not import predicatefns (arch-lint
 	// keeps the condition engine above the data-entry app).
@@ -87,6 +94,30 @@ type scopeRequest struct {
 	// refused rather than silently skipping the filter, which would serve
 	// the unscoped set.
 	ScopeFilter QueryScopeFilter
+}
+
+// errReadTooLarge reports a read that would judge more rows in Go than its
+// [rowBudget] allows.
+var errReadTooLarge = errors.New("too many rows to select from")
+
+// rowBudget is how many more rows a request may read to judge them in Go. The
+// per-type reads of one request share it, one after the other. It counts only
+// rows the read gate admits, so running out says nothing about hidden rows.
+type rowBudget struct{ left, limit int }
+
+func newRowBudget(limit int) *rowBudget { return &rowBudget{left: limit, limit: limit} }
+
+// take spends n rows, or reports [errReadTooLarge] when fewer are left. A nil
+// budget has no limit.
+func (b *rowBudget) take(n int) error {
+	if b == nil {
+		return nil
+	}
+	if n > b.left {
+		return fmt.Errorf("%w: rela reads at most %d rows for this request; narrow it", errReadTooLarge, b.limit)
+	}
+	b.left -= n
+	return nil
 }
 
 // QueryScopeHandle is a compiled query scope, opaque to this package.
@@ -160,10 +191,13 @@ func scopedHeaders(
 
 	var out []store.EntityHeader
 	if req.ByIDs {
-		out, err = headersByIDs(ctx, svc, q, req.IDs, errClass)
+		out, err = headersByIDs(ctx, svc, q, req.IDs, req.Budget, errClass)
 	} else {
 		q.Limit, q.Offset = req.Limit, req.Offset
 		out, err = collectHeaders(ctx, svc, q, errClass)
+	}
+	if err == nil && !req.ByIDs {
+		err = req.Budget.take(len(out))
 	}
 	if err != nil {
 		return nil, false, err
@@ -184,7 +218,26 @@ func scanHeaders(
 	if q.EntityType == "" || q.EntityType != req.Type {
 		return nil, fmt.Errorf("%w: a scan of %q with a query for %q", errListLoad, req.Type, q.EntityType)
 	}
+	if req.Budget != nil {
+		return nil, fmt.Errorf("%w: a scan of %q with a row budget; use budgetedHeaders", errListLoad, req.Type)
+	}
 	out, err := collectHeaders(ctx, svc, q, errClass)
+	if err != nil {
+		return nil, err
+	}
+	return applyScope(ctx, svc, out, req)
+}
+
+// budgetedHeaders is [scanHeaders] for a req with a Budget: it reads one row
+// more than the budget allows at most, and applies req's scope only when the
+// rows fit.
+func budgetedHeaders(
+	ctx context.Context, svc Services, rqr acl.ReadQueryResult, req scopeRequest,
+) ([]store.EntityHeader, error) {
+	window := req
+	window.Scope, window.ScopeFilter = nil, nil
+	window.Limit = req.Budget.left + 1
+	out, _, err := scopedHeaders(ctx, svc, rqr, window)
 	if err != nil {
 		return nil, err
 	}
@@ -224,10 +277,11 @@ func scopedQuery(
 // headersByIDs answers q for the candidate ids only: one MatchingFaces call
 // decides which rows q admits, and one header read per matched face loads
 // them. Its cost follows len(ids). q is fully stamped, so verdict, world,
-// faces and props apply as on a scan. Rows are sorted by id, then face. A
+// faces and props apply as on a scan. budget is spent on the rows q admits,
+// before they are loaded. Rows are sorted by id, then face. A
 // write between the two statements can serve a newer header.
 func headersByIDs(
-	ctx context.Context, svc Services, q store.GraphQuery, ids []string, errClass error,
+	ctx context.Context, svc Services, q store.GraphQuery, ids []string, budget *rowBudget, errClass error,
 ) ([]store.EntityHeader, error) {
 	if len(ids) == 0 {
 		return nil, nil
@@ -237,10 +291,15 @@ func headersByIDs(
 		return nil, fmt.Errorf("%w: %w", errClass, err)
 	}
 	byFace := make(map[entity.Face][]string)
+	rows := 0
 	for id, fs := range faces {
+		rows += len(fs)
 		for _, f := range fs {
 			byFace[f] = append(byFace[f], id)
 		}
+	}
+	if err := budget.take(rows); err != nil {
+		return nil, err
 	}
 	var out []store.EntityHeader
 	for _, face := range slices.Sorted(maps.Keys(byFace)) {

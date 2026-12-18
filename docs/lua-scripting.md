@@ -528,7 +528,8 @@ because a script comparing against an old version would read "no history" as
 Each row of `rela.history` has `version`, `op` (`create`, `update`, `rename`,
 `delete`, or `purge` for a row whose content an operator purged), `type`, `face`, `created_at` (RFC 3339), `user`, `tool`,
 `triggered_by`, `prev_id` (set by a rename) and `tags` (the names of the
-version tags that point at it). There is no content hash: the
+version tags that point at it). A version that comes from an accepted proposal
+also has `proposed_by`, a table with `changeset`, `user` and `tool`. There is no content hash: the
 stored one covers fields the script may not see.
 `rela.get_version` returns the same table as `rela.get_entity`, plus `version`;
 its `mod_time` is when that version was captured. The table is the version as
@@ -824,11 +825,11 @@ argument, such as an unknown option, a missing `filename`, or both
 
 The options:
 
-- `document` names a document from `data-entry.yaml`. An entity-anchored
+- `document` names a document from `app.yaml`. An entity-anchored
   document needs `entry`; a standalone document must not have one. Only
   `script:` documents render. A `command:` document and an elevated document
   (`allow_acl_bypass`) are refused.
-- `list` names a list from `data-entry.yaml`. It renders the table the list
+- `list` names a list from `app.yaml`. It renders the table the list
   export renders: the list's columns, filters, `condition:`, sort and query
   scope.
 - `format` names a transform from `transforms:` in `schema.yaml`, or `md`
@@ -940,7 +941,7 @@ The call acts as the script's principal and runs the checks an upload runs:
 - The principal must be able to read the entity and the property, and needs
   `update` on the entity and leave to change the property. A hidden or
   missing entity gets the same `not found` message.
-- The size limit (`max_attachment_bytes` in `data-entry.yaml`), the
+- The size limit (`max_attachment_bytes` in `app.yaml`), the
   property's `accept:` and `max:`, and the attachment scanner apply. On a
   property with `max: 1` the new file replaces the old one.
 - The write is audited like an upload. `rela.bypass_acl` does not widen it.
@@ -2070,7 +2071,7 @@ granted by default — see [Capabilities](#capabilities--http-ai-mail-secrets-to
 below.
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 actions:
   send_digest:
     script: digest.lua
@@ -2332,7 +2333,7 @@ script runs in a specialized mode with extra context exposed:
 | Variable                 | Meaning |
 |--------------------------|---------|
 | `rela.mode`              | `"document"` in this context; absent elsewhere |
-| `rela.document.id`       | The key under `documents:` in `data-entry.yaml` |
+| `rela.document.id`       | The key under `documents:` in `app.yaml` |
 | `rela.document.entry_id` | The address of the entity being rendered: its ID, or `ID@face` for a type that declares faces. Pass it to `rela.get_entity` to read that face. |
 
 **List renders** (a `lists.<id>.export_render` view export, see
@@ -2396,7 +2397,7 @@ Declare what a script needs with a `capabilities:` block next to its `script:`
 reference:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 actions:
   notify_slack:
     script: notify.lua

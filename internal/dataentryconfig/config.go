@@ -21,10 +21,12 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/git"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/yamlscalar"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 // ConfigFile is the conventional filename for data-entry configuration within a rela project.
-const ConfigFile = "data-entry.yaml"
+const ConfigFile = "app.yaml"
 
 // UserPaletteKey is the state-store key of the palette saved on the Settings
 // page, layered over the `palette:` of [ConfigFile] (see [ResolvePalette]).
@@ -101,7 +103,7 @@ func (d Direction) IsIncoming() bool {
 //
 // The plimsoll directive is a documented format-mirror exception, not a
 // ratchet target: each exported field IS one top-level key of
-// data-entry.yaml, so the count tracks the config format's documented
+// app.yaml, so the count tracks the config format's documented
 // sections (a new view kind legitimately adds one) rather than god-object
 // accretion. Splitting it would churn the YAML shape for no design gain —
 // a breaking change to every project's config file, made to satisfy a lint.
@@ -115,26 +117,32 @@ func (d Direction) IsIncoming() bool {
 // (TKT-91BK6F), `header_buttons` (TKT-31822PN), `list_buttons`
 // (TKT-UP0AYVN) and `relation_toggles` (TKT-OQQ48UH) are the most recent.
 //
+// The exported methods are mostly one-line section accessors of the
+// uiconf.Source interface; `queries` (TKT-DWE6MJO) added two.
+//
 //plimsoll:max-fields=36
+//plimsoll:max-exported-methods=22
 type Config struct {
-	Version     string                       `yaml:"version"`
-	App         AppConfig                    `yaml:"app"`
-	Git         *git.Config                  `yaml:"git,omitempty"`
-	Palette     *PaletteConfig               `yaml:"palette,omitempty"`
-	Styles      map[string]map[string]string `yaml:"styles"`
-	Forms       map[string]Form              `yaml:"forms"`
-	Lists       map[string]List              `yaml:"lists"`
-	Views       map[string]ViewConfig        `yaml:"views"`
-	EntityViews map[string]EntityViewConfig  `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
-	Kanbans     map[string]Kanban            `yaml:"kanbans"`
-	Calendars   map[string]Calendar          `yaml:"calendars,omitempty" json:"calendars,omitempty"`
-	Gantts      map[string]Gantt             `yaml:"gantts,omitempty" json:"gantts,omitempty"`
-	Sankeys     map[string]Sankey            `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
-	Grids       map[string]Grid              `yaml:"grids,omitempty" json:"grids,omitempty"`
-	Documents   map[string]DocumentConfig    `yaml:"documents,omitempty"`
-	Feeds       map[string]Feed              `yaml:"feeds,omitempty" json:"feeds,omitempty"`
-	CalDAV      CalDAVConfig                 `yaml:"caldav,omitempty" json:"caldav,omitzero"`
-	Dashboard   *DashboardConfig             `yaml:"dashboard,omitempty"`
+	Version string                       `yaml:"version"`
+	App     AppConfig                    `yaml:"app"`
+	Git     *git.Config                  `yaml:"git,omitempty"`
+	Palette *PaletteConfig               `yaml:"palette,omitempty"`
+	Styles  map[string]map[string]string `yaml:"styles"`
+	Forms   map[string]Form              `yaml:"forms"`
+	Lists   map[string]List              `yaml:"lists"`
+	// Queries are named, server-owned selections apps read by name.
+	Queries     map[string]Query            `yaml:"queries,omitempty" json:"-"`
+	Views       map[string]ViewConfig       `yaml:"views"`
+	EntityViews map[string]EntityViewConfig `yaml:"entity_views,omitempty" json:"entity_views,omitempty"`
+	Kanbans     map[string]Kanban           `yaml:"kanbans"`
+	Calendars   map[string]Calendar         `yaml:"calendars,omitempty" json:"calendars,omitempty"`
+	Gantts      map[string]Gantt            `yaml:"gantts,omitempty" json:"gantts,omitempty"`
+	Sankeys     map[string]Sankey           `yaml:"sankeys,omitempty" json:"sankeys,omitempty"`
+	Grids       map[string]Grid             `yaml:"grids,omitempty" json:"grids,omitempty"`
+	Documents   map[string]DocumentConfig   `yaml:"documents,omitempty"`
+	Feeds       map[string]Feed             `yaml:"feeds,omitempty" json:"feeds,omitempty"`
+	CalDAV      CalDAVConfig                `yaml:"caldav,omitempty" json:"caldav,omitzero"`
+	Dashboard   *DashboardConfig            `yaml:"dashboard,omitempty"`
 	// Dashboards are named dashboards, each the shape of Dashboard, reached
 	// by `dashboard: <name>` and at /dashboard/<name>. Dashboard stays the
 	// default dashboard; the two coexist. The name "default" is reserved.
@@ -220,6 +228,10 @@ type EntityViewConfig struct {
 	// "Mentioned by" panel. False keeps the ID, as before. Presentation only:
 	// the ID is still in the link and the API.
 	MentionedByHideID bool `yaml:"mentioned_by_hide_id,omitempty" json:"mentioned_by_hide_id,omitempty"`
+
+	// ChangeLog shapes the change log on this type's entity page
+	// (TKT-60J7BMC).
+	ChangeLog *viewconfig.ChangeLog `yaml:"change_log,omitempty" json:"change_log,omitempty"`
 }
 
 // DuplicateConfig narrows what the Duplicate affordance copies from a source
@@ -923,7 +935,7 @@ func editDistance(a, b string) int {
 
 // validateSpan reports a config error for an out-of-range span.
 //
-// Deliberately loud rather than clamped: this codebase validates data-entry.yaml
+// Deliberately loud rather than clamped: this codebase validates app.yaml
 // strictly at load (ValidateConfig even suggests corrections for typo'd keys),
 // so silently rendering `span: 13` as full width would leave an author with a
 // layout that ignores what they wrote and no diagnostic to grep for. The
@@ -990,7 +1002,7 @@ type RelationProperty struct {
 // happen to set it get a header region without a rewrite.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a list in data-entry.yaml.
+// [Config]: each exported field is one key of a list in app.yaml.
 //
 //plimsoll:max-fields=24
 type List struct {
@@ -1021,8 +1033,9 @@ type List struct {
 	// key is the declaration of intent; do not add dialect sniffing.
 	//
 	// Compiled at config load (conditionlint.CompileViewConditions) against
-	// EntityType, so a condition that does not compile is a startup error
-	// rather than a view that is silently empty forever.
+	// EntityType. `rela validate` refuses a condition that does not compile.
+	// The server logs it and still starts, and that view answers HTTP 500
+	// rather than showing unfiltered rows.
 	//
 	// Note the dialect difference an author will hit: this is Lua
 	// expression syntax, so inequality is `~=` and an unset property is
@@ -1297,7 +1310,7 @@ func (c *Config) HasPropertyFilterControl(entityType, property string) bool {
 // present in configs, and a Kanban has no such legacy field to accommodate.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a kanban in data-entry.yaml.
+// [Config]: each exported field is one key of a kanban in app.yaml.
 // `cell_colors` (TKT-83S9G0Z) is the most recent.
 //
 //plimsoll:max-fields=23
@@ -1815,7 +1828,7 @@ func (f KanbanCardField) DisplayLabel() string {
 //
 // The plimsoll directive is the format-mirror exception documented on
 // [Config]: each exported field is one key of a navigation entry in
-// data-entry.yaml, so a new entry kind raises the pin by one.
+// app.yaml, so a new entry kind raises the pin by one.
 //
 //plimsoll:max-fields=24
 type NavigationEntry struct {
@@ -2274,7 +2287,7 @@ type DashboardConfig struct {
 // set.
 //
 // The plimsoll directive is the format-mirror exception documented on
-// [Config]: each exported field is one key of a card in data-entry.yaml.
+// [Config]: each exported field is one key of a card in app.yaml.
 //
 //plimsoll:max-fields=25
 type DashboardCard struct {
@@ -2436,8 +2449,8 @@ type ViewTraverse struct {
 	//
 	// Compiled at config load (conditionlint.CompileViewConditions) once per
 	// entity type the step can collect after a `where:` on `type`
-	// ([TraverseConditionTypes]), so a
-	// condition that does not compile is a startup error. Evaluated against
+	// ([TraverseConditionTypes]). `rela validate` refuses a condition that
+	// does not compile; the server logs it and the view fails. Evaluated against
 	// the redacted entity, like a list condition. `related(...)` is refused:
 	// the step runs inside the view's fixpoint loop.
 	Condition string `yaml:"condition,omitempty" json:"condition,omitempty"`
@@ -2484,8 +2497,9 @@ type ViewSection struct {
 	EmptyMessage string             `yaml:"empty_message,omitempty" json:"empty_message,omitempty"`
 	Link         string             `yaml:"link,omitempty" json:"link,omitempty"`
 
-	// SectionPresentation holds the keys that leave the section, or parts of
-	// its rows, out of the page: hide_empty, permission, hide_type and hide_id.
+	// SectionPresentation holds the keys that leave the section, parts of its
+	// rows, or its empty fields out of the page: hide_empty, permission,
+	// hide_type, hide_id and hide_empty_fields.
 	SectionPresentation `yaml:",inline"`
 
 	// Children names a SECOND collection to nest under each row of Source,
@@ -2579,8 +2593,8 @@ type ViewSection struct {
 }
 
 // SectionPresentation groups the inline parts of a [ViewSection] that leave
-// things out of the page. Both parts are embedded inline, so their keys sit
-// directly on the section in YAML and JSON.
+// things out of the page. It is embedded inline, so its keys sit directly on
+// the section in YAML and JSON.
 type SectionPresentation struct {
 	// SectionVisibility holds the keys that leave the section out of the page
 	// for some readers: hide_empty and permission.
@@ -2589,6 +2603,12 @@ type SectionPresentation struct {
 	// SectionRowParts holds the keys that leave parts off each row:
 	// hide_type and hide_id.
 	SectionRowParts `yaml:",inline"`
+
+	// HideEmptyFields asks the entity page to leave out the fields that have
+	// no value, with a toggle to show them. Only on a `display: properties`
+	// section with `source: entry`. The edit form still shows every field.
+	// Presentation only: every field is still sent, and the client decides.
+	HideEmptyFields bool `yaml:"hide_empty_fields,omitempty" json:"hide_empty_fields,omitempty"`
 }
 
 // SectionRowParts is the part of a [ViewSection] that leaves the entity type
@@ -3598,8 +3618,7 @@ type NavPlacement struct {
 	// sidebar over the current page for a quick look, without navigating.
 	// The flyout closes on the next navigation.
 	//
-	// Only a list entry can open as a flyout: the panel is too narrow for a
-	// board or a timeline. Enforced by validateNavEntry.
+	// Lists and named dashboards support flyouts.
 	Open string `yaml:"open,omitempty" json:"open,omitempty"`
 
 	// Weight "main" says the user needs this destination in reach at all

@@ -296,7 +296,7 @@ channel, so it is gated like `http` and `ai`: a script that was not granted it
 gets `err.kind == "denied"` and nothing reaches the transport.
 
 ```yaml
-# data-entry.yaml (also flows.yaml trigger scripts, schedules.yaml tasks)
+# app.yaml (also flows.yaml trigger scripts, schedules.yaml tasks)
 actions:
   send_digest:
     script: digest.lua
@@ -583,7 +583,7 @@ Mail reuses your app's look rather than introducing a second one. This holds for
 scheduled mail and for `mail.render` in scripts.
 
 - **The accent colour comes from your palette.** The button and the top bar use
-  the `accent` of the `palette:` in `data-entry.yaml`, with the palette saved on
+  the `accent` of the `palette:` in `app.yaml`, with the palette saved on
   the Settings page layered over it, as in the app. The dark accent follows the
   app's dark palette, or the light accent when dark mode is off. The card, text
   and border colours stay the mail template's own, because they are tuned for
@@ -630,7 +630,7 @@ grant the capability. Add `capabilities: {http: true}` to `mail.yaml`.
 
 **`mail.send` returns `err.kind == "denied"`.** The *calling* script has no
 `mail` capability. Add `mail: true` to that script's `capabilities:` block —
-in `data-entry.yaml`, `schema.yaml` or `schedules.yaml`, wherever the script is
+in `app.yaml`, `schema.yaml` or `schedules.yaml`, wherever the script is
 declared. This is **not** `mail.yaml`: the block there configures the send
 script, not the caller. Since the gate defaults closed, a script that mailed
 before an upgrade needs the grant added; the server also logs a warning at

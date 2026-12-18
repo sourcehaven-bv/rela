@@ -11,6 +11,7 @@ import (
 
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
 	relamcp "github.com/Sourcehaven-BV/rela/internal/mcp"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // openMCPServices opens the project for `rela mcp` and warns when acl.yaml
@@ -30,7 +31,32 @@ func openMCPServices(startDir string, identity localIdentity) (*mcpServices, err
 // McpCmd starts the MCP (Model Context Protocol) server on stdio.
 //
 // coverage-ignore: MCP command - requires stdio server
-type McpCmd struct{}
+type McpCmd struct {
+	Propose bool `help:"Run in proposal mode: refuse every tool call that would write."`
+}
+
+// writeMode returns the mode the flags ask for.
+func (c *McpCmd) writeMode() writemode.Mode {
+	if c.Propose {
+		return writemode.Propose
+	}
+	return writemode.Live
+}
+
+// newStdioServer builds the server of `rela mcp` for identity. The process has
+// one client, so its proposed changes go into one changeset until that client
+// submits or withdraws it.
+//
+// The piles are those of the startup services. A schema reload shares their
+// backend (ForReassembly) and rebuilds only the owner check, which under the
+// NopACL here never has a person mapping to change. The flow tools resolve the
+// current services per call, so a step after a reload writes through those.
+func newStdioServer(svc *mcpServices, identity localIdentity, mode writemode.Mode) (*relamcp.Server, error) {
+	return relamcp.NewServer(svc.Deps(), Version,
+		relamcp.WithPrincipal(identity.Principal), relamcp.WithAssertedBy(identity.AssertedBy),
+		relamcp.WithLuaTools(), relamcp.WithWriteMode(mode), relamcp.WithKeptChangeset(),
+		mcpwire.Piles(svc.current()), mcpwire.CurrentFlows(svc.current))
+}
 
 // Run dispatches `rela mcp`.
 func (c *McpCmd) Run(identity localIdentity) error {
@@ -48,16 +74,7 @@ func (c *McpCmd) Run(identity localIdentity) error {
 	}
 	defer svc.Close()
 
-	srv, srvErr := relamcp.NewServer(svc.Deps(), Version,
-		relamcp.WithPrincipal(identity.Principal), relamcp.WithAssertedBy(identity.AssertedBy),
-		relamcp.WithLuaTools(),
-		// Bound to the startup piles service. A schema reload shares its
-		// backend (ForReassembly) and rebuilds only the owner check, which
-		// under the MCP server's NopACL never has person mapping to change.
-		mcpwire.Piles(svc.current()),
-		// The flow tools resolve the current assembly per call, so a step
-		// after a schema reload writes through the reloaded manager.
-		mcpwire.CurrentFlows(svc.current))
+	srv, srvErr := newStdioServer(svc, identity, c.writeMode())
 	if srvErr != nil {
 		return fmt.Errorf("mcp startup: %w", srvErr)
 	}

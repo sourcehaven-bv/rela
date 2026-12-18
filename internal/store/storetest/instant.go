@@ -252,7 +252,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 			{EntityType: "feature", Faces: world, Any: []store.GraphBranch{{HasInbound: inbound}}},
 		} {
 			var naive []string
-			for e, err := range graphquerynaive.Run(c, s, q) {
+			for e, err := range graphquerynaive.Run(c, laterRows{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -315,9 +315,12 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 
 	t.Run("BranchPropsJudgeTheRowToday", func(t *testing.T) { testBranchPropsJudgeTheRowToday(t, f, sweepNow) })
 
+	t.Run("ACLGateTellsAReusedIDApart", func(t *testing.T) { testGateTellsAReusedIDApart(t, f, sweepNow) })
+	t.Run("ACLGateTrimsFacesBeforeTheRank", func(t *testing.T) { testGateTrimsFacesBeforeTheRank(t, f, sweepNow) })
+
 	t.Run("GateFoldedIntoATraversalReadsToday", func(t *testing.T) {
 		// A related(...) traversal is data and reads the instant; the read
-		// gate folded onto its endpoint (RelationPredicate.Gate) reads
+		// gate folded onto its endpoint (EndpointPredicate.Any) reads
 		// today's edges (DEC-TDEF3GD). FEAT-2 reaches FEAT-1, whose gate
 		// edge was removed since; FEAT-3 reaches FEAT-4, whose gate edge
 		// stands; FEAT-5's hop to FEAT-4 was added since. Both the store's
@@ -349,12 +352,14 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 
 		c := atCtx(t, s, at)
 		traversal := func(gate bool) store.GraphQuery {
+			member := &store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
+			match := &store.EndpointPredicate{EntityType: "feature", HasInbound: member}
+			if gate {
+				match = &store.EndpointPredicate{EntityType: "feature", Any: []store.GraphBranch{{HasInbound: member}}}
+			}
 			return store.GraphQuery{EntityType: "feature", Faces: store.AllFaces(),
 				Related: []store.DirectedRelation{{Pred: store.RelationPredicate{
-					OfTypes: []string{"depends-on"},
-					EndpointMatch: &store.EndpointPredicate{EntityType: "feature",
-						HasInbound: &store.RelationPredicate{
-							Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}, Gate: gate}},
+					OfTypes: []string{"depends-on"}, EndpointMatch: match,
 				}}}}
 		}
 		both := func(q store.GraphQuery) (stored, naive []string) {
@@ -363,7 +368,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 				require.NoError(t, err)
 				stored = append(stored, h.ID)
 			}
-			for e, err := range graphquerynaive.Run(c, s, q) {
+			for e, err := range graphquerynaive.Run(c, laterRows{Store: s}, q) {
 				require.NoError(t, err)
 				naive = append(naive, e.ID)
 			}
@@ -375,7 +380,7 @@ func RunInstantTests(t *testing.T, f Factory, sweepNow func(t *testing.T, s stor
 		require.Equal(t, []string{"FEAT-3"}, stored, "the gate reads today; the hop reads the instant")
 		require.Equal(t, stored, naive, "graphquerynaive agrees")
 		stored, naive = both(traversal(false))
-		require.Equal(t, []string{"FEAT-2", "FEAT-3"}, stored, "an unmarked endpoint predicate reads the instant")
+		require.Equal(t, []string{"FEAT-2", "FEAT-3"}, stored, "an endpoint predicate outside the gate reads the instant")
 		require.Equal(t, stored, naive, "graphquerynaive agrees")
 	})
 
@@ -574,7 +579,7 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 			{Property: "title", Op: store.PropEqual, Value: "open", Scalar: true},
 		}}}}
 	var naive []string
-	for e, err := range graphquerynaive.Run(c, deletedSince{Store: s, ids: []string{"FEAT-3", "FEAT-4"}}, q) {
+	for e, err := range graphquerynaive.Run(c, laterRows{Store: s, later: []entity.Ref{{ID: "FEAT-4"}}}, q) {
 		require.NoError(t, err)
 		require.Equal(t, "secret", e.GetString("title"), "the row served is the one at the instant")
 		naive = append(naive, e.ID)
@@ -596,15 +601,230 @@ func testBranchPropsJudgeTheRowToday(t *testing.T, f Factory, sweepNow func(t *t
 	require.Empty(t, faces, "a deleted row matches no condition, a negated one included")
 }
 
-// deletedSince is a store whose rows with ids were deleted after the instant
-// a test reads at. It answers what a SQL backend reads from its versions.
-type deletedSince struct {
+// laterRows is a store whose rows named in later took their id after the rows
+// a test reads were written, and one named in since took it at that time. It
+// answers what a SQL backend reads from id_since.
+type laterRows struct {
 	store.Store
-	ids []string
+	later []entity.Ref
+	since map[entity.Ref]time.Time
 }
 
-var _ graphquerynaive.InstantReader = deletedSince{}
+var _ graphquerynaive.InstantReader = laterRows{}
 
-func (d deletedSince) DeletedSinceInstant(_ context.Context, ref entity.Ref) (bool, error) {
-	return slices.Contains(d.ids, ref.ID), nil
+func (d laterRows) HeldIDWhen(_ context.Context, ref entity.Ref, written time.Time) (bool, error) {
+	return !slices.Contains(d.later, ref) && !d.since[ref].After(written), nil
+}
+
+// reusedIDs is the fixture of [testGateTellsAReusedIDApart]. Of each FEAT-n a
+// relation of SRC-n points at it, and USR-1 got its relations to all of them
+// after the instant at.
+//
+//   - FEAT-1 was deleted, and a new entity took its id.
+//   - FEAT-2 is as FEAT-1, but the delete left no version behind.
+//   - FEAT-3 was kept.
+//   - Of FEAT-4 one face was deleted and made again, and one was kept.
+//   - FEAT-6 was renamed to feat-6, which was deleted. A new entity is FEAT-6.
+//   - FEAT-7 was deleted, and the older OLD-7 was renamed to it.
+//   - FEAT-8 was OLD-8 until a rename before the instant, and was edited after.
+//   - FEAT-9 was OLD-9 until a rename before the instant, and is untouched since.
+type reusedIDs struct {
+	store store.Store
+	naive laterRows
+	at    time.Time
+}
+
+func newReusedIDs(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) reusedIDs {
+	t.Helper()
+	s := f(t)
+	createEntity(t, s, "USR-1", "", "Principal")
+	createEntity(t, s, "FEAT-4", "draft", "old")
+	for _, n := range reusedNumbers {
+		face := entity.Face("")
+		if n == "4" {
+			face = "published"
+		}
+		createEntity(t, s, "FEAT-"+n, face, "old")
+		createEntity(t, s, "SRC-"+n, "", "old")
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "SRC-" + n, Type: "depends-on", To: "FEAT-" + n}, nil)
+		require.NoError(t, err)
+	}
+	createEntity(t, s, "OLD-7", "", "other")
+	sweepNow(t, s)
+	renameWithVersion(t, s, "FEAT-8", "OLD-8", "")
+	renameWithVersion(t, s, "OLD-8", "FEAT-8", "")
+	renameWithVersion(t, s, "FEAT-9", "OLD-9", "")
+	renameWithVersion(t, s, "OLD-9", "FEAT-9", "")
+	at := time.Now()
+	waitPast(at)
+	updateTitle(t, s, "FEAT-8", "newer")
+	deleteWithVersion(t, s, "FEAT-7")
+	renameWithVersion(t, s, "OLD-7", "FEAT-7", "")
+	deleteWithVersion(t, s, "FEAT-1")
+	_, err := s.DeleteFamily(ctx(), "FEAT-2", true)
+	require.NoError(t, err)
+	_, err = s.DeleteFace(ctx(), entity.Ref{ID: "FEAT-4", Face: "published"})
+	require.NoError(t, err)
+	renameWithVersion(t, s, "FEAT-6", "feat-6", "")
+	deleteWithVersion(t, s, "feat-6")
+	for _, id := range []string{"FEAT-1", "FEAT-2", "FEAT-6"} {
+		createEntity(t, s, id, "", "new")
+	}
+	createEntity(t, s, "FEAT-4", "published", "new")
+	for _, n := range reusedNumbers {
+		_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: "FEAT-" + n}, nil)
+		require.NoError(t, err)
+		_, err = s.CreateRelation(ctx(), entity.RelationKey{
+			From: "FEAT-" + n, FromFace: faceOfReused(n), Type: "owned-by", To: "USR-1",
+		}, nil)
+		require.NoError(t, err)
+	}
+	sweepNow(t, s)
+	return reusedIDs{store: s, at: at, naive: laterRows{Store: s, later: []entity.Ref{
+		{ID: "FEAT-1"}, {ID: "FEAT-2"}, {ID: "FEAT-4", Face: "published"}, {ID: "FEAT-6"}, {ID: "FEAT-7"},
+	}}}
+}
+
+// reusedNumbers are the n of the FEAT-n that [reusedIDs] holds.
+var reusedNumbers = []string{"1", "2", "3", "4", "6", "7", "8", "9"}
+
+func faceOfReused(n string) entity.Face {
+	if n == "4" {
+		return "draft"
+	}
+	return ""
+}
+
+// testGateTellsAReusedIDApart pins that a relation of a later entity with the
+// same id does not open the past of the earlier one (BUG-FMNA8LT). It asks the
+// header query, the single-entity probe and the reference evaluator.
+func testGateTellsAReusedIDApart(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	fx := newReusedIDs(t, f, sweepNow)
+	c := atCtx(t, fx.store, fx.at)
+	member := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"}}
+	owned := store.RelationPredicate{Endpoints: []string{"USR-1"}, OfTypes: []string{"owned-by"}}
+	none := store.RelationPredicate{OfTypes: []string{"blocks"}, Negate: true}
+	notBlocked := []store.PropPredicate{{Property: "status", Op: store.PropNotEqualOrEmpty, Value: "blocked"}}
+	kept := []string{"FEAT-3", "FEAT-4", "FEAT-4", "FEAT-8", "FEAT-9"}
+	tests := map[string]struct {
+		set  func(q *store.GraphQuery)
+		want []string
+	}{
+		"relation":          {func(q *store.GraphQuery) { q.HasInbound = &member }, kept},
+		"outgoing relation": {func(q *store.GraphQuery) { q.HasOutbound = &owned }, kept},
+		"branch":            {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasInbound: &member}} }, kept},
+		"outgoing branch":   {func(q *store.GraphQuery) { q.Any = []store.GraphBranch{{HasOutbound: &owned}} }, kept},
+		"absent relation":   {func(q *store.GraphQuery) { q.HasInbound = &none }, kept},
+		"name no SQL path can carry": {func(q *store.GraphQuery) {
+			q.Any = []store.GraphBranch{{HasInbound: &member, Props: []store.PropPredicate{
+				{Property: `odd"name`, Op: store.PropNotEqualOrEmpty, Value: "x"},
+			}}}
+		}, []string{"FEAT-3", "FEAT-4", "FEAT-8", "FEAT-9"}},
+		"gate on endpoint": {func(q *store.GraphQuery) {
+			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{HasInbound: &member}}}}}}
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
+		"values on endpoint": {func(q *store.GraphQuery) {
+			q.Related = []store.DirectedRelation{{Pred: store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{Props: notBlocked}}}}}}
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
+		"values on endpoint of a gate": {func(q *store.GraphQuery) {
+			q.Any = []store.GraphBranch{{HasOutbound: &store.RelationPredicate{OfTypes: []string{"depends-on"},
+				EndpointMatch: &store.EndpointPredicate{EntityType: "feature", Faces: store.AllFaces(),
+					Any: []store.GraphBranch{{Props: notBlocked}}}}}}
+		}, []string{"SRC-3", "SRC-4", "SRC-8", "SRC-9"}},
+	}
+	var ids []string
+	for _, n := range reusedNumbers {
+		ids = append(ids, "FEAT-"+n, "SRC-"+n)
+	}
+	for name, tc := range tests {
+		t.Run(name, func(t *testing.T) {
+			q := store.GraphQuery{EntityType: "feature", Faces: store.AllFaces()}
+			tc.set(&q)
+			got := map[string][]string{}
+			for h, err := range store.GraphQueryHeaders(c, fx.store, q) {
+				require.NoError(t, err)
+				got["list"] = append(got["list"], h.ID)
+			}
+			for e, err := range graphquerynaive.Run(c, fx.naive, q) {
+				require.NoError(t, err)
+				got["reference"] = append(got["reference"], e.ID)
+			}
+			faces, err := fx.store.MatchingFaces(c, q, ids)
+			require.NoError(t, err)
+			for id, fs := range faces {
+				got["single"] = append(got["single"], slices.Repeat([]string{id}, len(fs))...)
+			}
+			for how, found := range got {
+				found = slices.DeleteFunc(found, func(id string) bool {
+					return id == "USR-1" || q.HasInbound == &none && id[0] == 'S'
+				})
+				slices.Sort(found)
+				require.Equal(t, tc.want, found, how)
+			}
+			require.Len(t, got, 3)
+		})
+	}
+}
+
+// testGateTrimsFacesBeforeTheRank pins a gate that holds for one face of an
+// entity only: the draft was written before the one face left today took the
+// id, so nothing proves the draft's entity still holds it. The world then reads
+// the published face.
+func testGateTrimsFacesBeforeTheRank(t *testing.T, f Factory, sweepNow func(t *testing.T, s store.Store)) {
+	t.Helper()
+	s := f(t)
+	published := entity.Ref{ID: "FEAT-1", Face: "published"}
+	createEntity(t, s, "USR-1", "", "Principal")
+	createEntity(t, s, "SRC-1", "", "source")
+	createAndMark(t, s, published.ID, "draft", "old")
+	since := createAndMark(t, s, published.ID, published.Face, "old")
+	_, err := s.CreateRelation(ctx(), entity.RelationKey{From: "SRC-1", Type: "depends-on", To: published.ID}, nil)
+	require.NoError(t, err)
+	sweepNow(t, s)
+	at := time.Now()
+	waitPast(at)
+	_, err = s.DeleteFace(ctx(), entity.Ref{ID: published.ID, Face: "draft"})
+	require.NoError(t, err)
+	_, err = s.CreateRelation(ctx(), entity.RelationKey{From: "USR-1", Type: "member-of", To: published.ID}, nil)
+	require.NoError(t, err)
+	sweepNow(t, s)
+
+	c := atCtx(t, s, at)
+	world := store.InWorld(store.NewWorldScope(map[string]store.TypeResolution{
+		"feature": {Chain: []entity.Face{"draft", published.Face}, Fallback: store.FallbackExclude},
+	}))
+	gate := []store.GraphBranch{{HasInbound: &store.RelationPredicate{
+		Endpoints: []string{"USR-1"}, OfTypes: []string{"member-of"},
+	}}}
+	for name, tc := range map[string]struct {
+		q    store.GraphQuery
+		want entity.Ref
+	}{
+		"list": {store.GraphQuery{EntityType: "feature", Faces: world, Any: gate}, published},
+		"endpoint": {store.GraphQuery{EntityType: "feature", Faces: store.AllFaces(), Related: []store.DirectedRelation{{
+			Pred: store.RelationPredicate{OfTypes: []string{"depends-on"}, EndpointMatch: &store.EndpointPredicate{
+				EntityType: "feature", Faces: world, Any: gate,
+			}},
+		}}}, entity.Ref{ID: "SRC-1"}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			var listed, reference []entity.Ref
+			for h, err := range store.GraphQueryHeaders(c, s, tc.q) {
+				require.NoError(t, err)
+				listed = append(listed, entity.Ref{ID: h.ID, Face: h.Face})
+			}
+			naive := laterRows{Store: s, since: map[entity.Ref]time.Time{published: since}}
+			for e, err := range graphquerynaive.Run(c, naive, tc.q) {
+				require.NoError(t, err)
+				reference = append(reference, e.Ref())
+			}
+			require.Equal(t, []entity.Ref{tc.want}, listed)
+			require.Equal(t, []entity.Ref{tc.want}, reference)
+		})
+	}
 }

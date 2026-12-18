@@ -245,3 +245,58 @@ func TestFieldVisibleOnEveryRow_PerFace(t *testing.T) {
 		t.Error("pia: owner shown on a draft row, want hidden by policyclerk")
 	}
 }
+
+// TestFieldValueVisibleOnEveryRow_NeverContradictsHistory is the
+// differential pin of the change-list value gate (TKT-60J7BMC): whenever it
+// lets a principal see a past value, FieldVerdicts on a historical snapshot
+// shows that property on every row. A field only local roles show is named
+// on the live gate but has no past values.
+func TestFieldValueVisibleOnEveryRow_NeverContradictsHistory(t *testing.T) {
+	t.Parallel()
+	users := []string{"alice", "audrey", "harry", "root", "nobody"}
+	var edges [][3]string
+	for _, u := range users {
+		edges = append(edges, [3]string{u, "watches", "T-1"}, [3]string{u, "owner-of", "T-2"})
+	}
+	r, err := affordances.New(testMeta(t), newStubLookup(edges...), declFor(t, policyFromYAML(t, fieldFilterDiffPolicy)))
+	if err != nil {
+		t.Fatalf("New: %v", err)
+	}
+	var rows []*entity.Entity
+	for i, title := range []string{"Alpha", "Beta", "Alpha"} {
+		rows = append(rows, ticket(fmt.Sprintf("T-%d", i+1), map[string]any{"title": title}))
+	}
+	for _, user := range users {
+		for property := range testMeta(t).Entities["ticket"].Properties {
+			ctx := ctxFor(t, r, user)
+			if !r.FieldValueVisibleOnEveryRow(ctx, "ticket", property) {
+				continue
+			}
+			if !r.FieldVisibleOnEveryRow(ctx, "ticket", property) {
+				t.Errorf("%s: value gate allows %q, which the name gate refuses", user, property)
+			}
+			hctx := affordances.WithHistoricalSubject(ctx)
+			for _, row := range rows {
+				if _, hidden := r.FieldVerdicts(hctx, row).Visible[property]; hidden {
+					t.Errorf("%s: value gate allows %q, but history hides it on %s", user, property, row.ID)
+				}
+			}
+		}
+	}
+	for _, tc := range []struct {
+		user, property string
+		want           bool
+	}{
+		{"nobody", "title", false},
+		{"harry", "status", true},
+		{"root", "assignee", true},
+		{"alice", "title", true},
+	} {
+		if got := r.FieldValueVisibleOnEveryRow(ctxFor(t, r, tc.user), "ticket", tc.property); got != tc.want {
+			t.Errorf("%s on %q = %v, want %v", tc.user, tc.property, got, tc.want)
+		}
+	}
+	if !r.FieldVisibleOnEveryRow(ctxFor(t, r, "nobody"), "ticket", "title") {
+		t.Error("nobody should see title live through the watcher and owner roles")
+	}
+}

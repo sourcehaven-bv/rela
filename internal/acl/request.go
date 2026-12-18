@@ -3,11 +3,13 @@ package acl
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // ErrUnstampedPrincipal is the sentinel returned by
@@ -63,6 +65,9 @@ type Request struct {
 	// conds is the role relations' `when:` conditions bound to the
 	// identity's read time, once. See [GrantCondition].
 	conds grantConds
+	// rowConds is the conditions of the roles' own entries, bound to the
+	// same read time. See [RowGrant].
+	rowConds rowConds
 	// relationRoles memoises the roles the principal holds through a role
 	// relation on some entity.
 	relationRoles heldRelationRoles
@@ -89,6 +94,7 @@ func (d *Declarative) ForIdentity(id Identity) (*Request, error) {
 		ceiling:           d.policy.ceilingFor(p.PrincipalType(), p.Scopes()),
 		unmatchedVerified: id.unmatched && id.verified,
 		conds:             bindGrantConds(d.policy, id.at),
+		rowConds:          bindRowConds(d.policy, id.at),
 	}, nil
 }
 
@@ -117,11 +123,47 @@ func (r *Request) UnmatchedVerified() bool { return r.unmatchedVerified }
 // The returned RoleDef holds plain allowlists; the runtime never learns the
 // word "deny". See ceiling.go for why that is load-bearing.
 func (r *Request) roleFor(name string) (RoleDef, bool) {
+	return roleWith(r, name, func(role RoleDef) RoleDef { return role })
+}
+
+// declaredRows returns the conditional entries of the named role on
+// entityType as acl.yaml declares them, before the client ceiling. Whether a
+// role depends on a row's values is a fact about the role: a ceiling that
+// removes the entry must not make the role look unconditional.
+func declaredRows(r *Request, name, entityType string) []RowGrant {
+	var out []RowGrant
+	for _, g := range r.d.policy.Roles[name].Rows {
+		if g.Type() == entityType {
+			out = append(out, g)
+		}
+	}
+	return out
+}
+
+// readsConditionally reports whether the named role declares a conditional
+// `read:` on entityType. See [declaredRows].
+func readsConditionally(r *Request, name, entityType string) bool {
+	return r.d.policy.Roles[name].ReadsConditionally(entityType)
+}
+
+// writesConditionally is [readsConditionally] for an entry of a write verb
+// with a `when:` of its own.
+func writesConditionally(r *Request, name string, verb Verb, entityType string) bool {
+	return slices.ContainsFunc(declaredRows(r, name, entityType), func(g RowGrant) bool {
+		return g.Verb == verb && g.When != ""
+	})
+}
+
+// roleWith is Request.roleFor with edit applied to the declared role first.
+// [RowRoles] uses it to add the conditional grants that hold on a row, so the
+// ceiling narrows those as it narrows the plain ones. edit must not write
+// into the role's slices; they belong to the policy.
+func roleWith(r *Request, name string, edit func(RoleDef) RoleDef) (RoleDef, bool) {
 	role, ok := r.d.policy.Roles[name]
 	if !ok {
 		return RoleDef{}, false
 	}
-	return r.ceiling.clamp(role), true
+	return r.ceiling.clamp(edit(role)), true
 }
 
 // Globals returns the principal's global role set, computed at
@@ -149,7 +191,13 @@ func (r *Request) ForEntity(ctx context.Context, _, entityID string) []RoleAttri
 // AuthorizeWrite gates a single write — the entry point used by
 // entitymanager.Manager.{Create,Update,Delete}{Entity,Relation} +
 // RenameEntity once the migration in TKT-SVXL PR (a) lands.
+//
+// A client in proposal mode is denied first. authorizeWrite itself does not
+// look at the mode: it answers what the client may propose.
 func (r *Request) AuthorizeWrite(ctx context.Context, req WriteRequest) Decision {
+	if deny := writeModeDenial(ctx, r); deny != nil {
+		return *deny
+	}
 	return r.authorizeWrite(ctx, req)
 }
 
@@ -230,6 +278,7 @@ func RetoolRequest(r *Request, tool string) *Request {
 		ceiling:           r.d.policy.ceilingFor(p.PrincipalType(), p.Scopes()),
 		unmatchedVerified: r.unmatchedVerified,
 		conds:             r.conds,
+		rowConds:          r.rowConds,
 	}
 }
 
@@ -264,8 +313,56 @@ type ctxKey struct{}
 //
 // When ctx already carries a Request, the latest one wins; this is
 // the right behavior for nested handlers (rare today).
+//
+// It also marks ctx with the request's write mode ([WriteModeOf]), for the
+// write paths that consult no ACL.
 func WithRequest(ctx context.Context, r *Request) context.Context {
-	return context.WithValue(ctx, ctxKey{}, r)
+	return context.WithValue(writemode.With(ctx, WriteModeOf(r)), ctxKey{}, r)
+}
+
+// WriteModeOf returns the write mode of r's client, from the `writes:` of its
+// client baseline.
+//
+// A function rather than a method: [Request] is at its plimsoll method load
+// line.
+//
+// Nil: accepted; no request limits nothing, and evaluation fails closed on it
+// elsewhere.
+func WriteModeOf(r *Request) writemode.Mode {
+	if r == nil {
+		return writemode.Live
+	}
+	return r.ceiling.writeMode
+}
+
+// AuthorizeProposal decides req on r's grants and client ceiling without
+// looking at the write mode: what the principal may propose. For a live
+// client it is the answer of [Request.AuthorizeWrite], plus the refusal of an
+// unmatched principal that [Declarative.AuthorizeWrite] makes. Allow never
+// permits a live write.
+func AuthorizeProposal(ctx context.Context, r *Request, req WriteRequest) Decision {
+	if deny := unmatchedDenial(r); deny != nil {
+		return *deny
+	}
+	return r.authorizeWrite(ctx, req)
+}
+
+// writeModeDenial returns the denial of a live write when ctx or r is in
+// proposal mode, and nil otherwise. Both are asked: r knows its mode when it
+// was opened without [WithRequest], and ctx knows a mode that does not come
+// from the policy.
+//
+// Nil: r is nil for an ACL that has no Request.
+func writeModeDenial(ctx context.Context, r *Request) *Decision {
+	if writemode.From(ctx).Stricter(WriteModeOf(r)) == writemode.Live {
+		return nil
+	}
+	return &Decision{
+		Allow:    false,
+		RuleKind: writemode.RuleKind,
+		RuleID:   writemode.Propose.String(),
+		Reason:   writemode.Reason,
+	}
 }
 
 // FromContext returns the Request previously attached via

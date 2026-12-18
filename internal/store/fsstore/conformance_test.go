@@ -7,6 +7,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -63,6 +64,47 @@ func TestConformance(t *testing.T) {
 			return s
 		},
 	})
+}
+
+// TestConformance_CaseInsensitiveDisk runs the suite on a disk where names
+// that differ only in case are one file, as on macOS and Windows
+// (BUG-XU5O0WO). MemFS distinguishes case, so the run above cannot see a
+// write path that removes a file it just wrote under a case variant.
+func TestConformance_CaseInsensitiveDisk(t *testing.T) {
+	open := func(t *testing.T, obs ...store.EntityObserver) store.Store {
+		t.Helper()
+		fsys := storage.NewSafeFS(storagetest.NewCaseInsensitiveFS(storage.NewMemFS()))
+		rooted, err := storage.NewRootedFS(fsys, "/")
+		require.NoError(t, err)
+		cfg := newConfig(storage.NewMemFS())
+		cfg.FS = fsys
+		cfg.Rooted = rooted
+		cfg.Observers = obs
+		s, err := fsstore.New(cfg)
+		require.NoError(t, err)
+		return s
+	}
+	searchOpen := func(t *testing.T) (store.Store, search.Searcher) {
+		t.Helper()
+		idx := search.NewLinearSearch()
+		s := open(t, idx)
+		return s, search.New(s, idx)
+	}
+	visibleOpen := func(t *testing.T) (store.Store, search.Searcher, search.VisibleSearcher) {
+		t.Helper()
+		s, searcher := searchOpen(t)
+		v, err := search.NewVisible(searcher, s)
+		require.NoError(t, err)
+		return s, searcher, v
+	}
+	storetest.RunAll(t, func(t *testing.T) store.Store { t.Helper(); return open(t) }, searchOpen, visibleOpen,
+		storetest.Capabilities{
+			ElementRanges: storetest.NaiveElementRanges,
+			Attachments:   true,
+			SoftDelete:    true,
+			FamilyReplace: true,
+			Observers:     open,
+		})
 }
 
 func FuzzRelationKeyCollision(f *testing.F) {

@@ -50,7 +50,7 @@ func TestApplyOutcome(t *testing.T) {
 		t.Parallel()
 
 		ts := TaskState{Failures: 3, NextRetry: observed, Version: 7}
-		got, changed := ApplyOutcome(ts, start, Outcome{At: observed}, policy)
+		got, changed := ApplyOutcome(ts, Run{CreatedAt: start, Attempt: "a"}, Outcome{At: observed}, policy)
 		require.True(t, changed)
 		require.Equal(t, TaskState{LastRun: start, Version: 8}, got)
 	})
@@ -59,7 +59,7 @@ func TestApplyOutcome(t *testing.T) {
 		t.Parallel()
 
 		ts := TaskState{Failures: 1, Version: 2}
-		got, changed := ApplyOutcome(ts, start, Outcome{Error: "boom", At: observed}, policy)
+		got, changed := ApplyOutcome(ts, Run{CreatedAt: start, Attempt: "a"}, Outcome{Error: "boom", At: observed}, policy)
 		require.True(t, changed)
 		require.Equal(t, 2, got.Failures)
 		require.Equal(t, observed.Add(2*time.Minute), got.NextRetry)
@@ -70,7 +70,7 @@ func TestApplyOutcome(t *testing.T) {
 		t.Parallel()
 
 		ts := TaskState{LastRun: start.Add(time.Hour), Version: 4}
-		got, changed := ApplyOutcome(ts, start, Outcome{Error: "late", At: observed}, policy)
+		got, changed := ApplyOutcome(ts, Run{CreatedAt: start, Attempt: "a"}, Outcome{Error: "late", At: observed}, policy)
 		require.False(t, changed)
 		require.Equal(t, ts, got)
 	})
@@ -80,17 +80,33 @@ func TestApplyOutcome(t *testing.T) {
 
 		ts := TaskState{LastRun: start.Add(-time.Hour), Failures: 2, NextRetry: observed, Version: 4}
 		for _, out := range []Outcome{{At: observed, LockOnly: true}, {Error: "x", At: observed, LockOnly: true}} {
-			got, changed := ApplyOutcome(ts, start, out, policy)
+			got, changed := ApplyOutcome(ts, Run{CreatedAt: start, Attempt: "a"}, out, policy)
 			require.False(t, changed)
 			require.Equal(t, ts, got)
 		}
+	})
+
+	t.Run("a success ends its own attempt only", func(t *testing.T) {
+		t.Parallel()
+
+		run := Run{CreatedAt: start, Attempt: "a"}
+		for _, last := range []time.Time{{}, start.Add(time.Hour)} {
+			got, _ := ApplyOutcome(TaskState{LastRun: last, Attempt: "a"}, run, Outcome{At: observed}, policy)
+			require.Empty(t, got.Attempt)
+			got, _ = ApplyOutcome(TaskState{LastRun: last, Attempt: "a"}, run, Outcome{Error: "x", At: observed}, policy)
+			require.Equal(t, "a", got.Attempt)
+		}
+		later := TaskState{LastRun: start.Add(time.Hour), Attempt: "b"}
+		got, changed := ApplyOutcome(later, run, Outcome{At: observed}, policy)
+		require.False(t, changed)
+		require.Equal(t, later, got)
 	})
 
 	t.Run("an older success cannot regress a newer one", func(t *testing.T) {
 		t.Parallel()
 
 		ts := TaskState{LastRun: start.Add(time.Hour), Version: 4}
-		got, changed := ApplyOutcome(ts, start, Outcome{At: observed}, policy)
+		got, changed := ApplyOutcome(ts, Run{CreatedAt: start, Attempt: "a"}, Outcome{At: observed}, policy)
 		require.False(t, changed)
 		require.Equal(t, ts, got)
 	})

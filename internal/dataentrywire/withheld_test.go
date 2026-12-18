@@ -3,21 +3,13 @@ package dataentrywire_test
 import (
 	"net/http"
 	"net/http/httptest"
-	"path/filepath"
 	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/dataentrywire"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
-	"github.com/Sourcehaven-BV/rela/internal/principal"
-	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
 )
 
 // withheldProbe reads rela.secrets.token and reports what it saw, so a test
@@ -41,7 +33,7 @@ entities:
         type: string
         required: true
 `)
-	writeFile(t, root, "data-entry.yaml", `app:
+	writeFile(t, root, "app.yaml", `app:
   name: Test
 actions:
   probe:
@@ -59,38 +51,8 @@ documents:
 `)
 	writeFile(t, root, "scripts/probe.lua", withheldProbe+`print("saw: " .. tostring(v))
 `)
-	writeFile(t, root, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: First\n---\n")
 	writeFile(t, root, ".rela/secrets.yaml", "token: operator-token\n")
 	return root
-}
-
-// newWiredAppWith is newWiredApp with extra build options.
-func newWiredAppWith(t *testing.T, root string, opts ...appbuild.Option) *httpapi.App {
-	t.Helper()
-	fsys := storage.NewSafeFS(storage.NewOsFS())
-	paths, err := project.At(root, fsys)
-	require.NoError(t, err)
-	sink, err := audit.NewFilesystem(filepath.Join(paths.CacheDir, "audit"))
-	require.NoError(t, err)
-	svc, err := appbuild.New(appbuild.Config{
-		FS: fsys, Paths: paths, ScriptEngine: script.NewEngine(), Audit: sink,
-	}, append([]appbuild.Option{appbuild.WithACL(acl.NopACL{})}, opts...)...)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = svc.Close() })
-
-	resolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
-	require.NoError(t, err)
-	app, err := httpapi.NewApp(
-		fsys, paths, svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
-		svc.EntityManager(), svc.Searcher(), svc.VisibleSearcher(), svc.ACL(),
-		resolver, svc.Audit(), svc.State(), httpapi.UngatedCommandAuthorizer(), appbuild.CompiledWorlds(svc),
-	)
-	require.NoError(t, err)
-	require.NoError(t, dataentrywire.Services(app, svc))
-	app.SetPrincipalResolver(func(*http.Request) principal.Principal {
-		return principal.Principal{User: principal.SystemUser(), Tool: principal.ToolDesktop}
-	})
-	return app
 }
 
 // probeBodies runs the action and renders the document, and returns both
@@ -107,7 +69,7 @@ func probeBodies(t *testing.T, app *httpapi.App) (action, document string) {
 	action = rec.Body.String()
 
 	rec = httptest.NewRecorder()
-	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_documents/probe/DOC-1", http.NoBody))
+	router.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_documents/probe/DOC-001", http.NoBody))
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	return action, rec.Body.String()
 }
@@ -120,7 +82,7 @@ func TestServices_RequestScriptsSeeWithheldHostConfig(t *testing.T) {
 	const reason = "withheld by the test host"
 
 	t.Run("withheld", func(t *testing.T) {
-		app := newWiredAppWith(t, writeWithheldDataEntryProject(t), appbuild.WithWithheldHostConfig(reason))
+		app := newWiredApp(t, writeWithheldDataEntryProject(t), []string{"First"}, appbuild.WithWithheldHostConfig(reason))
 		action, document := probeBodies(t, app)
 		for name, body := range map[string]string{"action": action, "document": document} {
 			require.Contains(t, body, reason, name)
@@ -129,7 +91,7 @@ func TestServices_RequestScriptsSeeWithheldHostConfig(t *testing.T) {
 	})
 
 	t.Run("shared", func(t *testing.T) {
-		app := newWiredAppWith(t, writeWithheldDataEntryProject(t))
+		app := newWiredApp(t, writeWithheldDataEntryProject(t), []string{"First"})
 		action, document := probeBodies(t, app)
 		require.Contains(t, action, "saw: operator-token")
 		require.Contains(t, document, "saw: operator-token")

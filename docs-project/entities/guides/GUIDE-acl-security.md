@@ -497,6 +497,10 @@ deliberate, reviewed reason to tolerate the lower-severity findings.
 An `info` finding is a fact, not a problem, and no `--fail-on` threshold
 counts it. The audit reports one for each `role_relations:` entry with a
 `when:` condition, so a reviewer sees which access expires.
+It also reports one for each role that can write a property which a
+conditional `read:`, `update:` or `delete:` entry compares. A role that may
+write it only under a `when:` is reported too. Rows without a value for such
+a property are a `low` finding, because no conditional entry covers them.
 
 Use `-o json` for machine-readable output. A clean, well-gated policy
 reports no findings and exits zero.
@@ -662,7 +666,7 @@ Load-bearing details:
   keys, and the ACL matches a principal by raw username with no notion of
   where it came from. The boundary check lives at the API instead: a
   `system:`-prefixed username arriving via `--principal-header`,
-  `$RELA_DATAENTRY_USER`, or a *validly signed* JWT `sub` is refused and
+  `$RELA_DEV_USER`, or a *validly signed* JWT `sub` is refused and
   logged, so neither grant can be borrowed by a web or MCP caller. See
   "Reserved `system:` identities" in [GUIDE-server-security]. This is also
   why a forged subject can never be provisioned into a stub's
@@ -903,7 +907,7 @@ fails to restrict, and nobody files a bug about access they still have.
 - `B8` / `B9` — a ceiling naming an entity type or field the schema
   does not declare. A typo in a *denial* is worse than in a grant: it
   silently fails to protect.
-- `A15-webhook-uncapped` — `data-entry.yaml` declares webhooks and no
+- `A15-webhook-uncapped` — `app.yaml` declares webhooks and no
   baseline lists `webhook` in `applies_to`, so every hook has its role's
   full access. A15 and A11 together cover the webhook case: A15 reports a
   missing baseline, A11 reports one that narrows nothing. A project with
@@ -967,6 +971,59 @@ every read on those surfaces, so naming it in `deny_worlds` is a load error. A
 `worlds:` allowlist need not list it either: a ceiling narrows only the worlds
 it names. To keep a client away from content, name the faces in `read:` or use
 `deny_read`.
+
+### Proposal mode (`writes: propose`)
+
+A client in **proposal mode** reads as before but changes nothing in rela.
+Every write is refused with a message that names the mode.
+
+```yaml
+client_baselines:
+  agents:
+    applies_to: [agent]
+    writes: propose      # live (the default) or propose
+```
+
+rela does not yet store the refused write as a proposal that a person can
+review. That step follows; until then proposal mode is a read-only mode.
+
+- **No scope lifts it.** `writes:` is not accepted in `scope_grants`, so a
+  token cannot return a client to live writes.
+- **It covers every write**, not only entities and relations: comments,
+  attachments, channels, piles, leases, records, flow steps, actions and
+  version tags. Scripts that the client starts are in proposal mode too, and
+  so are `rela.bypass_acl` and copies that a guard permission allows.
+- **It does not cover what leaves rela.** A script with the `http`, `mail`,
+  `ai` or `tokens` capability still uses it. `rela.oauth` can refresh or clear
+  the stored token. A document with a `command:` still runs that command when
+  it is opened, and rela stores the output in its document cache.
+- **`http` is stricter.** It refuses loopback and private addresses, so a
+  script cannot write through rela's own local port. Addresses that the
+  operator opened with `-lua-http-allow` stay open. It ignores the
+  `HTTP_PROXY` and `HTTPS_PROXY` variables. A script can still reach rela's
+  public address. Cap webhooks with a `webhook` baseline, because a webhook
+  needs no token.
+- **It needs a verified principal type.** A baseline matches the type in a
+  verified JWT. A caller whose token has no `principal_type` claim, or a type
+  that no baseline lists, writes live. So does every caller of a server without
+  the JWT gate; `rela-server` warns about that case at startup.
+- **Provision the users first.** Creating a user entity on first login is a
+  write, so it does not happen in proposal mode.
+- Each refusal adds one `denied-write` row to the audit log with
+  `rule_kind=write-mode`.
+
+The other ways into rela have their own switch: `rela mcp --propose` for stdio
+MCP, and `writes: propose` on a task in `schedules.yaml`.
+
+`rela acl map --principal <user> --as <type>` prints the mode. `rela acl audit`
+lists, as facts and not as problems:
+
+- `A17-baseline-proposes`: the clients that are in proposal mode.
+- `A18-proposing-task`: the scheduled tasks that propose, and whether they may
+  still use `http`, `mail` or `ai`.
+
+An unknown key in a client baseline or a scope grant is a load error. A
+misspelled restriction would otherwise restrict nothing.
 
 ### Not a substitute for gating the client itself
 
@@ -1148,9 +1205,9 @@ principal-to-entity topology to anyone connected. With per-type gating
 the feed now carries even less (just a type a connection may read).
 
 **Config-error frames go to every connection.** When a hot reload
-of `data-entry.yaml` fails its checks, the server keeps the previous config and
+of `app.yaml` fails its checks, the server keeps the previous config and
 sends a `config-error` frame to every connection. The frame is
-`{"file": "data-entry.yaml", "error": "<message>"}`. The message is the
+`{"file": "app.yaml", "error": "<message>"}`. The message is the
 validation error. It can name lists, views, forms, actions, documents, script
 paths, entity types and properties. The host path of the project directory is
 removed before the frame is sent (`publicConfigErrorMessage`). When the file
@@ -1166,9 +1223,9 @@ config-error frame names the same kind of operator-authored config, so gating
 it would protect nothing.
 
 The frame never carries entity content or entity ids from the data. The checks
-read only `data-entry.yaml`, the schema and the script files; they never read
+read only `app.yaml`, the schema and the script files; they never read
 the store. The only values a message can quote are ones an operator wrote into
-`data-entry.yaml` itself, such as a literal in a `where:` filter.
+`app.yaml` itself, such as a literal in a `where:` filter.
 
 Regression tests cover the audit invariant and the per-type gating.
 Future work that adds new SSE event types must
@@ -1373,7 +1430,7 @@ Every pagination surface derives from the post-filter total:
 `data.length`, `meta.total`, `meta.has_more`, `X-Total-Count`,
 `X-Page`, `X-Per-Page`, and the `Link` header rels — `rel="next"` is
 absent when no *visible* next page exists, even when hidden pages
-exist after it.
+exist after it. A `Link` header over 2 KB is left out.
 
 ### Invariants downstream maintainers MUST preserve (aggregates)
 
@@ -1453,6 +1510,18 @@ row the reader can see affects how long the request takes, and whether a
 row passes the edge ceiling. This is an accepted residual: the signal is
 coarse, and a timeout or a ceiling fails closed.
 
+**An entity page tab scoped by `along:` walks the same way** (TKT-EEPNKCM).
+The walk runs in one store statement from the page's entity, and every entity
+it reaches is gated with the reader's read query, so it does not go on
+through an entity the reader cannot read. The ids it returns only narrow the
+list read, which gates and redacts every row again. Over the row cap or the
+edge ceiling the request fails with `422 read_too_large` instead of leaving a
+value out. The 422 is the coarse signal named above, now explicit: the reader
+learns that one step from an entity they can read follows more than 50,000
+edges, hidden ends included. The reader picks the page's entity but not the
+path, which is configuration. A timeout is an error, as for a roll-up
+condition the store answers.
+
 **A `visible:` `when:` cannot read a roll-up.** The policy fails to load with
 an error naming the property. The roll-up is computed through the read gate,
 so a gate that read it would be circular.
@@ -1522,15 +1591,13 @@ Key properties:
   (the search handler has no access to the store except through gated
   reads, precisely so gating cannot be forgotten), and the timing edge is what remains after the hard
   part is solved.
-- **Candidate-window caveat (bleve only).** The bleve backend caps
-  candidate retrieval at 10000 hits; on the default build, "true
-  top-1000 of the visible corpus" holds within that window. The
-  linear and postgres backends have no such window. Related load
-  note: a free-text query that also carries property filters defers
-  all truncation until after the filters, so the generic path may
-  load up to the candidate window's worth of entity bodies for one
-  request — in-process on the local backends, but worth knowing
-  when diagnosing search latency on very large projects.
+- **No cap before the access check.** No backend caps the number of
+  matches before the access check, so rows a reader cannot see never
+  take the place of rows they can. The default build keeps a short
+  record of every match in memory for one request, about 1 KB each. A
+  search that matches most rows of a very large project therefore uses
+  more memory and takes longer. A free-text query that also has
+  property filters reads the properties of every match it may show.
 - **Deny short-circuit.** An all-denied principal gets `data: []`
   without the search backend being invoked at all (no latency
   probe); a recording-searcher test pins zero calls — and exactly
@@ -1691,7 +1758,7 @@ sources exist.
 The same holds for the rest of the app's configuration.
 `/api/v1/_config` serves lists, views, kanbans, documents and
 navigation in full — including a document's `permission:` value. Your
-`data-entry.yaml` is an operator-authored file that lives in your
+`app.yaml` is an operator-authored file that lives in your
 repo, so its keys, script paths and permission names are already
 disclosed; withholding them from the API would conceal nothing. A
 capability a principal lacks is refused at the endpoint with a **403
@@ -1723,13 +1790,13 @@ The `attachACLRequest` middleware:
   proceeding without one. Silent fall-through was a fail-open path:
   every read became AllowAll because the read handlers couldn't tell
   "no ACL" from "ACL but no principal." A request no resolver named a
-  user for (no proxy header, no `RELA_DATAENTRY_USER`) gets 401
+  user for (no proxy header, no `RELA_DEV_USER`) gets 401
   `unauthenticated`, the answer the JWT gate gives a missing
   assertion. A principal the stamper never set, or one with an
   unknown tool, is a wiring fault and gets 500
   `acl_unstamped_principal`. When every request gets the 401, the
   server usually has no identity source; the 401 detail and a startup
-  warning point to `$RELA_DATAENTRY_USER`, `--principal-header` and
+  warning point to `$RELA_DEV_USER`, `--principal-header` and
   `--jwt-*` (see [Server security](server-security.md)).
 - **Refuses script reads when the read gate cannot be built.** If an
   `acl.yaml` is configured but the visibility decorator fails to
@@ -2019,8 +2086,8 @@ It does not cover:
 - the `rela` CLI and `rela mcp` over stdio, whose user can edit the data
   files directly;
 - a script running with `allow_acl_bypass`;
-- relation grants (`relations:`) and attachment writes over MCP, which are
-  checked on the data-entry API only;
+- attachment writes, which need only the update grant on the row, on every
+  surface;
 - copies (`fields: all`) and conversions, which replace the target's body
   without a `_content` check. Guard any copy into a face whose body a
   `fields:` block keeps read-only.
@@ -2032,7 +2099,9 @@ with a block that does not list `_content` can no longer change the body of
 a row it may update; add `- field: _content` to keep that. A CalDAV update
 now also checks `fields:` grants for the properties it writes, as MCP does.
 A refused CalDAV update is answered like any other refused CalDAV write: the
-client gets the to-do back unchanged.
+client gets the to-do back unchanged. A value counts as changed when it
+differs from the to-do the caller is served, so a correct guess of a property
+that `visible:` hides is refused like a wrong one.
 
 **Upgrading.** A scheduled task now fails to write a property its principal
 may not write. Grant the task's principal (`system:scheduler`, or its
@@ -2042,6 +2111,133 @@ writable when any role the principal holds allows it: a role with a
 one allows every field if it may update the type. So either name the field
 in a `fields:` block of one of the principal's roles, or give the principal
 a role that may update the type and has no `fields:` block for it.
+
+## Relation rules on every write path
+
+A role's `relations:` rules decide who may add (`create`) and remove
+(`remove`) an edge from a row. They hold on every path that writes for a
+caller:
+
+- the data-entry API;
+- MCP on `rela-server`;
+- scheduled Lua tasks and trigger scripts with `background: true`;
+- flow outputs, channel outputs and promotes;
+- pulls from a remote, scheduled or with `rela remote pull`;
+- CalDAV, where putting a to-do in a collection, moving it or taking it out
+  adds or removes the collection's relation;
+- `llm:` actions with `apply: auto`;
+- references in a `rows` property that add or remove edges (`refs:`).
+
+A refused write names the rule that fired,
+`relation-affordance:not-creatable:<type>` or
+`relation-affordance:not-removable:<type>`, and leaves a `denied-write` audit
+record. An edge that already exists, or is already gone, gets its usual
+answer before the rule is asked.
+
+An edge of a whole faced entity must be allowed on each of its faces. A face
+the caller cannot read counts as refused unless the rule allows it without
+looking at the row, so the answer does not show whether that face exists.
+
+The rules are not asked for:
+
+- edges that other trigger outputs, cascades, templates and a flow's copies add or
+  remove, and `_actions` scripts, which act for the operator's configuration;
+- the edges of an entity, or of one face of it, that is deleted;
+- edges that a relation's `within:` scope clears after another change;
+- edges that a declared conversion moves, replaces or drops;
+- a script running with `allow_acl_bypass`;
+- the `rela` CLI (other than `rela remote pull`) and `rela mcp` over stdio.
+
+The create, update and delete grants apply to these as before.
+
+When an entity is created together with an edge, the new row is judged with
+its template defaults and computed values, before anything is written. This
+holds for flow and channel outputs, promotes, CalDAV, `llm:` actions, the
+data-entry API (relations in a create body and in a batch), and references in
+a `rows` property of a new entity. The values the caller sends replace the
+template defaults. A value that a hook or trigger sets during the create is not
+judged before the write. Write a rule on the values the caller or the template
+sets, not on a value a trigger derives from them. A reference that only the
+template puts in a `rows` property is not judged, as listed above.
+
+On CalDAV and in an `llm:` action the edge is judged again on the stored
+entity. If it is refused then, rela deletes the new entity again as the
+caller. Without a delete grant on the type the entity stays, without the edge,
+and the error says so.
+
+On CalDAV, adding a to-do to a collection gets a `403` whenever the write is
+refused, by a relation rule, the ACL or a limit on memberships. Removing it
+from one gets a `403` when a relation rule refuses it. Putting an existing to-do in a collection keeps
+a changed title or status from the same request, because that is written first. Some
+clients, such as Thunderbird, move a to-do by adding it to the new collection
+and then removing it from the old one. The `403` on the first step tells the
+client that the move failed. To keep a role from taking to-dos out of a
+collection as well, set `remove: false` next to `create: false`.
+
+A channel output is checked before it runs for the create grant only. Its
+relation rule is asked when the output writes, because a `when:` can depend on
+values that are not known earlier. For the same reason the check of a
+`run_as` when `realtime.yaml` loads does not look at relation rules.
+
+**Upgrading.** Earlier versions asked these rules in the data-entry API only.
+Work that writes an edge its principal's rules refuse now fails:
+
+- A scheduled task, background trigger script or flow step stops with the rule in its
+  error. A flow step that is retried continues at the refused output.
+- A remote pull reports the row as failed and tries it again on each pull,
+  with one `denied-write` record per try, until the rules allow it.
+- A channel output or promote is refused.
+- A relation field whose `when:` would depend on a face the caller cannot read
+  can no longer be written over MCP or by a script. Earlier the answer depended
+  on what that face stores.
+
+Before you upgrade, look in `acl.yaml` for `relations:` grants with
+`create: false`, `remove: false` or a `when:`, and check which of the
+principals above hold those roles. To allow the write, give the principal a
+role that allows the edge, or move the write into another trigger output, such as `relate`. As with
+fields, a relation is writable when any role the principal holds allows it.
+
+## Row access by property value
+
+A `when:` on a `read:`, `update:` or `delete:` entry makes access depend on
+the row's own stored values. The grammar and the rules for a policy author
+are in the [overview](acl-overview.md#access-that-depends-on-a-property).
+This section lists what the gates guarantee.
+
+- **One query decides every read.** The condition becomes part of the row
+  gate's store query. Lists, totals, search, `?include=`, gantt charts,
+  roll-ups and single reads all use that query, so a hidden row is left out
+  before anything is counted or added up.
+- **Each face is judged on its own values.** A private draft does not hide a
+  published face that meets the condition.
+- **The load is strict.** A condition the store cannot answer exactly fails
+  the load, and so does an unknown key in a role. A mistyped key was ignored
+  before; now it is an error. An older rela binary refuses a policy with a
+  conditional entry rather than reading it as a plain one.
+- **Writes are judged twice.** The check before the write decides the answer.
+  Inside the write's transaction rela asks again about the row as it is then.
+  This covers updates, deletes, soft deletes and renames. A copy onto an
+  existing entity fails when that entity changed since the check. A relation
+  write is not judged again: a source row that changes in the same instant is
+  judged on its earlier values.
+- **Past versions.** A read at an earlier moment judges the condition on the
+  row as it is now. An entity deleted since then is hidden from a role that
+  reads its type under a condition. Field blocks of such a role grant nothing
+  on a past version.
+- **Failure closes.** When the store cannot answer a condition, no
+  conditional grant counts.
+- **A client ceiling only removes.** A baseline that denies a type does not
+  turn a conditional role into an unconditional one.
+
+The condition property now carries access control. Its value is written
+through the ordinary field gate, so the `fields:` limits of
+[MCP and scripts](#field-write-grants-on-mcp-and-scheduled-scripts) apply:
+the `rela` CLI, stdio MCP and triggers do not check `fields:`. A trigger in
+the Configure space may not write a property that a condition reads.
+
+Changing the property can widen access. A user who may write `privacy` on a
+row can open it to everyone who holds the matching role. An update that hides
+the row from its own writer is allowed.
 
 ## `related(...)` in a grant's `when:`
 
@@ -2899,7 +3095,9 @@ is read-gated on the same principles as everything else:
   from a nonexistent id — history is never a side channel for reading a hidden
   entity's content. Every returned snapshot is run through the same serializer
   redaction as a live read, so `visible:`-denied properties never appear in a
-  historical version either.
+  historical version either. A version names its author and, when the change was
+  proposed, the proposer and the changeset id. It does not show the proposer's
+  resolved identity or the reviewer who edited the proposal.
 - **Deleted-entity history** has no live entity to evaluate a per-entity verdict
   against (the conferring relations are gone), so it is gated on a global named
   permission, **`history:read`**. Grant it via a role's `permissions:` list,
@@ -3152,7 +3350,7 @@ acts on the project, not a row — so like `history:read` they are gated on
 `permissions:` list:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 commands:
   nightly-export:
     context: global
@@ -3299,7 +3497,7 @@ bounds *which meta fields* within a reachable one.
 
 `config:edit` is a built-in global permission. It lets a principal use the
 in-app [Configure space](data-entry.md#configure-space), which edits
-`schema.yaml`, `data-entry.yaml` and the triggers in `flows.yaml`. The space
+`schema.yaml`, `app.yaml` and the triggers in `flows.yaml`. The space
 exists only when `rela-server` runs with `--config-editing`.
 
 Treat `config:edit` as administrator access. A holder reshapes the data model
@@ -3420,7 +3618,7 @@ these cases:
   data file without conflict markers, such as one a branch deleted, is judged
   by the row its path names.
 - A file under `attachments/<id>/` when the principal may read entity `<id>`.
-- A config file: `schema.yaml`, `data-entry.yaml`, `acl.yaml` and the other
+- A config file: `schema.yaml`, `app.yaml`, `acl.yaml` and the other
   project-root config files, or a file under `scripts/`, `lib/`, `actions/`,
   `validations/`, `migrations/`, `templates/`, `custom/` or `apps/`. The
   configuration is not a secret.

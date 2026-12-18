@@ -1,5 +1,3 @@
-//go:build !postgres
-
 package mcpwire
 
 import (
@@ -11,6 +9,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/flowview"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -29,7 +28,7 @@ func flowServices(t *testing.T, withFlows bool) *appbuild.Services {
 	files := map[string]string{"schema.yaml": "metamodel.yaml", "acl.yaml": "acl.yaml"}
 	if withFlows {
 		files["flows.yaml"] = "flows.yaml"
-		files["data-entry.yaml"] = "data-entry.yaml" // the step forms the flows name
+		files["app.yaml"] = "app.yaml" // the step forms the flows name
 	}
 	for src, dst := range files {
 		data, err := os.ReadFile(filepath.Join("..", "flowcfg", "testdata", src))
@@ -41,6 +40,7 @@ func flowServices(t *testing.T, withFlows bool) *appbuild.Services {
 	require.NoError(t, err)
 	svc, err := appbuild.New(appbuild.Config{
 		FS: fs, Paths: paths, ScriptEngine: script.NewEngine(), Audit: audit.Nop{},
+		DatabaseURL: backendtest.DSN(t),
 	})
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })

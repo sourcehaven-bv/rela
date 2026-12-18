@@ -59,7 +59,7 @@ type rawState struct {
 	Final      bool     `yaml:"final"`
 	Status     string   `yaml:"status"`
 	WaitingFor []string `yaml:"waiting_for"`
-	// Form names the data-entry.yaml form of the state's step.
+	// Form names the app.yaml form of the state's step.
 	Form    string               `yaml:"form"`
 	Outputs []rawOutput          `yaml:"outputs"`
 	On      map[string]yaml.Node `yaml:"on"`

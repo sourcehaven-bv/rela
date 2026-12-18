@@ -13,6 +13,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
 
@@ -104,7 +105,6 @@ navigation:
 const screensACL = `roles:
   admin:
     read: [feature]
-    write: [feature]
     permissions: [config:edit]
 assignments:
   ada: admin
@@ -117,9 +117,9 @@ func screensServer(t *testing.T) (srv *server, dir string) {
 	t.Helper()
 	dir = t.TempDir()
 	for name, body := range map[string]string{
-		"schema.yaml":     screensSchema,
-		"data-entry.yaml": screensDataEntry,
-		"acl.yaml":        screensACL,
+		"schema.yaml": screensSchema,
+		"app.yaml":    screensDataEntry,
+		"acl.yaml":    screensACL,
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(dir, name), []byte(body), 0o644))
 	}
@@ -129,8 +129,8 @@ func screensServer(t *testing.T) (srv *server, dir string) {
 // configSnapshot is the Configure snapshot as the browser reads it.
 type configSnapshot struct {
 	version   string
-	schema    *configedit.Map
-	dataEntry *configedit.Map
+	schema    *configtree.Map
+	dataEntry *configtree.Map
 }
 
 func readConfigSnapshot(t *testing.T, srv *server) configSnapshot {
@@ -143,16 +143,16 @@ func readConfigSnapshot(t *testing.T, srv *server) configSnapshot {
 		DataEntry json.RawMessage `json:"data_entry"`
 	}
 	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &raw))
-	schema, err := configedit.UnmarshalTree(raw.Schema)
+	schema, err := configtree.UnmarshalTree(raw.Schema)
 	require.NoError(t, err)
-	dataEntry, err := configedit.UnmarshalTree(raw.DataEntry)
+	dataEntry, err := configtree.UnmarshalTree(raw.DataEntry)
 	require.NoError(t, err)
-	return configSnapshot{version: raw.Version, schema: schema.(*configedit.Map), dataEntry: dataEntry.(*configedit.Map)}
+	return configSnapshot{version: raw.Version, schema: schema.(*configtree.Map), dataEntry: dataEntry.(*configtree.Map)}
 }
 
 // saveConfig posts one Configure save with the trees that are set and
 // requires it to be saved.
-func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *configedit.Map) {
+func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *configtree.Map) {
 	t.Helper()
 	draft := configedit.Draft{BaseVersion: version}
 	if schema != nil {
@@ -175,20 +175,20 @@ func saveConfig(t *testing.T, srv *server, version string, schema, dataEntry *co
 	require.False(t, res.Incomplete)
 }
 
-func mapAt(t *testing.T, m *configedit.Map, path ...string) *configedit.Map {
+func mapAt(t *testing.T, m *configtree.Map, path ...string) *configtree.Map {
 	t.Helper()
 	cur := m
 	for _, key := range path {
 		v, ok := cur.Get(key)
 		require.True(t, ok, "missing %s in %v", key, path)
-		next, ok := v.(*configedit.Map)
+		next, ok := v.(*configtree.Map)
 		require.True(t, ok, "%s in %v is not a mapping", key, path)
 		cur = next
 	}
 	return cur
 }
 
-func appendItem(t *testing.T, m *configedit.Map, key string, item any) {
+func appendItem(t *testing.T, m *configtree.Map, key string, item any) {
 	t.Helper()
 	v, ok := m.Get(key)
 	require.True(t, ok, "missing %s", key)
@@ -214,12 +214,12 @@ func replaceOnce(t *testing.T, s, old, replacement string) string {
 // TestConfigure_AddBoardColumn pins the save behind a board's "Add column"
 // (TKT-1X5G3BP, e2e kanban-add-column "adds a column and keeps it in the
 // schema and the board"): one save adds the value to the inline enum in
-// schema.yaml and the column to the board in data-entry.yaml, touches no
+// schema.yaml and the column to the board in app.yaml, touches no
 // other line, and the new generation serves the third column.
 func TestConfigure_AddBoardColumn(t *testing.T) {
 	srv, dir := screensServer(t)
 	schemaBefore := readProjectFile(t, dir, "schema.yaml")
-	dataEntryBefore := readProjectFile(t, dir, "data-entry.yaml")
+	dataEntryBefore := readProjectFile(t, dir, "app.yaml")
 
 	snap := readConfigSnapshot(t, srv)
 	status := mapAt(t, snap.schema, "entities", "feature", "properties", "status")
@@ -241,7 +241,7 @@ func TestConfigure_AddBoardColumn(t *testing.T) {
 		"        label: Approved\n    card:\n      title: title\n    add_column: true\n",
 		"        label: Approved\n      - value: in_review\n        label: In review\n"+
 			"    card:\n      title: title\n    add_column: true\n")
-	require.Equal(t, wantDataEntry, readProjectFile(t, dir, "data-entry.yaml"))
+	require.Equal(t, wantDataEntry, readProjectFile(t, dir, "app.yaml"))
 
 	next := srv.cur.Load()
 	require.Contains(t, next.svc.Meta().Entities["feature"].Properties["status"].Values, "in_review")
@@ -251,14 +251,14 @@ func TestConfigure_AddBoardColumn(t *testing.T) {
 }
 
 // TestConfigure_ScreenEditsKeepTheRest pins three Configure saves of
-// data-entry.yaml (e2e configure "a board column header is saved to the
+// app.yaml (e2e configure "a board column header is saved to the
 // screens", "a list keeps several sort keys and its filters", "a sidebar
 // group lists the records of a query scope"): the saved keys land where the
 // screen put them, and every other byte of the file stays as it was.
 func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	tests := []struct {
 		name  string
-		edit  func(t *testing.T, dataEntry *configedit.Map)
+		edit  func(t *testing.T, dataEntry *configtree.Map)
 		added string
 		want  func(t *testing.T, before string) string
 		// after and before are the lines that bound the block the added
@@ -267,10 +267,10 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	}{
 		{
 			name: "board column label",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				v, _ := mapAt(t, dataEntry, "kanbans", "feature-board").Get("columns")
-				v.([]any)[1].(*configedit.Map).Set("label", "Signed off")
+				v.([]any)[1].(*configtree.Map).Set("label", "Signed off")
 			},
 			want: func(t *testing.T, before string) string {
 				t.Helper()
@@ -281,7 +281,7 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 		},
 		{
 			name: "list sort keys, query scope and filters",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				features := mapAt(t, dataEntry, "lists", "features")
 				features.Set("sort", []any{
@@ -299,7 +299,7 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 		},
 		{
 			name: "sidebar group of a query scope",
-			edit: func(t *testing.T, dataEntry *configedit.Map) {
+			edit: func(t *testing.T, dataEntry *configtree.Map) {
 				t.Helper()
 				appendItem(t, dataEntry, "navigation", mapOf("group", "In flight",
 					"items", []any{mapOf("entities", "feature", "query_scope", "in_flight")}))
@@ -311,11 +311,11 @@ func TestConfigure_ScreenEditsKeepTheRest(t *testing.T) {
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
 			srv, dir := screensServer(t)
-			before := readProjectFile(t, dir, "data-entry.yaml")
+			before := readProjectFile(t, dir, "app.yaml")
 			snap := readConfigSnapshot(t, srv)
 			tc.edit(t, snap.dataEntry)
 			saveConfig(t, srv, snap.version, nil, snap.dataEntry)
-			after := readProjectFile(t, dir, "data-entry.yaml")
+			after := readProjectFile(t, dir, "app.yaml")
 
 			if tc.want != nil {
 				require.Equal(t, tc.want(t, before), after)

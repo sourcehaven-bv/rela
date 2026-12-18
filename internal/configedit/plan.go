@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
@@ -41,14 +42,14 @@ type Problem struct {
 	// Code is stable for the browser: value_in_use, type_change,
 	// unsupported_change, rename, acl_reference, invalid, locked,
 	// captured_card.
-	Code       string `json:"code"`
-	Message    string `json:"message"`
-	File       File   `json:"file,omitempty"`
-	Path       string `json:"path,omitempty"`
-	EntityType string `json:"entity_type,omitempty"`
-	Property   string `json:"property,omitempty"`
-	Value      string `json:"value,omitempty"`
-	Count      int    `json:"count,omitempty"`
+	Code       string          `json:"code"`
+	Message    string          `json:"message"`
+	File       configtree.File `json:"file,omitempty"`
+	Path       string          `json:"path,omitempty"`
+	EntityType string          `json:"entity_type,omitempty"`
+	Property   string          `json:"property,omitempty"`
+	Value      string          `json:"value,omitempty"`
+	Count      int             `json:"count,omitempty"`
 }
 
 // Step is one migration step as the review screen shows it.

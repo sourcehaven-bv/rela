@@ -17,7 +17,7 @@ import (
 // and has no principal type or scopes. For a person those are real, so a
 // JobGrants answer about a person would be wrong: ask an [*Request] instead.
 //
-// A `when:` on a field or option grant counts as granted: the answer is the
+// A `when:` on a verb, field or option grant counts as granted: the answer is the
 // most the policy can allow, and the write path asks again on the row.
 type JobGrants struct {
 	policy *Policy
@@ -35,12 +35,12 @@ func JobIdentityGrants(p *Policy, user string) JobGrants {
 	}
 	if name, ok := p.Assignments[user]; ok {
 		if role, defined := p.Roles[name]; defined {
-			g.roles = append(g.roles, role)
+			g.roles = append(g.roles, role.Widest())
 		}
 	}
 	if name := EveryoneRole; name != p.Assignments[user] {
 		if role, defined := p.Roles[name]; defined {
-			g.roles = append(g.roles, role)
+			g.roles = append(g.roles, role.Widest())
 		}
 	}
 	return g
@@ -60,7 +60,7 @@ func AnyRoleGrants(p *Policy, op Op, typ string, face entity.Face, field string)
 	}
 	g := JobGrants{policy: p}
 	for _, r := range p.Roles {
-		g.roles = append(g.roles, r)
+		g.roles = append(g.roles, r.Widest())
 	}
 	if !g.Verb(op, typ, face) {
 		return false

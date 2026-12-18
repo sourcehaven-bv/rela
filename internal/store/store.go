@@ -1102,6 +1102,9 @@ type VersionMeta struct {
 	// the write for every existing client that switches on the five.
 	Origin Origin
 
+	// Proposal is who proposed the write; zero for a direct one.
+	Proposal Proposal
+
 	CreatedAt time.Time
 
 	// Tags are the names of the version tags that point at this version, in
@@ -1155,9 +1158,11 @@ type VersionInput struct {
 	// this input for a synchronous capture; the sweep reads its own copy off
 	// the live row's columns.
 	Origin Origin
+	// Proposal is who proposed the write, populated as Origin is.
+	Proposal Proposal
 	// ContentAt is when the captured content became current: the live row's
-	// updated_at for a swept or captured-now version. Zero means the capture
-	// time, which is right for a synchronous rename or delete because it
+	// updated_at for a swept, captured-now or rename version. Zero means the
+	// capture time, which is right for a synchronous delete because it
 	// happens now. Point-in-time reads order versions by it (see
 	// [BindReadInstant]).
 	ContentAt time.Time
@@ -1326,6 +1331,7 @@ type RelationVersionMeta struct {
 	PrincipalUser string
 	PrincipalTool string
 	TriggeredBy   string
+	Proposal      Proposal // zero for a direct write
 	CreatedAt     time.Time
 }
 
@@ -1405,6 +1411,7 @@ type RelationVersionInput struct {
 	PrincipalUser string
 	PrincipalTool string
 	TriggeredBy   string
+	Proposal      Proposal // zero for a direct write
 
 	// ContentAt is when the captured content became current; see
 	// [VersionInput.ContentAt].

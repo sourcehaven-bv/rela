@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 
+	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -191,7 +192,7 @@ func loadDerivedSpecs(root string) (specs []store.DerivedObjectSpec, schemaPath 
 	configPath := filepath.Join(paths.Root, dataentryconfig.ConfigFile)
 	data, err := fs.ReadFile(configPath)
 	if err != nil {
-		if os.IsNotExist(err) {
+		if os.IsNotExist(err) && config.CheckRenamed(paths.Root, dataentryconfig.ConfigFile) == nil {
 			return specs, paths.SchemaPath, true
 		}
 		return nil, "", false

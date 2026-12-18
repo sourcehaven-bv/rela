@@ -50,7 +50,7 @@ func TestACLMiddleware_FailLoudOnApi(t *testing.T) {
 
 // TestACLMiddleware_AnonymousIsUnauthenticated pins BUG-C8DHGF: a request
 // the stamper ran on but no resolver named a user for (no proxy header, no
-// RELA_DATAENTRY_USER) is a client without credentials. It gets the 401 the
+// RELA_DEV_USER) is a client without credentials. It gets the 401 the
 // JWT gate and writeNoIdentity send, not a 500. The handler is still never
 // reached. TestACLMiddleware_FailLoudOnApi keeps the 500 for a ctx the
 // stamper never ran on.

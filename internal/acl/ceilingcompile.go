@@ -4,6 +4,8 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // compiledCeiling is the resolved, per-request ceiling: what a client of a
@@ -44,6 +46,9 @@ type compiledCeiling struct {
 	// compiled from rather than re-deriving it per call. One source of truth,
 	// and no map walk on every field verdict in a list response.
 	baseline ClientBaseline
+
+	// writeMode is the baseline's write mode. No scope changes it.
+	writeMode writemode.Mode
 
 	read, create, update, del verbCeiling
 	permissions               permissionCeiling
@@ -160,6 +165,7 @@ func (p *Policy) ceilingFor(principalType string, scopes []string) compiledCeili
 		active:       true,
 		defaultWorld: p.DefaultWorld(),
 		baseline:     baseline,
+		writeMode:    baseline.WriteMode(),
 		read:         verbCeiling{allow: nilIfUnset(baseline.Read), deny: baseline.DenyRead},
 		create:       verbCeiling{allow: nilIfUnset(baseline.Create), deny: baseline.DenyCreate},
 		update:       verbCeiling{allow: nilIfUnset(baseline.Update), deny: baseline.DenyUpdate},
@@ -293,9 +299,25 @@ func (c compiledCeiling) clamp(role RoleDef) RoleDef {
 	// OpConvert. The destination is checked per request, in decideFamily.
 	role.Convert = filterTypes(filterTypes(role.Convert, c.update), c.del)
 	role.Delete = filterTypes(role.Delete, c.del)
+	role.Rows = c.filterRows(role.Rows)
 	role.Worlds = filterWorlds(role.Worlds, c.worlds)
 	role.Permissions = filterPermissions(role.Permissions, c.permissions)
 	return role
+}
+
+// filterRows drops the conditional grants whose verb the ceiling withholds on
+// their type.
+func (c compiledCeiling) filterRows(rows []RowGrant) []RowGrant {
+	if len(rows) == 0 {
+		return nil
+	}
+	return slices.DeleteFunc(slices.Clone(rows), func(g RowGrant) bool {
+		if g.Verb == VerbRead {
+			return !c.permitsRead(g.Type())
+		}
+		op, ok := g.Verb.op()
+		return !ok || !c.permitsVerb(op, g.Type())
+	})
 }
 
 // filterWorlds intersects a role's world grants with the ceiling's world

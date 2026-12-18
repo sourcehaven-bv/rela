@@ -16,6 +16,9 @@
 //     endpoints, rename before and after), for the per-entity read.
 //   - audit_anchor: at most one row, the seq and hash of the last row a
 //     prune deleted, so the chain still verifies after a prune.
+//   - audit_values: the old and new values of the properties an
+//     update_entity record names ([audit.Record.Values]), by seq. Outside
+//     the chain, so [Log.PurgeValues] can erase them; see [Log.Values].
 //
 // # Hash chain
 //
@@ -185,6 +188,16 @@ func (c *chain) append(ctx context.Context, rec audit.Record, at int64) error {
 		VALUES (?, ?, ?, ?, ?, ?, ?)`,
 		row.Seq, row.At, row.Op, row.User, string(row.Doc), c.hash, hash); err != nil {
 		return c.l.errf("append: %w", err)
+	}
+	if len(rec.Values) > 0 {
+		vals, err := json.Marshal(rec.Values)
+		if err != nil { // coverage-ignore: defensive: a FieldChange holds only marshalable fields
+			return c.l.errf("encode values: %w", err)
+		}
+		if _, err := c.q.Exec(ctx, `INSERT INTO audit_values (seq, doc) VALUES (?, ?)`,
+			row.Seq, string(vals)); err != nil {
+			return c.l.errf("append values: %w", err)
+		}
 	}
 	for _, sr := range subjectRows(rec) {
 		_, err := c.q.Exec(ctx, `INSERT INTO audit_subjects (entity_id, seq, face, starts) VALUES (?, ?, ?, ?)`,

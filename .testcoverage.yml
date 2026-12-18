@@ -41,6 +41,10 @@ override:
   # revocation (TKT-IZL6NX8). ~95% today.
   - path: ^internal/idproles$
     threshold: 90
+  # Keeps the writes of a client in proposal mode out of the graph, and one
+  # proposer out of the changesets of another (TKT-VZWBK1G). ~94% today.
+  - path: ^internal/proposer$
+    threshold: 88
   # The resume token hides write counts from SSE clients, and the change feed
   # decides what a reconnecting client is told it missed (TKT-3A1200).
   - path: ^internal/changefeed$
@@ -106,6 +110,11 @@ override:
   # rewrites operator files, so pinned above the default floor.
   - path: ^internal/configedit$
     threshold: 70
+
+  # The Configure allowlist and the classifier the config pipeline gates on
+  # (FEAT-39K5JBN): a security gate, so pinned above the default floor.
+  - path: ^internal/configtree$
+    threshold: 80
 
   # Below the default floor — explicit lower floors so the gap is
   # visible. Raise these as tests are added; don't lower without reason.

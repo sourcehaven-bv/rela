@@ -14,6 +14,7 @@
 package audit
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"time"
@@ -48,6 +49,8 @@ const (
 	// Summary carries the deny rule_kind / rule_id / reason and the
 	// attempted op (one of the Op* above). Forensic: denials answer
 	// "what did this user try to do that they weren't allowed to?"
+	// A record of [WriteModeRefusal] has no Subject, only the operation in
+	// Summary.
 	OpDeniedWrite = "denied-write"
 
 	// OpACLBypass records a write that skipped the ACL deny because it ran
@@ -184,7 +187,7 @@ const (
 
 	// OpConfigEdit records one save from the in-app Configure space
 	// (TKT-F5NGMG), or one it refused: a rewrite of schema.yaml and/or
-	// data-entry.yaml by a principal holding config:edit. Summary carries
+	// app.yaml by a principal holding config:edit. Summary carries
 	// the sha256 of each file before and after, the changed key paths and
 	// the migration file name, never file content. Isolate with
 	// `op == "config-edit"`.
@@ -343,6 +346,47 @@ type Record struct {
 	// Source is the kind of actor that produced the record ([SourceOf]).
 	// The sinks fill it in when it is empty.
 	Source string `json:"source,omitempty"`
+	// ProposedBy names the accepted changeset the write comes from (see
+	// [WithProposal]); nil for a direct write.
+	ProposedBy *Proposal `json:"proposed_by,omitempty"`
+	// Values are the old and new values of the properties an
+	// update_entity record names (TKT-60J7BMC). They are never part of the
+	// record's JSON, so they reach neither the hash chain, the JSONL sink
+	// nor the audit read: a database log keeps them beside the row, and
+	// only the gated change list reads them.
+	Values []FieldChange `json:"-"`
+}
+
+// MaxFieldValueBytes caps the JSON of one kept value. A longer value is
+// kept as [FieldChange.Elided], so a large text property cannot swell the
+// log.
+const MaxFieldValueBytes = 2048
+
+// FieldChange is one property's change in a write. Old and New are JSON,
+// "null" for an unset property. Elided reports that a value was too large
+// to keep, and then neither is set.
+type FieldChange struct {
+	Name   string          `json:"name"`
+	Old    json.RawMessage `json:"old,omitempty"`
+	New    json.RawMessage `json:"new,omitempty"`
+	Elided bool            `json:"elided,omitempty"`
+}
+
+// FieldChanges returns the changes between two property maps for names,
+// in the order given. A value that does not encode or is larger than
+// [MaxFieldValueBytes] makes its change elided.
+func FieldChanges(oldProps, newProps map[string]any, names []string) []FieldChange {
+	out := make([]FieldChange, 0, len(names))
+	for _, n := range names {
+		oldJSON, oerr := json.Marshal(oldProps[n])
+		newJSON, nerr := json.Marshal(newProps[n])
+		if oerr != nil || nerr != nil || len(oldJSON) > MaxFieldValueBytes || len(newJSON) > MaxFieldValueBytes {
+			out = append(out, FieldChange{Name: n, Elided: true})
+			continue
+		}
+		out = append(out, FieldChange{Name: n, Old: oldJSON, New: newJSON})
+	}
+	return out
 }
 
 // SubjectQuery names the records a database log's ForEntity reads: those of one face

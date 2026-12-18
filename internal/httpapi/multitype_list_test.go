@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -429,4 +430,64 @@ func TestMultiTypeList_DeepestPageCost(t *testing.T) {
 			t.Errorf("%s: %d calls at page 100, %d at page 1", m, deepCalls[m], firstCalls[m])
 		}
 	}
+}
+
+// TestMultiTypeList_NarrowedByIDs pins that an id set only removes rows from
+// the merged read: rows, pages and totals describe the ids the reader may
+// read, of the read's own types. FEAT-002 is related but hidden by the ACL.
+func TestMultiTypeList_NarrowedByIDs(t *testing.T) {
+	list := dataentryconfig.List{ListTypes: dataentryconfig.ListTypes{EntityTypes: []string{"ticket", "feature"}}}
+	byRow := &acl.Policy{
+		Roles:         map[string]acl.RoleDef{"reader": {Read: []string{"ticket"}}, "viewer": {Read: []string{"feature"}}},
+		Assignments:   map[string]string{"alice": "reader"},
+		RoleRelations: map[string]acl.RoleRelationDef{"viewer-of": {Confers: "viewer"}},
+	}
+	app, d := newMultiTypeListApp(t, list, byRow)
+	seedEntity(app, &entity.Entity{ID: "alice", Type: "person", Properties: map[string]any{"title": "Alice"}})
+	seedRelation(app, entity.NewRelation("alice", "viewer-of", "FEAT-001"))
+	seedRelation(app, entity.NewRelation("alice", "viewer-of", "FEAT-003"))
+
+	ids := func(ids ...string) map[string]bool {
+		set := make(map[string]bool, len(ids))
+		for _, id := range ids {
+			set[id] = true
+		}
+		return set
+	}
+	related := ids("TKT-001", "TKT-002", "FEAT-001", "FEAT-002", "alice", "TKT-999")
+	cases := []struct {
+		name          string
+		reach         map[string]bool
+		query         url.Values
+		page, perPage int
+		want          []string
+		total         int
+	}{
+		{"not narrowed", nil, url.Values{}, 1, 25,
+			[]string{"FEAT-001", "FEAT-003", "TKT-001", "TKT-002", "TKT-003", "TKT-004"}, 6},
+		{"narrowed", related, url.Values{}, 1, 25, []string{"FEAT-001", "TKT-001", "TKT-002"}, 3},
+		{"sorted second page", related, url.Values{"sort": {"-title"}}, 2, 2, []string{"TKT-002"}, 3},
+		{"with a filter", related, url.Values{"filter[title]": {"Alpha"}}, 1, 25, []string{"TKT-002"}, 1},
+		{"only hidden ids", ids("FEAT-002"), url.Values{}, 1, 25, []string{}, 0},
+		{"no ids", ids(), url.Values{}, 1, 25, []string{}, 0},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			read := listRowsRead("inbox", list, tc.query)
+			read.reach = tc.reach
+			rows, total, err := app.lists.multiTypeListPage(
+				gateCtxFor(aliceCtx(), t, d), app.State(), read, tc.page, tc.perPage)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got := entityIDs(rows); !slices.Equal(got, tc.want) || total != tc.total {
+				t.Errorf("rows = %v total %d, want %v total %d", got, total, tc.want, tc.total)
+			}
+		})
+	}
+}
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (r typeFieldResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
 }

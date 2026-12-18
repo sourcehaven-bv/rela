@@ -91,7 +91,7 @@ func (x *Expectation) Validate(meta *metamodel.Metamodel) error {
 			continue
 		}
 		for verb, froms := range byVerb {
-			if !slices.Contains([]string{"create", "update", "delete"}, verb) {
+			if !slices.Contains([]string{"create", "update", "delete"}, strings.TrimSuffix(verb, someSuffix)) {
 				errs = append(errs, fmt.Errorf("relations.%s: verb %q is not one of create, update, delete", rel, verb))
 			}
 			for _, from := range froms {
@@ -218,28 +218,7 @@ func (x *Expectation) capabilities() []Capability {
 func actualCapabilities(res *MapPrincipalResult) []Capability {
 	var out []Capability
 	for _, ta := range res.Types {
-		for verb, routes := range ta.Baseline {
-			out = append(out, Capability{Section: sectionTypes, Key: ta.Type, Value: verb, Why: JoinRoutes(routes)})
-		}
-		some := map[string]int{}
-		for _, ex := range ta.Exceptions {
-			for verb := range ex.Extra {
-				if _, typeWide := ta.Baseline[verb]; !typeWide {
-					some[verb]++
-				}
-			}
-		}
-		for verb, n := range some {
-			out = append(out, Capability{
-				Section: sectionTypes, Key: ta.Type, Value: verb + someSuffix,
-				Why: fmt.Sprintf("on %d %s entit%s", n, ta.Type, plural(n, "y", "ies")),
-			})
-		}
-		for face, verbs := range ta.Faces {
-			for _, verb := range verbs {
-				out = append(out, Capability{Section: sectionTypes, Key: ta.Type + "@" + face, Value: verb})
-			}
-		}
+		out = append(out, typeCapabilities(ta)...)
 	}
 	for _, perm := range res.Permissions {
 		out = append(out, Capability{Section: sectionPermissions, Value: perm})
@@ -249,6 +228,54 @@ func actualCapabilities(res *MapPrincipalResult) []Capability {
 			for _, from := range froms {
 				out = append(out, Capability{Section: sectionRelations, Key: ra.Relation, Value: verb + " from " + from})
 			}
+		}
+		for verb, froms := range ra.Conditional {
+			for _, from := range froms {
+				out = append(out, Capability{
+					Section: sectionRelations, Key: ra.Relation, Value: verb + someSuffix + " from " + from,
+				})
+			}
+		}
+	}
+	return out
+}
+
+// typeCapabilities is [actualCapabilities] for one type.
+func typeCapabilities(ta TypeAccess) []Capability {
+	var out []Capability
+	for verb, routes := range ta.Baseline {
+		out = append(out, Capability{Section: sectionTypes, Key: ta.Type, Value: verb, Why: JoinRoutes(routes)})
+	}
+	some := map[string]int{}
+	for _, ex := range ta.Exceptions {
+		for verb := range ex.Extra {
+			if _, typeWide := ta.Baseline[verb]; !typeWide {
+				some[verb]++
+			}
+		}
+	}
+	for verb, grants := range ta.Conditional {
+		whens := make([]string, 0, len(grants))
+		for _, g := range grants {
+			whens = append(whens, "role "+g.Role+" when "+g.When)
+		}
+		delete(some, verb)
+		if _, typeWide := ta.Baseline[verb]; typeWide {
+			continue
+		}
+		out = append(out, Capability{
+			Section: sectionTypes, Key: ta.Type, Value: verb + someSuffix, Why: strings.Join(whens, "; "),
+		})
+	}
+	for verb, n := range some {
+		out = append(out, Capability{
+			Section: sectionTypes, Key: ta.Type, Value: verb + someSuffix,
+			Why: fmt.Sprintf("on %d %s entit%s", n, ta.Type, plural(n, "y", "ies")),
+		})
+	}
+	for face, verbs := range ta.Faces {
+		for _, verb := range verbs {
+			out = append(out, Capability{Section: sectionTypes, Key: ta.Type + "@" + face, Value: verb})
 		}
 	}
 	return out

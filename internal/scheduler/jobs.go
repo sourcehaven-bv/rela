@@ -8,6 +8,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // This file is the scheduler's half of the job seam.
@@ -58,6 +59,7 @@ const (
 	payloadWriteFile = "capability_write_file"
 	payloadSecrets   = "capability_secrets"
 	payloadTokens    = "capability_tokens"
+	payloadWrites    = "writes"
 )
 
 // UseQueue routes script execution through q.
@@ -139,6 +141,7 @@ func (s *Scheduler) jobFor(task TaskConfig, runID string, now time.Time) (jobs.J
 				payloadTaskName:   task.Name,
 				payloadRunID:      runID,
 				payloadOccurrence: occurrence,
+				payloadWrites:     task.WriteMode().String(),
 			},
 			Retry:          jobs.RetryNever,
 			IdempotencyKey: runID,
@@ -159,6 +162,7 @@ func (s *Scheduler) jobFor(task TaskConfig, runID string, now time.Time) (jobs.J
 			payloadWriteFile: writeFile,
 			payloadSecrets:   append([]string(nil), secrets...),
 			payloadTokens:    append([]string(nil), tokens...),
+			payloadWrites:    task.WriteMode().String(),
 		},
 		Retry:          jobs.RetryNever,
 		IdempotencyKey: runID,
@@ -197,13 +201,38 @@ func (s *Scheduler) runTaskJob(ctx context.Context, job jobs.Job) error {
 	} else {
 		var taskCtx context.Context
 		if taskCtx, err = s.taskContext(ctx, name, runAs); err == nil {
-			err = s.runEngine(taskCtx, TaskConfig{
+			err = s.runEngine(writemode.With(taskCtx, s.jobWriteMode(name, job.Payload)), TaskConfig{
 				Name: name, Script: script, RunAs: runAs, Capabilities: capabilitiesFromPayload(job.Payload),
+				attempt: run.Attempt,
 			})
 		}
 	}
 	s.finish(ctx, run, err)
 	return err
+}
+
+// jobWriteMode returns the write mode a queued task runs in: the stricter of
+// the mode it was queued with and the mode the task has now, so switching a
+// task to propose also holds for a job already in the queue. A job without a
+// readable mode, queued by an older release, follows the current task, and
+// proposes when the task is gone.
+func (s *Scheduler) jobWriteMode(name string, payload map[string]any) writemode.Mode {
+	current, configured := s.taskNamed(name)
+	queued, ok := payload[payloadWrites].(string)
+	if !ok {
+		if !configured {
+			return writemode.Propose
+		}
+		return current.WriteMode()
+	}
+	mode, err := writemode.Parse(queued)
+	if err != nil {
+		return writemode.Propose
+	}
+	if configured {
+		mode = mode.Stricter(current.WriteMode())
+	}
+	return mode
 }
 
 // capabilitiesFromPayload restores the authorization snapshot captured when

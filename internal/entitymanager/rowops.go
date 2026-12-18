@@ -101,7 +101,7 @@ func insertRow(rows []map[string]any, op entity.RowOp) ([]map[string]any, error)
 	}
 	key := op.Key
 	for key == "" || (op.Key == "" && rowIndex(rows, key) >= 0) {
-		key = newRowKey()
+		key = NewRowKey()
 	}
 	if !metamodel.ValidRowKey(key) {
 		return nil, fmt.Errorf("key %q is not a valid row key", key)
@@ -165,9 +165,9 @@ func keyRows(rows []map[string]any) {
 			continue
 		}
 		if _, has := r[metamodel.RowKeyField]; !has {
-			k := newRowKey()
+			k := NewRowKey()
 			for used[k] {
-				k = newRowKey()
+				k = NewRowKey()
 			}
 			used[k] = true
 			r[metamodel.RowKeyField] = k
@@ -211,9 +211,9 @@ func assignRowKeys(meta *metamodel.Metamodel, entityType string, props map[strin
 
 var rowKeyEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
-// newRowKey returns "r" and 10 lowercase base32 characters: 50 random bits,
+// NewRowKey returns "r" and 10 lowercase base32 characters: 50 random bits,
 // unique enough within one value of at most [metamodel.RowsMaxLimit] rows.
-func newRowKey() string {
+func NewRowKey() string {
 	var b [7]byte
 	_, _ = rand.Read(b[:])
 	return "r" + strings.ToLower(rowKeyEncoding.EncodeToString(b[:]))[:10]

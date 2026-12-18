@@ -58,11 +58,14 @@ var _ relaapp.Opener = Opener{}
 // Nil: kc is accepted; secrets are then read from .rela only and the
 // project has no settings.
 func (Opener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
+	if err := httpapi.CheckRenamedEnv(os.Getenv); err != nil {
+		return nil, err
+	}
 	return openBackend(path, kc)
 }
 
 // backend is one opened project: its services, and its data-entry
-// app unless the project still needs a data-entry.yaml.
+// app unless the project still needs an app.yaml.
 type backend struct {
 	opened  string
 	fsys    storage.FS
@@ -132,8 +135,8 @@ func keychainTokens(host appbuild.HostConfig) (tokenstore.Store, error) {
 	return keychainhost.NewTokens(h)
 }
 
-// build checks the backend and builds the app, unless data-entry.yaml is
-// missing. data-entry.yaml is read through the project's loader, not looked
+// build checks the backend and builds the app, unless app.yaml is
+// missing. app.yaml is read through the project's loader, not looked
 // up on disk: a project may carry it in its database.
 func (p *backend) build() error {
 	if err := appbuild.RequireSyncBackend(p.svc); err != nil {
@@ -160,7 +163,7 @@ func (p *backend) Root() string { return p.paths.Root }
 
 func (p *backend) Opened() string { return p.opened }
 
-// Name is a document's file name, else the app name from data-entry.yaml,
+// Name is a document's file name, else the app name from app.yaml,
 // else the folder name.
 func (p *backend) Name() string {
 	switch {
@@ -196,7 +199,7 @@ func (p *backend) Handler(ui uihost.Builder) http.Handler {
 
 func (p *backend) Close() error { return p.svc.Close() }
 
-// WriteSetup closes the project and writes a data-entry.yaml generated from
+// WriteSetup closes the project and writes an app.yaml generated from
 // its schema: inside the document, or into the project root.
 func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	config := []byte(localproject.GenerateDataEntryConfig(appName, p.svc.Meta()))
@@ -209,7 +212,7 @@ func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 	return os.WriteFile(filepath.Join(p.paths.Root, httpapi.ConfigFile), config, 0o644)
 }
 
-// StartBackground starts the scheduler, lease watcher, realtime worker,
+// StartBackground starts file watching, the scheduler, lease watcher, realtime worker,
 // flow worker and channel hint follower. All stop with ctx; the returned
 // channel closes once all have, and is awaited before the services close.
 func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) {
@@ -221,7 +224,18 @@ func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) 
 	if err != nil {
 		return nil, err
 	}
-	return startBackground(ctx, p.svc, bind, cards), nil
+	if err := p.app.StartWatching(); err != nil { //nolint:contextcheck // StopWatching owns cancellation.
+		p.app.StopWatching()
+		return nil, err
+	}
+	workers := startBackground(ctx, p.svc, bind, cards)
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		<-workers
+		p.app.StopWatching()
+	}()
+	return done, nil
 }
 
 // RunNotifier evaluates desktop.yaml for the project until ctx ends. It
@@ -309,7 +323,7 @@ func checkHostFile(name string, content []byte) error {
 //
 // The server's default stamps "unknown", which is right for a web server
 // whose process owner is not its users, but here the process owner IS the
-// only user. $RELA_DATAENTRY_USER still wins.
+// only user. $RELA_DEV_USER still wins.
 func desktopPrincipalResolver() httpapi.PrincipalResolver {
 	return httpapi.ChainResolvers(
 		httpapi.EnvPrincipalResolver(),
@@ -368,4 +382,13 @@ func startBackground(
 		<-follower
 	}()
 	return done
+}
+
+// IsOldConfigInDatabase reports whether err refuses a project because its
+// database stores a config file under its old name only, which
+// [RenameOldConfig] fixes.
+//
+// Nil: accepted — no error is no refusal.
+func IsOldConfigInDatabase(err error) bool {
+	return errors.Is(err, appbuild.ErrRenamedStored)
 }

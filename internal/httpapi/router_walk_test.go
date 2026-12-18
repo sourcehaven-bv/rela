@@ -106,7 +106,15 @@ const (
 		"cannot tell from an unregistered route; the POST probe covers the registration"
 	skipMCP = "the walk fixture has no JWT gate, so the remote MCP route is not mounted; " +
 		"TestMCPActions_ThroughTheRemoteMount and the golden corpus cover it"
-	skipUIOwned = "rela-deck serves this route; the golden corpus covers the part rela computes"
+	skipUIOwned    = "rela-deck serves this route; the golden corpus covers the part rela computes"
+	skipConversion = "the walk fixture wires no conversions, so the route is not mounted; " +
+		"conversions_handler_test.go and taskitemconversions_handler_test.go cover it"
+)
+
+// The channel routes of one entity, and the entity the probes address.
+const (
+	channelsRoute = "/api/v1/{plural}/{id}/" + channelsSegment
+	channelsProbe = "/api/v1/tickets/TKT-001/" + channelsSegment
 )
 
 // routerWalkProbes lists a probe for each route pattern the API serves. The
@@ -143,6 +151,7 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_search", "/api/v1/_search?q=ticket", 0, ""},
 	{http.MethodGet, "/api/v1/_position", "/api/v1/_position?type=ticket&id=TKT-001", 0, ""},
 	{http.MethodGet, "/api/v1/_lists/{id}/rows", "/api/v1/_lists/nonexistent/rows", http.StatusNotFound, ""},
+	{http.MethodGet, "/api/v1/_queries/{id}/rows", "/api/v1/_queries/nonexistent/rows", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_analyze", "/api/v1/_analyze", 0, ""},
 	// no sources configured → empty suggestion
 	{http.MethodGet, "/api/v1/_next_action", "/api/v1/_next_action", http.StatusOK, ""},
@@ -154,6 +163,8 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_nav_status", "/api/v1/_nav_status", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_nav_items", "/api/v1/_nav_items", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_dashboard", "/api/v1/_dashboard", http.StatusOK, ""},
+	{http.MethodGet, "/api/v1/_dashboard/card", "/api/v1/_dashboard/card", 0, ""},
+	{http.MethodGet, "/api/v1/_page_status", "/api/v1/_page_status", 0, ""},
 	// Comments: the fixture declares no `comments:` block, so the handler
 	// answers 404 itself — a JSON error from a registered handler, not the
 	// stdlib's unregistered-route 404.
@@ -168,6 +179,8 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_piles", "/api/v1/_piles", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}", "/api/v1/_piles/PIL-ABCD", http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items", "/api/v1/_piles/PIL-ABCD/items", http.StatusNotFound, ""},
+	{http.MethodPost, "/api/v1/_piles/{id}/items/_move", "/api/v1/_piles/PIL-ABCD/items/_move",
+		http.StatusNotFound, ""},
 	{http.MethodPost, "/api/v1/_piles/{id}/items/_remove", "/api/v1/_piles/PIL-ABCD/items/_remove",
 		http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_piles/{id}/_export", "/api/v1/_piles/PIL-ABCD/_export", http.StatusNotFound, ""},
@@ -216,6 +229,8 @@ var routerWalkProbes = []routerWalkProbe{
 		"/api/v1/_relation_history/ticket/TKT-001/implements/FEAT-001", 0, ""},
 	{http.MethodGet, "/api/v1/_relation_history/{type}/{from}/{relation}/{to}/{version}",
 		"/api/v1/_relation_history/ticket/TKT-001/implements/FEAT-001/1", 0, ""},
+	{http.MethodGet, "/api/v1/_changes/{type}/{id}", "/api/v1/_changes/ticket/TKT-001", 0, ""},
+	{http.MethodGet, "/api/v1/_audit", "/api/v1/_audit", 0, ""},
 	{http.MethodGet, "/api/v1/_openapi.json", "/api/v1/_openapi.json", http.StatusOK, ""},
 	{http.MethodGet, "/api/v1/_commands", "/api/v1/_commands", http.StatusOK, ""},
 	{http.MethodPost, "/api/v1/_jobs", "/api/v1/_jobs?command=none", 0, ""},
@@ -225,10 +240,32 @@ var routerWalkProbes = []routerWalkProbe{
 	{http.MethodGet, "/api/v1/_templates/{type}", "/api/v1/_templates/ticket", 0, ""},
 	{http.MethodGet, "/api/v1/_views/{type}/{id}", "/api/v1/_views/ticket/TKT-001", 0, ""},
 	{http.MethodGet, "/api/v1/_gantts/{gantt}", "/api/v1/_gantts/plan", 0, ""},
+	{http.MethodGet, "/api/v1/_sankeys/{sankey}", "/api/v1/_sankeys/flow", http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_copies", "/api/v1/_copies", 0, ""},
 	{http.MethodPost, "/api/v1/_copies/{name}", "/api/v1/_copies/publish", 0, ""},
 	{http.MethodPost, "/api/v1/_action/{name}", "/api/v1/_action/close", 0, ""},
 	{http.MethodGet, assignPath, assignPath + "?list=nope", http.StatusNotFound, ""},
+	{http.MethodPost, listOrderPath, listOrderPath + "?list_id=nope", http.StatusNotFound, ""},
+	// Conversions: the fixture wires neither handler, so the routes are not
+	// mounted.
+	{http.MethodPost, "/api/v1/_conversions/{name}", "/api/v1/_conversions/nope", 0, skipConversion},
+	{http.MethodPost, "/api/v1/_conversions/{name}/preflight", "/api/v1/_conversions/nope/preflight",
+		0, skipConversion},
+	{http.MethodPost, "/api/v1/_task_item_conversions/{name}", "/api/v1/_task_item_conversions/nope",
+		0, skipConversion},
+	{http.MethodPost, "/api/v1/_task_item_conversions/{name}/preflight",
+		"/api/v1/_task_item_conversions/nope/preflight", 0, skipConversion},
+	// Remotes: the fixture wires no remote sync, so the handler answers its
+	// own JSON 404.
+	{http.MethodGet, remotesPath, remotesPath, http.StatusNotFound, ""},
+	{http.MethodGet, remotesPath + "/{remote}/conflicts", remotesPath + "/tracker/conflicts",
+		http.StatusNotFound, ""},
+	{http.MethodPost, remotesPath + "/{remote}/conflicts/{act}", remotesPath + "/tracker/conflicts/resolve",
+		http.StatusNotFound, ""},
+	// Inbox and channels: the fixture has no realtime service, so the
+	// handler answers its own JSON 404.
+	{http.MethodGet, inboxPath, inboxPath, http.StatusNotFound, ""},
+	{http.MethodGet, inboxSummaryPath, inboxSummaryPath, http.StatusNotFound, ""},
 	{http.MethodGet, "/api/v1/_apps/{app}/{path...}", "/api/v1/_apps/some-app/", 0, ""},
 	{"REPORT", "/api/v1/_caldav/{path...}", "/api/v1/_caldav/principal/calendars/tickets/", 0, skipCalDAV},
 	{http.MethodPost, "/api/v1/_mcp", "/api/v1/_mcp", 0, skipMCP},
@@ -266,6 +303,31 @@ var routerWalkProbes = []routerWalkProbe{
 		"/api/v1/tickets/TKT-001/_attachments/screenshot", 0, ""},
 	{http.MethodGet, "/api/v1/{plural}/{id}/_attachments/{property}/{file}",
 		"/api/v1/tickets/TKT-001/_attachments/screenshot/shot.txt", 0, skipAttachmentRead},
+	{http.MethodGet, channelsRoute, channelsProbe, http.StatusNotFound, ""},
+	{http.MethodGet, channelsRoute + "/{channel}", channelsProbe + "/chat",
+		http.StatusNotFound, ""},
+	{http.MethodPost, channelsRoute + "/{channel}/_lifecycle/{op}", channelsProbe + "/chat/_lifecycle/close",
+		http.StatusNotFound, ""},
+	{http.MethodPost, channelsRoute + "/{channel}/_typing", channelsProbe + "/chat/_typing",
+		http.StatusNotFound, ""},
+	{http.MethodPut, channelsRoute + "/{channel}/_read", channelsProbe + "/chat/_read",
+		http.StatusNotFound, ""},
+	{http.MethodPost, channelsRoute + "/{channel}/_batch", channelsProbe + "/chat/_batch",
+		http.StatusNotFound, ""},
+	{http.MethodGet, channelsRoute + "/{channel}/messages", channelsProbe + "/chat/messages",
+		http.StatusNotFound, ""},
+	{http.MethodPost, channelsRoute + "/{channel}/messages", channelsProbe + "/chat/messages",
+		http.StatusNotFound, ""},
+	{http.MethodPatch, channelsRoute + "/{channel}/messages/{seq}", channelsProbe + "/chat/messages/1",
+		http.StatusNotFound, ""},
+	{http.MethodDelete, channelsRoute + "/{channel}/messages/{seq}/_action", channelsProbe + "/chat/messages/1/_action",
+		http.StatusNotFound, ""},
+	{http.MethodPost, channelsRoute + "/{channel}/messages/{seq}/_action/{action}",
+		channelsProbe + "/chat/messages/1/_action/ok", http.StatusNotFound, ""},
+	{http.MethodGet, channelsRoute + "/{channel}/messages/{seq}/files/{file}",
+		channelsProbe + "/chat/messages/1/files/a.txt", http.StatusNotFound, ""},
+	{http.MethodGet, channelsRoute + "/{channel}/{name}", channelsProbe + "/chat/general",
+		http.StatusNotFound, ""},
 }
 
 // isStdlibNotFound reports whether a response is the stdlib ServeMux /

@@ -1,9 +1,6 @@
-//go:build !postgres && !memorybackend && !sqlite
-
 package relaserver
 
 import (
-	"context"
 	"io"
 	"net/http"
 	"net/http/httptest"
@@ -36,21 +33,12 @@ func uiServer(t *testing.T, opts ...Option) *server {
 	schema := "entities:\n  note:\n    id_type: sequential\n    id_prefix: N\n    label: Note\n" +
 		"    properties:\n      title: {type: string}\n"
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "schema.yaml"), []byte(schema), 0o600))
-	require.NoError(t, os.WriteFile(filepath.Join(dir, "data-entry.yaml"), []byte("app:\n  name: T\n"), 0o600))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "app.yaml"), []byte("app:\n  name: T\n"), 0o600))
 	ui, err := newUIOptions(opts)
 	require.NoError(t, err)
 	f := &serverFlags{projectDir: dir, bind: "127.0.0.1", port: "8080", jwtHeader: "X-Auth-Assertion", ui: ui}
-	svc, err := discoverProject(f)
-	require.NoError(t, err)
-	srv, err := newServer(context.Background(), f, svc, nil)
-	require.NoError(t, err)
-	t.Cleanup(func() {
-		g := srv.cur.Load()
-		g.haltScheduler()
-		g.app.StopWatching()
-		_ = g.svc.Close()
-	})
-	return srv
+	svc := discoverOnBackend(t, f)
+	return startServer(t, f, svc)
 }
 
 // TestHeadless_ServerWithoutUI pins that a server without WithUI is API-only:

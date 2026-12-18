@@ -13,9 +13,11 @@ import (
 	"sync"
 	"testing"
 
+	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 )
@@ -36,7 +38,7 @@ func newConfigProject(t *testing.T) string {
 	dir := t.TempDir()
 	for name, body := range map[string]string{
 		"schema.yaml":               cfgSchema,
-		"data-entry.yaml":           cfgDataEntry,
+		"app.yaml":                  cfgDataEntry,
 		"acl.yaml":                  cfgACL,
 		"entities/tasks/TSK-001.md": cfgTask,
 	} {
@@ -167,7 +169,7 @@ func TestValidateConfigEditing(t *testing.T) {
 	}{
 		{name: "header identity", dir: withACL, flags: serverFlags{principalHeader: "X-User"}},
 		{name: "env identity", dir: withACL, flags: serverFlags{bind: "127.0.0.1"}, envUser: "ada"},
-		// RELA_DATAENTRY_USER verifies nobody, so it must not reach the network.
+		// RELA_DEV_USER verifies nobody, so it must not reach the network.
 		{name: "env identity beyond loopback", dir: withACL, flags: serverFlags{bind: "0.0.0.0"}, envUser: "ada",
 			wantErr: "not a verified identity"},
 		{name: "header identity beyond loopback", dir: withACL,
@@ -194,6 +196,30 @@ func TestValidateConfigEditing(t *testing.T) {
 			require.ErrorContains(t, err, tc.wantErr)
 		})
 	}
+}
+
+// A UI posts to its own route and calls Configure through the host's
+// loopback transport with the same context. Only the outer POST is counted.
+func TestPause_NestedConfigure(t *testing.T) {
+	srv, _ := configServer(t)
+	g := srv.cur.Load()
+	configure := nestedConfigure(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		assert.Zero(t, g.writes.Load())
+		assert.Positive(t, g.inflight.Load())
+		resume, err := srv.pause(r.Context(), g)
+		if assert.NoError(t, err) {
+			resume()
+		}
+	}))
+	// Dispatch through the serving generation, as a mounted UI would.
+	g.handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.EqualValues(t, 1, g.writes.Load())
+		req := httptest.NewRequestWithContext(r.Context(), http.MethodPost, httpapi.ConfigurePath+"/save", http.NoBody)
+		configure.ServeHTTP(w, req)
+		assert.EqualValues(t, 1, g.writes.Load())
+	})
+	require.True(t, g.serve(httptest.NewRecorder(), httptest.NewRequest(http.MethodPost, "/submit", http.NoBody)))
+	require.Zero(t, g.writes.Load())
 }
 
 // TestPause_HoldsRecordWrites pins the write freeze a save puts on the
@@ -280,8 +306,8 @@ func TestConfigure_RemoveUsedOptionMigrates(t *testing.T) {
 
 	version, schema := snapshotSchema(t, srv)
 	types, _ := schema.Get("types")
-	st, _ := types.(*configedit.Map).Get("status")
-	st.(*configedit.Map).Set("values", []any{"open", "done"})
+	st, _ := types.(*configtree.Map).Get("status")
+	st.(*configtree.Map).Set("values", []any{"open", "done"})
 	raw, err := json.Marshal(schema)
 	require.NoError(t, err)
 	draft := configedit.Draft{
@@ -317,12 +343,12 @@ func TestConfigure_NewTypeSurvivesRestart(t *testing.T) {
 	srv, dir := configServer(t)
 	// acl.yaml is not edited in the app; the save's rebuild reads it from disk.
 	acl := strings.Replace(strings.ReplaceAll(cfgACL, "[task]", "[task, project]"),
-		"    write:", "    create: [project]\n    write:", 1)
+		"    permissions:", "    create: [project]\n    permissions:", 1)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte(acl), 0o644))
 
 	version, schema := snapshotSchema(t, srv)
 	entities, _ := schema.Get("entities")
-	entities.(*configedit.Map).Set("project", mapOf(
+	entities.(*configtree.Map).Set("project", mapOf(
 		"label", "Project", "plural", "projects", "id_prefix", "PRJ", "id_type", "sequential",
 		"properties", mapOf("title", mapOf("type", "string", "required", true)),
 	))
@@ -466,7 +492,7 @@ func TestConfigure_RealtimeAgainstCandidateSchema(t *testing.T) {
 }
 
 // TestConfigure_ChannelsAgainstRealtime pins that the Configure preview
-// checks data-entry.yaml's channels: section against realtime.yaml.
+// checks app.yaml's channels: section against realtime.yaml.
 func TestConfigure_ChannelsAgainstRealtime(t *testing.T) {
 	srv, dir := configServer(t)
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "realtime.yaml"), []byte(cfgRealtime), 0o644))
@@ -481,7 +507,7 @@ func TestConfigure_ChannelsAgainstRealtime(t *testing.T) {
 	var verr *configedit.ValidationError
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
-	require.Contains(t, verr.Problems[0], `data-entry.yaml: channels.room.messages.note.fields[0]: message type note declares no property "nope"`)
+	require.Contains(t, verr.Problems[0], `app.yaml: channels.room.messages.note.fields[0]: message type note declares no property "nope"`)
 }
 
 // TestConfigure_BusyFieldAgainstRealtime pins that a Configure save checks
@@ -499,7 +525,7 @@ func TestConfigure_BusyFieldAgainstRealtime(t *testing.T) {
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
 	require.Contains(t, verr.Problems[0],
-		`data-entry.yaml: kanban "board": card.fields[0]: realtime.yaml declares no channel type "nope"`)
+		`app.yaml: kanban "board": card.fields[0]: realtime.yaml declares no channel type "nope"`)
 
 	list := cfgDataEntry + "lists:\n  tasks:\n    entity_type: task\n" +
 		"    columns: [{ property: title }, { busy: nope }]\n"
@@ -507,11 +533,11 @@ func TestConfigure_BusyFieldAgainstRealtime(t *testing.T) {
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
 	require.Contains(t, verr.Problems[0],
-		`data-entry.yaml: list "tasks": column[1]: realtime.yaml declares no channel type "nope"`)
+		`app.yaml: list "tasks": column[1]: realtime.yaml declares no channel type "nope"`)
 }
 
 // TestConfigure_DeprecatedDataEntry pins that the Configure preview reports
-// deprecated data-entry.yaml syntax as one problem per detection. It names
+// deprecated app.yaml syntax as one problem per detection. It names
 // the fix rather than `rela migrate`, which rewrites files on disk and cannot
 // change an edit that is not saved yet (TKT-BDKE4K).
 func TestConfigure_DeprecatedDataEntry(t *testing.T) {
@@ -521,7 +547,7 @@ func TestConfigure_DeprecatedDataEntry(t *testing.T) {
 	var verr *configedit.ValidationError
 	require.ErrorAs(t, err, &verr)
 	require.Len(t, verr.Problems, 1)
-	require.Equal(t, "data-entry.yaml: deprecated syntax: Convert link: true to link: detail in data-entry.yaml",
+	require.Equal(t, "app.yaml: deprecated syntax: Convert link: true to link: detail in app.yaml",
 		verr.Problems[0])
 }
 

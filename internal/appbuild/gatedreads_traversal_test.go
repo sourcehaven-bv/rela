@@ -1,13 +1,6 @@
-//go:build !postgres && !memorybackend && !sqlite
-
-// fsstore-only for the reason fieldredaction_test.go gives: the fixture is
-// markdown written to disk.
-
 package appbuild_test
 
 import (
-	"os"
-	"path/filepath"
 	"slices"
 	"testing"
 
@@ -53,35 +46,22 @@ assignments:
   bob: viewer
 `
 
-func writeFile(t *testing.T, path, body string) {
-	t.Helper()
-	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
-		t.Fatal(err)
-	}
-	if err := os.WriteFile(path, []byte(body), 0o600); err != nil {
-		t.Fatal(err)
-	}
-}
-
 // The MCP validator answers related() through the caller's gate: a hidden
 // target is a nonexistent one, the same as on a read.
 func TestGatedReads_ValidatorTraversalUsesCallerGate(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodelBody(t, root, traversalMetamodel)
 	writePolicy(t, root, traversalPolicy)
-	for _, id := range []string{"T-1", "T-2"} {
-		writeFile(t, filepath.Join(root, "entities", "tickets", id+".md"),
-			"---\nid: "+id+"\ntype: ticket\nstatus: done\n---\n")
-	}
-	writeFile(t, filepath.Join(root, "entities", "people", "P-1.md"), "---\nid: P-1\ntype: person\nname: p\n---\n")
-	writeFile(t, filepath.Join(root, "relations", "T-1--owned-by--P-1.md"),
-		"---\nfrom: T-1\nrelation: owned-by\nto: P-1\n---\n")
-
 	svc, err := appbuildOnDisk(t, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
 	defer svc.Close()
+	for _, id := range []string{"T-1", "T-2"} {
+		seedEntity(t, svc, id, "ticket", map[string]any{"status": "done"})
+	}
+	seedEntity(t, svc, "P-1", "person", map[string]any{"name": "p"})
+	seedRelation(t, svc, "T-1", "owned-by", "P-1")
 	rule := metamodel.ValidationRule{
 		Name: "done-needs-owner", EntityType: "ticket",
 		WhenCondition: "entity.status == 'done'", ThenCondition: "related(entity, 'owned-by')",

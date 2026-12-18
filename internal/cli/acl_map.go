@@ -29,7 +29,7 @@ import (
 // baseline lifted out and reported once. This is the O(P·E) case — see the
 // cost note in internal/aclmap.
 //
-// With `--webhook <id>`, it maps a data-entry.yaml webhook as its deliveries
+// With `--webhook <id>`, it maps an app.yaml webhook as its deliveries
 // run, with the `webhook` client ceiling applied, and checks that the hook's
 // mapping is possible. `--expect <file>` turns a single-principal map into a
 // CI check: it diffs the access against the file and exits 1 on any
@@ -51,7 +51,7 @@ type ACLMapCmd struct {
 	Type      string `help:"Restrict to one entity type. Omit for all declared types." default:""`
 	As        string `help:"Map as a CLIENT of this principal_type (e.g. app, pat, service), applying the matching client_baselines ceiling. Requires --principal." default:""`
 	Scope     string `help:"Space- or comma-separated scopes the client presents, re-opening capability the baseline closed. Requires --as." default:""`
-	Webhook   string `help:"Map a declarative webhook (a key under webhooks: in data-entry.yaml) as its deliveries run: principal system:webhook:<id> with principal_type webhook. Adds permissions, relation writes and a check of what the hook's mapping needs." default:""`
+	Webhook   string `help:"Map a declarative webhook (a key under webhooks: in app.yaml) as its deliveries run: principal system:webhook:<id> with principal_type webhook. Adds permissions, relation writes and a check of what the hook's mapping needs." default:""`
 	Expect    string `help:"Compare the access with this expectations YAML file (verbs per type, named permissions, relation writes; not rename or fields). Prints the differences and exits 1 when there are any. Requires --principal or --webhook." default:""`
 }
 
@@ -246,7 +246,7 @@ type mapReport struct {
 	Expectation *aclmap.ExpectationResult `json:"expectation,omitempty"`
 }
 
-// loadWebhookMapping looks the hook up in data-entry.yaml and returns what
+// loadWebhookMapping looks the hook up in app.yaml and returns what
 // its mapping touches. An unknown id is an error: mapping a hook that does
 // not exist would report on a principal no delivery runs as.
 func loadWebhookMapping(ctx context.Context, svc *readServices, hookID string) (*aclmap.WebhookMapping, error) {
@@ -298,7 +298,12 @@ func writeMapAllText(r *aclmap.MapAllResult) {
 	if len(r.EveryoneBaseline) > 0 {
 		out.WriteMessage("  everyone baseline (all principals):")
 		for _, et := range r.EveryoneBaseline {
-			out.WriteMessage("      %s: %s", et.Type, joinVerbs(et.Verbs))
+			if len(et.Verbs) > 0 {
+				out.WriteMessage("      %s: %s", et.Type, joinVerbs(et.Verbs))
+			}
+			for _, verb := range slices.Sorted(maps.Keys(et.Conditional)) {
+				out.WriteMessage("      %s: %s (some rows) when %s", et.Type, verb, et.Conditional[verb])
+			}
 		}
 	}
 
@@ -344,6 +349,9 @@ func writeMapText(r *aclmap.MapPrincipalResult) {
 			out.WriteMessage("%s — no client baseline matches, so access is not capped.", line)
 		} else {
 			out.WriteMessage("%s — client baseline %q is applied below.", line, r.Baseline)
+			if r.Writes != "" {
+				out.WriteMessage("Writes: %s. This client writes nothing live; the write verbs are what it may propose.", r.Writes)
+			}
 		}
 	}
 
@@ -380,6 +388,9 @@ func writeExtrasText(r *aclmap.MapPrincipalResult) {
 		for _, verb := range slices.Sorted(maps.Keys(ra.Verbs)) {
 			parts = append(parts, verb+" from "+strings.Join(ra.Verbs[verb], ", "))
 		}
+		for _, verb := range slices.Sorted(maps.Keys(ra.Conditional)) {
+			parts = append(parts, verb+" from some "+strings.Join(ra.Conditional[verb], ", "))
+		}
 		out.WriteMessage("      %s: %s", ra.Relation, strings.Join(parts, "; "))
 	}
 }
@@ -404,6 +415,9 @@ func writeWebhookCheckText(c *aclmap.WebhookCheck) {
 		out.WriteMessage("      %s %s: %s", n.Verb, target, state)
 		creates = creates || n.Verb == string(acl.VerbCreate)
 	}
+	if c.Proposes {
+		out.WriteMessage("      the hook's baseline says writes: propose, so every delivery is refused")
+	}
 	if len(c.HiddenMatchFields) == 0 {
 		return
 	}
@@ -423,6 +437,15 @@ func writeTypeAccess(types []aclmap.TypeAccess) {
 		out.WriteMessage("      %s", ta.Type)
 		for _, verb := range slices.Sorted(maps.Keys(ta.Baseline)) {
 			out.WriteMessage("          %s (all %s): %s", verb, ta.Type, joinRoutes(ta.Baseline[verb]))
+		}
+		for _, verb := range slices.Sorted(maps.Keys(ta.Conditional)) {
+			for _, g := range ta.Conditional[verb] {
+				claim := ""
+				if g.Claim != "" {
+					claim = fmt.Sprintf(" (asserted claim %q)", g.Claim)
+				}
+				out.WriteMessage("          %s (some %s): role %s%s when %s", verb, ta.Type, g.Role, claim, g.When)
+			}
 		}
 		for _, face := range slices.Sorted(maps.Keys(ta.Faces)) {
 			out.WriteMessage("          %s (face %s only)", joinVerbs(ta.Faces[face]), face)

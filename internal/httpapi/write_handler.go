@@ -201,6 +201,9 @@ type writeHandler struct {
 	rollups rollupSource
 	store   store.Store
 	manager entityMutator
+	// gated is the manager behind the caller's field and relation rules,
+	// for the writes of an `apply: auto` action, which no handler checks.
+	gated *entitymanager.Manager
 	// softDeletes backs the Undo toast; nil when the store cannot
 	// soft-delete. See softDeleter.
 	softDeletes softDeleter
@@ -418,6 +421,42 @@ func (h *writeHandler) gateCreateRelationAffordances(
 	return true
 }
 
+// writeCreateError answers a refused create, from the create itself or from
+// its dry run.
+func writeCreateError(w http.ResponseWriter, r *http.Request, err error) {
+	switch entitymanager.ClassifyCreateError(err) {
+	case entitymanager.CreateErrForbidden:
+		if writeForbiddenIfACLDenied(w, r, err) {
+			return
+		}
+	case entitymanager.CreateErrFace:
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "face_required", err.Error(), "/face")
+		return
+	case entitymanager.CreateErrUnknown, entitymanager.CreateErrConflict, entitymanager.CreateErrInvalid:
+	}
+	writeWriteRefused(w, r, err)
+}
+
+// judgedNewRow is the row the `relations:` rules judge for a create with
+// relations: the template, the caller's values over it, and the computed
+// values, as the create stores them. Its dry-run id is cleared, so no stored
+// row of that id is read as the new entity's.
+func judgedNewRow(
+	ctx context.Context, mgr entityMutator, candidate *entityPkg.Entity, content string, opts entityPkg.CreateOptions,
+	desired map[string]v1.RelationsUpdate,
+) (*entityPkg.Entity, error) {
+	if desired == nil {
+		return candidate, nil
+	}
+	row, _, err := mgr.ValidateCreate(ctx,
+		&entityPkg.Entity{Type: candidate.Type, Properties: candidate.Properties, Content: content}, opts)
+	if err != nil {
+		return nil, err
+	}
+	row.ID, row.Face = "", candidate.Face
+	return row, nil
+}
+
 // relationGateOK answers the request itself for a failed
 // [affordanceService.validateRelationsModernAffordances]: a 403 for a denial,
 // with subject as its audit subject, the validation answer for a body the
@@ -546,7 +585,12 @@ func (h *writeHandler) handleV1CreateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 
-	if !h.gateCreateRelationAffordances(w, r, candidate, req.Relations.Modern) {
+	judged, err := judgedNewRow(r.Context(), h.manager, candidate, req.Content, createOpts, req.Relations.Modern)
+	if err != nil {
+		writeCreateError(w, r, err)
+		return
+	}
+	if !h.gateCreateRelationAffordances(w, r, judged, req.Relations.Modern) {
 		return
 	}
 
@@ -559,17 +603,7 @@ func (h *writeHandler) handleV1CreateEntity(w http.ResponseWriter, r *http.Reque
 		createOpts,
 	)
 	if err != nil {
-		switch entitymanager.ClassifyCreateError(err) {
-		case entitymanager.CreateErrForbidden:
-			if writeForbiddenIfACLDenied(w, r, err) {
-				return
-			}
-		case entitymanager.CreateErrFace:
-			writeV1Error(w, r, http.StatusUnprocessableEntity, "face_required", err.Error(), "/face")
-			return
-		case entitymanager.CreateErrUnknown, entitymanager.CreateErrConflict, entitymanager.CreateErrInvalid:
-		}
-		writeWriteRefused(w, r, err)
+		writeCreateError(w, r, err)
 		return
 	}
 	created := createResult.Entity

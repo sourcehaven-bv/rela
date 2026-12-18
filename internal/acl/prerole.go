@@ -16,6 +16,8 @@ import (
 //     Declarative is [ErrForeignIdentity], one bound to another principal is
 //     [ErrIdentityMismatch];
 //   - `unmatched_principal: reject` for an unmatched verified principal;
+//   - the write mode: a client in proposal mode writes nothing live
+//     ([writeModeDenial]);
 //   - the client ceiling (client_baselines and scope_grants) on the verb and
 //     type, and for a conversion on the destination type.
 //
@@ -51,34 +53,39 @@ func openWrite(ctx context.Context, d *Declarative) (*Request, *Decision) {
 			Cause:    err,
 		}
 	}
-	if !r.UnmatchedVerified() {
-		return r, nil
+	if deny := unmatchedDenial(r); deny != nil {
+		return nil, deny
 	}
-	switch d.policy.effectiveUnmatchedPrincipal() {
+	return r, nil
+}
+
+// unmatchedDenial returns the denial of a verified principal that matches no
+// user entity when the policy rejects one, and nil otherwise.
+//
+// Under `provision` the data-entry write seam normally binds a provisioned
+// identity before the write. Arriving here still unmatched means that did not
+// fire or failed. The principal's asserted roles still apply (TKT-RP3X3Q), and
+// one warning makes the stuck deployment visible.
+func unmatchedDenial(r *Request) *Decision {
+	if !r.UnmatchedVerified() {
+		return nil
+	}
+	switch r.d.policy.effectiveUnmatchedPrincipal() {
 	case UnmatchedReject:
-		return nil, &Decision{
+		return &Decision{
 			Allow:    false,
 			RuleKind: "unmatched-principal",
 			RuleID:   UnmatchedReject,
 			Reason:   "verified principal resolves to no user entity; writes are rejected",
 		}
 	case UnmatchedProvision:
-		// Provision is implemented at the data-entry write seam (maybeProvision,
-		// TKT-ANUJDS): a successful provision binds a new Request on the
-		// provisioned identity, which is not unmatched, so the write never
-		// reaches here still-flagged. Arriving here under provision means
-		// provisioning did NOT fire or failed — a non-data-entry transport (this
-		// gate is transport-agnostic), or a create/re-resolve error the seam
-		// logged. Fall through to normal evaluation (the principal's asserted
-		// roles still apply, TKT-RP3X3Q); warn once so a stuck provision
-		// deployment is visible without a per-request flood.
-		d.provisionWarn.Do(func() {
+		r.d.provisionWarn.Do(func() {
 			slog.Warn("acl: unmatched_principal: provision reached the write-authz gate " +
 				"still unmatched; provisioning did not fire (non-data-entry transport) or " +
 				"failed (see earlier provision warnings); evaluating the roles it holds without a user entity")
 		})
 	}
-	return r, nil
+	return nil
 }
 
 // entityPreRoleDenial returns the client-ceiling denial for op on the entity
@@ -135,6 +142,9 @@ func AuthorizePreRoleWrite(ctx context.Context, a ACL, req WriteRequest) Decisio
 func (d *Declarative) AuthorizePreRoleWrite(ctx context.Context, req WriteRequest) Decision {
 	r, deny := openWrite(ctx, d)
 	if deny != nil {
+		return *deny
+	}
+	if deny := writeModeDenial(ctx, r); deny != nil {
 		return *deny
 	}
 	s, isEntity := req.Subject.(EntitySubject)

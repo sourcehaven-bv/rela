@@ -14,8 +14,10 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/remotesync"
 	"github.com/Sourcehaven-BV/rela/internal/subscription"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 
 	"gopkg.in/yaml.v3"
 )
@@ -65,6 +67,11 @@ type TaskConfig struct {
 	// declared grant rather than the trusted default `rela script` uses.
 	Capabilities metamodel.Capabilities `yaml:"capabilities,omitempty"`
 
+	// Writes is the write mode of the task's script: `live` (the default) or
+	// `propose`. See internal/writemode. Only a task with a script may set it
+	// to propose: the other kinds write rows or mail that cannot be proposed.
+	Writes string `yaml:"writes,omitempty"`
+
 	// ForEach expands one calendar occurrence into independently retried jobs,
 	// one per matching entity. Its selected entity supplies the execution
 	// principal, so ForEach and RunAs are mutually exclusive.
@@ -83,6 +90,10 @@ type TaskConfig struct {
 	// Remote marks a task that pulls from a sync remote in remotes.yaml. Never
 	// read from schedules.yaml: only [AddRemotes] sets it.
 	Remote *remotesync.Mapping `yaml:"-"`
+
+	// attempt is the attempt id of the run that executes the task. Empty in a
+	// loaded config.
+	attempt string
 }
 
 // ForEachConfig selects the entities a scheduled task runs as.
@@ -336,6 +347,9 @@ func validateTask(i int, t TaskConfig, seen map[string]struct{}) error {
 	if kinds := countSet(t.Script != "", t.Template != "", t.Capture != nil); kinds != 1 {
 		return fmt.Errorf("task %q: exactly one of script, template or capture is required", t.Name)
 	}
+	if err := validateWrites(t); err != nil {
+		return err
+	}
 	if !t.Every.set {
 		return fmt.Errorf("task %q: every is required", t.Name)
 	}
@@ -368,6 +382,37 @@ func validateTask(i int, t TaskConfig, seen map[string]struct{}) error {
 		return validateCaptureTask(t)
 	}
 	return nil
+}
+
+// validateWrites checks the task's write mode.
+func validateWrites(t TaskConfig) error {
+	mode, err := writemode.Parse(t.Writes)
+	if err != nil {
+		return fmt.Errorf("task %q: writes: %w", t.Name, err)
+	}
+	if mode != writemode.Live && t.Script == "" {
+		return fmt.Errorf("task %q: writes: %s needs a script", t.Name, mode)
+	}
+	if mode == writemode.Live {
+		return nil
+	}
+	if t.ForEach != nil {
+		return fmt.Errorf("task %q: writes: %s cannot be combined with for_each", t.Name, mode)
+	}
+	if _, err := proposer.ScheduleSource(t.Name); err != nil {
+		return fmt.Errorf("task %q: writes: %w", t.Name, err)
+	}
+	return nil
+}
+
+// WriteMode returns the compiled [TaskConfig.Writes]. A value that fails to
+// parse is [writemode.Propose]; loading the file rejects it.
+func (t TaskConfig) WriteMode() writemode.Mode {
+	m, err := writemode.Parse(t.Writes)
+	if err != nil {
+		return writemode.Propose
+	}
+	return m
 }
 
 // countSet returns how many of flags are true.

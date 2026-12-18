@@ -3,7 +3,6 @@ package appbuild
 import (
 	"context"
 	"fmt"
-	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/transitions"
 
@@ -12,7 +11,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/validator"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
@@ -67,7 +65,7 @@ func requestFor(ctx context.Context, d *acl.Declarative) (*acl.Request, bool) {
 // transitionGraph adapts the store to the [transitions.GraphLookup] a `when:`
 // precondition needs (has_relation / count_relations). One outgoing scan per
 // evaluation answers both host functions.
-type transitionGraph struct{ st store.Store }
+type transitionGraph struct{ st store.RelationLister }
 
 func (g transitionGraph) OutgoingCounts(ctx context.Context, from entity.Ref) (map[string]int, error) {
 	return store.OutgoingCountsOf(ctx, g.st, from)
@@ -115,8 +113,7 @@ func CompileHeadlessFlows(meta *metamodel.Metamodel, st store.Store) (*transitio
 // BuildTransitionWiring builds the executable state machines from the metamodel
 // and the wiring collaborators the entitymanager needs. A metamodel with no
 // transitions yields an empty (no-op) enforcer. Returns an error when a
-// machine is malformed or a copy guard names a rule that cannot be evaluated
-// on its source face (surfaced at boot). Exported so test fixtures wire the
+// machine is malformed (surfaced at boot). Exported so test fixtures wire the
 // enforcer through the same path as production.
 //
 // resolvedACL determines the guard's fail-closed posture: when it is a
@@ -124,9 +121,6 @@ func CompileHeadlessFlows(meta *metamodel.Metamodel, st store.Store) (*transitio
 // [acl.Request] is denied rather than allowed (RR-UOBUC). With NopACL /
 // ReadOnlyACL there is no policy, so the guard stays inert.
 func BuildTransitionWiring(meta *metamodel.Metamodel, st store.Store, resolvedACL acl.ACL) (TransitionWiring, error) {
-	if problems := validator.CopyGuardProblems(meta); len(problems) > 0 {
-		return TransitionWiring{}, fmt.Errorf("copy guards: %s", strings.Join(problems, "; "))
-	}
 	set, err := CompileHeadlessFlows(meta, st)
 	if err != nil {
 		return TransitionWiring{}, err
@@ -142,7 +136,7 @@ func BuildTransitionWiring(meta *metamodel.Metamodel, st store.Store, resolvedAC
 	return TransitionWiring{
 		Enforcer:   set,
 		Guard:      transitionGuard{policy: declarative},
-		Graph:      transitionGraph{st: st},
+		Graph:      transitionGraph{st: store.ReadsView(st)},
 		ReadGate:   copyReadGate{policy: declarative},
 		Visibility: copyVisibility{st: st, redact: copyRedactor, policy: declarative},
 	}, nil

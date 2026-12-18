@@ -80,6 +80,7 @@ func (c *HistoryCmd) printTimeline(ctx context.Context, reader store.HistoryRead
 				line += " (" + m.Origin.Definition + ")"
 			}
 		}
+		line += proposalNote(m.Proposal)
 		if len(m.Tags) > 0 {
 			line += "  tags: " + strings.Join(m.Tags, ", ")
 		}
@@ -112,9 +113,28 @@ func (c *HistoryCmd) printSnapshot(ctx context.Context, reader store.HistoryRead
 	if o := originPayload(snap.Origin); o != nil {
 		payload["origin"] = o
 	}
+	if p := snap.Proposal; !p.IsZero() {
+		payload["proposed_by"] = p
+	}
 	enc := json.NewEncoder(out.Out)
 	enc.SetIndent("", "  ")
 	return enc.Encode(payload)
+}
+
+// proposalNote names who proposed a version's write, or is empty for a
+// direct one.
+func proposalNote(p store.Proposal) string {
+	if p.IsZero() {
+		return ""
+	}
+	who := p.User
+	if who == "" {
+		who = "unknown"
+	}
+	if p.Tool != "" {
+		who += " (" + p.Tool + ")"
+	}
+	return "  proposed by " + who + " in " + p.Changeset
 }
 
 // originPayload renders a version's provenance for the JSON snapshot, or nil

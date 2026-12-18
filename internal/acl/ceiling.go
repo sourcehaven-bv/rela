@@ -7,8 +7,11 @@ import (
 	"slices"
 	"strings"
 
+	"gopkg.in/yaml.v3"
+
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 // Client attenuation (TKT-IAC8TX) restricts a non-interactive client BELOW the
@@ -69,7 +72,52 @@ type ClientBaseline struct {
 	// matches nothing and is flagged by `rela acl audit` as dead config.
 	AppliesTo []string `yaml:"applies_to"`
 
+	// Writes is the write mode of these clients: `live` (the default) or
+	// `propose`. It is not part of [Restriction], so a scope grant cannot
+	// carry it and no token scope can return a client to live.
+	Writes string `yaml:"writes,omitempty"`
+
 	Restriction `yaml:",inline"`
+}
+
+// WriteMode returns the compiled [ClientBaseline.Writes]. A value that fails
+// to parse is [writemode.Propose]; [Policy.Validate] rejects it at load.
+func (b ClientBaseline) WriteMode() writemode.Mode {
+	m, err := writemode.Parse(b.Writes)
+	if err != nil {
+		return writemode.Propose
+	}
+	return m
+}
+
+// Narrows reports whether the baseline limits its clients at all: its
+// [Restriction] narrows an axis, or its clients may not write live.
+func (b ClientBaseline) Narrows() bool {
+	return b.Restriction.Narrows() || b.WriteMode() != writemode.Live
+}
+
+// restrictionKeys are the yaml keys of [Restriction].
+var restrictionKeys = []string{
+	"read", "create", "update", "delete",
+	"deny_read", "deny_create", "deny_update", "deny_delete", "deny_write",
+	"visible", "redact", "worlds", "deny_worlds",
+	"permissions", "deny_permissions", "relation_writes",
+}
+
+// UnmarshalYAML rejects unknown keys. A dropped key here fails open: the
+// operator reads a restriction that the client does not have.
+func (b *ClientBaseline) UnmarshalYAML(node *yaml.Node) error {
+	known := append([]string{"description", "applies_to", "writes"}, restrictionKeys...)
+	if err := rejectUnknownKeys(node, "client_baselines", known...); err != nil {
+		return err
+	}
+	type raw ClientBaseline
+	var out raw
+	if err := node.Decode(&out); err != nil {
+		return err
+	}
+	*b = ClientBaseline(out)
+	return nil
 }
 
 // ScopeGrant re-opens capability a baseline closed. It is keyed by the verified
@@ -99,6 +147,22 @@ type ScopeGrant struct {
 	Description string `yaml:"description,omitempty"`
 
 	Restriction `yaml:",inline"`
+}
+
+// UnmarshalYAML rejects unknown keys, `writes` among them: a scope may not
+// change the write mode of a client.
+func (g *ScopeGrant) UnmarshalYAML(node *yaml.Node) error {
+	known := append([]string{"description"}, restrictionKeys...)
+	if err := rejectUnknownKeys(node, "scope_grants", known...); err != nil {
+		return err
+	}
+	type raw ScopeGrant
+	var out raw
+	if err := node.Decode(&out); err != nil {
+		return err
+	}
+	*g = ScopeGrant(out)
+	return nil
 }
 
 // Restriction is the shared body of a [ClientBaseline] and a [ScopeGrant]: what
@@ -399,6 +463,9 @@ func (p *Policy) validateClientAttenuation() error {
 		}
 		if err := b.validate("client_baselines." + name); err != nil {
 			return err
+		}
+		if _, err := writemode.Parse(b.Writes); err != nil {
+			return fmt.Errorf("client_baselines.%s.writes: %w", name, err)
 		}
 		for i, t := range b.AppliesTo {
 			if isBlank(t) {

@@ -17,7 +17,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
-	"github.com/Sourcehaven-BV/rela/internal/audit/sqlaudit"
 	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -151,9 +150,15 @@ func promoteServices(t *testing.T) (svc *appbuild.Services, root string) {
 // promoteServicesWith is promoteServices over the metamodel meta.
 func promoteServicesWith(t *testing.T, meta string) (svc *appbuild.Services, root string) {
 	t.Helper()
+	return promoteServicesPolicy(t, meta, promotePolicy)
+}
+
+// promoteServicesPolicy is promoteServicesWith under policy.
+func promoteServicesPolicy(t *testing.T, meta, policy string) (svc *appbuild.Services, root string) {
+	t.Helper()
 	root = t.TempDir()
 	writeMetamodelBody(t, root, meta)
-	writePolicy(t, root, promotePolicy)
+	writePolicy(t, root, policy)
 	require.NoError(t, os.WriteFile(filepath.Join(root, "realtime.yaml"), []byte(promoteRealtime), 0o600))
 	require.NoError(t, os.WriteFile(filepath.Join(root, "flows.yaml"), []byte(promoteFlows), 0o600))
 	svc, err := appbuild.Discover(root, script.NewEngine(), backendtest.Options(t)...)
@@ -214,8 +219,8 @@ func minutes(t *testing.T, svc *appbuild.Services) int {
 // auditRecords reads the audit log of the project at root.
 func auditRecords(t *testing.T, svc *appbuild.Services, root string) []audit.Record {
 	t.Helper()
-	if log := svc.AuditLog(); log != nil {
-		return settledSQLAudit(t, log)
+	if recs, ok := backendtest.AuditRecords(t, svc); ok {
+		return recs
 	}
 	var out []audit.Record
 	files, err := filepath.Glob(filepath.Join(root, ".rela", "audit", "*"))
@@ -232,31 +237,6 @@ func auditRecords(t *testing.T, svc *appbuild.Services, root string) []audit.Rec
 		require.NoError(t, f.Close())
 	}
 	return out
-}
-
-// settledSQLAudit reads every record of log once the async sink has
-// stopped appending: two reads 100ms apart that agree.
-func settledSQLAudit(t *testing.T, log *sqlaudit.Log) []audit.Record {
-	t.Helper()
-	read := func() []audit.Record {
-		entries, err := log.Records(context.Background(), 0, 100_000)
-		require.NoError(t, err)
-		recs := make([]audit.Record, 0, len(entries))
-		for _, e := range entries {
-			recs = append(recs, e.Record)
-		}
-		return recs
-	}
-	prev := read()
-	for range 50 {
-		time.Sleep(100 * time.Millisecond)
-		cur := read()
-		if len(cur) == len(prev) && len(cur) > 0 {
-			return cur
-		}
-		prev = cur
-	}
-	return prev
 }
 
 // TestPromote_RealWiring pins a promote through the assembled services: the
@@ -488,6 +468,26 @@ func TestPromote_RelateFailure(t *testing.T) {
 	require.Equal(t, channels.ActionDone, res.Message.Action.Status)
 	require.Equal(t, []string{realtime.WarnPromoteRelateFailed}, warningCodes(res.Warnings))
 	require.Equal(t, 2, minutes(t, svc))
+}
+
+// TestPromote_RelationRuleRefuses pins that a promote whose edge the caller's
+// `relations:` rules refuse writes nothing, on every backend (TKT-ZNS7V8).
+func TestPromote_RelationRuleRefuses(t *testing.T) {
+	policy := strings.Replace(promotePolicy, "  reader:\n", `    relations:
+      minute:
+        - relation: about
+          create: false
+  reader:
+`, 1)
+	require.NotEqual(t, promotePolicy, policy)
+	svc, _ := promoteServicesPolicy(t, promoteMetamodel, policy)
+	seq := postProposal(t, svc, map[string]any{"summary": "a"})
+	_, err := appbuild.ChannelService(svc).RunAction(promoteAs(t, svc, "alice"), promoteRoom, seq, "accept")
+	d, ok := errors.AsType[*realtime.DenialError](err)
+	require.Truef(t, ok, "want a *DenialError, got %v", err)
+	require.Equal(t, "relation-affordance:not-creatable:about", d.Rule)
+	require.Zero(t, minutes(t, svc))
+	require.Equal(t, channels.ActionNone, actionStatus(t, svc, seq))
 }
 
 func warningCodes(ws []entity.Warning) []string {

@@ -151,7 +151,7 @@ func TestACLMap_FlagErrors(t *testing.T) {
 		{"expect without a principal", ACLMapCmd{Expect: expect}, "requires --principal or --webhook"},
 		{"expect with verb", ACLMapCmd{Webhook: "icinga-alert", Expect: expect, Verb: "read"}, "--verb or --type"},
 		{"expect with type", ACLMapCmd{Webhook: "icinga-alert", Expect: expect, Type: "incident"}, "--verb or --type"},
-		{"unknown webhook", ACLMapCmd{Webhook: "nope"}, `unknown webhook "nope"; data-entry.yaml declares: icinga-alert`},
+		{"unknown webhook", ACLMapCmd{Webhook: "nope"}, `unknown webhook "nope"; app.yaml declares: icinga-alert`},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			svc := hookServices(t, hookBaselinePolicy)
@@ -420,7 +420,7 @@ func TestACLAudit_WebhookUncapped(t *testing.T) {
 	}
 }
 
-// An unparsable data-entry.yaml cannot pass the A15 gate: with --fail-on the
+// An unparsable app.yaml cannot pass the A15 gate: with --fail-on the
 // audit fails, without it the audit warns.
 func TestACLAudit_UnreadableDataEntry(t *testing.T) {
 	for _, tc := range []struct {

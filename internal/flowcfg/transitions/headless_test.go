@@ -127,6 +127,35 @@ func TestEnforceUpdate_GuardBeforePrecondition(t *testing.T) {
 	}
 }
 
+// A missing permission on one property is reported before an unmet condition
+// on another, whatever their order.
+func TestEnforceUpdate_GuardBeforeOtherPrecondition(t *testing.T) {
+	meta := snapshotMeta()
+	meta.Types["signed"] = metamodel.CustomType{
+		Values: []string{"no", "yes"}, Initial: "no",
+		Transitions: []metamodel.TransitionDef{
+			{From: "no", To: "yes", When: `count_relations(entity, "signed-by") > 0`},
+		},
+	}
+	for _, name := range []string{"a_signed", "z_signed"} {
+		meta.Entities["snapshot"].Properties[name] = metamodel.PropertyDef{Type: "signed"}
+	}
+	set := mustCompile(t, meta)
+	old, updated := ent("S1", "snapshot", "in-review"), ent("S1", "snapshot", "approved")
+	for _, name := range []string{"a_signed", "z_signed"} {
+		old.SetString(name, "no")
+		updated.SetString(name, "yes")
+	}
+	lookup := fakeLookup{counts: map[string]int{}}
+	if err := set.EnforceUpdate(context.Background(), old, updated, fakeGuard{}, lookup); !errors.Is(err, ErrGuardDenied) {
+		t.Fatalf("err = %v, want ErrGuardDenied", err)
+	}
+	held := fakeGuard{perms: map[string]bool{"approve": true}}
+	if err := set.EnforceUpdate(context.Background(), old, updated, held, lookup); !errors.Is(err, ErrPreconditionFailed) {
+		t.Fatalf("err = %v, want ErrPreconditionFailed", err)
+	}
+}
+
 // countingLookup counts the graph lookups a `when:` makes.
 type countingLookup struct{ calls int }
 

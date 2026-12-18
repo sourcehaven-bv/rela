@@ -340,7 +340,7 @@ Arguments:
 | --- | --- |
 | `view` | `"form"` — the edit form (the only view supported today; the default) |
 | `type`, `entity` | the entity type and the id of a **seeded** entity to render |
-| `form` | the `data-entry.yaml` form id (default `edit_<type>`) |
+| `form` | the `app.yaml` form id (default `edit_<type>`) |
 | `as` | the ACL **role** to render as (a principal assigned that role); default picks a role that can edit |
 | `arrows` | `{{at, text, side, kind}}` — `at` is a field property (→ that field), `@button:<label>`, or `@role:<sel>`; `text` rides the arrow; `side` is `left`/`right`; `kind` is `"arrow"` (default) or `"box"` (outline the target) |
 | `clip` | bound the capture: omit for the **full page**; a **CSS selector** (`"#field-status"`, `".form-section"`) for that element; or the keyword **`"focus"`** for the bounding box of everything the `arrows` point at |

@@ -19,25 +19,18 @@ import (
 // field when it reads the row's type and face, and the client ceiling then
 // removes fields. Adding a role never removes a field.
 //
-// The principal's global roles apply to every row, and local roles can only
-// add to them. So the field is visible on every row when the ceiling keeps it
-// and a global role's `visible:` block grants it without `when:`. Otherwise
-// the answer follows the read gate, which admits rows one of two ways:
-//
-//   - When a global role reads the type, the gate admits exactly the faces
-//     the global roles read; local roles add none. The field is visible on
-//     every row when, on each such face, some global role that reads the face
-//     declares no `visible:` block for the type.
-//   - When none does, a row is admitted only through a `role_relations` entry
-//     whose role reads the row's face, and that role applies to the row. The
-//     field is visible on every row when every such role either declares no
-//     block for the type or grants the field without `when:`. When no role
-//     reads the type, no row is admitted and the field counts as visible.
+// A row is admitted by a role that reads its face: a global role, on every
+// row or on the rows its `when:` holds for (TKT-3X3P163), or a role a
+// `role_relations` entry confers. That role then also shows its fields on the
+// row. So the field is visible on every row when the ceiling keeps it and,
+// for every role that can admit a row and each face it can read, one of these
+// shows it there: the admitting role itself, or a global role that counts on
+// every row.
 //
 // The answer over-approximates on purpose, in the refusing direction: a grant
 // with any `when:` counts as hiding, even one that does not depend on the
-// row, and in the second case every role a relation can confer counts,
-// whether or not the principal is linked to a row through it. Asking the
+// row, and every role a relation can confer counts, whether or not the
+// principal is linked to a row through it. Asking the
 // graph which local roles the principal holds would make the refusal depend
 // on rows and so turn it into an oracle. As it is, the answer depends only on
 // the policy and the principal's own roles.
@@ -47,6 +40,24 @@ import (
 // property is refused when no [acl.Request] is bound to ctx, as FieldVerdicts
 // denies every field then.
 func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return fieldOnEveryRow(ctx, r, entityType, property, false)
+}
+
+// FieldValueVisibleOnEveryRow is [PolicyResolver.FieldVisibleOnEveryRow]
+// under the rules of a historical snapshot ([WithHistoricalSubject]): a
+// role that a `role_relations` entry confers no longer shows a field
+// itself, so on every face such a role can admit the field must be shown
+// by a global role that counts on every row. The change list serves a past
+// value only when it holds (TKT-60J7BMC), so a value is never shown that
+// `/_history` would redact on some row of the type.
+func (r *PolicyResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return fieldOnEveryRow(ctx, r, entityType, property, true)
+}
+
+// fieldOnEveryRow is the shared check; historical drops the own grant of
+// an admitting role the principal does not hold globally, as history
+// resolves only global roles.
+func fieldOnEveryRow(ctx context.Context, r *PolicyResolver, entityType, property string, historical bool) bool {
 	if r.policy == nil {
 		return true
 	}
@@ -57,49 +68,46 @@ func (r *PolicyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType,
 	if _, declared := def.Properties[property]; !declared {
 		return true
 	}
-	globals, ceiling, verbs, err := r.globalRoleScope(ctx, entityType)
+	globals, ceiling, req, err := globalRoleScope(ctx, r, entityType)
 	if err != nil || ceiling.Hides(property) {
 		return false
 	}
 	if !r.typesWithVisible[entityType] {
-		return true // no role declares a block, so no role hides a field
-	}
-	for _, role := range globals {
-		if r.grants.typeGrants(role, entityType).showsUnconditionally(property) {
-			return true
-		}
-	}
-	faces := declaredFaces(def.Faces)
-	readsType := func(role string) bool {
-		return slices.ContainsFunc(faces, func(face entity.Face) bool {
-			return verbs.RoleGrantsVerbOnFace(role, acl.VerbRead, entityType, face)
-		})
-	}
-	blockless := func(role string) bool {
-		g := r.grants.typeGrants(role, entityType)
-		return g == nil || !g.declaredVisible
-	}
-	if slices.ContainsFunc(globals, readsType) {
-		for _, face := range faces {
-			readers := slices.DeleteFunc(slices.Clone(globals), func(role string) bool {
-				return !verbs.RoleGrantsVerbOnFace(role, acl.VerbRead, entityType, face)
-			})
-			if len(readers) > 0 && !slices.ContainsFunc(readers, blockless) {
-				return false
-			}
-		}
 		return true
 	}
-	for _, rel := range r.policy.RoleRelations {
-		role := rel.Confers
-		grants := r.grants.typeGrants(role, entityType)
-		if readsType(role) && !blockless(role) && !grants.showsUnconditionally(property) {
+	shows := func(role string) bool {
+		g := r.grants.typeGrants(role, entityType)
+		return g == nil || !g.declaredVisible || g.showsUnconditionally(property)
+	}
+	everyRow := slices.DeleteFunc(slices.Clone(globals), func(role string) bool {
+		_, conditional := acl.ReadConditions(req, role, entityType)
+		return conditional
+	})
+	showsAll := func(role string) bool { return r.grants.typeGrants(role, entityType).showsUnconditionally(property) }
+	if slices.ContainsFunc(everyRow, showsAll) {
+		return true
+	}
+	faces := declaredFaces(def.Faces)
+	widest := acl.RolesOnNewRow(req, entityType)
+	shownWhereRead := func(role string) bool {
+		return !slices.ContainsFunc(faces, func(face entity.Face) bool {
+			ownShow := shows(role) && (!historical || slices.Contains(globals, role))
+			return widest.Grants(role, acl.VerbRead, face) && !ownShow &&
+				!slices.ContainsFunc(everyRow, func(other string) bool {
+					return shows(other) && req.RoleGrantsVerbOnFace(other, acl.VerbRead, entityType, face)
+				})
+		})
+	}
+	for _, role := range globals {
+		if !shownWhereRead(role) {
 			return false
 		}
 	}
-	// This includes the case where no role reads the type at all. The list
-	// then has no rows, so the filter or sort has nothing to compare, and a
-	// 200 with no rows says no more than the list endpoint always does.
+	for _, rel := range r.policy.RoleRelations {
+		if !shownWhereRead(rel.Confers) {
+			return false
+		}
+	}
 	return true
 }
 
@@ -121,8 +129,8 @@ func declaredFaces[V any](faces map[string]V) []entity.Face {
 // field ceiling for entityType from the operation's [acl.Request], the way
 // [PolicyResolver.FieldVerdicts] does. The Request also answers the role verb
 // check. It fails when no Request is bound to ctx.
-func (r *PolicyResolver) globalRoleScope(
-	ctx context.Context, entityType string,
+func globalRoleScope(
+	ctx context.Context, r *PolicyResolver, entityType string,
 ) (roles []string, ceiling acl.FieldCeiling, req *acl.Request, err error) {
 	req, err = r.requestFor(ctx)
 	if err != nil {

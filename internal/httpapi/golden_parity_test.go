@@ -272,6 +272,9 @@ var goldenReads = []goldenEndpoint{
 	{slug: "list-rows-multi-page2", method: http.MethodGet,
 		path: "/api/v1/_lists/everything/rows?sort=-title&page=2&per_page=2"},
 	{slug: "list-rows-unknown", method: http.MethodGet, path: "/api/v1/_lists/nope/rows"},
+	{slug: "query-rows-multi", method: http.MethodGet, path: "/api/v1/_queries/everything/rows"},
+	// budget is hidden from a watcher, so the order falls back to the id.
+	{slug: "query-rows-hidden-sort", method: http.MethodGet, path: "/api/v1/_queries/by_budget/rows"},
 	{slug: "analyze", method: http.MethodGet, path: "/api/v1/_analyze"},
 	{slug: "next-action", method: http.MethodGet, path: "/api/v1/_next_action"},
 	// All three arrays are built in map order; BUG-E0CZZL tracks it.
@@ -434,6 +437,8 @@ var goldenWrites = []goldenEndpoint{
 	{slug: "pile-delete", method: http.MethodDelete, path: "/api/v1/_piles/PIL-GOLDC"},
 	{slug: "pile-add-items", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items",
 		body: `{"items":["TKT-3","TKT-4"]}`},
+	{slug: "pile-move-hidden", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items/_move",
+		body: `{"item":"TKT-1","before":"TKT-4"}`},
 	{slug: "pile-remove-items", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items/_remove",
 		body: `{"items":["TKT-5"]}`},
 	{slug: "lease-claim", method: http.MethodPost, path: "/api/v1/tickets/TKT-1/_lease",

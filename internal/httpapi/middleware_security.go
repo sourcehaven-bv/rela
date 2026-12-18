@@ -53,7 +53,7 @@ type SecurityConfig struct {
 	// keeps the full check.
 	//
 	// The relaxation is on only when the server already trusts every caller:
-	// in the dataentry dev-user mode ($RELA_DATAENTRY_USER) every request acts
+	// in the dataentry dev-user mode ($RELA_DEV_USER) every request acts
 	// as that one user without credentials, and the server binds to loopback,
 	// so only processes on this machine reach it. Such a process could already
 	// call rela's script API (/api/v1) the same way. Production servers (JWT,

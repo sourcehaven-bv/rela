@@ -61,7 +61,9 @@ type ListGroupBy struct {
 
 // ListGroup restyles the section for one value of an enum group property,
 // or, in a computed grouping, declares one section by ID and Condition.
-// Color is a color name from [ColorNames].
+// Color is a color name in any form [ParseColor] accepts: a hue, a kit shade
+// or a name under `palette.colors`. Class is the style class the server
+// resolves from it when it serves the list; it is never read from YAML.
 type ListGroup struct {
 	Value string `yaml:"value,omitempty" json:"value,omitempty"`
 	// ID names a computed group. It is what the server stamps on each row
@@ -74,6 +76,7 @@ type ListGroup struct {
 	Condition string `yaml:"condition,omitempty" json:"condition,omitempty"`
 	Label     string `yaml:"label,omitempty" json:"label,omitempty"`
 	Color     string `yaml:"color,omitempty" json:"color,omitempty"`
+	Class     string `yaml:"-" json:"class,omitempty"`
 }
 
 // Computed reports whether the grouping is by condition rather than by a

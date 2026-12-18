@@ -15,7 +15,7 @@
 //   - lua.Cache: an implementation detail of *script.Engine. Callers
 //     that need it ask the engine via [Services.ScriptEngine].
 //   - File watching: each domain owns its own watch story
-//     (fsstore self-watches; httpapi subscribes to data-entry.yaml).
+//     (fsstore self-watches; httpapi subscribes to app.yaml).
 //     [Services] has no watcher methods.
 package appbuild
 
@@ -316,6 +316,10 @@ type Services struct {
 	// finishAssembly over entityManager. See [VersionTags].
 	versionTags *entitymanager.VersionTags
 
+	// proposing is the proposing side of a transport that writes through
+	// entityManager, built in finishAssembly. Nil without [WithProposals]; see [Proposals].
+	proposing *Proposing
+
 	// attachRender backs rela.attach_render for the scripts these services
 	// run (TKT-1TS55R), built in finishAssembly. See [SetAttachRenderer].
 	attachRender *attachRenderHolder
@@ -515,7 +519,7 @@ func (s *Services) ScriptEngine() *script.Engine { return s.scriptEngine }
 func (s *Services) Config() config.Loader { return s.cfgLoader }
 
 // ProjectFiles returns the loader for the project's operator-authored files:
-// data-entry.yaml and the other root config, scripts/, actions/,
+// app.yaml and the other root config, scripts/, actions/,
 // validations/, custom/ and apps/. Unlike [Services.Config] it always reads
 // the disk with os.Root containment, and on the sqlite build it also serves
 // the files the project's database carries (FEAT-UP14BT).
@@ -790,6 +794,8 @@ func (s *Services) LuaWriteDeps() lua.WriteDeps {
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 
@@ -809,6 +815,8 @@ func (s *Services) luaWriteDepsFor(redactor visibility.FieldRedactor) lua.WriteD
 		AttachFile:    s.attachFile,
 		DetachFile:    s.detachFile,
 		Records:       luaRecords(s.records),
+
+		RefusalRecorder: NewRefusalAuditor(s.audit),
 	}
 }
 
@@ -1609,7 +1617,7 @@ func buildAutomation(
 	if len(rules) == 0 {
 		return nil, nil, nil
 	}
-	traversals, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, st)
+	traversals, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, store.ReadsView(st))
 	if err != nil {
 		return nil, nil, fmt.Errorf("build automation engine: %w", err)
 	}
@@ -1850,10 +1858,13 @@ func ValidateACLPolicy(policy *acl.Policy, meta *metamodel.Metamodel) error {
 	if err := policy.ValidateAgainstMetamodel(metamodelView{meta}); err != nil {
 		return err
 	}
-	// Conditional grants (TKT-TKSCSBT) compile here, with the schema, so
+	// Conditional grants (TKT-TKSCSBT, TKT-3X3P163) compile here, with the schema, so
 	// every loader that validates gets them, and NewDeclarative refuses a
 	// `when:` that skipped this.
-	return acl.CompileGrantConditions(policy, grantConditionCompiler(meta))
+	if err := acl.CompileGrantConditions(policy, grantConditionCompiler(meta)); err != nil {
+		return err
+	}
+	return acl.CompileRowConditions(policy, rowConditionCompiler(meta))
 }
 
 // metamodelView adapts *metamodel.Metamodel to acl.MetamodelView. The acl
@@ -1931,13 +1942,17 @@ func buildACL(policy *acl.Policy, st store.Store) (acl.ACL, *acl.Declarative, er
 	// GraphQueryer or this compiles while the read gate silently uses
 	// the wrong store.
 	//
+	// Both read through store.ReadsView, so a write that marks its ctx is
+	// judged on its own open transaction.
+	//
 	// WithPrincipalLookup supplies the store-backed resolver for the
 	// `principal_property` substitution; NewDeclarative requires it iff
 	// the policy enables that lookup (else it is an inert dependency).
 	// coverage-ignore-start: defensive: the adapters only reject a nil store, and NewDeclarative only errors on nil
 	// policy/graph/queryer or a missing principal lookup; policy is non-nil (guarded above), st is the assembled
 	// store, and WithPrincipalLookup is always supplied
-	graph, err := aclstore.NewGraph(st)
+	reads := store.ReadsView(st)
+	graph, err := aclstore.NewGraph(reads)
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build acl graph: %w", err)
 	}
@@ -1945,7 +1960,7 @@ func buildACL(policy *acl.Policy, st store.Store) (acl.ACL, *acl.Declarative, er
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build principal lookup: %w", err)
 	}
-	d, err := acl.NewDeclarative(policy, graph, st, acl.WithPrincipalLookup(lookup))
+	d, err := acl.NewDeclarative(policy, graph, reads, acl.WithPrincipalLookup(lookup))
 	if err != nil {
 		return nil, nil, fmt.Errorf("appbuild: build acl.Declarative: %w", err)
 	}
@@ -2435,6 +2450,7 @@ func (b *SharedBase) IsReassembly() bool { return b.reassembly }
 // It keeps prev's [WithWithheldHostConfig] and [WithServerAIConfig] too. A reload builds its base
 // from the config alone, and withholding must not end with it: stdio MCP
 // in tenant mode reloads on every schema edit.
+// It keeps prev's [WithProposals], store and rate limit, for the same reason.
 //
 // Nil: rejected by use — prev is dereferenced.
 func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
@@ -2454,6 +2470,9 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 		}
 		if next.opts.serverAI.data == nil {
 			next.opts.serverAI = prev.base.opts.serverAI
+		}
+		if prev.base.opts.seams.proposals.store != nil {
+			next.opts.seams.proposals = prev.base.opts.seams.proposals
 		}
 	}
 	next.sqlAudit = prev.sqlAudit
@@ -2657,7 +2676,7 @@ func prepare(cfg Config, opts []Option) (*SharedBase, error) {
 		return nil, err
 	}
 
-	// An invalid realtime.yaml fails the boot too, as data-entry.yaml does.
+	// An invalid realtime.yaml fails the boot too, as app.yaml does.
 	rt, err := newRealtimeConfig(cfg, &o, aclPolicy, meta)
 	if err != nil {
 		return nil, err
@@ -2883,6 +2902,7 @@ func buildEntityManager(
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),
+		ReservedIDs:    base.reservedIDs(),
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build entitymanager: %w", err)
@@ -3293,7 +3313,7 @@ func assembleServices(
 	}
 
 	// Reconcile the derived schema (the database builds; a no-op elsewhere):
-	// derive query and list indexes from data-entry.yaml (both), and on
+	// derive query and list indexes from app.yaml (both), and on
 	// postgres synthesize the metamodel's `unique: true` properties into
 	// partial unique indexes so uniqueness is enforced atomically, publishing
 	// the current unique pairs so a violation can be attributed to a property
@@ -3418,6 +3438,9 @@ func finishAssembly(
 		return nil, err
 	}
 	s.versionTags = tags
+	if s.proposing, err = ProposalsThrough(s, s.entityManager); err != nil {
+		return nil, err
+	}
 	// The realtime outputs runner writes through the manager the channel
 	// service uses; background llm actions rebuild their user through it.
 	outputs, err := newManagerOutputs(
@@ -3537,9 +3560,8 @@ func newServices(
 }
 
 // versionRecorder adapts a store.VersionWriter to the entitymanager's
-// consumer-side VersionRecorder, translating the identically-shaped record. It
-// exists only to keep entitymanager depending on its own narrow interface
-// rather than on store.VersionWriter directly.
+// consumer-side VersionRecorder. It exists only to keep entitymanager depending
+// on its own narrow interface rather than on store.VersionWriter directly.
 type versionRecorder struct {
 	w store.VersionWriter
 }
@@ -3548,23 +3570,8 @@ type versionRecorder struct {
 // VersionService, which
 // versionServiceFor supplies only in the postgres build; the default/memory build returns nil so this method is never
 // wired
-func (r versionRecorder) RecordVersion(ctx context.Context, v entitymanager.VersionRecord) error {
-	return r.w.WriteVersion(ctx, store.VersionInput{
-		EntityID:      v.EntityID,
-		Face:          v.Face,
-		Op:            v.Op,
-		PrevID:        v.PrevID,
-		PrevFace:      v.PrevFace,
-		HasPrevFace:   v.HasPrevFace,
-		Type:          v.Type,
-		Content:       v.Content,
-		Properties:    v.Properties,
-		SchemaHash:    v.SchemaHash,
-		Projection:    v.Projection,
-		PrincipalUser: v.PrincipalUser,
-		PrincipalTool: v.PrincipalTool,
-		TriggeredBy:   v.TriggeredBy,
-	})
+func (r versionRecorder) RecordVersion(ctx context.Context, v store.VersionInput) error {
+	return r.w.WriteVersion(ctx, v)
 }
 
 // coverage-ignore-end
@@ -3614,6 +3621,7 @@ func (r relationVersionRecorder) RecordRelationVersion(
 		PrincipalUser: v.PrincipalUser,
 		PrincipalTool: v.PrincipalTool,
 		TriggeredBy:   v.TriggeredBy,
+		Proposal:      v.Proposal,
 	})
 }
 
@@ -3997,7 +4005,7 @@ func newUngatedValidator(base *SharedBase, st store.Store, deps lua.ReadDeps) (*
 // operator- and system-trust paths. It cannot fail: meta and st are required
 // by every caller before it gets here.
 func ungatedBinder(meta *metamodel.Metamodel, st store.Store) *relresolve.Binder {
-	b, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, st)
+	b, err := relresolve.NewStoreBinder(meta, relresolve.Ungated, store.ReadsView(st))
 	if err != nil {
 		// coverage-ignore: invariant: meta and st are non-nil at every call site
 		panic(err)

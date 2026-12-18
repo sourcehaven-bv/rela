@@ -236,12 +236,12 @@ Commit the project to git to get history and review for free.
 ## Serve the API and the web app
 
 This step uses `rela-deck` from the rela-deck repository. It reads
-`data-entry.yaml` for the web app's lists, forms and menu. Without it,
+`app.yaml` for the web app's lists, forms and menu. Without it,
 `rela-server -project .` serves the same API with no web app.
 The smallest one gives the app a name:
 
 ```bash
-cat > data-entry.yaml <<'EOF'
+cat > app.yaml <<'EOF'
 version: "1.0"
 app:
   name: "Tracker"
@@ -263,7 +263,7 @@ it behind an identity provider before you expose it to a network. See
 ## Next steps
 
 - Put a web app on the same data: forms, lists and boards configured in
-  `data-entry.yaml`. See [Data Entry Web App](data-entry.md).
+  `app.yaml`. See [Data Entry Web App](data-entry.md).
 - Add statuses, transitions and triggers with [Flows](flows.md).
 - Let AI agents work with your data through the [MCP Server](mcp-server.md).
 - Automate with [Lua Scripting](lua-scripting.md) and

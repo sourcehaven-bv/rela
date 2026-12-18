@@ -61,7 +61,8 @@ func (s *Store) SearchVisible(
 		}
 
 		emitted := 0
-		for page, err := range visiblePages(ctx, s.db, q, scope) {
+		perType := search.NewTypeLimit(q)
+		for page, err := range visiblePages(ctx, s.db, q, scope, perType) {
 			if err != nil {
 				yield(search.Hit{}, err)
 				return
@@ -70,13 +71,17 @@ func (s *Store) SearchVisible(
 				if q.Limit > 0 && emitted >= q.Limit {
 					return
 				}
+				if perType.Full(e.Type) {
+					continue
+				}
 				if !yield(search.Hit{ID: e.ID, Type: e.Type, Title: e.Title(), Face: e.Face}, nil) {
 					return
 				}
+				perType.Add(e.Type)
 				emitted++
 			}
 			// Stop before visiblePages reads another page nobody will use.
-			if q.Limit > 0 && emitted >= q.Limit {
+			if q.Limit > 0 && emitted >= q.Limit || perType.Done() {
 				return
 			}
 		}
@@ -93,23 +98,19 @@ type visibleKey struct {
 // visiblePages reads a visible search in keyset pages and yields each page's
 // rows that pass q.Filters and the field check, with the page's rows already
 // closed, so no connection is held while the caller yields (see
-// defaultIteratorPageSize). The rows carry no bodies. Nothing is yielded when
-// the scope admits nothing.
+// defaultIteratorPageSize). The rows carry no bodies. It stops when the scope
+// admits nothing, or every type is full in perType, where the caller counts.
 //
 // A page is at most q.Limit rows when no Go-side check can drop any, so a
-// limited search usually costs one statement. A later page cannot start the
-// distance-ordered index scan at the cursor: it reads past every row before
-// it again, so a search that drops many rows in Go costs more per page. Otherwise a page costs the
+// limited search usually costs one statement. A later page reads past every
+// row before it again, so each page costs more. Otherwise a page costs the
 // search statement plus at most one body read for the field check.
 func visiblePages(
-	ctx context.Context, db DBTX, q search.Query, scope map[string]search.TypeScope,
+	ctx context.Context, db DBTX, q search.Query, scope map[string]search.TypeScope, perType *search.TypeLimit,
 ) iter.Seq2[[]*entity.Entity, error] {
 	return func(yield func([]*entity.Entity, error) bool) {
 		gated := q.Text != "" && fieldGated(scope)
-		size := int(iteratorPageSize.Load())
-		if q.Limit > 0 && q.Limit < size && len(q.Filters) == 0 && !gated {
-			size = q.Limit
-		}
+		size := visiblePageSize(q, gated)
 		var after *visibleKey
 		for {
 			rows, anyVisible, err := readVisiblePage(ctx, db, q, scope, after, size)
@@ -137,9 +138,32 @@ func visiblePages(
 				return
 			}
 			after = &last
+			if len(q.Types) > 0 {
+				if q.Types = perType.Open(); len(q.Types) == 0 {
+					return
+				}
+			}
 		}
 	}
 }
+
+// visiblePageSize is how many rows visiblePages reads at once. gated reports
+// whether the field check runs.
+func visiblePageSize(q search.Query, gated bool) int {
+	size := int(iteratorPageSize.Load())
+	if q.LimitPerType > 0 {
+		size *= perTypePageFactor
+	}
+	if q.Limit > 0 && len(q.Filters) == 0 && !gated {
+		size = min(size, q.Limit)
+	}
+	return size
+}
+
+// perTypePageFactor is how much larger the page of a visible search with a
+// limit per type is, because the rows of all types come in one order and the
+// types fill at different pages.
+const perTypePageFactor = 8
 
 // readVisiblePage builds and runs one keyset page of a visible search.
 // anyVisible is false, with no query run, when the scope admits nothing.
@@ -566,13 +590,13 @@ func buildVisibilityDisjunction(
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_in", i), *ts.Query.HasInbound, typeArg,
 					store.DirectionIncoming, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasInbound.Negate))
 			}
 			if ts.Query.HasOutbound != nil {
 				w, ex := buildGatePredicateSQL(b, fmt.Sprintf("v%d_out", i), *ts.Query.HasOutbound, typeArg,
 					store.DirectionOutgoing, sel)
 				withParts = append(withParts, w...)
-				part.WriteString(" AND EXISTS (" + ex + ")")
+				part.WriteString(" AND " + gateCond("e", ex, ts.Query.HasOutbound.Negate))
 			}
 			// The ACL never fills Related today. It is rendered anyway,
 			// because skipping a field of the gate's query would widen it.

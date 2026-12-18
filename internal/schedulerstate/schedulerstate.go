@@ -117,6 +117,12 @@ type TaskState struct {
 	// so a failing task fires on the ladder and never on its cadence.
 	NextRetry time.Time
 
+	// Attempt is the id of the first run created since the last success, and
+	// empty when there is none. Failed and abandoned runs keep it, so a run
+	// and its retries share it. A success clears it. A task whose state was
+	// lost gets a new one, so its next run never looks like a retry.
+	Attempt string
+
 	// Version changes on every write to LastRun, Failures or NextRetry.
 	// [Store.CreateRun] is conditional on it.
 	Version int64
@@ -178,6 +184,10 @@ type Run struct {
 	// failed fan-out serves the same occurrence, which is how it finds the
 	// subjects an earlier attempt already delivered.
 	Occurrence string
+
+	// Attempt is the task's [TaskState.Attempt] when the run was created. The
+	// store sets it.
+	Attempt string
 
 	// Children is how many for_each subjects the run fans out to; zero for a
 	// plain run. The run finishes when all of them have settled.
@@ -246,7 +256,8 @@ type Store interface {
 	// overwrite newer state.
 	Seed(ctx context.Context, task string, st TaskState) error
 
-	// CreateRun records a new queued run.
+	// CreateRun records a new queued run. When the task has no
+	// [TaskState.Attempt], the run's id becomes it.
 	//
 	// It returns [ErrRunActive] when the task already has an active run, and
 	// [ErrStale] when the task's Version is no longer expectVersion. A task
@@ -258,6 +269,9 @@ type Store interface {
 	// lease. It returns the run as stored. A run that is not queued returns
 	// [ErrNotQueued] together with its current state: the caller is a
 	// duplicate delivery and must not execute it.
+	//
+	// A run that a node of an older release created has no Attempt yet, and
+	// gets one here as [Store.CreateRun] would give it.
 	StartRun(ctx context.Context, id, node string, now, leaseUntil time.Time) (Run, error)
 
 	// StartChild claims one for_each subject for execution and moves the
@@ -349,25 +363,29 @@ func ClampRetry(ts TaskState, now time.Time, maxDelay time.Duration) (TaskState,
 	return ts, true
 }
 
-// ApplyOutcome returns ts after a run that was created at start ends with out.
+// ApplyOutcome returns ts after run ends with out, and whether it changed.
+// Every backend uses it, so the ladder arithmetic has one definition.
 //
-// Shared by every backend so the ladder arithmetic has exactly one definition:
-// success stamps start and clears the ladder (the ONLY reset: a success that
-// left NextRetry set would keep the task ladder-driven forever); failure
-// increments the count and schedules the retry from when it was observed.
-//
-// A failure of a run that began before an already-recorded success changes
-// nothing: it must not resurrect a ladder for a task that has since
-// succeeded. Likewise a success never regresses a newer LastRun. A
-// [Outcome.LockOnly] outcome changes nothing.
-func ApplyOutcome(ts TaskState, start time.Time, out Outcome, policy RetryPolicy) (TaskState, bool) {
+// Success stamps the run's start and clears the ladder, which nothing else
+// does. Failure counts up and schedules the retry from when it was observed. A
+// failure of a run from before the last success changes nothing, and a success
+// never regresses a newer LastRun. A success that leaves LastRun alone, as after
+// a clock that jumped back, still ends its own attempt, but not that of a later
+// run. A [Outcome.LockOnly] outcome changes nothing.
+func ApplyOutcome(ts TaskState, run Run, out Outcome, policy RetryPolicy) (TaskState, bool) {
+	start := run.CreatedAt
 	if out.LockOnly {
 		return ts, false
 	}
 	if out.Error == "" {
 		if !ts.LastRun.IsZero() && !ts.LastRun.Before(start) {
-			return ts, false
+			if run.Attempt == "" || run.Attempt != ts.Attempt {
+				return ts, false
+			}
+			ts.Attempt = ""
+			return ts, true
 		}
+		ts.Attempt = ""
 		ts.LastRun = start
 		ts.Failures = 0
 		ts.NextRetry = time.Time{}

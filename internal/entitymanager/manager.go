@@ -102,9 +102,14 @@ type Manager struct {
 	// elevated one. Set only by cascadeHost, on a throwaway handle.
 	cascadeWrite bool
 
-	// fieldGate marks a handle whose caller-authored property writes pass
-	// [Deps.FieldGate]. Set only by [FieldGated].
+	// fieldGate marks a handle whose caller-authored property and edge
+	// writes pass [Deps.FieldGate]. Set only by [FieldGated].
 	fieldGate bool
+
+	// planning marks the handle of [Changesets.Plan]: authorization asks what
+	// the principal may propose. Only [planningHandle] sets it, on a store
+	// that cannot write.
+	planning bool
 }
 
 // elevated returns a throwaway Manager handle whose writes skip the ACL deny.
@@ -139,12 +144,12 @@ func (m *Manager) gated() *Manager {
 }
 
 // FieldGated returns a handle on m's deps whose caller-authored property
-// writes pass [Deps.FieldGate] (TKT-0XL8MF). Hand it to a surface that
-// writes for a principal and has no field check of its own: MCP on
-// rela-server and scheduled Lua. The default handle skips the gate, because
-// its callers either check fields themselves (the data-entry API's
-// validateFieldWrite) or act for the operator or the system (the CLI,
-// provisioning, CalDAV mapping, operator-declared actions).
+// writes (TKT-0XL8MF), and whose adding and removing of edges (TKT-ZNS7V8),
+// pass [Deps.FieldGate]. Hand it to a surface that writes for a principal
+// and has no check of its own: MCP on rela-server, scheduled Lua, CalDAV
+// memberships. The default handle skips the gate, because its callers either
+// check themselves (the data-entry API's handlers) or act for the operator
+// or the system (the CLI, provisioning, operator-declared actions).
 //
 // The handle does not pass its gating to an automation cascade it triggers:
 // cascades dispatch through gated(), which drops it, so automation output
@@ -268,7 +273,10 @@ var _ autocascade.Mutator = (*Manager)(nil)
 // 25 -> 24 (TKT-GYXOTQC): RenameGuard and CreateHook moved into
 // [Deps.TxHooks], which also takes the new [TxHooks.UpdateHook].
 //
-//plimsoll:max-fields=24
+// 24 -> 25 (TKT-DIQO7D9): [Deps.ReservedIDs]. Id generation reads it on every
+// create, so it is no write hook and fits none of the sub-structs.
+//
+//plimsoll:max-fields=25
 type Deps struct {
 	// Store is the authoritative persistence layer. Required.
 	Store store.Store
@@ -443,6 +451,13 @@ type Deps struct {
 	// Nil: accepted — the wall clock.
 	Clock func() time.Time
 
+	// ReservedIDs holds the generated ids of open proposals, which a create
+	// skips. Without it a live create takes the id of the oldest proposal,
+	// and that proposal can never be accepted.
+	//
+	// Nil: accepted — no proposals.
+	ReservedIDs ReservedIDs
+
 	// writeRules is the compiled `enforce: write` validation rules of Meta.
 	// [New] compiles it, so no wiring site can forget it.
 	writeRules *writerule.Set
@@ -486,7 +501,9 @@ type Deps struct {
 //
 // CheckRelationMetaWrite judges the meta keys a relation create or update of
 // a [FieldGated] handle names, against the relation `fields:` grants of the
-// edge's source row (BUG-O8QP7GX).
+// edge's source row (BUG-O8QP7GX). CheckRelationOp judges adding
+// ([acl.OpCreate]) or removing ([acl.OpDelete]) an edge of relType against
+// the `relations:` rules of source (TKT-ZNS7V8).
 //
 // WriteRecheck returns the part of the CheckFieldWrite verdict on the row e
 // that another writer can change, such as the flow runs on the row
@@ -503,8 +520,9 @@ type FieldWriteGate interface {
 	CheckCreateFieldWrite(ctx context.Context, e *entity.Entity, set map[string]any) error
 	CheckContentWrite(ctx context.Context, e *entity.Entity) error
 	CheckRelationMetaWrite(
-		ctx context.Context, source *entity.Entity, relType string, set map[string]any, unset []string,
+		ctx context.Context, source acl.EdgeSource, relType string, set map[string]any, unset []string,
 	) error
+	CheckRelationOp(ctx context.Context, source acl.EdgeSource, relType string, op acl.Op) error
 }
 
 // AllowAllFieldGate permits every field write. It is the explicit opt-out
@@ -542,8 +560,13 @@ func (AllowAllFieldGate) CheckContentWrite(context.Context, *entity.Entity) erro
 
 // CheckRelationMetaWrite implements [FieldWriteGate] by allowing everything.
 func (AllowAllFieldGate) CheckRelationMetaWrite(
-	context.Context, *entity.Entity, string, map[string]any, []string,
+	context.Context, acl.EdgeSource, string, map[string]any, []string,
 ) error {
+	return nil
+}
+
+// CheckRelationOp implements [FieldWriteGate] by allowing everything.
+func (AllowAllFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
 	return nil
 }
 
@@ -806,6 +829,16 @@ func (m *Manager) authorizeAndAudit(ctx context.Context, req acl.WriteRequest) e
 	// Before every skip below: the managed-type rule holds on elevated and
 	// cascade handles too.
 	if err := refuseManagedWrite(ctx, m, req); err != nil {
+		return err
+	}
+	if m.planning {
+		decision := acl.DecideProposal(acl.WithoutLocalRolePrime(ctx), m.deps.ACL, req)
+		if !decision.Allow {
+			return &acl.ForbiddenError{Decision: decision}
+		}
+		return nil
+	}
+	if err := refuseLiveWrite(ctx, m, req); err != nil {
 		return err
 	}
 	if m.cascadeWrite {
@@ -1081,8 +1114,7 @@ func prepareCreate(
 			return err
 		}
 	}
-	if err := checkRowRefs(ctx, m, &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties},
-		nil); err != nil {
+	if err := checkNewRowRefs(ctx, m, e, opts); err != nil {
 		return err
 	}
 	if err := rejectFileCreate(m.deps.Meta, e.Type, e.Properties); err != nil {
@@ -1161,43 +1193,50 @@ func createFollowUps(
 		Entity: created,
 	})
 	if autoResult.HasWrites() {
-		// A compare-and-swap onto the stored row, not a write of `created`:
-		// a concurrent patch that landed after createCore must survive. The
-		// unique constraint is re-enforced against the POST-automation values
-		// inside the same write, so an automation that sets a `unique`
-		// property cannot write a duplicate natural key (the create path must
-		// not be the weaker one). It is an update, never an upsert: createCore
-		// already persisted the row (BUG-ZWTDH9).
-		//
 		// A refusal here (a unique collision, or a rule declared
 		// `enforce: write` that the automation's values break) leaves the
 		// row createCore stored, without the automation's values. The error
 		// says so, so a caller does not retry and create a second row.
-		written, err := writeAutomationProperties(ctx, m.deps, created, autoResult.Writes(), nil)
-		if err != nil {
+		if err := writeCreateAutomation(ctx, m.deps, result, autoResult); err != nil {
 			return result, &KeptEntityError{Entity: created, Err: err}
 		}
-		created = written
-		result.Entity = created
-		// Recompute warnings against the post-automation state
-		// (DEC-HWZHA). The pre-write warnings from createCore reflect
-		// the entity before automation set any properties.
-		//
-		// Advisory on every deployment: the row is already stored, so a
-		// strict refusal here could not undo it. A soft condition an
-		// on-create automation introduces is reported, not refused.
-		v := metamodel.NewValidator(m.deps.Meta)
-		if errs := v.ValidateEntity(created.ID, created.Type, created.Properties); len(errs) > 0 {
-			_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
-		}
 	}
-	result.AutomationWarnings = autoResult.Warnings
-	result.AutomationErrors = autoResult.Errors
+	return cascadeCreate(ctx, m, result, autoResult)
+}
+
+// writeCreateAutomation stores the values of auto, the on-create automations
+// of result.Entity, and reports the warnings on the new state (DEC-HWZHA). They
+// are reported on every deployment, never refused. It compares and swaps onto
+// the stored row, so a concurrent patch survives, and checks unique values
+// again in the same write (BUG-ZWTDH9).
+func writeCreateAutomation(
+	ctx context.Context, deps Deps, result *entity.CreateResult, auto *triggers.Result,
+) error {
+	written, err := writeAutomationProperties(ctx, deps, result.Entity, auto.Writes(), nil)
+	if err != nil {
+		return err
+	}
+	result.Entity = written
+	errs := metamodel.NewValidator(deps.Meta).ValidateEntity(written.ID, written.Type, written.Properties)
+	if len(errs) > 0 {
+		_, result.Warnings = partitionValidationErrors(ValidationAdvisory, errs)
+	}
+	return nil
+}
+
+// cascadeCreate runs the cascade of auto, the on-create automations of
+// result.Entity whose values are already stored.
+func cascadeCreate(
+	ctx context.Context, m *Manager, result *entity.CreateResult, auto *triggers.Result,
+) (*entity.CreateResult, error) {
+	created := result.Entity
+	result.AutomationWarnings = append(result.AutomationWarnings, auto.Warnings...)
+	result.AutomationErrors = append(result.AutomationErrors, auto.Errors...)
 
 	outcome, cascadeErr := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
 		Trigger:    created,
 		OldTrigger: nil,
-		Result:     autoResult,
+		Result:     auto,
 		Scripts:    m.deps.ScriptRunner,
 		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
 	})
@@ -1621,96 +1660,8 @@ func patchWithRetry(
 func (m *Manager) patchEntityOnce(
 	ctx context.Context, id string, p entity.Patch, pinToRead bool, fileProp string, pre patchPre,
 ) (*entity.UpdateResult, error) {
-	// RAW read, deliberately ungated: this is write-prep, and the merge
-	// base must be the complete stored entity or hidden properties would
-	// be dropped from the clone and erased on save. Consolidating this
-	// read here is the point of the primitive — consumers no longer hold
-	// a raw store handle of their own.
-	//
-	// The id may be the fused boundary form ("POL-1@published"), so it is
-	// PARSED rather than used as a bare id: a bare id addresses the zero
-	// face, and a type declaring faces stores no row at the zero
-	// coordinate, so the faced form would resolve nothing (BUG-HC6I2T). The authorization below already reads the face
-	// off the stored row, so resolving it here is what makes that correct
-	// rather than accidentally right for unfaced types only.
-	stored, getErr := m.getEntityByRef(ctx, id)
-	if getErr != nil {
-		// Structural, not textual: consumers holding a narrow write
-		// interface (the Lua bindings) must be able to tell this apart
-		// from other hard errors without matching on the message.
-		return nil, newEntityNotFound(id)
-	}
-	// A row the caller cannot read is refused like an absent one, before
-	// the locked check and the ACL check, so neither confirms it exists.
-	if rErr := requireReadableRow(ctx, faceGateOf(m), id, []*entity.Entity{stored}); rErr != nil {
-		if errors.Is(rErr, ErrEntityNotFound) {
-			return nil, newEntityNotFound(id)
-		}
-		return nil, rErr
-	}
-	// The caller's own check runs before the locked check too: a check
-	// that refuses a row like an absent one must not be preceded by an
-	// error that confirms the row exists.
-	if pre.check != nil {
-		if err := pre.check(stored); err != nil {
-			return nil, err
-		}
-	}
-
-	// A locked (git-crypt) entity reads as a shell whose real property
-	// values are unavailable, so merging onto it and saving would persist
-	// the shell OVER the encrypted content — the same erasure this
-	// primitive exists to prevent, via encryption instead of redaction
-	// (RR-0QWLRC). Matches RecreateEntity's guard.
-	if stored.IsLocked() {
-		return nil, fmt.Errorf("entitymanager: PatchEntity: entity %s has inaccessible fields", id)
-	}
-
-	// Face from the STORED entity, not from `id`: `id` may be the fused
-	// boundary form ("POL-1@published"), which stateKey resolves onto the
-	// faced row — so the face actually being written is stored.Face, and
-	// authorizing without it would decide against the default face
-	// (BUG-Y0GNSB).
-	//
-	// stored.Ref(), not `id`: the caller may have passed the fused form
-	// ("POL-4@draft"), and the subject names the id and the face in SEPARATE
-	// fields. Passing the fused string as the ID would make the row-gate key
-	// disagree with every other write path, which names the bare id.
-	//
-	// A grant from AuthorizeUpdate for this very row and principal already
-	// asked this question and audited its denial, so asking again would
-	// only double the ACL work.
-	if !pre.grant.covers(ctx, m, stored) {
-		if err := m.authorizeAndAudit(ctx, entityUpdateRequest(stored.Type, stored.Ref())); err != nil {
-			return nil, err
-		}
-	}
-
-	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
-	if rowErr != nil {
-		return nil, rowErr
-	}
-
-	// Field-level gate, after the row-level decision.
-	if fieldGated(m) {
-		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
-			return nil, err
-		}
-	}
-	if err := checkContentWrite(ctx, m, stored, p.Content, pre.recheck); err != nil {
-		return nil, err
-	}
-	if err := rejectComputedPatch(m.deps, stored.Type, p.Properties, p.MetaUnset); err != nil {
-		return nil, err
-	}
-	if err := rejectFilePatch(m.deps.Meta, stored, p, fileProp); err != nil {
-		return nil, err
-	}
-
-	updated := stored.Clone()
-	p.Apply(updated)
-	pinStoredFileValues(m.deps.Meta, stored, updated, fileProp)
-	if err := rejectExternalRefChanges(m.deps.Meta, stored, updated, p.WriteExternalRefs); err != nil {
+	stored, updated, p, err := mergePatch(ctx, m, id, p, fileProp, pre)
+	if err != nil {
 		return nil, err
 	}
 
@@ -1740,6 +1691,110 @@ func (m *Manager) patchEntityOnce(
 	return res, err
 }
 
+// mergePatch reads the row id names, runs every check a patch needs before
+// its merged state is judged, and merges p onto the row. It writes nothing.
+// It returns the stored row, the merged one and p with its row ops resolved.
+func mergePatch(
+	ctx context.Context, m *Manager, id string, p entity.Patch, fileProp string, pre patchPre,
+) (stored, updated *entity.Entity, resolved entity.Patch, err error) {
+	// RAW read, deliberately ungated: this is write-prep, and the merge
+	// base must be the complete stored entity or hidden properties would
+	// be dropped from the clone and erased on save. Consolidating this
+	// read here is the point of the primitive — consumers no longer hold
+	// a raw store handle of their own.
+	//
+	// The id may be the fused boundary form ("POL-1@published"), so it is
+	// PARSED rather than used as a bare id: a bare id addresses the zero
+	// face, and a type declaring faces stores no row at the zero
+	// coordinate, so the faced form would resolve nothing (BUG-HC6I2T). The authorization below already reads the face
+	// off the stored row, so resolving it here is what makes that correct
+	// rather than accidentally right for unfaced types only.
+	stored, getErr := m.getEntityByRef(ctx, id)
+	if getErr != nil && !errors.Is(getErr, store.ErrNotFound) {
+		return nil, nil, p, fmt.Errorf("entitymanager: read %s: %w", id, getErr)
+	}
+	if getErr != nil {
+		// Structural, not textual: consumers holding a narrow write
+		// interface (the Lua bindings) must be able to tell this apart
+		// from other hard errors without matching on the message.
+		return nil, nil, p, newEntityNotFound(id)
+	}
+	// A row the caller cannot read is refused like an absent one, before
+	// the locked check and the ACL check, so neither confirms it exists.
+	if rErr := requireReadableRow(ctx, faceGateOf(m), id, []*entity.Entity{stored}); rErr != nil {
+		if errors.Is(rErr, ErrEntityNotFound) {
+			return nil, nil, p, newEntityNotFound(id)
+		}
+		return nil, nil, p, rErr
+	}
+	// The caller's own check runs before the locked check too: a check
+	// that refuses a row like an absent one must not be preceded by an
+	// error that confirms the row exists.
+	if pre.check != nil {
+		if err := pre.check(stored); err != nil {
+			return nil, nil, p, err
+		}
+	}
+
+	// A locked (git-crypt) entity reads as a shell whose real property
+	// values are unavailable, so merging onto it and saving would persist
+	// the shell OVER the encrypted content — the same erasure this
+	// primitive exists to prevent, via encryption instead of redaction
+	// (RR-0QWLRC). Matches RecreateEntity's guard.
+	if stored.IsLocked() {
+		return nil, nil, p, fmt.Errorf("entitymanager: PatchEntity: entity %s has inaccessible fields", id)
+	}
+
+	// Face from the STORED entity, not from `id`: `id` may be the fused
+	// boundary form ("POL-1@published"), which stateKey resolves onto the
+	// faced row — so the face actually being written is stored.Face, and
+	// authorizing without it would decide against the default face
+	// (BUG-Y0GNSB).
+	//
+	// stored.Ref(), not `id`: the caller may have passed the fused form
+	// ("POL-4@draft"), and the subject names the id and the face in SEPARATE
+	// fields. Passing the fused string as the ID would make the row-gate key
+	// disagree with every other write path, which names the bare id.
+	//
+	// A grant from AuthorizeUpdate for this very row and principal already
+	// asked this question and audited its denial, so asking again would
+	// only double the ACL work.
+	if !pre.grant.covers(ctx, m, stored) {
+		if err := m.authorizeAndAudit(ctx, entityUpdateRequest(stored.Type, stored.Ref())); err != nil {
+			return nil, nil, p, err
+		}
+	}
+
+	p, rowErr := gatedRowOps(ctx, m, stored, p, pre.recheck)
+	if rowErr != nil {
+		return nil, nil, p, rowErr
+	}
+
+	// Field-level gate, after the row-level decision.
+	if fieldGated(m) {
+		if err := checkFieldWrite(ctx, m, stored, p.Properties, p.MetaUnset); err != nil {
+			return nil, nil, p, err
+		}
+	}
+	if err := checkContentWrite(ctx, m, stored, p.Content, pre.recheck); err != nil {
+		return nil, nil, p, err
+	}
+	if err := rejectComputedPatch(m.deps, stored.Type, p.Properties, p.MetaUnset); err != nil {
+		return nil, nil, p, err
+	}
+	if err := rejectFilePatch(m.deps.Meta, stored, p, fileProp); err != nil {
+		return nil, nil, p, err
+	}
+
+	updated = stored.Clone()
+	p.Apply(updated)
+	pinStoredFileValues(m.deps.Meta, stored, updated, fileProp)
+	if err := rejectExternalRefChanges(m.deps.Meta, stored, updated, p.WriteExternalRefs); err != nil {
+		return nil, nil, p, err
+	}
+	return stored, updated, p, nil
+}
+
 // updateCore is the shared post-authorization update pipeline: validate,
 // run on-update automation, enforce transitions and unique constraints,
 // persist, audit, and dispatch the cascade.
@@ -1766,132 +1821,19 @@ func (m *Manager) updateCore(
 	ctx context.Context, e, oldEntity *entity.Entity, expectedVersion string, txCheck func(context.Context) error,
 	runHook bool,
 ) (*entity.UpdateResult, error) {
-	// Type is immutable on update, on EVERY path:
-	// the store checks a non-default face's type against its family but not
-	// the bare row's, so a retype here would split the family — the bare row
-	// one type, its sibling faces another, and on fsstore two files under two
-	// type directories (see ErrTypeImmutable).
-	if oldEntity != nil && e.Type != oldEntity.Type {
-		return nil, fmt.Errorf("entitymanager: %s: %w (stored %q, body %q)",
-			e.ID, ErrTypeImmutable, oldEntity.Type, e.Type)
-	}
-	pre, hook, hookErr := hookFirst(ctx, m, e, oldEntity, runHook)
-	if hookErr != nil {
-		return nil, hookErr
-	}
-	normalizeStoredProps(m.deps.Meta, e.Type, e.Properties, oldEntity)
-	if err := m.deps.Computed.Evaluate(ctx, e); err != nil {
+	u := &updateWork{m: m, old: oldEntity, e: e, expectedVersion: expectedVersion}
+	if err := u.compute(ctx, runHook); err != nil {
 		return nil, err
 	}
-	// DEC-HWZHA: hard errors abort; soft conditions populate
-	// Result.Warnings, computed against the post-automation state.
-	// Structural errors refuse the write before automation runs. The
-	// deployment's mode (DEC-OYV2AK) is applied once, to the final
-	// post-automation state, because that is the state the write persists:
-	// an automation may fill a required property or break one.
-	metaValidator := metamodel.NewValidator(m.deps.Meta)
-	finalErrs := rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties), oldEntity, e.Properties)
-	if hard := structuralErrors(finalErrs); len(hard) > 0 {
-		return nil, newValidationError(hard)
-	}
-
-	result := &entity.UpdateResult{Entity: e}
-
-	autoResult, ranAutomation, err := m.processUpdateAutomation(ctx, e, oldEntity)
-	if err != nil {
+	if err := u.judgeFinal(ctx); err != nil {
 		return nil, err
 	}
-	if ranAutomation {
-		if autoResult.HasWrites() {
-			assignRowKeys(m.deps.Meta, e.Type, e.Properties, oldEntity)
-			// Properties changed — validate the post-automation state.
-			finalErrs = rowsShapeAsWarning(metaValidator.ValidateEntity(e.ID, e.Type, e.Properties),
-				oldEntity, e.Properties)
-		}
-		result.AutomationWarnings = autoResult.Warnings
-		result.AutomationErrors = autoResult.Errors
-	}
-	hard, soft := partitionValidationErrors(m.deps.ValidationMode, finalErrs)
-	if len(hard) > 0 {
-		return nil, newValidationError(hard)
-	}
-	result.Warnings = soft
-
-	// Enforce enum state machines on the final (post-automation) state, using
-	// the prior state to determine the transition (TKT-E4LW2). This is the
-	// unforgettable chokepoint: the enforcer is a required collaborator run in
-	// the fixed write pipeline, so no update path can skip legality/guard/
-	// precondition. An empty enforcer (metamodel with no transitions) is a
-	// no-op.
-	if terr := m.deps.Transitions.EnforceUpdate(
-		ctx, oldEntity, e, m.deps.TransitionGuard, m.deps.TransitionGraph,
-	); terr != nil {
-		return nil, m.mapTransitionError(ctx, acl.NewEntitySubject(e.Type, e.ID, e.Face), terr)
-	}
-
-	// Enforce `unique: true` natural-key constraints against the final
-	// (post-automation) property values, atomically with the write,
-	// excluding this entity's own prior version so a re-save of an unchanged
-	// value does not collide.
-	//
-	// UpdateEntity, not upsert: the GetEntity above already established
-	// the row exists (else we returned ErrEntityNotFound), so this is
-	// unambiguously an update (BUG-ZWTDH9).
-	// The CAS precondition rides down to the store, which is the only layer
-	// that can compare-and-write atomically. Empty expectedVersion yields the
-	// zero condition: an unconditional write, for a caller that owns the
-	// whole entity (UpdateEntity).
-	if rerr := checkRowRefs(ctx, m, e, oldEntity); rerr != nil {
-		return nil, rerr
-	}
-	txCheck = chainTxChecks(txCheck, relationRuleCheck(m.deps, oldEntity, e))
-	ctx, op, txCheck, err := beginUpdate(ctx, m.deps, oldEntity, e, txCheck)
-	if err != nil {
-		return nil, err
-	}
-	summary := updateSummary(oldEntity, e, pre, hook)
-	write := updateWrite(m, e, oldEntity, expectedVersion, summary)
-	// A replace joined to this update (PatchWithRelations) is checked and
-	// written in the same transaction.
-	joined := joinedFor(ctx, e.ID)
-	if joined != nil {
-		// The replace is checked first, so the update's relation rules see the
-		// edges its scope check clears (afterEdges).
-		txCheck = chainTxChecks(joined.check, txCheck)
-		write = joined.after(write)
-	}
-	err = writeChecked(ctx, m.deps, e, e.ID, txCheck, write)
+	ctx, op, err := u.saveUpdate(ctx, txCheck)
 	defer op.finish(ctx, m.deps, err)
 	if err != nil {
-		return nil, updateWriteError(err, hook)
+		return nil, err
 	}
-	if joined != nil {
-		joined.committed = true
-	}
-	if err := syncRowRefs(ctx, m, e, oldEntity); err != nil {
-		result.AutomationErrors = append(result.AutomationErrors, err.Error())
-	}
-
-	if !ranAutomation {
-		return result, nil
-	}
-
-	outcome, cascadeErr := m.deps.Cascade.Process(ctx, &cascadeHost{deps: m.deps}, autocascade.Request{
-		Trigger:    e,
-		OldTrigger: oldEntity,
-		Result:     autoResult,
-		Scripts:    m.deps.ScriptRunner,
-		Mutator:    m.gated(), // gated() so elevation never propagates into a nested cascade (TKT-D8T148)
-	})
-	if cascadeErr != nil {
-		return nil, fmt.Errorf("cascade: %w", cascadeErr)
-	}
-	result.RelationsCreated = outcome.RelationsCreated
-	result.EntitiesCreated = outcome.EntitiesCreated
-	result.AutomationErrors = append(result.AutomationErrors, outcome.Errors...)
-	result.AutomationWarnings = append(result.AutomationWarnings, outcome.Warnings...)
-
-	return result, nil
+	return u.followUp(ctx)
 }
 
 func (m *Manager) processUpdateAutomation(
@@ -1942,7 +1884,7 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 		}
 		// The record joins the write's transaction (DEC-U78WD7Y), before
 		// the cascade runs.
-		if aerr := m.recordEntityAudit(ctx, st, audit.OpUpdateEntity, e, summary); aerr != nil {
+		if aerr := recordUpdateAudit(ctx, m.deps, st, oldEntity, e, summary); aerr != nil {
 			return aerr
 		}
 		return runUpdateHook(ctx, m.deps, st, prior, e)
@@ -1957,6 +1899,8 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 // across a handful of types costs a handful of checks. Without the dedup a
 // denied cascade on a 5,000-edge entity would also write 5,000 denied-write
 // audit rows for ONE refused operation, burying the signal it exists to give.
+// A type with conditional grants is also a function of the source row; see
+// cascadeSources for how its sources are asked.
 //
 // Note the asymmetry with the live write path: DeleteRelation authorizes
 // against the SOURCE entity's type, so an incoming edge is checked against its
@@ -1984,48 +1928,35 @@ func (m *Manager) authorizeCascadeRelations(
 	// subject must get the same answer, or the hidden-edge rule below would
 	// depend on which of two equal edges came first.
 	decided := make(map[subject]error)
-	// One lookup per source id, not per edge: every face of a family has the
-	// same type, so a hub's thousands of edges from a few sources cost a few
-	// reads.
-	familyOf := make(map[string]entityFamily)
+	sources, err := readCascadeSources(ctx, m, tx, incoming, outgoing)
+	if err != nil {
+		return err
+	}
 
 	check := func(rel *entity.Relation) error {
 		if rel == nil {
 			return nil
 		}
-		// Resolve through the TX view, not the outer store. The whole point of
-		// running in a transaction is that the authorized set and the deleted
-		// set are derived under one serialization; reading the type that the
-		// decision is MADE ON from outside it would undercut exactly that. On
-		// pgstore the outer handle is the pool, so this would also take a
-		// second connection while the first is held.
-		//
-		// An unresolvable source yields an empty FromType, which fails
-		// closed. A store error aborts the delete, unlike the live relation
-		// writes, which still proceed with an empty type: both refuse, but
-		// only this one reports the real cause.
-		fam, known := familyOf[rel.From]
-		if !known {
-			var err error
-			fam, err = lookupFamily(ctx, tx, rel.From)
-			if err != nil && !errors.Is(err, store.ErrNotFound) {
-				return fmt.Errorf("resolve source of %s --%s--> %s: %w",
-					entity.FormatStateRef(rel.From, rel.FromFace), rel.Type, rel.To, err)
-			}
-			familyOf[rel.From] = fam
-		}
+		fam := sources.families[rel.From]
 		sub := relationWriteSubject(m.deps.Meta, rel.Type, fam, "", rel.FromFace)
 		key := subject{
 			relType: rel.Type, fromType: sub.FromType, fromFace: rel.FromFace,
 			familyFaces: fmt.Sprint(sub.FamilyFaces),
+		}
+		if sources.rowDependent[rel.From] {
+			err := sources.authorize(rel.From, sub)
+			if err != nil && decided[key] == nil {
+				decided[key] = err
+				recordDenied(ctx, m, err, acl.WriteRequest{Op: acl.OpDelete, Subject: sub})
+			}
+			return err
 		}
 		if err, done := decided[key]; done {
 			return err
 		}
 
 		// FromID is deliberately EMPTY. The decision is a pure function of
-		// (relation type, source type, source face, op) — FromID is never
-		// read by any branch of authorizeRelationWrite — so one check stands
+		// (relation type, source type, source face, op), so one check stands
 		// for every edge sharing that tuple. Stamping one arbitrary id into
 		// the audit row would make it look like a claim about that specific
 		// entity: a forensic query for another source in the same class
@@ -2114,9 +2045,8 @@ type cascadeCapture struct {
 // relations, authorize every one a cascade would destroy, then delete.
 //
 // It performs STORE WORK ONLY. Version capture, alias notification and audit
-// all happen in the caller, after the transaction closes — see the Tx comment
-// at the call site for why that separation is load-bearing rather than
-// stylistic.
+// all happen in the caller, after the transaction closes; see [deletion] for
+// why.
 //
 // guardedOwned is the set of owned ids the anchor guard checked, or nil when
 // no guard ran.
@@ -2127,6 +2057,7 @@ func (m *Manager) deleteEntityInTx(
 	// Re-read the family under the transaction and authorize any face that
 	// appeared since the caller's check: the store deletes the family it
 	// re-derives here, not the one the caller saw (BUG-1YN750).
+	authorized.forgetRowDependent(m.deps.ACL)
 	family, fErr := familyRows(ctx, tx, id)
 	if fErr != nil {
 		return nil, nil, fmt.Errorf("list faces of %q: %w", id, fErr)
@@ -2221,152 +2152,12 @@ func (m *Manager) DeleteEntity(ctx context.Context, id string, cascade bool) (*e
 func deleteFamily(
 	ctx context.Context, m *Manager, id string, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
-	// Every face, not one: a delete addresses the whole FAMILY, so it is
-	// authorized on each face it removes (BUG-1YN750). Authorizing the single row
-	// a one-face read returned let a principal holding delete on `policy@draft` only
-	// remove `policy@published` as well.
-	//
-	// Fails closed on a non-not-found error: collapsing every failure into
-	// ErrEntityNotFound would let a transient store error skip the ACL check
-	// below, since that branch returns before authorizing (existence is
-	// itself a secret). Only a genuine miss is reported as missing.
-	family, err := familyRows(ctx, m.deps.Store, id)
+	ctx = withStoreAttribution(ctx)
+	d, err := prepareFamilyDelete(ctx, m, id, cascade, pre)
 	if err != nil {
 		return nil, err
 	}
-	if len(family) == 0 {
-		return nil, fmt.Errorf("%w: %s", ErrEntityNotFound, id)
-	}
-	// An entity none of whose faces the caller may read is reported missing,
-	// before the ACL check, so a 403 never confirms it exists.
-	if rErr := requireReadableRow(ctx, faceGateOf(m), id, family); rErr != nil {
-		return nil, rErr
-	}
-	// ACL check happens after the lookup so the request carries the
-	// real entity type; a deny on a non-existent entity would be more
-	// confusing than the ErrEntityNotFound returned above.
-	authorized := make(familyAuthorization, len(family))
-	if aclErr := m.authorizeFamily(ctx, acl.OpDelete, id, family, authorized); aclErr != nil {
-		return nil, aclErr
-	}
-	// The channel guard runs after every check the Tx makes, so a refusal
-	// detaches nothing, and before the Tx, so a block writes nothing.
-	undo, guardedOwned, gErr := guardFamilyDelete(ctx, m, id, cascade)
-	if gErr != nil {
-		return nil, gErr
-	}
-
-	// Everything from here to the store delete runs inside ONE Tx.
-	//
-	// The incident-relation set must be collected, authorized and deleted
-	// under a single serialization: both stores RE-DERIVE the set inside
-	// their own lock/tx (fsstore rebuilds from its live index, pgstore
-	// re-reads inside the transaction) and delete THAT set — not the one
-	// handed to them. Authorizing a snapshot taken outside the lock would
-	// leave a window in which a concurrent writer adds an edge that is then
-	// deleted with no authorization at all, which is exactly the "back door
-	// to destroying edge types you cannot delete directly" this gate exists
-	// to close. The family's faces are re-authorized there for the same
-	// reason.
-	//
-	// Reads inside the callback go through the OUTER handle (that is what
-	// aclstore.Graph holds). fsstore's readers never take txMu, so this does
-	// not deadlock — pinned by TestTx_ReadsViaOuterHandleDoNotDeadlock.
-	// Writes must use the tx view, per the Tx contract.
-	//
-	// Everything EXTERNAL stays out of the callback: version capture, alias
-	// notification and audit all run below, after the transaction closes.
-	// store.Transactor is explicit that slow external I/O inside fn makes the
-	// whole deployment's writers wait (pgstore holds a global advisory lock
-	// for the callback's duration), and the version recorder writes through
-	// its own pool connection — so a capture emitted inside would commit even
-	// when the delete rolls back, leaving history asserting a delete that
-	// never happened.
-	lineage := preDeleteLineage(ctx, m, id, cascade)
-	var (
-		res      *store.DeleteResult
-		captured *cascadeCapture
-	)
-	txErr := auditTx(ctx, m.deps, true, func(txCtx context.Context, tx store.Store) error {
-		if pErr := pre.check(txCtx, tx); pErr != nil {
-			return pErr
-		}
-		var dErr error
-		res, captured, dErr = m.deleteEntityInTx(txCtx, tx, id, cascade, authorized, guardedOwned)
-		if dErr != nil {
-			return dErr
-		}
-		return auditFamilyDelete(txCtx, m, tx, id, cascade, res, captured)
-	})
-	if txErr != nil {
-		undoFailedDelete(ctx, m, undo, txErr)
-		// A non-transactional backend can fail partway through a cascade with
-		// some relation files already off disk, and it reports those in a
-		// partial result (issue #929). Audit them before propagating: the
-		// deletion really happened, and a log that omits it is a log that
-		// denies the system's actual state.
-		//
-		// Same label and same emitter as the success path below, so a partial
-		// and a complete cascade are indistinguishable in the log except by
-		// how many rows they produced. A delete-entity record is written only
-		// for a face the store reports removing and that is really gone; a
-		// face that survived gets none.
-		m.recordPartialCascade(ctx, "cascade:delete-entity:"+id, res, captured)
-		if captured != nil {
-			ownedTB := ownerDeleteTrigger(id)
-			for _, o := range captured.owned {
-				m.recordPartialCascade(audit.WithTriggeredBy(ctx, ownedTB), ownedTB, o.res, o.capture)
-			}
-		}
-		return nil, txErr
-	}
-
-	// Version capture, after commit. The rows are written from the pre-delete
-	// state captured inside the transaction, so their content is the same as
-	// an in-transaction capture would have produced; only the timing differs.
-	// A crash between commit and here loses the delete markers — the same
-	// non-atomicity the pre-Tx code carried and documented, not a regression.
-	//
-	// One capture per face the store reports removing: each face is its own
-	// version lineage (entity_versions keys on face), so capturing one face
-	// left every other face's history without a delete marker.
-	for _, e := range res.DeletedEntities {
-		m.recordDeleteVersion(ctx, e)
-	}
-
-	// Tell id-keyed subscribers the entity is gone. They decide what to do:
-	// the CalDAV alias service RETAINS its reference, as the tombstone that
-	// stops a stale client write resurrecting this entity.
-	m.notifyAliasesOfDelete(ctx, id)
-	notifyDeletedStates(ctx, m.deps.AliasRewriter, res.DeletedEntities)
-
-	// Capture a final version for every relation this cascade destroyed. This
-	// is the ONLY place cascade-deleted relations get versioned: the store's
-	// DeleteEntity bulk-deletes them below the write choke-point, so without
-	// this their history would silently end with no `delete` marker and no
-	// restore path (RR-181AFY).
-	if captured != nil {
-		cascadeTB := "cascade:delete-entity:" + id
-		for _, rel := range captured.incoming {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
-		}
-		for _, rel := range captured.outgoing {
-			m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", cascadeTB)
-		}
-	}
-
-	out := &entity.DeleteResult{
-		DeletedEntities:  res.DeletedEntities,
-		DeletedRelations: res.DeletedRelations,
-	}
-	if captured != nil {
-		recordOwnedDeletes(ctx, m, id, captured.owned, lineage)
-		for _, o := range captured.owned {
-			out.DeletedEntities = append(out.DeletedEntities, o.res.DeletedEntities...)
-			out.DeletedRelations = append(out.DeletedRelations, o.res.DeletedRelations...)
-		}
-	}
-	return out, nil
+	return runDeletion(ctx, m, d)
 }
 
 // auditFamilyDelete writes the audit records of the delete of family id on
@@ -2933,7 +2724,7 @@ func readFaceToDelete(ctx context.Context, st store.Store, id string, face entit
 // Authorization names the face, so a role holding the bare `delete: [policy]`
 // cannot remove a published face — the same narrowing every state-shaped
 // write grant applies (GrantsVerbOnState). The cascade edges are authorized
-// inside the transaction for the reason DeleteEntity gives: the store
+// inside the transaction for the reason [familyDeletion] gives: the store
 // re-derives the set under its own lock and deletes THAT set.
 func (m *Manager) DeleteEntityFace(
 	ctx context.Context, id string, face entity.Face, cascade bool,
@@ -2946,119 +2737,12 @@ func (m *Manager) DeleteEntityFace(
 func deleteFace(
 	ctx context.Context, m *Manager, id string, face entity.Face, cascade bool, pre deleteExpect,
 ) (*entity.DeleteResult, error) {
-	if face.IsImplicit() {
-		return nil, fmt.Errorf("delete face: %s names the bare face; delete the entity instead", id)
-	}
-	// Fails closed, as in DeleteEntity: the ACL check is below.
-	current, err := readFaceToDelete(ctx, m.deps.Store, id, face)
+	ctx = withStoreAttribution(ctx)
+	d, err := prepareFaceDelete(ctx, m, id, face, cascade, pre)
 	if err != nil {
 		return nil, err
 	}
-	// A face the caller cannot read is refused like an absent one, before the
-	// ACL check, so a 403 never confirms it exists.
-	gate := faceGateOf(m)
-	if rErr := requireReadableRow(ctx, gate, id, []*entity.Entity{current}); rErr != nil {
-		return nil, rErr
-	}
-	if aclErr := m.authorizeAndAudit(ctx, acl.WriteRequest{
-		Op:      acl.OpDelete,
-		Subject: acl.NewEntitySubject(current.Type, id, current.Face),
-	}); aclErr != nil {
-		return nil, aclErr
-	}
-	// Read before the Tx: the gate may query through the outer store, which on
-	// pgstore is a second connection. A sibling that appears in between
-	// counts as unreadable, which only makes the checks stricter.
-	readableSiblings, err := readableSiblingFaces(ctx, gate, m.deps.Store, id, face)
-	if err != nil {
-		return nil, err
-	}
-	// The channel guard, as in DeleteEntity. It acts on the last-face answers
-	// read here; the Tx refuses when its own answers differ.
-	fg, err := guardFaceDelete(ctx, m, id, face, cascade, readableSiblings)
-	if err != nil {
-		return nil, err
-	}
-	lineage := preDeleteLineage(ctx, m, id, false)
-	var (
-		res                *store.DeleteResult
-		lastFace           bool
-		incoming, outgoing []*entity.Relation
-	)
-	txErr := auditTx(ctx, m.deps, true, func(txCtx context.Context, tx store.Store) error {
-		// Re-read the face under the transaction (BUG-J3PBFN). The read above
-		// only answers not-found and denial early; the version and audit
-		// record must carry the row this transaction deletes, not one a
-		// concurrent update has since replaced. A row whose type changed in
-		// between is a different ACL subject and is authorized again.
-		if pErr := pre.check(txCtx, tx); pErr != nil {
-			return pErr
-		}
-		inTx, rErr := readFaceToDelete(txCtx, tx, id, face)
-		if rErr != nil {
-			return rErr
-		}
-		if inTx.Type != current.Type {
-			if aErr := m.authorizeAndAudit(txCtx, acl.WriteRequest{
-				Op:      acl.OpDelete,
-				Subject: acl.NewEntitySubject(inTx.Type, id, inTx.Face),
-			}); aErr != nil {
-				return aErr
-			}
-		}
-		current = inTx
-
-		var cErr error
-		incoming, outgoing, lastFace, cErr = fg.txEdges(txCtx, m, tx, id, face, cascade, readableSiblings)
-		if cErr != nil {
-			return cErr
-		}
-		var dErr error
-		res, dErr = tx.DeleteFace(txCtx, entity.Ref{ID: id, Face: face})
-		if dErr != nil {
-			return fmt.Errorf("delete face: %w", dErr)
-		}
-		// The store decides "last face" again under its own lock. Every edge
-		// it removed must be one authorized above; otherwise fail, so a
-		// transactional backend rolls the delete back.
-		if eErr := requireAuthorizedEdges(res.DeletedRelations, incoming, outgoing); eErr != nil {
-			return eErr
-		}
-		return auditFaceDelete(txCtx, m, tx, current, res)
-	})
-	if txErr != nil {
-		undoFailedDelete(ctx, m, fg.undo, txErr)
-		// A non-transactional backend can fail part-way with some relation
-		// files already gone (TKT-A23L87); record those, as DeleteEntity does.
-		m.recordPartialCascade(ctx, "cascade:delete-entity:"+id, res, &cascadeCapture{incoming: incoming, outgoing: outgoing})
-		return nil, txErr
-	}
-
-	// Version capture and relation attribution after commit, exactly
-	// as DeleteEntity orders them and for the same reasons.
-	m.recordDeleteVersion(ctx, current)
-	notifyAliasesOfFaceDelete(ctx, m.deps.AliasRewriter, id, face)
-	notifyDeletedStates(ctx, m.deps.AliasRewriter, []*entity.Entity{current})
-	if lastFace {
-		// The entity is gone, not just a face of it.
-		m.notifyAliasesOfDelete(ctx, id)
-	}
-	ref := entity.FormatStateRef(id, face)
-	for _, rel := range res.DeletedRelations {
-		m.recordRelationVersion(ctx, store.VersionOpDelete, rel, lineage[rel.Identity()], "", "", "cascade:delete-face:"+ref)
-	}
-
-	// The face's references are gone; bytes no remaining face references
-	// go with them (ruling 4, RR-0SD5ER). A whole-family delete needs no
-	// such step: the store removes every byte with the last face.
-	if len(metamodel.FileProperties(m.deps.Meta, current.Type)) > 0 {
-		releaseUnreferencedFiles(ctx, m.deps, id)
-	}
-
-	return &entity.DeleteResult{
-		DeletedEntities:  []*entity.Entity{current},
-		DeletedRelations: res.DeletedRelations,
-	}, nil
+	return runDeletion(ctx, m, d)
 }
 
 // faceDeleteEdges collects the edges a delete of id@face is checked against.
@@ -3178,6 +2862,7 @@ func requireAuthorizedEdges(deleted []*entity.Relation, authorized ...[]*entity.
 func (m *Manager) RenameEntity(
 	ctx context.Context, oldID, newID string, opts entity.RenameOptions,
 ) (*entity.RenameResult, error) {
+	ctx = withStoreAttribution(ctx)
 	// A rename re-keys the whole FAMILY (store.RenameEntity takes no face),
 	// hidden faces included, so it is authorized at family level: by a
 	// `rename:` grant on a faced type, never by the faces this entity stores
@@ -3337,6 +3022,7 @@ func (r *familyRename) inTx(
 	if mErr := requireManualID(r.m.deps.Meta, family); mErr != nil {
 		return nil, nil, mErr
 	}
+	r.authorized.forgetRowDependent(r.m.deps.ACL)
 	if aErr := r.m.authorizeRename(ctx, r.oldID, family, r.authorized); aErr != nil {
 		return nil, nil, aErr
 	}
@@ -3428,7 +3114,7 @@ func (r *familyRename) record(ctx context.Context, renamed []*entity.Entity) {
 		// so a renamed entity's history is walkable back to its former id. Only
 		// the choke-point knows old->new; a later sweep sees the renamed entity
 		// as an ordinary update and cannot reconstruct this link.
-		rec := VersionRecord{Op: store.VersionOpRename, PrevID: oldID}
+		rec := store.VersionInput{Op: store.VersionOpRename, PrevID: oldID, ContentAt: e.UpdatedAt}
 		if source, ok := r.prevFaces[e.Face]; ok && source != e.Face {
 			rec.PrevFace, rec.HasPrevFace = source, true
 		}
@@ -3528,6 +3214,9 @@ func (m *Manager) CreateRelation(
 	if _, gErr := m.deps.Store.GetRelation(ctx, key); gErr == nil {
 		return nil, fmt.Errorf("%w: %s --%s--> %s", ErrRelationAlreadyExists,
 			entity.FormatStateRef(key.From, key.FromFace), key.Type, key.To)
+	}
+	if err := checkRelationCreate(ctx, m, key, nil); err != nil {
+		return nil, err
 	}
 
 	// Auto-assign managed order properties (_order_out / _order_in) when
@@ -3638,7 +3327,7 @@ func prepareRelationFrom(
 		return nil, fErr
 	}
 	if aclErr := m.authorizeAndAudit(ctx,
-		RelationCreateRequest(m.deps.Meta, relType, source.typ, from, key.FromFace)); aclErr != nil {
+		RelationCreateRequest(m.deps.Meta, relType, source.typ, source.authID(from), key.FromFace)); aclErr != nil {
 		return nil, aclErr
 	}
 
@@ -3869,6 +3558,7 @@ func (m *Manager) DeleteRelation(ctx context.Context, key entity.RelationKey) er
 // conditional on the relation's version, compared inside the delete's
 // transaction ([deleteRelationIfVersion]).
 func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, expect store.EntityVersion) error {
+	ctx = withStoreAttribution(ctx)
 	from, face, relType := key.From, key.FromFace, key.Type
 	if err := validTail(face); err != nil {
 		return err
@@ -3893,6 +3583,12 @@ func deleteRelation(ctx context.Context, m *Manager, key entity.RelationKey, exp
 			return srcErr
 		}
 		return fmt.Errorf("delete relation: %w", store.ErrNotFound)
+	}
+	if gateErr := checkStoredRelationRemove(ctx, m, key); gateErr != nil {
+		if errors.Is(gateErr, store.ErrNotFound) {
+			return fmt.Errorf("delete relation: %w", gateErr)
+		}
+		return gateErr
 	}
 	ctx, err := spendRelationBudget(ctx, m.deps, triggers.EventRelationRemoved, relType)
 	if err != nil {
@@ -3942,7 +3638,8 @@ func relTypeIsOrdered(meta *metamodel.Metamodel, relType string) bool {
 // or unique conflict as a refusal, anything else wrapped.
 func updateWriteError(err error, hook hookApplied) error {
 	var invalid *ValidationError
-	if errors.As(err, &invalid) {
+	var forbidden *acl.ForbiddenError
+	if errors.As(err, &invalid) || errors.As(err, &forbidden) {
 		return err
 	}
 	// A derived unique-property index can reject an update whose (possibly

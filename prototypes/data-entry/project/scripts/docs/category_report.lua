@@ -4,7 +4,7 @@
 --
 -- This is the Lua equivalent of the `category_report` view, but rendered
 -- as a single scrolling markdown doc with clickable form links built via
--- rela.url. Drive it from data-entry.yaml:
+-- rela.url. Drive it from app.yaml:
 --
 --   documents:
 --     category_overview:

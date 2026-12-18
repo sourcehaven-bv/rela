@@ -10,7 +10,7 @@ func init() {
 	Register(&DataEntryCleanupMigration{})
 }
 
-// DataEntryCleanupMigration removes redundant properties from data-entry.yaml
+// DataEntryCleanupMigration removes redundant properties from app.yaml
 // that can be auto-resolved at runtime. When provided with a metamodel (via
 // WithMetamodel), it can detect and remove:
 //   - widget matching the type→widget mapping
@@ -51,9 +51,9 @@ func (m *DataEntryCleanupMigration) Name() string {
 
 func (m *DataEntryCleanupMigration) Description() string {
 	if m.meta != nil {
-		return "Remove redundant properties from data-entry.yaml (using metamodel)"
+		return "Remove redundant properties from app.yaml (using metamodel)"
 	}
-	return "Remove default widgets from data-entry.yaml"
+	return "Remove default widgets from app.yaml"
 }
 
 func (m *DataEntryCleanupMigration) FileTypes() []FileType {

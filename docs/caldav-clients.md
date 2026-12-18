@@ -124,6 +124,19 @@ a CalDAV client cannot be used to probe permissions; the HTTP API still answers
 `403`. A denied **create** still answers `404`, since nothing exists at that
 href to serve back.
 
+Adding an existing to-do to a collection it is not in yet answers `403` for
+every refusal: the ACL, a `relations:` rule, a limit on the number of
+memberships, or a refused change to its fields. The answer is the same for
+each cause. A
+success would make Thunderbird finish a move by deleting the to-do from the
+old collection, and the to-do would end up in no collection. Taking a to-do
+out of a collection answers `403` when that is refused. Editing a to-do that
+is already in the collection keeps the success answer described above. So does
+an edit from a client that last saw the to-do in a collection it has since left
+in rela: the to-do is not moved back. That
+Thunderbird stops a move after the `403` follows from its order of requests,
+but has not been observed on the wire.
+
 The table above records behaviour observed against `403`, before that change.
 
 **`500` is shown as success by both**, which is defensible — a to-do client

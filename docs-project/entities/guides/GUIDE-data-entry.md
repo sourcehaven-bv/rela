@@ -9,12 +9,12 @@ summary: "Config-driven web UI for entity management"
 ---
 
 The data entry application provides a web-based UI for creating, editing, and browsing entities
-stored in a rela project. It is configured entirely through a `data-entry.yaml` file placed
+stored in a rela project. It is configured entirely through an `app.yaml` file placed
 alongside your `schema.yaml`.
 
 ## Overview
 
-A `data-entry.yaml` file defines:
+An `app.yaml` file defines:
 
 - **App metadata** - Name and description shown in the UI
 - **Git settings** - Protected branches that require pull requests
@@ -30,8 +30,12 @@ A `data-entry.yaml` file defines:
 - **Documents** - Read-only rendered markdown panels attached to entity views, composed via shell commands or Lua scripts
 - **User Defaults** - Per-user default values for properties and relations, configurable via Settings page
 
-The file drives the entire UI without writing any code. The server reads `data-entry.yaml` and
+The file drives the entire UI without writing any code. The server reads `app.yaml` and
 your `schema.yaml` together, validates them, and serves a fully functional CRUD application.
+
+> **Renamed.** This file was called `data-entry.yaml`, and `RELA_DEV_USER` was
+> called `RELA_DATAENTRY_USER`. rela refuses a project or environment that has
+> only the old name. Rename the file with `git mv data-entry.yaml app.yaml`.
 
 ### Loading and saving feedback
 
@@ -218,9 +222,9 @@ server processes, see "Multiple writers" in the postgres guide.
 
 ## Quick Start
 
-### 1. Create data-entry.yaml
+### 1. Create app.yaml
 
-Place a `data-entry.yaml` in your project root (next to `schema.yaml`):
+Place an `app.yaml` in your project root (next to `schema.yaml`):
 
 ```yaml
 version: "1.0"
@@ -271,7 +275,7 @@ rela-deck -project /path/to/project
 Or with a custom config path:
 
 ```bash
-rela-deck -project /path/to/project -config /path/to/data-entry.yaml
+rela-deck -project /path/to/project -config /path/to/app.yaml
 ```
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
@@ -371,7 +375,7 @@ ui:                        # Optional: settings each UI keeps for itself
 
 ### Settings for one UI (`ui:`)
 
-Most of `data-entry.yaml` is served by the API, so every UI can use it. The
+Most of `app.yaml` is served by the API, so every UI can use it. The
 `ui:` block holds the settings only one UI reads. Each key under `ui:` is the
 name of a UI, and its value belongs to that UI. The name is lower case,
 starts with a letter, and has at most 32 letters, digits and dashes.
@@ -392,7 +396,7 @@ with a message that names the new place; merge the two by hand.
 
 ### Reloading the file while the server runs
 
-The server watches `data-entry.yaml` and reloads it when the file changes. A
+The server watches `app.yaml` and reloads it when the file changes. A
 reload runs the same checks as startup. The file must parse and pass validation
 against the schema. Every `script:` it names for an action, a document or an
 `export_render` override must exist.
@@ -677,8 +681,8 @@ is `purple`.
 
 This is the one list of color names. Every key that takes a color accepts
 every hue and alias: `styles:`, a list group's `color`, and the `color` of a
-calendar, gantt or sankey source. Only `styles:` and the dashboard matrix also
-take a shade or your own name.
+calendar, gantt or sankey source. `styles:`, the dashboard matrix and a list
+group's `color` also take a shade or your own name.
 
 Every hue except `purple` has the shades `50`, `100`, `200`, `300`, `400`,
 `500`, `600`, `700`, `800` and `900`. `50` is the lightest and `900` the
@@ -1631,7 +1635,7 @@ Notes:
 When the project has `flows.yaml`, the entity page of a subject shows a
 Flows panel: its runs, why each waits, a form for the step and a diagram
 with the current state. The sidebar gets **Flow tasks** and **Flow
-runs**. Nothing in `data-entry.yaml` configures them. See
+runs**. Nothing in `app.yaml` configures them. See
 [Flows](flows.md#doing-a-step).
 
 ## Channels
@@ -1708,12 +1712,12 @@ server then logs a warning instead of refusing the file, so you can add the
 block before you turn realtime on.
 
 The two files are checked against each other whenever either changes. A
-`data-entry.yaml` reload that breaks the block is refused. After a
-`realtime.yaml` reload, the server reads `data-entry.yaml` from disk again
+`app.yaml` reload that breaks the block is refused. After a
+`realtime.yaml` reload, the server reads `app.yaml` from disk again
 and checks it against the new file. If that check fails, the new
 `realtime.yaml` is still applied, because realtime itself is valid, the
-previous `data-entry.yaml` keeps working, and open browsers get a
-`config-error` event that names `data-entry.yaml` and says `realtime.yaml`
+previous `app.yaml` keeps working, and open browsers get a
+`config-error` event that names `app.yaml` and says `realtime.yaml`
 was applied. `rela validate` and the Configure space run the same check.
 
 The block is served in `GET /api/v1/_config` as `channels`, next to `forms`.
@@ -2225,7 +2229,7 @@ lists:
 `header` and `footer` add admin-authored context to a list — a short
 description, links to relevant guides, or a process note. Both accept Markdown
 (GFM: headings, lists, links, emphasis, tables) and render as sanitized HTML
-above and below the list respectively. Content is authored in `data-entry.yaml`
+above and below the list respectively. Content is authored in `app.yaml`
 only; there is no in-app editor.
 
 ```yaml
@@ -2341,7 +2345,7 @@ the column out, because busy state is live and differs per reader.
 | Lists only | On a dashboard card or a view section column it is a config error. |
 
 These rules are checked by `rela validate`, when the server starts, when
-`data-entry.yaml` is reloaded and when you save in Configure. With realtime
+`app.yaml` is reloaded and when you save in Configure. With realtime
 off the column loads with a warning and shows nothing. See the busy
 indicator section of the realtime guide for when it updates.
 
@@ -2551,8 +2555,8 @@ kanbans:
       title: title
 ```
 
-**A condition that does not compile is a startup error**, naming the view and
-the offending attribute:
+**`rela validate` refuses a condition that does not compile**, naming the view
+and the offending attribute:
 
 ```text
 view condition errors:
@@ -2562,13 +2566,11 @@ view condition errors:
 
 (One line in the real output; wrapped here to fit.)
 
-That is deliberate — a filter that silently matches nothing is far harder to
-notice than a server that refuses to start.
-
-A condition that stops compiling after a hot reload of `data-entry.yaml` does
-not stop the server. The problem is logged once per reload, and that list or
-kanban answers with an error (HTTP 500) until the condition is fixed. It never
-falls back to showing every row. Other lists keep their conditions.
+The server does not check this before it starts. At startup and after each
+reload of `app.yaml` it logs the problem, and that list or kanban answers with
+an error (HTTP 500) until the condition is fixed. It never falls back to showing
+every row. Other lists keep their conditions. Run `rela validate` before you
+deploy a change.
 
 #### It is a different language from `filters:`
 
@@ -2889,7 +2891,7 @@ Rules:
   the lock is whole-property granularity, not per-operator — a static
   `filter[date][gte]=2024-01-01` blocks *any* URL filter on `date`,
   including `filter[date][lte]`. If you need a range combined with a static
-  lower bound, define both bounds in `data-entry.yaml` rather than via URL.
+  lower bound, define both bounds in `app.yaml` rather than via URL.
 - Text-input filters debounce at 250ms — typing into a search filter only
   fires one backend request after you stop typing, not one per keystroke.
 - Clearing all filters from the FilterBar removes every `filter[*]` param
@@ -2983,7 +2985,7 @@ lists:
 | Key        | Type   | Description |
 |------------|--------|-------------|
 | `property` | string | The property to group by. Required. It must be a single value, not a `list: true` property. |
-| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (a hue or alias from [Color names](#color-names)). Needs an enum property. |
+| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (any [color name](#color-names): a hue such as `red`, a shade such as `red/700`, or a name under `palette.colors`). Needs an enum property. |
 | `buckets`  | string or map | `relative` groups a date by how far away it is; a map such as `{ by: month }` groups it by calendar unit. See [Date buckets](#date-buckets). |
 | `labels`   | map    | Section titles for the date buckets. Only with `buckets`. |
 | `max_rows` | int    | How many rows the list loads, from 1 to 2000. Default 500. |
@@ -3231,6 +3233,222 @@ rows is refused with `invalid_page`. The response's `_actions` holds a
 `create:<type>` entry for each type the caller may create.
 
 `GET /api/v1/{type}?list_id=<id>` refuses a list with several types.
+
+## Queries
+
+A query is a named selection of entities that an app reads by name. rela
+applies the whole selection on the read, so every app that names the query gets
+the same rows. How the rows look (columns, boards, colours) belongs to the app.
+
+```yaml
+queries:
+  open_tickets:
+    entity_type: ticket
+    where: "entity.status ~= 'done'"
+    filters:
+      - property: kind
+        operator: "!="
+        value: spike
+    sort:
+      - property: priority
+        direction: desc
+    marks:
+      late: "entity.due ~= nil and entity.due < today()"
+    params:
+      status: { property: status }
+      late: { mark: late }
+      owner: { relation: assigned-to, direction: outgoing }
+    facets: [status, priority]
+    anchors:
+      - relation: affects
+        direction: outgoing
+```
+
+| Field          | Description                                                                                  |
+| -------------- | -------------------------------------------------------------------------------------------- |
+| `entity_type`  | The type the query reads. Give this or `entity_types`                                        |
+| `entity_types` | The types of a [query over several types](#several-types-in-one-query)                       |
+| `where`        | Condition over the entity, in the language of a list's [`condition:`](#conditions-condition) |
+| `filters`      | [Static filters](#static-filters), as on a list                                              |
+| `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
+| `sort`         | Default order                                                                                |
+| `marks`        | Named conditions. A param can switch one on                                                  |
+| `params`       | Parameters a request may set. Each names one `property`, `mark`, `query_scope` or `relation` |
+| `facets`       | Properties a request may group by                                                            |
+| `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
+
+Names of queries, marks and params start with a lowercase letter and hold only
+lowercase letters, digits and underscores, up to 64 characters. rela checks the
+section when it loads the project and refuses an unknown property, relation,
+scope or operator. A `where` or mark that does not compile is refused by
+`rela validate` only: the server starts, logs the problem, and answers a read
+that uses the condition with HTTP 500. A filter needs a value, and a property
+takes one filter per operator; use `where` for anything else. An anchor or a
+relation param needs `direction` when a type is on both sides of the relation,
+or when the query's types are on different sides.
+
+### Reading a query
+
+Name the query in `query_id` on the list read of its type:
+
+```http
+GET /api/v1/tickets?query_id=open_tickets&p.status=open&p.status=review
+GET /api/v1/tickets?query_id=open_tickets&p.late=true&group_by=status
+GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
+GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
+```
+
+| Parameter           | Description                                                                         |
+| ------------------- | ----------------------------------------------------------------------------------- |
+| `p.<param>`         | Value of a declared param. Repeat it to match any of several values                 |
+| `via` and `context` | Rows related to entity `context` through the anchor with index `via`, counting from 0 |
+| `group_by`          | One or more declared facets                                                         |
+| `sort`              | A declared facet, a property of the query's `sort:`, or `title`                     |
+| `q`                 | Search text, as on a list read                                                      |
+
+`group_by` takes a single-valued text, enum or date property. Other facets can
+only be sorted by.
+
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
+Rows read through `via` follow the relation's manual order when the relation is
+orderable on the side of `context` and neither the request nor the query sorts.
+
+A `mark` or `query_scope` param takes `true` or `false`.
+
+A `relation` param takes ids of related items, separated by commas, or the
+param repeated. It keeps the rows that are linked to one of them over the
+relation. `direction` is seen from the row, as on an anchor: `incoming` means
+the relation points to the row. An id may name a face, as `context` can. The
+param works like a second anchor. It narrows the rows of `via`, of a page tab
+and of the other params, and it never compares titles. An id the reader cannot
+see, an id that does not exist and an id of another type add no rows, the same
+as an item without links. A param without ids does not narrow the rows. A
+request names at most 20 ids in all relation params, each of at most 256
+bytes; more is a `400`. `GET /api/v1/_queries/{id}/rows` takes the param as
+well. Paging and the other
+list parameters that do not select rows work as on a list read.
+
+A parameter the query does not declare is refused with `400`. An unknown query,
+or a query of another type, is a `404`. A `context` the reader cannot see gives
+the same `404` as one that does not exist.
+
+When the query's own `sort` names a property that `visible:` hides from the
+reader, the rows come in order of their id, and `meta.sort_ignored` names the
+property. A sort that the request asks for is refused with `400` instead, and so
+is a query with a filter on a hidden property. At startup rela warns about each
+property a query uses that some role cannot see.
+
+### Several types in one query
+
+List the types in `entity_types` in place of `entity_type`. The rows of all types
+come back as one list, with one order and one total:
+
+```yaml
+queries:
+  my_open_work:
+    entity_types: [ticket, bug]
+    where: "entity.status ~= 'done'"
+    sort:
+      - property: due
+    anchors:
+      - relation: assigned-to
+        direction: outgoing
+```
+
+An abstract type stands for all its variants. A query has at most 20 types. Each
+type must fit the whole query:
+
+- Every property that the query filters, sorts or groups on has the same
+  definition on every type. A roll-up is refused.
+- `where` and each mark are valid for every type, and every type has the
+  `query_scope`.
+- Every type is on the same side of an anchor's relation.
+
+rela checks this when it loads the project. A new variant of an abstract type
+can therefore make an existing query invalid.
+
+Read the rows by the name of the query:
+
+```http
+GET /api/v1/_queries/my_open_work/rows?sort=-due&page=2
+GET /api/v1/_queries/my_open_work/rows?via=0&context=USR-1
+```
+
+This address also serves a query with one type. `GET /api/v1/{type}?query_id=`
+answers `404` for a query with several types.
+
+The address takes the params of the query, `page`, `per_page`, `sort`, `q`, `via`
+and `context`, `include`, `field_verdicts`, `comment_counts`, `world` and `as_of`.
+It refuses every other parameter with `400`, also `group_by`. `include` goes at
+most three relations deep. `q` has at most 1,000 characters and does not combine
+with `as_of`. See [Limits of a list read](#limits-of-a-list-read) for the limits
+that hold on every address with rows.
+
+For a query with several types:
+
+- `sort=title` needs the same definition of `title` on every type.
+- Without a sort the rows come in order of their id, also with `via`. The manual
+  order of a relation is not used.
+- `page` × `per_page` × the number of types is at most 10,000. A deeper page is a
+  `400`, and `has_more` is `false` on the last page within the limit.
+- The database selects the rows of most queries. Otherwise rela reads the rows of
+  each type and selects them itself. It then reads at most 20,000 rows that the
+  reader can see, and answers `422` (`read_too_large`) when there are more. This
+  can differ per role, because a hidden property can keep the database from
+  selecting the rows. Narrow the query with `filters`, a param or `via`.
+
+**A query is not access control.** Every read still goes through the ACL, and
+anyone who may read the type can also read it without `query_id`. Use `acl.yaml`
+to restrict what a role can see.
+
+### Limits of a list read
+
+These rules hold for `GET /api/v1/{type}`, `/api/v1/_lists/{id}/rows` and
+`/api/v1/_queries/{id}/rows`. A request that breaks one gets a `400`, unless the
+table says otherwise.
+
+| Part | Rule |
+| ---- | ---- |
+| Query string | rela must be able to parse it, and every value must be valid UTF-8 text without a NUL character |
+| `sort` | At most 100 different properties. When it names a property again, only the first counts |
+| `page` | `page` × `per_page` must fit a 64-bit number (`invalid_page`). A smaller page past the end is empty |
+| `q` | See [Limits of a search](#limits-of-a-search) |
+
+The `Link` header gives the first, previous, next and last page of the same
+request. rela leaves the header out when it is longer than 2 KB, because a proxy
+can refuse a long header. `meta` in the answer always holds `total`, `page`,
+`per_page` and `has_more`. Use those to ask the next page: repeat the request with
+another `page`.
+
+### Limits of a search
+
+A search text (`q` on a list read or on `/api/v1/_search`, a `query:` in the
+configuration, `rela.search` in a script, or `search_entities` in MCP) has at most
+50 different words of at most 1,000 characters. A word that is repeated counts
+once. The filters in a search, such as `type:ticket`, do not count.
+
+With the search index of a project in files, `*` in a word stands for any letters
+and `?` for one letter. These limits hold for words with `*` or `?`:
+
+- A search has at most five of them, of at most 100 characters each.
+- A word with `*` has at most five wildcards.
+- A word that starts with a wildcard needs three letters in a row: `*port` works,
+  `*rt` does not.
+
+A word of only `*` finds everything. A word of only `?`, `??` or `???` finds every
+row with a word of that length. These four need no letters.
+
+A search over a limit does not run. The API answers `400` (`invalid_search`), and a
+script or MCP gets an error that names the limit. The limits look at the search
+text only, never at the stored rows, so an error tells nothing about rows the
+reader cannot see.
 
 ## Views
 
@@ -3485,8 +3703,9 @@ traverse:
   `to:` types of a `follow:` relation, the `from:` types of a
   `follow_incoming:` relation, and every type for `mentioned_by`. A `where:`
   on `type` runs first and narrows that set. If the condition does not
-  compile for one of the types, `rela validate` and the server refuse the
-  config and name the view, the step and the type.
+  compile for one of the types, `rela validate` refuses the config and names
+  the view, the step and the type. The server logs the same message and
+  starts, and the view then fails with an error.
 - A property that another collected type declares, but this entity's type
   does not, reads as `nil`. So `entity.status == 'gereed'` is false for a type
   without a status, and `entity.status ~= 'gereed'` is true. Note the
@@ -3555,6 +3774,7 @@ sections:
 | `group_by`      | string | Property to group entities by                           |
 | `empty_message` | string | Text shown when the collection is empty                 |
 | `hide_empty`    | bool   | Leave the section out when the collection is empty (see below) |
+| `hide_empty_fields` | bool | Leave out fields without a value (`properties` on `source: entry`; see below) |
 | `hide_type`     | bool   | Leave the entity type label off the rows (`list`, `cards`, `content`; see below) |
 | `hide_id`       | bool   | Leave the entity ID off the rows (`list`, `cards`, `content`, `nested`; see below) |
 | `permission`    | string | Show the section only to holders of this permission (see below) |
@@ -3814,6 +4034,42 @@ one.
 - **Without `source:`.** The section has no collection to check.
 - **In a form's `side_panel`.** The side panel does not support it. Its
   sections carry Add and Link buttons, which would disappear with the section.
+
+### Hiding empty fields
+
+A `properties` section shows every field it lists, and a field without a
+value shows as "Empty". Set `hide_empty_fields: true` to leave those fields
+out of the entity page:
+
+```yaml
+sections:
+  - heading: Details
+    source: entry
+    display: properties
+    hide_empty_fields: true
+    fields:
+      - property: status
+      - property: due_date
+      - property: customer_reference
+```
+
+A field counts as empty when it has no value, a blank text, or an empty list.
+`false` and `0` are values. A file field with an attachment is not empty, and a
+relation field is empty when it shows no targets. A field stays on the page
+when it has comments, when it is locked by git-crypt, and in an editable
+section when it is required.
+
+Below the fields, a button shows the hidden fields, and hides them again. The
+browser remembers the choice for every page. A field the page showed with a
+value, or that you edited, stays while you are on the entity, so clearing it
+in place does not make it disappear. The edit form always shows every field.
+
+A field that `visible:` hides from the reader counts as empty. The page shows
+such a field as "Empty" without this key, so it hides with the fields that
+have no value.
+
+Config load refuses `hide_empty_fields` on any other section and in a form's
+`side_panel`.
 
 ### Sections the reader cannot use
 
@@ -4219,6 +4475,7 @@ entity_views:
 | `duplicate`   | mapping | Narrows what a duplicate of this type copies — see below |
 | `mentioned_by_panel` | bool | `false` hides the built-in "Mentioned by" panel on this type's page |
 | `mentioned_by_hide_id` | bool | `true` leaves the entity ID off the rows of that panel |
+| `change_log` | mapping | Shapes the Changes tab of this type's page — see below |
 
 An entry may carry any of these fields. An entry that declares none is a
 load error, since it configures nothing. The former `detail_view` field is
@@ -4229,6 +4486,42 @@ The "Mentioned by" panel lists the entities whose body mentions the one on the
 page. It is shown by default. It is hidden when `mentioned_by_panel` is
 `false`, and when the type's view collects backlinks itself through a
 [`mentioned_by` step](#backlinks-mentioned_by).
+
+#### Change log
+
+`change_log` shapes the Changes tab on this type's entity page. The server
+applies it to `GET /api/v1/_changes/<type>/<id>`, so every client gets the
+same list.
+
+```yaml
+entity_views:
+  ticket:
+    change_log:
+      combine_within: 10m
+      hide_properties: [sync_hash]
+      hide_system: true
+      show_values: true
+```
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `combine_within` | duration | Combines consecutive updates by the same person, tool and trigger into one entry while the entry spans at most this long. From `1s` to `24h`; empty or `0` combines nothing. |
+| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties is left out. |
+| `hide_system` | bool | Leaves out changes by `system:*` and `integration:*` identities and by the identity provider webhook. |
+| `show_values` | bool | Shows the old and new value of each changed property. Default `true`. |
+
+A combined entry carries `count`, `first_seq` and `first_time`, and lists
+every property its updates changed. A combined property shows the value
+before the first update and after the last one.
+
+Values are kept at write time, beside the audit record, on the SQLite and
+PostgreSQL backends; see [the audit log guide](audit-log.md). A property
+shows its values only when the reader may see its past values on every row
+of the type. Otherwise the entry names the property without values, or
+leaves it out where the reader may not see it at all.
+
+These settings only leave changes out or combine them. They are not access
+control: the global audit view and `/api/v1/_audit` still show every record.
 
 #### Mentions after a rename
 
@@ -4555,7 +4848,7 @@ dashboard:
 | `width`      | string | `normal` (default), `wide` or `full`: how much of the row the card takes    |
 | `hide_empty` | bool   | Leave the card out when its list or query has no rows for the reader. Not on a `line` card |
 | `permission` | string | Hide this card from principals who do not hold the named ACL permission     |
-| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows |
+| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows, or `{ along, max_depth }` ([rows along a path](#rows-along-a-path)) |
 
 ### Hiding an empty card (`hide_empty:`)
 
@@ -4822,7 +5115,7 @@ number of normal cards that fills a row.
 ### Editing list cards in Configure
 
 The Configure space edits query cards only. Write `list:`, matrix and ratio
-cards in `data-entry.yaml`. The Configure space does not edit `width` either;
+cards in `app.yaml`. The Configure space does not edit `width` either;
 editing a card there keeps the width it has.
 
 ### Hiding cards a user cannot use (`permission`)
@@ -4979,7 +5272,7 @@ page itself does not list commands.
 
 In the Configure space, the Dashboard screen edits the default dashboard and
 every named one; pick a dashboard at the top of the screen. Adding or renaming
-a named dashboard is done in `data-entry.yaml`.
+a named dashboard is done in `app.yaml`.
 
 #### Entity dashboards
 
@@ -5765,7 +6058,7 @@ Boards support the same admin-authored info regions as lists — see
 [Header and footer info regions](#header-and-footer-info-regions) under Lists
 for the full description. `header` and `footer` accept Markdown, render as
 sanitized HTML above and below the board, and are authored in
-`data-entry.yaml` only.
+`app.yaml` only.
 
 ```yaml
 kanbans:
@@ -6436,8 +6729,23 @@ Its "⋯" menu offers what the entity's full page offers the same user: its
 commands and copies, Edit, its other faces, History, the export formats,
 Duplicate and Delete.
 
-Only `list:` entries can open as a flyout. On any other entry, or with a value
-other than `page` or `flyout`, `open:` is a config error.
+A named dashboard also accepts `open: flyout`. Deck shows the dashboard
+and a tab for the reader’s piles in the same panel. For example:
+
+```yaml
+navigation:
+  - label: My tasks
+    dashboard: my_tasks
+    open: flyout
+builtins:
+  piles: {hidden: true}
+  nav_filter: {hidden: true}
+  theme: {hidden: true}
+```
+
+These optional settings hide the automatic pile groups, the navigation
+filter and the theme switch in the sidebar. Explicit pile links stay in
+place. The reader can still change the theme in Settings.
 
 A list with [`group_by`](#grouping-group_by) shows its rows under section
 headings in the flyout too. Only sections with rows are shown. The flyout
@@ -6996,7 +7304,7 @@ navigation:
 | `page`      | An [entity page](#entity-pages) for the list's entity type. An entry opens that page for its entity. Without `page`, an entry opens the entity's detail view. |
 | `limit`     | The most entries to show, from 1 to 50. The default is 20. |
 | `initial`   | A letter badge in front of each entry. Set `property` for the first letter of one of the row's properties, or `relation` for the first letter of a related entity's title, such as the owner. `direction` picks the side of the relation, and is needed only when the relation connects the type to itself. |
-| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
+| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. In a space with [`after_create: stay`](#spaces) the current page stays instead. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
 | `status`    | A count of related rows on each entry. See [Counts and children](#counts-and-children). |
 | `children`  | Related rows one level under each entry. See [Counts and children](#counts-and-children). |
 
@@ -7135,7 +7443,7 @@ role_relations:
     confers: customer
     requires_permission: customers.manage
 
-# data-entry.yaml
+# app.yaml
 navigation:
   - label: "My account"
     list: my_accounts
@@ -7325,6 +7633,7 @@ spaces:
 | `permission` | no       | Hide the space from the switcher for users who lack this ACL permission |
 | `home`       | no       | The page the space opens on: one navigation destination |
 | `create`     | no       | Entity types the Create menu offers in this space, in order |
+| `after_create` | no     | `open` (default) or `stay`: where the app goes after a create; see below |
 | `quick_create` | no     | Up to three quick create actions; see below |
 | `navigation` | no       | The space's sidebar, in the same shape as [Navigation](#navigation) |
 | `builtins`   | no       | Hide or gate the built-in sidebar rows in this space; see [Built-in sidebar rows](#built-in-sidebar-rows-builtins) |
@@ -7386,6 +7695,26 @@ the view's own order. A type the space does not create is not added. On an
 narrows to the types it can link, then orders them by the open tab. The
 entity view (`/entity/<type>/<id>`) and documents keep `create:` order. There
 is no setting for this.
+
+**`after_create:`** says where the app goes after an item is created from
+the space's Create menu or from the "+" of a sidebar group:
+
+| Value            | After a create                                                   |
+| ---------------- | ---------------------------------------------------------------- |
+| `open` (default) | The new item's page opens                                         |
+| `stay`           | The current page stays and refreshes. A message names the new item and has an Open button |
+
+Both values create in a dialog over the current page. This is a different
+setting from a section's `create: { flow: }`, which chooses between that
+dialog (`modal`) and a full-page form (`page`).
+
+```yaml
+spaces:
+  - id: projects
+    label: "Projects"
+    create: [task, project]
+    after_create: stay
+```
 
 **`permission:`** keeps a space out of the switcher of a user who does not hold
 the permission. It works like `permission:` on a navigation entry. It is a
@@ -7467,6 +7796,8 @@ With spaces configured, the response has three more fields:
   page the space opens on, as a path without the space prefix.
 - `space` is the id of the current space.
 - `create` is the current space's Create menu. It is left out when empty.
+- `after_create` is `"stay"` when the current space sets `after_create: stay`.
+  It is left out otherwise.
 - `navigation` is the current space's navigation, filtered as usual.
 
 Without `spaces:` none of these fields appear.
@@ -7579,6 +7910,8 @@ Every tab of an entity page needs a `scope:`:
   when the relation connects the two types one way only. The list's own
   filters, `query_scope:` and the user's filters still apply, and so does
   `group_by:`. The rows are always a subset of what the user may read.
+- A `list:` or `kanban:` tab can also take `{ along, max_depth }` to show rows
+  further away than one relation. See [Rows along a path](#rows-along-a-path).
 - A `gantt:` tab takes `scope: root`. The timeline starts at the entity. The
   entity's type must be one of the timeline's `sources:`, and one of its
   `hierarchy:` relations must start from that type.
@@ -7591,6 +7924,59 @@ Every tab of an entity page needs a `scope:`:
   detail view, the same screen as `/entity/<type>/<id>`, with its actions.
   A page has at most one detail tab.
 - An entity page cannot show a calendar or the default dashboard.
+
+#### Rows along a path
+
+A `list:` or `kanban:` tab can show rows that are more than one relation away
+from the page's entity. Name the relations to follow in `along:`. A relation
+with a `*` after its name is followed zero or more times, so it reaches
+children, their children, and so on.
+
+An initiative page, for example, can list the tasks of every project under the
+initiative, with all their subtasks:
+
+```yaml
+pages:
+  initiative:
+    entity_type: initiative
+    label: Initiative
+    tabs:
+      - { id: tasks, label: All tasks, list: open_tasks,
+          scope: { along: [contains, has-task, subtask*], max_depth: 6 } }
+```
+
+- `along:` lists relation names in the order they are followed, starting at
+  the page's entity. The syntax is the one of an
+  [`along:` roll-up](schema.md#roll-up-properties). A relation is followed from
+  its `from` side to its `to` side. When the step before it can only stand on
+  the relation's `to` side, it is followed the other way. Use the relation's
+  `inverse:` name to follow it against its direction explicitly.
+- `max_depth:` is the most relations one path may follow, from 1 to 32. It is
+  required when a segment has a `*`. Without a `*` it defaults to the number of
+  segments.
+- The rows are the entities of the tab's type that the path reaches with its
+  last segment, or with an earlier segment that only `*` segments follow. An
+  entity reached by two paths shows once. A cycle ends.
+- The tab's type may not appear earlier on the path. `[has-task, blocks]` on a
+  project page is refused for a task list, because the project's own tasks
+  would be mixed with the tasks they block.
+- Each entity on the way is checked with the user's read access. The path
+  stops at an entity the user may not read, so nothing below it shows or
+  counts. An entity with no version in the user's [world](#worlds-in-the-web-app-and-api) also stops
+  the path.
+- The list's filters, `query_scope:`, `condition:`, sort and grouping apply as
+  on a one-relation tab. The rows are not in relation order.
+- A path follows identity-scoped relations only. A content-scoped or symmetric
+  relation is refused when the configuration loads, and so is a list with more
+  than one entity type.
+- A path that would reach more than 50,000 entities, or follow more than
+  50,000 edges from one entity in one step, is refused with `422
+  read_too_large` rather than shown in part.
+- A row created on the tab is linked to the page's entity when its first
+  segment reaches the tab's type and the path may end there, as with
+  `[subtask*]` on a task page. Otherwise the new row is not linked.
+
+A card of an [entity dashboard](#entity-dashboards) takes the same `scope:`.
 
 #### The detail screen as a page
 
@@ -7688,7 +8074,9 @@ The relation for a created type is chosen as follows:
    in two directions counts as two.
 
 The relation is chosen when the create dialog opens. Each item made with
-"Create & add another" is linked too.
+"Create & add another" is linked too. With
+[`after_create: stay`](#spaces) the page stays open and the tab shows the new
+item; otherwise the new item's page opens.
 
 On an entity page, the Create menu offers only the types it can link by these
 rules. A type for which no link is made is left out, so the offer can change
@@ -8004,7 +8392,7 @@ protocol-relative `//host/...`, and a relative path without a leading slash.
 
 `admin.role` is a display filter, not access control. It hides the link from
 users who cannot use the page. The proxy's admin page must check permissions
-itself. The link targets are not secret: `data-entry.yaml` is config, and a user
+itself. The link targets are not secret: `app.yaml` is config, and a user
 who types the URL gets whatever the proxy allows.
 
 ### Examples
@@ -8038,7 +8426,7 @@ account:
 rela reads the user's own entity for the display name and the avatar. That is
 the entity the principal resolves to: the entity found through acl.yaml's
 `principal_property`, or an entity whose id is the user id itself (for
-example `RELA_DATAENTRY_USER=PERS-JV`). When acl.yaml sets `user_entity_type`,
+example `RELA_DEV_USER=PERS-JV`). When acl.yaml sets `user_entity_type`,
 only an entity of that type counts.
 
 rela reads this entity through the same access rules as every other read. If
@@ -8099,7 +8487,7 @@ Lua script (`script`).
 
 ### Defining Actions
 
-Actions are defined at the top level of `data-entry.yaml`:
+Actions are defined at the top level of `app.yaml`:
 
 ```yaml
 actions:
@@ -8149,7 +8537,7 @@ actions:
 Each action must have exactly one of `set`, `script` or `llm`.
 
 `params` is **static config**, not runtime context: the values come from
-`data-entry.yaml` and are the same for every invocation. The selected
+`app.yaml` and are the same for every invocation. The selected
 entity (for list actions) is exposed separately via the `entity` global —
 see [Lua Action Scripts](#lua-action-scripts).
 
@@ -8387,8 +8775,8 @@ The button appears only when all of these hold:
   language as a list's [`condition:`](#conditions-condition). If it reads a
   property that `visible:` hides from the user, the action is not offered to
   them at all, so a test such as `entity.status ~= 'approved'` cannot pass on
-  a value they cannot see. `related(...)` is not available here. An
-  expression that does not compile is a startup error.
+  a value they cannot see. `related(...)` is not available here.
+  `rela validate` refuses an expression that does not compile.
 - **`permission`**, if given, is held by the user. It is a global named
   permission from a role's `permissions:` list in `acl.yaml`, as on commands
   and documents. As there, the name is not checked against `acl.yaml` at
@@ -8496,7 +8884,7 @@ to control the UI response.
 
 | Source        | Where           | Populated when                                                              |
 | ------------- | --------------- | --------------------------------------------------------------------------- |
-| Static config | `rela.params`   | Always — values from the action's `params:` map in `data-entry.yaml`        |
+| Static config | `rela.params`   | Always — values from the action's `params:` map in `app.yaml`        |
 | Selected row  | `entity` global | Only when invoked against an entity: from a list on a selected row (one call per entity), or from a detail page. The table has `id`, `type`, `face`, `properties`, `content`, `mod_time`, plus `prop(name, default)` and `strip_prefix()` methods |
 
 When invoked from a navigation sidebar button, no entity is selected — the
@@ -8509,7 +8897,7 @@ if entity == nil then
     return { message = "Select a ticket first", message_type = "warning" }
 end
 
--- Static parameter from data-entry.yaml — values are always strings.
+-- Static parameter from app.yaml — values are always strings.
 local strict = rela.params.strict == "true"
 
 -- ... perform validation against entity.id, entity.properties, ... ...
@@ -9088,8 +9476,11 @@ want to come back to: tickets to review, risks to discuss in a meeting, or
 search results to export. Each user keeps their own piles. Nobody else can
 see them.
 
-A pile is a stack. The newest item is at the top, and adding an item that is
-already on the pile does not add it again.
+New items go to the top of a pile. Adding an item that is already there
+does not add it again. In clients with a **Move** action, place one item
+before or after another in your own pile. Its added date stays the same.
+This affects only that pile. It leaves project priorities and everyone
+else's piles unchanged. Declared piles keep their automatic order.
 
 ### Adding to a pile
 
@@ -9122,7 +9513,7 @@ ignores case.
 
 Piles appear in the sidebar with a count of their items. The Piles group shows
 once you have a pile, so make your first one with **Add to pile**. Open a pile
-to see its items grouped by type, newest first. From there you can:
+to see its items in pile order within each type. From there you can:
 
 - tick items and remove them. **Undo** puts them back, at the top of the pile
   rather than where they were;
@@ -9138,7 +9529,7 @@ the previous and next item. Stepping opens the face that is on the pile.
 ### Configuring piles
 
 Piles work without any configuration. The optional `piles:` block in
-`data-entry.yaml` chooses what the pile menu offers:
+`app.yaml` chooses what the pile menu offers:
 
 ```yaml
 actions:
@@ -9270,9 +9661,9 @@ relation, an unknown icon and an unknown key.
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
-- A pile holds at most 500 items. When you add to a full pile, the oldest
-  items are dropped, so the pile keeps the 500 newest. An add never fails
-  because the pile is full. A declared pile drops read items first.
+- A pile holds at most 500 items. When you add to a full personal pile,
+  items drop off the bottom in the order you set. This removes them from
+  the pile only. A declared pile drops read items first.
 - A push by someone else follows stricter limits; see Privacy below.
 - Renaming an entity keeps it on every pile under its new id. Deleting an
   entity removes it from every pile. Deleting one face removes only that face.
@@ -10030,7 +10421,7 @@ the row for no value could not be saved.
 
 ## Commands
 
-Commands let you define shell scripts in `data-entry.yaml` that users can trigger from the UI.
+Commands let you define shell scripts in `app.yaml` that users can trigger from the UI.
 Each command receives context-specific JSON on stdin and streams results back to the browser
 as toast notifications using the `::rela::` line protocol.
 
@@ -10082,7 +10473,7 @@ policy every command must be granted explicitly. Grant via a role's
 `permissions:` list, exactly like `history:read`:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 commands:
   nightly-export:
     label: "Nightly export"
@@ -10226,7 +10617,9 @@ more.
 ### The `::rela::` Line Protocol
 
 Commands communicate results by writing lines to stdout with a `::rela::` prefix followed by
-JSON. Lines without the prefix are treated as log output.
+JSON. Lines without the prefix are treated as log output. A line over 64 KiB is
+cut, ends in `[line cut]` and counts as log output. When a command fails, the
+error shows the last 64 KiB of its stderr.
 
 **Message types:**
 
@@ -10260,7 +10653,8 @@ listed, but without a download button — so write output somewhere under the
 project directory (`out/` above), not to `/tmp`.
 
 `label` is what the user sees and the name the file is saved as. It defaults to
-the basename of `path`.
+the basename of `path`, and is cut at 4 KiB. One run gets a download button for
+at most 1,000 files; later files are listed without one.
 
 The server never sends the file's path to the browser. It sends an opaque
 one-time token, and the download endpoint re-checks the command's
@@ -10275,7 +10669,7 @@ stops working when the permission is revoked or the server is restarted with
 > than for the user. Downloads replace both. The `auto_open` key is still
 > accepted so existing configs keep loading, but it has no effect and is no
 > longer sent to the browser. Run `rela migrate` to remove it from your
-> `data-entry.yaml`.
+> `app.yaml`.
 
 ### Streaming and Cancellation
 
@@ -10342,7 +10736,7 @@ When creating a new entity, default values are resolved in this order (highest p
 
 1. **Entity-type override** from user defaults (e.g., ticket-specific override)
 2. **Global user default** (e.g., `assignee: alice`)
-3. **Form-level default** (from `data-entry.yaml`, e.g., `default: medium`)
+3. **Form-level default** (from `app.yaml`, e.g., `default: medium`)
 4. **Schema default** (from `schema.yaml` type definition)
 
 User defaults never override values explicitly set by the user in the form.
@@ -10776,7 +11170,7 @@ permission granted through a role's `permissions:` list in `acl.yaml` — the
 same mechanism behind `history:read` and the `delegate-*` family:
 
 ```yaml
-# data-entry.yaml
+# app.yaml
 documents:
   sales_review:
     script: docs/sales_review.lua
@@ -10795,7 +11189,7 @@ The menu is **not** filtered: a `document:` navigation entry is shown to every
 principal, and `/api/v1/_config` serves the document config in full. That is
 deliberate and matches the rest of the app — see
 [ACL security](acl-security.md#sidebar-menu-structure-is-principal-independent).
-Your `data-entry.yaml` is an operator-authored file that lives in your repo, so
+Your `app.yaml` is an operator-authored file that lives in your repo, so
 document names, script paths, and permission names are not secrets; hiding them
 from the API would buy nothing and make the menu differ per user for no gain.
 A user may therefore see an entry that 403s, which is the accepted trade: an
@@ -10945,7 +11339,7 @@ When invoked in document mode, the runtime exposes extra context:
 | Variable                   | Meaning |
 |----------------------------|---------|
 | `rela.mode`                | Always `"document"` in this context; `nil` elsewhere |
-| `rela.document.id`         | The key under `documents:` in `data-entry.yaml` |
+| `rela.document.id`         | The key under `documents:` in `app.yaml` |
 | `rela.document.entry_id`   | The address of the entity being rendered: its ID, or `ID@face` for a type that declares faces; **`nil` for a standalone document** |
 
 A script shared between both document kinds should branch on `entry_id`
@@ -11187,7 +11581,7 @@ covered in the **User defaults** section earlier in this guide.
 
 ### Config hot-reload
 
-Editing `data-entry.yaml` to change a document's `script:` or `command:`
+Editing `app.yaml` to change a document's `script:` or `command:`
 takes effect on the next request; open document panels pick up the new
 renderer on their next reload. A reload that fails its checks, for example
 because the new `script:` does not exist, keeps the previous config. See
@@ -11654,7 +12048,7 @@ default_world: published
 
 A handbook should land readers in the world holding the published text.
 
-`default_world` in the `app:` block of `data-entry.yaml` is the older spelling
+`default_world` in the `app:` block of `app.yaml` is the older spelling
 and is deprecated. It must name the schema's default world. Any other value
 fails the load. It does not replace the schema key, which a schema with more
 than one world must set: move the value to `schema.yaml` and remove it here.
@@ -12149,7 +12543,7 @@ app. It edits three files:
 
 - the **data model** in `schema.yaml`: entity types, properties, choice lists,
   relations, query scopes, rules and comments;
-- the **screens** in `data-entry.yaml`: navigation, forms, lists, boards,
+- the **screens** in `app.yaml`: navigation, forms, lists, boards,
   detail views, calendars, timelines and the dashboard;
 - the **automations** in `flows.yaml`: its [triggers](flows.md#triggers),
   which act when a record is created or changes.
@@ -12206,8 +12600,8 @@ The server refuses to start with `--config-editing` in these cases:
 - The project has no `acl.yaml`. Without one, every principal holds every
   permission.
 - It has no identity source. Set the `-jwt-*` flags, `--principal-header`, or
-  `$RELA_DATAENTRY_USER`.
-- Its only identity source is `$RELA_DATAENTRY_USER` and it binds beyond
+  `$RELA_DEV_USER`.
+- Its only identity source is `$RELA_DEV_USER` and it binds beyond
   loopback. That variable verifies nobody: every caller acts as that user.
 - It is the PostgreSQL build. Several nodes share one database there, and a
   save on one would change the schema under the others. The filesystem,
@@ -12248,7 +12642,7 @@ Locked in `schema.yaml`:
 - sections the Configure space does not cover yet, such as `copies`, `worlds`,
   faces and computed properties.
 
-Locked in `data-entry.yaml`:
+Locked in `app.yaml`:
 
 - `permission:` on navigation entries, spaces and dashboard cards;
 - actions, and `export_render` on a list or a detail view;
@@ -12304,15 +12698,15 @@ own access, and refuses one that:
 
 Removing or changing an automation that writes what `acl.yaml` decides
 access by is refused too. A schema change is refused when it makes an
-existing automation break one of these rules, and so is a `data-entry.yaml`
+existing automation break one of these rules, and so is an `app.yaml`
 change that adds a field to a flow step's form. Edit such an automation in
 `flows.yaml` directly.
 
-A `data-entry.yaml` change is checked this way only when it changes the
+An `app.yaml` change is checked this way only when it changes the
 fields of a flow step's form. It is also refused when it adds to a step's
 form a property the flow's `outside_edits:` locks in that step's state, or
 when it leaves a step's form unusable. Make such a change in
-`data-entry.yaml` directly.
+`app.yaml` directly.
 
 You may remove a whole item, such as a property or a form. The
 exception is an item that holds a setting that restricts access or uploads:

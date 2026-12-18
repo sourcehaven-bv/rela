@@ -14,7 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 )
 
-// AccountConfig is the `account:` block of data-entry.yaml: the links the
+// AccountConfig is the `account:` block of app.yaml: the links the
 // SPA's account menu offers, and where the menu finds a person's avatar
 // (TKT-MJTD12). Every key is optional.
 //

@@ -23,6 +23,8 @@ type seams struct {
 	ai        ai.Provider
 	outputDir string
 	flowJobs  flowengine.JobQueue
+	// proposals is set by [WithProposals], which no production build passes yet.
+	proposals proposalsShared
 }
 
 // WithClock sets the clock of the world. It reaches:
@@ -38,6 +40,7 @@ type seams struct {
 //   - the in-memory store's UpdatedAt and soft-delete stamps ([NewInMemory]),
 //     and the soft-delete purge that ages them;
 //   - lease expiry;
+//   - the times of proposals ([WithProposals]);
 //   - the "now" of a scheduled mail template.
 //
 // Audit records and version history stay on the wall clock. They record when
