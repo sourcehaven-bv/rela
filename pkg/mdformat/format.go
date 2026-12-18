@@ -161,7 +161,7 @@ func wrapParagraphs(content string, lineWidth int) string {
 			text := strings.Join(paragraphLines, " ")
 			text = strings.TrimSpace(text)
 			if text != "" {
-				wrapped := wordwrap.WrapString(text, uint(lineWidth)) //nolint:gosec // lineWidth is validated positive
+				wrapped := wordwrap.WrapString(text, uint(lineWidth))
 				// Normalize any runaway inline-code-span padding the renderer
 				// introduced before wrapping (prose context — no fenced content here).
 				result = append(result, normalizeCodeSpanWhitespace(wrapped))

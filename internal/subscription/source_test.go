@@ -84,10 +84,10 @@ func TestItemSource_Links(t *testing.T) {
 		// Markup in the query or fragment is encoded, so the link is
 		// safe to place in a markdown body.
 		"https://a.example/x)![](https://t.example/p.gif)": "https://a.example/x%29%21%5B%5D%28https://t.example/p.gif%29",
-		"https://a)b/":                                    "",
-		"https://x<details>/":                             "",
-		"https://a.example:8a/":                           "",
-		"https://[::1]:8080/x":                            "https://[::1]:8080/x",
+		"https://a)b/":          "",
+		"https://x<details>/":   "",
+		"https://a.example:8a/": "",
+		"https://[::1]:8080/x":  "https://[::1]:8080/x",
 		"https://a.example/?q=![x](https://t/p.gif)#<b>_": "https://a.example/?q=%21%5Bx%5D%28https://t/p.gif%29#%3Cb%3E%5F",
 	} {
 		if got := src.link(in); got != want {

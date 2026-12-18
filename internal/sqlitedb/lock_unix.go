@@ -21,7 +21,6 @@ var errLockHeld = errors.New("lock is held by another process")
 // makes them fragile in a library that cannot see what else the host program
 // opens. flock is tied to the open file description instead.
 func lockFile(f *os.File) error {
-	//nolint:gosec // G115: a file descriptor is a small non-negative int by construction
 	if err := unix.Flock(int(f.Fd()), unix.LOCK_EX|unix.LOCK_NB); err != nil {
 		if errors.Is(err, unix.EWOULDBLOCK) {
 			return errLockHeld
@@ -32,6 +31,5 @@ func lockFile(f *os.File) error {
 }
 
 func unlockFile(f *os.File) error {
-	//nolint:gosec // G115: a file descriptor is a small non-negative int by construction
 	return unix.Flock(int(f.Fd()), unix.LOCK_UN)
 }

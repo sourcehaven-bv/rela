@@ -136,7 +136,7 @@ func NewOutbox(sender Sender, cfg OutboxConfig) (*Outbox, error) {
 	// tying it to a request would cancel delivery when that request finished.
 	// The cancel func is stored on the Outbox and invoked by Stop, which is
 	// nil-safe and idempotent; it is not dropped.
-	ctx, cancel := context.WithCancel(context.Background()) //nolint:gosec // G118: cancel is called by Stop
+	ctx, cancel := context.WithCancel(context.Background())
 
 	return &Outbox{
 		sender: sender,
