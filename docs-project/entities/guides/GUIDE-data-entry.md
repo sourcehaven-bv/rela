@@ -8612,6 +8612,12 @@ expression has no entity, so `entity` and `related(...)` are not available;
 that allows one outgoing edge is replaced; any other relation gets the edge
 added, so an assign never removes edges.
 
+Use `relations: { has_owner: $user }` to link an item to the signed-in
+user's entity. Set `user_entity_type` in `acl.yaml`. The user must be able
+to read that entity. If the user has no matching readable entity, the
+assign omits that relation and leaves any existing link alone. Other
+assigned fields still apply. The normal relation write checks apply.
+
 An entity page can also take an `assign`. A row dropped on a sidebar entry
 generated from that page (`items_from: { page: ... }` or `entities:`) gets it,
 and the relation value `target` names the entry's own entity:
