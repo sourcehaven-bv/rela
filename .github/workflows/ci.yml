@@ -381,8 +381,6 @@ jobs:
   lint:
     name: Lint
     runs-on: ubuntu-latest
-    env:
-      GOLANGCI_LINT_VERSION: "v2.16.0"
     steps:
       - uses: actions/checkout@v7
 
@@ -406,21 +404,21 @@ jobs:
         uses: actions/cache@v6
         with:
           path: ~/go/bin/golangci-lint
-          key: tool-golangci-lint-${{ env.GOLANGCI_LINT_VERSION }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}
+          key: tool-golangci-lint-${{ hashFiles('tools/lint/go.mod', 'tools/lint/go.sum') }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}
 
       - name: Install golangci-lint
         if: steps.cache-golangci-lint.outputs.cache-hit != 'true'
         # Build from source against the active Go toolchain so the linter can
         # analyse our code regardless of the go.mod toolchain directive.
-        run: go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@${{ env.GOLANGCI_LINT_VERSION }}
+        run: go install -C tools/lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
 
       - name: Cache golangci-lint analysis
         uses: actions/cache@v6
         with:
           path: ~/.cache/golangci-lint
-          key: golangci-lint-analysis-${{ runner.arch }}-${{ env.GOLANGCI_LINT_VERSION }}-${{ hashFiles('go.sum', '.golangci.yml') }}
+          key: golangci-lint-analysis-${{ runner.arch }}-${{ hashFiles('tools/lint/go.mod', 'tools/lint/go.sum') }}-${{ hashFiles('go.sum', '.golangci.yml') }}
           restore-keys: |
-            golangci-lint-analysis-${{ runner.arch }}-${{ env.GOLANGCI_LINT_VERSION }}-
+            golangci-lint-analysis-${{ runner.arch }}-${{ hashFiles('tools/lint/go.mod', 'tools/lint/go.sum') }}-
 
       # maildemo and mailmanual only add test files, so they ride on the
       # default build.
@@ -506,7 +504,7 @@ jobs:
             go-plimsoll-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
       - name: Check type load lines
-        run: go tool -modfile=tools/plimsoll/go.mod plimsoll ./...
+        run: go tool -modfile=tools/lint/go.mod plimsoll ./...
 
   comment-lint:
     name: Comment lint
