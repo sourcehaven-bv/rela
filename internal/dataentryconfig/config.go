@@ -3618,8 +3618,7 @@ type NavPlacement struct {
 	// sidebar over the current page for a quick look, without navigating.
 	// The flyout closes on the next navigation.
 	//
-	// Only a list entry can open as a flyout: the panel is too narrow for a
-	// board or a timeline. Enforced by validateNavEntry.
+	// Lists and named dashboards support flyouts.
 	Open string `yaml:"open,omitempty" json:"open,omitempty"`
 
 	// Weight "main" says the user needs this destination in reach at all

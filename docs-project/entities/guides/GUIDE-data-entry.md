@@ -6729,8 +6729,23 @@ Its "⋯" menu offers what the entity's full page offers the same user: its
 commands and copies, Edit, its other faces, History, the export formats,
 Duplicate and Delete.
 
-Only `list:` entries can open as a flyout. On any other entry, or with a value
-other than `page` or `flyout`, `open:` is a config error.
+A named dashboard also accepts `open: flyout`. Deck shows the dashboard
+and a tab for the reader’s piles in the same panel. For example:
+
+```yaml
+navigation:
+  - label: My tasks
+    dashboard: my_tasks
+    open: flyout
+builtins:
+  piles: {hidden: true}
+  nav_filter: {hidden: true}
+  theme: {hidden: true}
+```
+
+These optional settings hide the automatic pile groups, the navigation
+filter and the theme switch in the sidebar. Explicit pile links stay in
+place. The reader can still change the theme in Settings.
 
 A list with [`group_by`](#grouping-group_by) shows its rows under section
 headings in the flyout too. Only sections with rows are shown. The flyout

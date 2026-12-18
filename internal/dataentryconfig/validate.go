@@ -912,9 +912,9 @@ func validateNavOpen(nav NavigationEntry, label string) []string {
 	case "", NavOpenPage:
 		return nil
 	case NavOpenFlyout:
-		if nav.List == "" {
+		if nav.List == "" && nav.Dashboard.Name() == "" {
 			return []string{fmt.Sprintf(
-				"navigation %q: open: flyout is only supported on a list entry", label)}
+				"navigation %q: open: flyout is only supported on a list entry or named dashboard", label)}
 		}
 		return nil
 	default:

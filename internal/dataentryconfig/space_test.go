@@ -187,7 +187,7 @@ func TestValidateSpaces(t *testing.T) {
 				sp.Navigation = []NavigationEntry{{Label: "S", AppPages: AppPages{Search: true}, NavPlacement: NavPlacement{Open: NavOpenFlyout}}}
 			}),
 			nil,
-			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry`,
+			`spaces[crm]: navigation "S": open: flyout is only supported on a list entry or named dashboard`,
 		},
 		{
 			"space nav status with an unknown tone",
