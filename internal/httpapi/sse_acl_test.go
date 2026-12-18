@@ -117,12 +117,11 @@ func (c *sseTestConn) drain(t *testing.T) {
 func (c *sseTestConn) pingSeq(t *testing.T) uint64 {
 	t.Helper()
 	const prefix = "event: ping\nid: "
-	out := c.sink.String()
-	i := strings.LastIndex(out, prefix)
-	if i < 0 {
+	_, ping, found := strings.CutLast(c.sink.String(), prefix)
+	if !found {
 		return 0
 	}
-	tok, _, _ := strings.Cut(out[i+len(prefix):], "\n")
+	tok, _, _ := strings.Cut(ping, "\n")
 	// A token is sealed; a subscription opened at it reports its position.
 	sub := c.feed.Subscribe(tok)
 	defer sub.Close()

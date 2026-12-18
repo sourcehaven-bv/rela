@@ -18,7 +18,7 @@ import (
 
 // proposingApp is the router walk fixture with a caller whose client baseline
 // proposes.
-func proposingApp(t *testing.T) (*App, http.Handler, *audit.Memory) {
+func proposingApp(t *testing.T) (*App, http.Handler, *capturingAudit) {
 	t.Helper()
 	app := newHandlerTestApp(t)
 	policy, err := acl.LoadPolicyBytes([]byte(`
@@ -30,7 +30,7 @@ client_baselines:
 `))
 	require.NoError(t, err)
 	setTestACL(t, app, mustNewACL(t, policy, app.store))
-	sink := audit.NewMemory()
+	sink := &capturingAudit{}
 	app.auditSink = sink
 	app.SetPrincipalResolver(ChainResolvers(JWTPrincipalResolver(stubVerifier{
 		validToken: "good", subject: "usr_bot", principalType: "agent",
@@ -101,12 +101,13 @@ func TestWriteMode_EveryRouteRefuses(t *testing.T) {
 		}
 		for _, path := range []string{probe.path, probe.path + sep + "dry_run=true"} {
 			for _, method := range writeMethods {
-				rows := len(sink.Records())
+				rows, _ := sink.countAndLastOp()
 				open := computingRequests[method+" "+path]
 				assertWriteModeAnswer(t, router, method, path, open)
 				if !open {
-					require.Len(t, sink.Records(), rows+1, "%s %s", method, path)
-					assert.Equal(t, audit.OpDeniedWrite, sink.Records()[rows].Op)
+					count, op := sink.countAndLastOp()
+					require.Equal(t, rows+1, count, "%s %s", method, path)
+					assert.Equal(t, audit.OpDeniedWrite, op)
 				}
 			}
 			if probe.skipWalk == skipSSE {

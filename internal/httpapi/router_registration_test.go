@@ -23,8 +23,6 @@ import (
 var outsideAPIRoutes = map[string]string{
 	"/api/":               "mounts the inner mux, whose own patterns are checked",
 	"/":                   "the UI shell; its only method of its own is a CalDAV discovery PROPFIND",
-	"/static/":            "embedded files",
-	"/_custom/":           "operator files; reads only",
 	"/.well-known/caldav": "a redirect",
 	"POST /webhooks/idp":  "the identity provider signs the body; no client principal is attached",
 	"POST /hooks/{hookID}": "checks the write mode itself; " +
@@ -78,19 +76,15 @@ func TestRouterWalk_EveryEntitySubRouteHasAProbe(t *testing.T) {
 	}
 }
 
-// registeredPatterns returns every pattern this package and the web UI
-// register: those in the source of both, and those of the route list the UI
-// host gets, which is registered in a loop.
+// registeredPatterns includes the mux registrations in this package and
+// the route list supplied to the external UI host.
 func registeredPatterns(t *testing.T) []string {
 	t.Helper()
 	found := map[string]bool{}
-	for _, dir := range []string{".", filepath.Join("..", "dataentry")} {
-		src := parseRouteSource(t, dir)
-		patterns := src.muxPatterns(t)
-		require.NotEmpty(t, patterns, "%s registers no route; the registration changed shape", dir)
-		for _, p := range patterns {
-			found[p] = true
-		}
+	patterns := parseRouteSource(t, ".").muxPatterns(t)
+	require.NotEmpty(t, patterns, "httpapi registers no route; the registration changed shape")
+	for _, p := range patterns {
+		found[p] = true
 	}
 	for _, r := range newUIHost(newHandlerTestApp(t)).Routes {
 		found[r.Pattern] = true

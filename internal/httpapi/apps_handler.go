@@ -84,6 +84,7 @@ func (a *App) handleV1App(w http.ResponseWriter, r *http.Request) {
 	}
 
 	if !strings.Contains(rest, "/") {
+		//nolint:gosec // G710: the fixed local path contains only a validated app ID.
 		http.Redirect(w, r, "/api/v1/_apps/"+id+"/", http.StatusMovedPermanently)
 		return
 	}

@@ -1356,7 +1356,8 @@ type SidebarEntities struct {
 
 // SidebarFlyout names the view a sidebar entry opens as a flyout.
 type SidebarFlyout struct {
-	List string `json:"list"`
+	List      string `json:"list,omitempty"`
+	Dashboard string `json:"dashboard,omitempty"`
 }
 
 // NavStatusResponse is the body of GET /api/v1/_nav_status: the status each
@@ -1407,8 +1408,10 @@ type SidebarPage struct {
 //
 // Scope is set on a tab of an entity page: "relation" when the view keeps the
 // rows the anchor reaches over Relation in Direction ("outgoing" or
-// "incoming", from the anchor's side), "root" when a gantt starts at the
-// anchor. The SPA uses Relation and Direction to link a new row to the
+// "incoming", from the anchor's side), "along" when it keeps the rows a walk
+// from the anchor reaches (Relation and Direction are then empty), "root"
+// when a gantt starts at the anchor. The SPA sends the page scope for
+// "relation" and "along" alike, and uses Links to link a new row to the
 // anchor; the server narrows the rows from its own config, never from these.
 //
 // Prompt is the question shown above the view on a steps page.
@@ -1674,6 +1677,10 @@ type SidebarResponse struct {
 	// the principal may create and for which a create form resolves. A UI
 	// hint, like InlineCreate; the create endpoint re-authorizes.
 	Create []SidebarCreate `json:"create,omitempty"`
+	// AfterCreate is "stay" when the current space keeps the user on the
+	// page after a create from its Create menu or a sidebar group's "+".
+	// Empty: the UI opens the new entity.
+	AfterCreate string `json:"after_create,omitempty"`
 	// QuickCreate is the current space's `quick_create:` actions, filtered
 	// as Create is, in config order. A UI hint; the create endpoint
 	// re-authorizes.
@@ -1979,16 +1986,24 @@ type ViewSection struct {
 	// from the entry, which is already gated for the reader.
 	Totals []SectionTotal `json:"totals,omitempty"`
 
-	// Hide names the row parts a list, cards, content or nested section
-	// leaves off: [SectionHideType] for `hide_type`, [SectionHideID] for
-	// `hide_id`. Presentation only; omitted when empty.
+	// Hide names what the section leaves off the page: the row parts a
+	// list, cards, content or nested section drops ([SectionHideType] for
+	// `hide_type`, [SectionHideID] for `hide_id`), and for an entry
+	// properties section the fields without a value
+	// ([SectionHideEmptyFields] for `hide_empty_fields`). Presentation only;
+	// omitted when empty.
 	Hide []string `json:"hide,omitempty"`
 }
 
 // Values of [ViewSection.Hide].
+//
+// SectionHideEmptyFields asks the client to leave out the fields of an entry
+// properties section that have no value. Every field still travels, so a
+// client can offer to show them; one that ignores the value shows them all.
 const (
-	SectionHideType = "type"
-	SectionHideID   = "id"
+	SectionHideType        = "type"
+	SectionHideID          = "id"
+	SectionHideEmptyFields = "empty_fields"
 )
 
 // SectionTotal is one line of [ViewSection.Totals].

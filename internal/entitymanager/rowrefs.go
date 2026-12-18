@@ -59,7 +59,10 @@ func missingFrom(ids, in []string) []string {
 // relation rule is asked about a target the writer cannot read: stored refs
 // ([refuseHiddenStoredRefs]), then added ids ([checkAddedRefs]), then the
 // edge creates and deletes the sync will make ([probeRowRefEdge]).
-func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error {
+func checkRowRefs(ctx context.Context, m *Manager, e, old, judged *entity.Entity) error {
+	if judged == nil {
+		judged = e
+	}
 	var before map[string]any
 	if old != nil {
 		before = old.Properties
@@ -88,7 +91,7 @@ func checkRowRefs(ctx context.Context, m *Manager, e, old *entity.Entity) error 
 				return err
 			}
 		}
-		if err := checkRowRefEdgeGate(ctx, m, e, old, d); err != nil {
+		if err := checkRowRefEdgeGate(ctx, m, judged, old, d); err != nil {
 			return err
 		}
 	}
@@ -154,6 +157,23 @@ func checkRowRefRules(ctx context.Context, m *Manager, e, old *entity.Entity, d 
 		return checkRelationRemove(ctx, m, key, old)
 	}
 	return nil
+}
+
+// checkNewRowRefs checks the refs in the rows properties of a new entity e.
+// Which refs are added comes from the caller's values; the `relations:` rules
+// judge the row the create stores (newRow), so a template default or a
+// computed value they read counts.
+func checkNewRowRefs(ctx context.Context, m *Manager, e *entity.Entity, opts entity.CreateOptions) error {
+	if len(rowRefDeltas(m.deps.Meta, e.Type, nil, e.Properties)) == 0 {
+		return nil
+	}
+	caller := &entity.Entity{ID: opts.ID, Type: e.Type, Face: opts.Face, Properties: e.Properties}
+	row, err := newRow(ctx, m, e, opts)
+	if err != nil {
+		return err
+	}
+	row.ID, row.Face = opts.ID, opts.Face
+	return checkRowRefs(ctx, m, caller, nil, row)
 }
 
 // auditRowRefDenial records a refusal err of a row ref write as a

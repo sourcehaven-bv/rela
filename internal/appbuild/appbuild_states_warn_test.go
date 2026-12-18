@@ -1,39 +1,45 @@
-// The fixtures are hand-written ENTITY FILES, which only the fs-backed
-// build loads. Under `-tags postgres` or `-tags sqlite` entities live in
-// the database and the on-disk files are never read, so the probe counts
-// zero and the warning legitimately stays silent. The warning logic itself
-// is backend-agnostic (two CountEntities calls); the fs build covers it.
-//
-// The sqlite exclusion is BUG-LL3C07: the tag was `!postgres`, which swept
-// sqlite in when that backend arrived, and the resulting failure sat on
-// develop unnoticed because CI built the sqlite tag without ever running its
-// tests. Both halves are fixed — the exclusion here, and a CI job that would
-// have caught it.
-//go:build !postgres && !memorybackend && !sqlite
+//go:build !memorybackend
+
+// The memorybackend build gives every build a new empty store, so the rows
+// a first build seeds are gone when the second one starts.
 
 package appbuild_test
 
 import (
-	"os"
-	"path/filepath"
+	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
-// writeEntityFile writes a hand-authored entity file under
-// root/entities/<plural>/<name>.
-func writeEntityFile(t *testing.T, root, plural, name, content string) {
+// seedTickets writes TKT-001 and closes the store before the startup check.
+// Sorting puts the implicit face first. The filesystem store refuses to
+// create it once a named face has claimed the id.
+func seedTickets(t *testing.T, dsn, root string, rows map[entity.Face]string) {
 	t.Helper()
-	dir := filepath.Join(root, "entities", plural)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		t.Fatal(err)
+	svc, err := newOnDisk(t, dsn, root)
+	if err != nil {
+		t.Fatalf("appbuild.New: %v", err)
 	}
-	if err := os.WriteFile(filepath.Join(dir, name), []byte(content), 0o600); err != nil {
+	for _, face := range slices.Sorted(maps.Keys(rows)) {
+		e := entity.New("TKT-001", "ticket")
+		e.Face = face
+		e.Properties["title"] = rows[face]
+		if err := svc.Store().CreateEntity(context.Background(), e); err != nil {
+			t.Fatalf("seed TKT-001@%s: %v", face, err)
+		}
+	}
+	if err := svc.Close(); err != nil {
 		t.Fatal(err)
 	}
 }
 
-// TKT-DOFYR1: a project whose store holds content-state rows boots with
+// TKT-DOFYR1: a project whose store already holds content-state rows boots
+// with
 // a warning (never a refusal — a schema edit must not brick the
 // project), pointing the operator at `rela analyze states`.
 //
@@ -42,14 +48,12 @@ func writeEntityFile(t *testing.T, root, plural, name, content string) {
 func TestBuild_StateRows_WarnAtStartup(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodel(t, root)
-	writeEntityFile(t, root, "tickets", "TKT-001.md",
-		"---\nid: TKT-001\ntype: ticket\ntitle: default\n---\n")
-	writeEntityFile(t, root, "tickets", "TKT-001@draft.md",
-		"---\nid: TKT-001\ntype: ticket\ntitle: draft\n---\n")
+	dsn := backendtest.DSN(t)
+	seedTickets(t, dsn, root, map[entity.Face]string{"": "default", "draft": "draft"})
 
 	logs := captureWarnings(t)
 
-	svc, err := appbuildOnDisk(t, root)
+	svc, err := newOnDisk(t, dsn, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}
@@ -68,12 +72,12 @@ func TestBuild_StateRows_WarnAtStartup(t *testing.T) {
 func TestBuild_NoStateRows_NoWarning(t *testing.T) {
 	root := t.TempDir()
 	writeMetamodel(t, root)
-	writeEntityFile(t, root, "tickets", "TKT-001.md",
-		"---\nid: TKT-001\ntype: ticket\ntitle: plain\n---\n")
+	dsn := backendtest.DSN(t)
+	seedTickets(t, dsn, root, map[entity.Face]string{"": "plain"})
 
 	logs := captureWarnings(t)
 
-	svc, err := appbuildOnDisk(t, root)
+	svc, err := newOnDisk(t, dsn, root)
 	if err != nil {
 		t.Fatalf("appbuild.New: %v", err)
 	}

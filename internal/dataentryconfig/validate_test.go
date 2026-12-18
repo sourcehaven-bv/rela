@@ -23,7 +23,7 @@ func TestValidTopLevelKeysMatchConfigStruct(t *testing.T) {
 		if tag == "" || tag == "-" {
 			continue // computed / non-YAML field
 		}
-		key := strings.Split(tag, ",")[0]
+		key, _, _ := strings.Cut(tag, ",")
 		if key == "" {
 			continue
 		}
@@ -2018,7 +2018,7 @@ func TestValidateNavigation_Open(t *testing.T) {
 		{
 			"flyout on a non-list entry",
 			[]NavigationEntry{{Label: "Settings", AppPages: AppPages{Settings: true}, NavPlacement: NavPlacement{Open: "flyout"}}},
-			`navigation "Settings": open: flyout is only supported on a list entry`,
+			`navigation "Settings": open: flyout is only supported on a list entry or named dashboard`,
 		},
 		{
 			"unknown value",
@@ -3767,6 +3767,15 @@ func TestValidateApp_WorldSwitcher(t *testing.T) {
 			!strings.Contains(errs[0], `"header" or "none"`) {
 
 			t.Errorf("validateWorldSwitcher(%q) = %v, want one error naming the key and the values", v, errs)
+		}
+	}
+}
+
+func TestDashboardFlyoutDestination(t *testing.T) {
+	for _, d := range []DashboardRef{"mine", DefaultDashboard, ""} {
+		entry := NavigationEntry{Dashboard: d, NavPlacement: NavPlacement{Open: NavOpenFlyout}}
+		if ok := len(validateNavOpen(entry, "Mine")) == 0; ok != (d == "mine") {
+			t.Errorf("dashboard %q allowed = %v", d, ok)
 		}
 	}
 }

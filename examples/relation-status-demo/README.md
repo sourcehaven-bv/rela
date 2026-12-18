@@ -1,7 +1,8 @@
 # Relation-backed status demo
 
 Demo for TKT-KJ3Q07 / RES-8CKUNJ: kanban columns from a single-valued
-relation (`columns_from`).
+relation (`columns_from`). The UI is `rela-deck`, from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository.
 
 ```sh
 cd examples/relation-status-demo

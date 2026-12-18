@@ -449,6 +449,17 @@ func validateSectionHideIdentity(viewID string, i int, s ViewSection) []string {
 	return nil
 }
 
+// validateSectionHideEmptyFields refuses `hide_empty_fields` outside an entry
+// properties section, the only one whose fields are the entry's own.
+func validateSectionHideEmptyFields(viewID string, i int, s ViewSection) []string {
+	if !s.HideEmptyFields || (s.Source == "entry" && s.Display == "properties") {
+		return nil
+	}
+	return []string{fmt.Sprintf(
+		"view %q: section[%d] sets hide_empty_fields, which only applies to a "+
+			"properties section with source: entry", viewID, i)}
+}
+
 // validateSectionHideEmpty refuses `hide_empty` (TKT-JT101B) where it contradicts the
 // rest of the section. Each refusal names the conflicting key, because the
 // alternative is a section that silently does one of the two things the
@@ -480,7 +491,8 @@ func validateSectionHideEmpty(viewID string, i int, s ViewSection) []string {
 	switch s.Source {
 	case "entry":
 		errs = append(errs, fmt.Sprintf(
-			"view %q: section[%d] sets hide_empty on source: entry, which is never empty",
+			"view %q: section[%d] sets hide_empty on source: entry, which is never empty; "+
+				"use hide_empty_fields to leave out its empty fields",
 			viewID, i))
 	case "":
 		errs = append(errs, fmt.Sprintf(
@@ -900,9 +912,9 @@ func validateNavOpen(nav NavigationEntry, label string) []string {
 	case "", NavOpenPage:
 		return nil
 	case NavOpenFlyout:
-		if nav.List == "" {
+		if nav.List == "" && nav.Dashboard.Name() == "" {
 			return []string{fmt.Sprintf(
-				"navigation %q: open: flyout is only supported on a list entry", label)}
+				"navigation %q: open: flyout is only supported on a list entry or named dashboard", label)}
 		}
 		return nil
 	default:
@@ -982,6 +994,11 @@ func validateSidePanelSections(formID string, panel *SidePanelConfig) []string {
 		if sec.HideType || sec.HideID {
 			errs = append(errs, fmt.Sprintf(
 				"form %q: side_panel section[%d] sets hide_type or hide_id, which a side panel does not support",
+				formID, i))
+		}
+		if sec.HideEmptyFields {
+			errs = append(errs, fmt.Sprintf(
+				"form %q: side_panel section[%d] sets hide_empty_fields, which a side panel does not support",
 				formID, i))
 		}
 		if sec.Permission != "" {
@@ -1345,6 +1362,7 @@ func validateEntityViews(cfg *Config, meta *metamodel.Metamodel) []string {
 				"entity_views: unknown entity type %q", entityType))
 		}
 		errs = append(errs, validateEntityDuplicate(meta, entityType, ev.Duplicate)...)
+		errs = append(errs, validateChangeLog(entityType, ev.ChangeLog)...)
 
 		// An entry carrying only `duplicate:` (TKT-Z8K2FS) or only
 		// `mentioned_by_panel:` (TKT-HF0D5W) is legitimate, so the
@@ -1352,7 +1370,7 @@ func validateEntityViews(cfg *Config, meta *metamodel.Metamodel) []string {
 		// declared — otherwise the error's own advice ("omit the entry") would
 		// tell an operator to delete config that is doing something.
 		if ev.DetailView == "" {
-			if ev.Duplicate == nil && ev.MentionedByPanel == nil && !ev.MentionedByHideID {
+			if ev.Duplicate == nil && ev.MentionedByPanel == nil && !ev.MentionedByHideID && ev.ChangeLog == nil {
 				errs = append(errs, fmt.Sprintf(
 					"entity_views[%q]: entry declares nothing (omit the entry instead)", entityType))
 			}
@@ -2046,6 +2064,7 @@ func validateViews(cfg *Config, meta *metamodel.Metamodel) []string {
 			// wrong regardless of whether its source collection resolves.
 			errs = append(errs, validateSectionCreate(viewID, i, s, view, cfg, meta)...)
 			errs = append(errs, validateSectionHideEmpty(viewID, i, s)...)
+			errs = append(errs, validateSectionHideEmptyFields(viewID, i, s)...)
 			errs = append(errs, validateSectionHideIdentity(viewID, i, s)...)
 
 			// Spans are checked unconditionally — deliberately NOT inside the
@@ -2860,12 +2879,14 @@ func validateEntityDashboard(cfg *Config, meta *metamodel.Metamodel, prefix stri
 			errs = append(errs, at+": scope is required on an entity dashboard (set scope: {relation, direction})")
 		case sc.Root:
 			errs = append(errs, at+": scope: root is not allowed on a card (a card needs a relation)")
-		case sc.Relation == "":
-			errs = append(errs, at+": scope.relation is required")
+		case !sc.NarrowsToAnchor():
+			errs = append(errs, at+": scope.relation or scope.along is required")
+		case cfg.IsMultiTypeList(card.List) && sc.IsWalk():
+			errs = append(errs, at+": scope.along needs a list of one entity type")
 		case cfg.IsMultiTypeList(card.List):
 		default:
 			rowType := cfg.Lists[card.List].EntityType
-			errs = append(errs, checkAnchorRelation(meta, at, anchorType, rowType, *sc)...)
+			errs = append(errs, checkAnchorScope(meta, at, anchorType, rowType, *sc)...)
 		}
 	}
 	return errs

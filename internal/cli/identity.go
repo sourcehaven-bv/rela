@@ -240,6 +240,7 @@ var identityWrites = map[string]bool{
 	"analyze owning": false, "analyze properties": false, "analyze validations": false,
 	"analyze states": false, "analyze prose": false, "analyze all": false, "analyze schema": false, "acl audit": false,
 	"acl who-can": false, "acl can": false, "acl can-relation": false, "acl map": false,
+	"config steps": false, "config diff": false, "config blame": false,
 	"history": false, "relation-history": false, "token status": false, "audit verify": false, "attachments": false,
 	"secrets credential-name": false, "lease list": false, "channel list": false, "channel read": false,
 	"channel file": false, "channel watch": false, "channel inbox": false, "channel session": false,

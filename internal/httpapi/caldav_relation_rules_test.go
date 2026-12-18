@@ -244,3 +244,67 @@ func TestCalDAV_CreateRunsRelationChecks(t *testing.T) {
 		}
 	})
 }
+
+// TestCalDAV_RefusedJoin pins TKT-QU9PARY: a PUT that adds a to-do to a
+// collection answers 403 for every refusal, with one body, so a moving client
+// does not go on to delete the to-do from its old collection. A PUT of a
+// member is an edit, also from a href that has no alias yet.
+func TestCalDAV_RefusedJoin(t *testing.T) {
+	no := false
+	refusedBody := "this to-do cannot be added to this collection"
+	t.Run("a bound", func(t *testing.T) {
+		app, _ := caldavMembershipAppWith(t, acl.RelationGrant{}, false, func(meta *metamodel.Metamodel) {
+			one := 1
+			def := meta.Relations["belongs-to"]
+			def.MaxIncoming = &one
+			meta.Relations["belongs-to"] = def
+		})
+		rec := doCalDAV(t, app, http.MethodPut, projectTaskPath("PRJ-1", "task--TSK-B@rela"),
+			caldavDynamicBody("task--TSK-B@rela", "loose"))
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), refusedBody) {
+			t.Errorf("PUT = %d %q, want 403 with the refused-join body", rec.Code, rec.Body)
+		}
+		requireMember(t, app, "TSK-B", "PRJ-1", false)
+	})
+	t.Run("a relation rule", func(t *testing.T) {
+		app, _ := caldavMembershipApp(t, acl.RelationGrant{Create: &no}, false)
+		rec := doCalDAV(t, app, http.MethodPut, projectTaskPath("PRJ-2", "task--TSK-A@rela"),
+			caldavDynamicBody("task--TSK-A@rela", "member"))
+		if rec.Code != http.StatusForbidden || !strings.Contains(rec.Body.String(), refusedBody) {
+			t.Errorf("PUT = %d %q, want 403 with the refused-join body", rec.Code, rec.Body)
+		}
+		requireMember(t, app, "TSK-A", "PRJ-1", true)
+		requireMember(t, app, "TSK-A", "PRJ-2", false)
+	})
+	t.Run("a member under a new href", func(t *testing.T) {
+		app, _ := caldavMembershipApp(t, acl.RelationGrant{Create: &no}, false)
+		rec := doCalDAV(t, app, http.MethodPut, projectTaskPath("PRJ-1", "client-href"),
+			caldavDynamicBody("task--TSK-A@rela", "renamed"))
+		if rec.Code >= http.StatusBadRequest {
+			t.Errorf("PUT = %d: %s", rec.Code, rec.Body)
+		}
+		requireTaskState(t, app, "TSK-A", "renamed", "todo")
+		requireMember(t, app, "TSK-A", "PRJ-1", true)
+		requireMember(t, app, "TSK-A", "PRJ-2", false)
+	})
+	t.Run("a stale edit does not move the to-do back", func(t *testing.T) {
+		app, _ := caldavMembershipApp(t, acl.RelationGrant{}, false)
+		path := projectTaskPath("PRJ-1", "client-href")
+		if rec := doCalDAV(t, app, http.MethodPut, path, caldavDynamicBody("task--TSK-A@rela", "first")); rec.Code >= 400 {
+			t.Fatalf("first PUT = %d: %s", rec.Code, rec.Body)
+		}
+		ctx := context.Background()
+		if err := app.store.DeleteRelation(ctx, entity.RelationKey{From: "TSK-A", Type: "belongs-to", To: "PRJ-1"}); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := app.store.CreateRelation(ctx, entity.RelationKey{From: "TSK-A", Type: "belongs-to", To: "PRJ-2"}, nil); err != nil {
+			t.Fatal(err)
+		}
+		rec := doCalDAV(t, app, http.MethodPut, path, caldavDynamicBody("task--TSK-A@rela", "stale"))
+		if rec.Code >= http.StatusBadRequest {
+			t.Errorf("PUT = %d, want the stored to-do served back: %s", rec.Code, rec.Body)
+		}
+		requireMember(t, app, "TSK-A", "PRJ-2", true)
+		requireMember(t, app, "TSK-A", "PRJ-1", false)
+	})
+}

@@ -206,7 +206,6 @@ func (p *openAICompatProvider) executeRequest(
 	// untrusted one) cannot override the endpoint per call. Config.Validate
 	// already constrains the value to http/https with no credentials, query,
 	// or fragment, and redirect-following is disabled above.
-	//nolint:gosec // G704: destination comes from operator-owned .rela/ai.yaml, not from request/script input.
 	resp, doErr := p.httpClient.Do(httpReq)
 	if doErr != nil {
 		netErr := wrapNetworkError(doErr, apiKey)

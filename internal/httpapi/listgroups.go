@@ -25,7 +25,7 @@ func serveListGroups(
 	w http.ResponseWriter, r *http.Request, a *App, query map[string][]string,
 	rows []*entityPkg.Entity, data []v1.Entity,
 ) bool {
-	listID := queryGet(query, listIDParam)
+	listID := presentationList(query)
 	s := a.State()
 	if listID == "" || s == nil || s.Cfg == nil || len(rows) == 0 {
 		return true

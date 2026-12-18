@@ -28,7 +28,7 @@ func seedRefs(ctx context.Context, t *testing.T, s proposals.Store) proposals.Ch
 	return cs
 }
 
-// TestRefStatesMigration_ExistingRows runs migration 0062 over a table that has
+// TestRefStatesMigration_ExistingRows runs migration 0063 over a table that has
 // rows of the old shape, twice. Such a row names the whole entity, and a create
 // behind it is still not erased.
 func TestRefStatesMigration_ExistingRows(t *testing.T) {
@@ -43,7 +43,7 @@ func TestRefStatesMigration_ExistingRows(t *testing.T) {
 		ALTER TABLE changeset_refs DROP COLUMN face, DROP COLUMN own;
 		ALTER TABLE changeset_refs ADD PRIMARY KEY (changeset_id, entity_id)`)
 	require.NoError(t, err)
-	ddl, err := os.ReadFile("../../store/pgstore/migrations/0062_changeset_ref_states.sql")
+	ddl, err := os.ReadFile("../../store/pgstore/migrations/0063_changeset_ref_states.sql")
 	require.NoError(t, err)
 	for range 2 {
 		_, err = pool.Exec(ctx, string(ddl))

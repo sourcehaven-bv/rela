@@ -274,10 +274,11 @@ rela-deck -project /path/to/project -config /path/to/app.yaml
 
 The server starts on port 8080 by default. Open `http://localhost:8080` in your browser.
 
-`rela-deck` is the rela server with this web UI, Rela Deck. It takes the same
-flags and environment variables as `rela-server`, which serves the API
-without a UI. Each release archive carries both, with the same backend suffix
-(`rela-deck-postgres`, `rela-deck-sqlite`).
+`rela-deck` is the rela server with this web UI, Rela Deck. It is built and
+released from the [rela-deck](https://github.com/sourcehaven-bv/rela-deck)
+repository. It takes the same flags and environment variables as
+`rela-server`, which serves the API without a UI. Each backend has its own
+binary (`rela-deck-postgres`, `rela-deck-sqlite`).
 
 ## File Structure
 
@@ -674,8 +675,8 @@ is `purple`.
 
 This is the one list of color names. Every key that takes a color accepts
 every hue and alias: `styles:`, a list group's `color`, and the `color` of a
-calendar, gantt or sankey source. Only `styles:` and the dashboard matrix also
-take a shade or your own name.
+calendar, gantt or sankey source. `styles:`, the dashboard matrix and a list
+group's `color` also take a shade or your own name.
 
 Every hue except `purple` has the shades `50`, `100`, `200`, `300`, `400`,
 `500`, `600`, `700`, `800` and `900`. `50` is the lightest and `900` the
@@ -2978,7 +2979,7 @@ lists:
 | Key        | Type   | Description |
 |------------|--------|-------------|
 | `property` | string | The property to group by. Required. It must be a single value, not a `list: true` property. |
-| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (a hue or alias from [Color names](#color-names)). Needs an enum property. |
+| `groups`   | list   | Optional. Per value: `value` (required, must be one of the enum's values), `label`, and `color` (any [color name](#color-names): a hue such as `red`, a shade such as `red/700`, or a name under `palette.colors`). Needs an enum property. |
 | `buckets`  | string or map | `relative` groups a date by how far away it is; a map such as `{ by: month }` groups it by calendar unit. See [Date buckets](#date-buckets). |
 | `labels`   | map    | Section titles for the date buckets. Only with `buckets`. |
 | `max_rows` | int    | How many rows the list loads, from 1 to 2000. Default 500. |
@@ -3250,6 +3251,7 @@ queries:
     params:
       status: { property: status }
       late: { mark: late }
+      owner: { relation: assigned-to, direction: outgoing }
     facets: [status, priority]
     anchors:
       - relation: affects
@@ -3265,7 +3267,7 @@ queries:
 | `query_scope`  | One of the type's [query scopes](#query-scopes). Always applied                              |
 | `sort`         | Default order                                                                                |
 | `marks`        | Named conditions. A param can switch one on                                                  |
-| `params`       | Parameters a request may set. Each names one `property`, `mark` or `query_scope`             |
+| `params`       | Parameters a request may set. Each names one `property`, `mark`, `query_scope` or `relation` |
 | `facets`       | Properties a request may group by                                                            |
 | `anchors`      | Relations a request may narrow by. `direction` is seen from the row                          |
 
@@ -3275,8 +3277,9 @@ section when it loads the project and refuses an unknown property, relation,
 scope or operator. A `where` or mark that does not compile is refused by
 `rela validate` only: the server starts, logs the problem, and answers a read
 that uses the condition with HTTP 500. A filter needs a value, and a property
-takes one filter per operator; use `where` for anything else. An anchor needs
-`direction` when the type is on both sides of the relation.
+takes one filter per operator; use `where` for anything else. An anchor or a
+relation param needs `direction` when a type is on both sides of the relation,
+or when the query's types are on different sides.
 
 ### Reading a query
 
@@ -3286,6 +3289,7 @@ Name the query in `query_id` on the list read of its type:
 GET /api/v1/tickets?query_id=open_tickets&p.status=open&p.status=review
 GET /api/v1/tickets?query_id=open_tickets&p.late=true&group_by=status
 GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
+GET /api/v1/tickets?query_id=open_tickets&p.owner=USR-1,USR-2
 ```
 
 | Parameter           | Description                                                                         |
@@ -3299,10 +3303,30 @@ GET /api/v1/tickets?query_id=open_tickets&via=0&context=CMP-1
 `group_by` takes a single-valued text, enum or date property. Other facets can
 only be sorted by.
 
+For a single type, `presentation_list` names a list of that type whose
+computed groups and personal manual order apply to the query results.
+The query still supplies all filters and conditions. For example,
+`?query_id=open_tickets&presentation_list=todo&manual_order=1` shows
+the reader's own order for `todo` among the matching tickets. Send the
+same parameters to `POST /api/v1/_list_order` to move a matching row.
+A shared order belongs to the parent through an ordered relation.
+
 Rows read through `via` follow the relation's manual order when the relation is
 orderable on the side of `context` and neither the request nor the query sorts.
 
-A `mark` or `query_scope` param takes `true` or `false`. Paging and the other
+A `mark` or `query_scope` param takes `true` or `false`.
+
+A `relation` param takes ids of related items, separated by commas, or the
+param repeated. It keeps the rows that are linked to one of them over the
+relation. `direction` is seen from the row, as on an anchor: `incoming` means
+the relation points to the row. An id may name a face, as `context` can. The
+param works like a second anchor. It narrows the rows of `via`, of a page tab
+and of the other params, and it never compares titles. An id the reader cannot
+see, an id that does not exist and an id of another type add no rows, the same
+as an item without links. A param without ids does not narrow the rows. A
+request names at most 20 ids in all relation params, each of at most 256
+bytes; more is a `400`. `GET /api/v1/_queries/{id}/rows` takes the param as
+well. Paging and the other
 list parameters that do not select rows work as on a list read.
 
 A parameter the query does not declare is refused with `400`. An unknown query,
@@ -3744,6 +3768,7 @@ sections:
 | `group_by`      | string | Property to group entities by                           |
 | `empty_message` | string | Text shown when the collection is empty                 |
 | `hide_empty`    | bool   | Leave the section out when the collection is empty (see below) |
+| `hide_empty_fields` | bool | Leave out fields without a value (`properties` on `source: entry`; see below) |
 | `hide_type`     | bool   | Leave the entity type label off the rows (`list`, `cards`, `content`; see below) |
 | `hide_id`       | bool   | Leave the entity ID off the rows (`list`, `cards`, `content`, `nested`; see below) |
 | `permission`    | string | Show the section only to holders of this permission (see below) |
@@ -4003,6 +4028,42 @@ one.
 - **Without `source:`.** The section has no collection to check.
 - **In a form's `side_panel`.** The side panel does not support it. Its
   sections carry Add and Link buttons, which would disappear with the section.
+
+### Hiding empty fields
+
+A `properties` section shows every field it lists, and a field without a
+value shows as "Empty". Set `hide_empty_fields: true` to leave those fields
+out of the entity page:
+
+```yaml
+sections:
+  - heading: Details
+    source: entry
+    display: properties
+    hide_empty_fields: true
+    fields:
+      - property: status
+      - property: due_date
+      - property: customer_reference
+```
+
+A field counts as empty when it has no value, a blank text, or an empty list.
+`false` and `0` are values. A file field with an attachment is not empty, and a
+relation field is empty when it shows no targets. A field stays on the page
+when it has comments, when it is locked by git-crypt, and in an editable
+section when it is required.
+
+Below the fields, a button shows the hidden fields, and hides them again. The
+browser remembers the choice for every page. A field the page showed with a
+value, or that you edited, stays while you are on the entity, so clearing it
+in place does not make it disappear. The edit form always shows every field.
+
+A field that `visible:` hides from the reader counts as empty. The page shows
+such a field as "Empty" without this key, so it hides with the fields that
+have no value.
+
+Config load refuses `hide_empty_fields` on any other section and in a form's
+`side_panel`.
 
 ### Sections the reader cannot use
 
@@ -4408,6 +4469,7 @@ entity_views:
 | `duplicate`   | mapping | Narrows what a duplicate of this type copies — see below |
 | `mentioned_by_panel` | bool | `false` hides the built-in "Mentioned by" panel on this type's page |
 | `mentioned_by_hide_id` | bool | `true` leaves the entity ID off the rows of that panel |
+| `change_log` | mapping | Shapes the Changes tab of this type's page — see below |
 
 An entry may carry any of these fields. An entry that declares none is a
 load error, since it configures nothing. The former `detail_view` field is
@@ -4418,6 +4480,42 @@ The "Mentioned by" panel lists the entities whose body mentions the one on the
 page. It is shown by default. It is hidden when `mentioned_by_panel` is
 `false`, and when the type's view collects backlinks itself through a
 [`mentioned_by` step](#backlinks-mentioned_by).
+
+#### Change log
+
+`change_log` shapes the Changes tab on this type's entity page. The server
+applies it to `GET /api/v1/_changes/<type>/<id>`, so every client gets the
+same list.
+
+```yaml
+entity_views:
+  ticket:
+    change_log:
+      combine_within: 10m
+      hide_properties: [sync_hash]
+      hide_system: true
+      show_values: true
+```
+
+| Field | Type | Description |
+| ----- | ---- | ----------- |
+| `combine_within` | duration | Combines consecutive updates by the same person, tool and trigger into one entry while the entry spans at most this long. From `1s` to `24h`; empty or `0` combines nothing. |
+| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties is left out. |
+| `hide_system` | bool | Leaves out changes by `system:*` and `integration:*` identities and by the identity provider webhook. |
+| `show_values` | bool | Shows the old and new value of each changed property. Default `true`. |
+
+A combined entry carries `count`, `first_seq` and `first_time`, and lists
+every property its updates changed. A combined property shows the value
+before the first update and after the last one.
+
+Values are kept at write time, beside the audit record, on the SQLite and
+PostgreSQL backends; see [the audit log guide](audit-log.md). A property
+shows its values only when the reader may see its past values on every row
+of the type. Otherwise the entry names the property without values, or
+leaves it out where the reader may not see it at all.
+
+These settings only leave changes out or combine them. They are not access
+control: the global audit view and `/api/v1/_audit` still show every record.
 
 #### Mentions after a rename
 
@@ -4744,7 +4842,7 @@ dashboard:
 | `width`      | string | `normal` (default), `wide` or `full`: how much of the row the card takes    |
 | `hide_empty` | bool   | Leave the card out when its list or query has no rows for the reader. Not on a `line` card |
 | `permission` | string | Hide this card from principals who do not hold the named ACL permission     |
-| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows |
+| `scope`      | map    | On an [entity dashboard](#entity-dashboards): `{ relation, direction }` from the entity to the card's rows, or `{ along, max_depth }` ([rows along a path](#rows-along-a-path)) |
 
 ### Hiding an empty card (`hide_empty:`)
 
@@ -6625,8 +6723,23 @@ Its "⋯" menu offers what the entity's full page offers the same user: its
 commands and copies, Edit, its other faces, History, the export formats,
 Duplicate and Delete.
 
-Only `list:` entries can open as a flyout. On any other entry, or with a value
-other than `page` or `flyout`, `open:` is a config error.
+A named dashboard also accepts `open: flyout`. Deck shows the dashboard
+and a tab for the reader’s piles in the same panel. For example:
+
+```yaml
+navigation:
+  - label: My tasks
+    dashboard: my_tasks
+    open: flyout
+builtins:
+  piles: {hidden: true}
+  nav_filter: {hidden: true}
+  theme: {hidden: true}
+```
+
+These optional settings hide the automatic pile groups, the navigation
+filter and the theme switch in the sidebar. Explicit pile links stay in
+place. The reader can still change the theme in Settings.
 
 A list with [`group_by`](#grouping-group_by) shows its rows under section
 headings in the flyout too. Only sections with rows are shown. The flyout
@@ -7185,7 +7298,7 @@ navigation:
 | `page`      | An [entity page](#entity-pages) for the list's entity type. An entry opens that page for its entity. Without `page`, an entry opens the entity's detail view. |
 | `limit`     | The most entries to show, from 1 to 50. The default is 20. |
 | `initial`   | A letter badge in front of each entry. Set `property` for the first letter of one of the row's properties, or `relation` for the first letter of a related entity's title, such as the owner. `direction` picks the side of the relation, and is needed only when the relation connects the type to itself. |
-| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
+| `create`    | Show a "+" on the group heading that creates a row of the list. It opens the list's `create_form:`, or else the type's create form, and then the new entity's page. In a space with [`after_create: stay`](#spaces) the current page stays instead. It is shown only to a user who may create the type. A group that offers it stays in the sidebar when it has no entries, so the first one can be made. In a read-only workspace there is no "+", so an empty group is left out. |
 | `status`    | A count of related rows on each entry. See [Counts and children](#counts-and-children). |
 | `children`  | Related rows one level under each entry. See [Counts and children](#counts-and-children). |
 
@@ -7514,6 +7627,7 @@ spaces:
 | `permission` | no       | Hide the space from the switcher for users who lack this ACL permission |
 | `home`       | no       | The page the space opens on: one navigation destination |
 | `create`     | no       | Entity types the Create menu offers in this space, in order |
+| `after_create` | no     | `open` (default) or `stay`: where the app goes after a create; see below |
 | `quick_create` | no     | Up to three quick create actions; see below |
 | `navigation` | no       | The space's sidebar, in the same shape as [Navigation](#navigation) |
 | `builtins`   | no       | Hide or gate the built-in sidebar rows in this space; see [Built-in sidebar rows](#built-in-sidebar-rows-builtins) |
@@ -7575,6 +7689,26 @@ the view's own order. A type the space does not create is not added. On an
 narrows to the types it can link, then orders them by the open tab. The
 entity view (`/entity/<type>/<id>`) and documents keep `create:` order. There
 is no setting for this.
+
+**`after_create:`** says where the app goes after an item is created from
+the space's Create menu or from the "+" of a sidebar group:
+
+| Value            | After a create                                                   |
+| ---------------- | ---------------------------------------------------------------- |
+| `open` (default) | The new item's page opens                                         |
+| `stay`           | The current page stays and refreshes. A message names the new item and has an Open button |
+
+Both values create in a dialog over the current page. This is a different
+setting from a section's `create: { flow: }`, which chooses between that
+dialog (`modal`) and a full-page form (`page`).
+
+```yaml
+spaces:
+  - id: projects
+    label: "Projects"
+    create: [task, project]
+    after_create: stay
+```
 
 **`permission:`** keeps a space out of the switcher of a user who does not hold
 the permission. It works like `permission:` on a navigation entry. It is a
@@ -7656,6 +7790,8 @@ With spaces configured, the response has three more fields:
   page the space opens on, as a path without the space prefix.
 - `space` is the id of the current space.
 - `create` is the current space's Create menu. It is left out when empty.
+- `after_create` is `"stay"` when the current space sets `after_create: stay`.
+  It is left out otherwise.
 - `navigation` is the current space's navigation, filtered as usual.
 
 Without `spaces:` none of these fields appear.
@@ -7768,6 +7904,8 @@ Every tab of an entity page needs a `scope:`:
   when the relation connects the two types one way only. The list's own
   filters, `query_scope:` and the user's filters still apply, and so does
   `group_by:`. The rows are always a subset of what the user may read.
+- A `list:` or `kanban:` tab can also take `{ along, max_depth }` to show rows
+  further away than one relation. See [Rows along a path](#rows-along-a-path).
 - A `gantt:` tab takes `scope: root`. The timeline starts at the entity. The
   entity's type must be one of the timeline's `sources:`, and one of its
   `hierarchy:` relations must start from that type.
@@ -7780,6 +7918,59 @@ Every tab of an entity page needs a `scope:`:
   detail view, the same screen as `/entity/<type>/<id>`, with its actions.
   A page has at most one detail tab.
 - An entity page cannot show a calendar or the default dashboard.
+
+#### Rows along a path
+
+A `list:` or `kanban:` tab can show rows that are more than one relation away
+from the page's entity. Name the relations to follow in `along:`. A relation
+with a `*` after its name is followed zero or more times, so it reaches
+children, their children, and so on.
+
+An initiative page, for example, can list the tasks of every project under the
+initiative, with all their subtasks:
+
+```yaml
+pages:
+  initiative:
+    entity_type: initiative
+    label: Initiative
+    tabs:
+      - { id: tasks, label: All tasks, list: open_tasks,
+          scope: { along: [contains, has-task, subtask*], max_depth: 6 } }
+```
+
+- `along:` lists relation names in the order they are followed, starting at
+  the page's entity. The syntax is the one of an
+  [`along:` roll-up](schema.md#roll-up-properties). A relation is followed from
+  its `from` side to its `to` side. When the step before it can only stand on
+  the relation's `to` side, it is followed the other way. Use the relation's
+  `inverse:` name to follow it against its direction explicitly.
+- `max_depth:` is the most relations one path may follow, from 1 to 32. It is
+  required when a segment has a `*`. Without a `*` it defaults to the number of
+  segments.
+- The rows are the entities of the tab's type that the path reaches with its
+  last segment, or with an earlier segment that only `*` segments follow. An
+  entity reached by two paths shows once. A cycle ends.
+- The tab's type may not appear earlier on the path. `[has-task, blocks]` on a
+  project page is refused for a task list, because the project's own tasks
+  would be mixed with the tasks they block.
+- Each entity on the way is checked with the user's read access. The path
+  stops at an entity the user may not read, so nothing below it shows or
+  counts. An entity with no version in the user's [world](#worlds-in-the-web-app-and-api) also stops
+  the path.
+- The list's filters, `query_scope:`, `condition:`, sort and grouping apply as
+  on a one-relation tab. The rows are not in relation order.
+- A path follows identity-scoped relations only. A content-scoped or symmetric
+  relation is refused when the configuration loads, and so is a list with more
+  than one entity type.
+- A path that would reach more than 50,000 entities, or follow more than
+  50,000 edges from one entity in one step, is refused with `422
+  read_too_large` rather than shown in part.
+- A row created on the tab is linked to the page's entity when its first
+  segment reaches the tab's type and the path may end there, as with
+  `[subtask*]` on a task page. Otherwise the new row is not linked.
+
+A card of an [entity dashboard](#entity-dashboards) takes the same `scope:`.
 
 #### The detail screen as a page
 
@@ -7877,7 +8068,9 @@ The relation for a created type is chosen as follows:
    in two directions counts as two.
 
 The relation is chosen when the create dialog opens. Each item made with
-"Create & add another" is linked too.
+"Create & add another" is linked too. With
+[`after_create: stay`](#spaces) the page stays open and the tab shows the new
+item; otherwise the new item's page opens.
 
 On an entity page, the Create menu offers only the types it can link by these
 rules. A type for which no link is made is left out, so the offer can change
@@ -9277,8 +9470,11 @@ want to come back to: tickets to review, risks to discuss in a meeting, or
 search results to export. Each user keeps their own piles. Nobody else can
 see them.
 
-A pile is a stack. The newest item is at the top, and adding an item that is
-already on the pile does not add it again.
+New items go to the top of a pile. Adding an item that is already there
+does not add it again. In clients with a **Move** action, place one item
+before or after another in your own pile. Its added date stays the same.
+This affects only that pile. It leaves project priorities and everyone
+else's piles unchanged. Declared piles keep their automatic order.
 
 ### Adding to a pile
 
@@ -9311,7 +9507,7 @@ ignores case.
 
 Piles appear in the sidebar with a count of their items. The Piles group shows
 once you have a pile, so make your first one with **Add to pile**. Open a pile
-to see its items grouped by type, newest first. From there you can:
+to see its items in pile order within each type. From there you can:
 
 - tick items and remove them. **Undo** puts them back, at the top of the pile
   rather than where they were;
@@ -9459,9 +9655,9 @@ relation, an unknown icon and an unknown key.
 ### Limits
 
 - A user can have at most 50 piles. Creating a 51st is refused.
-- A pile holds at most 500 items. When you add to a full pile, the oldest
-  items are dropped, so the pile keeps the 500 newest. An add never fails
-  because the pile is full. A declared pile drops read items first.
+- A pile holds at most 500 items. When you add to a full personal pile,
+  items drop off the bottom in the order you set. This removes them from
+  the pile only. A declared pile drops read items first.
 - A push by someone else follows stricter limits; see Privacy below.
 - Renaming an entity keeps it on every pile under its new id. Deleting an
   entity removes it from every pile. Deleting one face removes only that face.
@@ -10867,7 +11063,7 @@ document's markdown to PDF/DOCX/etc. Export is gated exactly like the render —
 document you may view is one you may export. Documents using a `command:` renderer are not
 exportable. See [View Export & Transforms](transforms.md#exporting-a-document).
 
-The frontend's `DocumentsPanel.vue` shows every entity-anchored document whose
+The entity page's documents panel shows every entity-anchored document whose
 `entity_type` matches the current entity. SSE live-reload re-renders a document
 when any entity changes (see the "SSE live-reload" caveat below).
 
@@ -11264,7 +11460,7 @@ builders — a typo in a form name produces a syntactically valid URL; the
 | `rela.url.settings(query?)` | `/settings?…` | App settings |
 | `rela.url.conflicts(query?)` | `/conflicts?…` | Git conflicts |
 
-Every frontend route has a typed helper. The `query?` parameter on
+Every web app route has a typed helper. The `query?` parameter on
 non-form helpers is an optional flat table of `{key = value}` pairs —
 no `{query = {...}}` wrapping.
 

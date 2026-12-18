@@ -32,9 +32,7 @@ func TestStatusFreshSchema(t *testing.T) {
 	current, target, err := pgstore.Status(ctx, pool)
 	require.NoError(t, err)
 	require.Equal(t, 0, current, "un-migrated schema is version 0")
-	// target is the highest embedded migration version — bump this when a new
-	// migration is added (0062_changeset_ref_states.sql took it from 61 to 62).
-	require.Equal(t, 62, target, "binary embeds migrations through 0062")
+	require.Equal(t, 63, target, "binary embeds migrations through 0063_changeset_ref_states.sql")
 }
 
 // TestStatusAfterMigrate verifies Status reports current==target once Migrate

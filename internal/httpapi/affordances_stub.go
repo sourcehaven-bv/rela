@@ -164,6 +164,11 @@ func (NopFieldVerdictResolver) FieldVisibleOnEveryRow(context.Context, string, s
 	return true
 }
 
+// FieldValueVisibleOnEveryRow is always true: this resolver hides nothing.
+func (NopFieldVerdictResolver) FieldValueVisibleOnEveryRow(context.Context, string, string) bool {
+	return true
+}
+
 // SearchFieldScope is nil: this resolver hides nothing.
 func (NopFieldVerdictResolver) SearchFieldScope(context.Context, string) (*search.FieldScope, error) {
 	return nil, nil //nolint:nilnil // nil scope is the documented "nothing hidden"
@@ -253,6 +258,12 @@ func (d DemoFieldVerdictResolver) UnconditionalRelationVerdicts(
 // ticket.priority, whose verdict depends on the type only.
 func (DemoFieldVerdictResolver) FieldVisibleOnEveryRow(_ context.Context, entityType, property string) bool {
 	return entityType != "ticket" || property != "priority"
+}
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow: the fixture
+// has no role-dependent grants.
+func (d DemoFieldVerdictResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return d.FieldVisibleOnEveryRow(ctx, entityType, property)
 }
 
 // SearchFieldScope hides priority on every ticket, as FieldVerdicts does.

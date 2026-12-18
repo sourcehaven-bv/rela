@@ -9,17 +9,20 @@ import (
 	"net/http"
 	"os"
 	"slices"
+	"sync/atomic"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/config"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
+	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
 	"github.com/Sourcehaven-BV/rela/internal/httpapi"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/projectsetup"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
 
 // validateConfigEditing refuses --config-editing where it would be unsafe or
@@ -44,7 +47,7 @@ func validateConfigEditing(f *serverFlags, svc *appbuild.Services, mode identity
 			" is not a verified identity; beyond loopback use -jwt-* or -principal-header")
 	case svc.Paths().SchemaIsLegacy:
 		return fmt.Errorf("the schema file is %s; rename it to %s first",
-			svc.Paths().SchemaPath, configedit.SchemaFile)
+			svc.Paths().SchemaPath, configtree.SchemaFile)
 	}
 	return nil
 }
@@ -61,6 +64,7 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	h := configureHost{s: s}
 	cs, err := configedit.NewService(configedit.Deps{
+		LayoutUI:         uiconf.LayoutUI(),
 		Files:            files,
 		Validator:        h,
 		Counter:          h,
@@ -75,7 +79,35 @@ func newConfigure(s *server, svc *appbuild.Services) (http.Handler, error) {
 	}
 	slog.Warn("configuration editing is on: principals holding config:edit can change " +
 		"schema.yaml, app.yaml and the flows.yaml triggers, and run data migrations from the browser")
-	return cs.Handler(httpapi.ConfigurePath), nil
+	return nestedConfigure(cs.Handler(httpapi.ConfigurePath)), nil
+}
+
+type recordWriteKey struct{}
+
+type recordWrite struct {
+	g         *generation
+	suspended atomic.Bool
+}
+
+// nestedConfigure handles synchronous UI loopback saves. The enclosing
+// submit is itself waiting for this call, so counting it as a record writer
+// would make the drain wait for itself. Suspend that one count before the
+// save mutex (two simultaneous submits must both leave the drain). Keep
+// inflight untouched so retirement still waits for the UI response.
+// A UI must issue save or migrate as its only write in a submission.
+func nestedConfigure(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		write, _ := r.Context().Value(recordWriteKey{}).(*recordWrite)
+		exclusive := r.URL.Path == httpapi.ConfigurePath+"/save" || r.URL.Path == httpapi.ConfigurePath+"/migrate"
+		if write != nil && exclusive && r.Method == http.MethodPost && write.suspended.CompareAndSwap(false, true) {
+			write.g.writes.Add(-1)
+			defer func() {
+				write.g.writes.Add(1)
+				write.suspended.Store(false)
+			}()
+		}
+		next.ServeHTTP(w, r)
+	})
 }
 
 // configureHost gives the Configure API what it needs from the running

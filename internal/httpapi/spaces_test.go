@@ -87,7 +87,7 @@ func TestSpaces_NoSpacesLeavesSidebarUnchanged(t *testing.T) {
 
 	resp, raw := sidebarFor(t.Context(), t, app, "anything")
 	require.Equal(t, []string{"All"}, navLabels(resp))
-	for _, key := range []string{"spaces", "space", "create"} {
+	for _, key := range []string{"spaces", "space", "create", "after_create"} {
 		require.NotContains(t, raw, key)
 	}
 }
@@ -254,6 +254,28 @@ func TestSpaces_QuickCreateFiltering(t *testing.T) {
 			require.Equal(t, tc.want, resp.QuickCreate)
 			if tc.want == nil {
 				require.NotContains(t, raw, "quick_create")
+			}
+		})
+	}
+}
+
+// `after_create: stay` reaches the SPA for the current space only; `open`,
+// an unset key and a config without spaces send nothing.
+func TestSpaces_AfterCreate(t *testing.T) {
+	app := newTestAppV1(t)
+	nav := []dataentryconfig.NavigationEntry{{Label: "All", List: "all"}}
+	installSpacesConfig(app, map[string]dataentryconfig.List{"all": {EntityType: "ticket"}}, nil,
+		[]dataentryconfig.Space{
+			{ID: "stay", Label: "Stay", AfterCreate: dataentryconfig.SpaceAfterCreateStay, Navigation: nav},
+			{ID: "open", Label: "Open", AfterCreate: dataentryconfig.SpaceAfterCreateOpen, Navigation: nav},
+			{ID: "unset", Label: "Unset", Navigation: nav},
+		})
+	for _, tc := range []struct{ space, want string }{{"stay", "stay"}, {"open", ""}, {"unset", ""}} {
+		t.Run(tc.space, func(t *testing.T) {
+			resp, raw := sidebarFor(t.Context(), t, app, tc.space)
+			require.Equal(t, tc.want, resp.AfterCreate)
+			if tc.want == "" {
+				require.NotContains(t, raw, "after_create")
 			}
 		})
 	}

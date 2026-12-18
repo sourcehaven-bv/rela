@@ -25,11 +25,14 @@ const (
 	maxGroupMaxRows     = 2000
 )
 
-// validateListsGroupBy checks every list's `group_by:`. A list whose entity
-// type is unknown is skipped here; validateLists already reports it.
+// validateListsGroupBy checks every list's `group_by:`. Group colors are
+// checked on every list, multi-type ones included. The rest is skipped for a
+// list whose entity type is unknown; validateLists already reports it.
 func validateListsGroupBy(cfg *Config, meta *metamodel.Metamodel) []string {
+	operator := cfg.OperatorColors()
 	var errs []string
 	for listID, list := range cfg.Lists {
+		errs = append(errs, validateListGroupColors(listID, list.GroupBy, operator)...)
 		entDef, ok := meta.GetEntityDef(list.EntityType)
 		if !ok {
 			continue
@@ -226,13 +229,48 @@ func validateListGroups(
 		} else {
 			seen[grp.Value] = i
 		}
-		if grp.Color != "" {
-			if _, err := ParseNamedColor(grp.Color); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: groups[%d]: %v", prefix, i, err))
-			}
+	}
+	return errs
+}
+
+// validateListGroupColors checks each group's `color` against the color
+// names, kit shades and `palette.colors`, the vocabulary of `styles:`. A
+// relation grouping is left out: its `groups` are rejected as a whole.
+func validateListGroupColors(listID string, g *ListGroupBy, operator map[string]OperatorColor) []string {
+	if g == nil || g.Relation != "" {
+		return nil
+	}
+	prefix := fmt.Sprintf("list %q: group_by", listID)
+	var errs []string
+	for i, grp := range g.Groups {
+		if grp.Color == "" {
+			continue
+		}
+		if _, err := ParseColor(grp.Color, operator); err != nil {
+			errs = append(errs, fmt.Sprintf("%s: groups[%d]: %v", prefix, i, err))
 		}
 	}
 	return errs
+}
+
+// ResolveListGroupClasses returns a copy of g with each group's Class set to
+// the style class of its color, for serving to the SPA. Config load has
+// validated every color, so one that does not parse keeps an empty class.
+func ResolveListGroupClasses(g *ListGroupBy, operator map[string]OperatorColor) *ListGroupBy {
+	if g == nil || len(g.Groups) == 0 {
+		return g
+	}
+	out := *g
+	out.Groups = make([]ListGroup, len(g.Groups))
+	for i, grp := range g.Groups {
+		if grp.Color != "" {
+			if c, err := ParseColor(grp.Color, operator); err == nil {
+				grp.Class = c.StyleClass()
+			}
+		}
+		out.Groups[i] = grp
+	}
+	return &out
 }
 
 // maxComputedGroups caps a computed grouping. Each group costs one batched
@@ -276,11 +314,6 @@ func validateComputedGroups(prefix string, g *ListGroupBy) []string {
 		if grp.Condition == "" && i != len(g.Groups)-1 {
 			errs = append(errs, fmt.Sprintf("%s: groups[%d] has no condition; "+
 				"only the last group may be the fallback", prefix, i))
-		}
-		if grp.Color != "" {
-			if _, err := ParseNamedColor(grp.Color); err != nil {
-				errs = append(errs, fmt.Sprintf("%s: groups[%d]: %v", prefix, i, err))
-			}
 		}
 	}
 	return errs

@@ -41,9 +41,10 @@ const frozenRetry = "5"
 // scheduler that runs against them. A Configure save replaces the whole
 // generation rather than mutating the running one.
 type generation struct {
-	svc     *appbuild.Services
-	app     *httpapi.App
-	handler http.Handler
+	svc                  *appbuild.Services
+	app                  *httpapi.App
+	handler              http.Handler
+	configurationEnabled bool
 
 	// The scheduler is started by [server.startScheduler] and stopped by
 	// [generation.haltScheduler], which a pause and a retirement call from
@@ -185,6 +186,9 @@ func (g *generation) serve(w http.ResponseWriter, r *http.Request) bool {
 			writeFrozen(w)
 			return true
 		}
+		if g.configurationEnabled {
+			r = r.WithContext(context.WithValue(r.Context(), recordWriteKey{}, &recordWrite{g: g}))
+		}
 	}
 	g.handler.ServeHTTP(w, r)
 	return true
@@ -246,8 +250,9 @@ func (s *server) build(svc *appbuild.Services) (*generation, error) {
 	if err := app.StartWatching(); err != nil {
 		slog.Warn("file watcher not started", "error", err)
 	}
-	return &generation{svc: svc, app: app, handler: app.NewRouter(httpapi.WithUI(s.f.ui.ui),
-		httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))}, nil
+	return &generation{svc: svc, app: app, configurationEnabled: s.configure != nil,
+		handler: app.NewRouter(httpapi.WithUI(s.f.ui.ui),
+			httpapi.WithAccessLog(s.accessLog), httpapi.WithQueryCeiling(s.f.queryCeiling))}, nil
 }
 
 // appIdentity is the verifiers one app's JWT gate and IdP webhook receiver

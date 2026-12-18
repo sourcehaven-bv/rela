@@ -486,3 +486,8 @@ func TestListVisibilityConflicts(t *testing.T) {
 		t.Error("nil policy: want no warnings")
 	}
 }
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (r hideEverything) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
+}

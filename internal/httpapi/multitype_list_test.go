@@ -486,3 +486,8 @@ func TestMultiTypeList_NarrowedByIDs(t *testing.T) {
 		})
 	}
 }
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (r typeFieldResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
+}

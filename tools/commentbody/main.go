@@ -14,7 +14,7 @@ import (
 
 const baselinePath = "tools/commentbody/baseline.json"
 
-var baselinePaths = []string{baselinePath, "frontend/comment-body-baseline.json"}
+var baselinePaths = []string{baselinePath}
 
 func main() {
 	update := flag.Bool("update", false, "rewrite the baseline to the current counts")

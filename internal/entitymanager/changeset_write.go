@@ -92,7 +92,7 @@ func (a *applyRun) prepareChange(ctx context.Context, u *applyUpdate) error {
 		return err
 	}
 	u.judgeAgain = changesEdges
-	if refErr := checkRowRefs(ctx, a.m, u.updated, u.stored); refErr != nil {
+	if refErr := checkRowRefs(ctx, a.m, u.updated, u.stored, nil); refErr != nil {
 		return refErr
 	}
 	u.recheck = a.m.deps.FieldGate.WriteRecheck(ctx, u.stored, u.patch.Properties, u.patch.MetaUnset)

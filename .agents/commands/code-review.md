@@ -24,8 +24,8 @@ project-specific rules that a generalist skims past.
    - `cranky-code-reviewer`: architecture, edge cases, error handling, tests,
      performance, maintainability.
    - `rela-security-reviewer`: security only. It scopes itself by which surfaces
-     the diff touches (ACL, visibility, entitymanager, dataentry handlers,
-     cmdexec/attachments, mail, jobs, pgstore, lua/predicate, state, `frontend/`)
+     the diff touches (ACL, visibility, entitymanager, httpapi handlers,
+     cmdexec/attachments, mail, jobs, pgstore, lua/predicate, state)
      and reports which categories it skipped.
 
    If the diff touches **no** security surface (docs-only, test-only), the

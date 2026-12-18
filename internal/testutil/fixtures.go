@@ -147,10 +147,7 @@ func (b *EntityBuilder) autoFillProperties() {
 			continue
 		}
 
-		value := b.generatePropertyValue(propName, propDef)
-		if value != nil {
-			b.entity.Properties[propName] = value
-		}
+		b.entity.Properties[propName] = b.generatePropertyValue(propName, propDef)
 	}
 }
 
