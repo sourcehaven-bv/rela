@@ -21,8 +21,9 @@ start rather than let that happen.
 ## Server with and without the web UI
 
 `rela-server-sqlite` serves the API without the web UI.
-`rela-deck-sqlite` is the same server with the web UI. Both take the same
-flags. `rela-server-sqlite` serves the REST API under `/api/v1`,
+`rela-deck-sqlite` is the same server with the web UI. It is built from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. Both take
+the same flags. `rela-server-sqlite` serves the REST API under `/api/v1`,
 server-sent events and the remote MCP endpoint, and nothing else:
 
 - `/` answers a short text that points to `/api/v1` and to the OpenAPI
@@ -34,7 +35,6 @@ server-sent events and the remote MCP endpoint, and nothing else:
 
 Use it when clients reach rela only through the API or MCP, or when you host
 a UI elsewhere. To build it from source, run `just build-server-sqlite`.
-That build does not need the frontend.
 
 Releases before rela-server became API-only shipped this server as
 `rela-server-headless-sqlite`, in the archive

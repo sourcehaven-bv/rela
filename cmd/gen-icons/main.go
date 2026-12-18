@@ -10,7 +10,9 @@
 // Outputs:
 //
 //	internal/dataentryconfig/icons_gen.go            ValidIconNames
-//	frontend/src/utils/iconRegistry.generated.ts     imports, ICONS, chrome exports
+//	internal/dataentryconfig/icondefs/iconRegistry.generated.ts
+//	                                                 imports, ICONS, chrome exports;
+//	                                                 rela-deck copies it into its SPA
 //	docs-project/entities/guides/GUIDE-data-entry.md the documentation table
 //
 // The docs target is the guide ENTITY, not docs/data-entry.md — that file is
@@ -40,7 +42,7 @@ import (
 // Output paths, relative to the repository root.
 const (
 	goOut   = "internal/dataentryconfig/icons_gen.go"
-	tsOut   = "frontend/src/utils/iconRegistry.generated.ts"
+	tsOut   = "internal/dataentryconfig/icondefs/iconRegistry.generated.ts"
 	docsOut = "docs-project/entities/guides/GUIDE-data-entry.md"
 )
 
