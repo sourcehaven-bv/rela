@@ -54,12 +54,8 @@ func parseDate(s string) time.Time {
 // numericZone replaces a trailing alphabetic zone name with its numeric
 // offset. It reports false for a name not in [namedZones].
 func numericZone(s string) (string, bool) {
-	i := strings.LastIndexByte(s, ' ')
-	if i < 0 {
-		return s, true
-	}
-	zone := s[i+1:]
-	if !isAlpha(zone) {
+	date, zone, found := strings.CutLast(s, " ")
+	if !found || !isAlpha(zone) {
 		return s, true
 	}
 	hours, ok := namedZones[strings.ToUpper(zone)]
@@ -70,7 +66,7 @@ func numericZone(s string) (string, bool) {
 	if hours < 0 {
 		sign, hours = '-', -hours
 	}
-	return fmt.Sprintf("%s %c%02d00", s[:i], sign, hours), true
+	return fmt.Sprintf("%s %c%02d00", date, sign, hours), true
 }
 
 func isAlpha(s string) bool {
