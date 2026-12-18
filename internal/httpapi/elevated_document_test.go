@@ -374,6 +374,17 @@ func (c *capturingAudit) Record(rec audit.Record) {
 	c.recs = append(c.recs, rec)
 }
 
+// countAndLastOp avoids copying the growing log for each router probe.
+func (c *capturingAudit) countAndLastOp() (int, string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	n := len(c.recs)
+	if n == 0 {
+		return 0, ""
+	}
+	return n, c.recs[n-1].Op
+}
+
 func (c *capturingAudit) ops() []string {
 	c.mu.Lock()
 	defer c.mu.Unlock()
