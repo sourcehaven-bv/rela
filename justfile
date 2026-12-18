@@ -2,8 +2,7 @@
 
 # Variables
 build_dir := "bin"
-# Keep these in sync with .github/workflows/ci.yml (lint and arch-lint jobs).
-golangci_lint_version := "v2.13.2"
+# Keep in sync with the arch-lint job in .github/workflows/ci.yml.
 go_arch_lint_version := "v1.15.0"
 # Each golangci-lint run type-checks the whole module and can use GBs of RAM.
 # GOMEMLIMIT makes Go free memory sooner; --allow-serial-runners makes a second
@@ -402,12 +401,11 @@ tagged-tests-test:
 
 # Check type load lines (god-object linter). Existing offenders are
 # grandfathered with //plimsoll:max-* directives at the declaration site;
-# ratchet those down over time (TKT-N0IKN9). Keep plimsoll_version in sync
-# with the install pin in .github/workflows/ci.yml.
-plimsoll_version := "v0.2.0"
+# ratchet those down over time (TKT-N0IKN9).
+# The tool module pins x/tools to read Go 1.27 export data.
 plimsoll:
     @echo "Checking type load lines (god-object lint)..."
-    go run github.com/sourcehaven-bv/plimsoll/cmd/plimsoll@{{plimsoll_version}} ./...
+    go tool -modfile=tools/lint/go.mod plimsoll ./...
 
 # Run linter with auto-fix
 lint-fix:
@@ -512,8 +510,8 @@ ci: check coverage-check build docs-check
 # Install development tools
 install-tools:
     @echo "Installing development tools..."
-    @echo "Installing golangci-lint {{golangci_lint_version}} (same install path as CI)..."
-    go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@{{golangci_lint_version}}
+    @echo "Installing golangci-lint from tools/lint (same install path as CI)..."
+    GOWORK=off go install -C tools/lint github.com/golangci/golangci-lint/v2/cmd/golangci-lint
     @echo "Installing goimports..."
     go install golang.org/x/tools/cmd/goimports@latest
     @echo "Installing go-test-coverage..."

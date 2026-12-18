@@ -2,6 +2,8 @@ module github.com/Sourcehaven-BV/rela
 
 go 1.27.0
 
+toolchain go1.27.5
+
 require (
 	github.com/JohannesKaufmann/html-to-markdown/v2 v2.5.2
 	github.com/MicahParks/jwkset v0.13.0

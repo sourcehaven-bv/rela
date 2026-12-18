@@ -95,10 +95,8 @@ func ListGroupConditionID(listID, groupID string) string {
 // ListGroupConditionList returns the list id of a key built by
 // [ListGroupConditionID].
 func ListGroupConditionList(key string) string {
-	if i := strings.LastIndex(key, "#"); i >= 0 {
-		return key[:i]
-	}
-	return key
+	list, _, _ := strings.CutLast(key, "#")
+	return list
 }
 
 // listGroupByKeys are the keys the mapping form accepts. The rest of this
