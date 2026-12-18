@@ -77,6 +77,10 @@ type entityReadHandler struct {
 	queryReach func(
 		ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
 	) (map[string]bool, error)
+	// queryParamReach is [queryParamReach] bound to the app.
+	queryParamReach func(
+		ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+	) (map[string]bool, error)
 	// owners is serveOwners bound to the app.
 	owners func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool
 	// relationTarget is handleV1GetRelationTarget bound to the app.
@@ -130,6 +134,11 @@ func newEntityReadHandler(app *App) *entityReadHandler {
 			ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
 		) (map[string]bool, error) {
 			return queryReach(ctx, app, meta, q, query)
+		},
+		queryParamReach: func(
+			ctx context.Context, meta *metamodel.Metamodel, q dataentryconfig.Query, query map[string][]string,
+		) (map[string]bool, error) {
+			return queryParamReach(ctx, app, meta, q, query)
 		},
 		owners: func(w http.ResponseWriter, r *http.Request, rows []*entityPkg.Entity, data []v1.Entity) bool {
 			return serveOwners(w, r, app, rows, data)
@@ -213,6 +222,17 @@ func (h *entityReadHandler) handleV1ListEntities(w http.ResponseWriter, r *http.
 	h.serveTypeRows(w, r, typeName, plural, asked, listLink{path: "/api/v1/" + plural, query: asked})
 }
 
+// namedQueryReach is [queryParamReach] for the query a typed read names in
+// query_id, or nil when it names none.
+func (h *entityReadHandler) namedQueryReach(
+	ctx context.Context, state *Schema, asked url.Values,
+) (map[string]bool, error) {
+	if !asked.Has(queryIDParam) {
+		return nil, nil //nolint:nilnil // nil is the documented "not narrowed"
+	}
+	return h.queryParamReach(ctx, state.Meta, state.Cfg.Queries[asked.Get(queryIDParam)], asked)
+}
+
 // serveTypeRows answers a list read of one type. asked is the request's query,
 // and link the address the client asked, which differ when another route
 // delegates here.
@@ -239,7 +259,12 @@ func (h *entityReadHandler) serveTypeRows(
 		writeV1Error(w, r, http.StatusBadRequest, relErr.Code, relErr.Detail, relErr.Path)
 		return
 	}
-	grouped, err := h.listRows(r.Context(), state, typeName, query, page, perPage)
+	reach, rerr := h.namedQueryReach(r.Context(), state, asked)
+	if rerr != nil {
+		writeListPipelineError(w, r, rerr)
+		return
+	}
+	grouped, err := h.listRows(r.Context(), state, typeName, query, reach, page, perPage)
 	if err != nil {
 		writeListPipelineError(w, r, err)
 		return
@@ -1027,17 +1052,20 @@ type listResult struct {
 // its group totals as total, so has_more says some group lists fewer rows
 // than it holds.
 func (h *entityReadHandler) listRows(
-	ctx context.Context, state *Schema, typeName string, query map[string][]string, page, perPage int,
+	ctx context.Context, state *Schema, typeName string, query map[string][]string, reach map[string]bool,
+	page, perPage int,
 ) (listResult, error) {
 	req, grouped, err := groupSpecFor(state.Meta, typeName, query)
 	if err != nil {
 		return listResult{}, err
 	}
 	if !grouped {
-		rows, total, ordering, pageErr := h.lists().listPage(ctx, typeName, query, page, perPage)
+		lists := h.lists()
+		rows, total, ordering, pageErr := lists.listPageIn(
+			ctx, state, typeName, query, listBounds{conditions: lists.conditions(), reach: reach}, page, perPage)
 		return listResult{rows: rows, total: total, ordering: ordering}, pageErr
 	}
-	res, err := h.lists().listGroups(ctx, state, typeName, query, req)
+	res, err := h.lists().listGroups(ctx, state, typeName, query, reach, req)
 	if err != nil {
 		return listResult{}, err
 	}

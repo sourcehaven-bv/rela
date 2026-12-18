@@ -62,6 +62,12 @@ the template afterwards; you can move or delete the template.
 If the template has no `app.yaml`, Rela offers to generate one the first
 time the document opens. The generated file is stored inside the document.
 
+The config file `app.yaml` was called `data-entry.yaml` in earlier versions.
+When Rela Desktop opens a project or document that still uses the old name,
+it asks whether to rename it. In a folder it renames the file. In a document,
+or in a folder whose project database stores the old name, it renames the
+stored file. It never replaces an existing `app.yaml`.
+
 To turn an existing document back into a folder, or to change its config, use
 the **File > Project Database** menu. It exports and imports the config and the
 data. The `rela db load` and `rela db dump` commands do the same from the

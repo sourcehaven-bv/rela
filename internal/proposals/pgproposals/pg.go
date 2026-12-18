@@ -1,6 +1,6 @@
 // Package pgproposals is the PostgreSQL-backed [proposals.Store].
 //
-// A changeset is one row (migrations 0056 and 0060) holding the whole changeset as
+// A changeset row holds the encoded document in a BYTEA column instead of
 // JSONB, with the columns its queries filter on beside it, and one
 // changeset_refs row per [proposals.IndexedRef] of its ops. Every write loads the
 // row FOR UPDATE, applies one of the proposals.Apply functions and writes the
@@ -8,6 +8,12 @@
 // the KV backend runs.
 //
 // # Locks
+//
+// Only Create and writes that call lockLive prune expired rows.
+// RenameEntity, EraseEntity and PurgeProposer skip pruning. The entity hooks
+// can update expired rows that have yet to be pruned.
+//
+// # Create and single-changeset writes
 //
 // Create locks the single changeset_counters row first; that serializes the
 // caps. A write to one changeset locks that row first, and only then prunes

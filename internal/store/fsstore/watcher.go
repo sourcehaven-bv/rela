@@ -211,6 +211,9 @@ func (s *FSStore) reconcileEntityPath(path string) {
 	if s.echoes.IsEcho(path, rawData) {
 		return // self-echo
 	}
+	if stem, ok := s.entityStemFromPath(path); ok && staleCaseAlias(s, s.entities, stem, path) {
+		return
+	}
 
 	e, err := s.parseEntityFromPath(rawData, path)
 	if err != nil {
@@ -394,6 +397,9 @@ func (s *FSStore) reconcileRelationPath(path string) {
 	if s.echoes.IsEcho(path, data) {
 		return
 	}
+	if staleCaseAlias(s, s.relations, key, path) {
+		return
+	}
 	// Encrypted relation files participate in the index by filename
 	// but their bodies are unreadable; the reconcile path is otherwise
 	// identical because we don't index per-property values for relations.
@@ -465,4 +471,37 @@ func (s *FSStore) parseEntityFromPath(data []byte, path string) (*entity.Entity,
 		}
 	}
 	return e, nil
+}
+
+// staleCaseAlias reports whether path is an old spelling of a file the
+// index holds under another case (BUG-XU5O0WO). After a case-only rename a
+// case-insensitive disk still opens the old name, so its event must not
+// index it again: a later delete of that ghost would remove the real file.
+// An event for an unknown key scans the whole index for a case variant;
+// the directory is listed only when one is found.
+func staleCaseAlias[V any](s *FSStore, index map[string]V, key, path string) bool {
+	if _, ok := index[key]; ok {
+		return false
+	}
+	variant := false
+	for k := range index {
+		if strings.EqualFold(k, key) {
+			variant = true
+			break
+		}
+	}
+	if !variant {
+		return false
+	}
+	entries, err := s.rawReader.ReadDir(filepath.Dir(path))
+	if err != nil {
+		return false
+	}
+	base := filepath.Base(path)
+	for _, e := range entries {
+		if e.Name() == base {
+			return false
+		}
+	}
+	return true
 }

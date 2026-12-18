@@ -324,3 +324,116 @@ func TestListBuckets_JSONKeepsTheConfigForm(t *testing.T) {
 		})
 	}
 }
+
+func groupColorConfig(groups ...ListGroup) *Config {
+	return &Config{
+		Palette: &PaletteConfig{Colors: map[string]OperatorColor{"brand": {Light: "#0f6e5c"}}},
+		Lists: map[string]List{
+			"tasks": {
+				EntityType: "task", Columns: []ListColumn{{Property: "title"}},
+				GroupBy: &ListGroupBy{Property: "status", Groups: groups},
+			},
+		},
+	}
+}
+
+func TestValidateListGroupColors(t *testing.T) {
+	tests := []struct {
+		name    string
+		color   string
+		wantErr string
+	}{
+		{name: "hue", color: "red"},
+		{name: "alias", color: "gray"},
+		{name: "kit shade", color: "red/700"},
+		{name: "alias shade", color: "gray/50"},
+		{name: "operator color", color: "brand"},
+		{name: "unknown name", color: "pink", wantErr: `list "tasks": group_by: groups[0]: unknown color "pink"`},
+		{name: "unknown shade", color: "red/750", wantErr: "shade must be one of"},
+		{name: "purple has no shades", color: "purple/500", wantErr: `"purple" has no shades`},
+		{name: "undefined operator color", color: "accent-dark", wantErr: `unknown color "accent-dark"`},
+		{name: "line separator", color: "red\u2028/700", wantErr: `\u2028`},
+		{name: "css metacharacters", color: "red;background:url(x)", wantErr: "unknown color"},
+		{name: "path-like shade", color: "red/700/../x", wantErr: "shade must be one of"},
+		{name: "very long name", color: strings.Repeat("a", 1<<20), wantErr: "unknown color"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			errs := validateListsGroupBy(groupColorConfig(ListGroup{Value: "todo", Color: tc.color}), groupByMetamodel())
+			if tc.wantErr == "" {
+				assert.Empty(t, errs)
+				return
+			}
+			require.NotEmpty(t, errs)
+			assert.Contains(t, strings.Join(errs, "\n"), tc.wantErr)
+		})
+	}
+}
+
+func TestValidateListGroupColors_Computed(t *testing.T) {
+	cfg := groupColorConfig()
+	list := cfg.Lists["tasks"]
+	list.GroupBy = &ListGroupBy{Groups: []ListGroup{
+		{ID: "a", Condition: "true", Color: "teal/300"},
+		{ID: "b", Condition: "true", Color: "brand"},
+		{ID: "rest", Color: "nope/100"},
+	}}
+	cfg.Lists["tasks"] = list
+	errs := validateListsGroupBy(cfg, groupByMetamodel())
+	require.Len(t, errs, 1)
+	assert.Contains(t, errs[0], `groups[2]: unknown color "nope/100"`)
+}
+
+func TestValidateListGroupColors_OperatorNeedsPalette(t *testing.T) {
+	cfg := groupColorConfig(ListGroup{Value: "todo", Color: "brand"})
+	cfg.Palette = nil
+	errs := validateListsGroupBy(cfg, groupByMetamodel())
+	require.NotEmpty(t, errs)
+	assert.Contains(t, strings.Join(errs, "\n"), `unknown color "brand"`)
+}
+
+func TestResolveListGroupClasses(t *testing.T) {
+	operator := map[string]OperatorColor{"brand": {Light: "#0f6e5c"}}
+	in := &ListGroupBy{Property: "status", Groups: []ListGroup{
+		{Value: "a", Color: "red"},
+		{Value: "b", Color: "gray"},
+		{Value: "c", Color: "red/700"},
+		{Value: "d", Color: "brand"},
+		{Value: "e"},
+		{Value: "f", Color: "pink"},
+	}}
+	out := ResolveListGroupClasses(in, operator)
+	got := make([]string, len(out.Groups))
+	for i, g := range out.Groups {
+		got[i] = g.Class
+	}
+	assert.Equal(t, []string{"badge-red", "badge-gray", "kit-red-700", "custom-brand", "", ""}, got)
+	assert.Equal(t, "red/700", out.Groups[2].Color)
+	for _, g := range in.Groups {
+		assert.Empty(t, g.Class, "the config's groups must not change")
+	}
+	assert.Nil(t, ResolveListGroupClasses(nil, operator))
+	flat := &ListGroupBy{Property: "status"}
+	assert.Same(t, flat, ResolveListGroupClasses(flat, operator))
+}
+
+func TestListGroup_ClassNotReadFromYAML(t *testing.T) {
+	var g ListGroupBy
+	require.NoError(t, yaml.Unmarshal([]byte("groups:\n  - {value: a, color: red, class: evil}\n"), &g))
+	assert.Empty(t, g.Groups[0].Class)
+}
+
+func TestValidateListGroupColors_MultiTypeList(t *testing.T) {
+	cfg := groupColorConfig()
+	cfg.Lists["mixed"] = List{
+		ListTypes: ListTypes{EntityTypes: []string{"task", "project"}},
+		GroupBy:   &ListGroupBy{Groups: []ListGroup{{ID: "a", Condition: "true", Color: "pink"}}},
+	}
+	errs := validateListsGroupBy(cfg, groupByMetamodel())
+	assert.Contains(t, strings.Join(errs, "\n"), `list "mixed": group_by: groups[0]: unknown color "pink"`)
+}
+
+func TestValidateListGroupColors_SkipsRelationGrouping(t *testing.T) {
+	g := &ListGroupBy{Relation: "owner", Groups: []ListGroup{{Value: "x", Color: "pink"}}}
+	assert.Empty(t, validateListGroupColors("tasks", g, nil))
+}

@@ -133,3 +133,60 @@ func TestSettleQuery(t *testing.T) {
 		}
 	}
 }
+
+// TestValidateQueries_RelationParam pins the checks of a relation param: those
+// of an anchor, for every type of the query, and a direction that load
+// settles for all types.
+func TestValidateQueries_RelationParam(t *testing.T) {
+	meta := &metamodel.Metamodel{
+		Entities: map[string]metamodel.EntityDef{
+			"a":      {Properties: map[string]metamodel.PropertyDef{"status": {Type: "string"}}},
+			"b":      {Properties: map[string]metamodel.PropertyDef{"status": {Type: "string"}}},
+			"person": {},
+		},
+		Relations: map[string]metamodel.RelationDef{
+			"assigned": {From: []string{"person"}, To: []string{"a", "b"}},
+			"only_a":   {From: []string{"person"}, To: []string{"a"}},
+			"blocks":   {From: []string{"a"}, To: []string{"a"}},
+		},
+	}
+	types := []string{"a", "b"}
+	rel := func(name string, dir Direction) map[string]QueryParam {
+		return map[string]QueryParam{"who": {Relation: name, Direction: dir}}
+	}
+	load := func(q Query) (Query, []string) {
+		cfg := &Config{Queries: map[string]Query{"q": q}}
+		errs := validateQueries(cfg, meta)
+		return cfg.Queries["q"], errs
+	}
+
+	q, errs := load(Query{EntityTypes: types, Params: rel("assigned", "")})
+	if len(errs) > 0 || q.Params["who"].Direction != DirectionIncoming || q.Params["who"].Kind() != QueryParamRelation {
+		t.Errorf("settled = %+v, %q", q.Params, errs)
+	}
+	if _, errs = load(Query{EntityType: "a", Params: rel("blocks", DirectionOutgoing)}); len(errs) > 0 {
+		t.Errorf("a relation on both sides with a direction: %q", errs)
+	}
+
+	for want, q := range map[string]Query{
+		`params[who]: unknown relation "nope"`:                  {EntityTypes: types, Params: rel("nope", "")},
+		"params[who]: direction must be incoming or outgoing":   {EntityTypes: types, Params: rel("assigned", "sideways")},
+		`params[who]: relation "assigned" has no outgoing side`: {EntityTypes: types, Params: rel("assigned", DirectionOutgoing)},
+		`params[who]: relation "only_a" has no incoming side on "b"`: {
+			EntityTypes: types, Params: rel("only_a", DirectionIncoming),
+		},
+		"params[who]: the entity_types are not all on one side": {EntityTypes: types, Params: rel("only_a", "")},
+		"params[who]": {EntityType: "a", Params: rel("blocks", "")},
+		"set exactly one of property, mark, query_scope, relation": {
+			EntityType: "a", Params: map[string]QueryParam{"who": {Relation: "assigned", Property: "status"}},
+		},
+		"direction belongs to a relation param": {
+			EntityType: "a", Params: map[string]QueryParam{"who": {Property: "status", Direction: DirectionIncoming}},
+		},
+		"set exactly one": {EntityType: "a", Params: map[string]QueryParam{"who": {}}},
+	} {
+		if _, errs := load(q); len(errs) != 1 || !strings.Contains(errs[0], want) {
+			t.Errorf("errors = %q, want one with %q", errs, want)
+		}
+	}
+}

@@ -43,7 +43,7 @@ func TestSectionHideEmpty_RefusesContradictions(t *testing.T) {
 				s.Source = "entry"
 				s.Display = "properties"
 			},
-			want: "source: entry, which is never empty",
+			want: "which is never empty; use hide_empty_fields",
 		},
 		{
 			name:   "without a source",
