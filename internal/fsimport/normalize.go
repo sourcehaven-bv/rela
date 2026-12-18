@@ -2,6 +2,7 @@ package fsimport
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
@@ -67,6 +68,8 @@ func normalizeValue(v any, typ string) (out any, changed int, err error) {
 			changed += n
 		}
 		return list, changed, nil
+	case map[any]any:
+		return nil, 0, errors.New("map keys must be strings")
 	case map[string]any:
 		m := make(map[string]any, len(val))
 		for k, item := range val {

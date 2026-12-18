@@ -20,6 +20,7 @@ watch:
 
 hooks:
   - hooks/changelog.py
+  - hooks/mermaid.py
 
 plugins:
   - search

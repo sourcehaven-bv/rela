@@ -79,3 +79,14 @@ updates:
           - "patch"
     commit-message:
       prefix: "deps(rela-client)"
+
+  # Browser libraries on the public site (mermaid).
+  - package-ecosystem: npm
+    directory: /site
+    schedule:
+      interval: daily
+    cooldown:
+      default-days: 7
+      semver-major-days: 14
+    commit-message:
+      prefix: "deps(site)"

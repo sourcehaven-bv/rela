@@ -18,7 +18,7 @@ func TestKnownPolicyKeysMatchStruct(t *testing.T) {
 		if tag == "" || tag == "-" {
 			continue // computed / non-YAML field
 		}
-		key := strings.Split(tag, ",")[0]
+		key, _, _ := strings.Cut(tag, ",")
 		if key == "" {
 			continue
 		}

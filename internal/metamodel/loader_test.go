@@ -950,7 +950,7 @@ func TestValidTopLevelKeysMatchStruct(t *testing.T) {
 		if tag == "" || tag == "-" {
 			continue // computed field, not loaded from YAML
 		}
-		key := strings.Split(tag, ",")[0]
+		key, _, _ := strings.Cut(tag, ",")
 		if key == "" {
 			continue
 		}
@@ -972,7 +972,7 @@ func TestValidValidationRuleKeysMatchStruct(t *testing.T) {
 		if tag == "" || tag == "-" {
 			continue
 		}
-		key := strings.Split(tag, ",")[0]
+		key, _, _ := strings.Cut(tag, ",")
 		if key == "" {
 			continue
 		}
