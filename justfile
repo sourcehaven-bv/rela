@@ -555,10 +555,12 @@ deps:
 site:
     @test -x .ignored/venv/bin/pip || python3 -m venv .ignored/venv
     @.ignored/venv/bin/pip install -q -r site/requirements.txt
+    @npm ci --ignore-scripts --no-audit --no-fund --silent --prefix site
     .ignored/venv/bin/mkdocs build --strict -f site/mkdocs.yml
 
 # Serve the marketing site and docs with live reload on http://127.0.0.1:8765.
 site-serve:
     @test -x .ignored/venv/bin/pip || python3 -m venv .ignored/venv
     @.ignored/venv/bin/pip install -q -r site/requirements.txt
+    @npm ci --ignore-scripts --no-audit --no-fund --silent --prefix site
     .ignored/venv/bin/mkdocs serve -f site/mkdocs.yml -a 127.0.0.1:8765
