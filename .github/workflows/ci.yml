@@ -1185,6 +1185,22 @@ jobs:
       - name: Test a server without a UI
         run: go test -race -run 'Headless' ./internal/httpapi/ ./pkg/relaserver/
 
+  # Frontend is required on develop. The SPA lives in rela-deck, while
+  # this repository owns the TypeScript client and the UI contract fixtures.
+  frontend:
+    name: Frontend
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Set up Go
+        uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+
+      - name: Check UI contract fixtures
+        run: go test -run '^(TestSPAContractFixture|TestIDGrammarFixtureMatchesFrontend)$' ./internal/dataentryconfig ./internal/entity ./internal/httpapi
+
       - name: Set up Node.js
         uses: actions/setup-node@v7
         with:
