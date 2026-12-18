@@ -147,7 +147,7 @@ func purgeEntityVersions(
 	}
 	auditPurge(ctx, svc.Audit, p, audit.Subject{Kind: "entity", ID: ref.ID}, ref.Face, final, req.Reason)
 	out.WriteSuccess("Purged %d version row(s) for %s. This is irreversible.", final.Purged, target)
-	purgeAuditValues(ctx, svc.AuditLog, ref, c.All)
+	purgeAuditValues(ctx, svc.AuditLog, ref, req.Selector.All)
 	purgeRemoteCopies(ctx, ws, ref.ID)
 	// Pending `on.deleted` jobs hold the entity's last state too; erasing
 	// their keys makes it unreadable (TKT-RJS3KKJ). The version purge stands

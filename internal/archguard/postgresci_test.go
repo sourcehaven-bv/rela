@@ -29,7 +29,7 @@ const (
 
 // desktopOnlyPackages are never built with the postgres tag: the desktop app
 // keeps its projects in files or in sqlite.
-var desktopOnlyPackages = []string{"cmd/rela-desktop", "pkg/localbackend"}
+var desktopOnlyPackages = []string{"pkg/localbackend"}
 
 // TestPostgresTestsRunInCI fails when a test that needs the postgres build or
 // a database is not selected by the postgres job in ci.yml (BUG-TDQ7T2D).

@@ -5,12 +5,13 @@ features only. The seed data is dated around 2026-11-23.
 
 ## Run it
 
-From the repository root:
+The web UI is `rela-deck`, from the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. With it
+installed, run this from the rela repository root:
 
 ```sh
-go run ./cmd/rela-deck -project examples/todo-app -port 8080
-# or: just dev examples/todo-app
-# or open the folder in rela-desktop
+rela-deck -project examples/todo-app -port 8080
+# or open the folder in the rela desktop app
 ```
 
 Check the project:

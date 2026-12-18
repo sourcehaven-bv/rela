@@ -143,9 +143,7 @@ linters:
         - G204
         - G304
         - G306
-        # Remaining taint-analysis checks (gosec v2). These are the Go half of
-        # this project's static security analysis; Semgrep covers frontend/
-        # (see the `semgrep` job in ci.yml and .semgrep/frontend-xss.yml).
+        # Remaining taint-analysis checks (gosec v2).
         #
         # The exclusions below surface hardening work
         # that belongs in FEAT-ESLP (data-entry server hardening). Deferring
@@ -330,8 +328,8 @@ linters:
       #      TestSlogMessagesAreConstant (internal/httpapi/loginjection_test.go),
       #      which fails the build on a dynamic message.
       #   2. Attribute values are escaped by slog.NewTextHandler, installed at
-      #      every entry point (internal/cli/kong.go, cmd/rela-server,
-      #      cmd/rela-desktop). It quotes values containing control characters
+      #      every entry point (internal/cli/kong.go, cmd/rela-server).
+      #      It quotes values containing control characters
       #      via strconv.Quote — which gosec itself accepts as a G706 sanitizer,
       #      but cannot see through the handler indirection. Pinned by
       #      TestSlogTextHandlerEscapesNewlines.

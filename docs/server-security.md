@@ -655,10 +655,12 @@ defense** in the server threat model.
 > scheduler write paths share the same enforcement but do not emit
 > or consult `_actions`.
 
-## Running the Vue dev server (Vite)
+## Running a UI dev server on another origin
 
-If you run the SPA via Vite on `http://localhost:5173`, requests to the Go
-backend will carry `Origin: http://localhost:5173`, which is **not** in the
+The web UI lives in the
+[rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository. If you
+run a UI dev server, such as Vite on `http://localhost:5173`, requests to the
+Go backend will carry `Origin: http://localhost:5173`, which is **not** in the
 default allowlist. Tell `rela-server` to permit that origin:
 
 ```sh
@@ -715,9 +717,9 @@ or run from a same-origin context.
 **"403 forbidden" with reason `origin_missing`** — neither `Origin` nor
 `Referer` was present. See "Calling the API from curl" above.
 
-**SSE / live reload not working in Vite dev mode** — check that the Vite
-proxy in `frontend/vite.config.ts` forwards `/api/events` and that you
-passed `--allowed-origin http://localhost:5173`.
+**SSE / live reload not working with a UI dev server** — check that the dev
+server's proxy forwards the event stream and that you passed
+`--allowed-origin http://localhost:5173`.
 
 ## Tenant mode (SaaS profile)
 

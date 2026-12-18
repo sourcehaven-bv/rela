@@ -70,7 +70,6 @@ nav:
   - Interfaces:
       - Data entry web app: data-entry.md
       - Data entry API: data-entry/api-reference.md
-      - Desktop app: desktop.md
       - MCP server: mcp-server.md
       - CLI reference: cli-reference.md
       - Call the API from the shell (restish): restish.md

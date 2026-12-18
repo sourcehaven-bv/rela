@@ -10,4 +10,5 @@ Hour keeping with two `grids:` over mutable record types:
 Hours here are records: mutable rows owned by an entity, which a grid
 edits a cell at a time. See the data-entry guide, section Grids.
 
-Run it with `just dev examples/record-grid`.
+Run it with `rela-deck -project examples/record-grid`. `rela-deck` comes
+from the [rela-deck](https://github.com/sourcehaven-bv/rela-deck) repository.
