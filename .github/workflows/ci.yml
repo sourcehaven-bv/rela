@@ -382,7 +382,7 @@ jobs:
     name: Lint
     runs-on: ubuntu-latest
     env:
-      GOLANGCI_LINT_VERSION: "v2.13.2"
+      GOLANGCI_LINT_VERSION: "v2.16.0"
     steps:
       - uses: actions/checkout@v7
 
@@ -487,8 +487,6 @@ jobs:
   plimsoll:
     name: God-object lint
     runs-on: ubuntu-latest
-    env:
-      PLIMSOLL_VERSION: "v0.2.0"
     steps:
       - uses: actions/checkout@v7
 
@@ -507,20 +505,8 @@ jobs:
           restore-keys: |
             go-plimsoll-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}-
 
-      - name: Cache plimsoll
-        id: cache-plimsoll
-        uses: actions/cache@v6
-        with:
-          path: ~/go/bin/plimsoll
-          key: tool-plimsoll-${{ env.PLIMSOLL_VERSION }}-${{ runner.arch }}-ubuntu-latest-${{ steps.setup-go.outputs.go-version }}
-
-      - name: Install plimsoll
-        if: steps.cache-plimsoll.outputs.cache-hit != 'true'
-        # Keep in sync with plimsoll_version in the justfile.
-        run: go install github.com/sourcehaven-bv/plimsoll/cmd/plimsoll@${{ env.PLIMSOLL_VERSION }}
-
       - name: Check type load lines
-        run: plimsoll ./...
+        run: go tool -modfile=tools/plimsoll/go.mod plimsoll ./...
 
   comment-lint:
     name: Comment lint
