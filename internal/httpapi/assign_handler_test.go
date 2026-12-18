@@ -295,17 +295,19 @@ func TestAssign_MappedUserPeer(t *testing.T) {
 		}
 	}
 	t.Setenv(EnvDataEntryUserVar, "P")
-	rec := routeJSON(t, app, http.MethodPost, assignPath, `{"list":"today","entities":["TD-1"]}`)
+	rec := postJSONThroughRouter(t, app, assignPath, `{"list":"today","entities":["TD-1"]}`)
 	var got assignResponse
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil ||
 		len(got.Results) != 1 || got.Results[0].Status != http.StatusForbidden {
+
 		t.Fatalf("expected denied assignment, got %d: %s", rec.Code, rec.Body)
 	}
 
 	t.Setenv(EnvDataEntryUserVar, "Q")
-	rec = routeJSON(t, app, http.MethodPost, assignPath, `{"list":"today","target":"PRJ-1","entities":["TD-1"]}`)
+	rec = postJSONThroughRouter(t, app, assignPath, `{"list":"today","target":"PRJ-1","entities":["TD-1"]}`)
 	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil ||
 		len(got.Results) != 1 || !got.Results[0].OK {
+
 		t.Fatalf("expected mapped assignment, got %d: %s", rec.Code, rec.Body)
 	}
 	var peers []string
