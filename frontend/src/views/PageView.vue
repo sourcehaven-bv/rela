@@ -68,6 +68,7 @@ import { entityDisplayTitle } from '@/utils/entityDisplay'
 import { entityRef } from '@/utils/entityRef'
 import { isInputFocused } from '@/utils/dom'
 import { pageTabPath, routeTabId } from '@/utils/pageContext'
+import { PAGE_TAB_SCOPE_ALONG } from '@/types'
 import type { PageScope, PageTabView, SidebarPageTab } from '@/types'
 
 const props = defineProps<{
@@ -246,7 +247,7 @@ const viewProps = computed((): Record<string, unknown> => {
   if (!tab?.target) return {}
   const key = tab.view === 'document' || tab.view === 'dashboard' ? 'name' : 'id'
   const out: Record<string, unknown> = { [key]: tab.target }
-  if (anchorId.value && tab.scope === 'relation') {
+  if (anchorId.value && (tab.scope === 'relation' || tab.scope === PAGE_TAB_SCOPE_ALONG)) {
     out.pageScope = {
       page: props.page,
       tab: tab.id,

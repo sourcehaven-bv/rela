@@ -58,7 +58,7 @@ func manualListFor(s *Schema, query map[string][]string) (string, *dataentryconf
 	if queryGet(query, manualOrderParam) != "1" || s == nil || s.Cfg == nil {
 		return "", nil
 	}
-	id := queryGet(query, listIDParam)
+	id := presentationList(query)
 	l, ok := s.Cfg.Lists[id]
 	if !ok || l.Order != dataentryconfig.ListOrderManual {
 		return "", nil
@@ -142,7 +142,12 @@ func handleV1ListOrder(a *App, w http.ResponseWriter, r *http.Request) {
 	if !allowMethod(w, r, http.MethodPost) {
 		return
 	}
-	query, s := r.URL.Query(), a.State()
+	query, parseErr := strictQuery(r.URL)
+	if parseErr != nil {
+		writeNamedQueryError(w, r, parseErr)
+		return
+	}
+	s := a.State()
 	query.Set(manualOrderParam, "1")
 	listID, l := manualListFor(s, query)
 	if a.listOrder == nil || l == nil {
@@ -159,9 +164,27 @@ func handleV1ListOrder(a *App, w http.ResponseWriter, r *http.Request) {
 		writeV1Error(w, r, http.StatusBadRequest, "invalid_json", "Invalid JSON body", jsonErr.Error())
 		return
 	}
-	rows, _, _, err := a.lists.firstPage(r.Context(), l.EntityType, query, math.MaxInt32)
+	expanded, err := expandNamedQuery(s.Cfg, l.EntityType, query)
+	if err != nil {
+		writeNamedQueryError(w, r, err)
+		return
+	}
+	bounds := listBounds{conditions: a.lists.conditions()}
+	if query.Has(queryIDParam) {
+		replaceHiddenSort(r.Context(), a.fieldResolver, []string{l.EntityType}, query, expanded)
+		bounds.reach, err = queryParamReach(r.Context(), a, s.Meta, s.Cfg.Queries[query.Get(queryIDParam)], query)
+		if err != nil {
+			writeListPipelineError(w, r, err)
+			return
+		}
+	}
+	rows, _, ordering, err := a.lists.listPageIn(r.Context(), s, l.EntityType, expanded, bounds, 1, math.MaxInt32)
 	if err != nil {
 		writeListPipelineError(w, r, err)
+		return
+	}
+	if ordering != nil {
+		writeV1Error(w, r, http.StatusBadRequest, "bad_request", "This view uses relation order", "")
 		return
 	}
 	full := make([]string, len(rows))

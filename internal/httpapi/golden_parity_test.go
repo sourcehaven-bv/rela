@@ -453,6 +453,8 @@ var goldenWrites = []goldenEndpoint{
 	{slug: "pile-delete", method: http.MethodDelete, path: "/api/v1/_piles/PIL-GOLDC"},
 	{slug: "pile-add-items", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items",
 		body: `{"items":["TKT-3","TKT-4"]}`},
+	{slug: "pile-move-hidden", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items/_move",
+		body: `{"item":"TKT-1","before":"TKT-4"}`},
 	{slug: "pile-remove-items", method: http.MethodPost, path: "/api/v1/_piles/PIL-GOLDC/items/_remove",
 		body: `{"items":["TKT-5"]}`},
 	{slug: "lease-claim", method: http.MethodPost, path: "/api/v1/tickets/TKT-1/_lease",

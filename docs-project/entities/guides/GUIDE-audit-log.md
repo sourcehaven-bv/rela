@@ -572,6 +572,22 @@ cannot be paged, so it offers neither.
   response still carries the raw names, which are configuration, not data.
   The global audit view keeps the raw values.
 
+  An update lists its changed properties in `fields`, each with its old and
+  new value (`values`) where the reader may see them (TKT-60J7BMC). The
+  values are kept at write time in the `audit_values` table, in the same
+  transaction as the record. They are not part of the record, so they are
+  not in the hash chain, the JSONL file or the global audit view. A value is
+  shown only when the reader sees the property's past values on every row
+  of the type: a global role must show it without a `when:` condition,
+  because history ignores roles a relation confers. A value whose JSON is
+  larger than 2 KiB is not kept, and records from before this feature have
+  none; those properties are listed without values. A prune deletes the
+  values with their records, and `rela history-purge --all` erases the
+  values of the purged face while keeping the records. The entity type's
+  `entity_views.<type>.change_log` block in `app.yaml` can combine updates,
+  hide properties or system changes, and turn values off; see the data
+  entry guide.
+
   The tab follows `header_buttons.history` in `app.yaml`: where that
   hides the History button, it hides the Changes tab as well. Use it to keep
   the list from customers, for example with

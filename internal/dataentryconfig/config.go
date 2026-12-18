@@ -21,6 +21,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/git"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/yamlscalar"
+
+	"github.com/Sourcehaven-BV/rela/pkg/uihost/viewconfig"
 )
 
 // ConfigFile is the conventional filename for data-entry configuration within a rela project.
@@ -226,6 +228,10 @@ type EntityViewConfig struct {
 	// "Mentioned by" panel. False keeps the ID, as before. Presentation only:
 	// the ID is still in the link and the API.
 	MentionedByHideID bool `yaml:"mentioned_by_hide_id,omitempty" json:"mentioned_by_hide_id,omitempty"`
+
+	// ChangeLog shapes the change log on this type's entity page
+	// (TKT-60J7BMC).
+	ChangeLog *viewconfig.ChangeLog `yaml:"change_log,omitempty" json:"change_log,omitempty"`
 }
 
 // DuplicateConfig narrows what the Duplicate affordance copies from a source
@@ -3612,8 +3618,7 @@ type NavPlacement struct {
 	// sidebar over the current page for a quick look, without navigating.
 	// The flyout closes on the next navigation.
 	//
-	// Only a list entry can open as a flyout: the panel is too narrow for a
-	// board or a timeline. Enforced by validateNavEntry.
+	// Lists and named dashboards support flyouts.
 	Open string `yaml:"open,omitempty" json:"open,omitempty"`
 
 	// Weight "main" says the user needs this destination in reach at all

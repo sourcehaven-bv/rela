@@ -34,7 +34,7 @@ func TestValidateBuiltins(t *testing.T) {
 			"unknown row",
 			Builtins{"serach": {Hidden: true}},
 			nil,
-			`builtins: unknown built-in row "serach" (valid rows: search, inbox, flow_tasks, flow_runs, analysis, as_of, shortcuts, settings, about)`,
+			`builtins: unknown built-in row "serach" (valid rows: search, inbox, flow_tasks, flow_runs, analysis, as_of, shortcuts, settings, about, nav_filter, theme, piles)`,
 		},
 		{
 			"unknown row in a space",

@@ -14,7 +14,7 @@ require (
 	github.com/brianvoe/gofakeit/v7 v7.18.12
 	github.com/charmbracelet/glamour v1.0.1
 	github.com/charmbracelet/huh v1.0.1
-	github.com/chromedp/cdproto v0.161.7
+	github.com/chromedp/cdproto v0.161.8
 	github.com/chromedp/chromedp v0.24.6
 	github.com/emersion/go-ical v0.0.0-20250609112844-439c63cef608
 	github.com/emersion/go-webdav v0.8.1
@@ -32,7 +32,7 @@ require (
 	github.com/mitchellh/go-wordwrap v1.0.1
 	github.com/modelcontextprotocol/go-sdk v1.9.1
 	github.com/olekukonko/tablewriter v1.1.5
-	github.com/reearth/ygo v1.59.0
+	github.com/reearth/ygo v1.60.0
 	github.com/riverqueue/river v0.51.2
 	github.com/riverqueue/river/riverdriver/riverpgxv5 v0.51.2
 	github.com/riverqueue/river/rivertype v0.51.2

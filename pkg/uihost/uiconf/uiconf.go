@@ -92,6 +92,10 @@ type (
 	Form = dataentryconfig.Form
 	// FormField is one field of a [Form].
 	FormField = dataentryconfig.FormField
+	// FormStep groups fields and relations behind one visibility condition.
+	FormStep = dataentryconfig.FormStep
+	// FormRelation describes a link offered by a form.
+	FormRelation = dataentryconfig.FormRelation
 	// ChannelPresentation is one entry of `channels:`.
 	ChannelPresentation = dataentryconfig.ChannelPresentation
 	// Query is one entry of `queries:`: a named selection rela applies on
@@ -153,6 +157,25 @@ func RegisterUI(name string, v UIValidator) {
 		return v(sec, New(cfg))
 	})
 }
+
+// RegisterLayoutUI works like [RegisterUI] and allows Configure to edit
+// area fields in screens.*.layout and groups.* under this UI. The validator
+// must check area ids, destinations, spans and presentations on save.
+//
+// Nil: rejected, as for [RegisterUI].
+func RegisterLayoutUI(name string, v UIValidator) {
+	if v == nil {
+		dataentryconfig.RegisterLayoutUI(name, nil)
+		return
+	}
+	dataentryconfig.RegisterLayoutUI(name, func(sec UISection, cfg *dataentryconfig.Config) []string {
+		return v(sec, New(cfg))
+	})
+}
+
+// LayoutUI returns the name registered with [RegisterLayoutUI], or an
+// empty string when the linked UI does not opt in to editable layouts.
+func LayoutUI() string { return dataentryconfig.LayoutUI() }
 
 // UIMessagePath puts the path of `ui.<name>:` before msg, a message
 // relative to that block, by the rule [RegisterUI] applies.

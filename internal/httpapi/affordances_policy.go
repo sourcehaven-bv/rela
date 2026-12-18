@@ -82,6 +82,12 @@ func (p *policyResolver) FieldVisibleOnEveryRow(ctx context.Context, entityType,
 	return p.inner.FieldVisibleOnEveryRow(ctx, entityType, property)
 }
 
+// FieldValueVisibleOnEveryRow delegates to
+// [affordances.PolicyResolver.FieldValueVisibleOnEveryRow].
+func (p *policyResolver) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return p.inner.FieldValueVisibleOnEveryRow(ctx, entityType, property)
+}
+
 // SearchFieldScope delegates to [affordances.PolicyResolver.SearchFieldScope].
 func (p *policyResolver) SearchFieldScope(ctx context.Context, entityType string) (*search.FieldScope, error) {
 	return p.inner.SearchFieldScope(ctx, entityType)

@@ -152,3 +152,8 @@ func TestSearchGroups_GoPathCapHoldsForSortAndNoType(t *testing.T) {
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
 	require.Equal(t, "open=8[]", groupLines(resp.Meta.Groups, "status"))
 }
+
+// FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
+func (r notEveryRow) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
+}

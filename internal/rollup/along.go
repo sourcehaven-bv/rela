@@ -43,12 +43,7 @@ func (a *Along) Lowers() bool {
 
 // Segment is one segment of an along walk: the canonical relation, the
 // direction walked, whether it repeats, and the entity types it reaches.
-type Segment struct {
-	Relation   string
-	SourceIsTo bool
-	Repeat     bool
-	Reaches    []string
-}
+type Segment = metamodel.AlongStep
 
 // Node is the compiled condition of one visited type. It reads only the
 // visited entity's stored properties, with their declared defaults filled
@@ -215,92 +210,17 @@ func compileWalk(
 	return col, problems
 }
 
-// compileSegments resolves the along segments from the source type, and
-// returns the types the walk can reach. Problems is nil when every segment
-// resolved.
+// compileSegments resolves the along segments from the source type with
+// the roll-up rules of [metamodel.ResolveAlong], and returns the
+// types the walk can reach. Problems is nil when every segment resolved.
 func compileSegments(
 	meta *metamodel.Metamodel, typeName string, along []string, at string,
 ) (segs []Segment, reach map[string]bool, problems []string) {
-	reach = map[string]bool{}
-	repeats := make([]store.AlongSegment, len(along))
-	for i, raw := range along {
-		_, repeats[i].Repeat = metamodel.ParseAlongSegment(raw)
+	steps, reach, stepProblems := metamodel.ResolveAlong(meta, typeName, along, metamodel.AlongRules{})
+	for _, p := range stepProblems {
+		problems = append(problems, fmt.Sprintf("%s: %s", at, p))
 	}
-	reached := map[int][]string{-1: {typeName}}
-	for j, raw := range along {
-		name, repeat := metamodel.ParseAlongSegment(raw)
-		var before []string
-		for s := -1; s <= j; s++ {
-			if slices.Contains(store.AlongNext(repeats, s), j) {
-				before = append(before, reached[s]...)
-			}
-		}
-		seg, problem := compileSegment(meta, name, repeat, before)
-		if problem != "" {
-			problems = append(problems, fmt.Sprintf("%s: along segment %q: %s", at, raw, problem))
-			continue
-		}
-		reached[j] = seg.Reaches
-		for _, t := range seg.Reaches {
-			reach[t] = true
-		}
-		segs = append(segs, seg)
-	}
-	return segs, reach, problems
-}
-
-// compileSegment resolves one segment name, standing on any of the types in
-// before, or why it cannot be walked.
-func compileSegment(
-	meta *metamodel.Metamodel, name string, repeat bool, before []string,
-) (seg Segment, problem string) {
-	relType, incoming := name, false
-	def, ok := meta.GetRelationDef(name)
-	if !ok {
-		owner, isInverse := meta.InverseOwner(name)
-		if !isInverse {
-			return Segment{}, fmt.Sprintf("unknown relation %q", name)
-		}
-		relType, incoming = owner, true
-		if def, ok = meta.GetRelationDef(owner); !ok {
-			return Segment{}, fmt.Sprintf("inverse %q names unknown relation %q", name, owner)
-		}
-	}
-	near, far := def.From, def.To
-	if incoming {
-		near, far = def.To, def.From
-	}
-	switch {
-	case def.Symmetric:
-		return Segment{}, fmt.Sprintf("relation %q is symmetric; one direction would miss some edges", relType)
-	case metamodel.IsContentScoped(meta, relType):
-		return Segment{}, fmt.Sprintf("relation %q is content-scoped; a roll-up follows identity-scoped relations only",
-			relType)
-	case len(near) > 0 && !slices.ContainsFunc(before, func(t string) bool { return slices.Contains(near, t) }):
-		return Segment{}, fmt.Sprintf("its near side (%s) accepts none of %s", strings.Join(near, ", "),
-			strings.Join(slices.Compact(slices.Sorted(slices.Values(before))), ", "))
-	case len(far) == 0:
-		return Segment{}, "it declares no type on the side it walks to"
-	}
-	for _, t := range far {
-		if _, ok := meta.Entities[t]; !ok {
-			return Segment{}, fmt.Sprintf("it reaches %q, which is not an entity type", t)
-		}
-	}
-	if repeat {
-		toOne := def.MaxOutgoing
-		if incoming {
-			toOne = def.MaxIncoming
-		}
-		switch {
-		case len(near) > 0 && !slices.ContainsFunc(far, func(t string) bool { return slices.Contains(near, t) }):
-			return Segment{}, "a repeated segment must lead from a type back to the same type"
-		case toOne == nil || *toOne != 1:
-			return Segment{}, "a repeated segment must walk a side the schema declares to-one " +
-				"(max_outgoing: 1, or max_incoming: 1 for an inverse)"
-		}
-	}
-	return Segment{Relation: relType, SourceIsTo: incoming, Repeat: repeat, Reaches: slices.Sorted(slices.Values(far))}, ""
+	return steps, reach, problems
 }
 
 // compileNode compiles one visited type's condition, or says why it is

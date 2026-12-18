@@ -912,9 +912,9 @@ func validateNavOpen(nav NavigationEntry, label string) []string {
 	case "", NavOpenPage:
 		return nil
 	case NavOpenFlyout:
-		if nav.List == "" {
+		if nav.List == "" && nav.Dashboard.Name() == "" {
 			return []string{fmt.Sprintf(
-				"navigation %q: open: flyout is only supported on a list entry", label)}
+				"navigation %q: open: flyout is only supported on a list entry or named dashboard", label)}
 		}
 		return nil
 	default:
@@ -1362,6 +1362,7 @@ func validateEntityViews(cfg *Config, meta *metamodel.Metamodel) []string {
 				"entity_views: unknown entity type %q", entityType))
 		}
 		errs = append(errs, validateEntityDuplicate(meta, entityType, ev.Duplicate)...)
+		errs = append(errs, validateChangeLog(entityType, ev.ChangeLog)...)
 
 		// An entry carrying only `duplicate:` (TKT-Z8K2FS) or only
 		// `mentioned_by_panel:` (TKT-HF0D5W) is legitimate, so the
@@ -1369,7 +1370,7 @@ func validateEntityViews(cfg *Config, meta *metamodel.Metamodel) []string {
 		// declared — otherwise the error's own advice ("omit the entry") would
 		// tell an operator to delete config that is doing something.
 		if ev.DetailView == "" {
-			if ev.Duplicate == nil && ev.MentionedByPanel == nil && !ev.MentionedByHideID {
+			if ev.Duplicate == nil && ev.MentionedByPanel == nil && !ev.MentionedByHideID && ev.ChangeLog == nil {
 				errs = append(errs, fmt.Sprintf(
 					"entity_views[%q]: entry declares nothing (omit the entry instead)", entityType))
 			}
@@ -2878,12 +2879,14 @@ func validateEntityDashboard(cfg *Config, meta *metamodel.Metamodel, prefix stri
 			errs = append(errs, at+": scope is required on an entity dashboard (set scope: {relation, direction})")
 		case sc.Root:
 			errs = append(errs, at+": scope: root is not allowed on a card (a card needs a relation)")
-		case sc.Relation == "":
-			errs = append(errs, at+": scope.relation is required")
+		case !sc.NarrowsToAnchor():
+			errs = append(errs, at+": scope.relation or scope.along is required")
+		case cfg.IsMultiTypeList(card.List) && sc.IsWalk():
+			errs = append(errs, at+": scope.along needs a list of one entity type")
 		case cfg.IsMultiTypeList(card.List):
 		default:
 			rowType := cfg.Lists[card.List].EntityType
-			errs = append(errs, checkAnchorRelation(meta, at, anchorType, rowType, *sc)...)
+			errs = append(errs, checkAnchorScope(meta, at, anchorType, rowType, *sc)...)
 		}
 	}
 	return errs

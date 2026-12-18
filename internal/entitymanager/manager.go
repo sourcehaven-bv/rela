@@ -1884,7 +1884,7 @@ func updateWrite(m *Manager, e, oldEntity *entity.Entity, expectedVersion, summa
 		}
 		// The record joins the write's transaction (DEC-U78WD7Y), before
 		// the cascade runs.
-		if aerr := m.recordEntityAudit(ctx, st, audit.OpUpdateEntity, e, summary); aerr != nil {
+		if aerr := recordUpdateAudit(ctx, m.deps, st, oldEntity, e, summary); aerr != nil {
 			return aerr
 		}
 		return runUpdateHook(ctx, m.deps, st, prior, e)

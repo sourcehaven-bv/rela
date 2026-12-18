@@ -158,6 +158,12 @@ components:
   computed:         { in: internal/computed }
   datamigration:    { in: internal/datamigration }
   configedit:       { in: internal/configedit }
+  # The plain-tree form of config files and the allowlist that classifies a
+  # change (FEAT-39K5JBN). A leaf: Configure and the config pipeline share it.
+  configtree:       { in: internal/configtree }
+  # The config pipeline: ordered steps over the config file set, each step's
+  # changes classified (FEAT-39K5JBN).
+  configpipe:       { in: internal/configpipe }
   filemigstate:     { in: internal/datamigration/filemigstate }
   memmigstate:      { in: internal/datamigration/memmigstate }
   pgmigstate:       { in: internal/datamigration/pgmigstate }
@@ -249,6 +255,7 @@ components:
   localproject:     { in: internal/localproject }
   # The keychain host config, secrets and settings of a local project.
   keychainhost:     { in: internal/keychainhost }
+  viewconfig:       { in: pkg/uihost/viewconfig }
   uiconf:           { in: pkg/uihost/uiconf }
   lua:              { in: internal/lua }
   jobs:             { in: internal/jobs }
@@ -607,6 +614,7 @@ deps:
       - cmdexec
       - config
       - configedit
+      - configtree
       - httpapi
       - uiconf
       - uihost
@@ -723,6 +731,9 @@ deps:
   # memstore). Union over build tags, same rationale as appbuild.
   cli:
     mayDependOn:
+      # rela config steps/diff/blame (FEAT-39K5JBN).
+      - configpipe
+      - configtree
       # s3cfg, s3blob: object storage for attachment bytes (s3blob only
       # from postgres-tagged files).
       - s3blob
@@ -878,6 +889,7 @@ deps:
       - dataentryconfig
   httpapi:
     mayDependOn:
+      - viewconfig
       # mailbrand.Source: the app's look for mail.render in action scripts.
       - mailbrand
       - actionproposal
@@ -1019,6 +1031,7 @@ deps:
       - ygo
   dataentryconfig:
     mayDependOn:
+      - viewconfig
       - filter
       - git
       - icondefs
@@ -1940,9 +1953,13 @@ deps:
   configedit:
     mayDependOn:
       - audit
+      - configtree
       - datamigration
       - metamodel
       - principal
+  configpipe:
+    mayDependOn:
+      - configtree
   datamigration:
     mayDependOn:
       - audit
