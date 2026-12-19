@@ -23,8 +23,8 @@
 //
 // A proposal copies the stored values it changes, as the base that a reviewer
 // compares with. A hard delete or a purge of an entity must remove the copies that
-// are stored, with EraseEntity of the proposal store. Nothing calls that yet
-// (TKT-1D3WNR8).
+// are stored, with EraseEntity of the proposal store. A hook of the entity manager
+// does that, and [proposals.Sweeper] finds what it misses.
 //
 // It cannot remove the copies still in memory. So [Writer.Finish] plans the ops
 // of a run again right before it stores them, and every op is planned once more

@@ -44,20 +44,19 @@ type HistoryPurgeCmd struct {
 
 // Run dispatches `rela history-purge <id> ...`. A committed purge also drops
 // the entity's superseded entries from every remote's conflict list
-// ([purgeRemoteCopies]), whether or not the backend keeps versions.
+// ([purgeRemoteCopies]) and erases the proposals on it ([purgeProposals]),
+// whether or not the backend keeps versions. The proposals are erased also when no
+// version matches, so a purge that failed on them can be run again.
 func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws scheduler.WorkspaceProvider) error {
-	if svc.Versions == nil {
-		out.WriteMessage("The active storage backend does not support version purge " +
-			"(history purge needs the PostgreSQL or SQLite build).")
-		if c.Commit && (c.Yes || confirmPurge(c.ID)) {
-			purgeRemoteCopies(ctx, ws, c.ID)
-		}
-		return nil
-	}
-	var purger store.VersionPurger = svc.Versions
 	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
 		return err
 	}
+	if svc.Versions == nil {
+		out.WriteMessage("The active storage backend does not support version purge " +
+			"(history purge needs the PostgreSQL or SQLite build).")
+		return c.purgeWithoutVersions(ctx, svc, ws)
+	}
+	var purger store.VersionPurger = svc.Versions
 	// ONE face's lineage: --all erases that face's history and no other.
 	ref, err := historyAddress(ctx, svc.Store, svc.Meta, svc.Versions, c.ID)
 	if err != nil {
@@ -84,15 +83,61 @@ func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws schedu
 		return fmt.Errorf("purge history for %q: %w", target, err)
 	}
 	force := purgeForce{live: c.ForceLive, tags: c.ForceTags}
-	if refused := reportPurgePreview(res, target, !c.Commit, force); refused || !c.Commit {
+	refused := reportPurgePreview(res, target, !c.Commit, force)
+	if refused && len(res.Targets) > 0 {
+		return nil
+	}
+	held, err := reportProposals(ctx, svc.Proposals, ref)
+	if err != nil {
+		return err
+	}
+	if !c.Commit || refused && held == 0 {
 		return nil
 	}
 	if !c.Yes && !confirmPurge(target) {
 		out.WriteMessage("Cancelled")
 		return nil
 	}
+	if len(res.Targets) > 0 {
+		if err := purgeEntityVersions(ctx, svc, ws, purger, req); err != nil {
+			return err
+		}
+	}
+	return purgeProposals(ctx, svc.Proposals, ref, c.Reason)
+}
 
-	// Confirmed: do the real (destructive) purge.
+// purgeWithoutVersions is the purge on a backend that keeps no versions: only the
+// copies outside the graph can hold old content there. An id without a face is the
+// whole entity to the proposals.
+func (c *HistoryPurgeCmd) purgeWithoutVersions(
+	ctx context.Context, svc *writeServices, ws scheduler.WorkspaceProvider,
+) error {
+	address, err := entity.ParseAddress(c.ID)
+	if err != nil {
+		return fmt.Errorf("purge history for %q: %w", c.ID, err)
+	}
+	ref, named := address.Named()
+	if !named {
+		ref = entity.Ref{ID: address.ID(), Face: entity.ImplicitFace}
+	}
+	if _, err := reportProposals(ctx, svc.Proposals, ref); err != nil {
+		return err
+	}
+	if !c.Commit || !c.Yes && !confirmPurge(c.ID) {
+		return nil
+	}
+	purgeRemoteCopies(ctx, ws, ref.ID)
+	return purgeProposals(ctx, svc.Proposals, ref, c.Reason)
+}
+
+// purgeEntityVersions does the real, destructive purge that the operator
+// confirmed, with the copies in remote conflicts and in pending jobs.
+func purgeEntityVersions(
+	ctx context.Context, svc *writeServices, ws scheduler.WorkspaceProvider, purger store.VersionPurger,
+	req store.VersionPurgeRequest,
+) error {
+	ref, target := req.Ref, req.Ref.String()
+	p := principal.From(ctx)
 	final, err := purger.PurgeVersions(ctx, req)
 	if err != nil {
 		return fmt.Errorf("purge history for %q: %w", target, err)
@@ -100,9 +145,9 @@ func (c *HistoryPurgeCmd) Run(ctx context.Context, svc *writeServices, ws schedu
 	if err := commitRefused(final, target); err != nil {
 		return err
 	}
-	auditPurge(ctx, svc.Audit, p, audit.Subject{Kind: "entity", ID: ref.ID}, ref.Face, final, c.Reason)
+	auditPurge(ctx, svc.Audit, p, audit.Subject{Kind: "entity", ID: ref.ID}, ref.Face, final, req.Reason)
 	out.WriteSuccess("Purged %d version row(s) for %s. This is irreversible.", final.Purged, target)
-	purgeAuditValues(ctx, svc.AuditLog, ref, c.All)
+	purgeAuditValues(ctx, svc.AuditLog, ref, req.Selector.All)
 	purgeRemoteCopies(ctx, ws, ref.ID)
 	// Pending `on.deleted` jobs hold the entity's last state too; erasing
 	// their keys makes it unreadable (TKT-RJS3KKJ). The version purge stands
@@ -179,15 +224,15 @@ type RelationHistoryPurgeCmd struct {
 
 // Run dispatches `rela relation-history-purge <from> <type> <to> ...`.
 func (c *RelationHistoryPurgeCmd) Run(ctx context.Context, svc *writeServices) error {
-	if svc.Versions == nil {
-		out.WriteMessage("The active storage backend does not support relation version purge " +
-			"(history purge needs the PostgreSQL or SQLite build).")
-		return nil
-	}
-	var purger store.RelationVersionPurger = svc.Versions
 	if err := validatePurgeFlags(c.Reason, c.Vseq, c.ContentHash, c.All); err != nil {
 		return err
 	}
+	if svc.Versions == nil {
+		out.WriteMessage("The active storage backend does not support relation version purge " +
+			"(history purge needs the PostgreSQL or SQLite build).")
+		return c.purgeWithoutVersions(ctx, svc)
+	}
+	var purger store.RelationVersionPurger = svc.Versions
 	if c.Lifetime != 0 && c.AllLifetimes {
 		return errors.New("--lifetime and --all-lifetimes are mutually exclusive")
 	}
@@ -230,14 +275,57 @@ func (c *RelationHistoryPurgeCmd) Run(ctx context.Context, svc *writeServices) e
 			key, res.LifetimeCount, c.From, c.Type, c.To)
 		return nil
 	}
-	if refused := reportPurgePreview(res, key, !c.Commit, purgeForce{live: c.ForceLive}); refused || !c.Commit {
+	refused := reportPurgePreview(res, key, !c.Commit, purgeForce{live: c.ForceLive})
+	if refused && len(res.Targets) > 0 {
+		return nil
+	}
+	if !c.Commit {
+		noteRelationProposals(svc.Proposals)
+		return nil
+	}
+	if refused && svc.Proposals == nil {
 		return nil
 	}
 	if !c.Yes && !confirmPurge(key) {
 		out.WriteMessage("Cancelled")
 		return nil
 	}
+	if err := purgeRelationProposals(ctx, svc.Proposals, req.Key, c.Reason); err != nil {
+		return err
+	}
+	if len(res.Targets) == 0 {
+		return nil
+	}
+	return purgeRelationVersions(ctx, svc, purger, req, key)
+}
 
+// purgeWithoutVersions is the purge on a backend that keeps no versions.
+func (c *RelationHistoryPurgeCmd) purgeWithoutVersions(ctx context.Context, svc *writeServices) error {
+	if svc.Proposals == nil {
+		return nil
+	}
+	from, fromFace, err := parseRelationFrom(c.From)
+	if err != nil {
+		return err
+	}
+	if !c.Commit {
+		noteRelationProposals(svc.Proposals)
+		return nil
+	}
+	if !c.Yes && !confirmPurge(fmt.Sprintf("%s--%s--%s", c.From, c.Type, c.To)) {
+		return nil
+	}
+	return purgeRelationProposals(ctx, svc.Proposals,
+		entity.RelationKey{From: from, FromFace: fromFace, Type: c.Type, To: c.To}, c.Reason)
+}
+
+// purgeRelationVersions does the real, destructive purge that the operator
+// confirmed.
+func purgeRelationVersions(
+	ctx context.Context, svc *writeServices, purger store.RelationVersionPurger,
+	req store.RelationVersionPurgeRequest, key string,
+) error {
+	p := principal.From(ctx)
 	final, err := purger.PurgeRelationVersions(ctx, req)
 	if err != nil {
 		return fmt.Errorf("purge relation history for %s: %w", key, err)
@@ -246,8 +334,8 @@ func (c *RelationHistoryPurgeCmd) Run(ctx context.Context, svc *writeServices) e
 		return err
 	}
 	auditPurge(ctx, svc.Audit, p, audit.Subject{
-		Kind: "relation", RelationType: c.Type, FromID: from, ToID: c.To,
-	}, fromFace, final, c.Reason)
+		Kind: "relation", RelationType: req.Key.Type, FromID: req.Key.From, ToID: req.Key.To,
+	}, req.Key.FromFace, final, req.Reason)
 	out.WriteSuccess("Purged %d version row(s) for %s. This is irreversible.", final.Purged, key)
 	if final.TombstoneWritten {
 		out.WriteInfo("Wrote a purge tombstone (a live relation still held the content); the sweep will not re-capture it.")

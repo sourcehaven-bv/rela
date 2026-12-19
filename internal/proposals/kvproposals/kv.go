@@ -34,7 +34,10 @@ type Locker interface {
 }
 
 // Store is a [proposals.Store] over a [state.KV].
-type Store struct {
+type Store struct{ upkeep }
+
+// documents reads and writes the one document under the lock.
+type documents struct {
 	kv     state.KV
 	locker Locker
 	mu     sync.Mutex
@@ -57,13 +60,13 @@ func New(kv state.KV, locker Locker) (*Store, error) {
 	if locker == nil {
 		return nil, errors.New("kvproposals: locker must be non-nil")
 	}
-	return &Store{kv: kv, locker: locker}, nil
+	return &Store{upkeep{documents{kv: kv, locker: locker}}}, nil
 }
 
 // Close implements [proposals.Store.Close]; the KV belongs to the caller.
 func (s *Store) Close() error { return nil }
 
-func (s *Store) lock(ctx context.Context) (func(), error) {
+func (s *documents) lock(ctx context.Context) (func(), error) {
 	s.mu.Lock()
 	unlock, err := s.locker.Lock(ctx)
 	if err != nil {
@@ -79,7 +82,7 @@ func (s *Store) lock(ctx context.Context) (func(), error) {
 
 // load reads the document. A corrupt document is an error, not an empty
 // one: changesets are work people have not reviewed yet.
-func (s *Store) load(ctx context.Context) (*document, error) {
+func (s *documents) load(ctx context.Context) (*document, error) {
 	data, err := s.kv.Get(ctx, StateKey)
 	if os.IsNotExist(err) {
 		return &document{}, nil
@@ -94,7 +97,7 @@ func (s *Store) load(ctx context.Context) (*document, error) {
 	return &d, nil
 }
 
-func (s *Store) flush(ctx context.Context, d *document) error {
+func (s *documents) flush(ctx context.Context, d *document) error {
 	data, err := proposals.Encode(d)
 	if err != nil {
 		return fmt.Errorf("kvproposals: encode %s: %w", StateKey, err)
@@ -106,7 +109,7 @@ func (s *Store) flush(ctx context.Context, d *document) error {
 }
 
 // read runs fn over the live changesets under the lock.
-func (s *Store) read(ctx context.Context, now time.Time, fn func(live []proposals.Changeset) error) error {
+func (s *documents) read(ctx context.Context, now time.Time, fn func(live []proposals.Changeset) error) error {
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return err
@@ -121,7 +124,7 @@ func (s *Store) read(ctx context.Context, now time.Time, fn func(live []proposal
 
 // write runs fn over the document with expired changesets pruned, and writes
 // it back when fn succeeds.
-func (s *Store) write(ctx context.Context, now time.Time, fn func(d *document) error) error {
+func (s *documents) write(ctx context.Context, now time.Time, fn func(d *document) error) error {
 	unlock, err := s.lock(ctx)
 	if err != nil {
 		return err
@@ -161,19 +164,6 @@ func (s *Store) mutate(
 		return nil
 	})
 	return out, err
-}
-
-// each applies fn to every live changeset and writes back those it changed.
-func (s *Store) each(ctx context.Context, now time.Time, fn func(cs *proposals.Changeset) bool) error {
-	return s.write(ctx, now, func(d *document) error {
-		for i := range d.Changesets {
-			cs := cloneChangeset(d.Changesets[i])
-			if fn(&cs) {
-				d.Changesets[i] = cs
-			}
-		}
-		return nil
-	})
 }
 
 func cloneChangeset(cs proposals.Changeset) proposals.Changeset {
@@ -393,40 +383,4 @@ func (s *Store) EditOp(
 	return s.mutate(ctx, id, now, func(cs *proposals.Changeset) error {
 		return proposals.ApplyEdit(cs, seq, vs, body, by, now)
 	})
-}
-
-// RenameEntity implements [proposals.Store.RenameEntity].
-func (s *Store) RenameEntity(ctx context.Context, from, to string, now time.Time) error {
-	if err := proposals.CheckRename(from, to); err != nil {
-		return err
-	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyRename(cs, from, to, now) })
-}
-
-// EraseEntity implements [proposals.Store.EraseEntity].
-func (s *Store) EraseEntity(ctx context.Context, id string, now time.Time) error {
-	if err := proposals.CheckEntityID(id); err != nil {
-		return err
-	}
-	return s.each(ctx, now, func(cs *proposals.Changeset) bool { return proposals.ApplyErase(cs, id) })
-}
-
-// PurgeProposer implements [proposals.Store.PurgeProposer].
-func (s *Store) PurgeProposer(ctx context.Context, userKey string) error {
-	if err := proposals.CheckUserKey(userKey); err != nil {
-		return err
-	}
-	unlock, err := s.lock(ctx)
-	if err != nil {
-		return err
-	}
-	defer unlock()
-	d, err := s.load(ctx)
-	if err != nil {
-		return err
-	}
-	d.Changesets = slices.DeleteFunc(d.Changesets, func(cs proposals.Changeset) bool {
-		return cs.Proposer.UserKey == userKey
-	})
-	return s.flush(ctx, d)
 }

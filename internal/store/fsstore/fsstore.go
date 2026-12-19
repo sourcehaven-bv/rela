@@ -216,9 +216,10 @@ type attachMeta struct {
 //
 // +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
 // store.FoldedIDReader in store.Store.
+// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
 //
-//plimsoll:max-methods=94
-//plimsoll:max-exported-methods=39
+//plimsoll:max-methods=95
+//plimsoll:max-exported-methods=40
 type FSStore struct {
 	// rooted is the validated-key I/O surface. Every read, write,
 	// directory op, and remove that operates on files under the

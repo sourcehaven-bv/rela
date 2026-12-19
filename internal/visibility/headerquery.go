@@ -167,7 +167,7 @@ func cutHeaders(rows []store.EntityHeader, q HeaderQuery) ([]store.EntityHeader,
 				return c
 			}
 		}
-		return store.CompareRefs(entity.Ref{ID: a.ID, Face: a.Face}, entity.Ref{ID: b.ID, Face: b.Face})
+		return entity.CompareRefs(entity.Ref{ID: a.ID, Face: a.Face}, entity.Ref{ID: b.ID, Face: b.Face})
 	})
 	if len(rows) > q.Limit {
 		return rows[:q.Limit], true, nil

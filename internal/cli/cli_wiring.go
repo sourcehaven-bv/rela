@@ -107,6 +107,9 @@ type writeServices struct {
 	// IDPRoles erases stored IdP roles (GH-2118). Nil: accepted, the
 	// build has no role store.
 	IDPRoles idpRoleForgetter
+	// Proposals follows and erases the content that proposals copied
+	// (TKT-K5NDTA8). Nil: accepted, the build has no proposal store.
+	Proposals proposalKeeper
 }
 
 // tokenAdmin returns the token manager, or the reason the project has none.
@@ -186,6 +189,17 @@ func newReadServices(svc *appbuild.Services) readServices {
 	return read
 }
 
+// setErasers sets what write needs to erase content outside the graph. Each is set
+// only when svc has it: a nil pointer in the interface would pass a nil check.
+func setErasers(write *writeServices, svc *appbuild.Services) {
+	if r := appbuild.IDPRoles(svc); r != nil {
+		write.IDPRoles = r
+	}
+	if k := appbuild.ProposalUpkeep(svc); k != nil {
+		write.Proposals = k
+	}
+}
+
 // newCLIBundles wires the focused services around an already-constructed
 // appbuild.Services. Used by the kong wiring in production and by CLI
 // test fixtures.
@@ -263,10 +277,7 @@ func newCLIBundles(svc *appbuild.Services) (*cliBundles, error) {
 	} else {
 		write.Tokens = broker
 	}
-	// Assigned only when present, for the same reason as Comments above.
-	if r := appbuild.IDPRoles(svc); r != nil {
-		write.IDPRoles = r
-	}
+	setErasers(&write, svc)
 	leases := &leaseServices{}
 	// Assigned only when present, for the same reason as Comments above.
 	if l := appbuild.Leases(svc); l != nil {

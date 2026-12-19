@@ -70,7 +70,7 @@ func (s *FSStore) MentionSources(
 			continue
 		}
 		ref := entity.Ref{ID: meta.ID, Face: meta.Face}
-		if after.ID != "" && store.CompareRefs(ref, after) <= 0 {
+		if after.ID != "" && entity.CompareRefs(ref, after) <= 0 {
 			continue
 		}
 		if _, found := slices.BinarySearch(ent.Targets, target); found {
@@ -78,7 +78,7 @@ func (s *FSStore) MentionSources(
 		}
 	}
 	s.mu.RUnlock()
-	slices.SortFunc(out, store.CompareRefs)
+	slices.SortFunc(out, entity.CompareRefs)
 	if len(out) > limit {
 		out = out[:limit]
 	}

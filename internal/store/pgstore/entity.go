@@ -7,6 +7,7 @@ import (
 	"errors"
 	"fmt"
 	"iter"
+	"slices"
 	"strings"
 	"time"
 
@@ -266,6 +267,25 @@ func (s *Store) IDTakenFolded(ctx context.Context, id, except string) (bool, err
 			WHERE (lower(id) = lower($1) OR lower(successor) = lower($1)) AND lower(successor) <> lower($2))`,
 		id, except).Scan(&taken)
 	return taken, err
+}
+
+// StoredSpellings implements store.FoldedIDReader over the lower(id) indexes.
+func (s *Store) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+	folded := make([]string, len(ids))
+	for i, id := range ids {
+		folded[i] = storeutil.FoldID(id)
+	}
+	rows, err := s.db.Query(ctx, `
+		SELECT id FROM entities WHERE lower(id) = ANY($1::text[])
+		UNION SELECT id FROM marked_entities WHERE lower(id) = ANY($1::text[])`, folded)
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: stored spellings: %w", err)
+	}
+	stored, err := pgx.CollectRows(rows, pgx.RowTo[string])
+	if err != nil {
+		return nil, fmt.Errorf("pgstore: stored spellings: %w", err)
+	}
+	return storeutil.Spellings(ids, slices.Values(stored)), nil
 }
 
 // HighestID returns the highest number among the ids in the series of

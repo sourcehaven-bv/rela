@@ -31,18 +31,19 @@ type VerdictSource interface {
 	Verdict() *Verdict
 }
 
-// GCDeps are the GC engine's collaborators. All but Versions and Comments are
-// required — notably Audit (amendment A8): an engine that deletes data without
-// an audit trail must be unconstructable, not misconfigurable.
+// GCDeps are the GC engine's collaborators. All but Versions, Comments and
+// Proposals are required, notably Audit (amendment A8): an engine that deletes
+// data without an audit trail must be unconstructable, not misconfigurable.
 type GCDeps struct {
-	Store    store.Store
-	Meta     func() *metamodel.Metamodel // latest metamodel (hot-reload aware)
-	State    state.KV
-	Audit    audit.Audit
-	Verdicts VerdictSource
-	Versions VersionCapture // optional (pg only)
-	Comments CommentThreads // optional (nil when commenting is disabled)
-	Grace    time.Duration  // 0 = DefaultGrace
+	Store     store.Store
+	Meta      func() *metamodel.Metamodel // latest metamodel (hot-reload aware)
+	State     state.KV
+	Audit     audit.Audit
+	Verdicts  VerdictSource
+	Versions  VersionCapture // optional (pg only)
+	Comments  CommentThreads // optional (nil when commenting is disabled)
+	Proposals ProposalRefs   // optional (nil when nothing can be proposed)
+	Grace     time.Duration  // 0 = DefaultGrace
 	// Lock serializes GC applies against migration runs and other GC
 	// writers (TKT-CPCBR7); build it with [LockFor]. Required — the one
 	// unattended data-deleting path must not lose its serialization.
@@ -187,7 +188,8 @@ func (g *GC) Tick(ctx context.Context, apply bool) (*GCResult, error) {
 // collect deletes (or counts, in dry-run) the data one expired ledger entry
 // names, reusing the migration step executors — same capture, same batching.
 func (g *GC) collect(ctx context.Context, key, kind string, apply bool) (int, error) {
-	x := &Exec{Store: g.deps.Store, Apply: apply, capture: g.newCapturer(), comments: g.deps.Comments}
+	x := &Exec{Store: g.deps.Store, Apply: apply, capture: g.newCapturer(),
+		refs: sideRefs{comments: g.deps.Comments, proposals: g.deps.Proposals, moves: moveJournal{kv: g.deps.State}}}
 	var (
 		sr  StepResult
 		err error

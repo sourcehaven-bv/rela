@@ -138,3 +138,23 @@ func TestErrorsNameNoValue(t *testing.T) {
 	require.ErrorIs(t, err, proposals.ErrInvalid)
 	assert.NotContains(t, err.Error(), secret)
 }
+
+func TestCheckOp_RefusesErasureFields(t *testing.T) {
+	cases := []struct {
+		name string
+		set  func(*proposals.Op)
+	}{
+		{"erased", func(op *proposals.Op) { op.Erased = true }},
+		{"target erased", func(op *proposals.Op) { op.TargetErased = true }},
+		{"erased bytes", func(op *proposals.Op) { op.ErasedBytes = 10 }},
+		{"size shift", func(op *proposals.Op) { op.SizeShift = -10 }},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			op := proposalstest.PatchOp("T-1")
+			require.NoError(t, proposals.CheckOp(op))
+			tc.set(&op)
+			require.ErrorIs(t, proposals.CheckOp(op), proposals.ErrInvalid)
+		})
+	}
+}

@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
+	"github.com/Sourcehaven-BV/rela/internal/state"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -108,8 +109,8 @@ func (p *adoptionPlan) notes(property string) []string {
 // create-then-delete pair, and carrying the source row's outgoing edges across
 // so the delete does not destroy them (BUG-TOX8U4) — are not ones this path
 // may quietly do without.
-func (p *adoptionPlan) apply(ctx context.Context, st store.Store, threads CommentThreads, scopes relationScopes) error {
-	return applyMoves(ctx, st, threads, p.moves, scopes)
+func (p *adoptionPlan) apply(ctx context.Context, st store.Store, refs sideRefs, scopes relationScopes) error {
+	return applyMoves(ctx, st, refs, p.moves, scopes)
 }
 
 // AdoptDeps are the collaborators [Adopt] needs.
@@ -119,7 +120,11 @@ type AdoptDeps struct {
 	Audit    audit.Audit
 	Versions VersionCapture
 	Comments CommentThreads
-	Lock     MigrationLock
+	// Proposals is set only in a build that can hold proposals.
+	Proposals ProposalRefs
+	// State holds the journal of moves; required with Proposals.
+	State state.KV
+	Lock  MigrationLock
 }
 
 // AdoptRequest names the rows to adopt and where they go.
@@ -197,10 +202,17 @@ func Adopt(ctx context.Context, deps AdoptDeps, req AdoptRequest) (*AdoptResult,
 	// synchronously first, exactly as the runner's delete steps do.
 	scopes := scopesOfMeta(deps.Meta)
 	vc := newCapturer(deps.Versions, deps.Meta, adoptTool, adoptTriggeredBy)
-	if err := captureMoves(ctx, deps.Store, vc, plan.moves, scopes); err != nil {
+	if captureErr := captureMoves(ctx, deps.Store, vc, plan.moves, scopes); captureErr != nil {
+		return res, captureErr
+	}
+	refs, err := newSideRefs(deps.Comments, deps.Proposals, deps.State)
+	if err != nil {
 		return res, err
 	}
-	if err := plan.apply(ctx, deps.Store, deps.Comments, scopes); err != nil {
+	if err := refs.settle(ctx, deps.Store); err != nil {
+		return res, err
+	}
+	if err := plan.apply(ctx, deps.Store, refs, scopes); err != nil {
 		return res, err
 	}
 	auditAdopt(ctx, deps.Audit, p, req, res.Affected)

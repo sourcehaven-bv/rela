@@ -23,7 +23,7 @@ func (m *MemStore) MentionSources(
 	var out []entity.Ref
 	for _, e := range m.entities {
 		ref := entity.Ref{ID: e.ID, Face: e.Face}
-		if after.ID != "" && store.CompareRefs(ref, after) <= 0 {
+		if after.ID != "" && entity.CompareRefs(ref, after) <= 0 {
 			continue
 		}
 		if _, found := slices.BinarySearch(mentions.Targets(e.Content), target); found {
@@ -31,7 +31,7 @@ func (m *MemStore) MentionSources(
 		}
 	}
 	m.mu.RUnlock()
-	slices.SortFunc(out, store.CompareRefs)
+	slices.SortFunc(out, entity.CompareRefs)
 	if len(out) > limit {
 		out = out[:limit]
 	}

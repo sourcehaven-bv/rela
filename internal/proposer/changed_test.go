@@ -30,7 +30,7 @@ func (f *fixture) purge(t *testing.T) {
 	ctx := context.Background()
 	_, err := f.st.DeleteFamily(ctx, "T-1", true)
 	require.NoError(t, err)
-	require.NoError(t, f.props.EraseEntity(ctx, "T-1", f.clock.Now()))
+	require.NoError(t, eraseEntity(ctx, f.props, "T-1", f.clock.Now()))
 }
 
 func (f *fixture) purgeAndRecreate(t *testing.T) {
@@ -730,7 +730,7 @@ func TestDescribe_HidesWhatTheCallerCannotRead(t *testing.T) {
 		ctx, f, id := setup(t)
 		_, err := f.st.DeleteFamily(ctx, "T-1", true)
 		require.NoError(t, err)
-		require.NoError(t, f.props.EraseEntity(ctx, "T-1", t0))
+		require.NoError(t, eraseEntity(ctx, f.props, "T-1", t0))
 		assert.Equal(t, hidden, describe(t, ctx, f, policyYAML, id))
 	})
 	t.Run("a new entity with a face", func(t *testing.T) {
@@ -811,4 +811,11 @@ func TestWriter_RefusesInvalidUTF8(t *testing.T) {
 
 	_, err = f.w.OpenChangeset(f.as(t, principal.Principal{User: bad, Tool: principal.ToolMCP}), source, "")
 	require.ErrorContains(t, err, "valid UTF-8")
+}
+
+// eraseEntity erases the whole entity id from props, as the hook does after a
+// delete.
+func eraseEntity(ctx context.Context, props proposals.Store, id string, now time.Time) error {
+	_, err := props.EraseEntity(ctx, entity.Ref{ID: id}, now)
+	return err
 }
