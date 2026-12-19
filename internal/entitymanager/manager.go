@@ -2044,9 +2044,8 @@ type cascadeCapture struct {
 // deleteEntityInTx is DeleteEntity's critical section: collect the incident
 // relations, authorize every one a cascade would destroy, then delete.
 //
-// It performs STORE WORK ONLY. Version capture and alias notification happen
-// in the caller after the transaction closes; see [deletion] for why. The
-// caller writes the audit record on the transaction.
+// The caller audits the deletion on the same transaction. Version capture
+// and alias notification follow the commit. See [deletion].
 //
 // guardedOwned is the set of owned ids the anchor guard checked, or nil when
 // no guard ran.

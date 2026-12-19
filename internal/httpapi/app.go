@@ -367,9 +367,9 @@ type App struct {
 	// compiler lives above this package, and arch-lint forbids httpapi importing
 	// conditionlint or predicate.
 	//
-	// When this is nil or a declared condition does not compile, the view
-	// fails closed: a list or kanban answers 500, a view with a traverse
-	// condition 422.
+	// A missing program fails a list or kanban with 500. A traverse step
+	// returns 422 without a lookup or when a collected type needs a
+	// missing program.
 	viewConditions ViewConditionFunc
 	// assignExprs evaluates `assign:` value expressions (TKT-FGE5G3I).
 	assignExprs AssignExprFunc

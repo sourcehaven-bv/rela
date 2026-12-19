@@ -23,3 +23,5 @@ cb61f050d7b222dc5d8ce5e5280bd504ca67ed74:internal/workspace/attachment_filename_
 # Vendored mermaid 12.3.0 and 12.4.1, same bytes as on npm: minified code
 bb4ad8f1ff6327442fe33082964e0e1c9daf6fff:site/theme/assets/js/mermaid.min.js:generic-api-key:634
 643d452d064ee197dfb8d115f5426466d597c3b2:site/theme/assets/js/mermaid.min.js:generic-api-key:634
+# Synthetic proposal claim in a historical keeper test (hex digits repeated twice).
+b51ebc4cb92b34505916c7848746e9b13a73e24b:internal/appbuild/proposalkeeper_test.go:generic-api-key:481

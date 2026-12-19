@@ -37,7 +37,7 @@ addressed.
 
 **Acceptance Status:**
 1. PASS: `TestUIModuleImportsOnlyPkg` passes with the exemption list deleted.
-2. PASS: `go test ./internal/dataentry/...` green; the symlink, palette and nested-root guards each fail when removed.
+2. PASS: `go test ./internal/dataentry/...` green; the symlink and palette checks passed. Correction (#290): the helper rejects symlinks even without a nested root. The nested-root guarantee is tested separately by TestDir_NestedRootRefusesSymlinks in internal/rootfs.
 3. PASS: no file under `pkg/` changed.
 
 ## Documentation (enhancements only)
