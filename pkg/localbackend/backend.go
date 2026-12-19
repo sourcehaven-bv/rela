@@ -38,7 +38,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
-	"github.com/Sourcehaven-BV/rela/pkg/relaapp/document"
+
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -88,7 +88,7 @@ func openBackend(path string, kc keychainhost.Keychain) (*backend, error) {
 	}
 	preview := false
 	if localproject.IsDocument(path) {
-		info, inspectErr := document.Inspect(context.Background(), path)
+		info, inspectErr := relaapp.InspectProject(context.Background(), path)
 		if inspectErr != nil {
 			return nil, inspectErr
 		}

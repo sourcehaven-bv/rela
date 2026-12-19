@@ -1,4 +1,4 @@
-package document
+package relaapp
 
 import (
 	"errors"
@@ -62,9 +62,9 @@ func strip(v any) any {
 	return v
 }
 
-// Includes lists explicitly named schema fragments. Preview projects carry
+// PreviewIncludes lists explicitly named schema fragments. Preview projects carry
 // only these YAML files, app.yaml and synthetic Markdown data.
-func Includes(data []byte) ([]string, error) {
+func PreviewIncludes(data []byte) ([]string, error) {
 	var s struct {
 		Includes []string `yaml:"includes"`
 	}

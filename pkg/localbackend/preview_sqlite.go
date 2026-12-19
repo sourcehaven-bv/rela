@@ -12,13 +12,13 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
-	"github.com/Sourcehaven-BV/rela/pkg/relaapp/document"
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
 )
 
 // NewPreview creates a standalone document using only the project's
 // declarative config and an explicitly selected synthetic fixture directory.
 // A blank fixture path means no data, never the source project's records.
-func NewPreview(ctx context.Context, dir, data, dest string, info document.Preview) error {
+func NewPreview(ctx context.Context, dir, data, dest string, info relaapp.Preview) error {
 	stage, err := os.MkdirTemp("", "rela-preview-*")
 	if err != nil {
 		return err
@@ -43,13 +43,13 @@ func NewPreview(ctx context.Context, dir, data, dest string, info document.Previ
 			return e
 		}
 		if name != "app.yaml" {
-			includes, incErr := document.Includes(b)
+			includes, incErr := relaapp.PreviewIncludes(b)
 			if incErr != nil {
 				return incErr
 			}
 			queue = append(queue, includes...)
 		}
-		cleaned, cleanErr := document.PreviewYAML(name, b)
+		cleaned, cleanErr := relaapp.PreviewYAML(name, b)
 		if cleanErr != nil {
 			return fmt.Errorf("%s: %w", name, cleanErr)
 		}

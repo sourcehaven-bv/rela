@@ -1,4 +1,4 @@
-package document
+package relaapp
 
 import (
 	"bytes"
@@ -23,42 +23,42 @@ type Preview struct {
 	Instructions  string `json:"instructions,omitempty"`
 }
 
-// Info describes a project before the host starts services.
-type Info struct {
+// ProjectInfo describes a project before the host starts services.
+type ProjectInfo struct {
 	App     []byte
 	Preview *Preview
 }
 
-// Inspect reads a closed folder or document before opening it for editing.
+// InspectProject reads a closed folder or document before opening it for editing.
 // No migrations, project code or background work run during inspection.
-func Inspect(ctx context.Context, path string) (Info, error) {
+func InspectProject(ctx context.Context, path string) (ProjectInfo, error) {
 	path, err := localproject.CanonicalPath(path)
 	if err != nil {
-		return Info{}, err
+		return ProjectInfo{}, err
 	}
-	doc := IsDocument(path)
+	doc := localproject.IsDocument(path)
 	if !doc {
 		_, paths, discoverErr := localproject.DiscoverProject(path)
 		if discoverErr != nil {
-			return Info{}, discoverErr
+			return ProjectInfo{}, discoverErr
 		}
 		path = paths.Root
 	}
 	files, err := localproject.InspectFiles(ctx, path)
 	if err != nil {
-		return Info{}, err
+		return ProjectInfo{}, err
 	}
-	var info Info
+	var info ProjectInfo
 	if raw, ok := files["preview.json"]; ok {
 		if !doc {
-			return Info{}, errors.New("preview must be a standalone document")
+			return ProjectInfo{}, errors.New("preview must be a standalone document")
 		}
 		var p Preview
 		if err := json.Unmarshal(raw, &p); err != nil {
-			return Info{}, err
+			return ProjectInfo{}, err
 		}
 		if err := checkPreview(files); err != nil {
-			return Info{}, err
+			return ProjectInfo{}, err
 		}
 		info.Preview = &p
 	}
@@ -70,7 +70,7 @@ func Inspect(ctx context.Context, path string) (Info, error) {
 				return info, nil
 			}
 			if !errors.Is(readErr, fs.ErrNotExist) {
-				return Info{}, readErr
+				return ProjectInfo{}, readErr
 			}
 		}
 		if data, ok := files[name]; ok {
@@ -97,7 +97,7 @@ func checkPreview(files map[string][]byte) error {
 			return fmt.Errorf("invalid preview configuration %q", name)
 		}
 		if name != "app.yaml" {
-			includes, incErr := Includes(raw)
+			includes, incErr := PreviewIncludes(raw)
 			if incErr != nil {
 				return incErr
 			}
