@@ -252,6 +252,11 @@ func discoverProject(f *serverFlags, extra ...appbuild.Option) (*appbuild.Servic
 	if err != nil {
 		return nil, fmt.Errorf("invalid project dir: %w", err)
 	}
+	if f.ui.check != nil {
+		if checkErr := f.ui.check(context.Background(), absDir); checkErr != nil {
+			return nil, checkErr
+		}
+	}
 	svc, err := appbuild.Discover(absDir, script.NewEngine(), append(discoverOptions(f), extra...)...)
 	if err != nil {
 		return nil, err
@@ -574,7 +579,6 @@ func Main(ctx context.Context, args []string, opts ...Option) int {
 		return code
 	}
 	f.ui = ui
-
 	configureLogging(f.verbose, f.quiet)
 	if err = principal.RefuseRunAsEnv(os.LookupEnv); err != nil {
 		slog.Error("refusing to start", "error", err)

@@ -5,10 +5,12 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
 	"sync"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
+
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -21,6 +23,7 @@ var drainTimeout = 5 * time.Second
 type LocalOption func(*localOptions)
 
 type localOptions struct {
+	preview     *ProjectInfo
 	keychain    Keychain
 	keychainSet bool
 }
@@ -37,9 +40,10 @@ func WithKeychain(kc Keychain) LocalOption {
 // LocalProject is one project opened by [OpenLocal]. It is safe for
 // concurrent use. Close it when done.
 type LocalProject struct {
-	p      Backend
-	base   context.Context //nolint:containedctx // the project's lifetime; Close cancels everything under it
-	cancel context.CancelFunc
+	scratch string
+	p       Backend
+	base    context.Context //nolint:containedctx // the project's lifetime; Close cancels everything under it
+	cancel  context.CancelFunc
 
 	mu       sync.Mutex
 	closed   bool
@@ -61,7 +65,7 @@ type LocalProject struct {
 // [PrepareProcess].
 //
 // Nil: opener is rejected.
-func OpenLocal(_ context.Context, opener Opener, path string, opts ...LocalOption) (*LocalProject, error) {
+func OpenLocal(ctx context.Context, opener Opener, path string, opts ...LocalOption) (*LocalProject, error) {
 	if !prepared.Load() {
 		return nil, ErrNotPrepared
 	}
@@ -81,6 +85,9 @@ func OpenLocal(_ context.Context, opener Opener, path string, opts ...LocalOptio
 	canonical, err := localproject.CanonicalPath(path)
 	if err != nil {
 		return nil, err
+	}
+	if o.preview != nil {
+		return openPreview(ctx, opener, canonical, o.preview)
 	}
 	p, err := opener.Open(canonical, o.keychain)
 	if err != nil {
@@ -332,6 +339,9 @@ func (l *LocalProject) Close() error {
 		}
 		if !spent {
 			l.closeErr = l.p.Close()
+		}
+		if l.scratch != "" {
+			l.closeErr = errors.Join(l.closeErr, os.RemoveAll(l.scratch))
 		}
 	})
 	return l.closeErr
