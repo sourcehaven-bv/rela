@@ -263,7 +263,8 @@ type Erasure struct {
 	SizeShift int `json:"size_shift,omitempty"`
 }
 
-// Op is one proposed write.
+// Op is one proposed write. It is a store document, never served to a client
+// as is: BaseVersion and [Resolution.Version] must stay on the server.
 //
 // Target is the entity a create, patch or delete acts on; a create's id is
 // allocated when it is proposed, so later ops can refer to it. Type is the
@@ -301,9 +302,17 @@ type Op struct {
 	ClaimUntil time.Time `json:"claim_until,omitzero"`
 	DecidedBy  string    `json:"decided_by,omitempty"`
 	Decided    time.Time `json:"decided,omitzero"`
+	Review
+}
+
+// Review is what reviewers did to an op before applying it.
+type Review struct {
 	// EditedBy and Edited record a reviewer who changed the proposed side.
 	EditedBy string    `json:"edited_by,omitempty"`
 	Edited   time.Time `json:"edited,omitzero"`
+	// Resolved are reviewers' choices about conflicts of a patch, see
+	// [Store.ResolveOp]. They are not part of what the proposer sees.
+	Resolved []Resolution `json:"resolved,omitempty"`
 }
 
 // Changeset is a proposer's set of ops, reviewed as one unit or op by op.
@@ -530,6 +539,13 @@ type Store interface {
 	EditOp(
 		ctx context.Context, id string, seq int, vs []Value, body *string, by string, now time.Time,
 	) (Changeset, error)
+	// ResolveOp records a reviewer's [Resolution] on a pending patch of a
+	// submitted changeset at revision, replacing one about the same conflict,
+	// and sets its time. Another state, kind or status is [ErrConflict],
+	// another revision [ErrChanged], and an invalid resolution [ErrInvalid].
+	// An edit of a property or the body drops the resolutions about it, and
+	// an erasure drops them all.
+	ResolveOp(ctx context.Context, id string, seq int, revision int64, r Resolution, now time.Time) (Changeset, error)
 	Upkeep
 	// Close releases the backend's own resources. A shared handle, such as
 	// the store's connection pool, stays open.

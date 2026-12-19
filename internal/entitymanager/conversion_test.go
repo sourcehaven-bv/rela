@@ -1113,3 +1113,5 @@ func TestConvert_KeepsAFlowRunsEdge(t *testing.T) {
 		t.Errorf("the run no longer carries %s", result.Entity.ID)
 	}
 }
+
+func (denyFieldGate) HiddenFields(context.Context, *entity.Entity) map[string]struct{} { return nil }

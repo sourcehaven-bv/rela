@@ -10,6 +10,7 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
+	"github.com/Sourcehaven-BV/rela/internal/bodyhunk"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -39,6 +40,9 @@ type ApplyOp struct {
 	TakeAlong string
 	// EditedBy is the reviewer who changed a proposed value, or empty.
 	EditedBy string
+	// Resolved are the reviewers' choices about conflicts of a patch. Those
+	// of the first selected op of a chain count; see [Resolution].
+	Resolved []Resolution
 }
 
 // ApplyRequest names the ops of one changeset that the principal on the
@@ -206,12 +210,7 @@ func keptWrites(err error) bool {
 func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest) (*ApplyResult, error) {
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	deps := m.deps
-	if deps.TransitionGuard != nil {
-		deps.TransitionGuard = &judgedGuard{inner: deps.TransitionGuard, held: map[[2]string]bool{}}
-	}
-	m = &Manager{deps: deps, fieldGate: m.fieldGate}
-	a := &applyRun{m: m, req: req, refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}}
+	a := newApplyRun(m, req)
 	a.fold()
 	if err := a.refusal(); err != nil {
 		return nil, err
@@ -230,6 +229,20 @@ func (c *Changesets) applyOnce(ctx context.Context, m *Manager, req ApplyRequest
 	}
 	(&applyFollowUp{a}).run() //nolint:contextcheck // each unit runs on the ctx it was prepared with
 	return &ApplyResult{Outcomes: a.outcomes()}, nil
+}
+
+// newApplyRun returns a run of req on a copy of m whose transition guard
+// decides each permission once.
+func newApplyRun(m *Manager, req ApplyRequest) *applyRun {
+	deps := m.deps
+	if deps.TransitionGuard != nil {
+		deps.TransitionGuard = &judgedGuard{inner: deps.TransitionGuard, held: map[[2]string]bool{}}
+	}
+	return &applyRun{
+		m: &Manager{deps: deps, fieldGate: m.fieldGate}, req: req,
+		refused: map[int]error{}, outcome: map[int]*ApplyOutcome{}, resolved: map[entity.Ref]store.EntityVersion{},
+		diffs: bodyhunk.NewBudget(MaxBodyEdits),
+	}
 }
 
 // refuseProposedApply refuses and audits an apply in proposal mode, as any
@@ -258,8 +271,14 @@ func (r ApplyRequest) check() error {
 	case r.Record == nil:
 		return errors.New("entitymanager: Apply: Record is required")
 	}
+	return checkSelection(r.Ops)
+}
+
+// checkSelection refuses ops that hold a seq twice, two ops on one relation,
+// an unplanned op, or no or too many selected ones.
+func checkSelection(ops []ApplyOp) error {
 	selected, seqs, edges := 0, map[int]bool{}, map[entity.RelationKey]bool{}
-	for _, op := range r.Ops {
+	for _, op := range ops {
 		if seqs[op.Seq] {
 			return fmt.Errorf("entitymanager: Apply: change %d is given twice", op.Seq)
 		}
@@ -306,6 +325,10 @@ func (op ApplyOp) checkApplicable() error {
 
 func (op ChangeOp) onEdge() bool { return op.Kind == ChangeRelate || op.Kind == ChangeUnrelate }
 
+// MaxBodyEdits caps the edit distance that the body diffs of one Check or
+// Apply attempt spend together. A body past it is judged as one unit.
+const MaxBodyEdits = 4 * bodyhunk.MaxEdits
+
 // applyRun is one attempt of [Changesets.Apply]. Its steps run in the order
 // fold, judge, prepareWrites, storeAll, followUp.
 type applyRun struct {
@@ -323,6 +346,14 @@ type applyRun struct {
 	// final holds the rows as the transaction leaves them, for their versions.
 	// That includes rows that only a relation trigger changed.
 	final map[entity.Ref]*entity.Entity
+	// report collects the judged rows of a [Changesets.Check]. Nil: the run
+	// applies.
+	report checkReport
+	// resolved holds the version of each row that a reviewer's resolution
+	// left with nothing to write, as it was judged.
+	resolved map[entity.Ref]store.EntityVersion
+	// diffs pays for every body diff of the run, see [MaxBodyEdits].
+	diffs *bodyhunk.Budget
 }
 
 // applyUnit is the part every kind of write shares.
@@ -420,7 +451,12 @@ func (a *applyRun) outcomes() []ApplyOutcome {
 // as returns ctx for the writes of a unit: attributed to the principal on
 // ctx, the proposer, and the reviewer who edited the values.
 func (a *applyRun) as(ctx context.Context, editedBy string) context.Context {
-	p := a.req.Proposer
-	p.EditedBy = editedBy
+	return credit(ctx, a.req.Proposer, editedBy, "")
+}
+
+// credit returns ctx for a write that applies a change of proposal p, edited
+// by editedBy, that follows the resolutions of resolvedBy.
+func credit(ctx context.Context, p audit.Proposal, editedBy, resolvedBy string) context.Context {
+	p.EditedBy, p.ResolvedBy = editedBy, resolvedBy
 	return withStoreAttribution(audit.WithProposal(ctx, p))
 }

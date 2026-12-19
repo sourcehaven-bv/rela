@@ -396,6 +396,9 @@ var locked = map[File][]string{
 		// long rows are kept and when a ledger period is closed. A retention
 		// edit deletes data on the next run, so the section stays on disk.
 		"records.**",
+		// Proposal lifetimes (TKT-1D3WNR8): a shorter one expires waiting
+		// changesets at the next sweep.
+		"proposals.**",
 		// External commands and upload policy.
 		"attachments.**", "transforms.**", "checkers.**",
 		"entities.*.properties.*.accept.**",
@@ -538,6 +541,7 @@ var protective = map[File][]string{
 		// limit what is kept and what may be posted.
 		"records.*.retention",
 		"records.*.ledger.**",
+		"proposals.open_for", "proposals.submitted_for",
 	},
 	DataEntryFile: {
 		"app.disable_custom_injection", "app.max_attachment_bytes",

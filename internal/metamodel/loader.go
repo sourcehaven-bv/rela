@@ -36,6 +36,7 @@ var validTopLevelKeys = map[string]bool{
 	"conversions":           true,
 	"task_item_conversions": true,
 	"comments":              true,
+	"proposals":             true,
 	"piles":                 true,
 	"records":               true,
 	// default_world names the world a request uses when it names none
@@ -348,6 +349,7 @@ func validate(m *Metamodel) error {
 	validationErrors = append(validationErrors, validateValidationEnforce(m)...)
 	validationErrors = append(validationErrors, validateExternalRefs(m)...)
 	validationErrors = append(validationErrors, validateComments(m)...)
+	validationErrors = append(validationErrors, validateProposals(m)...)
 	validationErrors = append(validationErrors, validatePiles(m)...)
 	validationErrors = append(validationErrors, validateRecords(m)...)
 

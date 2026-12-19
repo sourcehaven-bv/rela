@@ -48,7 +48,7 @@ var pkgClosureAllowlist = map[string]closureAllow{
 			"CommentsConfig", "ContentRule", "ConversionDef", "CopyDef", "CopyGuard", "CopyLanding",
 			"CopyOnSuccess", "CustomType", "EntityDef", "FaceDef", "FaceMessages", "HeaderCheck",
 			"ImageStep", "InverseDef", "LedgerDef", "Metamodel", "OrderableMode", "Otherwise", "PileDecl",
-			"PropertyDef", "PropertyDisplay", "RecordPermissions", "RecordTypeDef", "RelationConstraint",
+			"PropertyDef", "PropertyDisplay", "ProposalsConfig", "RecordPermissions", "RecordTypeDef", "RelationConstraint",
 			"RelationDef", "RelationScope", "RollupDef", "RollupFunc", "RowRef", "RowsDef", "RowsRollup", "ScanPolicy",
 			"ScopeChange", "SiblingsDef", "SideStores", "SortSpec", "StringOrSlice",
 			"TaskItemConversionDef", "TaskItemConversionRelation", "TransformDef", "TransformSandbox", "TransformStep",

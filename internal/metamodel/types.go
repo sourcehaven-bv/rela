@@ -44,6 +44,10 @@ type Metamodel struct {
 	// internal/comments.
 	Comments *CommentsConfig `yaml:"comments,omitempty"`
 
+	// Proposals sets how long changesets of proposal mode live. See
+	// [ProposalsConfig].
+	Proposals *ProposalsConfig `yaml:"proposals,omitempty"`
+
 	// SideStores declares the data kept outside the graph: piles and
 	// record types. Its fields are promoted and inlined, so they read as
 	// Metamodel.Piles and Metamodel.Records and sit at the top level of

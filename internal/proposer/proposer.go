@@ -64,11 +64,6 @@ import (
 )
 
 const (
-	// OpenLifetime is how long a stored changeset stays open.
-	OpenLifetime = 7 * 24 * time.Hour
-	// SubmittedLifetime is how long a submitted changeset waits for review.
-	SubmittedLifetime = 30 * 24 * time.Hour
-
 	// runLifetime covers the moment between storing and submitting the ops of
 	// a buffered session. What a crash leaves there expires soon.
 	runLifetime = time.Hour
@@ -144,7 +139,14 @@ type Deps struct {
 	// share one, so a config reload does not reset it.
 	Limiter *Limiter
 	Clock   Clock
+	// Lifetimes says how long a changeset stays open and how long a submitted
+	// one waits for review. It is asked once per operation, so a reload of
+	// the schema applies to the next one.
+	Lifetimes Lifetimes
 }
+
+// Lifetimes returns the open and the submitted lifetime of a changeset.
+type Lifetimes func() (open, submitted time.Duration)
 
 // Writer records writes as ops of the changeset of the [Session] on ctx. What
 // a changeset cannot carry is refused, never left out. It is safe for
@@ -168,6 +170,8 @@ func New(deps Deps) (*Writer, error) {
 		return nil, errors.New("proposer: New: Limiter is required")
 	case deps.Clock == nil:
 		return nil, errors.New("proposer: New: Clock is required")
+	case deps.Lifetimes == nil:
+		return nil, errors.New("proposer: New: Lifetimes is required")
 	}
 	return &Writer{deps: deps}, nil
 }

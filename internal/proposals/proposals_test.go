@@ -158,3 +158,13 @@ func TestCheckOp_RefusesErasureFields(t *testing.T) {
 		})
 	}
 }
+
+// TestCheckOp_RefusesResolutions pins that a proposer cannot hand in an op
+// that a reviewer seems to have resolved.
+func TestCheckOp_RefusesResolutions(t *testing.T) {
+	op := proposalstest.PatchOp("T-1")
+	op.Resolved = []proposals.Resolution{{
+		Property: "title", Choice: proposals.ChoiceTakeProposed, Version: "v", By: "alice",
+	}}
+	require.ErrorIs(t, proposals.CheckOp(op), proposals.ErrInvalid)
+}

@@ -260,7 +260,7 @@ func keepSize(op *Op, size int) {
 // erased is op without its content, and without the ids of its ends gone.
 func erased(op Op, gone []int) Op {
 	size := op.Size()
-	op.Erased, op.BaseVersion, op.Warnings = true, "", nil
+	op.Erased, op.BaseVersion, op.Warnings, op.Resolved = true, "", nil, nil
 	op.Values = erasedValues(op.Values)
 	if op.Body != nil {
 		op.Body = &Text{}

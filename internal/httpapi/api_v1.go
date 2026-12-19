@@ -2,13 +2,9 @@ package httpapi
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/base64"
-	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
-	"hash"
 	"log/slog"
 	"maps"
 	"math"
@@ -1214,82 +1210,22 @@ func servedETag(
 	return entityETagWithEdges(e, aff.hiddenProperties(ctx, e), edges)
 }
 
-// entityETagWithEdges hashes e together with the edges the response actually
-// carried, leaving out the properties named in hidden. Callers use
-// [servedETag], which supplies hidden from the caller's grants.
+// entityETagWithEdges is [canonical.EntityETag]. Callers use [servedETag],
+// which supplies hidden from the caller's grants.
 //
 // Taking the edges as a PARAMETER rather than reading them is what keeps the
 // validator and the body describing the same document: the GET computes them
 // once, for both.
-//
-// A package function, not a method: it needs nothing from App, and App is
-// pinned at its plimsoll cap (see the App type doc).
 func entityETagWithEdges(
 	e *entityPkg.Entity, hidden map[string]struct{}, edges []*entityPkg.Relation,
 ) string {
-	return viewETag(canonical.SumEntity(entityView(e, hidden)), e.Content, edges)
+	return canonical.EntityETag(e, hidden, edges)
 }
 
-// viewETag is the validator for a row whose view hash is view (see
-// [canonical.Digest]), served with the raw body rawBody and the edges edges.
-// The entity and the single-relation reads both use it.
-//
-// The raw body is folded because the view hash formats the body: a backend
-// that stores the raw body would otherwise keep the validator across a
-// formatting-only edit, answering 304 with stale bytes or passing an If-Match
-// against a different base text.
+// viewETag is [canonical.ViewETag]. The entity and the single-relation reads
+// both use it.
 func viewETag(view canonical.Digest, rawBody string, edges []*entityPkg.Relation) string {
-	h := sha256.New()
-	_, _ = h.Write(view[:])
-	etagField(h, rawBody)
-
-	edgeKeys := make([][2]string, 0, len(edges))
-	for _, edge := range edges {
-		edgeKeys = append(edgeKeys, [2]string{edge.Type, edge.To})
-	}
-	slices.SortFunc(edgeKeys, func(a, b [2]string) int {
-		if c := strings.Compare(a[0], b[0]); c != 0 {
-			return c
-		}
-		return strings.Compare(a[1], b[1])
-	})
-	for _, k := range edgeKeys {
-		etagField(h, k[0])
-		etagField(h, k[1])
-	}
-
-	sum := h.Sum(nil)
-	return fmt.Sprintf("\"%s\"", base64.StdEncoding.EncodeToString(sum[:8]))
-}
-
-// etagField writes s length-prefixed, so no value can forge another field
-// boundary.
-func etagField(h hash.Hash, s string) {
-	var n [8]byte
-	binary.BigEndian.PutUint64(n[:], uint64(len(s)))
-	_, _ = h.Write(n[:])
-	_, _ = h.Write([]byte(s))
-}
-
-// entityView returns e as a caller sees it: e without the properties named in
-// hidden or in e.Redacted. It never mutates e.
-//
-// e.Redacted is the redacting reader's own record of what it withheld. It
-// should agree with hidden; removing both keeps a hidden value out of the
-// hash if the two ever diverge.
-func entityView(e *entityPkg.Entity, hidden map[string]struct{}) entityPkg.Entity {
-	view := *e
-	if len(hidden) == 0 && len(e.Redacted) == 0 {
-		return view
-	}
-	view.Properties = make(map[string]any, len(e.Properties))
-	for k, v := range e.Properties {
-		if _, h := hidden[k]; h || e.IsRedacted(k) {
-			continue
-		}
-		view.Properties[k] = v
-	}
-	return view
+	return canonical.ViewETag(view, rawBody, edges)
 }
 
 // validateCreateIDOpts enforces that `id` is only accepted for manual-ID types

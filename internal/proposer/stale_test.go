@@ -49,7 +49,7 @@ func TestDescribe_OwnCreate(t *testing.T) {
 		sum, changes, err := f.w.Describe(ctx, f.rows(t, policyYAML), source, s.Changeset())
 		require.NoError(t, err)
 		assert.Equal(t, proposals.StatusSubmitted, sum.Status)
-		assert.Equal(t, t0.Add(proposer.SubmittedLifetime), sum.Expires)
+		assert.Equal(t, t0.Add(submittedFor), sum.Expires)
 		assert.Equal(t, entity.FormatStateRef(tc.id, tc.face), changes[0].Target)
 		assert.Equal(t, proposals.OpPending, changes[0].State)
 
@@ -78,7 +78,7 @@ func TestFinish_ErasedMeanwhile(t *testing.T) {
 		require.NoError(t, err)
 		assert.True(t, f.stored(t, s.Changeset()).Ops[0].Erased)
 		assert.Equal(t, proposals.StatusSubmitted, got.Status)
-		assert.Equal(t, t0.Add(proposer.SubmittedLifetime), got.Expires)
+		assert.Equal(t, t0.Add(submittedFor), got.Expires)
 	}
 }
 

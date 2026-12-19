@@ -4,8 +4,10 @@ type: ticket
 title: Stale proposals and conflict resolution
 kind: enhancement
 priority: medium
-effort: m
-status: backlog
+effort: l
+started: "2026-12-15"
+completed: "2026-12-15"
+status: done
 ---
 
 ## Description

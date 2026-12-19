@@ -43,7 +43,7 @@ func newProposingDeps(
 	require.NoError(t, err)
 	w, err := proposer.New(proposer.Deps{
 		Planner: planner, Store: kept, IDs: st, Audit: audit.Nop{}, Limiter: proposer.NewLimiter(),
-		Clock: proposer.SystemClock{},
+		Clock: proposer.SystemClock{}, Lifetimes: (*metamodel.Metamodel)(nil).ProposalLifetimes,
 	})
 	require.NoError(t, err)
 	sw, err := proposer.NewSwitch(mgr, w)

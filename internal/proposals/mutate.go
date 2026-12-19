@@ -396,6 +396,7 @@ func ApplyEdit(cs *Changeset, seq int, vs []Value, body *string, by string, now 
 		return err
 	}
 	edited = compactOp(edited)
+	edited.Resolved = withoutResolutions(edited.Resolved, vs, body != nil)
 	edited.EditedBy = by
 	edited.Edited = Instant(now)
 	ops := slices.Clone(cs.Ops)
