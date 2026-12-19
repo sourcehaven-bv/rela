@@ -249,6 +249,7 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 			resp.Spaces = append(resp.Spaces, v1.SidebarSpace{
 				ID:         sp.ID,
 				ShortLabel: sp.ShortLabel,
+				PrimaryFor: sp.PrimaryFor,
 				Label:      sp.Label,
 				Icon:       sp.Icon,
 				Home:       spaceHome(sp, sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)),

@@ -156,9 +156,6 @@ type Config struct {
 	// Create menu; list order is switcher order. Mutually exclusive with a
 	// non-empty Navigation. See [Space].
 	Spaces []Space `yaml:"spaces,omitempty" json:"spaces,omitempty"`
-	// PrimarySpace maps an entity type to its preferred space for cross-space views.
-	// Nil means no preferences. It grants no permissions.
-	PrimarySpace map[string]string `yaml:"primary_space,omitempty" json:"primary_space,omitempty"`
 
 	// Builtins hides or gates the built-in sidebar rows (Search, Inbox, Flow
 	// tasks, Flow runs, Analysis) of the top-level sidebar. Mutually

@@ -2,9 +2,7 @@ package dataentryconfig
 
 import (
 	"fmt"
-	"maps"
 	"regexp"
-	"slices"
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -25,6 +23,9 @@ type Space struct {
 	Label string `yaml:"label" json:"label"`
 	// ShortLabel is optional compact wording for use alongside results from other spaces.
 	ShortLabel string `yaml:"short_label,omitempty" json:"short_label,omitempty"`
+	// PrimaryFor names the types whose cross-space links prefer this space.
+	// Nil means no preferences. This grants no permissions.
+	PrimaryFor []string `yaml:"primary_for,omitempty" json:"primary_for,omitempty"`
 	// Icon is an optional glyph name, validated like a navigation entry icon.
 	Icon string `yaml:"icon,omitempty" json:"icon,omitempty"`
 
@@ -127,9 +128,6 @@ func (c *Config) HasSpaces() bool {
 // checked by validateNavigation, which walks every [NavigationTrees] tree.
 func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 	if !cfg.HasSpaces() {
-		if cfg != nil && len(cfg.PrimarySpace) != 0 {
-			return []string{"primary_space requires spaces"}
-		}
 		return nil
 	}
 	var errs []string
@@ -138,6 +136,7 @@ func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 			"(with spaces:, each space has its own navigation:)")
 	}
 
+	primary := map[string]string{}
 	seen := make(map[string]bool, len(cfg.Spaces))
 	for i, sp := range cfg.Spaces {
 		name := fmt.Sprintf("spaces[%s]", sp.ID)
@@ -152,6 +151,17 @@ func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 			errs = append(errs, name+": duplicate id")
 		}
 		seen[sp.ID] = true
+		for _, typ := range sp.PrimaryFor {
+			if meta != nil {
+				if _, ok := meta.GetEntityDef(typ); !ok {
+					errs = append(errs, fmt.Sprintf("%s.primary_for: unknown entity type %q", name, typ))
+				}
+			}
+			if prev, ok := primary[typ]; ok {
+				errs = append(errs, fmt.Sprintf("%s.primary_for: %q already assigned to space %q", name, typ, prev))
+			}
+			primary[typ] = sp.ID
+		}
 
 		if strings.TrimSpace(sp.Label) == "" {
 			errs = append(errs, name+": label is required")
@@ -162,16 +172,6 @@ func validateSpaces(cfg *Config, meta *metamodel.Metamodel) []string {
 		errs = append(errs, validateSpaceQuickCreate(sp, name, meta)...)
 		if sp.Home != nil {
 			errs = append(errs, validateSpaceHome(*sp.Home, name+".home", cfg)...)
-		}
-	}
-	for _, typ := range slices.Sorted(maps.Keys(cfg.PrimarySpace)) {
-		if meta != nil {
-			if _, ok := meta.GetEntityDef(typ); !ok {
-				errs = append(errs, fmt.Sprintf("primary_space: unknown entity type %q", typ))
-			}
-		}
-		if id := cfg.PrimarySpace[typ]; !seen[id] {
-			errs = append(errs, fmt.Sprintf("primary_space[%s]: unknown space %q", typ, id))
 		}
 	}
 	return errs

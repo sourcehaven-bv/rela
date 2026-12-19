@@ -288,20 +288,16 @@ func TestNavStatusEntries_SpaceKeys(t *testing.T) {
 
 func TestPrimarySpace(t *testing.T) {
 	var cfg Config
-	if err := yaml.Unmarshal([]byte("primary_space: {ticket: support}\nspaces: [{id: support, label: Customer support, short_label: Support}]"), &cfg); err != nil {
+	if err := yaml.Unmarshal([]byte("spaces: [{id: support, primary_for: [ticket], label: Customer support, short_label: Support}]"), &cfg); err != nil {
 		t.Fatal(err)
 	}
-	if errs := validateSpaces(&cfg, testMetamodel()); len(errs) != 0 || cfg.Spaces[0].ShortLabel != "Support" || cfg.PrimarySpace["ticket"] != "support" {
+	if errs := validateSpaces(&cfg, testMetamodel()); len(errs) != 0 || cfg.Spaces[0].ShortLabel != "Support" || len(cfg.Spaces[0].PrimaryFor) != 1 || cfg.Spaces[0].PrimaryFor[0] != "ticket" {
 		t.Fatal(errs)
 	}
-	for typ, id := range map[string]string{"ticket": "missing", "unknown": "support"} {
-		cfg.PrimarySpace = map[string]string{typ: id}
-		if errs := validateSpaces(&cfg, testMetamodel()); len(errs) != 1 || !strings.Contains(errs[0], "unknown") {
+	for typ, want := range map[string]string{"ticket": "already assigned", "unknown": "unknown entity type"} {
+		c := Config{Spaces: []Space{cfg.Spaces[0], {ID: "other", Label: "Other", PrimaryFor: []string{typ}}}}
+		if errs := validateSpaces(&c, testMetamodel()); len(errs) != 1 || !strings.Contains(errs[0], want) {
 			t.Fatal(errs)
 		}
-	}
-	cfg.Spaces = nil
-	if len(validateSpaces(&cfg, nil)) == 0 {
-		t.Fatal("primary_space without spaces")
 	}
 }

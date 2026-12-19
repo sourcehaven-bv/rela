@@ -402,21 +402,10 @@ func TestSpaces_ConfigUnfiltered(t *testing.T) {
 
 func TestSpaces_PrimarySpaceAndShortLabel(t *testing.T) {
 	app := newTestAppV1(t)
-	installSpacesConfig(app, nil, nil, []dataentryconfig.Space{{ID: "service", Label: "Customer service", ShortLabel: "Support"}})
-	next := *app.State()
-	cfg := *next.Cfg
-	cfg.PrimarySpace = map[string]string{"ticket": "service"}
-	next.Cfg = &cfg
-	app.schema.Publish(&next)
-
-	rec := httptest.NewRecorder()
-	app.schemaAPI.handleV1Config(rec, httptest.NewRequest(http.MethodGet, "/api/v1/_config", http.NoBody))
-	require.Equal(t, http.StatusOK, rec.Code)
-	var wire v1.Config
-	require.NoError(t, json.Unmarshal(rec.Body.Bytes(), &wire))
-	require.Equal(t, cfg.PrimarySpace, wire.PrimarySpace)
+	installSpacesConfig(app, nil, nil, []dataentryconfig.Space{{ID: "service", Label: "Customer service", ShortLabel: "Support", PrimaryFor: []string{"ticket"}}})
 	side, _ := sidebarFor(t.Context(), t, app, "service")
 	require.Len(t, side.Spaces, 1)
+	require.Equal(t, []string{"ticket"}, side.Spaces[0].PrimaryFor)
 	require.Equal(t, "Support", side.Spaces[0].ShortLabel)
 	require.Equal(t, "Customer service", side.Spaces[0].Label)
 }

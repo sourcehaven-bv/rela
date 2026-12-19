@@ -7596,19 +7596,18 @@ sidebar navigation, an optional home page and its own Create menu. A user
 switches between spaces in the sidebar. All spaces share one schema and one set
 of entities, so an entity opened from one space is the same entity in another.
 
-The optional top-level `primary_space` map associates an entity type with a
-space ID. Clients can show the space's `short_label` or full label in mixed
+Set `primary_for` to the entity types that prefer this space when opened
+from a mixed list. Clients can show the space's `short_label` or full label in mixed
 lists. Use the ordinary type label if the space is unavailable to the viewer.
 These preferences leave navigation permissions and Create menus unchanged.
-Both the entity type and the space must exist.
+Each type must exist and can have at most one primary space.
 
 ```yaml
-primary_space:
-  task: projects
 spaces:
   - id: projects
     label: "Atlas Projects"
     short_label: Projects
+    primary_for: [task]
     icon: folder
     home: { list: tasks }
     create: [task, project]
