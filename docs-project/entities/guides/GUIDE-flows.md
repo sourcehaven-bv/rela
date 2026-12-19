@@ -1583,8 +1583,8 @@ triggers:
           to: [{ via: assignee-of }, { via: watched-by }]
 ```
 
-A [relation toggle](data-entry.md#relation-toggles) gives users a Follow
-button for the watch relation. To make the creator of a task a watcher, add a
+The [relation toggle](data-entry.md#relation-toggles) configuration describes
+a Follow button for the watch relation. Deck does not yet display it. To make the creator of a task a watcher, add a
 `created` rule with `relate: { type: watched-by, to: "{{current_user.id}}" }`.
 
 Who may add a watcher is decided by the ACL for writing the watch relation,

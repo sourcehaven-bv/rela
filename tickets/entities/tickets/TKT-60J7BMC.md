@@ -31,6 +31,6 @@ same list.
 ## Acceptance
 
 - A value is served only for a property the reader sees on every row of the type and that survives the same historical redaction as `/_history/{type}/{id}/{v}`. A hidden field's values never appear (ACL test).
-- Values come from version snapshots and are shown only when the versions provably bracket the entry; otherwise the property is named without values.
-- One page costs a bounded number of store reads (one batch snapshot read for the values).
+- Show the values recorded at write time in `audit_values`. When no values were recorded, name the property without values.
+- One page costs a bounded number of store reads (one batch read of the recorded values).
 - rela-deck renders the field list with old and new values.
