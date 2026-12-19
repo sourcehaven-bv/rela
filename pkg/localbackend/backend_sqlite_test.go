@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/Sourcehaven-BV/rela/pkg/relaapp/document"
+
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -263,4 +265,33 @@ func TestRenameOldConfig_InUse(t *testing.T) {
 	_, err := RenameOldConfig(ctx, dest)
 	require.ErrorIs(t, err, localproject.ErrInUse)
 	require.NoError(t, l.Close())
+}
+
+func TestPreviewDocument(t *testing.T) {
+	useTestDocumentsRoot(t)
+	src, fixtures := t.TempDir(), t.TempDir()
+	writeTestFile(t, src, "schema.yaml", testSchema)
+	writeTestFile(t, src, "app.yaml", testDataEntry+"\ncommands:\n  secret: {script: secret.lua}\n")
+	writeTestFile(t, src, "scripts/secret.lua", "error('should never run')")
+	writeTestFile(t, src, "entities/docs/DOC-2.md", "---\nid: DOC-2\ntype: doc\ntitle: Private\n---\n")
+	writeTestFile(t, fixtures, "entities/docs/DOC-1.md", "---\nid: DOC-1\ntype: doc\ntitle: Example\n---\n")
+	path := filepath.Join(t.TempDir(), "Test & #1.rela")
+	meta := document.Preview{PR: 3, Commit: "abc"}
+	require.NoError(t, NewPreview(t.Context(), src, fixtures, path, meta))
+	info, err := document.Inspect(t.Context(), path)
+	require.NoError(t, err)
+	require.Equal(t, &meta, info.Preview)
+	require.NotContains(t, string(info.App), "secret")
+	p, err := openBackend(path, nil)
+	require.NoError(t, err)
+	_, err = p.StartBackground(t.Context())
+	require.Error(t, err)
+	_, err = p.svc.Store().GetEntity(t.Context(), entity.Ref{ID: "DOC-1"})
+	require.NoError(t, err)
+	_, err = p.svc.Store().GetEntity(t.Context(), entity.Ref{ID: "DOC-2"})
+	require.Error(t, err)
+	require.NoError(t, p.Close())
+	require.NoError(t, storeDocumentConfig(t.Context(), path, "schedules.yaml", []byte("jobs: []")))
+	_, err = document.Inspect(t.Context(), path)
+	require.Error(t, err)
 }
