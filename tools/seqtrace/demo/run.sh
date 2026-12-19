@@ -139,9 +139,18 @@ step "Seeding the perf project at scale $SCALE"
 rm -rf "$WORK/project"
 cp -R "$SRC/prototypes/perf/project" "$WORK/project"
 if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
+    command -v jq >/dev/null || die "the routes suite requires jq"
     # The perf project has no command, action, transform or sankey. The routes
     # suite needs one of each, so their permission gates run in the trace.
+    mkdir -p "$WORK/project/scripts"
+    echo 'print("# Status")' >"$WORK/project/scripts/seqtrace-report.lua"
     cat >>"$WORK/project/app.yaml" <<'YAML'
+documents:
+  seqtrace-report:
+    title: "Status"
+    script: seqtrace-report.lua
+    permission: publish-policy
+    allow_acl_bypass: read
 sankeys:
   seqtrace-assignees:
     columns: [[task], [person]]
@@ -173,6 +182,9 @@ actions:
         max: 5
 YAML
     cat >>"$WORK/project/schema.yaml" <<'YAML'
+comments:
+  enabled: true
+  on: [task, risk]
 transforms:
   txt:
     command: ["cp", "{in}", "{out}"]
@@ -225,7 +237,7 @@ YAML
     # A role of its own, held by a principal outside the graph, gets it too
     # but reads only tasks, so the row gate refuses it a risk's conflict.
     # The manager also gets audit:read, so the audit log route lets it in.
-    granted='permissions: [manage-roles, publish-policy, "git:sync", "remote:sync", "audit:read"]'
+    granted='permissions: [manage-roles, publish-policy, "git:sync", "remote:sync", "audit:read", "comment:read", "comment:add"]'
     awk -v granted="$granted" '
         /^    permissions: \[manage-roles, publish-policy\]$/ { print "    " granted; next }
         { print }
@@ -346,16 +358,44 @@ req "delete task as editor" "$BOB" DELETE "/api/v1/tasks/TSK-SEQTRACE"
 # shows what did. It runs against the throwaway demo database.
 if [[ ${SEQTRACE_SUITE:-} == routes ]]; then
     for p in _me _schema _conflicts _commands _transforms \
-        _piles _git/status _copies _leases _openapi.json _feeds/ _documents/ \
+        _piles _git/status _copies _leases _openapi.json _feeds/ \
         _templates/ _views/ _apps/ _next_action _inbox _inbox/summary \
-        "_comments/tasks/$TASK" "_history/tasks/$TASK"; do
+        "_history/tasks/$TASK"; do
         req "route GET /api/v1/$p as reader" "$CAROL" GET "/api/v1/$p"
     done
+    EXPECT=403 req "route GET report as reader, denied" "$CAROL" GET "/api/v1/_documents/seqtrace-report"
+    EXPECT=200 req "route GET report as manager" "$ALICE" GET "/api/v1/_documents/seqtrace-report"
+    # Use singular types for comments. Check the target gate separately
+    # from the permission gate on a readable task.
+    comments="/api/v1/_comments/task/$TASK"
+    note='{"anchor":{"kind":"property","ref":"status"},"body":"Review status"}'
+    EXPECT=404 req "route GET comments on hidden risk" "$CAROL" GET "/api/v1/_comments/risk/$RISK"
+    EXPECT=403 req "route GET comments as reader, denied" "$CAROL" GET "$comments"
+    EXPECT=403 req "route POST comment as reader, denied" "$CAROL" POST "$comments" "$note"
+    EXPECT=201 req "route POST comment as manager" "$ALICE" POST "$comments" "$note"
+    comment_id=$(jq -er '.id | select(type == "string" and length > 0)' "$WORK/responses/$(printf %02d "$n").json")
+    EXPECT=403 req "route DELETE comment as reader, denied" "$CAROL" DELETE "$comments/$comment_id"
+    EXPECT=200 req "route GET comments as manager" "$ALICE" GET "$comments"
+    EXPECT=404 req "route GET unknown job" "$CAROL" GET "/api/v1/_jobs/unknown"
+    EXPECT=404 req "route GET relations on hidden risk" "$CAROL" GET "/api/v1/risks/$RISK/relations"
+    EXPECT=200 req "route GET task assignees" "$CAROL" GET "/api/v1/tasks/$TASK/relations/assigned-to"
+    scope=$(jq -rn --arg q "$WORD" '{source:"search",q:$q} | @uri')
+    EXPECT=200 req "route GET search position" "$CAROL" GET "/api/v1/_position?id=$TASK&scope=$scope"
+    EXPECT=404 req "route POST list order without list" "$CAROL" POST "/api/v1/_list_order" '{}'
+    EXPECT=404 req "route POST unknown conversion" "$CAROL" POST "/api/v1/_conversions/unknown" '{}'
     req "route GET /api/help/task as reader" "$CAROL" GET "/api/help/task"
     req "route GET /api/v1/_configure as reader" "$CAROL" GET "/api/v1/_configure"
     req "route POST /api/v1/_git/sync as reader, denied" "$CAROL" POST "/api/v1/_git/sync" '{}'
     req "route POST /api/command/x as reader, denied" "$CAROL" POST "/api/command/x" '{}'
     req "route DELETE task as reader, denied" "$CAROL" DELETE "/api/v1/tasks/$TASK"
+    # These reads require an identity even when every reader may use them.
+    for p in _schema _schema/types _commands _transforms _piles _git/status \
+        _leases _openapi.json _inbox _inbox/summary _events _analyze \
+        _gantts/delivery _sankeys/seqtrace-assignees "_search?q=$WORD" \
+        "tasks/_export?transform=txt"; do
+        EXPECT=401 REQ_MAX_TIME=5 req "route GET /api/v1/$p without identity" - GET "/api/v1/$p"
+    done
+    EXPECT=401 req "route GET task help without identity" - GET "/api/help/task"
     req "route GET task without identity" - GET "/api/v1/tasks/$TASK"
     req "route GET /api/v1/_me without identity" - GET "/api/v1/_me"
     req "route PATCH task without identity" - PATCH "/api/v1/tasks/$TASK" '{"properties":{"priority":"low"}}'
