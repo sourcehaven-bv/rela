@@ -19,13 +19,17 @@ import (
 // entity of the sidebar entry a row was dropped on.
 const AssignTarget = "target"
 
+// AssignUser names the signed-in user's entity in an assign relation.
+const AssignUser = "$user"
+
 // Assign is what an item gets when it enters a list or is dropped on a
 // generated sidebar entry: property values and relations (TKT-FGE5G3I).
 //
 // On a list, EntityType is the list's own type and is left empty. On a page,
 // EntityType names the type of the items dropped on an entry of that page,
 // and a relation value of [AssignTarget] relates the item to the page's
-// entity. Any other relation value is an entity id.
+// entity. [AssignUser] selects the caller's user entity when available.
+// Other relation values are entity ids.
 //
 // A value expression is compiled at load by conditionlint, beside the list
 // conditions, and evaluated through the seam httpapi declares.

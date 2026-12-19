@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/aclstore"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
@@ -191,15 +192,7 @@ func TestAssign_ACL(t *testing.T) {
 		},
 		Assignments: map[string]string{"bob": "reader", "eve": "none"},
 	}, app.store)
-	fs := storage.NewMemFS()
-	paths := &project.Context{Root: "/project", CacheDir: "/project/.rela"}
-	_ = fs.MkdirAll(paths.CacheDir, 0o755)
-	state := app.State()
-	svc := appbuildtest.New(state.Meta, appbuildtest.WithFS(fs, paths),
-		appbuildtest.WithStore(app.store), appbuildtest.WithDeclarative(d))
-	rebindApp(app, fs, paths, svc)
-	setTestACL(t, app, d)
-	app.schema.Publish(state)
+	bindAssignACL(t, app, d)
 	for _, tc := range []struct {
 		user string
 		want int
@@ -222,4 +215,113 @@ func (a *App) mustGetEntity(id string) *entity.Entity {
 		panic("missing " + id)
 	}
 	return e
+}
+
+func bindAssignACL(t *testing.T, app *App, d *acl.Declarative) {
+	t.Helper()
+	fs := storage.NewMemFS()
+	paths := &project.Context{Root: "/project", CacheDir: "/project/.rela"}
+	_ = fs.MkdirAll(paths.CacheDir, 0o755)
+	state := app.State()
+	svc := appbuildtest.New(state.Meta, appbuildtest.WithFS(fs, paths),
+		appbuildtest.WithStore(app.store), appbuildtest.WithDeclarative(d))
+	rebindApp(app, fs, paths, svc)
+	setTestACL(t, app, d)
+	app.schema.Publish(state)
+}
+
+func TestAssign_SignedInPeer(t *testing.T) {
+	app := assignTestApp(t)
+	state := app.State()
+	state.Cfg.Lists["today"].Assign.Relations = map[string]string{"in_project": dataentryconfig.AssignUser}
+	d := mustNewACL(t, &acl.Policy{
+		UserEntityType: "project",
+		Roles: map[string]acl.RoleDef{
+			"reader": {Read: []string{"todo", "project"}},
+			"hidden": {Read: []string{"todo"}},
+		},
+		Assignments: map[string]string{"PRJ-1": "reader", "PRJ-2": "hidden", "unknown-user": "reader"},
+	}, app.store)
+	bindAssignACL(t, app, d)
+	app.SetPrincipalResolver(EnvPrincipalResolver())
+	for _, user := range []string{"PRJ-1", "PRJ-2", "unknown-user"} {
+		t.Run(user, func(t *testing.T) {
+			t.Setenv(EnvDataEntryUserVar, user)
+			rec := doRequest(t, app, http.MethodGet, assignPath+"?list=today&target=PRJ-2")
+			var got assignValues
+			if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+				t.Fatalf("GET %d: %s", rec.Code, rec.Body)
+			}
+			if user == "PRJ-1" {
+				peers := got.Relations["in_project"].Data
+				if len(peers) != 1 || peers[0] != (assignPeer{ID: user, Type: "project"}) {
+					t.Fatalf("wrong peer: %+v", got)
+				}
+			} else if len(got.Relations) != 0 {
+				t.Fatalf("unexpected peer: %+v", got)
+			}
+		})
+	}
+}
+
+func TestAssign_MappedUserPeer(t *testing.T) {
+	app := assignTestApp(t)
+	state := app.State()
+	state.Cfg.Lists["today"].Assign.Relations = map[string]string{"in_project": dataentryconfig.AssignUser}
+	pol := &acl.Policy{UserEntityType: "project", PrincipalProperty: "title",
+		Roles: map[string]acl.RoleDef{
+			"reader": {Read: []string{"todo", "project"}},
+			"editor": {Read: []string{"todo", "project"}, Update: []string{"todo"}, Create: []string{"todo"}},
+		},
+		Assignments: map[string]string{"PRJ-1": "reader", "PRJ-2": "editor"},
+	}
+	d, err := acl.NewDeclarative(pol, aclstore.MustNewGraph(app.store), app.store,
+		acl.WithPrincipalLookup(aclstore.MustNewPrincipalLookup(app.store)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	bindAssignACL(t, app, d)
+	app.SetPrincipalResolver(EnvPrincipalResolver())
+	for _, user := range []string{"P", "PRJ-2"} {
+		t.Setenv(EnvDataEntryUserVar, user)
+		rec := doRequest(t, app, http.MethodGet, assignPath+"?list=today")
+		var got assignValues
+		if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil {
+			t.Fatalf("GET %d: %s", rec.Code, rec.Body)
+		}
+		peers := got.Relations["in_project"].Data
+		if user == "P" && (len(peers) != 1 || peers[0].ID != "PRJ-1") {
+			t.Fatalf("wrong mapped peer: %+v", got)
+		}
+		if user == "PRJ-2" && len(got.Relations) != 0 {
+			t.Fatalf("raw login became a peer: %+v", got)
+		}
+	}
+	t.Setenv(EnvDataEntryUserVar, "P")
+	rec := postJSONThroughRouter(t, app, assignPath, `{"list":"today","entities":["TD-1"]}`)
+	var got assignResponse
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil ||
+		len(got.Results) != 1 || got.Results[0].Status != http.StatusForbidden {
+
+		t.Fatalf("expected denied assignment, got %d: %s", rec.Code, rec.Body)
+	}
+
+	t.Setenv(EnvDataEntryUserVar, "Q")
+	rec = postJSONThroughRouter(t, app, assignPath, `{"list":"today","target":"PRJ-1","entities":["TD-1"]}`)
+	if rec.Code != http.StatusOK || json.Unmarshal(rec.Body.Bytes(), &got) != nil ||
+		len(got.Results) != 1 || !got.Results[0].OK {
+
+		t.Fatalf("expected mapped assignment, got %d: %s", rec.Code, rec.Body)
+	}
+	var peers []string
+	query := store.RelationQuery{EntityID: "TD-1", Direction: store.DirectionOutgoing}
+	for rel, err := range app.store.ListRelations(t.Context(), query) {
+		if err != nil {
+			t.Fatal(err)
+		}
+		peers = append(peers, rel.To)
+	}
+	if len(peers) != 1 || peers[0] != "PRJ-2" {
+		t.Fatalf("assigned peers %v", peers)
+	}
 }

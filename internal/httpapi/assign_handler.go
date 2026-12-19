@@ -12,9 +12,11 @@ import (
 	"path"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 )
 
 // assignPath serves list and page `assign:` blocks (TKT-FGE5G3I).
@@ -209,6 +211,9 @@ func assignValuesOf(
 		if fail != nil {
 			return assignValues{}, fail
 		}
+		if peer.ID == "" {
+			continue
+		}
 		relDef, _ := s.Meta.GetRelationDef(rel)
 		if relDef != nil && relDef.MaxOutgoing != nil && *relDef.MaxOutgoing == 1 {
 			vals.Relations[rel] = assignRelationOps{Data: []assignPeer{peer}}
@@ -232,10 +237,43 @@ func assignProperty(
 	return a.assignExprs(ctx, s.Meta, &def, v.Expr, now)
 }
 
-// assignPeerOf resolves a relation value: the request's target, or a
-// configured entity id. Either one the caller cannot read is the uniform 404.
+// assignUserPeer uses the identity already bound at the request edge.
+// A missing or unreadable user leaves the relation untouched. A raw login
+// must never stand in for an unresolved principal_property mapping.
+func assignUserPeer(ctx context.Context, a *App) (assignPeer, *assignFailure) {
+	d, _ := a.acl.(*acl.Declarative)
+	if d == nil {
+		return assignPeer{}, nil
+	}
+	pol := d.Policy()
+	if pol == nil || pol.UserEntityType == "" {
+		return assignPeer{}, nil
+	}
+	req, err := d.RequestFrom(ctx)
+	if err != nil {
+		return assignPeer{}, assignInternal("read_failed", err)
+	}
+	p := req.Principal()
+	if p.User == "" || p.User == principal.Unknown || (pol.PrincipalProperty != "" && p.RawUser == "") {
+		return assignPeer{}, nil
+	}
+	_, found, err := a.visibleReader.inWorld(ctx, pol.UserEntityType, p.User)
+	if err != nil {
+		return assignPeer{}, assignInternal("read_failed", err)
+	}
+	if !found {
+		return assignPeer{}, nil
+	}
+	return assignPeer{ID: p.User, Type: pol.UserEntityType}, nil
+}
+
+// assignPeerOf resolves a relation value. Only a missing optional user
+// returns an empty peer without an error.
 func assignPeerOf(ctx context.Context, a *App, val, targetType, target string) (assignPeer, *assignFailure) {
 	notFound := &assignFailure{status: http.StatusNotFound, code: "not_found", err: errAssignTargetNotFound}
+	if val == dataentryconfig.AssignUser {
+		return assignUserPeer(ctx, a)
+	}
 	if val != dataentryconfig.AssignTarget {
 		typ, err := a.visibleReader.readableType(ctx, val)
 		if err != nil || typ == "" {

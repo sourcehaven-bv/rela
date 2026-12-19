@@ -13,12 +13,12 @@ import (
 func TestV1CreateEntity_ManualIDTakenIsRefused(t *testing.T) {
 	app := newManualPrefixedTestApp(t)
 
-	first := routeJSON(t, app, http.MethodPost, "/api/v1/tags", `{"id":"TAG-dup","properties":{"name":"Existing"}}`)
+	first := postJSONThroughRouter(t, app, "/api/v1/tags", `{"id":"TAG-dup","properties":{"name":"Existing"}}`)
 	if first.Code != http.StatusCreated {
 		t.Fatalf("first create: status = %d, body = %s", first.Code, first.Body.String())
 	}
 
-	second := routeJSON(t, app, http.MethodPost, "/api/v1/tags",
+	second := postJSONThroughRouter(t, app, "/api/v1/tags",
 		`{"id":"TAG-dup","properties":{"name":"Duplicate attempt"}}`)
 	if second.Code != http.StatusUnprocessableEntity {
 		t.Fatalf("duplicate create: status = %d, want 422; body = %s", second.Code, second.Body.String())
