@@ -64,3 +64,21 @@ The schema fails to load when a guard names a rule that cannot do so.
 The author of a draft may control the values a rule reads. An error must
 therefore never switch a guard off. The refusal names the rule only; the log
 line holds the entity id and the script's own message, and goes to operators.
+
+### Impact on released versions
+
+The source type check in #413 applies to every copy definition, including copies
+without validation rules. Earlier builds could apply a definition to a source
+outside its declared type. The permissions and field selection for the declared
+type then offered no assurance about the actual source. Where a copy reads with
+elevated rights, data could reach a destination whose readers could not read it
+at the source. A published or otherwise protected destination could also contain
+content that had never passed the intended checks. The impact depends on the
+configured copies, their grants and the visibility of the destination.
+
+The check is absent in v26.12.5. The first published release containing the fix
+is v26.12.6. Upgrade older installations and review past copies, including those
+made without validation guards. Compare the source type at the time of each copy
+with the definition then in force. Where they differ, review the destination,
+its readers and downstream exports. Upgrading prevents new mismatches. It leaves
+existing copies intact. Missing history can limit that review.
