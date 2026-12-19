@@ -247,10 +247,11 @@ func (h *viewsHandler) handleV1Sidebar(w http.ResponseWriter, r *http.Request) {
 		resp.Spaces = make([]v1.SidebarSpace, 0, len(permitted))
 		for _, sp := range permitted {
 			resp.Spaces = append(resp.Spaces, v1.SidebarSpace{
-				ID:    sp.ID,
-				Label: sp.Label,
-				Icon:  sp.Icon,
-				Home:  spaceHome(sp, sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)),
+				ID:         sp.ID,
+				ShortLabel: sp.ShortLabel,
+				Label:      sp.Label,
+				Icon:       sp.Icon,
+				Home:       spaceHome(sp, sidebarNavigation(ctx, aclImpl, s.Cfg, s.Meta, sp.Navigation, sp.ID)),
 			})
 		}
 		resp.Navigation = make([]v1.SidebarGroup, 0)

@@ -531,6 +531,7 @@ func (h *schemaHandler) configWire(r *http.Request, s *Schema) v1.Config {
 		Actions:          s.Cfg.Actions,
 		Navigation:       s.Cfg.Navigation,
 		Spaces:           s.Cfg.Spaces,
+		PrimarySpace:     s.Cfg.PrimarySpace,
 		Builtins:         s.Cfg.Builtins,
 		Pages:            s.Cfg.Pages,
 		Documents:        s.Cfg.Documents,

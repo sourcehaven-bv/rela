@@ -992,25 +992,26 @@ type Config struct {
 	// Channels is the app.yaml `channels:` block: the field order,
 	// labels and widgets of each channel message type, keyed by channel
 	// type. The structure comes from `GET /api/v1/_schema/channels`.
-	Channels    map[string]dataentryconfig.ChannelPresentation `json:"channels,omitempty"`
-	Lists       map[string]List                                `json:"lists"`
-	Views       map[string]dataentryconfig.ViewConfig          `json:"views"`
-	EntityViews map[string]dataentryconfig.EntityViewConfig    `json:"entity_views,omitempty"`
-	Kanbans     map[string]dataentryconfig.Kanban              `json:"kanbans"`
-	Calendars   map[string]dataentryconfig.Calendar            `json:"calendars,omitempty"`
-	Gantts      map[string]dataentryconfig.Gantt               `json:"gantts,omitempty"`
-	Sankeys     map[string]dataentryconfig.Sankey              `json:"sankeys,omitempty"`
-	Grids       map[string]dataentryconfig.Grid                `json:"grids,omitempty"`
-	Dashboard   *dataentryconfig.DashboardConfig               `json:"dashboard,omitempty"`
-	Dashboards  map[string]dataentryconfig.DashboardConfig     `json:"dashboards,omitempty"`
-	Actions     map[string]dataentryconfig.Action              `json:"actions,omitempty"`
-	Navigation  []dataentryconfig.NavigationEntry              `json:"navigation"`
-	Spaces      []dataentryconfig.Space                        `json:"spaces,omitempty"`
-	Builtins    dataentryconfig.Builtins                       `json:"builtins,omitempty"`
-	Pages       map[string]dataentryconfig.Page                `json:"pages,omitempty"`
-	Documents   map[string]dataentryconfig.DocumentConfig      `json:"documents,omitempty"`
-	Apps        map[string]App                                 `json:"apps,omitempty"`
-	Palette     *dataentryconfig.ResolvedPalette               `json:"palette,omitempty"`
+	Channels     map[string]dataentryconfig.ChannelPresentation `json:"channels,omitempty"`
+	Lists        map[string]List                                `json:"lists"`
+	Views        map[string]dataentryconfig.ViewConfig          `json:"views"`
+	EntityViews  map[string]dataentryconfig.EntityViewConfig    `json:"entity_views,omitempty"`
+	Kanbans      map[string]dataentryconfig.Kanban              `json:"kanbans"`
+	Calendars    map[string]dataentryconfig.Calendar            `json:"calendars,omitempty"`
+	Gantts       map[string]dataentryconfig.Gantt               `json:"gantts,omitempty"`
+	Sankeys      map[string]dataentryconfig.Sankey              `json:"sankeys,omitempty"`
+	Grids        map[string]dataentryconfig.Grid                `json:"grids,omitempty"`
+	Dashboard    *dataentryconfig.DashboardConfig               `json:"dashboard,omitempty"`
+	Dashboards   map[string]dataentryconfig.DashboardConfig     `json:"dashboards,omitempty"`
+	Actions      map[string]dataentryconfig.Action              `json:"actions,omitempty"`
+	Navigation   []dataentryconfig.NavigationEntry              `json:"navigation"`
+	PrimarySpace map[string]string                              `json:"primary_space,omitempty"`
+	Spaces       []dataentryconfig.Space                        `json:"spaces,omitempty"`
+	Builtins     dataentryconfig.Builtins                       `json:"builtins,omitempty"`
+	Pages        map[string]dataentryconfig.Page                `json:"pages,omitempty"`
+	Documents    map[string]dataentryconfig.DocumentConfig      `json:"documents,omitempty"`
+	Apps         map[string]App                                 `json:"apps,omitempty"`
+	Palette      *dataentryconfig.ResolvedPalette               `json:"palette,omitempty"`
 
 	// NextActionBands is the operator's ordered priority vocabulary, so the
 	// SPA can label a suggestion's band ("Someone is waiting") rather than
@@ -1378,9 +1379,10 @@ type NavStatus struct {
 
 // SidebarSpace is one entry of the space switcher.
 type SidebarSpace struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Icon  string `json:"icon,omitempty"`
+	ShortLabel string `json:"short_label,omitempty"`
+	ID         string `json:"id"`
+	Label      string `json:"label"`
+	Icon       string `json:"icon,omitempty"`
 	// Home is the SPA href the space opens on, without the space prefix: its
 	// `home:` entry, else the first navigation destination this principal can
 	// see, else "/dashboard".

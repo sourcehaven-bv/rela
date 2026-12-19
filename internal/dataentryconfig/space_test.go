@@ -285,3 +285,23 @@ func TestNavStatusEntries_SpaceKeys(t *testing.T) {
 		t.Errorf("condition id = %q", id)
 	}
 }
+
+func TestPrimarySpace(t *testing.T) {
+	var cfg Config
+	if err := yaml.Unmarshal([]byte("primary_space: {ticket: support}\nspaces: [{id: support, label: Customer support, short_label: Support}]"), &cfg); err != nil {
+		t.Fatal(err)
+	}
+	if errs := validateSpaces(&cfg, testMetamodel()); len(errs) != 0 || cfg.Spaces[0].ShortLabel != "Support" || cfg.PrimarySpace["ticket"] != "support" {
+		t.Fatal(errs)
+	}
+	for typ, id := range map[string]string{"ticket": "missing", "unknown": "support"} {
+		cfg.PrimarySpace = map[string]string{typ: id}
+		if errs := validateSpaces(&cfg, testMetamodel()); len(errs) != 1 || !strings.Contains(errs[0], "unknown") {
+			t.Fatal(errs)
+		}
+	}
+	cfg.Spaces = nil
+	if len(validateSpaces(&cfg, nil)) == 0 {
+		t.Fatal("primary_space without spaces")
+	}
+}
