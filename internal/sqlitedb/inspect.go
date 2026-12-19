@@ -17,7 +17,6 @@ func InspectConfig(ctx context.Context, path string) (map[string][]byte, error) 
 		name = "/" + name
 	}
 	uri := url.URL{Scheme: "file", Path: name, RawQuery: "mode=ro&_pragma=trusted_schema(OFF)"}
-	// Do not create WAL sidecars next to downloaded, closed documents.
 	if stat, err := os.Stat(path + "-wal"); os.IsNotExist(err) || (err == nil && stat.Size() == 0) {
 		uri.RawQuery += "&immutable=1"
 	}
