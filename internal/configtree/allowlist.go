@@ -448,6 +448,7 @@ var locked = map[File][]string{
 	DataEntryFile: {
 		"version",
 		"app.default_world", "app.disable_custom_injection", "app.max_attachment_bytes", "app.plantuml_server_url",
+		"spaces.[].primary_for.[]", "spaces.[].short_label",
 		// Access control and actions.
 		"nav.permission", "nav.action", "spaces.[].permission", "dashboard.cards.[].permission",
 		"dashboards.*.cards.[].permission",
