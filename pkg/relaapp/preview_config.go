@@ -35,18 +35,28 @@ func PreviewYAML(name string, data []byte) ([]byte, error) {
 	delete(root, "schedules")
 	delete(root, "flows")
 	delete(root, "realtime")
-	return yaml.Marshal(strip(root))
+	clean, err := strip(root)
+	if err != nil {
+		return nil, err
+	}
+	return yaml.Marshal(clean)
 }
 
-func strip(v any) any {
+func strip(v any) (any, error) {
 	switch m := v.(type) {
+	case map[any]any:
+		return nil, errors.New("preview mapping keys must be strings")
 	case map[string]any:
 		for k, x := range m {
 			switch strings.ToLower(k) {
-			case "export_render", "lua_file", "script", "command", "webhook", "password", "secret", "api_key", "access_token", "client_secret", "authorization", "token", "lua", "transform":
+			case "attachments", "scan_cmd", "export_render", "lua_file", "script", "command", "webhook", "password", "secret", "api_key", "access_token", "client_secret", "authorization", "token", "lua", "transform":
 				delete(m, k)
 			default:
-				m[k] = strip(x)
+				clean, err := strip(x)
+				if err != nil {
+					return nil, err
+				}
+				m[k] = clean
 			}
 		}
 	case []any:
@@ -55,11 +65,15 @@ func strip(v any) any {
 			if entry, ok := x.(map[string]any); ok && (entry["lua_file"] != nil || entry["action"] != nil || entry["document"] != nil || entry["command"] != nil) {
 				continue
 			}
-			out = append(out, strip(x))
+			clean, err := strip(x)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, clean)
 		}
-		return out
+		return out, nil
 	}
-	return v
+	return v, nil
 }
 
 // PreviewIncludes lists explicitly named schema fragments. Preview projects carry
