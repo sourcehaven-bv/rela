@@ -399,3 +399,13 @@ func TestSpaces_ConfigUnfiltered(t *testing.T) {
 	require.Len(t, resp.Spaces, 3)
 	require.Equal(t, "admin:read", resp.Spaces[0].Permission)
 }
+
+func TestSpaces_PrimarySpaceAndShortLabel(t *testing.T) {
+	app := newTestAppV1(t)
+	installSpacesConfig(app, nil, nil, []dataentryconfig.Space{{ID: "service", Label: "Customer service", ShortLabel: "Support", PrimaryFor: []string{"ticket"}}})
+	side, _ := sidebarFor(t.Context(), t, app, "service")
+	require.Len(t, side.Spaces, 1)
+	require.Equal(t, []string{"ticket"}, side.Spaces[0].PrimaryFor)
+	require.Equal(t, "Support", side.Spaces[0].ShortLabel)
+	require.Equal(t, "Customer service", side.Spaces[0].Label)
+}
