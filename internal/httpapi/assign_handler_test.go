@@ -83,7 +83,9 @@ func postAssign(ctx context.Context, t *testing.T, app *App, body string) (int, 
 
 func TestAssign_GetResolvesValues(t *testing.T) {
 	app := assignTestApp(t)
+	before := time.Now().UTC().Format(time.DateOnly)
 	rec := doRequest(t, app, http.MethodGet, assignPath+"?list=today")
+	after := time.Now().UTC().Format(time.DateOnly)
 	if rec.Code != http.StatusOK {
 		t.Fatalf("status %d: %s", rec.Code, rec.Body)
 	}
@@ -91,7 +93,8 @@ func TestAssign_GetResolvesValues(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatal(err)
 	}
-	if got.Properties["when"] != "today" || got.Properties["start_date"] != time.Now().Format("2006-01-02") {
+	date := got.Properties["start_date"]
+	if got.Properties["when"] != "today" || (date != before && date != after) {
 		t.Fatalf("got %+v", got.Properties)
 	}
 	if rec := doRequest(t, app, http.MethodGet, assignPath+"?list=nope"); rec.Code != http.StatusNotFound {
