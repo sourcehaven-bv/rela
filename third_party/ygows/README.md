@@ -1,7 +1,7 @@
 # ygows
 
 A fork of the WebSocket relay in
-[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.60.0, with
+[ygo](https://github.com/reearth/ygo) `provider/websocket` v1.62.0, with
 the internal packages it needs (`relaylane`, `roomname`, `updatecheck`). The
 upstream `crdt`, `sync`, `awareness`, `encoding`, `persistence` and `cluster`
 packages are still imported from `github.com/reearth/ygo`. The code is under
@@ -26,7 +26,9 @@ needs to decide what each connection may put in its awareness state
   owner may change or remove it, so a reconnecting tab keeps its cursor.
   A peer without an owner keeps the rule above.
 - A read-only connection may not send a BroadcastStateless frame to other
-  peers. Upstream dropped only its document and awareness writes.
+  peers. The awareness echo test therefore queries the room from the other
+  peer after the sender gets its reply. A broadcast marker from a read-only
+  sender would itself be dropped.
 - An in-band auth frame (`OnTokenAuth`) may replace a connection's stamp but
   never remove it.
 - Import paths point at this directory. Upstream's Redis cluster test is
