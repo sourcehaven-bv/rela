@@ -2959,8 +2959,8 @@ func startBackgroundServices(
 		envDuration("RELA_SOFT_DELETE_GC_INTERVAL", defaultSoftDeleteGCInterval))
 
 	gcStop, reevaluateGate := startDataMigration(
-		stateKV, migState, base.meta, st, cfg.Audit, versions, commentSvc, migrationLockDir(cfg),
-		hasMigrationsVia(cfgLoader),
+		stateKV, migState, base.meta, st, cfg.Audit, versions, commentSvc, newProposalKeeper(base),
+		migrationLockDir(cfg), hasMigrationsVia(cfgLoader),
 	)
 
 	// Mail is optional and never fails boot. The outbox itself is discarded

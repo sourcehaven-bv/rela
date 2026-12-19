@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"iter"
 	"slices"
 	"strings"
 
@@ -141,6 +142,23 @@ func ValidateProperty(prop string) error {
 // lookup key. Casing is preserved in the entity and on disk.
 func FoldID(id string) string {
 	return strings.ToLower(id)
+}
+
+// Spellings maps each of ids to the one of stored that is equal to it under
+// [FoldID], for [store.FoldedIDReader.StoredSpellings]. An id without one is left
+// out.
+func Spellings(ids []string, stored iter.Seq[string]) map[string]string {
+	wanted := make(map[string][]string, len(ids))
+	for _, id := range ids {
+		wanted[FoldID(id)] = append(wanted[FoldID(id)], id)
+	}
+	out := make(map[string]string, len(ids))
+	for have := range stored {
+		for _, id := range wanted[FoldID(have)] {
+			out[id] = have
+		}
+	}
+	return out
 }
 
 // SortedInsert adds key to a sorted slice, maintaining sort order.

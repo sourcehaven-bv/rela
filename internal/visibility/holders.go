@@ -311,7 +311,7 @@ func firstHolders(rows []*entity.Entity, q holderScan) ([]entity.Ref, bool, erro
 
 // truncateRefs sorts refs in (id, face) order and cuts them to limit.
 func truncateRefs(refs []entity.Ref, limit int) ([]entity.Ref, bool, error) {
-	slices.SortFunc(refs, store.CompareRefs)
+	slices.SortFunc(refs, entity.CompareRefs)
 	refs = slices.CompactFunc(refs, func(a, b entity.Ref) bool { return a == b })
 	if len(refs) > limit {
 		return refs[:limit], true, nil

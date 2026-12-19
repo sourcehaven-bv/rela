@@ -208,6 +208,23 @@ func (d softDeleter) ListMarked(ctx context.Context) ([]store.MarkedEntity, erro
 	return out, rows.Err()
 }
 
+func (d softDeleter) MarkedFaces(ctx context.Context, ids []string) (map[string][]entity.Face, error) {
+	rows, err := d.s.db.Query(ctx, `SELECT id, face FROM marked_entities WHERE id = ANY($1) ORDER BY id, face`, ids)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	out := map[string][]entity.Face{}
+	for rows.Next() {
+		var id, face string
+		if err := rows.Scan(&id, &face); err != nil {
+			return nil, err
+		}
+		out[id] = append(out[id], entity.Face(face))
+	}
+	return out, rows.Err()
+}
+
 func (d softDeleter) PurgeMarked(ctx context.Context, id string) (*store.DeleteResult, error) {
 	tx, err := d.s.db.Begin(ctx)
 	if err != nil {

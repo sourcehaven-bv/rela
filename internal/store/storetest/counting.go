@@ -41,7 +41,7 @@ import (
 // readout (Reset, Cost, Reads, Calls, String). The count moves with
 // store.Store rather than with this type.
 //
-//plimsoll:max-exported-methods=30
+//plimsoll:max-exported-methods=31
 type Counting struct {
 	store.Store
 
@@ -213,6 +213,14 @@ func (c *Counting) CountEntities(ctx context.Context, q store.EntityQuery) (int,
 func (c *Counting) IDTakenFolded(ctx context.Context, id, except string) (bool, error) {
 	c.hit("IDTakenFolded")
 	return c.Store.IDTakenFolded(ctx, id, except)
+}
+
+// StoredSpellings counts one row per spelling found.
+func (c *Counting) StoredSpellings(ctx context.Context, ids []string) (map[string]string, error) {
+	c.hit("StoredSpellings")
+	out, err := c.Store.StoredSpellings(ctx, ids)
+	c.addRowsOK("StoredSpellings", len(out), err)
+	return out, err
 }
 
 func (c *Counting) HighestID(ctx context.Context, prefix string) (int, error) {

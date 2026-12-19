@@ -171,6 +171,7 @@ type DBTX interface {
 //
 // +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
 // store.FoldedIDReader in store.Store.
+// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
 // +1 exported / +1 method (TKT-Q918DFR): ListEntityHeadersPage, the optional
 // store.HeaderPager capability. It shares the free function queryEntityPage
 // with ListEntitiesPage.
@@ -181,8 +182,8 @@ type DBTX interface {
 // +1 exported / +1 method (TKT-DHT6IZS): GraphGroupHeaders, the optional
 // store.GroupPager capability.
 //
-//plimsoll:max-exported-methods=53
-//plimsoll:max-methods=63
+//plimsoll:max-exported-methods=54
+//plimsoll:max-methods=64
 type Store struct {
 	db           DBTX
 	searchTitles SearchTitles

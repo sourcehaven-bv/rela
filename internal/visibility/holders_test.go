@@ -126,7 +126,7 @@ func listOracle(ctx context.Context, t *testing.T, sr *ScriptReader, faces store
 			refs = append(refs, e.Ref())
 		}
 	}
-	slices.SortFunc(refs, store.CompareRefs)
+	slices.SortFunc(refs, entity.CompareRefs)
 	return refStrings(refs)
 }
 

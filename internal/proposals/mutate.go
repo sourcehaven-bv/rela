@@ -441,7 +441,7 @@ func editedOp(op Op, vs []Value, body *string) (Op, error) {
 	return op, nil
 }
 
-// ApplyRename rewrites references per [Store.RenameEntity] and reports
+// ApplyRename rewrites references per [Upkeep.RenameEntity] and reports
 // whether cs changed.
 func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 	changed := false
@@ -452,10 +452,12 @@ func ApplyRename(cs *Changeset, from, to string, now time.Time) bool {
 			markStale(op, now)
 			changed = true
 		}
-		for _, end := range following(ends, from) {
+		size := op.Size()
+		for _, end := range following(ends, entity.Ref{ID: from, Face: entity.ImplicitFace}) {
 			renameEnd(op, end, to)
 			changed = true
 		}
+		keepSize(op, size)
 	}
 	if changed {
 		settleKeepingExpiry(cs, now)
@@ -483,20 +485,6 @@ func renameEnd(op *Op, end int, to string) {
 		rel.To = to
 	}
 	op.Relation = &rel
-}
-
-// EntityRefs returns the entity ids cs's ops reference, each once, and for
-// each whether an undecided op (pending or applying) references it. An erased id
-// is not among them. It does not depend on the time, so a backend can store it.
-func EntityRefs(cs Changeset) map[string]bool {
-	refs := map[string]bool{}
-	for _, op := range cs.Ops {
-		pending := op.State == OpPending || op.State == OpApplying
-		for _, id := range opEntityIDs(op) {
-			refs[id] = refs[id] || pending
-		}
-	}
-	return refs
 }
 
 // MaxReservedNumber is the highest number [Store.HighestReserved] returns: 18
@@ -551,14 +539,6 @@ func GeneratedIDs(ops []Op) []string {
 		}
 	}
 	return ids
-}
-
-func opEntityIDs(op Op) []string {
-	ids := []string{op.Target.ID}
-	if op.Relation != nil {
-		ids = []string{op.Relation.From.ID, op.Relation.To}
-	}
-	return slices.DeleteFunc(ids, func(id string) bool { return id == "" })
 }
 
 func indexesIn(cs *Changeset, seqs []int, ok func(Op) bool) ([]int, error) {

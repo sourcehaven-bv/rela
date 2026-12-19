@@ -2,7 +2,6 @@ package store
 
 import (
 	"context"
-	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
@@ -19,7 +18,7 @@ import (
 // a guard test pins that no other package asserts this interface.
 type MentionIndex interface {
 	// MentionSources returns up to limit live entity states whose body
-	// mentions target, ordered by [CompareRefs], strictly after the cursor
+	// mentions target, ordered by [entity.CompareRefs], strictly after the cursor
 	// after. On a store with [RetiredIDs], a body that mentions an id retired
 	// into target counts as mentioning target. The zero Ref starts from the beginning. A soft-deleted state is
 	// not live. limit must be positive; otherwise [ErrInvalidQuery].
@@ -48,14 +47,4 @@ type RetiredIDs interface {
 	// an id it retired itself. A case-only rename re-points the successors to
 	// the new spelling and retires nothing.
 	Successors(ctx context.Context, ids []string) (map[string]string, error)
-}
-
-// CompareRefs orders refs by id, then by face token, both byte-wise. It is
-// the order [MentionIndex.MentionSources] pages in, and matches SQL's
-// `ORDER BY id, face` under the C collation the database backends use.
-func CompareRefs(a, b entity.Ref) int {
-	if c := strings.Compare(a.ID, b.ID); c != 0 {
-		return c
-	}
-	return strings.Compare(a.Face.String(), b.Face.String())
 }

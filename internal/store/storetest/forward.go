@@ -53,6 +53,10 @@ func (noSoftDelete) ListMarked(context.Context) ([]store.MarkedEntity, error) {
 	return nil, errNoSoftDelete
 }
 
+func (noSoftDelete) MarkedFaces(context.Context, []string) (map[string][]entity.Face, error) {
+	return nil, errNoSoftDelete
+}
+
 func (noSoftDelete) PurgeMarked(context.Context, string) (*store.DeleteResult, error) {
 	return nil, errNoSoftDelete
 }

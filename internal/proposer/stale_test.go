@@ -44,7 +44,7 @@ func TestDescribe_OwnCreate(t *testing.T) {
 		require.NoError(t, err)
 		_, err = f.w.Submit(ctx, source, s.Changeset())
 		require.NoError(t, err)
-		require.NoError(t, f.props.EraseEntity(ctx, tc.id, t0))
+		require.NoError(t, eraseEntity(ctx, f.props, tc.id, t0))
 		require.NoError(t, f.props.RenameEntity(ctx, tc.id, tc.id+"0", t0))
 		sum, changes, err := f.w.Describe(ctx, f.rows(t, policyYAML), source, s.Changeset())
 		require.NoError(t, err)
@@ -184,7 +184,7 @@ func TestPatch_StoredRowWithTheIDOfACreate(t *testing.T) {
 	for i, want := range []string{"N-7", "N-7", notAvailable, notAvailable, "T-1 about " + notAvailable} {
 		assert.Equal(t, want, changes[i].Target)
 	}
-	require.NoError(t, f.props.EraseEntity(ctx, "N-7", t0))
+	require.NoError(t, eraseEntity(ctx, f.props, "N-7", t0))
 	for i, op := range f.stored(t, s.Changeset()).Ops {
 		assert.Equal(t, i >= 2, op.Erased, "change %d", i+1)
 	}
@@ -214,7 +214,7 @@ func TestFinish_FaceOfErasedEntity(t *testing.T) {
 			gone = true
 			_, delErr := f.st.DeleteFamily(ctx, "P-5", true)
 			assert.NoError(t, delErr)
-			assert.NoError(t, f.props.EraseEntity(ctx, "P-5", t0))
+			assert.NoError(t, eraseEntity(ctx, f.props, "P-5", t0))
 		}
 	})
 	_, err = f.w.Finish(ctx, s)
@@ -277,7 +277,7 @@ func TestWriter_AddedFaceIsErased(t *testing.T) {
 		_, err := f.w.CreateEntity(ctx, &entity.Entity{Type: "page", Properties: map[string]any{"title": "x"}},
 			entity.CreateOptions{ID: id, Face: "draft"})
 		require.NoError(t, err)
-		require.NoError(t, f.props.EraseEntity(ctx, id, t0))
+		require.NoError(t, eraseEntity(ctx, f.props, id, t0))
 	}
 	ops := f.stored(t, s.Changeset()).Ops
 	assert.True(t, ops[0].Erased)

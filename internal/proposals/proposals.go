@@ -205,7 +205,7 @@ type Proposer struct {
 	// Identity is the key that the caps and the writes of a proposer match on.
 	Identity string `json:"identity"`
 	// UserKey names the user behind the identity, whatever client or scopes it
-	// proposes with. [Store.PurgeProposer] and [MaxOpenPerUser] match on it.
+	// proposes with. [Upkeep.PurgeProposer] and [MaxOpenPerUser] match on it.
 	UserKey string `json:"user_key"`
 	// User and Tool are shown to reviewers.
 	User string `json:"user,omitempty"`
@@ -241,13 +241,13 @@ type Relation struct {
 	// FromOrigin and ToOrigin are [Op.Origin] for the two ends of a new relation.
 	FromOrigin int `json:"from_origin,omitempty"`
 	ToOrigin   int `json:"to_origin,omitempty"`
-	// FromErased and ToErased report that [Store.EraseEntity] took out the id of
+	// FromErased and ToErased report that [Upkeep.EraseEntity] took out the id of
 	// that end, which is then empty and matches no entity again.
 	FromErased bool `json:"from_erased,omitempty"`
 	ToErased   bool `json:"to_erased,omitempty"`
 }
 
-// Erasure is what [Store.EraseEntity] leaves on an op. The state of the op does
+// Erasure is what [Upkeep.EraseEntity] leaves on an op. The state of the op does
 // not tell that it was erased, because the proposer sees the state.
 type Erasure struct {
 	// Erased reports that the content went.
@@ -257,6 +257,10 @@ type Erasure struct {
 	TargetErased bool `json:"target_erased,omitempty"`
 	// ErasedBytes is how much [Op.Size] lost, so that the caps count the same.
 	ErasedBytes int `json:"erased_bytes,omitempty"`
+	// SizeShift is how many bytes [Op.Size] lost to [Upkeep.RenameEntity] and
+	// [Upkeep.MoveFaces]. It is negative when an id or a face got longer. So the
+	// caps count the same, and the proposer cannot tell that a hidden row moved.
+	SizeShift int `json:"size_shift,omitempty"`
 }
 
 // Op is one proposed write.
@@ -395,6 +399,54 @@ type Usage struct {
 	Total int
 }
 
+// Upkeep is the part of a [Store] that keeps the changesets in step with the
+// graph. A changeset copies entity content and ids, so it must follow what
+// happens to the entities. The methods that return a number give that of the
+// changesets they changed, and 0 when there was nothing left to do.
+type Upkeep interface {
+	// RenameEntity rewrites op targets and relation endpoints from from to
+	// to, after a rename. It skips what the changeset itself creates, see
+	// [End.Own]: that only shares the id. A pending create of to becomes stale when
+	// it has no content state, because its row is taken then. With one, the row
+	// can still be free, and the apply decides. Property values that hold entity
+	// ids are not rewritten.
+	RenameEntity(ctx context.Context, from, to string, now time.Time) error
+	// MoveFaces moves the ops on each content state of entity id that moves
+	// names to the state it maps to, after the stored rows moved. Each op moves
+	// once, so moves may swap or chain states. It reaches what
+	// [Upkeep.EraseEntity] would of a state, so a proposed state that is not
+	// stored stays, and the apply decides on it. With the implicit face as a
+	// source it leaves the relations: the source of one can be the entity itself.
+	MoveFaces(ctx context.Context, id string, moves map[entity.Face]entity.Face, now time.Time) error
+	// EraseEntity erases what the ops hold of the row ref, after a hard delete or a
+	// purge of it. The implicit face means the whole entity, and another face only
+	// the ops whose [End.Lookup] is that content state. It reaches every op that
+	// names it, in any state and any changeset, and takes out the values, the body,
+	// the warnings, the base version and the id. The shape of the op, its size, its
+	// state and claim, and the status, expiry and revision of the changeset stay, so
+	// that a proposer who lost sight of the entity does not see the erasure. An
+	// erased op can be rejected, but not claimed or edited, and its erased id matches
+	// nothing again.
+	//
+	// It leaves alone a create of a new entity that is not accepted, and what
+	// builds on it, see [End.Own]. Those hold only what the proposer gave. That
+	// includes a create planned on an entity that the proposer could not read.
+	EraseEntity(ctx context.Context, ref entity.Ref, now time.Time) (int, error)
+	// CountErasable returns how many changesets EraseEntity would change now.
+	CountErasable(ctx context.Context, ref entity.Ref, now time.Time) (int, error)
+	// EraseRelation erases the content of the ops on the relation key, as
+	// EraseEntity does. The ids stay, because the entities can still exist.
+	EraseRelation(ctx context.Context, key entity.RelationKey, now time.Time) (int, error)
+	// StoredRefs returns one page of the rows that the ops of any stored changeset
+	// name, also of an expired one: each [End.Lookup] once, in the order of
+	// [entity.CompareRefs], without those that are [End.Own]. A page starts after after,
+	// and a page shorter than limit is the last. A zero after gives the first.
+	StoredRefs(ctx context.Context, after entity.Ref, limit int) ([]entity.Ref, error)
+	// PurgeProposer removes every changeset of the user with userKey, see
+	// [Proposer.UserKey], for an erasure of that person.
+	PurgeProposer(ctx context.Context, userKey string) (int, error)
+}
+
 // Store is the backend contract for changesets.
 //
 // Implementations must be safe for concurrent use and apply each method
@@ -478,28 +530,7 @@ type Store interface {
 	EditOp(
 		ctx context.Context, id string, seq int, vs []Value, body *string, by string, now time.Time,
 	) (Changeset, error)
-	// RenameEntity rewrites op targets and relation endpoints from from to
-	// to, after a rename. It skips what the changeset itself creates, see
-	// [End.Own]: that only shares the id. A pending create of to becomes stale when
-	// it has no content state, because its row is taken then. With one, the row
-	// can still be free, and the apply decides. Property values that hold entity
-	// ids are not rewritten.
-	RenameEntity(ctx context.Context, from, to string, now time.Time) error
-	// EraseEntity erases what the ops hold of entity id, after a hard delete or a
-	// purge of it. It reaches every op that names the entity, in any state and
-	// any changeset, and takes out the values, the body, the warnings, the base
-	// version and the id. The shape of the op, its size, its state and claim, and
-	// the status, expiry and revision of the changeset stay, so that a proposer
-	// who lost sight of the entity does not see the erasure. An erased op can be
-	// rejected, but not claimed or edited, and its erased id matches nothing again.
-	//
-	// It leaves alone a create of a new entity that is not accepted, and what
-	// builds on it, see [End.Own]. Those hold only what the proposer gave. That
-	// includes a create planned on an entity that the proposer could not read.
-	EraseEntity(ctx context.Context, id string, now time.Time) error
-	// PurgeProposer removes every changeset of the user with userKey, see
-	// [Proposer.UserKey], for an erasure of that person.
-	PurgeProposer(ctx context.Context, userKey string) error
+	Upkeep
 	// Close releases the backend's own resources. A shared handle, such as
 	// the store's connection pool, stays open.
 	Close() error
@@ -545,8 +576,8 @@ func (op Op) References(id string) bool {
 // Size is the number of bytes op counts against [MaxChangesetBytes]: every
 // string and value it carries, or carried before it was erased.
 func (op Op) Size() int {
-	n := op.ErasedBytes + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) + len(op.BaseVersion) +
-		valuesSize(op.Values)
+	n := op.ErasedBytes + op.SizeShift + len(op.Type) + len(op.Target.ID) + len(op.Target.Face) +
+		len(op.BaseVersion) + valuesSize(op.Values)
 	if op.Body != nil {
 		n += len(op.Body.Base) + len(op.Body.Proposed)
 	}
