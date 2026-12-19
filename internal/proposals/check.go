@@ -225,7 +225,7 @@ func CheckOp(op Op) error {
 		return invalid("an op carries at most %d warnings", MaxWarnings)
 	}
 	for _, w := range op.Warnings {
-		if err := CheckText("warning", w, MaxNoteRunes); err != nil {
+		if err := checkWarning(w); err != nil {
 			return err
 		}
 	}
@@ -434,4 +434,17 @@ func checkSeqs(seqs []int) error {
 		seen[s] = true
 	}
 	return nil
+}
+
+func checkWarning(w Warning) error {
+	if w.Code == "" {
+		return invalid("a warning has a code")
+	}
+	if err := CheckText("warning code", w.Code, MaxLabelRunes); err != nil {
+		return err
+	}
+	if err := CheckText("warning path", w.Path, MaxLabelRunes); err != nil {
+		return err
+	}
+	return CheckText("warning", w.Detail, MaxNoteRunes)
 }

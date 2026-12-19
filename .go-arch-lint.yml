@@ -726,6 +726,8 @@ deps:
       - dataentryconfig
       # records: `rela export --all` writes every record row (records.Each).
       - records
+      # proposals: `rela export --all` writes every stored changeset.
+      - proposals
       - sqlitedb
       - datamigration
       - entitymanager
@@ -872,6 +874,11 @@ deps:
       - piles
       # Manual list order (TKT-AVNEX5T).
       - listorder
+      # The proposer's changeset routes (TKT-45J3MAF) read through
+      # proposer.Writer, so MCP and HTTP judge ownership alike; proposals
+      # for its error kinds. The backend is the wiring site's choice.
+      - proposer
+      - proposals
       # Leases (TKT-4YPG4Q): the routes speak lease's request, lease and
       # error types. The backend (kvlease/pglease) is the wiring site's choice.
       - lease

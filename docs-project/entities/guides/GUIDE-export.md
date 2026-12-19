@@ -151,6 +151,17 @@ Output structure:
 rows of a type the schema no longer declares, ordered by type, owner and time.
 The list is left out when there are no rows.
 
+It also writes a `changesets` list with every stored proposal: who proposed it,
+its source, status and dates, and per change the target, the values before and
+after, the body, the warnings and the review state. It leaves out the
+proposer's identity keys, version hashes and review claims. The list is left
+out when there are no changesets, and `rela import` does not read it back.
+
+An export is a copy. Values that a changeset recorded and the names of
+proposers stay in the file after rela erases them from the database, for
+example after an entity is purged or a person asks for erasure. Treat an
+export file like the database it came from.
+
 Note: `--all` with `--format csv` is not supported (use JSON or YAML).
 
 ## Practical Examples

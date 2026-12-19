@@ -120,17 +120,17 @@ func TestMCPStdio_Propose(t *testing.T) {
 	assert.True(t, isErr, text)
 }
 
-// TestMCPStdio_ProposeOff pins that production, which passes no option,
-// refuses a proposing client, and that a live client writes as before.
-func TestMCPStdio_ProposeOff(t *testing.T) {
+// TestMCPStdio_ProposesByDefault pins that production, which passes no
+// option, keeps the proposals of a proposing client, and that a live client
+// writes as before.
+func TestMCPStdio_ProposesByDefault(t *testing.T) {
 	svc, cs, _ := proposeServer(t, writemode.Propose)
-	text, isErr := callText(t, cs, "create_entity", newItem)
-	assert.True(t, isErr)
-	assert.Contains(t, text, writemode.Reason)
+	id, _ := proposeText(t, cs, "create_entity", newItem)
+	assert.NotEmpty(t, id)
 	assert.Zero(t, itemCount(t, svc))
 
-	svc, cs, _ = proposeServer(t, writemode.Live, appbuild.WithProposals(appbuildtest.ProposalStore(t)))
-	text, isErr = callText(t, cs, "create_entity", newItem)
+	svc, cs, _ = proposeServer(t, writemode.Live)
+	text, isErr := callText(t, cs, "create_entity", newItem)
 	require.False(t, isErr, text)
 	assert.NotContains(t, text, "PROPOSED")
 	assert.Equal(t, 1, itemCount(t, svc))

@@ -171,8 +171,8 @@ func RemoteMCPDeps(svc *appbuild.Services, host httpapi.MCPHost) (relamcp.Deps, 
 }
 
 // wireProposals lets a client in proposal mode propose its writes. They pass
-// the field gate and the relation rules of its live writes. Without
-// [appbuild.WithProposals] this changes nothing.
+// the field gate and the relation rules of its live writes. Without a
+// proposal store this changes nothing.
 func wireProposals(deps *relamcp.Deps, svc *appbuild.Services) error {
 	p, err := appbuild.ProposalsThrough(svc, appbuild.FieldGatedEntityManager(svc))
 	if err != nil {

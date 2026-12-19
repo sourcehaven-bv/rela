@@ -36,7 +36,7 @@ const changesetArg = "changeset"
 // The source labels of a changeset. They differ because stdio has no policy: a
 // changeset that was planned there is not one to go on with over HTTP.
 const (
-	sourceHTTP  = "mcp"
+	sourceHTTP  = proposer.SourceRemoteMCP
 	sourceStdio = "mcp-stdio"
 )
 

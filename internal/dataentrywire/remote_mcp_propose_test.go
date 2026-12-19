@@ -2,6 +2,7 @@ package dataentrywire_test
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"maps"
 	"net/http"
@@ -27,7 +28,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
 const proposeSchema = `version: "1.0"
@@ -63,7 +63,7 @@ assignments:
   alice: editor
   bob: editor
 client_baselines:
-  agents: {applies_to: [agent], writes: propose}
+  agents: {applies_to: [agent, bot], writes: propose}
 scope_grants:
   "tickets:read": {read: [ticket]}
 `
@@ -95,6 +95,7 @@ func (tt tokenTransport) RoundTrip(r *http.Request) (*http.Response, error) {
 type remoteProposals struct {
 	svc   *appbuild.Services
 	url   string
+	base  string
 	audit *audit.Memory
 }
 
@@ -131,12 +132,13 @@ func newRemoteProposals(t *testing.T, opts ...appbuild.Option) remoteProposals {
 		Verifier: stubTokens{
 			"alice": agent("alice"), "alice-scoped": agent("alice", "tickets:read"), "bob": agent("bob"),
 			"alice-live": {Subject: "alice"},
+			"alice-bot":  {Subject: "alice", PrincipalType: "bot"},
 		},
 	}))
 	require.NoError(t, dataentrywire.RemoteMCP(app, svc, "test"))
 	ts := httptest.NewServer(app.NewRouter())
 	t.Cleanup(ts.Close)
-	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath, audit: sink}
+	return remoteProposals{svc: svc, url: ts.URL + httpapi.MCPPath, base: ts.URL, audit: sink}
 }
 
 // callAs calls tool with token and returns the text and whether it is an
@@ -280,9 +282,67 @@ func TestRemoteMCP_ProposeLiveClient(t *testing.T) {
 	assert.Equal(t, 1, entities)
 }
 
-func TestRemoteMCP_ProposeOff(t *testing.T) {
+// get sends a GET of path with token and decodes the JSON answer.
+func (r remoteProposals) get(t *testing.T, token, path string) (status int, body map[string]any) {
+	t.Helper()
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, r.base+path, http.NoBody)
+	require.NoError(t, err)
+	req.Header.Set(assertionHeader, token)
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	defer func() { _ = resp.Body.Close() }()
+	require.NoError(t, json.NewDecoder(resp.Body).Decode(&body))
+	return resp.StatusCode, body
+}
+
+// TestChangesetAPI_RemoteMCP pins that a client in proposal mode sees over the
+// HTTP API what it proposed over the MCP endpoint, with the proposal store
+// that every assembly has, and that another client does not.
+func TestChangesetAPI_RemoteMCP(t *testing.T) {
 	r := newRemoteProposals(t)
-	assert.Contains(t, r.refused(t, "alice", "create_entity", ticketArgs(nil)), writemode.Reason)
-	entities, _ := r.graph(t)
-	assert.Zero(t, entities)
+	id, _ := r.propose(t, "alice", "create_entity", ticketArgs(nil))
+
+	status, list := r.get(t, "alice", "/api/v1/_changesets/mine")
+	require.Equal(t, http.StatusOK, status, list)
+	found, ok := list["changesets"].([]any)
+	require.True(t, ok, list)
+	require.Len(t, found, 1)
+	assert.Equal(t, id, found[0].(map[string]any)["id"])
+
+	status, cs := r.get(t, "alice", "/api/v1/_changesets/mine/"+id)
+	require.Equal(t, http.StatusOK, status, cs)
+	assert.Len(t, cs["ops"], 1)
+
+	theirs, _ := r.propose(t, "bob", "create_entity", ticketArgs(nil))
+	status, other := r.get(t, "bob", "/api/v1/_changesets/mine")
+	require.Equal(t, http.StatusOK, status, other)
+	found, ok = other["changesets"].([]any)
+	require.True(t, ok, other)
+	require.Len(t, found, 1, "only bob's own")
+	assert.Equal(t, theirs, found[0].(map[string]any)["id"])
+	foreign, _ := r.get(t, "bob", "/api/v1/_changesets/mine/"+id)
+	missing, _ := r.get(t, "bob", "/api/v1/_changesets/mine/CS-ZZZZZZ")
+	assert.Equal(t, http.StatusNotFound, foreign)
+	assert.Equal(t, missing, foreign)
+}
+
+// TestChangesetAPI_KeyedOnTypeAndScopes pins that the same user with other
+// scopes, or with another principal type, does not read the changesets of the
+// other, in both directions.
+func TestChangesetAPI_KeyedOnTypeAndScopes(t *testing.T) {
+	r := newRemoteProposals(t)
+	ids := map[string]string{}
+	for _, token := range []string{"alice", "alice-scoped", "alice-bot"} {
+		ids[token], _ = r.propose(t, token, "create_entity", ticketArgs(nil))
+	}
+	for reader := range ids {
+		for owner, id := range ids {
+			status, _ := r.get(t, reader, "/api/v1/_changesets/mine/"+id)
+			want := http.StatusNotFound
+			if reader == owner {
+				want = http.StatusOK
+			}
+			assert.Equal(t, want, status, "%s reads the changeset of %s", reader, owner)
+		}
+	}
 }

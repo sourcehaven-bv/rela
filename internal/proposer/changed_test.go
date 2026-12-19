@@ -706,10 +706,10 @@ func TestDescribe_HidesWhatTheCallerCannotRead(t *testing.T) {
 	}
 	const gone = "(not available)"
 	want := []proposer.Change{
-		{Op: 1, Kind: "create", Type: "ticket", Target: "T-003", Properties: []string{"title"}, State: proposals.OpPending},
-		{Op: 2, Kind: "patch", Type: "ticket", Target: "T-1", Properties: []string{"title"}, State: proposals.OpPending},
+		{Op: 1, Kind: "create", Type: "ticket", Target: "T-003", PropertyNames: []string{"title"}, State: proposals.OpPending},
+		{Op: 2, Kind: "patch", Type: "ticket", Target: "T-1", PropertyNames: []string{"title"}, State: proposals.OpPending},
 		{Op: 3, Kind: "relate", Type: "depends-on", Target: "T-003 depends-on T-1", State: proposals.OpPending},
-		{Op: 4, Kind: "patch", Type: "page", Target: "P-1@draft", Properties: []string{"title"}, State: proposals.OpPending},
+		{Op: 4, Kind: "patch", Type: "page", Target: "P-1@draft", PropertyNames: []string{"title"}, State: proposals.OpPending},
 	}
 	hidden := slices.Clone(want)
 	hidden[1].Target, hidden[1].State = gone, ""

@@ -18,9 +18,10 @@ import (
 const configEditingRefusal = configEditingRefusalPostgres
 
 // prepareServices builds services over the files on disk for a Configure
-// candidate, opening the store again.
+// candidate, opening the store again. It keeps the proposal store and rate
+// limit of the serving generation.
 func prepareServices(s *server) (*appbuild.Services, error) {
-	return discoverProject(s.f, appbuild.WithInMemorySearch())
+	return discoverProject(s.f, appbuild.WithInMemorySearch(), appbuild.WithProposalsFrom(s.cur.Load().svc))
 }
 
 // releaseServices closes services that no longer serve, store included:

@@ -36,7 +36,7 @@ func newProposingDeps(
 	for _, w := range wrap {
 		kept = w(kept)
 	}
-	deps := newTestDeps(t, meta, st, appbuildtest.WithReservedIDs(kept))
+	deps := newTestDeps(t, meta, st, appbuildtest.WithProposals(kept))
 	mgr, ok := deps.EntityManager.(*entitymanager.Manager)
 	require.True(t, ok)
 	planner, err := entitymanager.NewChangesets(mgr)
