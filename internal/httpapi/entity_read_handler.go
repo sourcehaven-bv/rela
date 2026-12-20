@@ -978,13 +978,10 @@ func (h *entityReadHandler) handleV1EntityPosition(w http.ResponseWriter, r *htt
 		writeV1Error(w, r, http.StatusBadRequest, "bad_scope", "Invalid scope", reason)
 		return
 	}
-	var gated gatedSearchQuery
-	if scope.Source == "search" {
-		var err error
-		if gated, err = gateSearchQuery(r.Context(), h.fields(), h.schema().Meta, scope.Q); err != nil {
-			writeListPipelineError(w, r, err)
-			return
-		}
+	gated, err := h.gateScope(r.Context(), scope)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
 	}
 
 	if pos, handled := h.storePosition(w, r, scope, id); handled {

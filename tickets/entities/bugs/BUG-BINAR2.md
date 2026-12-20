@@ -33,7 +33,7 @@ the hidden sort key.
 Apply the same field gate as the list path (`FieldVisibleOnEveryRow`) to every
 structured term and every `sort:` key before the searcher runs, answering 400
 `property_not_visible`. Since #2284, `searchPage` and `searchPosition` in
-`internal/dataentry/queryservice.go` first parse the query through
+`internal/httpapi/queryservice.go` first parse the query through
 `structuredPlan`. A query the plan accepts (equality filters and sorts on
 declared properties) never reaches `executeQueryWith`, and its page,
 `meta.total` and position come from the store path. So the gate must sit before

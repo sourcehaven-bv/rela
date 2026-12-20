@@ -14,6 +14,9 @@ Found in the design review of BUG-BINAR2. `gateListQuery`
 historical rule (`FieldValueVisibleOnEveryRow`), where a role conferred through
 `role_relations` no longer shows a field. So an as-of list read can filter or
 sort on a field the reader does not see in the served past rows.
+`asOfCapablePath` (`internal/httpapi/asof.go`) admits the dashboard card route
+and the named-query rows route, which both go through `gateAppListQuery`.
+`replaceHiddenSort` (`internal/httpapi/namedquery.go`) has the same gap.
 
 ## Fix
 

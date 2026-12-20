@@ -3459,7 +3459,8 @@ to `filter[...]` and `sort`. A term or sort key on another property is refused
 with `400` (`property_not_visible`), and the answer names the property.
 
 - A search with `type:` is checked on the types it names. A search without one is
-  checked on every type.
+  checked on every type. The `type` parameter of `/api/v1/_search` counts as a
+  `type:` in the search.
 - The `type` parameter of `_position` does not narrow the check, because the search
   runs on every type before rela picks the rows of that type.
 - A search with `as_of` is checked by the rules of the past version, which may hide

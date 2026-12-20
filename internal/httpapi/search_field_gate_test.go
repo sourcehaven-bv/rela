@@ -64,13 +64,28 @@ func TestSearchFieldGate_PositionRejected(t *testing.T) {
 	app, d := buildFieldPolicyApp(t, listGateACL)
 	seedListGateTickets(app)
 
-	for _, tc := range hiddenFieldSearches {
-		for _, typ := range []string{"", "ticket"} {
-			t.Run(tc.name+"/type="+typ, func(t *testing.T) {
-				rec := searchPositionAs(t, app, d, "alice", tc.q, typ)
-				assertUnreadablePropertyRejected(t, rec, "status")
-			})
+	for _, who := range []string{"alice", "audrey"} {
+		for _, tc := range hiddenFieldSearches {
+			for _, typ := range []string{"", "ticket"} {
+				t.Run(who+"/"+tc.name+"/type="+typ, func(t *testing.T) {
+					rec := searchPositionAs(t, app, d, who, tc.q, typ)
+					assertUnreadablePropertyRejected(t, rec, "status")
+				})
+			}
 		}
+	}
+}
+
+// TestSearchFieldGate_NoRows: the refusal comes from the policy and the
+// query alone, so an empty project answers the same 400.
+func TestSearchFieldGate_NoRows(t *testing.T) {
+	app, d := buildFieldPolicyApp(t, listGateACL)
+	for _, tc := range hiddenFieldSearches {
+		t.Run(tc.name, func(t *testing.T) {
+			_, rec := searchAs(aliceCtx(), t, app, d, url.QueryEscape(tc.q))
+			assertUnreadablePropertyRejected(t, rec, "status")
+			assertUnreadablePropertyRejected(t, searchPositionAs(t, app, d, "alice", tc.q, ""), "status")
+		})
 	}
 }
 
@@ -239,5 +254,50 @@ func TestSearchFieldGate_TypeParamAndGroupBy(t *testing.T) {
 	} {
 		_, rec := searchAs(aliceCtx(), t, app, d, q)
 		assertUnreadablePropertyRejected(t, rec, "status")
+	}
+}
+
+// executeQueryCallers is every file that may call executeQuery,
+// executeQueryWith or executeQueryCut, which take a raw query string, and
+// why its query needs no gate there. A new caller of a caller-written query
+// must take a gatedSearchQuery instead.
+var executeQueryCallers = map[string]string{
+	"queryservice.go":        "the query service itself; searchPage passes a gatedSearchQuery's text",
+	"searchgroups.go":        "searchGroups passes a gatedSearchQuery's text",
+	"entity_read_handler.go": "resolveScope passes a gatedSearchQuery's text",
+	"nextaction.go":          "next-action queries are operator config, warned at load",
+}
+
+// TestExecuteQueryCallers pins the callers of the raw-string search readers
+// to executeQueryCallers, so a new edge cannot reach them with an unchecked
+// caller query (BUG-BINAR2).
+func TestExecuteQueryCallers(t *testing.T) {
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		file, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatal(err)
+		}
+		ast.Inspect(file, func(n ast.Node) bool {
+			sel, ok := n.(*ast.SelectorExpr)
+			if !ok {
+				return true
+			}
+			switch sel.Sel.Name {
+			case "executeQuery", "executeQueryWith", "executeQueryCut":
+				if _, allowed := executeQueryCallers[name]; !allowed {
+					t.Errorf("%s: %s outside executeQueryCallers; take a gatedSearchQuery for a caller's query",
+						fset.Position(sel.Pos()), sel.Sel.Name)
+				}
+			}
+			return true
+		})
 	}
 }

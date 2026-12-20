@@ -24,20 +24,23 @@ import (
 //
 // The gate checks every type the terms can reach: the query's `type:` tokens,
 // or every declared type when there are none. A `_position` scope's `type` is
-// not used, because the Go path evaluates the query on every type before it
-// narrows the result. Free text needs no gate: the searcher matches only the
-// fields the reader sees (BUG-IPO4UH). A grouped search redacts the values it
-// folds and needs none either.
+// not used: the Go path cuts the search at the free-text relevance cap
+// before it narrows to that type, so a filter on another type changes which
+// rows of this type are kept. Free text needs no gate: the searcher matches
+// only the fields the reader sees (BUG-IPO4UH). A grouped search redacts the
+// values it folds instead of refusing them, unlike a grouped list.
 //
 // Dashboard `query:` cards reach `/_search` through the SPA too, so they are
 // gated like a caller's query; the operator is warned at load
-// (configuredFieldUses).
+// (configuredFieldUses). Next-action `query:` sources stay outside the gate:
+// they are operator config that the reader cannot change, like a list's
+// `condition:` (listfieldgate.go).
 
 // gatedSearchQuery is a caller's search query after gateSearchQuery checked
-// every property it filters or sorts on. searchPage, searchPosition and the
-// search scope of resolveScope take it, so no caller edge reaches them with
-// an unchecked query. TestGatedSearchQuery_BuiltOnlyByTheGate keeps the
-// literal in this file.
+// every property it filters or sorts on. searchPage, searchPosition,
+// searchGroups and the search scope of resolveScope take it.
+// TestGatedSearchQuery_BuiltOnlyByTheGate keeps the literal in this file;
+// TestExecuteQueryCallers pins the callers of the raw-string readers below.
 type gatedSearchQuery struct {
 	text string
 }
@@ -62,15 +65,7 @@ func gateSearchQuery(
 		return gatedSearchQuery{}, fmt.Errorf("%w: sort names %d properties; at most %d",
 			errBadFilter, len(sq.SortClauses), maxSortKeys)
 	}
-	var uses []listQueryProperty
-	for _, f := range sq.PropertyFilters {
-		uses = append(uses, listQueryProperty{property: f.Property, use: "filter"})
-	}
-	for _, s := range sq.SortClauses {
-		if !filter.IsVirtualSortProperty(s.Property) {
-			uses = append(uses, listQueryProperty{property: s.Property, use: "sort"})
-		}
-	}
+	uses := searchQueryProperties(sq)
 	if len(uses) == 0 {
 		return gatedSearchQuery{text: query}, nil
 	}
@@ -86,6 +81,30 @@ func gateSearchQuery(
 		}
 	}
 	return gatedSearchQuery{text: query}, nil
+}
+
+// gateScope is the gated query of a search scope, and the zero value for any
+// other scope, which carries no search query.
+func (h *entityReadHandler) gateScope(ctx context.Context, scope ScopeDescriptor) (gatedSearchQuery, error) {
+	if scope.Source != "search" {
+		return gatedSearchQuery{}, nil
+	}
+	return gateSearchQuery(ctx, h.fields(), h.schema().Meta, scope.Q)
+}
+
+// searchQueryProperties is every property sq filters or sorts on; virtual
+// sort keys name no property and are left out.
+func searchQueryProperties(sq *searchparser.SearchQuery) []listQueryProperty {
+	var uses []listQueryProperty
+	for _, f := range sq.PropertyFilters {
+		uses = append(uses, listQueryProperty{property: f.Property, use: "filter"})
+	}
+	for _, s := range sq.SortClauses {
+		if !filter.IsVirtualSortProperty(s.Property) {
+			uses = append(uses, listQueryProperty{property: s.Property, use: "sort"})
+		}
+	}
+	return uses
 }
 
 // searchGateTypes is the sorted set of canonical type names the `type:`
@@ -108,32 +127,31 @@ func searchGateTypes(meta *metamodel.Metamodel, named []string) []string {
 // card through `/_search`, so gateSearchQuery refuses it for a reader who
 // does not see such a property on every row.
 func dashboardQueryFieldUses(cfg *Config, meta *metamodel.Metamodel) []configuredFieldUse {
-	dashboards := map[string]dataentryconfig.DashboardConfig{}
-	if cfg.Dashboard != nil {
-		dashboards[""] = *cfg.Dashboard
-	}
-	maps.Copy(dashboards, cfg.Dashboards)
 	var uses []configuredFieldUse
-	for name, dash := range dashboards {
-		for i, card := range dash.Cards {
-			if card.Query == "" {
-				continue
-			}
-			surface := fmt.Sprintf("dashboard %q card %d (%q)", name, i, card.Title)
-			sq := searchparser.ParseQuery(card.Query)
-			var props []string
-			for _, f := range sq.PropertyFilters {
-				props = append(props, f.Property)
-			}
-			for _, s := range sq.SortClauses {
-				if !filter.IsVirtualSortProperty(s.Property) {
-					props = append(props, s.Property)
-				}
-			}
-			for _, typ := range searchGateTypes(meta, sq.EntityTypes) {
-				for _, p := range props {
-					uses = append(uses, configuredFieldUse{surface: surface, entityType: typ, property: p})
-				}
+	if cfg.Dashboard != nil {
+		uses = append(uses, cardQueryFieldUses("default dashboard", *cfg.Dashboard, meta)...)
+	}
+	for name, dash := range cfg.Dashboards {
+		uses = append(uses, cardQueryFieldUses(fmt.Sprintf("dashboard %q", name), dash, meta)...)
+	}
+	return uses
+}
+
+// cardQueryFieldUses is dashboardQueryFieldUses for one dashboard, named by
+// label in the warning.
+func cardQueryFieldUses(
+	label string, dash dataentryconfig.DashboardConfig, meta *metamodel.Metamodel,
+) []configuredFieldUse {
+	var uses []configuredFieldUse
+	for i, card := range dash.Cards {
+		if card.Query == "" {
+			continue
+		}
+		surface := fmt.Sprintf("%s card %d (%q)", label, i, card.Title)
+		sq := searchparser.ParseQuery(card.Query)
+		for _, typ := range searchGateTypes(meta, sq.EntityTypes) {
+			for _, u := range searchQueryProperties(sq) {
+				uses = append(uses, configuredFieldUse{surface: surface, entityType: typ, property: u.property})
 			}
 		}
 	}

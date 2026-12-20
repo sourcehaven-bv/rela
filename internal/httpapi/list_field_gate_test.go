@@ -439,6 +439,7 @@ func TestListVisibilityConflicts(t *testing.T) {
 		Dashboard: &dataentryconfig.DashboardConfig{Cards: []dataentryconfig.DashboardCard{
 			{Title: "Open", Query: "type:ticket status:open"},
 			{Title: "By title", Query: "type:ticket sort:title"},
+			{Title: "Features", Query: "type:feature status:open"},
 		}},
 		Dashboards: map[string]dataentryconfig.DashboardConfig{"ops": {Cards: []dataentryconfig.DashboardCard{
 			{Title: "Listed", List: "by-title"},
@@ -448,8 +449,8 @@ func TestListVisibilityConflicts(t *testing.T) {
 
 	got := listVisibilityConflicts(cfg, app.Meta(), policy)
 	surfaces := []string{
-		`calendar "dated"`, `calendar "narrowed"`, `dashboard "" card 0 ("Open")`,
-		`dashboard "ops" card 1 ("Sorted")`, `kanban "board"`, `list "by-status"`, `list "controlled"`,
+		`calendar "dated"`, `calendar "narrowed"`, `dashboard "ops" card 1 ("Sorted")`,
+		`default dashboard card 0 ("Open")`, `kanban "board"`, `list "by-status"`, `list "controlled"`,
 		`list "filtered"`, `list "grouped"`, `sidebar entities "ticket"`,
 	}
 	if len(got) != len(surfaces) {
