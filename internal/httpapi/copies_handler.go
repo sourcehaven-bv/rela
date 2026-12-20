@@ -265,6 +265,9 @@ func writeCopyError(w http.ResponseWriter, r *http.Request, err error) {
 			"Not permitted", forbidden.Decision.Reason)
 		return
 	}
+	if writeFieldWriteRefused(w, r, err) {
+		return
+	}
 	if errors.Is(err, entitymanager.ErrCopySourceMissing) {
 		writeV1Error(w, r, http.StatusNotFound, "not_found",
 			entityNotFoundTitle, "")

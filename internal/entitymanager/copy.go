@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -292,14 +293,25 @@ func (ce *copyEngine) writeCopy(
 		ctx, plan.name, plan.sourceID, plan.from.Type, string(plan.sourceTail))
 
 	var result CopyResult
-	if err := auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
+	var refused error
+	err = auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
+		if plan.fieldRecheck != nil {
+			refused = plan.fieldRecheck(txCtx)
+			if refused != nil {
+				return refused
+			}
+		}
 		res, cerr := applyCopy(txCtx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
 		if cerr != nil {
 			return cerr
 		}
 		result = *res
 		return ce.recordCopyAudit(txCtx, view, plan, result)
-	}); err != nil {
+	})
+	if refused != nil {
+		_ = recordFieldDenial(ctx, ce.m, plan.existing, refused)
+	}
+	if err != nil {
 		return nil, nil, nil, err
 	}
 
@@ -377,6 +389,10 @@ type copyPlan struct {
 	// write check on the target (see [copyEngine.authorizeCopy]). The
 	// per-edge ACL check is skipped then too, for the same reason.
 	guardAuthorizes bool
+
+	// fieldRecheck is the field gate's verdict to ask again inside the
+	// write transaction ([FieldWriteGate.WriteRecheck]); nil when none.
+	fieldRecheck func(context.Context) error
 	// edges are the copied relations, already authorized.
 	edges []copyEdge
 	// removable holds the target face's edges, of a `replace` type, that
@@ -755,6 +771,9 @@ func (ce *copyEngine) buildCopyTarget(
 		return err
 	}
 	keepTargetExternalRefs(ce.m.deps.Meta, plan, target)
+	if err := ce.checkCopyFieldWrites(ctx, plan, target); err != nil {
+		return err
+	}
 
 	hard, _ := partitionValidationErrors(ce.m.deps.ValidationMode,
 		metamodel.NewValidator(ce.m.deps.Meta).ValidateEntity(target.ID, target.Type, target.Properties))
@@ -774,6 +793,57 @@ func (ce *copyEngine) buildCopyTarget(
 
 	plan.entity = target
 	return nil
+}
+
+// checkCopyFieldWrites passes the properties and body a copy
+// changes on its target through the field write gate, as a create or a patch
+// of those values would (BUG-KABQT1). Only a field-gated handle asks, like
+// every other write. A copy whose guard stands in for the write check
+// (guardAuthorizes) skips it: the guard authorizes the declared mapping.
+func (ce *copyEngine) checkCopyFieldWrites(ctx context.Context, plan *copyPlan, target *entity.Entity) error {
+	if plan.guardAuthorizes || !fieldGated(ce.m) {
+		return nil
+	}
+	var before map[string]any
+	if plan.existing != nil {
+		before = plan.existing.Properties
+	}
+	set, unset := changedProperties(before, target.Properties, func(name string) bool {
+		return readOnly(ce.m.deps, target.Type, name)
+	})
+	if plan.existing == nil {
+		return checkCreateFieldWrite(ctx, ce.m, target, set)
+	}
+	if err := checkFieldWrite(ctx, ce.m, plan.existing, set, unset); err != nil {
+		return err
+	}
+	if err := checkContentWrite(ctx, ce.m, plan.existing, &target.Content, false); err != nil {
+		return err
+	}
+	plan.fieldRecheck = ce.m.deps.FieldGate.WriteRecheck(ctx, plan.existing, set, unset)
+	return nil
+}
+
+// changedProperties returns the properties after sets that differ from
+// before, and the names before holds that after drops, sorted. It leaves out
+// the names skip reports: values the caller cannot write, such as computed
+// ones, which a copy carries along but nobody authors.
+func changedProperties(
+	before, after map[string]any, skip func(string) bool,
+) (set map[string]any, unset []string) {
+	set = map[string]any{}
+	for k, v := range after {
+		if old, ok := before[k]; (!ok || !reflect.DeepEqual(old, v)) && !skip(k) {
+			set[k] = v
+		}
+	}
+	for k := range before {
+		if _, ok := after[k]; !ok && !skip(k) {
+			unset = append(unset, k)
+		}
+	}
+	slices.Sort(unset)
+	return set, unset
 }
 
 // keepTargetExternalRefs makes a copy leave external refs alone
