@@ -90,6 +90,25 @@ func TestAnalyzeDuplicates(t *testing.T) {
 	}
 }
 
+func TestAnalyzeGaps_MixedCase(t *testing.T) {
+	g := newFixture()
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
+		"note": {IDPrefix: "nt-"},
+		"doc":  {IDPrefix: "doc-", IDType: "manual"},
+	}}
+	for _, e := range []*entity.Entity{
+		{ID: "nt-1", Type: "note"}, {ID: "NT-3", Type: "note"},
+		{ID: "DOC-1", Type: "doc"}, {ID: "DOC-3", Type: "doc"},
+	} {
+		g.AddNode(e)
+	}
+	svc := newAnalyzeService(t, g, meta)
+	issues := svc.analyzeGaps(context.Background(), meta).Issues
+	if len(issues) != 1 || issues[0].EntityType != "note" || issues[0].Message != "Missing ID: NT-002" {
+		t.Fatalf("expected only NT-002 for note, got %+v", issues)
+	}
+}
+
 func TestAnalyzeGaps(t *testing.T) {
 	g := newFixture()
 	meta := &metamodel.Metamodel{

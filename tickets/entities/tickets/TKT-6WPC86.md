@@ -5,7 +5,9 @@ title: rela-desktop writes a minimal schema with keys that do not exist (entity_
 kind: chore
 priority: low
 effort: xs
-status: backlog
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
