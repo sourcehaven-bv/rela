@@ -188,3 +188,6 @@ func (e *ForbiddenError) Is(target error) bool {
 func (e *ForbiddenError) Unwrap() error {
 	return e.Decision.Cause
 }
+
+// IsAuthorizationDenial lets a cascade stop without depending on the policy engine.
+func (*ForbiddenError) IsAuthorizationDenial() bool { return true }

@@ -1415,6 +1415,20 @@ outputs:
 `relate` creates a relation of `type` from the entity to the id in `to`. When
 `to` is empty after the placeholders are filled in, nothing happens.
 
+**Upgrade note.** Trigger links now require the initiating user's permission
+to create the relation. This includes links from a trigger to newly created
+entities. A denied grant stops the cascade and records a denied write. A
+synchronous entity write reports the denial to its caller. On filesystem
+and memory stores, the triggering write and earlier actions may already
+have persisted. Check the stored state before retrying.
+
+For a trusted standalone output that must run with elevated write access,
+use `relate: { type: implements, to: FEAT-1, allow_acl_bypass: write }`.
+This is audited and applies only to this output. Keep the target fixed
+when possible. The grant checks the relation type and source. If `to`
+uses a user-editable value, the user can choose the target, and elevation
+also skips the normal endpoint visibility checks.
+
 With `{{current_user.id}}`, a rule records who made the write. This links
 every new note to its author:
 

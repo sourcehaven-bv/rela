@@ -1895,9 +1895,11 @@ which row is written:
   checked against `elevated_updates:`. A trigger's `script` output the
   write starts runs with the caller's normal access, or as `run_as` for a
   background script, unless the trigger's script sets its own
-  `allow_acl_bypass`. The action's elevation does not carry over to it. A trigger's `create` and `relate` outputs are not
-  checked against the caller's role grants; only the refusal of managed
-  types and relations still applies.
+  `allow_acl_bypass`. The action's elevation does not carry over to it. A trigger's `create` output can create an
+  entity without the caller's role grants. The link to the new entity and
+  standalone `relate` outputs check the caller's relation create grant.
+  Only a standalone `relate` can set its own `allow_acl_bypass: write`.
+  Managed relations remain protected.
 
 Elevation lifts only the role grants. Every other write check still
 applies, through the same code as a normal write, and a refusal is a 403

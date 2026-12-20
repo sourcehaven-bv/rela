@@ -88,7 +88,7 @@ func (h *stubHost) WriteEntity(ctx context.Context, e *entity.Entity, _ triggers
 	return nil
 }
 
-func (h *stubHost) WriteRelation(ctx context.Context, r *entity.Relation) error {
+func (h *stubHost) WriteRelation(ctx context.Context, r *entity.Relation, _ autocascade.RelationOptions) error {
 	h.Calls = append(h.Calls, "WriteRelation:"+r.From+"--"+r.Type+"-->"+r.To)
 	if h.writeRelErr != nil {
 		return h.writeRelErr
@@ -653,5 +653,24 @@ entities:
 					tc.wantLabel, tc.wantLabelDesc, scripts.labels[0])
 			}
 		})
+	}
+}
+
+type deniedRelation struct{}
+
+func (deniedRelation) Error() string               { return "denied" }
+func (deniedRelation) IsAuthorizationDenial() bool { return true }
+
+func TestRunnerTriggerRelationDenial(t *testing.T) {
+	host := &stubHost{t: t, writeRelErr: fmt.Errorf("wrapped: %w", deniedRelation{})}
+	req := autocascade.Request{Trigger: entity.New("REQ-1", "requirement"), Result: &triggers.Result{
+		EntitiesToCreate: []triggers.EntityToCreate{
+			{Type: "decision", RelationFromTrigger: "references"},
+			{Type: "later"},
+		},
+	}}
+	out, err := newRunner(t, nil).Process(t.Context(), host, req)
+	if !errors.Is(err, host.writeRelErr) || !errors.Is(out.FatalErr, host.writeRelErr) || len(out.EntitiesCreated) != 1 || len(out.Errors) != 0 {
+		t.Fatalf("outcome=%+v err=%v", out, err)
 	}
 }

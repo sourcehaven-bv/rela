@@ -412,7 +412,8 @@ func (e *Engine) renderOutput(o output, name string, event Event, result *Result
 		if targetID != "" && event.Entity != nil {
 			rel := entity.NewRelation(event.Entity.ID, act.CreateRelation.Relation, targetID)
 			result.RelationsToCreate = append(result.RelationsToCreate,
-				RelationToCreate{Relation: rel, AutomationName: name})
+				RelationToCreate{Relation: rel, AutomationName: name,
+					AllowACLBypass: string(act.CreateRelation.AllowACLBypass)})
 		}
 	case outputPile:
 		if event.Entity != nil {

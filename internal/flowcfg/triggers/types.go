@@ -121,8 +121,9 @@ type Action struct {
 
 // CreateRelationAction specifies parameters for creating a relation.
 type CreateRelationAction struct {
-	Relation string
-	To       string
+	AllowACLBypass metamodel.ACLBypass
+	Relation       string
+	To             string
 }
 
 // CreateEntityAction specifies parameters for creating a new entity.
@@ -250,7 +251,8 @@ type EntityToCreate struct {
 // autocascade, where a misattributed audit record would be silently wrong
 // (TKT-JJRVX9).
 type RelationToCreate struct {
-	Relation *entity.Relation
+	AllowACLBypass string `json:",omitempty"`
+	Relation       *entity.Relation
 	// AutomationName is the originating automation. Empty when the producer
 	// did not supply one, in which case the cascade keeps the generic
 	// `automation` audit label rather than emitting a dangling `automation:`.

@@ -64,6 +64,7 @@ type Request struct {
 // preserving *lua.ScriptError will arrive when a consumer needs
 // structured access; until then, accept the stringification.
 type Outcome struct {
+	FatalErr         error
 	RelationsCreated []*entity.Relation
 	EntitiesCreated  []*entity.Entity
 	Errors           []string

@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
+	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -64,11 +65,17 @@ triggers:
       - relate:
           type: implements
           to: SEC-1
+          allow_acl_bypass: write
 `
 
 // hiddenNeighborApp builds an App with TKT-1 linked to the visible FEAT-0
 // and to SEC-1, which alice cannot read.
 func hiddenNeighborApp(t *testing.T) (*App, *acl.Declarative, store.Store) {
+	t.Helper()
+	return neighborTriggerApp(t, hiddenNeighborFlows, []string{"ticket"}, audit.NewMemory())
+}
+
+func neighborTriggerApp(t *testing.T, flows string, create []string, sink audit.Audit) (*App, *acl.Declarative, store.Store) {
 	t.Helper()
 	meta, err := metamodel.Parse([]byte(hiddenNeighborMeta))
 	if err != nil {
@@ -100,14 +107,14 @@ func hiddenNeighborApp(t *testing.T) (*App, *acl.Declarative, store.Store) {
 	d := mustNewACL(t, &acl.Policy{
 		Roles: map[string]acl.RoleDef{"r": {
 			Read:        []string{"ticket", "feature"},
-			Create:      []string{"ticket"},
+			Create:      create,
 			Update:      []string{"ticket"},
 			Permissions: []string{string(acl.PermHistoryRead)},
 		}},
 		Assignments: map[string]string{"alice": "r"},
 	}, st)
 	svc := appbuildtest.New(meta, appbuildtest.WithFS(fs, paths), appbuildtest.WithStore(st),
-		appbuildtest.WithDeclarative(d), appbuildtest.WithTriggers(mustParseTriggers(t, meta, hiddenNeighborFlows)))
+		appbuildtest.WithDeclarative(d), appbuildtest.WithAudit(sink), appbuildtest.WithTriggers(mustParseTriggers(t, meta, flows)))
 	app := newAppFromParts(&Config{}, nil, newFixture())
 	rebindApp(app, fs, paths, svc)
 	setTestACL(t, app, d)
@@ -208,5 +215,56 @@ func TestServedFaceEdges_UnwiredFailsClosed(t *testing.T) {
 	rels, visible, err := servedFaceEdges(t.Context(), nil, e)
 	if !errors.Is(err, errNeighborsUnwired) || rels != nil || visible != nil {
 		t.Fatalf("servedFaceEdges(nil wiring) = %v, %v, %v; want errNeighborsUnwired", rels, visible, err)
+	}
+}
+
+func TestCascadeRelationDenial(t *testing.T) {
+	const flows = `
+triggers:
+  link:
+    on: {entity: ticket, updated: true}
+    outputs:
+      - relate: {type: implements, to: FEAT-1, allow_acl_bypass: write}
+      - relate: {type: implements, to: FEAT-2}
+      - relate: {type: implements, to: FEAT-3, allow_acl_bypass: write}
+`
+	sink := audit.NewMemory()
+	app, d, st := neighborTriggerApp(t, flows, nil, sink)
+	for _, id := range []string{"FEAT-1", "FEAT-2", "FEAT-3"} {
+		if err := st.CreateEntity(t.Context(), &entity.Entity{ID: id, Type: "feature", Properties: map[string]any{"title": id}}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	req := httptest.NewRequestWithContext(t.Context(), http.MethodPatch, "/api/v1/tickets/TKT-1",
+		strings.NewReader(`{"properties":{"title":"changed"}}`))
+	rec := httptest.NewRecorder()
+	app.write.handleV1UpdateEntity(rec, asAlice(t, d, req), "ticket", "tickets", "TKT-1")
+	if rec.Code != http.StatusForbidden {
+		t.Errorf("PATCH = %d %s", rec.Code, rec.Body)
+	}
+	row, err := st.GetEntity(t.Context(), entity.Ref{ID: "TKT-1"})
+	if err != nil || row.Properties["title"] != "changed" {
+		t.Fatalf("trigger write: %v %v", row, err)
+	}
+	for _, id := range []string{"FEAT-1", "FEAT-2", "FEAT-3"} {
+		_, err := st.GetRelation(t.Context(), entity.RelationKey{From: "TKT-1", Type: "implements", To: id})
+		if id == "FEAT-1" && err != nil || id != "FEAT-1" && !errors.Is(err, store.ErrNotFound) {
+			t.Errorf("edge to %s: %v", id, err)
+		}
+	}
+	denied, bypassed := 0, 0
+	for _, r := range sink.Records() {
+		if r.Principal.User != "alice" || r.Subject == nil || r.Subject.RelationType != "implements" {
+			continue
+		}
+		switch r.Op {
+		case audit.OpDeniedWrite:
+			denied++
+		case audit.OpACLBypass:
+			bypassed++
+		}
+	}
+	if denied != 1 || bypassed != 1 {
+		t.Errorf("denials=%d bypasses=%d", denied, bypassed)
 	}
 }

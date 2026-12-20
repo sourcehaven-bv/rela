@@ -65,8 +65,9 @@ type rawSet struct {
 }
 
 type rawRelate struct {
-	Type string `yaml:"type"`
-	To   string `yaml:"to"`
+	AllowACLBypass metamodel.ACLBypass `yaml:"allow_acl_bypass"`
+	Type           string              `yaml:"type"`
+	To             string              `yaml:"to"`
 }
 
 type rawCreate struct {
@@ -321,7 +322,9 @@ func decodeOutput(at string, n *yaml.Node) (actions []Action, check *Validation,
 		}
 		return actions, nil, nil
 	case o.Relate != nil:
-		return []Action{{CreateRelation: &CreateRelationAction{Relation: o.Relate.Type, To: o.Relate.To}}}, nil, nil
+		return []Action{{CreateRelation: &CreateRelationAction{
+			Relation: o.Relate.Type, To: o.Relate.To, AllowACLBypass: o.Relate.AllowACLBypass,
+		}}}, nil, nil
 	case o.Create != nil:
 		return decodeCreate(at, o.Create)
 	case o.AddToPile != nil:
