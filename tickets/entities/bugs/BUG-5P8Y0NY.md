@@ -11,7 +11,8 @@ why4: Nothing flags a one-shot assertion on state that a background goroutine ch
 why5: Test review does not apply the wait-for-observable-state rule (AM-fixture-timeouts-are-not-wall-clock) to third_party packages.
 prevention: Assert asynchronous cleanup with Eventually on observable state; the fix applies it to both orphan-room tests.
 started: "2026-12-20"
-status: in-progress
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
