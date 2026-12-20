@@ -5,7 +5,7 @@ title: Frontend test fixture builders + ESLint rule banning hardcoded ID literal
 kind: test
 priority: low
 effort: s
-status: backlog
+status: wont-fix
 ---
 
 ## Problem
@@ -43,3 +43,9 @@ most-touched files; the lint rule does the rest of the work over time.
 non-fixture file.
 - Builder API documented in `frontend/AGENTS.md` Test section.
 - At least one existing test migrated as the canonical example.
+
+## Disposition
+
+The Vue fixture builders and frontend ESLint configuration moved to rela-deck
+with the UI split (#335). Any remaining client work belongs there. This closes
+only the rela-side request.

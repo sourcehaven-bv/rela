@@ -11,7 +11,8 @@ why3: 'The watermark design only covered the backfill: a process holding the ind
 why4: Commands are short-lived and each one is the next startup, so the cost lands on every write-then-command sequence; tests measured one startup at a time.
 why5: No test exercised two consecutive processes over one on-disk index.
 prevention: The lock holder advances the watermark on a clean close when its own writes are the newest change and no unlocked process wrote (stale marker). Unit tests pin each refusal case.
-status: backlog
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
