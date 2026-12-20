@@ -170,3 +170,45 @@ func TestRelationUpdate_IncomingOrderRenumberSkipsHiddenSource(t *testing.T) {
 		})
 	}
 }
+
+// TestRelationsBulk_IncomingOrderRenumberChecksEverySource pins BUG-T0MFVJG
+// on the relations wrapper of an entity PATCH: an `_order_in` upsert that
+// collapses a gap meets the same order-field check as the single-relation
+// PATCH, and is refused with 403 when one sibling's source may not write it.
+func TestRelationsBulk_IncomingOrderRenumberChecksEverySource(t *testing.T) {
+	collapsed := 2 + entitymanager.OrderCollapseThreshold/2
+	tests := []struct {
+		name     string
+		resolver FieldVerdictResolver
+		wantCode int
+		want     map[string]any
+	}{
+		{
+			name: "a sibling source's order field is read-only", resolver: orderInReadOnlyFor{id: "REC-M"},
+			wantCode: http.StatusForbidden,
+			want:     map[string]any{"REC-Z": 1.0, "REC-X": 2.0, "REC-M": 3.0, "REC-Y": nil},
+		},
+		{
+			name: "every source allows the renumber", wantCode: http.StatusOK,
+			want: map[string]any{"REC-X": 1.0, "REC-Z": 2.0, "REC-M": 3.0, "REC-Y": nil},
+		},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			app := newIncomingOrderApp(t, acl.NopACL{})
+			if tc.resolver != nil {
+				setTestResolver(t, app, tc.resolver)
+			}
+			body := fmt.Sprintf(`{"relations":{"has-step":{"data":[{"type":"step","id":"STP-001","meta":{%q:%v}}]}}}`,
+				metamodel.OrderPropertyIn, collapsed)
+			req := httptest.NewRequest(http.MethodPatch, "/api/v1/recipes/REC-Z", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+			app.write.handleV1UpdateEntity(rec, req, "recipe", "recipes", "REC-Z")
+			require.Equal(t, tc.wantCode, rec.Code, rec.Body.String())
+			if tc.wantCode == http.StatusForbidden {
+				require.Contains(t, rec.Body.String(), "meta-read-only:has-step._order_in")
+			}
+			require.Equal(t, tc.want, incomingOrders(t, app.store, "has-step", "STP-001"))
+		})
+	}
+}

@@ -863,19 +863,17 @@ func (svc affordanceService) validateRelationOp(
 	return fieldWriteDenial(d)
 }
 
-// validateRelationsModernAffordances reports the first
-// AffordanceDenialError that any of the proposed relation diffs trigger
-// across the unified-PATCH modern body. Diffs against current edges
-// to identify true adds and removes (rather than upserts), and
-// inspects per-edge meta against [affordances.RelationVerdict.Fields].
-//
-// Called from the unified PATCH handler before
-// [writeHandler.applyRelationsModern]. Returns nil when every relation
-// operation is permitted, a *AffordanceDenialError for a denial, and any other
-// error when a source row cannot be read.
+// validateRelationsModernAffordances reports the first AffordanceDenialError
+// that any relation diff of the unified-PATCH modern body triggers. It diffs
+// against current edges to find true adds and removes, and checks per-edge
+// meta against [affordances.RelationVerdict.Fields]. It runs before
+// [writeHandler.applyRelationsModern], and returns nil when every operation is
+// permitted, a *AffordanceDenialError for a denial, and any other error when a
+// source row cannot be read. renumber is passed to
+// [affordanceService.validateRelationOps].
 func (svc affordanceService) validateRelationsModernAffordances(
 	ctx context.Context, entityID string, e *entityPkg.Entity,
-	desired map[string]v1.RelationsUpdate,
+	desired map[string]v1.RelationsUpdate, renumber renumberGate,
 ) error {
 	if e == nil || len(desired) == 0 {
 		return nil
@@ -900,7 +898,7 @@ func (svc affordanceService) validateRelationsModernAffordances(
 				return err
 			}
 		}
-		if err := svc.validateRelationOps(ctx, e, canonical, incoming, ops); err != nil {
+		if err := svc.validateRelationOps(ctx, e, canonical, incoming, ops, renumber); err != nil {
 			return err
 		}
 	}
@@ -922,11 +920,16 @@ func newEdgeOps(upd v1.RelationsUpdate, incoming bool) []edgeOp {
 	return ops
 }
 
+// renumberGate judges the renumber an update of the stored edge at key with
+// meta may cause, and returns a refusal as an error ([bulkRenumberGate]).
+type renumberGate func(ctx context.Context, key entityPkg.RelationKey, meta map[string]any) error
+
 // validateRelationOps authorizes the planned writes of one relation type.
 // The source of an incoming edge is the peer at the edge's tail; see
-// [affordanceService.relationSources].
+// [affordanceService.relationSources]. renumber judges each update of a
+// stored edge. Nil: accepted, for a create, which updates no stored edge.
 func (svc affordanceService) validateRelationOps(
-	ctx context.Context, e *entityPkg.Entity, canonical string, incoming bool, ops []edgeOp,
+	ctx context.Context, e *entityPkg.Entity, canonical string, incoming bool, ops []edgeOp, renumber renumberGate,
 ) error {
 	direction := ""
 	if incoming {
@@ -955,6 +958,11 @@ func (svc affordanceService) validateRelationOps(
 		}
 		if _, denial := svc.relationMetaDenial(ctx, sources, canonical, meta, op.ref.MetaUnset); denial != nil {
 			return denial
+		}
+		if op.existing != nil && renumber != nil {
+			if err := renumber(ctx, op.existing.Identity(), meta); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

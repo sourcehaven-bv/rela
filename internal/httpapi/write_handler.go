@@ -406,7 +406,7 @@ func (h *writeHandler) gateCreateRelationAffordances(
 	if desired == nil {
 		return true
 	}
-	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired)
+	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired, nil)
 	if !h.relationGateOK(w, r, candidate, err) {
 		return false
 	}
@@ -1041,7 +1041,8 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.Relations.Modern != nil {
-		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern)
+		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern,
+			bulkRenumberGate(h))
 		if !h.relationGateOK(w, r, entity, err) {
 			return
 		}
