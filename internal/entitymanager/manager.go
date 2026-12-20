@@ -3472,6 +3472,10 @@ func (m *Manager) UpdateRelation(
 			return nil, err
 		}
 	}
+	plan, err := planRenumber(ctx, m, key, relDef, opts, touchedOut, touchedIn)
+	if err != nil {
+		return nil, err
+	}
 
 	// Read, merge and write in one Tx: relations carry no version to
 	// compare-and-swap on, so without it two concurrent updates naming
@@ -3479,7 +3483,7 @@ func (m *Manager) UpdateRelation(
 	// first update would be lost.
 	var rel *entity.Relation
 	var oldProps map[string]any
-	err := auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
+	err = auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
 		// Addressed by TAIL as well as triple (BUG-64MU2Q): the default-tail
 		// edge is a DIFFERENT relation on a faced source, and the merge below
 		// would write the caller's properties onto it.
@@ -3520,10 +3524,7 @@ func (m *Manager) UpdateRelation(
 		return nil, err
 	}
 
-	// Engine-initiated renumber when an order PATCH collapsed sibling
-	// spacing. Errors are operator-visible (slog.Error) but do not fail
-	// the user-visible Update — the caller's write already succeeded.
-	m.runRenumberAfterUpdate(ctx, key, touchedOut, touchedIn)
+	m.runRenumberAfterUpdate(ctx, key, plan)
 
 	return rel, nil
 }

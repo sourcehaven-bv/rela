@@ -1575,6 +1575,9 @@ func (h *writeHandler) handleV1UpdateRelation(
 	if !orderMetaValidOr400(w, r, h.schema().Meta, relType, req.Meta) {
 		return
 	}
+	if !renumberOrderAllowed(w, r, h, key, req.Meta) {
+		return
+	}
 
 	rel, err := h.manager.UpdateRelation(r.Context(), key,
 		entityPkg.RelationOptions{Properties: req.Meta, ExpectedVersion: expected})

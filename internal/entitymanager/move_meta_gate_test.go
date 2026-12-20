@@ -3,6 +3,7 @@ package entitymanager_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -130,11 +131,11 @@ func TestMoveRelation_FieldGateJudgesOrderKey(t *testing.T) {
 }
 
 // TestRenumberAfterUpdate_FieldGateJudgesSiblingSources pins the renumber
-// half of BUG-FQZ5Q1L: an explicit incoming order write that collapses the
-// gap renumbers every edge into the target, which rewrites other sources'
-// order values as a move's densify does. On a field-gated handle it runs only
-// when those sources pass the gate for the order key; otherwise the update
-// stands and the renumber is skipped.
+// half of BUG-FQZ5Q1L and BUG-T0MFVJG: an explicit incoming order write that
+// collapses the gap renumbers every edge into the target, which rewrites
+// other sources' order values as a move's densify does. On a field-gated
+// handle each of those sources must pass the gate for the order key, or the
+// write is refused and nothing changes.
 func TestRenumberAfterUpdate_FieldGateJudgesSiblingSources(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -162,19 +163,29 @@ func TestRenumberAfterUpdate_FieldGateJudgesSiblingSources(t *testing.T) {
 			}
 
 			collapsed := 2 + entitymanager.OrderCollapseThreshold/2
-			if _, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
+			_, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
 				Properties: map[string]any{prop: collapsed},
-			}); err != nil {
+			})
+			switch {
+			case deny && !errors.Is(err, errMoveMetaDenied):
+				t.Fatalf("UpdateRelation err = %v, want the gate's refusal", err)
+			case !deny && err != nil:
 				t.Fatalf("UpdateRelation: %v", err)
 			}
-			rel, err := st.GetRelation(ctx, theirs)
-			if err != nil {
-				t.Fatalf("get %v: %v", theirs, err)
+			got := map[entity.RelationKey]any{}
+			for _, key := range []entity.RelationKey{mine, theirs} {
+				rel, err := st.GetRelation(ctx, key)
+				if err != nil {
+					t.Fatalf("get %v: %v", key, err)
+				}
+				got[key] = rel.Properties[prop]
 			}
-			renumbered := rel.Properties[prop] != 2.0
-			if renumbered == deny {
-				t.Errorf("sibling %s = %v; renumbered=%v with the gate refusing=%v",
-					prop, rel.Properties[prop], renumbered, deny)
+			want := map[entity.RelationKey]any{mine: 1.0, theirs: 2.0}
+			if !deny {
+				want = map[entity.RelationKey]any{theirs: 1.0, mine: 2.0}
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("order values = %v, want %v", got, want)
 			}
 		})
 	}

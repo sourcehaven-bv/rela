@@ -79,17 +79,7 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 		writeGateError(w, r, err)
 		return
 	}
-	sources := req.sources
-	if req.incoming {
-		if sources, err = siblingSources(r.Context(), h.affordances, req.key.Type, siblings); err != nil {
-			writeGateError(w, r, err)
-			return
-		}
-	}
-	order := map[string]any{prop: 0.0}
-	source, denial := h.affordances.relationMetaDenial(r.Context(), sources, req.key.Type, order, nil)
-	if denial != nil {
-		h.denyAfford(r.Context(), w, r, source, *denial)
+	if !orderKeyAllowed(w, r, h, req.key.Type, req.sources, siblings, req.incoming, prop) {
 		return
 	}
 	pos.Among = make([]entityPkg.RelationKey, 0, len(siblings))
@@ -115,6 +105,57 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 		slog.ErrorContext(r.Context(), "relation move failed", "relation", req.key.Type, "err", err)
 		writeV1Error(w, r, http.StatusInternalServerError, "internal_error", "Could not move the relation", "")
 	}
+}
+
+// orderKeyAllowed runs the meta-field affordance gate on the order key prop
+// for every source whose edge a reorder may rewrite: own on the outgoing
+// side, the source of each edge in siblings on the incoming side, since a
+// densify or a renumber there rewrites edges of other sources. It answers
+// the refusal and returns false when the write must stop.
+func orderKeyAllowed(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, relType string, own []relationSource,
+	siblings []*entityPkg.Relation, incoming bool, prop string,
+) bool {
+	sources := own
+	if incoming {
+		var err error
+		if sources, err = siblingSources(r.Context(), h.affordances, relType, siblings); err != nil {
+			writeGateError(w, r, err)
+			return false
+		}
+	}
+	order := map[string]any{prop: 0.0}
+	source, denial := h.affordances.relationMetaDenial(r.Context(), sources, relType, order, nil)
+	if denial != nil {
+		h.denyAfford(r.Context(), w, r, source, *denial)
+		return false
+	}
+	return true
+}
+
+// renumberOrderAllowed is [orderKeyAllowed] for the renumber an explicit
+// incoming order write in meta may cause (BUG-T0MFVJG). When the new value
+// collapses a gap among the edges into the target that the principal can
+// read, the manager renumbers them all, so the order key must be writable
+// for the source of each, as for a move. The manager authorizes the updates
+// and leaves the edges the principal cannot read alone.
+func renumberOrderAllowed(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, key entityPkg.RelationKey, meta map[string]any,
+) bool {
+	prop := orderPropertyOf(h.schema().Meta, key.Type, true)
+	value, set := meta[prop]
+	if prop == "" || !set {
+		return true
+	}
+	siblings, err := visibleSiblings(r.Context(), h, key, true)
+	if err != nil {
+		writeGateError(w, r, err)
+		return false
+	}
+	if !entitymanager.RenumberFollows(siblings, key, prop, value) {
+		return true
+	}
+	return orderKeyAllowed(w, r, h, key.Type, nil, siblings, true, prop)
 }
 
 // orderPropertyOf returns the order property of relType's side, or "" when
