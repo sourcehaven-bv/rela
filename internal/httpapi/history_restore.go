@@ -130,8 +130,9 @@ func restoreRecreate(a *App,
 
 // writeRestoreWriteError maps a failed restore write. A row that appeared or
 // vanished since the restore read the address is a 409 the client retries; a
-// face error is about the address, as on a create; anything else is the
-// write path's 422, as on every other entity write.
+// face error is about the address, as on a create; another refusal
+// ([isWriteRefusal]) is the write path's 422, as on every other entity
+// write. Anything else is a 500 with the cause in the server log.
 func writeRestoreWriteError(w http.ResponseWriter, r *http.Request, err error) {
 	switch {
 	case writeForbiddenIfACLDenied(w, r, err), writeFieldWriteRefused(w, r, err):
@@ -142,9 +143,11 @@ func writeRestoreWriteError(w http.ResponseWriter, r *http.Request, err error) {
 			"Entity state changed during restore; retry", "")
 	case errors.Is(err, entitymanager.ErrFaceRequired), errors.Is(err, entitymanager.ErrFaceNotDeclared):
 		writeV1Error(w, r, http.StatusUnprocessableEntity, "face_required", err.Error(), "")
-	default:
+	case !errors.Is(err, entitymanager.ErrHookFailed) && isWriteRefusal(err):
 		writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed",
 			"Restore failed validation", err.Error())
+	default:
+		writeInternalError(w, r, "restore_failed", "Failed to restore entity", err)
 	}
 }
 

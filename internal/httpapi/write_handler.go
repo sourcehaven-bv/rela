@@ -698,7 +698,7 @@ func (h *writeHandler) handleV1DryRunCreate(w http.ResponseWriter, r *http.Reque
 		entityPkg.CreateOptions{ID: reqID, Prefix: reqPrefix, Face: dryFace},
 	)
 	if err != nil {
-		writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed", "Validation failed", err.Error())
+		writeWriteRefused(w, r, err)
 		return
 	}
 
@@ -763,21 +763,23 @@ func writePatchError(w http.ResponseWriter, r *http.Request, err error) {
 	writeWriteRefused(w, r, err)
 }
 
-// writeWriteRefused answers a refused entity create or update with a 422:
-// conflict_block for content the store cannot hold ([writeConflictBlock]),
-// validation_failed with the error text for anything else.
-//
-// A refusal by validation also lists each failure in `errors[]`, so a
-// client can show it at the field it names (DEC-OYV2AK): the property's
-// JSON pointer, or the empty pointer for a failure about the whole entity,
-// such as a write-enforced rule. A before-save hook that failed is not a
-// refusal: it is a generic 500, with the cause in the server log.
+// writeWriteRefused answers a failed entity create or update. Content the
+// store cannot hold is conflict_block ([writeConflictBlock]); another
+// refusal ([isWriteRefusal]) is a 422 validation_failed with its text. A
+// validation refusal also lists each failure in `errors[]` at the property's
+// JSON pointer, or the empty pointer for the whole entity (DEC-OYV2AK). A
+// failed before-save hook or any other error is a generic 500, with the
+// cause in the server log.
 func writeWriteRefused(w http.ResponseWriter, r *http.Request, err error) {
 	if writeConflictBlock(w, r, err) {
 		return
 	}
 	if errors.Is(err, entitymanager.ErrHookFailed) {
 		writeInternalError(w, r, "hook_failed", "Before-save hook failed", err)
+		return
+	}
+	if !isWriteRefusal(err) {
+		writeInternalError(w, r, "write_failed", "Failed to save entity", err)
 		return
 	}
 	invalid, ok := errors.AsType[*entitymanager.ValidationError](err)
@@ -1318,7 +1320,8 @@ func relationTargetID(targetID string) string {
 
 // writeRelationsValidationError maps a Phase A validation error from
 // the modern reconciler to the corresponding HTTP response. v1.WireError
-// → 400 (caller bug); structuralError → 422 (storage can't represent).
+// → 400 (caller bug); structuralError → 422 (storage can't represent);
+// anything else is a 500 with the cause in the server log.
 func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *http.Request, err error) {
 	var werr *v1.WireError
 	if errors.As(err, &werr) {
@@ -1334,8 +1337,7 @@ func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *h
 		writeGateError(w, r, gerr.err)
 		return
 	}
-	writeV1Error(w, r, http.StatusUnprocessableEntity,
-		"relation_failed", "Failed to validate relations", err.Error())
+	writeInternalError(w, r, "relation_failed", "Failed to validate relations", err)
 }
 
 // writeRelationsApplyError maps a Phase C write error to a 500 — the
@@ -1448,7 +1450,11 @@ func (h *writeHandler) handleV1CreateRelation(
 			writeV1Error(w, r, http.StatusUnprocessableEntity, te.Code, "Relation endpoint type not allowed", te.Detail)
 			return
 		}
-		writeV1Error(w, r, http.StatusUnprocessableEntity, "relation_failed", "Failed to create relation", err.Error())
+		if isWriteRefusal(err) {
+			writeV1Error(w, r, http.StatusUnprocessableEntity, "relation_failed", "Failed to create relation", err.Error())
+			return
+		}
+		writeInternalError(w, r, "relation_failed", "Failed to create relation", err)
 		return
 	}
 

@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -180,7 +181,8 @@ func (h *gitHandler) handleGitSync(w http.ResponseWriter, r *http.Request) {
 
 	changes, err := gitOps.AnalyzeChanges()
 	if err != nil {
-		resp.Error = "failed to analyze changes: " + err.Error()
+		slog.ErrorContext(r.Context(), "dataentry: git analyze failed", "err", err)
+		resp.Error = "failed to analyze changes; " + internalErrorDetail
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 		return
@@ -189,8 +191,8 @@ func (h *gitHandler) handleGitSync(w http.ResponseWriter, r *http.Request) {
 	message := changes.GenerateCommitMessage()
 
 	if err := gitOps.Sync(message); err != nil {
-		resp.Error = err.Error()
 		status, _ := gitOps.GetStatus()
+		resp.Error = gitSyncErrorText(r, err, status)
 		if status != nil && status.Conflict {
 			files, gerr := h.conflictPaths(r.Context(), h.schema().Meta, status.ConflictFiles)
 			if gerr != nil {
@@ -255,4 +257,19 @@ func (h *gitHandler) startFetch() (stop func()) {
 		close(done)
 	}
 	// coverage-ignore-end
+}
+
+// gitSyncErrorText is the error a failed sync reports to the client. A
+// merge conflict is named, because the user resolves it. Any other cause,
+// such as a go-git error naming the remote or a path, goes to the server
+// log only.
+func gitSyncErrorText(r *http.Request, err error, status *git.Status) string {
+	if errors.Is(err, git.ErrConflictInProgress) {
+		return git.ErrConflictInProgress.Error()
+	}
+	slog.ErrorContext(r.Context(), "dataentry: git sync failed", "err", err)
+	if status != nil && status.Conflict {
+		return "merge conflict; resolve it before syncing"
+	}
+	return "sync failed; " + internalErrorDetail
 }

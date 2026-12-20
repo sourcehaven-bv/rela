@@ -78,6 +78,118 @@ func TestNoInternalErrorDetail(t *testing.T) {
 	}
 }
 
+// TestNo422ErrorTextOutsideRefusals extends [TestNoInternalErrorDetail] to
+// the 422s (BUG-E3V44J). A 422 whose detail is an error's text must sit in a
+// function that matches typed client errors first, so a store fault never
+// reaches it. Each such function is listed with the reason its text is safe;
+// a new one fails until it is reviewed and added.
+func TestNo422ErrorTextOutsideRefusals(t *testing.T) {
+	allowed := map[string]string{
+		"writeCreateError":              "face sentinels only",
+		"parseCreateOpts":               "entity.ParseFace on the request's face",
+		"writePatchError":               "entitymanager.ErrRowOp only",
+		"writeWriteRefused":             "after isWriteRefusal",
+		"handleV1CreateRelation":        "after isWriteRefusal",
+		"handleV1CloneEntity":           "*entitymanager.ValidationError only",
+		"handleV1ConflictResolve":       "conflict.ValidateResolved on the request body",
+		"writeRestoreWriteError":        "face sentinels, then isWriteRefusal",
+		"restoreRelationHistoryVersion": "after isWriteRefusal",
+		"writeAttachmentEntityError":    "after isWriteRefusal",
+		"failPatch":                     "after isWriteRefusal",
+		"writeCardinalityIfExceeded":    "*entitymanager.CardinalityError only",
+		"writeCopyError":                "copy sentinels and *entitymanager.ValidationError",
+		"writeEntityMakingError":        "conversion sentinels, cardinality and validation errors",
+		"writeEntityMakingCreateError":  "after ClassifyCreateError rules out CreateErrUnknown",
+		"writeListPipelineError":        "read and group size limits and acl.ErrTraversalUnsupported",
+		"writeBatchError":               "ClassifyCreateError classes other than CreateErrUnknown",
+		"writeBatchInvalid":             "CreateErrInvalid errors only",
+		"planEntity":                    "entity.ParseFace on the request's face",
+		"writeFlowError":                "flowview.ErrInvalid only",
+		"runLLMBatch":                   "llmtask.ErrBatchTooLarge only",
+		"failWriteTarget":               "*visibility.AmbiguousAddressError only",
+		"writeFaceRequired":             "*visibility.AmbiguousAddressError only",
+		"refuseWorldIncapablePath":      "the errWorldUnsupported sentinel",
+	}
+	found := map[string]bool{}
+	files, err := filepath.Glob("*.go")
+	if err != nil {
+		t.Fatal(err)
+	}
+	fset := token.NewFileSet()
+	for _, name := range files {
+		if strings.HasSuffix(name, "_test.go") {
+			continue
+		}
+		f, err := parser.ParseFile(fset, name, nil, 0)
+		if err != nil {
+			t.Fatalf("parse %s: %v", name, err)
+		}
+		for _, decl := range f.Decls {
+			fn, ok := decl.(*ast.FuncDecl)
+			if !ok {
+				continue
+			}
+			ast.Inspect(fn, func(n ast.Node) bool {
+				args := callOrLiteralArgs(n)
+				if !namesStatus(args, "StatusUnprocessableEntity") || !passesErrorText(args) {
+					return true
+				}
+				found[fn.Name.Name] = true
+				if _, ok := allowed[fn.Name.Name]; !ok {
+					t.Errorf("%s: a 422 in %s sends an error's text; match typed client errors "+
+						"and send the rest to writeInternalError", fset.Position(n.Pos()), fn.Name.Name)
+				}
+				return true
+			})
+		}
+	}
+	for name := range allowed {
+		if !found[name] {
+			t.Errorf("allowed function %s no longer sends an error's text in a 422; remove it", name)
+		}
+	}
+}
+
+func callOrLiteralArgs(n ast.Node) []ast.Expr {
+	switch v := n.(type) {
+	case *ast.CallExpr:
+		return v.Args
+	case *ast.CompositeLit:
+		return v.Elts
+	}
+	return nil
+}
+
+func namesStatus(args []ast.Expr, status string) bool {
+	for _, arg := range args {
+		if kv, ok := arg.(*ast.KeyValueExpr); ok {
+			arg = kv.Value
+		}
+		if sel, ok := arg.(*ast.SelectorExpr); ok && sel.Sel.Name == status {
+			return true
+		}
+	}
+	return false
+}
+
+func passesErrorText(args []ast.Expr) bool {
+	for _, arg := range args {
+		if kv, ok := arg.(*ast.KeyValueExpr); ok {
+			arg = kv.Value
+		}
+		call, ok := arg.(*ast.CallExpr)
+		if !ok || len(call.Args) != 0 {
+			continue
+		}
+		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Error" {
+			if _, ok := sel.X.(*ast.Ident); ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 // safeIdents are the identifiers a 500 call may pass: the response, the
 // request, and the action correlation id, which the server generated.
 var safeIdents = map[string]bool{

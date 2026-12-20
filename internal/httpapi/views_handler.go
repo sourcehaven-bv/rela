@@ -1430,6 +1430,8 @@ func visibleHeaders(
 
 // writeViewError answers a view whose execution failed. absent writes the
 // world-absent page for an entry that has no face in the requested world.
+// Any other failure is a 500: config errors are refused when it loads, so
+// what remains is a store fault, logged and not sent to the client.
 //
 // The view helpers below are free functions, not viewsHandler methods:
 // viewsHandler is at its plimsoll method load line.
@@ -1447,7 +1449,7 @@ func writeViewError(w http.ResponseWriter, r *http.Request, vr visibility.Reader
 		viewMiss(w, r, vr, id, func() { writeViewEntryMissing(w, r) })
 		return
 	}
-	writeV1Error(w, r, http.StatusUnprocessableEntity, "view_execution_failed", "View execution failed", err.Error())
+	writeInternalError(w, r, "view_execution_failed", "View execution failed", err)
 }
 
 // writeViewEntryMissing answers a view whose entry does not exist with the
