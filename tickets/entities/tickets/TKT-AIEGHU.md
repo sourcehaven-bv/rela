@@ -5,7 +5,7 @@ title: Server-side aggregation for count and breakdown dashboard cards
 kind: enhancement
 priority: high
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 ## What
@@ -67,3 +67,10 @@ Re-verify both before picking this up.
 - A `breakdown` card transfers O(distinct group values), not O(matching entities).
 - Aggregates respect ACL scoping — no count over rows the principal cannot read.
 - `table` cards are out of scope here (see the limit/sort pushdown ticket).
+
+## Closed as wont-fix
+
+Done by TKT-2SGPJZ and later work. `GET /api/v1/_dashboard/card` computes count
+and breakdown cards on the server (`internal/httpapi/dashboard_card.go`), over
+the gated list rows. The wire payload is one total or one count per group.
+Status is wont-fix, not done, because this ticket has no review checklist.

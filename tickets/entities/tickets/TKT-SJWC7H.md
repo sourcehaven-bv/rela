@@ -5,7 +5,7 @@ title: Extract internal/expr from internal/predicate (general typed expression e
 kind: refactor
 priority: medium
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 ## Problem
@@ -169,3 +169,10 @@ and it is the piece that actually unblocks declarative recurrence.
 **Superseded finding:** RR-Y0N50P (S1, `new`/`old` vs `entity`) is no longer a
 free choice — upstream shipped an env declaring `entity`. Revisiting it would be
 a breaking change to released config, so it is deferred rather than addressed.
+
+## Closed as wont-fix
+
+The goal landed in TKT-NLM6EH: `predicate.Profile{Expected}`
+(`internal/predicate/compile.go`) compiles typed non-Bool expressions, and
+computed properties use it. Date arithmetic landed in TKT-HQONQE. Only a package
+rename to `internal/expr` is left, which has no value on its own.
