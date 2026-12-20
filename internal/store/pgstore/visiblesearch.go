@@ -532,6 +532,9 @@ func validateGateQueries(scope map[string]search.TypeScope) error {
 		return err
 	}
 	for typ, ts := range scope {
+		if err := validateGrantQueries(typ, ts.Fields); err != nil {
+			return err
+		}
 		if ts.Query == nil {
 			continue
 		}
@@ -540,6 +543,26 @@ func validateGateQueries(scope map[string]search.TypeScope) error {
 			return fmt.Errorf("%w: gate query of %q has a condition outside Any", store.ErrInvalidQuery, typ)
 		}
 		q.Faces = store.AllFaces()
+		if err := graphquerynaive.CheckEndpointShape(q); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// validateGrantQueries shape-checks each field grant's condition, which the
+// statement renders inline, so a grant is refused here as the other backends
+// refuse it when they run it.
+func validateGrantQueries(typ string, fs *search.FieldScope) error {
+	if fs == nil {
+		return nil
+	}
+	for _, g := range fs.Grants {
+		if g.When == nil {
+			continue
+		}
+		q := *g.When
+		q.EntityType, q.Faces = typ, store.AllFaces()
 		if err := graphquerynaive.CheckEndpointShape(q); err != nil {
 			return err
 		}

@@ -513,8 +513,9 @@ func (h *ganttHandler) addGanttNodes(
 }
 
 // ganttClosureRoundDepth is the per-round depth passed to GraphQuery when
-// resolving the drilled subtree. Every backend refuses a RelationPredicate.Depth
-// above store.MaxRelationDepth, so the closure is resolved ITERATIVELY: each round expands the frontier by up to this many
+// resolving the drilled subtree. Every backend refuses a
+// RelationPredicate.Depth above store.MaxRelationDepth, so the closure is
+// resolved ITERATIVELY: each round expands the frontier by up to this many
 // levels, and the loop runs until the descendant set stabilizes. The round
 // value therefore only tunes how many queries a deep hierarchy needs, never
 // which nodes are found.

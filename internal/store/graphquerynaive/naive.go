@@ -114,7 +114,7 @@ func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 		return nil
 	}
 	if nesting >= depthCap {
-		return fmt.Errorf("graphquerynaive: endpoint match nested deeper than %d hops", depthCap)
+		return fmt.Errorf("%w: endpoint match nested deeper than %d hops", store.ErrInvalidQuery, depthCap)
 	}
 	if err := store.ValidatePropPredicates(p.EndpointMatch.Props); err != nil {
 		return err
@@ -155,8 +155,8 @@ func checkEndpointChain(m *store.EndpointPredicate, nesting int) error {
 // errNestedInheritance refuses an inheritance expansion on a nested hop. The
 // SQL backends cannot emit one there, and the same policy must not gate
 // differently per backend.
-var errNestedInheritance = errors.New(
-	"graphquerynaive: inheritance expansion is not supported on a nested endpoint match")
+var errNestedInheritance = fmt.Errorf(
+	"%w: inheritance expansion is not supported on a nested endpoint match", store.ErrInvalidQuery)
 
 // endpointRelations lists the relation predicates m carries, in its chained
 // hops and in its gate.

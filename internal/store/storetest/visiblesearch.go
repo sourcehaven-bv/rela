@@ -963,6 +963,20 @@ func runFacedFieldScope(t *testing.T, vsf VisibleSearchFactory) {
 		}
 		require.Empty(t, got, "the grant does not hold on draft rows")
 	})
+	t.Run("grant deeper than the relation cap is refused", func(t *testing.T) {
+		s, _, vs := vsf(t)
+		seed(t, s)
+		deep := held
+		deep.EntityDepth = store.MaxRelationDepth + 1
+		fs := &search.FieldScope{Gated: []string{"code", "title"}, Grants: []search.FieldGrant{
+			{Fields: []string{"code"}, When: &store.GraphQuery{
+				Related: []store.DirectedRelation{{Incoming: true, Pred: deep}},
+			}},
+		}}
+		err := searchError(vs.SearchVisible(ctx(), query,
+			map[string]search.TypeScope{"policy": {AllowAll: true, Fields: fs}}))
+		require.ErrorIs(t, err, store.ErrInvalidQuery)
+	})
 	for _, tc := range []struct {
 		name          string
 		faceIn, faces []entity.Face
