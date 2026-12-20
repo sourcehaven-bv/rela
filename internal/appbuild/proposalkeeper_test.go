@@ -765,11 +765,51 @@ func TestProposalSweep_ForgetsOnANewLead(t *testing.T) {
 	assert.True(t, p.erasedWithin(t, time.Minute, steps), "the new lead did not scan at once")
 }
 
+// TestProposalSweep_KeepsAPendingRename pins that a rename whose hook has not
+// run loses no proposals before the wait. A store that records renames lets the
+// sweep follow it; on another store the proposals stay on the old id until then.
+func TestProposalSweep_KeepsAPendingRename(t *testing.T) {
+	p := newKeeperProject(t)
+	p.seed(t, "note", "N-1")
+	p.propose(t, patchOf(t, "N-1"))
+	_, err := p.svc.Store().RenameFamily(t.Context(), "N-1", "N-9")
+	require.NoError(t, err)
+	p.tick(t, 0)
+	p.tick(t, p.wait()-time.Second)
+	want := []string{"N-1"}
+	if _, ok := p.svc.Store().(store.RetiredIDs); ok {
+		want = []string{"N-9"}
+	}
+	assert.Equal(t, want, p.held(t))
+	assert.Empty(t, p.erasures(t))
+}
+
 // TestProposalSweep_ConcurrentWrites runs the sweep beside deletes, renames and
 // appends. Whatever the order, nothing of a deleted entity is left after it, and the
 // entities that stayed keep their proposals.
+//
+// The clock moves a minute on every read, so a hook still running can seem
+// minutes late. A store that records no renames cannot tell a rename with its
+// hook in flight from a delete before the wait, so the renames run with the wait
+// that production gives the store, and the deletes with [proposals.SecondLook].
 func TestProposalSweep_ConcurrentWrites(t *testing.T) {
-	p := newKeeperProject(t)
+	for name, renames := range map[string]bool{"deletes": false, "renames": true} {
+		t.Run(name, func(t *testing.T) {
+			p := newKeeperProject(t)
+			wait := proposals.SecondLook
+			if renames {
+				wait = p.wait()
+			}
+			concurrentSweep(t, p, wait, renames)
+		})
+	}
+}
+
+// concurrentSweep sweeps with wait beside deletes of N-*, late appends to them
+// and, when renames is set, renames of K-* to L-*. It asserts what the
+// proposals hold after a last sweep.
+func concurrentSweep(t *testing.T, p *keeperProject, wait time.Duration, renames bool) {
+	t.Helper()
 	const rows = 8
 	for i := range rows {
 		p.seed(t, "note", fmt.Sprintf("N-%d", i))
@@ -784,10 +824,10 @@ func TestProposalSweep_ConcurrentWrites(t *testing.T) {
 	base := p.now()
 	var mu sync.Mutex
 	elapsed := time.Duration(0)
-	asked, err := appbuild.ProposalRows(p.svc.Store())
-	require.NoError(t, err)
-	sweep, err := proposals.NewSweeper(proposals.SweepDeps{
-		Store: p.props, Rows: asked, Erased: func(context.Context, entity.Ref, int) {},
+	asked, rowsErr := appbuild.ProposalRows(p.svc.Store())
+	require.NoError(t, rowsErr)
+	sweep, sweepErr := proposals.NewSweeper(proposals.SweepDeps{
+		Store: p.props, Rows: asked, Erased: func(context.Context, entity.Ref, int) {}, Wait: wait,
 		Clock: func() time.Time {
 			mu.Lock()
 			defer mu.Unlock()
@@ -795,18 +835,20 @@ func TestProposalSweep_ConcurrentWrites(t *testing.T) {
 			return base.Add(elapsed)
 		},
 	})
-	require.NoError(t, err)
+	require.NoError(t, sweepErr)
 	var wg sync.WaitGroup
 	for i := range rows {
 		wg.Go(func() {
 			_, err := p.svc.EntityManager().DeleteEntity(ctx, fmt.Sprintf("N-%d", i), true)
 			assert.NoError(t, err)
 		})
-		wg.Go(func() {
-			_, err := p.svc.EntityManager().RenameEntity(ctx, fmt.Sprintf("K-%d", i), fmt.Sprintf("L-%d", i),
-				entity.RenameOptions{})
-			assert.NoError(t, err)
-		})
+		if renames {
+			wg.Go(func() {
+				_, err := p.svc.EntityManager().RenameEntity(ctx, fmt.Sprintf("K-%d", i), fmt.Sprintf("L-%d", i),
+					entity.RenameOptions{})
+				assert.NoError(t, err)
+			})
+		}
 		wg.Go(func() {
 			assert.NoError(t, proposeLate(ctx, p.props, 100+i, late[i], base))
 		})
@@ -818,13 +860,23 @@ func TestProposalSweep_ConcurrentWrites(t *testing.T) {
 	}
 	wg.Wait()
 	sweep.Reset()
-	for range 3 {
+	tick := func() {
 		_, err := sweep.Tick(ctx)
 		require.NoError(t, err)
 	}
+	tick()
+	mu.Lock()
+	elapsed += wait
+	mu.Unlock()
+	tick()
+	tick()
+	prefix := "K"
+	if renames {
+		prefix = "L"
+	}
 	var want []string
 	for i := range rows {
-		want = append(want, fmt.Sprintf("L-%d", i))
+		want = append(want, fmt.Sprintf("%s-%d", prefix, i))
 	}
 	assert.Equal(t, want, p.held(t))
 }
