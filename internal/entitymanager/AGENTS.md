@@ -280,6 +280,25 @@ Rules for changes here:
   `ApplyError.Written` names the ops that stayed as a whole.
 - CI runs the tests named `TestApply_` on SQLite and Postgres too.
 
+### Check and resolutions (TKT-1D3WNR8)
+
+- `Changesets.Check` runs fold and judge of a selection on a handle that
+  records nothing and cannot write, under an affordance probe. A refusal is a
+  `conflict` in the report, never an audit record.
+- `judgeValues` (`changeset_values.go`) decides the state of every property and
+  of the body; `keepChanges` refuses what it calls a conflict. Both Check and
+  Apply use it, so they cannot disagree.
+- A property or body the reviewer cannot read (`fieldReadGate.HiddenFields`) is
+  a conflict before any comparison. A field gate without that method hides
+  every field. Never compare a hidden value, or report it as `already`.
+- `RowCheck.Version` is `canonical.EntityETag` without edges and without hidden
+  properties. The raw `store.VersionOf` goes only into `Resolution.Version`,
+  through `CheckResolution`, and never leaves the server.
+- A resolution counts only while the row is at its version, so any later write
+  to the row voids it. Only the first selected op of a chain carries the
+  resolutions that count; a hunk resolution counts only when one selected op
+  changes the body.
+
 See `docs/server-security.md` (schema reference), `.ignored/acl-design.md` (design
 rationale, four-layer model: users → groups → roles → local roles), and
 `docs/audit-log.md` (the `denied-write` audit op).

@@ -33,6 +33,7 @@ var gateWrappers = map[string]string{
 	"relationSource": "the source of a proposed relation: lookupSource, unless an earlier op of the same " +
 		"proposal creates it",
 	"mergePatch": "a patch's read and merge: requireReadableRow on the row it loads, before it asks the ACL",
+	"mergeRow":   "mergeRow: mergePatch on the row of the patch",
 	"readTaskItemSource": "TaskItemConverter's source read: requireReadableRow on the family, " +
 		"then the face gate on the named row",
 }

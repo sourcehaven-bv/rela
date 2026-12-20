@@ -680,3 +680,5 @@ func (denyAllFieldGate) CheckRelationMetaWrite(
 func (denyAllFieldGate) CheckRelationOp(context.Context, acl.EdgeSource, string, acl.Op) error {
 	return nil
 }
+
+func (denyAllFieldGate) HiddenFields(context.Context, *entity.Entity) map[string]struct{} { return nil }

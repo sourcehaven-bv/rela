@@ -63,6 +63,7 @@ var otherErrors = map[string]string{
 	"ApplyError":                   "only an apply returns it",
 	"ChangeConflictError":          "only an apply returns it",
 	"ClearsError":                  "only an apply returns it",
+	"ResolutionError":              "only a reviewer's resolution returns it",
 	"BatchOpError":                 "no batch is planned",
 	"ErrBatchInvalid":              "no batch is planned",
 	"BatchKeptError":               "no batch is planned",

@@ -97,7 +97,7 @@ func ProposalsThrough(s *Services, live proposer.Mutations) (*Proposing, error) 
 	shared := s.base.opts.seams.proposals
 	w, err := proposer.New(proposer.Deps{
 		Planner: planner, Store: shared.store, IDs: s.store, Audit: s.audit, Limiter: shared.limiter,
-		Clock: proposalClock(s.base.clock()),
+		Clock: proposalClock(s.base.clock()), Lifetimes: s.meta.ProposalLifetimes,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("appbuild: proposals: %w", err)

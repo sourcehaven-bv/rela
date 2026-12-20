@@ -55,7 +55,7 @@ func TestFinish(t *testing.T) {
 	assert.Equal(t, 3, got.Changes)
 	cs := f.stored(t, got.ID)
 	assert.Equal(t, proposals.StatusSubmitted, cs.Status)
-	assert.Equal(t, t0.Add(proposer.SubmittedLifetime), cs.Expires)
+	assert.Equal(t, t0.Add(submittedFor), cs.Expires)
 	assert.Equal(t, "schedule:notes", cs.Source)
 	for i, op := range cs.Ops {
 		assert.Equal(t, call.Receipts()[i].Op, op.Seq, "the receipts stay right")
@@ -216,7 +216,7 @@ func TestSubmitAndWithdraw(t *testing.T) {
 	got, err := f.w.Submit(ctx, source, id)
 	require.NoError(t, err)
 	assert.Equal(t, proposals.StatusSubmitted, got.Status)
-	assert.Equal(t, t0.Add(proposer.SubmittedLifetime), got.Expires)
+	assert.Equal(t, t0.Add(submittedFor), got.Expires)
 	_, err = f.w.Submit(ctx, source, id)
 	require.ErrorContains(t, err, "no longer open")
 	_, err = f.w.PatchEntity(ctx, "T-1", setTitle("y"))

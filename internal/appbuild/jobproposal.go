@@ -12,11 +12,11 @@ import (
 )
 
 // jobProposal is the proposal a background job records for a save made under
-// ctx. Who edited the proposed value is left out: that says something about
+// ctx. Who edited the proposed value or resolved a conflict is left out: that says something about
 // the saved change, not about what the job writes.
 func jobProposal(ctx context.Context) audit.Proposal {
 	p := audit.ProposalFrom(ctx)
-	p.EditedBy = ""
+	p.EditedBy, p.ResolvedBy = "", ""
 	return p
 }
 

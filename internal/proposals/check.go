@@ -199,6 +199,9 @@ func CheckOp(op Op) error {
 
 		return invalid("seq, state, claim, decision and edit fields are set by the store")
 	}
+	if len(op.Resolved) > 0 {
+		return invalid("resolutions are set by a reviewer")
+	}
 	if op.Erased || op.TargetErased || op.ErasedBytes != 0 || op.SizeShift != 0 ||
 		op.Relation != nil && (op.Relation.FromErased || op.Relation.ToErased) {
 

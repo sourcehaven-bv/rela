@@ -15,6 +15,9 @@ type Proposal struct {
 	// EditedBy is the reviewer who changed the proposed value before it was
 	// accepted; empty when nobody did.
 	EditedBy string `json:"edited_by,omitempty"`
+	// ResolvedBy names the reviewers whose choices about conflicts the write
+	// follows; empty when there were none.
+	ResolvedBy string `json:"resolved_by,omitempty"`
 }
 
 // IsZero reports whether p names no proposal.
@@ -24,6 +27,7 @@ func (p Proposal) cleaned() Proposal {
 	return Proposal{
 		Changeset: clean(p.Changeset), Identity: clean(p.Identity),
 		User: clean(p.User), Tool: clean(p.Tool), EditedBy: clean(p.EditedBy),
+		ResolvedBy: clean(p.ResolvedBy),
 	}
 }
 

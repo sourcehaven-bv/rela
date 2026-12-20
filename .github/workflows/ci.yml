@@ -1007,6 +1007,7 @@ jobs:
             ./internal/entitymanager/ \
             ./internal/mcp/ \
             ./internal/mcpwire/ \
+            ./internal/proposer/ \
             ./internal/tenant/ \
             ./internal/tenanthost/ \
             ./internal/visibility/ \

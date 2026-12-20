@@ -265,7 +265,8 @@ func (w *Writer) add(ctx context.Context, s *Session, op proposals.Op) error {
 		return storeErr(err, reasonFull)
 	}
 	if !s.stored {
-		s.cs.Expires = now.Add(OpenLifetime)
+		open, _ := w.deps.Lifetimes()
+		s.cs.Expires = now.Add(open)
 		cs, err := w.deps.Store.Create(ctx, s.cs, now)
 		if err != nil {
 			return storeErr(err, reasonWaiting)
