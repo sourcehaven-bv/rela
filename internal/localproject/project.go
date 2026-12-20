@@ -87,15 +87,7 @@ func FindProjects(root string) []string {
 	return projects
 }
 
-// minimalSchema is the schema.yaml [InitProject] writes.
-const minimalSchema = `# Rela Project Configuration
-# See https://github.com/Sourcehaven-BV/rela for documentation
-
-entity_types: {}
-relation_types: {}
-`
-
-// InitProject writes a minimal schema.yaml and an entities directory into
+// InitProject writes the default schema.yaml and an entities directory into
 // dir, which must exist. It refuses a dir with a schema under either name,
 // because discovery would prefer the new default over a legacy schema.
 func InitProject(dir string) error {
@@ -103,7 +95,7 @@ func InitProject(dir string) error {
 		return fmt.Errorf("directory is already a rela project (%s exists)", filepath.Base(existing))
 	}
 	schemaPath := filepath.Join(dir, project.SchemaFile)
-	if err := os.WriteFile(schemaPath, []byte(minimalSchema), 0o644); err != nil {
+	if err := os.WriteFile(schemaPath, []byte(metamodel.DefaultMetamodelYAML()), 0o644); err != nil {
 		return fmt.Errorf("failed to create %s: %w", project.SchemaFile, err)
 	}
 	if err := os.MkdirAll(filepath.Join(dir, "entities"), 0o755); err != nil {

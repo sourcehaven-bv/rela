@@ -357,7 +357,7 @@ func (s *Service) FindGaps(ctx context.Context, opts Options) ([]GapResult, erro
 	for _, entityDef := range meta.Entities {
 		if entityDef.IsManualID() {
 			for _, idPrefix := range entityDef.GetIDPrefixes() {
-				prefix := strings.TrimSuffix(idPrefix, "-")
+				prefix := strings.TrimSuffix(strings.ToUpper(idPrefix), "-")
 				stringIDPrefixes[prefix] = true
 			}
 		}
@@ -375,10 +375,11 @@ func (s *Service) FindGaps(ctx context.Context, opts Options) ([]GapResult, erro
 		if err != nil || parsed.Prefix == "" {
 			continue
 		}
-		if stringIDPrefixes[strings.TrimSuffix(parsed.Prefix, "-")] {
+		prefix := strings.ToUpper(parsed.Prefix)
+		if stringIDPrefixes[strings.TrimSuffix(prefix, "-")] {
 			continue
 		}
-		prefixGroups[parsed.Prefix] = append(prefixGroups[parsed.Prefix], parsed.Number)
+		prefixGroups[prefix] = append(prefixGroups[prefix], parsed.Number)
 	}
 
 	var allGaps []GapResult
