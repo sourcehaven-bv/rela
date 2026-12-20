@@ -38,3 +38,7 @@ maintenance, or a write that needs each source's grant) and apply it to the
 move, the renumber and both handles.
 
 Found in review of BUG-FQZ5Q1L.
+
+## Docs
+
+The ACL guide and the `FieldGated` godoc were corrected after review (#632, #633).
