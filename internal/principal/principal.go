@@ -616,7 +616,8 @@ const LegacyIDPWebhookPrefix = "webhook:"
 const IntegrationPrefix = "integration:"
 
 // IsReserved reports whether user names an internal identity under
-// [ReservedPrefix] or [IntegrationPrefix].
+// [ReservedPrefix], [IntegrationPrefix] or [LegacyIDPWebhookPrefix].
+// Legacy webhook names remain system actors in historical audit records.
 //
 // The comments service refuses a `system:` author. It accepts an
 // `integration:` one ([comments.ValidAuthor]), which only stdio `rela mcp
@@ -649,7 +650,8 @@ const IntegrationPrefix = "integration:"
 // point that passes a raw value (provisioning already does).
 func IsReserved(user string) bool {
 	u := trimReservedNoise(user)
-	return strings.HasPrefix(u, ReservedPrefix) || strings.HasPrefix(u, IntegrationPrefix)
+	return strings.HasPrefix(u, ReservedPrefix) || strings.HasPrefix(u, IntegrationPrefix) ||
+		strings.HasPrefix(u, LegacyIDPWebhookPrefix)
 }
 
 // maxIntegrationName is the longest connection name: one leading character

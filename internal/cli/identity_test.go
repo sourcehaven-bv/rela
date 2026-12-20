@@ -465,3 +465,24 @@ func projectAuditRecords(t *testing.T, root string) []audit.Record {
 	}
 	return recs
 }
+
+func TestRunAs_RenameIDAttribution(t *testing.T) {
+	setBackendEnv(t)
+	root := t.TempDir()
+	require.NoError(t, os.MkdirAll(filepath.Join(root, ".rela"), 0o755))
+	require.NoError(t, os.WriteFile(filepath.Join(root, "schema.yaml"), []byte(keptSchema), 0o600))
+	_, stderr, code := runCLIProcess(t, nil, "--project", root, "create", "item", "--id", "ITEM-old", "-P", "title=old")
+	require.Equal(t, 0, code, stderr)
+	_, stderr, code = runCLIProcess(t, []string{principal.RunAsEnv + "=system:ci"},
+		"--project", root, "rename", "id", "ITEM-old", "ITEM-new")
+	require.Equal(t, 0, code, stderr)
+	for _, rec := range projectAuditRecords(t, root) {
+		if rec.Op == audit.OpRenameEntity {
+			assert.Equal(t, "system:ci", rec.Principal.User)
+			assert.Equal(t, principal.ToolCLI, rec.Principal.Tool)
+			assert.Equal(t, assertingUser(), rec.AssertedBy)
+			return
+		}
+	}
+	t.Fatal("missing rename audit record")
+}

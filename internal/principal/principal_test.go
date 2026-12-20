@@ -103,6 +103,9 @@ func TestIsReserved(t *testing.T) {
 		// future system:* identity is safe before anyone updates a list.
 		{"unknown system identity", "system:future", true},
 		{"bare prefix", "system:", true},
+		{"legacy IdP", "webhook:membership.created", true},
+		{"legacy namespace", "\x01 webhook:", true},
+		{"distinct namespace", "webhooks:user", false},
 
 		// Leading noise must not defeat the check. This is the standalone-
 		// correctness property: a caller may pass a RAW value (provision.go
@@ -134,7 +137,7 @@ func TestIsReserved(t *testing.T) {
 		// Near-misses that must keep working.
 		{"no colon", "systemscheduler", false},
 		{"prefix not at start", "my-system:scheduler", false},
-		{"different namespace", "webhook:user-created", false},
+		{"different namespace", "my-webhook:user-created", false},
 		{"ordinary user", "alice", false},
 		{"email shaped", "alice@example.com", false},
 		{"empty", "", false},
