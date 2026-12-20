@@ -11,7 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -43,7 +44,7 @@ func TestReplaceEntityFamily_FailedRemoveRestoresFamily(t *testing.T) {
 		removals++
 		return removals == 2
 	}
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS

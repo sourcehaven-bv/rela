@@ -4,7 +4,9 @@ type: ticket
 title: Reconcile drops renamed query indexes before it builds the new ones
 kind: enhancement
 priority: low
-status: backlog
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
@@ -19,3 +21,9 @@ that reconciles at open drops the new indexes again.
 
 Create the desired indexes first and drop orphans afterwards, and consider
 `CREATE INDEX CONCURRENTLY` outside a transaction.
+
+## Resolution
+
+Every derived-index family now creates missing indexes before it drops orphans
+(`dropOrphanIndexes`). The rolling-deploy drop, the drop after a failed
+replacement and `CREATE INDEX CONCURRENTLY` moved to TKT-8DRYSDB.

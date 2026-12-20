@@ -5,7 +5,14 @@ title: Implicit default world exists beside declared worlds and shows no faced t
 description: The unresolved default world is served when worlds are declared (landing world without default_world, and ?world=default), and it shows no faced type.
 priority: medium
 effort: m
-status: backlog
+why1: The implicit world hid faced types from a bare request.
+why2: The request could select the empty generated world.
+why3: The generated name remained available beside declared worlds.
+why4: The fallback for projects without worlds also applied to configured projects.
+why5: Default selection lacked a test excluding the synthetic name from explicitly declared worlds.
+prevention: Retain the compiled lookup, schema default selection and HTTP world selection tests.
+completed: "2026-12-20"
+status: done
 ---
 
 ## Problem

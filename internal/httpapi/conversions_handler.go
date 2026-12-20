@@ -43,13 +43,13 @@ type typeChanges struct {
 	taskItems      *taskItemConversionHandler
 }
 
-// wireTypeChanges builds the copy surface and the field-gated converters
-// over em, each with the handler that serves it.
+// wireTypeChanges builds the field-gated copy surface and converters over
+// em, each with the handler that serves it.
 func wireTypeChanges(
 	em *entitymanager.Manager, edges entitymanager.CopyEdgeGate, checks entitymanager.CopyChecker,
 	schema func() *Schema, mention mentionFunc,
 ) (typeChanges, error) {
-	copyOffers, copies, err := wireCopies(em, edges, checks)
+	copyOffers, copies, err := wireCopies(entitymanager.FieldGated(em), edges, checks)
 	if err != nil {
 		return typeChanges{}, err
 	}

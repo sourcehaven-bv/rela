@@ -24,7 +24,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	"github.com/Sourcehaven-BV/rela/internal/worlds"
@@ -309,8 +310,8 @@ func memoryPiles() piles.Store {
 // memoryKV returns a state.KV that lives in process memory.
 func memoryKV() state.KV {
 	mem := storage.NewMemFS()
-	rfs, err := storage.NewRootedFS(mem, "/")
-	if err != nil { // coverage-ignore: unreachable: NewRootedFS only fails on a nil fs or an empty root
+	rfs, err := rooted.New(mem, "/")
+	if err != nil { // coverage-ignore: unreachable: rooted.New only fails on a nil fs or an empty root
 		panic(err)
 	}
 	return state.NewFSKV(rfs)

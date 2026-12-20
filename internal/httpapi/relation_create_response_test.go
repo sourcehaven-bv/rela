@@ -128,7 +128,7 @@ func TestV1CreateRelation_Response(t *testing.T) {
 		}
 	})
 
-	t.Run("incoming create warns with direction and has no ETag", func(t *testing.T) {
+	t.Run("incoming create warns with direction", func(t *testing.T) {
 		app := seedRelationCreateFixture(t)
 		seedEntity(app, &entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "T2"}})
 		before := getVersions(t, app, "TKT-001").Versions.Relations
@@ -139,9 +139,6 @@ func TestV1CreateRelation_Response(t *testing.T) {
 		}
 		if len(got.Warnings) != 1 || got.Warnings[0].Direction != "incoming" || got.Warnings[0].Path != "/meta/bogus" {
 			t.Errorf("warnings: got %+v", got.Warnings)
-		}
-		if rec.Header().Get("ETag") != "" {
-			t.Error("incoming create must not answer an ETag")
 		}
 		if got.RelationsVersion != before {
 			t.Errorf("incoming create changed the path entity's relations token: %q -> %q", before, got.RelationsVersion)

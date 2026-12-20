@@ -1112,9 +1112,9 @@ The PATCH response is redacted like the GET and carries the new `ETag`.
 Without `If-Match` the update is unconditional.
 
 `POST /api/v1/{plural}/{id}/relations/{rel}` answers 201 with the new
-edge (`from`, `type`, `to`, and `meta` as the caller sees it). An
-outgoing create also answers the edge's `ETag`, which the relation PATCH
-and DELETE take as `If-Match`.
+edge (`from`, `type`, `to`, and `meta` as the caller sees it). A create
+also answers the edge's `ETag`, the same one a GET of the edge from its
+source serves, which the relation PATCH and DELETE take as `If-Match`.
 Meta keys the relation does not declare, or values of the wrong type, are
 stored and reported in `warnings` with `code` and a `path` of
 `/meta/<key>`. `relations_version` is the path entity's

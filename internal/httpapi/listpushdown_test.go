@@ -94,6 +94,12 @@ func TestListPushdown_MatchesGoPathPageForPage(t *testing.T) {
 		// a secondary key and under a descending primary.
 		"sort=status", "sort=-status", "sort=status,title", "sort=-status,due",
 		"sort=title,status", "sort=id", "sort=-id",
+		// Date ranges (TKT-E647BLK), on and off the sort key, with an
+		// equality, at a stored value and between two.
+		"filter%5Bdue%5D%5Bgte%5D=2026-01-15&sort=due", "filter%5Bdue%5D%5Bgt%5D=2026-01-15&sort=-due",
+		"filter%5Bdue%5D%5Blt%5D=2026-03-01&sort=title", "filter%5Bdue%5D%5Blte%5D=2026-03-01",
+		"filter%5Bdue%5D%5Bgte%5D=2026-01-01&filter%5Bdue%5D%5Blte%5D=2026-06-30&sort=due",
+		"filter%5Bstatus%5D=open&filter%5Bdue%5D%5Bgte%5D=2026-01-16&sort=due",
 	} {
 		for _, perPage := range []int{3, 5} {
 			for page := 1; page <= 3; page++ {
@@ -140,6 +146,13 @@ func TestListPushdown_Eligibility(t *testing.T) {
 	tk := meta.Entities["ticket"]
 	tk.Properties["due"] = metamodelProp("date")
 	tk.Properties["estimate"] = metamodelProp("integer")
+	tk.Properties["at"] = metamodelProp("datetime")
+	dag := metamodelProp("date")
+	dag.Format = "02-01-2006"
+	tk.Properties["dag"] = dag
+	days := metamodelProp("date")
+	days.List = true
+	tk.Properties["days"] = days
 	tk.Properties["jira"] = metamodelProp(metamodel.PropertyTypeExternalRef)
 	// A declared string property named like the virtual sort key: the Go path
 	// orders `modified` by the modification time, so the store must not order
@@ -165,7 +178,18 @@ func TestListPushdown_Eligibility(t *testing.T) {
 		{"in list", "filter%5Bstatus%5D%5Bin%5D=a,b", false},
 		{"ne list", "filter%5Bstatus%5D%5Bne%5D=a,b", false},
 		{"array form", "filter%5Bstatus%5D%5B%5D=open", false},
-		{"range", "filter%5Bdue%5D%5Bgte%5D=2026-01-01", false},
+		{"date range", "filter%5Bdue%5D%5Bgte%5D=2026-01-01", true},
+		{"date range each operator", "filter%5Bdue%5D%5Bgt%5D=2026-01-01&filter%5Bdue%5D%5Blt%5D=2027-01-01" +
+			"&filter%5Bdue%5D%5Blte%5D=2026-12-31", true},
+		{"date range with a time of day", "filter%5Bdue%5D%5Bgte%5D=2026-01-01T10:00:00Z", false},
+		{"date range on no real day", "filter%5Bdue%5D%5Bgte%5D=2026-02-30", false},
+		{"date range on a non-date bound", "filter%5Bdue%5D%5Bgte%5D=soon", false},
+		{"date range repeated", "filter%5Bdue%5D%5Bgte%5D=2026-01-01&filter%5Bdue%5D%5Bgte%5D=2026-02-01", false},
+		{"datetime range", "filter%5Bat%5D%5Bgte%5D=2026-01-01", false},
+		{"custom-format date range", "filter%5Bdag%5D%5Bgte%5D=2026-01-01", false},
+		{"date list range", "filter%5Bdays%5D%5Bgte%5D=2026-01-01", false},
+		{"integer range", "filter%5Bestimate%5D%5Bgte%5D=3", false},
+		{"string range", "filter%5Btitle%5D%5Bgte%5D=a", false},
 		// D7: an external ref is an object; only PropKeyEqual reads it.
 		{"external ref filter", "filter%5Bjira%5D=J-1", false},
 		{"external ref sort", "sort=jira", false},

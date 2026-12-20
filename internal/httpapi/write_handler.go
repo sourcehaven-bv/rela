@@ -406,7 +406,7 @@ func (h *writeHandler) gateCreateRelationAffordances(
 	if desired == nil {
 		return true
 	}
-	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired)
+	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired, nil)
 	if !h.relationGateOK(w, r, candidate, err) {
 		return false
 	}
@@ -1041,7 +1041,8 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.Relations.Modern != nil {
-		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern)
+		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern,
+			bulkRenumberGate(h))
 		if !h.relationGateOK(w, r, entity, err) {
 			return
 		}
@@ -1347,7 +1348,7 @@ func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *h
 // under this one maps to 409; everything else is a 500 whose detail names
 // the relation, op and target, with the cause in the server log.
 func (h *writeHandler) writeRelationsApplyError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeForbiddenIfACLDenied(w, r, err) || writeRuleRefusal(w, r, err) {
+	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) || writeRuleRefusal(w, r, err) {
 		return
 	}
 	detail := reconcileDetail(err)
@@ -1457,13 +1458,13 @@ func (h *writeHandler) handleV1CreateRelation(
 
 // writeRelationCreated answers a created edge with 201, the caller's view of
 // its meta, the soft meta warnings, and the path entity's relations token for
-// a PATCH's preconditions.relations. Meta is judged on the edge's source row:
-// src for an outgoing edge, the peer for an incoming one. Only an outgoing
-// edge gets an ETag: the incoming PATCH hashes against another row. The token
-// is read after the write, as in the PATCH response, and covers src's outgoing
-// edges. A failed read logs and omits it, so a client does not retry a create
-// that succeeded. A function, not a method, to keep writeHandler under its
-// plimsoll line.
+// a PATCH's preconditions.relations. Meta and the ETag are judged on the
+// edge's source row: src for an outgoing edge, and for an incoming one the
+// row a GET from the source reads ([edgeSourceRow]). The token is read after
+// the write, as in the PATCH response, and covers src's outgoing edges. A
+// failed read logs and omits the token or the meta, so a client does not
+// retry a create that succeeded. A function, not a method, to keep
+// writeHandler under its plimsoll line.
 func writeRelationCreated(
 	w http.ResponseWriter, r *http.Request, h *writeHandler, src *entityPkg.Entity, rel *entityPkg.Relation,
 	meta map[string]any, incoming bool,
@@ -1471,19 +1472,24 @@ func writeRelationCreated(
 	ctx := r.Context()
 	mm := h.schema().Meta
 	out := v1.RelationCreated{From: rel.From, Type: rel.Type, To: rel.To}
-	var visibleMeta map[string]any
-	peerID := rel.To
+	peerID, metaSource := rel.To, src
 	if incoming {
 		peerID = rel.From
-		visibleMeta = h.affordances.visibleRelationMetaIncoming(ctx,
-			entityPkg.Ref{ID: rel.From, Face: rel.FromFace}, rel.Type, rel.Properties)
-	} else {
-		view, etag := relationView(ctx, h.affordances, src, rel)
-		visibleMeta = view.Properties
-		w.Header().Set("ETag", etag)
+		row, found, err := edgeSourceRow(ctx, h.visible, mm,
+			entityPkg.RelationKey{From: rel.From, FromFace: rel.FromFace, Type: rel.Type, To: rel.To})
+		if err != nil {
+			slog.ErrorContext(ctx, "relation created; source read failed",
+				"from", rel.From, "type", rel.Type, "to", rel.To, "error", err)
+		}
+		metaSource = nil
+		if found && err == nil {
+			metaSource = row
+		}
 	}
-	if len(visibleMeta) > 0 {
-		out.Meta = visibleMeta
+	view, etag := relationView(ctx, h.affordances, metaSource, rel)
+	w.Header().Set("ETag", etag)
+	if len(view.Properties) > 0 {
+		out.Meta = view.Properties
 	}
 	if relDef, ok := mm.Relations[rel.Type]; ok && len(meta) > 0 {
 		out.Warnings = h.collectEdgeWarnings(rel.Type, &relDef,
@@ -1553,7 +1559,12 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
-	expected, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key)
+	incoming := req.Direction == string(DirectionIncoming)
+	metaSource, ok := relationMetaSource(w, r, h.visible, h.schema().Meta, entity, key, incoming)
+	if !ok {
+		return
+	}
+	expected, ok := relationIfMatch(w, r, h.store, h.affordances, metaSource, key)
 	if !ok {
 		return
 	}
@@ -1561,7 +1572,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		writeRelationPosition(w, r, h, relationPositionRequest{
 			key:       key,
 			position:  *req.Position,
-			incoming:  req.Direction == string(DirectionIncoming),
+			incoming:  incoming,
 			sources:   sources,
 			metaGiven: len(req.Meta) > 0,
 		})
@@ -1575,11 +1586,14 @@ func (h *writeHandler) handleV1UpdateRelation(
 	if !orderMetaValidOr400(w, r, h.schema().Meta, relType, req.Meta) {
 		return
 	}
+	if !renumberOrderAllowed(w, r, h, key, req.Meta) {
+		return
+	}
 
 	rel, err := h.manager.UpdateRelation(r.Context(), key,
 		entityPkg.RelationOptions{Properties: req.Meta, ExpectedVersion: expected})
 	if err != nil {
-		if writeForbiddenIfACLDenied(w, r, err) {
+		if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 			return
 		}
 		var conflict *store.VersionConflictError
@@ -1592,7 +1606,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 
-	view, etag := relationView(r.Context(), h.affordances, entity, rel)
+	view, etag := relationView(r.Context(), h.affordances, metaSource, rel)
 	w.Header().Set("ETag", etag)
 	result := map[string]any{
 		"from": rel.From,
@@ -1647,8 +1661,8 @@ type relationGetter interface {
 // it returns the stored relation's version, which the manager compares again
 // inside its transaction, so a write landing between this read and the update
 // is a 412 too. The compare is against the caller's view, never the raw row,
-// so a caller cannot test guesses of hidden meta.
-//
+// so a caller cannot test guesses of hidden meta. src is the edge's source
+// row from [relationMetaSource], so the view matches a GET from the source.
 // Without If-Match it returns "" and the update is unconditional. It is a
 // package function so writeHandler stays under its plimsoll method cap.
 func relationIfMatch(
@@ -1674,6 +1688,30 @@ func relationIfMatch(
 		return "", false
 	}
 	return string(store.RelationVersionOf(raw)), true
+}
+
+// relationMetaSource returns the row whose grants judge the meta of the edge
+// key names on a PATCH or DELETE. For an outgoing edge it is served, the
+// source the route is addressed through. For an incoming edge it is the row a
+// GET of the edge from its source reads ([edgeSourceRow]), never served. A
+// nil row is a source the caller cannot read, which [relationView] serves
+// without meta. A gate fault is answered here and reported as false.
+func relationMetaSource(
+	w http.ResponseWriter, r *http.Request, vr visibleReader, mm *metamodel.Metamodel,
+	served *entityPkg.Entity, key entityPkg.RelationKey, incoming bool,
+) (*entityPkg.Entity, bool) {
+	if !incoming {
+		return served, true
+	}
+	src, found, err := edgeSourceRow(r.Context(), vr, mm, key)
+	if err != nil {
+		writeGateError(w, r, err)
+		return nil, false
+	}
+	if !found {
+		return nil, true
+	}
+	return src, true
 }
 
 // handleV1DeleteRelation removes an edge. The path entity and the peer are both
@@ -1714,7 +1752,12 @@ func (h *writeHandler) handleV1DeleteRelation(
 	}
 
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
-	version, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key)
+	metaSource, ok := relationMetaSource(w, r, h.visible, h.schema().Meta, entity, key,
+		direction == string(DirectionIncoming))
+	if !ok {
+		return
+	}
+	version, ok := relationIfMatch(w, r, h.store, h.affordances, metaSource, key)
 	if !ok {
 		return
 	}

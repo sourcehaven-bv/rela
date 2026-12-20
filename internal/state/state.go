@@ -15,7 +15,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // KV is the top-level state service. Keys are hierarchical (subdirectories
@@ -38,15 +38,15 @@ type KV interface {
 
 // ValidateKey reports whether key is acceptable to every [KV] backend.
 //
-// FSKV resolves keys to filesystem paths, so [storage.RootedFS] already rejects
+// FSKV resolves keys to filesystem paths, so [rooted.FS] already rejects
 // traversal, absolute paths, backslashes, colons and Windows reserved names. A
 // database backend has no such constraint and would happily store `../../etc`
 // — which would mean a key that works on PostgreSQL fails after a migration to
 // the filesystem backend. Non-filesystem backends call this so the contract is
-// the same everywhere; FSKV keeps relying on RootedFS, which is the stricter
+// the same everywhere; FSKV keeps relying on rooted.FS, which is the stricter
 // (and authoritative) barrier.
 //
-// The rules mirror RootedFS.resolve deliberately. If that ever gains a rule,
+// The rules mirror rooted.FS.resolve deliberately. If that ever gains a rule,
 // this must gain it too — the shared conformance suite in state/statetest
 // exercises both backends against one key table, so a divergence fails there.
 func ValidateKey(key string) error {
@@ -96,7 +96,7 @@ var windowsReservedKeySegment = map[string]bool{
 // [ValidateKey] before every operation.
 //
 // It exists so key policy has exactly one implementation. FSKV gets validation
-// for free from [storage.RootedFS], which must reject traversal and
+// for free from [rooted.FS], which must reject traversal and
 // Windows-hostile names because it resolves keys to real paths. A database
 // backend has no such constraint and would happily store `../../etc` — so
 // without this a key accepted on PostgreSQL would be refused after a migration
@@ -146,16 +146,16 @@ func (v *ValidatedKV) Delete(ctx context.Context, key string) error {
 
 // FSKV stores state under a root directory on a filesystem. Key
 // validation and parent-directory creation are handled by the embedded
-// RootedFS.
+// rooted.FS.
 type FSKV struct {
-	fs *storage.RootedFS
+	fs *rooted.FS
 }
 
 var _ KV = (*FSKV)(nil)
 
 // NewFSKV constructs a filesystem-backed KV rooted at the given
-// RootedFS. The RootedFS is the single path-validation barrier.
-func NewFSKV(fs *storage.RootedFS) *FSKV {
+// rooted.FS. The rooted.FS is the single path-validation barrier.
+func NewFSKV(fs *rooted.FS) *FSKV {
 	return &FSKV{fs: fs}
 }
 

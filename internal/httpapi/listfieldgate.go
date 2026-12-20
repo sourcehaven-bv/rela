@@ -81,6 +81,14 @@ func (e *propertyNotVisibleError) Is(target error) bool { return target == errPr
 // TestGatedListQuery_BuiltOnlyByTheGate keeps the literal in this file.
 type gatedListQuery struct {
 	params map[string][]string
+	// def is the listed type's schema, passed to gateListQuery by every
+	// caller. An ordered filter on a date in the default format reads the
+	// stored value through store.CalendarDay, as the pushed path does
+	// (TKT-E647BLK).
+	//
+	// Nil: accepted for a type the schema does not declare; ordered
+	// filters then compare the stored text.
+	def *metamodel.EntityDef
 	// isRelationKey is the classification the gate used to tell relation
 	// filter keys from property keys. The filter, relation pass and pushdown
 	// route keys with this same function, so a key the gate skipped as a
@@ -163,7 +171,7 @@ const maxSortKeys = 100
 // name a relation, not a property of typeName, and are not checked here.
 func gateListQuery(
 	ctx context.Context, fields fieldVisibility, isRelationKey func(string) bool,
-	typeName string, query map[string][]string,
+	typeName string, def *metamodel.EntityDef, query map[string][]string,
 ) (gatedListQuery, error) {
 	if err := queryTextError(query); err != nil {
 		return gatedListQuery{}, fmt.Errorf("%w: %w", errBadFilter, err)
@@ -179,7 +187,7 @@ func gateListQuery(
 		}
 	}
 	return gatedListQuery{
-		params: query, isRelationKey: isRelationKey, user: filterUser(ctx), now: requestReadTime(ctx),
+		params: query, isRelationKey: isRelationKey, user: filterUser(ctx), now: requestReadTime(ctx), def: def,
 	}, nil
 }
 
@@ -205,7 +213,8 @@ func gateAppListQuery(
 	ctx context.Context, a *App, state *Schema, typeName string, query map[string][]string,
 ) (gatedListQuery, error) {
 	isRelationKey := relationFilterClassifier(state.Meta, state.Cfg, typeName)
-	if def, ok := state.Meta.GetEntityDef(typeName); ok {
+	def, _ := state.Meta.GetEntityDef(typeName)
+	if def != nil {
 		for _, ref := range listQueryProperties(query, isRelationKey) {
 			if def.Properties[ref.property].Type == metamodel.PropertyTypeRows {
 				return gatedListQuery{}, fmt.Errorf("%w: %q is a rows property and cannot be filtered or sorted on",
@@ -213,7 +222,7 @@ func gateAppListQuery(
 			}
 		}
 	}
-	gated, err := gateListQuery(ctx, a.fieldResolver, isRelationKey, typeName, query)
+	gated, err := gateListQuery(ctx, a.fieldResolver, isRelationKey, typeName, def, query)
 	if err != nil {
 		return gated, err
 	}

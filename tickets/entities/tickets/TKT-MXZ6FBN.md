@@ -5,7 +5,9 @@ title: Fold id prefix case in gap analysis
 kind: chore
 priority: low
 effort: s
-status: backlog
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 description: Gap analysis keys id prefixes by their declared case and looks them up by the case of each id, so a type declared nt- loses its type badge and a manual doc- type's DOC-12 counts as a sequence gap.
 ---
 

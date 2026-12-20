@@ -13,11 +13,12 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles/kvpiles"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func TestPileFuncs_MapsService(t *testing.T) {
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	require.NoError(t, err)
 	backend, err := kvpiles.New(state.NewFSKV(rfs), filelock.ProcessPrivate{})
 	require.NoError(t, err)

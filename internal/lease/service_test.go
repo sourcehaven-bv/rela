@@ -23,7 +23,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lease/kvlease"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -225,7 +226,7 @@ func as(p principal.Principal) context.Context { return principal.With(context.B
 
 func newKV(t *testing.T) state.KV {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }

@@ -353,7 +353,7 @@ func (svc analyzeService) analyzeGaps(ctx context.Context, meta *metamodel.Metam
 	typeByPrefix := make(map[string]string)
 	for typeName, entityDef := range meta.Entities {
 		for _, idPrefix := range entityDef.GetIDPrefixes() {
-			trimmed := strings.TrimSuffix(idPrefix, "-")
+			trimmed := strings.TrimSuffix(strings.ToUpper(idPrefix), "-")
 			if entityDef.IsManualID() {
 				manualPrefixes[trimmed] = true
 				continue
@@ -376,10 +376,11 @@ func (svc analyzeService) analyzeGaps(ctx context.Context, meta *metamodel.Metam
 		if err != nil || parsed.Prefix == "" {
 			continue
 		}
-		if manualPrefixes[strings.TrimSuffix(parsed.Prefix, "-")] {
+		prefix := strings.ToUpper(parsed.Prefix)
+		if manualPrefixes[strings.TrimSuffix(prefix, "-")] {
 			continue
 		}
-		prefixGroups[parsed.Prefix] = append(prefixGroups[parsed.Prefix], parsed.Number)
+		prefixGroups[prefix] = append(prefixGroups[prefix], parsed.Number)
 	}
 
 	prefixes := make([]string, 0, len(prefixGroups))

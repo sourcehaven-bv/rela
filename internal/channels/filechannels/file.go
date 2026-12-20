@@ -19,7 +19,7 @@
 // names follow the realtime.yaml grammar and channel names are minted, so
 // both are safe as they are. `_` stands for "none" (no face, no name); no
 // encoded segment can be `_`, and none starts with `_` or `~`, which mark
-// the store's own directories. Every path goes through [storage.RootedFS].
+// the store's own directories. Every path goes through [rooted.FS].
 //
 // # Segments
 //
@@ -101,7 +101,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // SegmentSize is the number of messages per log segment.
@@ -152,7 +153,7 @@ type Store struct {
 // disk reads and writes the file layout: heads, log segments, audit trails
 // and the directory tree. It takes no lock; every caller holds the Store's.
 type disk struct {
-	rfs     *storage.RootedFS
+	rfs     *rooted.FS
 	segSize int64
 	// damaged rate-limits the warning about a damaged meta.yaml that a
 	// due listing skips.
@@ -188,12 +189,12 @@ func newStore(fsys storage.FS, dir string, locker Locker, segSize int64) (*Store
 		// it half written; SafeFS writes through a temporary file.
 		fsys = storage.NewSafeFS(osfs)
 	}
-	rfs, err := storage.NewRootedFS(fsys, dir)
+	rfs, err := rooted.New(fsys, dir)
 	if err != nil {
 		return nil, fmt.Errorf("filechannels: %w", err)
 	}
 	abs, err := filepath.Abs(dir)
-	if err != nil { // coverage-ignore: NewRootedFS already resolved the same path
+	if err != nil { // coverage-ignore: rooted.New already resolved the same path
 		return nil, fmt.Errorf("filechannels: %w", err)
 	}
 	v, _ := sems.LoadOrStore(filepath.Clean(abs), make(chan struct{}, 1))
@@ -298,7 +299,7 @@ func (d *disk) readDir(key string) ([]string, error) {
 	return out, nil
 }
 
-// rootDirs returns the directories directly under the root. RootedFS
+// rootDirs returns the directories directly under the root. rooted.FS
 // accepts no key for the root itself, so this walks one level of it.
 func (d *disk) rootDirs() ([]string, error) {
 	var out []string

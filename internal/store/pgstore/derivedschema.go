@@ -295,30 +295,6 @@ func (s *Store) Reconcile(
 		return nil, fmt.Errorf("pgstore: reconcile: list indexes: %w", err)
 	}
 
-	// DROP orphans: owned indexes not in the desired set.
-	for name := range actual {
-		if _, want := desiredByName[name]; want {
-			continue
-		}
-		if opts.DryRun {
-			outcomes = append(outcomes, store.DerivedObjectOutcome{
-				Spec:        store.DerivedObjectSpec{Kind: store.DerivedUnique},
-				State:       store.DerivedDropped,
-				Reason:      "index " + name + " no longer declared",
-				WouldChange: true,
-			})
-			continue
-		}
-		if _, dropErr := conn.Exec(ctx, `DROP INDEX IF EXISTS `+quoteIdent(name)); dropErr != nil {
-			return nil, fmt.Errorf("pgstore: reconcile: drop %s: %w", name, dropErr)
-		}
-		outcomes = append(outcomes, store.DerivedObjectOutcome{
-			Spec:   store.DerivedObjectSpec{Kind: store.DerivedUnique},
-			State:  store.DerivedDropped,
-			Reason: "index " + name + " no longer declared",
-		})
-	}
-
 	// CREATE missing / report enforced. Deterministic order for stable output.
 	for _, name := range sortedNames(desiredByName) {
 		spec := desiredByName[name]
@@ -334,6 +310,12 @@ func (s *Store) Reconcile(
 		}
 		outcomes = append(outcomes, createUniqueIndex(ctx, conn, spec, name, opts.ShowValues))
 	}
+
+	drops, err := dropOrphanIndexes(ctx, conn, actual, desiredByName, store.DerivedUnique, opts)
+	if err != nil {
+		return nil, err
+	}
+	outcomes = append(outcomes, drops...)
 
 	indexOutcomes, err := reconcileIndexes(ctx, conn, desired, opts)
 	if err != nil {
@@ -402,21 +384,6 @@ func reconcileListIndexes(
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: reconcile: list list-indexes: %w", err)
 	}
-	for name := range actual {
-		if _, ok := desiredByName[name]; ok {
-			continue
-		}
-		out := store.DerivedObjectOutcome{
-			Spec: store.DerivedObjectSpec{Kind: store.DerivedListIndex}, State: store.DerivedDropped,
-			Reason: "index " + name + " no longer declared", WouldChange: opts.DryRun,
-		}
-		if !opts.DryRun {
-			if _, dropErr := conn.Exec(ctx, `DROP INDEX IF EXISTS `+quoteIdent(name)); dropErr != nil {
-				return nil, fmt.Errorf("pgstore: reconcile: drop %s: %w", name, dropErr)
-			}
-		}
-		outcomes = append(outcomes, out)
-	}
 	for _, name := range sortedNames(desiredByName) {
 		spec := desiredByName[name]
 		if _, ok := actual[name]; ok {
@@ -435,7 +402,11 @@ func reconcileListIndexes(
 		}
 		outcomes = append(outcomes, store.DerivedObjectOutcome{Spec: spec, State: store.DerivedCreated})
 	}
-	return outcomes, nil
+	drops, err := dropOrphanIndexes(ctx, conn, actual, desiredByName, store.DerivedListIndex, opts)
+	if err != nil {
+		return nil, err
+	}
+	return append(outcomes, drops...), nil
 }
 
 // indexFamily is one rule that owns the indexes under prefix: the specs of
@@ -464,8 +435,8 @@ var emptyIndexFamily = indexFamily{
 	ddl:    createEmptyIndexDDL,
 }
 
-// reconcileQueryIndexes converges the indexes of family: it drops the owned
-// indexes no spec names any more and creates the missing ones.
+// reconcileQueryIndexes converges the indexes of family: it creates the
+// missing indexes, then drops the owned indexes no spec names any more.
 func reconcileQueryIndexes(
 	ctx context.Context, conn *pgxpool.Conn, desired []store.DerivedObjectSpec, opts store.ReconcileOptions,
 	family indexFamily,
@@ -501,21 +472,6 @@ func reconcileQueryIndexes(
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: reconcile: list %s indexes: %w", family.kind, err)
 	}
-	for name := range actual {
-		if _, ok := desiredByName[name]; ok {
-			continue
-		}
-		out := store.DerivedObjectOutcome{
-			Spec: store.DerivedObjectSpec{Kind: family.kind}, State: store.DerivedDropped,
-			Reason: "index " + name + " no longer declared", WouldChange: opts.DryRun,
-		}
-		if !opts.DryRun {
-			if _, dropErr := conn.Exec(ctx, `DROP INDEX IF EXISTS `+quoteIdent(name)); dropErr != nil {
-				return nil, fmt.Errorf("pgstore: reconcile: drop %s: %w", name, dropErr)
-			}
-		}
-		outcomes = append(outcomes, out)
-	}
 	for _, name := range sortedNames(desiredByName) {
 		spec := desiredByName[name]
 		if _, ok := actual[name]; ok {
@@ -533,6 +489,37 @@ func reconcileQueryIndexes(
 			continue
 		}
 		outcomes = append(outcomes, store.DerivedObjectOutcome{Spec: spec, State: store.DerivedCreated})
+	}
+	drops, err := dropOrphanIndexes(ctx, conn, actual, desiredByName, family.kind, opts)
+	if err != nil {
+		return nil, err
+	}
+	return append(outcomes, drops...), nil
+}
+
+// dropOrphanIndexes drops the indexes in actual that desired no longer names.
+// Every family calls it after its creates, so a shape change that renames an
+// index builds the new one before the old one goes (TKT-J7R3HK6). A create
+// that fails is reported unenforced and the old index is still dropped.
+func dropOrphanIndexes(
+	ctx context.Context, conn *pgxpool.Conn, actual map[string]struct{}, desired map[string]store.DerivedObjectSpec,
+	kind store.DerivedObjectKind, opts store.ReconcileOptions,
+) ([]store.DerivedObjectOutcome, error) {
+	var outcomes []store.DerivedObjectOutcome
+	for _, name := range sortedNames(actual) {
+		if _, ok := desired[name]; ok {
+			continue
+		}
+		out := store.DerivedObjectOutcome{
+			Spec: store.DerivedObjectSpec{Kind: kind}, State: store.DerivedDropped,
+			Reason: "index " + name + " no longer declared", WouldChange: opts.DryRun,
+		}
+		if !opts.DryRun {
+			if _, err := conn.Exec(ctx, `DROP INDEX IF EXISTS `+quoteIdent(name)); err != nil {
+				return nil, fmt.Errorf("pgstore: reconcile: drop %s: %w", name, err)
+			}
+		}
+		outcomes = append(outcomes, out)
 	}
 	return outcomes, nil
 }
@@ -830,7 +817,7 @@ func unenforced(spec store.DerivedObjectSpec, reason string) store.DerivedObject
 }
 
 // sortedNames returns the map keys sorted, for deterministic output.
-func sortedNames(m map[string]store.DerivedObjectSpec) []string {
+func sortedNames[V any](m map[string]V) []string {
 	names := make([]string, 0, len(m))
 	for n := range m {
 		names = append(names, n)

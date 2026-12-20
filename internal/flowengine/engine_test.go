@@ -21,7 +21,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/kvflowrun"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 const quickFlow = `
@@ -152,7 +153,7 @@ func (f *fakes) Set(_ context.Context, runAs string, _ flow.RunID, _ string, sub
 	return nil
 }
 
-func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[string]any, relate string,
+func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[string]any, relate flowcfg.Relate,
 	subject entity.Ref) (entity.Ref, error) {
 	f.mu.Lock()
 	slow := f.slowCreate
@@ -166,7 +167,10 @@ func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[stri
 		return entity.Ref{}, f.failCreate
 	}
 	f.next++
-	props["_relate"] = relate + "->" + subject.ID
+	props["_relate"] = relate.Type + "->" + subject.ID
+	if relate.FromSubject {
+		props["_relate"] = subject.ID + "->" + relate.Type
+	}
 	props["_type"] = typ
 	f.creates = append(f.creates, props)
 	if f.cutCreate != nil {
@@ -238,7 +242,7 @@ func newHarness(t *testing.T, flowsYAML string, opts ...func(*Deps)) harness {
 	}
 	compiled, err := flowcfg.Parse([]byte(flowsYAML), meta, policy)
 	require.NoError(t, err)
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	require.NoError(t, err)
 	runs, err := kvflowrun.New(state.NewFSKV(rfs), filelock.ProcessPrivate{})
 	require.NoError(t, err)

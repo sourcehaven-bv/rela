@@ -22,7 +22,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/schema"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/tracer"
 	"github.com/Sourcehaven-BV/rela/internal/validation"
@@ -357,7 +357,7 @@ func (s *Service) FindGaps(ctx context.Context, opts Options) ([]GapResult, erro
 	for _, entityDef := range meta.Entities {
 		if entityDef.IsManualID() {
 			for _, idPrefix := range entityDef.GetIDPrefixes() {
-				prefix := strings.TrimSuffix(idPrefix, "-")
+				prefix := strings.TrimSuffix(strings.ToUpper(idPrefix), "-")
 				stringIDPrefixes[prefix] = true
 			}
 		}
@@ -375,10 +375,11 @@ func (s *Service) FindGaps(ctx context.Context, opts Options) ([]GapResult, erro
 		if err != nil || parsed.Prefix == "" {
 			continue
 		}
-		if stringIDPrefixes[strings.TrimSuffix(parsed.Prefix, "-")] {
+		prefix := strings.ToUpper(parsed.Prefix)
+		if stringIDPrefixes[strings.TrimSuffix(prefix, "-")] {
 			continue
 		}
-		prefixGroups[parsed.Prefix] = append(prefixGroups[parsed.Prefix], parsed.Number)
+		prefixGroups[prefix] = append(prefixGroups[prefix], parsed.Number)
 	}
 
 	var allGaps []GapResult

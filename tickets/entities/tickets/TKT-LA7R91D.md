@@ -4,7 +4,10 @@ type: ticket
 title: Pin windowed query reads against full reads on sqlite and postgres
 kind: chore
 priority: low
-status: backlog
+effort: s
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

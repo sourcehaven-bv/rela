@@ -8,7 +8,8 @@ import (
 	"runtime"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func newTestKV(t *testing.T) *FSKV {
@@ -17,7 +18,7 @@ func newTestKV(t *testing.T) *FSKV {
 	if err := mem.MkdirAll("/root", 0o755); err != nil {
 		t.Fatalf("mkdir root: %v", err)
 	}
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}
@@ -61,7 +62,7 @@ func TestFSKV_Put_IsPrivateToTheOwner(t *testing.T) {
 		t.Skip("unix file modes")
 	}
 	root := t.TempDir()
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), root)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), root)
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

@@ -144,17 +144,13 @@ func (m *Manager) gated() *Manager {
 }
 
 // FieldGated returns a handle on m's deps whose caller-authored property
-// writes (TKT-0XL8MF), and whose adding and removing of edges (TKT-ZNS7V8),
-// pass [Deps.FieldGate]. Hand it to a surface that writes for a principal
-// and has no check of its own: MCP on rela-server, scheduled Lua, CalDAV
-// memberships. The default handle skips the gate, because its callers either
-// check themselves (the data-entry API's handlers) or act for the operator
-// or the system (the CLI, provisioning, operator-declared actions).
-//
-// The handle does not pass its gating to an automation cascade it triggers:
-// cascades dispatch through gated(), which drops it, so automation output
-// stays ungated (RR-00ERM9). An elevated handle skips the gate like the row
-// ACL (RR-BA1NIV).
+// writes (TKT-0XL8MF) and edge adds and removals (TKT-ZNS7V8) pass
+// [Deps.FieldGate], for surfaces with no check of their own: MCP on
+// rela-server, scheduled Lua, CalDAV memberships. The default handle skips
+// the gate, because its callers check themselves or act for the operator,
+// except for the order key of a move or renumber, which every handle judges
+// (BUG-T0MFVJG). Cascades dispatch through gated() and stay ungated
+// (RR-00ERM9); an elevated handle skips the gate (RR-BA1NIV).
 //
 // Nil: rejected (panics); wiring hands it the manager it built.
 func FieldGated(m *Manager) *Manager {
@@ -3472,6 +3468,10 @@ func (m *Manager) UpdateRelation(
 			return nil, err
 		}
 	}
+	plan, err := planRenumber(ctx, m, key, relDef, opts, touchedOut, touchedIn)
+	if err != nil {
+		return nil, err
+	}
 
 	// Read, merge and write in one Tx: relations carry no version to
 	// compare-and-swap on, so without it two concurrent updates naming
@@ -3479,7 +3479,7 @@ func (m *Manager) UpdateRelation(
 	// first update would be lost.
 	var rel *entity.Relation
 	var oldProps map[string]any
-	err := auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
+	err = auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
 		// Addressed by TAIL as well as triple (BUG-64MU2Q): the default-tail
 		// edge is a DIFFERENT relation on a faced source, and the merge below
 		// would write the caller's properties onto it.
@@ -3520,10 +3520,7 @@ func (m *Manager) UpdateRelation(
 		return nil, err
 	}
 
-	// Engine-initiated renumber when an order PATCH collapsed sibling
-	// spacing. Errors are operator-visible (slog.Error) but do not fail
-	// the user-visible Update — the caller's write already succeeded.
-	m.runRenumberAfterUpdate(ctx, key, touchedOut, touchedIn)
+	m.runRenumberAfterUpdate(ctx, key, plan)
 
 	return rel, nil
 }

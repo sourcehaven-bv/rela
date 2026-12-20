@@ -5,7 +5,15 @@ title: Renumber after an explicit order write rewrites other sources' edges unch
 description: An explicit incoming order write that collapses the gap renumbers other sources' edges without their relation meta grant or update ACL on the data-entry handle; a move checks both.
 priority: medium
 effort: m
-status: backlog
+why1: Manager.runRenumberAfterUpdate rewrote the order value of every edge into the target after an explicit write collapsed a gap, without asking about the other sources.
+why2: The per-source checks existed only on the field-gated handle, and the data-entry handler checked only the written edge's source.
+why3: BUG-FQZ5Q1L fixed the move path but treated the renumber as engine maintenance, so its check was a skip on one handle instead of a refusal on both.
+why4: There was no single rule for writes that change other sources' edges as a side effect.
+why5: Tests covered moves but no explicit order write that renumbers siblings owned by other sources.
+prevention: Moves and the renumber after an explicit order write share readableOrderSiblings and checkOrderKeyMeta inside the manager on every handle; the handler keeps an early 403. renumber_gate_test.go, move_meta_gate_test.go and relation_renumber_acl_test.go pin it.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
@@ -30,3 +38,7 @@ maintenance, or a write that needs each source's grant) and apply it to the
 move, the renumber and both handles.
 
 Found in review of BUG-FQZ5Q1L.
+
+## Docs
+
+The ACL guide and the `FieldGated` godoc were corrected after review (#632, #633).

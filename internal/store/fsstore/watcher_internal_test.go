@@ -11,14 +11,15 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 func newTestStore(t *testing.T) (*FSStore, *storage.MemFS) {
 	t.Helper()
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 	s, err := New(Config{
 		FS:           fs,
@@ -415,7 +416,7 @@ func TestTwoStoresOnOneFSKeepTheirOwnEchoes(t *testing.T) {
 	open := func(root string) *FSStore {
 		t.Helper()
 		require.NoError(t, fs.MkdirAll(root, 0o755))
-		rooted, err := storage.NewRootedFS(fs, root)
+		rooted, err := rooted.New(fs, root)
 		require.NoError(t, err)
 		s, err := New(Config{
 			FS: fs, Rooted: rooted,
@@ -456,7 +457,7 @@ type opaqueFS struct{ storage.FS }
 
 func TestStartWatchingRefusesUnobservableFS(t *testing.T) {
 	fs := opaqueFS{storage.NewMemFS()}
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 	s, err := New(Config{
 		FS:           fs,

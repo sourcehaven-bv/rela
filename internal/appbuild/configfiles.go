@@ -6,7 +6,7 @@ import (
 	"io/fs"
 	"os"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // configTable is the database table of project files the sqlite recipe
@@ -31,7 +31,7 @@ type ConfigFiles interface {
 // as the server reads them; elsewhere it is the project directory. A package
 // function because Services is at its plimsoll cap.
 func ConfigFilesFor(s *Services) (ConfigFiles, error) {
-	disk, err := storage.NewRootedFS(s.fs, s.paths.Root)
+	disk, err := rooted.New(s.fs, s.paths.Root)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +45,7 @@ func ConfigFilesFor(s *Services) (ConfigFiles, error) {
 // the read resolves: a file on disk is replaced on disk, anything else in
 // the table, so a table write is never hidden behind a file on disk.
 type layeredConfigFiles struct {
-	disk  *storage.RootedFS
+	disk  *rooted.FS
 	table configTable
 }
 

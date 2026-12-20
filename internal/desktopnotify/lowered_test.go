@@ -8,7 +8,8 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -141,7 +142,7 @@ func TestEvaluate_LoweredMatchesGo_FSStore(t *testing.T) {
 	t.Parallel()
 	fsys := storage.NewMemFS()
 	open := func() *fsstore.FSStore {
-		rooted, err := storage.NewRootedFS(fsys, "/")
+		rooted, err := rooted.New(fsys, "/")
 		if err != nil {
 			t.Fatalf("NewRootedFS: %v", err)
 		}

@@ -11,7 +11,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -24,7 +25,7 @@ import (
 func TestConflictedRow_RoleRelationsReader(t *testing.T) {
 	app := newTestAppV1(t)
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 	fss, err := fsstore.New(fsstore.Config{
 		FS: fs, Rooted: rooted,

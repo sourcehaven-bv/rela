@@ -107,6 +107,10 @@ func rollupValue(q store.RollupQuery, text string) (any, error) {
 			return nil, nil //nolint:nilnil // a hidden pick is "no value", not a failure
 		}
 		return store.RollupScalar(pair[0]), nil
+	case q.Func == store.RollupAvg && q.Decimal:
+		return meanDecimals(text, q.Places)
+	case q.Func == store.RollupAvg:
+		return meanIntegers(text, q.Places)
 	case q.Func == store.RollupSum && q.Decimal:
 		return sumDecimals(text)
 	case q.Func == store.RollupSum:
@@ -129,39 +133,85 @@ const sumHalfBits = 32
 // sum: total = high*2^32 + low. A total outside int64 has no value, as in
 // the generic fold.
 func splitSum(text string) (any, error) {
-	hi, lo, ok := strings.Cut(text, ",")
-	h, okh := new(big.Int).SetString(hi, 10)
-	l, okl := new(big.Int).SetString(lo, 10)
-	if !ok || !okh || !okl {
-		return nil, fmt.Errorf("sqlitestore: rollup sum: malformed %q", text)
+	total, err := joinHalves(text)
+	if err != nil {
+		return nil, err
 	}
-	total := h.Lsh(h, sumHalfBits).Add(h, l)
 	if !total.IsInt64() {
 		return nil, nil //nolint:nilnil // out of range is "no value", not a failure
 	}
 	return total.Int64(), nil
 }
 
+// joinHalves reads "high,low" as high*2^32 + low.
+func joinHalves(text string) (*big.Int, error) {
+	hi, lo, ok := strings.Cut(text, ",")
+	h, okh := new(big.Int).SetString(hi, 10)
+	l, okl := new(big.Int).SetString(lo, 10)
+	if !ok || !okh || !okl {
+		return nil, fmt.Errorf("sqlitestore: rollup sum: malformed %q", text)
+	}
+	return h.Lsh(h, sumHalfBits).Add(h, l), nil
+}
+
 // sumDecimals folds the JSON array of values rollupAggregateSQL returns
-// for a decimal sum. SQLite has no exact decimal type, so the values are
-// summed here, with the generic fold's rules: a number reads as the float
-// the generic fold would see, a string through [store.RollupDecimal].
+// for a decimal sum.
 func sumDecimals(text string) (any, error) {
+	sum, scale, n, err := foldDecimals(text)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, nil //nolint:nilnil // no decimal summed is "no value", not a failure
+	}
+	return sum.FloatString(scale), nil
+}
+
+// meanDecimals is sumDecimals for an avg.
+func meanDecimals(text string, places int) (any, error) {
+	sum, _, n, err := foldDecimals(text)
+	if err != nil {
+		return nil, err
+	}
+	if n == 0 {
+		return nil, nil //nolint:nilnil // no decimal read is "no value", not a failure
+	}
+	return store.RollupMean(sum, n, places), nil
+}
+
+// meanIntegers divides the "high,low,count" rollupAggregateSQL returns for
+// an integer avg.
+func meanIntegers(text string, places int) (any, error) {
+	halves, count, ok := strings.CutLast(text, ",")
+	if !ok {
+		return nil, fmt.Errorf("sqlitestore: rollup avg: malformed %q", text)
+	}
+	total, err := joinHalves(halves)
+	n, nerr := strconv.ParseInt(count, 10, 64)
+	if err != nil || nerr != nil || n <= 0 {
+		return nil, fmt.Errorf("sqlitestore: rollup avg: malformed %q", text)
+	}
+	return store.RollupMean(new(big.Rat).SetInt(total), n, places), nil
+}
+
+// foldDecimals sums the JSON array of values rollupAggregateSQL returns for
+// a decimal sum or avg, with the count of values read. SQLite has no exact
+// decimal type, so the values are summed here, with the generic fold's
+// rules: a number reads as the float the generic fold would see, a string
+// through [store.RollupDecimal].
+func foldDecimals(text string) (sum *big.Rat, scale int, n int64, err error) {
 	dec := json.NewDecoder(strings.NewReader(text))
 	dec.UseNumber()
 	var values []any
 	if err := dec.Decode(&values); err != nil {
-		return nil, fmt.Errorf("sqlitestore: rollup decimal sum: %w", err)
+		return nil, 0, 0, fmt.Errorf("sqlitestore: rollup decimal: %w", err)
 	}
-	var (
-		sum   *big.Rat
-		scale int
-	)
+	sum = new(big.Rat)
 	for _, v := range values {
-		if n, ok := v.(json.Number); ok {
-			if i, err := n.Int64(); err == nil {
+		if num, ok := v.(json.Number); ok {
+			if i, err := num.Int64(); err == nil {
 				v = i
-			} else if f, err := n.Float64(); err == nil {
+			} else if f, err := num.Float64(); err == nil {
 				v = f
 			} else {
 				continue
@@ -171,16 +221,11 @@ func sumDecimals(text string) (any, error) {
 		if !ok {
 			continue
 		}
-		if sum == nil {
-			sum = new(big.Rat)
-		}
 		sum.Add(sum, r)
 		scale = max(scale, sc)
+		n++
 	}
-	if sum == nil {
-		return nil, nil //nolint:nilnil // no decimal summed is "no value", not a failure
-	}
-	return sum.FloatString(scale), nil
+	return sum, scale, n, nil
 }
 
 // buildRollupSQL renders q as one grouped statement, or reports !ok when a
@@ -302,21 +347,15 @@ func rollupAggregateSQL(b *sqlBuilder, q store.RollupQuery) string {
 	switch q.Func {
 	case store.RollupSum:
 		if q.Decimal {
-			// Every candidate value as JSON, summed exactly in Go
-			// (sumDecimals): a number as its stored token, a string
-			// quoted.
-			path := b.jsonPath(q.Value)
-			return "json_group_array(json(CASE " + typeExpr("x", path) +
-				" WHEN 'integer' THEN (x.properties -> " + path + ")" +
-				" WHEN 'real' THEN (x.properties -> " + path + ")" +
-				" WHEN 'text' THEN json_quote(" + rawExpr("x", path) + ") END))"
+			return decimalValuesSQL(b, q.Value)
 		}
-		// SQLite's integer sum raises on overflow, so the value is summed
-		// in two halves that cannot overflow for any realistic row count,
-		// and splitSum joins them exactly.
+		return splitSumSQL(integralSQL(b, q.Value))
+	case store.RollupAvg:
+		if q.Decimal {
+			return decimalValuesSQL(b, q.Value)
+		}
 		v := integralSQL(b, q.Value)
-		return "CASE WHEN count(" + v + ") > 0 THEN CAST(sum(" + v + " / 4294967296) AS TEXT) || ',' || " +
-			"CAST(sum(" + v + " % 4294967296) AS TEXT) END"
+		return splitSumSQL(v) + " || ',' || CAST(count(" + v + ") AS TEXT)"
 	case store.RollupMin, store.RollupMax:
 		fn := "min"
 		if q.Func == store.RollupMax {
@@ -334,6 +373,26 @@ func rollupAggregateSQL(b *sqlBuilder, q store.RollupQuery) string {
 	default:
 		return "NULL"
 	}
+}
+
+// decimalValuesSQL is every candidate value of prop as a JSON array, for
+// foldDecimals to sum exactly in Go: a number as its stored token, a
+// string quoted.
+func decimalValuesSQL(b *sqlBuilder, prop string) string {
+	path := b.jsonPath(prop)
+	return "json_group_array(json(CASE " + typeExpr("x", path) +
+		" WHEN 'integer' THEN (x.properties -> " + path + ")" +
+		" WHEN 'real' THEN (x.properties -> " + path + ")" +
+		" WHEN 'text' THEN json_quote(" + rawExpr("x", path) + ") END))"
+}
+
+// splitSumSQL sums the integer expression v as "high,low" halves of 2^32,
+// or NULL when no row has a value. SQLite's integer sum raises on
+// overflow; the halves cannot overflow for any realistic row count, and
+// joinHalves joins them exactly.
+func splitSumSQL(v string) string {
+	return "CASE WHEN count(" + v + ") > 0 THEN CAST(sum(" + v + " / 4294967296) AS TEXT) || ',' || " +
+		"CAST(sum(" + v + " % 4294967296) AS TEXT) END"
 }
 
 // integralSQL is the property as an integer when it is an integral JSON

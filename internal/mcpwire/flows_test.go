@@ -14,7 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowview"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // flowServices builds the onboarding sample of flowcfg's testdata, with or

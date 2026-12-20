@@ -18,9 +18,10 @@ const (
 	RollupMax    RollupFunc = "max"
 	RollupSum    RollupFunc = "sum"
 	RollupLatest RollupFunc = "latest_by"
-	// RollupAvg and RollupLatestRow are the functions of a roll-up over a
-	// record type (TKT-VMSWSWP): the average, and the value of the newest
-	// row, of one field.
+	// RollupAvg is the average of one field of a record type
+	// (TKT-VMSWSWP) or of one property of the related entities
+	// (TKT-A2SOOZZ). RollupLatestRow is the value of the newest row of one
+	// field of a record type.
 	RollupAvg       RollupFunc = "avg"
 	RollupLatestRow RollupFunc = "latest"
 	// RollupBodyTasks counts the markdown task lines in the entity's own
@@ -242,8 +243,8 @@ func validateRollupShape(schemaName, propName string, pd PropertyDef, allowRollu
 		errs = append(errs, validateViaConditionShape(at, r)...)
 	case r.Window != "":
 		errs = append(errs, at+": window is only valid with records")
-	case r.AvgOf != "" || r.LatestOf != "":
-		errs = append(errs, at+": avg and latest are only valid with records")
+	case r.LatestOf != "":
+		errs = append(errs, at+": latest is only valid with records")
 	case len(r.Via) == 0, len(r.Via) == 1 && strings.TrimSpace(r.Via[0]) == "":
 		// A blank scalar via is a missing via, not an empty path element.
 		errs = append(errs, at+" needs via: the relation to aggregate over")

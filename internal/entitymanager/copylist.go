@@ -199,12 +199,16 @@ func copyInvocable(
 // copyDenialReason renders a denial for a UI tooltip.
 //
 // An acl.ForbiddenError already carries operator-facing prose naming the
-// permission, which is useful and discloses only config. Anything else — a
+// permission, which is useful and discloses only config; so does a field
+// gate refusal, which names the rule and field. Anything else — a
 // missing source, a store fault — collapses to one phrase: the alternative is
 // leaking whether an entity the caller cannot read exists.
 func copyDenialReason(err error) string {
 	if forbidden, ok := errors.AsType[*acl.ForbiddenError](err); ok {
 		return forbidden.Decision.Reason
+	}
+	if denial, ok := errors.AsType[auditedDenial](err); ok {
+		return denial.Error()
 	}
 	return "not available for this entity"
 }

@@ -132,7 +132,7 @@ const defaultUsername = "oauth2"
 // smaller one.
 //
 // The check is string-level (Clean + Rel on absolute paths); it deliberately
-// does not resolve symlinks, matching storage.RootedFS's threat model: the
+// does not resolve symlinks, matching rooted.FS's threat model: the
 // target is "the caller-supplied final segment contains traversal syntax", not
 // "an attacker already has write access to the base directory".
 func containedPath(base, path string) (string, error) {

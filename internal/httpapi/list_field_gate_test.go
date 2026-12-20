@@ -319,7 +319,7 @@ func TestListFieldGate_SharedKeyParser(t *testing.T) {
 	// A key the gate skips as a relation is skipped by the filter too: both
 	// read the classifier the gate carries.
 	gated, err := gateListQuery(context.Background(), hideEverything{}, func(k string) bool { return k == "implements" },
-		"ticket", url.Values{"filter[implements]": {"F-1"}})
+		"ticket", nil, url.Values{"filter[implements]": {"F-1"}})
 	if err != nil {
 		t.Fatalf("relation key gated as a property: %v", err)
 	}

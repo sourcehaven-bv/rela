@@ -84,7 +84,7 @@ func openDBServicesOn(h sqlitecomments.DBTX) (dbServices, error) {
 		return dbServices{}, err
 	}
 	// The backend stores whatever key it is handed; ValidatedKV applies the
-	// key rules FSKV gets from RootedFS, so both backends accept exactly the
+	// key rules FSKV gets from rooted.FS, so both backends accept exactly the
 	// same keys and neither can drift.
 	kv, err := state.NewValidatedKV(raw)
 	if err != nil {

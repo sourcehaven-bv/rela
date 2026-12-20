@@ -12,7 +12,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -52,7 +53,7 @@ func buildTestSchemas() map[string]store.EntityTypeSchema {
 // rooted at "/". Shared across fsstore_test files. Pre-populates
 // Schemas with the common test entity types.
 func newConfig(fs *storage.MemFS) fsstore.Config {
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	if err != nil {
 		panic(err)
 	}

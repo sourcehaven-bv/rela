@@ -27,7 +27,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/records"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // Locker serializes processes sharing one records directory.

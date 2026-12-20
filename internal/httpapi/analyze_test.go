@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
@@ -87,6 +87,25 @@ func TestAnalyzeDuplicates(t *testing.T) {
 	if section.Issues[0].EntityID != "T-001" || section.Issues[1].EntityID != "T-002" {
 		t.Errorf("expected T-001 and T-002, got %s and %s",
 			section.Issues[0].EntityID, section.Issues[1].EntityID)
+	}
+}
+
+func TestAnalyzeGaps_MixedCase(t *testing.T) {
+	g := newFixture()
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
+		"note": {IDPrefix: "nt-"},
+		"doc":  {IDPrefix: "doc-", IDType: "manual"},
+	}}
+	for _, e := range []*entity.Entity{
+		{ID: "nt-1", Type: "note"}, {ID: "NT-3", Type: "note"},
+		{ID: "DOC-1", Type: "doc"}, {ID: "DOC-3", Type: "doc"},
+	} {
+		g.AddNode(e)
+	}
+	svc := newAnalyzeService(t, g, meta)
+	issues := svc.analyzeGaps(context.Background(), meta).Issues
+	if len(issues) != 1 || issues[0].EntityType != "note" || issues[0].Message != "Missing ID: NT-002" {
+		t.Fatalf("expected only NT-002 for note, got %+v", issues)
 	}
 }
 

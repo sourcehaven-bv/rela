@@ -23,6 +23,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/queryplan"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -1043,7 +1044,11 @@ func applyV1Filters(entities []*entityPkg.Entity, query gatedListQuery) ([]*enti
 						"property", property, "operator", operator)
 					continue
 				}
-				match, err := compareValues(fmt.Sprintf("%v", propVal), value, operator)
+				stored, readable := orderedFilterText(query.def, property, propVal)
+				if !readable {
+					continue
+				}
+				match, err := compareValues(stored, value, operator)
 				if err != nil {
 					slog.Warn("filter compare error", "property", property, "error", err)
 					continue
@@ -1057,6 +1062,19 @@ func applyV1Filters(entities []*entityPkg.Entity, query gatedListQuery) ([]*enti
 	}
 
 	return filtered, nil
+}
+
+// orderedFilterText is the text an ordered filter compares for a stored
+// value. A date in the default format is read as the pushed path reads it
+// ([store.CalendarDay]), so the two paths keep and drop the same rows; a
+// value with no calendar day is not readable.
+func orderedFilterText(def *metamodel.EntityDef, property string, v any) (string, bool) {
+	if def != nil {
+		if pd, ok := def.Properties[property]; ok && queryplan.IsISODate(pd) {
+			return store.CalendarDay(v)
+		}
+	}
+	return fmt.Sprintf("%v", v), true
 }
 
 // parseSortParam parses the `sort=` query param into ordered sort specs:

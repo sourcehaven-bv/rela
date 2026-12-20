@@ -12,7 +12,8 @@ import (
 
 	"gopkg.in/yaml.v3"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/texthazard"
 )
 
@@ -498,7 +499,7 @@ func validateNotice(name string, def EntityDef) []string {
 // because in the second case there is no plural: line to fix.
 func validatePluralSegment(name string, def EntityDef) []string {
 	plural := def.GetPlural(name)
-	err := storage.ValidateDirSegment(plural)
+	err := rooted.ValidateDirSegment(plural)
 	if err == nil {
 		return nil
 	}

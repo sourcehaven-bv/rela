@@ -28,3 +28,8 @@ func TestQueryBudget_PageScopedListIsSizeIndependent_Postgres(t *testing.T) {
 	}, pageScopedListOp)
 	assertBudget(t, "page-scoped list (postgres)", b, pageScopedListBudget, detail)
 }
+
+func TestFirstN_SameLeadingRowsAsAFullRead_Postgres(t *testing.T) {
+	_, dsn := conflictTestSchema(t)
+	assertFirstNLeadingRows(t, openPGStore(t, dsn))
+}

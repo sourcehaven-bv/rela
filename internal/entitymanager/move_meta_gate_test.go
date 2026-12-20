@@ -3,6 +3,7 @@ package entitymanager_test
 import (
 	"context"
 	"errors"
+	"maps"
 	"slices"
 	"testing"
 
@@ -11,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
 var errMoveMetaDenied = errors.New("relation meta write denied")
@@ -130,11 +132,11 @@ func TestMoveRelation_FieldGateJudgesOrderKey(t *testing.T) {
 }
 
 // TestRenumberAfterUpdate_FieldGateJudgesSiblingSources pins the renumber
-// half of BUG-FQZ5Q1L: an explicit incoming order write that collapses the
-// gap renumbers every edge into the target, which rewrites other sources'
-// order values as a move's densify does. On a field-gated handle it runs only
-// when those sources pass the gate for the order key; otherwise the update
-// stands and the renumber is skipped.
+// half of BUG-FQZ5Q1L and BUG-T0MFVJG: an explicit incoming order write that
+// collapses the gap renumbers every edge into the target, which rewrites
+// other sources' order values as a move's densify does. On a field-gated
+// handle each of those sources must pass the gate for the order key, or the
+// write is refused and nothing changes.
 func TestRenumberAfterUpdate_FieldGateJudgesSiblingSources(t *testing.T) {
 	t.Parallel()
 	ctx := context.Background()
@@ -162,20 +164,126 @@ func TestRenumberAfterUpdate_FieldGateJudgesSiblingSources(t *testing.T) {
 			}
 
 			collapsed := 2 + entitymanager.OrderCollapseThreshold/2
-			if _, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
+			_, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
 				Properties: map[string]any{prop: collapsed},
-			}); err != nil {
+			})
+			switch {
+			case deny && !errors.Is(err, errMoveMetaDenied):
+				t.Fatalf("UpdateRelation err = %v, want the gate's refusal", err)
+			case !deny && err != nil:
 				t.Fatalf("UpdateRelation: %v", err)
 			}
-			rel, err := st.GetRelation(ctx, theirs)
-			if err != nil {
-				t.Fatalf("get %v: %v", theirs, err)
+			got := map[entity.RelationKey]any{}
+			for _, key := range []entity.RelationKey{mine, theirs} {
+				rel, err := st.GetRelation(ctx, key)
+				if err != nil {
+					t.Fatalf("get %v: %v", key, err)
+				}
+				got[key] = rel.Properties[prop]
 			}
-			renumbered := rel.Properties[prop] != 2.0
-			if renumbered == deny {
-				t.Errorf("sibling %s = %v; renumbered=%v with the gate refusing=%v",
-					prop, rel.Properties[prop], renumbered, deny)
+			want := map[entity.RelationKey]any{mine: 1.0, theirs: 2.0}
+			if !deny {
+				want = map[entity.RelationKey]any{theirs: 1.0, mine: 2.0}
+			}
+			if !maps.Equal(got, want) {
+				t.Errorf("order values = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestRenumberAfterUpdate_DataEntryHandleJudgesOrderKey pins that the
+// manager alone decides the renumber after an explicit order write
+// (BUG-T0MFVJG). On the handle the data-entry API writes through, which is
+// not field-gated, a collapsing write is still refused when a sibling's
+// source may not write the order key, and no value changes. A handler's own
+// check may run on an older read, so it cannot be the only guard.
+func TestRenumberAfterUpdate_DataEntryHandleJudgesOrderKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prop := metamodel.OrderPropertyIn
+	mine := entity.RelationKey{From: "TASK-1", Type: "precedes", To: "TASK-3"}
+	theirs := entity.RelationKey{From: "TASK-2", Type: "precedes", To: "TASK-3"}
+	gate := &sourceMetaGate{denyKey: prop, denySources: map[string]bool{"TASK-2": true}}
+	st := memstore.New()
+	mgr := newUngatedPatchManager(t, gate, st)
+	for _, id := range []string{"TASK-1", "TASK-2", "TASK-3"} {
+		task := entity.New(id, "task")
+		task.Properties = map[string]any{"title": id}
+		if err := st.CreateEntity(ctx, task); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	for i, key := range []entity.RelationKey{mine, theirs} {
+		props := map[string]any{prop: float64(i + 1)}
+		if _, err := st.CreateRelation(ctx, key, &store.RelationData{Properties: props}); err != nil {
+			t.Fatalf("seed edge %v: %v", key, err)
+		}
+	}
+
+	_, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
+		Properties: map[string]any{prop: 2 + entitymanager.OrderCollapseThreshold/2},
+	})
+	if !errors.Is(err, errMoveMetaDenied) {
+		t.Fatalf("UpdateRelation err = %v, want the gate's refusal", err)
+	}
+	got := map[entity.RelationKey]any{}
+	for _, key := range []entity.RelationKey{mine, theirs} {
+		rel, err := st.GetRelation(ctx, key)
+		if err != nil {
+			t.Fatalf("get %v: %v", key, err)
+		}
+		got[key] = rel.Properties[prop]
+	}
+	if want := (map[entity.RelationKey]any{mine: 1.0, theirs: 2.0}); !maps.Equal(got, want) {
+		t.Errorf("order values = %v, want %v untouched", got, want)
+	}
+}
+
+// TestMoveRelation_DataEntryHandleJudgesOrderKey pins that the manager alone
+// decides a move's order key (BUG-T0MFVJG). On the handle the data-entry API
+// writes through, which is not field-gated, an incoming move is refused when
+// a sibling's source may not write the order key, and no value changes. A
+// handler's own check may run on an older read, so it cannot be the only
+// guard.
+func TestMoveRelation_DataEntryHandleJudgesOrderKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prop := metamodel.OrderPropertyIn
+	mine := entity.RelationKey{From: "TASK-1", Type: "precedes", To: "TASK-3"}
+	theirs := entity.RelationKey{From: "TASK-2", Type: "precedes", To: "TASK-3"}
+	gate := &sourceMetaGate{denyKey: prop, denySources: map[string]bool{"TASK-2": true}}
+	st := memstore.New()
+	mgr := newUngatedPatchManager(t, gate, st)
+	for _, id := range []string{"TASK-1", "TASK-2", "TASK-3"} {
+		task := entity.New(id, "task")
+		task.Properties = map[string]any{"title": id}
+		if err := st.CreateEntity(ctx, task); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	for i, key := range []entity.RelationKey{mine, theirs} {
+		props := map[string]any{prop: float64(i + 1)}
+		if _, err := st.CreateRelation(ctx, key, &store.RelationData{Properties: props}); err != nil {
+			t.Fatalf("seed edge %v: %v", key, err)
+		}
+	}
+
+	_, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
+		Position: &entity.OrderPosition{Step: 1, Incoming: true},
+	})
+	if !errors.Is(err, errMoveMetaDenied) {
+		t.Fatalf("move err = %v, want the gate's refusal", err)
+	}
+	got := map[entity.RelationKey]any{}
+	for _, key := range []entity.RelationKey{mine, theirs} {
+		rel, err := st.GetRelation(ctx, key)
+		if err != nil {
+			t.Fatalf("get %v: %v", key, err)
+		}
+		got[key] = rel.Properties[prop]
+	}
+	if want := (map[entity.RelationKey]any{mine: 1.0, theirs: 2.0}); !maps.Equal(got, want) {
+		t.Errorf("order values = %v, want %v untouched", got, want)
 	}
 }

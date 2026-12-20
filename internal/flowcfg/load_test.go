@@ -83,7 +83,7 @@ func TestParse_Sample(t *testing.T) {
 	if collect.Status != flow.StatusInputRequired || collect.Label != "Collect documents" {
 		t.Errorf("collect = %+v", collect)
 	}
-	if outs := collect.Outputs(); len(outs) != 2 || outs[1].Relate != "about" || outs[0].Kind != OutputSet {
+	if outs := collect.Outputs(); len(outs) != 2 || outs[1].Relate != (Relate{Type: "about"}) || outs[0].Kind != OutputSet {
 		t.Errorf("outputs = %+v", outs)
 	}
 	if bs := f.Branches("collect", EventChange); len(bs) != 1 || bs[0].To != "review" || bs[0].Roles[0] != "hr" {
@@ -218,6 +218,12 @@ func TestParse_Problems(t *testing.T) {
 		{"manual create type", [2]string{"type: task", "type: code"}, "flows.onboarding.states.collect.outputs[1].create.type", "id_type: manual"},
 		{"relate wrong way", [2]string{"relate: { type: about }", "relate: { type: mentions }"},
 			"flows.onboarding.states.collect.outputs[1].create.relate.type", "does not link"},
+		{"relate from subject wrong way", [2]string{"relate: { type: about }", "relate: { type: about, from: subject }"},
+			"flows.onboarding.states.collect.outputs[1].create.relate.type", "does not link person to task"},
+		{"relate bad from", [2]string{"relate: { type: about }", "relate: { type: about, from: task }"},
+			"flows.onboarding.states.collect.outputs[1].create.relate.from", "use \"new\" or \"subject\""},
+		{"relate from subject without grant", [2]string{"relate: { type: about }", "relate: { type: mentions, from: subject }"},
+			"flows.onboarding.states.collect.outputs[1].create.relate", "cannot create a mentions relation from person"},
 		{"template unknown ref", [2]string{"{{subject.name}}", "{{subject.nickname}}"},
 			"flows.onboarding.states.collect.outputs[1].create.properties.title", "no property"},
 		{"template hidden ref", [2]string{"{{subject.name}}", "{{subject.salary}}"},
@@ -274,6 +280,42 @@ func TestParse_Problems(t *testing.T) {
 				}
 			}
 			t.Errorf("problems %v; want %s: ...%s...", e.Problems, tt.key, tt.want)
+		})
+	}
+}
+
+// TestParse_RelateFromSubject pins `relate.from` on a create output
+// (TKT-QL15MAI): from: subject runs the edge from the subject to the new
+// entity and is granted by a relation_grants permission, without create on
+// the subject type;
+// from: new is the default direction.
+func TestParse_RelateFromSubject(t *testing.T) {
+	policy := strings.Replace(string(readFile(t, "acl.yaml")),
+		"    create: [task]\n", "    create: [task]\n    permissions: [link-mentions]\n", 1) +
+		"relation_grants:\n  mentions:\n    create: link-mentions\n"
+	p, err := acl.ParsePolicy([]byte(policy), "acl.yaml")
+	if err != nil {
+		t.Fatalf("parse acl: %v", err)
+	}
+	for _, tc := range []struct {
+		relate string
+		want   Relate
+	}{
+		{"relate: { type: mentions, from: subject }", Relate{Type: "mentions", FromSubject: true}},
+		{"relate: { type: about, from: new }", Relate{Type: "about"}},
+		{"relate: { type: about }", Relate{Type: "about"}},
+	} {
+		t.Run(tc.relate, func(t *testing.T) {
+			src := strings.Replace(string(readFile(t, "flows.yaml")), "relate: { type: about }", tc.relate, 1)
+			c, err := Parse([]byte(src), testMeta(t), p)
+			if err != nil {
+				t.Fatalf("Parse: %v", err)
+			}
+			f, _ := c.Flow("onboarding")
+			collect, _ := f.State("collect")
+			if got := collect.Outputs()[1].Relate; got != tc.want {
+				t.Errorf("relate = %+v; want %+v", got, tc.want)
+			}
 		})
 	}
 }
@@ -521,6 +563,22 @@ func TestFlow_Mermaid(t *testing.T) {
 	for _, want := range []string{"stateDiagram-v2", "change by hr when entity.documents == true", "after 7d", "done"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("mermaid lacks %q:\n%s", want, m)
+		}
+	}
+}
+
+// TestParse_RelateBadFromReportsOnlyFrom: an unknown `relate.from` is the
+// one problem reported for the relate. The grant check runs only on a clean
+// load, so it never guesses a direction.
+func TestParse_RelateBadFromReportsOnlyFrom(t *testing.T) {
+	_, err := parseSample(t, [2]string{"relate: { type: about }", "relate: { type: mentions, from: subjet }"})
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("Parse = %v; want a load error", err)
+	}
+	for _, p := range e.Problems {
+		if strings.HasSuffix(p.Key, ".create.relate") || strings.HasSuffix(p.Key, ".relate.type") {
+			t.Errorf("unexpected problem %s: %s", p.Key, p.Message)
 		}
 	}
 }

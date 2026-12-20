@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 )
@@ -81,7 +82,7 @@ func caldavTestApp(t *testing.T, tasks ...*entity.Entity) *App {
 	}
 	app := newAppFromParts(cfg, meta, f)
 
-	root, err := storage.NewRootedFS(storage.NewMemFS(), t.TempDir())
+	root, err := rooted.New(storage.NewMemFS(), t.TempDir())
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}
@@ -1438,7 +1439,7 @@ func caldavDynamicAppWith(t *testing.T, ents []*entity.Entity, rels []*entity.Re
 	}
 	app := newAppFromParts(cfg, meta, f)
 
-	root, err := storage.NewRootedFS(storage.NewMemFS(), t.TempDir())
+	root, err := rooted.New(storage.NewMemFS(), t.TempDir())
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

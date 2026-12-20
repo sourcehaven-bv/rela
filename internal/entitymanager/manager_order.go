@@ -118,23 +118,15 @@ func validateOrderUpdate(opts entity.RelationOptions, relDef metamodel.RelationD
 	return nil
 }
 
-// maybeRenumberSide walks the siblings matching q, checks whether the
-// finite values at prop have a gap below OrderCollapseThreshold, and if
-// so rewrites them to dense integer ordinals 1.0..N. Two-phase: build
-// the full plan, then apply it. It returns the relations it rewrote so the
-// caller can audit them once the writes are durable.
-//
-// st is the store to read and write: Manager.runRenumberAfterUpdate passes
-// the Tx view, so the scan and the rewrites are one transaction and two
-// concurrent renumbers of one side cannot interleave.
-//
-// Renumber preserves missing-ness: siblings whose value at prop is
-// missing (or non-finite) stay missing. Only siblings that previously
-// had a finite value are redistributed.
-//
-// judged limits the rewrite to edges the relation meta gate judged before
-// the transaction ([renumberAllowed]): when st lists an edge outside it,
-// nothing is rewritten. Nil: accepted, meaning no restriction.
+// maybeRenumberSide rewrites the finite values at prop of the siblings q
+// lists to dense ordinals 1..N when two are closer than
+// OrderCollapseThreshold, and returns the rewritten edges to audit. A sibling
+// without a finite value keeps none. Siblings are keyed by identity, so two
+// tails of one triple are two (TKT-KQXVF7). st is the Tx view; the writes
+// bypass UpdateRelation, which would start another renumber.
+// judged is the verdict of [readableOrderSiblings]: a false edge is absent,
+// and an edge it does not hold aborts the renumber, so an edge created after
+// the check is never rewritten. Nil: accepted, meaning no restriction.
 func maybeRenumberSide(
 	ctx context.Context, st store.Store, q store.RelationQuery, prop string, judged map[entity.RelationKey]bool,
 ) ([]*entity.Relation, error) {
@@ -143,10 +135,14 @@ func maybeRenumberSide(
 		if err != nil {
 			return nil, err
 		}
-		if judged != nil && !judged[r.Identity()] {
+		rewrite, known := judged[r.Identity()]
+		if judged != nil && !known {
 			slog.InfoContext(ctx, "renumber skipped: a sibling appeared after the order-key check",
 				"relType", r.Type, "prop", prop)
 			return nil, nil
+		}
+		if judged != nil && !rewrite {
+			continue
 		}
 		c := *r
 		if r.Properties != nil {
@@ -185,8 +181,6 @@ func maybeRenumberSide(
 		asValues[i] = *r
 	}
 	sorted := SortRelations(asValues, prop)
-	// Keyed by the full identity: two tails of one triple are two siblings
-	// (TKT-KQXVF7), and a triple key would collapse them into one.
 	byKey := make(map[entity.RelationKey]*entity.Relation, len(withValue))
 	for _, r := range withValue {
 		byKey[r.Identity()] = r
@@ -201,9 +195,6 @@ func maybeRenumberSide(
 		plan = append(plan, planEntry{rel: r, newVal: newVal})
 	}
 
-	// Renumber writes go directly to the store rather than through
-	// Manager.UpdateRelation: that method calls runRenumberAfterUpdate, so
-	// routing renumber through it would recurse (renumber → update → renumber).
 	updated := make([]*entity.Relation, 0, len(plan))
 	for _, p := range plan {
 		props := make(map[string]any, len(p.rel.Properties)+1)
@@ -219,73 +210,83 @@ func maybeRenumberSide(
 	return updated, nil
 }
 
-// runRenumberAfterUpdate logs (does not return) renumber failures from
-// the post-update cleanup pass. Called from UpdateRelation when the
-// caller touched a managed order property.
-//
-// Each side runs in its own [store.Transactor.Tx], separate from the
-// caller's update: a renumber failure must not roll back a write that
-// already succeeded. Each rewrite is audited inside its side's transaction,
-// one record per write, as cascadeHost does for cascade deletes. The
-// triggered-by marker distinguishes them from the user-initiated
-// UpdateRelation that spawned them (issue #886).
-//
-// On a [FieldGated] handle a renumber that would rewrite another source's
-// edge runs only when every such source passes the relation meta gate for
-// the order key ([renumberAllowed]); otherwise it is skipped and the values
-// keep their narrow gap until a later write renumbers them. The check runs
-// before the side's Tx; the Tx rewrites nothing when it lists an edge the
-// check did not judge, so an edge created in between is never rewritten.
-func (m *Manager) runRenumberAfterUpdate(ctx context.Context, key entity.RelationKey, touchedOut, touchedIn bool) {
-	from, relType, to := key.From, key.Type, key.To
-	relDef, ok := m.deps.Meta.Relations[relType]
+// renumberPlan holds, per order side, the verdict of [readableOrderSiblings]
+// for the renumber after an explicit order write. A nil side runs none.
+type renumberPlan struct {
+	out, in map[entity.RelationKey]bool
+}
+
+// planRenumber judges, before an explicit order write of the edge at key, the
+// renumber that would follow it on each touched side. It runs the checks of
+// a move (BUG-T0MFVJG): siblings the caller cannot read count as absent, and
+// when the written value collapses a gap among the rest, each one's source
+// must allow the update and the order key, on every handle. A refusal
+// refuses the write. This plan is the only decision; a handler check is early.
+func planRenumber(
+	ctx context.Context, m *Manager, key entity.RelationKey, relDef metamodel.RelationDef,
+	opts entity.RelationOptions, touchedOut, touchedIn bool,
+) (renumberPlan, error) {
+	var plan renumberPlan
+	var err error
+	if touchedOut {
+		if plan.out, err = judgeRenumberSide(ctx, m, key, relDef.OutgoingOrderProperty(), false, opts); err != nil {
+			return renumberPlan{}, err
+		}
+	}
+	if touchedIn {
+		if plan.in, err = judgeRenumberSide(ctx, m, key, relDef.IncomingOrderProperty(), true, opts); err != nil {
+			return renumberPlan{}, err
+		}
+	}
+	return plan, nil
+}
+
+// judgeRenumberSide is [planRenumber] for one side. It returns nil when the
+// write leaves no gap to renumber among the siblings the caller can read.
+func judgeRenumberSide(
+	ctx context.Context, m *Manager, key entity.RelationKey, prop string, incoming bool, opts entity.RelationOptions,
+) (map[entity.RelationKey]bool, error) {
+	value := opts.Properties[prop]
+	if slices.Contains(opts.MetaUnset, prop) {
+		value = nil
+	}
+	follows := func(readable []*entity.Relation) bool { return RenumberFollows(readable, key, prop, value) }
+	judged, rewrites, err := readableOrderSiblings(ctx, m, key, entity.OrderPosition{Incoming: incoming}, follows)
+	if err != nil || !rewrites {
+		return nil, err
+	}
+	if err := checkOrderKeyMeta(ctx, m, key, judged, prop); err != nil {
+		return nil, err
+	}
+	return judged, nil
+}
+
+// runRenumberAfterUpdate runs the renumber [planRenumber] judged, after the
+// update succeeded. Each side runs in its own [store.Transactor.Tx], so a
+// renumber failure is logged and does not undo the update. Each rewrite is
+// audited in that Tx with a renumber triggered-by marker (issue #886).
+func (m *Manager) runRenumberAfterUpdate(ctx context.Context, key entity.RelationKey, plan renumberPlan) {
+	relDef, ok := m.deps.Meta.Relations[key.Type]
 	if !ok {
 		return
 	}
-	renumber := func(q store.RelationQuery, prop string) error {
-		var judged map[entity.RelationKey]bool
-		if fieldGated(m) {
-			vals, err := collectSiblingOrders(ctx, m.deps.Store, q, prop)
-			if err != nil {
-				return err
-			}
-			slices.Sort(vals)
-			if !NeedsRenumber(vals) {
-				return nil
-			}
-			var allowed bool
-			judged, allowed, err = renumberAllowed(ctx, m, key, q, prop)
-			if err != nil {
-				return err
-			}
-			if !allowed {
-				slog.InfoContext(ctx, "renumber skipped: a sibling's source refuses the order key",
-					"relType", relType, "prop", prop)
-				return nil
-			}
+	renumber := func(incoming bool, prop string, judged map[entity.RelationKey]bool) {
+		if judged == nil {
+			return
 		}
-		return auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
-			updated, rErr := maybeRenumberSide(txCtx, view, q, prop, judged)
+		err := auditTx(ctx, m.deps, true, func(txCtx context.Context, view store.Store) error {
+			updated, rErr := maybeRenumberSide(txCtx, view, orderSiblingQuery(key, incoming), prop, judged)
 			if rErr != nil {
 				return rErr
 			}
 			return auditRenumbered(txCtx, m, view, prop, updated)
 		})
-	}
-	if touchedOut {
-		// The outgoing list spans every tail of the source: renumbering is
-		// per source family, not per face.
-		q := store.RelationQuery{From: from, Type: relType}
-		if rErr := renumber(q, relDef.OutgoingOrderProperty()); rErr != nil {
-			slog.Error("renumber outgoing side failed", "from", from, "relType", relType, "err", rErr)
+		if err != nil {
+			slog.ErrorContext(ctx, "renumber failed", "relation", key.String(), "incoming", incoming, "err", err)
 		}
 	}
-	if touchedIn {
-		q := store.RelationQuery{To: to, Type: relType}
-		if rErr := renumber(q, relDef.IncomingOrderProperty()); rErr != nil {
-			slog.Error("renumber incoming side failed", "to", to, "relType", relType, "err", rErr)
-		}
-	}
+	renumber(false, relDef.OutgoingOrderProperty(), plan.out)
+	renumber(true, relDef.IncomingOrderProperty(), plan.in)
 }
 
 // moveRelation is [Manager.UpdateRelation] for a [entity.RelationOptions]
@@ -312,11 +313,11 @@ func moveRelation(
 	if !hasDef || prop == "" {
 		return nil, fmt.Errorf("%w: %s", ErrRelationNotOrderable, key.Type)
 	}
-	readable, rErr := readableOrderSiblings(ctx, m, key, *opts.Position)
+	readable, _, rErr := readableOrderSiblings(ctx, m, key, *opts.Position, alwaysWrites)
 	if rErr != nil {
 		return nil, rErr
 	}
-	if gErr := checkRelationMoveMeta(ctx, m, key, readable, prop); gErr != nil {
+	if gErr := checkOrderKeyMeta(ctx, m, key, readable, prop); gErr != nil {
 		return nil, gErr
 	}
 	keep := func(r *entity.Relation) bool { return readable[r.Identity()] }
@@ -434,34 +435,33 @@ func orderSiblingFilter(key entity.RelationKey, pos entity.OrderPosition) func(*
 	}
 }
 
-// readableOrderSiblings returns the identities of the edges a move of key
-// may read and write: the edges [orderSiblingFilter] keeps whose other
-// endpoint the caller can read, and the moved edge itself, which
-// [Manager.UpdateRelation] gated. The other endpoint is the source on the
-// incoming side and the target on the outgoing side. A sibling the caller
-// cannot read is treated as absent, so it is never authorized, densified,
-// audited or found by a Before or After. The endpoints are read in one
-// header query; the gate runs once per distinct endpoint.
-//
-// On the incoming side it also authorizes an update of every sibling. An
-// edge belongs to its source, so the update UpdateRelation authorized
-// covers the moved edge only, while a densify there rewrites edges of other
-// sources. One denial fails the whole move, before anything is written. It
-// runs before the move's transaction, so the ACL reads stay out of it; the
-// transaction then writes only these edges, which leaves an edge created in
-// between alone.
+// readableOrderSiblings judges the edges on key's order side for a reorder.
+// The map holds every listed edge: true for key and for each sibling
+// [orderSiblingFilter] keeps whose other endpoint the caller can read, false
+// for the rest, which the reorder treats as absent. rewrites is false when
+// writes, given the readable siblings, reports that none is rewritten. On the
+// incoming side it then authorizes an update of each readable sibling's
+// source, since an edge belongs to its source; one denial refuses the write.
+// A missing source has an empty type, which matches no grant. It runs before
+// the write's transaction, which rewrites only true edges.
 func readableOrderSiblings(
 	ctx context.Context, m *Manager, key entity.RelationKey, pos entity.OrderPosition,
-) (map[entity.RelationKey]bool, error) {
+	writes func(readable []*entity.Relation) bool,
+) (judged map[entity.RelationKey]bool, rewrites bool, err error) {
 	keep := orderSiblingFilter(key, pos)
+	judged = map[entity.RelationKey]bool{key: true}
 	var siblings []*entity.Relation
 	var ids []string
 	seenID := map[string]bool{}
 	for r, err := range m.deps.Store.ListRelations(ctx, orderSiblingQuery(key, pos.Incoming)) {
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if !keep(r) || r.Identity() == key {
+		if r.Identity() == key {
+			continue
+		}
+		judged[r.Identity()] = false
+		if !keep(r) {
 			continue
 		}
 		siblings = append(siblings, r)
@@ -472,32 +472,44 @@ func readableOrderSiblings(
 	}
 	eps, err := newEndpointGate(ctx, m, ids, pos.Incoming)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	readable := map[entity.RelationKey]bool{key: true}
+	readable := make([]*entity.Relation, 0, len(siblings))
 	for _, r := range siblings {
-		face := entity.ImplicitFace
-		if pos.Incoming {
-			face = r.FromFace
-		}
-		ok, err := eps.endpointVisible(ctx, siblingEndpoint(r, pos.Incoming), face)
+		ok, err := eps.endpointVisible(ctx, siblingEndpoint(r, pos.Incoming), siblingFace(r, pos.Incoming))
 		if err != nil {
-			return nil, err
+			return nil, false, err
 		}
-		if !ok {
-			continue
+		if ok {
+			readable = append(readable, r)
 		}
+	}
+	if !writes(readable) {
+		return judged, false, nil
+	}
+	for _, r := range readable {
 		if pos.Incoming {
-			// A missing source leaves the type empty, which matches no grant.
-			typ := eps.family(r.From).typ
 			if aErr := m.authorizeAndAudit(ctx,
-				RelationUpdateRequest(m.deps.Meta, key.Type, typ, r.From, r.FromFace)); aErr != nil {
-				return nil, aErr
+				RelationUpdateRequest(m.deps.Meta, key.Type, eps.family(r.From).typ, r.From, r.FromFace)); aErr != nil {
+				return nil, false, aErr
 			}
 		}
-		readable[r.Identity()] = true
+		judged[r.Identity()] = true
 	}
-	return readable, nil
+	return judged, true, nil
+}
+
+// alwaysWrites is the writes argument of [readableOrderSiblings] for a move,
+// which may rewrite any sibling.
+func alwaysWrites([]*entity.Relation) bool { return true }
+
+// siblingFace is the tail the endpoint gate reads r's other endpoint at: the
+// source's tail on the incoming side; a target has no tail.
+func siblingFace(r *entity.Relation, incoming bool) entity.Face {
+	if incoming {
+		return r.FromFace
+	}
+	return entity.ImplicitFace
 }
 
 // siblingEndpoint is the id of r's endpoint that is not shared by every

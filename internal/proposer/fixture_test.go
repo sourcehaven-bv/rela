@@ -24,7 +24,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
@@ -293,7 +294,7 @@ func newKVProposals(t *testing.T) proposals.Store {
 	t.Helper()
 	fs := storage.NewMemFS()
 	require.NoError(t, fs.MkdirAll("/root", 0o755))
-	root, err := storage.NewRootedFS(fs, "/root")
+	root, err := rooted.New(fs, "/root")
 	require.NoError(t, err)
 	kv, err := kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
 	require.NoError(t, err)

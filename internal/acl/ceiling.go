@@ -52,8 +52,8 @@ import (
 // deliberately no baseline-vs-baseline precedence to specify, document, or get
 // wrong. A principal_type matching no baseline is unrestricted.
 
-// PrincipalTypeWebhook is the principal_type of every declarative webhook
-// delivery ([principal.TypeWebhook]). It is re-exported for aclaudit, which
+// PrincipalTypeWebhook is the principal_type of both declarative hooks and
+// IdP deliveries ([principal.TypeWebhook]). It is re-exported for aclaudit, which
 // .go-arch-lint.yml allows to depend on acl only.
 const PrincipalTypeWebhook = principal.TypeWebhook
 

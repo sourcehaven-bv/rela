@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun"
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/flowruntest"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 var t0 = time.Date(2026, 11, 7, 9, 0, 0, 0, time.UTC)
@@ -25,7 +26,7 @@ func newMemKV(t *testing.T) state.KV {
 	t.Helper()
 	mem := storage.NewMemFS()
 	require.NoError(t, mem.MkdirAll("/root", 0o755))
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }
@@ -34,7 +35,7 @@ func newMemKV(t *testing.T) state.KV {
 // lock there, as one process would.
 func newDiskStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), dir)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), dir)
 	require.NoError(t, err)
 	locker, err := filelock.New(filepath.Join(dir, "flow-runs.lock"))
 	require.NoError(t, err)
