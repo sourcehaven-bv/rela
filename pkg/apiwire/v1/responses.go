@@ -1378,9 +1378,11 @@ type NavStatus struct {
 
 // SidebarSpace is one entry of the space switcher.
 type SidebarSpace struct {
-	ID    string `json:"id"`
-	Label string `json:"label"`
-	Icon  string `json:"icon,omitempty"`
+	ShortLabel string   `json:"short_label,omitempty"`
+	PrimaryFor []string `json:"primary_for,omitempty"`
+	ID         string   `json:"id"`
+	Label      string   `json:"label"`
+	Icon       string   `json:"icon,omitempty"`
 	// Home is the SPA href the space opens on, without the space prefix: its
 	// `home:` entry, else the first navigation destination this principal can
 	// see, else "/dashboard".
