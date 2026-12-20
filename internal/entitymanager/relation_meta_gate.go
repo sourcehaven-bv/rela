@@ -62,25 +62,14 @@ func relationMetaVerdict(
 	return nil, nil, nil
 }
 
-// checkRelationMoveMeta is [checkOrderKeyMeta] for a move, on a
-// [FieldGated] handle only: on the data-entry handle the position handler
-// judges the order key (BUG-FQZ5Q1L).
-func checkRelationMoveMeta(
-	ctx context.Context, m *Manager, key entity.RelationKey, readable map[entity.RelationKey]bool, prop string,
-) error {
-	if !fieldGated(m) {
-		return nil
-	}
-	return checkOrderKeyMeta(ctx, m, key, readable, prop)
-}
-
 // checkOrderKeyMeta asks the [FieldWriteGate] whether the caller may write
 // the order key prop of the edges true in readable, the verdict of
 // [readableOrderSiblings], and records a refusal as a denied write. It
 // judges once per source tail, the edge at key's first. On the incoming side
-// a reorder rewrites edges of other sources (BUG-T0MFVJG). It skips an
-// elevated or cascade handle, whose writes skip the gate. It runs before the
-// write's transaction, which writes only true edges.
+// a move or a renumber rewrites edges of other sources (BUG-FQZ5Q1L,
+// BUG-T0MFVJG), so it runs on every handle; a handler check is only early.
+// It skips an elevated or cascade handle, whose writes skip the gate. It runs
+// before the write's transaction, which writes only true edges.
 func checkOrderKeyMeta(
 	ctx context.Context, m *Manager, key entity.RelationKey, readable map[entity.RelationKey]bool, prop string,
 ) error {

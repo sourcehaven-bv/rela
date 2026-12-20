@@ -92,6 +92,7 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case writeForbiddenIfACLDenied(w, r, err):
+	case writeFieldWriteRefused(w, r, err):
 	case errors.Is(err, entitymanager.ErrOrderRefNotSibling):
 		writeV1Error(w, r, http.StatusNotFound, "not_found", entityNotFoundTitle, "")
 	case errors.Is(err, entitymanager.ErrInvalidOrderPosition):

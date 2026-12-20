@@ -317,7 +317,7 @@ func moveRelation(
 	if rErr != nil {
 		return nil, rErr
 	}
-	if gErr := checkRelationMoveMeta(ctx, m, key, readable, prop); gErr != nil {
+	if gErr := checkOrderKeyMeta(ctx, m, key, readable, prop); gErr != nil {
 		return nil, gErr
 	}
 	keep := func(r *entity.Relation) bool { return readable[r.Identity()] }
