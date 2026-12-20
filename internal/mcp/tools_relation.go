@@ -37,7 +37,7 @@ func (s *Server) handleListRelations(
 	all := make([]*entity.Relation, 0)
 	for r, err := range d.Store.ListRelations(ctx, q) {
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		all = append(all, r)
 	}
@@ -52,7 +52,7 @@ func (s *Server) handleListRelations(
 		Relations []relationJSON `json:"relations"`
 	}{total, max(offset, 0)+len(all) < total, convertStoreRelationsList(all)})
 	if err != nil { // coverage-ignore: defensive: relation DTOs of strings and YAML-derived maps; cannot fail.
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }
@@ -64,17 +64,17 @@ func (s *Server) handleCreateRelation(
 	args := newToolRequest(request)
 	fromID, err := args.RequireString("from")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	fromID = trimID(fromID)
 	relType, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	relType = strings.TrimSpace(relType)
 	toID, err := args.RequireString("to")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	toID = trimID(toID)
 
@@ -96,7 +96,7 @@ func (s *Server) handleCreateRelation(
 	}
 	from, tailErr := relationTail(ctx, snap.deps.Store, snap.deps.Meta, fromID, relType)
 	if tailErr != nil {
-		return errorResult(tailErr.Error()), nil
+		return toolErrorResult(ctx, tailErr), nil
 	}
 
 	key := entity.RelationKey{From: from.ID, FromFace: from.Face, Type: relType, To: toID}
@@ -106,7 +106,7 @@ func (s *Server) handleCreateRelation(
 	}
 
 	if _, createErr := snap.deps.EntityManager.CreateRelation(ctx, key, opts); createErr != nil {
-		return errorResult(createErr.Error()), nil
+		return toolErrorResult(ctx, createErr), nil
 	}
 
 	return textResult(
@@ -120,23 +120,23 @@ func (s *Server) handleDeleteRelation(
 	args := newToolRequest(request)
 	fromID, err := args.RequireString("from")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	fromID = trimID(fromID)
 	relType, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	relType = strings.TrimSpace(relType)
 	toID, err := args.RequireString("to")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	toID = trimID(toID)
 
 	from, tailErr := relationTail(ctx, snap.deps.Store, snap.deps.Meta, fromID, relType)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](tailErr); ok {
-		return errorResult(amb.Error()), nil
+		return toolErrorResult(ctx, amb), nil
 	}
 	if tailErr != nil || !edgeVisible(ctx, snap.deps.Store, from, relType, toID) {
 		return errorResult(
@@ -146,7 +146,7 @@ func (s *Server) handleDeleteRelation(
 	delErr := snap.deps.EntityManager.DeleteRelation(ctx,
 		entity.RelationKey{From: from.ID, FromFace: from.Face, Type: relType, To: toID})
 	if delErr != nil {
-		return errorResult(delErr.Error()), nil
+		return toolErrorResult(ctx, delErr), nil
 	}
 
 	return textResult(
@@ -169,13 +169,13 @@ func relationTail(
 			return entity.Ref{}, err
 		}
 		if err != nil {
-			return entity.Ref{}, errors.New("entity not found: " + addr)
+			return entity.Ref{}, refuse("entity not found: " + addr)
 		}
 		return ref, nil
 	}
 	ref, err := entity.ParseRef(addr)
 	if err != nil {
-		return entity.Ref{}, errors.New("entity not found: " + addr)
+		return entity.Ref{}, refuse("entity not found: " + addr)
 	}
 	return ref, nil
 }

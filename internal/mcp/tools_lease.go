@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math"
 	"strings"
@@ -162,20 +161,20 @@ func leaseTime(t time.Time) string { return t.UTC().Format(time.RFC3339) }
 func (h leaseHandler) handleClaim(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	id = trimID(id)
 	ttl, err := leaseTTL(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	label, err := optionalString(args, "label")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	status, err := optionalString(args, leaseStatusArg)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	req := lease.ClaimRequest{Addr: id, TTL: ttl}
 	if label != nil {
@@ -194,16 +193,16 @@ func (h leaseHandler) handleClaim(ctx context.Context, args toolRequest) *mcpgo.
 func (h leaseHandler) handleRenew(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	leaseID, err := args.RequireString(leaseIDArg)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	leaseID = strings.TrimSpace(leaseID)
 	ttl, err := leaseTTL(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	status, err := optionalString(args, leaseStatusArg)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	l, err := h.svc.Renew(ctx, leaseID, ttl, status)
 	if err != nil {
@@ -215,7 +214,7 @@ func (h leaseHandler) handleRenew(ctx context.Context, args toolRequest) *mcpgo.
 func (h leaseHandler) handleRelease(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	leaseID, err := args.RequireString(leaseIDArg)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	leaseID = strings.TrimSpace(leaseID)
 	if err := h.svc.Release(ctx, leaseID); err != nil {
@@ -249,7 +248,7 @@ func leaseTTL(args toolRequest) (time.Duration, error) {
 	}
 	f, ok := raw.(float64)
 	if !ok || math.IsNaN(f) || f != math.Trunc(f) || f < lease.MinTTL.Seconds() || f > lease.MaxTTL.Seconds() {
-		return 0, fmt.Errorf("%s: whole seconds from %d to %d", leaseTTLArg,
+		return 0, refusef("%s: whole seconds from %d to %d", leaseTTLArg,
 			int(lease.MinTTL/time.Second), int(lease.MaxTTL/time.Second))
 	}
 	return time.Duration(f * float64(time.Second)), nil

@@ -148,7 +148,7 @@ func proposing(s *Server, handler mcpgo.ToolHandler) mcpgo.ToolHandler {
 	return func(ctx context.Context, req *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error) {
 		id, err := changesetOf(newToolRequest(req))
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		if writemode.From(ctx) != writemode.Live {
 			return proposeCall(ctx, s, id, req, handler)
@@ -169,7 +169,7 @@ func changesetOf(args toolRequest) (string, error) {
 	}
 	id, ok := raw.(string)
 	if !ok {
-		return "", errors.New("argument `changeset` is not a string")
+		return "", refuse("argument `changeset` is not a string")
 	}
 	return strings.TrimSpace(id), nil
 }
@@ -184,11 +184,11 @@ func proposeCall(
 	snap := snapshotFor(ctx, s)
 	session, err := openSession(ctx, s, snap.deps.Proposals, id)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	rows, err := visibility.WithCreatedRows(snap.deps.Store, session)
 	if err != nil { // coverage-ignore: both arguments are set
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	deps := snap.deps
 	deps.Store = proposalReader{GraphReader: deps.Store, rows: rows}

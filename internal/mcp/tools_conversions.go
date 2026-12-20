@@ -106,7 +106,7 @@ func (h conversionHandler) handleListConversions(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 	if refused := wholeEntityRef(id); refused != nil {
@@ -180,7 +180,7 @@ func (h conversionHandler) handleConvertEntity(
 	ctx context.Context, request *mcpgo.CallToolRequest,
 ) (*mcpgo.CallToolResult, error) {
 	args := newToolRequest(request)
-	req, refused := conversionRequestFrom(args)
+	req, refused := conversionRequestFrom(ctx, args)
 	if refused != nil {
 		return refused, nil
 	}
@@ -196,7 +196,7 @@ func (h conversionHandler) handleConvertEntity(
 
 	preview, err := h.conv.Preview(ctx, req)
 	if err != nil {
-		return conversionErrorResult(addr, err), nil
+		return conversionErrorResult(ctx, addr, err), nil
 	}
 	view := previewView(preview)
 	if args.GetBool("dry_run", false) {
@@ -221,7 +221,7 @@ func (h conversionHandler) handleConvertEntity(
 	defer h.watcher.Resume()
 	res, err := h.conv.Convert(ctx, req)
 	if err != nil {
-		return conversionErrorResult(addr, err), nil
+		return conversionErrorResult(ctx, addr, err), nil
 	}
 	return jsonResult(conversionResultView{
 		Definition: res.Definition, OldID: res.OldID, ID: res.Entity.ID,
@@ -232,30 +232,32 @@ func (h conversionHandler) handleConvertEntity(
 
 // conversionRequestFrom reads convert_entity's arguments. A refusal is
 // returned as the tool result.
-func conversionRequestFrom(args toolRequest) (entitymanager.ConversionRequest, *mcpgo.CallToolResult) {
+func conversionRequestFrom(
+	ctx context.Context, args toolRequest,
+) (entitymanager.ConversionRequest, *mcpgo.CallToolResult) {
 	var req entitymanager.ConversionRequest
 	addr, err := args.RequireString("id")
 	if err != nil {
-		return req, errorResult(err.Error())
+		return req, toolErrorResult(ctx, err)
 	}
 	id, face, err := entity.ParseStateRef(trimID(addr))
 	if err != nil {
-		return req, errorResult(err.Error())
+		return req, toolErrorResult(ctx, err)
 	}
 	req.SourceID = id
 	if !face.IsImplicit() {
 		req.SourceFace = face.String()
 	}
 	if req.Definition, err = args.RequireString("conversion"); err != nil {
-		return req, errorResult(err.Error())
+		return req, toolErrorResult(ctx, err)
 	}
 	if target, tErr := optionalString(args, "target_id"); tErr != nil {
-		return req, errorResult(tErr.Error())
+		return req, toolErrorResult(ctx, tErr)
 	} else if target != nil {
 		req.TargetID = trimID(*target)
 	}
 	if content, cErr := optionalString(args, "content"); cErr != nil {
-		return req, errorResult(cErr.Error())
+		return req, toolErrorResult(ctx, cErr)
 	} else if content != nil {
 		req.Content = content
 	}
@@ -285,7 +287,7 @@ func conversionRequestFrom(args toolRequest) (entitymanager.ConversionRequest, *
 
 // conversionErrorResult answers a refused or failed conversion, in the order
 // the HTTP endpoint maps them: an input error may wrap a denial.
-func conversionErrorResult(addr string, err error) *mcpgo.CallToolResult {
+func conversionErrorResult(ctx context.Context, addr string, err error) *mcpgo.CallToolResult {
 	var forbidden *acl.ForbiddenError
 	var fieldDenied *affordances.FieldWriteError
 	switch {
@@ -300,5 +302,5 @@ func conversionErrorResult(addr string, err error) *mcpgo.CallToolResult {
 	case errors.Is(err, entitymanager.ErrEntityAlreadyExists):
 		return errorResult("conflict: the target ID is already taken")
 	}
-	return writeErrorResult(err)
+	return writeErrorResult(ctx, err)
 }

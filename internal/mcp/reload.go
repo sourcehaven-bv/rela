@@ -58,12 +58,17 @@ func (p *snapshotProvider) publish(s *snapshot) { p.ptr.Store(s) }
 // re-reads the snapshot on every call.
 //
 // Generic over the group and over the request/result types so one helper covers
-// tools, resources and prompts alike.
+// tools, resources and prompts alike. A handler error passes through
+// [protocolError], so a backend fault does not reach the client as text.
 func bind[G, Req, Res any](
 	s *Server, sel func(handlerSet) G, method func(G, context.Context, Req) (Res, error),
 ) func(context.Context, Req) (Res, error) {
 	return func(ctx context.Context, req Req) (Res, error) {
-		return method(sel(snapshotFor(ctx, s).handlers), ctx, req)
+		res, err := method(sel(snapshotFor(ctx, s).handlers), ctx, req)
+		if err != nil {
+			return res, protocolError(ctx, err)
+		}
+		return res, nil
 	}
 }
 

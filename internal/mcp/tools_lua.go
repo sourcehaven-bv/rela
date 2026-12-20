@@ -62,7 +62,7 @@ func (h luaHandler) handleLuaEval(ctx context.Context, req *mcpgo.CallToolReques
 	in := newToolRequest(req)
 	code, err := in.RequireString("code")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	// Capture output
@@ -141,7 +141,7 @@ func (h luaHandler) handleLuaRun(ctx context.Context, req *mcpgo.CallToolRequest
 	// (os.Root on disk) and serve a script carried in the project database.
 	scriptSource, err := h.writeDeps.ReadScript(ctx, scriptsDir, path)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, Refusal(err)), nil
 	}
 	scriptContent := []byte(scriptSource)
 

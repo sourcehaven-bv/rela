@@ -174,19 +174,19 @@ func toolAcceptCommentSuggestion() *mcpgo.Tool {
 }
 
 // commentOpResult answers a failed comment operation.
-func commentOpResult(err error) *mcpgo.CallToolResult {
+func commentOpResult(ctx context.Context, err error) *mcpgo.CallToolResult {
 	var opErr *comments.OpError
 	if errors.As(err, &opErr) {
-		return errorResult(opErr.Error())
+		return toolErrorResult(ctx, opErr)
 	}
-	return errorResult("comment operation failed: " + err.Error())
+	return toolErrorResult(ctx, fmt.Errorf("comment operation failed: %w", err))
 }
 
 // jsonResult marshals v as the tool's text result.
 func jsonResult(v any) *mcpgo.CallToolResult {
 	text, err := json.MarshalIndent(v, "", "  ")
 	if err != nil {
-		return errorResult(err.Error())
+		return unexpectedErrorResult(err)
 	}
 	return textResult(string(text))
 }
@@ -206,7 +206,7 @@ func commentTarget(args toolRequest, withCommentID bool) (address, commentID str
 	}
 	commentID = strings.TrimSpace(commentID)
 	if commentID == "" {
-		return "", "", errors.New("comment_id must not be empty")
+		return "", "", refuse("comment_id must not be empty")
 	}
 	return address, commentID, nil
 }
@@ -234,7 +234,7 @@ func optionalBool(args toolRequest, key string) (*bool, error) {
 	}
 	b, ok := v.(bool)
 	if !ok {
-		return nil, fmt.Errorf("argument %q is not a boolean", key)
+		return nil, refusef("argument %q is not a boolean", key)
 	}
 	return &b, nil
 }
@@ -244,11 +244,11 @@ func (h commentHandler) handleListComments(
 ) (*mcpgo.CallToolResult, error) {
 	address, _, err := commentTarget(newToolRequest(request), false)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	list, err := h.reader.ListComments(ctx, address)
 	if err != nil {
-		return commentOpResult(err), nil
+		return commentOpResult(ctx, err), nil
 	}
 	return jsonResult(struct {
 		Comments []comments.View `json:"comments"`
@@ -261,15 +261,15 @@ func (h commentHandler) handleAddComment(
 	args := newToolRequest(request)
 	address, _, err := commentTarget(args, false)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	body, err := args.RequireString("body")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	kind, err := args.RequireString("anchor")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	in := comments.AddInput{Kind: comments.AnchorKind(kind), Body: body}
 	for key, dst := range map[string]*string{
@@ -277,18 +277,18 @@ func (h commentHandler) handleAddComment(
 	} {
 		v, argErr := optionalString(args, key)
 		if argErr != nil {
-			return errorResult(argErr.Error()), nil
+			return toolErrorResult(ctx, argErr), nil
 		}
 		if v != nil {
 			*dst = *v
 		}
 	}
 	if in.Replacement, err = optionalString(args, "replacement"); err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	created, err := h.adder.AddComment(ctx, address, in)
 	if err != nil {
-		return commentOpResult(err), nil
+		return commentOpResult(ctx, err), nil
 	}
 	return jsonResult(created), nil
 }
@@ -299,21 +299,21 @@ func (h commentHandler) handleUpdateComment(
 	args := newToolRequest(request)
 	address, commentID, err := commentTarget(args, true)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	body, err := optionalString(args, "body")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	resolved, err := optionalBool(args, "resolved")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	if body == nil && resolved == nil {
 		return errorResult("nothing to update: pass body, resolved, or both"), nil
 	}
 	if err := h.writer.UpdateComment(ctx, address, commentID, body, resolved); err != nil {
-		return commentOpResult(err), nil
+		return commentOpResult(ctx, err), nil
 	}
 	return textResult("Updated comment " + commentID), nil
 }
@@ -323,10 +323,10 @@ func (h commentHandler) handleDeleteComment(
 ) (*mcpgo.CallToolResult, error) {
 	address, commentID, err := commentTarget(newToolRequest(request), true)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	if err := h.writer.DeleteComment(ctx, address, commentID); err != nil {
-		return commentOpResult(err), nil
+		return commentOpResult(ctx, err), nil
 	}
 	return textResult("Deleted comment " + commentID), nil
 }
@@ -336,11 +336,11 @@ func (h commentHandler) handleAcceptSuggestion(
 ) (*mcpgo.CallToolResult, error) {
 	address, commentID, err := commentTarget(newToolRequest(request), true)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	accepted, err := h.writer.AcceptSuggestion(ctx, address, commentID)
 	if err != nil {
-		return commentOpResult(err), nil
+		return commentOpResult(ctx, err), nil
 	}
 	return jsonResult(accepted), nil
 }

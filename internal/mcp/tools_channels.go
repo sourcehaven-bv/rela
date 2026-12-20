@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"fmt"
 	"log/slog"
 	"math"
 	"strconv"
@@ -262,7 +261,7 @@ func channelTool(
 				// As in principalMiddleware: the cause is logged, the client
 				// gets a fixed message.
 				slog.WarnContext(ctx, "mcp: could not resolve the caller's channel identity", "err", err)
-				return errorResult(errIdentityUnresolved.Error()), nil
+				return toolErrorResult(ctx, errIdentityUnresolved), nil
 			}
 			ctx = bound
 		}
@@ -526,12 +525,12 @@ func channelJSON(v any) *mcpgo.CallToolResult {
 func (h channelHandler) handleList(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	id = trimID(id)
 	state, err := optionalString(args, "state")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	var st realtime.State
 	if state != nil {
@@ -550,11 +549,11 @@ func (h channelHandler) handleList(ctx context.Context, args toolRequest) *mcpgo
 func (h channelHandler) handleRead(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	req, err := readRequest(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	req.LogOnly, req.Actions = h.refuseSignals, true
 	got, err := h.reader.Read(ctx, addr, req)
@@ -568,7 +567,7 @@ func (h channelHandler) handleRead(ctx context.Context, args toolRequest) *mcpgo
 func (h channelHandler) handleSession(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	got, err := h.sessions.Session(ctx, addr)
 	if err != nil {
@@ -604,7 +603,7 @@ func readRequest(args toolRequest) (realtime.ReadRequest, error) {
 		cursors++
 	}
 	if cursors > 1 {
-		return req, errors.New("name at most one of after_rev, after and before")
+		return req, refuse("name at most one of after_rev, after and before")
 	}
 	if threadErr := threadArgs(args, &req); threadErr != nil {
 		return req, threadErr
@@ -616,7 +615,7 @@ func readRequest(args toolRequest) (realtime.ReadRequest, error) {
 	case limit == nil:
 		req.Limit = chanDefaultLimit
 	case *limit > chanMaxLimit:
-		return req, fmt.Errorf("limit: at most %d", chanMaxLimit)
+		return req, refusef("limit: at most %d", chanMaxLimit)
 	default:
 		req.Limit = int(*limit)
 	}
@@ -651,7 +650,7 @@ func threadArgs(args toolRequest, req *realtime.ReadRequest) error {
 	}
 	req.Stream = top != nil && *top
 	if req.Thread > 0 && req.Stream {
-		return errors.New("name at most one of thread and top")
+		return refuse("name at most one of thread and top")
 	}
 	return nil
 }
@@ -659,23 +658,23 @@ func threadArgs(args toolRequest, req *realtime.ReadRequest) error {
 func (h channelHandler) handlePost(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	typ, err := args.RequireString("message_type")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	props, err := propsArg(args, false)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	replyTo, err := wholeArg(args, "reply_to", 1)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	expect, err := wholeArg(args, "expect_generation", 0)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	if hasFilesArg(args) {
 		// A post with files shares the upload slots of attach_file.
@@ -687,7 +686,7 @@ func (h channelHandler) handlePost(ctx context.Context, args toolRequest) *mcpgo
 	}
 	files, err := filesArg(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	in := realtime.PostInput{
 		Type: typ, Props: props, LogOnly: h.refuseSignals, ExpectGeneration: expect, Files: files,
@@ -712,15 +711,15 @@ func (h channelHandler) handlePost(ctx context.Context, args toolRequest) *mcpgo
 func (h channelHandler) handlePostBatch(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	msgs, err := batchArg(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	expect, err := wholeArg(args, "expect_generation", 0)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	got, err := h.writer.PostBatch(ctx, addr, realtime.BatchInput{Messages: msgs, ExpectGeneration: expect})
 	if err != nil {
@@ -736,27 +735,27 @@ func (h channelHandler) handlePostBatch(ctx context.Context, args toolRequest) *
 func batchArg(args toolRequest) ([]realtime.BatchMessage, error) {
 	raw, ok := args.GetArguments()[chanMessagesArg].([]any)
 	if !ok {
-		return nil, fmt.Errorf("argument %q must be an array of {message_type, props}", chanMessagesArg)
+		return nil, refusef("argument %q must be an array of {message_type, props}", chanMessagesArg)
 	}
 	out := make([]realtime.BatchMessage, len(raw))
 	for i, item := range raw {
 		m, ok := item.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("messages[%d] must be an object {message_type, props}", i)
+			return nil, refusef("messages[%d] must be an object {message_type, props}", i)
 		}
 		for k := range m {
 			if k != "message_type" && k != chanPropsArg {
-				return nil, fmt.Errorf("messages[%d] has field %q; an item takes message_type and props", i, k)
+				return nil, refusef("messages[%d] has field %q; an item takes message_type and props", i, k)
 			}
 		}
 		typ, ok := m["message_type"].(string)
 		if !ok || typ == "" {
-			return nil, fmt.Errorf("messages[%d] needs a message_type", i)
+			return nil, refusef("messages[%d] needs a message_type", i)
 		}
 		props := map[string]any{}
 		if p, present := m[chanPropsArg]; present && p != nil {
 			if props, ok = p.(map[string]any); !ok {
-				return nil, fmt.Errorf("messages[%d].props is not an object", i)
+				return nil, refusef("messages[%d].props is not an object", i)
 			}
 		}
 		out[i] = realtime.BatchMessage{Type: typ, Props: props}
@@ -767,11 +766,11 @@ func batchArg(args toolRequest) ([]realtime.BatchMessage, error) {
 func (h channelHandler) handleEdit(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, seq, err := messageAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	props, err := propsArg(args, true)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	got, err := h.writer.Edit(ctx, addr, seq, props)
 	if err != nil {
@@ -783,11 +782,11 @@ func (h channelHandler) handleEdit(ctx context.Context, args toolRequest) *mcpgo
 func (h channelHandler) handleRemove(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, seq, err := messageAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	reason, err := optionalString(args, "reason")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	var r string
 	if reason != nil {
@@ -803,11 +802,11 @@ func (h channelHandler) handleRemove(ctx context.Context, args toolRequest) *mcp
 func (h channelHandler) handleCreate(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	title, err := optionalString(args, "title")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	var in realtime.CreateInput
 	if title != nil {
@@ -823,11 +822,11 @@ func (h channelHandler) handleCreate(ctx context.Context, args toolRequest) *mcp
 func (h channelHandler) handleMarkRead(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, err := channelAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	seq, err := wholeArg(args, chanSeqArg, 0)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	got, err := h.marker.MarkRead(ctx, addr, seq)
 	if err != nil {
@@ -869,7 +868,7 @@ func messageAddress(args toolRequest) (realtime.RawAddress, int64, error) {
 		return addr, 0, err
 	}
 	if seq == nil {
-		return addr, 0, fmt.Errorf("required argument %q not found", chanSeqArg)
+		return addr, 0, refusef("required argument %q not found", chanSeqArg)
 	}
 	return addr, *seq, nil
 }
@@ -884,7 +883,7 @@ func wholeArg(args toolRequest, key string, lowest int64) (*int64, error) {
 	}
 	f, ok := raw.(float64)
 	if !ok || math.IsNaN(f) || f != math.Trunc(f) || f < float64(lowest) || f > 1<<53 {
-		return nil, fmt.Errorf("%s: a whole number of at least %d", key, lowest)
+		return nil, refusef("%s: a whole number of at least %d", key, lowest)
 	}
 	n := int64(f)
 	return &n, nil
@@ -895,13 +894,13 @@ func propsArg(args toolRequest, need bool) (map[string]any, error) {
 	raw, present := args.GetArguments()[chanPropsArg]
 	if !present || raw == nil {
 		if need {
-			return nil, fmt.Errorf("required argument %q not found", chanPropsArg)
+			return nil, refusef("required argument %q not found", chanPropsArg)
 		}
 		return map[string]any{}, nil
 	}
 	props, ok := raw.(map[string]any)
 	if !ok {
-		return nil, fmt.Errorf("argument %q is not an object", chanPropsArg)
+		return nil, refusef("argument %q is not an object", chanPropsArg)
 	}
 	return props, nil
 }

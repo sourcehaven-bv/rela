@@ -21,9 +21,9 @@ const worldArgDescription = "World to read in (see list_worlds). A world picks o
 // remote server supplies it; it applies the same lookup and world grant as
 // `?world=` on the data-entry API.
 type WorldSelector interface {
-	// SelectWorld returns the world name selects. An unknown world, or one
-	// the ctx principal may not read, is an error whose message is safe to
-	// show the caller.
+	// SelectWorld returns the world name selects. Every error's message is
+	// safe to show the caller: an unknown world, one the ctx principal may
+	// not read, or a fixed text for a fault, whose cause the selector logs.
 	SelectWorld(ctx context.Context, name string) (store.WorldScope, error)
 	// WorldReadable reports whether the ctx principal may select name.
 	WorldReadable(ctx context.Context, name string) (bool, error)
@@ -52,7 +52,7 @@ func selectWorld(
 	}
 	scope, err := d.Worlds.SelectWorld(ctx, name)
 	if err != nil {
-		return ctx, store.WorldScope{}, errorResult(err.Error())
+		return ctx, store.WorldScope{}, toolErrorResult(ctx, Refusal(err))
 	}
 	return visibility.WithReadWorld(ctx, visibility.WorldOf(scope)), scope, nil
 }
@@ -136,7 +136,7 @@ func handleListWorlds(ctx context.Context, deps Deps) *mcpgo.CallToolResult {
 	}
 	text, err := marshalJSON(out)
 	if err != nil { // coverage-ignore: defensive: out holds only strings, bools and string slices.
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	return textResult(text)
 }

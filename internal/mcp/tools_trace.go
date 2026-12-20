@@ -37,7 +37,7 @@ func (h traceHandler) handleTrace(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 	if refused := wholeEntityRef(id); refused != nil {
@@ -74,7 +74,7 @@ func (h traceHandler) handleTrace(
 
 	text, err := convertTraceResult(ctx, result, h.meta)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }
@@ -85,12 +85,12 @@ func (h traceHandler) handleFindPath(
 	args := newToolRequest(request)
 	from, err := args.RequireString("from")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	from = trimID(from)
 	to, err := args.RequireString("to")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	to = trimID(to)
 	for _, ref := range []string{from, to} {
@@ -125,7 +125,7 @@ func (h traceHandler) handleFindPath(
 		return displayTitle(h.meta, e), entityURL(ctx, e.Type, e.Ref())
 	})
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }

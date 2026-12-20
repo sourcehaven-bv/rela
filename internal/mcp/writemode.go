@@ -44,5 +44,5 @@ func refuseWriteTool(ctx context.Context, s *Server, name string) *mcpgo.CallToo
 	if sink := s.deps().Attachments.Audit; sink != nil {
 		sink.Record(audit.WriteModeRefusal(ctx, "mcp:"+name))
 	}
-	return errorResult(err.Error())
+	return toolErrorResult(ctx, err)
 }

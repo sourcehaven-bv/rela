@@ -88,17 +88,17 @@ func (h schemaResourceHandler) handleReadEntity(
 	parts := strings.TrimPrefix(uri, "rela://entity/")
 	segments := strings.SplitN(parts, "/", 2)
 	if len(segments) != 2 {
-		return nil, fmt.Errorf("invalid entity URI: %s", uri)
+		return nil, refusef("invalid entity URI: %s", uri)
 	}
 	entityType, id := segments[0], segments[1]
 
 	st := h.store
 	e, getErr := st.Resolve(ctx, id)
 	if getErr != nil {
-		return nil, fmt.Errorf("entity not found: %s", id)
+		return nil, refusef("entity not found: %s", id)
 	}
 	if e.Type != entityType {
-		return nil, fmt.Errorf("entity %s is type %s, not %s", id, e.Type, entityType)
+		return nil, refusef("entity %s is type %s, not %s", id, e.Type, entityType)
 	}
 
 	text, err := convertStoreEntity(ctx, e, st, h.meta, entityView{relations: true, content: true})
@@ -124,7 +124,7 @@ func (h schemaResourceHandler) handleReadRelation(
 	parts := strings.TrimPrefix(uri, "rela://relation/")
 	segments := strings.SplitN(parts, "/", 3)
 	if len(segments) != 3 {
-		return nil, fmt.Errorf("invalid relation URI: %s", uri)
+		return nil, refusef("invalid relation URI: %s", uri)
 	}
 	fromID, relType, toID := segments[0], segments[1], segments[2]
 	// A client that expands the URI template percent-encodes `@`, so the
@@ -136,7 +136,7 @@ func (h schemaResourceHandler) handleReadRelation(
 	// for a content edge, as in the relation's text key.
 	tail, parseErr := entity.ParseRef(fromID)
 	if parseErr != nil {
-		return nil, fmt.Errorf("relation not found: %s --%s--> %s", fromID, relType, toID)
+		return nil, refusef("relation not found: %s --%s--> %s", fromID, relType, toID)
 	}
 
 	st := h.store
@@ -144,7 +144,7 @@ func (h schemaResourceHandler) handleReadRelation(
 		From: tail.ID, FromFace: tail.Face, Type: relType, To: toID,
 	})
 	if getErr != nil {
-		return nil, fmt.Errorf("relation not found: %s --%s--> %s", fromID, relType, toID)
+		return nil, refusef("relation not found: %s --%s--> %s", fromID, relType, toID)
 	}
 
 	text, err := convertStoreRelation(relation)

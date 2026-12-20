@@ -4,8 +4,6 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"errors"
-	"fmt"
 	"log/slog"
 	"strings"
 	"time"
@@ -122,11 +120,11 @@ type appendRow struct {
 func (h recordHandler) handleAppend(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	typ, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	rows, err := appendRows(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	in := make([]records.Input, len(rows))
 	for i, r := range rows {
@@ -146,7 +144,7 @@ func (h recordHandler) handleAppend(ctx context.Context, args toolRequest) *mcpg
 // numbers kept as text, so a decimal never passes through a float.
 func appendRows(args toolRequest) ([]appendRow, error) {
 	if args.req == nil || args.req.Params == nil {
-		return nil, errors.New("missing required argument: rows")
+		return nil, refuse("missing required argument: rows")
 	}
 	var body struct {
 		Rows []appendRow `json:"rows"`
@@ -154,10 +152,10 @@ func appendRows(args toolRequest) ([]appendRow, error) {
 	dec := json.NewDecoder(bytes.NewReader(args.req.Params.Arguments))
 	dec.UseNumber()
 	if err := dec.Decode(&body); err != nil {
-		return nil, errors.New("rows: each row is {owner, ts, fields}")
+		return nil, refuse("rows: each row is {owner, ts, fields}")
 	}
 	if len(body.Rows) == 0 {
-		return nil, errors.New("rows: at least one row is required")
+		return nil, refuse("rows: at least one row is required")
 	}
 	return body.Rows, nil
 }
@@ -165,15 +163,15 @@ func appendRows(args toolRequest) ([]appendRow, error) {
 func (h recordHandler) handleList(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	typ, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	owner, err := args.RequireString("owner")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	from, to, err := recordRange(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	page, err := h.svc.List(ctx, typ, trimID(owner), records.ListQuery{
 		From: from, To: to, After: args.GetString("after", ""), Limit: args.GetInt("limit", 0),
@@ -187,11 +185,11 @@ func (h recordHandler) handleList(ctx context.Context, args toolRequest) *mcpgo.
 func (h recordHandler) handleAggregate(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	typ, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	from, to, err := recordRange(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	bucket, err := records.ParseBucket(args.GetString("bucket", ""))
 	if err != nil {
@@ -221,7 +219,7 @@ func recordRange(args toolRequest) (from, to time.Time, err error) {
 		}
 		t, perr := time.Parse(time.RFC3339Nano, s)
 		if perr != nil {
-			return time.Time{}, time.Time{}, fmt.Errorf("%s: an RFC 3339 time", key)
+			return time.Time{}, time.Time{}, refusef("%s: an RFC 3339 time", key)
 		}
 		out[i] = t
 	}

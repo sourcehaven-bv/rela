@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"encoding/base64"
-	"errors"
 	"fmt"
 	"io"
 	"strconv"
@@ -73,20 +72,20 @@ func filesArg(args toolRequest) ([]realtime.FileInput, error) {
 	}
 	items, ok := raw.([]any)
 	if !ok {
-		return nil, fmt.Errorf("argument %q is not an array", chanFilesArg)
+		return nil, refusef("argument %q is not an array", chanFilesArg)
 	}
 	if len(items) > realtime.MaxFilesPerMessage {
-		return nil, fmt.Errorf("%s: at most %d files", chanFilesArg, realtime.MaxFilesPerMessage)
+		return nil, refusef("%s: at most %d files", chanFilesArg, realtime.MaxFilesPerMessage)
 	}
 	out := make([]realtime.FileInput, 0, len(items))
 	total := 0
 	for i, item := range items {
 		f, err := fileItem(item)
 		if err != nil {
-			return nil, fmt.Errorf("%s[%d]: %w", chanFilesArg, i, err)
+			return nil, refusef("%s[%d]: %w", chanFilesArg, i, err)
 		}
 		if total += len(f.Data); total > realtime.MaxMessageFileBytes {
-			return nil, fmt.Errorf("%s: over %d bytes together", chanFilesArg, realtime.MaxMessageFileBytes)
+			return nil, refusef("%s: over %d bytes together", chanFilesArg, realtime.MaxMessageFileBytes)
 		}
 		out = append(out, f)
 	}
@@ -96,11 +95,11 @@ func filesArg(args toolRequest) ([]realtime.FileInput, error) {
 func fileItem(item any) (realtime.FileInput, error) {
 	m, ok := item.(map[string]any)
 	if !ok {
-		return realtime.FileInput{}, errors.New("not an object")
+		return realtime.FileInput{}, refuse("not an object")
 	}
 	for k := range m {
 		if k != "property" && k != "file_name" && k != "content" {
-			return realtime.FileInput{}, fmt.Errorf("unknown key %q", k)
+			return realtime.FileInput{}, refusef("unknown key %q", k)
 		}
 	}
 	var f realtime.FileInput
@@ -110,20 +109,20 @@ func fileItem(item any) (realtime.FileInput, error) {
 	}{{"property", &f.Property}, {"file_name", &f.Name}} {
 		s, isStr := m[field.key].(string)
 		if !isStr || s == "" {
-			return realtime.FileInput{}, fmt.Errorf("%s: a non-empty string", field.key)
+			return realtime.FileInput{}, refusef("%s: a non-empty string", field.key)
 		}
 		*field.dst = s
 	}
 	content, ok := m["content"].(string)
 	if !ok {
-		return realtime.FileInput{}, errors.New("content: a base64 string")
+		return realtime.FileInput{}, refuse("content: a base64 string")
 	}
 	if len(content) > base64.StdEncoding.EncodedLen(realtime.MaxMessageFileBytes) {
-		return realtime.FileInput{}, fmt.Errorf("content: over %d bytes", realtime.MaxMessageFileBytes)
+		return realtime.FileInput{}, refusef("content: over %d bytes", realtime.MaxMessageFileBytes)
 	}
 	data, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {
-		return realtime.FileInput{}, fmt.Errorf("content is not valid base64: %w", err)
+		return realtime.FileInput{}, refusef("content is not valid base64: %w", err)
 	}
 	f.Data = data
 	return f, nil
@@ -132,11 +131,11 @@ func fileItem(item any) (realtime.FileInput, error) {
 func (h channelHandler) handleReadFile(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	addr, seq, err := messageAddress(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	id, err := args.RequireString(chanFileIDArg)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	got, err := h.files.OpenFile(ctx, addr, seq, id)
 	if err != nil {

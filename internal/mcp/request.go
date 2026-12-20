@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"encoding/json"
-	"fmt"
 	"strconv"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -59,9 +58,9 @@ func (r toolRequest) RequireString(key string) (string, error) {
 		if str, ok := val.(string); ok {
 			return str, nil
 		}
-		return "", fmt.Errorf("argument %q is not a string", key)
+		return "", refusef("argument %q is not a string", key)
 	}
-	return "", fmt.Errorf("required argument %q not found", key)
+	return "", refusef("required argument %q not found", key)
 }
 
 // GetString returns a string argument or defaultValue. A present-but-mistyped

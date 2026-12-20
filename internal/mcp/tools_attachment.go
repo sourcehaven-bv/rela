@@ -273,14 +273,14 @@ func (h attachmentHandler) gatedEntity(ctx context.Context, id string) (*entity.
 func fileProperty(meta *metamodel.Metamodel, e *entity.Entity, property string) (metamodel.PropertyDef, error) {
 	def, ok := meta.GetEntityDef(e.Type)
 	if !ok {
-		return metamodel.PropertyDef{}, fmt.Errorf("unknown entity type: %s", e.Type)
+		return metamodel.PropertyDef{}, refusef("unknown entity type: %s", e.Type)
 	}
 	pd, ok := def.Properties[property]
 	if !ok {
-		return metamodel.PropertyDef{}, fmt.Errorf("property %q not defined for entity type %s", property, e.Type)
+		return metamodel.PropertyDef{}, refusef("property %q not defined for entity type %s", property, e.Type)
 	}
 	if pd.Type != metamodel.PropertyTypeFile {
-		return metamodel.PropertyDef{}, fmt.Errorf("property %q is not a file type (is %s)", property, pd.Type)
+		return metamodel.PropertyDef{}, refusef("property %q is not a file type (is %s)", property, pd.Type)
 	}
 	return pd, nil
 }
@@ -349,7 +349,7 @@ func (h attachmentHandler) handleListAttachments(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 
@@ -389,7 +389,7 @@ func (h attachmentHandler) handleListAttachments(
 
 	text, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(string(text)), nil
 }
@@ -408,7 +408,7 @@ func attachmentArgs(args toolRequest, fileNameRequired bool) (id, property, file
 			return "", "", "", err
 		}
 		if strings.TrimSpace(fileName) == "" {
-			return "", "", "", errors.New("file_name must not be empty")
+			return "", "", "", refuse("file_name must not be empty")
 		}
 	} else if _, present := args.GetArguments()["file_name"]; present {
 		// Present but mistyped must not fall back to "", which would remove
@@ -421,7 +421,7 @@ func attachmentArgs(args toolRequest, fileNameRequired bool) (id, property, file
 	// them on write, and the stores look names up rather than join paths), so
 	// a name with one cannot match. Refusing it says so plainly.
 	if strings.ContainsAny(fileName, "/\\\x00") {
-		return "", "", "", errors.New("file_name must be a plain file name, not a path")
+		return "", "", "", refuse("file_name must be a plain file name, not a path")
 	}
 	return trimID(id), property, fileName, nil
 }
@@ -431,7 +431,7 @@ func (h attachmentHandler) handleReadAttachment(
 ) (*mcpgo.CallToolResult, error) {
 	id, property, fileName, err := attachmentArgs(newToolRequest(request), true)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	snap, err := h.deps.Snapshot()
@@ -444,7 +444,7 @@ func (h attachmentHandler) handleReadAttachment(
 		return failed, nil
 	}
 	if _, err = fileProperty(snap.Meta, e, property); err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	if slices.Contains(e.Redacted, property) {
 		return attachmentNotFound(id, property, fileName), nil
@@ -536,7 +536,7 @@ func (h attachmentHandler) writePreflight(
 	// answer lists the readable faces (TKT-7IZHP0 §6).
 	target, terr := h.store.WriteTarget(ctx, id)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](terr); ok {
-		return nil, metamodel.PropertyDef{}, errorResult(amb.Error())
+		return nil, metamodel.PropertyDef{}, toolErrorResult(ctx, amb)
 	}
 	if terr != nil {
 		return nil, metamodel.PropertyDef{}, errorResult("entity not found: " + id)
@@ -547,7 +547,7 @@ func (h attachmentHandler) writePreflight(
 	}
 	propDef, err := fileProperty(snap.Meta, e, property)
 	if err != nil {
-		return nil, metamodel.PropertyDef{}, errorResult(err.Error())
+		return nil, metamodel.PropertyDef{}, toolErrorResult(ctx, err)
 	}
 	if slices.Contains(e.Redacted, property) {
 		return nil, metamodel.PropertyDef{}, attachmentNotFound(id, property, fileName)
@@ -564,7 +564,7 @@ func (h attachmentHandler) writePreflight(
 	if !decision.Allow {
 		h.deps.Audit.Record(audit.AttachmentWriteDenied(ctx, e.Type, e.ID,
 			decision.Reason, decision.RuleKind, decision.RuleID))
-		return nil, metamodel.PropertyDef{}, errorResult((&acl.ForbiddenError{Decision: decision}).Error())
+		return nil, metamodel.PropertyDef{}, toolErrorResult(ctx, &acl.ForbiddenError{Decision: decision})
 	}
 	return e, propDef, nil
 }
@@ -581,11 +581,11 @@ func (h attachmentHandler) handleAttachFile(
 	args := newToolRequest(request)
 	id, property, fileName, err := attachmentArgs(args, true)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	content, err := args.RequireString("content")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	snap, err := h.deps.Snapshot()
@@ -611,7 +611,7 @@ func (h attachmentHandler) handleAttachFile(
 	}
 	data, err := base64.StdEncoding.DecodeString(content)
 	if err != nil {
-		return errorResult("content is not valid base64: " + err.Error()), nil
+		return toolErrorResult(ctx, refusef("content is not valid base64: %w", err)), nil
 	}
 	if int64(len(data)) > snap.MaxUploadBytes {
 		return errorResult(fmt.Sprintf("attachment too large: maximum size is %d bytes", snap.MaxUploadBytes)), nil
@@ -626,7 +626,7 @@ func (h attachmentHandler) handleAttachFile(
 	out := attachResult{Path: res.Path, FileName: res.FileName}
 	text, err := json.MarshalIndent(out, "", "  ")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(string(text)), nil
 }
@@ -646,18 +646,18 @@ func (h attachmentHandler) writeError(
 	case errors.Is(err, store.ErrAttachmentTooLarge):
 		return errorResult(fmt.Sprintf("attachment too large: maximum size is %d bytes", limit))
 	}
-	return callerError(e.ID, property, err)
+	return callerError(ctx, e.ID, property, err)
 }
 
 // callerError answers a failed attachment write. Errors written for the
 // caller (an ACL denial, a validation failure, an ambiguous delete) are
 // returned as they are. Anything else may be a store error naming tables,
 // columns or paths, so it is logged and answered generically.
-func callerError(entityID, property string, err error) *mcpgo.CallToolResult {
+func callerError(ctx context.Context, entityID, property string, err error) *mcpgo.CallToolResult {
 	var denied *acl.ForbiddenError
 	var invalid *entitymanager.ValidationError
 	if errors.As(err, &denied) || errors.As(err, &invalid) || errors.Is(err, attachment.ErrNoFileToDetach) {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	slog.Warn("mcp: attachment write failed", "err", err, "entity", entityID, "property", property)
 	return errorResult("the attachment write failed")
@@ -668,7 +668,7 @@ func (h attachmentHandler) handleDeleteAttachment(
 ) (*mcpgo.CallToolResult, error) {
 	id, property, fileName, err := attachmentArgs(newToolRequest(request), false)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	snap, err := h.deps.Snapshot()
@@ -684,7 +684,7 @@ func (h attachmentHandler) handleDeleteAttachment(
 	var files attachmentWriter = snap.Service
 	removed, err := files.DetachFile(ctx, e, propDef, property, fileName)
 	if err != nil {
-		return callerError(e.ID, property, err), nil
+		return callerError(ctx, e.ID, property, err), nil
 	}
 	if removed == "" {
 		return textResult(fmt.Sprintf("%s was not attached to %s.%s; nothing to remove", fileName, id, property)), nil

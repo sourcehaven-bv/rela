@@ -9,7 +9,6 @@ import (
 	"encoding/binary"
 	"encoding/hex"
 	"encoding/json"
-	"errors"
 	"fmt"
 	"log/slog"
 	"maps"
@@ -277,11 +276,11 @@ func (w *watchHandler) handle(ctx context.Context, req *mcpgo.CallToolRequest) (
 	tr := newToolRequest(req)
 	targets, err := w.parseTargets(tr.GetArguments()[watchTargetsArgument])
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	timeout, err := parseWatchTimeout(tr.GetArguments()["timeout"])
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	cursor := tr.GetString("cursor", "")
 	var prev map[string]string
@@ -718,7 +717,7 @@ func (r *watchRun) result(changed []int, timedOut bool) (*mcpgo.CallToolResult, 
 	}
 	raw, err := json.Marshal(c)
 	if err != nil { // coverage-ignore: a map of strings always marshals
-		return errorResult("encode cursor: " + err.Error()), nil
+		return unexpectedErrorResult(err), nil
 	}
 	if changed == nil {
 		changed = []int{}
@@ -736,7 +735,7 @@ func (r *watchRun) result(changed []int, timedOut bool) (*mcpgo.CallToolResult, 
 		Incomplete: incomplete,
 	})
 	if err != nil { // coverage-ignore: a struct of strings and ints always marshals
-		return errorResult(err.Error()), nil
+		return unexpectedErrorResult(err), nil
 	}
 	return textResult(text), nil
 }
@@ -884,32 +883,32 @@ func (w *watchHandler) release(e *watchEntry) {
 func (w *watchHandler) parseTargets(raw any) ([]watchTarget, error) {
 	list, ok := raw.([]any)
 	if !ok || len(list) == 0 {
-		return nil, errors.New("targets: a non-empty array of {tool, args} is required")
+		return nil, refuse("targets: a non-empty array of {tool, args} is required")
 	}
 	if len(list) > watchMaxTargets {
-		return nil, fmt.Errorf("targets: at most %d", watchMaxTargets)
+		return nil, refusef("targets: at most %d", watchMaxTargets)
 	}
 	out := make([]watchTarget, 0, len(list))
 	inboxes := 0
 	for i, item := range list {
 		obj, ok := item.(map[string]any)
 		if !ok {
-			return nil, fmt.Errorf("targets[%d]: must be an object {tool, args}", i)
+			return nil, refusef("targets[%d]: must be an object {tool, args}", i)
 		}
 		for k := range obj {
 			if k != "tool" && k != "args" {
-				return nil, fmt.Errorf("targets[%d]: unknown field %q; a target takes tool, args", i, k)
+				return nil, refusef("targets[%d]: unknown field %q; a target takes tool, args", i, k)
 			}
 		}
 		tool, _ := obj["tool"].(string)
 		h, ok := w.reads[tool]
 		if !ok {
-			return nil, fmt.Errorf("targets[%d]: tool must be one of %s", i, strings.Join(w.names, ", "))
+			return nil, refusef("targets[%d]: tool must be one of %s", i, strings.Join(w.names, ", "))
 		}
 		args := map[string]any{}
 		if a, present := obj["args"]; present && a != nil {
 			if args, ok = a.(map[string]any); !ok {
-				return nil, fmt.Errorf("targets[%d]: args must be an object", i)
+				return nil, refusef("targets[%d]: args must be an object", i)
 			}
 		}
 		// encoding/json sorts map keys, so equal targets get equal keys.
@@ -924,7 +923,7 @@ func (w *watchHandler) parseTargets(raw any) ([]watchTarget, error) {
 		case toolListInbox:
 			inboxes++
 			if inboxes > 1 {
-				return nil, fmt.Errorf("targets[%d]: at most one %s target per watch", i, toolListInbox)
+				return nil, refusef("targets[%d]: at most one %s target per watch", i, toolListInbox)
 			}
 			channel = &watchChannel{inbox: true, mentionKinds: asksMentions(args)}
 		}
@@ -977,7 +976,7 @@ func parseWatchTimeout(raw any) (time.Duration, error) {
 	f, ok := raw.(float64)
 	// Compare as a float: converting a huge value to a Duration overflows.
 	if !ok || !(f >= 0 && f <= watchMaxTimeout.Seconds()) {
-		return 0, fmt.Errorf("timeout: seconds from 0 to %d", int(watchMaxTimeout/time.Second))
+		return 0, refusef("timeout: seconds from 0 to %d", int(watchMaxTimeout/time.Second))
 	}
 	return time.Duration(f * float64(time.Second)), nil
 }
@@ -985,7 +984,7 @@ func parseWatchTimeout(raw any) (time.Duration, error) {
 // decodeWatchCursor returns the digests in a cursor a watch returned.
 func decodeWatchCursor(cursor string) (map[string]string, error) {
 	if len(cursor) > watchCursorMaxLen {
-		return nil, errors.New("cursor too long")
+		return nil, refuse("cursor too long")
 	}
 	raw, err := base64.RawURLEncoding.DecodeString(cursor)
 	if err != nil {
@@ -996,7 +995,7 @@ func decodeWatchCursor(cursor string) (map[string]string, error) {
 		return nil, err
 	}
 	if c.V != watchCursorVersion || c.H == nil {
-		return nil, errors.New("unsupported cursor")
+		return nil, refuse("unsupported cursor")
 	}
 	return c.H, nil
 }

@@ -1,6 +1,7 @@
 package mcp
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"strings"
@@ -24,11 +25,11 @@ func TestWriteErrorResult(t *testing.T) {
 			[]string{"conflict:", "incident-room", "on_entity_delete: block"}},
 		{"conflict", fmt.Errorf("delete: owned entities changed: %w", entitymanager.ErrConcurrentChange),
 			[]string{"conflict:", "retry"}},
-		{"other", errors.New("disk full"), []string{"disk full"}},
+		{"other", errors.New("disk full"), []string{internalErrorText}},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
-			res := writeErrorResult(tc.err)
+			res := writeErrorResult(context.Background(), tc.err)
 			if !res.IsError {
 				t.Fatal("want an error result")
 			}
@@ -42,7 +43,7 @@ func TestWriteErrorResult(t *testing.T) {
 	}
 
 	// Only the guard's sentinel gets the retry hint, not every store conflict.
-	text := writeErrorResult(fmt.Errorf("create: %w", store.ErrConflict)).Content[0].(*mcpgo.TextContent).Text
+	text := writeErrorResult(context.Background(), fmt.Errorf("create: %w", store.ErrConflict)).Content[0].(*mcpgo.TextContent).Text
 	if strings.Contains(text, "retry") {
 		t.Errorf("result %q should not carry the retry hint", text)
 	}

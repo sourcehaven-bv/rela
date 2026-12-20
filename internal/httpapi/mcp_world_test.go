@@ -24,7 +24,6 @@ func TestMCPSelectWorld(t *testing.T) {
 		gate        readGate
 		wantDefault bool
 		wantErr     string
-		wantIs      error
 	}{
 		{name: "a granted world is read", world: "published", gate: fakeGate{}},
 		{name: "the generated default world needs no grant", world: metamodel.DefaultWorldName,
@@ -34,7 +33,10 @@ func TestMCPSelectWorld(t *testing.T) {
 			gate: fakeGate{denyWorlds: map[string]bool{"published": true}}, wantErr: "not readable",
 		},
 		{name: "an undeclared world is refused", world: "nope", gate: fakeGate{}, wantErr: "no such world"},
-		{name: "a gate failure is an error", world: "published", gate: fakeGate{worldErr: gateDown}, wantIs: gateDown},
+		{
+			name: "a gate failure hides its cause", world: "published", gate: fakeGate{worldErr: gateDown},
+			wantErr: "could not be resolved",
+		},
 	}
 	for _, tc := range tests {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,14 +46,12 @@ func TestMCPSelectWorld(t *testing.T) {
 
 			got, err := mcpHost(a).SelectWorld(ctx, tc.world)
 			switch {
-			case tc.wantIs != nil:
-				if !errors.Is(err, tc.wantIs) {
-					t.Fatalf("err = %v, want %v", err, tc.wantIs)
-				}
-				return
 			case tc.wantErr != "":
 				if err == nil || !strings.Contains(err.Error(), tc.wantErr) {
 					t.Fatalf("err = %v, want one containing %q", err, tc.wantErr)
+				}
+				if errors.Is(err, gateDown) || strings.Contains(err.Error(), gateDown.Error()) {
+					t.Errorf("err = %v carries the gate's cause", err)
 				}
 				return
 			case err != nil:
