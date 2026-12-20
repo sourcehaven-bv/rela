@@ -11,7 +11,6 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
 
 // handleV1GetRelationTarget serves a SINGLE relation's meta, content and
@@ -96,7 +95,8 @@ func relationWhole(
 
 // relationView is rel as the caller sees it, meta keys the caller may not
 // read removed, and the ETag over that view. src is the edge's source row,
-// whose grants decide the meta redaction.
+// whose grants decide the meta redaction. A nil src is a source the caller
+// cannot read: when the resolver redacts relation meta, none is served.
 //
 // Redaction comes BEFORE hashing, and so before any 304 or If-Match compare:
 // the validator is over the caller's view only (see [canonical.Digest]). A
@@ -106,23 +106,9 @@ func relationView(
 ) (view entity.Relation, etag string) {
 	view = *rel
 	view.Properties = aff.visibleRelationMeta(ctx, src, rel.Type, rel.Properties)
-	return view, viewETag(canonical.SumRelation(view), view.Content, nil)
-}
-
-// relationEdgeView is relationView for a write route, where the served entity
-// is the edge's target when incoming is set (BUG-0AT37VX). Meta grants belong
-// to the source, so an incoming edge is judged on its source row, which
-// fails closed to no meta when that row cannot be read. The ETag then matches
-// a GET of the edge from its source.
-func relationEdgeView(
-	ctx context.Context, aff affordanceService, served *entity.Entity, rel *entity.Relation, incoming bool,
-) (entity.Relation, string) {
-	if !incoming {
-		return relationView(ctx, aff, served, rel)
+	if _, redacts := aff.resolver().(RelationVisibilityResolver); src == nil && redacts && len(rel.Properties) > 0 {
+		view.Properties = map[string]any{}
 	}
-	view := *rel
-	view.Properties = aff.visibleRelationMetaIncoming(ctx,
-		entity.Ref{ID: rel.From, Face: rel.FromFace}, rel.Type, rel.Properties)
 	return view, viewETag(canonical.SumRelation(view), view.Content, nil)
 }
 
@@ -139,28 +125,19 @@ func updatedWhenWhole(t time.Time, whole bool) string {
 }
 
 // relationTailOr404 reads the source row of a single-relation read (design
-// 8.2). A content-scoped edge, or any address naming a face, is face level:
-// the addressed row must be readable. An identity-scoped edge named by bare id
-// is entity level: the row the request's world selects when it is readable,
-// otherwise the first readable face, so a faced source with no zero-face row
-// still answers. The returned row decides field redaction only; the edge is
-// always read at the zero tail.
+// 8.2) through [relationSourceRow], and answers the uniform 404 for a miss
+// or a malformed address. The returned row decides field redaction only; an
+// identity-scoped edge is always read at the zero tail.
 func relationTailOr404(
 	w http.ResponseWriter, r *http.Request, vr visibleReader, meta *metamodel.Metamodel,
 	typeName, addr, relType string,
 ) (*entity.Entity, bool) {
 	ref, err := entity.ParseRef(addr)
-	if err != nil || !ref.Face.IsImplicit() || metamodel.IsContentScoped(meta, relType) {
-		return readAddressedOr404(w, r, vr, typeName, addr)
+	if err != nil {
+		writeV1Error(w, r, http.StatusNotFound, "not_found", entityNotFoundTitle, "")
+		return nil, false
 	}
-	ctx := r.Context()
-	src, found, err := vr.inWorld(ctx, typeName, ref.ID)
-	if err == nil && !found {
-		var fam visibility.Family
-		if fam, found, err = vr.family(ctx, typeName, ref.ID); err == nil && found {
-			src, found, err = vr.ref(ctx, typeName, entity.Ref{ID: ref.ID, Face: fam.Faces[0]})
-		}
-	}
+	src, found, err := relationSourceRow(r.Context(), vr, meta, typeName, ref, relType)
 	if err != nil {
 		writeGateError(w, r, err)
 		return nil, false
@@ -170,6 +147,43 @@ func relationTailOr404(
 		return nil, false
 	}
 	return src, true
+}
+
+// relationSourceRow picks the source row whose grants judge an edge's meta.
+// A content-scoped edge, or a ref naming a face, is face level: the named
+// row must be readable. An identity-scoped edge named by bare id is entity
+// level: the row the request's world selects when it is readable, otherwise
+// the first readable face, so a faced source with no zero-face row still
+// answers. It writes no response; a miss is (nil, false, nil).
+func relationSourceRow(
+	ctx context.Context, vr visibleReader, meta *metamodel.Metamodel, typeName string, ref entity.Ref, relType string,
+) (*entity.Entity, bool, error) {
+	if !ref.Face.IsImplicit() || metamodel.IsContentScoped(meta, relType) {
+		return vr.addressRef(ctx, typeName, ref)
+	}
+	src, found, err := vr.inWorld(ctx, typeName, ref.ID)
+	if err != nil || found {
+		return src, found, err
+	}
+	fam, found, err := vr.family(ctx, typeName, ref.ID)
+	if err != nil || !found {
+		return nil, false, err
+	}
+	return vr.ref(ctx, typeName, entity.Ref{ID: ref.ID, Face: fam.Faces[0]})
+}
+
+// edgeSourceRow is [relationSourceRow] for the stored edge key names, on a
+// route addressed through the edge's target (BUG-0AT37VX). It picks the row
+// a GET of the edge from its source reads, so the ETags agree. The source's
+// type is its stored one. A miss is (nil, false, nil).
+func edgeSourceRow(
+	ctx context.Context, vr visibleReader, meta *metamodel.Metamodel, key entity.RelationKey,
+) (*entity.Entity, bool, error) {
+	typ := vr.storedType(ctx, key.From)
+	if typ == "" {
+		return nil, false, nil
+	}
+	return relationSourceRow(ctx, vr, meta, typ, entity.Ref{ID: key.From, Face: key.FromFace}, key.Type)
 }
 
 // relationReadResponse is the single-relation read wire shape

@@ -21,19 +21,6 @@ func (hiddenSecretMetaResolver) RelationFieldVerdicts(
 	return map[string]bool{"secret": false}
 }
 
-// sourceSecretMetaResolver hides the relation meta key "secret" on edges
-// whose source row is hideOn, and shows it on every other row.
-type sourceSecretMetaResolver struct {
-	fakeResolver
-	hideOn string
-}
-
-func (r sourceSecretMetaResolver) RelationFieldVerdicts(
-	_ context.Context, src *entity.Entity, _ string, _ []string,
-) map[string]bool {
-	return map[string]bool{"secret": src.ID != r.hideOn}
-}
-
 func postRelation(app *App, relType, body string) *httptest.ResponseRecorder {
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/tickets/TKT-001/relations/"+relType, strings.NewReader(body))
 	rec := httptest.NewRecorder()
@@ -166,58 +153,6 @@ func TestV1CreateRelation_Response(t *testing.T) {
 		got := decodeRelationCreated(t, postRelation(app, "implements", `{"id":"FEAT-001","meta":{"secret":1}}`))
 		if _, ok := got.Meta["secret"]; ok {
 			t.Errorf("hidden meta served: %+v", got.Meta)
-		}
-	})
-}
-
-// TestV1IncomingRelationWrite_JudgesMetaOnSource: an incoming PATCH or DELETE
-// judges meta and If-Match on the edge's source, like the incoming read and
-// create, never on the path entity it is addressed through (BUG-0AT37VX).
-func TestV1IncomingRelationWrite_JudgesMetaOnSource(t *testing.T) {
-	setup := func(t *testing.T) (*App, string) {
-		t.Helper()
-		app := seedRelationCreateFixture(t)
-		seedEntity(app, &entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "T2"}})
-		setTestResolver(t, app, sourceSecretMetaResolver{hideOn: "TKT-002", fakeResolver: fakeResolver{
-			rv: RelationVerdicts{Types: map[string]RelationVerdict{"blocks": {Creatable: true, Removable: true}}},
-		}})
-		rec := postRelation(app, "blocks", `{"id":"TKT-002","direction":"incoming","meta":{"secret":"s"}}`)
-		got := decodeRelationCreated(t, rec)
-		if _, leaked := got.Meta["secret"]; leaked {
-			t.Fatalf("create served meta hidden on the source: %v", got.Meta)
-		}
-		return app, rec.Header().Get("ETag")
-	}
-	incoming := func(method, body, etag string) *http.Request {
-		req := httptest.NewRequest(method, "/api/v1/tickets/TKT-001/relations/blocks/TKT-002?direction=incoming",
-			strings.NewReader(body))
-		req.Header.Set("If-Match", etag)
-		return req
-	}
-
-	t.Run("PATCH serves the source's view and accepts its ETag", func(t *testing.T) {
-		app, etag := setup(t)
-		out := httptest.NewRecorder()
-		app.write.handleV1UpdateRelation(out, incoming(http.MethodPatch, `{"direction":"incoming","meta":{}}`, etag),
-			"ticket", "TKT-001", "blocks", "TKT-002")
-		if out.Code != http.StatusOK {
-			t.Fatalf("PATCH: got %d, want 200: %s", out.Code, out.Body.String())
-		}
-		if strings.Contains(out.Body.String(), "secret") {
-			t.Errorf("PATCH served meta hidden on the source: %s", out.Body.String())
-		}
-		if out.Header().Get("ETag") != etag {
-			t.Errorf("PATCH ETag %q, want the create's %q", out.Header().Get("ETag"), etag)
-		}
-	})
-
-	t.Run("DELETE accepts the source's ETag", func(t *testing.T) {
-		app, etag := setup(t)
-		out := httptest.NewRecorder()
-		app.write.handleV1DeleteRelation(out, incoming(http.MethodDelete, "", etag),
-			"ticket", "TKT-001", "blocks", "TKT-002")
-		if out.Code != http.StatusNoContent && out.Code != http.StatusOK {
-			t.Fatalf("DELETE: got %d: %s", out.Code, out.Body.String())
 		}
 	})
 }

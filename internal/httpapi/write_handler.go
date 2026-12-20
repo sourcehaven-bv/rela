@@ -1457,13 +1457,13 @@ func (h *writeHandler) handleV1CreateRelation(
 
 // writeRelationCreated answers a created edge with 201, the caller's view of
 // its meta, the soft meta warnings, and the path entity's relations token for
-// a PATCH's preconditions.relations. Meta is judged on the edge's source row:
-// src for an outgoing edge, the peer for an incoming one, and so is the ETag
-// ([relationEdgeView]). The token
-// is read after the write, as in the PATCH response, and covers src's outgoing
-// edges. A failed read logs and omits it, so a client does not retry a create
-// that succeeded. A function, not a method, to keep writeHandler under its
-// plimsoll line.
+// a PATCH's preconditions.relations. Meta and the ETag are judged on the
+// edge's source row: src for an outgoing edge, and for an incoming one the
+// row a GET from the source reads ([edgeSourceRow]). The token is read after
+// the write, as in the PATCH response, and covers src's outgoing edges. A
+// failed read logs and omits the token or the meta, so a client does not
+// retry a create that succeeded. A function, not a method, to keep
+// writeHandler under its plimsoll line.
 func writeRelationCreated(
 	w http.ResponseWriter, r *http.Request, h *writeHandler, src *entityPkg.Entity, rel *entityPkg.Relation,
 	meta map[string]any, incoming bool,
@@ -1471,16 +1471,24 @@ func writeRelationCreated(
 	ctx := r.Context()
 	mm := h.schema().Meta
 	out := v1.RelationCreated{From: rel.From, Type: rel.Type, To: rel.To}
-	var visibleMeta map[string]any
-	peerID := rel.To
+	peerID, metaSource := rel.To, src
 	if incoming {
 		peerID = rel.From
+		row, found, err := edgeSourceRow(ctx, h.visible, mm,
+			entityPkg.RelationKey{From: rel.From, FromFace: rel.FromFace, Type: rel.Type, To: rel.To})
+		if err != nil {
+			slog.ErrorContext(ctx, "relation created; source read failed",
+				"from", rel.From, "type", rel.Type, "to", rel.To, "error", err)
+		}
+		metaSource = nil
+		if found && err == nil {
+			metaSource = row
+		}
 	}
-	view, etag := relationEdgeView(ctx, h.affordances, src, rel, incoming)
-	visibleMeta = view.Properties
+	view, etag := relationView(ctx, h.affordances, metaSource, rel)
 	w.Header().Set("ETag", etag)
-	if len(visibleMeta) > 0 {
-		out.Meta = visibleMeta
+	if len(view.Properties) > 0 {
+		out.Meta = view.Properties
 	}
 	if relDef, ok := mm.Relations[rel.Type]; ok && len(meta) > 0 {
 		out.Warnings = h.collectEdgeWarnings(rel.Type, &relDef,
@@ -1551,7 +1559,11 @@ func (h *writeHandler) handleV1UpdateRelation(
 	}
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
 	incoming := req.Direction == string(DirectionIncoming)
-	expected, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key, incoming)
+	metaSource, ok := relationMetaSource(w, r, h.visible, h.schema().Meta, entity, key, incoming)
+	if !ok {
+		return
+	}
+	expected, ok := relationIfMatch(w, r, h.store, h.affordances, metaSource, key)
 	if !ok {
 		return
 	}
@@ -1590,7 +1602,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 
-	view, etag := relationEdgeView(r.Context(), h.affordances, entity, rel, incoming)
+	view, etag := relationView(r.Context(), h.affordances, metaSource, rel)
 	w.Header().Set("ETag", etag)
 	result := map[string]any{
 		"from": rel.From,
@@ -1645,14 +1657,13 @@ type relationGetter interface {
 // it returns the stored relation's version, which the manager compares again
 // inside its transaction, so a write landing between this read and the update
 // is a 412 too. The compare is against the caller's view, never the raw row,
-// so a caller cannot test guesses of hidden meta. The view is judged on the
-// edge's source row ([relationEdgeView]), as a GET from the source serves it.
-//
+// so a caller cannot test guesses of hidden meta. src is the edge's source
+// row from [relationMetaSource], so the view matches a GET from the source.
 // Without If-Match it returns "" and the update is unconditional. It is a
 // package function so writeHandler stays under its plimsoll method cap.
 func relationIfMatch(
 	w http.ResponseWriter, r *http.Request, rels relationGetter, aff affordanceService,
-	served *entityPkg.Entity, key entityPkg.RelationKey, incoming bool,
+	src *entityPkg.Entity, key entityPkg.RelationKey,
 ) (string, bool) {
 	ifMatch := r.Header.Get("If-Match")
 	if ifMatch == "" {
@@ -1667,12 +1678,36 @@ func relationIfMatch(
 		writeGateError(w, r, err)
 		return "", false
 	}
-	if _, etag := relationEdgeView(r.Context(), aff, served, raw, incoming); etag != ifMatch {
+	if _, etag := relationView(r.Context(), aff, src, raw); etag != ifMatch {
 		writeV1Error(w, r, http.StatusPreconditionFailed, "precondition_failed",
 			"Relation has been modified", "ETag mismatch")
 		return "", false
 	}
 	return string(store.RelationVersionOf(raw)), true
+}
+
+// relationMetaSource returns the row whose grants judge the meta of the edge
+// key names on a PATCH or DELETE. For an outgoing edge it is served, the
+// source the route is addressed through. For an incoming edge it is the row a
+// GET of the edge from its source reads ([edgeSourceRow]), never served. A
+// nil row is a source the caller cannot read, which [relationView] serves
+// without meta. A gate fault is answered here and reported as false.
+func relationMetaSource(
+	w http.ResponseWriter, r *http.Request, vr visibleReader, mm *metamodel.Metamodel,
+	served *entityPkg.Entity, key entityPkg.RelationKey, incoming bool,
+) (*entityPkg.Entity, bool) {
+	if !incoming {
+		return served, true
+	}
+	src, found, err := edgeSourceRow(r.Context(), vr, mm, key)
+	if err != nil {
+		writeGateError(w, r, err)
+		return nil, false
+	}
+	if !found {
+		return nil, true
+	}
+	return src, true
 }
 
 // handleV1DeleteRelation removes an edge. The path entity and the peer are both
@@ -1713,7 +1748,12 @@ func (h *writeHandler) handleV1DeleteRelation(
 	}
 
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
-	version, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key, direction == string(DirectionIncoming))
+	metaSource, ok := relationMetaSource(w, r, h.visible, h.schema().Meta, entity, key,
+		direction == string(DirectionIncoming))
+	if !ok {
+		return
+	}
+	version, ok := relationIfMatch(w, r, h.store, h.affordances, metaSource, key)
 	if !ok {
 		return
 	}
