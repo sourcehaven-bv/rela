@@ -222,7 +222,7 @@ func (p Principal) Roles() []string {
 	return slices.Clone(p.roles)
 }
 
-// PrincipalType selects the client baseline in acl.yaml. A baseline can
+// PrincipalType identifies the caller category for acl.yaml. A baseline can
 // only narrow the acting user's grants. An unmatched type leaves them intact.
 //
 // Declarative hooks and IdP events always use [TypeWebhook], regardless of
