@@ -77,10 +77,12 @@ type refHolders struct {
 	// fanout can erase a deleted person's record (GH-2118).
 	idpRoles  *idproles.Store
 	idpEraser *idpRoleEraser
+	// proposals keeps the proposals in step, nil without [WithProposals].
+	proposals *ProposalKeeper
 }
 
 // buildRefHolders builds the services that hold references by entity id:
-// comments, piles, leases, channels and the stored IdP roles. All ride the
+// comments, piles, leases, channels, the stored IdP roles and the proposals. All ride the
 // AliasRewriter hook rather than store.EntityObserver for the reason that hook
 // documents: stores fire the observer with the error discarded, which is fine
 // for a rebuildable search index but not for records that exist only in these
@@ -99,6 +101,7 @@ func buildRefHolders(
 		return refHolders{}, err
 	}
 	h.idpEraser = newIDPRoleEraser(h.idpRoles, base.aclPolicy, st, base.cfg.Audit)
+	h.proposals = newProposalKeeper(base)
 	h.commentTriggers = &commentTriggers{}
 	if h.comments, err = buildComments(
 		base.cfg.FS, base.cfg.Paths, base.meta, overrides.commentStore, h.commentTriggers); err != nil {
@@ -170,7 +173,7 @@ func (h refHolders) aliasFanout(
 ) entitymanager.AliasRewriter {
 	return newAliasFanout(aliases, h.comments, h.piles, h.leases, autoJobs,
 		h.channelAliases, h.realtimeLocal, newFlowRunAliases(h.flowRuns), recordAliases(st, h.recordStore),
-		h.idpEraser)
+		h.idpEraser, h.proposals)
 }
 
 // sharedLocal returns the predecessor's process-local channel state and

@@ -203,6 +203,24 @@ func (s *FSStore) IDTakenFolded(_ context.Context, id, except string) (bool, err
 	return idTaken(s.entities, id, except) || markedTaken(s, id, except), nil
 }
 
+// StoredSpellings implements store.FoldedIDReader. It scans the in-memory index.
+func (s *FSStore) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	return storeutil.Spellings(ids, func(yield func(string) bool) {
+		for _, meta := range s.entities {
+			if !yield(meta.ID) {
+				return
+			}
+		}
+		for id := range s.marked {
+			if !yield(id) {
+				return
+			}
+		}
+	}), nil
+}
+
 func (s *FSStore) HighestID(_ context.Context, prefix string) (int, error) {
 	s.mu.RLock()
 	defer s.mu.RUnlock()

@@ -231,7 +231,7 @@ func within(p, dir string) bool {
 // CheckProjectNotExposed returns an error when an operator read path is the
 // project directory, lies inside it, or contains it, or when a secrets file of
 // the project (.rela/secrets.yaml or the systemd credential) lies under a path
-// every confined command can read. The sandbox exists to keep the project
+// readable by even one command purpose. The sandbox keeps the project
 // (entities of every user, .rela secrets) away from converters that render
 // untrusted content; cmdexec cannot know where the project lives, so each
 // composition root that has one calls this after [SetHostReadOnly]. Symlinks

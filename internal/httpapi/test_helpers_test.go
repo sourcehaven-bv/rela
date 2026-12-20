@@ -475,10 +475,10 @@ func doRequest(t *testing.T, app *App, method, path string) *httptest.ResponseRe
 	return w
 }
 
-// routeJSON drives a JSON request through the production router.
-func routeJSON(t *testing.T, app *App, method, path, body string) *httptest.ResponseRecorder {
+// postJSONThroughRouter sends a JSON POST through the production router.
+func postJSONThroughRouter(t *testing.T, app *App, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	uiRouter(app).ServeHTTP(rec, req)

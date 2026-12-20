@@ -1,6 +1,9 @@
 package proposals
 
 import (
+	"slices"
+	"time"
+
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 )
 
@@ -8,7 +11,7 @@ import (
 //
 // The proposer may know that the entity exists when Own is set, or when it can
 // read Lookup now. Otherwise the entity is hidden, deleted or erased, and the
-// proposer must not learn which. [Store.EraseEntity], [Store.RenameEntity], a
+// proposer must not learn which. [Upkeep.EraseEntity], [Upkeep.RenameEntity], a
 // later append and what a proposer is shown all follow from this one rule.
 type End struct {
 	// Ref is the row. The target of a relation is an entity and has no face.
@@ -25,13 +28,57 @@ type End struct {
 	Erased bool
 }
 
-// following returns the indexes of the ends that a change of the stored entity id
+// about reports whether a change of the stored row ref is about e. The implicit
+// face is the whole entity. One content state matches on Lookup, so a proposed
+// state that is not stored yet belongs to the entity, not to that state.
+func (e End) about(ref entity.Ref) bool {
+	if e.Own || e.Erased || e.Ref.ID != ref.ID {
+		return false
+	}
+	return ref.Face.IsImplicit() || e.Lookup == ref
+}
+
+// following returns the indexes of the ends that a change of the stored row ref
 // is about.
-func following(ends []End, id string) []int {
+func following(ends []End, ref entity.Ref) []int {
 	var out []int
 	for i, e := range ends {
-		if !e.Own && !e.Erased && e.Ref.ID == id {
+		if e.about(ref) {
 			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// IndexedRef is one row that the ops of a changeset name, as a backend indexes
+// it. It has all that a lookup by entity and the [Sweeper] need, so neither
+// decodes a changeset.
+type IndexedRef struct {
+	// Ref is [End.Lookup].
+	Ref entity.Ref
+	// Own is [End.Own].
+	Own bool
+	// Undecided reports that a pending or applying op names it. It does not
+	// depend on the time.
+	Undecided bool
+}
+
+// IndexRefs returns the rows that the ops of cs name, each once. An erased end is
+// not among them.
+func IndexRefs(cs Changeset) []IndexedRef {
+	var out []IndexedRef
+	for i, ends := range Ends(cs.Ops) {
+		undecided := cs.Ops[i].State == OpPending || cs.Ops[i].State == OpApplying
+		for _, e := range ends {
+			if e.Erased {
+				continue
+			}
+			at := slices.IndexFunc(out, func(r IndexedRef) bool { return r.Ref == e.Lookup && r.Own == e.Own })
+			if at < 0 {
+				at = len(out)
+				out = append(out, IndexedRef{Ref: e.Lookup, Own: e.Own})
+			}
+			out[at].Undecided = out[at].Undecided || undecided
 		}
 	}
 	return out
@@ -120,20 +167,94 @@ func (h history) end(l link) End {
 	}
 }
 
-// ApplyErase erases entity id from the ops of cs per [Store.EraseEntity] and
+// ApplyErase erases the row ref from the ops of cs per [Upkeep.EraseEntity] and
 // reports whether cs changed. It leaves the revision alone, so that its proposer
 // cannot tell. A caller that has to notice it looks at [Erasure].
-func ApplyErase(cs *Changeset, id string) bool {
+func ApplyErase(cs *Changeset, ref entity.Ref) bool {
 	changed := false
+	pinned := storedCreates(cs.Ops)
 	for i, ends := range Ends(cs.Ops) {
-		gone := following(ends, id)
+		gone := following(ends, ref)
 		if len(gone) == 0 {
 			continue
 		}
 		cs.Ops[i] = erased(cs.Ops[i], gone)
 		changed = true
 	}
+	for _, i := range pinned {
+		cs.Ops[i].AddsFace = changed
+	}
 	return changed
+}
+
+// storedCreates returns the indexes of the creates that are not the proposer's own
+// because an accepted op stored their entity. An erasure may blank the id of that
+// op, so [ApplyErase] marks them as adding a state: else they would look like the
+// proposer's own again.
+func storedCreates(ops []Op) []int {
+	h := historyOf(ops)
+	var out []int
+	for i, op := range ops {
+		if op.Kind == OpCreate && op.State != OpAccepted && !op.AddsFace && h.stored[op.Target.ID] {
+			out = append(out, i)
+		}
+	}
+	return out
+}
+
+// ApplyEraseRelation erases the content of the ops of cs on the relation key per
+// [Upkeep.EraseRelation] and reports whether cs changed. The ids stay.
+func ApplyEraseRelation(cs *Changeset, key entity.RelationKey) bool {
+	changed := false
+	for i, ends := range Ends(cs.Ops) {
+		op := cs.Ops[i]
+		if op.Erased || op.Relation == nil || ends[0].Own || ends[1].Own {
+			continue
+		}
+		if r := op.Relation; r.From != key.Tail() || r.Type != key.Type || r.To != key.To {
+			continue
+		}
+		cs.Ops[i] = erased(op, nil)
+		changed = true
+	}
+	return changed
+}
+
+// ApplyMoveFaces moves the ops of cs between the faces of entity id per
+// [Upkeep.MoveFaces] and reports whether cs changed.
+func ApplyMoveFaces(cs *Changeset, id string, moves map[entity.Face]entity.Face, now time.Time) bool {
+	changed := false
+	for i, ends := range Ends(cs.Ops) {
+		op := &cs.Ops[i]
+		from := ends[0].Ref.Face
+		to, ok := moves[from]
+		row := entity.Ref{ID: id, Face: from}
+		if !ok || ends[0].Ref != row || ends[0].Lookup != row || !ends[0].about(row) {
+			continue
+		}
+		if op.Relation != nil && from.IsImplicit() {
+			continue
+		}
+		size := op.Size()
+		if op.Relation == nil {
+			op.Target.Face = to
+		} else {
+			rel := *op.Relation
+			rel.From.Face = to
+			op.Relation = &rel
+		}
+		keepSize(op, size)
+		changed = true
+	}
+	if changed {
+		touch(cs, now)
+	}
+	return changed
+}
+
+// keepSize makes op count as size again after its ids or faces changed.
+func keepSize(op *Op, size int) {
+	op.SizeShift -= op.Size() - size
 }
 
 // erased is op without its content, and without the ids of its ends gone.
@@ -171,4 +292,15 @@ func erasedValues(vs []Value) []Value {
 		out = append(out, Value{Property: v.Property})
 	}
 	return out
+}
+
+// Counted returns apply, counting in n the changesets it changes.
+func Counted(n *int, apply func(cs *Changeset) bool) func(cs *Changeset) bool {
+	return func(cs *Changeset) bool {
+		if !apply(cs) {
+			return false
+		}
+		*n++
+		return true
+	}
 }

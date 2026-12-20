@@ -125,13 +125,15 @@ func (f *aliasFanout) EntityFaceDeleted(ctx context.Context, entityID string, fa
 	return errors.Join(errs...)
 }
 
-// FaceMoved notifies every subscriber that implements
-// [entitymanager.FaceMover] that a face of an entity moved.
-func (f *aliasFanout) FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) error {
+// FacesMoved notifies every subscriber that implements
+// [entitymanager.FaceMover] that faces of an entity moved.
+func (f *aliasFanout) FacesMoved(
+	ctx context.Context, entityType, entityID string, moves map[entity.Face]entity.Face,
+) error {
 	var errs []error
 	for _, s := range f.subscribers {
 		if mover, ok := s.(entitymanager.FaceMover); ok {
-			if err := mover.FaceMoved(ctx, entityType, entityID, from, to); err != nil {
+			if err := mover.FacesMoved(ctx, entityType, entityID, moves); err != nil {
 				errs = append(errs, err)
 			}
 		}

@@ -91,12 +91,13 @@ import (
 //
 // +1 exported / +1 method (TKT-GIAGLQ3): IDTakenFolded, required by
 // store.FoldedIDReader in store.Store.
+// +1 exported / +1 method (TKT-K5NDTA8): StoredSpellings, required by the same.
 // +1 exported / +1 method (TKT-Q918DFR): ListEntityHeadersPage, the optional
 // store.HeaderPager capability. It shares the free function pageOf with
 // ListEntitiesPage.
 //
-//plimsoll:max-methods=54
-//plimsoll:max-exported-methods=36
+//plimsoll:max-methods=55
+//plimsoll:max-exported-methods=37
 type MemStore struct {
 	// txMu serializes an open Tx against ordinary writers: Tx holds it
 	// for the whole callback, every exported write method takes it
@@ -551,6 +552,24 @@ func (m *MemStore) IDTakenFolded(_ context.Context, id, except string) (bool, er
 	m.mu.RLock()
 	defer m.mu.RUnlock()
 	return idTaken(m.entities, id, except) || markedTaken(m.marked, id, except), nil
+}
+
+// StoredSpellings implements store.FoldedIDReader. It scans the in-memory index.
+func (m *MemStore) StoredSpellings(_ context.Context, ids []string) (map[string]string, error) {
+	m.mu.RLock()
+	defer m.mu.RUnlock()
+	return storeutil.Spellings(ids, func(yield func(string) bool) {
+		for _, e := range m.entities {
+			if !yield(e.ID) {
+				return
+			}
+		}
+		for id := range m.marked {
+			if !yield(id) {
+				return
+			}
+		}
+	}), nil
 }
 
 func (m *MemStore) HighestID(_ context.Context, prefix string) (int, error) {

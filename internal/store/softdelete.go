@@ -44,6 +44,10 @@ type SoftDeleter interface {
 	// ListMarked returns every marked family, oldest mark first.
 	ListMarked(ctx context.Context) ([]MarkedEntity, error)
 
+	// MarkedFaces returns the faces of each of ids that is marked, and reads
+	// no content. An id is matched as stored, not case-folded.
+	MarkedFaces(ctx context.Context, ids []string) (map[string][]entity.Face, error)
+
 	// PurgeMarked removes a marked family for real: its rows, every hidden
 	// relation touching it and its attachments. Returns ErrNotFound when id
 	// is not marked. The result lists what was removed.

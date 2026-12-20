@@ -126,6 +126,9 @@ func assertMarkedHidden(t *testing.T, s store.Store, attachments bool) {
 	taken, err = s.IDTakenFolded(c, "feat-009", "FEAT-009")
 	require.NoError(t, err)
 	assert.False(t, taken, "IDTakenFolded must skip the marked family named by except")
+	spelled, err := s.StoredSpellings(c, []string{"feat-009"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"feat-009": "FEAT-009"}, spelled, "StoredSpellings must find a marked id")
 
 	gq := store.GraphQuery{EntityType: "feature", Faces: store.InWorld(store.TrivialScope())}
 	assert.Equal(t, []string{"FEAT-002"}, entityIDs(t, s.GraphQuery(c, gq)), "GraphQuery")
@@ -206,6 +209,11 @@ func RunSoftDeleteTests(t *testing.T, f Factory, sf SearchFactory, attachments b
 		require.Len(t, marked[0].Entities, 2)
 		assert.True(t, marked[0].Entities[0].Face.IsImplicit(), "default face first")
 		assert.Equal(t, "Marked", marked[0].Entities[0].GetString("title"))
+
+		faces, err := sd.MarkedFaces(ctx(), []string{"FEAT-009", "FEAT-002", "feat-009"})
+		require.NoError(t, err)
+		require.Len(t, faces, 1, "only the marked id, as it is stored")
+		assert.ElementsMatch(t, []entity.Face{marked[0].Entities[0].Face, marked[0].Entities[1].Face}, faces["FEAT-009"])
 	})
 
 	t.Run("MarkedIDIsHeld", func(t *testing.T) {

@@ -2080,8 +2080,9 @@ It does not cover:
 - the `rela` CLI and `rela mcp` over stdio, whose user can edit the data
   files directly;
 - a script running with `allow_acl_bypass`;
-- attachment writes, which need only the update grant on the row, on every
-  surface;
+- webhook `ingest` writes to properties and body text;
+- MCP attachment writes, which need only the update grant on the row. The
+  data-entry API also checks the file property’s `fields:` grant;
 - copies (`fields: all`) and conversions, which replace the target's body
   without a `_content` check. Guard any copy into a face whose body a
   `fields:` block keeps read-only.

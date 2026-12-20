@@ -143,6 +143,22 @@ func RunQueryTests(t *testing.T, f Factory) {
 		}
 	})
 
+	t.Run("StoredSpellings", func(t *testing.T) {
+		s := f(t)
+		require.NoError(t, s.CreateEntity(ctx(), entity.New("Feat-1", "feature")))
+		for _, face := range []entity.Face{"draft", "live"} {
+			faced := entity.New("Draft-2", "feature")
+			faced.Face = face
+			require.NoError(t, s.CreateEntity(ctx(), faced))
+		}
+		got, err := s.StoredSpellings(ctx(), []string{"Feat-1", "FEAT-1", "draft-2", "FEAT-2", "Feat", "Feat_1"})
+		require.NoError(t, err)
+		assert.Equal(t, map[string]string{"Feat-1": "Feat-1", "FEAT-1": "Feat-1", "draft-2": "Draft-2"}, got)
+		got, err = s.StoredSpellings(ctx(), nil)
+		require.NoError(t, err)
+		assert.Empty(t, got)
+	})
+
 	// Ids are case-insensitive identities, so a hand-written id in any case
 	// holds its number (BUG-RLBXTG5). A backend that compared the prefix
 	// bytewise missed "Req-9", and the next mint could collide with it.

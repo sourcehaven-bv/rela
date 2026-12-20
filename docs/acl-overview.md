@@ -527,8 +527,9 @@ schema property may be named `_content`.
 
 A copy that is declared in the schema, such as promoting a draft to the
 published face, still replaces the published body. The copy's own guard and
-the role's `update` grant on the face decide it, not the `fields:` block. So
-the published text changes only through that declared step.
+the role's `update` grant on the face decide it, not the `fields:` block. For
+a role with this block, the declared copy can therefore change published
+text even though a direct edit through a field-checked path cannot.
 
 **Upgrading.** Before this rule, a `fields:` block did not cover the body. A
 role with a block could change the body of every row it could update. Such a

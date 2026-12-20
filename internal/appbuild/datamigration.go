@@ -32,7 +32,8 @@ import (
 // per-assembled resource, never shared across tenants.
 func startDataMigration(
 	stateKV state.KV, migState datamigration.StateStore, meta *metamodel.Metamodel, st store.Store,
-	aud audit.Audit, versions store.VersionService, commentSvc *comments.Service, cacheDir string,
+	aud audit.Audit, versions store.VersionService, commentSvc *comments.Service, keeper *ProposalKeeper,
+	cacheDir string,
 	hasMigrations func(context.Context) (bool, error),
 ) (stop func(), reevaluate func(context.Context) error) {
 	reevaluate = func(context.Context) error { return errors.New("datamigration: gate not started") }
@@ -76,7 +77,11 @@ func startDataMigration(
 		slog.Info("datamigration: gc sweep disabled via RELA_DATA_GC")
 		return func() {}, reevaluate
 	}
-	gc, err := datamigration.NewGC(gcDeps(st, meta, stateKV, aud, gate, versions, commentSvc, lock))
+	deps := gcDeps(st, meta, stateKV, aud, gate, versions, commentSvc, lock)
+	if keeper != nil {
+		deps.Proposals = keeper
+	}
+	gc, err := datamigration.NewGC(deps)
 	if err != nil {
 		slog.Warn("datamigration: gc sweep not started", "error", err)
 		return func() {}, reevaluate

@@ -3,6 +3,7 @@ package entitymanager
 import (
 	"context"
 	"log/slog"
+	"maps"
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -133,24 +134,30 @@ type CreateNotifier interface {
 }
 
 // FaceMover is implemented by subscribers whose references are keyed by
-// face, such as comment threads. A conversion that maps a face to another
-// calls FaceMoved for the converted id under its new type. The signature is
-// the comment service's own FaceMoved, so that service needs no adapter.
+// face, such as comment threads. A conversion that maps faces to others
+// calls FacesMoved once for the converted id under its new type, with every
+// face that moved. One call, because the moves may swap or chain faces:
+// a subscriber that moved them one by one would move a reference twice.
 type FaceMover interface {
-	FaceMoved(ctx context.Context, entityType, entityID string, from, to entity.Face) error
+	FacesMoved(ctx context.Context, entityType, entityID string, moves map[entity.Face]entity.Face) error
 }
 
-// notifyAliasesOfFaceMove tells rw that entity id, now of type typ, moved
-// from one face to another. Failures are logged: the conversion happened.
-func notifyAliasesOfFaceMove(ctx context.Context, rw AliasRewriter, typ, id string, from, to entity.Face) {
+// notifyAliasesOfFaceMoves tells rw that the faces of entity id, now of type
+// typ, moved per faceMap. A face that maps to itself is left out. Failures
+// are logged: the conversion happened.
+func notifyAliasesOfFaceMoves(
+	ctx context.Context, rw AliasRewriter, typ, id string, faceMap map[entity.Face]entity.Face,
+) {
 	mover, ok := rw.(FaceMover)
-	if !ok || from == to {
+	moves := maps.Clone(faceMap)
+	maps.DeleteFunc(moves, func(from, to entity.Face) bool { return from == to })
+	if !ok || len(moves) == 0 {
 		return
 	}
 	ctx, cancel := aliasHookContext(ctx)
 	defer cancel()
-	if err := mover.FaceMoved(ctx, typ, id, from, to); err != nil {
-		slog.Error("entitymanager: alias face-move notification failed", "id", id, "from", from, "to", to, "error", err)
+	if err := mover.FacesMoved(ctx, typ, id, moves); err != nil {
+		slog.Error("entitymanager: alias face-move notification failed", "id", id, "error", err)
 	}
 }
 

@@ -27,6 +27,28 @@ func TestPreviewConfig(t *testing.T) {
 	require.NotContains(t, string(got), "push")
 	require.NotContains(t, string(got), "run.lua")
 	require.NotContains(t, string(got), "secret")
+
+	schema := []byte(`attachments: {scan_cmd: global, other: discard}
+properties:
+  file: {type: file, scan_cmd: local}
+  files: [{scan_cmd: nested, label: Keep}]
+`)
+	got, err = PreviewYAML("schema.yaml", schema)
+	require.NoError(t, err)
+	require.YAMLEq(t, "properties: {file: {type: file}, files: [{label: Keep}]}", string(got))
+
+	for _, name := range []string{"schema.yaml", "app.yaml", "parts/types.yaml"} {
+		got, err = PreviewYAML(name, []byte("spaces: [{1: value, nested: {command: run, script: run.lua, lua: code}}]"))
+		require.ErrorContains(t, err, "mapping keys")
+		require.Nil(t, got)
+	}
+
+	files := map[string][]byte{"preview.json": []byte("{}"), "app.yaml": []byte("{}\n")}
+	files["schema.yaml"] = []byte("properties:\n    file:\n        scan_cmd: local\n")
+	require.Error(t, checkPreview(files))
+	files["schema.yaml"] = []byte("properties:\n    file:\n        type: file\n")
+	require.NoError(t, checkPreview(files))
+
 	_, err = PreviewIncludes([]byte("includes: [../outside.yaml]"))
 	require.Error(t, err)
 	_, err = PreviewIncludes([]byte("includes: [spaces/project.yaml]"))

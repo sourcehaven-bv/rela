@@ -316,8 +316,8 @@ type fixedIndex struct {
 }
 
 func (f fixedIndex) MentionSources(_ context.Context, _ string, after entity.Ref, limit int) ([]entity.Ref, error) {
-	i, _ := slices.BinarySearchFunc(f.refs, after, store.CompareRefs)
-	if i < len(f.refs) && store.CompareRefs(f.refs[i], after) == 0 {
+	i, _ := slices.BinarySearchFunc(f.refs, after, entity.CompareRefs)
+	if i < len(f.refs) && entity.CompareRefs(f.refs[i], after) == 0 {
 		i++
 	}
 	return f.refs[i:min(i+limit, len(f.refs))], nil

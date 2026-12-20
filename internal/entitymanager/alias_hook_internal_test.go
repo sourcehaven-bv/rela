@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
 
 // ctxNotifier records whether the context each create hook received was live
@@ -30,5 +31,13 @@ func TestAliasHook_SurvivesCancelledRequest(t *testing.T) {
 	notifyAliasesOfCreate(ctx, rw, "TSK-1", "")
 	if len(rw.live) != 1 || !rw.live[0] {
 		t.Fatalf("hook context live = %v, want [true]", rw.live)
+	}
+}
+
+// The sweep over the proposals must not look again while the hook that moves them
+// along with a rename can still be running.
+func TestAliasHookEndsBeforeTheSecondLook(t *testing.T) {
+	if aliasHookWait >= proposals.SecondLook {
+		t.Fatalf("the hook may take %v, and the sweep looks again after %v", aliasHookWait, proposals.SecondLook)
 	}
 }

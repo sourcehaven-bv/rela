@@ -21,7 +21,7 @@ key.
 - `ViewSection.HideEmptyFields` (`hide_empty_fields`).
 - Config load refuses it unless `display: properties` and `source: entry`, and
 in a form side panel.
-- `v1.ViewSection.HideEmptyFields` (`hideEmptyFields`, omitted when false).
+- `v1.ViewSection.Hide` includes `empty_fields` (`v1.SectionHideEmptyFields`) when enabled.
 - Docs: `docs/data-entry.md`, `docs/data-entry/api-reference.md`.
 
 ## Threat model
