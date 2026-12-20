@@ -3,7 +3,15 @@ id: BUG-0AT37VX
 type: bug
 title: Incoming relation PATCH/DELETE judge meta on the path entity
 description: Incoming relation PATCH and DELETE judge relation meta grants on the path entity (the edge target) instead of the edge source, so the response and ETag can expose meta hidden on the source.
-status: backlog
+why1: The incoming PATCH and DELETE handlers passed the path entity, which is the edge's target, to relationView and relationIfMatch.
+why2: Both helpers were written for outgoing edges, where the path entity is the source that owns the meta grants.
+why3: When incoming writes were added, only the read strips and the create learned to judge meta on the source; the write helpers kept a bare entity argument that does not say which endpoint it is.
+why4: The helpers take an entity, not a relation endpoint, so passing the wrong row type-checks.
+why5: No test ran an incoming write against meta grants that differ between the two endpoints.
+prevention: relationEdgeView takes the direction and judges an incoming edge on its source; TestV1IncomingRelationWrite_JudgesMetaOnSource pins the view and the ETag.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
