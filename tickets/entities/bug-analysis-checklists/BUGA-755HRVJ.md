@@ -24,5 +24,5 @@ status: done
 ## Fix Planning
 
 - [x] Fix approach determined (the test sweeper uses proposalSweepWait for its store and jumps the clock by it once the writes are done)
-- [x] Regression test planned (TestProposalSweep_PendingRenameHook; the injected delay passes 10 of 10 runs after the fix)
+- [x] Regression test planned (TestProposalSweep_KeepsAPendingRename; the injected delay passes 10 of 10 runs after the fix)
 - [x] Related areas checked for similar issues (the other sweeps in proposalkeeper_test.go use p.wait() or do not reach a second look; TestProposalSweep_Cost ticks once)

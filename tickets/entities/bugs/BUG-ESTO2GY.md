@@ -10,7 +10,7 @@ why2: On fsstore the sweep cannot follow a rename, so a renamed row whose hook i
 why3: The test gave its fsstore sweeper SecondLook while production gives fsstore LongLook, and its clock passes SecondLook on every read, so a hook a few milliseconds late looked minutes late.
 why4: The test built its own sweeper and took the default wait instead of the wait that the wiring chooses for the store.
 why5: A fake clock that advances per read breaks the premise the wait relies on (a hook ends within it), and nothing tied the test's wait to proposalSweepWait.
-prevention: The concurrent test now takes p.wait() like the other sweep tests, and TestProposalSweep_PendingRenameHook pins that a pending rename hook keeps its proposals across SecondLook ticks.
+prevention: The concurrent test runs its renames with p.wait() like the other sweep tests, and TestProposalSweep_KeepsAPendingRename pins that a pending rename hook keeps its proposals until the wait.
 started: "2026-12-20"
 completed: "2026-12-20"
 status: done
@@ -38,7 +38,8 @@ transaction, and fs waits 24 h.
 
 ## Fix
 
-The test sweeper uses the production wait for its store, and jumps the clock by
-that wait once after the writes are done. `TestProposalSweep_PendingRenameHook`
-pins that a rename whose hook has not run keeps its proposals across several
-`SecondLook` ticks.
+The renames run in a subtest whose sweeper uses the production wait for its
+store, and the clock jumps by that wait once after the writes are done. The
+deletes and appends run in their own subtest with `SecondLook`.
+`TestProposalSweep_KeepsAPendingRename` pins that a rename whose hook has not
+run keeps its proposals until the wait.

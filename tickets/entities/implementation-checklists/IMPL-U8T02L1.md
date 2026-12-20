@@ -11,7 +11,7 @@ status: done
 
 ## Development
 
-- [x] Unit tests written for new code (TestProposalSweep_PendingRenameHook)
+- [x] Unit tests written for new code (TestProposalSweep_KeepsAPendingRename)
 - [x] ~~Integration tests written (test full flow, not just units)~~ (N/A: test-only change; the tests already run the production wiring)
 - [x] Happy path implemented
 - [x] Edge cases from planning handled (database tiers follow the rename; fs waits LongLook)
