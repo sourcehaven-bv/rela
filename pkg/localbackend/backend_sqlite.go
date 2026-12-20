@@ -15,7 +15,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/fsimport"
 	"github.com/Sourcehaven-BV/rela/internal/localproject"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // NewDocument creates a document at dest from the project in

@@ -414,9 +414,11 @@ grant still counts, including the meta fields it lists (BUG-J788RRX). The
 order properties (`_order_out`, `_order_in`) are positions, not content:
 they stay writable unless a `fields:` list names them. Once a list names one,
 a position move needs that grant for the source of every edge it
-rewrites. On the incoming side that includes other sources' edges. When a later
-renumber would rewrite an edge whose source lacks the grant, the renumber is
-skipped. The rule applies to the data-entry API and to MCP on rela-server.
+rewrites. On the incoming side that includes other sources' edges. An
+explicit order write whose renumber would rewrite another source's edge needs
+the same grant, and update on that source; without them the write is refused
+with 403. Edges whose source the caller cannot read are left alone. The rule
+applies to the data-entry API and to MCP on rela-server.
 
 ```yaml
 roles:
@@ -527,8 +529,9 @@ schema property may be named `_content`.
 
 A copy that is declared in the schema, such as promoting a draft to the
 published face, still replaces the published body. The copy's own guard and
-the role's `update` grant on the face decide it, not the `fields:` block. So
-the published text changes only through that declared step.
+the role's `update` grant on the face decide it, not the `fields:` block. For
+a role with this block, the declared copy can therefore change published
+text even though a direct edit through a field-checked path cannot.
 
 **Upgrading.** Before this rule, a `fields:` block did not cover the body. A
 role with a block could change the body of every row it could update. Such a
@@ -986,9 +989,20 @@ deployment and a proxy that models no principal type all work with no
 special-casing. `rela acl audit` reports a baseline that covers
 nothing, since that is a policy gap rather than a runtime error.
 
-rela sets one `principal_type` itself: a webhook delivery
-(`system:webhook:<id>`) has the type `webhook`. A baseline with
-`applies_to: [webhook]` caps every hook in the project:
+rela assigns the `webhook` principal type to both declarative hooks
+(`POST /hooks/<id>`) and the identity provider (IdP) receiver
+(`POST /webhooks/idp`). A baseline with `applies_to: [webhook]` limits
+both. If you use IdP sync, make sure the baseline allows the reads and
+writes your sync script needs.
+
+Use `system:webhook:<id>` for a declarative hook and
+`system:webhook:idp:<event>` for an IdP event in `assignments:`.
+For example, replace `webhook:membership.created` with
+`system:webhook:idp:membership.created`. rela moves legacy grants to the
+reserved name when loading the policy. Conflicting roles for the two
+names cause a startup error.
+
+The following baseline limits both receivers to incident records.
 
 ```yaml
 client_baselines:

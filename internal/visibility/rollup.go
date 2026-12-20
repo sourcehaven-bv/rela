@@ -24,7 +24,7 @@ import (
 //     entity on the path is gated the same way, so one the reader cannot
 //     read breaks each path through it.
 //   - Fields: a related row counts only when every property the roll-up reads
-//     on it (where keys, the min/max/sum property, latest_by) is visible to
+//     on it (where keys, the min/max/sum/avg property, latest_by) is visible to
 //     the reader there. A latest_by roll-up whose winning row hides the pick
 //     has no value; it never falls back to an older row. The verdicts come
 //     from the reader's compiled field scope ([FieldScoper]), the one search
@@ -369,6 +369,7 @@ func (r *Rollups) column(
 	q := store.RollupQuery{
 		Related: related, Path: path, Relation: col.Relation, SourceIsTo: col.SourceIsTo, Sources: ids,
 		Func: col.StoreFunc(), Value: col.Value, By: col.By, Numeric: col.Numeric, Decimal: col.Decimal,
+		Places: col.Places(),
 	}
 	for _, p := range col.Reads {
 		if c, gated := visibleWhen(fs, p); gated {

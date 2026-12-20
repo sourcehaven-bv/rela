@@ -18,7 +18,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // Loader reads a named project-root configuration file.

@@ -150,3 +150,28 @@ func TestCheckCardinality_NamesTheFace(t *testing.T) {
 		t.Fatalf("violations = %+v, want one on POL-1@published", got)
 	}
 }
+
+func TestFindGaps_MixedCase(t *testing.T) {
+	ctx := context.Background()
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{
+		"note": {IDPrefix: "nt-"},
+		"doc":  {IDPrefix: "doc-", IDType: "manual"},
+	}}
+	svc := newServiceWith(t, meta, func(st store.Store) {
+		for _, e := range []*entity.Entity{
+			{ID: "nt-1", Type: "note"}, {ID: "NT-3", Type: "note"},
+			{ID: "DOC-1", Type: "doc"}, {ID: "DOC-3", Type: "doc"},
+		} {
+			if err := st.CreateEntity(ctx, e); err != nil {
+				t.Fatal(err)
+			}
+		}
+	})
+	got, err := svc.FindGaps(ctx, analysis.Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 1 || got[0].Prefix != "NT-" || !reflect.DeepEqual(got[0].Missing, []string{"NT-002"}) {
+		t.Fatalf("expected only NT-002, got %+v", got)
+	}
+}

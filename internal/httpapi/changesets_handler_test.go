@@ -26,7 +26,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
@@ -89,7 +90,7 @@ func newChangesetFixture(t *testing.T, tickets int) changesetFixture {
 	app, counting, d, _ := newBudgetAppPadded(t, tickets, 0, memstore.New(), budgetMeta())
 	fs := storage.NewMemFS()
 	require.NoError(t, fs.MkdirAll("/p", 0o755))
-	root, err := storage.NewRootedFS(fs, "/p")
+	root, err := rooted.New(fs, "/p")
 	require.NoError(t, err)
 	kv, err := kvproposals.New(state.NewFSKV(root), filelock.ProcessPrivate{})
 	require.NoError(t, err)

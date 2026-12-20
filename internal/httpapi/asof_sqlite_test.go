@@ -176,7 +176,7 @@ print("TITLE: " .. e.properties.title)
 		`local ok, err = pcall(rela.history, "TKT-1")
 print("GUARD: " .. tostring(ok) .. " " .. tostring(err))
 `), 0o644))
-	app.documents = newDocumentService(app.store, app.kv, root, script.NewEngine(), deps, nil)
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, root, script.NewEngine(), deps, nil)
 	s := app.State()
 	cfg := *s.Cfg
 	cfg.Documents = map[string]dataentryconfig.DocumentConfig{

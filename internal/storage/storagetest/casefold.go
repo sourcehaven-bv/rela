@@ -8,7 +8,7 @@ import (
 	"path/filepath"
 	"strings"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // CaseInsensitiveFS wraps an FS so that names differing only in case name
@@ -37,7 +37,7 @@ func NewCaseInsensitiveFS(inner storage.FS) *CaseInsensitiveFS {
 
 // resolve returns path with every existing component in its stored
 // spelling; components that do not exist keep the given spelling. Paths
-// are absolute, as RootedFS passes them.
+// are absolute, as rooted.FS passes them.
 func (c *CaseInsensitiveFS) resolve(path string) string {
 	path = filepath.Clean(path)
 	cur := filepath.VolumeName(path) + string(filepath.Separator)

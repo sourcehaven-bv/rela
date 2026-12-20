@@ -2,6 +2,7 @@ package relaserver
 
 import (
 	"context"
+	"errors"
 	"net/http"
 	"os"
 	"os/exec"
@@ -83,4 +84,16 @@ func TestNewUIOptions(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestProjectCheckBeforeDiscovery(t *testing.T) {
+	dir := t.TempDir()
+	refused := errors.New("incompatible runtime")
+	ui, err := newUIOptions([]Option{WithProjectCheck(func(_ context.Context, path string) error {
+		require.Equal(t, dir, path)
+		return refused
+	})})
+	require.NoError(t, err)
+	_, err = discoverProject(&serverFlags{ui: ui, projectDir: dir})
+	require.ErrorIs(t, err, refused)
 }

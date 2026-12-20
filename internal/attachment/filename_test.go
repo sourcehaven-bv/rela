@@ -5,7 +5,8 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func TestContentTypeForName(t *testing.T) {
@@ -43,7 +44,7 @@ func TestContentTypeForName(t *testing.T) {
 // upload time — documented, not silently corrupting.
 func TestUploadSanitizerAgreesWithRootedFS(t *testing.T) {
 	fs := storage.NewMemFS()
-	rfs, err := storage.NewRootedFS(fs, "/")
+	rfs, err := rooted.New(fs, "/")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

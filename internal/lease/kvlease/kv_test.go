@@ -19,7 +19,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lease"
 	"github.com/Sourcehaven-BV/rela/internal/lease/leasetest"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 )
 
@@ -33,7 +34,7 @@ func newMemKV(t *testing.T) state.KV {
 	t.Helper()
 	mem := storage.NewMemFS()
 	require.NoError(t, mem.MkdirAll("/root", 0o755))
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }
@@ -42,7 +43,7 @@ func newMemKV(t *testing.T) state.KV {
 // lock on the lock file there, as one process would.
 func newDiskStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), dir)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), dir)
 	require.NoError(t, err)
 	locker, err := filelock.New(filepath.Join(dir, "leases.lock"))
 	require.NoError(t, err)

@@ -29,7 +29,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 )

@@ -5,7 +5,7 @@ title: Packaged-binary smoke test (//go:embed assets non-empty + served)
 kind: test
 priority: medium
 effort: s
-status: backlog
+status: wont-fix
 ---
 
 ## Problem
@@ -78,3 +78,8 @@ the common setup.
 - `just smoke` builds, runs the binary against a fixture, and exits 0.
 - The release job fails if the embedded SPA is empty **or** not served.
 - Documented in `justfile` and `AGENTS.md` Commands section.
+
+## Disposition
+
+The release no longer embeds the SPA in the rela binary after #335. Checking for
+a nonempty embedded client would reject the intended headless build.

@@ -23,7 +23,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -439,15 +439,19 @@ func (o flowOutputs) Set(
 	return err
 }
 
-func (o flowOutputs) Create(ctx context.Context, runAs, typ string, props map[string]any, relate string,
+func (o flowOutputs) Create(ctx context.Context, runAs, typ string, props map[string]any, relate flowcfg.Relate,
 	subject entity.Ref) (entity.Ref, error) {
 	ctx, err := o.writer(ctx, runAs)
 	if err != nil {
 		return entity.Ref{}, err
 	}
 	lc := entitymanager.LinkedCreate{Entity: &entity.Entity{Type: typ, Properties: props}}
-	if relate != "" {
-		lc.RelateType, lc.RelateTo = relate, subject.String()
+	switch {
+	case relate.Type == "":
+	case relate.FromSubject:
+		lc.RelateType, lc.RelateFrom, lc.RelateFromFace = relate.Type, subject.ID, subject.Face
+	default:
+		lc.RelateType, lc.RelateTo = relate.Type, subject.String()
 	}
 	res, err := entitymanager.CreateLinked(ctx, o.mgr, lc)
 	if err != nil {

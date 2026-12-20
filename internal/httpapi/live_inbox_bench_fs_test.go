@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/channels/filechannels"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // benchChannelStore is the file channel store in a temporary directory,

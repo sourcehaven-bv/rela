@@ -81,6 +81,10 @@ environment variables at the top of that script set the ports and the data
 size. `SEQTRACE_SUITE=routes` adds one request per route family: reads as the
 reader, writes the reader may not make, allowed writes as the editor and
 manager, requests without an identity header, and the routes outside `/api/`.
+The routes suite uses `jq` to encode the search scope and read back the
+comment ID. It creates a comment on a task, checks that a reader cannot
+delete it, and checks that an unreadable target returns 404. A standalone
+report exercises the document permission checks with a fixed result.
 For conflicts and flows it adds a `flows.yaml`, a demo role with `git:sync`
 and conflicted files to the project copy. Each of these requests sets
 `EXPECT`, so a wrong status code stops the run. Their traces show the

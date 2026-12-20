@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun"
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/kvflowrun"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // flowSource adds a flows.yaml, one unfinished run in the file tier's run
@@ -30,7 +31,7 @@ func flowSource(t *testing.T) string {
 		"entities/_flow-runs/RUN-1.md":         "---\nid: RUN-1\ntype: _flow-run\nflow: review\n---\n",
 		"relations/RUN-1--_carries--ITEM-1.md": "---\nfrom: RUN-1\nrelation: _carries\nto: ITEM-1\n---\n",
 	})
-	rooted, err := storage.NewRootedFS(storage.NewOsFS(), filepath.Join(source, ".rela"))
+	rooted, err := rooted.New(storage.NewOsFS(), filepath.Join(source, ".rela"))
 	require.NoError(t, err)
 	runs, err := kvflowrun.New(state.NewFSKV(rooted), filelock.ProcessPrivate{})
 	require.NoError(t, err)

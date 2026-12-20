@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	relaerrors "github.com/Sourcehaven-BV/rela/internal/errors"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
 )
 

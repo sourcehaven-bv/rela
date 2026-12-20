@@ -24,6 +24,13 @@ paths:
 
 Rules when touching storage backends:
 
+- **Use `internal/storage/rooted` for project-relative keys.** Wiring supplies
+  a filesystem from `internal/storage/raw`. Only the latter accepts arbitrary
+  host paths. Key validation checks path syntax and does not resolve symlinks.
+  `just arch-lint` checks the import boundary and runs the filesystem guard
+  in `internal/archguard`. The guard pins existing host path operations per
+  file. Shrink the counts when migrating a caller. Reads from open streams
+  and injected `io/fs.FS` handles remain available.
 - **The file backends are the developer tier; do not build crash repair for
   them.** fsstore, filechannels, kvpiles and kvlease serve one developer whose
   project lives in git, and git is their recovery path. Users who need
@@ -90,7 +97,7 @@ Rules when touching storage backends:
   package's job** (`state.ValidatedKV` wraps the backend at the wiring site):
   pgstore must not import `internal/state` (arch-lint forbids a store depending
   on an application package), so it stores whatever key it is handed and the
-  wrapper enforces the same rules `storage.RootedFS` gives FSKV. Any new backend
+  wrapper enforces the same rules `rooted.FS` gives FSKV. Any new backend
   must pass `internal/state/statetest.RunAll`.
 
 - **Multi-writer change feed** (TKT-WZYWM9). The postgres watcher delivers

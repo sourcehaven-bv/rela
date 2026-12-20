@@ -15,7 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // errStubReject stands in for a verification failure in the shim test — the
@@ -61,7 +62,8 @@ func postWebhook(app *App, body string) *httptest.ResponseRecorder {
 // TestWebhook_DispatchesActionWithClaims: a verified webhook runs the action with
 // event/user_id/org_id as params. The action echoes user_id back in its message.
 func TestWebhook_DispatchesActionWithClaims(t *testing.T) {
-	script := `return { message = "synced " .. rela.params["user_id"] .. " in " .. rela.params["org_id"] }`
+	script := `assert(rela.principal.user == "system:webhook:idp:membership.created")
+ return { message = "synced " .. rela.params["user_id"] .. " in " .. rela.params["org_id"] }`
 	v := stubWebhookVerifier{claims: WebhookClaims{
 		Event: "membership.created", UserID: "usr_1", OrgID: "org_1", ID: "evt_1",
 	}}
@@ -232,7 +234,7 @@ func TestSeenSet_SurvivesEviction(t *testing.T) {
 
 func newMemKV(t *testing.T) state.KV {
 	t.Helper()
-	root, err := storage.NewRootedFS(storage.NewMemFS(), t.TempDir())
+	root, err := rooted.New(storage.NewMemFS(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

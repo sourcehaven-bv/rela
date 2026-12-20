@@ -5,7 +5,7 @@ title: store.GraphQuery drops AllStates, so ACL-gated readers silently lose per-
 kind: refactor
 priority: medium
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 Surfaced by TKT-CICJSN's reviews (RR-16R183). Not a regression from that ticket
@@ -40,3 +40,9 @@ the existing decorator/pushdown parity test did not catch this because nothing
 exercises `AllStates` through a gate.
 
 Belongs with TKT-O7R2A1 (the face-narrowing work on the same seam).
+
+## Closed as wont-fix
+
+Obsolete. `EntityQuery.AllStates` was replaced by `Faces FaceSelection`
+(517344d13). `GraphQuery.Faces` is copied by the gated pushdown
+(`internal/visibility/pushdown.go`), so the flag can no longer be dropped there.

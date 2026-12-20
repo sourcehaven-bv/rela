@@ -5,7 +5,7 @@ title: 'Data-entry SPA: render structured ACL 403 in the error UI'
 kind: enhancement
 priority: medium
 effort: s
-status: backlog
+status: wont-fix
 ---
 
 ## Context
@@ -52,3 +52,9 @@ message including `reason` (and optionally `rule_kind`/`rule_id` for power users
 
 - TKT-GN5LN (ACL v0 PR 1 — ships the structured 403)
 - DEC-RG878 (decision: every deny names the rule)
+
+## Disposition
+
+The SPA error presentation for the existing structured 403 response moved to
+rela-deck with the UI split (#335). Any remaining client work belongs there.
+This closes only the rela-side request.

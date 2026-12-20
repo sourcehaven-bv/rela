@@ -39,7 +39,8 @@ import (
 	"sync"
 
 	"github.com/Sourcehaven-BV/rela/internal/datamigration"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // StateFile is the committed applied-list, relative to the project root.
@@ -51,7 +52,7 @@ const filePerm = 0o644
 
 // Store is a file-backed [datamigration.StateStore].
 type Store struct {
-	fs *storage.RootedFS
+	fs *rooted.FS
 	// mu serializes read-modify-write against this handle. Cross-process
 	// serialization is the migration lock's job (TKT-CPCBR7), which every
 	// writer already takes; this only prevents two goroutines in one process
@@ -70,10 +71,10 @@ func New(base storage.FS, root string) (*Store, error) {
 	if strings.TrimSpace(root) == "" {
 		return nil, errors.New("filemigstate: New requires a root directory")
 	}
-	// SafeFS first, then root it: RootedFS delegates writes to the FS it
+	// SafeFS first, then root it: rooted.FS delegates writes to the FS it
 	// wraps, so this order gives containment OVER atomic writes. The reverse
 	// would give atomic writes over an uncontained filesystem.
-	rooted, err := storage.NewRootedFS(storage.NewSafeFS(base), root)
+	rooted, err := rooted.New(storage.NewSafeFS(base), root)
 	if err != nil {
 		return nil, fmt.Errorf("filemigstate: rooting at %q: %w", root, err)
 	}

@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/flowrun"
 	"github.com/Sourcehaven-BV/rela/internal/flowrun/kvflowrun"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 const dataFlowsYAML = "flows:\n  review:\n    subject: doc\n    initial: open\n    states:\n      open: {}\n"
@@ -24,7 +25,7 @@ const dataFlowsYAML = "flows:\n  review:\n    subject: doc\n    initial: open\n 
 // fileRuns opens the run store a markdown project at root keeps under .rela/.
 func fileRuns(t *testing.T, root string) *kvflowrun.Store {
 	t.Helper()
-	rooted, err := storage.NewRootedFS(storage.NewOsFS(), filepath.Join(root, ".rela"))
+	rooted, err := rooted.New(storage.NewOsFS(), filepath.Join(root, ".rela"))
 	if err != nil {
 		t.Fatal(err)
 	}

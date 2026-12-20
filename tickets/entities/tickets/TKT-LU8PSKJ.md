@@ -4,7 +4,7 @@ type: ticket
 title: 'Flows: fs and memory backends do not order run writes against field writes (accepted risk)'
 kind: chore
 priority: low
-status: backlog
+status: wont-fix
 ---
 
 ## Description
@@ -44,3 +44,9 @@ more than the fs tier promises.
 
 - docs/flows.md, section on edits outside a flow.
 - PLAN-9PX91CT threat model.
+
+## Closed as wont-fix
+
+Accepted risk, recorded in `docs/flows.md`. The fs and memory tiers are
+single-user local backends, so there is no work to do. Closing so the backlog
+shows open work only.

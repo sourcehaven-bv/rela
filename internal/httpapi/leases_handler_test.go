@@ -25,7 +25,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lease/kvlease"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
@@ -162,7 +163,7 @@ func newLeaseServiceOver(
 	}
 	svc := appbuildtest.New(app.Meta(), opts...)
 	t.Cleanup(func() { _ = svc.Close() })
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	if err != nil {
 		t.Fatal(err)
 	}

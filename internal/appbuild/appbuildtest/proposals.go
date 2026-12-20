@@ -5,7 +5,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // TB is what [ProposalStore] uses of a test.
@@ -22,7 +23,7 @@ func ProposalStore(tb TB) proposals.Store {
 	if err := fs.MkdirAll("/proposals", 0o755); err != nil {
 		tb.Fatal(err)
 	}
-	root, err := storage.NewRootedFS(fs, "/proposals")
+	root, err := rooted.New(fs, "/proposals")
 	if err != nil {
 		tb.Fatal(err)
 	}

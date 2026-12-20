@@ -191,6 +191,26 @@ settled right after the commit, and counts toward the chain depth.
 Only a start whose `when:` reads a property the update changed is
 checked.
 
+**Can I record every arrival in a derived inbox?** Consider a task that becomes
+available when its last unfinished sibling closes. Closing the sibling does not
+update the task. A trigger can write a flag on the task, but it runs after the
+sibling change commits. If the process stops between the two writes, the sibling
+stays closed and the task can miss its arrival. Concurrent updates can also
+change the graph before the trigger reads it.
+
+Use a periodic check to repair *current* membership when that is enough. Make
+retries safe by comparing the desired state with the stored state before
+writing. If a task leaves and re-enters between checks, both checks can see the
+same state. Even a flag updated on every transition cannot start a second run
+while the first is open.
+
+If each arrival needs its own durable record, rela currently offers no atomic
+start across those entities. The worker retries pending steps of a stored run.
+It cannot recover a start that was never stored. A watch client can be asked to
+resync after a gap, and a fresh snapshot loses intermediate transitions. Audit
+values cover only some changes and can be pruned or purged. Neither interface
+guarantees replay from a durable cursor.
+
 To act on a change of a related entity, give the subject a property
 that a sync script or a trigger's Lua script action (through
 `rela.update_entity`) keeps up to date, and test that property in
@@ -391,9 +411,22 @@ An output writes when a run enters the state, as the `run_as` identity.
 
 - `set` sets properties on the subject. A state has at most one `set`.
 - `create` creates an entity of `type` with `properties`, and links it to
-  the subject with the relation in `relate.type`. The relation must lead
-  from the new type to the subject type. Name the type itself, not an
-  alias. The type must generate its ids (not `id_type: manual`).
+  the subject with the relation in `relate.type`. Name the type itself, not
+  an alias. The type must generate its ids (not `id_type: manual`).
+  `relate.from` sets the direction of the relation:
+  - `new` (the default): the relation leads from the new entity to the
+    subject.
+  - `subject`: the relation leads from the subject to the new entity, as in
+    `relate: { type: has-planning, from: subject }`. A trigger's `create`
+    always uses this direction and requires `from: subject`.
+
+  The relation type must link the two types in that direction. `run_as` needs
+  the right to create the relation from its source type.
+
+A refused output is retried with a delay that grows up to a limit, and the
+run stays in its state until the write succeeds. With `from: subject`, a
+write can be refused again and again, for example when the subject already
+has as many outgoing relations of that type as the schema allows.
 
 A property value is a literal, or a template with placeholders in
 `{{...}}`:
@@ -1577,8 +1610,8 @@ triggers:
           to: [{ via: assignee-of }, { via: watched-by }]
 ```
 
-A [relation toggle](data-entry.md#relation-toggles) gives users a Follow
-button for the watch relation. To make the creator of a task a watcher, add a
+The [relation toggle](data-entry.md#relation-toggles) configuration describes
+a Follow button for the watch relation. Deck does not yet display it. To make the creator of a task a watcher, add a
 `created` rule with `relate: { type: watched-by, to: "{{current_user.id}}" }`.
 
 Who may add a watcher is decided by the ACL for writing the watch relation,

@@ -379,25 +379,38 @@ func (l *loader) createOutput(key string, raw *rawCreate, subject string) (Outpu
 		}
 	}
 	if raw.Relate != nil {
-		o.Relate = raw.Relate.Type
-		l.relate(key+".relate.type", raw.Relate.Type, raw.Type, subject)
+		o.Relate = l.relate(key+".relate", *raw.Relate, raw.Type, subject)
 	}
 	return o, true
 }
 
-// relate checks that relation rel may link a new typ to the subject.
-func (l *loader) relate(key, rel, typ, subject string) {
-	rd, ok := l.meta.GetRelationDef(rel)
-	switch {
-	case rel == "":
-		l.add(key, "is required: the relation type from the new entity to the subject")
-	case entity.IsManagedName(rel):
-		l.add(key, fmt.Sprintf("names %q, which rela manages itself", rel))
-	case !ok:
-		l.add(key, fmt.Sprintf("names %q, which schema.yaml does not declare", rel))
-	case !slices.Contains(rd.From, typ) || !slices.Contains(rd.To, subject):
-		l.add(key, fmt.Sprintf("names %q, which does not link %s to %s", rel, typ, subject))
+// relate compiles the relate: of a create output and checks that its
+// relation may link a new typ and the subject in the direction from: names.
+func (l *loader) relate(key string, raw rawRelate, typ, subject string) Relate {
+	r := Relate{Type: raw.Type}
+	from, to := typ, subject
+	switch raw.From {
+	case "", relateFromNew:
+	case relateFromSubject:
+		r.FromSubject = true
+		from, to = subject, typ
+	default:
+		l.add(key+".from", fmt.Sprintf("is %q; use %q or %q", raw.From, relateFromNew, relateFromSubject))
+		return r
 	}
+	rd, ok := l.meta.GetRelationDef(raw.Type)
+	tkey := key + ".type"
+	switch {
+	case raw.Type == "":
+		l.add(tkey, fmt.Sprintf("is required: the relation type from %s to %s", from, to))
+	case entity.IsManagedName(raw.Type):
+		l.add(tkey, fmt.Sprintf("names %q, which rela manages itself", raw.Type))
+	case !ok:
+		l.add(tkey, fmt.Sprintf("names %q, which schema.yaml does not declare", raw.Type))
+	case !slices.Contains(rd.From, from) || !slices.Contains(rd.To, to):
+		l.add(tkey, fmt.Sprintf("names %q, which does not link %s to %s", raw.Type, from, to))
+	}
+	return r
 }
 
 // outputProps compiles the property templates of an output that writes

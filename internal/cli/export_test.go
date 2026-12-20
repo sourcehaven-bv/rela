@@ -21,7 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/records/filerecords"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/testutil"
 )
 

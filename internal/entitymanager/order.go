@@ -102,6 +102,28 @@ func OrderKeyOf(r entity.Relation, prop string) metamodel.OrderKey {
 	return metamodel.OrderKey{Value: r.Properties[prop], Peer: peer, Tail: string(r.FromFace)}
 }
 
+// RenumberFollows reports whether writing value to the order property prop
+// of the edge at key leaves two siblings closer than OrderCollapseThreshold,
+// so that a renumber follows the write. siblings may hold the edge at key;
+// value replaces its stored one, and a value that is not a finite number
+// leaves it without one.
+func RenumberFollows(siblings []*entity.Relation, key entity.RelationKey, prop string, value any) bool {
+	var values []float64
+	if v, ok := FiniteOrder(value); ok {
+		values = append(values, v)
+	}
+	for _, r := range siblings {
+		if r.Identity() == key {
+			continue
+		}
+		if v, ok := FiniteOrder(r.Properties[prop]); ok {
+			values = append(values, v)
+		}
+	}
+	slices.Sort(values)
+	return NeedsRenumber(values)
+}
+
 // FiniteOrder is re-exported from metamodel for callers that already
 // import entitymanager. The canonical implementation lives in metamodel
 // so the analyzer (which can't depend on entitymanager) shares it.

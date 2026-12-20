@@ -118,6 +118,26 @@ validations:
     severity: warning
 ```
 
+### Sharing a model
+
+An include shares schema definitions. To share a working example today, put the
+schema, UI configuration, synthetic data and setup instructions in a versioned
+example project. Document which rela and UI versions you tested. Keep
+credentials and real records out of the example.
+
+Inspect an unfamiliar project as files before opening it with rela. Review
+scripts, triggers, scheduled jobs, external commands and access grants. A sample
+project can contain executable configuration.
+
+A [model package
+design](https://github.com/sourcehaven-bv/rela/blob/develop/tickets/entities/researchs/RES-DX8NU98.md)
+is under discussion. The [implementation
+plan](https://github.com/sourcehaven-bv/rela/blob/develop/tickets/entities/features/FEAT-39K5JBN.md)
+tracks the work. There is no supported package installer or community catalog
+yet. To propose a contribution, describe a concrete example and what an operator
+should be able to inspect before approving it in [the package
+discussion](https://github.com/sourcehaven-bv/rela/issues/390).
+
 ### Nested Includes
 
 Included files can themselves include other files:
@@ -1130,6 +1150,7 @@ entities:
 | `exists`    | Whether there is at least one. The property must be `boolean`                                 |
 | `min`/`max` | The lowest or highest value of an `integer` or `date` property; same type. Not yet `decimal`  |
 | `sum`       | The exact total of an `integer` or `decimal` property; the roll-up has the same type          |
+| `avg`       | The mean of an `integer` or `decimal` property, as a `decimal` (see below)                    |
 | `latest_by` | With `pick`: the `pick` value of the entity with the latest `date` here                       |
 | `body_tasks` | `done`, `open` or `total`: the task lines in the entity's own body (see below). No other key |
 | `rows`      | A [rows](#rows) property of the entity itself, with `count` or `sum` (see below)              |
@@ -1142,6 +1163,23 @@ schema fails to load when a roll-up names an unknown relation or property, or
 when a type does not match. `min`, `max` and `latest_by` take a `date` only in
 the default `YYYY-MM-DD` format, and no `datetime`: rela orders these values as
 text, and only that date format sorts as text in time order.
+
+**Average.** `avg` divides the total of the values by their number. Only the
+related entities the reader may read count, and only when the reader may see
+the value. A value the property's type cannot read, or no value, does not count.
+With nothing to count the roll-up has no value. The roll-up must be `decimal`.
+Its value has the roll-up's own `scale` digits after the point when it declares
+one; otherwise the averaged property's `scale` plus two, or two for an
+`integer`. So a `decimal` property needs a declared `scale` when the roll-up has
+none, and the number of digits never changes with the values averaged. The last
+digit is rounded half away from zero. An avg over records follows its own rule,
+below.
+
+```yaml
+gemiddelde_kosten:
+  type: decimal
+  rollup: { via: treatedBy, avg: kosten }  # kosten: {type: decimal, scale: 2}
+```
 
 **Over records.** A roll-up can read the rows of a [record type](records.md)
 owned by the entity instead of related entities. `records` names the record

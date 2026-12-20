@@ -9,7 +9,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 type mapTable map[string][]byte
@@ -34,7 +35,7 @@ func (m mapTable) Delete(_ context.Context, name string) error {
 func TestLayeredConfigFiles_WriteLandsWhereReadResolves(t *testing.T) {
 	dir := t.TempDir()
 	require.NoError(t, os.WriteFile(filepath.Join(dir, "acl.yaml"), []byte("disk"), 0o644))
-	disk, err := storage.NewRootedFS(storage.NewOsFS(), dir)
+	disk, err := rooted.New(storage.NewOsFS(), dir)
 	require.NoError(t, err)
 	table := mapTable{"schema.yaml": []byte("table"), "acl.yaml": []byte("shadowed")}
 	files := &layeredConfigFiles{disk: disk, table: table}
@@ -79,7 +80,7 @@ func (v validatingTable) Put(ctx context.Context, name string, content []byte) e
 }
 
 func TestLayeredConfigFiles_RefusesEscape(t *testing.T) {
-	disk, err := storage.NewRootedFS(storage.NewOsFS(), t.TempDir())
+	disk, err := rooted.New(storage.NewOsFS(), t.TempDir())
 	require.NoError(t, err)
 	files := &layeredConfigFiles{disk: disk, table: validatingTable{mapTable{}}}
 	require.Error(t, files.WriteFile("../x", []byte("x"), 0o644))

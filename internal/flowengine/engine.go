@@ -80,9 +80,10 @@ type Outputs interface {
 	// Set patches props on the subject. run is the run whose output it is.
 	Set(ctx context.Context, runAs string, run flow.RunID, state string, subject entity.Ref,
 		props map[string]any) error
-	// Create creates an entity of typ with props and, when relate is set,
-	// an edge of that type from it to subject. It returns the new entity.
-	Create(ctx context.Context, runAs, typ string, props map[string]any, relate string,
+	// Create creates an entity of typ with props and, when relate names a
+	// type, an edge of that type between it and subject in the direction
+	// relate names. It returns the new entity.
+	Create(ctx context.Context, runAs, typ string, props map[string]any, relate flowcfg.Relate,
 		subject entity.Ref) (entity.Ref, error)
 }
 

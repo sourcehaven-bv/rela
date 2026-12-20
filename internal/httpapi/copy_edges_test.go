@@ -17,7 +17,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
 )
@@ -40,6 +40,7 @@ entities:
     id_prefix: MEMO
     properties:
       title: { type: string }
+      owner: { type: string }
   feature:
     label: Feature
     id_prefix: FEAT
@@ -77,6 +78,10 @@ copies:
     to: new memo
     fields: { title: "{{new.title}}" }
     relations: { cites: merge, refs: merge }
+  memo-owner:
+    from: memo
+    to: new memo
+    fields: { title: "{{new.title}}", owner: "{{new.owner}}" }
   memo-replace:
     from: memo
     to: new memo
@@ -94,6 +99,7 @@ type copyEdgesPolicy struct {
 	targetRels []entity.RelationKey // edges the target face carries before the copy
 	extraPeers int                  // more readable features the source cites
 	audit      *audit.Memory        // records the app's audit log when set
+	memoFields []acl.FieldGrant     // the memo fields alice may write; nil is all
 }
 
 // copyEdgesApp builds an App over copyEdgesMeta whose store counts reads. It
@@ -115,7 +121,7 @@ func copyEdgesApp(t *testing.T, p copyEdgesPolicy) (*App, *acl.Declarative, *sto
 	seeds := []*entity.Entity{
 		{ID: "POL-1", Type: "policy", Face: "draft", Properties: map[string]any{"title": "d"}},
 		{ID: "POL-1", Type: "policy", Face: "published", Properties: map[string]any{"title": "p"}},
-		{ID: "MEMO-1", Type: "memo", Properties: map[string]any{"title": "m1"}},
+		{ID: "MEMO-1", Type: "memo", Properties: map[string]any{"title": "m1", "owner": "bob"}},
 		{ID: "MEMO-2", Type: "memo", Properties: map[string]any{"title": "m2"}},
 		{ID: "FEAT-1", Type: "feature", Properties: map[string]any{"title": "f1"}},
 		{ID: "FEAT-2", Type: "feature", Properties: map[string]any{"title": "f2"}},
@@ -153,6 +159,7 @@ func copyEdgesApp(t *testing.T, p copyEdgesPolicy) (*App, *acl.Declarative, *sto
 			Read: read, Create: create, Update: []string{"memo", "feature", "policy@draft"}, Delete: del,
 			Permissions: []string{"promote"},
 			Relations:   map[string][]acl.RelationGrant{"policy": p.relations, "memo": p.relations},
+			Fields:      memoFieldGrants(p.memoFields),
 		}},
 		Assignments: map[string]string{"alice": "r"},
 	}, st)
@@ -178,6 +185,14 @@ func copyEdgesApp(t *testing.T, p copyEdgesPolicy) (*App, *acl.Declarative, *sto
 	setTestResolver(t, app, &policyResolver{inner: resolver})
 	st.Reset()
 	return app, d, st
+}
+
+// memoFieldGrants is the role's `fields:` block for memo, or none.
+func memoFieldGrants(g []acl.FieldGrant) map[string][]acl.FieldGrant {
+	if g == nil {
+		return nil
+	}
+	return map[string][]acl.FieldGrant{"memo": g}
 }
 
 // copyAs invokes the named copy through the HTTP route, as alice.
@@ -481,6 +496,34 @@ func TestCopy_EdgeGateReadsDoNotGrowWithEdges(t *testing.T) {
 				t.Errorf("replace reads grow with edges: %d at 10, %d at 50", r10.Calls, r50.Calls)
 			}
 			assertScaleFreeIndexed(t, func(pad int) (storetest.Cost, string) { return measure(10, pad) })
+		})
+	}
+}
+
+// TestCopy_MappedFieldsPassTheFieldGate: an unguarded copy writes its mapped
+// fields only where alice may write them, as a create would (BUG-KABQT1).
+func TestCopy_MappedFieldsPassTheFieldGate(t *testing.T) {
+	t.Parallel()
+	titleOnly := []acl.FieldGrant{{Field: "title"}}
+	tests := []struct {
+		name, def string
+		want      int
+	}{
+		{"a mapped field alice may not write is refused", "memo-owner", http.StatusForbidden},
+		{"mapped fields alice may write are copied", "memo-copy", http.StatusOK},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			app, d, st := copyEdgesApp(t, copyEdgesPolicy{memoCreate: true, memoFields: titleOnly})
+			rec := copyAs(t, app, d, tc.def, `{"source_id":"MEMO-1","target_id":"MEMO-9"}`)
+			if rec.Code != tc.want {
+				t.Fatalf("status %d, want %d: %s", rec.Code, tc.want, rec.Body)
+			}
+			_, err := st.GetEntity(t.Context(), entity.Ref{ID: "MEMO-9"})
+			if created := err == nil; created != (tc.want == http.StatusOK) {
+				t.Errorf("MEMO-9 created=%v after status %d", created, rec.Code)
+			}
 		})
 	}
 }

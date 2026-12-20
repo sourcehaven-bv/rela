@@ -12,7 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/frontmatter"
 	"github.com/Sourcehaven-BV/rela/internal/markdown"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -170,13 +170,13 @@ func formatMarkdown(content string) string {
 // [New]. Like [fileLayout] it is immutable after construction and
 // touches none of the store's mutable state (no mu, no index maps, no
 // observers), so its methods are safe with or without the store's
-// locks held; all I/O flows through the same RootedFS barrier the
+// locks held; all I/O flows through the same rooted.FS barrier the
 // store uses. Git-crypt-encrypted files are recognized here and
 // returned as inaccessible shells rather than parse errors.
 type mdCodec struct {
 	// rooted is the validated-key I/O surface for reads, writes, and
 	// the Stat calls that populate UpdatedAt.
-	rooted *storage.RootedFS
+	rooted *rooted.FS
 
 	// layout resolves file keys and schema property order for the
 	// write paths and inaccessible-shell construction.
@@ -404,8 +404,8 @@ func (c mdCodec) writeRelationFile(r *entity.Relation) error {
 	return c.writeDataFile(key, []byte(content), 0o644)
 }
 
-// writeDataFile writes content to the given key through RootedFS.
-// RootedFS handles path validation, parent-directory creation, and
+// writeDataFile writes content to the given key through rooted.FS.
+// rooted.FS handles path validation, parent-directory creation, and
 // delegates the actual write to the underlying FS (SafeFS in
 // production, which then handles atomic temp+rename+fsync).
 //
@@ -418,7 +418,7 @@ func (c mdCodec) writeDataFile(key string, content []byte, perm os.FileMode) err
 	return c.rooted.WriteFile(key, content, perm)
 }
 
-// readDataFile reads the given key through RootedFS. RootedFS
+// readDataFile reads the given key through rooted.FS. rooted.FS
 // validates the key and delegates to the underlying FS (which applies
 // any decoding decorators — none currently in production).
 func (c mdCodec) readDataFile(key string) ([]byte, error) {

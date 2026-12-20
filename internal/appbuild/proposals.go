@@ -14,7 +14,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 

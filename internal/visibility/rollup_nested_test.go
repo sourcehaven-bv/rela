@@ -12,7 +12,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/rollup"
 	"github.com/Sourcehaven-BV/rela/internal/search"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -251,7 +252,7 @@ func TestRollups_Nested(t *testing.T) {
 	t.Run("fsstore", func(t *testing.T) {
 		t.Parallel()
 		fs := storage.NewMemFS()
-		rooted, err := storage.NewRootedFS(fs, "/")
+		rooted, err := rooted.New(fs, "/")
 		if err != nil {
 			t.Fatal(err)
 		}

@@ -66,21 +66,6 @@ func reconcileXrefIndexes(
 	if err != nil {
 		return nil, fmt.Errorf("pgstore: reconcile: list external-ref indexes: %w", err)
 	}
-	for name := range actual {
-		if _, ok := desiredByName[name]; ok {
-			continue
-		}
-		out := store.DerivedObjectOutcome{
-			Spec: store.DerivedObjectSpec{Kind: store.DerivedExternalRefUnique}, State: store.DerivedDropped,
-			Reason: "index " + name + " no longer declared", WouldChange: opts.DryRun,
-		}
-		if !opts.DryRun {
-			if _, dropErr := conn.Exec(ctx, `DROP INDEX IF EXISTS `+quoteIdent(name)); dropErr != nil {
-				return nil, fmt.Errorf("pgstore: reconcile: drop %s: %w", name, dropErr)
-			}
-		}
-		outcomes = append(outcomes, out)
-	}
 	for _, name := range sortedNames(desiredByName) {
 		spec := desiredByName[name]
 		if _, ok := actual[name]; ok {
@@ -102,7 +87,11 @@ func reconcileXrefIndexes(
 		}
 		outcomes = append(outcomes, store.DerivedObjectOutcome{Spec: spec, State: store.DerivedCreated})
 	}
-	return outcomes, nil
+	drops, err := dropOrphanIndexes(ctx, conn, actual, desiredByName, store.DerivedExternalRefUnique, opts)
+	if err != nil {
+		return nil, err
+	}
+	return append(outcomes, drops...), nil
 }
 
 func predictXref(ctx context.Context, conn *pgxpool.Conn, spec store.DerivedObjectSpec) store.DerivedObjectOutcome {

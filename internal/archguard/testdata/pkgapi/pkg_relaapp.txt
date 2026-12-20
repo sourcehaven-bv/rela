@@ -11,9 +11,10 @@ var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrKeychainNotFound error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNeedsSetup error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNoKeychain error
 var github.com/Sourcehaven-BV/rela/pkg/relaapp.ErrNotPrepared error
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.InspectProject(ctx context.Context, path string) (github.com/Sourcehaven-BV/rela/pkg/relaapp.ProjectInfo, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain interface{Delete(service string, user string) error; Get(service string, user string) (string, error); Set(service string, user string, secret string) error}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption func(*github.com/Sourcehaven-BV/rela/pkg/relaapp.localOptions)
-type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{scratch string; p github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend; base context.Context; cancel context.CancelFunc; mu sync.Mutex; closed bool; spent bool; inflight sync.WaitGroup; tasks sync.WaitGroup; handler net/http.Handler; bgStop context.CancelFunc; bgDone <-chan struct{}; closeOnce sync.Once; closeErr error}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Close() error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Handler(ui github.com/Sourcehaven-BV/rela/pkg/uihost.Builder) (net/http.Handler, error)
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject).Name() string
@@ -31,9 +32,13 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject struct{p github.com
 const github.com/Sourcehaven-BV/rela/pkg/relaapp.MailSettings github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice struct{Rule string; EntityID string; EntityType string; Title string; Body string}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.NoticeSink interface{Badge(count int); Notify(github.com/Sourcehaven-BV/rela/pkg/relaapp.Notice)}
-func github.com/Sourcehaven-BV/rela/pkg/relaapp.OpenLocal(_ context.Context, opener github.com/Sourcehaven-BV/rela/pkg/relaapp.Opener, path string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject, error)
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.OpenLocal(ctx context.Context, opener github.com/Sourcehaven-BV/rela/pkg/relaapp.Opener, path string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption) (*github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject, error)
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Opener interface{Open(path string, kc github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain) (github.com/Sourcehaven-BV/rela/pkg/relaapp.Backend, error)}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.PrepareProcess() error
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.Preview struct{Repository string "json:\"repository,omitempty\""; PR int "json:\"pr,omitempty\""; Commit string "json:\"commit,omitempty\""; RuntimePR int "json:\"runtimePR,omitempty\""; RuntimeCommit string "json:\"runtimeCommit,omitempty\""; Instructions string "json:\"instructions,omitempty\""}
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.PreviewIncludes(data []byte) ([]string, error)
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.PreviewYAML(name string, data []byte) ([]byte, error)
+type github.com/Sourcehaven-BV/rela/pkg/relaapp.ProjectInfo struct{App []byte; Preview *github.com/Sourcehaven-BV/rela/pkg/relaapp.Preview}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings struct{l *github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalProject; s github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsBackend}
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteSecret(name string) error
 	func (*github.com/Sourcehaven-BV/rela/pkg/relaapp.Settings).DeleteToken(ctx context.Context, name string) error
@@ -47,6 +52,7 @@ type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsFile int
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.SettingsView struct{Secrets []string "json:\"secrets\""; FileSecrets []string "json:\"file_secrets\""; AI string "json:\"ai\""; Mail string "json:\"mail\""; Untrusted bool "json:\"untrusted\""; Connections []github.com/Sourcehaven-BV/rela/pkg/relaapp.Connection "json:\"connections\""; ConnectionsError string "json:\"connections_error,omitempty\""}
 type github.com/Sourcehaven-BV/rela/pkg/relaapp.Space struct{ID string; Label string}
 func github.com/Sourcehaven-BV/rela/pkg/relaapp.WithKeychain(kc github.com/Sourcehaven-BV/rela/pkg/relaapp.Keychain) github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption
+func github.com/Sourcehaven-BV/rela/pkg/relaapp.WithPreview(info github.com/Sourcehaven-BV/rela/pkg/relaapp.ProjectInfo) github.com/Sourcehaven-BV/rela/pkg/relaapp.LocalOption
 
 // Reached named types
 

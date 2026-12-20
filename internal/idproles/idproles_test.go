@@ -14,13 +14,14 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/idproles"
 	"github.com/Sourcehaven-BV/rela/internal/lock"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func newKV(t *testing.T) state.KV {
 	t.Helper()
 	mem := storage.NewMemFS()
-	rfs, err := storage.NewRootedFS(mem, "/")
+	rfs, err := rooted.New(mem, "/")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }

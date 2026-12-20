@@ -480,7 +480,9 @@ jobs:
         run: go install github.com/fe3dback/go-arch-lint@${{ env.GO_ARCH_LINT_VERSION }}
 
       - name: Check architecture
-        run: go-arch-lint check
+        run: |
+          go-arch-lint check
+          go test -count=1 ./internal/archguard -run ^TestFilesystemBoundary
 
   plimsoll:
     name: God-object lint

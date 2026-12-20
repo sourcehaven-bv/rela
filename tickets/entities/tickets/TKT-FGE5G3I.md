@@ -35,3 +35,11 @@ pages:
 - `GET /api/v1/_assign?list=ID` returns resolved values for the create form prefill.
 - `POST /api/v1/_assign` with `{list|page, target, entities}` writes each item through `AuthorizeUpdate` + `PatchGranted(WithRelations)` with the caller's permissions, and answers per item `{ok, error, matches}`. `matches` tells whether the item now satisfies the list's filters and condition; the UI shows a notice when false.
 - SPA: sidebar entries with an assign accept row drops; rows without `_actions.update` are not draggable; the create prefill uses the list's assign.
+
+## UTC regression check
+
+TestAssign_GetResolvesValues must compare today() with the UTC calendar date
+even when the host is on a different day. Check the dates immediately before and
+after the request to cover a midnight rollover. Reproduced in Europe/Amsterdam
+after local midnight and verified the correction in that zone, UTC and
+Pacific/Kiritimati.

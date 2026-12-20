@@ -35,7 +35,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // filePerm is the mode for a comments file. Comments are no more sensitive
@@ -60,9 +61,9 @@ func WithLocker(l Locker) Option { return func(s *Store) { s.locker = l } }
 type Store struct {
 	mu     sync.Mutex
 	locker Locker
-	// root is a RootedFS over a SafeFS, so a write is both contained
+	// root is a rooted.FS over a SafeFS, so a write is both contained
 	// (traversal refused) and atomic (temp + fsync + rename).
-	root *storage.RootedFS
+	root *rooted.FS
 }
 
 // thread is the on-disk document.
@@ -86,10 +87,10 @@ func New(base storage.FS, root string, opts ...Option) (*Store, error) {
 	if strings.TrimSpace(root) == "" {
 		return nil, errors.New("filecomments: New requires a root directory")
 	}
-	// SafeFS first, then root it: RootedFS delegates writes to the FS it
+	// SafeFS first, then root it: rooted.FS delegates writes to the FS it
 	// wraps, so this order gives containment over atomic writes. The reverse
 	// would give atomic writes over an uncontained filesystem.
-	rooted, err := storage.NewRootedFS(storage.NewSafeFS(base), root)
+	rooted, err := rooted.New(storage.NewSafeFS(base), root)
 	if err != nil {
 		return nil, fmt.Errorf("filecomments: rooting at %q: %w", root, err)
 	}
@@ -464,7 +465,7 @@ func (s *Store) removeThread(targetID string) error {
 
 // threadFile maps a target entity ID to its file name.
 //
-// The ID is validated here as well as at the HTTP boundary. RootedFS already
+// The ID is validated here as well as at the HTTP boundary. rooted.FS already
 // refuses traversal, so this is defense in depth rather than the only guard —
 // but it is cheap, and it keeps a non-HTTP caller (a future CLI command) from
 // reaching the filesystem with an unchecked id.

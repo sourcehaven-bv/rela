@@ -14,7 +14,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/listorder"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -44,7 +45,7 @@ func newManualEnv(t *testing.T, policy *acl.Policy, ids ...string) *manualEnv {
 	app.setWorlds(pageWorld{})
 	d := mustNewACL(t, policy, app.store)
 	setTestACL(t, app, d)
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/root")
+	rfs, err := rooted.New(storage.NewMemFS(), "/root")
 	require.NoError(t, err)
 	svc, err := listorder.New(state.NewFSKV(rfs))
 	require.NoError(t, err)

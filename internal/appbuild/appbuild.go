@@ -76,7 +76,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
@@ -1677,6 +1678,7 @@ type options struct {
 	// backgroundAutomationJobs runs `background: true` automation actions
 	// on the job queue instead of in the foreground.
 	backgroundAutomationJobs bool
+	postgresProducerOnly     bool
 
 	// tokenStore builds where connector refresh tokens live; see
 	// [WithTokenStore]. Nil means a sealed store on the database backends
@@ -1695,6 +1697,12 @@ type options struct {
 	// policyAmendment edits the policy parsed from acl.yaml; see
 	// [WithPolicyAmendment].
 	policyAmendment func(*acl.Policy) error
+}
+
+// WithPostgresProducerOnly keeps a client from claiming shared jobs, even
+// after schema reloads. In-memory queues still need their own workers.
+func WithPostgresProducerOnly() Option {
+	return func(o *options) { o.postgresProducerOnly = true }
 }
 
 // WithBackgroundAutomationJobs runs `background: true` automation actions
@@ -2478,6 +2486,7 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 	next.dueWake = prev.dueWake
 	if prev.base != nil {
 		next.channelFiles = prev.base.channelFiles
+		next.opts.postgresProducerOnly = next.opts.postgresProducerOnly || prev.base.opts.postgresProducerOnly
 		if next.opts.withheld == "" {
 			next.opts.withheld = prev.base.opts.withheld
 		}
@@ -3309,7 +3318,7 @@ func assembleServices(
 	mgr, err := buildEntityManager(base, st, fanout, templater,
 		resolvedACL, autoEngine, cascadeRunner, readDeps, pileWriterFor(refs.piles), versions, tw, computedSet,
 		attachLocker, fieldPol.gate, refs.guardInputs(), reservedIDs(refs.proposalStore, base.clock()))
-	// coverage-ignore-start: defensive: buildStateKV only errors when NewRootedFS fails on a non-empty CacheDir, which
+	// coverage-ignore-start: defensive: buildStateKV only errors when rooted.New fails on a non-empty CacheDir, which
 	// requires filepath.Abs to
 	// fail — unreachable with valid inputs (see the scupper in buildStateKV)
 	if err != nil {
@@ -3851,23 +3860,8 @@ func (s *Services) Close() error {
 // Services gets one — a nil queue would surface as a panic at an enqueue site
 // rather than as a wiring error here.
 //
-// Called once per assembled Services, which in every current entry point means
-// once per process (see cmd/rela-server, cmd/rela-desktop, the CLI commands).
-// The queue owns a worker pool, and on postgres a connection pool, so it is a
-// process-scoped resource — not something to build per request.
-//
-// KNOWN COST: this is EAGER, and the scheduler is currently the only consumer
-// of SchedulerWorkspace.Jobs. So every short-lived CLI command (show, list, trace, …)
-// builds and starts a queue it never enqueues to. On the default build that is
-// cheap (~14µs and a few goroutines); on the postgres build it is not — the durable
-// job queue runs a schema-migration check and opens a SECOND connection pool before
-// Start adds a LISTEN connection and its workers, all on the startup path of a
-// command that may only be reading one entity.
-//
-// Deliberately not made lazy here: deferring construction to the first Jobs()
-// call would move queue-construction errors from wiring time to first use,
-// which is a change to the accessor's contract rather than an optimization.
-// Worth doing if postgres CLI startup latency becomes a complaint.
+// Each durable queue owns a connection pool. A producer still checks the
+// schema and connects during assembly, but never starts a listener or worker.
 func buildJobQueue(base *SharedBase) (jobs.Queue, error) {
 	q, err := jobQueueFor(base)
 	if err != nil {
@@ -3975,8 +3969,8 @@ func buildStateKV(fs storage.FS, paths *project.Context) (state.KV, error) {
 	if fs == nil || paths == nil || paths.CacheDir == "" {
 		return nopKV{}, nil
 	}
-	rfs, err := storage.NewRootedFS(fs, paths.CacheDir)
-	// coverage-ignore-start: defensive: NewRootedFS only errors on nil fs / empty root / filepath.Abs failure; fs and a
+	rfs, err := rooted.New(fs, paths.CacheDir)
+	// coverage-ignore-start: defensive: rooted.New only errors on nil fs / empty root / filepath.Abs failure; fs and a
 	// non-empty CacheDir are
 	// guaranteed by the guard above, and filepath.Abs does not fail for these inputs
 	if err != nil {

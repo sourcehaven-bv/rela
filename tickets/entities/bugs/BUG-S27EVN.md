@@ -4,7 +4,15 @@ type: bug
 title: 'command: documents render hidden fields and share a cache across principals'
 description: 'A command: document renders the raw entry including fields hidden from the reader, and its render cache key has no principal, so one principal''s render is served to others.'
 priority: high
-status: backlog
+why1: A command renderer receives fields hidden from the viewer.
+why2: The command serializes the raw entry.
+why3: The service reloads it after the route checks row access.
+why4: The cache also hashes raw input shared across identities.
+why5: Render tests covered document identity without comparing field visibility on the same row.
+prevention: Use a gated reader, bind cache and concurrent renders to the visible input, and test two different readers.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

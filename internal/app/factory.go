@@ -10,7 +10,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -102,7 +103,7 @@ func (f *FSFactory) open(meta *metamodel.Metamodel) (*fsstore.FSStore, error) {
 		}
 		fsys = ro
 	}
-	rooted, err := storage.NewRootedFS(fsys, f.Paths.Root)
+	rooted, err := rooted.New(fsys, f.Paths.Root)
 	if err != nil {
 		return nil, fmt.Errorf("app: rooted fs for fsstore: %w", err)
 	}

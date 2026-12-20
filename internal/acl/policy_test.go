@@ -696,3 +696,20 @@ func writeTempPolicy(t *testing.T, yaml string) string {
 	}
 	return path
 }
+
+func TestIDPWebhookAssignments(t *testing.T) {
+	var buf bytes.Buffer
+	logtest.SetDefault(t, slog.NewTextHandler(&buf, nil))
+	const legacy = "roles: {sync: {}, other: {}}\nassignments:\n  webhook:membership.created: sync\n"
+	p, err := acl.LoadPolicyBytes([]byte(legacy))
+	if err != nil {
+		t.Fatal(err)
+	}
+	const user = "system:webhook:idp:membership.created"
+	if p.Assignments[user] != "sync" || p.Assignments["webhook:membership.created"] != "" || !strings.Contains(buf.String(), user) {
+		t.Fatalf("assignments %v, warning %s", p.Assignments, buf.String())
+	}
+	if _, err = acl.LoadPolicyBytes([]byte(legacy + "  " + user + ": other\n")); err == nil {
+		t.Fatal("accepted conflicting webhook assignments")
+	}
+}

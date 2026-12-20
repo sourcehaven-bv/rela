@@ -19,7 +19,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/channels/channelstest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // countingFS counts the reads a store makes: walks, directory reads and

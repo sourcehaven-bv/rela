@@ -23,7 +23,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
@@ -189,7 +190,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		// Elevation wired exactly as production does (NewApp): an elevated
 		// document test that got a nil bundle here would silently render
 		// WITHOUT bypass_acl and the test would pass for the wrong reason.
-		app.documents = newDocumentService(app.store, app.kv, "/", app.scriptEngine, app.luaWriteDeps,
+		app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", app.scriptEngine, app.luaWriteDeps,
 			func() documentElevation {
 				return documentElevation{
 					Reader:   visibility.Unrestricted(app.store).WithWorld(visibility.WorldOf(store.TrivialScope())),
@@ -475,10 +476,10 @@ func doRequest(t *testing.T, app *App, method, path string) *httptest.ResponseRe
 	return w
 }
 
-// routeJSON drives a JSON request through the production router.
-func routeJSON(t *testing.T, app *App, method, path, body string) *httptest.ResponseRecorder {
+// postJSONThroughRouter sends a JSON POST through the production router.
+func postJSONThroughRouter(t *testing.T, app *App, path, body string) *httptest.ResponseRecorder {
 	t.Helper()
-	req := httptest.NewRequest(method, path, strings.NewReader(body))
+	req := httptest.NewRequest(http.MethodPost, path, strings.NewReader(body))
 	req.Header.Set("Content-Type", "application/json")
 	rec := httptest.NewRecorder()
 	uiRouter(app).ServeHTTP(rec, req)
@@ -579,7 +580,7 @@ func newHandlerTestApp(t *testing.T) *App {
 	app.analyzeAPI = newAnalyzeHandler(app)
 	rebindApp(app, fs, ctx, svc)
 	// Make sure kv hits the real filesystem through state.KV, matching production.
-	kvRoot, err := storage.NewRootedFS(fs, ctx.CacheDir)
+	kvRoot, err := rooted.New(fs, ctx.CacheDir)
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

@@ -35,7 +35,18 @@ func checkRelationMetaWrite(
 func relationMetaDenial(
 	ctx context.Context, m *Manager, key entity.RelationKey, set map[string]any, unset []string,
 ) (row *entity.Entity, denial, err error) {
-	if !fieldGated(m) || (len(set) == 0 && len(unset) == 0) {
+	if !fieldGated(m) {
+		return nil, nil, nil
+	}
+	return relationMetaVerdict(ctx, m, key, set, unset)
+}
+
+// relationMetaVerdict is [relationMetaDenial] on any handle: it asks the
+// gate whatever the handle, so a caller decides when the gate applies.
+func relationMetaVerdict(
+	ctx context.Context, m *Manager, key entity.RelationKey, set map[string]any, unset []string,
+) (row *entity.Entity, denial, err error) {
+	if len(set) == 0 && len(unset) == 0 {
 		return nil, nil, nil
 	}
 	sources, err := relationSources(ctx, m, key, nil)
@@ -51,66 +62,18 @@ func relationMetaDenial(
 	return nil, nil, nil
 }
 
-// renumberAllowed reports whether the renumber after an update of the edge
-// at key may rewrite the order key prop of every edge q lists. Each edge's
-// source must pass the relation meta gate for prop, the rule
-// [checkRelationMoveMeta] applies to a move's densify: both rewrite the order
-// values of other sources' edges (BUG-FQZ5Q1L). The update itself already
-// passed the gate for key. A refusal is not audited: the caller asked for no
-// write to those edges, and the renumber is skipped rather than refused.
-//
-// When allowed, judged holds every edge q listed. The renumber's transaction
-// rewrites only when its own listing is a subset of judged, so an edge
-// created between this check and the transaction is never rewritten
-// unjudged. Nil: returned for a handle that is not field-gated, meaning no
-// restriction.
-func renumberAllowed(
-	ctx context.Context, m *Manager, key entity.RelationKey, q store.RelationQuery, prop string,
-) (judged map[entity.RelationKey]bool, allowed bool, err error) {
-	if !fieldGated(m) {
-		return nil, true, nil
-	}
-	type tail struct {
-		id   string
-		face entity.Face
-	}
-	order := map[string]any{prop: 0.0}
-	seen := map[tail]bool{{id: key.From, face: key.FromFace}: true}
-	judged = map[entity.RelationKey]bool{}
-	for r, lErr := range m.deps.Store.ListRelations(ctx, q) {
-		if lErr != nil {
-			return nil, false, lErr
-		}
-		judged[r.Identity()] = true
-		t := tail{id: r.From, face: r.FromFace}
-		if seen[t] {
-			continue
-		}
-		seen[t] = true
-		_, denial, dErr := relationMetaDenial(ctx, m, r.Identity(), order, nil)
-		if dErr != nil || denial != nil {
-			return nil, false, dErr
-		}
-	}
-	return judged, true, nil
-}
-
-// checkRelationMoveMeta is [checkRelationMetaWrite] for a move of the edge at
-// key: the move writes the order meta key prop of every edge in readable,
-// and the gate judges that key once per source tail among them. On the
-// outgoing side every edge shares key's source tail; on the incoming side a
-// densify rewrites edges of other sources (BUG-FQZ5Q1L), as the data-entry
-// position handler judges them. The moved edge's source is judged first. The
-// value is a placeholder, since the gate judges keys, not values.
-//
-// It runs before the move's transaction, like the ACL checks of
-// [readableOrderSiblings], so a source row that changes in between is judged
-// as it was read. The transaction writes only edges in readable, so no edge
-// is written that the gate did not judge.
-func checkRelationMoveMeta(
+// checkOrderKeyMeta asks the [FieldWriteGate] whether the caller may write
+// the order key prop of the edges true in readable, the verdict of
+// [readableOrderSiblings], and records a refusal as a denied write. It
+// judges once per source tail, the edge at key's first. On the incoming side
+// a move or a renumber rewrites edges of other sources (BUG-FQZ5Q1L,
+// BUG-T0MFVJG), so it runs on every handle; a handler check is only early.
+// It skips an elevated or cascade handle, whose writes skip the gate. It runs
+// before the write's transaction, which writes only true edges.
+func checkOrderKeyMeta(
 	ctx context.Context, m *Manager, key entity.RelationKey, readable map[entity.RelationKey]bool, prop string,
 ) error {
-	if !fieldGated(m) {
+	if m.bypassACL || m.cascadeWrite {
 		return nil
 	}
 	type tail struct {
@@ -119,15 +82,24 @@ func checkRelationMoveMeta(
 	}
 	order := map[string]any{prop: 0.0}
 	seen := map[tail]bool{}
-	edges := append([]entity.RelationKey{key}, slices.SortedFunc(maps.Keys(readable), compareRelationKeys)...)
+	edges := []entity.RelationKey{key}
+	for _, edge := range slices.SortedFunc(maps.Keys(readable), compareRelationKeys) {
+		if readable[edge] {
+			edges = append(edges, edge)
+		}
+	}
 	for _, edge := range edges {
 		t := tail{id: edge.From, face: edge.FromFace}
 		if seen[t] {
 			continue
 		}
 		seen[t] = true
-		if err := checkRelationMetaWrite(ctx, m, edge, order, nil); err != nil {
+		row, denial, err := relationMetaVerdict(ctx, m, edge, order, nil)
+		if err != nil {
 			return err
+		}
+		if denial != nil {
+			return recordFieldDenial(ctx, m, row, denial)
 		}
 	}
 	return nil

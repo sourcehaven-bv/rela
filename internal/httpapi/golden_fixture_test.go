@@ -35,7 +35,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/proposer"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/storetest"
@@ -426,7 +427,7 @@ func seedGoldenComments(ctx context.Context, t *testing.T) comments.Store {
 // recording shows which form a lookup uses.
 func seedGoldenPiles(ctx context.Context, t *testing.T, paths *project.Context) piles.Store {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), paths.CacheDir)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), paths.CacheDir)
 	if err != nil {
 		t.Fatalf("piles fs: %v", err)
 	}

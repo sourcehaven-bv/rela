@@ -10,14 +10,15 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // reopen opens a second store over fs, as the next process would.
 func reopen(t *testing.T, fs *storage.MemFS) *FSStore {
 	t.Helper()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 	s, err := New(Config{
 		FS: fs, Rooted: rooted, EntitiesKey: "entities", RelationsKey: "relations", CacheKey: ".rela",

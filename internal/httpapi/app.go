@@ -35,7 +35,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
 	"github.com/Sourcehaven-BV/rela/internal/tracer"
@@ -371,9 +371,9 @@ type App struct {
 	// compiler lives above this package, and arch-lint forbids httpapi importing
 	// conditionlint or predicate.
 	//
-	// When this is nil or a declared condition does not compile, the view
-	// fails closed: a list or kanban answers 500, a view with a traverse
-	// condition 422.
+	// A missing program fails a list or kanban with 500. A traverse step
+	// returns 422 without a lookup or when a collected type needs a
+	// missing program.
 	viewConditions ViewConditionFunc
 	// assignExprs evaluates `assign:` value expressions (TKT-FGE5G3I).
 	assignExprs AssignExprFunc
@@ -1309,7 +1309,7 @@ func NewApp(
 	app.lists = newListPipeline(app)
 	app.entities = newEntityReadHandler(app)
 	app.faceEdges = faceEdgesOf(app)
-	app.documents = newDocumentService(st, kv, paths.Root, scriptEngine, app.luaWriteDeps,
+	app.documents = newDocumentService(lateGatedReader{app}, kv, paths.Root, scriptEngine, app.luaWriteDeps,
 		func() documentElevation {
 			return documentElevation{
 				Reader: visibility.Unrestricted(st, familiesOption(app)).

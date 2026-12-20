@@ -21,7 +21,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -85,7 +86,7 @@ func openSource(ctx context.Context, root string, meta *metamodel.Metamodel) (*s
 		src.close()
 		return nil, err
 	}
-	rooted, err := storage.NewRootedFS(ro, filepath.Join(root, ".rela"))
+	rooted, err := rooted.New(ro, filepath.Join(root, ".rela"))
 	if err != nil {
 		src.close()
 		return nil, err
