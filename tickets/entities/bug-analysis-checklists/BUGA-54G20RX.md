@@ -23,6 +23,6 @@ status: done
 
 ## Fix Planning
 
-- [x] Fix approach determined (one helper, relationEdgeView, judges an incoming edge on its source for the view and the ETag)
+- [x] Fix approach determined (relationMetaSource and edgeSourceRow pick the source row as GET does; relationView judges the view and the ETag on it)
 - [x] Regression test planned (incoming PATCH and DELETE with the source's ETag)
 - [x] Related areas checked for similar issues (incoming create already judged on the source and now serves the same ETag)

@@ -8,7 +8,7 @@ why2: Both helpers were written for outgoing edges, where the path entity is the
 why3: When incoming writes were added, only the read strips and the create learned to judge meta on the source; the write helpers kept a bare entity argument that does not say which endpoint it is.
 why4: The helpers take an entity, not a relation endpoint, so passing the wrong row type-checks.
 why5: No test ran an incoming write against meta grants that differ between the two endpoints.
-prevention: relationEdgeView takes the direction and judges an incoming edge on its source; TestV1IncomingRelationWrite_JudgesMetaOnSource pins the view and the ETag.
+prevention: relationMetaSource and edgeSourceRow pick the edge source row as GET does and pass it to relationView; TestV1IncomingRelationWrite_JudgesMetaOnSource pins the view and the ETag.
 started: "2026-12-20"
 completed: "2026-12-20"
 status: done
