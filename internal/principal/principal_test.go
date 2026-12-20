@@ -134,7 +134,8 @@ func TestIsReserved(t *testing.T) {
 		// Near-misses that must keep working.
 		{"no colon", "systemscheduler", false},
 		{"prefix not at start", "my-system:scheduler", false},
-		{"different namespace", "webhook:user-created", false},
+		{"legacy idp webhook name", "webhook:user-created", false},
+		{"idp webhook", principal.IDPWebhookPrefix + "user.created", true},
 		{"ordinary user", "alice", false},
 		{"email shaped", "alice@example.com", false},
 		{"empty", "", false},

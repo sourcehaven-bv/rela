@@ -611,8 +611,16 @@ func ValidSystemName(name string) bool {
 const ReservedPrefix = "system:"
 
 // IDPWebhookPrefix is the user prefix the identity provider webhook runs
-// as: `webhook:<event>`. It is not reserved, but it names no person.
-const IDPWebhookPrefix = "webhook:"
+// as: `system:idp-webhook:<event>`. It is under [ReservedPrefix], so no
+// request can assert it and borrow the grants acl.yaml gives it
+// (BUG-S6S1Z0).
+const IDPWebhookPrefix = ReservedPrefix + "idp-webhook:"
+
+// LegacyIDPWebhookPrefix is the unreserved prefix the identity provider
+// webhook ran as before BUG-S6S1Z0: `webhook:<event>`. acl.yaml loading moves
+// an assignment of it to [IDPWebhookPrefix], and older audit records still
+// carry it.
+const LegacyIDPWebhookPrefix = "webhook:"
 
 // IntegrationPrefix namespaces the identities connectors run as
 // (TKT-01KZSO): `integration:basecamp` is the Basecamp connector. An operator

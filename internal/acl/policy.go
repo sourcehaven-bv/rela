@@ -1154,6 +1154,32 @@ func LoadPolicyBytes(data []byte) (*Policy, error) {
 	return &p, nil
 }
 
+// moveLegacyIDPWebhookAssignments moves an assignment of the identity
+// provider webhook's old name, `webhook:<event>`, to its reserved name,
+// `system:idp-webhook:<event>`, and warns. The old name is not reserved, so
+// leaving it assigned would let any request that asserts it borrow the role
+// (BUG-S6S1Z0). Both names assigned to different roles is an error, because
+// the operator's intent is unclear.
+func (p *Policy) moveLegacyIDPWebhookAssignments() error {
+	for _, who := range slices.Sorted(maps.Keys(p.Assignments)) {
+		event, ok := strings.CutPrefix(who, principal.LegacyIDPWebhookPrefix)
+		if !ok {
+			continue
+		}
+		role := p.Assignments[who]
+		reserved := principal.IDPWebhookPrefix + event
+		if prev, has := p.Assignments[reserved]; has && prev != role {
+			return fmt.Errorf("assignments: %q and %q name the same identity provider webhook with different roles",
+				who, reserved)
+		}
+		delete(p.Assignments, who)
+		p.Assignments[reserved] = role
+		slog.Warn("acl: assignment of the identity provider webhook's old name moved to its reserved name; "+
+			"rename it in acl.yaml", "old", who, "new", reserved)
+	}
+	return nil
+}
+
 // normalizeAssertedRoles trims surrounding whitespace from every
 // asserted_role_assignments key so the stored form matches what the resolver
 // looks up.
@@ -1407,6 +1433,9 @@ func (p *Policy) validateUnmatchedPrincipal() error {
 }
 
 func (p *Policy) Validate() error {
+	if err := p.moveLegacyIDPWebhookAssignments(); err != nil {
+		return err
+	}
 	p.normalizeAssertedRoles()
 	p.normalizeClientAttenuation()
 	// Runs before every check below, because those checks read the grant

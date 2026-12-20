@@ -38,6 +38,8 @@ var reservedUsers = []string{
 	// A connector identity (TKT-01KZSO): its role usually holds write grants
 	// and tag:sync, so it is reserved the same way.
 	"integration:basecamp",
+	// The IdP webhook's action identity (BUG-S6S1Z0).
+	principal.IDPWebhookPrefix + "user.created",
 }
 
 // capturePrincipal builds a handler that records the principal it was reached

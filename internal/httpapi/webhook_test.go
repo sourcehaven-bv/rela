@@ -12,6 +12,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/Sourcehaven-BV/rela/internal/principal"
+
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
@@ -715,4 +717,22 @@ func TestWebhook_OrganizationEventDedupAndRetry(t *testing.T) {
 			t.Fatalf("org handler calls = %d, want 2 (a failed id must not be recorded)", len(h.got))
 		}
 	})
+}
+
+// The IdP webhook runs its action as a reserved principal, so no request can
+// assert the same name and borrow its grants (BUG-S6S1Z0).
+func TestWebhook_RunsAsReservedPrincipal(t *testing.T) {
+	want := principal.IDPWebhookPrefix + "membership.created"
+	if !principal.IsReserved(want) {
+		t.Fatalf("%q is not reserved", want)
+	}
+	script := `if rela.principal.user ~= "` + want + `" then error("ran as " .. rela.principal.user) end
+return { message = "ok" }`
+	v := stubWebhookVerifier{claims: WebhookClaims{
+		Event: "membership.created", UserID: "usr_1", OrgID: "org_1", ID: "evt_1",
+	}}
+	rec := postWebhook(newWebhookTestApp(t, script, v), "any.jwt.body")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200 (body %q)", rec.Code, rec.Body.String())
+	}
 }

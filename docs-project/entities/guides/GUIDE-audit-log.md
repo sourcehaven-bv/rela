@@ -565,7 +565,9 @@ cannot be paged, so it offers neither.
   `inverse.label`; without one it reads "Label, from Other". The person who
   made a change shows by title when their principal is an entity id the
   reader may read (the same `titles` map), and as sent otherwise. The
-  identity provider webhook shows as "Identity provider (event)", a
+  identity provider webhook (`system:idp-webhook:<event>`, or
+  `webhook:<event>` in records written before it was reserved) shows as
+  "Identity provider (event)", a
   `system:webhook:<id>` principal as "Webhook id", and an `integration:<name>`
   principal as "Integration name". Any other `system:` principal shows as
   "System", and a trigger shows only as "By an automation", "By a
