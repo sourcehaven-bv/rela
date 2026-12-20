@@ -2,9 +2,17 @@
 id: BUG-J788RRX
 type: bug
 title: Relation grants from roles that cannot write the edge widen the verdict
-description: 'A passing relations: grant from a conferred or verbless role cancels a global role''s restriction although the write gate does not count that role.'
+description: A role unable to write a relation can widen another role's grant.
 priority: medium
-status: backlog
+why1: Listed grants count independently of the source verb.
+why2: The accumulator receives only predicate and row checks.
+why3: Global verb checks apply only to unlisted operations.
+why4: The two paths used different eligibility rules.
+why5: Tests covered lifts but missed listed grants.
+prevention: Use the same global and source verb checks for both paths.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

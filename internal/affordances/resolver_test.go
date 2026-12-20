@@ -240,6 +240,9 @@ func TestResolver_RelationCreateFalse(t *testing.T) {
 	p := policyFromYAML(t, `
 roles:
   triager:
+    create: [ticket]
+    delete: [ticket]
+    update: [ticket]
     relations:
       ticket:
         - relation: implements
@@ -541,6 +544,9 @@ func TestResolver_RelationMetaField(t *testing.T) {
 	p := policyFromYAML(t, `
 roles:
   triager:
+    create: [ticket]
+    delete: [ticket]
+    update: [ticket]
     relations:
       ticket:
         - relation: has-planning
@@ -583,6 +589,9 @@ func TestResolver_UnconditionalRelationVerdicts(t *testing.T) {
 	p := policyFromYAML(t, `
 roles:
   triager:
+    create: [ticket]
+    delete: [ticket]
+    update: [ticket]
     relations:
       ticket:
         - relation: has-planning
