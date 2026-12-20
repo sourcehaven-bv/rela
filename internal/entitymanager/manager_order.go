@@ -220,7 +220,8 @@ type renumberPlan struct {
 // renumber that would follow it on each touched side. It runs the checks of
 // a move (BUG-T0MFVJG): siblings the caller cannot read count as absent, and
 // when the written value collapses a gap among the rest, each one's source
-// must allow the update and the order key. A refusal refuses the write.
+// must allow the update and the order key, on every handle. A refusal
+// refuses the write. This plan is the only decision; a handler check is early.
 func planRenumber(
 	ctx context.Context, m *Manager, key entity.RelationKey, relDef metamodel.RelationDef,
 	opts entity.RelationOptions, touchedOut, touchedIn bool,
@@ -254,7 +255,7 @@ func judgeRenumberSide(
 	if err != nil || !rewrites {
 		return nil, err
 	}
-	if err := checkRelationMoveMeta(ctx, m, key, judged, prop); err != nil {
+	if err := checkOrderKeyMeta(ctx, m, key, judged, prop); err != nil {
 		return nil, err
 	}
 	return judged, nil

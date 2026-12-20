@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
 var errMoveMetaDenied = errors.New("relation meta write denied")
@@ -188,5 +189,53 @@ func TestRenumberAfterUpdate_FieldGateJudgesSiblingSources(t *testing.T) {
 				t.Errorf("order values = %v, want %v", got, want)
 			}
 		})
+	}
+}
+
+// TestRenumberAfterUpdate_DataEntryHandleJudgesOrderKey pins that the
+// manager alone decides the renumber after an explicit order write
+// (BUG-T0MFVJG). On the handle the data-entry API writes through, which is
+// not field-gated, a collapsing write is still refused when a sibling's
+// source may not write the order key, and no value changes. A handler's own
+// check may run on an older read, so it cannot be the only guard.
+func TestRenumberAfterUpdate_DataEntryHandleJudgesOrderKey(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	prop := metamodel.OrderPropertyIn
+	mine := entity.RelationKey{From: "TASK-1", Type: "precedes", To: "TASK-3"}
+	theirs := entity.RelationKey{From: "TASK-2", Type: "precedes", To: "TASK-3"}
+	gate := &sourceMetaGate{denyKey: prop, denySources: map[string]bool{"TASK-2": true}}
+	st := memstore.New()
+	mgr := newUngatedPatchManager(t, gate, st)
+	for _, id := range []string{"TASK-1", "TASK-2", "TASK-3"} {
+		task := entity.New(id, "task")
+		task.Properties = map[string]any{"title": id}
+		if err := st.CreateEntity(ctx, task); err != nil {
+			t.Fatalf("seed %s: %v", id, err)
+		}
+	}
+	for i, key := range []entity.RelationKey{mine, theirs} {
+		props := map[string]any{prop: float64(i + 1)}
+		if _, err := st.CreateRelation(ctx, key, &store.RelationData{Properties: props}); err != nil {
+			t.Fatalf("seed edge %v: %v", key, err)
+		}
+	}
+
+	_, err := mgr.UpdateRelation(ctx, mine, entity.RelationOptions{
+		Properties: map[string]any{prop: 2 + entitymanager.OrderCollapseThreshold/2},
+	})
+	if !errors.Is(err, errMoveMetaDenied) {
+		t.Fatalf("UpdateRelation err = %v, want the gate's refusal", err)
+	}
+	got := map[entity.RelationKey]any{}
+	for _, key := range []entity.RelationKey{mine, theirs} {
+		rel, err := st.GetRelation(ctx, key)
+		if err != nil {
+			t.Fatalf("get %v: %v", key, err)
+		}
+		got[key] = rel.Properties[prop]
+	}
+	if want := (map[entity.RelationKey]any{mine: 1.0, theirs: 2.0}); !maps.Equal(got, want) {
+		t.Errorf("order values = %v, want %v untouched", got, want)
 	}
 }

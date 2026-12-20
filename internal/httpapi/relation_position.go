@@ -139,11 +139,11 @@ func orderKeyAllowed(
 }
 
 // renumberOrderDenial is [orderKeyDenial] for the renumber an explicit
-// incoming order write in meta may cause (BUG-T0MFVJG). When the new value
+// incoming order write in meta may cause (BUG-T0MFVJG): when the new value
 // collapses a gap among the edges into the target that the principal can
-// read, the manager renumbers them all, so the order key must be writable
-// for the source of each, as for a move. The manager authorizes the updates
-// and leaves the edges the principal cannot read alone.
+// read, the order key must be writable for the source of each. It is an
+// early 403 only. The manager judges the renumber again from its own read,
+// with the update ACL and the order key, and that plan is the decision.
 func renumberOrderDenial(
 	ctx context.Context, h *writeHandler, key entityPkg.RelationKey, meta map[string]any,
 ) (*entityPkg.Entity, *AffordanceDenialError, error) {

@@ -35,7 +35,18 @@ func checkRelationMetaWrite(
 func relationMetaDenial(
 	ctx context.Context, m *Manager, key entity.RelationKey, set map[string]any, unset []string,
 ) (row *entity.Entity, denial, err error) {
-	if !fieldGated(m) || (len(set) == 0 && len(unset) == 0) {
+	if !fieldGated(m) {
+		return nil, nil, nil
+	}
+	return relationMetaVerdict(ctx, m, key, set, unset)
+}
+
+// relationMetaVerdict is [relationMetaDenial] on any handle: it asks the
+// gate whatever the handle, so a caller decides when the gate applies.
+func relationMetaVerdict(
+	ctx context.Context, m *Manager, key entity.RelationKey, set map[string]any, unset []string,
+) (row *entity.Entity, denial, err error) {
+	if len(set) == 0 && len(unset) == 0 {
 		return nil, nil, nil
 	}
 	sources, err := relationSources(ctx, m, key, nil)
@@ -51,17 +62,29 @@ func relationMetaDenial(
 	return nil, nil, nil
 }
 
-// checkRelationMoveMeta is [checkRelationMetaWrite] for a reorder of the
-// edges true in readable, the verdict of [readableOrderSiblings]: a move, or
-// the renumber after an explicit order write. The gate judges the order key
-// prop once per source tail, the moved edge's first. On the incoming side the
-// reorder rewrites edges of other sources (BUG-FQZ5Q1L, BUG-T0MFVJG), as the
-// data-entry handler judges them. The value is a placeholder: the gate judges
-// keys. It runs before the write's transaction, which writes only true edges.
+// checkRelationMoveMeta is [checkOrderKeyMeta] for a move, on a
+// [FieldGated] handle only: on the data-entry handle the position handler
+// judges the order key (BUG-FQZ5Q1L).
 func checkRelationMoveMeta(
 	ctx context.Context, m *Manager, key entity.RelationKey, readable map[entity.RelationKey]bool, prop string,
 ) error {
 	if !fieldGated(m) {
+		return nil
+	}
+	return checkOrderKeyMeta(ctx, m, key, readable, prop)
+}
+
+// checkOrderKeyMeta asks the [FieldWriteGate] whether the caller may write
+// the order key prop of the edges true in readable, the verdict of
+// [readableOrderSiblings], and records a refusal as a denied write. It
+// judges once per source tail, the edge at key's first. On the incoming side
+// a reorder rewrites edges of other sources (BUG-T0MFVJG). It skips an
+// elevated or cascade handle, whose writes skip the gate. It runs before the
+// write's transaction, which writes only true edges.
+func checkOrderKeyMeta(
+	ctx context.Context, m *Manager, key entity.RelationKey, readable map[entity.RelationKey]bool, prop string,
+) error {
+	if m.bypassACL || m.cascadeWrite {
 		return nil
 	}
 	type tail struct {
@@ -82,8 +105,12 @@ func checkRelationMoveMeta(
 			continue
 		}
 		seen[t] = true
-		if err := checkRelationMetaWrite(ctx, m, edge, order, nil); err != nil {
+		row, denial, err := relationMetaVerdict(ctx, m, edge, order, nil)
+		if err != nil {
 			return err
+		}
+		if denial != nil {
+			return recordFieldDenial(ctx, m, row, denial)
 		}
 	}
 	return nil

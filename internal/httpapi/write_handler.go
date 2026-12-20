@@ -1348,7 +1348,7 @@ func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *h
 // under this one maps to 409; everything else is a 500 whose detail names
 // the relation, op and target, with the cause in the server log.
 func (h *writeHandler) writeRelationsApplyError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeForbiddenIfACLDenied(w, r, err) || writeRuleRefusal(w, r, err) {
+	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) || writeRuleRefusal(w, r, err) {
 		return
 	}
 	detail := reconcileDetail(err)
@@ -1583,7 +1583,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 	rel, err := h.manager.UpdateRelation(r.Context(), key,
 		entityPkg.RelationOptions{Properties: req.Meta, ExpectedVersion: expected})
 	if err != nil {
-		if writeForbiddenIfACLDenied(w, r, err) {
+		if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 			return
 		}
 		var conflict *store.VersionConflictError
