@@ -5,7 +5,7 @@ title: Action script error messages are not classified before they reach clients
 description: run_action (MCP and HTTP) sends a script error's message to the caller without classifying where the text came from. Follow-up of BUG-M480G3G.
 priority: high
 effort: m
-status: ready
+status: backlog
 ---
 
 ## Summary
