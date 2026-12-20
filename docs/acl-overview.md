@@ -414,9 +414,11 @@ grant still counts, including the meta fields it lists (BUG-J788RRX). The
 order properties (`_order_out`, `_order_in`) are positions, not content:
 they stay writable unless a `fields:` list names them. Once a list names one,
 a position move needs that grant for the source of every edge it
-rewrites. On the incoming side that includes other sources' edges. When a later
-renumber would rewrite an edge whose source lacks the grant, the renumber is
-skipped. The rule applies to the data-entry API and to MCP on rela-server.
+rewrites. On the incoming side that includes other sources' edges. An
+explicit order write whose renumber would rewrite another source's edge needs
+the same grant, and update on that source; without them the write is refused
+with 403. Edges whose source the caller cannot read are left alone. The rule
+applies to the data-entry API and to MCP on rela-server.
 
 ```yaml
 roles:
