@@ -3,7 +3,11 @@ id: TKT-A2SOOZZ
 type: ticket
 title: Roll-up avg function
 kind: enhancement
-status: backlog
+priority: medium
+effort: s
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description
