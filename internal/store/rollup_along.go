@@ -112,7 +112,7 @@ func validateAlong(q RollupQuery) error {
 		if q.Value == "" {
 			return fmt.Errorf("%w: rollup: value property is required", ErrInvalidQuery)
 		}
-	case RollupSum, RollupLatest:
+	case RollupSum, RollupLatest, RollupAvg:
 		return fmt.Errorf("%w: rollup: along folds count, min or max", ErrInvalidQuery)
 	default:
 		return fmt.Errorf("%w: rollup: unknown function %d", ErrInvalidQuery, q.Func)

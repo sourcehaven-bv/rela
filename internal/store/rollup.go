@@ -34,6 +34,10 @@ const (
 	// RollupLatest reads [RollupQuery.Value] from the row with the largest
 	// non-empty string [RollupQuery.By]; on a tie, the smallest id wins.
 	RollupLatest
+	// RollupAvg is the exact mean of the values [RollupSum] would add,
+	// rendered by [RollupMean] with [RollupQuery.Places] digits after the
+	// point. A value that is not read is not counted.
+	RollupAvg
 )
 
 // RollupQuery asks, for each id in Sources, for an aggregate over the
@@ -80,11 +84,15 @@ type RollupQuery struct {
 	By string
 	// Numeric compares Value as a number for RollupMin and RollupMax.
 	Numeric bool
-	// Decimal sums Value as exact decimals for RollupSum: a number, or a
+	// Decimal reads Value as exact decimals for RollupSum and RollupAvg: a number, or a
 	// string in plain decimal notation (see [RollupDecimal]). The sum is the
 	// decimal text with as many digits after the point as the longest
 	// fraction summed, such as "14.00" for "12.50" and "1.5".
 	Decimal bool
+	// Places is the number of digits after the point of a RollupAvg
+	// value, from 0 to [MaxRollupPlaces]. The caller fixes it from the
+	// schema, so a value never depends on the data averaged.
+	Places int
 
 	// Require lists conditions every counted row must meet. A row meets a
 	// condition when any of its queries matches it.
@@ -195,9 +203,12 @@ func ValidateRollupQuery(q RollupQuery) error {
 	}
 	switch q.Func {
 	case RollupCount:
-	case RollupMin, RollupMax, RollupSum:
+	case RollupMin, RollupMax, RollupSum, RollupAvg:
 		if q.Value == "" {
 			return fmt.Errorf("%w: rollup: value property is required", ErrInvalidQuery)
+		}
+		if q.Places < 0 || q.Places > MaxRollupPlaces {
+			return fmt.Errorf("%w: rollup: places %d is outside 0 to %d", ErrInvalidQuery, q.Places, MaxRollupPlaces)
 		}
 	case RollupLatest:
 		if q.Value == "" || q.By == "" {
@@ -399,9 +410,11 @@ type rollupFold struct {
 	pick any
 	// sum is exact, so a total is judged once, at the end.
 	sum *big.Int
-	// dec and decScale hold a decimal sum and its longest fraction.
+	// dec and decScale hold a decimal sum and its longest fraction, and
+	// avgN the number of values an average divides by.
 	dec      *big.Rat
 	decScale int
+	avgN     int64
 }
 
 func (f *rollupFold) add(h EntityHeader, pickable bool) {
@@ -422,6 +435,8 @@ func (f *rollupFold) add(h EntityHeader, pickable bool) {
 			f.sum = new(big.Int)
 		}
 		f.sum.Add(f.sum, big.NewInt(n))
+	case RollupAvg:
+		f.addMean(h.Properties[f.q.Value])
 	case RollupLatest:
 		by, ok := RollupText(h.Properties[f.q.By])
 		if !ok {
@@ -439,16 +454,36 @@ func (f *rollupFold) add(h EntityHeader, pickable bool) {
 }
 
 // addDecimal folds one value into the running decimal sum.
-func (f *rollupFold) addDecimal(raw any) {
+func (f *rollupFold) addDecimal(raw any) bool {
 	r, scale, ok := RollupDecimal(raw)
 	if !ok {
-		return
+		return false
 	}
 	if f.dec == nil {
 		f.dec = new(big.Rat)
 	}
 	f.dec.Add(f.dec, r)
 	f.decScale = max(f.decScale, scale)
+	return true
+}
+
+// addMean folds one value into the running sum of an average.
+func (f *rollupFold) addMean(raw any) {
+	if f.q.Decimal {
+		if f.addDecimal(raw) {
+			f.avgN++
+		}
+		return
+	}
+	n, ok := RollupNumber(raw)
+	if !ok {
+		return
+	}
+	if f.dec == nil {
+		f.dec = new(big.Rat)
+	}
+	f.dec.Add(f.dec, new(big.Rat).SetInt64(n))
+	f.avgN++
 }
 
 // addExtreme folds one value into the running min or max.
@@ -493,11 +528,29 @@ func (f *rollupFold) result() RollupResult {
 		if f.sum != nil && f.sum.IsInt64() {
 			res.Value = f.sum.Int64()
 		}
+	case RollupAvg:
+		if f.avgN > 0 {
+			res.Value = RollupMean(f.dec, f.avgN, f.q.Places)
+		}
 	case RollupLatest:
 		res.Value = f.pick
 	case RollupCount:
 	}
 	return res
+}
+
+// MaxRollupPlaces caps [RollupQuery.Places].
+const MaxRollupPlaces = 40
+
+// RollupMean renders sum/n as a [RollupAvg] value: decimal text with
+// places digits after the point, the last one rounded half away from zero.
+// A mean that rounds to zero has no sign. Every backend renders through it.
+func RollupMean(sum *big.Rat, n int64, places int) string {
+	text := new(big.Rat).Quo(sum, new(big.Rat).SetInt64(n)).FloatString(places)
+	if strings.HasPrefix(text, "-") && strings.Trim(text, "-0.") == "" {
+		return text[1:]
+	}
+	return text
 }
 
 // RollupNumber reads v as an integral number, the only numbers a roll-up

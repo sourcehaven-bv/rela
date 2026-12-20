@@ -45,13 +45,17 @@ type Column struct {
 	// Where are the equalities a related entity must meet, sorted by
 	// property.
 	Where []store.PropPredicate
-	// Value is the related property aggregated (min, max, sum) or picked
-	// (latest_by); By orders latest_by. Numeric compares Value as a number.
-	// Decimal sums Value as exact decimals.
+	// Value is the related property aggregated (min, max, sum, avg) or
+	// picked (latest_by); By orders latest_by. Numeric compares Value as a
+	// number. Decimal reads Value as exact decimals; for an avg over
+	// related entities it follows the related property, whose result is
+	// always decimal text. Places is the digits after the point of that
+	// avg (store.RollupQuery.Places).
 	Value   string
 	By      string
 	Numeric bool
 	Decimal bool
+	Places  int
 	// Reads are the related properties whose value decides whether a row
 	// counts: the where keys, the min/max/sum property and latest_by. The
 	// pick is not among them; a hidden pick withholds the value only.
@@ -131,8 +135,9 @@ func (c Column) StoreFunc() store.RollupFunc {
 		return store.RollupSum
 	case metamodel.RollupLatest:
 		return store.RollupLatest
-	case metamodel.RollupCount, metamodel.RollupExists, metamodel.RollupAvg, metamodel.RollupLatestRow,
-		metamodel.RollupBodyTasks:
+	case metamodel.RollupAvg:
+		return store.RollupAvg
+	case metamodel.RollupCount, metamodel.RollupExists, metamodel.RollupLatestRow, metamodel.RollupBodyTasks:
 	}
 	return store.RollupCount
 }
@@ -234,10 +239,10 @@ func compileColumn(
 	switch fn {
 	case metamodel.RollupBodyTasks:
 		return compileBodyTasksColumn(name, strings.TrimSpace(prop), pd, at)
-	case metamodel.RollupAvg, metamodel.RollupLatestRow:
+	case metamodel.RollupLatestRow:
 		return Column{}, []string{fmt.Sprintf("%s: %s is only valid with records", at, fn)}
 	case metamodel.RollupCount, metamodel.RollupExists, metamodel.RollupMin, metamodel.RollupMax,
-		metamodel.RollupSum, metamodel.RollupLatest:
+		metamodel.RollupSum, metamodel.RollupLatest, metamodel.RollupAvg:
 	}
 	path := make([]string, len(r.Via))
 	for i, v := range r.Via {
@@ -339,8 +344,9 @@ func compileFunc(
 	related func(role, p string) (metamodel.PropertyDef, bool), problems *[]string, at string,
 ) {
 	switch fn {
-	case metamodel.RollupCount, metamodel.RollupExists, metamodel.RollupAvg, metamodel.RollupLatestRow,
-		metamodel.RollupBodyTasks:
+	case metamodel.RollupCount, metamodel.RollupExists, metamodel.RollupLatestRow, metamodel.RollupBodyTasks:
+	case metamodel.RollupAvg:
+		compileAvg(col, prop, pd, related, problems, at)
 	case metamodel.RollupMin, metamodel.RollupMax:
 		if rp, ok := related(string(fn), prop); ok {
 			switch {
@@ -384,6 +390,40 @@ func compileFunc(
 		}
 		col.Value, col.By = prop, by
 		col.Reads = append(col.Reads, by)
+	}
+}
+
+// avgPlaces is how many more digits after the point an avg shows than its
+// related property's declared scale, as a records avg does.
+const avgPlaces = 2
+
+// compileAvg fills col for an avg of the related property prop. The value
+// has the roll-up's declared scale, or else the related property's scale
+// plus [avgPlaces]. Both come from the schema, so a value never changes
+// with the data averaged; a decimal related property must declare one.
+func compileAvg(
+	col *Column, prop string, pd metamodel.PropertyDef,
+	related func(role, p string) (metamodel.PropertyDef, bool), problems *[]string, at string,
+) {
+	if pd.Type != metamodel.PropertyTypeDecimal {
+		*problems = append(*problems, fmt.Sprintf("%s: avg needs type decimal, not %q", at, pd.Type))
+	}
+	col.Value, col.Numeric, col.Places = prop, true, avgPlaces
+	col.Reads = append(col.Reads, prop)
+	if rp, ok := related("avg", prop); ok {
+		switch {
+		case !metamodel.IsNumericType(rp.Type):
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: avg %q has type %q; avg needs integer or decimal", at, prop, rp.Type))
+		case rp.Type == metamodel.PropertyTypeDecimal && rp.Scale == nil:
+			*problems = append(*problems, fmt.Sprintf(
+				"%s: avg %q needs a declared scale on %q", at, prop, col.Target))
+		case rp.Type == metamodel.PropertyTypeDecimal:
+			col.Decimal, col.Places = true, *rp.Scale+avgPlaces
+		}
+	}
+	if pd.Scale != nil {
+		col.Places = *pd.Scale
 	}
 }
 

@@ -512,6 +512,7 @@ func RunRollupTests(t *testing.T, f Factory) {
 		})
 	})
 
+	t.Run("avg", func(t *testing.T) { runRollupAvgTests(t, f) })
 	t.Run("path", func(t *testing.T) { runRollupPathTests(t, f) })
 	t.Run("along", func(t *testing.T) { runRollupAlongTests(t, f) })
 	t.Run("siblings", func(t *testing.T) { runRollupSiblingsTests(t, f) })
@@ -526,6 +527,8 @@ func RunRollupTests(t *testing.T, f Factory) {
 			"paged":         {Related: store.GraphQuery{EntityType: "evidence", Faces: world, Limit: 1}, Relation: "x"},
 			"latest_no_by":  {Related: evidence(), Relation: "x", Func: store.RollupLatest, Value: "v"},
 			"sum_no_value":  {Related: evidence(), Relation: "x", Func: store.RollupSum},
+			"avg_no_value":  {Related: evidence(), Relation: "x", Func: store.RollupAvg},
+			"avg_places":    {Related: evidence(), Relation: "x", Func: store.RollupAvg, Value: "v", Places: -1},
 			"no_entitytype": {Related: store.GraphQuery{Faces: world}, Relation: "x"},
 		} {
 			_, err := store.Rollup(ctx(), s, q)

@@ -369,6 +369,7 @@ func (r *Rollups) column(
 	q := store.RollupQuery{
 		Related: related, Path: path, Relation: col.Relation, SourceIsTo: col.SourceIsTo, Sources: ids,
 		Func: col.StoreFunc(), Value: col.Value, By: col.By, Numeric: col.Numeric, Decimal: col.Decimal,
+		Places: col.Places,
 	}
 	for _, p := range col.Reads {
 		if c, gated := visibleWhen(fs, p); gated {

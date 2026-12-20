@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"math/big"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -204,6 +205,8 @@ func rollupValue(q store.RollupQuery, text string) (any, error) {
 			return nil, nil //nolint:nilnil // a hidden pick is "no value", not a failure
 		}
 		return store.RollupScalar(pair[0]), nil
+	case q.Func == store.RollupAvg:
+		return meanValue(text, q.Places)
 	case q.Func == store.RollupSum && q.Decimal:
 		// numeric sums exactly and keeps the longest scale summed, as the
 		// generic fold renders it.
@@ -219,6 +222,17 @@ func rollupValue(q store.RollupQuery, text string) (any, error) {
 	default:
 		return text, nil
 	}
+}
+
+// meanValue divides the "sum,count" an avg's statement returns.
+func meanValue(text string, places int) (any, error) {
+	sum, count, ok := strings.Cut(text, ",")
+	total, okSum := new(big.Rat).SetString(sum)
+	n, err := strconv.ParseInt(count, 10, 64)
+	if !ok || !okSum || err != nil || n <= 0 {
+		return nil, fmt.Errorf("pgstore: rollup avg: malformed %q", text)
+	}
+	return store.RollupMean(total, n, places), nil
 }
 
 // buildRollupSQL renders q as one grouped statement. Every name is a bind
@@ -328,6 +342,14 @@ func rollupAggregateSQL(b *sqlBuilder, q store.RollupQuery) string {
 			return "sum(" + decimalSQL(b, q.Value) + ")::text"
 		}
 		return "sum(" + integralSQL(b, q.Value) + ")::text"
+	case store.RollupAvg:
+		var v string
+		if q.Decimal {
+			v = decimalSQL(b, q.Value)
+		} else {
+			v = integralSQL(b, q.Value)
+		}
+		return fmt.Sprintf("CASE WHEN count(%[1]s) > 0 THEN sum(%[1]s)::text || ',' || count(%[1]s)::text END", v)
 	case store.RollupMin, store.RollupMax:
 		fn := "min"
 		if q.Func == store.RollupMax {
