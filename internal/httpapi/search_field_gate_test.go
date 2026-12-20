@@ -334,10 +334,10 @@ func TestListGate_AsOfUsesHistoricalRule(t *testing.T) {
 	live := context.Background()
 	asOf := affordances.WithHistoricalSubject(live)
 	for _, q := range []url.Values{{"filter[status]": {"x"}}, {"sort": {"-status"}}} {
-		if _, err := gateListQuery(live, fields, nil, "ticket", q); err != nil {
+		if _, err := gateListQuery(live, fields, nil, "ticket", nil, q); err != nil {
 			t.Errorf("live %v: %v; want it served", q, err)
 		}
-		if _, err := gateListQuery(asOf, fields, nil, "ticket", q); !errors.Is(err, errPropertyNotVisible) {
+		if _, err := gateListQuery(asOf, fields, nil, "ticket", nil, q); !errors.Is(err, errPropertyNotVisible) {
 			t.Errorf("as-of %v: err = %v; want property_not_visible", q, err)
 		}
 	}
