@@ -1,4 +1,4 @@
--- pgstore schema, version 62: the content state of a changeset ref (TKT-K5NDTA8).
+-- pgstore schema, version 63: the content state of a changeset ref (TKT-K5NDTA8).
 --
 -- A changeset copies entity content, so a job looks for copies of entities that
 -- are gone. It reads this table and never the changesets. For that it needs the
