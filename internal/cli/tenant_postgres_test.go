@@ -21,6 +21,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/jobs"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/store"
@@ -78,6 +79,14 @@ func openTenantForTest(t *testing.T, root, org string) *appbuild.Services {
 	return svc
 }
 
+func openSchedulerForTest(t *testing.T, root, org string) *appbuild.Services {
+	t.Helper()
+	svc, closer, err := openProjectForCommand(root, org, "scheduler")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = closer.Close() })
+	return svc
+}
+
 func noteTitles(t *testing.T, svc *appbuild.Services) []string {
 	t.Helper()
 	var out []string
@@ -96,7 +105,7 @@ func noteTitles(t *testing.T, svc *appbuild.Services) []string {
 // in org-a. org-b sees none of them.
 func TestTenantScheduler_WritesOnlyIntoItsTenant(t *testing.T) {
 	root, schemaA, schemaB := writeTwoTenantProject(t)
-	svcA := openTenantForTest(t, root, "org-a")
+	svcA := openSchedulerForTest(t, root, "org-a")
 	svcB := openTenantForTest(t, root, "org-b")
 	require.Equal(t, schemaA, searchPathSchema(t, svcA), "org-a's services land in org-a's schema")
 	require.Equal(t, schemaB, searchPathSchema(t, svcB), "org-b's services land in org-b's schema")
@@ -417,7 +426,7 @@ rela.create_entity("note", { title = "http: " .. (err and err.kind or "reached")
 		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o600))
 	}
 
-	svc := openTenantForTest(t, root, "org-a")
+	svc := openSchedulerForTest(t, root, "org-a")
 	policy, ok := lua.CurrentHTTPPolicy()
 	require.True(t, ok, "opening a tenant installs the Lua HTTP policy")
 	require.True(t, policy.Strict, "the CLI's Lua HTTP policy is strict in tenant mode")
@@ -441,4 +450,19 @@ rela.create_entity("note", { title = "http: " .. (err and err.kind or "reached")
 	assert.Contains(t, titles, "http: blocked", "a loopback address is refused in tenant mode")
 	assert.Contains(t, titles, envTenantSharedHostConfig, "the secret read names the switch that shares it")
 	assert.NotContains(t, titles, "operator-token", "the operator's secret is withheld")
+}
+
+func TestTenantCLI_LeavesPendingJobsForScheduler(t *testing.T) {
+	root, _, _ := writeTwoTenantProject(t)
+	cli := openTenantForTest(t, root, "org-a")
+	q := cli.Scheduler().Jobs()
+	kind := jobs.NewKind("jobstest", "cli")
+	claimed := make(chan struct{}, 1)
+	require.NoError(t, q.Register(kind, func(context.Context, jobs.Job) error { claimed <- struct{}{}; return nil }))
+	require.NoError(t, q.Enqueue(t.Context(), jobs.Job{Kind: kind, Retry: jobs.RetryNever}))
+	select {
+	case <-claimed:
+		t.Fatal("CLI claimed a shared job")
+	case <-time.After(time.Second):
+	}
 }

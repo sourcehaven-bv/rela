@@ -38,5 +38,8 @@ func jobQueueFor(base *SharedBase) (jobs.Queue, error) {
 	if base.cfg.DatabaseURL == "" {
 		return jobs.NewMemoryQueue(context.Background(), slog.Default())
 	}
+	if base.opts.postgresProducerOnly {
+		return jobs.NewPostgresProducer(context.Background(), slog.Default(), base.cfg.DatabaseURL)
+	}
 	return jobs.NewPostgresQueue(context.Background(), slog.Default(), base.cfg.DatabaseURL)
 }

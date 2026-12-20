@@ -75,6 +75,16 @@ const (
 //
 // Nil: rejected — a nil logger is a wiring bug.
 func NewPostgresQueue(ctx context.Context, logger *slog.Logger, databaseURL string) (Queue, error) {
+	return openPostgresQueue(ctx, logger, databaseURL, false)
+}
+
+// NewPostgresProducer accepts durable jobs after Start without running River workers.
+// A short-lived command must leave pending work for a worker host.
+func NewPostgresProducer(ctx context.Context, logger *slog.Logger, databaseURL string) (Queue, error) {
+	return openPostgresQueue(ctx, logger, databaseURL, true)
+}
+
+func openPostgresQueue(ctx context.Context, logger *slog.Logger, databaseURL string, producerOnly bool) (Queue, error) {
 	if logger == nil {
 		return nil, errors.New("jobs: logger must not be nil")
 	}
@@ -97,6 +107,7 @@ func NewPostgresQueue(ctx context.Context, logger *slog.Logger, databaseURL stri
 		pool.Close()
 		return nil, err
 	}
+	q.producerOnly = producerOnly
 	return q, nil
 }
 
@@ -146,10 +157,11 @@ func newPgQueue(ctx context.Context, logger *slog.Logger, pool *pgxpool.Pool) (*
 
 // pgQueue is the River-backed [Queue].
 type pgQueue struct {
-	logger *slog.Logger
-	pool   *pgxpool.Pool
-	client *river.Client[pgx.Tx]
-	schema string
+	producerOnly bool
+	logger       *slog.Logger
+	pool         *pgxpool.Pool
+	client       *river.Client[pgx.Tx]
+	schema       string
 
 	// mu guards the fields below it. Enqueue holds it as a reader across
 	// the insert, so Close, which takes it as a writer to set closed, never
@@ -301,8 +313,10 @@ func (q *pgQueue) Start(ctx context.Context) error {
 	}
 	// River's client lives as long as the context it was started with. The
 	// queue lives until Close, not until the call that happened to start it.
-	if err := q.client.Start(context.WithoutCancel(ctx)); err != nil {
-		return fmt.Errorf("jobs: start queue: %w", err)
+	if !q.producerOnly {
+		if err := q.client.Start(context.WithoutCancel(ctx)); err != nil {
+			return fmt.Errorf("jobs: start queue: %w", err)
+		}
 	}
 	q.started = true
 	return nil
@@ -321,7 +335,7 @@ func (q *pgQueue) Close(ctx context.Context) error {
 	if !q.closed {
 		q.closed = true
 		q.closing.Store(true)
-		started := q.started
+		started := q.started && !q.producerOnly
 		drained := make(chan struct{})
 		go func() {
 			defer close(drained)
