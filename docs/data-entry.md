@@ -378,8 +378,8 @@ The Deck web app and desktop app read `ui.deck`, which holds
 [quick entry](#quick-entry-uideckquick_entry) and
 [the About dialog](#the-about-dialog). A server built with Deck checks
 `ui.deck` when it loads the file. It keeps the block of any other UI, such as
-`ui.sail`, without checking it, and logs a warning for it. A server built
-without a UI checks no block under `ui:` and warns for each one.
+`ui.sail`, without checking it, and logs a warning for it. A server that
+links no UI validators warns for each block under `ui:` and leaves it unchecked.
 
 Older files had `quick_entry:` at the top level and `about:` under `app:`.
 The server still loads them: the `ui-sections-to-ui-deck` migration moves
@@ -3699,7 +3699,9 @@ traverse:
   on `type` runs first and narrows that set. If the condition does not
   compile for one of the types, `rela validate` refuses the config and names
   the view, the step and the type. The server logs the same message and
-  starts, and the view then fails with an error.
+  starts. Without any compiled programs the view fails immediately. With
+  a partial set, it fails only if the step collects an entity of a type
+  missing its program after filtering by `where:` and read access.
 - A property that another collected type declares, but this entity's type
   does not, reads as `nil`. So `entity.status == 'gereed'` is false for a type
   without a status, and `entity.status ~= 'gereed'` is true. Note the
@@ -8606,6 +8608,12 @@ expression has no entity, so `entity` and `related(...)` are not available;
 that allows one outgoing edge is replaced; any other relation gets the edge
 added, so an assign never removes edges.
 
+Use `relations: { has_owner: $user }` to link an item to the signed-in
+user's entity. Set `user_entity_type` in `acl.yaml`. The user must be able
+to read that entity. If the user has no matching readable entity, the
+assign omits that relation and leaves any existing link alone. Other
+assigned fields still apply. The normal relation write checks apply.
+
 An entity page can also take an `assign`. A row dropped on a sidebar entry
 generated from that page (`items_from: { page: ... }` or `entities:`) gets it,
 and the relation value `target` names the entry's own entity:
@@ -9606,9 +9614,9 @@ icon. The pile icons are `layers`, `star`, `flag`, `bookmark`, `inbox`,
 
 ### Relation toggles
 
-A relation toggle is a button next to the entity title that links you to the
-entity through a relation, or removes that link. The common case is a Follow
-button for watchers:
+rela validates `relation_toggles` and exposes them through `_config`. Rela
+Deck does not yet render these buttons. The following example describes
+the intended behavior of a Follow button for watchers:
 
 ```yaml
 relation_toggles:

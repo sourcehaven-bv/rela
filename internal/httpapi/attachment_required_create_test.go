@@ -53,7 +53,7 @@ func newRequiredFileApp(t *testing.T) *App {
 func TestV1CreateEntity_RequiredFileThenUpload(t *testing.T) {
 	app := newRequiredFileApp(t)
 
-	created := routeJSON(t, app, http.MethodPost, "/api/v1/signoffs", `{"properties":{"title":"Needs sign-off"}}`)
+	created := postJSONThroughRouter(t, app, "/api/v1/signoffs", `{"properties":{"title":"Needs sign-off"}}`)
 	if created.Code != http.StatusCreated {
 		t.Fatalf("create without the file: status = %d, want 201; body = %s", created.Code, created.Body.String())
 	}

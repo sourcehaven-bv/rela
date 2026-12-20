@@ -568,7 +568,7 @@ CREATE TABLE IF NOT EXISTS audit_anchor (
 
 // auditValuesDDL holds the old and new values of the properties an
 // update_entity record names (TKT-60J7BMC), beside the hash chain, as
-// pgstore migration 0060 does. Shared between schemaSQL and the v46 to v47
+// pgstore migration 0062 does. Shared between schemaSQL and the v46 to v47
 // rung.
 const auditValuesDDL = `
 CREATE TABLE IF NOT EXISTS audit_values (

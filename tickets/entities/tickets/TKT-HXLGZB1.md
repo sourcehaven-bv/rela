@@ -160,3 +160,10 @@ fs; `rela audit verify` passes afterwards.
 including tenants that were evicted.
 - `rela retention report` lists every store, with dry-run counts.
 - Docs guide published.
+
+## Scope of the retention report
+
+Use the inventory in docs/architecture/retention.md (#405) to check coverage.
+Distinguish stores the tenant job can prune from external copies that require
+operator follow-up. For each store report the effective clock and cutoff or flag
+a missing decision. Keep external disposal outside the audit job.

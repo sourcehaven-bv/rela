@@ -1198,8 +1198,8 @@ func (f fakeRedactor) HiddenProperties(context.Context, *entity.Entity) map[stri
 //
 // visibleReader gates ROWS; it does not touch FIELDS. docs/acl-security.md
 // commits to redaction on "every HTTP read shape", and CalDAV was a new read
-// shape that skipped it — a collection mapping `description: body` served the
-// body verbatim to a principal whose role redacts it.
+// shape that skipped it. A calendar mapping must not expose a property
+// hidden by the reader’s role.
 func TestRedactEntityFields_HidesProperties(t *testing.T) {
 	e := entity.New("TSK-1", "task")
 	e.Properties = map[string]any{"title": "Buy milk", "secret": "classified"}

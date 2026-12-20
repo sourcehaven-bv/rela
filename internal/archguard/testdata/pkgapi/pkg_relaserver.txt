@@ -3,6 +3,7 @@ package github.com/Sourcehaven-BV/rela/pkg/relaserver
 func github.com/Sourcehaven-BV/rela/pkg/relaserver.Main(ctx context.Context, args []string, opts ...github.com/Sourcehaven-BV/rela/pkg/relaserver.Option) int
 type github.com/Sourcehaven-BV/rela/pkg/relaserver.Option func(*github.com/Sourcehaven-BV/rela/pkg/relaserver.uiOptions)
 func github.com/Sourcehaven-BV/rela/pkg/relaserver.WithCollab(buildID string) github.com/Sourcehaven-BV/rela/pkg/relaserver.Option
+func github.com/Sourcehaven-BV/rela/pkg/relaserver.WithProjectCheck(check func(context.Context, string) error) github.com/Sourcehaven-BV/rela/pkg/relaserver.Option
 func github.com/Sourcehaven-BV/rela/pkg/relaserver.WithTenantShell(shell func(dataEntryYAML []byte) net/http.Handler) github.com/Sourcehaven-BV/rela/pkg/relaserver.Option
 func github.com/Sourcehaven-BV/rela/pkg/relaserver.WithUI(b github.com/Sourcehaven-BV/rela/pkg/uihost.Builder) github.com/Sourcehaven-BV/rela/pkg/relaserver.Option
 

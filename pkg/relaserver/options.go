@@ -11,6 +11,7 @@
 package relaserver
 
 import (
+	"context"
 	"errors"
 	"net/http"
 
@@ -24,10 +25,17 @@ type Option func(*uiOptions)
 type uiOptions struct {
 	ui          uihost.Builder
 	uiSet       bool
+	check       func(context.Context, string) error
 	buildID     string
 	collabSet   bool
 	tenantShell func(dataEntryYAML []byte) http.Handler
 	shellSet    bool
+}
+
+// WithProjectCheck lets a UI reject incompatible configuration before
+// service discovery, migrations or background jobs.
+func WithProjectCheck(check func(context.Context, string) error) Option {
+	return func(o *uiOptions) { o.check = check }
 }
 
 // WithUI serves the web UI that b builds next to /api/v1. Every UI route

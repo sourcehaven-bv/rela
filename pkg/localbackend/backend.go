@@ -38,6 +38,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/storage"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
 	"github.com/Sourcehaven-BV/rela/pkg/relaapp"
+
 	"github.com/Sourcehaven-BV/rela/pkg/uihost"
 	"github.com/Sourcehaven-BV/rela/pkg/uihost/uiconf"
 )
@@ -67,6 +68,7 @@ func (Opener) Open(path string, kc relaapp.Keychain) (relaapp.Backend, error) {
 // backend is one opened project: its services, and its data-entry
 // app unless the project still needs an app.yaml.
 type backend struct {
+	preview bool
 	opened  string
 	fsys    storage.FS
 	paths   *project.Context
@@ -84,22 +86,37 @@ func openBackend(path string, kc keychainhost.Keychain) (*backend, error) {
 	if err != nil {
 		return nil, err
 	}
+	preview := false
+	if localproject.IsDocument(path) {
+		info, inspectErr := relaapp.InspectProject(context.Background(), path)
+		if inspectErr != nil {
+			return nil, inspectErr
+		}
+		preview = info.Preview != nil
+		if preview {
+			kc = nil
+		}
+	}
 	var secrets *keychainhost.Secrets
 	if kc != nil {
 		if secrets, err = keychainhost.NewSecrets(kc); err != nil {
 			return nil, err
 		}
 	}
+	opts := projectOptions(paths.CacheDir, secrets)
+	if preview {
+		opts = []appbuild.Option{appbuild.WithACL(acl.NopACL{})}
+	}
 	svc, err := appbuild.New(appbuild.Config{
 		FS:           fsys,
 		Paths:        paths,
 		ScriptEngine: script.NewEngine(),
 		Audit:        desktopAudit,
-	}, projectOptions(paths.CacheDir, secrets)...)
+	}, opts...)
 	if err != nil {
 		return nil, localproject.InUse(err)
 	}
-	p := &backend{opened: path, fsys: fsys, paths: paths, svc: svc, secrets: secrets}
+	p := &backend{preview: preview, opened: path, fsys: fsys, paths: paths, svc: svc, secrets: secrets}
 	if err := p.build(); err != nil {
 		_ = svc.Close()
 		return nil, err
@@ -149,7 +166,7 @@ func (p *backend) build() error {
 	if err != nil {
 		return err
 	}
-	app, err := newDesktopApp(p.fsys, p.paths, p.svc)
+	app, err := newDesktopApp(p.fsys, p.paths, p.svc, p.preview)
 	if err != nil {
 		return err
 	}
@@ -216,6 +233,9 @@ func (p *backend) WriteSetup(ctx context.Context, appName string) error {
 // flow worker and channel hint follower. All stop with ctx; the returned
 // channel closes once all have, and is awaited before the services close.
 func (p *backend) StartBackground(ctx context.Context) (<-chan struct{}, error) {
+	if p.preview {
+		return nil, errors.New("background work disabled in previews")
+	}
 	bind, err := appbuild.IdentityBinder(p.svc)
 	if err != nil {
 		return nil, err
@@ -336,10 +356,16 @@ func desktopPrincipalResolver() httpapi.PrincipalResolver {
 // newDesktopApp builds the data-entry app for svc, wired for the desktop.
 // Commands run ungated: the app serves no network listener, so the server
 // host is the user's own machine.
-func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Services) (*httpapi.App, error) {
+func newDesktopApp(
+	fsys storage.FS, projCtx *project.Context, svc *appbuild.Services, preview bool,
+) (*httpapi.App, error) {
 	fieldResolver, err := httpapi.ResolverFromServices(svc, appbuild.FlowEdits(svc))
 	if err != nil {
 		return nil, err
+	}
+	auth := httpapi.UngatedCommandAuthorizer()
+	if preview {
+		auth = httpapi.TenantModeCommandAuthorizer()
 	}
 	app, err := httpapi.NewApp(
 		fsys, projCtx, svc.ProjectFiles(), svc.Templater(), svc.Meta(), svc.Store(), svc.Versions(),
@@ -347,7 +373,7 @@ func newDesktopApp(fsys storage.FS, projCtx *project.Context, svc *appbuild.Serv
 		fieldResolver,
 		svc.Audit(),
 		svc.State(),
-		httpapi.UngatedCommandAuthorizer(),
+		auth,
 		appbuild.CompiledWorlds(svc),
 	)
 	if err != nil {

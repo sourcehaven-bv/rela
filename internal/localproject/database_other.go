@@ -3,6 +3,7 @@
 package localproject
 
 import (
+	"context"
 	"errors"
 
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -30,3 +31,8 @@ func DocumentContext(string) (*project.Context, error) { return nil, ErrNeedsSQL
 
 // InUse returns err: without sqlite no store holds an exclusive lock.
 func InUse(err error) error { return err }
+
+// InspectFiles has no database to inspect in this build.
+func InspectFiles(context.Context, string) (map[string][]byte, error) {
+	return map[string][]byte{}, nil
+}
