@@ -8,9 +8,11 @@ why1: 'handleV1Search and the search scope of _position pass the caller''s query
 why2: The search query path is shared with operator-authored queries (dashboard cards, nav scopes, next-action) that may compare hidden fields by design, so the parser cannot refuse them.
 why3: BUG-WJSYQT gated the list edge (filter[] and sort) but not the other edges that accept a caller-written condition.
 why4: Field visibility for caller-written conditions is enforced per edge and nothing lists those edges.
+why5: The read-side ACL design gates rows centrally (visibility wrappers) but leaves field checks on caller-written conditions to each edge; the typed gatedSearchQuery and the executeQuery caller allowlist now make a missed edge a failing test.
 prevention: Gate every caller-written search term and sort key at the request edge with the list gate's FieldVisibleOnEveryRow check; corpus tests cover /_search and _position on the store and Go paths.
 started: "2026-12-20"
-status: in-progress
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

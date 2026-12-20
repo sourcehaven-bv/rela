@@ -2,6 +2,7 @@
 id: BUG-9QQQ83Q
 type: bug
 title: List filter and sort gate uses the live field rule on as-of reads
+description: gateListQuery judges as-of list filters and sorts by the live field rule while as-of redaction uses the historical rule.
 priority: medium
 status: backlog
 ---
