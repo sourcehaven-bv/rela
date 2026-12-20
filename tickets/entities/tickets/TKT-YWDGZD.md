@@ -5,7 +5,7 @@ title: 'lua: rela.list_entities has no limit/paging — unbounded materializatio
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 ## Summary
@@ -119,3 +119,10 @@ ticket documents the multiplier and moves on; this is the real fix.
 `internal/dataentry/export_list.go` (cap ordering, `entitySliceRows`)
 - `internal/lua/runtime.go` `luaListEntities`, `luaGetRelations` (unbounded), `luaSearch` (the bounded counterexample)
 - RR-HC42R3, TKT-ZF2DTV, TKT-FVQ4
+
+## Closed as wont-fix
+
+Done by TKT-DLYBWE and TKT-P9QMEVI. `rela.list_entities` takes `limit` and is
+capped by `maxReadLimit` (`internal/lua/readopts.go`), and the result carries
+`count`, `total` and `truncated`. Status is wont-fix, not done, because this
+ticket has no review checklist.

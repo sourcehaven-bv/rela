@@ -5,7 +5,7 @@ title: 'Dashboard table cards: push limit and sort into the query'
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 ## What
@@ -76,3 +76,10 @@ catching ordering divergence that well-behaved test ids cannot detect.
 ordering change is documented and deliberate.
 - Cards with no `limit` keep working (bounded by whatever cap the paging work
 establishes).
+
+## Closed as wont-fix
+
+Done by TKT-2SGPJZ. The server builds table-card rows
+(`internal/httpapi/dashboard_card.go`): the limit defaults to 10 with a cap of
+100, and the card sort goes through the list pipeline and its pushdown. Status
+is wont-fix, not done, because this ticket has no review checklist.
