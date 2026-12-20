@@ -81,7 +81,7 @@ func (a *relationAccumulator) observe(
 
 	// Meta-field grants are closed-world for the relation type when any
 	// role declares them.
-	if len(rg.fields) > 0 {
+	if len(rg.fields) > 0 || rg.program != nil {
 		a.metaOptedIn[rt] = true
 	}
 	for _, fg := range rg.fields {

@@ -130,11 +130,21 @@ roles:
           when: "entity.status == 'done'"
   reader:
     read: [ticket]
+    relations:
+      ticket:
+        - relation: cites
+          fields:
+            - field: reason
   watcher:
     read: [ticket]
     create: [ticket]
     update: [ticket]
     delete: [ticket]
+    relations:
+      ticket:
+        - relation: cites
+          fields:
+            - field: reason
   draftwriter:
     read: [policy]
     create: ["policy@draft"]
@@ -145,13 +155,11 @@ roles:
 `
 
 // relUnionRoles is the role pool. relUnionConferred are the roles that reach
-// the principal through a watches edge to the row. Three roles stay out of
-// the pool on purpose. spawner and donemeta pin open cases that break
-// monotonicity until they are settled (BUG-AW2HFB5, BUG-RFQ83LV).
+// the principal through a watches edge to the row. spawner pins BUG-AW2HFB5.
 // draftwriter holds no verb on a ticket.
 var (
 	relUnionRoles = []string{
-		"restrictor", "maker", "deleter", "updater", "linker", "doneonly", "reader", "watcher",
+		"restrictor", "maker", "deleter", "updater", "linker", "doneonly", "reader", "watcher", "donemeta",
 	}
 	relUnionConferred = map[string]bool{"watcher": true}
 )
@@ -162,6 +170,7 @@ var relUnionVerbs = map[string][]acl.Verb{
 	"maker":      {acl.VerbCreate},
 	"deleter":    {acl.VerbDelete},
 	"updater":    {acl.VerbUpdate},
+	"donemeta":   {acl.VerbUpdate},
 	"linker":     {acl.VerbCreate, acl.VerbUpdate, acl.VerbDelete},
 	"doneonly":   {acl.VerbCreate, acl.VerbUpdate, acl.VerbDelete},
 	"watcher":    {acl.VerbCreate, acl.VerbUpdate, acl.VerbDelete},
@@ -198,7 +207,7 @@ func newRelUnionWorldWith(
 ) (*affordances.PolicyResolver, *acl.Declarative) {
 	tb.Helper()
 	var assignments strings.Builder
-	roleNames := append(slices.Clone(relUnionRoles), "draftwriter", "spawner", "donemeta")
+	roleNames := append(slices.Clone(relUnionRoles), "draftwriter", "spawner")
 	for _, role := range roleNames {
 		if !relUnionConferred[role] {
 			fmt.Fprintf(&assignments, "  g-%s: %s\n", role, role)
@@ -273,12 +282,6 @@ func relAccessOf(v affordances.RelationVerdicts, relType string) relAccess {
 // that lift nothing: a grant whose when: fails, a role conferred on the row,
 // a role with no write verb, and a role that writes a relation only through
 // a relation_grants: permission.
-//
-// The donemeta rows pin a case the union does not settle: a grant whose
-// when: fails and that names no meta fields leaves every meta key open when
-// held alone, yet lifts nothing beside a role that closes meta. Whether such a
-// when: should close meta for the role alone is an open policy question
-// (BUG-RFQ83LV), so the behavior is pinned rather than changed here.
 func TestRelationUnion_PerOperation(t *testing.T) {
 	t.Parallel()
 	all := relAccess{create: true, remove: true, note: true, reason: true}
@@ -299,8 +302,8 @@ func TestRelationUnion_PerOperation(t *testing.T) {
 		{"failing when lifts nothing", []string{"restrictor", "doneonly"}, "TKT-open", "cites", restricted},
 		{"passing when grants its grant", []string{"restrictor", "doneonly"}, "TKT-done", "cites",
 			relAccess{create: true, remove: true, note: true}},
-		{"failing when without fields leaves meta open alone", []string{"donemeta"}, "TKT-open", "cites",
-			relAccess{note: true, reason: true}},
+		{"failing when without fields closes meta alone", []string{"donemeta"}, "TKT-open", "cites", relAccess{}},
+		{"listed updater opens only meta", []string{"restrictor", "donemeta"}, "TKT-done", "cites", relAccess{note: true, reason: true}},
 		{"failing when without fields lifts no meta", []string{"restrictor", "donemeta"}, "TKT-open", "cites",
 			restricted},
 		{"reader lifts nothing", []string{"restrictor", "reader"}, "TKT-open", "cites", restricted},
@@ -311,7 +314,7 @@ func TestRelationUnion_PerOperation(t *testing.T) {
 	}
 	// The unconditional verdict evaluates no when:, so it counts no grant
 	// that depends on one.
-	unconditionalWant := map[string]relAccess{"passing when grants its grant": restricted}
+	unconditionalWant := map[string]relAccess{"passing when grants its grant": restricted, "listed updater opens only meta": restricted}
 	users := map[string][]string{}
 	for i, tc := range tests {
 		users[fmt.Sprintf("p%02d", i)] = tc.roles

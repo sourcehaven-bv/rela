@@ -3820,3 +3820,12 @@ the upgrade until you grant `settings:edit` to the roles that used it.
 - [CON-authorization] — vocabulary and core concept.
 - `docs/server-security.md` — the broader `rela-server` threat model
   (CSRF, DNS rebinding, loopback binding, command allowlist).
+
+### Relation write grants across roles
+
+A listed relation grant can widen another role's restriction only when the
+role is global and holds the corresponding verb on the source. Creation uses
+`create`, removal uses `delete`, and metadata changes use `update`. The source
+faces are the ones checked for the edge scope. A row-local role cannot widen
+those rights. A failed relation `when:` grants no metadata edits even when it
+omits `fields:`. Another eligible role can still grant them.

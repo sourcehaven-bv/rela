@@ -91,6 +91,7 @@ copies:
 
 // copyEdgesPolicy configures alice's role for one copyEdgesApp.
 type copyEdgesPolicy struct {
+	publish    bool
 	readSecret bool                 // alice may read the secret type
 	memoCreate bool                 // alice may create memos (and so their edges)
 	memoDelete bool                 // alice may delete memos (and so their edges)
@@ -147,6 +148,9 @@ func copyEdgesApp(t *testing.T, p copyEdgesPolicy) (*App, *acl.Declarative, *sto
 		read = append(read, "secret")
 	}
 	create := []string{"feature"}
+	if p.publish {
+		create = append(create, "policy@published")
+	}
 	if p.memoCreate {
 		create = append(create, "memo")
 	}
@@ -369,7 +373,7 @@ func TestCopyReplace_KeepsEdgesTheCallerCouldNotRemove(t *testing.T) {
 		}{
 			{
 				name: "affordance refuses removal",
-				pol: copyEdgesPolicy{memoCreate: true, memoDelete: true,
+				pol: copyEdgesPolicy{publish: true, memoCreate: true, memoDelete: true,
 					relations: []acl.RelationGrant{{Relation: "cites", Remove: &noRemove}}},
 				want: []string{"cites->FEAT-1", "cites->FEAT-2"},
 			},

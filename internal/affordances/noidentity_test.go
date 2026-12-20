@@ -14,6 +14,9 @@ import (
 const relationGrantPolicy = `
 roles:
   editor:
+    create: [ticket]
+    delete: [ticket]
+    update: [ticket]
     relations:
       ticket:
         - relation: implements

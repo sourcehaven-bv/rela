@@ -2,9 +2,17 @@
 id: BUG-RFQ83LV
 type: bug
 title: Relation meta union ignores a failing when without fields
-description: 'A relation grant whose when: fails and that names no meta fields leaves meta open for that role alone but lifts nothing in the union. Needs a policy decision.'
+description: A failed relation condition leaves metadata writable in isolation.
 priority: medium
-status: backlog
+why1: No fields list means no opt-in.
+why2: Only explicit fields closed metadata.
+why3: The union considered an absent list only for passing grants.
+why4: This differed from the default for one role.
+why5: A failing predicate had no consistent effect on open metadata.
+prevention: Require a passing condition to open metadata and preserve independent grants.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Open decision

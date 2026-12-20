@@ -787,6 +787,7 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 	}
 
 	acc := newRelationAccumulator()
+	verbHeld := relationVerbHolder(r.meta, bc, conditional)
 	lifts := relationLifts{
 		global: bc.globalRoles, listed: map[string]map[string]bool{}, metaOpen: map[roleRelation]bool{},
 	}
@@ -803,8 +804,10 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 			if conditional {
 				holds = r.passes(ctx, bc, rg.program, role)
 			}
-			grantPassed := holds && !on.withheld
-			removePassed := holds && !bc.rows.Withholds(role, acl.VerbDelete, e.Face)
+			eligible := holds && bc.globalRoles[role]
+			createPassed := eligible && verbHeld(role, rg.relation, acl.VerbCreate)
+			grantPassed := eligible && verbHeld(role, rg.relation, acl.VerbUpdate)
+			removePassed := eligible && verbHeld(role, rg.relation, acl.VerbDelete)
 			metaPassed := unconditionalMetaResults(rg, grantPassed)
 			if conditional {
 				metaPassed = r.metaFieldResults(ctx, on, role, rg, grantPassed)
@@ -812,11 +815,11 @@ func (r *PolicyResolver) relationVerdicts(ctx context.Context, e *entity.Entity,
 			if grantPassed && len(rg.fields) == 0 {
 				lifts.metaOpen[roleRelation{role, rg.relation}] = true
 			}
-			acc.observe(role, rg, grantPassed, removePassed, metaPassed)
+			acc.observe(role, rg, createPassed, removePassed, metaPassed)
 		}
 		lifts.listed[role] = listed
 	}
-	lifts.apply(acc, relationVerbHolder(r.meta, bc, conditional))
+	lifts.apply(acc, verbHeld)
 	out.Types = acc.verdicts(func(rt string) ([]string, []string) { return relationMetaFields(r.meta, rt) })
 	return out
 }

@@ -187,6 +187,8 @@ func TestPolicyResolver_RelationCreate_WireAndWrite(t *testing.T) {
 	const aclYAML = `
 roles:
   triager:
+    create: [ticket]
+    delete: [ticket]
     relations:
       ticket:
         - relation: depends_on
