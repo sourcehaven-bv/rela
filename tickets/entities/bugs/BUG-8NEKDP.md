@@ -4,8 +4,14 @@ type: bug
 title: A query scope over a visible:-hidden property decides row membership, leaking the value through row presence
 description: 'applyScope (internal/dataentry/scopedread.go) evaluates a query scope against the RAW store header properties, before field redaction. A scope naming is_current_user(entity.<field>) over a field the reader cannot see therefore decides whether each row appears, leaking the hidden value one bit at a time through row presence/absence without it ever being serialized. Same class as the IB-review finding that blocked PR #1593 for the list `condition:` path, and the same remedy the next-action path already applies (evaluate the redacted candidate; a hidden property binds Nil and every current-user form is false on Nil). Shipped on develop via #1609 (TKT-EVR2TU). Scoped to IDENTITY scopes: an identity conjunct is never pushed to the store (ConditionPrefilters is called with an empty identity), so the Go-side pass is the only decider and the fix does not need to touch the pushdown. Severity is medium rather than high because appbuild.QueryScopeVisibilityConflicts already DETECTS this configuration at load and warns, and because the ACL read gate runs first so every affected row is one the reader may already fetch.'
 priority: medium
-status: backlog
+status: wont-fix
 ---
+
+> Closed as working as designed (2026-12-20). A query scope or list
+> `condition:` that reads a property some role can hide with `visible:` is an
+> accepted channel: the read gate runs first, so the scope only narrows rows
+> the reader may already read, and `appbuild.QueryScopeVisibilityConflicts`
+> warns the operator at load. See the doc comment on that function.
 
 ## Reproduction
 
