@@ -19,3 +19,10 @@ Found in the TKT-2Q4UFI design review: neoqqueue.go dispatch logs "no handler
 registered for kind\, dropping" and returns nil. Fix direction: one-shot
 assemblies get an enqueue-only queue (no workers)\, or the dispatcher leaves
 unknown kinds for another node.
+## MCP reload regression
+
+Review of #605 found a second route to the same job loss (#621). Reloading the
+schema rebuilt the PostgreSQL queue with workers enabled. The tenant MCP test
+reproduced the claim before the fix. ForReassembly now retains producer mode
+across reloads. TestTenantMCP_ReloadLeavesPendingJobsForScheduler checks that
+the replacement assembly can enqueue a job without claiming it.
