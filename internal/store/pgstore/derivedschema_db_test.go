@@ -82,6 +82,33 @@ func person(id, email string) *entity.Entity {
 
 // AC1 + AC2: a second insert of the same unique value fails atomically with a
 // property-named UniquePropertyError, and only one row survives.
+// A layout change renames an index: reconcile builds the new one before it
+// drops the old one, so queries never run with neither (TKT-J7R3HK6).
+func TestDerivedQueryIndex_RenameCreatesBeforeDrop(t *testing.T) {
+	pool := newScopedPool(t)
+	s, err := pgstore.New(pool)
+	require.NoError(t, err)
+	ctx := context.Background()
+
+	_, err = s.Reconcile(ctx, taskQuerySpec, store.ReconcileOptions{})
+	require.NoError(t, err)
+
+	renamed := []store.DerivedObjectSpec{
+		{Kind: store.DerivedQueryIndex, Type: "task", Properties: []string{"owner", "priority", "status"}},
+		{Kind: store.DerivedUnique, Type: "person", Property: "email"},
+	}
+	out, err := s.Reconcile(ctx, renamed, store.ReconcileOptions{})
+	require.NoError(t, err)
+	states := make([]store.DerivedObjectState, 0, len(out))
+	for _, o := range out {
+		states = append(states, o.State)
+	}
+	require.Equal(t, []store.DerivedObjectState{
+		store.DerivedCreated, store.DerivedCreated, store.DerivedDropped,
+	}, states)
+	require.Equal(t, store.DerivedQueryIndex, out[2].Spec.Kind)
+}
+
 func TestDerivedUnique_DuplicateInsertRejected(t *testing.T) {
 	s := newReconciledStore(t)
 	ctx := context.Background()
