@@ -222,22 +222,14 @@ func (p Principal) Roles() []string {
 	return slices.Clone(p.roles)
 }
 
-// PrincipalType returns the verified `principal_type` claim — what KIND of
-// caller this is (e.g. "user", "app", "pat", "service"). Empty for every
-// non-assertion entry point, and for a proxy that does not model it.
+// PrincipalType identifies the caller category for acl.yaml. A baseline can
+// only narrow the acting user's grants. An unmatched type leaves them intact.
 //
-// This selects a client-attenuation baseline in acl.yaml (TKT-IAC8TX). Unlike
-// [Principal.Roles] it can only ever REMOVE capability, never add it, so an
-// unrecognized value is not a security event: no baseline matches and the
-// principal keeps exactly its acting user's grants.
-//
-// A user named `system:webhook:<id>` is always of type [TypeWebhook], whatever
-// the claims say. The name is the identity of a declarative webhook, and every
-// path that acts as it must meet the same ceiling: the delivery itself, a
-// scheduler `run_as`, and the `rela acl` reports that build the principal from
-// its name. Deriving the type here means none of them can forget to stamp it.
-// The override only ever narrows, because a type selects a baseline and a
-// baseline only removes capability.
+// Declarative hooks and IdP events always use [TypeWebhook], regardless of
+// the claim. Deriving it from the reserved name also covers scheduler run_as
+// and ACL reports that build a principal from its name alone.
+// Other callers use the verified principal_type claim, or the empty string
+// if no claim was supplied.
 func (p Principal) PrincipalType() string {
 	if IsWebhookUser(p.User) {
 		return TypeWebhook
@@ -245,8 +237,8 @@ func (p Principal) PrincipalType() string {
 	return p.principalType
 }
 
-// IsWebhookUser reports whether user names a declarative webhook delivery,
-// `system:webhook:<id>` with a non-empty id.
+// IsWebhookUser recognizes a non-empty suffix after system:webhook:,
+// including declarative hook IDs and the idp:<event> suffix of IdP deliveries.
 func IsWebhookUser(user string) bool {
 	id, ok := strings.CutPrefix(user, webhookUserPrefix)
 	return ok && id != ""
@@ -459,15 +451,10 @@ const (
 	ToolHalyard = "halyard"
 )
 
-// TypeWebhook is the [Principal.PrincipalType] of a declarative webhook
-// delivery (`POST /hooks/<id>`). An acl.yaml baseline with
-// `applies_to: [webhook]` caps every hook; a policy without one leaves the
-// hooks as they were, because a type no baseline matches is unrestricted.
-//
-// One type for every hook, not one per hook: the hook identity
-// (`system:webhook:<id>`) already lets acl.yaml give each hook its own role,
-// and `applies_to` sets must be disjoint, so per-hook types would need one
-// baseline per hook to say what one baseline says now.
+// TypeWebhook is the [Principal.PrincipalType] shared by declarative hooks
+// (POST /hooks/<id>) and the IdP receiver (POST /webhooks/idp).
+// A baseline with applies_to: [webhook] caps both. Assign individual roles
+// to system:webhook:<id> and system:webhook:idp:<event> in acl.yaml.
 const TypeWebhook = "webhook"
 
 // Webhook returns the principal a declarative webhook delivery runs as:

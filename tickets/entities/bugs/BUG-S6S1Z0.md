@@ -30,3 +30,11 @@ Use a name under the reserved prefix (for example `system:webhook:idp:<event>`)
 and keep accepting the old name in acl.yaml with a load warning.
 
 Found during TKT-NXRFDU.
+## Deployment and review
+
+The reserved identity also selects the webhook baseline. If IdP sync needs to
+update a user, grant that operation to the event identity and allow it in the
+baseline. The [ACL guide](../../../docs/acl-overview.md#selecting-a-baseline)
+shows the assignment migration. The Go documentation and
+TestPrincipalType_DerivedFromWebhookName cover IdP events alongside declarative
+hooks (review of #604, issues #619 and #620).
