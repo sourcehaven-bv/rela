@@ -552,3 +552,48 @@ func explainInboundHop(t *testing.T, pool *pgxpool.Pool, gate []store.GraphBranc
 		t.Fatalf("MatchingFaces for one page scans a whole table:\n%s", idsPlan)
 	}
 }
+
+// A pushed date range on the list's sort key is an index condition on the
+// derived list index, so the page neither scans nor sorts the type
+// (TKT-E647BLK).
+func TestGraphQueryExplainDateRangeUsesDerivedListIndex(t *testing.T) {
+	const n = 5000
+	pool := newScopedPool(t)
+	s, err := pgstore.New(pool)
+	require.NoError(t, err)
+	ctx := context.Background()
+	spec := []store.DerivedObjectSpec{{
+		Kind: store.DerivedListIndex, Type: "task", Properties: []string{"status"}, OrderBy: []string{"due"},
+	}}
+	_, err = s.Reconcile(ctx, spec, store.ReconcileOptions{})
+	require.NoError(t, err)
+	for i := range n {
+		e := entity.New(fmt.Sprintf("TASK-%06d", i), "task")
+		e.Properties["status"] = []string{"open", "done"}[i%2]
+		e.Properties["due"] = fmt.Sprintf("20%02d-%02d-%02d", 10+i%30, 1+i%12, 1+i%28)
+		require.NoError(t, s.CreateEntity(ctx, e))
+	}
+	_, err = pool.Exec(ctx, "ANALYZE entities")
+	require.NoError(t, err)
+
+	plan := explainGraphQuery(t, pool, store.GraphQuery{
+		EntityType: "task",
+		Props: []store.PropPredicate{
+			{Property: "status", Op: store.PropEqual, Value: "open", Scalar: true},
+			{Property: "due", Op: store.PropGreaterEqual, Value: "2038-01-01", Kind: store.OrderDate},
+		},
+		OrderBy: []store.OrderSpec{{Property: "due"}},
+		Limit:   25,
+		Faces:   store.InWorld(store.TrivialScope()),
+	})
+	t.Logf("plan:\n%s", plan)
+	if !strings.Contains(plan, "rela_derived_list__") {
+		t.Fatalf("derived list index is not used:\n%s", plan)
+	}
+	if !strings.Contains(plan, "Index Cond") || !strings.Contains(plan, ">= '2038-01-01'") {
+		t.Fatalf("the date range is not an index condition:\n%s", plan)
+	}
+	if strings.Contains(plan, "Sort") {
+		t.Fatalf("page still sorts instead of walking the index:\n%s", plan)
+	}
+}

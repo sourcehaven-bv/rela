@@ -138,6 +138,7 @@ func (h *ganttHandler) filterGanttEntities(
 	if err != nil {
 		return nil, ganttFilterError(err)
 	}
+	gated.def = def
 	out, err := applyV1Filters(ents, gated)
 	if err != nil {
 		return nil, ganttFilterError(err)

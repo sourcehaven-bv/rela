@@ -30,12 +30,13 @@ import (
 // and that is a matter of eligibility, not of translation cleverness: the
 // plan only pushes what both sides evaluate identically. Equality and
 // inequality on scalar STRING-shaped properties (string, enum, date,
-// datetime, custom types) compare byte-for-byte on both sides; ordering by
+// datetime, custom types) compare byte-for-byte on both sides, and so does a
+// range on a default-format date with a calendar-day bound; ordering by
 // such a property is byte-wise on both sides with absent values last (see
 // applyV1Sorting). A relation filter by target id is pushed as a gated
 // traversal ([lowerRelationFilters], TKT-ZKPA1E). Anything else — integers
-// (byte order is not numeric order), lists, `contains`/`in`/range
-// operators, free text, relation filters by title — stays on the Go path.
+// (byte order is not numeric order), lists, `contains`/`in`, other range
+// filters, free text, relation filters by title — stays on the Go path.
 // Pinned by the differential test in listpushdown_test.go.
 //
 // The ACL is honored by construction: the pushed query IS the principal's
@@ -117,6 +118,12 @@ func planListPushdown(
 				return listPlan{}, false
 			}
 			props = append(props, store.PropPredicate{Property: property, Op: store.PropNotEqual, Value: value})
+		case "gt", "gte", "lt", "lte":
+			pred, ok := dateRangePredicate(def.Properties[property], property, operator, value)
+			if !ok {
+				return listPlan{}, false
+			}
+			props = append(props, pred)
 		default:
 			return listPlan{}, false
 		}
@@ -146,6 +153,29 @@ func planListPushdown(
 	gq.Limit = perPage
 	gq.Offset = (page - 1) * perPage
 	return listPlan{query: gq, errClass: errClass}, true
+}
+
+// dateRangePredicate pushes an ordered filter on a date in the default
+// format with a calendar-day bound (TKT-E647BLK). The Go path reads the
+// stored date through [store.CalendarDay] (orderedFilterText) and compares
+// UTC midnights, which is [store.OrderDate]'s byte order. Any other type or
+// bound declines.
+func dateRangePredicate(pd metamodel.PropertyDef, property, operator, value string) (store.PropPredicate, bool) {
+	if !isoDateProperty(pd) || !store.IsCalendarDate(value) {
+		return store.PropPredicate{}, false
+	}
+	var op store.PropOp
+	switch operator {
+	case "gt":
+		op = store.PropGreater
+	case "gte":
+		op = store.PropGreaterEqual
+	case "lt":
+		op = store.PropLess
+	default:
+		op = store.PropLessEqual
+	}
+	return store.PropPredicate{Property: property, Op: op, Value: value, Kind: store.OrderDate}, true
 }
 
 // pushdownOrder is the store order for specs, or false when a key cannot be

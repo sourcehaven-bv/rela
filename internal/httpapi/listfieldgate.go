@@ -80,6 +80,12 @@ func (e *propertyNotVisibleError) Is(target error) bool { return target == errPr
 // TestGatedListQuery_BuiltOnlyByTheGate keeps the literal in this file.
 type gatedListQuery struct {
 	params map[string][]string
+	// def is the listed type's schema. An ordered filter on a date in the
+	// default format reads the stored value through store.CalendarDay, as
+	// the pushed path does (TKT-E647BLK).
+	//
+	// Nil: accepted — every ordered filter compares the stored text.
+	def *metamodel.EntityDef
 	// isRelationKey is the classification the gate used to tell relation
 	// filter keys from property keys. The filter, relation pass and pushdown
 	// route keys with this same function, so a key the gate skipped as a
@@ -204,6 +210,9 @@ func gateAppListQuery(
 	gated, err := gateListQuery(ctx, a.fieldResolver, isRelationKey, typeName, query)
 	if err != nil {
 		return gated, err
+	}
+	if def, ok := state.Meta.GetEntityDef(typeName); ok {
+		gated.def = def
 	}
 	gated.relationTargets, err = resolveRelationTargets(ctx, a.visibleReader, state, typeName, gated)
 	return gated, err

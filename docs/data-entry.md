@@ -2876,6 +2876,12 @@ Rules:
   operator). The earlier skip-with-a-warning behavior still returned the
   unfiltered superset — silently bypassing the filter it claimed to
   fail-closed on — and let a config typo hide for months.
+- An ordered filter (`lt`, `lte`, `gt`, `gte`) on a `date` in the default
+  format reads only a stored day, `YYYY-MM-DD`. A row whose date holds a
+  timestamp, such as `2026-01-15T10:00`, never matches it; the
+  `canonicalize_dates` migration step rewrites such values. With a bound that
+  is a day, such as `2026-01-15` or `$today`, the store applies the filter in
+  its query and pages the list itself.
 - Multi-value filters use the repeated array form (`filter[prop][in][]=a&…`).
   Only `in` and `ne` join all repeated values; other operators take
   last-write-wins if a key appears multiple times.

@@ -692,6 +692,28 @@ const (
 	OrderDate
 )
 
+// calendarDayLength is one UTC day, which time.Truncate aligns to midnight.
+const calendarDayLength = 24 * time.Hour
+
+// CalendarDay reads a stored value as [OrderDate] does: a YYYY-MM-DD
+// string naming a real day, or a time.Time at UTC midnight (how yaml.v3
+// decodes an unquoted date in a file backend), as that day's text. Any
+// other value has no day.
+func CalendarDay(raw any) (string, bool) {
+	switch v := raw.(type) {
+	case string:
+		return v, IsCalendarDate(v)
+	case time.Time:
+		if v.Location() != time.UTC || !v.Equal(v.Truncate(calendarDayLength)) {
+			return "", false
+		}
+		day := v.Format("2006-01-02")
+		return day, IsCalendarDate(day)
+	default:
+		return "", false
+	}
+}
+
 // IsCalendarDate reports whether s is a YYYY-MM-DD string of ASCII digits
 // naming a real day: [OrderDate]'s reading of a stored value.
 func IsCalendarDate(s string) bool {
