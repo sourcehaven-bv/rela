@@ -86,8 +86,13 @@ func (a faceAdoption) plan(ctx context.Context, st store.Store) (*adoptionPlan, 
 	return p, nil
 }
 
-// notes renders the left-behind rows as operator-facing lines.
-func (p *adoptionPlan) notes(property string) []string {
+// notes renders the left-behind rows as operator-facing lines. Without
+// showValues the rows with a value are counted in one line and the values
+// stay out (see hiddenValue).
+func (p *adoptionPlan) notes(property string, showValues bool) []string {
+	if !showValues {
+		return p.countNotes(property)
+	}
 	out := make([]string, 0, len(p.unmapped))
 	for _, value := range slices.Sorted(maps.Keys(p.unmapped)) {
 		label := value
@@ -97,6 +102,27 @@ func (p *adoptionPlan) notes(property string) []string {
 		out = append(out, fmt.Sprintf(
 			"%d row(s) with %s = %s are not covered by the mapping and stay at the zero coordinate",
 			p.unmapped[value], property, label))
+	}
+	return out
+}
+
+func (p *adoptionPlan) countNotes(property string) []string {
+	var out []string
+	if n := p.unmapped[""]; n > 0 {
+		out = append(out, fmt.Sprintf(
+			"%d row(s) with %s unset or non-string are not covered by the mapping and stay at the zero coordinate",
+			n, property))
+	}
+	withValue := 0
+	for value, n := range p.unmapped {
+		if value != "" {
+			withValue += n
+		}
+	}
+	if withValue > 0 {
+		out = append(out, fmt.Sprintf(
+			"%d row(s) hold a %s value the mapping does not cover and stay at the zero coordinate "+
+				"(values hidden; --show-values prints them)", withValue, property))
 	}
 	return out
 }
@@ -133,6 +159,8 @@ type AdoptRequest struct {
 	Property string
 	Mapping  map[string]string
 	Apply    bool
+	// ShowValues puts the uncovered values in the notes; see [Deps.ShowValues].
+	ShowValues bool
 }
 
 // AdoptResult reports what moved (or would move).
@@ -192,7 +220,7 @@ func Adopt(ctx context.Context, deps AdoptDeps, req AdoptRequest) (*AdoptResult,
 	if err != nil {
 		return nil, err
 	}
-	res := &AdoptResult{Affected: len(plan.moves), Notes: plan.notes(req.Property), Applied: req.Apply}
+	res := &AdoptResult{Affected: len(plan.moves), Notes: plan.notes(req.Property, req.ShowValues), Applied: req.Apply}
 	if !req.Apply {
 		return res, nil
 	}

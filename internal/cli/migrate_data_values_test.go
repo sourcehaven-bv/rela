@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -25,8 +26,8 @@ func valuesTestMeta() *metamodel.Metamodel {
 
 // runMigrateWithStoredName seeds TSK-1 holding storedName in owner and due,
 // runs one migration step over it, and returns stdout and the error text, which
-// the CLI prints on stderr. migrations/fail.lua prints owner, then raises an
-// error quoting it.
+// the CLI prints on stderr. migrations/fail.lua raises an error quoting owner;
+// migrations/print.lua prints it.
 func runMigrateWithStoredName(t *testing.T, step string, cmd *MigrateDataCmd) (stdout, stderr string) {
 	t.Helper()
 	meta := valuesTestMeta()
@@ -39,9 +40,14 @@ func runMigrateWithStoredName(t *testing.T, step string, cmd *MigrateDataCmd) (s
 		t.Fatal(err)
 	}
 	writeMigration(t, root, "20261220120000-values.yaml", meta, step)
-	script := `function migrate(e) print(e.properties.owner) error("bad owner " .. e.properties.owner) end`
-	if err := os.WriteFile(filepath.Join(root, "migrations", "fail.lua"), []byte(script), 0o600); err != nil {
-		t.Fatal(err)
+	scripts := map[string]string{
+		"fail.lua":  `function migrate(e) error("bad owner " .. e.properties.owner) end`,
+		"print.lua": `function migrate(e) print(e.properties.owner) return nil end`,
+	}
+	for name, src := range scripts {
+		if err := os.WriteFile(filepath.Join(root, "migrations", name), []byte(src), 0o600); err != nil {
+			t.Fatal(err)
+		}
 	}
 	stdout, err := captureStdout(t, func() error { return cmd.Run(t.Context(), svc) })
 	if err != nil {
@@ -68,6 +74,11 @@ func TestMigrateData_OutputHidesStoredValues(t *testing.T) {
 			wantText: "TSK-1: task.due: cannot read a stored value",
 		},
 		{
+			name:     "lua print",
+			step:     "  - lua: {entity: task, script: migrations/print.lua}\n",
+			wantText: "task ← migrations/print.lua",
+		},
+		{
 			name:     "lua error quoting a value",
 			step:     "  - lua: {entity: task, script: migrations/fail.lua}\n",
 			wantErr:  true,
@@ -76,7 +87,7 @@ func TestMigrateData_OutputHidesStoredValues(t *testing.T) {
 	}
 	for _, tc := range cases {
 		for _, apply := range []bool{false, true} {
-			t.Run(tc.name, func(t *testing.T) {
+			t.Run(fmt.Sprintf("%s/apply=%v", tc.name, apply), func(t *testing.T) {
 				stdout, stderr := runMigrateWithStoredName(t, tc.step, &MigrateDataCmd{Apply: apply})
 				if tc.wantErr != (stderr != "") {
 					t.Fatalf("error = %q, want error: %v", stderr, tc.wantErr)
@@ -97,10 +108,15 @@ func TestMigrateData_ShowValuesPrintsStoredValues(t *testing.T) {
 		"  - convert: {entity: task, property: owner, to_type: integer}\n",
 		"  - canonicalize_dates: {entity: task}\n",
 		"  - lua: {entity: task, script: migrations/fail.lua}\n",
+		"  - lua: {entity: task, script: migrations/print.lua}\n",
 	} {
-		stdout, stderr := runMigrateWithStoredName(t, step, &MigrateDataCmd{ShowValues: true})
-		if !strings.Contains(stdout+stderr, storedName) {
-			t.Fatalf("--show-values did not print the value for %q:\nstdout:\n%s\nstderr:\n%s", step, stdout, stderr)
+		for _, apply := range []bool{false, true} {
+			cmd := &MigrateDataCmd{Apply: apply, ShowValues: true}
+			stdout, stderr := runMigrateWithStoredName(t, step, cmd)
+			if !strings.Contains(stdout+stderr, storedName) {
+				t.Fatalf("--show-values (apply=%v) did not print the value for %q:\nstdout:\n%s\nstderr:\n%s",
+					apply, step, stdout, stderr)
+			}
 		}
 	}
 }

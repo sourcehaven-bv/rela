@@ -79,7 +79,7 @@ func (s *luaStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 	// migrate() call before it writes anything.
 	installGraphReads(ctx, ls, x.Store)
 	if loadErr := ls.DoString(string(src)); loadErr != nil {
-		return res, x.scriptError("load script", loadErr)
+		return res, x.scriptError(ctx, "load script", loadErr)
 	}
 	migrateFn := ls.GetGlobal("migrate")
 	if migrateFn.Type() != lua.LTFunction {
@@ -93,7 +93,7 @@ func (s *luaStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 		ls.Push(migrateFn)
 		ls.Push(entityToTable(ls, e))
 		if callErr := ls.PCall(1, 1, nil); callErr != nil {
-			return false, x.scriptError("migrate()", callErr)
+			return false, x.scriptError(ctx, "migrate()", callErr)
 		}
 		ret := ls.Get(-1)
 		ls.Pop(1)
@@ -125,7 +125,7 @@ func newSandboxedState() *lua.LState {
 		ls.Call(1, 0)
 	}
 	for _, g := range []string{
-		"loadfile", "dofile", "load", "loadstring",
+		"loadfile", "dofile", "load", "loadstring", "_printregs", "setfenv", "getfenv",
 		"rawget", "rawset", "rawequal", "rawlen", "getmetatable", "setmetatable",
 		// No shared modules: a re-run must transform exactly as the first
 		// run did, and a lib/ module may have changed since.

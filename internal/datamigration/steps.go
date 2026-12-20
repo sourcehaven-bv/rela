@@ -558,7 +558,7 @@ func (s *migrateFaceStep) Run(ctx context.Context, x *Exec) (StepResult, error) 
 	// reported here carries a value outside it. The note describes what was
 	// seen, not why: an earlier map_values or lua step in the same file can
 	// produce it just as a stale stored value can.
-	res.Notes = plan.notes(s.Property)
+	res.Notes = plan.notes(s.Property, x.ShowValues)
 	res.Affected = len(plan.moves)
 	if !x.Apply {
 		return res, nil

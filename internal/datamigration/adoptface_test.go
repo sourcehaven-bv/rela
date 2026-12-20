@@ -100,6 +100,9 @@ func TestAdopt_PartialMappingMovesWhatItCanAndReportsTheRest(t *testing.T) {
 		Property: "status",
 		Mapping:  map[string]string{"open": "draft"},
 		Apply:    true,
+		// The notes name the values only with ShowValues;
+		// TestMigrateFace_NotesHideUncoveredValues covers the default.
+		ShowValues: true,
 	})
 	if err != nil {
 		t.Fatalf("Adopt: %v", err)

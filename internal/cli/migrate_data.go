@@ -440,10 +440,11 @@ func versionCaptureFor(svc *writeServices) datamigration.VersionCapture {
 // stranded by history — written before the type declared faces:, hand-edited,
 // imported or seeded — which `rela analyze` reports as bare-row-on-faced-type.
 type MigrateAdoptFaceCmd struct {
-	Entity   string            `required:"" help:"Entity type whose stranded rows to adopt."`
-	Property string            `required:"" help:"Property whose value names the destination face."`
-	Map      map[string]string `required:"" help:"Value-to-face mapping (repeatable: --map draft=draft)."`
-	Apply    bool              `help:"Perform the moves (default is a dry-run preview)."`
+	Entity     string            `required:"" help:"Entity type whose stranded rows to adopt."`
+	Property   string            `required:"" help:"Property whose value names the destination face."`
+	Map        map[string]string `required:"" help:"Value-to-face mapping (repeatable: --map draft=draft)."`
+	Apply      bool              `help:"Perform the moves (default is a dry-run preview)."`
+	ShowValues bool              `help:"Print the uncovered property values in notes (off: output can reach deploy logs)."`
 }
 
 // Run executes `rela migrate adopt-face`.
@@ -458,10 +459,11 @@ func (c *MigrateAdoptFaceCmd) Run(ctx context.Context, svc *writeServices) error
 		State:     svc.State,
 		Lock:      migrationLock(svc),
 	}, datamigration.AdoptRequest{
-		Entity:   c.Entity,
-		Property: c.Property,
-		Mapping:  c.Map,
-		Apply:    c.Apply,
+		Entity:     c.Entity,
+		Property:   c.Property,
+		Mapping:    c.Map,
+		Apply:      c.Apply,
+		ShowValues: c.ShowValues,
 	})
 	if err != nil {
 		return err

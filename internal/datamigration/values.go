@@ -1,6 +1,7 @@
 package datamigration
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"regexp"
@@ -23,16 +24,19 @@ func (x *Exec) valueText(v any) string {
 	return hiddenValue
 }
 
-var luaErrorLine = regexp.MustCompile(`^[^\n:]*:(\d+):`)
+var luaErrorLine = regexp.MustCompile(`^<string>:(\d+):`)
 
 // scriptError wraps an error a `lua:` step's script raised. Its message is
 // operator-written text that can quote property values, so without
 // --show-values only the line it came from is kept. A syntax error carries
-// only source text and is kept whole.
-func (x *Exec) scriptError(op string, err error) error {
+// only source text and is kept whole; a cancelled run reports ctx's error.
+func (x *Exec) scriptError(ctx context.Context, op string, err error) error {
 	var apiErr *lua.ApiError
-	if x.ShowValues || !errors.As(err, &apiErr) || apiErr.Type != lua.ApiErrorRun {
+	if x.ShowValues || !errors.As(err, &apiErr) || apiErr.Type == lua.ApiErrorSyntax {
 		return fmt.Errorf("%s: %w", op, err)
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("%s: %w", op, ctxErr)
 	}
 	at := ""
 	if m := luaErrorLine.FindStringSubmatch(lua.LVAsString(apiErr.Object)); m != nil {
