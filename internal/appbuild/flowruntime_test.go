@@ -98,6 +98,41 @@ func TestFlowEngine_SampleRunsOnEveryBackend(t *testing.T) {
 	require.NotNil(t, hdr.Properties[metamodel.FlowRunPropCompleted])
 }
 
+// TestFlowEngine_CreateRelatesFromSubject: a create output with
+// `relate.from: subject` writes the edge from the subject to the new entity
+// as run_as, on whichever backend this build runs (TKT-QL15MAI).
+func TestFlowEngine_CreateRelatesFromSubject(t *testing.T) {
+	root := writeFlowProject(t)
+	edit := func(name, old, repl string) {
+		t.Helper()
+		data, err := os.ReadFile(filepath.Join(root, name))
+		require.NoError(t, err)
+		require.Contains(t, string(data), old)
+		require.NoError(t, os.WriteFile(filepath.Join(root, name),
+			[]byte(strings.Replace(string(data), old, repl, 1)), 0o600))
+	}
+	edit("flows.yaml", "relate: { type: about }", "relate: { type: mentions, from: subject }")
+	edit("acl.yaml", "    create: [task]\n", "    create: [task]\n    permissions: [link-mentions]\n")
+	edit("acl.yaml", "assignments:\n", "relation_grants:\n  mentions:\n    create: link-mentions\nassignments:\n")
+	svc, err := appbuildOnDisk(t, root)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = svc.Close() })
+	ctx := context.Background()
+
+	person := entity.New("PER-1", "person")
+	person.Properties = map[string]any{"name": "Ada", "status": "hired"}
+	require.NoError(t, svc.Store().CreateEntity(ctx, person))
+	id, err := appbuild.FlowEngine(svc).Start(ctx, "onboarding", person.Ref())
+	require.NoError(t, err)
+
+	produced := collectRelations(t, svc.Store(), store.RelationQuery{From: string(id), Type: entity.ProducedRelation})
+	require.Len(t, produced, 1, "the create output is linked to its run")
+	mentions := collectRelations(t, svc.Store(), store.RelationQuery{From: "PER-1", Type: "mentions"})
+	require.Len(t, mentions, 1)
+	require.Equal(t, produced[0].To, mentions[0].To)
+	require.Empty(t, collectRelations(t, svc.Store(), store.RelationQuery{From: produced[0].To, Type: "about"}))
+}
+
 // TestFlowEngine_NoFlowsNoEngine: without flows.yaml nothing changes.
 func TestFlowEngine_NoFlowsNoEngine(t *testing.T) {
 	root := t.TempDir()

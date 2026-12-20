@@ -109,13 +109,14 @@ func (c flowCheck) grants(key string, f *Flow) {
 	g := acl.JobIdentityGrants(c.l.policy, f.runAs)
 	for _, st := range f.states {
 		for i, o := range st.outputs {
-			c.l.grantOutput(fmt.Sprintf("%s.states.%s.outputs[%d]", key, st.Name, i), g, f.runAs, o)
+			c.l.grantOutput(fmt.Sprintf("%s.states.%s.outputs[%d]", key, st.Name, i), g, f.runAs, f.subject, o)
 		}
 	}
 }
 
-// grantOutput checks one output against the run_as grants g.
-func (l *loader) grantOutput(key string, g acl.JobGrants, runAs string, o Output) {
+// grantOutput checks one output against the run_as grants g. subject is
+// the flow's subject type, the source of a `from: subject` edge.
+func (l *loader) grantOutput(key string, g acl.JobGrants, runAs, subject string, o Output) {
 	op := acl.OpUpdate
 	if o.Kind == OutputCreate {
 		op = acl.OpCreate
@@ -139,8 +140,12 @@ func (l *loader) grantOutput(key string, g acl.JobGrants, runAs string, o Output
 			}
 		}
 	}
-	if o.Relate != "" && !g.Relates(o.Relate, o.Type, "", nil) {
-		l.add(key+".relate", fmt.Sprintf("%s cannot create a %s relation from %s: %s", runAs, o.Relate, o.Type,
+	from := o.Type
+	if o.Relate.FromSubject {
+		from = subject
+	}
+	if o.Relate.Type != "" && !g.Relates(o.Relate.Type, from, "", nil) {
+		l.add(key+".relate", fmt.Sprintf("%s cannot create a %s relation from %s: %s", runAs, o.Relate.Type, from,
 			noGrant))
 	}
 }

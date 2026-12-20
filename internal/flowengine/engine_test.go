@@ -152,7 +152,7 @@ func (f *fakes) Set(_ context.Context, runAs string, _ flow.RunID, _ string, sub
 	return nil
 }
 
-func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[string]any, relate string,
+func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[string]any, relate flowcfg.Relate,
 	subject entity.Ref) (entity.Ref, error) {
 	f.mu.Lock()
 	slow := f.slowCreate
@@ -166,7 +166,10 @@ func (f *fakes) Create(ctx context.Context, _ string, typ string, props map[stri
 		return entity.Ref{}, f.failCreate
 	}
 	f.next++
-	props["_relate"] = relate + "->" + subject.ID
+	props["_relate"] = relate.Type + "->" + subject.ID
+	if relate.FromSubject {
+		props["_relate"] = subject.ID + "->" + relate.Type
+	}
 	props["_type"] = typ
 	f.creates = append(f.creates, props)
 	if f.cutCreate != nil {

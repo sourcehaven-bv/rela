@@ -137,4 +137,5 @@ type rawCreate struct {
 // rawRelate is the `relate:` of a create output.
 type rawRelate struct {
 	Type string `yaml:"type"`
+	From string `yaml:"from"`
 }
