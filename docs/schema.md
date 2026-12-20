@@ -1164,13 +1164,16 @@ when a type does not match. `min`, `max` and `latest_by` take a `date` only in
 the default `YYYY-MM-DD` format, and no `datetime`: rela orders these values as
 text, and only that date format sorts as text in time order.
 
-**Average.** `avg` divides the total of the values by their number. A related
-entity without a value, or with one that is not a number, does not count. With
-no value at all the roll-up has none. The roll-up must be `decimal`. Its value
-has the roll-up's own `scale` digits after the point when it declares one;
-otherwise the averaged property's `scale` plus two, or two for an `integer`. A
-`decimal` property needs a declared `scale`, so the digits do not change with
-the values averaged. The last digit is rounded half away from zero.
+**Average.** `avg` divides the total of the values by their number. Only the
+related entities the reader may read count, and only when the reader may see
+the value. A value the property's type cannot read, or no value, does not count.
+With nothing to count the roll-up has no value. The roll-up must be `decimal`.
+Its value has the roll-up's own `scale` digits after the point when it declares
+one; otherwise the averaged property's `scale` plus two, or two for an
+`integer`. So a `decimal` property needs a declared `scale` when the roll-up has
+none, and the number of digits never changes with the values averaged. The last
+digit is rounded half away from zero. An avg over records follows its own rule,
+below.
 
 ```yaml
 gemiddelde_kosten:

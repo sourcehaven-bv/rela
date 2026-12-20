@@ -349,7 +349,7 @@ func rollupAggregateSQL(b *sqlBuilder, q store.RollupQuery) string {
 		} else {
 			v = integralSQL(b, q.Value)
 		}
-		return fmt.Sprintf("CASE WHEN count(%[1]s) > 0 THEN sum(%[1]s)::text || ',' || count(%[1]s)::text END", v)
+		return fmt.Sprintf("sum(%[1]s)::text || ',' || count(%[1]s)::text", v)
 	case store.RollupMin, store.RollupMax:
 		fn := "min"
 		if q.Func == store.RollupMax {

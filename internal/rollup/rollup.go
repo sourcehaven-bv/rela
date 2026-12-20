@@ -49,15 +49,13 @@ type Column struct {
 	// picked (latest_by); By orders latest_by. Numeric compares Value as a
 	// number. Decimal reads Value as exact decimals; for an avg over
 	// related entities it follows the related property, whose result is
-	// always decimal text. Places is the digits after the point of that
-	// avg (store.RollupQuery.Places).
+	// always decimal text ([Column.Places]).
 	Value   string
 	By      string
 	Numeric bool
 	Decimal bool
-	Places  int
 	// Reads are the related properties whose value decides whether a row
-	// counts: the where keys, the min/max/sum property and latest_by. The
+	// counts: the where keys, the min/max/sum/avg property and latest_by. The
 	// pick is not among them; a hidden pick withholds the value only.
 	Reads []string
 	// Records names the record type a roll-up over records reads
@@ -90,6 +88,14 @@ type Column struct {
 	// wholeCells are the integer fields of a decimal rows sum; a
 	// fractional value in one makes its row not count.
 	wholeCells map[string]bool
+	// places is [Column.Places].
+	places int
+}
+
+// Places is the digits after the point of an avg over related entities
+// (store.RollupQuery.Places); zero for every other roll-up.
+func (c Column) Places() int {
+	return c.places
 }
 
 // RowsWeight holds the row fields a rows sum multiplies into each row
@@ -400,7 +406,8 @@ const avgPlaces = 2
 // compileAvg fills col for an avg of the related property prop. The value
 // has the roll-up's declared scale, or else the related property's scale
 // plus [avgPlaces]. Both come from the schema, so a value never changes
-// with the data averaged; a decimal related property must declare one.
+// with the data averaged; without the first, a decimal related property
+// must declare the second.
 func compileAvg(
 	col *Column, prop string, pd metamodel.PropertyDef,
 	related func(role, p string) (metamodel.PropertyDef, bool), problems *[]string, at string,
@@ -408,22 +415,25 @@ func compileAvg(
 	if pd.Type != metamodel.PropertyTypeDecimal {
 		*problems = append(*problems, fmt.Sprintf("%s: avg needs type decimal, not %q", at, pd.Type))
 	}
-	col.Value, col.Numeric, col.Places = prop, true, avgPlaces
+	col.Value, col.places = prop, avgPlaces
 	col.Reads = append(col.Reads, prop)
 	if rp, ok := related("avg", prop); ok {
 		switch {
 		case !metamodel.IsNumericType(rp.Type):
 			*problems = append(*problems, fmt.Sprintf(
 				"%s: avg %q has type %q; avg needs integer or decimal", at, prop, rp.Type))
-		case rp.Type == metamodel.PropertyTypeDecimal && rp.Scale == nil:
+		case rp.Type != metamodel.PropertyTypeDecimal:
+		case rp.Scale != nil:
+			col.Decimal, col.places = true, *rp.Scale+avgPlaces
+		case pd.Scale == nil:
 			*problems = append(*problems, fmt.Sprintf(
-				"%s: avg %q needs a declared scale on %q", at, prop, col.Target))
-		case rp.Type == metamodel.PropertyTypeDecimal:
-			col.Decimal, col.Places = true, *rp.Scale+avgPlaces
+				"%s: avg %q needs a declared scale on %q, or on the roll-up", at, prop, col.Target))
+		default:
+			col.Decimal = true
 		}
 	}
 	if pd.Scale != nil {
-		col.Places = *pd.Scale
+		col.places = *pd.Scale
 	}
 }
 

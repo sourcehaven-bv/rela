@@ -27,12 +27,21 @@ entities:
         type: decimal
         scale: 1
         rollup: { via: has, avg: amount }
+      avg_cents_rounded:
+        type: decimal
+        scale: 0
+        rollup: { via: has, avg: cents }
+      avg_loose:
+        type: decimal
+        scale: 3
+        rollup: { via: has, avg: loose }
   ticket:
     label: Ticket
     id_prefix: "TKT-"
     properties:
       cents: {type: integer}
       amount: {type: decimal, scale: 3}
+      loose: {type: decimal}
       title: {type: string}
 relations:
   has:
@@ -62,10 +71,12 @@ func TestCompile_Avg(t *testing.T) {
 		{"avg_cents", false, 2},
 		{"avg_amount", true, 5},
 		{"avg_rounded", true, 1},
+		{"avg_cents_rounded", false, 0},
+		{"avg_loose", true, 3},
 	}
 	for _, tc := range tests {
 		c := got[tc.property]
-		if c.StoreFunc() != store.RollupAvg || c.Decimal != tc.decimal || c.Places != tc.places ||
+		if c.StoreFunc() != store.RollupAvg || c.Decimal != tc.decimal || c.Places() != tc.places ||
 			len(c.Reads) != 1 || c.Reads[0] != c.Value {
 
 			t.Errorf("%s compiled to %+v, want avg, decimal %v, places %d, reading its value",
@@ -94,7 +105,7 @@ func TestCompile_AvgRejects(t *testing.T) {
 		{
 			name:    "decimal without a scale",
 			replace: [2]string{"amount: {type: decimal, scale: 3}", "amount: {type: decimal}"},
-			want:    `avg "amount" needs a declared scale on "ticket"`,
+			want:    `avg "amount" needs a declared scale on "ticket", or on the roll-up`,
 		},
 		{
 			name:    "unknown property",

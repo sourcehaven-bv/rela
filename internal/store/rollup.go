@@ -78,16 +78,16 @@ type RollupQuery struct {
 	Sources []string
 
 	Func RollupFunc
-	// Value is the property aggregated (min, max, sum) or read (latest).
+	// Value is the property aggregated (min, max, sum, avg) or read (latest).
 	Value string
 	// By orders the rows for RollupLatest.
 	By string
 	// Numeric compares Value as a number for RollupMin and RollupMax.
 	Numeric bool
-	// Decimal reads Value as exact decimals for RollupSum and RollupAvg: a number, or a
-	// string in plain decimal notation (see [RollupDecimal]). The sum is the
-	// decimal text with as many digits after the point as the longest
-	// fraction summed, such as "14.00" for "12.50" and "1.5".
+	// Decimal reads Value as exact decimals for RollupSum and RollupAvg: a
+	// number, or a string in plain decimal notation (see [RollupDecimal]).
+	// A decimal sum is the decimal text with as many digits after the point
+	// as the longest fraction summed, such as "14.00" for "12.50" and "1.5".
 	Decimal bool
 	// Places is the number of digits after the point of a RollupAvg
 	// value, from 0 to [MaxRollupPlaces]. The caller fixes it from the
@@ -207,15 +207,16 @@ func ValidateRollupQuery(q RollupQuery) error {
 		if q.Value == "" {
 			return fmt.Errorf("%w: rollup: value property is required", ErrInvalidQuery)
 		}
-		if q.Places < 0 || q.Places > MaxRollupPlaces {
-			return fmt.Errorf("%w: rollup: places %d is outside 0 to %d", ErrInvalidQuery, q.Places, MaxRollupPlaces)
-		}
 	case RollupLatest:
 		if q.Value == "" || q.By == "" {
 			return fmt.Errorf("%w: rollup: latest needs a value and a by property", ErrInvalidQuery)
 		}
 	default:
 		return fmt.Errorf("%w: rollup: unknown function %d", ErrInvalidQuery, q.Func)
+	}
+	if q.Places != 0 && (q.Func != RollupAvg || q.Places < 0 || q.Places > MaxRollupPlaces) {
+		return fmt.Errorf("%w: rollup: places %d is valid only on avg, from 0 to %d",
+			ErrInvalidQuery, q.Places, MaxRollupPlaces)
 	}
 	return nil
 }
