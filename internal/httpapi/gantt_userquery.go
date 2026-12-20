@@ -134,7 +134,7 @@ func (h *ganttHandler) filterGanttEntities(
 	if len(params) == 0 || h.fields == nil {
 		return ents, nil
 	}
-	gated, err := gateListQuery(ctx, h.fields(), nil, typeName, params)
+	gated, err := gateListQuery(ctx, h.fields(), nil, typeName, def, params)
 	if err != nil {
 		return nil, ganttFilterError(err)
 	}
