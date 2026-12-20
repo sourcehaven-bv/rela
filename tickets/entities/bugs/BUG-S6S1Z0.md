@@ -5,7 +5,15 @@ title: IdP webhook principal is outside the reserved prefix
 description: IdP webhook actions run as webhook:<event> which is outside the reserved prefix. A request can therefore assume that principal.
 priority: high
 effort: s
-status: backlog
+why1: A request can name an IdP webhook principal.
+why2: The receiver uses the unreserved webhook prefix.
+why3: The request boundary reserves system and integration names.
+why4: The IdP convention predates the shared webhook namespace.
+why5: Tests treated the old name as a regular user.
+prevention: Use reserved IdP identities and migrate legacy policy assignments on load. Verify the legacy name loses its assignment.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

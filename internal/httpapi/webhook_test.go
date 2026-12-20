@@ -62,7 +62,8 @@ func postWebhook(app *App, body string) *httptest.ResponseRecorder {
 // TestWebhook_DispatchesActionWithClaims: a verified webhook runs the action with
 // event/user_id/org_id as params. The action echoes user_id back in its message.
 func TestWebhook_DispatchesActionWithClaims(t *testing.T) {
-	script := `return { message = "synced " .. rela.params["user_id"] .. " in " .. rela.params["org_id"] }`
+	script := `assert(rela.principal.user == "system:webhook:idp:membership.created")
+ return { message = "synced " .. rela.params["user_id"] .. " in " .. rela.params["org_id"] }`
 	v := stubWebhookVerifier{claims: WebhookClaims{
 		Event: "membership.created", UserID: "usr_1", OrgID: "org_1", ID: "evt_1",
 	}}

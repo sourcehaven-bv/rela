@@ -43,7 +43,7 @@ func withListRenderOverride(
 
 	fake := &fakeScriptEngine{stdout: output}
 	deps := func() lua.WriteDeps { return lua.WriteDeps{} }
-	app.documents = newDocumentService(app.store, app.kv, "/", fake, deps, nil)
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", fake, deps, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {
 		t.Fatalf("newExportHandler: %v", err)
@@ -134,7 +134,7 @@ func TestExport_List_NoOverrideUsesBuiltin(t *testing.T) {
 		StyledTypes: s.StyledTypes, OpenAPIGen: s.OpenAPIGen,
 	})
 	fake := &fakeScriptEngine{stdout: func(fakeScriptCall) string { return "SHOULD NOT RUN" }}
-	app.documents = newDocumentService(app.store, app.kv, "/", fake,
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", fake,
 		func() lua.WriteDeps { return lua.WriteDeps{} }, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {
@@ -194,7 +194,7 @@ func TestExport_List_RenderOverride_ColumnlessList(t *testing.T) {
 		StyledTypes: s.StyledTypes, OpenAPIGen: s.OpenAPIGen,
 	})
 	fake := &fakeScriptEngine{stdout: func(c fakeScriptCall) string { return "# Columnless " + c.listID + "\n" }}
-	app.documents = newDocumentService(app.store, app.kv, "/", fake,
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", fake,
 		func() lua.WriteDeps { return lua.WriteDeps{} }, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {
@@ -394,7 +394,7 @@ func TestExport_List_RenderOverride_ConfigIDDistinctFromEntityPath(t *testing.T)
 		StyledTypes: s.StyledTypes, OpenAPIGen: s.OpenAPIGen,
 	})
 	fake := &fakeScriptEngine{stdout: func(fakeScriptCall) string { return "ok\n" }}
-	app.documents = newDocumentService(app.store, app.kv, "/", fake,
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", fake,
 		func() lua.WriteDeps { return lua.WriteDeps{} }, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {
@@ -486,7 +486,7 @@ func TestExport_List_RenderOverrideReceivesRowBodies(t *testing.T) {
 	// swapped for one that records bodies.
 	withListRenderOverride(t, app, func(fakeScriptCall) string { return "# out\n" })
 	engine := &bodyCapturingEngine{}
-	app.documents = newDocumentService(app.store, app.kv, "/", engine,
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", engine,
 		func() lua.WriteDeps { return lua.WriteDeps{} }, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {

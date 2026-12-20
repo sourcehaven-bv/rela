@@ -311,7 +311,7 @@ func withFacedReportDoc(t *testing.T, app *App) *fakeScriptEngine {
 	}
 	app.schema.Publish(&Schema{Cfg: &cfg, Meta: s.Meta})
 	fake := &fakeScriptEngine{stdout: func(c fakeScriptCall) string { return "# report " + c.entryID }}
-	app.documents = newDocumentService(app.store, app.kv, "/", fake,
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", fake,
 		func() lua.WriteDeps { return lua.WriteDeps{} }, nil)
 	var err error
 	if app.export, err = newExportHandler(app); err != nil {

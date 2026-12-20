@@ -190,7 +190,7 @@ func rebindApp(app *App, fs storage.FS, paths *project.Context, svc *appbuild.Se
 		// Elevation wired exactly as production does (NewApp): an elevated
 		// document test that got a nil bundle here would silently render
 		// WITHOUT bypass_acl and the test would pass for the wrong reason.
-		app.documents = newDocumentService(app.store, app.kv, "/", app.scriptEngine, app.luaWriteDeps,
+		app.documents = newDocumentService(lateGatedReader{app}, app.kv, "/", app.scriptEngine, app.luaWriteDeps,
 			func() documentElevation {
 				return documentElevation{
 					Reader:   visibility.Unrestricted(app.store).WithWorld(visibility.WorldOf(store.TrivialScope())),

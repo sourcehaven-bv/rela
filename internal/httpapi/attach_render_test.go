@@ -137,7 +137,7 @@ func newAttachApp(t *testing.T) *attachApp {
 		wd.Files = nil
 		return wd
 	}
-	app.documents = newDocumentService(app.store, app.kv, root, script.NewEngine(), deps, nil)
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, root, script.NewEngine(), deps, nil)
 	app.schema.Publish(&Schema{Cfg: &Config{
 		Documents: map[string]dataentryconfig.DocumentConfig{
 			"audit_report": {EntityType: "audit", Script: "docs/report.lua"},

@@ -33,6 +33,7 @@ import (
 var reservedUsers = []string{
 	principal.UserScheduler,
 	principal.UserProvisioner,
+	principal.IDPWebhookPrefix + "membership.created",
 	"system:future",
 	"system:",
 	// A connector identity (TKT-01KZSO): its role usually holds write grants

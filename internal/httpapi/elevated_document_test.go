@@ -431,7 +431,7 @@ end)`
 	}
 
 	sink := &capturingAudit{}
-	svc := newDocumentService(st, nil, root, scriptpkg.NewEngine(),
+	svc := newDocumentService(visibility.Unrestricted(st), nil, root, scriptpkg.NewEngine(),
 		// A DENY-ALL gated reader: the ordinary rela.* reads see nothing, so
 		// only the elevated handle can reach SECRET-1. This is what makes the
 		// test prove elevation rather than merely "a read happened".
@@ -497,7 +497,7 @@ func TestUnelevatedRender_CannotReachHiddenEntity(t *testing.T) {
 		t.Fatalf("seed: %v", err)
 	}
 	sink := &capturingAudit{}
-	svc := newDocumentService(st, nil, root, scriptpkg.NewEngine(),
+	svc := newDocumentService(visibility.Unrestricted(st), nil, root, scriptpkg.NewEngine(),
 		func() lua.WriteDeps {
 			return lua.WriteDeps{
 				ReadDeps: lua.ReadDeps{

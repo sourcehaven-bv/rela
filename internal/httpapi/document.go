@@ -8,13 +8,11 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
-	"hash/fnv"
 	"io"
 	"log/slog"
 	"net/url"
 	"regexp"
 	"slices"
-	"strconv"
 	"strings"
 	"time"
 
@@ -32,7 +30,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/store"
+	"github.com/Sourcehaven-BV/rela/internal/visibility"
 	"github.com/Sourcehaven-BV/rela/internal/writemode"
 )
 
@@ -147,19 +145,20 @@ type DocumentResult struct {
 	Entities []*entity.Entity
 }
 
-// documentService renders documents by invoking an external command or a
-// Lua script and caches command-renderer results on disk keyed by an FNV
-// hash of the source entities. It is safe for concurrent use: render
-// requests are deduped via singleflight on (entryID, configID) so two
-// documents against the same entry do not collapse onto one render.
+type documentReader interface {
+	GetAddress(context.Context, string) (*entity.Entity, error)
+}
+
+// documentService hashes and renders the same visible snapshot. Concurrent
+// renders share work only for identical entry, caller, config and input.
 //
 // Disk cache policy: only command: renders read and write .rela/documents/.
 // script: renders bypass disk cache on both sides — Lua's in-process
 // rela.cache.memoize is the caching story for scripts, and reading an old
 // command:-era cache file for a script: request would serve stale HTML.
 type documentService struct {
-	store store.Store
-	state state.KV
+	reader documentReader
+	state  state.KV
 	// projectRoot is retained for script rendering and diagnostics. It is NOT
 	// the working directory of a `command:` renderer any more: cmdexec runs
 	// commands without setting cwd (and sandboxes them), so a relative program
@@ -180,11 +179,11 @@ type documentService struct {
 
 // newDocumentService builds a documentService. scriptEngine and luaDeps
 // may be nil in tests that only exercise the command: path.
-func newDocumentService(st store.Store, kv state.KV, projectRoot string,
+func newDocumentService(reader documentReader, kv state.KV, projectRoot string,
 	engine documentScriptEngine, deps documentDepsFunc,
 	elevation documentElevationFunc) *documentService {
 	return &documentService{
-		store:        st,
+		reader:       reader,
 		state:        kv,
 		projectRoot:  projectRoot,
 		scriptEngine: engine,
@@ -260,7 +259,7 @@ func renderKey(ctx context.Context, entryID, configID string) string {
 // document configs proceed in parallel. Command renders cache to disk;
 // script renders do not.
 //
-// The singleflight key is [renderKey], so two configs, two users or two
+// The singleflight key includes [renderKey] and the visible input, so two configs, two users or two
 // clients of one user with other rights never share one render.
 func (s *documentService) Render(
 	ctx context.Context, entryID string, cfg documentRenderConfig,
@@ -272,7 +271,7 @@ func (s *documentService) Render(
 
 	cacheFile := documentCacheFile(entryID, cfg.ConfigID, contentHash)
 
-	result, err, _ := s.group.Do(renderKey(ctx, entryID, cfg.ConfigID), func() (any, error) {
+	result, err, _ := s.group.Do(renderKey(ctx, entryID, cfg.ConfigID)+":"+contentHash, func() (any, error) {
 		return s.doRender(ctx, entryID, cfg, entities, contentHash, cacheFile)
 	})
 	if err != nil {
@@ -295,7 +294,11 @@ func (s *documentService) RenderMarkdown(
 	if cfg.Script != "" {
 		return s.renderScript(ctx, entryID, cfg)
 	}
-	return s.renderCommand(ctx, entryID, cfg)
+	e, err := s.loadEntry(ctx, entryID)
+	if err != nil {
+		return "", err
+	}
+	return s.renderCommand(ctx, e, cfg)
 }
 
 // RenderListMarkdown renders a LIST export override (`lists.<id>.export_render`)
@@ -407,7 +410,7 @@ func (s *documentService) doRender(
 	if cfg.Script != "" {
 		markdown, err = s.renderScript(ctx, entryID, cfg)
 	} else {
-		markdown, err = s.renderCommand(ctx, entryID, cfg)
+		markdown, err = s.renderCommand(ctx, entities[0], cfg)
 	}
 	if err != nil {
 		return nil, err
@@ -477,15 +480,12 @@ func pairedMarkdown(file, html []byte) string {
 // the command array is operator config and the only substitution is {in}, a
 // runner-owned temp path. A renderer that needs the id reads it from the file's
 // frontmatter `id:`.
-func (s *documentService) renderCommand(ctx context.Context, entryID string, cfg documentRenderConfig) (string, error) {
-	e, err := s.loadEntry(ctx, entryID)
-	if err != nil {
-		return "", fmt.Errorf("load entity %q for command render: %w", entryID, err)
-	}
-
+func (s *documentService) renderCommand(
+	ctx context.Context, e *entity.Entity, cfg documentRenderConfig,
+) (string, error) {
 	in, err := renderEntityMarkdown(e)
 	if err != nil {
-		return "", fmt.Errorf("serialize entity %q for command render: %w", entryID, err)
+		return "", fmt.Errorf("serialize entity %q for command render: %w", e.ID, err)
 	}
 
 	return s.executeCommand(ctx, cfg.Command, []byte(in), cfg.Timeout)
@@ -582,49 +582,31 @@ func (s *documentService) computeDocumentHash(ctx context.Context, entryID strin
 		return nil, "", fmt.Errorf("load entity %q: %w", entryID, err)
 	}
 	entities := []*entity.Entity{e}
-	return entities, hashEntities(entities), nil
-}
-
-// loadEntry reads the entry entity by its ADDRESS (`ID` or `ID@face`).
-//
-// The entry id is an address because the document route renders the row its
-// gates cleared, which for a faced type is never the zero face. GetEntity takes
-// a bare id and answers not-found for an address on every backend, so reading
-// through it turned each faced render into a 500 (BUG-8J3LSB). This performs
-// no ACL decision: the caller has already gated the address.
-func (s *documentService) loadEntry(ctx context.Context, addr string) (*entity.Entity, error) {
-	id, face, err := entity.ParseStateRef(addr)
+	digest, err := hashEntities(entities)
 	if err != nil {
-		return nil, fmt.Errorf("parse entry address %q: %w", addr, err)
+		return nil, "", err
 	}
-	return s.store.GetEntity(ctx, entity.Ref{ID: id, Face: face})
+	key := sha256.Sum256([]byte(renderKey(ctx, entryID, "") + ":" + digest))
+	return entities, hex.EncodeToString(key[:]), nil
 }
 
-// hashEntities computes a FNV-64a hash of the given entities' content.
-// FNV is a fast non-cryptographic hash suitable for cache keys.
-func hashEntities(entities []*entity.Entity) string {
-	h := fnv.New64a()
+func (s *documentService) loadEntry(ctx context.Context, addr string) (*entity.Entity, error) {
+	return s.reader.GetAddress(visibility.WithReadWorld(ctx, worldFromContext(ctx).visibility()), addr)
+}
 
-	sorted := make([]*entity.Entity, len(entities))
-	copy(sorted, entities)
+// hashEntities hashes the exact command input with length framing.
+func hashEntities(entities []*entity.Entity) (string, error) {
+	h := sha256.New()
+	sorted := slices.Clone(entities)
 	slices.SortFunc(sorted, func(a, b *entity.Entity) int { return cmp.Compare(a.ID, b.ID) })
-
 	for _, e := range sorted {
-		h.Write([]byte(e.ID))
-		h.Write([]byte(e.Type))
-		h.Write([]byte(e.Content))
-		propKeys := make([]string, 0, len(e.Properties))
-		for k := range e.Properties {
-			propKeys = append(propKeys, k)
+		input, err := renderEntityMarkdown(e)
+		if err != nil {
+			return "", err
 		}
-		slices.Sort(propKeys)
-		for _, k := range propKeys {
-			h.Write([]byte(k))
-			fmt.Fprintf(h, "%v", e.Properties[k])
-		}
+		fmt.Fprintf(h, "%d:%s", len(input), input)
 	}
-
-	return strconv.FormatUint(h.Sum64(), 16)
+	return hex.EncodeToString(h.Sum(nil)), nil
 }
 
 // commandDefaultTimeout is the fallback render timeout for shell-command

@@ -60,7 +60,7 @@ if e then print("TITLE: " .. e.properties.title) else print("NO ENTITY") end
 		wd.Files = nil // read scripts from root, not the app's project loader
 		return wd
 	}
-	app.documents = newDocumentService(app.store, app.kv, root, script.NewEngine(), deps, nil)
+	app.documents = newDocumentService(lateGatedReader{app}, app.kv, root, script.NewEngine(), deps, nil)
 
 	s := app.State()
 	meta := *s.Meta

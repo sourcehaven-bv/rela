@@ -642,7 +642,7 @@ func TestExportDocument_ElevationAndCapabilitiesReachTheRender(t *testing.T) {
 	fake := &fakeScriptEngine{stdout: func(fakeScriptCall) string { return "# ok" }}
 	caps := lua.Capabilities{HTTP: true}
 
-	svc := newDocumentService(st, nil, "/p", fake,
+	svc := newDocumentService(visibility.Unrestricted(st), nil, "/p", fake,
 		func() lua.WriteDeps { return lua.WriteDeps{} },
 		func() documentElevation {
 			return documentElevation{Reader: visibility.Unrestricted(st).WithWorld(visibility.WorldOf(store.TrivialScope()))}
