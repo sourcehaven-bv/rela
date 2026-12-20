@@ -498,9 +498,9 @@ func reconcileQueryIndexes(
 }
 
 // dropOrphanIndexes drops the indexes in actual that desired no longer names.
-// Every family calls it after its creates, so a layout change that renames an
-// index builds the new one before the old one goes and queries never run
-// without either (TKT-J7R3HK6).
+// Every family calls it after its creates, so a shape change that renames an
+// index builds the new one before the old one goes (TKT-J7R3HK6). A create
+// that fails is reported unenforced and the old index is still dropped.
 func dropOrphanIndexes(
 	ctx context.Context, conn *pgxpool.Conn, actual map[string]struct{}, desired map[string]store.DerivedObjectSpec,
 	kind store.DerivedObjectKind, opts store.ReconcileOptions,

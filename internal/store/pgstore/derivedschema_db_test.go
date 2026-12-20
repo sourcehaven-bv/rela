@@ -80,35 +80,43 @@ func person(id, email string) *entity.Entity {
 	return &entity.Entity{ID: id, Type: "person", Properties: map[string]any{"email": email}}
 }
 
-// AC1 + AC2: a second insert of the same unique value fails atomically with a
-// property-named UniquePropertyError, and only one row survives.
-// A layout change renames an index: reconcile builds the new one before it
-// drops the old one, so queries never run with neither (TKT-J7R3HK6).
-func TestDerivedQueryIndex_RenameCreatesBeforeDrop(t *testing.T) {
-	pool := newScopedPool(t)
-	s, err := pgstore.New(pool)
-	require.NoError(t, err)
-	ctx := context.Background()
+// A shape change gives an index a new name: reconcile builds the new index
+// before it drops the old one, in the query and the unique families
+// (TKT-J7R3HK6).
+func TestDerivedIndex_ShapeChangeCreatesBeforeDrop(t *testing.T) {
+	for _, tc := range []struct {
+		name   string
+		kind   store.DerivedObjectKind
+		before []store.DerivedObjectSpec
+		after  []store.DerivedObjectSpec
+	}{
+		{"query", store.DerivedQueryIndex, taskQuerySpec, []store.DerivedObjectSpec{
+			{Kind: store.DerivedQueryIndex, Type: "task", Properties: []string{"owner", "priority", "status"}},
+		}},
+		{"unique", store.DerivedUnique, personSpec, []store.DerivedObjectSpec{
+			{Kind: store.DerivedUnique, Type: "person", Property: "handle"},
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			pool := newScopedPool(t)
+			s, err := pgstore.New(pool)
+			require.NoError(t, err)
+			ctx := context.Background()
 
-	_, err = s.Reconcile(ctx, taskQuerySpec, store.ReconcileOptions{})
-	require.NoError(t, err)
-
-	renamed := []store.DerivedObjectSpec{
-		{Kind: store.DerivedQueryIndex, Type: "task", Properties: []string{"owner", "priority", "status"}},
-		{Kind: store.DerivedUnique, Type: "person", Property: "email"},
+			_, err = s.Reconcile(ctx, tc.before, store.ReconcileOptions{})
+			require.NoError(t, err)
+			out, err := s.Reconcile(ctx, tc.after, store.ReconcileOptions{})
+			require.NoError(t, err)
+			require.Len(t, out, 2)
+			require.Equal(t, store.DerivedCreated, out[0].State)
+			require.Equal(t, store.DerivedDropped, out[1].State)
+			require.Equal(t, tc.kind, out[1].Spec.Kind)
+		})
 	}
-	out, err := s.Reconcile(ctx, renamed, store.ReconcileOptions{})
-	require.NoError(t, err)
-	states := make([]store.DerivedObjectState, 0, len(out))
-	for _, o := range out {
-		states = append(states, o.State)
-	}
-	require.Equal(t, []store.DerivedObjectState{
-		store.DerivedCreated, store.DerivedCreated, store.DerivedDropped,
-	}, states)
-	require.Equal(t, store.DerivedQueryIndex, out[2].Spec.Kind)
 }
 
+// AC1 + AC2: a second insert of the same unique value fails atomically with a
+// property-named UniquePropertyError, and only one row survives.
 func TestDerivedUnique_DuplicateInsertRejected(t *testing.T) {
 	s := newReconciledStore(t)
 	ctx := context.Background()
