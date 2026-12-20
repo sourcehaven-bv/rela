@@ -220,6 +220,7 @@ to: REQ-003
 
 	if cf.Ours.Relation.FromFace != "published" || cf.Theirs.Relation.FromFace != "published" ||
 		resolveRelation(cf, &Resolution{}).FromFace != "published" {
+
 		t.Fatal("lost published source face")
 	}
 	if cf.Ours.Relation.From != "REQ-001" {
