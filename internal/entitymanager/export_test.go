@@ -42,7 +42,8 @@ func CascadeHostDelete(ctx context.Context, m *Manager, id string, cascade bool)
 // CascadeHostWriteRelation writes r through the cascade host m would hand
 // the runner, as an automation's create_relation does.
 func CascadeHostWriteRelation(ctx context.Context, m *Manager, r *entity.Relation) error {
-	return (&cascadeHost{deps: m.deps}).WriteRelation(ctx, r)
+	host := &cascadeHost{deps: m.deps}
+	return host.WriteRelation(ctx, r, autocascade.RelationOptions{})
 }
 
 // CascadeHostCreate runs a cascade's create_entity through the cascade host.

@@ -84,12 +84,8 @@ type queueItem struct {
 // created entities are re-evaluated through the engine to discover
 // further cascades, bounded by [MaxDepth].
 //
-// Behavior is preserved verbatim from the original
-// workspace.applyAutomationSideEffects: the BFS order, the
-// per-iteration action order (scripts → relations → entities), the
-// error-continuation semantics across all action paths, and the
-// depth-limit warning wording. The existing workspace cascade tests
-// (AC3 in PLAN-V6UR) act as the regression check.
+// A denied relation write stops the cascade. Other relation failures are
+// collected in Outcome.Errors and processing continues.
 func (r *Runner) Process(ctx context.Context, host Host, req Request) (Outcome, error) {
 	if req.Result == nil {
 		return Outcome{}, nil
@@ -122,7 +118,11 @@ func (r *Runner) Process(ctx context.Context, host Host, req Request) (Outcome, 
 			item.trigger, req.OldTrigger, item.autoResult.LuaToExecute, &outcome)
 
 		// Process relations for this trigger.
-		r.applyRelationCreations(ctx, host, item.trigger, item.autoResult.RelationsToCreate, &outcome)
+		relations := item.autoResult.RelationsToCreate
+		if err := r.applyRelationCreations(ctx, host, item.trigger, relations, &outcome); err != nil {
+			outcome.FatalErr = err
+			return outcome, err
+		}
 
 		// Push the trigger onto piles. Best-effort: never an outcome error.
 		r.pushPiles(ctx, item.trigger, item.autoResult.PilesToPush)
@@ -133,7 +133,11 @@ func (r *Runner) Process(ctx context.Context, host Host, req Request) (Outcome, 
 		outcome.Errors = append(outcome.Errors, item.autoResult.Errors...)
 
 		// Process entity creations and collect any new queue items.
-		newItems := r.processEntityCreations(ctx, host, item.trigger, item.autoResult.EntitiesToCreate, &outcome)
+		newItems, err := r.processEntityCreations(ctx, host, item.trigger, item.autoResult.EntitiesToCreate, &outcome)
+		if err != nil {
+			outcome.FatalErr = err
+			return outcome, err
+		}
 		queue = append(queue, newItems...)
 	}
 
@@ -156,7 +160,7 @@ func (r *Runner) processEntityCreations(
 	trigger *entity.Entity,
 	toCreateList []triggers.EntityToCreate,
 	outcome *Outcome,
-) []queueItem {
+) ([]queueItem, error) {
 	var newItems []queueItem
 
 	for _, toCreate := range toCreateList {
@@ -197,8 +201,10 @@ func (r *Runner) processEntityCreations(
 		outcome.EntitiesCreated = append(outcome.EntitiesCreated, created)
 
 		// Create relation from trigger if specified.
-		if toCreate.RelationFromTrigger != "" {
-			r.createTriggerRelation(writeCtx, host, trigger, created, toCreate.RelationFromTrigger, outcome)
+		if rt := toCreate.RelationFromTrigger; rt != "" {
+			if err := r.createTriggerRelation(writeCtx, host, trigger, created, rt, outcome); err != nil {
+				return nil, err
+			}
 		}
 
 		// Run automation on newly created entity.
@@ -208,7 +214,7 @@ func (r *Runner) processEntityCreations(
 		}
 	}
 
-	return newItems
+	return newItems, nil
 }
 
 // runCreatedEntityAutomation runs automation on a newly created
@@ -272,7 +278,7 @@ func (r *Runner) applyRelationCreations(
 	triggerEntity *entity.Entity,
 	relations []triggers.RelationToCreate,
 	outcome *Outcome,
-) {
+) error {
 	for _, toCreate := range relations {
 		// Same shape as processEntityCreations: derive once at the top of the
 		// loop BODY. Per entry, never hoisted above the loop — see the doc.
@@ -294,13 +300,18 @@ func (r *Runner) applyRelationCreations(
 			continue
 		}
 
-		if err := host.WriteRelation(writeCtx, rel); err != nil {
+		opts := RelationOptions{AllowACLBypass: toCreate.AllowACLBypass}
+		if err := host.WriteRelation(writeCtx, rel, opts); err != nil {
+			if isAuthorizationDenial(err) {
+				return err
+			}
 			outcome.Errors = append(outcome.Errors,
 				fmt.Sprintf("failed to create automation relation: %v", err))
 			continue
 		}
 		outcome.RelationsCreated = append(outcome.RelationsCreated, rel)
 	}
+	return nil
 }
 
 // triggeredByCtx tags ctx with `automation:<name>` so the audit record for the
@@ -479,28 +490,37 @@ func (r *Runner) handleIfExists(
 }
 
 // createTriggerRelation creates a relation from the trigger entity to
-// a newly created entity. Failures are appended to outcome.Errors.
+// a newly created entity. Only authorization denials stop the cascade.
 func (r *Runner) createTriggerRelation(
 	ctx context.Context,
 	host Host,
 	triggerEntity, created *entity.Entity,
 	relationType string,
 	outcome *Outcome,
-) {
+) error {
 	if err := host.ValidateRelation(relationType, triggerEntity.Type, created.Type); err != nil {
 		outcome.Errors = append(outcome.Errors,
 			fmt.Sprintf("automation relation invalid: %v", err))
-		return
+		return nil
 	}
 
 	rel := entity.NewRelation(triggerEntity.ID, relationType, created.ID)
 	rel.FromFace = triggerEntity.Face
-	if err := host.WriteRelation(ctx, rel); err != nil {
+	if err := host.WriteRelation(ctx, rel, RelationOptions{}); err != nil {
+		if isAuthorizationDenial(err) {
+			return err
+		}
 		outcome.Errors = append(outcome.Errors,
 			fmt.Sprintf("failed to create automation relation: %v", err))
-		return
+		return nil
 	}
 	outcome.RelationsCreated = append(outcome.RelationsCreated, rel)
+	return nil
+}
+
+func isAuthorizationDenial(err error) bool {
+	var denial interface{ IsAuthorizationDenial() bool }
+	return errors.As(err, &denial) && denial.IsAuthorizationDenial()
 }
 
 // scriptCapsFrom reads an action's capability grant through the single

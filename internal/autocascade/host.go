@@ -71,7 +71,7 @@ type Host interface {
 	// Runner sets r.FromFace to the trigger row's face. The host keeps it
 	// for a `scope: content` relation type and drops it for an
 	// identity-scoped one, so the edge lands on the face that owns it.
-	WriteRelation(ctx context.Context, r *entity.Relation) error
+	WriteRelation(ctx context.Context, r *entity.Relation, opts RelationOptions) error
 
 	// ValidateRelation checks whether a relation of the given type
 	// from `fromType` to `toType` is admissible per the active
@@ -120,4 +120,9 @@ type CreateEntityOptions struct {
 	// Content is the markdown body content. Overrides the template's
 	// content when non-empty.
 	Content string
+}
+
+// RelationOptions applies to a single edge emitted by the current trigger.
+type RelationOptions struct {
+	AllowACLBypass string
 }

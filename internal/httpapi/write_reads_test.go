@@ -62,6 +62,7 @@ triggers:
       - relate:
           type: implements
           to: SEC-1
+          allow_acl_bypass: write
 `
 
 // writeReadsApp builds an App whose store counts reads, with TKT-1 linked to

@@ -174,20 +174,27 @@ func (h *cascadeHost) EntityType(ctx context.Context, id string) (string, error)
 // rather than blindly overwriting it (which was the removed create-then-update fallback,
 // BUG-ZWTDH9); no audit record is emitted for the no-op since nothing
 // was written.
-func (h *cascadeHost) WriteRelation(ctx context.Context, r *entity.Relation) error {
+func (h *cascadeHost) WriteRelation(ctx context.Context, r *entity.Relation, opts autocascade.RelationOptions) error {
 	if r == nil { // coverage-ignore: defensive: Runner only calls WriteRelation with freshly built
 		// RelationsToCreate/trigger relations; never nil
 		return nil
-	}
-	if err := cascadeManagedDenial(ctx, acl.WriteRequest{
-		Op: acl.OpCreate, Subject: acl.RelationSubject{Type: r.Type, FromID: r.From},
-	}); err != nil {
-		return err
 	}
 	// The Runner hands over the trigger row's face. A content-scoped edge
 	// belongs to that face; an identity-scoped one to the entity, whose only
 	// valid tail is the zero face (see requireRelationFaceFor).
 	r.FromFace = h.deps.cascadeTail(r.Type, r.FromFace)
+	gate := &Manager{deps: h.deps, bypassACL: metamodel.ACLBypass(opts.AllowACLBypass).AllowsWrite()}
+	source, sourceErr := lookupSource(ctx, gate, r.From, r.FromFace)
+	if sourceErr != nil {
+		return sourceErr
+	}
+	req := RelationCreateRequest(h.deps.Meta, r.Type, source.typ, source.authID(r.From), r.FromFace)
+	if err := gate.authorizeAndAudit(ctx, req); err != nil {
+		return err
+	}
+	if _, err := requireVisibleTarget(ctx, gate, r.To); err != nil {
+		return err
+	}
 	// This path writes the store directly, so it applies the owning rules
 	// itself (TKT-QO14GB), in one Tx with the write. Re-creating the
 	// identical owning edge passes the check and is the idempotent no-op
