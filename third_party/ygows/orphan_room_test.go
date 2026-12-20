@@ -33,7 +33,14 @@ func TestServeHTTP_UpgradeFailure_ReapsOrphanRoom(t *testing.T) {
 	require.NoError(t, err)
 	_ = resp.Body.Close()
 
-	assert.Equal(t, 0, roomCount(s), "room created for a request that never registered a peer must be reaped")
+	assertReaped(t, s, "room created for a request that never registered a peer must be reaped")
+}
+
+// assertReaped waits for the reap the failed upgrade started: reapAsync runs
+// it on its own goroutine, which can finish after the client has its answer.
+func assertReaped(t *testing.T, s *Server, msg string) {
+	t.Helper()
+	assert.Eventually(t, func() bool { return roomCount(s) == 0 }, 5*time.Second, 5*time.Millisecond, msg)
 }
 
 // In idle-residency mode the sweeper only reaps idleSince != 0 rooms; an orphan
@@ -49,7 +56,7 @@ func TestServeHTTP_UpgradeFailure_ReapsOrphanRoom_IdleMode(t *testing.T) {
 	resp, err := http.Get(ts.URL)
 	require.NoError(t, err)
 	_ = resp.Body.Close()
-	assert.Equal(t, 0, roomCount(s))
+	assertReaped(t, s, "an orphan room must be reaped in idle-residency mode")
 }
 
 // TestEvictIdleRoom_BlockedByInflightJoiner proves the #193-review fix: a
