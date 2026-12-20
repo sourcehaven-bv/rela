@@ -1332,18 +1332,14 @@ func nestedPredicateSQL(
 	return with, sb.String()
 }
 
-// cappedDepth bounds depth at the naive impl's cap so the SQL and
-// the Go impl agree on the recursion ceiling. Negative inputs are
-// treated as 0 (no expansion); the conformance suite's Depth=0
-// no-op case pins this.
+// cappedDepth treats a negative depth as no expansion. The upper bound is a
+// backstop: graphquerynaive.CheckEndpointShape already refuses a depth above
+// store.MaxRelationDepth.
 func cappedDepth(d int) int {
 	if d < 0 {
 		return 0
 	}
-	if d > graphquerynaive.DepthCap {
-		return graphquerynaive.DepthCap
-	}
-	return d
+	return min(d, store.MaxRelationDepth)
 }
 
 // sqlBuilder accumulates positional placeholders and their values.

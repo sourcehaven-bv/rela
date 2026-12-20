@@ -92,7 +92,7 @@ func alongPolicy(typ string) store.GraphQuery {
 		EntityType: typ, Faces: store.InWorld(store.TrivialScope()),
 		Related: []store.DirectedRelation{{Incoming: true, Pred: store.RelationPredicate{
 			Endpoints: []string{"alice"}, OfTypes: []string{"owner-of"},
-			EntityInheritThrough: []string{"child_of", "in_folder"}, EntityDepth: 10,
+			EntityInheritThrough: []string{"child_of", "in_folder"}, EntityDepth: store.MaxRelationDepth,
 		}}},
 	}
 }

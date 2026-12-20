@@ -884,6 +884,34 @@ func RunGraphQueryTests(t *testing.T, f Factory) {
 		require.Empty(t, got, "Depth=0 must not expand")
 	})
 
+	t.Run("Depth_above_cap_is_refused", func(t *testing.T) {
+		s := f(t)
+		seedGraphQueryEntities(t, s, "ticket", "TKT-1")
+		over := store.MaxRelationDepth + 1
+		cases := map[string]store.GraphQuery{
+			"Depth": {EntityType: "ticket", HasInbound: &store.RelationPredicate{
+				Endpoints: []string{"alice"}, OfTypes: []string{"owns"},
+				InheritThrough: []string{"member-of"}, Depth: over,
+			}},
+			"EntityDepth": {EntityType: "ticket", HasOutbound: &store.RelationPredicate{
+				OfTypes: []string{"owns"}, EntityInheritThrough: []string{"partOf"}, EntityDepth: over,
+			}},
+			"Related": {EntityType: "ticket", Related: []store.DirectedRelation{{Incoming: true, Pred: store.RelationPredicate{
+				Endpoints: []string{"alice"}, InheritThrough: []string{"member-of"}, Depth: over,
+			}}}},
+		}
+		for name, q := range cases {
+			q.Faces = store.InWorld(store.TrivialScope())
+			require.ErrorIs(t, graphQueryErr(t, s, q), store.ErrInvalidQuery, name)
+			_, _, err := s.GraphCount(ctx(), q)
+			require.ErrorIs(t, err, store.ErrInvalidQuery, name+" GraphCount")
+		}
+		q := cases["Depth"]
+		q.HasInbound.Depth = store.MaxRelationDepth
+		q.Faces = store.InWorld(store.TrivialScope())
+		require.NoError(t, graphQueryErr(t, s, q), "the cap itself is allowed")
+	})
+
 	t.Run("GraphCount_matched_and_total", func(t *testing.T) {
 		s := f(t)
 		seedGraphQueryEntities(t, s, "ticket", "TKT-1", "TKT-2", "TKT-3")

@@ -5,7 +5,9 @@ title: RelationPredicate.Depth silently clamps to 5 — make the cap explicit in
 kind: refactor
 priority: low
 effort: s
-status: backlog
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Summary

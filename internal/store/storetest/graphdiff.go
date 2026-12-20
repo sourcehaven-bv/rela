@@ -539,11 +539,10 @@ func genRelation(rng *rand.Rand, nested bool) store.RelationPredicate {
 		Negate:    rng.IntN(4) == 0,
 	}
 	if !nested && rng.IntN(3) == 0 {
-		// Up to past graphquerynaive.DepthCap, which both paths must apply.
-		p.InheritThrough, p.Depth = []string{"partOf"}, rng.IntN(8)
+		p.InheritThrough, p.Depth = []string{"partOf"}, rng.IntN(store.MaxRelationDepth+1)
 	}
 	if !nested && rng.IntN(4) == 0 {
-		p.EntityInheritThrough, p.EntityDepth = []string{"childOf"}, rng.IntN(8)
+		p.EntityInheritThrough, p.EntityDepth = []string{"childOf"}, rng.IntN(store.MaxRelationDepth+1)
 	}
 	if rng.IntN(3) == 0 {
 		for range rng.IntN(2) + 1 {

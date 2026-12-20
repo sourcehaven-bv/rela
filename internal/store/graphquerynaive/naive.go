@@ -38,16 +38,17 @@ type Reader interface {
 	ListRelations(ctx context.Context, q store.RelationQuery) iter.Seq2[*entity.Relation, error]
 }
 
-// CheckEndpointShape validates a query's shape: it must carry a valid face
-// selection, as must any endpoint that sets its own ([store.ErrInvalidQuery]
-// otherwise), EndpointMatch nesting must
-// not exceed [DepthCap], and a NESTED hop must not carry an inheritance
-// expansion. Exported so every backend enforces the identical bound — see the
-// contract note on [store.RelationPredicate.EndpointMatch].
 // utcDay is the length of a UTC calendar day; a date-shaped time.Time is
 // a UTC midnight.
 const utcDay = 24 * time.Hour
 
+// CheckEndpointShape validates a query's shape: it must carry a valid face
+// selection, as must any endpoint that sets its own ([store.ErrInvalidQuery]
+// otherwise), no relation predicate may ask for a Depth or EntityDepth above
+// [store.MaxRelationDepth], EndpointMatch nesting must not exceed [DepthCap],
+// and a NESTED hop must not carry an inheritance expansion. Exported so every
+// backend enforces the identical bound; see the contract note on
+// [store.RelationPredicate.EndpointMatch].
 func CheckEndpointShape(q store.GraphQuery) error {
 	if err := q.Faces.Validate(); err != nil {
 		return err
@@ -102,6 +103,10 @@ func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 	if p == nil {
 		return nil
 	}
+	if p.Depth > store.MaxRelationDepth || p.EntityDepth > store.MaxRelationDepth {
+		return fmt.Errorf("%w: relation depth %d/%d is above the cap of %d",
+			store.ErrInvalidQuery, p.Depth, p.EntityDepth, store.MaxRelationDepth)
+	}
 	if err := store.ValidatePropPredicates(p.EdgeProps); err != nil {
 		return err
 	}
@@ -109,7 +114,7 @@ func checkEndpointShape(p *store.RelationPredicate, nesting int) error {
 		return nil
 	}
 	if nesting >= depthCap {
-		return fmt.Errorf("graphquerynaive: endpoint match nested deeper than %d hops", depthCap)
+		return fmt.Errorf("%w: endpoint match nested deeper than %d hops", store.ErrInvalidQuery, depthCap)
 	}
 	if err := store.ValidatePropPredicates(p.EndpointMatch.Props); err != nil {
 		return err
@@ -150,8 +155,8 @@ func checkEndpointChain(m *store.EndpointPredicate, nesting int) error {
 // errNestedInheritance refuses an inheritance expansion on a nested hop. The
 // SQL backends cannot emit one there, and the same policy must not gate
 // differently per backend.
-var errNestedInheritance = errors.New(
-	"graphquerynaive: inheritance expansion is not supported on a nested endpoint match")
+var errNestedInheritance = fmt.Errorf(
+	"%w: inheritance expansion is not supported on a nested endpoint match", store.ErrInvalidQuery)
 
 // endpointRelations lists the relation predicates m carries, in its chained
 // hops and in its gate.
@@ -165,17 +170,9 @@ func endpointRelations(m *store.EndpointPredicate) []*store.RelationPredicate {
 }
 
 // DepthCap bounds every transitive walk performed by the naive
-// implementation, as a safety backstop. The primary termination
-// mechanism is the visited-set inside [expandSet]; the cap defends
-// against pathological inputs (huge fan-out, deep chains) where
-// even bounded BFS would be too expensive.
-//
-// Exported so a caller that supplies a GraphQuery.HasInbound.Depth
-// (or EntityDepth) can pin its own cap to the same value when it
-// wants symmetric behavior. Backends that implement GraphQuery
-// via natural-termination primitives (recursive-CTE UNION, etc.)
-// are free to ignore this cap unless they'd expand past it.
-const DepthCap = 5
+// implementation. It is [store.MaxRelationDepth]; [CheckEndpointShape]
+// refuses a predicate that asks for more.
+const DepthCap = store.MaxRelationDepth
 
 // depthCap is the unexported alias for in-package use.
 const depthCap = DepthCap
