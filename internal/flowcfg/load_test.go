@@ -579,7 +579,6 @@ func TestParse_RelateBadFromReportsOnlyFrom(t *testing.T) {
 	for _, p := range e.Problems {
 		if strings.HasSuffix(p.Key, ".create.relate") || strings.HasSuffix(p.Key, ".relate.type") {
 			t.Errorf("unexpected problem %s: %s", p.Key, p.Message)
-
 		}
 	}
 }
