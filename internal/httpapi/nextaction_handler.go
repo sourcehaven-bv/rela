@@ -331,7 +331,11 @@ func (h *nextActionHandler) handleV1NextActionPost(w http.ResponseWriter, r *htt
 	}
 
 	if err := applyNextActionFeedback(ctx, state, src, key, req); err != nil {
-		writeV1Error(w, r, http.StatusBadRequest, "invalid_feedback", err.Error(), "")
+		if errors.Is(err, errInvalidFeedback) {
+			writeV1Error(w, r, http.StatusBadRequest, "invalid_feedback", err.Error(), "")
+			return
+		}
+		writeInternalError(w, r, "feedback_failed", "Failed to save feedback", err)
 		return
 	}
 	w.WriteHeader(http.StatusNoContent)
@@ -362,7 +366,7 @@ func applyNextActionFeedback(
 	case "snooze":
 		d, err := dataentryconfig.ParseNextActionDuration(req.Duration)
 		if err != nil {
-			return fmt.Errorf("invalid snooze duration %q", req.Duration)
+			return fmt.Errorf("%w: invalid snooze duration %q", errInvalidFeedback, req.Duration)
 		}
 		return state.SetSnooze(ctx, key, now.Add(d))
 
@@ -388,9 +392,14 @@ func applyNextActionFeedback(
 		return state.SetSnooze(ctx, key, now.Add(nextaction.Cooldown(src)))
 
 	default:
-		return fmt.Errorf("unknown kind %q", req.Kind)
+		return fmt.Errorf("%w: unknown kind %q", errInvalidFeedback, req.Kind)
 	}
 }
+
+// errInvalidFeedback marks a feedback request whose kind or duration is not
+// one the server knows. Any other error from the state store is a server
+// fault.
+var errInvalidFeedback = errors.New("invalid feedback")
 
 // nextActionDisplayWorld names the world this request is browsing, for the
 // visible_worlds allow list.

@@ -1,7 +1,6 @@
 package git
 
 import (
-	"errors"
 	"fmt"
 	"path/filepath"
 	"regexp"
@@ -52,7 +51,7 @@ type RelationChange struct {
 // AnalyzeChanges examines staged/unstaged changes and returns a ChangeSet.
 func (g *Ops) AnalyzeChanges() (*ChangeSet, error) {
 	if g.repo == nil {
-		return nil, errors.New("not a git repository")
+		return nil, ErrNotRepository
 	}
 
 	wt, err := g.repo.Worktree()

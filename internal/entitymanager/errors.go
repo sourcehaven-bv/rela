@@ -216,6 +216,17 @@ type customIDError struct{ msg string }
 func (e customIDError) Error() string { return e.msg }
 func (e customIDError) Unwrap() error { return ErrCustomIDNotAllowed }
 
+// ErrInvalidID reports a create whose id the caller must fix: a manual id
+// that [entity.ValidateID] refuses, or no id for a type with manual ids.
+var ErrInvalidID = errors.New("invalid entity id")
+
+// invalidIDError is [ErrInvalidID] with the message of the check that
+// refused the id, which it keeps as its own text.
+type invalidIDError struct{ err error }
+
+func (e invalidIDError) Error() string   { return e.err.Error() }
+func (e invalidIDError) Unwrap() []error { return []error{ErrInvalidID, e.err} }
+
 // ErrRelationNotOrderable reports a move on a relation type whose outgoing
 // side declares no managed order.
 var ErrRelationNotOrderable = errors.New("relation type is not orderable on the outgoing side")

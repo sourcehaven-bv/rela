@@ -1588,13 +1588,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		if writeForbiddenIfACLDenied(w, r, err) {
 			return
 		}
-		var conflict *store.VersionConflictError
-		if errors.As(err, &conflict) {
-			writeV1Error(w, r, http.StatusPreconditionFailed, "precondition_failed",
-				"Relation has been modified", "concurrent write detected")
-			return
-		}
-		writeV1Error(w, r, http.StatusNotFound, "relation_not_found", "Relation not found", err.Error())
+		writeRelationEditError(w, r, err)
 		return
 	}
 
@@ -1735,16 +1729,29 @@ func (h *writeHandler) handleV1DeleteRelation(
 		if writeForbiddenIfACLDenied(w, r, err) || writeRuleRefusal(w, r, err) {
 			return
 		}
-		if _, ok := errors.AsType[*store.VersionConflictError](err); ok {
-			writeV1Error(w, r, http.StatusPreconditionFailed, "precondition_failed",
-				"Relation has been modified", "concurrent write detected")
-			return
-		}
-		writeV1Error(w, r, http.StatusNotFound, "relation_not_found", "Relation not found", err.Error())
+		writeRelationEditError(w, r, err)
 		return
 	}
 
 	w.WriteHeader(http.StatusNoContent)
+}
+
+// writeRelationEditError answers a failed relation update or delete. A lost
+// If-Match race is a 412 and a missing edge the 404 without detail. A
+// refusal ([isWriteRefusal]) is a 422 with its text; anything else is a 500
+// with the cause in the server log.
+func writeRelationEditError(w http.ResponseWriter, r *http.Request, err error) {
+	switch {
+	case isErrorAs[*store.VersionConflictError](err):
+		writeV1Error(w, r, http.StatusPreconditionFailed, "precondition_failed",
+			"Relation has been modified", "concurrent write detected")
+	case errors.Is(err, store.ErrNotFound), errors.Is(err, entitymanager.ErrRelationNotFound):
+		writeV1Error(w, r, http.StatusNotFound, "relation_not_found", "Relation not found", "")
+	case !errors.Is(err, entitymanager.ErrHookFailed) && isWriteRefusal(err):
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "relation_failed", "Relation change refused", err.Error())
+	default:
+		writeInternalError(w, r, "relation_failed", "Failed to change relation", err)
+	}
 }
 
 // handleV1CloneEntity copies an entity. A hidden source, or a face the caller

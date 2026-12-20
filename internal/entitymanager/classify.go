@@ -27,7 +27,7 @@ const (
 	CreateErrFace
 	// CreateErrInvalid is a payload the schema refuses: validation,
 	// including a unique collision, an illegal state-machine entry or
-	// precondition, a file or external-ref property, a custom id, a
+	// precondition, a file or external-ref property, a custom or invalid id, a
 	// relation the metamodel or its cardinality refuses, a missing relation
 	// target, or content the store cannot hold.
 	CreateErrInvalid
@@ -58,7 +58,8 @@ func ClassifyCreateError(err error) CreateErrorClass {
 		return CreateErrFace
 	case errors.As(err, &invalid), errors.As(err, &invalidRel), errors.As(err, &fileWrite),
 		errors.Is(err, transitions.ErrIllegalEntry), errors.Is(err, transitions.ErrPreconditionFailed),
-		errors.Is(err, ErrCustomIDNotAllowed), errors.Is(err, ErrCardinalityExceeded), errors.Is(err, ErrOwningRule),
+		errors.Is(err, ErrCustomIDNotAllowed), errors.Is(err, ErrInvalidID),
+		errors.Is(err, ErrCardinalityExceeded), errors.Is(err, ErrOwningRule),
 		errors.Is(err, ErrEntityNotFound), errors.Is(err, store.ErrConflictBlock):
 		return CreateErrInvalid
 	}

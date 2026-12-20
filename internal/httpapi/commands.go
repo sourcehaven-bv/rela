@@ -653,7 +653,13 @@ func (h *commandHandler) buildCommandInput(
 		}
 		vr, err := h.executeView(r.Context(), viewCfg, entityID, defaultViewWorld())
 		if err != nil {
-			http.Error(w, "View error: "+err.Error(), http.StatusBadRequest)
+			if errors.Is(err, errEntryMissing) || errors.Is(err, errNoFaceInWorld) {
+				http.Error(w, "View entry not found", http.StatusNotFound)
+				return nil, false
+			}
+			slog.Error("dataentry: command view failed; not running the command",
+				"command", commandID, "err", err)
+			http.Error(w, "View error; check server logs", http.StatusInternalServerError)
 			return nil, false
 		}
 		var berr error

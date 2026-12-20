@@ -198,7 +198,7 @@ func failPatch(err error) *opFailure {
 	if errors.Is(err, entitymanager.ErrHookFailed) || !isWriteRefusal(err) {
 		f := failInternal("Failed to save entity", err)
 		if f.status == http.StatusInternalServerError {
-			f.write = write
+			f.code, f.write = "write_failed", write
 		}
 		return f
 	}

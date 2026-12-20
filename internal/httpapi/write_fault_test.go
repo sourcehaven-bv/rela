@@ -205,3 +205,86 @@ func TestGitSyncErrorText(t *testing.T) {
 		t.Errorf("conflict in progress = %q", got)
 	}
 }
+
+func (f faultyWrites) UpdateRelation(
+	ctx context.Context, k entity.RelationKey, data store.RelationData,
+) (*entity.Relation, error) {
+	if err := f.err(); err != nil {
+		return nil, err
+	}
+	return f.Store.UpdateRelation(ctx, k, data)
+}
+
+func (f faultyWrites) DeleteRelation(ctx context.Context, k entity.RelationKey) error {
+	if err := f.err(); err != nil {
+		return err
+	}
+	return f.Store.DeleteRelation(ctx, k)
+}
+
+// TestRelationEdit_StoreFaultIs500 pins the relation PATCH and DELETE: a
+// store fault is a 500 with no cause, not a 404 that quotes it, and a
+// missing edge is the 404 with no detail.
+func TestRelationEdit_StoreFaultIs500(t *testing.T) {
+	fail := new(bool)
+	f := newFixture()
+	f.AddNode(&entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "One"}})
+	f.AddNode(&entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "Two"}})
+	f.AddEdge(&entity.Relation{From: "TKT-001", Type: "depends_on", To: "TKT-002"})
+	app := newAppFromParts(nil, testMeta(), f,
+		appbuildtest.WithStore(faultyWrites{Store: memstore.New(), fail: fail}))
+	path := "/api/v1/tickets/TKT-001/_relations/depends_on/TKT-002"
+
+	*fail = true
+	rec := httptest.NewRecorder()
+	app.write.handleV1UpdateRelation(rec, httptest.NewRequest(http.MethodPatch, path,
+		strings.NewReader(`{"meta":{"note":"x"}}`)), "ticket", "TKT-001", "depends_on", "TKT-002")
+	assertHidden500(t, rec)
+
+	rec = httptest.NewRecorder()
+	app.write.handleV1DeleteRelation(rec, httptest.NewRequest(http.MethodDelete, path, http.NoBody),
+		"ticket", "TKT-001", "depends_on", "TKT-002")
+	assertHidden500(t, rec)
+
+	rec = httptest.NewRecorder()
+	writeRelationEditError(rec, httptest.NewRequest(http.MethodDelete, path, http.NoBody),
+		fmt.Errorf("delete relation: %w", store.ErrNotFound))
+	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "delete relation") {
+		t.Errorf("missing edge = %d %s, want a 404 without detail", rec.Code, rec.Body.String())
+	}
+}
+
+// TestCreate_ManualIDRefusalsAre422 drives real manager refusals of a
+// manual id through the create and dry-run handlers: each is a 422 that
+// keeps the manager's message.
+func TestCreate_ManualIDRefusalsAre422(t *testing.T) {
+	meta := testMeta()
+	meta.Entities["tag"] = metamodel.EntityDef{
+		Label: "Tag", IDType: "manual", IDPrefix: "TAG-",
+		Properties: map[string]metamodel.PropertyDef{"name": {Type: "string"}},
+	}
+	app := newAppFromParts(nil, meta, newFixture())
+	cases := []struct {
+		name, body, want string
+		dryRun           bool
+	}{
+		{"bad manual id", `{"id":"TAG-a b","properties":{"name":"x"}}`, "invalid characters", false},
+		{"consecutive dashes", `{"id":"TAG--a","properties":{"name":"x"}}`, "consecutive dashes", false},
+		{"missing manual id", `{"properties":{"name":"x"}}`, "manual", false},
+		{"dry run with a bad id", `{"id":"TAG-a b","properties":{"name":"x"}}`, "invalid characters", true},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			rec := httptest.NewRecorder()
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/tags", strings.NewReader(tc.body))
+			if tc.dryRun {
+				app.write.handleV1DryRunCreate(rec, req, "tag", "tags")
+			} else {
+				app.write.handleV1CreateEntity(rec, req, "tag", "tags")
+			}
+			if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), tc.want) {
+				t.Errorf("status = %d, body %s; want 422 naming %q", rec.Code, rec.Body.String(), tc.want)
+			}
+		})
+	}
+}

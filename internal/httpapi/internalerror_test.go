@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -78,34 +79,65 @@ func TestNoInternalErrorDetail(t *testing.T) {
 	}
 }
 
-// TestNo422ErrorTextOutsideRefusals extends [TestNoInternalErrorDetail] to
-// the 422s (BUG-E3V44J). A 422 whose detail is an error's text must sit in a
-// function that matches typed client errors first, so a store fault never
-// reaches it. Each such function is listed with the reason its text is safe;
-// a new one fails until it is reviewed and added.
-func TestNo422ErrorTextOutsideRefusals(t *testing.T) {
+// TestNoErrorTextOutsideClientErrors extends [TestNoInternalErrorDetail]
+// to every error status (BUG-E3V44J). A 4xx or 5xx call or literal whose
+// arguments carry an error's text, as `x.Error()` or a fmt.Sprint* or
+// fmt.Errorf of an error, must sit in a function that matches typed client
+// errors first, so a store fault never reaches it. Each such function is
+// listed with the reason its text is safe; a new one fails until it is
+// reviewed and added.
+func TestNoErrorTextOutsideClientErrors(t *testing.T) {
 	allowed := map[string]string{
+		"attachAsOf":                    "store.BindReadInstant judges only the requested instant",
+		"decodeChannelJSON":             "JSON decode of the request body",
+		"decodeLeaseBody":               "JSON decode of the request body",
+		"decodeStrictBody":              "JSON decode of the request body",
+		"handlePut":                     "JSON decode of the request body",
+		"handleV1Action":                "request body read and decode",
+		"handleV1Assign":                "JSON decode of the request body",
+		"handleV1Conversions":           "JSON decode of the request body",
+		"handleV1CreateEntity":          "JSON decode of the request body",
+		"handleV1DryRunCreate":          "JSON decode of the request body",
+		"handleV1UpdateEntity":          "JSON decode of the request body",
+		"handleV1UpdateRelation":        "JSON decode of the request body",
+		"handleV1ListOrder":             "JSON decode of the request body",
+		"handleV1TaskItemConversions":   "JSON decode of the request body",
+		"invoke":                        "JSON decode of the request body",
+		"readMultipartUpload":           "multipart parse of the request body",
+		"handle":                        "the typed webhook body-too-large error",
+		"ganttFilterError":              "typed filter refusals that echo the caller's own key",
+		"handleV1Gantt":                 "validation of the request's own filter parameters",
+		"handleV1NextActionGet":         "parse of the request's surface parameter",
+		"handleV1NextActionPost":        "errInvalidFeedback only",
+		"handleV1Reconcile":             "planReconcile judges the request against the schema only",
+		"runLLM":                        "*llmtask.ReplyError describes the AI reply, not a backend",
+		"writeAmbiguousAddress":         "*visibility.AmbiguousAddressError only",
+		"writeNamedQueryError":          "expandNamedQuery judges config and request parameters only",
+		"writeRelationEditError":        "after isWriteRefusal",
+		"writeRelationPosition":         "entitymanager.ErrInvalidOrderPosition only",
+		"writeRestoreError":             "*entitymanager.ValidationError only",
+		"writeSelectViewError":          "selectView judges config and the ?view parameter only",
+		"handleV1CreateRelation":        "JSON decode, then isWriteRefusal",
+		"handleV1ConflictResolve":       "JSON decode and conflict.ValidateResolved on the request body",
+		"runLLMBatch":                   "llmtask.ErrBatchTooLarge and *llmtask.ReplyError only",
+		"writeListPipelineError":        "typed list refusals: filter, search, page, group, view, scope and size limits",
 		"writeCreateError":              "face sentinels only",
 		"parseCreateOpts":               "entity.ParseFace on the request's face",
 		"writePatchError":               "entitymanager.ErrRowOp only",
 		"writeWriteRefused":             "after isWriteRefusal",
-		"handleV1CreateRelation":        "after isWriteRefusal",
 		"handleV1CloneEntity":           "*entitymanager.ValidationError only",
-		"handleV1ConflictResolve":       "conflict.ValidateResolved on the request body",
 		"writeRestoreWriteError":        "face sentinels, then isWriteRefusal",
-		"restoreRelationHistoryVersion": "after isWriteRefusal",
+		"restoreRelationHistoryVersion": "entitymanager.ErrEntityNotFound, then isWriteRefusal",
 		"writeAttachmentEntityError":    "after isWriteRefusal",
 		"failPatch":                     "after isWriteRefusal",
 		"writeCardinalityIfExceeded":    "*entitymanager.CardinalityError only",
 		"writeCopyError":                "copy sentinels and *entitymanager.ValidationError",
 		"writeEntityMakingError":        "conversion sentinels, cardinality and validation errors",
 		"writeEntityMakingCreateError":  "after ClassifyCreateError rules out CreateErrUnknown",
-		"writeListPipelineError":        "read and group size limits and acl.ErrTraversalUnsupported",
 		"writeBatchError":               "ClassifyCreateError classes other than CreateErrUnknown",
 		"writeBatchInvalid":             "CreateErrInvalid errors only",
 		"planEntity":                    "entity.ParseFace on the request's face",
-		"writeFlowError":                "flowview.ErrInvalid only",
-		"runLLMBatch":                   "llmtask.ErrBatchTooLarge only",
+		"writeFlowError":                "flowview sentinels only",
 		"failWriteTarget":               "*visibility.AmbiguousAddressError only",
 		"writeFaceRequired":             "*visibility.AmbiguousAddressError only",
 		"refuseWorldIncapablePath":      "the errWorldUnsupported sentinel",
@@ -131,12 +163,12 @@ func TestNo422ErrorTextOutsideRefusals(t *testing.T) {
 			}
 			ast.Inspect(fn, func(n ast.Node) bool {
 				args := callOrLiteralArgs(n)
-				if !namesStatus(args, "StatusUnprocessableEntity") || !passesErrorText(args) {
+				if !namesErrorStatus(args) || !passesErrorText(args) {
 					return true
 				}
 				found[fn.Name.Name] = true
 				if _, ok := allowed[fn.Name.Name]; !ok {
-					t.Errorf("%s: a 422 in %s sends an error's text; match typed client errors "+
+					t.Errorf("%s: an error status in %s sends an error's text; match typed client errors "+
 						"and send the rest to writeInternalError", fset.Position(n.Pos()), fn.Name.Name)
 				}
 				return true
@@ -145,7 +177,7 @@ func TestNo422ErrorTextOutsideRefusals(t *testing.T) {
 	}
 	for name := range allowed {
 		if !found[name] {
-			t.Errorf("allowed function %s no longer sends an error's text in a 422; remove it", name)
+			t.Errorf("allowed function %s no longer sends an error's text with an error status; remove it", name)
 		}
 	}
 }
@@ -160,13 +192,34 @@ func callOrLiteralArgs(n ast.Node) []ast.Expr {
 	return nil
 }
 
-func namesStatus(args []ast.Expr, status string) bool {
+// nonErrorStatuses are the net/http status names below 400.
+var nonErrorStatuses = map[string]bool{
+	"StatusContinue": true, "StatusSwitchingProtocols": true, "StatusProcessing": true, "StatusEarlyHints": true,
+	"StatusOK": true, "StatusCreated": true, "StatusAccepted": true, "StatusNonAuthoritativeInfo": true,
+	"StatusNoContent": true, "StatusResetContent": true, "StatusPartialContent": true, "StatusMultiStatus": true,
+	"StatusAlreadyReported": true, "StatusIMUsed": true, "StatusMultipleChoices": true,
+	"StatusMovedPermanently": true, "StatusFound": true, "StatusSeeOther": true, "StatusNotModified": true,
+	"StatusUseProxy": true, "StatusTemporaryRedirect": true, "StatusPermanentRedirect": true,
+}
+
+// namesErrorStatus reports whether args name a status of 400 or more, as an
+// http.Status* constant or an integer literal.
+func namesErrorStatus(args []ast.Expr) bool {
 	for _, arg := range args {
 		if kv, ok := arg.(*ast.KeyValueExpr); ok {
 			arg = kv.Value
 		}
-		if sel, ok := arg.(*ast.SelectorExpr); ok && sel.Sel.Name == status {
-			return true
+		switch v := arg.(type) {
+		case *ast.SelectorExpr:
+			if x, ok := v.X.(*ast.Ident); ok && x.Name == "http" &&
+				strings.HasPrefix(v.Sel.Name, "Status") && !nonErrorStatuses[v.Sel.Name] {
+
+				return true
+			}
+		case *ast.BasicLit:
+			if n, err := strconv.Atoi(v.Value); err == nil && v.Kind == token.INT && n >= 400 && n < 600 {
+				return true
+			}
 		}
 	}
 	return false
@@ -177,13 +230,40 @@ func passesErrorText(args []ast.Expr) bool {
 		if kv, ok := arg.(*ast.KeyValueExpr); ok {
 			arg = kv.Value
 		}
-		call, ok := arg.(*ast.CallExpr)
-		if !ok || len(call.Args) != 0 {
-			continue
+		if isErrorTextExpr(arg) {
+			return true
 		}
-		if sel, ok := call.Fun.(*ast.SelectorExpr); ok && sel.Sel.Name == "Error" {
-			if _, ok := sel.X.(*ast.Ident); ok {
-				return true
+	}
+	return false
+}
+
+// isErrorTextExpr reports whether expr is `x.Error()`, or a fmt.Sprint*,
+// fmt.Errorf or string concatenation over one, or a fmt call with an
+// argument named like an error (err, or ending in Err or err).
+func isErrorTextExpr(expr ast.Expr) bool {
+	switch v := expr.(type) {
+	case *ast.BinaryExpr:
+		return isErrorTextExpr(v.X) || isErrorTextExpr(v.Y)
+	case *ast.CallExpr:
+		sel, ok := v.Fun.(*ast.SelectorExpr)
+		if !ok {
+			return false
+		}
+		if _, ok := sel.X.(*ast.Ident); ok && sel.Sel.Name == "Error" && len(v.Args) == 0 {
+			return true
+		}
+		if pkg, ok := sel.X.(*ast.Ident); ok && pkg.Name == "fmt" &&
+			(strings.HasPrefix(sel.Sel.Name, "Sprint") || sel.Sel.Name == "Errorf") {
+
+			for _, a := range v.Args {
+				if id, ok := a.(*ast.Ident); ok && (strings.HasSuffix(id.Name, "err") ||
+					strings.HasSuffix(id.Name, "Err")) {
+
+					return true
+				}
+				if isErrorTextExpr(a) {
+					return true
+				}
 			}
 		}
 	}
