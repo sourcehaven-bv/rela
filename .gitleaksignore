@@ -25,3 +25,5 @@ bb4ad8f1ff6327442fe33082964e0e1c9daf6fff:site/theme/assets/js/mermaid.min.js:gen
 643d452d064ee197dfb8d115f5426466d597c3b2:site/theme/assets/js/mermaid.min.js:generic-api-key:634
 # Synthetic proposal claim in a historical keeper test (hex digits repeated twice).
 b51ebc4cb92b34505916c7848746e9b13a73e24b:internal/appbuild/proposalkeeper_test.go:generic-api-key:481
+# Same synthetic claim in the squash merge of #526, at its final line number.
+9afa090b87de020c6ca8fc8a9a0adfb213381e96:internal/appbuild/proposalkeeper_test.go:generic-api-key:508
