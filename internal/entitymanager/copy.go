@@ -293,14 +293,24 @@ func (ce *copyEngine) writeCopy(
 		ctx, plan.name, plan.sourceID, plan.from.Type, string(plan.sourceTail))
 
 	var result CopyResult
-	if err := auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
+	var refused error
+	err = auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
+		if plan.fieldRecheck != nil {
+			if refused = plan.fieldRecheck(txCtx); refused != nil {
+				return refused
+			}
+		}
 		res, cerr := applyCopy(txCtx, ce.m.deps.Meta, ce.m.deps.scopes, view, plan)
 		if cerr != nil {
 			return cerr
 		}
 		result = *res
 		return ce.recordCopyAudit(txCtx, view, plan, result)
-	}); err != nil {
+	})
+	if refused != nil {
+		_ = recordFieldDenial(ctx, ce.m, plan.existing, refused)
+	}
+	if err != nil {
 		return nil, nil, nil, err
 	}
 
@@ -378,6 +388,10 @@ type copyPlan struct {
 	// write check on the target (see [copyEngine.authorizeCopy]). The
 	// per-edge ACL check is skipped then too, for the same reason.
 	guardAuthorizes bool
+
+	// fieldRecheck is the field gate's verdict to ask again inside the
+	// write transaction ([FieldWriteGate.WriteRecheck]); nil when none.
+	fieldRecheck func(context.Context) error
 	// edges are the copied relations, already authorized.
 	edges []copyEdge
 	// removable holds the target face's edges, of a `replace` type, that
@@ -793,28 +807,36 @@ func (ce *copyEngine) checkCopyFieldWrites(ctx context.Context, plan *copyPlan, 
 	if plan.existing != nil {
 		before = plan.existing.Properties
 	}
-	set, unset := changedProperties(before, target.Properties)
+	set, unset := changedProperties(before, target.Properties, func(name string) bool {
+		return readOnly(ce.m.deps, target.Type, name)
+	})
 	if plan.existing == nil {
 		return checkCreateFieldWrite(ctx, ce.m, target, set)
 	}
 	if err := checkFieldWrite(ctx, ce.m, plan.existing, set, unset); err != nil {
 		return err
 	}
-	return checkContentWrite(ctx, ce.m, plan.existing, &target.Content, false)
+	if err := checkContentWrite(ctx, ce.m, plan.existing, &target.Content, false); err != nil {
+		return err
+	}
+	plan.fieldRecheck = ce.m.deps.FieldGate.WriteRecheck(ctx, plan.existing, set, unset)
+	return nil
 }
 
 // changedProperties returns the properties after sets that differ from
-// before, and the names before holds that after drops, sorted.
-func changedProperties(before, after map[string]any) (map[string]any, []string) {
+// before, and the names before holds that after drops, sorted. It leaves out
+// the names skip reports: values the caller cannot write, such as computed
+// ones, which a copy carries along but nobody authors.
+func changedProperties(before, after map[string]any, skip func(string) bool) (map[string]any, []string) {
 	set := map[string]any{}
 	for k, v := range after {
-		if old, ok := before[k]; !ok || !reflect.DeepEqual(old, v) {
+		if old, ok := before[k]; (!ok || !reflect.DeepEqual(old, v)) && !skip(k) {
 			set[k] = v
 		}
 	}
 	var unset []string
 	for k := range before {
-		if _, ok := after[k]; !ok {
+		if _, ok := after[k]; !ok && !skip(k) {
 			unset = append(unset, k)
 		}
 	}
