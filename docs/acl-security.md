@@ -672,11 +672,11 @@ Load-bearing details:
   config.
 - **The IdP webhook's identity is reserved.** The action the IdP webhook
   runs acts as `system:idp-webhook:<event>`, for example
-  `system:idp-webhook:user.created`. Grant that name in `assignments:`. Before
-  this change the webhook ran as `webhook:<event>`, which a request could
-  assert. An assignment of the old name is moved to the new one when
-  `acl.yaml` loads, with a warning to rename it, so the old name no longer
-  holds a role. Assigning both names to different roles is a load error.
+  `system:idp-webhook:membership.created`. Grant that name in `assignments:`.
+  Older releases used `webhook:<event>`, which a request could claim. That
+  name is now refused at the same boundary. An assignment of it is moved to
+  the new name when `acl.yaml` loads, with a warning to rename it. Assigning
+  both names to different roles is a load error.
 - **The provisioned stub is bare — identity, not authority.** The
   `system:provisioner` role is `create`-only on the user type and nothing
   else, so provisioning gives the principal a graph *identity* but **no

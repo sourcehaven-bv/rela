@@ -82,6 +82,26 @@ operator-API request using the generic `crypto.*` primitives — the
 Pratique-specific canonical string and `X-Pratique-*` header names live entirely
 in this script.
 
+The action runs as `system:idp-webhook:<event>`, for example
+`system:idp-webhook:membership.created`. Its writes are limited by that name's
+grants in `acl.yaml`. Each event is its own name, so grant each event you
+handle, or give the grant to the `everyone` role:
+
+```yaml
+# acl.yaml
+assignments:
+  "system:idp-webhook:membership.created": idp-sync
+  "system:idp-webhook:membership.updated": idp-sync
+  "system:idp-webhook:membership.deleted": idp-sync
+```
+
+The name is reserved, like every `system:` name, so no request can claim it.
+For the same reason the action cannot author a comment or own a pile, which
+only people can. Older releases ran the action as `webhook:<event>`. An
+`acl.yaml` assignment of that name is moved to the new name when the policy
+loads, with a warning to rename it, and a request that claims `webhook:<event>`
+is refused.
+
 ## 3. Configure the operator credential
 
 The action fetches the org's member list (`GET /api/v1/orgs/{id}/members`) over

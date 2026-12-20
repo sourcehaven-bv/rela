@@ -12,10 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/Sourcehaven-BV/rela/internal/principal"
-
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"

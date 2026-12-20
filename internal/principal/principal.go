@@ -565,7 +565,7 @@ var relaUsers = map[string]bool{
 }
 
 // relaUserPrefixes are the families of rela's own identities.
-var relaUserPrefixes = []string{webhookUserPrefix, SubscriptionUserPrefix}
+var relaUserPrefixes = []string{webhookUserPrefix, SubscriptionUserPrefix, IDPWebhookPrefix, LegacyIDPWebhookPrefix}
 
 // IsRelaIdentity reports whether user is one of rela's own identities: a
 // name an in-process entry point acts as. Nothing a person or job asserts,
@@ -616,10 +616,11 @@ const ReservedPrefix = "system:"
 // (BUG-S6S1Z0).
 const IDPWebhookPrefix = ReservedPrefix + "idp-webhook:"
 
-// LegacyIDPWebhookPrefix is the unreserved prefix the identity provider
-// webhook ran as before BUG-S6S1Z0: `webhook:<event>`. acl.yaml loading moves
-// an assignment of it to [IDPWebhookPrefix], and older audit records still
-// carry it.
+// LegacyIDPWebhookPrefix is the prefix the identity provider webhook ran as
+// before BUG-S6S1Z0: `webhook:<event>`. It is reserved too, so a request can
+// no longer assert it and pick up a grant an operator gave the old name,
+// whether in acl.yaml or through a user entity. acl.yaml loading moves an
+// assignment of it to [IDPWebhookPrefix], and older audit records carry it.
 const LegacyIDPWebhookPrefix = "webhook:"
 
 // IntegrationPrefix namespaces the identities connectors run as
@@ -635,7 +636,7 @@ const LegacyIDPWebhookPrefix = "webhook:"
 const IntegrationPrefix = "integration:"
 
 // IsReserved reports whether user names an internal identity under
-// [ReservedPrefix] or [IntegrationPrefix].
+// [ReservedPrefix], [IntegrationPrefix] or [LegacyIDPWebhookPrefix].
 //
 // The comments service refuses a `system:` author. It accepts an
 // `integration:` one ([comments.ValidAuthor]), which only stdio `rela mcp
@@ -668,7 +669,8 @@ const IntegrationPrefix = "integration:"
 // point that passes a raw value (provisioning already does).
 func IsReserved(user string) bool {
 	u := trimReservedNoise(user)
-	return strings.HasPrefix(u, ReservedPrefix) || strings.HasPrefix(u, IntegrationPrefix)
+	return strings.HasPrefix(u, ReservedPrefix) || strings.HasPrefix(u, IntegrationPrefix) ||
+		strings.HasPrefix(u, LegacyIDPWebhookPrefix)
 }
 
 // maxIntegrationName is the longest connection name: one leading character

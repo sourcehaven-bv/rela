@@ -2,6 +2,8 @@ package principal_test
 
 import (
 	"context"
+	"maps"
+	"slices"
 	"strings"
 	"testing"
 
@@ -134,7 +136,7 @@ func TestIsReserved(t *testing.T) {
 		// Near-misses that must keep working.
 		{"no colon", "systemscheduler", false},
 		{"prefix not at start", "my-system:scheduler", false},
-		{"legacy idp webhook name", "webhook:user-created", false},
+		{"legacy idp webhook name", "webhook:user-created", true},
 		{"idp webhook", principal.IDPWebhookPrefix + "user.created", true},
 		{"ordinary user", "alice", false},
 		{"email shaped", "alice@example.com", false},
@@ -169,21 +171,23 @@ func TestIsReserved_CoversEveryReservedConstant(t *testing.T) {
 	}
 }
 
-// Every name rela stamps for a non-human caller is reserved, so no request
-// can assert it and borrow its acl.yaml grants (BUG-S6S1Z0). A new stamped
-// name belongs in this list.
-func TestStampedNamesAreReserved(t *testing.T) {
-	for _, name := range []string{
-		principal.UserScheduler, principal.UserProvisioner, principal.UserAutomation,
-		principal.UserRealtime, principal.UserFlow, principal.UserMail, principal.UserFSImport,
-		principal.UserGCSweep, principal.UserPerfSeed,
-		principal.SubscriptionUserPrefix + "s1",
-		principal.IDPWebhookPrefix + "user.created",
-		principal.IntegrationPrefix + "basecamp",
-		"system:webhook:hook-1",
-	} {
+// Every one of rela's own identities is reserved, so no request can assert
+// it and borrow its acl.yaml grants (BUG-S6S1Z0). The list is the one
+// [principal.IsRelaIdentity] reads, so a new identity is covered when it is
+// registered there.
+func TestRelaIdentitiesAreReserved(t *testing.T) {
+	names := slices.Sorted(maps.Keys(principal.RelaUsers))
+	for _, prefix := range principal.RelaUserPrefixes {
+		names = append(names, prefix+"x")
+	}
+	for _, name := range names {
 		if !principal.IsReserved(name) {
-			t.Errorf("%q is stamped by rela but not reserved", name)
+			t.Errorf("%q is a rela identity but not reserved", name)
+		}
+	}
+	for _, name := range []string{principal.IDPWebhookPrefix + "user.created", "webhook:user.created"} {
+		if !principal.IsRelaIdentity(name) {
+			t.Errorf("%q is not registered as a rela identity", name)
 		}
 	}
 }

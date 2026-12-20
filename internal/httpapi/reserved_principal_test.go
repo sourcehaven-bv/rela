@@ -40,6 +40,7 @@ var reservedUsers = []string{
 	"integration:basecamp",
 	// The IdP webhook's action identity (BUG-S6S1Z0).
 	principal.IDPWebhookPrefix + "user.created",
+	"webhook:user.created",
 }
 
 // capturePrincipal builds a handler that records the principal it was reached
@@ -186,7 +187,7 @@ func TestStampAuditPrincipal_OrdinaryUsersUnaffected(t *testing.T) {
 	// would cost this user their login for no security gain.
 	for _, user := range []string{
 		"alice", "alice@example.com", "systemscheduler",
-		"my-system:scheduler", "webhook:user-created", "System:Scheduler",
+		"my-system:scheduler", "System:Scheduler",
 	} {
 		t.Run(user, func(t *testing.T) {
 			var reached bool

@@ -144,11 +144,11 @@ type ChangesQuery struct {
 }
 
 // SystemActor reports whether user is a system actor rather than a person:
-// a reserved identity (`system:*`, `integration:*`), or the identity provider
-// webhook under its name before BUG-S6S1Z0 (`webhook:<event>`), which older
-// records carry.
+// a reserved identity: `system:*`, `integration:*`, or the identity provider
+// webhook's name before BUG-S6S1Z0 (`webhook:<event>`), which older records
+// carry.
 func SystemActor(user string) bool {
-	return principal.IsReserved(user) || strings.HasPrefix(user, principal.LegacyIDPWebhookPrefix)
+	return principal.IsReserved(user)
 }
 
 // changeScanRounds caps the source reads one page makes while records it
