@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"reflect"
 	"strings"
 	"syscall"
 
@@ -289,7 +290,7 @@ func runKong() int {
 		// credential never lands on a command line. The filesystem build
 		// ignores it.
 		var closer io.Closer
-		svc, closer, err = openProject(projectPath, tenantOrg)
+		svc, closer, err = openProjectForCommand(projectPath, tenantOrg, runsJobWorkers(ktx))
 		if err != nil {
 			fmt.Fprintln(os.Stderr, relaerrors.WrapDiscoverError(tokenLockHint(ktx.Command(), err)))
 			return 1
@@ -355,6 +356,17 @@ func configureKongLogging(verbose, quiet bool) {
 	handler := slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{Level: level})
 	slog.SetDefault(slog.New(handler))
 	// coverage-ignore-end
+}
+
+// runsJobWorkers lets only the scheduler consume durable jobs. A command
+// that merely takes "scheduler" as an argument must stay a producer.
+func runsJobWorkers(ktx *kong.Context) bool {
+	node := ktx.Selected()
+	if node == nil {
+		return false
+	}
+	_, ok := reflect.TypeAssert[SchedulerCmd](node.Target)
+	return ok
 }
 
 // requiresProject reports whether the matched kong command needs
