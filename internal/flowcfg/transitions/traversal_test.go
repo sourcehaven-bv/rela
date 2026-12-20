@@ -113,7 +113,8 @@ func TestEnforceUpdate_Related(t *testing.T) {
 }
 
 // A failed bind fails the precondition; it must not read as "not related",
-// which would pass the negated edge.
+// which would pass the negated edge. The bind error's text stays off the
+// refusal, which an API client sees.
 func TestEnforceUpdate_RelatedBindErrorFailsClosed(t *testing.T) {
 	b := &stubBinder{err: errors.New("store down")}
 	set, err := CompileTransitions(relatedMeta(true), WithTransitionTraversals(b))
@@ -122,8 +123,8 @@ func TestEnforceUpdate_RelatedBindErrorFailsClosed(t *testing.T) {
 	}
 	err = set.EnforceUpdate(context.Background(), ent("T-1", "ticket", "open"), ent("T-1", "ticket", "dropped"),
 		inertGuard{}, nil)
-	if !errors.Is(err, ErrPreconditionFailed) || !strings.Contains(err.Error(), "store down") {
-		t.Fatalf("err = %v, want a precondition failure carrying the bind error", err)
+	if !errors.Is(err, ErrPreconditionFailed) || strings.Contains(err.Error(), "store down") {
+		t.Fatalf("err = %v, want a precondition failure without the bind error's text", err)
 	}
 }
 
