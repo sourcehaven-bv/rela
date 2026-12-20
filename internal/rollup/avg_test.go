@@ -108,6 +108,21 @@ func TestCompile_AvgRejects(t *testing.T) {
 			want:    `avg "amount" needs a declared scale on "ticket", or on the roll-up`,
 		},
 		{
+			name:    "along",
+			replace: [2]string{"{ via: has, avg: cents }", "{ along: [has], max_depth: 2, avg: cents, condition: {ticket: \"true\"} }"},
+			want:    `along folds exists, min or max, not avg`,
+		},
+		{
+			name:    "via with condition",
+			replace: [2]string{"{ via: has, avg: cents }", "{ via: has, avg: cents, condition: {ticket: \"true\"} }"},
+			want:    `a via with condition folds exists, count, min or max, not avg`,
+		},
+		{
+			name:    "siblings_before",
+			replace: [2]string{"{ via: has, avg: cents }", "{ siblings_before: has, avg: cents }"},
+			want:    `siblings_before folds exists or count, not avg`,
+		},
+		{
 			name:    "unknown property",
 			replace: [2]string{"avg: cents", "avg: nope"},
 			want:    `avg "nope" is not a property of "ticket"`,
