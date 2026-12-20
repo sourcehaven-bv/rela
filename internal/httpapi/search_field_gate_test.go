@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"go/ast"
 	"go/parser"
 	"go/token"
@@ -11,8 +12,10 @@ import (
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
 	"github.com/Sourcehaven-BV/rela/internal/affordances"
@@ -243,6 +246,26 @@ func TestGateSearchQuery_CapsSortKeys(t *testing.T) {
 	}
 }
 
+// TestGateSearchQuery_CapsProperties: a search names at most maxSortKeys
+// distinct properties, and a repeated term counts once, so the gate's work
+// is bounded by types × maxSortKeys whatever the query length.
+func TestGateSearchQuery_CapsProperties(t *testing.T) {
+	meta := &metamodel.Metamodel{Entities: map[string]metamodel.EntityDef{"ticket": {}, "feature": {}}}
+	var many strings.Builder
+	for i := range maxSortKeys + 1 {
+		fmt.Fprintf(&many, " prop:p%d=x", i)
+	}
+	if _, err := gateSearchQuery(context.Background(), gateFields{}, meta, many.String()); !errors.Is(err, errBadFilter) {
+		t.Fatalf("%d distinct properties: err = %v; want errBadFilter", maxSortKeys+1, err)
+	}
+	repeated := strings.Repeat(" prop:title=x", 100_000)
+	start := time.Now()
+	if _, err := gateSearchQuery(context.Background(), gateFields{}, meta, repeated); err != nil {
+		t.Fatalf("one property repeated: %v", err)
+	}
+	t.Logf("gate on a %d-byte query of one repeated term: %v", len(repeated), time.Since(start))
+}
+
 // TestSearchFieldGate_TypeParamAndGroupBy covers the handler's own `type`
 // prefix and a grouped search: both are refused before any read.
 func TestSearchFieldGate_TypeParamAndGroupBy(t *testing.T) {
@@ -299,5 +322,36 @@ func TestExecuteQueryCallers(t *testing.T) {
 			}
 			return true
 		})
+	}
+}
+
+// TestListGate_AsOfUsesHistoricalRule pins the as-of rule (BUG-BINAR2): on an as-of read the
+// list gate and a query's own sort judge a field by the historical rule its
+// redaction uses, so a field shown live but hidden in the past rows is
+// refused or replaced.
+func TestListGate_AsOfUsesHistoricalRule(t *testing.T) {
+	fields := gateFields{past: map[[2]string]bool{{"ticket", "status"}: true}}
+	live := context.Background()
+	asOf := affordances.WithHistoricalSubject(live)
+	for _, q := range []url.Values{{"filter[status]": {"x"}}, {"sort": {"-status"}}} {
+		if _, err := gateListQuery(live, fields, nil, "ticket", q); err != nil {
+			t.Errorf("live %v: %v; want it served", q, err)
+		}
+		if _, err := gateListQuery(asOf, fields, nil, "ticket", q); !errors.Is(err, errPropertyNotVisible) {
+			t.Errorf("as-of %v: err = %v; want property_not_visible", q, err)
+		}
+	}
+	for _, tc := range []struct {
+		asOf bool
+		want []string
+	}{{false, nil}, {true, []string{"status"}}} {
+		ctx := live
+		if tc.asOf {
+			ctx = asOf
+		}
+		expanded := url.Values{"sort": {"status"}}
+		if got := replaceHiddenSort(ctx, fields, []string{"ticket"}, url.Values{}, expanded); !slices.Equal(got, tc.want) {
+			t.Errorf("as-of %v: replaceHiddenSort = %v; want %v", tc.asOf, got, tc.want)
+		}
 	}
 }

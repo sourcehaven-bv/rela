@@ -3458,7 +3458,9 @@ with `400` (`property_not_visible`), and the answer names the property.
 - The `type` parameter of `_position` does not narrow the check, because the search
   runs on every type before rela picks the rows of that type.
 - A search with `as_of` is checked by the rules of the past version, which may hide
-  more.
+  more. A list read with `as_of` checks `filter[...]` and `sort` the same way.
+- A search names at most 100 different properties in its terms and sort keys
+  (`invalid_filter`).
 - Free text needs no check: it matches only the fields the reader sees.
 
 A dashboard card with `query:` runs through `/api/v1/_search` too, so a reader who

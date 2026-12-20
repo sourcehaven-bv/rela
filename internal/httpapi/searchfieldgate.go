@@ -6,7 +6,6 @@ import (
 	"maps"
 	"slices"
 
-	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/filter"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -45,20 +44,13 @@ type gatedSearchQuery struct {
 	text string
 }
 
-// searchFieldVisibility is what gateSearchQuery needs from the field verdict
-// resolver: the live rule, and the rule for an as-of read.
-type searchFieldVisibility interface {
-	fieldVisibility
-	FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
-}
-
 // gateSearchQuery checks every property term and sort key of query against
 // fields on each type the query can reach, and returns the checked query or
 // an errPropertyNotVisible error naming the first property refused. An as-of
 // read is judged by the historical rule, which its redaction uses. The
 // answer depends on the policy, the caller's roles and the query text only.
 func gateSearchQuery(
-	ctx context.Context, fields searchFieldVisibility, meta *metamodel.Metamodel, query string,
+	ctx context.Context, fields fieldVisibility, meta *metamodel.Metamodel, query string,
 ) (gatedSearchQuery, error) {
 	sq := parseSearchQuery(ctx, query)
 	if len(sq.SortClauses) > maxSortKeys {
@@ -66,16 +58,16 @@ func gateSearchQuery(
 			errBadFilter, len(sq.SortClauses), maxSortKeys)
 	}
 	uses := searchQueryProperties(sq)
+	if len(uses) > maxSortKeys {
+		return gatedSearchQuery{}, fmt.Errorf("%w: the search filters or sorts on %d properties; at most %d",
+			errBadFilter, len(uses), maxSortKeys)
+	}
 	if len(uses) == 0 {
 		return gatedSearchQuery{text: query}, nil
 	}
-	visible := fields.FieldVisibleOnEveryRow
-	if affordances.IsHistoricalSubject(ctx) {
-		visible = fields.FieldValueVisibleOnEveryRow
-	}
 	for _, typ := range searchGateTypes(meta, sq.EntityTypes) {
 		for _, u := range uses {
-			if !visible(ctx, typ, u.property) {
+			if !visibleForRead(ctx, fields, typ, u.property) {
 				return gatedSearchQuery{}, &propertyNotVisibleError{use: u.use, property: u.property, entityType: typ}
 			}
 		}
@@ -92,16 +84,23 @@ func (h *entityReadHandler) gateScope(ctx context.Context, scope ScopeDescriptor
 	return gateSearchQuery(ctx, h.fields(), h.schema().Meta, scope.Q)
 }
 
-// searchQueryProperties is every property sq filters or sorts on; virtual
-// sort keys name no property and are left out.
+// searchQueryProperties is every distinct property sq filters or sorts on,
+// with its first use; virtual sort keys name no property and are left out.
 func searchQueryProperties(sq *searchparser.SearchQuery) []listQueryProperty {
 	var uses []listQueryProperty
+	seen := map[string]bool{}
+	add := func(property, use string) {
+		if !seen[property] {
+			seen[property] = true
+			uses = append(uses, listQueryProperty{property: property, use: use})
+		}
+	}
 	for _, f := range sq.PropertyFilters {
-		uses = append(uses, listQueryProperty{property: f.Property, use: "filter"})
+		add(f.Property, "filter")
 	}
 	for _, s := range sq.SortClauses {
 		if !filter.IsVirtualSortProperty(s.Property) {
-			uses = append(uses, listQueryProperty{property: s.Property, use: "sort"})
+			add(s.Property, "sort")
 		}
 	}
 	return uses

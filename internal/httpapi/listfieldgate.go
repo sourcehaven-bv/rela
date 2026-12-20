@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filter"
@@ -132,10 +133,21 @@ type relationTarget struct {
 	title string
 }
 
-// fieldVisibility is the one capability gateListQuery needs from the field
-// verdict resolver.
+// fieldVisibility is what the list and search field gates need from the
+// field verdict resolver: the live rule, and the rule for an as-of read.
 type fieldVisibility interface {
 	FieldVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
+	FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool
+}
+
+// visibleForRead reports whether the reader on ctx sees property on every
+// row of entityType under the rule this read redacts by: the historical
+// rule on an as-of read, the live rule otherwise (BUG-BINAR2).
+func visibleForRead(ctx context.Context, fields fieldVisibility, entityType, property string) bool {
+	if affordances.IsHistoricalSubject(ctx) {
+		return fields.FieldValueVisibleOnEveryRow(ctx, entityType, property)
+	}
+	return fields.FieldVisibleOnEveryRow(ctx, entityType, property)
 }
 
 // maxSortKeys caps the properties one read sorts on. Each key costs work per
@@ -160,7 +172,7 @@ func gateListQuery(
 		return gatedListQuery{}, fmt.Errorf("%w: sort names %d properties; at most %d", errBadFilter, n, maxSortKeys)
 	}
 	for _, ref := range listQueryProperties(query, isRelationKey) {
-		if !fields.FieldVisibleOnEveryRow(ctx, typeName, ref.property) {
+		if !visibleForRead(ctx, fields, typeName, ref.property) {
 			return gatedListQuery{}, &propertyNotVisibleError{
 				use: ref.use, property: ref.property, entityType: typeName,
 			}
