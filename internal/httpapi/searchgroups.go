@@ -32,8 +32,9 @@ var maxSearchGroupRows = 20000
 // value counts in no group and sets partial. Nothing is cached; an
 // undeclared property is errBadGroup. shared is [queryOptions.shared].
 func (h *entityReadHandler) searchGroups(
-	ctx context.Context, query, exactType, property string, shared *sharedHits,
+	ctx context.Context, gated gatedSearchQuery, exactType, property string, shared *sharedHits,
 ) (groups []v1.ListGroup, partial bool, err error) {
+	query := gated.text
 	svc := h.services()
 	if !declaredAnywhere(svc.Meta, property) {
 		return nil, false, fmt.Errorf("%w: %q is not a property of any type", errBadGroup, property)

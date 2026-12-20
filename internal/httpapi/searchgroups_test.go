@@ -135,22 +135,35 @@ type notEveryRow struct{ fakeResolver }
 
 func (notEveryRow) FieldVisibleOnEveryRow(context.Context, string, string) bool { return false }
 
+// hidesStatus shows every field on every row except status, so a search
+// grouped by status takes the Go path while its filters and sort pass the
+// field gate.
+type hidesStatus struct{ notEveryRow }
+
+func (hidesStatus) FieldVisibleOnEveryRow(_ context.Context, _, property string) bool {
+	return property != "status"
+}
+
+func (h hidesStatus) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
+	return h.FieldVisibleOnEveryRow(ctx, entityType, property)
+}
+
 // The Go-path cap holds for a query with a sort: clause and one without
 // type:, which read in bounded windows too.
 func TestSearchGroups_GoPathCapHoldsForSortAndNoType(t *testing.T) {
 	app, d := groupedApp(t)
-	setTestResolver(t, app, notEveryRow{fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"status": true}}}})
+	setTestResolver(t, app, hidesStatus{notEveryRow{fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"status": true}}}}})
 	before := maxSearchGroupRows
 	maxSearchGroupRows = 3
 	t.Cleanup(func() { maxSearchGroupRows = before })
-	for _, q := range []string{"type:ticket%20sort:title:asc&group_by=status", "status:open&group_by=status"} {
+	for _, q := range []string{"type:ticket%20sort:title:asc&group_by=status", "prop:title=*&group_by=status"} {
 		_, rec := searchAs(aliceCtx(), t, app, d, q)
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%s: %s", q, rec.Body.String())
 	}
 	maxSearchGroupRows = 1000
-	resp, rec := searchAs(aliceCtx(), t, app, d, "status:open&group_by=status")
+	resp, rec := searchAs(aliceCtx(), t, app, d, "prop:title=*&group_by=status")
 	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
-	require.Equal(t, "open=8[]", groupLines(resp.Meta.Groups, "status"))
+	require.Equal(t, "open=8[] done=4[] archived=1[] -=1[]", groupLines(resp.Meta.Groups, "status"))
 }
 
 // FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.

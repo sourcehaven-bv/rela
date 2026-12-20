@@ -166,7 +166,7 @@ func assertSearchPlanMatchesGoPath(t *testing.T, newApp func(*testing.T) *App) {
 						t.Fatalf("planSearch ok = %v, want %v", ok, tc.plans)
 					}
 					opts := queryOptions{limit: pg.limit, exactType: tc.exactType, offset: pg.offset}
-					got, gotTotal, _, err := app.queries.searchPage(ctx, tc.query, opts)
+					got, gotTotal, _, err := app.queries.searchPage(ctx, testSearch(tc.query), opts)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -232,7 +232,7 @@ func assertSearchPositionMatchesGoPath(t *testing.T, newApp func(*testing.T) *Ap
 				}
 				ids := append(entityIDs(want), "TASK-99", "alice")
 				for _, id := range ids {
-					pos, found, handled, err := app.queries.searchPosition(ctx, tc.query, tc.exactType, id)
+					pos, found, handled, err := app.queries.searchPosition(ctx, testSearch(tc.query), tc.exactType, id)
 					if err != nil {
 						t.Fatal(err)
 					}
@@ -275,7 +275,7 @@ func TestSearchPlan_HidesUnreadableRows(t *testing.T) {
 
 	t.Run("page and total", func(t *testing.T) {
 		for _, limit := range []int{0, 1} {
-			rows, total, _, err := app.queries.searchPage(alice, query, queryOptions{limit: limit})
+			rows, total, _, err := app.queries.searchPage(alice, testSearch(query), queryOptions{limit: limit})
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -291,7 +291,7 @@ func TestSearchPlan_HidesUnreadableRows(t *testing.T) {
 	})
 
 	t.Run("position of a hidden row", func(t *testing.T) {
-		_, found, handled, err := app.queries.searchPosition(alice, query, "", "TASK-01")
+		_, found, handled, err := app.queries.searchPosition(alice, testSearch(query), "", "TASK-01")
 		if err != nil || !handled || found {
 			t.Fatalf("searchPosition(TASK-01) = found %v, handled %v, err %v; want handled and not found",
 				found, handled, err)
@@ -311,7 +311,7 @@ func TestSearchPlan_HidesUnreadableRows(t *testing.T) {
 		"no gate": withACLEnforced(aliceCtx()),
 	} {
 		t.Run(name, func(t *testing.T) {
-			rows, total, _, err := app.queries.searchPage(ctx, query, queryOptions{})
+			rows, total, _, err := app.queries.searchPage(ctx, testSearch(query), queryOptions{})
 			if err != nil {
 				t.Fatal(err)
 			}

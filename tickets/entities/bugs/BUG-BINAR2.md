@@ -4,7 +4,13 @@ type: bug
 title: 'Search structured filters and sort: match hidden field values'
 description: /_search structured terms such as status:value match values of fields the principal cannot see, so a hidden value can be recovered by search.
 priority: high
-status: backlog
+why1: 'handleV1Search and the search scope of _position pass the caller''s query to the search readers without checking the properties its filter terms and sort: name.'
+why2: The search query path is shared with operator-authored queries (dashboard cards, nav scopes, next-action) that may compare hidden fields by design, so the parser cannot refuse them.
+why3: BUG-WJSYQT gated the list edge (filter[] and sort) but not the other edges that accept a caller-written condition.
+why4: Field visibility for caller-written conditions is enforced per edge and nothing lists those edges.
+prevention: Gate every caller-written search term and sort key at the request edge with the list gate's FieldVisibleOnEveryRow check; corpus tests cover /_search and _position on the store and Go paths.
+started: "2026-12-20"
+status: in-progress
 ---
 
 ## Description
@@ -18,9 +24,9 @@ the structured terms and `sort:` of `/_search` are not.
 The same raw evaluation reaches `_position?scope=search`. It resolves the scope
 through `searchPosition` or, when the store cannot answer the query, through
 `executeQueryWith`, so its prev/next neighbours and its total are computed from
-a search filtered and sorted on raw values. A guess at a hidden value can
-be confirmed by whether an entity is in scope, and the order of prev/next
-discloses the hidden sort key.
+a search filtered and sorted on raw values. A guess at a hidden value can be
+confirmed by whether an entity is in scope, and the order of prev/next discloses
+the hidden sort key.
 
 ## Fix
 
@@ -31,7 +37,7 @@ structured term and every `sort:` key before the searcher runs, answering 400
 `structuredPlan`. A query the plan accepts (equality filters and sorts on
 declared properties) never reaches `executeQueryWith`, and its page,
 `meta.total` and position come from the store path. So the gate must sit before
-`structuredPlan`, or at one parse point shared by `searchPage`,
-`searchPosition` and `executeQueryWith`. It must cover the page, the count and
-the position (RR-ZWWATR9). Pin with corpus cases for `/_search` and for
+`structuredPlan`, or at one parse point shared by `searchPage`, `searchPosition`
+and `executeQueryWith`. It must cover the page, the count and the position
+(RR-ZWWATR9). Pin with corpus cases for `/_search` and for
 `_position?scope=search`, on both the store path and the Go path.

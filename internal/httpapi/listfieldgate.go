@@ -485,6 +485,7 @@ func configuredFieldUses(cfg *Config, meta *metamodel.Metamodel) []configuredFie
 			}
 		}
 	}
+	uses = append(uses, dashboardQueryFieldUses(cfg, meta)...)
 	for _, nav := range dataentryconfig.AllNavEntitiesEntries(cfg) {
 		for _, spec := range dataentryconfig.EffectiveNavSort(nav, meta) {
 			add(fmt.Sprintf("sidebar entities %q", nav.Entities), nav.Entities, spec.Property)
