@@ -29,3 +29,26 @@ func TestRenderRequiresProject(t *testing.T) {
 		t.Error("render must require a project (it binds *readServices); add it to requiresProject")
 	}
 }
+
+func TestRunsJobWorkers(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want bool
+	}{
+		{[]string{"scheduler"}, true},
+		{[]string{"show", "scheduler"}, false},
+		{[]string{"analyze", "gaps"}, false},
+	} {
+		parser, err := kong.New(&CLI{}, kong.Vars{"version": "test"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ktx, err := parser.Parse(tc.args)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := runsJobWorkers(ktx); got != tc.want {
+			t.Errorf("%v: runsJobWorkers = %t, want %t", tc.args, got, tc.want)
+		}
+	}
+}
