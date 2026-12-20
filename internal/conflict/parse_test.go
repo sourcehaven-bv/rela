@@ -204,7 +204,7 @@ to: REQ-003
 `
 
 	// Use a relation-style path
-	path := "/project/relations/REQ-001--depends-on--conflict.md"
+	path := "/project/relations/REQ-001@published--depends-on--conflict.md"
 
 	cf, err := ParseConflictedContent(path, content, nil)
 	if err != nil {
@@ -218,6 +218,11 @@ to: REQ-003
 		t.Fatal("Theirs.Relation is nil")
 	}
 
+	if cf.Ours.Relation.FromFace != "published" || cf.Theirs.Relation.FromFace != "published" ||
+		resolveRelation(cf, &Resolution{}).FromFace != "published" {
+
+		t.Fatal("lost published source face")
+	}
 	if cf.Ours.Relation.From != "REQ-001" {
 		t.Errorf("Ours.Relation.From = %q, want REQ-001", cf.Ours.Relation.From)
 	}
