@@ -78,7 +78,7 @@ func (s *luaStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 	// migrate() call before it writes anything.
 	installGraphReads(ctx, ls, x.Store)
 	if loadErr := ls.DoString(string(src)); loadErr != nil {
-		return res, fmt.Errorf("load script: %w", loadErr)
+		return res, x.scriptError("load script", loadErr)
 	}
 	migrateFn := ls.GetGlobal("migrate")
 	if migrateFn.Type() != lua.LTFunction {
@@ -92,7 +92,7 @@ func (s *luaStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 		ls.Push(migrateFn)
 		ls.Push(entityToTable(ls, e))
 		if callErr := ls.PCall(1, 1, nil); callErr != nil {
-			return false, fmt.Errorf("migrate(): %w", callErr)
+			return false, x.scriptError("migrate()", callErr)
 		}
 		ret := ls.Get(-1)
 		ls.Pop(1)

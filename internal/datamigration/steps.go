@@ -778,8 +778,8 @@ func applyFaceMove(ctx context.Context, s store.Store, e *entity.Entity, to stri
 	}
 	if len(del.DeletedRelations) > 0 {
 		r := del.DeletedRelations[0]
-		return fmt.Errorf("%s: removing face %q also removed relation %q to %q (properties %v), "+
-			"which the move did not carry", e.ID, e.Face, r.Type, r.To, r.Properties)
+		return fmt.Errorf("%s: removing face %q also removed relation %q to %q, "+
+			"which the move did not carry", e.ID, e.Face, r.Type, r.To)
 	}
 	return nil
 }
@@ -1243,7 +1243,7 @@ func (s *convertStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 		if !has || v == nil {
 			return false, nil
 		}
-		converted, changed, note := s.convertValue(v)
+		converted, changed, note := s.convertValue(x, v)
 		if note != "" {
 			res.Notes = append(res.Notes, fmt.Sprintf("%s: %s", e.ID, note))
 		}
@@ -1258,7 +1258,7 @@ func (s *convertStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 
 // convertValue coerces one stored value. Unconvertible values are LEFT IN
 // PLACE with a note — a migration never destroys data it cannot transform.
-func (s *convertStep) convertValue(v any) (out any, changed bool, note string) {
+func (s *convertStep) convertValue(x *Exec, v any) (out any, changed bool, note string) {
 	// Restructure list-ness first, then coerce each scalar.
 	items, wasList := v.([]any)
 	if !wasList {
@@ -1269,7 +1269,7 @@ func (s *convertStep) convertValue(v any) (out any, changed bool, note string) {
 	for _, item := range items {
 		c, ok := coerceScalar(item, s.ToType, s.FromFormat, s.ToFormat)
 		if !ok {
-			return v, false, fmt.Sprintf("cannot convert %v to %s — left unchanged", item, s.ToType)
+			return v, false, fmt.Sprintf("cannot convert %s to %s — left unchanged", x.valueText(item), s.ToType)
 		}
 		if c != item {
 			anyChanged = true

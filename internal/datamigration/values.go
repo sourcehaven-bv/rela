@@ -1,0 +1,43 @@
+package datamigration
+
+import (
+	"errors"
+	"fmt"
+	"regexp"
+
+	lua "github.com/yuin/gopher-lua"
+)
+
+// hiddenValue stands in for a stored property value in operator-facing text.
+// Migration output ends up in deploy logs, and a stored value can be
+// personal data, so messages name the entity, property or relation and leave
+// the value out unless the operator opts in with --show-values.
+const hiddenValue = "a stored value (hidden; --show-values prints it)"
+
+// valueText renders a stored value for a note or an error: the value itself
+// only when the operator opted in.
+func (x *Exec) valueText(v any) string {
+	if x.ShowValues {
+		return fmt.Sprintf("%q", fmt.Sprint(v))
+	}
+	return hiddenValue
+}
+
+var luaErrorLine = regexp.MustCompile(`^[^\n:]*:(\d+):`)
+
+// scriptError wraps an error a `lua:` step's script raised. Its message is
+// operator-written text that can quote property values, so without
+// --show-values only the line it came from is kept. A syntax error carries
+// only source text and is kept whole.
+func (x *Exec) scriptError(op string, err error) error {
+	var apiErr *lua.ApiError
+	if x.ShowValues || !errors.As(err, &apiErr) || apiErr.Type != lua.ApiErrorRun {
+		return fmt.Errorf("%s: %w", op, err)
+	}
+	at := ""
+	if m := luaErrorLine.FindStringSubmatch(lua.LVAsString(apiErr.Object)); m != nil {
+		at = " at line " + m[1]
+	}
+	return fmt.Errorf("%s: the script raised an error%s; its message is hidden because it can "+
+		"hold property values (--show-values prints it)", op, at)
+}

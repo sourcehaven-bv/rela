@@ -79,8 +79,8 @@ func (s *canonicalizeDatesStep) Run(ctx context.Context, x *Exec) (StepResult, e
 				}
 				out, rewrote, unread := canonicalDateValue(pd, v)
 				for _, u := range unread {
-					res.Notes = append(res.Notes, fmt.Sprintf("%s: %s.%s: cannot read %v as a date — left unchanged",
-						e.ID, typ, name, u))
+					res.Notes = append(res.Notes, fmt.Sprintf("%s: %s.%s: cannot read %s as a date — left unchanged",
+						e.ID, typ, name, x.valueText(u)))
 				}
 				if rewrote {
 					e.Properties[name] = out

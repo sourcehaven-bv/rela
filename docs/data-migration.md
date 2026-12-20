@@ -602,6 +602,13 @@ git add schema.yaml migrations/ && git commit
 Commit `migrations/applied.json` along with the migration: on the filesystem
 backend it is how a clone knows what has already run.
 
+The output of `rela migrate data` names entities, properties and relations,
+but not stored values. A note such as "cannot convert a stored value" or a
+`lua:` script error leaves the value out, because the output can end up in a
+deploy log and a value can be personal data. A script error keeps only the
+line it came from. To see the values while you debug locally, add
+`--show-values`.
+
 `gen` diffs the recorded projection against the live schema and emits
 best guesses: same-shaped remove+add pairs become `rename_property` /
 `rename_entity_type` steps marked `# GUESS`, enum replacements become
