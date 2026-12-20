@@ -1,6 +1,7 @@
 package datamigration
 
 import (
+	"fmt"
 	"maps"
 	"strings"
 	"testing"
@@ -265,6 +266,35 @@ func TestMigrateFace_ReportsRowsOutsideTheDeclaredValueSet(t *testing.T) {
 	}
 	if _, err := st.GetEntity(ctx, entity.Ref{ID: "TSK-4"}); err != nil {
 		t.Errorf("TSK-4 should have been left in place: %v", err)
+	}
+}
+
+// A value outside the declared set is stored data, possibly personal, so the
+// note counts the row and names the property but leaves the value out unless
+// ShowValues is set.
+func TestMigrateFace_NotesHideUncoveredValues(t *testing.T) {
+	for _, show := range []bool{false, true} {
+		t.Run(fmt.Sprintf("show=%v", show), func(t *testing.T) {
+			st := seedStore(t)
+			if err := st.CreateEntity(t.Context(), &entity.Entity{
+				ID: "TSK-5", Type: "task", Properties: map[string]any{"title": "five", "status": "Jansen"},
+			}); err != nil {
+				t.Fatalf("seed: %v", err)
+			}
+			r := newTestRunner(t, Deps{Store: st, State: newFakeKV(), Audit: audit.NewMemory(), ShowValues: show})
+			f := mustParse(t, testName("faces"), mustFileYAML(t, metaV1(), facedV1(), migrateTaskFaces))
+			res, err := r.Run(t.Context(), []*File{f}, false)
+			if err != nil {
+				t.Fatalf("Run: %v", err)
+			}
+			notes := strings.Join(res.Files[0].Steps[0].Notes, "\n")
+			if got := strings.Contains(notes, "Jansen"); got != show {
+				t.Fatalf("notes contain the value = %v, want %v: %q", got, show, notes)
+			}
+			if !strings.Contains(notes, "status") {
+				t.Fatalf("notes do not name the property: %q", notes)
+			}
+		})
 	}
 }
 

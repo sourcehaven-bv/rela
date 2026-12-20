@@ -95,6 +95,9 @@ type Deps struct {
 	// though dry-runs never touch it: a destructive path must not lose its
 	// serialization to a forgotten wiring line.
 	Lock MigrationLock
+	// ShowValues puts stored property values in notes and errors. Off by
+	// default: run output lands in deploy logs (see hiddenValue).
+	ShowValues bool
 }
 
 // Runner executes a resolved migration plan against one store.
@@ -191,12 +194,13 @@ func (r *Runner) Run(ctx context.Context, plan []*File, apply bool) (*RunResult,
 	}
 	for _, f := range plan {
 		x := &Exec{
-			Store:    r.deps.Store,
-			Apply:    apply,
-			ScriptFS: r.deps.ScriptFS,
-			Computed: r.computed,
-			capture:  r.newCapturer(f.Name),
-			refs:     refs,
+			Store:      r.deps.Store,
+			Apply:      apply,
+			ScriptFS:   r.deps.ScriptFS,
+			Computed:   r.computed,
+			ShowValues: r.deps.ShowValues,
+			capture:    r.newCapturer(f.Name),
+			refs:       refs,
 		}
 		fr := FileResult{Name: f.Name}
 		for _, step := range f.Steps {
@@ -344,8 +348,10 @@ type Exec struct {
 	Apply    bool
 	ScriptFS fs.FS
 	Computed *computed.Set
-	capture  *capturer
-	refs     sideRefs
+	// ShowValues: see [Deps.ShowValues].
+	ShowValues bool
+	capture    *capturer
+	refs       sideRefs
 
 	// claimed holds, per entity type, the ids a filtered rename_entity_type
 	// would move in a dry run. A later step of the same split leaves them

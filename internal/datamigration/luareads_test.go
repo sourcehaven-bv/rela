@@ -38,13 +38,14 @@ func runReads(t *testing.T, st store.Store, f *File, fsys fstest.MapFS) StepResu
 }
 
 // runReadsErr applies f to st and returns the run error, failing if there is
-// none.
+// none. It runs with ShowValues, because a script error's message is hidden
+// without it and these tests read the binding's message.
 func runReadsErr(t *testing.T, st store.Store, script string) error {
 	t.Helper()
 	f, fsys := readsFixture(t,
 		"  - lua: {entity: task, script: migrations/r.lua}\n",
 		map[string]string{"migrations/r.lua": script})
-	r := newTestRunner(t, Deps{Store: st, Meta: metaV1(), ScriptFS: fsys})
+	r := newTestRunner(t, Deps{Store: st, Meta: metaV1(), ScriptFS: fsys, ShowValues: true})
 	_, err := r.Run(t.Context(), []*File{f}, false)
 	if err == nil {
 		t.Fatal("Run succeeded, want an error")

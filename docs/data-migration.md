@@ -405,7 +405,8 @@ difference from `migrate_face`. That step runs in the same file as the
 unrecoverable. Nothing is dropped here: a value you leave out keeps its rows
 where they are, still reported by `analyze`, still fixable by re-running with a
 wider mapping. Rows whose value is unset or outside the mapping are reported
-rather than given a guessed face.
+rather than given a guessed face. The report counts them and leaves their
+values out; add `--show-values` to list the values.
 
 A destination that already holds different content is refused, naming the id —
 the entity has two distinct states, so this is a merge to decide rather than a
@@ -601,6 +602,14 @@ git add schema.yaml migrations/ && git commit
 
 Commit `migrations/applied.json` along with the migration: on the filesystem
 backend it is how a clone knows what has already run.
+
+The output of `rela migrate data` names entities, properties and relations,
+but not stored values. A note such as "cannot convert a stored value" or a
+`lua:` script error leaves the value out, because the output can end up in a
+deploy log and a value can be personal data. A script error keeps only the
+line it came from, and `print()` in a script prints nothing. A `migrate_face`
+step counts the rows with a value outside its mapping without listing the
+values. To see the values while you debug locally, add `--show-values`.
 
 `gen` diffs the recorded projection against the live schema and emits
 best guesses: same-shaped remove+add pairs become `rename_property` /

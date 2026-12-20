@@ -1927,6 +1927,7 @@ rela migrate gc --scan --apply   # full-scan for orphans, then delete expired on
 | `gen`   | `--description` | One-line description embedded in the migration file |
 | `gen`   | `--stdout` | Print the draft instead of writing `migrations/<name>` |
 | `data`  | `--apply` | Execute (default is a dry-run preview with per-step counts) |
+| `data`  | `--show-values` | Print stored property values in notes and errors (default leaves them out, because the output can reach deploy logs) |
 | `baseline` | `--apply` | Record the baseline (default is a dry-run preview) |
 | `gc`    | `--apply` | Delete expired orphaned data (default is a dry-run preview) |
 | `gc`    | `--scan`  | Full-scan the store for orphans not yet in the drift ledger |

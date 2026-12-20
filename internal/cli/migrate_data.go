@@ -217,10 +217,11 @@ func (c *MigrateGenCmd) Run(ctx context.Context, svc *writeServices) error {
 // MigrateDataCmd resolves and runs the pending migration chain. Dry-run by
 // default; --apply executes.
 type MigrateDataCmd struct {
-	Apply bool `help:"Apply the migrations (default is a dry-run preview)."`
+	Apply      bool `help:"Apply the migrations (default is a dry-run preview)."`
+	ShowValues bool `help:"Print stored property values in notes and errors (off: output can reach deploy logs)."`
 }
 
-// Run executes `rela migrate data [--apply]`.
+// Run executes `rela migrate data [--apply] [--show-values]`.
 func (c *MigrateDataCmd) Run(ctx context.Context, svc *writeServices) error {
 	lock := migrationLock(svc)
 	files, err := loadDataMigrations(ctx, svc)
@@ -296,16 +297,17 @@ func (c *MigrateDataCmd) Run(ctx context.Context, svc *writeServices) error {
 	}
 
 	runner, err := datamigration.NewRunner(datamigration.Deps{
-		Store:     svc.Store,
-		Meta:      svc.Meta,
-		State:     svc.State,
-		MigState:  svc.MigState,
-		Audit:     svc.Audit,
-		ScriptFS:  scriptFS,
-		Versions:  versionCaptureFor(svc),
-		Comments:  svc.Comments,
-		Proposals: svc.Proposals,
-		Lock:      lock,
+		Store:      svc.Store,
+		Meta:       svc.Meta,
+		State:      svc.State,
+		MigState:   svc.MigState,
+		Audit:      svc.Audit,
+		ScriptFS:   scriptFS,
+		Versions:   versionCaptureFor(svc),
+		Comments:   svc.Comments,
+		Proposals:  svc.Proposals,
+		Lock:       lock,
+		ShowValues: c.ShowValues,
 	})
 	if err != nil {
 		return err
@@ -438,10 +440,11 @@ func versionCaptureFor(svc *writeServices) datamigration.VersionCapture {
 // stranded by history — written before the type declared faces:, hand-edited,
 // imported or seeded — which `rela analyze` reports as bare-row-on-faced-type.
 type MigrateAdoptFaceCmd struct {
-	Entity   string            `required:"" help:"Entity type whose stranded rows to adopt."`
-	Property string            `required:"" help:"Property whose value names the destination face."`
-	Map      map[string]string `required:"" help:"Value-to-face mapping (repeatable: --map draft=draft)."`
-	Apply    bool              `help:"Perform the moves (default is a dry-run preview)."`
+	Entity     string            `required:"" help:"Entity type whose stranded rows to adopt."`
+	Property   string            `required:"" help:"Property whose value names the destination face."`
+	Map        map[string]string `required:"" help:"Value-to-face mapping (repeatable: --map draft=draft)."`
+	Apply      bool              `help:"Perform the moves (default is a dry-run preview)."`
+	ShowValues bool              `help:"Print the uncovered property values in notes (off: output can reach deploy logs)."`
 }
 
 // Run executes `rela migrate adopt-face`.
@@ -456,10 +459,11 @@ func (c *MigrateAdoptFaceCmd) Run(ctx context.Context, svc *writeServices) error
 		State:     svc.State,
 		Lock:      migrationLock(svc),
 	}, datamigration.AdoptRequest{
-		Entity:   c.Entity,
-		Property: c.Property,
-		Mapping:  c.Map,
-		Apply:    c.Apply,
+		Entity:     c.Entity,
+		Property:   c.Property,
+		Mapping:    c.Map,
+		Apply:      c.Apply,
+		ShowValues: c.ShowValues,
 	})
 	if err != nil {
 		return err
