@@ -354,8 +354,8 @@ func desktopPrincipalResolver() httpapi.PrincipalResolver {
 }
 
 // newDesktopApp builds the data-entry app for svc, wired for the desktop.
-// Commands run ungated: the app serves no network listener, so the server
-// host is the user's own machine.
+// Previews use the tenant-mode command authorizer. In ordinary desktop
+// projects, commands run ungated on the user's own machine.
 func newDesktopApp(
 	fsys storage.FS, projCtx *project.Context, svc *appbuild.Services, preview bool,
 ) (*httpapi.App, error) {
