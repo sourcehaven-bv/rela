@@ -23,6 +23,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/queryplan"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -1069,17 +1070,11 @@ func applyV1Filters(entities []*entityPkg.Entity, query gatedListQuery) ([]*enti
 // value with no calendar day is not readable.
 func orderedFilterText(def *metamodel.EntityDef, property string, v any) (string, bool) {
 	if def != nil {
-		if pd, ok := def.Properties[property]; ok && isoDateProperty(pd) {
+		if pd, ok := def.Properties[property]; ok && queryplan.IsISODate(pd) {
 			return store.CalendarDay(v)
 		}
 	}
 	return fmt.Sprintf("%v", v), true
-}
-
-// isoDateProperty reports whether pd is a scalar date in the default
-// YYYY-MM-DD format, the one date shape the store orders by its text.
-func isoDateProperty(pd metamodel.PropertyDef) bool {
-	return pd.Type == metamodel.PropertyTypeDate && !pd.List && pd.GetDateFormat() == metamodel.DefaultDateFormat
 }
 
 // parseSortParam parses the `sort=` query param into ordered sort specs:

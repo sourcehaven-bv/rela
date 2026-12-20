@@ -2879,9 +2879,11 @@ Rules:
 - An ordered filter (`lt`, `lte`, `gt`, `gte`) on a `date` in the default
   format reads only a stored day, `YYYY-MM-DD`. A row whose date holds a
   timestamp, such as `2026-01-15T10:00`, never matches it; the
-  `canonicalize_dates` migration step rewrites such values. With a bound that
-  is a day, such as `2026-01-15` or `$today`, the store applies the filter in
-  its query and pages the list itself.
+  `canonicalize_dates` migration step rewrites such values. A bound that is a
+  day, such as `2026-01-15` or `$today`, lets the store apply the filter in
+  its query and page the list itself, unless something else in the request
+  needs the slower path (a search text, a page scope, or a condition the
+  store cannot answer). `$today`, `$tomorrow` and `$yesterday` are UTC days.
 - Multi-value filters use the repeated array form (`filter[prop][in][]=a&…`).
   Only `in` and `ne` join all repeated values; other operators take
   last-write-wins if a key appears multiple times.
@@ -10141,6 +10143,8 @@ The state is in the URL, so a link shares it.
 - A matching child of a dropped parent becomes a root row.
 - A drilled root stays in the chart, whether or not it matches.
 - `q` searches the id and the text properties of each row, not its body.
+- A date range filter reads dates as a list does: a stored timestamp in a
+  `date` property never matches it (see [URL Sync for Filters](#url-sync-for-filters)).
 - A filter applies to the source types that have the property. `filter_controls`
   take property controls only; a relation control is not offered.
 - A filter on a property no source type has is refused with `invalid_filter`.

@@ -87,7 +87,12 @@ func (l lowerer) dateOperand(c predicate.Comparison) (at time.Time, reason strin
 // YYYY-MM-DD format on every type, the one date whose stored text the
 // store can order.
 func isoDateOnEveryType(meta *metamodel.Metamodel, types []string, prop string) bool {
-	return everyTypeProp(meta, types, prop, func(pd metamodel.PropertyDef) bool {
-		return !pd.List && pd.Type == metamodel.PropertyTypeDate && pd.GetDateFormat() == metamodel.DefaultDateFormat
-	})
+	return everyTypeProp(meta, types, prop, IsISODate)
+}
+
+// IsISODate reports whether pd is a scalar date in the default YYYY-MM-DD
+// format: the one date shape [store.OrderDate] orders by its text. A list
+// filter and a condition decide date pushdown with this same check.
+func IsISODate(pd metamodel.PropertyDef) bool {
+	return !pd.List && pd.Type == metamodel.PropertyTypeDate && pd.GetDateFormat() == metamodel.DefaultDateFormat
 }

@@ -30,8 +30,10 @@ import (
 // and that is a matter of eligibility, not of translation cleverness: the
 // plan only pushes what both sides evaluate identically. Equality and
 // inequality on scalar STRING-shaped properties (string, enum, date,
-// datetime, custom types) compare byte-for-byte on both sides, and so does a
-// range on a default-format date with a calendar-day bound; ordering by
+// datetime, custom types) compare byte-for-byte on both sides. A range on a
+// default-format date with a calendar-day bound agrees too: both read the
+// stored day with store.CalendarDay, and YYYY-MM-DD text sorts as the days
+// do; ordering by
 // such a property is byte-wise on both sides with absent values last (see
 // applyV1Sorting). A relation filter by target id is pushed as a gated
 // traversal ([lowerRelationFilters], TKT-ZKPA1E). Anything else — integers
@@ -161,7 +163,7 @@ func planListPushdown(
 // UTC midnights, which is [store.OrderDate]'s byte order. Any other type or
 // bound declines.
 func dateRangePredicate(pd metamodel.PropertyDef, property, operator, value string) (store.PropPredicate, bool) {
-	if !isoDateProperty(pd) || !store.IsCalendarDate(value) {
+	if !queryplan.IsISODate(pd) || !store.IsCalendarDate(value) {
 		return store.PropPredicate{}, false
 	}
 	var op store.PropOp
@@ -172,8 +174,10 @@ func dateRangePredicate(pd metamodel.PropertyDef, property, operator, value stri
 		op = store.PropGreaterEqual
 	case "lt":
 		op = store.PropLess
-	default:
+	case "lte":
 		op = store.PropLessEqual
+	default:
+		return store.PropPredicate{}, false
 	}
 	return store.PropPredicate{Property: property, Op: op, Value: value, Kind: store.OrderDate}, true
 }
