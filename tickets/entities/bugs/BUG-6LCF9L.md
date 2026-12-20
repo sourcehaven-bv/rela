@@ -18,7 +18,8 @@ why3: Violation had no field for a per-entity explanation. Description was the o
 why4: The two facts have different scopes — the rule description is per-rule, the script message is per-violation — but they were modelled as one field, so every renderer had to pick one to lose. Which one it lost depended on whether it grouped (table lost the message) or serialized flat (JSON lost the description).
 why5: 'Systemic: a value whose cardinality differs from its container was folded into an existing field instead of getting its own, and no test asserted the two coexist. The Lua tests only ever checked the script message, using Description as the place to find it, so they passed in the presence of the bug and encoded it as expected behaviour.'
 prevention: 'P2: Violation.Message holds the per-entity text and Description stays the rule''s; carried through validator.RuleViolation, the data-entry wire (ruleMessage) and MCP. P4: TestLuaValidation_MessageAndDescriptionAreSeparate asserts both fields on one violation, and TestNonLuaViolation_HasNoMessage pins the empty case so renderers can rely on it. Both fail if either field is folded back into the other.'
-status: backlog
+completed: "2026-12-20"
+status: done
 ---
 
 A Lua rule's message answers "what is wrong with THIS entity"; the rule's
@@ -46,5 +47,5 @@ form: the rule description is then the whole finding, and a trailing separator
 would suggest text that is not there.
 
 `rela validate` additionally took each rule heading from an arbitrary
-violation's Description, which while Lua messages lived there meant one
-entity's message was shown as if it were the rule. Now well-defined.
+violation's Description, which while Lua messages lived there meant one entity's
+message was shown as if it were the rule. Now well-defined.

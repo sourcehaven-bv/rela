@@ -3,7 +3,7 @@ id: TKT-8WOAFRM
 type: ticket
 title: Upgrade every Storybook package to 11 together
 kind: chore
-status: backlog
+status: wont-fix
 ---
 
 ## Description
@@ -12,3 +12,8 @@ status: backlog
 
 Upgrade `storybook` and every `@storybook/*` package to 11 in one change, and
 group them in the Dependabot configuration so they are always bumped together.
+
+## Disposition
+
+The coordinated Storybook 11 upgrade landed in #571. After #335 rela no longer
+owns these packages or their Dependabot grouping.

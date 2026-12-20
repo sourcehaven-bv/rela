@@ -5,7 +5,7 @@ title: 'Property test and fix: DynamicForm across entity changes'
 kind: test
 priority: high
 effort: m
-status: backlog
+status: wont-fix
 ---
 
 ## Description
@@ -17,3 +17,9 @@ property first, then fix.
 
 Part of the SPA property-testing plan. Start after TKT-7LTLHW3 merges; it
 provides the fake API, the contract test and the scheduler setup.
+
+## Disposition
+
+DynamicForm and its client-side autosave tests moved to rela-deck with the UI
+split (#335). Any remaining client work belongs there. This closes only the
+rela-side request.
