@@ -112,3 +112,18 @@ func TestCopy_UnguardedCopyPassesTheFieldGate(t *testing.T) {
 		}
 	})
 }
+
+// TestCopy_GuardedCrossEntityCopyPassesTheFieldGate: a guard stands in for
+// the field check only where it stands in for the write check, so a guarded
+// cross-entity copy is judged like an unguarded one.
+func TestCopy_GuardedCrossEntityCopyPassesTheFieldGate(t *testing.T) {
+	t.Parallel()
+	ctx := context.Background()
+	mgr, st := newCopyFieldGateManager(t, &recordingGate{denied: map[string]bool{"title": true}})
+	seedRaw(ctx, t, st, &entity.Entity{ID: "TKT-1", Type: "ticket", Properties: map[string]any{"title": "T"}})
+	if _, err := mgr.CopyState(ctx, entitymanager.CopyRequest{
+		Definition: "guarded-spawn", SourceID: "TKT-1", TargetID: "PAGE-9",
+	}); err == nil {
+		t.Fatal("expected the field gate to refuse the guarded cross-entity copy")
+	}
+}

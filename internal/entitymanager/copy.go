@@ -780,13 +780,13 @@ func (ce *copyEngine) buildCopyTarget(
 	return nil
 }
 
-// checkCopyFieldWrites passes the properties and body an unguarded copy
+// checkCopyFieldWrites passes the properties and body a copy
 // changes on its target through the field write gate, as a create or a patch
 // of those values would (BUG-KABQT1). Only a field-gated handle asks, like
-// every other write. A guarded copy skips it: its permission authorizes the
-// declared mapping as a whole.
+// every other write. A copy whose guard stands in for the write check
+// (guardAuthorizes) skips it: the guard authorizes the declared mapping.
 func (ce *copyEngine) checkCopyFieldWrites(ctx context.Context, plan *copyPlan, target *entity.Entity) error {
-	if plan.def.Guard.Permission != "" || !fieldGated(ce.m) {
+	if plan.guardAuthorizes || !fieldGated(ce.m) {
 		return nil
 	}
 	var before map[string]any
