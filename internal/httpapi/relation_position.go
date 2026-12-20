@@ -79,17 +79,7 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 		writeGateError(w, r, err)
 		return
 	}
-	sources := req.sources
-	if req.incoming {
-		if sources, err = siblingSources(r.Context(), h.affordances, req.key.Type, siblings); err != nil {
-			writeGateError(w, r, err)
-			return
-		}
-	}
-	order := map[string]any{prop: 0.0}
-	source, denial := h.affordances.relationMetaDenial(r.Context(), sources, req.key.Type, order, nil)
-	if denial != nil {
-		h.denyAfford(r.Context(), w, r, source, *denial)
+	if !orderKeyAllowed(w, r, h, req.key.Type, req.sources, siblings, req.incoming, prop) {
 		return
 	}
 	pos.Among = make([]entityPkg.RelationKey, 0, len(siblings))
@@ -102,6 +92,7 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 	case err == nil:
 		w.WriteHeader(http.StatusNoContent)
 	case writeForbiddenIfACLDenied(w, r, err):
+	case writeFieldWriteRefused(w, r, err):
 	case errors.Is(err, entitymanager.ErrOrderRefNotSibling):
 		writeV1Error(w, r, http.StatusNotFound, "not_found", entityNotFoundTitle, "")
 	case errors.Is(err, entitymanager.ErrInvalidOrderPosition):
@@ -115,6 +106,104 @@ func writeRelationPosition(w http.ResponseWriter, r *http.Request, h *writeHandl
 		slog.ErrorContext(r.Context(), "relation move failed", "relation", req.key.Type, "err", err)
 		writeV1Error(w, r, http.StatusInternalServerError, "internal_error", "Could not move the relation", "")
 	}
+}
+
+// orderKeyDenial runs the meta-field affordance gate on the order key prop
+// for every source whose edge a reorder may rewrite: own on the outgoing
+// side, the source of each edge in siblings on the incoming side, since a
+// densify or a renumber there rewrites edges of other sources. It returns
+// the source row that refused and the refusal, or a read fault.
+func orderKeyDenial(
+	ctx context.Context, h *writeHandler, relType string, own []relationSource,
+	siblings []*entityPkg.Relation, incoming bool, prop string,
+) (*entityPkg.Entity, *AffordanceDenialError, error) {
+	sources := own
+	if incoming {
+		var err error
+		if sources, err = siblingSources(ctx, h.affordances, relType, siblings); err != nil {
+			return nil, nil, err
+		}
+	}
+	order := map[string]any{prop: 0.0}
+	source, denial := h.affordances.relationMetaDenial(ctx, sources, relType, order, nil)
+	return source, denial, nil
+}
+
+// orderKeyAllowed is [orderKeyDenial] that answers a refusal or a read
+// fault itself, and reports whether the write may continue.
+func orderKeyAllowed(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, relType string, own []relationSource,
+	siblings []*entityPkg.Relation, incoming bool, prop string,
+) bool {
+	source, denial, err := orderKeyDenial(r.Context(), h, relType, own, siblings, incoming, prop)
+	return orderGateAnswered(w, r, h, source, denial, err)
+}
+
+// renumberOrderDenial is [orderKeyDenial] for the renumber an explicit
+// incoming order write in meta may cause (BUG-T0MFVJG): when the new value
+// collapses a gap among the edges into the target that the principal can
+// read, the order key must be writable for the source of each. It is an
+// early 403 only. The manager judges the renumber again from its own read,
+// with the update ACL and the order key, and that plan is the decision.
+func renumberOrderDenial(
+	ctx context.Context, h *writeHandler, key entityPkg.RelationKey, meta map[string]any,
+) (*entityPkg.Entity, *AffordanceDenialError, error) {
+	prop := orderPropertyOf(h.schema().Meta, key.Type, true)
+	value, set := meta[prop]
+	if prop == "" || !set {
+		return nil, nil, nil
+	}
+	siblings, err := visibleSiblings(ctx, h, key, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	if !entitymanager.RenumberFollows(siblings, key, prop, value) {
+		return nil, nil, nil
+	}
+	return orderKeyDenial(ctx, h, key.Type, nil, siblings, true, prop)
+}
+
+// renumberOrderAllowed is [renumberOrderDenial] for the single-relation
+// PATCH: it answers a refusal or a read fault itself, and reports whether
+// the write may continue.
+func renumberOrderAllowed(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, key entityPkg.RelationKey, meta map[string]any,
+) bool {
+	source, denial, err := renumberOrderDenial(r.Context(), h, key, meta)
+	return orderGateAnswered(w, r, h, source, denial, err)
+}
+
+// bulkRenumberGate is [renumberOrderDenial] for the relations wrapper of an
+// entity PATCH. It returns the refusal as an error, and a read fault as a
+// gateFaultError, as [affordanceService.validateRelationOps] reports them.
+func bulkRenumberGate(h *writeHandler) renumberGate {
+	return func(ctx context.Context, key entityPkg.RelationKey, meta map[string]any) error {
+		_, denial, err := renumberOrderDenial(ctx, h, key, meta)
+		switch {
+		case err != nil:
+			return &gateFaultError{err: err}
+		case denial != nil:
+			return denial
+		}
+		return nil
+	}
+}
+
+// orderGateAnswered answers a refusal with 403 and a read fault with the
+// gate error, and reports whether the write may continue.
+func orderGateAnswered(
+	w http.ResponseWriter, r *http.Request, h *writeHandler, source *entityPkg.Entity,
+	denial *AffordanceDenialError, err error,
+) bool {
+	switch {
+	case err != nil:
+		writeGateError(w, r, err)
+		return false
+	case denial != nil:
+		h.denyAfford(r.Context(), w, r, source, *denial)
+		return false
+	}
+	return true
 }
 
 // orderPropertyOf returns the order property of relType's side, or "" when

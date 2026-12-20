@@ -145,9 +145,9 @@ var unpagedReadAllowlist = map[string]unpagedRead{
 	"internal/entitymanager/manager_order.go#assignManagedOrder": {1, bounded,
 		"order on create: the assignSide closure gets orderSiblingQuery's From or To query; the matcher " +
 			"does not follow closure parameters"},
-	"internal/entitymanager/manager_order.go#Manager.runRenumberAfterUpdate": {3, bounded,
-		"renumber after update: the renumber closure gets a From or To query of one relation type; the " +
-			"matcher does not follow closure parameters"},
+	"internal/entitymanager/manager_order.go#Manager.runRenumberAfterUpdate": {1, bounded,
+		"renumber after update: orderSiblingQuery sets From or To of one relation type; the matcher " +
+			"cannot see into the helper"},
 	"internal/entitymanager/manager_order.go#listOrderSiblings": {1, bounded,
 		"move: orderSiblingQuery sets From or To; the matcher cannot see into the helper"},
 	"internal/entitymanager/manager_order.go#readableOrderSiblings": {1, bounded,

@@ -406,7 +406,7 @@ func (h *writeHandler) gateCreateRelationAffordances(
 	if desired == nil {
 		return true
 	}
-	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired)
+	err := h.affordances.validateRelationsModernAffordances(r.Context(), "", candidate, desired, nil)
 	if !h.relationGateOK(w, r, candidate, err) {
 		return false
 	}
@@ -1041,7 +1041,8 @@ func (h *writeHandler) handleV1UpdateEntity(w http.ResponseWriter, r *http.Reque
 		return
 	}
 	if req.Relations.Modern != nil {
-		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern)
+		err := h.affordances.validateRelationsModernAffordances(r.Context(), ref.ID, entity, req.Relations.Modern,
+			bulkRenumberGate(h))
 		if !h.relationGateOK(w, r, entity, err) {
 			return
 		}
@@ -1347,7 +1348,7 @@ func (h *writeHandler) writeRelationsValidationError(w http.ResponseWriter, r *h
 // under this one maps to 409; everything else is a 500 whose detail names
 // the relation, op and target, with the cause in the server log.
 func (h *writeHandler) writeRelationsApplyError(w http.ResponseWriter, r *http.Request, err error) {
-	if writeForbiddenIfACLDenied(w, r, err) || writeRuleRefusal(w, r, err) {
+	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) || writeRuleRefusal(w, r, err) {
 		return
 	}
 	detail := reconcileDetail(err)
@@ -1585,11 +1586,14 @@ func (h *writeHandler) handleV1UpdateRelation(
 	if !orderMetaValidOr400(w, r, h.schema().Meta, relType, req.Meta) {
 		return
 	}
+	if !renumberOrderAllowed(w, r, h, key, req.Meta) {
+		return
+	}
 
 	rel, err := h.manager.UpdateRelation(r.Context(), key,
 		entityPkg.RelationOptions{Properties: req.Meta, ExpectedVersion: expected})
 	if err != nil {
-		if writeForbiddenIfACLDenied(w, r, err) {
+		if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 			return
 		}
 		var conflict *store.VersionConflictError
