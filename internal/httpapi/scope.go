@@ -239,12 +239,12 @@ func storePosition(
 // and sort ANDed on, so Total, Prev and Next describe readable rows only,
 // exactly as the Go path's executeQuery result does.
 func searchStorePosition(
-	a *App, w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, id string,
+	a *App, w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, q gatedSearchQuery, id string,
 ) (*v1.Position, bool) {
 	if scope.Source != "search" {
 		return nil, false
 	}
-	sp, found, handled, err := a.queries.searchPosition(r.Context(), scope.Q, scope.Type, id)
+	sp, found, handled, err := a.queries.searchPosition(r.Context(), q, scope.Type, id)
 	switch {
 	case !handled:
 		return nil, false

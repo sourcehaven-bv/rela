@@ -3452,6 +3452,29 @@ script or MCP gets an error that names the limit. The limits look at the search
 text only, never at the stored rows, so an error tells nothing about rows the
 reader cannot see.
 
+### Hidden properties in a search
+
+A search on `/api/v1/_search`, and a `_position` scope with `"source": "search"`,
+may filter (`status:open`, `prop:due<2026-01-01`) and sort (`sort:priority`) only
+on properties the reader sees on every row. This is the rule a list read applies
+to `filter[...]` and `sort`. A term or sort key on another property is refused
+with `400` (`property_not_visible`), and the answer names the property.
+
+- A search with `type:` is checked on the types it names. A search without one is
+  checked on every type. The `type` parameter of `/api/v1/_search` counts as a
+  `type:` in the search.
+- The `type` parameter of `_position` does not narrow the check, because the search
+  runs on every type before rela picks the rows of that type.
+- A search with `as_of` is checked by the rules of the past version, which may hide
+  more. A list read with `as_of` checks `filter[...]` and `sort` the same way.
+- A search names at most 100 different properties in its terms and sort keys
+  (`invalid_filter`).
+- Free text needs no check: it matches only the fields the reader sees.
+
+A dashboard card with `query:` runs through `/api/v1/_search` too, so a reader who
+does not see a property the card filters or sorts on gets the `400` there. rela
+warns about such a card when it loads the configuration.
+
 ## Views
 
 Views define read-only detail pages that traverse the entity graph to display related data,

@@ -524,7 +524,7 @@ func loadHitHeaders(ctx context.Context, st store.Store, hits []search.Hit) (map
 // for free text the total is a lower bound under the relevance cap. capped
 // reports that free text matched more than maxSearchResults hits.
 func (q *queryService) searchPage(
-	ctx context.Context, query string, opts queryOptions,
+	ctx context.Context, query gatedSearchQuery, opts queryOptions,
 ) (rows []*entity.Entity, total int, capped bool, err error) {
 	size := opts.limit
 	if size <= 0 || size > maxSearchResults {
@@ -532,7 +532,7 @@ func (q *queryService) searchPage(
 	}
 	offset := max(opts.offset, 0)
 	svc := q.services()
-	if plan, scope, ok := structuredPlan(ctx, svc, query, opts.exactType); ok {
+	if plan, scope, ok := structuredPlan(ctx, svc, query.text, opts.exactType); ok {
 		if len(scope) == 0 {
 			return []*entity.Entity{}, 0, false, nil
 		}
@@ -542,7 +542,7 @@ func (q *queryService) searchPage(
 
 	read := opts
 	read.limit = offset + size + 1
-	rows, capped, err = q.executeQueryCut(ctx, query, read)
+	rows, capped, err = q.executeQueryCut(ctx, query.text, read)
 	if err != nil {
 		return nil, 0, false, err
 	}
@@ -559,10 +559,10 @@ func (q *queryService) searchPage(
 // structured one over a single type that [planSearch] accepts. handled=false
 // means "take the Go path" (resolveScope).
 func (q *queryService) searchPosition(
-	ctx context.Context, query, exactType, id string,
+	ctx context.Context, query gatedSearchQuery, exactType, id string,
 ) (pos store.Position, found, handled bool, err error) {
 	svc := q.services()
-	plan, scope, ok := structuredPlan(ctx, svc, query, exactType)
+	plan, scope, ok := structuredPlan(ctx, svc, query.text, exactType)
 	if !ok || len(plan.types) > 1 {
 		return store.Position{}, false, false, nil
 	}

@@ -253,7 +253,7 @@ func replaceHiddenSort(
 		if filter.IsVirtualSortProperty(spec.Property) {
 			continue
 		}
-		hides := func(t string) bool { return !fields.FieldVisibleOnEveryRow(ctx, t, spec.Property) }
+		hides := func(t string) bool { return !visibleForRead(ctx, fields, t, spec.Property) }
 		if slices.ContainsFunc(types, hides) {
 			hidden = append(hidden, spec.Property)
 		}

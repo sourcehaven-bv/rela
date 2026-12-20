@@ -32,8 +32,9 @@ var maxSearchGroupRows = 20000
 // value counts in no group and sets partial. Nothing is cached; an
 // undeclared property is errBadGroup. shared is [queryOptions.shared].
 func (h *entityReadHandler) searchGroups(
-	ctx context.Context, query, exactType, property string, shared *sharedHits,
+	ctx context.Context, gated gatedSearchQuery, exactType, property string, shared *sharedHits,
 ) (groups []v1.ListGroup, partial bool, err error) {
+	query := gated.text
 	svc := h.services()
 	if !declaredAnywhere(svc.Meta, property) {
 		return nil, false, fmt.Errorf("%w: %q is not a property of any type", errBadGroup, property)
@@ -81,7 +82,8 @@ func (h *entityReadHandler) searchGroups(
 // searchGroupsPushed counts plan's hits per value of property in the store.
 // pushed is false when the store cannot count them exactly: a property that
 // is not a stored string-shaped one on every type, or one hidden from the
-// principal on some row, which the Go path folds out after redaction. A
+// principal on some row by the rule this read redacts by (visibleForRead),
+// which the Go path folds out after redaction. A
 // type with more than store.MaxGroupCount values also takes the Go path.
 func (h *entityReadHandler) searchGroupsPushed(
 	ctx context.Context, svc Services, plan searchPlan, scope map[string]search.TypeScope, property string,
@@ -149,7 +151,7 @@ func (h *entityReadHandler) pushableGroupKey(
 		if !declared || slices.Contains(meta.RollupNames(typ), property) || !queryplan.StringShaped(meta, pd) {
 			return nil, false
 		}
-		if !h.fields().FieldVisibleOnEveryRow(ctx, typ, property) {
+		if !visibleForRead(ctx, h.fields(), typ, property) {
 			return nil, false
 		}
 		if len(types) == 1 {

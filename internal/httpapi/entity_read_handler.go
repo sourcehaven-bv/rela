@@ -88,7 +88,9 @@ type entityReadHandler struct {
 	// storePosition and searchPosition answer /_position from the store
 	// when the scope allows it (storePosition, searchStorePosition).
 	storePosition  func(w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, id string) (*v1.Position, bool)
-	searchPosition func(w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, id string) (*v1.Position, bool)
+	searchPosition func(
+		w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, q gatedSearchQuery, id string,
+	) (*v1.Position, bool)
 }
 
 // entityWriteRoutes is the set of write verbs the entity routes forward to.
@@ -152,9 +154,9 @@ func newEntityReadHandler(app *App) *entityReadHandler {
 			return storePosition(app, w, r, scope, id)
 		},
 		searchPosition: func(
-			w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, id string,
+			w http.ResponseWriter, r *http.Request, scope ScopeDescriptor, q gatedSearchQuery, id string,
 		) (*v1.Position, bool) {
-			return searchStorePosition(app, w, r, scope, id)
+			return searchStorePosition(app, w, r, scope, q, id)
 		},
 	}
 }
@@ -738,6 +740,11 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	if _, declared := meta.Entities[typeFilter]; declared {
 		query = "type:" + typeFilter + " " + query
 	}
+	gated, err := gateSearchQuery(r.Context(), h.fields(), meta, query)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 
 	offset := (page - 1) * perPage
 	groupBy := params.Get(groupByParam)
@@ -745,7 +752,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	if groupBy != "" {
 		shared = &sharedHits{}
 	}
-	entities, total, capped, err := h.queries().searchPage(r.Context(), query,
+	entities, total, capped, err := h.queries().searchPage(r.Context(), gated,
 		queryOptions{limit: perPage, exactType: typeFilter, offset: offset, shared: shared})
 	if err != nil {
 		writeListPipelineError(w, r, err)
@@ -780,7 +787,7 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 		},
 	}
 	if groupBy != "" {
-		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), query, typeFilter, groupBy, shared)
+		resp.Meta.Groups, resp.Meta.GroupsPartial, err = h.searchGroups(r.Context(), gated, typeFilter, groupBy, shared)
 		if err != nil {
 			writeListPipelineError(w, r, err)
 			return
@@ -908,12 +915,14 @@ func (h *entityReadHandler) computeEntityETag(ctx context.Context, e *entityPkg.
 // narrows to Type when one was supplied. Routing search through executeQuery
 // (not scopedSortedEntities) is what makes prev/next correct across mixed-type
 // search results: position is found within the exact set the user saw.
-func (h *entityReadHandler) resolveScope(ctx context.Context, scope ScopeDescriptor) ([]*entityPkg.Entity, error) {
+func (h *entityReadHandler) resolveScope(
+	ctx context.Context, scope ScopeDescriptor, q gatedSearchQuery,
+) ([]*entityPkg.Entity, error) {
 	switch scope.Source {
 	case "pile":
 		return h.piles().scopeEntities(ctx, scope.Pile)
 	case "search":
-		entities, err := h.queries().executeQuery(ctx, scope.Q)
+		entities, err := h.queries().executeQuery(ctx, q.text)
 		if err != nil {
 			return nil, err
 		}
@@ -969,6 +978,11 @@ func (h *entityReadHandler) handleV1EntityPosition(w http.ResponseWriter, r *htt
 		writeV1Error(w, r, http.StatusBadRequest, "bad_scope", "Invalid scope", reason)
 		return
 	}
+	gated, err := h.gateScope(r.Context(), scope)
+	if err != nil {
+		writeListPipelineError(w, r, err)
+		return
+	}
 
 	if pos, handled := h.storePosition(w, r, scope, id); handled {
 		if pos != nil {
@@ -976,14 +990,14 @@ func (h *entityReadHandler) handleV1EntityPosition(w http.ResponseWriter, r *htt
 		}
 		return
 	}
-	if pos, handled := h.searchPosition(w, r, scope, id); handled {
+	if pos, handled := h.searchPosition(w, r, scope, gated, id); handled {
 		if pos != nil {
 			writeV1JSON(w, http.StatusOK, *pos)
 		}
 		return
 	}
 
-	entities, err := h.resolveScope(r.Context(), scope)
+	entities, err := h.resolveScope(r.Context(), scope, gated)
 	if err != nil {
 		if scope.Source == "pile" {
 			writePilesError(w, r, err)
