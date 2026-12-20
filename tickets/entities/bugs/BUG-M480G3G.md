@@ -11,7 +11,8 @@ why4: 'Nothing classified errors at the MCP boundary: errorResult took a string,
 why5: There was no guard test that fails when a transport sends an error's text without first matching typed client errors.
 prevention: toolErrorResult is the one MCP classifier; TestNoErrorTextOutsideClientErrors in internal/mcp fails when a result or refusef carries an error's text outside reviewed functions, and bind() applies the same rule to protocol errors from prompts and resources.
 started: "2026-12-20"
-status: in-progress
+completed: "2026-12-20"
+status: done
 ---
 
 ## Summary

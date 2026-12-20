@@ -83,19 +83,23 @@ func TestToolErrorResult_RefusalsKeepText(t *testing.T) {
 func TestNoErrorTextOutsideClientErrors(t *testing.T) {
 	allowed := map[string]string{
 		"toolErrorResult":        "the classifier itself",
+		"Refusal":                "the marker for wiring sites; each caller is reviewed",
+		"selectWorld":            "WorldSelector.SelectWorld: every message is safe; the host logs a fault",
 		"conversionErrorResult":  "*affordances.FieldWriteError only",
 		"handleUpdateEntity":     "entitymanager.ErrRowOp only",
 		"writeErrorResult":       "entitymanager.ErrConcurrentChange only",
 		"handleCompleteFlowStep": "flowview.ErrConflict only",
 		"luaScriptErrorResult":   "Lua tools are not registered on remote MCP (stdio only)",
 		"handleLuaEval":          "Lua tools are not registered on remote MCP (stdio only)",
-		"handleLuaRun":           "Lua tools are not registered on remote MCP (stdio only)",
+		"handleLuaRun":           "stdio-only Lua tools; ReadScript errors name only the script path",
 		"filesArg":               "wraps fileInput, whose errors are all refusals",
 		"fileItem":               "base64 decode of the request's own content",
 		"handleAttachFile":       "base64 decode of the request's own content",
 		"compileListFilter":      "predicate compile and traversal check of the request's filter",
 	}
-	sinks := map[string]bool{"errorResult": true, "textResult": true, "refusef": true}
+	sinks := map[string]bool{
+		"errorResult": true, "textResult": true, "refusef": true, "refuse": true, "Refusal": true, "requestError": true,
+	}
 	found := map[string]bool{}
 	files, err := filepath.Glob("*.go")
 	if err != nil {
@@ -116,18 +120,14 @@ func TestNoErrorTextOutsideClientErrors(t *testing.T) {
 				continue
 			}
 			ast.Inspect(fn, func(n ast.Node) bool {
-				call, ok := n.(*ast.CallExpr)
-				if !ok {
-					return true
-				}
-				id, ok := call.Fun.(*ast.Ident)
-				if !ok || !sinks[id.Name] || !passesErrorText(call.Args) {
+				sink, args := sinkArgs(n)
+				if !sinks[sink] || !passesErrorText(args) {
 					return true
 				}
 				found[fn.Name.Name] = true
 				if _, ok := allowed[fn.Name.Name]; !ok {
 					t.Errorf("%s: %s in %s carries an error's text; pass the error to toolErrorResult",
-						fset.Position(call.Pos()), id.Name, fn.Name.Name)
+						fset.Position(n.Pos()), sink, fn.Name.Name)
 				}
 				return true
 			})
@@ -138,6 +138,29 @@ func TestNoErrorTextOutsideClientErrors(t *testing.T) {
 			t.Errorf("allowed function %s no longer builds a result from an error's text; remove it", name)
 		}
 	}
+}
+
+// sinkArgs returns the name and arguments of a call to a function, or the
+// type name and field values of a composite literal.
+func sinkArgs(n ast.Node) (string, []ast.Expr) {
+	switch v := n.(type) {
+	case *ast.CallExpr:
+		if id, ok := v.Fun.(*ast.Ident); ok {
+			return id.Name, v.Args
+		}
+	case *ast.CompositeLit:
+		if id, ok := v.Type.(*ast.Ident); ok {
+			args := make([]ast.Expr, len(v.Elts))
+			for i, elt := range v.Elts {
+				args[i] = elt
+				if kv, ok := elt.(*ast.KeyValueExpr); ok {
+					args[i] = kv.Value
+				}
+			}
+			return id.Name, args
+		}
+	}
+	return "", nil
 }
 
 func passesErrorText(args []ast.Expr) bool {

@@ -522,8 +522,11 @@ func (e *Engine) flowOf(ctx context.Context, run flowrun.Run) (*flowcfg.Flow, er
 		return f, nil
 	}
 	src, err := e.d.Runs.Definition(ctx, run.Flow, run.Version)
-	if err != nil {
+	if errors.Is(err, flowrun.ErrNotFound) {
 		return nil, fmt.Errorf("%w: definition %s@%s: %w", ErrStranded, run.Flow, run.Version, err)
+	}
+	if err != nil {
+		return nil, fmt.Errorf("definition %s@%s: %w", run.Flow, run.Version, err)
 	}
 	f, err := e.d.Compile(run.Flow, src, run.Version)
 	if err != nil {
