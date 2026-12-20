@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"log/slog"
 	"maps"
+	"reflect"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -755,6 +756,9 @@ func (ce *copyEngine) buildCopyTarget(
 		return err
 	}
 	keepTargetExternalRefs(ce.m.deps.Meta, plan, target)
+	if err := ce.checkCopyFieldWrites(ctx, plan, target); err != nil {
+		return err
+	}
 
 	hard, _ := partitionValidationErrors(ce.m.deps.ValidationMode,
 		metamodel.NewValidator(ce.m.deps.Meta).ValidateEntity(target.ID, target.Type, target.Properties))
@@ -774,6 +778,48 @@ func (ce *copyEngine) buildCopyTarget(
 
 	plan.entity = target
 	return nil
+}
+
+// checkCopyFieldWrites passes the properties and body an unguarded copy
+// changes on its target through the field write gate, as a create or a patch
+// of those values would (BUG-KABQT1). Only a field-gated handle asks, like
+// every other write. A guarded copy skips it: its permission authorizes the
+// declared mapping as a whole.
+func (ce *copyEngine) checkCopyFieldWrites(ctx context.Context, plan *copyPlan, target *entity.Entity) error {
+	if plan.def.Guard.Permission != "" || !fieldGated(ce.m) {
+		return nil
+	}
+	var before map[string]any
+	if plan.existing != nil {
+		before = plan.existing.Properties
+	}
+	set, unset := changedProperties(before, target.Properties)
+	if plan.existing == nil {
+		return checkCreateFieldWrite(ctx, ce.m, target, set)
+	}
+	if err := checkFieldWrite(ctx, ce.m, plan.existing, set, unset); err != nil {
+		return err
+	}
+	return checkContentWrite(ctx, ce.m, plan.existing, &target.Content, false)
+}
+
+// changedProperties returns the properties after sets that differ from
+// before, and the names before holds that after drops, sorted.
+func changedProperties(before, after map[string]any) (map[string]any, []string) {
+	set := map[string]any{}
+	for k, v := range after {
+		if old, ok := before[k]; !ok || !reflect.DeepEqual(old, v) {
+			set[k] = v
+		}
+	}
+	var unset []string
+	for k := range before {
+		if _, ok := after[k]; !ok {
+			unset = append(unset, k)
+		}
+	}
+	slices.Sort(unset)
+	return set, unset
 }
 
 // keepTargetExternalRefs makes a copy leave external refs alone
