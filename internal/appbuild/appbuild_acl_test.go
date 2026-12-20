@@ -13,7 +13,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/audit"
 	"github.com/Sourcehaven-BV/rela/internal/project"
 	"github.com/Sourcehaven-BV/rela/internal/script"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // minimalMetamodel is just enough YAML to make appbuild.New succeed.

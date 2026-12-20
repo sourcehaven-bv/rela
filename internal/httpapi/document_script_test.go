@@ -18,7 +18,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/tracer/tracertest"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
@@ -162,7 +163,7 @@ func newTestService(t *testing.T, entities ...*entity.Entity) (*documentService,
 	if err := fs.MkdirAll("/p/.rela", 0o755); err != nil {
 		t.Fatalf("mkdir .rela: %v", err)
 	}
-	kvRoot, err := storage.NewRootedFS(fs, "/p/.rela")
+	kvRoot, err := rooted.New(fs, "/p/.rela")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}
@@ -432,7 +433,7 @@ print(got)
 	}
 	fs := storage.NewMemFS()
 	_ = fs.MkdirAll("/p/.rela", 0o755)
-	kvRoot, err := storage.NewRootedFS(fs, "/p/.rela")
+	kvRoot, err := rooted.New(fs, "/p/.rela")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

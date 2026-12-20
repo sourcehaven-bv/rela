@@ -26,7 +26,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/fsimport"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
@@ -72,7 +73,7 @@ func newMemBackend(t *testing.T) *memBackend {
 	t.Helper()
 	mem := storage.NewMemFS()
 	require.NoError(t, mem.MkdirAll("/kv", 0o755))
-	rooted, err := storage.NewRootedFS(mem, "/kv")
+	rooted, err := rooted.New(mem, "/kv")
 	require.NoError(t, err)
 	kv, err := state.NewValidatedKV(state.NewFSKV(rooted))
 	require.NoError(t, err)

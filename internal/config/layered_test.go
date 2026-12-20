@@ -12,7 +12,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/config"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // mapLoader is a Loader over an in-memory name→bytes map, standing in for

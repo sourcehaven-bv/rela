@@ -10,7 +10,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/records/filerecords"
 	"github.com/Sourcehaven-BV/rela/internal/records/recordstest"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 func TestConformance(t *testing.T) {

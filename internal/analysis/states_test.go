@@ -8,7 +8,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/lua"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/tracer/tracertest"
@@ -132,7 +133,7 @@ func TestCheckStates_ToleratedDiskShapes(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	if err != nil {
 		t.Fatal(err)
 	}

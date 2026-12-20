@@ -15,7 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/piles/pilestest"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 var created = time.Date(2026, 3, 1, 12, 0, 0, 0, time.UTC)
@@ -26,7 +27,7 @@ func newKV(t *testing.T) state.KV {
 	t.Helper()
 	mem := storage.NewMemFS()
 	require.NoError(t, mem.MkdirAll("/root", 0o755))
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }
@@ -53,7 +54,7 @@ func TestNew_RejectsNil(t *testing.T) {
 // the lock file there, as appbuild does for one process.
 func newDiskStore(t *testing.T, dir string) *Store {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), dir)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), dir)
 	require.NoError(t, err)
 	locker, err := filelock.New(filepath.Join(dir, "piles.lock"))
 	require.NoError(t, err)

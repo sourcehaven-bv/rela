@@ -11,7 +11,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
@@ -128,7 +129,7 @@ func putTaak(t *testing.T, st *memstore.MemStore, tk taak) {
 
 func newKV(t *testing.T) state.KV {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/state")
+	rfs, err := rooted.New(storage.NewMemFS(), "/state")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

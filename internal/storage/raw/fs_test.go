@@ -1,4 +1,4 @@
-package storage_test
+package raw_test
 
 import (
 	"os"
@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // fsTestSuite runs the shared test suite against any FS implementation.

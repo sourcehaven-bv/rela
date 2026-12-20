@@ -15,7 +15,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // errStubReject stands in for a verification failure in the shim test — the
@@ -232,7 +233,7 @@ func TestSeenSet_SurvivesEviction(t *testing.T) {
 
 func newMemKV(t *testing.T) state.KV {
 	t.Helper()
-	root, err := storage.NewRootedFS(storage.NewMemFS(), t.TempDir())
+	root, err := rooted.New(storage.NewMemFS(), t.TempDir())
 	if err != nil {
 		t.Fatal(err)
 	}

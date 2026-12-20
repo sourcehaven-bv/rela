@@ -59,7 +59,7 @@ func openFSBackend(
 	tracker := newWriteTracker(opened)
 	factory.AddObserver(tracker)
 	st, refresh, err := factory.OpenStoreWithSchemaRefresh(base.meta)
-	// coverage-ignore-start: defensive: OpenStore only errors on a nil metamodel, NewRootedFS failure (non-empty root),
+	// coverage-ignore-start: defensive: OpenStore only errors on a nil metamodel, rooted.New failure (non-empty root),
 	// or fsstore.New failure;
 	// base.meta was loaded by prepare and the Paths.Root is valid, so this is unreachable with valid inputs
 	if err != nil {

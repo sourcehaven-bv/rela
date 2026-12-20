@@ -6,7 +6,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/search"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
@@ -74,7 +75,7 @@ func TestConformance_CaseInsensitiveDisk(t *testing.T) {
 	open := func(t *testing.T, obs ...store.EntityObserver) store.Store {
 		t.Helper()
 		fsys := storage.NewSafeFS(storagetest.NewCaseInsensitiveFS(storage.NewMemFS()))
-		rooted, err := storage.NewRootedFS(fsys, "/")
+		rooted, err := rooted.New(fsys, "/")
 		require.NoError(t, err)
 		cfg := newConfig(storage.NewMemFS())
 		cfg.FS = fsys

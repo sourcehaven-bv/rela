@@ -14,7 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -24,7 +25,7 @@ import (
 func openOSStore(tb testing.TB, root string) *fsstore.FSStore {
 	tb.Helper()
 	fs := storage.NewOsFS()
-	rooted, err := storage.NewRootedFS(fs, root)
+	rooted, err := rooted.New(fs, root)
 	require.NoError(tb, err)
 	s, err := fsstore.New(fsstore.Config{
 		FS:             fs,

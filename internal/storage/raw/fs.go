@@ -1,10 +1,6 @@
-// Package storage provides filesystem abstraction for rela's file I/O operations.
-//
-// The package defines a layered architecture:
-//   - FS interface: raw file operations, swappable for tests
-//   - SafeFS: wraps FS with atomic writes (crash-safe)
-//   - Repository: domain-level CRUD for entities/relations/metamodel/cache
-package storage
+// Package raw provides filesystem operations on caller-validated paths.
+// Use storage/rooted for keys relative to a fixed directory.
+package raw
 
 import (
 	"io"

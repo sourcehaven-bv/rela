@@ -9,17 +9,18 @@ import (
 	"os"
 	"path"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
 // AttachFamilyFile streams r to `<attachKey>/<entityID>/<property>/<fileName>`.
 //
-// The write goes through RootedFS so the path is validated before it
+// The write goes through rooted.FS so the path is validated before it
 // reaches the underlying FS. On OS-backed filesystems the data is
-// streamed through RootedFS.OpenForWrite; on MemFS the data is buffered
-// and written via RootedFS.WriteFile.
+// streamed through rooted.FS.OpenForWrite; on MemFS the data is buffered
+// and written via rooted.FS.WriteFile.
 //
 // If an attachment already exists at this (entityID, property) under a
 // different filename, the old file is removed first (1:1 ownership per
@@ -99,7 +100,7 @@ func (s *FSStore) attachFile(_ context.Context, entityID, property, fileName str
 }
 
 // writeAttachment persists r to the given key. On OsFS-backed stacks
-// it streams via RootedFS.OpenForWrite (constant memory); on MemFS it
+// it streams via rooted.FS.OpenForWrite (constant memory); on MemFS it
 // buffers via WriteFile since MemFS has no streaming primitive.
 //
 // Parent directory creation is guaranteed by AttachFamilyFile's MkdirAll
@@ -247,7 +248,7 @@ type fileHash struct {
 // hashAttachmentFile reads the file at key and hashes it. The read stops
 // when ctx is cancelled. A package function rather than an FSStore method:
 // FSStore is at its plimsoll method cap.
-func hashAttachmentFile(ctx context.Context, rooted *storage.RootedFS, key string) (fileHash, error) {
+func hashAttachmentFile(ctx context.Context, rooted *rooted.FS, key string) (fileHash, error) {
 	f, err := rooted.Open(key)
 	if err != nil {
 		return fileHash{}, err
@@ -364,9 +365,9 @@ func (s *FSStore) renameAttachmentDir(oldID, newID string) error {
 	return nil
 }
 
-// streamToFile copies r into the file at key using RootedFS.OpenForWrite.
+// streamToFile copies r into the file at key using rooted.FS.OpenForWrite.
 // Returns nil on success. Callers must ensure the underlying FS supports
-// streaming (RootedFS.SupportsStreaming) before calling.
+// streaming (rooted.FS.SupportsStreaming) before calling.
 func (s *FSStore) streamToFile(key string, r io.Reader) error {
 	wc, err := s.rooted.OpenForWrite(key, 0o644)
 	if err != nil {

@@ -90,7 +90,7 @@ type Locker interface {
 // WEAKER than state.ValidateKey: it accepts a colon ("a:b"), a Windows reserved
 // name ("con", "nul.txt", "a/con/b") and rejects a leading slash only as an
 // empty segment. Those three are FSKV concerns inherited from
-// storage.RootedFS, and no Locker backend resolves a key to a path today.
+// rooted.FS, and no Locker backend resolves a key to a path today.
 //
 // So a key valid here is NOT necessarily valid as a state key. A caller
 // deriving both from one source must validate against state.ValidateKey, which

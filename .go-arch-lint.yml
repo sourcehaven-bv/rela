@@ -39,6 +39,8 @@ exclude:
   # Gitignored local scratch (perf harnesses etc). CI never sees it, but the
   # linter scans the working tree, so a local run must not trip on it.
   - .ignored
+  # Dependency trees left by local builds can contain unrelated Go modules.
+  - frontend/node_modules
 
 excludeFiles:
   - "_test\\.go$"
@@ -403,7 +405,8 @@ components:
   # OAuth refresh tokens for connector scripts, sealed into state.KV, and the
   # Go-side refresher (TKT-01KZSO).
   tokenstore:       { in: internal/tokenstore }
-  storage:          { in: internal/storage }
+  raw:              { in: internal/storage/raw }
+  rooted:           { in: internal/storage/rooted }
   # fsnotify file watcher behind live reload; kept out of storage so the FS
   # abstraction carries no OS event dependency.
   fswatch:          { in: internal/fswatch }
@@ -608,7 +611,7 @@ deps:
       - projectsetup
       - scheduler
       - script
-      - storage
+      - raw
       - store
       # tenant, tenanthost: the multi-tenant host (TKT-D6MF3SW) is wired here.
       - tenant
@@ -639,7 +642,7 @@ deps:
       - scheduler
       - script
       - state
-      - storage
+      - raw
       - store
       - tokenstore
       - uihost
@@ -662,7 +665,7 @@ deps:
       - principal
       - project
       - sqlitedb
-      - storage
+      - raw
       - store
   keychainhost:
     mayDependOn:
@@ -783,7 +786,7 @@ deps:
       # it for their unit file.
       - secrets
       - state
-      - storage
+      - raw
       - store
       - templating
       # tenant: `--tenant` selects and opens one tenant in tenant mode
@@ -929,7 +932,7 @@ deps:
       - searchparser
       - state
       - transitions
-      - storage
+      - raw
       - store
       - templating
       - tracer
@@ -1099,7 +1102,8 @@ deps:
       - fsstore
       - metamodel
       - project
-      - storage
+      - raw
+      - rooted
       - store
   # appbuild deps are the union across build tags. Default build
   # (!postgres && !memorybackend) imports app + bleveindex via the
@@ -1300,7 +1304,8 @@ deps:
       - search
       - state
       - transitions
-      - storage
+      - raw
+      - rooted
       - store
       - templating
       - tracer
@@ -1397,7 +1402,8 @@ deps:
       - relresolve
       - search
       - state
-      - storage
+      - raw
+      - rooted
       - store
       - templating
       - tracer
@@ -1416,7 +1422,7 @@ deps:
       - project
       - rollup
       - scheduler
-      - storage
+      - raw
       - subscription
       # `rela validate` checks remotes.yaml.
       - remotesync
@@ -1445,7 +1451,7 @@ deps:
       - project
       - relresolve
       - schema
-      - storage
+      - raw
       - store
       - tracer
       - validation
@@ -1752,7 +1758,7 @@ deps:
       - frontmatter
       - metamodel
       - project
-      - storage
+      - raw
   autocascade:
     mayDependOn:
       - audit
@@ -1919,7 +1925,8 @@ deps:
   filemigstate:
     mayDependOn:
       - datamigration
-      - storage
+      - raw
+      - rooted
   memmigstate:
     mayDependOn:
       - datamigration
@@ -1972,7 +1979,7 @@ deps:
   importer:
     mayDependOn:
       - metamodel
-      - storage
+      - raw
       - store
       - storeutil
   schema:
@@ -1989,7 +1996,7 @@ deps:
       - markdown
       - metamodel
       - project
-      - storage
+      - raw
     canUse:
       - goldmark
   predicate:
@@ -2131,7 +2138,8 @@ deps:
       # capabilities.secrets list (TKT-01KZSO). secrets is a leaf.
       - secrets
       - fswatch
-      - storage
+      - raw
+      - rooted
       # texthazard: the invisible-character check on a type's notice. A leaf.
       - texthazard
     canUse:
@@ -2173,7 +2181,7 @@ deps:
       - store
   migration:
     mayDependOn:
-      - storage
+      - raw
   markdown:
     mayDependOn:
       - frontmatter
@@ -2370,7 +2378,8 @@ deps:
     mayDependOn:
       - channels
       - entity
-      - storage
+      - raw
+      - rooted
     canUse:
       - yaml
   # The SQL implementation shared by both database backends, over a narrow
@@ -2405,7 +2414,7 @@ deps:
   filerecords:
     mayDependOn:
       - records
-      - storage
+      - raw
   # The SQL implementation shared by both database backends.
   sqlrecords:
     mayDependOn:
@@ -2485,7 +2494,8 @@ deps:
   filecomments:
     mayDependOn:
       - comments
-      - storage
+      - raw
+      - rooted
     canUse:
       - yaml
   # The database backends (TKT-OGTVJW). Both take an INJECTED handle from the
@@ -2684,7 +2694,8 @@ deps:
       - fswatch
       - graphquerynaive
       - markdown
-      - storage
+      - raw
+      - rooted
       - store
       - storeutil
     canUse:
@@ -2788,7 +2799,7 @@ deps:
     mayDependOn:
       - fswatch
       - rootfs
-      - storage
+      - raw
   rootfs:
     # Only fswatch, for the file watcher behind Subscribe.
     mayDependOn:
@@ -2813,7 +2824,7 @@ deps:
       - xsys
   git:
     mayDependOn:
-      - storage
+      - raw
     canUse:
       - gogit
   output:
@@ -2824,14 +2835,14 @@ deps:
       - tablewriter
   project:
     mayDependOn:
-      - storage
+      - raw
   caldavalias:
     mayDependOn:
       - state
 
   state:
     mayDependOn:
-      - storage
+      - rooted
   # Depends only on state: the lock, the secrets and the HTTP client are
   # consumer-side interfaces the wiring site satisfies.
   tokenstore:
@@ -2858,14 +2869,16 @@ deps:
       - records
       - filerecords
       - state
-      - storage
+      - raw
+      - rooted
       - store
   perfseed:
     mayDependOn:
       - store
       - storeutil
-  storage:
-    anyProjectDeps: true
+  rooted:
+    mayDependOn:
+      - raw
   fswatch:
     canUse:
       - fsnotify

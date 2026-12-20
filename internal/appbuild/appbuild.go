@@ -76,7 +76,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
 	"github.com/Sourcehaven-BV/rela/internal/tokenstore"
@@ -3299,7 +3300,7 @@ func assembleServices(
 	mgr, err := buildEntityManager(base, st, fanout, templater,
 		resolvedACL, autoEngine, cascadeRunner, readDeps, pileWriterFor(refs.piles), versions, tw, computedSet,
 		attachLocker, fieldPol.gate, refs.guardInputs())
-	// coverage-ignore-start: defensive: buildStateKV only errors when NewRootedFS fails on a non-empty CacheDir, which
+	// coverage-ignore-start: defensive: buildStateKV only errors when rooted.New fails on a non-empty CacheDir, which
 	// requires filepath.Abs to
 	// fail — unreachable with valid inputs (see the scupper in buildStateKV)
 	if err != nil {
@@ -3964,8 +3965,8 @@ func buildStateKV(fs storage.FS, paths *project.Context) (state.KV, error) {
 	if fs == nil || paths == nil || paths.CacheDir == "" {
 		return nopKV{}, nil
 	}
-	rfs, err := storage.NewRootedFS(fs, paths.CacheDir)
-	// coverage-ignore-start: defensive: NewRootedFS only errors on nil fs / empty root / filepath.Abs failure; fs and a
+	rfs, err := rooted.New(fs, paths.CacheDir)
+	// coverage-ignore-start: defensive: rooted.New only errors on nil fs / empty root / filepath.Abs failure; fs and a
 	// non-empty CacheDir are
 	// guaranteed by the guard above, and filepath.Abs does not fail for these inputs
 	if err != nil {

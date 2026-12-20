@@ -1,4 +1,4 @@
-package storage
+package rooted
 
 import (
 	"go/ast"
@@ -8,6 +8,8 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 func TestValidatedPath_ZeroValueIsEmpty(t *testing.T) {
@@ -19,9 +21,9 @@ func TestValidatedPath_ZeroValueIsEmpty(t *testing.T) {
 
 func TestValidatedFS_UnwrapsToUnderlyingFS(t *testing.T) {
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	full, err := rfs.resolve("a/b.txt")
 	if err != nil {
@@ -48,9 +50,9 @@ func TestValidatedFS_UnwrapsToUnderlyingFS(t *testing.T) {
 // root's own parent as its parent.
 func TestParent_StaysInsideRoot(t *testing.T) {
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	for _, key := range []string{"a.txt", "a/b.txt", "a/b/c/d.txt"} {
 		t.Run(key, func(t *testing.T) {
@@ -71,7 +73,7 @@ func TestParent_StaysInsideRoot(t *testing.T) {
 // "/" reads as an escape — a container or a tmpdir at the filesystem root hits
 // this, and the failure is a blanket refusal rather than anything subtle.
 func TestContain_RootIsFilesystemRoot(t *testing.T) {
-	rfs := &RootedFS{root: string(filepath.Separator)}
+	rfs := &FS{root: string(filepath.Separator)}
 	for _, key := range []string{"entities", "entities/tickets/a.md"} {
 		t.Run(key, func(t *testing.T) {
 			got, err := rfs.contain(filepath.Join(rfs.root, key))
@@ -90,9 +92,9 @@ func TestContain_RootIsFilesystemRoot(t *testing.T) {
 // segment rules should already have made that impossible.
 func TestContain_RejectsEscape(t *testing.T) {
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	for _, p := range []string{
 		filepath.Join(dir, "..", "outside.md"),
@@ -109,12 +111,12 @@ func TestContain_RejectsEscape(t *testing.T) {
 
 // TestParent_FallsBackToRootOnEscape drives parent's defensive branch. It is
 // unreachable through resolve (a contained path's parent is contained), so the
-// only way to make contain fail is a hand-built RootedFS whose root does not
+// only way to make contain fail is a hand-built FS whose root does not
 // contain the path. The fallback must be the root itself, never the escaping
 // directory.
 func TestParent_FallsBackToRootOnEscape(t *testing.T) {
 	sep := string(filepath.Separator)
-	rfs := &RootedFS{root: filepath.Join(sep, "a")}
+	rfs := &FS{root: filepath.Join(sep, "a")}
 	got := rfs.parent(ValidatedPath{p: filepath.Join(sep, "b", "c")})
 	if got.String() != rfs.root {
 		t.Fatalf("parent of out-of-root path = %q, want the root %q", got.String(), rfs.root)

@@ -23,7 +23,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/script"
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/visibility"
 )
@@ -579,7 +580,7 @@ func newHandlerTestApp(t *testing.T) *App {
 	app.analyzeAPI = newAnalyzeHandler(app)
 	rebindApp(app, fs, ctx, svc)
 	// Make sure kv hits the real filesystem through state.KV, matching production.
-	kvRoot, err := storage.NewRootedFS(fs, ctx.CacheDir)
+	kvRoot, err := rooted.New(fs, ctx.CacheDir)
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

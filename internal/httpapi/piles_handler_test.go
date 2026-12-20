@@ -20,7 +20,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles/kvpiles"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
@@ -38,7 +39,7 @@ func newPilesServiceWith(t *testing.T, opts piles.Options) *piles.Service {
 	if err := mem.MkdirAll("/root", 0o755); err != nil {
 		t.Fatal(err)
 	}
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -11,7 +11,7 @@ import (
 	"testing"
 
 	"github.com/Sourcehaven-BV/rela/internal/config"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 func newFSView(t *testing.T, loader config.Loader) fs.FS {

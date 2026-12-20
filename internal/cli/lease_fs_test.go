@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/lease"
 	"github.com/Sourcehaven-BV/rela/internal/lease/kvlease"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // The test in this file writes the lease document of the default
@@ -29,7 +30,7 @@ import (
 func TestLeaseCLI_AbandonedLeaseExpires(t *testing.T) {
 	root, ids := newLeaseProject(t)
 	cache := filepath.Join(root, ".rela")
-	rfs, err := storage.NewRootedFS(storage.NewSafeFS(storage.NewOsFS()), cache)
+	rfs, err := rooted.New(storage.NewSafeFS(storage.NewOsFS()), cache)
 	require.NoError(t, err)
 	locker, err := filelock.New(filepath.Join(cache, "leases.lock"))
 	require.NoError(t, err)

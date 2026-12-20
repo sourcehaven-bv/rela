@@ -9,7 +9,7 @@ import (
 	"strings"
 	"sync/atomic"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -40,7 +40,7 @@ type fileLayout struct {
 	// rooted resolves keys to absolute paths for the watcher and the
 	// self-echo LRU. It is used read-only here; all file I/O stays on
 	// FSStore.
-	rooted *storage.RootedFS
+	rooted *rooted.FS
 }
 
 // schemaSet is one published generation of the store's entity types.
@@ -77,9 +77,9 @@ func normalizeSchemas(in map[string]store.EntityTypeSchema) (map[string]store.En
 			schema.Plural = typ + "s"
 		}
 		// The plural is joined under entitiesKey, and a key is cleaned
-		// before RootedFS checks it, so "../relations" would write into
+		// before rooted.FS checks it, so "../relations" would write into
 		// relations/. Only a single directory name is allowed.
-		if err := storage.ValidateDirSegment(schema.Plural); err != nil {
+		if err := rooted.ValidateDirSegment(schema.Plural); err != nil {
 			return nil, fmt.Errorf("fsstore: entity type %q: plural %q is not a usable directory name: %w", typ, schema.Plural, err)
 		}
 		// Two types in one directory would both write there, and the scan
@@ -153,7 +153,7 @@ func (l fileLayout) propertyOrder(entityType string) []string {
 //
 // Returns "" on resolve failure — keys constructed from configured
 // fields should always resolve, but upstream validators
-// (storeutil.ValidateID) don't cover all cases RootedFS rejects
+// (storeutil.ValidateID) don't cover all cases rooted.FS rejects
 // (e.g. Windows reserved names). A resolve failure here means no
 // file was ever written under that key, so the LRU can safely no-op
 // a Forget and the watcher can safely skip-setup.

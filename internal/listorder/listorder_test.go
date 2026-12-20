@@ -11,12 +11,13 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func newService(t *testing.T) (*Service, state.KV) {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/root")
+	rfs, err := rooted.New(storage.NewMemFS(), "/root")
 	if err != nil {
 		t.Fatal(err)
 	}

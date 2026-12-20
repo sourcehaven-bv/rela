@@ -13,7 +13,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/piles/kvpiles"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 var (
@@ -32,7 +33,7 @@ func (c *clock) Now() time.Time { return c.now }
 
 func stubStore(t *testing.T) piles.Store {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	require.NoError(t, err)
 	st, err := kvpiles.New(state.NewFSKV(rfs), filelock.ProcessPrivate{})
 	require.NoError(t, err)

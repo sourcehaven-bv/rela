@@ -1,4 +1,4 @@
-package storage
+package rooted
 
 import (
 	"errors"
@@ -8,14 +8,16 @@ import (
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
-func newTestRooted(t *testing.T) *RootedFS {
+func newTestRooted(t *testing.T) *FS {
 	t.Helper()
-	mem := NewMemFS()
-	rfs, err := NewRootedFS(mem, "/root")
+	mem := raw.NewMemFS()
+	rfs, err := New(mem, "/root")
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if err := mem.MkdirAll("/root", 0o755); err != nil {
 		t.Fatalf("mkdir root: %v", err)
@@ -24,23 +26,23 @@ func newTestRooted(t *testing.T) *RootedFS {
 }
 
 func TestNewRootedFS_RejectsEmptyRoot(t *testing.T) {
-	_, err := NewRootedFS(NewMemFS(), "")
+	_, err := New(raw.NewMemFS(), "")
 	if err == nil {
 		t.Fatal("expected error for empty root")
 	}
 }
 
 func TestNewRootedFS_RejectsNilFS(t *testing.T) {
-	_, err := NewRootedFS(nil, "/root")
+	_, err := New(nil, "/root")
 	if err == nil {
 		t.Fatal("expected error for nil fs")
 	}
 }
 
 func TestNewRootedFS_CleansRoot(t *testing.T) {
-	rfs, err := NewRootedFS(NewMemFS(), "/a/../b/./c")
+	rfs, err := New(raw.NewMemFS(), "/a/../b/./c")
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if rfs.root != "/b/c" {
 		t.Fatalf("root = %q, want /b/c", rfs.root)
@@ -48,9 +50,9 @@ func TestNewRootedFS_CleansRoot(t *testing.T) {
 }
 
 func TestNewRootedFS_ResolvesRelativeRoot(t *testing.T) {
-	rfs, err := NewRootedFS(NewMemFS(), "rel/dir")
+	rfs, err := New(raw.NewMemFS(), "rel/dir")
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if !filepath.IsAbs(rfs.root) {
 		t.Fatalf("root %q should be absolute", rfs.root)
@@ -157,10 +159,10 @@ func TestRootedFS_WriteFile_ReadFile(t *testing.T) {
 }
 
 func TestRootedFS_WriteFile_InvalidKey_DoesNotTouchFS(t *testing.T) {
-	spy := &callSpyFS{FS: NewMemFS()}
-	rfs, err := NewRootedFS(spy, "/root")
+	spy := &callSpyFS{FS: raw.NewMemFS()}
+	rfs, err := New(spy, "/root")
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	if err := rfs.WriteFile("../escape", []byte("x"), 0o644); err == nil {
 		t.Fatal("expected error for invalid key")
@@ -335,7 +337,7 @@ func TestRootedFS_Walk_InvalidKey(t *testing.T) {
 // callSpyFS wraps an FS and counts calls to WriteFile, used to assert
 // that invalid keys short-circuit before touching the underlying FS.
 type callSpyFS struct {
-	FS
+	raw.FS
 	writes int
 }
 
@@ -347,9 +349,9 @@ func (s *callSpyFS) WriteFile(path string, data []byte, perm os.FileMode) error 
 func TestRootedFS_OpenForWrite_WritesAndReadsBack(t *testing.T) {
 	// OS-backed: OpenForWrite uses os.OpenFile directly.
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	wc, err := rfs.OpenForWrite("stream.txt", 0o644)
 	if err != nil {
@@ -372,9 +374,9 @@ func TestRootedFS_OpenForWrite_WritesAndReadsBack(t *testing.T) {
 
 func TestRootedFS_OpenForAppend(t *testing.T) {
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	for _, chunk := range []string{"one\n", "two\n"} {
 		wc, openErr := rfs.OpenForAppend("sub/log.jsonl", 0o644)
@@ -413,9 +415,9 @@ func TestRootedFS_OpenForWrite_RejectsBadKey(t *testing.T) {
 func TestRootedFS_OpenForWrite_CreatesParentDirs(t *testing.T) {
 	// Needs OS-backed FS since we use os.OpenFile; skip on memfs.
 	dir := t.TempDir()
-	rfs, err := NewRootedFS(NewOsFS(), dir)
+	rfs, err := New(raw.NewOsFS(), dir)
 	if err != nil {
-		t.Fatalf("NewRootedFS: %v", err)
+		t.Fatalf("New: %v", err)
 	}
 	wc, err := rfs.OpenForWrite("deep/nested/stream.txt", 0o644)
 	if err != nil {
@@ -489,9 +491,9 @@ func FuzzResolve(f *testing.F) {
 	for _, s := range seeds {
 		f.Add(s)
 	}
-	rfs, err := NewRootedFS(NewMemFS(), "/root")
+	rfs, err := New(raw.NewMemFS(), "/root")
 	if err != nil {
-		f.Fatalf("NewRootedFS: %v", err)
+		f.Fatalf("New: %v", err)
 	}
 	f.Fuzz(func(t *testing.T, key string) {
 		full, err := rfs.resolve(key)

@@ -38,7 +38,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/search"
 	"github.com/Sourcehaven-BV/rela/internal/search/bleveindex"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/templating"
@@ -487,7 +488,7 @@ func buildAutomation(
 // mustBuildStateKV roots a state.KV at paths.CacheDir; panics on an
 // invalid root since that's a fixture setup bug.
 func mustBuildStateKV(fs storage.FS, paths *project.Context) state.KV {
-	rfs, err := storage.NewRootedFS(fs, paths.CacheDir)
+	rfs, err := rooted.New(fs, paths.CacheDir)
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: build state KV: invalid root %q: %v", paths.CacheDir, err))
 	}

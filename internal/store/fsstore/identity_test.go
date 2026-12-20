@@ -8,7 +8,8 @@ import (
 
 	"github.com/stretchr/testify/require"
 
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
@@ -22,7 +23,7 @@ import (
 // reported it clean (QA F-2).
 func TestReadEntityFile_FilenameWinsOverFrontmatter(t *testing.T) {
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 
 	// Frontmatter claims a DIFFERENT id than the filename — including a face

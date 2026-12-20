@@ -1,4 +1,4 @@
-package storage
+package raw
 
 import (
 	"crypto/rand"

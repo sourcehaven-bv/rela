@@ -8,7 +8,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -130,7 +131,7 @@ func TestGitCrypt_PropertylessEntityType_StillLocks(t *testing.T) {
 	// inaccessible-shell still emits a content-marker so IsLocked()
 	// triggers and write guards fire.
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 
 	cfg := fsstore.Config{
@@ -159,7 +160,7 @@ func TestGitCrypt_PropertylessEntityType_StillLocks(t *testing.T) {
 
 func TestNew_RejectsEmptySchemas(t *testing.T) {
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 
 	_, err = fsstore.New(fsstore.Config{
