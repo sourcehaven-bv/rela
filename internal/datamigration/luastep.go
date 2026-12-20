@@ -69,6 +69,7 @@ func (s *luaStep) Run(ctx context.Context, x *Exec) (StepResult, error) {
 
 	ls := newSandboxedState()
 	defer ls.Close()
+	x.gatePrint(ls)
 	// Bind the VM to the run context: a runaway script (accidental infinite
 	// loop) is interruptible via Ctrl-C / ctx cancellation instead of
 	// wedging the migration with the marker still un-advanced.

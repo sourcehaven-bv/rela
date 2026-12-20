@@ -41,3 +41,13 @@ func (x *Exec) scriptError(op string, err error) error {
 	return fmt.Errorf("%s: the script raised an error%s; its message is hidden because it can "+
 		"hold property values (--show-values prints it)", op, at)
 }
+
+// gatePrint turns the script's print() into a no-op unless the operator
+// passed --show-values: print writes to stdout, and a script that prints an
+// entity prints its stored values.
+func (x *Exec) gatePrint(ls *lua.LState) {
+	if x.ShowValues {
+		return
+	}
+	ls.SetGlobal("print", ls.NewFunction(func(*lua.LState) int { return 0 }))
+}

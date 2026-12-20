@@ -25,7 +25,8 @@ func valuesTestMeta() *metamodel.Metamodel {
 
 // runMigrateWithStoredName seeds TSK-1 holding storedName in owner and due,
 // runs one migration step over it, and returns stdout and the error text, which
-// the CLI prints on stderr. migrations/fail.lua raises an error quoting owner.
+// the CLI prints on stderr. migrations/fail.lua prints owner, then raises an
+// error quoting it.
 func runMigrateWithStoredName(t *testing.T, step string, cmd *MigrateDataCmd) (stdout, stderr string) {
 	t.Helper()
 	meta := valuesTestMeta()
@@ -38,7 +39,7 @@ func runMigrateWithStoredName(t *testing.T, step string, cmd *MigrateDataCmd) (s
 		t.Fatal(err)
 	}
 	writeMigration(t, root, "20261220120000-values.yaml", meta, step)
-	script := `function migrate(e) error("bad owner " .. e.properties.owner) end`
+	script := `function migrate(e) print(e.properties.owner) error("bad owner " .. e.properties.owner) end`
 	if err := os.WriteFile(filepath.Join(root, "migrations", "fail.lua"), []byte(script), 0o600); err != nil {
 		t.Fatal(err)
 	}
