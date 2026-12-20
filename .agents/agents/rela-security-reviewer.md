@@ -282,7 +282,7 @@ actual files — these are a map, not a substitute for reading the code.
 - Key validation belongs to `internal/state` (`state.ValidatedKV` at the wiring
   site); `pgstore` must not import it. A new `state.KV` backend must pass
   `internal/state/statetest.RunAll`.
-- Path containment for filesystem-backed state goes through `storage.RootedFS`.
+- Path containment for filesystem-backed state goes through `rooted.FS`.
   Any new path join from user input needs containment.
 
 ---

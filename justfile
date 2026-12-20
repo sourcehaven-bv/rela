@@ -388,6 +388,7 @@ ygows-advisories-test:
 arch-lint:
     @echo "Checking architecture boundaries..."
     go-arch-lint check
+    go test -count=1 ./internal/archguard -run ^TestFilesystemBoundary
 
 # Compile build-tag-gated Go files — the default build skips them, so they rot
 tagged-tests:

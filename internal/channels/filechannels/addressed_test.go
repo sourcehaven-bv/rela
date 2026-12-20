@@ -13,7 +13,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/channels/channelstest"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 var carol = channels.Reader{User: "carol"}
@@ -100,7 +101,7 @@ func TestAddressed_DamagedFile(t *testing.T) {
 	require.NoError(t, err)
 	_, err = s.Append(ctx, key, mentioning("one", "carol"))
 	require.NoError(t, err)
-	rfs, err := storage.NewRootedFS(mfs, dir)
+	rfs, err := rooted.New(mfs, dir)
 	require.NoError(t, err)
 	require.NoError(t, rfs.WriteFile(mentionsKey(key), []byte("{not json"), filePerm))
 
@@ -132,7 +133,7 @@ func TestAddressed_EditWritesOnlyAdded(t *testing.T) {
 	_, err = s.Append(ctx, key, reply)
 	require.NoError(t, err)
 
-	rfs, err := storage.NewRootedFS(mfs, dir)
+	rfs, err := rooted.New(mfs, dir)
 	require.NoError(t, err)
 	require.NoError(t, rfs.Remove(mentionsKey(key)))
 	require.Empty(t, listAddressed(t, s, carol))

@@ -25,7 +25,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 	"github.com/Sourcehaven-BV/rela/internal/testutil/logtest"
@@ -96,7 +97,7 @@ func (c *leaseClock) advance(d time.Duration) {
 // gated through rows, authorized by auth.
 func newTestLeases(t *testing.T, rows GraphReader, auth lease.WriteAuthorizer, clock lease.Clock) *lease.Service {
 	t.Helper()
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	if err != nil {
 		t.Fatalf("rooted fs: %v", err)
 	}

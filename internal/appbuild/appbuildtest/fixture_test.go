@@ -13,7 +13,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/piles/kvpiles"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
@@ -76,7 +77,7 @@ func TestNew_WithStore(t *testing.T) {
 // seeded there is served on every build tag (BUG-M369RX5).
 func TestNew_WithPileStore(t *testing.T) {
 	ctx := principal.With(context.Background(), principal.Principal{User: "alice", Tool: principal.ToolCLI})
-	rfs, err := storage.NewRootedFS(storage.NewMemFS(), "/")
+	rfs, err := rooted.New(storage.NewMemFS(), "/")
 	if err != nil {
 		t.Fatalf("rooted fs: %v", err)
 	}

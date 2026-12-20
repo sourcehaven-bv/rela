@@ -1,4 +1,5 @@
-package storage
+// Package rooted validates relative keys before accessing a raw filesystem.
+package rooted
 
 import (
 	"errors"
@@ -8,22 +9,20 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
-// RootedFS is an FS bound to a validated root directory. Path-like
+// FS binds a raw filesystem to a validated root directory. Path-like
 // arguments to its methods are interpreted as KEYS relative to the
 // root. Every call runs keys through resolve(), which is the
 // string-level path-validation barrier.
 //
-// RootedFS deliberately does NOT implement storage.FS. Functions that
-// accept *RootedFS get a compile-time claim that keys have been
-// validated; functions that accept storage.FS see raw, caller-validated
-// paths. Raw FS usage is still available for internal storage
-// decorators (SafeFS, MemFS) and for the wiring layer that constructs
-// RootedFS.
+// A caller with only *FS can operate on keys. The wiring layer supplies
+// raw.FS, whose operations accept arbitrary filesystem paths.
 //
 // Internally the same claim is carried by [ValidatedPath]: resolve
-// returns one, and RootedFS reaches the wrapped FS only through
+// returns one, and FS reaches the raw backend only through
 // validatedFS, whose methods take a ValidatedPath. So there is no
 // path — not even an accidental one inside this type — from an
 // unvalidated key to an os call.
@@ -43,17 +42,17 @@ import (
 //
 // # Concurrency
 //
-// RootedFS is stateless after construction (root and fs are immutable)
+// FS is stateless after construction (root and fs are immutable)
 // and inherits the concurrency semantics of the underlying FS.
-type RootedFS struct {
+type FS struct {
 	vfs  validatedFS
-	fs   FS // retained only for SupportsStreaming's backend sniff
+	fs   raw.FS // retained only for SupportsStreaming's backend sniff
 	root string
 }
 
-// NewRootedFS returns a RootedFS bound to root. root is cleaned and
+// New returns an FS bound to root. root is cleaned and
 // made absolute; empty root or a nil fs is rejected.
-func NewRootedFS(fs FS, root string) (*RootedFS, error) {
+func New(fs raw.FS, root string) (*FS, error) {
 	if fs == nil {
 		return nil, errors.New("storage: RootedFS fs must not be nil")
 	}
@@ -66,7 +65,7 @@ func NewRootedFS(fs FS, root string) (*RootedFS, error) {
 	if err != nil {
 		return nil, fmt.Errorf("storage: resolve RootedFS root: %w", err)
 	}
-	return &RootedFS{vfs: validatedFS{fs: fs}, fs: fs, root: filepath.Clean(abs)}, nil
+	return &FS{vfs: validatedFS{fs: fs}, fs: fs, root: filepath.Clean(abs)}, nil
 	// coverage-ignore-end
 }
 
@@ -92,7 +91,8 @@ var windowsReserved = map[string]bool{
 //   - reject Windows reserved device names (CON, NUL, COM1–9, etc.)
 //
 // Valid keys produce filepath.Join(root, key).
-func (r *RootedFS) resolve(key string) (ValidatedPath, error) {
+// filepath.IsLocal independently checks locality for static analyzers.
+func (r *FS) resolve(key string) (ValidatedPath, error) {
 	if key == "" {
 		return ValidatedPath{}, errors.New("storage: key must not be empty")
 	}
@@ -122,12 +122,6 @@ func (r *RootedFS) resolve(key string) (ValidatedPath, error) {
 			return ValidatedPath{}, fmt.Errorf("storage: Windows reserved name %q not allowed in key", seg)
 		}
 	}
-	// filepath.IsLocal is the standard library's own answer to the question
-	// the rules above ask — not empty, not absolute, cannot escape via "..",
-	// not a Windows reserved name — so for every key they accept it is true by
-	// construction. It is kept as an independent second opinion that does not
-	// share a bug with the hand-written rules, and it is the check a static
-	// analyzer recognizes as a barrier on the key itself.
 	if !filepath.IsLocal(key) {
 		return ValidatedPath{}, errors.New("storage: key must be a local relative path")
 	}
@@ -138,40 +132,25 @@ func (r *RootedFS) resolve(key string) (ValidatedPath, error) {
 // result is still the root or strictly beneath it, and it is the ONLY place
 // (besides rootPath, which uses the root itself) that mints a ValidatedPath.
 //
-// The segment checks above already reject every traversal form, so this
-// should be unreachable — that is the point. It converts "the rules above are
-// exhaustive" from a claim into a checked postcondition, so a future edit that
-// loosens one of them fails closed here instead of escaping the root. It is
-// also what makes the containment legible to static analysis, which cannot
-// infer it from the string-level rules.
-func (r *RootedFS) contain(joined string) (ValidatedPath, error) {
+// This check still holds if the segment rules change.
+// Normalize to one trailing separator even at the filesystem root. Only
+// return a derived path after the prefix check. For equality use r.root.
+func (r *FS) contain(joined string) (ValidatedPath, error) {
 	clean := filepath.Clean(joined)
-	// Compare against the root with exactly one trailing separator. Building
-	// the prefix as root+sep breaks when the root IS the separator ("/"), the
-	// case a container or a test tmpdir at the filesystem root actually hits:
-	// "//entities" matches nothing and every path looks like an escape.
 	prefix := strings.TrimSuffix(r.root, string(filepath.Separator)) + string(filepath.Separator)
 	if strings.HasPrefix(clean, prefix) {
 		return ValidatedPath{p: clean}, nil
 	}
-	// The root itself. resolve can never produce it (a non-empty key always
-	// joins to something below the root); only parent() can, for a top-level
-	// file. Hand back the root we already hold rather than the derived string
-	// — same value, but the only path-derived value this function ever returns
-	// is then the one that passed the prefix check above. The shape matters:
-	// a combined `clean != root && !HasPrefix` condition lets the success path
-	// be reached without the prefix check ever running, which is both a
-	// weaker argument and one a static analyzer correctly refuses to accept.
 	if clean == r.root {
 		return r.rootPath(), nil
 	}
 	return ValidatedPath{}, fmt.Errorf("storage: resolved path %q escapes root %q", clean, r.root)
 }
 
-// rootPath is the root itself as a ValidatedPath. NewRootedFS made it
+// rootPath is the root itself as a ValidatedPath. New made it
 // absolute and cleaned it, so it satisfies the invariant by
 // construction — it is not derived from a caller-supplied key at all.
-func (r *RootedFS) rootPath() ValidatedPath {
+func (r *FS) rootPath() ValidatedPath {
 	return ValidatedPath{p: r.root}
 }
 
@@ -184,7 +163,7 @@ func (r *RootedFS) rootPath() ValidatedPath {
 // A parent that somehow escaped would be a bug in contain, so this returns
 // the root rather than a path outside it — MkdirAll on the root is a harmless
 // no-op, whereas propagating an out-of-root directory is not.
-func (r *RootedFS) parent(v ValidatedPath) ValidatedPath {
+func (r *FS) parent(v ValidatedPath) ValidatedPath {
 	p, err := r.contain(filepath.Dir(v.p))
 	if err != nil {
 		return r.rootPath()
@@ -193,7 +172,7 @@ func (r *RootedFS) parent(v ValidatedPath) ValidatedPath {
 }
 
 // ReadFile reads the file at key.
-func (r *RootedFS) ReadFile(key string) ([]byte, error) {
+func (r *FS) ReadFile(key string) ([]byte, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -204,7 +183,7 @@ func (r *RootedFS) ReadFile(key string) ([]byte, error) {
 // WriteFile writes data to key, creating parent directories if needed.
 // Matches SafeFS.WriteFile semantics: parent dirs are auto-created so
 // callers never need to MkdirAll before a write.
-func (r *RootedFS) WriteFile(key string, data []byte, perm os.FileMode) error {
+func (r *FS) WriteFile(key string, data []byte, perm os.FileMode) error {
 	full, err := r.resolve(key)
 	if err != nil {
 		return err
@@ -224,7 +203,7 @@ func (r *RootedFS) WriteFile(key string, data []byte, perm os.FileMode) error {
 // Unlike WriteFile, OpenForWrite does NOT go through SafeFS's
 // atomic-rename-and-fsync path. It's the streaming counterpart, used
 // when the data is too large to buffer in memory.
-func (r *RootedFS) OpenForWrite(key string, perm os.FileMode) (io.WriteCloser, error) {
+func (r *FS) OpenForWrite(key string, perm os.FileMode) (io.WriteCloser, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -240,9 +219,9 @@ func (r *RootedFS) OpenForWrite(key string, perm os.FileMode) (io.WriteCloser, e
 // mid-write can leave a torn final record but never damages earlier ones.
 // The returned WriteCloser wraps the underlying os.File, which also offers
 // Sync. Like OpenForWrite it is available only when
-// [RootedFS.SupportsStreaming] reports true; a MemFS-backed caller reads
+// [FS.SupportsStreaming] reports true; a MemFS-backed caller reads
 // and rewrites instead.
-func (r *RootedFS) OpenForAppend(key string, perm os.FileMode) (io.WriteCloser, error) {
+func (r *FS) OpenForAppend(key string, perm os.FileMode) (io.WriteCloser, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -262,7 +241,7 @@ func (r *RootedFS) OpenForAppend(key string, perm os.FileMode) (io.WriteCloser, 
 // the returned path as write-protected — do NOT pass it back into
 // raw FS methods to bypass validation. If you need that, you're
 // probably looking for OpenForWrite.
-func (r *RootedFS) AbsPath(key string) (string, error) {
+func (r *FS) AbsPath(key string) (string, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return "", err
@@ -275,13 +254,13 @@ func (r *RootedFS) AbsPath(key string) (string, error) {
 // via SafeFS). False for MemFS-backed stacks (no on-disk file for
 // os.OpenFile to open). Callers use this to choose between
 // OpenForWrite (streaming) and WriteFile (buffered).
-func (r *RootedFS) SupportsStreaming() bool {
+func (r *FS) SupportsStreaming() bool {
 	fs := r.fs
 	for {
 		switch v := fs.(type) {
-		case *OsFS:
+		case *raw.OsFS:
 			return true
-		case *SafeFS:
+		case *raw.SafeFS:
 			fs = v.FS
 		default:
 			return false
@@ -290,7 +269,7 @@ func (r *RootedFS) SupportsStreaming() bool {
 }
 
 // Remove removes the file or empty directory at key.
-func (r *RootedFS) Remove(key string) error {
+func (r *FS) Remove(key string) error {
 	full, err := r.resolve(key)
 	if err != nil {
 		return err
@@ -299,7 +278,7 @@ func (r *RootedFS) Remove(key string) error {
 }
 
 // Rename renames oldKey to newKey. Both keys are validated.
-func (r *RootedFS) Rename(oldKey, newKey string) error {
+func (r *FS) Rename(oldKey, newKey string) error {
 	oldFull, err := r.resolve(oldKey)
 	if err != nil {
 		return err
@@ -312,7 +291,7 @@ func (r *RootedFS) Rename(oldKey, newKey string) error {
 }
 
 // Stat returns file info for key.
-func (r *RootedFS) Stat(key string) (os.FileInfo, error) {
+func (r *FS) Stat(key string) (os.FileInfo, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -321,7 +300,7 @@ func (r *RootedFS) Stat(key string) (os.FileInfo, error) {
 }
 
 // MkdirAll creates the directory at key and any missing parents.
-func (r *RootedFS) MkdirAll(key string, perm os.FileMode) error {
+func (r *FS) MkdirAll(key string, perm os.FileMode) error {
 	full, err := r.resolve(key)
 	if err != nil {
 		return err
@@ -330,7 +309,7 @@ func (r *RootedFS) MkdirAll(key string, perm os.FileMode) error {
 }
 
 // ReadDir reads the directory entries at key.
-func (r *RootedFS) ReadDir(key string) ([]os.DirEntry, error) {
+func (r *FS) ReadDir(key string) ([]os.DirEntry, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -339,7 +318,7 @@ func (r *RootedFS) ReadDir(key string) ([]os.DirEntry, error) {
 }
 
 // Open opens the file at key for reading.
-func (r *RootedFS) Open(key string) (io.ReadCloser, error) {
+func (r *FS) Open(key string) (io.ReadCloser, error) {
 	full, err := r.resolve(key)
 	if err != nil {
 		return nil, err
@@ -349,7 +328,7 @@ func (r *RootedFS) Open(key string) (io.ReadCloser, error) {
 
 // Walk walks the subtree rooted at key. The callback receives keys
 // (root-relative forward-slash paths), never absolute paths.
-func (r *RootedFS) Walk(key string, fn fs.WalkDirFunc) error {
+func (r *FS) Walk(key string, fn fs.WalkDirFunc) error {
 	full, err := r.resolve(key)
 	if err != nil {
 		return err
@@ -361,10 +340,10 @@ func (r *RootedFS) Walk(key string, fn fs.WalkDirFunc) error {
 //
 // NOTE: the callback receives the root entry as ".", and every other
 // entry as a root-relative forward-slash key. "." is NOT a valid key
-// for any other RootedFS method — callers that want to read the root
+// for any other FS method — callers that want to read the root
 // entry do so via ReadDir("<first subkey>") or similar, not by feeding
 // "." back in.
-func (r *RootedFS) WalkAll(fn fs.WalkDirFunc) error {
+func (r *FS) WalkAll(fn fs.WalkDirFunc) error {
 	return r.vfs.Walk(r.rootPath(), r.relativize(fn))
 }
 
@@ -372,7 +351,7 @@ func (r *RootedFS) WalkAll(fn fs.WalkDirFunc) error {
 // forward-slash keys instead of absolute paths. If filepath.Rel fails
 // (e.g. cross-volume symlinks on Windows), the error is propagated
 // rather than silently leaking an absolute path to the callback.
-func (r *RootedFS) relativize(fn fs.WalkDirFunc) fs.WalkDirFunc {
+func (r *FS) relativize(fn fs.WalkDirFunc) fs.WalkDirFunc {
 	return func(path string, d fs.DirEntry, walkErr error) error {
 		rel, err := filepath.Rel(r.root, path)
 		// coverage-ignore-start: defensive: on POSIX filepath.Rel of two absolute paths always succeeds; the underlying

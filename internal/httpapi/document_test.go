@@ -9,7 +9,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func TestHashEntities(t *testing.T) {
@@ -517,7 +518,7 @@ func TestRewriteDocumentLinks_Idempotent(t *testing.T) {
 func TestDocumentDiskCache(t *testing.T) {
 	fs := storage.NewMemFS()
 	_ = fs.MkdirAll("/p/.rela", 0o755)
-	kvRoot, err := storage.NewRootedFS(fs, "/p/.rela")
+	kvRoot, err := rooted.New(fs, "/p/.rela")
 	if err != nil {
 		t.Fatalf("NewRootedFS: %v", err)
 	}

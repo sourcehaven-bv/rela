@@ -11,7 +11,7 @@ import (
 )
 
 // TestValidateKey pins the key rules directly. They mirror
-// storage.RootedFS.resolve deliberately: a key accepted by a database backend
+// rooted.FS.resolve deliberately: a key accepted by a database backend
 // must still be accepted after a migration to the filesystem backend, so the
 // two must agree. The conformance suite exercises the same rules through both
 // backends; this table documents them in one readable place.

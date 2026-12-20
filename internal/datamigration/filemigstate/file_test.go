@@ -11,7 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/datamigration/filemigstate"
 	"github.com/Sourcehaven-BV/rela/internal/datamigration/migstatetest"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 func newStore(t *testing.T) (store *filemigstate.Store, root string) {

@@ -18,7 +18,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/flowcfg/triggers"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
@@ -88,7 +89,7 @@ var concBackends = []concBackend{
 func openConcFSStore(t *testing.T) store.Store {
 	t.Helper()
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	require.NoError(t, err)
 	st, err := fsstore.New(fsstore.Config{
 		FS: fs, Rooted: rooted,

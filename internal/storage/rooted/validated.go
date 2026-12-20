@@ -1,22 +1,24 @@
-package storage
+package rooted
 
 import (
 	"io"
 	"io/fs"
 	"os"
+
+	"github.com/Sourcehaven-BV/rela/internal/storage/raw"
 )
 
 // ValidatedPath is an absolute filesystem path that has passed
-// RootedFS.resolve: the key it was built from contained no traversal
+// FS.resolve: the key it was built from contained no traversal
 // syntax (no "..", no absolute prefix, no backslash, colon, control
 // character, empty segment or Windows reserved name), and the path is
-// the join of that key onto a RootedFS root.
+// the join of that key onto a FS root.
 //
 // The single string field is unexported and there is no exported
-// constructor, so no package outside storage can produce one. A
+// constructor, so no package outside rooted can produce one. A
 // function taking a ValidatedPath therefore has a compile-time
 // guarantee that the path passed validation — the barrier that was
-// previously only a documented convention (see the RootedFS type doc)
+// previously only a documented convention (see the FS type doc)
 // is now carried by the type system.
 //
 // This is what validatedFS exists to consume. It is also what makes
@@ -34,7 +36,7 @@ type ValidatedPath struct {
 func (v ValidatedPath) String() string { return v.p }
 
 // validatedFS adapts a raw [FS] to ValidatedPath-keyed methods. It is
-// the only thing RootedFS calls: every RootedFS method resolves its key
+// the only thing FS calls: every FS method resolves its key
 // to a ValidatedPath first, so the raw FS underneath is never reachable
 // with an unvalidated path.
 //
@@ -43,7 +45,7 @@ func (v ValidatedPath) String() string { return v.p }
 // else, which keeps the number of places that turn a validated path
 // back into a bare string down to one reviewable file.
 type validatedFS struct {
-	fs FS
+	fs raw.FS
 }
 
 func (v validatedFS) ReadFile(path ValidatedPath) ([]byte, error) {
@@ -86,15 +88,15 @@ func (v validatedFS) Open(path ValidatedPath) (io.ReadCloser, error) {
 // methods this bypasses the wrapped FS and calls os.OpenFile directly:
 // the FS interface has no streaming-write method, and adding one is a
 // larger design change. The bypass is guarded by
-// [RootedFS.SupportsStreaming], which returns true only for an
-// OsFS-backed stack — a MemFS-backed RootedFS never reaches here.
+// [FS.SupportsStreaming], which returns true only for an
+// OsFS-backed stack — a MemFS-backed FS never reaches here.
 func (v validatedFS) OpenForWrite(path ValidatedPath, perm os.FileMode) (io.WriteCloser, error) {
 	return os.OpenFile(path.p, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, perm)
 }
 
 // OpenForAppend opens path for appending, creating it if missing. It
 // bypasses the wrapped FS for the reason [validatedFS.OpenForWrite] gives,
-// and is guarded by [RootedFS.SupportsStreaming] the same way.
+// and is guarded by [FS.SupportsStreaming] the same way.
 func (v validatedFS) OpenForAppend(path ValidatedPath, perm os.FileMode) (io.WriteCloser, error) {
 	return os.OpenFile(path.p, os.O_WRONLY|os.O_CREATE|os.O_APPEND, perm)
 }

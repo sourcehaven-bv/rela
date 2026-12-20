@@ -34,7 +34,7 @@ func stateKVFor(st store.Store) state.KV {
 		return nil
 	}
 	// The backend stores whatever key it is handed; ValidatedKV applies the key
-	// rules FSKV gets from RootedFS, so both backends accept exactly the same
+	// rules FSKV gets from rooted.FS, so both backends accept exactly the same
 	// keys. See state.ValidatedKV.
 	kv, err := state.NewValidatedKV(raw)
 	if err != nil {

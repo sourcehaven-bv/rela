@@ -9,7 +9,7 @@ import (
 	"time"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // syncIndex builds the entity and relation index from the directory
@@ -83,7 +83,7 @@ func (s *FSStore) scanEntityDirs() error {
 // scanTypeDir lists one entity type directory and returns an index entry
 // per entity file in it. It reads no file bodies. Callers decide what a
 // read error means: the open scan skips the directory.
-func scanTypeDir(rooted *storage.RootedFS, entitiesKey, dirName, entityType string) ([]entityMeta, error) {
+func scanTypeDir(rooted *rooted.FS, entitiesKey, dirName, entityType string) ([]entityMeta, error) {
 	files, err := rooted.ReadDir(path.Join(entitiesKey, dirName))
 	if err != nil {
 		return nil, err

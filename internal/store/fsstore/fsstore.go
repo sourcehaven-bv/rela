@@ -34,7 +34,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/fswatch"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
@@ -62,10 +63,10 @@ const recentHashCapacity = 4096
 //
 // EntitiesKey/RelationsKey/AttachmentsKey/CacheKey are root-relative
 // forward-slash keys (e.g. "entities", ".rela"), not absolute paths.
-// They feed RootedFS directly.
+// They feed rooted.FS directly.
 type Config struct {
 	FS             storage.FS
-	Rooted         *storage.RootedFS
+	Rooted         *rooted.FS
 	EntitiesKey    string
 	RelationsKey   string
 	AttachmentsKey string
@@ -223,13 +224,13 @@ type attachMeta struct {
 type FSStore struct {
 	// rooted is the validated-key I/O surface. Every read, write,
 	// directory op, and remove that operates on files under the
-	// project root flows through it — the RootedFS.resolve() barrier
+	// project root flows through it — the rooted.FS.resolve() barrier
 	// sits between callers and the underlying FS.
-	rooted *storage.RootedFS
+	rooted *rooted.FS
 
 	// rawReader is the watcher's window into on-disk bytes for
 	// self-echo hashing. Receives the file watcher's absolute paths, so it
-	// cannot use RootedFS (which takes keys).
+	// cannot use rooted.FS (which takes keys).
 	rawReader storage.FS
 
 	// streamingSupported caches rooted.SupportsStreaming() to avoid

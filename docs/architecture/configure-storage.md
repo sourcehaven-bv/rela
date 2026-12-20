@@ -11,7 +11,7 @@ things blocked the others.
    `appbuild.Discover`, which opens the store again. The SQLite build takes an
    exclusive lock on `rela.db.lock`, so the second open failed. The memory
    build would get a new, empty store and lose every record.
-2. The editor wrote files through a `storage.RootedFS` over the project
+2. The editor wrote files through a `rooted.FS` over the project
    directory. On SQLite the configuration may live in the `project_files`
    table of the database, where a file write never lands.
 

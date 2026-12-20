@@ -1,4 +1,4 @@
-package storage
+package raw
 
 import (
 	"errors"
@@ -48,29 +48,13 @@ func (s *SafeFS) OnPostWrite(obs WriteObserver) (remove func()) {
 	return s.hook.add(obs)
 }
 
-// WriteFile writes data to path atomically:
-//  1. Writes to a new temp file in the same directory (see [TempPath])
-//  2. Fsyncs the temp file
-//  3. Renames temp file to final path (atomic on POSIX)
-//  4. Fsyncs the parent directory
-//  5. Fires the post-write observers with (path, data)
-//
-// Over an FS that is not an [*OsFS], steps 1-4 are a single WriteFile on
-// that FS.
-//
-// Steps 1-4 are performed even when no observer is installed. Step 5
-// is skipped if the rename fails — a failed write leaves no durable
-// bytes to observe.
-//
-// Each call uses its own temp file, so concurrent writers of one path,
-// in this process or another, never write into each other's temp file:
-// the file at path is always one writer's complete bytes. The temp file
-// is created with O_EXCL and perm, so the umask applies as for any new
-// file and a planted symlink at the temp name is not followed.
+// WriteFile syncs a unique temporary file, renames it over the destination,
+// then syncs the parent directory. O_EXCL prevents following a planted symlink
+// and keeps concurrent writers separate. The umask applies to perm.
+// Non-disk backends receive one WriteFile call. Observers see successful writes only.
 func (s *SafeFS) WriteFile(path string, data []byte, perm os.FileMode) error {
 	dir := filepath.Dir(path)
 
-	// Ensure directory exists
 	if err := s.MkdirAll(dir, 0755); err != nil {
 		return err
 	}
@@ -83,7 +67,6 @@ func (s *SafeFS) WriteFile(path string, data []byte, perm os.FileMode) error {
 		return nil
 	}
 
-	// Create and write temp file using os directly for fsync support
 	f, tmpPath, err := createTemp(path, perm)
 	if err != nil {
 		return err
@@ -99,7 +82,6 @@ func (s *SafeFS) WriteFile(path string, data []byte, perm os.FileMode) error {
 	}
 	// coverage-ignore-end
 
-	// Fsync to ensure data reaches disk
 	// coverage-ignore-start: os-fs-event: fsync failure is an OS/disk-level fault not deterministically reproducible in
 	// a unit test
 	if syncErr := f.Sync(); syncErr != nil {
@@ -118,16 +100,13 @@ func (s *SafeFS) WriteFile(path string, data []byte, perm os.FileMode) error {
 	}
 	// coverage-ignore-end
 
-	// Atomic rename: temp → final
 	if renameErr := os.Rename(tmpPath, path); renameErr != nil {
 		os.Remove(tmpPath)
 		return renameErr
 	}
 
-	// Fsync parent directory to persist the rename
 	syncDir(dir)
 
-	// Notify observers. Only fires on successful durable write.
 	s.hook.fire(path, data)
 
 	return nil

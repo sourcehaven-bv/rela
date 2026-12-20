@@ -11,7 +11,8 @@ import (
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/search"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 )
@@ -36,7 +37,7 @@ func TestDeleteEntity_RelationRemoveError_FailsSecure(t *testing.T) {
 	errFS := storage.NewErrorFS(mem)
 	errFS.RemoveError = errors.New("simulated I/O failure")
 	errFS.RemoveErrorOn = func(path string) bool { return strings.Contains(path, "/relations/") }
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS
@@ -89,7 +90,7 @@ func TestDeleteEntity_PartialCascade_ReportsWhatWasRemoved(t *testing.T) {
 	errFS.RemoveErrorOn = func(path string) bool {
 		return strings.Contains(path, "/relations/") && strings.Contains(path, "SOL-2")
 	}
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS
@@ -135,7 +136,7 @@ func TestDeleteEntity_PartialCascade_FirstRelationFails(t *testing.T) {
 	errFS := storage.NewErrorFS(mem)
 	errFS.RemoveError = errors.New("simulated I/O failure")
 	errFS.RemoveErrorOn = func(path string) bool { return strings.Contains(path, "/relations/") }
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS
@@ -173,7 +174,7 @@ func TestDeleteFace_LastFacePartialCascade_ReportsWhatWasRemoved(t *testing.T) {
 	errFS.RemoveErrorOn = func(path string) bool {
 		return strings.Contains(path, "/relations/") && strings.Contains(path, "SOL-2")
 	}
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS
@@ -481,7 +482,7 @@ func TestDeleteEntity_AttachmentDirFailure_StillSucceeds(t *testing.T) {
 	errFS := storage.NewErrorFS(mem)
 	errFS.RemoveError = errors.New("simulated I/O failure")
 	errFS.RemoveErrorOn = func(p string) bool { return strings.Contains(p, "/attachments/") }
-	rooted, err := storage.NewRootedFS(errFS, "/")
+	rooted, err := rooted.New(errFS, "/")
 	require.NoError(t, err)
 	cfg := newConfig(mem)
 	cfg.FS = errFS

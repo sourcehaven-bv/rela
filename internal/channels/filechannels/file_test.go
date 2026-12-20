@@ -16,7 +16,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/channels"
 	"github.com/Sourcehaven-BV/rela/internal/channels/channelstest"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 // newDiskStore opens a Store over dir with its own file lock, as one
@@ -101,7 +102,7 @@ func TestConformance_MemFS(t *testing.T) {
 		dir := "/project/.rela/channels-" + strings.ReplaceAll(t.Name(), "/", "-")
 		s, err := newStore(mfs, dir, filelock.ProcessPrivate{}, 4)
 		require.NoError(t, err)
-		rfs, err := storage.NewRootedFS(mfs, dir)
+		rfs, err := rooted.New(mfs, dir)
 		require.NoError(t, err)
 		return channelstest.Harness{
 			Store:          s,

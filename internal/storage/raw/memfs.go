@@ -1,4 +1,4 @@
-package storage
+package raw
 
 import (
 	"cmp"
@@ -60,7 +60,6 @@ func (m *MemFS) ReadFile(path string) ([]byte, error) {
 	if !ok {
 		return nil, &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
 	}
-	// Return a copy to prevent mutation.
 	data := make([]byte, len(f.data))
 	copy(data, f.data)
 	return data, nil
@@ -93,14 +92,12 @@ func (m *MemFS) writeFile(path string, data []byte, perm os.FileMode, notify boo
 	m.mu.Lock()
 	path = cleanPath(path)
 
-	// Check that parent directory exists.
 	dir := filepath.Dir(path)
 	if _, ok := m.dirs[dir]; !ok {
 		m.mu.Unlock()
 		return &os.PathError{Op: "open", Path: path, Err: os.ErrNotExist}
 	}
 
-	// Copy data to prevent caller mutation.
 	stored := make([]byte, len(data))
 	copy(stored, data)
 
@@ -128,16 +125,13 @@ func (m *MemFS) Remove(path string) error {
 	path = cleanPath(path)
 	now := time.Now()
 
-	// Check if it's a file.
 	if _, ok := m.files[path]; ok {
 		delete(m.files, path)
 		m.touchDir(filepath.Dir(path), now)
 		return nil
 	}
 
-	// Check if it's a directory.
 	if _, ok := m.dirs[path]; ok {
-		// Check if directory is empty.
 		if m.hasChildren(path) {
 			return &os.PathError{Op: "remove", Path: path, Err: os.ErrExist}
 		}
@@ -156,7 +150,6 @@ func (m *MemFS) Rename(oldpath, newpath string) error {
 	oldpath = cleanPath(oldpath)
 	newpath = cleanPath(newpath)
 
-	// Check that new parent exists.
 	newDir := filepath.Dir(newpath)
 	if _, ok := m.dirs[newDir]; !ok {
 		return &os.PathError{Op: "rename", Path: newpath, Err: os.ErrNotExist}
@@ -164,7 +157,6 @@ func (m *MemFS) Rename(oldpath, newpath string) error {
 
 	now := time.Now()
 
-	// Handle file rename.
 	if f, ok := m.files[oldpath]; ok {
 		m.files[newpath] = f
 		delete(m.files, oldpath)
@@ -175,9 +167,7 @@ func (m *MemFS) Rename(oldpath, newpath string) error {
 		return nil
 	}
 
-	// Handle directory rename: move all children.
 	if _, ok := m.dirs[oldpath]; ok {
-		// Collect all paths under oldpath.
 		var filesToMove []string
 		var dirsToMove []string
 
@@ -192,14 +182,12 @@ func (m *MemFS) Rename(oldpath, newpath string) error {
 			}
 		}
 
-		// Move files.
 		for _, p := range filesToMove {
 			suffix := strings.TrimPrefix(p, oldpath)
 			m.files[newpath+suffix] = m.files[p]
 			delete(m.files, p)
 		}
 
-		// Move directories.
 		for _, p := range dirsToMove {
 			suffix := strings.TrimPrefix(p, oldpath)
 			m.dirs[newpath+suffix] = m.dirs[p]
@@ -253,7 +241,6 @@ func (m *MemFS) MkdirAll(path string, _ os.FileMode) error {
 	path = cleanPath(path)
 	now := time.Now()
 
-	// Create all path components.
 	parts := strings.Split(path, "/")
 	current := ""
 	for _, part := range parts {
@@ -268,7 +255,6 @@ func (m *MemFS) MkdirAll(path string, _ os.FileMode) error {
 		}
 		if _, exists := m.dirs[current]; !exists {
 			m.dirs[current] = now
-			// Touch parent when creating a new subdir.
 			m.touchDir(filepath.Dir(current), now)
 		}
 	}
@@ -293,14 +279,13 @@ func (m *MemFS) ReadDir(path string) ([]os.DirEntry, error) {
 	seen := make(map[string]bool)
 	entries := make([]os.DirEntry, 0)
 
-	// Find direct child files.
 	for p, f := range m.files {
 		if !strings.HasPrefix(p, prefix) {
 			continue
 		}
 		rest := strings.TrimPrefix(p, prefix)
 		if strings.Contains(rest, "/") {
-			continue // Not a direct child.
+			continue
 		}
 		// coverage-ignore-start: defensive: a file path can never equal the ReadDir prefix (files never end in "/" and
 		// root "/" is a dir), so rest
@@ -330,7 +315,6 @@ func (m *MemFS) ReadDir(path string) ([]os.DirEntry, error) {
 		})
 	}
 
-	// Find direct child directories.
 	for p, dirMtime := range m.dirs {
 		if !strings.HasPrefix(p, prefix) {
 			continue
@@ -340,7 +324,7 @@ func (m *MemFS) ReadDir(path string) ([]os.DirEntry, error) {
 			continue
 		}
 		if strings.Contains(rest, "/") {
-			continue // Not a direct child.
+			continue
 		}
 		if seen[rest] {
 			continue
@@ -358,7 +342,6 @@ func (m *MemFS) ReadDir(path string) ([]os.DirEntry, error) {
 		})
 	}
 
-	// Sort by name (os.ReadDir contract).
 	slices.SortFunc(entries, func(a, b os.DirEntry) int { return cmp.Compare(a.Name(), b.Name()) })
 
 	return entries, nil
@@ -370,7 +353,6 @@ func (m *MemFS) Walk(root string, fn fs.WalkDirFunc) error {
 
 	root = cleanPath(root)
 
-	// Build sorted list of all paths under root.
 	paths := m.collectPaths(root)
 	slices.Sort(paths)
 
@@ -390,7 +372,6 @@ func (m *MemFS) Walk(root string, fn fs.WalkDirFunc) error {
 		err := fn(p, entry, nil)
 		if err != nil {
 			if errors.Is(err, filepath.SkipDir) && info.IsDir() {
-				// Skip all entries under this directory.
 				prefix := p + "/"
 				i++
 				for i < len(paths) && strings.HasPrefix(paths[i], prefix) {
@@ -457,24 +438,20 @@ func (m *MemFS) collectPaths(root string) []string {
 		prefix += "/"
 	}
 
-	// Add root itself if it exists.
 	if _, ok := m.dirs[root]; ok {
 		paths = append(paths, root)
 	} else if _, ok := m.files[root]; ok {
-		// Root is a file, just return that.
 		return []string{root}
 	} else {
 		return nil
 	}
 
-	// Add directories under root.
 	for p := range m.dirs {
 		if strings.HasPrefix(p, prefix) {
 			paths = append(paths, p)
 		}
 	}
 
-	// Add files under root.
 	for p := range m.files {
 		if strings.HasPrefix(p, prefix) {
 			paths = append(paths, p)
@@ -504,9 +481,7 @@ func (m *MemFS) statLocked(path string) (os.FileInfo, error) {
 			isDir:   true,
 		}, nil
 	}
-	return nil, &os.PathError{Op: "stat", Path: path, Err: os.ErrNotExist} // coverage-ignore: defensive: statLocked's
-	// only caller is Walk on collectPaths results under a held RLock, so path always exists and this error is never
-	// returned
+	return nil, &os.PathError{Op: "stat", Path: path, Err: os.ErrNotExist} // coverage-ignore: defensive: Walk holds RLock
 }
 
 // cleanPath normalizes a path using filepath.Clean and ensures it's absolute-style.

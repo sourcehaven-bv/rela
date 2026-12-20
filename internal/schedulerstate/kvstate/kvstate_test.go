@@ -13,14 +13,15 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/kvstate"
 	"github.com/Sourcehaven-BV/rela/internal/schedulerstate/schedulerstatetest"
 	"github.com/Sourcehaven-BV/rela/internal/state"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 )
 
 func newKV(t *testing.T) state.KV {
 	t.Helper()
 	mem := storage.NewMemFS()
 	require.NoError(t, mem.MkdirAll("/root", 0o755))
-	rfs, err := storage.NewRootedFS(mem, "/root")
+	rfs, err := rooted.New(mem, "/root")
 	require.NoError(t, err)
 	return state.NewFSKV(rfs)
 }

@@ -13,7 +13,8 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/project"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
 	"github.com/Sourcehaven-BV/rela/internal/visibility/visibilitytest"
@@ -514,7 +515,7 @@ func TestV1UpdateEntity_WriteThatHidesRowCarriesNoTokens(t *testing.T) {
 func TestV1UpdateEntity_VersionsSurviveFSReformat(t *testing.T) {
 	app := newTestAppV1(t)
 	fs := storage.NewMemFS()
-	rooted, err := storage.NewRootedFS(fs, "/")
+	rooted, err := rooted.New(fs, "/")
 	if err != nil {
 		t.Fatal(err)
 	}

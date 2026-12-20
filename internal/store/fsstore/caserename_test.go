@@ -14,7 +14,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
-	"github.com/Sourcehaven-BV/rela/internal/storage"
+	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
+	"github.com/Sourcehaven-BV/rela/internal/storage/rooted"
 	"github.com/Sourcehaven-BV/rela/internal/storage/storagetest"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/fsstore"
@@ -40,7 +41,7 @@ var caseDisks = []caseDisk{
 
 func openCaseStore(t *testing.T, fsys storage.FS, root string) *fsstore.FSStore {
 	t.Helper()
-	rooted, err := storage.NewRootedFS(fsys, root)
+	rooted, err := rooted.New(fsys, root)
 	require.NoError(t, err)
 	cfg := newConfig(storage.NewMemFS())
 	cfg.FS = fsys
