@@ -46,3 +46,7 @@ func TestQueryBudget_ListPageIsSizeIndependent_SQLite(t *testing.T) {
 func TestQueryBudget_TraversalScopeIsPushedDown_SQLite(t *testing.T) {
 	assertScopePushedDown(t, sqliteStore)
 }
+
+func TestFirstN_SameLeadingRowsAsAFullRead_SQLite(t *testing.T) {
+	assertFirstNLeadingRows(t, sqliteStore(t))
+}
