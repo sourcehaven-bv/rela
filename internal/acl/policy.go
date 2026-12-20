@@ -1407,7 +1407,7 @@ func (p *Policy) validateUnmatchedPrincipal() error {
 }
 
 func (p *Policy) Validate() error {
-	if err := p.normalizeIDPAssignments(); err != nil {
+	if err := normalizeIDPAssignments(p.Assignments); err != nil {
 		return err
 	}
 	p.normalizeAssertedRoles()
@@ -1807,19 +1807,19 @@ func (p *Policy) validateDefaultWorldNotDenied() error {
 
 // normalizeIDPAssignments moves legacy grants instead of aliasing them.
 // Only the verified receiver may use the grant, never a request naming the old user.
-func (p *Policy) normalizeIDPAssignments() error {
-	for name, role := range p.Assignments {
+func normalizeIDPAssignments(assignments map[string]string) error {
+	for name, role := range assignments {
 		event, legacy := strings.CutPrefix(name, principal.LegacyIDPWebhookPrefix)
 		if !legacy || event == "" {
 			continue
 		}
 		reserved := principal.IDPWebhookPrefix + event
-		if current, exists := p.Assignments[reserved]; exists && current != role {
+		if current, exists := assignments[reserved]; exists && current != role {
 			return fmt.Errorf("acl: conflicting assignments for %q and %q", name, reserved)
 		}
 		slog.Warn("acl: deprecated IdP webhook assignment, use the reserved principal", "old", name, "new", reserved)
-		delete(p.Assignments, name)
-		p.Assignments[reserved] = role
+		delete(assignments, name)
+		assignments[reserved] = role
 	}
 	return nil
 }

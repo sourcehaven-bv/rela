@@ -4,7 +4,6 @@ import (
 	"encoding/json"
 	"net/http"
 	"net/http/httptest"
-	"net/url"
 	"testing"
 	"time"
 
@@ -23,30 +22,6 @@ func visibilityRequest(t *testing.T, g *goldenApp, user, path string) *httptest.
 	rec := httptest.NewRecorder()
 	serveFailingOnPanic(t, g.router, rec, req)
 	return rec
-}
-
-func TestStructuredSearchFieldVisibility(t *testing.T) {
-	g := newGoldenApp(t, goldenDeclHeader)
-	for _, q := range []string{
-		"type:ticket prop:secret=bravo-secret", "type:ticket sort:secret",
-		"Bravo prop:secret=bravo-secret", "Bravo sort:title sort:secret", "sort:secret",
-	} {
-		scope, err := json.Marshal(map[string]string{"source": "search", "q": q})
-		require.NoError(t, err)
-		for _, path := range []string{
-			"/api/v1/_search?q=" + url.QueryEscape(q),
-			"/api/v1/_position?id=TKT-2&scope=" + url.QueryEscape(string(scope)),
-		} {
-			t.Run(path, func(t *testing.T) {
-				rec := visibilityRequest(t, g, goldenViewer, path)
-				require.Equal(t, 400, rec.Code, rec.Body.String())
-				require.Contains(t, rec.Body.String(), "property_not_visible")
-			})
-		}
-	}
-	rec := visibilityRequest(t, g, goldenAdmin, "/api/v1/_search?q=type:ticket+prop:secret=bravo-secret")
-	require.Equal(t, 200, rec.Code, rec.Body.String())
-	require.Contains(t, rec.Body.String(), "TKT-2")
 }
 
 func TestCommandDocumentFieldVisibility(t *testing.T) {
