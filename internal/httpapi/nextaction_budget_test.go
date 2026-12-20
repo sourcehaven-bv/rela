@@ -12,6 +12,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/nextaction"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
 
@@ -130,35 +131,71 @@ func entityIDs(es []*entity.Entity) []string {
 
 // TestFirstN_SameLeadingRowsAsAFullRead pins the claim firstNByTypes makes:
 // a read of the first n results returns the first n rows of the full read,
-// in the same order, under a role reached through a member-of walk.
+// in the same order, under a role reached through a member-of walk. The
+// sqlite and postgres twins run it on the SQL renderings (TKT-LA7R91D).
 func TestFirstN_SameLeadingRowsAsAFullRead(t *testing.T) {
+	assertFirstNLeadingRows(t, memstore.New())
+}
+
+func assertFirstNLeadingRows(t *testing.T, base store.Store) {
+	t.Helper()
 	const tickets = 60 // odd tickets are done, even tickets open
-	app, _, d, ctx := newBudgetAppPadded(t, tickets, 0, memstore.New(), budgetMeta())
+	app, counting, d, ctx := newBudgetAppPadded(t, tickets, 0, base, budgetMeta())
 	ctx = gateCtxFor(ctx, t, d)
+	draft, published := entity.Face("draft"), entity.Face("published")
+	for i := 1; i <= 30; i++ {
+		id := fmt.Sprintf("FTK-%02d", i)
+		faces := []entity.Face{published}
+		if i%3 != 0 {
+			faces = append(faces, draft)
+		}
+		for _, face := range faces {
+			e := &entity.Entity{ID: id, Type: "ticket", Face: face, Properties: map[string]any{
+				"title": fmt.Sprintf("Faced %02d %s", i, face), "status": []string{"open", "done"}[i%2],
+			}}
+			require.NoError(t, counting.CreateEntity(context.Background(), e))
+		}
+	}
+	ranked := withWorld(ctx, worldHandle{name: "rv", scope: store.NewWorldScope(map[string]store.TypeResolution{
+		"ticket": {Chain: []entity.Face{draft, published}, Fallback: store.FallbackExclude},
+	})})
 
 	for _, tc := range []struct {
 		name  string
+		ctx   context.Context
 		query string
 		n     int
 	}{
-		{"prefix of one type", "type:ticket", 20},
-		{"filter pushed into the store", "type:ticket prop:status=open", 20},
-		{"filter applied in Go only", "type:ticket prop:status!=done", 20},
-		{"first type runs out", "type:feature,ticket", 8},
-		{"fewer matches than n", "type:feature", 20},
+		{"prefix of one type", ctx, "type:ticket", 20},
+		{"filter pushed into the store", ctx, "type:ticket prop:status=open", 20},
+		{"filter applied in Go only", ctx, "type:ticket prop:status!=done", 20},
+		{"first type runs out", ctx, "type:feature,ticket", 8},
+		{"fewer matches than n", ctx, "type:feature", 20},
+		{"faced type under a ranked world", ranked, "type:ticket", 12},
+		{"faced type with a pushed filter", ranked, "type:ticket prop:status=open", 6},
+		{"faced type with a Go-only filter", ranked, "type:ticket prop:status!=done", 6},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			full, err := app.queries.executeQuery(ctx, tc.query)
+			full, err := app.queries.executeQuery(tc.ctx, tc.query)
 			require.NoError(t, err)
-			got, cut, err := app.queries.executeQueryCut(ctx, tc.query, queryOptions{firstN: tc.n})
+			got, cut, err := app.queries.executeQueryCut(tc.ctx, tc.query, queryOptions{firstN: tc.n})
 			require.NoError(t, err)
 
 			want := full[:min(tc.n, len(full))]
 			require.NotEmpty(t, want)
 			require.Equal(t, entityIDs(want), entityIDs(got))
+			require.Equal(t, entityFaces(want), entityFaces(got))
 			require.Equal(t, len(full) >= tc.n, cut, "cut reports that the read stopped at n")
 		})
 	}
+}
+
+func entityFaces(es []*entity.Entity) []entity.Face {
+	out := make([]entity.Face, len(es))
+	for i, e := range es {
+		out[i] = e.Face
+	}
+	return out
 }
 
 // TestFirstN_CountsAfterTheRowGate pins that a windowed read is gated in the
