@@ -7,6 +7,7 @@ import (
 
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/affordances"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/store/memstore"
 )
@@ -169,4 +170,30 @@ func TestSearchGroups_GoPathCapHoldsForSortAndNoType(t *testing.T) {
 // FieldValueVisibleOnEveryRow matches FieldVisibleOnEveryRow.
 func (r notEveryRow) FieldValueVisibleOnEveryRow(ctx context.Context, entityType, property string) bool {
 	return r.FieldVisibleOnEveryRow(ctx, entityType, property)
+}
+
+// pastHidesStatus shows status live but hides it on an as-of read, as a
+// role conferred through a relation does.
+type pastHidesStatus struct{ fakeResolver }
+
+func (r pastHidesStatus) FieldVerdicts(ctx context.Context, e *entity.Entity) FieldVerdicts {
+	if affordances.IsHistoricalSubject(ctx) {
+		return FieldVerdicts{Visible: map[string]bool{"title": true, "status": false}}
+	}
+	return r.fakeResolver.FieldVerdicts(ctx, e)
+}
+
+func (pastHidesStatus) FieldValueVisibleOnEveryRow(_ context.Context, _, property string) bool {
+	return property != "status"
+}
+
+// An as-of grouped search judges the store count by the historical rule
+// (BUG-BINAR2): a field the past read redacts counts in no group.
+func TestSearchGroups_AsOfUsesHistoricalRule(t *testing.T) {
+	app, d := groupedApp(t)
+	setTestResolver(t, app, pastHidesStatus{fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"status": true}}}})
+	resp, rec := searchAs(affordances.WithHistoricalSubject(aliceCtx()), t, app, d, "type:ticket&group_by=status")
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	require.Empty(t, resp.Meta.Groups)
+	require.True(t, resp.Meta.GroupsPartial)
 }
