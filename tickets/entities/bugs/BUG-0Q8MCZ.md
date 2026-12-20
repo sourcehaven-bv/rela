@@ -2,9 +2,16 @@
 id: BUG-0Q8MCZ
 type: bug
 title: syncContext drops every verified assertion claim (org, roles) via a plain composite literal
-description: syncContext rebuilds the Principal with a plain composite literal, which cannot carry the unexported verified-assertion fields (orgID, orgSlug, roles) or RawUser. Under a verified-JWT deployment using asserted_role_assignments, every grant sourced from a signed identity assertion evaporates on the sync path. Same failure mode resolvePrincipalEntity explicitly guards against at router.go:380-382.
+description: The retired sync handler dropped verified claims.
 priority: medium
-status: backlog
+why1: The handler rebuilt the principal.
+why2: Only the user and tool were copied.
+why3: Verified claims were private.
+why4: An independent handler changed attribution.
+why5: Sync used its own transport path.
+prevention: Keep sync on the regular API with tested identity binding.
+completed: "2026-12-20"
+status: done
 ---
 
 ## Symptom
@@ -67,3 +74,8 @@ attenuated surface.
 
 No test currently pins claim preservation across `syncContext` — the fix should
 add one.
+
+## Resolution
+
+198d8161d removed the syncContext restamp. Current sync uses the regular API.
+Pull, push and HTTP verified-claims regression tests passed.
