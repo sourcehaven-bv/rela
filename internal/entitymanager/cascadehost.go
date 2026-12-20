@@ -184,9 +184,9 @@ func (h *cascadeHost) WriteRelation(ctx context.Context, r *entity.Relation, opt
 	// valid tail is the zero face (see requireRelationFaceFor).
 	r.FromFace = h.deps.cascadeTail(r.Type, r.FromFace)
 	gate := &Manager{deps: h.deps, bypassACL: metamodel.ACLBypass(opts.AllowACLBypass).AllowsWrite()}
-	source, err := lookupSource(ctx, gate, r.From, r.FromFace)
-	if err != nil {
-		return err
+	source, sourceErr := lookupSource(ctx, gate, r.From, r.FromFace)
+	if sourceErr != nil {
+		return sourceErr
 	}
 	req := RelationCreateRequest(h.deps.Meta, r.Type, source.typ, source.authID(r.From), r.FromFace)
 	if err := gate.authorizeAndAudit(ctx, req); err != nil {
@@ -235,7 +235,7 @@ func (h *cascadeHost) WriteRelation(ctx context.Context, r *entity.Relation, opt
 			triggers.EventRelationCreated, r)
 	}
 	inTx := bounded || metamodel.IsOwning(h.deps.Meta, r.Type) || h.deps.scopes.touches(r.Identity()) || watched
-	err = auditTx(ctx, h.deps, inTx, write)
+	err := auditTx(ctx, h.deps, inTx, write)
 	if err != nil {
 		if errors.Is(err, store.ErrConflict) {
 			return nil

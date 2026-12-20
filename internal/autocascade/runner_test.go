@@ -656,13 +656,13 @@ entities:
 	}
 }
 
-type deniedRelation struct{}
+type deniedRelationError struct{}
 
-func (deniedRelation) Error() string               { return "denied" }
-func (deniedRelation) IsAuthorizationDenial() bool { return true }
+func (deniedRelationError) Error() string               { return "denied" }
+func (deniedRelationError) IsAuthorizationDenial() bool { return true }
 
 func TestRunnerTriggerRelationDenial(t *testing.T) {
-	host := &stubHost{t: t, writeRelErr: fmt.Errorf("wrapped: %w", deniedRelation{})}
+	host := &stubHost{t: t, writeRelErr: fmt.Errorf("wrapped: %w", deniedRelationError{})}
 	req := autocascade.Request{Trigger: entity.New("REQ-1", "requirement"), Result: &triggers.Result{
 		EntitiesToCreate: []triggers.EntityToCreate{
 			{Type: "decision", RelationFromTrigger: "references"},

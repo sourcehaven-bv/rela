@@ -9,3 +9,4 @@ triggers:
       - relate:
           type: implements
           to: POL-2
+          allow_acl_bypass: write

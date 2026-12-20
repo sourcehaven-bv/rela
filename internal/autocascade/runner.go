@@ -118,7 +118,8 @@ func (r *Runner) Process(ctx context.Context, host Host, req Request) (Outcome, 
 			item.trigger, req.OldTrigger, item.autoResult.LuaToExecute, &outcome)
 
 		// Process relations for this trigger.
-		if err := r.applyRelationCreations(ctx, host, item.trigger, item.autoResult.RelationsToCreate, &outcome); err != nil {
+		relations := item.autoResult.RelationsToCreate
+		if err := r.applyRelationCreations(ctx, host, item.trigger, relations, &outcome); err != nil {
 			outcome.FatalErr = err
 			return outcome, err
 		}
@@ -200,8 +201,8 @@ func (r *Runner) processEntityCreations(
 		outcome.EntitiesCreated = append(outcome.EntitiesCreated, created)
 
 		// Create relation from trigger if specified.
-		if toCreate.RelationFromTrigger != "" {
-			if err := r.createTriggerRelation(writeCtx, host, trigger, created, toCreate.RelationFromTrigger, outcome); err != nil {
+		if rt := toCreate.RelationFromTrigger; rt != "" {
+			if err := r.createTriggerRelation(writeCtx, host, trigger, created, rt, outcome); err != nil {
 				return nil, err
 			}
 		}
