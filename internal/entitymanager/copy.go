@@ -296,7 +296,8 @@ func (ce *copyEngine) writeCopy(
 	var refused error
 	err = auditTx(writeCtx, ce.m.deps, true, func(txCtx context.Context, view store.Store) error {
 		if plan.fieldRecheck != nil {
-			if refused = plan.fieldRecheck(txCtx); refused != nil {
+			refused = plan.fieldRecheck(txCtx)
+			if refused != nil {
 				return refused
 			}
 		}
@@ -827,14 +828,15 @@ func (ce *copyEngine) checkCopyFieldWrites(ctx context.Context, plan *copyPlan, 
 // before, and the names before holds that after drops, sorted. It leaves out
 // the names skip reports: values the caller cannot write, such as computed
 // ones, which a copy carries along but nobody authors.
-func changedProperties(before, after map[string]any, skip func(string) bool) (map[string]any, []string) {
-	set := map[string]any{}
+func changedProperties(
+	before, after map[string]any, skip func(string) bool,
+) (set map[string]any, unset []string) {
+	set = map[string]any{}
 	for k, v := range after {
 		if old, ok := before[k]; (!ok || !reflect.DeepEqual(old, v)) && !skip(k) {
 			set[k] = v
 		}
 	}
-	var unset []string
 	for k := range before {
 		if _, ok := after[k]; !ok && !skip(k) {
 			unset = append(unset, k)
