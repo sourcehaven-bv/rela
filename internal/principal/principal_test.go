@@ -168,3 +168,22 @@ func TestIsReserved_CoversEveryReservedConstant(t *testing.T) {
 		}
 	}
 }
+
+// Every name rela stamps for a non-human caller is reserved, so no request
+// can assert it and borrow its acl.yaml grants (BUG-S6S1Z0). A new stamped
+// name belongs in this list.
+func TestStampedNamesAreReserved(t *testing.T) {
+	for _, name := range []string{
+		principal.UserScheduler, principal.UserProvisioner, principal.UserAutomation,
+		principal.UserRealtime, principal.UserFlow, principal.UserMail, principal.UserFSImport,
+		principal.UserGCSweep, principal.UserPerfSeed,
+		principal.SubscriptionUserPrefix + "s1",
+		principal.IDPWebhookPrefix + "user.created",
+		principal.IntegrationPrefix + "basecamp",
+		"system:webhook:hook-1",
+	} {
+		if !principal.IsReserved(name) {
+			t.Errorf("%q is stamped by rela but not reserved", name)
+		}
+	}
+}
