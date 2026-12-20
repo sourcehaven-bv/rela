@@ -215,11 +215,14 @@ type Proposer struct {
 // Value is one property of an op. Base is the value the proposer could see
 // when it proposed, or null when unset or for a create. Proposed is the new
 // value; Unset proposes removing the property, and then Proposed is empty.
-type Value struct {
-	Property string          `json:"property"`
-	Base     json.RawMessage `json:"base,omitempty"`
-	Proposed json.RawMessage `json:"proposed,omitempty"`
-	Unset    bool            `json:"unset,omitempty"`
+type Value = PropertyChange[json.RawMessage]
+
+// PropertyChange holds either stored JSON or decoded values for export.
+type PropertyChange[T any] struct {
+	Property string `json:"property" yaml:"property"`
+	Base     T      `json:"base,omitempty" yaml:"base,omitempty"`
+	Proposed T      `json:"proposed,omitempty" yaml:"proposed,omitempty"`
+	Unset    bool   `json:"unset,omitempty" yaml:"unset,omitempty"`
 }
 
 // Text is a proposed body. Both sides are kept whole; hunks are computed when
@@ -263,6 +266,14 @@ type Erasure struct {
 	SizeShift int `json:"size_shift,omitempty"`
 }
 
+// Warning is a validation warning of an op. It is kept in parts, so a reviewer
+// can be shown only the warnings whose Path is a property they may see.
+type Warning struct {
+	Code   string `json:"code"`
+	Path   string `json:"path,omitempty"`
+	Detail string `json:"detail,omitempty"`
+}
+
 // Op is one proposed write. It is a store document, never served to a client
 // as is: BaseVersion and [Resolution.Version] must stay on the server.
 //
@@ -294,7 +305,7 @@ type Op struct {
 	AddsFace bool `json:"adds_face,omitempty"`
 	Erasure
 	Relation *Relation `json:"relation,omitempty"`
-	Warnings []string  `json:"warnings,omitempty"`
+	Warnings []Warning `json:"warnings,omitempty"`
 	State    OpState   `json:"state"`
 	// ClaimHash and ClaimUntil are set while State is applying. The hash is
 	// [HashToken] of the claimant's token; the token itself is never stored.
@@ -413,6 +424,8 @@ type Usage struct {
 // happens to the entities. The methods that return a number give that of the
 // changesets they changed, and 0 when there was nothing left to do.
 type Upkeep interface {
+	// Prune removes expired changesets, skipping locked rows until a later pass.
+	Prune(ctx context.Context, now time.Time) error
 	// RenameEntity rewrites op targets and relation endpoints from from to
 	// to, after a rename. It skips what the changeset itself creates, see
 	// [End.Own]: that only shares the id. A pending create of to becomes stale when
@@ -601,7 +614,7 @@ func (op Op) Size() int {
 		n += len(r.Type) + len(r.From.ID) + len(r.From.Face) + len(r.To) + valuesSize(r.Values)
 	}
 	for _, w := range op.Warnings {
-		n += len(w)
+		n += len(w.Code) + len(w.Path) + len(w.Detail)
 	}
 	return n
 }

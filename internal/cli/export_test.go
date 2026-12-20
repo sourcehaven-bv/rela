@@ -13,9 +13,12 @@ import (
 
 	"gopkg.in/yaml.v3"
 
+	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
+	"github.com/Sourcehaven-BV/rela/internal/proposals/proposalstest"
 	"github.com/Sourcehaven-BV/rela/internal/records"
 	"github.com/Sourcehaven-BV/rela/internal/records/filerecords"
 	storage "github.com/Sourcehaven-BV/rela/internal/storage/raw"
@@ -443,5 +446,95 @@ func TestExportAllData_Records(t *testing.T) {
 				t.Errorf("YAML output lacks recorded_at:\n%s", output)
 			}
 		})
+	}
+}
+
+func TestExportAllData_Changesets(t *testing.T) {
+	svc, _ := setupExportGraph(t)
+	cmd := &ExportCmd{Format: "json", All: true}
+	output, err := captureStdout(t, func() error { return cmd.exportAllData(context.Background(), svc) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output, `"changesets"`) {
+		t.Errorf("an export without changesets has no changesets key:\n%s", output)
+	}
+
+	kept := appbuildtest.ProposalStore(t)
+	now := time.Now()
+	who := proposals.Proposer{Identity: strings.Repeat("a", 64), UserKey: strings.Repeat("b", 64), User: "alice",
+		Tool: "mcp"}
+	cs := proposalstest.NewChangeset(who, 1)
+	cs.Expires = now.Add(time.Hour)
+	stored, err := kept.Create(context.Background(), cs, now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	op := proposalstest.PatchOp("CTRL-001")
+	op.Warnings = []proposals.Warning{{Code: "too_long", Path: "/properties/title", Detail: "long"}}
+	if _, err = kept.Append(context.Background(), cs.ID, who, cs.Source, stored.Revision,
+		[]proposals.Op{op, proposalstest.RelateOp("CTRL-001", "CTRL-002")}, now); err != nil {
+		t.Fatal(err)
+	}
+	svc.Changesets = kept
+
+	for _, format := range []string{"json", "yaml"} {
+		t.Run(format, func(t *testing.T) {
+			cmd := &ExportCmd{Format: format, All: true}
+			output, err := captureStdout(t, func() error { return cmd.exportAllData(context.Background(), svc) })
+			if err != nil {
+				t.Fatal(err)
+			}
+			var got FullExport
+			if format == "json" {
+				err = json.Unmarshal([]byte(output), &got)
+			} else {
+				err = yaml.Unmarshal([]byte(output), &got)
+			}
+			if err != nil {
+				t.Fatalf("parse output: %v\n%s", err, output)
+			}
+			if len(got.Changesets) != 1 || len(got.Changesets[0].Ops) != 2 {
+				t.Fatalf("changesets = %+v", got.Changesets)
+			}
+			exp := got.Changesets[0]
+			if exp.ID != cs.ID || exp.User != "alice" || exp.Ops[0].Target != "CTRL-001" ||
+				exp.Ops[0].Values[0].Base != "old" || exp.Ops[0].Values[0].Proposed != "new" ||
+				exp.Ops[0].Warnings[0].Code != "too_long" || exp.Ops[1].Relation.From != "CTRL-001" {
+
+				t.Errorf("changeset = %+v", exp)
+			}
+			for _, secret := range []string{who.Identity, who.UserKey, "base_version", "claim", "user_key", "v1"} {
+				if strings.Contains(output, secret) {
+					t.Errorf("export holds %q:\n%s", secret, output)
+				}
+			}
+		})
+	}
+}
+
+// vanishing lists one changeset that is gone when it is read.
+type vanishing struct{}
+
+func (vanishing) List(
+	context.Context, proposals.Filter, proposals.Page, time.Time,
+) ([]proposals.Summary, string, error) {
+	return []proposals.Summary{{ID: "CS-000001"}}, "", nil
+}
+
+func (vanishing) Get(context.Context, string, time.Time) (proposals.Changeset, error) {
+	return proposals.Changeset{}, proposals.ErrNotFound
+}
+
+func TestExportAllData_ChangesetGoneMeanwhile(t *testing.T) {
+	svc, _ := setupExportGraph(t)
+	svc.Changesets = vanishing{}
+	cmd := &ExportCmd{Format: "json", All: true}
+	output, err := captureStdout(t, func() error { return cmd.exportAllData(context.Background(), svc) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	if strings.Contains(output, `"changesets"`) {
+		t.Errorf("a changeset that went is not exported:\n%s", output)
 	}
 }

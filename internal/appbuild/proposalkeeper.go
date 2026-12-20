@@ -49,19 +49,19 @@ var (
 
 // ProposalUpkeep returns the keeper of the proposals of s.
 //
-// Nil: returned without [WithProposals]; there are no proposals then.
+// Nil: returned when s has no proposal store; there are no proposals then.
 func ProposalUpkeep(s *Services) *ProposalKeeper {
 	if s.base == nil {
 		return nil
 	}
-	return newProposalKeeper(s.base)
+	return newProposalKeeper(s.base, s.proposals.store)
 }
 
-// newProposalKeeper returns the keeper over the proposal store of base.
+// newProposalKeeper returns the keeper over st with the audit sink and clock of
+// base.
 //
-// Nil: returned when base has no such store; newAliasFanout drops it.
-func newProposalKeeper(base *SharedBase) *ProposalKeeper {
-	st := base.opts.seams.proposals.store
+// Nil: returned for a nil st; newAliasFanout drops it.
+func newProposalKeeper(base *SharedBase, st proposals.Store) *ProposalKeeper {
 	if st == nil {
 		return nil
 	}
@@ -197,15 +197,14 @@ func (k *ProposalKeeper) record(
 	})
 }
 
-// newProposalSweeper returns the sweep over the proposals of base and the entities of
-// st. kv holds the journal of moves of the data migrations.
+// newProposalSweeper returns the sweep of k over the entities of st. kv holds
+// the journal of moves of the data migrations.
 //
-// Nil: returned without an error when base has no proposal store; there is nothing
-// to sweep then. kv and st are rejected otherwise.
+// Nil: returned without an error for a nil k; there is nothing to sweep then.
+// kv and st are rejected otherwise.
 //
 //nolint:nilnil // nil without an error is the documented answer without a proposal store
-func newProposalSweeper(base *SharedBase, st store.Store, kv state.KV) (*proposals.Sweeper, error) {
-	k := newProposalKeeper(base)
+func newProposalSweeper(k *ProposalKeeper, st store.Store, kv state.KV) (*proposals.Sweeper, error) {
 	if k == nil {
 		return nil, nil
 	}

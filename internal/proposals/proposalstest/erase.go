@@ -33,7 +33,7 @@ func erasable(t *testing.T) map[string]proposals.Op {
 	}
 	body := &proposals.Text{Base: secret, Proposed: secret}
 	full := func(op proposals.Op) proposals.Op {
-		op.Warnings = []string{secret}
+		op.Warnings = []proposals.Warning{{Code: "w", Path: "/properties/title", Detail: secret}}
 		return op
 	}
 	relation := func(kind proposals.OpKind, from, to string) proposals.Op {

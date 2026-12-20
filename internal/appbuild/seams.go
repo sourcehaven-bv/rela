@@ -23,7 +23,8 @@ type seams struct {
 	ai        ai.Provider
 	outputDir string
 	flowJobs  flowengine.JobQueue
-	// proposals is set by [WithProposals], which no production build passes yet.
+	// proposals is set by [WithProposals], a test override of the store
+	// assembly picks.
 	proposals proposalsShared
 }
 

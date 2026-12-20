@@ -377,7 +377,7 @@ func buildRealtimeWorker(
 	if err != nil {
 		return nil, err
 	}
-	proposalSweep, err := newProposalSweeper(base, st, kv)
+	proposalSweep, err := newProposalSweeper(refs.proposals, st, kv)
 	if err != nil {
 		return nil, err
 	}

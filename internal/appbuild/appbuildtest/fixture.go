@@ -32,6 +32,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 	"github.com/Sourcehaven-BV/rela/internal/project"
+	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/realtime"
 	"github.com/Sourcehaven-BV/rela/internal/relresolve"
 	"github.com/Sourcehaven-BV/rela/internal/script"
@@ -63,7 +64,7 @@ type testConfig struct {
 	channels    *appbuild.ChannelCollaborators
 	outputs     realtime.OutputWriter
 	triggers    []triggers.Rule
-	reserved    entitymanager.ReservedIDs
+	proposals   proposals.Store
 }
 
 // auditOrNop is the configured audit sink, or [audit.Nop] when none was set.
@@ -328,7 +329,7 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		CopyVisibility:   tw.Visibility,
 		AttachmentLocker: lock.For(st),
 		AnchorGuard:      entitymanager.NopAnchorGuard{},
-		ReservedIDs:      cfg.reserved,
+		ReservedIDs:      reservedIDs(cfg.proposals),
 	})
 	if err != nil {
 		panic(fmt.Sprintf("appbuildtest.New: build entitymanager: %v", err))
@@ -382,6 +383,18 @@ func New(meta *metamodel.Metamodel, opts ...Option) *appbuild.Services {
 		panic(fmt.Sprintf("appbuildtest.New: assemble services: %v", err))
 	}
 	return svc
+}
+
+// reservedIDs is the manager's view of p, nil without p.
+func reservedIDs(p proposals.Store) entitymanager.ReservedIDs {
+	if p == nil {
+		return nil
+	}
+	held, err := appbuild.HeldIDs(p)
+	if err != nil { // coverage-ignore: unreachable: p is non-nil here
+		panic(err)
+	}
+	return held
 }
 
 // searchCloser returns the bleve index as an io.Closer, or nil when

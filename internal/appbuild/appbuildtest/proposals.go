@@ -1,9 +1,6 @@
 package appbuildtest
 
 import (
-	"context"
-	"time"
-
 	"github.com/Sourcehaven-BV/rela/internal/filelock"
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 	"github.com/Sourcehaven-BV/rela/internal/proposals/kvproposals"
@@ -37,16 +34,10 @@ func ProposalStore(tb TB) proposals.Store {
 	return st
 }
 
-// WithReservedIDs makes the entity manager leave out the ids that the open
-// proposals in st hold, so a test can build an [entitymanager.Changesets] on
-// it. A test that needs the whole wiring passes [appbuild.WithProposals] to a
-// production constructor instead.
-func WithReservedIDs(st proposals.Store) Option {
-	return func(c *testConfig) { c.reserved = reservedIDs{st} }
-}
-
-type reservedIDs struct{ store proposals.Store }
-
-func (r reservedIDs) HighestReserved(ctx context.Context, prefix string) (int, error) {
-	return r.store.HighestReserved(ctx, prefix, time.Now())
+// WithProposals makes the entity manager leave out the ids that the open
+// proposals in st hold, through the adapter that assembly gives a production
+// manager ([appbuild.HeldIDs]). A test can then build an
+// [entitymanager.Changesets] on it.
+func WithProposals(st proposals.Store) Option {
+	return func(c *testConfig) { c.proposals = st }
 }

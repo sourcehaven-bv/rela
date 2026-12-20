@@ -170,7 +170,8 @@ func showChangeset(ctx context.Context, c changesetCall) (*mcpgo.CallToolResult,
 	view := viewOf(sum)
 	for _, ch := range changes {
 		view.Changes = append(view.Changes, changeView{
-			Change: ch.Op, Kind: ch.Kind, Type: ch.Type, Target: ch.Target, Properties: ch.Properties, Body: ch.Body,
+			Change: ch.Op, Kind: ch.Kind, Type: ch.Type, Target: ch.Target,
+			Properties: ch.PropertyNames, Body: ch.ChangesBody,
 			State: string(ch.State),
 		})
 	}

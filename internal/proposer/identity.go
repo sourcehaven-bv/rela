@@ -17,6 +17,11 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/proposals"
 )
 
+// SourceRemoteMCP is the source label of the changesets that a client of the
+// remote MCP endpoint proposes. The proposer routes of the HTTP API read the
+// changesets of this source.
+const SourceRemoteMCP = "mcp"
+
 // idBytes gives a changeset id of 16 characters.
 const idBytes = 10
 
@@ -25,8 +30,9 @@ const idBytes = 10
 var ErrNoPrincipal = errors.New("a proposal needs a known user")
 
 // errName refuses a principal whose hash would also be that of another one,
-// because encoding/json replaces what is not UTF-8.
-var errName = errors.New("a proposal needs a user and a client whose names are valid UTF-8 text")
+// because encoding/json replaces what is not UTF-8. It is an [ErrNoPrincipal]:
+// such a name names no user that rela can tell apart.
+var errName = fmt.Errorf("%w: the names of the user and the client must be valid UTF-8 text", ErrNoPrincipal)
 
 // IdentityOf returns the key under which the changesets of p are kept. Two
 // clients of one user with other rights get different keys, and so do two

@@ -231,10 +231,10 @@ func TestSubmitAndWithdraw(t *testing.T) {
 	_, changes, err := f.w.Describe(ctx, f.rows(t, policyYAML), source, id)
 	require.NoError(t, err)
 	assert.Equal(t, []proposer.Change{{
-		Op: 1, Kind: "patch", Type: "ticket", Target: "T-1", Properties: []string{"title", "points"},
+		Op: 1, Kind: "patch", Type: "ticket", Target: "T-1", PropertyNames: []string{"title", "points"},
 		State: proposals.OpPending,
 	}}, changes)
-	assert.NotContains(t, changes[0].Properties, body)
+	assert.NotContains(t, changes[0].PropertyNames, body)
 
 	require.NoError(t, f.w.Withdraw(ctx, source, id))
 	assert.Equal(t, proposals.StatusWithdrawn, f.stored(t, id).Status)

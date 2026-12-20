@@ -164,7 +164,7 @@ type reserved struct {
 	clock *clock
 }
 
-func (r reserved) HighestReserved(ctx context.Context, prefix string) (int, error) {
+func (r reserved) HighestReserved(ctx context.Context, _ store.Store, prefix string) (int, error) {
 	return r.store.HighestReserved(ctx, prefix, r.clock.Now())
 }
 

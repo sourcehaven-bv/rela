@@ -28,10 +28,10 @@ type Change struct {
 	// Target names the entity, or both ends of the relation. An entity that
 	// the caller cannot read now is replaced by a fixed text, and State is then
 	// empty: a rename or a delete would show in them.
-	Target     string
-	Properties []string
-	Body       bool
-	State      proposals.OpState
+	Target        string
+	PropertyNames []string
+	ChangesBody   bool
+	State         proposals.OpState
 }
 
 // Describe returns one changeset of the caller and its changes. rows decides
@@ -78,7 +78,7 @@ func readableRows(ctx context.Context, rows RowReader, refs []entity.Ref) (map[e
 }
 
 func changeOf(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) Change {
-	out := Change{Op: op.Seq, Kind: string(op.Kind), Type: op.Type, Body: op.Body != nil, State: op.State}
+	out := Change{Op: op.Seq, Kind: string(op.Kind), Type: op.Type, ChangesBody: op.Body != nil, State: op.State}
 	texts := make([]string, len(ends))
 	for i, end := range ends {
 		texts[i] = end.Ref.String()
@@ -92,7 +92,7 @@ func changeOf(op proposals.Op, ends []proposals.End, seen map[entity.Ref]bool) C
 		out.Type, out.Target, values = r.Type, texts[0]+" "+r.Type+" "+texts[1], r.Values
 	}
 	for _, v := range values {
-		out.Properties = append(out.Properties, v.Property)
+		out.PropertyNames = append(out.PropertyNames, v.Property)
 	}
 	return out
 }

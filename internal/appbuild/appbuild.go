@@ -318,8 +318,11 @@ type Services struct {
 	versionTags *entitymanager.VersionTags
 
 	// proposing is the proposing side of a transport that writes through
-	// entityManager, built in finishAssembly. Nil without [WithProposals]; see [Proposals].
+	// entityManager, built in finishAssembly. Nil when proposals is empty; see [Proposals].
 	proposing *Proposing
+	// proposals is the proposal store and its rate limit, which a
+	// re-assembly shares. Empty when the project has no place to keep them.
+	proposals proposalsShared
 
 	// attachRender backs rela.attach_render for the scripts these services
 	// run (TKT-1TS55R), built in finishAssembly. See [SetAttachRenderer].
@@ -2380,6 +2383,14 @@ type SharedBase struct {
 	// [flowConfigPolicy]). The engine compiles older run versions against
 	// it too. Nil when the project has no acl.yaml.
 	flowsPolicy *acl.Policy
+	reassemblyState
+	// validationMode is the deployment's validation policy, resolved once
+	// per base by [validationModeFor] so a bad value fails the boot.
+	validationMode entitymanager.ValidationMode
+}
+
+// reassemblyState groups the resources carried across a configuration reload.
+type reassemblyState struct {
 	// reassembly marks a base built to re-assemble against an ALREADY-OPEN
 	// store, so [assemble] skips the store-open-only steps. Set by
 	// [SharedBase.ForReassembly]; false for a base that will open its own store.
@@ -2396,6 +2407,9 @@ type SharedBase struct {
 	// pileStore is the predecessor's piles backend, reused by a re-assembly
 	// for the same reason as attachLocker. Nil for a first assembly.
 	pileStore piles.Store
+	// proposals is the predecessor's proposal store and rate limit, reused
+	// for the same reason. Empty for a first assembly.
+	proposals proposalsShared
 	// leaseShared is the predecessor's lease backend and hub, reused for the
 	// same reason. Empty for a first assembly.
 	leaseShared leaseShared
@@ -2416,9 +2430,6 @@ type SharedBase struct {
 	// re-assembly, so one sink serves the whole reassembly chain. Nil
 	// otherwise; [withSQLAudit] then builds one on a database tier.
 	sqlAudit *sqlaudit.Sink
-	// validationMode is the deployment's validation policy, resolved once
-	// per base by [validationModeFor] so a bad value fails the boot.
-	validationMode entitymanager.ValidationMode
 }
 
 // attachmentLocker is the predecessor's attachment lock on a re-assembly,
@@ -2458,7 +2469,8 @@ func (b *SharedBase) IsReassembly() bool { return b.reassembly }
 // It keeps prev's [WithWithheldHostConfig] and [WithServerAIConfig] too. A reload builds its base
 // from the config alone, and withholding must not end with it: stdio MCP
 // in tenant mode reloads on every schema edit.
-// It keeps prev's [WithProposals], store and rate limit, for the same reason.
+// It keeps prev's proposal store and rate limit, for the same reason as the
+// piles backend.
 //
 // Nil: rejected by use — prev is dereferenced.
 func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
@@ -2466,6 +2478,7 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 	next.reassembly = true
 	next.attachLocker = prev.attachLocker
 	next.pileStore = prev.pileStore
+	next.proposals = prev.proposals
 	next.leaseShared = prev.leaseShared
 	next.idpRoles = prev.idpRoles
 	next.realtimeLocal = prev.realtimeLocal
@@ -2479,9 +2492,6 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 		}
 		if next.opts.serverAI.data == nil {
 			next.opts.serverAI = prev.base.opts.serverAI
-		}
-		if prev.base.opts.seams.proposals.store != nil {
-			next.opts.seams.proposals = prev.base.opts.seams.proposals
 		}
 	}
 	next.sqlAudit = prev.sqlAudit
@@ -2859,7 +2869,7 @@ func buildEntityManager(
 	autoEngine *triggers.Engine, cascadeRunner *autocascade.Runner,
 	readDeps lua.ReadDeps, pileWriter lua.PileWriter, versions store.VersionService, tw TransitionWiring,
 	computedSet *computed.Set, attachLocker lock.Locker, fieldGate entitymanager.FieldWriteGate,
-	guard guardInputs,
+	guard guardInputs, reserved entitymanager.ReservedIDs,
 ) (*entitymanager.Manager, error) {
 	// Boot refuses a realtime.yaml that would strand stored channels.
 	anchorGuard, err := channelGuardFor(base, guard)
@@ -2911,7 +2921,7 @@ func buildEntityManager(
 		},
 		ValidationMode: base.validationMode,
 		Clock:          base.clock(),
-		ReservedIDs:    base.reservedIDs(),
+		ReservedIDs:    reserved,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("build entitymanager: %w", err)
@@ -2958,7 +2968,7 @@ type backgroundServices struct {
 // call, so Close needs no nil checks beyond the ones it already has.
 func startBackgroundServices(
 	base *SharedBase, st store.Store, stateKV state.KV, migState datamigration.StateStore,
-	cfgLoader config.Loader, versions store.VersionService, commentSvc *comments.Service,
+	cfgLoader config.Loader, versions store.VersionService, refs *refHolders,
 	mgr *entitymanager.Manager, q jobs.Client, host lua.HostConfig,
 ) backgroundServices {
 	cfg := base.cfg
@@ -2968,7 +2978,7 @@ func startBackgroundServices(
 		envDuration("RELA_SOFT_DELETE_GC_INTERVAL", defaultSoftDeleteGCInterval))
 
 	gcStop, reevaluateGate := startDataMigration(
-		stateKV, migState, base.meta, st, cfg.Audit, versions, commentSvc, newProposalKeeper(base),
+		stateKV, migState, base.meta, st, cfg.Audit, versions, refs.comments, refs.proposals,
 		migrationLockDir(cfg), hasMigrationsVia(cfgLoader),
 	)
 
@@ -3307,7 +3317,7 @@ func assembleServices(
 	fanout := refs.aliasFanout(st, aliases, autoJobs)
 	mgr, err := buildEntityManager(base, st, fanout, templater,
 		resolvedACL, autoEngine, cascadeRunner, readDeps, pileWriterFor(refs.piles), versions, tw, computedSet,
-		attachLocker, fieldPol.gate, refs.guardInputs())
+		attachLocker, fieldPol.gate, refs.guardInputs(), reservedIDs(refs.proposalStore, base.clock()))
 	// coverage-ignore-start: defensive: buildStateKV only errors when rooted.New fails on a non-empty CacheDir, which
 	// requires filepath.Abs to
 	// fail — unreachable with valid inputs (see the scupper in buildStateKV)
@@ -3347,7 +3357,7 @@ func assembleServices(
 	// (TKT-0C57FS). Never fails boot; the stop func is torn down in Close —
 	// per-assembled, like the search closer.
 	background := startBackgroundServices(
-		base, st, stateKV, migState, cfgLoader, versions, refs.comments, mgr, jobQueue, readDeps.Host)
+		base, st, stateKV, migState, cfgLoader, versions, &refs, mgr, jobQueue, readDeps.Host)
 	defer func() {
 		if retErr != nil {
 			background.stop()
@@ -3414,6 +3424,7 @@ func finishAssembly(
 ) (*Services, error) {
 	s.attachLocker = attachLocker
 	s.piles, s.pileStore = refs.piles, refs.pileStore
+	s.proposals = refs.proposalStore
 	s.leases, s.leaseShared = refs.leases, refs.leaseShared
 	s.records, s.recordStore = refs.records, refs.recordStore
 	s.channels = refs.channels

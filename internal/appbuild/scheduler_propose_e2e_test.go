@@ -13,7 +13,6 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
-	"github.com/Sourcehaven-BV/rela/internal/appbuild/appbuildtest"
 	"github.com/Sourcehaven-BV/rela/internal/appbuild/backendtest"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
@@ -53,7 +52,8 @@ assert(#rela.list_entities("note") == 0, "a read shows the graph")
 `
 
 // proposingProject opens a project whose task "tick" proposes what luaSource
-// writes, through production wiring with the proposals in the returned store.
+// writes, through production wiring, and returns the proposal store that the
+// assembly picked.
 func proposingProject(t *testing.T, luaSource string) (string, *appbuild.Services, proposals.Store) {
 	t.Helper()
 	root := t.TempDir()
@@ -65,11 +65,11 @@ func proposingProject(t *testing.T, luaSource string) (string, *appbuild.Service
 	} {
 		require.NoError(t, os.WriteFile(filepath.Join(root, name), []byte(body), 0o600))
 	}
-	kept := appbuildtest.ProposalStore(t)
-	svc, err := appbuild.Discover(root, script.NewEngine(),
-		append(backendtest.Options(t), appbuild.WithProposals(kept))...)
+	svc, err := appbuild.Discover(root, script.NewEngine(), backendtest.Options(t)...)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = svc.Close() })
+	kept := appbuild.ProposalStore(svc)
+	require.NotNil(t, kept, "every assembly has a proposal store")
 	return root, svc, kept
 }
 
@@ -195,21 +195,20 @@ func TestReassembly_KeepsProposals(t *testing.T) {
 	t.Cleanup(next.CloseAssembly)
 	require.NotNil(t, appbuild.Proposals(next))
 	assert.Same(t, appbuild.ProposalLimiter(svc), appbuild.ProposalLimiter(next))
+	assert.Same(t, appbuild.ProposalStore(svc), appbuild.ProposalStore(next))
 }
 
-// TestProposals_OffByDefault pins that no service proposes without the option,
-// and that a proposing task then fails and writes nothing.
-func TestProposals_OffByDefault(t *testing.T) {
-	root := writeSchedulerProject(t, proposeScript)
-	require.NoError(t, os.WriteFile(filepath.Join(root, "schedules.yaml"),
-		[]byte("tasks:\n  - {name: tick, script: tick.lua, every: 1h, writes: propose}\n"), 0o600))
-	svc, err := discover(t, root)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = svc.Close() })
-	require.Nil(t, appbuild.Proposals(svc))
-	require.Nil(t, svc.Scheduler().RunProposer())
+// TestProposals_OnByDefault pins that a plain assembly, as the CLI, the
+// desktop app and rela-docs make one, proposes and keeps the proposals in step
+// without any option.
+func TestProposals_OnByDefault(t *testing.T) {
+	_, svc, kept := proposingProject(t, proposeScript)
+	require.NotNil(t, appbuild.Proposals(svc))
+	require.NotNil(t, svc.Scheduler().RunProposer())
+	require.NotNil(t, appbuild.ProposalUpkeep(svc))
 
 	runScheduler(t, svc)
-	assert.Equal(t, 1, tickState(t, svc).Failures)
+	assert.Zero(t, tickState(t, svc).Failures)
 	assert.Empty(t, listNotes(t, svc))
+	assert.Len(t, allChangesets(t, kept), 1)
 }

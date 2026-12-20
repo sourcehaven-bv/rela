@@ -58,6 +58,10 @@ type readServices struct {
 	//
 	// Nil: accepted; the export then has no record rows to write.
 	Records recordReader
+	// Changesets is the raw proposal store, for `rela export --all`.
+	//
+	// Nil: accepted; the export then has no changesets to write.
+	Changesets changesetReader
 	// RecordRollups computes roll-ups over record types (TKT-VMSWSWP)
 	// through the gated record service.
 	//
@@ -184,6 +188,9 @@ func newReadServices(svc *appbuild.Services) readServices {
 	// Assigned only when present, so a missing store stays a nil interface.
 	if rs := appbuild.RecordStore(svc); rs != nil {
 		read.Records = rs
+	}
+	if ps := appbuild.ProposalStore(svc); ps != nil {
+		read.Changesets = ps
 	}
 	read.RecordRollups = appbuild.RecordRollups(svc)
 	return read

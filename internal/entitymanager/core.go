@@ -307,7 +307,7 @@ func generateID(ctx context.Context, deps Deps, entityType, prefix string, sprea
 		return "", fmt.Errorf("highest existing ID: %w", err)
 	}
 	if deps.ReservedIDs != nil {
-		reserved, err := deps.ReservedIDs.HighestReserved(ctx, entity.SequentialPrefix(prefix))
+		reserved, err := deps.ReservedIDs.HighestReserved(ctx, deps.Store, entity.SequentialPrefix(prefix))
 		if err != nil {
 			return "", fmt.Errorf("highest reserved ID: %w", err)
 		}

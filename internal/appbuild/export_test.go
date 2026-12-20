@@ -139,7 +139,13 @@ func (q *captureQueue) Enqueue(_ context.Context, j jobs.Job) error {
 
 // ProposalLimiter returns the rate limiter that s shares with its successors.
 // Test-only.
-func ProposalLimiter(s *Services) *proposer.Limiter { return s.base.opts.seams.proposals.limiter }
+func ProposalLimiter(s *Services) *proposer.Limiter { return s.proposals.limiter }
+
+// HeldIDsOn asks the held ids of s with view as the store the id is generated
+// on. Test-only.
+func HeldIDsOn(ctx context.Context, s *Services, view store.Store, prefix string) (int, error) {
+	return reservedIDs(s.proposals, s.base.clock()).HighestReserved(ctx, view, prefix)
+}
 
 // ProposalSweepTick runs one tick of the proposal sweep that s's realtime worker
 // runs, without its lock. ok is false when s has none. The worker must not be

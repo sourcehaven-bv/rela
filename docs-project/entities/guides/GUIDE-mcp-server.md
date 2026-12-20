@@ -1077,6 +1077,46 @@ audit log.
 
 `lua_eval` and `lua_run` count as tools that write, because a script can write.
 
+### Your changesets over HTTP
+
+A client that proposes over remote MCP can read back what it proposed through
+two routes of the HTTP API. Both are reads, so a client in proposal mode may
+use them.
+
+| Route | Answers |
+| --- | --- |
+| `GET /api/v1/_changesets/mine` | Your changesets, newest first. Pass `?after=` with the `next_cursor` of the previous page for the next page. |
+| `GET /api/v1/_changesets/mine/{id}` | One of your changesets with its changes. |
+
+A changeset is yours when it was proposed over remote MCP by the same user,
+organization, principal type and scopes. rela does not tell two clients apart
+when they share all four, so such clients read each other's changesets. A
+changeset that differs in any of them, or that does not exist, answers the
+same `404`. A request without a signed-in
+user answers `403 no_identity`.
+
+The answer holds no values. Each change shows its kind, entity type, target
+and the names of the properties it changes, and its review state. A target
+you can no longer read shows as `(not available)` with no state. A changeset
+reports one total number of changes, so the answer does not tell how many
+changes are about rows you cannot read.
+
+```json
+{
+  "id": "CS-7K2M9Q",
+  "status": "submitted",
+  "created": "2026-12-16T09:30:00Z",
+  "expires": "2026-12-23T09:30:00Z",
+  "changes": 2,
+  "ops": [
+    {"seq": 1, "kind": "patch", "type": "ticket", "target": "TKT-001",
+     "properties": ["status"], "state": "pending"},
+    {"seq": 2, "kind": "create", "type": "ticket", "target": "TKT-014",
+     "properties": ["title"], "state": "accepted"}
+  ]
+}
+```
+
 ## Audit log
 
 Every entity / relation write performed through MCP tools (including

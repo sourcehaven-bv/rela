@@ -78,8 +78,11 @@ type refHolders struct {
 	// fanout can erase a deleted person's record (GH-2118).
 	idpRoles  *idproles.Store
 	idpEraser *idpRoleEraser
-	// proposals keeps the proposals in step, nil without [WithProposals].
+	// proposals keeps the proposals in step, nil without a proposal store.
 	proposals *ProposalKeeper
+	// proposalStore is the proposal store and its rate limit, which a
+	// re-assembly shares.
+	proposalStore proposalsShared
 }
 
 // buildRefHolders builds the services that hold references by entity id:
@@ -102,7 +105,10 @@ func buildRefHolders(
 		return refHolders{}, err
 	}
 	h.idpEraser = newIDPRoleEraser(h.idpRoles, base.aclPolicy, st, base.cfg.Audit)
-	h.proposals = newProposalKeeper(base)
+	if h.proposalStore, err = proposalsFor(base, st); err != nil {
+		return refHolders{}, err
+	}
+	h.proposals = newProposalKeeper(base, h.proposalStore.store)
 	h.commentTriggers = &commentTriggers{}
 	if h.comments, err = buildComments(
 		base.cfg.FS, base.cfg.Paths, base.meta, overrides.commentStore, h.commentTriggers); err != nil {

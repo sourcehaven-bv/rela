@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/Sourcehaven-BV/rela/internal/appbuild"
 	"github.com/Sourcehaven-BV/rela/internal/configedit"
 	"github.com/Sourcehaven-BV/rela/internal/configtree"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
@@ -153,6 +154,28 @@ func TestConfigure_RenameSwitchesServer(t *testing.T) {
 
 	waitRetired(t, srv)
 	require.Zero(t, first.inflight.Load())
+}
+
+// TestConfigure_KeepsProposals pins that a save, which opens the store again,
+// keeps the proposal store of the serving generation. A new one would forget
+// the held ids until the next restart.
+func TestConfigure_KeepsProposals(t *testing.T) {
+	srv, _ := configServer(t)
+	first := srv.cur.Load()
+	kept := appbuild.ProposalStore(first.svc)
+	require.NotNil(t, kept)
+
+	version, schema := snapshotSchema(t, srv)
+	taskProperties(t, schema).Set("due", mapOf("type", "date"))
+	raw, err := json.Marshal(schema)
+	require.NoError(t, err)
+	rec := call(t, srv, "ada", http.MethodPost, httpapi.ConfigurePath+"/save",
+		configedit.Draft{BaseVersion: version, Schema: raw})
+	require.Equal(t, http.StatusOK, rec.Code, rec.Body.String())
+	next := srv.cur.Load()
+	require.NotSame(t, first, next)
+	require.Same(t, kept, appbuild.ProposalStore(next.svc))
+	waitRetired(t, srv)
 }
 
 func TestValidateConfigEditing(t *testing.T) {
