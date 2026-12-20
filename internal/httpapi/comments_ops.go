@@ -195,6 +195,13 @@ func failPatch(err error) *opFailure {
 			detail: "retry the request", write: write,
 		}
 	}
+	if errors.Is(err, entitymanager.ErrHookFailed) || !isWriteRefusal(err) {
+		f := failInternal("Failed to save entity", err)
+		if f.status == http.StatusInternalServerError {
+			f.code, f.write = "write_failed", write
+		}
+		return f
+	}
 	return &opFailure{
 		status: http.StatusUnprocessableEntity, code: "validation_failed", title: "Validation failed",
 		detail: err.Error(), write: write,

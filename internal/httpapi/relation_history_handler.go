@@ -391,6 +391,10 @@ func restoreRelationHistoryVersion(a *App,
 				"Cannot restore relation: an endpoint entity no longer exists", writeErr.Error())
 			return
 		}
+		if errors.Is(writeErr, entitymanager.ErrHookFailed) || !isWriteRefusal(writeErr) {
+			writeInternalError(w, r, "restore_failed", "Failed to restore relation", writeErr)
+			return
+		}
 		writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed",
 			"Relation restore failed validation", writeErr.Error())
 		return

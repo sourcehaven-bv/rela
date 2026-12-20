@@ -44,6 +44,7 @@ var refusalErrors = map[string]error{
 	"ErrFaceImmutable":         entitymanager.ErrFaceImmutable,
 	"ErrFaceNotDeclared":       entitymanager.ErrFaceNotDeclared,
 	"ErrFaceRequired":          entitymanager.ErrFaceRequired,
+	"ErrInvalidID":             entitymanager.ErrInvalidID,
 	"ErrInvalidOrderPosition":  entitymanager.ErrInvalidOrderPosition,
 	"ErrOrderRefNotSibling":    entitymanager.ErrOrderRefNotSibling,
 	"ErrRelationFaceRequired":  entitymanager.ErrRelationFaceRequired,

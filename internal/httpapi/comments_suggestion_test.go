@@ -18,6 +18,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/comments"
 	"github.com/Sourcehaven-BV/rela/internal/comments/memcomments"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/principal"
 	"github.com/Sourcehaven-BV/rela/internal/project"
@@ -271,7 +272,10 @@ func TestCommentSuggestion_FailedWriteReopens(t *testing.T) {
 		status int
 	}{
 		{"version conflict", &store.VersionConflictError{}, http.StatusConflict},
-		{"other write error", errors.New("boom"), http.StatusUnprocessableEntity},
+		{"refused write", &entitymanager.ValidationError{Errors: []*metamodel.ValidationError{
+			{Type: metamodel.ValidationErrorRequired, Property: "title", Message: "title is required"},
+		}}, http.StatusUnprocessableEntity},
+		{"backend fault", errors.New("boom"), http.StatusInternalServerError},
 		{"deleted concurrently", store.ErrNotFound, http.StatusNotFound},
 	}
 	for _, tc := range tests {

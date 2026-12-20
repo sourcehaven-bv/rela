@@ -120,7 +120,7 @@ func (g *Ops) GetStatus() (*Status, error) {
 // Fetch fetches from remote.
 func (g *Ops) Fetch() error {
 	if g.repo == nil {
-		return errors.New("not a git repository")
+		return ErrNotRepository
 	}
 
 	fetchOpts := &git.FetchOptions{
@@ -146,13 +146,17 @@ func (g *Ops) Fetch() error {
 	return nil
 }
 
+// ErrNotRepository reports that the project directory is not a git
+// repository.
+var ErrNotRepository = errors.New("not a git repository")
+
 // ErrConflictInProgress indicates a merge conflict that must be resolved first.
 var ErrConflictInProgress = errors.New("merge conflict in progress, resolve before syncing")
 
 // Sync performs commit + merge + push.
 func (g *Ops) Sync(message string) error {
 	if g.repo == nil {
-		return errors.New("not a git repository")
+		return ErrNotRepository
 	}
 
 	// Check for merge conflict first
@@ -382,7 +386,7 @@ func (g *Ops) getPushBranch() string {
 
 func (g *Ops) countLocalChanges() (int, error) {
 	if g.repo == nil {
-		return 0, errors.New("not a git repository")
+		return 0, ErrNotRepository
 	}
 
 	wt, err := g.repo.Worktree()
@@ -409,7 +413,7 @@ func (g *Ops) countLocalChanges() (int, error) {
 
 func (g *Ops) countRemoteAhead() (int, error) {
 	if g.repo == nil {
-		return 0, errors.New("not a git repository")
+		return 0, ErrNotRepository
 	}
 
 	branch := g.getBaseBranch()
@@ -430,7 +434,7 @@ func (g *Ops) countRemoteAhead() (int, error) {
 
 func (g *Ops) getConflictFiles() ([]string, error) {
 	if g.repo == nil {
-		return nil, errors.New("not a git repository")
+		return nil, ErrNotRepository
 	}
 
 	wt, err := g.repo.Worktree()

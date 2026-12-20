@@ -20,6 +20,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/cmdexec"
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	entityPkg "github.com/Sourcehaven-BV/rela/internal/entity"
+	"github.com/Sourcehaven-BV/rela/internal/entitymanager"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
 	"github.com/Sourcehaven-BV/rela/internal/store"
 )
@@ -289,8 +290,8 @@ func (h *attachmentHandler) auditRejectedUpload(
 // writeAttachmentWriteError maps a Service.WriteAttachment failure to the
 // right HTTP status: 413 (size), 409 (at capacity), 503 (another write to
 // the property held it too long), 403 (ACL deny from the entity update, or a
-// field write refused inside the write transaction), or 422 (validation /
-// other).
+// field write refused inside the write transaction), 422 (a rejected file or
+// a refused entity write), or 500 (anything else, logged).
 func writeAttachmentWriteError(w http.ResponseWriter, r *http.Request, limit int64, err error) {
 	if isAttachmentTooLarge(err) || isMaxBytesError(err) {
 		writeAttachmentTooLarge(w, r, limit)
@@ -312,7 +313,19 @@ func writeAttachmentWriteError(w http.ResponseWriter, r *http.Request, limit int
 	if writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 		return
 	}
-	slog.Warn("dataentry: attachment write failed", "err", err, "path", shapedPath(r))
+	writeAttachmentEntityError(w, r, "attachment_write_failed", "Writing the attachment failed", err)
+}
+
+// writeAttachmentEntityError answers the failed entity write behind an
+// attachment change. A refusal of the write ([isWriteRefusal]) is a 422
+// with its text; a failed before-save hook or any other error is a 500
+// with the cause in the server log.
+func writeAttachmentEntityError(w http.ResponseWriter, r *http.Request, code, title string, err error) {
+	if errors.Is(err, entitymanager.ErrHookFailed) || !isWriteRefusal(err) {
+		writeInternalError(w, r, code, title, err)
+		return
+	}
+	slog.Warn("dataentry: attachment write refused", "err", err, "path", shapedPath(r))
 	writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed",
 		"Validation failed", err.Error())
 }
@@ -554,9 +567,7 @@ func (h *attachmentHandler) handleV1DeleteAttachment(
 		if writeAttachmentBusy(w, r, err) || writeForbiddenIfACLDenied(w, r, err) || writeFieldWriteRefused(w, r, err) {
 			return
 		}
-		slog.Warn("dataentry: delete attachment failed", "err", err, "path", shapedPath(r))
-		writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed",
-			"Validation failed", err.Error())
+		writeAttachmentEntityError(w, r, "attachment_delete_failed", "Deleting the attachment failed", err)
 		return
 	}
 

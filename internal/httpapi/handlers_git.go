@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"log/slog"
 	"net/http"
 	"time"
@@ -180,7 +181,7 @@ func (h *gitHandler) handleGitSync(w http.ResponseWriter, r *http.Request) {
 
 	changes, err := gitOps.AnalyzeChanges()
 	if err != nil {
-		resp.Error = "failed to analyze changes: " + err.Error()
+		resp.Error = gitSyncErrorText(r, err, nil)
 		w.Header().Set("Content-Type", "application/json")
 		_ = json.NewEncoder(w).Encode(resp)
 		return
@@ -189,8 +190,8 @@ func (h *gitHandler) handleGitSync(w http.ResponseWriter, r *http.Request) {
 	message := changes.GenerateCommitMessage()
 
 	if err := gitOps.Sync(message); err != nil {
-		resp.Error = err.Error()
 		status, _ := gitOps.GetStatus()
+		resp.Error = gitSyncErrorText(r, err, status)
 		if status != nil && status.Conflict {
 			files, gerr := h.conflictPaths(r.Context(), h.schema().Meta, status.ConflictFiles)
 			if gerr != nil {
@@ -255,4 +256,23 @@ func (h *gitHandler) startFetch() (stop func()) {
 		close(done)
 	}
 	// coverage-ignore-end
+}
+
+// gitSyncErrorText is the error a failed sync reports to the client. A
+// missing repository and a merge conflict are named, because the operator
+// or the user acts on them; a conflict is logged at warn. Any other cause,
+// such as a go-git error naming the remote or a path, is logged as an error
+// and not sent.
+func gitSyncErrorText(r *http.Request, err error, status *git.Status) string {
+	switch {
+	case errors.Is(err, git.ErrNotRepository):
+		return git.ErrNotRepository.Error()
+	case errors.Is(err, git.ErrConflictInProgress):
+		return git.ErrConflictInProgress.Error()
+	case status != nil && status.Conflict:
+		slog.WarnContext(r.Context(), "dataentry: git sync hit a merge conflict", "err", err)
+		return "merge conflict; resolve it before syncing"
+	}
+	slog.ErrorContext(r.Context(), "dataentry: git sync failed", "err", err)
+	return "sync failed; " + internalErrorDetail
 }

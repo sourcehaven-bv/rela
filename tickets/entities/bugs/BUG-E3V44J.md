@@ -4,7 +4,15 @@ type: bug
 title: dataentry catch-all 422s send raw backend error text
 description: Create, patch, put, relation, attachment, history-restore and view handlers answer any unclassified error as 422 validation_failed with err.Error(). A store or file-system fault reaches the client as a validation error with its text. Git sync does the same with a 200.
 priority: medium
-status: backlog
+why1: Catch-all branches in the data-entry handlers answered every error they did not recognise as a 422 and copied err.Error() into the detail.
+why2: The handlers treated anything the manager returned as a validation failure, although the manager also wraps store faults.
+why3: BUG-Y34ZSZ fixed the 500 paths only; the 422 catch-alls needed an inventory of each callee's errors and were split off.
+why4: Client refusals are a mix of typed errors and sentinels with no single classifier at the HTTP edge.
+why5: No test guarded which handlers may put error text into a 4xx response.
+prevention: isWriteRefusal is the one classifier for refusals at the HTTP edge; TestNoErrorTextOutsideClientErrors fails on any new error response that carries error text outside an allowlisted function.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Summary

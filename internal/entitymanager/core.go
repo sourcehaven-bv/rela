@@ -81,7 +81,7 @@ func resolveCandidateID(
 			return "", customIDNotAllowedError(entityType, entityDef, opts.ID)
 		}
 		if err := entity.ValidateID(opts.ID); err != nil {
-			return "", err
+			return "", invalidIDError{err: err}
 		}
 		return opts.ID, nil
 	}
@@ -289,7 +289,7 @@ func generateID(ctx context.Context, deps Deps, entityType, prefix string, sprea
 		return "", metamodel.UnknownEntityTypeError(deps.Meta, entityType)
 	}
 	if entityDef.IsManualID() {
-		return "", fmt.Errorf("entity type %s uses manual IDs", entityType)
+		return "", invalidIDError{err: fmt.Errorf("entity type %s uses manual IDs", entityType)}
 	}
 	if prefix == "" {
 		prefixes := entityDef.GetIDPrefixes()

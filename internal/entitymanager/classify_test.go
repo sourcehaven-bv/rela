@@ -37,6 +37,7 @@ func TestClassifyCreateError(t *testing.T) {
 		{"illegal entry", fmt.Errorf("%w: status", transitions.ErrIllegalEntry), CreateErrInvalid},
 		{"precondition", fmt.Errorf("%w: status", transitions.ErrPreconditionFailed), CreateErrInvalid},
 		{"custom id", customIDNotAllowedError("doc", def, "DOC-9"), CreateErrInvalid},
+		{"invalid id", invalidIDError{err: errors.New("invalid characters in entity ID: A B")}, CreateErrInvalid},
 		{"cardinality", fmt.Errorf("%w: max 1", ErrCardinalityExceeded), CreateErrInvalid},
 		{"missing target", fmt.Errorf("%w: DOC-9", ErrEntityNotFound), CreateErrInvalid},
 	}

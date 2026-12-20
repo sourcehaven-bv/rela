@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"maps"
 	"slices"
 	"time"
@@ -152,7 +153,8 @@ func (s *Transitions) EnforceCreate(_ context.Context, e *entity.Entity) error {
 // to the wire-facing error. It shares HeadlessFlow.decideMove with the
 // read-side [Transitions.Performable], so enforcement and the "what can I do"
 // affordance can never disagree about whether a transition is allowed (the
-// drift guard).
+// drift guard). A `when:` that fails to evaluate, such as on a store fault,
+// is refused without its error text, which goes to the log (BUG-E3V44J).
 func applyMove(
 	ctx context.Context, m *HeadlessFlow, prop, from, to string, e *entity.Entity,
 	guard PermissionGuard, lookup GraphLookup,
@@ -172,7 +174,9 @@ func applyMove(
 		return &GuardError{Prop: prop, From: from, To: to, Permission: res.permission}
 	default: // gatePrecondition
 		if res.err != nil {
-			return fmt.Errorf("%w: %s %q→%q when: %s", ErrPreconditionFailed, prop, from, to, res.err.Error())
+			slog.WarnContext(ctx, "transitions: when: could not be evaluated; move refused",
+				"entity", e.ID, "property", prop, "from", from, "to", to, "err", res.err)
+			return fmt.Errorf("%w: %s %q→%q when: could not be evaluated", ErrPreconditionFailed, prop, from, to)
 		}
 		return fmt.Errorf("%w: %s %q→%q precondition not met", ErrPreconditionFailed, prop, from, to)
 	}

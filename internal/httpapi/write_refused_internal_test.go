@@ -2,7 +2,6 @@ package httpapi
 
 import (
 	"encoding/json"
-	"errors"
 	"fmt"
 	"net/http"
 	"net/http/httptest"
@@ -43,8 +42,8 @@ func TestWriteWriteRefused_FieldErrors(t *testing.T) {
 			},
 		},
 		{
-			name: "not a validation error",
-			err:  errors.New("something else"),
+			name: "a refusal that is not a validation error",
+			err:  fmt.Errorf("upsert: %w", entitymanager.ErrTypeImmutable),
 		},
 	}
 	for _, tc := range tests {
