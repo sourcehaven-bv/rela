@@ -987,9 +987,20 @@ deployment and a proxy that models no principal type all work with no
 special-casing. `rela acl audit` reports a baseline that covers
 nothing, since that is a policy gap rather than a runtime error.
 
-rela sets one `principal_type` itself: a webhook delivery
-(`system:webhook:<id>`) has the type `webhook`. A baseline with
-`applies_to: [webhook]` caps every hook in the project:
+rela assigns the `webhook` principal type to both declarative hooks
+(`POST /hooks/<id>`) and the identity provider (IdP) receiver
+(`POST /webhooks/idp`). A baseline with `applies_to: [webhook]` limits
+both. If you use IdP sync, make sure the baseline allows the reads and
+writes your sync script needs.
+
+Use `system:webhook:<id>` for a declarative hook and
+`system:webhook:idp:<event>` for an IdP event in `assignments:`.
+For example, replace `webhook:membership.created` with
+`system:webhook:idp:membership.created`. rela moves legacy grants to the
+reserved name when loading the policy. Conflicting roles for the two
+names cause a startup error.
+
+The following baseline limits both receivers to incident records.
 
 ```yaml
 client_baselines:

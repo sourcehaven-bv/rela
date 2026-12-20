@@ -36,6 +36,7 @@ func TestPrincipalType_DerivedFromWebhookName(t *testing.T) {
 		want string
 	}{
 		{"bare webhook name", principal.Principal{User: "system:webhook:x"}, principal.TypeWebhook},
+		{"IdP event", principal.Principal{User: principal.IDPWebhookPrefix + "membership.created"}, principal.TypeWebhook},
 		{"claim cannot override the name",
 			principal.VerifiedFrom("system:webhook:x", principal.ToolCLI,
 				principal.Claims{PrincipalType: "user"}),

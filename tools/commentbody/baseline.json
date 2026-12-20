@@ -612,7 +612,7 @@
   "internal/predicatefns/fromfilter.go": 10,
   "internal/predicatefns/predicatefns.go": 4,
   "internal/predicatefns/traversal.go": 10,
-  "internal/principal/principal.go": 5,
+  "internal/principal/principal.go": 4,
   "internal/principal/sharekey.go": 1,
   "internal/project/config.go": 9,
   "internal/project/context.go": 14,
