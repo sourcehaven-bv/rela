@@ -289,7 +289,7 @@ func runKong() int {
 		// credential never lands on a command line. The filesystem build
 		// ignores it.
 		var closer io.Closer
-		svc, closer, err = openProjectForCommand(projectPath, tenantOrg, ktx.Command())
+		svc, closer, err = openProjectForCommand(projectPath, tenantOrg, ktx.Command() == "scheduler")
 		if err != nil {
 			fmt.Fprintln(os.Stderr, relaerrors.WrapDiscoverError(tokenLockHint(ktx.Command(), err)))
 			return 1

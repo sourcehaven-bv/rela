@@ -54,15 +54,15 @@ var tenantOrg string
 // the [tenant.Opened], which closes the services and then releases the
 // tenant's schema lock; closing the services alone would keep the lock.
 func openProject(startDir, org string, opts ...appbuild.Option) (*appbuild.Services, io.Closer, error) {
-	return openProjectForCommand(startDir, org, "", opts...)
+	return openProjectForCommand(startDir, org, false, opts...)
 }
 
 // openProjectForCommand starts durable workers only for the scheduler.
 // Auxiliary opens (validation, flow scripts and stdio MCP) only produce jobs.
 func openProjectForCommand(
-	startDir, org, command string, opts ...appbuild.Option,
+	startDir, org string, isScheduler bool, opts ...appbuild.Option,
 ) (*appbuild.Services, io.Closer, error) {
-	if command != "scheduler" {
+	if !isScheduler {
 		opts = append(slices.Clone(opts), appbuild.WithPostgresProducerOnly())
 	}
 	choice, err := selectTenant(startDir, org, os.Getenv)

@@ -81,7 +81,7 @@ func openTenantForTest(t *testing.T, root, org string) *appbuild.Services {
 
 func openSchedulerForTest(t *testing.T, root, org string) *appbuild.Services {
 	t.Helper()
-	svc, closer, err := openProjectForCommand(root, org, "scheduler")
+	svc, closer, err := openProjectForCommand(root, org, true)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = closer.Close() })
 	return svc
