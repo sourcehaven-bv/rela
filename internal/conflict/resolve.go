@@ -87,6 +87,7 @@ func resolveRelation(cf *ConflictedFile, resolution *Resolution) *entity.Relatio
 	theirs := cf.Theirs.Relation
 
 	resolved := &entity.Relation{
+		FromFace:   ours.FromFace,
 		From:       ours.From,
 		Type:       ours.Type,
 		To:         ours.To,
@@ -96,6 +97,7 @@ func resolveRelation(cf *ConflictedFile, resolution *Resolution) *entity.Relatio
 	// Handle from/to/type differences
 	if resolution.PropertyChoices["from"] == SideTheirs {
 		resolved.From = theirs.From
+		resolved.FromFace = theirs.FromFace
 	}
 	if resolution.PropertyChoices["to"] == SideTheirs {
 		resolved.To = theirs.To

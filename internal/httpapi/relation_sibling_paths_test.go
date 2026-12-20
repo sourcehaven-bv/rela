@@ -117,7 +117,7 @@ func TestConflictResolve_RelationAsksTheManagersACLQuestion(t *testing.T) {
 				}
 				return mustNewACL(t, &acl.Policy{
 					Roles: map[string]acl.RoleDef{"r": {
-						Read: []string{"feature", "policy"}, Create: tc.write, Update: tc.write, Delete: tc.write,
+						Read: []string{"feature", "policy@published"}, Create: tc.write, Update: tc.write, Delete: tc.write,
 						Permissions: []string{acl.PermGitSync},
 					}},
 					Assignments: map[string]string{"alice": "r"},
@@ -146,6 +146,9 @@ func TestConflictResolve_RelationAsksTheManagersACLQuestion(t *testing.T) {
 				strings.NewReader(`{"path":"relations/POL-1--implements--FEAT-2.md","content_choice":"ours"}`)))
 			rec := httptest.NewRecorder()
 			app.write.handleV1ConflictResolve(rec, req)
+			if rec.Code == http.StatusForbidden && strings.Contains(rec.Body.String(), "draft") {
+				t.Errorf("denial names hidden draft face: %s", rec.Body)
+			}
 			if rec.Code != tc.want {
 				t.Errorf("conflict resolve = %d %s, want %d as the PATCH", rec.Code, rec.Body, tc.want)
 			}

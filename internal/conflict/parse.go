@@ -39,10 +39,21 @@ func ParseConflictedContent(path, content string, meta *metamodel.Metamodel) (*C
 		Theirs:  &ParsedSide{Raw: theirsContent},
 	}
 
+	relationFile := isRelationFile(path)
+	var face entity.Face
+	if relationFile {
+		tail, _, _ := strings.Cut(filepath.Base(path), "--")
+		_, parsed, err := entity.ParseStateRef(tail)
+		if err != nil {
+			return nil, fmt.Errorf("parse relation source: %w", err)
+		}
+		face = parsed
+	}
+
 	// Parse ours side
 	if doc, err := markdown.ParseDocument(oursContent); err == nil {
-		if isRelationFile(path) {
-			cf.Ours.Relation = docToRelation(doc, path)
+		if relationFile {
+			cf.Ours.Relation = docToRelation(doc, face)
 		} else {
 			cf.Ours.Entity = docToEntity(doc, path, meta)
 			if cf.Ours.Entity != nil {
@@ -54,8 +65,8 @@ func ParseConflictedContent(path, content string, meta *metamodel.Metamodel) (*C
 
 	// Parse theirs side
 	if doc, err := markdown.ParseDocument(theirsContent); err == nil {
-		if isRelationFile(path) {
-			cf.Theirs.Relation = docToRelation(doc, path)
+		if relationFile {
+			cf.Theirs.Relation = docToRelation(doc, face)
 		} else {
 			cf.Theirs.Entity = docToEntity(doc, path, meta)
 			if cf.Theirs.Entity != nil && cf.EntityID == "" {
@@ -227,8 +238,9 @@ func docToEntity(doc *markdown.Document, _ string, meta *metamodel.Metamodel) *e
 }
 
 // docToRelation converts a parsed document to a relation.
-func docToRelation(doc *markdown.Document, _ string) *entity.Relation {
+func docToRelation(doc *markdown.Document, face entity.Face) *entity.Relation {
 	relation := &entity.Relation{
+		FromFace:   face,
 		From:       doc.GetString("from"),
 		Type:       doc.GetString("relation"),
 		To:         doc.GetString("to"),
