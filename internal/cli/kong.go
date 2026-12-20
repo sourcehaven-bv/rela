@@ -18,6 +18,7 @@ import (
 	"log/slog"
 	"os"
 	"os/signal"
+	"reflect"
 	"strings"
 	"syscall"
 
@@ -364,7 +365,7 @@ func runsJobWorkers(ktx *kong.Context) bool {
 	if node == nil {
 		return false
 	}
-	_, ok := node.Target.Interface().(SchedulerCmd)
+	_, ok := reflect.TypeAssert[SchedulerCmd](node.Target)
 	return ok
 }
 
