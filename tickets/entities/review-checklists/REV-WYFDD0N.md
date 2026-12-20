@@ -40,8 +40,8 @@ unexplained suppression is a finding nobody can re-evaluate later.
 - [x] All significant review-responses addressed
 - [x] Self-reviewed the diff for unrelated changes
 
-**Review Responses:** RR list linked to the ticket: two significant and one
-minor test-strength findings plus one nit, all addressed.
+**Review Responses:** RR-4SUJFYX and RR-AYADTZN (significant, addressed),
+RR-D84ILRE (minor, addressed), RR-BKLO84Q (nit, addressed)
 
 ## Acceptance Verification
 
