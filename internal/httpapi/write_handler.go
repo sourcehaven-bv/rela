@@ -1458,8 +1458,8 @@ func (h *writeHandler) handleV1CreateRelation(
 // writeRelationCreated answers a created edge with 201, the caller's view of
 // its meta, the soft meta warnings, and the path entity's relations token for
 // a PATCH's preconditions.relations. Meta is judged on the edge's source row:
-// src for an outgoing edge, the peer for an incoming one. Only an outgoing
-// edge gets an ETag: the incoming PATCH hashes against another row. The token
+// src for an outgoing edge, the peer for an incoming one, and so is the ETag
+// ([relationEdgeView]). The token
 // is read after the write, as in the PATCH response, and covers src's outgoing
 // edges. A failed read logs and omits it, so a client does not retry a create
 // that succeeded. A function, not a method, to keep writeHandler under its
@@ -1475,13 +1475,10 @@ func writeRelationCreated(
 	peerID := rel.To
 	if incoming {
 		peerID = rel.From
-		visibleMeta = h.affordances.visibleRelationMetaIncoming(ctx,
-			entityPkg.Ref{ID: rel.From, Face: rel.FromFace}, rel.Type, rel.Properties)
-	} else {
-		view, etag := relationView(ctx, h.affordances, src, rel)
-		visibleMeta = view.Properties
-		w.Header().Set("ETag", etag)
 	}
+	view, etag := relationEdgeView(ctx, h.affordances, src, rel, incoming)
+	visibleMeta = view.Properties
+	w.Header().Set("ETag", etag)
 	if len(visibleMeta) > 0 {
 		out.Meta = visibleMeta
 	}
@@ -1553,7 +1550,8 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
-	expected, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key)
+	incoming := req.Direction == string(DirectionIncoming)
+	expected, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key, incoming)
 	if !ok {
 		return
 	}
@@ -1561,7 +1559,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		writeRelationPosition(w, r, h, relationPositionRequest{
 			key:       key,
 			position:  *req.Position,
-			incoming:  req.Direction == string(DirectionIncoming),
+			incoming:  incoming,
 			sources:   sources,
 			metaGiven: len(req.Meta) > 0,
 		})
@@ -1592,7 +1590,7 @@ func (h *writeHandler) handleV1UpdateRelation(
 		return
 	}
 
-	view, etag := relationView(r.Context(), h.affordances, entity, rel)
+	view, etag := relationEdgeView(r.Context(), h.affordances, entity, rel, incoming)
 	w.Header().Set("ETag", etag)
 	result := map[string]any{
 		"from": rel.From,
@@ -1647,13 +1645,14 @@ type relationGetter interface {
 // it returns the stored relation's version, which the manager compares again
 // inside its transaction, so a write landing between this read and the update
 // is a 412 too. The compare is against the caller's view, never the raw row,
-// so a caller cannot test guesses of hidden meta.
+// so a caller cannot test guesses of hidden meta. The view is judged on the
+// edge's source row ([relationEdgeView]), as a GET from the source serves it.
 //
 // Without If-Match it returns "" and the update is unconditional. It is a
 // package function so writeHandler stays under its plimsoll method cap.
 func relationIfMatch(
 	w http.ResponseWriter, r *http.Request, rels relationGetter, aff affordanceService,
-	src *entityPkg.Entity, key entityPkg.RelationKey,
+	served *entityPkg.Entity, key entityPkg.RelationKey, incoming bool,
 ) (string, bool) {
 	ifMatch := r.Header.Get("If-Match")
 	if ifMatch == "" {
@@ -1668,7 +1667,7 @@ func relationIfMatch(
 		writeGateError(w, r, err)
 		return "", false
 	}
-	if _, etag := relationView(r.Context(), aff, src, raw); etag != ifMatch {
+	if _, etag := relationEdgeView(r.Context(), aff, served, raw, incoming); etag != ifMatch {
 		writeV1Error(w, r, http.StatusPreconditionFailed, "precondition_failed",
 			"Relation has been modified", "ETag mismatch")
 		return "", false
@@ -1714,7 +1713,7 @@ func (h *writeHandler) handleV1DeleteRelation(
 	}
 
 	key := entityPkg.RelationKey{From: from, FromFace: tail, Type: relType, To: to}
-	version, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key)
+	version, ok := relationIfMatch(w, r, h.store, h.affordances, entity, key, direction == string(DirectionIncoming))
 	if !ok {
 		return
 	}

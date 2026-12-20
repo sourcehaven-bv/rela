@@ -109,6 +109,23 @@ func relationView(
 	return view, viewETag(canonical.SumRelation(view), view.Content, nil)
 }
 
+// relationEdgeView is relationView for a write route, where the served entity
+// is the edge's target when incoming is set (BUG-0AT37VX). Meta grants belong
+// to the source, so an incoming edge is judged on its source row, which
+// fails closed to no meta when that row cannot be read. The ETag then matches
+// a GET of the edge from its source.
+func relationEdgeView(
+	ctx context.Context, aff affordanceService, served *entity.Entity, rel *entity.Relation, incoming bool,
+) (entity.Relation, string) {
+	if !incoming {
+		return relationView(ctx, aff, served, rel)
+	}
+	view := *rel
+	view.Properties = aff.visibleRelationMetaIncoming(ctx,
+		entity.Ref{ID: rel.From, Face: rel.FromFace}, rel.Type, rel.Properties)
+	return view, viewETag(canonical.SumRelation(view), view.Content, nil)
+}
+
 // updatedWhenWhole returns the last-updated time for the `_updated` wire
 // field in RFC 3339, or "" when the caller does not see the whole row. The
 // time says when ANY field last changed, so serving it next to a hidden field
