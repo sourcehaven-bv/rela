@@ -9,8 +9,6 @@ package archguard
 // afterwards, because a resolver call per row is the per-row lookup that
 // ticket removed. They leave the list when the resolver gains a batch form.
 var directReadAllowlist = map[string]allowed{
-	"internal/httpapi/document.go": {1, "loadEntry reads the entry row the document route already " +
-		"gated; the render plumbing is shared with export, which moves in PR 4"},
 	"internal/httpapi/entityreader.go": {1, "readWritePrep: write-prep, liveness and relation-source policy read, never served"},
 	"internal/httpapi/gantt_handler.go": {2, "gantt root read and the outside-parent id batch: raw so the " +
 		"roll-up can run gate-then-redact-then-fold; the type verdict, the face gate (FaceIn) and " +

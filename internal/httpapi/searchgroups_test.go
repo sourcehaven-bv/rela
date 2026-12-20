@@ -139,11 +139,11 @@ func (notEveryRow) FieldVisibleOnEveryRow(context.Context, string, string) bool 
 // type:, which read in bounded windows too.
 func TestSearchGroups_GoPathCapHoldsForSortAndNoType(t *testing.T) {
 	app, d := groupedApp(t)
-	setTestResolver(t, app, notEveryRow{fakeResolver{fv: FieldVerdicts{Visible: map[string]bool{"status": true}}}})
+	// Sorting on virtual id forces Go evaluation without hiding the sort field.
 	before := maxSearchGroupRows
 	maxSearchGroupRows = 3
 	t.Cleanup(func() { maxSearchGroupRows = before })
-	for _, q := range []string{"type:ticket%20sort:title:asc&group_by=status", "status:open&group_by=status"} {
+	for _, q := range []string{"type:ticket%20sort:id:asc&group_by=status", "status:open&group_by=status"} {
 		_, rec := searchAs(aliceCtx(), t, app, d, q)
 		require.Equal(t, http.StatusUnprocessableEntity, rec.Code, "%s: %s", q, rec.Body.String())
 	}

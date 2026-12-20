@@ -3,6 +3,7 @@ package httpapi
 import (
 	"context"
 	"fmt"
+	"maps"
 	"slices"
 
 	"github.com/Sourcehaven-BV/rela/internal/acl"
@@ -297,4 +298,34 @@ func (p searchPlan) position(
 		return store.Position{}, false, true, fmt.Errorf("%w: %w", tq.errClass, err)
 	}
 	return pos, found, true, nil
+}
+
+// gateSearchFields checks user-supplied terms before either search plan can
+// compute matches, ordering, counts or neighbors. No rows are read here.
+func gateSearchFields(
+	ctx context.Context, fields fieldVisibility, meta *metamodel.Metamodel, query, exactType string,
+) error {
+	sq := parseSearchQuery(ctx, query)
+	if len(sq.PropertyFilters) == 0 && !sq.HasSort() {
+		return nil
+	}
+	types := uniqueTypes(sq.EntityTypes)
+	if exactType != "" {
+		types = []string{exactType}
+	} else if len(types) == 0 {
+		types = slices.Sorted(maps.Keys(meta.Entities))
+	}
+	for _, typ := range types {
+		for _, f := range sq.PropertyFilters {
+			if !fields.FieldVisibleOnEveryRow(ctx, typ, f.Property) {
+				return &propertyNotVisibleError{use: "filter", property: f.Property, entityType: typ}
+			}
+		}
+		for _, spec := range sq.SortClauses {
+			if !fields.FieldVisibleOnEveryRow(ctx, typ, spec.Property) {
+				return &propertyNotVisibleError{use: "sort", property: spec.Property, entityType: typ}
+			}
+		}
+	}
+	return nil
 }

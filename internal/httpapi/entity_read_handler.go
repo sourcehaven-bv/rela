@@ -738,6 +738,10 @@ func (h *entityReadHandler) handleV1Search(w http.ResponseWriter, r *http.Reques
 	if _, declared := meta.Entities[typeFilter]; declared {
 		query = "type:" + typeFilter + " " + query
 	}
+	if gateErr := gateSearchFields(r.Context(), h.fields(), meta, query, typeFilter); gateErr != nil {
+		writeListPipelineError(w, r, gateErr)
+		return
+	}
 
 	offset := (page - 1) * perPage
 	groupBy := params.Get(groupByParam)
@@ -964,10 +968,18 @@ func (h *entityReadHandler) handleV1EntityPosition(w http.ResponseWriter, r *htt
 		return
 	}
 
-	scope, ok, reason := scopeFromParam(query.Get("scope"), h.schema().Meta)
+	meta := h.schema().Meta
+	scope, ok, reason := scopeFromParam(query.Get("scope"), meta)
 	if !ok {
 		writeV1Error(w, r, http.StatusBadRequest, "bad_scope", "Invalid scope", reason)
 		return
+	}
+
+	if scope.Source == "search" {
+		if err := gateSearchFields(r.Context(), h.fields(), meta, scope.Q, scope.Type); err != nil {
+			writeListPipelineError(w, r, err)
+			return
+		}
 	}
 
 	if pos, handled := h.storePosition(w, r, scope, id); handled {
