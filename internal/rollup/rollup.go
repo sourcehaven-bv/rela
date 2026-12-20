@@ -88,14 +88,14 @@ type Column struct {
 	// wholeCells are the integer fields of a decimal rows sum; a
 	// fractional value in one makes its row not count.
 	wholeCells map[string]bool
-	// places is [Column.Places].
-	places int
+	// avgDigits is [Column.Places].
+	avgDigits int
 }
 
 // Places is the digits after the point of an avg over related entities
 // (store.RollupQuery.Places); zero for every other roll-up.
 func (c Column) Places() int {
-	return c.places
+	return c.avgDigits
 }
 
 // RowsWeight holds the row fields a rows sum multiplies into each row
@@ -415,7 +415,7 @@ func compileAvg(
 	if pd.Type != metamodel.PropertyTypeDecimal {
 		*problems = append(*problems, fmt.Sprintf("%s: avg needs type decimal, not %q", at, pd.Type))
 	}
-	col.Value, col.places = prop, avgPlaces
+	col.Value, col.avgDigits = prop, avgPlaces
 	col.Reads = append(col.Reads, prop)
 	if rp, ok := related("avg", prop); ok {
 		switch {
@@ -424,7 +424,7 @@ func compileAvg(
 				"%s: avg %q has type %q; avg needs integer or decimal", at, prop, rp.Type))
 		case rp.Type != metamodel.PropertyTypeDecimal:
 		case rp.Scale != nil:
-			col.Decimal, col.places = true, *rp.Scale+avgPlaces
+			col.Decimal, col.avgDigits = true, *rp.Scale+avgPlaces
 		case pd.Scale == nil:
 			*problems = append(*problems, fmt.Sprintf(
 				"%s: avg %q needs a declared scale on %q, or on the roll-up", at, prop, col.Target))
@@ -433,7 +433,7 @@ func compileAvg(
 		}
 	}
 	if pd.Scale != nil {
-		col.places = *pd.Scale
+		col.avgDigits = *pd.Scale
 	}
 }
 
