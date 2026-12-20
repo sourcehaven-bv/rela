@@ -286,8 +286,8 @@ func TestParse_Problems(t *testing.T) {
 
 // TestParse_RelateFromSubject pins `relate.from` on a create output
 // (TKT-QL15MAI): from: subject runs the edge from the subject to the new
-// entity and is granted by a relation_grants permission plus update on the
-// subject type, without create on it;
+// entity and is granted by a relation_grants permission, without create on
+// the subject type;
 // from: new is the default direction.
 func TestParse_RelateFromSubject(t *testing.T) {
 	policy := strings.Replace(string(readFile(t, "acl.yaml")),
@@ -563,6 +563,23 @@ func TestFlow_Mermaid(t *testing.T) {
 	for _, want := range []string{"stateDiagram-v2", "change by hr when entity.documents == true", "after 7d", "done"} {
 		if !strings.Contains(m, want) {
 			t.Errorf("mermaid lacks %q:\n%s", want, m)
+		}
+	}
+}
+
+// TestParse_RelateBadFromReportsOnlyFrom: an unknown `relate.from` is the
+// one problem reported for the relate. The grant check runs only on a clean
+// load, so it never guesses a direction.
+func TestParse_RelateBadFromReportsOnlyFrom(t *testing.T) {
+	_, err := parseSample(t, [2]string{"relate: { type: about }", "relate: { type: mentions, from: subjet }"})
+	var e *Error
+	if !errors.As(err, &e) {
+		t.Fatalf("Parse = %v; want a load error", err)
+	}
+	for _, p := range e.Problems {
+		if strings.HasSuffix(p.Key, ".create.relate") || strings.HasSuffix(p.Key, ".relate.type") {
+			t.Errorf("unexpected problem %s: %s", p.Key, p.Message)
+
 		}
 	}
 }

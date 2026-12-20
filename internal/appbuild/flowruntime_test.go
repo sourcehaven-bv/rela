@@ -99,8 +99,8 @@ func TestFlowEngine_SampleRunsOnEveryBackend(t *testing.T) {
 }
 
 // TestFlowEngine_CreateRelatesFromSubject: a create output with
-// `relate.from: subject` writes the edge from the subject to the new entity
-// as run_as, on whichever backend this build runs (TKT-QL15MAI).
+// `relate.from: subject` writes the edge from the subject to the new entity,
+// on whichever backend this build runs (TKT-QL15MAI).
 func TestFlowEngine_CreateRelatesFromSubject(t *testing.T) {
 	root := writeFlowProject(t)
 	edit := func(name, old, repl string) {
