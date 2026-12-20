@@ -46,6 +46,21 @@ func (x *Exec) scriptError(ctx context.Context, op string, err error) error {
 		"hold property values (--show-values prints it)", op, at)
 }
 
+// computedError wraps an error from evaluating an entity's computed
+// properties. A host function such as date_add quotes the argument it
+// rejected, which can be a stored value, so without --show-values the message
+// is left out. A cancelled run reports ctx's error.
+func (x *Exec) computedError(ctx context.Context, err error) error {
+	if x.ShowValues {
+		return err
+	}
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return ctxErr
+	}
+	return errors.New("computed properties could not be evaluated; the message is hidden because it can " +
+		"hold property values (--show-values prints it)")
+}
+
 // gatePrint turns the script's print() into a no-op unless the operator
 // passed --show-values: print writes to stdout, and a script that prints an
 // entity prints its stored values.

@@ -1185,7 +1185,7 @@ func (s *recomputeComputedStep) Run(ctx context.Context, x *Exec) (StepResult, e
 	err := x.forEachEntity(ctx, s.Entity, func(e *entity.Entity) (bool, error) {
 		before := maps.Clone(e.Properties)
 		if err := x.Computed.Evaluate(ctx, e); err != nil {
-			return false, err
+			return false, x.computedError(ctx, err)
 		}
 		return !reflect.DeepEqual(before, e.Properties), nil
 	}, &res)
