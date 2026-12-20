@@ -5,7 +5,9 @@ title: 'Flows: create output relating from the subject'
 kind: enhancement
 priority: medium
 effort: m
-status: backlog
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 ---
 
 ## Description

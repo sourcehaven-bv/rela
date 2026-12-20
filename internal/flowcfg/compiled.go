@@ -443,11 +443,26 @@ type Output struct {
 	Kind OutputKind
 	// Type is the entity type a create makes; the subject type for a set.
 	Type string
-	// Relate is the relation type a create links the new entity to the
-	// subject with, or empty.
-	Relate string
+	// Relate is the edge a create writes between the new entity and the
+	// subject. The zero value writes none.
+	Relate Relate
 	props  map[string]Template
 }
+
+// Relate is the `relate:` of a create output.
+type Relate struct {
+	// Type is the relation type, or empty for no edge.
+	Type string
+	// FromSubject runs the edge from the subject to the new entity
+	// (`from: subject`). False runs it from the new entity to the subject.
+	FromSubject bool
+}
+
+// relateFromSubject and relateFromNew are the values `relate.from:` takes.
+const (
+	relateFromSubject = "subject"
+	relateFromNew     = "new"
+)
 
 // Properties returns the property templates by property name. The map is
 // a copy.

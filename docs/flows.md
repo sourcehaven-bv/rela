@@ -411,9 +411,22 @@ An output writes when a run enters the state, as the `run_as` identity.
 
 - `set` sets properties on the subject. A state has at most one `set`.
 - `create` creates an entity of `type` with `properties`, and links it to
-  the subject with the relation in `relate.type`. The relation must lead
-  from the new type to the subject type. Name the type itself, not an
-  alias. The type must generate its ids (not `id_type: manual`).
+  the subject with the relation in `relate.type`. Name the type itself, not
+  an alias. The type must generate its ids (not `id_type: manual`).
+  `relate.from` sets the direction of the relation:
+  - `new` (the default): the relation leads from the new entity to the
+    subject.
+  - `subject`: the relation leads from the subject to the new entity, as in
+    `relate: { type: has-planning, from: subject }`. A trigger's `create`
+    always uses this direction and requires `from: subject`.
+
+  The relation type must link the two types in that direction. `run_as` needs
+  the right to create the relation from its source type.
+
+A refused output is retried with a delay that grows up to a limit, and the
+run stays in its state until the write succeeds. With `from: subject`, a
+write can be refused again and again, for example when the subject already
+has as many outgoing relations of that type as the schema allows.
 
 A property value is a literal, or a template with placeholders in
 `{{...}}`:
