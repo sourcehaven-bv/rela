@@ -142,7 +142,7 @@ func TestAdmits_FoldsLikeSearchText(t *testing.T) {
 func TestBuildVisibleSearchSQL_TwoFieldScopedTypes(t *testing.T) {
 	held := store.RelationPredicate{
 		Endpoints: []string{"carol"}, OfTypes: []string{"owner-of"},
-		EntityInheritThrough: []string{"belongs-to"}, EntityDepth: 10,
+		EntityInheritThrough: []string{"belongs-to"}, EntityDepth: store.MaxRelationDepth,
 	}
 	fs := func() *search.FieldScope {
 		return &search.FieldScope{Gated: []string{"code"}, Grants: []search.FieldGrant{{

@@ -843,6 +843,11 @@ type PropPredicate struct {
 	Kind OrderKind
 }
 
+// MaxRelationDepth is the most hops an InheritThrough or EntityInheritThrough
+// expansion of a [RelationPredicate] may take, and the deepest EndpointMatch
+// nesting. Pass it to mean "as deep as the store allows".
+const MaxRelationDepth = 5
+
 // RelationPredicate restricts which relations the surrounding
 // GraphQuery is willing to match through.
 //
@@ -885,6 +890,10 @@ type RelationPredicate struct {
 	// candidate (including itself) has the edge.
 	Negate bool
 
+	// Depth and EntityDepth bound the two expansions, from 0 to
+	// [MaxRelationDepth]. A larger value is refused with [ErrInvalidQuery]
+	// rather than clamped, because a clamped walk returns a subset of the
+	// answer without saying so.
 	InheritThrough []string
 	Depth          int
 
@@ -905,7 +914,7 @@ type RelationPredicate struct {
 	//
 	// Nested one level per hop, so a chain A -x-> B -y-> C is an
 	// EndpointMatch on B carrying its own relation predicate for the y hop.
-	// Nesting is bounded by EVERY backend at graphquerynaive.DepthCap, which
+	// Nesting is bounded by EVERY backend at [MaxRelationDepth], which
 	// is a REFUSAL rather than a truncation: a too-deep chain errors. It must
 	// not degrade to an unsatisfiable arm instead, because under a Negate that
 	// inverts to "match every row" — a guard becoming a row-gate bypass.

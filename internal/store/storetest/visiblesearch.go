@@ -928,7 +928,7 @@ func runFacedFieldScope(t *testing.T, vsf VisibleSearchFactory) {
 	}
 	held := store.RelationPredicate{
 		Endpoints: []string{"carol"}, OfTypes: []string{"owner-of"},
-		EntityInheritThrough: []string{"belongs-to"}, EntityDepth: 10,
+		EntityInheritThrough: []string{"belongs-to"}, EntityDepth: store.MaxRelationDepth,
 	}
 	scopeOn := func(faceIn []entity.Face, faces []entity.Face) map[string]search.TypeScope {
 		fs := &search.FieldScope{Gated: []string{"code", "title"}, Grants: []search.FieldGrant{

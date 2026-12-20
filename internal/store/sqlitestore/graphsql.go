@@ -7,7 +7,6 @@ import (
 	"strings"
 
 	"github.com/Sourcehaven-BV/rela/internal/store"
-	"github.com/Sourcehaven-BV/rela/internal/store/graphquerynaive"
 	"github.com/Sourcehaven-BV/rela/internal/store/storeutil"
 )
 
@@ -782,7 +781,7 @@ func buildGatePredicateSQL(
 
 // buildPredicateSQL emits (CTE definitions, EXISTS body) for one relation
 // predicate, as pgstore's does. The closures are bounded by
-// graphquerynaive.DepthCap through [cappedDepth].
+// store.MaxRelationDepth through [cappedDepth].
 //
 // The entity closure seeds from every id seed selects, whatever its face:
 // graphquerynaive starts from the candidate's id, and a relation walk does not
@@ -971,14 +970,12 @@ func nestedPredicateSQL(
 	return with, sb.String()
 }
 
-// cappedDepth bounds depth at graphquerynaive's cap, treating a negative
-// depth as no expansion.
+// cappedDepth treats a negative depth as no expansion. The upper bound is a
+// backstop: graphquerynaive.CheckEndpointShape already refuses a depth above
+// store.MaxRelationDepth.
 func cappedDepth(d int) int {
 	if d < 0 {
 		return 0
 	}
-	if d > graphquerynaive.DepthCap {
-		return graphquerynaive.DepthCap
-	}
-	return d
+	return min(d, store.MaxRelationDepth)
 }

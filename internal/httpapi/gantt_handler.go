@@ -513,14 +513,12 @@ func (h *ganttHandler) addGanttNodes(
 }
 
 // ganttClosureRoundDepth is the per-round depth passed to GraphQuery when
-// resolving the drilled subtree. Every backend CLAMPS RelationPredicate.Depth
-// to 5 (graphquerynaive.DepthCap; pgstore's cappedDepth mirrors it so SQL and
-// Go agree), so asking for more is a silent fiction — the closure is instead
-// resolved ITERATIVELY: each round expands the frontier by up to this many
+// resolving the drilled subtree. Every backend refuses a RelationPredicate.Depth
+// above store.MaxRelationDepth, so the closure is resolved ITERATIVELY: each round expands the frontier by up to this many
 // levels, and the loop runs until the descendant set stabilizes. The round
 // value therefore only tunes how many queries a deep hierarchy needs, never
 // which nodes are found.
-const ganttClosureRoundDepth = 5
+const ganttClosureRoundDepth = store.MaxRelationDepth
 
 // ganttClosureMaxRounds is a non-termination backstop for the iterative
 // closure (covers hierarchies ~150 levels deep). Hitting it does NOT truncate:
