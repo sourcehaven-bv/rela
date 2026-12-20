@@ -455,7 +455,25 @@ rela.create_entity("note", { title = "http: " .. (err and err.kind or "reached")
 func TestTenantCLI_LeavesPendingJobsForScheduler(t *testing.T) {
 	root, _, _ := writeTwoTenantProject(t)
 	cli := openTenantForTest(t, root, "org-a")
-	q := cli.Scheduler().Jobs()
+	requireProducerOnly(t, cli)
+}
+
+func TestTenantMCP_ReloadLeavesPendingJobsForScheduler(t *testing.T) {
+	root, _, _ := writeTwoTenantProject(t)
+	session, err := newMCPServices(root, "org-a", "")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = session.Close() })
+	before := session.current()
+	_, err = reloadDeps(session)
+	require.NoError(t, err)
+	after := session.current()
+	require.NotSame(t, before, after)
+	requireProducerOnly(t, after)
+}
+
+func requireProducerOnly(t *testing.T, svc *appbuild.Services) {
+	t.Helper()
+	q := svc.Scheduler().Jobs()
 	kind := jobs.NewKind("jobstest", "cli")
 	claimed := make(chan struct{}, 1)
 	require.NoError(t, q.Register(kind, func(context.Context, jobs.Job) error { claimed <- struct{}{}; return nil }))

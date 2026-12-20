@@ -1696,8 +1696,8 @@ type options struct {
 	policyAmendment func(*acl.Policy) error
 }
 
-// WithPostgresProducerOnly keeps short-lived commands from claiming shared
-// jobs. In-memory queues still need their own workers.
+// WithPostgresProducerOnly keeps a client from claiming shared jobs, even
+// after schema reloads. In-memory queues still need their own workers.
 func WithPostgresProducerOnly() Option {
 	return func(o *options) { o.postgresProducerOnly = true }
 }
@@ -2473,6 +2473,7 @@ func (b *SharedBase) ForReassembly(prev *Services) *SharedBase {
 	next.dueWake = prev.dueWake
 	if prev.base != nil {
 		next.channelFiles = prev.base.channelFiles
+		next.opts.postgresProducerOnly = next.opts.postgresProducerOnly || prev.base.opts.postgresProducerOnly
 		if next.opts.withheld == "" {
 			next.opts.withheld = prev.base.opts.withheld
 		}
