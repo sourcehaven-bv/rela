@@ -42,7 +42,7 @@ func TestPrincipalType_DerivedFromWebhookName(t *testing.T) {
 				principal.Claims{PrincipalType: "user"}),
 			principal.TypeWebhook},
 		{"empty hook id is not a webhook", principal.Principal{User: "system:webhook:"}, ""},
-		{"unreserved lookalike is not a webhook", principal.Principal{User: "webhook:x"}, ""},
+		{"legacy audit name is not a live webhook", principal.Principal{User: "webhook:x"}, ""},
 		{"other system identity keeps its claim",
 			principal.VerifiedFrom("system:automation", principal.ToolCLI,
 				principal.Claims{PrincipalType: "service"}),

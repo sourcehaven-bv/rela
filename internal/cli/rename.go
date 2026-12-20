@@ -191,9 +191,9 @@ type RenameIDCmd struct {
 }
 
 // Run dispatches `rela rename id <old> <new>`.
-func (c *RenameIDCmd) Run(svc *writeServices) error {
+func (c *RenameIDCmd) Run(ctx context.Context, svc *writeServices) error {
 	result, err := svc.EntityManager.RenameEntity(
-		context.Background(), c.OldID, c.NewID, entity.RenameOptions{DryRun: c.DryRun})
+		ctx, c.OldID, c.NewID, entity.RenameOptions{DryRun: c.DryRun})
 	if err != nil {
 		return anchorConflict(c.OldID, err)
 	}

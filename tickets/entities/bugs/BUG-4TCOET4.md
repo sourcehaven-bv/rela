@@ -2,9 +2,17 @@
 id: BUG-4TCOET4
 type: bug
 title: A request can still act as the legacy IdP webhook name
-description: The legacy webhook:<event> prefix is not reserved, so a request may claim it and have its writes labelled as the identity provider in the audit view.
+description: A caller can be mistaken for an IdP in historical audit attribution.
 priority: low
-status: backlog
+why1: The request gate accepts the legacy webhook prefix.
+why2: The reservation check only covered current identities.
+why3: The migration moved grants but retained a separate legacy audit classifier.
+why4: The two identity checks used different namespace lists.
+why5: The request boundary lacked a regression case for retired system names.
+prevention: Use one reservation check for request rejection and historical classification.
+started: "2026-12-20"
+completed: "2026-12-20"
+status: done
 severity: low
 ---
 

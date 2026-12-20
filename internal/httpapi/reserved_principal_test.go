@@ -34,6 +34,7 @@ var reservedUsers = []string{
 	principal.UserScheduler,
 	principal.UserProvisioner,
 	principal.IDPWebhookPrefix + "membership.created",
+	principal.LegacyIDPWebhookPrefix + "membership.created",
 	"system:future",
 	"system:",
 	// A connector identity (TKT-01KZSO): its role usually holds write grants
@@ -83,22 +84,26 @@ func TestStampAuditPrincipal_RejectsReservedHeaderUser(t *testing.T) {
 // FIRST in the production chain (cmd/rela-server), so it outranks the header
 // and is the highest-priority spoofing surface of the two.
 func TestStampAuditPrincipal_RejectsReservedEnvUser(t *testing.T) {
-	t.Setenv(envDataEntryUser, principal.UserProvisioner)
+	for _, user := range reservedUsers {
+		t.Run(user, func(t *testing.T) {
+			t.Setenv(envDataEntryUser, user)
 
-	var reached bool
-	var got principal.Principal
-	h := stampAuditPrincipal(capturePrincipal(&reached, &got),
-		ChainResolvers(EnvPrincipalResolver(), HeaderPrincipalResolver("X-Remote-User")))
+			var reached bool
+			var got principal.Principal
+			h := stampAuditPrincipal(capturePrincipal(&reached, &got),
+				ChainResolvers(EnvPrincipalResolver(), HeaderPrincipalResolver("X-Remote-User")))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/entities", http.NoBody)
-	rec := httptest.NewRecorder()
-	h.ServeHTTP(rec, req)
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/entities", http.NoBody)
+			rec := httptest.NewRecorder()
+			h.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusForbidden {
-		t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
-	}
-	if reached {
-		t.Errorf("handler ran with principal %q, want the request refused", got.User)
+			if rec.Code != http.StatusForbidden {
+				t.Errorf("status = %d, want %d", rec.Code, http.StatusForbidden)
+			}
+			if reached {
+				t.Errorf("handler ran with principal %q, want the request refused", got.User)
+			}
+		})
 	}
 }
 
@@ -185,7 +190,7 @@ func TestStampAuditPrincipal_OrdinaryUsersUnaffected(t *testing.T) {
 	// would cost this user their login for no security gain.
 	for _, user := range []string{
 		"alice", "alice@example.com", "systemscheduler",
-		"my-system:scheduler", "webhook:user-created", "System:Scheduler",
+		"my-system:scheduler", "my-webhook:user-created", "System:Scheduler",
 	} {
 		t.Run(user, func(t *testing.T) {
 			var reached bool

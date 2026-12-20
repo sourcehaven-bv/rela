@@ -147,7 +147,7 @@ type ChangesQuery struct {
 // a reserved identity (`system:*`, `integration:*`) or a legacy identity provider
 // webhook (`webhook:<event>`).
 func SystemActor(user string) bool {
-	return principal.IsReserved(user) || strings.HasPrefix(user, principal.LegacyIDPWebhookPrefix)
+	return principal.IsReserved(user)
 }
 
 // changeScanRounds caps the source reads one page makes while records it
