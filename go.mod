@@ -39,7 +39,7 @@ require (
 	github.com/teekennedy/goldmark-markdown v0.5.1
 	github.com/vloothuis/textanchor v0.3.1
 	github.com/wneessen/go-mail v0.8.2
-	github.com/yuin/goldmark v1.8.7
+	github.com/yuin/goldmark v1.8.8
 	github.com/yuin/gopher-lua v1.1.2
 	github.com/zalando/go-keyring v0.2.9
 	go.uber.org/goleak v1.3.0
