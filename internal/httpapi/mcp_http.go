@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 
@@ -203,7 +204,8 @@ func mcpSelectWorld(ctx context.Context, a *App, name string) (store.WorldScope,
 	case errors.Is(err, errWorldDenied):
 		return store.WorldScope{}, fmt.Errorf("world %q is not readable by you", name)
 	case err != nil:
-		return store.WorldScope{}, fmt.Errorf("resolving world %q: %w", name, err)
+		slog.ErrorContext(ctx, "mcp: resolving a world failed", "world", name, "error", err)
+		return store.WorldScope{}, fmt.Errorf("world %q could not be resolved; the cause is in the server log", name)
 	}
 	return handle.scope, nil
 }

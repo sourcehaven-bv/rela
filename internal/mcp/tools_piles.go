@@ -198,7 +198,7 @@ type pileJSON struct {
 func (h pileHandler) handleList(ctx context.Context) *mcpgo.CallToolResult {
 	ps, err := h.reader.ListPiles(ctx)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	var all []entity.Ref
 	for _, p := range ps {
@@ -228,7 +228,7 @@ func (h pileHandler) handleList(ctx context.Context) *mcpgo.CallToolResult {
 func (h pileHandler) handleShow(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	name, err := args.RequireString("pile")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	ctx, _, refused := selectWorld(ctx, h.deps, args)
 	if refused != nil {
@@ -236,7 +236,7 @@ func (h pileHandler) handleShow(ctx context.Context, args toolRequest) *mcpgo.Ca
 	}
 	p, err := h.reader.FindPile(ctx, strings.TrimSpace(name))
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	resolved, err := h.deps.Store.ResolveHeadersErr(ctx, p.Items)
 	if err != nil {
@@ -277,7 +277,7 @@ func (h pileHandler) item(ctx context.Context, ref entity.Ref, rh visibility.Res
 func (h pileHandler) handleAdd(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	name, err := args.RequireString("pile")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	ids, bad := pileIDsArg(args)
 	if bad != nil {
@@ -294,7 +294,7 @@ func (h pileHandler) handleAdd(ctx context.Context, args toolRequest) *mcpgo.Cal
 		Create: args.GetBool("create", true),
 	})
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	return pileJSONResult(struct {
 		Added int `json:"added"`
@@ -329,7 +329,7 @@ func (h pileHandler) writeRefs(ctx context.Context, ids []string) ([]entity.Ref,
 		case found && res.Family:
 			target, terr := h.deps.Store.WriteTarget(ctx, ids[i])
 			if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](terr); ok {
-				return nil, errorResult(amb.Error())
+				return nil, toolErrorResult(ctx, amb)
 			}
 			if terr != nil {
 				return nil, errorResult("entity not found: " + ids[i])
@@ -348,7 +348,7 @@ func (h pileHandler) writeRefs(ctx context.Context, ids []string) ([]entity.Ref,
 func (h pileHandler) handleRemove(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	name, err := args.RequireString("pile")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	ids, bad := pileIDsArg(args)
 	if bad != nil {
@@ -356,15 +356,15 @@ func (h pileHandler) handleRemove(ctx context.Context, args toolRequest) *mcpgo.
 	}
 	p, err := h.reader.FindPile(ctx, strings.TrimSpace(name))
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	refs, err := pileItemsMatching(p.Items, ids)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	if len(refs) > 0 {
 		if err := h.writer.RemoveFromPile(ctx, p.ID, refs); err != nil {
-			return errorResult(err.Error())
+			return toolErrorResult(ctx, err)
 		}
 	}
 	return textResult("Removed from pile " + p.Name)
@@ -404,7 +404,7 @@ func pileItemsMatching(items []entity.Ref, addrs []string) ([]entity.Ref, error)
 	for _, addr := range addrs {
 		ref, err := entity.ParseRef(addr)
 		if err != nil {
-			return nil, fmt.Errorf("invalid entity address %q", addr)
+			return nil, refusef("invalid entity address %q", addr)
 		}
 		for _, it := range items {
 			if (it == ref || (ref.Face.IsImplicit() && it.ID == ref.ID)) && !seen[it] {
@@ -420,7 +420,7 @@ func pileItemsMatching(items []entity.Ref, addrs []string) ([]entity.Ref, error)
 func pileJSONResult(v any) *mcpgo.CallToolResult {
 	text, err := marshalJSON(v)
 	if err != nil { // coverage-ignore: defensive: the values are strings, ints and slices of them.
-		return errorResult(err.Error())
+		return unexpectedErrorResult(err)
 	}
 	return textResult(text)
 }

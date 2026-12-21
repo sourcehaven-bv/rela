@@ -5,8 +5,10 @@ package mcpwire
 
 import (
 	"context"
+	"errors"
 
 	"github.com/Sourcehaven-BV/rela/internal/appbuild"
+	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/mcp"
 	"github.com/Sourcehaven-BV/rela/internal/piles"
 )
@@ -26,7 +28,7 @@ func pileFuncs(svc *piles.Service) *mcp.PileFuncs {
 		List: func(ctx context.Context) ([]mcp.PileInfo, error) {
 			ps, err := svc.List(ctx)
 			if err != nil {
-				return nil, err
+				return nil, pileError(err)
 			}
 			out := make([]mcp.PileInfo, len(ps))
 			for i, p := range ps {
@@ -41,13 +43,34 @@ func pileFuncs(svc *piles.Service) *mcp.PileFuncs {
 			}
 			p, err := get(ctx, nameOrID)
 			if err != nil {
-				return mcp.PileInfo{}, err
+				return mcp.PileInfo{}, pileError(err)
 			}
 			return info(p), nil
 		},
 		Push: func(ctx context.Context, p mcp.PilePush) (int, error) {
-			return svc.Push(ctx, piles.PushRequest{Owner: p.Owner, Pile: p.Pile, Refs: p.Refs, Create: p.Create})
+			n, err := svc.Push(ctx, piles.PushRequest{Owner: p.Owner, Pile: p.Pile, Refs: p.Refs, Create: p.Create})
+			return n, pileError(err)
 		},
-		Remove: svc.Remove,
+		Remove: func(ctx context.Context, id string, refs []entity.Ref) error {
+			return pileError(svc.Remove(ctx, id, refs))
+		},
 	}
+}
+
+// pileRefusals are the errors of [piles.Service] that refuse the request
+// itself. Their text names no stored value.
+var pileRefusals = []error{
+	piles.ErrNotFound, piles.ErrNoOwner, piles.ErrUnknownOwner, piles.ErrLimit, piles.ErrNameTaken,
+	piles.ErrInvalid, piles.ErrIDTaken, piles.ErrKeyTaken, piles.ErrLocked,
+}
+
+// pileError marks a pile refusal with [mcp.Refusal], so the tool result
+// keeps its text. Any other error is a fault the tool hides.
+func pileError(err error) error {
+	for _, refusal := range pileRefusals {
+		if errors.Is(err, refusal) {
+			return mcp.Refusal(err)
+		}
+	}
+	return err
 }

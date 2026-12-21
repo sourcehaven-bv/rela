@@ -124,7 +124,7 @@ func (h schemaResourceHandler) handleSchema(
 
 	text, err := marshalJSON(result)
 	if err != nil { // coverage-ignore: defensive: the schema DTOs hold strings, ints and bools; cannot fail.
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }

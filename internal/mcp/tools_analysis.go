@@ -46,7 +46,7 @@ func (s *Server) handleAnalyze(
 ) (*mcpgo.CallToolResult, error) {
 	check, err := newToolRequest(request).RequireString("check")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	handlers := map[string]func(context.Context, *mcpgo.CallToolRequest) (*mcpgo.CallToolResult, error){
 		checkCardinality: s.handleAnalyzeCardinality,
@@ -75,7 +75,7 @@ func findingsResult(check string, count int, results any) *mcpgo.CallToolResult 
 		Results any    `json:"results"`
 	}{check, count, results})
 	if err != nil { // coverage-ignore: defensive: every caller passes string/int DTOs; json.Marshal cannot fail.
-		return errorResult(err.Error())
+		return unexpectedErrorResult(err)
 	}
 	return textResult(text)
 }
@@ -92,14 +92,14 @@ func (s *Server) handleAnalyzeOrphans(
 	if entityType != "" {
 		r, _, err := snap.handlers.types.resolveEntityType(entityType)
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		resolved = r
 	}
 
 	orphans, err := orphanSummaries(ctx, d.Tracer, d.Store, d.Meta, resolved)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	if len(orphans) == 0 {
 		return textResult("No orphan entities found"), nil
@@ -175,7 +175,7 @@ func coveredFindingsResult(check, coverage string, count int, results any) *mcpg
 		Results  any    `json:"results"`
 	}{check, coverage, count, results})
 	if err != nil { // coverage-ignore: defensive: every caller passes string/int DTOs; json.Marshal cannot fail.
-		return errorResult(err.Error())
+		return unexpectedErrorResult(err)
 	}
 	return textResult(text)
 }
@@ -235,7 +235,7 @@ func (s *Server) handleAnalyzeCardinality(
 	d := snap.deps
 	found, err := schema.CheckCardinality(ctx, d.Store, d.Meta, nil)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	violations := make([]cardinalityViolation, 0, len(found))
@@ -294,7 +294,7 @@ func (s *Server) handleAnalyzeUnique(
 			q := store.EntityQuery{Type: typeName, Faces: store.AllFaces()}
 			for e, err := range snap.deps.Store.ListEntities(ctx, q) {
 				if err != nil {
-					return errorResult(err.Error()), nil
+					return toolErrorResult(ctx, err), nil
 				}
 				if v := e.GetString(propName); v != "" {
 					k := faceValue{e.Face, v}
@@ -492,7 +492,7 @@ func validationsResult(count int, results any, ruleErrors []validator.RuleError)
 		Errors  []validator.RuleError `json:"errors"`
 	}{checkValidations, count, results, ruleErrors})
 	if err != nil { // coverage-ignore: defensive: string/int DTOs; json.Marshal cannot fail.
-		return errorResult(err.Error())
+		return unexpectedErrorResult(err)
 	}
 	return textResult(text)
 }
@@ -508,12 +508,12 @@ func (s *Server) handleAnalyzeSchema(
 
 	counter, err := schema.NewStoreCounter(ctx, snap.deps.Store, snap.deps.Families)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	rules := loadTriggerRules(ctx, snap.deps.Config, snap.deps.Meta)
 	analysis := schema.Analyze(snap.deps.Meta, counter, dataEntry, rules, threshold)
 	if err := counter.Err(); err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 
 	if !analysis.HasIssues() {

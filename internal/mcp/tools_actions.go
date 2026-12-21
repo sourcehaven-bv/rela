@@ -96,7 +96,7 @@ func (h actionHandler) handleListActions(
 	args := newToolRequest(request)
 	address, err := optionalString(args, "id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	var addr string
 	if address != nil {
@@ -104,7 +104,7 @@ func (h actionHandler) handleListActions(
 	}
 	list, err := h.runner.ListActions(ctx, addr)
 	if err != nil {
-		return actionOpResult(err), nil
+		return actionOpResult(ctx, err), nil
 	}
 	out := make([]actionView, len(list))
 	for i, a := range list {
@@ -136,12 +136,12 @@ func (h actionHandler) handleRunAction(
 	args := newToolRequest(request)
 	id, err := args.RequireString("action")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	var in script.ActionRunInput
 	address, err := optionalString(args, "id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	if address != nil {
 		in.Address = trimID(*address)
@@ -155,7 +155,7 @@ func (h actionHandler) handleRunAction(
 	}
 	confirmed, err := optionalBool(args, "confirm")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	in.Confirmed = confirmed != nil && *confirmed
 
@@ -163,7 +163,7 @@ func (h actionHandler) handleRunAction(
 	// spaces, as the HTTP route does.
 	resp, err := h.runner.RunAction(ctx, id, in)
 	if err != nil {
-		return actionOpResult(err), nil
+		return actionOpResult(ctx, err), nil
 	}
 	result := jsonResult(actionResultView(resp))
 	// A rich response with an error status is the script's own refusal; flag
@@ -200,10 +200,10 @@ func actionResultView(resp *script.ActionResponse) actionResult {
 }
 
 // actionOpResult answers a refused or failed action operation.
-func actionOpResult(err error) *mcpgo.CallToolResult {
+func actionOpResult(ctx context.Context, err error) *mcpgo.CallToolResult {
 	var opErr *script.ActionError
 	if errors.As(err, &opErr) {
-		return errorResult(opErr.Error())
+		return toolErrorResult(ctx, opErr)
 	}
-	return errorResult(fmt.Sprintf("action failed: %v", err))
+	return toolErrorResult(ctx, fmt.Errorf("action failed: %w", err))
 }

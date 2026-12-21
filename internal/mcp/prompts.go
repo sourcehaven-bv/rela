@@ -3,7 +3,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
 
@@ -81,13 +80,13 @@ func (h promptHandler) handleAnalyzeTraceabilityPrompt(
 ) (*mcpgo.GetPromptResult, error) {
 	id := request.Params.Arguments["id"]
 	if id == "" {
-		return nil, errors.New("id argument is required")
+		return nil, refuse("id argument is required")
 	}
 
 	st := h.store
 	e, getErr := st.Resolve(ctx, id)
 	if getErr != nil {
-		return nil, fmt.Errorf("entity not found: %s", id)
+		return nil, refusef("entity not found: %s", id)
 	}
 
 	entityText, err := convertStoreEntity(ctx, e, st, h.meta, entityView{relations: true, content: true})
@@ -286,13 +285,13 @@ func (h promptHandler) handleReviewEntityPrompt(
 ) (*mcpgo.GetPromptResult, error) {
 	id := request.Params.Arguments["id"]
 	if id == "" {
-		return nil, errors.New("id argument is required")
+		return nil, refuse("id argument is required")
 	}
 
 	st := h.store
 	entity, getErr := st.Resolve(ctx, id)
 	if getErr != nil {
-		return nil, fmt.Errorf("entity not found: %s", id)
+		return nil, refusef("entity not found: %s", id)
 	}
 
 	entityText, err := convertStoreEntity(ctx, entity, st, h.meta, entityView{relations: true, content: true})

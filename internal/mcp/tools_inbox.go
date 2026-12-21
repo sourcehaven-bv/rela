@@ -2,7 +2,6 @@ package mcp
 
 import (
 	"context"
-	"errors"
 	"strconv"
 	"time"
 
@@ -71,18 +70,18 @@ func inboxKinds(args toolRequest) ([]string, error) {
 	}
 	list, ok := raw.([]any)
 	if !ok {
-		return nil, errors.New(inboxKindsError)
+		return nil, refuse(inboxKindsError)
 	}
 	out := make([]string, 0, len(list))
 	for _, v := range list {
 		s, ok := v.(string)
 		if !ok {
-			return nil, errors.New(inboxKindsError)
+			return nil, refuse(inboxKindsError)
 		}
 		out = append(out, s)
 	}
 	if err := realtime.CheckInboxKinds(out); err != nil {
-		return nil, errors.New(inboxKindsError)
+		return nil, refuse(inboxKindsError)
 	}
 	return out, nil
 }
@@ -90,15 +89,15 @@ func inboxKinds(args toolRequest) ([]string, error) {
 func (h channelHandler) handleInbox(ctx context.Context, args toolRequest) *mcpgo.CallToolResult {
 	limit, err := wholeArg(args, "limit", 1)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	cursor, err := optionalString(args, "cursor")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	kinds, err := inboxKinds(args)
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	req := realtime.InboxRequest{Kinds: kinds}
 	if limit != nil {

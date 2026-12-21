@@ -90,11 +90,11 @@ func changesetTool(
 		}
 		var err error
 		if c.id, err = changesetOf(c.args); err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		res, err := handle(ctx, c)
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		return res, nil
 	}

@@ -3,7 +3,6 @@ package mcp
 import (
 	"context"
 	"errors"
-	"log/slog"
 	"strings"
 
 	mcpgo "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -108,25 +107,11 @@ const (
 	defaultFlowTasksPage = 50
 )
 
-// flowErrorResult passes on the text of an error with a [flowview] kind,
-// which is written for the caller. Any other error is an internal failure:
-// it goes to the log, and the caller gets a fixed text.
-func flowErrorResult(ctx context.Context, err error) *mcpgo.CallToolResult {
-	for _, kind := range []error{flowview.ErrNotFound, flowview.ErrConflict, flowview.ErrForbidden,
-		flowview.ErrInvalid} {
-		if errors.Is(err, kind) {
-			return errorResult(err.Error())
-		}
-	}
-	slog.ErrorContext(ctx, "mcp: flow tool failed", "error", err)
-	return errorResult("the flow call failed; see the server log")
-}
-
 func handleListFlowTasks(ctx context.Context, f FlowSteps, args toolRequest) *mcpgo.CallToolResult {
 	perPage := min(args.GetInt("per_page", defaultFlowTasksPage), maxFlowTasksPage)
 	out, err := f.Tasks(ctx, strings.TrimSpace(args.GetString("flow", "")), args.GetInt("page", 1), perPage)
 	if err != nil {
-		return flowErrorResult(ctx, err)
+		return toolErrorResult(ctx, err)
 	}
 	return jsonResult(out)
 }
@@ -134,11 +119,11 @@ func handleListFlowTasks(ctx context.Context, f FlowSteps, args toolRequest) *mc
 func handleShowFlowRun(ctx context.Context, f FlowSteps, args toolRequest) *mcpgo.CallToolResult {
 	id, err := args.RequireString("run")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	out, err := f.Run(ctx, flow.RunID(strings.TrimSpace(id)))
 	if err != nil {
-		return flowErrorResult(ctx, err)
+		return toolErrorResult(ctx, err)
 	}
 	return jsonResult(out)
 }
@@ -146,7 +131,7 @@ func handleShowFlowRun(ctx context.Context, f FlowSteps, args toolRequest) *mcpg
 func handleCompleteFlowStep(ctx context.Context, f FlowSteps, args toolRequest) *mcpgo.CallToolResult {
 	id, err := args.RequireString("run")
 	if err != nil {
-		return errorResult(err.Error())
+		return toolErrorResult(ctx, err)
 	}
 	gen, ok := args.GetArguments()["generation"].(float64)
 	if !ok || gen < 0 || gen != float64(int64(gen)) {
@@ -165,7 +150,7 @@ func handleCompleteFlowStep(ctx context.Context, f FlowSteps, args toolRequest) 
 		if errors.Is(err, flowview.ErrConflict) {
 			return errorResult(err.Error() + "; call show_flow_run for the current generation")
 		}
-		return flowErrorResult(ctx, err)
+		return toolErrorResult(ctx, err)
 	}
 	if out.Written == nil {
 		out.Written = []string{}

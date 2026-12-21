@@ -44,7 +44,7 @@ func (s *Server) handleListEntities(
 	if typeArg != "" {
 		resolved, _, err := types.resolveEntityType(typeArg)
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		entityType = resolved
 	}
@@ -59,13 +59,13 @@ func (s *Server) handleListEntities(
 		}
 		compiled, err := compileListFilter(d.Meta, entityType, filterExpr)
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		prog = compiled
 		// current_user binds to the caller.
 		stamped, err := d.Related.Conditions.StampQueryIdentity(ctx)
 		if err != nil {
-			return errorResult(err.Error()), nil
+			return toolErrorResult(ctx, err), nil
 		}
 		ctx = stamped
 	}
@@ -82,7 +82,7 @@ func (s *Server) handleListEntities(
 		rows, total, err = page.ofType(ctx, d, entityType, prog)
 	}
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	summaries := make([]entitySummary, len(rows))
 	for i, e := range rows {
@@ -94,7 +94,7 @@ func (s *Server) handleListEntities(
 		Entities []entitySummary `json:"entities"`
 	}{total, offset+len(summaries) < total, summaries})
 	if err != nil { // coverage-ignore: defensive: summaries are string-only DTOs; json.Marshal cannot fail.
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }
@@ -186,12 +186,12 @@ func compareEntityKey(a, b *entity.Entity) int {
 func compileListFilter(meta *metamodel.Metamodel, entityType, expr string) (*predicate.Program, error) {
 	prog, err := predicatefns.NewEvaluator(meta).CompileWithCurrentUser(entityType, expr)
 	if err != nil {
-		return nil, fmt.Errorf("invalid filter: %w", err)
+		return nil, refusef("invalid filter: %w", err)
 	}
 	// Compile accepts any constraint name; without this check a constraint on
 	// a property the far type lacks matches nothing instead of failing.
 	if err := predicatefns.ValidateTraversals(meta, entityType, prog); err != nil {
-		return nil, fmt.Errorf("invalid filter: %w", err)
+		return nil, refusef("invalid filter: %w", err)
 	}
 	return prog, nil
 }
@@ -203,7 +203,7 @@ func (s *Server) handleShowEntity(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 
@@ -222,12 +222,12 @@ func (s *Server) handleShowEntity(
 	ej.Properties = withRollups(ctx, d, e, world)
 	ej.OtherFaces = otherFaces(ctx, d.Store, d.Meta, e)
 	if mErr := addMentionedBy(ctx, d.Store, d.Meta, &ej); mErr != nil {
-		return errorResult(fmt.Sprintf("read backlinks of %s: %v", e.ID, mErr)), nil
+		return toolErrorResult(ctx, fmt.Errorf("read backlinks of %s: %w", e.ID, mErr)), nil
 	}
 	ej.Lease = entityLease(ctx, d.Leases, e.ID)
 	text, err := marshalJSON(ej)
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }
@@ -260,7 +260,7 @@ func (s *Server) handleSearchEntities(
 	args := newToolRequest(request)
 	query, err := args.RequireString("query")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	entityType := args.GetString("type", "")
 	limit := limitArg(args, defaultSearchLimit)
@@ -274,7 +274,7 @@ func (s *Server) handleSearchEntities(
 	if entityType != "" {
 		resolved, _, resolveErr := snap.handlers.types.resolveEntityType(entityType)
 		if resolveErr != nil {
-			return errorResult(resolveErr.Error()), nil
+			return toolErrorResult(ctx, resolveErr), nil
 		}
 		q.Types = []string{resolved}
 	}
@@ -282,18 +282,18 @@ func (s *Server) handleSearchEntities(
 	var hits []search.Hit
 	for hit, searchErr := range d.Searcher.Search(ctx, q) {
 		if searchErr != nil {
-			return errorResult(fmt.Sprintf("search failed: %v", searchErr)), nil
+			return toolErrorResult(ctx, fmt.Errorf("search failed: %w", searchErr)), nil
 		}
 		hits = append(hits, hit)
 	}
 	summaries, err := hydrateHits(ctx, d.Store, d.Meta, hits)
 	if err != nil {
-		return errorResult(fmt.Sprintf("search failed: %v", err)), nil
+		return toolErrorResult(ctx, fmt.Errorf("search failed: %w", err)), nil
 	}
 
 	text, err := marshalJSON(summaries)
 	if err != nil { // coverage-ignore: defensive: summaries are string-only DTOs; json.Marshal cannot fail.
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	return textResult(text), nil
 }
@@ -340,7 +340,7 @@ func (s *Server) handleCreateEntity(
 	args := newToolRequest(request)
 	typeName, err := args.RequireString("type")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	content := args.GetString("content", "")
 	customID := args.GetString("id", "")
@@ -349,7 +349,7 @@ func (s *Server) handleCreateEntity(
 	// Resolve type
 	resolvedType, _, resolveErr := snap.handlers.types.resolveEntityType(typeName)
 	if resolveErr != nil {
-		return errorResult(resolveErr.Error()), nil
+		return toolErrorResult(ctx, resolveErr), nil
 	}
 
 	// Parse properties from the request
@@ -369,7 +369,7 @@ func (s *Server) handleCreateEntity(
 		entity.CreateOptions{ID: customID, Face: face},
 	)
 	if createErr != nil {
-		return errorResult(createErr.Error()), nil
+		return toolErrorResult(ctx, createErr), nil
 	}
 	created := result.Entity
 
@@ -384,7 +384,7 @@ func (s *Server) handleCreateEntity(
 	// The caller just wrote the body; echoing it back only costs context.
 	text, err := convertStoreEntity(ctx, e, d.Store, d.Meta, entityView{})
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	body := fmt.Sprintf("Created %s %s\n\n%s", resolvedType, created.ID, text)
 	return textResult(prefixWarnings(result.Warnings) + typeNotice(d.Meta, resolvedType) + body), nil
@@ -397,7 +397,7 @@ func (s *Server) handleUpdateEntity(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 
@@ -405,7 +405,7 @@ func (s *Server) handleUpdateEntity(
 	st := d.Store
 	target, targetErr := st.WriteTarget(ctx, id)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](targetErr); ok {
-		return errorResult(amb.Error()), nil
+		return toolErrorResult(ctx, amb), nil
 	}
 	if targetErr != nil {
 		return errorResult("entity not found: " + id), nil
@@ -421,7 +421,7 @@ func (s *Server) handleUpdateEntity(
 	if raw, ok := args.GetArguments()["rows"]; ok && raw != nil {
 		var rowsErr error
 		if rows, rowsErr = rowOpsArg(raw); rowsErr != nil {
-			return errorResult("rows: " + rowsErr.Error()), nil
+			return toolErrorResult(ctx, fmt.Errorf("rows: %w", rowsErr)), nil
 		}
 	}
 
@@ -462,7 +462,7 @@ func (s *Server) handleUpdateEntity(
 		return errorResult("rows: " + updateErr.Error() + "; nothing was written"), nil
 	}
 	if updateErr != nil {
-		return errorResult(updateErr.Error()), nil
+		return toolErrorResult(ctx, updateErr), nil
 	}
 
 	// Re-read the face that was written, by its explicit address.
@@ -475,7 +475,7 @@ func (s *Server) handleUpdateEntity(
 	// the caller, so only the properties are echoed back.
 	text, convertErr := convertStoreEntity(ctx, updated, st, d.Meta, entityView{})
 	if convertErr != nil {
-		return errorResult(convertErr.Error()), nil
+		return toolErrorResult(ctx, convertErr), nil
 	}
 	body := fmt.Sprintf("Updated %s\n\n%s", id, text)
 	return textResult(prefixWarnings(updateResult.Warnings) + typeNotice(snap.deps.Meta, e.Type) + body), nil
@@ -538,7 +538,7 @@ func (s *Server) handleDeleteEntity(
 	args := newToolRequest(request)
 	id, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	id = trimID(id)
 	cascade := args.GetBool("cascade", false)
@@ -549,7 +549,7 @@ func (s *Server) handleDeleteEntity(
 	st := snap.deps.Store
 	ref, targetErr := st.WriteTarget(ctx, id)
 	if amb, ok := errors.AsType[*visibility.AmbiguousAddressError](targetErr); ok {
-		return errorResult(amb.Error()), nil
+		return toolErrorResult(ctx, amb), nil
 	}
 	if targetErr != nil {
 		return errorResult("entity not found: " + id), nil
@@ -586,7 +586,7 @@ func (s *Server) handleDeleteEntity(
 		_, delErr = snap.deps.EntityManager.DeleteEntityFace(ctx, ref.ID, ref.Face, cascade)
 	}
 	if delErr != nil {
-		return writeErrorResult(delErr), nil
+		return writeErrorResult(ctx, delErr), nil
 	}
 
 	msg := "Deleted " + id
@@ -606,7 +606,7 @@ func (s *Server) handleRenameEntity(
 	args := newToolRequest(request)
 	oldID, err := args.RequireString("id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	oldID = trimID(oldID)
 	if refused := wholeEntityRef(oldID); refused != nil {
@@ -615,7 +615,7 @@ func (s *Server) handleRenameEntity(
 
 	newID, err := args.RequireString("new_id")
 	if err != nil {
-		return errorResult(err.Error()), nil
+		return toolErrorResult(ctx, err), nil
 	}
 	newID = trimID(newID)
 
@@ -634,7 +634,7 @@ func (s *Server) handleRenameEntity(
 	result, renameErr := snap.deps.EntityManager.RenameEntity(
 		ctx, oldID, newID, entity.RenameOptions{DryRun: dryRun})
 	if renameErr != nil {
-		return writeErrorResult(renameErr), nil
+		return writeErrorResult(ctx, renameErr), nil
 	}
 
 	verb := "Renamed"
@@ -649,7 +649,7 @@ func (s *Server) handleRenameEntity(
 // channel guard refusal is a conflict, the MCP form of the 409 the HTTP API
 // returns, and says which channel type to resolve; every other error is
 // passed through as text.
-func writeErrorResult(err error) *mcpgo.CallToolResult {
+func writeErrorResult(ctx context.Context, err error) *mcpgo.CallToolResult {
 	if blocked, ok := errors.AsType[*entitymanager.AnchorBlockedError](err); ok {
 		return errorResult(fmt.Sprintf("conflict: a %s channel is attached to this entity, and its type "+
 			"sets on_entity_delete: block; close or remove the channel first", blocked.ChannelType))
@@ -658,7 +658,7 @@ func writeErrorResult(err error) *mcpgo.CallToolResult {
 		return errorResult("conflict: the entity changed while the request ran; nothing was written, retry: " +
 			err.Error())
 	}
-	return errorResult(err.Error())
+	return toolErrorResult(ctx, err)
 }
 
 // visibleRelationCount counts id's relations through st. On the gated store

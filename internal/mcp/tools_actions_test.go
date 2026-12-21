@@ -211,8 +211,8 @@ func TestActionTools_Run(t *testing.T) {
 		t.Parallel()
 		fake := &fakeActions{err: errors.New("broken")}
 		text, isErr := callTool(t, newActionServer(t, fake), "run_action", `{"action":"x"}`)
-		if !isErr || !strings.Contains(text, "broken") {
-			t.Errorf("result = %q (error %v)", text, isErr)
+		if !isErr || text != internalErrorText {
+			t.Errorf("result = %q (error %v), want the internal-error text", text, isErr)
 		}
 	})
 	t.Run("bad arguments", func(t *testing.T) {

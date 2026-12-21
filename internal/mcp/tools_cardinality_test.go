@@ -77,8 +77,8 @@ func TestHandleAnalyzeCardinality_CountErrorFailsTheToolCall(t *testing.T) {
 		t.Fatalf("want an error result, got: %s", getResultText(t, result))
 	}
 	text := getResultText(t, result)
-	if !strings.Contains(text, countErr.Error()) {
-		t.Errorf("error result does not carry the store error: %s", text)
+	if text != internalErrorText {
+		t.Errorf("error result = %q, want the internal-error text and not the store error", text)
 	}
 	if strings.Contains(text, "must have at least") {
 		t.Errorf("reported a violation computed from a failed count: %s", text)
@@ -121,8 +121,8 @@ func TestHandleAnalyzeCardinality_TruncatedScanFails(t *testing.T) {
 		t.Fatalf("a truncated scan must fail the call, got: %s", getResultText(t, result))
 	}
 	text := getResultText(t, result)
-	if !strings.Contains(text, "scan interrupted") {
-		t.Errorf("error result does not carry the store error: %s", text)
+	if text != internalErrorText {
+		t.Errorf("error result = %q, want the internal-error text and not the store error", text)
 	}
 	if strings.Contains(text, "must have at least") {
 		t.Errorf("reported a violation computed from a truncated scan: %s", text)
