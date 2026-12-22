@@ -57,6 +57,7 @@ func TestToolErrorResult_RefusalsKeepText(t *testing.T) {
 		"argument":     refusef("required argument %q not found", "id"),
 		"validation":   &entitymanager.ValidationError{Errors: []*metamodel.ValidationError{{Message: "title is required"}}},
 		"unique":       store.UniquePropertyError{Property: "code"},
+		"invalid text": fmt.Errorf("write entity: %w", &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}),
 		"cardinality":  &entitymanager.CardinalityError{},
 		"row op":       fmt.Errorf("%w: key %q is already in use", entitymanager.ErrRowOp, "r1"),
 		"illegal move": fmt.Errorf("status: %w", transitions.ErrIllegalTransition),

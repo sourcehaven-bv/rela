@@ -5,6 +5,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/Sourcehaven-BV/rela/internal/store"
 )
 
 // ValidateProperties is the store-boundary gate for property text. It
@@ -54,16 +56,21 @@ func ValidateProperties(props map[string]any) error {
 }
 
 // checkText is the one rule, applied to every key and string value: valid
-// UTF-8 and no NUL. what names the offending location in the error.
+// UTF-8 and no NUL. what names the offending location in the
+// [store.InvalidTextError].
 func checkText(what, s string) error {
 	if !utf8.ValidString(s) {
-		return fmt.Errorf("store: %s: invalid UTF-8", what)
+		return &store.InvalidTextError{Where: what, Problem: "invalid UTF-8"}
 	}
 	if strings.IndexByte(s, 0) >= 0 {
-		return fmt.Errorf("store: %s: contains NUL", what)
+		return &store.InvalidTextError{Where: what, Problem: "contains NUL"}
 	}
 	return nil
 }
+
+// anyKey stands for a map key in an error. The key is part of the value, and
+// a refusal reaches the client, so the error does not repeat it.
+const anyKey = ".*"
 
 // validatePropertyValue walks the container shapes a property value can take:
 // the ones yaml.v3, encoding/json and the importer produce. Anything that is
@@ -92,7 +99,7 @@ func validatePropertyValue(path string, val any) error {
 			if err := checkKey(path, k); err != nil {
 				return err
 			}
-			if err := checkText("property "+strconv.Quote(path+"."+k), s); err != nil {
+			if err := checkText("property "+strconv.Quote(path+anyKey), s); err != nil {
 				return err
 			}
 		}
@@ -101,7 +108,7 @@ func validatePropertyValue(path string, val any) error {
 			if err := checkKey(path, k); err != nil {
 				return err
 			}
-			if err := validatePropertyValue(path+"."+k, item); err != nil {
+			if err := validatePropertyValue(path+anyKey, item); err != nil {
 				return err
 			}
 		}
@@ -121,7 +128,7 @@ func validateAnyKeyedMap(path string, m map[any]any) error {
 				return err
 			}
 		}
-		if err := validatePropertyValue(path+"."+fmt.Sprint(k), item); err != nil {
+		if err := validatePropertyValue(path+anyKey, item); err != nil {
 			return err
 		}
 	}
@@ -129,7 +136,7 @@ func validateAnyKeyedMap(path string, m map[any]any) error {
 }
 
 func checkKey(path, key string) error {
-	return checkText(fmt.Sprintf("property %q: key %q", path, key), key)
+	return checkText(fmt.Sprintf("property %q: a key", path), key)
 }
 
 func indexed(path string, i int) string {

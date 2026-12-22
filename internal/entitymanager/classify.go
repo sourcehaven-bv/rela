@@ -29,7 +29,7 @@ const (
 	// including a unique collision, an illegal state-machine entry or
 	// precondition, a file or external-ref property, a custom or invalid id, a
 	// relation the metamodel or its cardinality refuses, a missing relation
-	// target, or content the store cannot hold.
+	// target, or content or property text the store cannot hold.
 	CreateErrInvalid
 )
 
@@ -47,6 +47,7 @@ func ClassifyCreateError(err error) CreateErrorClass {
 	var invalid *ValidationError
 	var invalidRel *InvalidRelationError
 	var fileWrite *FileWriteError
+	var invalidText *store.InvalidTextError
 	switch {
 	case err == nil:
 		return CreateErrUnknown
@@ -57,6 +58,7 @@ func ClassifyCreateError(err error) CreateErrorClass {
 	case errors.Is(err, ErrFaceRequired), errors.Is(err, ErrFaceNotDeclared):
 		return CreateErrFace
 	case errors.As(err, &invalid), errors.As(err, &invalidRel), errors.As(err, &fileWrite),
+		errors.As(err, &invalidText),
 		errors.Is(err, transitions.ErrIllegalEntry), errors.Is(err, transitions.ErrPreconditionFailed),
 		errors.Is(err, ErrCustomIDNotAllowed), errors.Is(err, ErrInvalidID),
 		errors.Is(err, ErrCardinalityExceeded), errors.Is(err, ErrOwningRule),

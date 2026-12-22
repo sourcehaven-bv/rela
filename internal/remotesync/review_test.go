@@ -56,6 +56,7 @@ func TestRejectedWriteAndUniqueOn(t *testing.T) {
 		{"unique on a field", unique("title"), true, false},
 		{"store unique naming no property", store.UniquePropertyError{}, true, true},
 		{"store unique on a field", store.UniquePropertyError{Property: "title"}, true, false},
+		{"invalid text", fmt.Errorf("write entity: %w", &store.InvalidTextError{}), true, false},
 		{"other", errors.New("disk full"), false, false},
 	}
 	for _, tc := range tests {

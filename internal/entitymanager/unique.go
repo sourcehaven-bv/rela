@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -131,6 +133,9 @@ type uniqueScan struct {
 // possible duplicate. The query does not set SkipUnreadable, so an
 // unreadable row fails it too.
 func (s *uniqueScan) lookup(ctx context.Context, st store.Store, up uniqueProp) error {
+	if !storableText(up.value) {
+		return nil
+	}
 	q := store.GraphQuery{
 		EntityType: s.e.Type,
 		Props: []store.PropPredicate{
@@ -145,6 +150,13 @@ func (s *uniqueScan) lookup(ctx context.Context, st store.Store, up uniqueProp) 
 		s.compareProps(h.ID, h.Face, h.Properties, []uniqueProp{up})
 	}
 	return nil
+}
+
+// storableText reports whether a store can hold s. No row holds other text,
+// so it has no duplicate to look up, and Postgres fails on it as a query
+// argument. The write itself refuses it with [store.InvalidTextError].
+func storableText(s string) bool {
+	return utf8.ValidString(s) && !strings.ContainsRune(s, 0)
 }
 
 // compare records the scalar values other shares with e at e's face.

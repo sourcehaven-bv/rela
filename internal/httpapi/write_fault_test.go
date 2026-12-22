@@ -85,6 +85,7 @@ func TestWriteWriteRefused_RefusalsStay422(t *testing.T) {
 			{Type: metamodel.ValidationErrorRequired, Property: "title", Message: "title is required"},
 		}},
 		"unique":            store.UniquePropertyError{Property: "code"},
+		"invalid text":      fmt.Errorf("write entity: %w", &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}),
 		"cardinality":       &entitymanager.CardinalityError{},
 		"computed":          &entitymanager.ComputedWriteError{EntityType: "ticket", Properties: []string{"total"}},
 		"type immutable":    fmt.Errorf("upsert: %w", entitymanager.ErrTypeImmutable),
@@ -251,6 +252,66 @@ func TestRelationEdit_StoreFaultIs500(t *testing.T) {
 		fmt.Errorf("delete relation: %w", store.ErrNotFound))
 	if rec.Code != http.StatusNotFound || strings.Contains(rec.Body.String(), "delete relation") {
 		t.Errorf("missing edge = %d %s, want a 404 without detail", rec.Code, rec.Body.String())
+	}
+}
+
+// TestWrite_InvalidTextIs422 pins that text no store can hold is a refusal
+// that names the property, on a create and on a PATCH, and stores nothing.
+func TestWrite_InvalidTextIs422(t *testing.T) {
+	f := newFixture()
+	f.AddNode(&entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "One"}})
+	app := newAppFromParts(nil, testMeta(), f)
+	const body = `{"properties":{"title":"a\u0000b"}}`
+
+	assert422 := func(rec *httptest.ResponseRecorder) {
+		t.Helper()
+		if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "contains NUL") {
+			t.Errorf("status = %d, body %s; want 422 naming the NUL", rec.Code, rec.Body.String())
+		}
+	}
+	rec := httptest.NewRecorder()
+	app.write.handleV1CreateEntity(rec, httptest.NewRequest(http.MethodPost, "/api/v1/tickets",
+		strings.NewReader(body)), "ticket", "tickets")
+	assert422(rec)
+
+	rec = httptest.NewRecorder()
+	app.write.handleV1UpdateEntity(rec, httptest.NewRequest(http.MethodPatch, "/api/v1/tickets/TKT-001",
+		strings.NewReader(body)), "ticket", "tickets", "TKT-001")
+	assert422(rec)
+
+	got, err := app.store.GetEntity(context.Background(), entity.Ref{ID: "TKT-001"})
+	if err != nil || got.Properties["title"] != "One" {
+		t.Errorf("stored = %v, %v; want the old title", got, err)
+	}
+}
+
+// TestWrite_InvalidRelationTextIs422 pins the same refusal for the meta of a
+// relation sent with an entity write. The entity is saved before its
+// relations, so the title says so.
+func TestWrite_InvalidRelationTextIs422(t *testing.T) {
+	f := newFixture()
+	f.AddNode(&entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "One"}})
+	f.AddNode(&entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "Two"}})
+	app := newAppFromParts(nil, testMeta(), f)
+	rec := httptest.NewRecorder()
+	app.write.handleV1UpdateEntity(rec, httptest.NewRequest(http.MethodPatch, "/api/v1/tickets/TKT-001",
+		strings.NewReader(`{"relations":{"depends_on":{"data":[{"id":"TKT-002","type":"ticket","meta":{"note":"a\u0000b"}}]}}}`)),
+		"ticket", "tickets", "TKT-001")
+	body := rec.Body.String()
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, "contains NUL") ||
+		!strings.Contains(body, "may have been saved") {
+
+		t.Errorf("status = %d, body %s; want 422 naming the NUL", rec.Code, body)
+	}
+}
+
+// TestWriteFlowError_InvalidTextIs422 pins the refusal for a flow request.
+func TestWriteFlowError_InvalidTextIs422(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFlowError(rec, httptest.NewRequest(http.MethodPost, "/", http.NoBody),
+		fmt.Errorf("write entity: %w", &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "contains NUL") {
+		t.Errorf("status = %d, body %s; want 422 naming the NUL", rec.Code, rec.Body.String())
 	}
 }
 
