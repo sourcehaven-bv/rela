@@ -1371,6 +1371,11 @@ func (h *writeHandler) writeRelationsApplyError(w http.ResponseWriter, r *http.R
 			conflictBlockTitle+"; the entity may have been saved", detail+store.ErrConflictBlock.Error())
 		return
 	}
+	if invalid, ok := errors.AsType[*store.InvalidTextError](err); ok {
+		writeV1Error(w, r, http.StatusUnprocessableEntity, "validation_failed",
+			"Validation failed; the entity may have been saved", detail+invalid.Error())
+		return
+	}
 	writeInternalErrorDetail(w, r, "relation_write_failed",
 		"Failed to apply relation changes after entity update; the entity may have been updated",
 		detail+internalErrorDetail, err)

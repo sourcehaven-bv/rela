@@ -114,6 +114,7 @@ func TestNoErrorTextOutsideClientErrors(t *testing.T) {
 		"writeAmbiguousAddress":         "*visibility.AmbiguousAddressError only",
 		"writeNamedQueryError":          "expandNamedQuery judges config and request parameters only",
 		"writeRelationEditError":        "after isWriteRefusal",
+		"writeRelationsApplyError":      "*store.InvalidTextError only",
 		"writeRelationPosition":         "entitymanager.ErrInvalidOrderPosition only",
 		"writeRestoreError":             "*entitymanager.ValidationError only",
 		"writeSelectViewError":          "selectView judges config and the ?view parameter only",

@@ -5,6 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
+	"unicode/utf8"
 
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
@@ -131,6 +133,12 @@ type uniqueScan struct {
 // possible duplicate. The query does not set SkipUnreadable, so an
 // unreadable row fails it too.
 func (s *uniqueScan) lookup(ctx context.Context, st store.Store, up uniqueProp) error {
+	// No row holds text the store refuses ([store.InvalidTextError]), so there
+	// is no duplicate to find, and Postgres fails on such a query argument.
+	// The write that follows gives the refusal.
+	if !utf8.ValidString(up.value) || strings.ContainsRune(up.value, 0) {
+		return nil
+	}
 	q := store.GraphQuery{
 		EntityType: s.e.Type,
 		Props: []store.PropPredicate{

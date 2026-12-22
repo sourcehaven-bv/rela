@@ -292,7 +292,9 @@ func writeFlowError(w http.ResponseWriter, r *http.Request, err error) {
 				"retry the request")
 			return
 		}
-		if _, ok := errors.AsType[*entitymanager.ValidationError](err); ok {
+		_, invalid := errors.AsType[*entitymanager.ValidationError](err)
+		_, invalidText := errors.AsType[*store.InvalidTextError](err)
+		if invalid || invalidText {
 			writeWriteRefused(w, r, err)
 			return
 		}

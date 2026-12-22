@@ -285,6 +285,26 @@ func TestWrite_InvalidTextIs422(t *testing.T) {
 	}
 }
 
+// TestWrite_InvalidRelationTextIs422 pins the same refusal for the meta of a
+// relation sent with an entity write. The entity is saved before its
+// relations, so the title says so.
+func TestWrite_InvalidRelationTextIs422(t *testing.T) {
+	f := newFixture()
+	f.AddNode(&entity.Entity{ID: "TKT-001", Type: "ticket", Properties: map[string]any{"title": "One"}})
+	f.AddNode(&entity.Entity{ID: "TKT-002", Type: "ticket", Properties: map[string]any{"title": "Two"}})
+	app := newAppFromParts(nil, testMeta(), f)
+	rec := httptest.NewRecorder()
+	app.write.handleV1UpdateEntity(rec, httptest.NewRequest(http.MethodPatch, "/api/v1/tickets/TKT-001",
+		strings.NewReader(`{"relations":{"depends_on":{"data":[{"id":"TKT-002","type":"ticket","meta":{"note":"a\u0000b"}}]}}}`)),
+		"ticket", "tickets", "TKT-001")
+	body := rec.Body.String()
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(body, "contains NUL") ||
+		!strings.Contains(body, "may have been saved") {
+
+		t.Errorf("status = %d, body %s; want 422 naming the NUL", rec.Code, body)
+	}
+}
+
 // TestCreate_ManualIDRefusalsAre422 drives real manager refusals of a
 // manual id through the create and dry-run handlers: each is a 422 that
 // keeps the manager's message.

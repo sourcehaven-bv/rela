@@ -1158,7 +1158,7 @@ func uniqueOn(err error, prop string) bool {
 }
 
 // rejectedWrite reports a write the local schema refused: a validation
-// error, a unique value, a relation the schema does not allow between the
+// error, text no store can hold, a unique value, a relation the schema does not allow between the
 // endpoints, or a relation over its cardinality. It is not tried again
 // until the source row changes. The writer's errors wrap the metamodel's
 // own errors and the [entity] sentinels, so they are matched without
@@ -1167,7 +1167,8 @@ func rejectedWrite(err error) bool {
 	_, badType := errors.AsType[*metamodel.InvalidRelationError](err)
 	_, noType := errors.AsType[*metamodel.RelationNotFoundError](err)
 	_, unique := errors.AsType[store.UniquePropertyError](err)
-	return len(schemaErrors(err)) > 0 || badType || noType || unique ||
+	_, badText := errors.AsType[*store.InvalidTextError](err)
+	return len(schemaErrors(err)) > 0 || badType || noType || unique || badText ||
 		errors.Is(err, entity.ErrCardinalityExceeded)
 }
 
