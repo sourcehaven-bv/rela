@@ -11,6 +11,7 @@ import (
 	"github.com/Sourcehaven-BV/rela/internal/dataentryconfig"
 	"github.com/Sourcehaven-BV/rela/internal/entity"
 	"github.com/Sourcehaven-BV/rela/internal/metamodel"
+	"github.com/Sourcehaven-BV/rela/internal/store"
 	v1 "github.com/Sourcehaven-BV/rela/pkg/apiwire/v1"
 )
 
@@ -111,6 +112,9 @@ type SectionFieldData struct {
 	Relation  string
 	Targets   []v1.SectionFieldTarget
 	StyleFrom string
+	Direction string
+	Creatable *bool
+	Removable *bool
 }
 
 // buildSectionFieldData resolves one configured field against an entity.
@@ -140,8 +144,13 @@ func buildSectionFieldData(
 		label = f.Property
 	}
 	if f.Relation != "" {
+		direction := ""
+		if f.Direction.IsIncoming() {
+			direction = string(DirectionIncoming)
+		}
 		return SectionFieldData{
 			Relation:  f.Relation,
+			Direction: direction,
 			StyleFrom: f.StyleFrom,
 			Label:     f.Label,
 			Span:      int(f.Span),
@@ -665,12 +674,13 @@ func (h *viewsHandler) resolveSectionButtonsWithTraverse(
 }
 
 // resolveRelationFields fills each relation field of an entry properties
-// section (TKT-CADCFX) with the entry's targets of that relation and, when
-// the author set no label, the relation's label.
+// section (TKT-CADCFX) with the entities at the other end of the entry's edges
+// and, when the author set no label, the relation's label on that side. An
+// incoming field also gets its write verdicts ([incomingFieldVerdicts]).
 //
-// The targets go through the same read as a relation column: edges owned by
-// the entry's face, then the principal's read gate on the targets, so a
-// target the principal may not read is left out rather than shown by id.
+// The entities go through the same read as a relation column: edges owned by
+// the served face, then the principal's read gate, so one the principal may
+// not read is left out rather than shown by id.
 func resolveRelationFields(
 	ctx context.Context, h *viewsHandler, s *Schema, fields []SectionFieldData, e *entity.Entity,
 ) {
@@ -681,11 +691,15 @@ func resolveRelationFields(
 			continue
 		}
 		has = true
-		columns[i] = dataentryconfig.ListColumn{Relation: f.Relation}
+		dir := dataentryconfig.DirectionOutgoing
+		if f.Direction != "" {
+			dir = dataentryconfig.Direction(f.Direction)
+		}
+		columns[i] = dataentryconfig.ListColumn{Relation: f.Relation, Direction: dir}
 		if f.Label == "" {
 			fields[i].Label = f.Relation
-			if def, ok := s.Meta.GetRelationDef(f.Relation); ok && def.Label != "" {
-				fields[i].Label = def.Label
+			if label := schemaRelationLabel(s.Meta, e.Type, f.Relation, dir); label != "" {
+				fields[i].Label = label
 			}
 		}
 	}
@@ -694,10 +708,10 @@ func resolveRelationFields(
 	}
 	svc := h.services()
 	targets, ids := h.relationColumnTargets(ctx, svc, s, columns, []*entity.Entity{e})
-	if len(ids) == 0 {
-		return
+	var headers map[string]store.EntityHeader
+	if len(ids) > 0 {
+		headers = visibleHeaders(ctx, h.viewReader, svc, ids)
 	}
-	headers := visibleHeaders(ctx, h.viewReader, svc, ids)
 	for i, f := range fields {
 		for _, id := range targets[e.ID][i] {
 			hd, ok := headers[id]
@@ -711,6 +725,10 @@ func resolveRelationFields(
 				}
 			}
 			fields[i].Targets = append(fields[i].Targets, t)
+		}
+		if columns[i].Direction.IsIncoming() {
+			creatable, removable := incomingFieldVerdicts(ctx, h.affordances, e, f.Relation, fields[i].Targets)
+			fields[i].Creatable, fields[i].Removable = &creatable, &removable
 		}
 	}
 }

@@ -4023,8 +4023,9 @@ func checkQueryScopeRef(
 }
 
 // validateSectionRelationFields checks `relation:` fields (TKT-CADCFX). A
-// relation field stands for the entry's outgoing edges, so it is valid only in
-// an entry properties section, on a relation the entry type can start.
+// relation field stands for the entry's edges, so it is valid only in an entry
+// properties section, on a relation that starts at the entry type, or that ends
+// at it for `direction: incoming`.
 func validateSectionRelationFields(
 	viewID string, i int, s ViewSection, entryType string, meta *metamodel.Metamodel,
 ) []string {
@@ -4051,15 +4052,33 @@ func validateSectionRelationFields(
 			errs = append(errs, fmt.Sprintf("%s references unknown relation %q", prefix, f.Relation))
 			continue
 		}
-		if !slices.Contains(def.From, entryType) {
+		own, other, verb := def.From, def.To, "start"
+		if f.Direction.IsIncoming() {
+			own, other, verb = def.To, def.From, "end"
+		}
+		if !slices.Contains(own, entryType) {
 			errs = append(errs, fmt.Sprintf(
-				"%s: relation %q does not start at entity type %q", prefix, f.Relation, entryType))
+				"%s: relation %q does not %s at entity type %q", prefix, f.Relation, verb, entryType))
+		}
+		if f.Direction.IsIncoming() && def.Scope.IsContent() {
+			errs = append(errs, validateIncomingContentScope(prefix, f.Relation, def.From, meta)...)
 		}
 		if f.StyleFrom != "" {
-			errs = append(errs, validateStyleFrom(prefix, f.StyleFrom, def.To, meta)...)
+			errs = append(errs, validateStyleFrom(prefix, f.StyleFrom, other, meta)...)
 		}
 	}
 	for j, f := range s.Fields {
+		switch f.Direction {
+		case "", DirectionOutgoing, DirectionIncoming:
+		default:
+			errs = append(errs, fmt.Sprintf(
+				"view %q: section[%d] field[%d]: invalid direction %q (must be 'outgoing' or 'incoming')",
+				viewID, i, j, f.Direction))
+		}
+		if f.Direction != "" && f.Relation == "" {
+			errs = append(errs, fmt.Sprintf(
+				"view %q: section[%d] field[%d]: direction applies only to a relation field", viewID, i, j))
+		}
 		if f.StyleFrom != "" && f.Relation == "" {
 			errs = append(errs, fmt.Sprintf(
 				"view %q: section[%d] field[%d]: style_from applies only to a relation field", viewID, i, j))
@@ -4068,8 +4087,24 @@ func validateSectionRelationFields(
 	return errs
 }
 
-// validateStyleFrom checks that every target type of a relation field has
-// styleFrom as an enum property, so each target can be colored.
+// validateIncomingContentScope refuses an incoming field on a content-scoped
+// relation from a type with faces. Such an edge belongs to one face of its
+// source, and a view reads the other end without a face, so the field would
+// always be empty.
+func validateIncomingContentScope(prefix, relation string, sources []string, meta *metamodel.Metamodel) []string {
+	var errs []string
+	for _, t := range sources {
+		if len(metamodel.FacesOf(meta, t)) > 0 {
+			errs = append(errs, fmt.Sprintf(
+				"%s: relation %q has scope: content and starts at %q, which has faces; "+
+					"an incoming relation field cannot show it", prefix, relation, t))
+		}
+	}
+	return errs
+}
+
+// validateStyleFrom checks that every type in targets, the types a relation
+// field shows, has styleFrom as an enum property, so each can be colored.
 func validateStyleFrom(prefix, styleFrom string, targets []string, meta *metamodel.Metamodel) []string {
 	var errs []string
 	for _, t := range targets {

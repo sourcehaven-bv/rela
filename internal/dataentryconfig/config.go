@@ -2887,16 +2887,21 @@ func (c *SectionCreate) UnmarshalYAML(value *yaml.Node) error {
 // Validating one would also need each field's property type — exactly the
 // metamodel-dependent context RR-4ICH8M moved the field-level check out of.
 //
-// Relation shows the entry's outgoing edges of that relation as a field
-// instead of a property: the targets' titles, changed in place with a picker.
-// It replaces Property (exactly one of the two is set) and is only valid in a
-// `source: entry` / `display: properties` section, where the entry type is
-// known and the field sits among the entry's own properties.
+// Relation shows the entry's edges of that relation as a field instead of a
+// property: the titles of the entities at the other end, changed in place with
+// a picker. It replaces Property (exactly one of the two is set) and is only
+// valid in a `source: entry` / `display: properties` section, where the entry
+// type is known and the field sits among the entry's own properties.
 type ViewSectionField struct {
 	Property string `yaml:"property,omitempty" json:"property,omitempty"`
 	Relation string `yaml:"relation,omitempty" json:"relation,omitempty"`
-	// StyleFrom names an enum property of a relation field's target; each
-	// target shows as a badge colored by that enum's `styles` (TKT-CADCFX).
+	// Direction is the side of Relation the entry is on: outgoing (default)
+	// shows the edges that start at the entry, incoming those that end at it
+	// (TKT-ROK3IMR). It is not inferred, unlike the direction of a column.
+	Direction Direction `yaml:"direction,omitempty" json:"direction,omitempty"`
+	// StyleFrom names an enum property of the entities a relation field
+	// shows; each one shows as a badge colored by that enum's `styles`
+	// (TKT-CADCFX).
 	StyleFrom string `yaml:"style_from,omitempty" json:"style_from,omitempty"`
 	Label     string `yaml:"label,omitempty" json:"label,omitempty"`
 	Span      Span   `yaml:"span,omitempty" json:"span,omitempty"`

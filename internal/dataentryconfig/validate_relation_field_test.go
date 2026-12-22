@@ -92,6 +92,34 @@ func TestValidateSectionRelationFields(t *testing.T) {
 			wantErr: "style_from applies only to a relation field",
 		},
 	)
+	for _, d := range []struct {
+		name    string
+		field   ViewSectionField
+		wantErr string
+	}{
+		{"incoming", ViewSectionField{Relation: "lists-ticket", Direction: DirectionIncoming}, ""},
+		{"explicit outgoing", ViewSectionField{Relation: "in-category", Direction: DirectionOutgoing}, ""},
+		{"incoming on a relation that starts at the entry",
+			ViewSectionField{Relation: "in-category", Direction: DirectionIncoming},
+			`relation "in-category" does not end at entity type "ticket"`},
+		{"no direction on a relation that ends at the entry", ViewSectionField{Relation: "lists-ticket"},
+			`relation "lists-ticket" does not start at entity type "ticket"`},
+		{"incoming style_from is read on the source",
+			ViewSectionField{Relation: "lists-ticket", Direction: DirectionIncoming, StyleFrom: "status"},
+			`style_from "status" is not a property of "category"`},
+		{"incoming style_from on an enum of the source",
+			ViewSectionField{Relation: "lists-ticket", Direction: DirectionIncoming, StyleFrom: "tone"}, ""},
+		{"direction on a property field", ViewSectionField{Property: "title", Direction: DirectionIncoming},
+			"direction applies only to a relation field"},
+		{"unknown direction", ViewSectionField{Relation: "in-category", Direction: "sideways"},
+			`invalid direction "sideways"`},
+	} {
+		tests = append(tests, struct {
+			name    string
+			section ViewSection
+			wantErr string
+		}{d.name, ViewSection{Source: "entry", Display: "properties", Fields: []ViewSectionField{d.field}}, d.wantErr})
+	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			errs := validateSectionRelationFields("v", 0, tt.section, "ticket", columnsFromMetamodel())
@@ -106,6 +134,44 @@ func TestValidateSectionRelationFields(t *testing.T) {
 				t.Fatalf("errors = %q, want %q", got, tt.wantErr)
 			}
 		})
+	}
+}
+
+// TestValidateSectionRelationFields_IncomingContentScope: an incoming field
+// cannot show a content-scoped relation from a type with faces. Without faces,
+// or outgoing, it can.
+func TestValidateSectionRelationFields_IncomingContentScope(t *testing.T) {
+	meta, err := metamodel.Parse([]byte(`
+entities:
+  policy: {label: Policy, id_prefix: POL, faces: {draft: {}, published: {}}, properties: {title: {type: string}}}
+  note: {label: Note, id_prefix: NOTE, properties: {title: {type: string}}}
+  task: {label: Task, id_prefix: TSK, properties: {title: {type: string}}}
+relations:
+  signs: {label: Signs, from: [note, policy], to: [task], scope: content}
+  owns: {label: Owns, from: [policy], to: [task]}
+  notes: {label: Notes, from: [note], to: [task], scope: content}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, tc := range []struct {
+		relation, entry string
+		direction       Direction
+		want            string
+	}{
+		{"signs", "task", DirectionIncoming,
+			`relation "signs" has scope: content and starts at "policy", which has faces`},
+		{"signs", "policy", DirectionOutgoing, ""},
+		{"owns", "task", DirectionIncoming, ""},
+		{"notes", "task", DirectionIncoming, ""},
+	} {
+		s := ViewSection{Source: "entry", Display: "properties", Fields: []ViewSectionField{
+			{Relation: tc.relation, Direction: tc.direction},
+		}}
+		got := strings.Join(validateSectionRelationFields("v", 0, s, tc.entry, meta), "\n")
+		if (tc.want == "") != (got == "") || !strings.Contains(got, tc.want) {
+			t.Errorf("%s %s: errors = %q, want %q", tc.relation, tc.direction, got, tc.want)
+		}
 	}
 }
 

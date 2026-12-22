@@ -1259,11 +1259,23 @@ type SectionField struct {
 	Render       string   `json:"render,omitempty"`
 	Widget       string   `json:"widget,omitempty"`
 	// Relation names the relation a relation field shows (TKT-CADCFX); then
-	// Property is empty and Targets holds the entry's readable targets.
+	// Property is empty and Targets holds the readable entities at the other
+	// end of the entry's edges.
 	Relation string               `json:"relation,omitempty"`
 	Targets  []SectionFieldTarget `json:"targets,omitempty"`
 	// StyleFrom is the target property whose enum styles color each target.
 	StyleFrom string `json:"styleFrom,omitempty"`
+	// Direction is "incoming" on a relation field that shows the edges ending
+	// at the entry; Targets then holds their readable sources. It is absent on
+	// an outgoing field (TKT-ROK3IMR).
+	Direction string `json:"direction,omitempty"`
+	// Creatable and Removable report whether the caller may add and remove
+	// edges of an incoming relation field, which `_relations` does not cover.
+	// Both are always present on such a field, and false when the server
+	// cannot decide. They are absent on every other field. The write names the
+	// relation by its inverse id and is authorized again.
+	Creatable *bool `json:"creatable,omitempty"`
+	Removable *bool `json:"removable,omitempty"`
 }
 
 // SectionFieldTarget is one target of a relation field: an entity the
