@@ -8,6 +8,7 @@ why1: The HTTP API and MCP answer every error they do not recognise as an intern
 why2: The store returned it as plain text without a type, so no caller could match it.
 why3: BUG-E3V44J listed the known refusals from the entity manager and the conflict block, and missed this store rule.
 why4: No test in rela sent such text through a handler. The contract test that does lives in rela-deck and runs only when the rela pin moves.
+why5: Store refusals had no convention of carrying a type, so a new classifier had no list to be complete against.
 prevention: The store error has a type. Tests in httpapi, mcp and proposer send it through each classifier, and TestWrite_InvalidTextIs422 drives create and PATCH.
 started: "2026-12-22"
 completed: "2026-12-22"
