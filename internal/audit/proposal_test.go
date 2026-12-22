@@ -29,14 +29,14 @@ func TestStamp_Proposal(t *testing.T) {
 func TestProposal_Cleaned(t *testing.T) {
 	t.Parallel()
 	dirty := Proposal{
-		Changeset: "CS\n1", Identity: "a\x00b", User: strings.Repeat("é", 2*fieldLimit), Tool: "t\tx", EditedBy: "e\r",
+		Changeset: "CS\n1", Identity: "a\x00b", User: strings.Repeat("é", 2*FieldLimit), Tool: "t\tx", EditedBy: "e\r",
 	}
 	requireClean := func(p Proposal) {
 		t.Helper()
 		for _, s := range []string{p.Changeset, p.Identity, p.User, p.Tool, p.EditedBy} {
 			require.NotEmpty(t, s)
 			require.False(t, strings.ContainsFunc(s, unicode.IsControl), "%q", s)
-			require.LessOrEqual(t, utf8.RuneCountInString(s), fieldLimit)
+			require.LessOrEqual(t, utf8.RuneCountInString(s), FieldLimit)
 		}
 	}
 	requireClean(ProposalFrom(WithProposal(context.Background(), dirty)))
