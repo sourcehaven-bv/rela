@@ -458,6 +458,17 @@ comment-body:
 comment-body-update:
     go run ./tools/commentbody -update
 
+# Weekly mutation sweep, run locally: finds operators that no test guards
+# (tools/mutsweep/doc.go). Takes minutes per package.
+# Fails with 1 on findings and on a broken sweep; the last lines say which.
+mutation-sweep *packages:
+    go run ./tools/mutsweep/cmd/mutsweep {{packages}}
+
+# Accept what the sweep finds now as the new baseline of the packages.
+# Add -allow-shrink before the packages when many entries are gone at once.
+mutation-sweep-update *packages:
+    go run ./tools/mutsweep/cmd/mutsweep -update {{packages}}
+
 # One invocation per rule, because the cross-comment rules replace the
 # per-comment output rather than adding to it — a single run would silently
 # report only one of them.

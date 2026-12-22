@@ -553,6 +553,14 @@ package silently lost its tests."
   code (main functions, external-tool dependencies, OS-specific paths). Reason
   is required.
 
+**Mutation sweep.** `mutation-sweep.yml` runs weekly over the packages that
+decide access. It changes one operator at a time and reports each change that no
+test notices and that `tools/mutsweep/baseline.json` does not hold. Each package
+with findings gets one GitHub issue. Run it locally with
+`just mutation-sweep internal/acl`. For a finding, add a test. Accept it with
+`just mutation-sweep-update internal/acl` only when the change makes no
+difference. See `tools/mutsweep/doc.go`.
+
 ## Lint
 
 golangci-lint with project rules. Test files exempt from `dupl`, `funlen`, magic
