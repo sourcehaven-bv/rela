@@ -179,6 +179,7 @@ exclude:
     - ^tools/seqtrace/[^/]+\.go$         # tracing runtime; only runs inside rewrite's TestDemo subprocess
     - ^tools/seqtrace/cmd      # diagnostic CLI entry point
     - ^tools/scalerun/cmd      # CLI entry point; needs postgres and the built binaries
+    - ^tools/mutsweep/cmd      # CLI entry point; runs gremlins, the loop is tested in tools/mutsweep
     - ^internal/testutil       # test helpers
     - ^third_party/            # forked third-party code; tested by its own upstream suite
     - ^internal/tracer/tracertest # test helper (tracer.New for fixtures)

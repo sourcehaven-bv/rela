@@ -1,0 +1,109 @@
+# Manual run: gh workflow run mutation-sweep.yml --ref develop
+name: Mutation Sweep
+
+# Changes one operator at a time in the packages that decide access, and runs
+# their tests. A change that no test notices, and that is not in
+# tools/mutsweep/baseline.json, is a finding. Each package with findings gets
+# one issue, which later sweeps update and close. See tools/mutsweep/doc.go.
+#
+# Weekly rather than on every pull request: a run takes minutes per package, and
+# a finding in merged code is not a defect of the pull request in flight. A pull
+# request that changes the sweep itself does run it, without touching issues.
+#
+# The sweep job runs mutated code and has no write token. The issues job has the
+# token and runs no Go code.
+
+on:
+  schedule:
+    - cron: "0 5 * * 1" # Mondays 05:00 UTC, before the fuzz sweep
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/mutation-sweep.yml
+      - scripts/mutation-issues.sh
+      - tools/mutsweep/**
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mutation-sweep-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  sweep:
+    name: Mutate ${{ matrix.package }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        package: [internal/acl, internal/visibility, internal/predicate]
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-go@v7
+        with:
+          go-version-file: go.mod
+          # The release job restores the Go cache, and this job runs mutated
+          # code and a third-party tool, so it must not write one.
+          cache: false
+
+      - name: Name the artifact
+        id: name
+        env:
+          PACKAGE: ${{ matrix.package }}
+        run: echo "artifact=mutation-${PACKAGE//\//-}" >> "$GITHUB_OUTPUT"
+
+      - name: Run the sweep
+        env:
+          PACKAGE: ${{ matrix.package }}
+          OUT: ${{ runner.temp }}/mutation-report
+        run: |
+          set -euo pipefail
+          go build -o "$RUNNER_TEMP/mutsweep" ./tools/mutsweep/cmd/mutsweep
+          # Exit 1 means findings, which become an issue. Only a sweep without
+          # a verdict fails the job.
+          code=0
+          "$RUNNER_TEMP/mutsweep" -out "$OUT" "$PACKAGE" | tee -a "$GITHUB_STEP_SUMMARY" || code=$?
+          [ "$code" -le 1 ] || exit "$code"
+
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: ${{ steps.name.outputs.artifact }}
+          path: ${{ runner.temp }}/mutation-report
+          retention-days: 30
+          if-no-files-found: ignore
+
+  # A schedule event carries no repository payload, hence its own case. A manual
+  # run on another branch must not touch the issues.
+  issues:
+    name: Update issues
+    needs: sweep
+    if: >-
+      !cancelled() && (github.event_name == 'schedule'
+      || (github.event_name == 'workflow_dispatch'
+          && github.ref_name == github.event.repository.default_branch))
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: mutation-*
+          path: ${{ runner.temp }}/reports
+
+      - name: Create, update or close the issues
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: scripts/mutation-issues.sh "$RUNNER_TEMP/reports" internal/acl internal/visibility internal/predicate
