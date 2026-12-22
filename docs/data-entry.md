@@ -3815,7 +3815,8 @@ Each entry under `fields:` takes:
 | ---------- | ------ | ------------------------------------------------------------ |
 | `property` | string | Property name                                                |
 | `relation` | string | Relation to show as a field, instead of `property` (see below) |
-| `style_from` | string | Relation fields only: enum property of the target that colours each target (see below) |
+| `direction` | string | Relation fields only: `outgoing` (default) or `incoming` (see below) |
+| `style_from` | string | Relation fields only: enum property of the shown entities that colours each one (see below) |
 | `label`    | string | Display label (defaults to the schema label, then the raw property name) |
 | `span`     | int    | Width on the 12-column grid (1-12; omit for full width)      |
 | `render`   | string | `display` or `input`; overrides the section's `render`        |
@@ -3862,10 +3863,38 @@ fields:
     style_from: categorie
 ```
 
+With `direction: incoming`, the field shows the edges that end at the entry
+instead: the titles of the entities they start at. The label defaults to the
+relation's `inverse.label`, and `style_from` reads the source types. For
+example, the owner of a task, when the relation runs from person to task:
+
+```yaml
+fields:
+  - relation: is_responsible_for
+    direction: incoming
+    label: Owner
+```
+
+A pick on an incoming field writes the relation under its inverse name, so
+the field can be changed only when the relation declares an `inverse`. The
+server also reports whether the reader may add and remove these edges, with
+[`relation_grants`](acl-security.md) included. It does not know beforehand
+which entity the reader will pick. It therefore reports yes only when the
+reader may write the relation from every source type, without a `when:`
+condition. When one source type is refused, it reports no, although adding an
+entity of another type may succeed. The write itself is always checked.
+
+The report covers permission, not `max_incoming`. A field that already has the
+maximum refuses another entity, unless the same change removes the present one.
+
+rela refuses an incoming field on a relation with `scope: content` when a
+source type has `faces:`. Such an edge belongs to one face of its source, and
+the field cannot show it.
+
 A relation field is valid only in a `source: entry` section with
-`display: properties`, on a relation that starts at the entry type. Set
-`property` or `relation`, not both. `widget` does not apply. Targets the
-reader may not read are left out.
+`display: properties`. The relation must start at the entry type, or end at
+it with `direction: incoming`. Set `property` or `relation`, not both.
+`widget` does not apply. Entities the reader may not read are left out.
 
 ### Per-type fields and columns
 
@@ -4533,13 +4562,15 @@ entity_views:
 | Field | Type | Description |
 | ----- | ---- | ----------- |
 | `combine_within` | duration | Combines consecutive updates by the same person, tool and trigger into one entry while the entry spans at most this long. From `1s` to `24h`; empty or `0` combines nothing. |
-| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties is left out. |
+| `hide_properties` | list | Leaves these properties out of update entries. An update that changed only these properties, and not the text, is left out. |
 | `hide_system` | bool | Leaves out changes by `system:*` and `integration:*` identities and by the identity provider webhook. |
 | `show_values` | bool | Shows the old and new value of each changed property. Default `true`. |
 
 A combined entry carries `count`, `first_seq` and `first_time`, and lists
 every property its updates changed. A combined property shows the value
-before the first update and after the last one.
+before the first update and after the last one. An entry carries
+`content_changed: true` when one of its updates changed the text (the body)
+of the entity. The text itself is not in the list.
 
 Values are kept at write time, beside the audit record, on the SQLite and
 PostgreSQL backends; see [the audit log guide](audit-log.md). A property

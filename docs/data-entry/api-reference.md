@@ -1820,6 +1820,45 @@ collection it shows. The web app places a channel type with `placement:
 above_relations` before the first section whose source is not `entry` (see
 Channel placement in the data-entry guide).
 
+### Relation fields in a section
+
+A `relation:` field in a `properties` section is an entry of the section's
+`fields` with `relation` instead of `property`:
+
+| Field | Meaning |
+| ----- | ------- |
+| `relation` | The relation's own name, also when the field is incoming. |
+| `targets` | The readable entities at the other end, as `{id, title, style?}`. Omitted when there are none. |
+| `styleFrom` | The `style_from` property. Omitted when not set. |
+| `direction` | `"incoming"` when the field shows edges that end at the entry. Omitted on an outgoing field. |
+| `creatable`, `removable` | Whether the caller may add and remove edges of an incoming field. Always present on an incoming field, omitted on any other. |
+
+`creatable` and `removable` follow the same checks as the write, including
+`relation_grants`. They are `false` when the server cannot decide: the relation
+has no inverse, the read is of a past version, or the answer depends on the
+entity picked. `creatable` covers every source type of the relation: it is
+`false` when one of them is refused, although an `add` of an allowed type
+succeeds. `removable` covers the edges in `targets`. For an outgoing field, use
+the entry's `_relations`.
+
+Both cover permission, not cardinality. On a field that already has
+`max_incoming` sources, `creatable` can be `true` while an `add` alone is
+refused with `422`. To replace a source, send `remove` and `add` in one PATCH.
+
+To change an incoming field, PATCH the entry with the relation's inverse name,
+which `_schema` gives as `inverse.id`:
+
+```json
+{"relations": {"assignee": {"add": [{"type": "person", "id": "PER-1"}]}}}
+```
+
+An `add` needs `type` and `id`; a `remove` needs only `id`. The entries of
+`targets` carry no `type`, and a `remove` does not need it:
+
+```json
+{"relations": {"assignee": {"remove": [{"id": "PER-1"}], "add": [{"type": "person", "id": "PER-2"}]}}}
+```
+
 ### Backlinks in a view
 
 A view can collect backlinks with a `mentioned_by` traverse step and show them
@@ -2599,10 +2638,15 @@ absent on the last page.
 `{changes: [...], next_before?, world_face_absent?, titles?}`. The address resolves
 as `_history` does: the uniform 404 for an entity the caller cannot read, a
 wrong type, or a deleted entity without `history:read`. Each entry is
-`{seq, time, op, subject?, before?, after?, user?, tool?, summary?, trigger?}`.
-Records that name another entity the caller cannot read are left out, and so
-are records of `_` relation types and updates of only hidden or `_`
-properties, so a page can be shorter than `limit` while `next_before` is set.
+`{seq, time, op, subject?, before?, after?, user?, tool?, summary?, trigger?, content_changed?}`.
+`content_changed` is `true` on an update whose record says that the body
+changed, and absent otherwise. An update recorded before this field existed
+never has it; its `summary` is then `updated` when it changed no property. A
+`summary` does not name the body change. It names no property that the record
+holds only in part (see the audit log guide). Records that name another entity
+the caller cannot read are left out, and so are records of `_` relation types
+and updates of only hidden or `_` properties that did not change the body, so a
+page can be shorter than `limit` while `next_before` is set.
 `titles` maps the ids of the other entities a page names, and each record's
 `user` when it is an entity id, to their titles as the caller sees them; an
 id it leaves out shows as the id. Reserved (`system:`, `integration:`) and

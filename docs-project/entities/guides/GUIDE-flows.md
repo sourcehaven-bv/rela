@@ -2196,7 +2196,8 @@ A hook runs on every create and update a caller makes: the data-entry API,
 `rela create` and `rela update`, MCP tools, batch creates, and scripts that
 write. Its change is part of that save, so it is in the same audit record.
 The record lists the caller's changes, then the hook's, as
-`updated: status; hook:hooks/person.lua: email`.
+`updated: status; hook:hooks/person.lua: email`. When the body changed too,
+`; content` comes before the hook.
 
 The order on a save is:
 
