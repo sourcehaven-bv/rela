@@ -305,6 +305,16 @@ func TestWrite_InvalidRelationTextIs422(t *testing.T) {
 	}
 }
 
+// TestWriteFlowError_InvalidTextIs422 pins the refusal for a flow request.
+func TestWriteFlowError_InvalidTextIs422(t *testing.T) {
+	rec := httptest.NewRecorder()
+	writeFlowError(rec, httptest.NewRequest(http.MethodPost, "/", http.NoBody),
+		fmt.Errorf("write entity: %w", &store.InvalidTextError{Where: `property "title"`, Problem: "contains NUL"}))
+	if rec.Code != http.StatusUnprocessableEntity || !strings.Contains(rec.Body.String(), "contains NUL") {
+		t.Errorf("status = %d, body %s; want 422 naming the NUL", rec.Code, rec.Body.String())
+	}
+}
+
 // TestCreate_ManualIDRefusalsAre422 drives real manager refusals of a
 // manual id through the create and dry-run handlers: each is a 422 that
 // keeps the manager's message.

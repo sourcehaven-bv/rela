@@ -697,6 +697,10 @@ The storage layer literally cannot persist this state.
   Indent the marker lines of an example. The detail never repeats the
   content. In the relation-apply phase of a PATCH the title adds that the
   entity may already have been saved.
+- A property or relation-meta value that holds a NUL character
+  (`validation_failed`). No store can hold one. The detail names the property
+  and never the value. In the relation-apply phase the title adds that the
+  entity may already have been saved.
 
 ### 200 + warnings — soft conditions surfaced inline
 
@@ -751,7 +755,7 @@ The validation-first ordering means a relation 422 leaves the entity
 **untouched**. The unavoidable atomicity gap is mid-write-loop store failures
 (disk full, permission denied, etc.) — these are rare, irrecoverable, and
 return a 500 with `relation_write_failed` (a conflict-block refusal answers
-422 `conflict_block` instead). The legacy reconciler had the same
+422 `conflict_block` instead, and a NUL in the meta 422 `validation_failed`). The legacy reconciler had the same
 property; this PR doesn't make it worse. Concurrent requests that add or drop
 the same edge are not failures: the reconciler switches between update and
 create when it finds the edge in the other state, and answers 409 `conflict`
